@@ -3,6 +3,7 @@ import { log } from "@/lib/log";
 import type {
   CanvasDisplay,
   Eu5WasmMapRenderer,
+  LandGroups,
   LogLevel,
   OpeningView,
 } from "../../../../wasm/wasm_eu5_map";
@@ -988,6 +989,13 @@ export const createMapEngine = async (
       insets: { left: number; right: number; top: number; bottom: number },
     ) => {
       return app.jump_to_color_id(colorId, insets);
+    },
+
+    frameLand: (
+      land: LandGroups,
+      insets: { left: number; right: number; top: number; bottom: number },
+    ) => {
+      return app.frame_land(land, insets);
     },
 
     onBoxSelectRectUpdate: (callback: (rect: BoxSelectOverlayRect | null) => void) => {

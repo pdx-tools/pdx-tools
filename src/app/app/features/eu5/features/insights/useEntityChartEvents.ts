@@ -4,6 +4,7 @@ import { entityProfileEntry, usePanelNav } from "../profiles/PanelNavContext";
 import { useEu5Engine } from "../../store";
 import { useJumpToEntity } from "../../useJumpToEntity";
 import { useEu5MapHoverSource } from "../../useEu5MapHoverTarget";
+import { useFrameSelection } from "../../useFrameSelection";
 
 type EntityChartTarget = {
   id: number;
@@ -15,9 +16,9 @@ type GetTarget = (params: echarts.ECElementEvent) => EntityChartTarget | null | 
 
 /**
  * The events of a chart of countries or markets, for its `onEvents`. A click
- * on a country selects it, as the map does: Shift, Ctrl or Cmd adds it, and
- * Alt removes it. A click on a market opens its profile. Hovering one lights
- * it on the map.
+ * on a country selects it, as the map does, and frames its land: Shift, Ctrl
+ * or Cmd adds it, and Alt removes it. A click on a market opens its profile.
+ * Hovering one lights it on the map.
  */
 export function useEu5EntityChartEvents(
   opts:
@@ -34,6 +35,7 @@ export function useEu5EntityChartEvents(
   const engine = useEu5Engine();
   const jumpToEntity = useJumpToEntity();
   const hoverSource = useEu5MapHoverSource();
+  const frameSelection = useFrameSelection();
 
   const click = (params: echarts.ECElementEvent) => {
     const target = opts.getTarget(params);
@@ -50,8 +52,7 @@ export function useEu5EntityChartEvents(
       if (ev?.shiftKey || ev?.ctrlKey || ev?.metaKey) {
         void engine.commands.changeSelection("add", kind, [target.id]);
       } else {
-        void engine.commands.changeSelection("replace", kind, [target.id]);
-        jumpToEntity(target.anchorLocationIdx);
+        void engine.commands.changeSelection("replace", kind, [target.id]).then(frameSelection);
       }
       return;
     }
