@@ -1088,6 +1088,7 @@ dependencies = [
  "highway",
  "jomini",
  "pdx-fixtures",
+ "pdx-save-codec",
  "pdx-tokens",
  "pdx-zstd",
  "rstest",
