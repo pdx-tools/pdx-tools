@@ -1,7 +1,6 @@
 use crate::models::{
-    AchievementCompatibility, AchievementsScore, CompletedAchievement, CountryInfo,
-    FileObservationFrequency, GameVersion, GreatPower, LocalizedTag, Monitor, PlayerHistory,
-    Reparse, SaveInfo, SaveMode, TagTransition,
+    AchievementCompatibility, AchievementsScore, CompletedAchievement, CountryInfo, GameVersion,
+    GreatPower, LocalizedTag, PlayerHistory, Reparse, SaveInfo, SaveMode, TagTransition,
 };
 use eu4game::{
     Eu4GameError, SaveGameQuery,
@@ -10,12 +9,12 @@ use eu4game::{
     shared::{Eu4Parser, playthrough_id},
 };
 use eu4save::{
-    CountryTag, Encoding, Eu4Date, PdsDate, TagResolver, eu4_start_date,
+    CountryTag, Encoding, Eu4Date, TagResolver, eu4_start_date,
     models::{Country, Eu4Save, Meta},
     query::{NationEventKind, NationEvents, ProvinceOwners, Query, ReligionLookup},
 };
 use pdx_tokens::FlatResolver;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 #[derive(Debug)]
 pub struct Eu4Workspace<'g> {
@@ -28,6 +27,7 @@ pub struct Eu4Workspace<'g> {
     pub(crate) player_histories: Vec<eu4save::query::PlayerHistory>,
     pub(crate) tag_resolver: TagResolver,
     pub(crate) religion_lookup: ReligionLookup,
+    content_hash: Option<String>,
 }
 
 #[cfg(feature = "embedded")]
@@ -48,7 +48,10 @@ impl Eu4Workspace<'static> {
 
 impl<'g> Eu4Workspace<'g> {
     pub fn new(save: Eu4Save, encoding: Encoding, game: Game<'g>, color_index: Vec<u16>) -> Self {
-        let query = Query::from_save(save);
+        Self::from_query(Query::from_save(save), encoding, game, color_index)
+    }
+
+    fn from_query(query: Query, encoding: Encoding, game: Game<'g>, color_index: Vec<u16>) -> Self {
         let province_owners = query.province_owners();
         let nation_events = query.nation_events(&province_owners);
         let player_histories = query.player_histories(&nation_events);
@@ -64,37 +67,33 @@ impl<'g> Eu4Workspace<'g> {
             player_histories,
             tag_resolver,
             religion_lookup,
+            content_hash: None,
         }
     }
 
+    /// Replace the save with a new write of its file, unless the write
+    /// holds another campaign.
     pub fn reparse(
         &mut self,
-        frequency: FileObservationFrequency,
+        playthrough: &str,
         data: &[u8],
         tokens: &FlatResolver,
     ) -> Result<Reparse, Eu4GameError> {
-        let meta = eu4game::shared::parse_meta(data, tokens)?;
-
-        let prev_date = self.query.save().meta.date;
-
-        let too_soon = Ok(Reparse::TooSoon { date: meta.date });
-        use FileObservationFrequency as FOF;
-        match frequency {
-            FOF::Daily if meta.date == prev_date => return too_soon,
-            FOF::Monthly
-                if meta.date.year() == prev_date.year()
-                    && meta.date.month() == prev_date.month() =>
-            {
-                return too_soon;
-            }
-            FOF::Yearly if meta.date.year() == prev_date.year() => return too_soon,
-            _ => {}
+        let parsed = Eu4Parser::new().with_hash(true).parse_with(data, tokens)?;
+        let query = Query::from_save(parsed.save);
+        if playthrough_id(&query) != playthrough {
+            return Ok(Reparse::OtherCampaign);
         }
 
-        let parsed = Eu4Parser::new().parse_with(data, tokens)?;
         let color_index = std::mem::take(&mut self.color_index);
-        *self = Self::new(parsed.save, parsed.encoding, self.game, color_index);
+        *self = Self::from_query(query, parsed.encoding, self.game, color_index);
+        self.content_hash = parsed.hash;
         Ok(Reparse::Updated)
+    }
+
+    /// The content hash of the save, once it was read again from its file.
+    pub fn content_hash(&self) -> Option<&str> {
+        self.content_hash.as_deref()
     }
 
     pub fn query(&self) -> &Query {
@@ -394,20 +393,6 @@ impl<'g> Eu4Workspace<'g> {
             .filter(|x| x.country.was_player && x.country.num_of_cities > 0)
             .map(|x| x.tag)
             .collect()
-    }
-
-    pub fn monitor(&self) -> Monitor {
-        let players: HashSet<_> = self.all_players().drain(..).collect();
-        let country_data = players
-            .iter()
-            .filter_map(|x| self.query.save_country(x))
-            .map(|c| self.country_details(c))
-            .collect();
-
-        Monitor {
-            date: self.query.save().meta.date,
-            countries: country_data,
-        }
     }
 }
 

@@ -31,8 +31,8 @@ use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::time::Instant;
 
 use eu4app::{
-    AiTagsState, Eu4Workspace, FileObservationFrequency, MapPayload, MapPayloadKind, TagFilter,
-    TagsState, TimelineKind,
+    AiTagsState, Eu4Workspace, MapPayload, MapPayloadKind, Reparse, TagFilter, TagsState,
+    TimelineKind,
 };
 use eu4game::game::Game;
 use eu4game::shared::Eu4Parser;
@@ -278,9 +278,10 @@ fn main() {
     }
 
     if on("reparse") {
+        let playthrough = eu4game::shared::playthrough_id(ws.query());
         let s = stage("reparse");
-        ws.reparse(FileObservationFrequency::EverySave, &data, tokens)
-            .unwrap();
+        let outcome = ws.reparse(&playthrough, &data, tokens).unwrap();
         s.end();
+        assert!(matches!(outcome, Reparse::Updated));
     }
 }
