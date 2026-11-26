@@ -46,7 +46,8 @@ async function expectFranceSelection(page: Page) {
   await expect(clear.locator("..")).toContainText("France");
 }
 
-async function openListedSave(page: Page, name: string) {
+// The list closes only after a save opens, and stays open when the save fails.
+async function openListedSave(page: Page, name: string, { fails = false } = {}) {
   const list = page.getByRole("button", { name: /^Save \d+ of \d+, show all saves$/ }).first();
   const row = page.getByRole("listitem").filter({ has: page.getByText(name, { exact: true }) });
   if (!(await row.isVisible())) await list.click();
@@ -56,6 +57,7 @@ async function openListedSave(page: Page, name: string) {
   } else {
     await row.getByRole("button", { name: "Open save", exact: true }).click();
   }
+  if (!fails) await expect(row).toBeHidden();
 }
 
 async function expectSaveIndex(page: Page, index: number, count: number) {
@@ -183,7 +185,7 @@ test("EU5 campaign steps keep the view and recover from an invalid save", async 
   await page.mouse.move(0, 0);
   await expect.poll(async () => (await mapImage()).equals(view)).toBe(true);
 
-  await openListedSave(page, "broken.eu5");
+  await openListedSave(page, "broken.eu5", { fails: true });
   await expect(page.getByText("Could not open the save", { exact: true }).first()).toBeVisible();
   await expectEu5Date(page, 1338);
   await expect(religion).toHaveAttribute("aria-pressed", "true");
