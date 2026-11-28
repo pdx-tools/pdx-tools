@@ -4914,11 +4914,17 @@ dependencies = [
 name = "wasm-compress"
 version = "0.1.0"
 dependencies = [
+ "flate2",
+ "jomini",
  "js-sys",
  "pdx-save-codec",
+ "pdx-zstd",
+ "rawzip",
  "serde",
  "tsify",
  "wasm-bindgen",
+ "wasm-pdx-core",
+ "web-sys",
 ]
 
 [[package]]
