@@ -112,6 +112,7 @@ export function withUpdateMotion(option: EChartsOption, duration: number): EChar
   return {
     ...option,
     animation: option.animation !== false && !prefersReducedMotion(),
+    animationDuration: option.animationDuration ?? duration,
     animationDurationUpdate: option.animationDurationUpdate ?? duration,
     animationEasingUpdate: option.animationEasingUpdate ?? CHART_UPDATE_EASING,
   };

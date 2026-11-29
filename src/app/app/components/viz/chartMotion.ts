@@ -1,4 +1,4 @@
-export const CHART_UPDATE_DURATION = 800;
+export const CHART_UPDATE_DURATION = 450;
 export const CHART_UPDATE_EASING = "cubicInOut";
 
 /**

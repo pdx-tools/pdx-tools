@@ -15,14 +15,21 @@ describe("withUpdateMotion", () => {
   it("applies default update animation settings while preserving explicit chart overrides", () => {
     const animated = withUpdateMotion({ series: [{ type: "bar", data: [1, 2] }] }, 240);
     expect(animated.animation).toBe(true);
+    expect(animated.animationDuration).toBe(240);
     expect(animated.animationDurationUpdate).toBe(240);
     expect(animated.animationEasingUpdate).toBe(CHART_UPDATE_EASING);
 
     const staticChart = withUpdateMotion(
-      { animation: false, animationDurationUpdate: 0, animationEasingUpdate: "linear" },
+      {
+        animation: false,
+        animationDuration: 0,
+        animationDurationUpdate: 0,
+        animationEasingUpdate: "linear",
+      },
       240,
     );
     expect(staticChart.animation).toBe(false);
+    expect(staticChart.animationDuration).toBe(0);
     expect(staticChart.animationDurationUpdate).toBe(0);
     expect(staticChart.animationEasingUpdate).toBe("linear");
   });
