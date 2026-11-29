@@ -1,4 +1,4 @@
-import { useEffectEvent, useRef, useState } from "react";
+import { useEffectEvent, useMemo, useState } from "react";
 import * as echarts from "echarts/core";
 import type { EChartsOption } from "@/components/viz";
 import { chartInk, neutralFill } from "@/components/viz/echartsTheme";
@@ -196,30 +196,43 @@ const resolve = (option: ScatterOption, chart: echarts.ECharts, view: ZoomView) 
 /**
  * Drag a box over a scatter to zoom each axis to the box: the chart draws
  * again with its option and new ends on the axes. `option` is the option of
- * the chart, with one x axis and one y axis. A new option draws the chart
- * again with no zoom.
+ * the chart, with one x axis and one y axis. When `resetKey` is given, the
+ * zoom stays across option updates (such as playback ticks) until `resetKey`
+ * changes; otherwise a new option clears the zoom.
  */
-export function useBoxZoom(option: ScatterOption) {
-  // The option that the zoom is for, and its window. In a box, because an option can be a function.
-  const [zoomedFor, setZoomedFor] = useState<{
+export function useBoxZoom(option: ScatterOption, resetKey?: string | number | boolean) {
+  // The option or key that the zoom is for, and its visible window.
+  const [zoom, setZoom] = useState<{
     option: ScatterOption;
+    resetKey: string | number | boolean | undefined;
+    range: ZoomWindow;
     window: ZoomWindow;
   } | null>(null);
-  const chartRef = useRef<echarts.ECharts | null>(null);
+  const zoomed =
+    zoom && (resetKey !== undefined ? zoom.resetKey === resetKey : zoom.option === option)
+      ? zoom
+      : null;
+  const zoomOption = useMemo(() => {
+    if (!zoomed) return option;
+    return (chart: echarts.ECharts): EChartsOption => {
+      const base = resolve(option, chart, { zoomed: true });
+      if (Array.isArray(base.xAxis) || Array.isArray(base.yAxis)) return base;
+      const { x, y } = zoomedAxes({ x: base.xAxis ?? {}, y: base.yAxis ?? {} }, zoomed.range);
+      return { ...base, xAxis: x, yAxis: y };
+    };
+  }, [option, zoomed]);
 
   const zoomChart = useEffectEvent((chart: echarts.ECharts, range: ZoomWindow) => {
     const base = resolve(option, chart, { zoomed: true });
     if (Array.isArray(base.xAxis) || Array.isArray(base.yAxis)) return;
     const axes = zoomedAxes({ x: base.xAxis ?? {}, y: base.yAxis ?? {} }, range);
-    chart.setOption({ ...base, xAxis: axes.x, yAxis: axes.y }, { notMerge: true });
     // The window is what the zoomed axes show, so a list of it holds the dots in the plot.
-    setZoomedFor({ option, window: axes.window });
+    setZoom({ option, resetKey, range, window: axes.window });
   });
 
   const attach = (chart: echarts.ECharts) => {
-    chartRef.current = chart;
     // A new chart starts with no zoom, such as after a change of theme.
-    setZoomedFor(null);
+    setZoom(null);
     const zr = chart.getZr();
     const dom = chart.getDom();
     let drag: { pointerId: number; start: Pixel; end: Pixel | null } | null = null;
@@ -367,16 +380,13 @@ export function useBoxZoom(option: ScatterOption) {
     };
   };
 
-  const reset = () => {
-    const chart = chartRef.current;
-    if (chart && !chart.isDisposed())
-      chart.setOption(resolve(option, chart, { zoomed: false }), { notMerge: true });
-    setZoomedFor(null);
+  return {
+    attach,
+    option: zoomOption,
+    zoomed: zoomed != null,
+    window: zoomed ? zoomed.window : null,
+    reset: () => setZoom(null),
   };
-
-  const zoomed = zoomedFor?.option === option;
-  const zoomWindow = zoomed ? zoomedFor.window : null;
-  return { attach, zoomed, window: zoomWindow, reset };
 }
 
 /** A button over the top right of a zoomed scatter */

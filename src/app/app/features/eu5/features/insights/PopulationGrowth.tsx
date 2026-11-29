@@ -155,7 +155,7 @@ function GrowthRateBars({
 
   const option = useMemo((): EChartsOption => {
     return {
-      dataset: { source: rows, dimensions: ["name", "ratePercent"] },
+      dataset: { source: rows, dimensions: ["id", "name", "ratePercent"] },
       grid: { left: 110, right: 24, top: 22, bottom: 28 },
       xAxis: {
         type: "value",
@@ -182,7 +182,7 @@ function GrowthRateBars({
       series: [
         {
           type: "bar",
-          encode: { x: "ratePercent", y: "name" },
+          encode: { x: "ratePercent", y: "name", itemId: "id" },
           itemStyle: { color: neutralMark },
           // A thin bar, so that a long list of a bright neutral is not a block.
           barMaxWidth: 10,

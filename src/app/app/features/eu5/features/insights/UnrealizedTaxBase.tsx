@@ -192,7 +192,11 @@ function UnrealizedTaxBaseBarChart({ countries }: { countries: CountryUnrealized
       series: [
         {
           type: "bar",
-          data: sorted.map((d) => ({ ...d, value: d.unrealizedTaxBase })),
+          data: sorted.map((d) => ({
+            ...d,
+            id: d.country.country.key,
+            value: d.unrealizedTaxBase,
+          })),
           // `wealth - tax base` is a non-negative magnitude.
           color: neutralMark,
           // A thin bar, so that a long list of a bright neutral is not a block.

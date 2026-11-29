@@ -377,7 +377,12 @@ function UnrealizedTaxBaseScatter({ locations }: { locations: LocationRow[] }) {
   const eligible = useMemo(() => locations.filter((r) => r.wealth > 0), [locations]);
 
   const scatterData = useMemo(
-    (): [number, number][] => eligible.map((r) => [r.wealth, r.taxBase]),
+    () =>
+      eligible.map((r) => ({
+        id: r.location.key,
+        name: r.location.name,
+        value: [r.wealth, r.taxBase] as [number, number],
+      })),
     [eligible],
   );
 
@@ -432,6 +437,7 @@ function UnrealizedTaxBaseScatter({ locations }: { locations: LocationRow[] }) {
           tooltip: { show: false },
         },
         {
+          id: "country-tax-base-scatter",
           type: "scatter",
           data: scatterData,
           symbolSize: 6,

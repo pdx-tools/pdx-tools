@@ -182,7 +182,7 @@ function CountryPopulationSpine({ countries }: { countries: ScopedCountryPopulat
     return {
       dataset: {
         source: rows,
-        dimensions: ["name", "rural", "town", "city", "megalopolis"],
+        dimensions: ["id", "name", "rural", "town", "city", "megalopolis"],
       },
       grid: { left: 110, right: 24, top: 10, bottom: 28 },
       xAxis: {
@@ -210,28 +210,28 @@ function CountryPopulationSpine({ countries }: { countries: ScopedCountryPopulat
           name: "Rural",
           type: "bar",
           stack: "population",
-          encode: { x: "rural", y: "name" },
+          encode: { x: "rural", y: "name", itemId: "id" },
           itemStyle: { color: RANK_COLORS.rural, ...markGap },
         },
         {
           name: "Town",
           type: "bar",
           stack: "population",
-          encode: { x: "town", y: "name" },
+          encode: { x: "town", y: "name", itemId: "id" },
           itemStyle: { color: RANK_COLORS.town, ...markGap },
         },
         {
           name: "City",
           type: "bar",
           stack: "population",
-          encode: { x: "city", y: "name" },
+          encode: { x: "city", y: "name", itemId: "id" },
           itemStyle: { color: RANK_COLORS.city, ...markGap },
         },
         {
           name: "Megalopolis",
           type: "bar",
           stack: "population",
-          encode: { x: "megalopolis", y: "name" },
+          encode: { x: "megalopolis", y: "name", itemId: "id" },
           itemStyle: { color: RANK_COLORS.megalopolis, ...markGap },
         },
       ],
@@ -467,7 +467,7 @@ export function PopulationTypeProfile({
         series: [
           {
             type: "bar",
-            encode: { x: "share", y: "label" },
+            encode: { x: "share", y: "label", itemId: "label" },
             itemStyle: { color: neutralMark },
             // A thin bar, so that a long list of a bright neutral is not a block.
             barMaxWidth: 10,
@@ -519,14 +519,14 @@ export function PopulationTypeProfile({
           name: "Over",
           type: "bar",
           stack: "delta",
-          encode: { x: "posBar", y: "label" },
+          encode: { x: "posBar", y: "label", itemId: "label" },
           itemStyle: { color: divergingPoles.cool, ...markGap },
         },
         {
           name: "Under",
           type: "bar",
           stack: "delta",
-          encode: { x: "negBar", y: "label" },
+          encode: { x: "negBar", y: "label", itemId: "label" },
           itemStyle: { color: divergingPoles.warm, ...markGap },
         },
       ],

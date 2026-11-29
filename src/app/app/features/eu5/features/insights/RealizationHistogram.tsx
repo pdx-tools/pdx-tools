@@ -58,7 +58,7 @@ export function RealizationHistogram({ countries }: { countries: CountryUnrealiz
       series: [
         {
           type: "bar",
-          data: buckets.map((b) => ({ ...b, value: b.count })),
+          data: buckets.map((b) => ({ ...b, id: `${b.lo}-${b.hi}`, value: b.count })),
           itemStyle: { color: neutralMark },
         },
       ],

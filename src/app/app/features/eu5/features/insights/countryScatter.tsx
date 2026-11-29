@@ -14,7 +14,7 @@ import {
 } from "@/components/viz/echartsTheme";
 import type { CountryRef, SelectionTargetData } from "@/wasm/wasm_eu5";
 import { formatTick } from "../../numberFormatting";
-import { useEu5HomeCountry } from "../../store";
+import { useEu5HomeCountry, useEu5UserSelectionRevision } from "../../store";
 import { useEu5SelectionTrigger } from "../profiles/useEu5Trigger";
 import { useEu5EntityChartClick } from "./useEntityChartClick";
 import { logName, ResetZoom, SCATTER_GRID, useBoxZoom } from "./scatterZoom";
@@ -605,8 +605,11 @@ export function CountryScatter<T>({
       series: [
         ...below,
         {
+          id: "country-scatter",
           type: "scatter",
           data: dots.map((dot) => ({
+            id: dot.point.country.country.key,
+            name: dot.point.country.country.name,
             value: dot.value,
             symbolSize: dot.symbolSize,
             label: { show: dot.labeled },
@@ -628,7 +631,8 @@ export function CountryScatter<T>({
     });
   }, [log, extent, sameY, dots, below, seriesIndex, xName, yName, yAxis, tooltip]);
 
-  const zoom = useBoxZoom(option);
+  const userSelectionRevision = useEu5UserSelectionRevision();
+  const zoom = useBoxZoom(option, `${logX}-${sameY}-${userSelectionRevision}`);
   const handleClick = useEu5EntityChartClick({
     kind: "country",
     getTarget: (params) => {
@@ -650,7 +654,7 @@ export function CountryScatter<T>({
     <>
       <div className="relative">
         <EChart
-          option={option}
+          option={zoom.option}
           style={{ height: "420px", width: "100%" }}
           onInit={(chart) => {
             handleClick(chart);
