@@ -1,4 +1,5 @@
 import { adaptiveDuration, withUpdateMotion } from "./chartMotion";
+import { createGpuScatter, gpuScatterOption } from "./gpuScatter";
 import { memo, useEffect, useEffectEvent, useRef } from "react";
 import * as echarts from "echarts/core";
 import {
@@ -98,14 +99,23 @@ export interface EChartProps {
   /** Called for each new chart. A function that it gives back runs before the chart goes. */
   onInit?: (chart: echarts.ECharts) => void | (() => void);
   className?: string;
+  /** Render a single circular scatterplot's points on the GPU. */
+  gpuScatter?: boolean;
 }
 
 export const escapeEChartsHtml = (value: unknown) =>
   echarts.format.encodeHTML(value == null ? "" : String(value));
 
-export const EChart = memo(function EChart({ option, style, onInit, className }: EChartProps) {
+export const EChart = memo(function EChart({
+  option,
+  style,
+  onInit,
+  className,
+  gpuScatter = false,
+}: EChartProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<echarts.ECharts | null>(null);
+  const gpuRef = useRef<ReturnType<typeof createGpuScatter>>(undefined);
   const theme = chartTheme(useGameTheme()?.theme);
   const onInitEvent = useEffectEvent((chart: echarts.ECharts) => onInit?.(chart));
 
@@ -120,10 +130,14 @@ export const EChart = memo(function EChart({ option, style, onInit, className }:
     const isSameOption = lastUpdateRef.current?.option === option;
     const duration = isSameOption ? 0 : adaptiveDuration(lastUpdateRef.current?.at ?? null, now);
     const resolved = typeof option === "function" ? option(chart) : option;
-    chart.setOption(withUpdateMotion(resolved, duration), { notMerge: true });
+    const next = withUpdateMotion(resolved, duration);
+    chart.setOption(gpuRef.current ? gpuScatterOption(next) : next, { notMerge: true });
+    gpuRef.current?.update(next);
     appliedRef.current = option;
     if (!isSameOption) lastUpdateRef.current = { option, at: now };
   });
+
+  const hasPendingOption = useEffectEvent(() => appliedRef.current !== option);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -132,7 +146,7 @@ export const EChart = memo(function EChart({ option, style, onInit, className }:
     let cleanup: void | (() => void);
     let size = { width: 0, height: 0 };
 
-    const resize = () => {
+    const resize = (syncGpu = true) => {
       const chart = chartRef.current;
       if (!chart || !visibleRef.current) return;
       const width = container.clientWidth;
@@ -140,17 +154,28 @@ export const EChart = memo(function EChart({ option, style, onInit, className }:
       if (width === 0 || height === 0 || (width === size.width && height === size.height)) return;
       size = { width, height };
       chart.resize();
+      if (syncGpu) gpuRef.current?.resize();
     };
 
     const activate = () => {
       if (!chartRef.current) {
         const chart = echarts.init(container, theme);
         chartRef.current = chart;
+        if (gpuScatter) {
+          gpuRef.current = createGpuScatter(chart, () => {
+            gpuRef.current?.dispose();
+            gpuRef.current = undefined;
+            appliedRef.current = null;
+            applyOption();
+          });
+        }
         size = { width: container.clientWidth, height: container.clientHeight };
         cleanup = onInitEvent(chart);
       } else {
-        resize();
+        // If a new option is pending, only resize ECharts here so WebGL rebuilds once in applyOption.
+        resize(!hasPendingOption());
       }
+      gpuRef.current?.resume();
       applyOption();
     };
 
@@ -162,6 +187,7 @@ export const EChart = memo(function EChart({ option, style, onInit, className }:
             if (!entry) return;
             visibleRef.current = entry.isIntersecting;
             if (entry.isIntersecting) activate();
+            else gpuRef.current?.pause();
           })
         : null;
     visibleRef.current = !visibility;
@@ -170,7 +196,7 @@ export const EChart = memo(function EChart({ option, style, onInit, className }:
 
     const resizeObserver = new ResizeObserver(() => {
       if (rafId != null) cancelAnimationFrame(rafId);
-      rafId = requestAnimationFrame(resize);
+      rafId = requestAnimationFrame(() => resize(true));
     });
     resizeObserver.observe(container);
 
@@ -178,13 +204,15 @@ export const EChart = memo(function EChart({ option, style, onInit, className }:
       if (rafId != null) cancelAnimationFrame(rafId);
       visibility?.disconnect();
       resizeObserver.disconnect();
+      gpuRef.current?.dispose();
+      gpuRef.current = undefined;
       cleanup?.();
       chartRef.current?.dispose();
       chartRef.current = null;
       appliedRef.current = null;
       lastUpdateRef.current = null;
     };
-  }, [theme]);
+  }, [gpuScatter, theme]);
 
   useEffect(() => {
     applyOption();
