@@ -602,30 +602,34 @@ export function createGpuScatter(chart: echarts.ECharts, fallback: () => void) {
       nextIds.add(k);
       const old = previous.get(k);
       const obj = isDatumObject(d) ? d : undefined;
+      const needSizeFn =
+        typeof obj?.symbolSize !== "number" && typeof series.symbolSize === "function";
+      const itemStyle = obj?.itemStyle;
+      const needPaintFn = itemStyle?.color === undefined && typeof seriesPaint === "function";
+      if (needSizeFn || needPaintFn) {
+        scratchParams.dataIndex = index;
+        scratchParams.data = d;
+        scratchParams.name = obj?.name;
+        scratchParams.value = val;
+      }
       const rawSize =
         typeof obj?.symbolSize === "number"
           ? obj.symbolSize
-          : typeof series.symbolSize === "function"
-            ? series.symbolSize(val, { data: d, dataIndex: index } as never)
+          : needSizeFn
+            ? (series.symbolSize as (v: number[], p: unknown) => number)(val, scratchParams)
             : (series.symbolSize ?? 8);
       const pointSize = typeof rawSize === "number" ? Math.max(0, rawSize) : 8;
 
-      const itemStyle = obj?.itemStyle;
       const opacity = itemStyle?.opacity ?? seriesOpacity;
       let resolvedFill: unknown = itemStyle?.color;
       if (resolvedFill === undefined) {
-        if (typeof seriesPaint === "function") {
-          scratchParams.dataIndex = index;
-          scratchParams.data = d;
-          scratchParams.name = obj?.name;
-          scratchParams.value = val;
-          resolvedFill = seriesPaint(scratchParams as never);
-        } else {
-          resolvedFill = seriesPaint;
-        }
+        resolvedFill = needPaintFn ? seriesPaint(scratchParams as never) : seriesPaint;
       }
       const parsedFill = parseColor(resolvedFill ?? obj?.color ?? "#1a9f99", DEFAULT_FILL);
-      const fill: RGBA = [parsedFill[0], parsedFill[1], parsedFill[2], parsedFill[3] * opacity];
+      const fill: RGBA =
+        opacity === 1
+          ? parsedFill
+          : [parsedFill[0], parsedFill[1], parsedFill[2], parsedFill[3] * opacity];
       const borderWidth = itemStyle?.borderWidth ?? seriesBorderWidth;
       const borderColor = itemStyle?.borderColor ?? seriesBorderColor;
       const border = borderWidth > 0 ? parseColor(borderColor, TRANSPARENT) : TRANSPARENT;
