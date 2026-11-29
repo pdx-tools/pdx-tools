@@ -78,9 +78,10 @@ export const EChart = memo(function EChart({
 }: EChartProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<echarts.ECharts | null>(null);
-  const gpuRef = useRef<
-    { scatter: NonNullable<ReturnType<typeof createGpuScatter>>; option: typeof gpuScatterOption }
-  >(undefined);
+  const gpuRef = useRef<{
+    scatter: NonNullable<ReturnType<typeof createGpuScatter>>;
+    option: typeof gpuScatterOption;
+  }>(undefined);
   const theme = chartTheme(useGameTheme()?.theme);
   const onInitEvent = useEffectEvent((chart: echarts.ECharts) => onInit?.(chart));
 
