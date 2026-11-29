@@ -19,20 +19,20 @@ use super::Eu5Analysis;
 pub struct CountryColumns {
     /// Row in the snapshot's `tags` dictionary.
     pub tag: Vec<TextRow>,
-    pub population: Vec<f64>,
-    pub development: Vec<f64>,
+    pub population: Vec<f32>,
+    pub development: Vec<f32>,
     pub locations: Vec<u32>,
-    pub wealth: Vec<f64>,
-    pub tax: Vec<f64>,
-    pub effective_development: Vec<f64>,
-    pub state_capacity: Vec<f64>,
-    pub births: Vec<f64>,
-    pub rural_population: Vec<f64>,
-    pub urban_population: Vec<f64>,
-    pub rgo_levels: Vec<f64>,
-    pub building_levels: Vec<f64>,
-    pub building_employment: Vec<f64>,
-    pub income: Vec<f64>,
+    pub wealth: Vec<f32>,
+    pub tax: Vec<f32>,
+    pub effective_development: Vec<f32>,
+    pub state_capacity: Vec<f32>,
+    pub births: Vec<f32>,
+    pub rural_population: Vec<f32>,
+    pub urban_population: Vec<f32>,
+    pub rgo_levels: Vec<f32>,
+    pub building_levels: Vec<f32>,
+    pub building_employment: Vec<f32>,
+    pub income: Vec<f32>,
     pub great_power_rank: NullableColumn<i32>,
 }
 campaign_analysis::columns!(rows CountryColumns, "countries" {
@@ -57,20 +57,28 @@ campaign_analysis::columns!(rows CountryColumns, "countries" {
 impl CountryColumns {
     fn value(&self, row: usize, metric: CountryMetric) -> Option<f64> {
         match metric {
-            CountryMetric::Population => self.population.get(row).copied(),
-            CountryMetric::Development => self.development.get(row).copied(),
+            CountryMetric::Population => self.population.get(row).copied().map(f64::from),
+            CountryMetric::Development => self.development.get(row).copied().map(f64::from),
             CountryMetric::Locations => self.locations.get(row).copied().map(f64::from),
-            CountryMetric::Wealth => self.wealth.get(row).copied(),
-            CountryMetric::Tax => self.tax.get(row).copied(),
-            CountryMetric::EffectiveDevelopment => self.effective_development.get(row).copied(),
-            CountryMetric::StateCapacity => self.state_capacity.get(row).copied(),
-            CountryMetric::Births => self.births.get(row).copied(),
-            CountryMetric::RuralPopulation => self.rural_population.get(row).copied(),
-            CountryMetric::UrbanPopulation => self.urban_population.get(row).copied(),
-            CountryMetric::RgoLevels => self.rgo_levels.get(row).copied(),
-            CountryMetric::BuildingLevels => self.building_levels.get(row).copied(),
-            CountryMetric::BuildingEmployment => self.building_employment.get(row).copied(),
-            CountryMetric::Income => self.income.get(row).copied(),
+            CountryMetric::Wealth => self.wealth.get(row).copied().map(f64::from),
+            CountryMetric::Tax => self.tax.get(row).copied().map(f64::from),
+            CountryMetric::EffectiveDevelopment => {
+                self.effective_development.get(row).copied().map(f64::from)
+            }
+            CountryMetric::StateCapacity => self.state_capacity.get(row).copied().map(f64::from),
+            CountryMetric::Births => self.births.get(row).copied().map(f64::from),
+            CountryMetric::RuralPopulation => {
+                self.rural_population.get(row).copied().map(f64::from)
+            }
+            CountryMetric::UrbanPopulation => {
+                self.urban_population.get(row).copied().map(f64::from)
+            }
+            CountryMetric::RgoLevels => self.rgo_levels.get(row).copied().map(f64::from),
+            CountryMetric::BuildingLevels => self.building_levels.get(row).copied().map(f64::from),
+            CountryMetric::BuildingEmployment => {
+                self.building_employment.get(row).copied().map(f64::from)
+            }
+            CountryMetric::Income => self.income.get(row).copied().map(f64::from),
             CountryMetric::GreatPowerRank => {
                 self.great_power_rank.get(row).flatten().map(f64::from)
             }
@@ -78,21 +86,22 @@ impl CountryColumns {
     }
 
     fn world_total(&self, metric: CountryMetric) -> Option<f64> {
+        let sum_f32 = |values: &[f32]| values.iter().map(|&value| f64::from(value)).sum();
         let total = match metric {
-            CountryMetric::Population => self.population.iter().sum(),
-            CountryMetric::Development => self.development.iter().sum(),
-            CountryMetric::Locations => self.locations.iter().map(|value| f64::from(*value)).sum(),
-            CountryMetric::Wealth => self.wealth.iter().sum(),
-            CountryMetric::Tax => self.tax.iter().sum(),
-            CountryMetric::EffectiveDevelopment => self.effective_development.iter().sum(),
-            CountryMetric::StateCapacity => self.state_capacity.iter().sum(),
-            CountryMetric::Births => self.births.iter().sum(),
-            CountryMetric::RuralPopulation => self.rural_population.iter().sum(),
-            CountryMetric::UrbanPopulation => self.urban_population.iter().sum(),
-            CountryMetric::RgoLevels => self.rgo_levels.iter().sum(),
-            CountryMetric::BuildingLevels => self.building_levels.iter().sum(),
-            CountryMetric::BuildingEmployment => self.building_employment.iter().sum(),
-            CountryMetric::Income => self.income.iter().sum(),
+            CountryMetric::Population => sum_f32(&self.population),
+            CountryMetric::Development => sum_f32(&self.development),
+            CountryMetric::Locations => self.locations.iter().map(|&value| f64::from(value)).sum(),
+            CountryMetric::Wealth => sum_f32(&self.wealth),
+            CountryMetric::Tax => sum_f32(&self.tax),
+            CountryMetric::EffectiveDevelopment => sum_f32(&self.effective_development),
+            CountryMetric::StateCapacity => sum_f32(&self.state_capacity),
+            CountryMetric::Births => sum_f32(&self.births),
+            CountryMetric::RuralPopulation => sum_f32(&self.rural_population),
+            CountryMetric::UrbanPopulation => sum_f32(&self.urban_population),
+            CountryMetric::RgoLevels => sum_f32(&self.rgo_levels),
+            CountryMetric::BuildingLevels => sum_f32(&self.building_levels),
+            CountryMetric::BuildingEmployment => sum_f32(&self.building_employment),
+            CountryMetric::Income => sum_f32(&self.income),
             CountryMetric::GreatPowerRank => return None,
         };
         finite(total)
@@ -135,7 +144,7 @@ impl PrefixKey for CountryText {
 }
 
 trait BreakdownValues {
-    fn column(&self) -> &Vec<f64>;
+    fn column(&self) -> &Vec<f32>;
 }
 
 macro_rules! breakdown_columns {
@@ -143,11 +152,11 @@ macro_rules! breakdown_columns {
         $(
             #[derive(Debug, Clone, Default, PartialEq)]
             pub struct $name {
-                pub value: Vec<f64>,
+                pub value: Vec<f32>,
             }
             campaign_analysis::columns!(rows $name, $table { value });
             impl BreakdownValues for $name {
-                fn column(&self) -> &Vec<f64> {
+                fn column(&self) -> &Vec<f32> {
                     &self.value
                 }
             }
@@ -228,11 +237,11 @@ impl PrefixKey for GoodMarket {
 /// Measurements for one good in one market.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct MarketGoodColumns {
-    pub price: NullableColumn<f64>,
-    pub total_taken: NullableColumn<f64>,
-    pub supply: NullableColumn<f64>,
-    pub demand: NullableColumn<f64>,
-    pub stockpile: NullableColumn<f64>,
+    pub price: NullableColumn<f32>,
+    pub total_taken: NullableColumn<f32>,
+    pub supply: NullableColumn<f32>,
+    pub demand: NullableColumn<f32>,
+    pub stockpile: NullableColumn<f32>,
 }
 campaign_analysis::columns!(rows MarketGoodColumns, "market_goods" {
     price,
@@ -243,7 +252,7 @@ campaign_analysis::columns!(rows MarketGoodColumns, "market_goods" {
 });
 
 impl MarketGoodColumns {
-    fn column(&self, metric: MarketMetric) -> &NullableColumn<f64> {
+    fn column(&self, metric: MarketMetric) -> &NullableColumn<f32> {
         match metric {
             MarketMetric::Price => &self.price,
             MarketMetric::TotalTaken => &self.total_taken,
@@ -451,8 +460,9 @@ impl Columns for Analytics {
         })
     }
 
-    /// Keys for `countries` and `markets` live in store registries; composite
-    /// prefix keys are local to the snapshot and count here.
+    /// Keys for `countries`, `markets`, and `market_goods` live in store
+    /// registries; remaining composite prefix keys are local to the snapshot
+    /// and count here.
     fn heap_bytes(&self) -> usize {
         self.countries.columns().heap_bytes()
             + self.tags.heap_bytes()
@@ -469,7 +479,6 @@ impl Columns for Analytics {
             + self.markets.columns().heap_bytes()
             + self.goods.heap_bytes()
             + self.market_names.heap_bytes()
-            + size_of_val(self.market_goods.keys())
             + self.market_goods.columns().heap_bytes()
     }
 
@@ -489,7 +498,6 @@ impl Columns for Analytics {
             + self.markets.columns().allocated_bytes()
             + self.goods.allocated_bytes()
             + self.market_names.allocated_bytes()
-            + size_of_val(self.market_goods.keys())
             + self.market_goods.columns().allocated_bytes()
     }
 }
@@ -498,10 +506,15 @@ fn finite(value: f64) -> Option<f64> {
     value.is_finite().then_some(value)
 }
 
+fn finite_f32(value: f64) -> Option<f32> {
+    let value = value as f32;
+    value.is_finite().then_some(value)
+}
+
 fn build_breakdown<C: RowColumns>(
     entries: BTreeMap<(CountryId, &str), f64>,
     table_name: &'static str,
-    build_columns: impl FnOnce(Vec<f64>) -> C,
+    build_columns: impl FnOnce(Vec<f32>) -> C,
 ) -> Result<(Texts, Table<CountryText, C, Prefixed>), TableError> {
     let texts = Texts::new(
         entries
@@ -514,7 +527,10 @@ fn build_breakdown<C: RowColumns>(
         .into_iter()
         .map(|((country, text), value)| {
             let text = texts.find(text).expect("a collected text");
-            (CountryText { country, text }, value)
+            (
+                CountryText { country, text },
+                finite_f32(value).unwrap_or(0.0),
+            )
         })
         .unzip();
     let table = Table::sorted_prefix(keys, build_columns(values))?;
@@ -542,11 +558,11 @@ struct CountryAccumulator<'a> {
 }
 
 struct MarketGoodValues {
-    price: Option<f64>,
-    total_taken: Option<f64>,
-    supply: Option<f64>,
-    demand: Option<f64>,
-    stockpile: Option<f64>,
+    price: Option<f32>,
+    total_taken: Option<f32>,
+    supply: Option<f32>,
+    demand: Option<f32>,
+    stockpile: Option<f32>,
 }
 
 impl Analytics {
@@ -574,11 +590,11 @@ impl Analytics {
                 raw_market_goods.insert(
                     (good.good.to_str(), market_id),
                     MarketGoodValues {
-                        price: finite(good.price),
-                        total_taken: finite(good.total_taken),
-                        supply: finite(good.supply),
-                        demand: finite(good.demand),
-                        stockpile: finite(good.stockpile),
+                        price: finite_f32(good.price),
+                        total_taken: finite_f32(good.total_taken),
+                        supply: finite_f32(good.supply),
+                        demand: finite_f32(good.demand),
+                        stockpile: finite_f32(good.stockpile),
                     },
                 );
             }
@@ -714,20 +730,20 @@ impl Analytics {
         for (id, acc) in totals {
             country_ids.push(id);
             tag_rows.push(tags.find(acc.tag).expect("a collected tag"));
-            population.push(acc.population);
-            development.push(acc.development);
+            population.push(finite_f32(acc.population).unwrap_or(0.0));
+            development.push(finite_f32(acc.development).unwrap_or(0.0));
             locations.push(acc.locations);
-            wealth.push(acc.wealth);
-            tax.push(acc.tax);
-            effective_development.push(acc.effective_development);
-            state_capacity.push(acc.state_capacity);
-            births.push(acc.births);
-            rural_population.push(acc.rural_population);
-            urban_population.push(acc.urban_population);
-            rgo_levels.push(acc.rgo_levels);
-            building_levels.push(acc.building_levels);
-            building_employment.push(acc.building_employment);
-            income.push(acc.income);
+            wealth.push(finite_f32(acc.wealth).unwrap_or(0.0));
+            tax.push(finite_f32(acc.tax).unwrap_or(0.0));
+            effective_development.push(finite_f32(acc.effective_development).unwrap_or(0.0));
+            state_capacity.push(finite_f32(acc.state_capacity).unwrap_or(0.0));
+            births.push(finite_f32(acc.births).unwrap_or(0.0));
+            rural_population.push(finite_f32(acc.rural_population).unwrap_or(0.0));
+            urban_population.push(finite_f32(acc.urban_population).unwrap_or(0.0));
+            rgo_levels.push(finite_f32(acc.rgo_levels).unwrap_or(0.0));
+            building_levels.push(finite_f32(acc.building_levels).unwrap_or(0.0));
+            building_employment.push(finite_f32(acc.building_employment).unwrap_or(0.0));
+            income.push(finite_f32(acc.income).unwrap_or(0.0));
             great_power_ranks.push(acc.great_power_rank);
         }
 
@@ -1202,7 +1218,8 @@ fn breakdown_series<C: BreakdownValues>(
                         .expect("a stored snapshot has an ID for each text");
                     totals
                         .entry(text_id)
-                        .or_insert_with(|| vec![None; snapshots.len()])[at] = Some(*value);
+                        .or_insert_with(|| vec![None; snapshots.len()])[at] =
+                        Some(f64::from(*value));
                 }
             }
             None => {
@@ -1210,14 +1227,21 @@ fn breakdown_series<C: BreakdownValues>(
                     continue;
                 }
                 exists[at] = true;
+                let mut sums = vec![None::<f64>; texts.len()];
                 for (key, value) in table.keys().iter().zip(table.columns().column()) {
+                    let sum = &mut sums[key.text.get() as usize];
+                    *sum = Some(sum.unwrap_or(0.0) + f64::from(*value));
+                }
+                for (row, total) in sums.into_iter().enumerate() {
+                    let Some(total) = total else {
+                        continue;
+                    };
                     let text_id = texts
-                        .id(key.text)
+                        .id(TextRow::new(row as u32))
                         .expect("a stored snapshot has an ID for each text");
-                    let slot = &mut totals
+                    totals
                         .entry(text_id)
-                        .or_insert_with(|| vec![None; snapshots.len()])[at];
-                    *slot = Some(slot.unwrap_or(0.0) + *value);
+                        .or_insert_with(|| vec![None; snapshots.len()])[at] = Some(total);
                 }
             }
         }
@@ -1261,7 +1285,7 @@ pub fn market_series(
 
     for snapshot in view.snapshots() {
         let analytics = &snapshot.payload().analytics;
-        let mut by_center = HashMap::<u32, Option<f64>>::new();
+        let mut by_center = HashMap::<u32, f64>::new();
         if let Some(good_row) = analytics.goods.find(&good) {
             let rows = analytics.market_goods.prefix_range(&good_row);
             let market_centers = &analytics.markets.columns().center;
@@ -1270,14 +1294,15 @@ pub fn market_series(
                     continue;
                 };
                 let center = market_centers[market_row];
-                if requested.contains(&center) && value.is_some() {
-                    by_center.insert(center, value);
+                if requested.contains(&center)
+                    && let Some(value) = value
+                {
+                    by_center.insert(center, f64::from(value));
                 }
             }
         }
         for item in &mut series {
-            item.values
-                .push(by_center.get(&item.key).copied().flatten());
+            item.values.push(by_center.get(&item.key).copied());
         }
     }
     series
@@ -1319,7 +1344,8 @@ pub fn market_weighted_price(
             if let (Some(price), Some(taken)) = (price, taken)
                 && taken > 0.0
             {
-                weighted_price += price * taken;
+                let taken = f64::from(taken);
+                weighted_price += f64::from(price) * taken;
                 volume += taken;
             }
         }

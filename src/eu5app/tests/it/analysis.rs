@@ -316,7 +316,7 @@ fn world_population_of_the_map_observations_agrees_with_the_world_summary() {
     let values: Vec<_> = world.rows.iter().map(|row| row.value).collect();
     assert_eq!(values, [Some(355_459_580.0), Some(358_275_487.0)]);
     assert_eq!(session.store().shared().locations.memory().indexes, 1);
-    assert_eq!(session.memory().layouts, 3);
+    assert_eq!(session.memory().layouts, 4);
 }
 
 #[test]
@@ -384,8 +384,8 @@ fn country_and_market_history_agree_with_parsed_saves() {
                 }
             }
         }
-        expected_poland_pop.push(Some(poland_pop));
-        expected_poland_dev.push(Some(poland_dev));
+        expected_poland_pop.push(Some(f64::from(poland_pop as f32)));
+        expected_poland_dev.push(Some(f64::from(poland_dev as f32)));
         expected_poland_religions.push(poland_religions);
         expected_world_locations.push(Some(f64::from(owned_locations)));
 
@@ -464,7 +464,11 @@ fn country_and_market_history_agree_with_parsed_saves() {
     for series in &religions {
         let expected: Vec<_> = expected_poland_religions
             .iter()
-            .map(|totals| Some(totals.get(&series.key).copied().unwrap_or(0.0)))
+            .map(|totals| {
+                Some(f64::from(
+                    totals.get(&series.key).copied().unwrap_or(0.0) as f32
+                ))
+            })
             .collect();
         assert_eq!(series.values, expected, "{}", series.key);
     }
@@ -510,5 +514,5 @@ fn country_and_market_history_agree_with_parsed_saves() {
     let first = view.snapshots()[0];
     assert!(eu5app::analysis::encode_map_frame(first).len() < first.encode().len());
     assert_eq!(session.store().shared().locations.memory().indexes, 1);
-    assert_eq!(session.memory().layouts, 5);
+    assert_eq!(session.memory().layouts, 7);
 }

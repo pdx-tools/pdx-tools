@@ -247,6 +247,7 @@ campaign_analysis::registries! {
         locations: IndexRegistry<LocationId>,
         countries: IndexRegistry<CountryId>,
         markets: IndexRegistry<MarketId>,
+        market_goods: IndexRegistry<GoodMarket>,
         tags: TextRegistry,
         religions: TextRegistry,
         materials: TextRegistry,
@@ -320,6 +321,9 @@ impl Game for Eu5Analysis {
             markets: shared
                 .markets
                 .prepare(&mut payload.analytics.markets, None)?,
+            market_goods: shared
+                .market_goods
+                .prepare(&mut payload.analytics.market_goods, None)?,
             tags: shared.tags.prepare(&mut payload.analytics.tags)?,
             religions: shared.religions.prepare(&mut payload.analytics.religions)?,
             materials: shared.materials.prepare(&mut payload.analytics.materials)?,
@@ -615,7 +619,7 @@ mod tests {
             vec![cid],
             CountryColumns {
                 tag: vec![tags.find("SAME").unwrap()],
-                population: vec![100.0 * f64::from(country_id)],
+                population: vec![100.0 * country_id as f32],
                 development: vec![10.0],
                 locations: vec![3],
                 wealth: vec![25.0],
@@ -964,6 +968,8 @@ mod tests {
         assert_eq!(analytics::market_centers(&view, CountryId::new(7)), [42]);
 
         let saved = view.snapshots()[0];
+        assert_eq!(store.shared().markets.memory().indexes, 1);
+        assert_eq!(store.shared().market_goods.memory().indexes, 1);
         let frame_bytes = encode_map_frame(saved);
         assert!(frame_bytes.len() < saved.encode().len());
         let frame = Observation::<Eu5Analysis>::decode(&frame_bytes).unwrap();
@@ -1006,13 +1012,13 @@ mod tests {
 
         let mut bad_country_float = base.clone();
         let mut cols = bad_country_float.analytics.countries.columns().clone();
-        cols.population[0] = f64::NAN;
+        cols.population[0] = f32::NAN;
         bad_country_float.analytics.countries =
             Table::sorted(bad_country_float.analytics.countries.keys().to_vec(), cols).unwrap();
 
         let mut bad_market_float = base.clone();
         let mut gcols = bad_market_float.analytics.market_goods.columns().clone();
-        gcols.price = [Some(f64::INFINITY), Some(5.0)].into_iter().collect();
+        gcols.price = [Some(f32::INFINITY), Some(5.0)].into_iter().collect();
         bad_market_float.analytics.market_goods = Table::sorted_prefix(
             bad_market_float.analytics.market_goods.keys().to_vec(),
             gcols,
