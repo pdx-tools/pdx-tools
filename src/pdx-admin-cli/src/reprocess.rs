@@ -331,14 +331,13 @@ fn diff_saves(db: &FlatSave, a: ParsedFile) -> anyhow::Result<UpdateSave> {
             .player_tag_name
             .ne(&db.player_tag_name)
             .then_some(a.player_tag_name),
-        player_start_tag: a
-            .player_start_tag
-            .ne(&db.player_start_tag)
+        player_start_tag: (!same_optional_text(&a.player_start_tag, &db.player_start_tag))
             .then_some(a.player_start_tag),
-        player_start_tag_name: a
-            .player_start_tag_name
-            .ne(&db.player_start_tag_name)
-            .then_some(a.player_start_tag_name),
+        player_start_tag_name: (!same_optional_text(
+            &a.player_start_tag_name,
+            &db.player_start_tag_name,
+        ))
+        .then_some(a.player_start_tag_name),
         date: a.date.ne(&db.date).then_some(a.date),
         days: a.days.ne(&db.days).then_some(a.days),
         score_date: a.score_date.ne(&score_date).then_some(a.score_date),
@@ -350,6 +349,14 @@ fn diff_saves(db: &FlatSave, a: ParsedFile) -> anyhow::Result<UpdateSave> {
             .then_some(a.patch_shorthand),
         hash: a.hash.ne(&db.hash).then_some(a.hash),
     })
+}
+
+/// The csv reader turns an empty field into `None`, even when the database
+/// stored an empty string, so treat empty and missing text as the same.
+fn same_optional_text(a: &Option<String>, b: &Option<String>) -> bool {
+    let a = a.as_deref().filter(|x| !x.is_empty());
+    let b = b.as_deref().filter(|x| !x.is_empty());
+    a == b
 }
 
 fn postgres_split(x: &str) -> Option<Vec<String>> {
@@ -426,6 +433,18 @@ mod tests {
     //         let v = serde_json::to_string(&update).unwrap();
     //         assert_eq!("{\"achievements\":[18,19]}", v);
     //     }
+
+    #[test]
+    fn test_same_optional_text() {
+        let some = |x: &str| Some(String::from(x));
+        assert!(same_optional_text(&None, &None));
+        assert!(same_optional_text(&some(""), &None));
+        assert!(same_optional_text(&None, &some("")));
+        assert!(same_optional_text(&some("ALB"), &some("ALB")));
+        assert!(!same_optional_text(&some("ALB"), &None));
+        assert!(!same_optional_text(&None, &some("ALB")));
+        assert!(!same_optional_text(&some("ALB"), &some("MNG")));
+    }
 
     #[test]
     fn test_postgres_split() {
