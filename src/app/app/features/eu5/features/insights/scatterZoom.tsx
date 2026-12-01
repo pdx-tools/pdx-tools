@@ -156,18 +156,20 @@ export function inWindow([x, y]: readonly [number, number], window: ZoomWindow):
 const EDGE_SNAP = 4;
 
 /**
- * The window of a box. A side drawn at the plot's edge goes to the axis's
- * end, a hair past it, so that it holds the dots on a floor and markers drawn
- * over the edge, such as a corner wedge, but not dots that the plot clips.
+ * The window of a box. A side drawn at the plot's edge goes to the axis's end,
+ * so that it holds the dots on a floor and markers drawn over the edge, such as
+ * a corner wedge, but not dots that the plot clips. `hair` widens such a side
+ * by that share of its value, for a list that must keep a dot on the end.
  */
 export function snapToEdges(
   range: ZoomWindow,
   drawn: { x: number; y: number; width: number; height: number },
   plot: { left: number; top: number; right: number; bottom: number },
   axes: ZoomWindow,
+  hair = 0,
 ): ZoomWindow {
   const near = (a: number, b: number) => Math.abs(a - b) <= EDGE_SNAP;
-  const out = (end: number, sign: number) => end + sign * Math.abs(end) * 1e-9;
+  const out = (end: number, sign: number) => end + sign * Math.abs(end) * hair;
   return {
     x: [
       near(drawn.x, plot.left) ? out(axes.x[0], -1) : range.x[0],
@@ -282,7 +284,12 @@ export function useBoxZoom(option: ScatterOption) {
       const [ax0 = 0, ay0 = 0] = corner([plot.left, plot.bottom]);
       const [ax1 = 0, ay1 = 0] = corner([plot.right, plot.top]);
       const axes: ZoomWindow = { x: [ax0, ax1], y: [ay0, ay1] };
-      zoomChart(chart, range, snapToEdges(range, drawn, plot, axes));
+      // The axes and the list take the same snapped box, so the list holds what the plot shows.
+      zoomChart(
+        chart,
+        snapToEdges(range, drawn, plot, axes),
+        snapToEdges(range, drawn, plot, axes, 1e-9),
+      );
 
       // The release of the drag is also a click, which must not select the dot under it.
       const swallow = (ev: MouseEvent) => ev.stopPropagation();

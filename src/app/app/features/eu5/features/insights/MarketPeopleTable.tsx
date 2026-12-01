@@ -15,6 +15,7 @@ import {
   formatShare,
 } from "../../numberFormatting";
 import { MarketLink } from "../profiles/EntityLink";
+import { Figure } from "../../components/Figure";
 import { EntityName } from "../../components/EntityName";
 import { POP_TYPE_LABELS } from "./populationConstants";
 import { POP_TYPE_INDEXES, shortMarketName, typeShare } from "./marketPeople";
@@ -182,16 +183,16 @@ export function MarketPeopleTable({
         </Eu5DataTable.SummaryLabel>
       </Eu5DataTable.SummaryCell>
       <Eu5DataTable.SummaryCell variant="num">
-        {formatCount(medians.people)}
+        <Figure value={medians.people} form="count" />
       </Eu5DataTable.SummaryCell>
       <Eu5DataTable.SummaryCell variant="num">
-        {formatMetric(medians.marketValue)}
+        <Figure value={medians.marketValue} />
       </Eu5DataTable.SummaryCell>
       <Eu5DataTable.SummaryCell variant="num">
-        {formatPerMillion(medians.valuePerMillion)}
+        <Figure value={medians.valuePerMillion} form="perMillion" />
       </Eu5DataTable.SummaryCell>
       <Eu5DataTable.SummaryCell variant="num">
-        {formatShare(medians.shares[popType] ?? 0)}
+        <Figure value={medians.shares[popType] ?? 0} form="share" />
       </Eu5DataTable.SummaryCell>
       <Eu5DataTable.SummaryCell />
     </Eu5DataTable.SummaryRow>

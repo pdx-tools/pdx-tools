@@ -315,13 +315,15 @@ pub struct MarketPeople {
 }
 
 impl MarketPeople {
-    /// The share of the people of the pop type at `index` in the pop types' order.
-    pub fn share(&self, index: usize) -> f64 {
-        if self.total == 0 {
-            0.0
-        } else {
-            f64::from(self.by_type.0[index]) / f64::from(self.total)
-        }
+    /// Each pop type's share of the people, in the order of the pop types.
+    pub fn shares(&self) -> [f64; 8] {
+        self.by_type.0.map(|count| {
+            if self.total == 0 {
+                0.0
+            } else {
+                f64::from(count) / f64::from(self.total)
+            }
+        })
     }
 }
 

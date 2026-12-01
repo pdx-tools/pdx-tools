@@ -50,11 +50,9 @@ fn market_ranks(rows: &[Counted]) -> Vec<MarketRanks> {
     let people = of(|r| f64::from(r.people.total));
     let value = of(|r| r.market_value);
     let per_million = of(Counted::value_per_million);
+    let all_shares: Vec<[f64; 8]> = rows.iter().map(|r| r.people.shares()).collect();
     let shares: Vec<Vec<_>> = (0..8)
-        .map(|t| {
-            let shares: Vec<f64> = rows.iter().map(|r| r.people.share(t)).collect();
-            ranks_of(&shares)
-        })
+        .map(|t| ranks_of(&all_shares.iter().map(|s| s[t]).collect::<Vec<_>>()))
         .collect();
     (0..rows.len())
         .map(|i| MarketRanks {

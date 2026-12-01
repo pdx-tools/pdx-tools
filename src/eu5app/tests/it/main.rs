@@ -586,7 +586,7 @@ fn market_people_add_up(ws: &mut Eu5Workspace, localization: &Localization) -> s
         check(row.ranks.market_value, &|r| r.market_value);
         check(row.ranks.value_per_million, &|r| r.value_per_million);
         for t in 0..8 {
-            let tied = check(row.ranks.type_shares[t], &|r| r.people.share(t));
+            let tied = check(row.ranks.type_shares[t], &|r| r.people.shares()[t]);
             largest_tie = largest_tie.max(tied);
         }
     }

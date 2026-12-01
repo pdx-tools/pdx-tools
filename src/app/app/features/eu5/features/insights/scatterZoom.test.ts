@@ -138,14 +138,22 @@ describe("snapToEdges", () => {
   const axes: ZoomWindow = { x: [100_000, 5e7], y: [10, 50_000] };
 
   it("takes a side drawn at the plot's edge to the axis's end, so dots on a floor stay in", () => {
-    const window = snapToEdges(range, { x: 57, y: 100, width: 200, height: 299 }, plot, axes);
+    const drawn = { x: 57, y: 100, width: 200, height: 299 };
+    const window = snapToEdges(range, drawn, plot, axes, 1e-9);
     expect(inWindow([100_000, 10], window)).toBe(true);
+    expect(snapToEdges(range, drawn, plot, axes).x[0]).toBe(100_000);
     expect(window.x[1]).toBe(4e6);
   });
 
   it("leaves out what the plot does not show", () => {
     const zoomed: ZoomWindow = { x: [1e6, 5e7], y: [1000, 50_000] };
-    const window = snapToEdges(range, { x: 57, y: 100, width: 200, height: 299 }, plot, zoomed);
+    const window = snapToEdges(
+      range,
+      { x: 57, y: 100, width: 200, height: 299 },
+      plot,
+      zoomed,
+      1e-9,
+    );
     expect(inWindow([200_000, 2000], window)).toBe(false);
   });
 
