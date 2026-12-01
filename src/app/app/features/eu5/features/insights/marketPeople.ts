@@ -1,4 +1,5 @@
-import type { MarketPeople, MarketPeopleRow } from "@/wasm/wasm_eu5";
+import type { MarketPeople, MarketPeopleRow, Rank } from "@/wasm/wasm_eu5";
+import { formatCount, formatRank } from "../../numberFormatting";
 import { POP_TYPE_LABELS } from "./populationConstants";
 import { roundEnd } from "./countryScatter";
 
@@ -82,6 +83,11 @@ export function selectionMode(
     : { kind: "many", rows: selected };
 }
 
+/** A rank among all markets, such as "#3 of 148" or "=#1 of 148" for a tie */
+export function rankAmong(rank: Rank, marketCount: number): string {
+  return `${formatRank(rank.rank, rank.tied)} of ${formatCount(marketCount)}`;
+}
+
 /** A market's name without the word every market name ends in */
 export function shortMarketName(name: string): string {
   return name.replace(/ Market$/, "");
@@ -92,6 +98,8 @@ export interface CompareRow {
   label: "People" | "Value" | "Per 1M" | PopTypeLabel;
   form: "count" | "metric" | "perMillion" | "share";
   values: number[];
+  /** Each value's rank among all markets */
+  ranks: Rank[];
   median: number;
 }
 
@@ -107,6 +115,7 @@ export function compareRows(
     label: POP_TYPE_LABELS[i],
     form: "share",
     values: rows.map((r) => typeShare(r.people, i)),
+    ranks: rows.map((r) => r.ranks.typeShares[i]!),
     median: medians.shares[i] ?? 0,
   })).filter((row) => row.median > 0 || row.values.some((v) => v > 0));
   return [
@@ -114,18 +123,21 @@ export function compareRows(
       label: "People",
       form: "count",
       values: rows.map((r) => r.people.total),
+      ranks: rows.map((r) => r.ranks.people),
       median: medians.people,
     },
     {
       label: "Value",
       form: "metric",
       values: rows.map((r) => r.marketValue),
+      ranks: rows.map((r) => r.ranks.marketValue),
       median: medians.marketValue,
     },
     {
       label: "Per 1M",
       form: "perMillion",
       values: rows.map((r) => r.valuePerMillion),
+      ranks: rows.map((r) => r.ranks.valuePerMillion),
       median: medians.valuePerMillion,
     },
     ...types,

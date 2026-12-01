@@ -1,5 +1,6 @@
+use super::rank::ranks_of;
 use super::*;
-use crate::entity_profile::MarketPeople;
+use crate::entity_profile::{MarketPeople, MarketRanks};
 use crate::population::pop_people;
 use eu5save::models::MarketId;
 
@@ -25,6 +26,30 @@ pub fn value_per_million(value: f64, people: u32) -> f64 {
     } else {
         value / f64::from(people) * 1e6
     }
+}
+
+/// Each market's ranks among the markets: by people, value, value per 1M, and
+/// each pop type's share of its people.
+pub(crate) fn market_ranks(rows: &[MarketPeopleAgg]) -> Vec<MarketRanks> {
+    let of =
+        |value: fn(&MarketPeopleAgg) -> f64| ranks_of(&rows.iter().map(value).collect::<Vec<_>>());
+    let people = of(|r| f64::from(r.people.total));
+    let value = of(|r| r.market_value);
+    let per_million = of(MarketPeopleAgg::value_per_million);
+    let shares: Vec<Vec<_>> = (0..8)
+        .map(|t| {
+            let shares: Vec<f64> = rows.iter().map(|r| r.people.share(t)).collect();
+            ranks_of(&shares)
+        })
+        .collect();
+    (0..rows.len())
+        .map(|i| MarketRanks {
+            people: people[i],
+            market_value: value[i],
+            value_per_million: per_million[i],
+            type_shares: std::array::from_fn(|t| shares[t][i]),
+        })
+        .collect()
 }
 
 impl Eu5Workspace<'_> {
@@ -71,6 +96,39 @@ impl Eu5Workspace<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::entity_profile::Rank;
+
+    fn market(id: u32, value: f64, by_type: [u32; 8]) -> MarketPeopleAgg {
+        let by_type = crate::population::PopTypePeople(by_type);
+        MarketPeopleAgg {
+            market_id: MarketId::new(id),
+            center_idx: LocationIdx::new(id),
+            market_value: value,
+            people: MarketPeople {
+                total: by_type.total(),
+                unowned: 0,
+                by_type,
+            },
+        }
+    }
+
+    #[test]
+    fn markets_rank_by_each_figure_and_share() {
+        let rows = [
+            market(1, 10.0, [50, 50, 0, 0, 0, 0, 0, 0]),
+            market(2, 30.0, [100, 0, 0, 0, 0, 0, 0, 0]),
+            market(3, 20.0, [25, 75, 0, 0, 0, 0, 0, 0]),
+        ];
+        let ranks = market_ranks(&rows);
+        let rank = |r: Rank| (r.rank, r.tied);
+        assert_eq!(rank(ranks[1].people), (1, 3));
+        assert_eq!(rank(ranks[1].market_value), (1, 1));
+        assert_eq!(rank(ranks[0].value_per_million), (3, 1));
+        assert_eq!(rank(ranks[2].type_shares[1]), (1, 1));
+        assert_eq!(rank(ranks[1].type_shares[1]), (3, 1));
+        // No market has burghers, so all share the first rank.
+        assert_eq!(rank(ranks[0].type_shares[2]), (1, 3));
+    }
 
     #[test]
     fn value_per_million_has_none_without_people() {

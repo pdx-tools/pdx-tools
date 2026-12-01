@@ -192,6 +192,7 @@ mod map_render;
 mod market_people;
 mod opening_view;
 mod overlay;
+mod rank;
 mod selection_ops;
 mod terrain_fill;
 mod timeline;

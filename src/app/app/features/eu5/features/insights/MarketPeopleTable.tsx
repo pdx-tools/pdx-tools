@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import type { MarketPeopleRow } from "@/wasm/wasm_eu5";
+import type { MarketPeopleRow, Rank } from "@/wasm/wasm_eu5";
 import { createColumnHelper } from "@/lib/tanstack-table";
 import { Tooltip } from "@/components/Tooltip";
 import { Eu5DataTable, Eu5MapDataTable, GameSelect, SectionTitle } from "../../components";
@@ -11,6 +11,7 @@ import {
   formatExactShare,
   formatMetric,
   formatPerMillion,
+  formatRank,
   formatShare,
 } from "../../numberFormatting";
 import { MarketLink } from "../profiles/EntityLink";
@@ -45,6 +46,20 @@ function OwnerCell({ owner }: { owner: MarketPeopleRow["owner"] }) {
   );
 }
 
+/** A market's rank among all markets, before a figure */
+function RankNote({ rank, marketCount }: { rank: Rank; marketCount: number }) {
+  return (
+    <Tooltip>
+      <Tooltip.Trigger asChild>
+        <span className="mr-1.5 text-game-ink-500">{formatRank(rank.rank, rank.tied)}</span>
+      </Tooltip.Trigger>
+      <Tooltip.Content side="top" className="text-xs">
+        Rank among all {formatCount(marketCount)} markets
+      </Tooltip.Content>
+    </Tooltip>
+  );
+}
+
 /**
  * One row per market: people, value, value per 1M people, the share of one pop
  * type, and the owner. A pop type picker at the head picks the share column.
@@ -57,6 +72,7 @@ export function MarketPeopleTable({
   onHover,
 }: {
   title: string;
+  /** All markets, or the ones in a selection or a zoom box, which show their ranks */
   rows: MarketPeopleRow[];
   /** Each column's median over all markets */
   medians: MarketColumnMedians;
@@ -65,67 +81,79 @@ export function MarketPeopleTable({
   onHover: (market: number | null) => void;
 }) {
   const [popType, setPopType] = useState<PopTypeIndex>(0);
+  const ranked = rows.length < marketCount;
 
-  const columns = useMemo(
-    () => [
+  const columns = useMemo(() => {
+    // Rows that are not all markets lead the sorted column with each one's rank among all.
+    const numeric = (
+      id: string,
+      headerLabel: string,
+      value: (row: MarketPeopleRow) => number,
+      text: (value: number) => string,
+      rank: (row: MarketPeopleRow) => Rank,
+      meta: { exact?: (value: number) => string | undefined; term?: "valuePerMillion" },
+    ) =>
+      columnHelper.accessor(value, {
+        id,
+        sortFn: "basic",
+        meta: Eu5DataTable.meta({ headerLabel, variant: "num", ...meta }),
+        cell: (info) => (
+          <Eu5DataTable.NumericCell>
+            {ranked && info.column.getIsSorted() !== false && (
+              <RankNote rank={rank(info.row.original)} marketCount={marketCount} />
+            )}
+            {text(info.getValue())}
+          </Eu5DataTable.NumericCell>
+        ),
+      });
+
+    return [
       columnHelper.accessor((row) => row.market.market.name, {
         id: "market",
         sortFn: "text",
         meta: Eu5DataTable.meta({ headerLabel: "Market", variant: "pin" }),
         cell: ({ row }) => <MarketLink market={row.original.market} backLabel={BACK_LABEL} />,
       }),
-      columnHelper.accessor((row) => row.people.total, {
-        id: "people",
-        sortFn: "basic",
-        meta: Eu5DataTable.meta({
-          headerLabel: "People",
-          variant: "num",
-          exact: formatExactCount,
-        }),
-        cell: (info) => (
-          <Eu5DataTable.NumericCell>{formatCount(info.getValue())}</Eu5DataTable.NumericCell>
-        ),
-      }),
-      columnHelper.accessor("marketValue", {
-        sortFn: "basic",
-        meta: Eu5DataTable.meta({ headerLabel: "Value", variant: "num" }),
-        cell: (info) => (
-          <Eu5DataTable.NumericCell>{formatMetric(info.getValue())}</Eu5DataTable.NumericCell>
-        ),
-      }),
-      columnHelper.accessor("valuePerMillion", {
-        sortFn: "basic",
-        meta: Eu5DataTable.meta({
-          headerLabel: "Per 1M",
-          variant: "num",
-          term: "valuePerMillion",
-          exact: formatExactPerMillion,
-        }),
-        cell: (info) => (
-          <Eu5DataTable.NumericCell>{formatPerMillion(info.getValue())}</Eu5DataTable.NumericCell>
-        ),
-      }),
-      columnHelper.accessor((row) => typeShare(row.people, popType), {
-        id: "share",
-        sortFn: "basic",
-        meta: Eu5DataTable.meta({
-          headerLabel: POP_TYPE_LABELS[popType],
-          variant: "num",
-          exact: formatExactShare,
-        }),
-        cell: (info) => (
-          <Eu5DataTable.NumericCell>{formatShare(info.getValue())}</Eu5DataTable.NumericCell>
-        ),
-      }),
+      numeric(
+        "people",
+        "People",
+        (row) => row.people.total,
+        formatCount,
+        (row) => row.ranks.people,
+        { exact: formatExactCount },
+      ),
+      numeric(
+        "marketValue",
+        "Value",
+        (row) => row.marketValue,
+        formatMetric,
+        (row) => row.ranks.marketValue,
+        {},
+      ),
+      numeric(
+        "valuePerMillion",
+        "Per 1M",
+        (row) => row.valuePerMillion,
+        formatPerMillion,
+        (row) => row.ranks.valuePerMillion,
+        { exact: formatExactPerMillion, term: "valuePerMillion" },
+      ),
+      numeric(
+        "share",
+        POP_TYPE_LABELS[popType],
+        (row) => typeShare(row.people, popType),
+        formatShare,
+        (row) => row.ranks.typeShares[popType]!,
+        { exact: formatExactShare },
+      ),
       columnHelper.accessor((row) => row.owner?.tag, {
         id: "owner",
         sortFn: (a, b) => compareOwners(a.original, b.original),
         meta: Eu5DataTable.meta({ headerLabel: "Owner" }),
         cell: ({ row }) => <OwnerCell owner={row.original.owner} />,
       }),
-    ],
-    [popType],
-  );
+    ];
+  }, [popType, ranked, marketCount]);
 
   const summary = (
     <Eu5DataTable.SummaryRow>

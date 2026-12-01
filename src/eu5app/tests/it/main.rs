@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use eu5app::game_data::Localization;
 use eu5app::hover::presentation::DisplayData as HoverDisplayData;
+use eu5app::insights::markets::presentation::MarketPeopleRow;
 use eu5app::population::PopulationHistory;
 use eu5app::{
     EntityKind, Eu5SaveLoader, Eu5Workspace, LocationData, MapMode, SelectionOp, SelectionSet,
@@ -558,6 +559,7 @@ fn market_people_add_up(ws: &mut Eu5Workspace, localization: &Localization) -> s
 
     // A profile takes time, so a sample of the markets is enough.
     let presenter = ws.localized(localization).presenter();
+    let mut largest_tie = 0;
     for row in rows.iter().step_by(10) {
         let profile = presenter
             .market_profile_for(MarketId::new(row.market.market.key.value()))
@@ -567,6 +569,26 @@ fn market_people_add_up(ws: &mut Eu5Workspace, localization: &Localization) -> s
             profile.people.total,
             profile.header.headline.total_population
         );
+        assert_eq!(profile.ranks, row.ranks);
+        assert_eq!(profile.cohort as usize, rows.len());
+
+        // A rank counts the markets above, and a tie the markets with the same value.
+        let check = |rank: eu5app::entity_profile::Rank,
+                     value: &dyn Fn(&MarketPeopleRow) -> f64| {
+            let own = value(row);
+            let above = rows.iter().filter(|r| value(r) > own).count();
+            let tied = rows.iter().filter(|r| value(r) == own).count();
+            assert_eq!(rank.rank as usize, above + 1);
+            assert_eq!(rank.tied as usize, tied);
+            rank.tied
+        };
+        check(row.ranks.people, &|r| f64::from(r.people.total));
+        check(row.ranks.market_value, &|r| r.market_value);
+        check(row.ranks.value_per_million, &|r| r.value_per_million);
+        for t in 0..8 {
+            let tied = check(row.ranks.type_shares[t], &|r| r.people.share(t));
+            largest_tie = largest_tie.max(tied);
+        }
     }
 
     // A country's land scopes the markets centered in it.
@@ -591,6 +613,7 @@ fn market_people_add_up(ws: &mut Eu5Workspace, localization: &Localization) -> s
         "unowned_people": unowned,
         "markets_with_unowned": rows.iter().filter(|row| row.people.unowned > 0).count(),
         "markets_of_a_country": selected,
+        "largest_share_tie": largest_tie,
     })
 }
 

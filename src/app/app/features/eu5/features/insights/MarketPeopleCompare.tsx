@@ -4,12 +4,12 @@ import type { MarketPeopleRow } from "@/wasm/wasm_eu5";
 import { Tooltip } from "@/components/Tooltip";
 import { sectionLabel } from "@/components/game/SectionTitle";
 import { focusRing } from "@/components/game/focusRing";
-import { Figure } from "../../components/Figure";
+import { Figure, figureExact, figureText } from "../../components/Figure";
 import { DefinedTerm, EntityName, glossaryTerm } from "../../components/EntityName";
 import { SectionTitle } from "../../components";
 import { formatCount } from "../../numberFormatting";
 import { MarketLink } from "../profiles/EntityLink";
-import { compareRows, shortMarketName } from "./marketPeople";
+import { compareRows, rankAmong, shortMarketName } from "./marketPeople";
 import type { MarketColumnMedians } from "./marketPeople";
 
 const cell = "h-[30px] border-b border-game-line px-2 py-0.5 align-middle";
@@ -47,6 +47,19 @@ function MarketHead({ market }: { market: MarketPeopleRow["market"] }) {
         </Tooltip.Content>
       </Tooltip>
     </th>
+  );
+}
+
+/** A cell's full value, if its figure hides one, over its rank among all markets */
+function CellTip({ exact, rank }: { exact: string | undefined; rank: string }) {
+  return exact === undefined ? (
+    rank
+  ) : (
+    <>
+      {exact}
+      <br />
+      {rank}
+    </>
   );
 }
 
@@ -127,7 +140,19 @@ export function MarketPeopleCompare({
                     key={rows[i]!.market.market.key}
                     className={cx(cell, "text-right font-game-num tabular-nums")}
                   >
-                    <Figure value={value} form={line.form} />
+                    <Tooltip>
+                      <Tooltip.Trigger asChild>
+                        <span tabIndex={0} className={cx("rounded-[1px]", focusRing)}>
+                          {figureText(value, line.form)}
+                        </span>
+                      </Tooltip.Trigger>
+                      <Tooltip.Content side="top" className="font-game-num text-xs tabular-nums">
+                        <CellTip
+                          exact={figureExact(value, line.form)}
+                          rank={rankAmong(line.ranks[i]!, marketCount)}
+                        />
+                      </Tooltip.Content>
+                    </Tooltip>
                   </td>
                 ))}
                 <td className={cx(cell, medianBand, "text-right font-game-num tabular-nums")}>

@@ -1,5 +1,6 @@
 use eu5save::{hash::FnvHashMap, models::CountryDiplomacy};
 
+use super::rank::RankCount;
 use super::*;
 use crate::population::{LITERACY_SCALE, POP_SIZE_SCALE, pop_people, pop_type_index};
 
@@ -140,16 +141,18 @@ impl<'bump> Eu5Workspace<'bump> {
             })
             .collect();
         let member_countries = self.market_member_countries_from_merchants(market);
-        let people = self
-            .market_people()
-            .into_iter()
-            .find(|row| row.market_id == market_id)?;
+        let markets = self.market_people();
+        let ranks = super::market_people::market_ranks(&markets);
+        let index = markets.iter().position(|row| row.market_id == market_id)?;
+        let people = &markets[index];
         Some(MarketProfile {
             center_id: market.center.value(),
             header,
             market_value,
             people: people.people,
             value_per_million: people.value_per_million(),
+            ranks: ranks[index],
+            cohort: markets.len() as u32,
             owner_country,
             location_market_access,
             location_market_attraction,
@@ -1261,27 +1264,5 @@ fn into_profile_subject_type(t: SaveDiplomacySubjectType) -> DiplomacySubjectTyp
         SaveDiplomacySubjectType::Conquistador => DiplomacySubjectType::Conquistador,
         SaveDiplomacySubjectType::TradeCompany => DiplomacySubjectType::TradeCompany,
         SaveDiplomacySubjectType::Other => DiplomacySubjectType::Other,
-    }
-}
-
-/// A rank in the making: the countries above a value, and those that have it.
-#[derive(Default)]
-struct RankCount {
-    above: u32,
-    tied: u32,
-}
-
-impl RankCount {
-    fn see(&mut self, other: f64, own: f64) {
-        if other > own {
-            self.above += 1;
-        } else if other == own {
-            self.tied += 1;
-        }
-    }
-
-    /// One plus the countries above, so a tie shares the better rank.
-    fn rank(&self) -> u32 {
-        self.above + 1
     }
 }

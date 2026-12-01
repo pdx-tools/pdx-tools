@@ -314,6 +314,39 @@ pub struct MarketPeople {
     pub by_type: crate::population::PopTypePeople,
 }
 
+impl MarketPeople {
+    /// The share of the people of the pop type at `index` in the pop types' order.
+    pub fn share(&self, index: usize) -> f64 {
+        if self.total == 0 {
+            0.0
+        } else {
+            f64::from(self.by_type.0[index]) / f64::from(self.total)
+        }
+    }
+}
+
+/// A place among all entities of a kind: one plus those above, so a tie shares the
+/// better rank. `tied` counts the entities with the same value, this one too.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub struct Rank {
+    pub rank: u32,
+    pub tied: u32,
+}
+
+/// A market's ranks among all markets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub struct MarketRanks {
+    pub people: Rank,
+    pub market_value: Rank,
+    pub value_per_million: Rank,
+    /// Each pop type's share of the people, in the order of the pop types.
+    pub type_shares: [Rank; 8],
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase")]
@@ -536,12 +569,15 @@ present_dto! {
 }
 
 present_dto! {
+    /// `cohort` is the number of markets that the ranks count.
     pub(crate) workspace MarketProfileSource => pub MarketProfile {
         center_id: u32,
         header: EntityHeaderSource => EntityHeader,
         market_value: f64,
         people: MarketPeople,
         value_per_million: f64,
+        ranks: MarketRanks,
+        cohort: u32,
         owner_country: Option<crate::presentation::CountryRefSource> => Option<CountryRef>,
         location_market_access: Vec<f64>,
         location_market_attraction: Vec<f64>,

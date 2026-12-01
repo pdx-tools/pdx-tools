@@ -7,6 +7,7 @@ import {
   compareRows,
   hoverShares,
   median,
+  rankAmong,
   selectionMode,
   stackOffsets,
   stripScale,
@@ -29,6 +30,12 @@ function row(
     marketValue: extra.value ?? 0,
     valuePerMillion: total ? ((extra.value ?? 0) / total) * 1e6 : 0,
     people: { total, unowned: 0, byType: types as MarketPeopleRow["people"]["byType"] },
+    ranks: {
+      people: { rank: key, tied: 1 },
+      marketValue: { rank: key, tied: 1 },
+      valuePerMillion: { rank: key, tied: 1 },
+      typeShares: types.map(() => ({ rank: key, tied: 1 })),
+    },
     inScope: extra.inScope ?? true,
   } as MarketPeopleRow;
 }
@@ -143,6 +150,13 @@ describe("stripSpread", () => {
       expect(v).toBeGreaterThanOrEqual(0);
       expect(v).toBeLessThan(1);
     }
+  });
+});
+
+describe("rankAmong", () => {
+  it("names the count it ranks among, and marks a tie", () => {
+    expect(rankAmong({ rank: 3, tied: 1 }, 148)).toBe("#3 of 148");
+    expect(rankAmong({ rank: 1, tied: 56 }, 148)).toBe("=#1 of 148");
   });
 });
 

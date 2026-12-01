@@ -20,6 +20,7 @@ import { POP_TYPE_LABELS } from "./populationConstants";
 import {
   hoverShares,
   POP_TYPE_INDEXES,
+  rankAmong,
   shortMarketName,
   stackOffsets,
   stripScale,
@@ -49,10 +50,11 @@ interface StripDot {
   share: number;
 }
 
-function dotTooltip({ row, type, share }: StripDot): string {
+function dotTooltip({ row, type, share }: StripDot, marketCount: number): string {
   return [
     `<strong>${escapeEChartsHtml(row.market.market.name)}</strong>`,
     `${POP_TYPE_LABELS[type]}: ${formatShare(share)} (${formatCount(row.people.byType[type])})`,
+    `Rank: ${rankAmong(row.ranks.typeShares[type]!, marketCount)}`,
     `People: ${formatCount(row.people.total)}`,
   ].join("<br/>");
 }
@@ -271,7 +273,7 @@ export function PopTypeStrips({
               ].join("<br/>");
             }
             const dot = dotAt(seriesIndex, params.dataIndex);
-            return dot ? dotTooltip(dot) : "";
+            return dot ? dotTooltip(dot, rows.length) : "";
           },
         },
         series,

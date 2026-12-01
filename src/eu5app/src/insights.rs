@@ -466,6 +466,7 @@ pub mod markets {
             market_value: f64,
             value_per_million: f64,
             people: crate::entity_profile::MarketPeople,
+            ranks: crate::entity_profile::MarketRanks,
             in_scope: bool,
         }
 

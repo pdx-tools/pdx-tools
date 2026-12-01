@@ -157,6 +157,7 @@ input_file: src/eu5app/tests/it/saves.d/Poland_1455-01-01.eu5.save
     }
   },
   "market_people": {
+    "largest_share_tie": 43,
     "markets": 139,
     "markets_of_a_country": 1,
     "markets_with_unowned": 58,

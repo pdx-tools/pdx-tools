@@ -26,7 +26,7 @@ import {
 import type { FloorMarker, LabelDot } from "./countryScatter";
 import { inWindow, logName, ResetZoom, SCATTER_GRID, useBoxZoom } from "./scatterZoom";
 import { useEu5EntityChartClick } from "./useEntityChartClick";
-import { notedUnownedShare, shortMarketName } from "./marketPeople";
+import { notedUnownedShare, rankAmong, shortMarketName } from "./marketPeople";
 import type { SelectionMode } from "./marketPeople";
 
 /** The markets that the scatter names with no zoom, by value per 1M people */
@@ -56,13 +56,13 @@ function ringSeries(dot: MarketDot | null) {
   };
 }
 
-function tooltip(row: MarketPeopleRow): string {
+function tooltip(row: MarketPeopleRow, marketCount: number): string {
   const unowned = notedUnownedShare(row.people);
   return [
     `<strong>${escapeEChartsHtml(row.market.market.name)}</strong>`,
     `Market value: ${formatExact(row.marketValue)}`,
     `People: ${formatFixed(row.people.total, 0)}`,
-    `Value per 1M people: ${formatPerMillion(row.valuePerMillion)}`,
+    `Value per 1M people: ${formatPerMillion(row.valuePerMillion)} (${rankAmong(row.ranks.valuePerMillion, marketCount)})`,
     ...(unowned === null
       ? []
       : [`In unowned land: ${formatFixed(row.people.unowned, 0)} (${formatPercent(unowned)})`]),
@@ -185,7 +185,7 @@ export function MarketPeopleScatter({
           formatter: (params) => {
             if (Array.isArray(params) || params.seriesIndex !== 1) return "";
             const dot = dots[params.dataIndex];
-            return dot ? tooltip(dot.row) : "";
+            return dot ? tooltip(dot.row, rows.length) : "";
           },
         },
         series: [
@@ -225,7 +225,7 @@ export function MarketPeopleScatter({
         ],
       };
     };
-  }, [domain, dots, medianPerMillion]);
+  }, [domain, dots, medianPerMillion, rows.length]);
 
   const zoom = useBoxZoom(option);
 
