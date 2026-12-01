@@ -20,7 +20,10 @@ import { compareOwners, POP_TYPE_INDEXES, typeShare } from "./marketPeople";
 import type { MarketColumnMedians, PopTypeIndex } from "./marketPeople";
 
 const BACK_LABEL = "Markets";
-const columnHelper = createColumnHelper<MarketPeopleRow>();
+/** A market with the share of the picked pop type. New rows for each pick, because the table keeps the values of a row. */
+type ListRow = MarketPeopleRow & { share: number };
+
+const columnHelper = createColumnHelper<ListRow>();
 
 function OwnerCell({ owner }: { owner: MarketPeopleRow["owner"] }) {
   if (!owner) return null;
@@ -82,15 +85,19 @@ export function MarketPeopleTable({
 }) {
   const [popType, setPopType] = useState<PopTypeIndex>(0);
   const ranked = rows.length < marketCount;
+  const data = useMemo(
+    () => rows.map((row): ListRow => ({ ...row, share: typeShare(row.people, popType) })),
+    [rows, popType],
+  );
 
   const columns = useMemo(() => {
     // Rows that are not all markets lead the sorted column with each one's rank among all.
     const numeric = (
       id: string,
       headerLabel: string,
-      value: (row: MarketPeopleRow) => number,
+      value: (row: ListRow) => number,
       text: (value: number) => string,
-      rank: (row: MarketPeopleRow) => Rank,
+      rank: (row: ListRow) => Rank,
       meta: { exact?: (value: number) => string | undefined; term?: "valuePerMillion" },
     ) =>
       columnHelper.accessor(value, {
@@ -141,7 +148,7 @@ export function MarketPeopleTable({
       numeric(
         "share",
         POP_TYPE_LABELS[popType],
-        (row) => typeShare(row.people, popType),
+        (row) => row.share,
         formatShare,
         (row) => row.ranks.typeShares[popType]!,
         { exact: formatExactShare },
@@ -206,7 +213,7 @@ export function MarketPeopleTable({
       <Eu5MapDataTable
         className="w-full"
         columns={columns}
-        data={rows}
+        data={data}
         getRowHoverTarget={(row) => ({ kind: "market", marketId: row.market.market.key })}
         onRowHoverChange={(row) => onHover(row?.market.market.key ?? null)}
         initialSorting={[{ id: "people", desc: true }]}
