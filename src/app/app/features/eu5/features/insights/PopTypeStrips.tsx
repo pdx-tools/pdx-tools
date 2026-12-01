@@ -199,7 +199,8 @@ export function PopTypeStrips({
           selected.map((d) => place(d.share)),
           (selectedDot / plotWidth) * scale.end,
           selectedDot / ROW_HEIGHT,
-          (ROW_HEIGHT - selectedDot) / 2 / ROW_HEIGHT,
+          // The dot's rim takes half a px more.
+          (ROW_HEIGHT - selectedDot - 1) / 2 / ROW_HEIGHT,
         );
         const dots = (
           list: StripDot[],
@@ -213,6 +214,8 @@ export function PopTypeStrips({
           yAxisIndex: i,
           z,
           symbolSize: size,
+          // A hovered dot has a ring, so it does not grow.
+          emphasis: { scale: false },
           data: list.map((d, n) => {
             // A market past the end sits on it, pointing past it.
             const past = d.share > scale.end;

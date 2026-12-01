@@ -2,6 +2,8 @@ import { useMemo, useState } from "react";
 import type { MarketPeopleRow, Rank } from "@/wasm/wasm_eu5";
 import { createColumnHelper } from "@/lib/tanstack-table";
 import { Tooltip } from "@/components/Tooltip";
+import { cx } from "class-variance-authority";
+import { focusRing } from "@/components/game/focusRing";
 import { Eu5DataTable, GameSelect, SectionTitle } from "../../components";
 import { Eu5Flag } from "../../components/flags/Eu5Flag";
 import {
@@ -58,7 +60,13 @@ function RankNote({ rank, marketCount }: { rank: Rank; marketCount: number }) {
   return (
     <Tooltip>
       <Tooltip.Trigger asChild>
-        <span className="mr-1.5 text-game-ink-500">{formatRank(rank.rank, rank.tied)}</span>
+        <span
+          tabIndex={0}
+          aria-label={`Rank ${formatRank(rank.rank, rank.tied)} among all ${formatCount(marketCount)} markets`}
+          className={cx("mr-1.5 rounded-[1px] text-game-ink-500", focusRing)}
+        >
+          {formatRank(rank.rank, rank.tied)}
+        </span>
       </Tooltip.Trigger>
       <Tooltip.Content side="top" className="text-xs">
         Rank among all {formatCount(marketCount)} markets
