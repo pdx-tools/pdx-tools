@@ -5,6 +5,7 @@ import {
   columnMedians,
   compareOwners,
   compareRows,
+  hoverShares,
   median,
   selectionMode,
   stackOffsets,
@@ -142,5 +143,16 @@ describe("stripSpread", () => {
       expect(v).toBeGreaterThanOrEqual(0);
       expect(v).toBeLessThan(1);
     }
+  });
+});
+
+describe("hoverShares", () => {
+  it("skips the types a market has none of", () => {
+    const shares = hoverShares(row(1, [75, 0, 20, 0, 0, 0, 0, 5]).people);
+    expect(shares).toEqual([
+      { type: 0, share: 0.75 },
+      { type: 2, share: 0.2 },
+      { type: 7, share: 0.05 },
+    ]);
   });
 });

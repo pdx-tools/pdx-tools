@@ -54,6 +54,7 @@ export function MarketPeopleTable({
   rows,
   medians,
   marketCount,
+  onHover,
 }: {
   title: string;
   rows: MarketPeopleRow[];
@@ -61,6 +62,7 @@ export function MarketPeopleTable({
   medians: MarketColumnMedians;
   /** All markets of the save */
   marketCount: number;
+  onHover: (market: number | null) => void;
 }) {
   const [popType, setPopType] = useState<PopTypeIndex>(0);
 
@@ -178,6 +180,7 @@ export function MarketPeopleTable({
         columns={columns}
         data={rows}
         getRowHoverTarget={(row) => ({ kind: "market", marketId: row.market.market.key })}
+        onRowHoverChange={(row) => onHover(row?.market.market.key ?? null)}
         initialSorting={[{ id: "people", desc: true }]}
         summary={summary}
         pagination

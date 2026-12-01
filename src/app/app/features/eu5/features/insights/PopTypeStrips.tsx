@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef, useEffectEvent } from "react";
 import type * as echarts from "echarts/core";
 import type { MarketPeopleRow } from "@/wasm/wasm_eu5";
 import { EChart } from "@/components/viz";
@@ -6,8 +6,10 @@ import type { EChartsOption } from "@/components/viz";
 import { escapeEChartsHtml } from "@/components/viz/EChart";
 import {
   chartInk,
+  chartText,
   chartTooltip,
   dotRim,
+  labelHalo,
   neutralMark,
   selectionColor,
 } from "@/components/viz/echartsTheme";
@@ -16,6 +18,7 @@ import { MarketLink } from "../profiles/EntityLink";
 import { EntityName } from "../../components/EntityName";
 import { POP_TYPE_LABELS } from "./populationConstants";
 import {
+  hoverShares,
   POP_TYPE_INDEXES,
   shortMarketName,
   stackOffsets,
@@ -67,12 +70,20 @@ export function PopTypeStrips({
   rows,
   mode,
   medians,
+  hovered,
+  onHover,
 }: {
   /** Every market */
   rows: MarketPeopleRow[];
   mode: SelectionMode;
   medians: MarketColumnMedians;
+  /** The market to ring on each strip */
+  hovered: number | null;
+  onHover: (market: number | null) => void;
 }) {
+  const chartRef = useRef<echarts.ECharts | null>(null);
+  // Where each market's dot is on each strip, from the last draw.
+  const placesRef = useRef<Map<number, [number, number]>[]>([]);
   const strips = useMemo(
     () =>
       POP_TYPE_INDEXES.map((type) => ({
@@ -112,10 +123,49 @@ export function PopTypeStrips({
     [layers],
   );
 
+  // A hovered market has a ring on each strip, with its share where it has people.
+  const ringSeries = useCallback(
+    (market: number | null): SeriesOption[] => {
+      const row = market === null ? undefined : rows.find((r) => r.market.market.key === market);
+      const shares = new Map(row ? hoverShares(row.people).map((s) => [s.type, s.share]) : []);
+      return strips.map(({ type }, i) => {
+        const share = shares.get(type);
+        const at = (market !== null && placesRef.current[i]?.get(market)) || [0, 0.5];
+        // The share reads above the ring, and to its side near an end of the
+        // strip or on the top strip, which has no room above it.
+        const along = at[0] / strips[i]!.scale.end;
+        const side = along > 0.5 ? "left" : "right";
+        const position = i === 0 || along < 0.1 || along > 0.9 ? side : "top";
+        return {
+          id: `ring-${i}`,
+          type: "scatter",
+          xAxisIndex: i,
+          yAxisIndex: i,
+          z: 4,
+          silent: true,
+          symbolSize: MARKED_DOT + 5,
+          itemStyle: { color: "transparent", borderColor: chartInk.primary, borderWidth: 1.5 },
+          label: {
+            show: share !== undefined,
+            position,
+            distance: 2,
+            ...chartText,
+            ...labelHalo,
+            formatter: () => (share === undefined ? "" : formatShare(share)),
+          },
+          data: row ? [at] : [],
+        };
+      });
+    },
+    [rows, strips],
+  );
+
   const option = useMemo(() => {
     const few = mode.kind === "few";
     return (chart: echarts.ECharts): EChartsOption => {
       const plotWidth = Math.max(1, chart.getWidth() - 2 * STRIP_PAD);
+      const places = strips.map(() => new Map<number, [number, number]>());
+      placesRef.current = places;
       const axis = (i: number, max: number) => ({
         gridIndex: i,
         type: "value" as const,
@@ -153,8 +203,10 @@ export function PopTypeStrips({
           data: list.map((d, n) => {
             // A market past the end sits on it, pointing past it.
             const past = d.share > scale.end;
+            const value: [number, number] = [place(d.share), y(d, n)];
+            places[i]!.set(d.row.market.market.key, value);
             return {
-              value: [place(d.share), y(d, n)],
+              value,
               symbol: past ? "triangle" : "circle",
               symbolRotate: past ? -90 : 0,
               itemStyle: style(d),
@@ -190,6 +242,8 @@ export function PopTypeStrips({
           ),
         ];
       });
+      // Rings for a hovered market go last, one for each strip.
+      series.push(...ringSeries(null));
 
       return {
         animation: false,
@@ -208,6 +262,7 @@ export function PopTypeStrips({
           formatter: (params) => {
             if (Array.isArray(params)) return "";
             const seriesIndex = params.seriesIndex ?? -1;
+            if (seriesIndex >= strips.length * 3) return "";
             if (seriesIndex % 3 === 1) {
               const { type, scale } = strips[Math.floor(seriesIndex / 3)]!;
               return [
@@ -222,7 +277,18 @@ export function PopTypeStrips({
         series,
       };
     };
-  }, [strips, layers, dotAt, rows.length, mode.kind, medians]);
+  }, [strips, layers, dotAt, ringSeries, rows.length, mode.kind, medians]);
+
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart || chart.isDisposed()) return;
+    chart.setOption({ series: ringSeries(hovered) });
+  }, [hovered, ringSeries, option]);
+
+  const handleMouseover = useEffectEvent((params: echarts.ECElementEvent) => {
+    const dot = dotAt(params.seriesIndex ?? -1, params.dataIndex);
+    if (dot) onHover(dot.row.market.market.key);
+  });
 
   const handleClick = useEu5EntityChartClick({
     kind: "market",
@@ -272,7 +338,12 @@ export function PopTypeStrips({
         <EChart
           option={option}
           style={{ height: ROW_HEIGHT * strips.length, width: "100%" }}
-          onInit={handleClick}
+          onInit={(chart) => {
+            chartRef.current = chart;
+            handleClick(chart);
+            chart.on("mouseover", handleMouseover);
+            chart.on("mouseout", () => onHover(null));
+          }}
         />
         <div className="flex flex-col">
           {strips.map(({ type, scale }) => (

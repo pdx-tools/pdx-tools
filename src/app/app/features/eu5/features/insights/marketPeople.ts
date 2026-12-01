@@ -187,3 +187,11 @@ export function stackOffsets(xs: readonly number[], gap: number, step: number, l
   }
   return offsets;
 }
+
+/** The shares that a hovered market shows on the strips: each pop type it has people of */
+export function hoverShares(people: MarketPeople): { type: PopTypeIndex; share: number }[] {
+  return POP_TYPE_INDEXES.filter((type) => people.byType[type] > 0).map((type) => ({
+    type,
+    share: typeShare(people, type),
+  }));
+}

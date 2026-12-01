@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import type { MarketInsightData } from "@/wasm/wasm_eu5";
 import { SectionTitle } from "../../components";
+import { useEu5HoverData } from "../../store";
 import { columnMedians, selectionMode } from "./marketPeople";
 import { MarketPeopleTable } from "./MarketPeopleTable";
 import { MarketPeopleCompare } from "./MarketPeopleCompare";
@@ -12,6 +13,10 @@ export function MarketPeopleView({ data }: { data: MarketInsightData }) {
   const all = data.people;
   const mode = useMemo(() => selectionMode(all, data.scope.isEmpty), [all, data.scope.isEmpty]);
   const medians = useMemo(() => columnMedians(all), [all]);
+  // The market under the pointer in a chart, in the list, or on the map.
+  const [pointed, setPointed] = useState<number | null>(null);
+  const mapHover = useEu5HoverData();
+  const hovered = pointed ?? (mapHover?.kind === "market" ? mapHover.market.key : null);
   // The markets in the scatter's zoom box, which the list shows.
   const [zoomed, setZoomed] = useState<Set<number> | null>(null);
   const listed = useMemo(
@@ -23,7 +28,13 @@ export function MarketPeopleView({ data }: { data: MarketInsightData }) {
     <>
       <section>
         <SectionTitle>Pop type share by market</SectionTitle>
-        <PopTypeStrips rows={all} mode={mode} medians={medians} />
+        <PopTypeStrips
+          rows={all}
+          mode={mode}
+          medians={medians}
+          hovered={hovered}
+          onHover={setPointed}
+        />
       </section>
       <section>
         <SectionTitle>Market value vs people</SectionTitle>
@@ -32,6 +43,8 @@ export function MarketPeopleView({ data }: { data: MarketInsightData }) {
           mode={mode}
           medianPerMillion={medians.valuePerMillion}
           onZoomChange={setZoomed}
+          hovered={hovered}
+          onHover={setPointed}
         />
       </section>
       {mode.kind === "few" ? (
@@ -42,6 +55,7 @@ export function MarketPeopleView({ data }: { data: MarketInsightData }) {
           rows={listed}
           medians={medians}
           marketCount={all.length}
+          onHover={setPointed}
         />
       )}
     </>
