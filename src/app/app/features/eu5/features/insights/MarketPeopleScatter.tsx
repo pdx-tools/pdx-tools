@@ -126,6 +126,11 @@ export function MarketPeopleScatter({
         : labeled
           ? NAMED_DOT
           : FIELD_DOT;
+      const floor = floorMarker(
+        underFloor(row.people.total, domain.x.floor),
+        underFloor(row.marketValue, domain.y.floor),
+        symbolSize,
+      );
       return {
         row,
         value: [logPosition(row.people.total, domain.x), logPosition(row.marketValue, domain.y)],
@@ -139,11 +144,8 @@ export function MarketPeopleScatter({
         color: isMarked ? (few ? row.market.colorHex : selectionColor) : neutralMark,
         opacity: isMarked ? 1 : labeled ? 0.9 : 0.5,
         rim: isMarked,
-        floor: floorMarker(
-          underFloor(row.people.total, domain.x.floor),
-          underFloor(row.marketValue, domain.y.floor),
-          symbolSize,
-        ),
+        floor,
+        offset: floor?.symbolOffset,
       };
     });
     // The marked dots go last, so they are on top.
@@ -198,8 +200,9 @@ export function MarketPeopleScatter({
             clip: true,
             lineStyle: { color: chartInk.secondary, width: 1, type: "dashed" },
             data: [
+              // Past both ends, so that a zoom that rounds its axis out keeps the whole line.
               [domain.x.floor, domain.x.floor * perPerson],
-              [domain.x.ceiling, domain.x.ceiling * perPerson],
+              [domain.x.ceiling * 10, domain.x.ceiling * 10 * perPerson],
             ],
           },
           {

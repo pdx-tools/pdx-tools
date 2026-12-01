@@ -9,6 +9,7 @@ import { DefinedTerm, EntityName, glossaryTerm } from "../../components/EntityNa
 import { SectionTitle } from "../../components";
 import { formatCount } from "../../numberFormatting";
 import { MarketLink } from "../profiles/EntityLink";
+import { useEu5MapHoverSource } from "../../useEu5MapHoverTarget";
 import { compareRows, rankAmong, shortMarketName } from "./marketPeople";
 import type { MarketColumnMedians } from "./marketPeople";
 
@@ -94,6 +95,12 @@ export function MarketPeopleCompare({
   onHover: (market: number | null) => void;
 }) {
   const lines = useMemo(() => compareRows(rows, medians), [rows, medians]);
+  // A hovered column also lights its market on the map.
+  const mapHover = useEu5MapHoverSource();
+  const hover = (market: number | null) => {
+    onHover(market);
+    mapHover.highlightTarget(market === null ? null : { kind: "market", marketId: market });
+  };
   const all = formatCount(marketCount);
 
   return (
@@ -112,7 +119,7 @@ export function MarketPeopleCompare({
             <tr>
               <th className="border-b border-game-line-strong" />
               {rows.map((r) => (
-                <MarketHead key={r.market.market.key} market={r.market} onHover={onHover} />
+                <MarketHead key={r.market.market.key} market={r.market} onHover={hover} />
               ))}
               <th
                 scope="col"
@@ -153,7 +160,7 @@ export function MarketPeopleCompare({
                 {line.values.map((value, i) => (
                   <td
                     key={rows[i]!.market.market.key}
-                    {...hoverProps(rows[i]!.market.market.key, onHover)}
+                    {...hoverProps(rows[i]!.market.market.key, hover)}
                     className={cx(cell, "text-right font-game-num tabular-nums")}
                   >
                     <Tooltip>

@@ -189,6 +189,8 @@ export interface LabelDot {
   marked: boolean;
   /** Among dots alike, the larger takes its place first */
   priority: number;
+  /** How far in px the marker is drawn from its point */
+  offset?: [number, number];
 }
 
 export interface ScatterDot<T> extends LabelDot {
@@ -247,6 +249,11 @@ export function scatterDots<T>(
     const y = domain.y ? logPosition(p.y, domain.y) : p.y;
     const symbolSize =
       p.symbolSize ?? (labeled ? LABELED_DOT : colored ? COLORED_DOT : NEUTRAL_DOT);
+    const floor = floorMarker(
+      domain.x !== undefined && underFloor(p.x, domain.x.floor),
+      domain.y !== undefined && underFloor(p.y, domain.y.floor),
+      symbolSize,
+    );
     return {
       row,
       point: p,
@@ -257,11 +264,8 @@ export function scatterDots<T>(
       labeled,
       marked,
       priority: p.x,
-      floor: floorMarker(
-        domain.x !== undefined && underFloor(p.x, domain.x.floor),
-        domain.y !== undefined && underFloor(p.y, domain.y.floor),
-        symbolSize,
-      ),
+      floor,
+      offset: floor?.symbolOffset,
     };
   });
   // In a layer, a large dot goes first, so that it does not cover a small one.
@@ -427,7 +431,11 @@ export function dotLabelLayout(
     const seated = all ? order : order.filter(({ dot }) => dot.colored);
     const seats = seated.map(({ dot, index }) => {
       const pixel: unknown = chart.convertToPixel({ seriesIndex }, dot.value);
-      const [x = NaN, y = NaN] = Array.isArray(pixel) ? (pixel as number[]) : [];
+      const [px = NaN, py = NaN] = Array.isArray(pixel) ? (pixel as number[]) : [];
+      // A marker drawn off its point, such as a corner wedge, keeps the labels off where it is drawn.
+      const [dx, dy] = dot.offset ?? [0, 0];
+      const x = px + dx;
+      const y = py + dy;
       const half = dot.symbolSize / 2;
       const rect = { x: x - half, y: y - half, width: dot.symbolSize, height: dot.symbolSize };
       // A dot out of the plot after a zoom has no label.

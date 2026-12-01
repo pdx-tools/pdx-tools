@@ -102,6 +102,11 @@ describe("stripScale", () => {
     expect(stripScale(rows, 1)).toEqual({ end: 0.5, past: true });
   });
 
+  it("uses the small markets when no large market has the type", () => {
+    const rows = [row(1, [200_000, 0]), row(2, [50, 50])];
+    expect(stripScale(rows, 1)).toEqual({ end: 0.5, past: false });
+  });
+
   it("uses every market when none has 100,000 people", () => {
     expect(stripScale([row(1, [30, 70]), row(2, [80, 20])], 1)).toEqual({ end: 0.8, past: false });
   });

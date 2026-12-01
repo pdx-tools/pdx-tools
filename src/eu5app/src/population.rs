@@ -28,17 +28,7 @@ pub const POP_TYPES: [PopulationType; 8] = [
 
 /// The place of a pop type in [`POP_TYPES`]. A type the game added later has none.
 pub fn pop_type_index(kind: PopulationType) -> Option<usize> {
-    match kind {
-        PopulationType::Peasants => Some(0),
-        PopulationType::Laborers => Some(1),
-        PopulationType::Burghers => Some(2),
-        PopulationType::Nobles => Some(3),
-        PopulationType::Clergy => Some(4),
-        PopulationType::Soldiers => Some(5),
-        PopulationType::Slaves => Some(6),
-        PopulationType::Tribesmen => Some(7),
-        PopulationType::Other => None,
-    }
+    POP_TYPES.iter().position(|&known| known == kind)
 }
 
 /// People of each pop type, in the order of [`POP_TYPES`].

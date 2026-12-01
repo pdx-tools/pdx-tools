@@ -149,8 +149,9 @@ export interface StripScale {
  */
 export function stripScale(rows: readonly MarketPeopleRow[], type: PopTypeIndex): StripScale {
   const shares = rows.map((r) => ({ people: r.people.total, share: typeShare(r.people, type) }));
-  const large = shares.filter((s) => s.people >= STRIP_END_PEOPLE);
-  const top = Math.max(0, ...(large.length > 0 ? large : shares).map((s) => s.share));
+  const largest = (list: typeof shares) => Math.max(0, ...list.map((s) => s.share));
+  // With none in the large markets, the small ones set the end.
+  const top = largest(shares.filter((s) => s.people >= STRIP_END_PEOPLE)) || largest(shares);
   const end = top > 0 ? Math.min(1, roundEnd(top)) : 1;
   return { end, past: shares.some((s) => s.share > end) };
 }
