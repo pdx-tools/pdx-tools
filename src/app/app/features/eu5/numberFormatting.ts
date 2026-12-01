@@ -26,6 +26,7 @@ const shareFormatter = numberFormat({
   maximumFractionDigits: 2,
 });
 const traceShareFormatter = numberFormat({ style: "percent", maximumSignificantDigits: 2 });
+const traceFormatter = numberFormat({ maximumSignificantDigits: 2 });
 
 const COMPACT_UNITS = [
   { size: 1_000_000_000, suffix: "B" },
@@ -116,7 +117,7 @@ export function formatPerMillion(x: number): string {
 /** The full value of a value per 1M, if its figure hides one */
 export function formatExactPerMillion(x: number): string | undefined {
   // A trace reads "<0.1", which hides its value.
-  if (x !== 0 && Math.abs(x) < 0.05) return formatExact(x);
+  if (x !== 0 && Math.abs(x) < 0.05) return traceFormatter.format(x);
   const rounded = Number(x.toFixed(2));
   const shown = x !== 0 && Number(rounded.toFixed(perMillionDigits(x))) === rounded;
   return x === 0 || shown ? undefined : formatExact(x);

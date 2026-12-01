@@ -51,6 +51,8 @@ function ringSeries(dot: MarketDot | null) {
     z: 4,
     silent: true,
     symbolSize: (dot?.symbolSize ?? MARKED_DOT) + 6,
+    // A wedge in the corner sits off its point, and its ring with it.
+    symbolOffset: dot?.floor?.symbolOffset ?? [0, 0],
     itemStyle: { color: "transparent", borderColor: chartInk.primary, borderWidth: 1.5 },
     data: dot ? [dot.value] : [],
   };

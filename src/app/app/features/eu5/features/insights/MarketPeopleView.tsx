@@ -48,7 +48,12 @@ export function MarketPeopleView({ data }: { data: MarketInsightData }) {
         />
       </section>
       {mode.kind === "few" ? (
-        <MarketPeopleCompare rows={mode.rows} medians={medians} marketCount={all.length} />
+        <MarketPeopleCompare
+          rows={mode.rows}
+          medians={medians}
+          marketCount={all.length}
+          onHover={setPointed}
+        />
       ) : (
         <MarketPeopleTable
           title={zoomed ? "Markets in zoom box" : "Markets"}

@@ -15,10 +15,22 @@ import type { MarketColumnMedians } from "./marketPeople";
 const cell = "h-[30px] border-b border-game-line px-2 py-0.5 align-middle";
 const medianBand = "bg-game-panel-2";
 
-function MarketHead({ market }: { market: MarketPeopleRow["market"] }) {
+/** Pointer events that report a market's column as hovered */
+function hoverProps(market: number, onHover: (market: number | null) => void) {
+  return { onMouseEnter: () => onHover(market), onMouseLeave: () => onHover(null) };
+}
+
+function MarketHead({
+  market,
+  onHover,
+}: {
+  market: MarketPeopleRow["market"];
+  onHover: (market: number | null) => void;
+}) {
   const name = shortMarketName(market.market.name);
   return (
     <th
+      {...hoverProps(market.market.key, onHover)}
       scope="col"
       className="border-b border-game-line-strong px-2 py-1.5 text-right align-bottom"
     >
@@ -71,12 +83,15 @@ export function MarketPeopleCompare({
   rows,
   medians,
   marketCount,
+  onHover,
 }: {
   /** The selected markets */
   rows: MarketPeopleRow[];
   /** Each row's median over all markets */
   medians: MarketColumnMedians;
   marketCount: number;
+  /** The market of a hovered column */
+  onHover: (market: number | null) => void;
 }) {
   const lines = useMemo(() => compareRows(rows, medians), [rows, medians]);
   const all = formatCount(marketCount);
@@ -97,7 +112,7 @@ export function MarketPeopleCompare({
             <tr>
               <th className="border-b border-game-line-strong" />
               {rows.map((r) => (
-                <MarketHead key={r.market.market.key} market={r.market} />
+                <MarketHead key={r.market.market.key} market={r.market} onHover={onHover} />
               ))}
               <th
                 scope="col"
@@ -138,6 +153,7 @@ export function MarketPeopleCompare({
                 {line.values.map((value, i) => (
                   <td
                     key={rows[i]!.market.market.key}
+                    {...hoverProps(rows[i]!.market.market.key, onHover)}
                     className={cx(cell, "text-right font-game-num tabular-nums")}
                   >
                     <Tooltip>

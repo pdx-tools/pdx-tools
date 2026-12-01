@@ -123,7 +123,6 @@ impl<'bump> Eu5Workspace<'bump> {
         let header =
             self.market_header(market_id, self.headline_for_locations(locations.clone()))?;
         let market = self.gamestate.market_manager.get(market_id)?;
-        let market_value = market.market_value();
         let center_idx = self.gamestate.locations.get(market.center)?;
         let center_loc = self.gamestate.locations.index(center_idx).location();
         let owner_country = self.owner_country_ref_for_location(center_loc);
@@ -143,6 +142,7 @@ impl<'bump> Eu5Workspace<'bump> {
         let member_countries = self.market_member_countries_from_merchants(market);
         let markets = self.market_people();
         let people = markets.iter().find(|row| row.market_id == market_id)?;
+        let market_value = people.market_value;
         Some(MarketProfile {
             center_id: market.center.value(),
             header,
