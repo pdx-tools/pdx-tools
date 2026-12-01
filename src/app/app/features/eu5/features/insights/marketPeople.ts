@@ -80,3 +80,53 @@ export function selectionMode(
     ? { kind: "few", rows: selected }
     : { kind: "many", rows: selected };
 }
+
+/** A market's name without the word every market name ends in */
+export function shortMarketName(name: string): string {
+  return name.replace(/ Market$/, "");
+}
+
+/** A row of the side-by-side table: one figure per selected market, and the median of all */
+export interface CompareRow {
+  label: "People" | "Value" | "Per 1M" | PopTypeLabel;
+  form: "count" | "metric" | "perMillion" | "share";
+  values: number[];
+  median: number;
+}
+
+/**
+ * The rows of the side-by-side table: people, value, value per 1M, then each pop
+ * type's share. A type that none of the markets and not the median have has no row.
+ */
+export function compareRows(
+  rows: readonly MarketPeopleRow[],
+  medians: MarketColumnMedians,
+): CompareRow[] {
+  const types = POP_TYPE_INDEXES.map((i): CompareRow => ({
+    label: POP_TYPE_LABELS[i],
+    form: "share",
+    values: rows.map((r) => typeShare(r.people, i)),
+    median: medians.shares[i] ?? 0,
+  })).filter((row) => row.median > 0 || row.values.some((v) => v > 0));
+  return [
+    {
+      label: "People",
+      form: "count",
+      values: rows.map((r) => r.people.total),
+      median: medians.people,
+    },
+    {
+      label: "Value",
+      form: "metric",
+      values: rows.map((r) => r.marketValue),
+      median: medians.marketValue,
+    },
+    {
+      label: "Per 1M",
+      form: "perMillion",
+      values: rows.map((r) => r.valuePerMillion),
+      median: medians.valuePerMillion,
+    },
+    ...types,
+  ];
+}
