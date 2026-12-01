@@ -15,8 +15,9 @@ import {
   formatShare,
 } from "../../numberFormatting";
 import { MarketLink } from "../profiles/EntityLink";
+import { EntityName } from "../../components/EntityName";
 import { POP_TYPE_LABELS } from "./populationConstants";
-import { compareOwners, POP_TYPE_INDEXES, typeShare } from "./marketPeople";
+import { compareOwners, POP_TYPE_INDEXES, shortMarketName, typeShare } from "./marketPeople";
 import type { MarketColumnMedians, PopTypeIndex } from "./marketPeople";
 
 const BACK_LABEL = "Markets";
@@ -119,7 +120,14 @@ export function MarketPeopleTable({
         id: "market",
         sortFn: "text",
         meta: Eu5DataTable.meta({ headerLabel: "Market", variant: "pin" }),
-        cell: ({ row }) => <MarketLink market={row.original.market} backLabel={BACK_LABEL} />,
+        // The column says Market, so each name leaves it out.
+        cell: ({ row }) => (
+          <MarketLink market={row.original.market} backLabel={BACK_LABEL}>
+            <EntityName className="min-w-0 overflow-hidden text-[12px] font-medium text-ellipsis whitespace-nowrap">
+              {shortMarketName(row.original.market.market.name)}
+            </EntityName>
+          </MarketLink>
+        ),
       }),
       numeric(
         "people",
