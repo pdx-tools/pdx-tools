@@ -3,7 +3,6 @@ import type { MarketPeopleRow } from "@/wasm/wasm_eu5";
 import { formatShare } from "../../numberFormatting";
 import {
   columnMedians,
-  compareOwners,
   compareRows,
   hoverShares,
   median,
@@ -75,18 +74,6 @@ describe("columnMedians", () => {
     expect(medians.shares[0]).toBe(0.5);
     expect(medians.shares[1]).toBe(0.5);
     expect(medians.shares[7]).toBe(0);
-  });
-});
-
-describe("compareOwners", () => {
-  it("groups each owner's markets by tag and puts markets with no owner last", () => {
-    const rows = [
-      row(1, [1], { tag: "TER" }),
-      row(2, [1]),
-      row(3, [1], { tag: "ENG" }),
-      row(4, [1], { tag: "TER" }),
-    ];
-    expect([...rows].sort(compareOwners).map((r) => r.market.market.key)).toEqual([3, 1, 4, 2]);
   });
 });
 

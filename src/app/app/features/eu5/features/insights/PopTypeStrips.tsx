@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useEffectEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useEffectEvent, useState } from "react";
 import type * as echarts from "echarts/core";
 import type { MarketPeopleRow } from "@/wasm/wasm_eu5";
 import { EChart } from "@/components/viz";
@@ -162,10 +162,22 @@ export function PopTypeStrips({
     [rows, strips],
   );
 
+  // Selected dots stack by their distance in px, so the chart lays out again at a new width.
+  const [width, setWidth] = useState(0);
+  const sizeRef = useRef<ResizeObserver | null>(null);
+  const measure = useCallback((element: HTMLDivElement | null) => {
+    sizeRef.current?.disconnect();
+    if (!element) return;
+    sizeRef.current = new ResizeObserver(([entry]) =>
+      setWidth(Math.round((entry?.contentRect.width ?? 0) / 4) * 4),
+    );
+    sizeRef.current.observe(element);
+  }, []);
+
   const option = useMemo(() => {
     const few = mode.kind === "few";
     return (chart: echarts.ECharts): EChartsOption => {
-      const plotWidth = Math.max(1, chart.getWidth() - 2 * STRIP_PAD);
+      const plotWidth = Math.max(1, (width || chart.getWidth()) - 2 * STRIP_PAD);
       const places = strips.map(() => new Map<number, [number, number]>());
       placesRef.current = places;
       const axis = (i: number, max: number) => ({
@@ -225,7 +237,8 @@ export function PopTypeStrips({
             symbol: "rect",
             symbolSize: [2, 16],
             itemStyle: { color: chartInk.secondary },
-            data: [[medians.shares[type] ?? 0, 0.5]],
+            // A median past the end sits on it; its tooltip has the value.
+            data: [[Math.min(medians.shares[type] ?? 0, scale.end), 0.5]],
             // The row's track, from 0 to its end.
             markLine: {
               silent: true,
@@ -279,7 +292,7 @@ export function PopTypeStrips({
         series,
       };
     };
-  }, [strips, layers, dotAt, ringSeries, rows.length, mode.kind, medians]);
+  }, [strips, layers, dotAt, ringSeries, rows.length, mode.kind, medians, width]);
 
   useEffect(() => {
     const chart = chartRef.current;
@@ -337,16 +350,18 @@ export function PopTypeStrips({
             </div>
           ))}
         </div>
-        <EChart
-          option={option}
-          style={{ height: ROW_HEIGHT * strips.length, width: "100%" }}
-          onInit={(chart) => {
-            chartRef.current = chart;
-            handleClick(chart);
-            chart.on("mouseover", handleMouseover);
-            chart.on("mouseout", () => onHover(null));
-          }}
-        />
+        <div ref={measure} className="min-w-0">
+          <EChart
+            option={option}
+            style={{ height: ROW_HEIGHT * strips.length, width: "100%" }}
+            onInit={(chart) => {
+              chartRef.current = chart;
+              handleClick(chart);
+              chart.on("mouseover", handleMouseover);
+              chart.on("mouseout", () => onHover(null));
+            }}
+          />
+        </div>
         <div className="flex flex-col">
           {strips.map(({ type, scale }) => (
             <div

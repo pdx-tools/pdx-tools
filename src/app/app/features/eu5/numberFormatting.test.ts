@@ -108,6 +108,8 @@ describe("formatPerMillion", () => {
     expect(formatExactPerMillion(7.4)).toBeUndefined();
     expect(formatExactPerMillion(7.45)).toBe("7.45");
     expect(formatExactPerMillion(0)).toBeUndefined();
+    expect(formatExactPerMillion(0.03)).toBe("0.03");
+    expect(formatExactPerMillion(0.004)).toBe("<0.01");
   });
 });
 

@@ -17,7 +17,7 @@ import {
 import { MarketLink } from "../profiles/EntityLink";
 import { EntityName } from "../../components/EntityName";
 import { POP_TYPE_LABELS } from "./populationConstants";
-import { compareOwners, POP_TYPE_INDEXES, shortMarketName, typeShare } from "./marketPeople";
+import { POP_TYPE_INDEXES, shortMarketName, typeShare } from "./marketPeople";
 import type { MarketColumnMedians, PopTypeIndex } from "./marketPeople";
 
 const BACK_LABEL = "Markets";
@@ -116,15 +116,15 @@ export function MarketPeopleTable({
       });
 
     return [
-      columnHelper.accessor((row) => row.market.market.name, {
+      // The column says Market, so each name leaves it out, and sorts as it reads.
+      columnHelper.accessor((row) => shortMarketName(row.market.market.name), {
         id: "market",
         sortFn: "text",
         meta: Eu5DataTable.meta({ headerLabel: "Market", variant: "pin" }),
-        // The column says Market, so each name leaves it out.
-        cell: ({ row }) => (
-          <MarketLink market={row.original.market} backLabel={BACK_LABEL}>
+        cell: (info) => (
+          <MarketLink market={info.row.original.market} backLabel={BACK_LABEL}>
             <EntityName className="min-w-0 overflow-hidden text-[12px] font-medium text-ellipsis whitespace-nowrap">
-              {shortMarketName(row.original.market.market.name)}
+              {info.getValue()}
             </EntityName>
           </MarketLink>
         ),
@@ -161,9 +161,11 @@ export function MarketPeopleTable({
         (row) => row.ranks.typeShares[popType]!,
         { exact: formatExactShare },
       ),
+      // Sorted by tag, each owner's markets sit together, and a market with no owner goes last.
       columnHelper.accessor((row) => row.owner?.tag, {
         id: "owner",
-        sortFn: (a, b) => compareOwners(a.original, b.original),
+        sortFn: "text",
+        sortUndefined: "last",
         meta: Eu5DataTable.meta({ headerLabel: "Owner" }),
         cell: ({ row }) => <OwnerCell owner={row.original.owner} />,
       }),

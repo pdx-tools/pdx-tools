@@ -115,6 +115,8 @@ export function formatPerMillion(x: number): string {
 
 /** The full value of a value per 1M, if its figure hides one */
 export function formatExactPerMillion(x: number): string | undefined {
+  // A trace reads "<0.1", which hides its value.
+  if (x !== 0 && Math.abs(x) < 0.05) return formatExact(x);
   const rounded = Number(x.toFixed(2));
   const shown = x !== 0 && Number(rounded.toFixed(perMillionDigits(x))) === rounded;
   return x === 0 || shown ? undefined : formatExact(x);

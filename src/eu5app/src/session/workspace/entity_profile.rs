@@ -142,16 +142,14 @@ impl<'bump> Eu5Workspace<'bump> {
             .collect();
         let member_countries = self.market_member_countries_from_merchants(market);
         let markets = self.market_people();
-        let ranks = super::market_people::market_ranks(&markets);
-        let index = markets.iter().position(|row| row.market_id == market_id)?;
-        let people = &markets[index];
+        let people = markets.iter().find(|row| row.market_id == market_id)?;
         Some(MarketProfile {
             center_id: market.center.value(),
             header,
             market_value,
             people: people.people,
             value_per_million: people.value_per_million(),
-            ranks: ranks[index],
+            ranks: people.ranks,
             cohort: markets.len() as u32,
             owner_country,
             location_market_access,

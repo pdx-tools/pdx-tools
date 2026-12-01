@@ -50,16 +50,6 @@ export function columnMedians(rows: readonly MarketPeopleRow[]): MarketColumnMed
   };
 }
 
-/** Orders markets by owner tag, so each owner's markets sit together. No owner goes last. */
-export function compareOwners(a: MarketPeopleRow, b: MarketPeopleRow): number {
-  const ta = a.owner?.tag;
-  const tb = b.owner?.tag;
-  if (ta === tb) return 0;
-  if (ta === undefined) return 1;
-  if (tb === undefined) return -1;
-  return ta.localeCompare(tb);
-}
-
 /** The most markets that read side by side in the panel */
 export const SIDE_BY_SIDE_MAX = 5;
 

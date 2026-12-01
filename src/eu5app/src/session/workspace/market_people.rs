@@ -4,13 +4,28 @@ use crate::entity_profile::{MarketPeople, MarketRanks};
 use crate::population::pop_people;
 use eu5save::models::MarketId;
 
-/// A market's value and people.
+/// A market's value and people, and its ranks among all markets.
 pub(crate) struct MarketPeopleAgg {
     pub market_id: MarketId,
     pub center_idx: LocationIdx,
     /// Price times goods taken, as the market profile shows it.
     pub market_value: f64,
     pub people: MarketPeople,
+    pub ranks: MarketRanks,
+}
+
+/// A market before its ranks are known.
+struct Counted {
+    market_id: MarketId,
+    center_idx: LocationIdx,
+    market_value: f64,
+    people: MarketPeople,
+}
+
+impl Counted {
+    fn value_per_million(&self) -> f64 {
+        value_per_million(self.market_value, self.people.total)
+    }
 }
 
 impl MarketPeopleAgg {
@@ -30,12 +45,11 @@ pub fn value_per_million(value: f64, people: u32) -> f64 {
 
 /// Each market's ranks among the markets: by people, value, value per 1M, and
 /// each pop type's share of its people.
-pub(crate) fn market_ranks(rows: &[MarketPeopleAgg]) -> Vec<MarketRanks> {
-    let of =
-        |value: fn(&MarketPeopleAgg) -> f64| ranks_of(&rows.iter().map(value).collect::<Vec<_>>());
+fn market_ranks(rows: &[Counted]) -> Vec<MarketRanks> {
+    let of = |value: fn(&Counted) -> f64| ranks_of(&rows.iter().map(value).collect::<Vec<_>>());
     let people = of(|r| f64::from(r.people.total));
     let value = of(|r| r.market_value);
-    let per_million = of(MarketPeopleAgg::value_per_million);
+    let per_million = of(Counted::value_per_million);
     let shares: Vec<Vec<_>> = (0..8)
         .map(|t| {
             let shares: Vec<f64> = rows.iter().map(|r| r.people.share(t)).collect();
@@ -53,8 +67,26 @@ pub(crate) fn market_ranks(rows: &[MarketPeopleAgg]) -> Vec<MarketRanks> {
 }
 
 impl Eu5Workspace<'_> {
-    /// One row for each market whose center is a location of the save.
-    pub(crate) fn market_people(&self) -> Vec<MarketPeopleAgg> {
+    /// One row for each market whose center is a location of the save, counted
+    /// once: the people and values are those of the save date.
+    pub(crate) fn market_people(&self) -> &[MarketPeopleAgg] {
+        self.market_people.get_or_init(|| {
+            let rows = self.count_market_people();
+            let ranks = market_ranks(&rows);
+            rows.into_iter()
+                .zip(ranks)
+                .map(|(row, ranks)| MarketPeopleAgg {
+                    market_id: row.market_id,
+                    center_idx: row.center_idx,
+                    market_value: row.market_value,
+                    people: row.people,
+                    ranks,
+                })
+                .collect()
+        })
+    }
+
+    fn count_market_people(&self) -> Vec<Counted> {
         let mut rows = Vec::new();
         let mut row_of: FxHashMap<MarketId, usize> = FxHashMap::default();
         for (market_id, market) in self.gamestate.market_manager.database.iter_with_id() {
@@ -62,7 +94,7 @@ impl Eu5Workspace<'_> {
                 continue;
             };
             row_of.insert(market_id, rows.len());
-            rows.push(MarketPeopleAgg {
+            rows.push(Counted {
                 market_id,
                 center_idx,
                 market_value: market.market_value(),
@@ -98,9 +130,9 @@ mod tests {
     use super::*;
     use crate::entity_profile::Rank;
 
-    fn market(id: u32, value: f64, by_type: [u32; 8]) -> MarketPeopleAgg {
+    fn market(id: u32, value: f64, by_type: [u32; 8]) -> Counted {
         let by_type = crate::population::PopTypePeople(by_type);
-        MarketPeopleAgg {
+        Counted {
             market_id: MarketId::new(id),
             center_idx: LocationIdx::new(id),
             market_value: value,

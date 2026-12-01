@@ -1132,12 +1132,10 @@ impl<'bump> Eu5Workspace<'bump> {
         const TOP_PRODUCTION: usize = 50;
         production_rows.truncate(TOP_PRODUCTION);
 
-        let market_people = self.market_people();
-        let ranks = super::market_people::market_ranks(&market_people);
-        let people: Vec<MarketPeopleRow> = market_people
-            .into_iter()
-            .zip(ranks)
-            .map(|(row, ranks)| {
+        let people: Vec<MarketPeopleRow> = self
+            .market_people()
+            .iter()
+            .map(|row| {
                 let center = self.gamestate.locations.index(row.center_idx).location();
                 MarketPeopleRow {
                     market: MarketRefSource {
@@ -1147,7 +1145,7 @@ impl<'bump> Eu5Workspace<'bump> {
                     market_value: row.market_value,
                     value_per_million: row.value_per_million(),
                     people: row.people,
-                    ranks,
+                    ranks: row.ranks,
                     in_scope: in_scope(row.center_idx),
                 }
             })
