@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { linearZoom, logName, logZoom, zoomedAxes } from "./scatterZoom";
+import { inWindow, linearZoom, logName, logZoom, zoomedAxes } from "./scatterZoom";
+import type { ZoomWindow } from "./scatterZoom";
 
 describe("linearZoom", () => {
   it("ends on ticks of a round step", () => {
@@ -117,5 +118,16 @@ describe("zoomedAxes", () => {
   it("keeps two log axes on one kind of scale", () => {
     const axes = zoomedAxes({ x: log, y: log }, { x: [3, 4870], y: [200, 900] });
     expect([axes.x.type, axes.y.type]).toEqual(["log", "log"]);
+  });
+});
+
+describe("inWindow", () => {
+  const window: ZoomWindow = { x: [1e6, 4e7], y: [1000, 40000] };
+
+  it("holds a point in the box, its edges included", () => {
+    expect(inWindow([2e6, 5000], window)).toBe(true);
+    expect(inWindow([1e6, 40000], window)).toBe(true);
+    expect(inWindow([9e5, 5000], window)).toBe(false);
+    expect(inWindow([2e6, 50000], window)).toBe(false);
   });
 });

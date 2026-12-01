@@ -1,16 +1,23 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import type { MarketInsightData } from "@/wasm/wasm_eu5";
 import { SectionTitle } from "../../components";
 import { columnMedians, selectionMode } from "./marketPeople";
 import { MarketPeopleTable } from "./MarketPeopleTable";
 import { MarketPeopleCompare } from "./MarketPeopleCompare";
 import { PopTypeStrips } from "./PopTypeStrips";
+import { MarketPeopleScatter } from "./MarketPeopleScatter";
 
 /** The People view of the Markets insight: every market's people against the scope's */
 export function MarketPeopleView({ data }: { data: MarketInsightData }) {
   const all = data.people;
   const mode = useMemo(() => selectionMode(all, data.scope.isEmpty), [all, data.scope.isEmpty]);
   const medians = useMemo(() => columnMedians(all), [all]);
+  // The markets in the scatter's zoom box, which the list shows.
+  const [zoomed, setZoomed] = useState<Set<number> | null>(null);
+  const listed = useMemo(
+    () => (zoomed ? mode.rows.filter((r) => zoomed.has(r.market.market.key)) : mode.rows),
+    [mode.rows, zoomed],
+  );
 
   return (
     <>
@@ -18,12 +25,21 @@ export function MarketPeopleView({ data }: { data: MarketInsightData }) {
         <SectionTitle>Pop type share by market</SectionTitle>
         <PopTypeStrips rows={all} mode={mode} medians={medians} />
       </section>
+      <section>
+        <SectionTitle>Market value vs people</SectionTitle>
+        <MarketPeopleScatter
+          rows={all}
+          mode={mode}
+          medianPerMillion={medians.valuePerMillion}
+          onZoomChange={setZoomed}
+        />
+      </section>
       {mode.kind === "few" ? (
         <MarketPeopleCompare rows={mode.rows} medians={medians} marketCount={all.length} />
       ) : (
         <MarketPeopleTable
-          title="Markets"
-          rows={mode.rows}
+          title={zoomed ? "Markets in zoom box" : "Markets"}
+          rows={listed}
           medians={medians}
           marketCount={all.length}
         />

@@ -3,6 +3,7 @@ import type { CountryRef } from "@/wasm/wasm_eu5";
 import {
   dotLabelLayout,
   labelPlace,
+  floorMarker,
   linearExtent,
   roundEnd,
   logAxis,
@@ -103,6 +104,15 @@ describe("logTick", () => {
   });
 });
 
+describe("floorMarker", () => {
+  it("points left under the floor of x, down under y, and into the corner under both", () => {
+    expect(floorMarker(true, false, 8)).toMatchObject({ symbol: "triangle", symbolRotate: 90 });
+    expect(floorMarker(false, true, 8)).toMatchObject({ symbol: "triangle", symbolRotate: 180 });
+    expect(floorMarker(true, true, 8)).toMatchObject({ symbolOffset: [4, -4] });
+    expect(floorMarker(false, false, 8)).toBeUndefined();
+  });
+});
+
 describe("roundEnd", () => {
   it("ends at the next round step of the value's decade", () => {
     expect(roundEnd(0.739)).toBe(0.8);
@@ -166,6 +176,22 @@ describe("scatterDots", () => {
     const zero = dotsOf(rows).find((d) => d.point.country.country.key === 0);
     expect(zero?.value[0]).toBe(1);
     expect(zero?.point.x).toBe(0);
+  });
+
+  it("points a dot under a floor past it", () => {
+    const rows = [
+      { country: country(0), x: 0, y: 1 },
+      { country: country(1), x: 5, y: 1 },
+    ];
+    const both = scatterDots(
+      rows,
+      asPoint,
+      { x: logDomain([1, 10]), y: logDomain([10, 100]) },
+      NO_MARKS,
+    );
+    expect(both.find((d) => d.point.country.country.key === 0)?.floor?.symbol).toMatch(/^path:/);
+    expect(both.find((d) => d.point.country.country.key === 1)?.floor?.symbolRotate).toBe(180);
+    expect(dotsOf(rows).find((d) => d.point.country.country.key === 1)?.floor).toBeUndefined();
   });
 
   it("puts a dot at its own value on a linear axis", () => {

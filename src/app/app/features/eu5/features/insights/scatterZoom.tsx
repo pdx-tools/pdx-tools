@@ -141,6 +141,17 @@ export function zoomedAxes<X extends AxisOption, Y extends AxisOption>(
   return { x: zoom(axes.x, range.x, logX), y: zoom(axes.y, range.y, logY) };
 }
 
+/** The values that a box zoom shows on each axis */
+export interface ZoomWindow {
+  x: [number, number];
+  y: [number, number];
+}
+
+/** True for a point, at its place on the chart, that a zoom shows */
+export function inWindow([x, y]: readonly [number, number], window: ZoomWindow): boolean {
+  return x >= window.x[0] && x <= window.x[1] && y >= window.y[0] && y <= window.y[1];
+}
+
 type Pixel = [number, number];
 
 function plotOf(chart: echarts.ECharts) {
@@ -173,19 +184,20 @@ const resolve = (option: ScatterOption, chart: echarts.ECharts) =>
  * again with no zoom.
  */
 export function useBoxZoom(option: ScatterOption) {
-  // The option that the zoom is for. In a box, because an option can be a function.
-  const [zoomedFor, setZoomedFor] = useState<{ option: ScatterOption } | null>(null);
+  // The option that the zoom is for, and its window. In a box, because an option can be a function.
+  const [zoomedFor, setZoomedFor] = useState<{
+    option: ScatterOption;
+    window: ZoomWindow;
+  } | null>(null);
   const chartRef = useRef<echarts.ECharts | null>(null);
 
-  const zoomChart = useEffectEvent(
-    (chart: echarts.ECharts, range: { x: [number, number]; y: [number, number] }) => {
-      const base = resolve(option, chart);
-      if (Array.isArray(base.xAxis) || Array.isArray(base.yAxis)) return;
-      const axes = zoomedAxes({ x: base.xAxis ?? {}, y: base.yAxis ?? {} }, range);
-      chart.setOption({ ...base, xAxis: axes.x, yAxis: axes.y }, { notMerge: true });
-      setZoomedFor({ option });
-    },
-  );
+  const zoomChart = useEffectEvent((chart: echarts.ECharts, range: ZoomWindow) => {
+    const base = resolve(option, chart);
+    if (Array.isArray(base.xAxis) || Array.isArray(base.yAxis)) return;
+    const axes = zoomedAxes({ x: base.xAxis ?? {}, y: base.yAxis ?? {} }, range);
+    chart.setOption({ ...base, xAxis: axes.x, yAxis: axes.y }, { notMerge: true });
+    setZoomedFor({ option, window: range });
+  });
 
   const attach = (chart: echarts.ECharts) => {
     chartRef.current = chart;
@@ -344,7 +356,10 @@ export function useBoxZoom(option: ScatterOption) {
     setZoomedFor(null);
   };
 
-  return { attach, zoomed: zoomedFor?.option === option, reset };
+  const zoomed = zoomedFor?.option === option;
+  /** The box of the zoom, before its axes round out: what a list of the zoom shows */
+  const zoomWindow = zoomed ? zoomedFor.window : null;
+  return { attach, zoomed, window: zoomWindow, reset };
 }
 
 /** A button over the top right of a zoomed scatter */

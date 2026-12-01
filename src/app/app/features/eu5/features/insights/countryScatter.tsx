@@ -59,7 +59,8 @@ function powerAtOrUnder(value: number): number {
   return 10 ** exponent > value ? 10 ** (exponent - 1) : 10 ** exponent;
 }
 
-function underFloor(value: number, floor: number): boolean {
+/** True for a value that a log axis puts on its floor */
+export function underFloor(value: number, floor: number): boolean {
   return !(Number.isFinite(value) && value >= floor);
 }
 
@@ -147,16 +148,57 @@ const NEUTRAL_DOT = 7;
 const COLORED_DOT = 8;
 const LABELED_DOT = 10;
 
-export interface ScatterDot<T> {
-  row: T;
-  point: CountryPoint;
+/** The shape of a dot under the floor of a log axis, which points past the floor */
+export interface FloorMarker {
+  symbol: string;
+  symbolRotate: number;
+  symbolOffset: [number, number];
+}
+
+/** A right triangle whose right angle is at its bottom left */
+const CORNER_WEDGE = "path://M0,0 L0,10 L10,10 Z";
+
+/**
+ * The marker of a dot under a floor: a triangle that points left under the
+ * floor of x, down under the floor of y, and a wedge in the corner under both.
+ * A dot over both floors keeps its round shape.
+ */
+export function floorMarker(
+  underX: boolean,
+  underY: boolean,
+  size: number,
+): FloorMarker | undefined {
+  if (underX && underY) {
+    // The wedge's right angle sits on the corner.
+    return { symbol: CORNER_WEDGE, symbolRotate: 0, symbolOffset: [size / 2, -size / 2] };
+  }
+  if (underX) return { symbol: "triangle", symbolRotate: 90, symbolOffset: [0, 0] };
+  if (underY) return { symbol: "triangle", symbolRotate: 180, symbolOffset: [0, 0] };
+  return undefined;
+}
+
+/** A dot whose label takes a place on a scatter */
+export interface LabelDot {
   value: [number, number];
   symbolSize: number;
-  /** In its game color, with a rim: a player or a dot with a label */
+  name: string;
+  /** A dot in color keeps the labels off it */
   colored: boolean;
   labeled: boolean;
+  /** Its label goes first */
+  marked: boolean;
+  /** Among dots alike, the larger takes its place first */
+  priority: number;
+}
+
+export interface ScatterDot<T> extends LabelDot {
+  row: T;
+  point: CountryPoint;
+  /** In its game color, with a rim: a player or a dot with a label */
+  colored: boolean;
   /** The home country or a selected country: its label goes first */
   marked: boolean;
+  floor: FloorMarker | undefined;
 }
 
 function selectedTest(target: SelectionTargetData | null): (country: CountryRef) => boolean {
@@ -203,14 +245,23 @@ export function scatterDots<T>(
     const colored = labeled || p.country.isPlayer;
     const x = domain.x ? logPosition(p.x, domain.x) : p.x;
     const y = domain.y ? logPosition(p.y, domain.y) : p.y;
+    const symbolSize =
+      p.symbolSize ?? (labeled ? LABELED_DOT : colored ? COLORED_DOT : NEUTRAL_DOT);
     return {
       row,
       point: p,
       value: [x, y],
-      symbolSize: p.symbolSize ?? (labeled ? LABELED_DOT : colored ? COLORED_DOT : NEUTRAL_DOT),
+      symbolSize,
+      name: p.country.country.name,
       colored,
       labeled,
       marked,
+      priority: p.x,
+      floor: floorMarker(
+        domain.x !== undefined && underFloor(p.x, domain.x.floor),
+        domain.y !== undefined && underFloor(p.y, domain.y.floor),
+        symbolSize,
+      ),
     };
   });
   // In a layer, a large dot goes first, so that it does not cover a small one.
@@ -330,39 +381,50 @@ type LabelLayoutParams = {
  * Gives each label a place when ECharts lays out the labels. ECharts asks for
  * one label at a time, so the first ask of a layout finds all the places,
  * from the dots' positions on the chart. A label with no free place gives way.
+ * While `nameAll` is true, such as in a zoom, each dot with a free place has a
+ * label, so each dot's label must be on.
  */
-export function dotLabelLayout<T>(
-  dots: readonly ScatterDot<T>[],
+export function dotLabelLayout(
+  dots: readonly LabelDot[],
   chart: Pick<echarts.ECharts, "getWidth" | "getHeight" | "convertToPixel">,
   seriesIndex: number,
+  nameAll: () => boolean = () => false,
 ) {
-  // The colored dots, in the order that their labels take a place. A colored
-  // dot with no label keeps the labels off it.
-  const seated = dots
+  // The dots in the order that their labels take a place. A colored dot with
+  // no label keeps the labels off it.
+  const order = dots
     .map((dot, index) => ({ dot, index }))
-    .filter(({ dot }) => dot.colored)
     .sort(
       (a, b) =>
         Number(b.dot.labeled) - Number(a.dot.labeled) ||
         Number(b.dot.marked) - Number(a.dot.marked) ||
-        b.dot.point.x - a.dot.point.x,
+        Number(b.dot.colored) - Number(a.dot.colored) ||
+        b.dot.priority - a.dot.priority,
     );
-  const widths = new Map(
-    seated
-      .filter(({ dot }) => dot.labeled)
-      .map(({ dot, index }) => [index, chartTextWidth(dot.point.country.country.name)]),
-  );
+  const widths = new Map<number, number>();
+  const widthOf = (index: number) => {
+    let width = widths.get(index);
+    if (width === undefined) {
+      width = chartTextWidth(dots[index]!.name);
+      widths.set(index, width);
+    }
+    return width;
+  };
   let layout: Map<number, { center: [number, number]; place: LabelRect | null }> | null = null;
   // The labels that this pass of the layout has seen.
   let seen = new Set<number>();
 
-  const find = () => {
+  // Whether the last layout named every dot with room.
+  let layoutAll = false;
+
+  const find = (all: boolean) => {
     const plot = {
       x: SCATTER_GRID.left,
       y: SCATTER_GRID.top,
       width: chart.getWidth() - SCATTER_GRID.left - SCATTER_GRID.right,
       height: chart.getHeight() - SCATTER_GRID.top - SCATTER_GRID.bottom,
     };
+    const seated = all ? order : order.filter(({ dot }) => dot.colored);
     const seats = seated.map(({ dot, index }) => {
       const pixel: unknown = chart.convertToPixel({ seriesIndex }, dot.value);
       const [x = NaN, y = NaN] = Array.isArray(pixel) ? (pixel as number[]) : [];
@@ -371,7 +433,8 @@ export function dotLabelLayout<T>(
       // A dot out of the plot after a zoom has no label.
       const shown = contains(plot, { x, y, width: 0, height: 0 });
       const center: [number, number] = [x, y];
-      return { index, center, rect, width: shown ? widths.get(index) : undefined };
+      const named = shown && (all || dot.labeled);
+      return { index, center, rect, width: named ? widthOf(index) : undefined };
     });
     const places = placeLabels(seats, plot);
     return new Map(
@@ -386,10 +449,13 @@ export function dotLabelLayout<T>(
     // ECharts asks for each shown label in each pass, so a label seen before
     // starts a new pass. A dot that moved also starts one, because a pan can
     // show only labels that the last pass did not see.
+    // A dot with no seat has no place, and does not start a pass.
     const center = layout?.get(index)?.center;
-    const moved = !center || Math.hypot(center[0] - x, center[1] - y) > 0.5;
-    if (!layout || seen.has(index) || moved) {
-      layout = find();
+    const moved = center !== undefined && Math.hypot(center[0] - x, center[1] - y) > 0.5;
+    const all = nameAll();
+    if (!layout || all !== layoutAll || seen.has(index) || moved) {
+      layoutAll = all;
+      layout = find(all);
       seen = new Set();
     }
     seen.add(index);
@@ -534,6 +600,7 @@ export function CountryScatter<T>({
             value: dot.value,
             symbolSize: dot.symbolSize,
             label: { show: dot.labeled },
+            ...dot.floor,
             itemStyle: dot.colored
               ? { ...dotRim, color: dot.point.country.colorHex || neutralMark, opacity: 1 }
               : undefined,
@@ -542,7 +609,7 @@ export function CountryScatter<T>({
           label: {
             ...chartText,
             ...labelHalo,
-            formatter: (params) => dots[params.dataIndex]?.point.country.country.name ?? "",
+            formatter: (params) => dots[params.dataIndex]?.name ?? "",
           },
           labelLine: { show: true, lineStyle: { color: chartInk.muted, width: 1 } },
           labelLayout: dotLabelLayout(dots, chart, seriesIndex),

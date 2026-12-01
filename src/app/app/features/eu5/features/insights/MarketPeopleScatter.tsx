@@ -1,0 +1,256 @@
+import { useEffect, useMemo } from "react";
+import type * as echarts from "echarts/core";
+import type { MarketPeopleRow } from "@/wasm/wasm_eu5";
+import { EChart } from "@/components/viz";
+import type { EChartsOption } from "@/components/viz";
+import { escapeEChartsHtml } from "@/components/viz/EChart";
+import {
+  chartInk,
+  chartText,
+  chartTooltip,
+  dotRim,
+  labelHalo,
+  neutralMark,
+  selectionColor,
+  yAxisName,
+} from "@/components/viz/echartsTheme";
+import { formatExact, formatFixed, formatPercent, formatPerMillion } from "../../numberFormatting";
+import {
+  dotLabelLayout,
+  floorMarker,
+  logAxis,
+  logDomain,
+  logPosition,
+  underFloor,
+} from "./countryScatter";
+import type { FloorMarker, LabelDot } from "./countryScatter";
+import { inWindow, logName, ResetZoom, SCATTER_GRID, useBoxZoom } from "./scatterZoom";
+import { useEu5EntityChartClick } from "./useEntityChartClick";
+import { notedUnownedShare, shortMarketName } from "./marketPeople";
+import type { SelectionMode } from "./marketPeople";
+
+/** The markets that the scatter names with no zoom, by value per 1M people */
+const TOP_NAMES = 8;
+const FIELD_DOT = 6;
+const NAMED_DOT = 7;
+const MARKED_DOT = 10;
+
+interface MarketDot extends LabelDot {
+  row: MarketPeopleRow;
+  color: string;
+  opacity: number;
+  rim: boolean;
+  floor: FloorMarker | undefined;
+}
+
+function tooltip(row: MarketPeopleRow): string {
+  const unowned = notedUnownedShare(row.people);
+  return [
+    `<strong>${escapeEChartsHtml(row.market.market.name)}</strong>`,
+    `Market value: ${formatExact(row.marketValue)}`,
+    `People: ${formatFixed(row.people.total, 0)}`,
+    `Value per 1M people: ${formatPerMillion(row.valuePerMillion)}`,
+    ...(unowned === null
+      ? []
+      : [`In unowned land: ${formatFixed(row.people.unowned, 0)} (${formatPercent(unowned)})`]),
+    ...(row.owner ? [`Owner: ${escapeEChartsHtml(row.owner.country.name)}`] : []),
+  ].join("<br/>");
+}
+
+/**
+ * Every market by people and market value, both on log axes. The dashed line
+ * is the median value per 1M people, so a market above it has more value per
+ * person than the median market.
+ */
+export function MarketPeopleScatter({
+  rows,
+  mode,
+  medianPerMillion,
+  onZoomChange,
+}: {
+  /** Every market */
+  rows: MarketPeopleRow[];
+  mode: SelectionMode;
+  medianPerMillion: number;
+  /** The markets in a box zoom, or null with no zoom */
+  onZoomChange: (markets: Set<number> | null) => void;
+}) {
+  const domain = useMemo(
+    () => ({
+      x: logDomain(rows.map((r) => r.people.total)),
+      y: logDomain(rows.map((r) => r.marketValue)),
+    }),
+    [rows],
+  );
+
+  const dots = useMemo(() => {
+    const few = mode.kind === "few";
+    const marked = new Set(mode.kind === "world" ? [] : mode.rows.map((r) => r.market.market.key));
+    const named = new Set(
+      few
+        ? marked
+        : [...mode.rows]
+            .sort((a, b) => b.valuePerMillion - a.valuePerMillion)
+            .slice(0, TOP_NAMES)
+            .map((r) => r.market.market.key),
+    );
+    const list = rows.map((row): MarketDot => {
+      const key = row.market.market.key;
+      const isMarked = marked.has(key);
+      const labeled = named.has(key);
+      const symbolSize = isMarked
+        ? few
+          ? MARKED_DOT
+          : NAMED_DOT
+        : labeled
+          ? NAMED_DOT
+          : FIELD_DOT;
+      return {
+        row,
+        value: [logPosition(row.people.total, domain.x), logPosition(row.marketValue, domain.y)],
+        symbolSize,
+        name: shortMarketName(row.market.market.name),
+        // A named dot keeps the other names off it.
+        colored: isMarked || labeled,
+        labeled,
+        marked: isMarked,
+        priority: row.valuePerMillion,
+        color: isMarked ? (few ? row.market.colorHex : selectionColor) : neutralMark,
+        opacity: isMarked ? 1 : labeled ? 0.9 : 0.5,
+        rim: isMarked,
+        floor: floorMarker(
+          underFloor(row.people.total, domain.x.floor),
+          underFloor(row.marketValue, domain.y.floor),
+          symbolSize,
+        ),
+      };
+    });
+    // The marked dots go last, so they are on top.
+    const layer = (d: MarketDot) => (d.marked ? 2 : d.labeled ? 1 : 0);
+    return list.sort((a, b) => layer(a) - layer(b));
+  }, [rows, mode, domain]);
+
+  const option = useMemo(() => {
+    const perPerson = medianPerMillion / 1e6;
+    const xAxis = {
+      ...logAxis(domain.x),
+      name: logName("People"),
+      nameLocation: "middle" as const,
+      nameGap: 28,
+    };
+    const yAxis = { ...logAxis(domain.y), ...yAxisName(logName("Market value")) };
+    return (chart: echarts.ECharts): EChartsOption => {
+      // A zoom moves the axes' ends off the plot's corners; then each dot with room has a name.
+      const zoomed = () => {
+        const corner = (value: number[]) => {
+          const pixel: unknown = chart.convertToPixel({ seriesIndex: 1 }, value);
+          return Array.isArray(pixel) ? (pixel as number[]) : [NaN, NaN];
+        };
+        const [left = NaN, bottom = NaN] = corner([domain.x.floor, domain.y.floor]);
+        const [right = NaN, top = NaN] = corner([domain.x.ceiling, domain.y.ceiling]);
+        const off = (a: number, b: number) => !(Math.abs(a - b) <= 0.5);
+        return (
+          off(left, SCATTER_GRID.left) ||
+          off(top, SCATTER_GRID.top) ||
+          off(right, chart.getWidth() - SCATTER_GRID.right) ||
+          off(bottom, chart.getHeight() - SCATTER_GRID.bottom)
+        );
+      };
+      return {
+        grid: SCATTER_GRID,
+        xAxis,
+        yAxis,
+        tooltip: {
+          ...chartTooltip,
+          trigger: "item",
+          formatter: (params) => {
+            if (Array.isArray(params) || params.seriesIndex !== 1) return "";
+            const dot = dots[params.dataIndex];
+            return dot ? tooltip(dot.row) : "";
+          },
+        },
+        series: [
+          {
+            type: "line",
+            silent: true,
+            symbol: "none",
+            clip: true,
+            lineStyle: { color: chartInk.secondary, width: 1, type: "dashed" },
+            data: [
+              [domain.x.floor, domain.x.floor * perPerson],
+              [domain.x.ceiling, domain.x.ceiling * perPerson],
+            ],
+          },
+          {
+            type: "scatter",
+            data: dots.map((dot) => ({
+              value: dot.value,
+              symbolSize: dot.symbolSize,
+              ...dot.floor,
+              itemStyle: {
+                ...(dot.rim ? dotRim : { borderWidth: 0 }),
+                color: dot.color,
+                opacity: dot.opacity,
+              },
+            })),
+            label: {
+              show: true,
+              ...chartText,
+              ...labelHalo,
+              formatter: (params) => dots[params.dataIndex]?.name ?? "",
+            },
+            labelLine: { show: true, lineStyle: { color: chartInk.muted, width: 1 } },
+            labelLayout: dotLabelLayout(dots, chart, 1, zoomed),
+          },
+        ],
+      };
+    };
+  }, [domain, dots, medianPerMillion]);
+
+  const zoom = useBoxZoom(option);
+  const zoomWindow = zoom.window;
+  useEffect(() => {
+    onZoomChange(
+      zoomWindow
+        ? new Set(
+            dots.filter((d) => inWindow(d.value, zoomWindow)).map((d) => d.row.market.market.key),
+          )
+        : null,
+    );
+  }, [zoomWindow, dots, onZoomChange]);
+
+  const handleClick = useEu5EntityChartClick({
+    kind: "market",
+    backLabel: "Markets",
+    getTarget: (params) => {
+      const dot = params.seriesIndex === 1 ? dots[params.dataIndex] : undefined;
+      if (!dot) return null;
+      const { market } = dot.row;
+      return {
+        id: market.market.key,
+        anchorLocationIdx: market.anchorLocationIdx,
+        label: market.market.name,
+      };
+    },
+  });
+
+  return (
+    <>
+      <div className="relative">
+        <EChart
+          option={option}
+          style={{ height: "420px", width: "100%" }}
+          onInit={(chart) => {
+            handleClick(chart);
+            return zoom.attach(chart);
+          }}
+        />
+        <ResetZoom zoom={zoom} />
+      </div>
+      <p className="mt-1 text-[12px] text-game-ink-500">
+        Dashed line: median value per 1M people, {formatPerMillion(medianPerMillion)}.
+        {zoom.zoomed ? "" : " Drag a box to zoom."}
+      </p>
+    </>
+  );
+}
