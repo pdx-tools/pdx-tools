@@ -36,7 +36,14 @@ function OwnerCell({ owner }: { owner: MarketPeopleRow["owner"] }) {
   return (
     <Tooltip>
       <Tooltip.Trigger asChild>
-        <span className="inline-flex items-center gap-1.5 align-middle leading-none">
+        <span
+          tabIndex={0}
+          aria-label={`Owner: ${owner.country.name}`}
+          className={cx(
+            "inline-flex items-center gap-1.5 rounded-[1px] align-middle leading-none",
+            focusRing,
+          )}
+        >
           <Eu5Flag
             flag={owner.flag}
             colorHex={owner.colorHex}

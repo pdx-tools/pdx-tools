@@ -213,7 +213,7 @@ export function MarketsInsight() {
         <Eu5InsightErrorState error={insightQuery.error} />
       ) : insightQuery.loading && !data ? (
         <Eu5InsightLoadingState />
-      ) : !data || data.scope.marketCount === 0 ? (
+      ) : !data || (marketsView === "people" && data.scope.marketCount === 0) ? (
         <Eu5InsightEmptyState title="No market data in the selected scope." />
       ) : marketsView === "people" ? (
         <MarketPeopleView data={data} />
@@ -254,6 +254,10 @@ function MarketGoodsView({ data }: { data: MarketInsightData }) {
           <SectionTitle>Top production locations</SectionTitle>
           <MarketProductionLocations locations={topProduction} />
         </section>
+      )}
+
+      {goods.length === 0 && markets.length === 0 && (
+        <Eu5InsightEmptyState title="No market data in the selected scope." />
       )}
     </>
   );
