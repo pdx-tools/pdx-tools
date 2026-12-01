@@ -152,6 +152,31 @@ export function inWindow([x, y]: readonly [number, number], window: ZoomWindow):
   return x >= window.x[0] && x <= window.x[1] && y >= window.y[0] && y <= window.y[1];
 }
 
+/** A box edge this close in px to the plot's edge reaches it */
+const EDGE_SNAP = 4;
+
+/**
+ * The window of a box: a side drawn at the plot's edge has no bound, so that it
+ * holds the dots on a floor or drawn over the edge, such as a corner wedge.
+ */
+export function openAtEdges(
+  range: ZoomWindow,
+  drawn: { x: number; y: number; width: number; height: number },
+  plot: { left: number; top: number; right: number; bottom: number },
+): ZoomWindow {
+  const near = (a: number, b: number) => Math.abs(a - b) <= EDGE_SNAP;
+  return {
+    x: [
+      near(drawn.x, plot.left) ? -Infinity : range.x[0],
+      near(drawn.x + drawn.width, plot.right) ? Infinity : range.x[1],
+    ],
+    y: [
+      near(drawn.y + drawn.height, plot.bottom) ? -Infinity : range.y[0],
+      near(drawn.y, plot.top) ? Infinity : range.y[1],
+    ],
+  };
+}
+
 type Pixel = [number, number];
 
 function plotOf(chart: echarts.ECharts) {
@@ -191,13 +216,15 @@ export function useBoxZoom(option: ScatterOption) {
   } | null>(null);
   const chartRef = useRef<echarts.ECharts | null>(null);
 
-  const zoomChart = useEffectEvent((chart: echarts.ECharts, range: ZoomWindow) => {
-    const base = resolve(option, chart);
-    if (Array.isArray(base.xAxis) || Array.isArray(base.yAxis)) return;
-    const axes = zoomedAxes({ x: base.xAxis ?? {}, y: base.yAxis ?? {} }, range);
-    chart.setOption({ ...base, xAxis: axes.x, yAxis: axes.y }, { notMerge: true });
-    setZoomedFor({ option, window: range });
-  });
+  const zoomChart = useEffectEvent(
+    (chart: echarts.ECharts, range: ZoomWindow, shown: ZoomWindow) => {
+      const base = resolve(option, chart);
+      if (Array.isArray(base.xAxis) || Array.isArray(base.yAxis)) return;
+      const axes = zoomedAxes({ x: base.xAxis ?? {}, y: base.yAxis ?? {} }, range);
+      chart.setOption({ ...base, xAxis: axes.x, yAxis: axes.y }, { notMerge: true });
+      setZoomedFor({ option, window: shown });
+    },
+  );
 
   const attach = (chart: echarts.ECharts) => {
     chartRef.current = chart;
@@ -242,7 +269,8 @@ export function useBoxZoom(option: ScatterOption) {
       const corner = (pixel: Pixel) => chart.convertFromPixel({ gridIndex: 0 }, pixel);
       const [x0 = 0, y0 = 0] = corner([drawn.x, drawn.y + drawn.height]);
       const [x1 = 0, y1 = 0] = corner([drawn.x + drawn.width, drawn.y]);
-      zoomChart(chart, { x: [x0, x1], y: [y0, y1] });
+      const range: ZoomWindow = { x: [x0, x1], y: [y0, y1] };
+      zoomChart(chart, range, openAtEdges(range, drawn, plotOf(chart)));
 
       // The release of the drag is also a click, which must not select the dot under it.
       const swallow = (ev: MouseEvent) => ev.stopPropagation();
@@ -357,7 +385,7 @@ export function useBoxZoom(option: ScatterOption) {
   };
 
   const zoomed = zoomedFor?.option === option;
-  /** The box of the zoom, before its axes round out: what a list of the zoom shows */
+  /** The box of the zoom, before its axes round out: what a list of the zoom shows. A side at the plot's edge is open. */
   const zoomWindow = zoomed ? zoomedFor.window : null;
   return { attach, zoomed, window: zoomWindow, reset };
 }

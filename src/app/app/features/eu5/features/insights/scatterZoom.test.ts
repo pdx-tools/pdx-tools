@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { inWindow, linearZoom, logName, logZoom, zoomedAxes } from "./scatterZoom";
+import { inWindow, linearZoom, logName, logZoom, openAtEdges, zoomedAxes } from "./scatterZoom";
 import type { ZoomWindow } from "./scatterZoom";
 
 describe("linearZoom", () => {
@@ -129,5 +129,22 @@ describe("inWindow", () => {
     expect(inWindow([1e6, 40000], window)).toBe(true);
     expect(inWindow([9e5, 5000], window)).toBe(false);
     expect(inWindow([2e6, 50000], window)).toBe(false);
+  });
+});
+
+describe("openAtEdges", () => {
+  const plot = { left: 56, top: 32, right: 600, bottom: 400 };
+  const range: ZoomWindow = { x: [100_000.0000001, 4e6], y: [10.0000001, 5000] };
+
+  it("opens a side drawn at the plot's edge, so dots on a floor stay in", () => {
+    const window = openAtEdges(range, { x: 57, y: 100, width: 200, height: 299 }, plot);
+    expect(window.x[0]).toBe(-Infinity);
+    expect(window.y[0]).toBe(-Infinity);
+    expect(window.x[1]).toBe(4e6);
+    expect(inWindow([100_000, 10], window)).toBe(true);
+  });
+
+  it("keeps a side drawn inside the plot", () => {
+    expect(openAtEdges(range, { x: 120, y: 100, width: 100, height: 100 }, plot)).toEqual(range);
   });
 });
