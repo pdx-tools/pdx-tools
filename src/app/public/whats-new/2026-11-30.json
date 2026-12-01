@@ -1,0 +1,12 @@
+{
+  "sections": {
+    "improvements": [
+      "EU5: saves open about a third faster"
+    ],
+    "fixes": [
+      "EU4: Basileus achievement counts after restoring the Roman Empire",
+      "EU4: Shahanshah and This is Persia! achievements count after forming Eranshahr",
+      "EU4: Brick by Brick achievement counts after forming Scandinavia"
+    ]
+  }
+}
