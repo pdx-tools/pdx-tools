@@ -25,7 +25,7 @@ use crate::insights::development::workspace::{
 };
 use crate::insights::distribution::workspace::*;
 use crate::insights::markets::workspace::{
-    GoodMarketBalanceCell, MarketInsightData, MarketProductionLocationSummary,
+    GoodMarketBalanceCell, MarketInsightData, MarketPeopleRow, MarketProductionLocationSummary,
     ProductionLocationSummary, ScopedGoodSummary, ScopedMarketSummary,
 };
 use crate::insights::population::workspace::*;

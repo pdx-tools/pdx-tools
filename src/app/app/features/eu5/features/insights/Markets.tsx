@@ -1,7 +1,12 @@
 import { useMemo, useState, useEffectEvent } from "react";
 import { EChart } from "@/components/viz";
 import type { EChartsOption } from "@/components/viz";
-import type { MarketScopeSummary, ScopedGoodSummary, ScopedMarketSummary } from "@/wasm/wasm_eu5";
+import type {
+  MarketInsightData,
+  MarketScopeSummary,
+  ScopedGoodSummary,
+  ScopedMarketSummary,
+} from "@/wasm/wasm_eu5";
 import { formatInt } from "@/lib/format";
 import {
   formatExact,
@@ -47,6 +52,9 @@ import { logAxis, logDomain, logPosition } from "./countryScatter";
 import { logName, ResetZoom, SCATTER_GRID, useBoxZoom } from "./scatterZoom";
 import { useEu5SaveDate } from "../../store/eu5Store";
 import { EmptyNote, GameSegmented, SectionTitle, StatItem } from "../../components";
+import { usePanelNav } from "../profiles/PanelNavContext";
+import type { MarketsView } from "../profiles/PanelNavContext";
+import { MarketPeopleView } from "./MarketPeopleView";
 
 const GOODS_BAR_CAP = 20;
 const ARROW_WINDOW_MONTHS = 12;
@@ -178,6 +186,7 @@ function MarketsScopeHeader({ data }: { data?: MarketScopeSummary }) {
         value={<Figure value={data.avgMarketAccess} form="percent" />}
         label="market access"
       />
+      <ReadoutFigure value={<Figure value={data.population} form="count" />} label="people" />
       <ReadoutFigure value={<Figure value={data.marketCount} form="count" />} label="markets" />
     </InsightReadout>
   );
@@ -185,55 +194,68 @@ function MarketsScopeHeader({ data }: { data?: MarketScopeSummary }) {
 
 export function MarketsInsight() {
   const insightQuery = useEu5SelectionTrigger((engine) => engine.queries.getMarketInsight());
-
-  const goods = insightQuery.data?.goods ?? [];
-  const markets = insightQuery.data?.markets ?? [];
-  const cells = insightQuery.data?.goodMarketCells ?? [];
-  const topProduction = insightQuery.data?.topProductionLocations ?? [];
+  const { marketsView, setMarketsView } = usePanelNav();
+  const data = insightQuery.data;
 
   return (
     <div className="flex flex-col gap-4 p-4">
-      <MarketsScopeHeader data={insightQuery.data?.scope} />
+      <MarketsScopeHeader data={data?.scope} />
+      <GameSegmented
+        value={marketsView}
+        onValueChange={(value) => setMarketsView(value as MarketsView)}
+        aria-label="Markets view"
+        className="self-start"
+      >
+        <GameSegmented.Item value="goods">Goods</GameSegmented.Item>
+        <GameSegmented.Item value="people">People</GameSegmented.Item>
+      </GameSegmented>
       {insightQuery.error ? (
         <Eu5InsightErrorState error={insightQuery.error} />
-      ) : insightQuery.loading && !insightQuery.data ? (
+      ) : insightQuery.loading && !data ? (
         <Eu5InsightLoadingState />
+      ) : !data || data.scope.marketCount === 0 ? (
+        <Eu5InsightEmptyState title="No market data in the selected scope." />
+      ) : marketsView === "people" ? (
+        <MarketPeopleView data={data} />
       ) : (
-        <>
-          {goods.length > 0 && (
-            <section>
-              <SectionTitle>Shortage and surplus by good</SectionTitle>
-              <GoodsPressureChart goods={goods} />
-            </section>
-          )}
-
-          {markets.length >= 2 && (
-            <section>
-              <SectionTitle>Shortage vs market value by market</SectionTitle>
-              <MarketsStressChart markets={markets} />
-            </section>
-          )}
-
-          {goods.length >= 2 && markets.length >= 2 && cells.length > 0 && (
-            <section>
-              <SectionTitle>Supply balance by good and market</SectionTitle>
-              <GoodsMarketsHeatmap goods={goods} markets={markets} cells={cells} />
-            </section>
-          )}
-
-          {topProduction.length > 0 && (
-            <section>
-              <SectionTitle>Top production locations</SectionTitle>
-              <MarketProductionLocations locations={topProduction} />
-            </section>
-          )}
-
-          {goods.length === 0 && markets.length === 0 && (
-            <Eu5InsightEmptyState title="No market data in the selected scope." />
-          )}
-        </>
+        <MarketGoodsView data={data} />
       )}
     </div>
+  );
+}
+
+function MarketGoodsView({ data }: { data: MarketInsightData }) {
+  const { goods, markets, goodMarketCells: cells, topProductionLocations: topProduction } = data;
+  return (
+    <>
+      {goods.length > 0 && (
+        <section>
+          <SectionTitle>Shortage and surplus by good</SectionTitle>
+          <GoodsPressureChart goods={goods} />
+        </section>
+      )}
+
+      {markets.length >= 2 && (
+        <section>
+          <SectionTitle>Shortage vs market value by market</SectionTitle>
+          <MarketsStressChart markets={markets} />
+        </section>
+      )}
+
+      {goods.length >= 2 && markets.length >= 2 && cells.length > 0 && (
+        <section>
+          <SectionTitle>Supply balance by good and market</SectionTitle>
+          <GoodsMarketsHeatmap goods={goods} markets={markets} cells={cells} />
+        </section>
+      )}
+
+      {topProduction.length > 0 && (
+        <section>
+          <SectionTitle>Top production locations</SectionTitle>
+          <MarketProductionLocations locations={topProduction} />
+        </section>
+      )}
+    </>
   );
 }
 

@@ -1132,6 +1132,29 @@ impl<'bump> Eu5Workspace<'bump> {
         const TOP_PRODUCTION: usize = 50;
         production_rows.truncate(TOP_PRODUCTION);
 
+        let people: Vec<MarketPeopleRow> = self
+            .market_people()
+            .into_iter()
+            .map(|row| {
+                let center = self.gamestate.locations.index(row.center_idx).location();
+                MarketPeopleRow {
+                    market: MarketRefSource {
+                        market_id: row.market_id,
+                    },
+                    owner: self.owner_country_ref_for_location(center),
+                    market_value: row.market_value,
+                    value_per_million: row.value_per_million(),
+                    people: row.people,
+                    in_scope: in_scope(row.center_idx),
+                }
+            })
+            .collect();
+        let population = people
+            .iter()
+            .filter(|row| row.in_scope)
+            .map(|row| row.people.total)
+            .sum();
+
         let scope = MarketScopeSummary {
             location_count: scoped_location_count,
             market_count: markets.len() as u32,
@@ -1150,6 +1173,7 @@ impl<'bump> Eu5Workspace<'bump> {
             } else {
                 0.0
             },
+            population,
             is_empty: is_empty_selection,
         };
 
@@ -1159,6 +1183,7 @@ impl<'bump> Eu5Workspace<'bump> {
             markets,
             good_market_cells,
             top_production_locations: production_rows,
+            people,
         }
     }
 

@@ -523,8 +523,9 @@ fn country_ranks_count_ties(
 }
 
 /// A market's people are the people of every location whose market it is, owned or
-/// not: the count of the profile header. Returns the totals, so the snapshot shows
-/// what the fixture covers.
+/// not: the count of the profile header. The market insight has a row for each market,
+/// and its scope counts the people of the rows in scope. Returns the totals, so the
+/// snapshot shows what the fixture covers.
 fn market_people_add_up(ws: &mut Eu5Workspace, localization: &Localization) -> serde_json::Value {
     let gamestate = ws.gamestate();
     let in_market_land: f64 = gamestate
@@ -534,31 +535,62 @@ fn market_people_add_up(ws: &mut Eu5Workspace, localization: &Localization) -> s
         .map(|entry| gamestate.location_population(entry.location()))
         .sum();
 
-    let presenter = ws.localized(localization).presenter();
-    let mut markets = 0;
-    let mut people = 0u64;
-    let mut unowned = 0u64;
-    let mut markets_with_unowned = 0;
-    for (market_id, _) in gamestate.market_manager.database.iter_with_id() {
-        let Some(profile) = presenter.market_profile_for(market_id) else {
-            continue;
-        };
-        let counts = profile.people;
-        assert_eq!(counts.by_type.total(), counts.total);
-        assert!(counts.unowned <= counts.total);
-        assert_eq!(counts.total, profile.header.headline.total_population);
-        markets += 1;
-        people += u64::from(counts.total);
-        unowned += u64::from(counts.unowned);
-        markets_with_unowned += usize::from(counts.unowned > 0);
+    let insight = ws
+        .localized(localization)
+        .presenter()
+        .calculate_market_insight();
+    let rows = insight.people;
+    let ids: BTreeSet<u32> = rows
+        .iter()
+        .map(|row| row.market.market.key.value())
+        .collect();
+    assert_eq!(ids.len(), rows.len(), "a market has one row");
+    assert!(rows.iter().all(|row| row.in_scope));
+    assert_eq!(insight.scope.market_count as usize, rows.len());
+    for row in &rows {
+        assert_eq!(row.people.by_type.total(), row.people.total);
+        assert!(row.people.unowned <= row.people.total);
     }
+    let people: u64 = rows.iter().map(|row| u64::from(row.people.total)).sum();
+    let unowned: u64 = rows.iter().map(|row| u64::from(row.people.unowned)).sum();
     assert_eq!(people as f64, in_market_land);
+    assert_eq!(u64::from(insight.scope.population), people);
+
+    // A profile takes time, so a sample of the markets is enough.
+    let presenter = ws.localized(localization).presenter();
+    for row in rows.iter().step_by(10) {
+        let profile = presenter
+            .market_profile_for(MarketId::new(row.market.market.key.value()))
+            .expect("a market with a row has a profile");
+        assert_eq!(profile.people, row.people);
+        assert_eq!(
+            profile.people.total,
+            profile.header.headline.total_population
+        );
+    }
+
+    // A country's land scopes the markets centered in it.
+    let selected = find_owned_location(ws).map(|location| {
+        ws.change_selection(SelectionOp::Replace, countries_at(ws, location));
+        let insight = ws
+            .localized(localization)
+            .presenter()
+            .calculate_market_insight();
+        assert_eq!(insight.people.len(), rows.len());
+        let in_scope: Vec<_> = insight.people.iter().filter(|row| row.in_scope).collect();
+        assert_eq!(insight.scope.market_count as usize, in_scope.len());
+        let population: u32 = in_scope.iter().map(|row| row.people.total).sum();
+        assert_eq!(insight.scope.population, population);
+        ws.clear_selection();
+        in_scope.len()
+    });
 
     serde_json::json!({
-        "markets": markets,
+        "markets": rows.len(),
         "people": people,
         "unowned_people": unowned,
-        "markets_with_unowned": markets_with_unowned,
+        "markets_with_unowned": rows.iter().filter(|row| row.people.unowned > 0).count(),
+        "markets_of_a_country": selected,
     })
 }
 

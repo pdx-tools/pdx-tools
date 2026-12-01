@@ -87,6 +87,8 @@ pub struct MarketScopeSummary {
     /// not arrive.
     pub unmet_demand_share: f64,
     pub avg_market_access: f64,
+    /// People of the scoped markets.
+    pub population: u32,
     pub is_empty: bool,
 }
 
@@ -457,12 +459,24 @@ pub mod markets {
             imbalance_value: f64,
         }
 
+        /// A market's people. The owner is the owner of the market's center.
+        pub MarketPeopleRow {
+            market: crate::presentation::MarketRefSource => MarketRef,
+            owner: Option<crate::presentation::CountryRefSource> => Option<CountryRef>,
+            market_value: f64,
+            value_per_million: f64,
+            people: crate::entity_profile::MarketPeople,
+            in_scope: bool,
+        }
+
+        /// `people` has every market, in scope or not, so a scope reads against all of them.
         pub MarketInsightData<'a> {
             scope: MarketScopeSummary,
             goods: Vec<workspace::ScopedGoodSummary<'a>> => Vec<presentation::ScopedGoodSummary>,
             markets: Vec<workspace::ScopedMarketSummary> => Vec<presentation::ScopedMarketSummary>,
             good_market_cells: Vec<workspace::GoodMarketBalanceCell<'a>> => Vec<presentation::GoodMarketBalanceCell>,
             top_production_locations: Vec<workspace::ProductionLocationSummary<'a>> => Vec<presentation::ProductionLocationSummary>,
+            people: Vec<workspace::MarketPeopleRow> => Vec<presentation::MarketPeopleRow>,
         }
     }
 }

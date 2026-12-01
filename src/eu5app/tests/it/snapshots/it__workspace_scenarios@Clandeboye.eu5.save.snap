@@ -158,6 +158,7 @@ input_file: src/eu5app/tests/it/saves.d/Clandeboye.eu5.save
   },
   "market_people": {
     "markets": 237,
+    "markets_of_a_country": 1,
     "markets_with_unowned": 23,
     "people": 1100945865,
     "unowned_people": 1030074

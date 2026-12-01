@@ -6,6 +6,7 @@ use eu5save::models::MarketId;
 /// A market's value and people.
 pub(crate) struct MarketPeopleAgg {
     pub market_id: MarketId,
+    pub center_idx: LocationIdx,
     /// Price times goods taken, as the market profile shows it.
     pub market_value: f64,
     pub people: MarketPeople,
@@ -32,12 +33,13 @@ impl Eu5Workspace<'_> {
         let mut rows = Vec::new();
         let mut row_of: FxHashMap<MarketId, usize> = FxHashMap::default();
         for (market_id, market) in self.gamestate.market_manager.database.iter_with_id() {
-            if self.gamestate.locations.get(market.center).is_none() {
+            let Some(center_idx) = self.gamestate.locations.get(market.center) else {
                 continue;
-            }
+            };
             row_of.insert(market_id, rows.len());
             rows.push(MarketPeopleAgg {
                 market_id,
+                center_idx,
                 market_value: market.market_value(),
                 people: MarketPeople::default(),
             });

@@ -158,6 +158,7 @@ input_file: src/eu5app/tests/it/saves.d/SP_MLO_1617_04_01_166d38a1-bffb-4182-9e3
   },
   "market_people": {
     "markets": 148,
+    "markets_of_a_country": 3,
     "markets_with_unowned": 60,
     "people": 512817798,
     "unowned_people": 21202597
