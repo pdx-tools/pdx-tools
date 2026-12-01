@@ -1,7 +1,17 @@
 import { describe, expect, it } from "vitest";
 import type { MarketPeopleRow } from "@/wasm/wasm_eu5";
 import { formatShare } from "../../numberFormatting";
-import { columnMedians, compareOwners, compareRows, median, selectionMode } from "./marketPeople";
+import {
+  columnMedians,
+  compareOwners,
+  compareRows,
+  median,
+  selectionMode,
+  stackOffsets,
+  stripScale,
+  stripSpread,
+  zeroCount,
+} from "./marketPeople";
 
 function row(
   key: number,
@@ -86,5 +96,51 @@ describe("compareRows", () => {
     const rows = compareRows([row(1, [99_999, 1]), row(2, [100_000])], columnMedians([]));
     const laborers = rows.find((r) => r.label === "Laborers")!;
     expect(laborers.values.map(formatShare)).toEqual(["<0.01%", "0%"]);
+  });
+});
+
+describe("stripScale", () => {
+  it("ends over the largest share of the markets of 100,000 people or more", () => {
+    const rows = [row(1, [900_000, 100_000]), row(2, [500_000, 500_000]), row(3, [300, 700])];
+    expect(stripScale(rows, 0)).toEqual({ end: 1, past: false });
+    // The tiny market's 70% laborers sits past the 50% end.
+    expect(stripScale(rows, 1)).toEqual({ end: 0.5, past: true });
+  });
+
+  it("uses every market when none has 100,000 people", () => {
+    expect(stripScale([row(1, [30, 70]), row(2, [80, 20])], 1)).toEqual({ end: 0.8, past: false });
+  });
+});
+
+describe("zeroCount", () => {
+  it("counts markets with none only where 5% of markets or more have none", () => {
+    const rows = Array.from({ length: 40 }, (_, i) => row(i, [100, i < 2 ? 1 : 0, i < 39 ? 1 : 0]));
+    expect(zeroCount(rows, 1)).toBe(38);
+    expect(zeroCount(rows, 2)).toBeNull();
+    expect(zeroCount(rows, 0)).toBeNull();
+  });
+});
+
+describe("stackOffsets", () => {
+  it("stacks close dots up and down and keeps them in the band", () => {
+    const offsets = stackOffsets([0.1, 0.1, 0.1, 0.1, 0.1, 0.5], 0.02, 0.3, 0.4);
+    expect(offsets).toEqual([0, -0.3, 0.3, -0.4, 0.4, 0]);
+    expect(offsets.every((o) => Math.abs(o) <= 0.4)).toBe(true);
+  });
+
+  it("leaves dots apart on the midline", () => {
+    expect(stackOffsets([0.3, 0.1, 0.6], 0.02, 0.3, 0.4)).toEqual([0, 0, 0]);
+  });
+});
+
+describe("stripSpread", () => {
+  it("gives each market and type a stable place from 0 to 1", () => {
+    expect(stripSpread(4, 2)).toBe(stripSpread(4, 2));
+    expect(stripSpread(4, 2)).not.toBe(stripSpread(4, 3));
+    for (let key = 0; key < 200; key++) {
+      const v = stripSpread(key, 7);
+      expect(v).toBeGreaterThanOrEqual(0);
+      expect(v).toBeLessThan(1);
+    }
   });
 });

@@ -98,6 +98,14 @@ export interface AxisExtent {
 /** Steps of a round end for a linear axis, in each decade */
 const ROUND_ENDS = [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10];
 
+/** The round end of a linear axis at or over a value above zero: 0.739 ends at 0.8 */
+export function roundEnd(value: number): number {
+  if (!(value > 0) || !Number.isFinite(value)) return value;
+  const decade = 10 ** Math.floor(Math.log10(value));
+  const step = ROUND_ENDS.find((end) => end * decade >= value * (1 - 1e-12)) ?? 10;
+  return Number((step * decade).toPrecision(12));
+}
+
 /**
  * The extent of a linear axis: from zero, or the smallest value under zero,
  * to a round value over the largest, so that its dot stays in the plot.
@@ -112,9 +120,7 @@ export function linearExtent(values: Iterable<number>): AxisExtent {
   }
   const top = largest * 1.05;
   if (!(top > 0)) return { min: smallest, max: smallest < 0 ? 0 : 1 };
-  const decade = 10 ** Math.floor(Math.log10(top));
-  const step = ROUND_ENDS.find((end) => end * decade >= top) ?? 10;
-  return { min: smallest, max: step * decade };
+  return { min: smallest, max: roundEnd(top) };
 }
 
 /** Where a country goes on a scatter */

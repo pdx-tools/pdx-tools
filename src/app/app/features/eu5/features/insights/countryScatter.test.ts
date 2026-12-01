@@ -4,6 +4,7 @@ import {
   dotLabelLayout,
   labelPlace,
   linearExtent,
+  roundEnd,
   logAxis,
   logDomain,
   logPosition,
@@ -99,6 +100,17 @@ describe("logTick", () => {
 
   it("gives a real value at the floor when no value is under it", () => {
     expect(logTick(1, logDomain([3]))).toBe("1");
+  });
+});
+
+describe("roundEnd", () => {
+  it("ends at the next round step of the value's decade", () => {
+    expect(roundEnd(0.739)).toBe(0.8);
+    expect(roundEnd(0.0843)).toBe(0.1);
+    expect(roundEnd(0.013)).toBe(0.015);
+    expect(roundEnd(0.3)).toBe(0.3);
+    expect(roundEnd(1)).toBe(1);
+    expect(roundEnd(4870)).toBe(5000);
   });
 });
 

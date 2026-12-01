@@ -1,0 +1,291 @@
+import { useCallback, useMemo } from "react";
+import type * as echarts from "echarts/core";
+import type { MarketPeopleRow } from "@/wasm/wasm_eu5";
+import { EChart } from "@/components/viz";
+import type { EChartsOption } from "@/components/viz";
+import { escapeEChartsHtml } from "@/components/viz/EChart";
+import {
+  chartInk,
+  chartTooltip,
+  dotRim,
+  neutralMark,
+  selectionColor,
+} from "@/components/viz/echartsTheme";
+import { formatCount, formatPercentTick, formatShare } from "../../numberFormatting";
+import { MarketLink } from "../profiles/EntityLink";
+import { EntityName } from "../../components/EntityName";
+import { POP_TYPE_LABELS } from "./populationConstants";
+import {
+  POP_TYPE_INDEXES,
+  shortMarketName,
+  stackOffsets,
+  stripScale,
+  stripSpread,
+  typeShare,
+  zeroCount,
+} from "./marketPeople";
+import type { MarketColumnMedians, PopTypeIndex, SelectionMode, StripScale } from "./marketPeople";
+import { useEu5EntityChartClick } from "./useEntityChartClick";
+import type { SeriesOption } from "./countryScatter";
+
+const ROW_HEIGHT = 30;
+/** Room at each end of a strip, so that a dot on an end stays whole */
+const STRIP_PAD = 7;
+const FIELD_DOT = 5;
+const TRACK = "rgba(255,255,255,0.1)";
+const MARKED_DOT = 9;
+/** Field dots spread over this middle part of a row */
+const SPREAD = 0.6;
+/** A stacked dot stays whole in its row: this far from the middle at most, as a share of the row */
+const STACK_LIMIT = (ROW_HEIGHT - MARKED_DOT) / 2 / ROW_HEIGHT;
+
+/** A dot of a market on one strip */
+interface StripDot {
+  row: MarketPeopleRow;
+  type: PopTypeIndex;
+  share: number;
+}
+
+function dotTooltip({ row, type, share }: StripDot): string {
+  return [
+    `<strong>${escapeEChartsHtml(row.market.market.name)}</strong>`,
+    `${POP_TYPE_LABELS[type]}: ${formatShare(share)} (${formatCount(row.people.byType[type])})`,
+    `People: ${formatCount(row.people.total)}`,
+  ].join("<br/>");
+}
+
+function endLabel(scale: StripScale): string {
+  return `${scale.past ? "≥" : ""}${formatPercentTick(scale.end)}`;
+}
+
+/**
+ * Every market on each pop type's own strip, at its share of the market's
+ * people. Selected markets stand out from the grey field, and a short upright
+ * mark is the median of all markets.
+ */
+export function PopTypeStrips({
+  rows,
+  mode,
+  medians,
+}: {
+  /** Every market */
+  rows: MarketPeopleRow[];
+  mode: SelectionMode;
+  medians: MarketColumnMedians;
+}) {
+  const strips = useMemo(
+    () =>
+      POP_TYPE_INDEXES.map((type) => ({
+        type,
+        scale: stripScale(rows, type),
+        zeros: zeroCount(rows, type),
+      })),
+    [rows],
+  );
+
+  // Each strip has three series: the field, the median, and the selected markets.
+  const layers = useMemo(() => {
+    const marked = new Set(mode.kind === "world" ? [] : mode.rows.map((r) => r.market.market.key));
+    return strips.map(({ type, zeros }) => {
+      const field: StripDot[] = [];
+      const selected: StripDot[] = [];
+      for (const row of rows) {
+        const dot = { row, type, share: typeShare(row.people, type) };
+        if (marked.has(row.market.market.key)) selected.push(dot);
+        // A count stands in for the markets with none.
+        else if (!(zeros !== null && dot.share === 0)) field.push(dot);
+      }
+      return { field, selected };
+    });
+  }, [strips, rows, mode]);
+
+  const dotAt = useCallback(
+    (seriesIndex: number, dataIndex: number): StripDot | undefined => {
+      const layer = layers[Math.floor(seriesIndex / 3)];
+      const kind = seriesIndex % 3;
+      return kind === 0
+        ? layer?.field[dataIndex]
+        : kind === 2
+          ? layer?.selected[dataIndex]
+          : undefined;
+    },
+    [layers],
+  );
+
+  const option = useMemo(() => {
+    const few = mode.kind === "few";
+    return (chart: echarts.ECharts): EChartsOption => {
+      const plotWidth = Math.max(1, chart.getWidth() - 2 * STRIP_PAD);
+      const axis = (i: number, max: number) => ({
+        gridIndex: i,
+        type: "value" as const,
+        min: 0,
+        max,
+        show: false,
+      });
+
+      const series = strips.flatMap(({ type, scale }, i): SeriesOption[] => {
+        const { field, selected } = layers[i]!;
+        const place = (share: number) => Math.min(share, scale.end);
+        const spread = (d: StripDot) =>
+          0.5 + (stripSpread(d.row.market.market.key, type) - 0.5) * SPREAD;
+        // A few selected markets sit on the midline and stack where they meet.
+        const offsets = few
+          ? stackOffsets(
+              selected.map((d) => place(d.share)),
+              (MARKED_DOT / plotWidth) * scale.end,
+              MARKED_DOT / ROW_HEIGHT,
+              STACK_LIMIT,
+            )
+          : [];
+        const dots = (
+          list: StripDot[],
+          y: (d: StripDot, n: number) => number,
+          style: (d: StripDot) => object,
+          size: number,
+          z: number,
+        ): SeriesOption => ({
+          type: "scatter",
+          xAxisIndex: i,
+          yAxisIndex: i,
+          z,
+          symbolSize: size,
+          data: list.map((d, n) => {
+            // A market past the end sits on it, pointing past it.
+            const past = d.share > scale.end;
+            return {
+              value: [place(d.share), y(d, n)],
+              symbol: past ? "triangle" : "circle",
+              symbolRotate: past ? -90 : 0,
+              itemStyle: style(d),
+            };
+          }),
+        });
+        return [
+          dots(field, spread, () => ({ color: neutralMark, opacity: 0.55 }), FIELD_DOT, 1),
+          {
+            type: "scatter",
+            xAxisIndex: i,
+            yAxisIndex: i,
+            z: 2,
+            symbol: "rect",
+            symbolSize: [2, 16],
+            itemStyle: { color: chartInk.secondary },
+            data: [[medians.shares[type] ?? 0, 0.5]],
+            // The row's track, from 0 to its end.
+            markLine: {
+              silent: true,
+              symbol: "none",
+              label: { show: false },
+              lineStyle: { color: TRACK, width: 1, type: "solid" },
+              data: [[{ coord: [0, 0.5] }, { coord: [scale.end, 0.5] }]],
+            },
+          },
+          dots(
+            selected,
+            (d, n) => (few ? 0.5 + (offsets[n] ?? 0) : spread(d)),
+            (d) => ({ ...dotRim, color: few ? d.row.market.colorHex : selectionColor }),
+            few ? MARKED_DOT : FIELD_DOT + 2,
+            3,
+          ),
+        ];
+      });
+
+      return {
+        animation: false,
+        grid: strips.map((_, i) => ({
+          left: STRIP_PAD,
+          right: STRIP_PAD,
+          top: i * ROW_HEIGHT,
+          height: ROW_HEIGHT,
+        })),
+        xAxis: strips.map(({ scale }, i) => axis(i, scale.end)),
+        yAxis: strips.map((_, i) => axis(i, 1)),
+        tooltip: {
+          ...chartTooltip,
+          trigger: "item",
+          confine: true,
+          formatter: (params) => {
+            if (Array.isArray(params)) return "";
+            const seriesIndex = params.seriesIndex ?? -1;
+            if (seriesIndex % 3 === 1) {
+              const { type, scale } = strips[Math.floor(seriesIndex / 3)]!;
+              return [
+                `Median of ${formatCount(rows.length)} markets: ${formatShare(medians.shares[type] ?? 0)}`,
+                `This row runs from 0 to ${formatPercentTick(scale.end)}`,
+              ].join("<br/>");
+            }
+            const dot = dotAt(seriesIndex, params.dataIndex);
+            return dot ? dotTooltip(dot) : "";
+          },
+        },
+        series,
+      };
+    };
+  }, [strips, layers, dotAt, rows.length, mode.kind, medians]);
+
+  const handleClick = useEu5EntityChartClick({
+    kind: "market",
+    backLabel: "Markets",
+    getTarget: (params) => {
+      const dot = dotAt(params.seriesIndex ?? -1, params.dataIndex ?? -1);
+      if (!dot) return null;
+      const { market } = dot.row;
+      return {
+        id: market.market.key,
+        anchorLocationIdx: market.anchorLocationIdx,
+        label: market.market.name,
+      };
+    },
+  });
+
+  return (
+    <div className="flex flex-col gap-2">
+      {mode.kind === "few" && (
+        <div className="flex flex-wrap gap-x-3 gap-y-1">
+          {mode.rows.map((r) => (
+            <MarketLink key={r.market.market.key} market={r.market} backLabel="Markets">
+              <EntityName className="text-[12px] font-medium">
+                {shortMarketName(r.market.market.name)}
+              </EntityName>
+            </MarketLink>
+          ))}
+        </div>
+      )}
+      <div className="grid grid-cols-[minmax(0,auto)_1fr_auto] gap-x-2">
+        <div className="flex flex-col">
+          {strips.map(({ type, zeros }) => (
+            <div
+              key={type}
+              className="flex items-center justify-between gap-3 text-[12px]"
+              style={{ height: ROW_HEIGHT }}
+            >
+              <span className="text-game-ink-100">{POP_TYPE_LABELS[type]}</span>
+              {zeros !== null && (
+                <span className="font-game-num text-game-ink-500 tabular-nums">
+                  {formatCount(zeros)} at 0%
+                </span>
+              )}
+            </div>
+          ))}
+        </div>
+        <EChart
+          option={option}
+          style={{ height: ROW_HEIGHT * strips.length, width: "100%" }}
+          onInit={handleClick}
+        />
+        <div className="flex flex-col">
+          {strips.map(({ type, scale }) => (
+            <div
+              key={type}
+              className="flex items-center justify-end font-game-num text-[12px] text-game-ink-500 tabular-nums"
+              style={{ height: ROW_HEIGHT }}
+            >
+              {endLabel(scale)}
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}

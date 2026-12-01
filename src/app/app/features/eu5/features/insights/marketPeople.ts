@@ -1,5 +1,6 @@
 import type { MarketPeople, MarketPeopleRow } from "@/wasm/wasm_eu5";
 import { POP_TYPE_LABELS } from "./populationConstants";
+import { roundEnd } from "./countryScatter";
 
 export type PopTypeLabel = (typeof POP_TYPE_LABELS)[number];
 
@@ -129,4 +130,60 @@ export function compareRows(
     },
     ...types,
   ];
+}
+
+/** Markets of this many people or more set the end of a pop type's strip */
+const STRIP_END_PEOPLE = 100_000;
+
+/** The scale of one pop type's strip: 0 to `end`, and whether a market is past it */
+export interface StripScale {
+  end: number;
+  past: boolean;
+}
+
+/**
+ * Each pop type has its own strip, from 0 to the round end over the largest
+ * share among markets of 100,000 people or more. A tiny market can sit past it.
+ */
+export function stripScale(rows: readonly MarketPeopleRow[], type: PopTypeIndex): StripScale {
+  const shares = rows.map((r) => ({ people: r.people.total, share: typeShare(r.people, type) }));
+  const large = shares.filter((s) => s.people >= STRIP_END_PEOPLE);
+  const top = Math.max(0, ...(large.length > 0 ? large : shares).map((s) => s.share));
+  const end = top > 0 ? Math.min(1, roundEnd(top)) : 1;
+  return { end, past: shares.some((s) => s.share > end) };
+}
+
+/** A strip counts its markets with none of a type when this share of markets or more have none */
+const ZERO_COUNT_SHARE = 0.05;
+
+/** The markets with none of a type, when there are enough to count in place of dots */
+export function zeroCount(rows: readonly MarketPeopleRow[], type: PopTypeIndex): number | null {
+  const none = rows.filter((r) => r.people.byType[type] === 0).length;
+  return rows.length > 0 && none / rows.length >= ZERO_COUNT_SHARE ? none : null;
+}
+
+/** A stable place from 0 to 1 for a market on a pop type's strip, so dots do not move */
+export function stripSpread(marketKey: number, type: PopTypeIndex): number {
+  let hash = (Math.imul(marketKey + 1, 0x9e3779b1) ^ Math.imul(type + 1, 0x85ebca6b)) >>> 0;
+  hash = Math.imul(hash ^ (hash >>> 16), 0x7feb352d) >>> 0;
+  return ((hash ^ (hash >>> 15)) >>> 0) / 0x1_0000_0000;
+}
+
+/**
+ * Offsets from the midline that stack dots closer than `gap` up and down, in
+ * turn, `step` apart. No offset goes past `limit`, so dots stay in the band.
+ */
+export function stackOffsets(xs: readonly number[], gap: number, step: number, limit: number) {
+  const order = xs.map((x, i) => ({ x, i })).sort((a, b) => a.x - b.x);
+  const offsets = xs.map(() => 0);
+  let start = 0;
+  for (let k = 1; k <= order.length; k++) {
+    if (k < order.length && order[k]!.x - order[k - 1]!.x < gap) continue;
+    order.slice(start, k).forEach(({ i }, n) => {
+      const turn = Math.ceil(n / 2) * (n % 2 ? -1 : 1);
+      offsets[i] = Math.max(-limit, Math.min(limit, turn * step));
+    });
+    start = k;
+  }
+  return offsets;
 }
