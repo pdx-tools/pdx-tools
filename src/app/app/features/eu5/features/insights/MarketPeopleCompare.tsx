@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import { cx } from "class-variance-authority";
 import type { MarketPeopleRow } from "@/wasm/wasm_eu5";
 import { Tooltip } from "@/components/Tooltip";
@@ -9,7 +9,8 @@ import { DefinedTerm, EntityName, glossaryTerm } from "../../components/EntityNa
 import { SectionTitle } from "../../components";
 import { formatCount } from "../../numberFormatting";
 import { MarketLink } from "../profiles/EntityLink";
-import { useEu5MapHoverSource } from "../../useEu5MapHoverTarget";
+import { useMarketHover } from "./useMarketHover";
+import type { MarketHoverSetter } from "./useMarketHover";
 import { compareRows, rankAmong, shortMarketName } from "./marketPeople";
 import type { MarketColumnMedians } from "./marketPeople";
 
@@ -92,26 +93,13 @@ export function MarketPeopleCompare({
   medians: MarketColumnMedians;
   marketCount: number;
   /** The market of a hovered column */
-  onHover: (market: number | null) => void;
+  onHover: MarketHoverSetter;
 }) {
   const lines = useMemo(() => compareRows(rows, medians), [rows, medians]);
-  // A column that goes away takes no mouse leave with it, so the table clears its hover.
-  useEffect(() => () => onHover(null), [onHover]);
-  // A hovered column also lights its market on the map.
-  const mapHover = useEu5MapHoverSource();
-  const [hovered, setHovered] = useState<number | null>(null);
-  const hover = (market: number | null) => {
-    setHovered(market);
-    onHover(market);
-    mapHover.highlightTarget(market === null ? null : { kind: "market", marketId: market });
-  };
-  // A column that goes away while hovered takes no mouse leave with it.
-  const gone = hovered !== null && !rows.some((r) => r.market.market.key === hovered);
-  useEffect(() => {
-    if (!gone) return;
-    onHover(null);
-    mapHover.clear();
-  }, [gone, onHover, mapHover]);
+  const hover = useMarketHover(
+    onHover,
+    rows.map((r) => r.market.market.key),
+  );
   const all = formatCount(marketCount);
 
   return (
@@ -168,10 +156,10 @@ export function MarketPeopleCompare({
                     line.label
                   )}
                 </th>
-                {line.values.map((value, i) => (
+                {line.cells.map(({ market, value, rank }) => (
                   <td
-                    key={rows[i]!.market.market.key}
-                    {...hoverProps(rows[i]!.market.market.key, hover)}
+                    key={market}
+                    {...hoverProps(market, hover)}
                     className={cx(cell, "text-right font-game-num tabular-nums")}
                   >
                     <Tooltip>
@@ -183,7 +171,7 @@ export function MarketPeopleCompare({
                       <Tooltip.Content side="top" className="font-game-num text-xs tabular-nums">
                         <CellTip
                           exact={figureExact(value, line.form)}
-                          rank={rankAmong(line.ranks[i]!, marketCount)}
+                          rank={rankAmong(rank, marketCount)}
                         />
                       </Tooltip.Content>
                     </Tooltip>

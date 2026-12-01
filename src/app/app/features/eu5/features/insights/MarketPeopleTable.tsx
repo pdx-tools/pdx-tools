@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import type { MarketPeopleRow, Rank } from "@/wasm/wasm_eu5";
 import { createColumnHelper } from "@/lib/tanstack-table";
 import { Tooltip } from "@/components/Tooltip";
-import { Eu5DataTable, Eu5MapDataTable, GameSelect, SectionTitle } from "../../components";
+import { Eu5DataTable, GameSelect, SectionTitle } from "../../components";
 import { Eu5Flag } from "../../components/flags/Eu5Flag";
 import {
   formatCount,
@@ -15,6 +15,8 @@ import {
   formatShare,
 } from "../../numberFormatting";
 import { MarketLink } from "../profiles/EntityLink";
+import { useMarketHover } from "./useMarketHover";
+import type { MarketHoverSetter } from "./useMarketHover";
 import { Figure } from "../../components/Figure";
 import { EntityName } from "../../components/EntityName";
 import { POP_TYPE_LABELS } from "./populationConstants";
@@ -83,12 +85,14 @@ export function MarketPeopleTable({
   medians: MarketColumnMedians;
   /** All markets of the save */
   marketCount: number;
-  onHover: (market: number | null) => void;
+  onHover: MarketHoverSetter;
 }) {
   const [popType, setPopType] = useState<PopTypeIndex>(0);
-  // A row that goes away takes no mouse leave with it, so the table clears its hover.
-  useEffect(() => () => onHover(null), [onHover]);
   const ranked = rows.length < marketCount;
+  const hover = useMarketHover(
+    onHover,
+    useMemo(() => rows.map((r) => r.market.market.key), [rows]),
+  );
   const data = useMemo(
     () => rows.map((row): ListRow => ({ ...row, share: typeShare(row.people, popType) })),
     [rows, popType],
@@ -223,12 +227,12 @@ export function MarketPeopleTable({
           </GameSelect>
         </label>
       </div>
-      <Eu5MapDataTable
+      <Eu5DataTable
         className="w-full"
         columns={columns}
         data={data}
-        getRowHoverTarget={(row) => ({ kind: "market", marketId: row.market.market.key })}
-        onRowHoverChange={(row) => onHover(row?.market.market.key ?? null)}
+        onRowHoverChange={(row) => hover(row?.market.market.key ?? null)}
+        tableOptions={{ getRowId: (row) => String(row.market.market.key) }}
         initialSorting={[{ id: "people", desc: true }]}
         summary={summary}
         pagination

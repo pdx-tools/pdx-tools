@@ -83,13 +83,18 @@ export function shortMarketName(name: string): string {
   return name.replace(/ Market$/, "");
 }
 
-/** A row of the side-by-side table: one figure per selected market, and the median of all */
+/** A market's figure in a row of the side-by-side table, with its rank among all markets */
+export interface CompareCell {
+  market: number;
+  value: number;
+  rank: Rank;
+}
+
+/** A row of the side-by-side table: one cell per selected market, and the median of all */
 export interface CompareRow {
   label: "People" | "Value" | "Per 1M" | PopTypeLabel;
   form: "count" | "metric" | "perMillion" | "share";
-  values: number[];
-  /** Each value's rank among all markets */
-  ranks: Rank[];
+  cells: CompareCell[];
   median: number;
 }
 
@@ -101,33 +106,43 @@ export function compareRows(
   rows: readonly MarketPeopleRow[],
   medians: MarketColumnMedians,
 ): CompareRow[] {
+  const cells = (value: (r: MarketPeopleRow) => number, rank: (r: MarketPeopleRow) => Rank) =>
+    rows.map((r): CompareCell => ({ market: r.market.market.key, value: value(r), rank: rank(r) }));
   const types = POP_TYPE_INDEXES.map((i): CompareRow => ({
     label: POP_TYPE_LABELS[i],
     form: "share",
-    values: rows.map((r) => typeShare(r.people, i)),
-    ranks: rows.map((r) => r.ranks.typeShares[i]!),
+    cells: cells(
+      (r) => typeShare(r.people, i),
+      (r) => r.ranks.typeShares[i]!,
+    ),
     median: medians.shares[i] ?? 0,
-  })).filter((row) => row.median > 0 || row.values.some((v) => v > 0));
+  })).filter((row) => row.median > 0 || row.cells.some((c) => c.value > 0));
   return [
     {
       label: "People",
       form: "count",
-      values: rows.map((r) => r.people.total),
-      ranks: rows.map((r) => r.ranks.people),
+      cells: cells(
+        (r) => r.people.total,
+        (r) => r.ranks.people,
+      ),
       median: medians.people,
     },
     {
       label: "Value",
       form: "metric",
-      values: rows.map((r) => r.marketValue),
-      ranks: rows.map((r) => r.ranks.marketValue),
+      cells: cells(
+        (r) => r.marketValue,
+        (r) => r.ranks.marketValue,
+      ),
       median: medians.marketValue,
     },
     {
       label: "Per 1M",
       form: "perMillion",
-      values: rows.map((r) => r.valuePerMillion),
-      ranks: rows.map((r) => r.ranks.valuePerMillion),
+      cells: cells(
+        (r) => r.valuePerMillion,
+        (r) => r.ranks.valuePerMillion,
+      ),
       median: medians.valuePerMillion,
     },
     ...types,
@@ -174,7 +189,8 @@ export function stripSpread(marketKey: number, type: PopTypeIndex): number {
 
 /**
  * Offsets from the midline that stack dots closer than `gap` up and down, in
- * turn, `step` apart. No offset goes past `limit`, so dots stay in the band.
+ * turn, `step` apart. No offset goes past `limit`, so dots stay in the band: a
+ * stack too tall for it packs closer, and each dot keeps its own place.
  */
 export function stackOffsets(xs: readonly number[], gap: number, step: number, limit: number) {
   const order = xs.map((x, i) => ({ x, i })).sort((a, b) => a.x - b.x);
@@ -182,9 +198,12 @@ export function stackOffsets(xs: readonly number[], gap: number, step: number, l
   let start = 0;
   for (let k = 1; k <= order.length; k++) {
     if (k < order.length && order[k]!.x - order[k - 1]!.x < gap) continue;
-    order.slice(start, k).forEach(({ i }, n) => {
-      const turn = Math.ceil(n / 2) * (n % 2 ? -1 : 1);
-      offsets[i] = Math.max(-limit, Math.min(limit, turn * step));
+    const stack = order.slice(start, k);
+    // The farthest dot of the stack sits this many steps from the midline.
+    const reach = Math.ceil((stack.length - 1) / 2);
+    const fit = reach > 0 ? Math.min(step, limit / reach) : step;
+    stack.forEach(({ i }, n) => {
+      offsets[i] = Math.ceil(n / 2) * (n % 2 ? -1 : 1) * fit;
     });
     start = k;
   }

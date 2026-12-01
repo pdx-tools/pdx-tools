@@ -90,7 +90,8 @@ describe("compareRows", () => {
   it("keeps none apart from a trace", () => {
     const rows = compareRows([row(1, [99_999, 1]), row(2, [100_000])], columnMedians([]));
     const laborers = rows.find((r) => r.label === "Laborers")!;
-    expect(laborers.values.map(formatShare)).toEqual(["<0.01%", "0%"]);
+    expect(laborers.cells.map((c) => formatShare(c.value))).toEqual(["<0.01%", "0%"]);
+    expect(laborers.cells.map((c) => c.market)).toEqual([1, 2]);
   });
 });
 
@@ -123,9 +124,14 @@ describe("zeroCount", () => {
 
 describe("stackOffsets", () => {
   it("stacks close dots up and down and keeps them in the band", () => {
-    const offsets = stackOffsets([0.1, 0.1, 0.1, 0.1, 0.1, 0.5], 0.02, 0.3, 0.4);
-    expect(offsets).toEqual([0, -0.3, 0.3, -0.4, 0.4, 0]);
-    expect(offsets.every((o) => Math.abs(o) <= 0.4)).toBe(true);
+    const offsets = stackOffsets([0.1, 0.1, 0.1, 0.5], 0.02, 0.3, 0.4);
+    expect(offsets).toEqual([0, -0.3, 0.3, 0]);
+  });
+
+  it("packs a tall stack closer, so each dot keeps its own place", () => {
+    const offsets = stackOffsets([0.1, 0.1, 0.1, 0.1, 0.1, 0.1], 0.02, 0.3, 0.4);
+    expect(offsets.every((o) => Math.abs(o) <= 0.4 + 1e-12)).toBe(true);
+    expect(new Set(offsets).size).toBe(6);
   });
 
   it("leaves dots apart on the midline", () => {
