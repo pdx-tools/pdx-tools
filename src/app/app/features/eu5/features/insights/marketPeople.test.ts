@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { MarketPeopleRow } from "@/wasm/wasm_eu5";
 import { formatShare } from "../../numberFormatting";
 import {
+  byPopType,
   columnMedians,
   compareRows,
   hoverShares,
@@ -83,7 +84,10 @@ describe("compareRows", () => {
     const medians = columnMedians([...selected, row(3, [50, 0, 50])]);
     const labels = compareRows(selected, medians).map((r) => r.label);
     expect(labels).toEqual(["People", "Value", "Per 1M", "Peasants", "Laborers", "Tribesmen"]);
-    const all = compareRows(selected, { ...medians, shares: [0.5, 0, 0.1, 0, 0, 0, 0, 0] });
+    const all = compareRows(selected, {
+      ...medians,
+      shares: byPopType((i) => [0.5, 0, 0.1][i] ?? 0),
+    });
     expect(all.map((r) => r.label)).toContain("Burghers");
   });
 

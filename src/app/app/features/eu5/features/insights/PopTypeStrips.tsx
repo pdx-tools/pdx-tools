@@ -237,7 +237,7 @@ export function PopTypeStrips({
             symbolSize: [2, 16],
             itemStyle: { color: chartInk.secondary },
             // A median past the end sits on it; its tooltip has the value.
-            data: [[Math.min(medians.shares[type] ?? 0, scale.end), 0.5]],
+            data: [[Math.min(medians.shares[type], scale.end), 0.5]],
             // The row's track, from 0 to its end.
             markLine: {
               silent: true,
@@ -280,7 +280,7 @@ export function PopTypeStrips({
             if (seriesIndex % 3 === 1) {
               const { type, scale } = strips[Math.floor(seriesIndex / 3)]!;
               return [
-                `Median of ${formatCount(rows.length)} markets: ${formatShare(medians.shares[type] ?? 0)}`,
+                `Median of ${formatCount(rows.length)} markets: ${formatShare(medians.shares[type])}`,
                 `This row runs from 0 to ${formatPercentTick(scale.end)}`,
               ].join("<br/>");
             }

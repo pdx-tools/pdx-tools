@@ -10,6 +10,14 @@ export type PopTypeIndex = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
 export const POP_TYPE_INDEXES = POP_TYPE_LABELS.map((_, i) => i as PopTypeIndex);
 
+/** A value for each pop type */
+export type ByPopType<T> = Readonly<Record<PopTypeIndex, T>>;
+
+/** A value for each pop type, from a function of its index */
+export function byPopType<T>(value: (type: PopTypeIndex) => T): ByPopType<T> {
+  return [0, 1, 2, 3, 4, 5, 6, 7].map((i) => value(i as PopTypeIndex)) as unknown as ByPopType<T>;
+}
+
 /** A pop type's share of a market's people */
 export function typeShare(people: MarketPeople, type: PopTypeIndex): number {
   return people.total > 0 ? people.byType[type] / people.total : 0;
@@ -38,7 +46,7 @@ export interface MarketColumnMedians {
   marketValue: number;
   valuePerMillion: number;
   /** By pop type, in the game's order */
-  shares: number[];
+  shares: ByPopType<number>;
 }
 
 export function columnMedians(rows: readonly MarketPeopleRow[]): MarketColumnMedians {
@@ -46,7 +54,7 @@ export function columnMedians(rows: readonly MarketPeopleRow[]): MarketColumnMed
     people: median(rows.map((r) => r.people.total)),
     marketValue: median(rows.map((r) => r.marketValue)),
     valuePerMillion: median(rows.map((r) => r.valuePerMillion)),
-    shares: POP_TYPE_INDEXES.map((i) => median(rows.map((r) => typeShare(r.people, i)))),
+    shares: byPopType((i) => median(rows.map((r) => typeShare(r.people, i)))),
   };
 }
 
@@ -115,7 +123,7 @@ export function compareRows(
       (r) => typeShare(r.people, i),
       (r) => r.ranks.typeShares[i]!,
     ),
-    median: medians.shares[i] ?? 0,
+    median: medians.shares[i],
   })).filter((row) => row.median > 0 || row.cells.some((c) => c.value > 0));
   return [
     {

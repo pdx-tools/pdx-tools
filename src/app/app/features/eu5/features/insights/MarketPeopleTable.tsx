@@ -196,7 +196,7 @@ export function MarketPeopleTable({
         <Figure value={medians.valuePerMillion} form="perMillion" />
       </Eu5DataTable.SummaryCell>
       <Eu5DataTable.SummaryCell variant="num">
-        <Figure value={medians.shares[popType] ?? 0} form="share" />
+        <Figure value={medians.shares[popType]} form="share" />
       </Eu5DataTable.SummaryCell>
       <Eu5DataTable.SummaryCell />
     </Eu5DataTable.SummaryRow>
