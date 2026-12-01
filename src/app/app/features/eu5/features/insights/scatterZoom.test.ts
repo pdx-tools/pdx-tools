@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { inWindow, linearZoom, logName, logZoom, openAtEdges, zoomedAxes } from "./scatterZoom";
+import { inWindow, linearZoom, logName, logZoom, snapToEdges, zoomedAxes } from "./scatterZoom";
 import type { ZoomWindow } from "./scatterZoom";
 
 describe("linearZoom", () => {
@@ -132,19 +132,26 @@ describe("inWindow", () => {
   });
 });
 
-describe("openAtEdges", () => {
+describe("snapToEdges", () => {
   const plot = { left: 56, top: 32, right: 600, bottom: 400 };
   const range: ZoomWindow = { x: [100_000.0000001, 4e6], y: [10.0000001, 5000] };
+  const axes: ZoomWindow = { x: [100_000, 5e7], y: [10, 50_000] };
 
-  it("opens a side drawn at the plot's edge, so dots on a floor stay in", () => {
-    const window = openAtEdges(range, { x: 57, y: 100, width: 200, height: 299 }, plot);
-    expect(window.x[0]).toBe(-Infinity);
-    expect(window.y[0]).toBe(-Infinity);
-    expect(window.x[1]).toBe(4e6);
+  it("takes a side drawn at the plot's edge to the axis's end, so dots on a floor stay in", () => {
+    const window = snapToEdges(range, { x: 57, y: 100, width: 200, height: 299 }, plot, axes);
     expect(inWindow([100_000, 10], window)).toBe(true);
+    expect(window.x[1]).toBe(4e6);
+  });
+
+  it("leaves out what the plot does not show", () => {
+    const zoomed: ZoomWindow = { x: [1e6, 5e7], y: [1000, 50_000] };
+    const window = snapToEdges(range, { x: 57, y: 100, width: 200, height: 299 }, plot, zoomed);
+    expect(inWindow([200_000, 2000], window)).toBe(false);
   });
 
   it("keeps a side drawn inside the plot", () => {
-    expect(openAtEdges(range, { x: 120, y: 100, width: 100, height: 100 }, plot)).toEqual(range);
+    expect(snapToEdges(range, { x: 120, y: 100, width: 100, height: 100 }, plot, axes)).toEqual(
+      range,
+    );
   });
 });

@@ -14,7 +14,13 @@ import {
   selectionColor,
   yAxisName,
 } from "@/components/viz/echartsTheme";
-import { formatExact, formatFixed, formatPercent, formatPerMillion } from "../../numberFormatting";
+import {
+  formatExact,
+  formatExactPerMillion,
+  formatFixed,
+  formatPercent,
+  formatPerMillion,
+} from "../../numberFormatting";
 import {
   dotLabelLayout,
   floorMarker,
@@ -25,6 +31,7 @@ import {
 } from "./countryScatter";
 import type { FloorMarker, LabelDot } from "./countryScatter";
 import { inWindow, logName, ResetZoom, SCATTER_GRID, useBoxZoom } from "./scatterZoom";
+import type { ZoomView } from "./scatterZoom";
 import { useEu5EntityChartClick } from "./useEntityChartClick";
 import { notedUnownedShare, rankAmong, shortMarketName } from "./marketPeople";
 import type { SelectionMode } from "./marketPeople";
@@ -64,7 +71,7 @@ function tooltip(row: MarketPeopleRow, marketCount: number): string {
     `<strong>${escapeEChartsHtml(row.market.market.name)}</strong>`,
     `Market value: ${formatExact(row.marketValue)}`,
     `People: ${formatFixed(row.people.total, 0)}`,
-    `Value per 1M people: ${formatPerMillion(row.valuePerMillion)} (${rankAmong(row.ranks.valuePerMillion, marketCount)})`,
+    `Value per 1M people: ${formatExactPerMillion(row.valuePerMillion) ?? formatPerMillion(row.valuePerMillion)} (${rankAmong(row.ranks.valuePerMillion, marketCount)})`,
     ...(unowned === null
       ? []
       : [`In unowned land: ${formatFixed(row.people.unowned, 0)} (${formatPercent(unowned)})`]),
@@ -162,23 +169,8 @@ export function MarketPeopleScatter({
       nameGap: 28,
     };
     const yAxis = { ...logAxis(domain.y), ...yAxisName(logName("Market value")) };
-    return (chart: echarts.ECharts): EChartsOption => {
-      // A zoom moves the axes' ends off the plot's corners; then each dot with room has a name.
-      const zoomed = () => {
-        const corner = (value: number[]) => {
-          const pixel: unknown = chart.convertToPixel({ seriesIndex: 1 }, value);
-          return Array.isArray(pixel) ? (pixel as number[]) : [NaN, NaN];
-        };
-        const [left = NaN, bottom = NaN] = corner([domain.x.floor, domain.y.floor]);
-        const [right = NaN, top = NaN] = corner([domain.x.ceiling, domain.y.ceiling]);
-        const off = (a: number, b: number) => !(Math.abs(a - b) <= 0.5);
-        return (
-          off(left, SCATTER_GRID.left) ||
-          off(top, SCATTER_GRID.top) ||
-          off(right, chart.getWidth() - SCATTER_GRID.right) ||
-          off(bottom, chart.getHeight() - SCATTER_GRID.bottom)
-        );
-      };
+    return (chart: echarts.ECharts, view?: ZoomView): EChartsOption => {
+      const zoomed = view?.zoomed ?? false;
       return {
         grid: SCATTER_GRID,
         xAxis,
@@ -224,7 +216,8 @@ export function MarketPeopleScatter({
               formatter: (params) => dots[params.dataIndex]?.name ?? "",
             },
             labelLine: { show: true, lineStyle: { color: chartInk.muted, width: 1 } },
-            labelLayout: dotLabelLayout(dots, chart, 1, zoomed),
+            // In a zoom, each dot with room has a name.
+            labelLayout: dotLabelLayout(dots, chart, 1, () => zoomed),
           },
           ringSeries(null),
         ],

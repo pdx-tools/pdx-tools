@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { cx } from "class-variance-authority";
 import type { MarketPeopleRow } from "@/wasm/wasm_eu5";
 import { Tooltip } from "@/components/Tooltip";
@@ -95,6 +95,8 @@ export function MarketPeopleCompare({
   onHover: (market: number | null) => void;
 }) {
   const lines = useMemo(() => compareRows(rows, medians), [rows, medians]);
+  // A column that goes away takes no mouse leave with it, so the table clears its hover.
+  useEffect(() => () => onHover(null), [onHover]);
   // A hovered column also lights its market on the map.
   const mapHover = useEu5MapHoverSource();
   const hover = (market: number | null) => {

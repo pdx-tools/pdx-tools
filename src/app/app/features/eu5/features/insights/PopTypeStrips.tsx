@@ -40,8 +40,8 @@ const TRACK = "rgba(255,255,255,0.1)";
 const MARKED_DOT = 9;
 /** Field dots spread over this middle part of a row */
 const SPREAD = 0.6;
-/** A stacked dot stays whole in its row: this far from the middle at most, as a share of the row */
-const STACK_LIMIT = (ROW_HEIGHT - MARKED_DOT) / 2 / ROW_HEIGHT;
+/** A dot of six or more selected markets, all in one color */
+const SELECTED_DOT = 7;
 
 /** A dot of a market on one strip */
 interface StripDot {
@@ -178,6 +178,7 @@ export function PopTypeStrips({
     const few = mode.kind === "few";
     return (chart: echarts.ECharts): EChartsOption => {
       const plotWidth = Math.max(1, (width || chart.getWidth()) - 2 * STRIP_PAD);
+      const selectedDot = few ? MARKED_DOT : SELECTED_DOT;
       const places = strips.map(() => new Map<number, [number, number]>());
       placesRef.current = places;
       const axis = (i: number, max: number) => ({
@@ -193,15 +194,13 @@ export function PopTypeStrips({
         const place = (share: number) => Math.min(share, scale.end);
         const spread = (d: StripDot) =>
           0.5 + (stripSpread(d.row.market.market.key, type) - 0.5) * SPREAD;
-        // A few selected markets sit on the midline and stack where they meet.
-        const offsets = few
-          ? stackOffsets(
-              selected.map((d) => place(d.share)),
-              (MARKED_DOT / plotWidth) * scale.end,
-              MARKED_DOT / ROW_HEIGHT,
-              STACK_LIMIT,
-            )
-          : [];
+        // Selected markets sit on the midline and stack where they meet, in the row.
+        const offsets = stackOffsets(
+          selected.map((d) => place(d.share)),
+          (selectedDot / plotWidth) * scale.end,
+          selectedDot / ROW_HEIGHT,
+          (ROW_HEIGHT - selectedDot) / 2 / ROW_HEIGHT,
+        );
         const dots = (
           list: StripDot[],
           y: (d: StripDot, n: number) => number,
@@ -250,9 +249,9 @@ export function PopTypeStrips({
           },
           dots(
             selected,
-            (d, n) => (few ? 0.5 + (offsets[n] ?? 0) : spread(d)),
+            (_, n) => 0.5 + (offsets[n] ?? 0),
             (d) => ({ ...dotRim, color: few ? d.row.market.colorHex : selectionColor }),
-            few ? MARKED_DOT : FIELD_DOT + 2,
+            selectedDot,
             3,
           ),
         ];

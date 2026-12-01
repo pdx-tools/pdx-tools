@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { MarketPeopleRow, Rank } from "@/wasm/wasm_eu5";
 import { createColumnHelper } from "@/lib/tanstack-table";
 import { Tooltip } from "@/components/Tooltip";
@@ -85,6 +85,8 @@ export function MarketPeopleTable({
   onHover: (market: number | null) => void;
 }) {
   const [popType, setPopType] = useState<PopTypeIndex>(0);
+  // A row that goes away takes no mouse leave with it, so the table clears its hover.
+  useEffect(() => () => onHover(null), [onHover]);
   const ranked = rows.length < marketCount;
   const data = useMemo(
     () => rows.map((row): ListRow => ({ ...row, share: typeShare(row.people, popType) })),
