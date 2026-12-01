@@ -1,7 +1,7 @@
 use eu5save::{hash::FnvHashMap, models::CountryDiplomacy};
 
 use super::*;
-use crate::population::{LITERACY_SCALE, POP_SIZE_SCALE};
+use crate::population::{LITERACY_SCALE, POP_SIZE_SCALE, pop_people, pop_type_index};
 
 impl<'bump> Eu5Workspace<'bump> {
     /// Returns the entity kind for the current single-entity scope.
@@ -140,10 +140,16 @@ impl<'bump> Eu5Workspace<'bump> {
             })
             .collect();
         let member_countries = self.market_member_countries_from_merchants(market);
+        let people = self
+            .market_people()
+            .into_iter()
+            .find(|row| row.market_id == market_id)?;
         Some(MarketProfile {
             center_id: market.center.value(),
             header,
             market_value,
+            people: people.people,
+            value_per_million: people.value_per_million(),
             owner_country,
             location_market_access,
             location_market_attraction,
@@ -168,20 +174,6 @@ impl<'bump> Eu5Workspace<'bump> {
             population: f64,
             satisfaction_num: f64,
             literacy_num: f64,
-        }
-
-        fn pop_type_id(kind: PopulationType) -> Option<usize> {
-            match kind {
-                PopulationType::Peasants => Some(0),
-                PopulationType::Laborers => Some(1),
-                PopulationType::Burghers => Some(2),
-                PopulationType::Nobles => Some(3),
-                PopulationType::Clergy => Some(4),
-                PopulationType::Soldiers => Some(5),
-                PopulationType::Slaves => Some(6),
-                PopulationType::Tribesmen => Some(7),
-                PopulationType::Other => None,
-            }
         }
 
         #[derive(Default)]
@@ -227,14 +219,14 @@ impl<'bump> Eu5Workspace<'bump> {
                 let Some(pop) = self.gamestate.population.database.lookup(pop_id) else {
                     continue;
                 };
-                if let Some(type_idx) = pop_type_id(pop.kind) {
+                if let Some(type_idx) = pop_type_index(pop.kind) {
                     let agg = &mut type_aggs[type_idx];
                     agg.population += pop.size;
                     agg.satisfaction_num += pop.satisfaction * pop.size;
                     agg.literacy_num += pop.literacy * pop.size;
                 }
                 if pop.kind != PopulationType::Other {
-                    let pop_size = (pop.size * POP_SIZE_SCALE).floor() as u32;
+                    let pop_size = pop_people(pop.size);
                     let entry = sankey_map
                         .entry((pop.kind, pop.culture, pop.religion))
                         .or_default();
@@ -611,7 +603,7 @@ impl<'bump> Eu5Workspace<'bump> {
 
             for &pop_id in loc.population.pops {
                 if let Some(pop) = self.gamestate.population.database.lookup(pop_id) {
-                    let pop_size = (pop.size * POP_SIZE_SCALE).floor() as u32;
+                    let pop_size = pop_people(pop.size);
                     by_religion.entry(pop.religion).or_default().population += pop_size;
                 }
             }
@@ -1055,7 +1047,7 @@ impl<'bump> Eu5Workspace<'bump> {
             let Some(pop) = self.gamestate.population.database.lookup(pop_id) else {
                 continue;
             };
-            let pop_size = (pop.size * POP_SIZE_SCALE).floor() as u32;
+            let pop_size = pop_people(pop.size);
             let entry = by_pop
                 .entry((pop.kind, pop.culture, pop.religion))
                 .or_default();

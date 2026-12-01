@@ -3,8 +3,12 @@ import {
   formatExactAmount,
   formatExactCount,
   formatExactPercent,
+  formatExactPerMillion,
+  formatExactShare,
   formatMetric,
   formatPercent,
+  formatPerMillion,
+  formatShare,
 } from "../numberFormatting";
 import { ExactValue } from "./ExactValue";
 
@@ -18,6 +22,10 @@ const FORMS = {
   level: { text: formatLevel, exact: formatExactAmount },
   count: { text: formatCount, exact: formatExactCount },
   percent: { text: formatPercent, exact: formatExactPercent },
+  /** A share where small ones differ, such as a pop type's share of a market */
+  share: { text: formatShare, exact: formatExactShare },
+  /** A value per 1,000,000 people */
+  perMillion: { text: formatPerMillion, exact: formatExactPerMillion },
 };
 
 /** A number in the form of its kind, with the full value behind it if the form hides one */

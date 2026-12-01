@@ -20,6 +20,12 @@ const tickFormatter = numberFormat({ maximumSignificantDigits: 3 });
 const percentTickFormatter = numberFormat({ style: "percent", maximumSignificantDigits: 3 });
 const exactFormatter = numberFormat({ maximumFractionDigits: 2 });
 const exactPercentFormatter = numberFormat({ style: "percent", maximumFractionDigits: 2 });
+const shareFormatter = numberFormat({
+  style: "percent",
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+const traceShareFormatter = numberFormat({ style: "percent", maximumSignificantDigits: 2 });
 
 const COMPACT_UNITS = [
   { size: 1_000_000_000, suffix: "B" },
@@ -77,6 +83,41 @@ export function formatPercent(ratio: number): string {
   const abs = Math.abs(ratio);
   if (abs > 0 && abs < 0.001) return `${ratio < 0 ? "-" : ""}<${percentFormatter.format(0.001)}`;
   return percentFormatter.format(ratio);
+}
+
+/**
+ * A share of a whole from 0 to 1, where shares under 1% differ: two decimals,
+ * so 0.46% and 0.44% do not both read 0.5%. A trace reads "<0.01%" and none "0%".
+ */
+export function formatShare(ratio: number): string {
+  if (ratio === 0) return "0%";
+  if (Math.abs(ratio) < 0.00005) return `<${shareFormatter.format(0.0001)}`;
+  return shareFormatter.format(ratio);
+}
+
+/** The full value of a share, if it is a trace */
+export function formatExactShare(ratio: number): string | undefined {
+  return ratio !== 0 && Math.abs(ratio) < 0.00005 ? traceShareFormatter.format(ratio) : undefined;
+}
+
+/** The decimals of a value per 1M: none from 100, one under */
+const perMillionDigits = (x: number) => (Math.abs(Number(x.toFixed(1))) >= 100 ? 0 : 1);
+
+/**
+ * A value per 1,000,000 people: a whole number from 100 ("1,071"), one decimal
+ * under ("7.4"). A trace reads "<0.1" and none "0".
+ */
+export function formatPerMillion(x: number): string {
+  if (x === 0) return "0";
+  if (Math.abs(x) < 0.05) return `${x < 0 ? "-" : ""}<${fixedFormatters[1].format(0.1)}`;
+  return formatFixed(x, perMillionDigits(x));
+}
+
+/** The full value of a value per 1M, if its figure hides one */
+export function formatExactPerMillion(x: number): string | undefined {
+  const rounded = Number(x.toFixed(2));
+  const shown = x !== 0 && Number(rounded.toFixed(perMillionDigits(x))) === rounded;
+  return x === 0 || shown ? undefined : formatExact(x);
 }
 
 /** A rank, such as #16, and =#1 when other countries share it */

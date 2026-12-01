@@ -455,10 +455,13 @@ export function StatPlate({
   label,
   value,
   delta,
+  detail,
 }: {
   label: string;
   value: ReactNode;
   delta?: { text: string; positive: boolean };
+  /** A line under the value */
+  detail?: ReactNode;
 }) {
   return (
     <div className="min-w-0 border-r border-game-line bg-game-panel px-3 py-3 last:border-r-0">
@@ -473,6 +476,7 @@ export function StatPlate({
           </span>
         )}
       </div>
+      {detail && <div className="mt-0.5 text-[12px] text-game-ink-500">{detail}</div>}
     </div>
   );
 }

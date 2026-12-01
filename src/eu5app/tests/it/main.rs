@@ -156,6 +156,10 @@ fn workspace_scenarios() {
             run_workspace_scenario(save_name, "swatches match the map", ws, |ws| {
                 swatches_match_the_map(ws, &localization)
             });
+        snapshot["market_people"] =
+            run_workspace_scenario(save_name, "market people add up", ws, |ws| {
+                market_people_add_up(ws, &localization)
+            });
         insta::assert_json_snapshot!(snapshot);
 
         run_workspace_scenario(save_name, "market selection", ws, |ws| {
@@ -516,6 +520,46 @@ fn country_ranks_count_ties(
     assert_eq!(overview.ranks.ties.stability as usize, tied + 1);
 
     largest_tie.into()
+}
+
+/// A market's people are the people of every location whose market it is, owned or
+/// not: the count of the profile header. Returns the totals, so the snapshot shows
+/// what the fixture covers.
+fn market_people_add_up(ws: &mut Eu5Workspace, localization: &Localization) -> serde_json::Value {
+    let gamestate = ws.gamestate();
+    let in_market_land: f64 = gamestate
+        .locations
+        .iter()
+        .filter(|entry| entry.location().market.is_some())
+        .map(|entry| gamestate.location_population(entry.location()))
+        .sum();
+
+    let presenter = ws.localized(localization).presenter();
+    let mut markets = 0;
+    let mut people = 0u64;
+    let mut unowned = 0u64;
+    let mut markets_with_unowned = 0;
+    for (market_id, _) in gamestate.market_manager.database.iter_with_id() {
+        let Some(profile) = presenter.market_profile_for(market_id) else {
+            continue;
+        };
+        let counts = profile.people;
+        assert_eq!(counts.by_type.total(), counts.total);
+        assert!(counts.unowned <= counts.total);
+        assert_eq!(counts.total, profile.header.headline.total_population);
+        markets += 1;
+        people += u64::from(counts.total);
+        unowned += u64::from(counts.unowned);
+        markets_with_unowned += usize::from(counts.unowned > 0);
+    }
+    assert_eq!(people as f64, in_market_land);
+
+    serde_json::json!({
+        "markets": markets,
+        "people": people,
+        "unowned_people": unowned,
+        "markets_with_unowned": markets_with_unowned,
+    })
 }
 
 fn focused_locations_have_location_profiles(ws: &mut Eu5Workspace, localization: &Localization) {

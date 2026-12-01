@@ -303,6 +303,17 @@ pub struct MarketRef {
     pub color_hex: Srgb,
 }
 
+/// The people of a market: every location whose market it is, owned or not.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub struct MarketPeople {
+    pub total: u32,
+    /// People in the market's land that no country owns.
+    pub unowned: u32,
+    pub by_type: crate::population::PopTypePeople,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase")]
@@ -529,6 +540,8 @@ present_dto! {
         center_id: u32,
         header: EntityHeaderSource => EntityHeader,
         market_value: f64,
+        people: MarketPeople,
+        value_per_million: f64,
         owner_country: Option<crate::presentation::CountryRefSource> => Option<CountryRef>,
         location_market_access: Vec<f64>,
         location_market_attraction: Vec<f64>,

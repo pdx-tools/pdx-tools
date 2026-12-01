@@ -34,7 +34,7 @@ import {
 import { useEu5EntityChartClick } from "./useEntityChartClick";
 import { ConcentrationCurve } from "./ConcentrationCurve";
 import { PopulationReadout, PopulationReadoutSkeleton } from "./PopulationReadout";
-import { MOST_POPULOUS_CAP } from "./populationConstants";
+import { MOST_POPULOUS_CAP, POP_TYPE_LABELS } from "./populationConstants";
 import { countryGrowthLines } from "./populationFormatting";
 
 const BACK_LABEL = "Population";
@@ -406,17 +406,6 @@ function PopulationTopLocations({ locations }: { locations: PopulationTopLocatio
     />
   );
 }
-
-const POP_TYPE_LABELS = [
-  "Peasants",
-  "Laborers",
-  "Burghers",
-  "Nobles",
-  "Clergy",
-  "Soldiers",
-  "Slaves",
-  "Tribesmen",
-] as const;
 
 function popTypeLabel(id: number): string {
   return POP_TYPE_LABELS[id] ?? `Type ${id}`;

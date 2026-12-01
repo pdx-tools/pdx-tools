@@ -1,6 +1,13 @@
 import React, { useMemo } from "react";
-import { GameTabs, Skeleton } from "../../../components";
-import { formatFixed } from "../../../numberFormatting";
+import { GameTabs, SectionTitle, Skeleton } from "../../../components";
+import { Kbd } from "@/components/game/Kbd";
+import {
+  formatCount,
+  formatExactCount,
+  formatExactShare,
+  formatFixed,
+  formatShare,
+} from "../../../numberFormatting";
 import { Figure } from "../../../components/Figure";
 import type { MarketMemberCountry, MarketProfile as MarketProfileData } from "@/wasm/wasm_eu5";
 import { MarketProductionLocations } from "../../insights/MarketProductionLocations";
@@ -14,6 +21,9 @@ import { bucketLocations } from "../../insights/bucketLocations";
 import { StatPlate } from "../country/EconomyTab";
 import { Eu5DataTable, Eu5MapDataTable } from "../../../components";
 import { createColumnHelper } from "@/lib/tanstack-table";
+import { POP_TYPE_LABELS } from "../../insights/populationConstants";
+import { notedUnownedShare, POP_TYPE_INDEXES, typeShare } from "../../insights/marketPeople";
+import type { PopTypeLabel } from "../../insights/marketPeople";
 
 export function MarketProfile({ marketId }: { marketId: number }) {
   const profileTab = useProfileTab("market");
@@ -43,6 +53,7 @@ export function MarketProfile({ marketId }: { marketId: number }) {
           className="min-h-0 flex-1 basis-0 overflow-y-auto px-4 py-4"
         >
           <MarketHeaderStats profile={profile} />
+          <MarketPopTypes profile={profile} />
           {activeTab === "overview" && <MarketGoodsTabContent marketId={marketId} />}
         </GameTabs.Content>
         <GameTabs.Content
@@ -66,8 +77,9 @@ export function MarketProfile({ marketId }: { marketId: number }) {
 }
 
 function MarketHeaderStats({ profile }: { profile: MarketProfileData }) {
+  const unowned = notedUnownedShare(profile.people);
   return (
-    <div className="mb-4 grid grid-cols-2 overflow-hidden rounded-panel border border-game-line-strong">
+    <div className="mb-4 grid grid-cols-2 overflow-hidden rounded-panel border border-game-line-strong [&>*:nth-child(2n)]:border-r-0 [&>*:nth-child(n+3)]:border-t [&>*:nth-child(n+3)]:border-game-line">
       <StatPlate label="Market Value" value={<Figure value={profile.marketValue} />} />
       <StatPlate
         label="Owner Country"
@@ -79,7 +91,73 @@ function MarketHeaderStats({ profile }: { profile: MarketProfileData }) {
           )
         }
       />
+      <StatPlate
+        label="People"
+        value={<Figure value={profile.people.total} form="count" />}
+        detail={
+          unowned !== null && (
+            <>
+              <Figure value={profile.people.unowned} form="count" /> in unowned land
+            </>
+          )
+        }
+      />
+      <StatPlate
+        label="Value per 1M people"
+        value={<Figure value={profile.valuePerMillion} form="perMillion" />}
+      />
     </div>
+  );
+}
+
+type PopTypeRow = { type: PopTypeLabel; people: number; share: number };
+
+const popTypeColumnHelper = createColumnHelper<PopTypeRow>();
+
+const popTypeColumns = [
+  popTypeColumnHelper.accessor("type", {
+    meta: Eu5DataTable.meta({ headerLabel: "Type" }),
+  }),
+  popTypeColumnHelper.accessor("people", {
+    meta: Eu5DataTable.meta({ headerLabel: "People", variant: "num", exact: formatExactCount }),
+    cell: (info) => (
+      <Eu5DataTable.NumericCell>{formatCount(info.getValue())}</Eu5DataTable.NumericCell>
+    ),
+  }),
+  popTypeColumnHelper.accessor("share", {
+    meta: Eu5DataTable.meta({ headerLabel: "Share", variant: "num", exact: formatExactShare }),
+    cell: (info) => (
+      <Eu5DataTable.NumericCell>{formatShare(info.getValue())}</Eu5DataTable.NumericCell>
+    ),
+  }),
+];
+
+/** The market's people by pop type, in the game's order. A type with no people has no row. */
+function MarketPopTypes({ profile }: { profile: MarketProfileData }) {
+  const rows = useMemo(
+    () =>
+      POP_TYPE_INDEXES.filter((i) => profile.people.byType[i] > 0).map((i): PopTypeRow => ({
+        type: POP_TYPE_LABELS[i],
+        people: profile.people.byType[i],
+        share: typeShare(profile.people, i),
+      })),
+    [profile.people],
+  );
+  if (rows.length === 0) return null;
+
+  return (
+    <section className="mb-4">
+      <SectionTitle>Pop types</SectionTitle>
+      <Eu5DataTable
+        className="w-full"
+        columns={popTypeColumns}
+        data={rows}
+        tableOptions={{ enableSorting: false }}
+      />
+      <p className="mt-1.5 text-[12px] text-game-ink-500">
+        <Kbd>Shift</Kbd> click more markets on the map to compare them.
+      </p>
+    </section>
   );
 }
 

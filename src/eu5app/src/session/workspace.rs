@@ -189,6 +189,7 @@ mod insights;
 mod map_painter;
 mod map_projection;
 mod map_render;
+mod market_people;
 mod opening_view;
 mod overlay;
 mod selection_ops;
