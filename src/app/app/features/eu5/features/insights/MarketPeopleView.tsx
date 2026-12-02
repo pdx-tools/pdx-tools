@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import type { MarketInsightData } from "@/wasm/wasm_eu5";
 import { SectionTitle } from "../../components";
 import { useEu5HoverData } from "../../store";
+import { useMarketHoverSources } from "./useMarketHover";
 import { columnMedians, selectionMode } from "./marketPeople";
 import { MarketPeopleTable } from "./MarketPeopleTable";
 import { MarketPeopleCompare } from "./MarketPeopleCompare";
@@ -14,7 +15,7 @@ export function MarketPeopleView({ data }: { data: MarketInsightData }) {
   const mode = useMemo(() => selectionMode(all, data.scope.isEmpty), [all, data.scope.isEmpty]);
   const medians = useMemo(() => columnMedians(all), [all]);
   // The market under the pointer in a chart, in the list, or on the map.
-  const [pointed, setPointed] = useState<number | null>(null);
+  const { hovered: pointed, from } = useMarketHoverSources();
   const mapHover = useEu5HoverData();
   const hovered = pointed ?? (mapHover?.kind === "market" ? mapHover.market.key : null);
   // The markets in the scatter's zoom box, which the list shows.
@@ -33,7 +34,7 @@ export function MarketPeopleView({ data }: { data: MarketInsightData }) {
           mode={mode}
           medians={medians}
           hovered={hovered}
-          onHover={setPointed}
+          onHover={from.strips}
         />
       </section>
       <section>
@@ -44,7 +45,7 @@ export function MarketPeopleView({ data }: { data: MarketInsightData }) {
           medianPerMillion={medians.valuePerMillion}
           onZoomChange={setZoomed}
           hovered={hovered}
-          onHover={setPointed}
+          onHover={from.scatter}
         />
       </section>
       {mode.kind === "few" ? (
@@ -52,7 +53,7 @@ export function MarketPeopleView({ data }: { data: MarketInsightData }) {
           rows={mode.rows}
           medians={medians}
           marketCount={all.length}
-          onHover={setPointed}
+          onHover={from.table}
         />
       ) : (
         <MarketPeopleTable
@@ -60,7 +61,7 @@ export function MarketPeopleView({ data }: { data: MarketInsightData }) {
           rows={listed}
           medians={medians}
           marketCount={all.length}
-          onHover={setPointed}
+          onHover={from.table}
         />
       )}
     </>

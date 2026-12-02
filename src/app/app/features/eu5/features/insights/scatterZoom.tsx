@@ -152,8 +152,10 @@ export function inWindow([x, y]: readonly [number, number], window: ZoomWindow):
   return x >= window.x[0] && x <= window.x[1] && y >= window.y[0] && y <= window.y[1];
 }
 
-/** A box edge this close in px to the plot's edge reaches it: the size of a floor marker */
-const EDGE_SNAP = 10;
+/** A box edge this close in px to the plot's floor reaches it: the size of a floor marker */
+const FLOOR_SNAP = 10;
+/** A box edge this close in px to the plot's far end reaches it */
+const END_SNAP = 2;
 
 /**
  * The window of a box. A side drawn at the plot's edge goes to the axis's end,
@@ -168,15 +170,15 @@ export function snapToEdges(
   axes: ZoomWindow,
   hair = 0,
 ): ZoomWindow {
-  const near = (a: number, b: number) => Math.abs(a - b) <= EDGE_SNAP;
+  const near = (a: number, b: number, snap = END_SNAP) => Math.abs(a - b) <= snap;
   const out = (end: number, sign: number) => end + sign * Math.abs(end) * hair;
   return {
     x: [
-      near(drawn.x, plot.left) ? out(axes.x[0], -1) : range.x[0],
+      near(drawn.x, plot.left, FLOOR_SNAP) ? out(axes.x[0], -1) : range.x[0],
       near(drawn.x + drawn.width, plot.right) ? out(axes.x[1], 1) : range.x[1],
     ],
     y: [
-      near(drawn.y + drawn.height, plot.bottom) ? out(axes.y[0], -1) : range.y[0],
+      near(drawn.y + drawn.height, plot.bottom, FLOOR_SNAP) ? out(axes.y[0], -1) : range.y[0],
       near(drawn.y, plot.top) ? out(axes.y[1], 1) : range.y[1],
     ],
   };
