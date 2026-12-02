@@ -77,55 +77,58 @@ export function MarketProfile({ marketId }: { marketId: number }) {
 function MarketHeaderStats({ profile }: { profile: MarketProfileData }) {
   const unowned = notedUnownedShare(profile.people);
   const { ranks, cohort } = profile;
+  // One row in a wide panel; stacked in a narrow one, where the owner would not fit.
   return (
-    <div className="mb-4 grid grid-cols-3 overflow-hidden rounded-panel border border-game-line-strong">
-      <StatPlate
-        label="Market Value"
-        value={
-          <Ranked
-            figure={<Figure value={profile.marketValue} />}
-            rank={ranks.marketValue}
-            cohort={cohort}
-          />
-        }
-      />
-      <StatPlate
-        label="Owner Country"
-        value={
-          profile.ownerCountry ? (
-            // A long name is cut to fit the plate, so hover shows it whole.
-            <span
-              title={profile.ownerCountry.country.name}
-              className="inline-flex max-w-full min-w-0"
-            >
-              <CountryLink
-                country={profile.ownerCountry}
-                size="md"
-                backLabel={profile.header.name}
-              />
-            </span>
-          ) : (
-            "—"
-          )
-        }
-      />
-      <StatPlate
-        label="Population"
-        value={
-          <Ranked
-            figure={<Figure value={profile.people.total} form="count" />}
-            rank={ranks.people}
-            cohort={cohort}
-          />
-        }
-        detail={
-          unowned !== null && (
-            <>
-              <Figure value={profile.people.unowned} form="count" /> in unowned land
-            </>
-          )
-        }
-      />
+    <div className="@container mb-4">
+      <div className="grid grid-cols-1 overflow-hidden rounded-panel border border-game-line-strong @[34rem]:grid-cols-3 [&>*]:overflow-hidden [&>*:not(:last-child)]:border-r-0 [&>*:not(:last-child)]:border-b @[34rem]:[&>*:not(:last-child)]:border-r @[34rem]:[&>*:not(:last-child)]:border-b-0">
+        <StatPlate
+          label="Market Value"
+          value={
+            <Ranked
+              figure={<Figure value={profile.marketValue} />}
+              rank={ranks.marketValue}
+              cohort={cohort}
+            />
+          }
+        />
+        <StatPlate
+          label="Owner Country"
+          value={
+            profile.ownerCountry ? (
+              // A long name is cut to fit the plate, so hover shows it whole.
+              <span
+                title={profile.ownerCountry.country.name}
+                className="inline-flex max-w-full min-w-0"
+              >
+                <CountryLink
+                  country={profile.ownerCountry}
+                  size="md"
+                  backLabel={profile.header.name}
+                />
+              </span>
+            ) : (
+              "—"
+            )
+          }
+        />
+        <StatPlate
+          label="Population"
+          value={
+            <Ranked
+              figure={<Figure value={profile.people.total} form="count" />}
+              rank={ranks.people}
+              cohort={cohort}
+            />
+          }
+          detail={
+            unowned !== null && (
+              <>
+                <Figure value={profile.people.unowned} form="count" /> in unowned land
+              </>
+            )
+          }
+        />
+      </div>
     </div>
   );
 }

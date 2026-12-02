@@ -166,7 +166,7 @@ export function buildGoodsPriceArrowData(
   });
 }
 
-function MarketsScopeHeader({ data }: { data?: MarketScopeSummary }) {
+function MarketsGoodsHeader({ data }: { data?: MarketScopeSummary }) {
   if (!data) return <InsightReadoutSkeleton />;
 
   // Every chart below is about shortage, so the ledger gives it a scale:
@@ -229,7 +229,7 @@ export function MarketsInsight() {
           <GameTabs.Trigger value="population">Population</GameTabs.Trigger>
         </GameTabs.List>
         <GameTabs.Content value="goods" className={TAB_CONTENT}>
-          <MarketsScopeHeader data={data?.scope} />
+          <MarketsGoodsHeader data={data?.scope} />
           {state ?? (data && <MarketGoodsView data={data} />)}
         </GameTabs.Content>
         <GameTabs.Content value="population" className={TAB_CONTENT}>
