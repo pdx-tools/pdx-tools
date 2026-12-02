@@ -136,12 +136,13 @@ describe("snapToEdges", () => {
   const plot = { left: 56, top: 32, right: 600, bottom: 400 };
   const range: ZoomWindow = { x: [100_000.0000001, 4e6], y: [10.0000001, 5000] };
   const axes: ZoomWindow = { x: [100_000, 5e7], y: [10, 50_000] };
+  const FLOORS = { x: true, y: true };
 
   it("takes a side drawn at the plot's edge to the axis's end, so dots on a floor stay in", () => {
     const drawn = { x: 57, y: 100, width: 200, height: 299 };
-    const window = snapToEdges(range, drawn, plot, axes, 1e-9);
+    const window = snapToEdges(range, drawn, plot, axes, FLOORS, 1e-9);
     expect(inWindow([100_000, 10], window)).toBe(true);
-    expect(snapToEdges(range, drawn, plot, axes).x[0]).toBe(100_000);
+    expect(snapToEdges(range, drawn, plot, axes, FLOORS).x[0]).toBe(100_000);
     expect(window.x[1]).toBe(4e6);
   });
 
@@ -152,14 +153,23 @@ describe("snapToEdges", () => {
       { x: 57, y: 100, width: 200, height: 299 },
       plot,
       zoomed,
+      FLOORS,
       1e-9,
     );
     expect(inWindow([200_000, 2000], window)).toBe(false);
   });
 
+  it("snaps a side that is no longer a floor only by a hair", () => {
+    // 7px inside the left edge of an inner zoom, so not at the plot's edge.
+    const drawn = { x: 63, y: 100, width: 200, height: 200 };
+    const window = snapToEdges(range, drawn, plot, axes, { x: false, y: false });
+    expect(window.x[0]).toBe(range.x[0]);
+    expect(snapToEdges(range, drawn, plot, axes, FLOORS).x[0]).toBe(100_000);
+  });
+
   it("keeps a side drawn inside the plot", () => {
-    expect(snapToEdges(range, { x: 120, y: 100, width: 100, height: 100 }, plot, axes)).toEqual(
-      range,
-    );
+    expect(
+      snapToEdges(range, { x: 120, y: 100, width: 100, height: 100 }, plot, axes, FLOORS),
+    ).toEqual(range);
   });
 });

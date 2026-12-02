@@ -17,9 +17,13 @@ export function useMarketHoverSources() {
     const setter =
       (source: HoverSource): MarketHoverSetter =>
       (market) =>
-        setPointed((current) =>
-          market !== null ? { source, market } : current?.source === source ? null : current,
-        );
+        setPointed((current) => {
+          if (market === null) return current?.source === source ? null : current;
+          // The same market from the same source keeps the state, so a move does not render.
+          return current?.source === source && current.market === market
+            ? current
+            : { source, market };
+        });
     return { strips: setter("strips"), scatter: setter("scatter"), table: setter("table") };
   }, []);
   return { hovered: pointed?.market ?? null, from };

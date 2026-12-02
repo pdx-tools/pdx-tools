@@ -152,6 +152,28 @@ export function inWindow([x, y]: readonly [number, number], window: ZoomWindow):
   return x >= window.x[0] && x <= window.x[1] && y >= window.y[0] && y <= window.y[1];
 }
 
+/** A box drawn over a scatter, in px and in values */
+interface PixelBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+interface PlotEdges {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+interface ZoomBox {
+  /** The values at the drawn box's corners */
+  range: ZoomWindow;
+  drawn: PixelBox;
+  plot: PlotEdges;
+  /** The values at the plot's corners before the zoom */
+  axes: ZoomWindow;
+}
+
 /** A box edge this close in px to the plot's floor reaches it: the size of a floor marker */
 const FLOOR_SNAP = 10;
 /** A box edge this close in px to the plot's far end reaches it */
@@ -165,21 +187,24 @@ const END_SNAP = 2;
  */
 export function snapToEdges(
   range: ZoomWindow,
-  drawn: { x: number; y: number; width: number; height: number },
-  plot: { left: number; top: number; right: number; bottom: number },
+  drawn: PixelBox,
+  plot: PlotEdges,
   axes: ZoomWindow,
+  /** The sides that are a log floor, which holds markers drawn over the edge */
+  floors: { x: boolean; y: boolean },
   hair = 0,
 ): ZoomWindow {
-  const near = (a: number, b: number, snap = END_SNAP) => Math.abs(a - b) <= snap;
+  const near = (a: number, b: number, floor: boolean) =>
+    Math.abs(a - b) <= (floor ? FLOOR_SNAP : END_SNAP);
   const out = (end: number, sign: number) => end + sign * Math.abs(end) * hair;
   return {
     x: [
-      near(drawn.x, plot.left, FLOOR_SNAP) ? out(axes.x[0], -1) : range.x[0],
-      near(drawn.x + drawn.width, plot.right) ? out(axes.x[1], 1) : range.x[1],
+      near(drawn.x, plot.left, floors.x) ? out(axes.x[0], -1) : range.x[0],
+      near(drawn.x + drawn.width, plot.right, false) ? out(axes.x[1], 1) : range.x[1],
     ],
     y: [
-      near(drawn.y + drawn.height, plot.bottom, FLOOR_SNAP) ? out(axes.y[0], -1) : range.y[0],
-      near(drawn.y, plot.top) ? out(axes.y[1], 1) : range.y[1],
+      near(drawn.y + drawn.height, plot.bottom, floors.y) ? out(axes.y[0], -1) : range.y[0],
+      near(drawn.y, plot.top, false) ? out(axes.y[1], 1) : range.y[1],
     ],
   };
 }
@@ -228,15 +253,24 @@ export function useBoxZoom(option: ScatterOption) {
   } | null>(null);
   const chartRef = useRef<echarts.ECharts | null>(null);
 
-  const zoomChart = useEffectEvent(
-    (chart: echarts.ECharts, range: ZoomWindow, shown: ZoomWindow) => {
-      const base = resolve(option, chart, { zoomed: true });
-      if (Array.isArray(base.xAxis) || Array.isArray(base.yAxis)) return;
-      const axes = zoomedAxes({ x: base.xAxis ?? {}, y: base.yAxis ?? {} }, range);
-      chart.setOption({ ...base, xAxis: axes.x, yAxis: axes.y }, { notMerge: true });
-      setZoomedFor({ option, window: shown });
-    },
-  );
+  const zoomChart = useEffectEvent((chart: echarts.ECharts, box: ZoomBox) => {
+    const base = resolve(option, chart, { zoomed: true });
+    if (Array.isArray(base.xAxis) || Array.isArray(base.yAxis)) return;
+    const x = base.xAxis ?? {};
+    const y = base.yAxis ?? {};
+    // A log axis's floor holds markers past it, while the zoom still shows that floor.
+    const atFloor = (axis: AxisOption, end: number) =>
+      axis.type === "log" &&
+      typeof axis.min === "number" &&
+      Math.abs(end - axis.min) <= axis.min * 1e-6;
+    const floors = { x: atFloor(x, box.axes.x[0]), y: atFloor(y, box.axes.y[0]) };
+    // The axes and the list take the same snapped box, so the list holds what the plot shows.
+    const range = snapToEdges(box.range, box.drawn, box.plot, box.axes, floors);
+    const shown = snapToEdges(box.range, box.drawn, box.plot, box.axes, floors, 1e-9);
+    const axes = zoomedAxes({ x, y }, range);
+    chart.setOption({ ...base, xAxis: axes.x, yAxis: axes.y }, { notMerge: true });
+    setZoomedFor({ option, window: shown });
+  });
 
   const attach = (chart: echarts.ECharts) => {
     chartRef.current = chart;
@@ -286,12 +320,7 @@ export function useBoxZoom(option: ScatterOption) {
       const [ax0 = 0, ay0 = 0] = corner([plot.left, plot.bottom]);
       const [ax1 = 0, ay1 = 0] = corner([plot.right, plot.top]);
       const axes: ZoomWindow = { x: [ax0, ax1], y: [ay0, ay1] };
-      // The axes and the list take the same snapped box, so the list holds what the plot shows.
-      zoomChart(
-        chart,
-        snapToEdges(range, drawn, plot, axes),
-        snapToEdges(range, drawn, plot, axes, 1e-9),
-      );
+      zoomChart(chart, { range, drawn, plot, axes });
 
       // The release of the drag is also a click, which must not select the dot under it.
       const swallow = (ev: MouseEvent) => ev.stopPropagation();
