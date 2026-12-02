@@ -169,7 +169,7 @@ function GeographicalDevelopmentTreeData({ data }: { data: RootTree }) {
       normalizeTree({
         ...data,
         name: data.name || "World",
-      } as unknown as DevelopmentTreeInput),
+      }),
     [data],
   );
 

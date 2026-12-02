@@ -356,7 +356,7 @@ export class SharedCanvasInputWriter {
 
   private packFloat32(value: number) {
     this.float32Scratch[0] = value;
-    return this.uint32Scratch[0]!;
+    return this.uint32Scratch[0];
   }
 }
 
@@ -499,7 +499,7 @@ export class SharedCanvasInputReader {
 
   private unpackFloat32(value: number) {
     this.uint32Scratch[0] = value >>> 0;
-    return this.float32Scratch[0]!;
+    return this.float32Scratch[0];
   }
 }
 

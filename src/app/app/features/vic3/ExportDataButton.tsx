@@ -22,6 +22,7 @@ export function ExportDataButton() {
   const vic3Filename = useSaveFilename();
   const { run, isLoading } = useTriggeredAction({
     action: () => exportData(vic3Filename),
+    errorTitle: "Export error",
   });
 
   return (

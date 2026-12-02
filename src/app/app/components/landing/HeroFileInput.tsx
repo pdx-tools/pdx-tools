@@ -1,6 +1,6 @@
 import React, { useRef, useSyncExternalStore } from "react";
 import DocumentIcon from "@heroicons/react/24/solid/DocumentIcon";
-import { useFilePublisher } from "@/features/engine";
+import { useSaveOpener } from "@/features/engine";
 import { useFileDrop } from "@/hooks/useFileDrop";
 import compassSymbol from "./compass-symbol.webp";
 import queenSymbol from "./queen.webp";
@@ -82,10 +82,10 @@ function Hoi4FileIcon() {
 }
 
 export const HeroFileInput = () => {
-  const publishFile = useFilePublisher();
+  const openSave = useSaveOpener();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { isHovering } = useFileDrop({
-    onFile: (file) => publishFile(file),
+    onFile: openSave,
   });
   const fileSystemAccessApiEnabled = useSyncExternalStore(
     emptySubscribe,
@@ -95,7 +95,7 @@ export const HeroFileInput = () => {
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.currentTarget.files && e.currentTarget.files.length > 0) {
-      publishFile([...e.currentTarget.files].map((file) => ({ kind: "file", file }) as const));
+      openSave([...e.currentTarget.files].map((file) => ({ kind: "file", file }) as const));
       e.currentTarget.value = "";
     }
   };
@@ -172,7 +172,7 @@ export const HeroFileInput = () => {
           return;
         }
 
-        publishFile(fileHandles.map((file) => ({ kind: "handle", file }) as const));
+        openSave(fileHandles.map((file) => ({ kind: "handle", file }) as const));
       }}
     >
       {children}

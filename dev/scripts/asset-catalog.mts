@@ -34,7 +34,7 @@ export async function readAssetCatalog(): Promise<AssetCatalog> {
         !/^\d+(\.\d+)+$/.test(release.game_version) ||
         !/^([a-f0-9]{64})?$/.test(release.sha256) ||
         !release.branch ||
-        (previous && (major! < previous[0]! || (major === previous[0] && minor! <= previous[1]!)))
+        (previous && (major < previous[0] || (major === previous[0] && minor <= previous[1])))
       ) {
         throw new Error(`Invalid, duplicate, or unsorted ${game} release: ${release.game_version}`);
       }

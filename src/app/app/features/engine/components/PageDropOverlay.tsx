@@ -1,13 +1,13 @@
 import { createPortal } from "react-dom";
 import classes from "./PageDropOverlay.module.css";
 import { useIsClient } from "@/hooks/useIsClient";
-import { useFilePublisher } from "../hooks/useFilePublisher";
+import { useSaveOpener } from "../hooks/useFilePublisher";
 import { useFileDrop } from "@/hooks/useFileDrop";
 
 export const DropHighlight = () => {
-  const filePublisher = useFilePublisher();
+  const openSave = useSaveOpener();
   const { isHovering } = useFileDrop({
-    onFile: (file) => filePublisher(file),
+    onFile: openSave,
   });
 
   return (

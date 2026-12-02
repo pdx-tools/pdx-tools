@@ -3,7 +3,7 @@ import type { PreviewSaves } from "./app/server-lib/preview-saves";
 
 declare global {
   // Wrangler does not generate types for preview bindings.
-  type CloudflareWorkerEnv = CloudflareWorkersModule["env"] & {
+  type CloudflareWorkerEnv = typeof CloudflareWorkersModule.env & {
     PREVIEW_SAVES?: Service<PreviewSaves>;
   };
   interface Env extends CloudflareWorkerEnv {}

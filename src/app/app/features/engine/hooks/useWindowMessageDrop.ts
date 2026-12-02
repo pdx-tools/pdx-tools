@@ -1,16 +1,16 @@
 import { useEffect } from "react";
-import { useFilePublisher } from "./useFilePublisher";
+import { useSaveOpener } from "./useFilePublisher";
 
 export function useWindowMessageDrop() {
-  const publishFile = useFilePublisher();
+  const openSave = useSaveOpener();
 
   useEffect(() => {
-    async function messenger(e: MessageEvent) {
+    function messenger(e: MessageEvent) {
       if (
         e.origin === "null" ||
         (new URL(e.origin).hostname == "localhost" && e.data instanceof File)
       ) {
-        publishFile({ kind: "file", file: e.data });
+        openSave({ kind: "file", file: e.data });
       }
     }
 
@@ -22,5 +22,5 @@ export function useWindowMessageDrop() {
         window.removeEventListener("message", messenger);
       };
     }
-  }, [publishFile]);
+  }, [openSave]);
 }

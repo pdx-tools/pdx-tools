@@ -53,7 +53,7 @@ export function currentEntry(entry: LocalSaveEntry, parsedFile?: File): LocalSav
   if (!current || !holdsRef(current, entry.ref)) return null;
   const versionChanged =
     !!current.version && (!entry.version || !sameFileVersion(current.version, entry.version));
-  if (parsedFile && versionChanged && !sameFileVersion(parsedFile, current.version!)) return null;
+  if (parsedFile && versionChanged && !sameFileVersion(parsedFile, current.version)) return null;
   return current;
 }
 

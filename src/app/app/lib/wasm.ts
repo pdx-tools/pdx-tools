@@ -109,7 +109,10 @@ export function createWasmGame<WasmModule extends Wasm<P>, SaveFile extends Allo
       let timeoutHandle: ReturnType<typeof setTimeout>;
 
       function intervalCheck() {
-        poll();
+        // The game may still be writing the save. Try again on the next tick.
+        poll().catch((error: unknown) =>
+          console.warn("Unable to check the save for changes", error),
+        );
         timeoutHandle = setTimeout(() => intervalCheck(), 5000);
       }
 

@@ -5,7 +5,6 @@ import { isHistoricalMapMode } from "../ui-engine";
 import { useMapHistory } from "../history/context";
 import { MAP_MODES } from "./modeConfig";
 import type { ModeConfig } from "./modeConfig";
-import type { MapMode } from "@/wasm/wasm_eu5";
 
 export function MapModesSection() {
   const live = useEu5TimelineLive();
@@ -44,7 +43,7 @@ function ModeRow({ mode, live, locked }: { mode: ModeConfig; live: boolean; lock
       active={isActive}
       disabled={locked}
       aria-describedby={note !== null ? noteId : undefined}
-      onClick={() => engine.trigger.selectMapMode(mode.value as MapMode)}
+      onClick={() => engine.trigger.selectMapMode(mode.value)}
     >
       {mode.label}
       {note !== null && (

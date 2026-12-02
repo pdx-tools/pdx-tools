@@ -115,7 +115,7 @@ function RawMaterialScatter({ materials }: { materials: RgoMaterialSummary[] }) 
             const { dataIndex } = params;
             const d = scatterData[dataIndex];
             if (!d) return undefined;
-            const point = api.coord(d.value as [number, number]);
+            const point = api.coord(d.value);
             const scaled = Math.sqrt((d.locationCount / maxLocCount) * 900) + 8;
             const size = Math.max(10, Math.min(48, scaled));
             const half = size / 2;

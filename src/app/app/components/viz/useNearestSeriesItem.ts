@@ -34,16 +34,21 @@ export function useNearestSeriesItem() {
   }, []);
 
   const getClosestItem = useCallback(
-    (items: DefaultLabelFormatterCallbackParams[]): DefaultLabelFormatterCallbackParams => {
+    (
+      items: DefaultLabelFormatterCallbackParams[],
+    ): DefaultLabelFormatterCallbackParams | undefined => {
       const chart = chartInstanceRef.current;
       const pixelY = mousePixelYRef.current;
 
-      if (chart === null || pixelY === null || items.length === 0) {
-        return items[0]!;
+      if (items.length === 0) {
+        return undefined;
+      }
+      if (chart === null || pixelY === null) {
+        return items[0];
       }
 
       const [, dataY] = chart.convertFromPixel({ seriesIndex: 0 }, [0, pixelY]) as [number, number];
-      let closest = items[0]!;
+      let closest = items[0];
       let minDist = Infinity;
       for (const item of items) {
         const dist = Math.abs((item.data as [number, number])[1] - dataY);

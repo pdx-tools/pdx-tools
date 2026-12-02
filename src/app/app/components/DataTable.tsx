@@ -106,7 +106,7 @@ export function DataTable<TData extends RowData & Partial<{ rowSpan: number }>>(
 
   const table = useTable({
     data,
-    columns: columns as unknown as AppColumnDef<TData, unknown>[],
+    columns,
     features: appTableFeatures,
     onSortingChange: setSorting,
     onColumnFiltersChange: setColumnFilters,

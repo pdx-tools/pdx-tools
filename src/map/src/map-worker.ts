@@ -199,7 +199,8 @@ export async function screenshot(
 
   const ctx2d = offscreen.getContext("2d", { alpha: false })!;
   if (screenshot.kind === "viewport") {
-    map.redrawMap();
+    // redrawMap defers the draw while another is in flight; the copy needs it now.
+    map.redrawMapNow();
     ctx2d.drawImage(canvas, 0, 0);
   } else {
     const data = map.generateMapImage(offscreen.width, offscreen.height);

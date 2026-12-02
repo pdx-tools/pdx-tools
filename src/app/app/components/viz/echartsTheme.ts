@@ -25,7 +25,7 @@ export function seriesColor(index: number): string {
       `Series index must be an integer between 0 and ${SERIES.length - 1}: ${index}`,
     );
   }
-  return SERIES[index]!;
+  return SERIES[index];
 }
 
 export const seriesColors: readonly string[] = SERIES;
@@ -49,11 +49,11 @@ const ORDINAL_4 = ["#005a56", "#127d78", "#23a29c", "#35c9c2"] as const;
 
 export function ordinalRamp(steps: number): string[] {
   const n = Math.max(1, Math.min(steps, ORDINAL_5.length));
-  if (n === 1) return [ORDINAL_5[ORDINAL_5.length - 1]!];
+  if (n === 1) return [ORDINAL_5[ORDINAL_5.length - 1]];
   if (n === 4) return [...ORDINAL_4];
   return Array.from(
     { length: n },
-    (_, i) => ORDINAL_5[Math.round((i * (ORDINAL_5.length - 1)) / (n - 1))]!,
+    (_, i) => ORDINAL_5[Math.round((i * (ORDINAL_5.length - 1)) / (n - 1))],
   );
 }
 

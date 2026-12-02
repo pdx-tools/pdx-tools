@@ -3,6 +3,7 @@ import { pdxApi } from "@/services/appApi";
 import { Button } from "@/components/Button";
 import { useState } from "react";
 import { toast } from "@/lib/toast";
+import { getErrorMessage } from "@/lib/getErrorMessage";
 import { LoadingIcon } from "@/components/icons/LoadingIcon";
 import { Input } from "@/components/Input";
 import { useSession } from "./SessionProvider";
@@ -91,7 +92,19 @@ export const AccountContent = () => {
 
                     const target = e.currentTarget;
                     const file = e.currentTarget.files[0];
-                    const data = JSON.parse(await file.text());
+                    // Clear the input so the same file can be picked again.
+                    target.value = "";
+                    let data: unknown;
+                    try {
+                      data = JSON.parse(await file.text());
+                    } catch (error) {
+                      toast.error("Reprocess failed", {
+                        description: getErrorMessage(error),
+                        duration: Infinity,
+                        closeButton: true,
+                      });
+                      return;
+                    }
                     reprocess.mutate(data, {
                       onSuccess: () => toast.success("Reprocessed successfully"),
                       onError: (e) =>
@@ -101,7 +114,6 @@ export const AccountContent = () => {
                           closeButton: true,
                         }),
                     });
-                    target.value = "";
                   }}
                 />
               </label>

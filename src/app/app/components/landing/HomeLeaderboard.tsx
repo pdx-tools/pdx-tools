@@ -8,6 +8,7 @@ import { Link } from "../Link";
 import { useIntersectionObserver } from "@/hooks/useIntersectionObserver";
 import { ErrorCatcher } from "@/features/errors";
 
+// Stays true after the first time the podium is shown, so remounts skip the placeholder.
 let globalShow = false;
 
 const HomeLeaderboardImpl = () => {
@@ -37,9 +38,12 @@ export const HomeLeaderboard = () => {
   const { ref, isIntersecting } = useIntersectionObserver<HTMLDivElement>({
     threshold: 0.1,
     rootMargin: "200px",
+    onIntersect: () => {
+      globalShow = true;
+    },
   });
 
-  const show = (globalShow ||= isIntersecting);
+  const show = globalShow || isIntersecting;
 
   return (
     <div ref={ref} className={cx(!show && "h-[750px]")}>

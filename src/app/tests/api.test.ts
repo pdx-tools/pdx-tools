@@ -83,7 +83,7 @@ class HttpClient {
       throw new Error(`failed to upload (${resp.status}): ${body}`);
     }
 
-    return (await resp.json()) as SavePostResponse;
+    return await resp.json<SavePostResponse>();
   }
 
   public async uploadSaveReq(filepath: string) {
@@ -109,7 +109,7 @@ class HttpClient {
     if (!resp.ok) {
       throw new Error(`failed to upload (${resp.status}): ${await resp.text()}`);
     }
-    return (await resp.json()) as SavePostResponse;
+    return await resp.json<SavePostResponse>();
   }
 
   public async getReq(path: string) {

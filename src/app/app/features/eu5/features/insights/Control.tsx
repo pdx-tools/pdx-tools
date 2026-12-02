@@ -38,10 +38,10 @@ const BACK_LABEL = "Control";
 // The chart omits the engine's `perfect` band, so use four steps for four bars.
 const BAND_COLORS = ordinalRamp(4);
 const CONTROL_BANDS = [
-  { id: "superficial", label: "<25%", color: BAND_COLORS[0]! },
-  { id: "functional", label: "25-50%", color: BAND_COLORS[1]! },
-  { id: "effective", label: "50-75%", color: BAND_COLORS[2]! },
-  { id: "great", label: "75-90%", color: BAND_COLORS[3]! },
+  { id: "superficial", label: "<25%", color: BAND_COLORS[0] },
+  { id: "functional", label: "25-50%", color: BAND_COLORS[1] },
+  { id: "effective", label: "50-75%", color: BAND_COLORS[2] },
+  { id: "great", label: "75-90%", color: BAND_COLORS[3] },
 ] as const;
 
 function ControlScopeHeader({ data }: { data?: ControlScopeSummary }) {

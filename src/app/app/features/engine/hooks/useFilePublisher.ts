@@ -4,6 +4,9 @@ import type { SaveGameInput } from "../engineStore";
 import { localSaveInput, registerLocalSaves } from "@/features/campaign/localSaves";
 import { localSaveName } from "@/features/campaign/types";
 import type { LocalSaveRef } from "@/features/campaign/types";
+import { captureException } from "@/lib/captureException";
+import { getErrorMessage } from "@/lib/getErrorMessage";
+import { toast } from "@/lib/toast";
 
 type AnalyzeInput = FileKind;
 
@@ -114,5 +117,19 @@ export function useFilePublisher({ openSave = true }: { openSave?: boolean } = {
     const save = await publishFiles(Array.isArray(input) ? input : [input]);
     if (save === null || !openSave) return;
     fileInput(save);
+  };
+}
+
+/**
+ * Opens dropped or selected saves. A file that cannot be read or registered is
+ * reported in a toast instead of rejecting, so callers can fire and forget.
+ */
+export function useSaveOpener() {
+  const publishFile = useFilePublisher();
+  return (input: AnalyzeInput | AnalyzeInput[]) => {
+    publishFile(input).catch((error: unknown) => {
+      captureException(error);
+      toast.error("Unable to open save", { description: getErrorMessage(error), duration: 5000 });
+    });
   };
 }
