@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use eu5app::game_data::Localization;
 use eu5app::hover::presentation::DisplayData as HoverDisplayData;
+use eu5app::insights::markets::presentation::MarketPeopleRow;
 use eu5app::population::PopulationHistory;
 use eu5app::{
     EntityKind, Eu5SaveLoader, Eu5Workspace, LocationData, MapMode, SelectionOp, SelectionSet,
@@ -155,6 +156,10 @@ fn workspace_scenarios() {
         snapshot["swatches"] =
             run_workspace_scenario(save_name, "swatches match the map", ws, |ws| {
                 swatches_match_the_map(ws, &localization)
+            });
+        snapshot["market_people"] =
+            run_workspace_scenario(save_name, "market people add up", ws, |ws| {
+                market_people_add_up(ws, &localization)
             });
         insta::assert_json_snapshot!(snapshot);
 
@@ -516,6 +521,103 @@ fn country_ranks_count_ties(
     assert_eq!(overview.ranks.ties.stability as usize, tied + 1);
 
     largest_tie.into()
+}
+
+/// A market's people are the people of every location whose market it is, owned or
+/// not: the count of the profile header. The market insight has a row for each market,
+/// and its scope counts the people of the rows in scope. Returns the totals, so the
+/// snapshot shows what the fixture covers.
+fn market_people_add_up(ws: &mut Eu5Workspace, localization: &Localization) -> serde_json::Value {
+    let gamestate = ws.gamestate();
+    let in_market_land: f64 = gamestate
+        .locations
+        .iter()
+        .filter(|entry| entry.location().market.is_some())
+        .map(|entry| gamestate.location_population(entry.location()))
+        .sum();
+
+    let insight = ws
+        .localized(localization)
+        .presenter()
+        .calculate_market_insight();
+    let rows = insight.people;
+    let ids: BTreeSet<u32> = rows
+        .iter()
+        .map(|row| row.market.market.key.value())
+        .collect();
+    assert_eq!(ids.len(), rows.len(), "a market has one row");
+    assert!(rows.iter().all(|row| row.in_scope));
+    assert_eq!(insight.scope.market_count as usize, rows.len());
+    for row in &rows {
+        assert_eq!(row.people.by_type.total(), row.people.total);
+        assert!(row.people.unowned <= row.people.total);
+    }
+    let people: u64 = rows.iter().map(|row| u64::from(row.people.total)).sum();
+    let unowned: u64 = rows.iter().map(|row| u64::from(row.people.unowned)).sum();
+    assert_eq!(people as f64, in_market_land);
+    assert_eq!(u64::from(insight.scope.population), people);
+
+    // A profile takes time, so a sample of the markets is enough.
+    let presenter = ws.localized(localization).presenter();
+    for row in rows.iter().step_by(10) {
+        let profile = presenter
+            .market_profile_for(MarketId::new(row.market.market.key.value()))
+            .expect("a market with a row has a profile");
+        assert_eq!(profile.people, row.people);
+        assert_eq!(
+            profile.people.total,
+            profile.header.headline.total_population
+        );
+        assert_eq!(profile.ranks, row.ranks);
+        assert_eq!(profile.cohort as usize, rows.len());
+
+        // A rank counts the markets above, and a tie the markets with the same value.
+        let check = |rank: eu5app::entity_profile::Rank,
+                     value: &dyn Fn(&MarketPeopleRow) -> f64| {
+            let own = value(row);
+            let above = rows.iter().filter(|r| value(r) > own).count();
+            let tied = rows.iter().filter(|r| value(r) == own).count();
+            assert_eq!(rank.rank as usize, above + 1);
+            assert_eq!(rank.tied as usize, tied);
+            rank.tied
+        };
+        check(row.ranks.people, &|r| f64::from(r.people.total));
+        check(row.ranks.market_value, &|r| r.market_value);
+        check(row.ranks.value_per_million, &|r| r.value_per_million);
+        for t in 0..8 {
+            check(row.ranks.type_shares[t], &|r| r.people.shares()[t]);
+        }
+    }
+
+    // A country's land scopes the markets centered in it.
+    let selected = find_owned_location(ws).map(|location| {
+        ws.change_selection(SelectionOp::Replace, countries_at(ws, location));
+        let insight = ws
+            .localized(localization)
+            .presenter()
+            .calculate_market_insight();
+        assert_eq!(insight.people.len(), rows.len());
+        let in_scope: Vec<_> = insight.people.iter().filter(|row| row.in_scope).collect();
+        assert_eq!(insight.scope.market_count as usize, in_scope.len());
+        let population: u32 = in_scope.iter().map(|row| row.people.total).sum();
+        assert_eq!(insight.scope.population, population);
+        ws.clear_selection();
+        in_scope.len()
+    });
+
+    serde_json::json!({
+        "markets": rows.len(),
+        "people": people,
+        "unowned_people": unowned,
+        "markets_with_unowned": rows.iter().filter(|row| row.people.unowned > 0).count(),
+        "markets_of_a_country": selected,
+        // Every row, so the largest tie is not missed between samples.
+        "largest_share_tie": rows
+            .iter()
+            .flat_map(|row| row.ranks.type_shares)
+            .map(|rank| rank.tied)
+            .max(),
+    })
 }
 
 fn focused_locations_have_location_profiles(ws: &mut Eu5Workspace, localization: &Localization) {

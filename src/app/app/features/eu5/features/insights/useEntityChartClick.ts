@@ -20,7 +20,13 @@ type GetTarget = (params: echarts.ECElementEvent) => EntityChartTarget | null | 
 export function useEu5EntityChartClick(
   opts:
     | { kind: "country"; getTarget: GetTarget }
-    | { kind: "market"; backLabel: string; getTarget: GetTarget },
+    | {
+        kind: "market";
+        backLabel: string;
+        getTarget: GetTarget;
+        /** False for a chart whose hover the view lights on the map */
+        mapHover?: boolean;
+      },
 ) {
   const nav = usePanelNav();
   const engine = useEu5Engine();
@@ -72,6 +78,7 @@ export function useEu5EntityChartClick(
 
   return (chart: echarts.ECharts) => {
     chart.on("click", handleClick);
+    if (opts.kind === "market" && opts.mapHover === false) return;
     chart.on("mouseover", handleMouseover);
     chart.on("mouseout", handleMouseout);
   };

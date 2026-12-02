@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import { useMemo } from "react";
 import { GameTabs, Skeleton } from "../../../components";
 import { formatFixed } from "../../../numberFormatting";
 import { Figure } from "../../../components/Figure";
@@ -14,6 +14,8 @@ import { bucketLocations } from "../../insights/bucketLocations";
 import { StatPlate } from "../country/EconomyTab";
 import { Eu5DataTable, Eu5MapDataTable } from "../../../components";
 import { createColumnHelper } from "@/lib/tanstack-table";
+import { notedUnownedShare } from "../../insights/marketPeople";
+import { MarketPopulationTab, Ranked } from "./PopulationTab";
 
 export function MarketProfile({ marketId }: { marketId: number }) {
   const profileTab = useProfileTab("market");
@@ -35,6 +37,7 @@ export function MarketProfile({ marketId }: { marketId: number }) {
       >
         <GameTabs.List className="shrink-0 px-2">
           <GameTabs.Trigger value="overview">Overview</GameTabs.Trigger>
+          <GameTabs.Trigger value="population">Population</GameTabs.Trigger>
           <GameTabs.Trigger value="locations">Locations</GameTabs.Trigger>
           <GameTabs.Trigger value="members">Members</GameTabs.Trigger>
         </GameTabs.List>
@@ -44,6 +47,12 @@ export function MarketProfile({ marketId }: { marketId: number }) {
         >
           <MarketHeaderStats profile={profile} />
           {activeTab === "overview" && <MarketGoodsTabContent marketId={marketId} />}
+        </GameTabs.Content>
+        <GameTabs.Content
+          value="population"
+          className="min-h-0 flex-1 basis-0 overflow-y-auto px-4 py-4"
+        >
+          <MarketPopulationTab profile={profile} />
         </GameTabs.Content>
         <GameTabs.Content
           value="locations"
@@ -66,19 +75,60 @@ export function MarketProfile({ marketId }: { marketId: number }) {
 }
 
 function MarketHeaderStats({ profile }: { profile: MarketProfileData }) {
+  const unowned = notedUnownedShare(profile.people);
+  const { ranks, cohort } = profile;
+  // One row in a wide panel; stacked in a narrow one, where the owner would not fit.
   return (
-    <div className="mb-4 grid grid-cols-2 overflow-hidden rounded-panel border border-game-line-strong">
-      <StatPlate label="Market Value" value={<Figure value={profile.marketValue} />} />
-      <StatPlate
-        label="Owner Country"
-        value={
-          profile.ownerCountry ? (
-            <CountryLink country={profile.ownerCountry} size="md" backLabel={profile.header.name} />
-          ) : (
-            "—"
-          )
-        }
-      />
+    <div className="@container mb-4">
+      <div className="grid grid-cols-1 overflow-hidden rounded-panel border border-game-line-strong @[34rem]:grid-cols-3 [&>*]:overflow-hidden [&>*:not(:last-child)]:border-r-0 [&>*:not(:last-child)]:border-b @[34rem]:[&>*:not(:last-child)]:border-r @[34rem]:[&>*:not(:last-child)]:border-b-0">
+        <StatPlate
+          label="Market Value"
+          value={
+            <Ranked
+              figure={<Figure value={profile.marketValue} />}
+              rank={ranks.marketValue}
+              cohort={cohort}
+            />
+          }
+        />
+        <StatPlate
+          label="Owner Country"
+          value={
+            profile.ownerCountry ? (
+              // A long name is cut to fit the plate, so hover shows it whole.
+              <span
+                title={profile.ownerCountry.country.name}
+                className="inline-flex max-w-full min-w-0"
+              >
+                <CountryLink
+                  country={profile.ownerCountry}
+                  size="md"
+                  backLabel={profile.header.name}
+                />
+              </span>
+            ) : (
+              "—"
+            )
+          }
+        />
+        <StatPlate
+          label="Population"
+          value={
+            <Ranked
+              figure={<Figure value={profile.people.total} form="count" />}
+              rank={ranks.people}
+              cohort={cohort}
+            />
+          }
+          detail={
+            unowned !== null && (
+              <>
+                <Figure value={profile.people.unowned} form="count" /> in unowned land
+              </>
+            )
+          }
+        />
+      </div>
     </div>
   );
 }

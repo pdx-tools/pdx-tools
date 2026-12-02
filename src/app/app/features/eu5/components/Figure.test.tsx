@@ -16,6 +16,12 @@ describe("Figure", () => {
     expect(text(<Figure value={17} form="level" />)).toBe("17");
     expect(text(<Figure value={16.52} form="level" />)).toBe("16.5");
   });
+
+  it("tells small shares apart and gives a value per 1M whole", () => {
+    expect(text(<Figure value={0.0046} form="share" />)).toBe("0.46%");
+    expect(text(<Figure value={1071.43} form="perMillion" />)).toBe("1,071");
+    expect(text(<Figure value={7.4} form="perMillion" />)).toBe("7.4");
+  });
 });
 
 describe("StatRail", () => {

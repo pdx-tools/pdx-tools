@@ -5,12 +5,16 @@ import {
   formatExactAmount,
   formatExactCount,
   formatExactPercent,
+  formatExactPerMillion,
+  formatExactShare,
   formatMetric,
   formatFixed,
   formatPercent,
   formatPercentTick,
+  formatPerMillion,
   formatRank,
   formatRate,
+  formatShare,
   formatTick,
 } from "./numberFormatting";
 
@@ -70,6 +74,42 @@ describe("formatPercent", () => {
   it("keeps the sign of a difference", () => {
     expect(formatPercent(-0.012)).toBe("-1.2%");
     expect(formatPercent(-0.0004)).toBe("-<0.1%");
+  });
+});
+
+describe("formatShare", () => {
+  it("has two decimals, and a trace is not zero", () => {
+    expect(formatShare(0.0046)).toBe("0.46%");
+    expect(formatShare(0.0044)).toBe("0.44%");
+    expect(formatShare(0.9372)).toBe("93.72%");
+    expect(formatShare(0.00004)).toBe("<0.01%");
+    expect(formatShare(0)).toBe("0%");
+  });
+
+  it("gives the full value of a trace only", () => {
+    expect(formatExactShare(0.00004)).toBe("0.004%");
+    expect(formatExactShare(0.0046)).toBeUndefined();
+    expect(formatExactShare(0)).toBeUndefined();
+  });
+});
+
+describe("formatPerMillion", () => {
+  it("is whole from 100, has one decimal under, and a trace is not zero", () => {
+    expect(formatPerMillion(1071.4)).toBe("1,071");
+    expect(formatPerMillion(99.96)).toBe("100");
+    expect(formatPerMillion(7.4)).toBe("7.4");
+    expect(formatPerMillion(0.03)).toBe("<0.1");
+    expect(formatPerMillion(0)).toBe("0");
+  });
+
+  it("gives a full value only if the figure hides one", () => {
+    expect(formatExactPerMillion(1071.4)).toBe("1,071.4");
+    expect(formatExactPerMillion(1071)).toBeUndefined();
+    expect(formatExactPerMillion(7.4)).toBeUndefined();
+    expect(formatExactPerMillion(7.45)).toBe("7.45");
+    expect(formatExactPerMillion(0)).toBeUndefined();
+    expect(formatExactPerMillion(0.03)).toBe("0.03");
+    expect(formatExactPerMillion(0.004)).toBe("0.004");
   });
 });
 

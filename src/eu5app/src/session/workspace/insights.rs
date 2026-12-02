@@ -1,6 +1,7 @@
 use super::*;
 use crate::population::{
     LITERACY_SCALE, POP_SIZE_SCALE, location_reproduction_rate, location_yearly_births,
+    pop_type_index,
 };
 
 const POLITICAL_SCOREBOARD_TOP_COUNT: usize = 10;
@@ -1131,6 +1132,30 @@ impl<'bump> Eu5Workspace<'bump> {
         const TOP_PRODUCTION: usize = 50;
         production_rows.truncate(TOP_PRODUCTION);
 
+        let people: Vec<MarketPeopleRow> = self
+            .market_people()
+            .iter()
+            .map(|row| {
+                let center = self.gamestate.locations.index(row.center_idx).location();
+                MarketPeopleRow {
+                    market: MarketRefSource {
+                        market_id: row.market_id,
+                    },
+                    owner: self.owner_country_ref_for_location(center),
+                    market_value: row.market_value,
+                    value_per_million: row.value_per_million(),
+                    people: row.people,
+                    ranks: row.ranks,
+                    in_scope: in_scope(row.center_idx),
+                }
+            })
+            .collect();
+        let population = people
+            .iter()
+            .filter(|row| row.in_scope)
+            .map(|row| row.people.total)
+            .sum();
+
         let scope = MarketScopeSummary {
             location_count: scoped_location_count,
             market_count: markets.len() as u32,
@@ -1149,6 +1174,7 @@ impl<'bump> Eu5Workspace<'bump> {
             } else {
                 0.0
             },
+            population,
             is_empty: is_empty_selection,
         };
 
@@ -1158,6 +1184,7 @@ impl<'bump> Eu5Workspace<'bump> {
             markets,
             good_market_cells,
             top_production_locations: production_rows,
+            people,
         }
     }
 
@@ -1336,20 +1363,6 @@ impl<'bump> Eu5Workspace<'bump> {
             literacy_num: f64,
         }
 
-        fn pop_type_id(kind: PopulationType) -> Option<usize> {
-            match kind {
-                PopulationType::Peasants => Some(0),
-                PopulationType::Laborers => Some(1),
-                PopulationType::Burghers => Some(2),
-                PopulationType::Nobles => Some(3),
-                PopulationType::Clergy => Some(4),
-                PopulationType::Soldiers => Some(5),
-                PopulationType::Slaves => Some(6),
-                PopulationType::Tribesmen => Some(7),
-                PopulationType::Other => None,
-            }
-        }
-
         let mut baseline_agg: [TypeAgg; 8] = Default::default();
         let mut scoped_agg: [TypeAgg; 8] = Default::default();
 
@@ -1364,7 +1377,7 @@ impl<'bump> Eu5Workspace<'bump> {
                 let Some(pop) = self.gamestate.population.database.lookup(pop_id) else {
                     continue;
                 };
-                let Some(type_idx) = pop_type_id(pop.kind) else {
+                let Some(type_idx) = pop_type_index(pop.kind) else {
                     continue;
                 };
                 baseline_agg[type_idx].population += pop.size;

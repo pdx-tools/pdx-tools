@@ -56,6 +56,9 @@ export function entityProfileEntry(
   return kind === "market" ? marketProfileEntry(id, label) : countryProfileEntry(id, label);
 }
 
+/** The views of the Markets insight */
+export type MarketsView = "goods" | "population";
+
 interface PanelNavApi {
   stack: PanelNavEntry[];
   rootLabel: string | undefined;
@@ -65,6 +68,8 @@ interface PanelNavApi {
   reset: () => void;
   profileTabs: ProfileTabs;
   setProfileTab: (kind: ProfileTabKind, value: string) => void;
+  marketsView: MarketsView;
+  setMarketsView: (view: MarketsView) => void;
 }
 
 const PanelNavContext = createContext<PanelNavApi | null>(null);
@@ -91,6 +96,7 @@ export function PanelNavProvider({ children }: { children: React.ReactNode }) {
   const [stack, setStack] = useState<PanelNavEntry[]>([]);
   const [rootLabel, setRootLabel] = useState<string | undefined>(undefined);
   const [profileTabs, setProfileTabs] = useState<ProfileTabs>(DEFAULT_PROFILE_TABS);
+  const [marketsView, setMarketsView] = useState<MarketsView>("goods");
 
   const userSelectionRevision = useEu5UserSelectionRevision();
   const [previousUserSelectionRevision, setPreviousUserSelectionRevision] =
@@ -135,8 +141,19 @@ export function PanelNavProvider({ children }: { children: React.ReactNode }) {
       reset,
       profileTabs,
       setProfileTab,
+      marketsView,
+      setMarketsView,
     }),
-    [effectiveStack, effectiveRootLabel, pushMany, popTo, reset, profileTabs, setProfileTab],
+    [
+      effectiveStack,
+      effectiveRootLabel,
+      pushMany,
+      popTo,
+      reset,
+      profileTabs,
+      setProfileTab,
+      marketsView,
+    ],
   );
 
   return <PanelNavContext.Provider value={api}>{children}</PanelNavContext.Provider>;

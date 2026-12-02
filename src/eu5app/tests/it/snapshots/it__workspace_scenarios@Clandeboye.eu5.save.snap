@@ -156,6 +156,14 @@ input_file: src/eu5app/tests/it/saves.d/Clandeboye.eu5.save
       ]
     }
   },
+  "market_people": {
+    "largest_share_tie": 166,
+    "markets": 237,
+    "markets_of_a_country": 1,
+    "markets_with_unowned": 23,
+    "people": 1100945865,
+    "unowned_people": 1030074
+  },
   "most_foreign_building": "trade_office 4108",
   "past_political": null,
   "projection": "0xb49cd287e8dbdbc6",

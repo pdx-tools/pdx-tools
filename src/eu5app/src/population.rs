@@ -1,12 +1,57 @@
 //! Population change rates derived from the save.
 
-use eu5save::models::{Country, Gamestate, Location};
+use eu5save::models::{Country, Gamestate, Location, PopulationType};
 use jomini::common::PdsDate;
 use serde::{Deserialize, Serialize};
 
 /// People per unit of a pop's `size`. The save stores pop sizes in
 /// thousands; [`Gamestate::location_population`] applies the same scale.
 pub const POP_SIZE_SCALE: f64 = 1000.0;
+
+/// The people in one pop: the rule of [`Gamestate::location_population`], so
+/// that the people of each type add up to a location's population.
+pub fn pop_people(size: f64) -> u32 {
+    (size * POP_SIZE_SCALE).floor() as u32
+}
+
+/// The pop types in the game's order.
+pub const POP_TYPES: [PopulationType; 8] = [
+    PopulationType::Peasants,
+    PopulationType::Laborers,
+    PopulationType::Burghers,
+    PopulationType::Nobles,
+    PopulationType::Clergy,
+    PopulationType::Soldiers,
+    PopulationType::Slaves,
+    PopulationType::Tribesmen,
+];
+
+/// The place of a pop type in [`POP_TYPES`]. A type the game added later has none.
+pub fn pop_type_index(kind: PopulationType) -> Option<usize> {
+    POP_TYPES.iter().position(|&known| known == kind)
+}
+
+/// People of each pop type, in the order of [`POP_TYPES`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(
+    feature = "tsify",
+    tsify(type = "[number, number, number, number, number, number, number, number]")
+)]
+pub struct PopTypePeople(pub [u32; 8]);
+
+impl PopTypePeople {
+    /// Counts the people of a pop. A pop of no known type is not counted.
+    pub fn add(&mut self, kind: PopulationType, people: u32) {
+        if let Some(index) = pop_type_index(kind) {
+            self.0[index] += people;
+        }
+    }
+
+    pub fn total(&self) -> u32 {
+        self.0.iter().sum()
+    }
+}
 
 /// A country's population on the first day of each year, in people.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

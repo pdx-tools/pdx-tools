@@ -25,7 +25,7 @@ use crate::insights::development::workspace::{
 };
 use crate::insights::distribution::workspace::*;
 use crate::insights::markets::workspace::{
-    GoodMarketBalanceCell, MarketInsightData, MarketProductionLocationSummary,
+    GoodMarketBalanceCell, MarketInsightData, MarketPeopleRow, MarketProductionLocationSummary,
     ProductionLocationSummary, ScopedGoodSummary, ScopedMarketSummary,
 };
 use crate::insights::population::workspace::*;
@@ -75,6 +75,7 @@ pub struct Eu5Workspace<'bump> {
     overlord_of: CountryIndexedVecOwned<Option<CountryIdx>>,
     location_terrain: LocationIndexedVec<Terrain>,
     location_building_levels: OnceLock<LocationIndexedVec<f64>>,
+    market_people: OnceLock<Vec<market_people::MarketPeopleAgg>>,
     map_colors: OnceLock<map_render::MapColors>,
     fill_components: terrain_fill::FillComponents,
     /// The political fill of surrounded terrain on the timeline date: the
@@ -189,8 +190,10 @@ mod insights;
 mod map_painter;
 mod map_projection;
 mod map_render;
+mod market_people;
 mod opening_view;
 mod overlay;
+mod rank;
 mod selection_ops;
 mod terrain_fill;
 mod timeline;
@@ -271,6 +274,7 @@ impl<'bump> Eu5Workspace<'bump> {
             overlord_of,
             location_terrain,
             location_building_levels: OnceLock::new(),
+            market_people: OnceLock::new(),
             map_colors: OnceLock::new(),
             fill_components,
             fill_donors,

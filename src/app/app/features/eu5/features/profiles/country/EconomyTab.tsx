@@ -455,14 +455,20 @@ export function StatPlate({
   label,
   value,
   delta,
+  detail,
+  wrap = false,
 }: {
   label: string;
   value: ReactNode;
   delta?: { text: string; positive: boolean };
+  /** A line under the value */
+  detail?: ReactNode;
+  /** A label that wraps in a narrow plate, where cutting it would lose its unit */
+  wrap?: boolean;
 }) {
   return (
     <div className="min-w-0 border-r border-game-line bg-game-panel px-3 py-3 last:border-r-0">
-      <SectionTitle className="mb-1.5 truncate">{label}</SectionTitle>
+      <SectionTitle className={wrap ? "mb-1.5" : "mb-1.5 truncate"}>{label}</SectionTitle>
       <div className="flex min-w-0 flex-wrap items-baseline gap-x-1 font-game-num text-[18px] font-medium tracking-[-0.01em] text-game-ink-100 tabular-nums">
         {typeof value === "string" ? <span className="truncate">{value}</span> : value}
         {delta && (
@@ -473,6 +479,7 @@ export function StatPlate({
           </span>
         )}
       </div>
+      {detail && <div className="mt-0.5 text-[12px] text-game-ink-500">{detail}</div>}
     </div>
   );
 }

@@ -3,7 +3,9 @@ import type { CountryRef } from "@/wasm/wasm_eu5";
 import {
   dotLabelLayout,
   labelPlace,
+  floorMarker,
   linearExtent,
+  roundEnd,
   logAxis,
   logDomain,
   logPosition,
@@ -102,6 +104,26 @@ describe("logTick", () => {
   });
 });
 
+describe("floorMarker", () => {
+  it("points left under the floor of x, down under y, and into the corner under both", () => {
+    expect(floorMarker(true, false, 8)).toMatchObject({ symbol: "triangle", symbolRotate: 90 });
+    expect(floorMarker(false, true, 8)).toMatchObject({ symbol: "triangle", symbolRotate: 180 });
+    expect(floorMarker(true, true, 8)).toMatchObject({ symbolOffset: [4, -4] });
+    expect(floorMarker(false, false, 8)).toBeUndefined();
+  });
+});
+
+describe("roundEnd", () => {
+  it("ends at the next round step of the value's decade", () => {
+    expect(roundEnd(0.739)).toBe(0.8);
+    expect(roundEnd(0.0843)).toBe(0.1);
+    expect(roundEnd(0.013)).toBe(0.015);
+    expect(roundEnd(0.3)).toBe(0.3);
+    expect(roundEnd(1)).toBe(1);
+    expect(roundEnd(4870)).toBe(5000);
+  });
+});
+
 describe("linearExtent", () => {
   it("goes from zero to a round value over the largest", () => {
     expect(linearExtent([1200, 4870, 3100])).toEqual({ min: 0, max: 6000 });
@@ -156,6 +178,22 @@ describe("scatterDots", () => {
     expect(zero?.point.x).toBe(0);
   });
 
+  it("points a dot under a floor past it", () => {
+    const rows = [
+      { country: country(0), x: 0, y: 1 },
+      { country: country(1), x: 5, y: 1 },
+    ];
+    const both = scatterDots(
+      rows,
+      asPoint,
+      { x: logDomain([1, 10]), y: logDomain([10, 100]) },
+      NO_MARKS,
+    );
+    expect(both.find((d) => d.point.country.country.key === 0)?.floor?.symbol).toMatch(/^path:/);
+    expect(both.find((d) => d.point.country.country.key === 1)?.floor?.symbolRotate).toBe(180);
+    expect(dotsOf(rows).find((d) => d.point.country.country.key === 1)?.floor).toBeUndefined();
+  });
+
   it("puts a dot at its own value on a linear axis", () => {
     const rows = [
       { country: country(0), x: 0, y: 1 },
@@ -197,6 +235,11 @@ describe("labelPlace", () => {
 
   it("gives way when no place is free", () => {
     expect(labelPlace(dot, 30, [{ x: 0, y: 0, width: 200, height: 200 }], plot)).toBeNull();
+  });
+
+  it("lets a label cover a dot that the plot clips", () => {
+    const clipped = { rect: { ...dot, x: 66 }, clipped: true };
+    expect(placeLabels([{ rect: dot, width: 30 }, clipped], plot)[0]?.x).toBe(64);
   });
 
   it("gives each label a place that covers no other label and no dot", () => {

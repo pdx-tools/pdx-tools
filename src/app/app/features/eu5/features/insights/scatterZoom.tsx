@@ -94,7 +94,7 @@ interface AxisOption {
 export function zoomedAxes<X extends AxisOption, Y extends AxisOption>(
   axes: { x: X; y: Y },
   range: { x: [number, number]; y: [number, number] },
-): { x: X; y: Y } {
+): { x: X; y: Y; window: ZoomWindow } {
   // Tick text has three digits, so a linear zoom spans at least 5% of its values.
   const widen = (lo: number, hi: number): [number, number] => {
     const extra = Math.max(0, 0.05 * Math.max(Math.abs(lo), Math.abs(hi)) - (hi - lo)) / 2;
@@ -113,13 +113,19 @@ export function zoomedAxes<X extends AxisOption, Y extends AxisOption>(
   let logY = staysLog(axes.y, range.y);
   if (axes.x.type === "log" && axes.y.type === "log") logX = logY = logX || logY;
 
-  const zoom = <A extends AxisOption>(axis: A, [lo, hi]: [number, number], log: boolean): A => {
+  // Each zoomed axis, with the ends that it shows.
+  const zoom = <A extends AxisOption>(
+    axis: A,
+    [lo, hi]: [number, number],
+    log: boolean,
+  ): [A, [number, number]] => {
     const label = { ...axis.axisLabel, showMinLabel: true, showMaxLabel: true };
     if (log) {
       // The floor holds the values at 0 or under, so the zoom does not go under it.
       const floor = typeof axis.min === "number" ? axis.min : 0;
       const ends = logZoom(Math.max(lo, floor), hi);
-      return { ...axis, min: Math.max(ends.min, floor), max: ends.max, axisLabel: label };
+      const min = Math.max(ends.min, floor);
+      return [{ ...axis, min, max: ends.max, axisLabel: label }, [min, ends.max]];
     }
     const name = axis.name?.endsWith(LOG_SUFFIX)
       ? axis.name.slice(0, -LOG_SUFFIX.length)
@@ -128,17 +134,33 @@ export function zoomedAxes<X extends AxisOption, Y extends AxisOption>(
     const floor = axis.type === "log" && typeof axis.min === "number" ? axis.min : 0;
     const { min, max, interval } = linearZoom(...widen(lo, hi), floor);
     const ends = interval !== undefined;
-    return {
-      ...axis,
-      type: "value",
-      name,
-      min,
-      max,
-      interval,
-      axisLabel: { ...label, showMinLabel: ends, showMaxLabel: ends },
-    };
+    return [
+      {
+        ...axis,
+        type: "value",
+        name,
+        min,
+        max,
+        interval,
+        axisLabel: { ...label, showMinLabel: ends, showMaxLabel: ends },
+      },
+      [min, max],
+    ];
   };
-  return { x: zoom(axes.x, range.x, logX), y: zoom(axes.y, range.y, logY) };
+  const [x, xEnds] = zoom(axes.x, range.x, logX);
+  const [y, yEnds] = zoom(axes.y, range.y, logY);
+  return { x, y, window: { x: xEnds, y: yEnds } };
+}
+
+/** The values that a box zoom shows on each axis */
+export interface ZoomWindow {
+  x: [number, number];
+  y: [number, number];
+}
+
+/** True for a point, at its place on the chart, that a zoom shows */
+export function inWindow([x, y]: readonly [number, number], window: ZoomWindow): boolean {
+  return x >= window.x[0] && x <= window.x[1] && y >= window.y[0] && y <= window.y[1];
 }
 
 type Pixel = [number, number];
@@ -161,10 +183,15 @@ function boxOf(a: Pixel, b: Pixel) {
   };
 }
 
-type ScatterOption = EChartsOption | ((chart: echarts.ECharts) => EChartsOption);
+/** How a zoom draws a chart: an option made for a zoom can show more, such as more names */
+export interface ZoomView {
+  zoomed: boolean;
+}
 
-const resolve = (option: ScatterOption, chart: echarts.ECharts) =>
-  typeof option === "function" ? option(chart) : option;
+type ScatterOption = EChartsOption | ((chart: echarts.ECharts, view?: ZoomView) => EChartsOption);
+
+const resolve = (option: ScatterOption, chart: echarts.ECharts, view: ZoomView) =>
+  typeof option === "function" ? option(chart, view) : option;
 
 /**
  * Drag a box over a scatter to zoom each axis to the box: the chart draws
@@ -173,19 +200,21 @@ const resolve = (option: ScatterOption, chart: echarts.ECharts) =>
  * again with no zoom.
  */
 export function useBoxZoom(option: ScatterOption) {
-  // The option that the zoom is for. In a box, because an option can be a function.
-  const [zoomedFor, setZoomedFor] = useState<{ option: ScatterOption } | null>(null);
+  // The option that the zoom is for, and its window. In a box, because an option can be a function.
+  const [zoomedFor, setZoomedFor] = useState<{
+    option: ScatterOption;
+    window: ZoomWindow;
+  } | null>(null);
   const chartRef = useRef<echarts.ECharts | null>(null);
 
-  const zoomChart = useEffectEvent(
-    (chart: echarts.ECharts, range: { x: [number, number]; y: [number, number] }) => {
-      const base = resolve(option, chart);
-      if (Array.isArray(base.xAxis) || Array.isArray(base.yAxis)) return;
-      const axes = zoomedAxes({ x: base.xAxis ?? {}, y: base.yAxis ?? {} }, range);
-      chart.setOption({ ...base, xAxis: axes.x, yAxis: axes.y }, { notMerge: true });
-      setZoomedFor({ option });
-    },
-  );
+  const zoomChart = useEffectEvent((chart: echarts.ECharts, range: ZoomWindow) => {
+    const base = resolve(option, chart, { zoomed: true });
+    if (Array.isArray(base.xAxis) || Array.isArray(base.yAxis)) return;
+    const axes = zoomedAxes({ x: base.xAxis ?? {}, y: base.yAxis ?? {} }, range);
+    chart.setOption({ ...base, xAxis: axes.x, yAxis: axes.y }, { notMerge: true });
+    // The window is what the zoomed axes show, so a list of it holds the dots in the plot.
+    setZoomedFor({ option, window: axes.window });
+  });
 
   const attach = (chart: echarts.ECharts) => {
     chartRef.current = chart;
@@ -340,11 +369,14 @@ export function useBoxZoom(option: ScatterOption) {
 
   const reset = () => {
     const chart = chartRef.current;
-    if (chart && !chart.isDisposed()) chart.setOption(resolve(option, chart), { notMerge: true });
+    if (chart && !chart.isDisposed())
+      chart.setOption(resolve(option, chart, { zoomed: false }), { notMerge: true });
     setZoomedFor(null);
   };
 
-  return { attach, zoomed: zoomedFor?.option === option, reset };
+  const zoomed = zoomedFor?.option === option;
+  const zoomWindow = zoomed ? zoomedFor.window : null;
+  return { attach, zoomed, window: zoomWindow, reset };
 }
 
 /** A button over the top right of a zoomed scatter */
