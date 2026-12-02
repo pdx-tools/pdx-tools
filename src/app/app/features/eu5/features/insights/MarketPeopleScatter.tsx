@@ -55,6 +55,8 @@ function ringSeries(dot: MarketDot | null) {
   return {
     id: "ring",
     type: "scatter" as const,
+    // The ring jumps to the next market, and does not slide over others.
+    animation: false,
     z: 4,
     silent: true,
     symbolSize: (dot?.symbolSize ?? MARKED_DOT) + 6,
@@ -276,6 +278,7 @@ export function MarketPeopleScatter({
             handleClick(chart);
             chart.on("mouseover", handleMouseover);
             chart.on("mouseout", () => onHover(null));
+            chart.on("globalout", () => onHover(null));
             return zoom.attach(chart);
           }}
         />

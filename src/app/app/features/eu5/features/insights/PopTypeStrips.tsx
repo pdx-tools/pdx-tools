@@ -361,6 +361,7 @@ export function PopTypeStrips({
               handleClick(chart);
               chart.on("mouseover", handleMouseover);
               chart.on("mouseout", () => onHover(null));
+              chart.on("globalout", () => onHover(null));
             }}
           />
         </div>
