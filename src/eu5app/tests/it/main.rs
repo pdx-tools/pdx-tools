@@ -559,7 +559,6 @@ fn market_people_add_up(ws: &mut Eu5Workspace, localization: &Localization) -> s
 
     // A profile takes time, so a sample of the markets is enough.
     let presenter = ws.localized(localization).presenter();
-    let mut largest_tie = 0;
     for row in rows.iter().step_by(10) {
         let profile = presenter
             .market_profile_for(MarketId::new(row.market.market.key.value()))
@@ -586,8 +585,7 @@ fn market_people_add_up(ws: &mut Eu5Workspace, localization: &Localization) -> s
         check(row.ranks.market_value, &|r| r.market_value);
         check(row.ranks.value_per_million, &|r| r.value_per_million);
         for t in 0..8 {
-            let tied = check(row.ranks.type_shares[t], &|r| r.people.shares()[t]);
-            largest_tie = largest_tie.max(tied);
+            check(row.ranks.type_shares[t], &|r| r.people.shares()[t]);
         }
     }
 
@@ -613,7 +611,12 @@ fn market_people_add_up(ws: &mut Eu5Workspace, localization: &Localization) -> s
         "unowned_people": unowned,
         "markets_with_unowned": rows.iter().filter(|row| row.people.unowned > 0).count(),
         "markets_of_a_country": selected,
-        "largest_share_tie": largest_tie,
+        // Every row, so the largest tie is not missed between samples.
+        "largest_share_tie": rows
+            .iter()
+            .flat_map(|row| row.ranks.type_shares)
+            .map(|rank| rank.tied)
+            .max(),
     })
 }
 

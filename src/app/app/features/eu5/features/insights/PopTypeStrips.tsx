@@ -304,7 +304,8 @@ export function PopTypeStrips({
 
   const handleMouseover = useEffectEvent((params: echarts.ECElementEvent) => {
     const dot = dotAt(params.seriesIndex ?? -1, params.dataIndex);
-    if (dot) onHover(dot.row.market.market.key);
+    // A mark that is not a market, such as a median, leaves no market hovered.
+    onHover(dot ? dot.row.market.market.key : null);
   });
 
   const handleClick = useEu5EntityChartClick({

@@ -249,7 +249,8 @@ export function MarketPeopleScatter({
 
   const handleMouseover = useEffectEvent((params: echarts.ECElementEvent) => {
     const dot = params.seriesIndex === 1 ? dots[params.dataIndex] : undefined;
-    if (dot) onHover(dot.row.market.market.key);
+    // A mark that is not a market, such as a median, leaves no market hovered.
+    onHover(dot ? dot.row.market.market.key : null);
   });
 
   const handleClick = useEu5EntityChartClick({
