@@ -214,7 +214,7 @@ function MarketPopTypes({ profile }: { profile: MarketProfileData }) {
         tableOptions={{ enableSorting: false }}
       />
       <p className="mt-1.5 text-[12px] text-game-ink-500">
-        <Kbd>Shift</Kbd> click markets on the map to compare them.
+        In the Markets map mode, <Kbd>Shift</Kbd> click markets to compare them.
       </p>
     </section>
   );
