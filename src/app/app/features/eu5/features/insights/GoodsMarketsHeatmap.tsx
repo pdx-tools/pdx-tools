@@ -9,6 +9,12 @@ import type {
 import { formatExact } from "../../numberFormatting";
 import { escapeEChartsHtml } from "@/components/viz/EChart";
 import { chartInk, chartTooltip, divergingRamp } from "@/components/viz/echartsTheme";
+import { goodNameHtml } from "../../components/icons/eu5IconHtml";
+import {
+  GOODS_AXIS_MARGIN,
+  goodsAxisLabel,
+  useGoodsAtlas,
+} from "../../components/icons/goodsAxisLabel";
 import { useEu5EntityChartClick } from "./useEntityChartClick";
 
 const MARKETS_COLS = 20;
@@ -20,6 +26,7 @@ interface Props {
 }
 
 export function GoodsMarketsHeatmap({ goods, markets, cells }: Props) {
+  const atlas = useGoodsAtlas();
   const topGoods = useMemo(
     () => [...goods].sort((a, b) => a.good.name.localeCompare(b.good.name)),
     [goods],
@@ -72,7 +79,7 @@ export function GoodsMarketsHeatmap({ goods, markets, cells }: Props) {
 
   const option = useMemo((): EChartsOption => {
     return {
-      grid: { left: 120, right: 40, top: 20, bottom: 100 },
+      grid: { left: GOODS_AXIS_MARGIN, right: 40, top: 20, bottom: 100 },
       xAxis: {
         type: "category",
         data: marketLabels,
@@ -88,7 +95,10 @@ export function GoodsMarketsHeatmap({ goods, markets, cells }: Props) {
         type: "category",
         data: topGoods.map((g) => g.good.name),
         inverse: true,
-        axisLabel: { width: 110 },
+        axisLabel: goodsAxisLabel(
+          atlas,
+          topGoods.map((g) => g.good.key),
+        ),
         splitArea: { show: true },
       },
       visualMap: {
@@ -114,7 +124,7 @@ export function GoodsMarketsHeatmap({ goods, markets, cells }: Props) {
           const c = filteredCells[idx];
           if (!c) return "";
           return [
-            `<strong>${escapeEChartsHtml(c.good.name)}</strong>`,
+            goodNameHtml(c.good),
             `<em>${escapeEChartsHtml(c.market.market.name)}</em>`,
             `Supply: ${formatExact(c.supply)}`,
             `Demand: ${formatExact(c.demand)}`,
@@ -135,7 +145,7 @@ export function GoodsMarketsHeatmap({ goods, markets, cells }: Props) {
         },
       ],
     };
-  }, [marketLabels, topGoods, filteredCells, seriesData, maxAbs]);
+  }, [marketLabels, topGoods, filteredCells, seriesData, maxAbs, atlas]);
 
   const handleInit = useEu5EntityChartClick({
     kind: "market",

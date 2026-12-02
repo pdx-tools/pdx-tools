@@ -13,7 +13,6 @@ import type {
 import { formatInt } from "@/lib/format";
 import { formatExact, formatFixed, formatPercent, formatPercentTick } from "../../numberFormatting";
 import { Figure } from "../../components/Figure";
-import { escapeEChartsHtml } from "@/components/viz/EChart";
 import {
   chartTooltip,
   divergingPoles,
@@ -21,8 +20,13 @@ import {
   seriesColor,
   yAxisName,
 } from "@/components/viz/echartsTheme";
-import { Eu5Icon } from "../../components/icons/Eu5Icon";
-import { goodsIconHtml } from "../../components/icons/eu5IconHtml";
+import { GoodName } from "../../components/GoodName";
+import { goodNameHtml } from "../../components/icons/eu5IconHtml";
+import {
+  GOODS_AXIS_MARGIN,
+  goodsAxisLabel,
+  useGoodsAtlas,
+} from "../../components/icons/goodsAxisLabel";
 import {
   GOODS_CELL_SIZE_32,
   goodsAtlasData,
@@ -92,7 +96,7 @@ function RawMaterialScatter({ materials }: { materials: RgoMaterialSummary[] }) 
           const d = scatterData[params.dataIndex];
           if (!d) return "";
           return [
-            `<span style="display:inline-flex;align-items:center;gap:6px;vertical-align:middle">${goodsIconHtml(d.rawMaterial.key)}<strong>${escapeEChartsHtml(d.rawMaterial.name)}</strong></span>`,
+            goodNameHtml(d.rawMaterial),
             `Total RGO: ${formatExact(d.totalRgoLevel)}`,
             `Avg RGO: ${formatExact(d.avgRgoLevel)}`,
             `Median RGO: ${formatExact(d.medianRgoLevel)}`,
@@ -170,6 +174,7 @@ function RawMaterialScatter({ materials }: { materials: RgoMaterialSummary[] }) 
 }
 
 function RawMaterialProfileDeltaChart({ deltas }: { deltas: RgoMaterialProfileDelta[] }) {
+  const atlas = useGoodsAtlas();
   const data = useMemo(
     () =>
       deltas.map((d) => ({
@@ -192,7 +197,7 @@ function RawMaterialProfileDeltaChart({ deltas }: { deltas: RgoMaterialProfileDe
         })),
         dimensions: ["rawMaterialName", "posBar", "negBar"],
       },
-      grid: { left: 100, right: 24, top: 8, bottom: 48 },
+      grid: { left: GOODS_AXIS_MARGIN, right: 24, top: 8, bottom: 48 },
       legend: {
         bottom: 0,
         itemWidth: 10,
@@ -207,7 +212,10 @@ function RawMaterialProfileDeltaChart({ deltas }: { deltas: RgoMaterialProfileDe
       yAxis: {
         type: "category",
         inverse: true,
-        axisLabel: { width: 92 },
+        axisLabel: goodsAxisLabel(
+          atlas,
+          data.map((d) => d.rawMaterialKey),
+        ),
         axisTick: { show: false },
       },
       tooltip: {
@@ -221,7 +229,7 @@ function RawMaterialProfileDeltaChart({ deltas }: { deltas: RgoMaterialProfileDe
           const d = data[idx];
           if (!d) return "";
           return [
-            `<span style="display:inline-flex;align-items:center;gap:6px;vertical-align:middle">${goodsIconHtml(d.rawMaterial.key)}<strong>${escapeEChartsHtml(d.rawMaterial.name)}</strong></span>`,
+            goodNameHtml(d.rawMaterial),
             `Selection share: ${formatPercent(d.scopedShare)}`,
             `Global share: ${formatPercent(d.globalShare)}`,
             `Difference: ${formatPercent(d.shareDelta)}`,
@@ -247,7 +255,7 @@ function RawMaterialProfileDeltaChart({ deltas }: { deltas: RgoMaterialProfileDe
         },
       ],
     };
-  }, [data]);
+  }, [data, atlas]);
 
   const height = data.length * 22 + 52;
   return <EChart option={option} style={{ height: `${height}px`, width: "100%" }} />;
@@ -280,15 +288,7 @@ function RgoTopLocationsTable({ locations }: { locations: RgoTopLocation[] }) {
         id: "rawMaterial",
         sortFn: "text",
         meta: Eu5DataTable.meta({ headerLabel: "Raw Material" }),
-        cell: ({ row }) => {
-          const rm = row.original.rawMaterial;
-          return (
-            <span className="inline-flex items-center gap-1.5">
-              <Eu5Icon family="goods" id={rm.key} size="sm" />
-              <span>{rm.name}</span>
-            </span>
-          );
-        },
+        cell: ({ row }) => <GoodName good={row.original.rawMaterial} />,
       }),
       topLocColHelper.accessor("rgoLevel", {
         sortFn: "basic",
