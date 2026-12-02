@@ -278,7 +278,11 @@ export function MarketPeopleScatter({
             handleClick(chart);
             chart.on("mouseover", handleMouseover);
             chart.on("mouseout", () => onHover(null));
+            // A resize drops the hovered dot with no mouse out, so blank space and leaving clear.
             chart.on("globalout", () => onHover(null));
+            chart.getZr().on("mousemove", (event) => {
+              if (!event.target) onHover(null);
+            });
             return zoom.attach(chart);
           }}
         />

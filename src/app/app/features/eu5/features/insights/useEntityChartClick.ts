@@ -74,7 +74,11 @@ export function useEu5EntityChartClick(
     chart.on("click", handleClick);
     chart.on("mouseover", handleMouseover);
     chart.on("mouseout", handleMouseout);
-    // A resize drops the hovered element with no mouse out, so leaving the chart also clears.
+    // A resize drops the hovered element with no mouse out, so leaving the chart, or a
+    // move over its blank space, also clears.
     chart.on("globalout", handleMouseout);
+    chart.getZr().on("mousemove", (event) => {
+      if (!event.target) handleMouseout();
+    });
   };
 }

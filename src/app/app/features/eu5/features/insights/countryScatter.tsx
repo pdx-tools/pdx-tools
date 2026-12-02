@@ -343,10 +343,11 @@ export function labelPlace(
  * and no label covers a dot of the list.
  */
 export function placeLabels(
-  dots: readonly { rect: LabelRect; width?: number }[],
+  dots: readonly { rect: LabelRect; width?: number; clipped?: boolean }[],
   plot: LabelRect,
 ): (LabelRect | null)[] {
-  const placed = dots.map((d) => d.rect);
+  // A dot that the plot clips is not drawn, so it holds no space.
+  const placed = dots.filter((d) => !d.clipped).map((d) => d.rect);
   return dots.map((d) => {
     if (d.width === undefined) return null;
     const place = labelPlace(d.rect, d.width, placed, plot);
@@ -432,17 +433,18 @@ export function dotLabelLayout(
     const seats = seated.map(({ dot, index }) => {
       const pixel: unknown = chart.convertToPixel({ seriesIndex }, dot.value);
       const [px = NaN, py = NaN] = Array.isArray(pixel) ? (pixel as number[]) : [];
+      // The plot clips a dot by its point, before any offset of its marker.
+      const clipped = !contains(plot, { x: px, y: py, width: 0, height: 0 });
       // A marker drawn off its point, such as a corner wedge, keeps the labels off where it is drawn.
       const [dx, dy] = dot.offset ?? [0, 0];
       const x = px + dx;
       const y = py + dy;
       const half = dot.symbolSize / 2;
       const rect = { x: x - half, y: y - half, width: dot.symbolSize, height: dot.symbolSize };
-      // A dot out of the plot after a zoom has no label.
-      const shown = contains(plot, { x, y, width: 0, height: 0 });
       const center: [number, number] = [x, y];
-      const named = shown && (all || dot.labeled);
-      return { index, center, rect, width: named ? widthOf(index) : undefined };
+      // A dot out of the plot after a zoom has no label.
+      const named = !clipped && (all || dot.labeled);
+      return { index, center, rect, clipped, width: named ? widthOf(index) : undefined };
     });
     const places = placeLabels(seats, plot);
     return new Map(

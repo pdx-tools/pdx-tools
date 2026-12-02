@@ -237,6 +237,11 @@ describe("labelPlace", () => {
     expect(labelPlace(dot, 30, [{ x: 0, y: 0, width: 200, height: 200 }], plot)).toBeNull();
   });
 
+  it("lets a label cover a dot that the plot clips", () => {
+    const clipped = { rect: { ...dot, x: 66 }, clipped: true };
+    expect(placeLabels([{ rect: dot, width: 30 }, clipped], plot)[0]?.x).toBe(64);
+  });
+
   it("gives each label a place that covers no other label and no dot", () => {
     const dots = [
       { rect: dot, width: 30 },
