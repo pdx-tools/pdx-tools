@@ -51,7 +51,7 @@ import { useEu5EntityChartClick } from "./useEntityChartClick";
 import { logAxis, logDomain, logPosition } from "./countryScatter";
 import { logName, ResetZoom, SCATTER_GRID, useBoxZoom } from "./scatterZoom";
 import { useEu5SaveDate } from "../../store/eu5Store";
-import { EmptyNote, GameSegmented, SectionTitle, StatItem } from "../../components";
+import { EmptyNote, GameSegmented, GameTabs, SectionTitle, StatItem } from "../../components";
 import { usePanelNav } from "../profiles/PanelNavContext";
 import type { MarketsView } from "../profiles/PanelNavContext";
 import { MarketPeopleView } from "./MarketPeopleView";
@@ -186,40 +186,62 @@ function MarketsScopeHeader({ data }: { data?: MarketScopeSummary }) {
         value={<Figure value={data.avgMarketAccess} form="percent" />}
         label="market access"
       />
-      <ReadoutFigure value={<Figure value={data.population} form="count" />} label="people" />
       <ReadoutFigure value={<Figure value={data.marketCount} form="count" />} label="markets" />
     </InsightReadout>
   );
 }
 
+function MarketsPopulationHeader({ data }: { data?: MarketScopeSummary }) {
+  if (!data) return <InsightReadoutSkeleton />;
+
+  return (
+    <InsightReadout figure={<Figure value={data.population} form="count" />} unit="people">
+      <ReadoutFigure value={<Figure value={data.marketValue} />} label="market value" />
+      <ReadoutFigure value={<Figure value={data.marketCount} form="count" />} label="markets" />
+    </InsightReadout>
+  );
+}
+
+const TAB_CONTENT = "flex min-h-0 flex-1 basis-0 flex-col gap-4 overflow-y-auto px-4 py-4";
+
 export function MarketsInsight() {
   const insightQuery = useEu5SelectionTrigger((engine) => engine.queries.getMarketInsight());
   const { marketsView, setMarketsView } = usePanelNav();
   const data = insightQuery.data;
+  const state = insightQuery.error ? (
+    <Eu5InsightErrorState error={insightQuery.error} />
+  ) : insightQuery.loading && !data ? (
+    <Eu5InsightLoadingState />
+  ) : !data ? (
+    <Eu5InsightEmptyState title="No market data in the selected scope." />
+  ) : null;
 
+  // The tab row stays put while the tab's content scrolls under it, as in the profiles.
   return (
-    <div className="flex flex-col gap-4 p-4">
-      <MarketsScopeHeader data={data?.scope} />
-      <GameSegmented
+    <div className="flex h-full flex-col">
+      <GameTabs
         value={marketsView}
         onValueChange={(value) => setMarketsView(value as MarketsView)}
-        aria-label="Markets view"
-        className="self-start"
+        className="flex min-h-0 flex-1 flex-col"
       >
-        <GameSegmented.Item value="goods">Goods</GameSegmented.Item>
-        <GameSegmented.Item value="people">People</GameSegmented.Item>
-      </GameSegmented>
-      {insightQuery.error ? (
-        <Eu5InsightErrorState error={insightQuery.error} />
-      ) : insightQuery.loading && !data ? (
-        <Eu5InsightLoadingState />
-      ) : !data || (marketsView === "people" && data.scope.marketCount === 0) ? (
-        <Eu5InsightEmptyState title="No market data in the selected scope." />
-      ) : marketsView === "people" ? (
-        <MarketPeopleView data={data} />
-      ) : (
-        <MarketGoodsView data={data} />
-      )}
+        <GameTabs.List aria-label="Markets view" className="shrink-0 px-2">
+          <GameTabs.Trigger value="goods">Goods</GameTabs.Trigger>
+          <GameTabs.Trigger value="population">Population</GameTabs.Trigger>
+        </GameTabs.List>
+        <GameTabs.Content value="goods" className={TAB_CONTENT}>
+          <MarketsScopeHeader data={data?.scope} />
+          {state ?? (data && <MarketGoodsView data={data} />)}
+        </GameTabs.Content>
+        <GameTabs.Content value="population" className={TAB_CONTENT}>
+          <MarketsPopulationHeader data={data?.scope} />
+          {state ??
+            (data && data.scope.marketCount > 0 ? (
+              <MarketPeopleView data={data} />
+            ) : (
+              <Eu5InsightEmptyState title="No market data in the selected scope." />
+            ))}
+        </GameTabs.Content>
+      </GameTabs>
     </div>
   );
 }

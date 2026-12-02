@@ -57,7 +57,7 @@ export function entityProfileEntry(
 }
 
 /** The views of the Markets insight */
-export type MarketsView = "goods" | "people";
+export type MarketsView = "goods" | "population";
 
 interface PanelNavApi {
   stack: PanelNavEntry[];

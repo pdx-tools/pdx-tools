@@ -1,20 +1,8 @@
-import React, { useMemo } from "react";
-import { GameTabs, SectionTitle, Skeleton } from "../../../components";
-import { Kbd } from "@/components/game/Kbd";
-import {
-  formatCount,
-  formatExactCount,
-  formatExactShare,
-  formatFixed,
-  formatRank,
-  formatShare,
-} from "../../../numberFormatting";
+import { useMemo } from "react";
+import { GameTabs, Skeleton } from "../../../components";
+import { formatFixed } from "../../../numberFormatting";
 import { Figure } from "../../../components/Figure";
-import type {
-  MarketMemberCountry,
-  MarketProfile as MarketProfileData,
-  Rank,
-} from "@/wasm/wasm_eu5";
+import type { MarketMemberCountry, MarketProfile as MarketProfileData } from "@/wasm/wasm_eu5";
 import { MarketProductionLocations } from "../../insights/MarketProductionLocations";
 import { CountryLink } from "../EntityLink";
 import { MarketGoodsTabContent } from "./GoodsTab";
@@ -26,14 +14,8 @@ import { bucketLocations } from "../../insights/bucketLocations";
 import { StatPlate } from "../country/EconomyTab";
 import { Eu5DataTable, Eu5MapDataTable } from "../../../components";
 import { createColumnHelper } from "@/lib/tanstack-table";
-import { POP_TYPE_LABELS } from "../../insights/populationConstants";
-import {
-  notedUnownedShare,
-  POP_TYPE_INDEXES,
-  rankAmong,
-  typeShare,
-} from "../../insights/marketPeople";
-import type { PopTypeLabel } from "../../insights/marketPeople";
+import { notedUnownedShare } from "../../insights/marketPeople";
+import { MarketPopulationTab, Ranked } from "./PopulationTab";
 
 export function MarketProfile({ marketId }: { marketId: number }) {
   const profileTab = useProfileTab("market");
@@ -55,6 +37,7 @@ export function MarketProfile({ marketId }: { marketId: number }) {
       >
         <GameTabs.List className="shrink-0 px-2">
           <GameTabs.Trigger value="overview">Overview</GameTabs.Trigger>
+          <GameTabs.Trigger value="population">Population</GameTabs.Trigger>
           <GameTabs.Trigger value="locations">Locations</GameTabs.Trigger>
           <GameTabs.Trigger value="members">Members</GameTabs.Trigger>
         </GameTabs.List>
@@ -63,8 +46,13 @@ export function MarketProfile({ marketId }: { marketId: number }) {
           className="min-h-0 flex-1 basis-0 overflow-y-auto px-4 py-4"
         >
           <MarketHeaderStats profile={profile} />
-          <MarketPopTypes profile={profile} />
           {activeTab === "overview" && <MarketGoodsTabContent marketId={marketId} />}
+        </GameTabs.Content>
+        <GameTabs.Content
+          value="population"
+          className="min-h-0 flex-1 basis-0 overflow-y-auto px-4 py-4"
+        >
+          <MarketPopulationTab profile={profile} />
         </GameTabs.Content>
         <GameTabs.Content
           value="locations"
@@ -86,23 +74,11 @@ export function MarketProfile({ marketId }: { marketId: number }) {
   );
 }
 
-/** A figure with its rank among all markets after it */
-function Ranked({ figure, rank, cohort }: { figure: React.ReactNode; rank: Rank; cohort: number }) {
-  return (
-    <>
-      {figure}
-      <span className="font-game-num text-[12px] font-normal text-game-ink-500">
-        {rankAmong(rank, cohort)}
-      </span>
-    </>
-  );
-}
-
 function MarketHeaderStats({ profile }: { profile: MarketProfileData }) {
   const unowned = notedUnownedShare(profile.people);
   const { ranks, cohort } = profile;
   return (
-    <div className="mb-4 grid grid-cols-2 overflow-hidden rounded-panel border border-game-line-strong [&>*:nth-child(2n)]:border-r-0 [&>*:nth-child(n+3)]:border-t [&>*:nth-child(n+3)]:border-game-line">
+    <div className="mb-4 grid grid-cols-3 overflow-hidden rounded-panel border border-game-line-strong">
       <StatPlate
         label="Market Value"
         value={
@@ -117,14 +93,24 @@ function MarketHeaderStats({ profile }: { profile: MarketProfileData }) {
         label="Owner Country"
         value={
           profile.ownerCountry ? (
-            <CountryLink country={profile.ownerCountry} size="md" backLabel={profile.header.name} />
+            // A long name is cut to fit the plate, so hover shows it whole.
+            <span
+              title={profile.ownerCountry.country.name}
+              className="inline-flex max-w-full min-w-0"
+            >
+              <CountryLink
+                country={profile.ownerCountry}
+                size="md"
+                backLabel={profile.header.name}
+              />
+            </span>
           ) : (
             "—"
           )
         }
       />
       <StatPlate
-        label="People"
+        label="Population"
         value={
           <Ranked
             figure={<Figure value={profile.people.total} form="count" />}
@@ -140,84 +126,7 @@ function MarketHeaderStats({ profile }: { profile: MarketProfileData }) {
           )
         }
       />
-      <StatPlate
-        label="Value per 1M people"
-        wrap
-        value={
-          <Ranked
-            figure={<Figure value={profile.valuePerMillion} form="perMillion" />}
-            rank={ranks.valuePerMillion}
-            cohort={cohort}
-          />
-        }
-      />
     </div>
-  );
-}
-
-type PopTypeRow = { type: PopTypeLabel; people: number; share: number; shareRank: Rank };
-
-const popTypeColumnHelper = createColumnHelper<PopTypeRow>();
-
-function popTypeColumns(cohort: number) {
-  return [
-    popTypeColumnHelper.accessor("type", {
-      meta: Eu5DataTable.meta({ headerLabel: "Type" }),
-    }),
-    popTypeColumnHelper.accessor("people", {
-      meta: Eu5DataTable.meta({ headerLabel: "People", variant: "num", exact: formatExactCount }),
-      cell: (info) => (
-        <Eu5DataTable.NumericCell>{formatCount(info.getValue())}</Eu5DataTable.NumericCell>
-      ),
-    }),
-    popTypeColumnHelper.accessor("share", {
-      meta: Eu5DataTable.meta({ headerLabel: "Share", variant: "num", exact: formatExactShare }),
-      cell: (info) => (
-        <Eu5DataTable.NumericCell>{formatShare(info.getValue())}</Eu5DataTable.NumericCell>
-      ),
-    }),
-    popTypeColumnHelper.accessor("shareRank", {
-      meta: Eu5DataTable.meta({
-        headerLabel: `Share rank of ${formatCount(cohort)}`,
-        variant: "num",
-      }),
-      cell: (info) => (
-        <Eu5DataTable.NumericCell className="text-game-ink-500">
-          {formatRank(info.getValue().rank, info.getValue().tied)}
-        </Eu5DataTable.NumericCell>
-      ),
-    }),
-  ];
-}
-
-/** The market's people by pop type, in the game's order. A type with no people has no row. */
-function MarketPopTypes({ profile }: { profile: MarketProfileData }) {
-  const rows = useMemo(
-    () =>
-      POP_TYPE_INDEXES.filter((i) => profile.people.byType[i] > 0).map((i): PopTypeRow => ({
-        type: POP_TYPE_LABELS[i],
-        people: profile.people.byType[i],
-        share: typeShare(profile.people, i),
-        shareRank: profile.ranks.typeShares[i]!,
-      })),
-    [profile.people, profile.ranks],
-  );
-  const columns = useMemo(() => popTypeColumns(profile.cohort), [profile.cohort]);
-  if (rows.length === 0) return null;
-
-  return (
-    <section className="mb-4">
-      <SectionTitle>Pop types</SectionTitle>
-      <Eu5DataTable
-        className="w-full"
-        columns={columns}
-        data={rows}
-        tableOptions={{ enableSorting: false }}
-      />
-      <p className="mt-1.5 text-[12px] text-game-ink-500">
-        In the Markets map mode, <Kbd>Shift</Kbd> click markets, then choose People to compare them.
-      </p>
-    </section>
   );
 }
 

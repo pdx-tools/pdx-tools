@@ -9,7 +9,7 @@ import { MarketPeopleCompare } from "./MarketPeopleCompare";
 import { PopTypeStrips } from "./PopTypeStrips";
 import { MarketPeopleScatter } from "./MarketPeopleScatter";
 
-/** The People view of the Markets insight: every market's people against the scope's */
+/** The Population tab of the Markets insight: every market's people against the scope's */
 export function MarketPeopleView({ data }: { data: MarketInsightData }) {
   const all = data.people;
   const mode = useMemo(() => selectionMode(all, data.scope.isEmpty), [all, data.scope.isEmpty]);
