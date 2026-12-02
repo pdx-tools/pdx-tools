@@ -57,7 +57,7 @@ function MarketHead({
           </span>
         </Tooltip.Trigger>
         <Tooltip.Content side="top" className="text-xs">
-          {market.market.name}
+          {name}
         </Tooltip.Content>
       </Tooltip>
     </th>

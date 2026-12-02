@@ -68,7 +68,7 @@ function ringSeries(dot: MarketDot | null) {
 function tooltip(row: MarketPeopleRow, marketCount: number): string {
   const unowned = notedUnownedShare(row.people);
   return [
-    `<strong>${escapeEChartsHtml(row.market.market.name)}</strong>`,
+    `<strong>${escapeEChartsHtml(shortMarketName(row.market.market.name))}</strong>`,
     `Market value: ${formatExact(row.marketValue)}`,
     `People: ${formatFixed(row.people.total, 0)}`,
     `Value per 1M people: ${formatExactPerMillion(row.valuePerMillion) ?? formatPerMillion(row.valuePerMillion)} (${rankAmong(row.ranks.valuePerMillion, marketCount)})`,

@@ -52,7 +52,7 @@ interface StripDot {
 
 function dotTooltip({ row, type, share }: StripDot, marketCount: number): string {
   return [
-    `<strong>${escapeEChartsHtml(row.market.market.name)}</strong>`,
+    `<strong>${escapeEChartsHtml(shortMarketName(row.market.market.name))}</strong>`,
     `${POP_TYPE_LABELS[type]}: ${formatShare(share)} (${formatCount(row.people.byType[type])})`,
     `Rank: ${rankAmong(row.ranks.typeShares[type]!, marketCount)}`,
     `People: ${formatCount(row.people.total)}`,
