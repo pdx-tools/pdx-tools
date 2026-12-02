@@ -44,6 +44,8 @@ const MARKED_DOT = 9;
 const SPREAD = 0.6;
 /** A dot of six or more selected markets, all in one color */
 const SELECTED_DOT = 7;
+/** Half the height of the tick at a strip's end, as a share of the row */
+const END_TICK = 4 / ROW_HEIGHT;
 
 /** A dot of a market on one strip */
 interface StripDot {
@@ -201,8 +203,8 @@ export function PopTypeStrips({
           selected.map((d) => place(d.share)),
           (selectedDot / plotWidth) * scale.end,
           selectedDot / ROW_HEIGHT,
-          // The dot's rim takes half a px more.
-          (ROW_HEIGHT - selectedDot - 1) / 2 / ROW_HEIGHT,
+          // The dot's rim takes half a px more, and a px stays clear of the next row.
+          (ROW_HEIGHT - selectedDot - 3) / 2 / ROW_HEIGHT,
         );
         const dots = (
           list: StripDot[],
@@ -243,13 +245,19 @@ export function PopTypeStrips({
             itemStyle: { color: chartInk.secondary },
             // A median past the end sits on it; its tooltip has the value.
             data: [[Math.min(medians.shares[type], scale.end), 0.5]],
-            // The row's track, from 0 to its end.
+            // The row's track, from 0 to its end, which has a short tick like an axis end.
             markLine: {
               silent: true,
               symbol: "none",
               label: { show: false },
               lineStyle: { color: TRACK, width: 1, type: "solid" },
-              data: [[{ coord: [0, 0.5] }, { coord: [scale.end, 0.5] }]],
+              data: [
+                [{ coord: [0, 0.5] }, { coord: [scale.end, 0.5] }],
+                [
+                  { coord: [scale.end, 0.5 - END_TICK], lineStyle: { color: chartInk.muted } },
+                  { coord: [scale.end, 0.5 + END_TICK] },
+                ],
+              ],
             },
           },
           dots(
@@ -376,7 +384,7 @@ export function PopTypeStrips({
           {strips.map(({ type, scale }) => (
             <div
               key={type}
-              className="flex items-center justify-end font-game-num text-[12px] text-game-ink-500 tabular-nums"
+              className="flex items-center justify-end font-game-ui text-[12px] text-game-ink-500"
               style={{ height: ROW_HEIGHT }}
             >
               {endLabel(scale)}
@@ -384,6 +392,9 @@ export function PopTypeStrips({
           ))}
         </div>
       </div>
+      <p className="-mt-1 text-[12px] text-game-ink-500">
+        Tick: median of all {formatCount(rows.length)} markets.
+      </p>
     </div>
   );
 }

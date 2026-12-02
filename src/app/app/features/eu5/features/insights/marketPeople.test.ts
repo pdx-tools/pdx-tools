@@ -141,6 +141,29 @@ describe("stackOffsets", () => {
   it("leaves dots apart on the midline", () => {
     expect(stackOffsets([0.3, 0.1, 0.6], 0.02, 0.3, 0.4)).toEqual([0, 0, 0]);
   });
+
+  it("packs a dense run into the nearest free slots, above and below in turn", () => {
+    // Each dot meets only the one before it, so the run needs one slot each side.
+    const xs = [0, 0.01, 0.02, 0.03, 0.04, 0.05, 0.06];
+    expect(stackOffsets(xs, 0.015, 0.3, 0.4)).toEqual([0, -0.3, 0, 0.3, 0, -0.3, 0]);
+  });
+
+  it("gives dots that meet each other different slots", () => {
+    const xs = [0, 0.004, 0.008, 0.012, 0.016, 0.02, 0.03, 0.035];
+    const gap = 0.01;
+    const offsets = stackOffsets(xs, gap, 0.3, 0.4);
+    for (let a = 0; a < xs.length; a++) {
+      for (let b = a + 1; b < xs.length; b++) {
+        if (Math.abs(xs[a]! - xs[b]!) < gap) expect(offsets[a]).not.toBe(offsets[b]);
+      }
+    }
+  });
+
+  it("keeps every dot of a tall stack inside the band", () => {
+    const offsets = stackOffsets(Array<number>(40).fill(0), 0.02, 0.3, 0.33);
+    expect(Math.max(...offsets.map(Math.abs))).toBeLessThanOrEqual(0.33 + 1e-12);
+    expect(new Set(offsets).size).toBe(40);
+  });
 });
 
 describe("stripSpread", () => {

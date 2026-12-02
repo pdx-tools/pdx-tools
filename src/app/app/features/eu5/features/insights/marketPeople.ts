@@ -197,26 +197,48 @@ export function stripSpread(marketKey: number, type: PopTypeIndex): number {
 }
 
 /**
- * Offsets from the midline that stack dots closer than `gap` up and down, in
- * turn, `step` apart. No offset goes past `limit`, so dots stay in the band: a
- * stack too tall for it packs closer, and each dot keeps its own place.
+ * Offsets from the midline for dots closer than `gap`. Each dot takes the
+ * nearest free slot, `step` apart, above and below in turn, so a dense run
+ * stays even about the midline. No offset goes past `limit`, so dots stay in
+ * the band: a run too tall for it packs closer, and each dot keeps its slot.
  */
 export function stackOffsets(xs: readonly number[], gap: number, step: number, limit: number) {
-  const order = xs.map((x, i) => ({ x, i })).sort((a, b) => a.x - b.x);
+  const order = xs.map((x, i) => ({ x, i })).sort((a, b) => a.x - b.x || a.i - b.i);
   const offsets = xs.map(() => 0);
   let start = 0;
   for (let k = 1; k <= order.length; k++) {
     if (k < order.length && order[k]!.x - order[k - 1]!.x < gap) continue;
-    const stack = order.slice(start, k);
-    // The farthest dot of the stack sits this many steps from the midline.
-    const reach = Math.ceil((stack.length - 1) / 2);
+    const run = order.slice(start, k);
+    const slots = freeSlots(
+      run.map((d) => d.x),
+      gap,
+    );
+    const reach = Math.max(...slots.map(Math.abs));
     const fit = reach > 0 ? Math.min(step, limit / reach) : step;
-    stack.forEach(({ i }, n) => {
-      offsets[i] = Math.ceil(n / 2) * (n % 2 ? -1 : 1) * fit;
+    run.forEach(({ i }, n) => {
+      offsets[i] = slots[n]! * fit;
     });
     start = k;
   }
   return offsets;
+}
+
+/** For dots in order of `xs`, the nearest slot from the midline that no dot within `gap` holds */
+function freeSlots(xs: readonly number[], gap: number): number[] {
+  const slots: number[] = [];
+  // The side a dot tries first, which turns after each dot off the midline.
+  let side = -1;
+  xs.forEach((x, n) => {
+    const taken = new Set<number>();
+    for (let m = n - 1; m >= 0 && x - xs[m]! < gap; m--) taken.add(slots[m]!);
+    let slot = 0;
+    for (let level = 1; taken.has(slot); level++) {
+      slot = taken.has(side * level) ? -side * level : side * level;
+    }
+    if (slot !== 0) side = -Math.sign(slot);
+    slots.push(slot);
+  });
+  return slots;
 }
 
 /** The shares that a hovered market shows on the strips: each pop type it has people of */

@@ -39,7 +39,7 @@ function OwnerCell({ owner }: { owner: MarketPeopleRow["owner"] }) {
           tabIndex={0}
           aria-label={`Owner: ${owner.country.name}`}
           className={cx(
-            "inline-flex items-center gap-1.5 rounded-[1px] align-middle leading-none",
+            "inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-[1px] align-middle leading-none",
             focusRing,
           )}
         >
@@ -49,8 +49,8 @@ function OwnerCell({ owner }: { owner: MarketPeopleRow["owner"] }) {
             size="sm"
             className="shrink-0 rounded-[1px] border border-game-rim"
           />
-          <span className="font-game-num text-[12px] tracking-[0.06em] text-game-ink-300">
-            {owner.tag}
+          <span className="max-w-32 truncate text-[12px] text-game-ink-300">
+            {owner.country.name}
           </span>
         </span>
       </Tooltip.Trigger>
@@ -178,8 +178,8 @@ export function MarketPeopleTable({
         (row) => row.ranks.typeShares[popType]!,
         { exact: formatExactShare },
       ),
-      // Sorted by tag, each owner's markets sit together, and a market with no owner goes last.
-      columnHelper.accessor((row) => row.owner?.tag, {
+      // Sorted by name, each owner's markets sit together, and a market with no owner goes last.
+      columnHelper.accessor((row) => row.owner?.country.name, {
         id: "owner",
         sortFn: "text",
         sortUndefined: "last",

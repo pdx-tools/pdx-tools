@@ -66,8 +66,8 @@ export function MarketPopulationTab({ profile }: { profile: MarketProfile }) {
       </div>
       <MarketPopTypes profile={profile} />
       <p className="mt-1.5 text-[12px] text-game-ink-500">
-        In the Markets map mode, <Kbd>Shift</Kbd> click markets, then choose the Population tab to
-        compare them.
+        In the Markets map mode, <Kbd>Shift</Kbd> click markets to compare them on its Population
+        tab.
       </p>
     </>
   );
