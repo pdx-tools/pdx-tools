@@ -9,6 +9,7 @@ import {
   createPaginatedRowModel,
   createSortedRowModel,
   constructFilterFn,
+  constructSortFn,
   createColumnHelper as createTanstackColumnHelper,
   createFacetedMinMaxValues,
   createFacetedRowModel,
@@ -63,6 +64,19 @@ export const filterFn_checklist = constructFilterFn({
   autoRemove: (val?: ChecklistFilter) => !val || (val.mode === "except" && val.values.length === 0),
 });
 
+const nameCollator = new Intl.Collator(undefined, { sensitivity: "base" });
+
+/** Orders names as a reader would, so Ā, Đ and Ō sort with A, D and O */
+export function compareNames(a: string, b: string): number {
+  return nameCollator.compare(a, b);
+}
+
+/** Sorts a column of names in the reader's order. */
+export const sortFn_name = constructSortFn({
+  resolveDataValue: (dataValue) => String(dataValue),
+  sort: (a, b) => compareNames(a, b),
+});
+
 export const appTableFeatures = createTableFeatures({
   columnFilteringFeature,
   columnFacetingFeature,
@@ -90,6 +104,7 @@ export const appTableFeatures = createTableFeatures({
     alphanumeric: sortFn_alphanumeric,
     basic: sortFn_basic,
     datetime: sortFn_datetime,
+    name: sortFn_name,
     text: sortFn_text,
   },
 });

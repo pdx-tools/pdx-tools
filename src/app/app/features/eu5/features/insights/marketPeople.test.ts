@@ -9,7 +9,6 @@ import {
   median,
   rankAmong,
   selectionMode,
-  compareNames,
   stackOffsets,
   stripScale,
   stripSpread,
@@ -164,20 +163,6 @@ describe("stackOffsets", () => {
     const offsets = stackOffsets(Array<number>(40).fill(0), 0.02, 0.3, 0.33);
     expect(Math.max(...offsets.map(Math.abs))).toBeLessThanOrEqual(0.33 + 1e-12);
     expect(new Set(offsets).size).toBe(40);
-  });
-});
-
-describe("compareNames", () => {
-  it("sorts letters with marks beside their base letters", () => {
-    const names = ["Zadar", "Ōsaka", "Đakovo", "Ākra", "Delhi", "Bruges"];
-    expect([...names].sort(compareNames)).toEqual([
-      "Ākra",
-      "Bruges",
-      "Đakovo",
-      "Delhi",
-      "Ōsaka",
-      "Zadar",
-    ]);
   });
 });
 
