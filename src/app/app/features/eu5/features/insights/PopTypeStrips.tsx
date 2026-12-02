@@ -361,6 +361,8 @@ export function PopTypeStrips({
               chartRef.current = chart;
               handleClick(chart);
               chart.on("mouseover", handleMouseover);
+              // A redraw can swap the dot under the pointer with no mouse over.
+              chart.on("mousemove", handleMouseover);
               chart.on("mouseout", () => onHover(null));
               // A resize drops the hovered dot with no mouse out, so blank space and leaving clear.
               chart.on("globalout", () => onHover(null));

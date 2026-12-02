@@ -73,6 +73,8 @@ export function useEu5EntityChartClick(
   return (chart: echarts.ECharts) => {
     chart.on("click", handleClick);
     chart.on("mouseover", handleMouseover);
+    // A redraw can swap the dot under the pointer with no mouse over.
+    chart.on("mousemove", handleMouseover);
     chart.on("mouseout", handleMouseout);
     // A resize drops the hovered element with no mouse out, so leaving the chart, or a
     // move over its blank space, also clears.
