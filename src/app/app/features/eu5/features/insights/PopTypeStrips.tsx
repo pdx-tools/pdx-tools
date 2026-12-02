@@ -69,8 +69,8 @@ function endLabel(scale: StripScale): string {
 
 /**
  * Every market on each pop type's own strip, at its share of the market's
- * people. Selected markets stand out from the grey field, and a short upright
- * mark is the median of all markets.
+ * people. Selected markets stand out from the grey field. A tall upright tick
+ * is the median of all markets, and a short muted tick is the strip's end.
  */
 export function PopTypeStrips({
   rows,
@@ -239,14 +239,18 @@ export function PopTypeStrips({
             type: "scatter",
             xAxisIndex: i,
             yAxisIndex: i,
-            z: 2,
+            // Over the selected dots and under the hover ring, with a dark edge to stand clear.
+            z: 3,
             symbol: "rect",
-            symbolSize: [2, 16],
-            itemStyle: { color: chartInk.secondary },
+            // A 1px edge is drawn half inside, so the light core stays 2 by 16 px.
+            symbolSize: [3, 17],
+            itemStyle: { color: chartInk.secondary, borderColor: chartInk.surface, borderWidth: 1 },
             // A median past the end sits on it; its tooltip has the value.
             data: [[Math.min(medians.shares[type], scale.end), 0.5]],
             // The row's track, from 0 to its end, which has a short tick like an axis end.
             markLine: {
+              // Under the dots, which sit on the track.
+              z: 0,
               silent: true,
               symbol: "none",
               label: { show: false },
@@ -265,7 +269,7 @@ export function PopTypeStrips({
             (_, n) => 0.5 + (offsets[n] ?? 0),
             (d) => ({ ...dotRim, color: few ? d.row.market.colorHex : selectionColor }),
             selectedDot,
-            3,
+            2,
           ),
         ];
       });
@@ -393,7 +397,7 @@ export function PopTypeStrips({
         </div>
       </div>
       <p className="-mt-1 text-[12px] text-game-ink-500">
-        Tick: median of all {formatCount(rows.length)} markets.
+        Tall tick: median of all {formatCount(rows.length)} markets.
       </p>
     </div>
   );

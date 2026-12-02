@@ -189,6 +189,13 @@ export function zeroCount(rows: readonly MarketPeopleRow[], type: PopTypeIndex):
   return rows.length > 0 && none / rows.length >= ZERO_COUNT_SHARE ? none : null;
 }
 
+const nameCollator = new Intl.Collator(undefined, { sensitivity: "base" });
+
+/** Orders names as a reader would, so Ā, Đ and Ō sort with A, D and O */
+export function compareNames(a: string, b: string): number {
+  return nameCollator.compare(a, b);
+}
+
 /** A stable place from 0 to 1 for a market on a pop type's strip, so dots do not move */
 export function stripSpread(marketKey: number, type: PopTypeIndex): number {
   let hash = (Math.imul(marketKey + 1, 0x9e3779b1) ^ Math.imul(type + 1, 0x85ebca6b)) >>> 0;

@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import type { MarketPeopleRow, Rank } from "@/wasm/wasm_eu5";
 import { createColumnHelper } from "@/lib/tanstack-table";
+import type { AppSortFn } from "@/lib/tanstack-table";
 import { Tooltip } from "@/components/Tooltip";
 import { cx } from "class-variance-authority";
 import { focusRing } from "@/components/game/focusRing";
@@ -21,7 +22,7 @@ import type { MarketHoverSetter } from "./marketHover";
 import { Figure } from "../../components/Figure";
 import { EntityName } from "../../components/EntityName";
 import { POP_TYPE_LABELS } from "./populationConstants";
-import { POP_TYPE_INDEXES, shortMarketName, typeShare } from "./marketPeople";
+import { compareNames, POP_TYPE_INDEXES, shortMarketName, typeShare } from "./marketPeople";
 import type { MarketColumnMedians, PopTypeIndex } from "./marketPeople";
 
 const BACK_LABEL = "Markets";
@@ -29,6 +30,9 @@ const BACK_LABEL = "Markets";
 type ListRow = MarketPeopleRow & { share: number };
 
 const columnHelper = createColumnHelper<ListRow>();
+
+const byName: AppSortFn<ListRow> = (a, b, id) =>
+  compareNames(a.getValue(id) as string, b.getValue(id) as string);
 
 function OwnerCell({ owner }: { owner: MarketPeopleRow["owner"] }) {
   if (!owner) return null;
@@ -136,7 +140,7 @@ export function MarketPeopleTable({
       // The column says Market, so each name leaves it out, and sorts as it reads.
       columnHelper.accessor((row) => shortMarketName(row.market.market.name), {
         id: "market",
-        sortFn: "text",
+        sortFn: byName,
         meta: Eu5DataTable.meta({ headerLabel: "Market", variant: "pin" }),
         cell: (info) => (
           <MarketLink market={info.row.original.market} backLabel={BACK_LABEL}>
@@ -181,7 +185,7 @@ export function MarketPeopleTable({
       // Sorted by name, each owner's markets sit together, and a market with no owner goes last.
       columnHelper.accessor((row) => row.owner?.country.name, {
         id: "owner",
-        sortFn: "text",
+        sortFn: byName,
         sortUndefined: "last",
         meta: Eu5DataTable.meta({ headerLabel: "Owner" }),
         cell: ({ row }) => <OwnerCell owner={row.original.owner} />,
