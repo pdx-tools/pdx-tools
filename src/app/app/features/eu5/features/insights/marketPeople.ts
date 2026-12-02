@@ -5,17 +5,18 @@ import { roundEnd } from "./countryScatter";
 
 export type PopTypeLabel = (typeof POP_TYPE_LABELS)[number];
 
+/** The places of the pop types in the save's type counts, in the game's order */
+export const POP_TYPE_INDEXES = [0, 1, 2, 3, 4, 5, 6, 7] as const;
+
 /** The place of a pop type in the save's type counts */
-export type PopTypeIndex = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
+export type PopTypeIndex = (typeof POP_TYPE_INDEXES)[number];
 
-export const POP_TYPE_INDEXES = POP_TYPE_LABELS.map((_, i) => i as PopTypeIndex);
-
-/** A value for each pop type */
-export type ByPopType<T> = Readonly<Record<PopTypeIndex, T>>;
+/** A value for each pop type, in the game's order */
+export type ByPopType<T> = readonly [T, T, T, T, T, T, T, T];
 
 /** A value for each pop type, from a function of its index */
 export function byPopType<T>(value: (type: PopTypeIndex) => T): ByPopType<T> {
-  return [0, 1, 2, 3, 4, 5, 6, 7].map((i) => value(i as PopTypeIndex)) as unknown as ByPopType<T>;
+  return [value(0), value(1), value(2), value(3), value(4), value(5), value(6), value(7)];
 }
 
 /** A pop type's share of a market's people */

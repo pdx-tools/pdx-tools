@@ -142,6 +142,7 @@ function MarketHeaderStats({ profile }: { profile: MarketProfileData }) {
       />
       <StatPlate
         label="Value per 1M people"
+        wrap
         value={
           <Ranked
             figure={<Figure value={profile.valuePerMillion} form="perMillion" />}

@@ -152,8 +152,8 @@ export function inWindow([x, y]: readonly [number, number], window: ZoomWindow):
   return x >= window.x[0] && x <= window.x[1] && y >= window.y[0] && y <= window.y[1];
 }
 
-/** A box edge this close in px to the plot's edge reaches it */
-const EDGE_SNAP = 4;
+/** A box edge this close in px to the plot's edge reaches it: the size of a floor marker */
+const EDGE_SNAP = 10;
 
 /**
  * The window of a box. A side drawn at the plot's edge goes to the axis's end,
