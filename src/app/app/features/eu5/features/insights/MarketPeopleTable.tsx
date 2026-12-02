@@ -242,6 +242,7 @@ export function MarketPeopleTable({
         columns={columns}
         data={data}
         onRowHoverChange={(row) => onHover(row?.market.market.key ?? null)}
+        tableOptions={{ getRowId: (row) => String(row.market.market.key) }}
         initialSorting={[{ id: "people", desc: true }]}
         summary={summary}
         pagination
