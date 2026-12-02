@@ -121,6 +121,16 @@ describe("zoomedAxes", () => {
   });
 });
 
+describe("zoomedAxes window", () => {
+  it("is the ends that each zoomed axis shows, a log floor included", () => {
+    const floored = { type: "log", min: 10 };
+    const value = { type: "value" };
+    const axes = zoomedAxes({ x: floored, y: value }, { x: [10.1, 190], y: [3, 37] });
+    expect(axes.x).toMatchObject({ min: 10, max: 200 });
+    expect(axes.window).toEqual({ x: [10, 200], y: [3, 40] });
+  });
+});
+
 describe("inWindow", () => {
   const window: ZoomWindow = { x: [1e6, 4e7], y: [1000, 40000] };
 

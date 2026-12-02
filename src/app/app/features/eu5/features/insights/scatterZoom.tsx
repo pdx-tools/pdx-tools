@@ -82,7 +82,6 @@ interface AxisOption {
   type?: string;
   name?: string;
   min?: unknown;
-  max?: unknown;
   axisLabel?: object;
 }
 
@@ -95,7 +94,7 @@ interface AxisOption {
 export function zoomedAxes<X extends AxisOption, Y extends AxisOption>(
   axes: { x: X; y: Y },
   range: { x: [number, number]; y: [number, number] },
-): { x: X; y: Y } {
+): { x: X; y: Y; window: ZoomWindow } {
   // Tick text has three digits, so a linear zoom spans at least 5% of its values.
   const widen = (lo: number, hi: number): [number, number] => {
     const extra = Math.max(0, 0.05 * Math.max(Math.abs(lo), Math.abs(hi)) - (hi - lo)) / 2;
@@ -114,13 +113,19 @@ export function zoomedAxes<X extends AxisOption, Y extends AxisOption>(
   let logY = staysLog(axes.y, range.y);
   if (axes.x.type === "log" && axes.y.type === "log") logX = logY = logX || logY;
 
-  const zoom = <A extends AxisOption>(axis: A, [lo, hi]: [number, number], log: boolean): A => {
+  // Each zoomed axis, with the ends that it shows.
+  const zoom = <A extends AxisOption>(
+    axis: A,
+    [lo, hi]: [number, number],
+    log: boolean,
+  ): [A, [number, number]] => {
     const label = { ...axis.axisLabel, showMinLabel: true, showMaxLabel: true };
     if (log) {
       // The floor holds the values at 0 or under, so the zoom does not go under it.
       const floor = typeof axis.min === "number" ? axis.min : 0;
       const ends = logZoom(Math.max(lo, floor), hi);
-      return { ...axis, min: Math.max(ends.min, floor), max: ends.max, axisLabel: label };
+      const min = Math.max(ends.min, floor);
+      return [{ ...axis, min, max: ends.max, axisLabel: label }, [min, ends.max]];
     }
     const name = axis.name?.endsWith(LOG_SUFFIX)
       ? axis.name.slice(0, -LOG_SUFFIX.length)
@@ -129,17 +134,22 @@ export function zoomedAxes<X extends AxisOption, Y extends AxisOption>(
     const floor = axis.type === "log" && typeof axis.min === "number" ? axis.min : 0;
     const { min, max, interval } = linearZoom(...widen(lo, hi), floor);
     const ends = interval !== undefined;
-    return {
-      ...axis,
-      type: "value",
-      name,
-      min,
-      max,
-      interval,
-      axisLabel: { ...label, showMinLabel: ends, showMaxLabel: ends },
-    };
+    return [
+      {
+        ...axis,
+        type: "value",
+        name,
+        min,
+        max,
+        interval,
+        axisLabel: { ...label, showMinLabel: ends, showMaxLabel: ends },
+      },
+      [min, max],
+    ];
   };
-  return { x: zoom(axes.x, range.x, logX), y: zoom(axes.y, range.y, logY) };
+  const [x, xEnds] = zoom(axes.x, range.x, logX);
+  const [y, yEnds] = zoom(axes.y, range.y, logY);
+  return { x, y, window: { x: xEnds, y: yEnds } };
 }
 
 /** The values that a box zoom shows on each axis */
@@ -203,8 +213,7 @@ export function useBoxZoom(option: ScatterOption) {
     const axes = zoomedAxes({ x: base.xAxis ?? {}, y: base.yAxis ?? {} }, range);
     chart.setOption({ ...base, xAxis: axes.x, yAxis: axes.y }, { notMerge: true });
     // The window is what the zoomed axes show, so a list of it holds the dots in the plot.
-    const ends = (axis: AxisOption): [number, number] => [Number(axis.min), Number(axis.max)];
-    setZoomedFor({ option, window: { x: ends(axes.x), y: ends(axes.y) } });
+    setZoomedFor({ option, window: axes.window });
   });
 
   const attach = (chart: echarts.ECharts) => {

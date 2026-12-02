@@ -330,11 +330,17 @@ export function PopTypeStrips({
       {mode.kind === "few" && (
         <div className="flex flex-wrap gap-x-3 gap-y-1">
           {mode.rows.map((r) => (
-            <MarketLink key={r.market.market.key} market={r.market} backLabel="Markets">
-              <EntityName className="text-[12px] font-medium">
-                {shortMarketName(r.market.market.name)}
-              </EntityName>
-            </MarketLink>
+            <span
+              key={r.market.market.key}
+              onMouseEnter={() => onHover(r.market.market.key)}
+              onMouseLeave={() => onHover(null)}
+            >
+              <MarketLink market={r.market} backLabel="Markets">
+                <EntityName className="text-[12px] font-medium">
+                  {shortMarketName(r.market.market.name)}
+                </EntityName>
+              </MarketLink>
+            </span>
           ))}
         </div>
       )}
