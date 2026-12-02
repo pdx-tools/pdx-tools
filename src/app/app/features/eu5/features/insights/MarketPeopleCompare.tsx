@@ -9,8 +9,7 @@ import { DefinedTerm, EntityName, glossaryTerm } from "../../components/EntityNa
 import { SectionTitle } from "../../components";
 import { formatCount } from "../../numberFormatting";
 import { MarketLink } from "../profiles/EntityLink";
-import { useMarketHover } from "./useMarketHover";
-import type { MarketHoverSetter } from "./useMarketHover";
+import type { MarketHoverSetter } from "./marketHover";
 import { compareRows, rankAmong, shortMarketName } from "./marketPeople";
 import type { MarketColumnMedians } from "./marketPeople";
 
@@ -21,7 +20,7 @@ const LABEL_COLUMN = 76;
 const MIN_COLUMN = 64;
 
 /** Pointer events that report a market's column as hovered */
-function hoverProps(market: number, onHover: (market: number | null) => void) {
+function hoverProps(market: number, onHover: MarketHoverSetter) {
   return { onMouseEnter: () => onHover(market), onMouseLeave: () => onHover(null) };
 }
 
@@ -30,7 +29,7 @@ function MarketHead({
   onHover,
 }: {
   market: MarketPeopleRow["market"];
-  onHover: (market: number | null) => void;
+  onHover: MarketHoverSetter;
 }) {
   const name = shortMarketName(market.market.name);
   return (
@@ -99,10 +98,6 @@ export function MarketPeopleCompare({
   onHover: MarketHoverSetter;
 }) {
   const lines = useMemo(() => compareRows(rows, medians), [rows, medians]);
-  const hover = useMarketHover(
-    onHover,
-    rows.map((r) => r.market.market.key),
-  );
   const all = formatCount(marketCount);
 
   return (
@@ -125,7 +120,7 @@ export function MarketPeopleCompare({
             <tr>
               <th className="border-b border-game-line-strong" />
               {rows.map((r) => (
-                <MarketHead key={r.market.market.key} market={r.market} onHover={hover} />
+                <MarketHead key={r.market.market.key} market={r.market} onHover={onHover} />
               ))}
               <th
                 scope="col"
@@ -166,7 +161,7 @@ export function MarketPeopleCompare({
                 {line.cells.map(({ market, value, rank }) => (
                   <td
                     key={market}
-                    {...hoverProps(market, hover)}
+                    {...hoverProps(market, onHover)}
                     className={cx(cell, "text-right font-game-num tabular-nums")}
                   >
                     <Tooltip>

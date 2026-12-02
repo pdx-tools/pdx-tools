@@ -17,8 +17,7 @@ import {
   formatShare,
 } from "../../numberFormatting";
 import { MarketLink } from "../profiles/EntityLink";
-import { useMarketHover } from "./useMarketHover";
-import type { MarketHoverSetter } from "./useMarketHover";
+import type { MarketHoverSetter } from "./marketHover";
 import { Figure } from "../../components/Figure";
 import { EntityName } from "../../components/EntityName";
 import { POP_TYPE_LABELS } from "./populationConstants";
@@ -94,7 +93,7 @@ export function MarketPeopleTable({
   onHover,
 }: {
   title: string;
-  /** All markets, or the ones in a selection or a zoom box, which show their ranks */
+  /** All markets, or the ones in a selection or a zoom, which show their ranks */
   rows: MarketPeopleRow[];
   /** Each column's median over all markets */
   medians: MarketColumnMedians;
@@ -104,10 +103,6 @@ export function MarketPeopleTable({
 }) {
   const [popType, setPopType] = useState<PopTypeIndex>(0);
   const ranked = rows.length < marketCount;
-  const hover = useMarketHover(
-    onHover,
-    useMemo(() => rows.map((r) => r.market.market.key), [rows]),
-  );
   const data = useMemo(
     () => rows.map((row): ListRow => ({ ...row, share: typeShare(row.people, popType) })),
     [rows, popType],
@@ -246,8 +241,7 @@ export function MarketPeopleTable({
         className="w-full"
         columns={columns}
         data={data}
-        onRowHoverChange={(row) => hover(row?.market.market.key ?? null)}
-        tableOptions={{ getRowId: (row) => String(row.market.market.key) }}
+        onRowHoverChange={(row) => onHover(row?.market.market.key ?? null)}
         initialSorting={[{ id: "people", desc: true }]}
         summary={summary}
         pagination

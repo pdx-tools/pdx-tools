@@ -20,7 +20,13 @@ type GetTarget = (params: echarts.ECElementEvent) => EntityChartTarget | null | 
 export function useEu5EntityChartClick(
   opts:
     | { kind: "country"; getTarget: GetTarget }
-    | { kind: "market"; backLabel: string; getTarget: GetTarget },
+    | {
+        kind: "market";
+        backLabel: string;
+        getTarget: GetTarget;
+        /** False for a chart whose hover the view lights on the map */
+        mapHover?: boolean;
+      },
 ) {
   const nav = usePanelNav();
   const engine = useEu5Engine();
@@ -72,15 +78,8 @@ export function useEu5EntityChartClick(
 
   return (chart: echarts.ECharts) => {
     chart.on("click", handleClick);
+    if (opts.kind === "market" && opts.mapHover === false) return;
     chart.on("mouseover", handleMouseover);
-    // A redraw can swap the dot under the pointer with no mouse over.
-    chart.on("mousemove", handleMouseover);
     chart.on("mouseout", handleMouseout);
-    // A resize drops the hovered element with no mouse out, so leaving the chart, or a
-    // move over its blank space, also clears.
-    chart.on("globalout", handleMouseout);
-    chart.getZr().on("mousemove", (event) => {
-      if (!event.target) handleMouseout();
-    });
   };
 }

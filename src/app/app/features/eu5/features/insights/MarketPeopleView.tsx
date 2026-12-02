@@ -1,8 +1,8 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { MarketInsightData } from "@/wasm/wasm_eu5";
 import { SectionTitle } from "../../components";
 import { useEu5HoverData } from "../../store";
-import { useMarketHoverSources } from "./useMarketHover";
+import { useEu5MapHoverSource } from "../../useEu5MapHoverTarget";
 import { columnMedians, selectionMode } from "./marketPeople";
 import { MarketPeopleTable } from "./MarketPeopleTable";
 import { MarketPeopleCompare } from "./MarketPeopleCompare";
@@ -14,11 +14,16 @@ export function MarketPeopleView({ data }: { data: MarketInsightData }) {
   const all = data.people;
   const mode = useMemo(() => selectionMode(all, data.scope.isEmpty), [all, data.scope.isEmpty]);
   const medians = useMemo(() => columnMedians(all), [all]);
-  // The market under the pointer in a chart, in the list, or on the map.
-  const { hovered: pointed, from } = useMarketHoverSources();
+  // The market under the pointer in a chart or a table, which the map lights.
+  const [pointed, setPointed] = useState<number | null>(null);
+  const mapSource = useEu5MapHoverSource();
+  useEffect(() => {
+    mapSource.highlightTarget(pointed === null ? null : { kind: "market", marketId: pointed });
+  }, [pointed, mapSource]);
+  // The charts ring it, or the market under the pointer on the map.
   const mapHover = useEu5HoverData();
   const hovered = pointed ?? (mapHover?.kind === "market" ? mapHover.market.key : null);
-  // The markets in the scatter's zoom box, which the list shows.
+  // The markets that the scatter's zoom shows, which the list shows.
   const [zoomed, setZoomed] = useState<Set<number> | null>(null);
   const listed = useMemo(
     () => (zoomed ? mode.rows.filter((r) => zoomed.has(r.market.market.key)) : mode.rows),
@@ -34,7 +39,7 @@ export function MarketPeopleView({ data }: { data: MarketInsightData }) {
           mode={mode}
           medians={medians}
           hovered={hovered}
-          onHover={from.strips}
+          onHover={setPointed}
         />
       </section>
       <section>
@@ -45,7 +50,7 @@ export function MarketPeopleView({ data }: { data: MarketInsightData }) {
           medianPerMillion={medians.valuePerMillion}
           onZoomChange={setZoomed}
           hovered={hovered}
-          onHover={from.scatter}
+          onHover={setPointed}
         />
       </section>
       {mode.kind === "few" ? (
@@ -53,15 +58,15 @@ export function MarketPeopleView({ data }: { data: MarketInsightData }) {
           rows={mode.rows}
           medians={medians}
           marketCount={all.length}
-          onHover={from.table}
+          onHover={setPointed}
         />
       ) : (
         <MarketPeopleTable
-          title={zoomed ? "Markets in zoom box" : "Markets"}
+          title={zoomed ? "Markets in zoom" : "Markets"}
           rows={listed}
           medians={medians}
           marketCount={all.length}
-          onHover={from.table}
+          onHover={setPointed}
         />
       )}
     </>

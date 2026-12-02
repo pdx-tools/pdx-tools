@@ -33,6 +33,8 @@ import type { FloorMarker, LabelDot } from "./countryScatter";
 import { inWindow, logName, ResetZoom, SCATTER_GRID, useBoxZoom } from "./scatterZoom";
 import type { ZoomView } from "./scatterZoom";
 import { useEu5EntityChartClick } from "./useEntityChartClick";
+import { followChartHover } from "./marketHover";
+import type { MarketHoverSetter } from "./marketHover";
 import { notedUnownedShare, rankAmong, shortMarketName } from "./marketPeople";
 import type { SelectionMode } from "./marketPeople";
 
@@ -102,7 +104,7 @@ export function MarketPeopleScatter({
   onZoomChange: (markets: Set<number> | null) => void;
   /** The market to ring */
   hovered: number | null;
-  onHover: (market: number | null) => void;
+  onHover: MarketHoverSetter;
 }) {
   const chartRef = useRef<echarts.ECharts | null>(null);
   const domain = useMemo(
@@ -247,15 +249,14 @@ export function MarketPeopleScatter({
     );
   }, [zoomWindow, dots, onZoomChange]);
 
-  const handleMouseover = useEffectEvent((params: echarts.ECElementEvent) => {
-    const dot = params.seriesIndex === 1 ? dots[params.dataIndex] : undefined;
-    // A mark that is not a market, such as a median, leaves no market hovered.
-    onHover(dot ? dot.row.market.market.key : null);
-  });
+  const marketAt = useEffectEvent((params: echarts.ECElementEvent) =>
+    params.seriesIndex === 1 ? (dots[params.dataIndex]?.row.market.market.key ?? null) : null,
+  );
 
   const handleClick = useEu5EntityChartClick({
     kind: "market",
     backLabel: "Markets",
+    mapHover: false,
     getTarget: (params) => {
       const dot = params.seriesIndex === 1 ? dots[params.dataIndex] : undefined;
       if (!dot) return null;
@@ -277,15 +278,7 @@ export function MarketPeopleScatter({
           onInit={(chart) => {
             chartRef.current = chart;
             handleClick(chart);
-            chart.on("mouseover", handleMouseover);
-            // A redraw can swap the dot under the pointer with no mouse over.
-            chart.on("mousemove", handleMouseover);
-            chart.on("mouseout", () => onHover(null));
-            // A resize drops the hovered dot with no mouse out, so blank space and leaving clear.
-            chart.on("globalout", () => onHover(null));
-            chart.getZr().on("mousemove", (event) => {
-              if (!event.target) onHover(null);
-            });
+            followChartHover(chart, marketAt, onHover);
             return zoom.attach(chart);
           }}
         />
