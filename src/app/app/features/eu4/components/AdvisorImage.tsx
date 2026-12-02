@@ -1,9 +1,11 @@
 import { Sprite, spriteDimension } from "@/components/Sprite";
-import type { SpriteDimension } from "@/components/Sprite";
 import spriteData from "@/images/eu4/advisors/advisors.json";
 import advisors from "@/images/eu4/advisors/advisors.webp";
 
-let dimensions: SpriteDimension | undefined;
+const dimensions = spriteDimension({
+  data: spriteData,
+  spriteCell: { width: 48, height: 48 },
+});
 
 export function AdvisorImage({
   id,
@@ -16,11 +18,6 @@ export function AdvisorImage({
   size: 32 | 48;
   className?: string;
 }) {
-  dimensions ??= spriteDimension({
-    data: spriteData,
-    spriteCell: { width: 48, height: 48 },
-  });
-
   if (!(id in spriteData)) {
     return null;
   }

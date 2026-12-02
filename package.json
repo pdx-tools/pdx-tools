@@ -14,8 +14,8 @@
   },
   "devDependencies": {
     "@types/node": "catalog:",
-    "oxfmt": "0.67.0",
-    "oxlint": "1.82.0",
+    "oxfmt": "0.81.0",
+    "oxlint": "1.96.0",
     "typescript": "catalog:"
   },
   "prettier": {

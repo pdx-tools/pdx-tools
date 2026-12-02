@@ -1,7 +1,6 @@
 import type { GfxObj } from "@/features/eu4/types/models";
 import { Tooltip } from "@/components/Tooltip";
 import { Sprite, spriteDimension } from "@/components/Sprite";
-import type { SpriteDimension } from "@/components/Sprite";
 import globalSpriteData from "@/images/eu4/buildings/global.json";
 import westernSpriteData from "@/images/eu4/buildings/westerngfx.json";
 import globalSpriteSrc from "@/images/eu4/buildings/global.webp";
@@ -11,18 +10,11 @@ type BuildingProps = GfxObj & {
   condensed?: boolean;
 };
 
-let westernDimensions: SpriteDimension | undefined;
-
-let globalDimensions: SpriteDimension | undefined;
 const spriteCell = { width: 48, height: 48 };
+const globalDimensions = spriteDimension({ data: globalSpriteData, spriteCell });
+const westernDimensions = spriteDimension({ data: westernSpriteData, spriteCell });
 
 export const BuildingAvatar = ({ id, name, gfx, condensed }: BuildingProps) => {
-  globalDimensions ??= spriteDimension({ data: globalSpriteData, spriteCell });
-  westernDimensions ??= spriteDimension({
-    data: westernSpriteData,
-    spriteCell,
-  });
-
   const westernKey = `${id}_${gfx}`;
   let avatar;
   if (id in globalSpriteData) {

@@ -1,18 +1,15 @@
 import type { LocalizedObj } from "@/features/eu4/types/models";
 import { Tooltip } from "@/components/Tooltip";
 import { Sprite, spriteDimension } from "@/components/Sprite";
-import type { SpriteDimension } from "@/components/Sprite";
 import spriteData from "@/images/eu4/personalities/personalities.json";
 import spriteSrc from "@/images/eu4/personalities/personalities.webp";
 
-let dimensions: SpriteDimension | undefined;
+const dimensions = spriteDimension({
+  data: spriteData,
+  spriteCell: { width: 64, height: 64 },
+});
 
 export const PersonalityAvatar = ({ id, name, size = 64 }: LocalizedObj & { size?: 64 | 42 }) => {
-  dimensions ??= spriteDimension({
-    data: spriteData,
-    spriteCell: { width: 64, height: 64 },
-  });
-
   if (!(id in spriteData)) {
     return <div>{id}</div>;
   }

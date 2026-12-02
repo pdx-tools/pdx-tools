@@ -1,18 +1,15 @@
 import type { LocalizedObj } from "@/features/eu4/types/models";
 import { Tooltip } from "@/components/Tooltip";
 import { Sprite, spriteDimension } from "@/components/Sprite";
-import type { SpriteDimension } from "@/components/Sprite";
 import investmentData from "@/images/eu4/tc-investments/investments.json";
 import investmentImage from "@/images/eu4/tc-investments/investments.webp";
 
-let dimensions: SpriteDimension | undefined;
+const dimensions = spriteDimension({
+  data: investmentData,
+  spriteCell: { width: 48, height: 48 },
+});
 
 export const TcInvestmentAvatar = ({ id, name }: LocalizedObj) => {
-  dimensions ??= spriteDimension({
-    data: investmentData,
-    spriteCell: { width: 48, height: 48 },
-  });
-
   if (!(id in investmentData)) {
     return <div>{id}</div>;
   }
