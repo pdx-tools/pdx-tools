@@ -16,6 +16,9 @@ import type { MarketColumnMedians } from "./marketPeople";
 
 const cell = "h-[30px] border-b border-game-line px-2 py-0.5 align-middle";
 const medianBand = "bg-game-panel-2";
+const LABEL_COLUMN = 76;
+/** The narrowest a market's column gets: room for "100.00%" and its padding */
+const MIN_COLUMN = 64;
 
 /** Pointer events that report a market's column as hovered */
 function hoverProps(market: number, onHover: (market: number | null) => void) {
@@ -105,10 +108,14 @@ export function MarketPeopleCompare({
   return (
     <section>
       <SectionTitle>Markets</SectionTitle>
-      <div className="overflow-hidden rounded-(--radius-panel) border border-solid border-game-line-strong bg-game-panel">
-        <table className="w-full table-fixed border-separate border-spacing-0 font-game-ui text-[12px] text-game-ink-100">
+      {/* A narrow panel scrolls the table sideways, so figures never run together. */}
+      <div className="overflow-x-auto rounded-(--radius-panel) border border-solid border-game-line-strong bg-game-panel">
+        <table
+          className="w-full table-fixed border-separate border-spacing-0 font-game-ui text-[12px] text-game-ink-100"
+          style={{ minWidth: LABEL_COLUMN + (rows.length + 1) * MIN_COLUMN }}
+        >
           <colgroup>
-            <col className="w-[76px]" />
+            <col style={{ width: LABEL_COLUMN }} />
             {rows.map((r) => (
               <col key={r.market.market.key} />
             ))}
