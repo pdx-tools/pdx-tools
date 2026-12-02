@@ -221,9 +221,9 @@ const HeaderMenu = () => {
   );
 };
 
-export const CurrentAnnouncement: (() => React.ReactElement) | undefined = undefined as unknown as
-  | (() => React.ReactElement)
-  | undefined;
+// Set to a component to show a site-wide announcement. The assertion keeps
+// TypeScript from narrowing the constant to `undefined`.
+export const CurrentAnnouncement = undefined as (() => React.ReactElement) | undefined;
 
 export const AppHeader = () => {
   const { resetSaveAnalysis } = useEngineActions();

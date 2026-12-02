@@ -269,7 +269,7 @@ export function Eu5DataTable<TData extends RowData>({
   const table = useTable({
     ...tableOptions,
     data,
-    columns: columns as unknown as AppColumnDef<TData, unknown>[],
+    columns,
     features: appTableFeatures,
     // TanStack's built-in default header renders the accessor key, which
     // would win over `meta.headerLabel` because it is a function.
@@ -350,9 +350,7 @@ export function Eu5DataTable<TData extends RowData>({
                       onFocus={
                         onRowFocusChange
                           ? (event) => {
-                              if (
-                                event.currentTarget.contains(event.relatedTarget as Node | null)
-                              ) {
+                              if (event.currentTarget.contains(event.relatedTarget)) {
                                 return;
                               }
                               onRowFocusChange(row.original);
@@ -362,9 +360,7 @@ export function Eu5DataTable<TData extends RowData>({
                       onBlur={
                         onRowFocusChange
                           ? (event) => {
-                              if (
-                                event.currentTarget.contains(event.relatedTarget as Node | null)
-                              ) {
+                              if (event.currentTarget.contains(event.relatedTarget)) {
                                 return;
                               }
                               onRowFocusChange(null);
@@ -502,8 +498,7 @@ function HeaderCell<TData extends RowData>({ header }: { header: AppHeader<TData
 
   const headerDef = header.column.columnDef.header;
   const rendersOwnHeader = typeof headerDef === "function";
-  const label =
-    meta?.headerLabel ?? (rendersOwnHeader ? undefined : (headerDef as React.ReactNode));
+  const label = meta?.headerLabel ?? (rendersOwnHeader ? undefined : headerDef);
   const sortLabel = meta?.headerLabel ?? (typeof headerDef === "string" ? headerDef : undefined);
   const headerContent = (
     <>
@@ -662,7 +657,7 @@ function FooterBand({
         <select
           id={selectId}
           value={pageSize}
-          onChange={(e) => onPageSizeChange(Number(e.target.value) as PageSize)}
+          onChange={(e) => onPageSizeChange(Number(e.target.value))}
           className={cx(
             "h-[22px] cursor-pointer rounded-control border border-solid border-game-control-line bg-game-page px-1.5 font-game-num text-[12px] text-game-ink-100 max-md:h-9",
             focusRing,

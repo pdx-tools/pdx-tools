@@ -82,12 +82,12 @@ const AnnualLedgerPropped = React.memo(function AnnualLedgerPropped({ ledger, lo
         axisPointer: { type: "cross", snap: true },
         formatter: (params) => {
           const items = Array.isArray(params) ? params : [params];
-          if (items.length === 0) return "";
-
           const closest = getClosestItem(items);
+          if (closest === undefined) return "";
+
           const year = (closest.data as [number, number])[0];
           const value = (closest.data as [number, number])[1];
-          const color = escapeEChartsHtml(closest.color as string);
+          const color = escapeEChartsHtml(typeof closest.color === "string" ? closest.color : "");
           const name = escapeEChartsHtml(closest.seriesName ?? "");
           const dot = `<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${color};margin-right:4px;"></span>`;
           return `${dot}<strong>${name}</strong><br/>Year: ${year}<br/>Value: <strong>${formatInt(value)}</strong>`;

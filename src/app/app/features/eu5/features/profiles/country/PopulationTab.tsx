@@ -146,7 +146,7 @@ export function CountryPopulationTabContent({
       {(data?.sankeyRows ?? []).length > 0 && (
         <section>
           <SectionTitle>How does religion and culture shape the population?</SectionTitle>
-          <PopulationSankey rows={data!.sankeyRows} />
+          <PopulationSankey rows={data.sankeyRows} />
         </section>
       )}
     </div>

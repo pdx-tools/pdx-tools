@@ -274,7 +274,7 @@ export class WebGLMap {
     const gl = this.gl;
 
     let fb = gl.createFramebuffer();
-    let fbTexture = <WebGLTexture>gl.createTexture();
+    let fbTexture = gl.createTexture();
     setupFramebufferTexture(gl, fbTexture, width, height);
     gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, fbTexture, 0);

@@ -962,7 +962,7 @@ export function GoodsPriceVsBaseChart({
           const d = data[dataIndex];
           if (!d) return undefined;
 
-          const point = api.coord(d.value as [number, number]);
+          const point = api.coord(d.value);
           const ICON_SIZE = 16;
           const half = ICON_SIZE / 2;
           const x = point[0] - half;
@@ -970,7 +970,7 @@ export function GoodsPriceVsBaseChart({
           const isSelected = d.key === selectedGoodKey;
           const highlightColor = (d.color as string | undefined) || selectionColor;
 
-          let atlasIndex = goodsAtlasData[d.key as string];
+          let atlasIndex = goodsAtlasData[d.key];
           if (atlasIndex === undefined) atlasIndex = goodsAtlasData["_default"];
 
           const SCALE = ICON_SIZE / GOODS_CELL_SIZE_32;
@@ -1010,7 +1010,7 @@ export function GoodsPriceVsBaseChart({
             return {
               type: "circle" as const,
               shape: { cx: point[0], cy: point[1], r: half },
-              style: { fill: d.itemStyle.color as string, opacity: iconOpacity },
+              style: { fill: d.itemStyle.color, opacity: iconOpacity },
             };
           };
 
@@ -1062,9 +1062,9 @@ export function GoodsPriceVsBaseChart({
             d.trajectoryPct == null ? undefined : `${formatRate(d.trajectoryPct / 100)} base/mo`;
           return [
             `<span style="display:inline-flex;align-items:center;gap:6px;vertical-align:middle">${goodsIconHtml(d.key)}<strong>${escapeEChartsHtml(d.name)}</strong></span>`,
-            `Current Price: ${formatExact(d.value[1] as number)}`,
+            `Current Price: ${formatExact(d.value[1])}`,
             `Base Price: ${formatExact(d.base)}`,
-            `vs Base: ${formatVsBase((d.value[0] as number) / 100)}`,
+            `vs Base: ${formatVsBase(d.value[0] / 100)}`,
             ...(trajectory == null ? [] : [`Trajectory: ${trajectory}`]),
           ].join("<br/>");
         },

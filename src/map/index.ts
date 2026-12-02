@@ -91,7 +91,7 @@ async function main() {
     renderTerrain: storedRenderTerrain ? JSON.parse(storedRenderTerrain) : undefined,
   } as const;
 
-  const canvas = document!.querySelector("#canvas") as HTMLCanvasElement;
+  const canvas = document.querySelector("#canvas") as HTMLCanvasElement;
   const bounds = container.getBoundingClientRect();
   canvas.width = bounds.width * window.devicePixelRatio;
   canvas.height = bounds.height * window.devicePixelRatio;

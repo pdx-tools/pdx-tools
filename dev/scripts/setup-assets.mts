@@ -90,7 +90,7 @@ const findLatestBundle = async (game: string) => {
     .sort((a, b) => {
       const [aMajor, aMinor] = a.split(".").map(Number);
       const [bMajor, bMinor] = b.split(".").map(Number);
-      return bMajor === aMajor ? bMinor! - aMinor! : bMajor! - aMajor!;
+      return bMajor === aMajor ? bMinor - aMinor : bMajor - aMajor;
     });
 
   // Find the latest version that has common/images directory
@@ -324,7 +324,7 @@ async function setupAssets() {
       .sort((a, b) => {
         const [aMajor, aMinor] = a.split(".").map(Number);
         const [bMajor, bMinor] = b.split(".").map(Number);
-        return aMajor === bMajor ? aMinor! - bMinor! : aMajor! - bMajor!;
+        return aMajor === bMajor ? aMinor - bMinor : aMajor - bMajor;
       });
   }
 

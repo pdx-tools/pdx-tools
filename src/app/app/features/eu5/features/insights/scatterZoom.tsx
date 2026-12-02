@@ -227,7 +227,7 @@ export function useBoxZoom(option: ScatterOption) {
     };
 
     const zoomTo = (drawn: ReturnType<typeof boxOf>) => {
-      const corner = (pixel: Pixel) => chart.convertFromPixel({ gridIndex: 0 }, pixel) as number[];
+      const corner = (pixel: Pixel) => chart.convertFromPixel({ gridIndex: 0 }, pixel);
       const [x0 = 0, y0 = 0] = corner([drawn.x, drawn.y + drawn.height]);
       const [x1 = 0, y1 = 0] = corner([drawn.x + drawn.width, drawn.y]);
       zoomChart(chart, { x: [x0, x1], y: [y0, y1] });

@@ -24,7 +24,7 @@ export function binTicks(bins: readonly Bin[]): BinTick[] {
 /** True if the bins of a range all have one width. Bins on a 1-2-5 ladder do not. */
 function sameWidth(bins: readonly Bin[]): boolean {
   const widths = bins.filter((b) => b.lo !== b.hi).map((b) => b.hi - b.lo);
-  return widths.every((w) => Math.abs(w - widths[0]!) <= Math.abs(widths[0]!) * 1e-6);
+  return widths.every((w) => Math.abs(w - widths[0]) <= Math.abs(widths[0]) * 1e-6);
 }
 
 /**
@@ -68,8 +68,8 @@ function roundSteps(gap: number): number[] {
 export function roundTicks(ticks: readonly BinTick[], maxLabels = 6): BinTick[] {
   if (ticks.length <= maxLabels) return [...ticks];
 
-  const gaps = ticks.slice(1).map((tick, i) => tick.value - ticks[i]!.value);
-  const gap = gaps[0]!;
+  const gaps = ticks.slice(1).map((tick, i) => tick.value - ticks[i].value);
+  const gap = gaps[0];
   const uniform = gaps.every((g) => Math.abs(g - gap) <= Math.abs(gap) * 1e-6);
   const candidates = uniform
     ? roundSteps(Math.abs(gap)).map((step) => ticks.filter((t) => isMultiple(t.value, step)))

@@ -190,7 +190,7 @@ export function scatterDots<T>(
   );
   const isSelected = selectedTest(marks.target);
   const dots = rows.map((row, i): ScatterDot<T> => {
-    const p = points[i]!;
+    const p = points[i];
     const key = p.country.country.key;
     const marked = key === marks.home || isSelected(p.country);
     const labeled = marked || largest.has(key);
@@ -398,7 +398,7 @@ export function dotLabelLayout<T>(
       };
     const anchorX = place.x + place.width / 2 < x ? place.x + place.width : place.x;
     const anchorY = place.y + place.height / 2;
-    const far = Math.hypot(anchorX - x, anchorY - y) > LEADER_RADII[0]! - 4;
+    const far = Math.hypot(anchorX - x, anchorY - y) > LEADER_RADII[0] - 4;
     return {
       x: place.x,
       y: place.y,

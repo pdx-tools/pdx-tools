@@ -96,13 +96,11 @@ export const Sprite = ({
       role={alt ? "img" : "presentation"}
       aria-label={alt || undefined}
       className={cx(className, srcSet ? classes["sprite"] : classes["static-sprite"])}
-      style={
-        {
-          ...forcedDimensions,
-          ...backgroundStyles,
-          ...imgStyles,
-        } as React.CSSProperties
-      }
+      style={{
+        ...forcedDimensions,
+        ...backgroundStyles,
+        ...imgStyles,
+      }}
     />
   );
 
