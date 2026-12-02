@@ -220,7 +220,11 @@ export class WebGLMap {
     this.redrawRawMapRight();
   }
 
-  private redrawMapNow() {
+  /**
+   * Draws the map synchronously. A caller that copies the canvas must draw in
+   * the same task: the drawing buffer is not preserved after it is presented.
+   */
+  public redrawMapNow() {
     this.redrawRawMap();
     this.redrawViewportNow();
     this.mapDrawsQueued = 0;

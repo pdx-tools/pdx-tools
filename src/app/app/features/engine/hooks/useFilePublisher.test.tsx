@@ -7,6 +7,8 @@ const mocks = vi.hoisted(() => ({
   receive: vi.fn(),
   input: vi.fn(),
   register: vi.fn(),
+  toastError: vi.fn(),
+  capture: vi.fn(),
 }));
 vi.mock("../engineStore", async (original) => ({
   ...(await original()),
@@ -16,7 +18,9 @@ vi.mock("@/features/campaign/localSaves", () => ({
   registerLocalSaves: mocks.register,
   localSaveInput: (game: string, ref: LocalSaveRef) => ({ kind: game, data: ref }),
 }));
-import { useFilePublisher } from "./useFilePublisher";
+vi.mock("@/lib/toast", () => ({ toast: { error: mocks.toastError } }));
+vi.mock("@/lib/captureException", () => ({ captureException: mocks.capture }));
+import { useFilePublisher, useSaveOpener } from "./useFilePublisher";
 function Publisher({ openSave = true }: { openSave?: boolean }) {
   mocks.receive(useFilePublisher({ openSave }));
   return null;
@@ -27,6 +31,8 @@ function publish(...args: Parameters<ReturnType<typeof useFilePublisher>>) {
 }
 beforeEach(() => {
   mocks.input.mockReset();
+  mocks.toastError.mockReset();
+  mocks.capture.mockReset();
   mocks.register
     .mockReset()
     .mockImplementation(async (_game: unknown, refs: LocalSaveRef[]) =>
@@ -110,5 +116,28 @@ it("reports an entirely unreadable selection without changing the active save", 
       },
     } as unknown as FileKind),
   ).rejects.toThrow("Unreadable");
+  expect(mocks.input).not.toHaveBeenCalled();
+});
+
+it("shows a toast instead of rejecting when a dropped save cannot be opened", async () => {
+  function Opener() {
+    mocks.receive(useSaveOpener());
+    return null;
+  }
+  renderToStaticMarkup(<Opener />);
+  const open = mocks.receive.mock.lastCall![0] as ReturnType<typeof useSaveOpener>;
+  const unreadable = new Error("Unreadable");
+  open({
+    kind: "handle",
+    file: {
+      getFile: async () => {
+        throw unreadable;
+      },
+    },
+  } as unknown as FileKind);
+
+  await vi.waitFor(() => expect(mocks.toastError).toHaveBeenCalledOnce());
+  expect(mocks.toastError).toHaveBeenCalledWith("Unable to open save", expect.anything());
+  expect(mocks.capture).toHaveBeenCalledWith(unreadable);
   expect(mocks.input).not.toHaveBeenCalled();
 });

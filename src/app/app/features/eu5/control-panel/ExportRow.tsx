@@ -7,7 +7,6 @@ import { GameButton } from "@/components/game/Button";
 import { useTriggeredAction } from "@/hooks/useTriggeredAction";
 import { downloadData } from "@/lib/downloadData";
 import { toast } from "@/lib/toast";
-import { getErrorMessage } from "@/lib/getErrorMessage";
 import {
   useEu5Engine,
   useEu5MapMode,
@@ -75,16 +74,12 @@ function ScreenshotButton() {
 
   const { isLoading, run } = useTriggeredAction({
     action: async (fullResolution: boolean) => {
-      try {
-        const blob = await engine.trigger.generateScreenshot(fullResolution);
-        const dateStr = `${mapDate.year}-${String(mapDate.month).padStart(2, "0")}-${String(mapDate.day).padStart(2, "0")}`;
-        downloadData(blob, `${playthroughName}-${dateStr}-${mapMode}.png`);
-        toast.success("Screenshot downloaded", { duration: 2000 });
-      } catch (error) {
-        toast.error("Screenshot error", { description: getErrorMessage(error), duration: 3000 });
-        throw error;
-      }
+      const blob = await engine.trigger.generateScreenshot(fullResolution);
+      const dateStr = `${mapDate.year}-${String(mapDate.month).padStart(2, "0")}-${String(mapDate.day).padStart(2, "0")}`;
+      downloadData(blob, `${playthroughName}-${dateStr}-${mapMode}.png`);
+      toast.success("Screenshot downloaded", { duration: 2000 });
     },
+    errorTitle: "Screenshot error",
   });
 
   return (
@@ -105,16 +100,12 @@ function MeltButton() {
 
   const { isLoading, run } = useTriggeredAction({
     action: async () => {
-      try {
-        const meltedData = await engine.queries.melt();
-        const baseName = saveFilename.substring(0, saveFilename.lastIndexOf(".")) || saveFilename;
-        downloadData(meltedData, `${baseName}_melted.eu5`);
-        toast.success("Save file melted and downloaded", { duration: 2000 });
-      } catch (error) {
-        toast.error("Melt error", { description: getErrorMessage(error), duration: 3000 });
-        throw error;
-      }
+      const meltedData = await engine.queries.melt();
+      const baseName = saveFilename.substring(0, saveFilename.lastIndexOf(".")) || saveFilename;
+      downloadData(meltedData, `${baseName}_melted.eu5`);
+      toast.success("Save file melted and downloaded", { duration: 2000 });
     },
+    errorTitle: "Melt error",
   });
 
   return (

@@ -108,6 +108,24 @@ export const Help = ({ module }: HelpProps) => {
     case "geographical-development": {
       return <p>No help is available</p>;
     }
+    case "provinces": {
+      return (
+        <p>
+          Lists the provinces owned by countries matching the current filter, with their
+          development, autonomy, religion, culture, trade good, terrain and region. Column filters
+          narrow the list, and the footer sums and averages cover the provinces that remain.
+        </p>
+      );
+    }
+    case "dev-efficiency": {
+      return (
+        <p>
+          Compares how many times each country developed a province (dev clicks) with the monarch
+          points it spent doing so. "Per click" is the total spent divided by the clicks, so a lower
+          number means cheaper development.
+        </p>
+      );
+    }
     case "province-dev-density": {
       return (
         <p>

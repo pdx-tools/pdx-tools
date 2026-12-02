@@ -17,8 +17,11 @@ export type FileKind =
     };
 
 export interface FileDropProps {
-  /** The dropped files, in drop order. */
-  onFile: (inputs: FileKind[]) => void | Promise<void>;
+  /**
+   * The dropped files, in drop order. Handle errors here: the drop listener
+   * cannot catch a rejected promise.
+   */
+  onFile: (inputs: FileKind[]) => void;
   enabled?: boolean;
 }
 

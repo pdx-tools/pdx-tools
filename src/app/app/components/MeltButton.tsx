@@ -38,6 +38,7 @@ function translateToMeltedFilename(filename: string, extension: string) {
 export const MeltButton = ({ filename, worker, game }: MeltProps) => {
   const { isLoading: loading, run: melt } = useTriggeredAction({
     action: () => meltSave(game, filename, worker),
+    errorTitle: "Melt error",
   });
 
   return (

@@ -18,6 +18,7 @@ export const DownloadButton = () => {
       emitEvent({ kind: "Save downloaded", game: "eu4" });
       downloadData(data, filename);
     },
+    errorTitle: "Download error",
   });
 
   return (

@@ -45,6 +45,7 @@ export function CameraControl() {
       });
       toast.success("Screenshot downloaded", { duration: 2000 });
     },
+    errorTitle: "Screenshot error",
   });
 
   return (

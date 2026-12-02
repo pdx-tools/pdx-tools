@@ -23,6 +23,7 @@ function MeltRnw() {
   const filename = useSaveFilename();
   const { isLoading: loading, run: melt } = useTriggeredAction({
     action: () => meltSave("eu4", filename, getEu4Worker()),
+    errorTitle: "Melt error",
   });
 
   return (
