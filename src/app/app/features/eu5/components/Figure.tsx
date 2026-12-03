@@ -56,9 +56,7 @@ export function Figure({
   const full = exact(value);
   return (
     <ExactValue exact={full === undefined ? undefined : `${prefix}${full}${suffix}`}>
-      {prefix}
-      {text(value)}
-      {suffix}
+      {`${prefix}${text(value)}${suffix}`}
     </ExactValue>
   );
 }
