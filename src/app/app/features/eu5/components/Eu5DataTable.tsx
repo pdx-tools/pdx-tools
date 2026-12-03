@@ -1,5 +1,16 @@
+import { AnimatedValue } from "./AnimatedValue";
+import { ElementVisibilityContext, useElementVisible } from "./useElementVisible";
+import { useFlipList } from "./useFlipList";
+import {
+  HIGHLIGHT_DURATION,
+  adaptiveDuration,
+  flashElementHighlight,
+  isRectInViewport,
+  prefersReducedMotion,
+  scheduleDomTransition,
+} from "./motion";
 import { DefinedTerm, glossaryTerm } from "./EntityName";
-import React, { useId, useMemo, useState } from "react";
+import React, { useContext, useId, useMemo, useState, useRef, useLayoutEffect } from "react";
 import { flexRender, useTable } from "@tanstack/react-table";
 import type { PaginationState, SortingState } from "@tanstack/react-table";
 import type {
@@ -57,12 +68,12 @@ const headColVariants = cva(
 );
 
 const cellVariants = cva(
-  "h-[30px] min-w-0 px-2 py-0.5 align-middle font-game-ui text-[12px] text-game-ink-100 max-md:h-11",
+  "h-[30px] min-w-0 bg-inherit px-2 py-0.5 align-middle font-game-ui text-[12px] text-game-ink-100 max-md:h-11",
   {
     variants: {
       variant: {
         default: "",
-        pin: "bg-inherit",
+        pin: "",
         num: "text-right font-game-num tabular-nums",
         vis: "",
         end: "p-1 text-center",
@@ -269,6 +280,56 @@ export function Eu5DataTable<TData extends RowData>({
   const table = useTable({
     ...tableOptions,
     data,
+    getRowId:
+      tableOptions?.getRowId ??
+      ((row, index) => {
+        const r = row as Record<string, unknown>;
+        if ("kind" in r && "culture" in r && "religion" in r) {
+          const culture = r.culture as { key?: string } | undefined;
+          const religion = r.religion as { key?: string } | undefined;
+          return JSON.stringify([r.kind, culture?.key ?? null, religion?.key ?? null]);
+        }
+        const location = r.location as { key?: number; name?: string } | undefined;
+        const parts: [string, string | number][] = [];
+        if (location?.key != null) parts.push(["location", location.key]);
+        // When a row is already keyed by a canonical location, only append sub-row discriminators
+        // (building / foreignOwner / pop kind) — never mutable relations like market or owner.
+        const fields =
+          location?.key != null
+            ? ["building", "buildingType", "foreignOwner", "kind", "popType"]
+            : [
+                "country",
+                "owner",
+                "market",
+                "religion",
+                "good",
+                "building",
+                "material",
+                "rawMaterial",
+                "buildingType",
+                "ownerCountry",
+                "foreignOwner",
+                "kind",
+                "popType",
+              ];
+        for (const field of fields) {
+          const v = r[field];
+          if (v && typeof v === "object") {
+            const entity = v as {
+              tag?: string;
+              key?: number | string;
+              country?: { key?: number };
+              market?: { key?: number };
+              name?: string;
+            };
+            const id =
+              entity.tag ?? entity.key ?? entity.country?.key ?? entity.market?.key ?? entity.name;
+            if (id != null) parts.push([field, id]);
+          } else if (typeof v === "string" || typeof v === "number") parts.push([field, v]);
+        }
+        if (parts.length) return JSON.stringify(parts);
+        return String(r.id ?? r.name ?? index);
+      }),
     columns,
     features: appTableFeatures,
     // TanStack's built-in default header renders the accessor key, which
@@ -289,6 +350,16 @@ export function Eu5DataTable<TData extends RowData>({
   });
 
   const rows = table.getRowModel().rows;
+  const { ref: tableContainerRef, visible: tableVisible } = useElementVisible<HTMLDivElement>();
+  const body = useFlipList<HTMLTableSectionElement, HTMLTableRowElement>(
+    {
+      selector: "tr[data-row-key]",
+      getKey: (row) => row.dataset.rowKey!,
+      getTargets: (row) => Array.from(row.cells),
+      enabled: tableVisible,
+    },
+    [rows],
+  );
   const filteredCount = data.length;
   const displayTotal = totalCount ?? data.length;
   const showTitleCount = totalCount !== undefined || data.length !== filteredCount;
@@ -297,6 +368,7 @@ export function Eu5DataTable<TData extends RowData>({
 
   return (
     <div
+      ref={tableContainerRef}
       className={cx(
         "flex flex-col overflow-hidden rounded-(--radius-panel) border border-solid border-game-line-strong bg-game-panel",
         className,
@@ -316,72 +388,73 @@ export function Eu5DataTable<TData extends RowData>({
         <table className="w-full min-w-full table-auto border-separate border-spacing-0">
           <ColumnGroup table={table} />
           <HeaderBand table={table} />
-          <tbody onKeyDown={onExactCellKeyDown} onBlur={restoreExactValue}>
-            {rows.length === 0 ? (
-              <tr>
-                <td
-                  colSpan={table.getVisibleLeafColumns().length}
-                  className="h-24 text-center font-game-ui text-[12px] text-game-ink-500"
-                >
-                  No results.
-                </td>
-              </tr>
-            ) : (
-              rows.map((row, idx) => {
-                const inFilter = isRowInFilter?.(row.original) ?? false;
-                const separator =
-                  rowSeparator?.(row.original, idx, { sorted: sorting.length > 0 }) ?? null;
-                const colCount = table.getVisibleLeafColumns().length;
-                return (
-                  <React.Fragment key={row.id}>
-                    {separator !== null && (
-                      <tr>
-                        <td colSpan={colCount} className="p-0">
-                          {separator}
-                        </td>
-                      </tr>
-                    )}
-                    <tr
-                      data-in-filter={inFilter || undefined}
-                      onMouseEnter={
-                        onRowHoverChange ? () => onRowHoverChange(row.original) : undefined
-                      }
-                      onMouseLeave={onRowHoverChange ? () => onRowHoverChange(null) : undefined}
-                      onFocus={
-                        onRowFocusChange
-                          ? (event) => {
-                              if (event.currentTarget.contains(event.relatedTarget)) {
-                                return;
-                              }
-                              onRowFocusChange(row.original);
-                            }
-                          : undefined
-                      }
-                      onBlur={
-                        onRowFocusChange
-                          ? (event) => {
-                              if (event.currentTarget.contains(event.relatedTarget)) {
-                                return;
-                              }
-                              onRowFocusChange(null);
-                            }
-                          : undefined
-                      }
-                      className={cx(
-                        "bg-game-panel transition-colors duration-75 hover:bg-game-panel-hover",
-                        "data-[in-filter=true]:bg-game-panel-active data-[in-filter=true]:hover:bg-game-panel-active",
-                        "data-[in-filter=true]:shadow-[inset_2px_0_0_var(--game-accent-300)]",
+          <ElementVisibilityContext.Provider value={tableVisible}>
+            <tbody ref={body} onKeyDown={onExactCellKeyDown} onBlur={restoreExactValue}>
+              {rows.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={table.getVisibleLeafColumns().length}
+                    className="h-24 text-center font-game-ui text-[12px] text-game-ink-500"
+                  >
+                    No results.
+                  </td>
+                </tr>
+              ) : (
+                rows.map((row, idx) => {
+                  const inFilter = isRowInFilter?.(row.original) ?? false;
+                  const separator =
+                    rowSeparator?.(row.original, idx, { sorted: sorting.length > 0 }) ?? null;
+                  const colCount = table.getVisibleLeafColumns().length;
+                  return (
+                    <React.Fragment key={row.id}>
+                      {separator !== null && (
+                        <tr>
+                          <td colSpan={colCount} className="p-0">
+                            {separator}
+                          </td>
+                        </tr>
                       )}
-                    >
-                      {row.getVisibleCells().map((cell) => (
-                        <BodyCell key={cell.id} cell={cell} tabStop={cell.id === exactStop} />
-                      ))}
-                    </tr>
-                  </React.Fragment>
-                );
-              })
-            )}
-          </tbody>
+                      <tr
+                        data-row-key={row.id}
+                        data-in-filter={inFilter || undefined}
+                        onMouseEnter={
+                          onRowHoverChange ? () => onRowHoverChange(row.original) : undefined
+                        }
+                        onMouseLeave={onRowHoverChange ? () => onRowHoverChange(null) : undefined}
+                        onFocus={
+                          onRowFocusChange
+                            ? (event) => {
+                                if (event.currentTarget.contains(event.relatedTarget)) {
+                                  return;
+                                }
+                                onRowFocusChange(row.original);
+                              }
+                            : undefined
+                        }
+                        onBlur={
+                          onRowFocusChange
+                            ? (event) => {
+                                if (event.currentTarget.contains(event.relatedTarget)) {
+                                  return;
+                                }
+                                onRowFocusChange(null);
+                              }
+                            : undefined
+                        }
+                        className={cx(
+                          "group bg-game-panel transition-colors duration-75 hover:bg-game-panel-hover",
+                        )}
+                      >
+                        {row.getVisibleCells().map((cell) => (
+                          <BodyCell key={cell.id} cell={cell} tabStop={cell.id === exactStop} />
+                        ))}
+                      </tr>
+                    </React.Fragment>
+                  );
+                })
+              )}
+            </tbody>
+          </ElementVisibilityContext.Provider>
           {summaryContent && <SummaryBand>{summaryContent}</SummaryBand>}
         </table>
       </div>
@@ -580,6 +653,59 @@ function firstExactCellId<TData extends RowData>(rows: AppRow<TData>[]): string 
   return undefined;
 }
 
+/** Read a cell's visible text while ignoring transient aria-hidden animation overlays. */
+function cellVisibleText(node: Node): string {
+  if (node.nodeType === 3) return node.nodeValue ?? "";
+  if (node.nodeType === 1) {
+    if ((node as Element).getAttribute("aria-hidden") === "true") return "";
+    let out = "";
+    for (let child = node.firstChild; child; child = child.nextSibling) {
+      out += cellVisibleText(child);
+    }
+    return out;
+  }
+  return "";
+}
+
+function useNumericChangeHighlight(
+  tdRef: React.RefObject<HTMLTableCellElement | null>,
+  value: number | undefined,
+) {
+  const visible = useContext(ElementVisibilityContext) ?? true;
+  const previous = useRef(value);
+  const previousText = useRef<string | null>(null);
+  const lastUpdate = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const old = previous.current;
+    previous.current = value;
+    const host = tdRef.current;
+    if (!host) return;
+    const nextText = cellVisibleText(host);
+    const prevText = previousText.current;
+    previousText.current = nextText;
+    if (
+      !visible ||
+      value === undefined ||
+      old === undefined ||
+      old === value ||
+      (prevText !== null && nextText === prevText) ||
+      prefersReducedMotion()
+    ) {
+      return;
+    }
+    const now = performance.now();
+    const duration = adaptiveDuration(lastUpdate.current, now, HIGHLIGHT_DURATION);
+    lastUpdate.current = now;
+    if (duration <= 0) return;
+    const direction = value > old ? "up" : "down";
+    return scheduleDomTransition((viewportHeight) => {
+      if (!host.isConnected) return null;
+      if (!isRectInViewport(host.getBoundingClientRect(), viewportHeight)) return null;
+      return () => flashElementHighlight(host, direction, duration);
+    });
+  }, [tdRef, value, visible]);
+}
+
 function BodyCell<TData extends RowData>({
   cell,
   tabStop,
@@ -590,13 +716,20 @@ function BodyCell<TData extends RowData>({
   const meta = cell.column.columnDef.meta?.eu5;
   const variant: Eu5DataTableColumnVariant = meta?.variant ?? "default";
   const align = meta?.align ?? alignForVariant(variant);
-  const exact = exactCellValue(cell.getValue(), meta);
+  const value = cell.getValue();
+  const numericValue = typeof value === "number" && Number.isFinite(value) ? value : undefined;
+  const exact = exactCellValue(value, meta);
+  const tdRef = useRef<HTMLTableCellElement>(null);
+  useNumericChangeHighlight(tdRef, numericValue);
   return (
     <td
+      ref={tdRef}
       className={cx(
         cellVariants({ variant }),
         alignClass(align),
         "border-b border-game-line",
+        "group-data-[in-filter=true]:bg-game-panel-active first:group-data-[in-filter=true]:shadow-[inset_2px_0_0_var(--game-accent-300)]",
+        numericValue !== undefined && "relative",
         exact && exactCell,
       )}
       data-exact={exact}
@@ -729,7 +862,7 @@ type NumericCellProps = React.HTMLAttributes<HTMLSpanElement> & {
 function NumericCell({ children, delta, className, ...rest }: NumericCellProps) {
   return (
     <span className={cx("font-game-num tabular-nums", className)} {...rest}>
-      {children}
+      <AnimatedValue value={children} />
       {delta && (
         <span
           className={cx(
