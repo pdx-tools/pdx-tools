@@ -16,6 +16,7 @@ import { dataUrls, gameVersion } from "@/lib/game_gen";
 import { pdxAbortController } from "@/lib/abortController";
 import { check } from "@/lib/isPresent";
 import { captureException } from "@/lib/captureException";
+import { UnsupportedEnvironmentError } from "@/lib/unsupportedEnvironment";
 import { campaignTransitions } from "@/features/campaign/transitions";
 import type { LocalSaveRef } from "@/features/campaign/types";
 
@@ -47,10 +48,15 @@ const loadStateReducer = (state: Eu4LoadState, action: Eu4LoadActions): Eu4LoadS
       };
     }
     case "progress": {
+      // Tasks still running after the load ended do not bring the bar back.
+      if (state.loading === null) {
+        return state;
+      }
+
       return {
         ...state,
         loading: {
-          percent: (state.loading?.percent ?? 0) + action.value,
+          percent: state.loading.percent + action.value,
         },
       };
     }
@@ -64,6 +70,7 @@ const loadStateReducer = (state: Eu4LoadState, action: Eu4LoadActions): Eu4LoadS
     case "error": {
       return {
         ...state,
+        loading: null,
         error: action.error,
       };
     }
@@ -125,6 +132,12 @@ async function loadEu4Save(
   };
 
   dispatch({ kind: "start" });
+
+  // The map draws in a worker, so without OffscreenCanvas it cannot start.
+  if (!hasTransferredOffscreen(mapCanvas) && !("transferControlToOffscreen" in mapCanvas)) {
+    throw new UnsupportedEnvironmentError("OffscreenCanvas is not available in this browser");
+  }
+
   const worker = getEu4Worker();
 
   // startSessionRecording();

@@ -9,6 +9,7 @@ import { useLoadEu4, Eu4StoreProvider } from "./store";
 import type { Eu4SaveInput } from "./store";
 import { Alert } from "@/components/Alert";
 import { getErrorMessage } from "@/lib/getErrorMessage";
+import { isUnsupportedEnvironment } from "@/lib/unsupportedEnvironment";
 import { ogImageUrl } from "@/lib/media";
 import { Eu4CursorTooltip } from "./features/map/Eu4CursorTooltip";
 import { TimelineBar } from "./features/timeline/TimelineBar";
@@ -39,7 +40,7 @@ export const Eu4Ui = ({ save }: Eu4UiProps) => {
   const [timelineClearance, setTimelineClearance] = useState<number | null>(null);
 
   const loadingIcon =
-    data === null ? (
+    data === null && error === null ? (
       save.kind === "server" ? (
         <div className="absolute inset-0">
           <SavePreviewUnderlay
@@ -90,7 +91,19 @@ export const Eu4Ui = ({ save }: Eu4UiProps) => {
 
       <div className="absolute w-full">
         {loading !== null ? <ProgressBar height={32} value={loading.percent ?? 0} /> : null}
-        {error !== null ? (
+        {error !== null && isUnsupportedEnvironment(error) ? (
+          <Alert className="px-2 py-4" variant="error">
+            <Alert.Title>This browser can&apos;t draw the map</Alert.Title>
+            <Alert.Description>
+              <p>
+                The EU4 map is drawn with WebGL2 in a background worker, and this browser could not
+                start it. Turn on hardware acceleration in your browser settings, or update or
+                switch your browser.
+              </p>
+              <p className="mt-2 opacity-75">{getErrorMessage(error)}</p>
+            </Alert.Description>
+          </Alert>
+        ) : error !== null ? (
           <Alert className="px-2 py-4" variant="error">
             <Alert.Description>{getErrorMessage(error)}</Alert.Description>
           </Alert>
