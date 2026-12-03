@@ -53,6 +53,7 @@ function BuildingTypesChart({ types }: { types: BuildingTypeSummary[] }) {
     () =>
       types.slice(0, 30).map((t) => ({
         ...t,
+        id: t.building.key,
         name: t.building.name,
         domestic: t.levels - t.foreignLevels,
       })),
@@ -63,7 +64,7 @@ function BuildingTypesChart({ types }: { types: BuildingTypeSummary[] }) {
     return {
       dataset: {
         source: rows,
-        dimensions: ["name", "domestic", "foreignLevels"],
+        dimensions: ["id", "name", "domestic", "foreignLevels"],
       },
       grid: { left: 140, right: 24, top: 8, bottom: 64 },
       xAxis: {
@@ -84,14 +85,14 @@ function BuildingTypesChart({ types }: { types: BuildingTypeSummary[] }) {
           name: "Domestic",
           stack: "levels",
           itemStyle: { color: buildingOwnershipColors.domestic, ...markGap },
-          encode: { x: "domestic", y: "name" },
+          encode: { x: "domestic", y: "name", itemId: "id" },
         },
         {
           type: "bar",
           name: "Foreign",
           stack: "levels",
           itemStyle: { color: buildingOwnershipColors.foreign, ...markGap },
-          encode: { x: "foreignLevels", y: "name" },
+          encode: { x: "foreignLevels", y: "name", itemId: "id" },
         },
       ],
       tooltip: {

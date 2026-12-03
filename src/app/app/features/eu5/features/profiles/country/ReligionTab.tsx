@@ -78,10 +78,11 @@ function ReligionStackedBars({ breakdown }: { breakdown: ReligionShare[] }) {
         },
       },
       series: breakdown.map((r) => ({
+        id: r.religion.key,
         name: r.religion.name,
         type: "bar",
         stack: "total",
-        encode: { x: r.religion.name, y: "metric" },
+        encode: { x: r.religion.name, y: "metric", itemId: "metric" },
         itemStyle: { color: r.colorHex },
       })),
     };

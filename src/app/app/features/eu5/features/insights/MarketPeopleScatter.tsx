@@ -30,6 +30,7 @@ import {
   underFloor,
 } from "./countryScatter";
 import type { FloorMarker, LabelDot } from "./countryScatter";
+import { useEu5UserSelectionRevision } from "../../store/eu5Store";
 import { inWindow, logName, ResetZoom, SCATTER_GRID, useBoxZoom } from "./scatterZoom";
 import type { ZoomView } from "./scatterZoom";
 import { useEu5EntityChartClick } from "./useEntityChartClick";
@@ -190,6 +191,7 @@ export function MarketPeopleScatter({
         },
         series: [
           {
+            id: "market-people-median",
             type: "line",
             silent: true,
             symbol: "none",
@@ -202,8 +204,10 @@ export function MarketPeopleScatter({
             ],
           },
           {
+            id: "market-people-scatter",
             type: "scatter",
             data: dots.map((dot) => ({
+              id: dot.row.market.market.key,
               value: dot.value,
               symbolSize: dot.symbolSize,
               ...dot.floor,
@@ -229,7 +233,8 @@ export function MarketPeopleScatter({
     };
   }, [domain, dots, medianPerMillion, rows.length]);
 
-  const zoom = useBoxZoom(option);
+  const userSelectionRevision = useEu5UserSelectionRevision();
+  const zoom = useBoxZoom(option, `market-people-${userSelectionRevision}`);
 
   useEffect(() => {
     const chart = chartRef.current;
@@ -237,7 +242,7 @@ export function MarketPeopleScatter({
     const dot =
       hovered === null ? undefined : dots.find((d) => d.row.market.market.key === hovered);
     chart.setOption({ series: [ringSeries(dot ?? null)] });
-  }, [hovered, dots, option]);
+  }, [hovered, dots, zoom.option]);
   const zoomWindow = zoom.window;
   useEffect(() => {
     onZoomChange(
@@ -273,7 +278,7 @@ export function MarketPeopleScatter({
     <>
       <div className="relative">
         <EChart
-          option={option}
+          option={zoom.option}
           style={{ height: "420px", width: "100%" }}
           onInit={(chart) => {
             chartRef.current = chart;

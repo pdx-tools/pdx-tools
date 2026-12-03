@@ -1,3 +1,4 @@
+import { adaptiveDuration, withUpdateMotion } from "./chartMotion";
 import { memo, useEffect, useEffectEvent, useRef } from "react";
 import * as echarts from "echarts/core";
 import {
@@ -108,39 +109,86 @@ export const EChart = memo(function EChart({ option, style, onInit, className }:
   const theme = chartTheme(useGameTheme()?.theme);
   const onInitEvent = useEffectEvent((chart: echarts.ECharts) => onInit?.(chart));
 
+  const visibleRef = useRef(false);
+  const appliedRef = useRef<EChartProps["option"] | null>(null);
+  const lastUpdateRef = useRef<{ option: EChartProps["option"]; at: number } | null>(null);
+
+  const applyOption = useEffectEvent(() => {
+    const chart = chartRef.current;
+    if (!chart || !visibleRef.current || appliedRef.current === option) return;
+    const now = performance.now();
+    const isSameOption = lastUpdateRef.current?.option === option;
+    const duration = isSameOption ? 0 : adaptiveDuration(lastUpdateRef.current?.at ?? null, now);
+    const resolved = typeof option === "function" ? option(chart) : option;
+    chart.setOption(withUpdateMotion(resolved, duration), { notMerge: true });
+    appliedRef.current = option;
+    if (!isSameOption) lastUpdateRef.current = { option, at: now };
+  });
+
   useEffect(() => {
-    if (!containerRef.current) return;
+    const container = containerRef.current;
+    if (!container) return;
+    let rafId: number | undefined;
+    let cleanup: void | (() => void);
+    let size = { width: 0, height: 0 };
 
-    const chart = echarts.init(containerRef.current, theme);
-    chartRef.current = chart;
-    const cleanup = onInitEvent(chart);
+    const resize = () => {
+      const chart = chartRef.current;
+      if (!chart || !visibleRef.current) return;
+      const width = container.clientWidth;
+      const height = container.clientHeight;
+      if (width === 0 || height === 0 || (width === size.width && height === size.height)) return;
+      size = { width, height };
+      chart.resize();
+    };
 
-    let rafId: ReturnType<typeof requestAnimationFrame> | undefined;
+    const activate = () => {
+      if (!chartRef.current) {
+        const chart = echarts.init(container, theme);
+        chartRef.current = chart;
+        size = { width: container.clientWidth, height: container.clientHeight };
+        cleanup = onInitEvent(chart);
+      } else {
+        resize();
+      }
+      applyOption();
+    };
+
+    // Defer initializing off-screen charts and hold updates while clipped/hidden.
+    const visibility =
+      typeof IntersectionObserver !== "undefined"
+        ? new IntersectionObserver((entries) => {
+            const entry = entries.at(-1);
+            if (!entry) return;
+            visibleRef.current = entry.isIntersecting;
+            if (entry.isIntersecting) activate();
+          })
+        : null;
+    visibleRef.current = !visibility;
+    if (visibility) visibility.observe(container);
+    else activate();
+
     const resizeObserver = new ResizeObserver(() => {
       if (rafId != null) cancelAnimationFrame(rafId);
-      rafId = requestAnimationFrame(() => {
-        chart.resize();
-      });
+      rafId = requestAnimationFrame(resize);
     });
-
-    resizeObserver.observe(containerRef.current);
+    resizeObserver.observe(container);
 
     return () => {
       if (rafId != null) cancelAnimationFrame(rafId);
+      visibility?.disconnect();
       resizeObserver.disconnect();
       cleanup?.();
-      chart.dispose();
+      chartRef.current?.dispose();
       chartRef.current = null;
+      appliedRef.current = null;
+      lastUpdateRef.current = null;
     };
   }, [theme]);
 
   useEffect(() => {
-    const chart = chartRef.current;
-    if (!chart) return;
-
-    const resolved = typeof option === "function" ? option(chart) : option;
-    chart.setOption(resolved, { notMerge: true });
-  }, [option, theme]);
+    applyOption();
+  }, [option]);
 
   return (
     <div

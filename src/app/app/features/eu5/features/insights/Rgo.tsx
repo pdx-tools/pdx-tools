@@ -108,8 +108,11 @@ function RawMaterialScatter({ materials }: { materials: RgoMaterialSummary[] }) 
       },
       series: [
         {
+          id: "rgo-material-scatter",
           type: "custom",
           data: scatterData.map((d) => ({
+            id: d.rawMaterial.key,
+            name: d.rawMaterial.name,
             value: d.value,
             rawMaterial: d.rawMaterial,
             colorHex: d.rawMaterial.colorHex || fallbackColor,
@@ -138,6 +141,7 @@ function RawMaterialScatter({ materials }: { materials: RgoMaterialSummary[] }) 
               const atlasTotalH = goodsDimensions32.rows * GOODS_CELL_SIZE_32 * scale;
               return {
                 type: "group" as const,
+                name: d.rawMaterial.key,
                 x,
                 y,
                 clipPath: {
@@ -161,6 +165,8 @@ function RawMaterialScatter({ materials }: { materials: RgoMaterialSummary[] }) 
             }
             return {
               type: "circle" as const,
+              name: d.rawMaterial.key,
+              transition: ["shape"],
               shape: { cx: point[0], cy: point[1], r: half },
               style: { fill: d.rawMaterial.colorHex || fallbackColor, opacity: 0.75 },
             };
@@ -191,11 +197,12 @@ function RawMaterialProfileDeltaChart({ deltas }: { deltas: RgoMaterialProfileDe
     return {
       dataset: {
         source: data.map((d) => ({
+          id: d.rawMaterial.key,
           rawMaterialName: d.rawMaterialName,
           posBar: d.posBar,
           negBar: d.negBar,
         })),
-        dimensions: ["rawMaterialName", "posBar", "negBar"],
+        dimensions: ["id", "rawMaterialName", "posBar", "negBar"],
       },
       grid: { left: GOODS_AXIS_MARGIN, right: 24, top: 8, bottom: 48 },
       legend: {
@@ -243,14 +250,14 @@ function RawMaterialProfileDeltaChart({ deltas }: { deltas: RgoMaterialProfileDe
           name: "Over",
           type: "bar",
           stack: "delta",
-          encode: { x: "posBar", y: "rawMaterialName" },
+          encode: { x: "posBar", y: "rawMaterialName", itemId: "id" },
           itemStyle: { color: divergingPoles.cool, ...markGap },
         },
         {
           name: "Under",
           type: "bar",
           stack: "delta",
-          encode: { x: "negBar", y: "rawMaterialName" },
+          encode: { x: "negBar", y: "rawMaterialName", itemId: "id" },
           itemStyle: { color: divergingPoles.warm, ...markGap },
         },
       ],
