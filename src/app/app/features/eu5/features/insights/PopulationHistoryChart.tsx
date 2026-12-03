@@ -53,7 +53,7 @@ export function PopulationHistoryChart({
   const option = useMemo((): EChartsOption => {
     const series = filtered.map((c) => {
       return {
-        id: c.country.tag,
+        id: c.country.country.key,
         name: c.country.country.name,
         type: "line" as const,
         showSymbol: false,

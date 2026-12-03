@@ -1,9 +1,4 @@
-import {
-  CHART_UPDATE_EASING,
-  adaptiveDuration,
-  prefersReducedMotion,
-  subscribeReducedMotion,
-} from "./chartMotion";
+import { adaptiveDuration, withUpdateMotion } from "./chartMotion";
 import { memo, useEffect, useEffectEvent, useRef } from "react";
 import * as echarts from "echarts/core";
 import {
@@ -108,16 +103,6 @@ export interface EChartProps {
 export const escapeEChartsHtml = (value: unknown) =>
   echarts.format.encodeHTML(value == null ? "" : String(value));
 
-export function withUpdateMotion(option: EChartsOption, duration: number): EChartsOption {
-  return {
-    ...option,
-    animation: option.animation !== false && !prefersReducedMotion(),
-    animationDuration: option.animationDuration ?? duration,
-    animationDurationUpdate: option.animationDurationUpdate ?? duration,
-    animationEasingUpdate: option.animationEasingUpdate ?? CHART_UPDATE_EASING,
-  };
-}
-
 export const EChart = memo(function EChart({ option, style, onInit, className }: EChartProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<echarts.ECharts | null>(null);
@@ -169,11 +154,6 @@ export const EChart = memo(function EChart({ option, style, onInit, className }:
       applyOption();
     };
 
-    const unsubscribeMotion = subscribeReducedMotion(() => {
-      appliedRef.current = null;
-      applyOption();
-    });
-
     // Defer initializing off-screen charts and hold updates while clipped/hidden.
     const visibility =
       typeof IntersectionObserver !== "undefined"
@@ -196,7 +176,6 @@ export const EChart = memo(function EChart({ option, style, onInit, className }:
 
     return () => {
       if (rafId != null) cancelAnimationFrame(rafId);
-      unsubscribeMotion();
       visibility?.disconnect();
       resizeObserver.disconnect();
       cleanup?.();

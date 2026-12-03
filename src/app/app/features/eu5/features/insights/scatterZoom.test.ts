@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { inWindow, linearZoom, logName, logZoom, zoomedAxes } from "./scatterZoom";
-import type { ZoomWindow } from "./scatterZoom";
+import {
+  activeBoxZoom,
+  applyBoxZoom,
+  inWindow,
+  linearZoom,
+  logName,
+  logZoom,
+  zoomedAxes,
+} from "./scatterZoom";
+import type { BoxZoomState, ZoomWindow } from "./scatterZoom";
 
 describe("linearZoom", () => {
   it("ends on ticks of a round step", () => {
@@ -139,5 +147,45 @@ describe("inWindow", () => {
     expect(inWindow([1e6, 40000], window)).toBe(true);
     expect(inWindow([9e5, 5000], window)).toBe(false);
     expect(inWindow([2e6, 50000], window)).toBe(false);
+  });
+});
+
+describe("box zoom persistence", () => {
+  const range: ZoomWindow = { x: [10, 40], y: [5, 25] };
+  const makeOption = (seriesId: string) => ({
+    xAxis: { type: "value" as const },
+    yAxis: { type: "value" as const },
+    series: [{ id: seriesId, type: "scatter" as const, data: [] }],
+  });
+
+  it("persists zoom across option updates with the same resetKey and resets when resetKey changes", () => {
+    const first = makeOption("tick-1");
+    const second = makeOption("tick-2");
+    const saved: BoxZoomState = { option: first, resetKey: "rev-0", range, window: range };
+
+    // Playback tick updates option while resetKey stays the same.
+    const active = activeBoxZoom(saved, second, "rev-0");
+    expect(active).toBe(saved);
+
+    const nextOption = applyBoxZoom(second, active);
+    expect(typeof nextOption).toBe("function");
+    const resolved = typeof nextOption === "function" ? nextOption({} as never) : nextOption;
+    expect(resolved.series).toEqual(second.series);
+    expect(resolved.xAxis).toMatchObject({ min: 10, max: 40 });
+    expect(resolved.yAxis).toMatchObject({ min: 5, max: 25 });
+
+    // A new resetKey (e.g. user selection change) clears the zoom.
+    const cleared = activeBoxZoom(saved, second, "rev-1");
+    expect(cleared).toBeNull();
+    expect(applyBoxZoom(second, cleared)).toBe(second);
+  });
+
+  it("clears zoom on a new option when no resetKey is given", () => {
+    const first = makeOption("tick-1");
+    const second = makeOption("tick-2");
+    const saved: BoxZoomState = { option: first, resetKey: undefined, range, window: range };
+
+    expect(activeBoxZoom(saved, first)).toBe(saved);
+    expect(activeBoxZoom(saved, second)).toBeNull();
   });
 });

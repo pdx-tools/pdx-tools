@@ -1,3 +1,5 @@
+import type { EChartsOption } from "./EChart";
+
 export const CHART_UPDATE_DURATION = 450;
 export const CHART_UPDATE_EASING = "cubicInOut";
 
@@ -15,28 +17,20 @@ export const adaptiveDuration = (
     : Math.min(maxDuration, Math.max(0, (now - lastUpdateAt) * 0.8));
 
 let reducedMotionQuery: MediaQueryList | undefined;
-const reducedMotionListeners = new Set<() => void>();
-
-function ensureReducedMotionQuery(): MediaQueryList | null {
-  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return null;
-  if (reducedMotionQuery) return reducedMotionQuery;
-  const query = window.matchMedia("(prefers-reduced-motion: reduce)");
-  query.addEventListener("change", () => {
-    for (const listener of reducedMotionListeners) listener();
-  });
-  reducedMotionQuery = query;
-  return query;
-}
 
 /** Shared reduced-motion check backed by one MediaQueryList instead of per-chart matchMedia calls. */
 export function prefersReducedMotion(): boolean {
-  return ensureReducedMotionQuery()?.matches ?? false;
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
+  reducedMotionQuery ??= window.matchMedia("(prefers-reduced-motion: reduce)");
+  return reducedMotionQuery.matches;
 }
 
-export function subscribeReducedMotion(listener: () => void): () => void {
-  ensureReducedMotionQuery();
-  reducedMotionListeners.add(listener);
-  return () => {
-    reducedMotionListeners.delete(listener);
+export function withUpdateMotion(option: EChartsOption, duration: number): EChartsOption {
+  return {
+    ...option,
+    animation: option.animation !== false && !prefersReducedMotion(),
+    animationDuration: option.animationDuration ?? duration,
+    animationDurationUpdate: option.animationDurationUpdate ?? duration,
+    animationEasingUpdate: option.animationEasingUpdate ?? CHART_UPDATE_EASING,
   };
 }

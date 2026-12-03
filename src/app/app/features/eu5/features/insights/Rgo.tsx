@@ -138,7 +138,6 @@ function RawMaterialScatter({ materials }: { materials: RgoMaterialSummary[] }) 
               return {
                 type: "group" as const,
                 name: d.rawMaterial.key,
-                transition: ["x", "y"],
                 x,
                 y,
                 clipPath: {

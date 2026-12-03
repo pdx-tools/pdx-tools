@@ -193,6 +193,33 @@ type ScatterOption = EChartsOption | ((chart: echarts.ECharts, view?: ZoomView) 
 const resolve = (option: ScatterOption, chart: echarts.ECharts, view: ZoomView) =>
   typeof option === "function" ? option(chart, view) : option;
 
+export interface BoxZoomState {
+  option: ScatterOption;
+  resetKey: string | number | boolean | undefined;
+  range: ZoomWindow;
+  window: ZoomWindow;
+}
+
+export function activeBoxZoom(
+  zoom: BoxZoomState | null,
+  option: ScatterOption,
+  resetKey?: string | number | boolean,
+): BoxZoomState | null {
+  if (!zoom) return null;
+  const matches = resetKey !== undefined ? zoom.resetKey === resetKey : zoom.option === option;
+  return matches ? zoom : null;
+}
+
+export function applyBoxZoom(option: ScatterOption, zoom: BoxZoomState | null): ScatterOption {
+  if (!zoom) return option;
+  return (chart: echarts.ECharts): EChartsOption => {
+    const base = resolve(option, chart, { zoomed: true });
+    if (Array.isArray(base.xAxis) || Array.isArray(base.yAxis)) return base;
+    const { x, y } = zoomedAxes({ x: base.xAxis ?? {}, y: base.yAxis ?? {} }, zoom.range);
+    return { ...base, xAxis: x, yAxis: y };
+  };
+}
+
 /**
  * Drag a box over a scatter to zoom each axis to the box: the chart draws
  * again with its option and new ends on the axes. `option` is the option of
@@ -202,25 +229,9 @@ const resolve = (option: ScatterOption, chart: echarts.ECharts, view: ZoomView) 
  */
 export function useBoxZoom(option: ScatterOption, resetKey?: string | number | boolean) {
   // The option or key that the zoom is for, and its visible window.
-  const [zoom, setZoom] = useState<{
-    option: ScatterOption;
-    resetKey: string | number | boolean | undefined;
-    range: ZoomWindow;
-    window: ZoomWindow;
-  } | null>(null);
-  const zoomed =
-    zoom && (resetKey !== undefined ? zoom.resetKey === resetKey : zoom.option === option)
-      ? zoom
-      : null;
-  const zoomOption = useMemo(() => {
-    if (!zoomed) return option;
-    return (chart: echarts.ECharts): EChartsOption => {
-      const base = resolve(option, chart, { zoomed: true });
-      if (Array.isArray(base.xAxis) || Array.isArray(base.yAxis)) return base;
-      const { x, y } = zoomedAxes({ x: base.xAxis ?? {}, y: base.yAxis ?? {} }, zoomed.range);
-      return { ...base, xAxis: x, yAxis: y };
-    };
-  }, [option, zoomed]);
+  const [zoom, setZoom] = useState<BoxZoomState | null>(null);
+  const zoomed = activeBoxZoom(zoom, option, resetKey);
+  const zoomOption = useMemo(() => applyBoxZoom(option, zoomed), [option, zoomed]);
 
   const zoomChart = useEffectEvent((chart: echarts.ECharts, range: ZoomWindow) => {
     const base = resolve(option, chart, { zoomed: true });

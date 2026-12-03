@@ -1039,7 +1039,6 @@ export function GoodsPriceVsBaseChart({
               return {
                 type: "group" as const,
                 name: d.key,
-                transition: ["x" as const, "y" as const],
                 x,
                 y,
                 clipPath: {
@@ -1204,7 +1203,9 @@ function MarketsStressChart({ markets }: { markets: ScopedMarketSummary[] }) {
         trigger: "item",
         formatter: (params) => {
           if (Array.isArray(params)) return "";
-          const d = params.data as ScopedMarketSummary | undefined;
+          const dataIndex = params.dataIndex;
+          if (dataIndex == null) return "";
+          const d = markets[dataIndex];
           if (!d) return "";
           return marketTooltip(d);
         },
@@ -1214,13 +1215,12 @@ function MarketsStressChart({ markets }: { markets: ScopedMarketSummary[] }) {
           id: "markets-stress",
           type: "scatter",
           data: markets.map((m) => ({
-            ...m,
             id: m.market.market.key,
             name: m.market.market.name,
             value: [logPosition(m.marketValue, domain), m.shortagePressure],
           })),
           symbolSize: (_val, params) => {
-            const d = params.data as ScopedMarketSummary | undefined;
+            const d = markets[params.dataIndex];
             if (!d) return 6;
             const scaled = Math.sqrt((d.totalTaken / maxTaken) * 400) + 6;
             return Math.max(6, Math.min(36, scaled));
@@ -1228,7 +1228,7 @@ function MarketsStressChart({ markets }: { markets: ScopedMarketSummary[] }) {
           itemStyle: {
             ...dotRim,
             color: (params) => {
-              const d = params.data as ScopedMarketSummary | undefined;
+              const d = markets[params.dataIndex];
               return d?.market.colorHex ?? seriesColor(0);
             },
             opacity: 0.75,
@@ -1237,7 +1237,7 @@ function MarketsStressChart({ markets }: { markets: ScopedMarketSummary[] }) {
           label: {
             show: true,
             formatter: (params) => {
-              const d = params.data as ScopedMarketSummary | undefined;
+              const d = markets[params.dataIndex];
               if (!d) return "";
               return topMarkets.has(d.market.market.key) || markets.length <= 10
                 ? d.market.market.name.replace(/ Market$/, "")
@@ -1259,7 +1259,8 @@ function MarketsStressChart({ markets }: { markets: ScopedMarketSummary[] }) {
     kind: "market",
     backLabel: "Markets",
     getTarget: (params) => {
-      const market = params.data as ScopedMarketSummary | undefined;
+      const dataIndex = params.dataIndex;
+      const market = dataIndex == null ? null : markets[dataIndex];
       return market
         ? {
             id: market.market.market.key,

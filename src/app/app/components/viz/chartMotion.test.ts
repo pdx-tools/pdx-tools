@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { withUpdateMotion } from "./EChart";
-import { adaptiveDuration, CHART_UPDATE_DURATION, CHART_UPDATE_EASING } from "./chartMotion";
+import {
+  adaptiveDuration,
+  CHART_UPDATE_DURATION,
+  CHART_UPDATE_EASING,
+  withUpdateMotion,
+} from "./chartMotion";
 
 describe("chartMotion", () => {
   it("shortens update duration for rapid playback intervals and caps slow intervals", () => {
