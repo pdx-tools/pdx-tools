@@ -1,0 +1,13 @@
+{
+  "sections": {
+    "improvements": [
+      "EU5: see who lives in each market, and compare markets by pop type in the new People view of the Markets insight",
+      "EU5: goods icons appear next to good names"
+    ],
+    "fixes": [
+      "Show an error when a save fails to open, melt, download, or export instead of silently doing nothing",
+      "EU4 and EU5: explain when the browser cannot draw the map instead of showing a raw error",
+      "EU4: the Provinces and Dev Efficiency charts have help text"
+    ]
+  }
+}
