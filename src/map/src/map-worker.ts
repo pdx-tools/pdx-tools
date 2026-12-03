@@ -1,4 +1,5 @@
 import { overlayDate } from "./canvasOverlays";
+import { UNSUPPORTED_ENVIRONMENT } from "./errors";
 import { GLResources } from "./glResources";
 import { glContextOptions, WebGLMap } from "./map";
 import type { DrawEvent, MouseEvent, MoveEvent, UserRect, WheelEvent } from "./map";
@@ -91,7 +92,9 @@ export async function init(
   state.sourceUrls = sourceUrls;
   const gl = canvas.getContext("webgl2", glContextOptions());
   if (gl === null) {
-    throw new Error("unable to acquire webgl2 context");
+    const error = new Error("unable to acquire webgl2 context");
+    error.name = UNSUPPORTED_ENVIRONMENT;
+    throw error;
   }
 
   state.gl = gl;

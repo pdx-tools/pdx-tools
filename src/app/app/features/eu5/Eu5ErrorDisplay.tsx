@@ -1,6 +1,7 @@
 import { Link } from "react-router";
 import ExclamationTriangleIcon from "@heroicons/react/24/outline/ExclamationTriangleIcon";
 import { getErrorMessage } from "@/lib/getErrorMessage";
+import { isUnsupportedEnvironment } from "@/lib/unsupportedEnvironment";
 import { DISCORD_INVITE_URL } from "@/lib/links";
 import { DiscordIcon, GithubIcon } from "@/components/icons";
 import { useEngineActions } from "@/features/engine";
@@ -20,6 +21,10 @@ const SUPPORT_LINKS = [
 ];
 
 function isWebGPUError(error: unknown): boolean {
+  if (isUnsupportedEnvironment(error)) {
+    return true;
+  }
+
   const message = getErrorMessage(error).toLowerCase();
   return message.includes("webgpu");
 }

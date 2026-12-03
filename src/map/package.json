@@ -10,6 +10,7 @@
       "import": "./src/index.ts",
       "require": "./src/index.ts"
     },
+    "./errors": "./src/errors.ts",
     "./map.frag": "./assets/shaders/map.frag",
     "./map.vert": "./assets/shaders/map.vert",
     "./xbr.frag": "./assets/shaders/xbr.frag",
