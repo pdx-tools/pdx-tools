@@ -1,33 +1,17 @@
-import { GOODS_CELL_SIZE_32, goodsAtlasData, goodsAtlasUrl32, goodsDimensions32 } from "./goods";
+import { escapeEChartsHtml } from "@/components/viz/EChart";
+import { GOODS_ICON_SIZE, goodsAtlasUrl32, goodsDimensions32, goodsIconIndex } from "./goods";
 
-const warnedMissing = new Set<string>();
-const ICON_SCALE = 0.5;
-
-function warnOnce(family: string, id: string) {
-  if (process.env.NODE_ENV !== "production") {
-    const key = `${family}:${id}`;
-    if (!warnedMissing.has(key)) {
-      warnedMissing.add(key);
-      console.warn(`[Eu5Icon] Missing icon: family="${family}" id="${id}"`);
-    }
-  }
+function goodsIconHtml(id: string): string {
+  const { row, col } = goodsDimensions32.coordinates(goodsIconIndex(id));
+  const size = GOODS_ICON_SIZE;
+  const x = col * size;
+  const y = row * size;
+  const totalW = goodsDimensions32.cols * size;
+  const totalH = goodsDimensions32.rows * size;
+  return `<span style="display:inline-block;width:${size}px;height:${size}px;background-image:url(${goodsAtlasUrl32});background-position:-${x}px -${y}px;background-size:${totalW}px ${totalH}px;vertical-align:middle"></span>`;
 }
 
-export function goodsIconHtml(id: string): string {
-  let index = goodsAtlasData[id];
-  if (index === undefined) {
-    warnOnce("goods", id);
-    index = goodsAtlasData["_default"];
-  }
-  if (index === undefined) {
-    const size = GOODS_CELL_SIZE_32 * ICON_SCALE;
-    return `<span style="display:inline-block;width:${size}px;height:${size}px"></span>`;
-  }
-  const { row, col } = goodsDimensions32.coordinates(index);
-  const size = GOODS_CELL_SIZE_32 * ICON_SCALE;
-  const x = col * GOODS_CELL_SIZE_32 * ICON_SCALE;
-  const y = row * GOODS_CELL_SIZE_32 * ICON_SCALE;
-  const totalW = goodsDimensions32.cols * GOODS_CELL_SIZE_32 * ICON_SCALE;
-  const totalH = goodsDimensions32.rows * GOODS_CELL_SIZE_32 * ICON_SCALE;
-  return `<div style="display:inline-block;width:${size}px;height:${size}px;background-image:url(${goodsAtlasUrl32});background-position:-${x}px -${y}px;background-size:${totalW}px ${totalH}px;image-rendering:crisp-edges;vertical-align:middle"></div>`;
+/** A good's icon and bold name, for a chart tooltip. */
+export function goodNameHtml(good: { key: string; name: string }): string {
+  return `<span style="display:inline-flex;align-items:center;gap:6px;vertical-align:middle">${goodsIconHtml(good.key)}<strong>${escapeEChartsHtml(good.name)}</strong></span>`;
 }

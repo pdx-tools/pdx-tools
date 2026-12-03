@@ -2,6 +2,7 @@ import type { LocationProfile } from "@/wasm/wasm_eu5";
 import { Figure } from "../../../components/Figure";
 import { CountryLink, MarketLink } from "../EntityLink";
 import { SectionTitle, StatItem } from "../../../components";
+import { GoodName } from "../../../components/GoodName";
 
 interface Props {
   profile: LocationProfile;
@@ -26,7 +27,9 @@ export function LocationOverviewTab({ profile }: Props) {
         <StatItem boxed label="Wealth" value={<Figure value={s.wealth} />} />
         <StatItem boxed label="Terrain" value={s.terrain} />
         {s.religion && <StatItem boxed label="Religion" value={s.religion.name} />}
-        {s.rawMaterial && <StatItem boxed label="Raw Material" value={s.rawMaterial.name} />}
+        {s.rawMaterial && (
+          <StatItem boxed label="Raw Material" value={<GoodName good={s.rawMaterial} />} />
+        )}
       </div>
 
       {profile.header.owner && (

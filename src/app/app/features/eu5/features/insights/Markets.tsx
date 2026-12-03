@@ -31,7 +31,12 @@ import {
   yAxisName,
   labelHalo,
 } from "@/components/viz/echartsTheme";
-import { goodsIconHtml } from "../../components/icons/eu5IconHtml";
+import { goodNameHtml } from "../../components/icons/eu5IconHtml";
+import {
+  GOODS_AXIS_MARGIN,
+  goodsAxisLabel,
+  useGoodsAtlas,
+} from "../../components/icons/goodsAxisLabel";
 import {
   GOODS_CELL_SIZE_32,
   goodsAtlasData,
@@ -294,7 +299,7 @@ export type GoodsPressureMetric = "units" | "value";
 
 function goodTooltip(d: ScopedGoodSummary): string {
   return [
-    `<strong>${escapeEChartsHtml(d.good.name)}</strong>`,
+    goodNameHtml(d.good),
     `Supply: ${formatExact(d.supply)}`,
     `Demand: ${formatExact(d.demand)}`,
     `Total Taken: ${formatExact(d.totalTaken)}`,
@@ -328,6 +333,7 @@ export function GoodsPressureChart({
     onMetricChange?.(m);
   };
   const isValueMetric = metric === "value";
+  const atlas = useGoodsAtlas();
 
   const sorted = useMemo((): GoodBarDatum[] => {
     const top = [...goods]
@@ -388,7 +394,7 @@ export function GoodsPressureChart({
         dimensions: ["goodName", "shortageBar", "surplusBar"],
       },
       grid: {
-        left: 100,
+        left: GOODS_AXIS_MARGIN,
         right: 20,
         top: 30,
         bottom: 24,
@@ -403,7 +409,10 @@ export function GoodsPressureChart({
       yAxis: {
         type: "category",
         inverse: true,
-        axisLabel: { width: 90 },
+        axisLabel: goodsAxisLabel(
+          atlas,
+          sorted.map((g) => g.good.key),
+        ),
       },
       tooltip: {
         ...chartTooltip,
@@ -468,7 +477,7 @@ export function GoodsPressureChart({
         },
       ],
     };
-  }, [sorted, isValueMetric, selectedGoodKey]);
+  }, [sorted, isValueMetric, selectedGoodKey, atlas]);
 
   if (!hasImbalance) {
     return (
@@ -1109,7 +1118,7 @@ export function GoodsPriceVsBaseChart({
           const trajectory =
             d.trajectoryPct == null ? undefined : `${formatRate(d.trajectoryPct / 100)} base/mo`;
           return [
-            `<span style="display:inline-flex;align-items:center;gap:6px;vertical-align:middle">${goodsIconHtml(d.key)}<strong>${escapeEChartsHtml(d.name)}</strong></span>`,
+            goodNameHtml(d),
             `Current Price: ${formatExact(d.value[1])}`,
             `Base Price: ${formatExact(d.base)}`,
             `vs Base: ${formatVsBase(d.value[0] / 100)}`,

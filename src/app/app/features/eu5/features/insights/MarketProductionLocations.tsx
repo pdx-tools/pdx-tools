@@ -5,6 +5,7 @@ import type { MarketProductionLocationSummary } from "@/wasm/wasm_eu5";
 import { formatExactPercent, formatFixed, formatPercent } from "../../numberFormatting";
 import { LocationLink } from "../profiles/LocationLink";
 import { CountryLink } from "../profiles/EntityLink";
+import { GoodName } from "../../components/GoodName";
 
 const BACK_LABEL = "Markets";
 const columnHelper = createColumnHelper<MarketProductionLocationSummary>();
@@ -30,7 +31,10 @@ export function MarketProductionLocations({
         sortFn: (a, b) =>
           (a.original.rawMaterial?.name ?? "").localeCompare(b.original.rawMaterial?.name ?? ""),
         meta: Eu5DataTable.meta({ headerLabel: "Good" }),
-        cell: (info) => info.getValue()?.name ?? "—",
+        cell: (info) => {
+          const good = info.getValue();
+          return good ? <GoodName good={good} /> : "—";
+        },
       }),
       columnHelper.accessor("rgoLevel", {
         sortFn: "basic",

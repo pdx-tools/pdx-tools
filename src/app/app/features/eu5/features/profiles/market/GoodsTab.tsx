@@ -10,7 +10,8 @@ import {
 import type { GoodsPressureMetric } from "../../insights/Markets";
 import { useEu5Trigger } from "../useEu5Trigger";
 import { Figure } from "../../../components/Figure";
-import type { ScopedGoodSummary } from "@/wasm/wasm_eu5";
+import { GoodName } from "../../../components/GoodName";
+import type { GoodRef, ScopedGoodSummary } from "@/wasm/wasm_eu5";
 import { GameSegmented, SectionTitle, Skeleton } from "../../../components";
 
 const TRADE_CATEGORIES = new Set(["Trade", "BurgherTrades"]);
@@ -26,15 +27,13 @@ function isNonTradeNonConstructionCategory(cat: string): boolean {
 }
 
 type ImportRow = {
-  name: string;
-  colorHex: string;
+  good: GoodRef;
   unmetUnits: number;
   unmetValue: number;
 };
 
 type ExportRow = {
-  name: string;
-  colorHex: string;
+  good: GoodRef;
   shippedUnits: number;
   shippedValue: number;
 };
@@ -52,8 +51,7 @@ function computeImportRows(goods: ScopedGoodSummary[]): ImportRow[] {
     if (unmetUnits < 0.0001) continue;
     const price = g.weightedPrice > 0 ? g.weightedPrice : (g.defaultMarketPrice ?? 0);
     rows.push({
-      name: g.good.name,
-      colorHex: g.good.colorHex,
+      good: g.good,
       unmetUnits,
       unmetValue: unmetUnits * price,
     });
@@ -70,8 +68,7 @@ function computeExportRows(goods: ScopedGoodSummary[]): ExportRow[] {
     if (shippedUnits < 0.0001) continue;
     const price = g.weightedPrice > 0 ? g.weightedPrice : (g.defaultMarketPrice ?? 0);
     rows.push({
-      name: g.good.name,
-      colorHex: g.good.colorHex,
+      good: g.good,
       shippedUnits,
       shippedValue: shippedUnits * price,
     });
@@ -79,20 +76,11 @@ function computeExportRows(goods: ScopedGoodSummary[]): ExportRow[] {
   return rows;
 }
 
-function GoodDot({ color }: { color: string }) {
-  return (
-    <span
-      className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
-      style={{ backgroundColor: color || chartInk.muted }}
-    />
-  );
-}
-
 function SummaryTable({
   rows,
   metric,
 }: {
-  rows: { name: string; colorHex: string; primaryUnits: number; primaryValue: number }[];
+  rows: { good: GoodRef; primaryUnits: number; primaryValue: number }[];
   metric: GoodsPressureMetric;
 }) {
   const sorted = useMemo(
@@ -119,15 +107,15 @@ function SummaryTable({
         const secondary = metric === "units" ? row.primaryValue : row.primaryUnits;
         const barPct = (primary / topValue) * 100;
         return (
-          <div key={row.name} className="flex items-center gap-2 rounded px-2 py-1">
-            <GoodDot color={row.colorHex} />
-            <span className="w-20 shrink-0 truncate text-xs font-semibold text-game-ink-100">
-              {row.name}
-            </span>
+          <div key={row.good.key} className="flex items-center gap-2 rounded px-2 py-1">
+            <GoodName
+              good={row.good}
+              className="w-[102px] shrink-0 text-xs font-semibold text-game-ink-100"
+            />
             <div className="relative h-3 flex-1 overflow-hidden rounded-full bg-game-panel-hover">
               <div
                 className="absolute inset-y-0 left-0 rounded-full bg-current opacity-70"
-                style={{ width: `${barPct}%`, color: row.colorHex || chartInk.muted }}
+                style={{ width: `${barPct}%`, color: row.good.colorHex || chartInk.muted }}
               />
             </div>
             <span className="w-11 shrink-0 text-right text-xs font-semibold text-game-ink-100">
@@ -156,8 +144,7 @@ function ImportExportSummary({
   const importTableRows = useMemo(
     () =>
       importRows.map((r) => ({
-        name: r.name,
-        colorHex: r.colorHex,
+        good: r.good,
         primaryUnits: r.unmetUnits,
         primaryValue: r.unmetValue,
       })),
@@ -170,8 +157,7 @@ function ImportExportSummary({
         .sort((a, b) => b.shippedUnits - a.shippedUnits)
         .slice(0, 10)
         .map((r) => ({
-          name: r.name,
-          colorHex: r.colorHex,
+          good: r.good,
           primaryUnits: r.shippedUnits,
           primaryValue: r.shippedValue,
         })),
