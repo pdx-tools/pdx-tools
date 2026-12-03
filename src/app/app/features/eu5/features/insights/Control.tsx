@@ -164,7 +164,7 @@ function ControlLossBars({ countries }: { countries: CountryControlBarSummary[] 
     return {
       dataset: {
         source: rows,
-        dimensions: ["name", "superficial", "functional", "effective", "great"],
+        dimensions: ["id", "name", "superficial", "functional", "effective", "great"],
       },
       legend: {
         bottom: 0,
@@ -201,28 +201,28 @@ function ControlLossBars({ countries }: { countries: CountryControlBarSummary[] 
           name: "Superficial (<25%)",
           type: "bar",
           stack: "loss",
-          encode: { x: "superficial", y: "name" },
+          encode: { x: "superficial", y: "name", itemId: "id" },
           itemStyle: { color: CONTROL_BANDS[0].color, ...markGap },
         },
         {
           name: "Functional (25-50%)",
           type: "bar",
           stack: "loss",
-          encode: { x: "functional", y: "name" },
+          encode: { x: "functional", y: "name", itemId: "id" },
           itemStyle: { color: CONTROL_BANDS[1].color, ...markGap },
         },
         {
           name: "Effective (50-75%)",
           type: "bar",
           stack: "loss",
-          encode: { x: "effective", y: "name" },
+          encode: { x: "effective", y: "name", itemId: "id" },
           itemStyle: { color: CONTROL_BANDS[2].color, ...markGap },
         },
         {
           name: "Great (75-90%)",
           type: "bar",
           stack: "loss",
-          encode: { x: "great", y: "name" },
+          encode: { x: "great", y: "name", itemId: "id" },
           itemStyle: { color: CONTROL_BANDS[3].color, ...markGap },
         },
       ],

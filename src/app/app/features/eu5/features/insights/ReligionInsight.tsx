@@ -152,7 +152,7 @@ function StateReligionChart({ stateReligions }: { stateReligions: StateReligionR
           name: "State-religion population",
           type: "bar",
           stack: "population",
-          encode: { x: "stateReligionPopulation", y: "religion" },
+          encode: { x: "stateReligionPopulation", y: "religion", itemId: "religion" },
           // Religion identity comes from each datum; this series represents its share.
           color: chartInk.secondary,
           itemStyle: {
@@ -165,7 +165,7 @@ function StateReligionChart({ stateReligions }: { stateReligions: StateReligionR
           name: "Other-faith population",
           type: "bar",
           stack: "population",
-          encode: { x: "otherFaithPopulation", y: "religion" },
+          encode: { x: "otherFaithPopulation", y: "religion", itemId: "religion" },
           itemStyle: { color: chartInk.track, ...markGap },
         },
       ],

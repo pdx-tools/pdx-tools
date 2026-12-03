@@ -50,7 +50,7 @@ import {
 import { useEu5EntityChartClick } from "./useEntityChartClick";
 import { logAxis, logDomain, logPosition } from "./countryScatter";
 import { logName, ResetZoom, SCATTER_GRID, useBoxZoom } from "./scatterZoom";
-import { useEu5SaveDate } from "../../store/eu5Store";
+import { useEu5SaveDate, useEu5UserSelectionRevision } from "../../store/eu5Store";
 import { EmptyNote, GameSegmented, GameTabs, SectionTitle, StatItem } from "../../components";
 import { usePanelNav } from "../profiles/PanelNavContext";
 import type { MarketsView } from "../profiles/PanelNavContext";
@@ -381,11 +381,12 @@ export function GoodsPressureChart({
     return {
       dataset: {
         source: sorted.map((g) => ({
+          id: g.good.key,
           goodName: g.good.name,
           shortageBar: g.shortageBar,
           surplusBar: g.surplusBar,
         })),
-        dimensions: ["goodName", "shortageBar", "surplusBar"],
+        dimensions: ["id", "goodName", "shortageBar", "surplusBar"],
       },
       grid: {
         left: 100,
@@ -425,7 +426,7 @@ export function GoodsPressureChart({
           name: `Surplus ${metricLabel}`,
           type: "bar",
           stack: "balance",
-          encode: { x: "surplusBar", y: "goodName" },
+          encode: { x: "surplusBar", y: "goodName", itemId: "id" },
           // ECharts needs a series color to render the mark-line swatch.
           color: divergingPoles.cool,
           itemStyle: {
@@ -455,7 +456,7 @@ export function GoodsPressureChart({
           name: `Shortage ${metricLabel}`,
           type: "bar",
           stack: "balance",
-          encode: { x: "shortageBar", y: "goodName" },
+          encode: { x: "shortageBar", y: "goodName", itemId: "id" },
           color: divergingPoles.warm,
           itemStyle: {
             color: (params) => {
@@ -716,13 +717,13 @@ function MarketGoodFulfillmentChart({ good }: { good: ScopedGoodSummary }) {
         {
           name: "Demanded",
           type: "bar",
-          encode: { x: "demanded", y: "category" },
+          encode: { x: "demanded", y: "category", itemId: "category" },
           itemStyle: { color: seriesColor(0), opacity: 0.65 },
         },
         {
           name: "Taken",
           type: "bar",
-          encode: { x: "taken", y: "category" },
+          encode: { x: "taken", y: "category", itemId: "category" },
           itemStyle: { color: seriesColor(1), opacity: 0.8 },
         },
       ],
@@ -919,6 +920,7 @@ export function GoodsPriceVsBaseChart({
     const data = filtered.map((g) => {
       const isTopMover = topMoverKeys.has(g.good.key);
       return {
+        id: g.good.key,
         value: [
           ((g.weightedPrice - g.defaultMarketPrice) / g.defaultMarketPrice) * 100,
           g.weightedPrice,
@@ -938,6 +940,7 @@ export function GoodsPriceVsBaseChart({
     const arrowData = buildGoodsPriceArrowData(filtered);
     const series: EChartsOption["series"] = [
       {
+        id: "goods-price-arrows",
         type: "custom",
         silent: true,
         z: 5,
@@ -994,6 +997,7 @@ export function GoodsPriceVsBaseChart({
         },
       },
       {
+        id: "goods-price-vs-base",
         type: "custom" as const,
         selectedMode: false,
         data,
@@ -1034,6 +1038,7 @@ export function GoodsPriceVsBaseChart({
               const spriteY = row * GOODS_CELL_SIZE_32 * SCALE;
               return {
                 type: "group" as const,
+                name: d.key,
                 x,
                 y,
                 clipPath: {
@@ -1207,8 +1212,13 @@ function MarketsStressChart({ markets }: { markets: ScopedMarketSummary[] }) {
       },
       series: [
         {
+          id: "markets-stress",
           type: "scatter",
-          data: markets.map((m) => [logPosition(m.marketValue, domain), m.shortagePressure]),
+          data: markets.map((m) => ({
+            id: m.market.market.key,
+            name: m.market.market.name,
+            value: [logPosition(m.marketValue, domain), m.shortagePressure],
+          })),
           symbolSize: (_val, params) => {
             const d = markets[params.dataIndex];
             if (!d) return 6;
@@ -1243,7 +1253,8 @@ function MarketsStressChart({ markets }: { markets: ScopedMarketSummary[] }) {
     };
   }, [markets, topMarkets, maxTaken, domain]);
 
-  const zoom = useBoxZoom(option);
+  const userSelectionRevision = useEu5UserSelectionRevision();
+  const zoom = useBoxZoom(option, `markets-stress-${userSelectionRevision}`);
   const handleClick = useEu5EntityChartClick({
     kind: "market",
     backLabel: "Markets",
@@ -1264,7 +1275,8 @@ function MarketsStressChart({ markets }: { markets: ScopedMarketSummary[] }) {
     <>
       <div className="relative">
         <EChart
-          option={option}
+          gpuScatter
+          option={zoom.option}
           style={{ height: "420px", width: "100%" }}
           onInit={(chart) => {
             handleClick(chart);
