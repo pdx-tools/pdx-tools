@@ -87,6 +87,15 @@
           "sha256": "44633e2f1eb7acdda317e6d1cf367ba3655db9bc57ba384d9d95ca1a5112601d"
         }
       ]
+    },
+    "vic3": {
+      "releases": [
+        {
+          "branch": "public",
+          "game_version": "1.15.0",
+          "sha256": ""
+        }
+      ]
     }
   }
 }

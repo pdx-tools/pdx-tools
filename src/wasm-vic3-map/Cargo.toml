@@ -1,0 +1,19 @@
+[package]
+name = "wasm-vic3-map"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+tsify = { workspace = true, default-features = false, features = ["js"] }
+vic3app = { workspace = true }
+wasm-bindgen = { workspace = true }
+wasm-pdx-core = { workspace = true }
+wasm-province-map = { workspace = true }
