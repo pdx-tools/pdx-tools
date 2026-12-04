@@ -8,7 +8,10 @@ use campaign_analysis::{
     PrefixKey, Prefixed, RowColumns, Series, Table, TableError, TextId, TextRegistry, TextRow,
     Texts, View, check_length,
 };
-use eu5save::models::{CountryId, Gamestate, LocationId, LocationRank, MarketId};
+use eu5save::hash::FxHashMap;
+use eu5save::models::{
+    BStr, CountryId, Gamestate, GoodName, LocationId, LocationRank, MarketId, ReligionId,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -601,10 +604,16 @@ impl Analytics {
         }
 
         let mut totals = BTreeMap::<CountryId, CountryAccumulator<'_>>::new();
-        let mut religions = BTreeMap::<(CountryId, &str), f64>::new();
-        let mut materials = BTreeMap::<(CountryId, &str), f64>::new();
-        let mut buildings = BTreeMap::<(CountryId, &str), f64>::new();
+        // Sum the breakdowns by the save's own keys, and look up their text
+        // once per key at the end. A text key costs a string comparison at
+        // each step of a B-tree search and a UTF-8 check for every pop.
+        let mut religions = FxHashMap::<(CountryId, ReligionId), f64>::default();
+        let mut materials = FxHashMap::<(CountryId, &GoodName<'_>), f64>::default();
+        let mut buildings = FxHashMap::<(CountryId, BStr<'_>), f64>::default();
+        let mut location_religions = Vec::<(ReligionId, f64)>::new();
         let mut country_markets = BTreeSet::<CountryMarket>::new();
+        // The owner of each location that has a country row.
+        let mut owners = game.locations.create_index(None::<CountryId>);
 
         for entry in game.locations.iter() {
             let location = entry.location();
@@ -615,6 +624,7 @@ impl Analytics {
                 continue;
             };
             let country_id = owner.id();
+            owners[entry.idx()] = Some(country_id);
             let total = totals.entry(country_id).or_insert_with(|| {
                 let data = owner.data();
                 CountryAccumulator {
@@ -628,7 +638,32 @@ impl Analytics {
                     ..Default::default()
                 }
             });
-            let pop = finite(game.location_population(location)).unwrap_or(0.0);
+            // One pass over the pops gives the population and the religions.
+            let mut location_pop = 0.0;
+            location_religions.clear();
+            for &id in location.population.pops {
+                let Some(pop) = game.population.database.lookup(id) else {
+                    continue;
+                };
+                let size = (pop.size * POP_SIZE_SCALE).floor();
+                location_pop += size;
+                if game.religion_manager.lookup(pop.religion).is_some() {
+                    let size = finite(size).unwrap_or(0.0);
+                    if size > 0.0 {
+                        match location_religions
+                            .iter_mut()
+                            .find(|(religion, _)| *religion == pop.religion)
+                        {
+                            Some((_, total)) => *total += size,
+                            None => location_religions.push((pop.religion, size)),
+                        }
+                    }
+                }
+            }
+            for &(religion, size) in &location_religions {
+                *religions.entry((country_id, religion)).or_default() += size;
+            }
+            let pop = finite(location_pop).unwrap_or(0.0);
             let dev = finite(location.development).unwrap_or(0.0);
             let effective = finite(location.control * dev).unwrap_or(0.0);
             total.population += pop;
@@ -652,9 +687,7 @@ impl Analytics {
             if levels > 0.0
                 && let Some(material) = location.raw_material.as_ref()
             {
-                *materials
-                    .entry((country_id, material.to_str()))
-                    .or_default() += levels;
+                *materials.entry((country_id, material)).or_default() += levels;
             }
             if let Some(&center) = location.market.and_then(|id| market_centers.get(&id)) {
                 country_markets.insert(CountryMarket {
@@ -662,41 +695,22 @@ impl Analytics {
                     center,
                 });
             }
-            for &id in location.population.pops {
-                if let Some(pop) = game.population.database.lookup(id)
-                    && let Some(religion) = game.religion_manager.lookup(pop.religion)
-                {
-                    let size = finite((pop.size * POP_SIZE_SCALE).floor()).unwrap_or(0.0);
-                    if size > 0.0 {
-                        *religions
-                            .entry((country_id, religion.key.to_str()))
-                            .or_default() += size;
-                    }
-                }
-            }
         }
 
         for building in game.building_manager.database.iter() {
             let Some(idx) = game.locations.get(building.location) else {
                 continue;
             };
-            let location = game.locations.index(idx).location();
-            if location.owner.is_dummy() {
-                continue;
-            }
-            let Some(owner) = game.countries.get_entry(location.owner) else {
+            let Some(country_id) = owners[idx] else {
                 continue;
             };
-            let country_id = owner.id();
             if let Some(total) = totals.get_mut(&country_id) {
                 let levels = finite(building.level).unwrap_or(0.0);
                 total.building_levels += levels;
                 total.building_employment +=
                     finite(building.employed * POP_SIZE_SCALE).unwrap_or(0.0);
                 if levels > 0.0 {
-                    *buildings
-                        .entry((country_id, building.kind.to_str()))
-                        .or_default() += levels;
+                    *buildings.entry((country_id, building.kind)).or_default() += levels;
                 }
             }
         }
@@ -769,15 +783,38 @@ impl Analytics {
             },
         )?;
 
-        let (religions, country_religions) = build_breakdown(religions, "religions", |value| {
-            CountryReligionColumns { value }
-        })?;
-        let (materials, country_materials) = build_breakdown(materials, "materials", |value| {
-            CountryMaterialColumns { value }
-        })?;
-        let (buildings, country_buildings) = build_breakdown(buildings, "buildings", |value| {
-            CountryBuildingColumns { value }
-        })?;
+        // Key the breakdowns by text. Two save keys with one text add up.
+        let mut religion_texts = BTreeMap::<(CountryId, &str), f64>::new();
+        for ((country, id), size) in religions {
+            if let Some(religion) = game.religion_manager.lookup(id) {
+                *religion_texts
+                    .entry((country, religion.key.to_str()))
+                    .or_default() += size;
+            }
+        }
+        let mut material_texts = BTreeMap::<(CountryId, &str), f64>::new();
+        for ((country, material), levels) in materials {
+            *material_texts
+                .entry((country, material.to_str()))
+                .or_default() += levels;
+        }
+        let mut building_texts = BTreeMap::<(CountryId, &str), f64>::new();
+        for ((country, kind), levels) in buildings {
+            *building_texts.entry((country, kind.to_str())).or_default() += levels;
+        }
+
+        let (religions, country_religions) =
+            build_breakdown(religion_texts, "religions", |value| {
+                CountryReligionColumns { value }
+            })?;
+        let (materials, country_materials) =
+            build_breakdown(material_texts, "materials", |value| {
+                CountryMaterialColumns { value }
+            })?;
+        let (buildings, country_buildings) =
+            build_breakdown(building_texts, "buildings", |value| {
+                CountryBuildingColumns { value }
+            })?;
         let country_markets =
             Table::sorted_prefix(country_markets.into_iter().collect(), CountryMarketColumns)?;
 
