@@ -742,3 +742,203 @@ pub mod rgo {
         }
     }
 }
+
+/// Who made which goods last month. The save records the goods that each
+/// country made and what each market made by source, so the units are exact,
+/// except a country's share of base production, which is estimated. A
+/// country's buildings can stand in any market and do not record their output,
+/// so a country's figure cannot be split between markets: a scope of markets
+/// lists markets and goods, never countries. A country's value at market
+/// prices is an estimate too: each good at its average price across the
+/// markets that made it.
+pub mod production {
+    use super::*;
+
+    /// What the save records about production. Saves of patches before 1.3
+    /// do not split the production of a market by source, and their country
+    /// records do not add up to the production of the markets, so they do
+    /// not count as recorded.
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+    #[serde(rename_all = "camelCase")]
+    pub struct ProductionRecords {
+        /// The save records the goods that each country made, and the
+        /// production of each market by source.
+        pub recorded: bool,
+    }
+
+    /// A good that the save's markets made, resolved from its name once.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub struct ProductionGood(pub(crate) usize);
+
+    /// What Markets › Production covers: every market, the markets whose
+    /// center is selected, or the selected countries.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+    #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+    #[serde(rename_all = "camelCase")]
+    pub enum ProductionScope {
+        World,
+        Markets,
+        Countries,
+    }
+
+    /// What the selection made of one good: the selected markets, or the
+    /// selected countries, as the good's rows mark them.
+    #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+    #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+    #[serde(rename_all = "camelCase")]
+    pub struct GoodSelection {
+        /// Markets or countries
+        pub scope: ProductionScope,
+        /// The selected rows that made the good
+        pub count: u32,
+        pub units: f64,
+        pub rgo: f64,
+        pub buildings: f64,
+        pub base: f64,
+        /// The selected markets' price, weighted by their units; none for
+        /// countries, whose goods cross markets.
+        pub market_price: Option<f64>,
+    }
+
+    present_dto! {
+        pub(crate) mod workspace;
+        pub mod presentation;
+
+        /// What a scope (a country, a market, or the markets of a selection)
+        /// made of one good last month.
+        pub ProductionGoodRow<'a> {
+            good: crate::presentation::GoodRefSource<'a> => crate::presentation::GoodRef,
+            units: f64,
+            // Raw materials of the land (RGOs).
+            rgo: f64,
+            buildings: f64,
+            // Base production of unemployed peasants.
+            base: f64,
+            // The units at the good's base price.
+            base_value: f64,
+            // The units at market prices: the price of the market that made
+            // them, or for a country, the average price of the markets that
+            // made the good.
+            market_value: f64,
+            // The supply and demand of the good in the markets of the scope, a
+            // month. Zero for a scope of countries, whose goods cross markets.
+            supply: f64,
+            demand: f64,
+            world_units: f64,
+            // The scope's rank among the countries, or the markets, that made
+            // the good, and the others with its units. Zero for a scope of
+            // several markets.
+            rank: u32,
+            tied: u32,
+            producer_count: u32,
+        }
+
+        /// What a scope made last month, good by good.
+        pub ProductionGoodsData<'a> {
+            records: ProductionRecords,
+            base_value: f64,
+            market_value: f64,
+            world_base_value: f64,
+            world_market_value: f64,
+            // The goods the world made.
+            world_good_count: u32,
+            // The scope's rank by base value among the countries, or the
+            // markets, that made something, and the others with its value.
+            // Zero for a scope of several markets.
+            rank: u32,
+            tied: u32,
+            producer_count: u32,
+            // The countries that made something but own no land, only
+            // buildings in others' land.
+            landless_producer_count: u32,
+            // The goods with the most base value first.
+            goods: Vec<ProductionGoodRow<'a>> => Vec<presentation::ProductionGoodRow>,
+        }
+
+        /// One market's production of all goods last month.
+        pub ProductionMarketRow<'a> {
+            market: crate::presentation::MarketRefSource => MarketRef,
+            base_value: f64,
+            market_value: f64,
+            good_count: u32,
+            // The goods with the most base value, at most three.
+            top_goods: Vec<crate::presentation::GoodRefSource<'a>> => Vec<crate::presentation::GoodRef>,
+        }
+
+        /// One country's production of all goods last month.
+        pub ProductionCountryRow<'a> {
+            country: crate::presentation::CountryRefSource => CountryRef,
+            base_value: f64,
+            market_value: f64,
+            good_count: u32,
+            // The goods with the most base value, at most three.
+            top_goods: Vec<crate::presentation::GoodRefSource<'a>> => Vec<crate::presentation::GoodRef>,
+        }
+
+        /// Markets › Production: what the scope made, and the markets or
+        /// countries in it.
+        pub ProductionInsightData<'a> {
+            scope: ProductionScope,
+            goods: ProductionGoodsData<'a> => presentation::ProductionGoodsData,
+            // The markets in scope; none for a scope of countries.
+            markets: Vec<ProductionMarketRow<'a>> => Vec<presentation::ProductionMarketRow>,
+            // The countries in scope: every country that made something for
+            // the world; none for a scope of markets.
+            countries: Vec<ProductionCountryRow<'a>> => Vec<presentation::ProductionCountryRow>,
+        }
+
+        /// One market's production of one good last month.
+        pub GoodMarketRow {
+            market: crate::presentation::MarketRefSource => MarketRef,
+            units: f64,
+            rgo: f64,
+            buildings: f64,
+            base: f64,
+            price: f64,
+            // What the market had of the good, and what it wanted, a month.
+            supply: f64,
+            demand: f64,
+            // The market's center is in the selection.
+            selected: bool,
+        }
+
+        /// One country's production of one good last month.
+        pub GoodProducerRow {
+            country: crate::presentation::CountryRefSource => CountryRef,
+            // All its sources: rgo, buildings and base.
+            units: f64,
+            rgo: f64,
+            // The buildings that the country owns, wherever they stand.
+            buildings: f64,
+            base: f64,
+            // The workers of the country's raw material of this good, in
+            // thousands. Zero when the good is not its raw material.
+            rgo_workers: f64,
+            // The country is selected whole.
+            selected: bool,
+        }
+
+        /// Who made one good in the world last month: the markets, and the
+        /// countries.
+        pub GoodProductionData<'a> {
+            records: ProductionRecords,
+            good: crate::presentation::GoodRefSource<'a> => crate::presentation::GoodRef,
+            // The production that the markets record, from all sources.
+            world_units: f64,
+            rgo_units: f64,
+            building_units: f64,
+            base_units: f64,
+            base_price: f64,
+            // The average market price, weighted by each market's production.
+            market_price: f64,
+            // The production that no country has: the base production of
+            // unowned land, and the records of land that changed hands.
+            unattributed_units: f64,
+            markets: Vec<GoodMarketRow> => Vec<presentation::GoodMarketRow>,
+            producers: Vec<GoodProducerRow> => Vec<presentation::GoodProducerRow>,
+            // What the selection made, when its rows made any.
+            selection: Option<GoodSelection>,
+        }
+    }
+}
