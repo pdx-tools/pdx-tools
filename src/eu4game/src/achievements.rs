@@ -581,6 +581,7 @@ impl<'a> AchievementHunter<'a> {
         let mut result = AchievementResult::new(133);
         result.and(self.no_custom_nations());
         result.and(self.normal_start_date());
+        result.and(self.has_not_switched_nation());
 
         let starter = matches!(self.starting_country.as_str(), "CEY" | "KND");
         let desc = "started as Kotte or Kandy";
