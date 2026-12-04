@@ -1781,16 +1781,13 @@ impl SaveFileImpl {
             .game
             .provinces
             .keys()
+            .map(|x| x.as_u16())
             .max()
-            .or_else(|| self.query.save().game.provinces.keys().max())
-            .map_or_else(
-                || self.query.save().game.provinces.len() as u16,
-                |x| x.as_u16(),
-            );
+            .unwrap_or(0);
 
         let mut result = vec![0u8; (usize::from(highest_province_id) + 1) * 3];
         for (id, prov) in &self.query.save().game.provinces {
-            let offset = usize::from(id.as_u16() * 3);
+            let offset = usize::from(id.as_u16()) * 3;
             if let Some(owner) = prov.owner.as_ref() {
                 let mut color = [106, 108, 128];
                 if desired_countries.contains(owner)
