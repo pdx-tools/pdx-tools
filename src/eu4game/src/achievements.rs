@@ -1232,6 +1232,8 @@ impl<'a> AchievementHunter<'a> {
                 ][..]
             }
             .iter()
+            // 1.34 dropped Draguignan from the requirements
+            .filter(|&&prov_id| !(self.patch >= (1, 34) && prov_id == 2991))
             .all(|prov_id| {
                 self.save
                     .game
