@@ -5,6 +5,7 @@ import { createColumnHelper } from "@/lib/tanstack-table";
 import { DataTable } from "@/components/DataTable";
 import { HelpTooltip } from "@/components/HelpTooltip";
 import { SheetExpansion } from "../../components/SheetExpansion";
+import { RulerName } from "./RulerName";
 
 interface CountryRulersTableProps {
   rulers: RunningMonarch[];
@@ -25,6 +26,7 @@ const columns = [
   columnHelper.accessor("name", {
     header: "Name",
     meta: { className: "min-w-[150px]" },
+    cell: ({ row }) => <RulerName name={row.original.name} regency={row.original.regency} />,
   }),
 
   columnHelper.accessor("start", {

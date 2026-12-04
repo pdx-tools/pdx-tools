@@ -25,6 +25,7 @@ export type {
   CountryManaSpend,
   DiplomacyEntry,
   RunningMonarch,
+  RulerRegency,
   ProvinceCountryImprovement,
   LocalizedTag,
   FailedHeir,

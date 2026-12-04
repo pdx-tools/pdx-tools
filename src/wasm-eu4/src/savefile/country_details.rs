@@ -4,8 +4,8 @@ use super::{
     CountryHistoryLeader, CountryHistoryMonarch, CountryLeader, CountryMonarch, CountryReligions,
     CountryStateDetails, DecisionCount, DiplomacyEntry, DiplomacyKind, Estate, FailedHeir,
     GovernmentStrength, GreatAdvisor, InfluenceModifier, LandUnitStrength, LocalizedObj,
-    MonarchKind, ProgressDate, ProvinceConquer, ProvinceGc, RunningMonarch, SaveFileImpl,
-    WarBattles, WarOverview, WarParticipant,
+    MonarchKind, ProgressDate, ProvinceConquer, ProvinceGc, RulerRegency, RunningMonarch,
+    SaveFileImpl, WarBattles, WarOverview, WarParticipant,
 };
 use crate::savefile::{
     BattleGroundProvince, CountryHistoryYear, CountryMana, CountryReligion, CultureTolerance,
@@ -38,14 +38,14 @@ impl SaveFileImpl {
             .history
             .events
             .iter()
-            .filter_map(|(date, event)| event.as_monarch().map(|x| (date, x)))
-            .find(|(_date, x)| {
+            .filter_map(|(date, event)| event.as_monarch().map(|x| (date, event, x)))
+            .find(|(_date, _event, x)| {
                 country
                     .monarch
                     .as_ref()
                     .is_none_or(|ruler| ruler.id == x.id.id)
             })
-            .map(|(ascended, x)| CountryMonarch {
+            .map(|(ascended, event, x)| CountryMonarch {
                 name: x.name.clone(),
                 ascended: *ascended,
                 reign_years: ascended.days_until(&self.query.save().meta.date) / 365,
@@ -71,6 +71,15 @@ impl SaveFileImpl {
                 adm: x.adm as u16,
                 dip: x.dip as u16,
                 mil: x.mil as u16,
+                // The ruler's first entry may be from before they ruled, but
+                // it is a snapshot of their latest state, which is current.
+                regency: ruler_regency(
+                    x,
+                    matches!(
+                        event,
+                        CountryEvent::Queen(_) | CountryEvent::MonarchConsort(_)
+                    ),
+                ),
             })
             .unwrap_or_else(|| CountryMonarch {
                 name: "Interregnum".to_string(),
@@ -83,6 +92,7 @@ impl SaveFileImpl {
                 adm: 0,
                 dip: 0,
                 mil: 0,
+                regency: None,
             });
 
         let religion = country
@@ -645,6 +655,10 @@ impl SaveFileImpl {
                             avg_dur_dip: 0.0,
                             avg_dur_mil: 0.0,
                             reign: 0,
+                            regency: ruler_regency(
+                                x,
+                                matches!(event, CountryEvent::MonarchConsort(_)),
+                            ),
                         };
 
                         prev = Some((date, tmp_monarch));
@@ -1636,11 +1650,18 @@ impl SaveFileImpl {
         m: &Monarch,
         kind: MonarchKind,
     ) -> CountryHistoryEvent {
+        // A queen's entry is a snapshot of her latest state, so from the
+        // wedding on it carries the regency of a consort who later became regent.
+        let regency = match kind {
+            MonarchKind::Monarch => ruler_regency(m, false),
+            _ => None,
+        };
         CountryHistoryEvent {
             date,
             event: CountryHistoryEventKind::Monarch(CountryHistoryMonarch {
                 name: m.name.clone(),
                 dynasty: m.dynasty.clone(),
+                regency,
                 kind,
                 age: m.birth_date.days_until(&date) / 365,
                 culture: m.culture.as_ref().map(|id| LocalizedObj {
@@ -2073,6 +2094,23 @@ impl SaveFileImpl {
             explorers,
         }
     }
+}
+
+/// The regency of a ruler, from the `regent` flag of saves before 1.31 or the
+/// `regency` block of later saves
+fn ruler_regency(m: &Monarch, consort: bool) -> Option<RulerRegency> {
+    if !m.regent && m.regency.is_none() {
+        return None;
+    }
+
+    if consort {
+        return Some(RulerRegency::Consort);
+    }
+
+    let estate = m.regency.as_ref().and_then(|x| x.estate.as_deref());
+    Some(RulerRegency::Regent {
+        estate: estate.map(|x| String::from(x.trim_start_matches("estate_"))),
+    })
 }
 
 pub(crate) fn country_best_leaders(country: &Country) -> (Option<&Leader>, Option<&Leader>) {
