@@ -1886,9 +1886,7 @@ impl<'a> AchievementHunter<'a> {
         let has_all_provinces = if result.completed() {
             ["iberia_region", "caucasia_region"].iter().all(|region| {
                 self.all_provs_in_region(region, |prov, _| {
-                    prov.owner
-                        .as_ref()
-                        .is_some_and(|x| self.self_and_subjects.contains(x))
+                    self.owns_or_non_sovereign_subject_of_province(prov)
                 })
             })
         } else {
