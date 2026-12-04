@@ -10,7 +10,8 @@ import {
 import type { GoodsPressureMetric } from "../../insights/Markets";
 import { useEu5Trigger } from "../useEu5Trigger";
 import { Figure } from "../../../components/Figure";
-import { GoodName } from "../../../components/GoodName";
+import { GoodLink } from "../../production/ProductionParts";
+import { goodProfileEntry, usePanelNav } from "../PanelNavContext";
 import type { GoodRef, ScopedGoodSummary } from "@/wasm/wasm_eu5";
 import { GameSegmented, SectionTitle, Skeleton } from "../../../components";
 
@@ -76,12 +77,17 @@ function computeExportRows(goods: ScopedGoodSummary[]): ExportRow[] {
   return rows;
 }
 
+/** The market whose goods open who made them, and Back's label */
+type GoodsOrigin = { marketId: number; marketName: string };
+
 function SummaryTable({
   rows,
   metric,
+  origin,
 }: {
   rows: { good: GoodRef; primaryUnits: number; primaryValue: number }[];
   metric: GoodsPressureMetric;
+  origin: GoodsOrigin;
 }) {
   const sorted = useMemo(
     () =>
@@ -108,10 +114,13 @@ function SummaryTable({
         const barPct = (primary / topValue) * 100;
         return (
           <div key={row.good.key} className="flex items-center gap-2 rounded px-2 py-1">
-            <GoodName
-              good={row.good}
-              className="w-[102px] shrink-0 text-xs font-semibold text-game-ink-100"
-            />
+            <span className="w-[102px] shrink-0">
+              <GoodLink
+                good={row.good}
+                origin={{ kind: "market", id: origin.marketId, name: origin.marketName }}
+                backLabel={`${origin.marketName} · Overview`}
+              />
+            </span>
             <div className="relative h-3 flex-1 overflow-hidden rounded-full bg-game-panel-hover">
               <div
                 className="absolute inset-y-0 left-0 rounded-full bg-current opacity-70"
@@ -134,9 +143,11 @@ function SummaryTable({
 function ImportExportSummary({
   goods,
   metric,
+  origin,
 }: {
   goods: ScopedGoodSummary[];
   metric: GoodsPressureMetric;
+  origin: GoodsOrigin;
 }) {
   const importRows = useMemo(() => computeImportRows(goods), [goods]);
   const exportRows = useMemo(() => computeExportRows(goods), [goods]);
@@ -173,7 +184,7 @@ function ImportExportSummary({
             Imports required to meet pop and building needs
           </p>
         </div>
-        <SummaryTable rows={importTableRows} metric={metric} />
+        <SummaryTable rows={importTableRows} metric={metric} origin={origin} />
       </section>
 
       <section className="flex flex-col gap-2 rounded-panel border border-game-line bg-game-panel p-3">
@@ -183,13 +194,20 @@ function ImportExportSummary({
             Top exports shipped to other markets
           </p>
         </div>
-        <SummaryTable rows={exportTableRows} metric={metric} />
+        <SummaryTable rows={exportTableRows} metric={metric} origin={origin} />
       </section>
     </div>
   );
 }
 
-export function MarketGoodsTabContent({ marketId }: { marketId: number }) {
+export function MarketGoodsTabContent({
+  marketId,
+  marketName,
+}: {
+  marketId: number;
+  marketName: string;
+}) {
+  const nav = usePanelNav();
   const [selectedGoodKey, setSelectedGoodKey] = useState<string | null>(null);
   const [metric, setMetric] = useState<GoodsPressureMetric>("units");
   const { data: goods, loading } = useEu5Trigger(
@@ -239,12 +257,18 @@ export function MarketGoodsTabContent({ marketId }: { marketId: number }) {
         </GameSegmented>
       </div>
 
-      <ImportExportSummary goods={goods} metric={metric} />
+      <ImportExportSummary goods={goods} metric={metric} origin={{ marketId, marketName }} />
 
       <GoodsPressureChart
         goods={goods}
         selectedGoodKey={selectedGood?.good.key}
         onGoodSelect={(good) => setSelectedGoodKey(good.good.key)}
+        onGoodOpen={(good) =>
+          nav.pushMany(
+            [goodProfileEntry(good.good, { kind: "market", id: marketId, name: marketName })],
+            nav.stack.length === 0 ? `${marketName} · Overview` : undefined,
+          )
+        }
         metric={metric}
         onMetricChange={setMetric}
       />
@@ -273,6 +297,15 @@ export function MarketGoodsTabContent({ marketId }: { marketId: number }) {
               ))}
             </select>
           </div>
+          <p className="flex flex-wrap items-center gap-1 text-xs text-game-ink-500">
+            Who made
+            <GoodLink
+              good={selectedGood.good}
+              origin={{ kind: "market", id: marketId, name: marketName }}
+              backLabel={`${marketName} · Overview`}
+            />
+            last month, worldwide
+          </p>
           <MarketGoodDetail good={selectedGood} />
         </section>
       )}
