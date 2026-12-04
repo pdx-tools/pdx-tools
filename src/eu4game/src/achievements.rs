@@ -864,8 +864,12 @@ impl<'a> AchievementHunter<'a> {
         result.and(self.no_custom_nations());
         result.and(self.normal_start_date());
 
-        let playing = matches!(self.tag.as_str(), "SLO" | "MVA");
-        let desc = "currently Nitra or Moravia";
+        let playing = match self.tag.as_str() {
+            "SLO" | "MVA" => true,
+            "GMA" => self.patch >= (1, 37),
+            _ => false,
+        };
+        let desc = "currently Nitra, Moravia, or Great Moravia";
         result.and(AchievementCondition::new(playing, desc));
 
         let has_all_provinces = if result.completed() {
