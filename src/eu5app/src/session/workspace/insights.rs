@@ -1694,7 +1694,10 @@ impl<'bump> Eu5Workspace<'bump> {
                     .iter()
                     .map(|(&k, &v)| (k, v))
                     .collect();
-                by_religion.sort_by(|a, b| b.1.total_cmp(&a.1));
+                by_religion.sort_by(|a, b| {
+                    b.1.total_cmp(&a.1)
+                        .then_with(|| a.0.value().cmp(&b.0.value()))
+                });
                 let top_population_religions: Vec<PopulationReligionShare> = by_religion
                     .into_iter()
                     .take(3)
@@ -1943,12 +1946,17 @@ impl<'bump> Eu5Workspace<'bump> {
 
         // Keep the top foreign owners needed by the owner/type cell table.
         let foreign_owner_count = foreign_owner_agg.len() as u32;
+        // Country ties break by index, as the owner cells do, and by id for an
+        // owner that is not in the save.
+        let countries = &self.gamestate.countries;
+        let country_order = |id: CountryId| (countries.get(id), id.value());
         let mut foreign_owner_vec: Vec<(CountryId, ForeignOwnerAgg)> =
             foreign_owner_agg.into_iter().collect();
         foreign_owner_vec.sort_by(|a, b| {
             b.1.levels
                 .total_cmp(&a.1.levels)
                 .then_with(|| b.1.employed.total_cmp(&a.1.employed))
+                .then_with(|| country_order(a.0).cmp(&country_order(b.0)))
         });
         foreign_owner_vec.truncate(20);
 
@@ -1994,7 +2002,17 @@ impl<'bump> Eu5Workspace<'bump> {
                 })
             })
             .collect();
-        foreign_owner_cells.sort_by(|a, b| b.levels.total_cmp(&a.levels));
+        foreign_owner_cells.sort_by(|a, b| {
+            b.levels
+                .total_cmp(&a.levels)
+                .then_with(|| a.building.0.cmp(b.building.0))
+                .then_with(|| {
+                    a.owner
+                        .country_idx
+                        .value()
+                        .cmp(&b.owner.country_idx.value())
+                })
+        });
 
         // Scope-level foreign counts (loc_agg consumed below, owner_agg consumed above)
         let foreign_location_count = loc_agg
@@ -2005,7 +2023,13 @@ impl<'bump> Eu5Workspace<'bump> {
         // Build top 100 foreign (location, kind, owner) rows sorted by foreign levels
         let mut loc_foreign_vec: Vec<((u32, &str, CountryId), f64)> =
             loc_foreign_cell_agg.into_iter().collect();
-        loc_foreign_vec.sort_by(|a, b| b.1.total_cmp(&a.1));
+        loc_foreign_vec.sort_by(|a, b| {
+            let ((a_loc, a_kind, a_owner), (b_loc, b_kind, b_owner)) = (a.0, b.0);
+            b.1.total_cmp(&a.1)
+                .then_with(|| a_loc.cmp(&b_loc))
+                .then_with(|| a_kind.cmp(b_kind))
+                .then_with(|| country_order(a_owner).cmp(&country_order(b_owner)))
+        });
         loc_foreign_vec.truncate(100);
 
         let foreign_location_rows: Vec<ForeignBuildingLocationRow<'_>> = loc_foreign_vec
@@ -2210,7 +2234,11 @@ impl<'bump> Eu5Workspace<'bump> {
         }
 
         let mut mat_entries: Vec<(GoodName<'_>, MaterialAgg)> = scoped_mat.into_iter().collect();
-        mat_entries.sort_by(|a, b| b.1.total_rgo_level.total_cmp(&a.1.total_rgo_level));
+        mat_entries.sort_by(|a, b| {
+            b.1.total_rgo_level
+                .total_cmp(&a.1.total_rgo_level)
+                .then_with(|| a.0.to_str().cmp(b.0.to_str()))
+        });
 
         for (_, agg) in &mut mat_entries {
             agg.levels.sort_by(f64::total_cmp);

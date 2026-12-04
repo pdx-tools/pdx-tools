@@ -190,6 +190,9 @@ fn workspace_scenarios() {
         run_workspace_scenario(save_name, "population history is in people", ws, |ws| {
             population_history_is_in_people(ws, &localization)
         });
+        run_workspace_scenario(save_name, "insight ties follow keys", ws, |ws| {
+            insight_ties_follow_keys(ws, &localization, save_name)
+        });
     });
 }
 
@@ -1583,4 +1586,58 @@ fn metadata_read_matches_the_full_file() {
         assert_eq!(actual.date, expected.date, "{save_name}");
         assert_eq!(actual.version, expected.version, "{save_name}");
     });
+}
+
+/// Insight rows with the same value come in the order of their keys, not in
+/// the iteration order of the hash map that aggregated them, which changes
+/// with the hasher and between native and wasm builds.
+fn insight_ties_follow_keys(ws: &mut Eu5Workspace, localization: &Localization, save_name: &str) {
+    fn assert_ties_ordered<T, K: Ord + std::fmt::Debug>(
+        rows: &[T],
+        value: impl Fn(&T) -> f64,
+        key: impl Fn(&T) -> K,
+        what: &str,
+    ) {
+        for pair in rows.windows(2) {
+            let (a, b) = (&pair[0], &pair[1]);
+            if value(a) == value(b) {
+                assert!(
+                    key(a) < key(b),
+                    "{what}: {:?} comes before {:?} at {}",
+                    key(a),
+                    key(b),
+                    value(a)
+                );
+            }
+        }
+    }
+
+    let presenter = ws.localized(localization).presenter();
+    let buildings = presenter.calculate_building_levels_insight();
+    assert_ties_ordered(
+        &buildings.foreign_owner_cells,
+        |cell| cell.levels,
+        |cell| (cell.building.key.clone(), cell.owner.country.key.value()),
+        &format!("{save_name}: foreign owner cells"),
+    );
+    assert_ties_ordered(
+        &buildings.foreign_location_rows,
+        |row| row.foreign_levels,
+        |row| {
+            (
+                row.location.key.value(),
+                row.building.key.clone(),
+                row.foreign_owner.country.key.value(),
+            )
+        },
+        &format!("{save_name}: foreign location rows"),
+    );
+
+    let rgo = presenter.calculate_rgo_insight();
+    assert_ties_ordered(
+        &rgo.materials,
+        |material| material.total_rgo_level,
+        |material| material.raw_material.key.clone(),
+        &format!("{save_name}: raw materials"),
+    );
 }
