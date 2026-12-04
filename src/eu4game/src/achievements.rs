@@ -1337,16 +1337,14 @@ impl<'a> AchievementHunter<'a> {
             && self
                 .game
                 .culture_group_cultures("tartar")
-                .is_some_and(|mut cultures| {
+                .is_some_and(|cultures| {
+                    let cultures: HashSet<&str> = cultures.collect();
                     self.save
                         .game
                         .provinces
                         .values()
-                        .filter_map(|x| match x.culture.as_ref() {
-                            Some(c) if cultures.any(|c1| c1 == c) => Some(x.owner),
-                            _ => None,
-                        })
-                        .all(|x| x == Some(self.tag))
+                        .filter(|x| x.culture.as_deref().is_some_and(|c| cultures.contains(c)))
+                        .all(|x| x.owner == Some(self.tag))
                 });
 
         result.and(AchievementCondition::new(owns, desc));

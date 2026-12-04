@@ -150,3 +150,12 @@ fn world_conqueror_counts_subjects_of_vassals() {
     };
     assert_eq!([None, Some(0)].map(completes), [true, false]);
 }
+
+#[test]
+fn tatarstan_requires_every_tartar_province() {
+    let mut out = parse("tartartar.eu4");
+    let provinces = out.save.game.provinces.values_mut();
+    let crimean = provinces.filter(|x| x.culture.as_deref() == Some("crimean"));
+    crimean.last().unwrap().owner = Some(CountryTag::new(*b"MOS"));
+    assert!(!completed(out.save, out.encoding).unwrap().contains(&159));
+}
