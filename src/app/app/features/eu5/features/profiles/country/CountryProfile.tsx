@@ -39,6 +39,8 @@ export function CountryProfile({ countryIdx }: { countryIdx: number }) {
           className="min-h-0 flex-1 basis-0 overflow-y-auto px-4 py-4"
         >
           <CountryOverviewTabContent
+            countryIdx={countryIdx}
+            countryName={profile.header.name}
             data={profile.overview}
             locations={profile.locations.locations}
           />

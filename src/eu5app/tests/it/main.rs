@@ -161,6 +161,10 @@ fn workspace_scenarios() {
             run_workspace_scenario(save_name, "market people add up", ws, |ws| {
                 market_people_add_up(ws, &localization)
             });
+        snapshot["production"] =
+            run_workspace_scenario(save_name, "production adds up", ws, |ws| {
+                production_adds_up(ws, &localization)
+            });
         insta::assert_json_snapshot!(snapshot);
 
         run_workspace_scenario(save_name, "market selection", ws, |ws| {
@@ -527,6 +531,171 @@ fn country_ranks_count_ties(
 /// not: the count of the profile header. The market insight has a row for each market,
 /// and its scope counts the people of the rows in scope. Returns the totals, so the
 /// snapshot shows what the fixture covers.
+/// The production records of the countries add up to the production that the
+/// markets record, and a selection marks countries without changing a figure.
+fn production_adds_up(ws: &mut Eu5Workspace, localization: &Localization) -> serde_json::Value {
+    let overview = ws
+        .localized(localization)
+        .presenter()
+        .calculate_production_overview();
+    let records = overview.records.clone();
+    let patch = &ws.gamestate().metadata.version;
+    assert_eq!(
+        records.recorded,
+        (patch.major, patch.minor) >= (1, 3),
+        "patches from 1.3 record production by country and by source"
+    );
+    if !records.recorded {
+        return serde_json::json!({ "records": records });
+    }
+    assert!(overview.selection.is_none());
+
+    // The base production of a market is made by its unemployed peasants at
+    // one rate per good, so its split between owners follows the peasants.
+    let gamestate = ws.gamestate();
+    let mut market_unemployed: BTreeMap<u32, f64> = BTreeMap::new();
+    for entry in gamestate.locations.iter() {
+        let location = entry.location();
+        if let (Some(market), Some(stats)) = (location.market, &location.population.pop_stats) {
+            *market_unemployed.entry(market.value()).or_default() += stats.peasants.unemployed;
+        }
+    }
+    let mut clay_rates: Vec<f64> = Vec::new();
+    for (market_id, market) in gamestate.market_manager.database.iter_with_id() {
+        let unemployed = market_unemployed
+            .get(&market_id.value())
+            .copied()
+            .unwrap_or(0.0);
+        let clay = market
+            .goods
+            .iter()
+            .filter(|good| good.good.to_str() == "clay")
+            .flat_map(|good| good.production_supplied.iter())
+            .find(|(source, _)| source.to_str() == "Base")
+            .map_or(0.0, |(_, amount)| *amount);
+        if clay > 0.1 && unemployed > 10.0 {
+            clay_rates.push(clay / unemployed);
+        }
+    }
+    clay_rates.sort_by(f64::total_cmp);
+    {
+        let median = clay_rates[clay_rates.len() / 2];
+        let within = clay_rates
+            .iter()
+            .filter(|&&rate| (rate / median - 1.0).abs() <= 0.05)
+            .count();
+        assert!(
+            within * 100 >= clay_rates.len() * 95,
+            "base production follows unemployed peasants: {within} of {} markets",
+            clay_rates.len()
+        );
+    }
+
+    let presenter = ws.localized(localization).presenter();
+    let mut producers = 0;
+    let mut largest_excess: f64 = 0.0;
+    let mut unattributed = 0.0;
+    let mut world_units = 0.0;
+    for option in &overview.goods {
+        let good = presenter
+            .calculate_good_production(&option.good.key)
+            .expect("a good that was made has producers");
+        assert!(good.selection.is_none());
+        let rows: f64 = good
+            .producers
+            .iter()
+            .map(|row| row.rgo + row.buildings + row.base)
+            .sum();
+        for row in &good.producers {
+            assert!(row.rgo >= 0.0 && row.buildings >= 0.0 && row.base >= 0.0);
+            assert!(!row.highlighted);
+            assert!(row.rgo_workers == 0.0 || row.rgo > 0.0);
+        }
+        for pair in good.producers.windows(2) {
+            let units = |row: &eu5app::insights::production::presentation::GoodProducerRow| {
+                row.rgo + row.buildings + row.base
+            };
+            assert!(
+                units(&pair[0]) >= units(&pair[1]),
+                "producers are in rank order"
+            );
+        }
+        // A country that changed hands at the last monthly update can keep
+        // a little more than its markets record.
+        let excess = (rows - good.world_units) / good.world_units.max(1.0);
+        largest_excess = largest_excess.max(excess);
+        assert!(
+            rows <= good.world_units * 1.01 + 1.0,
+            "{}: the countries made {rows} of {}",
+            option.good.key,
+            good.world_units
+        );
+        let sources = good.rgo_units + good.building_units + good.base_units;
+        assert!((sources - good.world_units).abs() <= good.world_units * 1e-6 + 1e-6);
+        producers += good.producers.len();
+        unattributed += good.unattributed_units;
+        world_units += good.world_units;
+    }
+
+    // A country's land marks the country, and the figures stay the same.
+    let selected = find_owned_location(ws).map(|location| {
+        ws.change_selection(SelectionOp::Replace, countries_at(ws, location));
+        let presenter = ws.localized(localization).presenter();
+        let selected = presenter.calculate_production_overview();
+        let marked: Vec<_> = selected
+            .countries
+            .iter()
+            .filter(|row| row.highlighted)
+            .collect();
+        assert_eq!(marked.len(), 1, "one country is marked");
+        assert_eq!(selected.world_base_value, overview.world_base_value);
+        let block = selected.selection.expect("a selection has a block");
+        let countries = block.countries.expect("a country selection has a line");
+        assert!(!countries.players);
+        assert_eq!(countries.base_value, marked[0].base_value);
+        if let Some(markets) = &block.markets
+            && countries.within_markets
+        {
+            assert!(countries.units <= markets.units * 1.001 + 1e-6);
+        }
+        let within = countries.within_markets;
+        ws.clear_selection();
+        within
+    });
+
+    let top = overview.countries.first().map(|row| {
+        let profile = presenter_country_production(ws, localization, row);
+        assert_eq!(profile.rank, 1);
+        assert_eq!(profile.base_value, row.base_value);
+        profile.goods.len()
+    });
+
+    serde_json::json!({
+        "records": records,
+        "goods": overview.goods.len(),
+        "producer_rows": producers,
+        "countries": overview.countries.len(),
+        "world_base_value": overview.world_base_value.round(),
+        "unattributed_share": (unattributed / world_units * 1000.0).round() / 1000.0,
+        "largest_excess": (largest_excess * 1000.0).round() / 1000.0,
+        "selected_within_markets": selected,
+        "top_country_goods": top,
+    })
+}
+
+fn presenter_country_production(
+    ws: &Eu5Workspace,
+    localization: &Localization,
+    row: &eu5app::insights::production::presentation::CountryProductionValueRow,
+) -> eu5app::insights::production::presentation::CountryProductionData {
+    let idx = eu5save::models::CountryIdx::from_value(row.country.country.key.value())
+        .expect("a row has a country");
+    ws.localized(localization)
+        .presenter()
+        .calculate_country_production(idx)
+        .expect("a producer has a profile")
+}
+
 fn market_people_add_up(ws: &mut Eu5Workspace, localization: &Localization) -> serde_json::Value {
     let gamestate = ws.gamestate();
     let in_market_land: f64 = gamestate

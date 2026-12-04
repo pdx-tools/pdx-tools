@@ -21,6 +21,7 @@ import {
 } from "@/components/viz/echartsTheme";
 import { useEu5SaveDate } from "../../../store/eu5Store";
 import { SectionTitle, StatRail } from "../../../components";
+import { CountryProductionSection } from "./ProductionSection";
 
 const MONTH_NAMES = [
   "Jan",
@@ -45,9 +46,13 @@ function monthOffsetToDate(baseYear: number, baseMonth: number, offset: number):
 }
 
 export function CountryOverviewTabContent({
+  countryIdx,
+  countryName,
   data,
   locations,
 }: {
+  countryIdx: number;
+  countryName: string;
   data: CountryOverviewSection;
   locations: LocationRow[];
 }) {
@@ -152,6 +157,8 @@ export function CountryOverviewTabContent({
           {...standing("governmentPower")}
         />
       </StatRail>
+
+      <CountryProductionSection countryIdx={countryIdx} countryName={countryName} />
 
       <RevenueMarginChart revenue={data.monthlyGold} balance={data.recentBalance} />
       <HistoryChart

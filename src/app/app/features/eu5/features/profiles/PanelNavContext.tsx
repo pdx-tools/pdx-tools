@@ -1,11 +1,14 @@
 import type React from "react";
 import { createContext, useCallback, useContext, useMemo, useState } from "react";
+import { flushSync } from "react-dom";
 import type { ActiveProfileIdentity } from "@/wasm/wasm_eu5";
 import { useEu5UserSelectionRevision } from "../../store";
 
 export type PanelNavEntry =
   | { kind: "profile"; profile: ActiveProfileIdentity; label: string }
-  | { kind: "focus"; profile: Extract<ActiveProfileIdentity, { kind: "location" }>; label: string };
+  | { kind: "focus"; profile: Extract<ActiveProfileIdentity, { kind: "location" }>; label: string }
+  /** An insight opened from a profile, over whatever the selection would show. */
+  | { kind: "insight"; insight: "markets"; label: string };
 
 type ProfileTabKind = ActiveProfileIdentity["kind"];
 type ProfileTabs = Record<ProfileTabKind, string>;
@@ -56,8 +59,19 @@ export function entityProfileEntry(
   return kind === "market" ? marketProfileEntry(id, label) : countryProfileEntry(id, label);
 }
 
+/** The Markets insight, on its Production view, opened from a profile */
+export function marketsProductionEntry(): PanelNavEntry {
+  return { kind: "insight", insight: "markets", label: "Production" };
+}
+
 /** The views of the Markets insight */
-export type MarketsView = "goods" | "population";
+export type MarketsView = "goods" | "population" | "production";
+
+/** The good of the Production view, or all goods by value */
+export type ProductionGood = { kind: "all" } | { kind: "good"; key: string };
+
+/** Entries to push once the selection change that the caller is about to make arrives */
+type PendingPush = { fromRevision: number; entries: PanelNavEntry[]; rootLabel?: string };
 
 interface PanelNavApi {
   stack: PanelNavEntry[];
@@ -70,6 +84,15 @@ interface PanelNavApi {
   setProfileTab: (kind: ProfileTabKind, value: string) => void;
   marketsView: MarketsView;
   setMarketsView: (view: MarketsView) => void;
+  productionGood: ProductionGood;
+  setProductionGood: (good: ProductionGood) => void;
+  /**
+   * Push `entries` after the user selection change that the caller makes next.
+   * A user selection change clears the stack, so a plain push before it is lost.
+   * Call `cancelPendingPush` if the change fails.
+   */
+  pushAfterSelectionChange: (entries: PanelNavEntry[], rootLabel?: string) => void;
+  cancelPendingPush: () => void;
 }
 
 const PanelNavContext = createContext<PanelNavApi | null>(null);
@@ -97,18 +120,26 @@ export function PanelNavProvider({ children }: { children: React.ReactNode }) {
   const [rootLabel, setRootLabel] = useState<string | undefined>(undefined);
   const [profileTabs, setProfileTabs] = useState<ProfileTabs>(DEFAULT_PROFILE_TABS);
   const [marketsView, setMarketsView] = useState<MarketsView>("goods");
+  const [productionGood, setProductionGood] = useState<ProductionGood>({ kind: "all" });
+  const [pendingPush, setPendingPush] = useState<PendingPush | null>(null);
 
   const userSelectionRevision = useEu5UserSelectionRevision();
   const [previousUserSelectionRevision, setPreviousUserSelectionRevision] =
     useState(userSelectionRevision);
   const userSelectionChanged = previousUserSelectionRevision !== userSelectionRevision;
-  const effectiveStack = userSelectionChanged ? EMPTY_STACK : stack;
-  const effectiveRootLabel = userSelectionChanged ? undefined : rootLabel;
+  // Only the first change after the request is the one the caller made.
+  const pushed =
+    userSelectionChanged && pendingPush?.fromRevision === previousUserSelectionRevision
+      ? pendingPush
+      : null;
+  const effectiveStack = userSelectionChanged ? (pushed?.entries ?? EMPTY_STACK) : stack;
+  const effectiveRootLabel = userSelectionChanged ? pushed?.rootLabel : rootLabel;
 
   if (userSelectionChanged) {
     setPreviousUserSelectionRevision(userSelectionRevision);
-    setStack([]);
-    setRootLabel(undefined);
+    setStack(pushed?.entries ?? []);
+    setRootLabel(pushed?.rootLabel);
+    if (pendingPush) setPendingPush(null);
   }
 
   const pushMany = useCallback((entries: PanelNavEntry[], nextRootLabel?: string) => {
@@ -127,6 +158,18 @@ export function PanelNavProvider({ children }: { children: React.ReactNode }) {
     setRootLabel(undefined);
   }, []);
 
+  const pushAfterSelectionChange = useCallback(
+    (entries: PanelNavEntry[], nextRootLabel?: string) => {
+      // Commit now: the selection change can render before a batched update would.
+      flushSync(() =>
+        setPendingPush({ fromRevision: userSelectionRevision, entries, rootLabel: nextRootLabel }),
+      );
+    },
+    [userSelectionRevision],
+  );
+
+  const cancelPendingPush = useCallback(() => setPendingPush(null), []);
+
   const setProfileTab = useCallback((kind: ProfileTabKind, value: string) => {
     setProfileTabs((tabs) => setProfileTabValue(tabs, kind, value));
   }, []);
@@ -143,6 +186,10 @@ export function PanelNavProvider({ children }: { children: React.ReactNode }) {
       setProfileTab,
       marketsView,
       setMarketsView,
+      productionGood,
+      setProductionGood,
+      pushAfterSelectionChange,
+      cancelPendingPush,
     }),
     [
       effectiveStack,
@@ -153,6 +200,9 @@ export function PanelNavProvider({ children }: { children: React.ReactNode }) {
       profileTabs,
       setProfileTab,
       marketsView,
+      productionGood,
+      pushAfterSelectionChange,
+      cancelPendingPush,
     ],
   );
 

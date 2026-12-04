@@ -40,6 +40,9 @@ import type {
   UnrealizedTaxBaseInsightData,
   UnrealizedTaxBaseScope,
   MarketInsightData,
+  ProductionOverviewData,
+  GoodProductionData,
+  CountryProductionData,
   ScopedGoodSummary,
   PopulationInsightData,
   PopulationGrowthInsightData,
@@ -583,6 +586,15 @@ const loadSaveInner = async (
     },
     getMarketInsight: (): MarketInsightData => {
       return app.get_market_insight();
+    },
+    getProductionOverview: (): ProductionOverviewData => {
+      return timeSync("Get production overview", () => app.get_production_overview());
+    },
+    getGoodProduction: (good: string): GoodProductionData | null => {
+      return app.get_good_production(good) ?? null;
+    },
+    getCountryProduction: (countryIdx: number): CountryProductionData | null => {
+      return app.get_country_production(countryIdx) ?? null;
     },
     getPopulationInsight: (): PopulationInsightData => {
       return app.get_population_insight();

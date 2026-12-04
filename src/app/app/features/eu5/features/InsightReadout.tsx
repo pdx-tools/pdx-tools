@@ -27,7 +27,8 @@ export function InsightReadout({
   children: ReactNode;
 }) {
   const nav = usePanelNav();
-  if (nav.stack.length > 0) return null;
+  // A profile on the stack hides the insight; an insight on the stack is the insight.
+  if (nav.top !== undefined && nav.top.kind !== "insight") return null;
 
   return (
     <div className="pb-2">
