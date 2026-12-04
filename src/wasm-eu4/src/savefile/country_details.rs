@@ -608,21 +608,31 @@ impl SaveFileImpl {
                                 total_month_dip += months * i32::from(prev_monarch.dip);
                                 total_month_mil += months * i32::from(prev_monarch.mil);
 
+                                let rulers = f64::from(result.len() as u32 + 1);
+                                let avg_adm = f64::from(total_adm) / rulers;
+                                let avg_dip = f64::from(total_dip) / rulers;
+                                let avg_mil = f64::from(total_mil) / rulers;
                                 let add_monarch = RunningMonarch {
                                     reign: months,
                                     end: Some(date.iso_8601().to_string()),
-                                    avg_adm: f64::from(total_adm)
-                                        / f64::from(result.len() as u32 + 1),
-                                    avg_dip: f64::from(total_dip)
-                                        / f64::from(result.len() as u32 + 1),
-                                    avg_mil: f64::from(total_mil)
-                                        / f64::from(result.len() as u32 + 1),
-                                    avg_dur_adm: f64::from(total_month_adm)
-                                        / f64::from(total_months),
-                                    avg_dur_dip: f64::from(total_month_dip)
-                                        / f64::from(total_months),
-                                    avg_dur_mil: f64::from(total_month_mil)
-                                        / f64::from(total_months),
+                                    avg_adm,
+                                    avg_dip,
+                                    avg_mil,
+                                    avg_dur_adm: reign_weighted_average(
+                                        total_month_adm,
+                                        total_months,
+                                        avg_adm,
+                                    ),
+                                    avg_dur_dip: reign_weighted_average(
+                                        total_month_dip,
+                                        total_months,
+                                        avg_dip,
+                                    ),
+                                    avg_dur_mil: reign_weighted_average(
+                                        total_month_mil,
+                                        total_months,
+                                        avg_mil,
+                                    ),
                                     ..prev_monarch
                                 };
                                 result.push(add_monarch);
@@ -701,15 +711,19 @@ impl SaveFileImpl {
                 total_month_dip += months * i32::from(prev_monarch.dip);
                 total_month_mil += months * i32::from(prev_monarch.mil);
 
+                let rulers = f64::from(result.len() as u32 + 1);
+                let avg_adm = f64::from(total_adm) / rulers;
+                let avg_dip = f64::from(total_dip) / rulers;
+                let avg_mil = f64::from(total_mil) / rulers;
                 let add_monarch = RunningMonarch {
                     reign: months,
                     end: None,
-                    avg_adm: f64::from(total_adm) / f64::from(result.len() as u32 + 1),
-                    avg_dip: f64::from(total_dip) / f64::from(result.len() as u32 + 1),
-                    avg_mil: f64::from(total_mil) / f64::from(result.len() as u32 + 1),
-                    avg_dur_adm: f64::from(total_month_adm) / f64::from(total_months),
-                    avg_dur_dip: f64::from(total_month_dip) / f64::from(total_months),
-                    avg_dur_mil: f64::from(total_month_mil) / f64::from(total_months),
+                    avg_adm,
+                    avg_dip,
+                    avg_mil,
+                    avg_dur_adm: reign_weighted_average(total_month_adm, total_months, avg_adm),
+                    avg_dur_dip: reign_weighted_average(total_month_dip, total_months, avg_dip),
+                    avg_dur_mil: reign_weighted_average(total_month_mil, total_months, avg_mil),
                     ..prev_monarch
                 };
                 result.push(add_monarch);
@@ -2113,6 +2127,17 @@ fn ruler_regency(m: &Monarch, consort: bool) -> Option<RulerRegency> {
     })
 }
 
+/// A ruler stat averaged over the months of each reign. Until a reign lasts
+/// a month, no ruler has weight, and the plain average stands in for the
+/// weighted one.
+fn reign_weighted_average(weighted_total: i32, total_months: i32, plain_average: f64) -> f64 {
+    if total_months > 0 {
+        f64::from(weighted_total) / f64::from(total_months)
+    } else {
+        plain_average
+    }
+}
+
 pub(crate) fn country_best_leaders(country: &Country) -> (Option<&Leader>, Option<&Leader>) {
     let merc_leader_ids = country
         .armies
@@ -2241,5 +2266,18 @@ impl InvertedResolver {
         }
 
         Self { switches }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rulers_who_reigned_less_than_a_month_have_a_weighted_average() {
+        // A ruler who died in the month of the campaign start.
+        assert_eq!(reign_weighted_average(0, 0, 3.0), 3.0);
+        // Then a ruler with 4 adm reigned for 10 months.
+        assert_eq!(reign_weighted_average(40, 10, 3.5), 4.0);
     }
 }
