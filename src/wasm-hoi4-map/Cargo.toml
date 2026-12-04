@@ -1,0 +1,19 @@
+[package]
+name = "wasm-hoi4-map"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+hoi4app = { workspace = true }
+tsify = { workspace = true, default-features = false, features = ["js"] }
+wasm-bindgen = { workspace = true }
+wasm-pdx-core = { workspace = true }
+wasm-province-map = { workspace = true }

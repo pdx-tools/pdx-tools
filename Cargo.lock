@@ -5031,13 +5031,28 @@ dependencies = [
 name = "wasm-hoi4"
 version = "0.1.0"
 dependencies = [
+ "hoi4app",
  "hoi4save",
  "js-sys",
  "pdx-zstd",
+ "rawzip",
  "schemas",
  "serde",
  "tsify",
  "wasm-bindgen",
+ "wasm-pdx-core",
+ "web-sys",
+]
+
+[[package]]
+name = "wasm-hoi4-map"
+version = "0.1.0"
+dependencies = [
+ "hoi4app",
+ "tsify",
+ "wasm-bindgen",
+ "wasm-pdx-core",
+ "wasm-province-map",
 ]
 
 [[package]]
@@ -5089,6 +5104,19 @@ dependencies = [
  "tsify",
  "wasm-bindgen",
  "wasm-bindgen-futures",
+ "web-sys",
+]
+
+[[package]]
+name = "wasm-province-map"
+version = "0.1.0"
+dependencies = [
+ "js-sys",
+ "pdx-map",
+ "tsify",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "wasm-pdx-map",
  "web-sys",
 ]
 

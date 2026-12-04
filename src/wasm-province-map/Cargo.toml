@@ -1,0 +1,20 @@
+[package]
+name = "wasm-province-map"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+js-sys = { workspace = true }
+pdx-map = { workspace = true, features = ["tracing", "interaction"] }
+tsify = { workspace = true, default-features = false, features = ["js"] }
+wasm-bindgen = { workspace = true }
+wasm-bindgen-futures = { workspace = true }
+wasm-pdx-map = { workspace = true }
+web-sys = { workspace = true, features = ["OffscreenCanvas"] }

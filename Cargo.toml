@@ -30,9 +30,11 @@ members = [
   "src/wasm-eu5-diagnostics",
   "src/wasm-eu5-map",
   "src/wasm-hoi4",
+  "src/wasm-hoi4-map",
   "src/wasm-imperator",
   "src/wasm-pdx-core",
   "src/wasm-pdx-map",
+  "src/wasm-province-map",
   "src/wasm-vic3",
 ]
 
@@ -118,6 +120,7 @@ wasm-bindgen-futures = "0.4.79"
 wasm-bindgen-test = "0.3.79"
 wasm-pdx-core = { path = "src/wasm-pdx-core" }
 wasm-pdx-map = { path = "src/wasm-pdx-map" }
+wasm-province-map = { path = "src/wasm-province-map" }
 web-sys = "0.3.106"
 webp = "0.3"
 wgpu = { version = "30.0" }

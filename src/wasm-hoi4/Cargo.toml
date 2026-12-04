@@ -15,8 +15,12 @@ crate-type = ["cdylib", "rlib"]
 schemas = { workspace = true }
 wasm-bindgen = { workspace = true }
 serde = { features = ["derive"] , workspace = true }
+hoi4app = { workspace = true, features = ["tsify"] }
 hoi4save = { workspace = true }
 js-sys = { workspace = true }
 pdx-zstd = { workspace = true }
 tsify = { default-features = false, features = ["js"] , workspace = true }
+rawzip = { workspace = true }
+wasm-pdx-core = { workspace = true }
+web-sys = { workspace = true, features = ["Blob"] }
 

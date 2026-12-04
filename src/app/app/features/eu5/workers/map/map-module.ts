@@ -1,5 +1,6 @@
 import { timeAsync, timeSync } from "@/lib/timeit";
 import { log } from "@/lib/log";
+import { drawsEveryMapFrame } from "@/lib/compatibility";
 import init, {
   Eu5CanvasSurface,
   Eu5WasmMapRenderer,
@@ -601,8 +602,7 @@ export const createMapEngine = async (
   };
 
   let hasLocationInformation = false;
-  // Firefox stalls and tears the map unless every frame is drawn.
-  const drawsEveryFrame = navigator.userAgent.includes("Firefox");
+  const drawsEveryFrame = drawsEveryMapFrame();
 
   // Location and grouping data arrive from the game worker between frames
   // and reach the GPU here, at the next use: the top of the render loop, or
