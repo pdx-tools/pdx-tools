@@ -1976,7 +1976,12 @@ impl SaveFileImpl {
                 let end = x.history.events.last().map(|(date, _)| *date);
                 let total_participation: f64 =
                     x.participants.iter().map(|o| f64::from(o.value)).sum();
-                (x, p, f64::from(p.value) / total_participation, start, end)
+                let share = if total_participation > 0.0 {
+                    f64::from(p.value) / total_participation
+                } else {
+                    0.0
+                };
+                (x, p, share, start, end)
             })
         });
 
@@ -2058,11 +2063,21 @@ impl SaveFileImpl {
                 exited: exit,
             };
 
-            if attackers.contains(&participant.country.tag) {
-                participant.participation_percent /= total_attacker_participation;
+            let is_attacker = attackers.contains(&participant.country.tag);
+            let side_participation = if is_attacker {
+                total_attacker_participation
+            } else {
+                total_defender_participation
+            };
+
+            // A side that nobody scored participation on has no shares to give
+            if side_participation > 0.0 {
+                participant.participation_percent /= side_participation;
+            }
+
+            if is_attacker {
                 attacker_participants.push(participant);
             } else {
-                participant.participation_percent /= total_defender_participation;
                 defender_participants.push(participant);
             }
         }
