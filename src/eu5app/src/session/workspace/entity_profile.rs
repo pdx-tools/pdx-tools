@@ -292,7 +292,14 @@ impl<'bump> Eu5Workspace<'bump> {
                 )
             })
             .collect();
-        sankey_rows.sort_by_key(|a| std::cmp::Reverse(a.size));
+        sankey_rows.sort_by_key(|row| {
+            (
+                std::cmp::Reverse(row.size),
+                pop_type_index(row.kind),
+                row.culture.map(|c| c.value()),
+                row.religion.value(),
+            )
+        });
 
         Some(CountryPopulationProfile {
             type_profile,
@@ -1069,7 +1076,14 @@ impl<'bump> Eu5Workspace<'bump> {
                 )
             })
             .collect();
-        population_profile.sort_by_key(|a| std::cmp::Reverse(a.size));
+        population_profile.sort_by_key(|row| {
+            (
+                std::cmp::Reverse(row.size),
+                pop_type_index(row.kind),
+                row.culture.map(|c| c.value()),
+                row.religion.value(),
+            )
+        });
 
         Some(LocationProfile {
             header: LocationHeader {
