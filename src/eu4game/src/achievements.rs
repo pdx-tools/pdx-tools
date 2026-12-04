@@ -638,15 +638,30 @@ impl<'a> AchievementHunter<'a> {
         result.and(self.no_custom_nations());
         result.and(self.normal_start_date());
 
-        let self_and_non_tributaries: HashSet<&CountryTag> = self
+        let non_tributary = |tag: &CountryTag| {
+            self.query
+                .country(tag)
+                .is_some_and(|x| x.tribute_type.is_none())
+        };
+
+        let mut realm: HashSet<CountryTag> = self
             .self_and_subjects
             .iter()
-            .filter(|x| {
-                self.query
-                    .country(x)
-                    .is_some_and(|x| x.tribute_type.is_none())
-            })
+            .copied()
+            .filter(|x| non_tributary(x))
             .collect();
+
+        // Since 1.31, non-tributary subjects of the player's non-tributary
+        // subjects count too, like a colonial nation of a vassal
+        if self.patch >= (1, 31) {
+            let nested: Vec<_> = realm
+                .iter()
+                .filter_map(|x| self.query.country(x))
+                .flat_map(|x| x.subjects.iter().copied())
+                .filter(|x| non_tributary(x))
+                .collect();
+            realm.extend(nested);
+        }
 
         let owned = self
             .save
@@ -654,7 +669,7 @@ impl<'a> AchievementHunter<'a> {
             .provinces
             .values()
             .filter_map(|x| x.owner)
-            .all(|x| self_and_non_tributaries.contains(&x));
+            .all(|x| realm.contains(&x));
 
         let desc = "only existing countries are self and non-tributary subjects";
         result.and(AchievementCondition::new(owned, desc));

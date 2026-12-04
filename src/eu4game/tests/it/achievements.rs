@@ -125,3 +125,28 @@ fn tributary_provinces_do_not_count(#[case] name: &str, #[case] id: i32, #[case]
     };
     assert_eq!([None, Some(0)].map(completes), [true, false]);
 }
+
+#[test]
+fn world_conqueror_counts_subjects_of_vassals() {
+    let out = parse("Bologna.eu4");
+    let (vassal, colony) = (CountryTag::new(*b"SCO"), CountryTag::new(*b"C01"));
+    let completes = |tribute_type| {
+        let mut save = out.save.clone();
+        let player = save.meta.player;
+        for prov in save.game.provinces.values_mut() {
+            prov.owner = prov.owner.map(|_| player);
+        }
+        let prov = save.game.provinces.get_mut(&ProvinceId::new(1));
+        prov.unwrap().owner = Some(colony);
+        for (tag, country) in &mut save.game.countries {
+            if *tag == player {
+                country.subjects.push(vassal);
+            } else if *tag == vassal {
+                country.subjects.push(colony);
+                country.tribute_type = tribute_type;
+            }
+        }
+        completed(save, out.encoding).unwrap().contains(&48)
+    };
+    assert_eq!([None, Some(0)].map(completes), [true, false]);
+}
