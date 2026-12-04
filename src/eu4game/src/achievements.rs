@@ -2864,7 +2864,7 @@ impl<'a> AchievementHunter<'a> {
             .dependencies
             .iter()
             .filter_map(|x| {
-                if x.subject_type == "core_eyalet" {
+                if x.first == self.tag && x.subject_type == "core_eyalet" {
                     Some(x.second)
                 } else {
                     None
