@@ -18,6 +18,7 @@ mod selection;
 mod session;
 mod subject_color;
 pub mod timeline;
+mod upload;
 
 pub use presentation::{
     LocalizationContext, Localized, Present, UiCountryId, UiCountryIdx, UiCultureId, UiLocationId,
@@ -42,3 +43,4 @@ pub use models::*;
 pub(crate) use overlay::OverlayBodyConfigSource;
 pub use overlay::{OverlayBodyConfig, OverlayTable, TableCell};
 pub use save_hash::SaveCheckSummer;
+pub use upload::{Eu5UploadMetadata, PlayerCountry, upload_metadata};

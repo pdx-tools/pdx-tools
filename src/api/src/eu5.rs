@@ -1,40 +1,9 @@
 use axum::{Json, body::Bytes, http::StatusCode};
-use eu5app::{Eu5AnySaveLoader, Eu5DateComponents, SaveCheckSummer};
-use eu5save::models::GameVersion;
+use eu5app::{Eu5LoadError, Eu5UploadMetadata};
 use pdx_tokens::Eu5FlatTokens;
-use serde::Serialize;
-use std::rc::Rc;
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Eu5Metadata {
-    version: GameVersion,
-    date: Eu5DateComponents,
-    playthrough_id: String,
-    playthrough_name: String,
-    /// Content hash of the save. See [`eu5app::SaveCheckSummer`].
-    hash: String,
-    /// Human player names in save order. Empty for observer games. More
-    /// than one name means a multiplayer save.
-    players: Vec<String>,
-    /// The country of a single-player save. Absent for observer and
-    /// multiplayer saves.
-    player_country: Option<PlayerCountry>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PlayerCountry {
-    tag: String,
-    /// Coat of arms key for the pre-rendered flag. It is the tag when the
-    /// country has no coat of arms of its own.
-    flag: String,
-    /// The country's name as the save wrote it. Older saves do not have it.
-    name: Option<String>,
-}
 
 #[tracing::instrument(name = "eu5.parse", skip(data), fields(request_bytes = data.len()))]
-pub async fn metadata(data: Bytes) -> Result<Json<Eu5Metadata>, StatusCode> {
+pub async fn metadata(data: Bytes) -> Result<Json<Eu5UploadMetadata>, StatusCode> {
     let result = tokio::task::block_in_place(|| parse_metadata(&data));
     result.map(Json).map_err(|error| {
         tracing::warn!(%error, "EU5 metadata parsing failed");
@@ -42,50 +11,8 @@ pub async fn metadata(data: Bytes) -> Result<Json<Eu5Metadata>, StatusCode> {
     })
 }
 
-fn parse_metadata(data: &[u8]) -> anyhow::Result<Eu5Metadata> {
-    let loader = Eu5AnySaveLoader::open_with(data, Eu5FlatTokens::new(), SaveCheckSummer::new())?;
-    let metadata = loader.meta();
-    let mut save = loader.parse()?;
-    let game = save.take_gamestate();
-    let players = player_names(&game);
-    let metadata = Rc::unwrap_or_clone(metadata);
-    let player_country = player_country(&game, metadata.player_country_name);
-    let hash = save.into_observer().finish();
-    Ok(Eu5Metadata {
-        version: metadata.version,
-        date: metadata.date,
-        playthrough_id: metadata.playthrough_id,
-        playthrough_name: metadata.playthrough_name,
-        hash,
-        players,
-        player_country,
-    })
-}
-
-/// The country of a single-player save. The flag follows the rule the EU5 app
-/// uses to pick a flag: the country's coat of arms, else its tag.
-fn player_country(
-    game: &eu5save::models::Gamestate<'_>,
-    name: Option<String>,
-) -> Option<PlayerCountry> {
-    let [player] = game.played_countries else {
-        return None;
-    };
-    let entry = game.countries.index(game.countries.get(player.country)?);
-    let tag = entry.tag().to_str().to_owned();
-    let flag = entry
-        .data()
-        .and_then(|data| data.flag.as_ref())
-        .map(|flag| flag.to_str().to_owned())
-        .unwrap_or_else(|| tag.clone());
-    Some(PlayerCountry { tag, flag, name })
-}
-
-fn player_names(game: &eu5save::models::Gamestate<'_>) -> Vec<String> {
-    game.played_countries
-        .iter()
-        .map(|p| p.name.to_str().to_owned())
-        .collect()
+fn parse_metadata(data: &[u8]) -> Result<Eu5UploadMetadata, Eu5LoadError> {
+    eu5app::upload_metadata(data, Eu5FlatTokens::new())
 }
 
 #[cfg(test)]
