@@ -974,6 +974,14 @@ impl SaveFileImpl {
             total_stated_provs_development += f64::from(tally.stated_core_development);
         }
 
+        // A country whose provinces are all territories has no state cores,
+        // so its cultures' stated tallies are zero. Divide them by one
+        // rather than by the empty totals.
+        if total_stated_provs == 0 {
+            total_stated_provs = 1;
+            total_stated_provs_development = 1.0;
+        }
+
         let mut result = Vec::with_capacity(province_counts.len());
         for (culture_id, tally) in province_counts {
             let name = self
