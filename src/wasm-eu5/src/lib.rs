@@ -19,6 +19,9 @@ use eu5app::insights::markets::presentation::{
 };
 use eu5app::insights::population::presentation::PopulationInsightData;
 use eu5app::insights::population_growth::presentation::PopulationGrowthInsightData;
+use eu5app::insights::production::presentation::{
+    CountryProductionData, GoodProductionData, ProductionOverviewData,
+};
 use eu5app::insights::religion::presentation::ReligionInsightData;
 use eu5app::insights::rgo::presentation::RgoInsightData;
 use eu5app::insights::state_efficacy::presentation::StateEfficacyInsightData;
@@ -1355,6 +1358,39 @@ impl Eu5App {
     #[wasm_bindgen]
     pub fn get_market_insight(&self) -> Result<Ts<MarketInsightData>, JsError> {
         into_ts(self.localized().presenter().calculate_market_insight())
+    }
+
+    /// Who made each good last month: every country's production, valued at
+    /// base and world prices, with the selection block for the current filter.
+    #[wasm_bindgen]
+    pub fn get_production_overview(&self) -> Result<Ts<ProductionOverviewData>, JsError> {
+        into_ts(self.localized().presenter().calculate_production_overview())
+    }
+
+    /// The producers of one good last month. None when no market has the good.
+    #[wasm_bindgen]
+    pub fn get_good_production(
+        &self,
+        good: &str,
+    ) -> Result<Option<Ts<GoodProductionData>>, JsError> {
+        option_into_ts(self.localized().presenter().calculate_good_production(good))
+    }
+
+    /// One country's production last month, with its ranks among the
+    /// producers.
+    #[wasm_bindgen]
+    pub fn get_country_production(
+        &self,
+        country_idx: u32,
+    ) -> Result<Option<Ts<CountryProductionData>>, JsError> {
+        let Some(idx) = eu5save::models::CountryIdx::from_value(country_idx) else {
+            return Ok(None);
+        };
+        option_into_ts(
+            self.localized()
+                .presenter()
+                .calculate_country_production(idx),
+        )
     }
 
     /// Population insight data: scoped country population, concentration curve,

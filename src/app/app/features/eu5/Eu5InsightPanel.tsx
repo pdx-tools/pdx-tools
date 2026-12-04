@@ -97,6 +97,9 @@ function PanelContentInner() {
     content = <EntityProfileRoot identity={top.profile} />;
   } else if (!preview && top?.kind === "profile") {
     content = <EntityProfileRoot identity={top.profile} />;
+  } else if (!preview && top?.kind === "insight") {
+    // A profile opened this insight, so it shows over the selection's profile.
+    content = <MarketsInsight />;
   } else if (activeProfile != null) {
     content = (
       <EntityProfileRoot key={profileIdentityKey(activeProfile)} identity={activeProfile} />
@@ -198,14 +201,15 @@ function InsightPanelTitle() {
   const currentMapMode = useEu5MapMode();
   const topProfile =
     nav.top?.kind === "profile" || nav.top?.kind === "focus" ? nav.top.profile : null;
-  const identity = topProfile ?? selectionState?.activeProfile;
+  const topInsight = nav.top?.kind === "insight" ? nav.top.insight : null;
+  const identity = topInsight ? null : (topProfile ?? selectionState?.activeProfile);
 
   if (identity) return <ProfilePanelTitle identity={identity} />;
 
   return (
     <span className="flex min-w-0 flex-col gap-1">
       <span className="truncate font-game-ui text-sm font-semibold text-game-ink-300">
-        {MAP_MODE_TITLES[currentMapMode] ?? "Insights"}
+        {MAP_MODE_TITLES[topInsight ?? currentMapMode] ?? "Insights"}
       </span>
       <InsightScopeLine />
     </span>

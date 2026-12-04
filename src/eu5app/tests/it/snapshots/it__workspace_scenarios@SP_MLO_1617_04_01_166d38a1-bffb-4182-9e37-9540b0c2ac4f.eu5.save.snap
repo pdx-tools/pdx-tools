@@ -176,6 +176,19 @@ input_file: src/eu5app/tests/it/saves.d/SP_MLO_1617_04_01_166d38a1-bffb-4182-9e3
       "#ff646464 x1645"
     ]
   },
+  "production": {
+    "countries": 583,
+    "goods": 74,
+    "largest_excess": 0.0,
+    "producer_rows": 11408,
+    "records": {
+      "recorded": true
+    },
+    "selected_within_markets": false,
+    "top_country_goods": 58,
+    "unattributed_share": 0.0,
+    "world_base_value": 810002.0
+  },
   "projection": "0x90b1ec84d2cf2d2b",
   "returning_countries": {
     "countries": [

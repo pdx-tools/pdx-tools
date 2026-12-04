@@ -18,6 +18,8 @@ const DEFINED_TERMS = {
     "Tax Base Gap: wealth less tax base. It is the tax base that low control does not realize.",
   effectiveDevelopment: "Effective Development: control × development.",
   valuePerMillion: "Per 1M: market value per 1,000,000 people in the market, owned land or not.",
+  rgoOutputPerWorkers:
+    "Units per 1,000 Laborers or Slaves employed in the RGO; workers at save date.",
 };
 
 export type DefinedTermKey = keyof typeof DEFINED_TERMS;

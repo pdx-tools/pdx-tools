@@ -176,6 +176,19 @@ input_file: src/eu5app/tests/it/saves.d/Poland_1455-01-01.eu5.save
       "#ff646464 x1615"
     ]
   },
+  "production": {
+    "countries": 1020,
+    "goods": 74,
+    "largest_excess": 0.0,
+    "producer_rows": 16179,
+    "records": {
+      "recorded": true
+    },
+    "selected_within_markets": false,
+    "top_country_goods": 52,
+    "unattributed_share": 0.001,
+    "world_base_value": 224463.0
+  },
   "projection": "0x862f443ac40db67a",
   "returning_countries": {
     "countries": [

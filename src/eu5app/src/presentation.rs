@@ -33,6 +33,9 @@ use crate::insights::markets::presentation::{
 };
 use crate::insights::population::presentation::PopulationInsightData;
 use crate::insights::population_growth::presentation::PopulationGrowthInsightData;
+use crate::insights::production::presentation::{
+    CountryProductionData, GoodProductionData, ProductionOverviewData,
+};
 use crate::insights::religion::presentation::ReligionInsightData;
 use crate::insights::rgo::presentation::RgoInsightData;
 use crate::insights::state_efficacy::presentation::StateEfficacyInsightData;
@@ -65,6 +68,27 @@ impl<'a, 'bump> Eu5Presenter<'a, 'bump> {
 
     pub fn calculate_market_insight(&self) -> MarketInsightData {
         self.workspace.calculate_market_insight().present(&self.ctx)
+    }
+
+    pub fn calculate_good_production(&self, good: &str) -> Option<GoodProductionData> {
+        self.workspace
+            .calculate_good_production(good)
+            .map(|data| data.present(&self.ctx))
+    }
+
+    pub fn calculate_production_overview(&self) -> ProductionOverviewData {
+        self.workspace
+            .calculate_production_overview()
+            .present(&self.ctx)
+    }
+
+    pub fn calculate_country_production(
+        &self,
+        country_idx: CountryIdx,
+    ) -> Option<CountryProductionData> {
+        self.workspace
+            .calculate_country_production(country_idx)
+            .map(|data| data.present(&self.ctx))
     }
 
     pub fn calculate_development_insight(&self) -> DevelopmentInsightData {

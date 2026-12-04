@@ -742,3 +742,143 @@ pub mod rgo {
         }
     }
 }
+
+/// Who made which goods last month. The save records the goods that each
+/// country made, so each country figure is exact for the whole world. A
+/// selection does not split a country's figure: it marks the selected
+/// countries, and it adds the production of the markets centered in it.
+pub mod production {
+    use super::*;
+
+    /// What the save records about production. Saves of patches before 1.3
+    /// do not split the production of a market by source, and their country
+    /// records do not add up to the production of the markets, so they do
+    /// not count as recorded.
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+    #[serde(rename_all = "camelCase")]
+    pub struct ProductionRecords {
+        /// The save records the goods that each country made, and the
+        /// production of each market by source.
+        pub recorded: bool,
+    }
+
+    present_dto! {
+        pub(crate) mod workspace;
+        pub mod presentation;
+
+        /// One country's production of one good last month, in units.
+        pub GoodProducerRow {
+            country: crate::presentation::CountryRefSource => CountryRef,
+            // Raw materials, from the provinces of the country.
+            rgo: f64,
+            // The buildings that the country owns, wherever they stand.
+            buildings: f64,
+            // Base production of the unemployed peasants of its locations.
+            base: f64,
+            // The workers of the country's raw material of this good, in
+            // thousands. Zero when the good is not its raw material.
+            rgo_workers: f64,
+            // The country is in the selection.
+            highlighted: bool,
+        }
+
+        /// The markets whose center is in the selection.
+        pub ProductionMarketsLine {
+            markets: Vec<crate::presentation::MarketRefSource> => Vec<MarketRef>,
+            units: f64,
+            base_value: f64,
+            world_value: f64,
+        }
+
+        /// The selected countries or, without one, the players.
+        pub ProductionCountriesLine {
+            // The countries are the players because no country is selected.
+            players: bool,
+            countries: Vec<crate::presentation::CountryRefSource> => Vec<CountryRef>,
+            units: f64,
+            base_value: f64,
+            world_value: f64,
+            // Every location of the countries, and every location with a
+            // building they own, is in a market of the markets line. Their
+            // production is then a part of the production of those markets.
+            within_markets: bool,
+        }
+
+        pub ProductionSelection {
+            markets: Option<ProductionMarketsLine> => Option<presentation::ProductionMarketsLine>,
+            countries: Option<ProductionCountriesLine> => Option<presentation::ProductionCountriesLine>,
+        }
+
+        /// The producers of one good in the world last month.
+        pub GoodProductionData<'a> {
+            records: ProductionRecords,
+            good: crate::presentation::GoodRefSource<'a> => crate::presentation::GoodRef,
+            // The production that the markets record, from all sources.
+            world_units: f64,
+            rgo_units: f64,
+            building_units: f64,
+            base_units: f64,
+            // The production that no row has, such as base production on a
+            // patch that does not split it by source.
+            unattributed_units: f64,
+            base_price: Option<f64>,
+            // The average market price, weighted by the production of each
+            // market.
+            world_price: f64,
+            producers: Vec<GoodProducerRow> => Vec<presentation::GoodProducerRow>,
+            selection: Option<ProductionSelection> => Option<presentation::ProductionSelection>,
+        }
+
+        pub ProductionGoodOption<'a> {
+            good: crate::presentation::GoodRefSource<'a> => crate::presentation::GoodRef,
+            world_units: f64,
+            world_base_value: f64,
+        }
+
+        /// One country's production of all goods last month, valued at the
+        /// base price and at the world price of each good.
+        pub CountryProductionValueRow<'a> {
+            country: crate::presentation::CountryRefSource => CountryRef,
+            base_value: f64,
+            world_value: f64,
+            good_count: u32,
+            // The goods with the most base value, at most three.
+            top_goods: Vec<crate::presentation::GoodRefSource<'a>> => Vec<crate::presentation::GoodRef>,
+            highlighted: bool,
+        }
+
+        pub ProductionOverviewData<'a> {
+            records: ProductionRecords,
+            world_base_value: f64,
+            world_value: f64,
+            unattributed_base_value: f64,
+            unattributed_world_value: f64,
+            // The goods that were made, with the most base value first.
+            goods: Vec<ProductionGoodOption<'a>> => Vec<presentation::ProductionGoodOption>,
+            countries: Vec<CountryProductionValueRow<'a>> => Vec<presentation::CountryProductionValueRow>,
+            selection: Option<ProductionSelection> => Option<presentation::ProductionSelection>,
+        }
+
+        pub CountryGoodProductionRow<'a> {
+            good: crate::presentation::GoodRefSource<'a> => crate::presentation::GoodRef,
+            units: f64,
+            world_units: f64,
+            base_value: f64,
+            // The rank of the country among the producers of the good.
+            rank: u32,
+            producer_count: u32,
+        }
+
+        /// One country's production in the world last month.
+        pub CountryProductionData<'a> {
+            records: ProductionRecords,
+            base_value: f64,
+            world_base_value: f64,
+            // The rank of the country by base value among the producers.
+            rank: u32,
+            producer_count: u32,
+            goods: Vec<CountryGoodProductionRow<'a>> => Vec<presentation::CountryGoodProductionRow>,
+        }
+    }
+}

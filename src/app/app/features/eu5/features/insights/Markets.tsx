@@ -60,6 +60,7 @@ import { EmptyNote, GameSegmented, GameTabs, SectionTitle, StatItem } from "../.
 import { usePanelNav } from "../profiles/PanelNavContext";
 import type { MarketsView } from "../profiles/PanelNavContext";
 import { MarketPeopleView } from "./MarketPeopleView";
+import { MarketsProduction } from "./MarketsProduction";
 
 const GOODS_BAR_CAP = 20;
 const ARROW_WINDOW_MONTHS = 12;
@@ -232,6 +233,7 @@ export function MarketsInsight() {
         <GameTabs.List aria-label="Markets view" className="shrink-0 px-2">
           <GameTabs.Trigger value="goods">Goods</GameTabs.Trigger>
           <GameTabs.Trigger value="population">Population</GameTabs.Trigger>
+          <GameTabs.Trigger value="production">Production</GameTabs.Trigger>
         </GameTabs.List>
         <GameTabs.Content value="goods" className={TAB_CONTENT}>
           <MarketsGoodsHeader data={data?.scope} />
@@ -245,6 +247,9 @@ export function MarketsInsight() {
             ) : (
               <Eu5InsightEmptyState title="No market data in the selected scope." />
             ))}
+        </GameTabs.Content>
+        <GameTabs.Content value="production" className={TAB_CONTENT}>
+          <MarketsProduction />
         </GameTabs.Content>
       </GameTabs>
     </div>
@@ -278,7 +283,7 @@ function MarketGoodsView({ data }: { data: MarketInsightData }) {
 
       {topProduction.length > 0 && (
         <section>
-          <SectionTitle>Top production locations</SectionTitle>
+          <SectionTitle>Top RGO locations</SectionTitle>
           <MarketProductionLocations locations={topProduction} />
         </section>
       )}
