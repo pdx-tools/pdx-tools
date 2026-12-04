@@ -501,12 +501,16 @@ impl<'a> AchievementHunter<'a> {
             format!("play as HIN or BHA (playing as {})", self.tag),
         );
 
+        // The 1.31 North America rework split Ottawa into 4890 (2585 became
+        // Arendaronon), but the achievement kept checking 2585 until 1.34
+        let ottawa = if self.patch >= (1, 34) { 4890 } else { 2585 };
+
         result
             .and(correct_tag)
             .and(self.owns_or_non_sovereign_subject_of_id_condition(ProvinceId::from(236)))
             .and(self.owns_or_non_sovereign_subject_of_id_condition(ProvinceId::from(1177)))
             .and(self.owns_or_non_sovereign_subject_of_id_condition(ProvinceId::from(667)))
-            .and(self.owns_or_non_sovereign_subject_of_id_condition(ProvinceId::from(2585)));
+            .and(self.owns_or_non_sovereign_subject_of_id_condition(ProvinceId::from(ottawa)));
         result
     }
 
