@@ -808,9 +808,15 @@ impl<'a> AchievementHunter<'a> {
         let desc = "started as Hungary";
         result.and(AchievementCondition::new(starter, desc));
 
-        let playing = self.tag == "HUN";
-        let desc = "currently Hungary";
-        result.and(AchievementCondition::new(playing, desc));
+        if self.patch >= (1, 37) {
+            let playing = self.tag == "HUN" || self.tag == "AUH";
+            let desc = "currently Hungary or Austria-Hungary";
+            result.and(AchievementCondition::new(playing, desc));
+        } else {
+            let playing = self.tag == "HUN";
+            let desc = "currently Hungary";
+            result.and(AchievementCondition::new(playing, desc));
+        }
 
         let has_all_provinces = if result.completed() {
             [
