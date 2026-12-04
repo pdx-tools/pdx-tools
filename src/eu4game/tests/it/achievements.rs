@@ -105,6 +105,7 @@ fn eligibility_gates() {
 
 #[rstest]
 #[case::empire_of_mann("EmpireofMannEnd.eu4", 259, 12)]
+#[case::eat_your_greens("eat-your-greens.eu4", 275, 417)]
 fn tributary_provinces_do_not_count(#[case] name: &str, #[case] id: i32, #[case] province: i32) {
     let out = parse(name);
     let subject = CountryTag::new(*b"SCO");

@@ -1975,14 +1975,7 @@ impl<'a> AchievementHunter<'a> {
                             .get_province(x)
                             .is_none_or(|x| x.terrain == schemas::eu4::Terrain::Grasslands)
                     })
-                    .all(|prov| {
-                        self.save
-                            .game
-                            .provinces
-                            .get(&prov)
-                            .and_then(|x| x.owner)
-                            .is_some_and(|x| self.self_and_subjects.contains(&x))
-                    })
+                    .all(|prov| self.owns_or_non_sovereign_subject_of_id(prov))
             })
         } else {
             false
