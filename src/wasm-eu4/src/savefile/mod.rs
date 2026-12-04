@@ -1686,7 +1686,7 @@ impl SaveFileImpl {
                     .skip(1)
                     .map(|(idx, (idea, count))| IdeaGroup {
                         group_rank: idx,
-                        group_name: String::from(&idea[..idea.len() - "_idea".len() - 1]),
+                        group_name: String::from(idea_group_name(idea)),
                         completed_ideas: *count,
                     })
             })
@@ -2238,6 +2238,12 @@ fn country_hex_color(country: &Country) -> String {
     hex_color([colors[0], colors[1], colors[2]])
 }
 
+/// The name of an idea group without its `_ideas` suffix. Mods can name
+/// groups without the suffix, and keep their full name.
+fn idea_group_name(idea: &str) -> &str {
+    idea.strip_suffix("_ideas").unwrap_or(idea)
+}
+
 pub fn hex_color(colors: [u8; 3]) -> String {
     if colors[0] > 230 && colors[1] > 230 && colors[2] > 230 {
         format!(
@@ -2268,6 +2274,14 @@ fn terrain_name(terrain: schemas::eu4::Terrain) -> String {
 mod tests {
     use super::*;
     use schemas::eu4::Terrain;
+
+    #[test]
+    fn idea_group_names_drop_the_ideas_suffix() {
+        assert_eq!(idea_group_name("administrative_ideas"), "administrative");
+        // Group names of a mod.
+        assert_eq!(idea_group_name("fire0"), "fire0");
+        assert_eq!(idea_group_name("zentra0"), "zentra0");
+    }
 
     #[test]
     fn terrain_names_match_the_game() {
