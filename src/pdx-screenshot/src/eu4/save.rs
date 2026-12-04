@@ -1,5 +1,5 @@
 use eu4game::shared::{Eu4Parser, Eu4SaveOutput};
-use eu4save::{PdsDate, SegmentedResolver, query::Query};
+use eu4save::{PdsDate, query::Query};
 
 use super::ScreenshotError;
 
@@ -12,12 +12,8 @@ impl ParsedSave {
     #[tracing::instrument(name = "screenshot.parse_save", skip(data))]
     pub fn parse(data: &[u8]) -> Result<Self, ScreenshotError> {
         let tokens = schemas::resolver::Eu4FlatTokens::new();
-        let breakpoint = tokens.breakpoint();
-        let values = tokens.into_values();
-        let resolver = SegmentedResolver::from_parts(values, breakpoint, 10000);
-
         let Eu4SaveOutput { save, .. } = Eu4Parser::new()
-            .parse_with(data, &resolver)
+            .parse_with(data, tokens.resolver())
             .map_err(ScreenshotError::Parse)?;
 
         let query = Query::from_save(save);

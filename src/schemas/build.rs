@@ -77,12 +77,8 @@ impl {pascal}FlatTokens {{
         }}
     }}
 
-    pub fn breakpoint(&self) -> u16 {{
-        self.resolver.breakpoint
-    }}
-
-    pub fn into_values(self) -> Vec<&'static str> {{
-        self.resolver.values
+    pub fn resolver(&self) -> &FlatResolver<'static> {{
+        &self.resolver
     }}
 
     #[cfg(not({game}_tokens))]
