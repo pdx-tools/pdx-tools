@@ -1727,9 +1727,7 @@ impl<'a> AchievementHunter<'a> {
             match self.game.superregion_regions("india_superregion") {
                 Some(mut regions) => regions.all(|region| {
                     self.all_provs_in_region(region, |prov, _| {
-                        prov.owner
-                            .as_ref()
-                            .is_some_and(|x| self.self_and_subjects.contains(x))
+                        self.owns_or_non_sovereign_subject_of_province(prov)
                     })
                 }),
                 None => {
