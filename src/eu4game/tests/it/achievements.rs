@@ -1,7 +1,7 @@
 use crate::parse;
 use eu4game::{achievements::AchievementHunter, game::Game};
 use eu4save::models::{CountryEvent, Eu4Save, TaxManpowerModifier, WarEvent};
-use eu4save::{CountryTag, Encoding, ProvinceId, query::Query};
+use eu4save::{CountryTag, Encoding, Eu4Date, ProvinceId, query::Query};
 use rstest::rstest;
 
 fn completed(save: Eu4Save, encoding: Encoding) -> Option<Vec<i32>> {
@@ -158,4 +158,11 @@ fn tatarstan_requires_every_tartar_province() {
     let crimean = provinces.filter(|x| x.culture.as_deref() == Some("crimean"));
     crimean.last().unwrap().owner = Some(CountryTag::new(*b"MOS"));
     assert!(!completed(out.save, out.encoding).unwrap().contains(&159));
+}
+
+#[test]
+fn rise_of_the_white_sheep_ends_in_1478() {
+    let mut out = parse("aq.eu4");
+    out.save.meta.date = Eu4Date::from_ymd(1478, 1, 1);
+    assert_eq!(completed(out.save, out.encoding), Some(vec![]));
 }

@@ -1953,6 +1953,10 @@ impl<'a> AchievementHunter<'a> {
         let starter = self.starting_country == "AKK";
         let desc = "started as Aq Qoyunlu";
         result.and(AchievementCondition::new(starter, desc));
+        result.and(AchievementCondition::new(
+            self.save.meta.date.year() < 1478,
+            "the year is before 1478",
+        ));
         let qar = CountryTag::new(*b"QAR");
 
         let owns_tabriz = self
@@ -1960,7 +1964,7 @@ impl<'a> AchievementHunter<'a> {
             .game
             .provinces
             .get(&ProvinceId::from(416))
-            .is_some_and(|prov| prov.owner == Some(self.starting_country));
+            .is_some_and(|prov| prov.owner == Some(self.tag));
         let desc = "owns Tabriz (416)";
         result.and(AchievementCondition::new(owns_tabriz, desc));
 
