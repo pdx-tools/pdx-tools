@@ -1,7 +1,7 @@
 use crate::parse;
 use eu4game::{achievements::AchievementHunter, game::Game};
 use eu4save::models::{CountryEvent, Eu4Save, TaxManpowerModifier, WarEvent};
-use eu4save::{Encoding, ProvinceId, query::Query};
+use eu4save::{CountryTag, Encoding, ProvinceId, query::Query};
 use rstest::rstest;
 
 fn completed(save: Eu4Save, encoding: Encoding) -> Option<Vec<i32>> {
@@ -101,4 +101,25 @@ fn eligibility_gates() {
         .map(|(name, _)| *name)
         .collect();
     assert_eq!(eligible, Vec::<&str>::new());
+}
+
+#[rstest]
+#[case::empire_of_mann("EmpireofMannEnd.eu4", 259, 12)]
+fn tributary_provinces_do_not_count(#[case] name: &str, #[case] id: i32, #[case] province: i32) {
+    let out = parse(name);
+    let subject = CountryTag::new(*b"SCO");
+    let completes = |tribute_type| {
+        let mut save = out.save.clone();
+        for (tag, country) in &mut save.game.countries {
+            if *tag == save.meta.player {
+                country.subjects.push(subject);
+            } else if *tag == subject {
+                country.tribute_type = tribute_type;
+            }
+        }
+        let prov = save.game.provinces.get_mut(&ProvinceId::new(province));
+        prov.unwrap().owner = Some(subject);
+        completed(save, out.encoding).unwrap().contains(&id)
+    };
+    assert_eq!([None, Some(0)].map(completes), [true, false]);
 }

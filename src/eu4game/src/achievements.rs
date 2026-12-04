@@ -2006,14 +2006,7 @@ impl<'a> AchievementHunter<'a> {
             self.game
                 .provinces()
                 .filter(|x| x.province_is_on_an_island)
-                .all(|prov| {
-                    self.save
-                        .game
-                        .provinces
-                        .get(&prov.id)
-                        .and_then(|x| x.owner)
-                        .is_some_and(|x| self.self_and_subjects.contains(&x))
-                })
+                .all(|prov| self.owns_or_non_sovereign_subject_of_id(prov.id))
         } else {
             false
         };
