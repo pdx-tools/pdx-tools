@@ -553,17 +553,18 @@ impl<'a> AchievementHunter<'a> {
         result.and(self.no_custom_nations());
         result.and(self.normal_start_date());
 
-        let owned_provinces = self
+        // The game counts cities, so colonies that have yet to grow into a
+        // city are excluded.
+        let owned_cities = self
             .save
             .game
             .provinces
             .values()
-            .map(|prov| prov.owner)
-            .filter(|x| *x == Some(self.tag))
+            .filter(|prov| prov.owner == Some(self.tag) && prov.is_city)
             .count();
 
-        let desc = format!("directly own 1000 provinces ({} owned)", owned_provinces);
-        result.and(AchievementCondition::new(owned_provinces > 1000, desc));
+        let desc = format!("directly own 1001 cities ({} owned)", owned_cities);
+        result.and(AchievementCondition::new(owned_cities > 1000, desc));
         result
     }
 
