@@ -77,18 +77,15 @@ impl {pascal}FlatTokens {{
         }}
     }}
 
-    pub fn resolver(&self) -> &FlatResolver<'static> {{
-        &self.resolver
-    }}
-
     #[cfg(not({game}_tokens))]
     pub fn new() -> Self {{
         Self {{
-            resolver: FlatResolver {{
-                values: Vec::new(),
-                breakpoint: 0,
-            }},
+            resolver: FlatResolver::empty(),
         }}
+    }}
+
+    pub fn resolver(&self) -> &FlatResolver<'static> {{
+        &self.resolver
     }}
 }}
 
