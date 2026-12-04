@@ -1877,8 +1877,8 @@ impl<'a> AchievementHunter<'a> {
         result.and(self.no_custom_nations());
         result.and(self.normal_start_date());
         result.and(AchievementCondition::new(
-            self.tag == "AZT",
-            "currently the Aztecs",
+            self.starting_country == "AZT",
+            "started as the Aztecs",
         ));
         for id in [227, 217, 183, 236, 97, 118] {
             result.and(self.owns_core_province_condition(ProvinceId::from(id)));
