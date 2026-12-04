@@ -562,9 +562,9 @@ impl SaveFileImpl {
         let mut failed_heirs = Vec::new();
         let mut result = Vec::new();
 
-        let mut total_adm = 0;
-        let mut total_dip = 0;
-        let mut total_mil = 0;
+        let mut total_adm: u32 = 0;
+        let mut total_dip: u32 = 0;
+        let mut total_mil: u32 = 0;
         let mut total_month_adm = 0;
         let mut total_month_dip = 0;
         let mut total_month_mil = 0;
@@ -587,9 +587,9 @@ impl SaveFileImpl {
 
                             if *date > self.query.save().game.start_date {
                                 total_months += months;
-                                total_adm += prev_monarch.adm;
-                                total_dip += prev_monarch.dip;
-                                total_mil += prev_monarch.mil;
+                                total_adm += u32::from(prev_monarch.adm);
+                                total_dip += u32::from(prev_monarch.dip);
+                                total_mil += u32::from(prev_monarch.mil);
                                 total_month_adm += months * i32::from(prev_monarch.adm);
                                 total_month_dip += months * i32::from(prev_monarch.dip);
                                 total_month_mil += months * i32::from(prev_monarch.mil);
@@ -690,9 +690,9 @@ impl SaveFileImpl {
 
             if date >= self.query.save().game.start_date {
                 total_months += months;
-                total_adm += prev_monarch.adm;
-                total_dip += prev_monarch.dip;
-                total_mil += prev_monarch.mil;
+                total_adm += u32::from(prev_monarch.adm);
+                total_dip += u32::from(prev_monarch.dip);
+                total_mil += u32::from(prev_monarch.mil);
                 total_month_adm += months * i32::from(prev_monarch.adm);
                 total_month_dip += months * i32::from(prev_monarch.dip);
                 total_month_mil += months * i32::from(prev_monarch.mil);
