@@ -249,18 +249,21 @@ impl<'bump> Eu5Workspace<'bump> {
         touched.sort_unstable();
         touched.dedup();
         self.refill_around(&mut touched);
-        for &location_idx in &touched {
+        let border_colors: Vec<GpuColor> = {
+            let values = self.live_values();
+            let layout = self.map_layout();
+            touched
+                .iter()
+                .map(|&idx| super::map_painter::border_color(&values, &layout, idx))
+                .collect()
+        };
+        for (&location_idx, &color) in touched.iter().zip(&border_colors) {
             let Some(gpu_index) = self.gpu_indices[location_idx] else {
                 continue;
             };
             if !self.location_terrain(location_idx).is_passable() {
                 continue;
             }
-            let color = super::map_painter::border_color(
-                &self.live_values(),
-                &self.map_layout(),
-                location_idx,
-            );
             let unowned = self.owner_at_timeline_date(location_idx).is_dummy();
             let mut gpu_location = self.location_arrays.get_mut(gpu_index);
             gpu_location.set_border_color(color);

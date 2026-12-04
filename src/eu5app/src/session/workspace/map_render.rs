@@ -4,6 +4,7 @@ use crate::Srgb;
 use crate::gradient;
 use crate::map_projection::{Fraction, Metric};
 use eu5save::models::{Color, MarketId};
+use std::cell::RefCell;
 
 /// The values of the loaded save. Owners and their colors are those on the
 /// timeline date.
@@ -11,6 +12,21 @@ pub(super) struct LiveValues<'a, 'bump> {
     workspace: &'a Eu5Workspace<'bump>,
     /// False reads the owners of the save and ignores the timeline.
     timeline: bool,
+    /// The color of each owner and controller seen so far. A country owns
+    /// many locations, and its color takes several lookups to find.
+    owner_colors: RefCell<FxHashMap<CountryId, GpuColor>>,
+    controller_colors: RefCell<FxHashMap<CountryId, GpuColor>>,
+}
+
+impl<'a, 'bump> LiveValues<'a, 'bump> {
+    fn new(workspace: &'a Eu5Workspace<'bump>, timeline: bool) -> Self {
+        Self {
+            workspace,
+            timeline,
+            owner_colors: RefCell::default(),
+            controller_colors: RefCell::default(),
+        }
+    }
 }
 
 impl LiveValues<'_, '_> {
@@ -63,30 +79,40 @@ impl LocationValues for LiveValues<'_, '_> {
         if owner.is_dummy() {
             return GpuColor::UNOWNED;
         }
-        let date = if self.timeline {
-            self.workspace.timeline_date()
-        } else {
-            self.workspace.save_date()
-        };
-        self.workspace.country_color_at(owner, date)
+        *self
+            .owner_colors
+            .borrow_mut()
+            .entry(owner)
+            .or_insert_with(|| {
+                let date = if self.timeline {
+                    self.workspace.timeline_date()
+                } else {
+                    self.workspace.save_date()
+                };
+                self.workspace.country_color_at(owner, date)
+            })
     }
 
     fn controller_color(&self, idx: LocationIdx) -> GpuColor {
-        let countries = &self.workspace.gamestate.countries;
-        let Some(country_idx) = self
-            .location(idx)
-            .controller
-            .real_id()
-            .and_then(|id| countries.get(id))
-        else {
+        let Some(controller) = self.location(idx).controller.real_id() else {
             return GpuColor::UNOWNED;
         };
-        let color_of = |idx| countries.index(idx).data().map(|data| data.color);
-        let Some(color) = color_of(country_idx) else {
-            return GpuColor::UNOWNED;
-        };
-        self.workspace
-            .subject_blended_color(country_idx, color, color_of)
+        *self
+            .controller_colors
+            .borrow_mut()
+            .entry(controller.country_id())
+            .or_insert_with(|| {
+                let countries = &self.workspace.gamestate.countries;
+                let Some(country_idx) = countries.get(controller) else {
+                    return GpuColor::UNOWNED;
+                };
+                let color_of = |idx| countries.index(idx).data().map(|data| data.color);
+                let Some(color) = color_of(country_idx) else {
+                    return GpuColor::UNOWNED;
+                };
+                self.workspace
+                    .subject_blended_color(country_idx, color, color_of)
+            })
     }
 
     fn religion_color(&self, idx: LocationIdx) -> Option<GpuColor> {
@@ -156,18 +182,12 @@ impl MapColors {
 
 impl<'bump> Eu5Workspace<'bump> {
     pub(super) fn live_values(&self) -> LiveValues<'_, 'bump> {
-        LiveValues {
-            workspace: self,
-            timeline: true,
-        }
+        LiveValues::new(self, true)
     }
 
     /// The values of the save date, whatever the timeline date.
     fn save_values(&self) -> LiveValues<'_, 'bump> {
-        LiveValues {
-            workspace: self,
-            timeline: false,
-        }
+        LiveValues::new(self, false)
     }
 
     pub(super) fn map_layout(&self) -> MapLayout<'_> {
@@ -281,15 +301,25 @@ impl<'bump> Eu5Workspace<'bump> {
     pub(super) fn build_location_arrays(&mut self) {
         self.fill_donors = map_painter::owner_fill(&self.fill_components, &self.live_values());
 
-        for location in self.gamestate.locations.iter() {
+        // One set of values for every location, so that each country color
+        // is looked up once.
+        let border_colors: Vec<GpuColor> = {
+            let values = self.live_values();
+            let layout = self.map_layout();
+            self.gamestate
+                .locations
+                .iter()
+                .map(|location| map_painter::border_color(&values, &layout, location.idx()))
+                .collect()
+        };
+
+        for (location, &owner_color) in self.gamestate.locations.iter().zip(&border_colors) {
             let Some(gpu_index) = self.gpu_indices[location.idx()] else {
                 tracing::debug!(id = ?location.id(), location_idx = ?location.idx(), "Skipping location not in texture");
                 continue;
             };
 
             let terrain = self.location_terrain(location.idx());
-            let owner_color =
-                map_painter::border_color(&self.live_values(), &self.map_layout(), location.idx());
             let unowned = self.owner_at_timeline_date(location.idx()).is_dummy();
 
             let mut gpu_location = self.location_arrays.get_mut(gpu_index);
@@ -387,13 +417,22 @@ impl<'bump> Eu5Workspace<'bump> {
         &mut self,
         locations: &[eu5save::models::LocationIdx],
     ) -> MapChange {
+        let primaries: Vec<GpuColor> = {
+            let values = self.live_values();
+            let layout = self.map_layout();
+            locations
+                .iter()
+                .map(|&idx| {
+                    map_painter::political_color(&values, &layout, self.political_fill_source(idx))
+                })
+                .collect()
+        };
         let mut dirty = MapDirty::NONE;
-        for &location_idx in locations {
+        for (&location_idx, &primary) in locations.iter().zip(&primaries) {
             let Some(gpu_index) = self.gpu_indices[location_idx] else {
                 continue;
             };
             dirty = dirty | MapDirty::COLORS;
-            let primary = self.location_political_color(self.political_fill_source(location_idx));
             let look = self.selection_look(location_idx);
             let mut gpu_location = self.location_arrays.get_mut(gpu_index);
             gpu_location.set_primary_color(primary);
