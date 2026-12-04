@@ -16,6 +16,9 @@ use eu5app::insights::markets::presentation::{
 };
 use eu5app::insights::population::presentation::PopulationInsightData;
 use eu5app::insights::population_growth::presentation::PopulationGrowthInsightData;
+use eu5app::insights::production::presentation::{
+    GoodProductionData, ProductionGoodsData, ProductionInsightData,
+};
 use eu5app::insights::religion::presentation::ReligionInsightData;
 use eu5app::insights::rgo::presentation::RgoInsightData;
 use eu5app::insights::state_efficacy::presentation::StateEfficacyInsightData;
@@ -1343,6 +1346,50 @@ impl Eu5App {
     #[wasm_bindgen]
     pub fn get_market_insight(&self) -> Result<Ts<MarketInsightData>, JsError> {
         into_ts(self.presenter().calculate_market_insight())
+    }
+
+    /// What the scope made last month, good by good: the world, the markets
+    /// centered in the selection, or the selected countries' own output,
+    /// with the markets or the countries in it.
+    #[wasm_bindgen]
+    pub fn get_production_insight(&self) -> Result<Ts<ProductionInsightData>, JsError> {
+        into_ts(self.presenter().calculate_production_insight())
+    }
+
+    /// Who made one good last month: markets and countries. None when no
+    /// market has the good.
+    #[wasm_bindgen]
+    pub fn get_good_production(
+        &self,
+        good: &str,
+    ) -> Result<Option<Ts<GoodProductionData>>, JsError> {
+        let presenter = self.presenter();
+        let Some(good) = presenter.production_good(good) else {
+            return Ok(None);
+        };
+        into_ts(presenter.calculate_good_production(good)).map(Some)
+    }
+
+    /// One country's production last month, good by good, with its ranks
+    /// among the countries.
+    #[wasm_bindgen]
+    pub fn get_country_production(
+        &self,
+        country_idx: u32,
+    ) -> Result<Ts<ProductionGoodsData>, JsError> {
+        let idx = self.country(country_idx)?;
+        into_ts(self.presenter().calculate_country_production(idx))
+    }
+
+    /// One market's production last month, good by good, with its ranks among
+    /// the markets. None for an unknown market.
+    #[wasm_bindgen]
+    pub fn get_market_production(
+        &self,
+        market_id: u32,
+    ) -> Result<Option<Ts<ProductionGoodsData>>, JsError> {
+        let id = eu5save::models::MarketId::new(market_id);
+        option_into_ts(self.presenter().calculate_market_production(id))
     }
 
     /// Population insight data: scoped country population, concentration curve,

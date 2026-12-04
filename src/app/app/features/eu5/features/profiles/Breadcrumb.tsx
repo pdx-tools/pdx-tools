@@ -1,3 +1,4 @@
+import { cx } from "class-variance-authority";
 import { usePanelNav } from "./PanelNavContext";
 
 export interface BreadcrumbItem {
@@ -28,7 +29,7 @@ export function Breadcrumb() {
     >
       <ol className="flex min-w-0 flex-wrap items-center">
         {crumbs.map((entry, i) => (
-          <li key={entry.depth} className="flex items-center">
+          <li key={entry.depth} className="flex min-w-0 items-center">
             {i > 0 && (
               <span aria-hidden="true" className="mx-1.5 text-[12px] text-game-ink-700 select-none">
                 ›
@@ -37,7 +38,11 @@ export function Breadcrumb() {
             <button
               type="button"
               onClick={() => nav.popTo(entry.depth)}
-              className="flex max-w-[160px] items-center gap-1 text-xs text-game-ink-500 hover:text-game-ink-100"
+              className={cx(
+                "flex items-center gap-1 text-xs text-game-ink-500 hover:text-game-ink-100",
+                // A lone crumb, Back, has the row; a trail shares it
+                crumbs.length === 1 ? "max-w-full" : "max-w-[200px]",
+              )}
             >
               {i === 0 && <span aria-hidden="true">←</span>}
               <span className="overflow-hidden text-ellipsis whitespace-nowrap">{entry.label}</span>

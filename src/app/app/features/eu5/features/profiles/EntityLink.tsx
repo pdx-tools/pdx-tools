@@ -37,6 +37,8 @@ type SharedProps = {
   size?: Size;
   aligned?: boolean;
   backLabel?: string;
+  /** The profile tab to open on, as "production"; else the last tab chosen in its kind */
+  tab?: string;
   className?: string;
   children?: React.ReactNode;
   static?: boolean;
@@ -88,6 +90,7 @@ function LinkBody({
   name,
   onAltActivate,
   backLabel,
+  tab,
   size = "sm",
   className,
   children,
@@ -134,7 +137,7 @@ function LinkBody({
           onAltActivate();
           return;
         }
-        nav.pushMany([entityProfileEntry(kind, id, name)], backLabel);
+        nav.pushMany([entityProfileEntry(kind, id, name, tab)], backLabel);
         jumpToEntity(anchorLocationIdx);
       }}
       {...hoverProps}
