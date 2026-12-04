@@ -52,6 +52,7 @@ import { IconButton } from "@/components/IconButton";
 import { cx } from "class-variance-authority";
 import { Button } from "@/components/Button";
 import { create } from "zustand";
+import { RulerName } from "./RulerName";
 
 const CountryHistoryCard = ({
   country,
@@ -278,7 +279,11 @@ const CountryHistoryCard = ({
             <div>
               <div className="flex min-w-48 flex-col gap-1">
                 <div>
-                  {evt.event.name} {evt.event.dynasty}
+                  <RulerName
+                    name={evt.event.name}
+                    dynasty={evt.event.dynasty}
+                    regency={evt.event.regency}
+                  />
                 </div>
                 <div className="flex gap-2">
                   <div className="flex gap-1">

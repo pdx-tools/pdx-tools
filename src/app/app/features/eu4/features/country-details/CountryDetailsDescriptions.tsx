@@ -2,6 +2,7 @@ import { formatFloat, formatInt } from "@/lib/format";
 import type { CountryDetails } from "@/features/eu4/types/models";
 import { InheritanceValueBreakdown } from "./InheritanceValueBreakdown";
 import { useIsJuniorPartner } from "./detailHooks";
+import { RulerName } from "./RulerName";
 import {
   ArmyTraditionIcon,
   ArtilleryIcon,
@@ -427,7 +428,9 @@ export const CountryDetailsDescriptions = ({ details }: CountryDetailsProps) => 
           <div>
             <RulerIcon />
           </div>
-          <div className="grow text-lg">{ruler.name}</div>
+          <div className="grow text-lg">
+            <RulerName name={ruler.name} regency={ruler.regency} />
+          </div>
           <div>Age: {ruler.age}</div>
         </div>
         <div>

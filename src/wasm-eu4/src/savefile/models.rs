@@ -762,6 +762,20 @@ pub struct CountryMonarch {
     pub adm: u16,
     pub dip: u16,
     pub mil: u16,
+    pub regency: Option<RulerRegency>,
+}
+
+/// How a ruler rules in the place of a monarch
+#[derive(Tsify, Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum RulerRegency {
+    /// A regency council or a regent. A council is named "(Regency Council)",
+    /// or has no name when it comes from the history files of 1.31 and later.
+    /// An estate's regent names the estate, like `nobles`.
+    Regent { estate: Option<String> },
+
+    /// The consort of the late monarch
+    Consort,
 }
 
 #[derive(Tsify, Debug, Serialize, Default)]
@@ -788,6 +802,7 @@ pub struct RunningMonarch {
     pub avg_dur_adm: f64,
     pub avg_dur_dip: f64,
     pub avg_dur_mil: f64,
+    pub regency: Option<RulerRegency>,
 }
 
 #[derive(Tsify, Debug, Clone, Serialize, Deserialize)]
@@ -1126,6 +1141,7 @@ pub struct CountryHistoryMonarch {
     pub mil: u16,
     pub leader: Option<CountryHistoryLeader>,
     pub dynasty: Option<String>,
+    pub regency: Option<RulerRegency>,
 }
 
 #[derive(Tsify, Serialize, Debug)]
