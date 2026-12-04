@@ -1,4 +1,3 @@
-use crate::tokens;
 use eu4game::{
     Eu4GameError, SaveGameQuery,
     achievements::AchievementHunter,
@@ -13,6 +12,7 @@ use eu4save::{
     },
     query::{LedgerPoint, NationEventKind, NationEvents, Query},
 };
+use pdx_tokens::FlatResolver;
 use std::collections::{HashMap, HashSet};
 
 mod country_details;
@@ -48,9 +48,8 @@ impl SaveFileImpl {
         &mut self,
         frequency: FileObservationFrequency,
         save_data: Vec<u8>,
+        tokens: &FlatResolver,
     ) -> Result<Reparse, Eu4GameError> {
-        let tokens = tokens::get_tokens();
-
         let meta = eu4game::shared::parse_meta(&save_data, tokens)?;
 
         let prev_date = self.query.save().meta.date;

@@ -12,7 +12,6 @@ use std::{
     collections::{HashMap, HashSet},
     str::FromStr,
 };
-use wasm_bindgen::prelude::*;
 
 pub const WASTELAND: [u8; 4] = [61, 61, 61, 0];
 
@@ -1425,7 +1424,6 @@ impl BattleTimelapse {
     }
 }
 
-#[wasm_bindgen]
 #[derive(Debug)]
 pub struct TimelineCursor {
     timelapse: Timelapse,
@@ -1434,7 +1432,6 @@ pub struct TimelineCursor {
     end: Eu4Date,
 }
 
-#[wasm_bindgen]
 impl TimelineCursor {
     fn new(save: &SaveFileImpl, kind: TimelineKind) -> Self {
         let start = save.query.save().game.start_date;
@@ -1465,19 +1462,27 @@ impl TimelineCursor {
         }
     }
 
-    #[wasm_bindgen]
     pub fn parts(&self) -> usize {
         self.timelapse.parts()
     }
 }
 
-#[wasm_bindgen]
 #[derive(Clone)]
 pub struct TimelapseItem {
     /// Days after the timeline start, after the cursor clamped the request.
-    /// The date itself is derived on the JS side from the same calendar.
+    /// The date itself is derived by the caller from the same calendar.
     days: i32,
     data: Vec<u8>,
+}
+
+impl TimelapseItem {
+    pub fn days(&self) -> i32 {
+        self.days
+    }
+
+    pub fn data(self) -> Vec<u8> {
+        self.data
+    }
 }
 
 impl std::fmt::Debug for TimelapseItem {
@@ -1486,18 +1491,5 @@ impl std::fmt::Debug for TimelapseItem {
             .field("days", &self.days)
             .field("data_len", &self.data.len())
             .finish()
-    }
-}
-
-#[wasm_bindgen]
-impl TimelapseItem {
-    #[wasm_bindgen(getter)]
-    pub fn days(&self) -> i32 {
-        self.days
-    }
-
-    #[wasm_bindgen]
-    pub fn data(self) -> Vec<u8> {
-        self.data
     }
 }
