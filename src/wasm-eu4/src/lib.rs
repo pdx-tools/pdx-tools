@@ -9,7 +9,7 @@ use crate::{
 };
 use eu4game::{game::Game, shared::Eu4Parser};
 use eu4save::{
-    CountryTag, Encoding, Eu4File, FailedResolveStrategy, MeltOptions,
+    CountryTag, Encoding, Eu4File, FailedResolveStrategy, MeltOptions, ProvinceId,
     models::{Eu4Save, Meta},
     query::{Query, SaveCountry},
 };
@@ -121,7 +121,7 @@ impl SaveFile {
         let frequency = frequency.to_rust()?;
         into_ts(
             self.0
-                .reparse(frequency, save_data)
+                .reparse(frequency, save_data, tokens::get_tokens())
                 .map_err(JsError::from)?,
         )
     }
@@ -334,11 +334,12 @@ impl SaveFile {
         expand_infrastructure_cost: i32,
         overrides: JsValue,
     ) -> Result<Ts<CountryInstitution>, JsError> {
+        let overrides: HashMap<ProvinceId, f64> = serde_wasm_bindgen::from_value(overrides)?;
         into_ts(self.0.institution_provinces(
             &save_country(&self.0, tag)?,
             country_development_modifier,
             expand_infrastructure_cost,
-            overrides,
+            &overrides,
         ))
     }
 
@@ -433,11 +434,8 @@ impl SaveFile {
         })
     }
 
-    pub fn timeline_cursor(
-        &self,
-        kind: Ts<TimelineKind>,
-    ) -> Result<savefile::TimelineCursor, JsError> {
-        Ok(self.0.timeline_cursor(kind.to_rust()?))
+    pub fn timeline_cursor(&self, kind: Ts<TimelineKind>) -> Result<TimelineCursor, JsError> {
+        Ok(TimelineCursor(self.0.timeline_cursor(kind.to_rust()?)))
     }
 
     pub fn map_quick_tip(
@@ -490,6 +488,37 @@ impl SaveFile {
 
     pub fn monitoring_data(&self) -> Result<Ts<Monitor>, JsError> {
         into_ts(self.0.monitoring_data())
+    }
+}
+
+#[wasm_bindgen]
+#[derive(Debug)]
+pub struct TimelineCursor(savefile::TimelineCursor);
+
+#[wasm_bindgen]
+impl TimelineCursor {
+    pub fn advance_to(&mut self, day: i32) -> TimelapseItem {
+        TimelapseItem(self.0.advance_to(day))
+    }
+
+    pub fn parts(&self) -> usize {
+        self.0.parts()
+    }
+}
+
+#[wasm_bindgen]
+#[derive(Debug, Clone)]
+pub struct TimelapseItem(savefile::TimelapseItem);
+
+#[wasm_bindgen]
+impl TimelapseItem {
+    #[wasm_bindgen(getter)]
+    pub fn days(&self) -> i32 {
+        self.0.days()
+    }
+
+    pub fn data(self) -> Vec<u8> {
+        self.0.data()
     }
 }
 
