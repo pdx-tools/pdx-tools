@@ -269,7 +269,7 @@ impl Eu4Parser {
             match file.kind_mut() {
                 Eu4SliceFileKind::Text(x) => {
                     hasher.append(x.get_ref());
-                    // The binary resolver type keeps the save model compiled once
+                    // Eu4Modeller shares one text model with the zip and zstd paths
                     let mut modeller = Eu4Modeller::from_reader(x.get_ref(), resolver)
                         .with_encoding(Encoding::Text);
                     let save: Eu4Save = self.deserialize(&mut modeller)?;
