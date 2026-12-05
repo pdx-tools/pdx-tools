@@ -404,7 +404,7 @@ impl SaveFileImpl {
                     secondary_color.copy_from_slice(&WASTELAND);
 
                     if let Some(owner_tag) = prov.owner.as_ref() {
-                        let owner = self.query.country(owner_tag).unwrap();
+                        let owner = self.query.country(owner_tag);
 
                         primary_color.copy_from_slice(&excluded_color);
                         secondary_color.copy_from_slice(&excluded_color);
@@ -422,8 +422,7 @@ impl SaveFileImpl {
                             }
 
                             if let Some(known_color) = owner
-                                .religion
-                                .as_ref()
+                                .and_then(|x| x.religion.as_ref())
                                 .and_then(|x| self.game.religion(x))
                                 .map(|x| x.color)
                             {
