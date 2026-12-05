@@ -3,7 +3,7 @@ use crate::{
         BattleInfo, BattleSide, CountryCasualties, RawWarInfo, SingleCountryWarCasualties, War,
         WarInfo, WarInfoSide, WarOverview, WarParticipant,
     },
-    tag_filter::{TagFilterPayload, TagFilterPayloadRaw},
+    tag_filter::TagFilter,
     workspace::Eu4Workspace,
 };
 use eu4game::SaveGameQuery;
@@ -14,9 +14,8 @@ use eu4save::{
 use std::collections::{HashMap, HashSet};
 
 impl Eu4Workspace<'_> {
-    pub fn countries_war_losses(&self, payload: TagFilterPayloadRaw) -> Vec<CountryCasualties> {
-        let payload = TagFilterPayload::from(payload);
-        let countries = self.matching_tags(&payload);
+    pub fn war_losses(&self, filter: &TagFilter) -> Vec<CountryCasualties> {
+        let countries = self.matching_tags(filter);
         let save_game_query = SaveGameQuery::new(&self.query, &self.game);
 
         self.query
@@ -47,9 +46,8 @@ impl Eu4Workspace<'_> {
         values
     }
 
-    pub fn wars(&self, payload: TagFilterPayloadRaw) -> Vec<War> {
-        let filter = TagFilterPayload::from(payload);
-        let tags = self.matching_tags(&filter);
+    pub fn wars(&self, filter: &TagFilter) -> Vec<War> {
+        let tags = self.matching_tags(filter);
         let previous_wars = &self.query.save().game.previous_wars;
         let active_wars = &self.query.save().game.active_wars;
         let prev = previous_wars.iter().map(WarOverview::from);
@@ -97,7 +95,7 @@ impl Eu4Workspace<'_> {
             .collect::<Vec<_>>()
     }
 
-    fn get_commander_stats<'a>(
+    fn commander_stats<'a>(
         &'a self,
         date: Eu4Date,
         tags: impl Iterator<Item = &'a CountryTag>,
@@ -126,7 +124,7 @@ impl Eu4Workspace<'_> {
             .unwrap_or_else(|| String::from("(? / ? / ? / ?)"))
     }
 
-    pub fn get_country_casualties(&self, tag: CountryTag) -> Vec<SingleCountryWarCasualties> {
+    pub fn country_casualties(&self, tag: CountryTag) -> Vec<SingleCountryWarCasualties> {
         let previous_wars = self.query.save().game.previous_wars.iter().filter_map(|x| {
             x.participants.iter().find(|p| p.tag == tag).map(|p| {
                 let start = x.history.events.first().map(|(date, _)| *date);
@@ -285,7 +283,7 @@ impl Eu4Workspace<'_> {
                     let attacker_commander_stats = match b.attacker.commander.as_ref() {
                         Some(name) => {
                             let stats = commanders.entry(name).or_insert_with(|| {
-                                self.get_commander_stats(
+                                self.commander_stats(
                                     *date,
                                     attackers.iter().copied(),
                                     name.as_str(),
@@ -299,7 +297,7 @@ impl Eu4Workspace<'_> {
                     let defender_commander_stats = match b.defender.commander.as_ref() {
                         Some(name) => {
                             let stats = commanders.entry(name).or_insert_with(|| {
-                                self.get_commander_stats(
+                                self.commander_stats(
                                     *date,
                                     defenders.iter().copied(),
                                     name.as_str(),
@@ -341,7 +339,7 @@ impl Eu4Workspace<'_> {
         battles
     }
 
-    pub fn get_war(&self, name: &str) -> Option<WarInfo> {
+    pub fn war(&self, name: &str) -> Option<WarInfo> {
         let active_war = self
             .query
             .save()

@@ -1,33 +1,21 @@
 use crate::{
     models::{LocalizedObj, LocalizedTag, MapPayload, MapPayloadKind, MapQuickTipPayload},
-    tag_filter::TagFilterPayload,
     timeline::BattleTimelapse,
     workspace::Eu4Workspace,
 };
 use eu4save::{CountryTag, Eu4Date, ProvinceId, models::Province};
-use std::{
-    collections::{HashMap, HashSet},
-    str::FromStr,
-};
+use std::collections::{HashMap, HashSet};
 
 pub(crate) const WASTELAND: [u8; 4] = [61, 61, 61, 0];
 
 impl Eu4Workspace<'_> {
     pub fn initial_map_position(&self) -> (u16, u16) {
-        let save = self.query.save();
-        self.map_position_of(&save.meta.player)
+        self.map_position_of(self.query.save().meta.player)
     }
 
-    pub fn map_position_of_tag(&self, tag: &str) -> (u16, u16) {
-        CountryTag::from_str(tag)
-            .ok()
-            .map(|x| self.map_position_of(&x))
-            .unwrap_or((3000, 600))
-    }
-
-    fn map_position_of(&self, tag: &CountryTag) -> (u16, u16) {
+    pub fn map_position_of(&self, tag: CountryTag) -> (u16, u16) {
         self.query
-            .country(tag)
+            .country(&tag)
             .and_then(|x| self.game.get_province(&x.capital))
             .map(|x| (x.center_x, x.center_y))
             .unwrap_or((3000, 600))
@@ -35,11 +23,10 @@ impl Eu4Workspace<'_> {
 
     pub fn map_quick_tip(
         &self,
-        province_id: i32,
-        payload: MapPayloadKind,
+        province_id: ProvinceId,
+        kind: MapPayloadKind,
         days: Option<i32>,
     ) -> Option<MapQuickTipPayload> {
-        let province_id = ProvinceId::new(province_id);
         let province = self.query.save().game.provinces.get(&province_id)?;
         let requested_date = days.map(|x| self.query.save().game.start_date.add_days(x));
         let reb = CountryTag::new(*b"REB");
@@ -153,7 +140,7 @@ impl Eu4Workspace<'_> {
 
         let local_owner = self.localize_tag(owner_tag);
 
-        match payload {
+        match kind {
             MapPayloadKind::Political => Some(MapQuickTipPayload::Political {
                 province_id,
                 province_name: province.name.clone(),
@@ -294,7 +281,7 @@ impl Eu4Workspace<'_> {
         }
     }
 
-    pub fn map_colors(&self, payload: MapPayload) -> Vec<u8> {
+    pub fn map_colors(&self, payload: &MapPayload) -> Vec<u8> {
         if matches!(
             payload.kind,
             MapPayloadKind::Political | MapPayloadKind::Religion | MapPayloadKind::Battles
@@ -314,8 +301,7 @@ impl Eu4Workspace<'_> {
         let (primary, secondary) = result.split_at_mut(result_len);
 
         let excluded_color = [106, 108, 128, 255];
-        let filter = TagFilterPayload::from(payload.tag_filter);
-        let tags = self.matching_tags(&filter);
+        let tags = self.matching_tags(&payload.tag_filter);
 
         let provs: Vec<(&ProvinceId, &Province, bool)> = self
             .query
