@@ -20,3 +20,9 @@ schemas = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 tsify = { workspace = true, optional = true }
 wasm-bindgen = { workspace = true, optional = true }
+
+[dev-dependencies]
+eu4app = { path = ".", features = ["embedded"] }
+eu4game-data = { workspace = true, features = ["embedded-screenshot"] }
+pdx-fixtures = { workspace = true }
+pdx-tokens = { workspace = true, features = ["inline"] }
