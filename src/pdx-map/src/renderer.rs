@@ -346,12 +346,8 @@ impl GpuContext {
 
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
-                required_features: wgpu::Features::empty(),
                 required_limits: limits,
-                label: None,
-                memory_hints: wgpu::MemoryHints::default(),
-                trace: wgpu::Trace::default(),
-                experimental_features: wgpu::ExperimentalFeatures::disabled(),
+                ..Default::default()
             })
             .await?;
 
@@ -751,6 +747,7 @@ impl ResolvedTarget {
             format: RESOLVED_FORMAT,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         Self { size, view }
@@ -1583,6 +1580,7 @@ impl HeadlessMapRenderer {
                     format: HEADLESS_FORMAT,
                     usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
                     view_formats: &[],
+                    texture_binding_view_dimension: None,
                 }),
         );
         self.target_config.width = size.width;
@@ -1715,10 +1713,9 @@ impl HeadlessMapRenderer {
             let _ = sender.send(result);
         });
 
-        self.scene.device().poll(wgpu::PollType::Wait {
-            submission_index: None,
-            timeout: None,
-        })?;
+        self.scene
+            .device()
+            .poll(wgpu::PollType::wait_indefinitely())?;
         receiver.await??;
 
         let data = buffer_slice.get_mapped_range()?;
@@ -1837,7 +1834,7 @@ fn choose_texture_format(available_textures: &[wgpu::TextureFormat]) -> wgpu::Te
     // red on the screen too).
     let result = available_textures
         .iter()
-        .find(|x| !x.is_srgb())
+        .find(|x| !x.has_srgb_suffix())
         .copied()
         .unwrap_or(available_textures[0]);
 
