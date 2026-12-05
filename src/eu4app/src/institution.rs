@@ -1,6 +1,6 @@
 use crate::{
     models::{CountryInstitution, InstitutionCost},
-    workspace::SaveFileImpl,
+    workspace::Eu4Workspace,
 };
 use eu4game::ProvinceExt;
 use eu4save::{ProvinceId, models::Province, query::SaveCountry};
@@ -315,7 +315,7 @@ struct ProvinceInstitution<'a> {
     dev_cost_modifier_heuristic: Modifier,
 }
 
-impl SaveFileImpl {
+impl Eu4Workspace<'_> {
     pub fn institution_provinces(
         &self,
         save_country: &SaveCountry<'_>,

@@ -63,7 +63,7 @@ pub struct EntryStringList<'a> {
     pub list: Vec<&'a str>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 pub struct Game<'a> {
     data: schemas::eu4::Game<'a>,
 }

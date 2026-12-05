@@ -9,7 +9,7 @@ use crate::{
         SuperRegionDevelopmentValue, TradeCompanyInvestments,
     },
     tag_filter::{TagFilterPayload, TagFilterPayloadRaw},
-    workspace::{SaveFileImpl, country_hex_color},
+    workspace::{Eu4Workspace, country_hex_color},
 };
 use eu4game::SaveGameQuery;
 use eu4save::{
@@ -18,7 +18,7 @@ use eu4save::{
 };
 use std::collections::{HashMap, HashSet};
 
-impl SaveFileImpl {
+impl Eu4Workspace<'_> {
     pub(crate) fn dev_efficiencies<'a>(
         &self,
         countries: impl Iterator<Item = (CountryTag, &'a Country)>,

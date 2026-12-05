@@ -11,37 +11,69 @@ use eu4game::{
 };
 use eu4save::{
     CountryTag, Encoding, Eu4Date, PdsDate, TagResolver, eu4_start_date,
-    models::Country,
-    query::{NationEventKind, NationEvents, Query},
+    models::{Country, Eu4Save},
+    query::{NationEventKind, NationEvents, ProvinceOwners, Query, ReligionLookup},
 };
 use pdx_tokens::FlatResolver;
 use std::collections::{HashMap, HashSet};
 
 #[derive(Debug)]
-pub struct SaveFileImpl {
-    pub query: Query,
-
-    // We need this field so that our referenced data isn't reclaimed
-    pub _game_data: Vec<u8>,
-    pub game: Game<'static>,
-    pub encoding: Encoding,
-    pub nation_events: Vec<NationEvents>,
-    pub tag_resolver: TagResolver,
-    pub war_participants: Vec<eu4save::query::ResolvedWarParticipants>,
-    pub player_histories: Vec<eu4save::query::PlayerHistory>,
-    pub province_owners: eu4save::query::ProvinceOwners,
-    pub religion_lookup: eu4save::query::ReligionLookup,
-    pub province_id_to_color_index: Vec<u16>,
+pub struct Eu4Workspace<'g> {
+    pub(crate) query: Query,
+    pub(crate) game: Game<'g>,
+    pub(crate) encoding: Encoding,
+    pub(crate) color_index: Vec<u16>,
+    pub(crate) province_owners: ProvinceOwners,
+    pub(crate) nation_events: Vec<NationEvents>,
+    pub(crate) player_histories: Vec<eu4save::query::PlayerHistory>,
+    pub(crate) tag_resolver: TagResolver,
+    pub(crate) religion_lookup: ReligionLookup,
 }
 
-impl SaveFileImpl {
+#[cfg(feature = "embedded")]
+impl Eu4Workspace<'static> {
+    pub fn embedded(save: Eu4Save, encoding: Encoding) -> Self {
+        let version = &save.meta.savegame_version;
+        let game = Game::new(version);
+        let color_index = eu4game_data::screenshot_assets(version.second)
+            .color_index
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&x| u16::from_le_bytes(x))
+            .collect();
+        Self::new(save, encoding, game, color_index)
+    }
+}
+
+impl<'g> Eu4Workspace<'g> {
+    pub fn new(save: Eu4Save, encoding: Encoding, game: Game<'g>, color_index: Vec<u16>) -> Self {
+        let query = Query::from_save(save);
+        let province_owners = query.province_owners();
+        let nation_events = query.nation_events(&province_owners);
+        let player_histories = query.player_histories(&nation_events);
+        let tag_resolver = query.tag_resolver(&nation_events);
+        let religion_lookup = query.religion_lookup();
+        Self {
+            query,
+            game,
+            encoding,
+            color_index,
+            province_owners,
+            nation_events,
+            player_histories,
+            tag_resolver,
+            religion_lookup,
+        }
+    }
+
     pub fn reparse(
         &mut self,
         frequency: FileObservationFrequency,
-        save_data: Vec<u8>,
+        data: &[u8],
         tokens: &FlatResolver,
     ) -> Result<Reparse, Eu4GameError> {
-        let meta = eu4game::shared::parse_meta(&save_data, tokens)?;
+        let meta = eu4game::shared::parse_meta(data, tokens)?;
 
         let prev_date = self.query.save().meta.date;
 
@@ -59,16 +91,22 @@ impl SaveFileImpl {
             _ => {}
         }
 
-        let save = Eu4Parser::new().parse_with(&save_data, tokens)?.save;
-        self.query = Query::from_save(save);
-        self.province_owners = self.query.province_owners();
-        self.nation_events = self.query.nation_events(&self.province_owners);
-        self.player_histories = self.query.player_histories(&self.nation_events);
-        self.tag_resolver = self.query.tag_resolver(&self.nation_events);
-        self.war_participants = self.query.resolved_war_participants(&self.tag_resolver);
-        self.religion_lookup = self.query.religion_lookup();
-
+        let parsed = Eu4Parser::new().parse_with(data, tokens)?;
+        let color_index = std::mem::take(&mut self.color_index);
+        *self = Self::new(parsed.save, parsed.encoding, self.game, color_index);
         Ok(Reparse::Updated)
+    }
+
+    pub fn query(&self) -> &Query {
+        &self.query
+    }
+
+    pub fn game(&self) -> &Game<'g> {
+        &self.game
+    }
+
+    pub fn encoding(&self) -> Encoding {
+        self.encoding
     }
 
     pub fn get_meta_raw(&self) -> &'_ eu4save::models::Meta {
