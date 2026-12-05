@@ -197,6 +197,7 @@ pub struct WarInfo {
     pub defenders: WarInfoSide,
 }
 
+#[derive(Debug)]
 pub struct RawWarInfo {
     pub name: String,
     pub start_date: Eu4Date,

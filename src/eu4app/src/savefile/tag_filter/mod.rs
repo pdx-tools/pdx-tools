@@ -6,7 +6,7 @@ use std::collections::HashSet;
 mod models;
 pub use models::*;
 
-#[derive(Serialize, Deserialize, Clone)]
+#[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub struct TagFilterPayload {
     pub players: TagsState,
