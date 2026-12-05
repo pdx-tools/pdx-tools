@@ -1190,8 +1190,12 @@ impl SaveFileImpl {
 
         let max_tech = countries
             .iter()
-            .map(|x| x.technology.adm_tech + x.technology.dip_tech + x.technology.mil_tech)
-            .fold(0, u8::max);
+            .map(|x| {
+                u16::from(x.technology.adm_tech)
+                    + u16::from(x.technology.dip_tech)
+                    + u16::from(x.technology.mil_tech)
+            })
+            .fold(0, u16::max);
 
         let max_ideas = countries.iter().map(|x| x.ideas).fold(0, i32::max);
         let max_corruption = countries.iter().map(|x| x.inflation).fold(15., f32::max);
@@ -1225,9 +1229,9 @@ impl SaveFileImpl {
                     blue_min - (country.armed_forces.net_manpower * blue_min / min_manpower_balance)
                 };
 
-                let tech_total = (country.technology.adm_tech
-                    + country.technology.dip_tech
-                    + country.technology.mil_tech) as f32;
+                let tech_total = f32::from(country.technology.adm_tech)
+                    + f32::from(country.technology.dip_tech)
+                    + f32::from(country.technology.mil_tech);
                 let standard_regiments = country.force_strength();
                 let ships = country.ships() as f32;
                 CountryHealth {
