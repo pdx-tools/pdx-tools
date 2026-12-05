@@ -9,7 +9,7 @@ use eu5app::game_data::Localization;
 use eu5app::game_data::game_install::Eu5GameInstall;
 use eu5app::{Eu5LoadedSave, Eu5SaveLoader, Eu5Workspace};
 use eu5save::models::Gamestate;
-use eu5save::{BasicTokenResolver, Eu5File};
+use eu5save::{BasicTokenResolver, Eu5File, Eu5Melt, MeltOptions};
 use highway::HighwayHash;
 use jomini::binary::TokenResolver;
 use pdx_map::{LocationArrays, LocationFlags};
@@ -38,6 +38,16 @@ static TOKENS: LazyLock<BasicTokenResolver> = LazyLock::new(|| {
 /// The EU5 binary token resolver, empty when the token file is not present.
 pub fn tokens() -> &'static BasicTokenResolver {
     &TOKENS
+}
+
+/// A text save melted from a binary save fixture.
+pub fn melted(save_name: &str) -> Vec<u8> {
+    let file = Eu5File::from_file(request_file(save_name)).unwrap();
+    let mut out = Vec::new();
+    (&file)
+        .melt(MeltOptions::new(), tokens(), &mut out)
+        .unwrap_or_else(|e| panic!("{save_name}: {e}"));
+    out
 }
 
 pub struct LoadedWorkspace {

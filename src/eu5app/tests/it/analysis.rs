@@ -5,10 +5,7 @@ use std::io::Read;
 
 #[test]
 fn streaming_checksum_and_history_match_the_regular_parser() {
-    let mut bytes = Vec::new();
-    fixtures::request_file("debug-1.0.eu5")
-        .read_to_end(&mut bytes)
-        .unwrap();
+    let bytes = utils::melted("Poland_1339-02-03.eu5");
     let resolver = std::collections::HashMap::<u16, String>::new();
     let mut regular =
         Eu5AnySaveLoader::open_with(&bytes, &resolver, eu5app::SaveCheckSummer::new())
@@ -17,13 +14,11 @@ fn streaming_checksum_and_history_match_the_regular_parser() {
             .unwrap();
     let expected = eu5app::map_projection::extract(&regular.take_gamestate()).unwrap();
     let checksum = regular.into_observer().finish();
-    let mut streaming = Eu5DebugSaveLoader::open_with(
-        fixtures::request_file("debug-1.0.eu5"),
-        eu5app::SaveCheckSummer::new(),
-    )
-    .unwrap()
-    .parse()
-    .unwrap();
+    let mut streaming =
+        Eu5DebugSaveLoader::open_with(bytes.as_slice(), eu5app::SaveCheckSummer::new())
+            .unwrap()
+            .parse()
+            .unwrap();
     assert_eq!(
         eu5app::map_projection::extract(&streaming.take_gamestate()).unwrap(),
         expected
@@ -49,14 +44,18 @@ fn streaming_checksum_and_history_match_the_regular_parser() {
 fn random_access_import_matches_buffered_text_binary_and_zstd() {
     use std::io::Write;
     let resolver = utils::tokens();
-    for name in [
-        "debug-1.0.eu5",
-        "SP_MLO_1617_04_01_166d38a1-bffb-4182-9e37-9540b0c2ac4f.eu5",
+    let observer = "SP_MLO_1617_04_01_166d38a1-bffb-4182-9e37-9540b0c2ac4f.eu5";
+    let mut binary = Vec::new();
+    fixtures::request_file(observer)
+        .read_to_end(&mut binary)
+        .unwrap();
+    for (name, bytes) in [
+        (
+            "melted Poland_1339-02-03.eu5",
+            utils::melted("Poland_1339-02-03.eu5"),
+        ),
+        (observer, binary),
     ] {
-        let mut bytes = Vec::new();
-        fixtures::request_file(name)
-            .read_to_end(&mut bytes)
-            .unwrap();
         let mut buffered =
             Eu5AnySaveLoader::open_with(&bytes, resolver, eu5app::SaveCheckSummer::new())
                 .unwrap()
