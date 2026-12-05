@@ -403,30 +403,16 @@ where
 mod tests {
     use super::*;
     #[test]
-    fn test_129_game() {
-        let game = Game::from_flatbuffer(eu4game_data::game_data(29));
-        assert_eq!(game.total_provinces(), 4693);
-        assert_eq!(game.provinces().count(), 3677);
-    }
-
-    #[test]
-    fn test_130_game() {
-        let game = Game::from_flatbuffer(eu4game_data::game_data(30));
-        assert_eq!(game.total_provinces(), 4789);
-        assert_eq!(game.provinces().count(), 3773);
-    }
-
-    #[test]
-    fn test_131_game() {
-        let game = Game::from_flatbuffer(eu4game_data::game_data(31));
-        assert_eq!(game.total_provinces(), 4941);
-        assert_eq!(game.provinces().count(), 3925);
-    }
-
-    #[test]
-    fn test_132_game() {
-        let game = Game::from_flatbuffer(eu4game_data::game_data(32));
-        assert_eq!(game.total_provinces(), 4941);
-        assert_eq!(game.provinces().count(), 3925);
+    fn province_counts() {
+        for (minor, total, provinces) in [
+            (29, 4693, 3677),
+            (30, 4789, 3773),
+            (31, 4941, 3925),
+            (32, 4941, 3925),
+        ] {
+            let game = Game::from_flatbuffer(eu4game_data::game_data(minor));
+            let counts = (game.total_provinces(), game.provinces().count());
+            assert_eq!(counts, (total, provinces), "1.{minor}");
+        }
     }
 }

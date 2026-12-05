@@ -1,19 +1,35 @@
-use eu4game::shared::{Eu4Parser, Eu4SaveOutput};
-
-use crate::utils;
+use crate::request;
+use eu4game::Eu4GameError;
+use eu4game::shared::Eu4Parser;
+use eu4save::Eu4Date;
+use pdx_tokens::FlatResolver;
 
 #[test]
-fn test_hash() {
-    let kandy_data = utils::request("kandy2.bin.eu4");
-    let ita_data = utils::request("ita1.eu4");
-    let Eu4SaveOutput { hash: hash1, .. } =
-        Eu4Parser::new().with_hash(true).parse(&kandy_data).unwrap();
-    let Eu4SaveOutput { hash: hash2, .. } =
-        Eu4Parser::new().with_hash(true).parse(&kandy_data).unwrap();
-    let Eu4SaveOutput { hash: hash3, .. } =
-        Eu4Parser::new().with_hash(true).parse(&ita_data).unwrap();
+fn content_hash_is_stable() {
+    let hash = |name| {
+        Eu4Parser::new()
+            .with_hash(true)
+            .parse(&request(name))
+            .unwrap()
+            .hash
+    };
+    assert_eq!(
+        hash("kandy2.bin.eu4").as_deref(),
+        Some("DnGiLWsUVfqeib5qNqeiJzJlO84vUmYtdIwvJy0zj1o=")
+    );
+    assert_eq!(
+        hash("PREMADE1.eu4.zst").as_deref(),
+        Some("j/HkF1HFvJWMfAEwRPnj2naBh7Y+QoBx6RTj07nn1ck=")
+    );
+}
 
-    assert_eq!(hash1.as_ref().unwrap(), hash2.as_ref().unwrap());
-    assert!(hash1.as_ref().unwrap() != hash3.as_ref().unwrap());
-    assert_eq!(44, hash1.as_ref().unwrap().len());
+#[test]
+fn only_binary_saves_need_tokens() {
+    let tokens = FlatResolver::empty();
+    let binary = Eu4Parser::new().parse_with(&request("kandy2.bin.eu4"), &tokens);
+    assert!(matches!(binary, Err(Eu4GameError::MissingTokens)));
+    let text = Eu4Parser::new()
+        .parse_with(&request("PREMADE2.eu4"), &tokens)
+        .unwrap();
+    assert_eq!(text.save.meta.date, Eu4Date::from_ymd(1495, 1, 20));
 }

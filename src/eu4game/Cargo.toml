@@ -36,4 +36,4 @@ wasm-bindgen = { workspace = true, optional = true }
 serde_json = { workspace = true }
 campaign-analysis = { workspace = true }
 pdx-fixtures = { workspace = true }
-walkdir = { workspace = true }
+rstest = { workspace = true }
