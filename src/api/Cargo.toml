@@ -21,7 +21,7 @@ opentelemetry_sdk = { workspace = true }
 pdx-map = { workspace = true, features = ["render", "date-layer", "tracing"] }
 pdx-screenshot = { workspace = true, features = ["eu4", "eu5"] }
 pdx-zstd = { workspace = true }
-schemas = { workspace = true, features = ["inline"] }
+pdx-tokens = { workspace = true, features = ["inline"] }
 serde = { workspace = true, features = ["derive"] }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "signal", "sync"] }

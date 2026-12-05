@@ -14,7 +14,7 @@ criterion = { workspace = true }
 jomini = { workspace = true }
 pdx-map = { workspace = true }
 rand = { workspace = true }
-schemas = { workspace = true }
+pdx-tokens = { workspace = true }
 zstd = { workspace = true }
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]

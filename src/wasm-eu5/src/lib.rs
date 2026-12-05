@@ -33,7 +33,7 @@ use eu5app::{SelectionOp, SelectionSet, SelectionTarget};
 use eu5save::models::Gamestate;
 use eu5save::{Eu5ErrorKind, Eu5Melt};
 use eu5save::{FailedResolveStrategy, MeltOptions};
-use schemas::FlatResolver;
+use pdx_tokens::FlatResolver;
 use serde::{Deserialize, Serialize};
 use std::io::Cursor;
 use std::ops::Deref;

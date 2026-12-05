@@ -1,6 +1,6 @@
 use jomini::binary::TokenResolver;
+use pdx_tokens::FlatResolver;
 use rand::{Rng, rng};
-use schemas::FlatResolver;
 use std::path::PathBuf;
 #[cfg(not(target_family = "wasm"))]
 use std::sync::OnceLock;
@@ -90,7 +90,7 @@ pub mod criterion {
 pub mod gungraun {
     use gungraun::{library_benchmark, library_benchmark_group};
     use jomini::binary::TokenResolver;
-    use schemas::FlatResolver;
+    use pdx_tokens::FlatResolver;
 
     #[library_benchmark(setup = crate::benchmarks::schema::setup_static_flat_resolver)]
     #[bench::current()]

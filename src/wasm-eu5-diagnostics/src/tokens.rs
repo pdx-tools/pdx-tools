@@ -1,4 +1,4 @@
-use schemas::FlatResolver;
+use pdx_tokens::FlatResolver;
 use wasm_bindgen::prelude::*;
 
 static mut TOKEN_DATA: Vec<u8> = Vec::new();

@@ -17,7 +17,7 @@ eu5save = { workspace = true }
 jomini = { workspace = true }
 pdx-zstd = { workspace = true }
 rawzip = { workspace = true }
-schemas = { workspace = true }
+pdx-tokens = { workspace = true }
 wasm-bindgen = { workspace = true }
 wasm-pdx-core = { workspace = true }
 web-sys = { workspace = true, features = ["Blob"] }

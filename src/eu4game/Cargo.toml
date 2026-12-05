@@ -21,7 +21,8 @@ erased-serde = { workspace = true }
 eu4-achievements = { workspace = true }
 eu4game-data = { workspace = true }
 eu4save = { default-features = false, features = ["zstd_c"], workspace = true }
-schemas = { features = ["inline"] , workspace = true }
+pdx-tokens = { workspace = true, features = ["inline"] }
+schemas = { workspace = true }
 serde = { features = ["derive"] , workspace = true }
 serde_path_to_error = { workspace = true }
 highway = { workspace = true }

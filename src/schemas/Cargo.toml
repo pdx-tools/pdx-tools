@@ -7,9 +7,5 @@ publish = false
 [lints]
 workspace = true
 
-[features]
-inline = []
-
 [dependencies]
 flatbuffers = { workspace = true }
-jomini = { workspace = true }

@@ -125,7 +125,7 @@ where
 
     let toks = tokens[..usize::from(breakpoint)]
         .iter()
-        .chain(tokens[usize::from(schemas::BREAKPOINT)..].iter());
+        .chain(tokens[usize::from(pdx_tokens::BREAKPOINT)..].iter());
 
     for token in toks {
         writer.write_all(&u8::try_from(token.len())?.to_le_bytes())?;
