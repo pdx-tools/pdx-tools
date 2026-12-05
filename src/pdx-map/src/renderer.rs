@@ -346,13 +346,8 @@ impl GpuContext {
 
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
-                required_features: wgpu::Features::empty(),
                 required_limits: limits,
-                label: None,
-                memory_hints: wgpu::MemoryHints::default(),
-                trace: wgpu::Trace::default(),
-                experimental_features: wgpu::ExperimentalFeatures::disabled(),
-                default_queue: wgpu::QueueDescriptor::default(),
+                ..Default::default()
             })
             .await?;
 
@@ -1718,10 +1713,9 @@ impl HeadlessMapRenderer {
             let _ = sender.send(result);
         });
 
-        self.scene.device().poll(wgpu::PollType::Wait {
-            submission_index: None,
-            timeout: None,
-        })?;
+        self.scene
+            .device()
+            .poll(wgpu::PollType::wait_indefinitely())?;
         receiver.await??;
 
         let data = buffer_slice.get_mapped_range()?;
