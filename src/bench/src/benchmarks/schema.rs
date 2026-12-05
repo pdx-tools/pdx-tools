@@ -89,6 +89,7 @@ pub mod criterion {
 #[cfg(not(target_family = "wasm"))]
 pub mod gungraun {
     use gungraun::{library_benchmark, library_benchmark_group};
+    use jomini::binary::TokenResolver;
     use schemas::FlatResolver;
 
     #[library_benchmark(setup = crate::benchmarks::schema::setup_static_flat_resolver)]
@@ -100,9 +101,8 @@ pub mod gungraun {
     #[library_benchmark(setup = crate::benchmarks::schema::setup_token_data)]
     #[bench::creation()]
     fn token_creation_benchmark(data: Vec<u8>) -> usize {
-        crate::benchmarks::schema::create_flat_resolver(&data)
-            .values
-            .len()
+        let resolver = crate::benchmarks::schema::create_flat_resolver(&data);
+        resolver.resolve(0).map_or(0, str::len)
     }
 
     library_benchmark_group!(

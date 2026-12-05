@@ -1,13 +1,14 @@
 use crate::Eu4GameError;
 use base64::Engine;
 use eu4save::{
-    CountryTag, Encoding, Eu4Date, Eu4Error, Eu4File, SegmentedResolver,
+    CountryTag, Encoding, Eu4Date, Eu4Error, Eu4File,
     file::{Eu4Modeller, Eu4SliceFileKind},
     models::{CountryEvent, Eu4Save, GameState, Meta, Monarch},
     query::Query,
 };
 use highway::{HighwayHash, HighwayHasher, Key};
 use jomini::binary::TokenResolver;
+use schemas::FlatResolver;
 use serde::{Deserializer, de::DeserializeOwned};
 use std::io::Read;
 
@@ -209,10 +210,7 @@ impl Eu4Parser {
     #[cfg(feature = "embedded")]
     pub fn parse(&self, data: &[u8]) -> Result<Eu4SaveOutput, Eu4GameError> {
         let tokens = schemas::resolver::Eu4FlatTokens::new();
-        let breakpoint = tokens.breakpoint();
-        let values = tokens.into_values();
-        let resolver = SegmentedResolver::from_parts(values, breakpoint, 10000);
-        self.parse_with(data, &resolver)
+        self.parse_with(data, tokens.resolver())
     }
 
     fn deserialize<'de, T, D>(&self, deser: D) -> Result<T, Eu4GameError>
@@ -236,7 +234,7 @@ impl Eu4Parser {
     pub fn parse_with(
         &self,
         data: &[u8],
-        resolver: &SegmentedResolver,
+        resolver: &FlatResolver,
     ) -> Result<Eu4SaveOutput, Eu4GameError> {
         let mut hasher = SaveCheckSummer::new(self.hash);
         if pdx_zstd::is_zstd_compressed(data) {
@@ -271,7 +269,9 @@ impl Eu4Parser {
             match file.kind_mut() {
                 Eu4SliceFileKind::Text(x) => {
                     hasher.append(x.get_ref());
-                    let mut modeller = x.deserializer();
+                    // The binary resolver type keeps the save model compiled once
+                    let mut modeller = Eu4Modeller::from_reader(x.get_ref(), resolver)
+                        .with_encoding(Encoding::Text);
                     let save: Eu4Save = self.deserialize(&mut modeller)?;
                     Ok(Eu4SaveOutput {
                         save,
@@ -334,7 +334,7 @@ impl Eu4Parser {
     }
 }
 
-pub fn parse_meta(data: &[u8], resolver: &SegmentedResolver) -> Result<Meta, Eu4GameError> {
+pub fn parse_meta(data: &[u8], resolver: &FlatResolver) -> Result<Meta, Eu4GameError> {
     if pdx_zstd::is_zstd_compressed(data) {
         let mut decoder = pdx_zstd::Decoder::from_slice(data)?;
         let mut modeller = Eu4Modeller::from_reader(&mut decoder, resolver);
@@ -382,7 +382,7 @@ mod tests {
 
     #[test]
     fn empty_tokens_are_only_rejected_for_binary_saves() {
-        let resolver = SegmentedResolver::empty();
+        let resolver = FlatResolver::empty();
         assert!(matches!(
             Eu4Parser::new().parse_with(b"EU4bin", &resolver),
             Err(Eu4GameError::MissingTokens)
