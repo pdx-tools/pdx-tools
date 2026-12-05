@@ -334,12 +334,6 @@ impl<'g> Eu4Workspace<'g> {
         self.query.save().game.start_date.add_days(days)
     }
 
-    pub fn date_to_days(&self, date: &str) -> Option<i32> {
-        let date = Eu4Date::parse(date.replace('-', ".")).ok()?;
-        let days = self.query.save().game.start_date.days_until(&date);
-        if days < 0 { None } else { Some(days) }
-    }
-
     pub fn info(&self) -> SaveInfo {
         SaveInfo {
             mode: self.mode(),

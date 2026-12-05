@@ -10,21 +10,21 @@ use eu4save::{
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-#[derive(Serialize, Deserialize, Clone, Debug)]
+#[derive(Serialize, Clone, Debug)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 pub struct LocalizedObj {
     pub id: String,
     pub name: String,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug)]
+#[derive(Serialize, Clone, Debug)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 pub struct LocalizedTag {
     pub tag: CountryTag,
     pub name: String,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug)]
+#[derive(Serialize, Clone, Debug)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 pub struct GfxObj {
     pub id: String,
@@ -32,7 +32,7 @@ pub struct GfxObj {
     pub gfx: String,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug)]
+#[derive(Serialize, Clone, Debug)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 pub struct CountryInfo {
     pub tag: String,
@@ -43,7 +43,7 @@ pub struct CountryInfo {
     pub color: String,
 }
 
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Serialize, Debug)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 pub struct ProvinceDetails {
     pub id: ProvinceId,
@@ -110,7 +110,7 @@ pub struct ProvinceDevDensity {
     pub points: Vec<ProvinceDevDensityPoint>,
 }
 
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Serialize, Debug)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 pub struct MapAreaDetails {
     pub area_id: String,
@@ -119,35 +119,35 @@ pub struct MapAreaDetails {
     pub investments: Vec<TradeCompanyInvestments>,
 }
 
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Serialize, Debug)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 pub struct CountryState {
     pub country: LocalizedTag,
     pub prosperity: f32,
 }
 
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Serialize, Debug)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 pub struct ProvinceCountryImprovement {
     pub country: LocalizedTag,
     pub improvements: i32,
 }
 
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Serialize, Debug)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 pub struct TradeCompanyInvestments {
     pub country: LocalizedTag,
     pub investments: Vec<LocalizedObj>,
 }
 
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Serialize, Debug)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 pub struct ProvinceHistoryEvent {
     pub date: String,
     pub data: ProvinceHistoryEventKind,
 }
 
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Serialize, Debug)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(tag = "kind")]
 pub enum ProvinceHistoryEventKind {
@@ -231,7 +231,7 @@ pub struct WarInfoSide {
     pub members: Vec<WarParticipant>,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug)]
+#[derive(Serialize, Clone, Debug)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase")]
 pub struct BattleInfo {
@@ -247,7 +247,7 @@ pub struct BattleInfo {
     pub forces: u32,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug)]
+#[derive(Serialize, Clone, Debug)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 pub struct BattleSide {
     pub cavalry: u32,
@@ -356,7 +356,7 @@ pub struct CountryArmedForces {
     pub naval_morale: Option<f32>,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug)]
+#[derive(Serialize, Clone, Debug)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 pub struct SingleCountryWarCasualties {
     pub war: String,
@@ -367,7 +367,7 @@ pub struct SingleCountryWarCasualties {
     pub end: Option<String>,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug)]
+#[derive(Serialize, Clone, Debug)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 pub struct PlayerHistory {
     pub name: String,
@@ -378,7 +378,7 @@ pub struct PlayerHistory {
     pub player_names: Vec<String>,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug)]
+#[derive(Serialize, Clone, Debug)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 pub struct TagTransition {
     pub name: String,
@@ -386,21 +386,21 @@ pub struct TagTransition {
     pub date: Eu4Date,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 pub struct LocalizedCountryIncome {
     pub income: CountryIncomeLedger,
     pub name: String,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 pub struct LocalizedCountryExpense {
     pub expenses: CountryExpenseLedger,
     pub name: String,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 pub struct CountryCasualties {
     pub tag: CountryTag,
@@ -408,7 +408,7 @@ pub struct CountryCasualties {
     pub losses: [u32; 21],
 }
 
-#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Serialize, PartialEq, Eq)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 pub enum SaveMode {
     Normal,
@@ -828,7 +828,7 @@ pub struct CountryMonarch {
 }
 
 /// How a ruler rules in the place of a monarch
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum RulerRegency {
@@ -848,7 +848,7 @@ pub struct LandUnitStrength {
     pub strength: f32,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 pub struct RunningMonarch {
     pub name: String,
@@ -870,7 +870,7 @@ pub struct RunningMonarch {
     pub regency: Option<RulerRegency>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 pub struct FailedHeir {
     pub name: String,
@@ -890,7 +890,7 @@ pub struct CountryAdvisors {
     pub great_advisors: Vec<GreatAdvisor>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase")]
 pub struct GreatAdvisor {
@@ -931,7 +931,7 @@ pub struct CountryReligion {
     pub force_convert_on_break: Option<bool>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 pub enum CultureTolerance {
     Primary,
@@ -939,7 +939,7 @@ pub enum CultureTolerance {
     None,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 pub struct CountryCulture {
     pub id: String,
@@ -961,7 +961,7 @@ pub struct CountryCulture {
     pub conversions_development: f32,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 pub struct MonarchStats {
     pub adm: u16,
@@ -969,7 +969,7 @@ pub struct MonarchStats {
     pub mil: u16,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 pub struct CountryLeader {
     pub id: u32,
@@ -1102,7 +1102,7 @@ pub enum TimelineKind {
     Battles,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum MapQuickTipPayload {
