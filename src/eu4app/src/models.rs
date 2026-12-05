@@ -1,5 +1,6 @@
 #![allow(nonstandard_style)]
 #![allow(clippy::empty_docs)]
+use crate::tag_filter::TagFilterPayloadRaw;
 use eu4save::{
     CountryTag, Eu4Date, ProvinceId,
     models::{
@@ -11,8 +12,6 @@ use eu4save::{
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use tsify::Tsify;
-
-use super::TagFilterPayloadRaw;
 
 #[derive(Tsify, Serialize, Deserialize, Clone, Debug)]
 pub struct LocalizedObj {
@@ -198,7 +197,7 @@ pub struct WarInfo {
 }
 
 #[derive(Debug)]
-pub struct RawWarInfo {
+pub(crate) struct RawWarInfo {
     pub name: String,
     pub start_date: Eu4Date,
     pub end_date: Option<Eu4Date>,

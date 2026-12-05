@@ -1,4 +1,7 @@
-use super::{CountryInstitution, InstitutionCost, SaveFileImpl};
+use crate::{
+    models::{CountryInstitution, InstitutionCost},
+    workspace::SaveFileImpl,
+};
 use eu4game::ProvinceExt;
 use eu4save::{ProvinceId, models::Province, query::SaveCountry};
 use std::{collections::HashMap, ops};

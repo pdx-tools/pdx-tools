@@ -1,14 +1,52 @@
-use super::{LocalizedTag, SaveFileImpl};
+#![allow(nonstandard_style)]
+#![allow(clippy::empty_docs)]
+
+use crate::{models::LocalizedTag, workspace::SaveFileImpl};
 use eu4save::CountryTag;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
+use tsify::Tsify;
 
-mod models;
-pub use models::*;
+#[derive(Debug, Tsify, Serialize, Deserialize, PartialEq, Clone, Copy)]
+pub enum TagsState {
+    #[serde(rename = "all")]
+    All,
+    #[serde(rename = "alive")]
+    Alive,
+    #[serde(rename = "dead")]
+    Dead,
+    #[serde(rename = "none")]
+    None,
+}
+
+#[derive(Debug, Tsify, Serialize, Deserialize, PartialEq, Clone, Copy)]
+pub enum AiTagsState {
+    #[serde(rename = "all")]
+    All,
+    #[serde(rename = "alive")]
+    Alive,
+    #[serde(rename = "great")]
+    Great,
+    #[serde(rename = "dead")]
+    Dead,
+    #[serde(rename = "none")]
+    None,
+}
+
+#[derive(Debug, Tsify, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct TagFilterPayloadRaw {
+    pub players: TagsState,
+    pub ai: AiTagsState,
+    pub subcontinents: Vec<String>,
+    pub include: Vec<String>,
+    pub exclude: Vec<String>,
+    pub include_subjects: bool,
+}
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(tag = "kind", rename_all = "camelCase")]
-pub struct TagFilterPayload {
+pub(crate) struct TagFilterPayload {
     pub players: TagsState,
     pub ai: AiTagsState,
     pub include: Vec<CountryTag>,
@@ -53,7 +91,7 @@ impl SaveFileImpl {
         result
     }
 
-    pub fn matching_tags(&self, payload: &TagFilterPayload) -> HashSet<CountryTag> {
+    pub(crate) fn matching_tags(&self, payload: &TagFilterPayload) -> HashSet<CountryTag> {
         let existing_tags: HashSet<_> = self
             .province_owners
             .initial
@@ -139,5 +177,44 @@ impl SaveFileImpl {
         }
 
         tags
+    }
+
+    pub(crate) fn filter_stored_tags(
+        &self,
+        payload: TagFilterPayloadRaw,
+        limit: usize,
+    ) -> HashSet<CountryTag> {
+        let payload = TagFilterPayload::from(payload);
+        let tags = self.matching_tags(&payload);
+        if tags.len() > limit {
+            let ai = if self.player_histories.len() == 1 {
+                AiTagsState::Great
+            } else {
+                AiTagsState::None
+            };
+
+            let ntags: HashSet<CountryTag> =
+                self.matching_tags(&TagFilterPayload { ai, ..payload });
+
+            let inter: HashSet<CountryTag> = tags.intersection(&ntags).cloned().collect();
+            if inter.is_empty() {
+                tags.into_iter()
+                    .enumerate()
+                    .filter(|(i, _x)| *i < limit)
+                    .map(|(_i, x)| x)
+                    .collect()
+            } else {
+                inter
+            }
+        } else if payload.ai == AiTagsState::Alive && self.player_histories.len() == 1 {
+            // If there are fewer AI alive than the limit, we should consider
+            // past greats to the AI that is alive
+            self.matching_tags(&TagFilterPayload {
+                ai: AiTagsState::Great,
+                ..payload
+            })
+        } else {
+            tags
+        }
     }
 }
