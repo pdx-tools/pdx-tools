@@ -1147,7 +1147,9 @@ impl ReligionTimelapse {
                     new_religion,
                 } => {
                     let ind = usize::from(province.as_u16());
-                    self.current_religions[ind] = new_religion;
+                    if let Some(religion) = self.current_religions.get_mut(ind) {
+                        *religion = new_religion;
+                    }
                 }
                 ReligionEventKind::TagReligion { tag, new_religion } => {
                     self.country_religions.insert(tag, new_religion);
@@ -1342,11 +1344,17 @@ impl BattleTimelapse {
         let start = self.wasm.query.save().game.start_date;
         for event in events {
             let ind = usize::from(event.province.as_u16());
+            let (Some(last_battle), Some(current_losses)) = (
+                self.last_battle.get_mut(ind),
+                self.current_losses.get_mut(ind),
+            ) else {
+                continue;
+            };
 
             match event.kind {
                 BattleEventKind::Battle { losses } => {
-                    self.last_battle[ind] = start.days_until(&event.date);
-                    self.current_losses[ind] += losses;
+                    *last_battle = start.days_until(&event.date);
+                    *current_losses += losses;
                 }
             }
         }
