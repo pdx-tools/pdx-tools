@@ -1080,12 +1080,14 @@ impl ReligionTimelapse {
         let default_religion = wasm
             .religion_lookup
             .index(&String::from("noreligion"))
-            .unwrap_or_else(|| {
-                let (first_religion, _) = &wasm.query.save().game.religions[0];
-                wasm.religion_lookup.index(first_religion).unwrap()
+            .or_else(|| {
+                let (first_religion, _) = wasm.query.save().game.religions.first()?;
+                wasm.religion_lookup.index(first_religion)
             });
 
-        let mut current_religions = vec![default_religion; owners.control.province_slots()];
+        let mut current_religions = default_religion
+            .map(|religion| vec![religion; owners.control.province_slots()])
+            .unwrap_or_default();
         for (id, prov) in &wasm.query.save().game.provinces {
             let first_religion = prov
                 .history
