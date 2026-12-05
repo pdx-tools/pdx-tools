@@ -1,13 +1,10 @@
-#![allow(nonstandard_style)]
-#![allow(clippy::empty_docs)]
-
 use crate::{models::LocalizedTag, workspace::SaveFileImpl};
 use eu4save::CountryTag;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
-use tsify::Tsify;
 
-#[derive(Debug, Tsify, Serialize, Deserialize, PartialEq, Clone, Copy)]
+#[derive(Debug, Serialize, Deserialize, PartialEq, Clone, Copy)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 pub enum TagsState {
     #[serde(rename = "all")]
     All,
@@ -19,7 +16,8 @@ pub enum TagsState {
     None,
 }
 
-#[derive(Debug, Tsify, Serialize, Deserialize, PartialEq, Clone, Copy)]
+#[derive(Debug, Serialize, Deserialize, PartialEq, Clone, Copy)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 pub enum AiTagsState {
     #[serde(rename = "all")]
     All,
@@ -33,7 +31,8 @@ pub enum AiTagsState {
     None,
 }
 
-#[derive(Debug, Tsify, Serialize, Deserialize, Clone)]
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase")]
 pub struct TagFilterPayloadRaw {
     pub players: TagsState,

@@ -7,11 +7,14 @@ publish = false
 [lints]
 workspace = true
 
+[features]
+tsify = ["dep:tsify", "dep:wasm-bindgen", "eu4game/tsify", "eu4save/tsify"]
+
 [dependencies]
-eu4game = { workspace = true, features = ["tsify"] }
-eu4save = { workspace = true, features = ["tsify"] }
+eu4game = { workspace = true }
+eu4save = { workspace = true }
 pdx-tokens = { workspace = true }
 schemas = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
-tsify = { workspace = true }
-wasm-bindgen = { workspace = true }
+tsify = { workspace = true, optional = true }
+wasm-bindgen = { workspace = true, optional = true }

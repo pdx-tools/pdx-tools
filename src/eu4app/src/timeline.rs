@@ -7,9 +7,9 @@ use eu4game::province_control::{DatedTag, ProvinceControl, ProvinceTracking};
 use eu4save::{CountryTag, Eu4Date, ProvinceId, models::CountryEvent, query::ReligionIndex};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
-use tsify::Tsify;
 
-#[derive(Copy, Clone, Debug, Serialize, Tsify)]
+#[derive(Copy, Clone, Debug, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase")]
 pub struct Eu4DateComponents {
     pub year: i16,
@@ -28,7 +28,8 @@ impl From<eu4save::Eu4Date> for Eu4DateComponents {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Tsify)]
+#[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase")]
 pub struct TimelineNote {
     pub key: String,
@@ -36,7 +37,8 @@ pub struct TimelineNote {
     pub date: Eu4DateComponents,
 }
 
-#[derive(Clone, Debug, Serialize, Tsify)]
+#[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase")]
 pub struct TimelineData {
     pub available: bool,
