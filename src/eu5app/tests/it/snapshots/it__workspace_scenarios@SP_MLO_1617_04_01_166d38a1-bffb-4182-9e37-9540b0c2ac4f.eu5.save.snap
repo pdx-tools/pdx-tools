@@ -82,7 +82,7 @@ input_file: src/eu5app/tests/it/saves.d/SP_MLO_1617_04_01_166d38a1-bffb-4182-9e3
       "colors": 741,
       "fingerprint": "0x563808e76a3a9a95",
       "groups": "0x5fb1d48ac20cf6f9",
-      "legend": "Quantitative(GradientConfig { scale: Log, palette: Eu5, min_value: 0.0, mid_value: 22901.924608700447, max_value: 570302.0 })",
+      "legend": "Quantitative(GradientConfig { scale: Log, palette: Eu5, min_value: 0.0, mid_value: 22901.92461, max_value: 570302.0 })",
       "top": [
         "#ff808080 x6280",
         "#ff455e77 x5709",
@@ -93,7 +93,7 @@ input_file: src/eu5app/tests/it/saves.d/SP_MLO_1617_04_01_166d38a1-bffb-4182-9e3
       "colors": 854,
       "fingerprint": "0x5ec30c1ce562a826",
       "groups": "0x5fb1d48ac20cf6f9",
-      "legend": "Quantitative(GradientConfig { scale: Linear, palette: Eu5, min_value: 0.0, mid_value: 0.0037162006008782072, max_value: 0.0074324012017564145 })",
+      "legend": "Quantitative(GradientConfig { scale: Linear, palette: Eu5, min_value: 0.0, mid_value: 0.003716200601, max_value: 0.007432401202 })",
       "top": [
         "#ff808080 x6280",
         "#ff455e77 x5709",
@@ -260,7 +260,7 @@ input_file: src/eu5app/tests/it/saves.d/SP_MLO_1617_04_01_166d38a1-bffb-4182-9e3
         "dimmed": 28091,
         "fingerprint": "0x35b3e275935da5e9",
         "groups": "0x5fb1d48ac20cf6f9",
-        "legend": "Quantitative(GradientConfig { scale: Log, palette: Eu5, min_value: 0.0, mid_value: 6822.595477205759, max_value: 60193.0 })",
+        "legend": "Quantitative(GradientConfig { scale: Log, palette: Eu5, min_value: 0.0, mid_value: 6822.595477, max_value: 60193.0 })",
         "top": [
           "#ff808080 x6280",
           "#ff455e77 x5709",
@@ -272,7 +272,7 @@ input_file: src/eu5app/tests/it/saves.d/SP_MLO_1617_04_01_166d38a1-bffb-4182-9e3
         "dimmed": 28091,
         "fingerprint": "0xa335d1a62c56e0c3",
         "groups": "0x5fb1d48ac20cf6f9",
-        "legend": "Quantitative(GradientConfig { scale: Linear, palette: Eu5, min_value: 0.0, mid_value: 0.003241486872887965, max_value: 0.00648297374577593 })",
+        "legend": "Quantitative(GradientConfig { scale: Linear, palette: Eu5, min_value: 0.0, mid_value: 0.003241486873, max_value: 0.006482973746 })",
         "top": [
           "#ff808080 x6280",
           "#ff455e77 x5709",

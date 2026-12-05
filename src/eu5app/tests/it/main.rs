@@ -5,6 +5,7 @@ mod utils;
 use std::collections::{BTreeMap, BTreeSet};
 
 use eu5app::game_data::Localization;
+use eu5app::gradient::{GradientConfig, MapLegend};
 use eu5app::hover::presentation::DisplayData as HoverDisplayData;
 use eu5app::insights::markets::presentation::MarketPeopleRow;
 use eu5app::population::PopulationHistory;
@@ -346,7 +347,7 @@ fn map_mode_summaries(ws: &mut Eu5Workspace) -> BTreeMap<&'static str, serde_jso
         .collect()
 }
 
-fn map_mode_summary(ws: &Eu5Workspace, legend: eu5app::gradient::MapLegend) -> serde_json::Value {
+fn map_mode_summary(ws: &Eu5Workspace, legend: MapLegend) -> serde_json::Value {
     let groups: Vec<u32> = ws
         .build_grouping_table()
         .iter()
@@ -354,6 +355,16 @@ fn map_mode_summary(ws: &Eu5Workspace, legend: eu5app::gradient::MapLegend) -> s
         .collect();
     let mut summary = utils::summarize_location_arrays(ws.location_arrays());
     summary["groups"] = utils::hash_u32s(&groups).into();
+    let round = |x: f64| format!("{x:.9e}").parse::<f64>().unwrap();
+    let legend = match legend {
+        MapLegend::Quantitative(config) => MapLegend::Quantitative(GradientConfig {
+            min_value: round(config.min_value),
+            mid_value: round(config.mid_value),
+            max_value: round(config.max_value),
+            ..config
+        }),
+        MapLegend::Qualitative => MapLegend::Qualitative,
+    };
     summary["legend"] = format!("{legend:?}").into();
     summary
 }

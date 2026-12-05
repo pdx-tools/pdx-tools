@@ -399,20 +399,20 @@ test("reject duplicate uploads", async () => {
 test("eu5 upload, file download, and delete", async () => {
   // The test user is an admin, which passes the eu5-upload feature gate.
   const client = await HttpClient.create();
-  const upload = await client.uploadEu5Save("debug-1.0.eu5", "Ostsiedlung ünd Co.eu5");
+  const upload = await client.uploadEu5Save("debug-1.4.eu5", "Ostsiedlung ünd Co.eu5");
   expect(upload.save_id).toBeDefined();
 
   const file = await fetch(pdxUrl(`/api/eu5/saves/${upload.save_id}/file`));
   expect(file.status).toBe(200);
   expect(file.headers.get("content-type")).toBe("application/zstd");
   const stored = zstdDecompressSync(Buffer.from(await file.arrayBuffer()));
-  expect(stored.equals(await readSaveFixture("eu5", "debug-1.0.eu5"))).toBe(true);
+  expect(stored.equals(await readSaveFixture("eu5", "debug-1.4.eu5"))).toBe(true);
 
   const profile = await client.get<UserSaves>("/api/users/100");
   expect(profile.eu5_saves).toHaveLength(1);
   expect(profile.eu5_saves[0].filename).toBe("Ostsiedlung ünd Co.eu5");
 
-  const duplicate = await client.uploadEu5SaveReq("debug-1.0.eu5");
+  const duplicate = await client.uploadEu5SaveReq("debug-1.4.eu5");
   expect(duplicate.status).toBe(400);
   expect(await duplicate.json()).toMatchObject({ msg: "save already exists" });
 
