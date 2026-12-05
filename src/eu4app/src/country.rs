@@ -1,15 +1,16 @@
-use super::{
-    ActiveWarParticipant, CountryActiveWar, CountryAdvisors, CountryArmedForces, CountryCulture,
-    CountryDetails, CountryHistory, CountryHistoryEvent, CountryHistoryEventKind,
-    CountryHistoryLeader, CountryHistoryMonarch, CountryLeader, CountryMonarch, CountryReligions,
-    CountryStateDetails, DecisionCount, DiplomacyEntry, DiplomacyKind, Estate, FailedHeir,
-    GovernmentStrength, GreatAdvisor, InfluenceModifier, LandUnitStrength, LocalizedObj,
-    MonarchKind, ProgressDate, ProvinceConquer, ProvinceGc, RulerRegency, RunningMonarch,
-    SaveFileImpl, WarBattles, WarOverview, WarParticipant,
-};
-use crate::savefile::{
-    BattleGroundProvince, CountryHistoryYear, CountryMana, CountryReligion, CultureTolerance,
-    MonarchStats, RebelReligion, WarEnd, WarStart, hex_color,
+use crate::{
+    models::{
+        ActiveWarParticipant, BattleGroundProvince, CountryActiveWar, CountryAdvisors,
+        CountryArmedForces, CountryCulture, CountryDetails, CountryHistory, CountryHistoryEvent,
+        CountryHistoryEventKind, CountryHistoryLeader, CountryHistoryMonarch, CountryHistoryYear,
+        CountryLeader, CountryMana, CountryMonarch, CountryReligion, CountryReligions,
+        CountryStateDetails, CultureTolerance, DecisionCount, DiplomacyEntry, DiplomacyKind,
+        Estate, FailedHeir, GovernmentStrength, GreatAdvisor, InfluenceModifier, LandUnitStrength,
+        LocalizedObj, MonarchKind, MonarchStats, ProgressDate, ProvinceConquer, ProvinceGc,
+        RebelReligion, RulerRegency, RunningMonarch, WarBattles, WarEnd, WarOverview,
+        WarParticipant, WarStart,
+    },
+    workspace::{SaveFileImpl, hex_color},
 };
 use eu4game::{ProvinceExt, SaveGameQuery};
 use eu4save::{
