@@ -352,6 +352,7 @@ impl GpuContext {
                 memory_hints: wgpu::MemoryHints::default(),
                 trace: wgpu::Trace::default(),
                 experimental_features: wgpu::ExperimentalFeatures::disabled(),
+                default_queue: wgpu::QueueDescriptor::default(),
             })
             .await?;
 
@@ -751,6 +752,7 @@ impl ResolvedTarget {
             format: RESOLVED_FORMAT,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         Self { size, view }
@@ -1583,6 +1585,7 @@ impl HeadlessMapRenderer {
                     format: HEADLESS_FORMAT,
                     usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
                     view_formats: &[],
+                    texture_binding_view_dimension: None,
                 }),
         );
         self.target_config.width = size.width;
@@ -1837,7 +1840,7 @@ fn choose_texture_format(available_textures: &[wgpu::TextureFormat]) -> wgpu::Te
     // red on the screen too).
     let result = available_textures
         .iter()
-        .find(|x| !x.is_srgb())
+        .find(|x| !x.has_srgb_suffix())
         .copied()
         .unwrap_or(available_textures[0]);
 
