@@ -1,11 +1,14 @@
-use crate::{
-    models::{
-        CountriesCasualties, CountriesExpenses, CountriesIncome, CountryCultures, CountryInfoList,
-        CountryLeaders, CountryStateDetailsList, CountryTags, Estates, GreatPowers, IdeaGroups,
-        LocalizedTags, MetaRef, OptionalCountryTag, OwnedDevelopmentStatesList, PlayerHistories,
-        ProvinceList, RunningMonarchs, SingleCountryWarCasualtiesList, StaticMap, StringList, Wars,
-    },
-    savefile::{CountryHistory, CountryInstitution, CountryMana, SaveInfo},
+use crate::models::{
+    CountriesCasualties, CountriesExpenses, CountriesIncome, CountryCultures, CountryInfoList,
+    CountryLeaders, CountryStateDetailsList, CountryTags, Estates, GreatPowers, IdeaGroups,
+    LocalizedTags, MetaRef, OptionalCountryTag, OwnedDevelopmentStatesList, PlayerHistories,
+    ProvinceList, RunningMonarchs, SingleCountryWarCasualtiesList, StaticMap, StringList, Wars,
+};
+use eu4app::{
+    AchievementsScore, CountryAdvisors, CountryDetails, CountryHistory, CountryInstitution,
+    CountryMana, CountryReligions, Estate, FileObservationFrequency, HealthData, LocalizedLedger,
+    MapPayload, MapPayloadKind, MapQuickTipPayload, Monitor, ProvinceDetails, ProvinceDevDensity,
+    Reparse, RootTree, SaveFileImpl, SaveInfo, TagFilterPayloadRaw, TimelineKind, WarInfo,
 };
 use eu4game::{game::Game, shared::Eu4Parser};
 use eu4save::{
@@ -14,12 +17,6 @@ use eu4save::{
     query::{Query, SaveCountry},
 };
 use models::{CountriesManaExpenditure, CountryDevEfficiencies};
-use savefile::{
-    AchievementsScore, CountryAdvisors, CountryDetails, CountryReligions, Estate,
-    FileObservationFrequency, HealthData, LocalizedLedger, MapPayload, MapPayloadKind,
-    MapQuickTipPayload, Monitor, ProvinceDetails, ProvinceDevDensity, Reparse, RootTree,
-    SaveFileImpl, TagFilterPayloadRaw, TimelineKind, WarInfo,
-};
 use serde::Serialize;
 use std::{collections::HashMap, io::Cursor};
 use tsify::{Ts, Tsify};
@@ -57,7 +54,6 @@ where
 mod analysis;
 mod log;
 mod models;
-mod savefile;
 mod tokens;
 
 pub use tokens::*;
@@ -493,7 +489,7 @@ impl SaveFile {
 
 #[wasm_bindgen]
 #[derive(Debug)]
-pub struct TimelineCursor(savefile::TimelineCursor);
+pub struct TimelineCursor(eu4app::TimelineCursor);
 
 #[wasm_bindgen]
 impl TimelineCursor {
@@ -508,7 +504,7 @@ impl TimelineCursor {
 
 #[wasm_bindgen]
 #[derive(Debug, Clone)]
-pub struct TimelapseItem(savefile::TimelapseItem);
+pub struct TimelapseItem(eu4app::TimelapseItem);
 
 #[wasm_bindgen]
 impl TimelapseItem {

@@ -1056,6 +1056,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "eu4app"
+version = "0.1.0"
+dependencies = [
+ "eu4game",
+ "eu4save",
+ "pdx-tokens",
+ "schemas",
+ "serde",
+ "tsify",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "eu4game"
 version = "0.1.0"
 dependencies = [
@@ -4966,12 +4979,12 @@ name = "wasm-eu4"
 version = "0.1.0"
 dependencies = [
  "campaign-analysis",
+ "eu4app",
  "eu4game",
  "eu4save",
  "js-sys",
  "pdx-tokens",
  "pdx-zstd",
- "schemas",
  "serde",
  "serde-wasm-bindgen",
  "tsify",

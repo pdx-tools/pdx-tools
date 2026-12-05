@@ -6,7 +6,7 @@ use serde::Serialize;
 use std::collections::HashMap;
 use tsify::Tsify;
 
-use crate::savefile::{
+use eu4app::{
     CountryCasualties, CountryCulture, CountryDevEffiency, CountryInfo, CountryLeader,
     CountryManaExpenditure, CountryStateDetails, Estate, GreatPower, IdeaGroup,
     LocalizedCountryExpense, LocalizedCountryIncome, LocalizedTag, OwnedDevelopmentStates,
