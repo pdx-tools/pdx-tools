@@ -1,0 +1,20 @@
+[package]
+name = "eu4app"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lints]
+workspace = true
+
+[features]
+tsify = ["dep:tsify", "dep:wasm-bindgen", "eu4game/tsify", "eu4save/tsify"]
+
+[dependencies]
+eu4game = { workspace = true }
+eu4save = { workspace = true }
+pdx-tokens = { workspace = true }
+schemas = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+tsify = { workspace = true, optional = true }
+wasm-bindgen = { workspace = true, optional = true }
