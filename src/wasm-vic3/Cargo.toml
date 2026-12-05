@@ -17,7 +17,14 @@ schemas = { workspace = true }
 wasm-bindgen = { workspace = true }
 serde-wasm-bindgen = { workspace = true }
 serde = { features = ["derive"] , workspace = true }
+vic3app = { workspace = true, features = ["tsify"] }
 vic3save = { workspace = true }
 js-sys = { workspace = true }
 pdx-zstd = { workspace = true }
 tsify = { default-features = false, features = ["js"] , workspace = true }
+wasm-bindgen-futures = { workspace = true }
+wasm-pdx-core = { workspace = true }
+web-sys = { workspace = true, features = ["Blob"] }
+
+[dev-dependencies]
+pdx-map = { workspace = true, default-features = false }
