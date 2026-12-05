@@ -4,12 +4,12 @@ use crate::{
         HealthTechnology, LeaderDatum,
     },
     tag_filter::TagFilterPayloadRaw,
-    workspace::SaveFileImpl,
+    workspace::Eu4Workspace,
 };
 use eu4game::SaveGameQuery;
 use eu4save::{CountryTag, models::CountryTechnology};
 
-impl SaveFileImpl {
+impl Eu4Workspace<'_> {
     pub fn get_health(&self, payload: TagFilterPayloadRaw) -> HealthData {
         struct CountryHealthDatum {
             tag: CountryTag,

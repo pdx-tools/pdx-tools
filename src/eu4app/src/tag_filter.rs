@@ -1,4 +1,4 @@
-use crate::{models::LocalizedTag, workspace::SaveFileImpl};
+use crate::{models::LocalizedTag, workspace::Eu4Workspace};
 use eu4save::CountryTag;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -75,7 +75,7 @@ impl From<TagFilterPayloadRaw> for TagFilterPayload {
     }
 }
 
-impl SaveFileImpl {
+impl Eu4Workspace<'_> {
     pub fn matching_countries(&self, payload: TagFilterPayloadRaw) -> Vec<LocalizedTag> {
         let payload = TagFilterPayload::from(payload);
 

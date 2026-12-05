@@ -13,4 +13,4 @@ mod workspace;
 pub use models::*;
 pub use tag_filter::{AiTagsState, TagFilterPayloadRaw, TagsState};
 pub use timeline::{Eu4DateComponents, TimelapseItem, TimelineCursor, TimelineData, TimelineNote};
-pub use workspace::SaveFileImpl;
+pub use workspace::Eu4Workspace;

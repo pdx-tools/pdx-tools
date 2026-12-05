@@ -4,7 +4,7 @@ use crate::{
         WarInfo, WarInfoSide, WarOverview, WarParticipant,
     },
     tag_filter::{TagFilterPayload, TagFilterPayloadRaw},
-    workspace::SaveFileImpl,
+    workspace::Eu4Workspace,
 };
 use eu4game::SaveGameQuery;
 use eu4save::{
@@ -13,7 +13,7 @@ use eu4save::{
 };
 use std::collections::{HashMap, HashSet};
 
-impl SaveFileImpl {
+impl Eu4Workspace<'_> {
     pub fn countries_war_losses(&self, payload: TagFilterPayloadRaw) -> Vec<CountryCasualties> {
         let payload = TagFilterPayload::from(payload);
         let countries = self.matching_tags(&payload);
@@ -28,7 +28,7 @@ impl SaveFileImpl {
             .map(|(tag, c)| CountryCasualties {
                 tag: *tag,
                 name: save_game_query.localize_country(tag),
-                losses: SaveFileImpl::create_losses(&c.losses.members),
+                losses: Eu4Workspace::create_losses(&c.losses.members),
             })
             .collect()
     }
@@ -146,7 +146,7 @@ impl SaveFileImpl {
         for (war, participant, participation_percent, start, end) in previous_wars {
             result.push(SingleCountryWarCasualties {
                 war: war.name.clone(),
-                losses: SaveFileImpl::create_losses(&participant.losses.members),
+                losses: Eu4Workspace::create_losses(&participant.losses.members),
                 participation: participant.value,
                 participation_percent,
                 start: start.map(|x| x.iso_8601().to_string()),
@@ -215,7 +215,7 @@ impl SaveFileImpl {
                 country: self.localize_tag(participant.tag),
                 participation: participant.value,
                 participation_percent: f64::from(participant.value),
-                losses: SaveFileImpl::create_losses(&participant.losses.members),
+                losses: Eu4Workspace::create_losses(&participant.losses.members),
                 joined: join,
                 exited: exit,
             };

@@ -2,7 +2,7 @@ use crate::{
     models::{LocalizedObj, LocalizedTag, MapPayload, MapPayloadKind, MapQuickTipPayload},
     tag_filter::TagFilterPayload,
     timeline::BattleTimelapse,
-    workspace::SaveFileImpl,
+    workspace::Eu4Workspace,
 };
 use eu4save::{CountryTag, Eu4Date, ProvinceId, models::Province};
 use std::{
@@ -12,7 +12,7 @@ use std::{
 
 pub(crate) const WASTELAND: [u8; 4] = [61, 61, 61, 0];
 
-impl SaveFileImpl {
+impl Eu4Workspace<'_> {
     pub fn initial_map_position(&self) -> (u16, u16) {
         let save = self.query.save();
         self.map_position_of(&save.meta.player)
@@ -308,8 +308,8 @@ impl SaveFileImpl {
             }
         }
 
-        let province_id_to_color_index = &self.province_id_to_color_index;
-        let result_len: usize = province_id_to_color_index.len() * 4;
+        let color_index = &self.color_index;
+        let result_len: usize = color_index.len() * 4;
         let mut result: Vec<u8> = vec![0; result_len * 2];
         let (primary, secondary) = result.split_at_mut(result_len);
 
@@ -323,7 +323,7 @@ impl SaveFileImpl {
             .game
             .provinces
             .iter()
-            .filter(|(id, _)| usize::from(id.as_u16()) < province_id_to_color_index.len())
+            .filter(|(id, _)| usize::from(id.as_u16()) < color_index.len())
             .map(|(id, prov)| {
                 (
                     id,
@@ -356,7 +356,7 @@ impl SaveFileImpl {
                 }
 
                 for (&id, prov, include) in provs {
-                    let offset = province_id_to_color_index[usize::from(id.as_u16())] as usize * 4;
+                    let offset = color_index[usize::from(id.as_u16())] as usize * 4;
                     let primary_color = &mut primary[offset..offset + 4];
                     let secondary_color = &mut secondary[offset..offset + 4];
 
@@ -392,7 +392,7 @@ impl SaveFileImpl {
 
             MapPayloadKind::Religion => {
                 for (&id, prov, include) in provs {
-                    let offset = province_id_to_color_index[usize::from(id.as_u16())] as usize * 4;
+                    let offset = color_index[usize::from(id.as_u16())] as usize * 4;
                     let primary_color = &mut primary[offset..offset + 4];
                     let secondary_color = &mut secondary[offset..offset + 4];
 
@@ -448,7 +448,7 @@ impl SaveFileImpl {
                 let max_dev = max_dev.clamp(10.0, 50.0);
 
                 for (&id, prov, include) in provs {
-                    let offset = province_id_to_color_index[usize::from(id.as_u16())] as usize * 4;
+                    let offset = color_index[usize::from(id.as_u16())] as usize * 4;
                     let primary_color = &mut primary[offset..offset + 4];
                     let secondary_color = &mut secondary[offset..offset + 4];
 
@@ -512,7 +512,7 @@ impl SaveFileImpl {
                 let min_tech = max_tech - 15;
 
                 for (&id, prov, include) in provs {
-                    let offset = province_id_to_color_index[usize::from(id.as_u16())] as usize * 4;
+                    let offset = color_index[usize::from(id.as_u16())] as usize * 4;
                     let primary_color = &mut primary[offset..offset + 4];
                     let secondary_color = &mut secondary[offset..offset + 4];
 

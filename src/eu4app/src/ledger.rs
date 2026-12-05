@@ -3,13 +3,13 @@ use crate::{
         LocalizedCountryExpense, LocalizedCountryIncome, LocalizedLedger, OptionalLedgerPoint,
     },
     tag_filter::{TagFilterPayload, TagFilterPayloadRaw},
-    workspace::SaveFileImpl,
+    workspace::Eu4Workspace,
 };
 use eu4game::SaveGameQuery;
 use eu4save::{CountryTag, query::LedgerPoint};
 use std::collections::{HashMap, HashSet};
 
-impl SaveFileImpl {
+impl Eu4Workspace<'_> {
     fn localize_ledger_points(&self, iter: impl Iterator<Item = LedgerPoint>) -> LocalizedLedger {
         let mut points: Vec<_> = iter
             .map(|x| OptionalLedgerPoint {

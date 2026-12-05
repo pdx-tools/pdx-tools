@@ -10,7 +10,7 @@ use crate::{
         RebelReligion, RulerRegency, RunningMonarch, WarBattles, WarEnd, WarOverview,
         WarParticipant, WarStart,
     },
-    workspace::{SaveFileImpl, hex_color},
+    workspace::{Eu4Workspace, hex_color},
 };
 use eu4game::{ProvinceExt, SaveGameQuery};
 use eu4save::{
@@ -20,7 +20,7 @@ use eu4save::{
 };
 use std::collections::{HashMap, HashSet};
 
-impl SaveFileImpl {
+impl Eu4Workspace<'_> {
     pub fn get_country_details(&self, save_country: SaveCountry) -> CountryDetails {
         let country_tag = save_country.tag;
         let country = save_country.country;

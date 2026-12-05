@@ -8,10 +8,12 @@ publish = false
 workspace = true
 
 [features]
+embedded = ["eu4game/embedded", "dep:eu4game-data", "eu4game-data/embedded-screenshot"]
 tsify = ["dep:tsify", "dep:wasm-bindgen", "eu4game/tsify", "eu4save/tsify"]
 
 [dependencies]
 eu4game = { workspace = true }
+eu4game-data = { workspace = true, optional = true }
 eu4save = { workspace = true }
 pdx-tokens = { workspace = true }
 schemas = { workspace = true }
