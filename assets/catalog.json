@@ -92,8 +92,8 @@
       "releases": [
         {
           "branch": "public",
-          "game_version": "1.15.0",
-          "sha256": ""
+          "game_version": "1.15.3",
+          "sha256": "59ef0e96e85e7affeeb3085e8beb25987f34e925611bf61fd434f4517ef55a82"
         }
       ]
     }
