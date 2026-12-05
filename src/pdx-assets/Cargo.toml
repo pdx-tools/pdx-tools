@@ -27,7 +27,7 @@ rawbmp = { workspace = true }
 rawzip = { workspace = true }
 rayon = { workspace = true }
 regex = { workspace = true }
-schemas = { workspace = true, features = ["inline"] }
+schemas = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tempfile = { workspace = true }

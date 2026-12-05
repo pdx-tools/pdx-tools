@@ -18,6 +18,7 @@ eu4game = { default-features = false, features = ["tsify"], workspace = true }
 eu4save = { default-features = false, features = ["tsify"] , workspace = true }
 js-sys = { workspace = true }
 pdx-zstd = { workspace = true }
+pdx-tokens = { workspace = true }
 schemas = { workspace = true }
 serde = { features = ["derive"] , workspace = true }
 serde-wasm-bindgen = { workspace = true }

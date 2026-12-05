@@ -8,7 +8,7 @@ use eu4save::{
 };
 use highway::{HighwayHash, HighwayHasher, Key};
 use jomini::binary::TokenResolver;
-use schemas::FlatResolver;
+use pdx_tokens::FlatResolver;
 use serde::{Deserializer, de::DeserializeOwned};
 use std::io::Read;
 
@@ -209,7 +209,7 @@ impl Eu4Parser {
 
     #[cfg(feature = "embedded")]
     pub fn parse(&self, data: &[u8]) -> Result<Eu4SaveOutput, Eu4GameError> {
-        let tokens = schemas::resolver::Eu4FlatTokens::new();
+        let tokens = pdx_tokens::Eu4FlatTokens::new();
         self.parse_with(data, tokens.resolver())
     }
 

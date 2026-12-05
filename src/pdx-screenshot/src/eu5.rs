@@ -105,7 +105,7 @@ impl std::fmt::Debug for PreparedSave {
 /// the caller must run it where it cannot block an async runtime.
 #[tracing::instrument(name = "eu5.screenshot.prepare", skip_all, fields(request_bytes = data.len()))]
 pub fn prepare(gpu: &GpuContext, data: &[u8]) -> Result<PreparedSave, ScreenshotError> {
-    let tokens = schemas::resolver::Eu5FlatTokens::new();
+    let tokens = pdx_tokens::Eu5FlatTokens::new();
     let parser = Eu5AnySaveLoader::open(data, tokens)
         .map_err(|error| ScreenshotError::Parse(error.to_string()))?;
     let version = parser.meta().version;

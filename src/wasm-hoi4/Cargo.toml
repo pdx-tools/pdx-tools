@@ -12,7 +12,7 @@ doctest = false
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-schemas = { workspace = true }
+pdx-tokens = { workspace = true }
 wasm-bindgen = { workspace = true }
 serde = { features = ["derive"] , workspace = true }
 hoi4save = { workspace = true }

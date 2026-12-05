@@ -11,7 +11,7 @@ pub struct ParsedSave {
 impl ParsedSave {
     #[tracing::instrument(name = "screenshot.parse_save", skip(data))]
     pub fn parse(data: &[u8]) -> Result<Self, ScreenshotError> {
-        let tokens = schemas::resolver::Eu4FlatTokens::new();
+        let tokens = pdx_tokens::Eu4FlatTokens::new();
         let Eu4SaveOutput { save, .. } = Eu4Parser::new()
             .parse_with(data, tokens.resolver())
             .map_err(ScreenshotError::Parse)?;

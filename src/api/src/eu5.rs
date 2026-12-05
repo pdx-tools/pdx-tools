@@ -1,7 +1,7 @@
 use axum::{Json, body::Bytes, http::StatusCode};
 use eu5app::{Eu5AnySaveLoader, Eu5DateComponents, SaveCheckSummer};
 use eu5save::models::GameVersion;
-use schemas::resolver::Eu5FlatTokens;
+use pdx_tokens::Eu5FlatTokens;
 use serde::Serialize;
 use std::rc::Rc;
 

@@ -359,8 +359,8 @@ dependencies = [
  "gungraun",
  "jomini",
  "pdx-map",
+ "pdx-tokens",
  "rand 0.9.3",
- "schemas",
  "zstd",
 ]
 
@@ -1069,6 +1069,7 @@ dependencies = [
  "eu4save",
  "highway",
  "jomini",
+ "pdx-tokens",
  "pdx-zstd",
  "schemas",
  "serde",
@@ -3085,6 +3086,7 @@ dependencies = [
  "image",
  "jomini",
  "pdx-map",
+ "pdx-tokens",
  "pdx-zstd",
  "schemas",
  "thiserror 2.0.18",
@@ -3099,10 +3101,17 @@ dependencies = [
  "anyhow",
  "clap",
  "highway",
+ "pdx-tokens",
  "pdx-zstd",
- "schemas",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "pdx-tokens"
+version = "0.1.0"
+dependencies = [
+ "jomini",
 ]
 
 [[package]]
@@ -3124,8 +3133,8 @@ dependencies = [
  "pdx-map",
  "pdx-save-codec",
  "pdx-screenshot",
+ "pdx-tokens",
  "pdx-zstd",
- "schemas",
  "serde",
  "thiserror 2.0.18",
  "tokio",
@@ -3900,7 +3909,6 @@ name = "schemas"
 version = "0.1.0"
 dependencies = [
  "flatbuffers",
- "jomini",
 ]
 
 [[package]]
@@ -4919,8 +4927,8 @@ version = "0.1.0"
 dependencies = [
  "ck3save",
  "js-sys",
+ "pdx-tokens",
  "pdx-zstd",
- "schemas",
  "serde",
  "serde-wasm-bindgen",
  "wasm-bindgen",
@@ -4961,6 +4969,7 @@ dependencies = [
  "eu4game",
  "eu4save",
  "js-sys",
+ "pdx-tokens",
  "pdx-zstd",
  "schemas",
  "serde",
@@ -4980,8 +4989,8 @@ dependencies = [
  "eu5save",
  "jomini",
  "js-sys",
+ "pdx-tokens",
  "pdx-zstd",
- "schemas",
  "serde",
  "tsify",
  "wasm-bindgen",
@@ -4999,9 +5008,9 @@ dependencies = [
  "bumpalo",
  "eu5save",
  "jomini",
+ "pdx-tokens",
  "pdx-zstd",
  "rawzip",
- "schemas",
  "wasm-bindgen",
  "wasm-pdx-core",
  "web-sys",
@@ -5029,8 +5038,8 @@ version = "0.1.0"
 dependencies = [
  "hoi4save",
  "js-sys",
+ "pdx-tokens",
  "pdx-zstd",
- "schemas",
  "serde",
  "tsify",
  "wasm-bindgen",
@@ -5042,8 +5051,8 @@ version = "0.1.0"
 dependencies = [
  "imperator-save",
  "js-sys",
+ "pdx-tokens",
  "pdx-zstd",
- "schemas",
  "serde",
  "serde-wasm-bindgen",
  "wasm-bindgen",
@@ -5094,8 +5103,8 @@ version = "0.1.0"
 dependencies = [
  "jomini",
  "js-sys",
+ "pdx-tokens",
  "pdx-zstd",
- "schemas",
  "serde",
  "serde-wasm-bindgen",
  "tsify",

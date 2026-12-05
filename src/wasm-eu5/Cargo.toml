@@ -18,7 +18,7 @@ eu5save = { workspace = true }
 jomini = { workspace = true }
 js-sys = { workspace = true }
 pdx-zstd = { workspace = true }
-schemas = { workspace = true }
+pdx-tokens = { workspace = true }
 serde = { workspace = true, features = ["derive", "rc"] }
 tsify = { workspace = true, default-features = false, features = ["js"] }
 wasm-bindgen = { workspace = true }
