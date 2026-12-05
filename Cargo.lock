@@ -1059,9 +1059,11 @@ dependencies = [
 name = "eu4app"
 version = "0.1.0"
 dependencies = [
+ "eu4app",
  "eu4game",
  "eu4game-data",
  "eu4save",
+ "pdx-fixtures",
  "pdx-tokens",
  "schemas",
  "serde",
