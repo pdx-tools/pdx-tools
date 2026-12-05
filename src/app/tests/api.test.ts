@@ -1,4 +1,3 @@
-import { zstdCompressSync, zstdDecompressSync } from "node:zlib";
 import { fetchOk, fetchOkJson, sendJsonAs } from "@/lib/fetch";
 import { check } from "@/lib/isPresent";
 import { userId } from "@/lib/auth";
@@ -90,14 +89,14 @@ class HttpClient {
     return await this.uploadSaveCore(filepath);
   }
 
-  /** Upload an EU5 save as a bare zstd body with the metadata in headers. */
+  /** Upload an EU5 zip save as a bare body with the metadata in headers. */
   async uploadEu5SaveReq(filepath: string, filename = "myfile.eu5") {
-    const data = zstdCompressSync(await readSaveFixture("eu5", filepath));
+    const data = await readSaveFixture("eu5", filepath);
     return await fetch(pdxUrl("/api/eu5/saves"), {
       method: "POST",
       body: new Blob([data]),
       headers: {
-        "Content-Type": "application/zstd",
+        "Content-Type": "application/zip",
         "pdx-tools-filename": encodeURIComponent(filename),
         cookie: this.cookies,
       },
@@ -399,20 +398,20 @@ test("reject duplicate uploads", async () => {
 test("eu5 upload, file download, and delete", async () => {
   // The test user is an admin, which passes the eu5-upload feature gate.
   const client = await HttpClient.create();
-  const upload = await client.uploadEu5Save("debug-1.0.eu5", "Ostsiedlung ünd Co.eu5");
+  const upload = await client.uploadEu5Save("Poland_1339-02-03.eu5", "Ostsiedlung ünd Co.eu5");
   expect(upload.save_id).toBeDefined();
 
   const file = await fetch(pdxUrl(`/api/eu5/saves/${upload.save_id}/file`));
   expect(file.status).toBe(200);
-  expect(file.headers.get("content-type")).toBe("application/zstd");
-  const stored = zstdDecompressSync(Buffer.from(await file.arrayBuffer()));
-  expect(stored.equals(await readSaveFixture("eu5", "debug-1.0.eu5"))).toBe(true);
+  expect(file.headers.get("content-type")).toBe("application/zip");
+  const stored = Buffer.from(await file.arrayBuffer());
+  expect(stored.equals(await readSaveFixture("eu5", "Poland_1339-02-03.eu5"))).toBe(true);
 
   const profile = await client.get<UserSaves>("/api/users/100");
   expect(profile.eu5_saves).toHaveLength(1);
   expect(profile.eu5_saves[0].filename).toBe("Ostsiedlung ünd Co.eu5");
 
-  const duplicate = await client.uploadEu5SaveReq("debug-1.0.eu5");
+  const duplicate = await client.uploadEu5SaveReq("Poland_1339-02-03.eu5");
   expect(duplicate.status).toBe(400);
   expect(await duplicate.json()).toMatchObject({ msg: "save already exists" });
 

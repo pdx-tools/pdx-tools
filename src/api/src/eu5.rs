@@ -100,25 +100,30 @@ mod tests {
         pdx_assets::http::request_at(format!("eu5-saves/{name}"), cache)
     }
 
-    #[test]
-    fn parses_eu5_metadata() {
-        let data = fixture("debug-1.0.eu5");
-        let metadata = parse_metadata(&data).expect("parse EU5 metadata");
-        assert_eq!(metadata.version.major, 1);
-        assert!(!metadata.playthrough_name.is_empty());
-        assert!(!metadata.playthrough_id.is_empty());
-        assert_eq!(metadata.players, vec!["comagoosie".to_string()]);
-
-        let country = metadata.player_country.expect("single-player country");
-        assert_eq!(country.tag, "FRA");
-        assert_eq!(country.flag, "FRA");
-        assert_eq!(country.name.as_deref(), Some("France"));
+    /// A text save melted from a binary save fixture.
+    fn melted(name: &str) -> Vec<u8> {
+        use eu5save::Eu5Melt;
+        let data = fixture(name);
+        let file = eu5save::Eu5File::from_slice(data.as_slice()).expect("open EU5 fixture");
+        let mut out = Vec::new();
+        (&file)
+            .melt(eu5save::MeltOptions::new(), Eu5FlatTokens::new(), &mut out)
+            .expect("melt EU5 fixture");
+        out
     }
 
     #[test]
     fn hash_covers_the_gamestate() {
-        let mut data = fixture("debug-1.0.eu5");
+        let mut data = melted("SP_ironman_95ff2d32-01d9-446a-98bb-9eec434606a5.eu5");
         let original = parse_metadata(&data).expect("parse EU5 metadata");
+        assert_eq!(original.players, vec!["comagoosie".to_string()]);
+        let country = original
+            .player_country
+            .as_ref()
+            .expect("single-player country");
+        assert_eq!(country.tag, "NOR");
+        assert_eq!(country.flag, "NOR");
+        assert_eq!(country.name.as_deref(), Some("Norway"));
 
         // Change one byte at the end of the gamestate. The metadata at the
         // start of the file is not affected, so only a hash that covers the
@@ -138,14 +143,21 @@ mod tests {
 
     #[test]
     fn parses_binary_player_eu5_metadata() {
-        let data = fixture("Clandeboye.eu5");
+        let data = fixture("SP_ironman_95ff2d32-01d9-446a-98bb-9eec434606a5.eu5");
         let metadata = parse_metadata(&data).expect("parse binary EU5 metadata");
         assert_eq!(metadata.version.major, 1);
-        assert_eq!(metadata.version.minor, 0);
-        assert!(!metadata.playthrough_name.is_empty());
+        assert_eq!(metadata.version.minor, 2);
+        assert_eq!(
+            metadata.playthrough_id,
+            "95ff2d32-01d9-446a-98bb-9eec434606a5"
+        );
+        assert_eq!(metadata.playthrough_name, "norway");
+        assert_eq!(metadata.players, vec!["comagoosie".to_string()]);
+
         let country = metadata.player_country.expect("single-player country");
-        assert!(!country.tag.is_empty());
-        assert!(country.name.is_some_and(|name| !name.is_empty()));
+        assert_eq!(country.tag, "NOR");
+        assert_eq!(country.flag, "NOR");
+        assert_eq!(country.name.as_deref(), Some("Norway"));
     }
 
     #[test]
@@ -164,7 +176,7 @@ mod tests {
 
     #[test]
     fn parses_transcoded_eu5_metadata() {
-        let data = fixture("debug-1.0.eu5");
+        let data = melted("Poland_1339-02-03.eu5");
         let original = parse_metadata(&data).expect("parse EU5 metadata");
         let compressed = pdx_save_codec::compress(data).expect("transcode EU5 fixture");
         assert!(compressed.len() < 90 * 1024 * 1024);
