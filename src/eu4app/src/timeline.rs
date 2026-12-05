@@ -1,7 +1,7 @@
 use crate::{
     map::WASTELAND,
     models::{MapPayloadKind, TimelineKind},
-    workspace::SaveFileImpl,
+    workspace::Eu4Workspace,
 };
 use eu4game::province_control::{DatedTag, ProvinceControl, ProvinceTracking};
 use eu4save::{CountryTag, Eu4Date, ProvinceId, models::CountryEvent, query::ReligionIndex};
@@ -49,7 +49,7 @@ pub struct TimelineData {
     pub notes: Vec<TimelineNote>,
 }
 
-impl SaveFileImpl {
+impl Eu4Workspace<'_> {
     pub(crate) fn historical_map_color(
         &self,
         date: eu4save::Eu4Date,
@@ -73,7 +73,7 @@ impl SaveFileImpl {
         }
     }
 
-    pub fn timeline_cursor(&self, kind: TimelineKind) -> TimelineCursor {
+    pub fn timeline_cursor(&self, kind: TimelineKind) -> TimelineCursor<'_> {
         TimelineCursor::new(self, kind)
     }
 
@@ -168,7 +168,7 @@ impl SaveFileImpl {
         }
     }
 
-    pub fn get_timeline(&self, kind: TimelineKind) -> TimelineData {
+    pub fn timeline(&self, kind: TimelineKind) -> TimelineData {
         let start = self.query.save().game.start_date;
         let end = self.query.save().meta.date;
         let changes = self.timeline_changes(kind);
@@ -205,9 +205,9 @@ struct ColorEvent {
 }
 
 impl OwnerTimelapse {
-    pub fn new(wasm: &SaveFileImpl, tracking: ProvinceTracking) -> Self {
+    pub fn new(ws: &Eu4Workspace<'_>, tracking: ProvinceTracking) -> Self {
         let country_colors = {
-            let mut colors: HashMap<CountryTag, [u8; 4]> = wasm
+            let mut colors: HashMap<CountryTag, [u8; 4]> = ws
                 .query
                 .save()
                 .game
@@ -233,74 +233,64 @@ impl OwnerTimelapse {
             colors
         };
 
-        let color_changes = wasm
-            .query
-            .save()
-            .game
-            .countries
-            .iter()
-            .flat_map(|(tag, c)| {
-                let colors: Vec<_> = c
-                    .history
-                    .events
-                    .iter()
-                    .filter_map(|(date, event)| match event {
-                        CountryEvent::ChangedCountryMapColorFrom(c) => Some((*date, c)),
-                        _ => None,
-                    })
-                    .collect();
+        let color_changes = ws.query.save().game.countries.iter().flat_map(|(tag, c)| {
+            let colors: Vec<_> = c
+                .history
+                .events
+                .iter()
+                .filter_map(|(date, event)| match event {
+                    CountryEvent::ChangedCountryMapColorFrom(c) => Some((*date, c)),
+                    _ => None,
+                })
+                .collect();
 
-                let mut events = Vec::with_capacity(colors.len());
+            let mut events = Vec::with_capacity(colors.len());
 
-                // There is a color bug where the map color changes day 1 of the campaign.
-                // And everything needs to shift down a slot.
-                // See: https://pdx.tools/eu4/saves/UJjFWjkNuOyeECXZRGqhI
-                let has_color_bug = colors
-                    .last()
-                    .is_some_and(|(_, col)| **col == c.colors.map_color);
+            // There is a color bug where the map color changes day 1 of the campaign.
+            // And everything needs to shift down a slot.
+            // See: https://pdx.tools/eu4/saves/UJjFWjkNuOyeECXZRGqhI
+            let has_color_bug = colors
+                .last()
+                .is_some_and(|(_, col)| **col == c.colors.map_color);
 
-                if has_color_bug {
-                    let event_iter = colors.iter().map(|(date, col)| ColorEvent {
-                        date: *date,
-                        tag: *tag,
-                        color: [col[0], col[1], col[2], 255],
-                    });
-                    events.extend(event_iter);
-                } else {
-                    // Otherwise we need to overlap the color changes so that we
-                    // can know what the color changes to on a given date.
-                    let mut colors_iter = colors.into_iter();
-                    if let Some((mut current_date, _)) = colors_iter.next() {
-                        for (date, to) in colors_iter {
-                            events.push(ColorEvent {
-                                date: current_date,
-                                tag: *tag,
-                                color: [to[0], to[1], to[2], 255],
-                            });
-                            current_date = date;
-                        }
-
-                        let col = c.colors.map_color;
+            if has_color_bug {
+                let event_iter = colors.iter().map(|(date, col)| ColorEvent {
+                    date: *date,
+                    tag: *tag,
+                    color: [col[0], col[1], col[2], 255],
+                });
+                events.extend(event_iter);
+            } else {
+                // Otherwise we need to overlap the color changes so that we
+                // can know what the color changes to on a given date.
+                let mut colors_iter = colors.into_iter();
+                if let Some((mut current_date, _)) = colors_iter.next() {
+                    for (date, to) in colors_iter {
                         events.push(ColorEvent {
                             date: current_date,
                             tag: *tag,
-                            color: [col[0], col[1], col[2], 255],
+                            color: [to[0], to[1], to[2], 255],
                         });
+                        current_date = date;
                     }
-                }
 
-                events.into_iter()
-            });
+                    let col = c.colors.map_color;
+                    events.push(ColorEvent {
+                        date: current_date,
+                        tag: *tag,
+                        color: [col[0], col[1], col[2], 255],
+                    });
+                }
+            }
+
+            events.into_iter()
+        });
 
         let mut color_events: Vec<_> = color_changes.collect();
         color_events.sort_by_key(|a| a.date);
 
-        let control = ProvinceControl::new(
-            &wasm.query,
-            &wasm.province_owners,
-            &wasm.tag_resolver,
-            tracking,
-        );
+        let control =
+            ProvinceControl::new(&ws.query, &ws.province_owners, &ws.tag_resolver, tracking);
 
         OwnerTimelapse {
             control,
@@ -331,13 +321,13 @@ impl OwnerTimelapse {
     }
 }
 
-enum Timelapse {
-    Political(PoliticalTimelapse),
-    Religion(ReligionTimelapse),
-    Battles(BattleTimelapse),
+enum Timelapse<'a> {
+    Political(PoliticalTimelapse<'a>),
+    Religion(ReligionTimelapse<'a>),
+    Battles(BattleTimelapse<'a>),
 }
 
-impl std::fmt::Debug for Timelapse {
+impl std::fmt::Debug for Timelapse<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Timelapse::Political(_) => write!(f, "Timelapse::Political"),
@@ -347,7 +337,7 @@ impl std::fmt::Debug for Timelapse {
     }
 }
 
-impl Timelapse {
+impl Timelapse<'_> {
     fn advance_to(&mut self, date: Eu4Date) -> Vec<u8> {
         match self {
             Timelapse::Political(x) => x.advance_to(date),
@@ -374,29 +364,26 @@ impl Timelapse {
     }
 }
 
-struct PoliticalTimelapse {
-    wasm: &'static SaveFileImpl,
+struct PoliticalTimelapse<'a> {
+    ws: &'a Eu4Workspace<'a>,
     owners: OwnerTimelapse,
 }
 
-impl PoliticalTimelapse {
-    pub fn new(wasm: &SaveFileImpl) -> Self {
-        let owners = OwnerTimelapse::new(wasm, ProvinceTracking::OwnerAndController);
+impl<'a> PoliticalTimelapse<'a> {
+    pub fn new(ws: &'a Eu4Workspace<'a>) -> Self {
+        let owners = OwnerTimelapse::new(ws, ProvinceTracking::OwnerAndController);
 
-        Self {
-            wasm: unsafe { std::mem::transmute::<&SaveFileImpl, &SaveFileImpl>(wasm) },
-            owners,
-        }
+        Self { ws, owners }
     }
 
     fn advance_to(&mut self, date: Eu4Date) -> Vec<u8> {
-        let result_len = self.wasm.province_id_to_color_index.len() * 4;
+        let result_len = self.ws.color_index.len() * 4;
         let mut result: Vec<u8> = vec![0; result_len * 2];
-        let resolver = self.wasm.tag_resolver.at(date);
+        let resolver = self.ws.tag_resolver.at(date);
         let (primary, secondary) = result.split_at_mut(result_len);
         self.owners.advance_to(date);
 
-        for province in self.wasm.game.provinces() {
+        for province in self.ws.game.provinces() {
             let prov_ind = usize::from(province.id.as_u16());
             let color = 'color: {
                 if !province.is_habitable() {
@@ -432,7 +419,7 @@ impl PoliticalTimelapse {
                     .unwrap_or(&[94, 94, 94, 128])
             };
 
-            let ind = self.wasm.province_id_to_color_index[prov_ind];
+            let ind = self.ws.color_index[prov_ind];
             let offset = usize::from(ind) * 4;
             primary[offset..offset + 4].copy_from_slice(color);
             secondary[offset..offset + 4].copy_from_slice(secondary_color);
@@ -459,8 +446,8 @@ enum ReligionEventKind {
     },
 }
 
-struct ReligionTimelapse {
-    wasm: &'static SaveFileImpl,
+struct ReligionTimelapse<'a> {
+    ws: &'a Eu4Workspace<'a>,
     owners: OwnerTimelapse,
     country_religions: HashMap<CountryTag, ReligionIndex>,
     religion_colors: HashMap<ReligionIndex, [u8; 4]>,
@@ -477,11 +464,11 @@ struct ReligionState {
     current_religions: Vec<ReligionIndex>,
 }
 
-impl ReligionTimelapse {
-    pub fn new(wasm: &SaveFileImpl) -> Self {
-        let owners = OwnerTimelapse::new(wasm, ProvinceTracking::OnlyOwner);
+impl<'a> ReligionTimelapse<'a> {
+    pub fn new(ws: &'a Eu4Workspace<'a>) -> Self {
+        let owners = OwnerTimelapse::new(ws, ProvinceTracking::OnlyOwner);
 
-        let religion_colors = wasm
+        let religion_colors = ws
             .query
             .save()
             .game
@@ -489,15 +476,15 @@ impl ReligionTimelapse {
             .iter()
             .map(|(religion, _)| religion)
             .filter_map(|religion| {
-                wasm.game.religion(religion).and_then(|gr| {
-                    wasm.religion_lookup
+                ws.game.religion(religion).and_then(|gr| {
+                    ws.religion_lookup
                         .index(religion)
                         .map(|index| (index, [gr.color[0], gr.color[1], gr.color[2], 255]))
                 })
             })
             .collect::<HashMap<_, _>>();
 
-        let country_religions = wasm
+        let country_religions = ws
             .query
             .save()
             .game
@@ -531,21 +518,21 @@ impl ReligionTimelapse {
                             .find_map(|m| m.religion.as_ref())
                     })
                     .or(country.religion.as_ref())
-                    .and_then(|religion| wasm.religion_lookup.index(religion))
+                    .and_then(|religion| ws.religion_lookup.index(religion))
                     .map(|index| (*tag, index))
             })
             .collect::<HashMap<_, _>>();
 
         let mut events =
-            Vec::with_capacity(wasm.province_owners.changes.len() + wasm.game.total_provinces());
+            Vec::with_capacity(ws.province_owners.changes.len() + ws.game.total_provinces());
 
-        for (id, prov) in wasm.query.save().game.provinces.iter() {
+        for (id, prov) in ws.query.save().game.provinces.iter() {
             let extend = prov
                 .history
                 .events
                 .iter()
                 .filter_map(|(date, event)| match event {
-                    eu4save::models::ProvinceEvent::Religion(new_religion) => wasm
+                    eu4save::models::ProvinceEvent::Religion(new_religion) => ws
                         .religion_lookup
                         .index(new_religion)
                         .map(|i| ReligionEvent {
@@ -560,13 +547,13 @@ impl ReligionTimelapse {
             events.extend(extend);
         }
 
-        for (tag, country) in &wasm.query.save().game.countries {
+        for (tag, country) in &ws.query.save().game.countries {
             let extend = country
                 .history
                 .events
                 .iter()
                 .filter_map(|(date, event)| match event {
-                    CountryEvent::Religion(new_religion) => wasm
+                    CountryEvent::Religion(new_religion) => ws
                         .religion_lookup
                         .index(new_religion)
                         .map(|i| ReligionEvent {
@@ -583,23 +570,23 @@ impl ReligionTimelapse {
 
         events.sort_by_key(|a| a.date);
 
-        let default_religion = wasm
+        let default_religion = ws
             .religion_lookup
             .index(&String::from("noreligion"))
             .or_else(|| {
-                let (first_religion, _) = wasm.query.save().game.religions.first()?;
-                wasm.religion_lookup.index(first_religion)
+                let (first_religion, _) = ws.query.save().game.religions.first()?;
+                ws.religion_lookup.index(first_religion)
             });
 
         let mut current_religions = default_religion
             .map(|religion| vec![religion; owners.control.province_slots()])
             .unwrap_or_default();
-        for (id, prov) in &wasm.query.save().game.provinces {
+        for (id, prov) in &ws.query.save().game.provinces {
             let first_religion = prov
                 .history
                 .religion
                 .as_ref()
-                .and_then(|x| wasm.religion_lookup.index(x));
+                .and_then(|x| ws.religion_lookup.index(x));
 
             let Some(first_religion) = first_religion else {
                 continue;
@@ -620,7 +607,7 @@ impl ReligionTimelapse {
             country_religions,
             religion_colors,
             events,
-            wasm: unsafe { std::mem::transmute::<&SaveFileImpl, &SaveFileImpl>(wasm) },
+            ws,
             event_index: 0,
         }
     }
@@ -635,9 +622,9 @@ impl ReligionTimelapse {
     }
 
     fn advance_to(&mut self, date: Eu4Date) -> Vec<u8> {
-        let result_len = self.wasm.province_id_to_color_index.len() * 4;
+        let result_len = self.ws.color_index.len() * 4;
         let mut result: Vec<u8> = vec![0; result_len * 3];
-        let resolver = self.wasm.tag_resolver.at(date);
+        let resolver = self.ws.tag_resolver.at(date);
         let (religion_colors, country_colors) = result.split_at_mut(result_len * 2);
         let (primary, secondary) = religion_colors.split_at_mut(result_len);
 
@@ -665,7 +652,7 @@ impl ReligionTimelapse {
             }
         }
 
-        for province in self.wasm.game.provinces() {
+        for province in self.ws.game.provinces() {
             let prov_ind = usize::from(province.id.as_u16());
             let (primary_color, country_color) = 'color: {
                 if !province.is_habitable() {
@@ -721,7 +708,7 @@ impl ReligionTimelapse {
                     .unwrap_or(&[94, 94, 94, 128])
             };
 
-            let ind = self.wasm.province_id_to_color_index[prov_ind];
+            let ind = self.ws.color_index[prov_ind];
             let offset = usize::from(ind) * 4;
             primary[offset..offset + 4].copy_from_slice(primary_color);
             secondary[offset..offset + 4].copy_from_slice(secondary_color);
@@ -751,8 +738,8 @@ const BATTLE_FLASH_MIN_DAYS: i32 = 90;
 /// century shows the battles of its last year and not all of them.
 const BATTLE_FLASH_MAX_DAYS: i32 = 365;
 
-pub(crate) struct BattleTimelapse {
-    wasm: &'static SaveFileImpl,
+pub(crate) struct BattleTimelapse<'a> {
+    ws: &'a Eu4Workspace<'a>,
     owners: OwnerTimelapse,
     current_losses: Vec<i32>,
     /// Days after the start of the latest battle in each province, or
@@ -765,18 +752,18 @@ pub(crate) struct BattleTimelapse {
     events: Vec<BattleEvent>,
 }
 
-impl BattleTimelapse {
-    pub fn new(wasm: &SaveFileImpl) -> Self {
-        let owners = OwnerTimelapse::new(wasm, ProvinceTracking::OnlyOwner);
+impl<'a> BattleTimelapse<'a> {
+    pub fn new(ws: &'a Eu4Workspace<'a>) -> Self {
+        let owners = OwnerTimelapse::new(ws, ProvinceTracking::OnlyOwner);
 
-        let previous_events = wasm
+        let previous_events = ws
             .query
             .save()
             .game
             .previous_wars
             .iter()
             .flat_map(|war| war.history.events.iter());
-        let active_events = wasm
+        let active_events = ws
             .query
             .save()
             .game
@@ -810,7 +797,7 @@ impl BattleTimelapse {
             last_battle,
             previous: None,
             events,
-            wasm: unsafe { std::mem::transmute::<&SaveFileImpl, &SaveFileImpl>(wasm) },
+            ws,
             event_index: 0,
         }
     }
@@ -836,9 +823,9 @@ impl BattleTimelapse {
     }
 
     pub(crate) fn advance_to(&mut self, date: Eu4Date) -> Vec<u8> {
-        let result_len = self.wasm.province_id_to_color_index.len() * 4;
+        let result_len = self.ws.color_index.len() * 4;
         let mut result: Vec<u8> = vec![0; result_len * 3];
-        let resolver = self.wasm.tag_resolver.at(date);
+        let resolver = self.ws.tag_resolver.at(date);
         let (religion_colors, country_colors) = result.split_at_mut(result_len * 2);
         let (primary, secondary) = religion_colors.split_at_mut(result_len);
 
@@ -849,7 +836,7 @@ impl BattleTimelapse {
         let events = &remaining_events[..pos];
         self.event_index += pos;
 
-        let start = self.wasm.query.save().game.start_date;
+        let start = self.ws.query.save().game.start_date;
         for event in events {
             let ind = usize::from(event.province.as_u16());
             let (Some(last_battle), Some(current_losses)) = (
@@ -876,7 +863,7 @@ impl BattleTimelapse {
         let min_color = [203., 213., 225.];
         let diff_color = [244. - 203., 63. - 213., 94. - 225.];
 
-        for province in self.wasm.game.provinces() {
+        for province in self.ws.game.provinces() {
             let prov_ind = usize::from(province.id.as_u16());
             let (primary_color, country_color) = 'color: {
                 if !province.is_habitable() {
@@ -911,7 +898,7 @@ impl BattleTimelapse {
             };
 
             let secondary_color = primary_color;
-            let ind = self.wasm.province_id_to_color_index[prov_ind];
+            let ind = self.ws.color_index[prov_ind];
             let offset = usize::from(ind) * 4;
             primary[offset..offset + 4].copy_from_slice(&primary_color);
             secondary[offset..offset + 4].copy_from_slice(&secondary_color);
@@ -921,7 +908,7 @@ impl BattleTimelapse {
         let flashing = self
             .last_battle
             .iter()
-            .zip(&self.wasm.province_id_to_color_index)
+            .zip(&self.ws.color_index)
             .filter(|(last, _)| **last >= flash_since);
         for (_, ind) in flashing {
             let offset = usize::from(*ind) * 4;
@@ -933,15 +920,15 @@ impl BattleTimelapse {
 }
 
 #[derive(Debug)]
-pub struct TimelineCursor {
-    timelapse: Timelapse,
+pub struct TimelineCursor<'a> {
+    timelapse: Timelapse<'a>,
     start: Eu4Date,
     current: Eu4Date,
     end: Eu4Date,
 }
 
-impl TimelineCursor {
-    fn new(save: &SaveFileImpl, kind: TimelineKind) -> Self {
+impl<'a> TimelineCursor<'a> {
+    fn new(save: &'a Eu4Workspace<'a>, kind: TimelineKind) -> Self {
         let start = save.query.save().game.start_date;
         let end = save.query.save().meta.date;
         let timelapse = match kind {
@@ -979,18 +966,8 @@ impl TimelineCursor {
 pub struct TimelapseItem {
     /// Days after the timeline start, after the cursor clamped the request.
     /// The date itself is derived by the caller from the same calendar.
-    days: i32,
-    data: Vec<u8>,
-}
-
-impl TimelapseItem {
-    pub fn days(&self) -> i32 {
-        self.days
-    }
-
-    pub fn data(self) -> Vec<u8> {
-        self.data
-    }
+    pub days: i32,
+    pub data: Vec<u8>,
 }
 
 impl std::fmt::Debug for TimelapseItem {

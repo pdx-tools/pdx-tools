@@ -5,7 +5,7 @@ export type {
   CountryAdvisors,
   GreatAdvisor,
   LocalizedObj,
-  TagFilterPayloadRaw as CountryMatcher,
+  TagFilter as CountryMatcher,
   CountryTag,
   Eu4Date,
   HealthData,

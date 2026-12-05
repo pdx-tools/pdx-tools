@@ -1,33 +1,21 @@
 use crate::{
     models::{LocalizedObj, LocalizedTag, MapPayload, MapPayloadKind, MapQuickTipPayload},
-    tag_filter::TagFilterPayload,
     timeline::BattleTimelapse,
-    workspace::SaveFileImpl,
+    workspace::Eu4Workspace,
 };
 use eu4save::{CountryTag, Eu4Date, ProvinceId, models::Province};
-use std::{
-    collections::{HashMap, HashSet},
-    str::FromStr,
-};
+use std::collections::HashMap;
 
 pub(crate) const WASTELAND: [u8; 4] = [61, 61, 61, 0];
 
-impl SaveFileImpl {
+impl Eu4Workspace<'_> {
     pub fn initial_map_position(&self) -> (u16, u16) {
-        let save = self.query.save();
-        self.map_position_of(&save.meta.player)
+        self.map_position_of(self.query.save().meta.player)
     }
 
-    pub fn map_position_of_tag(&self, tag: &str) -> (u16, u16) {
-        CountryTag::from_str(tag)
-            .ok()
-            .map(|x| self.map_position_of(&x))
-            .unwrap_or((3000, 600))
-    }
-
-    fn map_position_of(&self, tag: &CountryTag) -> (u16, u16) {
+    pub fn map_position_of(&self, tag: CountryTag) -> (u16, u16) {
         self.query
-            .country(tag)
+            .country(&tag)
             .and_then(|x| self.game.get_province(&x.capital))
             .map(|x| (x.center_x, x.center_y))
             .unwrap_or((3000, 600))
@@ -35,11 +23,10 @@ impl SaveFileImpl {
 
     pub fn map_quick_tip(
         &self,
-        province_id: i32,
-        payload: MapPayloadKind,
+        province_id: ProvinceId,
+        kind: MapPayloadKind,
         days: Option<i32>,
     ) -> Option<MapQuickTipPayload> {
-        let province_id = ProvinceId::new(province_id);
         let province = self.query.save().game.provinces.get(&province_id)?;
         let requested_date = days.map(|x| self.query.save().game.start_date.add_days(x));
         let reb = CountryTag::new(*b"REB");
@@ -153,7 +140,7 @@ impl SaveFileImpl {
 
         let local_owner = self.localize_tag(owner_tag);
 
-        match payload {
+        match kind {
             MapPayloadKind::Political => Some(MapQuickTipPayload::Political {
                 province_id,
                 province_name: province.name.clone(),
@@ -294,7 +281,7 @@ impl SaveFileImpl {
         }
     }
 
-    pub fn map_colors(&self, payload: MapPayload) -> Vec<u8> {
+    pub fn map_colors(&self, payload: &MapPayload) -> Vec<u8> {
         if matches!(
             payload.kind,
             MapPayloadKind::Political | MapPayloadKind::Religion | MapPayloadKind::Battles
@@ -308,14 +295,13 @@ impl SaveFileImpl {
             }
         }
 
-        let province_id_to_color_index = &self.province_id_to_color_index;
-        let result_len: usize = province_id_to_color_index.len() * 4;
+        let color_index = &self.color_index;
+        let result_len: usize = color_index.len() * 4;
         let mut result: Vec<u8> = vec![0; result_len * 2];
         let (primary, secondary) = result.split_at_mut(result_len);
 
         let excluded_color = [106, 108, 128, 255];
-        let filter = TagFilterPayload::from(payload.tag_filter);
-        let tags = self.matching_tags(&filter);
+        let tags = self.matching_tags(&payload.tag_filter);
 
         let provs: Vec<(&ProvinceId, &Province, bool)> = self
             .query
@@ -323,7 +309,7 @@ impl SaveFileImpl {
             .game
             .provinces
             .iter()
-            .filter(|(id, _)| usize::from(id.as_u16()) < province_id_to_color_index.len())
+            .filter(|(id, _)| usize::from(id.as_u16()) < color_index.len())
             .map(|(id, prov)| {
                 (
                     id,
@@ -356,7 +342,7 @@ impl SaveFileImpl {
                 }
 
                 for (&id, prov, include) in provs {
-                    let offset = province_id_to_color_index[usize::from(id.as_u16())] as usize * 4;
+                    let offset = color_index[usize::from(id.as_u16())] as usize * 4;
                     let primary_color = &mut primary[offset..offset + 4];
                     let secondary_color = &mut secondary[offset..offset + 4];
 
@@ -392,7 +378,7 @@ impl SaveFileImpl {
 
             MapPayloadKind::Religion => {
                 for (&id, prov, include) in provs {
-                    let offset = province_id_to_color_index[usize::from(id.as_u16())] as usize * 4;
+                    let offset = color_index[usize::from(id.as_u16())] as usize * 4;
                     let primary_color = &mut primary[offset..offset + 4];
                     let secondary_color = &mut secondary[offset..offset + 4];
 
@@ -448,7 +434,7 @@ impl SaveFileImpl {
                 let max_dev = max_dev.clamp(10.0, 50.0);
 
                 for (&id, prov, include) in provs {
-                    let offset = province_id_to_color_index[usize::from(id.as_u16())] as usize * 4;
+                    let offset = color_index[usize::from(id.as_u16())] as usize * 4;
                     let primary_color = &mut primary[offset..offset + 4];
                     let secondary_color = &mut secondary[offset..offset + 4];
 
@@ -512,7 +498,7 @@ impl SaveFileImpl {
                 let min_tech = max_tech - 15;
 
                 for (&id, prov, include) in provs {
-                    let offset = province_id_to_color_index[usize::from(id.as_u16())] as usize * 4;
+                    let offset = color_index[usize::from(id.as_u16())] as usize * 4;
                     let primary_color = &mut primary[offset..offset + 4];
                     let secondary_color = &mut secondary[offset..offset + 4];
 
@@ -559,145 +545,5 @@ impl SaveFileImpl {
         }
 
         result
-    }
-
-    fn province_nation_color<F: Fn(&Province) -> Option<&CountryTag>>(
-        &self,
-        only_players: bool,
-        incl_subjects: bool,
-        paint_subject_in_overlord_hue: bool,
-        f: F,
-    ) -> Vec<u8> {
-        let mut desired_countries: HashSet<CountryTag> = HashSet::new();
-        let mut country_colors: HashMap<&CountryTag, [u8; 3]> = HashMap::new();
-        let player_countries = self.all_players();
-
-        for (tag, country) in &self.query.save().game.countries {
-            let c = &country.colors.map_color;
-            country_colors
-                .entry(tag)
-                .or_insert_with(|| [c[0], c[1], c[2]]);
-
-            if incl_subjects {
-                for x in &country.subjects {
-                    let Some(country) = self.query.country(x) else {
-                        continue;
-                    };
-                    let c = &country.colors.map_color;
-                    country_colors.insert(x, [c[0], c[1], c[2]]);
-                }
-            }
-        }
-
-        if !only_players {
-            desired_countries.extend(self.query.countries().map(|x| x.tag));
-        } else {
-            desired_countries.extend(player_countries.iter());
-            if incl_subjects {
-                let countries = player_countries
-                    .iter()
-                    .filter_map(|tag| self.query.country(tag))
-                    .flat_map(|x| x.subjects.iter());
-                desired_countries.extend(countries);
-            }
-        }
-
-        if paint_subject_in_overlord_hue {
-            let mut lighten_subjects = HashMap::new();
-            for tag in &desired_countries {
-                if let Some(color) = country_colors.get(tag) {
-                    let Some(country) = self.query.country(tag) else {
-                        continue;
-                    };
-
-                    for sub in &country.subjects {
-                        let data = [
-                            color[0].saturating_add((255.0 * 0.1) as u8),
-                            color[1].saturating_add((255.0 * 0.1) as u8),
-                            color[2].saturating_add((255.0 * 0.1) as u8),
-                        ];
-                        lighten_subjects.insert(sub, data);
-                    }
-                }
-            }
-            country_colors.extend(lighten_subjects.drain());
-        }
-
-        let highest_province_id = self
-            .query
-            .save()
-            .game
-            .provinces
-            .keys()
-            .map(|x| x.as_u16())
-            .max()
-            .unwrap_or(0);
-
-        let mut result = vec![0u8; (usize::from(highest_province_id) + 1) * 3];
-        for (id, prov) in &self.query.save().game.provinces {
-            let offset = usize::from(id.as_u16()) * 3;
-            if let Some(owner) = prov.owner.as_ref() {
-                let mut color = [106, 108, 128];
-                if desired_countries.contains(owner)
-                    && let Some(x) = f(prov)
-                    && let Some(data) = country_colors.get(x)
-                {
-                    color.copy_from_slice(data);
-                }
-                result[offset..offset + 3].copy_from_slice(&color[..]);
-            } else {
-                let terrain = self
-                    .game
-                    .get_province(id)
-                    .map_or(schemas::eu4::Terrain::Wasteland, |x| x.terrain);
-                match terrain {
-                    schemas::eu4::Terrain::Ocean | schemas::eu4::Terrain::Lake => {
-                        result[offset] = 138;
-                        result[offset + 1] = 180;
-                        result[offset + 2] = 248;
-                    }
-                    schemas::eu4::Terrain::Wasteland => {
-                        result[offset] = 51;
-                        result[offset + 1] = 51;
-                        result[offset + 2] = 51;
-                    }
-                    _ => {
-                        result[offset] = 106;
-                        result[offset + 1] = 108;
-                        result[offset + 2] = 128;
-                    }
-                }
-            }
-        }
-
-        result
-    }
-
-    pub fn province_nation_owner_color(
-        &self,
-        only_players: bool,
-        incl_subjects: bool,
-        paint_subject_in_overlord_hue: bool,
-    ) -> Vec<u8> {
-        self.province_nation_color(
-            only_players,
-            incl_subjects,
-            paint_subject_in_overlord_hue,
-            |x| x.owner.as_ref(),
-        )
-    }
-
-    pub fn province_nation_controller_color(
-        &self,
-        only_players: bool,
-        incl_subjects: bool,
-        paint_subject_in_overlord_hue: bool,
-    ) -> Vec<u8> {
-        self.province_nation_color(
-            only_players,
-            incl_subjects,
-            paint_subject_in_overlord_hue,
-            |x| x.controller.as_ref(),
-        )
     }
 }

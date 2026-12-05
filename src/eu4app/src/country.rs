@@ -10,7 +10,7 @@ use crate::{
         RebelReligion, RulerRegency, RunningMonarch, WarBattles, WarEnd, WarOverview,
         WarParticipant, WarStart,
     },
-    workspace::{SaveFileImpl, hex_color},
+    workspace::{Eu4Workspace, hex_color},
 };
 use eu4game::{ProvinceExt, SaveGameQuery};
 use eu4save::{
@@ -20,8 +20,8 @@ use eu4save::{
 };
 use std::collections::{HashMap, HashSet};
 
-impl SaveFileImpl {
-    pub fn get_country_details(&self, save_country: SaveCountry) -> CountryDetails {
+impl Eu4Workspace<'_> {
+    pub fn country_details(&self, save_country: SaveCountry<'_>) -> CountryDetails {
         let country_tag = save_country.tag;
         let country = save_country.country;
         let ruler = country
@@ -551,7 +551,8 @@ impl SaveFileImpl {
         }
     }
 
-    pub fn get_country_rulers(&self, country: &Country) -> Vec<RunningMonarch> {
+    pub fn country_rulers(&self, save_country: SaveCountry<'_>) -> Vec<RunningMonarch> {
+        let country = save_country.country;
         let monarch_ids = country
             .previous_monarchs
             .iter()
@@ -720,7 +721,8 @@ impl SaveFileImpl {
         result
     }
 
-    pub fn get_country_advisors(&self, country: &Country) -> CountryAdvisors {
+    pub fn country_advisors(&self, save_country: SaveCountry<'_>) -> CountryAdvisors {
+        let country = save_country.country;
         let radical_reforms = country
             .flags
             .iter()
@@ -754,7 +756,7 @@ impl SaveFileImpl {
         }
     }
 
-    pub fn get_country_province_religion(&self, tag: CountryTag) -> CountryReligions {
+    pub fn country_religions(&self, tag: CountryTag) -> CountryReligions {
         let state_religion = self
             .query
             .country(&tag)
@@ -882,7 +884,7 @@ impl SaveFileImpl {
         }
     }
 
-    pub fn get_country_province_culture(&self, tag: CountryTag) -> Vec<CountryCulture> {
+    pub fn country_cultures(&self, tag: CountryTag) -> Vec<CountryCulture> {
         let mut culture_to_group = HashMap::new();
         for culture_group in self.game.culture_groups() {
             for culture in culture_group.list {
@@ -1033,7 +1035,8 @@ impl SaveFileImpl {
         result
     }
 
-    pub fn get_country_leaders(&self, country: &Country) -> Vec<CountryLeader> {
+    pub fn country_leaders(&self, save_country: SaveCountry<'_>) -> Vec<CountryLeader> {
+        let country = save_country.country;
         struct CountryLeaderRaw<'a> {
             leader: &'a Leader,
             monarch: Option<MonarchStats>,
@@ -1110,8 +1113,8 @@ impl SaveFileImpl {
         result
     }
 
-    pub fn get_country_states(&self, save_country: &SaveCountry<'_>) -> Vec<CountryStateDetails> {
-        let SaveCountry { tag, country, .. } = *save_country;
+    pub fn country_states(&self, save_country: SaveCountry<'_>) -> Vec<CountryStateDetails> {
+        let SaveCountry { tag, country, .. } = save_country;
         let state_lookup = self.game.province_area_lookup();
 
         let owned_provinces = self
@@ -1309,8 +1312,9 @@ impl SaveFileImpl {
         result
     }
 
-    pub fn get_country_estates<'a>(&'a self, country: &'a Country) -> Vec<Estate<'a>> {
-        let estates: Vec<_> = country
+    pub fn country_estates<'a>(&'a self, save_country: SaveCountry<'a>) -> Vec<Estate<'a>> {
+        let estates: Vec<_> = save_country
+            .country
             .estates
             .iter()
             .map(|x| {
@@ -1359,8 +1363,8 @@ impl SaveFileImpl {
         estates
     }
 
-    pub fn country_history(&self, tag: CountryTag) -> Option<CountryHistory> {
-        let country = self.query.country(&tag)?;
+    pub fn country_history(&self, save_country: SaveCountry<'_>) -> Option<CountryHistory> {
+        let SaveCountry { tag, country, .. } = save_country;
         let game = &self.query.save().game;
         let mut events = Vec::new();
 
@@ -1465,7 +1469,7 @@ impl SaveFileImpl {
             }
         }
 
-        let advisors = self.get_country_advisors(country);
+        let advisors = self.country_advisors(save_country);
         let great_advisors = advisors.great_advisors.into_iter().filter_map(|x| {
             x.trigger_date.map(|date| CountryHistoryEvent {
                 date,
@@ -2054,8 +2058,8 @@ impl SaveFileImpl {
         }
     }
 
-    pub fn country_mana(&self, save_country: &SaveCountry<'_>) -> CountryMana {
-        let SaveCountry { tag, country, .. } = *save_country;
+    pub fn country_mana(&self, save_country: SaveCountry<'_>) -> CountryMana {
+        let SaveCountry { tag, country, .. } = save_country;
 
         let (generals, conquistadors, admirals, explorers) = country
             .history

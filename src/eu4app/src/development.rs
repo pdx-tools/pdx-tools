@@ -8,8 +8,8 @@ use crate::{
         RegionDevelopment, RegionDevelopmentValue, RootTree, SuperRegionDevelopment,
         SuperRegionDevelopmentValue, TradeCompanyInvestments,
     },
-    tag_filter::{TagFilterPayload, TagFilterPayloadRaw},
-    workspace::{SaveFileImpl, country_hex_color},
+    tag_filter::TagFilter,
+    workspace::{Eu4Workspace, country_hex_color},
 };
 use eu4game::SaveGameQuery;
 use eu4save::{
@@ -18,7 +18,7 @@ use eu4save::{
 };
 use std::collections::{HashMap, HashSet};
 
-impl SaveFileImpl {
+impl Eu4Workspace<'_> {
     pub(crate) fn dev_efficiencies<'a>(
         &self,
         countries: impl Iterator<Item = (CountryTag, &'a Country)>,
@@ -139,9 +139,8 @@ impl SaveFileImpl {
         result
     }
 
-    pub fn get_dev_efficiency(&self, payload: TagFilterPayloadRaw) -> Vec<CountryDevEffiency> {
-        let filter = TagFilterPayload::from(payload);
-        let tags = self.matching_tags(&filter);
+    pub fn dev_efficiency(&self, filter: &TagFilter) -> Vec<CountryDevEffiency> {
+        let tags = self.matching_tags(filter);
         let countries = self
             .query
             .save()
@@ -154,12 +153,8 @@ impl SaveFileImpl {
         self.dev_efficiencies(countries)
     }
 
-    pub fn get_province_development_density(
-        &self,
-        payload: TagFilterPayloadRaw,
-    ) -> ProvinceDevDensity {
-        let filter = TagFilterPayload::from(payload);
-        let matching_tags = self.matching_tags(&filter);
+    pub fn development_density(&self, filter: &TagFilter) -> ProvinceDevDensity {
+        let matching_tags = self.matching_tags(filter);
 
         let mut values = Vec::new();
         let mut min_dev = f32::MAX;
@@ -247,9 +242,8 @@ impl SaveFileImpl {
         }
     }
 
-    pub fn get_countries_mana(&self, payload: TagFilterPayloadRaw) -> Vec<CountryManaExpenditure> {
-        let filter = TagFilterPayload::from(payload);
-        let tags = self.matching_tags(&filter);
+    pub fn countries_mana(&self, filter: &TagFilter) -> Vec<CountryManaExpenditure> {
+        let tags = self.matching_tags(filter);
         let save_game_query = SaveGameQuery::new(&self.query, &self.game);
 
         self.query
@@ -270,9 +264,8 @@ impl SaveFileImpl {
             .collect()
     }
 
-    pub fn geographical_development(&self, payload: TagFilterPayloadRaw) -> RootTree {
-        let payload = TagFilterPayload::from(payload);
-        let filter = self.matching_tags(&payload);
+    pub fn geographical_development(&self, filter: &TagFilter) -> RootTree {
+        let tags = self.matching_tags(filter);
 
         let prov_area = self.game.province_area_lookup();
 
@@ -322,7 +315,7 @@ impl SaveFileImpl {
                     let prov = self.query.save().game.provinces.get(&id)?;
                     let owner = prov.owner.as_ref()?;
 
-                    if !filter.contains(owner) {
+                    if !tags.contains(owner) {
                         return None;
                     }
 
@@ -452,8 +445,8 @@ impl SaveFileImpl {
         }
     }
 
-    pub fn get_provinces(&self, payload: TagFilterPayloadRaw) -> Vec<ProvinceItem> {
-        let tags = self.matching_tags(&TagFilterPayload::from(payload));
+    pub fn provinces(&self, filter: &TagFilter) -> Vec<ProvinceItem> {
+        let tags = self.matching_tags(filter);
         let prov_region = self.game.province_region_lookup();
         self.query
             .save()
@@ -493,8 +486,7 @@ impl SaveFileImpl {
             .collect()
     }
 
-    pub fn get_province_details(&self, province_id: u16) -> Option<ProvinceDetails> {
-        let id = ProvinceId::from(i32::from(province_id));
+    pub fn province_details(&self, id: ProvinceId) -> Option<ProvinceDetails> {
         let can_select = self
             .game
             .get_province(&id)
@@ -697,11 +689,8 @@ impl SaveFileImpl {
         })
     }
 
-    pub fn owned_development_states(
-        &self,
-        payload: TagFilterPayloadRaw,
-    ) -> Vec<OwnedDevelopmentStates> {
-        let filter = self.filter_stored_tags(payload, 12);
+    pub fn owned_development_states(&self, filter: &TagFilter) -> Vec<OwnedDevelopmentStates> {
+        let tags = self.filter_stored_tags(filter, 12);
         let mut devs: HashMap<CountryTag, CountryDevelopment> = HashMap::new();
         let prov_area = self.game.province_area_lookup();
         let provs = self
@@ -711,7 +700,7 @@ impl SaveFileImpl {
             .provinces
             .iter()
             .filter_map(|(id, prov)| prov.owner.as_ref().map(|owner| (id, owner, prov)))
-            .filter(|(_id, owner, _)| filter.contains(owner));
+            .filter(|(_id, owner, _)| tags.contains(owner));
 
         let states: HashSet<_> = self
             .query
@@ -725,7 +714,7 @@ impl SaveFileImpl {
                     .iter()
                     .map(move |x| (area.as_str(), &x.country))
             })
-            .filter(|(_area, owner)| filter.contains(owner))
+            .filter(|(_area, owner)| tags.contains(owner))
             .collect();
 
         for (id, owner, prov) in provs {
@@ -773,9 +762,8 @@ impl SaveFileImpl {
         results
     }
 
-    pub fn get_nation_idea_groups(&self, payload: TagFilterPayloadRaw) -> Vec<IdeaGroup> {
-        let payload = TagFilterPayload::from(payload);
-        let tags = self.matching_tags(&payload);
+    pub fn idea_groups(&self, filter: &TagFilter) -> Vec<IdeaGroup> {
+        let tags = self.matching_tags(filter);
         self.query
             .save()
             .game

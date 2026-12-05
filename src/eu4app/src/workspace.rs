@@ -11,37 +11,69 @@ use eu4game::{
 };
 use eu4save::{
     CountryTag, Encoding, Eu4Date, PdsDate, TagResolver, eu4_start_date,
-    models::Country,
-    query::{NationEventKind, NationEvents, Query},
+    models::{Country, Eu4Save, Meta},
+    query::{NationEventKind, NationEvents, ProvinceOwners, Query, ReligionLookup},
 };
 use pdx_tokens::FlatResolver;
 use std::collections::{HashMap, HashSet};
 
 #[derive(Debug)]
-pub struct SaveFileImpl {
-    pub query: Query,
-
-    // We need this field so that our referenced data isn't reclaimed
-    pub _game_data: Vec<u8>,
-    pub game: Game<'static>,
-    pub encoding: Encoding,
-    pub nation_events: Vec<NationEvents>,
-    pub tag_resolver: TagResolver,
-    pub war_participants: Vec<eu4save::query::ResolvedWarParticipants>,
-    pub player_histories: Vec<eu4save::query::PlayerHistory>,
-    pub province_owners: eu4save::query::ProvinceOwners,
-    pub religion_lookup: eu4save::query::ReligionLookup,
-    pub province_id_to_color_index: Vec<u16>,
+pub struct Eu4Workspace<'g> {
+    pub(crate) query: Query,
+    pub(crate) game: Game<'g>,
+    pub(crate) encoding: Encoding,
+    pub(crate) color_index: Vec<u16>,
+    pub(crate) province_owners: ProvinceOwners,
+    pub(crate) nation_events: Vec<NationEvents>,
+    pub(crate) player_histories: Vec<eu4save::query::PlayerHistory>,
+    pub(crate) tag_resolver: TagResolver,
+    pub(crate) religion_lookup: ReligionLookup,
 }
 
-impl SaveFileImpl {
+#[cfg(feature = "embedded")]
+impl Eu4Workspace<'static> {
+    pub fn embedded(save: Eu4Save, encoding: Encoding) -> Self {
+        let version = &save.meta.savegame_version;
+        let game = Game::new(version);
+        let color_index = eu4game_data::screenshot_assets(version.second)
+            .color_index
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&x| u16::from_le_bytes(x))
+            .collect();
+        Self::new(save, encoding, game, color_index)
+    }
+}
+
+impl<'g> Eu4Workspace<'g> {
+    pub fn new(save: Eu4Save, encoding: Encoding, game: Game<'g>, color_index: Vec<u16>) -> Self {
+        let query = Query::from_save(save);
+        let province_owners = query.province_owners();
+        let nation_events = query.nation_events(&province_owners);
+        let player_histories = query.player_histories(&nation_events);
+        let tag_resolver = query.tag_resolver(&nation_events);
+        let religion_lookup = query.religion_lookup();
+        Self {
+            query,
+            game,
+            encoding,
+            color_index,
+            province_owners,
+            nation_events,
+            player_histories,
+            tag_resolver,
+            religion_lookup,
+        }
+    }
+
     pub fn reparse(
         &mut self,
         frequency: FileObservationFrequency,
-        save_data: Vec<u8>,
+        data: &[u8],
         tokens: &FlatResolver,
     ) -> Result<Reparse, Eu4GameError> {
-        let meta = eu4game::shared::parse_meta(&save_data, tokens)?;
+        let meta = eu4game::shared::parse_meta(data, tokens)?;
 
         let prev_date = self.query.save().meta.date;
 
@@ -59,23 +91,29 @@ impl SaveFileImpl {
             _ => {}
         }
 
-        let save = Eu4Parser::new().parse_with(&save_data, tokens)?.save;
-        self.query = Query::from_save(save);
-        self.province_owners = self.query.province_owners();
-        self.nation_events = self.query.nation_events(&self.province_owners);
-        self.player_histories = self.query.player_histories(&self.nation_events);
-        self.tag_resolver = self.query.tag_resolver(&self.nation_events);
-        self.war_participants = self.query.resolved_war_participants(&self.tag_resolver);
-        self.religion_lookup = self.query.religion_lookup();
-
+        let parsed = Eu4Parser::new().parse_with(data, tokens)?;
+        let color_index = std::mem::take(&mut self.color_index);
+        *self = Self::new(parsed.save, parsed.encoding, self.game, color_index);
         Ok(Reparse::Updated)
     }
 
-    pub fn get_meta_raw(&self) -> &'_ eu4save::models::Meta {
+    pub fn query(&self) -> &Query {
+        &self.query
+    }
+
+    pub fn game(&self) -> &Game<'g> {
+        &self.game
+    }
+
+    pub fn encoding(&self) -> Encoding {
+        self.encoding
+    }
+
+    pub fn meta(&self) -> &Meta {
         &self.query.save().meta
     }
 
-    pub fn savefile_warnings(&self) -> Vec<String> {
+    pub fn warnings(&self) -> Vec<String> {
         let mut warnings = Vec::new();
         if self.query.save().game.provinces.len() != self.game.total_provinces() {
             warnings.push(String::from("Vanilla province data not detected so the map may not be representative of the save."))
@@ -84,7 +122,7 @@ impl SaveFileImpl {
         warnings
     }
 
-    pub fn get_achievements(&self) -> AchievementsScore {
+    pub fn achievements(&self) -> AchievementsScore {
         let achieves = AchievementHunter::create(
             self.encoding,
             &self.query,
@@ -131,7 +169,7 @@ impl SaveFileImpl {
         }
     }
 
-    pub fn get_countries(&self) -> Vec<CountryInfo> {
+    pub fn countries(&self) -> Vec<CountryInfo> {
         let mut results: Vec<_> = self
             .query
             .countries()
@@ -159,7 +197,7 @@ impl SaveFileImpl {
         results
     }
 
-    pub fn get_players(&self) -> HashMap<&str, &str> {
+    pub fn players(&self) -> HashMap<&str, &str> {
         self.query
             .save()
             .game
@@ -171,11 +209,10 @@ impl SaveFileImpl {
             .collect()
     }
 
-    pub fn get_player_histories(&self) -> Vec<PlayerHistory> {
+    pub fn player_histories(&self) -> Vec<PlayerHistory> {
         let save_game_query = SaveGameQuery::new(&self.query, &self.game);
         let mut data = self
-            .query
-            .player_histories(&self.nation_events)
+            .player_histories
             .iter()
             .map(|x| PlayerHistory {
                 name: save_game_query.localize_country(&x.history.latest),
@@ -226,7 +263,7 @@ impl SaveFileImpl {
         data
     }
 
-    pub fn get_lucky_countries(&self) -> Vec<LocalizedTag> {
+    pub fn lucky_countries(&self) -> Vec<LocalizedTag> {
         let mut v: Vec<_> = self
             .query
             .save()
@@ -240,7 +277,7 @@ impl SaveFileImpl {
         v
     }
 
-    pub fn get_great_powers(&self) -> Vec<GreatPower> {
+    pub fn great_powers(&self) -> Vec<GreatPower> {
         let mut great_powers = self
             .query
             .countries()
@@ -255,7 +292,7 @@ impl SaveFileImpl {
         great_powers
     }
 
-    pub fn get_alive_countries(&self) -> Vec<CountryTag> {
+    pub fn alive_countries(&self) -> Vec<CountryTag> {
         self.query
             .save()
             .game
@@ -267,17 +304,12 @@ impl SaveFileImpl {
             .collect()
     }
 
-    pub fn get_starting_country(&self) -> Option<CountryTag> {
+    pub fn starting_country(&self) -> Option<CountryTag> {
         self.query.starting_country(&self.player_histories)
     }
 
-    pub fn localize_country(&self, tag: String) -> String {
-        if let Ok(tag) = tag.parse::<CountryTag>() {
-            let save_game_query = SaveGameQuery::new(&self.query, &self.game);
-            save_game_query.localize_country(&tag)
-        } else {
-            panic!("Country tags should only be strings");
-        }
+    pub fn localize_country(&self, tag: CountryTag) -> String {
+        SaveGameQuery::new(&self.query, &self.game).localize_country(&tag)
     }
 
     pub(crate) fn localize_tag(&self, tag: CountryTag) -> LocalizedTag {
@@ -286,11 +318,11 @@ impl SaveFileImpl {
         LocalizedTag { tag, name }
     }
 
-    pub fn get_start_date(&self) -> String {
-        self.query.save().game.start_date.iso_8601().to_string()
+    pub fn start_date(&self) -> Eu4Date {
+        self.query.save().game.start_date
     }
 
-    pub fn get_total_days(&self) -> i32 {
+    pub fn total_days(&self) -> i32 {
         self.query
             .save()
             .game
@@ -298,26 +330,13 @@ impl SaveFileImpl {
             .days_until(&self.query.save().meta.date)
     }
 
-    pub fn days_to_date(&self, days: f64) -> String {
-        let days = days.trunc() as i32;
-        self.query
-            .save()
-            .game
-            .start_date
-            .add_days(days)
-            .iso_8601()
-            .to_string()
+    pub fn date_at(&self, days: i32) -> Eu4Date {
+        self.query.save().game.start_date.add_days(days)
     }
 
-    pub fn date_to_days(&self, date: &str) -> Option<i32> {
-        let date = Eu4Date::parse(date.replace('-', ".")).ok()?;
-        let days = self.query.save().game.start_date.days_until(&date);
-        if days < 0 { None } else { Some(days) }
-    }
-
-    pub fn save_info(&self) -> SaveInfo {
+    pub fn info(&self) -> SaveInfo {
         SaveInfo {
-            mode: self.save_mode(),
+            mode: self.mode(),
             encoding: self.encoding,
             gameplay_options: self.query.save().game.gameplay_settings.options.clone(),
             dlc: self.query.save().meta.dlc_enabled.clone(),
@@ -340,7 +359,7 @@ impl SaveFileImpl {
             .collect()
     }
 
-    fn save_mode(&self) -> SaveMode {
+    pub fn mode(&self) -> SaveMode {
         if eu4game::shared::is_multiplayer(&self.query) {
             return SaveMode::Multiplayer;
         }
@@ -377,12 +396,12 @@ impl SaveFileImpl {
             .collect()
     }
 
-    pub fn monitoring_data(&self) -> Monitor {
+    pub fn monitor(&self) -> Monitor {
         let players: HashSet<_> = self.all_players().drain(..).collect();
         let country_data = players
             .iter()
             .filter_map(|x| self.query.save_country(x))
-            .map(|c| self.get_country_details(c))
+            .map(|c| self.country_details(c))
             .collect();
 
         Monitor {

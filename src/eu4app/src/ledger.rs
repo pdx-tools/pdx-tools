@@ -2,14 +2,14 @@ use crate::{
     models::{
         LocalizedCountryExpense, LocalizedCountryIncome, LocalizedLedger, OptionalLedgerPoint,
     },
-    tag_filter::{TagFilterPayload, TagFilterPayloadRaw},
-    workspace::SaveFileImpl,
+    tag_filter::TagFilter,
+    workspace::Eu4Workspace,
 };
 use eu4game::SaveGameQuery;
 use eu4save::{CountryTag, query::LedgerPoint};
 use std::collections::{HashMap, HashSet};
 
-impl SaveFileImpl {
+impl Eu4Workspace<'_> {
     fn localize_ledger_points(&self, iter: impl Iterator<Item = LedgerPoint>) -> LocalizedLedger {
         let mut points: Vec<_> = iter
             .map(|x| OptionalLedgerPoint {
@@ -67,8 +67,8 @@ impl SaveFileImpl {
         }
     }
 
-    pub fn get_annual_income_ledger(&self, payload: TagFilterPayloadRaw) -> LocalizedLedger {
-        let tags = self.filter_stored_tags(payload, 30);
+    pub fn income_ledger(&self, filter: &TagFilter) -> LocalizedLedger {
+        let tags = self.filter_stored_tags(filter, 30);
         let ledger = tags
             .into_iter()
             .filter_map(|x| self.nation_events.iter().find(|events| events.stored == x))
@@ -77,8 +77,8 @@ impl SaveFileImpl {
         self.localize_ledger_points(ledger)
     }
 
-    pub fn get_annual_nation_size_ledger(&self, payload: TagFilterPayloadRaw) -> LocalizedLedger {
-        let tags = self.filter_stored_tags(payload, 30);
+    pub fn nation_size_ledger(&self, filter: &TagFilter) -> LocalizedLedger {
+        let tags = self.filter_stored_tags(filter, 30);
         let ledger = tags
             .into_iter()
             .filter_map(|x| self.nation_events.iter().find(|events| events.stored == x))
@@ -87,8 +87,8 @@ impl SaveFileImpl {
         self.localize_ledger_points(ledger)
     }
 
-    pub fn get_annual_score_ledger(&self, payload: TagFilterPayloadRaw) -> LocalizedLedger {
-        let tags = self.filter_stored_tags(payload, 30);
+    pub fn score_ledger(&self, filter: &TagFilter) -> LocalizedLedger {
+        let tags = self.filter_stored_tags(filter, 30);
         let ledger = tags
             .into_iter()
             .filter_map(|x| self.nation_events.iter().find(|events| events.stored == x))
@@ -97,8 +97,8 @@ impl SaveFileImpl {
         self.localize_ledger_points(ledger)
     }
 
-    pub fn get_annual_inflation_ledger(&self, payload: TagFilterPayloadRaw) -> LocalizedLedger {
-        let tags = self.filter_stored_tags(payload, 30);
+    pub fn inflation_ledger(&self, filter: &TagFilter) -> LocalizedLedger {
+        let tags = self.filter_stored_tags(filter, 30);
         let ledger = tags
             .into_iter()
             .filter_map(|x| self.nation_events.iter().find(|events| events.stored == x))
@@ -107,17 +107,16 @@ impl SaveFileImpl {
         self.localize_ledger_points(ledger)
     }
 
-    pub fn get_countries_income(
+    pub fn countries_income(
         &self,
-        payload: TagFilterPayloadRaw,
+        filter: &TagFilter,
     ) -> HashMap<CountryTag, LocalizedCountryIncome> {
-        let payload = TagFilterPayload::from(payload);
-        let filter = self.matching_tags(&payload);
+        let tags = self.matching_tags(filter);
         let save_game_query = SaveGameQuery::new(&self.query, &self.game);
 
         self.query
             .countries()
-            .filter(|x| filter.contains(&x.tag))
+            .filter(|x| tags.contains(&x.tag))
             .map(|x| {
                 (
                     x.tag,
@@ -130,16 +129,15 @@ impl SaveFileImpl {
             .collect()
     }
 
-    pub fn get_countries_expenses(
+    pub fn countries_expenses(
         &self,
-        payload: TagFilterPayloadRaw,
+        filter: &TagFilter,
     ) -> HashMap<CountryTag, LocalizedCountryExpense> {
-        let payload = TagFilterPayload::from(payload);
-        let filter = self.matching_tags(&payload);
+        let tags = self.matching_tags(filter);
         let save_game_query = SaveGameQuery::new(&self.query, &self.game);
         self.query
             .countries()
-            .filter(|x| filter.contains(&x.tag))
+            .filter(|x| tags.contains(&x.tag))
             .map(|x| {
                 (
                     x.tag,
@@ -152,16 +150,15 @@ impl SaveFileImpl {
             .collect()
     }
 
-    pub fn get_countries_total_expenses(
+    pub fn countries_total_expenses(
         &self,
-        payload: TagFilterPayloadRaw,
+        filter: &TagFilter,
     ) -> HashMap<CountryTag, LocalizedCountryExpense> {
-        let payload = TagFilterPayload::from(payload);
-        let filter = self.matching_tags(&payload);
+        let tags = self.matching_tags(filter);
         let save_game_query = SaveGameQuery::new(&self.query, &self.game);
         self.query
             .countries()
-            .filter(|x| filter.contains(&x.tag))
+            .filter(|x| tags.contains(&x.tag))
             .map(|x| {
                 (
                     x.tag,

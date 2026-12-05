@@ -3,14 +3,14 @@ use crate::{
         CountryArmedForces, CountryHealth, HealthData, HealthDatum, HealthDatumOptional,
         HealthTechnology, LeaderDatum,
     },
-    tag_filter::TagFilterPayloadRaw,
-    workspace::SaveFileImpl,
+    tag_filter::TagFilter,
+    workspace::Eu4Workspace,
 };
 use eu4game::SaveGameQuery;
 use eu4save::{CountryTag, models::CountryTechnology};
 
-impl SaveFileImpl {
-    pub fn get_health(&self, payload: TagFilterPayloadRaw) -> HealthData {
+impl Eu4Workspace<'_> {
+    pub fn health(&self, filter: &TagFilter) -> HealthData {
         struct CountryHealthDatum {
             tag: CountryTag,
             name: String,
@@ -52,7 +52,7 @@ impl SaveFileImpl {
         }
 
         let sgq = SaveGameQuery::new(&self.query, &self.game);
-        let tags = self.filter_stored_tags(payload, 30);
+        let tags = self.filter_stored_tags(filter, 30);
         let countries: Vec<_> = self
             .query
             .save()
