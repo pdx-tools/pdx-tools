@@ -42,7 +42,6 @@ import type { Eu4SaveInput } from "./useLoadEu4";
 export const emptyEu4CountryFilter: CountryMatcher = {
   players: "none",
   ai: "none",
-  subcontinents: [],
   include: [],
   exclude: [],
   includeSubjects: false,

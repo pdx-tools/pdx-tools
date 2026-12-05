@@ -11,7 +11,7 @@ use eu4game::{
 };
 use eu4save::{
     CountryTag, Encoding, Eu4Date, PdsDate, TagResolver, eu4_start_date,
-    models::{Country, Eu4Save},
+    models::{Country, Eu4Save, Meta},
     query::{NationEventKind, NationEvents, ProvinceOwners, Query, ReligionLookup},
 };
 use pdx_tokens::FlatResolver;
@@ -109,11 +109,11 @@ impl<'g> Eu4Workspace<'g> {
         self.encoding
     }
 
-    pub fn get_meta_raw(&self) -> &'_ eu4save::models::Meta {
+    pub fn meta(&self) -> &Meta {
         &self.query.save().meta
     }
 
-    pub fn savefile_warnings(&self) -> Vec<String> {
+    pub fn warnings(&self) -> Vec<String> {
         let mut warnings = Vec::new();
         if self.query.save().game.provinces.len() != self.game.total_provinces() {
             warnings.push(String::from("Vanilla province data not detected so the map may not be representative of the save."))
@@ -122,7 +122,7 @@ impl<'g> Eu4Workspace<'g> {
         warnings
     }
 
-    pub fn get_achievements(&self) -> AchievementsScore {
+    pub fn achievements(&self) -> AchievementsScore {
         let achieves = AchievementHunter::create(
             self.encoding,
             &self.query,
@@ -169,7 +169,7 @@ impl<'g> Eu4Workspace<'g> {
         }
     }
 
-    pub fn get_countries(&self) -> Vec<CountryInfo> {
+    pub fn countries(&self) -> Vec<CountryInfo> {
         let mut results: Vec<_> = self
             .query
             .countries()
@@ -197,7 +197,7 @@ impl<'g> Eu4Workspace<'g> {
         results
     }
 
-    pub fn get_players(&self) -> HashMap<&str, &str> {
+    pub fn players(&self) -> HashMap<&str, &str> {
         self.query
             .save()
             .game
@@ -209,11 +209,10 @@ impl<'g> Eu4Workspace<'g> {
             .collect()
     }
 
-    pub fn get_player_histories(&self) -> Vec<PlayerHistory> {
+    pub fn player_histories(&self) -> Vec<PlayerHistory> {
         let save_game_query = SaveGameQuery::new(&self.query, &self.game);
         let mut data = self
-            .query
-            .player_histories(&self.nation_events)
+            .player_histories
             .iter()
             .map(|x| PlayerHistory {
                 name: save_game_query.localize_country(&x.history.latest),
@@ -264,7 +263,7 @@ impl<'g> Eu4Workspace<'g> {
         data
     }
 
-    pub fn get_lucky_countries(&self) -> Vec<LocalizedTag> {
+    pub fn lucky_countries(&self) -> Vec<LocalizedTag> {
         let mut v: Vec<_> = self
             .query
             .save()
@@ -278,7 +277,7 @@ impl<'g> Eu4Workspace<'g> {
         v
     }
 
-    pub fn get_great_powers(&self) -> Vec<GreatPower> {
+    pub fn great_powers(&self) -> Vec<GreatPower> {
         let mut great_powers = self
             .query
             .countries()
@@ -293,7 +292,7 @@ impl<'g> Eu4Workspace<'g> {
         great_powers
     }
 
-    pub fn get_alive_countries(&self) -> Vec<CountryTag> {
+    pub fn alive_countries(&self) -> Vec<CountryTag> {
         self.query
             .save()
             .game
@@ -305,17 +304,12 @@ impl<'g> Eu4Workspace<'g> {
             .collect()
     }
 
-    pub fn get_starting_country(&self) -> Option<CountryTag> {
+    pub fn starting_country(&self) -> Option<CountryTag> {
         self.query.starting_country(&self.player_histories)
     }
 
-    pub fn localize_country(&self, tag: String) -> String {
-        if let Ok(tag) = tag.parse::<CountryTag>() {
-            let save_game_query = SaveGameQuery::new(&self.query, &self.game);
-            save_game_query.localize_country(&tag)
-        } else {
-            panic!("Country tags should only be strings");
-        }
+    pub fn localize_country(&self, tag: CountryTag) -> String {
+        SaveGameQuery::new(&self.query, &self.game).localize_country(&tag)
     }
 
     pub(crate) fn localize_tag(&self, tag: CountryTag) -> LocalizedTag {
@@ -324,11 +318,11 @@ impl<'g> Eu4Workspace<'g> {
         LocalizedTag { tag, name }
     }
 
-    pub fn get_start_date(&self) -> String {
-        self.query.save().game.start_date.iso_8601().to_string()
+    pub fn start_date(&self) -> Eu4Date {
+        self.query.save().game.start_date
     }
 
-    pub fn get_total_days(&self) -> i32 {
+    pub fn total_days(&self) -> i32 {
         self.query
             .save()
             .game
@@ -336,15 +330,8 @@ impl<'g> Eu4Workspace<'g> {
             .days_until(&self.query.save().meta.date)
     }
 
-    pub fn days_to_date(&self, days: f64) -> String {
-        let days = days.trunc() as i32;
-        self.query
-            .save()
-            .game
-            .start_date
-            .add_days(days)
-            .iso_8601()
-            .to_string()
+    pub fn date_at(&self, days: i32) -> Eu4Date {
+        self.query.save().game.start_date.add_days(days)
     }
 
     pub fn date_to_days(&self, date: &str) -> Option<i32> {
@@ -353,9 +340,9 @@ impl<'g> Eu4Workspace<'g> {
         if days < 0 { None } else { Some(days) }
     }
 
-    pub fn save_info(&self) -> SaveInfo {
+    pub fn info(&self) -> SaveInfo {
         SaveInfo {
-            mode: self.save_mode(),
+            mode: self.mode(),
             encoding: self.encoding,
             gameplay_options: self.query.save().game.gameplay_settings.options.clone(),
             dlc: self.query.save().meta.dlc_enabled.clone(),
@@ -378,7 +365,7 @@ impl<'g> Eu4Workspace<'g> {
             .collect()
     }
 
-    fn save_mode(&self) -> SaveMode {
+    pub fn mode(&self) -> SaveMode {
         if eu4game::shared::is_multiplayer(&self.query) {
             return SaveMode::Multiplayer;
         }
@@ -415,12 +402,12 @@ impl<'g> Eu4Workspace<'g> {
             .collect()
     }
 
-    pub fn monitoring_data(&self) -> Monitor {
+    pub fn monitor(&self) -> Monitor {
         let players: HashSet<_> = self.all_players().drain(..).collect();
         let country_data = players
             .iter()
             .filter_map(|x| self.query.save_country(x))
-            .map(|c| self.get_country_details(c))
+            .map(|c| self.country_details(c))
             .collect();
 
         Monitor {

@@ -316,14 +316,14 @@ struct ProvinceInstitution<'a> {
 }
 
 impl Eu4Workspace<'_> {
-    pub fn institution_provinces(
+    pub fn country_institutions(
         &self,
-        save_country: &SaveCountry<'_>,
+        save_country: SaveCountry<'_>,
         country_wide_dev_cost_modifier: f64,
         expand_infrastructure_cost: i32,
         overrides: &HashMap<ProvinceId, f64>,
     ) -> CountryInstitution {
-        let SaveCountry { tag, country, .. } = *save_country;
+        let SaveCountry { tag, country, .. } = save_country;
         let state_lookup = self.game.province_area_lookup();
 
         let institutions = &self.query.save().game.institutions;

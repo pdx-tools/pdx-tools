@@ -168,7 +168,7 @@ impl Eu4Workspace<'_> {
         }
     }
 
-    pub fn get_timeline(&self, kind: TimelineKind) -> TimelineData {
+    pub fn timeline(&self, kind: TimelineKind) -> TimelineData {
         let start = self.query.save().game.start_date;
         let end = self.query.save().meta.date;
         let changes = self.timeline_changes(kind);
@@ -966,18 +966,8 @@ impl<'a> TimelineCursor<'a> {
 pub struct TimelapseItem {
     /// Days after the timeline start, after the cursor clamped the request.
     /// The date itself is derived by the caller from the same calendar.
-    days: i32,
-    data: Vec<u8>,
-}
-
-impl TimelapseItem {
-    pub fn days(&self) -> i32 {
-        self.days
-    }
-
-    pub fn data(self) -> Vec<u8> {
-        self.data
-    }
+    pub days: i32,
+    pub data: Vec<u8>,
 }
 
 impl std::fmt::Debug for TimelapseItem {

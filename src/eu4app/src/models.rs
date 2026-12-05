@@ -1,4 +1,4 @@
-use crate::tag_filter::TagFilterPayloadRaw;
+use crate::tag_filter::TagFilter;
 use eu4save::{
     CountryTag, Eu4Date, ProvinceId,
     models::{
@@ -1071,7 +1071,7 @@ pub struct InfluenceModifier {
     pub date: Eu4Date,
 }
 
-#[derive(Debug, Serialize, Deserialize, Clone)]
+#[derive(Debug, Serialize, Deserialize, Clone, Copy)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase")]
 pub enum MapPayloadKind {
@@ -1088,7 +1088,7 @@ pub enum MapPayloadKind {
 #[serde(rename_all = "camelCase")]
 pub struct MapPayload {
     pub kind: MapPayloadKind,
-    pub tag_filter: TagFilterPayloadRaw,
+    pub tag_filter: TagFilter,
     pub paint_subject_in_overlord_hue: bool,
     pub date: Option<i32>,
 }
