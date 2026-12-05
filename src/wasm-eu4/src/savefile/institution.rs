@@ -1,6 +1,6 @@
 use super::{CountryInstitution, InstitutionCost, SaveFileImpl};
 use eu4game::ProvinceExt;
-use eu4save::{CountryTag, ProvinceId, models::Province};
+use eu4save::{ProvinceId, models::Province, query::SaveCountry};
 use std::{collections::HashMap, ops};
 use wasm_bindgen::JsValue;
 
@@ -316,15 +316,14 @@ struct ProvinceInstitution<'a> {
 impl SaveFileImpl {
     pub fn institution_provinces(
         &self,
-        tag: &str,
+        save_country: &SaveCountry<'_>,
         country_wide_dev_cost_modifier: f64,
         expand_infrastructure_cost: i32,
         overrides: JsValue,
     ) -> CountryInstitution {
         let overrides: HashMap<ProvinceId, f64> =
             serde_wasm_bindgen::from_value(overrides).unwrap();
-        let tag = tag.parse::<CountryTag>().unwrap();
-        let country = self.query.country(&tag).unwrap();
+        let SaveCountry { tag, country, .. } = *save_country;
         let state_lookup = self.game.province_area_lookup();
 
         let institutions = &self.query.save().game.institutions;
