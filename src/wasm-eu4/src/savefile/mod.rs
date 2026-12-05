@@ -1968,8 +1968,7 @@ impl SaveFileImpl {
             .unwrap_or_else(|| String::from("(? / ? / ? / ?)"))
     }
 
-    pub fn get_country_casualties(&self, tag: &str) -> Vec<SingleCountryWarCasualties> {
-        let tag = tag.parse::<CountryTag>().unwrap();
+    pub fn get_country_casualties(&self, tag: CountryTag) -> Vec<SingleCountryWarCasualties> {
         let previous_wars = self.query.save().game.previous_wars.iter().filter_map(|x| {
             x.participants.iter().find(|p| p.tag == tag).map(|p| {
                 let start = x.history.events.first().map(|(date, _)| *date);

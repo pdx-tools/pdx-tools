@@ -9,9 +9,9 @@ use crate::{
 };
 use eu4game::{game::Game, shared::Eu4Parser};
 use eu4save::{
-    Encoding, Eu4File, FailedResolveStrategy, MeltOptions,
+    CountryTag, Encoding, Eu4File, FailedResolveStrategy, MeltOptions,
     models::{Eu4Save, Meta},
-    query::Query,
+    query::{Query, SaveCountry},
 };
 use models::{CountriesManaExpenditure, CountryDevEfficiencies};
 use savefile::{
@@ -24,6 +24,21 @@ use serde::Serialize;
 use std::{collections::HashMap, io::Cursor};
 use tsify::{Ts, Tsify};
 use wasm_bindgen::prelude::*;
+
+/// A country tag from the UI. A tag that names no country in the save, like
+/// the player of a save without the player's country, is an error rather
+/// than a panic.
+fn parse_tag(tag: &str) -> Result<CountryTag, JsError> {
+    tag.parse()
+        .map_err(|_| JsError::new(&format!("{tag} is not a country tag")))
+}
+
+fn save_country<'a>(save: &'a SaveFileImpl, tag: &str) -> Result<SaveCountry<'a>, JsError> {
+    let tag = parse_tag(tag)?;
+    save.query
+        .save_country(&tag)
+        .ok_or_else(|| JsError::new(&format!("Country {tag} is not in the save")))
+}
 
 fn into_ts<T>(value: T) -> Result<Ts<T>, JsError>
 where
@@ -219,11 +234,11 @@ impl SaveFile {
     }
 
     pub fn get_country(&self, tag: String) -> Result<Ts<CountryDetails>, JsError> {
-        into_ts(self.0.get_country(tag))
+        into_ts(self.0.get_country_details(save_country(&self.0, &tag)?))
     }
 
     pub fn get_country_mana(&self, tag: &str) -> Result<Ts<CountryMana>, JsError> {
-        into_ts(self.0.country_mana(tag))
+        into_ts(self.0.country_mana(&save_country(&self.0, tag)?))
     }
 
     pub fn get_countries_income(
@@ -294,15 +309,22 @@ impl SaveFile {
     }
 
     pub fn get_country_rulers(&self, tag: &str) -> Result<Ts<RunningMonarchs>, JsError> {
-        into_ts(self.0.get_country_rulers(tag).into())
+        into_ts(
+            self.0
+                .get_country_rulers(save_country(&self.0, tag)?.country)
+                .into(),
+        )
     }
 
     pub fn get_country_advisors(&self, tag: &str) -> Result<Ts<CountryAdvisors>, JsError> {
-        into_ts(self.0.get_country_advisors(tag))
+        into_ts(
+            self.0
+                .get_country_advisors(save_country(&self.0, tag)?.country),
+        )
     }
 
     pub fn get_country_history(&self, tag: &str) -> Result<Option<Ts<CountryHistory>>, JsError> {
-        option_into_ts(self.0.country_history(tag))
+        option_into_ts(self.0.country_history(parse_tag(tag)?))
     }
 
     pub fn get_country_institutions(
@@ -313,7 +335,7 @@ impl SaveFile {
         overrides: JsValue,
     ) -> Result<Ts<CountryInstitution>, JsError> {
         into_ts(self.0.institution_provinces(
-            tag,
+            &save_country(&self.0, tag)?,
             country_development_modifier,
             expand_infrastructure_cost,
             overrides,
@@ -324,23 +346,33 @@ impl SaveFile {
         &self,
         tag: &str,
     ) -> Result<Ts<CountryReligions>, JsError> {
-        into_ts(self.0.get_country_province_religion(tag))
+        into_ts(self.0.get_country_province_religion(parse_tag(tag)?))
     }
 
     pub fn get_country_province_culture(&self, tag: &str) -> Result<Ts<CountryCultures>, JsError> {
-        into_ts(self.0.get_country_province_culture(tag).into())
+        into_ts(self.0.get_country_province_culture(parse_tag(tag)?).into())
     }
 
     pub fn get_country_leaders(&self, tag: &str) -> Result<Ts<CountryLeaders>, JsError> {
-        into_ts(self.0.get_country_leaders(tag).into())
+        into_ts(
+            self.0
+                .get_country_leaders(save_country(&self.0, tag)?.country)
+                .into(),
+        )
     }
 
     pub fn get_country_states(&self, tag: &str) -> Result<Ts<CountryStateDetailsList>, JsError> {
-        into_ts(self.0.get_country_states(tag).into())
+        into_ts(
+            self.0
+                .get_country_states(&save_country(&self.0, tag)?)
+                .into(),
+        )
     }
 
     pub fn get_country_estates(&self, tag: &str) -> Result<Ts<Estates>, JsError> {
-        let result = self.0.get_country_estates(tag);
+        let result = self
+            .0
+            .get_country_estates(save_country(&self.0, tag)?.country);
         let trans: Vec<Estate<'static>> = unsafe { std::mem::transmute(result) };
         into_ts(trans.into())
     }
@@ -449,7 +481,7 @@ impl SaveFile {
         &self,
         tag: &str,
     ) -> Result<Ts<SingleCountryWarCasualtiesList>, JsError> {
-        into_ts(self.0.get_country_casualties(tag).into())
+        into_ts(self.0.get_country_casualties(parse_tag(tag)?).into())
     }
 
     pub fn get_war(&self, war_name: String) -> Result<Option<Ts<WarInfo>>, JsError> {

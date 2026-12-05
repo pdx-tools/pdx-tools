@@ -20,17 +20,6 @@ use eu4save::{
 use std::collections::{HashMap, HashSet};
 
 impl SaveFileImpl {
-    pub fn get_country(&self, tag: String) -> CountryDetails {
-        let country_tag = tag
-            .parse::<CountryTag>()
-            .expect("Country tags should only be strings");
-        let save_country = self
-            .query
-            .save_country(&country_tag)
-            .expect("Country to exist");
-        self.get_country_details(save_country)
-    }
-
     pub fn get_country_details(&self, save_country: SaveCountry) -> CountryDetails {
         let country_tag = save_country.tag;
         let country = save_country.country;
@@ -561,10 +550,7 @@ impl SaveFileImpl {
         }
     }
 
-    pub fn get_country_rulers(&self, tag: &str) -> Vec<RunningMonarch> {
-        let tag = tag.parse::<CountryTag>().unwrap();
-        let country = self.query.country(&tag).unwrap();
-
+    pub fn get_country_rulers(&self, country: &Country) -> Vec<RunningMonarch> {
         let monarch_ids = country
             .previous_monarchs
             .iter()
@@ -733,10 +719,7 @@ impl SaveFileImpl {
         result
     }
 
-    pub fn get_country_advisors(&self, tag: &str) -> CountryAdvisors {
-        let tag = tag.parse::<CountryTag>().unwrap();
-        let country = self.query.country(&tag).unwrap();
-
+    pub fn get_country_advisors(&self, country: &Country) -> CountryAdvisors {
         let radical_reforms = country
             .flags
             .iter()
@@ -770,9 +753,7 @@ impl SaveFileImpl {
         }
     }
 
-    pub fn get_country_province_religion(&self, tag: &str) -> CountryReligions {
-        let tag = tag.parse::<CountryTag>().unwrap();
-
+    pub fn get_country_province_religion(&self, tag: CountryTag) -> CountryReligions {
         let state_religion = self
             .query
             .country(&tag)
@@ -900,9 +881,7 @@ impl SaveFileImpl {
         }
     }
 
-    pub fn get_country_province_culture(&self, tag: &str) -> Vec<CountryCulture> {
-        let tag = tag.parse::<CountryTag>().unwrap();
-
+    pub fn get_country_province_culture(&self, tag: CountryTag) -> Vec<CountryCulture> {
         let mut culture_to_group = HashMap::new();
         for culture_group in self.game.culture_groups() {
             for culture in culture_group.list {
@@ -1053,10 +1032,7 @@ impl SaveFileImpl {
         result
     }
 
-    pub fn get_country_leaders(&self, tag: &str) -> Vec<CountryLeader> {
-        let tag = tag.parse::<CountryTag>().unwrap();
-        let country = self.query.country(&tag).unwrap();
-
+    pub fn get_country_leaders(&self, country: &Country) -> Vec<CountryLeader> {
         struct CountryLeaderRaw<'a> {
             leader: &'a Leader,
             monarch: Option<MonarchStats>,
@@ -1133,9 +1109,8 @@ impl SaveFileImpl {
         result
     }
 
-    pub fn get_country_states(&self, tag: &str) -> Vec<CountryStateDetails> {
-        let tag = tag.parse::<CountryTag>().unwrap();
-        let country = self.query.country(&tag).unwrap();
+    pub fn get_country_states(&self, save_country: &SaveCountry<'_>) -> Vec<CountryStateDetails> {
+        let SaveCountry { tag, country, .. } = *save_country;
         let state_lookup = self.game.province_area_lookup();
 
         let owned_provinces = self
@@ -1333,10 +1308,7 @@ impl SaveFileImpl {
         result
     }
 
-    pub fn get_country_estates(&self, tag: &str) -> Vec<Estate<'_>> {
-        let tag = tag.parse::<CountryTag>().unwrap();
-        let country = self.query.country(&tag).unwrap();
-
+    pub fn get_country_estates<'a>(&'a self, country: &'a Country) -> Vec<Estate<'a>> {
         let estates: Vec<_> = country
             .estates
             .iter()
@@ -1386,8 +1358,7 @@ impl SaveFileImpl {
         estates
     }
 
-    pub fn country_history(&self, tag: &str) -> Option<CountryHistory> {
-        let tag = tag.parse::<CountryTag>().ok()?;
+    pub fn country_history(&self, tag: CountryTag) -> Option<CountryHistory> {
         let country = self.query.country(&tag)?;
         let game = &self.query.save().game;
         let mut events = Vec::new();
@@ -1493,7 +1464,7 @@ impl SaveFileImpl {
             }
         }
 
-        let advisors = self.get_country_advisors(tag.as_str());
+        let advisors = self.get_country_advisors(country);
         let great_advisors = advisors.great_advisors.into_iter().filter_map(|x| {
             x.trigger_date.map(|date| CountryHistoryEvent {
                 date,
@@ -2082,9 +2053,8 @@ impl SaveFileImpl {
         }
     }
 
-    pub fn country_mana(&self, tag: &str) -> CountryMana {
-        let tag = tag.parse::<CountryTag>().unwrap();
-        let country = self.query.country(&tag).unwrap();
+    pub fn country_mana(&self, save_country: &SaveCountry<'_>) -> CountryMana {
+        let SaveCountry { tag, country, .. } = *save_country;
 
         let (generals, conquistadors, admirals, explorers) = country
             .history
