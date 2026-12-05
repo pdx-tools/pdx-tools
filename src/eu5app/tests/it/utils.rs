@@ -14,7 +14,9 @@ use highway::HighwayHash;
 use jomini::binary::TokenResolver;
 use pdx_map::{LocationArrays, LocationFlags};
 
-pub use super::fixtures::request_file;
+pub fn request_file(name: &str) -> std::fs::File {
+    std::fs::File::open(pdx_fixtures::request("eu5", name)).unwrap()
+}
 
 pub fn require_test_assets() -> bool {
     std::env::var("PDX_REQUIRE_TEST_ASSETS").as_deref() == Ok("1")
