@@ -1,7 +1,14 @@
+use eu4game::shared::{Eu4Parser, Eu4SaveOutput};
+
+mod achievements;
 mod analysis;
-mod invalid_ironman;
-mod ironman;
 mod playthrough_id;
-mod province_control;
 mod shared;
-mod utils;
+
+fn request(name: &str) -> Vec<u8> {
+    std::fs::read(pdx_fixtures::request("eu4", name)).unwrap()
+}
+
+fn parse(name: &str) -> Eu4SaveOutput {
+    Eu4Parser::new().parse(&request(name)).unwrap()
+}

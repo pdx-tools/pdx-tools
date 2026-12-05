@@ -13,6 +13,7 @@ members = [
   "src/eu5native",
   "src/pdx-admin-cli",
   "src/pdx-assets",
+  "src/pdx-fixtures",
   "src/pdx-fun-cli",
   "src/pdx-map",
   "src/pdx-map-cli",
@@ -86,6 +87,7 @@ opentelemetry-otlp = { version = "0.32", default-features = false, features = [
 ] }
 opentelemetry_sdk = { version = "0.32", features = ["trace"] }
 pdx-assets = { path = "src/pdx-assets" }
+pdx-fixtures = { path = "src/pdx-fixtures" }
 pdx-map = { path = "src/pdx-map", default-features = false }
 pdx-save-codec = { path = "src/pdx-save-codec", default-features = false }
 pdx-screenshot = { path = "src/pdx-screenshot" }
