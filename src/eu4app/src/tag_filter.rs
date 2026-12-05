@@ -8,10 +8,6 @@ use std::collections::HashSet;
 pub enum TagsState {
     #[serde(rename = "all")]
     All,
-    #[serde(rename = "alive")]
-    Alive,
-    #[serde(rename = "dead")]
-    Dead,
     #[serde(rename = "none")]
     None,
 }
@@ -83,10 +79,7 @@ impl Eu4Workspace<'_> {
             }
 
             let insert = if players.contains(tag) {
-                matches!(
-                    (filter.players, country.num_of_cities),
-                    (TagsState::All, _) | (TagsState::Dead, 0) | (TagsState::Alive, _)
-                )
+                filter.players == TagsState::All
             } else {
                 match (ai, country) {
                     (AiTagsState::All, _) => true,

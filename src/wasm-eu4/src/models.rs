@@ -32,10 +32,8 @@ macro_rules! wasm_wrapper {
 
 wasm_wrapper!(CountryCultures, Vec<CountryCulture>);
 wasm_wrapper!(StringList, Vec<String>);
-wasm_wrapper!(I32List, Vec<i32>);
 wasm_wrapper!(CountriesIncome, HashMap<CountryTag, LocalizedCountryIncome>);
 wasm_wrapper!(CountriesExpenses, HashMap<CountryTag, LocalizedCountryExpense>);
-wasm_wrapper!(Estates, Vec<Estate<'static>>);
 wasm_wrapper!(OwnedDevelopmentStatesList, Vec<OwnedDevelopmentStates>);
 wasm_wrapper!(CountriesCasualties, Vec<CountryCasualties>);
 wasm_wrapper!(LocalizedTags, Vec<LocalizedTag>);
@@ -52,9 +50,15 @@ wasm_wrapper!(
 wasm_wrapper!(Wars, Vec<War>);
 wasm_wrapper!(PlayerHistories, Vec<PlayerHistory>);
 wasm_wrapper!(IdeaGroups, Vec<IdeaGroup>);
-wasm_wrapper!(MetaRef, &'static eu4save::models::Meta);
 wasm_wrapper!(OptionalCountryTag, Option<CountryTag>);
-wasm_wrapper!(StaticMap, HashMap<&'static str, &'static str>);
 wasm_wrapper!(ProvinceList, Vec<ProvinceItem>);
 wasm_wrapper!(CountryDevEfficiencies, Vec<CountryDevEffiency>);
 wasm_wrapper!(CountriesManaExpenditure, Vec<CountryManaExpenditure>);
+
+#[derive(Debug, Tsify, Serialize)]
+#[serde(transparent)]
+pub struct Estates<'a>(pub Vec<Estate<'a>>);
+
+#[derive(Debug, Tsify, Serialize)]
+#[serde(transparent)]
+pub struct Players<'a>(pub HashMap<&'a str, &'a str>);

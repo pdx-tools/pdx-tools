@@ -1,20 +1,19 @@
 use crate::models::{
     CountriesCasualties, CountriesExpenses, CountriesIncome, CountryCultures, CountryInfoList,
     CountryLeaders, CountryStateDetailsList, CountryTags, Estates, GreatPowers, IdeaGroups,
-    LocalizedTags, MetaRef, OptionalCountryTag, OwnedDevelopmentStatesList, PlayerHistories,
-    ProvinceList, RunningMonarchs, SingleCountryWarCasualtiesList, StaticMap, StringList, Wars,
+    LocalizedTags, OptionalCountryTag, OwnedDevelopmentStatesList, PlayerHistories, Players,
+    ProvinceList, RunningMonarchs, SingleCountryWarCasualtiesList, StringList, Wars,
 };
 use eu4app::{
     AchievementsScore, CountryAdvisors, CountryDetails, CountryHistory, CountryInstitution,
-    CountryMana, CountryReligions, Estate, Eu4Workspace, FileObservationFrequency, HealthData,
+    CountryMana, CountryReligions, Eu4Workspace, FileObservationFrequency, HealthData,
     LocalizedLedger, MapPayload, MapPayloadKind, MapQuickTipPayload, Monitor, ProvinceDetails,
     ProvinceDevDensity, Reparse, RootTree, SaveInfo, TagFilter, TimelineData, TimelineKind,
     WarInfo,
 };
 use eu4game::{game::Game, shared::Eu4Parser};
 use eu4save::{
-    CountryTag, Encoding, Eu4File, FailedResolveStrategy, MeltOptions, PdsDate, ProvinceId,
-    models::{Eu4Save, Meta},
+    CountryTag, Eu4File, FailedResolveStrategy, MeltOptions, PdsDate, ProvinceId, models::Meta,
     query::SaveCountry,
 };
 use models::{CountriesManaExpenditure, CountryDevEfficiencies};
@@ -87,10 +86,8 @@ impl SaveFile {
         )
     }
 
-    pub fn get_meta_raw(&self) -> Result<Ts<MetaRef>, JsError> {
-        into_ts(MetaRef(unsafe {
-            std::mem::transmute::<&Meta, &Meta>(self.ws.meta())
-        }))
+    pub fn get_meta_raw(&self) -> Result<Ts<Meta>, JsError> {
+        Ok(self.ws.meta().into_ts()?)
     }
 
     pub fn savefile_warnings(&self) -> Result<Ts<StringList>, JsError> {
@@ -145,14 +142,9 @@ impl SaveFile {
         self.ws.date_at(days as i32).iso_8601().to_string()
     }
 
-    pub fn date_to_days(&self, date: &str) -> Option<f64> {
-        self.ws.date_to_days(date).map(|x| x as f64)
-    }
-
-    pub fn get_players(&self) -> Result<Ts<StaticMap>, JsError> {
-        into_ts(StaticMap(unsafe {
-            std::mem::transmute::<HashMap<&str, &str>, HashMap<&str, &str>>(self.ws.players())
-        }))
+    pub fn get_players(&self) -> Result<Ts<Players<'static>>, JsError> {
+        let players = Players(self.ws.players()).into_ts()?;
+        Ok(Ts::new_unchecked(players.into()))
     }
 
     pub fn get_player_histories(&self) -> Result<Ts<PlayerHistories>, JsError> {
@@ -311,10 +303,10 @@ impl SaveFile {
         into_ts(self.ws.country_states(save_country(&self.ws, tag)?).into())
     }
 
-    pub fn get_country_estates(&self, tag: &str) -> Result<Ts<Estates>, JsError> {
-        let result = self.ws.country_estates(save_country(&self.ws, tag)?);
-        let trans: Vec<Estate<'static>> = unsafe { std::mem::transmute(result) };
-        into_ts(trans.into())
+    pub fn get_country_estates(&self, tag: &str) -> Result<Ts<Estates<'static>>, JsError> {
+        let estates = self.ws.country_estates(save_country(&self.ws, tag)?);
+        let estates = Estates(estates).into_ts()?;
+        Ok(Ts::new_unchecked(estates.into()))
     }
 
     pub fn get_nation_idea_groups(
@@ -322,32 +314,6 @@ impl SaveFile {
         payload: Ts<TagFilter>,
     ) -> Result<Ts<IdeaGroups>, JsError> {
         into_ts(self.ws.idea_groups(&payload.to_rust()?).into())
-    }
-
-    pub fn province_nation_owner_color(
-        &self,
-        only_players: bool,
-        incl_subjects: bool,
-        paint_subject_in_overlord_hue: bool,
-    ) -> Vec<u8> {
-        self.ws.province_nation_owner_color(
-            only_players,
-            incl_subjects,
-            paint_subject_in_overlord_hue,
-        )
-    }
-
-    pub fn province_nation_controller_color(
-        &self,
-        only_players: bool,
-        incl_subjects: bool,
-        paint_subject_in_overlord_hue: bool,
-    ) -> Vec<u8> {
-        self.ws.province_nation_controller_color(
-            only_players,
-            incl_subjects,
-            paint_subject_in_overlord_hue,
-        )
     }
 
     pub fn map_colors(&self, payload: Ts<MapPayload>) -> Result<Vec<u8>, JsError> {
@@ -451,10 +417,6 @@ impl TimelapseItem {
 }
 
 #[wasm_bindgen]
-#[derive(Debug)]
-pub struct SaveFileParsed(Eu4Save, Encoding);
-
-#[wasm_bindgen]
 pub fn parse_meta(data: &[u8]) -> Result<Ts<eu4save::models::Meta>, JsError> {
     wasm_pdx_core::console_error_panic_hook::set_once();
     let tokens = tokens::get_tokens();
@@ -474,21 +436,12 @@ pub fn parse_save(
         .parse_with(&save_data, tokens)
         .or_else(|_| parser.with_debug(true).parse_with(&save_data, tokens))?;
 
-    let save = SaveFileParsed(out.save, out.encoding);
-    game_save(save, game_data, province_id_to_color_index)
-}
-
-pub fn game_save(
-    save: SaveFileParsed,
-    game_data: Vec<u8>,
-    province_id_to_color_index: Vec<u16>,
-) -> Result<SaveFile, JsError> {
     let game_data = pdx_zstd::decode_all(&game_data)?;
     let game = Game::from_flatbuffer(&game_data);
     // Cast away the lifetime so that we can store it in a wasm-bindgen compatible struct
     let game: Game<'static> = unsafe { std::mem::transmute(game) };
     Ok(SaveFile {
-        ws: Eu4Workspace::new(save.0, save.1, game, province_id_to_color_index),
+        ws: Eu4Workspace::new(out.save, out.encoding, game, province_id_to_color_index),
         _game_data: game_data,
     })
 }
