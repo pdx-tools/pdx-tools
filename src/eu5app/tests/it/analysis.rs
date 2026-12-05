@@ -1,4 +1,4 @@
-use super::{fixtures, utils};
+use super::utils;
 use eu5app::{Eu5AnySaveLoader, Eu5DebugSaveLoader};
 use jomini::common::PdsDate;
 use std::io::Read;
@@ -6,7 +6,7 @@ use std::io::Read;
 #[test]
 fn streaming_checksum_and_history_match_the_regular_parser() {
     let mut bytes = Vec::new();
-    fixtures::request_file("debug-1.0.eu5")
+    utils::request_file("debug-1.0.eu5")
         .read_to_end(&mut bytes)
         .unwrap();
     let resolver = std::collections::HashMap::<u16, String>::new();
@@ -18,7 +18,7 @@ fn streaming_checksum_and_history_match_the_regular_parser() {
     let expected = eu5app::map_projection::extract(&regular.take_gamestate()).unwrap();
     let checksum = regular.into_observer().finish();
     let mut streaming = Eu5DebugSaveLoader::open_with(
-        fixtures::request_file("debug-1.0.eu5"),
+        utils::request_file("debug-1.0.eu5"),
         eu5app::SaveCheckSummer::new(),
     )
     .unwrap()
@@ -54,9 +54,7 @@ fn random_access_import_matches_buffered_text_binary_and_zstd() {
         "SP_MLO_1617_04_01_166d38a1-bffb-4182-9e37-9540b0c2ac4f.eu5",
     ] {
         let mut bytes = Vec::new();
-        fixtures::request_file(name)
-            .read_to_end(&mut bytes)
-            .unwrap();
+        utils::request_file(name).read_to_end(&mut bytes).unwrap();
         let mut buffered =
             Eu5AnySaveLoader::open_with(&bytes, resolver, eu5app::SaveCheckSummer::new())
                 .unwrap()
@@ -96,7 +94,7 @@ fn random_access_import_matches_buffered_text_binary_and_zstd() {
 fn external_gamestate_matches_the_archive_gamestate() {
     let resolver = utils::tokens();
     let mut content = Vec::new();
-    fixtures::request_file("SP_MLO_1617_04_01_166d38a1-bffb-4182-9e37-9540b0c2ac4f.eu5")
+    utils::request_file("SP_MLO_1617_04_01_166d38a1-bffb-4182-9e37-9540b0c2ac4f.eu5")
         .read_to_end(&mut content)
         .unwrap();
     let open =
@@ -301,7 +299,7 @@ fn world_population_of_the_map_observations_agrees_with_the_world_summary() {
         ("Poland_1339-02-03.eu5", (1339, 2, 3), 355_459_580),
         ("Poland_1455-01-01.eu5", (1455, 1, 1), 358_275_487),
     ] {
-        let file = eu5save::Eu5File::from_file(fixtures::request_file(save)).unwrap();
+        let file = eu5save::Eu5File::from_file(utils::request_file(save)).unwrap();
         if file.header().kind().is_binary()
             && jomini::binary::TokenResolver::is_empty(utils::tokens())
         {
@@ -373,7 +371,7 @@ fn country_and_market_history_agree_with_parsed_saves() {
         ("Poland_1339-02-03.eu5", (1339, 2, 3)),
         ("Poland_1455-01-01.eu5", (1455, 1, 1)),
     ] {
-        let file = eu5save::Eu5File::from_file(fixtures::request_file(save)).unwrap();
+        let file = eu5save::Eu5File::from_file(utils::request_file(save)).unwrap();
         if file.header().kind().is_binary()
             && jomini::binary::TokenResolver::is_empty(utils::tokens())
         {

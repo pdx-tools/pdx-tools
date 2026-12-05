@@ -1073,7 +1073,6 @@ dependencies = [
 name = "eu4game"
 version = "0.1.0"
 dependencies = [
- "attohttpc",
  "base64",
  "bytemuck",
  "campaign-analysis",
@@ -1083,14 +1082,13 @@ dependencies = [
  "eu4save",
  "highway",
  "jomini",
+ "pdx-fixtures",
  "pdx-tokens",
  "pdx-zstd",
  "schemas",
  "serde",
  "serde_json",
  "serde_path_to_error",
- "sha1_smol",
- "tempfile",
  "thiserror 2.0.18",
  "tsify",
  "walkdir",
@@ -1122,7 +1120,6 @@ name = "eu5app"
 version = "0.1.0"
 dependencies = [
  "arena-serde",
- "attohttpc",
  "base64",
  "bumpalo",
  "bytemuck",
@@ -1133,6 +1130,7 @@ dependencies = [
  "image",
  "insta",
  "jomini",
+ "pdx-fixtures",
  "pdx-map",
  "pdx-save-codec",
  "pdx-zstd",
@@ -3031,6 +3029,15 @@ dependencies = [
  "walkdir",
  "webp",
  "zstd",
+]
+
+[[package]]
+name = "pdx-fixtures"
+version = "0.1.0"
+dependencies = [
+ "attohttpc",
+ "sha1_smol",
+ "tempfile",
 ]
 
 [[package]]
