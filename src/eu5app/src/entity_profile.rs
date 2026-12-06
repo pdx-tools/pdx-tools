@@ -11,66 +11,35 @@ use crate::presentation::{
     present_dto,
 };
 
-pub mod country {
-    pub(crate) mod workspace {
-        pub(crate) use super::super::{
-            ActiveProfileIdentitySource as ActiveProfileIdentity,
-            CountryPopulationProfileSource as CountryPopulationProfile,
-            CountryProfileSource as CountryProfile,
-            CountryReligionSectionSource as CountryReligionSection,
-            ReligionShareSource as ReligionShare,
-        };
-    }
-
-    pub mod presentation {
-        pub use super::super::{
-            ActiveProfileIdentity, CountryPopulationProfile, CountryProfile,
-            CountryReligionSection, DiplomacySection, EntityHeader, LocationPopRow,
-            LocationsSection, ReligionShare, SubjectRef,
-        };
-    }
+pub(crate) mod country {
+    pub(crate) use super::{
+        ActiveProfileIdentitySource as ActiveProfileIdentity,
+        CountryPopulationProfileSource as CountryPopulationProfile,
+        CountryProfileSource as CountryProfile,
+        CountryReligionSectionSource as CountryReligionSection,
+        ReligionShareSource as ReligionShare,
+    };
 }
 
-pub mod location {
-    pub(crate) mod workspace {
-        pub(crate) use super::super::{
-            BuildingEntrySource as BuildingEntry, EntityHeaderSource as EntityHeader,
-            LocationHeaderSource as LocationHeader, LocationPopRowSource as LocationPopRow,
-            LocationProfileSource as LocationProfile, LocationRowSource as LocationRow,
-            LocationStatsSource as LocationStats, LocationsSectionSource as LocationsSection,
-        };
-    }
-
-    pub mod presentation {
-        pub use super::super::{
-            BuildingEntry, EntityHeader, LocationHeader, LocationPopRow, LocationProfile,
-            LocationRow, LocationStats, LocationsSection,
-        };
-    }
+pub(crate) mod location {
+    pub(crate) use super::{
+        BuildingEntrySource as BuildingEntry, EntityHeaderSource as EntityHeader,
+        LocationHeaderSource as LocationHeader, LocationPopRowSource as LocationPopRow,
+        LocationProfileSource as LocationProfile, LocationRowSource as LocationRow,
+        LocationStatsSource as LocationStats, LocationsSectionSource as LocationsSection,
+    };
 }
 
-pub mod market {
-    pub(crate) mod workspace {
-        pub(crate) use super::super::{
-            MarketMemberCountrySource as MarketMemberCountry, MarketProfileSource as MarketProfile,
-        };
-    }
-
-    pub mod presentation {
-        pub use super::super::{EntityHeader, MarketMemberCountry, MarketProfile};
-    }
+pub(crate) mod market {
+    pub(crate) use super::{
+        MarketMemberCountrySource as MarketMemberCountry, MarketProfileSource as MarketProfile,
+    };
 }
 
-pub mod diplomacy {
-    pub(crate) mod workspace {
-        pub(crate) use super::super::{
-            DiplomacySectionSource as DiplomacySection, SubjectRefSource as SubjectRef,
-        };
-    }
-
-    pub mod presentation {
-        pub use super::super::{DiplomacySection, SubjectRef};
-    }
+pub(crate) mod diplomacy {
+    pub(crate) use super::{
+        DiplomacySectionSource as DiplomacySection, SubjectRefSource as SubjectRef,
+    };
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

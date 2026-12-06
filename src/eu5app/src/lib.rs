@@ -12,8 +12,8 @@ mod map;
 mod models;
 pub(crate) mod overlay;
 pub mod population;
-pub mod presentation;
-pub mod save_hash;
+mod presentation;
+mod save_hash;
 mod selection;
 mod session;
 mod subject_color;
@@ -21,11 +21,10 @@ pub mod timeline;
 mod upload;
 
 pub use presentation::{
-    LocalizationContext, Localized, Present, UiCountryId, UiCountryIdx, UiCultureId, UiLocationId,
-    UiLocationIdx, UiMarketId, UiReligionId,
+    Eu5Presenter, GoodRef, LocalizationContext, Localized, Present, UiCountryId, UiCountryIdx,
+    UiCultureId, UiLocationId, UiLocationIdx, UiMarketId, UiReligionId,
 };
 
-pub use entity_profile::EntityKind;
 pub use selection::{
     ClickOutcome, GroupId, GroupingTable, LocationData, SelectionOp, SelectionPreset, SelectionSet,
     SelectionState, SelectionSummary, SelectionTarget, single_entity_scope,
@@ -38,8 +37,10 @@ pub use session::{
 };
 
 pub use color::Srgb;
-pub use map::*;
-pub use models::*;
+pub use map::{
+    CanvasDimensions, JUMP_ZOOM, MapMode, hemisphere_size, should_highlight_individual_locations,
+};
+pub use models::{ColorIdx, GameLocation, RawGameLocationData, Terrain};
 pub(crate) use overlay::OverlayBodyConfigSource;
 pub use overlay::{OverlayBodyConfig, OverlayTable, TableCell};
 pub use save_hash::SaveCheckSummer;

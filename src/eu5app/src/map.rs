@@ -1,18 +1,6 @@
 use pdx_map::{HemisphereSize, JumpZoom};
 use serde::{Deserialize, Serialize};
 
-/// Information about a location returned by cursor lookup
-#[derive(Debug, Clone)]
-pub struct PickedLocation {
-    /// The location ID from the save file
-    pub location_id: eu5save::models::LocationId,
-}
-
-/// Get EU5 texture buffer size (width × height × 4 bytes RGBA)
-pub fn texture_buffer_size() -> usize {
-    (hemisphere_size().area() * 4) as usize
-}
-
 /// Get EU5 hemisphere size in pixels
 pub const fn hemisphere_size() -> HemisphereSize<u32> {
     HemisphereSize::new(8192, 8192)

@@ -13,11 +13,9 @@ use eu5save::models::{
 use serde::{Deserialize, Serialize};
 
 use crate::color::Srgb;
-use crate::entity_profile::country::presentation::{
-    ActiveProfileIdentity, CountryPopulationProfile, CountryProfile,
+use crate::entity_profile::{
+    ActiveProfileIdentity, CountryPopulationProfile, CountryProfile, LocationProfile, MarketProfile,
 };
-use crate::entity_profile::location::presentation::LocationProfile;
-use crate::entity_profile::market::presentation::MarketProfile;
 use crate::entity_profile::{
     CountriesData, CountryRef, CountrySearchEntry, EntityKind, LocationSearchEntry, LocationsData,
     MarketRef,

@@ -1,13 +1,13 @@
-use crate::entity_profile::country::workspace::{
+use crate::entity_profile::country::{
     ActiveProfileIdentity, CountryPopulationProfile, CountryProfile, CountryReligionSection,
     ReligionShare,
 };
-use crate::entity_profile::diplomacy::workspace::{DiplomacySection, SubjectRef};
-use crate::entity_profile::location::workspace::{
+use crate::entity_profile::diplomacy::{DiplomacySection, SubjectRef};
+use crate::entity_profile::location::{
     BuildingEntry, EntityHeader, LocationHeader, LocationPopRow, LocationProfile, LocationRow,
     LocationStats, LocationsSection,
 };
-use crate::entity_profile::market::workspace::{MarketMemberCountry, MarketProfile};
+use crate::entity_profile::market::{MarketMemberCountry, MarketProfile};
 use crate::entity_profile::{
     CountryMetrics, CountryOverviewRanks, CountryOverviewSection, CountryOverviewTies,
     DiplomacySubjectType, EntityHeaderKindSource, EntityKind, HeadlineStats,

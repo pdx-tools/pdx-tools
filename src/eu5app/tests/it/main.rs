@@ -3,14 +3,14 @@ mod utils;
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use eu5app::entity_profile::EntityKind;
 use eu5app::game_data::Localization;
 use eu5app::gradient::{GradientConfig, MapLegend};
 use eu5app::hover::presentation::DisplayData as HoverDisplayData;
 use eu5app::insights::markets::presentation::MarketPeopleRow;
 use eu5app::population::PopulationHistory;
 use eu5app::{
-    EntityKind, Eu5SaveLoader, Eu5Workspace, LocationData, MapMode, SelectionOp, SelectionSet,
-    SelectionTarget,
+    Eu5SaveLoader, Eu5Workspace, LocationData, MapMode, SelectionOp, SelectionSet, SelectionTarget,
 };
 use eu5save::hash::FnvHashSet;
 use eu5save::models::{CountryId, LocationIdx, MarketId};

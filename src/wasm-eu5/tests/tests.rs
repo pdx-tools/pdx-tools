@@ -1,7 +1,6 @@
 use eu5app::{
-    Srgb,
+    GoodRef, Srgb,
     insights::{GoodBreakdownEntry, markets::presentation::ScopedGoodSummary},
-    presentation::GoodRef,
 };
 use tsify::Tsify;
 use wasm_bindgen::{JsCast, JsValue};

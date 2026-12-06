@@ -1,10 +1,8 @@
 use eu5app::Eu5SaveMetadata;
 use eu5app::TableCell as Eu5TableCell;
-use eu5app::entity_profile::country::presentation::{
-    ActiveProfileIdentity, CountryPopulationProfile, CountryProfile,
+use eu5app::entity_profile::{
+    ActiveProfileIdentity, CountryPopulationProfile, CountryProfile, LocationProfile, MarketProfile,
 };
-use eu5app::entity_profile::location::presentation::LocationProfile;
-use eu5app::entity_profile::market::presentation::MarketProfile;
 use eu5app::entity_profile::{CountriesData, LocationsData};
 use eu5app::game_data::GameData;
 use eu5app::game_data::Localization;
@@ -792,7 +790,7 @@ impl Eu5App {
         &self.app
     }
 
-    fn presenter(&self) -> eu5app::presentation::Eu5Presenter<'_, 'static> {
+    fn presenter(&self) -> eu5app::Eu5Presenter<'_, 'static> {
         self.app.presenter(&self.localization)
     }
 
