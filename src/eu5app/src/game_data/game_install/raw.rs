@@ -86,18 +86,15 @@ impl PalettedTextures {
     #[instrument(skip_all, name = "eu5.location_png.transcode")]
     pub fn create_from_location_png(png_bytes: &[u8]) -> Result<Self, GameDataError> {
         let image = image::load_from_memory_with_format(png_bytes, image::ImageFormat::Png)
-            .map_err(|e| GameDataError::LocationsError(format!("image decoding: {}", e)))?;
-        let image = image.as_rgb8().ok_or_else(|| {
-            GameDataError::LocationsError(String::from("locations.png is not in RGB8 format"))
-        })?;
+            .map_err(GameDataError::LocationsImage)?;
+        let image = image
+            .as_rgb8()
+            .ok_or_else(|| GameDataError::LocationsColor(image.color()))?;
         let (width, height) = image.dimensions();
         let world_size = WorldSize::new(width, height);
 
         if world_size != hemisphere_size().world() {
-            return Err(GameDataError::LocationsError(format!(
-                "Unexpected locations.png dimensions: {}x{}",
-                width, height
-            )));
+            return Err(GameDataError::LocationsDimensions { width, height });
         }
 
         let (world, palette) = World::from_rgb8(image.as_raw(), WorldLength::new(width));
@@ -452,7 +449,7 @@ where
         let entry = self
             .entries
             .get(path.as_bytes())
-            .ok_or_else(|| GameDataError::MissingData(String::from(path)))?;
+            .ok_or_else(|| GameDataError::MissingFile(String::from(path)))?;
 
         let zip_entry = self
             .zip
@@ -711,7 +708,7 @@ mod tests {
             let data = self
                 .files
                 .get(path)
-                .ok_or_else(|| GameDataError::MissingData(path.to_string()))?;
+                .ok_or_else(|| GameDataError::MissingFile(path.to_string()))?;
             Ok(Box::new(Cursor::new(data.as_bytes())))
         }
 
@@ -719,7 +716,7 @@ mod tests {
             self.files
                 .get(path)
                 .cloned()
-                .ok_or_else(|| GameDataError::MissingData(path.to_string()))
+                .ok_or_else(|| GameDataError::MissingFile(path.to_string()))
         }
 
         fn walk_directory(

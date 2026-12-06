@@ -61,7 +61,7 @@ where
 fn map_provider_error(e: anyhow::Error, path: &str) -> eu5app::game_data::GameDataError {
     let message = e.to_string();
     if message.contains("File not found") || message.contains("No such file or directory") {
-        eu5app::game_data::GameDataError::MissingData(String::from(path))
+        eu5app::game_data::GameDataError::MissingFile(String::from(path))
     } else {
         eu5app::game_data::GameDataError::Io(std::io::Error::other(e), String::from(path))
     }

@@ -58,15 +58,12 @@ where
             }
         }
 
-        let location_lookup = location_lookup_entry.ok_or_else(|| {
-            GameDataError::MissingData("location_lookup.bin not found in bundle".to_string())
-        })?;
-        let game_data = game_data_entry.ok_or_else(|| {
-            GameDataError::MissingData("game_data.bin not found in bundle".to_string())
-        })?;
-        let topology = topology_entry.ok_or_else(|| {
-            GameDataError::MissingData("topology.bin not found in bundle".to_string())
-        })?;
+        let location_lookup = location_lookup_entry
+            .ok_or_else(|| GameDataError::MissingFile(String::from("location_lookup.bin")))?;
+        let game_data = game_data_entry
+            .ok_or_else(|| GameDataError::MissingFile(String::from("game_data.bin")))?;
+        let topology = topology_entry
+            .ok_or_else(|| GameDataError::MissingFile(String::from("topology.bin")))?;
 
         Ok(Self {
             zip,
@@ -138,11 +135,8 @@ where
             }
         }
 
-        let localizations = localizations_entry.ok_or_else(|| {
-            GameDataError::MissingData(
-                "localizations.bin not found in localization bundle".to_string(),
-            )
-        })?;
+        let localizations = localizations_entry
+            .ok_or_else(|| GameDataError::MissingFile(String::from("localizations.bin")))?;
 
         Ok(Self { zip, localizations })
     }
@@ -218,9 +212,8 @@ where
             }
         }
 
-        let tiles = tiles_entry.ok_or_else(|| {
-            GameDataError::MissingData(format!("{TILES_ENTRY} not found in bundle"))
-        })?;
+        let tiles =
+            tiles_entry.ok_or_else(|| GameDataError::MissingFile(String::from(TILES_ENTRY)))?;
 
         Ok(Self {
             zip,
@@ -260,17 +253,14 @@ where
     #[tracing::instrument(name = "eu5.map_bundle.load", skip_all)]
     pub fn load(&self) -> Result<BundleMap, GameDataError> {
         let tiles = self.load_tiles()?;
-        let index = tiles
-            .build_spatial_index()
-            .map_err(|error| GameDataError::InvalidMap(error.to_string()))?;
+        let index = tiles.build_spatial_index()?;
         if let Some(expected) = self.load_max_location_index()?
             && index.len() != usize::from(expected.value()) + 1
         {
-            return Err(GameDataError::InvalidMap(format!(
-                "world_meta.bin gives {} as the highest location, but the map's highest is {}",
-                expected.value(),
-                index.len() - 1
-            )));
+            return Err(GameDataError::LocationCount {
+                metadata: expected.value(),
+                map: index.len() - 1,
+            });
         }
         Ok(BundleMap { tiles, index })
     }
@@ -280,12 +270,10 @@ where
         let len = crate::hemisphere_size().area() as usize;
         let mut west = Vec::with_capacity(len);
         let mut east = Vec::with_capacity(len);
-        self.load_tiles()?
-            .for_each_band(|rows| {
-                west.extend_from_slice(rows.west());
-                east.extend_from_slice(rows.east());
-            })
-            .map_err(|error| GameDataError::InvalidMap(error.to_string()))?;
+        self.load_tiles()?.for_each_band(|rows| {
+            west.extend_from_slice(rows.west());
+            east.extend_from_slice(rows.east());
+        })?;
         Ok((west, east))
     }
 
@@ -298,9 +286,7 @@ where
         // A table entry and 128 words of 16-bit pixels per tile
         let largest = tile_count * (1 + 128) * 4;
         if !size.is_multiple_of(4) || size > largest {
-            return Err(GameDataError::InvalidMap(format!(
-                "{TILES_ENTRY} is {size} bytes, which is not whole words or exceeds {largest}"
-            )));
+            return Err(GameDataError::TilesSize { size });
         }
 
         let entry = self
@@ -310,9 +296,7 @@ where
         let mut decoder = pdx_zstd::Decoder::with_window_log_max(entry.data(), MAP_WINDOW_LOG_MAX)?;
         let mut words = vec![0u32; (size / 4) as usize];
         let io_error = |error: std::io::Error| match error.kind() {
-            std::io::ErrorKind::UnexpectedEof => GameDataError::InvalidMap(format!(
-                "{TILES_ENTRY} is smaller than its size of {size} bytes"
-            )),
+            std::io::ErrorKind::UnexpectedEof => GameDataError::TilesSize { size },
             _ => GameDataError::Io(error, TILES_ENTRY.to_string()),
         };
         decoder
@@ -320,16 +304,13 @@ where
             .map_err(io_error)?;
         let more = decoder.read(&mut [0u8; 1]).map_err(io_error)?;
         if more != 0 || !decoder.get_ref().is_empty() {
-            return Err(GameDataError::InvalidMap(format!(
-                "{TILES_ENTRY} is larger than its size of {size} bytes"
-            )));
+            return Err(GameDataError::TilesSize { size });
         }
         for word in &mut words {
             *word = u32::from_le(*word);
         }
 
-        WorldTiles::from_words(hemisphere, words)
-            .map_err(|error| GameDataError::InvalidMap(error.to_string()))
+        Ok(WorldTiles::from_words(hemisphere, words)?)
     }
 }
 
@@ -402,40 +383,40 @@ mod tests {
     fn game_bundle_rejects_map_zip() {
         let zip = test_map_zip(&[], Some(7));
         let err = OptimizedGameBundle::open(zip).unwrap_err();
-        match err {
-            GameDataError::MissingData(msg) => assert!(msg.contains("location_lookup.bin")),
-            other => panic!("expected MissingData, got {other:?}"),
-        }
+        assert!(
+            matches!(&err, GameDataError::MissingFile(path) if path == "location_lookup.bin"),
+            "{err:?}"
+        );
     }
 
     #[test]
     fn game_bundle_rejects_localization_zip() {
         let zip = test_loc_zip(LocalizationsData::default());
         let err = OptimizedGameBundle::open(zip).unwrap_err();
-        match err {
-            GameDataError::MissingData(msg) => assert!(msg.contains("location_lookup.bin")),
-            other => panic!("expected MissingData, got {other:?}"),
-        }
+        assert!(
+            matches!(&err, GameDataError::MissingFile(path) if path == "location_lookup.bin"),
+            "{err:?}"
+        );
     }
 
     #[test]
     fn localization_bundle_rejects_game_zip() {
         let zip = test_game_zip(GoodsData::default());
         let err = OptimizedLocalizationBundle::open(zip).unwrap_err();
-        match err {
-            GameDataError::MissingData(msg) => assert!(msg.contains("localizations.bin")),
-            other => panic!("expected MissingData, got {other:?}"),
-        }
+        assert!(
+            matches!(&err, GameDataError::MissingFile(path) if path == "localizations.bin"),
+            "{err:?}"
+        );
     }
 
     #[test]
     fn map_bundle_rejects_game_zip() {
         let zip = test_game_zip(GoodsData::default());
         let err = OptimizedMapBundle::open(zip).unwrap_err();
-        match err {
-            GameDataError::MissingData(msg) => assert!(msg.contains(TILES_ENTRY)),
-            other => panic!("expected MissingData, got {other:?}"),
-        }
+        assert!(
+            matches!(&err, GameDataError::MissingFile(path) if path == TILES_ENTRY),
+            "{err:?}"
+        );
     }
 
     #[test]
