@@ -12,9 +12,9 @@ fn timelapse_end(ws: &Eu4Workspace, kind: TimelineKind) -> Vec<u8> {
 }
 
 #[test]
-fn battles_outside_the_map_are_not_painted() {
+fn battle_losses_count_both_sides_and_only_paint_on_the_map() {
     let out = parse("gra.eu4");
-    let with_battle_in = |location: i32| {
+    let with_battle_in = |location: i32, attacker: i32, defender: i32| {
         let mut save = out.save.clone();
         let end = save.meta.date;
         let (war, mut battle) = save
@@ -34,16 +34,24 @@ fn battles_outside_the_map_are_not_painted() {
             })
             .unwrap();
         battle.location = ProvinceId::new(location);
-        battle.attacker.losses = 1_000_000;
+        battle.attacker.losses = attacker;
+        battle.defender.losses = defender;
         war.history.events.push((end, WarEvent::Battle(battle)));
-        let ws = Eu4Workspace::embedded(save, out.encoding);
-        timelapse_end(&ws, TimelineKind::Battles)
+        Eu4Workspace::embedded(save, out.encoding)
     };
 
     let ws = Eu4Workspace::embedded(out.save.clone(), out.encoding);
     let unedited = timelapse_end(&ws, TimelineKind::Battles);
-    assert!(with_battle_in(223) != unedited);
-    assert!(with_battle_in(10000) == unedited);
+    let [attacker, defender] = [(1_000_000, 0), (0, 1_000_000)].map(|(attacker, defender)| {
+        let ws = with_battle_in(223, attacker, defender);
+        let strip = ws.timeline(TimelineKind::Battles);
+        assert_eq!(strip.change_counts.last(), Some(&1_000_000));
+        timelapse_end(&ws, TimelineKind::Battles)
+    });
+    assert!(attacker != unedited);
+    assert!(attacker == defender);
+    let ws = with_battle_in(10000, 1_000_000, 0);
+    assert!(timelapse_end(&ws, TimelineKind::Battles) == unedited);
 }
 
 #[test]
