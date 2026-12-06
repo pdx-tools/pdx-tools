@@ -42,6 +42,7 @@ mod present_dto;
 
 pub(crate) use present_dto::present_dto;
 
+#[derive(Debug)]
 pub struct Eu5Presenter<'a, 'bump> {
     workspace: &'a Eu5Workspace<'bump>,
     ctx: LocalizationContext<'a, 'bump>,
@@ -448,6 +449,13 @@ pub struct LocalizationContext<'a, 'bump> {
     pub gamestate: &'a eu5save::models::Gamestate<'bump>,
     /// A swatch shows the color that the map paints.
     pub(crate) map_colors: &'a MapColors,
+}
+
+impl std::fmt::Debug for LocalizationContext<'_, '_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LocalizationContext")
+            .finish_non_exhaustive()
+    }
 }
 
 impl<'a, 'bump> LocalizationContext<'a, 'bump> {

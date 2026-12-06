@@ -12,6 +12,7 @@ use crate::game_data::{
     OptimizedMapBundle, TextureProvider,
 };
 
+#[derive(Debug)]
 pub struct Eu5GameInstall {
     textures: GameTextures,
     game_data: GameData,

@@ -17,6 +17,7 @@ use tracing::instrument;
 /// Basic texture storage for game map data.
 ///
 /// Wraps a [`World`] containing west and east hemisphere textures.
+#[derive(Debug)]
 pub struct GameTextures {
     world: Arc<World>,
 }
@@ -76,6 +77,7 @@ impl TextureProvider for GameTextures {
 /// Contains both textures and the RGB-to-R16 color mapping palette.
 /// This type is used during game data compilation to map location
 /// colors to texture indices.
+#[derive(Debug)]
 pub struct PalettedTextures {
     textures: GameTextures,
     palette: R16Palette,
@@ -362,6 +364,7 @@ fn referenced_keys(text: &str) -> impl Iterator<Item = &str> {
     tokens.chain(scripts)
 }
 
+#[derive(Debug)]
 pub struct GameInstallationDirectory {
     base_dir: std::path::PathBuf,
 }
@@ -418,6 +421,7 @@ impl GameFileSource for GameInstallationDirectory {
     }
 }
 
+#[derive(Debug)]
 pub struct ZipArchiveData<R> {
     zip: ZipArchive<R>,
     entries: HashMap<Vec<u8>, ZipEntryMetadata>,
@@ -591,6 +595,7 @@ fn blessed_files<'a>(
 }
 
 /// Source game data parsed from raw game files (EU5 installation or source bundle).
+#[derive(Debug)]
 pub struct RawGameData {
     pub locations: Vec<LocationTerrain>,
     pub localizations: FxHashMap<String, String>,

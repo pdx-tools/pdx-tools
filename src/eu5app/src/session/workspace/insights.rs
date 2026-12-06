@@ -822,8 +822,6 @@ impl<'bump> Eu5Workspace<'bump> {
     /// selection is empty). Production-opportunity rows only include locations
     /// in the current scope.
     pub(crate) fn calculate_market_insight(&self) -> MarketInsightData<'_> {
-        use eu5save::models::LocationId;
-
         let is_empty_selection = self.selection_state.is_empty();
         let in_scope = |idx: LocationIdx| is_empty_selection || self.selection_state.contains(idx);
 
@@ -1788,7 +1786,6 @@ impl<'bump> Eu5Workspace<'bump> {
 
     pub(crate) fn calculate_building_levels_insight(&self) -> BuildingLevelsInsightData<'_> {
         use crate::presentation::BuildingKeyRef;
-        use eu5save::models::CountryId;
 
         let is_empty = self.selection_state.is_empty();
         let in_scope =
@@ -1882,18 +1879,14 @@ impl<'bump> Eu5Workspace<'bump> {
 
             if is_foreign {
                 // Foreign owner aggregation
-                {
-                    let fo = foreign_owner_agg.entry(building.owner).or_default();
-                    fo.levels += level;
-                    fo.employed += employed;
-                }
+                let fo = foreign_owner_agg.entry(building.owner).or_default();
+                fo.levels += level;
+                fo.employed += employed;
                 // Foreign cell aggregation (by kind + owner, for heatmap)
-                {
-                    let fc = foreign_cell_agg.entry((kind, building.owner)).or_default();
-                    fc.levels += level;
-                    fc.employed += employed;
-                    fc.building_count += 1;
-                }
+                let fc = foreign_cell_agg.entry((kind, building.owner)).or_default();
+                fc.levels += level;
+                fc.employed += employed;
+                fc.building_count += 1;
                 // Per-location foreign cell (location + kind + owner, for location table)
                 *loc_foreign_cell_agg
                     .entry((loc_idx_val, kind, building.owner))
@@ -2589,7 +2582,6 @@ impl<'bump> Eu5Workspace<'bump> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use eu5save::models::CountryIdx;
 
     #[test]
     fn location_distribution_buckets_cover_the_range_and_ranks_the_top() {

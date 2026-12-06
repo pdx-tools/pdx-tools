@@ -141,6 +141,7 @@ pub struct MapProjection {
     pub market_colors: Vec<u32>,
 }
 
+#[derive(Debug)]
 pub struct MapProjectionData<'a> {
     pub layout_key: &'a str,
     pub location_ids: &'a [LocationId],
@@ -163,6 +164,7 @@ pub struct MapProjectionData<'a> {
 }
 /// A frame borrowed from a validated observation. Its fields cannot change.
 /// Use `analysis::frame` after local observation decode.
+#[derive(Debug)]
 pub struct ValidatedMapProjectionData<'a>(MapProjectionData<'a>);
 impl<'a> ValidatedMapProjectionData<'a> {
     pub(crate) fn new(data: MapProjectionData<'a>) -> Self {
