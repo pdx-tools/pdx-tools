@@ -797,6 +797,18 @@ impl Eu5App {
         self.app.localized(&self.localization)
     }
 
+    fn location(&self, idx: u32) -> Result<eu5save::models::LocationIdx, JsError> {
+        self.app
+            .location_idx(idx)
+            .ok_or_else(|| JsError::new(&format!("No location has index {idx}")))
+    }
+
+    fn country(&self, idx: u32) -> Result<eu5save::models::CountryIdx, JsError> {
+        self.app
+            .country_idx(idx)
+            .ok_or_else(|| JsError::new(&format!("No country has index {idx}")))
+    }
+
     /// Save metadata with the fields that only the parsed gamestate can supply.
     #[wasm_bindgen]
     pub fn meta(&self) -> Result<Ts<Eu5AppMetadata>, JsError> {
@@ -922,15 +934,16 @@ impl Eu5App {
 
     /// Check if a location can be highlighted based on its terrain
     #[wasm_bindgen]
-    pub fn can_highlight_location(&self, location_idx: u32) -> bool {
-        let location_idx = eu5save::models::LocationIdx::new(location_idx);
-        self.app().can_highlight_location(location_idx)
+    pub fn can_highlight_location(&self, location_idx: u32) -> Result<bool, JsError> {
+        let location_idx = self.location(location_idx)?;
+        Ok(self.app().can_highlight_location(location_idx))
     }
 
     #[wasm_bindgen]
-    pub fn handle_location_hover(&mut self, location_idx: u32) {
-        let location_idx = eu5save::models::LocationIdx::new(location_idx);
-        self.app.handle_location_hover(location_idx)
+    pub fn handle_location_hover(&mut self, location_idx: u32) -> Result<(), JsError> {
+        let location_idx = self.location(location_idx)?;
+        self.app.handle_location_hover(location_idx);
+        Ok(())
     }
 
     #[wasm_bindgen]
@@ -939,17 +952,17 @@ impl Eu5App {
     }
 
     #[wasm_bindgen]
-    pub fn highlight_location(&mut self, location_idx: u32) {
-        let location_idx = eu5save::models::LocationIdx::new(location_idx);
+    pub fn highlight_location(&mut self, location_idx: u32) -> Result<(), JsError> {
+        let location_idx = self.location(location_idx)?;
         self.app.highlight_location(location_idx);
+        Ok(())
     }
 
     #[wasm_bindgen]
-    pub fn highlight_country(&mut self, country_idx: u32) {
-        let Some(country_idx) = eu5save::models::CountryIdx::from_value(country_idx) else {
-            return;
-        };
+    pub fn highlight_country(&mut self, country_idx: u32) -> Result<(), JsError> {
+        let country_idx = self.country(country_idx)?;
         self.app.highlight_country(country_idx);
+        Ok(())
     }
 
     #[wasm_bindgen]
@@ -958,18 +971,25 @@ impl Eu5App {
         self.app.highlight_market(market_id);
     }
 
-    /// Change the selection as a click at `location_idx` does.
+    /// Change the selection as a click at `location_idx` does. A click at an
+    /// index that is not in the save changes nothing.
     #[wasm_bindgen]
     pub fn click(
         &mut self,
         op: Ts<SelectionOp>,
         location_idx: u32,
     ) -> Result<Ts<MapChangeData>, JsError> {
-        let idx = eu5save::models::LocationIdx::new(location_idx);
-        map_change_ts(self.app.click(op.to_rust()?, idx))
+        let op = op.to_rust()?;
+        let change = match self.app.location_idx(location_idx) {
+            Some(idx) => self.app.click(op, idx),
+            None => self.app.no_map_change(),
+        };
+        map_change_ts(change)
     }
 
-    /// Change the selection by whole countries, whole markets or single locations.
+    /// Change the selection by whole countries, whole markets or single
+    /// locations. Ids of countries and locations that are not in the save are
+    /// left out.
     #[wasm_bindgen]
     pub fn change_selection(
         &mut self,
@@ -980,7 +1000,7 @@ impl Eu5App {
         let set = match kind.to_rust()? {
             SelectionKind::Countries => SelectionSet::Countries(
                 ids.into_iter()
-                    .filter_map(eu5save::models::CountryIdx::from_value)
+                    .filter_map(|id| self.app.country_idx(id))
                     .collect(),
             ),
             SelectionKind::Markets => SelectionSet::Markets(
@@ -990,7 +1010,7 @@ impl Eu5App {
             ),
             SelectionKind::Locations => SelectionSet::Locations(
                 ids.into_iter()
-                    .map(eu5save::models::LocationIdx::new)
+                    .filter_map(|id| self.app.location_idx(id))
                     .collect(),
             ),
         };
@@ -1040,15 +1060,19 @@ impl Eu5App {
         &mut self,
         location_idx: u32,
     ) -> Result<Ts<MapChangeData>, JsError> {
-        let idx = eu5save::models::LocationIdx::new(location_idx);
+        let idx = self.location(location_idx)?;
         map_change_ts(self.app.set_focused_location(idx))
     }
 
-    /// Focus `location_idx` when it is in the selection. Otherwise nothing changes.
+    /// Focus `location_idx` when it is in the selection. Otherwise, as for an
+    /// index that is not in the save, nothing changes.
     #[wasm_bindgen]
     pub fn focus_in_selection(&mut self, location_idx: u32) -> Result<Ts<MapChangeData>, JsError> {
-        let idx = eu5save::models::LocationIdx::new(location_idx);
-        map_change_ts(self.app.focus_in_selection(idx))
+        let change = match self.app.location_idx(location_idx) {
+            Some(idx) => self.app.focus_in_selection(idx),
+            None => self.app.no_map_change(),
+        };
+        map_change_ts(change)
     }
 
     /// Clear the focused location.
@@ -1178,7 +1202,7 @@ impl Eu5App {
         into_ts(
             self.localized()
                 .presenter()
-                .hover_data(eu5save::models::LocationIdx::new(location_id)),
+                .hover_data(self.location(location_id)?),
         )
     }
 
@@ -1202,9 +1226,9 @@ impl Eu5App {
     /// Return the GPU color ID needed to center the map at a given location.
     /// Returns None if the location has no map presence (e.g. impassable terrain).
     #[wasm_bindgen]
-    pub fn center_at(&self, location_idx: u32) -> Option<u32> {
-        let idx = eu5save::models::LocationIdx::new(location_idx);
-        self.app().center_at(idx).map(|c| c.value() as u32)
+    pub fn center_at(&self, location_idx: u32) -> Result<Option<u32>, JsError> {
+        let idx = self.location(location_idx)?;
+        Ok(self.app().center_at(idx).map(|c| c.value() as u32))
     }
 
     /// Return all countries with their localized identity, tag, and capital location idx.
@@ -1260,9 +1284,7 @@ impl Eu5App {
         &self,
         country_idx: u32,
     ) -> Result<Option<Ts<CountryProfile>>, JsError> {
-        let Some(idx) = eu5save::models::CountryIdx::from_value(country_idx) else {
-            return Ok(None);
-        };
+        let idx = self.country(country_idx)?;
         option_into_ts(self.localized().presenter().country_profile_for(idx))
     }
 
@@ -1272,9 +1294,7 @@ impl Eu5App {
         &self,
         country_idx: u32,
     ) -> Result<Option<Ts<CountryPopulationProfile>>, JsError> {
-        let Some(idx) = eu5save::models::CountryIdx::from_value(country_idx) else {
-            return Ok(None);
-        };
+        let idx = self.country(country_idx)?;
         option_into_ts(
             self.localized()
                 .presenter()
@@ -1321,7 +1341,7 @@ impl Eu5App {
         &self,
         location_idx: u32,
     ) -> Result<Option<Ts<LocationProfile>>, JsError> {
-        let idx = eu5save::models::LocationIdx::new(location_idx);
+        let idx = self.location(location_idx)?;
         option_into_ts(self.localized().presenter().location_profile_for(idx))
     }
 
@@ -1432,7 +1452,7 @@ impl Eu5App {
         &self,
         anchor_location_idx: u32,
     ) -> Result<Option<Ts<EntityHeader>>, JsError> {
-        let idx = eu5save::models::LocationIdx::new(anchor_location_idx);
+        let idx = self.location(anchor_location_idx)?;
         option_into_ts(self.localized().presenter().entity_header_for(idx))
     }
 
@@ -1442,7 +1462,7 @@ impl Eu5App {
         &self,
         anchor_location_idx: u32,
     ) -> Result<Option<Ts<MarketGoodsSection>>, JsError> {
-        let idx = eu5save::models::LocationIdx::new(anchor_location_idx);
+        let idx = self.location(anchor_location_idx)?;
         option_into_ts(self.localized().presenter().market_goods_section_for(idx))
     }
 
@@ -1472,7 +1492,7 @@ impl Eu5App {
         &self,
         anchor_location_idx: u32,
     ) -> Result<Option<Ts<LocationsSection>>, JsError> {
-        let idx = eu5save::models::LocationIdx::new(anchor_location_idx);
+        let idx = self.location(anchor_location_idx)?;
         option_into_ts(self.localized().presenter().locations_section_for(idx))
     }
 
@@ -1483,7 +1503,7 @@ impl Eu5App {
         &self,
         anchor_location_idx: u32,
     ) -> Result<Option<Ts<DiplomacySection>>, JsError> {
-        let idx = eu5save::models::LocationIdx::new(anchor_location_idx);
+        let idx = self.location(anchor_location_idx)?;
         option_into_ts(self.localized().presenter().diplomacy_section_for(idx))
     }
 }

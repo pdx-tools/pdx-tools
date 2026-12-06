@@ -315,6 +315,16 @@ impl<'bump> Eu5Workspace<'bump> {
         })
     }
 
+    /// The location at `index` in this save, if the save has one.
+    pub fn location_idx(&self, index: u32) -> Option<LocationIdx> {
+        ((index as usize) < self.gamestate.locations.len()).then(|| LocationIdx::new(index))
+    }
+
+    /// The country whose [`CountryIdx::value`] is `value`, if the save has one.
+    pub fn country_idx(&self, value: u32) -> Option<CountryIdx> {
+        CountryIdx::from_value(value).filter(|_| value as usize <= self.gamestate.countries.len())
+    }
+
     pub(crate) fn game_data(&self) -> &GameData {
         &self.game_data
     }

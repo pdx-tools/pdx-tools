@@ -173,6 +173,9 @@ fn workspace_scenarios() {
         run_workspace_scenario(save_name, "selection outside markets", ws, |ws| {
             market_selection_without_a_market_stays_empty(ws)
         });
+        run_workspace_scenario(save_name, "indices end with the save", ws, |ws| {
+            indices_end_with_the_save(ws)
+        });
         run_workspace_scenario(save_name, "timeline round trip", ws, |ws| {
             timeline_round_trip_restores_the_live_map(ws, save_name)
         });
@@ -686,6 +689,17 @@ fn market_selection_without_a_market_stays_empty(ws: &mut Eu5Workspace) {
     ws.set_map_mode(MapMode::Markets);
     ws.click(SelectionOp::Replace, outside_market);
     assert!(ws.selection_state().is_empty());
+}
+
+fn indices_end_with_the_save(ws: &Eu5Workspace) {
+    let game = ws.gamestate();
+    assert_eq!(ws.location_idx(game.locations.len() as u32), None);
+
+    let countries = game.countries.len() as u32;
+    let last_country = game.countries.iter().last().map(|e| e.idx());
+    assert_eq!(ws.country_idx(countries), last_country);
+    assert_eq!(ws.country_idx(countries + 1), None);
+    assert_eq!(ws.country_idx(0), None);
 }
 
 /// Check current owners and all map buffers before and after a timeline round trip.
