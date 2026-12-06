@@ -1,0 +1,58 @@
+[package]
+name = "pdx-tools-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+applib = { path = "../src/applib" }
+eu4app = { path = "../src/eu4app", features = ["embedded"] }
+eu4game = { path = "../src/eu4game" }
+eu4save = { git = "https://github.com/rakaly/jomini.git", default-features = false }
+eu5app = { path = "../src/eu5app" }
+flate2 = { version = "1.1.9", default-features = false, features = ["zlib-rs"] }
+jomini = { version = "0.39", default-features = false, features = ["syntax"] }
+libfuzzer-sys = "0.4"
+pdx-save-codec = { path = "../src/pdx-save-codec" }
+pdx-tokens = { path = "../src/pdx-tokens", features = ["inline"] }
+pdx-zstd = { path = "../src/pdx-zstd" }
+rawzip = "0.5.1"
+
+# Keep the fuzz crate out of the main workspace, so that normal builds and
+# tests are unaffected.
+[workspace]
+members = ["."]
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "save_codec"
+path = "fuzz_targets/save_codec.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "eu4_upload"
+path = "fuzz_targets/eu4_upload.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "eu4_analysis"
+path = "fuzz_targets/eu4_analysis.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "eu5_upload"
+path = "fuzz_targets/eu5_upload.rs"
+test = false
+doc = false
+bench = false

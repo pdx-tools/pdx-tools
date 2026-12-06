@@ -34,3 +34,18 @@ jobs:
       - name: Check Cargo.lock is in sync with manifests
         run: cargo metadata --locked --format-version=1 > /dev/null
       - run: mise run lint
+
+  fuzz:
+    runs-on: ubuntu-latest
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v4
+        with:
+          version: 2026.9.17
+          cache: false
+      - run: rustup component add clippy
+      - name: Check the fuzz targets
+        run: mise run fuzz:check

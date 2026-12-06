@@ -3146,7 +3146,6 @@ dependencies = [
  "axum",
  "bytemuck",
  "eu5app",
- "eu5save",
  "jomini",
  "mimalloc",
  "opentelemetry",
