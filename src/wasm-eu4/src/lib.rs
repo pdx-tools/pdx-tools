@@ -1,26 +1,22 @@
-use crate::{
-    models::{
-        CountriesCasualties, CountriesExpenses, CountriesIncome, CountryCultures, CountryInfoList,
-        CountryLeaders, CountryStateDetailsList, CountryTags, Estates, GreatPowers, IdeaGroups,
-        LocalizedTags, MetaRef, OptionalCountryTag, OwnedDevelopmentStatesList, PlayerHistories,
-        ProvinceList, RunningMonarchs, SingleCountryWarCasualtiesList, StaticMap, StringList, Wars,
-    },
-    savefile::{CountryHistory, CountryInstitution, CountryMana, SaveInfo},
+use crate::models::{
+    CountriesCasualties, CountriesExpenses, CountriesIncome, CountryCultures, CountryInfoList,
+    CountryLeaders, CountryStateDetailsList, CountryTags, Estates, GreatPowers, IdeaGroups,
+    LocalizedTags, OptionalCountryTag, OwnedDevelopmentStatesList, PlayerHistories, Players,
+    ProvinceList, RunningMonarchs, SingleCountryWarCasualtiesList, StringList, Wars,
+};
+use eu4app::{
+    AchievementsScore, CountryAdvisors, CountryDetails, CountryHistory, CountryInstitution,
+    CountryMana, CountryReligions, Eu4Workspace, FileObservationFrequency, HealthData,
+    LocalizedLedger, MapPayload, MapPayloadKind, MapQuickTipPayload, Monitor, ProvinceDetails,
+    ProvinceDevDensity, Reparse, RootTree, SaveInfo, TagFilter, TimelineData, TimelineKind,
+    WarInfo,
 };
 use eu4game::{game::Game, shared::Eu4Parser};
 use eu4save::{
-    CountryTag, Encoding, Eu4File, FailedResolveStrategy, MeltOptions,
-    models::{Eu4Save, Meta},
-    query::{Query, SaveCountry},
+    CountryTag, Eu4File, FailedResolveStrategy, MeltOptions, PdsDate, ProvinceId, models::Meta,
+    query::SaveCountry,
 };
 use models::{CountriesManaExpenditure, CountryDevEfficiencies};
-use savefile::{
-    AchievementsScore, CountryAdvisors, CountryDetails, CountryReligions, Estate,
-    FileObservationFrequency, HealthData, LocalizedLedger, MapPayload, MapPayloadKind,
-    MapQuickTipPayload, Monitor, ProvinceDetails, ProvinceDevDensity, Reparse, RootTree,
-    SaveFileImpl, TagFilterPayloadRaw, TimelineKind, WarInfo,
-};
-use serde::Serialize;
 use std::{collections::HashMap, io::Cursor};
 use tsify::{Ts, Tsify};
 use wasm_bindgen::prelude::*;
@@ -33,9 +29,9 @@ fn parse_tag(tag: &str) -> Result<CountryTag, JsError> {
         .map_err(|_| JsError::new(&format!("{tag} is not a country tag")))
 }
 
-fn save_country<'a>(save: &'a SaveFileImpl, tag: &str) -> Result<SaveCountry<'a>, JsError> {
+fn save_country<'a>(ws: &'a Eu4Workspace, tag: &str) -> Result<SaveCountry<'a>, JsError> {
     let tag = parse_tag(tag)?;
-    save.query
+    ws.query()
         .save_country(&tag)
         .ok_or_else(|| JsError::new(&format!("Country {tag} is not in the save")))
 }
@@ -57,7 +53,6 @@ where
 mod analysis;
 mod log;
 mod models;
-mod savefile;
 mod tokens;
 
 pub use tokens::*;
@@ -69,47 +64,12 @@ const EU4_DATE_TYPE: &'static str = r#"export type Eu4Date = string;"#;
 #[wasm_bindgen(typescript_custom_section)]
 const PROVINCE_ID_TYPE: &'static str = r#"export type ProvinceId = number;"#;
 
-#[derive(Copy, Clone, Debug, Serialize, Tsify)]
-#[serde(rename_all = "camelCase")]
-pub struct Eu4DateComponents {
-    pub year: i16,
-    pub month: u8,
-    pub day: u8,
-}
-
-impl From<eu4save::Eu4Date> for Eu4DateComponents {
-    fn from(date: eu4save::Eu4Date) -> Self {
-        use eu4save::PdsDate;
-        Self {
-            year: date.year(),
-            month: date.month(),
-            day: date.day(),
-        }
-    }
-}
-
-#[derive(Clone, Debug, Serialize, Tsify)]
-#[serde(rename_all = "camelCase")]
-pub struct TimelineNote {
-    pub key: String,
-    pub label: String,
-    pub date: Eu4DateComponents,
-}
-
-#[derive(Clone, Debug, Serialize, Tsify)]
-#[serde(rename_all = "camelCase")]
-pub struct TimelineData {
-    pub available: bool,
-    pub start: Eu4DateComponents,
-    pub end: Eu4DateComponents,
-    pub change_days: Vec<u32>,
-    pub change_counts: Vec<u32>,
-    pub notes: Vec<TimelineNote>,
-}
-
 #[wasm_bindgen]
 #[derive(Debug)]
-pub struct SaveFile(SaveFileImpl);
+pub struct SaveFile {
+    ws: Eu4Workspace<'static>, // drop order matters
+    _game_data: Vec<u8>,
+}
 
 #[wasm_bindgen]
 impl SaveFile {
@@ -120,211 +80,192 @@ impl SaveFile {
     ) -> Result<Ts<Reparse>, JsError> {
         let frequency = frequency.to_rust()?;
         into_ts(
-            self.0
-                .reparse(frequency, save_data)
+            self.ws
+                .reparse(frequency, &save_data, tokens::get_tokens())
                 .map_err(JsError::from)?,
         )
     }
 
-    pub fn get_meta_raw(&self) -> Result<Ts<MetaRef>, JsError> {
-        into_ts(MetaRef(unsafe {
-            std::mem::transmute::<&Meta, &Meta>(self.0.get_meta_raw())
-        }))
+    pub fn get_meta_raw(&self) -> Result<Ts<Meta>, JsError> {
+        Ok(self.ws.meta().into_ts()?)
     }
 
     pub fn savefile_warnings(&self) -> Result<Ts<StringList>, JsError> {
-        into_ts(self.0.savefile_warnings().into())
+        into_ts(self.ws.warnings().into())
     }
 
     pub fn get_annual_income_ledger(
         &self,
-        payload: Ts<TagFilterPayloadRaw>,
+        payload: Ts<TagFilter>,
     ) -> Result<Ts<LocalizedLedger>, JsError> {
-        into_ts(self.0.get_annual_income_ledger(payload.to_rust()?))
+        into_ts(self.ws.income_ledger(&payload.to_rust()?))
     }
 
     pub fn get_annual_nation_size_ledger(
         &self,
-        payload: Ts<TagFilterPayloadRaw>,
+        payload: Ts<TagFilter>,
     ) -> Result<Ts<LocalizedLedger>, JsError> {
-        into_ts(self.0.get_annual_nation_size_ledger(payload.to_rust()?))
+        into_ts(self.ws.nation_size_ledger(&payload.to_rust()?))
     }
 
     pub fn get_annual_score_ledger(
         &self,
-        payload: Ts<TagFilterPayloadRaw>,
+        payload: Ts<TagFilter>,
     ) -> Result<Ts<LocalizedLedger>, JsError> {
-        into_ts(self.0.get_annual_score_ledger(payload.to_rust()?))
+        into_ts(self.ws.score_ledger(&payload.to_rust()?))
     }
 
     pub fn get_annual_inflation_ledger(
         &self,
-        payload: Ts<TagFilterPayloadRaw>,
+        payload: Ts<TagFilter>,
     ) -> Result<Ts<LocalizedLedger>, JsError> {
-        into_ts(self.0.get_annual_inflation_ledger(payload.to_rust()?))
+        into_ts(self.ws.inflation_ledger(&payload.to_rust()?))
     }
 
     pub fn get_achievements(&self) -> Result<Ts<AchievementsScore>, JsError> {
-        into_ts(self.0.get_achievements())
+        into_ts(self.ws.achievements())
     }
 
     pub fn get_starting_country(&self) -> Result<Ts<OptionalCountryTag>, JsError> {
-        into_ts(self.0.get_starting_country().into())
+        into_ts(self.ws.starting_country().into())
     }
 
     pub fn get_start_date(&self) -> String {
-        self.0.get_start_date()
+        self.ws.start_date().iso_8601().to_string()
     }
 
     pub fn get_total_days(&self) -> i32 {
-        self.0.get_total_days()
+        self.ws.total_days()
     }
 
     pub fn days_to_date(&self, days: f64) -> String {
-        self.0.days_to_date(days)
+        self.ws.date_at(days as i32).iso_8601().to_string()
     }
 
-    pub fn date_to_days(&self, date: &str) -> Option<f64> {
-        self.0.date_to_days(date).map(|x| x as f64)
-    }
-
-    pub fn get_players(&self) -> Result<Ts<StaticMap>, JsError> {
-        into_ts(StaticMap(unsafe {
-            std::mem::transmute::<HashMap<&str, &str>, HashMap<&str, &str>>(self.0.get_players())
-        }))
+    pub fn get_players(&self) -> Result<Ts<Players<'static>>, JsError> {
+        let players = Players(self.ws.players()).into_ts()?;
+        Ok(Ts::new_unchecked(players.into()))
     }
 
     pub fn get_player_histories(&self) -> Result<Ts<PlayerHistories>, JsError> {
-        into_ts(self.0.get_player_histories().into())
+        into_ts(self.ws.player_histories().into())
     }
 
     pub fn get_lucky_countries(&self) -> Result<Ts<LocalizedTags>, JsError> {
-        into_ts(self.0.get_lucky_countries().into())
+        into_ts(self.ws.lucky_countries().into())
     }
 
     pub fn get_great_powers(&self) -> Result<Ts<GreatPowers>, JsError> {
-        into_ts(self.0.get_great_powers().into())
+        into_ts(self.ws.great_powers().into())
     }
 
     pub fn get_alive_countries(&self) -> Result<Ts<CountryTags>, JsError> {
-        into_ts(self.0.get_alive_countries().into())
+        into_ts(self.ws.alive_countries().into())
     }
 
-    pub fn localize_country(&self, tag: String) -> String {
-        self.0.localize_country(tag)
+    pub fn localize_country(&self, tag: &str) -> Result<String, JsError> {
+        Ok(self.ws.localize_country(parse_tag(tag)?))
     }
 
     pub fn save_info(&self) -> Result<Ts<SaveInfo>, JsError> {
-        into_ts(self.0.save_info())
+        into_ts(self.ws.info())
     }
 
-    pub fn get_provinces(
-        &self,
-        payload: Ts<TagFilterPayloadRaw>,
-    ) -> Result<Ts<ProvinceList>, JsError> {
-        into_ts(self.0.get_provinces(payload.to_rust()?).into())
+    pub fn get_provinces(&self, payload: Ts<TagFilter>) -> Result<Ts<ProvinceList>, JsError> {
+        into_ts(self.ws.provinces(&payload.to_rust()?).into())
     }
 
-    pub fn get_health(&self, payload: Ts<TagFilterPayloadRaw>) -> Result<Ts<HealthData>, JsError> {
-        into_ts(self.0.get_health(payload.to_rust()?))
+    pub fn get_health(&self, payload: Ts<TagFilter>) -> Result<Ts<HealthData>, JsError> {
+        into_ts(self.ws.health(&payload.to_rust()?))
     }
 
     pub fn get_countries(&self) -> Result<Ts<CountryInfoList>, JsError> {
-        into_ts(self.0.get_countries().into())
+        into_ts(self.ws.countries().into())
     }
 
-    pub fn get_country(&self, tag: String) -> Result<Ts<CountryDetails>, JsError> {
-        into_ts(self.0.get_country_details(save_country(&self.0, &tag)?))
+    pub fn get_country(&self, tag: &str) -> Result<Ts<CountryDetails>, JsError> {
+        into_ts(self.ws.country_details(save_country(&self.ws, tag)?))
     }
 
     pub fn get_country_mana(&self, tag: &str) -> Result<Ts<CountryMana>, JsError> {
-        into_ts(self.0.country_mana(&save_country(&self.0, tag)?))
+        into_ts(self.ws.country_mana(save_country(&self.ws, tag)?))
     }
 
     pub fn get_countries_income(
         &self,
-        payload: Ts<TagFilterPayloadRaw>,
+        payload: Ts<TagFilter>,
     ) -> Result<Ts<CountriesIncome>, JsError> {
-        into_ts(self.0.get_countries_income(payload.to_rust()?).into())
+        into_ts(self.ws.countries_income(&payload.to_rust()?).into())
     }
 
     pub fn get_countries_expenses(
         &self,
-        payload: Ts<TagFilterPayloadRaw>,
+        payload: Ts<TagFilter>,
     ) -> Result<Ts<CountriesExpenses>, JsError> {
-        into_ts(self.0.get_countries_expenses(payload.to_rust()?).into())
+        into_ts(self.ws.countries_expenses(&payload.to_rust()?).into())
     }
 
     pub fn get_countries_total_expenses(
         &self,
-        payload: Ts<TagFilterPayloadRaw>,
+        payload: Ts<TagFilter>,
     ) -> Result<Ts<CountriesExpenses>, JsError> {
-        into_ts(
-            self.0
-                .get_countries_total_expenses(payload.to_rust()?)
-                .into(),
-        )
+        into_ts(self.ws.countries_total_expenses(&payload.to_rust()?).into())
     }
 
     pub fn get_dev_efficiency(
         &self,
-        payload: Ts<TagFilterPayloadRaw>,
+        payload: Ts<TagFilter>,
     ) -> Result<Ts<CountryDevEfficiencies>, JsError> {
-        into_ts(self.0.get_dev_efficiency(payload.to_rust()?).into())
+        into_ts(self.ws.dev_efficiency(&payload.to_rust()?).into())
     }
 
     pub fn get_countries_mana(
         &self,
-        payload: Ts<TagFilterPayloadRaw>,
+        payload: Ts<TagFilter>,
     ) -> Result<Ts<CountriesManaExpenditure>, JsError> {
-        into_ts(self.0.get_countries_mana(payload.to_rust()?).into())
+        into_ts(self.ws.countries_mana(&payload.to_rust()?).into())
     }
 
     pub fn get_province_development_density(
         &self,
-        payload: Ts<TagFilterPayloadRaw>,
+        payload: Ts<TagFilter>,
     ) -> Result<Ts<ProvinceDevDensity>, JsError> {
-        into_ts(self.0.get_province_development_density(payload.to_rust()?))
+        into_ts(self.ws.development_density(&payload.to_rust()?))
     }
 
     pub fn geographical_development(
         &self,
-        payload: Ts<TagFilterPayloadRaw>,
+        payload: Ts<TagFilter>,
     ) -> Result<Ts<RootTree>, JsError> {
-        into_ts(self.0.geographical_development(payload.to_rust()?))
+        into_ts(self.ws.geographical_development(&payload.to_rust()?))
     }
 
     pub fn get_province_details(
         &self,
         province_id: u16,
     ) -> Result<Option<Ts<ProvinceDetails>>, JsError> {
-        option_into_ts(self.0.get_province_details(province_id))
+        let id = ProvinceId::from(i32::from(province_id));
+        option_into_ts(self.ws.province_details(id))
     }
 
     pub fn owned_development_states(
         &self,
-        payload: Ts<TagFilterPayloadRaw>,
+        payload: Ts<TagFilter>,
     ) -> Result<Ts<OwnedDevelopmentStatesList>, JsError> {
-        into_ts(self.0.owned_development_states(payload.to_rust()?).into())
+        into_ts(self.ws.owned_development_states(&payload.to_rust()?).into())
     }
 
     pub fn get_country_rulers(&self, tag: &str) -> Result<Ts<RunningMonarchs>, JsError> {
-        into_ts(
-            self.0
-                .get_country_rulers(save_country(&self.0, tag)?.country)
-                .into(),
-        )
+        into_ts(self.ws.country_rulers(save_country(&self.ws, tag)?).into())
     }
 
     pub fn get_country_advisors(&self, tag: &str) -> Result<Ts<CountryAdvisors>, JsError> {
-        into_ts(
-            self.0
-                .get_country_advisors(save_country(&self.0, tag)?.country),
-        )
+        into_ts(self.ws.country_advisors(save_country(&self.ws, tag)?))
     }
 
     pub fn get_country_history(&self, tag: &str) -> Result<Option<Ts<CountryHistory>>, JsError> {
-        option_into_ts(self.0.country_history(parse_tag(tag)?))
+        let country = self.ws.query().save_country(&parse_tag(tag)?);
+        option_into_ts(country.and_then(|c| self.ws.country_history(c)))
     }
 
     pub fn get_country_institutions(
@@ -334,11 +275,12 @@ impl SaveFile {
         expand_infrastructure_cost: i32,
         overrides: JsValue,
     ) -> Result<Ts<CountryInstitution>, JsError> {
-        into_ts(self.0.institution_provinces(
-            &save_country(&self.0, tag)?,
+        let overrides: HashMap<ProvinceId, f64> = serde_wasm_bindgen::from_value(overrides)?;
+        into_ts(self.ws.country_institutions(
+            save_country(&self.ws, tag)?,
             country_development_modifier,
             expand_infrastructure_cost,
-            overrides,
+            &overrides,
         ))
     }
 
@@ -346,98 +288,50 @@ impl SaveFile {
         &self,
         tag: &str,
     ) -> Result<Ts<CountryReligions>, JsError> {
-        into_ts(self.0.get_country_province_religion(parse_tag(tag)?))
+        into_ts(self.ws.country_religions(parse_tag(tag)?))
     }
 
     pub fn get_country_province_culture(&self, tag: &str) -> Result<Ts<CountryCultures>, JsError> {
-        into_ts(self.0.get_country_province_culture(parse_tag(tag)?).into())
+        into_ts(self.ws.country_cultures(parse_tag(tag)?).into())
     }
 
     pub fn get_country_leaders(&self, tag: &str) -> Result<Ts<CountryLeaders>, JsError> {
-        into_ts(
-            self.0
-                .get_country_leaders(save_country(&self.0, tag)?.country)
-                .into(),
-        )
+        into_ts(self.ws.country_leaders(save_country(&self.ws, tag)?).into())
     }
 
     pub fn get_country_states(&self, tag: &str) -> Result<Ts<CountryStateDetailsList>, JsError> {
-        into_ts(
-            self.0
-                .get_country_states(&save_country(&self.0, tag)?)
-                .into(),
-        )
+        into_ts(self.ws.country_states(save_country(&self.ws, tag)?).into())
     }
 
-    pub fn get_country_estates(&self, tag: &str) -> Result<Ts<Estates>, JsError> {
-        let result = self
-            .0
-            .get_country_estates(save_country(&self.0, tag)?.country);
-        let trans: Vec<Estate<'static>> = unsafe { std::mem::transmute(result) };
-        into_ts(trans.into())
+    pub fn get_country_estates(&self, tag: &str) -> Result<Ts<Estates<'static>>, JsError> {
+        let estates = self.ws.country_estates(save_country(&self.ws, tag)?);
+        let estates = Estates(estates).into_ts()?;
+        Ok(Ts::new_unchecked(estates.into()))
     }
 
     pub fn get_nation_idea_groups(
         &self,
-        payload: Ts<TagFilterPayloadRaw>,
+        payload: Ts<TagFilter>,
     ) -> Result<Ts<IdeaGroups>, JsError> {
-        into_ts(self.0.get_nation_idea_groups(payload.to_rust()?).into())
-    }
-
-    pub fn province_nation_owner_color(
-        &self,
-        only_players: bool,
-        incl_subjects: bool,
-        paint_subject_in_overlord_hue: bool,
-    ) -> Vec<u8> {
-        self.0.province_nation_owner_color(
-            only_players,
-            incl_subjects,
-            paint_subject_in_overlord_hue,
-        )
-    }
-
-    pub fn province_nation_controller_color(
-        &self,
-        only_players: bool,
-        incl_subjects: bool,
-        paint_subject_in_overlord_hue: bool,
-    ) -> Vec<u8> {
-        self.0.province_nation_controller_color(
-            only_players,
-            incl_subjects,
-            paint_subject_in_overlord_hue,
-        )
+        into_ts(self.ws.idea_groups(&payload.to_rust()?).into())
     }
 
     pub fn map_colors(&self, payload: Ts<MapPayload>) -> Result<Vec<u8>, JsError> {
-        Ok(self.0.map_colors(payload.to_rust()?))
+        Ok(self.ws.map_colors(&payload.to_rust()?))
     }
 
     pub fn get_timeline(&self, kind: Ts<TimelineKind>) -> Result<Ts<TimelineData>, JsError> {
-        let kind = kind.to_rust()?;
-        let start = self.0.query.save().game.start_date;
-        let end = self.0.query.save().meta.date;
-        let changes = self.0.timeline_changes(kind);
-        let (change_days, change_counts) = changes
-            .into_iter()
-            .map(|(date, count)| (start.days_until(&date).max(0) as u32, count))
-            .unzip();
-        into_ts(TimelineData {
-            available: start < end,
-            start: start.into(),
-            end: end.into(),
-            change_days,
-            change_counts,
-            notes: Vec::new(),
-        })
+        into_ts(self.ws.timeline(kind.to_rust()?))
     }
 
-    pub fn timeline_cursor(
-        &self,
-        kind: Ts<TimelineKind>,
-    ) -> Result<savefile::TimelineCursor, JsError> {
-        Ok(self.0.timeline_cursor(kind.to_rust()?))
+    pub fn timeline_cursor(&self, kind: Ts<TimelineKind>) -> Result<TimelineCursor, JsError> {
+        let cursor = self.ws.timeline_cursor(kind.to_rust()?);
+        let cursor = unsafe {
+            std::mem::transmute::<eu4app::TimelineCursor<'_>, eu4app::TimelineCursor<'static>>(
+                cursor,
+            )
+        };
+        Ok(TimelineCursor(cursor))
     }
 
     pub fn map_quick_tip(
@@ -446,56 +340,81 @@ impl SaveFile {
         payload: Ts<MapPayloadKind>,
         days: Option<i32>,
     ) -> Result<Option<Ts<MapQuickTipPayload>>, JsError> {
-        option_into_ts(self.0.map_quick_tip(province_id, payload.to_rust()?, days))
+        let id = ProvinceId::new(province_id);
+        option_into_ts(self.ws.map_quick_tip(id, payload.to_rust()?, days))
     }
 
     pub fn initial_map_position(&self) -> js_sys::Uint16Array {
-        let (x, y) = self.0.initial_map_position();
+        let (x, y) = self.ws.initial_map_position();
         js_sys::Uint16Array::from(&[x, y][..])
     }
 
-    pub fn map_position_of_tag(&self, tag: &str) -> js_sys::Uint16Array {
-        let (x, y) = self.0.map_position_of_tag(tag);
-        js_sys::Uint16Array::from(&[x, y][..])
+    pub fn map_position_of_tag(&self, tag: &str) -> Result<js_sys::Uint16Array, JsError> {
+        let (x, y) = self.ws.map_position_of(parse_tag(tag)?);
+        Ok(js_sys::Uint16Array::from(&[x, y][..]))
     }
 
-    pub fn matching_countries(
-        &self,
-        payload: Ts<TagFilterPayloadRaw>,
-    ) -> Result<Ts<LocalizedTags>, JsError> {
-        into_ts(self.0.matching_countries(payload.to_rust()?).into())
+    pub fn matching_countries(&self, payload: Ts<TagFilter>) -> Result<Ts<LocalizedTags>, JsError> {
+        into_ts(self.ws.matching_countries(&payload.to_rust()?).into())
     }
 
     pub fn countries_war_losses(
         &self,
-        payload: Ts<TagFilterPayloadRaw>,
+        payload: Ts<TagFilter>,
     ) -> Result<Ts<CountriesCasualties>, JsError> {
-        into_ts(self.0.countries_war_losses(payload.to_rust()?).into())
+        into_ts(self.ws.war_losses(&payload.to_rust()?).into())
     }
 
-    pub fn wars(&self, payload: Ts<TagFilterPayloadRaw>) -> Result<Ts<Wars>, JsError> {
-        into_ts(self.0.wars(payload.to_rust()?).into())
+    pub fn wars(&self, payload: Ts<TagFilter>) -> Result<Ts<Wars>, JsError> {
+        into_ts(self.ws.wars(&payload.to_rust()?).into())
     }
 
     pub fn get_country_casualties(
         &self,
         tag: &str,
     ) -> Result<Ts<SingleCountryWarCasualtiesList>, JsError> {
-        into_ts(self.0.get_country_casualties(parse_tag(tag)?).into())
+        into_ts(self.ws.country_casualties(parse_tag(tag)?).into())
     }
 
-    pub fn get_war(&self, war_name: String) -> Result<Option<Ts<WarInfo>>, JsError> {
-        option_into_ts(self.0.get_war(&war_name))
+    pub fn get_war(&self, war_name: &str) -> Result<Option<Ts<WarInfo>>, JsError> {
+        option_into_ts(self.ws.war(war_name))
     }
 
     pub fn monitoring_data(&self) -> Result<Ts<Monitor>, JsError> {
-        into_ts(self.0.monitoring_data())
+        into_ts(self.ws.monitor())
     }
 }
 
 #[wasm_bindgen]
 #[derive(Debug)]
-pub struct SaveFileParsed(Eu4Save, Encoding);
+pub struct TimelineCursor(eu4app::TimelineCursor<'static>);
+
+#[wasm_bindgen]
+impl TimelineCursor {
+    pub fn advance_to(&mut self, day: i32) -> TimelapseItem {
+        TimelapseItem(self.0.advance_to(day))
+    }
+
+    pub fn parts(&self) -> usize {
+        self.0.parts()
+    }
+}
+
+#[wasm_bindgen]
+#[derive(Debug, Clone)]
+pub struct TimelapseItem(eu4app::TimelapseItem);
+
+#[wasm_bindgen]
+impl TimelapseItem {
+    #[wasm_bindgen(getter)]
+    pub fn days(&self) -> i32 {
+        self.0.days
+    }
+
+    pub fn data(self) -> Vec<u8> {
+        self.0.data
+    }
+}
 
 #[wasm_bindgen]
 pub fn parse_meta(data: &[u8]) -> Result<Ts<eu4save::models::Meta>, JsError> {
@@ -517,40 +436,14 @@ pub fn parse_save(
         .parse_with(&save_data, tokens)
         .or_else(|_| parser.with_debug(true).parse_with(&save_data, tokens))?;
 
-    let save = SaveFileParsed(out.save, out.encoding);
-    game_save(save, game_data, province_id_to_color_index)
-}
-
-pub fn game_save(
-    save: SaveFileParsed,
-    game_data: Vec<u8>,
-    province_id_to_color_index: Vec<u16>,
-) -> Result<SaveFile, JsError> {
     let game_data = pdx_zstd::decode_all(&game_data)?;
     let game = Game::from_flatbuffer(&game_data);
     // Cast away the lifetime so that we can store it in a wasm-bindgen compatible struct
     let game: Game<'static> = unsafe { std::mem::transmute(game) };
-
-    let query = Query::from_save(save.0);
-    let province_owners = query.province_owners();
-    let nation_events = query.nation_events(&province_owners);
-    let player_histories = query.player_histories(&nation_events);
-    let tag_resolver = query.tag_resolver(&nation_events);
-    let war_participants = query.resolved_war_participants(&tag_resolver);
-    let religion_lookup = query.religion_lookup();
-    Ok(SaveFile(SaveFileImpl {
-        query,
-        game,
+    Ok(SaveFile {
+        ws: Eu4Workspace::new(out.save, out.encoding, game, province_id_to_color_index),
         _game_data: game_data,
-        encoding: save.1,
-        province_owners,
-        nation_events,
-        tag_resolver,
-        war_participants,
-        player_histories,
-        religion_lookup,
-        province_id_to_color_index,
-    }))
+    })
 }
 
 #[wasm_bindgen]

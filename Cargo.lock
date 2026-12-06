@@ -177,7 +177,7 @@ dependencies = [
 [[package]]
 name = "arena-serde"
 version = "0.1.0"
-source = "git+https://github.com/rakaly/jomini.git#6157c1c542706472b4d2afa0b7b6fa1b3ed05936"
+source = "git+https://github.com/rakaly/jomini.git#6a2abb8d0c9eb5ad836f7a898bec3538e79e90c1"
 dependencies = [
  "arena-serde-derive",
  "bumpalo",
@@ -187,7 +187,7 @@ dependencies = [
 [[package]]
 name = "arena-serde-derive"
 version = "0.1.0"
-source = "git+https://github.com/rakaly/jomini.git#6157c1c542706472b4d2afa0b7b6fa1b3ed05936"
+source = "git+https://github.com/rakaly/jomini.git#6a2abb8d0c9eb5ad836f7a898bec3538e79e90c1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -582,7 +582,7 @@ dependencies = [
 [[package]]
 name = "ck3save"
 version = "0.4.3"
-source = "git+https://github.com/rakaly/jomini.git#6157c1c542706472b4d2afa0b7b6fa1b3ed05936"
+source = "git+https://github.com/rakaly/jomini.git#6a2abb8d0c9eb5ad836f7a898bec3538e79e90c1"
 dependencies = [
  "jomini",
  "serde",
@@ -1056,10 +1056,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "eu4app"
+version = "0.1.0"
+dependencies = [
+ "eu4app",
+ "eu4game",
+ "eu4game-data",
+ "eu4save",
+ "pdx-fixtures",
+ "pdx-tokens",
+ "schemas",
+ "serde",
+ "tsify",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "eu4game"
 version = "0.1.0"
 dependencies = [
- "attohttpc",
  "base64",
  "bytemuck",
  "campaign-analysis",
@@ -1069,17 +1084,16 @@ dependencies = [
  "eu4save",
  "highway",
  "jomini",
+ "pdx-fixtures",
  "pdx-tokens",
  "pdx-zstd",
+ "rstest",
  "schemas",
  "serde",
  "serde_json",
  "serde_path_to_error",
- "sha1_smol",
- "tempfile",
  "thiserror 2.0.18",
  "tsify",
- "walkdir",
  "wasm-bindgen",
 ]
 
@@ -1090,7 +1104,7 @@ version = "0.1.0"
 [[package]]
 name = "eu4save"
 version = "0.8.2"
-source = "git+https://github.com/rakaly/jomini.git#6157c1c542706472b4d2afa0b7b6fa1b3ed05936"
+source = "git+https://github.com/rakaly/jomini.git#6a2abb8d0c9eb5ad836f7a898bec3538e79e90c1"
 dependencies = [
  "flate2",
  "jomini",
@@ -1108,7 +1122,6 @@ name = "eu5app"
 version = "0.1.0"
 dependencies = [
  "arena-serde",
- "attohttpc",
  "base64",
  "bumpalo",
  "bytemuck",
@@ -1119,6 +1132,7 @@ dependencies = [
  "image",
  "insta",
  "jomini",
+ "pdx-fixtures",
  "pdx-map",
  "pdx-save-codec",
  "pdx-zstd",
@@ -1158,7 +1172,7 @@ dependencies = [
 [[package]]
 name = "eu5save"
 version = "0.1.0"
-source = "git+https://github.com/rakaly/jomini.git#6157c1c542706472b4d2afa0b7b6fa1b3ed05936"
+source = "git+https://github.com/rakaly/jomini.git#6a2abb8d0c9eb5ad836f7a898bec3538e79e90c1"
 dependencies = [
  "arena-serde",
  "bumpalo",
@@ -1611,7 +1625,7 @@ checksum = "9040319a6910b901d5d49cbada4a99db52836a1b63228a05f7e2b7f8feef89b1"
 [[package]]
 name = "hoi4save"
 version = "0.4.0"
-source = "git+https://github.com/rakaly/jomini.git#6157c1c542706472b4d2afa0b7b6fa1b3ed05936"
+source = "git+https://github.com/rakaly/jomini.git#6a2abb8d0c9eb5ad836f7a898bec3538e79e90c1"
 dependencies = [
  "jomini",
  "serde",
@@ -1873,7 +1887,7 @@ dependencies = [
 [[package]]
 name = "imperator-save"
 version = "0.4.2"
-source = "git+https://github.com/rakaly/jomini.git#6157c1c542706472b4d2afa0b7b6fa1b3ed05936"
+source = "git+https://github.com/rakaly/jomini.git#6a2abb8d0c9eb5ad836f7a898bec3538e79e90c1"
 dependencies = [
  "jomini",
  "serde",
@@ -3017,6 +3031,15 @@ dependencies = [
  "walkdir",
  "webp",
  "zstd",
+]
+
+[[package]]
+name = "pdx-fixtures"
+version = "0.1.0"
+dependencies = [
+ "attohttpc",
+ "sha1_smol",
+ "tempfile",
 ]
 
 [[package]]
@@ -4762,7 +4785,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 [[package]]
 name = "vic3save"
 version = "0.1.0"
-source = "git+https://github.com/rakaly/jomini.git#6157c1c542706472b4d2afa0b7b6fa1b3ed05936"
+source = "git+https://github.com/rakaly/jomini.git#6a2abb8d0c9eb5ad836f7a898bec3538e79e90c1"
 dependencies = [
  "getrandom 0.3.4",
  "jomini",
@@ -4966,12 +4989,12 @@ name = "wasm-eu4"
 version = "0.1.0"
 dependencies = [
  "campaign-analysis",
+ "eu4app",
  "eu4game",
  "eu4save",
  "js-sys",
  "pdx-tokens",
  "pdx-zstd",
- "schemas",
  "serde",
  "serde-wasm-bindgen",
  "tsify",

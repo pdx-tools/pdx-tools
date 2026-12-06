@@ -1,8 +1,10 @@
-use super::{CountryInstitution, InstitutionCost, SaveFileImpl};
+use crate::{
+    models::{CountryInstitution, InstitutionCost},
+    workspace::Eu4Workspace,
+};
 use eu4game::ProvinceExt;
 use eu4save::{ProvinceId, models::Province, query::SaveCountry};
 use std::{collections::HashMap, ops};
-use wasm_bindgen::JsValue;
 
 // The minimum development required to be able to exploit a province
 const MIN_EXPLOITABLE_DEV: i32 = 4;
@@ -313,17 +315,15 @@ struct ProvinceInstitution<'a> {
     dev_cost_modifier_heuristic: Modifier,
 }
 
-impl SaveFileImpl {
-    pub fn institution_provinces(
+impl Eu4Workspace<'_> {
+    pub fn country_institutions(
         &self,
-        save_country: &SaveCountry<'_>,
+        save_country: SaveCountry<'_>,
         country_wide_dev_cost_modifier: f64,
         expand_infrastructure_cost: i32,
-        overrides: JsValue,
+        overrides: &HashMap<ProvinceId, f64>,
     ) -> CountryInstitution {
-        let overrides: HashMap<ProvinceId, f64> =
-            serde_wasm_bindgen::from_value(overrides).unwrap();
-        let SaveCountry { tag, country, .. } = *save_country;
+        let SaveCountry { tag, country, .. } = save_country;
         let state_lookup = self.game.province_area_lookup();
 
         let institutions = &self.query.save().game.institutions;

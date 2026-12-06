@@ -1,0 +1,980 @@
+use crate::{
+    map::WASTELAND,
+    models::{MapPayloadKind, TimelineKind},
+    workspace::Eu4Workspace,
+};
+use eu4game::province_control::{DatedTag, ProvinceControl, ProvinceTracking};
+use eu4save::{CountryTag, Eu4Date, ProvinceId, models::CountryEvent, query::ReligionIndex};
+use serde::Serialize;
+use std::collections::{HashMap, HashSet};
+
+#[derive(Copy, Clone, Debug, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub struct Eu4DateComponents {
+    pub year: i16,
+    pub month: u8,
+    pub day: u8,
+}
+
+impl From<eu4save::Eu4Date> for Eu4DateComponents {
+    fn from(date: eu4save::Eu4Date) -> Self {
+        use eu4save::PdsDate;
+        Self {
+            year: date.year(),
+            month: date.month(),
+            day: date.day(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub struct TimelineNote {
+    pub key: String,
+    pub label: String,
+    pub date: Eu4DateComponents,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub struct TimelineData {
+    pub available: bool,
+    pub start: Eu4DateComponents,
+    pub end: Eu4DateComponents,
+    pub change_days: Vec<u32>,
+    pub change_counts: Vec<u32>,
+    pub notes: Vec<TimelineNote>,
+}
+
+impl Eu4Workspace<'_> {
+    pub(crate) fn historical_map_color(
+        &self,
+        date: eu4save::Eu4Date,
+        kind: MapPayloadKind,
+    ) -> Vec<u8> {
+        match kind {
+            MapPayloadKind::Religion => {
+                let mut timelapse = ReligionTimelapse::new(self);
+                timelapse.advance_to(date)
+            }
+            MapPayloadKind::Battles => {
+                let mut timelapse = BattleTimelapse::new(self);
+                let prep_date = date.add_days(-365).max(self.query.save().game.start_date);
+                let _ = timelapse.advance_to(prep_date);
+                timelapse.advance_to(date)
+            }
+            _ => {
+                let mut timelapse = PoliticalTimelapse::new(self);
+                timelapse.advance_to(date)
+            }
+        }
+    }
+
+    pub fn timeline_cursor(&self, kind: TimelineKind) -> TimelineCursor<'_> {
+        TimelineCursor::new(self, kind)
+    }
+
+    /// Provinces that were settled or abandoned on a given date: an owner
+    /// change with no country on one side. Colonization, a native tribe on
+    /// the move, and a colony given up are all of this shape.
+    fn settlement_provinces(&self) -> HashSet<(Eu4Date, ProvinceId)> {
+        self.province_owners
+            .changes
+            .iter()
+            .filter(|change| change.from == CountryTag::NONE || change.to == CountryTag::NONE)
+            .map(|change| (change.date, change.province))
+            .collect()
+    }
+
+    fn timeline_changes(&self, kind: TimelineKind) -> Vec<(Eu4Date, u32)> {
+        use std::collections::BTreeMap;
+
+        // The strip counts the changes a player thinks of as history: a
+        // province that changes hands between countries, or changes faith.
+        // Occupations come and go with every war, and colonies and tribes on
+        // the move fill the map with small changes for centuries; both would
+        // drown the signal. Changes up to the start date are the scenario's
+        // setup, not history: province history reaches back a century before
+        // the bookmark, and it all lands on day one of the strip.
+        //
+        // The counts are read straight from the save. A timelapse would
+        // collect the same events, but also every controller change, war,
+        // and color change, and then sort them all, only to be dropped.
+        let save = self.query.save();
+        let start = save.game.start_date;
+        match kind {
+            TimelineKind::Political => {
+                let settlements = self.settlement_provinces();
+                let mut changes: BTreeMap<Eu4Date, HashSet<ProvinceId>> = BTreeMap::new();
+                for change in &self.province_owners.changes {
+                    if change.date > start && !settlements.contains(&(change.date, change.province))
+                    {
+                        changes
+                            .entry(change.date)
+                            .or_default()
+                            .insert(change.province);
+                    }
+                }
+                changes
+                    .into_iter()
+                    .map(|(date, provinces)| (date, provinces.len() as u32))
+                    .collect()
+            }
+            TimelineKind::Religion => {
+                let settlements = self.settlement_provinces();
+                let mut changes: BTreeMap<Eu4Date, HashSet<ProvinceId>> = BTreeMap::new();
+                for (id, prov) in save.game.provinces.iter() {
+                    for (date, event) in &prov.history.events {
+                        if let eu4save::models::ProvinceEvent::Religion(religion) = event
+                            && *date > start
+                            && self.religion_lookup.index(religion).is_some()
+                            && !settlements.contains(&(*date, *id))
+                        {
+                            changes.entry(*date).or_default().insert(*id);
+                        }
+                    }
+                }
+                changes
+                    .into_iter()
+                    .map(|(date, provinces)| (date, provinces.len() as u32))
+                    .collect()
+            }
+            TimelineKind::Battles => {
+                // The strip weighs a day by its casualties, the same measure
+                // the battle timelapse paints, so a skirmish does not stand
+                // as tall as a decisive battle.
+                let previous = save
+                    .game
+                    .previous_wars
+                    .iter()
+                    .flat_map(|war| war.history.events.iter());
+                let active = save
+                    .game
+                    .active_wars
+                    .iter()
+                    .flat_map(|war| war.history.events.iter());
+                let mut losses: BTreeMap<Eu4Date, u32> = BTreeMap::new();
+                for (date, event) in previous.chain(active) {
+                    if let eu4save::models::WarEvent::Battle(b) = event {
+                        let total = (b.attacker.losses + b.defender.losses).max(0) as u32;
+                        *losses.entry(*date).or_default() += total;
+                    }
+                }
+                losses.into_iter().filter(|(_, x)| *x > 0).collect()
+            }
+        }
+    }
+
+    pub fn timeline(&self, kind: TimelineKind) -> TimelineData {
+        let start = self.query.save().game.start_date;
+        let end = self.query.save().meta.date;
+        let changes = self.timeline_changes(kind);
+        let (change_days, change_counts) = changes
+            .into_iter()
+            .map(|(date, count)| (start.days_until(&date).max(0) as u32, count))
+            .unzip();
+        TimelineData {
+            available: start < end,
+            start: start.into(),
+            end: end.into(),
+            change_days,
+            change_counts,
+            notes: Vec::new(),
+        }
+    }
+}
+
+/// The province owners and controllers, and the country colors, on a date
+struct OwnerTimelapse {
+    control: ProvinceControl,
+    country_colors: HashMap<CountryTag, [u8; 4]>,
+    color_events: Vec<ColorEvent>,
+    color_index: usize,
+    /// The colors at the start date, kept so a rewind is a copy and not a
+    /// second pass over the save.
+    initial_colors: HashMap<CountryTag, [u8; 4]>,
+}
+
+struct ColorEvent {
+    date: Eu4Date,
+    tag: CountryTag,
+    color: [u8; 4],
+}
+
+impl OwnerTimelapse {
+    pub fn new(ws: &Eu4Workspace<'_>, tracking: ProvinceTracking) -> Self {
+        let country_colors = {
+            let mut colors: HashMap<CountryTag, [u8; 4]> = ws
+                .query
+                .save()
+                .game
+                .countries
+                .iter()
+                .map(|(tag, country)| {
+                    let c = country
+                        .history
+                        .events
+                        .iter()
+                        .find_map(|(_, event)| match event {
+                            CountryEvent::ChangedCountryMapColorFrom(c) => Some(c),
+                            _ => None,
+                        })
+                        .unwrap_or(&country.colors.map_color);
+
+                    (*tag, [c[0], c[1], c[2], 255])
+                })
+                .collect();
+
+            colors.insert(CountryTag::NONE, [94, 94, 94, 128]);
+
+            colors
+        };
+
+        let color_changes = ws.query.save().game.countries.iter().flat_map(|(tag, c)| {
+            let colors: Vec<_> = c
+                .history
+                .events
+                .iter()
+                .filter_map(|(date, event)| match event {
+                    CountryEvent::ChangedCountryMapColorFrom(c) => Some((*date, c)),
+                    _ => None,
+                })
+                .collect();
+
+            let mut events = Vec::with_capacity(colors.len());
+
+            // There is a color bug where the map color changes day 1 of the campaign.
+            // And everything needs to shift down a slot.
+            // See: https://pdx.tools/eu4/saves/UJjFWjkNuOyeECXZRGqhI
+            let has_color_bug = colors
+                .last()
+                .is_some_and(|(_, col)| **col == c.colors.map_color);
+
+            if has_color_bug {
+                let event_iter = colors.iter().map(|(date, col)| ColorEvent {
+                    date: *date,
+                    tag: *tag,
+                    color: [col[0], col[1], col[2], 255],
+                });
+                events.extend(event_iter);
+            } else {
+                // Otherwise we need to overlap the color changes so that we
+                // can know what the color changes to on a given date.
+                let mut colors_iter = colors.into_iter();
+                if let Some((mut current_date, _)) = colors_iter.next() {
+                    for (date, to) in colors_iter {
+                        events.push(ColorEvent {
+                            date: current_date,
+                            tag: *tag,
+                            color: [to[0], to[1], to[2], 255],
+                        });
+                        current_date = date;
+                    }
+
+                    let col = c.colors.map_color;
+                    events.push(ColorEvent {
+                        date: current_date,
+                        tag: *tag,
+                        color: [col[0], col[1], col[2], 255],
+                    });
+                }
+            }
+
+            events.into_iter()
+        });
+
+        let mut color_events: Vec<_> = color_changes.collect();
+        color_events.sort_by_key(|a| a.date);
+
+        let control =
+            ProvinceControl::new(&ws.query, &ws.province_owners, &ws.tag_resolver, tracking);
+
+        OwnerTimelapse {
+            control,
+            initial_colors: country_colors.clone(),
+            country_colors,
+            color_events,
+            color_index: 0,
+        }
+    }
+
+    /// Go back to the start date. The sorted events stay; only the running
+    /// state is restored.
+    fn rewind(&mut self) {
+        self.control.rewind();
+        self.country_colors.clone_from(&self.initial_colors);
+        self.color_index = 0;
+    }
+
+    fn advance_to(&mut self, date: Eu4Date) {
+        self.control.advance_to(date);
+
+        let remaining_events = &self.color_events[self.color_index..];
+        let pos = remaining_events.partition_point(|event| event.date <= date);
+        for event in &remaining_events[..pos] {
+            self.country_colors.insert(event.tag, event.color);
+        }
+        self.color_index += pos;
+    }
+}
+
+enum Timelapse<'a> {
+    Political(PoliticalTimelapse<'a>),
+    Religion(ReligionTimelapse<'a>),
+    Battles(BattleTimelapse<'a>),
+}
+
+impl std::fmt::Debug for Timelapse<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Timelapse::Political(_) => write!(f, "Timelapse::Political"),
+            Timelapse::Religion(_) => write!(f, "Timelapse::Religion"),
+            Timelapse::Battles(_) => write!(f, "Timelapse::Battles"),
+        }
+    }
+}
+
+impl Timelapse<'_> {
+    fn advance_to(&mut self, date: Eu4Date) -> Vec<u8> {
+        match self {
+            Timelapse::Political(x) => x.advance_to(date),
+            Timelapse::Religion(x) => x.advance_to(date),
+            Timelapse::Battles(x) => x.advance_to(date),
+        }
+    }
+
+    fn rewind(&mut self) {
+        match self {
+            Timelapse::Political(x) => x.owners.rewind(),
+            Timelapse::Religion(x) => x.rewind(),
+            Timelapse::Battles(x) => x.rewind(),
+        }
+    }
+
+    // The number of parts that color is data is divided into. Will be 2 if the
+    // primary color and country color is the same.
+    fn parts(&self) -> usize {
+        match self {
+            Timelapse::Political(_) => 2,
+            _ => 3,
+        }
+    }
+}
+
+struct PoliticalTimelapse<'a> {
+    ws: &'a Eu4Workspace<'a>,
+    owners: OwnerTimelapse,
+}
+
+impl<'a> PoliticalTimelapse<'a> {
+    pub fn new(ws: &'a Eu4Workspace<'a>) -> Self {
+        let owners = OwnerTimelapse::new(ws, ProvinceTracking::OwnerAndController);
+
+        Self { ws, owners }
+    }
+
+    fn advance_to(&mut self, date: Eu4Date) -> Vec<u8> {
+        let result_len = self.ws.color_index.len() * 4;
+        let mut result: Vec<u8> = vec![0; result_len * 2];
+        let resolver = self.ws.tag_resolver.at(date);
+        let (primary, secondary) = result.split_at_mut(result_len);
+        self.owners.advance_to(date);
+
+        for province in self.ws.game.provinces() {
+            let prov_ind = usize::from(province.id.as_u16());
+            let color = 'color: {
+                if !province.is_habitable() {
+                    break 'color &WASTELAND;
+                }
+
+                let Some(owner) = self.owners.control.owner(province.id) else {
+                    break 'color &WASTELAND;
+                };
+
+                let tag = owner.current(&resolver);
+
+                self.owners
+                    .country_colors
+                    .get(&tag)
+                    .unwrap_or(&[94, 94, 94, 128])
+            };
+
+            let secondary_color = 'color: {
+                if !province.is_habitable() {
+                    break 'color &WASTELAND;
+                }
+
+                let Some(controller) = self.owners.control.controller(province.id) else {
+                    break 'color &WASTELAND;
+                };
+
+                let tag = controller.current(&resolver);
+
+                self.owners
+                    .country_colors
+                    .get(&tag)
+                    .unwrap_or(&[94, 94, 94, 128])
+            };
+
+            let ind = self.ws.color_index[prov_ind];
+            let offset = usize::from(ind) * 4;
+            primary[offset..offset + 4].copy_from_slice(color);
+            secondary[offset..offset + 4].copy_from_slice(secondary_color);
+        }
+
+        result
+    }
+}
+
+struct ReligionEvent {
+    date: Eu4Date,
+    kind: ReligionEventKind,
+}
+
+#[derive(Debug)]
+enum ReligionEventKind {
+    ProvReligion {
+        province: ProvinceId,
+        new_religion: ReligionIndex,
+    },
+    TagReligion {
+        tag: CountryTag,
+        new_religion: ReligionIndex,
+    },
+}
+
+struct ReligionTimelapse<'a> {
+    ws: &'a Eu4Workspace<'a>,
+    owners: OwnerTimelapse,
+    country_religions: HashMap<CountryTag, ReligionIndex>,
+    religion_colors: HashMap<ReligionIndex, [u8; 4]>,
+
+    current_religions: Vec<ReligionIndex>,
+    event_index: usize,
+    events: Vec<ReligionEvent>,
+    initial: ReligionState,
+}
+
+#[derive(Clone)]
+struct ReligionState {
+    country_religions: HashMap<CountryTag, ReligionIndex>,
+    current_religions: Vec<ReligionIndex>,
+}
+
+impl<'a> ReligionTimelapse<'a> {
+    pub fn new(ws: &'a Eu4Workspace<'a>) -> Self {
+        let owners = OwnerTimelapse::new(ws, ProvinceTracking::OnlyOwner);
+
+        let religion_colors = ws
+            .query
+            .save()
+            .game
+            .religions
+            .iter()
+            .map(|(religion, _)| religion)
+            .filter_map(|religion| {
+                ws.game.religion(religion).and_then(|gr| {
+                    ws.religion_lookup
+                        .index(religion)
+                        .map(|index| (index, [gr.color[0], gr.color[1], gr.color[2], 255]))
+                })
+            })
+            .collect::<HashMap<_, _>>();
+
+        let country_religions = ws
+            .query
+            .save()
+            .game
+            .countries
+            .iter()
+            .filter_map(|(tag, country)| {
+                country
+                    .history
+                    .religion
+                    .as_ref()
+                    .or_else(|| {
+                        // Colonial nations don't store what religion they
+                        // started as. And annexed nations don't store their
+                        // latest religion. The proper solution would be to copy
+                        // the game's logic. From grotaclas:
+                        //
+                        // > I just did a quick test as Castile and created two
+                        // > CNs. One had only animist provinces and started as
+                        // > animist and the other had only sunni provinces and
+                        // > started as sunni. But in both cases the starting
+                        // > ruler was catholic.
+                        //
+                        // This seems like a lot of work to emulate for not too
+                        // much gain, so we just grab the monarch's religion as
+                        // an approximation
+                        country
+                            .history
+                            .events
+                            .iter()
+                            .filter_map(|(_, e)| e.as_monarch())
+                            .find_map(|m| m.religion.as_ref())
+                    })
+                    .or(country.religion.as_ref())
+                    .and_then(|religion| ws.religion_lookup.index(religion))
+                    .map(|index| (*tag, index))
+            })
+            .collect::<HashMap<_, _>>();
+
+        let mut events =
+            Vec::with_capacity(ws.province_owners.changes.len() + ws.game.total_provinces());
+
+        for (id, prov) in ws.query.save().game.provinces.iter() {
+            let extend = prov
+                .history
+                .events
+                .iter()
+                .filter_map(|(date, event)| match event {
+                    eu4save::models::ProvinceEvent::Religion(new_religion) => ws
+                        .religion_lookup
+                        .index(new_religion)
+                        .map(|i| ReligionEvent {
+                            date: *date,
+                            kind: ReligionEventKind::ProvReligion {
+                                province: *id,
+                                new_religion: i,
+                            },
+                        }),
+                    _ => None,
+                });
+            events.extend(extend);
+        }
+
+        for (tag, country) in &ws.query.save().game.countries {
+            let extend = country
+                .history
+                .events
+                .iter()
+                .filter_map(|(date, event)| match event {
+                    CountryEvent::Religion(new_religion) => ws
+                        .religion_lookup
+                        .index(new_religion)
+                        .map(|i| ReligionEvent {
+                            date: *date,
+                            kind: ReligionEventKind::TagReligion {
+                                tag: *tag,
+                                new_religion: i,
+                            },
+                        }),
+                    _ => None,
+                });
+            events.extend(extend);
+        }
+
+        events.sort_by_key(|a| a.date);
+
+        let default_religion = ws
+            .religion_lookup
+            .index(&String::from("noreligion"))
+            .or_else(|| {
+                let (first_religion, _) = ws.query.save().game.religions.first()?;
+                ws.religion_lookup.index(first_religion)
+            });
+
+        let mut current_religions = default_religion
+            .map(|religion| vec![religion; owners.control.province_slots()])
+            .unwrap_or_default();
+        for (id, prov) in &ws.query.save().game.provinces {
+            let first_religion = prov
+                .history
+                .religion
+                .as_ref()
+                .and_then(|x| ws.religion_lookup.index(x));
+
+            let Some(first_religion) = first_religion else {
+                continue;
+            };
+            let Some(religion) = current_religions.get_mut(usize::from(id.as_u16())) else {
+                continue;
+            };
+            *religion = first_religion;
+        }
+
+        Self {
+            initial: ReligionState {
+                country_religions: country_religions.clone(),
+                current_religions: current_religions.clone(),
+            },
+            owners,
+            current_religions,
+            country_religions,
+            religion_colors,
+            events,
+            ws,
+            event_index: 0,
+        }
+    }
+
+    fn rewind(&mut self) {
+        self.owners.rewind();
+        self.country_religions
+            .clone_from(&self.initial.country_religions);
+        self.current_religions
+            .clone_from(&self.initial.current_religions);
+        self.event_index = 0;
+    }
+
+    fn advance_to(&mut self, date: Eu4Date) -> Vec<u8> {
+        let result_len = self.ws.color_index.len() * 4;
+        let mut result: Vec<u8> = vec![0; result_len * 3];
+        let resolver = self.ws.tag_resolver.at(date);
+        let (religion_colors, country_colors) = result.split_at_mut(result_len * 2);
+        let (primary, secondary) = religion_colors.split_at_mut(result_len);
+
+        self.owners.advance_to(date);
+
+        let remaining_events = &self.events[self.event_index..];
+        let pos = remaining_events.partition_point(|event| event.date <= date);
+        let events = &remaining_events[..pos];
+        self.event_index += pos;
+
+        for event in events {
+            match event.kind {
+                ReligionEventKind::ProvReligion {
+                    province,
+                    new_religion,
+                } => {
+                    let ind = usize::from(province.as_u16());
+                    if let Some(religion) = self.current_religions.get_mut(ind) {
+                        *religion = new_religion;
+                    }
+                }
+                ReligionEventKind::TagReligion { tag, new_religion } => {
+                    self.country_religions.insert(tag, new_religion);
+                }
+            }
+        }
+
+        for province in self.ws.game.provinces() {
+            let prov_ind = usize::from(province.id.as_u16());
+            let (primary_color, country_color) = 'color: {
+                if !province.is_habitable() {
+                    break 'color (&WASTELAND, &WASTELAND);
+                }
+
+                let Some(DatedTag { date, tag: owner }) = self.owners.control.owner(province.id)
+                else {
+                    break 'color (&WASTELAND, &WASTELAND);
+                };
+
+                if owner.is_none() {
+                    break 'color (&[94, 94, 94, 128], &[94, 94, 94, 128]);
+                }
+
+                let tag = resolver
+                    .resolve(owner, date)
+                    .map(|x| x.stored)
+                    .unwrap_or(owner);
+
+                let owner_religion_color = self
+                    .country_religions
+                    .get(&tag)
+                    .and_then(|religion| self.religion_colors.get(religion))
+                    .unwrap_or(&[94, 94, 94, 128]);
+
+                let country_color = self
+                    .owners
+                    .country_colors
+                    .get(&tag)
+                    .unwrap_or(&[94, 94, 94, 128]);
+                (owner_religion_color, country_color)
+            };
+
+            let secondary_color = 'color: {
+                // If the owner doesn't have a religion color then also mark the
+                // province as not having a religion color. This is so we don't
+                // clutter the map by showing colors for unowned provinces.
+                if primary_color == &[94, 94, 94, 128] {
+                    break 'color primary_color;
+                }
+
+                if !province.is_habitable() {
+                    break 'color &WASTELAND;
+                }
+
+                let Some(religion) = self.current_religions.get(prov_ind) else {
+                    break 'color &WASTELAND;
+                };
+
+                self.religion_colors
+                    .get(religion)
+                    .unwrap_or(&[94, 94, 94, 128])
+            };
+
+            let ind = self.ws.color_index[prov_ind];
+            let offset = usize::from(ind) * 4;
+            primary[offset..offset + 4].copy_from_slice(primary_color);
+            secondary[offset..offset + 4].copy_from_slice(secondary_color);
+            country_colors[offset..offset + 4].copy_from_slice(country_color);
+        }
+
+        result
+    }
+}
+
+struct BattleEvent {
+    date: Eu4Date,
+    province: ProvinceId,
+    kind: BattleEventKind,
+}
+
+#[derive(Debug)]
+enum BattleEventKind {
+    Battle { losses: i32 },
+}
+
+/// The shortest a battle's stripe stays on the map, in campaign days. At
+/// playback pace (a year a second) this is a quarter of a second.
+const BATTLE_FLASH_MIN_DAYS: i32 = 90;
+
+/// The longest a stripe stays after a jump forward, so a scrub across a
+/// century shows the battles of its last year and not all of them.
+const BATTLE_FLASH_MAX_DAYS: i32 = 365;
+
+pub(crate) struct BattleTimelapse<'a> {
+    ws: &'a Eu4Workspace<'a>,
+    owners: OwnerTimelapse,
+    current_losses: Vec<i32>,
+    /// Days after the start of the latest battle in each province, or
+    /// `i32::MIN` for a province that has seen none yet.
+    last_battle: Vec<i32>,
+    /// The date of the previous frame, if the cursor moved forward to reach
+    /// this one. A rewind clears it.
+    previous: Option<Eu4Date>,
+    event_index: usize,
+    events: Vec<BattleEvent>,
+}
+
+impl<'a> BattleTimelapse<'a> {
+    pub fn new(ws: &'a Eu4Workspace<'a>) -> Self {
+        let owners = OwnerTimelapse::new(ws, ProvinceTracking::OnlyOwner);
+
+        let previous_events = ws
+            .query
+            .save()
+            .game
+            .previous_wars
+            .iter()
+            .flat_map(|war| war.history.events.iter());
+        let active_events = ws
+            .query
+            .save()
+            .game
+            .active_wars
+            .iter()
+            .flat_map(|war| war.history.events.iter());
+        let war_events = previous_events.chain(active_events);
+
+        let battles = war_events.filter_map(|(date, event)| match event {
+            eu4save::models::WarEvent::Battle(b) => {
+                Some((*date, b.location, b.attacker.losses + b.defender.losses))
+            }
+            _ => None,
+        });
+
+        let mut events: Vec<_> = battles
+            .map(|(date, province, losses)| BattleEvent {
+                date,
+                province,
+                kind: BattleEventKind::Battle { losses },
+            })
+            .collect();
+
+        events.sort_by_key(|a| a.date);
+
+        let current_losses = vec![0; owners.control.province_slots()];
+        let last_battle = vec![i32::MIN; owners.control.province_slots()];
+        Self {
+            owners,
+            current_losses,
+            last_battle,
+            previous: None,
+            events,
+            ws,
+            event_index: 0,
+        }
+    }
+
+    fn rewind(&mut self) {
+        self.owners.rewind();
+        self.current_losses.fill(0);
+        self.last_battle.fill(i32::MIN);
+        self.previous = None;
+        self.event_index = 0;
+    }
+
+    /// How far back a battle can be and still stripe its province. A frame
+    /// that follows another covers at least the days between them, so no
+    /// battle falls between two frames unseen; the window is otherwise
+    /// bounded so a stripe reads as a flash at any pace.
+    fn flash_window(&self, date: Eu4Date) -> i32 {
+        let step = self
+            .previous
+            .map(|previous| previous.days_until(&date))
+            .unwrap_or(0);
+        step.clamp(BATTLE_FLASH_MIN_DAYS, BATTLE_FLASH_MAX_DAYS)
+    }
+
+    pub(crate) fn advance_to(&mut self, date: Eu4Date) -> Vec<u8> {
+        let result_len = self.ws.color_index.len() * 4;
+        let mut result: Vec<u8> = vec![0; result_len * 3];
+        let resolver = self.ws.tag_resolver.at(date);
+        let (religion_colors, country_colors) = result.split_at_mut(result_len * 2);
+        let (primary, secondary) = religion_colors.split_at_mut(result_len);
+
+        self.owners.advance_to(date);
+
+        let remaining_events = &self.events[self.event_index..];
+        let pos = remaining_events.partition_point(|event| event.date <= date);
+        let events = &remaining_events[..pos];
+        self.event_index += pos;
+
+        let start = self.ws.query.save().game.start_date;
+        for event in events {
+            let ind = usize::from(event.province.as_u16());
+            let (Some(last_battle), Some(current_losses)) = (
+                self.last_battle.get_mut(ind),
+                self.current_losses.get_mut(ind),
+            ) else {
+                continue;
+            };
+
+            match event.kind {
+                BattleEventKind::Battle { losses } => {
+                    *last_battle = start.days_until(&event.date);
+                    *current_losses += losses;
+                }
+            }
+        }
+
+        // The stripe is a flash: a province keeps it only while its latest
+        // battle is within the window behind this frame.
+        let flash_since = start.days_until(&date) - self.flash_window(date);
+        self.previous = Some(date);
+
+        let max_losses = self.current_losses.iter().max().copied().unwrap_or(0);
+        let min_color = [203., 213., 225.];
+        let diff_color = [244. - 203., 63. - 213., 94. - 225.];
+
+        for province in self.ws.game.provinces() {
+            let prov_ind = usize::from(province.id.as_u16());
+            let (primary_color, country_color) = 'color: {
+                if !province.is_habitable() {
+                    break 'color (WASTELAND, &WASTELAND);
+                }
+
+                let Some(DatedTag { date, tag: owner }) = self.owners.control.owner(province.id)
+                else {
+                    break 'color (WASTELAND, &WASTELAND);
+                };
+
+                let tag = resolver
+                    .resolve(owner, date)
+                    .map(|x| x.stored)
+                    .unwrap_or(owner);
+
+                let losses = self.current_losses.get(prov_ind).copied().unwrap_or(0);
+                let ratio = losses as f64 / max_losses as f64;
+                let battle_color = [
+                    (min_color[0] + ratio * diff_color[0]).round() as u8,
+                    (min_color[1] + ratio * diff_color[1]).round() as u8,
+                    (min_color[2] + ratio * diff_color[2]).round() as u8,
+                    255,
+                ];
+
+                let country_color = self
+                    .owners
+                    .country_colors
+                    .get(&tag)
+                    .unwrap_or(&[94, 94, 94, 128]);
+                (battle_color, country_color)
+            };
+
+            let secondary_color = primary_color;
+            let ind = self.ws.color_index[prov_ind];
+            let offset = usize::from(ind) * 4;
+            primary[offset..offset + 4].copy_from_slice(&primary_color);
+            secondary[offset..offset + 4].copy_from_slice(&secondary_color);
+            country_colors[offset..offset + 4].copy_from_slice(country_color);
+        }
+
+        let flashing = self
+            .last_battle
+            .iter()
+            .zip(&self.ws.color_index)
+            .filter(|(last, _)| **last >= flash_since);
+        for (_, ind) in flashing {
+            let offset = usize::from(*ind) * 4;
+            secondary[offset..offset + 4].copy_from_slice(&[15, 23, 42, 255]);
+        }
+
+        result
+    }
+}
+
+#[derive(Debug)]
+pub struct TimelineCursor<'a> {
+    timelapse: Timelapse<'a>,
+    start: Eu4Date,
+    current: Eu4Date,
+    end: Eu4Date,
+}
+
+impl<'a> TimelineCursor<'a> {
+    fn new(save: &'a Eu4Workspace<'a>, kind: TimelineKind) -> Self {
+        let start = save.query.save().game.start_date;
+        let end = save.query.save().meta.date;
+        let timelapse = match kind {
+            TimelineKind::Political => Timelapse::Political(PoliticalTimelapse::new(save)),
+            TimelineKind::Religion => Timelapse::Religion(ReligionTimelapse::new(save)),
+            TimelineKind::Battles => Timelapse::Battles(BattleTimelapse::new(save)),
+        };
+        Self {
+            timelapse,
+            start,
+            current: start,
+            end,
+        }
+    }
+
+    pub fn advance_to(&mut self, day: i32) -> TimelapseItem {
+        let next_date = self.start.add_days(day).clamp(self.start, self.end);
+        if next_date < self.current {
+            self.timelapse.rewind();
+        }
+        let data = self.timelapse.advance_to(next_date);
+        self.current = next_date;
+        TimelapseItem {
+            days: self.start.days_until(&next_date),
+            data,
+        }
+    }
+
+    pub fn parts(&self) -> usize {
+        self.timelapse.parts()
+    }
+}
+
+#[derive(Clone)]
+pub struct TimelapseItem {
+    /// Days after the timeline start, after the cursor clamped the request.
+    /// The date itself is derived by the caller from the same calendar.
+    pub days: i32,
+    pub data: Vec<u8>,
+}
+
+impl std::fmt::Debug for TimelapseItem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TimelapseItem")
+            .field("days", &self.days)
+            .field("data_len", &self.data.len())
+            .finish()
+    }
+}

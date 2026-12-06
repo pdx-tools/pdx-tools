@@ -1,82 +1,31 @@
-use crate::utils;
-use eu4game::shared::Eu4Parser;
+use crate::parse;
+use eu4game::shared::playthrough_id;
 use eu4save::query::Query;
+use std::collections::HashSet;
 
 #[test]
-fn test_playthrough_id() {
-    let data = utils::request("arda-shahansha.eu4");
-    let save = Eu4Parser::new().parse(&data).unwrap().save;
+fn groups_match_within_and_differ_across_campaigns() {
+    let groups = [
+        &["arda-shahansha.eu4", "arda-persia.eu4"][..],
+        &["ragusa.bin.eu4", "ragusa2.bin.eu4"],
+        &["ita2.eu4", "ita2_later.eu4", "ita2_later13.eu4"],
+        &["tartartar.eu4", "tartar-gold.eu4"],
+        &["PREMADE1.eu4.zst", "PREMADE2.eu4"],
+    ];
+    let ids: Vec<HashSet<String>> = groups
+        .iter()
+        .map(|group| {
+            group
+                .iter()
+                .map(|name| playthrough_id(&Query::from_save(parse(name).save)))
+                .collect()
+        })
+        .collect();
 
-    let playthrough_id1 = eu4game::shared::playthrough_id(&Query::from_save(save));
-
-    let data = utils::request("arda-persia.eu4");
-    let save = Eu4Parser::new().parse(&data).unwrap().save;
-    let playthrough_id2 = eu4game::shared::playthrough_id(&Query::from_save(save));
-
-    assert_eq!(playthrough_id1, playthrough_id2);
+    assert!(ids.iter().all(|x| x.len() == 1), "{ids:?}");
     assert_eq!(
-        playthrough_id1.as_str(),
-        "9Y4PpPTHNWtK4rOn/bfWGUwP9yuFA6fK6yVbav8A+JY="
+        ids.iter().flatten().collect::<HashSet<_>>().len(),
+        groups.len()
     );
-}
-
-#[test]
-fn test_playthrough_id2() {
-    let data = utils::request("ragusa.bin.eu4");
-    let save = Eu4Parser::new().parse(&data).unwrap().save;
-
-    let playthrough_id1 = eu4game::shared::playthrough_id(&Query::from_save(save));
-
-    let data = utils::request("ragusa2.bin.eu4");
-    let save = Eu4Parser::new().parse(&data).unwrap().save;
-    let playthrough_id2 = eu4game::shared::playthrough_id(&Query::from_save(save));
-
-    assert_eq!(playthrough_id1, playthrough_id2);
-}
-
-#[test]
-fn test_playthrough_id3() {
-    let data = utils::request("ita2_later.eu4");
-    let save = Eu4Parser::new().parse(&data).unwrap().save;
-
-    let playthrough_id1 = eu4game::shared::playthrough_id(&Query::from_save(save));
-
-    let data = utils::request("ita2_later13.eu4");
-    let save = Eu4Parser::new().parse(&data).unwrap().save;
-    let playthrough_id2 = eu4game::shared::playthrough_id(&Query::from_save(save));
-
-    let data = utils::request("ita2.eu4");
-    let save = Eu4Parser::new().parse(&data).unwrap().save;
-    let playthrough_id3 = eu4game::shared::playthrough_id(&Query::from_save(save));
-
-    assert_eq!(playthrough_id1, playthrough_id2);
-    assert_eq!(playthrough_id1, playthrough_id3);
-}
-
-#[test]
-fn test_playthrough_id4() {
-    let data = utils::request("tartartar.eu4");
-    let save = Eu4Parser::new().parse(&data).unwrap().save;
-
-    let playthrough_id1 = eu4game::shared::playthrough_id(&Query::from_save(save));
-
-    let data = utils::request("tartar-gold.eu4");
-    let save = Eu4Parser::new().parse(&data).unwrap().save;
-    let playthrough_id2 = eu4game::shared::playthrough_id(&Query::from_save(save));
-
-    assert_eq!(playthrough_id1, playthrough_id2);
-}
-
-#[test]
-fn test_playthrough_id5() {
-    let data = utils::request("PREMADE1.eu4.zst");
-    let save = Eu4Parser::new().parse(&data).unwrap().save;
-
-    let playthrough_id1 = eu4game::shared::playthrough_id(&Query::from_save(save));
-
-    let data = utils::request("PREMADE2.eu4");
-    let save = Eu4Parser::new().parse(&data).unwrap().save;
-    let playthrough_id2 = eu4game::shared::playthrough_id(&Query::from_save(save));
-
-    assert_eq!(playthrough_id1, playthrough_id2);
+    assert!(ids[0].contains("9Y4PpPTHNWtK4rOn/bfWGUwP9yuFA6fK6yVbav8A+JY="));
 }

@@ -1,14 +1,36 @@
-use super::{LocalizedTag, SaveFileImpl};
+use crate::{models::LocalizedTag, workspace::Eu4Workspace};
 use eu4save::CountryTag;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
-mod models;
-pub use models::*;
+#[derive(Debug, Serialize, Deserialize, PartialEq, Clone, Copy)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+pub enum TagsState {
+    #[serde(rename = "all")]
+    All,
+    #[serde(rename = "none")]
+    None,
+}
 
-#[derive(Serialize, Deserialize, Clone)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub struct TagFilterPayload {
+#[derive(Debug, Serialize, Deserialize, PartialEq, Clone, Copy)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+pub enum AiTagsState {
+    #[serde(rename = "all")]
+    All,
+    #[serde(rename = "alive")]
+    Alive,
+    #[serde(rename = "great")]
+    Great,
+    #[serde(rename = "dead")]
+    Dead,
+    #[serde(rename = "none")]
+    None,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub struct TagFilter {
     pub players: TagsState,
     pub ai: AiTagsState,
     pub include: Vec<CountryTag>,
@@ -16,34 +38,10 @@ pub struct TagFilterPayload {
     pub include_subjects: bool,
 }
 
-impl From<TagFilterPayloadRaw> for TagFilterPayload {
-    fn from(x: TagFilterPayloadRaw) -> Self {
-        let include = x
-            .include
-            .iter()
-            .filter_map(|x| x.parse::<CountryTag>().ok())
-            .collect();
-        let exclude = x
-            .exclude
-            .iter()
-            .filter_map(|x| x.parse::<CountryTag>().ok())
-            .collect();
-        TagFilterPayload {
-            players: x.players,
-            ai: x.ai,
-            include,
-            exclude,
-            include_subjects: x.include_subjects,
-        }
-    }
-}
-
-impl SaveFileImpl {
-    pub fn matching_countries(&self, payload: TagFilterPayloadRaw) -> Vec<LocalizedTag> {
-        let payload = TagFilterPayload::from(payload);
-
+impl Eu4Workspace<'_> {
+    pub fn matching_countries(&self, filter: &TagFilter) -> Vec<LocalizedTag> {
         let mut result: Vec<_> = self
-            .matching_tags(&payload)
+            .matching_tags(filter)
             .into_iter()
             .map(|tag| self.localize_tag(tag))
             .collect();
@@ -53,7 +51,11 @@ impl SaveFileImpl {
         result
     }
 
-    pub fn matching_tags(&self, payload: &TagFilterPayload) -> HashSet<CountryTag> {
+    pub fn matching_tags(&self, filter: &TagFilter) -> HashSet<CountryTag> {
+        self.matching_tags_with(filter, filter.ai)
+    }
+
+    fn matching_tags_with(&self, filter: &TagFilter, ai: AiTagsState) -> HashSet<CountryTag> {
         let existing_tags: HashSet<_> = self
             .province_owners
             .initial
@@ -69,7 +71,7 @@ impl SaveFileImpl {
             )
             .collect();
 
-        let mut tags: HashSet<CountryTag> = payload.include.iter().copied().collect();
+        let mut tags: HashSet<CountryTag> = filter.include.iter().copied().collect();
         let players: HashSet<_> = self.all_players().into_iter().collect();
         for (tag, country) in &self.query.save().game.countries {
             if tag.is_none() || !existing_tags.contains(tag) {
@@ -77,12 +79,9 @@ impl SaveFileImpl {
             }
 
             let insert = if players.contains(tag) {
-                matches!(
-                    (payload.players, country.num_of_cities),
-                    (TagsState::All, _) | (TagsState::Dead, 0) | (TagsState::Alive, _)
-                )
+                filter.players == TagsState::All
             } else {
-                match (payload.ai, country) {
+                match (ai, country) {
                     (AiTagsState::All, _) => true,
                     (AiTagsState::Dead, x) if x.num_of_cities == 0 => true,
                     (AiTagsState::Alive, x) if x.num_of_cities != 0 => true,
@@ -98,7 +97,7 @@ impl SaveFileImpl {
             }
         }
 
-        if payload.include_subjects {
+        if filter.include_subjects {
             let included_subjects = tags
                 .iter()
                 .filter_map(|tag| self.query.country(tag))
@@ -114,7 +113,7 @@ impl SaveFileImpl {
 
         // If the user wants to view great tags but there fewer than 8 alive
         // great powers then use the best historical great powers
-        if tags.len() < 8 && payload.ai == AiTagsState::Great {
+        if tags.len() < 8 && ai == AiTagsState::Great {
             let mut great_scores: Vec<_> = self
                 .query
                 .save()
@@ -134,10 +133,44 @@ impl SaveFileImpl {
             tags.extend(dead_greats)
         }
 
-        for tag in &payload.exclude {
+        for tag in &filter.exclude {
             tags.remove(tag);
         }
 
         tags
+    }
+
+    pub(crate) fn filter_stored_tags(
+        &self,
+        filter: &TagFilter,
+        limit: usize,
+    ) -> HashSet<CountryTag> {
+        let tags = self.matching_tags(filter);
+        if tags.len() > limit {
+            let ai = if self.player_histories.len() == 1 {
+                AiTagsState::Great
+            } else {
+                AiTagsState::None
+            };
+
+            let ntags = self.matching_tags_with(filter, ai);
+
+            let inter: HashSet<CountryTag> = tags.intersection(&ntags).cloned().collect();
+            if inter.is_empty() {
+                tags.into_iter()
+                    .enumerate()
+                    .filter(|(i, _x)| *i < limit)
+                    .map(|(_i, x)| x)
+                    .collect()
+            } else {
+                inter
+            }
+        } else if filter.ai == AiTagsState::Alive && self.player_histories.len() == 1 {
+            // If there are fewer AI alive than the limit, we should consider
+            // past greats to the AI that is alive
+            self.matching_tags_with(filter, AiTagsState::Great)
+        } else {
+            tags
+        }
     }
 }

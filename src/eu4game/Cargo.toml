@@ -35,7 +35,5 @@ wasm-bindgen = { workspace = true, optional = true }
 [dev-dependencies]
 serde_json = { workspace = true }
 campaign-analysis = { workspace = true }
-attohttpc = { workspace = true }
-sha1_smol = { workspace = true }
-tempfile = { workspace = true }
-walkdir = { workspace = true }
+pdx-fixtures = { workspace = true }
+rstest = { workspace = true }

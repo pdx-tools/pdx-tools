@@ -6,12 +6,14 @@ members = [
   "src/bench",
   "src/campaign-analysis",
   "src/eu4-achievements",
+  "src/eu4app",
   "src/eu4game",
   "src/eu4game-data",
   "src/eu5app",
   "src/eu5native",
   "src/pdx-admin-cli",
   "src/pdx-assets",
+  "src/pdx-fixtures",
   "src/pdx-fun-cli",
   "src/pdx-map",
   "src/pdx-map-cli",
@@ -52,6 +54,7 @@ criterion = { version = "0.8", default-features = false }
 csv = "1.4"
 erased-serde = "0.4.10"
 eu4-achievements = { path = "src/eu4-achievements", default-features = false }
+eu4app = { path = "src/eu4app" }
 eu4game = { path = "src/eu4game", default-features = false }
 eu4game-data = { path = "src/eu4game-data", default-features = false }
 eu4save = { git = "https://github.com/rakaly/jomini.git", default-features = false }
@@ -84,6 +87,7 @@ opentelemetry-otlp = { version = "0.32", default-features = false, features = [
 ] }
 opentelemetry_sdk = { version = "0.32", features = ["trace"] }
 pdx-assets = { path = "src/pdx-assets" }
+pdx-fixtures = { path = "src/pdx-fixtures" }
 pdx-map = { path = "src/pdx-map", default-features = false }
 pdx-save-codec = { path = "src/pdx-save-codec", default-features = false }
 pdx-screenshot = { path = "src/pdx-screenshot" }

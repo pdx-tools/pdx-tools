@@ -36,10 +36,10 @@ path = "tests/it/main.rs"
 
 [dev-dependencies]
 campaign-analysis = { workspace = true }
-attohttpc = { workspace = true }
 bytemuck = { workspace = true }
 eu5app = { path = ".", features = ["game-install", "track-parse"] }
 insta = { workspace = true, features = ["glob"] }
+pdx-fixtures = { workspace = true }
 rstest = { workspace = true }
 serde_json = { workspace = true }
 tempfile = { workspace = true }
