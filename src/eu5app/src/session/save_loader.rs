@@ -43,18 +43,18 @@ impl Eu5DateComponents {
 }
 
 /// A reader that copies every byte it reads to an observer.
-struct TeeReader<'a, W> {
+struct TeeReader<'a> {
     reader: Box<dyn Read + 'a>,
-    observer: &'a mut W,
+    observer: &'a mut dyn Write,
 }
 
-impl<W> std::fmt::Debug for TeeReader<'_, W> {
+impl std::fmt::Debug for TeeReader<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("TeeReader").finish()
     }
 }
 
-impl<W: Write> Read for TeeReader<'_, W> {
+impl Read for TeeReader<'_> {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         let n = self.reader.read(buf)?;
         self.observer.write_all(&buf[..n])?;
@@ -157,8 +157,8 @@ fn text_deserializer(reader: &mut dyn Read) -> Eu5TextDeserializer<&mut dyn Read
     TextDeserializer::from_reader(reader, Utf8Encoding::new())
 }
 
-fn binary_deserializer<'a, 'res, RES: TokenResolver, W: Write>(
-    reader: TeeReader<'a, W>,
+fn binary_deserializer<'a, 'res, RES: TokenResolver>(
+    reader: TeeReader<'a>,
     resolver: &'res RES,
 ) -> Eu5BinaryDeserializer<'a, 'res, RES> {
     BinaryFormatDeserializer::from_reader(reader, Eu5BinaryFormat::new(resolver))
