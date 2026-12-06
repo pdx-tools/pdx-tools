@@ -33,11 +33,11 @@ async function openFiles(page: Page, files: string[]) {
   }
 }
 
-async function expectEu5Date(page: Page, year: number) {
+async function expectEu5Date(page: Page, date: string) {
   const header = page.locator("header").filter({
     has: page.getByRole("link", { name: "Return to home" }),
   });
-  await expect(header).toContainText(new RegExp(`${year}\\s*Apr 1`));
+  await expect(header).toContainText(new RegExp(date.replace(" ", "\\s*")));
 }
 
 async function expectFranceSelection(page: Page) {
@@ -78,20 +78,17 @@ async function stepTimeline(page: Page) {
 // These files use one text save with different metadata dates.
 // Equal field lengths keep the metadata length in the save header correct.
 async function eu5Files(info: TestInfo) {
-  const first = await saveFixture("eu5", "debug-1.0.eu5");
+  const first = await saveFixture("eu5", "debug-1.4.eu5");
   const original = await fs.readFile(first);
   const later = Buffer.from(original);
-  const date = later.indexOf("date=1337.4.1");
+  const date = later.indexOf("date=1339.9.1");
   expect(date).toBeGreaterThan(0);
-  later.write("date=1338.4.1", date);
+  later.write("date=1340.9.1", date);
   const headerEnd = later.indexOf("\n") + 1;
-  const metadataLength = Number.parseInt(
-    later.subarray(headerEnd - 9, headerEnd - 1).toString(),
-    16,
-  );
+  const metadataLength = Number.parseInt(later.subarray(15, 23).toString(), 16);
   expect(metadataLength).toBeGreaterThan(0);
   const invalid = Buffer.from(later.subarray(0, headerEnd + metadataLength));
-  invalid.write("date=1339.4.1", date);
+  invalid.write("date=1341.9.1", date);
   const broken = Buffer.concat([invalid, Buffer.from("invalid_gamestate={")]);
   const files = {
     first,
@@ -148,8 +145,8 @@ test("EU5 campaign steps keep the view and recover from an invalid save", async 
 }, info) => {
   const files = await eu5Files(info);
   await openFiles(page, [files.first, files.later, files.broken]);
-  await openListedSave(page, "debug-1.0.eu5");
-  await expectEu5Date(page, 1337);
+  await openListedSave(page, "debug-1.4.eu5");
+  await expectEu5Date(page, "1339 Sep 1");
   await page.getByRole("button", { name: "Search countries or locations", exact: true }).click();
   await page.getByPlaceholder("Search countries or locations...").fill("FRA");
   await page.getByRole("option", { name: /FRA France/ }).click();
@@ -179,7 +176,7 @@ test("EU5 campaign steps keep the view and recover from an invalid save", async 
   await info.attach("campaign-view", { body: view, contentType: "image/png" });
 
   await openListedSave(page, "later.eu5");
-  await expectEu5Date(page, 1338);
+  await expectEu5Date(page, "1340 Sep 1");
   await expect(religion).toHaveAttribute("aria-pressed", "true");
   await expectFranceSelection(page);
   await page.mouse.move(0, 0);
@@ -187,21 +184,19 @@ test("EU5 campaign steps keep the view and recover from an invalid save", async 
 
   await openListedSave(page, "broken.eu5", { fails: true });
   await expect(page.getByText("Could not open the save", { exact: true }).first()).toBeVisible();
-  await expectEu5Date(page, 1338);
+  await expectEu5Date(page, "1340 Sep 1");
   await expect(religion).toHaveAttribute("aria-pressed", "true");
-  await openListedSave(page, "debug-1.0.eu5");
-  await expectEu5Date(page, 1337);
+  await openListedSave(page, "debug-1.4.eu5");
+  await expectEu5Date(page, "1339 Sep 1");
 });
 
 test("EU5 warns about another campaign, resets its view, and steps back across patches", async ({
   page,
 }) => {
   const observer = "SP_MLO_1617_04_01_166d38a1-bffb-4182-9e37-9540b0c2ac4f.eu5";
-  await openFiles(page, [
-    await saveFixture("eu5", "debug-1.0.eu5"),
-    await saveFixture("eu5", observer),
-  ]);
-  await openListedSave(page, "debug-1.0.eu5");
+  const player = "SP_ironman_95ff2d32-01d9-446a-98bb-9eec434606a5.eu5";
+  await openFiles(page, [await saveFixture("eu5", player), await saveFixture("eu5", observer)]);
+  await openListedSave(page, player);
   const modes = page.getByRole("navigation", { name: "Map modes" });
   await modes.getByRole("button", { name: "Religion", exact: true }).click();
   await page
@@ -211,7 +206,7 @@ test("EU5 warns about another campaign, resets its view, and steps back across p
   const row = page.getByRole("listitem").filter({ has: page.getByText(observer, { exact: true }) });
   await expect(row).toContainText("This save is from another campaign");
   await row.getByRole("button", { name: "Open save" }).click();
-  await expectEu5Date(page, 1617);
+  await expectEu5Date(page, "1617 Apr 1");
   await expect(modes.getByRole("button", { name: "Political", exact: true })).toHaveAttribute(
     "aria-pressed",
     "true",
@@ -223,7 +218,7 @@ test("EU5 warns about another campaign, resets its view, and steps back across p
   const canvas = page.locator("canvas").first();
   await canvas.focus();
   await page.keyboard.press("[");
-  await expectEu5Date(page, 1337);
+  await expectEu5Date(page, "1421 Jun 1");
   await expectSaveIndex(page, 1, 2);
   await expect(canvas).toBeFocused();
 });
@@ -288,7 +283,7 @@ test("EU5 keeps the selection when it steps between an upload and a local save",
   expect(path).toMatch(/^\/eu5\/saves\/\w+$/);
 
   await openFiles(page, [files.later]);
-  await expectEu5Date(page, 1338);
+  await expectEu5Date(page, "1340 Sep 1");
   await expectSaveIndex(page, 2, 2);
   await page.getByRole("button", { name: "Search countries or locations", exact: true }).click();
   await page.getByPlaceholder("Search countries or locations...").fill("FRA");
@@ -302,13 +297,13 @@ test("EU5 keeps the selection when it steps between an upload and a local save",
 
   await page.keyboard.press("[");
   await expect(page).toHaveURL(path!);
-  await expectEu5Date(page, 1337);
+  await expectEu5Date(page, "1339 Sep 1");
   await expectSaveIndex(page, 1, 2);
   await expect(religion).toHaveAttribute("aria-pressed", "true");
   await expectFranceSelection(page);
   await page.keyboard.press("]");
   await expect(page).toHaveURL("/");
-  await expectEu5Date(page, 1338);
+  await expectEu5Date(page, "1340 Sep 1");
   await expectSaveIndex(page, 2, 2);
   await expect(religion).toHaveAttribute("aria-pressed", "true");
   await expectFranceSelection(page);
@@ -318,7 +313,7 @@ test("EU5 analyzed dates update the export estimate and play", async ({ page }, 
   await page.addInitScript(() => localStorage.setItem("developer", "1"));
   const files = await eu5Files(info);
   await openFiles(page, [files.first, files.later]);
-  await openListedSave(page, "debug-1.0.eu5");
+  await openListedSave(page, "debug-1.4.eu5");
   await page.getByRole("button", { name: "Analyze campaign", exact: true }).click();
   await page
     .getByRole("navigation", { name: "Map modes" })
@@ -338,8 +333,8 @@ test("EU5 analyzed dates update the export estimate and play", async ({ page }, 
   await expect(page.getByRole("button", { name: "Export video", exact: true })).toBeEnabled();
   await page.keyboard.press("Escape");
   const date = campaignDate(page);
-  await expect(date).toHaveAttribute("aria-valuetext", "1337 Apr 1");
+  await expect(date).toHaveAttribute("aria-valuetext", "1339 Sep 1");
   await page.getByRole("button", { name: "Play", exact: true }).click();
-  await expect(date).toHaveAttribute("aria-valuetext", "1338 Apr 1");
-  await expectEu5Date(page, 1338);
+  await expect(date).toHaveAttribute("aria-valuetext", "1340 Sep 1");
+  await expectEu5Date(page, "1340 Sep 1");
 });

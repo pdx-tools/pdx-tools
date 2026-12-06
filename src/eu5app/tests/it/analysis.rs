@@ -6,7 +6,7 @@ use std::io::Read;
 #[test]
 fn streaming_checksum_and_history_match_the_regular_parser() {
     let mut bytes = Vec::new();
-    fixtures::request_file("debug-1.0.eu5")
+    fixtures::request_file("debug-1.4.eu5")
         .read_to_end(&mut bytes)
         .unwrap();
     let resolver = std::collections::HashMap::<u16, String>::new();
@@ -18,7 +18,7 @@ fn streaming_checksum_and_history_match_the_regular_parser() {
     let expected = eu5app::map_projection::extract(&regular.take_gamestate()).unwrap();
     let checksum = regular.into_observer().finish();
     let mut streaming = Eu5DebugSaveLoader::open_with(
-        fixtures::request_file("debug-1.0.eu5"),
+        fixtures::request_file("debug-1.4.eu5"),
         eu5app::SaveCheckSummer::new(),
     )
     .unwrap()
@@ -50,7 +50,7 @@ fn random_access_import_matches_buffered_text_binary_and_zstd() {
     use std::io::Write;
     let resolver = utils::tokens();
     for name in [
-        "debug-1.0.eu5",
+        "debug-1.4.eu5",
         "SP_MLO_1617_04_01_166d38a1-bffb-4182-9e37-9540b0c2ac4f.eu5",
     ] {
         let mut bytes = Vec::new();
