@@ -7,8 +7,7 @@ use std::sync::LazyLock;
 
 use eu5app::game_data::Localization;
 use eu5app::game_data::game_install::Eu5GameInstall;
-use eu5app::{Eu5LoadedSave, Eu5SaveLoader, Eu5Workspace};
-use eu5save::models::Gamestate;
+use eu5app::{Eu5SaveLoader, Eu5Workspace};
 use eu5save::{BasicTokenResolver, Eu5File};
 use highway::HighwayHash;
 use jomini::binary::TokenResolver;
@@ -42,13 +41,15 @@ pub fn tokens() -> &'static BasicTokenResolver {
     &TOKENS
 }
 
-pub struct LoadedWorkspace {
-    pub workspace: Eu5Workspace<'static>,
+pub struct LoadedWorkspace<'bump> {
+    pub workspace: Eu5Workspace<'bump>,
     pub localization: Localization,
-    _loaded_save: Eu5LoadedSave,
 }
 
-pub fn build_workspace(save_name: &str) -> Option<LoadedWorkspace> {
+pub fn build_workspace<'bump>(
+    arena: &'bump bumpalo::Bump,
+    save_name: &str,
+) -> Option<LoadedWorkspace<'bump>> {
     let file = request_file(save_name);
     let file = Eu5File::from_file(file).unwrap_or_else(|e| panic!("{save_name}: {e}"));
     let is_binary = file.header().kind().is_binary();
@@ -68,20 +69,13 @@ pub fn build_workspace(save_name: &str) -> Option<LoadedWorkspace> {
     let install = game_install(version)?;
     let (_textures, game_data, localization) = install.into_inner();
 
-    let mut loaded_save = loader
-        .parse_tracked()
-        .unwrap_or_else(|e| panic!("{save_name}: {e}"));
-    let gamestate = loaded_save.take_gamestate();
-    // SAFETY: `gamestate` points into `loaded_save`'s arena. `LoadedWorkspace` owns both values
-    // and declares `workspace` before `loaded_save`, so Rust drops the workspace before freeing
-    // the arena.
-    let gamestate = unsafe { std::mem::transmute::<Gamestate<'_>, Gamestate<'static>>(gamestate) };
-    let workspace = Eu5Workspace::new(gamestate, game_data);
-
+    let gamestate = loader
+        .parse_tracked(arena)
+        .unwrap_or_else(|e| panic!("{save_name}: {e}"))
+        .gamestate;
     Some(LoadedWorkspace {
-        workspace,
+        workspace: Eu5Workspace::new(gamestate, game_data),
         localization,
-        _loaded_save: loaded_save,
     })
 }
 

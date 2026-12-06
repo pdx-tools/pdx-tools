@@ -1,7 +1,7 @@
 use crate::Args;
 use anyhow::{Context, Result};
 use eu5app::{
-    Eu5LoadedSave, Eu5SaveLoader, Eu5Workspace, MapMode,
+    Eu5SaveLoader, Eu5Workspace, MapMode,
     game_data::{GameData, game_install::Eu5GameInstall},
     should_highlight_individual_locations,
 };
@@ -24,15 +24,10 @@ use winit::{
 
 enum GuiUserEvent {
     TextureReady(TextureData),
-    SaveReady(Box<Eu5LoadedSave>),
+    SaveReady(Box<Gamestate<'static>>),
     GameDataReady(GameData),
-    WorkspaceReady(Box<WorkspaceBundle>),
+    WorkspaceReady(Box<Eu5Workspace<'static>>),
     LoadFailed(anyhow::Error),
-}
-
-struct WorkspaceBundle {
-    save: Eu5LoadedSave,
-    workspace: Eu5Workspace<'static>,
 }
 
 fn map_keycode(code: KeyCode) -> KeyboardKey {
@@ -312,7 +307,7 @@ pub fn run_gui(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-fn load_save(save_file: PathBuf, tokens_file: PathBuf) -> Result<Eu5LoadedSave> {
+fn load_save(save_file: PathBuf, tokens_file: PathBuf) -> Result<Gamestate<'static>> {
     info!("Using save file: {}", save_file.display());
     let file = std::fs::File::open(&save_file)
         .with_context(|| format!("Failed to open save file {}", save_file.display()))?;
@@ -328,11 +323,12 @@ fn load_save(save_file: PathBuf, tokens_file: PathBuf) -> Result<Eu5LoadedSave> 
     let parser = Eu5SaveLoader::open(file, resolver)
         .with_context(|| format!("Failed to open save file {}", save_file.display()))?;
 
+    let arena = Box::leak(Box::new(bumpalo::Bump::new()));
     let save = parser
-        .parse()
+        .parse(arena)
         .with_context(|| format!("Failed to parse save file {}", save_file.display()))?;
 
-    Ok(save)
+    Ok(save.gamestate)
 }
 
 fn load_game_bundle(game_data: PathBuf) -> Result<(TextureData, GameData)> {
@@ -351,11 +347,11 @@ struct TextureData {
 struct App {
     rt: Runtime,
     proxy: EventLoopProxy<GuiUserEvent>,
-    save: Option<Box<Eu5LoadedSave>>,
+    save: Option<Box<Gamestate<'static>>>,
     game_data: Option<GameData>,
     workspace: Option<Eu5Workspace<'static>>,
     texture_data: Option<TextureData>,
-    pending_workspace: Option<Box<WorkspaceBundle>>,
+    pending_workspace: Option<Box<Eu5Workspace<'static>>>,
     workspace_building: bool,
     window: Option<Arc<Window>>,
     gpu: Option<GpuSurfaceContext>,
@@ -425,7 +421,7 @@ impl App {
             return;
         };
 
-        let Some(bundle) = self.pending_workspace.take() else {
+        let Some(workspace) = self.pending_workspace.take() else {
             return;
         };
 
@@ -433,14 +429,8 @@ impl App {
             return;
         };
 
-        apply_workspace(
-            renderer,
-            input_controller,
-            &bundle.workspace,
-            &texture_data.world,
-        );
-        self.save = Some(Box::new(bundle.save));
-        self.workspace = Some(bundle.workspace);
+        apply_workspace(renderer, input_controller, &workspace, &texture_data.world);
+        self.workspace = Some(*workspace);
 
         if let Some(window) = &self.window {
             window.request_redraw();
@@ -494,9 +484,9 @@ impl ApplicationHandler<GuiUserEvent> for App {
                 self.game_data = Some(game_data);
                 self.try_start_workspace_build();
             }
-            GuiUserEvent::WorkspaceReady(bundle) => {
+            GuiUserEvent::WorkspaceReady(workspace) => {
                 self.workspace_building = false;
-                self.pending_workspace = Some(bundle);
+                self.pending_workspace = Some(workspace);
                 self.try_apply_workspace();
             }
             GuiUserEvent::LoadFailed(err) => {
@@ -675,12 +665,10 @@ fn init_renderer(
     (renderer, input_controller)
 }
 
-fn build_workspace(mut save: Eu5LoadedSave, game_data: GameData) -> WorkspaceBundle {
-    let gamestate = save.take_gamestate();
-    let gamestate = unsafe { std::mem::transmute::<Gamestate<'_>, Gamestate<'static>>(gamestate) };
+fn build_workspace(gamestate: Gamestate<'static>, game_data: GameData) -> Eu5Workspace<'static> {
     let mut workspace = Eu5Workspace::new(gamestate, game_data);
     workspace.set_map_mode(MapMode::Political);
-    WorkspaceBundle { save, workspace }
+    workspace
 }
 
 fn apply_workspace(

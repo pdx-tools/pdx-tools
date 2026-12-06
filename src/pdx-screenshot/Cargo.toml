@@ -23,6 +23,7 @@ eu4 = [
     "pdx-map?/tracing",
 ]
 eu5 = [
+    "dep:bumpalo",
     "dep:eu5app",
     "dep:eu5save",
     "dep:image",
@@ -37,6 +38,7 @@ eu5 = [
 ]
 
 [dependencies]
+bumpalo = { workspace = true, optional = true }
 eu4game = { workspace = true, optional = true, default-features = false, features = ["embedded"] }
 eu4game-data = { workspace = true, optional = true, default-features = false, features = ["embedded", "embedded-screenshot"] }
 eu4save = { workspace = true, optional = true, default-features = false }

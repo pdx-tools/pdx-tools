@@ -114,12 +114,13 @@ pub fn prepare(gpu: &GpuContext, data: &[u8]) -> Result<PreparedSave, Screenshot
     // Load the map before the gamestate is parsed, so that the memory to
     // decode the map is not needed at the same time as the parse memory.
     let PatchMap { tiles, points } = patch_map(gpu, slot)?;
-    let mut save = parser
-        .parse()
+    let arena = bumpalo::Bump::new();
+    let save = parser
+        .parse(&arena)
         .map_err(|error| ScreenshotError::Parse(error.to_string()))?;
 
     let game_data = OptimizedGameBundle::open(PATCH_ASSETS[slot].game)?.into_game_data()?;
-    let mut workspace = Eu5Workspace::new(save.take_gamestate(), game_data);
+    let mut workspace = Eu5Workspace::new(save.gamestate, game_data);
     workspace.set_map_mode(MapMode::Political);
     let date = workspace.gamestate().metadata.date.date_fmt().to_string();
     let capital = match workspace.opening_view() {

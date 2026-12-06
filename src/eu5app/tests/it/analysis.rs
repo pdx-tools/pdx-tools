@@ -10,39 +10,41 @@ fn streaming_checksum_and_history_match_the_regular_parser() {
         .read_to_end(&mut bytes)
         .unwrap();
     let resolver = std::collections::HashMap::<u16, String>::new();
-    let mut regular =
-        Eu5AnySaveLoader::open_with(&bytes, &resolver, eu5app::SaveCheckSummer::new())
-            .unwrap()
-            .parse()
-            .unwrap();
-    let expected = eu5app::map_projection::extract(&regular.take_gamestate()).unwrap();
-    let checksum = regular.into_observer().finish();
-    let mut streaming = Eu5DebugSaveLoader::open_with(
+    let arena = bumpalo::Bump::new();
+    let regular = Eu5AnySaveLoader::open_with(&bytes, &resolver, eu5app::SaveCheckSummer::new())
+        .unwrap()
+        .parse(&arena)
+        .unwrap();
+    let expected = eu5app::map_projection::extract(&regular.gamestate).unwrap();
+    let checksum = regular.observer.finish();
+    let arena = bumpalo::Bump::new();
+    let streaming = Eu5DebugSaveLoader::open_with(
         utils::request_file("debug-1.4.eu5"),
         eu5app::SaveCheckSummer::new(),
     )
     .unwrap()
-    .parse()
+    .parse(&arena)
     .unwrap();
     assert_eq!(
-        eu5app::map_projection::extract(&streaming.take_gamestate()).unwrap(),
+        eu5app::map_projection::extract(&streaming.gamestate).unwrap(),
         expected
     );
-    assert_eq!(streaming.into_observer().finish(), checksum);
+    assert_eq!(streaming.observer.finish(), checksum);
     let compressed = pdx_save_codec::Compression::new(bytes)
         .unwrap()
         .compress()
         .unwrap();
-    let mut loaded =
+    let arena = bumpalo::Bump::new();
+    let loaded =
         Eu5AnySaveLoader::open_with(&compressed, &resolver, eu5app::SaveCheckSummer::new())
             .unwrap()
-            .parse()
+            .parse(&arena)
             .unwrap();
     assert_eq!(
-        eu5app::map_projection::extract(&loaded.take_gamestate()).unwrap(),
+        eu5app::map_projection::extract(&loaded.gamestate).unwrap(),
         expected
     );
-    assert_eq!(loaded.into_observer().finish(), checksum);
+    assert_eq!(loaded.observer.finish(), checksum);
 }
 
 #[test]
@@ -55,13 +57,14 @@ fn random_access_import_matches_buffered_text_binary_and_zstd() {
     ] {
         let mut bytes = Vec::new();
         utils::request_file(name).read_to_end(&mut bytes).unwrap();
-        let mut buffered =
+        let arena = bumpalo::Bump::new();
+        let buffered =
             Eu5AnySaveLoader::open_with(&bytes, resolver, eu5app::SaveCheckSummer::new())
                 .unwrap()
-                .parse()
+                .parse(&arena)
                 .unwrap();
-        let expected = eu5app::map_projection::extract(&buffered.take_gamestate()).unwrap();
-        let checksum = buffered.into_observer().finish();
+        let expected = eu5app::map_projection::extract(&buffered.gamestate).unwrap();
+        let checksum = buffered.observer.finish();
         // Both an on-disk file and its compressed form use the same ReaderAt loader.
         let compressed = pdx_save_codec::Compression::new(bytes.clone())
             .unwrap()
@@ -70,21 +73,22 @@ fn random_access_import_matches_buffered_text_binary_and_zstd() {
         for content in [bytes, compressed] {
             let mut file = tempfile::tempfile().unwrap();
             file.write_all(&content).unwrap();
-            let mut loaded = Eu5AnySaveLoader::open_at_with(
+            let arena = bumpalo::Bump::new();
+            let loaded = Eu5AnySaveLoader::open_at_with(
                 rawzip::FileReader::from(file),
                 content.len() as u64,
                 resolver,
                 eu5app::SaveCheckSummer::new(),
             )
             .unwrap()
-            .parse()
+            .parse(&arena)
             .unwrap();
             assert_eq!(
-                eu5app::map_projection::extract(&loaded.take_gamestate()).unwrap(),
+                eu5app::map_projection::extract(&loaded.gamestate).unwrap(),
                 expected,
                 "{name}"
             );
-            assert_eq!(loaded.into_observer().finish(), checksum, "{name}");
+            assert_eq!(loaded.observer.finish(), checksum, "{name}");
         }
     }
 }
@@ -99,9 +103,10 @@ fn external_gamestate_matches_the_archive_gamestate() {
         .unwrap();
     let open =
         || Eu5AnySaveLoader::open_with(&content, resolver, eu5app::SaveCheckSummer::new()).unwrap();
-    let mut regular = open().parse().unwrap();
-    let expected = eu5app::map_projection::extract(&regular.take_gamestate()).unwrap();
-    let checksum = regular.into_observer().finish();
+    let arena = bumpalo::Bump::new();
+    let regular = open().parse(&arena).unwrap();
+    let expected = eu5app::map_projection::extract(&regular.gamestate).unwrap();
+    let checksum = regular.observer.finish();
 
     let loader = open();
     assert!(loader.has_compressed_gamestate());
@@ -115,12 +120,13 @@ fn external_gamestate_matches_the_archive_gamestate() {
         .unwrap()
         .read_to_end(&mut gamestate)
         .unwrap();
-    let mut loaded = loader.parse_with(gamestate.as_slice()).unwrap();
+    let arena = bumpalo::Bump::new();
+    let loaded = loader.parse_with(&arena, gamestate.as_slice()).unwrap();
     assert_eq!(
-        eu5app::map_projection::extract(&loaded.take_gamestate()).unwrap(),
+        eu5app::map_projection::extract(&loaded.gamestate).unwrap(),
         expected
     );
-    assert_eq!(loaded.into_observer().finish(), checksum);
+    assert_eq!(loaded.observer.finish(), checksum);
 }
 
 /// Paint each mode from an extracted frame and compare it with the live map.
@@ -128,7 +134,8 @@ fn external_gamestate_matches_the_archive_gamestate() {
 #[test]
 fn map_projection_preserves_all_modes_and_leaves_the_full_save_unchanged() {
     let save = "SP_MLO_1617_04_01_166d38a1-bffb-4182-9e37-9540b0c2ac4f.eu5";
-    let Some(mut loaded) = utils::build_workspace(save) else {
+    let arena = bumpalo::Bump::new();
+    let Some(mut loaded) = utils::build_workspace(&arena, save) else {
         return;
     };
     let ws = &mut loaded.workspace;
@@ -309,11 +316,12 @@ fn world_population_of_the_map_observations_agrees_with_the_world_summary() {
             );
             return;
         }
-        let mut loaded = eu5app::Eu5SaveLoader::open(file, utils::tokens())
+        let arena = bumpalo::Bump::new();
+        let game = eu5app::Eu5SaveLoader::open(file, utils::tokens())
             .unwrap()
-            .parse()
-            .unwrap();
-        let game = loaded.take_gamestate();
+            .parse(&arena)
+            .unwrap()
+            .gamestate;
         let meta_date = game.metadata().date;
         assert_eq!(
             (meta_date.year(), meta_date.month(), meta_date.day()),
@@ -381,11 +389,12 @@ fn country_and_market_history_agree_with_parsed_saves() {
             );
             return;
         }
-        let mut loaded = eu5app::Eu5SaveLoader::open(file, utils::tokens())
+        let arena = bumpalo::Bump::new();
+        let game = eu5app::Eu5SaveLoader::open(file, utils::tokens())
             .unwrap()
-            .parse()
-            .unwrap();
-        let game = loaded.take_gamestate();
+            .parse(&arena)
+            .unwrap()
+            .gamestate;
 
         let mut poland_pop = 0.0;
         let mut poland_dev = 0.0;

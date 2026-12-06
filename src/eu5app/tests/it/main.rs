@@ -123,7 +123,8 @@ fn workspace_scenarios() {
             .file_stem()
             .and_then(|s| s.to_str())
             .expect("pointer file stem is UTF-8");
-        let Some(mut loaded) = utils::build_workspace(save_name) else {
+        let arena = bumpalo::Bump::new();
+        let Some(mut loaded) = utils::build_workspace(&arena, save_name) else {
             return;
         };
         let localization = loaded.localization;
@@ -1552,8 +1553,9 @@ fn opens_a_zstd_remuxed_zip_save() {
         eprintln!("EU5 binary tokens not loaded; skipping gamestate parse");
         return;
     }
-    let mut loaded = loader.parse().unwrap();
-    assert!(loaded.take_gamestate().locations.iter().next().is_some());
+    let arena = bumpalo::Bump::new();
+    let loaded = loader.parse(&arena).unwrap();
+    assert!(loaded.gamestate.locations.iter().next().is_some());
 }
 
 #[test]

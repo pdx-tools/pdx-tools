@@ -63,7 +63,7 @@ impl<W: Write> Read for TeeReader<'_, W> {
 }
 
 /// Loads a save in two steps: [`open`](Self::open) reads the metadata and
-/// [`parse`](Self::parse) reads the gamestate.
+/// [`parse`](Self::parse) reads the gamestate into an arena of the caller.
 ///
 /// The decompressed content of both steps is also written to an observer
 /// `W`, so a caller can, for example, hash the save with a
@@ -74,7 +74,6 @@ pub struct Eu5SaveLoader<R, RES, W = std::io::Sink> {
     resolver: RES,
     meta: Rc<Eu5SaveMetadata>,
     archive: Eu5File<R>,
-    arena: bumpalo::Bump,
     observer: W,
 }
 
@@ -94,7 +93,6 @@ impl Eu5SaveLoader<(), ()> {
         resolver: RES,
         mut observer: W,
     ) -> Result<Eu5SaveLoader<R, RES, W>, Eu5LoadError> {
-        let arena = bumpalo::Bump::with_capacity(100 * 1024 * 1024);
         let meta = match file.meta().map_err(Eu5LoadError::MetaExtraction)? {
             SaveMetadataKind::Text(text) => {
                 let header = text.header().clone();
@@ -113,13 +111,12 @@ impl Eu5SaveLoader<(), ()> {
                 SaveMetadataKind::Binary(SaveMetadata::new(reader, header))
             }
         };
-        let meta = deserialize_metadata(meta, &resolver, &arena)?;
+        let meta = deserialize_metadata(meta, &resolver)?;
 
         Ok(Eu5SaveLoader {
             resolver,
             meta: Rc::new(meta),
             archive: file,
-            arena,
             observer,
         })
     }
@@ -179,12 +176,11 @@ impl<R: ReaderAt, RES: TokenResolver, W: Write> Eu5SaveLoader<R, RES, W> {
         )
     }
 
-    /// Parse the gamestate that the archive gives.
-    pub fn parse(self) -> Result<Eu5LoadedSave<W>, Eu5LoadError> {
+    /// Parse the gamestate that the archive gives into `arena`.
+    pub fn parse(self, arena: &bumpalo::Bump) -> Result<Eu5LoadedSave<'_, W>, Eu5LoadError> {
         let Self {
             resolver,
             archive,
-            arena,
             observer,
             ..
         } = self;
@@ -197,11 +193,14 @@ impl<R: ReaderAt, RES: TokenResolver, W: Write> Eu5SaveLoader<R, RES, W> {
     /// while this one parses. The stream must hold the bytes that the
     /// archive's gamestate decodes to: the decompressed entry of a ZIP, or
     /// the body after the header of an uncompressed save.
-    pub fn parse_with(self, gamestate: impl Read) -> Result<Eu5LoadedSave<W>, Eu5LoadError> {
+    pub fn parse_with(
+        self,
+        arena: &bumpalo::Bump,
+        gamestate: impl Read,
+    ) -> Result<Eu5LoadedSave<'_, W>, Eu5LoadError> {
         let Self {
             resolver,
             archive,
-            arena,
             observer,
             ..
         } = self;
@@ -212,13 +211,13 @@ impl<R: ReaderAt, RES: TokenResolver, W: Write> Eu5SaveLoader<R, RES, W> {
     }
 
     #[tracing::instrument(name = "eu5.gamestate.parse", skip_all)]
-    fn parse_reader(
+    fn parse_reader<'bump>(
         archive: &Eu5File<R>,
         resolver: RES,
-        arena: bumpalo::Bump,
+        arena: &'bump bumpalo::Bump,
         mut observer: W,
         gamestate: GamestateReader<'_>,
-    ) -> Result<Eu5LoadedSave<W>, Eu5LoadError> {
+    ) -> Result<Eu5LoadedSave<'bump, W>, Eu5LoadError> {
         let resolver = eu5save::SaveResolver::from_file(archive, resolver)
             .map_err(Eu5LoadError::StringLookup)?;
 
@@ -229,7 +228,7 @@ impl<R: ReaderAt, RES: TokenResolver, W: Write> Eu5SaveLoader<R, RES, W> {
                     observer: &mut observer,
                 };
                 let mut deser = text_deserializer(&mut x);
-                Gamestate::deserialize_in_arena(&mut deser, &arena)
+                Gamestate::deserialize_in_arena(&mut deser, arena)
             }
             GamestateReader::Binary(reader) => {
                 let x = TeeReader {
@@ -237,19 +236,15 @@ impl<R: ReaderAt, RES: TokenResolver, W: Write> Eu5SaveLoader<R, RES, W> {
                     observer: &mut observer,
                 };
                 let mut deser = binary_deserializer(x, &resolver);
-                Gamestate::deserialize_in_arena(&mut deser, &arena)
+                Gamestate::deserialize_in_arena(&mut deser, arena)
             }
         };
 
-        let game = game.map_err(Eu5LoadError::GamestateDeserialization)?;
-
-        // We need to extend the lifetime of the gamestate to 'static, since it
-        // is will be stored as a sibling field alongside the arena that owns
-        // its data. This is safe as the gamestate is immutable and the
-        // gamestate won't live longer than the arena.
-        let game = unsafe { std::mem::transmute::<Gamestate<'_>, Gamestate<'static>>(game) };
-
-        Ok(Eu5LoadedSave::new(arena, game, observer))
+        let gamestate = game.map_err(Eu5LoadError::GamestateDeserialization)?;
+        Ok(Eu5LoadedSave {
+            gamestate,
+            observer,
+        })
     }
 }
 
@@ -259,11 +254,13 @@ impl<R: ReaderAt, RES: TokenResolver, W: Write> Eu5SaveLoader<R, RES, W> {
     /// [`arena_serde::tracked::Deserializer`] so that deserialization errors include the
     /// field path (e.g. `culture_manager.database.?.name`).
     #[tracing::instrument(name = "eu5.gamestate.parse_tracked", skip_all)]
-    pub fn parse_tracked(self) -> Result<Eu5LoadedSave<W>, Eu5LoadError> {
+    pub fn parse_tracked(
+        self,
+        arena: &bumpalo::Bump,
+    ) -> Result<Eu5LoadedSave<'_, W>, Eu5LoadError> {
         let Self {
             resolver,
             archive,
-            arena,
             mut observer,
             ..
         } = self;
@@ -281,7 +278,7 @@ impl<R: ReaderAt, RES: TokenResolver, W: Write> Eu5SaveLoader<R, RES, W> {
                 };
                 let mut deser = text_deserializer(&mut x);
                 let tracked = arena_serde::tracked::Deserializer::new(&mut deser, &mut track);
-                Gamestate::deserialize_in_arena(tracked, &arena)
+                Gamestate::deserialize_in_arena(tracked, arena)
             }
             GamestateReader::Binary(reader) => {
                 let x = TeeReader {
@@ -290,17 +287,18 @@ impl<R: ReaderAt, RES: TokenResolver, W: Write> Eu5SaveLoader<R, RES, W> {
                 };
                 let mut deser = binary_deserializer(x, &resolver);
                 let tracked = arena_serde::tracked::Deserializer::new(&mut deser, &mut track);
-                Gamestate::deserialize_in_arena(tracked, &arena)
+                Gamestate::deserialize_in_arena(tracked, arena)
             }
         };
 
-        let game = game.map_err(|e| Eu5LoadError::GamestateDeserializationAt {
+        let gamestate = game.map_err(|e| Eu5LoadError::GamestateDeserializationAt {
             path: track.path().to_string(),
             source: e,
         })?;
-
-        let game = unsafe { std::mem::transmute::<Gamestate<'_>, Gamestate<'static>>(game) };
-        Ok(Eu5LoadedSave::new(arena, game, observer))
+        Ok(Eu5LoadedSave {
+            gamestate,
+            observer,
+        })
     }
 }
 
@@ -322,7 +320,6 @@ pub struct Eu5DebugSaveLoader<R, W = std::io::Sink> {
     file: Eu5DebugFile<R>,
     meta: Rc<Eu5SaveMetadata>,
     meta_bytes: Vec<u8>,
-    arena: bumpalo::Bump,
     observer: W,
 }
 
@@ -348,8 +345,8 @@ impl Eu5DebugSaveLoader<()> {
             .and_then(|_| observer.write_all(&meta_bytes))
             .map_err(Eu5LoadError::MetaRead)?;
 
-        let arena = bumpalo::Bump::with_capacity(100 * 1024 * 1024);
         let meta = {
+            let arena = bumpalo::Bump::new();
             let meta = ZipPrelude::deserialize_in_arena(
                 &mut text_deserializer(&mut meta_bytes.as_slice()),
                 &arena,
@@ -362,7 +359,6 @@ impl Eu5DebugSaveLoader<()> {
             file,
             meta: Rc::new(meta),
             meta_bytes,
-            arena,
             observer,
         })
     }
@@ -374,28 +370,27 @@ impl<R: Read, W: Write> Eu5DebugSaveLoader<R, W> {
     }
 
     #[tracing::instrument(name = "eu5.gamestate.parse", skip_all)]
-    pub fn parse(self) -> Result<Eu5LoadedSave<W>, Eu5LoadError> {
+    pub fn parse(self, arena: &bumpalo::Bump) -> Result<Eu5LoadedSave<'_, W>, Eu5LoadError> {
         let Self {
             file,
             meta_bytes,
-            arena,
             mut observer,
             ..
         } = self;
 
-        let game = {
+        let gamestate = {
             let mut reader = TeeReader {
                 reader: Box::new(std::io::Cursor::new(meta_bytes).chain(file)),
                 observer: &mut observer,
             };
             let mut deser = text_deserializer(&mut reader);
-            Gamestate::deserialize_in_arena(&mut deser, &arena)
+            Gamestate::deserialize_in_arena(&mut deser, arena)
                 .map_err(Eu5LoadError::GamestateDeserialization)?
         };
-
-        // See `Eu5SaveLoader::parse` for why this is safe.
-        let game = unsafe { std::mem::transmute::<Gamestate<'_>, Gamestate<'static>>(game) };
-        Ok(Eu5LoadedSave::new(arena, game, observer))
+        Ok(Eu5LoadedSave {
+            gamestate,
+            observer,
+        })
     }
 }
 
@@ -484,10 +479,10 @@ impl<R: ReaderAt, RES: TokenResolver, W: Write> Eu5AnySaveLoader<R, RES, W> {
         }
     }
 
-    pub fn parse(self) -> Result<Eu5LoadedSave<W>, Eu5LoadError> {
+    pub fn parse(self, arena: &bumpalo::Bump) -> Result<Eu5LoadedSave<'_, W>, Eu5LoadError> {
         match self.inner {
-            AnySaveLoader::Stream(loader) => loader.parse(),
-            AnySaveLoader::File(loader) => loader.parse(),
+            AnySaveLoader::Stream(loader) => loader.parse(arena),
+            AnySaveLoader::File(loader) => loader.parse(arena),
         }
     }
 }
@@ -534,14 +529,14 @@ pub fn read_metadata_at<R: ReaderAt, RES: TokenResolver>(
     } else {
         SaveMetadataKind::Binary(SaveMetadata::new(range, header))
     };
-    deserialize_metadata(meta, &resolver, &bumpalo::Bump::new())
+    deserialize_metadata(meta, &resolver)
 }
 
 fn deserialize_metadata<R: Read, RES: TokenResolver>(
     meta: SaveMetadataKind<R>,
     resolver: &RES,
-    arena: &bumpalo::Bump,
 ) -> Result<Eu5SaveMetadata, Eu5LoadError> {
+    let arena = &bumpalo::Bump::new();
     let prelude = match meta {
         SaveMetadataKind::Text(mut text) => {
             ZipPrelude::deserialize_in_arena(&mut text_deserializer(&mut text), arena)
@@ -554,37 +549,12 @@ fn deserialize_metadata<R: Read, RES: TokenResolver>(
     Ok(Eu5SaveMetadata::from(&prelude.metadata))
 }
 
+/// A parsed gamestate, which borrows the arena it was parsed into, and the
+/// observer that saw the content of the save.
 #[derive(Debug)]
-pub struct Eu5LoadedSave<W = std::io::Sink> {
-    arena: bumpalo::Bump,
-    game: Option<Gamestate<'static>>,
-    observer: W,
-}
-
-impl<W> Eu5LoadedSave<W> {
-    fn new(arena: bumpalo::Bump, game: Gamestate<'static>, observer: W) -> Self {
-        Self {
-            arena,
-            game: Some(game),
-            observer,
-        }
-    }
-
-    pub fn arena(&self) -> &bumpalo::Bump {
-        &self.arena
-    }
-
-    /// Drop the gamestate and return the observer.
-    pub fn into_observer(self) -> W {
-        self.observer
-    }
-
-    /// Take ownership of the gamestate out of the loaded save.
-    ///
-    /// But tie it to the lifetime of the loaded save's arena.
-    pub fn take_gamestate(&mut self) -> Gamestate<'_> {
-        self.game.take().expect("Gamestate already taken")
-    }
+pub struct Eu5LoadedSave<'bump, W = std::io::Sink> {
+    pub gamestate: Gamestate<'bump>,
+    pub observer: W,
 }
 
 #[derive(Debug, thiserror::Error)]

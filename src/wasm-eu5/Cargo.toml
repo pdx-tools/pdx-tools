@@ -11,6 +11,7 @@ doctest = false
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+bumpalo = { workspace = true }
 bytemuck = { workspace = true }
 campaign-analysis = { workspace = true, features = ["wasm"] }
 eu5app = { workspace = true, features = ["tsify"] }

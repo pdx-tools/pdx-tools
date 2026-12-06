@@ -105,6 +105,9 @@ impl Stage {
     }
 }
 
+/// The capacity that the web app gives the arena of a gamestate.
+const ARENA_CAPACITY: usize = 100 * 1024 * 1024;
+
 fn digest(data: &[u8]) -> u64 {
     HighwayHasher::new(Key::default()).hash64(data)
 }
@@ -162,21 +165,24 @@ fn main() {
         let loader =
             Eu5AnySaveLoader::open_with(data.as_slice(), &tokens, eu5app::SaveCheckSummer::new())
                 .unwrap();
-        let hash = loader.parse().unwrap().into_observer().finish();
+        let arena = bumpalo::Bump::with_capacity(ARENA_CAPACITY);
+        let hash = loader.parse(&arena).unwrap().observer.finish();
         s.end();
         eprintln!("  hash={hash}");
     }
 
     let s = stage("parse gamestate");
-    let mut loaded = loader.parse().unwrap_or_else(|e| panic!("{path}: {e}"));
+    let arena = bumpalo::Bump::with_capacity(ARENA_CAPACITY);
+    let game = loader
+        .parse(&arena)
+        .unwrap_or_else(|e| panic!("{path}: {e}"))
+        .gamestate;
     s.end();
-    let arena = loaded.arena();
     eprintln!(
         "  arena allocated={} used={}",
         arena.allocated_bytes(),
         arena.allocated_bytes() - arena.chunk_capacity()
     );
-    let game = loaded.take_gamestate();
 
     let bundle_dir = root().join("assets/game/eu5").join(&version);
     let hint = "; compile the game files of this version with `mise run assets:compile`";
