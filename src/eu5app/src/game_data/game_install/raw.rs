@@ -17,6 +17,7 @@ use tracing::instrument;
 /// Basic texture storage for game map data.
 ///
 /// Wraps a [`World`] containing west and east hemisphere textures.
+#[derive(Debug)]
 pub struct GameTextures {
     world: Arc<World>,
 }
@@ -76,6 +77,7 @@ impl TextureProvider for GameTextures {
 /// Contains both textures and the RGB-to-R16 color mapping palette.
 /// This type is used during game data compilation to map location
 /// colors to texture indices.
+#[derive(Debug)]
 pub struct PalettedTextures {
     textures: GameTextures,
     palette: R16Palette,
@@ -86,18 +88,15 @@ impl PalettedTextures {
     #[instrument(skip_all, name = "eu5.location_png.transcode")]
     pub fn create_from_location_png(png_bytes: &[u8]) -> Result<Self, GameDataError> {
         let image = image::load_from_memory_with_format(png_bytes, image::ImageFormat::Png)
-            .map_err(|e| GameDataError::LocationsError(format!("image decoding: {}", e)))?;
-        let image = image.as_rgb8().ok_or_else(|| {
-            GameDataError::LocationsError(String::from("locations.png is not in RGB8 format"))
-        })?;
+            .map_err(GameDataError::LocationsImage)?;
+        let image = image
+            .as_rgb8()
+            .ok_or_else(|| GameDataError::LocationsColor(image.color()))?;
         let (width, height) = image.dimensions();
         let world_size = WorldSize::new(width, height);
 
         if world_size != hemisphere_size().world() {
-            return Err(GameDataError::LocationsError(format!(
-                "Unexpected locations.png dimensions: {}x{}",
-                width, height
-            )));
+            return Err(GameDataError::LocationsDimensions { width, height });
         }
 
         let (world, palette) = World::from_rgb8(image.as_raw(), WorldLength::new(width));
@@ -365,6 +364,7 @@ fn referenced_keys(text: &str) -> impl Iterator<Item = &str> {
     tokens.chain(scripts)
 }
 
+#[derive(Debug)]
 pub struct GameInstallationDirectory {
     base_dir: std::path::PathBuf,
 }
@@ -421,6 +421,7 @@ impl GameFileSource for GameInstallationDirectory {
     }
 }
 
+#[derive(Debug)]
 pub struct ZipArchiveData<R> {
     zip: ZipArchive<R>,
     entries: HashMap<Vec<u8>, ZipEntryMetadata>,
@@ -452,7 +453,7 @@ where
         let entry = self
             .entries
             .get(path.as_bytes())
-            .ok_or_else(|| GameDataError::MissingData(String::from(path)))?;
+            .ok_or_else(|| GameDataError::MissingFile(String::from(path)))?;
 
         let zip_entry = self
             .zip
@@ -594,6 +595,7 @@ fn blessed_files<'a>(
 }
 
 /// Source game data parsed from raw game files (EU5 installation or source bundle).
+#[derive(Debug)]
 pub struct RawGameData {
     pub locations: Vec<LocationTerrain>,
     pub localizations: FxHashMap<String, String>,
@@ -711,7 +713,7 @@ mod tests {
             let data = self
                 .files
                 .get(path)
-                .ok_or_else(|| GameDataError::MissingData(path.to_string()))?;
+                .ok_or_else(|| GameDataError::MissingFile(path.to_string()))?;
             Ok(Box::new(Cursor::new(data.as_bytes())))
         }
 
@@ -719,7 +721,7 @@ mod tests {
             self.files
                 .get(path)
                 .cloned()
-                .ok_or_else(|| GameDataError::MissingData(path.to_string()))
+                .ok_or_else(|| GameDataError::MissingFile(path.to_string()))
         }
 
         fn walk_directory(

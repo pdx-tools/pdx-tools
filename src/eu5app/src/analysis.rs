@@ -513,12 +513,10 @@ mod tests {
             assert_eq!(location_ids, [LocationId::new(id)]);
         }
         for id in ["-42", "-2147483648", "4294967296", "1.5"] {
-            assert!(
-                serde_json::from_str::<Eu5Query>(&format!(
-                    r#"{{"kind":"locationPopulation","locationIds":[{id}]}}"#
-                ))
-                .is_err()
-            );
+            serde_json::from_str::<Eu5Query>(&format!(
+                r#"{{"kind":"locationPopulation","locationIds":[{id}]}}"#
+            ))
+            .unwrap_err();
         }
     }
 

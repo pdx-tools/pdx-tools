@@ -3,14 +3,14 @@ mod utils;
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use eu5app::entity_profile::EntityKind;
 use eu5app::game_data::Localization;
 use eu5app::gradient::{GradientConfig, MapLegend};
 use eu5app::hover::presentation::DisplayData as HoverDisplayData;
 use eu5app::insights::markets::presentation::MarketPeopleRow;
 use eu5app::population::PopulationHistory;
 use eu5app::{
-    EntityKind, Eu5SaveLoader, Eu5Workspace, LocationData, MapMode, SelectionOp, SelectionSet,
-    SelectionTarget,
+    Eu5SaveLoader, Eu5Workspace, LocationData, MapMode, SelectionOp, SelectionSet, SelectionTarget,
 };
 use eu5save::hash::FnvHashSet;
 use eu5save::models::{CountryId, LocationIdx, MarketId};
@@ -296,9 +296,8 @@ fn workspace_snapshot(ws: &mut Eu5Workspace, localization: &Localization) -> ser
         .unwrap();
     let owner = ws.gamestate().countries.index(owner_idx);
     let owner_tag = owner.tag();
-    let localized = ws.localized(localization);
-    let great_powers: Vec<_> = localized
-        .presenter()
+    let presenter = ws.presenter(localization);
+    let great_powers: Vec<_> = presenter
         .political_world_scoreboard()
         .rows
         .iter()
@@ -324,11 +323,11 @@ fn workspace_snapshot(ws: &mut Eu5Workspace, localization: &Localization) -> ser
         "projection": utils::hash_projection(&projection),
         "location": [{
             "id": location.id().value(),
-            "name": localized.presenter().location_display_name(location.idx()),
+            "name": presenter.location_display_name(location.idx()),
             "owner": {
                 "id": owner.id().value(),
                 "tag": owner_tag.to_str(),
-                "name": localized.presenter().country_display_name(owner_idx)
+                "name": presenter.country_display_name(owner_idx)
             },
         }],
         "selection_counts": {
@@ -392,7 +391,7 @@ fn painted_colors(ws: &Eu5Workspace) -> BTreeMap<LocationIdx, [u8; 3]> {
 /// blend, and markets checked.
 fn swatches_match_the_map(ws: &mut Eu5Workspace, localization: &Localization) -> serde_json::Value {
     let painted = painted_colors(ws);
-    let presenter = ws.localized(localization).presenter();
+    let presenter = ws.presenter(localization);
     let mut owners = BTreeSet::new();
     let mut blended_countries = 0;
     for entry in ws.gamestate().locations.iter() {
@@ -422,8 +421,7 @@ fn swatches_match_the_map(ws: &mut Eu5Workspace, localization: &Localization) ->
     ws.set_map_mode(MapMode::Markets);
     let painted = painted_colors(ws);
     let swatches: BTreeMap<u32, [u8; 3]> = ws
-        .localized(localization)
-        .presenter()
+        .presenter(localization)
         .calculate_market_insight()
         .markets
         .iter()
@@ -455,9 +453,8 @@ fn market_selection_uses_location_anchors(ws: &mut Eu5Workspace, localization: &
         return;
     };
     let header = ws
-        .localized(localization)
-        .presenter()
-        .market_profile_for(market_id)
+        .presenter(localization)
+        .market_profile(market_id)
         .unwrap()
         .header;
     assert_eq!(header.anchor_location_idx, anchor.value());
@@ -469,10 +466,7 @@ fn market_selection_uses_location_anchors(ws: &mut Eu5Workspace, localization: &
             SelectionOp::Replace,
             markets_at(ws, LocationIdx::new(header.anchor_location_idx)),
         );
-        let profile = ws
-            .localized(localization)
-            .presenter()
-            .active_profile_identity();
+        let profile = ws.presenter(localization).active_profile_identity();
         assert!(matches!(
             profile,
             Some(eu5app::entity_profile::ActiveProfileIdentity::Market { market })
@@ -504,11 +498,11 @@ fn country_ranks_count_ties(
         .collect();
 
     // A profile takes time, so a sample of the countries is enough.
-    let presenter = ws.localized(localization).presenter();
+    let presenter = ws.presenter(localization);
     let mut largest_tie = 0;
     for idx in owners.iter().step_by(50) {
         let overview = presenter
-            .country_profile_for(*idx)
+            .country_profile(*idx)
             .expect("a land owner has a profile")
             .overview;
         let ranks = overview.ranks;
@@ -528,7 +522,7 @@ fn country_ranks_count_ties(
         .find(|entry| entry.data().is_some() && !owners.contains(&entry.idx()))
         .expect("a save has countries with no land");
     let overview = presenter
-        .country_profile_for(landless.idx())
+        .country_profile(landless.idx())
         .expect("a country with data has a profile")
         .overview;
     let tied = stabilities
@@ -553,10 +547,7 @@ fn market_people_add_up(ws: &mut Eu5Workspace, localization: &Localization) -> s
         .map(|entry| gamestate.location_population(entry.location()))
         .sum();
 
-    let insight = ws
-        .localized(localization)
-        .presenter()
-        .calculate_market_insight();
+    let insight = ws.presenter(localization).calculate_market_insight();
     let rows = insight.people;
     let ids: BTreeSet<u32> = rows
         .iter()
@@ -575,10 +566,10 @@ fn market_people_add_up(ws: &mut Eu5Workspace, localization: &Localization) -> s
     assert_eq!(u64::from(insight.scope.population), people);
 
     // A profile takes time, so a sample of the markets is enough.
-    let presenter = ws.localized(localization).presenter();
+    let presenter = ws.presenter(localization);
     for row in rows.iter().step_by(10) {
         let profile = presenter
-            .market_profile_for(MarketId::new(row.market.market.key.value()))
+            .market_profile(MarketId::new(row.market.market.key.value()))
             .expect("a market with a row has a profile");
         assert_eq!(profile.people, row.people);
         assert_eq!(
@@ -609,10 +600,7 @@ fn market_people_add_up(ws: &mut Eu5Workspace, localization: &Localization) -> s
     // A country's land scopes the markets centered in it.
     let selected = find_owned_location(ws).map(|location| {
         ws.change_selection(SelectionOp::Replace, countries_at(ws, location));
-        let insight = ws
-            .localized(localization)
-            .presenter()
-            .calculate_market_insight();
+        let insight = ws.presenter(localization).calculate_market_insight();
         assert_eq!(insight.people.len(), rows.len());
         let in_scope: Vec<_> = insight.people.iter().filter(|row| row.in_scope).collect();
         assert_eq!(insight.scope.market_count as usize, in_scope.len());
@@ -646,14 +634,12 @@ fn focused_locations_have_location_profiles(ws: &mut Eu5Workspace, localization:
     ws.set_map_mode(MapMode::Political);
     ws.change_selection(SelectionOp::Replace, countries_at(ws, anchor));
     assert!(matches!(
-        ws.localized(localization)
-            .presenter()
-            .active_profile_identity(),
+        ws.presenter(localization).active_profile_identity(),
         Some(eu5app::entity_profile::ActiveProfileIdentity::Country { .. })
     ));
     ws.set_focused_location(anchor);
     assert!(matches!(
-        ws.localized(localization).presenter().active_profile_identity(),
+        ws.presenter(localization).active_profile_identity(),
         Some(eu5app::entity_profile::ActiveProfileIdentity::Location { location })
             if location.key.value() == anchor.value()
     ));
@@ -673,7 +659,7 @@ fn focused_locations_have_location_profiles(ws: &mut Eu5Workspace, localization:
         ws.set_focused_location(anchor);
         assert_eq!(ws.selection_state().focused_location(), Some(anchor));
         assert!(matches!(
-            ws.localized(localization).presenter().active_profile_identity(),
+            ws.presenter(localization).active_profile_identity(),
             Some(eu5app::entity_profile::ActiveProfileIdentity::Location { location })
                 if location.key.value() == anchor.value()
         ));
@@ -1053,11 +1039,7 @@ fn land_on_timeline_date(ws: &Eu5Workspace, country: CountryId) -> FnvHashSet<Lo
 
 /// The country of the active profile.
 fn active_country(ws: &Eu5Workspace, localization: &Localization) -> Option<u32> {
-    match ws
-        .localized(localization)
-        .presenter()
-        .active_profile_identity()
-    {
+    match ws.presenter(localization).active_profile_identity() {
         Some(eu5app::entity_profile::ActiveProfileIdentity::Country { country }) => {
             Some(country.key.value())
         }
@@ -1189,7 +1171,7 @@ fn returning_countries_stay_one_country(
     }
     let reads_as_dead = |ws: &Eu5Workspace, location: LocationIdx| {
         matches!(
-            ws.localized(localization).presenter().hover_data(location),
+            ws.presenter(localization).hover_data(location),
             HoverDisplayData::HistoricalCountry { dead: true, .. }
         )
     };
@@ -1399,8 +1381,7 @@ fn foreign_owner_cells_hold_the_most_foreign_building(
     localization: &Localization,
 ) -> Option<String> {
     let insight = ws
-        .localized(localization)
-        .presenter()
+        .presenter(localization)
         .calculate_building_levels_insight();
     let most_foreign = insight
         .types
@@ -1425,8 +1406,7 @@ fn foreign_owner_cells_hold_the_most_foreign_building(
 /// countries, and the names that they had before a rename.
 fn no_name_shows_a_token(ws: &mut Eu5Workspace, localization: &Localization) {
     let mut names: Vec<String> = ws
-        .localized(localization)
-        .presenter()
+        .presenter(localization)
         .country_search_entries()
         .countries
         .into_iter()
@@ -1441,7 +1421,7 @@ fn no_name_shows_a_token(ws: &mut Eu5Workspace, localization: &Localization) {
         if ws.is_timeline_live() {
             continue;
         }
-        let presenter = ws.localized(localization).presenter();
+        let presenter = ws.presenter(localization);
         names.extend(ws.gamestate().locations.iter().filter_map(|entry| {
             match presenter.hover_data(entry.idx()) {
                 HoverDisplayData::HistoricalCountry { name, .. } => Some(name),
@@ -1489,10 +1469,10 @@ fn population_history_is_in_people(ws: &mut Eu5Workspace, localization: &Localiz
         // A sample of the countries keeps the scenario fast.
         .step_by(10)
         .collect();
-    let presenter = ws.localized(localization).presenter();
+    let presenter = ws.presenter(localization);
     let mut profiles: Vec<_> = countries
         .into_iter()
-        .filter_map(|idx| Some((idx, presenter.country_profile_for(idx)?.overview)))
+        .filter_map(|idx| Some((idx, presenter.country_profile(idx)?.overview)))
         .collect();
     let in_profiles = middle_history_ratio(
         save_year,
@@ -1516,8 +1496,7 @@ fn population_history_is_in_people(ws: &mut Eu5Workspace, localization: &Localiz
     let largest = profiles.iter().take(9).map(|(idx, _)| *idx).collect();
     ws.change_selection(SelectionOp::Replace, SelectionSet::Countries(largest));
     let selected = ws
-        .localized(localization)
-        .presenter()
+        .presenter(localization)
         .calculate_population_growth_insight();
     let in_selection = middle_history_ratio(
         save_year,
@@ -1638,7 +1617,7 @@ fn insight_ties_follow_keys(ws: &mut Eu5Workspace, localization: &Localization, 
         }
     }
 
-    let presenter = ws.localized(localization).presenter();
+    let presenter = ws.presenter(localization);
     let buildings = presenter.calculate_building_levels_insight();
     assert_ties_ordered(
         &buildings.foreign_owner_cells,

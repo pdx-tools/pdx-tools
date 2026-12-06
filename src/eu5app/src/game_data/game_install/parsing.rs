@@ -293,17 +293,17 @@ fn resolve_named_colors(
                     NamedColor::Alias(target) => {
                         if chain.contains(&target.as_str()) {
                             chain.push(target);
-                            return Err(GameDataError::MissingData(format!(
-                                "named color alias cycle: {}",
-                                chain.join(" -> ")
-                            )));
+                            return Err(GameDataError::ColorAliasCycle(
+                                chain.into_iter().map(String::from).collect(),
+                            ));
                         }
-                        current = colors.get(target).ok_or_else(|| {
-                            GameDataError::MissingData(format!(
-                                "named color '{}' references unknown color '{target}'",
-                                chain.last().unwrap_or(&name.as_str())
-                            ))
-                        })?;
+                        current =
+                            colors
+                                .get(target)
+                                .ok_or_else(|| GameDataError::UnknownColor {
+                                    name: chain.last().unwrap_or(&name.as_str()).to_string(),
+                                    color: target.clone(),
+                                })?;
                         chain.push(target);
                     }
                 }
@@ -320,11 +320,14 @@ pub fn resolve_goods(
         .into_iter()
         .map(|(name, good)| {
             let color_name = good.color.as_deref().unwrap_or(&name);
-            let rgb = colors.get(color_name).copied().ok_or_else(|| {
-                GameDataError::MissingData(format!(
-                    "good '{name}' references unknown color '{color_name}'"
-                ))
-            })?;
+            let rgb =
+                colors
+                    .get(color_name)
+                    .copied()
+                    .ok_or_else(|| GameDataError::UnknownColor {
+                        name: name.clone(),
+                        color: color_name.to_string(),
+                    })?;
             Ok((
                 name,
                 GoodData {
@@ -380,8 +383,12 @@ colors = {
     subject_familial_governor = map_unknown
 }
 "#;
-        let err = parse_map_mode_colors(data).unwrap_err().to_string();
-        assert!(err.contains("unknown color 'map_unknown'"), "{err}");
+        let err = parse_map_mode_colors(data).unwrap_err();
+        assert!(
+            matches!(&err, GameDataError::UnknownColor { name, color }
+                if name == "subject_familial_governor" && color == "map_unknown"),
+            "{err:?}"
+        );
     }
 
     #[test]
@@ -393,8 +400,11 @@ colors = {
     c = a
 }
 "#;
-        let err = parse_map_mode_colors(data).unwrap_err().to_string();
-        assert!(err.contains("alias cycle"), "{err}");
+        let err = parse_map_mode_colors(data).unwrap_err();
+        assert!(
+            matches!(&err, GameDataError::ColorAliasCycle(chain) if chain.len() == 4),
+            "{err:?}"
+        );
     }
 
     #[test]
@@ -404,8 +414,11 @@ colors = {
     a = a
 }
 "#;
-        let err = parse_map_mode_colors(data).unwrap_err().to_string();
-        assert!(err.contains("alias cycle: a -> a"), "{err}");
+        let err = parse_map_mode_colors(data).unwrap_err();
+        assert!(
+            matches!(&err, GameDataError::ColorAliasCycle(chain) if chain == &["a", "a"]),
+            "{err:?}"
+        );
     }
 
     #[test]
@@ -667,6 +680,11 @@ unknown = {
 "#;
         let raw_goods = parse_goods(goods_data, "goods.txt").unwrap();
         let colors = parse_map_mode_colors("colors = {}").unwrap();
-        assert!(resolve_goods(raw_goods, &colors).is_err());
+        let err = resolve_goods(raw_goods, &colors).unwrap_err();
+        assert!(
+            matches!(&err, GameDataError::UnknownColor { name, color }
+                if name == "unknown" && color == "goods_missing"),
+            "{err:?}"
+        );
     }
 }

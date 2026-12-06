@@ -542,6 +542,7 @@ impl GroupId {
 
 /// Flat lookup table mapping GPU location index → group ID.
 /// Built once per map mode switch; read on every box-select preview frame.
+#[derive(Debug)]
 pub struct GroupingTable {
     groups: Vec<GroupId>,
 }
@@ -578,7 +579,6 @@ impl GroupingTable {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use eu5save::models::{LocationIdx, MarketId};
 
     struct MockLocations {
         locations: Vec<LocationInfo>,

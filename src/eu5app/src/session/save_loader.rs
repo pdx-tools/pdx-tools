@@ -166,7 +166,7 @@ fn binary_deserializer<'a, 'res, RES: TokenResolver>(
 
 impl<R: ReaderAt, RES: TokenResolver, W: Write> Eu5SaveLoader<R, RES, W> {
     pub fn meta(&self) -> Rc<Eu5SaveMetadata> {
-        self.meta.clone()
+        Rc::clone(&self.meta)
     }
 
     fn is_zip(&self) -> bool {
@@ -366,7 +366,7 @@ impl Eu5DebugSaveLoader<()> {
 
 impl<R: Read, W: Write> Eu5DebugSaveLoader<R, W> {
     pub fn meta(&self) -> Rc<Eu5SaveMetadata> {
-        self.meta.clone()
+        Rc::clone(&self.meta)
     }
 
     #[tracing::instrument(name = "eu5.gamestate.parse", skip_all)]

@@ -6,7 +6,6 @@ use crate::map_projection::{
     ValidatedMapProjectionData,
 };
 use std::cell::OnceCell;
-use std::sync::OnceLock;
 
 /// The values of a snapshot frame. They do not depend on the loaded save.
 struct FrameValues<'a> {
@@ -168,6 +167,7 @@ impl LocationValues for FrameValues<'_> {
 
 /// A snapshot painted for the overlay. The loaded save's buffers stay as
 /// they are.
+#[derive(Debug)]
 pub struct ProjectionPaint {
     pub arrays: pdx_map::LocationArrays,
     /// The group of each GPU location, for box selection.

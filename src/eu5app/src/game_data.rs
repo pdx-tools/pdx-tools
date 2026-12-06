@@ -1,5 +1,5 @@
-pub mod error;
-pub mod optimized;
+mod error;
+mod optimized;
 
 #[cfg(feature = "game-install")]
 pub mod game_install;
@@ -7,6 +7,7 @@ pub mod game_install;
 pub use error::GameDataError;
 pub use optimized::{
     BundleMap, OptimizedGameBundle, OptimizedLocalizationBundle, OptimizedMapBundle, TILES_ENTRY,
+    WorldMetadata,
 };
 
 use eu5save::hash::FxHashMap;

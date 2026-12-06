@@ -347,25 +347,6 @@ impl<'bump> Eu5Workspace<'bump> {
         }
     }
 
-    /// Returns header data for the current single-entity scope.
-    /// Returns None when the filter is empty or spans multiple entities.
-    pub(crate) fn entity_header(&self) -> Option<EntityHeader> {
-        let anchor = self.derived_entity_anchor()?;
-        let loc = self.gamestate.locations.index(anchor).location();
-        let locations = self.selection_state.selected_locations().iter().copied();
-        let headline = self.headline_for_locations(locations);
-        match self.derived_entity_kind()? {
-            EntityKind::Country => {
-                let country_idx = self.scope_country(anchor)?;
-                self.country_header(country_idx, headline)
-            }
-            EntityKind::Market => {
-                let market_id = loc.market?;
-                self.market_header(market_id, headline)
-            }
-        }
-    }
-
     fn country_header(
         &self,
         country_idx: eu5save::models::CountryIdx,
@@ -641,60 +622,6 @@ impl<'bump> Eu5Workspace<'bump> {
         }
     }
 
-    /// Returns goods section for the current market scope.
-    pub(crate) fn market_goods_section(&'bump self) -> Option<MarketGoodsSection<'bump>> {
-        let anchor = self.derived_entity_anchor()?;
-        if !matches!(self.derived_entity_kind()?, EntityKind::Market) {
-            return None;
-        }
-        let locations: Vec<eu5save::models::LocationIdx> = self
-            .selection_state
-            .selected_locations()
-            .iter()
-            .copied()
-            .collect();
-        self.market_goods(anchor, &locations)
-    }
-
-    fn market_goods(
-        &'bump self,
-        anchor: eu5save::models::LocationIdx,
-        locations: &[eu5save::models::LocationIdx],
-    ) -> Option<MarketGoodsSection<'bump>> {
-        let loc = self.gamestate.locations.index(anchor).location();
-        let market_id = loc.market?;
-        let market = self.gamestate.market_manager.get(market_id)?;
-
-        let building_levels = self.get_location_building_levels();
-        let mut total_building_levels = 0.0_f64;
-        let mut total_wealth = 0.0_f64;
-        for &idx in locations {
-            let l = self.gamestate.locations.index(idx).location();
-            total_building_levels += building_levels[idx];
-            total_wealth += l.possible_tax;
-        }
-
-        let mut top_goods: Vec<MarketGoodEntry> = market
-            .goods
-            .iter()
-            .map(|g| MarketGoodEntry {
-                good: g.good,
-                price: g.price,
-                supply: g.supply,
-                demand: g.demand,
-            })
-            .collect();
-        top_goods.sort_by(|a, b| b.supply.total_cmp(&a.supply));
-        top_goods.truncate(10);
-
-        Some(MarketGoodsSection {
-            market_value: market.market_value(),
-            total_building_levels,
-            total_wealth,
-            top_goods,
-        })
-    }
-
     pub(crate) fn market_goods_profile(
         &self,
         market_id: eu5save::models::MarketId,
@@ -809,13 +736,6 @@ impl<'bump> Eu5Workspace<'bump> {
         production_rows
     }
 
-    /// Returns location rows for all selected locations, sorted by location index.
-    pub(crate) fn locations_section(&self) -> Option<LocationsSection> {
-        self.derived_entity_anchor()?;
-        let locations = self.selection_state.selected_locations().iter().copied();
-        Some(self.build_locations_section(locations))
-    }
-
     fn build_locations_section(
         &self,
         locations: impl Iterator<Item = LocationIdx>,
@@ -838,17 +758,6 @@ impl<'bump> Eu5Workspace<'bump> {
             .collect();
         rows.sort_by_key(|row| row.location.value());
         LocationsSection { locations: rows }
-    }
-
-    /// Returns diplomacy data for the current country scope.
-    /// Returns None for market entities (markets have no diplomacy).
-    pub(crate) fn diplomacy_section(&self) -> Option<DiplomacySection> {
-        let anchor = self.derived_entity_anchor()?;
-        if matches!(self.derived_entity_kind()?, EntityKind::Market) {
-            return None;
-        }
-        let country_idx = self.scope_country(anchor)?;
-        self.country_diplomacy(country_idx)
     }
 
     fn country_diplomacy(
@@ -1108,14 +1017,6 @@ impl<'bump> Eu5Workspace<'bump> {
         })
     }
 
-    pub(super) fn entity_kind_for_mode(&self) -> EntityKind {
-        if self.current_map_mode == MapMode::Markets {
-            EntityKind::Market
-        } else {
-            EntityKind::Country
-        }
-    }
-
     pub(super) fn selection_covers_full_entity(
         &self,
         anchor: eu5save::models::LocationIdx,
@@ -1167,78 +1068,6 @@ impl<'bump> Eu5Workspace<'bump> {
                 .filter(move |entry| entry.location().market == Some(market_id))
                 .map(|entry| entry.idx()),
         )
-    }
-
-    pub(super) fn collect_entity_locations(
-        &self,
-        anchor_idx: eu5save::models::LocationIdx,
-        kind: EntityKind,
-    ) -> Option<Vec<eu5save::models::LocationIdx>> {
-        let loc = self.gamestate.locations.index(anchor_idx).location();
-        match kind {
-            EntityKind::Country => {
-                let owner_id = loc.owner.real_id()?.country_id();
-                let country_idx = self.gamestate.countries.get(owner_id)?;
-                Some(self.iter_country_locations(country_idx).collect())
-            }
-            EntityKind::Market => Some(self.iter_market_locations(loc.market?)?.collect()),
-        }
-    }
-
-    /// Header for a specific entity resolved from `anchor_idx`, over that
-    /// entity's full territory in the gamestate (ignores current selection).
-    pub(crate) fn entity_header_for(
-        &self,
-        anchor_idx: eu5save::models::LocationIdx,
-    ) -> Option<EntityHeader> {
-        let loc = self.gamestate.locations.index(anchor_idx).location();
-        match self.entity_kind_for_mode() {
-            EntityKind::Country => {
-                let owner_id = loc.owner.real_id()?.country_id();
-                let country_idx = self.gamestate.countries.get(owner_id)?;
-                let locations = self.iter_country_locations(country_idx);
-                self.country_header(country_idx, self.headline_for_locations(locations))
-            }
-            EntityKind::Market => {
-                let market_id = loc.market?;
-                let locations = self.iter_market_locations(market_id)?;
-                self.market_header(market_id, self.headline_for_locations(locations))
-            }
-        }
-    }
-
-    /// Goods section for a specific market entity's full territory.
-    pub(crate) fn market_goods_section_for(
-        &'bump self,
-        anchor_idx: eu5save::models::LocationIdx,
-    ) -> Option<MarketGoodsSection<'bump>> {
-        let locations = self.collect_entity_locations(anchor_idx, EntityKind::Market)?;
-        self.market_goods(anchor_idx, &locations)
-    }
-
-    /// Locations section for a specific entity's full territory.
-    pub(crate) fn locations_section_for(
-        &self,
-        anchor_idx: eu5save::models::LocationIdx,
-    ) -> Option<LocationsSection> {
-        let kind = self.entity_kind_for_mode();
-        let locations = self.collect_entity_locations(anchor_idx, kind)?;
-        Some(self.build_locations_section(locations.into_iter()))
-    }
-
-    /// Diplomacy section for a specific country entity (by anchor location).
-    /// Returns None for market entities or if the anchor doesn't resolve to a country.
-    pub(crate) fn diplomacy_section_for(
-        &self,
-        anchor_idx: eu5save::models::LocationIdx,
-    ) -> Option<DiplomacySection> {
-        if matches!(self.entity_kind_for_mode(), EntityKind::Market) {
-            return None;
-        }
-        let loc = self.gamestate.locations.index(anchor_idx).location();
-        let owner_id = loc.owner.real_id()?.country_id();
-        let anchor_country_idx = self.gamestate.countries.get(owner_id)?;
-        self.country_diplomacy(anchor_country_idx)
     }
 
     fn diplomatic_relations(&self) -> FxHashMap<CountryIdx, &CountryDiplomacy> {

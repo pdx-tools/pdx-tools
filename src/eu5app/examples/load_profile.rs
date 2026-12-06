@@ -298,9 +298,9 @@ fn main() {
 
     if on("search") {
         // The game worker builds the search indexes right after a load.
-        let localized = ws.localized(&localization);
+        let presenter = ws.presenter(&localization);
         let s = stage("country search entries");
-        let countries = localized.presenter().country_search_entries();
+        let countries = presenter.country_search_entries();
         s.end();
         let json = serde_json::to_vec(&countries).unwrap();
         eprintln!(
@@ -310,7 +310,7 @@ fn main() {
         );
 
         let s = stage("location search entries");
-        let locations = localized.presenter().location_search_entries();
+        let locations = presenter.location_search_entries();
         s.end();
         let json = serde_json::to_vec(&locations).unwrap();
         eprintln!(
@@ -320,7 +320,7 @@ fn main() {
         );
 
         let s = stage("political scoreboard");
-        let scoreboard = localized.presenter().political_world_scoreboard();
+        let scoreboard = presenter.political_world_scoreboard();
         s.end();
         let json = serde_json::to_vec(&scoreboard).unwrap();
         eprintln!("  scoreboard digest={:016x}", digest(&json));

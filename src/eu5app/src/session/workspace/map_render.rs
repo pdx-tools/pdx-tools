@@ -540,7 +540,6 @@ pub(super) fn set_unowned_flag(flags: &mut LocationFlags, unowned: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use eu5save::models::LocationIdx;
 
     #[test]
     fn selection_look_dims_the_rest_and_softens_around_the_focus() {

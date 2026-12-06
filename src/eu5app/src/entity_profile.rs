@@ -11,70 +11,35 @@ use crate::presentation::{
     present_dto,
 };
 
-pub mod country {
-    pub(crate) mod workspace {
-        pub(crate) use super::super::{
-            ActiveProfileIdentitySource as ActiveProfileIdentity,
-            CountryPopulationProfileSource as CountryPopulationProfile,
-            CountryProfileSource as CountryProfile,
-            CountryReligionSectionSource as CountryReligionSection,
-            ReligionShareSource as ReligionShare,
-        };
-    }
-
-    pub mod presentation {
-        pub use super::super::{
-            ActiveProfileIdentity, CountryPopulationProfile, CountryProfile,
-            CountryReligionSection, DiplomacySection, EntityHeader, LocationPopRow,
-            LocationsSection, ReligionShare, SubjectRef,
-        };
-    }
+pub(crate) mod country {
+    pub(crate) use super::{
+        ActiveProfileIdentitySource as ActiveProfileIdentity,
+        CountryPopulationProfileSource as CountryPopulationProfile,
+        CountryProfileSource as CountryProfile,
+        CountryReligionSectionSource as CountryReligionSection,
+        ReligionShareSource as ReligionShare,
+    };
 }
 
-pub mod location {
-    pub(crate) mod workspace {
-        pub(crate) use super::super::{
-            BuildingEntrySource as BuildingEntry, EntityHeaderSource as EntityHeader,
-            LocationHeaderSource as LocationHeader, LocationPopRowSource as LocationPopRow,
-            LocationProfileSource as LocationProfile, LocationRowSource as LocationRow,
-            LocationStatsSource as LocationStats, LocationsSectionSource as LocationsSection,
-        };
-    }
-
-    pub mod presentation {
-        pub use super::super::{
-            BuildingEntry, EntityHeader, LocationHeader, LocationPopRow, LocationProfile,
-            LocationRow, LocationStats, LocationsSection,
-        };
-    }
+pub(crate) mod location {
+    pub(crate) use super::{
+        BuildingEntrySource as BuildingEntry, EntityHeaderSource as EntityHeader,
+        LocationHeaderSource as LocationHeader, LocationPopRowSource as LocationPopRow,
+        LocationProfileSource as LocationProfile, LocationRowSource as LocationRow,
+        LocationStatsSource as LocationStats, LocationsSectionSource as LocationsSection,
+    };
 }
 
-pub mod market {
-    pub(crate) mod workspace {
-        pub(crate) use super::super::{
-            MarketGoodEntrySource as MarketGoodEntry,
-            MarketGoodsSectionSource as MarketGoodsSection,
-            MarketMemberCountrySource as MarketMemberCountry, MarketProfileSource as MarketProfile,
-        };
-    }
-
-    pub mod presentation {
-        pub use super::super::{
-            EntityHeader, MarketGoodEntry, MarketGoodsSection, MarketMemberCountry, MarketProfile,
-        };
-    }
+pub(crate) mod market {
+    pub(crate) use super::{
+        MarketMemberCountrySource as MarketMemberCountry, MarketProfileSource as MarketProfile,
+    };
 }
 
-pub mod diplomacy {
-    pub(crate) mod workspace {
-        pub(crate) use super::super::{
-            DiplomacySectionSource as DiplomacySection, SubjectRefSource as SubjectRef,
-        };
-    }
-
-    pub mod presentation {
-        pub use super::super::{DiplomacySection, SubjectRef};
-    }
+pub(crate) mod diplomacy {
+    pub(crate) use super::{
+        DiplomacySectionSource as DiplomacySection, SubjectRefSource as SubjectRef,
+    };
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -476,15 +441,6 @@ present_dto! {
 }
 
 present_dto! {
-    pub(crate) workspace MarketGoodEntrySource<'bump> => pub MarketGoodEntry {
-        good: GoodName<'bump> => Localized<String>,
-        price: f64,
-        supply: f64,
-        demand: f64,
-    }
-}
-
-present_dto! {
     pub(crate) workspace ReligionShareSource => pub ReligionShare {
         religion: eu5save::models::ReligionId => Localized<String>,
         location_count: u32,
@@ -504,15 +460,6 @@ present_dto! {
         country: crate::presentation::CountryRefSource => CountryRef,
         trade_advantage: f64,
         trade_capacity: f64,
-    }
-}
-
-present_dto! {
-    pub(crate) workspace MarketGoodsSectionSource<'bump> => pub MarketGoodsSection {
-        market_value: f64,
-        total_building_levels: f64,
-        total_wealth: f64,
-        top_goods: Vec<MarketGoodEntrySource<'bump>> => Vec<MarketGoodEntry>,
     }
 }
 

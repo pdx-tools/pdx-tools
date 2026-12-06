@@ -1,6 +1,6 @@
 use super::*;
 use crate::selection::{SelectionOp, SelectionPreset, SelectionSet, SelectionTarget};
-use eu5save::models::{LocationId, LocationIdx, MarketId, RealCountryId};
+use eu5save::models::{MarketId, RealCountryId};
 
 impl<'bump> Eu5Workspace<'bump> {
     /// Build a flat lookup table mapping GPU location index → group ID for

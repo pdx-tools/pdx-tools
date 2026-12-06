@@ -1,15 +1,13 @@
-use crate::entity_profile::country::workspace::{
+use crate::entity_profile::country::{
     ActiveProfileIdentity, CountryPopulationProfile, CountryProfile, CountryReligionSection,
     ReligionShare,
 };
-use crate::entity_profile::diplomacy::workspace::{DiplomacySection, SubjectRef};
-use crate::entity_profile::location::workspace::{
+use crate::entity_profile::diplomacy::{DiplomacySection, SubjectRef};
+use crate::entity_profile::location::{
     BuildingEntry, EntityHeader, LocationHeader, LocationPopRow, LocationProfile, LocationRow,
     LocationStats, LocationsSection,
 };
-use crate::entity_profile::market::workspace::{
-    MarketGoodEntry, MarketGoodsSection, MarketMemberCountry, MarketProfile,
-};
+use crate::entity_profile::market::{MarketMemberCountry, MarketProfile};
 use crate::entity_profile::{
     CountryMetrics, CountryOverviewRanks, CountryOverviewSection, CountryOverviewTies,
     DiplomacySubjectType, EntityHeaderKindSource, EntityKind, HeadlineStats,
@@ -329,17 +327,12 @@ impl<'bump> Eu5Workspace<'bump> {
         &self.game_data
     }
 
-    /// Pair this unlocalized workspace with a [`Localization`] to produce a
-    /// presentation-capable wrapper. Cheap; the wrapper just borrows both
-    /// values and gates `presenter()` access through them.
-    pub fn localized<'a>(
+    /// Present the workspace with the names that `localization` gives.
+    pub fn presenter<'a>(
         &'a self,
         localization: &'a crate::game_data::Localization,
-    ) -> LocalizedEu5Workspace<'a, 'bump> {
-        LocalizedEu5Workspace {
-            workspace: self,
-            localization,
-        }
+    ) -> Eu5Presenter<'a, 'bump> {
+        Eu5Presenter::new(self, localization)
     }
 
     fn map_mode_for_entity_kind(kind: EntityKind) -> MapMode {
@@ -496,28 +489,6 @@ impl LocationData for Eu5Workspace<'_> {
             owner: self.owner_at_timeline_date(source).real_id(),
             market: self.gamestate.locations.index(source).location().market,
         }
-    }
-}
-
-/// Borrow-only wrapper around an unlocalized [`Eu5Workspace`] plus a
-/// [`Localization`](crate::game_data::Localization). Presentation entry point
-/// for tests and native callers that need localized output.
-pub struct LocalizedEu5Workspace<'a, 'bump> {
-    pub workspace: &'a Eu5Workspace<'bump>,
-    pub localization: &'a crate::game_data::Localization,
-}
-
-impl<'a, 'bump> LocalizedEu5Workspace<'a, 'bump> {
-    pub fn presenter(&self) -> Eu5Presenter<'a, 'bump> {
-        Eu5Presenter::new(self.workspace, self.localization)
-    }
-}
-
-impl<'a, 'bump> std::ops::Deref for LocalizedEu5Workspace<'a, 'bump> {
-    type Target = Eu5Workspace<'bump>;
-
-    fn deref(&self) -> &Self::Target {
-        self.workspace
     }
 }
 
