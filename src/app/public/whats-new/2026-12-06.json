@@ -1,0 +1,17 @@
+{
+  "sections": {
+    "improvements": [
+      "EU5: saves open faster",
+      "EU4: label regency councils, regents, and consort regents in rulers and history"
+    ],
+    "fixes": [
+      "EU4: fix 15 achievement checks",
+      "EU4: improve religion timelapse heuristics",
+      "EU4: rulers, culture, and war tables no longer show NaN",
+      "EU4: idea groups chart no longer breaks on modded idea groups",
+      "EU4: fix overlap in ruler stats when a nation has 45k+ rulers",
+      "EU4: map modes and the country sidebar no longer crash on unusual saves",
+      "Vic3: show GDP for countries without population history"
+    ]
+  }
+}
