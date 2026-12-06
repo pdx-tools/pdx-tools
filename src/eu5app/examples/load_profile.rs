@@ -235,7 +235,7 @@ fn main() {
     }
 
     let s = stage("workspace new");
-    let mut ws = Eu5Workspace::new(game, Arc::new(game_data)).unwrap();
+    let mut ws = Eu5Workspace::new(game, Arc::new(game_data));
     s.end();
     let s = stage("grouping table");
     let table = ws.build_grouping_table();

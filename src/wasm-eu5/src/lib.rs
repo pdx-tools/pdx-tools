@@ -716,8 +716,7 @@ impl Eu5WasmWorkspace {
         let eu5_gamestate = gamestate.parsed_save.take_gamestate();
         let eu5_gamestate =
             unsafe { std::mem::transmute::<Gamestate<'_>, Gamestate<'static>>(eu5_gamestate) };
-        let app = eu5app::Eu5Workspace::new(eu5_gamestate, Arc::clone(&game_bundle.game_data))
-            .map_err(|x| JsError::new(&format!("Failed to create EU5 app: {x}")))?;
+        let app = eu5app::Eu5Workspace::new(eu5_gamestate, Arc::clone(&game_bundle.game_data));
         Ok(Eu5WasmWorkspace {
             _loaded_save: gamestate.parsed_save,
             app,

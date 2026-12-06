@@ -204,10 +204,7 @@ pub use self::timeline::{TimelineNote, TimelineSummary, humanize_note_key};
 
 impl<'bump> Eu5Workspace<'bump> {
     /// Create a new workspace from loaded save data and game data provider
-    pub fn new(
-        gamestate: Gamestate<'bump>,
-        game_data: impl Into<Arc<GameData>>,
-    ) -> Result<Self, crate::game_data::GameDataError> {
+    pub fn new(gamestate: Gamestate<'bump>, game_data: impl Into<Arc<GameData>>) -> Self {
         let game_data = game_data.into();
         let map_layout_key = crate::map_projection::layout_key(gamestate.metadata());
 
@@ -293,8 +290,7 @@ impl<'bump> Eu5Workspace<'bump> {
 
         workspace.build_location_arrays();
         workspace.recompute_derived_scope();
-
-        Ok(workspace)
+        workspace
     }
 
     pub fn gamestate(&self) -> &Gamestate<'bump> {

@@ -76,8 +76,7 @@ pub fn build_workspace(save_name: &str) -> Option<LoadedWorkspace> {
     // and declares `workspace` before `loaded_save`, so Rust drops the workspace before freeing
     // the arena.
     let gamestate = unsafe { std::mem::transmute::<Gamestate<'_>, Gamestate<'static>>(gamestate) };
-    let workspace =
-        Eu5Workspace::new(gamestate, game_data).unwrap_or_else(|e| panic!("{save_name}: {e}"));
+    let workspace = Eu5Workspace::new(gamestate, game_data);
 
     Some(LoadedWorkspace {
         workspace,

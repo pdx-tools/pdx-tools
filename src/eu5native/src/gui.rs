@@ -409,11 +409,7 @@ impl App {
         self.workspace_building = true;
         let proxy = self.proxy.clone();
         self.rt.spawn_blocking(move || {
-            let event = match build_workspace(*save, game_data) {
-                Ok(bundle) => GuiUserEvent::WorkspaceReady(Box::new(bundle)),
-                Err(err) => GuiUserEvent::LoadFailed(err),
-            };
-
+            let event = GuiUserEvent::WorkspaceReady(Box::new(build_workspace(*save, game_data)));
             if proxy.send_event(event).is_err() {
                 error!("Failed to send workspace event to GUI thread");
             }
@@ -679,14 +675,12 @@ fn init_renderer(
     (renderer, input_controller)
 }
 
-fn build_workspace(mut save: Eu5LoadedSave, game_data: GameData) -> Result<WorkspaceBundle> {
+fn build_workspace(mut save: Eu5LoadedSave, game_data: GameData) -> WorkspaceBundle {
     let gamestate = save.take_gamestate();
     let gamestate = unsafe { std::mem::transmute::<Gamestate<'_>, Gamestate<'static>>(gamestate) };
-    let mut workspace =
-        Eu5Workspace::new(gamestate, game_data).context("Failed to initialize workspace")?;
+    let mut workspace = Eu5Workspace::new(gamestate, game_data);
     workspace.set_map_mode(MapMode::Political);
-
-    Ok(WorkspaceBundle { save, workspace })
+    WorkspaceBundle { save, workspace }
 }
 
 fn apply_workspace(
