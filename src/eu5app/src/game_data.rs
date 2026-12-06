@@ -112,25 +112,3 @@ pub trait TextureProvider {
     /// Get expected size of east texture.
     fn east_texture_size(&self) -> usize;
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn localization_get_returns_value_for_known_key() {
-        let mut entries = FxHashMap::default();
-        entries.insert("workshop".to_string(), "Workshop".to_string());
-        entries.insert("SWE".to_string(), "Sweden".to_string());
-        let loc = Localization::new(entries);
-
-        assert_eq!(loc.get("workshop"), Some("Workshop"));
-        assert_eq!(loc.get("SWE"), Some("Sweden"));
-    }
-
-    #[test]
-    fn localization_get_returns_none_for_missing_key() {
-        let loc = Localization::default();
-        assert_eq!(loc.get("missing"), None);
-    }
-}

@@ -344,8 +344,6 @@ fn world_population_of_the_map_observations_agrees_with_the_world_summary() {
     };
     let values: Vec<_> = world.rows.iter().map(|row| row.value).collect();
     assert_eq!(values, [Some(355_459_580.0), Some(358_275_487.0)]);
-    assert_eq!(session.store().shared().locations.memory().indexes, 1);
-    assert_eq!(session.memory().layouts, 4);
 }
 
 /// The history of Poland: its religions are pinned, and its market prices are

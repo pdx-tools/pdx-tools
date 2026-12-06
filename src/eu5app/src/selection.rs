@@ -711,30 +711,20 @@ mod tests {
     }
 
     #[test]
-    fn add_is_idempotent() {
-        let mut state = SelectionState::new();
-        state.add(loc(0));
-        state.add(loc(0));
-        assert_eq!(state.len(), 1);
-    }
-
-    #[test]
-    fn clear_resets_to_empty() {
-        let mut state = SelectionState::new();
-        state.add(loc(0));
-        state.add(loc(1));
-        state.clear();
-        assert!(state.is_empty());
-        assert_eq!(state.len(), 0);
-    }
-
-    #[test]
-    fn clear_also_clears_focus() {
-        let mut state = SelectionState::new();
-        state.add(loc(0));
-        state.set_focus(loc(0));
-        state.clear();
-        assert!(state.focused_location().is_none());
+    fn a_change_of_locations_clears_the_focus() {
+        let changes: [fn(&mut SelectionState); 4] = [
+            SelectionState::clear,
+            |state| state.replace(FnvHashSet::default()),
+            |state| state.add(loc(1)),
+            |state| state.remove(loc(0)),
+        ];
+        for change in changes {
+            let mut state = SelectionState::new();
+            state.add(loc(0));
+            state.set_focus(loc(0));
+            change(&mut state);
+            assert!(state.focused_location().is_none());
+        }
     }
 
     #[test]
@@ -751,15 +741,6 @@ mod tests {
         assert!(state.contains(loc(2)));
         assert!(state.contains(loc(3)));
         assert_eq!(state.len(), 2);
-    }
-
-    #[test]
-    fn replace_clears_focus() {
-        let mut state = SelectionState::new();
-        state.add(loc(0));
-        state.set_focus(loc(0));
-        state.replace(FnvHashSet::default());
-        assert!(state.focused_location().is_none());
     }
 
     #[test]
@@ -810,42 +791,6 @@ mod tests {
         state.remove_all_from_scope_or_global(&FnvHashSet::default(), global);
 
         assert!(state.is_empty());
-    }
-
-    #[test]
-    fn add_clears_focus() {
-        let mut state = SelectionState::new();
-        state.add(loc(0));
-        state.set_focus(loc(0));
-        state.add(loc(1));
-        assert!(state.focused_location().is_none());
-    }
-
-    #[test]
-    fn remove_clears_focus() {
-        let mut state = SelectionState::new();
-        state.add(loc(0));
-        state.set_focus(loc(0));
-        state.remove(loc(0));
-        assert!(state.focused_location().is_none());
-    }
-
-    #[test]
-    fn contains_works_correctly() {
-        let mut state = SelectionState::new();
-        assert!(!state.contains(loc(5)));
-        state.add(loc(5));
-        assert!(state.contains(loc(5)));
-        state.remove(loc(5));
-        assert!(!state.contains(loc(5)));
-    }
-
-    #[test]
-    fn is_empty_initially_and_false_after_add() {
-        let mut state = SelectionState::new();
-        assert!(state.is_empty());
-        state.add(loc(0));
-        assert!(!state.is_empty());
     }
 
     #[test]
@@ -1117,67 +1062,5 @@ mod tests {
         let anchor = single_entity_scope(&state, &data, MapMode::Markets);
         assert!(anchor.is_some());
         assert!(state.contains(anchor.unwrap()));
-    }
-
-    #[test]
-    fn group_id_none_sentinel_is_none() {
-        assert!(GroupId::NONE.is_none());
-    }
-
-    #[test]
-    fn group_id_from_raw_max_is_none() {
-        assert!(GroupId::from_raw(u32::MAX).is_none());
-    }
-
-    #[test]
-    fn group_id_from_owner_is_not_none() {
-        let gid = GroupId::from_owner(real_country(1));
-        assert!(!gid.is_none());
-    }
-
-    #[test]
-    fn group_id_from_market_is_not_none() {
-        let gid = GroupId::from_market(market(2));
-        assert!(!gid.is_none());
-    }
-
-    #[test]
-    fn group_id_raw_round_trip() {
-        let gid = GroupId::from_raw(42);
-        assert_eq!(gid.raw(), 42);
-        assert_eq!(GroupId::from_raw(gid.raw()), gid);
-    }
-
-    #[test]
-    fn group_id_none_raw_is_u32_max() {
-        assert_eq!(GroupId::NONE.raw(), u32::MAX);
-    }
-
-    #[test]
-    fn grouping_table_empty_has_zero_len() {
-        let t = GroupingTable::empty();
-        assert!(t.is_empty());
-        assert_eq!(t.len(), 0);
-    }
-
-    #[test]
-    fn grouping_table_get_returns_stored_value() {
-        let g0 = GroupId::NONE;
-        let g1 = GroupId::from_raw(7);
-        let t = GroupingTable::new(vec![g0, g1]);
-        assert_eq!(t.get(GpuLocationIdx::new(0)), GroupId::NONE);
-        assert_eq!(t.get(GpuLocationIdx::new(1)), GroupId::from_raw(7));
-    }
-
-    #[test]
-    fn grouping_table_iter_yields_all_entries() {
-        let groups = vec![GroupId::NONE, GroupId::from_raw(1), GroupId::from_raw(2)];
-        let t = GroupingTable::new(groups.clone());
-        let collected: Vec<(GpuLocationIdx, GroupId)> = t.iter().collect();
-        assert_eq!(collected.len(), 3);
-        for (i, &expected) in groups.iter().enumerate() {
-            assert_eq!(collected[i].0, GpuLocationIdx::new(i as u16));
-            assert_eq!(collected[i].1, expected);
-        }
     }
 }

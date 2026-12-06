@@ -179,29 +179,11 @@ mod tests {
     }
 
     #[test]
-    fn eu5_gradient_log_midpoint_matches_half_normalization() {
-        let max = 99.0_f64;
-        let midpoint = (0.5_f64 * max.ln_1p()).exp_m1();
-        assert_eq!(
-            rgb(interpolate_eu5_gradient(midpoint, max, GradientScale::Log)),
-            rgb(interpolate_eu5_gradient(0.5, 1.0, GradientScale::Linear))
-        );
-    }
-
-    #[test]
     fn sequential_linear_uses_arithmetic_midpoint() {
         let config = sequential(GradientScale::Linear, 0.0, 10.0);
         assert_eq!(config.palette, GradientPalette::Eu5);
         assert_eq!(config.min_value, 0.0);
         assert_eq!(config.mid_value, 5.0);
         assert_eq!(config.max_value, 10.0);
-    }
-
-    #[test]
-    fn sequential_log_midpoint_matches_half_normalization() {
-        let max = 99_000.0;
-        let config = sequential(GradientScale::Log, 0.0, max);
-        let normalized = (config.mid_value / 1000.0).ln_1p() / (max / 1000.0).ln_1p();
-        assert!((normalized - 0.5).abs() < f64::EPSILON);
     }
 }

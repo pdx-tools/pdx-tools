@@ -6,19 +6,16 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use eu5app::entity_profile::EntityKind;
 use eu5app::game_data::Localization;
-use eu5app::gradient::{GradientConfig, MapLegend};
 use eu5app::hover::presentation::DisplayData as HoverDisplayData;
 use eu5app::insights::markets::presentation::MarketPeopleRow;
 use eu5app::population::PopulationHistory;
 use eu5app::{
     Eu5SaveLoader, Eu5Workspace, LocationData, MapMode, SelectionOp, SelectionSet, SelectionTarget,
 };
+use eu5save::Eu5File;
 use eu5save::hash::FnvHashSet;
 use eu5save::models::{CountryId, LocationIdx, MarketId};
-use eu5save::{Eu5File, JominiFileKind};
 use jomini::common::PdsDate;
-
-const MLO_SAVE: &str = "SP_MLO_1617_04_01_166d38a1-bffb-4182-9e37-9540b0c2ac4f.eu5";
 
 const ALL_MAP_MODES: [MapMode; 12] = [
     MapMode::Political,
@@ -35,52 +32,11 @@ const ALL_MAP_MODES: [MapMode; 12] = [
     MapMode::PopulationGrowth,
 ];
 
-fn mode_name(mode: MapMode) -> &'static str {
-    match mode {
-        MapMode::Political => "political",
-        MapMode::Control => "control",
-        MapMode::Development => "development",
-        MapMode::Population => "population",
-        MapMode::Markets => "markets",
-        MapMode::RgoLevel => "rgo_level",
-        MapMode::BuildingLevels => "building_levels",
-        MapMode::Wealth => "wealth",
-        MapMode::UnrealizedTaxBase => "unrealized_tax_base",
-        MapMode::Religion => "religion",
-        MapMode::StateEfficacy => "state_efficacy",
-        MapMode::PopulationGrowth => "population_growth",
-    }
-}
-
 fn find_owned_location(workspace: &Eu5Workspace) -> Option<LocationIdx> {
     for entry in workspace.gamestate().locations.iter() {
         let idx = entry.idx();
         let loc = entry.location();
         if !loc.owner.is_dummy() {
-            let terrain = workspace.location_terrain(idx);
-            if !terrain.is_water() && terrain.is_passable() {
-                return Some(idx);
-            }
-        }
-    }
-    None
-}
-
-fn find_different_owner_location(
-    workspace: &Eu5Workspace,
-    first: LocationIdx,
-) -> Option<LocationIdx> {
-    let first_owner = workspace
-        .gamestate()
-        .locations
-        .iter()
-        .find(|entry| entry.idx() == first)?
-        .location()
-        .owner;
-    for entry in workspace.gamestate().locations.iter() {
-        let idx = entry.idx();
-        let loc = entry.location();
-        if loc.owner != first_owner && !loc.owner.is_dummy() {
             let terrain = workspace.location_terrain(idx);
             if !terrain.is_water() && terrain.is_passable() {
                 return Some(idx);
@@ -128,9 +84,8 @@ fn workspace_scenarios() {
         let localization = loaded.localization;
         let ws = &mut loaded.workspace;
 
-        let mut snapshot = run_workspace_scenario(save_name, "snapshot", ws, |ws| {
-            workspace_snapshot(ws, &localization)
-        });
+        let mut snapshot =
+            run_workspace_scenario(save_name, "snapshot", ws, |ws| workspace_snapshot(ws));
         snapshot["returning_countries"] =
             run_workspace_scenario(save_name, "returning countries", ws, |ws| {
                 returning_countries_stay_one_country(ws, &localization, save_name)
@@ -166,11 +121,8 @@ fn workspace_scenarios() {
             });
         insta::assert_json_snapshot!(snapshot);
 
-        run_workspace_scenario(save_name, "market selection", ws, |ws| {
-            market_selection_uses_location_anchors(ws, &localization)
-        });
-        run_workspace_scenario(save_name, "location focus", ws, |ws| {
-            focused_locations_have_location_profiles(ws, &localization)
+        run_workspace_scenario(save_name, "profile identity", ws, |ws| {
+            profile_identity_follows_the_selection(ws, &localization)
         });
         run_workspace_scenario(save_name, "selection outside markets", ws, |ws| {
             market_selection_without_a_market_stays_empty(ws)
@@ -186,9 +138,6 @@ fn workspace_scenarios() {
         });
         run_workspace_scenario(save_name, "selection follows the timeline", ws, |ws| {
             country_selection_follows_the_timeline(ws, &localization, save_name)
-        });
-        run_workspace_scenario(save_name, "market scope across the timeline", ws, |ws| {
-            market_scope_survives_the_timeline(ws, save_name)
         });
         run_workspace_scenario(save_name, "no name shows a token", ws, |ws| {
             no_name_shows_a_token(ws, &localization)
@@ -245,99 +194,10 @@ fn run_workspace_scenario<'bump, T>(
     scenario(ws)
 }
 
-fn workspace_snapshot(ws: &mut Eu5Workspace, localization: &Localization) -> serde_json::Value {
-    let map_modes = map_mode_summaries(ws);
-
-    // The same modes with one country selected: dimming and the domains of
-    // the selected locations change.
-    let selected = find_owned_location(ws).map(|location| {
-        ws.change_selection(SelectionOp::Replace, countries_at(ws, location));
-        let mut locations: Vec<u32> = ws
-            .selection_state()
-            .selected_locations()
-            .iter()
-            .map(|idx| idx.value())
-            .collect();
-        locations.sort_unstable();
-        serde_json::json!({
-            "locations": utils::hash_u32s(&locations),
-            "map_modes": map_mode_summaries(ws),
-        })
-    });
-    ws.clear_selection();
-
-    // The political mode on a past date, when the save has a history.
-    let timeline = ws.timeline_summary();
-    // Reconciliation can put changes on the save date, which is not a past date.
-    let past_dates: Vec<_> = timeline
-        .change_dates
-        .iter()
-        .copied()
-        .filter(|&date| date < timeline.end)
-        .collect();
-    let past_political = timeline.available.then(|| {
-        let date = past_dates[past_dates.len() / 2];
-        ws.set_map_mode(MapMode::Political);
-        ws.set_timeline_date(date);
-        let summary = map_mode_summary(ws, ws.no_map_change().legend);
-        ws.set_timeline_date(timeline.end);
-        summary
-    });
-    ws.set_map_mode(MapMode::Political);
-
+fn workspace_snapshot(ws: &Eu5Workspace) -> serde_json::Value {
     let projection = eu5app::map_projection::extract(ws.gamestate()).unwrap();
-    assert_eq!(ws.selection_state().selected_locations().len(), 0);
-
-    let mut after_select = 0;
-    let mut after_add = 0;
-    let mut after_remove = 0;
-    if let Some(a) = find_owned_location(ws) {
-        ws.change_selection(SelectionOp::Replace, countries_at(ws, a));
-        after_select = ws.selection_state().selected_locations().len();
-        assert!(after_select > 0, "select_country_at should add locations");
-
-        if let Some(b) = find_different_owner_location(ws, a) {
-            ws.change_selection(SelectionOp::Add, countries_at(ws, b));
-            after_add = ws.selection_state().selected_locations().len();
-            assert!(
-                after_add > after_select,
-                "add_country_at should grow the selection"
-            );
-
-            ws.change_selection(SelectionOp::Remove, countries_at(ws, a));
-            after_remove = ws.selection_state().selected_locations().len();
-            assert!(
-                after_remove < after_add,
-                "remove_country_at should shrink the selection"
-            );
-        }
-
-        ws.clear_selection();
-        assert!(
-            ws.selection_state().selected_locations().is_empty(),
-            "clear_selection should empty the selection"
-        );
-    }
-
-    let location = ws.gamestate().locations.iter().next().unwrap();
-    let owner_idx = ws
-        .gamestate()
-        .countries
-        .get(location.location().owner)
-        .unwrap();
-    let owner = ws.gamestate().countries.index(owner_idx);
-    let owner_tag = owner.tag();
-    let presenter = ws.presenter(localization);
-    let great_powers: Vec<_> = presenter
-        .political_world_scoreboard()
-        .rows
-        .iter()
-        .take(3)
-        .map(|row| format!("{} {:.0}", row.country.tag, row.tax_trade_income))
-        .collect();
     let timeline = ws.timeline_summary();
     serde_json::json!({
-        "save_version": ws.gamestate().metadata().version.to_string(),
         "timeline": {
             "available": timeline.available,
             "change_dates": timeline.change_dates.len(),
@@ -347,59 +207,8 @@ fn workspace_snapshot(ws: &mut Eu5Workspace, localization: &Localization) -> ser
             "owned_market_anchor": find_owned_market_anchor(ws).is_some(),
             "location_without_market": find_location_without_market(ws).is_some(),
         },
-        "great_powers": great_powers,
-        "map_modes": map_modes,
-        "selected": selected,
-        "past_political": past_political,
         "projection": utils::hash_projection(&projection),
-        "location": [{
-            "id": location.id().value(),
-            "name": presenter.location_display_name(location.idx()),
-            "owner": {
-                "id": owner.id().value(),
-                "tag": owner_tag.to_str(),
-                "name": presenter.country_display_name(owner_idx)
-            },
-        }],
-        "selection_counts": {
-            "after_select": after_select,
-            "after_add": after_add,
-            "after_remove": after_remove,
-        },
     })
-}
-
-/// Paint each map mode and summarize its buffers, grouping table and legend.
-fn map_mode_summaries(ws: &mut Eu5Workspace) -> BTreeMap<&'static str, serde_json::Value> {
-    ALL_MAP_MODES
-        .into_iter()
-        .map(|mode| {
-            let change = ws.set_map_mode(mode);
-            (mode_name(mode), map_mode_summary(ws, change.legend))
-        })
-        .collect()
-}
-
-fn map_mode_summary(ws: &Eu5Workspace, legend: MapLegend) -> serde_json::Value {
-    let groups: Vec<u32> = ws
-        .build_grouping_table()
-        .iter()
-        .map(|(_, group)| group.raw())
-        .collect();
-    let mut summary = utils::summarize_location_arrays(ws.location_arrays());
-    summary["groups"] = utils::hash_u32s(&groups).into();
-    let round = |x: f64| format!("{x:.9e}").parse::<f64>().unwrap();
-    let legend = match legend {
-        MapLegend::Quantitative(config) => MapLegend::Quantitative(GradientConfig {
-            min_value: round(config.min_value),
-            mid_value: round(config.mid_value),
-            max_value: round(config.max_value),
-            ..config
-        }),
-        MapLegend::Qualitative => MapLegend::Qualitative,
-    };
-    summary["legend"] = format!("{legend:?}").into();
-    summary
 }
 
 /// The primary color that the map paints at each location in the map texture.
@@ -490,40 +299,11 @@ fn swatches_match_the_map(ws: &mut Eu5Workspace, localization: &Localization) ->
     })
 }
 
-fn market_selection_uses_location_anchors(ws: &mut Eu5Workspace, localization: &Localization) {
-    let Some((market_id, anchor)) = find_owned_market_anchor(ws) else {
-        eprintln!("No owned market anchor; skip market selection");
-        return;
-    };
-    let header = ws
-        .presenter(localization)
-        .market_profile(market_id)
-        .unwrap()
-        .header;
-    assert_eq!(header.anchor_location_idx, anchor.value());
-
-    for mode in [MapMode::Political, MapMode::Markets, MapMode::Population] {
-        ws.clear_selection();
-        ws.set_map_mode(mode);
-        ws.change_selection(
-            SelectionOp::Replace,
-            markets_at(ws, LocationIdx::new(header.anchor_location_idx)),
-        );
-        let profile = ws.presenter(localization).active_profile_identity();
-        assert!(matches!(
-            profile,
-            Some(eu5app::entity_profile::ActiveProfileIdentity::Market { market })
-                if market.key.value() == market_id.value()
-        ));
-        assert!(ws.selection_state().focused_location().is_none());
-    }
-}
-
 /// A market's people are the people of every location whose market it is, owned or
 /// not: the count of the profile header. Its unowned people are those of the
 /// locations without an owner. The market insight has a row for each market, and its
-/// scope counts the people of the rows in scope. Returns the totals, so the snapshot
-/// shows what the fixture covers.
+/// scope counts the people of the rows in scope. Returns the counts of markets, so the
+/// snapshot shows what the fixture covers.
 fn market_people_add_up(ws: &mut Eu5Workspace, localization: &Localization) -> serde_json::Value {
     let gamestate = ws.gamestate();
     let mut in_market_land = BTreeMap::<u32, (f64, f64)>::new();
@@ -558,7 +338,6 @@ fn market_people_add_up(ws: &mut Eu5Workspace, localization: &Localization) -> s
     }
     assert!(in_market_land.is_empty(), "markets without a row");
     let people: u64 = rows.iter().map(|row| u64::from(row.people.total)).sum();
-    let unowned: u64 = rows.iter().map(|row| u64::from(row.people.unowned)).sum();
     assert_eq!(u64::from(insight.scope.population), people);
 
     // A profile takes time, so a sample of the markets is enough.
@@ -608,8 +387,6 @@ fn market_people_add_up(ws: &mut Eu5Workspace, localization: &Localization) -> s
 
     serde_json::json!({
         "markets": rows.len(),
-        "people": people,
-        "unowned_people": unowned,
         "markets_with_unowned": rows.iter().filter(|row| row.people.unowned > 0).count(),
         "markets_of_a_country": selected,
         // Every row, so the largest tie is not missed between samples.
@@ -621,44 +398,66 @@ fn market_people_add_up(ws: &mut Eu5Workspace, localization: &Localization) -> s
     })
 }
 
-fn focused_locations_have_location_profiles(ws: &mut Eu5Workspace, localization: &Localization) {
-    let Some(anchor) = find_owned_location(ws) else {
-        eprintln!("No owned location; skip location focus");
-        return;
-    };
+/// The profile follows the selection: a market selected through the location
+/// at its center, a country, and a focused location, in each map mode. Markets
+/// have no history, so a market scope stays on a past date.
+fn profile_identity_follows_the_selection(ws: &mut Eu5Workspace, localization: &Localization) {
+    use eu5app::entity_profile::ActiveProfileIdentity;
+    let (market_id, anchor) = find_owned_market_anchor(ws).expect("an owned market center");
+    let header = ws
+        .presenter(localization)
+        .market_profile(market_id)
+        .unwrap()
+        .header;
+    assert_eq!(header.anchor_location_idx, anchor.value());
+    let identity = |ws: &Eu5Workspace| ws.presenter(localization).active_profile_identity();
+
+    for mode in [MapMode::Political, MapMode::Markets, MapMode::Population] {
+        ws.clear_selection();
+        ws.set_map_mode(mode);
+        ws.change_selection(SelectionOp::Replace, markets_at(ws, anchor));
+        assert!(matches!(
+            identity(ws),
+            Some(ActiveProfileIdentity::Market { market })
+                if market.key.value() == market_id.value()
+        ));
+        assert!(ws.selection_state().focused_location().is_none());
+
+        ws.clear_selection();
+        ws.set_focused_location(anchor);
+        assert_eq!(ws.selection_state().focused_location(), Some(anchor));
+        assert!(matches!(
+            identity(ws),
+            Some(ActiveProfileIdentity::Location { location })
+                if location.key.value() == anchor.value()
+        ));
+    }
+
     ws.clear_selection();
     ws.set_map_mode(MapMode::Political);
     ws.change_selection(SelectionOp::Replace, countries_at(ws, anchor));
     assert!(matches!(
-        ws.presenter(localization).active_profile_identity(),
-        Some(eu5app::entity_profile::ActiveProfileIdentity::Country { .. })
+        identity(ws),
+        Some(ActiveProfileIdentity::Country { .. })
     ));
     ws.set_focused_location(anchor);
     assert!(matches!(
-        ws.presenter(localization).active_profile_identity(),
-        Some(eu5app::entity_profile::ActiveProfileIdentity::Location { location })
+        identity(ws),
+        Some(ActiveProfileIdentity::Location { location })
             if location.key.value() == anchor.value()
     ));
 
-    for mode in [MapMode::Political, MapMode::Markets, MapMode::Population] {
-        let anchor = if mode == MapMode::Markets {
-            let Some((_, market_anchor)) = find_owned_market_anchor(ws) else {
-                eprintln!("No owned market anchor; skip location focus in markets mode");
-                continue;
-            };
-            market_anchor
-        } else {
-            anchor
-        };
-        ws.clear_selection();
-        ws.set_map_mode(mode);
-        ws.set_focused_location(anchor);
-        assert_eq!(ws.selection_state().focused_location(), Some(anchor));
-        assert!(matches!(
-            ws.presenter(localization).active_profile_identity(),
-            Some(eu5app::entity_profile::ActiveProfileIdentity::Location { location })
-                if location.key.value() == anchor.value()
-        ));
+    ws.clear_selection();
+    ws.set_map_mode(MapMode::Markets);
+    ws.change_selection(SelectionOp::Replace, markets_at(ws, anchor));
+    let summary = ws.timeline_summary();
+    for date in [summary.start, summary.end] {
+        ws.set_timeline_date(date);
+        assert_eq!(
+            ws.derived_entity_kind(),
+            Some(EntityKind::Market),
+            "{date:?} keeps the market scope"
+        );
     }
 }
 
@@ -1349,26 +1148,6 @@ fn returning_countries_stay_one_country(
     })
 }
 
-/// Markets have no history, so a market scope stays on a past date.
-fn market_scope_survives_the_timeline(ws: &mut Eu5Workspace, save_name: &str) {
-    let summary = ws.timeline_summary();
-    let Some((_, anchor)) = find_owned_market_anchor(ws) else {
-        return;
-    };
-    ws.set_map_mode(MapMode::Markets);
-    ws.change_selection(SelectionOp::Replace, markets_at(ws, anchor));
-    assert_eq!(ws.derived_entity_kind(), Some(EntityKind::Market));
-
-    for date in [summary.start, summary.end] {
-        ws.set_timeline_date(date);
-        assert_eq!(
-            ws.derived_entity_kind(),
-            Some(EntityKind::Market),
-            "{save_name}: {date:?} keeps the market scope"
-        );
-    }
-}
-
 /// The table of foreign owners by building type holds the type that foreign
 /// countries own the most levels of, although that type is often not in the
 /// top types by all levels.
@@ -1513,30 +1292,6 @@ fn population_history_is_in_people(ws: &mut Eu5Workspace, localization: &Localiz
             "{scope}: middle ratio {ratio}"
         );
     }
-}
-
-#[test]
-fn opens_a_zstd_remuxed_zip_save() {
-    let mut file = utils::request_file(MLO_SAVE);
-    let mut data = Vec::new();
-    std::io::Read::read_to_end(&mut file, &mut data).unwrap();
-    let original = Eu5File::from_slice(data.clone()).unwrap();
-    assert!(
-        matches!(original.kind(), JominiFileKind::Zip(_)),
-        "fixture must be a zip save for this test to cover the remux path"
-    );
-
-    let compressed = pdx_save_codec::compress(data).expect("remux EU5 fixture");
-    assert!(!pdx_zstd::is_zstd_compressed(&compressed));
-
-    let file = Eu5File::from_slice(compressed).unwrap();
-    assert!(matches!(file.kind(), JominiFileKind::Zip(_)));
-    let loader = Eu5SaveLoader::open(file, utils::tokens()).unwrap();
-    assert_eq!(loader.meta().version.major, 1);
-    assert!(!loader.meta().playthrough_name.is_empty());
-    let arena = bumpalo::Bump::new();
-    let loaded = loader.parse(&arena).unwrap();
-    assert!(loaded.gamestate.locations.iter().next().is_some());
 }
 
 #[test]

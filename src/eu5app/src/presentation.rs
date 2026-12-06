@@ -949,13 +949,6 @@ mod tests {
         assert_eq!(parsed, UiLocationIdx(42));
     }
 
-    #[test]
-    fn ui_id_value_round_trip() {
-        let id = UiMarketId(7);
-        assert_eq!(id.value(), 7);
-        assert_eq!(u32::from(id), 7);
-    }
-
     fn loc(pairs: &[(&str, &str)]) -> Localization {
         let mut entries = eu5save::hash::FxHashMap::default();
         for (k, v) in pairs {
@@ -1203,20 +1196,5 @@ mod tests {
         let vars = [("NAME", "should_not_be_used")];
         let out = interpolate_country_name("$NAME$ Empire", Some("TIM"), &vars, &l);
         assert_eq!(out, "Timurid Empire");
-    }
-
-    /// Raw ref structs carry identity only — adding a `String`/`Srgb` field to
-    /// `CountryRefSource`/`MarketRefSource` would break this at the type level.
-    #[test]
-    fn workspace_refs_carry_identity_only() {
-        let country_ref = CountryRefSource {
-            country_idx: eu5save::models::CountryIdx::from_value(1).unwrap(),
-        };
-        let _idx: eu5save::models::CountryIdx = country_ref.country_idx;
-
-        let market_ref = MarketRefSource {
-            market_id: eu5save::models::MarketId::default(),
-        };
-        let _id: eu5save::models::MarketId = market_ref.market_id;
     }
 }

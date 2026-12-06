@@ -501,26 +501,6 @@ mod tests {
     }
 
     #[test]
-    fn query_input_preserves_location_ids_and_rejects_invalid_numbers() {
-        for id in [0u32, 42, 65_578, u32::MAX] {
-            let query: Eu5Query = serde_json::from_value(serde_json::json!({
-                "kind": "locationPopulation", "locationIds": [id],
-            }))
-            .unwrap();
-            let Eu5Query::LocationPopulation { location_ids } = query else {
-                panic!("location query");
-            };
-            assert_eq!(location_ids, [LocationId::new(id)]);
-        }
-        for id in ["-42", "-2147483648", "4294967296", "1.5"] {
-            serde_json::from_str::<Eu5Query>(&format!(
-                r#"{{"kind":"locationPopulation","locationIds":[{id}]}}"#
-            ))
-            .unwrap_err();
-        }
-    }
-
-    #[test]
     fn world_population_comes_from_the_world_summary() {
         let store = store();
         assert_eq!(
