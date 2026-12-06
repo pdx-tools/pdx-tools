@@ -1,7 +1,7 @@
 use crate::parse;
 use eu4game::{achievements::AchievementHunter, game::Game};
 use eu4save::models::{CountryEvent, Eu4Save, TaxManpowerModifier, WarEvent};
-use eu4save::{Encoding, ProvinceId, query::Query};
+use eu4save::{CountryTag, Encoding, Eu4Date, ProvinceId, query::Query};
 use rstest::rstest;
 
 fn completed(save: Eu4Save, encoding: Encoding) -> Option<Vec<i32>> {
@@ -101,4 +101,68 @@ fn eligibility_gates() {
         .map(|(name, _)| *name)
         .collect();
     assert_eq!(eligible, Vec::<&str>::new());
+}
+
+#[rstest]
+#[case::empire_of_mann("EmpireofMannEnd.eu4", 259, 12)]
+#[case::eat_your_greens("eat-your-greens.eu4", 275, 417)]
+#[case::true_heir_of_timur("sis.eu4", 277, 563)]
+fn tributary_provinces_do_not_count(#[case] name: &str, #[case] id: i32, #[case] province: i32) {
+    let out = parse(name);
+    let subject = CountryTag::new(*b"SCO");
+    let completes = |tribute_type| {
+        let mut save = out.save.clone();
+        for (tag, country) in &mut save.game.countries {
+            if *tag == save.meta.player {
+                country.subjects.push(subject);
+            } else if *tag == subject {
+                country.tribute_type = tribute_type;
+            }
+        }
+        let prov = save.game.provinces.get_mut(&ProvinceId::new(province));
+        prov.unwrap().owner = Some(subject);
+        completed(save, out.encoding).unwrap().contains(&id)
+    };
+    assert_eq!([None, Some(0)].map(completes), [true, false]);
+}
+
+#[test]
+fn world_conqueror_counts_subjects_of_vassals() {
+    let out = parse("Bologna.eu4");
+    let (vassal, colony) = (CountryTag::new(*b"SCO"), CountryTag::new(*b"C01"));
+    let completes = |tribute_type| {
+        let mut save = out.save.clone();
+        let player = save.meta.player;
+        for prov in save.game.provinces.values_mut() {
+            prov.owner = prov.owner.map(|_| player);
+        }
+        let prov = save.game.provinces.get_mut(&ProvinceId::new(1));
+        prov.unwrap().owner = Some(colony);
+        for (tag, country) in &mut save.game.countries {
+            if *tag == player {
+                country.subjects.push(vassal);
+            } else if *tag == vassal {
+                country.subjects.push(colony);
+                country.tribute_type = tribute_type;
+            }
+        }
+        completed(save, out.encoding).unwrap().contains(&48)
+    };
+    assert_eq!([None, Some(0)].map(completes), [true, false]);
+}
+
+#[test]
+fn tatarstan_requires_every_tartar_province() {
+    let mut out = parse("tartartar.eu4");
+    let provinces = out.save.game.provinces.values_mut();
+    let crimean = provinces.filter(|x| x.culture.as_deref() == Some("crimean"));
+    crimean.last().unwrap().owner = Some(CountryTag::new(*b"MOS"));
+    assert!(!completed(out.save, out.encoding).unwrap().contains(&159));
+}
+
+#[test]
+fn rise_of_the_white_sheep_ends_in_1478() {
+    let mut out = parse("aq.eu4");
+    out.save.meta.date = Eu4Date::from_ymd(1478, 1, 1);
+    assert_eq!(completed(out.save, out.encoding), Some(vec![]));
 }

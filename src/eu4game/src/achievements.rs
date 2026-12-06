@@ -501,12 +501,16 @@ impl<'a> AchievementHunter<'a> {
             format!("play as HIN or BHA (playing as {})", self.tag),
         );
 
+        // The 1.31 North America rework split Ottawa into 4890 (2585 became
+        // Arendaronon), but the achievement kept checking 2585 until 1.34
+        let ottawa = if self.patch >= (1, 34) { 4890 } else { 2585 };
+
         result
             .and(correct_tag)
             .and(self.owns_or_non_sovereign_subject_of_id_condition(ProvinceId::from(236)))
             .and(self.owns_or_non_sovereign_subject_of_id_condition(ProvinceId::from(1177)))
             .and(self.owns_or_non_sovereign_subject_of_id_condition(ProvinceId::from(667)))
-            .and(self.owns_or_non_sovereign_subject_of_id_condition(ProvinceId::from(2585)));
+            .and(self.owns_or_non_sovereign_subject_of_id_condition(ProvinceId::from(ottawa)));
         result
     }
 
@@ -549,17 +553,18 @@ impl<'a> AchievementHunter<'a> {
         result.and(self.no_custom_nations());
         result.and(self.normal_start_date());
 
-        let owned_provinces = self
+        // The game counts cities, so colonies that have yet to grow into a
+        // city are excluded.
+        let owned_cities = self
             .save
             .game
             .provinces
             .values()
-            .map(|prov| prov.owner)
-            .filter(|x| *x == Some(self.tag))
+            .filter(|prov| prov.owner == Some(self.tag) && prov.is_city)
             .count();
 
-        let desc = format!("directly own 1000 provinces ({} owned)", owned_provinces);
-        result.and(AchievementCondition::new(owned_provinces > 1000, desc));
+        let desc = format!("directly own 1001 cities ({} owned)", owned_cities);
+        result.and(AchievementCondition::new(owned_cities > 1000, desc));
         result
     }
 
@@ -576,6 +581,7 @@ impl<'a> AchievementHunter<'a> {
         let mut result = AchievementResult::new(133);
         result.and(self.no_custom_nations());
         result.and(self.normal_start_date());
+        result.and(self.has_not_switched_nation());
 
         let starter = matches!(self.starting_country.as_str(), "CEY" | "KND");
         let desc = "started as Kotte or Kandy";
@@ -638,15 +644,30 @@ impl<'a> AchievementHunter<'a> {
         result.and(self.no_custom_nations());
         result.and(self.normal_start_date());
 
-        let self_and_non_tributaries: HashSet<&CountryTag> = self
+        let non_tributary = |tag: &CountryTag| {
+            self.query
+                .country(tag)
+                .is_some_and(|x| x.tribute_type.is_none())
+        };
+
+        let mut realm: HashSet<CountryTag> = self
             .self_and_subjects
             .iter()
-            .filter(|x| {
-                self.query
-                    .country(x)
-                    .is_some_and(|x| x.tribute_type.is_none())
-            })
+            .copied()
+            .filter(|x| non_tributary(x))
             .collect();
+
+        // Since 1.31, non-tributary subjects of the player's non-tributary
+        // subjects count too, like a colonial nation of a vassal
+        if self.patch >= (1, 31) {
+            let nested: Vec<_> = realm
+                .iter()
+                .filter_map(|x| self.query.country(x))
+                .flat_map(|x| x.subjects.iter().copied())
+                .filter(|x| non_tributary(x))
+                .collect();
+            realm.extend(nested);
+        }
 
         let owned = self
             .save
@@ -654,7 +675,7 @@ impl<'a> AchievementHunter<'a> {
             .provinces
             .values()
             .filter_map(|x| x.owner)
-            .all(|x| self_and_non_tributaries.contains(&x));
+            .all(|x| realm.contains(&x));
 
         let desc = "only existing countries are self and non-tributary subjects";
         result.and(AchievementCondition::new(owned, desc));
@@ -793,9 +814,15 @@ impl<'a> AchievementHunter<'a> {
         let desc = "started as Hungary";
         result.and(AchievementCondition::new(starter, desc));
 
-        let playing = self.tag == "HUN";
-        let desc = "currently Hungary";
-        result.and(AchievementCondition::new(playing, desc));
+        if self.patch >= (1, 37) {
+            let playing = self.tag == "HUN" || self.tag == "AUH";
+            let desc = "currently Hungary or Austria-Hungary";
+            result.and(AchievementCondition::new(playing, desc));
+        } else {
+            let playing = self.tag == "HUN";
+            let desc = "currently Hungary";
+            result.and(AchievementCondition::new(playing, desc));
+        }
 
         let has_all_provinces = if result.completed() {
             [
@@ -843,8 +870,12 @@ impl<'a> AchievementHunter<'a> {
         result.and(self.no_custom_nations());
         result.and(self.normal_start_date());
 
-        let playing = matches!(self.tag.as_str(), "SLO" | "MVA");
-        let desc = "currently Nitra or Moravia";
+        let playing = match self.tag.as_str() {
+            "SLO" | "MVA" => true,
+            "GMA" => self.patch >= (1, 37),
+            _ => false,
+        };
+        let desc = "currently Nitra, Moravia, or Great Moravia";
         result.and(AchievementCondition::new(playing, desc));
 
         let has_all_provinces = if result.completed() {
@@ -1211,6 +1242,8 @@ impl<'a> AchievementHunter<'a> {
                 ][..]
             }
             .iter()
+            // 1.34 dropped Draguignan from the requirements
+            .filter(|&&prov_id| !(self.patch >= (1, 34) && prov_id == 2991))
             .all(|prov_id| {
                 self.save
                     .game
@@ -1304,16 +1337,14 @@ impl<'a> AchievementHunter<'a> {
             && self
                 .game
                 .culture_group_cultures("tartar")
-                .is_some_and(|mut cultures| {
+                .is_some_and(|cultures| {
+                    let cultures: HashSet<&str> = cultures.collect();
                     self.save
                         .game
                         .provinces
                         .values()
-                        .filter_map(|x| match x.culture.as_ref() {
-                            Some(c) if cultures.any(|c1| c1 == c) => Some(x.owner),
-                            _ => None,
-                        })
-                        .all(|x| x == Some(self.tag))
+                        .filter(|x| x.culture.as_deref().is_some_and(|c| cultures.contains(c)))
+                        .all(|x| x.owner == Some(self.tag))
                 });
 
         result.and(AchievementCondition::new(owns, desc));
@@ -1727,9 +1758,7 @@ impl<'a> AchievementHunter<'a> {
             match self.game.superregion_regions("india_superregion") {
                 Some(mut regions) => regions.all(|region| {
                     self.all_provs_in_region(region, |prov, _| {
-                        prov.owner
-                            .as_ref()
-                            .is_some_and(|x| self.self_and_subjects.contains(x))
+                        self.owns_or_non_sovereign_subject_of_province(prov)
                     })
                 }),
                 None => {
@@ -1864,8 +1893,8 @@ impl<'a> AchievementHunter<'a> {
         result.and(self.no_custom_nations());
         result.and(self.normal_start_date());
         result.and(AchievementCondition::new(
-            self.tag == "AZT",
-            "currently the Aztecs",
+            self.starting_country == "AZT",
+            "started as the Aztecs",
         ));
         for id in [227, 217, 183, 236, 97, 118] {
             result.and(self.owns_core_province_condition(ProvinceId::from(id)));
@@ -1886,9 +1915,7 @@ impl<'a> AchievementHunter<'a> {
         let has_all_provinces = if result.completed() {
             ["iberia_region", "caucasia_region"].iter().all(|region| {
                 self.all_provs_in_region(region, |prov, _| {
-                    prov.owner
-                        .as_ref()
-                        .is_some_and(|x| self.self_and_subjects.contains(x))
+                    self.owns_or_non_sovereign_subject_of_province(prov)
                 })
             })
         } else {
@@ -1926,6 +1953,10 @@ impl<'a> AchievementHunter<'a> {
         let starter = self.starting_country == "AKK";
         let desc = "started as Aq Qoyunlu";
         result.and(AchievementCondition::new(starter, desc));
+        result.and(AchievementCondition::new(
+            self.save.meta.date.year() < 1478,
+            "the year is before 1478",
+        ));
         let qar = CountryTag::new(*b"QAR");
 
         let owns_tabriz = self
@@ -1933,7 +1964,7 @@ impl<'a> AchievementHunter<'a> {
             .game
             .provinces
             .get(&ProvinceId::from(416))
-            .is_some_and(|prov| prov.owner == Some(self.starting_country));
+            .is_some_and(|prov| prov.owner == Some(self.tag));
         let desc = "owns Tabriz (416)";
         result.and(AchievementCondition::new(owns_tabriz, desc));
 
@@ -1977,14 +2008,7 @@ impl<'a> AchievementHunter<'a> {
                             .get_province(x)
                             .is_none_or(|x| x.terrain == schemas::eu4::Terrain::Grasslands)
                     })
-                    .all(|prov| {
-                        self.save
-                            .game
-                            .provinces
-                            .get(&prov)
-                            .and_then(|x| x.owner)
-                            .is_some_and(|x| self.self_and_subjects.contains(&x))
-                    })
+                    .all(|prov| self.owns_or_non_sovereign_subject_of_id(prov))
             })
         } else {
             false
@@ -2008,14 +2032,7 @@ impl<'a> AchievementHunter<'a> {
             self.game
                 .provinces()
                 .filter(|x| x.province_is_on_an_island)
-                .all(|prov| {
-                    self.save
-                        .game
-                        .provinces
-                        .get(&prov.id)
-                        .and_then(|x| x.owner)
-                        .is_some_and(|x| self.self_and_subjects.contains(&x))
-                })
+                .all(|prov| self.owns_or_non_sovereign_subject_of_id(prov.id))
         } else {
             false
         };
@@ -2847,7 +2864,7 @@ impl<'a> AchievementHunter<'a> {
             .dependencies
             .iter()
             .filter_map(|x| {
-                if x.subject_type == "core_eyalet" {
+                if x.first == self.tag && x.subject_type == "core_eyalet" {
                     Some(x.second)
                 } else {
                     None

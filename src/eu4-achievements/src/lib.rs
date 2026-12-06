@@ -148,7 +148,7 @@ pub fn achievements() -> Vec<Achievement> {
             id: 108,
             name: String::from("The Sun Never Sets on the Indian Empire"),
             description: String::from(
-                "Form Hindustan or Bharat and own or have a subject own Cape, London, Hong Kong (Canton) and Ottawa (Kichesipi).",
+                "Form Hindustan or Bharat and own or have a subject own Cape, London, Hong Kong (Canton) and Ottawa (Kichessipirini).",
             ),
             difficulty: Difficulty::Hard,
         },
