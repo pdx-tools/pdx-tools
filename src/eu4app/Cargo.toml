@@ -22,6 +22,7 @@ tsify = { workspace = true, optional = true }
 wasm-bindgen = { workspace = true, optional = true }
 
 [dev-dependencies]
+campaign-analysis = { workspace = true }
 eu4app = { path = ".", features = ["embedded"] }
 eu4game-data = { workspace = true, features = ["embedded-screenshot"] }
 highway = { workspace = true }

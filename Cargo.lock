@@ -1059,6 +1059,7 @@ dependencies = [
 name = "eu4app"
 version = "0.1.0"
 dependencies = [
+ "campaign-analysis",
  "eu4app",
  "eu4game",
  "eu4game-data",
