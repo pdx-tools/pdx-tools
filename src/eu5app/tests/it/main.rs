@@ -454,7 +454,7 @@ fn market_selection_uses_location_anchors(ws: &mut Eu5Workspace, localization: &
     };
     let header = ws
         .presenter(localization)
-        .market_profile_for(market_id)
+        .market_profile(market_id)
         .unwrap()
         .header;
     assert_eq!(header.anchor_location_idx, anchor.value());
@@ -502,7 +502,7 @@ fn country_ranks_count_ties(
     let mut largest_tie = 0;
     for idx in owners.iter().step_by(50) {
         let overview = presenter
-            .country_profile_for(*idx)
+            .country_profile(*idx)
             .expect("a land owner has a profile")
             .overview;
         let ranks = overview.ranks;
@@ -522,7 +522,7 @@ fn country_ranks_count_ties(
         .find(|entry| entry.data().is_some() && !owners.contains(&entry.idx()))
         .expect("a save has countries with no land");
     let overview = presenter
-        .country_profile_for(landless.idx())
+        .country_profile(landless.idx())
         .expect("a country with data has a profile")
         .overview;
     let tied = stabilities
@@ -569,7 +569,7 @@ fn market_people_add_up(ws: &mut Eu5Workspace, localization: &Localization) -> s
     let presenter = ws.presenter(localization);
     for row in rows.iter().step_by(10) {
         let profile = presenter
-            .market_profile_for(MarketId::new(row.market.market.key.value()))
+            .market_profile(MarketId::new(row.market.market.key.value()))
             .expect("a market with a row has a profile");
         assert_eq!(profile.people, row.people);
         assert_eq!(
@@ -1472,7 +1472,7 @@ fn population_history_is_in_people(ws: &mut Eu5Workspace, localization: &Localiz
     let presenter = ws.presenter(localization);
     let mut profiles: Vec<_> = countries
         .into_iter()
-        .filter_map(|idx| Some((idx, presenter.country_profile_for(idx)?.overview)))
+        .filter_map(|idx| Some((idx, presenter.country_profile(idx)?.overview)))
         .collect();
     let in_profiles = middle_history_ratio(
         save_year,

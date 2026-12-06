@@ -1,11 +1,10 @@
 use eu5app::Eu5SaveMetadata;
 use eu5app::TableCell as Eu5TableCell;
 use eu5app::entity_profile::country::presentation::{
-    ActiveProfileIdentity, CountryPopulationProfile, CountryProfile, DiplomacySection,
-    EntityHeader, LocationsSection,
+    ActiveProfileIdentity, CountryPopulationProfile, CountryProfile,
 };
 use eu5app::entity_profile::location::presentation::LocationProfile;
-use eu5app::entity_profile::market::presentation::{MarketGoodsSection, MarketProfile};
+use eu5app::entity_profile::market::presentation::MarketProfile;
 use eu5app::entity_profile::{CountriesData, LocationsData};
 use eu5app::game_data::GameData;
 use eu5app::game_data::Localization;
@@ -1260,13 +1259,6 @@ impl Eu5App {
 
     // ── Entity Profile Endpoints ──────────────────────────────────────────
 
-    /// Header data for the current single-entity scope. None when empty or
-    /// when the filter spans multiple entities.
-    #[wasm_bindgen]
-    pub fn get_entity_header(&self) -> Result<Option<Ts<EntityHeader>>, JsError> {
-        option_into_ts(self.presenter().entity_header())
-    }
-
     /// Full country profile resolved from `country_idx`, independent of current map mode.
     #[wasm_bindgen]
     pub fn get_country_profile(
@@ -1274,7 +1266,7 @@ impl Eu5App {
         country_idx: u32,
     ) -> Result<Option<Ts<CountryProfile>>, JsError> {
         let idx = self.country(country_idx)?;
-        option_into_ts(self.presenter().country_profile_for(idx))
+        option_into_ts(self.presenter().country_profile(idx))
     }
 
     /// Population profile resolved from `country_idx`, independent of current map mode.
@@ -1284,7 +1276,7 @@ impl Eu5App {
         country_idx: u32,
     ) -> Result<Option<Ts<CountryPopulationProfile>>, JsError> {
         let idx = self.country(country_idx)?;
-        option_into_ts(self.presenter().country_population_profile_for(idx))
+        option_into_ts(self.presenter().country_population_profile(idx))
     }
 
     /// The market whose center is the location with this id.
@@ -1298,26 +1290,7 @@ impl Eu5App {
     #[wasm_bindgen]
     pub fn get_market_profile(&self, market_id: u32) -> Result<Option<Ts<MarketProfile>>, JsError> {
         let id = eu5save::models::MarketId::new(market_id);
-        option_into_ts(self.presenter().market_profile_for(id))
-    }
-
-    /// Goods section for the current market scope.
-    #[wasm_bindgen]
-    pub fn get_market_goods_section(&self) -> Result<Option<Ts<MarketGoodsSection>>, JsError> {
-        option_into_ts(self.presenter().market_goods_section())
-    }
-
-    /// Locations section for the current single-entity scope.
-    #[wasm_bindgen]
-    pub fn get_locations_section(&self) -> Result<Option<Ts<LocationsSection>>, JsError> {
-        option_into_ts(self.presenter().locations_section())
-    }
-
-    /// Diplomacy section for the current single country scope.
-    /// Returns None for market entities.
-    #[wasm_bindgen]
-    pub fn get_diplomacy_section(&self) -> Result<Option<Ts<DiplomacySection>>, JsError> {
-        option_into_ts(self.presenter().diplomacy_section())
+        option_into_ts(self.presenter().market_profile(id))
     }
 
     /// Full profile for a single location.
@@ -1327,7 +1300,7 @@ impl Eu5App {
         location_idx: u32,
     ) -> Result<Option<Ts<LocationProfile>>, JsError> {
         let idx = self.location(location_idx)?;
-        option_into_ts(self.presenter().location_profile_for(idx))
+        option_into_ts(self.presenter().location_profile(idx))
     }
 
     /// Development insight data: per-country aggregates for scatter chart and
@@ -1418,27 +1391,6 @@ impl Eu5App {
         into_ts(self.presenter().calculate_control_insight())
     }
 
-    /// Entity header for a specific entity resolved from `anchor_location_idx`,
-    /// over that entity's full territory (ignores current selection).
-    #[wasm_bindgen]
-    pub fn get_entity_header_for(
-        &self,
-        anchor_location_idx: u32,
-    ) -> Result<Option<Ts<EntityHeader>>, JsError> {
-        let idx = self.location(anchor_location_idx)?;
-        option_into_ts(self.presenter().entity_header_for(idx))
-    }
-
-    /// Goods section for a specific market entity's full territory.
-    #[wasm_bindgen]
-    pub fn get_market_goods_section_for(
-        &self,
-        anchor_location_idx: u32,
-    ) -> Result<Option<Ts<MarketGoodsSection>>, JsError> {
-        let idx = self.location(anchor_location_idx)?;
-        option_into_ts(self.presenter().market_goods_section_for(idx))
-    }
-
     /// Goods pressure profile for a specific market entity's full territory.
     #[wasm_bindgen]
     pub fn get_market_goods_profile(
@@ -1457,27 +1409,6 @@ impl Eu5App {
     ) -> Result<Vec<Ts<MarketProductionLocationSummary>>, JsError> {
         let id = eu5save::models::MarketId::new(market_id);
         vec_into_ts(self.presenter().market_locations_profile(id))
-    }
-
-    /// Locations section for a specific entity's full territory.
-    #[wasm_bindgen]
-    pub fn get_locations_section_for(
-        &self,
-        anchor_location_idx: u32,
-    ) -> Result<Option<Ts<LocationsSection>>, JsError> {
-        let idx = self.location(anchor_location_idx)?;
-        option_into_ts(self.presenter().locations_section_for(idx))
-    }
-
-    /// Diplomacy section for a specific country entity.
-    /// Returns None for market entities.
-    #[wasm_bindgen]
-    pub fn get_diplomacy_section_for(
-        &self,
-        anchor_location_idx: u32,
-    ) -> Result<Option<Ts<DiplomacySection>>, JsError> {
-        let idx = self.location(anchor_location_idx)?;
-        option_into_ts(self.presenter().diplomacy_section_for(idx))
     }
 }
 

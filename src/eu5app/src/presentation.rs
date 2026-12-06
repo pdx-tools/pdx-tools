@@ -14,11 +14,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::color::Srgb;
 use crate::entity_profile::country::presentation::{
-    ActiveProfileIdentity, CountryPopulationProfile, CountryProfile, DiplomacySection,
-    EntityHeader, LocationsSection,
+    ActiveProfileIdentity, CountryPopulationProfile, CountryProfile,
 };
 use crate::entity_profile::location::presentation::LocationProfile;
-use crate::entity_profile::market::presentation::{MarketGoodsSection, MarketProfile};
+use crate::entity_profile::market::presentation::MarketProfile;
 use crate::entity_profile::{
     CountriesData, CountryRef, CountrySearchEntry, EntityKind, LocationSearchEntry, LocationsData,
     MarketRef,
@@ -135,23 +134,13 @@ impl<'a, 'bump> Eu5Presenter<'a, 'bump> {
             .map(|r| r.present(&self.ctx))
     }
 
-    pub fn entity_header(&self) -> Option<EntityHeader> {
-        self.workspace.entity_header().map(|r| r.present(&self.ctx))
-    }
-
-    pub fn entity_header_for(&self, anchor_location_idx: LocationIdx) -> Option<EntityHeader> {
-        self.workspace
-            .entity_header_for(anchor_location_idx)
-            .map(|r| r.present(&self.ctx))
-    }
-
-    pub fn country_profile_for(&self, country_idx: CountryIdx) -> Option<CountryProfile> {
+    pub fn country_profile(&self, country_idx: CountryIdx) -> Option<CountryProfile> {
         self.workspace
             .country_profile_for(country_idx)
             .map(|r| r.present(&self.ctx))
     }
 
-    pub fn country_population_profile_for(
+    pub fn country_population_profile(
         &self,
         country_idx: CountryIdx,
     ) -> Option<CountryPopulationProfile> {
@@ -160,24 +149,9 @@ impl<'a, 'bump> Eu5Presenter<'a, 'bump> {
             .map(|r| r.present(&self.ctx))
     }
 
-    pub fn market_profile_for(&self, market_id: MarketId) -> Option<MarketProfile> {
+    pub fn market_profile(&self, market_id: MarketId) -> Option<MarketProfile> {
         self.workspace
             .market_profile_for(market_id)
-            .map(|r| r.present(&self.ctx))
-    }
-
-    pub fn market_goods_section(&self) -> Option<MarketGoodsSection> {
-        self.workspace
-            .market_goods_section()
-            .map(|r| r.present(&self.ctx))
-    }
-
-    pub fn market_goods_section_for(
-        &self,
-        anchor_location_idx: LocationIdx,
-    ) -> Option<MarketGoodsSection> {
-        self.workspace
-            .market_goods_section_for(anchor_location_idx)
             .map(|r| r.present(&self.ctx))
     }
 
@@ -196,37 +170,7 @@ impl<'a, 'bump> Eu5Presenter<'a, 'bump> {
             .present(&self.ctx)
     }
 
-    pub fn locations_section(&self) -> Option<LocationsSection> {
-        self.workspace
-            .locations_section()
-            .map(|r| r.present(&self.ctx))
-    }
-
-    pub fn locations_section_for(
-        &self,
-        anchor_location_idx: LocationIdx,
-    ) -> Option<LocationsSection> {
-        self.workspace
-            .locations_section_for(anchor_location_idx)
-            .map(|r| r.present(&self.ctx))
-    }
-
-    pub fn diplomacy_section(&self) -> Option<DiplomacySection> {
-        self.workspace
-            .diplomacy_section()
-            .map(|r| r.present(&self.ctx))
-    }
-
-    pub fn diplomacy_section_for(
-        &self,
-        anchor_location_idx: LocationIdx,
-    ) -> Option<DiplomacySection> {
-        self.workspace
-            .diplomacy_section_for(anchor_location_idx)
-            .map(|r| r.present(&self.ctx))
-    }
-
-    pub fn location_profile_for(&self, idx: LocationIdx) -> Option<LocationProfile> {
+    pub fn location_profile(&self, idx: LocationIdx) -> Option<LocationProfile> {
         self.workspace
             .location_profile_for(idx)
             .map(|r| r.present(&self.ctx))

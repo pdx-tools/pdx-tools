@@ -52,16 +52,12 @@ pub mod location {
 pub mod market {
     pub(crate) mod workspace {
         pub(crate) use super::super::{
-            MarketGoodEntrySource as MarketGoodEntry,
-            MarketGoodsSectionSource as MarketGoodsSection,
             MarketMemberCountrySource as MarketMemberCountry, MarketProfileSource as MarketProfile,
         };
     }
 
     pub mod presentation {
-        pub use super::super::{
-            EntityHeader, MarketGoodEntry, MarketGoodsSection, MarketMemberCountry, MarketProfile,
-        };
+        pub use super::super::{EntityHeader, MarketMemberCountry, MarketProfile};
     }
 }
 
@@ -476,15 +472,6 @@ present_dto! {
 }
 
 present_dto! {
-    pub(crate) workspace MarketGoodEntrySource<'bump> => pub MarketGoodEntry {
-        good: GoodName<'bump> => Localized<String>,
-        price: f64,
-        supply: f64,
-        demand: f64,
-    }
-}
-
-present_dto! {
     pub(crate) workspace ReligionShareSource => pub ReligionShare {
         religion: eu5save::models::ReligionId => Localized<String>,
         location_count: u32,
@@ -504,15 +491,6 @@ present_dto! {
         country: crate::presentation::CountryRefSource => CountryRef,
         trade_advantage: f64,
         trade_capacity: f64,
-    }
-}
-
-present_dto! {
-    pub(crate) workspace MarketGoodsSectionSource<'bump> => pub MarketGoodsSection {
-        market_value: f64,
-        total_building_levels: f64,
-        total_wealth: f64,
-        top_goods: Vec<MarketGoodEntrySource<'bump>> => Vec<MarketGoodEntry>,
     }
 }
 
