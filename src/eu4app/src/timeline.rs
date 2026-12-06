@@ -4,7 +4,11 @@ use crate::{
     workspace::Eu4Workspace,
 };
 use eu4game::province_control::{DatedTag, ProvinceControl, ProvinceTracking};
-use eu4save::{CountryTag, Eu4Date, ProvinceId, models::CountryEvent, query::ReligionIndex};
+use eu4save::{
+    CountryTag, Eu4Date, ProvinceId,
+    models::CountryEvent,
+    query::{NationEventKind, ReligionIndex},
+};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 
@@ -547,7 +551,20 @@ impl<'a> ReligionTimelapse<'a> {
             events.extend(extend);
         }
 
+        let appearances = ws
+            .nation_events
+            .iter()
+            .filter_map(|nation| {
+                let appeared = nation
+                    .events
+                    .iter()
+                    .rfind(|event| event.kind == NationEventKind::Appeared)?;
+                Some((nation.stored, appeared.date))
+            })
+            .collect::<HashMap<_, _>>();
+
         for (tag, country) in &ws.query.save().game.countries {
+            let recorded = events.len();
             let extend = country
                 .history
                 .events
@@ -566,6 +583,23 @@ impl<'a> ReligionTimelapse<'a> {
                     _ => None,
                 });
             events.extend(extend);
+
+            let current = country.religion.as_ref();
+            let Some(new_religion) = current.and_then(|x| ws.religion_lookup.index(x)) else {
+                continue;
+            };
+            let date = appearances
+                .get(tag)
+                .copied()
+                .filter(|&appeared| events[recorded..].iter().all(|x| x.date < appeared))
+                .unwrap_or(ws.query.save().meta.date);
+            events.push(ReligionEvent {
+                date,
+                kind: ReligionEventKind::TagReligion {
+                    tag: *tag,
+                    new_religion,
+                },
+            });
         }
 
         events.sort_by_key(|a| a.date);

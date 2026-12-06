@@ -52,7 +52,10 @@ fn political_and_religion_timelapses_end_at_the_save_state() {
             assert_eq!(pixel(&political, 1, id), controller, "{}", province.id);
         }
 
-        if saved.owner.is_some() {
+        if let Some(tag) = saved.owner {
+            let state_religion =
+                religion_color(ws.query().country(&tag).unwrap().religion.as_ref());
+            assert_eq!(pixel(&religion, 0, id), state_religion, "{}", province.id);
             let province_religion = religion_color(saved.religion.as_ref());
             assert_eq!(
                 pixel(&religion, 1, id),
@@ -65,4 +68,35 @@ fn political_and_religion_timelapses_end_at_the_save_state() {
         checked += 1;
     }
     assert!(checked > 1000);
+}
+
+#[test]
+fn religion_timelapse_matches_an_earlier_save_of_the_campaign() {
+    let early = workspace("ita2.eu4");
+    let late = workspace("ita2_later13.eu4");
+    let index = color_index(&late);
+    let days = late.start_date().days_until(&early.meta().date);
+    let religion = late
+        .timeline_cursor(TimelineKind::Religion)
+        .advance_to(days)
+        .data;
+
+    let mut checked = 0;
+    for province in late.game().provinces().filter(|x| x.is_habitable()) {
+        let saved = early.query().save().game.provinces.get(&province.id);
+        let Some(owner) = saved.and_then(|x| x.owner) else {
+            continue;
+        };
+        let state_religion = early.query().country(&owner).unwrap().religion.as_ref();
+        let color = late.game().religion(state_religion.unwrap()).unwrap().color;
+        let offset = index[usize::from(province.id.as_u16())] * 4;
+        assert_eq!(
+            religion[offset..offset + 4],
+            [color[0], color[1], color[2], 255],
+            "{}",
+            province.id
+        );
+        checked += 1;
+    }
+    assert!(checked > 2000);
 }
