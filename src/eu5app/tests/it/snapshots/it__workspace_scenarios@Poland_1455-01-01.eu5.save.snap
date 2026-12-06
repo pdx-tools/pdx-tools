@@ -5,12 +5,16 @@ input_file: src/eu5app/tests/it/saves.d/Poland_1455-01-01.eu5.save
 ---
 {
   "box_on_filled_terrain": true,
+  "country_profiles": {
+    "landless": true,
+    "largest_stability_tie": 13,
+    "lender": true
+  },
   "great_powers": [
     "FRA 379",
     "ENG 387",
     "POL 486"
   ],
-  "largest_stability_tie": 13,
   "location": [
     {
       "id": 1,
@@ -176,6 +180,7 @@ input_file: src/eu5app/tests/it/saves.d/Poland_1455-01-01.eu5.save
       "#ff646464 x1615"
     ]
   },
+  "players_outside_the_great_powers": 0,
   "projection": "0x862f443ac40db67a",
   "returning_countries": {
     "countries": [

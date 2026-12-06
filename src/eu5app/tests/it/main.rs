@@ -1,5 +1,6 @@
 mod analysis;
 mod utils;
+mod values;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -134,9 +135,9 @@ fn workspace_scenarios() {
             run_workspace_scenario(save_name, "returning countries", ws, |ws| {
                 returning_countries_stay_one_country(ws, &localization, save_name)
             });
-        snapshot["largest_stability_tie"] =
-            run_workspace_scenario(save_name, "country ranks", ws, |ws| {
-                country_ranks_count_ties(ws, &localization)
+        snapshot["country_profiles"] =
+            run_workspace_scenario(save_name, "country profiles", ws, |ws| {
+                values::country_profiles_follow_the_save(ws, &localization)
             });
         snapshot["selection_targets"] =
             run_workspace_scenario(save_name, "selection targets", ws, |ws| {
@@ -158,6 +159,10 @@ fn workspace_scenarios() {
         snapshot["market_people"] =
             run_workspace_scenario(save_name, "market people add up", ws, |ws| {
                 market_people_add_up(ws, &localization)
+            });
+        snapshot["players_outside_the_great_powers"] =
+            run_workspace_scenario(save_name, "great powers", ws, |ws| {
+                values::great_powers_follow_the_save(ws, &localization)
             });
         insta::assert_json_snapshot!(snapshot);
 
@@ -194,6 +199,35 @@ fn workspace_scenarios() {
         run_workspace_scenario(save_name, "insight ties follow keys", ws, |ws| {
             insight_ties_follow_keys(ws, &localization, save_name)
         });
+        run_workspace_scenario(
+            save_name,
+            "analytics",
+            ws,
+            values::analytics_follow_the_save,
+        );
+        run_workspace_scenario(
+            save_name,
+            "map modes paint their save field",
+            ws,
+            values::map_modes_paint_their_save_field,
+        );
+        run_workspace_scenario(
+            save_name,
+            "legend follows the selection",
+            ws,
+            values::legend_follows_the_selection,
+        );
+        run_workspace_scenario(save_name, "hover stats", ws, |ws| {
+            values::hover_stats_follow_the_save(ws, &localization)
+        });
+        if save_name == "Poland_1455-01-01.eu5" {
+            run_workspace_scenario(
+                save_name,
+                "past owners",
+                ws,
+                values::past_owners_match_an_earlier_save,
+            );
+        }
     });
 }
 
@@ -383,12 +417,19 @@ fn painted_colors(ws: &Eu5Workspace) -> BTreeMap<LocationIdx, [u8; 3]> {
 }
 
 /// A swatch has the color that the map paints. The land of a country has the color
-/// of the country's swatch, and a location with full market access has the color of
-/// its market's swatch. Returns what the save covers: swatches with a subject's
+/// of the country's swatch, which is the color of the save unless the country is a
+/// subject, and a location with full market access has the color of its market's
+/// swatch. Returns what the save covers: swatches with a subject's
 /// blend, and markets checked.
 fn swatches_match_the_map(ws: &mut Eu5Workspace, localization: &Localization) -> serde_json::Value {
     let painted = painted_colors(ws);
     let presenter = ws.presenter(localization);
+    let subjects: BTreeSet<_> = ws
+        .gamestate()
+        .diplomacy_manager
+        .dependencies()
+        .map(|dependency| dependency.second)
+        .collect();
     let mut owners = BTreeSet::new();
     let mut blended_countries = 0;
     for entry in ws.gamestate().locations.iter() {
@@ -411,6 +452,11 @@ fn swatches_match_the_map(ws: &mut Eu5Workspace, localization: &Localization) ->
             .get(owner)
             .and_then(|idx| countries.index(idx).data());
         if saved.is_some_and(|data| data.color.0 != country.color_hex.0) {
+            assert!(
+                subjects.contains(&owner.country_id()),
+                "{} has its save color unless it is a subject",
+                country.tag
+            );
             blended_countries += 1;
         }
     }
@@ -473,76 +519,26 @@ fn market_selection_uses_location_anchors(ws: &mut Eu5Workspace, localization: &
     }
 }
 
-/// A rank counts the countries that own land and have more, and a tie counts those
-/// that have the same. A country that no longer exists keeps its values in the save,
-/// so it must not count. Returns the largest tie found, so the snapshot shows that the
-/// fixture covers a tie.
-fn country_ranks_count_ties(
-    ws: &mut Eu5Workspace,
-    localization: &Localization,
-) -> serde_json::Value {
-    let gamestate = ws.gamestate();
-    let owners: BTreeSet<_> = gamestate
-        .locations
-        .iter()
-        .filter_map(|entry| entry.location().owner.real_id())
-        .filter_map(|id| gamestate.countries.get(id.country_id()))
-        .collect();
-    let stabilities: Vec<f64> = owners
-        .iter()
-        .filter_map(|idx| gamestate.countries.index(*idx).data())
-        .map(|data| data.currency_data.stability)
-        .collect();
-
-    // A profile takes time, so a sample of the countries is enough.
-    let presenter = ws.presenter(localization);
-    let mut largest_tie = 0;
-    for idx in owners.iter().step_by(50) {
-        let overview = presenter
-            .country_profile(*idx)
-            .expect("a land owner has a profile")
-            .overview;
-        let ranks = overview.ranks;
-        let own = overview.stability;
-        assert_eq!(ranks.cohort as usize, stabilities.len());
-        let above = stabilities.iter().filter(|x| **x > own).count();
-        let tied = stabilities.iter().filter(|x| **x == own).count();
-        assert_eq!(ranks.stability as usize, above + 1);
-        assert_eq!(ranks.ties.stability as usize, tied);
-        largest_tie = largest_tie.max(ranks.ties.stability);
-    }
-
-    // A country with no land is not in the cohort, but it is one of its own tie.
-    let landless = gamestate
-        .countries
-        .iter()
-        .find(|entry| entry.data().is_some() && !owners.contains(&entry.idx()))
-        .expect("a save has countries with no land");
-    let overview = presenter
-        .country_profile(landless.idx())
-        .expect("a country with data has a profile")
-        .overview;
-    let tied = stabilities
-        .iter()
-        .filter(|x| **x == overview.stability)
-        .count();
-    assert_eq!(overview.ranks.ties.stability as usize, tied + 1);
-
-    largest_tie.into()
-}
-
 /// A market's people are the people of every location whose market it is, owned or
-/// not: the count of the profile header. The market insight has a row for each market,
-/// and its scope counts the people of the rows in scope. Returns the totals, so the
-/// snapshot shows what the fixture covers.
+/// not: the count of the profile header. Its unowned people are those of the
+/// locations without an owner. The market insight has a row for each market, and its
+/// scope counts the people of the rows in scope. Returns the totals, so the snapshot
+/// shows what the fixture covers.
 fn market_people_add_up(ws: &mut Eu5Workspace, localization: &Localization) -> serde_json::Value {
     let gamestate = ws.gamestate();
-    let in_market_land: f64 = gamestate
-        .locations
-        .iter()
-        .filter(|entry| entry.location().market.is_some())
-        .map(|entry| gamestate.location_population(entry.location()))
-        .sum();
+    let mut in_market_land = BTreeMap::<u32, (f64, f64)>::new();
+    for entry in gamestate.locations.iter() {
+        let location = entry.location();
+        let Some(market) = location.market else {
+            continue;
+        };
+        let people = gamestate.location_population(location);
+        let (all, unowned) = in_market_land.entry(market.value()).or_default();
+        *all += people;
+        if location.owner.is_dummy() {
+            *unowned += people;
+        }
+    }
 
     let insight = ws.presenter(localization).calculate_market_insight();
     let rows = insight.people;
@@ -554,12 +550,15 @@ fn market_people_add_up(ws: &mut Eu5Workspace, localization: &Localization) -> s
     assert!(rows.iter().all(|row| row.in_scope));
     assert_eq!(insight.scope.market_count as usize, rows.len());
     for row in &rows {
+        let id = row.market.market.key.value();
+        let (all, unowned) = in_market_land.remove(&id).unwrap_or_default();
         assert_eq!(row.people.by_type.total(), row.people.total);
-        assert!(row.people.unowned <= row.people.total);
+        assert_eq!(f64::from(row.people.total), all, "market {id}");
+        assert_eq!(f64::from(row.people.unowned), unowned, "market {id}");
     }
+    assert!(in_market_land.is_empty(), "markets without a row");
     let people: u64 = rows.iter().map(|row| u64::from(row.people.total)).sum();
     let unowned: u64 = rows.iter().map(|row| u64::from(row.people.unowned)).sum();
-    assert_eq!(people as f64, in_market_land);
     assert_eq!(u64::from(insight.scope.population), people);
 
     // A profile takes time, so a sample of the markets is enough.

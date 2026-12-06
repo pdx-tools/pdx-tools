@@ -5,12 +5,16 @@ input_file: src/eu5app/tests/it/saves.d/SP_ironman_95ff2d32-01d9-446a-98bb-9eec4
 ---
 {
   "box_on_filled_terrain": true,
+  "country_profiles": {
+    "landless": true,
+    "largest_stability_tie": 1,
+    "lender": true
+  },
   "great_powers": [
     "MNG 747",
     "MAM 341",
     "FRA 241"
   ],
-  "largest_stability_tie": 1,
   "location": [
     {
       "id": 1,
@@ -166,6 +170,7 @@ input_file: src/eu5app/tests/it/saves.d/SP_ironman_95ff2d32-01d9-446a-98bb-9eec4
   },
   "most_foreign_building": "banking_office 554",
   "past_political": null,
+  "players_outside_the_great_powers": 1,
   "projection": "0xfb5905a5bdef5d5d",
   "returning_countries": null,
   "save_version": "1.2.5",
