@@ -1155,6 +1155,7 @@ name = "eu5native"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "bumpalo",
  "bytemuck",
  "clap",
  "eu5app",
@@ -3101,6 +3102,7 @@ dependencies = [
 name = "pdx-screenshot"
 version = "0.1.0"
 dependencies = [
+ "bumpalo",
  "eu4game",
  "eu4game-data",
  "eu4save",
@@ -5005,6 +5007,7 @@ dependencies = [
 name = "wasm-eu5"
 version = "0.1.0"
 dependencies = [
+ "bumpalo",
  "bytemuck",
  "campaign-analysis",
  "eu5app",

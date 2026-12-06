@@ -41,12 +41,12 @@ pub fn upload_metadata(
 ) -> Result<Eu5UploadMetadata, Eu5LoadError> {
     let loader = Eu5AnySaveLoader::open_with(data, resolver, SaveCheckSummer::new())?;
     let metadata = loader.meta();
-    let mut save = loader.parse()?;
-    let game = save.take_gamestate();
-    let players = player_names(&game);
+    let arena = bumpalo::Bump::new();
+    let save = loader.parse(&arena)?;
+    let players = player_names(&save.gamestate);
     let metadata = Rc::unwrap_or_clone(metadata);
-    let player_country = player_country(&game, metadata.player_country_name);
-    let hash = save.into_observer().finish();
+    let player_country = player_country(&save.gamestate, metadata.player_country_name);
+    let hash = save.observer.finish();
     Ok(Eu5UploadMetadata {
         version: metadata.version,
         date: metadata.date,

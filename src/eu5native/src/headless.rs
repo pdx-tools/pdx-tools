@@ -92,7 +92,8 @@ async fn run_headless_async(args: Args) -> Result<(), Box<dyn std::error::Error>
 
     let parser = Eu5SaveLoader::open(file, resolver)?;
 
-    let mut save = parser.parse()?;
+    let arena = bumpalo::Bump::new();
+    let save = parser.parse(&arena)?;
 
     let game_bundle = Eu5GameInstall::open(&args.game_data)?;
 
@@ -103,7 +104,7 @@ async fn run_headless_async(args: Args) -> Result<(), Box<dyn std::error::Error>
     let tiles =
         pipeline_components.upload_world_tiles(&pdx_map::WorldTiles::from_rows(world.as_rows()));
 
-    let map_app = Eu5Workspace::new(save.take_gamestate(), game_bundle.into_game_data())?;
+    let map_app = Eu5Workspace::new(save.gamestate, game_bundle.into_game_data());
     let save_date = map_app.gamestate().metadata().date.date_fmt().to_string();
 
     // Validate dimensions

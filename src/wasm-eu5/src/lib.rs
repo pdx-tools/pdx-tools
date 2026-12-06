@@ -427,19 +427,22 @@ async fn open_save(save: web_sys::Blob, stream_compressed: bool) -> std::io::Res
     }
 }
 
+/// The arena of a parsed gamestate starts this large.
+const GAMESTATE_ARENA_CAPACITY: usize = 100 * 1024 * 1024;
+
 fn analysis_result(
-    mut loaded: Eu5LoadedSave<eu5app::SaveCheckSummer>,
+    loaded: Eu5LoadedSave<'_, eu5app::SaveCheckSummer>,
 ) -> Result<Ts<analysis::AnalysisSnapshot>, JsError> {
     let (projection, world, analytics, campaign_id, date, game_version) = {
-        let game = loaded.take_gamestate();
+        let game = &loaded.gamestate;
         let meta = game.metadata();
         if meta.playthrough_id.to_str().is_empty() {
             return Err(JsError::new("Save has no campaign ID"));
         }
         let date = Eu5DateComponents::from(meta.date);
         let projection =
-            eu5app::map_projection::extract(&game).map_err(|e| JsError::new(&e.to_string()))?;
-        let analytics = eu5app::analysis::Analytics::extract(&game)
+            eu5app::map_projection::extract(game).map_err(|e| JsError::new(&e.to_string()))?;
+        let analytics = eu5app::analysis::Analytics::extract(game)
             .map_err(|e| campaign_analysis::wasm::error(e.into()))?;
         let version = format!(
             "{}.{}.{}",
@@ -447,7 +450,7 @@ fn analysis_result(
         );
         (
             projection,
-            eu5app::map_projection::world_summary(&game),
+            eu5app::map_projection::world_summary(game),
             analytics,
             meta.playthrough_id.to_str().to_owned(),
             jomini::common::Date::from_ymd_opt(date.year, date.month, date.day)
@@ -455,10 +458,9 @@ fn analysis_result(
             version,
         )
     };
-    // The checksum is complete after the game state is released.
     let source = campaign_analysis::SnapshotSource {
         campaign_id,
-        content_hash: loaded.into_observer().finish(),
+        content_hash: loaded.observer.finish(),
         date,
         game_version,
     };
@@ -494,9 +496,10 @@ impl ImportLoader {
         into_ts(Eu5SaveMetadataHandle(self.parser.meta()))
     }
     pub fn parse_import(self) -> Result<Ts<analysis::AnalysisSnapshot>, JsError> {
+        let arena = bumpalo::Bump::with_capacity(GAMESTATE_ARENA_CAPACITY);
         let loaded = self
             .parser
-            .parse()
+            .parse(&arena)
             .map_err(|e| JsError::new(&e.to_string()))?;
         analysis_result(loaded)
     }
@@ -586,11 +589,8 @@ impl SaveLoader {
     #[wasm_bindgen]
     pub fn parse_gamestate(self) -> Result<Eu5WasmGamestate, JsError> {
         let meta = Eu5SaveMetadataHandle(self.parser.meta());
-        let parsed_save = self
-            .parser
-            .parse()
-            .map_err(|e| JsError::new(&format!("Failed to parse game state: {e}")))?;
-        Ok(Eu5WasmGamestate { parsed_save, meta })
+        Eu5WasmGamestate::parse(meta, |arena| self.parser.parse(arena))
+            .map_err(|e| JsError::new(&format!("Failed to parse game state: {e}")))
     }
 
     /// Parse the decompressed gamestate that `source` gives, for a save
@@ -608,15 +608,13 @@ impl SaveLoader {
             source,
             error: None,
         };
-        let parsed = loader.parse_with(&mut reader);
+        let parsed = Eu5WasmGamestate::parse(meta, |arena| loader.parse_with(arena, &mut reader));
         if let (Err(_), Some(message)) = (&parsed, reader.into_error()) {
             return Err(JsError::new(&format!(
                 "Failed to read game state: {message}"
             )));
         }
-        let parsed_save =
-            parsed.map_err(|e| JsError::new(&format!("Failed to parse game state: {e}")))?;
-        Ok(Eu5WasmGamestate { parsed_save, meta })
+        parsed.map_err(|e| JsError::new(&format!("Failed to parse game state: {e}")))
     }
 }
 
@@ -641,7 +639,27 @@ fn read_metadata(save: web_sys::Blob) -> Result<Rc<Eu5SaveMetadata>, eu5app::Eu5
 #[derive(Debug)]
 pub struct Eu5WasmGamestate {
     meta: Eu5SaveMetadataHandle,
-    parsed_save: Eu5LoadedSave,
+    gamestate: Gamestate<'static>,
+    // Declared last so that it drops after the gamestate that borrows it
+    arena: bumpalo::Bump,
+}
+
+impl Eu5WasmGamestate {
+    fn parse(
+        meta: Eu5SaveMetadataHandle,
+        parse: impl FnOnce(&bumpalo::Bump) -> Result<Eu5LoadedSave<'_>, eu5app::Eu5LoadError>,
+    ) -> Result<Self, eu5app::Eu5LoadError> {
+        let arena = bumpalo::Bump::with_capacity(GAMESTATE_ARENA_CAPACITY);
+        let gamestate = parse(&arena)?.gamestate;
+        // SAFETY: the arena moves with the gamestate and is dropped after it
+        let gamestate =
+            unsafe { std::mem::transmute::<Gamestate<'_>, Gamestate<'static>>(gamestate) };
+        Ok(Self {
+            meta,
+            gamestate,
+            arena,
+        })
+    }
 }
 
 #[wasm_bindgen]
@@ -700,29 +718,26 @@ impl Eu5WasmLocalizationBundle {
 #[wasm_bindgen]
 #[derive(Debug)]
 pub struct Eu5WasmWorkspace {
-    _loaded_save: Eu5LoadedSave,
-    app: eu5app::Eu5Workspace<'static>, // depends on _loaded_save
+    app: eu5app::Eu5Workspace<'static>,
     meta: Eu5SaveMetadataHandle,
+    // Declared last so that it drops after the gamestate that borrows it
+    arena: bumpalo::Bump,
 }
 
 #[wasm_bindgen]
 impl Eu5WasmWorkspace {
     #[wasm_bindgen]
-    pub fn init(
-        mut gamestate: Eu5WasmGamestate,
-        game_bundle: &Eu5WasmGameBundle,
-    ) -> Result<Eu5WasmWorkspace, JsError> {
-        let meta = gamestate.meta;
-        let eu5_gamestate = gamestate.parsed_save.take_gamestate();
-        let eu5_gamestate =
-            unsafe { std::mem::transmute::<Gamestate<'_>, Gamestate<'static>>(eu5_gamestate) };
-        let app = eu5app::Eu5Workspace::new(eu5_gamestate, Arc::clone(&game_bundle.game_data))
-            .map_err(|x| JsError::new(&format!("Failed to create EU5 app: {x}")))?;
-        Ok(Eu5WasmWorkspace {
-            _loaded_save: gamestate.parsed_save,
-            app,
+    pub fn init(gamestate: Eu5WasmGamestate, game_bundle: &Eu5WasmGameBundle) -> Eu5WasmWorkspace {
+        let Eu5WasmGamestate {
             meta,
-        })
+            gamestate,
+            arena,
+        } = gamestate;
+        Eu5WasmWorkspace {
+            app: eu5app::Eu5Workspace::new(gamestate, Arc::clone(&game_bundle.game_data)),
+            meta,
+            arena,
+        }
     }
 
     /// Initial map-mode-colored location buffer, available before localization
@@ -754,10 +769,10 @@ impl Eu5WasmWorkspace {
     #[wasm_bindgen]
     pub fn localize(self, localization: &Eu5WasmLocalizationBundle) -> Eu5App {
         Eu5App {
-            _loaded_save: self._loaded_save,
             app: self.app,
             localization: Arc::clone(&localization.localization),
             meta: self.meta,
+            _arena: self.arena,
         }
     }
 }
@@ -765,10 +780,11 @@ impl Eu5WasmWorkspace {
 #[wasm_bindgen]
 #[derive(Debug)]
 pub struct Eu5App {
-    _loaded_save: Eu5LoadedSave,
-    app: eu5app::Eu5Workspace<'static>, // depends on _loaded_save
+    app: eu5app::Eu5Workspace<'static>,
     localization: Arc<Localization>,
     meta: Eu5SaveMetadataHandle,
+    // Declared last so that it drops after the gamestate that borrows it
+    _arena: bumpalo::Bump,
 }
 
 #[wasm_bindgen]
