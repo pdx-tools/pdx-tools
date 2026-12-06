@@ -10,33 +10,19 @@ use eu5app::game_data::game_install::Eu5GameInstall;
 use eu5app::{Eu5SaveLoader, Eu5Workspace};
 use eu5save::{BasicTokenResolver, Eu5File};
 use highway::HighwayHash;
-use jomini::binary::TokenResolver;
 use pdx_map::{LocationArrays, LocationFlags};
 
 pub fn request_file(name: &str) -> std::fs::File {
     std::fs::File::open(pdx_fixtures::request("eu5", name)).unwrap()
 }
 
-pub fn require_test_assets() -> bool {
-    std::env::var("PDX_REQUIRE_TEST_ASSETS").as_deref() == Ok("1")
-}
-
 static TOKENS: LazyLock<BasicTokenResolver> = LazyLock::new(|| {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("..")
-        .join("..")
-        .join("assets")
-        .join("tokens")
-        .join("eu5.txt");
-    let file_data = std::fs::read(&path).unwrap_or_default();
-    let resolver = BasicTokenResolver::from_text_lines(file_data.as_slice()).unwrap();
-    if resolver.is_empty() {
-        eprintln!("EU5 binary tokens not loaded");
-    }
-    resolver
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/tokens/eu5.txt");
+    let data = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    BasicTokenResolver::from_text_lines(data.as_slice()).unwrap()
 });
 
-/// The EU5 binary token resolver, empty when the token file is not present.
+/// The EU5 binary token resolver.
 pub fn tokens() -> &'static BasicTokenResolver {
     &TOKENS
 }
@@ -49,60 +35,30 @@ pub struct LoadedWorkspace<'bump> {
 pub fn build_workspace<'bump>(
     arena: &'bump bumpalo::Bump,
     save_name: &str,
-) -> Option<LoadedWorkspace<'bump>> {
+) -> LoadedWorkspace<'bump> {
     let file = request_file(save_name);
     let file = Eu5File::from_file(file).unwrap_or_else(|e| panic!("{save_name}: {e}"));
-    let is_binary = file.header().kind().is_binary();
-    let resolver = tokens();
-    if is_binary && resolver.is_empty() {
-        let message = format!("{save_name}: EU5 binary tokens not loaded");
-        if require_test_assets() {
-            panic!("{message}");
-        }
-        eprintln!("{message}");
-        return None;
-    }
-
-    let loader = Eu5SaveLoader::open(file, resolver).unwrap_or_else(|e| panic!("{save_name}: {e}"));
+    let loader = Eu5SaveLoader::open(file, tokens()).unwrap_or_else(|e| panic!("{save_name}: {e}"));
     let version = loader.meta().version;
-
-    let install = game_install(version)?;
+    let bundle_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../assets/game-bundles")
+        .join(format!("eu5-{}.{}.zip", version.major, version.minor));
+    let install = Eu5GameInstall::open(&bundle_path).unwrap_or_else(|e| {
+        panic!(
+            "{}: {e}; run mise run admin:assets:sync, or add the bundle with mise run admin:assets:publish",
+            bundle_path.display()
+        )
+    });
     let (_textures, game_data, localization) = install.into_inner();
 
     let gamestate = loader
         .parse_tracked(arena)
         .unwrap_or_else(|e| panic!("{save_name}: {e}"))
         .gamestate;
-    Some(LoadedWorkspace {
+    LoadedWorkspace {
         workspace: Eu5Workspace::new(gamestate, game_data),
         localization,
-    })
-}
-
-/// Match the asset requirements used by the existing workspace tests.
-pub fn game_install(version: eu5save::models::GameVersion) -> Option<Eu5GameInstall> {
-    let bundle_path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("..")
-        .join("..")
-        .join("assets")
-        .join("game-bundles")
-        .join(format!("eu5-{}.{}.zip", version.major, version.minor));
-    if !bundle_path.exists() {
-        let message = format!(
-            "missing {}; run mise run admin:assets:sync, or add the bundle with mise run admin:assets:publish",
-            bundle_path.display()
-        );
-        if require_test_assets() {
-            panic!("{message}");
-        }
-        eprintln!("{message}");
-        return None;
     }
-
-    Some(
-        Eu5GameInstall::open(&bundle_path)
-            .unwrap_or_else(|e| panic!("{}: {e}", bundle_path.display())),
-    )
 }
 
 /// Summarize a map mode for a snapshot. A change in the snapshot shows the

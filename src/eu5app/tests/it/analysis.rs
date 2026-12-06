@@ -135,9 +135,7 @@ fn external_gamestate_matches_the_archive_gamestate() {
 fn map_projection_preserves_all_modes_and_leaves_the_full_save_unchanged() {
     let save = "SP_MLO_1617_04_01_166d38a1-bffb-4182-9e37-9540b0c2ac4f.eu5";
     let arena = bumpalo::Bump::new();
-    let Some(mut loaded) = utils::build_workspace(&arena, save) else {
-        return;
-    };
+    let mut loaded = utils::build_workspace(&arena, save);
     let ws = &mut loaded.workspace;
     ws.clear_selection();
     let mut frame = eu5app::map_projection::extract(ws.gamestate()).unwrap();
@@ -307,15 +305,6 @@ fn world_population_of_the_map_observations_agrees_with_the_world_summary() {
         ("Poland_1455-01-01.eu5", (1455, 1, 1), 358_275_487),
     ] {
         let file = eu5save::Eu5File::from_file(utils::request_file(save)).unwrap();
-        if file.header().kind().is_binary()
-            && jomini::binary::TokenResolver::is_empty(utils::tokens())
-        {
-            assert!(
-                !utils::require_test_assets(),
-                "{save}: EU5 binary tokens not loaded"
-            );
-            return;
-        }
         let arena = bumpalo::Bump::new();
         let game = eu5app::Eu5SaveLoader::open(file, utils::tokens())
             .unwrap()
@@ -380,15 +369,6 @@ fn country_and_market_history_agree_with_parsed_saves() {
         ("Poland_1455-01-01.eu5", (1455, 1, 1)),
     ] {
         let file = eu5save::Eu5File::from_file(utils::request_file(save)).unwrap();
-        if file.header().kind().is_binary()
-            && jomini::binary::TokenResolver::is_empty(utils::tokens())
-        {
-            assert!(
-                !utils::require_test_assets(),
-                "{save}: EU5 binary tokens not loaded"
-            );
-            return;
-        }
         let arena = bumpalo::Bump::new();
         let game = eu5app::Eu5SaveLoader::open(file, utils::tokens())
             .unwrap()

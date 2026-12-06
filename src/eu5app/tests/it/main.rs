@@ -15,7 +15,6 @@ use eu5app::{
 use eu5save::hash::FnvHashSet;
 use eu5save::models::{CountryId, LocationIdx, MarketId};
 use eu5save::{Eu5File, JominiFileKind};
-use jomini::binary::TokenResolver;
 use jomini::common::PdsDate;
 
 const MLO_SAVE: &str = "SP_MLO_1617_04_01_166d38a1-bffb-4182-9e37-9540b0c2ac4f.eu5";
@@ -124,9 +123,7 @@ fn workspace_scenarios() {
             .and_then(|s| s.to_str())
             .expect("pointer file stem is UTF-8");
         let arena = bumpalo::Bump::new();
-        let Some(mut loaded) = utils::build_workspace(&arena, save_name) else {
-            return;
-        };
+        let mut loaded = utils::build_workspace(&arena, save_name);
         let localization = loaded.localization;
         let ws = &mut loaded.workspace;
 
@@ -1538,14 +1535,6 @@ fn opens_a_zstd_remuxed_zip_save() {
     let loader = Eu5SaveLoader::open(file, utils::tokens()).unwrap();
     assert_eq!(loader.meta().version.major, 1);
     assert!(!loader.meta().playthrough_name.is_empty());
-    if utils::tokens().is_empty() {
-        assert!(
-            !utils::require_test_assets(),
-            "EU5 binary tokens are required for this test run"
-        );
-        eprintln!("EU5 binary tokens not loaded; skipping gamestate parse");
-        return;
-    }
     let arena = bumpalo::Bump::new();
     let loaded = loader.parse(&arena).unwrap();
     assert!(loaded.gamestate.locations.iter().next().is_some());
@@ -1553,22 +1542,11 @@ fn opens_a_zstd_remuxed_zip_save() {
 
 #[test]
 fn metadata_read_matches_the_full_file() {
-    insta::glob!("saves.d/*.save", |path| {
-        let save_name = path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .expect("pointer file stem is UTF-8");
+    let check = |save_name: &str| {
         let resolver = utils::tokens();
         let mut file = utils::request_file(save_name);
         let full = Eu5File::from_file(file.try_clone().unwrap())
             .unwrap_or_else(|e| panic!("{save_name}: {e}"));
-        if full.header().kind().is_binary() && resolver.is_empty() {
-            assert!(
-                !utils::require_test_assets(),
-                "{save_name}: EU5 binary tokens not loaded"
-            );
-            return;
-        }
         let expected = Eu5SaveLoader::open(full, resolver)
             .unwrap_or_else(|e| panic!("{save_name}: {e}"))
             .meta();
@@ -1590,7 +1568,11 @@ fn metadata_read_matches_the_full_file() {
         );
         assert_eq!(actual.date, expected.date, "{save_name}");
         assert_eq!(actual.version, expected.version, "{save_name}");
+    };
+    insta::glob!("saves.d/*.save", |path| {
+        check(path.file_stem().and_then(|s| s.to_str()).unwrap());
     });
+    check("debug-1.4.eu5");
 }
 
 /// Insight rows with the same value come in the order of their keys, not in

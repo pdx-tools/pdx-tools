@@ -27,5 +27,5 @@ tracing-subscriber = { workspace = true, features = ["env-filter"] }
 mimalloc = { workspace = true }
 
 [dev-dependencies]
-pdx-assets = { workspace = true }
+pdx-fixtures = { workspace = true }
 pdx-save-codec = { workspace = true }
