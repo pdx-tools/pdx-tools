@@ -49,6 +49,9 @@ fn streaming_checksum_and_history_match_the_regular_parser() {
 
 #[test]
 fn random_access_import_matches_buffered_text_binary_and_zstd() {
+    if !utils::has_private_assets() {
+        return;
+    }
     use std::io::Write;
     let resolver = utils::tokens();
     for name in [
@@ -96,6 +99,9 @@ fn random_access_import_matches_buffered_text_binary_and_zstd() {
 /// A ZIP gamestate that another reader decompresses parses as the archive's own.
 #[test]
 fn external_gamestate_matches_the_archive_gamestate() {
+    if !utils::has_private_assets() {
+        return;
+    }
     let resolver = utils::tokens();
     let mut content = Vec::new();
     utils::request_file("SP_MLO_1617_04_01_166d38a1-bffb-4182-9e37-9540b0c2ac4f.eu5")
@@ -133,6 +139,9 @@ fn external_gamestate_matches_the_archive_gamestate() {
 /// The u16 fractions of the frame permit a difference of 1 in a color channel.
 #[test]
 fn map_projection_preserves_all_modes_and_leaves_the_full_save_unchanged() {
+    if !utils::has_private_assets() {
+        return;
+    }
     let save = "SP_MLO_1617_04_01_166d38a1-bffb-4182-9e37-9540b0c2ac4f.eu5";
     let arena = bumpalo::Bump::new();
     let mut loaded = utils::build_workspace(&arena, save);
@@ -295,6 +304,9 @@ fn observed_world_population(projection: &eu5app::map_projection::MapProjection)
 
 #[test]
 fn world_population_of_the_map_observations_agrees_with_the_world_summary() {
+    if !utils::has_private_assets() {
+        return;
+    }
     use campaign_analysis::{Query, Selection, Session, SnapshotSource, View};
     use eu5app::analysis::{Eu5Analysis, Eu5Answer, Eu5Query};
     use jomini::common::Date;
@@ -350,6 +362,9 @@ fn world_population_of_the_map_observations_agrees_with_the_world_summary() {
 /// those of the save.
 #[test]
 fn country_and_market_history_agree_with_parsed_saves() {
+    if !utils::has_private_assets() {
+        return;
+    }
     use campaign_analysis::{Query, Selection, Session, SnapshotSource, View};
     use eu5app::analysis::{
         CountryDimension, CountryMetric, Eu5Analysis, Eu5Answer, Eu5Query, MarketMetric,

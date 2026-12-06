@@ -74,6 +74,9 @@ fn find_location_without_market(workspace: &Eu5Workspace) -> Option<LocationIdx>
 /// unless INSTA_GLOB_FAIL_FAST is set.
 #[test]
 fn workspace_scenarios() {
+    if !utils::has_private_assets() {
+        return;
+    }
     insta::glob!("saves.d/*.save", |path| {
         let save_name = path
             .file_stem()
@@ -1296,6 +1299,9 @@ fn population_history_is_in_people(ws: &mut Eu5Workspace, localization: &Localiz
 
 #[test]
 fn metadata_read_matches_the_full_file() {
+    if !utils::has_private_assets() {
+        return;
+    }
     let check = |save_name: &str| {
         let resolver = utils::tokens();
         let mut file = utils::request_file(save_name);

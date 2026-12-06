@@ -1,7 +1,7 @@
 // Test helper for EU5 save fixtures.
 // Keep downloaded fixtures outside source directories.
 
-use std::io::BufWriter;
+use std::io::{BufWriter, Write};
 use std::path::Path;
 use std::sync::LazyLock;
 
@@ -10,6 +10,7 @@ use eu5app::game_data::game_install::Eu5GameInstall;
 use eu5app::{Eu5SaveLoader, Eu5Workspace};
 use eu5save::{BasicTokenResolver, Eu5File};
 use highway::HighwayHash;
+use jomini::binary::TokenResolver;
 use pdx_map::LocationArrays;
 
 pub fn request_file(name: &str) -> std::fs::File {
@@ -18,13 +19,31 @@ pub fn request_file(name: &str) -> std::fs::File {
 
 static TOKENS: LazyLock<BasicTokenResolver> = LazyLock::new(|| {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/tokens/eu5.txt");
-    let data = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let data = std::fs::read(path).unwrap_or_default();
     BasicTokenResolver::from_text_lines(data.as_slice()).unwrap()
 });
 
 /// The EU5 binary token resolver.
 pub fn tokens() -> &'static BasicTokenResolver {
     &TOKENS
+}
+
+/// Whether the private EU5 tokens and game bundles are present. Contributors
+/// without them skip the tests that need them; `PDX_REQUIRE_TEST_ASSETS=1`
+/// turns the skip into a failure.
+pub fn has_private_assets() -> bool {
+    let bundle =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/game-bundles/eu5-1.4.zip");
+    if !TOKENS.is_empty() && bundle.exists() {
+        return true;
+    }
+    let message =
+        "needs the private EU5 tokens and game bundles (maintainers: mise run admin:assets:sync)";
+    if std::env::var("PDX_REQUIRE_TEST_ASSETS").as_deref() == Ok("1") {
+        panic!("{message}");
+    }
+    let _ = writeln!(std::io::stderr(), "skipped: {message}");
+    false
 }
 
 pub struct LoadedWorkspace<'bump> {
