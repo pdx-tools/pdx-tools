@@ -793,8 +793,8 @@ impl Eu5App {
         &self.app
     }
 
-    fn localized(&self) -> eu5app::LocalizedEu5Workspace<'_, 'static> {
-        self.app.localized(&self.localization)
+    fn presenter(&self) -> eu5app::presentation::Eu5Presenter<'_, 'static> {
+        self.app.presenter(&self.localization)
     }
 
     fn location(&self, idx: u32) -> Result<eu5save::models::LocationIdx, JsError> {
@@ -1090,13 +1090,13 @@ impl Eu5App {
     /// Display name for the focused location.
     #[wasm_bindgen]
     pub fn focused_location_display_name(&self) -> Option<String> {
-        self.localized().presenter().focused_location_display_name()
+        self.presenter().focused_location_display_name()
     }
 
     /// Display name for the current derived entity scope.
     #[wasm_bindgen]
     pub fn scope_display_name(&self) -> Option<String> {
-        self.localized().presenter().scope_display_name()
+        self.presenter().scope_display_name()
     }
 
     #[wasm_bindgen]
@@ -1184,14 +1184,11 @@ impl Eu5App {
             total_population,
             preset,
             focused_location: sel.focused_location().map(|idx| idx.value()),
-            focused_location_display_name: self
-                .localized()
-                .presenter()
-                .focused_location_display_name(),
+            focused_location_display_name: self.presenter().focused_location_display_name(),
             derived_entity_anchor,
-            scope_display_name: self.localized().presenter().scope_display_name(),
+            scope_display_name: self.presenter().scope_display_name(),
             first_location_idx,
-            active_profile: self.localized().presenter().active_profile_identity(),
+            active_profile: self.presenter().active_profile_identity(),
         })
     }
 
@@ -1199,11 +1196,7 @@ impl Eu5App {
     /// Shows location-level detail when scoped and hovering an in-scope location.
     #[wasm_bindgen]
     pub fn get_hover_data(&self, location_id: u32) -> Result<Ts<HoverDisplayData>, JsError> {
-        into_ts(
-            self.localized()
-                .presenter()
-                .hover_data(self.location(location_id)?),
-        )
+        into_ts(self.presenter().hover_data(self.location(location_id)?))
     }
 
     /// Get screenshot overlay data for the current map mode
@@ -1214,7 +1207,7 @@ impl Eu5App {
         let version = &self.app().gamestate().metadata.version;
         let patch_version = format!("{}.{}.{}", version.major, version.minor, version.patch);
 
-        let overlay_data = self.localized().presenter().get_overlay_data();
+        let overlay_data = self.presenter().get_overlay_data();
         into_ts(ScreenshotOverlayData {
             title: map_mode_title,
             save_date,
@@ -1234,23 +1227,19 @@ impl Eu5App {
     /// Return all countries with their localized identity, tag, and capital location idx.
     #[wasm_bindgen]
     pub fn get_countries(&self) -> Result<Ts<CountriesData>, JsError> {
-        into_ts(self.localized().presenter().country_search_entries())
+        into_ts(self.presenter().country_search_entries())
     }
 
     /// Return all named map-present locations for search.
     #[wasm_bindgen]
     pub fn get_locations(&self) -> Result<Ts<LocationsData>, JsError> {
-        into_ts(self.localized().presenter().location_search_entries())
+        into_ts(self.presenter().location_search_entries())
     }
 
     /// Calculate effective development scores for all nations
     #[wasm_bindgen]
     pub fn get_state_efficacy(&self) -> Result<Ts<StateEfficacyInsightData>, JsError> {
-        into_ts(
-            self.localized()
-                .presenter()
-                .calculate_state_efficacy_insight(),
-        )
+        into_ts(self.presenter().calculate_state_efficacy_insight())
     }
 
     /// Returns the anchor location index for the best default political country,
@@ -1266,7 +1255,7 @@ impl Eu5App {
     /// countries outside the top tier.
     #[wasm_bindgen]
     pub fn get_political_world_scoreboard(&self) -> Result<Ts<PoliticalWorldScoreboard>, JsError> {
-        into_ts(self.localized().presenter().political_world_scoreboard())
+        into_ts(self.presenter().political_world_scoreboard())
     }
 
     // ── Entity Profile Endpoints ──────────────────────────────────────────
@@ -1275,7 +1264,7 @@ impl Eu5App {
     /// when the filter spans multiple entities.
     #[wasm_bindgen]
     pub fn get_entity_header(&self) -> Result<Option<Ts<EntityHeader>>, JsError> {
-        option_into_ts(self.localized().presenter().entity_header())
+        option_into_ts(self.presenter().entity_header())
     }
 
     /// Full country profile resolved from `country_idx`, independent of current map mode.
@@ -1285,7 +1274,7 @@ impl Eu5App {
         country_idx: u32,
     ) -> Result<Option<Ts<CountryProfile>>, JsError> {
         let idx = self.country(country_idx)?;
-        option_into_ts(self.localized().presenter().country_profile_for(idx))
+        option_into_ts(self.presenter().country_profile_for(idx))
     }
 
     /// Population profile resolved from `country_idx`, independent of current map mode.
@@ -1295,11 +1284,7 @@ impl Eu5App {
         country_idx: u32,
     ) -> Result<Option<Ts<CountryPopulationProfile>>, JsError> {
         let idx = self.country(country_idx)?;
-        option_into_ts(
-            self.localized()
-                .presenter()
-                .country_population_profile_for(idx),
-        )
+        option_into_ts(self.presenter().country_population_profile_for(idx))
     }
 
     /// The market whose center is the location with this id.
@@ -1313,26 +1298,26 @@ impl Eu5App {
     #[wasm_bindgen]
     pub fn get_market_profile(&self, market_id: u32) -> Result<Option<Ts<MarketProfile>>, JsError> {
         let id = eu5save::models::MarketId::new(market_id);
-        option_into_ts(self.localized().presenter().market_profile_for(id))
+        option_into_ts(self.presenter().market_profile_for(id))
     }
 
     /// Goods section for the current market scope.
     #[wasm_bindgen]
     pub fn get_market_goods_section(&self) -> Result<Option<Ts<MarketGoodsSection>>, JsError> {
-        option_into_ts(self.localized().presenter().market_goods_section())
+        option_into_ts(self.presenter().market_goods_section())
     }
 
     /// Locations section for the current single-entity scope.
     #[wasm_bindgen]
     pub fn get_locations_section(&self) -> Result<Option<Ts<LocationsSection>>, JsError> {
-        option_into_ts(self.localized().presenter().locations_section())
+        option_into_ts(self.presenter().locations_section())
     }
 
     /// Diplomacy section for the current single country scope.
     /// Returns None for market entities.
     #[wasm_bindgen]
     pub fn get_diplomacy_section(&self) -> Result<Option<Ts<DiplomacySection>>, JsError> {
-        option_into_ts(self.localized().presenter().diplomacy_section())
+        option_into_ts(self.presenter().diplomacy_section())
     }
 
     /// Full profile for a single location.
@@ -1342,21 +1327,21 @@ impl Eu5App {
         location_idx: u32,
     ) -> Result<Option<Ts<LocationProfile>>, JsError> {
         let idx = self.location(location_idx)?;
-        option_into_ts(self.localized().presenter().location_profile_for(idx))
+        option_into_ts(self.presenter().location_profile_for(idx))
     }
 
     /// Development insight data: per-country aggregates for scatter chart and
     /// top development locations for the table view.
     #[wasm_bindgen]
     pub fn get_development_insight(&self) -> Result<Ts<DevelopmentInsightData>, JsError> {
-        into_ts(self.localized().presenter().calculate_development_insight())
+        into_ts(self.presenter().calculate_development_insight())
     }
 
     /// Wealth insight data: per-country realized vs ceiling aggregates
     /// and top locations by wealth.
     #[wasm_bindgen]
     pub fn get_wealth_insight(&self) -> Result<Ts<WealthInsightData>, JsError> {
-        into_ts(self.localized().presenter().calculate_wealth_insight())
+        into_ts(self.presenter().calculate_wealth_insight())
     }
 
     /// Unrealized-tax-base insight data: per-country realized vs ceiling aggregates and
@@ -1365,11 +1350,7 @@ impl Eu5App {
     pub fn get_unrealized_tax_base_insight(
         &self,
     ) -> Result<Ts<UnrealizedTaxBaseInsightData>, JsError> {
-        into_ts(
-            self.localized()
-                .presenter()
-                .calculate_unrealized_tax_base_insight(),
-        )
+        into_ts(self.presenter().calculate_unrealized_tax_base_insight())
     }
 
     /// Wealth scope: location count, summed wealth ceiling, and
@@ -1390,14 +1371,14 @@ impl Eu5App {
     /// and top production-opportunity locations for the current filter.
     #[wasm_bindgen]
     pub fn get_market_insight(&self) -> Result<Ts<MarketInsightData>, JsError> {
-        into_ts(self.localized().presenter().calculate_market_insight())
+        into_ts(self.presenter().calculate_market_insight())
     }
 
     /// Population insight data: scoped country population, concentration curve,
     /// and top populated locations for the current filter.
     #[wasm_bindgen]
     pub fn get_population_insight(&self) -> Result<Ts<PopulationInsightData>, JsError> {
-        into_ts(self.localized().presenter().calculate_population_insight())
+        into_ts(self.presenter().calculate_population_insight())
     }
 
     /// Population growth insight data: yearly births per country, the
@@ -1406,43 +1387,35 @@ impl Eu5App {
     pub fn get_population_growth_insight(
         &self,
     ) -> Result<Ts<PopulationGrowthInsightData>, JsError> {
-        into_ts(
-            self.localized()
-                .presenter()
-                .calculate_population_growth_insight(),
-        )
+        into_ts(self.presenter().calculate_population_growth_insight())
     }
 
     /// Building levels insight data: scoped building type aggregates, foreign owner
     /// summaries, heatmap cells, and top locations by total levels.
     #[wasm_bindgen]
     pub fn get_building_levels_insight(&self) -> Result<Ts<BuildingLevelsInsightData>, JsError> {
-        into_ts(
-            self.localized()
-                .presenter()
-                .calculate_building_levels_insight(),
-        )
+        into_ts(self.presenter().calculate_building_levels_insight())
     }
 
     /// Religion insight data: state religions by ruled population and per-religion
     /// follower/coverage breakdown for the current filter.
     #[wasm_bindgen]
     pub fn get_religion_insight(&self) -> Result<Ts<ReligionInsightData>, JsError> {
-        into_ts(self.localized().presenter().calculate_religion_insight())
+        into_ts(self.presenter().calculate_religion_insight())
     }
 
     /// RGO insight data: scoped raw-material capacity by material and location,
     /// profile deltas against global share, and owner-control breakdown.
     #[wasm_bindgen]
     pub fn get_rgo_insight(&self) -> Result<Ts<RgoInsightData>, JsError> {
-        into_ts(self.localized().presenter().calculate_rgo_insight())
+        into_ts(self.presenter().calculate_rgo_insight())
     }
 
     /// Control insight data: per-country lost-development breakdown, concentration
     /// curve, and top locations by lost development for the current filter.
     #[wasm_bindgen]
     pub fn get_control_insight(&self) -> Result<Ts<ControlInsightData>, JsError> {
-        into_ts(self.localized().presenter().calculate_control_insight())
+        into_ts(self.presenter().calculate_control_insight())
     }
 
     /// Entity header for a specific entity resolved from `anchor_location_idx`,
@@ -1453,7 +1426,7 @@ impl Eu5App {
         anchor_location_idx: u32,
     ) -> Result<Option<Ts<EntityHeader>>, JsError> {
         let idx = self.location(anchor_location_idx)?;
-        option_into_ts(self.localized().presenter().entity_header_for(idx))
+        option_into_ts(self.presenter().entity_header_for(idx))
     }
 
     /// Goods section for a specific market entity's full territory.
@@ -1463,7 +1436,7 @@ impl Eu5App {
         anchor_location_idx: u32,
     ) -> Result<Option<Ts<MarketGoodsSection>>, JsError> {
         let idx = self.location(anchor_location_idx)?;
-        option_into_ts(self.localized().presenter().market_goods_section_for(idx))
+        option_into_ts(self.presenter().market_goods_section_for(idx))
     }
 
     /// Goods pressure profile for a specific market entity's full territory.
@@ -1473,7 +1446,7 @@ impl Eu5App {
         market_id: u32,
     ) -> Result<Vec<Ts<ScopedGoodSummary>>, JsError> {
         let id = eu5save::models::MarketId::new(market_id);
-        vec_into_ts(self.localized().presenter().market_goods_profile(id))
+        vec_into_ts(self.presenter().market_goods_profile(id))
     }
 
     /// Production-opportunity locations for a specific market entity's full territory.
@@ -1483,7 +1456,7 @@ impl Eu5App {
         market_id: u32,
     ) -> Result<Vec<Ts<MarketProductionLocationSummary>>, JsError> {
         let id = eu5save::models::MarketId::new(market_id);
-        vec_into_ts(self.localized().presenter().market_locations_profile(id))
+        vec_into_ts(self.presenter().market_locations_profile(id))
     }
 
     /// Locations section for a specific entity's full territory.
@@ -1493,7 +1466,7 @@ impl Eu5App {
         anchor_location_idx: u32,
     ) -> Result<Option<Ts<LocationsSection>>, JsError> {
         let idx = self.location(anchor_location_idx)?;
-        option_into_ts(self.localized().presenter().locations_section_for(idx))
+        option_into_ts(self.presenter().locations_section_for(idx))
     }
 
     /// Diplomacy section for a specific country entity.
@@ -1504,7 +1477,7 @@ impl Eu5App {
         anchor_location_idx: u32,
     ) -> Result<Option<Ts<DiplomacySection>>, JsError> {
         let idx = self.location(anchor_location_idx)?;
-        option_into_ts(self.localized().presenter().diplomacy_section_for(idx))
+        option_into_ts(self.presenter().diplomacy_section_for(idx))
     }
 }
 
