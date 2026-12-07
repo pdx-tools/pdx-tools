@@ -48,12 +48,12 @@ fn hook(info: &PanicHookInfo) {
         _ => capture_stack(),
     };
 
-    // Embed the stack because some consoles omit it and Firefox can mangle Rust symbols.
-    // The trailing blank line keeps Safari from rewriting messages that end in stack frames
-    // (rustwasm/console_error_panic_hook#7).
+    // Put the stack in the message itself: Node's `console.error` prints a string without a
+    // stack, and Firefox's console cuts off Wasm function names in the stack it attaches
+    // (https://bugzilla.mozilla.org/show_bug.cgi?id=1519569).
     match stack {
-        Some(stack) => console_error(&format!("{info}\n\nStack:\n\n{stack}\n\n")),
-        None => console_error(&format!("{info}\n\n")),
+        Some(stack) => console_error(&format!("{info}\n\nStack:\n\n{stack}")),
+        None => console_error(&info.to_string()),
     }
 }
 
