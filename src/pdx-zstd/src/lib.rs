@@ -1,6 +1,6 @@
 mod backend;
 mod error;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(target_family = "wasm"))]
 pub mod zstd_tee;
 
 /// Reads the decompressed data of a zstd stream.
