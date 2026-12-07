@@ -1,5 +1,5 @@
-//! Reports Rust panics through `console.error`, so they show up in the browser's developer tools
-//! rather than only as an opaque `RuntimeError: unreachable`.
+//! Logs the Rust panic message and Wasm frames in DevTools. The browser's separate
+//! `RuntimeError: unreachable` stack uses its own capture limit.
 use std::panic::PanicHookInfo;
 use wasm_bindgen::prelude::*;
 
@@ -10,18 +10,14 @@ extern "C" {
 
     type Error;
 
-    // Hardened environments or `Error.prepareStackTrace` overrides may make any use of `Error`
-    // throw, so errors are caught rather than escaping the panic hook before anything is logged.
-    // The accessors are also non-standard, so they may be missing.
-
+    // Catch failures in Error APIs so the panic message is logged even without a stack.
     #[wasm_bindgen(catch, constructor)]
     fn new() -> Result<Error, JsValue>;
 
     #[wasm_bindgen(catch, method, structural, getter)]
     fn stack(this: &Error) -> Result<Option<String>, JsValue>;
 
-    // Only V8 and JavaScriptCore support this. Read as a `JsValue` because the glue would coerce
-    // a non-number (which turns stack capture off in V8) into a number.
+    // Avoid JS glue coercion so V8's non-number settings can still disable stack capture.
     #[wasm_bindgen(catch, static_method_of = Error, getter = stackTraceLimit)]
     fn stack_trace_limit() -> Result<JsValue, JsValue>;
 
@@ -29,15 +25,14 @@ extern "C" {
     fn set_stack_trace_limit(limit: f64) -> Result<(), JsValue>;
 }
 
-/// The number of frames to capture. Unwinding a panic alone takes about 10 frames, which is V8's
-/// default limit, so without raising it no frames from the panicking code would show up. A limit
-/// of 0 means stack capture was turned off on purpose, so it is left alone.
+/// Panic handling alone can fill V8's default of 10 frames. Raising the limit makes room for the
+/// panicking function and its callers.
 const MIN_STACK_FRAMES: f64 = 100.0;
 
-/// Logs the panic message followed by the JavaScript stack at the point of the panic, which
-/// includes the Wasm frames (with function names if the module kept its name section).
 fn hook(info: &PanicHookInfo) {
     let capture_stack = || Error::new().ok()?.stack().ok().flatten();
+    // Respect disabled capture (zero or a non-number) and restore the limit after capture
+    // so subsequent errors use the original limit.
     let stack = match Error::stack_trace_limit()
         .ok()
         .and_then(|limit| limit.as_f64())
@@ -53,10 +48,8 @@ fn hook(info: &PanicHookInfo) {
         _ => capture_stack(),
     };
 
-    // The stack is part of the message itself, rather than relying on the console to attach one,
-    // because consoles differ in whether they show a stack for `console.error` and Firefox's
-    // console rewrites the stack it attaches in a way that mangles Rust symbols. The trailing
-    // blank line works around Safari's console rewriting messages that end in stack frames
+    // Embed the stack because some consoles omit it and Firefox can mangle Rust symbols.
+    // The trailing blank line keeps Safari from rewriting messages that end in stack frames
     // (rustwasm/console_error_panic_hook#7).
     match stack {
         Some(stack) => console_error(&format!("{info}\n\nStack:\n\n{stack}\n\n")),
