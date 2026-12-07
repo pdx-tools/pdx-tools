@@ -5,7 +5,7 @@ pub trait Clock: Send {
     fn now(&mut self) -> Duration;
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(target_family = "wasm"))]
 mod instant_clock {
     use super::{Clock, Duration};
 
@@ -35,7 +35,7 @@ mod instant_clock {
     }
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(target_family = "wasm")]
 mod wasm_clock {
     use super::{Clock, Duration};
     use wasm_bindgen::prelude::wasm_bindgen;
@@ -76,12 +76,12 @@ mod wasm_clock {
 }
 
 pub fn default_clock() -> Box<dyn Clock> {
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(target_family = "wasm")]
     {
         Box::new(wasm_clock::PerformanceClock::new())
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(not(target_family = "wasm"))]
     {
         Box::new(instant_clock::InstantClock::new())
     }
