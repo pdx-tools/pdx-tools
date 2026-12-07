@@ -1,5 +1,5 @@
-//! Logs the Rust panic message and Wasm frames in DevTools. The browser's separate
-//! `RuntimeError: unreachable` stack uses its own capture limit.
+//! Logs Rust panics and their stack through `console.error`. Without this, a Wasm panic shows up
+//! only as `RuntimeError: unreachable`.
 use std::panic::PanicHookInfo;
 use wasm_bindgen::prelude::*;
 
