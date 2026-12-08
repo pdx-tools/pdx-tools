@@ -4,21 +4,48 @@ import { laneBars, warWindow } from "./wars";
 const war = (from: number, to: number | null) => ({ from, to });
 
 describe("laneBars", () => {
-  it("halves the lane only while two wars run at once", () => {
+  const lane = (spans: [number, number][]) =>
+    spans.map(([from, to], i) => ({ from, to, name: `${i}`, defender: false, menLost: 0 }));
+
+  it("splits the lane only while two wars run at once", () => {
     // A war that runs inside a longer one, then one that starts as the longer one ends.
-    const wars = [war(0, 100), war(40, 60), war(100, 120)].map((x, i) => ({
-      ...x,
-      name: `${i}`,
-      defender: false,
-      menLost: 0,
-    }));
-    expect(laneBars(wars, 200)).toEqual([
-      { war: 0, from: 0, to: 40, row: 0, alone: true },
-      { war: 0, from: 40, to: 60, row: 0, alone: false },
-      { war: 1, from: 40, to: 60, row: 1, alone: false },
-      { war: 0, from: 60, to: 100, row: 0, alone: true },
-      { war: 2, from: 100, to: 120, row: 0, alone: true },
+    const wars = lane([
+      [0, 100],
+      [40, 60],
+      [100, 120],
     ]);
+    expect(laneBars(wars, 200)).toEqual({
+      rows: 2,
+      bars: [
+        { war: 0, from: 0, to: 40, row: 0, alone: true },
+        { war: 0, from: 40, to: 60, row: 0, alone: false },
+        { war: 1, from: 40, to: 60, row: 1, alone: false },
+        { war: 0, from: 60, to: 100, row: 0, alone: true },
+        { war: 2, from: 100, to: 120, row: 0, alone: true },
+      ],
+    });
+  });
+
+  it("gives a third war at once a row of its own, and a later war the first free row", () => {
+    const wars = lane([
+      [0, 100],
+      [10, 90],
+      [20, 80],
+      [85, 120],
+    ]);
+    const { rows, bars } = laneBars(wars, 200);
+    expect(rows).toBe(3);
+    expect(
+      wars.map((_, war) => [...new Set(bars.filter((x) => x.war === war).map((x) => x.row))]),
+    ).toEqual([[0], [1], [2], [2]]);
+    // Where three run, no two share a row.
+    const at = (day: number) => bars.filter((x) => x.from <= day && day < x.to);
+    expect(at(50).map((x) => [x.war, x.row, x.alone])).toEqual([
+      [0, 0, false],
+      [1, 1, false],
+      [2, 2, false],
+    ]);
+    expect(at(110).map((x) => [x.war, x.alone])).toEqual([[3, true]]);
   });
 });
 

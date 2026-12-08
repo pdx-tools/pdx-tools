@@ -29,25 +29,28 @@ export const warsAt = (wars: readonly LaneWar[], day: number, end: number) =>
   wars.filter((war) => war.from <= day && day <= (war.to ?? end));
 
 /**
- * A bar of the lane: a stretch of a war, in the top or bottom row where two
- * wars run at once, else alone.
+ * A bar of the lane: a stretch of a war, in its row where other wars run at
+ * the same time, else alone.
  */
-export type LaneBar = { war: number; from: number; to: number; row: 0 | 1; alone: boolean };
+export type LaneBar = { war: number; from: number; to: number; row: number; alone: boolean };
 
 /**
  * The lane's bars, split wherever the number of wars running changes, so a
- * war takes half the lane only while another runs beside it. A war keeps
- * one row throughout: the top unless the top is taken where it starts.
+ * war takes a row of its own only while another runs beside it. A war keeps
+ * one row throughout, the first that is free where it starts, and `rows` is
+ * as many as ever run at once.
  */
-export function laneBars(wars: readonly LaneWar[], end: number): LaneBar[] {
+export function laneBars(wars: readonly LaneWar[], end: number): { bars: LaneBar[]; rows: number } {
   const span = wars.map((war) => [war.from, Math.min(war.to ?? end, end)] as const);
   const order = wars.map((_, i) => i).sort((a, b) => span[a][0] - span[b][0]);
-  const rows: (0 | 1)[] = [];
-  const last: [number, number] = [-Infinity, -Infinity];
+  const rows: number[] = [];
+  // Where each row is taken up to.
+  const taken: number[] = [];
   for (const i of order) {
-    const row = span[i][0] >= last[0] ? 0 : 1;
+    const free = taken.findIndex((to) => span[i][0] >= to);
+    const row = free >= 0 ? free : taken.length;
     rows[i] = row;
-    last[row] = Math.max(last[row], span[i][1]);
+    taken[row] = span[i][1];
   }
   const cuts = [...new Set(span.flat())].sort((a, b) => a - b);
   const bars: LaneBar[] = [];
@@ -56,7 +59,7 @@ export function laneBars(wars: readonly LaneWar[], end: number): LaneBar[] {
     const on = span.flatMap(([a, b], i) => (a <= from && b >= to ? [i] : []));
     for (const war of on) bars.push({ war, from, to, row: rows[war], alone: on.length === 1 });
   }
-  return bars;
+  return { bars, rows: Math.max(1, taken.length) };
 }
 
 /**

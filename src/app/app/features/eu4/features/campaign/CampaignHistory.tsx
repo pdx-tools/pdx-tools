@@ -847,7 +847,7 @@ function CampaignView({
     model.lines.find((line) => line.key === laneKey)?.colors.findLast(Boolean) ?? null;
   const atWars = laneShown && laneKey ? warsAt(wars, days[selected], laneEnd) : [];
   // A war's window: its saves, with the first after the peace selected, as Provinces counts
-  // what was taken up to the selected save.
+  // what was taken up to the selected save. A window of one save is only selected.
   const openWar = (war: LaneWar) => {
     const { from, to } = warWindow(days, war, openColumn);
     select(to);
@@ -855,7 +855,7 @@ function CampaignView({
       const next: [number, number] = [days[from], days[to]];
       const whole = next[0] <= axis[0] && next[1] >= axis[1];
       setPlayerZoom(whole ? null : next, fitted, whole ? undefined : war.name);
-    } else zoomTo([war.from, war.to ?? laneEnd]);
+    }
     group.current?.focus();
   };
   const warLine = atWars.length > 0 && (

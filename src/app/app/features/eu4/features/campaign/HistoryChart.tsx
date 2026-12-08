@@ -19,7 +19,8 @@ import {
 } from "./Standings";
 import type { StandingHeads, StandingRow, StandingsLayout } from "./Standings";
 import { timeTicks } from "./timeTicks";
-import { LANE_GAP, LANE_ROOM, WarLane } from "./WarLane";
+import { LANE_GAP, WarLane, laneRoomFor } from "./WarLane";
+import { laneBars } from "./wars";
 import type { LaneWar } from "./wars";
 
 const AXIS = 34;
@@ -193,7 +194,13 @@ export function HistoryChart(props: HistoryChartProps) {
   // The marks of the saves not read yet sit between the axis and its labels, then the lane.
   const markRoom = pending ? MARKS : 0;
   const lane = props.lane ?? null;
-  const laneRoom = lane ? LANE_ROOM : 0;
+  const [laneWars, laneEnd, laneKey] = [lane?.wars, lane?.end, lane?.key];
+  const laneLayout = useMemo(
+    () => (laneWars && laneEnd !== undefined && laneKey ? laneBars(laneWars, laneEnd) : null),
+    [laneWars, laneEnd, laneKey],
+  );
+  // The lane grows a row for each war that runs at once, from three on.
+  const laneRoom = lane ? laneRoomFor(laneLayout?.rows ?? 1) : 0;
   // D5's 384 px (330 narrow), grown to at most 520 px where the drawer has the room.
   const base = narrow ? 330 : 384;
   const grown = Math.min(520, size.room - AXIS - (slider ? SLIDER : 0) - 96);
@@ -640,9 +647,11 @@ export function HistoryChart(props: HistoryChartProps) {
         dateOf={props.dateOf}
         total={!!props.total}
       />
-      {lane && lane.key && (
+      {lane && laneLayout && (
         <WarLane
           wars={lane.wars}
+          bars={laneLayout.bars}
+          rows={laneLayout.rows}
           end={lane.end}
           map={live}
           top={TOP + plotHeight + markRoom + LANE_GAP}

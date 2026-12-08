@@ -1,15 +1,19 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { dateFromDayNumber, formatLongDate } from "@/features/timeline/date";
 import { edgeFor } from "./historyOption";
 import type { Palette, PlotMap } from "./historyOption";
-import { laneBars } from "./wars";
-import type { LaneWar } from "./wars";
+import type { LaneBar, LaneWar } from "./wars";
 
-/** From the axis to the lane, and the lane's height. */
+/** From the axis to the lane. */
 export const LANE_GAP = 8;
-export const LANE_HEIGHT = 6;
+/** The lane's height for one war, or two at once. */
+const LANE_HEIGHT = 6;
+/** A row of the lane where wars run at once, with a pixel between rows. */
+const ROW = (LANE_HEIGHT - 1) / 2;
+/** The lane's height: from three wars at once, it grows a row for each. */
+const laneHeight = (rows: number) => Math.max(LANE_HEIGHT, rows * (ROW + 1) - 1);
 /** What the lane adds under the axis, before the save labels. */
-export const LANE_ROOM = LANE_GAP + LANE_HEIGHT + 6;
+export const laneRoomFor = (rows: number) => LANE_GAP + laneHeight(rows) + 6;
 /** The hit band around the lane, and around a bar narrower than it. */
 const HIT = 7;
 
@@ -24,11 +28,13 @@ const menText = (men: number) =>
 
 /**
  * The followed country's wars as bars under the time axis, in its line's
- * color. Pointing at a bar shades the war on the plot and opens a card
- * below the lane; a click opens the war's window.
+ * color. Pointing at a bar, or tabbing to it, shades the war on the plot and
+ * opens a card at the plot's foot; a click or Enter opens the war's window.
  */
 export function WarLane({
   wars,
+  bars,
+  rows,
   end,
   map,
   top,
@@ -39,6 +45,9 @@ export function WarLane({
   onOpen,
 }: {
   wars: readonly LaneWar[];
+  /** The wars' bars and rows, from `laneBars`. */
+  bars: readonly LaneBar[];
+  rows: number;
   /** The open save's day: a running war's bar stops there. */
   end: number;
   map: PlotMap;
@@ -52,7 +61,7 @@ export function WarLane({
   onOpen: (war: LaneWar) => void;
 }) {
   const [hovered, setHovered] = useState<number[]>([]);
-  const bars = useMemo(() => laneBars(wars, end), [wars, end]);
+  const height = laneHeight(rows);
   const left = map.left;
   const right = map.left + map.width;
   const clip = (day: number) => Math.min(right, Math.max(left, map.x(day)));
@@ -66,11 +75,13 @@ export function WarLane({
       const middle = (x0 + x1) / 2;
       return x >= Math.min(x0, middle - HIT) && x <= Math.max(x1, middle + HIT) ? [i] : [];
     });
+  // The keyboard takes the wars from the earliest.
+  const order = wars.map((_, i) => i).sort((a, b) => wars[a].from - wars[b].from);
   const pointAt = (event: React.MouseEvent<HTMLDivElement>) =>
     event.clientX - event.currentTarget.getBoundingClientRect().left + left - HIT;
   const shown = hovered.map((i) => wars[i]).filter(Boolean);
 
-  // The card is centered under the wars it names, and kept inside the chart.
+  // The card is centered over the wars it names, and kept inside the chart.
   const card = useRef<HTMLDivElement>(null);
   const [cardWidth, setCardWidth] = useState(0);
   useLayoutEffect(() => {
@@ -89,7 +100,7 @@ export function WarLane({
         aria-hidden
         className="pointer-events-none absolute inset-0 overflow-visible"
         width={right}
-        height={top + LANE_HEIGHT}
+        height={top + height}
       >
         {shown.map((war) => (
           <rect
@@ -106,14 +117,13 @@ export function WarLane({
           const x0 = clip(bar.from);
           const x1 = clip(bar.to);
           if (x1 <= left || x0 >= right) return null;
-          const height = bar.alone ? LANE_HEIGHT : (LANE_HEIGHT - 1) / 2;
           return (
             <rect
               key={i}
               x={x0}
-              y={top + (bar.alone ? 0 : bar.row * (height + 1))}
+              y={top + (bar.alone ? 0 : bar.row * (ROW + 1))}
               width={Math.max(1.5, x1 - x0)}
-              height={height}
+              height={bar.alone ? LANE_HEIGHT : ROW}
               fill={color}
               stroke={edge ?? undefined}
               strokeWidth={edge ? 1 : undefined}
@@ -129,7 +139,7 @@ export function WarLane({
           left: left - HIT,
           width: map.width + 2 * HIT,
           top: top + LANE_HEIGHT / 2 - HIT,
-          height: 2 * HIT,
+          height: height - LANE_HEIGHT + 2 * HIT,
           cursor: hovered.length ? "pointer" : undefined,
         }}
         onMouseMove={(event) => {
@@ -145,12 +155,31 @@ export function WarLane({
           if (war !== undefined) onOpen(wars[war]);
         }}
       />
+      {/* The keyboard reaches each war in view here; the band above is the mouse's. */}
+      {order.map((i) => {
+        const war = wars[i];
+        const x0 = clip(war.from);
+        const x1 = clip(Math.min(war.to ?? end, end));
+        if (x1 <= left || x0 >= right) return null;
+        return (
+          <button
+            key={i}
+            type="button"
+            aria-label={`${war.name}, ${warDates(war)}: show the war's saves`}
+            className="pointer-events-none absolute rounded-xs focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-600"
+            style={{ left: x0, width: Math.max(1.5, x1 - x0), top, height }}
+            onFocus={() => setHovered([i])}
+            onBlur={() => setHovered([])}
+            onClick={() => onOpen(war)}
+          />
+        );
+      })}
       {shown.length > 0 && (
         <div
           ref={card}
           aria-hidden
           className="pointer-events-none absolute z-10 rounded-md bg-slate-900/95 px-3 py-1.5 text-[13px] leading-[18px] whitespace-nowrap text-slate-200 shadow-lg ring-1 ring-slate-700 dark:bg-slate-800/95"
-          style={{ left: cardLeft, top: top + LANE_HEIGHT + 6 }}
+          style={{ left: cardLeft, top: map.top + map.height - 6, transform: "translateY(-100%)" }}
         >
           {shown.map((war) => (
             <div key={war.name}>
