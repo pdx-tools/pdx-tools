@@ -30,17 +30,6 @@ export function seriesColor(index: number): string {
 
 export const seriesColors: readonly string[] = SERIES;
 
-/** Sequential magnitude ramp: near-zero is dark and larger values are lighter. */
-export const sequentialRamp = [
-  "#002b29",
-  "#054340",
-  "#0f5d59",
-  "#1b7873",
-  "#26948f",
-  "#32b1ab",
-  "#3ed0c8",
-] as const;
-
 /** Ordered categories, capped at the five validated lightness steps. */
 const ORDINAL_5 = ["#005a56", "#047470", "#178f8a", "#26aca6", "#35c9c2"] as const;
 
@@ -73,14 +62,6 @@ export const divergingPoles = { warm: "#bb5e1f", cool: "#6a8dce" } as const;
 
 /** Brass retains its application-wide meaning of selected/active. */
 export const selectionColor = "#ce9a43";
-
-/** Status colors describe state, never series identity. Pair them with labels. */
-export const statusColors = {
-  good: "#10b981",
-  warn: "#f59e0b",
-  err: "#f43f5e",
-  info: "#38bdf8",
-} as const;
 
 export const chartInk = {
   /** Values and axis names. */

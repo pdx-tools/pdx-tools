@@ -1,7 +1,5 @@
 import { gameVersion, resources } from "@/lib/game_gen";
-import type { WebGLMap } from "@pdx.tools/map";
 import { glContextOptions } from "@pdx.tools/map";
-import type { MapOnlyControls } from "../../types/map";
 import { fetchOk } from "@/lib/fetch";
 import mapVertex from "@pdx.tools/map/map.vert?url";
 import mapFragment from "@pdx.tools/map/map.frag?url";
@@ -56,11 +54,4 @@ export function webgl2Capabilities(): Webgl2Capabilities | null {
   };
   gl?.getExtension("WEBGL_lose_context")?.loseContext();
   return capabilities;
-}
-
-export function setMapControls(map: WebGLMap, controls: MapOnlyControls) {
-  map.showProvinceBorders = controls.showProvinceBorders;
-  map.showMapModeBorders = controls.showMapModeBorders;
-  map.showCountryBorders = controls.showCountryBorders;
-  map.renderTerrain = controls.showTerrain;
 }

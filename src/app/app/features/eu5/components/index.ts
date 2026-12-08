@@ -1,12 +1,4 @@
-export {
-  GameButton,
-  SectionTitle,
-  focusRing,
-  focusRingAlways,
-  focusRingInset,
-  focusRingWithin,
-  focusBar,
-} from "@/components/game";
+export { GameButton, SectionTitle } from "@/components/game";
 export type { GameButtonProps } from "@/components/game";
 export * from "./Chip";
 export * from "./Tabs";

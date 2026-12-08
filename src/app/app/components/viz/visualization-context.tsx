@@ -61,7 +61,3 @@ export function useVisualizationDispatch() {
 
   return data;
 }
-
-export function useIsLoading(): boolean {
-  return useVisualization().loading > 0;
-}

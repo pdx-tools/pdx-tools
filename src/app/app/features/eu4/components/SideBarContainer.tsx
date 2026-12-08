@@ -32,20 +32,3 @@ export function useSideBarContainer() {
 export function useSideBarContainerRef() {
   return useSideBarContainer().containerRef;
 }
-
-export function closeDrawerPropagation(fn: () => void, visible: boolean) {
-  return (ev: { stopPropagation: () => void }) => {
-    fn();
-    if (visible) {
-      ev.stopPropagation();
-    }
-  };
-}
-
-export function getSideBarContainerWidth(x: ReturnType<typeof useSideBarContainer>) {
-  if (!x.containerRef.current) {
-    throw new Error("side bar container element is undefined");
-  }
-
-  return x.containerRef.current.getBoundingClientRect().width;
-}

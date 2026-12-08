@@ -163,9 +163,6 @@ export const DebtIcon = () => <GameIcon src={"debt"} />;
 export const InnovativenessIcon = () => <GameIcon src={"innovativeness"} />;
 export const InflationIcon = () => <GameIcon src={"inflation"} />;
 export const InfantryIcon = ({ alt }: { alt?: string }) => <GameIcon src={"infantry"} alt={alt} />;
-export const InfantrySkullIcon = ({ alt }: { alt?: string }) => (
-  <GameIcon src={"infantry_skull"} alt={alt} />
-);
 export const CavalryIcon = () => <GameIcon src={"cavalry"} />;
 export const ArtilleryIcon = () => <GameIcon src={"artillery"} />;
 export const ManpowerIcon = ({ alt }: { alt?: string }) => <GameIcon src={"manpower"} alt={alt} />;
@@ -230,6 +227,3 @@ export const WarIcon = () => <GameIcon src={"war"} />;
 export const PeaceIcon = () => <GameIcon src={"peace"} />;
 export const AttritionLossesIcon = () => <GameIcon src={"attrition_losses"} />;
 export const PolicyIcon = () => <GameIcon src={"policy"} />;
-export const WarExhaustionIcon = () => <GameIcon src="war_exhaustion" />;
-export const DucatsIcon = () => <GameIcon src="ducats" />;
-export const ProfitIcon = () => <GameIcon src="profit" />;

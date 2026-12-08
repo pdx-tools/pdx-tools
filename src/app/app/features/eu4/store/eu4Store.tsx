@@ -643,15 +643,8 @@ const useCountryFiltering = (cb: (arg: EnhancedCountryInfo) => boolean) => {
 
 const isHumanFilter = (x: EnhancedCountryInfo) => x.is_human;
 export const useHumanCountries = () => useCountryFiltering(isHumanFilter);
-const isAiFilter = (x: EnhancedCountryInfo) => !x.is_human;
-export const useAiCountries = () => useCountryFiltering(isAiFilter);
 const isAliveAiFilter = (x: EnhancedCountryInfo) => !x.is_human && x.existed;
 export const useExistedAiCountries = () => useCountryFiltering(isAliveAiFilter);
-
-export const useIsDatePickerEnabled = () => {
-  const mode = useEu4MapMode();
-  return dateEnabledMapMode(mode);
-};
 
 export const dateEnabledMapMode = (mode: MapPayload["kind"]) => {
   return mode === "political" || mode === "religion" || mode === "battles";
