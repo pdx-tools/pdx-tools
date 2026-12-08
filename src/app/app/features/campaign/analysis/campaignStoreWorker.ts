@@ -1,6 +1,6 @@
 import { campaignDir, gameDir } from "./campaignStore";
 import type { KeptPoint, PersistReply, PersistRequest, RestoreReply } from "./campaignStore";
-import { MEMORY_LIMIT_ERROR, STALE_GENERATION_ERROR } from "./session";
+import { DATE_CONFLICT_ERROR, MEMORY_LIMIT_ERROR, SNAPSHOT_VERSION_ERROR } from "./session";
 import type { AnalysisStore, DescriptorOf, ResidentMemory } from "./session";
 
 const notFound = (error: unknown) =>
@@ -61,12 +61,21 @@ const filesOf = (id: string) => {
   return { snapshot: `${name}.gz`, record: `${name}.json` };
 };
 
+/** A point's record: the point, and the date by which a restore orders it. */
+type KeptRecord = KeptPoint & { dateSort: number };
+
 /** A point's record, or null when the file is not one, such as an index of an earlier layout. */
-function keptPoint(id: string, bytes: Uint8Array | null): KeptPoint | null {
+function keptRecord(id: string, bytes: Uint8Array | null): KeptRecord | null {
   try {
-    const point = JSON.parse(new TextDecoder().decode(bytes ?? undefined)) as Partial<KeptPoint>;
-    if (point.id !== id || typeof point.name !== "string" || point.watch === undefined) return null;
-    return point as KeptPoint;
+    const record = JSON.parse(new TextDecoder().decode(bytes ?? undefined)) as Partial<KeptRecord>;
+    if (
+      record.id !== id ||
+      typeof record.name !== "string" ||
+      record.watch === undefined ||
+      typeof record.dateSort !== "number"
+    )
+      return null;
+    return record as KeptRecord;
   } catch {
     return null;
   }
@@ -96,7 +105,13 @@ export function campaignStoreApi<S extends AnalysisStore>(opened: Promise<S>, ga
       const names: string[] = [];
       for await (const name of (dir as unknown as { keys(): AsyncIterable<string> }).keys())
         names.push(name);
-      for (const name of names.sort()) {
+      const unreadable = async (id: string) => {
+        const { snapshot, record } = filesOf(id);
+        await remove(dir, record);
+        await remove(dir, snapshot);
+      };
+      const records: KeptRecord[] = [];
+      for (const name of names) {
         const id = decodeURIComponent(name.replace(/\.(gz|json)$/, ""));
         const { snapshot, record } = filesOf(id);
         // A snapshot whose record was never written, or a file of an earlier layout, goes.
@@ -104,22 +119,38 @@ export function campaignStoreApi<S extends AnalysisStore>(opened: Promise<S>, ga
           if (name !== snapshot || !names.includes(record)) await remove(dir, name);
           continue;
         }
-        // The rest stay for a visit with more room.
-        if (reply.full) continue;
-        const point = keptPoint(id, await readFile(dir, record));
-        const data = point && (await readFile(dir, snapshot));
+        const kept = keptRecord(id, await readFile(dir, record));
+        if (kept) records.push(kept);
+        else await unreadable(id);
+      }
+      // The latest first: when the analysis bound stops the restore, the earliest wait on disk.
+      records.sort((a, b) => b.dateSort - a.dateSort);
+      for (const { dateSort: _, ...point } of records) {
+        if (reply.full) break;
+        const gz = await readFile(dir, filesOf(point.id).snapshot);
+        // A snapshot that is missing or cut short.
+        const data =
+          gz &&
+          (await gzip(gz, "decompress").catch((error: unknown) => {
+            if (error instanceof TypeError) return null;
+            throw error;
+          }));
+        if (!data) {
+          await unreadable(point.id);
+          continue;
+        }
         try {
-          if (!point || !data) throw Error("Not a kept point");
-          const bytes = new Uint8Array(await gzip(data, "decompress"));
-          const { descriptor } = store.append(generation, bytes, limitBytes);
+          const { descriptor } = store.append(generation, new Uint8Array(data), limitBytes);
           reply.points.push(point);
           reply.descriptors.push(descriptor as DescriptorOf<S>);
         } catch (error) {
           const name = error instanceof Error ? error.name : "";
-          if (name === STALE_GENERATION_ERROR) throw error;
           if (name === MEMORY_LIMIT_ERROR) reply.full = true;
-          // Such as a snapshot of another version.
-          else for (const file of [record, snapshot]) await remove(dir, file);
+          // Of another version, or of a date that another snapshot holds: it never appends.
+          else if (name === SNAPSHOT_VERSION_ERROR || name === DATE_CONFLICT_ERROR)
+            await unreadable(point.id);
+          // Anything else, such as a trap in the analysis, fails the restore and deletes nothing.
+          else throw error;
         }
       }
       return { ...reply, memory: store.memory() };
@@ -141,19 +172,20 @@ export function campaignStoreApi<S extends AnalysisStore>(opened: Promise<S>, ga
       const estimate = await navigator.storage.estimate();
       let room = (estimate.quota ?? 0) - (estimate.usage ?? 0);
       for (const point of points) {
-        let data;
+        let held;
         try {
-          data = store.snapshot(point.id).data;
+          held = store.snapshot(point.id);
         } catch {
           continue;
         }
-        const gz = new Uint8Array(await gzip(data, "compress"));
+        const gz = new Uint8Array(await gzip(held.data, "compress"));
         const { snapshot, record } = filesOf(point.id);
+        const kept: KeptRecord = { ...point, dateSort: held.descriptor.dateSort };
         try {
           if (gz.byteLength > room) throw new DOMException("No room", "QuotaExceededError");
           // The record last: it names a point whose snapshot is whole.
           await writeFile(dir, snapshot, gz);
-          await writeFile(dir, record, new TextEncoder().encode(JSON.stringify(point)));
+          await writeFile(dir, record, new TextEncoder().encode(JSON.stringify(kept)));
         } catch (error) {
           if (!(error instanceof DOMException && error.name === "QuotaExceededError")) throw error;
           await remove(dir, snapshot);

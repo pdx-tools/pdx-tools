@@ -19,8 +19,10 @@ export type CampaignStoreStatus = {
   generation: number;
   state:
     | "ready"
-    /** New points do not fit: the analysis bound or the browser's quota. */
+    /** New points do not fit in the browser's quota. */
     | "full"
+    /** The analysis bound stopped the restore: the earliest kept points wait on disk. */
+    | "partial"
     /** This browser gives no private files to the site. */
     | "unavailable";
 };

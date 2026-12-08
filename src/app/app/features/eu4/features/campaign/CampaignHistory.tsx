@@ -1250,8 +1250,8 @@ function Foot({
 }
 
 /**
- * The kept figures, only when they fail: full, or a browser that keeps
- * nothing. While watching, the watch line says full.
+ * The kept figures, only when they fail: full, not all loaded, or a browser
+ * that keeps nothing. While watching, the watch line says full.
  */
 function StoreTrouble({ campaignId }: { campaignId: string | null }) {
   const state = useEu4History((x) => (x.stored?.campaignId === campaignId ? x.stored.state : null));
@@ -1260,6 +1260,8 @@ function StoreTrouble({ campaignId }: { campaignId: string | null }) {
   if (state === "unavailable")
     return <span className={amber}>This browser doesn&apos;t keep figures between visits</span>;
   if (state === "full" && !watching) return <span className={amber}>{STORAGE_FULL}</span>;
+  if (state === "partial")
+    return <span className={amber}>Analysis is full: the earliest kept saves didn&apos;t load</span>;
   return null;
 }
 

@@ -113,7 +113,9 @@ export function useCampaignStore<S extends AnalysisStore>({
           if (cancelled || !ready() || !next) return;
           const reply = await analysis.persist(campaignId, next);
           for (const id of next.removed) removed.delete(id);
-          setStatus(history, campaignId, reply.full ? "full" : "ready");
+          // A restore cut short stays said until a write does not fit.
+          const partial = history.getState().stored?.state === "partial";
+          setStatus(history, campaignId, reply.full ? "full" : partial ? "partial" : "ready");
           history.setState((state) => {
             const points = { ...state.points };
             for (const id of reply.kept) {
@@ -198,7 +200,11 @@ export function useCampaignStore<S extends AnalysisStore>({
         ...(reply.descriptors.length && {
           analysisEnabledCampaigns: [...new Set([...state.analysisEnabledCampaigns, campaignId])],
         }),
-        stored: { campaignId, generation: result.generation, state: reply.full ? "full" : "ready" },
+        stored: {
+          campaignId,
+          generation: result.generation,
+          state: reply.full ? "partial" : "ready",
+        },
       }));
       await write();
     };
