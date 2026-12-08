@@ -59,6 +59,8 @@ export function Eu4CampaignProvider({
     (): CampaignAdapter => ({
       completion: "after-navigation",
       captureCarry: async () => ({ game: "eu4", payload: await captureEu4Carry(store) }),
+      // Each host and player of a multiplayer campaign writes another metadata campaign id.
+      laterUnknownFilesJoin: true,
     }),
     [store],
   );
