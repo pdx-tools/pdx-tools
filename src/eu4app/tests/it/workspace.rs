@@ -3,7 +3,6 @@ use eu4app::ProvinceGroup;
 use eu4app::Reparse;
 use eu4game::shared::Eu4Parser;
 use eu4save::{Eu4Date, ProvinceId};
-use std::io::Write;
 
 #[test]
 fn reparse_keeps_the_save_of_its_campaign() {
@@ -32,23 +31,7 @@ fn reparse_keeps_the_save_of_its_campaign() {
 /// sheet's provinces read as "2 of 4".
 #[test]
 fn province_places_count_the_land_provinces_of_each_area_and_region() {
-    // The build embeds the tokens and the game data that these files give.
-    let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
-    let game_data = std::fs::read_dir(assets.join("game/eu4"))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .any(|entry| entry.path().join("data-raw.bin").exists());
-    if !game_data || !assets.join("tokens/eu4-raw.bin").exists() {
-        assert!(
-            std::env::var("PDX_REQUIRE_TEST_ASSETS").as_deref() != Ok("1"),
-            "PDX_REQUIRE_TEST_ASSETS=1, but the test needs the private EU4 tokens and game data"
-        );
-        // The test harness captures eprintln! from passing tests.
-        let _ = writeln!(
-            std::io::stderr(),
-            "skipped: needs the private EU4 tokens and game data"
-        );
+    if crate::skip_without_assets() {
         return;
     }
     let ws = workspace("ita2.eu4");
