@@ -1,5 +1,6 @@
 use crate::workspace;
-use eu4save::CountryTag;
+use eu4app::CountryHistoryEventKind;
+use eu4save::{CountryTag, ProvinceId};
 
 #[test]
 fn ruler_averages() {
@@ -40,4 +41,38 @@ fn ruler_averages() {
             ),
         ]
     );
+}
+
+#[test]
+fn cultures_religions_and_states_have_their_game_names() {
+    let ws = workspace("Lippe.eu4");
+    let castile = ws.query().save_country(&CountryTag::new(*b"CAS")).unwrap();
+
+    let states = ws.country_states(castile);
+    let basque = states.iter().find(|x| x.state.id == "basque_country");
+    assert_eq!(basque.unwrap().state.name, "Vasconia");
+
+    let cultures = ws.country_cultures(castile.tag);
+    let castilian = cultures.iter().find(|x| x.id == "castillian");
+    assert_eq!(castilian.unwrap().name, "Castilian");
+
+    let details = ws.country_details(castile);
+    assert_eq!(details.primary_culture, "Castilian");
+    assert_eq!(details.ruler.religion, "Catholic");
+
+    let toledo = ws.province_details(ProvinceId::new(217)).unwrap();
+    assert_eq!(toledo.culture.as_deref(), Some("Castilian"));
+
+    let history = ws.country_history(castile).unwrap();
+    let religions: Vec<_> = history
+        .data
+        .iter()
+        .flat_map(|year| &year.events)
+        .filter_map(|x| match &x.event {
+            CountryHistoryEventKind::Monarch(m) => m.religion.as_ref(),
+            _ => None,
+        })
+        .map(|x| (x.id.as_str(), x.name.as_str()))
+        .collect();
+    assert!(religions.contains(&("catholic", "Catholic")));
 }

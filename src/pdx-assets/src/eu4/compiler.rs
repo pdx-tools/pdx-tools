@@ -1427,6 +1427,19 @@ fn generate_output_files(out_game_dir: &Path, game_data: &GameData) -> anyhow::R
     let terrain = buffer.create_vector(&terrains);
 
     // LOCALIZATION
+    // Keep culture names, and area names that lack the _area suffix, like
+    // basque_country.
+    let keys: HashSet<&str> = game_data
+        .areas
+        .iter()
+        .map(|(area, _)| area.as_str())
+        .chain(
+            game_data
+                .culture_groups
+                .iter()
+                .flat_map(|(_, cultures)| cultures.iter().map(String::as_str)),
+        )
+        .collect();
     let mut localization_vec: Vec<_> = game_data
         .localization
         .iter()
@@ -1435,6 +1448,7 @@ fn generate_output_files(out_game_dir: &Path, game_data: &GameData) -> anyhow::R
                 || k.ends_with("_area")
                 || k.ends_with("_superregion")
                 || k.ends_with("_region")
+                || keys.contains(k.as_str())
         })
         .collect();
     localization_vec.sort_unstable();

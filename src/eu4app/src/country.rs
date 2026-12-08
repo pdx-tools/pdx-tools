@@ -48,7 +48,9 @@ impl Eu4Workspace<'_> {
                     .unwrap_or_else(|| String::from("unknown")),
                 religion: x
                     .religion
-                    .clone()
+                    .as_ref()
+                    .map(|x| self.game.religion(x).map_or(x.as_str(), |r| r.name))
+                    .map(String::from)
                     .unwrap_or_else(|| String::from("unknown")),
                 personalities: x
                     .personalities
@@ -98,7 +100,9 @@ impl Eu4Workspace<'_> {
 
         let primary_culture = country
             .primary_culture
-            .clone()
+            .as_ref()
+            .map(|x| self.game.localize(x).unwrap_or(x))
+            .map(String::from)
             .unwrap_or_else(|| String::from("noculture"));
 
         let active_wars = self
@@ -1674,8 +1678,8 @@ impl Eu4Workspace<'_> {
                     id: id.clone(),
                     name: self
                         .game
-                        .localize(id)
-                        .map(String::from)
+                        .religion(id)
+                        .map(|r| String::from(r.name))
                         .unwrap_or_else(|| id.clone()),
                 }),
                 personalities: m
@@ -1732,8 +1736,8 @@ impl Eu4Workspace<'_> {
             CountryEvent::Religion(religion_id) => {
                 let name = self
                     .game
-                    .localize(religion_id.as_str())
-                    .map(String::from)
+                    .religion(religion_id)
+                    .map(|r| String::from(r.name))
                     .unwrap_or_else(|| religion_id.clone());
                 Some(CountryHistoryEvent {
                     date,
