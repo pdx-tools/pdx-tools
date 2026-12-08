@@ -2,7 +2,8 @@ use crate::models::{
     CountriesCasualties, CountriesExpenses, CountriesIncome, CountryCultures, CountryInfoList,
     CountryLeaders, CountryStateDetailsList, CountryTags, Estates, GreatPowers, IdeaGroups,
     LocalizedTags, OptionalCountryTag, OwnedDevelopmentStatesList, PlayerHistories, Players,
-    ProvinceList, RunningMonarchs, SingleCountryWarCasualtiesList, StringList, Wars,
+    ProvinceList, ProvincePlaces, RunningMonarchs, SingleCountryWarCasualtiesList, StringList,
+    Wars,
 };
 use eu4app::{
     AchievementsScore, CountryAdvisors, CountryDetails, CountryHistory, CountryInstitution,
@@ -243,6 +244,11 @@ impl SaveFile {
         payload: Ts<TagFilter>,
     ) -> Result<Ts<RootTree>, JsError> {
         into_ts(self.ws.geographical_development(&payload.to_rust()?))
+    }
+
+    pub fn province_places(&self, ids: Vec<i32>) -> Result<Ts<ProvincePlaces>, JsError> {
+        let ids: Vec<_> = ids.into_iter().map(ProvinceId::new).collect();
+        into_ts(self.ws.province_places(&ids).into())
     }
 
     pub fn get_province_details(

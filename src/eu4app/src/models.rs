@@ -91,6 +91,30 @@ pub struct ProvinceItem {
     pub in_hre: bool,
 }
 
+/// Where a province lies: its name in the save, its area and region, and
+/// its center and color index on the map.
+#[derive(Serialize, Debug)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub struct ProvincePlace {
+    pub id: ProvinceId,
+    pub name: String,
+    pub area: Option<ProvinceGroup>,
+    pub region: Option<ProvinceGroup>,
+    pub center: [u16; 2],
+    pub color_index: u16,
+}
+
+/// An area or region of the game data, and how many land provinces it has.
+#[derive(Serialize, Debug, Clone)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub struct ProvinceGroup {
+    pub key: String,
+    pub name: String,
+    pub provinces: usize,
+}
+
 #[derive(Serialize, Debug, Clone)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase")]

@@ -363,6 +363,11 @@ export function eu4GetProvinceDeteails(id: number) {
   return wasm.save.get_province_details(id);
 }
 
+/** Each province's name, area and region, and where the map draws it. */
+export function eu4ProvincePlaces(ids: number[]) {
+  return wasm.save.province_places(new Int32Array(ids));
+}
+
 export function eu4GetMapTooltip(
   province: number,
   payload: MapPayload["kind"],
