@@ -8,7 +8,7 @@ use tsify::Tsify;
 
 use eu4app::{
     CountryCasualties, CountryCulture, CountryDevEffiency, CountryInfo, CountryLeader,
-    CountryManaExpenditure, CountryStateDetails, Estate, GreatPower, IdeaGroup,
+    CountryManaExpenditure, CountryStateDetails, CountryWar, Estate, GreatPower, IdeaGroup,
     LocalizedCountryExpense, LocalizedCountryIncome, LocalizedTag, OwnedDevelopmentStates,
     PlayerHistory, ProvinceItem, ProvincePlace, RunningMonarch, SingleCountryWarCasualties, War,
 };
@@ -48,6 +48,7 @@ wasm_wrapper!(
     Vec<SingleCountryWarCasualties>
 );
 wasm_wrapper!(Wars, Vec<War>);
+wasm_wrapper!(CountryWars, Vec<CountryWar>);
 wasm_wrapper!(PlayerHistories, Vec<PlayerHistory>);
 wasm_wrapper!(IdeaGroups, Vec<IdeaGroup>);
 wasm_wrapper!(OptionalCountryTag, Option<CountryTag>);

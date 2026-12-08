@@ -383,6 +383,20 @@ pub struct CountryArmedForces {
     pub naval_morale: Option<f32>,
 }
 
+/// A war of one country, with the country's own join and exit.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub struct CountryWar {
+    pub name: String,
+    pub joined: Eu4Date,
+    /// None while the country is still at war in the save.
+    pub exited: Option<Eu4Date>,
+    pub defender: bool,
+    /// The men it lost in the war's land battles and to attrition.
+    pub men_lost: u32,
+}
+
 #[derive(Serialize, Clone, Debug)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 pub struct SingleCountryWarCasualties {

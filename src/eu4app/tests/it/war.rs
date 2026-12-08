@@ -54,3 +54,42 @@ fn participation_shares_per_side() {
     let edited = Eu4Workspace::embedded(save, out.encoding);
     assert!(shares(edited.war(&name).unwrap()).iter().all(|x| *x == 0.0));
 }
+
+/// A country's wars are the World › Wars table's, also those it fought
+/// under its former tag: Milan's, before it formed Italy.
+#[test]
+fn a_countrys_wars_follow_it_through_its_tags() {
+    if crate::skip_without_assets() {
+        return;
+    }
+    let ws = crate::workspace("ita2_later13.eu4");
+    let italy = "ITA".parse().unwrap();
+    let wars = ws.country_wars(italy);
+    let filter = TagFilter {
+        players: TagsState::None,
+        ai: AiTagsState::None,
+        include: vec![italy],
+        exclude: Vec::new(),
+        include_subjects: false,
+    };
+    let mut names: Vec<_> = wars.iter().map(|war| war.name.as_str()).collect();
+    let mut table: Vec<_> = ws.wars(&filter).into_iter().map(|war| war.name).collect();
+    names.sort_unstable();
+    table.sort_unstable();
+    assert_eq!(names, table);
+    assert!(names.contains(&"Milanese Conquest of Genoa"));
+    for war in &wars {
+        assert!(
+            war.exited.is_some_and(|exit| exit >= war.joined),
+            "{}",
+            war.name
+        );
+    }
+    // Augsburg declared the one war Milan defended.
+    let defended: Vec<_> = wars
+        .iter()
+        .filter(|war| war.defender)
+        .map(|war| &war.name)
+        .collect();
+    assert_eq!(defended, ["Augsburgian-Milanese Punitive War"]);
+}
