@@ -618,7 +618,6 @@ impl Game for Eu4Analysis {
     const GAME: &'static str = "eu4";
     /// 2: the rivals table and the connected countries are gone.
     const PAYLOAD_VERSION: u8 = 2;
-    const BRANCHES: bool = true;
     type Detail = Eu4Detail;
     type Payload = Eu4Payload;
     type Shared = Eu4Shared;
@@ -1931,64 +1930,10 @@ mod tests {
             [("BYZ".into(), vec![None, None])]
         );
 
-        // Two branches of one campaign: in one ULM forms BYZ in 1550, in the
-        // other the first BYZ lives on. The other branch's later save lacks
-        // the switch, so neither its BYZ nor its ULM gets a row's value.
-        let forked = vec![
-            saved("a", 1500, &[p("BYZ", 10.0), q("ULM", 3.0)], vec![]),
-            saved(
-                "b",
-                1560,
-                &[p("BYZ", 20.0)],
-                vec![switch("ULM", "BYZ", 1550)],
-            ),
-            saved("c", 1580, &[p("BYZ", 12.0), q("ULM", 4.0)], vec![]),
-        ];
-        assert_eq!(
-            run(forked, &["BYZ", "ULM"]),
-            [
-                ("BYZ".into(), vec![cell("BYZ", 10.0), None, None]),
-                (
-                    "ULM>BYZ".into(),
-                    vec![cell("ULM", 3.0), cell("BYZ", 20.0), None]
-                ),
-            ]
-        );
-
-        // Two branches where each holds a switch of the other's tags: in one
-        // the first BYZ forms ROM in 1600, in the other ULM forms BYZ in 1550.
-        // Together they show BYZ taken by ULM and left by the first BYZ: two
-        // countries held it in turn, so that holding has no values and joins
-        // nothing. Rome is its own row, never put after Ulm.
-        let crossed = vec![
-            saved("a", 1500, &[p("BYZ", 10.0), q("ULM", 3.0)], vec![]),
-            saved(
-                "b",
-                1560,
-                &[p("BYZ", 20.0)],
-                vec![switch("ULM", "BYZ", 1550)],
-            ),
-            saved(
-                "c",
-                1650,
-                &[p("ROM", 30.0)],
-                vec![switch("BYZ", "ROM", 1600)],
-            ),
-        ];
-        assert_eq!(
-            run(crossed, &["BYZ", "ULM", "ROM"]),
-            [
-                ("BYZ".into(), vec![cell("BYZ", 10.0), None, None]),
-                ("BYZ".into(), vec![None, None, None]),
-                ("ROM".into(), vec![None, None, cell("ROM", 30.0)]),
-                ("ULM".into(), vec![cell("ULM", 3.0), None, None]),
-            ]
-        );
-
         // A colonial nation forms BYZ after the first BYZ is gone. The
         // switch is not followed, but the two holders of BYZ stay apart.
-        // A later save of the same branch keeps the value, even when it no
-        // longer records a switch of the first BYZ.
+        // A later save keeps the value, even when it no longer records a
+        // switch of the first BYZ.
         let colonial = vec![
             saved(
                 "a",
@@ -2019,20 +1964,6 @@ mod tests {
                 ("GRE>BYZ".into(), vec![cell("BYZ", 10.0), None, None]),
             ]
         );
-    }
-
-    #[test]
-    fn saves_of_one_date_on_two_branches_are_kept() {
-        let mut store = store();
-        let branch = observation("d", (1500, 1, 1), &[(1, 14.0, Some("ENG"))]);
-        store.append(branch, usize::MAX).unwrap();
-        let ids: Vec<_> = store
-            .snapshots()
-            .iter()
-            .map(|x| x.descriptor().id())
-            .collect();
-        let id = |hash| campaign_analysis::snapshot_id("eu4", hash);
-        assert_eq!(ids, [id("a"), id("b"), id("d"), id("c")]);
     }
 
     #[test]
