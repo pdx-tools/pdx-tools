@@ -62,24 +62,21 @@ it.skipIf(!ready)(
     expect(Object.getPrototypeOf(stored.descriptor)).toBe(Object.prototype);
     expect(stored.data).toBeInstanceOf(Uint8Array);
 
-    const run = (query: Eu4Query) => {
-      const reply = store.query({ generation: 1, campaignId, query });
-      if (reply.outcome.status !== "ok") throw Error(reply.outcome.status);
-      const { answer } = reply.outcome;
-      if (answer.kind !== "worldDevelopment") throw Error(answer.kind);
-      expect(answer.kind).toBe(query.kind);
-      const dates = new Map(parsed.map(({ descriptor }) => [descriptor.id, descriptor.date]));
-      return answer.value.map((value, i) => [dates.get(reply.snapshotIds[i]), value]);
-    };
+    const queries: Eu4Query[] = [{ kind: "worldDevelopment" }];
+    const reply = store.query({ generation: 1, campaignId, queries });
+    if (reply.outcome.status !== "ok") throw Error(reply.outcome.status);
+    const [answer] = reply.outcome.answers;
+    if (answer.kind !== "worldDevelopment") throw Error(answer.kind);
+    const dates = new Map(parsed.map(({ descriptor }) => [descriptor.id, descriptor.date]));
     // These totals come from the save viewer's province list.
-    expect(run({ kind: "worldDevelopment" })).toEqual([
+    expect(answer.value.map((value, i) => [dates.get(reply.snapshotIds[i]), value])).toEqual([
       ["1528-07-01", 19311],
       ["1528-08-01", 19316],
       ["1547-03-05", 19888],
     ]);
-    expect(
-      store.query({ generation: 0, campaignId, query: { kind: "worldDevelopment" } }).outcome,
-    ).toEqual({ status: "stale" });
+    expect(store.query({ generation: 0, campaignId, queries }).outcome).toEqual({
+      status: "stale",
+    });
     store.free();
   },
 );

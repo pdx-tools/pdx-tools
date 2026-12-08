@@ -39,13 +39,15 @@ export type StoreQueryRequest<T extends StoreTypes> = {
   generation: number;
   campaignId: string;
   selection?: Selection;
-  query: T["query"];
+  /** Every query reads the same snapshots, so the answers align. */
+  queries: T["query"][];
 };
 
 export type StoreQueryReply<T extends StoreTypes> = {
   generation: number;
   snapshotIds: string[];
-  outcome: { status: "ok"; answer: T["answer"] } | { status: "stale" };
+  /** One answer for each query, in the order of the queries. */
+  outcome: { status: "ok"; answers: T["answer"][] } | { status: "stale" };
 };
 
 export type StoreAppendReply<T extends StoreTypes> = {
@@ -71,8 +73,10 @@ export type TypesOf<S> = S extends {
     data: infer B extends Uint8Array<ArrayBuffer>,
     limitBytes: number,
   ): { descriptor: infer D extends SnapshotDescriptor };
-  query(request: { query: infer Q extends { kind: string } }): {
-    outcome: { status: "ok"; answer: infer A extends { kind: string; value: unknown } } | object;
+  query(request: { queries: (infer Q extends { kind: string })[] }): {
+    outcome:
+      | { status: "ok"; answers: (infer A extends { kind: string; value: unknown })[] }
+      | object;
   };
 }
   ? { descriptor: D; data: B; query: Q; answer: A }
@@ -85,13 +89,17 @@ export type QueryOf<S> = TypesOf<S>["query"];
 /** The answer of a query kind. */
 export type AnswerValue<T extends StoreTypes, K> = Extract<T["answer"], { kind: K }>["value"];
 
-/** True when an answer has the kind of its query. Rust always gives that kind. */
-export function isAnswerOf<A extends { kind: string }, K extends string>(
-  answer: A,
-  kind: K,
-): answer is Extract<A, { kind: K }> {
-  return answer.kind === kind;
-}
+/** Named queries that read the same snapshots. A null query is not asked. */
+export type Batch<T extends StoreTypes> = Readonly<Record<string, T["query"] | null>>;
+
+/** The answer of each named query of a batch, or null for a null query. */
+export type Answers<T extends StoreTypes, B> = {
+  [K in keyof B]: B[K] extends infer Q
+    ? Q extends { kind: infer N }
+      ? AnswerValue<T, N>
+      : null
+    : never;
+};
 
 /** The worker methods of a store, as the main thread calls them. */
 export type StoreApi<T extends StoreTypes> = Async<AnalysisStore<T>>;

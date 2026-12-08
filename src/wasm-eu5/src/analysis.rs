@@ -51,7 +51,7 @@ mod tests {
             "1.5",
         ] {
             let request = js_sys::JSON::parse(&format!(
-                r#"{{"generation":0,"campaignId":"none","query":{{"kind":"marketSeries","good":"wheat","centers":[{id}],"metric":"price"}}}}"#
+                r#"{{"generation":0,"campaignId":"none","queries":[{{"kind":"marketSeries","good":"wheat","centers":[{id}],"metric":"price"}}]}}"#
             )).unwrap();
             let result = store.query(Ts::new_unchecked(request));
             if let Ok(number) = id.parse::<u32>() {
