@@ -844,6 +844,9 @@ campaign_analysis::queries! {
         /// The rivals of the lineages that hold the tags on each date, by the
         /// tags the rivals held then.
         Rivals { tags: Vec<CountryTag> } => Vec<LineageRivals> = lineage_rivals,
+        /// The provinces that the lineages of the tags owned in some
+        /// snapshot, each as the runs of its owner and development.
+        ProvinceRuns { tags: Vec<CountryTag> } => Vec<LineageProvinces> = province_runs,
     }
 }
 
@@ -1106,6 +1109,98 @@ pub fn mana_uses(
     .collect()
 }
 
+/// Consecutive snapshots in which a province keeps its owner, whether the
+/// lineage held it, and its development. A run starts where one changes.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+pub struct ProvinceRun {
+    /// The index of the run's first snapshot in the reply.
+    pub from: usize,
+    /// None for an unowned province, or one that the snapshot lacks.
+    pub owner: Option<CountryTag>,
+    /// The owner is the tag that the lineage held in the snapshot.
+    pub held: bool,
+    /// None where the snapshot lacks the province.
+    pub development: Option<f64>,
+}
+
+/// A province that a lineage owned in some snapshot, with its runs over
+/// every snapshot of the reply.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+pub struct HeldProvince {
+    pub id: ProvinceId,
+    pub runs: Vec<ProvinceRun>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+pub struct LineageProvinces {
+    pub lineage: Lineage,
+    /// By province ID.
+    pub provinces: Vec<HeldProvince>,
+}
+
+/// The provinces of the lineages of the tags as runs, which are a change
+/// point apiece rather than a province for each snapshot: a campaign's
+/// provinces seldom change owner or development between saves.
+pub fn province_runs(view: &View<'_, Eu4Analysis>, tags: Vec<CountryTag>) -> Vec<LineageProvinces> {
+    let snapshots = view.snapshots();
+    follow(view, tags, |_, _, _| Some(()))
+        .into_iter()
+        .map(|x| {
+            let held: Vec<_> = x.values.iter().map(|cell| cell.map(|x| x.0)).collect();
+            let mut ids = BTreeSet::new();
+            for (snapshot, tag) in snapshots.iter().zip(&held) {
+                let payload = snapshot.payload();
+                let Some(row) = tag.and_then(|tag| payload.country_offset(&tag)) else {
+                    continue;
+                };
+                let provinces = &payload.provinces;
+                ids.extend(
+                    provinces
+                        .keys()
+                        .iter()
+                        .zip(&provinces.columns().owner)
+                        .filter(|(_, owner)| owner.get() == Some(row))
+                        .map(|(id, _)| *id),
+                );
+            }
+            let provinces = ids
+                .into_iter()
+                .map(|id| {
+                    let mut runs: Vec<ProvinceRun> = Vec::new();
+                    for (from, (snapshot, tag)) in snapshots.iter().zip(&held).enumerate() {
+                        let payload = snapshot.payload();
+                        let columns = payload.provinces.columns();
+                        let row = payload.provinces.keys().binary_search(&id).ok();
+                        let owner = row
+                            .and_then(|row| columns.owner[row].get())
+                            .map(|owner| payload.countries.keys()[owner]);
+                        let development = row.map(|row| f64::from(columns.development[row]));
+                        let held = owner.is_some() && owner == *tag;
+                        if runs.last().is_none_or(|run| {
+                            (run.owner, run.held, run.development) != (owner, held, development)
+                        }) {
+                            runs.push(ProvinceRun {
+                                from,
+                                owner,
+                                held,
+                                development,
+                            });
+                        }
+                    }
+                    HeldProvince { id, runs }
+                })
+                .collect();
+            LineageProvinces {
+                lineage: x.lineage,
+                provinces,
+            }
+        })
+        .collect()
+}
+
 /// The countries of a campaign chart. The country series follows each one
 /// through its tag switches.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -1312,6 +1407,33 @@ mod tests {
         Some((tag.to_owned(), value))
     }
 
+    /// A country's switch, the first one of its history.
+    fn switch(from: &str, to: &str, year: i32) -> TagSwitch {
+        TagSwitch {
+            from: tag(from),
+            to: tag(to),
+            date: GameDate::from_date_sort(year * 10000 + 101),
+            country: tag(from),
+            country_since: GameDate::from_date_sort(year * 10000 + 101),
+            order: 0,
+            copy: 0,
+            joins: true,
+        }
+    }
+
+    /// A snapshot on New Year's Day that carries the switches its save records.
+    fn saved(
+        hash: &str,
+        year: i16,
+        provinces: &[Spec],
+        switches: Vec<TagSwitch>,
+    ) -> Observation<Eu4Analysis> {
+        let observation = observation(hash, (year, 1, 1), provinces);
+        let mut payload = observation.payload().clone();
+        payload.switches = switches;
+        Observation::new(observation.descriptor.clone(), Eu4Detail {}, payload).unwrap()
+    }
+
     #[test]
     fn sums_the_owned_provinces_in_date_order() {
         assert_eq!(
@@ -1472,6 +1594,152 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_province_run_starts_where_its_owner_or_development_changes() {
+        let mut store = Store::new();
+        let eng = Some("ENG");
+        let fra = Some("FRA");
+        for (hash, date, provinces) in [
+            (
+                "a",
+                (1444, 11, 11),
+                &[(1, 10.0, eng), (2, 5.0, fra), (3, 4.0, fra), (4, 3.0, eng)][..],
+            ),
+            (
+                "b",
+                (1500, 1, 1),
+                &[(1, 10.0, eng), (2, 5.0, eng), (3, 4.0, fra), (4, 3.0, eng)],
+            ),
+            // Province 4 is not in this save.
+            (
+                "c",
+                (1600, 1, 1),
+                &[(1, 10.0, eng), (2, 7.0, eng), (3, 4.0, None)],
+            ),
+        ] {
+            store
+                .append(observation(hash, date, provinces), usize::MAX)
+                .unwrap();
+        }
+        let Eu4Answer::ProvinceRuns(lineages) = answer(
+            &store,
+            Eu4Query::ProvinceRuns {
+                tags: vec![tag("ENG")],
+            },
+        ) else {
+            panic!("province runs");
+        };
+        let run = |from, owner: &str, development| ProvinceRun {
+            from,
+            owner: Some(tag(owner)),
+            held: owner == "ENG",
+            development: Some(development),
+        };
+        let provinces: Vec<_> = lineages[0]
+            .provinces
+            .iter()
+            .map(|x| (x.id, x.runs.clone()))
+            .collect();
+        // FRA's province 3, which ENG never owned, is not listed.
+        assert_eq!(
+            provinces,
+            [
+                (ProvinceId::new(1), vec![run(0, "ENG", 10.0)]),
+                (
+                    ProvinceId::new(2),
+                    vec![run(0, "FRA", 5.0), run(1, "ENG", 5.0), run(2, "ENG", 7.0)]
+                ),
+                (
+                    ProvinceId::new(4),
+                    vec![
+                        run(0, "ENG", 3.0),
+                        ProvinceRun {
+                            from: 2,
+                            owner: None,
+                            held: false,
+                            development: None
+                        }
+                    ]
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_province_run_follows_its_country_through_a_tag_switch() {
+        // Alodia forms Nubia in 1451 and takes province 2 from the Mamluks. A
+        // released Alodia, another country, has province 3 after the switch.
+        let mut store = Store::new();
+        for snapshot in [
+            saved(
+                "a",
+                1445,
+                &[
+                    (1, 10.0, Some("ALO")),
+                    (2, 20.0, Some("MAM")),
+                    (3, 5.0, Some("ALO")),
+                ],
+                vec![],
+            ),
+            saved(
+                "b",
+                1460,
+                &[
+                    (1, 12.0, Some("NBI")),
+                    (2, 20.0, Some("NBI")),
+                    (3, 5.0, Some("ALO")),
+                ],
+                vec![switch("ALO", "NBI", 1451)],
+            ),
+        ] {
+            store.append(snapshot, usize::MAX).unwrap();
+        }
+        let Eu4Answer::ProvinceRuns(lineages) = answer(
+            &store,
+            Eu4Query::ProvinceRuns {
+                tags: vec![tag("NBI")],
+            },
+        ) else {
+            panic!("province runs");
+        };
+        let nubia = lineages
+            .iter()
+            .find(|x| {
+                x.lineage
+                    .tags()
+                    .iter()
+                    .map(|x| x.tag)
+                    .eq([tag("ALO"), tag("NBI")])
+            })
+            .expect("Alodia's lineage");
+        let run = |from, owner: &str, held, development| ProvinceRun {
+            from,
+            owner: Some(tag(owner)),
+            held,
+            development: Some(development),
+        };
+        let provinces: Vec<_> = nubia
+            .provinces
+            .iter()
+            .map(|x| (x.id.as_u16(), x.runs.clone()))
+            .collect();
+        assert_eq!(
+            provinces,
+            [
+                (
+                    1,
+                    vec![run(0, "ALO", true, 10.0), run(1, "NBI", true, 12.0)]
+                ),
+                (
+                    2,
+                    vec![run(0, "MAM", false, 20.0), run(1, "NBI", true, 20.0)]
+                ),
+                // Only whether it is held changes.
+                (3, vec![run(0, "ALO", true, 5.0), run(1, "ALO", false, 5.0)]),
+            ]
+        );
+    }
+
     fn splice(payload: &Eu4Payload) -> Vec<u8> {
         let original = &saves()[0];
         let mut baseline = Encoder::new();
@@ -1574,30 +1842,12 @@ mod tests {
 
     #[test]
     fn a_series_follows_each_country_through_its_tags() {
-        // A country's switch, the first one of its history.
-        let switch = |from: &str, to: &str, year: i32| TagSwitch {
-            from: tag(from),
-            to: tag(to),
-            date: GameDate::from_date_sort(year * 10000 + 101),
-            country: tag(from),
-            country_since: GameDate::from_date_sort(year * 10000 + 101),
-            order: 0,
-            copy: 0,
-            joins: true,
-        };
         // A later switch of the country whose first switch is `first`.
         let then = |first: TagSwitch, order: u16, from: &str, to: &str, year: i32| TagSwitch {
             country: first.country,
             country_since: first.country_since,
             order,
             ..switch(from, to, year)
-        };
-        // Each snapshot carries the switches that its save records.
-        let saved = |hash, year, provinces: &[Spec], switches: Vec<TagSwitch>| {
-            let observation = observation(hash, (year, 1, 1), provinces);
-            let mut payload = observation.payload().clone();
-            payload.switches = switches;
-            Observation::new(observation.descriptor.clone(), Eu4Detail {}, payload).unwrap()
         };
         let run = |snapshots: Vec<Observation<Eu4Analysis>>, tags: &[&str]| {
             let mut store = Store::new();

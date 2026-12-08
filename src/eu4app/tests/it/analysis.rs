@@ -7,6 +7,7 @@ use eu4game::shared::Eu4Parser;
 use eu4save::query::Query as SaveQuery;
 use eu4save::{CountryTag, ProvinceId};
 use std::collections::{BTreeSet, HashSet};
+use std::io::Write;
 
 const SAVES: [(&str, &str, f64, f64, f64); 3] = [
     ("ita2.eu4", "1528-07-01", 19311.0, 196.0, 383.0),
@@ -334,4 +335,104 @@ fn leaders(named: &eu4save::query::CountryManaSpend, artillery: bool) -> i32 {
         } else {
             0
         }
+}
+
+/// The runs of a lineage's provinces give each one's owner and development
+/// in every save. Milan formed Italy before these saves.
+#[test]
+fn province_runs_agree_with_the_parsed_saves() {
+    use jomini::binary::TokenResolver;
+    if pdx_tokens::Eu4FlatTokens::new().resolver().is_empty() {
+        assert!(
+            std::env::var("PDX_REQUIRE_TEST_ASSETS").as_deref() != Ok("1"),
+            "PDX_REQUIRE_TEST_ASSETS=1, but the test needs the private EU4 tokens"
+        );
+        // The test harness captures eprintln! from passing tests.
+        let _ = writeln!(std::io::stderr(), "skipped: needs the private EU4 tokens");
+        return;
+    }
+    let italy = CountryTag::new(*b"ITA");
+    let saves: Vec<_> = SAVES.iter().map(|save| parse(save.0)).collect();
+    let mut session = Session::<Eu4Analysis>::new();
+    let mut campaign = String::new();
+    for (save, name) in saves.iter().zip(SAVES.map(|save| save.0)) {
+        let observed = analysis::extract(save, String::from(name)).unwrap();
+        campaign = observed.descriptor.campaign_id.clone();
+        session.append(0, &observed.encode(), usize::MAX).unwrap();
+    }
+    let view = View::select(session.store(), &campaign, &Selection::All);
+    let Eu4Answer::ProvinceRuns(lineages) =
+        (Eu4Query::ProvinceRuns { tags: vec![italy] }).answer(&view)
+    else {
+        panic!("province runs");
+    };
+    let [lineage] = lineages.as_slice() else {
+        panic!("one lineage: {lineages:?}");
+    };
+
+    let owned: BTreeSet<_> = saves
+        .iter()
+        .flat_map(|save| &save.save().game.provinces)
+        .filter(|(_, province)| province.owner == Some(italy))
+        .map(|(id, _)| *id)
+        .collect();
+    let listed: BTreeSet<_> = lineage.provinces.iter().map(|x| x.id).collect();
+    assert_eq!(listed, owned);
+    for province in &lineage.provinces {
+        for pair in province.runs.windows(2) {
+            assert_ne!(
+                (pair[0].owner, pair[0].development),
+                (pair[1].owner, pair[1].development),
+                "{:?}",
+                province.id
+            );
+        }
+        for (i, save) in saves.iter().enumerate() {
+            let run = province.runs.iter().rfind(|run| run.from <= i).unwrap();
+            let saved = &save.save().game.provinces[&province.id];
+            assert_eq!(run.owner, saved.owner, "{:?} {i}", province.id);
+            assert_eq!(
+                run.held,
+                saved.owner == Some(italy),
+                "{:?} {i}",
+                province.id
+            );
+            assert_eq!(
+                run.development,
+                Some(f64::from(analysis::province_development(saved))),
+                "{:?} {i}",
+                province.id
+            );
+        }
+    }
+
+    // Change counts only while held. Nice lost a point under Savoy before
+    // Italy took it, so its hold starts at 9; Roma grew 28 to 30 under Italy.
+    let runs = |id: i32| {
+        let province = lineage
+            .provinces
+            .iter()
+            .find(|x| x.id == ProvinceId::new(id));
+        province
+            .unwrap()
+            .runs
+            .iter()
+            .map(|run| {
+                (
+                    run.from,
+                    run.owner.unwrap().to_string(),
+                    run.held,
+                    run.development.unwrap(),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        runs(102),
+        [(0, "SAV".into(), false, 10.0), (2, "ITA".into(), true, 9.0)]
+    );
+    assert_eq!(
+        runs(118),
+        [(0, "ITA".into(), true, 28.0), (2, "ITA".into(), true, 30.0)]
+    );
 }
