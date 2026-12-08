@@ -184,12 +184,13 @@ impl Eu4Workspace<'_> {
                     // A war ends for everyone left in it at its peace.
                     exited: member.exited.or(info.end_date),
                     defender,
-                    men_lost: [0, 1, 3, 4, 6, 7].map(|i| member.losses[i]).iter().sum(),
+                    men_lost: LAND_LOSSES.map(|i| member.losses[i]).iter().sum(),
                     name: info.name,
                 })
             })
-            // A war of the history before the start is none of the campaign's.
-            .filter(|war| war.exited.is_none_or(|exit| exit >= start))
+            // The game closes the wars of the history before the start on the
+            // start day; a war declared that day ends later, so it stays.
+            .filter(|war| war.exited.is_none_or(|exit| exit > start))
             .collect()
     }
 
