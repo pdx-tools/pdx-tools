@@ -1,29 +1,6 @@
 import { adaptiveDuration, withUpdateMotion } from "./chartMotion";
 import { memo, useEffect, useEffectEvent, useRef } from "react";
-import * as echarts from "echarts/core";
-import {
-  PieChart,
-  BarChart,
-  LineChart,
-  ScatterChart,
-  TreemapChart,
-  HeatmapChart,
-  SankeyChart,
-  CustomChart,
-} from "echarts/charts";
-import {
-  TooltipComponent,
-  GridComponent,
-  LegendComponent,
-  TitleComponent,
-  DataZoomComponent,
-  DatasetComponent,
-  GraphicComponent,
-  MarkLineComponent,
-  VisualMapComponent,
-} from "echarts/components";
-import { CanvasRenderer } from "echarts/renderers";
-import { LabelLayout } from "echarts/features";
+import type * as echarts from "echarts/core";
 import type { ComposeOption } from "echarts/core";
 import { useGameTheme } from "@/components/GameThemeProvider";
 import { chartTheme } from "./echartsTheme";
@@ -47,29 +24,6 @@ import type {
   GraphicComponentOption,
   VisualMapComponentOption,
 } from "echarts/components";
-
-// Register the required components and charts
-echarts.use([
-  PieChart,
-  BarChart,
-  LineChart,
-  ScatterChart,
-  TreemapChart,
-  HeatmapChart,
-  SankeyChart,
-  CustomChart,
-  TooltipComponent,
-  DataZoomComponent,
-  DatasetComponent,
-  GraphicComponent,
-  GridComponent,
-  LegendComponent,
-  MarkLineComponent,
-  TitleComponent,
-  VisualMapComponent,
-  CanvasRenderer,
-  LabelLayout,
-]);
 
 // Compose option type from only the charts and components we use
 export type EChartsOption = ComposeOption<
@@ -100,8 +54,17 @@ export interface EChartProps {
   className?: string;
 }
 
+const entities: Record<string, string> = {
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#39;",
+};
+
+/** Escape a value for an HTML tooltip, as `echarts.format.encodeHTML` does */
 export const escapeEChartsHtml = (value: unknown) =>
-  echarts.format.encodeHTML(value == null ? "" : String(value));
+  value == null ? "" : String(value).replace(/[&<>"']/g, (c) => entities[c]);
 
 export const EChart = memo(function EChart({ option, style, onInit, className }: EChartProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -131,6 +94,7 @@ export const EChart = memo(function EChart({ option, style, onInit, className }:
     let rafId: number | undefined;
     let cleanup: void | (() => void);
     let size = { width: 0, height: 0 };
+    let disposed = false;
 
     const resize = () => {
       const chart = chartRef.current;
@@ -142,9 +106,13 @@ export const EChart = memo(function EChart({ option, style, onInit, className }:
       chart.resize();
     };
 
-    const activate = () => {
+    const activate = async () => {
+      // ECharts loads with the first chart that shows, not with the code that imports this.
+      // A failed load gives undefined once `vite:preloadError` has offered a reload.
+      const core = await import("./echartsCore").catch(() => undefined);
+      if (disposed || !core) return;
       if (!chartRef.current) {
-        const chart = echarts.init(container, theme);
+        const chart = core.init(container, theme);
         chartRef.current = chart;
         size = { width: container.clientWidth, height: container.clientHeight };
         cleanup = onInitEvent(chart);
@@ -161,12 +129,12 @@ export const EChart = memo(function EChart({ option, style, onInit, className }:
             const entry = entries.at(-1);
             if (!entry) return;
             visibleRef.current = entry.isIntersecting;
-            if (entry.isIntersecting) activate();
+            if (entry.isIntersecting) void activate();
           })
         : null;
     visibleRef.current = !visibility;
     if (visibility) visibility.observe(container);
-    else activate();
+    else void activate();
 
     const resizeObserver = new ResizeObserver(() => {
       if (rafId != null) cancelAnimationFrame(rafId);
@@ -175,6 +143,7 @@ export const EChart = memo(function EChart({ option, style, onInit, className }:
     resizeObserver.observe(container);
 
     return () => {
+      disposed = true;
       if (rafId != null) cancelAnimationFrame(rafId);
       visibility?.disconnect();
       resizeObserver.disconnect();
