@@ -159,13 +159,19 @@ export function useProvincesFigure(
 
 const NO_PLACES: ReadonlyMap<number, ProvincePlace> = new Map();
 
-/** Where each province is, asked of the open save once for each province not known yet. */
+/**
+ * Where each province is, asked of the open save once for each province not
+ * known yet. When another save opens, such as a watched write, all are asked
+ * again, and the last places show until the answer.
+ */
 function useProvincePlaces(provinces: readonly HeldProvince[] | null) {
-  // Another save opened is asked again.
   const save = useEu4Meta();
   const [known, setKnown] = useState({ save, places: NO_PLACES });
-  const places = known.save === save ? known.places : NO_PLACES;
-  const wanted = (provinces ?? []).flatMap((x) => (places.has(x.id) ? [] : [x.id])).join(",");
+  const { places } = known;
+  const fresh = known.save === save;
+  const wanted = (provinces ?? [])
+    .flatMap((x) => (fresh && places.has(x.id) ? [] : [x.id]))
+    .join(",");
   useEffect(() => {
     if (!wanted) return;
     let cancelled = false;

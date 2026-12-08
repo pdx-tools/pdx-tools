@@ -8,10 +8,10 @@ import {
   nearestColumn,
   palettes,
   plotMap,
-  seriesIds,
   strength,
 } from "./historyOption";
 import type { ChartLine, HistoryOptionInput, LineRole } from "./historyOption";
+import { timeTicks } from "./timeTicks";
 
 const year = (y: number, month = 1, day = 1) => dayNumber({ year: y, month, day });
 const days = [
@@ -87,11 +87,32 @@ describe("historyOption", () => {
     const pinned = seriesOf(
       historyOption(input([france, { ...britain, role: "compared" }], { selected: 2 })),
     );
-    expect(rest.map((x) => x.id)).toEqual(seriesIds(["FRA", "ENG>GBR"]));
     expect(pinned.map((x) => x.id)).toEqual(rest.map((x) => x.id));
-    expect(lineSeriesIds("ENG>GBR").every((id) => rest.some((x) => x.id === id))).toBe(true);
+    for (const key of ["FRA", "ENG>GBR"])
+      expect(lineSeriesIds(key).every((id) => rest.some((x) => x.id === id))).toBe(true);
+    expect(new Set(rest.map((x) => x.id)).size).toBe(rest.length);
     // The chart draws its own hover, so no series takes pointer events.
     expect(rest.every((x) => x.silent)).toBe(true);
+  });
+
+  it("labels month ticks with their month, so a dense zoom repeats no year", () => {
+    const { ticks, label } = timeTicks(year(1445, 2, 1), year(1446, 5, 1));
+    const option = historyOption(
+      input([france], { xLabels: { kind: "ticks", days: ticks, label } }),
+    );
+    const { axisLabel } = option.xAxis as {
+      axisLabel: { customValues: number[]; formatter: (day: number) => string };
+    };
+    expect(axisLabel.customValues.map(axisLabel.formatter)).toEqual([
+      "1445 Mar",
+      "1445 May",
+      "1445 Jul",
+      "1445 Sep",
+      "1445 Nov",
+      "1446 Jan",
+      "1446 Mar",
+      "1446 May",
+    ]);
   });
 
   it("puts the grid and axes where the plot mapping says", () => {
@@ -216,7 +237,7 @@ describe("the rendered chart", () => {
     const svg = chart.renderToSVGString();
     chart.dispose();
     // The dots of the earlier part of the line ("a:FRA", the fifth series) carry their centers.
-    const index = seriesIds(["FRA"]).indexOf("a:FRA");
+    const index = (option.series as Series[]).findIndex((x) => x.id === "a:FRA");
     const centers = [
       ...svg.matchAll(/transform="matrix\(([^)]*)\)"[^>]*ecmeta_series_index="(\d+)"/g),
     ]

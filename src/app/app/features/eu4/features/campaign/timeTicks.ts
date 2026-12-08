@@ -8,11 +8,9 @@ function yearStep(years: number) {
 /**
  * Ticks on the first day of round years, or of months when the axis holds
  * fewer than two years, such as for saves within one year. Without two month
- * starts on the axis, the first and last save days are the ticks.
+ * starts on the axis, its ends are the ticks.
  */
-export function timeTicks(first: number, last: number, pad: number) {
-  const min = first - pad;
-  const max = last + pad;
+export function timeTicks(min: number, max: number) {
   const inRange = (day: number) => day >= min && day <= max;
   const start = dateFromDayNumber(min);
   const end = dateFromDayNumber(max);
@@ -35,7 +33,7 @@ export function timeTicks(first: number, last: number, pad: number) {
   }
   if (ticks.length < 2) {
     return {
-      ticks: [...new Set([first, last])],
+      ticks: [...new Set([min, max])],
       label: (day: number) => formatLongDate(dateFromDayNumber(day)),
     };
   }
