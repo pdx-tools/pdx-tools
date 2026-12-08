@@ -37,7 +37,7 @@ mod tests {
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
-    fn location_query_accepts_numeric_ids_and_returns_js_errors_for_invalid_ids() {
+    fn location_ids_accept_numbers_and_give_js_errors_for_invalid_ids() {
         let mut store = Eu5AnalysisStore::new();
         store.open(0);
         for id in [
@@ -51,7 +51,7 @@ mod tests {
             "1.5",
         ] {
             let request = js_sys::JSON::parse(&format!(
-                r#"{{"generation":0,"campaignId":"none","query":{{"kind":"locationPopulation","locationIds":[{id}]}}}}"#
+                r#"{{"generation":0,"campaignId":"none","query":{{"kind":"marketSeries","good":"wheat","centers":[{id}],"metric":"price"}}}}"#
             )).unwrap();
             let result = store.query(Ts::new_unchecked(request));
             if let Ok(number) = id.parse::<u32>() {
