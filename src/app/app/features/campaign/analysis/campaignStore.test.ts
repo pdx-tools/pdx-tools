@@ -28,12 +28,16 @@ const content = (nextSeq: number): CampaignIndexContent => ({
 it("loads the newest copy of the index whose checksum holds", async () => {
   const older = JSON.stringify(await sealIndex(content(1), 1));
   const newer = JSON.stringify(await sealIndex(content(2), 2));
-  expect((await pickIndex([older, newer]))?.nextSeq).toBe(2);
+  const picked = async (...copies: (string | null)[]) => (await pickIndex(copies)).index?.nextSeq;
+  expect(await picked(older, newer)).toBe(2);
   // A copy cut short by a crash, or changed on disk, is passed over.
-  expect((await pickIndex([older, newer.slice(0, 40)]))?.nextSeq).toBe(1);
-  expect((await pickIndex([older, newer.replace('"nextSeq":2', '"nextSeq":3')]))?.nextSeq).toBe(1);
+  expect(await picked(older, newer.slice(0, 40))).toBe(1);
+  expect(await picked(older, newer.replace('"nextSeq":2', '"nextSeq":3'))).toBe(1);
   // No valid copy: the campaign's points cannot be read, and are never written over.
-  expect(await pickIndex(["{", null])).toBeNull();
+  expect(await pickIndex(["{", null])).toEqual({ index: null, otherFormat: false });
+  // A copy of another format is set apart from a damaged one.
+  const other = JSON.stringify({ ...JSON.parse(newer), format: 2 });
+  expect(await pickIndex([other, older])).toEqual({ index: JSON.parse(older), otherFormat: true });
 });
 
 it("puts the points of earlier visits before this visit's", () => {
