@@ -6,8 +6,10 @@ use crate::columns::{Columns, DecodeError, Decoder, Encoder};
 use crate::{AnalysisError, Game, SnapshotDescriptor};
 
 const MAGIC: [u8; 4] = *b"PDXA";
-/// The layout of the header and columns. A browser keeps snapshots, so each
-/// format that shipped stays readable.
+/// The layout of the header and columns. Raise it when either changes. A
+/// snapshot of another format, or of another [`Game::PAYLOAD_VERSION`], is
+/// refused as `AnalysisSnapshotVersion`, and a browser that kept it discards
+/// it. Readers of earlier formats are needed only once kept snapshots ship.
 const FORMAT: u8 = 1;
 
 /// The parser output for one save.
