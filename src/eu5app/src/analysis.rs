@@ -15,9 +15,9 @@ use crate::map_projection::{
     MapProjection, MapProjectionData, MapProjectionError, ValidatedMapProjectionData,
 };
 use campaign_analysis::{
-    AnalysisError, BoundSelectionRows, Columns, DecodeError, Decoder, Encoder, Game, History,
-    IndexRegistry, MapOrder, Observation, PayloadError, ReferenceError, RowSelect, Series,
-    SnapshotDescriptor, SnapshotSource, Table, TextRegistry, View,
+    AnalysisError, Columns, DecodeError, Decoder, Encoder, Game, History, IndexRegistry, MapOrder,
+    Observation, PayloadError, ReferenceError, Series, SnapshotDescriptor, SnapshotSource, Table,
+    TextRegistry,
 };
 use eu5save::models::{CountryId, Gamestate, LocationId, MarketId};
 use serde::{Deserialize, Serialize};
@@ -338,15 +338,6 @@ impl Game for Eu5Analysis {
 campaign_analysis::queries! {
     /// The EU5 history queries.
     pub enum Eu5Query for Eu5Analysis => Eu5Answer {
-        /// The population of the world on each date, as the world summary of
-        /// the save counts it.
-        WorldPopulation => History = world_population,
-        /// The population of a fixed set of locations on each date. If a
-        /// snapshot does not have one of the locations, its total is a gap.
-        LocationPopulation {
-            #[cfg_attr(feature = "tsify", tsify(type = "number[]"))]
-            location_ids: Vec<LocationId>
-        } => History = location_population,
         /// All countries, goods, and market centers seen across the selected
         /// snapshots.
         AnalyticsCatalog => AnalyticsCatalog = analytics::catalog,
@@ -393,28 +384,11 @@ campaign_analysis::queries! {
     }
 }
 
-pub fn world_population(view: &View<'_, Eu5Analysis>) -> History {
-    view.series(|snapshot| Some(f64::from(snapshot.detail().world.total_population)))
-}
-
-pub fn location_population(view: &View<'_, Eu5Analysis>, location_ids: Vec<LocationId>) -> History {
-    let mut select = RowSelect::new(&location_ids);
-    view.series(|snapshot| {
-        let table = &snapshot.payload().locations;
-        match select.resolve_bound(table) {
-            BoundSelectionRows::Rows(rows) => {
-                Some(rows.values(|c| &c.population).map(|x| f64::from(*x)).sum())
-            }
-            BoundSelectionRows::MissingKey | BoundSelectionRows::EmptySelection => None,
-        }
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::map_projection::NO_ROW;
-    use campaign_analysis::{Query, Selection, Store, date_from_sort};
+    use campaign_analysis::{Query, Selection, Store, View, date_from_sort};
 
     fn save(
         hash: &str,
@@ -463,56 +437,14 @@ mod tests {
         .unwrap()
     }
 
-    fn store() -> Store<Eu5Analysis> {
-        let mut store = Store::new();
-        for (hash, date, population, world) in [
-            ("a", 14000101, &[100.0, 50.0][..], 150),
-            ("b", 14100101, &[120.75, 60.5][..], 120),
-            ("c", 14200101, &[130.0][..], 130),
-        ] {
-            store
-                .append(save(hash, date, population, world), usize::MAX)
-                .unwrap();
-        }
-        store
-    }
-
     fn values(store: &Store<Eu5Analysis>, campaign: &str, query: Eu5Query) -> Vec<Option<f64>> {
         let view = View::select(store, campaign, &Selection::All);
-        let (Eu5Answer::WorldPopulation(history)
-        | Eu5Answer::LocationPopulation(history)
-        | Eu5Answer::WorldSeries(history)
-        | Eu5Answer::MarketWeightedPrice(history)) = query.answer(&view)
+        let (Eu5Answer::WorldSeries(history) | Eu5Answer::MarketWeightedPrice(history)) =
+            query.answer(&view)
         else {
             panic!("expected history answer");
         };
         history.rows.into_iter().map(|row| row.value).collect()
-    }
-
-    #[test]
-    fn sums_a_fixed_set_of_locations_and_a_missing_location_is_a_gap() {
-        let store = store();
-        let fixed = |ids: &[u32]| {
-            values(
-                &store,
-                "campaign",
-                Eu5Query::LocationPopulation {
-                    location_ids: ids.iter().copied().map(LocationId::new).collect(),
-                },
-            )
-        };
-        assert_eq!(fixed(&[42, 43]), [Some(150.0), Some(181.25), None]);
-        assert_eq!(fixed(&[42]), [Some(100.0), Some(120.75), Some(130.0)]);
-    }
-
-    #[test]
-    fn world_population_comes_from_the_world_summary() {
-        let store = store();
-        assert_eq!(
-            values(&store, "campaign", Eu5Query::WorldPopulation),
-            [Some(150.0), Some(120.0), Some(130.0)]
-        );
-        assert!(values(&store, "other", Eu5Query::WorldPopulation).is_empty());
     }
 
     #[test]

@@ -305,8 +305,8 @@ fn world_population_of_the_map_observations_agrees_with_the_world_summary() {
     if !utils::has_private_assets() {
         return;
     }
-    use campaign_analysis::{Query, Selection, Session, SnapshotSource, View};
-    use eu5app::analysis::{Eu5Analysis, Eu5Answer, Eu5Query};
+    use campaign_analysis::{Session, SnapshotSource};
+    use eu5app::analysis::Eu5Analysis;
     use jomini::common::Date;
     let mut layouts = Vec::new();
     let mut session = Session::<Eu5Analysis>::new();
@@ -347,12 +347,6 @@ fn world_population_of_the_map_observations_agrees_with_the_world_summary() {
         session.append(0, &observed.encode(), usize::MAX).unwrap();
     }
     assert_eq!(layouts[0], layouts[1]);
-    let view = View::select(session.store(), "poland", &Selection::All);
-    let Eu5Answer::WorldPopulation(world) = Eu5Query::WorldPopulation.answer(&view) else {
-        panic!("another answer kind");
-    };
-    let values: Vec<_> = world.rows.iter().map(|row| row.value).collect();
-    assert_eq!(values, [Some(355_459_580.0), Some(358_275_487.0)]);
 }
 
 /// The history of Poland: its religions are pinned, and the world's religions

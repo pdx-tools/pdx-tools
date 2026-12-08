@@ -75,20 +75,6 @@ it.skipIf(!ready)(
     expect(stored.data).toBeInstanceOf(Uint8Array);
 
     const { campaignId } = parsed.descriptor;
-    const world = store.query({ generation: 0, campaignId, query: { kind: "worldPopulation" } });
-    if (world.outcome.status !== "ok" || world.outcome.answer.kind !== "worldPopulation")
-      throw Error("Expected world population history");
-    expect(world.outcome.answer.value.rows.map((row) => row.value)).toEqual([355_459_580]);
-    // A location that the map does not have is a gap.
-    const missing = store.query({
-      generation: 0,
-      campaignId,
-      query: { kind: "locationPopulation", locationIds: [4_000_000_000] },
-    });
-    if (missing.outcome.status !== "ok" || missing.outcome.answer.kind !== "locationPopulation")
-      throw Error("Expected location population history");
-    expect(missing.outcome.answer.value.rows.map((row) => row.value)).toEqual([undefined]);
-
     const catalog = store.query({ generation: 0, campaignId, query: { kind: "analyticsCatalog" } });
     if (catalog.outcome.status !== "ok" || catalog.outcome.answer.kind !== "analyticsCatalog")
       throw Error("Expected analytical catalog");
