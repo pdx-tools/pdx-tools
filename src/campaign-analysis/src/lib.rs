@@ -57,9 +57,6 @@ use std::fmt;
 /// The snapshot rules of one game.
 pub trait Game: Sized + 'static {
     const GAME: &'static str;
-    /// True when saves of one date can be kept together, such as states of
-    /// two branches of the campaign after the game went back.
-    const BRANCHES: bool = false;
     /// The version of the game's part of the binary form: the descriptor
     /// fields of [`Game::Detail`] and the columns of [`Game::Payload`].
     /// Raise it when either changes. A snapshot of another version is

@@ -241,31 +241,18 @@ impl Lineage {
     ///
     /// - A tag whose holders cannot be told apart resolves no save.
     /// - A save records its own past switches, up to and including its own
-    ///   day. One that lacks a switch of a tag while the country held it is on
-    ///   another branch of the campaign, or from before that switch on the
-    ///   day of it, and resolves to nothing.
-    /// - Build the lineages from the switches of every save that this reads:
-    ///   a save with a switch of a held tag that they lack is not resolved.
+    ///   day. One that lacks a switch of the held tag on its own day is from
+    ///   before that switch, and resolves to nothing.
     pub fn held_in(&self, date: GameDate, recorded: &[TagSwitch]) -> Option<(usize, &HeldTag)> {
         if self.kind == LineageKind::Ambiguous {
             return None;
         }
         let index = self.tags.iter().position(|held| held.contains(date))?;
-        let touches = |tag: CountryTag, x: &TagSwitch| x.from == tag || x.to == tag;
-        let recorded: Vec<_> = recorded.iter().filter(|x| x.changes_tag()).collect();
-        let during = |seg: &HeldTag, x: &TagSwitch| {
-            touches(seg.tag, x)
-                && seg.from.is_none_or(|from| from <= x.date)
-                && seg.until.is_none_or(|until| x.date <= until)
-                && x.date <= date
-        };
-        let on_branch = self.tags[..=index].iter().all(|seg| {
-            let known = self.switches.iter().filter(|x| during(seg, x));
-            let seen = recorded.iter().filter(|x| during(seg, x));
-            known.clone().all(|x| recorded.contains(&x))
-                && seen.clone().all(|x| self.switches.contains(x))
+        let held = &self.tags[index];
+        let before_switch = self.switches.iter().any(|x| {
+            x.date == date && (x.from == held.tag || x.to == held.tag) && !recorded.contains(x)
         });
-        on_branch.then(|| (index, &self.tags[index]))
+        (!before_switch).then_some((index, held))
     }
 }
 
@@ -649,7 +636,7 @@ mod tests {
         let switches = [switch("ALO", "NBI", 1451)];
         let found = lineages([tag("ALO"), tag("NBI")], &switches, |_| true);
         let nubia = found.iter().find(|x| x.tags.len() == 2).unwrap();
-        // Saved that day before the switch, or on another branch: nothing.
+        // Saved that day before the switch: nothing.
         assert!(found.iter().all(|x| x.held_in(date(1451), &[]).is_none()));
         // Saved that day after the switch: the new tag, and the released ALO.
         assert_eq!(tag_in(nubia, 1451, &switches), Some(tag("NBI")));
@@ -659,8 +646,6 @@ mod tests {
             .collect();
         held.sort();
         assert_eq!(held, [(1, tag("ALO")), (2, tag("NBI"))]);
-        // A later save without the switch is on another branch.
-        assert_eq!(nubia.held_in(date(1452), &[]), None);
     }
 
     #[test]
@@ -787,16 +772,6 @@ mod tests {
             .unwrap();
         assert_eq!(tibet.kind, LineageKind::Country);
         assert_eq!(tag_in(tibet, 1471, &switches), Some(tag("TIB")));
-    }
-
-    #[test]
-    fn a_save_with_an_unknown_switch_is_not_resolved() {
-        // Built from a save without switches, then given a save after POL
-        // formed PLC and a new POL appeared.
-        let found = lineages([tag("POL")], &[], |_| true);
-        let later = [switch("POL", "PLC", 1519)];
-        assert_eq!(found[0].held_in(date(1500), &[]).map(|x| x.0), Some(0));
-        assert_eq!(found[0].held_in(date(1520), &later), None);
     }
 
     #[test]
