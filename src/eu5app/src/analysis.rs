@@ -15,7 +15,7 @@ use crate::map_projection::{
     MapProjection, MapProjectionData, MapProjectionError, ValidatedMapProjectionData,
 };
 use campaign_analysis::{
-    AnalysisError, Columns, DecodeError, Decoder, Encoder, Game, History, IndexRegistry, MapOrder,
+    AnalysisError, Columns, DecodeError, Decoder, Encoder, Game, IndexRegistry, MapOrder,
     Observation, PayloadError, ReferenceError, Series, SnapshotDescriptor, SnapshotSource, Table,
     TextRegistry,
 };
@@ -343,7 +343,7 @@ campaign_analysis::queries! {
         AnalyticsCatalog => AnalyticsCatalog = analytics::catalog,
         /// The world total of a country metric across owned locations on each
         /// date.
-        WorldSeries { metric: CountryMetric } => History = analytics::world_series,
+        WorldSeries { metric: CountryMetric } => Vec<Option<f64>> = analytics::world_series,
         /// One series per country ID. A country absent on a date has a gap
         /// there.
         CountrySeries {
@@ -374,7 +374,7 @@ campaign_analysis::queries! {
             #[serde(default)]
             #[cfg_attr(feature = "tsify", tsify(type = "number[] | undefined"))]
             centers: Option<Vec<LocationId>>
-        } => History = analytics::market_weighted_price,
+        } => Vec<Option<f64>> = analytics::market_weighted_price,
         /// Sorted market center location IDs touched by a country across the
         /// selected snapshots.
         CountryMarketCenters {
@@ -439,12 +439,12 @@ mod tests {
 
     fn values(store: &Store<Eu5Analysis>, campaign: &str, query: Eu5Query) -> Vec<Option<f64>> {
         let view = View::select(store, campaign, &Selection::All);
-        let (Eu5Answer::WorldSeries(history) | Eu5Answer::MarketWeightedPrice(history)) =
+        let (Eu5Answer::WorldSeries(values) | Eu5Answer::MarketWeightedPrice(values)) =
             query.answer(&view)
         else {
-            panic!("expected history answer");
+            panic!("expected values");
         };
-        history.rows.into_iter().map(|row| row.value).collect()
+        values
     }
 
     #[test]

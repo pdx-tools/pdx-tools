@@ -3,9 +3,9 @@
 
 use crate::shared::playthrough_id;
 use campaign_analysis::{
-    AnalysisError, Columns, DecodeError, Decoder, Encoder, Game, History, IndexRegistry,
-    NullableColumn, Observation, PayloadError, ReferenceError, Series, SnapshotDescriptor,
-    SnapshotSource, Table, View,
+    AnalysisError, Columns, DecodeError, Decoder, Encoder, Game, IndexRegistry, NullableColumn,
+    Observation, PayloadError, ReferenceError, Series, SnapshotDescriptor, SnapshotSource, Table,
+    View,
 };
 use eu4save::{CountryTag, ProvinceId, models::Province, query::Query};
 use std::collections::BTreeSet;
@@ -309,15 +309,18 @@ campaign_analysis::queries! {
     /// The EU4 history queries.
     pub enum Eu4Query for Eu4Analysis => Eu4Answer {
         /// The development of all owned provinces on each date.
-        WorldDevelopment => History = world_development,
+        WorldDevelopment => Vec<Option<f64>> = world_development,
         /// One series for each country. A country that does not exist on a
         /// date has a gap there.
         CountrySeries { tags: Vec<CountryTag>, metric: CountryMetric } => Vec<Series<CountryTag>> = country_series,
     }
 }
 
-pub fn world_development(view: &View<'_, Eu4Analysis>) -> History {
-    view.series(|snapshot| Some(snapshot.payload().owned_development()))
+pub fn world_development(view: &View<'_, Eu4Analysis>) -> Vec<Option<f64>> {
+    view.snapshots()
+        .iter()
+        .map(|snapshot| Some(snapshot.payload().owned_development()))
+        .collect()
 }
 
 pub fn country_series(
@@ -481,9 +484,7 @@ mod tests {
 
     fn values(store: &Store<Eu4Analysis>, query: Eu4Query) -> Vec<Option<f64>> {
         match answer(store, query) {
-            Eu4Answer::WorldDevelopment(history) => {
-                history.rows.into_iter().map(|row| row.value).collect()
-            }
+            Eu4Answer::WorldDevelopment(values) => values,
             other => panic!("{other:?}"),
         }
     }

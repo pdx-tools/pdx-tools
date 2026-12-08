@@ -61,45 +61,6 @@ impl<'a, G: Game> View<'a, G> {
             .map(|snapshot| snapshot.descriptor().id.clone())
             .collect()
     }
-
-    /// One value for each snapshot, in date order.
-    pub fn series(&self, mut read: impl FnMut(&Snapshot<G>) -> Option<f64>) -> History {
-        let rows = self
-            .snapshots
-            .iter()
-            .map(|snapshot| {
-                let descriptor = snapshot.descriptor();
-                HistoryRow {
-                    id: descriptor.id.clone(),
-                    content_hash: descriptor.content_hash.clone(),
-                    date: descriptor.date.clone(),
-                    date_sort: descriptor.date_sort,
-                    game_version: descriptor.game_version.clone(),
-                    value: read(snapshot),
-                }
-            })
-            .collect();
-        History { rows }
-    }
-}
-
-/// One value for each snapshot that a query read. A gap has no value.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[serde(rename_all = "camelCase")]
-pub struct HistoryRow {
-    pub id: String,
-    pub content_hash: String,
-    pub date: String,
-    pub date_sort: i32,
-    pub game_version: String,
-    pub value: Option<f64>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-pub struct History {
-    pub rows: Vec<HistoryRow>,
 }
 
 /// The values of one key, aligned to the snapshot IDs of the reply. A gap
@@ -135,7 +96,8 @@ pub struct QueryRequest<Q> {
 pub struct QueryReply<A> {
     /// The generation of the session that answered.
     pub generation: u32,
-    /// The snapshots that the query read, in date order.
+    /// The snapshots that the query read, in date order. The values of an
+    /// answer are aligned to them, and a gap has no value.
     pub snapshot_ids: Vec<String>,
     pub outcome: QueryOutcome<A>,
 }
@@ -159,8 +121,8 @@ pub enum QueryOutcome<A> {
 /// ```ignore
 /// campaign_analysis::queries! {
 ///     pub enum Eu4Query for Eu4Analysis => Eu4Answer {
-///         WorldDevelopment => History = world_development,
-///         ProvinceDevelopment { province_ids: Vec<ProvinceId> } => History = province_development,
+///         WorldDevelopment => Vec<Option<f64>> = world_development,
+///         CountrySeries { tags: Vec<CountryTag>, metric: CountryMetric } => Vec<Series<CountryTag>> = country_series,
 ///     }
 /// }
 /// ```

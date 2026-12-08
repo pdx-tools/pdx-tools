@@ -462,7 +462,6 @@ fn country_and_market_history_agree_with_parsed_saves() {
     .answer(&view) else {
         panic!("world series");
     };
-    let locations: Vec<_> = locations.rows.into_iter().map(|row| row.value).collect();
     assert_eq!(locations, [Some(13_589.0), Some(13_677.0)]);
 
     let Eu5Answer::CountryBreakdown(religions) = (Eu5Query::CountryBreakdown {

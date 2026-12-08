@@ -68,7 +68,8 @@ it.skipIf(!ready)(
       const { answer } = reply.outcome;
       if (answer.kind !== "worldDevelopment") throw Error(answer.kind);
       expect(answer.kind).toBe(query.kind);
-      return answer.value.rows.map((row) => [row.date, row.value]);
+      const dates = new Map(parsed.map(({ descriptor }) => [descriptor.id, descriptor.date]));
+      return answer.value.map((value, i) => [dates.get(reply.snapshotIds[i]), value]);
     };
     // These totals come from the save viewer's province list.
     expect(run({ kind: "worldDevelopment" })).toEqual([

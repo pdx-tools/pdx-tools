@@ -39,9 +39,7 @@ pub use columns::{
 pub use descriptor::{
     Descriptor, SnapshotDescriptor, SnapshotSource, date_from_sort, date_sort, snapshot_id,
 };
-pub use query::{
-    History, HistoryRow, Query, QueryOutcome, QueryReply, QueryRequest, Selection, Series, View,
-};
+pub use query::{Query, QueryOutcome, QueryReply, QueryRequest, Selection, Series, View};
 pub use registry::Registry;
 pub use session::Session;
 pub use snapshot::Observation;
@@ -117,20 +115,23 @@ mod tests {
         tag: u32,
     }
 
-    fn sum(view: &View<'_, TestGame>, ids: Vec<u32>) -> History {
-        view.series(|snapshot| {
-            let table = &snapshot.payload().table;
-            if ids.is_empty() {
-                return None;
-            }
-            ids.iter()
-                .map(|id| {
-                    table
-                        .row(id)
-                        .map(|row| *table.value(row, |values| values).unwrap())
-                })
-                .sum()
-        })
+    fn sum(view: &View<'_, TestGame>, ids: Vec<u32>) -> Vec<Option<f64>> {
+        view.snapshots()
+            .iter()
+            .map(|snapshot| {
+                let table = &snapshot.payload().table;
+                if ids.is_empty() {
+                    return None;
+                }
+                ids.iter()
+                    .map(|id| {
+                        table
+                            .row(id)
+                            .map(|row| *table.value(row, |values| values).unwrap())
+                    })
+                    .sum()
+            })
+            .collect()
     }
 
     fn count(view: &View<'_, TestGame>) -> usize {
@@ -139,7 +140,7 @@ mod tests {
 
     queries! {
         enum TestQuery for TestGame => TestAnswer {
-            Sum { ids: Vec<u32> } => History = sum,
+            Sum { ids: Vec<u32> } => Vec<Option<f64>> = sum,
             Count => usize = count,
         }
     }
@@ -446,25 +447,12 @@ mod tests {
         let sum =
             |ids: Vec<u32>| match answer(&session, request(TestQuery::Sum { ids }, Selection::All))
             {
-                TestAnswer::Sum(history) => history
-                    .rows
-                    .into_iter()
-                    .map(|row| (row.date_sort, row.value))
-                    .collect::<Vec<_>>(),
+                TestAnswer::Sum(values) => values,
                 other => panic!("{other:?}"),
             };
-        assert_eq!(
-            sum(vec![42, 43]),
-            [
-                (14000101, Some(850.0)),
-                (14100101, None),
-                (14200101, Some(850.0))
-            ]
-        );
-        assert_eq!(
-            sum(vec![]),
-            [(14000101, None), (14100101, None), (14200101, None)]
-        );
+        // In date order: a, b, c.
+        assert_eq!(sum(vec![42, 43]), [Some(850.0), None, Some(850.0)]);
+        assert_eq!(sum(vec![]), [None, None, None]);
         // Sorted IDs need no index.
         assert_eq!(session.memory().index_bytes, 0);
     }
