@@ -4,6 +4,7 @@ use eu4game::shared::{Eu4Parser, Eu4SaveOutput};
 mod country;
 mod regency;
 mod regressions;
+mod tag_filter;
 mod timeline;
 mod war;
 mod workspace;

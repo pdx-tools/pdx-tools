@@ -346,6 +346,9 @@ pub struct CountryArmedForces {
     pub cavalry_units: LandUnitStrength,
     pub artillery_units: LandUnitStrength,
     pub mercenary_units: LandUnitStrength,
+    /// Every land regiment, in thousands of men. The split by unit type
+    /// leaves out a type that the game data does not have.
+    pub army_size: f32,
     pub heavy_ship_units: usize,
     pub light_ship_units: usize,
     pub galley_units: usize,
@@ -449,16 +452,9 @@ pub struct LocalizedLedger {
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Reparse {
-    TooSoon { date: Eu4Date },
     Updated,
-}
-
-#[derive(Debug, Serialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[serde(rename_all = "camelCase")]
-pub struct Monitor {
-    pub date: Eu4Date,
-    pub countries: Vec<CountryDetails>,
+    /// The file now holds another campaign, so the save was kept.
+    OtherCampaign,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -675,15 +671,6 @@ pub struct ContinentDevelopment {
     pub production: f32,
     pub manpower: f32,
     pub children: Vec<SuperRegionDevelopment>,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-pub enum FileObservationFrequency {
-    EverySave,
-    Daily,
-    Monthly,
-    Yearly,
 }
 
 #[derive(Debug, Serialize)]

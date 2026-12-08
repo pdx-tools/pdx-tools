@@ -1059,14 +1059,18 @@ dependencies = [
 name = "eu4app"
 version = "0.1.0"
 dependencies = [
+ "campaign-analysis",
  "eu4app",
  "eu4game",
  "eu4game-data",
  "eu4save",
+ "highway",
  "pdx-fixtures",
  "pdx-tokens",
+ "pdx-zstd",
  "schemas",
  "serde",
+ "serde_json",
  "tsify",
  "wasm-bindgen",
 ]
@@ -1085,6 +1089,7 @@ dependencies = [
  "highway",
  "jomini",
  "pdx-fixtures",
+ "pdx-save-codec",
  "pdx-tokens",
  "pdx-zstd",
  "rstest",
