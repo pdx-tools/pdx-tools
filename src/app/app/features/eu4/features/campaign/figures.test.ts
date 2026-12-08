@@ -2,7 +2,14 @@ import { expect, it } from "vitest";
 import { campaignFigures, csvSuffix, familyHint, familyOf, families, figureOf } from "./figures";
 
 it("keeps each family's last option and one unit in each family", () => {
-  expect(families.map((x) => x.id)).toEqual(["development", "army", "manpower", "world", "mana"]);
+  expect(families.map((x) => x.id)).toEqual([
+    "development",
+    "provinces",
+    "army",
+    "manpower",
+    "world",
+    "mana",
+  ]);
   const chosen = { mana: "mana-banked", army: "mana-use" } as const;
   expect(figureOf("mana", chosen)).toBe("mana-banked");
   // A choice that is not of the family falls back to its first figure.

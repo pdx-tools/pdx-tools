@@ -29,6 +29,8 @@ const MOST_PUSH = 40;
 const MOST_PLACED = 20;
 /** With more saves than this, the zoom strip shows at rest (D5). */
 const STRIP_SAVES = 40;
+/** The least plot that a chart filling its parent keeps. */
+const FILL_LEAST = 48;
 
 export type HistoryChartProps = {
   days: readonly number[];
@@ -79,6 +81,8 @@ export type HistoryChartProps = {
   pending?: readonly PendingSave[] | null;
   /** The days that the axis spans: every known save, read or not. */
   axis: readonly [number, number];
+  /** The plot takes the height that the parent gives, as a chart beside a table does. */
+  fill?: boolean;
 };
 
 const MemoStandings = memo(Standings);
@@ -92,7 +96,8 @@ const MemoStandings = memo(Standings);
 export function HistoryChart(props: HistoryChartProps) {
   const { days, lines, rows, values, world, selected } = props;
   const wrapper = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState({ width: 800, room: 0 });
+  const fill = !!props.fill;
+  const [size, setSize] = useState({ width: 800, room: 0, height: 0 });
   useLayoutEffect(() => {
     const element = wrapper.current;
     if (!element) return;
@@ -100,7 +105,11 @@ export function HistoryChart(props: HistoryChartProps) {
     const measure = () => {
       const width = Math.floor(element.clientWidth);
       const room = Math.floor(window.innerHeight - element.getBoundingClientRect().top);
-      setSize((x) => (x.width === width && x.room === room ? x : { width, room }));
+      // Only a filling chart follows its own height, which its parent sets.
+      const height = fill ? Math.floor(element.clientHeight) : 0;
+      setSize((x) =>
+        x.width === width && x.room === room && x.height === height ? x : { width, room, height },
+      );
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -110,10 +119,18 @@ export function HistoryChart(props: HistoryChartProps) {
       observer.disconnect();
       window.removeEventListener("resize", measure);
     };
-  }, []);
+  }, [fill]);
   const { width } = size;
   const dark = isDarkMode();
   const palette = palettes[dark ? "dark" : "light"];
+  // The world total, which is no country, is drawn in the accent color.
+  const drawn = useMemo(
+    () =>
+      lines.map((line) =>
+        line.tags.some(Boolean) ? line : { ...line, colors: line.colors.map(() => palette.accent) },
+      ),
+    [lines, palette],
+  );
   const { fitted, sparse, long, dots, open, tick, yearOf } = props;
   const narrow = width < 600;
   const n = days.length;
@@ -158,14 +175,18 @@ export function HistoryChart(props: HistoryChartProps) {
   const liveCount = rows.filter((row) => !row.gone).length;
   const zoomed = props.view !== null;
   const slider = n > STRIP_SAVES || zoomed;
+  // The marks of the saves not read yet sit between the axis and its labels.
+  const markRoom = pending ? MARKS : 0;
   // D5's 384 px (330 narrow), grown to at most 520 px where the drawer has the room.
   const base = narrow ? 330 : 384;
   const grown = Math.min(520, size.room - AXIS - (slider ? SLIDER : 0) - 96);
-  const plotHeight = world
-    ? narrow
-      ? 220
-      : 280
-    : Math.max(base, grown, many && !scroll ? ROW * liveCount - 20 : 0);
+  const plotHeight = fill
+    ? Math.max(FILL_LEAST, size.height - TOP - AXIS - markRoom - (slider ? SLIDER : 0))
+    : world
+      ? narrow
+        ? 220
+        : 280
+      : Math.max(base, grown, many && !scroll ? ROW * liveCount - 20 : 0);
 
   const scale = useMemo((): ValueScale => {
     let min = Infinity;
@@ -317,14 +338,12 @@ export function HistoryChart(props: HistoryChartProps) {
       typeof window === "undefined" ? "sans-serif" : getComputedStyle(document.body).fontFamily,
     [],
   );
-  // The marks of the saves not read yet sit between the axis and its labels.
-  const markRoom = pending ? MARKS : 0;
   const chartHeight = TOP + plotHeight + AXIS + markRoom + (slider ? SLIDER : 0);
   const option = useMemo(
     () =>
       historyOption({
         days,
-        lines,
+        lines: drawn,
         world,
         dots,
         selected,
@@ -348,7 +367,7 @@ export function HistoryChart(props: HistoryChartProps) {
     [
       props.session,
       days,
-      lines,
+      drawn,
       world,
       dots,
       selected,
@@ -558,8 +577,8 @@ export function HistoryChart(props: HistoryChartProps) {
   return (
     <div
       ref={wrapper}
-      className="relative"
-      style={{ minHeight: Math.max(chartHeight, standingsHeight + 4) }}
+      className={fill ? "relative h-full overflow-hidden" : "relative"}
+      style={fill ? undefined : { minHeight: Math.max(chartHeight, standingsHeight + 4) }}
     >
       <EChart option={option} onInit={onInit} style={{ height: chartHeight, width: "100%" }} />
       <Marks
@@ -568,7 +587,7 @@ export function HistoryChart(props: HistoryChartProps) {
         height={Math.max(chartHeight, standingsHeight + 4)}
         map={live}
         days={days}
-        lines={lines}
+        lines={drawn}
         rows={rows}
         values={values}
         selected={selected}
@@ -600,7 +619,7 @@ export function HistoryChart(props: HistoryChartProps) {
         column={hover}
         map={live}
         days={days}
-        lines={lines}
+        lines={drawn}
         selected={selected}
         subject={props.subject}
         pointed={pointed}

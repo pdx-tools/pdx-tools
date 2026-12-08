@@ -252,6 +252,16 @@ describe("focus", () => {
     expect(findKey([row("A>B@1", [1]), row("A>C@2", [1])], "A")).toBeNull();
   });
 
+  it("follows a bare tag, such as a former owner's, by the one lineage that held it", () => {
+    const shown = [row("KUS", [1], true), row("ALO>NBI@1451-03-01", [1]), row("MAM", [1])];
+    const former = { subject: "NBI", released: false, pins: [] };
+    expect(subjectOf(former, shown, false)).toBe("ALO>NBI@1451-03-01");
+    expect(findKey([row("BYZ@1600-01-01", [1])], "BYZ")).toBe("BYZ@1600-01-01");
+    // Two countries held the tag, and neither is its first holder: neither is guessed.
+    const two = [row("ALO>NBI@1451-03-01", [1]), row("NBI@1600-01-01", [1])];
+    expect(findKey(two, "NBI")).toBeNull();
+  });
+
   it("makes a click the subject without one, a pin with one, and releases on the subject", () => {
     const none = [row("a", [1]), row("b", [1])];
     const chosen = pickCountry(NO_FOCUS, none, "b", false);

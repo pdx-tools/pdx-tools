@@ -150,7 +150,8 @@ function SheetFrame({
         {help}
       </Sheet.Header>
       <Sheet.Body className="flex flex-1 flex-col px-4 pt-4">
-        <div className="flex-1 basis-0">{children}</div>
+        {/* No taller than the body, so a figure can fill it; a longer one scrolls the body. */}
+        <div className="min-h-0 flex-1 basis-0">{children}</div>
       </Sheet.Body>
     </div>
   );

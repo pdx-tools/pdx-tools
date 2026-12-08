@@ -264,7 +264,7 @@ export function isNoisy(lines: readonly ChartLine[]): boolean {
 export type HistoryOptionInput = {
   days: readonly number[];
   lines: readonly ChartLine[];
-  /** The world total: one line in the accent color. */
+  /** One line, alone: the world total, or the one country of a figure. */
   world: boolean;
   /** A dot at each save; off for a yearly series. */
   dots: boolean;
@@ -390,10 +390,9 @@ export function historyOption(input: HistoryOptionInput): EChartsOption {
     const has = (i: number) => i >= 0 && i < n && line.values[i] !== null;
     const point = (i: number): Point => [days[i], line.values[i]];
     const first = line.colors.find((x) => x !== null) ?? palette.field;
-    const colorAt = (i: number) =>
-      input.world ? palette.accent : (line.colors[i] ?? line.colors[selected] ?? first);
-    const shown = grey ? palette.field : input.world ? palette.accent : null;
-    const litColor = input.world ? palette.accent : colorAt(selected);
+    const colorAt = (i: number) => line.colors[i] ?? line.colors[selected] ?? first;
+    const shown = grey ? palette.field : null;
+    const litColor = colorAt(selected);
 
     // A join between saves far apart is dashed: it is not a measured trend.
     const joins = (from: number, to: number) => {
@@ -414,7 +413,7 @@ export function historyOption(input: HistoryOptionInput): EChartsOption {
     const z = grey ? 2 : line.role === "subject" ? 5 : line.role === "compared" ? 4 : 3;
     const color = (style: Record<string, unknown>) =>
       shown ? { ...style, color: shown } : line.changes.length ? style : { ...style, color: first };
-    const edge = !grey && !input.world ? edgeFor(first, dark, palette.ground) : null;
+    const edge = !grey ? edgeFor(first, dark, palette.ground) : null;
     // A long join is dashed at rest, so a path can be followed, and goes to fine dots when it
     // recedes; either way nothing solid crosses a span with no saves.
     const dash = (role: LineRole, back: boolean, future: boolean) => {

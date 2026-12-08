@@ -24,7 +24,11 @@ export function ChartRow() {
   const { setCampaignSheet } = useEu4Actions();
   const viz = useVisualization();
   const filename = useSaveFilenameWith(csvSuffix(family, figure));
-  const world = campaignFigures[figure].kind === "world";
+  const kind = campaignFigures[figure].kind;
+  // The world total has no countries; Provinces lists the filter's in its country menu.
+  const filtered = kind !== "world";
+  const csvLabel =
+    kind === "provinces" ? "Download these provinces as CSV" : "Download every figure as CSV";
   return (
     <div className="flex flex-wrap items-center gap-2">
       <Select value={family} onValueChange={(x: FamilyId) => setCampaignSheet({ family: x })}>
@@ -45,12 +49,12 @@ export function ChartRow() {
         </Select.Content>
       </Select>
       <FigureOptions family={family} figure={figure} />
-      {!world && <CountryFilterButton />}
+      {filtered && <CountryFilterButton />}
       <IconButton
         shape="square"
         icon={<TableCellsIcon className="h-4 w-4" />}
-        tooltip="Download every figure as CSV"
-        aria-label="Download every figure as CSV"
+        tooltip={csvLabel}
+        aria-label={csvLabel}
         onClick={async () => {
           try {
             const csvData = await viz.getCsvData();

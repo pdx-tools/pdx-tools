@@ -229,9 +229,14 @@ export function campaignCsv(
       }),
     ),
   );
+  return [header, ...lines].map(csvLine).join("");
+}
+
+/** One line of CSV, quoting the values that need it. */
+export function csvLine(values: readonly (string | number)[]) {
   const cell = (value: string | number) => {
     const text = String(value);
     return /[",\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
   };
-  return [header, ...lines].map((line) => `${line.map(cell).join(",")}\n`).join("");
+  return `${values.map(cell).join(",")}\n`;
 }
