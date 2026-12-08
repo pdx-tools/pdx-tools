@@ -1,4 +1,11 @@
-import { INDEX_FORMAT, indexContent, pickIndex, sealIndex } from "./campaignStore";
+import {
+  INDEX_FORMAT,
+  campaignDir,
+  gameDir,
+  indexContent,
+  pickIndex,
+  sealIndex,
+} from "./campaignStore";
 import type {
   IndexPoint,
   CampaignIndexContent,
@@ -28,16 +35,9 @@ const INDEX_FILES = ["index-a.json", "index-b.json"] as const;
 /** A figures file to write, gzipped. */
 type SnapWrite = { id: string; file: string; gz: Uint8Array<ArrayBuffer> };
 
-async function campaignDir(campaignId: string, create: boolean) {
-  const root = await navigator.storage.getDirectory();
-  const campaigns = await root.getDirectoryHandle("campaigns", { create });
-  return campaigns.getDirectoryHandle(encodeURIComponent(campaignId), { create });
-}
-
-async function removeCampaign(campaignId: string) {
-  const root = await navigator.storage.getDirectory();
-  const campaigns = await root.getDirectoryHandle("campaigns", { create: true });
-  await campaigns
+async function removeCampaign(game: string, campaignId: string) {
+  const dir = await gameDir(game, true);
+  await dir
     .removeEntry(encodeURIComponent(campaignId), { recursive: true })
     .catch((error: unknown) => {
       if (!(error instanceof DOMException && error.name === "NotFoundError")) throw error;
@@ -132,13 +132,13 @@ export function campaignStoreApi<S extends AnalysisStore>(opened: Promise<S>, ga
     let dir: FileSystemDirectoryHandle | null = null;
     let index = null;
     try {
-      dir = await campaignDir(campaignId, false).catch((error: unknown) => {
+      dir = await campaignDir(game, campaignId, false).catch((error: unknown) => {
         if (error instanceof DOMException && error.name === "NotFoundError") return null;
         throw error;
       });
       const read = await readIndex(dir);
       if (read.otherFormat) {
-        await removeCampaign(campaignId);
+        await removeCampaign(game, campaignId);
         dir = null;
       }
       if (read.unreadable) throw Error("No copy of the index is valid");
@@ -235,7 +235,7 @@ export function campaignStoreApi<S extends AnalysisStore>(opened: Promise<S>, ga
       // Kept points always stay; the bound only stops new ones, oldest seen first.
       for (const point of request.points) {
         const snapshot = known(point.id);
-        if (snapshot) entries.set(point.id, { ...point, snapshot, saveFile: null });
+        if (snapshot) entries.set(point.id, { ...point, snapshot });
       }
       let total = [...entries.values()].reduce((sum, x) => sum + (x.snapshot?.bytes ?? 0), 0);
       const writes: SnapWrite[] = [];
@@ -270,7 +270,7 @@ export function campaignStoreApi<S extends AnalysisStore>(opened: Promise<S>, ga
         room -= made.gz.byteLength;
         total += made.snapshot.bytes - (old.snapshot?.bytes ?? 0);
         writes.push({ id: point.id, file: made.snapshot.file, gz: made.gz });
-        entries.set(point.id, { ...point, snapshot: made.snapshot, saveFile: null });
+        entries.set(point.id, { ...point, snapshot: made.snapshot });
       }
       for (const point of [...request.points].sort((a, b) => a.seq - b.seq)) {
         if (entries.has(point.id)) continue;
@@ -288,7 +288,7 @@ export function campaignStoreApi<S extends AnalysisStore>(opened: Promise<S>, ga
         room -= made.gz.byteLength;
         total += data.byteLength;
         writes.push({ id: point.id, file: made.snapshot.file, gz: made.gz });
-        entries.set(point.id, { ...point, snapshot: made.snapshot, saveFile: null });
+        entries.set(point.id, { ...point, snapshot: made.snapshot });
       }
       const points = [...entries.values()];
       return finish(points, writes, full);
@@ -296,9 +296,7 @@ export function campaignStoreApi<S extends AnalysisStore>(opened: Promise<S>, ga
       async function finish(points: IndexPoint[], writes: SnapWrite[], full: boolean) {
         const content: CampaignIndexContent = {
           format: INDEX_FORMAT,
-          game,
           playthroughId: campaignId,
-          keepFiles: false,
           nextSeq: request.nextSeq,
           // Runs of kept points that the load could not add stay with them.
           sessions: [
@@ -321,7 +319,7 @@ export function campaignStoreApi<S extends AnalysisStore>(opened: Promise<S>, ga
             ids: points.map((x) => x.id),
             missing,
           } as const;
-        const dir = await campaignDir(campaignId, true);
+        const dir = await campaignDir(game, campaignId, true);
         const snapDir = await dir.getDirectoryHandle("snap", { create: true });
         const writeSeq = state.writeSeq + 1;
         const started: string[] = [];
@@ -372,7 +370,7 @@ export function campaignStoreApi<S extends AnalysisStore>(opened: Promise<S>, ga
   /** Remove everything this browser keeps of the campaign. */
   const forget = (campaignId: string) =>
     serial(async () => {
-      await removeCampaign(campaignId);
+      await removeCampaign(game, campaignId);
       loaded = { campaignId, ...fresh(false) };
     });
 

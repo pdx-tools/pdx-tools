@@ -14,6 +14,19 @@ import type { SnapshotDescriptor } from "./descriptor";
  */
 export const INDEX_FORMAT = 1;
 
+/** The folder of a game's kept campaigns, in this browser's private files. */
+export async function gameDir(game: string, create: boolean) {
+  const root = await navigator.storage.getDirectory();
+  const campaigns = await root.getDirectoryHandle("campaigns", { create });
+  return campaigns.getDirectoryHandle(game, { create });
+}
+
+/** The folder of what this browser keeps of one campaign. */
+export async function campaignDir(game: string, campaignId: string, create: boolean) {
+  const dir = await gameDir(game, create);
+  return dir.getDirectoryHandle(encodeURIComponent(campaignId), { create });
+}
+
 /** Where a kept point came from. */
 export type PointSource =
   | { kind: "watched"; name: string }
@@ -35,18 +48,14 @@ export type KeptPoint = {
 export type IndexPoint = KeptPoint & {
   /** Null when its figures are missing or could not be read. */
   snapshot: { file: string; bytes: number } | null;
-  /** A copy of the save file, with Keep files on. */
-  saveFile: { file: string; bytes: number } | null;
 };
 
 export type IndexSession = { id: string; fileName: string; startedSeq: number };
 
-/** What this browser keeps of one campaign, in `campaigns/<playthroughId>/`. */
+/** What this browser keeps of one campaign, in `campaigns/<game>/<playthroughId>/`. */
 export type CampaignIndexContent = {
   format: typeof INDEX_FORMAT;
-  game: string;
   playthroughId: string;
-  keepFiles: boolean;
   nextSeq: number;
   sessions: IndexSession[];
   points: IndexPoint[];
