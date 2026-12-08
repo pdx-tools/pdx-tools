@@ -19,6 +19,7 @@ impl<'a> SaveGameQuery<'a> {
                 self.query
                     .country(tag)
                     .and_then(|x| x.name.as_ref())
+                    .filter(|name| !name.is_empty())
                     .cloned()
             })
             .unwrap_or_else(|| tag.to_string())

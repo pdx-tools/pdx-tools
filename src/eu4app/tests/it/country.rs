@@ -1,5 +1,5 @@
-use crate::workspace;
-use eu4app::CountryHistoryEventKind;
+use crate::{parse, workspace};
+use eu4app::{CountryHistoryEventKind, Eu4Workspace};
 use eu4save::{CountryTag, ProvinceId};
 
 #[test]
@@ -75,4 +75,24 @@ fn cultures_religions_and_states_have_their_game_names() {
         .map(|x| (x.id.as_str(), x.name.as_str()))
         .collect();
     assert!(religions.contains(&("catholic", "Catholic")));
+}
+
+#[test]
+fn countries_named_empty_in_the_save_show_their_tag() {
+    // Some saves store custom nations with `name=""`.
+    let d00 = CountryTag::new(*b"D00");
+    let out = parse("gra.eu4");
+    let mut save = out.save;
+    let (_, country) = save
+        .game
+        .countries
+        .iter_mut()
+        .find(|(tag, _)| *tag == d00)
+        .unwrap();
+    country.name = Some(String::new());
+    let ws = Eu4Workspace::embedded(save, out.encoding);
+
+    assert_eq!(ws.localize_country(d00), "D00");
+    let listed = ws.countries().into_iter().find(|c| c.tag == "D00").unwrap();
+    assert_eq!(listed.name, "D00");
 }
