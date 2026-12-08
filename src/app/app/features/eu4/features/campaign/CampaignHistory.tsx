@@ -886,7 +886,6 @@ function CampaignView({
       format={figure.format}
       fine={figure.fine}
       tick={figure.tick}
-      yearOf={yearOfDay}
       dateOf={dateOfDay}
       label={`${figure.title}, ${formatLongDate(selectedSave.date)}`}
       heads={heads}
@@ -1261,7 +1260,9 @@ function StoreTrouble({ campaignId }: { campaignId: string | null }) {
     return <span className={amber}>This browser doesn&apos;t keep figures between visits</span>;
   if (state === "full" && !watching) return <span className={amber}>{STORAGE_FULL}</span>;
   if (state === "partial")
-    return <span className={amber}>Analysis is full: the earliest kept saves didn&apos;t load</span>;
+    return (
+      <span className={amber}>Analysis is full: the earliest kept saves didn&apos;t load</span>
+    );
   return null;
 }
 

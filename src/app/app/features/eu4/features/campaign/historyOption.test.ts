@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { dayNumber } from "@/features/timeline/date";
-import { valueScale } from "./history";
+import { saveLabels, valueScale } from "./history";
 import {
   historyOption,
   isNoisy,
@@ -50,8 +50,7 @@ const input = (
   zoomed: false,
   sparse: true,
   long: (gap) => gap > 5 * 365,
-  xLabels: { kind: "saves", columns: [0, 1, 2, 3, 4] },
-  yearOf: String,
+  xLabels: { kind: "saves", columns: [0, 1, 2, 3, 4], label: String },
   palette: palettes.light,
   dark: false,
   tick: String,
@@ -112,6 +111,47 @@ describe("historyOption", () => {
       "1446 Jan",
       "1446 Mar",
       "1446 May",
+    ]);
+  });
+
+  it("labels saves by year, and by month too where two share a year", () => {
+    const labels = (at: number[]) => {
+      const scaled = plotMap(
+        { left: 46, top: 22, width: 482, height: 360 },
+        [at[0], at.at(-1)!],
+        scale,
+      );
+      const selected = at.length - 1;
+      const { kept, label } = saveLabels(at, at.map(scaled.x), selected);
+      const flat = line(
+        "FRA",
+        at.map(() => 1),
+      );
+      const option = historyOption(
+        input([flat], {
+          days: at,
+          map: scaled,
+          selected,
+          xLabels: { kind: "saves", columns: kept, label },
+        }),
+      );
+      const { axisLabel } = option.xAxis as {
+        axisLabel: { customValues: number[]; formatter: (day: number) => string };
+      };
+      return axisLabel.customValues.map(axisLabel.formatter);
+    };
+    expect(labels(days)).toEqual(["1502", "1526", "1547", "1580", "{b|1602}"]);
+    // A watched game's monthly autosaves of one year.
+    const monthly = [2, 3, 4, 5, 6, 7, 8, 9].map((month) => year(1445, month, 1));
+    expect(labels(monthly)).toEqual([
+      "1445 Feb",
+      "1445 Mar",
+      "1445 Apr",
+      "1445 May",
+      "1445 Jun",
+      "1445 Jul",
+      "1445 Aug",
+      "{b|1445 Sep}",
     ]);
   });
 

@@ -1,4 +1,5 @@
 import type { LineageCell } from "@/wasm/wasm_eu4";
+import { DAY_LABELS, MONTH_LABELS, YEAR_LABELS } from "./timeTicks";
 
 /**
  * The rules of the history chart that do not draw anything: its value scale,
@@ -252,23 +253,29 @@ export function saveSpacing(days: readonly number[]) {
 }
 
 /**
- * The save years to label on the time axis, as x positions in pixels: the
+ * The saves to label on the time axis, by index, and their label: the
  * selected save first, then the others from the ends inward, each kept only
- * if it stands clear of those already kept.
+ * if it stands clear of those already kept. A label names the year, or the
+ * month too where two kept saves share a year, and the day where they share
+ * a month. The longer label takes more room.
  */
-export function saveYearLabels(
-  xs: readonly number[],
-  selected: number,
-  clearance: number,
-): number[] {
-  const order = [selected, 0, xs.length - 1];
-  for (let i = 1; i < xs.length - 1; i++) order.push(i);
-  const kept: number[] = [];
-  for (const i of order) {
-    if (i < 0 || i >= xs.length || kept.includes(i)) continue;
-    if (kept.every((k) => Math.abs(xs[k] - xs[i]) >= clearance)) kept.push(i);
+export function saveLabels(days: readonly number[], xs: readonly number[], selected: number) {
+  const clear = (room: number) => {
+    const order = [selected, 0, xs.length - 1];
+    for (let i = 1; i < xs.length - 1; i++) order.push(i);
+    const kept: number[] = [];
+    for (const i of order) {
+      if (i < 0 || i >= xs.length || kept.includes(i)) continue;
+      if (kept.every((k) => Math.abs(xs[k] - xs[i]) >= room)) kept.push(i);
+    }
+    return kept.sort((a, b) => a - b);
+  };
+  for (const labels of [YEAR_LABELS, MONTH_LABELS]) {
+    const kept = clear(labels.room);
+    if (new Set(kept.map((i) => labels.label(days[i]))).size === kept.length)
+      return { kept, label: labels.label };
   }
-  return kept.sort((a, b) => a - b);
+  return { kept: clear(DAY_LABELS.room), label: DAY_LABELS.label };
 }
 
 /** The subject and the held comparisons that the reader chose. */

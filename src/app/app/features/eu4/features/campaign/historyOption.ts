@@ -279,11 +279,10 @@ export type HistoryOptionInput = {
   sparse: boolean;
   /** A gap in days that is not drawn as a measured trend. */
   long: (gap: number) => boolean;
-  /** The save years to label, as columns, or round ticks in days with their labels. */
+  /** The saves to label, as columns, or round ticks in days, with their labels. */
   xLabels:
-    | { kind: "saves"; columns: readonly number[] }
+    | { kind: "saves"; columns: readonly number[]; label: (day: number) => string }
     | { kind: "ticks"; days: readonly number[]; label: (day: number) => string };
-  yearOf: (day: number) => string;
   palette: Palette;
   dark: boolean;
   /** A round value on the value axis, with the axis step. */
@@ -752,12 +751,10 @@ export function historyOption(input: HistoryOptionInput): EChartsOption {
       },
       axisLabel: {
         customValues: labels,
-        formatter: (day: number) =>
-          input.xLabels.kind === "ticks"
-            ? input.xLabels.label(day)
-            : day === selDay
-              ? `{b|${input.yearOf(day)}}`
-              : input.yearOf(day),
+        formatter: (day: number) => {
+          const text = input.xLabels.label(day);
+          return input.xLabels.kind === "saves" && day === selDay ? `{b|${text}}` : text;
+        },
         rich: { b: { fontWeight: 700, color: palette.ink, fontSize: 12 } },
         color: palette.faint,
         fontSize: 12,

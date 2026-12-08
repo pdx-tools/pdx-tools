@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { dayNumber } from "@/features/timeline/date";
 import type { LineageCell } from "@/wasm/wasm_eu4";
 import {
   NO_FOCUS,
@@ -13,7 +14,7 @@ import {
   pickCountry,
   placeRows,
   saveSpacing,
-  saveYearLabels,
+  saveLabels,
   standingsAt,
   subjectOf,
   valueScale,
@@ -222,12 +223,15 @@ describe("saveSpacing", () => {
   });
 });
 
-describe("saveYearLabels", () => {
+describe("saveLabels", () => {
   it("keeps the selected year and the ends, and drops a year too close to a kept one", () => {
     // 1510, 1571, 1636, 1654, 1691: 1654 is too close to 1636.
+    const days = [1510, 1571, 1636, 1654, 1691].map((year) =>
+      dayNumber({ year, month: 1, day: 1 }),
+    );
     const xs = [0, 120, 250, 286, 360];
-    expect(saveYearLabels(xs, 4, 40)).toEqual([0, 1, 2, 4]);
-    expect(saveYearLabels(xs, 3, 40)).toEqual([0, 1, 3, 4]);
+    expect(saveLabels(days, xs, 4).kept).toEqual([0, 1, 2, 4]);
+    expect(saveLabels(days, xs, 3).kept).toEqual([0, 1, 3, 4]);
   });
 });
 
