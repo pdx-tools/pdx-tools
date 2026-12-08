@@ -467,8 +467,14 @@ impl Eu4Workspace<'_> {
                 development: eu4game::analysis::province_development(prov),
                 expand_infrastructure: prov.expand_infrastructure,
                 num_centralized_state: prov.num_centralize_state,
-                religion: prov.religion.clone(),
-                culture: prov.culture.clone(),
+                religion: prov
+                    .religion
+                    .as_ref()
+                    .map(|x| String::from(self.game.religion(x).map_or(x.as_str(), |r| r.name))),
+                culture: prov
+                    .culture
+                    .as_ref()
+                    .map(|x| String::from(self.game.localize(x).unwrap_or(x))),
                 terrain: self
                     .game
                     .get_province(id)
@@ -677,7 +683,10 @@ impl Eu4Workspace<'_> {
             base_production: province.base_production,
             base_manpower: province.base_manpower,
             religion,
-            culture: province.culture.clone(),
+            culture: province
+                .culture
+                .as_ref()
+                .map(|x| String::from(self.game.localize(x).unwrap_or(x))),
             devastation: province.devastation,
             trade_goods: province.trade_goods.clone(),
             latent_trade_goods: province.latent_trade_goods.clone(),
