@@ -5,9 +5,7 @@ import type { CampaignIndexContent } from "./campaignStore";
 
 const content = (nextSeq: number): CampaignIndexContent => ({
   format: 1,
-  game: "eu4",
   playthroughId: "c",
-  keepFiles: false,
   nextSeq,
   sessions: [{ id: "s", fileName: "autosave.eu4", startedSeq: 0 }],
   points: [
@@ -20,7 +18,6 @@ const content = (nextSeq: number): CampaignIndexContent => ({
       source: { kind: "watched", name: "autosave.eu4" },
       sourceKeys: [],
       snapshot: { file: "a.gz", bytes: 10 },
-      saveFile: null,
     },
   ],
 });

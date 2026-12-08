@@ -1,49 +1,15 @@
 import { afterEach, expect, it, vi } from "vitest";
 import type { KeptPoint } from "./campaignStore";
 import { campaignStoreApi } from "./campaignStoreWorker";
+import { Dir } from "./fakePrivateFiles";
 import { MEMORY_LIMIT_ERROR, SNAPSHOT_VERSION_ERROR } from "./session";
 import type { AnalysisStore } from "./session";
 
-/** A browser's private files, in memory. */
-class Dir {
-  dirs = new Map<string, Dir>();
-  files = new Map<string, Uint8Array>();
-  async getDirectoryHandle(name: string, options?: { create?: boolean }) {
-    if (!this.dirs.has(name)) {
-      if (!options?.create) throw new DOMException("missing", "NotFoundError");
-      this.dirs.set(name, new Dir());
-    }
-    return this.dirs.get(name)!;
-  }
-  async getFileHandle(name: string, options?: { create?: boolean }) {
-    if (!this.files.has(name)) {
-      if (!options?.create) throw new DOMException("missing", "NotFoundError");
-      this.files.set(name, new Uint8Array());
-    }
-    const files = this.files;
-    return {
-      getFile: async () => new File([files.get(name)!.slice()], name),
-      createSyncAccessHandle: async () => ({
-        truncate: () => files.set(name, new Uint8Array()),
-        write: (bytes: Uint8Array) => {
-          if (full(name)) throw new DOMException("full", "QuotaExceededError");
-          return files.set(name, bytes.slice()).size;
-        },
-        flush: () => {},
-        close: () => {},
-      }),
-    };
-  }
-  async removeEntry(name: string) {
-    if (!this.files.delete(name) && !this.dirs.delete(name))
-      throw new DOMException("missing", "NotFoundError");
-  }
-}
-
-let root = new Dir();
-let quota = 1e9;
 /** The files whose writes the browser refuses, though its estimate had room. */
 let full = (_name: string) => false;
+const refused = (name: string) => full(name);
+let root = new Dir(refused);
+let quota = 1e9;
 vi.stubGlobal("navigator", {
   storage: {
     getDirectory: async () => root,
@@ -51,7 +17,7 @@ vi.stubGlobal("navigator", {
   },
 });
 afterEach(() => {
-  root = new Dir();
+  root = new Dir(refused);
   quota = 1e9;
   full = () => false;
 });
@@ -84,7 +50,9 @@ const point = (id: string, seq: number): KeptPoint => ({
   sourceKeys: [],
 });
 const request = (...points: KeptPoint[]) => ({ nextSeq: points.length, sessions: [], points });
-const snaps = () => [...root.dirs.get("campaigns")!.dirs.get("c")!.dirs.get("snap")!.files.keys()];
+const snaps = () => [
+  ...root.dirs.get("campaigns")!.dirs.get("eu4")!.dirs.get("c")!.dirs.get("snap")!.files.keys(),
+];
 
 it("keeps its points between visits, within the bound, and mends a lost one", async () => {
   const first = fakeStore();
@@ -98,7 +66,12 @@ it("keeps its points between visits, within the bound, and mends a lost one", as
   });
 
   // The browser lost the figures of b.
-  await root.dirs.get("campaigns")!.dirs.get("c")!.dirs.get("snap")!.removeEntry("b.gz");
+  await root.dirs
+    .get("campaigns")!
+    .dirs.get("eu4")!
+    .dirs.get("c")!
+    .dirs.get("snap")!
+    .removeEntry("b.gz");
   const second = fakeStore();
   const visit2 = campaignStoreApi(Promise.resolve(second.store), "eu4");
   const restored = await visit2.restore(1, "c", 100);
@@ -152,7 +125,7 @@ it("discards an index of another format, with its figures, and starts afresh", a
   const visit1 = campaignStoreApi(Promise.resolve(first.store), "eu4");
   await visit1.restore(1, "c", 100);
   await visit1.persist("c", request(point("a", 0)), 20);
-  const dir = root.dirs.get("campaigns")!.dirs.get("c")!;
+  const dir = root.dirs.get("campaigns")!.dirs.get("eu4")!.dirs.get("c")!;
   for (const [name, bytes] of dir.files) {
     const index = JSON.parse(new TextDecoder().decode(bytes));
     dir.files.set(name, new TextEncoder().encode(JSON.stringify({ ...index, format: 0 })));
@@ -242,13 +215,18 @@ it("keeps the watch run of kept points that the load could not add", async () =>
     100,
   );
   // The figures of the run's point are lost, so the next visit can't add it.
-  await root.dirs.get("campaigns")!.dirs.get("c")!.dirs.get("snap")!.removeEntry("w.gz");
+  await root.dirs
+    .get("campaigns")!
+    .dirs.get("eu4")!
+    .dirs.get("c")!
+    .dirs.get("snap")!
+    .removeEntry("w.gz");
   const next = fakeStore();
   const visit = campaignStoreApi(Promise.resolve(next.store), "eu4");
   await visit.restore(1, "c", 100);
   next.held.add("b");
   await visit.persist("c", request(point("a", 0), point("b", 2)), 100);
-  const dir = root.dirs.get("campaigns")!.dirs.get("c")!;
+  const dir = root.dirs.get("campaigns")!.dirs.get("eu4")!.dirs.get("c")!;
   const index = JSON.parse(new TextDecoder().decode(dir.files.get("index-a.json")));
   expect(index.sessions).toEqual([{ id: "s", fileName: "autosave.eu4", startedSeq: 1 }]);
   expect(index.points.map((x: { id: string }) => x.id).sort()).toEqual(["a", "b", "w"]);

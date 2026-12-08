@@ -41,6 +41,7 @@ export function Eu4CampaignAnalysis() {
   useCampaignStore({
     history: useEu4History,
     analysis: eu4Analysis,
+    game: "eu4",
     playthroughId,
   });
   return null;

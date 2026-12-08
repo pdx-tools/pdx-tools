@@ -4,7 +4,7 @@ import { IMPORT_BUSY_ERROR, analysisAdmission } from "./admission";
 import { isAnalysisPaused } from "./analysisState";
 import type { AnalysisHistory, CampaignStoreStatus } from "./analysisState";
 import type { SnapshotDescriptor } from "./descriptor";
-import { markKept, mergeRestored, persistRequest } from "./campaignStore";
+import { campaignDir, markKept, mergeRestored, persistRequest } from "./campaignStore";
 import { STALE_GENERATION_ERROR } from "./session";
 import type { AnalysisStore, DescriptorOf } from "./session";
 import type { StoringAnalysisWorkerClient } from "./workerClient";
@@ -17,16 +17,17 @@ function report(error: unknown) {
 }
 
 /** Whether this browser keeps a folder of the campaign, without starting a worker. */
-async function keptFolder(campaignId: string): Promise<"found" | "none" | "unavailable"> {
-  let root: FileSystemDirectoryHandle;
+async function keptFolder(
+  game: string,
+  campaignId: string,
+): Promise<"found" | "none" | "unavailable"> {
   try {
-    root = await navigator.storage.getDirectory();
+    await navigator.storage.getDirectory();
   } catch {
     return "unavailable";
   }
   try {
-    const campaigns = await root.getDirectoryHandle("campaigns");
-    await campaigns.getDirectoryHandle(encodeURIComponent(campaignId));
+    await campaignDir(game, campaignId, false);
     return "found";
   } catch (error) {
     // Any other failure is for the worker's load to judge.
@@ -68,10 +69,13 @@ const setStatus = <D extends SnapshotDescriptor>(
 export function useCampaignStore<S extends AnalysisStore>({
   history,
   analysis,
+  game,
   playthroughId,
 }: {
   history: AnalysisHistory<DescriptorOf<S>>;
   analysis: StoringAnalysisWorkerClient<S>;
+  /** The game whose worker keeps the campaign's points. */
+  game: string;
   playthroughId: string | null;
 }) {
   useEffect(() => {
@@ -170,7 +174,7 @@ export function useCampaignStore<S extends AnalysisStore>({
 
     const restore = async () => {
       const generation = analysis.generation();
-      const found = await keptFolder(campaignId);
+      const found = await keptFolder(game, campaignId);
       // Nothing kept yet: no worker starts until there is a point to keep.
       if (found !== "found") {
         if (cancelled || generation !== analysis.generation()) return;
@@ -230,7 +234,7 @@ export function useCampaignStore<S extends AnalysisStore>({
         if (ready() && next) void analysis.persist(campaignId, next).catch(report);
       }
     };
-  }, [playthroughId, history, analysis]);
+  }, [playthroughId, history, analysis, game]);
 }
 
 /**
