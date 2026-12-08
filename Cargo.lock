@@ -1067,6 +1067,7 @@ dependencies = [
  "eu4save",
  "highway",
  "pdx-fixtures",
+ "pdx-save-codec",
  "pdx-tokens",
  "pdx-zstd",
  "schemas",

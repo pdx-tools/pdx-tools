@@ -58,6 +58,9 @@ pub trait Game: Sized + 'static {
     const GAME: &'static str;
     /// The kinds of data in the payload, such as "observations" or "map".
     const ARTIFACTS: &'static [&'static str];
+    /// True when saves of one date can be kept together, such as states of
+    /// two branches of the campaign after the game went back.
+    const BRANCHES: bool = false;
     /// The descriptor fields of this game: a struct with named fields, as
     /// JavaScript reads them next to the common fields. A game without
     /// fields uses an empty struct.
@@ -519,6 +522,27 @@ mod tests {
             "AnalysisStaleGeneration"
         );
         assert!(!session.append(4, &late, usize::MAX).unwrap().duplicate);
+    }
+
+    #[test]
+    fn a_removed_snapshot_frees_its_date_and_its_columns() {
+        let mut session = session();
+        let before = session.memory();
+        let stale = snapshot_id("test", "b");
+        let other = observation(descriptor("other", 14100101, "[42]"), &[42]).encode();
+        assert!(matches!(
+            session.append(0, &other, usize::MAX).unwrap_err(),
+            AnalysisError::DateConflict { .. }
+        ));
+        assert_eq!(
+            session.remove(1, std::slice::from_ref(&stale)).unwrap_err(),
+            AnalysisError::Stale
+        );
+        session.remove(0, std::slice::from_ref(&stale)).unwrap();
+        session.snapshot(&stale).unwrap_err();
+        assert!(session.memory().buffer_bytes < before.buffer_bytes);
+        session.append(0, &other, usize::MAX).unwrap();
+        assert_eq!(session.memory(), before);
     }
 
     #[test]
