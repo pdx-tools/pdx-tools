@@ -21,6 +21,8 @@ type CampaignSaveInputs = {
   entries: readonly LocalSaveEntry[];
 
   openEntry: LocalSaveEntry | undefined;
+  /** See `CampaignAdapter`. */
+  laterUnknownFilesJoin?: boolean;
 };
 
 /** A save of the campaign that the list left out, because another save has its date. */
@@ -31,7 +33,13 @@ export type LeftOutSave = Readonly<{ save: CampaignSave; kept: CampaignSave }>;
  * Keep files selected with a campaign save visible while their membership is unknown.
  * The saves of the campaign that share a date with a point are left out.
  */
-export function mergeCampaign({ open, uploads, entries, openEntry }: CampaignSaveInputs): {
+export function mergeCampaign({
+  open,
+  uploads,
+  entries,
+  openEntry,
+  laterUnknownFilesJoin = false,
+}: CampaignSaveInputs): {
   saves: CampaignSave[];
   leftOut: LeftOutSave[];
 } {
@@ -79,16 +87,15 @@ export function mergeCampaign({ open, uploads, entries, openEntry }: CampaignSav
     ofGame.filter((x) => x.membership === "same").map((x) => x.entry.batch),
   );
   if (openEntry !== undefined) campaignBatches.add(openEntry.batch);
-  // Each host and player of an EU4 multiplayer campaign writes another
-  // metadata campaign id, so a file added after the campaign's first known
-  // save is taken as one of its saves until a full parse says otherwise,
-  // unless its drop or its metadata id ties it to another campaign.
+  // A file added after the campaign's first known save is taken as one of
+  // its saves until a full parse says otherwise, unless its drop or its
+  // metadata id ties it to another campaign.
   const start = Math.min(...campaignBatches);
   const other = ofGame.filter((x) => x.membership === "different");
   const otherBatches = new Set(other.map((x) => x.entry.batch));
   const otherHints = new Set(other.map((x) => x.identity.campaignIdHint));
   const added = (entry: LocalSaveEntry, identity: SaveIdentity, membership: Membership) =>
-    game === "eu4" &&
+    laterUnknownFilesJoin &&
     membership === "unknown" &&
     entry.batch > start &&
     !otherBatches.has(entry.batch) &&
@@ -122,7 +129,7 @@ export function mergeCampaign({ open, uploads, entries, openEntry }: CampaignSav
       if (
         current.isOpen ||
         // A file taken in only until a full parse never displaces a save known to be of the campaign.
-        (game === "eu4" &&
+        (laterUnknownFilesJoin &&
           membership === "unknown" &&
           current.membership === "same" &&
           canOpen(current)) ||

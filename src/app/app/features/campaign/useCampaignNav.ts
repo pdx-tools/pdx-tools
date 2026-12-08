@@ -26,6 +26,12 @@ import type {
 export type CampaignAdapter = {
   /** Capture view state before changing saves. */
   captureCarry: () => CampaignCarry | Promise<CampaignCarry>;
+  /**
+   * Take a file added after the campaign's first known save as one of its
+   * saves while its campaign is unknown. A game sets this when the metadata
+   * of one campaign's saves can name different campaigns.
+   */
+  laterUnknownFilesJoin?: boolean;
 } & (
   | {
       /** The step ends when preparation and navigation finish. */
@@ -161,8 +167,9 @@ export function useCampaignNav(
             uploads: uploads.data?.saves ?? [],
             entries,
             openEntry,
+            laterUnknownFilesJoin: adapter.laterUnknownFilesJoin,
           }),
-    [uploads.data, entries, open, openEntry],
+    [uploads.data, entries, open, openEntry, adapter.laterUnknownFilesJoin],
   );
 
   const leaveFor = async (

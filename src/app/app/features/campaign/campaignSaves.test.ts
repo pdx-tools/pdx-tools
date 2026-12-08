@@ -233,6 +233,7 @@ describe("mergeCampaign", () => {
 
     it("takes files added one at a time as saves of the campaign while their campaign is unknown", () => {
       const { saves } = mergeCampaign({
+        laterUnknownFilesJoin: true,
         open: open("h1"),
         uploads: [],
         entries: [first, eu4("second", "1526-04-18", "h2", 2), eu4("third", "1547-06-09", "h3", 3)],
@@ -243,10 +244,19 @@ describe("mergeCampaign", () => {
         ["local:second", "unknown"],
         ["local:third", "unknown"],
       ]);
+      // A game whose saves always name their campaign leaves them out until they are read.
+      const { saves: alone } = mergeCampaign({
+        open: open("h1"),
+        uploads: [],
+        entries: [first, eu4("second", "1526-04-18", "h2", 2)],
+        openEntry: first,
+      });
+      expect(alone.map((x) => x.key)).toEqual(["local:first"]);
     });
 
     it("takes files added together the same way", () => {
       const { saves } = mergeCampaign({
+        laterUnknownFilesJoin: true,
         open: open("h1"),
         uploads: [],
         entries: [first, eu4("second", "1526-04-18", "h2", 2), eu4("third", "1547-06-09", "h3", 2)],
@@ -265,6 +275,7 @@ describe("mergeCampaign", () => {
         },
       };
       const { saves } = mergeCampaign({
+        laterUnknownFilesJoin: true,
         open: open("h1"),
         uploads: [],
         entries: [
@@ -286,6 +297,7 @@ describe("mergeCampaign", () => {
 
     it("keeps a save known to be of the campaign over an added file of its date", () => {
       const saves = mergeCampaign({
+        laterUnknownFilesJoin: true,
         open: open("h1"),
         uploads: [{ ...upload("u", "1526-04-18"), game: "eu4" }],
         entries: [first, eu4("other", "1526-04-18", "x", 2), eu4("third", "1547-06-09", "h3", 2)],
@@ -297,6 +309,7 @@ describe("mergeCampaign", () => {
     it("keeps a usable save of the campaign over an unknown file of the same drop", () => {
       const known = eu4("known", "1600-01-01", "h1", 2, true);
       const saves = mergeCampaign({
+        laterUnknownFilesJoin: true,
         open: open("h1"),
         uploads: [{ ...upload("u", "1550-01-01"), game: "eu4" }],
         entries: [first, known, eu4("other", "1550-01-01", "x", 2)],
@@ -308,6 +321,7 @@ describe("mergeCampaign", () => {
     it("does not take files from before the campaign's first known save", () => {
       const later = eu4("open", "1580-10-21", "h4", 5, true);
       const { saves } = mergeCampaign({
+        laterUnknownFilesJoin: true,
         open: { ...open("h4"), date: { year: 1580, month: 10, day: 21 } },
         uploads: [],
         entries: [eu4("earlier", "1450-01-01", "e", 4), later, eu4("added", "1602-03-16", "s", 6)],
