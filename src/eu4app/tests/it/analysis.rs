@@ -1,5 +1,5 @@
 use campaign_analysis::{Query, Selection, Session, View};
-use eu4game::analysis::{self, CountryMetric, Eu4Analysis, Eu4Answer, Eu4Query};
+use eu4app::analysis::{self, CountryMetric, Eu4Analysis, Eu4Answer, Eu4Query};
 use eu4save::query::Query as SaveQuery;
 use eu4save::{CountryTag, ProvinceId};
 

@@ -1,12 +1,12 @@
 //! Compact province and country observations of one save for campaign
 //! analysis.
 
-use crate::shared::playthrough_id;
 use campaign_analysis::{
     AnalysisError, Columns, DecodeError, Decoder, Encoder, Game, IndexRegistry, NullableColumn,
     Observation, PayloadError, ReferenceError, Series, SnapshotDescriptor, SnapshotSource, Table,
     View,
 };
+use eu4game::shared::playthrough_id;
 use eu4save::{CountryTag, ProvinceId, models::Province, query::Query};
 use std::collections::BTreeSet;
 use std::hash::{Hash, Hasher};

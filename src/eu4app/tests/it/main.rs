@@ -1,6 +1,7 @@
 use eu4app::Eu4Workspace;
 use eu4game::shared::{Eu4Parser, Eu4SaveOutput};
 
+mod analysis;
 mod country;
 mod modifiers;
 mod regency;
