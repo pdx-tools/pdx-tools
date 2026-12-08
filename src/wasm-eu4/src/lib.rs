@@ -1,9 +1,9 @@
 use crate::models::{
     CountriesCasualties, CountriesExpenses, CountriesIncome, CountryCultures, CountryInfoList,
-    CountryLeaders, CountryStateDetailsList, CountryTags, Estates, GreatPowers, IdeaGroups,
-    LocalizedTags, OptionalCountryTag, OwnedDevelopmentStatesList, PlayerHistories, Players,
-    ProvinceList, ProvincePlaces, RunningMonarchs, SingleCountryWarCasualtiesList, StringList,
-    Wars,
+    CountryLeaders, CountryStateDetailsList, CountryTags, CountryWars, Estates, GreatPowers,
+    IdeaGroups, LocalizedTags, OptionalCountryTag, OwnedDevelopmentStatesList, PlayerHistories,
+    Players, ProvinceList, ProvincePlaces, RunningMonarchs, SingleCountryWarCasualtiesList,
+    StringList, Wars,
 };
 use eu4app::{
     AchievementsScore, CountryAdvisors, CountryDetails, CountryHistory, CountryInstitution,
@@ -395,6 +395,11 @@ impl SaveFile {
 
     pub fn wars(&self, payload: Ts<TagFilter>) -> Result<Ts<Wars>, JsError> {
         into_ts(self.ws.wars(&payload.to_rust()?).into())
+    }
+
+    /// The wars of a country, by the tag it holds in this save.
+    pub fn country_wars(&self, tag: &str) -> Result<Ts<CountryWars>, JsError> {
+        into_ts(self.ws.country_wars(parse_tag(tag)?).into())
     }
 
     pub fn get_country_casualties(
