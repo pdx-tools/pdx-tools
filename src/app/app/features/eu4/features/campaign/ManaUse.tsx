@@ -96,12 +96,14 @@ export function ManaUseView({
     error,
     loading: queryLoading,
   } = useAnalysisQuery(eu4Analysis, useEu4History, playthroughId, queries, selection);
-  // A toggle of a type or a change of countries keeps the last answer until the next.
+  // A toggle of a type or a change of countries keeps the last answer until the next,
+  // with the types it is of, so the table never names other types over it.
   const answer = useMemo(
-    () => ({ result: answers?.uses ?? null, snapshotIds }),
-    [answers, snapshotIds],
+    () => ({ result: answers?.uses ?? null, snapshotIds, types: view.types }),
+    [answers, snapshotIds, view.types],
   );
-  const { result, snapshotIds: ids } = useHeld(answer, !!answers, "mana-use");
+  const { result, snapshotIds: ids, types } = useHeld(answer, !!answers, "mana-use");
+  const shown = { ...view, types };
   const { columns, lines, missing, unclear, spentNothing } = useMemo(() => {
     const { columns, at } = alignColumns(ids, campaign.saves);
     const lines: UseLine[] = (result ?? []).flatMap((x) => {
@@ -136,8 +138,12 @@ export function ManaUseView({
     lines.find((x) => x.played) ??
     lines[0] ??
     null;
-  // The followed country has no mana figures, so another is shown: say so.
-  const followedTag = missing.find((tag) => tag === focus.subject) ?? null;
+  // The followed country has no mana figures, so another is shown: say so. A followed
+  // key that a tag switch extended still names the tag.
+  const subjectKey = focus.subject;
+  const followedTag = subjectKey
+    ? (missing.find((tag) => findKey([{ key: subjectKey }], tag)) ?? null)
+    : null;
   const missingFollowed = !chosen && !followed && followedTag ? nameOf(names, followedTag) : null;
   const notes = missing.length
     ? {
@@ -183,7 +189,7 @@ export function ManaUseView({
     failed: !!error,
     hasResult: !!result,
     allSpentNothing: spentNothing,
-    view: { ...view, use: "all" },
+    view: { ...shown, use: "all" },
   });
   if (!subject || selected < 0 || !columns.length) {
     return (
@@ -263,12 +269,12 @@ export function ManaUseView({
           />
           <table className="min-w-64 grow self-start text-sm tabular-nums">
             <caption className="sr-only">
-              {subject.name}, {typesText(view)} by use, {formatLongDate(selectedSave.date)}
+              {subject.name}, {typesText(shown)} by use, {formatLongDate(selectedSave.date)}
             </caption>
             <thead>
               <tr className="text-xs text-gray-600 dark:text-gray-300">
                 <th className="text-left font-normal">
-                  {typesText(view)[0].toUpperCase() + typesText(view).slice(1)}
+                  {typesText(shown)[0].toUpperCase() + typesText(shown).slice(1)}
                 </th>
                 <th className="text-right font-normal">spent</th>
                 <th className="text-right font-normal">share</th>
