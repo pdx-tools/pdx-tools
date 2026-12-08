@@ -574,7 +574,8 @@ function useChartCountries(campaignId: string | null) {
       cancelled = true;
     };
   }, [current, campaignId, filter, key, asked]);
-  return { chart: current, error: failed?.asked === asked ? failed.error : null };
+  // A chart that loaded after a failure clears it.
+  return { chart: current, error: failed?.asked === asked && !current ? failed.error : null };
 }
 
 /** A generated tag that the chart leaves out, and the saves that say it was played. */
