@@ -235,7 +235,6 @@ export async function forgetCampaign<S extends AnalysisStore>(
 ) {
   const lease = await importLease();
   try {
-    await analysis.forget(campaignId);
     const state = history.getState();
     const held = new Set([
       ...Object.values(state.sources).map((x) => x.snapshotId),
@@ -244,7 +243,9 @@ export async function forgetCampaign<S extends AnalysisStore>(
     const ids = state.snapshots
       .filter((x) => x.campaignId === campaignId && !held.has(x.id))
       .map((x) => x.id);
+    // Out of the analysis first, so a write queued behind the Forget cannot keep them again.
     await analysis.remove(ids);
+    await analysis.forget(campaignId);
     history.setState((state) => {
       const rest = withoutSnapshots(state, ids);
       // The open files are kept again.
