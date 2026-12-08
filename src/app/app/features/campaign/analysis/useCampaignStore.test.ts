@@ -19,6 +19,7 @@ import type { SnapshotDescriptor } from "./descriptor";
 import { Dir, fakeLocks } from "./fakePrivateFiles";
 import { forgetCampaign, useCampaignStore } from "./useCampaignStore";
 import type { StoringAnalysisWorkerClient } from "./workerClient";
+import { MEMORY_LIMIT_ERROR } from "./session";
 import type { AnalysisStore } from "./session";
 
 let root = new Dir();
@@ -39,11 +40,15 @@ afterEach(() => {
 const descriptor = (id: string) =>
   ({ id, campaignId: "c", dateSort: 15000101 + id.charCodeAt(0) }) as SnapshotDescriptor;
 
-/** A tab of the campaign: its analysis state, and a worker whose snapshot of a point is its ID. */
-function tab() {
+/**
+ * A tab of the campaign: its analysis state, and a worker whose snapshot of
+ * a point is its ID. Its analysis holds `limit` snapshots.
+ */
+function tab(limit = 100) {
   const held = new Set<string>();
   const store = {
     append: (_generation: number, data: Uint8Array) => {
+      if (held.size >= limit) throw Object.assign(Error(), { name: MEMORY_LIMIT_ERROR });
       const id = new TextDecoder().decode(data);
       held.add(id);
       return { descriptor: descriptor(id), duplicate: false, memory: {} };
@@ -60,11 +65,11 @@ function tab() {
     claim: () => {},
     restore: async (campaignId: string) => ({
       generation: 1,
-      reply: await api.restore(1, campaignId, 100),
+      reply: await api.restore(1, campaignId, limit),
     }),
     persist: vi.fn(api.persist),
     forget: api.forget,
-    remove: async () => {},
+    remove: async (ids: string[]) => ids.forEach((id) => held.delete(id)),
   };
   const history = create<CampaignAnalysisState>()((set) => campaignAnalysisState(set));
   /** A save that this tab read. */
@@ -138,6 +143,48 @@ it("keeps a Delete in another tab: a restored point is never written again", asy
   await vi.waitFor(() => expect(two.kept()).toEqual(["a", "b"]));
   vi.useRealTimers();
   expect(await restored()).toEqual(["b"]);
+});
+
+it("keeps the open files and uploads after a Delete, and writes them again", async () => {
+  vi.useFakeTimers();
+  const one = tab();
+  one.open();
+  await vi.waitFor(() => expect(one.history.getState().stored?.state).toBe("ready"));
+  for (const id of ["file", "upload", "gone"]) one.read(id);
+  one.history.setState({
+    sources: { entry: { snapshotId: "file", version: { size: 1, lastModified: 1 } } },
+    uploads: { save: { kind: "ready", snapshotId: "upload" } },
+  });
+  await vi.advanceTimersByTimeAsync(1000);
+  await vi.waitFor(() => expect(one.kept()).toEqual(["file", "upload", "gone"]));
+
+  await one.forget();
+  expect(one.history.getState().snapshots.map((x) => x.id)).toEqual(["file", "upload"]);
+  expect(one.kept()).toEqual([]);
+  await vi.advanceTimersByTimeAsync(1000);
+  await vi.waitFor(() => expect(one.kept()).toEqual(["file", "upload"]));
+  vi.useRealTimers();
+  expect(await restored()).toEqual(["file", "upload"]);
+});
+
+it("says that a restore stopped at the analysis bound, until a write does not fit", async () => {
+  vi.useFakeTimers();
+  const seed = tab();
+  seed.open();
+  await vi.waitFor(() => expect(seed.history.getState().stored).not.toBeNull());
+  seed.read("a");
+  seed.read("b");
+  await vi.advanceTimersByTimeAsync(1000);
+  await vi.waitFor(() => expect(seed.kept()).toEqual(["a", "b"]));
+
+  const small = tab(1);
+  small.open();
+  await vi.waitFor(() => expect(small.history.getState().stored?.state).toBe("partial"));
+  expect(small.kept()).toEqual(["b"]);
+  small.read("c");
+  await vi.advanceTimersByTimeAsync(1000);
+  await vi.waitFor(() => expect(small.kept()).toEqual(["b", "c"]));
+  expect(small.history.getState().stored?.state).toBe("partial");
 });
 
 it("writes the change of the last second when the campaign closes", async () => {
