@@ -100,7 +100,7 @@ export const Marks = memo(function Marks(p: MarkProps) {
           cx={fx}
           cy={y}
           r={4.6}
-          fill={palette.accent}
+          fill={lines[0].colors[sel] ?? palette.accent}
           stroke={palette.ground}
           strokeWidth={1.5}
         />
@@ -352,7 +352,7 @@ export const Hover = memo(function Hover(p: HoverProps) {
     shown.map(({ line, value }) => ({
       key: line.key,
       y: map.y(value),
-      color: p.world ? palette.accent : (line.colors[h] ?? palette.ink),
+      color: line.colors[h] ?? palette.ink,
       subject: line.key === p.subject,
       back: false,
     })),

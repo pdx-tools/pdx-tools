@@ -12,6 +12,9 @@ import type { AnalysisSave } from "@/features/eu4/analysis/campaignSaves";
 import { useEu4Actions, useEu4Countries, useEu4Meta, useTagFilter } from "@/features/eu4/store";
 import { getEu4Worker } from "@/features/eu4/worker/getEu4Worker";
 import type { ChartCountries, CountryMetric, CountryTag, ManaFigure } from "@/wasm/wasm_eu4";
+import { useProvincesFigure } from "./ProvincesFigure";
+import { firstSaveIn } from "./provinces";
+import { useHeld } from "./useHeld";
 import { useWatchStart } from "./useWatchStart";
 import { useOpenSlot } from "./useOpenSlot";
 import { useCampaignSheet } from "@/features/eu4/store";
@@ -93,7 +96,8 @@ export function CampaignHistory({
   }, [playthroughId, enabled, paused]);
   const figure = campaignFigures[id];
   return (
-    <div className="flex flex-col gap-3">
+    // Provinces' table fills the sheet and scrolls in place.
+    <div className={cx("flex flex-col gap-3", figure.kind === "provinces" && "h-full")}>
       <AnalysisBand campaign={campaign} />
       {campaign.saves.length < 2 ? (
         <NextStep
@@ -115,6 +119,8 @@ function FigureView({ campaign, figure }: { campaign: Eu4Campaign; figure: Campa
       return <CountryFigure campaign={campaign} figure={figure} metric={figure.metric} />;
     case "world":
       return <WorldFigure campaign={campaign} figure={figure} />;
+    case "provinces":
+      return <ProvincesFigure campaign={campaign} figure={figure} />;
     case "mana":
       return figure.view === "use" ? (
         <ManaUseFigure campaign={campaign} figure={figure} />
@@ -192,6 +198,25 @@ function worldData(
   };
 }
 
+/** The followed country's provinces, drawn in the sheet's chart and table. */
+function ProvincesFigure({ campaign, figure }: { campaign: Eu4Campaign; figure: CampaignFigure }) {
+  const chart = useChartCountries(campaign.playthroughId);
+  const shown = useShownSnapshots(campaign);
+  const { data, error, country, table } = useProvincesFigure(campaign, chart, shown);
+  return (
+    <CampaignView
+      campaign={campaign}
+      figure={figure}
+      data={data}
+      error={error}
+      chart={null}
+      csvTags={null}
+      country={country}
+      table={table}
+    />
+  );
+}
+
 /** A query whose answer is a series of each lineage. */
 type Eu4SeriesQuery =
   | { kind: "countrySeries"; tags: CountryTag[]; metric: CountryMetric }
@@ -231,8 +256,9 @@ async function everyFigureCsv(
         tables.push({ figure, world: key });
         break;
       }
-      // Mana has its own tables, by type and use, below.
+      // Mana has its own tables, by type and use, below; Provinces is a table of one country.
       case "mana":
+      case "provinces":
         break;
       default:
         figure satisfies never;
@@ -537,6 +563,8 @@ function CampaignView({
   csvTags,
   viewRow,
   mana,
+  country,
+  table,
 }: {
   campaign: Eu4Campaign;
   figure: CampaignFigure;
@@ -546,10 +574,17 @@ function CampaignView({
   leftOutPlayed?: readonly LeftOutPlayed[];
   /** False while the values are still coming. */
   loaded?: boolean;
-  /** The countries whose figures the CSV has. */
-  csvTags: readonly CountryTag[];
+  /** The countries whose figures the CSV has; null when the figure makes its own CSV. */
+  csvTags: readonly CountryTag[] | null;
   /** The controls of the figure's view, first in the body. */
   viewRow?: React.ReactNode;
+  /** The picker of the one country that the figure follows, first in the body. */
+  country?: (selected: number) => React.ReactNode;
+  /**
+   * A table of the selected save, which the chart shrinks to sit above, or
+   * beside when there is room. `from` is the first column in view.
+   */
+  table?: (scope: { selected: number; from: number }) => React.ReactNode;
   /** By country and Banked: the view, and the spend and split of each row by key. */
   mana?: {
     option: Exclude<ManaOption, "use">;
@@ -571,6 +606,7 @@ function CampaignView({
   const unclear = (data.unclear ?? []).map((tag) => tagNote(names, tag));
   const visualizationDispatch = useVisualizationDispatch();
   useEffect(() => {
+    if (!csvTags) return;
     visualizationDispatch({
       type: "update-csv-data",
       getCsvData: () => everyFigureCsv(campaign, csvTags, names),
@@ -718,7 +754,7 @@ function CampaignView({
       });
     return (
       <div className="flex flex-col gap-3">
-        {viewRow}
+        {viewRow ?? country?.(selected)}
         <Alert.Error msg={error} />
         {empty && <p className="text-sm text-gray-700 dark:text-gray-200">{empty}</p>}
         {pending && <PendingAxis pending={pending} />}
@@ -808,80 +844,100 @@ function CampaignView({
           ...(mana.option === "country" && mana.uses && { split: "uses" }),
         }
       : null;
-  return (
-    <div ref={scope} className="flex flex-col gap-3">
-      {viewRow}
+  const historyChart = (
+    <HistoryChart
+      days={days}
+      session={mana && watchStart >= 0 ? days[watchStart] : null}
+      lines={model.lines}
+      rows={standingRows}
+      values={model.standingValues}
+      world={world}
+      dots
+      selected={selected}
+      open={openColumn}
+      view={view}
+      fitted={fitted}
+      sparse={spacing.sparse}
+      long={spacing.long}
+      subject={subject}
+      pointed={pointed}
+      comparison={model.comparison}
+      format={figure.format}
+      fine={figure.fine}
+      tick={figure.tick}
+      yearOf={yearOfDay}
+      dateOf={dateOfDay}
+      label={`${figure.title}, ${formatLongDate(selectedSave.date)}`}
+      heads={heads}
+      focusKey={model.focusKey ?? subject}
+      focused={model.focusKey}
+      onSelect={select}
+      onPick={model.pick}
+      onPoint={model.setPointerKey}
+      onFocusRow={model.setFocusKey}
+      onZoom={onZoom}
+      pending={pending}
+      axis={axis}
+      fill={!!table}
+    />
+  );
+  const top = (
+    <>
+      {viewRow ?? country?.(selected)}
       <Alert.Error msg={error} />
       {changed}
       {chart && <ChartCountriesNote chart={chart} count={data.rows.length} loaded={loaded} />}
-      <div
-        role="group"
-        tabIndex={0}
-        aria-label="Campaign chart. Left and right arrows select an earlier or a later save; plus and minus zoom; Escape lets go of pinned countries."
-        className="@container rounded-md focus-visible:ring-2 focus-visible:ring-sky-600 focus-visible:outline-none"
-        onKeyDown={(event) => {
-          const key = event.key;
-          if (key === "ArrowLeft" || key === "ArrowRight") step(key === "ArrowLeft" ? -1 : 1);
-          else if (key === "Home" || key === "End") {
-            const visible = columns.flatMap((_, i) => (inView(i) ? [i] : []));
-            select(key === "Home" ? visible[0] : visible.at(-1)!);
-          } else if (key === "+" || key === "=" || key === "-") {
-            const whole = axis[1] - axis[0];
-            const now = view ? view[1] - view[0] : whole;
-            // Never narrower than a few of the campaign's own gaps between saves.
-            const half = Math.max(spacing.median * 1.5, 1, (key === "-" ? now * 2 : now / 2) / 2);
-            const from = Math.max(axis[0], days[selected] - half);
-            const to = Math.min(axis[1], days[selected] + half);
-            zoomTo(from <= axis[0] && to >= axis[1] ? null : [from, to]);
-          } else if (key === "0") zoomTo(null, false);
-          else return;
-          event.preventDefault();
-        }}
-      >
-        <HistoryHeader
-          date={selectedSave.date}
-          title={`${selectedSave.save.name} · ${sourceText(selectedSave.save)}`}
-          earlier={earlier}
-          later={later}
-          onStep={step}
-          sentence={sentence}
-          openSlot={openSlot}
-        />
-        <HistoryChart
-          days={days}
-          session={mana && watchStart >= 0 ? days[watchStart] : null}
-          lines={model.lines}
-          rows={standingRows}
-          values={model.standingValues}
-          world={world}
-          dots
-          selected={selected}
-          open={openColumn}
-          view={view}
-          fitted={fitted}
-          sparse={spacing.sparse}
-          long={spacing.long}
-          subject={subject}
-          pointed={pointed}
-          comparison={model.comparison}
-          format={figure.format}
-          fine={figure.fine}
-          tick={figure.tick}
-          yearOf={yearOfDay}
-          dateOf={dateOfDay}
-          label={`${figure.title}, ${formatLongDate(selectedSave.date)}`}
-          heads={heads}
-          focusKey={model.focusKey ?? subject}
-          focused={model.focusKey}
-          onSelect={select}
-          onPick={model.pick}
-          onPoint={model.setPointerKey}
-          onFocusRow={model.setFocusKey}
-          onZoom={onZoom}
-          pending={pending}
-          axis={axis}
-        />
-      </div>
+    </>
+  );
+  const chartGroup = (
+    <div
+      role="group"
+      tabIndex={0}
+      aria-label="Campaign chart. Left and right arrows select an earlier or a later save; plus and minus zoom; Escape lets go of pinned countries."
+      className={cx(
+        "@container rounded-md focus-visible:ring-2 focus-visible:ring-sky-600 focus-visible:outline-none",
+        table && "flex min-h-0 flex-col",
+      )}
+      onKeyDown={(event) => {
+        const key = event.key;
+        if (key === "ArrowLeft" || key === "ArrowRight") step(key === "ArrowLeft" ? -1 : 1);
+        else if (key === "Home" || key === "End") {
+          const visible = columns.flatMap((_, i) => (inView(i) ? [i] : []));
+          select(key === "Home" ? visible[0] : visible.at(-1)!);
+        } else if (key === "+" || key === "=" || key === "-") {
+          const whole = axis[1] - axis[0];
+          const now = view ? view[1] - view[0] : whole;
+          // Never narrower than a few of the campaign's own gaps between saves.
+          const half = Math.max(spacing.median * 1.5, 1, (key === "-" ? now * 2 : now / 2) / 2);
+          const from = Math.max(axis[0], days[selected] - half);
+          const to = Math.min(axis[1], days[selected] + half);
+          zoomTo(from <= axis[0] && to >= axis[1] ? null : [from, to]);
+        } else if (key === "0") zoomTo(null, false);
+        else return;
+        event.preventDefault();
+      }}
+    >
+      <HistoryHeader
+        date={selectedSave.date}
+        title={`${selectedSave.save.name} · ${sourceText(selectedSave.save)}`}
+        earlier={earlier}
+        later={later}
+        onStep={step}
+        sentence={sentence}
+        openSlot={openSlot}
+      />
+      {table ? (
+        // Beside the table, the chart fills the left column.
+        <div className="h-40 @[1168px]/sheet:h-auto @[1168px]/sheet:min-h-0 @[1168px]/sheet:flex-1">
+          {historyChart}
+        </div>
+      ) : (
+        historyChart
+      )}
+    </div>
+  );
+  const after = (
+    <>
       {mana?.option === "country" && mana.uses && <UseLegend />}
       <p aria-live="polite" aria-atomic className="sr-only">
         Selected {formatLongDate(selectedSave.date)}, {selectedSave.save.name}
@@ -894,6 +950,29 @@ function CampaignView({
         chips={chips}
         notes={notes}
       />
+    </>
+  );
+  if (table) {
+    // Zoomed, the table counts from the first save in view.
+    const from = firstSaveIn(days, view);
+    return (
+      <div ref={scope} className="@container/sheet flex min-h-0 flex-1 flex-col">
+        <div className="grid min-h-0 flex-1 grid-rows-[auto_auto_minmax(16rem,1fr)_auto] gap-3 @[1168px]/sheet:grid-cols-[minmax(0,1fr)_720px] @[1168px]/sheet:grid-rows-[auto_minmax(0,1fr)_auto] @[1168px]/sheet:gap-x-6">
+          <div className="flex flex-col gap-3 @[1168px]/sheet:col-span-2">{top}</div>
+          {chartGroup}
+          <div className="flex min-h-0 flex-col @[1168px]/sheet:row-span-2">
+            {table({ selected, from })}
+          </div>
+          <div className="flex flex-col gap-3">{after}</div>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div ref={scope} className="flex flex-col gap-3">
+      {top}
+      {chartGroup}
+      {after}
     </div>
   );
 }
@@ -1178,17 +1257,6 @@ function StoreTrouble({ campaignId }: { campaignId: string | null }) {
     );
   if (state === "full" && !watching) return <span className={amber}>{STORAGE_FULL}</span>;
   return null;
-}
-
-/**
- * The data to draw: the last that came while the query asks again, such as
- * for countries a rival adds, so the chart does not blank in between.
- */
-function useHeld<T>(value: T, answered: boolean, figure: string): T {
-  const [last, setLast] = useState<{ figure: string; value: T } | null>(null);
-  if (answered && (last?.value !== value || last.figure !== figure)) setLast({ figure, value });
-  // Only the same figure's last value stands in; another figure's would mislabel it.
-  return answered || last?.figure !== figure ? value : last.value;
 }
 
 /** A row's name by the last tag it held in the chart. */

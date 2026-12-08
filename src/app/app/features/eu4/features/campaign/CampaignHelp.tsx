@@ -21,6 +21,8 @@ const definitions: Record<FigureId, string> = {
     "a country's mana spent since 1444 on the chosen use. Spend never goes down, so a line rises or stays flat.",
   "mana-banked":
     "a country's unspent mana of one type on the save's date. What the pool did between two saves is not known.",
+  provinces:
+    "the development of the provinces that the followed country owns. The table lists them at the selected save; a province's change counts only while the country held it.",
   "world-development": "the development of all owned provinces, as the Provinces table totals it.",
   "world-autonomy-development":
     "the Autonomy Adjusted Development of every country that owns a province, each the save's own figure, as Country Details shows it.",

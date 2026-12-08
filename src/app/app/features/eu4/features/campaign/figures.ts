@@ -11,14 +11,16 @@ export type FigureId =
   | "world-autonomy-development"
   | "mana-use"
   | "mana-country"
-  | "mana-banked";
+  | "mana-banked"
+  | "provinces";
 
 /** The rows of the figure picker. */
-export type FamilyId = "development" | "army" | "manpower" | "mana" | "world";
+export type FamilyId = "development" | "provinces" | "army" | "manpower" | "mana" | "world";
 
-/** What a figure plots: a country metric, the world total, or a mana view. */
+/** What a figure plots: a country metric, the world total, a mana view, or a country's provinces. */
 export type FigureKind =
   | { kind: "country"; metric: CountryMetric }
+  | { kind: "provinces" }
   | { kind: "world"; measure: "raw" | "autonomy" }
   | { kind: "mana"; view: "use" | "country" | "banked" };
 
@@ -103,6 +105,16 @@ export const campaignFigures: Record<FigureId, CampaignFigure> = {
   "mana-use": { option: "By use", title: "Mana by use", view: "use", ...mana },
   "mana-country": { option: "By country", title: "Mana spent", view: "country", ...mana },
   "mana-banked": { option: "Banked", title: "Banked mana", view: "banked", ...mana },
+  provinces: {
+    option: "Provinces",
+    title: "Development",
+    unit: "development points",
+    kind: "provinces",
+    ...plain,
+    // The picker names the provinces, so the value names its unit.
+    format: (value) => `${points(value)} dev`,
+    fine: (value, digits) => `${finePoints(value, digits)} dev`,
+  },
   "world-development": {
     option: "Raw",
     title: "World development",
@@ -130,6 +142,7 @@ export type Family = {
 /** The families in the picker's order, each with its figures in segment order. */
 export const families: readonly Family[] = [
   { id: "development", title: "Development", figures: ["development", "autonomy-development"] },
+  { id: "provinces", title: "Provinces", figures: ["provinces"] },
   { id: "army", title: "Army size", figures: ["army"] },
   { id: "manpower", title: "Max manpower", figures: ["max-manpower"] },
   {

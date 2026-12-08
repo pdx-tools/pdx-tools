@@ -171,6 +171,12 @@ const FlagSprite = ({ index, size }: { index: number; size?: AvatarSize }) => {
   const factor = sizeFactor(size);
   return (
     <Sprite
+      // A hairline keeps a near-white micro flag from reading as a stray mark.
+      className={
+        size === "micro"
+          ? "outline -outline-offset-1 outline-black/25 dark:outline-white/25"
+          : undefined
+      }
       src={flag64}
       srcSet={[
         [flag64, "1x"],

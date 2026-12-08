@@ -285,13 +285,17 @@ const MOST_PINS = 3;
 /**
  * The shown row of a stored lineage key. A newer save can extend a lineage
  * with a tag switch, so a key also finds the one row that extends it or
- * that it extends.
+ * that it extends. A bare tag, such as a former owner's, finds the one row
+ * whose lineage held it.
  */
 export function findKey(rows: readonly { key: string }[], key: string | null): string | null {
   if (!key) return null;
   if (rows.some((row) => row.key === key)) return key;
   const near = rows.filter((row) => row.key.startsWith(`${key}>`) || key.startsWith(`${row.key}>`));
-  return near.length === 1 ? near[0].key : null;
+  if (near.length === 1) return near[0].key;
+  if (/[>@]/.test(key)) return null;
+  const holders = rows.filter((row) => row.key.split(">").some((x) => x.split("@")[0] === key));
+  return holders.length === 1 ? holders[0].key : null;
 }
 
 /**

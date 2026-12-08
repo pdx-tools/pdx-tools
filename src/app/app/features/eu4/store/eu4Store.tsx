@@ -112,6 +112,8 @@ type Eu4State = Eu4StateProps & {
     setCountryDrawer: (open: boolean) => void;
     setCharts: (charts: Partial<ChartDrawer>) => void;
     setCampaignSheet: (sheet: Partial<CampaignSheet>) => void;
+    /** Move the map to a point, `offset` pixels clear of the left. */
+    panTo: (center: readonly [number, number], offset?: number) => void;
     panToTag: (tag: string, offset?: number) => Promise<void>;
     nextMapMode: () => void;
     setMapMode: (mode: Eu4State["mapMode"]) => Promise<void>;
@@ -284,11 +286,13 @@ export const createEu4Store = async ({
       setCountryDrawer: (open: boolean) => set({ countryDrawerVisible: open }),
       setCharts: (charts) => set({ charts: { ...get().charts, ...charts } }),
       setCampaignSheet: (sheet) => set({ campaignSheet: { ...get().campaignSheet, ...sheet } }),
-      panToTag: async (tag, offset?: number) => {
-        const pos = await getEu4Worker().eu4MapPositionOf(tag);
+      panTo: (center, offset) => {
         map.setScaleOfMax(0.5);
-        map.moveCameraTo({ x: pos[0], y: pos[1], offsetX: offset });
+        map.moveCameraTo({ x: center[0], y: center[1], offsetX: offset });
         map.redrawViewport();
+      },
+      panToTag: async (tag, offset?: number) => {
+        get().actions.panTo(await getEu4Worker().eu4MapPositionOf(tag), offset);
       },
       nextMapMode: () => {
         const index = mapModes.indexOf(get().mapMode);
