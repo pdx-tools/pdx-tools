@@ -126,7 +126,7 @@ class HttpClient {
 
   public async post<T>(path: string, data?: unknown): Promise<T> {
     return await sendJsonAs<T>(pdxUrl(path), {
-      body: data ? JSON.stringify(data) : data,
+      body: data,
       headers: {
         Cookie: this.cookies,
       },
@@ -595,7 +595,16 @@ test("api post new save", async () => {
     "Content-Type": "application/zstd",
   });
 
-  expect(upload.save_id).toBeDefined();
+  // The save is not ironman, so it has no achievements, which the upload
+  // stores as an empty list.
+  expect((await parseFile(path)).achievements).toBeNull();
+  const [row] = await withDb((db) =>
+    db
+      .select({ achieveIds: eu4Saves.achieveIds })
+      .from(eu4Saves)
+      .where(eq(eu4Saves.id, upload.save_id)),
+  );
+  expect(row.achieveIds).toEqual([]);
 });
 
 test("leaderboard disqualification", async () => {
@@ -744,6 +753,40 @@ test("achievement bests rebuild after a bulk update", async () => {
     db.update(eu4Saves).set({ scoreDays: sql`${3000} - ${eu4Saves.scoreDays}` }),
   );
   expect(await boardIds(client)).toEqual(ids.toReversed());
+});
+
+test("reprocess changes only the fields of the update", async () => {
+  await insertBoardSaves([
+    boardSave("kept", "p1", 100, 0),
+    boardSave("replaced", "p2", 200, 1),
+    boardSave("cleared", "p3", 300, 2),
+  ]);
+
+  // `pdx-admin reprocess --reference` leaves out the fields that did not
+  // change.
+  const client = await HttpClient.create();
+  await client.post("/api/admin/reprocess", [
+    { saveId: "kept", save: { playthrough_id: "p1-new" } },
+    { saveId: "replaced", save: { achievements: [BOARD, 19] } },
+    { saveId: "cleared", save: { achievements: [] } },
+  ]);
+
+  const rows = await withDb((db) =>
+    db
+      .select({
+        id: eu4Saves.id,
+        playthroughId: eu4Saves.playthroughId,
+        achieveIds: eu4Saves.achieveIds,
+      })
+      .from(eu4Saves)
+      .orderBy(asc(eu4Saves.id)),
+  );
+  expect(rows).toEqual([
+    { id: "cleared", playthroughId: "p3", achieveIds: [] },
+    { id: "kept", playthroughId: "p1-new", achieveIds: [BOARD] },
+    { id: "replaced", playthroughId: "p2", achieveIds: [BOARD, 19] },
+  ]);
+  expect(await boardIds(client)).toEqual(["kept", "replaced"]);
 });
 
 test("latest podium needs three places", async () => {

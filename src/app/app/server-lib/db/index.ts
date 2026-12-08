@@ -121,7 +121,9 @@ export const fromParsedSave = (save: Partial<ParsedFile>): Partial<Save> => {
     playerStartTagName: save.player_start_tag_name,
     players: save.player_names,
     playthroughId: save.playthrough_id,
-    achieveIds: save.achievements == null ? [] : save.achievements,
+    // An update has only the fields that changed, so leave out a missing list
+    // instead of clearing it.
+    achieveIds: save.achievements ?? undefined,
     gameDifficulty: save.game_difficulty && toDbDifficulty(save.game_difficulty),
     saveVersionFirst: save.patch?.first,
     saveVersionSecond: save.patch?.second,
