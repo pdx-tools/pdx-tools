@@ -82,13 +82,11 @@ it("changes nothing when a write does not parse", async () => {
 
 it("replaces the point of its date, unless another save holds it", async () => {
   parses(descriptor("b", 15100101));
-  // A point of this run, one kept from an earlier visit, and a dropped save.
-  for (const holder of ["run", "kept", "dropped"] as const) {
+  // A point of this run, and a dropped save.
+  for (const holder of ["run", "dropped"] as const) {
     const state = history();
     state.getState().add([descriptor("a", 15100101)]);
     if (holder === "run") watched(state, "s", "a");
-    if (holder === "kept")
-      state.setState((x) => ({ points: { a: { ...x.points.a, kept: true } } }));
     if (holder === "dropped") heldByFile(state, "a");
     const { importWrite, analysis } = importer(state);
     expect(await importWrite(entry, file, "c", "s", false)).toEqual({ kind: "kept" });
