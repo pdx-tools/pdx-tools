@@ -292,6 +292,11 @@ export function eu4GetCountriesWarLosses(filter: CountryMatcher): CountryLosses[
   });
 }
 
+/** The wars of a country, by the tag it holds in the open save. */
+export function eu4CountryWars(tag: string) {
+  return wasm.save.country_wars(tag);
+}
+
 export type SingleCountryWarCasualties = ReturnType<typeof eu4GetSingleCountryCasualties>[number];
 export function eu4GetSingleCountryCasualties(tag: string) {
   const raw = wasm.save.get_country_casualties(tag);
