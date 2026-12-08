@@ -66,14 +66,17 @@ export function ManaUseView({
   campaign,
   figure,
   tags,
+  countriesError,
   selection,
   names,
   foot,
 }: {
   campaign: Eu4Campaign;
   figure: CampaignFigure;
-  /** The chart's countries, or null while they load. */
+  /** The chart's countries, or null while they load or after they failed to. */
   tags: readonly CountryTag[] | null;
+  /** Why the chart's countries could not be read. */
+  countriesError: string | null;
   selection: SnapshotSelection;
   names: ReadonlyMap<string, CountryInfo>;
   /** The sheet's foot, with a note on the countries that have no mana figures. */
@@ -93,9 +96,10 @@ export function ManaUseView({
   const {
     result: answers,
     snapshotIds,
-    error,
+    error: queryError,
     loading: queryLoading,
   } = useAnalysisQuery(eu4Analysis, useEu4History, playthroughId, queries, selection);
+  const error = queryError ?? countriesError;
   // A toggle of a type or a change of countries keeps the last answer until the next,
   // with the types it is of, so the table never names other types over it.
   const answer = useMemo(
@@ -181,7 +185,7 @@ export function ManaUseView({
   );
   const empty = emptyText({
     reading: manaReading({
-      countriesLoading: tags === null,
+      countriesLoading: tags === null && !countriesError,
       queryLoading,
       campaignReading: !!campaign.progress,
       hasResult: !!result,

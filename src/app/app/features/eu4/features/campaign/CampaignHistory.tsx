@@ -74,7 +74,6 @@ import { selectSave, setZoom, useCampaignView, useFocus, useZoom } from "./view"
 import { isGeneratedTag, subjectOf } from "./history";
 import { captureException } from "@/lib/captureException";
 import { getErrorMessage } from "@/lib/getErrorMessage";
-import { toast } from "@/lib/toast";
 import type { Eu4Campaign } from "./useEu4Campaign";
 
 /** The most countries that a filter gives a chart. */
@@ -163,7 +162,7 @@ function WorldFigure({
     [result, snapshotIds, campaign.saves],
   );
   // The CSV has the figures of the countries too.
-  const countries = useChartCountries(campaign.playthroughId);
+  const { chart: countries } = useChartCountries(campaign.playthroughId);
   return (
     <CampaignView
       campaign={campaign}
@@ -204,7 +203,7 @@ function worldData(
 
 /** The followed country's provinces, drawn in the sheet's chart and table. */
 function ProvincesFigure({ campaign, figure }: { campaign: Eu4Campaign; figure: CampaignFigure }) {
-  const chart = useChartCountries(campaign.playthroughId);
+  const { chart, error: chartError } = useChartCountries(campaign.playthroughId);
   const shown = useShownSnapshots(campaign);
   const { data, error, country, table } = useProvincesFigure(campaign, chart, shown);
   return (
@@ -212,7 +211,7 @@ function ProvincesFigure({ campaign, figure }: { campaign: Eu4Campaign; figure: 
       campaign={campaign}
       figure={figure}
       data={data}
-      error={error}
+      error={error ?? chartError}
       chart={null}
       csvTags={null}
       country={country}
@@ -316,7 +315,7 @@ function CountryFigure({
   figure: CampaignFigure;
   metric: CountryMetric;
 }) {
-  const chart = useChartCountries(campaign.playthroughId);
+  const { chart, error: chartError } = useChartCountries(campaign.playthroughId);
   const shown = useShownSnapshots(campaign);
   const tags = chart?.tags ?? null;
   const queries = useMemo(
@@ -348,7 +347,7 @@ function CountryFigure({
       campaign={campaign}
       figure={figure}
       data={kept}
-      error={error}
+      error={error ?? chartError}
       chart={keptChart}
       leftOutPlayed={leftOutPlayed}
       loaded={kept.columns.length > 0}
@@ -359,7 +358,7 @@ function CountryFigure({
 
 /** By use: the chart's countries and the sheet's parts around the use view. */
 function ManaUseFigure({ campaign, figure }: { campaign: Eu4Campaign; figure: CampaignFigure }) {
-  const chart = useChartCountries(campaign.playthroughId);
+  const { chart, error: chartError } = useChartCountries(campaign.playthroughId);
   const shown = useShownSnapshots(campaign);
   const countries = useEu4Countries();
   const names = useMemo(() => new Map(countries.map((x) => [x.tag, x])), [countries]);
@@ -377,6 +376,7 @@ function ManaUseFigure({ campaign, figure }: { campaign: Eu4Campaign; figure: Ca
       campaign={campaign}
       figure={figure}
       tags={tags}
+      countriesError={chartError}
       selection={shown}
       names={names}
       foot={(notCarried, unclear) => (
@@ -429,7 +429,7 @@ function ManaCountryFigure({
   option: Exclude<ManaOption, "use">;
 }) {
   const view = useCampaignSheet().mana;
-  const chart = useChartCountries(campaign.playthroughId);
+  const { chart, error: chartError } = useChartCountries(campaign.playthroughId);
   const shown = useShownSnapshots(campaign);
   const tags = chart?.tags ?? null;
   // Banked sets the same type's spend beside the pool, and By country the uses.
@@ -504,7 +504,7 @@ function ManaCountryFigure({
       campaign={campaign}
       figure={figure}
       data={kept}
-      error={error}
+      error={error ?? chartError}
       chart={keptChart}
       leftOutPlayed={leftOutPlayed}
       loaded={kept.columns.length > 0}
@@ -515,7 +515,7 @@ function ManaCountryFigure({
         view,
         ...extras,
         reading: manaReading({
-          countriesLoading: !tags,
+          countriesLoading: !tags && !chartError,
           queryLoading,
           campaignReading: !!campaign.progress,
           hasResult: !!result,
@@ -539,7 +539,10 @@ function shownSelection(saves: readonly AnalysisSave[]) {
   return { kind: "ids" as const, ids: saves.flatMap((x) => (x.snapshot ? [x.snapshot.id] : [])) };
 }
 
-/** The countries of the filter, pinned so that opening another save keeps them. */
+/**
+ * The countries of the filter, pinned so that opening another save keeps them,
+ * or why they could not be read.
+ */
 function useChartCountries(campaignId: string | null) {
   const filter = useTagFilter();
   const key = JSON.stringify(filter);
@@ -548,6 +551,8 @@ function useChartCountries(campaignId: string | null) {
       ? state.pinned.countries
       : null,
   );
+  const asked = `${campaignId} ${key}`;
+  const [failed, setFailed] = useState<{ asked: string; error: string } | null>(null);
   useEffect(() => {
     if (current || !campaignId) return;
     let cancelled = false;
@@ -560,15 +565,16 @@ function useChartCountries(campaignId: string | null) {
       .catch((error: unknown) => {
         if (cancelled) return;
         captureException(error, { tags: { msg: "chart-countries" } });
-        toast.error("The chart's countries could not be read", {
-          description: getErrorMessage(error),
+        setFailed({
+          asked,
+          error: `The chart's countries could not be read: ${getErrorMessage(error)}`,
         });
       });
     return () => {
       cancelled = true;
     };
-  }, [current, campaignId, filter, key]);
-  return current;
+  }, [current, campaignId, filter, key, asked]);
+  return { chart: current, error: failed?.asked === asked ? failed.error : null };
 }
 
 /** A generated tag that the chart leaves out, and the saves that say it was played. */
