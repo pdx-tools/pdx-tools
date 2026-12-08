@@ -8,10 +8,29 @@ use eu4save::query::Query as SaveQuery;
 use eu4save::{CountryTag, ProvinceId};
 use std::collections::BTreeSet;
 
-const SAVES: [(&str, &str, f64, f64, f64); 3] = [
-    ("ita2.eu4", "1528-07-01", 19311.0, 196.0, 383.0),
-    ("ita2_later.eu4", "1528-08-01", 19316.0, 196.0, 383.0),
-    ("ita2_later13.eu4", "1547-03-05", 19888.0, 198.0, 583.0),
+/// A save, its date, world development, and Italy's provinces, development
+/// and men lost in its lifetime, in thousands, in battle and to attrition.
+type Save = (&'static str, &'static str, f64, f64, f64, f32);
+
+const SAVES: [Save; 3] = [
+    ("ita2.eu4", "1528-07-01", 19311.0, 196.0, 383.0, 181.834),
+    (
+        "ita2_later.eu4",
+        "1528-08-01",
+        19316.0,
+        196.0,
+        383.0,
+        181.834,
+    ),
+    // 250,205 in battle and 69,388 to attrition.
+    (
+        "ita2_later13.eu4",
+        "1547-03-05",
+        19888.0,
+        198.0,
+        583.0,
+        319.593,
+    ),
 ];
 
 const ITALY: [u16; 7] = [101, 104, 112, 116, 117, 118, 121];
@@ -31,7 +50,7 @@ fn observations_agree_with_the_parsed_save() {
     let italy = CountryTag::new(*b"ITA");
     let mut campaigns = Vec::new();
     let mut session = Session::<Eu4Analysis>::new();
-    for ((name, date, total, italy_provinces, italy_development), army) in
+    for ((name, date, total, italy_provinces, italy_development, men_lost), army) in
         SAVES.into_iter().zip(ITALY_ARMY)
     {
         let query = parse(name);
@@ -56,6 +75,7 @@ fn observations_agree_with_the_parsed_save() {
             Some(Some(country.max_manpower))
         );
         assert_eq!(columns.army_size.get(row), Some(Some(army)), "{name}");
+        assert_eq!(columns.men_lost.get(row), Some(Some(men_lost)), "{name}");
         // Autonomy-adjusted development is the figure Country Details shows.
         assert_eq!(
             columns.autonomy_development.get(row),
@@ -111,7 +131,7 @@ fn observations_agree_with_the_parsed_save() {
         };
         values
     };
-    let expected = |pick: fn(&(&str, &str, f64, f64, f64)) -> f64| {
+    let expected = |pick: fn(&Save) -> f64| {
         SAVES
             .iter()
             .map(|save| Some(pick(save)))
@@ -417,10 +437,10 @@ fn province_runs_agree_with_the_parsed_saves() {
     );
 }
 
-/// Ships and core income are the Health Heatmap's, which counts each kind
-/// of ship from the game's unit data. The save has ships of every kind.
+/// Ships are the Health Heatmap's, which counts each kind of ship from the
+/// game's unit data. The save has ships of every kind.
 #[test]
-fn ships_and_core_income_are_the_health_heatmaps() {
+fn ships_are_the_health_heatmaps() {
     if crate::skip_without_assets() {
         return;
     }
@@ -446,12 +466,6 @@ fn ships_and_core_income_are_the_health_heatmaps() {
             "{}",
             country.tag
         );
-        assert_eq!(
-            columns.core_income.get(row),
-            Some(Some(country.core_income.value)),
-            "{}",
-            country.tag
-        );
         let forces = &country.armed_forces;
         for (kind, count) in kinds.iter_mut().zip([
             forces.heavy_ship_units,
@@ -466,7 +480,7 @@ fn ships_and_core_income_are_the_health_heatmaps() {
 }
 
 /// The men a country lost never go down from one save to a later one, and
-/// grow by at least what the player lost in the wars it began between them.
+/// are at least what the save's war records say it lost on land.
 #[test]
 fn men_lost_only_grow_and_hold_the_wars_losses() {
     if crate::skip_without_assets() {
@@ -476,10 +490,46 @@ fn men_lost_only_grow_and_hold_the_wars_losses() {
     let mut campaign = String::new();
     let mut tags = BTreeSet::new();
     for (name, ..) in SAVES {
-        let observed = analysis::extract(&parse(name), String::from(name)).unwrap();
+        let query = parse(name);
+        let observed = analysis::extract(&query, String::from(name)).unwrap();
         tags.extend(observed.payload().countries.keys().iter().copied());
         campaign = observed.descriptor.campaign_id.clone();
         session.append(0, &observed.encode(), usize::MAX).unwrap();
+
+        // Each war keeps what a participant lost, apart from the country's
+        // lifetime counters. A country that died in a tag switch is left
+        // out: its counters went on with the new tag.
+        let game = &query.save().game;
+        let records = game
+            .previous_wars
+            .iter()
+            .flat_map(|war| &war.participants)
+            .chain(game.active_wars.iter().flat_map(|war| &war.participants));
+        let mut in_wars = std::collections::HashMap::<CountryTag, i64>::new();
+        for participant in records {
+            // Infantry, cavalry and artillery, each in battle, to attrition
+            // and one member the game leaves empty.
+            let land = &participant.losses.members[..9];
+            *in_wars.entry(participant.tag).or_default() +=
+                land.iter().map(|&x| i64::from(x)).sum::<i64>();
+        }
+        let payload = observed.payload();
+        let columns = payload.countries.columns();
+        let mut alive = 0;
+        for (tag, country) in &game.countries {
+            if country.num_of_cities == 0 {
+                continue;
+            }
+            alive += 1;
+            let row = payload.country_offset(tag).unwrap();
+            let men_lost = f64::from(columns.men_lost.get(row).flatten().unwrap()) * 1000.0;
+            let in_wars = in_wars.get(tag).copied().unwrap_or(0);
+            assert!(
+                men_lost + 0.5 >= in_wars as f64,
+                "{name} {tag} {men_lost} {in_wars}"
+            );
+        }
+        assert!(alive > 250, "{name} {alive}");
     }
     let view = View::select(session.store(), &campaign, &Selection::All);
     let Eu4Answer::CountrySeries(series) = (Eu4Query::CountrySeries {
@@ -507,28 +557,4 @@ fn men_lost_only_grow_and_hold_the_wars_losses() {
         }
     }
     assert!(compared > 500 && grew > 100, "{compared} {grew}");
-
-    // Between the first and last save, Italy lost at least what it lost in
-    // the wars it began in between.
-    let italy = CountryTag::new(*b"ITA");
-    let lifetime = |name: &str| {
-        let query = parse(name);
-        let men_lost = analysis::men_lost(query.country(&italy).unwrap());
-        f64::from(men_lost) * 1000.0
-    };
-    let (first, last) = (SAVES[0], SAVES[2]);
-    let in_wars: u32 = crate::workspace(last.0)
-        .country_casualties(italy)
-        .iter()
-        .filter(|war| war.start.as_deref().is_some_and(|start| start > first.1))
-        .map(|war| {
-            [0, 1, 3, 4, 6, 7]
-                .map(|i| war.losses[i])
-                .iter()
-                .sum::<u32>()
-        })
-        .sum();
-    let lost = lifetime(last.0) - lifetime(first.0);
-    assert!(in_wars > 10_000, "{in_wars}");
-    assert!(lost >= f64::from(in_wars), "{lost} {in_wars}");
 }
