@@ -259,7 +259,6 @@ fn campaign(paths: &[String], tokens: &FlatResolver, tags: &[CountryTag]) {
                 types,
             },
         ),
-        ("rivals", Eu4Query::Rivals { tags: tags.clone() }),
         (
             "province runs",
             Eu4Query::ProvinceRuns { tags: tags.clone() },

@@ -5,8 +5,8 @@ pub mod lineage;
 
 use campaign_analysis::{
     AnalysisError, Columns, DecodeError, Decoder, Encoder, Game, IndexRegistry, NullableColumn,
-    Observation, PayloadError, PrefixKey, Prefixed, ReferenceError, SnapshotDescriptor,
-    SnapshotSource, Table, TableError, View, check_length,
+    Observation, PayloadError, ReferenceError, SnapshotDescriptor, SnapshotSource, Table,
+    TableError, View,
 };
 use eu4game::shared::playthrough_id;
 use eu4save::{
@@ -89,26 +89,6 @@ pub struct CountryColumns {
     pub autonomy_development: NullableColumn<f32>,
 }
 campaign_analysis::columns!(rows CountryColumns, "countries" { max_manpower, army_size, autonomy_development });
-
-/// A rival of a country on the save date, by the tag it held then.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct CountryRival {
-    pub tag: CountryTag,
-    pub rival: CountryTag,
-}
-impl PrefixKey for CountryRival {
-    type Prefix = CountryTag;
-    fn prefix(&self) -> &CountryTag {
-        &self.tag
-    }
-}
-
-/// Where each rival stands in its country's list, as the game orders it.
-#[derive(Debug, Clone, PartialEq)]
-pub struct CountryRivalColumns {
-    pub order: Vec<u8>,
-}
-campaign_analysis::columns!(rows CountryRivalColumns, "country_rivals" { order });
 
 /// A kind of monarch power.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
@@ -349,16 +329,11 @@ pub struct Eu4Payload {
     pub countries: Table<CountryTag, CountryColumns>,
     /// Sorted by tag. Each key has a country row.
     pub country_mana: Table<CountryTag, CountryManaColumns>,
-    /// Each country row's rivals on the save date.
-    pub rivals: Table<CountryRival, CountryRivalColumns, Prefixed>,
     /// The tag switches that the save records, in date order.
     pub switches: Vec<TagSwitch>,
     /// The countries that the save marks as played, now or before, on their
     /// own records. Sorted.
     pub played: Vec<CountryTag>,
-    /// The countries a person was playing when the save was made, by its
-    /// human flags. Sorted. In multiplayer only who was connected then.
-    pub connected: Vec<CountryTag>,
 }
 impl Columns for Eu4Payload {
     fn encode(&self, out: &mut Encoder) {
@@ -368,13 +343,8 @@ impl Columns for Eu4Payload {
             .encode_with(out, |keys, out| encode_tags(keys.iter(), out));
         self.country_mana
             .encode_with(out, |keys, out| encode_tags(keys.iter(), out));
-        self.rivals.encode_with(out, |keys, out| {
-            encode_tags(keys.iter().map(|key| &key.tag), out);
-            encode_tags(keys.iter().map(|key| &key.rival), out);
-        });
         out.serde(&self.switches);
         out.serde(&self.played);
-        out.serde(&self.connected);
     }
     fn decode(input: &mut Decoder<'_>) -> Result<Self, DecodeError> {
         let provinces = Table::decode_sorted_with(input, |input| {
@@ -385,27 +355,14 @@ impl Columns for Eu4Payload {
         })?;
         let countries = Table::decode_sorted_with(input, decode_tags)?;
         let country_mana = Table::decode_sorted_with(input, decode_tags)?;
-        let rivals = Table::decode_sorted_prefix_with(input, |input| {
-            let tags = decode_tags(input)?;
-            let rivals = decode_tags(input)?;
-            check_length(rivals.len(), tags.len()).map_err(DecodeError::Column)?;
-            Ok(tags
-                .into_iter()
-                .zip(rivals)
-                .map(|(tag, rival)| CountryRival { tag, rival })
-                .collect())
-        })?;
         let switches = input.serde()?;
         let played = input.serde()?;
-        let connected = input.serde()?;
         Ok(Self {
             provinces,
             countries,
             country_mana,
-            rivals,
             switches,
             played,
-            connected,
         })
     }
     /// Keys and switches local to the snapshot count here.
@@ -415,8 +372,6 @@ impl Columns for Eu4Payload {
             + size_of_val(self.country_mana.keys())
             + self.country_mana.columns().heap_bytes()
             + size_of_val(self.switches.as_slice())
-            + size_of_val(self.rivals.keys())
-            + self.rivals.columns().heap_bytes()
     }
     fn allocated_bytes(&self) -> usize {
         self.provinces.columns().allocated_bytes()
@@ -424,8 +379,6 @@ impl Columns for Eu4Payload {
             + size_of_val(self.country_mana.keys())
             + self.country_mana.columns().allocated_bytes()
             + self.switches.capacity() * size_of::<TagSwitch>()
-            + size_of_val(self.rivals.keys())
-            + self.rivals.columns().allocated_bytes()
     }
 }
 
@@ -462,14 +415,6 @@ impl Eu4Payload {
     /// The row of a country in the country table.
     pub fn country_offset(&self, tag: &CountryTag) -> Option<usize> {
         self.countries.keys().binary_search(tag).ok()
-    }
-
-    /// The rivals of a country, in the game's order.
-    pub fn rivals_of(&self, tag: &CountryTag) -> Vec<CountryTag> {
-        let rows = self.rivals.prefix_range(tag);
-        let mut rivals: Vec<_> = rows.keys().iter().zip(rows.values(|c| &c.order)).collect();
-        rivals.sort_by_key(|(_, order)| **order);
-        rivals.into_iter().map(|(key, _)| key.rival).collect()
     }
 
     /// The row of a country in the mana table, when the snapshot carries it.
@@ -586,8 +531,7 @@ pub fn extract(
     }
 
     let played = played_countries(save);
-    let rivals = country_rivals(query, &tags)?;
-    let country_mana = country_mana(query, &tags, &owner, &development, &played, &rivals)?;
+    let country_mana = country_mana(query, &tags, &owner, &development, &played)?;
 
     let date = save.meta.date;
     let version = &save.meta.savegame_version;
@@ -607,44 +551,10 @@ pub fn extract(
             provinces: Table::sorted(ids, ProvinceColumns { development, owner })?,
             countries: Table::sorted(tags, countries)?,
             country_mana,
-            rivals,
             switches: tag_switches(save),
             played,
-            connected: save
-                .game
-                .countries
-                .iter()
-                .filter(|(_, country)| country.human)
-                .map(|(tag, _)| *tag)
-                .collect::<BTreeSet<_>>()
-                .into_iter()
-                .collect(),
         },
     )
-}
-
-/// Each country row's rivals, as the save records them.
-fn country_rivals(
-    query: &Query,
-    tags: &[CountryTag],
-) -> Result<Table<CountryRival, CountryRivalColumns, Prefixed>, TableError> {
-    let mut rivals: Vec<_> = tags
-        .iter()
-        .filter_map(|tag| Some((tag, query.country(tag)?)))
-        .flat_map(|(tag, country)| {
-            country.rivals.iter().enumerate().map(|(order, rival)| {
-                let key = CountryRival {
-                    tag: *tag,
-                    rival: rival.country,
-                };
-                (key, u8::try_from(order).unwrap_or(u8::MAX))
-            })
-        })
-        .collect();
-    rivals.sort_unstable_by_key(|(key, _)| *key);
-    rivals.dedup_by_key(|(key, _)| *key);
-    let (keys, order) = rivals.into_iter().unzip();
-    Table::sorted_prefix(keys, CountryRivalColumns { order })
 }
 
 /// The mana of the played countries, their rivals, and of those with 50 or
@@ -656,14 +566,13 @@ fn country_mana(
     owner: &[CountryRow],
     development: &[f32],
     played: &[CountryTag],
-    rivals: &Table<CountryRival, CountryRivalColumns, Prefixed>,
 ) -> Result<Table<CountryTag, CountryManaColumns>, TableError> {
     // A played country's rivals are carried too, so it can be set beside them.
-    let rivals_of_played: BTreeSet<_> = rivals
-        .keys()
+    let rivals_of_played: BTreeSet<_> = played
         .iter()
-        .filter(|key| played.binary_search(&key.tag).is_ok())
-        .map(|key| key.rival)
+        .filter(|tag| tags.binary_search(tag).is_ok())
+        .filter_map(|tag| query.country(tag))
+        .flat_map(|country| country.rivals.iter().map(|rival| rival.country))
         .collect();
     let mut owned = vec![0.0; tags.len()];
     for (row, value) in owner.iter().zip(development) {
@@ -707,6 +616,8 @@ pub struct Eu4Analysis;
 
 impl Game for Eu4Analysis {
     const GAME: &'static str = "eu4";
+    /// 2: the rivals table and the connected countries are gone.
+    const PAYLOAD_VERSION: u8 = 2;
     const BRANCHES: bool = true;
     type Detail = Eu4Detail;
     type Payload = Eu4Payload;
@@ -750,17 +661,6 @@ impl Game for Eu4Analysis {
         {
             return Err(PayloadError::Invalid(format!(
                 "Country mana of {tag} has no country row"
-            )));
-        }
-        if let Some(key) = payload
-            .rivals
-            .keys()
-            .iter()
-            .find(|key| payload.country_offset(&key.tag).is_none())
-        {
-            return Err(PayloadError::Invalid(format!(
-                "Rivals of {} have no country row",
-                key.tag
             )));
         }
         Ok(())
@@ -841,9 +741,6 @@ campaign_analysis::queries! {
         ManaSeries { tags: Vec<CountryTag>, figure: ManaFigure } => Vec<LineageValues> = mana_series,
         /// The spend by use of the lineages that hold the tags.
         ManaUses { tags: Vec<CountryTag>, types: Vec<ManaType> } => Vec<LineageUses> = mana_uses,
-        /// The rivals of the lineages that hold the tags on each date, by the
-        /// tags the rivals held then.
-        Rivals { tags: Vec<CountryTag> } => Vec<LineageRivals> = lineage_rivals,
         /// The provinces that the lineages of the tags owned in some
         /// snapshot, each as the runs of its owner and development.
         ProvinceRuns { tags: Vec<CountryTag> } => Vec<LineageProvinces> = province_runs,
@@ -1034,36 +931,6 @@ pub fn mana_series(
             .values
             .into_iter()
             .map(|cell| cell.map(|(tag, held, value)| LineageCell::Value { tag, held, value }))
-            .collect(),
-        played: x.played,
-    })
-    .collect()
-}
-
-/// A lineage's rivals in each snapshot, or none where it has no row.
-#[derive(Debug, Clone, PartialEq, serde::Serialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-pub struct LineageRivals {
-    pub lineage: Lineage,
-    pub values: Vec<Option<Vec<CountryTag>>>,
-    pub played: bool,
-}
-
-/// The rivals of the lineages of the tags. A rival is named by the tag it
-/// held on that date; the chart finds its lineage by that tag, so a rival
-/// that formed another country is still the same line.
-pub fn lineage_rivals(view: &View<'_, Eu4Analysis>, tags: Vec<CountryTag>) -> Vec<LineageRivals> {
-    follow(view, tags, |_, payload, tag| {
-        payload.country_offset(&tag)?;
-        Some(payload.rivals_of(&tag))
-    })
-    .into_iter()
-    .map(|x| LineageRivals {
-        lineage: x.lineage,
-        values: x
-            .values
-            .into_iter()
-            .map(|cell| cell.map(|(_, _, rivals)| rivals))
             .collect(),
         played: x.played,
     })
@@ -1284,11 +1151,8 @@ mod tests {
                 columns
             })
             .unwrap(),
-            rivals: Table::sorted_prefix(Vec::new(), CountryRivalColumns { order: Vec::new() })
-                .unwrap(),
             switches: Vec::new(),
             played: Vec::new(),
-            connected: Vec::new(),
         }
     }
 
@@ -2284,77 +2148,5 @@ mod tests {
         assert_eq!(mana_use(29, 38), None);
         // A negative index folds into Other, as eu4save folds it.
         assert_eq!(mana_use(37, -1), Some(Other));
-    }
-
-    #[test]
-    fn rivals_follow_the_lineages_of_both_countries() {
-        // Alodia became Nubia in 1451; Makuria's rival is recorded by the tag it held.
-        let switch = TagSwitch {
-            from: tag("ALO"),
-            to: tag("NBI"),
-            date: GameDate::from_date_sort(14510101),
-            country: tag("ALO"),
-            country_since: GameDate::from_date_sort(14510101),
-            order: 0,
-            copy: 0,
-            joins: true,
-        };
-        let saved = |hash, year, owners: [&'static str; 2], rival: &str| {
-            let provinces: [Spec; 2] = [(1, 10.0, Some(owners[0])), (2, 10.0, Some(owners[1]))];
-            let observation = observation(hash, (year, 1, 1), &provinces);
-            let mut payload = observation.payload().clone();
-            payload.rivals = Table::sorted_prefix(
-                vec![CountryRival {
-                    tag: tag("MKU"),
-                    rival: tag(rival),
-                }],
-                CountryRivalColumns { order: vec![0] },
-            )
-            .unwrap();
-            payload.switches = if year > 1451 {
-                vec![switch]
-            } else {
-                Vec::new()
-            };
-            Observation::new(observation.descriptor.clone(), Eu4Detail {}, payload).unwrap()
-        };
-        let mut store = Store::new();
-        store
-            .append(saved("a", 1450, ["ALO", "MKU"], "ALO"), usize::MAX)
-            .unwrap();
-        store
-            .append(saved("b", 1460, ["NBI", "MKU"], "NBI"), usize::MAX)
-            .unwrap();
-        let Eu4Answer::Rivals(rivals) = answer(
-            &store,
-            Eu4Query::Rivals {
-                tags: vec![tag("MKU")],
-            },
-        ) else {
-            panic!("rivals");
-        };
-        assert_eq!(
-            rivals[0].values,
-            [Some(vec![tag("ALO")]), Some(vec![tag("NBI")])]
-        );
-        // Both rival tags are held by one lineage, so the chart draws one rival line.
-        let Eu4Answer::CountrySeries(series) = answer(
-            &store,
-            Eu4Query::CountrySeries {
-                tags: vec![tag("NBI")],
-                metric: CountryMetric::ProvinceDevelopment,
-            },
-        ) else {
-            panic!("series");
-        };
-        let held: Vec<_> = series[0]
-            .values
-            .iter()
-            .map(|cell| match cell {
-                Some(LineageCell::Value { tag, .. }) => Some(*tag),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(held, [Some(tag("ALO")), Some(tag("NBI"))]);
     }
 }

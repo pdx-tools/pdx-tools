@@ -63,23 +63,11 @@ fn observations_agree_with_the_parsed_save() {
             "{name}"
         );
 
-        // Each country's rivals are the save's, in its order, and the player's
-        // rivals carry mana.
-        let payload = observed.payload();
-        let mut rivals = 0;
-        for tag in payload.countries.keys() {
-            let Some(record) = query.country(tag) else {
-                continue;
-            };
-            let saved: Vec<_> = record.rivals.iter().map(|rival| rival.country).collect();
-            assert_eq!(payload.rivals_of(tag), saved, "{name} {tag}");
-            rivals += saved.len();
-        }
-        assert!(rivals > 100, "{name} {rivals}");
+        // The player's rivals carry mana.
         assert!(!country.rivals.is_empty(), "{name}");
         for rival in &country.rivals {
             assert!(
-                payload.mana_row(&rival.country).is_some(),
+                observed.payload().mana_row(&rival.country).is_some(),
                 "{name} {}",
                 rival.country
             );
