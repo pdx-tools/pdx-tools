@@ -16,7 +16,7 @@ doctest = false
 
 [dependencies]
 bitcode = { workspace = true }
-bytemuck = { workspace = true, features = ["extern_crate_alloc"] }
+bytemuck = { workspace = true, features = ["derive", "extern_crate_alloc"] }
 jomini = { workspace = true }
 js-sys = { workspace = true, optional = true }
 serde = { workspace = true, features = ["derive"] }
