@@ -222,9 +222,12 @@ fn main() {
             date: jomini::common::Date::from_ymd(meta.date.year, meta.date.month, meta.date.day),
             game_version: version.clone(),
         };
-        let observation =
-            eu5app::analysis::observation_with_analytics(projection, world, analytics, source)
-                .unwrap();
+        let extracted = eu5app::analysis::Extracted {
+            projection,
+            world,
+            analytics,
+        };
+        let observation = extracted.observation(source).unwrap();
         s.end();
         let s = stage("analysis: encode");
         let encoded = observation.encode();

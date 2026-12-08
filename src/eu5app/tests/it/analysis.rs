@@ -150,18 +150,16 @@ fn map_projection_preserves_all_modes_and_leaves_the_full_save_unchanged() {
     let mut frame = eu5app::map_projection::extract(ws.gamestate()).unwrap();
     assert_eq!(frame.layout_key, ws.map_projection_layout_key());
     // The store keeps the binary form, and the map paints from it.
-    let bytes = eu5app::analysis::observation(
-        eu5app::map_projection::extract(ws.gamestate()).unwrap(),
-        eu5app::map_projection::world_summary(ws.gamestate()),
-        campaign_analysis::SnapshotSource {
+    let bytes = eu5app::analysis::extract(ws.gamestate())
+        .unwrap()
+        .observation(campaign_analysis::SnapshotSource {
             campaign_id: String::from("campaign"),
             content_hash: String::from(save),
             date: jomini::common::Date::from_ymd(1617, 4, 1),
             game_version: String::from("1.0.0"),
-        },
-    )
-    .unwrap()
-    .encode();
+        })
+        .unwrap()
+        .encode();
     let stored =
         campaign_analysis::Observation::<eu5app::analysis::Eu5Analysis>::decode(&bytes).unwrap();
     use eu5app::MapMode::*;
@@ -329,15 +327,14 @@ fn world_population_of_the_map_observations_agrees_with_the_world_summary() {
             date,
             "{save}"
         );
-        let projection = eu5app::map_projection::extract(&game).unwrap();
-        let summary = eu5app::map_projection::world_summary(&game);
-        assert_eq!(summary.total_population, population, "{save}");
+        let extracted = eu5app::analysis::extract(&game).unwrap();
+        assert_eq!(extracted.world.total_population, population, "{save}");
         assert_eq!(
-            observed_world_population(&projection),
-            summary.total_population,
+            observed_world_population(&extracted.projection),
+            extracted.world.total_population,
             "{save}"
         );
-        layouts.push(projection.layout_key.clone());
+        layouts.push(extracted.projection.layout_key.clone());
 
         let source = SnapshotSource {
             campaign_id: String::from("poland"),
@@ -345,7 +342,7 @@ fn world_population_of_the_map_observations_agrees_with_the_world_summary() {
             date: Date::from_ymd(date.0, date.1, date.2),
             game_version: String::from("1.0.0"),
         };
-        let observed = eu5app::analysis::observation(projection, summary, source).unwrap();
+        let observed = extracted.observation(source).unwrap();
         // The store reads the binary form that JavaScript moves.
         session.append(0, &observed.encode(), usize::MAX).unwrap();
     }
@@ -441,7 +438,10 @@ fn country_and_market_history_agree_with_parsed_saves() {
             date: Date::from_ymd(date.0, date.1, date.2),
             game_version: String::from("1.0.0"),
         };
-        let observed = eu5app::analysis::extract(&game, source).unwrap();
+        let observed = eu5app::analysis::extract(&game)
+            .unwrap()
+            .observation(source)
+            .unwrap();
         session.append(0, &observed.encode(), usize::MAX).unwrap();
     }
     let view = View::select(session.store(), "poland", &Selection::All);
