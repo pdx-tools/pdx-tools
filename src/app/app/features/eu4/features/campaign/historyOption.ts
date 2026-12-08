@@ -335,14 +335,20 @@ function luminance(hex: string): number {
 
 /**
  * A game color too close to the ground gets an edge a step darker (or
- * lighter on the dark ground); the fill is never changed. D5's thresholds.
+ * lighter on the dark ground); the fill is never changed. D5's thresholds
+ * for lines; a mark that stands alone, such as a war's bar, asks for 3:1.
  */
-export function edgeFor(hex: string, dark: boolean, ground: string): string | null {
+export function edgeFor(
+  hex: string,
+  dark: boolean,
+  ground: string,
+  least = dark ? 2.2 : 2.05,
+): string | null {
   if (!/^#[0-9a-f]{6}$/i.test(hex)) return null;
   const a = luminance(hex);
   const b = luminance(ground);
   const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-  if (ratio >= (dark ? 2.2 : 2.05)) return null;
+  if (ratio >= least) return null;
   const n = parseInt(hex.slice(1), 16);
   const toward = dark ? 255 : 0;
   const f = dark ? 0.45 : 0.3;

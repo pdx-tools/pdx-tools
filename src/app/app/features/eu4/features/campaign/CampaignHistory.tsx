@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { cx } from "class-variance-authority";
 import { Alert } from "@/components/Alert";
 import { Button } from "@/components/Button";
@@ -75,6 +75,9 @@ import { isGeneratedTag, subjectOf } from "./history";
 import { captureException } from "@/lib/captureException";
 import { getErrorMessage } from "@/lib/getErrorMessage";
 import type { Eu4Campaign } from "./useEu4Campaign";
+import { laneWars, warWindow, warsAt } from "./wars";
+import type { LaneWar } from "./wars";
+import { warDates } from "./WarLane";
 
 /** The most countries that a filter gives a chart. */
 const COUNTRY_LIMIT = 20;
@@ -578,6 +581,32 @@ function useChartCountries(campaignId: string | null) {
   return { chart: current, error: failed?.asked === asked && !current ? failed.error : null };
 }
 
+const NO_WARS: readonly LaneWar[] = [];
+
+/**
+ * The wars of a country, by the tag it holds in the open save, which keeps
+ * every war. Another open save asks again, and the last wars show meanwhile.
+ */
+function useLaneWars(tag: string | null): readonly LaneWar[] {
+  const save = useEu4Meta();
+  const [found, setFound] = useState<{ tag: string; wars: readonly LaneWar[] } | null>(null);
+  useEffect(() => {
+    if (!tag) return;
+    let cancelled = false;
+    getEu4Worker()
+      .eu4CountryWars(tag)
+      .then((wars) => {
+        if (!cancelled) setFound({ tag, wars: laneWars(wars) });
+      })
+      // Without its wars, the lane stays empty.
+      .catch((error: unknown) => captureException(error, { tags: { msg: "campaign-wars" } }));
+    return () => {
+      cancelled = true;
+    };
+  }, [tag, save]);
+  return found && found.tag === tag ? found.wars : NO_WARS;
+}
+
 /** A generated tag that the chart leaves out, and the saves that say it was played. */
 type LeftOutPlayed = { tag: string; saves: AnalysisSave[] };
 
@@ -687,11 +716,11 @@ function CampaignView({
     // A new save seen with the newest selected moves an automatic window along.
     else if (option === "banked" && atEnd && auto) setAuto(opening);
   }
-  /** The player's own zoom, which ends any automatic view. */
-  const setPlayerZoom = (next: [number, number] | null, fit: boolean) => {
+  /** The player's own zoom, which ends any automatic view, and the war it shows. */
+  const setPlayerZoom = (next: [number, number] | null, fit: boolean, war?: string) => {
     if (!playthroughId) return;
     setAuto(null);
-    setZoom(playthroughId, next, fit);
+    setZoom(playthroughId, next, fit, war);
   };
   const select = (column: number) => {
     const save = columns[column];
@@ -718,6 +747,7 @@ function CampaignView({
   // The drawer closes on Escape from the document, so this listens on the window first,
   // while focus is in the chart.
   const scope = useRef<HTMLDivElement>(null);
+  const group = useRef<HTMLDivElement>(null);
   const escape = model.escape;
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -733,6 +763,18 @@ function CampaignView({
     : -1;
   const selectedSave = columns[selected];
   const { openSlot, changed } = useOpenSlot(campaign, selectedSave);
+
+  // The lane of the followed country's wars, under every figure of countries, from the open
+  // save. Provinces follows its one row.
+  const laneShown = figure.kind !== "world";
+  const laneKey = figure.kind === "provinces" ? (rows[0]?.key ?? null) : subject;
+  const laneRow = rows.find((row) => row.key === laneKey);
+  const laneTag =
+    (openColumn >= 0 ? laneRow?.cells[openColumn]?.tag : undefined) ??
+    laneRow?.cells.findLast(Boolean)?.tag ??
+    null;
+  const wars = useLaneWars(laneShown ? laneTag : null);
+  const laneEnd = openColumn >= 0 ? days[openColumn] : (days.at(-1) ?? 0);
 
   // Until every known save is read, the axis marks each save: filled once read.
   const pending = useMemo(
@@ -801,16 +843,55 @@ function CampaignView({
   const standingRows = mana
     ? manaStandingRows(model.standingRows, rows, selected, baseline, mana)
     : model.standingRows;
-  const sentence = world
-    ? null
-    : promptSentence({
-        rows,
-        names,
-        subject,
-        pointed,
-        selected,
-        hint: !!focus.subject && !compared && pins.length === 0,
-      });
+  const laneColor =
+    model.lines.find((line) => line.key === laneKey)?.colors.findLast(Boolean) ?? null;
+  const atWars = laneShown && laneKey ? warsAt(wars, days[selected], laneEnd) : [];
+  // A war's window: its saves, with the first after the peace selected, as Provinces counts
+  // what was taken up to the selected save.
+  const openWar = (war: LaneWar) => {
+    const { from, to } = warWindow(days, war, openColumn);
+    select(to);
+    if (to > from) {
+      const next: [number, number] = [days[from], days[to]];
+      const whole = next[0] <= axis[0] && next[1] >= axis[1];
+      setPlayerZoom(whole ? null : next, fitted, whole ? undefined : war.name);
+    } else zoomTo([war.from, war.to ?? laneEnd]);
+    group.current?.focus();
+  };
+  const warLine = atWars.length > 0 && (
+    <span className="flex items-center gap-2 whitespace-nowrap">
+      <span
+        aria-hidden
+        className="inline-block h-1.5 w-3 shrink-0 rounded-xs"
+        style={{ background: laneColor ?? undefined }}
+      />
+      {atWars.map((war, i) => (
+        <Fragment key={war.name}>
+          {i > 0 && " · "}
+          <button
+            type="button"
+            className="truncate font-semibold text-gray-900 underline-offset-2 hover:underline focus-visible:underline dark:text-white"
+            title="Show the war's saves"
+            onClick={() => openWar(war)}
+          >
+            {war.name}
+          </button>
+          {atWars.length === 1 && (
+            <span className="text-gray-600 dark:text-gray-300">{warDates(war)}</span>
+          )}
+        </Fragment>
+      ))}
+    </span>
+  );
+  const sentence = promptSentence({
+    rows: world ? [] : rows,
+    names,
+    subject,
+    pointed,
+    selected,
+    wars: warLine || null,
+    hint: !world && !!focus.subject && !compared && pins.length === 0,
+  });
   // The axis spans every known save, read or not: "whole" and the clamps follow it.
   const axis = axisBounds(days, pending);
   const zoomTo = (wanted: [number, number] | null, fit = fitted) => {
@@ -829,21 +910,23 @@ function CampaignView({
     }
   };
   const onZoom = (next: [number, number] | null) => zoomTo(next);
+  // A war's window is named for its war, as the cursor now stands past it.
+  const zoomWar = !auto ? zoom?.war : undefined;
   const chips = view && (
     <span className="flex items-center gap-2 text-sm">
       <Button
         className="h-8 gap-1 px-2 py-0"
-        aria-label={`Show the whole campaign; now ${yearOfDay(axis[0])} to ${yearOfDay(axis[1])} is cut to ${yearOfDay(view[0])} to ${yearOfDay(view[1])}`}
+        aria-label={`Show the whole campaign; now ${yearOfDay(axis[0])} to ${yearOfDay(axis[1])} is cut to ${zoomWar ?? `${yearOfDay(view[0])} to ${yearOfDay(view[1])}`}`}
         onClick={() => zoomTo(null, false)}
       >
-        {yearOfDay(view[0])}–{yearOfDay(view[1])}
+        {zoomWar ?? `${yearOfDay(view[0])}–${yearOfDay(view[1])}`}
         <XMarkIcon className="size-4" aria-hidden />
       </Button>
       <Button
         className="h-8 px-2 py-0"
         aria-pressed={fitted}
         title="Fitted scales the value axis to the saves in view; full keeps the scale of the whole campaign."
-        onClick={() => setPlayerZoom(view, !fitted)}
+        onClick={() => setPlayerZoom(view, !fitted, zoomWar)}
       >
         Scale: {fitted ? "fitted" : "full"}
       </Button>
@@ -907,6 +990,11 @@ function CampaignView({
       axis={axis}
       fill={!!table}
       total={!!figure.total}
+      lane={
+        laneShown
+          ? { wars: laneKey ? wars : NO_WARS, end: laneEnd, key: laneKey, onOpen: openWar }
+          : null
+      }
     />
   );
   const top = (
@@ -921,6 +1009,7 @@ function CampaignView({
   );
   const chartGroup = (
     <div
+      ref={group}
       role="group"
       tabIndex={0}
       aria-label="Campaign chart. Left and right arrows select an earlier or a later save; plus and minus zoom; Escape lets go of pinned countries."
@@ -1017,7 +1106,9 @@ function dateOfDay(day: number) {
 
 /**
  * The header's line: only how to use the chart, never what the figures mean.
- * Pointing at a country offers to follow it; a followed country offers a comparison.
+ * Pointing at a country offers to follow it; else it names the followed
+ * country's wars at the selected save; else a followed country offers a
+ * comparison.
  */
 function promptSentence({
   rows,
@@ -1025,6 +1116,7 @@ function promptSentence({
   subject,
   pointed,
   selected,
+  wars,
   hint,
 }: {
   rows: readonly CampaignRow[];
@@ -1032,6 +1124,8 @@ function promptSentence({
   subject: string | null;
   pointed: string | null;
   selected: number;
+  /** The followed country's wars at the selected save, or null. */
+  wars: React.ReactNode;
   /** The reader chose the followed country and compares none yet. */
   hint: boolean;
 }) {
@@ -1047,6 +1141,7 @@ function promptSentence({
       </>
     );
   }
+  if (wars) return wars;
   return hint ? <>Click another country to compare it; Escape lets go.</> : null;
 }
 

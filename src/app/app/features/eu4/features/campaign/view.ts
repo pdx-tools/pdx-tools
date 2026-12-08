@@ -20,8 +20,16 @@ export const useCampaignView = create<{
   lastOpen: { campaignId: string; saveKey: string; day: number } | null;
   /** The subject and pins, by lineage key. */
   focus: { campaignId: string; focus: Focus } | null;
-  /** The days in view, or null for the whole campaign, and a scale fitted to them. */
-  zoom: { campaignId: string; view: [number, number] | null; fitted: boolean } | null;
+  /**
+   * The days in view, or null for the whole campaign, a scale fitted to them,
+   * and the war whose window they are.
+   */
+  zoom: {
+    campaignId: string;
+    view: [number, number] | null;
+    fitted: boolean;
+    war?: string;
+  } | null;
 }>()(() => ({
   pinned: null,
   selected: null,
@@ -50,6 +58,11 @@ export function useZoom(campaignId: string | null) {
   );
 }
 
-export function setZoom(campaignId: string, view: [number, number] | null, fitted: boolean) {
-  useCampaignView.setState({ zoom: { campaignId, view, fitted } });
+export function setZoom(
+  campaignId: string,
+  view: [number, number] | null,
+  fitted: boolean,
+  war?: string,
+) {
+  useCampaignView.setState({ zoom: { campaignId, view, fitted, war } });
 }

@@ -19,6 +19,8 @@ import {
 } from "./Standings";
 import type { StandingHeads, StandingRow, StandingsLayout } from "./Standings";
 import { timeTicks } from "./timeTicks";
+import { LANE_GAP, LANE_ROOM, WarLane } from "./WarLane";
+import type { LaneWar } from "./wars";
 
 const AXIS = 34;
 const MARKS = 14;
@@ -84,6 +86,18 @@ export type HistoryChartProps = {
   fill?: boolean;
   /** A running total: a hover adds what came since the previous save. */
   total?: boolean;
+  /**
+   * The lane of the followed country's wars, with the open save's day where a
+   * running war's bar stops; absent where the figure has no lane. No wars, or
+   * no followed country, keep the lane's room empty.
+   */
+  lane?: {
+    wars: readonly LaneWar[];
+    end: number;
+    /** The line whose color the bars take. */
+    key: string | null;
+    onOpen: (war: LaneWar) => void;
+  } | null;
 };
 
 const MemoStandings = memo(Standings);
@@ -176,13 +190,15 @@ export function HistoryChart(props: HistoryChartProps) {
   const liveCount = rows.filter((row) => !row.gone).length;
   const zoomed = props.view !== null;
   const slider = n > STRIP_SAVES || zoomed;
-  // The marks of the saves not read yet sit between the axis and its labels.
+  // The marks of the saves not read yet sit between the axis and its labels, then the lane.
   const markRoom = pending ? MARKS : 0;
+  const lane = props.lane ?? null;
+  const laneRoom = lane ? LANE_ROOM : 0;
   // D5's 384 px (330 narrow), grown to at most 520 px where the drawer has the room.
   const base = narrow ? 330 : 384;
   const grown = Math.min(520, size.room - AXIS - (slider ? SLIDER : 0) - 96);
   const plotHeight = fill
-    ? Math.max(FILL_LEAST, size.height - TOP - AXIS - markRoom - (slider ? SLIDER : 0))
+    ? Math.max(FILL_LEAST, size.height - TOP - AXIS - markRoom - laneRoom - (slider ? SLIDER : 0))
     : world
       ? narrow
         ? 220
@@ -332,7 +348,7 @@ export function HistoryChart(props: HistoryChartProps) {
       typeof window === "undefined" ? "sans-serif" : getComputedStyle(document.body).fontFamily,
     [],
   );
-  const chartHeight = TOP + plotHeight + AXIS + markRoom + (slider ? SLIDER : 0);
+  const chartHeight = TOP + plotHeight + AXIS + markRoom + laneRoom + (slider ? SLIDER : 0);
   const option = useMemo(
     () =>
       historyOption({
@@ -354,7 +370,7 @@ export function HistoryChart(props: HistoryChartProps) {
         font,
         height: chartHeight,
         extent,
-        labelMargin: 10 + markRoom,
+        labelMargin: 10 + markRoom + laneRoom,
         session: props.session,
       }),
     [
@@ -378,6 +394,7 @@ export function HistoryChart(props: HistoryChartProps) {
       chartHeight,
       extent,
       markRoom,
+      laneRoom,
     ],
   );
 
@@ -623,6 +640,21 @@ export function HistoryChart(props: HistoryChartProps) {
         dateOf={props.dateOf}
         total={!!props.total}
       />
+      {lane && lane.key && (
+        <WarLane
+          wars={lane.wars}
+          end={lane.end}
+          map={live}
+          top={TOP + plotHeight + markRoom + LANE_GAP}
+          width={width}
+          color={
+            drawn.find((line) => line.key === lane.key)?.colors.findLast(Boolean) ?? palette.accent
+          }
+          palette={palette}
+          dark={dark}
+          onOpen={lane.onOpen}
+        />
+      )}
       {!world && (
         <div
           className={under ? "relative mt-2" : "absolute"}
