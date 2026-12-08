@@ -5,8 +5,11 @@ import { formatInt } from "@/lib/format";
 export type FigureId =
   | "development"
   | "autonomy-development"
+  | "core-income"
   | "army"
+  | "navy"
   | "max-manpower"
+  | "men-lost"
   | "world-development"
   | "world-autonomy-development"
   | "mana-use"
@@ -15,7 +18,14 @@ export type FigureId =
   | "provinces";
 
 /** The rows of the figure picker. */
-export type FamilyId = "development" | "provinces" | "army" | "manpower" | "mana" | "world";
+export type FamilyId =
+  | "development"
+  | "provinces"
+  | "core-income"
+  | "military"
+  | "men-lost"
+  | "mana"
+  | "world";
 
 /** What a figure plots: a country metric, the world total, a mana view, or a country's provinces. */
 export type FigureKind =
@@ -30,6 +40,8 @@ export type ManaOption = Extract<FigureKind, { kind: "mana" }>["view"];
 export type CampaignFigure = FigureKind & {
   /** The figure's segment within its family. */
   option: string;
+  /** A running total, so a hover adds what came since the previous save. */
+  total?: boolean;
   title: string;
   unit: string;
   /** The value as the viewer shows it. */
@@ -94,12 +106,36 @@ export const campaignFigures: Record<FigureId, CampaignFigure> = {
     metric: "autonomyDevelopment",
     ...plain,
   },
-  army: { option: "Army size", title: "Army size", kind: "country", metric: "armySize", ...men },
+  "core-income": {
+    option: "Core income",
+    title: "Core income",
+    unit: "ducats a month",
+    kind: "country",
+    metric: "coreIncome",
+    ...plain,
+  },
+  army: { option: "Army", title: "Army size", kind: "country", metric: "armySize", ...men },
+  navy: {
+    option: "Navy",
+    title: "Navy",
+    unit: "ships",
+    kind: "country",
+    metric: "ships",
+    ...plain,
+  },
   "max-manpower": {
-    option: "Max manpower",
+    option: "Manpower",
     title: "Max manpower",
     kind: "country",
     metric: "maxManpower",
+    ...men,
+  },
+  "men-lost": {
+    option: "Men lost",
+    title: "Men lost",
+    kind: "country",
+    metric: "menLost",
+    total: true,
     ...men,
   },
   "mana-use": { option: "By use", title: "Mana by use", view: "use", ...mana },
@@ -143,8 +179,9 @@ export type Family = {
 export const families: readonly Family[] = [
   { id: "development", title: "Development", figures: ["development", "autonomy-development"] },
   { id: "provinces", title: "Provinces", figures: ["provinces"] },
-  { id: "army", title: "Army size", figures: ["army"] },
-  { id: "manpower", title: "Max manpower", figures: ["max-manpower"] },
+  { id: "core-income", title: "Core income", figures: ["core-income"] },
+  { id: "military", title: "Military", figures: ["army", "navy", "max-manpower"] },
+  { id: "men-lost", title: "Men lost", figures: ["men-lost"] },
   {
     id: "world",
     title: "World development",

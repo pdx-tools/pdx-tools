@@ -906,6 +906,7 @@ function CampaignView({
       pending={pending}
       axis={axis}
       fill={!!table}
+      total={!!figure.total}
     />
   );
   const top = (
