@@ -705,11 +705,13 @@ impl Analytics {
                 continue;
             };
             if let Some(total) = totals.get_mut(&country_id) {
-                let levels = finite(building.level).unwrap_or(0.0);
-                total.building_levels += levels;
                 total.building_employment +=
                     finite(building.employed * POP_SIZE_SCALE).unwrap_or(0.0);
-                if levels > 0.0 {
+                // The game does not count foreign-owned buildings toward
+                // the building levels of a location.
+                let levels = finite(building.level).unwrap_or(0.0);
+                if building.owner == country_id && levels > 0.0 {
+                    total.building_levels += levels;
                     *buildings.entry((country_id, building.kind)).or_default() += levels;
                 }
             }

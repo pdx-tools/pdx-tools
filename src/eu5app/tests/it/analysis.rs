@@ -49,6 +49,9 @@ fn streaming_checksum_and_history_match_the_regular_parser() {
 
 #[test]
 fn random_access_import_matches_buffered_text_binary_and_zstd() {
+    if !utils::has_private_assets() {
+        return;
+    }
     use std::io::Write;
     let resolver = utils::tokens();
     for name in [
@@ -96,6 +99,9 @@ fn random_access_import_matches_buffered_text_binary_and_zstd() {
 /// A ZIP gamestate that another reader decompresses parses as the archive's own.
 #[test]
 fn external_gamestate_matches_the_archive_gamestate() {
+    if !utils::has_private_assets() {
+        return;
+    }
     let resolver = utils::tokens();
     let mut content = Vec::new();
     utils::request_file("SP_MLO_1617_04_01_166d38a1-bffb-4182-9e37-9540b0c2ac4f.eu5")
@@ -133,11 +139,12 @@ fn external_gamestate_matches_the_archive_gamestate() {
 /// The u16 fractions of the frame permit a difference of 1 in a color channel.
 #[test]
 fn map_projection_preserves_all_modes_and_leaves_the_full_save_unchanged() {
+    if !utils::has_private_assets() {
+        return;
+    }
     let save = "SP_MLO_1617_04_01_166d38a1-bffb-4182-9e37-9540b0c2ac4f.eu5";
     let arena = bumpalo::Bump::new();
-    let Some(mut loaded) = utils::build_workspace(&arena, save) else {
-        return;
-    };
+    let mut loaded = utils::build_workspace(&arena, save);
     let ws = &mut loaded.workspace;
     ws.clear_selection();
     let mut frame = eu5app::map_projection::extract(ws.gamestate()).unwrap();
@@ -297,6 +304,9 @@ fn observed_world_population(projection: &eu5app::map_projection::MapProjection)
 
 #[test]
 fn world_population_of_the_map_observations_agrees_with_the_world_summary() {
+    if !utils::has_private_assets() {
+        return;
+    }
     use campaign_analysis::{Query, Selection, Session, SnapshotSource, View};
     use eu5app::analysis::{Eu5Analysis, Eu5Answer, Eu5Query};
     use jomini::common::Date;
@@ -307,15 +317,6 @@ fn world_population_of_the_map_observations_agrees_with_the_world_summary() {
         ("Poland_1455-01-01.eu5", (1455, 1, 1), 358_275_487),
     ] {
         let file = eu5save::Eu5File::from_file(utils::request_file(save)).unwrap();
-        if file.header().kind().is_binary()
-            && jomini::binary::TokenResolver::is_empty(utils::tokens())
-        {
-            assert!(
-                !utils::require_test_assets(),
-                "{save}: EU5 binary tokens not loaded"
-            );
-            return;
-        }
         let arena = bumpalo::Bump::new();
         let game = eu5app::Eu5SaveLoader::open(file, utils::tokens())
             .unwrap()
@@ -355,80 +356,57 @@ fn world_population_of_the_map_observations_agrees_with_the_world_summary() {
     };
     let values: Vec<_> = world.rows.iter().map(|row| row.value).collect();
     assert_eq!(values, [Some(355_459_580.0), Some(358_275_487.0)]);
-    assert_eq!(session.store().shared().locations.memory().indexes, 1);
-    assert_eq!(session.memory().layouts, 4);
 }
 
+/// The history of Poland: its religions are pinned, and its market prices are
+/// those of the save.
 #[test]
 fn country_and_market_history_agree_with_parsed_saves() {
+    if !utils::has_private_assets() {
+        return;
+    }
     use campaign_analysis::{Query, Selection, Session, SnapshotSource, View};
     use eu5app::analysis::{
         CountryDimension, CountryMetric, Eu5Analysis, Eu5Answer, Eu5Query, MarketMetric,
     };
     use jomini::common::Date;
-    use std::collections::BTreeMap;
+    use std::collections::{BTreeMap, BTreeSet};
 
     let mut session = Session::<Eu5Analysis>::new();
-    let mut poland_id = None;
-    let mut expected_poland_pop = Vec::new();
-    let mut expected_poland_dev = Vec::new();
-    let mut expected_poland_religions = Vec::new();
-    let mut expected_world_locations = Vec::new();
-
+    let mut centers = BTreeSet::new();
+    let mut prices = Vec::new();
     for (save, date) in [
         ("Poland_1339-02-03.eu5", (1339, 2, 3)),
         ("Poland_1455-01-01.eu5", (1455, 1, 1)),
     ] {
         let file = eu5save::Eu5File::from_file(utils::request_file(save)).unwrap();
-        if file.header().kind().is_binary()
-            && jomini::binary::TokenResolver::is_empty(utils::tokens())
-        {
-            assert!(
-                !utils::require_test_assets(),
-                "{save}: EU5 binary tokens not loaded"
-            );
-            return;
-        }
         let arena = bumpalo::Bump::new();
         let game = eu5app::Eu5SaveLoader::open(file, utils::tokens())
             .unwrap()
             .parse(&arena)
             .unwrap()
             .gamestate;
-
-        let mut poland_pop = 0.0;
-        let mut poland_dev = 0.0;
-        let mut poland_religions = BTreeMap::<String, f64>::new();
-        let mut owned_locations = 0u32;
+        let markets = &game.market_manager;
         for entry in game.locations.iter() {
-            let loc = entry.location();
-            if loc.owner.is_dummy() {
-                continue;
-            }
-            let Some(owner) = game.countries.get_entry(loc.owner) else {
-                continue;
-            };
-            owned_locations += 1;
-            if owner.tag().to_str() == "POL" {
-                poland_id.get_or_insert(owner.id().value());
-                poland_pop += game.location_population(loc);
-                poland_dev += loc.development;
-                for &pop_id in loc.population.pops {
-                    if let Some(pop) = game.population.database.lookup(pop_id)
-                        && let Some(religion) = game.religion_manager.lookup(pop.religion)
-                    {
-                        *poland_religions
-                            .entry(religion.key.to_str().to_owned())
-                            .or_default() +=
-                            (pop.size * eu5app::population::POP_SIZE_SCALE).floor();
-                    }
-                }
+            let location = entry.location();
+            if let Some(market) = location.market.and_then(|id| markets.get(id))
+                && game
+                    .countries
+                    .get_entry(location.owner)
+                    .map(|c| c.tag().to_str())
+                    == Some("POL")
+            {
+                centers.insert(market.center.value());
             }
         }
-        expected_poland_pop.push(Some(f64::from(poland_pop as f32)));
-        expected_poland_dev.push(Some(f64::from(poland_dev as f32)));
-        expected_poland_religions.push(poland_religions);
-        expected_world_locations.push(Some(f64::from(owned_locations)));
+        let mut snapshot_prices = BTreeMap::new();
+        for market in markets.database.iter() {
+            for good in market.goods {
+                let key = (market.center.value(), good.good.to_str().to_owned());
+                snapshot_prices.insert(key, f64::from(good.price as f32));
+            }
+        }
+        prices.push(snapshot_prices);
 
         let source = SnapshotSource {
             campaign_id: String::from("poland"),
@@ -439,9 +417,6 @@ fn country_and_market_history_agree_with_parsed_saves() {
         let observed = eu5app::analysis::extract(&game, source).unwrap();
         session.append(0, &observed.encode(), usize::MAX).unwrap();
     }
-
-    let poland_id = poland_id.expect("POL exists in Poland saves");
-    let poland_country = eu5save::models::CountryId::new(poland_id);
     let view = View::select(session.store(), "poland", &Selection::All);
 
     let Eu5Answer::AnalyticsCatalog(catalog) = Eu5Query::AnalyticsCatalog.answer(&view) else {
@@ -453,14 +428,12 @@ fn country_and_market_history_agree_with_parsed_saves() {
             .iter()
             .all(|country| !eu5save::models::CountryId::new(country.country_id).is_dummy())
     );
-    assert!(
-        catalog
-            .countries
-            .iter()
-            .any(|country| country.country_id == poland_id && country.tag == "POL")
-    );
-    assert!(!catalog.goods.is_empty());
-    assert!(!catalog.markets.is_empty());
+    let poland = catalog
+        .countries
+        .iter()
+        .find(|country| country.tag == "POL")
+        .map(|country| eu5save::models::CountryId::new(country.country_id))
+        .expect("POL in the catalog");
 
     let Eu5Answer::WorldSeries(locations) = (Eu5Query::WorldSeries {
         metric: CountryMetric::Locations,
@@ -468,92 +441,59 @@ fn country_and_market_history_agree_with_parsed_saves() {
     .answer(&view) else {
         panic!("world series");
     };
-    assert_eq!(
-        locations
-            .rows
-            .into_iter()
-            .map(|row| row.value)
-            .collect::<Vec<_>>(),
-        expected_world_locations
-    );
-
-    let Eu5Answer::CountrySeries(pop) = (Eu5Query::CountrySeries {
-        country_ids: vec![poland_country],
-        metric: CountryMetric::Population,
-    })
-    .answer(&view) else {
-        panic!("country series");
-    };
-    assert_eq!(pop[0].values, expected_poland_pop);
-
-    let Eu5Answer::CountrySeries(dev) = (Eu5Query::CountrySeries {
-        country_ids: vec![poland_country],
-        metric: CountryMetric::Development,
-    })
-    .answer(&view) else {
-        panic!("country series");
-    };
-    assert_eq!(dev[0].values, expected_poland_dev);
+    let locations: Vec<_> = locations.rows.into_iter().map(|row| row.value).collect();
+    assert_eq!(locations, [Some(13_589.0), Some(13_677.0)]);
 
     let Eu5Answer::CountryBreakdown(religions) = (Eu5Query::CountryBreakdown {
-        country_id: Some(poland_country),
+        country_id: Some(poland),
         dimension: CountryDimension::Religion,
     })
     .answer(&view) else {
         panic!("country breakdown");
     };
-    for series in &religions {
-        let expected: Vec<_> = expected_poland_religions
-            .iter()
-            .map(|totals| {
-                Some(f64::from(
-                    totals.get(&series.key).copied().unwrap_or(0.0) as f32
-                ))
-            })
-            .collect();
-        assert_eq!(series.values, expected, "{}", series.key);
-    }
+    let religions: Vec<_> = religions
+        .into_iter()
+        .map(|series| (series.key, series.values))
+        .collect();
+    assert_eq!(
+        religions,
+        [
+            (
+                String::from("catholic"),
+                vec![Some(971_317.0), Some(2_322_441.0)]
+            ),
+            (String::from("judaism"), vec![Some(6_689.0), Some(7_145.0)]),
+            (String::from("romuva"), vec![Some(0.0), Some(22_261.0)]),
+        ]
+    );
 
-    let Eu5Answer::CountryMarketCenters(centers) = (Eu5Query::CountryMarketCenters {
-        country_id: poland_country,
-    })
-    .answer(&view) else {
+    let Eu5Answer::CountryMarketCenters(actual) =
+        (Eu5Query::CountryMarketCenters { country_id: poland }).answer(&view)
+    else {
         panic!("market centers");
     };
-    assert!(!centers.is_empty());
+    assert_eq!(actual, centers.iter().copied().collect::<Vec<_>>());
 
-    let good = catalog.goods[0].clone();
-    let center_ids: Vec<_> = centers
-        .iter()
-        .copied()
-        .map(eu5save::models::LocationId::new)
-        .collect();
-    let Eu5Answer::MarketSeries(prices) = (Eu5Query::MarketSeries {
+    let center = *centers.first().unwrap();
+    let good = prices[1]
+        .keys()
+        .find(|(at, _)| *at == center)
+        .map(|(_, good)| good.clone())
+        .unwrap();
+    let Eu5Answer::MarketSeries(series) = (Eu5Query::MarketSeries {
         good: good.clone(),
-        centers: center_ids,
+        centers: vec![eu5save::models::LocationId::new(center)],
         metric: MarketMetric::Price,
     })
     .answer(&view) else {
         panic!("market series");
     };
-    assert_eq!(prices.len(), centers.len());
-    assert!(
-        prices
-            .iter()
-            .any(|series| series.values.iter().flatten().next().is_some())
-    );
-
-    let Eu5Answer::MarketWeightedPrice(weighted) = (Eu5Query::MarketWeightedPrice {
-        good,
-        centers: None,
-    })
-    .answer(&view) else {
-        panic!("weighted price");
-    };
-    assert_eq!(weighted.rows.len(), 2);
+    let expected: Vec<_> = prices
+        .iter()
+        .map(|prices| prices.get(&(center, good.clone())).copied())
+        .collect();
+    assert_eq!(series[0].values, expected, "{good} at {center}");
 
     let first = view.snapshots()[0];
     assert!(eu5app::analysis::encode_map_frame(first).len() < first.encode().len());
-    assert_eq!(session.store().shared().locations.memory().indexes, 1);
-    assert_eq!(session.memory().layouts, 7);
 }

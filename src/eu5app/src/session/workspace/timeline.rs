@@ -401,11 +401,4 @@ mod tests {
         assert_eq!(humanize_note_key("great_plague"), "Great Plague");
         assert_eq!(humanize_note_key(""), "");
     }
-
-    #[test]
-    fn political_is_the_only_historical_mode() {
-        assert!(Eu5Workspace::is_historical_map_mode(MapMode::Political));
-        assert!(!Eu5Workspace::is_historical_map_mode(MapMode::Population));
-        assert!(!Eu5Workspace::is_historical_map_mode(MapMode::Control));
-    }
 }

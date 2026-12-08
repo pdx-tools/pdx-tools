@@ -3147,7 +3147,7 @@ dependencies = [
  "opentelemetry",
  "opentelemetry-otlp",
  "opentelemetry_sdk",
- "pdx-assets",
+ "pdx-fixtures",
  "pdx-save-codec",
  "pdx-screenshot",
  "pdx-tokens",

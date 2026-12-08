@@ -1,7 +1,7 @@
 // Test helper for EU5 save fixtures.
 // Keep downloaded fixtures outside source directories.
 
-use std::io::BufWriter;
+use std::io::{BufWriter, Write};
 use std::path::Path;
 use std::sync::LazyLock;
 
@@ -11,34 +11,39 @@ use eu5app::{Eu5SaveLoader, Eu5Workspace};
 use eu5save::{BasicTokenResolver, Eu5File};
 use highway::HighwayHash;
 use jomini::binary::TokenResolver;
-use pdx_map::{LocationArrays, LocationFlags};
+use pdx_map::LocationArrays;
 
 pub fn request_file(name: &str) -> std::fs::File {
     std::fs::File::open(pdx_fixtures::request("eu5", name)).unwrap()
 }
 
-pub fn require_test_assets() -> bool {
-    std::env::var("PDX_REQUIRE_TEST_ASSETS").as_deref() == Ok("1")
-}
-
 static TOKENS: LazyLock<BasicTokenResolver> = LazyLock::new(|| {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("..")
-        .join("..")
-        .join("assets")
-        .join("tokens")
-        .join("eu5.txt");
-    let file_data = std::fs::read(&path).unwrap_or_default();
-    let resolver = BasicTokenResolver::from_text_lines(file_data.as_slice()).unwrap();
-    if resolver.is_empty() {
-        eprintln!("EU5 binary tokens not loaded");
-    }
-    resolver
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/tokens/eu5.txt");
+    let data = std::fs::read(path).unwrap_or_default();
+    BasicTokenResolver::from_text_lines(data.as_slice()).unwrap()
 });
 
-/// The EU5 binary token resolver, empty when the token file is not present.
+/// The EU5 binary token resolver.
 pub fn tokens() -> &'static BasicTokenResolver {
     &TOKENS
+}
+
+/// Whether the private EU5 tokens and game bundles are present. Contributors
+/// without them skip the tests that need them; `PDX_REQUIRE_TEST_ASSETS=1`
+/// turns the skip into a failure.
+pub fn has_private_assets() -> bool {
+    let bundle =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/game-bundles/eu5-1.4.zip");
+    if !TOKENS.is_empty() && bundle.exists() {
+        return true;
+    }
+    let message =
+        "needs the private EU5 tokens and game bundles (maintainers: mise run admin:assets:sync)";
+    if std::env::var("PDX_REQUIRE_TEST_ASSETS").as_deref() == Ok("1") {
+        panic!("{message}");
+    }
+    let _ = writeln!(std::io::stderr(), "skipped: {message}");
+    false
 }
 
 pub struct LoadedWorkspace<'bump> {
@@ -49,98 +54,30 @@ pub struct LoadedWorkspace<'bump> {
 pub fn build_workspace<'bump>(
     arena: &'bump bumpalo::Bump,
     save_name: &str,
-) -> Option<LoadedWorkspace<'bump>> {
+) -> LoadedWorkspace<'bump> {
     let file = request_file(save_name);
     let file = Eu5File::from_file(file).unwrap_or_else(|e| panic!("{save_name}: {e}"));
-    let is_binary = file.header().kind().is_binary();
-    let resolver = tokens();
-    if is_binary && resolver.is_empty() {
-        let message = format!("{save_name}: EU5 binary tokens not loaded");
-        if require_test_assets() {
-            panic!("{message}");
-        }
-        eprintln!("{message}");
-        return None;
-    }
-
-    let loader = Eu5SaveLoader::open(file, resolver).unwrap_or_else(|e| panic!("{save_name}: {e}"));
+    let loader = Eu5SaveLoader::open(file, tokens()).unwrap_or_else(|e| panic!("{save_name}: {e}"));
     let version = loader.meta().version;
-
-    let install = game_install(version)?;
+    let bundle_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../assets/game-bundles")
+        .join(format!("eu5-{}.{}.zip", version.major, version.minor));
+    let install = Eu5GameInstall::open(&bundle_path).unwrap_or_else(|e| {
+        panic!(
+            "{}: {e}; run mise run admin:assets:sync, or add the bundle with mise run admin:assets:publish",
+            bundle_path.display()
+        )
+    });
     let (_textures, game_data, localization) = install.into_inner();
 
     let gamestate = loader
         .parse_tracked(arena)
         .unwrap_or_else(|e| panic!("{save_name}: {e}"))
         .gamestate;
-    Some(LoadedWorkspace {
+    LoadedWorkspace {
         workspace: Eu5Workspace::new(gamestate, game_data),
         localization,
-    })
-}
-
-/// Match the asset requirements used by the existing workspace tests.
-pub fn game_install(version: eu5save::models::GameVersion) -> Option<Eu5GameInstall> {
-    let bundle_path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("..")
-        .join("..")
-        .join("assets")
-        .join("game-bundles")
-        .join(format!("eu5-{}.{}.zip", version.major, version.minor));
-    if !bundle_path.exists() {
-        let message = format!(
-            "missing {}; run mise run admin:assets:sync, or add the bundle with mise run admin:assets:publish",
-            bundle_path.display()
-        );
-        if require_test_assets() {
-            panic!("{message}");
-        }
-        eprintln!("{message}");
-        return None;
     }
-
-    Some(
-        Eu5GameInstall::open(&bundle_path)
-            .unwrap_or_else(|e| panic!("{}: {e}", bundle_path.display())),
-    )
-}
-
-/// Summarize a map mode for a snapshot. A change in the snapshot shows the
-/// number of colors and the most common colors. The
-/// fingerprint makes sure that a change outside the summary also fails.
-pub fn summarize_location_arrays(arrays: &LocationArrays) -> serde_json::Value {
-    let buffers = arrays.buffers();
-    let primary: &[u32] = bytemuck::cast_slice(buffers.primary_colors());
-    let mut counts: std::collections::HashMap<u32, usize> = std::collections::HashMap::new();
-    for color in primary {
-        *counts.entry(*color).or_default() += 1;
-    }
-
-    let mut common: Vec<(u32, usize)> = counts.iter().map(|(c, n)| (*c, *n)).collect();
-    common.sort_unstable_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
-    let top: Vec<String> = common
-        .iter()
-        .take(3)
-        .map(|(color, count)| format!("#{color:08x} x{count}"))
-        .collect();
-
-    let hash = hash_location_arrays(arrays);
-
-    let mut summary = serde_json::json!({
-        "colors": counts.len(),
-        "top": top,
-        "fingerprint": &hash[..18],
-    });
-    // Only a map with a selection dims
-    let dimmed = buffers
-        .state_flags()
-        .iter()
-        .filter(|f| f.contains(LocationFlags::DIMMED))
-        .count();
-    if dimmed > 0 {
-        summary["dimmed"] = dimmed.into();
-    }
-    summary
 }
 
 /// Hash all four GPU color/flag buffers from `LocationArrays` into a single hex string.
@@ -158,13 +95,6 @@ pub fn hash_location_arrays(arrays: &LocationArrays) -> String {
         "0x{:016x}{:016x}{:016x}{:016x}",
         result[0], result[1], result[2], result[3]
     )
-}
-
-/// A short fingerprint of a list of values.
-pub fn hash_u32s(values: &[u32]) -> String {
-    let mut hasher = highway::HighwayHasher::new(highway::Key::default());
-    hasher.append(bytemuck::cast_slice(values));
-    format!("0x{:016x}", hasher.finalize64())
 }
 
 /// A short fingerprint of every column and table of a map projection.

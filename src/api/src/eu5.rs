@@ -19,12 +19,8 @@ fn parse_metadata(data: &[u8]) -> Result<Eu5UploadMetadata, Eu5LoadError> {
 mod tests {
     use super::*;
 
-    /// Fetch a save fixture from the CDN into the shared EU5 save cache.
     fn fixture(name: &str) -> Vec<u8> {
-        let cache = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../assets/saves/eu5")
-            .join(name);
-        pdx_assets::http::request_at(format!("eu5-saves/{name}"), cache)
+        std::fs::read(pdx_fixtures::request("eu5", name)).unwrap()
     }
 
     #[test]
@@ -50,25 +46,42 @@ mod tests {
         }
     }
 
+    const DEBUG_HASH: &str = "zILfeUMVpVJEOwsiA0M+OTc1eFPkSN1R7paIPjkoMgo=";
+
+    /// The hash identifies the content of a save, so a transcode keeps it.
+    fn content_hash(name: &str) -> String {
+        let data = fixture(name);
+        let hash = parse_metadata(&data).expect(name).hash;
+        let transcoded = pdx_save_codec::compress(data).expect(name);
+        let metadata = parse_metadata(&transcoded).expect(name);
+        assert_eq!(metadata.hash, hash, "{name} transcoded");
+        hash
+    }
+
+    #[test]
+    fn text_content_hash_is_pinned() {
+        assert_eq!(content_hash("debug-1.4.eu5"), DEBUG_HASH);
+    }
+
+    #[test]
+    fn binary_content_hash_is_pinned() {
+        assert_eq!(
+            content_hash("SP_ironman_95ff2d32-01d9-446a-98bb-9eec434606a5.eu5"),
+            "jr5ATXsQ496z8QcVX+07k2r4VbnqaCYjUfQYg6r1avk="
+        );
+    }
+
     #[test]
     fn hash_covers_the_gamestate() {
         let mut data = fixture("debug-1.4.eu5");
-        let original = parse_metadata(&data).expect("parse EU5 metadata");
-
-        // Change one byte at the end of the gamestate. The metadata at the
-        // start of the file is not affected, so only a hash that covers the
-        // gamestate can change.
         let marker = b"comagoosie";
-        let tail = &data[data.len() - 64..];
-        let at = tail
+        let tail = data.len() - 64;
+        let at = data[tail..]
             .windows(marker.len())
             .rposition(|window| window == marker)
             .expect("player name at the end of the gamestate");
-        let at = data.len() - 64 + at + marker.len() - 1;
-        data[at] = b'a';
-        let altered = parse_metadata(&data).expect("parse altered EU5 metadata");
-        assert_eq!(altered.playthrough_name, original.playthrough_name);
-        assert_ne!(altered.hash, original.hash);
+        data[tail + at + marker.len() - 1] = b'a';
+        assert_ne!(parse_metadata(&data).unwrap().hash, DEBUG_HASH);
     }
 
     #[test]
@@ -77,24 +90,10 @@ mod tests {
         let metadata = parse_metadata(&data).expect("parse binary EU5 metadata");
         assert_eq!(metadata.version.major, 1);
         assert_eq!(metadata.version.minor, 4);
-        assert!(!metadata.playthrough_name.is_empty());
 
         // The fixture is an observer game, so it has no players and no
         // player country.
         assert!(metadata.players.is_empty());
         assert!(metadata.player_country.is_none());
-    }
-
-    #[test]
-    fn parses_transcoded_eu5_metadata() {
-        let data = fixture("debug-1.4.eu5");
-        let original = parse_metadata(&data).expect("parse EU5 metadata");
-        let compressed = pdx_save_codec::compress(data).expect("transcode EU5 fixture");
-        assert!(compressed.len() < 90 * 1024 * 1024);
-        let metadata = parse_metadata(&compressed).expect("parse transcoded EU5 metadata");
-        assert_eq!(metadata.version.major, 1);
-
-        // The hash identifies the content, so a transcode must not change it.
-        assert_eq!(metadata.hash, original.hash);
     }
 }

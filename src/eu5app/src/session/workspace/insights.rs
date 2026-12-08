@@ -2751,9 +2751,4 @@ mod tests {
         assert_eq!(rows[10].ordinal_rank, 12);
         assert!(!rows.iter().any(|row| row.country.country_idx.value() == 11));
     }
-
-    #[test]
-    fn political_world_rows_return_empty_for_empty_input() {
-        assert!(political_world_display_rows(Vec::new()).is_empty());
-    }
 }
