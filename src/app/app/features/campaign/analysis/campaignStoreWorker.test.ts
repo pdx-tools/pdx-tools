@@ -15,6 +15,7 @@ vi.stubGlobal("navigator", {
     getDirectory: async () => root,
     estimate: async () => ({ quota, usage: 0 }),
   },
+  locks: { request: (_name: string, run: () => Promise<unknown>) => run() },
 });
 afterEach(() => {
   root = new Dir(refused);
@@ -117,6 +118,53 @@ it("never writes over kept points that it could not read", async () => {
   const visit = campaignStoreApi(Promise.resolve(store), "eu4");
   expect((await visit.restore(1, "c", 100)).status).toBe("unreadable");
   expect(await visit.persist("c", request(point("a", 0)), 20)).toEqual({ status: "readOnly" });
+});
+
+it("keeps the points that another tab wrote since this one read", async () => {
+  const one = fakeStore();
+  one.held.add("a").add("c");
+  const tab1 = campaignStoreApi(Promise.resolve(one.store), "eu4");
+  await tab1.restore(1, "c", 100);
+  await tab1.persist("c", request(point("a", 0)), 100);
+
+  const two = fakeStore();
+  two.held.add("b");
+  const tab2 = campaignStoreApi(Promise.resolve(two.store), "eu4");
+  await tab2.restore(1, "c", 100);
+  await tab2.persist("c", request(point("a", 0), point("b", 1)), 100);
+
+  // The first tab never saw b, and its write keeps it.
+  const written = await tab1.persist("c", request(point("a", 0), point("c", 2)), 100);
+  expect(written.status !== "readOnly" && written.ids.sort()).toEqual(["a", "b", "c"]);
+  expect(snaps().sort()).toEqual(["a.gz", "b.gz", "c.gz"]);
+  const three = fakeStore();
+  await campaignStoreApi(Promise.resolve(three.store), "eu4").restore(1, "c", 100);
+  expect(three.held).toEqual(new Set(["a", "b", "c"]));
+});
+
+it("keeps another tab's write after a Forget, though its writeSeq repeats", async () => {
+  const one = fakeStore();
+  one.held.add("a").add("x");
+  const tab1 = campaignStoreApi(Promise.resolve(one.store), "eu4");
+  await tab1.restore(1, "c", 100);
+  await tab1.persist("c", request(point("a", 0)), 100);
+
+  const two = fakeStore();
+  const tab2 = campaignStoreApi(Promise.resolve(two.store), "eu4");
+  await tab2.restore(1, "c", 100);
+
+  // The first tab forgets the campaign and keeps x, at the writeSeq that a had.
+  await tab1.forget("c");
+  await tab1.persist("c", request(point("x", 0)), 100);
+
+  two.held.add("b");
+  const written = await tab2.persist("c", request(point("a", 0), point("b", 1)), 100);
+  expect(written.status !== "readOnly" && written.ids).toContain("x");
+  expect(snaps()).toContain("x.gz");
+  const three = fakeStore();
+  const restored = await campaignStoreApi(Promise.resolve(three.store), "eu4").restore(1, "c", 100);
+  expect(restored).toMatchObject({ status: "ok", missing: [] });
+  expect(three.held).toContain("x");
 });
 
 it("discards an index of another format, with its figures, and starts afresh", async () => {

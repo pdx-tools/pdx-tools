@@ -26,6 +26,7 @@ vi.stubGlobal("navigator", {
     persisted: async () => false,
     persist: () => new Promise(() => {}),
   },
+  locks: { request: (_name: string, run: () => Promise<unknown>) => run() },
 });
 afterEach(() => {
   root = new Dir();
