@@ -3,7 +3,7 @@
 
 pub mod lineage;
 
-use crate::workspace::Eu4Workspace;
+use crate::war::{LAND_LOSSES, create_losses};
 use campaign_analysis::{
     AnalysisError, Columns, DecodeError, Decoder, Encoder, Game, IndexRegistry, NullableColumn,
     Observation, PayloadError, ReferenceError, SnapshotDescriptor, SnapshotSource, Table,
@@ -51,12 +51,16 @@ pub fn ships(country: &Country) -> f32 {
 /// carry over a tag switch. Ships lost are left out: the save counts them in
 /// ships, not men, and few are ever lost.
 pub fn men_lost(country: &Country) -> f32 {
-    let losses = Eu4Workspace::create_losses(&country.losses.members);
-    let men: u64 = [0, 1, 3, 4, 6, 7]
-        .into_iter()
-        .map(|i| u64::from(losses[i]))
-        .sum();
+    let losses = create_losses(&country.losses.members);
+    let men: u64 = LAND_LOSSES.map(|i| u64::from(losses[i])).iter().sum();
     (men as f64 / 1000.0) as f32
+}
+
+/// Last month's taxation, production, trade and gold, as the Health Heatmap
+/// counts the core income: loans and one-off gains are left out.
+pub fn core_income(query: &Query, country: &Country) -> f32 {
+    let income = query.country_income_breakdown(country);
+    income.taxation + income.production + income.trade + income.gold
 }
 
 /// A tag that the game makes for a new country and gives to another country
@@ -116,8 +120,7 @@ pub struct CountryColumns {
     pub ships: NullableColumn<f32>,
     /// See [`men_lost`].
     pub men_lost: NullableColumn<f32>,
-    /// Last month's taxation, production, trade and gold, as the Health
-    /// Heatmap counts the core income: loans and one-off gains are left out.
+    /// See [`core_income`].
     pub core_income: NullableColumn<f32>,
 }
 campaign_analysis::columns!(rows CountryColumns, "countries" {
@@ -557,12 +560,7 @@ pub fn extract(
             .collect(),
         core_income: records
             .iter()
-            .map(|country| {
-                country.map(|country| {
-                    let income = query.country_income_breakdown(country);
-                    income.taxation + income.production + income.trade + income.gold
-                })
-            })
+            .map(|country| country.map(|country| core_income(query, country)))
             .collect(),
     };
 
@@ -752,7 +750,7 @@ pub enum CountryMetric {
     Ships,
     /// See [`men_lost`].
     MenLost,
-    /// See [`CountryColumns::core_income`].
+    /// See [`core_income`].
     CoreIncome,
 }
 

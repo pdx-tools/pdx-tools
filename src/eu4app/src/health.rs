@@ -54,8 +54,7 @@ impl Eu4Workspace<'_> {
             .iter()
             .filter(|(tag, country)| country.num_of_cities > 0 && tags.contains(tag))
             .map(|(tag, country)| {
-                let income = self.query.country_income_breakdown(country);
-                let core_income = income.taxation + income.production + income.trade + income.gold;
+                let core_income = crate::analysis::core_income(&self.query, country);
 
                 let loan_total = country.loans.iter().map(|x| x.amount).sum::<i32>() as f32;
                 let treasury_balance = country.treasury - loan_total;
