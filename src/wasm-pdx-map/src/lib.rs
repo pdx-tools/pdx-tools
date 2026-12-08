@@ -1,9 +1,9 @@
 use pdx_map::{
     CanvasDimensions, Clock, GpuColor, GpuLocationIdx, GpuSurfaceContext, InteractionController,
     KeyboardKey, Length, LocationArrays, LocationFlags, LogicalPoint, LogicalSize, MouseButton,
-    PanTarget, PhysicalSize, QueuedWorkFuture, R16Palette, RenderError, ScreenshotRenderer,
-    StripPlan, SurfaceMapRenderer, ViewportBounds, ViewportInsets, World, WorldLength, WorldPoint,
-    WorldRect, WorldSize, WorldTiles, default_clock,
+    PhysicalSize, QueuedWorkFuture, R16Palette, RenderError, ScreenshotRenderer, StripPlan,
+    SurfaceMapRenderer, ViewportBounds, ViewportInsets, World, WorldLength, WorldPoint, WorldRect,
+    WorldSize, WorldTiles, default_clock,
 };
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
@@ -179,13 +179,6 @@ impl PdxMapRenderer {
         self.map.resize(PhysicalSize::new(width, height));
     }
 
-    /// Convert canvas coordinates to world coordinates
-    #[wasm_bindgen]
-    pub fn canvas_to_world(&self) -> Vec<f32> {
-        let world_pos = self.interaction.world_position();
-        vec![world_pos.x, world_pos.y]
-    }
-
     /// Synchronize a location array from JS to Rust
     #[wasm_bindgen]
     pub fn sync_location_array(&mut self, location_array: js_sys::Uint32Array) {
@@ -200,38 +193,10 @@ impl PdxMapRenderer {
     }
 
     #[wasm_bindgen]
-    pub fn sync_color_array(&mut self, color_data: js_sys::Uint32Array) {
-        let destination = self.location_arrays.color_data_mut();
-        assert_eq!(
-            color_data.length() as usize,
-            destination.len(),
-            "Color data length must match initialized location arrays"
-        );
-        color_data.copy_to(destination);
-        self.map.update_colors(&self.location_arrays);
-    }
-
-    #[wasm_bindgen]
-    pub fn sync_flag_array(&mut self, state_flags: js_sys::Uint32Array) {
-        assert_eq!(
-            state_flags.length() as usize,
-            self.location_arrays.len(),
-            "Flag data length must match initialized location arrays"
-        );
-        state_flags.copy_to(self.location_arrays.flag_data_mut());
-        self.map.update_flags(&self.location_arrays);
-    }
-
-    #[wasm_bindgen]
     pub fn render(&mut self) -> Result<(), JsError> {
         self.map
             .render(self.interaction.viewport_bounds())
             .map_err(|e| JsError::new(&format!("Failed to render: {e}")))
-    }
-
-    #[wasm_bindgen]
-    pub fn lookup_location_id(&self, idx: &WasmGpuLocationIdx) -> u32 {
-        self.location_arrays.get_location_id(idx.idx).value()
     }
 
     #[wasm_bindgen]
@@ -268,47 +233,6 @@ impl PdxMapRenderer {
         self.upload_location_arrays();
     }
 
-    #[wasm_bindgen]
-    pub fn center_at_world(&mut self, x: f32, y: f32) {
-        let world = WorldPoint::new(x, y);
-        self.interaction.center_on(world);
-    }
-
-    /// Pan to make a world point visible, respecting panel insets. Returns true if a pan was
-    /// started. The snap or animation is applied on the next `tick()`.
-    #[wasm_bindgen]
-    pub fn pan_to_point(
-        &mut self,
-        x: f32,
-        y: f32,
-        insets: Ts<WasmViewportInsets>,
-    ) -> Result<bool, JsError> {
-        let insets = insets.to_rust()?;
-        Ok(self
-            .interaction
-            .pan_to_visible_region(PanTarget::Point(WorldPoint::new(x, y)), insets.into()))
-    }
-
-    /// Whether a world point is currently visible within the inset-adjusted region.
-    #[wasm_bindgen]
-    pub fn is_point_visible(
-        &self,
-        x: f32,
-        y: f32,
-        insets: Ts<WasmViewportInsets>,
-    ) -> Result<bool, JsError> {
-        let insets = insets.to_rust()?;
-        Ok(self
-            .interaction
-            .is_target_visible(PanTarget::Point(WorldPoint::new(x, y)), insets.into()))
-    }
-
-    /// Whether a programmatic pan animation is currently in flight.
-    #[wasm_bindgen]
-    pub fn is_animating_pan(&self) -> bool {
-        self.interaction.is_animating()
-    }
-
     /// Enable or disable owner border rendering
     #[wasm_bindgen]
     pub fn set_owner_borders(&mut self, enabled: bool) {
@@ -320,16 +244,6 @@ impl PdxMapRenderer {
         WasmQueuedWorkFuture {
             future: self.map.queued_work(),
         }
-    }
-
-    /// Create a separate screenshot renderer that shares GPU resources but operates independently
-    #[wasm_bindgen]
-    pub fn create_screenshot_renderer(
-        &self,
-        canvas: OffscreenCanvas,
-    ) -> Result<PdxScreenshotRenderer, JsError> {
-        create_screenshot_renderer(&self.map, canvas)
-            .map_err(|e| JsError::new(&format!("Failed to create screenshot renderer: {e}")))
     }
 
     /// Start a screenshot of the whole world
@@ -345,48 +259,6 @@ impl PdxMapRenderer {
 impl PdxMapRenderer {
     fn upload_location_arrays(&mut self) {
         self.map.update_locations(&self.location_arrays);
-    }
-}
-
-#[wasm_bindgen]
-pub struct WasmGpuLocationIdx {
-    idx: GpuLocationIdx,
-}
-
-#[wasm_bindgen]
-impl WasmGpuLocationIdx {
-    #[wasm_bindgen]
-    pub fn value(&self) -> u16 {
-        self.idx.value()
-    }
-}
-
-impl WasmGpuLocationIdx {
-    /// Create a new WasmLocationIdx from a GpuLocationIdx (for library use)
-    pub fn from_gpu_location_idx(idx: GpuLocationIdx) -> Self {
-        Self { idx }
-    }
-
-    /// Get the inner GpuLocationIdx
-    pub fn inner(&self) -> GpuLocationIdx {
-        self.idx
-    }
-}
-
-#[wasm_bindgen]
-pub struct WasmGpuColor {
-    pub(crate) color: GpuColor,
-}
-
-impl WasmGpuColor {
-    /// Create a new WasmGpuColor from a GpuColor (for library use)
-    pub fn from_gpu_color(color: GpuColor) -> Self {
-        Self { color }
-    }
-
-    /// Get the inner GpuColor
-    pub fn inner(&self) -> GpuColor {
-        self.color
     }
 }
 
@@ -438,17 +310,6 @@ pub struct CanvasDisplay {
     /// Physical pixel height of the canvas.
     height: f32,
     scale_factor: f32,
-}
-
-impl CanvasDisplay {
-    /// Create a new CanvasDisplay from physical pixel dimensions.
-    pub fn new(width: f32, height: f32, scale_factor: f32) -> Self {
-        Self {
-            width,
-            height,
-            scale_factor,
-        }
-    }
 }
 
 impl From<CanvasDisplay> for CanvasDimensions {
