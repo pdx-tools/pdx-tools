@@ -2,6 +2,7 @@ use campaign_analysis::{Observation, Query, Selection, Session, View};
 use eu4app::analysis::{
     self, CountryMetric, Eu4Analysis, Eu4Answer, Eu4Query, LineageCell, ManaType,
 };
+use eu4app::{AiTagsState, TagFilter, TagsState};
 use eu4game::shared::Eu4Parser;
 use eu4save::query::Query as SaveQuery;
 use eu4save::{CountryTag, ProvinceId};
@@ -414,4 +415,120 @@ fn province_runs_agree_with_the_parsed_saves() {
         runs(118),
         [(0, "ITA".into(), true, 28.0), (2, "ITA".into(), true, 30.0)]
     );
+}
+
+/// Ships and core income are the Health Heatmap's, which counts each kind
+/// of ship from the game's unit data. The save has ships of every kind.
+#[test]
+fn ships_and_core_income_are_the_health_heatmaps() {
+    if crate::skip_without_assets() {
+        return;
+    }
+    let ws = crate::workspace("PREMADE2.eu4");
+    let observed = analysis::extract(ws.query(), String::from("PREMADE2.eu4")).unwrap();
+    let payload = observed.payload();
+    let columns = payload.countries.columns();
+    let filter = TagFilter {
+        players: TagsState::All,
+        ai: AiTagsState::Great,
+        include: Vec::new(),
+        exclude: Vec::new(),
+        include_subjects: false,
+    };
+    let health = ws.health(&filter).data;
+    assert!(health.len() > 10, "{}", health.len());
+    let mut kinds = [0; 4];
+    for country in &health {
+        let row = payload.country_offset(&country.tag).unwrap();
+        assert_eq!(
+            columns.ships.get(row),
+            Some(Some(country.ships.value)),
+            "{}",
+            country.tag
+        );
+        assert_eq!(
+            columns.core_income.get(row),
+            Some(Some(country.core_income.value)),
+            "{}",
+            country.tag
+        );
+        let forces = &country.armed_forces;
+        for (kind, count) in kinds.iter_mut().zip([
+            forces.heavy_ship_units,
+            forces.light_ship_units,
+            forces.galley_units,
+            forces.transport_units,
+        ]) {
+            *kind += count;
+        }
+    }
+    assert!(kinds.iter().all(|&count| count > 0), "{kinds:?}");
+}
+
+/// The men a country lost never go down from one save to a later one, and
+/// grow by at least what the player lost in the wars it began between them.
+#[test]
+fn men_lost_only_grow_and_hold_the_wars_losses() {
+    if crate::skip_without_assets() {
+        return;
+    }
+    let mut session = Session::<Eu4Analysis>::new();
+    let mut campaign = String::new();
+    let mut tags = BTreeSet::new();
+    for (name, ..) in SAVES {
+        let observed = analysis::extract(&parse(name), String::from(name)).unwrap();
+        tags.extend(observed.payload().countries.keys().iter().copied());
+        campaign = observed.descriptor.campaign_id.clone();
+        session.append(0, &observed.encode(), usize::MAX).unwrap();
+    }
+    let view = View::select(session.store(), &campaign, &Selection::All);
+    let Eu4Answer::CountrySeries(series) = (Eu4Query::CountrySeries {
+        tags: tags.into_iter().collect(),
+        metric: CountryMetric::MenLost,
+    })
+    .answer(&view) else {
+        panic!("country series");
+    };
+    let (mut compared, mut grew) = (0, 0);
+    for lineage in &series {
+        let values: Vec<_> = lineage
+            .values
+            .iter()
+            .flatten()
+            .filter_map(|cell| match cell {
+                LineageCell::Value { value, .. } => Some(*value),
+                LineageCell::NoRecord { .. } => None,
+            })
+            .collect();
+        for pair in values.windows(2) {
+            assert!(pair[1] >= pair[0], "{:?} {pair:?}", lineage.lineage);
+            compared += 1;
+            grew += usize::from(pair[1] > pair[0]);
+        }
+    }
+    assert!(compared > 500 && grew > 100, "{compared} {grew}");
+
+    // Between the first and last save, Italy lost at least what it lost in
+    // the wars it began in between.
+    let italy = CountryTag::new(*b"ITA");
+    let lifetime = |name: &str| {
+        let query = parse(name);
+        let men_lost = analysis::men_lost(query.country(&italy).unwrap());
+        f64::from(men_lost) * 1000.0
+    };
+    let (first, last) = (SAVES[0], SAVES[2]);
+    let in_wars: u32 = crate::workspace(last.0)
+        .country_casualties(italy)
+        .iter()
+        .filter(|war| war.start.as_deref().is_some_and(|start| start > first.1))
+        .map(|war| {
+            [0, 1, 3, 4, 6, 7]
+                .map(|i| war.losses[i])
+                .iter()
+                .sum::<u32>()
+        })
+        .sum();
+    let lost = lifetime(last.0) - lifetime(first.0);
+    assert!(in_wars > 10_000, "{in_wars}");
+    assert!(lost >= f64::from(in_wars), "{lost} {in_wars}");
 }

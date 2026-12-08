@@ -32,7 +32,7 @@ impl Eu4Workspace<'_> {
             .collect()
     }
 
-    fn create_losses(data: &[i32]) -> [u32; 21] {
+    pub(crate) fn create_losses(data: &[i32]) -> [u32; 21] {
         let mut values = [0u32; 21];
         const LOSSES_MAX: i32 = i32::MAX / 1000;
         const LOSSES_MIN: i32 = -LOSSES_MAX;
