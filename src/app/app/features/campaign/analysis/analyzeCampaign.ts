@@ -125,7 +125,9 @@ export function campaignAnalyzer<
     };
 
     // The store keeps one snapshot for each date. The files of this import
-    // hold their earlier versions no longer, but what it added stays.
+    // hold their earlier versions no longer, but what it added stays. An
+    // upload holds nothing: the campaign list keeps a file over an upload of
+    // its date, and one upload for each date.
     const reading = new Set(entries.map((x) => x.id));
     const added = new Set<string>();
     const sink: AnalysisSink<R, D> = {
@@ -138,9 +140,6 @@ export function campaignAnalyzer<
           ...added,
           ...Object.entries(state.sources).flatMap(([entryId, x]) =>
             reading.has(entryId) ? [] : [x.snapshotId],
-          ),
-          ...Object.values(state.uploads).flatMap((x) =>
-            x.kind === "ready" ? [x.snapshotId] : [],
           ),
         ]);
         const replaced = state.snapshots.find(
