@@ -207,38 +207,28 @@ async function everyFigureCsv(
   names: ReadonlyMap<string, CountryInfo>,
 ) {
   const { playthroughId: campaignId, saves } = campaign;
-  const tables: { figure: { title: string; unit: string }; data: CampaignData }[] = [];
-  if (!campaignId) return campaignCsv(tables, names);
-  const selection = shownSelection(saves);
-  // Another read or a watched write started a new session of the figures.
-  const stale = () => Error("The figures changed while the CSV was made. Try again.");
-  const series = async (identity: string, query: Eu4SeriesQuery) => {
-    const queries = { series: query };
-    const reply = await eu4Analysis.query({
-      campaignId,
-      identity,
-      sequence: 0,
-      selection,
-      queries,
-    });
-    if (reply.outcome.status !== "ok") throw stale();
-    const { columns, at } = alignColumns(reply.snapshotIds, saves);
-    return { columns, rows: lineageRows(reply.outcome.value.series, at) };
+  if (!campaignId) return campaignCsv([], names);
+  type Figure = { title: string; unit: string };
+  type Table = { figure: Figure } & ({ world: `world ${string}` } | { series: `series ${string}` });
+  // The query of each table, under its own name, so that all are one batch.
+  const queries: Record<`world ${string}`, ReturnType<typeof worldQuery>> &
+    Record<`series ${string}`, Eu4SeriesQuery> = {};
+  const tables: Table[] = [];
+  const addSeries = (figure: Figure, query: Eu4SeriesQuery) => {
+    const key = `series ${tables.length}` as const;
+    queries[key] = query;
+    tables.push({ figure, series: key });
   };
   for (const id of builtFigures) {
     const figure = campaignFigures[id];
     switch (figure.kind) {
-      case "country": {
-        const query = { kind: "countrySeries" as const, tags: [...tags], metric: figure.metric };
-        tables.push({ figure, data: await series(`csv ${id}`, query) });
+      case "country":
+        addSeries(figure, { kind: "countrySeries", tags: [...tags], metric: figure.metric });
         break;
-      }
       case "world": {
-        const call = { campaignId, identity: `csv ${id}`, sequence: 0 };
-        const reply = await eu4Analysis.query({ ...call, queries: { world: worldQuery(figure) } });
-        if (reply.outcome.status !== "ok") throw stale();
-        const { world } = reply.outcome.value;
-        tables.push({ figure, data: worldData(world, reply.snapshotIds, saves) });
+        const key = `world ${tables.length}` as const;
+        queries[key] = worldQuery(figure);
+        tables.push({ figure, world: key });
         break;
       }
       // Mana has its own tables, by type and use, below.
@@ -251,27 +241,40 @@ async function everyFigureCsv(
   // Mana: each type's pool, and its spend on each use, of the countries a save carries.
   for (const ty of MANA_TYPES) {
     const type = typeName[ty];
-    const pool = { kind: "pool" as const, type: ty };
-    tables.push({
-      figure: { title: `${type} mana banked`, unit: "mana points" },
-      data: await series(`csv pool ${ty}`, { kind: "manaSeries", tags: [...tags], figure: pool }),
-    });
-    for (const use of MANA_USES) {
-      const spent = { kind: "spent" as const, types: [ty], uses: [use] };
-      tables.push({
-        figure: {
-          title: `${type} mana spent: ${useFullName[use]}`,
-          unit: "mana points",
-        },
-        data: await series(`csv ${ty} ${use}`, {
+    addSeries(
+      { title: `${type} mana banked`, unit: "mana points" },
+      { kind: "manaSeries", tags: [...tags], figure: { kind: "pool", type: ty } },
+    );
+    for (const use of MANA_USES)
+      addSeries(
+        { title: `${type} mana spent: ${useFullName[use]}`, unit: "mana points" },
+        {
           kind: "manaSeries",
           tags: [...tags],
-          figure: spent,
-        }),
-      });
-    }
+          figure: { kind: "spent", types: [ty], uses: [use] },
+        },
+      );
   }
-  return campaignCsv(tables, names);
+  const reply = await eu4Analysis.query({
+    campaignId,
+    identity: "csv",
+    sequence: 0,
+    selection: shownSelection(saves),
+    queries,
+  });
+  // Another read or a watched write started a new session of the figures.
+  if (reply.outcome.status !== "ok")
+    throw Error("The figures changed while the CSV was made. Try again.");
+  const answers = reply.outcome.value;
+  const { columns, at } = alignColumns(reply.snapshotIds, saves);
+  const data = (table: Table): CampaignData =>
+    "world" in table
+      ? worldData(answers[table.world], reply.snapshotIds, saves)
+      : { columns, rows: lineageRows(answers[table.series], at) };
+  return campaignCsv(
+    tables.map((table) => ({ figure: table.figure, data: data(table) })),
+    names,
+  );
 }
 
 function CountryFigure({
@@ -399,41 +402,32 @@ function ManaCountryFigure({
   const chart = useChartCountries(campaign.playthroughId);
   const shown = useShownSnapshots(campaign);
   const tags = chart?.tags ?? null;
-  const query = useMemo(
-    () => (tags ? { kind: "manaSeries" as const, tags, figure: manaFigure(option, view) } : null),
+  // Banked sets the same type's spend beside the pool, and By country the uses.
+  const queries = useMemo(
+    () => ({
+      figure: tags ? { kind: "manaSeries" as const, tags, figure: manaFigure(option, view) } : null,
+      spent:
+        tags && option === "banked"
+          ? {
+              kind: "manaSeries" as const,
+              tags,
+              figure: manaFigure("country", { ...view, types: view.pool, use: "all" }),
+            }
+          : null,
+      uses:
+        tags && option === "country"
+          ? { kind: "manaUses" as const, tags, types: [...MANA_TYPES] }
+          : null,
+    }),
     [tags, option, view],
   );
-  // Banked sets the same type's spend beside the pool.
-  const spentQuery = useMemo(
-    () =>
-      tags && option === "banked"
-        ? {
-            kind: "manaSeries" as const,
-            tags,
-            figure: manaFigure("country", { ...view, types: view.pool, use: "all" }),
-          }
-        : null,
-    [tags, option, view],
-  );
-  const usesQuery = useMemo(
-    () =>
-      tags && option === "country"
-        ? { kind: "manaUses" as const, tags, types: [...MANA_TYPES] }
-        : null,
-    [tags, option],
-  );
-  const id = campaign.playthroughId;
   const {
     result: answers,
     snapshotIds,
     error,
     loading: queryLoading,
-  } = useAnalysisQuery(eu4Analysis, useEu4History, id, { figure: query }, shown);
+  } = useAnalysisQuery(eu4Analysis, useEu4History, campaign.playthroughId, queries, shown);
   const result = answers?.figure ?? null;
-  const spentReply = useAnalysisQuery(eu4Analysis, useEu4History, id, { spent: spentQuery }, shown);
-  const usesReply = useAnalysisQuery(eu4Analysis, useEu4History, id, { uses: usesQuery }, shown);
-  const spent = { result: spentReply.result?.spent ?? null, snapshotIds: spentReply.snapshotIds };
-  const uses = { result: usesReply.result?.uses ?? null, snapshotIds: usesReply.snapshotIds };
   const data = useMemo((): CampaignData => {
     const { columns, at } = alignColumns(snapshotIds, campaign.saves);
     return {
@@ -448,28 +442,22 @@ function ManaCountryFigure({
     () => ({
       data,
       chart,
-      spent: spent.result
-        ? byKey(spent.result, spent.snapshotIds, data.columns, (x, i) => valueOf(x.values[i]))
+      spent: answers?.spent
+        ? byKey(answers.spent, snapshotIds, data.columns, (x, i) => valueOf(x.values[i]))
         : null,
-      uses: uses.result
-        ? byKey(uses.result, uses.snapshotIds, data.columns, (x, i) => x.values[i] ?? null)
+      uses: answers?.uses
+        ? byKey(answers.uses, snapshotIds, data.columns, (x, i) => x.values[i] ?? null)
         : null,
       notCarried: notCarried(result, tags),
       hasResult: !!result,
     }),
-    [data, chart, result, tags, spent.result, spent.snapshotIds, uses.result, uses.snapshotIds],
+    [data, chart, answers, result, tags, snapshotIds],
   );
-  // An extra answer counts only once it read the same saves as the figure's.
-  const same = (ids: readonly string[]) => ids.join("\n") === snapshotIds.join("\n");
-  const ready =
-    !!result &&
-    (option !== "banked" || (!!spent.result && same(spent.snapshotIds))) &&
-    (option !== "country" || (!!uses.result && same(uses.snapshotIds)));
   const {
     data: kept,
     chart: keptChart,
     ...extras
-  } = useHeld(bundle, ready, JSON.stringify(manaFigure(option, view)));
+  } = useHeld(bundle, !!result, JSON.stringify(manaFigure(option, view)));
   const leftOutPlayed = useLeftOutPlayed(campaign, keptChart, shown);
   return (
     <CampaignView
