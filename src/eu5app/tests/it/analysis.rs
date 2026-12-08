@@ -358,8 +358,8 @@ fn world_population_of_the_map_observations_agrees_with_the_world_summary() {
     assert_eq!(values, [Some(355_459_580.0), Some(358_275_487.0)]);
 }
 
-/// The history of Poland: its religions are pinned, and its market prices are
-/// those of the save.
+/// The history of Poland: its religions are pinned, and the world's religions
+/// and its market prices are those of the save.
 #[test]
 fn country_and_market_history_agree_with_parsed_saves() {
     if !utils::has_private_assets() {
@@ -375,6 +375,7 @@ fn country_and_market_history_agree_with_parsed_saves() {
     let mut session = Session::<Eu5Analysis>::new();
     let mut centers = BTreeSet::new();
     let mut prices = Vec::new();
+    let mut expected_world_religions = Vec::new();
     for (save, date) in [
         ("Poland_1339-02-03.eu5", (1339, 2, 3)),
         ("Poland_1455-01-01.eu5", (1455, 1, 1)),
@@ -407,6 +408,32 @@ fn country_and_market_history_agree_with_parsed_saves() {
             }
         }
         prices.push(snapshot_prices);
+
+        // Each country keeps its own total as an f32.
+        let mut country_religions = BTreeMap::<(u32, String), f64>::new();
+        for entry in game.locations.iter() {
+            let loc = entry.location();
+            if loc.owner.is_dummy() {
+                continue;
+            }
+            let Some(owner) = game.countries.get_entry(loc.owner) else {
+                continue;
+            };
+            for &pop_id in loc.population.pops {
+                if let Some(pop) = game.population.database.lookup(pop_id)
+                    && let Some(religion) = game.religion_manager.lookup(pop.religion)
+                {
+                    *country_religions
+                        .entry((owner.id().value(), religion.key.to_str().to_owned()))
+                        .or_default() += (pop.size * eu5app::population::POP_SIZE_SCALE).floor();
+                }
+            }
+        }
+        let mut world_religions = BTreeMap::<String, f64>::new();
+        for ((_, religion), total) in country_religions {
+            *world_religions.entry(religion).or_default() += f64::from(total as f32);
+        }
+        expected_world_religions.push(world_religions);
 
         let source = SnapshotSource {
             campaign_id: String::from("poland"),
@@ -466,6 +493,36 @@ fn country_and_market_history_agree_with_parsed_saves() {
             (String::from("romuva"), vec![Some(0.0), Some(22_261.0)]),
         ]
     );
+
+    // The world is the sum of the countries, and every religion with a pop
+    // has a series, sorted by name.
+    let Eu5Answer::CountryBreakdown(world) = (Eu5Query::CountryBreakdown {
+        country_id: None,
+        dimension: CountryDimension::Religion,
+    })
+    .answer(&view) else {
+        panic!("world breakdown");
+    };
+    // A religion whose pops are all empty has no row, so it has no series.
+    let names: BTreeSet<_> = expected_world_religions
+        .iter()
+        .flat_map(|totals| totals.iter().filter(|(_, total)| **total > 0.0))
+        .map(|(name, _)| name.as_str())
+        .collect();
+    assert_eq!(
+        world
+            .iter()
+            .map(|series| series.key.as_str())
+            .collect::<Vec<_>>(),
+        names.into_iter().collect::<Vec<_>>()
+    );
+    for series in &world {
+        let expected: Vec<_> = expected_world_religions
+            .iter()
+            .map(|totals| Some(totals.get(&series.key).copied().unwrap_or(0.0)))
+            .collect();
+        assert_eq!(series.values, expected, "{}", series.key);
+    }
 
     let Eu5Answer::CountryMarketCenters(actual) =
         (Eu5Query::CountryMarketCenters { country_id: poland }).answer(&view)
