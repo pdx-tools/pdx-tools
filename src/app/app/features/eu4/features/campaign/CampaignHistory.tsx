@@ -71,6 +71,9 @@ import { NextStep, canWatchFiles } from "@/features/eu4/features/campaign/NextSt
 import { nameOf, useHistoryModel } from "./useHistoryModel";
 import { selectSave, setZoom, useCampaignView, useFocus, useZoom } from "./view";
 import { isGeneratedTag, subjectOf } from "./history";
+import { captureException } from "@/lib/captureException";
+import { getErrorMessage } from "@/lib/getErrorMessage";
+import { toast } from "@/lib/toast";
 import type { Eu4Campaign } from "./useEu4Campaign";
 
 /** The most countries that a filter gives a chart. */
@@ -152,6 +155,7 @@ function WorldFigure({
     useEu4History,
     campaign.playthroughId,
     queries,
+    useShownSnapshots(campaign),
   );
   const data = useMemo(
     () => worldData(result?.world ?? null, snapshotIds, campaign.saves),
@@ -461,11 +465,21 @@ function ManaCountryFigure({
       unclear: result ? unclearTags(result) : [],
     };
   }, [result, snapshotIds, campaign.saves]);
+  // A country that spent nothing on the use is not a row; Not shown names it. The
+  // followed country stays. Pointing at a country keeps the same rows.
+  const multiplayer = useEu4Meta().multiplayer;
+  const focus = useFocus(campaign.playthroughId);
+  const withoutNothing = useMemo(() => {
+    const nothing =
+      option === "country" ? spentNothing(data.rows, subjectOf(focus, data.rows, multiplayer)) : [];
+    const rows = data.rows.filter((row) => !nothing.includes(row));
+    return { data: nothing.length ? { ...data, rows } : data, nothing };
+  }, [data, option, focus, multiplayer]);
   // The rows and what Mana draws beside them, aligned to the same columns and held
   // together, so a wait for more countries keeps every column of the chart.
   const bundle = useMemo(
     () => ({
-      data,
+      ...withoutNothing,
       chart,
       spent: answers?.spent
         ? byKey(answers.spent, snapshotIds, data.columns, (x, i) => valueOf(x.values[i]))
@@ -476,7 +490,7 @@ function ManaCountryFigure({
       notCarried: notCarried(result, tags),
       hasResult: !!result,
     }),
-    [data, chart, answers, result, tags, snapshotIds],
+    [withoutNothing, data.columns, chart, answers, result, tags, snapshotIds],
   );
   const {
     data: kept,
@@ -512,7 +526,8 @@ function ManaCountryFigure({
 
 /**
  * The snapshots of the saves that the chart shows. A snapshot that the
- * campaign list left out, such as of another branch, adds no tag switches.
+ * campaign list left out, such as of a date it shows another save of, adds
+ * no tag switches.
  */
 function useShownSnapshots(campaign: Eu4Campaign): SnapshotSelection {
   const ids = shownSelection(campaign.saves).ids.join("\n");
@@ -540,6 +555,13 @@ function useChartCountries(campaignId: string | null) {
       .then((countries) => {
         if (!cancelled)
           useCampaignView.setState({ pinned: { campaignId, filter: key, countries } });
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        captureException(error, { tags: { msg: "chart-countries" } });
+        toast.error("The chart's countries could not be read", {
+          description: getErrorMessage(error),
+        });
       });
     return () => {
       cancelled = true;
@@ -592,6 +614,8 @@ function CampaignView({
     uses: Map<string, (number[] | null)[]> | null;
     /** The chart's countries that no save carries mana for. */
     notCarried: readonly string[];
+    /** By country's rows of countries that spent nothing on the use, which `data` leaves out. */
+    nothing: readonly CampaignRow[];
     hasResult: boolean;
     /** Something can still give figures: see `manaReading`. */
     reading: boolean;
@@ -669,11 +693,8 @@ function CampaignView({
 
   // Other players of a multiplayer campaign may be filtered out, so none is followed by default.
   const multiplayer = useEu4Meta().multiplayer;
-  const focusState = useFocus(playthroughId);
-  const followed = world ? null : subjectOf(focusState, data.rows, multiplayer);
-  // A country that spent nothing on the use is not a row; Not shown names it.
-  const nothing = mana?.option === "country" ? spentNothing(data.rows, followed) : [];
-  const rows = nothing.length ? data.rows.filter((row) => !nothing.includes(row)) : data.rows;
+  const { rows } = data;
+  const nothing = mana?.nothing ?? [];
   const model = useHistoryModel({
     playthroughId,
     rows,
@@ -748,7 +769,7 @@ function CampaignView({
         reading: mana.reading,
         failed: !!error,
         hasResult: mana.hasResult,
-        allSpentNothing: data.rows.length > 0 && nothing.length === data.rows.length,
+        allSpentNothing: nothing.length > 0 && !rows.length,
         view: mana.view,
       });
     return (
@@ -885,7 +906,9 @@ function CampaignView({
       {viewRow ?? country?.(selected)}
       <Alert.Error msg={error} />
       {changed}
-      {chart && <ChartCountriesNote chart={chart} count={data.rows.length} loaded={loaded} />}
+      {chart && (
+        <ChartCountriesNote chart={chart} count={rows.length + nothing.length} loaded={loaded} />
+      )}
     </>
   );
   const chartGroup = (

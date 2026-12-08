@@ -279,10 +279,10 @@ export type HistoryOptionInput = {
   sparse: boolean;
   /** A gap in days that is not drawn as a measured trend. */
   long: (gap: number) => boolean;
-  /** The save years to label, as columns, or round ticks in days. */
+  /** The save years to label, as columns, or round ticks in days with their labels. */
   xLabels:
     | { kind: "saves"; columns: readonly number[] }
-    | { kind: "ticks"; days: readonly number[] };
+    | { kind: "ticks"; days: readonly number[]; label: (day: number) => string };
   yearOf: (day: number) => string;
   palette: Palette;
   dark: boolean;
@@ -300,11 +300,6 @@ export type HistoryOptionInput = {
 };
 
 const PARTS = ["f", "g", "h", "d", "a"] as const;
-
-/** The series ids in their fixed order. */
-export function seriesIds(keys: readonly string[]): string[] {
-  return [...keys.flatMap((key) => PARTS.map((part) => `${part}:${key}`)), "rules"];
-}
 
 /** The series ids of a line, to highlight it. */
 export function lineSeriesIds(key: string): string[] {
@@ -758,9 +753,11 @@ export function historyOption(input: HistoryOptionInput): EChartsOption {
       axisLabel: {
         customValues: labels,
         formatter: (day: number) =>
-          input.xLabels.kind === "saves" && day === selDay
-            ? `{b|${input.yearOf(day)}}`
-            : input.yearOf(day),
+          input.xLabels.kind === "ticks"
+            ? input.xLabels.label(day)
+            : day === selDay
+              ? `{b|${input.yearOf(day)}}`
+              : input.yearOf(day),
         rich: { b: { fontWeight: 700, color: palette.ink, fontSize: 12 } },
         color: palette.faint,
         fontSize: 12,

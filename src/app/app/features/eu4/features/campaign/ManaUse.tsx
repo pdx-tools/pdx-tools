@@ -40,6 +40,8 @@ import {
 } from "./mana";
 import { ManaViewRow } from "./ManaControls";
 import { alignColumns, lineageKey, sourceText, unclearTags } from "./model";
+import { findKey } from "./history";
+import { useHeld } from "./useHeld";
 import type { CountryInfo } from "./model";
 import { nameOf } from "./useHistoryModel";
 import type { Eu4Campaign } from "./useEu4Campaign";
@@ -94,9 +96,14 @@ export function ManaUseView({
     error,
     loading: queryLoading,
   } = useAnalysisQuery(eu4Analysis, useEu4History, playthroughId, queries, selection);
-  const result = answers?.uses ?? null;
+  // A toggle of a type or a change of countries keeps the last answer until the next.
+  const answer = useMemo(
+    () => ({ result: answers?.uses ?? null, snapshotIds }),
+    [answers, snapshotIds],
+  );
+  const { result, snapshotIds: ids } = useHeld(answer, !!answers, "mana-use");
   const { columns, lines, missing, unclear, spentNothing } = useMemo(() => {
-    const { columns, at } = alignColumns(snapshotIds, campaign.saves);
+    const { columns, at } = alignColumns(ids, campaign.saves);
     const lines: UseLine[] = (result ?? []).flatMap((x) => {
       const values = at.map((i) => x.values[i] ?? null);
       if (!values.some((uses) => uses && uses.some((v) => v > 0))) return [];
@@ -117,12 +124,12 @@ export function ManaUseView({
     // Carried, with nothing spent on the types.
     const spentNothing = !!result?.length && !lines.length && !unclear.length;
     return { columns, lines, missing, unclear, spentNothing };
-  }, [result, snapshotIds, campaign.saves, names, tags]);
+  }, [result, ids, campaign.saves, names, tags]);
 
   // The subject: the one chosen here, else the followed country, else a played one.
   const focus = useFocus(playthroughId);
   const [chosen, setChosen] = useState<string | null>(null);
-  const followed = lines.find((x) => x.key === focus.subject) ?? null;
+  const followed = lines.find((x) => x.key === findKey(lines, focus.subject)) ?? null;
   const subject =
     lines.find((x) => x.key === chosen) ??
     followed ??
@@ -130,8 +137,7 @@ export function ManaUseView({
     lines[0] ??
     null;
   // The followed country has no mana figures, so another is shown: say so.
-  const followedTag =
-    missing.find((tag) => lineageKey({ tags: [{ tag }] }) === focus.subject) ?? null;
+  const followedTag = missing.find((tag) => tag === focus.subject) ?? null;
   const missingFollowed = !chosen && !followed && followedTag ? nameOf(names, followedTag) : null;
   const notes = missing.length
     ? {

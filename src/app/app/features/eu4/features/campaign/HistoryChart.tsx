@@ -327,10 +327,10 @@ export function HistoryChart(props: HistoryChartProps) {
       const kept = saveYearLabels(xs, at >= 0 ? at : 0, 38);
       return { kind: "saves" as const, columns: kept.map((k) => inView[k]) };
     }
-    const { ticks } = timeTicks(from, to, 0);
+    const { ticks, label } = timeTicks(from, to);
     // Keep labels clear of each other at this width.
     const room = Math.max(1, Math.ceil((38 * ticks.length) / plotWidth));
-    return { kind: "ticks" as const, days: ticks.filter((_, i) => i % room === 0) };
+    return { kind: "ticks" as const, days: ticks.filter((_, i) => i % room === 0), label };
   }, [days, from, to, map, plotWidth, sparse, selected]);
 
   const font = useMemo(
