@@ -47,9 +47,8 @@ pub use session::Session;
 pub use snapshot::Observation;
 pub use store::{AnalysisError, AnalysisErrorName, Appended, Snapshot, Store, StoreMemory};
 pub use table::{
-    BoundRows, BoundSelectionRows, Column, IndexId, IndexRegistry, KeyError, KeyOrder, MapOrder,
-    PrefixKey, Prefixed, PreparedIndex, RangeOrder, RegistryMemory, ResolvedBatch, Row, RowError,
-    RowRange, RowSelect, SelectionRows, Sorted, Table, TableError,
+    Column, IndexId, IndexRegistry, KeyError, KeyOrder, MapOrder, PrefixKey, Prefixed,
+    PreparedIndex, RangeOrder, RegistryMemory, Row, RowError, RowRange, Sorted, Table, TableError,
 };
 pub use text::{PreparedTexts, TextId, TextRegistry, TextRow, Texts};
 
@@ -119,19 +118,18 @@ mod tests {
     }
 
     fn sum(view: &View<'_, TestGame>, ids: Vec<u32>) -> History {
-        let mut selection = RowSelect::new(&ids);
         view.series(|snapshot| {
             let table = &snapshot.payload().table;
-            match selection.resolve(table) {
-                SelectionRows::Rows(rows) => Some(
-                    rows.bind(table)
-                        .unwrap()
-                        .values(|values| values)
-                        .copied()
-                        .sum(),
-                ),
-                _ => None,
+            if ids.is_empty() {
+                return None;
             }
+            ids.iter()
+                .map(|id| {
+                    table
+                        .row(id)
+                        .map(|row| *table.value(row, |values| values).unwrap())
+                })
+                .sum()
         })
     }
 

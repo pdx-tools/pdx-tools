@@ -3,9 +3,9 @@
 
 use crate::shared::playthrough_id;
 use campaign_analysis::{
-    AnalysisError, BoundSelectionRows, Columns, DecodeError, Decoder, Encoder, Game, History,
-    IndexRegistry, NullableColumn, Observation, PayloadError, ReferenceError, RowSelect, Series,
-    SnapshotDescriptor, SnapshotSource, Table, View,
+    AnalysisError, Columns, DecodeError, Decoder, Encoder, Game, History, IndexRegistry,
+    NullableColumn, Observation, PayloadError, ReferenceError, Series, SnapshotDescriptor,
+    SnapshotSource, Table, View,
 };
 use eu4save::{CountryTag, ProvinceId, models::Province, query::Query};
 use std::collections::BTreeSet;
@@ -112,15 +112,6 @@ fn checked_province(id: i32) -> Result<ProvinceId, String> {
     } else {
         Ok(ProvinceId::new(id))
     }
-}
-fn deserialize_provinces<'de, D: serde::Deserializer<'de>>(
-    input: D,
-) -> Result<Vec<ProvinceId>, D::Error> {
-    use serde::Deserialize;
-    Vec::<i32>::deserialize(input)?
-        .into_iter()
-        .map(|id| checked_province(id).map_err(serde::de::Error::custom))
-        .collect()
 }
 
 impl Eu4Payload {
@@ -319,9 +310,6 @@ campaign_analysis::queries! {
     pub enum Eu4Query for Eu4Analysis => Eu4Answer {
         /// The development of all owned provinces on each date.
         WorldDevelopment => History = world_development,
-        /// The development of a fixed set of provinces on each date. If a
-        /// snapshot does not have one of the provinces, its total is a gap.
-        ProvinceDevelopment { #[serde(deserialize_with = "deserialize_provinces")] province_ids: Vec<ProvinceId> } => History = fixed_province_development,
         /// One series for each country. A country that does not exist on a
         /// date has a gap there.
         CountrySeries { tags: Vec<CountryTag>, metric: CountryMetric } => Vec<Series<CountryTag>> = country_series,
@@ -330,22 +318,6 @@ campaign_analysis::queries! {
 
 pub fn world_development(view: &View<'_, Eu4Analysis>) -> History {
     view.series(|snapshot| Some(snapshot.payload().owned_development()))
-}
-
-pub fn fixed_province_development(
-    view: &View<'_, Eu4Analysis>,
-    province_ids: Vec<ProvinceId>,
-) -> History {
-    let mut selection = RowSelect::new(&province_ids);
-    view.series(|snapshot| {
-        let table = &snapshot.payload().provinces;
-        match selection.resolve_bound(table) {
-            BoundSelectionRows::Rows(rows) => {
-                Some(rows.values(|c| &c.development).map(|x| f64::from(*x)).sum())
-            }
-            BoundSelectionRows::EmptySelection | BoundSelectionRows::MissingKey => None,
-        }
-    })
 }
 
 pub fn country_series(
@@ -509,7 +481,7 @@ mod tests {
 
     fn values(store: &Store<Eu4Analysis>, query: Eu4Query) -> Vec<Option<f64>> {
         match answer(store, query) {
-            Eu4Answer::WorldDevelopment(history) | Eu4Answer::ProvinceDevelopment(history) => {
+            Eu4Answer::WorldDevelopment(history) => {
                 history.rows.into_iter().map(|row| row.value).collect()
             }
             other => panic!("{other:?}"),
@@ -526,22 +498,6 @@ mod tests {
             values(&store(), Eu4Query::WorldDevelopment),
             [Some(60.0), Some(43.0), Some(40.0)]
         );
-    }
-
-    #[test]
-    fn sums_a_fixed_set_of_provinces_and_a_missing_province_is_a_gap() {
-        let store = store();
-        let fixed = |province_ids: &[i32]| {
-            values(
-                &store,
-                Eu4Query::ProvinceDevelopment {
-                    province_ids: province_ids.iter().copied().map(ProvinceId::from).collect(),
-                },
-            )
-        };
-        assert_eq!(fixed(&[1, 3]), [Some(40.0), Some(43.0), None]);
-        assert_eq!(fixed(&[2]), [Some(20.0), Some(20.0), Some(25.0)]);
-        assert_eq!(fixed(&[]), [None, None, None]);
     }
 
     #[test]
@@ -703,8 +659,7 @@ mod tests {
     }
 
     #[test]
-    fn full_province_identity_survives_queries_and_encoding() {
-        let mut store = Store::<Eu4Analysis>::new();
+    fn full_province_identity_survives_encoding() {
         let large = 65536 + 42;
         let observation = observation(
             "wide",
@@ -717,25 +672,13 @@ mod tests {
             decoded.payload().provinces.keys(),
             [ProvinceId::new(42), ProvinceId::new(large)]
         );
-        store.append(decoded, usize::MAX).unwrap();
-        for (id, expected) in [(42, 1.0), (large, 7.0)] {
-            let query: Eu4Query = serde_json::from_value(
-                serde_json::json!({"kind":"provinceDevelopment","provinceIds":[id]}),
-            )
-            .unwrap();
-            assert_eq!(values(&store, query), [Some(expected)]);
-        }
-        for invalid in [
-            serde_json::json!(-42),
-            serde_json::json!(i32::MIN),
-            serde_json::json!(2147483648u64),
-            serde_json::json!(1.5),
-        ] {
-            serde_json::from_value::<Eu4Query>(
-                serde_json::json!({"kind":"provinceDevelopment","provinceIds":[invalid]}),
-            )
-            .unwrap_err();
-        }
+        let provinces = &decoded.payload().provinces;
+        let development = |id| {
+            provinces.value(provinces.row(&ProvinceId::new(id)).unwrap(), |c| {
+                &c.development
+            })
+        };
+        assert_eq!(*development(large).unwrap(), 7.0);
         // Replace only the province IDs of a complete payload.
         let keys = |raw: i32| {
             let mut out = Encoder::new();

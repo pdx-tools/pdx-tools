@@ -65,9 +65,7 @@ fn observations_agree_with_the_parsed_save() {
 
     let view = View::select(session.store(), &campaigns[0], &Selection::All);
     let rows = |query: Eu4Query| {
-        let (Eu4Answer::WorldDevelopment(History { rows })
-        | Eu4Answer::ProvinceDevelopment(History { rows })) = query.answer(&view)
-        else {
+        let Eu4Answer::WorldDevelopment(History { rows }) = query.answer(&view) else {
             panic!("history");
         };
         rows.into_iter()
@@ -81,12 +79,6 @@ fn observations_agree_with_the_parsed_save() {
             .collect::<Vec<_>>()
     };
     assert_eq!(rows(Eu4Query::WorldDevelopment), expected(|save| save.2));
-    assert_eq!(
-        rows(Eu4Query::ProvinceDevelopment {
-            province_ids: ITALY.map(|id| ProvinceId::from(i32::from(id))).to_vec()
-        }),
-        expected(|save| save.3)
-    );
 
     let development: Vec<_> = SAVES.iter().map(|save| Some(save.4)).collect();
     let Eu4Answer::CountrySeries(series) = (Eu4Query::CountrySeries {
