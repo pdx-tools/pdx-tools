@@ -145,6 +145,33 @@ it("keeps a Delete in another tab: a restored point is never written again", asy
   expect(await restored()).toEqual(["b"]);
 });
 
+it("keeps a Delete when a write of this tab waits behind it", async () => {
+  vi.useFakeTimers();
+  const one = tab();
+  one.open();
+  await vi.waitFor(() => expect(one.history.getState().stored?.state).toBe("ready"));
+  // A watched write, say, that no file holds.
+  one.read("w");
+  // A restore in another tab holds the lock, so the Forget and the write wait in turn.
+  let release = () => {};
+  const other = new Promise<void>((resolve) => (release = resolve));
+  void navigator.locks.request("campaigns eu4", () => other);
+  // The Forget's reply reaches this tab after the write's, as when the tab is busy.
+  const forget = one.analysis.forget;
+  one.analysis.forget = async (campaignId) => {
+    await forget(campaignId);
+    await one.analysis.persist.mock.results.at(-1)?.value;
+  };
+  const deleting = one.forget();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(one.analysis.persist).toHaveBeenCalledOnce();
+  release();
+  await deleting;
+  await vi.advanceTimersByTimeAsync(1000);
+  vi.useRealTimers();
+  expect(await restored()).toEqual([]);
+});
+
 it("keeps the open files and uploads after a Delete, and writes them again", async () => {
   vi.useFakeTimers();
   const one = tab();
