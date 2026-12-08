@@ -1,49 +1,63 @@
-//! Vendored: https://github.com/rustwasm/console_error_panic_hook
+//! Logs Rust panics and their stack through `console.error`. Without this, a Wasm panic shows up
+//! only as `RuntimeError: unreachable`.
+use std::panic::PanicHookInfo;
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
 extern "C" {
-    #[wasm_bindgen(js_namespace = console)]
-    fn error(msg: String);
+    #[wasm_bindgen(js_namespace = console, js_name = error)]
+    fn console_error(message: &str);
 
     type Error;
 
-    #[wasm_bindgen(constructor)]
-    fn new() -> Error;
+    // Catch failures in Error APIs so the panic message is logged even without a stack.
+    #[wasm_bindgen(catch, constructor)]
+    fn new() -> Result<Error, JsValue>;
 
-    #[wasm_bindgen(structural, method, getter)]
-    fn stack(error: &Error) -> String;
+    #[wasm_bindgen(catch, method, structural, getter)]
+    fn stack(this: &Error) -> Result<Option<String>, JsValue>;
+
+    // Avoid JS glue coercion so V8's non-number settings can still disable stack capture.
+    #[wasm_bindgen(catch, static_method_of = Error, getter = stackTraceLimit)]
+    fn stack_trace_limit() -> Result<JsValue, JsValue>;
+
+    #[wasm_bindgen(catch, static_method_of = Error, setter = stackTraceLimit)]
+    fn set_stack_trace_limit(limit: f64) -> Result<(), JsValue>;
 }
 
-#[allow(deprecated)] // PanicHookInfo was introduced in 1.81, so wait for it to mature
-fn hook(info: &std::panic::PanicInfo) {
-    let mut msg = info.to_string();
+/// Panic handling alone can fill V8's default of 10 frames. Raising the limit makes room for the
+/// panicking function and its callers.
+const MIN_STACK_FRAMES: f64 = 100.0;
 
-    // Add the error stack to our message.
-    //
-    // This ensures that even if the `console` implementation doesn't
-    // include stacks for `console.error`, the stack is still available
-    // for the user. Additionally, Firefox's console tries to clean up
-    // stack traces, and ruins Rust symbols in the process
-    // (https://bugzilla.mozilla.org/show_bug.cgi?id=1519569) but since
-    // it only touches the logged message's associated stack, and not
-    // the message's contents, by including the stack in the message
-    // contents we make sure it is available to the user.
-    msg.push_str("\n\nStack:\n\n");
-    let e = Error::new();
-    let stack = e.stack();
-    msg.push_str(&stack);
+fn hook(info: &PanicHookInfo) {
+    let capture_stack = || Error::new().ok()?.stack().ok().flatten();
+    // Respect disabled capture (zero or a non-number) and restore the limit after capture
+    // so subsequent errors use the original limit.
+    let stack = match Error::stack_trace_limit()
+        .ok()
+        .and_then(|limit| limit.as_f64())
+    {
+        Some(limit) if limit > 0.0 && limit < MIN_STACK_FRAMES => {
+            let raised = Error::set_stack_trace_limit(MIN_STACK_FRAMES).is_ok();
+            let stack = capture_stack();
+            if raised {
+                let _ = Error::set_stack_trace_limit(limit);
+            }
+            stack
+        }
+        _ => capture_stack(),
+    };
 
-    // Safari's devtools, on the other hand, _do_ mess with logged
-    // messages' contents, so we attempt to break their heuristics for
-    // doing that by appending some whitespace.
-    // https://github.com/rustwasm/console_error_panic_hook/issues/7
-    msg.push_str("\n\n");
-
-    // Finally, log the panic with `console.error`!
-    error(msg);
+    // Put the stack in the message itself: Node's `console.error` prints a string without a
+    // stack, and Firefox's console cuts off Wasm function names in the stack it attaches
+    // (https://bugzilla.mozilla.org/show_bug.cgi?id=1519569).
+    match stack {
+        Some(stack) => console_error(&format!("{info}\n\nStack:\n\n{stack}")),
+        None => console_error(&info.to_string()),
+    }
 }
 
+/// Installs the panic hook the first time this is called. Later calls do nothing.
 #[inline]
 pub fn set_once() {
     use std::sync::Once;
