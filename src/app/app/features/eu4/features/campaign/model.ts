@@ -1,7 +1,8 @@
 import type { Lineage, LineageCell, LineageValues } from "@/wasm/wasm_eu4";
 import type { AnalysisSave } from "@/features/eu4/analysis/campaignSaves";
 import type { ChartedSave } from "@/features/campaign/types";
-import { formatIsoDate, parseDate } from "@/features/timeline/date";
+import { formatIsoDate } from "@/features/timeline/date";
+import { valueOf } from "./history";
 
 /** One country over time: a series of the chart and a row of the table. */
 export type CampaignRow = {
@@ -32,11 +33,6 @@ export function sourceText(save: ChartedSave): string {
   if (save.source.kind === "figures") return "Figures only";
   if (save.source.kind === "local") return "Local file";
   return save.source.userName ? `Upload by ${save.source.userName}` : "Upload";
-}
-
-/** The number of a cell, or null for a country without a record. */
-export function amount(cell: LineageCell | null): number | null {
-  return cell?.kind === "value" ? cell.value : null;
 }
 
 /**
@@ -111,19 +107,6 @@ export function lineageRows(
 }
 
 /**
- * The rows that have a value at a column, largest first; a country without a
- * record comes last. A row without a cell at the column has no place.
- */
-export function rowsAt(rows: readonly CampaignRow[], column: number): CampaignRow[] {
-  const rank = (row: CampaignRow) => amount(row.cells[column]) ?? -Infinity;
-  return rows
-    .filter((row) => row.cells[column] !== null)
-    .map((row, index) => ({ row, index }))
-    .sort((a, b) => rank(b.row) - rank(a.row) || a.index - b.index)
-    .map(({ row }) => row);
-}
-
-/**
  * The index of the lineage tag that a row shows at a column. Without a cell
  * there, the row keeps its tag at the fallback column, else its latest one.
  */
@@ -152,52 +135,6 @@ export function nameNear(
   return nameOf(names, cell?.tag ?? "");
 }
 
-/** The tag that a row's country held at a column. */
-export function rowTag(row: CampaignRow, column: number, fallback = column): string {
-  const held = heldIndex(row, column, fallback);
-  return (held !== null ? row.lineage?.tags[held]?.tag : undefined) ?? "";
-}
-
-/** The row's other tags, before and after the one it held at a column. */
-export function otherTags(
-  row: CampaignRow,
-  column: number,
-  fallback = column,
-): { relation: "was" | "later"; tag: string; until: string | null; from: string | null }[] {
-  const tags = row.lineage?.tags ?? [];
-  const current = heldIndex(row, column, fallback);
-  if (current === null) return [];
-  return tags.flatMap((held, i) =>
-    i === current
-      ? []
-      : [
-          {
-            relation: i < current ? ("was" as const) : ("later" as const),
-            tag: held.tag,
-            from: held.from ?? null,
-            until: held.until ?? null,
-          },
-        ],
-  );
-}
-
-/**
- * The other tags to name beside a row: the three nearest in time, earlier
- * ones first and nearest first, and how many more there are.
- */
-export function nearestTags(row: CampaignRow, column: number, fallback = column) {
-  const others = otherTags(row, column, fallback);
-  const before = others.filter((x) => x.relation === "was").reverse();
-  const after = others.filter((x) => x.relation === "later");
-  const near = [...before, ...after].slice(0, 3);
-  return { near, more: others.length - near.length };
-}
-
-/** The year of a switch date, for hover text. */
-export function switchYear(date: string | null): string {
-  return date ? String(parseDate(date)?.year ?? date) : "";
-}
-
 /** Each save's value of each row of each figure as CSV, one line per value, with the figure and its unit. */
 export function campaignCsv(
   tables: readonly {
@@ -210,7 +147,7 @@ export function campaignCsv(
   const lines = tables.flatMap(({ data, figure }) =>
     data.rows.flatMap((row) =>
       data.columns.flatMap((column, i) => {
-        const value = amount(row.cells[i]);
+        const value = valueOf(row.cells[i]);
         if (value === null) return [];
         const tag = row.cells[i]?.tag ?? "";
         return [

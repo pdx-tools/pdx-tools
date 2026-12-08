@@ -54,6 +54,7 @@ import {
   byKey,
   campaignCsv,
   lineageRows,
+  nameOf,
   sourceText,
   tagNote,
   unclearTags,
@@ -68,7 +69,7 @@ import type { Band } from "./analysisBand";
 import { PendingMark, byStatus } from "./HistoryOverlay";
 import type { PendingSave } from "./HistoryOverlay";
 import { NextStep, canWatchFiles } from "@/features/eu4/features/campaign/NextStep";
-import { nameOf, useHistoryModel } from "./useHistoryModel";
+import { useHistoryModel } from "./useHistoryModel";
 import { selectSave, setZoom, useCampaignView, useFocus, useZoom } from "./view";
 import { isGeneratedTag, subjectOf } from "./history";
 import { captureException } from "@/lib/captureException";

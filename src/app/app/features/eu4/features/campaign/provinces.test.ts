@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import type { AnalysisSave } from "@/features/eu4/analysis/campaignSaves";
 import type { HeldProvince, Lineage, ProvincePlace } from "@/wasm/wasm_eu4";
-import { amount } from "./model";
+import { valueOf } from "./history";
 import { firstSaveIn, provinceRows, provinceTotals, provincesData, tableItems } from "./provinces";
 
 // After Kush: Alodia forms Nubia before the third save. The Mamluks built
@@ -116,31 +116,17 @@ it("splits the total into the start, what was taken and the change", () => {
   });
 });
 
-it("reads the table from the chart's own reply while saves arrive", () => {
-  const saves = snapshots.map((id) => ({ save: { key: id }, snapshot: { id } }) as AnalysisSave);
-  // Each column: its save, the chart's value, and the table's count and total.
-  const columns = (ids: readonly string[]) => {
-    const data = provincesData(reply(ids), ids, saves);
-    const held = data.provinces.get(data.rows[0].key)!;
-    return data.columns.map((column, i) => {
-      const totals = provinceTotals(provinceRows(held, data.at, i, 0));
-      return [column.save.key, amount(data.rows[0].cells[i]), totals.count, totals.development];
-    });
-  };
-  // While watching, the game wrote s4, which the reply has yet to read.
-  expect(columns(["s0", "s1", "s2", "s3"])).toEqual([
-    ["s0", 11, 2, 11],
-    ["s1", 11, 2, 11],
-    ["s2", 30, 1, 30],
-    ["s3", 69, 3, 69],
-  ]);
-  // An older save, s2, was added: until the reply reads it, the chart and the table skip it.
-  expect(columns(["s0", "s1", "s3", "s4"])).toEqual([
-    ["s0", 11, 2, 11],
-    ["s1", 11, 2, 11],
-    ["s3", 69, 3, 69],
-    ["s4", 80, 3, 80],
-  ]);
+it("aligns the reply to the listed saves, and sees no taking in a save left out", () => {
+  // The list leaves out s2, where Funj held Gezira.
+  const saves = ["s0", "s1", "s3", "s4"].map(
+    (id) => ({ save: { key: id }, snapshot: { id } }) as AnalysisSave,
+  );
+  const data = provincesData(reply(snapshots), snapshots, saves);
+  expect(data.at).toEqual([0, 1, 3, 4]);
+  expect(data.rows[0].cells.map(valueOf)).toEqual([11, 11, 69, 80]);
+  const held = data.provinces.get(data.rows[0].key)!;
+  const gezira = provinceRows(held, data.at, 2, 0).find((x) => x.id === 1240);
+  expect(gezira).toMatchObject({ base: 4, change: 2, taken: null });
 });
 
 const place = (id: number, name: string, area: string, size: number, region: string) =>

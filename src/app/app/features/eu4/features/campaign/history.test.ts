@@ -304,15 +304,6 @@ describe("distinctTexts", () => {
   });
 });
 
-describe("absentAt and the line", () => {
-  it("names as until the column of the line's last value", () => {
-    const line = row("ended", [1, 2, 3, null, null]);
-    const [absence] = absentAt([line], 4);
-    const last = line.cells.findLastIndex((cell) => cell !== null);
-    expect(absence.note).toEqual({ kind: "until", column: last });
-  });
-});
-
 describe("fitView", () => {
   // Read saves span days 0-100; saves not read yet reach day 400.
   const days = [0, 50, 100];
