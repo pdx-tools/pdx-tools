@@ -19,8 +19,11 @@ pub mod __private {
 const TYPES: &str = r#"
 /** The binary form of a snapshot of game `G`. Only Rust reads it. */
 export type SnapshotData<G extends string> = Uint8Array<ArrayBuffer> & { readonly __snapshot: G };
-/** The common fields of a snapshot and the fields of its game, in one object. */
-export type Descriptor<D> = SnapshotDescriptor & D;
+/**
+ * The common fields of a snapshot, the fields that derive from them, and the
+ * fields of its game, in one object.
+ */
+export type Descriptor<D> = SnapshotDescriptor & DerivedDescriptor & D;
 "#;
 
 /// What an append stored, and the memory of the store after it.
@@ -120,10 +123,7 @@ pub fn query<G: Game>(
 /// The descriptor and the binary form of a parsed save.
 pub fn observation<G: Game>(observation: &Observation<G>) -> EncodedSnapshot<G::Detail> {
     EncodedSnapshot {
-        descriptor: Descriptor {
-            common: observation.descriptor.clone(),
-            detail: observation.detail.clone(),
-        },
+        descriptor: Descriptor::new(observation.descriptor.clone(), observation.detail.clone()),
         data: observation.encode(),
     }
 }

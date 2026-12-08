@@ -18,10 +18,10 @@ import { eu5Analysis } from "./analysisClient";
 import type { Eu5SnapshotDescriptor } from "./analysisTypes";
 import { MapHistoryContext } from "./context";
 import {
+  compatibleMapFrames,
   mapFrameDate,
   mapTimelineBounds,
   nearestMapFrame,
-  publishedMapFrames,
 } from "./mapPlayback";
 import {
   bindPreviewNavigation,
@@ -75,7 +75,7 @@ function useMapHistoryState() {
   const frames = useMemo(
     () =>
       layout?.engine === engine && campaignId
-        ? publishedMapFrames(imported, campaignId, layout.key).filter(
+        ? compatibleMapFrames(imported, campaignId, layout.key).filter(
             (frame) => !publishedDates || publishedDates.has(frame.dateSort),
           )
         : EMPTY_FRAMES,

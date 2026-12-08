@@ -35,7 +35,7 @@ impl<'a, G: Game> View<'a, G> {
                     store
                         .snapshots()
                         .iter()
-                        .filter(|snapshot| ids.contains(snapshot.descriptor().id.as_str()))
+                        .filter(|snapshot| ids.contains(snapshot.descriptor().id().as_str()))
                         .collect()
                 }
             }
@@ -58,7 +58,7 @@ impl<'a, G: Game> View<'a, G> {
     pub fn ids(&self) -> Vec<String> {
         self.snapshots
             .iter()
-            .map(|snapshot| snapshot.descriptor().id.clone())
+            .map(|snapshot| snapshot.descriptor().id())
             .collect()
     }
 }

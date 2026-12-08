@@ -53,7 +53,6 @@ const reply = (snapshotId: string): OverlayReply => ({
     date: snapshotId === "a" ? "1360-01-01" : "1361-01-01",
     dateSort: snapshotId === "a" ? 13600101 : 13610101,
     gameVersion: "1.0",
-    artifacts: ["observations", "map"],
     layoutKey: "layout",
     world: { locationCount: 1, countryCount: 1, totalPopulation: 1 },
   },

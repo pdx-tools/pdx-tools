@@ -24,12 +24,16 @@ fn parse(name: &str) -> SaveQuery {
 fn observations_agree_with_the_parsed_save() {
     let italy = CountryTag::new(*b"ITA");
     let mut campaigns = Vec::new();
-    let mut layouts = Vec::new();
     let mut session = Session::<Eu4Analysis>::new();
     for (name, date, total, italy_provinces, italy_development) in SAVES {
         let query = parse(name);
         let observed = analysis::extract(&query, String::from(name)).unwrap();
-        assert_eq!(observed.descriptor.date, date);
+        assert_eq!(
+            campaign_analysis::Descriptor::new(observed.descriptor.clone(), ())
+                .derived
+                .date,
+            date
+        );
         assert_eq!(observed.payload().owned_development(), total, "{name}");
 
         let row = observed.payload().country_offset(&italy).unwrap();
@@ -119,11 +123,9 @@ fn observations_agree_with_the_parsed_save() {
 
         session.append(0, &observed.encode(), usize::MAX).unwrap();
         campaigns.push(observed.descriptor.campaign_id);
-        layouts.push(observed.descriptor.layout_key);
     }
 
     assert!(campaigns.iter().all(|id| id == &campaigns[0]));
-    assert!(layouts.iter().all(|key| key == &layouts[0]));
     assert_eq!(session.memory().layouts, 3);
 
     let view = View::select(session.store(), &campaigns[0], &Selection::All);

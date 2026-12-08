@@ -16,7 +16,6 @@ use eu4save::{
 };
 use lineage::{GameDate, HeldTag, Lineage, LineageKind, TagSwitch, lineages, tag_switches};
 use std::collections::BTreeSet;
-use std::hash::{Hash, Hasher};
 
 /// The development of a province, as the province list of the viewer shows it.
 pub fn province_development(province: &Province) -> f32 {
@@ -569,12 +568,10 @@ pub fn extract(
             .collect(),
     };
 
-    let mut fingerprint = std::hash::DefaultHasher::new();
     let mut ids = Vec::with_capacity(provinces.len());
     let mut development = Vec::with_capacity(provinces.len());
     let mut owner = Vec::with_capacity(provinces.len());
     for (id, province) in provinces {
-        id.hash(&mut fingerprint);
         ids.push(*id);
         development.push(province_development(province));
         owner.push(match province.owner {
@@ -594,18 +591,15 @@ pub fn extract(
 
     let date = save.meta.date;
     let version = &save.meta.savegame_version;
-    let descriptor = SnapshotDescriptor::new::<Eu4Analysis>(
-        SnapshotSource {
-            campaign_id: playthrough_id(query),
-            content_hash,
-            date,
-            game_version: format!(
-                "{}.{}.{}.{}",
-                version.first, version.second, version.third, version.fourth
-            ),
-        },
-        format!("{:016x}", fingerprint.finish()),
-    );
+    let descriptor = SnapshotDescriptor::new::<Eu4Analysis>(SnapshotSource {
+        campaign_id: playthrough_id(query),
+        content_hash,
+        date,
+        game_version: format!(
+            "{}.{}.{}.{}",
+            version.first, version.second, version.third, version.fourth
+        ),
+    });
     Observation::new(
         descriptor,
         Eu4Detail {},
@@ -713,7 +707,6 @@ pub struct Eu4Analysis;
 
 impl Game for Eu4Analysis {
     const GAME: &'static str = "eu4";
-    const ARTIFACTS: &'static [&'static str] = &["observations"];
     const BRANCHES: bool = true;
     type Detail = Eu4Detail;
     type Payload = Eu4Payload;
@@ -774,13 +767,11 @@ impl Game for Eu4Analysis {
     }
     fn prepare(
         payload: &mut Eu4Payload,
-        layout: &str,
+        _: &Eu4Detail,
         shared: &Eu4Shared,
     ) -> Result<Eu4Prepared, AnalysisError> {
         Ok(Eu4Prepared {
-            provinces: shared
-                .provinces
-                .prepare(&mut payload.provinces, Some(layout))?,
+            provinces: shared.provinces.prepare(&mut payload.provinces, None)?,
             countries: shared.countries.prepare(&mut payload.countries, None)?,
         })
     }
@@ -1206,16 +1197,13 @@ mod tests {
         }
     }
 
-    fn descriptor(hash: &str, date: (i16, u8, u8), layout: String) -> SnapshotDescriptor {
-        SnapshotDescriptor::new::<Eu4Analysis>(
-            SnapshotSource {
-                campaign_id: String::from("campaign"),
-                content_hash: String::from(hash),
-                date: eu4save::Eu4Date::from_ymd(date.0, date.1, date.2),
-                game_version: String::from("1.37.5.0"),
-            },
-            layout,
-        )
+    fn descriptor(hash: &str, date: (i16, u8, u8)) -> SnapshotDescriptor {
+        SnapshotDescriptor::new::<Eu4Analysis>(SnapshotSource {
+            campaign_id: String::from("campaign"),
+            content_hash: String::from(hash),
+            date: eu4save::Eu4Date::from_ymd(date.0, date.1, date.2),
+            game_version: String::from("1.37.5.0"),
+        })
     }
 
     fn observation(
@@ -1232,9 +1220,8 @@ mod tests {
         provinces: &[Spec],
         alive: &[&str],
     ) -> Observation<Eu4Analysis> {
-        let ids: Vec<_> = provinces.iter().map(|p| p.0).collect();
         Observation::new(
-            descriptor(hash, date, format!("{ids:?}")),
+            descriptor(hash, date),
             Eu4Detail {},
             payload(provinces, alive),
         )
@@ -1337,11 +1324,7 @@ mod tests {
     fn world_autonomy_development_counts_only_countries_with_provinces() {
         // ENG, FRA and SCO carry 0.5, 1 and 1.5; SCO owns no province.
         let payload = payload(&[(1, 5.0, Some("ENG")), (2, 7.0, Some("FRA"))], &["SCO"]);
-        let observation = Observation::new(
-            descriptor("a", (1444, 11, 11), String::from("[1,2]")),
-            Eu4Detail {},
-            payload,
-        );
+        let observation = Observation::new(descriptor("a", (1444, 11, 11)), Eu4Detail {}, payload);
         let mut store = Store::new();
         store.append(observation.unwrap(), usize::MAX).unwrap();
         assert_eq!(
@@ -1445,7 +1428,7 @@ mod tests {
         for stored in store.snapshots() {
             let original = originals
                 .iter()
-                .find(|x| x.descriptor.id == stored.descriptor().id)
+                .find(|x| x.descriptor.id() == stored.descriptor().id())
                 .unwrap();
             assert_eq!(stored.encode(), original.encode());
         }
@@ -1463,14 +1446,8 @@ mod tests {
             },
         )
         .unwrap();
-        let layout = String::from("[1]");
-        let saved = |payload| {
-            Observation::new(
-                descriptor("a", (1444, 11, 11), layout.clone()),
-                Eu4Detail {},
-                payload,
-            )
-        };
+        let saved =
+            |payload| Observation::new(descriptor("a", (1444, 11, 11)), Eu4Detail {}, payload);
         let mut store = Store::new();
         store
             .append(saved(payload.clone()).unwrap(), usize::MAX)
@@ -1938,7 +1915,7 @@ mod tests {
         let ids: Vec<_> = store
             .snapshots()
             .iter()
-            .map(|x| x.descriptor().id.as_str())
+            .map(|x| x.descriptor().id())
             .collect();
         let id = |hash| campaign_analysis::snapshot_id("eu4", hash);
         assert_eq!(ids, [id("a"), id("b"), id("d"), id("c")]);

@@ -1,6 +1,7 @@
 use crate::columns::{Columns, DecodeError, Encoder};
 use crate::snapshot::encode;
-use crate::{Descriptor, Game, Observation, Registry, SnapshotDescriptor, snapshot_id};
+use crate::{Descriptor, Game, Observation, Registry, SnapshotDescriptor};
+use jomini::common::PdsDate;
 use serde::Serialize;
 use std::fmt;
 
@@ -27,10 +28,7 @@ impl<G: Game> Snapshot<G> {
 
     /// The common fields and the game fields.
     pub fn described(&self) -> Descriptor<G::Detail> {
-        Descriptor {
-            common: self.descriptor.clone(),
-            detail: self.detail.clone(),
-        }
+        Descriptor::new(self.descriptor.clone(), self.detail.clone())
     }
 
     /// The binary form, as the parser gave it.
@@ -58,7 +56,7 @@ pub enum AnalysisError {
     InvalidDescriptor,
     OtherCampaign,
     DateConflict {
-        date: String,
+        date: jomini::common::Date,
     },
     Payload(crate::PayloadError),
     IncompatibleLayout,
@@ -124,7 +122,8 @@ impl fmt::Display for AnalysisError {
             AnalysisError::OtherCampaign => write!(f, "This analysis keeps another campaign"),
             AnalysisError::DateConflict { date } => write!(
                 f,
-                "A different save already occupies {date}. Separate alternate campaign branches before importing."
+                "A different save already occupies {}. Separate alternate campaign branches before importing.",
+                date.iso_8601()
             ),
             AnalysisError::Payload(message) => write!(f, "Invalid payload: {message}"),
             AnalysisError::IncompatibleLayout => write!(f, "Incompatible analytical map layout"),
@@ -229,20 +228,17 @@ impl<G: Game> Store<G> {
         if descriptor.game != G::GAME {
             return Err(AnalysisError::WrongGame { game: G::GAME });
         }
-        if descriptor.content_hash.is_empty()
-            || descriptor.campaign_id.is_empty()
-            || descriptor.id != snapshot_id(&descriptor.game, &descriptor.content_hash)
-            || descriptor.save_date().is_none()
-        {
-            return Err(AnalysisError::InvalidDescriptor);
-        }
+        let date = descriptor
+            .save_date()
+            .filter(|_| !descriptor.content_hash.is_empty() && !descriptor.campaign_id.is_empty())
+            .ok_or(AnalysisError::InvalidDescriptor)?;
         if self
             .campaign()
             .is_some_and(|campaign| campaign != descriptor.campaign_id)
         {
             return Err(AnalysisError::OtherCampaign);
         }
-        if let Some(existing) = self.get(&descriptor.id) {
+        if let Some(existing) = self.get(&descriptor.id()) {
             return Ok(Appended {
                 descriptor: existing.described(),
                 duplicate: true,
@@ -256,11 +252,9 @@ impl<G: Game> Store<G> {
             && at > 0
             && self.snapshots[at - 1].descriptor.date_sort == descriptor.date_sort
         {
-            return Err(AnalysisError::DateConflict {
-                date: descriptor.date,
-            });
+            return Err(AnalysisError::DateConflict { date });
         }
-        let prepared = G::prepare(&mut payload, &descriptor.layout_key, &self.shared)?;
+        let prepared = G::prepare(&mut payload, &detail, &self.shared)?;
         let added = payload
             .heap_bytes()
             .checked_add(G::Shared::added_bytes(&prepared))
@@ -300,7 +294,7 @@ impl<G: Game> Store<G> {
     pub fn get(&self, id: &str) -> Option<&Snapshot<G>> {
         self.snapshots
             .iter()
-            .find(|snapshot| snapshot.descriptor.id == id)
+            .find(|snapshot| snapshot.descriptor.id() == id)
     }
 
     pub fn clear(&mut self) {
@@ -312,7 +306,7 @@ impl<G: Game> Store<G> {
     /// stays. Unknown IDs are ignored.
     pub fn remove(&mut self, ids: &[String]) {
         self.snapshots.retain(|snapshot| {
-            let keep = !ids.contains(&snapshot.descriptor.id);
+            let keep = !ids.contains(&snapshot.descriptor.id());
             if !keep {
                 self.bytes -= snapshot.payload.heap_bytes();
             }
