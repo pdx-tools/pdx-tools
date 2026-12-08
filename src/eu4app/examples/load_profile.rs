@@ -1,15 +1,21 @@
-//! Time the stages of loading an EU4 save as the web app does, and count the
-//! allocations of each stage.
+//! Time the stages of loading an EU4 save as the web app does, and of
+//! charting the saves of its campaign, and count the allocations of each
+//! stage.
 //!
 //! ```text
-//! cargo run --profile bench -p eu4app --example load_profile -- [--stages a,b] <save>
+//! cargo run --profile bench -p eu4app --example load_profile -- [--stages a,b] <save>...
 //! ```
 //!
 //! `--stages` takes a comma separated list of `paint`, `timeline`, `modes`,
-//! and `reparse`, or `all` (the default). The save is always read and parsed,
-//! and the game data of its version, `assets/game/eu4/<major>.<minor>`, is
-//! always decoded from its zstd form, as the browser does. The binary tokens
-//! are compiled in from `assets/tokens/eu4-raw.bin`.
+//! `campaign`, and `reparse`, or `all` (the default). The viewer stages run
+//! on the last save. Its file is always read and parsed, and the game data of
+//! its version, `assets/game/eu4/<major>.<minor>`, is always decoded from its
+//! zstd form, as the browser does. The binary tokens are compiled in from
+//! `assets/tokens/eu4-raw.bin`.
+//!
+//! The `campaign` stages import every save given, which must be of one
+//! campaign, append their snapshots to a session, and answer each chart query
+//! over all of them for the countries that the viewer charts.
 //!
 //! Each stage prints its wall time, allocation count and bytes, and the peak
 //! of live heap bytes. A stage starts with a call to the `stage` function, so
@@ -28,15 +34,19 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
+use campaign_analysis::{Query, Selection, Session, View};
+use eu4app::analysis::{self, CountryMetric, Eu4Analysis, Eu4Query, ManaFigure, ManaType, ManaUse};
 use eu4app::{
     AiTagsState, Eu4Workspace, FileObservationFrequency, MapPayload, MapPayloadKind, TagFilter,
     TagsState, TimelineKind,
 };
 use eu4game::game::Game;
 use eu4game::shared::Eu4Parser;
+use eu4save::CountryTag;
 use highway::{HighwayHash, HighwayHasher, Key};
+use pdx_tokens::FlatResolver;
 
 struct Counting;
 static ALLOCS: AtomicUsize = AtomicUsize::new(0);
@@ -151,14 +161,122 @@ fn game_dir(minor: u16) -> PathBuf {
         })
 }
 
+/// Import the saves as the analysis worker does, append their snapshots as
+/// a campaign opens, and answer each chart query for the tags.
+fn campaign(paths: &[String], tokens: &FlatResolver, tags: &[CountryTag]) {
+    let files: Vec<_> = paths.iter().map(|path| read(Path::new(path), "")).collect();
+    eprintln!("  saves={}", files.len());
+
+    let s = stage("import xN");
+    let mut times = [Duration::ZERO; 3];
+    let mut campaign_id = String::new();
+    let snapshots: Vec<Vec<u8>> = files
+        .iter()
+        .zip(paths)
+        .map(|(data, path)| {
+            let start = Instant::now();
+            let out = Eu4Parser::new()
+                .with_hash(true)
+                .parse_with(data, tokens)
+                .unwrap_or_else(|e| panic!("{path}: {e}"));
+            let parsed = Instant::now();
+            let query = eu4save::query::Query::from_save(out.save);
+            let observation = analysis::extract(&query, out.hash.unwrap()).unwrap();
+            let extracted = Instant::now();
+            let encoded = observation.encode();
+            times[0] += parsed - start;
+            times[1] += extracted - parsed;
+            times[2] += extracted.elapsed();
+            campaign_id = observation.descriptor.campaign_id;
+            encoded
+        })
+        .collect();
+    s.end();
+    drop(files);
+    let [parse, extract, encode] = times.map(|x| x.as_secs_f64() * 1000.0);
+    let digests: Vec<_> = snapshots.iter().map(|x| digest(x)).collect();
+    eprintln!(
+        "  parse={parse:.2}ms extract={extract:.2}ms encode={encode:.2}ms bytes={} digest={:016x}",
+        snapshots.iter().map(Vec::len).sum::<usize>(),
+        digest_all(&digests)
+    );
+
+    let s = stage("append xN");
+    let mut session = Session::<Eu4Analysis>::new();
+    for snapshot in &snapshots {
+        session.append(0, snapshot, usize::MAX).unwrap();
+    }
+    s.end();
+    eprintln!("  {:?}", session.memory());
+
+    let view = View::select(session.store(), &campaign_id, &Selection::All);
+    let tags = tags.to_vec();
+    let types = vec![ManaType::Adm, ManaType::Dip, ManaType::Mil];
+    let uses = vec![
+        ManaUse::Tech,
+        ManaUse::Ideas,
+        ManaUse::Stability,
+        ManaUse::Develop,
+        ManaUse::Cores,
+        ManaUse::Peace,
+        ManaUse::Leaders,
+        ManaUse::Other,
+    ];
+    let series = |metric| Eu4Query::CountrySeries {
+        tags: tags.clone(),
+        metric,
+    };
+    let mana = |figure| Eu4Query::ManaSeries {
+        tags: tags.clone(),
+        figure,
+    };
+    for (name, query) in [
+        ("world development", Eu4Query::WorldDevelopment),
+        (
+            "world autonomy development",
+            Eu4Query::WorldAutonomyDevelopment,
+        ),
+        ("played countries", Eu4Query::PlayedCountries),
+        ("development", series(CountryMetric::ProvinceDevelopment)),
+        (
+            "autonomy development",
+            series(CountryMetric::AutonomyDevelopment),
+        ),
+        ("army size", series(CountryMetric::ArmySize)),
+        ("max manpower", series(CountryMetric::MaxManpower)),
+        (
+            "mana spent",
+            mana(ManaFigure::Spent {
+                types: types.clone(),
+                uses,
+            }),
+        ),
+        ("mana banked", mana(ManaFigure::Pool { ty: ManaType::Adm })),
+        (
+            "mana uses",
+            Eu4Query::ManaUses {
+                tags: tags.clone(),
+                types,
+            },
+        ),
+        ("rivals", Eu4Query::Rivals { tags: tags.clone() }),
+    ] {
+        let s = stage(name);
+        let answer = query.answer(&view);
+        s.end();
+        eprintln!("  digest={:016x}", json_digest(&answer));
+    }
+}
+
 fn main() {
     let mut args = std::env::args().skip(1).peekable();
     let stages = match args.next_if(|x| x == "--stages") {
         Some(_) => args.next().unwrap_or_default(),
         None => String::from("all"),
     };
-    let Some(path) = args.next() else {
-        eprintln!("usage: load_profile [--stages a,b] <save>");
+    let paths: Vec<String> = args.collect();
+    let Some(path) = paths.last() else {
+        eprintln!("usage: load_profile [--stages a,b] <save>...");
         std::process::exit(2);
     };
     let on = |s: &str| stages == "all" || stages.split(',').any(|x| x == s);
@@ -167,7 +285,7 @@ fn main() {
     let tokens = tokens.resolver();
 
     let s = stage("read file");
-    let data = read(Path::new(&path), "");
+    let data = read(Path::new(path), "");
     s.end();
 
     let s = stage("meta");
@@ -180,7 +298,10 @@ fn main() {
         .unwrap_or_else(|e| panic!("{path}: {e}"));
     s.end();
 
-    if !(on("paint") || on("timeline") || on("modes") || on("reparse")) {
+    if !["paint", "timeline", "modes", "campaign", "reparse"]
+        .into_iter()
+        .any(on)
+    {
         return;
     }
 
@@ -275,6 +396,14 @@ fn main() {
         .collect();
         s.end();
         eprintln!("  modes digest={:016x}", digest_all(&painted));
+    }
+
+    if on("campaign") {
+        let s = stage("chart countries");
+        let chart = ws.chart_countries(&filter, 20);
+        s.end();
+        eprintln!("  chart countries digest={:016x}", json_digest(&chart));
+        campaign(&paths, tokens, &chart.tags);
     }
 
     if on("reparse") {
