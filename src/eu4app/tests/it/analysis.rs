@@ -6,7 +6,6 @@ use eu4game::shared::Eu4Parser;
 use eu4save::query::Query as SaveQuery;
 use eu4save::{CountryTag, ProvinceId};
 use std::collections::BTreeSet;
-use std::io::Write;
 
 const SAVES: [(&str, &str, f64, f64, f64); 3] = [
     ("ita2.eu4", "1528-07-01", 19311.0, 196.0, 383.0),
@@ -25,6 +24,9 @@ fn parse(name: &str) -> SaveQuery {
 
 #[test]
 fn observations_agree_with_the_parsed_save() {
+    if crate::skip_without_assets() {
+        return;
+    }
     let italy = CountryTag::new(*b"ITA");
     let mut campaigns = Vec::new();
     let mut session = Session::<Eu4Analysis>::new();
@@ -145,6 +147,9 @@ fn observations_agree_with_the_parsed_save() {
 
 #[test]
 fn metadata_hints_do_not_split_a_campaign() {
+    if crate::skip_without_assets() {
+        return;
+    }
     let first = parse("arda-shahansha.eu4");
     let second = parse("arda-persia.eu4");
     assert_ne!(
@@ -165,6 +170,9 @@ fn metadata_hints_do_not_split_a_campaign() {
 
 #[test]
 fn an_upload_has_the_snapshot_of_its_file() {
+    if crate::skip_without_assets() {
+        return;
+    }
     // The server keeps the file that the browser uploads, which the browser
     // compresses again.
     let data = crate::read("ita2_later.eu4");
@@ -188,6 +196,9 @@ fn an_upload_has_the_snapshot_of_its_file() {
 /// have the old category layout, and the 1.35 saves the new one.
 #[test]
 fn no_mana_use_goes_down_between_saves() {
+    if crate::skip_without_assets() {
+        return;
+    }
     let old = SAVES.map(|save| save.0);
     for saves in [&old[..], &["PREMADE1.eu4.zst", "PREMADE2.eu4"][..]] {
         let mut session = Session::<Eu4Analysis>::new();
@@ -228,6 +239,9 @@ fn no_mana_use_goes_down_between_saves() {
 /// 1.34 layout, all but 37, the counter that goes down there.
 #[test]
 fn mana_of_newer_layout_saves_agrees_with_the_save() {
+    if crate::skip_without_assets() {
+        return;
+    }
     for (name, minor, signed) in [
         ("PREMADE2.eu4", 35, &[36, 37][..]),
         ("patch132.eu4", 32, &[37][..]),
@@ -313,14 +327,7 @@ fn leaders(named: &eu4save::query::CountryManaSpend, artillery: bool) -> i32 {
 /// in every save. Milan formed Italy before these saves.
 #[test]
 fn province_runs_agree_with_the_parsed_saves() {
-    use jomini::binary::TokenResolver;
-    if pdx_tokens::Eu4FlatTokens::new().resolver().is_empty() {
-        assert!(
-            std::env::var("PDX_REQUIRE_TEST_ASSETS").as_deref() != Ok("1"),
-            "PDX_REQUIRE_TEST_ASSETS=1, but the test needs the private EU4 tokens"
-        );
-        // The test harness captures eprintln! from passing tests.
-        let _ = writeln!(std::io::stderr(), "skipped: needs the private EU4 tokens");
+    if crate::skip_without_assets() {
         return;
     }
     let italy = CountryTag::new(*b"ITA");

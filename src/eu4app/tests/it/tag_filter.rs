@@ -4,6 +4,9 @@ use eu4app::{AiTagsState, SaveMode, TagFilter, TagsState};
 
 #[test]
 fn chart_countries_cuts_the_same_countries_each_call() {
+    if crate::skip_without_assets() {
+        return;
+    }
     let ws = workspace("PREMADE2.eu4");
     assert_eq!(ws.mode(), SaveMode::Multiplayer);
     let generated = ws
