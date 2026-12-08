@@ -4,6 +4,9 @@ use eu4save::Eu4Date;
 
 #[test]
 fn reparse_respects_the_frequency() {
+    if crate::skip_without_assets() {
+        return;
+    }
     let tokens = pdx_tokens::Eu4FlatTokens::new();
     let mut ws = workspace("ita2.eu4");
     let same = read("ita2.eu4");

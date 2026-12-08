@@ -27,7 +27,6 @@ wasm-bindgen = { workspace = true, optional = true }
 eu4app = { path = ".", features = ["embedded"] }
 eu4game-data = { workspace = true, features = ["embedded-screenshot"] }
 highway = { workspace = true }
-jomini = { workspace = true }
 pdx-fixtures = { workspace = true }
 pdx-save-codec = { workspace = true }
 pdx-tokens = { workspace = true, features = ["inline"] }

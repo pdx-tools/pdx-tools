@@ -13,6 +13,9 @@ fn timelapse_end(ws: &Eu4Workspace, kind: TimelineKind) -> Vec<u8> {
 
 #[test]
 fn battle_losses_count_both_sides_and_only_paint_on_the_map() {
+    if crate::skip_without_assets() {
+        return;
+    }
     let out = parse("gra.eu4");
     let with_battle_in = |location: i32, attacker: i32, defender: i32| {
         let mut save = out.save.clone();
@@ -56,6 +59,9 @@ fn battle_losses_count_both_sides_and_only_paint_on_the_map() {
 
 #[test]
 fn religion_map_paints_provinces_of_unknown_owners() {
+    if crate::skip_without_assets() {
+        return;
+    }
     let granada = ProvinceId::new(223);
     let out = parse("gra.eu4");
     let mut save = out.save.clone();
@@ -84,6 +90,9 @@ fn religion_map_paints_provinces_of_unknown_owners() {
 
 #[test]
 fn religion_timelapse_without_religion_data() {
+    if crate::skip_without_assets() {
+        return;
+    }
     let out = parse("gra.eu4");
     let mut save = out.save.clone();
     save.game.religions.clear();

@@ -4,6 +4,9 @@ use eu4save::CountryTag;
 
 #[test]
 fn political_and_religion_timelapses_end_at_the_save_state() {
+    if crate::skip_without_assets() {
+        return;
+    }
     let ws = workspace("Basileus.eu4");
     let save = &ws.query().save().game;
     let index = color_index(&ws);
@@ -72,6 +75,9 @@ fn political_and_religion_timelapses_end_at_the_save_state() {
 
 #[test]
 fn religion_timelapse_matches_an_earlier_save_of_the_campaign() {
+    if crate::skip_without_assets() {
+        return;
+    }
     let early = workspace("ita2.eu4");
     let late = workspace("ita2_later13.eu4");
     let index = color_index(&late);
