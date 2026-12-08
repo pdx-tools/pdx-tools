@@ -3,6 +3,7 @@
 
 pub mod lineage;
 
+use crate::workspace::Eu4Workspace;
 use campaign_analysis::{
     AnalysisError, Columns, DecodeError, Decoder, Encoder, Game, IndexRegistry, NullableColumn,
     Observation, PayloadError, ReferenceError, SnapshotDescriptor, SnapshotSource, Table,
@@ -32,6 +33,30 @@ pub fn army_size(country: &Country) -> f32 {
         .flat_map(|army| &army.regiments)
         .map(|regiment| regiment.strength)
         .sum()
+}
+
+/// The ships in a country's navies, of every type, transports too, as the
+/// Health Heatmap counts them.
+pub fn ships(country: &Country) -> f32 {
+    country
+        .navies
+        .iter()
+        .map(|navy| navy.ships.len())
+        .sum::<usize>() as f32
+}
+
+/// The men a country has lost in land battles and to attrition, in
+/// thousands, as World › Casualties totals them: the save's lifetime
+/// counters of infantry, cavalry and artillery, which never go down and
+/// carry over a tag switch. Ships lost are left out: the save counts them in
+/// ships, not men, and few are ever lost.
+pub fn men_lost(country: &Country) -> f32 {
+    let losses = Eu4Workspace::create_losses(&country.losses.members);
+    let men: u64 = [0, 1, 3, 4, 6, 7]
+        .into_iter()
+        .map(|i| u64::from(losses[i]))
+        .sum();
+    (men as f64 / 1000.0) as f32
 }
 
 /// A tag that the game makes for a new country and gives to another country
@@ -87,8 +112,22 @@ pub struct CountryColumns {
     pub army_size: NullableColumn<f32>,
     /// The game's development less autonomy, as Country Details shows it.
     pub autonomy_development: NullableColumn<f32>,
+    /// See [`ships`].
+    pub ships: NullableColumn<f32>,
+    /// See [`men_lost`].
+    pub men_lost: NullableColumn<f32>,
+    /// Last month's taxation, production, trade and gold, as the Health
+    /// Heatmap counts the core income: loans and one-off gains are left out.
+    pub core_income: NullableColumn<f32>,
 }
-campaign_analysis::columns!(rows CountryColumns, "countries" { max_manpower, army_size, autonomy_development });
+campaign_analysis::columns!(rows CountryColumns, "countries" {
+    max_manpower,
+    army_size,
+    autonomy_development,
+    ships,
+    men_lost,
+    core_income,
+});
 
 /// A kind of monarch power.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
@@ -511,6 +550,20 @@ pub fn extract(
             .iter()
             .map(|country| country.map(|country| country.development))
             .collect(),
+        ships: records.iter().map(|country| country.map(ships)).collect(),
+        men_lost: records
+            .iter()
+            .map(|country| country.map(men_lost))
+            .collect(),
+        core_income: records
+            .iter()
+            .map(|country| {
+                country.map(|country| {
+                    let income = query.country_income_breakdown(country);
+                    income.taxation + income.production + income.trade + income.gold
+                })
+            })
+            .collect(),
     };
 
     let mut ids = Vec::with_capacity(provinces.len());
@@ -617,7 +670,8 @@ pub struct Eu4Analysis;
 impl Game for Eu4Analysis {
     const GAME: &'static str = "eu4";
     /// 2: the rivals table and the connected countries are gone.
-    const PAYLOAD_VERSION: u8 = 2;
+    /// 3: countries have ships, men lost and core income.
+    const PAYLOAD_VERSION: u8 = 3;
     type Detail = Eu4Detail;
     type Payload = Eu4Payload;
     type Shared = Eu4Shared;
@@ -631,6 +685,9 @@ impl Game for Eu4Analysis {
                 &countries.max_manpower,
                 &countries.army_size,
                 &countries.autonomy_development,
+                &countries.ships,
+                &countries.men_lost,
+                &countries.core_income,
             ]
             .iter()
             .any(|column| column.iter().flatten().any(|x| !x.is_finite()))
@@ -691,6 +748,12 @@ pub enum CountryMetric {
     ArmySize,
     /// The game's development less autonomy, as Country Details shows it.
     AutonomyDevelopment,
+    /// See [`ships`].
+    Ships,
+    /// See [`men_lost`].
+    MenLost,
+    /// See [`CountryColumns::core_income`].
+    CoreIncome,
 }
 
 /// The value of a lineage in one snapshot, with the tag it held then.
@@ -863,6 +926,9 @@ pub fn country_series(
             CountryMetric::MaxManpower => stored(&columns.max_manpower),
             CountryMetric::ArmySize => stored(&columns.army_size),
             CountryMetric::AutonomyDevelopment => stored(&columns.autonomy_development),
+            CountryMetric::Ships => stored(&columns.ships),
+            CountryMetric::MenLost => stored(&columns.men_lost),
+            CountryMetric::CoreIncome => stored(&columns.core_income),
         })
     })
     .into_iter()
@@ -1137,6 +1203,9 @@ mod tests {
                     max_manpower: (1..=count).map(|i| Some(10.0 * i as f32)).collect(),
                     army_size: (1..=count).map(|i| Some(i as f32)).collect(),
                     autonomy_development: (1..=count).map(|i| Some(0.5 * i as f32)).collect(),
+                    ships: (1..=count).map(|i| Some(i as f32)).collect(),
+                    men_lost: (1..=count).map(|i| Some(i as f32)).collect(),
+                    core_income: (1..=count).map(|i| Some(i as f32)).collect(),
                 },
             )
             .unwrap(),
@@ -1428,6 +1497,9 @@ mod tests {
                 max_manpower: [None].into_iter().collect(),
                 army_size: [None].into_iter().collect(),
                 autonomy_development: [None].into_iter().collect(),
+                ships: [None].into_iter().collect(),
+                men_lost: [None].into_iter().collect(),
+                core_income: [None].into_iter().collect(),
             },
         )
         .unwrap();
@@ -1632,6 +1704,9 @@ mod tests {
                 max_manpower: [None, None].into_iter().collect(),
                 army_size: [Some(f32::NAN), None].into_iter().collect(),
                 autonomy_development: [None, None].into_iter().collect(),
+                ships: [None, None].into_iter().collect(),
+                men_lost: [None, None].into_iter().collect(),
+                core_income: [None, None].into_iter().collect(),
             },
         )
         .unwrap();
