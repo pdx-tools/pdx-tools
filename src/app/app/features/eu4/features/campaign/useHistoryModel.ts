@@ -21,8 +21,6 @@ import type { CampaignRow, CountryInfo } from "./model";
 import type { StandingRow } from "./Standings";
 import { setFocus, useFocus } from "./view";
 
-export { nameOf } from "./model";
-
 /** "was Castile", "was Viti and 32 earlier", or "later Spain". */
 function heldNote(row: CampaignRow, column: number, names: ReadonlyMap<string, CountryInfo>) {
   const tags = row.lineage?.tags ?? [];

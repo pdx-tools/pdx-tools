@@ -34,7 +34,7 @@ export type MarkProps = {
   subject: string | null;
   pointed: string | null;
   comparison: Comparison | null;
-  placement: { layout: StandingsLayout; centers: number[]; tight: boolean };
+  placement: { layout: StandingsLayout; centers: number[] };
   scroll: boolean;
   scrollTop: number;
   tableX: number;

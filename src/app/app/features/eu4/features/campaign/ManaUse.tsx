@@ -39,11 +39,11 @@ import {
   yearsText,
 } from "./mana";
 import { ManaViewRow } from "./ManaControls";
-import { alignColumns, lineageKey, sourceText, unclearTags } from "./model";
+import { alignColumns, lineageKey, nameOf, sourceText, unclearTags } from "./model";
 import { findKey } from "./history";
 import { useHeld } from "./useHeld";
 import type { CountryInfo } from "./model";
-import { nameOf } from "./useHistoryModel";
+
 import type { Eu4Campaign } from "./useEu4Campaign";
 import { useWatchStart } from "./useWatchStart";
 import { useOpenSlot } from "./useOpenSlot";

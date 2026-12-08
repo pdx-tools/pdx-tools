@@ -219,11 +219,7 @@ export function HistoryChart(props: HistoryChartProps) {
   const fx = map.x(days[selected]);
   const plotR = map.left + map.width;
   const far = plotR - fx > 60;
-  const placement = useMemo((): {
-    layout: StandingsLayout;
-    centers: number[];
-    tight: boolean;
-  } => {
+  const placement = useMemo((): { layout: StandingsLayout; centers: number[] } => {
     if (under) {
       // Under the chart, the table is a list in value order below its head.
       const tops = rows.map((_, i) => HEAD_HEIGHT + 4 + i * ROW);
@@ -238,7 +234,6 @@ export function HistoryChart(props: HistoryChartProps) {
           rows: rows.filter((row) => !row.gone).length,
         },
         centers: [],
-        tight: true,
       };
     }
     if (world || scroll)
@@ -246,7 +241,6 @@ export function HistoryChart(props: HistoryChartProps) {
         // Whole rows only, so the followed row held at an edge covers no half row.
         layout: { kind: "flow", height: Math.floor((plotHeight + 24) / ROW) * ROW, rowHeight: ROW },
         centers: [],
-        tight: true,
       };
     const live = rows.filter((row) => !row.gone);
     const heightsFor = (tight: boolean) =>
@@ -283,7 +277,6 @@ export function HistoryChart(props: HistoryChartProps) {
           rows: live.length,
         },
         centers: live.map((_, i) => tops[i] + ROW / 2),
-        tight: true,
       };
     }
     let heights = heightsFor(false);
@@ -315,7 +308,6 @@ export function HistoryChart(props: HistoryChartProps) {
         rows: live.length,
       },
       centers: placed.tops.map((t, i) => t + heights[i] / 2),
-      tight,
     };
   }, [rows, values, plotHeight, map, narrow, many, scroll, world, far, heads, under]);
 
