@@ -152,81 +152,80 @@ pub fn frame(observation: &Observation<Eu5Analysis>) -> ValidatedMapProjectionDa
     )
 }
 
-/// The snapshot of a save from its map projection and its world summary.
-pub fn observation(
-    projection: MapProjection,
-    world: WorldSummary,
-    source: SnapshotSource,
-) -> Result<Observation<Eu5Analysis>, AnalysisError> {
-    observation_with_analytics(projection, world, Analytics::default(), source)
+/// What the snapshot of a save keeps: its map projection, world summary and
+/// analytical tables. Extract it while the gamestate is borrowed, and make
+/// the snapshot once the save's content hash is known.
+#[derive(Debug)]
+pub struct Extracted {
+    pub projection: MapProjection,
+    pub world: WorldSummary,
+    pub analytics: Analytics,
 }
 
-/// The full snapshot of a save from its map projection, world summary, and
-/// analytical country/market tables.
-pub fn observation_with_analytics(
-    projection: MapProjection,
-    world: WorldSummary,
-    analytics: Analytics,
-    source: SnapshotSource,
-) -> Result<Observation<Eu5Analysis>, AnalysisError> {
-    let MapProjection {
-        layout_key,
-        location_ids,
-        control,
-        market_access,
-        development,
-        population,
-        building_levels,
-        rgo_level,
-        wealth,
-        unrealized_tax_base,
-        population_growth,
-        owners,
-        controllers,
-        religions,
-        markets,
-        countries,
-        religion_colors,
-        market_colors,
-    } = projection;
-    let columns = ProjectionColumns {
-        control,
-        market_access,
-        development,
-        population,
-        building_levels,
-        rgo_level,
-        wealth,
-        unrealized_tax_base,
-        population_growth,
-        owners,
-        controllers,
-        religions,
-        markets,
-    };
-    Observation::new(
-        SnapshotDescriptor::new::<Eu5Analysis>(source, layout_key),
-        Eu5Detail { world },
-        Eu5Payload {
-            locations: Table::map_order(location_ids, columns)?,
+/// Extract the snapshot contents of a parsed save.
+pub fn extract(game: &Gamestate<'_>) -> Result<Extracted, AnalysisError> {
+    let projection = crate::map_projection::extract(game)
+        .map_err(|error| AnalysisError::Payload(PayloadError::Invalid(error.to_string())))?;
+    Ok(Extracted {
+        projection,
+        world: crate::map_projection::world_summary(game),
+        analytics: Analytics::extract(game)?,
+    })
+}
+
+impl Extracted {
+    /// The snapshot of the save that `source` describes.
+    pub fn observation(
+        self,
+        source: SnapshotSource,
+    ) -> Result<Observation<Eu5Analysis>, AnalysisError> {
+        let MapProjection {
+            layout_key,
+            location_ids,
+            control,
+            market_access,
+            development,
+            population,
+            building_levels,
+            rgo_level,
+            wealth,
+            unrealized_tax_base,
+            population_growth,
+            owners,
+            controllers,
+            religions,
+            markets,
             countries,
             religion_colors,
             market_colors,
-            analytics,
-        },
-    )
-}
-
-/// Extract map projection, world summary, and analytical tables from a parsed save.
-pub fn extract(
-    game: &Gamestate<'_>,
-    source: SnapshotSource,
-) -> Result<Observation<Eu5Analysis>, AnalysisError> {
-    let projection = crate::map_projection::extract(game)
-        .map_err(|error| AnalysisError::Payload(PayloadError::Invalid(error.to_string())))?;
-    let world = crate::map_projection::world_summary(game);
-    let analytics = Analytics::extract(game)?;
-    observation_with_analytics(projection, world, analytics, source)
+        } = self.projection;
+        let columns = ProjectionColumns {
+            control,
+            market_access,
+            development,
+            population,
+            building_levels,
+            rgo_level,
+            wealth,
+            unrealized_tax_base,
+            population_growth,
+            owners,
+            controllers,
+            religions,
+            markets,
+        };
+        Observation::new(
+            SnapshotDescriptor::new::<Eu5Analysis>(source, layout_key),
+            Eu5Detail { world: self.world },
+            Eu5Payload {
+                locations: Table::map_order(location_ids, columns)?,
+                countries,
+                religion_colors,
+                market_colors,
+                analytics: self.analytics,
+            },
+        )
+    }
 }
 
 /// Preview and video rendering transfer only map columns. The analytical
@@ -455,7 +454,13 @@ mod tests {
             date: date_from_sort(date_sort).unwrap(),
             game_version: String::from("1.0.0"),
         };
-        observation(projection, world, source).unwrap()
+        Extracted {
+            projection,
+            world,
+            analytics: Analytics::default(),
+        }
+        .observation(source)
+        .unwrap()
     }
 
     fn store() -> Store<Eu5Analysis> {
