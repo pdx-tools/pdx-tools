@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import type * as echarts from "echarts/core";
 import { EChart } from "@/components/viz/EChart";
 import { isDarkMode } from "@/lib/dark";
-import { placeRows, saveYearLabels, valueScale } from "./history";
+import { placeRows, saveLabels, valueScale } from "./history";
 import type { ValueScale } from "./history";
 import { historyOption, lineSeriesIds, nearestColumn, palettes, plotMap } from "./historyOption";
 import type { ChartLine, Comparison } from "./historyOption";
@@ -62,7 +62,6 @@ export type HistoryChartProps = {
   format: (value: number) => string;
   fine: (value: number, digits: number) => string;
   tick: (value: number, step: number) => string;
-  yearOf: (day: number) => string;
   dateOf: (day: number) => string;
   /** The standings table's name. */
   label: string;
@@ -131,7 +130,7 @@ export function HistoryChart(props: HistoryChartProps) {
       ),
     [lines, palette],
   );
-  const { fitted, sparse, long, dots, open, tick, yearOf } = props;
+  const { fitted, sparse, long, dots, open, tick } = props;
   const narrow = width < 600;
   const n = days.length;
   const pending = props.pending;
@@ -316,13 +315,14 @@ export function HistoryChart(props: HistoryChartProps) {
     if (sparse || inView.length <= 12) {
       const xs = inView.map((i) => map.x(days[i]));
       const at = inView.indexOf(selected);
-      const kept = saveYearLabels(xs, at >= 0 ? at : 0, 38);
-      return { kind: "saves" as const, columns: kept.map((k) => inView[k]) };
+      const shown = inView.map((i) => days[i]);
+      const { kept, label } = saveLabels(shown, xs, at >= 0 ? at : 0);
+      return { kind: "saves" as const, columns: kept.map((k) => inView[k]), label };
     }
-    const { ticks, label } = timeTicks(from, to);
+    const { ticks, label, room } = timeTicks(from, to);
     // Keep labels clear of each other at this width.
-    const room = Math.max(1, Math.ceil((38 * ticks.length) / plotWidth));
-    return { kind: "ticks" as const, days: ticks.filter((_, i) => i % room === 0), label };
+    const every = Math.max(1, Math.ceil((room * ticks.length) / plotWidth));
+    return { kind: "ticks" as const, days: ticks.filter((_, i) => i % every === 0), label };
   }, [days, from, to, map, plotWidth, sparse, selected]);
 
   const font = useMemo(
@@ -346,7 +346,6 @@ export function HistoryChart(props: HistoryChartProps) {
         sparse,
         long,
         xLabels,
-        yearOf,
         palette,
         dark,
         tick,
@@ -370,7 +369,6 @@ export function HistoryChart(props: HistoryChartProps) {
       sparse,
       long,
       xLabels,
-      yearOf,
       palette,
       dark,
       tick,
