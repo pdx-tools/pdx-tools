@@ -6,6 +6,7 @@ import { openCampaignSave } from "@/features/campaign/openSave";
 import { figuresOnlyText } from "@/features/campaign/saveText";
 import { isFiguresOnly } from "@/features/campaign/types";
 import { currentSaveInput } from "@/features/engine";
+import { dayNumber } from "@/features/timeline/date";
 import type { AnalysisSave } from "@/features/eu4/analysis/campaignSaves";
 import type { Eu4Campaign } from "./useEu4Campaign";
 import { selectSave, useCampaignView } from "./view";
@@ -17,15 +18,23 @@ import { selectSave, useCampaignView } from "./view";
  */
 export function useOpenSlot(campaign: Eu4Campaign, selectedSave: AnalysisSave | undefined) {
   const { nav, playthroughId } = campaign;
-  // The selection follows a step to another save, as the open marker does.
-  const openKey = campaign.saves.find((x) => x.save.isOpen)?.save.key ?? null;
+  // The selection follows a step to another save, as the open marker does, and a
+  // watched write dated before the last, as when the player loaded an older save.
+  const open = campaign.saves.find((x) => x.save.isOpen);
+  const openKey = open?.save.key ?? null;
+  const openDay = open ? dayNumber(open.date) : null;
   useEffect(() => {
-    if (!playthroughId || !openKey) return;
+    if (!playthroughId || !openKey || openDay === null) return;
     const { lastOpen } = useCampaignView.getState();
-    if (lastOpen?.campaignId === playthroughId && lastOpen.saveKey !== openKey)
+    if (
+      lastOpen?.campaignId === playthroughId &&
+      (lastOpen.saveKey !== openKey || openDay < lastOpen.day)
+    )
       selectSave(playthroughId, openKey);
-    useCampaignView.setState({ lastOpen: { campaignId: playthroughId, saveKey: openKey } });
-  }, [playthroughId, openKey]);
+    useCampaignView.setState({
+      lastOpen: { campaignId: playthroughId, saveKey: openKey, day: openDay },
+    });
+  }, [playthroughId, openKey, openDay]);
   const [opening, setOpening] = useState(false);
   // The file name of a save that changed after analysis read it.
   const [changedName, setChanged] = useState<string | null>(null);
