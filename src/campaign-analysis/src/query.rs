@@ -87,7 +87,8 @@ pub struct QueryRequest<Q> {
     /// All snapshots of the campaign when not given.
     #[serde(default)]
     pub selection: Selection,
-    pub query: Q,
+    /// Every query reads the same snapshots, so the answers align.
+    pub queries: Vec<Q>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -96,7 +97,7 @@ pub struct QueryRequest<Q> {
 pub struct QueryReply<A> {
     /// The generation of the session that answered.
     pub generation: u32,
-    /// The snapshots that the query read, in date order. The values of an
+    /// The snapshots that the queries read, in date order. The values of an
     /// answer are aligned to them, and a gap has no value.
     pub snapshot_ids: Vec<String>,
     pub outcome: QueryOutcome<A>,
@@ -106,9 +107,8 @@ pub struct QueryReply<A> {
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(tag = "status", rename_all = "camelCase")]
 pub enum QueryOutcome<A> {
-    Ok {
-        answer: A,
-    },
+    /// One answer for each query, in the order of the queries.
+    Ok { answers: Vec<A> },
     /// The request is from another session generation.
     Stale,
 }

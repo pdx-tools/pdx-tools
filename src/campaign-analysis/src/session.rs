@@ -84,7 +84,11 @@ impl<G: Game> Session<G> {
             generation: self.generation,
             snapshot_ids: view.ids(),
             outcome: QueryOutcome::Ok {
-                answer: request.query.answer(&view),
+                answers: request
+                    .queries
+                    .into_iter()
+                    .map(|query| query.answer(&view))
+                    .collect(),
             },
         }
     }

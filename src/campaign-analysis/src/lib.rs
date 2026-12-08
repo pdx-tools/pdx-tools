@@ -444,18 +444,18 @@ mod tests {
         session
     }
 
-    fn request(query: TestQuery, selection: Selection) -> QueryRequest<TestQuery> {
+    fn request(queries: Vec<TestQuery>, selection: Selection) -> QueryRequest<TestQuery> {
         QueryRequest {
             generation: 0,
             campaign_id: String::from("campaign"),
             selection,
-            query,
+            queries,
         }
     }
 
-    fn answer(session: &Session<TestGame>, request: QueryRequest<TestQuery>) -> TestAnswer {
+    fn answers(session: &Session<TestGame>, request: QueryRequest<TestQuery>) -> Vec<TestAnswer> {
         match session.query(request).outcome {
-            QueryOutcome::Ok { answer } => answer,
+            QueryOutcome::Ok { answers } => answers,
             QueryOutcome::Stale => panic!("stale"),
         }
     }
@@ -463,12 +463,15 @@ mod tests {
     #[test]
     fn answers_each_query_with_its_own_answer_kind_and_gaps() {
         let session = session();
-        let sum =
-            |ids: Vec<u32>| match answer(&session, request(TestQuery::Sum { ids }, Selection::All))
-            {
-                TestAnswer::Sum(values) => values,
-                other => panic!("{other:?}"),
-            };
+        let sum = |ids: Vec<u32>| match answers(
+            &session,
+            request(vec![TestQuery::Sum { ids }], Selection::All),
+        )
+        .as_slice()
+        {
+            [TestAnswer::Sum(values)] => values.clone(),
+            other => panic!("{other:?}"),
+        };
         // In date order: a, b, c.
         assert_eq!(sum(vec![42, 43]), [Some(850.0), None, Some(850.0)]);
         assert_eq!(sum(vec![]), [None, None, None]);
@@ -502,17 +505,21 @@ mod tests {
                 snapshot_id("test", "missing"),
             ],
         };
-        let reply = session.query(request(TestQuery::Count, some));
+        // Each query of a batch reads the same snapshots, and its answer
+        // has its place.
+        let batch = vec![TestQuery::Count, TestQuery::Sum { ids: vec![42] }];
+        let reply = session.query(request(batch.clone(), some));
         assert_eq!(reply.snapshot_ids, ["test:a", "test:c"]);
-        assert!(matches!(
-            reply.outcome,
-            QueryOutcome::Ok {
-                answer: TestAnswer::Count(2)
-            }
-        ));
+        let QueryOutcome::Ok { answers } = reply.outcome else {
+            panic!("stale");
+        };
+        let [TestAnswer::Count(2), TestAnswer::Sum(sum)] = answers.as_slice() else {
+            panic!("{answers:?}");
+        };
+        assert_eq!(sum, &[Some(420.0), Some(420.0)]);
         let other = QueryRequest {
             campaign_id: String::from("other"),
-            ..request(TestQuery::Count, Selection::All)
+            ..request(batch, Selection::All)
         };
         assert!(session.query(other).snapshot_ids.is_empty());
     }
@@ -528,7 +535,7 @@ mod tests {
         );
         assert!(matches!(
             session
-                .query(request(TestQuery::Count, Selection::All))
+                .query(request(vec![TestQuery::Count], Selection::All))
                 .outcome,
             QueryOutcome::Stale
         ));
