@@ -61,17 +61,14 @@ impl<'de> serde::Deserialize<'de> for GameDate {
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
 )]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 pub struct TagSwitch {
     pub from: CountryTag,
     pub to: CountryTag,
-    #[cfg_attr(feature = "tsify", tsify(type = "string"))]
     pub date: GameDate,
     /// The first tag of the country that switched. With the date of its
     /// first switch, this names the country across the saves of a campaign.
     pub country: CountryTag,
     /// The date of that country's first switch.
-    #[cfg_attr(feature = "tsify", tsify(type = "string"))]
     pub country_since: GameDate,
     /// The place of the switch in that country's history, which orders its
     /// switches on one day.
