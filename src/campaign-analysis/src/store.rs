@@ -40,7 +40,7 @@ impl<G: Game> Snapshot<G> {
 
     /// Encode a narrower payload for a consumer that only needs part of it.
     pub fn encode_with(&self, payload: impl FnOnce(&G::Payload, &mut Encoder)) -> Vec<u8> {
-        encode(&self.descriptor, &self.detail, |out| {
+        encode(&self.descriptor, &self.detail, G::PAYLOAD_VERSION, |out| {
             payload(&self.payload, out)
         })
     }
@@ -72,6 +72,8 @@ pub enum AnalysisError {
 pub enum AnalysisErrorName {
     AnalysisStaleGeneration,
     AnalysisMemoryLimit,
+    /// A snapshot of a format or payload version that this build does not read.
+    AnalysisSnapshotVersion,
     Error,
 }
 
@@ -80,6 +82,7 @@ impl AnalysisErrorName {
         match self {
             AnalysisErrorName::AnalysisStaleGeneration => "AnalysisStaleGeneration",
             AnalysisErrorName::AnalysisMemoryLimit => "AnalysisMemoryLimit",
+            AnalysisErrorName::AnalysisSnapshotVersion => "AnalysisSnapshotVersion",
             AnalysisErrorName::Error => "Error",
         }
     }
@@ -90,6 +93,9 @@ impl AnalysisError {
         match self {
             AnalysisError::Stale => AnalysisErrorName::AnalysisStaleGeneration,
             AnalysisError::MemoryFull => AnalysisErrorName::AnalysisMemoryLimit,
+            AnalysisError::Decode(DecodeError::Version { .. }) => {
+                AnalysisErrorName::AnalysisSnapshotVersion
+            }
             _ => AnalysisErrorName::Error,
         }
     }

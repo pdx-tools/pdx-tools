@@ -61,6 +61,11 @@ pub trait Game: Sized + 'static {
     /// True when saves of one date can be kept together, such as states of
     /// two branches of the campaign after the game went back.
     const BRANCHES: bool = false;
+    /// The version of the game's part of the binary form: the descriptor
+    /// fields of [`Game::Detail`] and the columns of [`Game::Payload`].
+    /// Raise it when either changes. A snapshot of another version is
+    /// refused as `AnalysisSnapshotVersion`.
+    const PAYLOAD_VERSION: u8 = 1;
     /// The descriptor fields of this game: a struct with named fields, as
     /// JavaScript reads them next to the common fields. A game without
     /// fields uses an empty struct.
@@ -584,5 +589,21 @@ mod tests {
         store.append(next, 0).unwrap_err();
         assert_eq!(store.memory(), before);
         assert_eq!(VALIDATIONS.with(std::cell::Cell::get), count);
+    }
+
+    #[test]
+    fn a_snapshot_of_an_unknown_version_is_refused_by_name() {
+        let mut bytes = observation(descriptor("v", 15000101, "map"), &[42]).encode();
+        Observation::<TestGame>::decode(&bytes).unwrap();
+        bytes[5] = 9;
+        let error = Observation::<TestGame>::decode(&bytes).unwrap_err();
+        assert!(matches!(
+            error,
+            AnalysisError::Decode(DecodeError::Version {
+                format: 1,
+                version: 9
+            })
+        ));
+        assert_eq!(error.name().as_str(), "AnalysisSnapshotVersion");
     }
 }
