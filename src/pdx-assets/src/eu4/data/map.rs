@@ -417,17 +417,6 @@ pub fn calculate_province_terrains(
     Ok(result)
 }
 
-/// Return the weighted terrain pixel counts of each province.
-pub fn calculate_province_terrain_counts(
-    provinces: &ProvinceRaster,
-    terrain_txt: &[u8],
-    terrain_bmp: &[u8],
-    trees_bmp: Option<&[u8]>,
-) -> anyhow::Result<HashMap<u16, HashMap<schemas::eu4::Terrain, usize>>> {
-    let terrain = parse_terrain_txt(terrain_txt);
-    terrain_counts(&terrain, provinces, terrain_bmp, trees_bmp)
-}
-
 fn terrain_counts(
     terrain: &Terrain,
     provinces: &ProvinceRaster,
@@ -600,39 +589,6 @@ fn apply_tree_overrides_to_pixels(
     }
 
     Ok(())
-}
-
-pub fn parse_terrain_bmp(
-    terrainbmp: &[u8],
-    province_area: &[u16],
-    is_river: &[bool],
-    tree_override: &[u8],
-) -> HashMap<u16, Vec<u8>> {
-    let bmp = Bmp::parse(terrainbmp).unwrap();
-    let mut prov_id_terrain_ind: HashMap<u16, Vec<u8>> = HashMap::new();
-
-    for (i, &index) in bmp.data().flatten().enumerate() {
-        if is_river[i] {
-            continue;
-        }
-
-        let prov_id = province_area[i];
-        let indices = prov_id_terrain_ind.entry(prov_id).or_default();
-        if tree_override[i] != 0 {
-            indices.push(tree_override[i]);
-        } else {
-            // ocean and inland ocean
-            indices.push(index);
-        }
-    }
-
-    prov_id_terrain_ind
-}
-
-pub fn province_areas(provincebmp: &[u8]) -> Vec<Rgb> {
-    let bmp = Bmp::parse(provincebmp).unwrap();
-    let Pixels::Rgb(pixels) = bmp.pixels();
-    pixels.collect()
 }
 
 #[derive(Debug, Clone, PartialEq)]
