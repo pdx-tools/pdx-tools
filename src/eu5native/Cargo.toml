@@ -9,7 +9,6 @@ workspace = true
 [dependencies]
 anyhow = { workspace = true }
 bumpalo = { workspace = true }
-bytemuck = { workspace = true, features = ["derive"] }
 clap = { workspace = true, features = ["derive"] }
 eu5app = { workspace = true, features = ["game-install"] }
 eu5save = { workspace = true }
@@ -19,5 +18,4 @@ pdx-map = { workspace = true, features = ["render", "tracing", "interaction", "d
 tokio = { workspace = true, features = ["rt", "rt-multi-thread"] }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true, features = ["env-filter", "fmt"] }
-wgpu = { workspace = true }
 winit = { workspace = true }

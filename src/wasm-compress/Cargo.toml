@@ -14,7 +14,6 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 flate2 = { default-features = false, features = ["zlib-rs"], workspace = true }
-jomini = { workspace = true, features = ["zstd_c"] }
 js-sys = { workspace = true }
 pdx-save-codec = { workspace = true }
 pdx-zstd = { workspace = true }

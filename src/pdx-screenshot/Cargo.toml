@@ -25,9 +25,7 @@ eu4 = [
 eu5 = [
     "dep:bumpalo",
     "dep:eu5app",
-    "dep:eu5save",
     "dep:image",
-    "dep:jomini",
     "dep:pdx-map",
     "dep:pdx-zstd",
     "dep:pdx-tokens",
@@ -43,9 +41,7 @@ eu4game = { workspace = true, optional = true, default-features = false, feature
 eu4game-data = { workspace = true, optional = true, default-features = false, features = ["embedded", "embedded-screenshot"] }
 eu4save = { workspace = true, optional = true, default-features = false }
 eu5app = { workspace = true, optional = true }
-eu5save = { workspace = true, optional = true, default-features = false }
 image = { workspace = true, optional = true, default-features = false }
-jomini = { workspace = true, optional = true }
 pdx-map = { workspace = true, optional = true }
 pdx-tokens = { workspace = true, optional = true, features = ["inline"] }
 pdx-zstd = { workspace = true, optional = true }
