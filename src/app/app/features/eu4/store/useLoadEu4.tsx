@@ -140,7 +140,6 @@ async function loadEu4Save(
 
   const worker = getEu4Worker();
 
-  // startSessionRecording();
   const mapWorker = getMapWorker();
   const shadersTask = hasTransferredOffscreen(mapCanvas)
     ? check(initTokenTask, "empty init token task")

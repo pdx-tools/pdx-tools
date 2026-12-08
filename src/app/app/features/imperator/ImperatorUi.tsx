@@ -5,7 +5,6 @@ import { MeltButton } from "@/components/MeltButton";
 import type { ImperatorMetadata } from "./worker/types";
 import { emitEvent } from "@/lib/events";
 import { Alert } from "@/components/Alert";
-import { getErrorMessage } from "@/lib/getErrorMessage";
 import { pdxAbortController } from "@/lib/abortController";
 import { captureException } from "@/lib/captureException";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
@@ -139,11 +138,7 @@ export const ImperatorUi = (props: ImperatorSaveFile) => {
 
   return (
     <>
-      {error && (
-        <Alert variant="error" className="px-4 py-2">
-          <Alert.Description>{getErrorMessage(error)}</Alert.Description>
-        </Alert>
-      )}
+      <Alert.Error className="px-4 py-2" msg={error} />
       {data && <ImperatorPage {...props} meta={data} />}
     </>
   );

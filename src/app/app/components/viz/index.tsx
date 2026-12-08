@@ -25,7 +25,6 @@ export {
   VisualizationProvider,
   useVisualizationDispatch,
   useVisualization,
-  useIsLoading,
 } from "./visualization-context";
 
 export * from "./LegendColor";

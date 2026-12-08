@@ -338,12 +338,6 @@ impl LocationArrays {
         &self.data.data[..self.len() * 3]
     }
 
-    /// Get the state flags as raw values for direct synchronization.
-    pub fn flag_data(&self) -> &[u32] {
-        let len = self.len();
-        &self.data.data[len * 3..len * 4]
-    }
-
     /// Get mutable contiguous primary, owner, and secondary color arrays.
     pub fn color_data_mut(&mut self) -> &mut [u32] {
         let len = self.len() * 3;

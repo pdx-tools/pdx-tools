@@ -6,6 +6,7 @@ import { Tooltip } from "@/components/Tooltip";
 import { GameButton } from "@/components/game/Button";
 import { useTriggeredAction } from "@/hooks/useTriggeredAction";
 import { downloadData } from "@/lib/downloadData";
+import { formatIsoDate } from "@/features/timeline/date";
 import { toast } from "@/lib/toast";
 import {
   useEu5Engine,
@@ -75,8 +76,7 @@ function ScreenshotButton() {
   const { isLoading, run } = useTriggeredAction({
     action: async (fullResolution: boolean) => {
       const blob = await engine.trigger.generateScreenshot(fullResolution);
-      const dateStr = `${mapDate.year}-${String(mapDate.month).padStart(2, "0")}-${String(mapDate.day).padStart(2, "0")}`;
-      downloadData(blob, `${playthroughName}-${dateStr}-${mapMode}.png`);
+      downloadData(blob, `${playthroughName}-${formatIsoDate(mapDate)}-${mapMode}.png`);
       toast.success("Screenshot downloaded", { duration: 2000 });
     },
     errorTitle: "Screenshot error",

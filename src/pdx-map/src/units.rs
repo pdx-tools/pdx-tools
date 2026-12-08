@@ -106,13 +106,6 @@ impl<Unit, T> Size<Unit, T> {
     {
         Length::new(self.width)
     }
-
-    pub fn height_length(&self) -> Length<Unit, T>
-    where
-        T: Copy,
-    {
-        Length::new(self.height)
-    }
 }
 
 impl<Unit, T: Display> Display for Size<Unit, T> {

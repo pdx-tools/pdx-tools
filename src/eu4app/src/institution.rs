@@ -396,8 +396,6 @@ impl Eu4Workspace<'_> {
                 .map(|_| -0.1)
                 .unwrap_or_default();
 
-            // let climate_dev =
-
             let capital_modifier = if country.capital == *id {
                 -(((country.raw_development / 100.0) * 0.05).min(0.5)) as f64
             } else {

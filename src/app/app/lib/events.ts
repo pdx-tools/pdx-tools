@@ -45,27 +45,6 @@ export type Event =
       saveLoaded: boolean;
     };
 
-let isRecording = false;
-export function startSessionRecording() {
-  if (!isRecording) {
-    withPostHog((posthog) => posthog.startSessionRecording());
-  }
-  isRecording = true;
-}
-
-export function resetLogging() {
-  withPostHog((posthog) => posthog.reset());
-  identity = "";
-}
-
-let identity = "";
-export function identify(userId: string) {
-  if (userId !== identity) {
-    identity = userId;
-    withPostHog((posthog) => posthog.identify(userId));
-  }
-}
-
 export function emitEvent({ kind, ...props }: Event) {
   log("Event", { kind, ...props });
 

@@ -51,7 +51,6 @@ where
 }
 
 mod analysis;
-mod log;
 mod models;
 mod tokens;
 

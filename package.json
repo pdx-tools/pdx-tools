@@ -18,13 +18,5 @@
     "oxlint": "1.96.0",
     "typescript": "catalog:"
   },
-  "prettier": {
-    "plugins": [
-      "prettier-plugin-tailwindcss"
-    ],
-    "tailwindFunctions": [
-      "cx"
-    ]
-  },
   "packageManager": "pnpm@12.4.1+sha512.LoHjmdc/6DkNqyXgaqeIq3pZCCSNL1o3D4K0gRR6ano2e/gEj5pv22Rg8hpm8FQt7bi5TKLIcjWWdBkgsWVtTA=="
 }

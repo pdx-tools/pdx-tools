@@ -47,17 +47,6 @@ impl GpuColor {
         (self.0 & 0xFF) as u8
     }
 
-    // FNV-1a hash function to match GPU shader
-    pub fn fnv(&self) -> u32 {
-        let mut hash = 2166136261u32; // FNV offset basis
-        let bytes = self.0.to_le_bytes();
-        for byte in bytes {
-            hash ^= byte as u32;
-            hash = hash.wrapping_mul(16777619); // FNV prime
-        }
-        hash
-    }
-
     /// Multiply each RGB channel by `factor` (0.0 = black, 1.0 = unchanged).
     pub fn dim(self, factor: f32) -> Self {
         let (r, g, b) = self.rgb();

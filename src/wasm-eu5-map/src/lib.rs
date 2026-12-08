@@ -19,7 +19,7 @@ use web_sys::OffscreenCanvas;
 use wasm_pdx_map::create_screenshot_renderer;
 pub use wasm_pdx_map::{
     CanvasDisplay, PdxScreenshotRenderer as WasmScreenshotRenderer, PdxWorldScreenshot,
-    WasmGpuColor, WasmGpuLocationIdx, WasmQueuedWorkFuture, WasmViewportInsets, get_surface_target,
+    WasmQueuedWorkFuture, WasmViewportInsets, get_surface_target,
 };
 
 #[wasm_bindgen]
@@ -324,12 +324,6 @@ impl Eu5WasmMapRenderer {
         self.apply_viewport();
     }
 
-    /// Check if currently dragging
-    #[wasm_bindgen]
-    pub fn is_dragging(&self) -> bool {
-        self.input.is_dragging()
-    }
-
     /// Resize the canvas and reconfigure the surface.
     ///
     /// Width and height are physical pixels.
@@ -422,14 +416,6 @@ impl Eu5WasmMapRenderer {
             .map_err(|e| JsError::new(&format!("Failed to render: {e}")))
     }
 
-    /// Center the viewport at a world point
-    #[wasm_bindgen]
-    pub fn center_at_world(&mut self, x: f32, y: f32) {
-        let world = WorldPoint::new(x, y);
-        self.input.center_on(world);
-        self.apply_viewport();
-    }
-
     /// Restore a view in the world units returned by `viewport_world_rect`.
     #[wasm_bindgen]
     pub fn fit_world_rect(&mut self, x: u32, y: u32, width: u32, height: u32) {
@@ -451,17 +437,6 @@ impl Eu5WasmMapRenderer {
         }
         self.apply_viewport();
         Ok(())
-    }
-
-    /// Center the viewport at a location by its color ID (R16 texture index).
-    /// A location that is not on the map leaves the view as it is.
-    #[wasm_bindgen]
-    pub fn center_at_color_id(&mut self, color_id: u16) {
-        let Some(point) = self.location_point(color_id) else {
-            return;
-        };
-        self.input.center_on(point);
-        self.apply_viewport();
     }
 
     /// Show the location with `color_id` (R16 texture index) in the region that

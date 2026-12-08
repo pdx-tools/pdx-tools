@@ -11,18 +11,12 @@ workspace = true
 anyhow = { workspace = true }
 applib = { workspace = true }
 axum = { workspace = true, features = ["http2"] }
-bytemuck = { workspace = true, features = ["derive"] }
 eu5app = { workspace = true }
-jomini = { workspace = true }
 opentelemetry = { workspace = true }
 opentelemetry-otlp = { workspace = true }
 opentelemetry_sdk = { workspace = true }
-pdx-map = { workspace = true, features = ["render", "date-layer", "tracing"] }
 pdx-screenshot = { workspace = true, features = ["eu4", "eu5"] }
-pdx-zstd = { workspace = true }
 pdx-tokens = { workspace = true, features = ["inline"] }
-serde = { workspace = true, features = ["derive"] }
-thiserror = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "signal", "sync"] }
 tower-http = { workspace = true, features = ["trace"] }
 tracing = { workspace = true }

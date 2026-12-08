@@ -5,7 +5,6 @@ import { MeltButton } from "@/components/MeltButton";
 import type { Ck3Metadata } from "./worker/types";
 import { emitEvent } from "@/lib/events";
 import { Alert } from "@/components/Alert";
-import { getErrorMessage } from "@/lib/getErrorMessage";
 import { pdxAbortController } from "@/lib/abortController";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { captureException } from "@/lib/captureException";
@@ -137,11 +136,7 @@ export const Ck3Ui = (props: Ck3SaveFile) => {
 
   return (
     <>
-      {error && (
-        <Alert variant="error" className="px-4 py-2">
-          <Alert.Description>{getErrorMessage(error)}</Alert.Description>
-        </Alert>
-      )}
+      <Alert.Error className="px-4 py-2" msg={error} />
       {data && <Ck3Page {...props} meta={data} />}
     </>
   );

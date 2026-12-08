@@ -21,10 +21,6 @@ export function getDbOrm(connection: string) {
   return dbConnect(connection);
 }
 
-export function getDb(connection: string) {
-  return getDbOrm(connection).orm;
-}
-
 export async function oneshotDb<R>(connection: string, fn: (db: DbConnection) => Promise<R>) {
   const { orm, sql } = getDbOrm(connection);
   try {
