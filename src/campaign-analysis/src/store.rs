@@ -72,6 +72,8 @@ pub enum AnalysisErrorName {
     AnalysisMemoryLimit,
     /// A snapshot of a format or payload version that this build does not read.
     AnalysisSnapshotVersion,
+    /// Another snapshot holds the date.
+    AnalysisDateConflict,
     Error,
 }
 
@@ -81,6 +83,7 @@ impl AnalysisErrorName {
             AnalysisErrorName::AnalysisStaleGeneration => "AnalysisStaleGeneration",
             AnalysisErrorName::AnalysisMemoryLimit => "AnalysisMemoryLimit",
             AnalysisErrorName::AnalysisSnapshotVersion => "AnalysisSnapshotVersion",
+            AnalysisErrorName::AnalysisDateConflict => "AnalysisDateConflict",
             AnalysisErrorName::Error => "Error",
         }
     }
@@ -94,6 +97,7 @@ impl AnalysisError {
             AnalysisError::Decode(DecodeError::Version { .. }) => {
                 AnalysisErrorName::AnalysisSnapshotVersion
             }
+            AnalysisError::DateConflict { .. } => AnalysisErrorName::AnalysisDateConflict,
             _ => AnalysisErrorName::Error,
         }
     }
@@ -120,11 +124,9 @@ impl fmt::Display for AnalysisError {
             AnalysisError::Table(error) => error.fmt(f),
             AnalysisError::InvalidDescriptor => write!(f, "Invalid snapshot descriptor"),
             AnalysisError::OtherCampaign => write!(f, "This analysis keeps another campaign"),
-            AnalysisError::DateConflict { date } => write!(
-                f,
-                "A different save already occupies {}. Separate alternate campaign branches before importing.",
-                date.iso_8601()
-            ),
+            AnalysisError::DateConflict { date } => {
+                write!(f, "A different save already occupies {}.", date.iso_8601())
+            }
             AnalysisError::Payload(message) => write!(f, "Invalid payload: {message}"),
             AnalysisError::IncompatibleLayout => write!(f, "Incompatible analytical map layout"),
             AnalysisError::MemoryFull => write!(
