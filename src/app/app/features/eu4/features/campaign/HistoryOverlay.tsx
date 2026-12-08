@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, useLayoutEffect, useRef, useState } from "react";
 import { cx } from "class-variance-authority";
 import type { SaveAnalysisStatus } from "@/features/campaign/saveAnalysisPresentation";
 import { Flag } from "@/features/eu4/components/avatars";
@@ -333,6 +333,14 @@ export type HoverProps = {
  */
 export const Hover = memo(function Hover(p: HoverProps) {
   const { map, days, palette } = p;
+  // The widest line's flag and figure, measured once drawn, so the lines turn left rather than
+  // pass the plot's edge.
+  const labels = useRef<HTMLDivElement>(null);
+  const [labelWidth, setLabelWidth] = useState(0);
+  useLayoutEffect(() => {
+    const widths = [...(labels.current?.children ?? [])].map((x) => (x as HTMLElement).offsetWidth);
+    setLabelWidth(Math.max(0, ...widths));
+  }, [p]);
   const h = p.column;
   if (h === null || h === p.selected || h >= days.length) return null;
   const hx = map.x(days[h]);
@@ -376,7 +384,8 @@ export const Hover = memo(function Hover(p: HoverProps) {
     const sign = now >= before ? "+" : "";
     return { key: line.key, text: `${sign}${p.format(now - before)} since the previous save` };
   })();
-  const left = hx + (grown ? 240 : 84) > plotR || (hx < fx && hx + 84 > fx);
+  const reach = hx + 9 + labelWidth;
+  const left = reach > plotR || (hx < fx && reach > fx);
   const near = Math.abs(hx - fx) < 70;
   const halo = `0 0 2px ${palette.ground}, 0 0 2px ${palette.ground}, 0 0 3px ${palette.ground}, 0 0 3px ${palette.ground}`;
   return (
@@ -431,36 +440,38 @@ export const Hover = memo(function Hover(p: HoverProps) {
           {p.format(shown[0].value)}
         </div>
       )}
-      {!p.world &&
-        shown.map(({ line }, i) => {
-          const emphasized = line.key === p.pointed;
-          const bold = emphasized || line.key === p.subject;
-          return (
-            <div
-              key={line.key}
-              aria-hidden
-              className={`pointer-events-none absolute flex items-center gap-1 text-xs whitespace-nowrap text-gray-950 tabular-nums dark:text-white ${bold ? "font-bold" : "font-medium"} ${left ? "flex-row-reverse" : ""}`}
-              style={{
-                top: tags[i],
-                height: 15,
-                left: left ? undefined : hx + 9,
-                right: left ? `calc(100% - ${hx - 9}px)` : undefined,
-                textShadow: halo,
-              }}
-            >
-              <Flag tag={line.tags[h] ?? ""} name={line.names[h] ?? ""}>
-                <Flag.Image size="micro" />
-              </Flag>
-              <span>
-                {texts[i]}
-                {emphasized ? ` ${line.names[h] ?? ""}` : ""}
-                {grown?.key === line.key && (
-                  <span className="font-normal">{` · ${grown.text}`}</span>
-                )}
-              </span>
-            </div>
-          );
-        })}
+      <div ref={labels} className="contents">
+        {!p.world &&
+          shown.map(({ line }, i) => {
+            const emphasized = line.key === p.pointed;
+            const bold = emphasized || line.key === p.subject;
+            return (
+              <div
+                key={line.key}
+                aria-hidden
+                className={`pointer-events-none absolute flex items-center gap-1 text-xs whitespace-nowrap text-gray-950 tabular-nums dark:text-white ${bold ? "font-bold" : "font-medium"} ${left ? "flex-row-reverse" : ""}`}
+                style={{
+                  top: tags[i],
+                  height: 15,
+                  left: left ? undefined : hx + 9,
+                  right: left ? `calc(100% - ${hx - 9}px)` : undefined,
+                  textShadow: halo,
+                }}
+              >
+                <Flag tag={line.tags[h] ?? ""} name={line.names[h] ?? ""}>
+                  <Flag.Image size="micro" />
+                </Flag>
+                <span>
+                  {texts[i]}
+                  {emphasized ? ` ${line.names[h] ?? ""}` : ""}
+                  {grown?.key === line.key && (
+                    <span className="font-normal">{` · ${grown.text}`}</span>
+                  )}
+                </span>
+              </div>
+            );
+          })}
+      </div>
     </>
   );
 });
