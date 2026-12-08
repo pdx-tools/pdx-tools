@@ -6,6 +6,7 @@ mod country;
 mod modifiers;
 mod regency;
 mod regressions;
+mod tag_filter;
 mod timeline;
 mod war;
 mod workspace;

@@ -36,13 +36,6 @@ impl Eu4Workspace<'_> {
         }
 
         impl CountryHealthDatum {
-            fn force_strength(&self) -> f32 {
-                self.armed_forces.infantry_units.strength
-                    + self.armed_forces.cavalry_units.strength
-                    + self.armed_forces.artillery_units.strength
-                    + self.armed_forces.mercenary_units.strength
-            }
-
             fn ships(&self) -> usize {
                 self.armed_forces.heavy_ship_units
                     + self.armed_forces.light_ship_units
@@ -138,7 +131,7 @@ impl Eu4Workspace<'_> {
 
         let max_force_strength = countries
             .iter()
-            .map(|x| x.force_strength())
+            .map(|x| x.armed_forces.army_size)
             .fold(0., f32::max);
 
         let max_max_manpower = countries
@@ -198,7 +191,7 @@ impl Eu4Workspace<'_> {
                 let tech_total = f32::from(country.technology.adm_tech)
                     + f32::from(country.technology.dip_tech)
                     + f32::from(country.technology.mil_tech);
-                let standard_regiments = country.force_strength();
+                let standard_regiments = country.armed_forces.army_size;
                 let ships = country.ships() as f32;
                 CountryHealth {
                     tag: country.tag,
