@@ -17,6 +17,11 @@ export default defineConfig(() => ({
   build: {
     sourcemap: "hidden",
   },
+  // The default, iife, inlines a worker's dynamic imports, so the map workers
+  // would load the timelapse encoder before the map shows.
+  worker: {
+    format: "es",
+  },
   plugins: [cloudflare({ viteEnvironment: { name: "ssr" } }), tailwindcss(), reactRouter()].concat(
     process.env.PDX_RELEASE
       ? [
