@@ -5,6 +5,7 @@ import { analysisAdmission } from "./admission";
 import type { AnalysisAdmission, ImportLease } from "./admission";
 import { MEMORY_LIMIT_ERROR, staleGenerationError } from "./session";
 import type { PersistReply, PersistRequest, RestoreReply } from "./campaignStore";
+import type { CampaignStoreApi } from "./campaignStoreWorker";
 import type {
   AnalysisStore,
   Answers,
@@ -23,18 +24,12 @@ import type {
 } from "./session";
 
 /** The methods of a worker that keeps points between visits, as `campaignStoreApi` gives them. */
-type CampaignStoreServer<D> = {
+type CampaignStoreServer<D> = Omit<CampaignStoreApi, "restore"> & {
   restore: (
     generation: number,
     campaignId: string,
     limitBytes: number,
   ) => Promise<RestoreReply<D> & { memory: ResidentMemory }>;
-  persist: (
-    campaignId: string,
-    request: PersistRequest,
-    limitBytes: number,
-  ) => Promise<PersistReply>;
-  forget: (campaignId: string) => Promise<void>;
 };
 
 /** The frame methods that an analysis worker gives to game workers. */
@@ -120,7 +115,10 @@ export type StoringAnalysisWorkerClient<S extends AnalysisStore> = AnalysisWorke
     campaignId: string,
     lease: ImportLease,
   ) => Promise<{ generation: number; reply: RestoreReply<DescriptorOf<S>> }>;
-  /** Keep these points in this browser, within the resident limit. */
+  /**
+   * Keep these points in this browser. A release lets the writes in flight
+   * finish before the worker stops.
+   */
   persist: (campaignId: string, request: PersistRequest) => Promise<PersistReply>;
   /** Remove what this browser keeps of the campaign. */
   forget: (campaignId: string) => Promise<void>;
@@ -139,20 +137,6 @@ const FAILURE_MESSAGE =
 
 /** The sessions of this tab. A claim releases the others. */
 const sessions = new Set<{ release: () => void }>();
-
-/** Start one analysis worker when it is first used, and start a new one after a failure. */
-export function createAnalysisWorker<S extends AnalysisStore>(
-  options: AnalysisWorkerOptions,
-): AnalysisWorkerClient<S> {
-  const {
-    connectFrames: _,
-    restore: _r,
-    persist: _p,
-    forget: _f,
-    ...client
-  } = createSession<S>(options);
-  return client;
-}
 
 /** An analysis worker that also keeps the campaign's points in this browser. */
 export function createStoringAnalysisWorker<S extends AnalysisStore>(
@@ -188,6 +172,8 @@ function createSession<S extends AnalysisStore>({
     ready: Promise<void>;
     /** The frame connections to this worker, by ID, with their disconnect. */
     frames: Map<string, () => void>;
+    /** The persists in flight, which a release lets finish. */
+    writes: Set<Promise<unknown>>;
     /** Stop the worker, as failed when an error is given. Later calls do nothing. */
     stop: (failure?: Error) => void;
   };
@@ -243,20 +229,30 @@ function createSession<S extends AnalysisStore>({
       },
     });
     let opened = false;
-    const stopped = (lost?: Error) => {
-      if (current !== self) return;
-      current = undefined;
-      failure = lost ?? new DOMException("Campaign analysis was released", "AbortError");
+    let ended = false;
+    const end = (error: Error) => {
+      if (ended) return;
+      ended = true;
+      failure = error;
       for (const reject of pending) reject(failure);
       pending.clear();
-      for (const disconnect of self.frames.values()) disconnect();
       worker.removeEventListener("error", onError);
       worker.removeEventListener("messageerror", failed);
       worker.terminate();
       untrack();
-      advance(failure);
-      admission().setResident(session, 0);
-      if (lost) onFailure(lost, claimed);
+    };
+    const stopped = (lost?: Error) => {
+      if (current === self) {
+        current = undefined;
+        for (const disconnect of self.frames.values()) disconnect();
+        advance(lost ?? new DOMException("Campaign analysis was released", "AbortError"));
+        admission().setResident(session, 0);
+        if (lost) onFailure(lost, claimed);
+      }
+      // A release, such as a switch to another campaign, lets the last writes finish.
+      const released = new DOMException("Campaign analysis was released", "AbortError");
+      if (lost || !self.writes.size) end(lost ?? released);
+      else void Promise.allSettled(self.writes).then(() => end(released));
     };
     const failed = () => stopped(new Error(FAILURE_MESSAGE));
     // An uncaught exception before the open reply can mean that the worker
@@ -278,7 +274,7 @@ function createSession<S extends AnalysisStore>({
       },
     );
     ready.catch(() => {});
-    const self: Instance = { client, ready, frames: new Map(), stop: stopped };
+    const self: Instance = { client, ready, frames: new Map(), writes: new Set(), stop: stopped };
     current = self;
     return self;
   };
@@ -376,8 +372,13 @@ function createSession<S extends AnalysisStore>({
     admission().setResident(session, memory.bufferBytes);
     return { generation: requested, reply };
   };
-  const persist: StoringAnalysisWorkerClient<S>["persist"] = (campaignId, request) =>
-    instance().client.persist(campaignId, request, admission().limits.residentBytes);
+  const persist: StoringAnalysisWorkerClient<S>["persist"] = (campaignId, request) => {
+    const { client, writes } = instance();
+    const write = client.persist(campaignId, request);
+    writes.add(write);
+    void write.catch(() => {}).finally(() => writes.delete(write));
+    return write;
+  };
   const forget: StoringAnalysisWorkerClient<S>["forget"] = (campaignId) =>
     instance().client.forget(campaignId);
 

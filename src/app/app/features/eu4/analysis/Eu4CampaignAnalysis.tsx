@@ -1,10 +1,9 @@
 import { useCallback, useMemo } from "react";
-import type { LocalSaveEntry } from "@/features/campaign/localSaves";
 import { useCampaignNavigation } from "@/features/campaign/CampaignProvider";
 import { useCampaignAutoAnalysis } from "@/features/campaign/analysis/autoAnalysis";
 import { useEu4Meta } from "../store";
 import { eu4Analysis } from "./analysisClient";
-import { importEu4Saves } from "./analyzeSaves";
+import { analyzeEu4Campaign } from "./analyzeCampaign";
 import { pendingEntries } from "./campaignSaves";
 import { useEu4Watch } from "../campaignWatch";
 import { useEu4History } from "./store";
@@ -25,18 +24,13 @@ export function Eu4CampaignAnalysis() {
     () => pendingEntries(saves, useEu4History.getState()).filter((entry) => entry.id !== watched),
     [saves, watched],
   );
-  const analyze = useCallback(
-    (entries: LocalSaveEntry[], playthroughId: string) =>
-      importEu4Saves(saves, playthroughId, entries),
-    [saves],
-  );
   useCampaignAutoAnalysis({
     history: useEu4History,
     claim: eu4Analysis.claim,
     playthroughId,
     featureEnabled: true,
     pending,
-    analyze,
+    analyze: analyzeEu4Campaign,
   });
   useCampaignStore({
     history: useEu4History,

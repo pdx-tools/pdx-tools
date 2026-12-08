@@ -32,8 +32,24 @@ export class Dir {
       }),
     };
   }
+  async *keys() {
+    yield* this.files.keys();
+    yield* this.dirs.keys();
+  }
   async removeEntry(name: string) {
     if (!this.files.delete(name) && !this.dirs.delete(name))
       throw new DOMException("missing", "NotFoundError");
   }
+}
+
+/** Web Locks that grant one request at a time, in order, as for one lock name. */
+export function fakeLocks() {
+  let held: Promise<unknown> = Promise.resolve();
+  return {
+    request: <T>(_name: string, run: () => Promise<T>) => {
+      const next = held.then(run);
+      held = next.catch(() => {});
+      return next;
+    },
+  };
 }

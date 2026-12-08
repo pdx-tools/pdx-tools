@@ -7,10 +7,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("./analyzeCampaign", () => ({ analyzeEu4Campaign: mocks.analyze }));
 vi.mock("./analysisClient", () => ({ eu4Analysis: { signal: () => mocks.session.signal } }));
-vi.mock("./campaignSaves", () => ({
-  replacedSnapshots: () => [],
-  pendingUploads: () => mocks.uploads,
-}));
+vi.mock("./campaignSaves", () => ({ pendingUploads: () => mocks.uploads }));
 vi.mock("./store", () => ({ useEu4History: { getState: () => mocks.state } }));
 import { IMPORT_BUSY_ERROR, analysisAdmission } from "@/features/campaign/analysis/admission";
 import { readEu4Uploads } from "./analyzeSaves";
@@ -38,12 +35,7 @@ async function readAfterBusy(during: () => void) {
 
 it("reads the uploads after another import ends, also one that shows progress", async () => {
   expect(await readAfterBusy(() => {})).toBe(2);
-  expect(mocks.analyze).toHaveBeenLastCalledWith(
-    [],
-    "campaign",
-    [{ saveId: "u", name: "u.eu4" }],
-    [],
-  );
+  expect(mocks.analyze).toHaveBeenLastCalledWith([], "campaign", [{ saveId: "u", name: "u.eu4" }]);
 });
 
 it("does not read after a pause, a campaign change or a read of the same uploads", async () => {

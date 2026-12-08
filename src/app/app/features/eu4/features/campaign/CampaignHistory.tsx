@@ -61,7 +61,6 @@ import {
 import type { CampaignData, CampaignRow, CountryInfo } from "./model";
 import { nameNear } from "./model";
 import { AddSaves } from "./AddSaves";
-import { DeleteFigures } from "./CampaignHelp";
 import { LiveStatus, STORAGE_FULL } from "./LiveStatus";
 import { useEu4Watch } from "../../campaignWatch";
 import { analysisBands, pauseNote } from "./analysisBand";
@@ -1144,9 +1143,6 @@ function Foot({
   leftOutPlayed: readonly LeftOutPlayed[];
 }) {
   const { saves, issues, nav } = campaign;
-  const missing = useEu4History((state) =>
-    state.stored?.campaignId === campaign.playthroughId ? state.stored.missing : 0,
-  );
   const unreadable = saves.filter((x) => x.status === "failed" && !x.retry);
   // Saves of a date that the chart already shows: in multiplayer, often each player's copy.
   const sameDate = new Map<string, { kept: string; others: string[] }>();
@@ -1190,14 +1186,11 @@ function Foot({
     ...(unclear.length ? [`${unclear.join(", ")}: holders can't be told apart`] : []),
     ...notes.map((note) => note.text),
     ...(nav?.truncated ? ["Only the latest 200 uploads are listed."] : []),
-    ...(missing
-      ? [`${plural(missing, "save", "saves")} saved in this browser: can't be read`]
-      : []),
   ];
   const countryCount =
     tags.length + leftOutPlayed.length + unclear.length + notes.reduce((n, x) => n + x.count, 0);
   const parts = [
-    saveEntries.length + missing > 0 && plural(saveEntries.length + missing, "save", "saves"),
+    saveEntries.length > 0 && plural(saveEntries.length, "save", "saves"),
     sameDateCount > 0 && `${plural(sameDateCount, "more save", "more saves")} of shown dates`,
     countryCount > 0 && plural(countryCount, "country", "countries"),
   ].filter(Boolean);
@@ -1233,28 +1226,15 @@ function Foot({
 }
 
 /**
- * The kept figures, only when they fail: unreadable, which Delete alone
- * recovers, or full. While watching, the watch line says full.
+ * The kept figures, only when they fail: full, or a browser that keeps
+ * nothing. While watching, the watch line says full.
  */
 function StoreTrouble({ campaignId }: { campaignId: string | null }) {
   const state = useEu4History((x) => (x.stored?.campaignId === campaignId ? x.stored.state : null));
   const watching = useEu4Watch((x) => !!x.watching);
   const amber = "text-amber-700 dark:text-amber-400";
-  if (state === "unreadable" && campaignId)
-    return (
-      <span className={cx("flex items-center gap-1", amber)}>
-        Saved figures can&apos;t be read ·
-        <DeleteFigures campaignId={campaignId}>
-          <Button
-            variant="ghost"
-            shape="none"
-            className="text-inherit underline underline-offset-2"
-          >
-            Delete them
-          </Button>
-        </DeleteFigures>
-      </span>
-    );
+  if (state === "unavailable")
+    return <span className={amber}>This browser doesn&apos;t keep figures between visits</span>;
   if (state === "full" && !watching) return <span className={amber}>{STORAGE_FULL}</span>;
   return null;
 }

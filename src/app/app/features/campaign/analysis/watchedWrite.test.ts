@@ -1,5 +1,6 @@
-import { expect, it, vi } from "vitest";
+import { beforeAll, expect, it, vi } from "vitest";
 import { create } from "zustand";
+import { localSaveRegistry } from "@/features/campaign/localSaves";
 import type { LocalSaveEntry } from "@/features/campaign/localSaves";
 import { campaignAnalysisState } from "./analysisState";
 import type { AnalysisHistory, CampaignAnalysisState } from "./analysisState";
@@ -11,88 +12,43 @@ vi.mock("./importScheduler", () => ({
   importBatch: (_files: File[], _parser: unknown, sink: unknown, options: unknown) =>
     mocks.importBatch(options, sink),
 }));
-import {
-  adoptWatchStart,
-  classifyWrite,
-  datedPoints,
-  liveTip,
-  sessionHead,
-  watchedPath,
-  watchedWriteImporter,
-} from "./watchedWrite";
-import type { DatedPoint } from "./watchedWrite";
+import { adoptWatchStart, watchedWriteImporter } from "./watchedWrite";
 
-// A watch run that wrote 1510, 1511 and 1512, after a dropped 1500 save.
-const points = new Map<string, DatedPoint>([
-  ["drop", { seq: 0, parent: null, session: null, dateSort: 15000101 }],
-  ["a", { seq: 1, parent: null, session: "s", dateSort: 15100101 }],
-  ["b", { seq: 2, parent: "a", session: "s", dateSort: 15110101 }],
-  ["c", { seq: 3, parent: "b", session: "s", dateSort: 15120101 }],
-]);
-const write = (id: string, dateSort: number) =>
-  classifyWrite({ id, dateSort }, points, sessionHead(points, "s"));
-
-it("adds a later write after the last one", () => {
-  expect(write("d", 15130101)).toEqual({ kind: "added", id: "d", parent: "c" });
+const file = new File([], "autosave.eu4");
+let entry: LocalSaveEntry;
+beforeAll(async () => {
+  [entry] = await localSaveRegistry.register("eu4", [{ kind: "file", file }]);
 });
-
-it("replaces the last write on its date", () => {
-  expect(write("d", 15120101)).toEqual({ kind: "replaced", id: "d", parent: "b", replaced: "c" });
-});
-
-it("branches an earlier write from the last point on or before it", () => {
-  expect(write("d", 15110601)).toEqual({
-    kind: "branched",
-    id: "d",
-    parent: "b",
-    tip: "c",
-    left: 1,
-  });
-  expect(write("d", 15050101)).toEqual({
-    kind: "branched",
-    id: "d",
-    parent: null,
-    tip: "c",
-    left: 3,
-  });
-});
-
-it("adds only a source key for a write that is a point already", () => {
-  expect(write("b", 15110101)).toEqual({ kind: "duplicate", id: "b" });
-});
-
-it("follows the newest watched write back through its parents", () => {
-  const branched = new Map(points).set("d", {
-    seq: 4,
-    parent: "a",
-    session: "s",
-    dateSort: 15100601,
-  });
-  expect(liveTip(branched)).toBe("d");
-  expect(watchedPath(branched, "d")).toEqual(["d", "a"]);
-  // A new run continues from the game's current point.
-  expect(sessionHead(branched, "t")).toBe("d");
-});
-
-it("changes nothing when a write does not parse", async () => {
-  const history = create<CampaignAnalysisState>()((set) => campaignAnalysisState(set));
-  history.getState().add([{ id: "a", campaignId: "c", dateSort: 15100101 } as SnapshotDescriptor]);
-  const before = history.getState().points;
-  mocks.importBatch.mockImplementation(async (options: ImportOptions<SnapshotDescriptor>) => {
-    options.onFileComplete({ status: "failed", file: new File([], "autosave.eu4"), error: "eof" });
-    return { failures: [{ fileName: "autosave.eu4", error: "eof" }], memoryFull: null };
-  });
-  const { importWrite } = importer(history);
-  const outcome = await importWrite(entry, new File([], "autosave.eu4"), "c", "s", false);
-  expect(outcome).toEqual({ kind: "failed", error: "eof" });
-  expect(history.getState().points).toBe(before);
-});
-
-const entry = { id: "local-1", name: "autosave.eu4" } as LocalSaveEntry;
 const descriptor = (id: string, dateSort: number) =>
   ({ id, campaignId: "c", dateSort }) as SnapshotDescriptor;
+const history = () => create<CampaignAnalysisState>()((set) => campaignAnalysisState(set));
+const watched = (state: AnalysisHistory, watch: string, ...ids: string[]) =>
+  state.setState((x) => ({
+    points: {
+      ...x.points,
+      ...Object.fromEntries(ids.map((id) => [id, { ...x.points[id], watch }])),
+    },
+  }));
+/** Another local file holds the snapshot. */
+const heldByFile = (state: AnalysisHistory, id: string) =>
+  state.setState({ sources: { other: { snapshotId: id, version: { size: 1, lastModified: 1 } } } });
 
-function importer(history: AnalysisHistory) {
+/** The game wrote a save of this snapshot, which parses. */
+function parses(next: SnapshotDescriptor) {
+  mocks.importBatch.mockImplementation(
+    async (
+      options: ImportOptions<SnapshotDescriptor>,
+      sink: AnalysisSink<{ descriptor: SnapshotDescriptor }, SnapshotDescriptor>,
+    ) => {
+      const stored = await sink.append(1, { descriptor: next }, options.lease);
+      const status = stored.duplicate ? "duplicate" : "accepted";
+      options.onFileComplete({ status, file, descriptor: stored.descriptor });
+      return { failures: [], memoryFull: null };
+    },
+  );
+}
+
+function importer(state: AnalysisHistory) {
   const analysis = {
     claim: () => {},
     generation: () => 1,
@@ -101,89 +57,94 @@ function importer(history: AnalysisHistory) {
       descriptor: output.descriptor,
       duplicate: false,
     })),
-    remove: vi.fn(async () => {}),
+    remove: vi.fn(async (_ids: string[]) => {}),
   };
   const importWrite = watchedWriteImporter({
-    history,
+    history: state,
     analysis,
     parser: { refuse: () => null, start: vi.fn(), parse: vi.fn(), peakBytes: () => 0 },
   });
   return { importWrite, analysis };
 }
 
-it("replaces the last write on its date, unless another save holds it", async () => {
-  mocks.importBatch.mockImplementation(
-    async (
-      options: ImportOptions<SnapshotDescriptor>,
-      sink: AnalysisSink<{ descriptor: SnapshotDescriptor }, SnapshotDescriptor>,
-    ) => {
-      const { descriptor: next } = await sink.append(
-        1,
-        { descriptor: descriptor("b", 15100101) },
-        options.lease,
-      );
-      options.onFileComplete({
-        status: "accepted",
-        file: new File([], "autosave.eu4"),
-        descriptor: next,
-      });
-      return { failures: [], memoryFull: null };
-    },
-  );
-  // Held by nothing else, by an upload, or kept by this browser's store.
-  for (const holder of ["none", "upload", "kept", "keptByThisRun"] as const) {
-    const history = create<CampaignAnalysisState>()((set) => campaignAnalysisState(set));
-    history.getState().add([descriptor("a", 15100101)], {}, holder === "upload" ? { u: "a" } : {});
-    history.setState((x) => ({
-      // A kept point of an earlier run stays; one of this run is replaced.
-      points: {
-        a: {
-          ...x.points.a,
-          session: holder === "kept" ? "r" : "s",
-          ...(holder.startsWith("kept") && { kept: true }),
-        },
-      },
-    }));
-    const { importWrite, analysis } = importer(history);
-    const outcome = await importWrite(entry, new File([], "autosave.eu4"), "c", "s", false);
-    expect(outcome).toMatchObject({ kind: "replaced", replaced: "a" });
-    const replaced = holder === "none" || holder === "keptByThisRun";
-    expect(analysis.remove).toHaveBeenCalledTimes(replaced ? 1 : 0);
+it("changes nothing when a write does not parse", async () => {
+  const state = history();
+  state.getState().add([descriptor("a", 15100101)]);
+  const before = state.getState().points;
+  mocks.importBatch.mockImplementation(async (options: ImportOptions<SnapshotDescriptor>) => {
+    options.onFileComplete({ status: "failed", file, error: "eof" });
+    return { failures: [{ fileName: "autosave.eu4", error: "eof" }], memoryFull: null };
+  });
+  const outcome = await importer(state).importWrite(entry, file, "c", "s", false);
+  expect(outcome).toEqual({ kind: "failed", error: "eof" });
+  expect(state.getState().points).toBe(before);
+});
+
+it("replaces the point of its date, unless another save holds it", async () => {
+  parses(descriptor("b", 15100101));
+  // A point of this run, one kept from an earlier visit, and a dropped save.
+  for (const holder of ["run", "kept", "dropped"] as const) {
+    const state = history();
+    state.getState().add([descriptor("a", 15100101)]);
+    if (holder === "run") watched(state, "s", "a");
+    if (holder === "kept")
+      state.setState((x) => ({ points: { a: { ...x.points.a, kept: true } } }));
+    if (holder === "dropped") heldByFile(state, "a");
+    const { importWrite, analysis } = importer(state);
+    expect(await importWrite(entry, file, "c", "s", false)).toEqual({ kind: "kept" });
+    const ids = state.getState().snapshots.map((x) => x.id);
+    if (holder === "dropped") {
+      // The write keeps no figures of its own: the dropped save's stand for its date.
+      expect(analysis.append).not.toHaveBeenCalled();
+      expect(ids).toEqual(["a"]);
+      expect(state.getState().sources[entry.id].snapshotId).toBe("a");
+    } else {
+      expect(analysis.remove).toHaveBeenCalledWith(["a"]);
+      expect(ids).toEqual(["b"]);
+      expect(state.getState().points.b).toEqual({ name: "autosave.eu4", watch: "s" });
+    }
   }
-  // The file as the player opened it replaces nothing.
-  const history = create<CampaignAnalysisState>()((set) => campaignAnalysisState(set));
-  history.getState().add([descriptor("a", 15100101)]);
-  history.setState((x) => ({ points: { a: { ...x.points.a, session: "r" } } }));
-  const { importWrite, analysis } = importer(history);
-  await importWrite(entry, new File([], "autosave.eu4"), "c", "s", true);
-  expect(analysis.remove).not.toHaveBeenCalled();
+});
+
+it("supersedes the later watched points when the game goes back, not the opened file", async () => {
+  const setup = () => {
+    const state = history();
+    // A dropped 1500 save, watched 1510 and 1520 of two runs, and a watched 1530 that a file holds.
+    state
+      .getState()
+      .add([
+        descriptor("drop", 15000101),
+        descriptor("a", 15100101),
+        descriptor("b", 15200101),
+        descriptor("c", 15300101),
+      ]);
+    watched(state, "r", "a");
+    watched(state, "s", "b", "c");
+    heldByFile(state, "c");
+    return state;
+  };
+  parses(descriptor("d", 15050101));
+  const state = setup();
+  const { importWrite, analysis } = importer(state);
+  await importWrite(entry, file, "c", "s", false);
+  expect(analysis.remove).toHaveBeenCalledWith(["a", "b"]);
+  expect(state.getState().snapshots.map((x) => x.id)).toEqual(["drop", "d", "c"]);
+
+  // The file as the player opened it, though older, supersedes nothing.
+  const opened = setup();
+  const start = importer(opened);
+  await start.importWrite(entry, file, "c", "s", true);
+  expect(start.analysis.remove).not.toHaveBeenCalled();
+  expect(opened.getState().points.d.watch).toBe("s");
 });
 
 it("starts a watch run at the state that analysis read before it", () => {
-  const history = create<CampaignAnalysisState>()((set) => campaignAnalysisState(set));
-  history.getState().add([descriptor("a", 15100101)], {
+  const state = history();
+  state.getState().add([descriptor("a", 15100101)], {
     [entry.id]: { snapshotId: "a", version: { size: 1, lastModified: 1 } },
   });
-  const adopted = adoptWatchStart(history.getState(), entry, "s");
-  expect(adopted?.points.a).toMatchObject({ session: "s", parent: null });
-  // A point of the run is not adopted again.
-  expect(adoptWatchStart({ ...history.getState(), ...adopted! }, entry, "t")).toBeNull();
-});
-
-it("places an adopted start before a later run's states as a branch", () => {
-  const history = create<CampaignAnalysisState>()((set) => campaignAnalysisState(set));
-  // An earlier run wrote q1 and q2; the player then opened an older save, p.
-  history.getState().add([descriptor("q1", 15100101), descriptor("q2", 15200101)]);
-  history.setState((x) => ({
-    points: {
-      q1: { ...x.points.q1, session: "r" },
-      q2: { ...x.points.q2, session: "r", parent: "q1" },
-    },
-  }));
-  history.getState().add([descriptor("p", 15150101)], {
-    [entry.id]: { snapshotId: "p", version: { size: 1, lastModified: 1 } },
-  });
-  const adopted = adoptWatchStart(history.getState(), entry, "s")!;
-  expect(adopted.points.p).toMatchObject({ session: "s", parent: "q1" });
-  expect(liveTip(datedPoints({ ...history.getState(), ...adopted }))).toBe("p");
+  const adopted = adoptWatchStart(state.getState(), entry.id, "s");
+  expect(adopted?.points.a.watch).toBe("s");
+  // A point of a run is not adopted again.
+  expect(adoptWatchStart({ ...state.getState(), ...adopted! }, entry.id, "t")).toBeNull();
 });

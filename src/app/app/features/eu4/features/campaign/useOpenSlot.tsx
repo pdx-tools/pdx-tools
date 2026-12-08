@@ -8,7 +8,7 @@ import { isFiguresOnly } from "@/features/campaign/types";
 import { currentSaveInput } from "@/features/engine";
 import type { AnalysisSave } from "@/features/eu4/analysis/campaignSaves";
 import type { Eu4Campaign } from "./useEu4Campaign";
-import { selectSave, showCurrentPath, useCampaignView } from "./view";
+import { selectSave, useCampaignView } from "./view";
 
 /**
  * The right of every chart's date header: Figures only with its reason, Open
@@ -75,15 +75,6 @@ export function useOpenSlot(campaign: Eu4Campaign, selectedSave: AnalysisSave | 
       <span className="text-xs text-gray-600 dark:text-gray-300">
         {figuresOnlyText(selectedSave.save.source.reason)}
       </span>
-      {selectedSave.save.source.reason === "otherBranch" && playthroughId && (
-        <Button
-          variant="ghost"
-          className="h-6 px-1 py-0 text-xs underline"
-          onClick={() => showCurrentPath(playthroughId)}
-        >
-          Show the current path
-        </Button>
-      )}
     </span>
   ) : campaign.open && selectedSave.save.key === campaign.open.save.key ? (
     <span role="status" className="text-sm text-gray-600 dark:text-gray-300">

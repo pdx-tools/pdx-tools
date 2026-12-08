@@ -1,10 +1,10 @@
 import { useEffect } from "react";
 import { captureException } from "@/lib/captureException";
 import { IMPORT_BUSY_ERROR, analysisAdmission } from "./admission";
-import { isAnalysisPaused } from "./analysisState";
+import { isAnalysisPaused, withoutSnapshots } from "./analysisState";
 import type { AnalysisHistory, CampaignStoreStatus } from "./analysisState";
 import type { SnapshotDescriptor } from "./descriptor";
-import { campaignDir, markKept, mergeRestored, persistRequest } from "./campaignStore";
+import { campaignDir, unkeptPoints, withRestored } from "./campaignStore";
 import { STALE_GENERATION_ERROR } from "./session";
 import type { AnalysisStore, DescriptorOf } from "./session";
 import type { StoringAnalysisWorkerClient } from "./workerClient";
@@ -30,7 +30,7 @@ async function keptFolder(
     await campaignDir(game, campaignId, false);
     return "found";
   } catch (error) {
-    // Any other failure is for the worker's load to judge.
+    // Any other failure is for the worker's restore to judge.
     return error instanceof DOMException && error.name === "NotFoundError" ? "none" : "found";
   }
 }
@@ -49,22 +49,25 @@ async function importLease() {
 
 /** Ask the browser once to keep this site's files, as it may clear them otherwise. */
 let durable: Promise<boolean> | null = null;
-const keepDurable = () => (durable ??= navigator.storage.persist().catch(() => false));
+export const keepDurable = () =>
+  (durable ??= navigator.storage?.persist().catch(() => false) ?? Promise.resolve(false));
 
 const setStatus = <D extends SnapshotDescriptor>(
   history: AnalysisHistory<D>,
   campaignId: string,
-  status: Partial<CampaignStoreStatus>,
+  state: CampaignStoreStatus["state"],
 ) =>
-  history.setState((state) =>
-    state.stored?.campaignId === campaignId ? { stored: { ...state.stored, ...status } } : state,
+  history.setState((x) =>
+    x.stored?.campaignId === campaignId && x.stored.state !== state
+      ? { stored: { ...x.stored, state } }
+      : x,
   );
 
 /**
  * Keep the points of the open campaign in this browser between visits.
- * They come back when the campaign opens, as saves with figures only, and
- * each change is written after a short pause. Nothing is written before the
- * kept points were read, or after they could not be read.
+ * They come back when the campaign opens, as saves with figures only. A new
+ * point is written after a short pause, and a kept point that this tab
+ * removes is deleted; a kept point is never written again.
  */
 export function useCampaignStore<S extends AnalysisStore>({
   history,
@@ -85,16 +88,17 @@ export function useCampaignStore<S extends AnalysisStore>({
     let timer: ReturnType<typeof setTimeout> | undefined;
     let writing = false;
     let again = false;
-    const ready = () => {
-      const state = history.getState().stored?.state;
-      return restored() && (state === "ready" || state === "full");
+    /** Kept points that this tab removed, whose files go with the next write. */
+    const removed = new Set<string>();
+    const restored = () => {
+      const { stored } = history.getState();
+      return stored?.campaignId === campaignId && stored.generation === analysis.generation();
     };
-    /** What to write now, or null while there is nothing to keep, so no worker starts for it. */
+    const ready = () => restored() && history.getState().stored?.state !== "unavailable";
+    /** What to write now, or null while there is nothing, so no worker starts for it. */
     const request = () => {
-      const state = history.getState();
-      const next = persistRequest(state, campaignId);
-      const before = state.stored;
-      return next.points.length || before?.kept || before?.missing ? next : null;
+      const points = unkeptPoints(history.getState(), campaignId);
+      return points.length || removed.size ? { points, removed: [...removed] } : null;
     };
     const write = async () => {
       if (writing) {
@@ -108,20 +112,21 @@ export function useCampaignStore<S extends AnalysisStore>({
           const next = request();
           if (cancelled || !ready() || !next) return;
           const reply = await analysis.persist(campaignId, next);
-          if (reply.status === "readOnly")
-            return setStatus(history, campaignId, { state: "unreadable" });
-          setStatus(history, campaignId, {
-            state: reply.status === "full" ? "full" : "ready",
-            kept: reply.kept,
-            missing: reply.missing,
-          });
-          // A written point stays until Forget, also when its file moves on.
+          for (const id of next.removed) removed.delete(id);
+          setStatus(history, campaignId, reply.full ? "full" : "ready");
           history.setState((state) => {
-            const points = markKept(state.points, reply.ids);
-            return points === state.points ? state : { points };
+            const points = { ...state.points };
+            for (const id of reply.kept) {
+              // Removed during the write: its files go with the next one.
+              if (!points[id]) {
+                removed.add(id);
+                again = true;
+              } else points[id] = { ...points[id], kept: true };
+            }
+            return reply.kept.length ? { points } : state;
           });
           // Firefox asks the player, and the answer can take any time.
-          if (reply.kept > 0) void keepDurable();
+          if (reply.kept.length) void keepDurable();
         } while (again);
       } catch (error) {
         report(error);
@@ -134,10 +139,6 @@ export function useCampaignStore<S extends AnalysisStore>({
     // again once the campaign is not paused.
     let restoring = false;
     let failedIn: number | null = null;
-    const restored = () => {
-      const { stored } = history.getState();
-      return stored?.campaignId === campaignId && stored.generation === analysis.generation();
-    };
     const restoreWhenNeeded = () => {
       if (cancelled || restoring || restored()) return;
       if (isAnalysisPaused(history.getState(), campaignId)) return;
@@ -156,15 +157,11 @@ export function useCampaignStore<S extends AnalysisStore>({
     const unsubscribe = history.subscribe((state, before) => {
       if (state.stored !== before.stored || state.pausedCampaigns !== before.pausedCampaigns)
         restoreWhenNeeded();
-      // After a Forget of an unreadable index, this visit's points are written anew.
-      const writable = before.stored?.state === "unreadable" && state.stored?.state === "ready";
-      if (
-        !writable &&
-        state.points === before.points &&
-        state.sessions === before.sessions &&
-        state.uploads === before.uploads
-      )
-        return;
+      if (state.points === before.points) return;
+      // A release or a Forget changes the status too; those files stay or are gone already.
+      if (state.stored === before.stored && state.stored?.campaignId === campaignId)
+        for (const [id, point] of Object.entries(before.points))
+          if (point.kept && !state.points[id]) removed.add(id);
       clearTimeout(timer);
       timer = setTimeout(() => {
         timer = undefined;
@@ -180,9 +177,7 @@ export function useCampaignStore<S extends AnalysisStore>({
         if (cancelled || generation !== analysis.generation()) return;
         if (isAnalysisPaused(history.getState(), campaignId)) return;
         const state = found === "none" ? "ready" : "unavailable";
-        history.setState({
-          stored: { campaignId, generation, state, missing: 0, kept: 0 },
-        });
+        history.setState({ stored: { campaignId, generation, state } });
         return write();
       }
       analysis.claim(campaignId);
@@ -197,29 +192,14 @@ export function useCampaignStore<S extends AnalysisStore>({
       if (cancelled || result.generation !== analysis.generation()) return;
       // A failure that paused the campaign meanwhile waits for a resume.
       if (isAnalysisPaused(history.getState(), campaignId)) return;
-      if (reply.status === "ok") {
-        history.setState((state) => ({
-          ...mergeRestored(state, reply.content, reply.descriptors),
-          // A paused campaign, such as after a failure, stays paused.
-          ...(reply.descriptors.length && {
-            analysisEnabledCampaigns: [...new Set([...state.analysisEnabledCampaigns, campaignId])],
-          }),
-        }));
-      }
-      history.setState({
-        stored: {
-          campaignId,
-          generation: result.generation,
-          state:
-            reply.status === "unreadable"
-              ? "unreadable"
-              : reply.status === "ok" && reply.full
-                ? "full"
-                : "ready",
-          missing: reply.status === "ok" ? reply.missing.length : 0,
-          kept: reply.status === "ok" ? reply.content.points.length : 0,
-        },
-      });
+      history.setState((state) => ({
+        ...withRestored(state, reply),
+        // A paused campaign, such as after a failure, stays paused.
+        ...(reply.descriptors.length && {
+          analysisEnabledCampaigns: [...new Set([...state.analysisEnabledCampaigns, campaignId])],
+        }),
+        stored: { campaignId, generation: result.generation, state: reply.full ? "full" : "ready" },
+      }));
       await write();
     };
     restoreWhenNeeded();
@@ -227,7 +207,8 @@ export function useCampaignStore<S extends AnalysisStore>({
     return () => {
       cancelled = true;
       unsubscribe();
-      // Close Save does not wait: a change of the last second is written now.
+      // Close Save and a switch to another campaign do not wait: a change of
+      // the last second is written now, and the worker stops after it.
       if (timer !== undefined || again) {
         clearTimeout(timer);
         const next = request();
@@ -240,8 +221,6 @@ export function useCampaignStore<S extends AnalysisStore>({
 /**
  * Remove what this browser keeps of the campaign, and the points that no
  * open file or upload holds. The open files are kept again from now on.
- * Kept points that could not be read are only removed from the browser:
- * this visit's points stay, and are kept again.
  */
 export async function forgetCampaign<S extends AnalysisStore>(
   history: AnalysisHistory<DescriptorOf<S>>,
@@ -252,10 +231,6 @@ export async function forgetCampaign<S extends AnalysisStore>(
   try {
     await analysis.forget(campaignId);
     const state = history.getState();
-    if (state.stored?.state === "unreadable") {
-      setStatus(history, campaignId, { state: "ready", kept: 0, missing: 0 });
-      return;
-    }
     const held = new Set([
       ...Object.values(state.sources).map((x) => x.snapshotId),
       ...Object.values(state.uploads).flatMap((x) => (x.kind === "ready" ? [x.snapshotId] : [])),
@@ -264,8 +239,16 @@ export async function forgetCampaign<S extends AnalysisStore>(
       .filter((x) => x.campaignId === campaignId && !held.has(x.id))
       .map((x) => x.id);
     await analysis.remove(ids);
-    history.getState().forget(ids);
-    setStatus(history, campaignId, { state: "ready", kept: 0, missing: 0 });
+    history.setState((state) => {
+      const rest = withoutSnapshots(state, ids);
+      // The open files are kept again.
+      const points = Object.fromEntries(
+        Object.entries(rest.points).map(([id, point]) => [id, { ...point, kept: undefined }]),
+      );
+      // A new status, so the store does not delete the files of these points again.
+      const stored = state.stored && { ...state.stored, state: "ready" as const };
+      return { ...rest, points, stored };
+    });
   } finally {
     lease.release();
   }

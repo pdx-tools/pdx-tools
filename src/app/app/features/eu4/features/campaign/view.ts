@@ -31,13 +31,6 @@ export function selectSave(campaignId: string, saveKey: string) {
   useCampaignView.setState({ selected: { campaignId, saveKey } });
 }
 
-/** Leave another branch: the chart draws the game's current path, at its newest save. */
-export function showCurrentPath(campaignId: string) {
-  useCampaignView.setState((state) =>
-    state.selected?.campaignId === campaignId ? { selected: null } : state,
-  );
-}
-
 export function useFocus(campaignId: string | null): Focus {
   return useCampaignView((state) =>
     state.focus && state.focus.campaignId === campaignId ? state.focus.focus : NO_FOCUS,

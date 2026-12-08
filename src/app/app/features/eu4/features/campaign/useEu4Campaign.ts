@@ -6,9 +6,8 @@ import { useEu4FileVersion, useEu4Meta } from "@/features/eu4/store";
 import { sameFileVersion } from "@/features/campaign/types";
 import { readEu4Uploads } from "@/features/eu4/analysis/analyzeSaves";
 import type { AnalysisSave } from "@/features/eu4/analysis/campaignSaves";
-import { analysisSaves, campaignPoints, onePath } from "@/features/eu4/analysis/campaignSaves";
+import { analysisSaves, campaignPoints } from "@/features/eu4/analysis/campaignSaves";
 import { useEu4History } from "@/features/eu4/analysis/store";
-import { useCampaignView } from "./view";
 
 /** The open campaign, the saves that analysis reads and what analysis has of them. */
 export function useEu4Campaign() {
@@ -34,43 +33,31 @@ export function useEu4Campaign() {
     (state) => !!playthroughId && state.analysisEnabledCampaigns.includes(playthroughId),
   );
   const campaignPointMap = useEu4History((state) => state.points);
-  const sessions = useEu4History((state) => state.sessions);
   const points = useMemo(
     () =>
       campaignPoints(
         nav?.saves ?? [],
-        { snapshots, points: campaignPointMap, sources, uploads, sessions },
+        { snapshots, points: campaignPointMap, sources, uploads },
         playthroughId,
       ),
-    [nav?.saves, snapshots, campaignPointMap, sources, uploads, sessions, playthroughId],
-  );
-  // The selected point's path, or the game's current one.
-  const selectedKey = useCampaignView((state) =>
-    state.selected?.campaignId === playthroughId ? state.selected.saveKey : null,
+    [nav?.saves, snapshots, campaignPointMap, sources, uploads, playthroughId],
   );
   const saves = useMemo(
     () =>
-      onePath(
-        analysisSaves(
-          points,
-          {
-            snapshots: snapshots.filter((snapshot) => snapshot.campaignId === playthroughId),
-            sources,
-            failedSources,
-            analyzingEntryIds,
-            uploads,
-            analyzingUploadIds,
-          },
-          entries,
-        ),
-        { snapshots, points: campaignPointMap, sessions },
-        selectedKey,
+      analysisSaves(
+        points,
+        {
+          snapshots: snapshots.filter((snapshot) => snapshot.campaignId === playthroughId),
+          sources,
+          failedSources,
+          analyzingEntryIds,
+          uploads,
+          analyzingUploadIds,
+        },
+        entries,
       ),
     [
       points,
-      campaignPointMap,
-      sessions,
-      selectedKey,
       snapshots,
       sources,
       failedSources,

@@ -29,8 +29,9 @@ export type CampaignAnalyzer<Api, R, D extends SnapshotDescriptor> = {
   download?: (upload: CampaignUpload, signal: AbortSignal) => Promise<File>;
   /**
    * Release the snapshot of a file's earlier version, such as of a rolling
-   * autosave, once no save is bound to it. A game that shows every snapshot
-   * keeps them.
+   * autosave, once no save is bound to it, and one of another save's date
+   * that no save holds, which the new snapshot replaces. A game that shows
+   * every snapshot keeps them.
    */
   releaseEarlierVersions?: boolean;
 };
@@ -63,11 +64,9 @@ export function campaignAnalyzer<
     entries: LocalSaveEntry[],
     playthroughId: string,
     uploads: readonly CampaignUpload[] = [],
-    /** Snapshots to release first, such as those of a date whose save was replaced. */
-    replace: readonly string[] = [],
   ) {
     if (!playthroughId) throw Error("This save has no campaign identity.");
-    if (!entries.length && !uploads.length && !replace.length)
+    if (!entries.length && !uploads.length)
       throw Error("Add local saves to analyze this campaign.");
     if (entries.length + uploads.length > IMPORT_LIMIT)
       throw Error(`Analyze at most ${IMPORT_LIMIT} saves at a time.`);
@@ -111,7 +110,7 @@ export function campaignAnalyzer<
       const bound = new Set([
         // Watched writes stay: the game wrote over their files. Kept points stay too.
         ...Object.entries(state.points).flatMap(([id, x]) =>
-          x.session !== null || x.kept ? [id] : [],
+          x.watch !== null || x.kept ? [id] : [],
         ),
         ...Object.values(state.sources).map((x) => x.snapshotId),
         ...Object.values(state.uploads).flatMap((x) => (x.kind === "ready" ? [x.snapshotId] : [])),
@@ -123,6 +122,42 @@ export function campaignAnalyzer<
       if (!unbound.length || session.aborted) return;
       await analysis.remove(unbound);
       history.getState().forget(unbound);
+    };
+
+    // The store keeps one snapshot for each date. The files of this import
+    // hold their earlier versions no longer, but what it added stays.
+    const reading = new Set(entries.map((x) => x.id));
+    const added = new Set<string>();
+    const sink: AnalysisSink<R, D> = {
+      generation: analysis.generation,
+      signal: analysis.signal,
+      append: async (generation, output, lease) => {
+        const { id, dateSort, campaignId } = output.descriptor;
+        const state = history.getState();
+        const held = new Set([
+          ...added,
+          ...Object.entries(state.sources).flatMap(([entryId, x]) =>
+            reading.has(entryId) ? [] : [x.snapshotId],
+          ),
+          ...Object.values(state.uploads).flatMap((x) =>
+            x.kind === "ready" ? [x.snapshotId] : [],
+          ),
+        ]);
+        const replaced = state.snapshots.find(
+          (x) =>
+            x.dateSort === dateSort &&
+            x.campaignId === campaignId &&
+            x.id !== id &&
+            !held.has(x.id),
+        );
+        if (releaseEarlierVersions && replaced) {
+          await analysis.remove([replaced.id]);
+          history.getState().forget([replaced.id]);
+        }
+        const stored = await analysis.append(generation, output, lease);
+        added.add(stored.descriptor.id);
+        return stored;
+      },
     };
 
     /** Download a few uploads, parse them, and drop their bytes before the next ones. */
@@ -161,7 +196,7 @@ export function campaignAnalyzer<
         const result = await importBatch(
           files.map((x) => x.file),
           parser,
-          analysis,
+          sink,
           {
             signal,
             lease,
@@ -198,12 +233,6 @@ export function campaignAnalyzer<
     };
 
     try {
-      // The import lease is the right to change the stored snapshots.
-      if (replace.length) {
-        signal.throwIfAborted();
-        await analysis.remove([...replace]);
-        history.getState().forget(replace);
-      }
       const { sources, failures } = await readSources(entries, signal).catch((error) => {
         if (signal.aborted) return { sources: [], failures: [] };
         throw error;
@@ -228,7 +257,7 @@ export function campaignAnalyzer<
       const result = await importBatch(
         sources.map((source) => source.file),
         parser,
-        analysis,
+        sink,
         {
           signal,
           lease,
