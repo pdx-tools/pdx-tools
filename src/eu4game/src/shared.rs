@@ -1,9 +1,9 @@
 use crate::Eu4GameError;
 use base64::Engine;
 use eu4save::{
-    CountryTag, Encoding, Eu4Date, Eu4Error, Eu4File,
+    CountryTag, Encoding, Eu4Error, Eu4File,
     file::{Eu4Modeller, Eu4SliceFileKind},
-    models::{CountryEvent, Eu4Save, GameState, Meta, Monarch},
+    models::{Eu4Save, GameState, Meta},
     query::Query,
 };
 use highway::{HighwayHash, HighwayHasher, Key};
@@ -85,46 +85,23 @@ impl Read for SaveCheckSummerReader<'_> {
     }
 }
 
-// The playthrough id of a save is calculated from:
-//
-// - Randomly generated names for monarchs and queens created on startup
-// - Randomly generated personalities for monarchs and queens created on startup
-// - Heirs aren't used as their names can change
-// - REB decision seed
-//
-// On 1.30.4 1444 start date, there are 73 countries with names randomly
-// generated. Taking a randomly selected country, ZWI (Zuni), there are 16
-// dynasty names and 9 male names. That leaves 144 start combinations for Zuni.
-// Taking this as the average (it's not, as I would suspect this to be on the
-// lower side), gives a total of 10,512 starting combinations. We need to find
-// more entropy as the birthday problem states that one will easily find a
-// collision given such a small pool. We can include the randomly generated adm,
-// dip, and mil points for the ruler, but there are events that increase these
-// (see hindu events, well advised events, elections) and it seems overly
-// difficult to track this. Personalities seem to be the better option. Even
-// rulers predefined at the start will often get assigned a random personality
-// (and there are about 50 personalities and 600 rulers that are assigned
-// personalities). Using just the first personality nets us another 30,000
-// combinations. Unfortunately, there are some saves where personalities change
-// (there are events that change personalities). IDs are also used in the
-// calculation as while these don't change for a given patch, there is a high
-// likelihood of them changing per patch.
-//
-// 40,000 combinations per patch is good, but it's not enough for me to sleep
-// easy. PDXU informed me that the REB decision_seed is appears to uniquely
-// identify a run and so it is added to the mix.
+/// The id shared by every save of one playthrough: a hash of the start date
+/// and the `decision_seed` of the rebel (REB), pirate (PIR) and native (NAT)
+/// countries. The game rolls these seeds once per playthrough and keeps them
+/// across sessions.
+///
+/// The game's metadata `campaign_id` can't be used, as it changes every
+/// session. Rulers can't be used either: the game creates some on the first
+/// day, and later rewrites names, reuses records and purges history.
 pub fn playthrough_id(query: &Query) -> String {
-    let start_date = query.save().game.start_date;
-    let monarch_content_date = start_date.add_days(1);
     let mut hash = HighwayHasher::new(new_key());
-
-    if let Some(reb) = query.country(&CountryTag::new(*b"REB")) {
-        hash.append(&reb.decision_seed.to_le_bytes())
+    for tag in [*b"REB", *b"PIR", *b"NAT"] {
+        let seed = query
+            .country(&CountryTag::new(tag))
+            .map_or(0, |x| x.decision_seed);
+        hash.append(&seed.to_le_bytes());
     }
-
-    // can't use advisors from province history as they are seemingly purged
-    // from the history after they die.
-    hash_countries(&mut hash, monarch_content_date, query.save());
+    hash.append(&query.save().game.start_date.to_binary().to_le_bytes());
 
     let output = hash.finalize256();
     let bytes = copy_hash_output_to_byte_array(output);
@@ -134,45 +111,6 @@ pub fn playthrough_id(query: &Query) -> String {
 /// Return true when the save contains more than one parsed player.
 pub fn is_multiplayer(query: &Query) -> bool {
     query.players().len() > 1
-}
-
-pub fn hash_countries(hash: &mut impl HighwayHash, content_date: Eu4Date, save: &Eu4Save) {
-    let events = save
-        .game
-        .countries
-        .iter()
-        .map(|(_, country)| country)
-        .flat_map(|country| {
-            country.history.events.iter().filter_map(|(d, event)| {
-                if d <= &content_date {
-                    Some(event)
-                } else {
-                    None
-                }
-            })
-        });
-
-    let mut monarchs: Vec<&Monarch> = Vec::new();
-
-    for event in events {
-        match event {
-            CountryEvent::Monarch(x) | CountryEvent::Queen(x) => {
-                monarchs.push(x);
-            }
-            _ => {}
-        }
-    }
-
-    // Have to sort the monarchs by name as monarchs are repositioned in the file as
-    // new tags are formed. When england forms great britain, those english monarchs
-    // are moved to that new tag and are now in a different order scanning the save
-    // top to bottom. Sorting by monarch name fixes this.
-    monarchs.sort_unstable_by_key(|x| x.id.id);
-
-    for monarch in monarchs {
-        hash.append(&monarch.id.id.to_le_bytes());
-        hash.append(monarch.name.as_bytes());
-    }
 }
 
 #[derive(Debug)]
