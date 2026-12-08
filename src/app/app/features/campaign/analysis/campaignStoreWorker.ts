@@ -1,4 +1,4 @@
-import { indexContent, pickIndex, sealIndex } from "./campaignStore";
+import { INDEX_FORMAT, indexContent, pickIndex, sealIndex } from "./campaignStore";
 import type {
   IndexPoint,
   CampaignIndexContent,
@@ -6,7 +6,7 @@ import type {
   PersistRequest,
   RestoreReply,
 } from "./campaignStore";
-import { MEMORY_LIMIT_ERROR, STALE_GENERATION_ERROR } from "./session";
+import { MEMORY_LIMIT_ERROR, SNAPSHOT_VERSION_ERROR, STALE_GENERATION_ERROR } from "./session";
 import type { AnalysisStore, DescriptorOf, ResidentMemory } from "./session";
 
 /** What the worker knows of a campaign's kept points since it read them. */
@@ -32,6 +32,16 @@ async function campaignDir(campaignId: string, create: boolean) {
   const root = await navigator.storage.getDirectory();
   const campaigns = await root.getDirectoryHandle("campaigns", { create });
   return campaigns.getDirectoryHandle(encodeURIComponent(campaignId), { create });
+}
+
+async function removeCampaign(campaignId: string) {
+  const root = await navigator.storage.getDirectory();
+  const campaigns = await root.getDirectoryHandle("campaigns", { create: true });
+  await campaigns
+    .removeEntry(encodeURIComponent(campaignId), { recursive: true })
+    .catch((error: unknown) => {
+      if (!(error instanceof DOMException && error.name === "NotFoundError")) throw error;
+    });
 }
 
 async function readFile(dir: FileSystemDirectoryHandle, name: string) {
@@ -96,8 +106,12 @@ export function campaignStoreApi<S extends AnalysisStore>(opened: Promise<S>, ga
     const copies = dir ? await Promise.all(INDEX_FILES.map((name) => readFile(dir, name))) : [];
     // An empty copy is one whose write never happened, such as a refused first write.
     const texts = copies.map((x) => (x?.byteLength ? new TextDecoder().decode(x) : null));
-    const index = await pickIndex(texts);
-    return { index, unreadable: !index && texts.some((x) => x !== null) };
+    const { index, otherFormat } = await pickIndex(texts);
+    return {
+      index,
+      otherFormat: !index && otherFormat,
+      unreadable: !index && !otherFormat && texts.some((x) => x !== null),
+    };
   }
 
   const fresh = (readOnly: boolean): Loaded => ({
@@ -110,8 +124,9 @@ export function campaignStoreApi<S extends AnalysisStore>(opened: Promise<S>, ga
   });
 
   /**
-   * Read the campaign's index. Only a missing folder means that nothing is
-   * kept; any other failure is a failed load, which is never written over.
+   * Read the campaign's index. Only a missing folder, or an index of another
+   * format, which is discarded, means that nothing is kept; any other failure
+   * is a failed load, which is never written over.
    */
   async function load(campaignId: string) {
     let dir: FileSystemDirectoryHandle | null = null;
@@ -122,6 +137,10 @@ export function campaignStoreApi<S extends AnalysisStore>(opened: Promise<S>, ga
         throw error;
       });
       const read = await readIndex(dir);
+      if (read.otherFormat) {
+        await removeCampaign(campaignId);
+        dir = null;
+      }
       if (read.unreadable) throw Error("No copy of the index is valid");
       index = read.index;
     } catch {
@@ -149,6 +168,7 @@ export function campaignStoreApi<S extends AnalysisStore>(opened: Promise<S>, ga
       const snapDir = await dir!.getDirectoryHandle("snap").catch(() => null);
       const descriptors: DescriptorOf<S>[] = [];
       const missing: string[] = [];
+      const dropped = new Set<string>();
       let full = false;
       for (const point of content.points) {
         const data =
@@ -168,6 +188,12 @@ export function campaignStoreApi<S extends AnalysisStore>(opened: Promise<S>, ga
         } catch (error) {
           const name = error instanceof Error ? error.name : "";
           if (name === STALE_GENERATION_ERROR) throw error;
+          // Disposable, as an index of another format is: the next write
+          // leaves the point out, and so removes its file.
+          if (name === SNAPSHOT_VERSION_ERROR) {
+            dropped.add(point.id);
+            continue;
+          }
           state.absent.add(point.id);
           if (name === MEMORY_LIMIT_ERROR) full = true;
           else {
@@ -176,7 +202,15 @@ export function campaignStoreApi<S extends AnalysisStore>(opened: Promise<S>, ga
           }
         }
       }
-      return { status: "ok", content, descriptors, missing, full, memory: store.memory() };
+      const points = content.points.filter((x) => !dropped.has(x.id));
+      return {
+        status: "ok",
+        content: { ...content, points },
+        descriptors,
+        missing,
+        full,
+        memory: store.memory(),
+      };
     });
 
   const persist = (campaignId: string, request: PersistRequest, limitBytes: number) =>
@@ -261,7 +295,7 @@ export function campaignStoreApi<S extends AnalysisStore>(opened: Promise<S>, ga
 
       async function finish(points: IndexPoint[], writes: SnapWrite[], full: boolean) {
         const content: CampaignIndexContent = {
-          format: 1,
+          format: INDEX_FORMAT,
           game,
           playthroughId: campaignId,
           keepFiles: false,
@@ -338,13 +372,7 @@ export function campaignStoreApi<S extends AnalysisStore>(opened: Promise<S>, ga
   /** Remove everything this browser keeps of the campaign. */
   const forget = (campaignId: string) =>
     serial(async () => {
-      const root = await navigator.storage.getDirectory();
-      const campaigns = await root.getDirectoryHandle("campaigns", { create: true });
-      await campaigns
-        .removeEntry(encodeURIComponent(campaignId), { recursive: true })
-        .catch((error: unknown) => {
-          if (!(error instanceof DOMException && error.name === "NotFoundError")) throw error;
-        });
+      await removeCampaign(campaignId);
       loaded = { campaignId, ...fresh(false) };
     });
 

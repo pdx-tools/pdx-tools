@@ -3,6 +3,17 @@ import type { CampaignAnalysisState, CampaignPoint, FileVersionKey } from "./ana
 import { compareDescriptors, descriptorDate } from "./descriptor";
 import type { SnapshotDescriptor } from "./descriptor";
 
+/**
+ * The format of what this browser keeps of a campaign: its index, and the
+ * snapshots in its figures files. While campaign analysis is behind the
+ * developer flag, all of it is disposable. A load discards an index of any
+ * other format, with its figures, and the campaign starts afresh. A restore
+ * drops a point whose snapshot is of another version, so a game's
+ * `PAYLOAD_VERSION` needs no new format. Raise this when the index changes.
+ * The format freezes when the flag opens.
+ */
+export const INDEX_FORMAT = 1;
+
 /** Where a kept point came from. */
 export type PointSource =
   | { kind: "watched"; name: string }
@@ -32,7 +43,7 @@ export type IndexSession = { id: string; fileName: string; startedSeq: number };
 
 /** What this browser keeps of one campaign, in `campaigns/<playthroughId>/`. */
 export type CampaignIndexContent = {
-  format: 1;
+  format: typeof INDEX_FORMAT;
   game: string;
   playthroughId: string;
   keepFiles: boolean;
@@ -42,10 +53,11 @@ export type CampaignIndexContent = {
 };
 
 /** Two copies alternate; the higher valid `writeSeq` wins. */
-export type CampaignIndex = { format: 1; writeSeq: number; checksum: string } & Omit<
-  CampaignIndexContent,
-  "format"
->;
+export type CampaignIndex = {
+  format: typeof INDEX_FORMAT;
+  writeSeq: number;
+  checksum: string;
+} & Omit<CampaignIndexContent, "format">;
 
 export type PersistRequest = Pick<CampaignIndexContent, "nextSeq" | "sessions"> & {
   points: KeptPoint[];
@@ -55,6 +67,7 @@ export type RestoreReply<D> =
   | { status: "none" | "unreadable" }
   | {
       status: "ok";
+      /** The index, without the points whose snapshots are of another version. */
       content: CampaignIndexContent;
       /** The descriptors of the points that the store holds now. */
       descriptors: D[];
@@ -90,21 +103,29 @@ export async function sealIndex(
   return { format, writeSeq, checksum, ...rest };
 }
 
-/** The index that a load uses: the newest valid copy, or null when neither is valid. */
-export async function pickIndex(copies: readonly (string | null)[]): Promise<CampaignIndex | null> {
-  let best: CampaignIndex | null = null;
+/**
+ * The index that a load uses: the newest valid copy, or null when neither is
+ * valid. `otherFormat` says that a copy is of another format.
+ */
+export async function pickIndex(copies: readonly (string | null)[]) {
+  let index: CampaignIndex | null = null;
+  let otherFormat = false;
   for (const text of copies) {
     if (text === null) continue;
     try {
       const parsed = JSON.parse(text) as CampaignIndex;
+      if (parsed.format !== INDEX_FORMAT) {
+        otherFormat ||= typeof parsed.format === "number";
+        continue;
+      }
       const { checksum, ...rest } = parsed;
-      if (parsed.format !== 1 || checksum !== (await sha256(JSON.stringify(rest)))) continue;
-      if (!best || parsed.writeSeq > best.writeSeq) best = parsed;
+      if (checksum !== (await sha256(JSON.stringify(rest)))) continue;
+      if (!index || parsed.writeSeq > index.writeSeq) index = parsed;
     } catch {
       // A copy cut short by a crash; the other one is used.
     }
   }
-  return best;
+  return { index, otherFormat };
 }
 
 /** The content of an index, without its write sequence and checksum. */

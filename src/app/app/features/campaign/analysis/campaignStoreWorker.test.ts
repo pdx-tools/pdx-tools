@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import type { KeptPoint } from "./campaignStore";
 import { campaignStoreApi } from "./campaignStoreWorker";
-import { MEMORY_LIMIT_ERROR } from "./session";
+import { MEMORY_LIMIT_ERROR, SNAPSHOT_VERSION_ERROR } from "./session";
 import type { AnalysisStore } from "./session";
 
 /** A browser's private files, in memory. */
@@ -144,6 +144,56 @@ it("never writes over kept points that it could not read", async () => {
   const visit = campaignStoreApi(Promise.resolve(store), "eu4");
   expect((await visit.restore(1, "c", 100)).status).toBe("unreadable");
   expect(await visit.persist("c", request(point("a", 0)), 20)).toEqual({ status: "readOnly" });
+});
+
+it("discards an index of another format, with its figures, and starts afresh", async () => {
+  const first = fakeStore();
+  first.held.add("a");
+  const visit1 = campaignStoreApi(Promise.resolve(first.store), "eu4");
+  await visit1.restore(1, "c", 100);
+  await visit1.persist("c", request(point("a", 0)), 20);
+  const dir = root.dirs.get("campaigns")!.dirs.get("c")!;
+  for (const [name, bytes] of dir.files) {
+    const index = JSON.parse(new TextDecoder().decode(bytes));
+    dir.files.set(name, new TextEncoder().encode(JSON.stringify({ ...index, format: 0 })));
+  }
+
+  const second = fakeStore();
+  second.held.add("b");
+  const visit2 = campaignStoreApi(Promise.resolve(second.store), "eu4");
+  expect((await visit2.restore(1, "c", 100)).status).toBe("none");
+  expect(await visit2.persist("c", request(point("b", 0)), 20)).toMatchObject({
+    status: "written",
+    kept: 1,
+  });
+  expect(snaps()).toEqual(["b.gz"]);
+});
+
+it("drops a point whose snapshot is of another version, with its figures", async () => {
+  const first = fakeStore();
+  first.held.add("a").add("b");
+  const visit1 = campaignStoreApi(Promise.resolve(first.store), "eu4");
+  await visit1.restore(1, "c", 100);
+  await visit1.persist("c", request(point("a", 0), point("b", 1)), 100);
+
+  // A later build reads a's version only.
+  const second = fakeStore();
+  const append = second.store.append.bind(second.store);
+  second.store.append = (generation, data, limit) => {
+    if (new TextDecoder().decode(data).trim() === "b")
+      throw Object.assign(Error("version"), { name: SNAPSHOT_VERSION_ERROR });
+    return append(generation, data, limit);
+  };
+  const visit2 = campaignStoreApi(Promise.resolve(second.store), "eu4");
+  const restored = await visit2.restore(1, "c", 100);
+  expect(restored).toMatchObject({ status: "ok", missing: [] });
+  expect(restored.status === "ok" && restored.content.points.map((x) => x.id)).toEqual(["a"]);
+  expect(await visit2.persist("c", request(point("a", 0)), 100)).toMatchObject({
+    status: "written",
+    kept: 1,
+    missing: 0,
+  });
+  expect(snaps()).toEqual(["a.gz"]);
 });
 
 it("writes the points that fit in the browser's quota, and stops at the first that doesn't", async () => {
