@@ -1066,6 +1066,7 @@ dependencies = [
  "eu4game-data",
  "eu4save",
  "highway",
+ "jomini",
  "pdx-fixtures",
  "pdx-save-codec",
  "pdx-tokens",

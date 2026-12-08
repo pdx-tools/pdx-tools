@@ -1,5 +1,6 @@
 use eu4app::Eu4Workspace;
 use eu4game::shared::{Eu4Parser, Eu4SaveOutput};
+use jomini::binary::TokenResolver;
 use std::io::Write;
 use std::path::Path;
 
@@ -18,8 +19,9 @@ mod workspace;
 /// without them skip; `PDX_REQUIRE_TEST_ASSETS=1`, as CI sets, fails.
 fn skip_without_assets() -> bool {
     let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
-    // A build without tokens leaves an empty token file.
-    let tokens = std::fs::metadata(assets.join("tokens/eu4-raw.bin")).is_ok_and(|x| x.len() > 0);
+    // The tokens that the build compiled in: a build from before the token
+    // file came has none, though the file has them now.
+    let tokens = !pdx_tokens::Eu4FlatTokens::new().resolver().is_empty();
     let game_data = std::fs::read_dir(assets.join("game/eu4"))
         .into_iter()
         .flatten()
