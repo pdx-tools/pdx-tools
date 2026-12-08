@@ -550,10 +550,9 @@ mod tests {
         let before = session.memory();
         let stale = snapshot_id("test", "b");
         let other = observation(descriptor("other", 14100101), &[42]).encode();
-        assert!(matches!(
-            session.append(0, &other, usize::MAX).unwrap_err(),
-            AnalysisError::DateConflict { .. }
-        ));
+        let conflict = session.append(0, &other, usize::MAX).unwrap_err();
+        assert!(matches!(conflict, AnalysisError::DateConflict { .. }));
+        assert_eq!(conflict.name().as_str(), "AnalysisDateConflict");
         assert_eq!(
             session.remove(1, std::slice::from_ref(&stale)).unwrap_err(),
             AnalysisError::Stale
