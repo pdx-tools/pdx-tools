@@ -40,6 +40,14 @@ it.skipIf(!ready)(
     expect(campaigns.size).toBe(1);
     const [campaignId] = campaigns;
 
+    // Browsers keep snapshots in this binary form. A change to it, or to
+    // what a snapshot takes from a save, raises the game's PAYLOAD_VERSION
+    // before it changes this hash, so browsers drop the snapshots they kept.
+    const golden = await crypto.subtle.digest("SHA-256", parsed[0].data);
+    expect(Buffer.from(golden).toString("hex")).toBe(
+      "95e1a46c40b8a806675921357202f3757685484ca2038e28f40d5bc82d7fce37",
+    );
+
     // The store refuses a snapshot that does not fit, and one from a
     // generation that a clear ended.
     expect(() => store.append(0, parsed[0].data, 1)).toThrow(
