@@ -175,12 +175,7 @@ impl<'g> Eu4Workspace<'g> {
             .countries()
             .filter(|x| x.tag.is_some())
             .map(|x| {
-                let name = self
-                    .game
-                    .localize_country(&x.tag)
-                    .or_else(|| x.country.name.clone())
-                    .unwrap_or_else(|| x.tag.to_string());
-
+                let name = self.localize_country(x.tag);
                 let color = country_hex_color(x.country);
                 CountryInfo {
                     tag: x.tag.to_string(),
