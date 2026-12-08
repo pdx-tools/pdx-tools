@@ -1062,6 +1062,9 @@ dependencies = [
 name = "eu4app"
 version = "0.1.0"
 dependencies = [
+ "bitcode",
+ "bytemuck",
+ "campaign-analysis",
  "eu4app",
  "eu4game",
  "eu4game-data",
@@ -1069,6 +1072,7 @@ dependencies = [
  "pdx-fixtures",
  "pdx-tokens",
  "serde",
+ "serde_json",
  "tsify",
  "wasm-bindgen",
 ]
@@ -1079,8 +1083,6 @@ version = "0.1.0"
 dependencies = [
  "base64",
  "bitcode",
- "bytemuck",
- "campaign-analysis",
  "erased-serde",
  "eu4-achievements",
  "eu4game-data",
@@ -1093,11 +1095,8 @@ dependencies = [
  "rstest",
  "schemas",
  "serde",
- "serde_json",
  "serde_path_to_error",
  "thiserror 2.0.18",
- "tsify",
- "wasm-bindgen",
 ]
 
 [[package]]
