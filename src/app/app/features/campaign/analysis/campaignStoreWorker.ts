@@ -21,6 +21,11 @@ type Loaded = {
   /** A failed load is never written over. */
   readOnly: boolean;
   writeSeq: number;
+  /**
+   * The checksum of the index as this tab last read or wrote it, which tells
+   * another tab's write: a Forget starts `writeSeq` again, so it may repeat.
+   */
+  checksum: string | null;
   content: CampaignIndexContent | null;
   /** Kept points that the load could not add, which keep their place until forgotten. */
   absent: Set<string>;
@@ -94,10 +99,11 @@ export function campaignStoreApi<S extends AnalysisStore>(opened: Promise<S>, ga
   /** The one campaign that this tab keeps, since it read its index. */
   let loaded: (Loaded & { campaignId: string }) | null = null;
 
-  // One call at a time, so a write never lands after a forget or a new restore.
+  // One call at a time, in this tab and across the tabs of the game, so a
+  // write never lands after a forget, a new restore or another tab's write.
   let queue: Promise<unknown> = Promise.resolve();
   const serial = <T>(run: () => Promise<T>): Promise<T> => {
-    const next = queue.then(run);
+    const next = queue.then(() => navigator.locks.request(`campaigns ${game}`, run));
     queue = next.catch(() => {});
     return next;
   };
@@ -117,6 +123,7 @@ export function campaignStoreApi<S extends AnalysisStore>(opened: Promise<S>, ga
   const fresh = (readOnly: boolean): Loaded => ({
     readOnly,
     writeSeq: 0,
+    checksum: null,
     content: null,
     written: "",
     absent: new Set(),
@@ -152,10 +159,37 @@ export function campaignStoreApi<S extends AnalysisStore>(opened: Promise<S>, ga
       campaignId,
       ...fresh(false),
       writeSeq: index?.writeSeq ?? 0,
+      checksum: index?.checksum ?? null,
       content,
       written: content ? JSON.stringify(content) : "",
     };
     return { state: loaded, dir, content };
+  }
+
+  /**
+   * Take up what another tab wrote since this tab read the index. The points
+   * that it added keep their place, as those that a load could not add do.
+   */
+  async function refresh(campaignId: string, state: Loaded) {
+    const dir = await campaignDir(game, campaignId, false).catch((error: unknown) => {
+      if (error instanceof DOMException && error.name === "NotFoundError") return null;
+      throw error;
+    });
+    const read = await readIndex(dir);
+    if ((read.index?.checksum ?? null) === state.checksum) return;
+    if (read.unreadable || read.otherFormat) {
+      state.readOnly = true;
+      return;
+    }
+    const known = new Set(state.content?.points.map((x) => x.id));
+    const content = read.index && indexContent(read.index);
+    for (const point of content?.points ?? []) if (!known.has(point.id)) state.absent.add(point.id);
+    Object.assign(state, {
+      writeSeq: read.index?.writeSeq ?? 0,
+      checksum: read.index?.checksum ?? null,
+      content,
+      written: content ? JSON.stringify(content) : "",
+    });
   }
 
   const restore = (generation: number, campaignId: string, limitBytes: number) =>
@@ -221,6 +255,7 @@ export function campaignStoreApi<S extends AnalysisStore>(opened: Promise<S>, ga
         for (const point of content?.points ?? []) state.absent.add(point.id);
       }
       const state = loaded!;
+      if (!state.readOnly) await refresh(campaignId, state);
       if (state.readOnly) return { status: "readOnly" };
       const store = await opened;
       const ours = new Map((state.content?.points ?? []).map((x) => [x.id, x]));
@@ -322,6 +357,7 @@ export function campaignStoreApi<S extends AnalysisStore>(opened: Promise<S>, ga
         const dir = await campaignDir(game, campaignId, true);
         const snapDir = await dir.getDirectoryHandle("snap", { create: true });
         const writeSeq = state.writeSeq + 1;
+        const index = await sealIndex(content, writeSeq);
         const started: string[] = [];
         try {
           // The figures go first, so an index never names a file that is not there.
@@ -329,7 +365,6 @@ export function campaignStoreApi<S extends AnalysisStore>(opened: Promise<S>, ga
             started.push(file);
             await writeFile(snapDir, file, gz);
           }
-          const index = await sealIndex(content, writeSeq);
           // The older copy is written, so the last index stays whole if this fails.
           await writeFile(
             dir,
@@ -357,7 +392,7 @@ export function campaignStoreApi<S extends AnalysisStore>(opened: Promise<S>, ga
         for (const point of ours.values())
           if (point.snapshot && !named.has(point.snapshot.file))
             await snapDir.removeEntry(point.snapshot.file).catch(() => {});
-        Object.assign(state, { writeSeq, content, written: text });
+        Object.assign(state, { writeSeq, checksum: index.checksum, content, written: text });
         return {
           status: full ? "full" : "written",
           kept: points.length,
