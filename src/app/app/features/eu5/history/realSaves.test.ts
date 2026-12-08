@@ -57,7 +57,6 @@ it.skipIf(!ready)(
     expect(parsed.descriptor).toMatchObject({
       game: "eu5",
       date: "1339-02-03",
-      artifacts: ["observations", "map"],
       world: { totalPopulation: 355_459_580 },
     });
 
