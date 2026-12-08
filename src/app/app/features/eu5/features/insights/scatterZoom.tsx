@@ -1,5 +1,5 @@
 import { useEffectEvent, useMemo, useState } from "react";
-import * as echarts from "echarts/core";
+import type * as echarts from "echarts/core";
 import type { EChartsOption } from "@/components/viz";
 import { chartInk, neutralFill } from "@/components/viz/echartsTheme";
 import { GameButton } from "../../components";
@@ -247,7 +247,8 @@ export function useBoxZoom(option: ScatterOption, resetKey?: string | number | b
     const zr = chart.getZr();
     const dom = chart.getDom();
     let drag: { pointerId: number; start: Pixel; end: Pixel | null } | null = null;
-    let box: echarts.graphic.Rect | null = null;
+    const box = document.createElement("div");
+    box.style.cssText = `position:absolute;pointer-events:none;background:${neutralFill};border:1px dashed ${chartInk.secondary}`;
 
     const local = (ev: MouseEvent): Pixel => {
       const rect = dom.getBoundingClientRect();
@@ -274,8 +275,7 @@ export function useBoxZoom(option: ScatterOption, resetKey?: string | number | b
       if (drag && dom.hasPointerCapture(drag.pointerId)) dom.releasePointerCapture(drag.pointerId);
       drag = null;
       dom.style.cursor = "";
-      if (box && !chart.isDisposed()) zr.remove(box);
-      box = null;
+      box.remove();
       document.removeEventListener("selectstart", noSelect);
     };
 
@@ -339,25 +339,16 @@ export function useBoxZoom(option: ScatterOption, resetKey?: string | number | b
           dom.style.cursor = "crosshair";
           chart.dispatchAction({ type: "hideTip" });
           document.addEventListener("selectstart", noSelect);
+          root.appendChild(box);
         }
         drag.end = clamp(at);
-        const shape = boxOf(drag.start, drag.end);
-        if (box) {
-          box.setShape(shape);
-        } else {
-          box = new echarts.graphic.Rect({
-            shape,
-            style: {
-              fill: neutralFill,
-              stroke: chartInk.secondary,
-              lineWidth: 1,
-              lineDash: [4, 3],
-            },
-            silent: true,
-            z: 100,
-          });
-          zr.add(box);
-        }
+        const { x, y, width, height } = boxOf(drag.start, drag.end);
+        Object.assign(box.style, {
+          left: `${x}px`,
+          top: `${y}px`,
+          width: `${width}px`,
+          height: `${height}px`,
+        });
       },
       document,
     );
