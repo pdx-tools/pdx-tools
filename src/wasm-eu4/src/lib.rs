@@ -6,10 +6,9 @@ use crate::models::{
 };
 use eu4app::{
     AchievementsScore, CountryAdvisors, CountryDetails, CountryHistory, CountryInstitution,
-    CountryMana, CountryReligions, Eu4Workspace, FileObservationFrequency, HealthData,
-    LocalizedLedger, MapPayload, MapPayloadKind, MapQuickTipPayload, Monitor, ProvinceDetails,
-    ProvinceDevDensity, Reparse, RootTree, SaveInfo, StatBreakdown, TagFilter, TimelineData,
-    TimelineKind, WarInfo,
+    CountryMana, CountryReligions, Eu4Workspace, HealthData, LocalizedLedger, MapPayload,
+    MapPayloadKind, MapQuickTipPayload, ProvinceDetails, ProvinceDevDensity, Reparse, RootTree,
+    SaveInfo, StatBreakdown, TagFilter, TimelineData, TimelineKind, WarInfo,
 };
 use eu4game::{game::Game, shared::Eu4Parser};
 use eu4save::{
@@ -74,13 +73,12 @@ pub struct SaveFile {
 impl SaveFile {
     pub fn reparse(
         &mut self,
-        frequency: Ts<FileObservationFrequency>,
+        playthrough: &str,
         save_data: Vec<u8>,
     ) -> Result<Ts<Reparse>, JsError> {
-        let frequency = frequency.to_rust()?;
         into_ts(
             self.ws
-                .reparse(frequency, &save_data, tokens::get_tokens())
+                .reparse(playthrough, &save_data, tokens::get_tokens())
                 .map_err(JsError::from)?,
         )
     }
@@ -402,10 +400,6 @@ impl SaveFile {
 
     pub fn get_war(&self, war_name: &str) -> Result<Option<Ts<WarInfo>>, JsError> {
         option_into_ts(self.ws.war(war_name))
-    }
-
-    pub fn monitoring_data(&self) -> Result<Ts<Monitor>, JsError> {
-        into_ts(self.ws.monitor())
     }
 }
 
