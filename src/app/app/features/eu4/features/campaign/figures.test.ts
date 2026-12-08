@@ -1,20 +1,19 @@
 import { expect, it } from "vitest";
-import { campaignFigures, csvSuffix, families, figureOf } from "./figures";
+import { campaignFigures, csvSuffix, figureOf } from "./figures";
 
-it("keeps each family's last option and one unit in each family", () => {
-  const chosen = { mana: "mana-banked", army: "mana-use" } as const;
+it("keeps each family's last option", () => {
+  const chosen = { mana: "mana-banked", military: "mana-use" } as const;
   expect(figureOf("mana", chosen)).toBe("mana-banked");
   // A choice that is not of the family falls back to its first figure.
-  expect(figureOf("army", chosen)).toBe("army");
-  for (const family of families)
-    expect(new Set(family.figures.map((x) => campaignFigures[x].unit)).size, family.id).toBe(1);
+  expect(figureOf("military", chosen)).toBe("army");
 });
 
 it("names the chosen option in the CSV's file name", () => {
   expect(csvSuffix("development", "autonomy-development")).toBe(
     "-campaign-development-autonomy-adjusted.csv",
   );
-  expect(csvSuffix("army", "army")).toBe("-campaign-army.csv");
+  expect(csvSuffix("military", "navy")).toBe("-campaign-military-navy.csv");
+  expect(csvSuffix("men-lost", "men-lost")).toBe("-campaign-men-lost.csv");
 });
 
 it("never writes a value just under zero as -0", () => {

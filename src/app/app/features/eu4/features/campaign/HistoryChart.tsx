@@ -82,6 +82,8 @@ export type HistoryChartProps = {
   axis: readonly [number, number];
   /** The plot takes the height that the parent gives, as a chart beside a table does. */
   fill?: boolean;
+  /** A running total: a hover adds what came since the previous save. */
+  total?: boolean;
 };
 
 const MemoStandings = memo(Standings);
@@ -619,6 +621,7 @@ export function HistoryChart(props: HistoryChartProps) {
         format={props.format}
         fine={props.fine}
         dateOf={props.dateOf}
+        total={!!props.total}
       />
       {!world && (
         <div

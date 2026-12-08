@@ -15,8 +15,13 @@ const definitions: Record<FigureId, string> = {
     "the development of the provinces that the country owns, as the Provinces table totals it.",
   "autonomy-development":
     "the country's Autonomy Adjusted Development, the save's own figure, as Country Details and the Health grid show it. What it loses to autonomy is Country Details' Average Autonomy.",
+  "core-income":
+    "last month's taxation, production, trade and gold, as the Health grid counts it: loans and one-off gains are left out.",
   army: "the men in the country's land regiments, mercenaries too, in thousands; not regiments or the force limit.",
+  navy: "every ship in the country's navies, transports too, as the Health grid counts them.",
   "max-manpower": "the country's maximum manpower in thousands, not its current pool.",
+  "men-lost":
+    "the men the country has lost in land battles and to attrition since 1444, in thousands, as Casualties counts them; rebels and peacetime too. It never goes down, so the hover says what came since the previous save.",
   "mana-use":
     "the chosen country's mana spent since 1444, stacked by what it bought. The table gives each use its own figures.",
   "mana-country":
