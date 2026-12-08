@@ -46,7 +46,7 @@ it.skipIf(!ready)(
     // before it changes this hash, so browsers drop the snapshots they kept.
     const golden = await crypto.subtle.digest("SHA-256", parsed[0].data);
     expect(Buffer.from(golden).toString("hex")).toBe(
-      "95e1a46c40b8a806675921357202f3757685484ca2038e28f40d5bc82d7fce37",
+      "ceb2478e0d98d17bd6768be973cdb8c008ddc2e516e4945bea3c254988fafcaa",
     );
 
     // The store refuses a snapshot that does not fit, and one from a

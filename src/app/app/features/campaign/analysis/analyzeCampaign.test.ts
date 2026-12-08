@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { create } from "zustand";
 import type { SnapshotDescriptor } from "./descriptor";
-import type { FileCompletion, ImportOptions } from "./importScheduler";
+import type { AnalysisSink, FileCompletion, ImportOptions } from "./importScheduler";
 
 const mocks = vi.hoisted(() => ({ importBatch: vi.fn() }));
 vi.mock("./importScheduler", () => ({
@@ -127,37 +127,77 @@ it("stops downloads once another claim releases the session", async () => {
   expect(download).not.toHaveBeenCalled();
 });
 
-it("releases replaced snapshots under the import lease", async () => {
-  const history = create<CampaignAnalysisState>()((set) => campaignAnalysisState(set));
-  history.getState().add([descriptor("eu4:old")], {}, { up: "eu4:old" });
-  mocks.importBatch.mockReset().mockResolvedValue(done);
-  let busy = false;
-  const remove = vi.fn(async () => {
-    // Another import cannot start while this one releases snapshots.
-    busy = (() => {
-      try {
-        analysisAdmission().acquireImport().release();
-        return false;
-      } catch {
-        return true;
-      }
-    })();
-  });
-  await campaignAnalyzer({
-    history,
-    analysis: {
-      claim: () => {},
-      generation: () => 1,
-      signal: () => new AbortController().signal,
-      append: vi.fn(),
-      remove,
-    },
-    parser: { refuse: () => null, start: vi.fn(), parse: vi.fn(), peakBytes: () => 0 },
-  })([], "campaign", [], ["eu4:old"]).catch(() => {});
-  expect(remove).toHaveBeenCalledWith(["eu4:old"]);
-  expect(busy).toBe(true);
-  expect(history.getState().snapshots).toEqual([]);
-  expect(history.getState().uploads).toEqual({});
+it("replaces a snapshot of its date that no save holds, under the import lease", async () => {
+  const appended = (held: boolean) => {
+    const history = create<CampaignAnalysisState>()((set) => campaignAnalysisState(set));
+    // Kept by this browser, or held by an upload.
+    history.getState().add([descriptor("eu4:old")], {}, held ? { up: "eu4:old" } : {});
+    history.setState((x) => ({ points: { "eu4:old": { ...x.points["eu4:old"], kept: true } } }));
+    return history;
+  };
+  // Two files of the date: the second does not replace the first.
+  mocks.importBatch
+    .mockReset()
+    .mockImplementation(
+      async (
+        files: File[],
+        options: ImportOptions<SnapshotDescriptor>,
+        sink: AnalysisSink<{ descriptor: SnapshotDescriptor }, SnapshotDescriptor>,
+      ) => {
+        for (const file of files) {
+          const { descriptor: stored } = await sink.append(
+            1,
+            { descriptor: descriptor(`eu4:${file.name}`) },
+            options.lease,
+          );
+          options.onFileComplete({ status: "accepted", file, descriptor: stored });
+        }
+        return done;
+      },
+    );
+  const entries = await localSaveRegistry.register("eu4", [
+    { kind: "file", file: new File(["a"], "a.eu4") },
+    { kind: "file", file: new File(["b"], "b.eu4") },
+  ]);
+  for (const held of [false, true]) {
+    const history = appended(held);
+    let busy = false;
+    const remove = vi.fn(async (_ids: string[]) => {
+      // Another import cannot start while this one releases snapshots.
+      busy = (() => {
+        try {
+          analysisAdmission().acquireImport().release();
+          return false;
+        } catch {
+          return true;
+        }
+      })();
+    });
+    await campaignAnalyzer({
+      history,
+      analysis: {
+        claim: () => {},
+        generation: () => 1,
+        signal: () => new AbortController().signal,
+        append: vi.fn(async (_generation: number, output: { descriptor: SnapshotDescriptor }) => ({
+          descriptor: output.descriptor,
+          duplicate: false,
+        })),
+        remove,
+      },
+      parser: { refuse: () => null, start: vi.fn(), parse: vi.fn(), peakBytes: () => 0 },
+      releaseEarlierVersions: true,
+    })(entries, "campaign");
+    const ids = history.getState().snapshots.map((x) => x.id);
+    if (held) {
+      expect(remove).not.toHaveBeenCalled();
+      expect(ids).toEqual(["eu4:a.eu4", "eu4:b.eu4", "eu4:old"]);
+    } else {
+      expect(remove.mock.calls).toEqual([[["eu4:old"]]]);
+      expect(busy).toBe(true);
+      expect(ids).toEqual(["eu4:a.eu4", "eu4:b.eu4"]);
+    }
+  }
 });
 
 it("ends an import when another claim releases the session while files are read", async () => {

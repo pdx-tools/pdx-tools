@@ -4,6 +4,8 @@ import { Dialog } from "@/components/Dialog";
 import { forgetCampaign } from "@/features/campaign/analysis/useCampaignStore";
 import { eu4Analysis } from "@/features/eu4/analysis/analysisClient";
 import { useEu4History } from "@/features/eu4/analysis/store";
+import { captureException } from "@/lib/captureException";
+import { getErrorMessage } from "@/lib/getErrorMessage";
 import type { ManaUse } from "@/wasm/wasm_eu4";
 import type { FigureId } from "./figures";
 import { MANA_USES, useFullName } from "./mana";
@@ -49,10 +51,10 @@ export function CampaignHelp({
   figure: FigureId;
   campaignId: string | null;
 }) {
-  const stored = useEu4History((state) =>
-    state.stored?.campaignId === campaignId ? state.stored : null,
+  const storage = useEu4History((state) =>
+    state.stored?.campaignId === campaignId ? state.stored.state : null,
   );
-  const saves = (count: number) => `${count} ${count === 1 ? "save" : "saves"}`;
+  const kept = useKept(campaignId);
   return (
     <>
       <p>Like the game&apos;s Ledger, across every save of your campaign.</p>
@@ -130,16 +132,18 @@ export function CampaignHelp({
         The campaign list keeps one save for each date; &ldquo;Not shown&rdquo; lists the other
         saves of a shown date. The CSV has every figure of the chart&apos;s countries and the world.
       </p>
-      <p>
-        Storage: the figures of each save read stay in this browser between visits. The browser may
-        delete them if it runs low on space.
-      </p>
-      {campaignId && stored && (stored.kept > 0 || stored.state === "unreadable") && (
+      {storage === "unavailable" ? (
+        <p>Storage: this browser doesn&apos;t keep the figures between visits.</p>
+      ) : (
+        <p>
+          Storage: the figures of each save read stay in this browser between visits. The browser
+          may delete them if it runs low on space.
+        </p>
+      )}
+      {campaignId && kept > 0 && (
         <DeleteFigures campaignId={campaignId}>
           <Button className="self-start">
-            {stored.state === "unreadable"
-              ? "Delete the saved figures…"
-              : `Delete the figures of ${saves(stored.kept)}…`}
+            Delete the figures of {kept} {kept === 1 ? "save" : "saves"}…
           </Button>
         </DeleteFigures>
       )}
@@ -169,26 +173,32 @@ export function DeleteFigures({
   campaignId: string;
   children: React.ReactNode;
 }) {
-  const stored = useEu4History((state) =>
-    state.stored?.campaignId === campaignId ? state.stored : null,
-  );
+  const kept = useKept(campaignId);
   const [open, setOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const unreadable = stored?.state === "unreadable";
-  const kept = stored?.kept ?? 0;
+  const [error, setError] = useState<string | null>(null);
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog
+      open={open}
+      onOpenChange={(open) => {
+        setOpen(open);
+        setError(null);
+      }}
+    >
       <Dialog.Trigger asChild>{children}</Dialog.Trigger>
       <Dialog.Content>
         <Dialog.Title>
-          {unreadable
-            ? "Delete the saved figures?"
-            : `Delete the figures of ${kept} ${kept === 1 ? "save" : "saves"}?`}
+          Delete the figures of {kept} {kept === 1 ? "save" : "saves"}?
         </Dialog.Title>
         <Dialog.Description>
           The saves open in this tab stay on the chart, and your save files aren&apos;t touched.
           Points added while watching have no file of their own, so they can&apos;t be added again.
         </Dialog.Description>
+        {error && (
+          <p role="alert" className="text-red-700 dark:text-red-400">
+            The figures could not be deleted: {error}
+          </p>
+        )}
         <Dialog.Footer>
           <Dialog.Close asChild>
             <Button>Cancel</Button>
@@ -198,9 +208,13 @@ export function DeleteFigures({
             disabled={deleting}
             onClick={async () => {
               setDeleting(true);
+              setError(null);
               try {
                 await forgetCampaign(useEu4History, eu4Analysis, campaignId);
                 setOpen(false);
+              } catch (error) {
+                setError(getErrorMessage(error));
+                captureException(error, { tags: { msg: "campaign-store" } });
               } finally {
                 setDeleting(false);
               }
@@ -211,5 +225,14 @@ export function DeleteFigures({
         </Dialog.Footer>
       </Dialog.Content>
     </Dialog>
+  );
+}
+
+/** How many points of the campaign this browser keeps. */
+function useKept(campaignId: string | null) {
+  return useEu4History((state) =>
+    state.stored?.campaignId === campaignId
+      ? Object.values(state.points).filter((x) => x.kept).length
+      : 0,
   );
 }

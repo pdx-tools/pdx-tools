@@ -123,10 +123,8 @@ export type CampaignSave = Readonly<{
 
 /** Why the browser has the figures of a save but no file to open. */
 export type FiguresOnlyReason =
-  /** A watched state on the game's current path. */
+  /** A watched state, which the game wrote over. */
   | "writtenOver"
-  /** A watched state that the game left when it went back. */
-  | "otherBranch"
   /** A save whose file this tab does not have. */
   | "notOpen";
 

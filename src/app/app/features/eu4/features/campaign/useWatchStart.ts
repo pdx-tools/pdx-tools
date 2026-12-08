@@ -5,13 +5,13 @@ import type { AnalysisSave } from "@/features/eu4/analysis/campaignSaves";
 
 /** The first column of the watched session, or -1 when no column is of it. */
 export function useWatchStart(columns: readonly AnalysisSave[]) {
-  const session = useEu4Watch((state) => state.watching?.session ?? null);
+  const watch = useEu4Watch((state) => state.watching?.watch ?? null);
   const points = useEu4History((state) => state.points);
   return useMemo(
     () =>
-      session === null
+      watch === null
         ? -1
-        : columns.findIndex((x) => !!x.snapshot && points[x.snapshot.id]?.session === session),
-    [session, points, columns],
+        : columns.findIndex((x) => !!x.snapshot && points[x.snapshot.id]?.watch === watch),
+    [watch, points, columns],
   );
 }

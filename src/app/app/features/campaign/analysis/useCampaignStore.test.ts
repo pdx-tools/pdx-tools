@@ -1,19 +1,22 @@
 import { afterEach, expect, it, vi } from "vitest";
 import type * as React from "react";
 
+/** The cleanups of the effects that ran. */
+const cleanups = vi.hoisted(() => [] as (() => void)[]);
 // Run the hook as a function: the effect runs at once.
 vi.mock("react", async (original) => ({
   ...(await original<typeof React>()),
-  useEffect: (effect: () => void) => void effect(),
+  useEffect: (effect: () => (() => void) | void) => {
+    const cleanup = effect();
+    if (cleanup) cleanups.push(cleanup);
+  },
 }));
 import { create } from "zustand";
 import { campaignAnalysisState } from "./analysisState";
 import type { CampaignAnalysisState } from "./analysisState";
-import { campaignDir } from "./campaignStore";
-import type { KeptPoint } from "./campaignStore";
 import { campaignStoreApi } from "./campaignStoreWorker";
 import type { SnapshotDescriptor } from "./descriptor";
-import { Dir } from "./fakePrivateFiles";
+import { Dir, fakeLocks } from "./fakePrivateFiles";
 import { forgetCampaign, useCampaignStore } from "./useCampaignStore";
 import type { StoringAnalysisWorkerClient } from "./workerClient";
 import type { AnalysisStore } from "./session";
@@ -23,76 +26,143 @@ vi.stubGlobal("navigator", {
   storage: {
     getDirectory: async () => root,
     estimate: async () => ({ quota: 1e9, usage: 0 }),
-    persisted: async () => false,
     persist: () => new Promise(() => {}),
   },
-  locks: { request: (_name: string, run: () => Promise<unknown>) => run() },
+  locks: fakeLocks(),
 });
 afterEach(() => {
+  for (const cleanup of cleanups.splice(0)) cleanup();
   root = new Dir();
+  vi.useRealTimers();
 });
 
-const history = () => create<CampaignAnalysisState>()((set) => campaignAnalysisState(set));
+const descriptor = (id: string) =>
+  ({ id, campaignId: "c", dateSort: 15000101 + id.charCodeAt(0) }) as SnapshotDescriptor;
 
-const client = (restore: () => Promise<unknown>) => {
-  const persist = vi.fn(async () => ({ status: "written", kept: 1, ids: ["a"], missing: 0 }));
+/** A tab of the campaign: its analysis state, and a worker whose snapshot of a point is its ID. */
+function tab() {
+  const held = new Set<string>();
+  const store = {
+    append: (_generation: number, data: Uint8Array) => {
+      const id = new TextDecoder().decode(data);
+      held.add(id);
+      return { descriptor: descriptor(id), duplicate: false, memory: {} };
+    },
+    snapshot: (id: string) => {
+      if (!held.has(id)) throw Error("not held");
+      return { descriptor: descriptor(id), data: new TextEncoder().encode(id) };
+    },
+    memory: () => ({ bufferBytes: 0 }),
+  } as unknown as AnalysisStore;
+  const api = campaignStoreApi(Promise.resolve(store), "eu4");
   const analysis = {
     generation: () => 1,
     claim: () => {},
-    restore,
-    persist,
-    forget: async () => {},
+    restore: async (campaignId: string) => ({
+      generation: 1,
+      reply: await api.restore(1, campaignId, 100),
+    }),
+    persist: vi.fn(api.persist),
+    forget: api.forget,
     remove: async () => {},
-  } as unknown as StoringAnalysisWorkerClient<AnalysisStore>;
-  return { analysis, persist };
-};
-
-it("restores the points that the worker kept under the campaign's game", async () => {
-  const store = { snapshot: (id: string) => ({ data: new TextEncoder().encode(id) }) };
-  const point: KeptPoint = {
-    id: "a",
-    seq: 0,
-    date: { year: 1500, month: 1, day: 1 },
-    parent: null,
-    session: null,
-    source: { kind: "dropped", name: "a.eu4" },
-    sourceKeys: [],
   };
-  const worker = campaignStoreApi(Promise.resolve(store as unknown as AnalysisStore), "eu4");
-  await worker.persist("c", { nextSeq: 1, sessions: [], points: [point] }, 100);
+  const history = create<CampaignAnalysisState>()((set) => campaignAnalysisState(set));
+  /** A save that this tab read. */
+  const read = (id: string) => {
+    held.add(id);
+    history.getState().add([descriptor(id)]);
+  };
+  const open = (game = "eu4") =>
+    useCampaignStore({
+      history,
+      analysis: analysis as unknown as StoringAnalysisWorkerClient<AnalysisStore>,
+      game,
+      playthroughId: "c",
+    });
+  const forget = () =>
+    forgetCampaign(history, analysis as unknown as StoringAnalysisWorkerClient<AnalysisStore>, "c");
+  const kept = () =>
+    Object.entries(history.getState().points).flatMap(([id, x]) => (x.kept ? [id] : []));
+  return { history, analysis, read, open, forget, kept };
+}
 
-  const restore = vi.fn(async () => ({ generation: 1, reply: { status: "none" } }));
-  const { analysis } = client(restore);
-  useCampaignStore({ history: history(), analysis, game: "eu4", playthroughId: "c" });
-  await vi.waitFor(() => expect(restore).toHaveBeenCalledOnce());
+/** The points that a new visit restores. */
+async function restored() {
+  const visit = tab();
+  visit.open();
+  await vi.waitFor(() => expect(visit.history.getState().stored?.state).toBe("ready"));
+  return visit.history.getState().snapshots.map((x) => x.id);
+}
 
-  // The same ID in another game is another campaign, with nothing kept.
-  const other = history();
-  const elsewhere = vi.fn();
-  const eu5 = client(elsewhere).analysis;
-  useCampaignStore({ history: other, analysis: eu5, game: "eu5", playthroughId: "c" });
-  await vi.waitFor(() => expect(other.getState().stored?.state).toBe("ready"));
-  expect(elsewhere).not.toHaveBeenCalled();
+it("keeps a new point once, deletes a kept point that the tab removes, and restores the rest", async () => {
+  vi.useFakeTimers();
+  const one = tab();
+  one.open();
+  await vi.waitFor(() => expect(one.history.getState().stored?.state).toBe("ready"));
+  one.read("a");
+  one.read("b");
+  await vi.advanceTimersByTimeAsync(1000);
+  await vi.waitFor(() => expect(one.kept()).toEqual(["a", "b"]));
+  expect(one.analysis.persist).toHaveBeenCalledOnce();
+
+  // A later save of the date replaced b, say.
+  one.history.getState().forget(["b"]);
+  await vi.advanceTimersByTimeAsync(1000);
+  await vi.waitFor(() => expect(one.analysis.persist).toHaveBeenCalledTimes(2));
+  expect(one.analysis.persist).toHaveBeenLastCalledWith("c", { points: [], removed: ["b"] });
+  vi.useRealTimers();
+  expect(await restored()).toEqual(["a"]);
 });
 
-it("writes this visit's points after a Forget of an unreadable index", async () => {
+it("keeps a Delete in another tab: a restored point is never written again", async () => {
   vi.useFakeTimers();
-  // The campaign's folder is there, but its index can't be read.
-  await campaignDir("eu4", "c", true);
-  const state = history();
-  state.getState().add([{ id: "a", campaignId: "c", dateSort: 15100101 } as SnapshotDescriptor]);
-  const { analysis, persist } = client(async () => ({
-    generation: 1,
-    reply: { status: "unreadable" },
-  }));
-  useCampaignStore({ history: state, analysis, game: "eu4", playthroughId: "c" });
-  await vi.waitFor(() => expect(state.getState().stored?.state).toBe("unreadable"));
-  expect(persist).not.toHaveBeenCalled();
-
-  await forgetCampaign(state, analysis, "c");
+  const seed = tab();
+  seed.open();
+  await vi.waitFor(() => expect(seed.history.getState().stored).not.toBeNull());
+  seed.read("a");
   await vi.advanceTimersByTimeAsync(1000);
-  expect(persist).toHaveBeenCalledOnce();
-  expect(state.getState().stored).toMatchObject({ state: "ready", kept: 1 });
-  expect(state.getState().points.a.kept).toBe(true);
+  await vi.waitFor(() => expect(seed.kept()).toEqual(["a"]));
+
+  const two = tab();
+  two.open();
+  await vi.waitFor(() => expect(two.kept()).toEqual(["a"]));
+  const one = tab();
+  one.open();
+  await vi.waitFor(() => expect(one.kept()).toEqual(["a"]));
+  await one.forget();
+  expect(one.history.getState().snapshots).toEqual([]);
+
+  // The other tab still shows a, and keeps its next point.
+  two.read("b");
+  await vi.advanceTimersByTimeAsync(1000);
+  await vi.waitFor(() => expect(two.kept()).toEqual(["a", "b"]));
   vi.useRealTimers();
+  expect(await restored()).toEqual(["b"]);
+});
+
+it("writes the change of the last second when the campaign closes", async () => {
+  vi.useFakeTimers();
+  const one = tab();
+  one.open();
+  await vi.waitFor(() => expect(one.history.getState().stored).not.toBeNull());
+  one.read("a");
+  for (const cleanup of cleanups.splice(0)) cleanup();
+  await vi.waitFor(() => expect(one.analysis.persist).toHaveBeenCalledOnce());
+  vi.useRealTimers();
+  expect(await restored()).toEqual(["a"]);
+});
+
+it("restores a campaign only from its own game", async () => {
+  const eu4 = tab();
+  eu4.open();
+  await vi.waitFor(() => expect(eu4.history.getState().stored).not.toBeNull());
+  eu4.read("a");
+  for (const cleanup of cleanups.splice(0)) cleanup();
+  await vi.waitFor(() => expect(eu4.analysis.persist).toHaveBeenCalledOnce());
+
+  // The same ID in another game is another campaign, with nothing kept.
+  const eu5 = tab();
+  eu5.open("eu5");
+  await vi.waitFor(() => expect(eu5.history.getState().stored?.state).toBe("ready"));
+  expect(eu5.history.getState().snapshots).toEqual([]);
 });

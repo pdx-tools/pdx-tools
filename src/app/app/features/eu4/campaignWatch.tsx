@@ -5,9 +5,8 @@ import { localSaveRegistry } from "@/features/campaign/localSaves";
 import { fileVersion, sameFileVersion } from "@/features/campaign/types";
 import type { FileVersion, OpenSave, PlaythroughId } from "@/features/campaign/types";
 import { useIsCampaignAnalysisEnabled } from "@/features/campaign/analysis/useIsCampaignAnalysisEnabled";
-import { descriptorDate } from "@/features/campaign/analysis/descriptor";
 import { isAnalysisPaused } from "@/features/campaign/analysis/analysisState";
-import { formatLongDate } from "@/features/timeline/date";
+import { keepDurable } from "@/features/campaign/analysis/useCampaignStore";
 import { captureException } from "@/lib/captureException";
 import { emitEvent } from "@/lib/events";
 import { toast } from "@/lib/toast";
@@ -18,14 +17,11 @@ import type { Eu4Store } from "./store";
 import { getEu4Worker } from "./worker/getEu4Worker";
 import type { Eu4Snapshot } from "./analysis/analysisTypes";
 import { adoptWatchStart } from "@/features/campaign/analysis/watchedWrite";
-import type { WriteClass } from "@/features/campaign/analysis/watchedWrite";
-import { pointKey } from "./analysis/campaignSaves";
-import { selectSave } from "./features/campaign/view";
 
 /** The file that the game writes, while the player watches it. */
 export type WatchedFile = Readonly<{
-  /** The watch run. Its writes share it as their campaign point session. */
-  session: string;
+  /** The watch run, which the campaign points of its writes name. */
+  watch: string;
   entryId: string;
   name: string;
   playthroughId: PlaythroughId;
@@ -57,15 +53,15 @@ export function startWatching(open: OpenSave, keepFigures: boolean) {
   const { entryId, ref, fileVersion } = open.source;
   const { playthroughId } = open;
   if (entryId === null || playthroughId === null) return;
-  // A watched write has no file of its own, so ask the browser again to keep the figures.
-  if (keepFigures) void navigator.storage?.persist().catch(() => false);
+  // A watched write has no file of its own, so ask the browser to keep the figures.
+  if (keepFigures) void keepDurable();
   failed.view = null;
   parsedWrite = null;
   failed.figures = null;
   emitEvent({ kind: "Save watching" });
   useEu4Watch.setState({
     watching: {
-      session: crypto.randomUUID(),
+      watch: crypto.randomUUID(),
       entryId,
       name: ref.name,
       playthroughId,
@@ -176,16 +172,17 @@ type WatchContext = {
   keepFigures: boolean;
 };
 
-async function readWrite(context: () => WatchContext) {
+/** Read the watched file once: the view follows a new write, and analysis keeps its figures. */
+export async function readWrite(context: () => WatchContext) {
   const watching = useEu4Watch.getState().watching;
   if (!watching) return;
   // The player can stop the watch, or open another campaign, during a read.
   const current = () =>
-    useEu4Watch.getState().watching?.session === watching.session &&
+    useEu4Watch.getState().watching?.watch === watching.watch &&
     context().open?.playthroughId === watching.playthroughId;
   const update = (patch: Partial<WatchedFile>) =>
     useEu4Watch.setState((state) =>
-      state.watching?.session === watching.session
+      state.watching?.watch === watching.watch
         ? { watching: { ...state.watching, ...patch } }
         : state,
     );
@@ -209,12 +206,18 @@ async function readWrite(context: () => WatchContext) {
   };
 
   const { store, open, opening, keepFigures } = context();
+  // A paused campaign, such as after a failure or Stop, keeps no new figures until it resumes.
+  const history = useEu4History.getState();
+  const keep =
+    keepFigures &&
+    history.analysisEnabledCampaigns.includes(watching.playthroughId) &&
+    !isAnalysisPaused(history, watching.playthroughId);
   const parsed = store.getState().save.fileVersion;
   const viewBehind = !parsed || !sameFileVersion(parsed, version);
   if (isWatchedOpen(watching, open) && viewBehind && opening === null) {
     if (failedBefore(failed.view)) return;
     const result = await getEu4Worker()
-      .eu4Reparse(handle, file, watching.playthroughId, keepFigures)
+      .eu4Reparse(handle, file, watching.playthroughId, keep)
       .catch((error: unknown) => {
         // The game can still be writing the file. The next write is read again.
         failed.view = version;
@@ -241,27 +244,18 @@ async function readWrite(context: () => WatchContext) {
     if (isWatchedOpen(watching, context().open) || !registered?.version) return;
     if (!sameFileVersion(registered.version, file)) await localSaveRegistry.verify(entry.id);
   };
-  // A paused campaign, such as after a failure or Stop, keeps no new figures until it resumes.
-  const history = useEu4History.getState();
-  const keep =
-    keepFigures &&
-    history.analysisEnabledCampaigns.includes(watching.playthroughId) &&
-    !isAnalysisPaused(history, watching.playthroughId);
   if (!keep) return readDate();
-  const read = history.sources[entry.id];
+  const read = useEu4History.getState().sources[entry.id];
   if (read && sameFileVersion(read.version, version) && current()) {
     // Analysis read the file before the watch began: that state starts the run.
-    const adopted = adoptWatchStart(history, entry, watching.session);
+    const adopted = adoptWatchStart(useEu4History.getState(), entry.id, watching.watch);
     if (adopted) useEu4History.setState(adopted);
   }
   if ((read && sameFileVersion(read.version, version)) || failedBefore(failed.figures))
     return readDate();
   if (!current()) return;
   // The file as the player opened it starts the run; the game did not go back.
-  const start =
-    !!watching.startVersion &&
-    sameFileVersion(watching.startVersion, version) &&
-    !Object.values(history.points).some((x) => x.session === watching.session);
+  const start = !!watching.startVersion && sameFileVersion(watching.startVersion, version);
   // A write that the viewer parsed is not parsed again.
   const ready = parsedWrite && sameFileVersion(parsedWrite.version, version) ? parsedWrite : null;
   // An append sends the snapshot's bytes away, so only a busy import keeps it for a retry.
@@ -269,7 +263,7 @@ async function readWrite(context: () => WatchContext) {
     entry,
     file,
     watching.playthroughId,
-    watching.session,
+    watching.watch,
     start,
     ready?.snapshot,
   ).catch((error: unknown) => {
@@ -290,37 +284,8 @@ async function readWrite(context: () => WatchContext) {
       return readDate();
     case "busy":
       return readDate();
-    case "branched":
-      if (current() && !start) branchedToast(store, watching.playthroughId, outcome);
-      update({ figuresError: null, writing: false });
-      return;
-    case "added":
-    case "replaced":
-    case "duplicate":
+    case "kept":
       update({ figuresError: null, writing: false });
       return;
   }
-}
-
-/** The game went back: the later points stay on another branch, which Show it selects. */
-function branchedToast(
-  store: Eu4Store,
-  playthroughId: PlaythroughId,
-  { id, tip, left }: Extract<WriteClass, { kind: "branched" }>,
-) {
-  const snapshot = useEu4History.getState().snapshots.find((x) => x.id === id);
-  if (!snapshot) return;
-  toast.info(`The game went back to ${formatLongDate(descriptorDate(snapshot))}.`, {
-    description:
-      left === 1
-        ? "Its later save stays on another branch."
-        : `Its ${left} later saves stay on another branch.`,
-    action: {
-      label: "Show it",
-      onClick: () => {
-        selectSave(playthroughId, pointKey(useEu4History.getState(), tip));
-        store.getState().actions.setCampaignSheet({ open: true });
-      },
-    },
-  });
 }
