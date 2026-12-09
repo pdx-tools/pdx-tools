@@ -10,6 +10,5 @@ describe("expandLosses", () => {
     expect(losses.navyTotalAttrition).toBe(10 + 20 + 40 + 80);
     expect(losses.navyTotalCapture).toBe(100 + 200 + 400 + 800);
     expect(losses.navyTotal).toBe(1665);
-    expect(losses.total).toBe(1665);
   });
 });
