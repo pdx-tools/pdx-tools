@@ -1,0 +1,14 @@
+{
+  "sections": {
+    "improvements": [
+      "EU4: saves from the same campaign are grouped into one playthrough more reliably",
+      "Minor page speed improvements when loading a save"
+    ],
+    "fixes": [
+      "EU4: show culture, religion, and area names instead of ids",
+      "EU4: show the tag of custom nations saved without a name",
+      "EU4: navy loss totals no longer count light ships twice and leave out transports",
+      "EU5: fix building level calculation for location owner"
+    ]
+  }
+}
