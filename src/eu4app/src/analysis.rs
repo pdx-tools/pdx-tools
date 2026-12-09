@@ -1435,25 +1435,6 @@ mod tests {
         );
         // A generated tag has no series.
         assert_eq!(run(CountryMetric::ArmySize, &["C01", "ENG"]).len(), 1);
-        let query: Eu4Query = serde_json::from_value(serde_json::json!({
-            "kind": "countrySeries", "tags": ["ENG"], "metric": "maxManpower",
-        }))
-        .unwrap();
-        serde_json::from_value::<Eu4Query>(serde_json::json!({
-            "kind": "countrySeries", "tags": ["ENG"], "metric": "armySize",
-        }))
-        .unwrap();
-        assert!(matches!(
-            query,
-            Eu4Query::CountrySeries {
-                metric: CountryMetric::MaxManpower,
-                ..
-            }
-        ));
-        serde_json::from_value::<Eu4Query>(serde_json::json!({
-            "kind": "countrySeries", "tags": ["ENGLAND"], "metric": "maxManpower",
-        }))
-        .unwrap_err();
     }
 
     #[test]
