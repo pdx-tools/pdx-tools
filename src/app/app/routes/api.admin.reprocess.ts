@@ -4,7 +4,7 @@ import { withDb } from "@/server-lib/db/middleware";
 import { ValidationError } from "@/server-lib/errors";
 import { log } from "@/server-lib/logging";
 import { withCore } from "@/server-lib/middleware";
-import { REPROCESS_BATCH_SIZE } from "@/server-lib/models";
+import { REPROCESS_MAX_ENTRIES } from "@/server-lib/models";
 import type { ReprocessResponse } from "@/server-lib/models";
 import { sql } from "drizzle-orm";
 import { DrizzleQueryError } from "drizzle-orm/errors";
@@ -60,7 +60,7 @@ const SaveUpdate = z
 
 const ReprocessBody = z
   .array(z.strictObject({ saveId: z.string(), save: SaveUpdate }))
-  .max(REPROCESS_BATCH_SIZE);
+  .max(REPROCESS_MAX_ENTRIES);
 
 export const action = withCore(
   withDb(async ({ request, context }: Route.ActionArgs, { db }) => {

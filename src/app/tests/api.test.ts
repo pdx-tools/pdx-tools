@@ -6,7 +6,7 @@ import { eu4AchievementBests, eu4Saves, eu5Saves, users } from "@/server-lib/db/
 import type { NewEu5Save, NewSave, UserSaves } from "@/server-lib/db";
 import { beforeEach, expect, test } from "vitest";
 import { asc, eq, inArray, sql } from "drizzle-orm";
-import { REPROCESS_BATCH_SIZE } from "@/server-lib/models";
+import { REPROCESS_MAX_ENTRIES } from "@/server-lib/models";
 import type { ReprocessResponse, SavePostResponse } from "@/server-lib/models";
 import { pdxFns } from "@/server-lib/functions";
 import type { AchievementApiResponse } from "@/routes/api.achievements.$achievementId";
@@ -855,7 +855,7 @@ test("reprocess rejects a bad request and changes nothing", async () => {
     [change, { saveId: "b", save: { score_date: "1500.1.1" } }],
     [change, { saveId: "b", save: { days: "200" } }],
     [change, { saveId: "a", save: { days: 1 } }],
-    Array.from({ length: REPROCESS_BATCH_SIZE + 1 }, (_, i) => ({ saveId: `s${i}`, save: {} })),
+    Array.from({ length: REPROCESS_MAX_ENTRIES + 1 }, (_, i) => ({ saveId: `s${i}`, save: {} })),
   ];
   for (const body of rejected) {
     expect((await reprocess(body)).status).toBe(400);

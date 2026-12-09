@@ -120,14 +120,11 @@ export interface SavePostResponse {
 }
 
 /**
- * The most entries in one request to the admin reprocess endpoint. A
- * statement that changes the leaderboard columns of more than 1,000 saves
- * makes the update trigger rebuild every achievement best (migration 0008),
- * which locks every bests row until commit, so a request stays on the
- * per-pair rebuild. `pdx-admin reprocess --upload` sends batches of this
- * size too.
+ * The most entries in one request to the admin reprocess endpoint: about six
+ * times the EU4 saves of 2026, so that one request carries a whole reprocess.
+ * A full file of this many is about 30 MB, below the Workers body limit.
  */
-export const REPROCESS_BATCH_SIZE = 1000;
+export const REPROCESS_MAX_ENTRIES = 50_000;
 
 export interface ReprocessResponse {
   updated: number;
