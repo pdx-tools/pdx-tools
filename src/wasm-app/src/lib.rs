@@ -19,7 +19,6 @@ pub fn achievements() -> Result<Ts<AchievementList>, JsError> {
     Ok(AchievementList(achieves).into_ts()?)
 }
 
-// equivalent to eu4_days_to_date
 #[wasm_bindgen]
 pub fn eu4_days_to_date(days: i32) -> String {
     Date::from_ymd(1444, 11, 11)

@@ -6,7 +6,7 @@ use eu4save::models::GameDifficulty;
 use rayon::iter::{ParallelBridge, ParallelIterator};
 use serde::{Deserialize, Deserializer, Serialize, de};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fmt,
     io::{self, Cursor, Read},
     path::PathBuf,
@@ -193,14 +193,21 @@ fn upload_saves(
     api_key: &str,
     saves: &[ReprocessEntry],
 ) -> anyhow::Result<ExitCode> {
+    // A save in two of the given directories would otherwise stop the run
+    // partway, at the batch that has both.
+    let mut ids = HashSet::new();
+    if let Some(dupe) = saves.iter().find(|x| !ids.insert(&x.save_id)) {
+        bail!("save {} is in the input more than once", dupe.save_id);
+    }
+
     let url = format!("{}/api/admin/reprocess", site.trim_end_matches('/'));
     let batches = saves.len().div_ceil(BATCH_SIZE);
     let (mut updated, mut unchanged, mut not_found) = (0, 0, Vec::new());
     for (i, batch) in saves.chunks(BATCH_SIZE).enumerate() {
         let body = serde_json::to_vec(batch)?;
 
-        // Each request is one transaction, and an update writes the same
-        // values again, so a failed batch can be sent again.
+        // Each request is one transaction and idempotent, so a failed batch
+        // can be sent again.
         let mut attempt = 1;
         let resp = loop {
             let result = attohttpc::post(&url)
@@ -405,7 +412,7 @@ fn diff_saves(db: &FlatSave, a: ParsedFile) -> anyhow::Result<UpdateSave> {
     };
 
     Ok(UpdateSave {
-        patch: a.patch.ne(&patch).then_some(patch),
+        patch: a.patch.ne(&patch).then_some(a.patch),
         playthrough_id: a
             .playthrough_id
             .ne(&db.playthrough_id)

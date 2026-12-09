@@ -779,7 +779,15 @@ test("reprocess changes only the fields of the update", async () => {
   // change, and `null` clears a field.
   const counts = await client.post<ReprocessResponse>("/api/admin/reprocess", [
     { saveId: "p1-moved", save: { playthrough_id: "p5" } },
-    { saveId: "kept", save: { achievements: [BOARD, 19], player_start_tag: null } },
+    {
+      saveId: "kept",
+      save: {
+        achievements: [BOARD, 19],
+        player_start_tag: null,
+        game_difficulty: "VeryHard",
+        patch: { first: 1, second: 38, third: 2, fourth: 3 },
+      },
+    },
     { saveId: "cleared", save: { achievements: [] } },
     { saveId: "same", save: { playthrough_id: "p4", achievements: [BOARD], days: 500 } },
     { saveId: "unknown", save: { playthrough_id: "p6" } },
@@ -793,15 +801,38 @@ test("reprocess changes only the fields of the update", async () => {
         playthroughId: eu4Saves.playthroughId,
         achieveIds: eu4Saves.achieveIds,
         playerStartTag: eu4Saves.playerStartTag,
+        difficulty: eu4Saves.gameDifficulty,
+        patch: sql<string>`concat_ws('.', ${eu4Saves.saveVersionFirst}, ${eu4Saves.saveVersionSecond}, ${eu4Saves.saveVersionThird}, ${eu4Saves.saveVersionFourth})`,
       })
       .from(eu4Saves)
       .where(inArray(eu4Saves.id, ["p1-moved", "kept", "cleared"]))
       .orderBy(asc(eu4Saves.id)),
   );
   expect(rows).toEqual([
-    { id: "cleared", playthroughId: "p3", achieveIds: [], playerStartTag: null },
-    { id: "kept", playthroughId: "p2", achieveIds: [BOARD, 19], playerStartTag: null },
-    { id: "p1-moved", playthroughId: "p5", achieveIds: [BOARD], playerStartTag: null },
+    {
+      id: "cleared",
+      playthroughId: "p3",
+      achieveIds: [],
+      playerStartTag: null,
+      difficulty: "normal",
+      patch: "1.37.0.0",
+    },
+    {
+      id: "kept",
+      playthroughId: "p2",
+      achieveIds: [BOARD, 19],
+      playerStartTag: null,
+      difficulty: "very_hard",
+      patch: "1.38.2.3",
+    },
+    {
+      id: "p1-moved",
+      playthroughId: "p5",
+      achieveIds: [BOARD],
+      playerStartTag: null,
+      difficulty: "normal",
+      patch: "1.37.0.0",
+    },
   ]);
   // A save that leaves its playthrough takes its own place on the board.
   expect(await boardIds(client)).toEqual(["p1-best", "p1-moved", "kept", "same"]);
@@ -832,7 +863,7 @@ test("reprocess rejects a bad request and changes nothing", async () => {
 
   // A database error in one entry undoes the others.
   const conflict = await reprocess([change, { saveId: "b", save: { hash: "a" } }]);
-  expect(conflict.ok).toBe(false);
+  expect(conflict.status).toBe(400);
 
   const rows = await withDb((db) =>
     db

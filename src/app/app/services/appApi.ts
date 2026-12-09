@@ -247,8 +247,7 @@ export const pdxApi = {
     useReprocess: () => {
       const queryClient = useQueryClient();
       return useMutation({
-        // The endpoint takes a limited number of entries per request. Each
-        // batch is all or nothing, and sending one again is harmless.
+        // The endpoint takes a limited number of entries per request.
         mutationFn: async (entries: unknown[]) => {
           const total: ReprocessResponse = { updated: 0, unchanged: 0, notFound: [] };
           for (let i = 0; i < entries.length; i += REPROCESS_BATCH_SIZE) {
@@ -262,7 +261,7 @@ export const pdxApi = {
           }
           return total;
         },
-        onSuccess: invalidateSaves(queryClient),
+        onSettled: invalidateSaves(queryClient),
       });
     },
     useAdd: () => {

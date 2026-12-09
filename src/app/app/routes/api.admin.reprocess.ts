@@ -1,5 +1,5 @@
 import { getAuth } from "@/server-lib/auth/session";
-import { table, toDbDifficulty } from "@/server-lib/db";
+import { toDbDifficulty } from "@/server-lib/db";
 import { withDb } from "@/server-lib/db/middleware";
 import { ValidationError } from "@/server-lib/errors";
 import { log } from "@/server-lib/logging";
@@ -7,6 +7,8 @@ import { withCore } from "@/server-lib/middleware";
 import { REPROCESS_BATCH_SIZE } from "@/server-lib/models";
 import type { ReprocessResponse } from "@/server-lib/models";
 import { sql } from "drizzle-orm";
+import { DrizzleQueryError } from "drizzle-orm/errors";
+import postgres from "postgres";
 import { z } from "zod";
 import { ensurePermissions } from "@/lib/auth";
 import type { Route } from "./+types/api.admin.reprocess";
@@ -14,7 +16,8 @@ import type { Route } from "./+types/api.admin.reprocess";
 const smallint = z.int().min(0).max(32767);
 
 /**
- * The fields of a save that `pdx-admin reprocess` sends, keyed by column. A
+ * The fields of a save that `pdx-admin reprocess` sends, keyed by the
+ * columns of the SET list in the update below. A
  * missing field leaves its column as it is, and `null` clears a nullable
  * column: `JSON.stringify` leaves out the undefined values, so a missing
  * field is missing from the patch that the database gets too.
@@ -36,27 +39,24 @@ const SaveUpdate = z
     patch: z.strictObject({ first: smallint, second: smallint, third: smallint, fourth: smallint }),
   })
   .partial()
-  .transform((save) => {
-    const c = table.eu4Saves;
-    return {
-      [c.hash.name]: save.hash,
-      [c.date.name]: save.date,
-      [c.days.name]: save.days,
-      [c.scoreDays.name]: save.score_days,
-      [c.playerTag.name]: save.player_tag,
-      [c.playerTagName.name]: save.player_tag_name,
-      [c.playerStartTag.name]: save.player_start_tag,
-      [c.playerStartTagName.name]: save.player_start_tag_name,
-      [c.players.name]: save.player_names,
-      [c.playthroughId.name]: save.playthrough_id,
-      [c.achieveIds.name]: save.achievements,
-      [c.gameDifficulty.name]: save.game_difficulty && toDbDifficulty(save.game_difficulty),
-      [c.saveVersionFirst.name]: save.patch?.first,
-      [c.saveVersionSecond.name]: save.patch?.second,
-      [c.saveVersionThird.name]: save.patch?.third,
-      [c.saveVersionFourth.name]: save.patch?.fourth,
-    };
-  });
+  .transform((save) => ({
+    hash: save.hash,
+    date: save.date,
+    days: save.days,
+    score_days: save.score_days,
+    player_tag: save.player_tag,
+    player_tag_name: save.player_tag_name,
+    player_start_tag: save.player_start_tag,
+    player_start_tag_name: save.player_start_tag_name,
+    players: save.player_names,
+    playthrough_id: save.playthrough_id,
+    achieve_ids: save.achievements,
+    game_difficulty: save.game_difficulty && toDbDifficulty(save.game_difficulty),
+    save_version_first: save.patch?.first,
+    save_version_second: save.patch?.second,
+    save_version_third: save.patch?.third,
+    save_version_fourth: save.patch?.fourth,
+  }));
 
 const ReprocessBody = z
   .array(z.strictObject({ saveId: z.string(), save: SaveUpdate }))
@@ -83,7 +83,7 @@ export const action = withCore(
     // On a row that a concurrent transaction changed, Postgres evaluates the
     // SET list again against the new row, which keeps the concurrent change.
     const patches = JSON.stringify(entries.map((x) => ({ id: x.saveId, patch: x.save })));
-    const [result] = await db.execute<{ updated: number; not_found: string[] }>(sql`
+    const rows = db.execute<{ updated: number; not_found: string[] }>(sql`
       WITH input AS (
         SELECT x.id, x.patch
         FROM jsonb_to_recordset(${patches}::jsonb) AS x(id text, patch jsonb)
@@ -111,6 +111,18 @@ export const action = withCore(
           WHERE NOT EXISTS (SELECT 1 FROM eu4_saves s WHERE s.id = input.id)
         ) AS not_found
     `);
+    // Two saves with the same hash is a conflict in the data, which sending
+    // the request again does not fix.
+    const [result] = await rows.catch((ex: unknown) => {
+      if (
+        ex instanceof DrizzleQueryError &&
+        ex.cause instanceof postgres.PostgresError &&
+        ex.cause.code === "23505"
+      ) {
+        throw new ValidationError(`save hash conflict: ${ex.cause.detail}`);
+      }
+      throw ex;
+    });
 
     const response: ReprocessResponse = {
       updated: result.updated,
