@@ -13,6 +13,7 @@ use std::{
     process::ExitCode,
     sync::mpsc::{channel, sync_channel},
     thread,
+    time::Duration,
 };
 use walkdir::WalkDir;
 
@@ -23,6 +24,19 @@ pub struct ReprocessArgs {
     #[arg(long)]
     reference: Option<PathBuf>,
 
+    /// Site to send the updates to, like https://pdx.tools, instead of
+    /// printing them. Needs an admin's user id and API key.
+    #[arg(long)]
+    upload: Option<String>,
+
+    /// User id of the admin account for --upload
+    #[arg(long, env = "PDX_USER_ID")]
+    user_id: Option<String>,
+
+    /// API key of the admin account for --upload
+    #[arg(long, env = "PDX_API_KEY", hide_env_values = true)]
+    api_key: Option<String>,
+
     /// Files and directories to parse
     #[arg(action = clap::ArgAction::Append)]
     files: Vec<PathBuf>,
@@ -30,6 +44,13 @@ pub struct ReprocessArgs {
 
 impl ReprocessArgs {
     pub fn run(&self) -> anyhow::Result<ExitCode> {
+        // Check the credentials before the parse, which takes minutes.
+        let upload = match (&self.upload, &self.user_id, &self.api_key) {
+            (None, _, _) => None,
+            (Some(site), Some(user_id), Some(api_key)) => Some((site, user_id, api_key)),
+            _ => bail!("--upload needs --user-id and --api-key (or PDX_USER_ID and PDX_API_KEY)"),
+        };
+
         let existing_records = if let Some(reference) = self.reference.as_ref() {
             let rdr = csv::Reader::from_path(reference)
                 .with_context(|| format!("unable to open: {}", reference.display()))?;
@@ -144,11 +165,89 @@ impl ReprocessArgs {
             })
         })?;
 
+        if let Some((site, user_id, api_key)) = upload {
+            return upload_saves(site, user_id, api_key, &saves);
+        }
+
         let stdout = io::stdout();
         let mut locked = stdout.lock();
         serde_json::to_writer(&mut locked, &saves)?;
         Ok(ExitCode::SUCCESS)
     }
+}
+
+/// The most entries that the reprocess endpoint takes in one request.
+const BATCH_SIZE: usize = 1000;
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ReprocessResponse {
+    updated: usize,
+    unchanged: usize,
+    not_found: Vec<String>,
+}
+
+fn upload_saves(
+    site: &str,
+    user_id: &str,
+    api_key: &str,
+    saves: &[ReprocessEntry],
+) -> anyhow::Result<ExitCode> {
+    let url = format!("{}/api/admin/reprocess", site.trim_end_matches('/'));
+    let batches = saves.len().div_ceil(BATCH_SIZE);
+    let (mut updated, mut unchanged, mut not_found) = (0, 0, Vec::new());
+    for (i, batch) in saves.chunks(BATCH_SIZE).enumerate() {
+        let body = serde_json::to_vec(batch)?;
+
+        // Each request is one transaction, and an update writes the same
+        // values again, so a failed batch can be sent again.
+        let mut attempt = 1;
+        let resp = loop {
+            let result = attohttpc::post(&url)
+                .basic_auth(user_id, Some(api_key))
+                .header("Content-Type", "application/json")
+                .timeout(Duration::from_secs(120))
+                .bytes(&body)
+                .send();
+            let retry = match result {
+                Ok(resp) if resp.is_success() => break resp,
+                Ok(resp) if !resp.status().is_server_error() || attempt == 3 => {
+                    let status = resp.status();
+                    bail!("batch {}/{batches}: {status}: {}", i + 1, resp.text()?);
+                }
+                Err(err) if attempt == 3 => {
+                    return Err(err).with_context(|| format!("batch {}/{batches}", i + 1));
+                }
+                Ok(resp) => resp.status().to_string(),
+                Err(err) => err.to_string(),
+            };
+            eprintln!("batch {}/{batches} failed ({retry}), trying again", i + 1);
+            thread::sleep(Duration::from_secs(attempt));
+            attempt += 1;
+        };
+
+        let counts: ReprocessResponse = serde_json::from_slice(&resp.bytes()?)
+            .with_context(|| format!("batch {}/{batches}: unexpected response", i + 1))?;
+        println!(
+            "batch {}/{batches}: {} updated, {} unchanged, {} not found",
+            i + 1,
+            counts.updated,
+            counts.unchanged,
+            counts.not_found.len()
+        );
+        updated += counts.updated;
+        unchanged += counts.unchanged;
+        not_found.extend(counts.not_found);
+    }
+
+    println!(
+        "total: {updated} updated, {unchanged} unchanged, {} not found",
+        not_found.len()
+    );
+    for id in &not_found {
+        println!("not found: {id}");
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 #[derive(Serialize)]
@@ -181,13 +280,9 @@ struct UpdateSave {
     #[serde(skip_serializing_if = "Option::is_none")]
     days: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    score_date: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     score_days: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     achievements: Option<Vec<i32>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    patch_shorthand: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     hash: Option<String>,
 }
@@ -205,10 +300,8 @@ impl From<ParsedFile> for UpdateSave {
             player_start_tag_name: Some(x.player_start_tag_name),
             date: Some(x.date),
             days: Some(x.days),
-            score_date: Some(x.score_date),
             score_days: Some(x.score_days),
             achievements: Some(x.achievements.unwrap_or_default()),
-            patch_shorthand: Some(x.patch_shorthand),
             hash: Some(x.hash),
         }
     }
@@ -226,10 +319,8 @@ impl UpdateSave {
             || self.player_start_tag_name.is_some()
             || self.date.is_some()
             || self.days.is_some()
-            || self.score_date.is_some()
             || self.score_days.is_some()
             || self.achievements.is_some()
-            || self.patch_shorthand.is_some()
             || self.hash.is_some()
     }
 }
@@ -298,7 +389,6 @@ where
 fn diff_saves(db: &FlatSave, a: ParsedFile) -> anyhow::Result<UpdateSave> {
     let a_achievements = a.achievements.clone().unwrap_or_default();
 
-    let patch_shorthand = format!("{}.{}", db.save_version_first, db.save_version_second);
     let achievements = postgres_split(&db.achieve_ids)
         .unwrap_or_default()
         .into_iter()
@@ -306,7 +396,6 @@ fn diff_saves(db: &FlatSave, a: ParsedFile) -> anyhow::Result<UpdateSave> {
         .collect::<Result<Vec<_>, _>>()
         .with_context(|| format!("unable to parse achievements: {}", db.achieve_ids))?;
     let score_days = db.score_days.unwrap_or(0);
-    let score_date = applib::eu4_days_to_date(score_days);
     let player_names = postgres_split(&db.players).context("expected at least one player")?;
     let patch = SavePatch {
         first: db.save_version_first,
@@ -340,13 +429,8 @@ fn diff_saves(db: &FlatSave, a: ParsedFile) -> anyhow::Result<UpdateSave> {
         .then_some(a.player_start_tag_name),
         date: a.date.ne(&db.date).then_some(a.date),
         days: a.days.ne(&db.days).then_some(a.days),
-        score_date: a.score_date.ne(&score_date).then_some(a.score_date),
         score_days: a.score_days.ne(&score_days).then_some(a.score_days),
         achievements: a_achievements.ne(&achievements).then_some(a_achievements),
-        patch_shorthand: a
-            .patch_shorthand
-            .ne(&patch_shorthand)
-            .then_some(a.patch_shorthand),
         hash: a.hash.ne(&db.hash).then_some(a.hash),
     })
 }

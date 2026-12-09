@@ -118,3 +118,19 @@ export type Eu5HeaderMetadata = z.infer<typeof eu5HeaderMetadata>;
 export interface SavePostResponse {
   save_id: string;
 }
+
+/**
+ * The most entries in one request to the admin reprocess endpoint. A
+ * statement that changes more than 1,000 leaderboard rows makes the
+ * `eu4_saves` update trigger rebuild every achievement best (migration 0008)
+ * and lock the whole bests table until it commits, so a request stays at
+ * the per-pair rebuild. `pdx-admin reprocess --upload` sends batches of
+ * this size too.
+ */
+export const REPROCESS_BATCH_SIZE = 1000;
+
+export interface ReprocessResponse {
+  updated: number;
+  unchanged: number;
+  notFound: string[];
+}

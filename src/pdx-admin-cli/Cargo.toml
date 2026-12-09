@@ -14,6 +14,7 @@ workspace = true
 [dependencies]
 anyhow = { workspace = true }
 applib = { workspace = true }
+attohttpc = { workspace = true }
 clap = { features = ["derive", "env"], workspace = true }
 csv = { workspace = true }
 eu4save = { workspace = true, default-features = false, features = ["serialize"] }

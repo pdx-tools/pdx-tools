@@ -1,30 +1,129 @@
 import { getAuth } from "@/server-lib/auth/session";
-import { fromParsedSave, table } from "@/server-lib/db";
+import { table, toDbDifficulty } from "@/server-lib/db";
 import { withDb } from "@/server-lib/db/middleware";
+import { ValidationError } from "@/server-lib/errors";
 import { log } from "@/server-lib/logging";
 import { withCore } from "@/server-lib/middleware";
-import type { ParsedFile } from "@/server-lib/functions";
-import { eq } from "drizzle-orm";
+import { REPROCESS_BATCH_SIZE } from "@/server-lib/models";
+import type { ReprocessResponse } from "@/server-lib/models";
+import { sql } from "drizzle-orm";
+import { z } from "zod";
 import { ensurePermissions } from "@/lib/auth";
 import type { Route } from "./+types/api.admin.reprocess";
 
-type ReprocessEntry = {
-  saveId: string;
-  save: Partial<ParsedFile>;
-};
+const smallint = z.int().min(0).max(32767);
+
+/**
+ * The fields of a save that `pdx-admin reprocess` sends, keyed by column. A
+ * missing field leaves its column as it is, and `null` clears a nullable
+ * column: `JSON.stringify` leaves out the undefined values, so a missing
+ * field is missing from the patch that the database gets too.
+ */
+const SaveUpdate = z
+  .strictObject({
+    hash: z.string(),
+    date: z.string(),
+    days: z.int32(),
+    score_days: z.int32(),
+    player_tag: z.string(),
+    player_tag_name: z.string(),
+    player_start_tag: z.string().nullable(),
+    player_start_tag_name: z.string().nullable(),
+    player_names: z.array(z.string()),
+    playthrough_id: z.string(),
+    achievements: z.array(z.int32()),
+    game_difficulty: z.enum(["VeryEasy", "Easy", "Normal", "Hard", "VeryHard"]),
+    patch: z.strictObject({ first: smallint, second: smallint, third: smallint, fourth: smallint }),
+  })
+  .partial()
+  .transform((save) => {
+    const c = table.eu4Saves;
+    return {
+      [c.hash.name]: save.hash,
+      [c.date.name]: save.date,
+      [c.days.name]: save.days,
+      [c.scoreDays.name]: save.score_days,
+      [c.playerTag.name]: save.player_tag,
+      [c.playerTagName.name]: save.player_tag_name,
+      [c.playerStartTag.name]: save.player_start_tag,
+      [c.playerStartTagName.name]: save.player_start_tag_name,
+      [c.players.name]: save.player_names,
+      [c.playthroughId.name]: save.playthrough_id,
+      [c.achieveIds.name]: save.achievements,
+      [c.gameDifficulty.name]: save.game_difficulty && toDbDifficulty(save.game_difficulty),
+      [c.saveVersionFirst.name]: save.patch?.first,
+      [c.saveVersionSecond.name]: save.patch?.second,
+      [c.saveVersionThird.name]: save.patch?.third,
+      [c.saveVersionFourth.name]: save.patch?.fourth,
+    };
+  });
+
+const ReprocessBody = z
+  .array(z.strictObject({ saveId: z.string(), save: SaveUpdate }))
+  .max(REPROCESS_BATCH_SIZE);
 
 export const action = withCore(
   withDb(async ({ request, context }: Route.ActionArgs, { db }) => {
     const session = await getAuth({ request, context });
     ensurePermissions(session, "savefile:reprocess");
 
-    const saves: ReprocessEntry[] = await request.json();
-    for (const save of saves) {
-      const update = fromParsedSave(save.save);
-      log.info({ saveId: save.saveId, msg: "updating to", update });
-      await db.update(table.eu4Saves).set(update).where(eq(table.eu4Saves.id, save.saveId));
+    const body: unknown = await request.json().catch(() => {
+      throw new ValidationError("request body is not valid JSON");
+    });
+    const entries = ReprocessBody.parse(body);
+    const ids = new Set(entries.map((x) => x.saveId));
+    if (ids.size !== entries.length) {
+      throw new ValidationError("a save is in the request more than once");
     }
 
-    return Response.json({ msg: "done" });
+    // One statement is one transaction, so the request is all or nothing,
+    // and the update trigger runs once. `jsonb_populate_record` takes the
+    // columns that a patch leaves out from the row. Only a row that the
+    // patch changes is written, so a full update costs as little as a diff.
+    // On a row that a concurrent transaction changed, Postgres evaluates the
+    // SET list again against the new row, which keeps the concurrent change.
+    const patches = JSON.stringify(entries.map((x) => ({ id: x.saveId, patch: x.save })));
+    const [result] = await db.execute<{ updated: number; not_found: string[] }>(sql`
+      WITH input AS (
+        SELECT x.id, x.patch
+        FROM jsonb_to_recordset(${patches}::jsonb) AS x(id text, patch jsonb)
+      ), updated AS (
+        UPDATE eu4_saves s
+        SET (hash, date, days, score_days, player_tag, player_tag_name,
+             player_start_tag, player_start_tag_name, players, playthrough_id,
+             achieve_ids, game_difficulty, save_version_first,
+             save_version_second, save_version_third, save_version_fourth) = (
+          SELECT n.hash, n.date, n.days, n.score_days, n.player_tag, n.player_tag_name,
+                 n.player_start_tag, n.player_start_tag_name, n.players, n.playthrough_id,
+                 n.achieve_ids, n.game_difficulty, n.save_version_first,
+                 n.save_version_second, n.save_version_third, n.save_version_fourth
+          FROM jsonb_populate_record(s, input.patch) n
+        )
+        FROM input
+        WHERE s.id = input.id AND s IS DISTINCT FROM jsonb_populate_record(s, input.patch)
+        RETURNING s.id
+      )
+      SELECT
+        (SELECT count(*) FROM updated)::int AS updated,
+        -- jsonb, as the driver does not parse arrays without fetch_types.
+        (
+          SELECT COALESCE(jsonb_agg(input.id ORDER BY input.id), '[]') FROM input
+          WHERE NOT EXISTS (SELECT 1 FROM eu4_saves s WHERE s.id = input.id)
+        ) AS not_found
+    `);
+
+    const response: ReprocessResponse = {
+      updated: result.updated,
+      unchanged: entries.length - result.updated - result.not_found.length,
+      notFound: result.not_found,
+    };
+    log.info({
+      msg: "reprocessed saves",
+      by: session.id,
+      updated: response.updated,
+      unchanged: response.unchanged,
+      notFound: response.notFound.length,
+    });
+    return Response.json(response);
   }),
 );

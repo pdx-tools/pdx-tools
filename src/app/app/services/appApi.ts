@@ -9,7 +9,8 @@ import {
 } from "@tanstack/react-query";
 import type { Achievement, Difficulty } from "@/wasm/wasm_app";
 import { getEu4Worker } from "@/features/eu4/worker/getEu4Worker";
-import type { SavePostResponse, UploadMetadaInput } from "@/server-lib/models";
+import { REPROCESS_BATCH_SIZE } from "@/server-lib/models";
+import type { ReprocessResponse, SavePostResponse, UploadMetadaInput } from "@/server-lib/models";
 import { createCompressionWorker } from "@/features/compress";
 import type { PdxSession } from "@/server-lib/auth/session";
 import type { FeedResponse } from "@/routes/api.feed";
@@ -246,7 +247,21 @@ export const pdxApi = {
     useReprocess: () => {
       const queryClient = useQueryClient();
       return useMutation({
-        mutationFn: (body: unknown) => sendJson("/api/admin/reprocess", { body }),
+        // The endpoint takes a limited number of entries per request. Each
+        // batch is all or nothing, and sending one again is harmless.
+        mutationFn: async (entries: unknown[]) => {
+          const total: ReprocessResponse = { updated: 0, unchanged: 0, notFound: [] };
+          for (let i = 0; i < entries.length; i += REPROCESS_BATCH_SIZE) {
+            const batch = entries.slice(i, i + REPROCESS_BATCH_SIZE);
+            const counts = await sendJsonAs<ReprocessResponse>("/api/admin/reprocess", {
+              body: batch,
+            });
+            total.updated += counts.updated;
+            total.unchanged += counts.unchanged;
+            total.notFound.push(...counts.notFound);
+          }
+          return total;
+        },
         onSuccess: invalidateSaves(queryClient),
       });
     },

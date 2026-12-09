@@ -97,6 +97,9 @@ export const AccountContent = () => {
                     let data: unknown;
                     try {
                       data = JSON.parse(await file.text());
+                      if (!Array.isArray(data)) {
+                        throw new Error("expected a list of saves");
+                      }
                     } catch (error) {
                       toast.error("Reprocess failed", {
                         description: getErrorMessage(error),
@@ -106,7 +109,10 @@ export const AccountContent = () => {
                       return;
                     }
                     reprocess.mutate(data, {
-                      onSuccess: () => toast.success("Reprocessed successfully"),
+                      onSuccess: (counts) =>
+                        toast.success(
+                          `Reprocessed: ${counts.updated} updated, ${counts.unchanged} unchanged, ${counts.notFound.length} not found`,
+                        ),
                       onError: (e) =>
                         toast.error("Reprocess failed", {
                           description: e.message,
