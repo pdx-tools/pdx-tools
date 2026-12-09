@@ -4,8 +4,8 @@ import { formatIsoDate } from "@/features/timeline/date";
 import type { DateComponents } from "@/features/timeline/date";
 import { alignColumns, csvLine, lineageKey, lineageRows } from "./model";
 
-/** Saves further apart than this read as a span, as a taking fell somewhere between them. */
-export const TAKEN_SPAN_DAYS = 400;
+/** Saves further apart than this read as a span, as the change of owner fell somewhere between them. */
+export const ACQUIRED_SPAN_DAYS = 400;
 
 /**
  * The chart's columns and rows, and each lineage's provinces by its key, read
@@ -50,9 +50,9 @@ export type ProvinceRow = {
   since: number;
   /**
    * Who held it in the column before `since`, none when unowned, and the
-   * tag that took it; null for a hold from the first column in view.
+   * tag that acquired it; null for a hold from the first column in view.
    */
-  taken: { from: string | null; by: string } | null;
+  acquired: { from: string | null; by: string } | null;
 };
 
 /**
@@ -81,18 +81,18 @@ export function provinceRows(
         base,
         change: now.development - base,
         since,
-        taken:
+        acquired:
           since > from ? { from: runAt(since - 1)?.owner ?? null, by: start.owner ?? "" } : null,
       },
     ];
   });
 }
 
-/** The table's foot: held at the start of the view and taken since, as they were then, and the change since. */
+/** The table's foot: held at the start of the view and acquired since, as they were then, and the change since. */
 export function provinceTotals(rows: readonly ProvinceRow[]) {
-  const totals = { count: rows.length, atStart: 0, taken: 0, development: 0, change: 0 };
+  const totals = { count: rows.length, atStart: 0, acquired: 0, development: 0, change: 0 };
   for (const row of rows) {
-    if (row.taken) totals.taken += row.base;
+    if (row.acquired) totals.acquired += row.base;
     else totals.atStart += row.base;
     totals.development += row.development;
     totals.change += row.change;
@@ -100,7 +100,7 @@ export function provinceTotals(rows: readonly ProvinceRow[]) {
   return totals;
 }
 
-export type SortKey = "name" | "area" | "taken" | "development" | "change";
+export type SortKey = "name" | "area" | "acquired" | "development" | "change";
 export type ProvinceSort = { key: SortKey; descending: boolean };
 
 /** Held of all the land provinces in an area or region, at the selected save. */
@@ -149,8 +149,8 @@ export function tableItems(
 
   if (sort.key !== "area") {
     const value = (row: ProvinceRow) =>
-      sort.key === "taken"
-        ? row.taken
+      sort.key === "acquired"
+        ? row.acquired
           ? row.since
           : -1
         : sort.key === "development"
@@ -222,15 +222,15 @@ export function provincesCsv({
     "area",
     "area held",
     "region",
-    "taken",
-    "taken from",
+    "acquired",
+    "acquired from",
     `development ${formatIsoDate(dates[selected])}`,
     `change since ${formatIsoDate(dates[from])}`,
   ];
   const lines = items.flatMap((item) => {
     if (item.kind !== "province") return [];
     const { row, place, area } = item;
-    const owner = row.taken?.from;
+    const owner = row.acquired?.from;
     return [
       [
         row.id,
@@ -238,8 +238,8 @@ export function provincesCsv({
         place?.area?.name ?? "",
         area ? `${area.held} of ${area.of}` : "",
         place?.region?.name ?? "",
-        row.taken ? formatIsoDate(dates[row.since]) : "",
-        row.taken ? (owner ? countryName(owner) : "unowned") : "",
+        row.acquired ? formatIsoDate(dates[row.since]) : "",
+        row.acquired ? (owner ? countryName(owner) : "unowned") : "",
         row.development,
         row.change,
       ],

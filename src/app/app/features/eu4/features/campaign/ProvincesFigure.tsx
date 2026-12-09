@@ -80,18 +80,18 @@ export function useProvincesFigure(
     [followed, provinces, extra, result],
   );
   const places = useProvincePlaces(held);
-  // The countries that the followed one took provinces from, most provinces first.
+  // The countries that the followed one acquired provinces from, most provinces first.
   const former = useMemo(() => {
-    const taken = new Map<string, number>();
+    const acquired = new Map<string, number>();
     for (const { runs } of held ?? []) {
       runs.forEach((run, i) => {
         const before = runs[i - 1];
         if (run.held && before && !before.held && before.owner)
-          taken.set(before.owner, (taken.get(before.owner) ?? 0) + 1);
+          acquired.set(before.owner, (acquired.get(before.owner) ?? 0) + 1);
       });
     }
     const listed = new Set(rows.flatMap((row) => row.lineage?.tags.map((x) => x.tag) ?? []));
-    return [...taken]
+    return [...acquired]
       .filter(([tag]) => !listed.has(tag) && !isGeneratedTag(tag))
       .sort((a, b) => b[1] - a[1])
       .map(([tag]) => tag);
@@ -217,7 +217,7 @@ export function CountryMenu({
   columns: readonly AnalysisSave[];
   selected: number;
   rows: readonly CampaignRow[];
-  /** The tags that the followed country took provinces from, outside the rows. */
+  /** The tags that the followed country acquired provinces from, outside the rows. */
   former?: readonly string[];
   followed: string | null;
   focus: Focus;
@@ -274,7 +274,7 @@ export function CountryMenu({
         {former && former.length > 0 && (
           <Select.Group>
             <Select.Separator />
-            <Select.Label>Taken from</Select.Label>
+            <Select.Label>Acquired from</Select.Label>
             {former.map((tag) => (
               <Select.Item key={tag} value={tag}>
                 {flagged(tag, nameOf(names, tag))}

@@ -105,6 +105,8 @@ export type HistoryChartProps = {
     end: number;
     /** The line whose color the bars take. */
     key: string | null;
+    /** The figure is of casualties, so a war's card adds its own. */
+    casualties: boolean;
     onOpen: (war: LaneWar) => void;
   } | null;
 };
@@ -521,17 +523,18 @@ export function HistoryChart(props: HistoryChartProps) {
           shown = next;
           setHover(next);
         }
-        // The line under a resting pointer can change too.
+        // The line, or the save, under a resting pointer can change too.
+        if (at) zr.setCursorStyle(key || column >= 0 ? "pointer" : "default");
         if (at && key !== pointedKey) {
           pointedKey = key;
-          zr.setCursorStyle(key ? "pointer" : "default");
           latest.current.props.onPoint(key);
         }
       };
       zr.on("mousemove", (event) => {
         pointerAt.current = { x: event.offsetX, y: event.offsetY };
         const { column, key } = hit(event.offsetX, event.offsetY);
-        zr.setCursorStyle(key ? "pointer" : "default");
+        // A click on a line follows its country, and anywhere else on the plot selects the save.
+        zr.setCursorStyle(key || column >= 0 ? "pointer" : "default");
         const next = column >= 0 ? column : null;
         if (next !== shown) {
           shown = next;
@@ -678,12 +681,12 @@ export function HistoryChart(props: HistoryChartProps) {
           end={lane.end}
           map={live}
           top={TOP + plotHeight + markRoom + LANE_GAP}
-          width={width}
           color={
             drawn.find((line) => line.key === lane.key)?.colors.findLast(Boolean) ?? palette.accent
           }
           palette={palette}
           dark={dark}
+          casualties={lane.casualties}
           onOpen={lane.onOpen}
         />
       )}
