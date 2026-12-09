@@ -7,6 +7,8 @@ use image::{
     DynamicImage, ImageFormat, Rgba, RgbaImage,
     imageops::{self, FilterType},
 };
+use rayon::prelude::*;
+use std::borrow::Cow;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -21,8 +23,15 @@ impl RustImageProcessor {
     fn save_image(image: &DynamicImage, path: &Path, format: &OutputFormat) -> Result<()> {
         match format {
             OutputFormat::Webp { quality } => {
-                let rgba = image.to_rgba8();
-                let encoded = encode_webp(&rgba, quality)?;
+                let converted;
+                let rgba = match image {
+                    DynamicImage::ImageRgba8(rgba) => rgba,
+                    image => {
+                        converted = image.to_rgba8();
+                        &converted
+                    }
+                };
+                let encoded = encode_webp(rgba, quality)?;
                 fs::write(path, encoded)
                     .with_context(|| format!("unable to write WebP: {}", path.display()))?;
             }
@@ -168,24 +177,28 @@ impl RustImageProcessor {
         let height = rows
             .checked_mul(size.height)
             .context("montage height overflow")?;
-        let mut output = RgbaImage::from_pixel(width, height, background);
-
-        for (position, image) in images.iter().enumerate() {
-            let resized;
-            let tile =
+        let tiles: Vec<Cow<'_, RgbaImage>> = images
+            .par_iter()
+            .map(|&image| {
                 if !allow_upscale && image.width() <= size.width && image.height() <= size.height {
-                    *image
+                    Cow::Borrowed(image)
                 } else {
-                    resized = DynamicImage::ImageRgba8((*image).clone())
-                        .resize(size.width, size.height, filter.filter_type())
-                        .into_rgba8();
-                    &resized
-                };
+                    Cow::Owned(
+                        DynamicImage::ImageRgba8(image.clone())
+                            .resize(size.width, size.height, filter.filter_type())
+                            .into_rgba8(),
+                    )
+                }
+            })
+            .collect();
+
+        let mut output = RgbaImage::from_pixel(width, height, background);
+        for (position, tile) in tiles.iter().enumerate() {
             let column = position as u32 % columns;
             let row = position as u32 / columns;
             imageops::overlay(
                 &mut output,
-                tile,
+                tile.as_ref(),
                 i64::from(column * size.width),
                 i64::from(row * size.height),
             );
@@ -277,7 +290,7 @@ impl RustImageProcessor {
             "montage scaling requires at least one size"
         );
         let add_suffix = sizes.len() > 1;
-        for size in sizes {
+        sizes.par_iter().try_for_each(|size| {
             let image = Self::scaled_montage(images, size, filter, background, allow_upscale)?;
             let output_path = if add_suffix {
                 sized_output_path(&request.output_path, size.width)?
@@ -288,9 +301,8 @@ impl RustImageProcessor {
                 &DynamicImage::ImageRgba8(image),
                 &output_path,
                 &request.format,
-            )?;
-        }
-        Ok(())
+            )
+        })
     }
 }
 
@@ -327,24 +339,27 @@ fn sized_output_path(path: &Path, width: u32) -> Result<PathBuf> {
 
 fn encode_webp(image: &RgbaImage, quality: &WebpQuality) -> Result<Vec<u8>> {
     let encoder = webp::Encoder::from_rgba(image.as_raw(), image.width(), image.height());
-
-    let encoded = match quality {
-        WebpQuality::Lossless => encoder
-            .encode_simple(true, 75.0)
-            .map_err(|error| anyhow::anyhow!("unable to encode lossless WebP: {error:?}"))?,
+    let mut config =
+        webp::WebPConfig::new().map_err(|_| anyhow::anyhow!("unable to create WebP config"))?;
+    // Multithreaded encoding splits the work without changing the output.
+    config.thread_level = 1;
+    match quality {
+        WebpQuality::Lossless => {
+            config.lossless = 1;
+            config.alpha_compression = 0;
+            config.quality = 75.0;
+        }
         WebpQuality::Quality(quality) => {
             ensure!(*quality <= 100, "WebP quality must be between 0 and 100");
-            let mut config = webp::WebPConfig::new()
-                .map_err(|_| anyhow::anyhow!("unable to create WebP config"))?;
             config.quality = f32::from(*quality);
             config.filter_strength = 0;
             config.use_sharp_yuv = 1;
-            encoder
-                .encode_advanced(&config)
-                .map_err(|error| anyhow::anyhow!("unable to encode lossy WebP: {error:?}"))?
         }
-    };
+    }
 
+    let encoded = encoder
+        .encode_advanced(&config)
+        .map_err(|error| anyhow::anyhow!("unable to encode WebP: {error:?}"))?;
     Ok(encoded.to_vec())
 }
 
