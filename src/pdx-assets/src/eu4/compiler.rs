@@ -12,6 +12,7 @@ use eu5save::hash::FnvBuildHasher;
 use pdx_map::{HemisphereLength, R16, WorldRows, WorldTiles};
 use pdx_zstd::zstd_tee::ZstdTee;
 use rawbmp::{Pixels, Rgb};
+use rayon::prelude::*;
 use regex::Regex;
 use serde::{Deserialize, de::IgnoredAny};
 use std::collections::{HashMap, HashSet};
@@ -905,146 +906,79 @@ where
             .with_context(|| format!("unable to create: {}", base_image_dir.display()))?;
     }
 
-    // Process province, terrain, and river maps (32-bit images)
-    for image in &["provinces.bmp", "terrain.bmp", "rivers.bmp"] {
-        let image_path = format!("map/{}", image);
-        let texture = {
+    use crate::images::{CropGeometry, Geometry, ImageOperation, TileGeometry};
+    let tile = || Some(ImageOperation::Tile(TileGeometry::new(2, 1)));
+    let rock = Some(ImageOperation::Crop(CropGeometry::new(512, 512, 1024, 512)));
+    let green = Some(ImageOperation::Crop(CropGeometry::new(512, 512, 512, 1024)));
+
+    // Each map texture and the lossless WebPs made from it. Encoding dominates
+    // the compile, so textures, and the outputs of each, run in parallel.
+    let textures = [
+        ("provinces.bmp", vec![("provinces-%d.webp", tile())]),
+        ("terrain.bmp", vec![("terrain-%d.webp", tile())]),
+        ("rivers.bmp", vec![("rivers-%d.webp", tile())]),
+        ("terrain/occupation.dds", vec![("occupation.webp", None)]),
+        ("world_normal.bmp", vec![("world_normal.webp", None)]),
+        (
+            "terrain/colormap_summer.dds",
+            vec![("colormap_summer.webp", None)],
+        ),
+        (
+            "terrain/colormap_water.dds",
+            vec![("colormap_water.webp", None)],
+        ),
+        ("terrain/noise-2d.dds", vec![("noise-2d.webp", None)]),
+        (
+            "heightmap.bmp",
+            vec![(
+                "heightmap.webp",
+                Some(ImageOperation::Resize(Geometry::new(2816, 1024))),
+            )],
+        ),
+        (
+            "terrain/atlas_normal0.dds",
+            vec![
+                ("atlas_normal0.webp", None),
+                ("atlas_normal0_rock.webp", rock.clone()),
+                ("atlas_normal0_green.webp", green.clone()),
+            ],
+        ),
+        (
+            "terrain/atlas0.dds",
+            vec![
+                ("atlas0.webp", None),
+                ("atlas0_rock.webp", rock),
+                ("atlas0_green.webp", green),
+            ],
+        ),
+    ];
+
+    textures
+        .into_par_iter()
+        .try_for_each(|(source, outputs)| -> anyhow::Result<()> {
+            let image_path = format!("map/{source}");
             let data = fs.read_file(&image_path)?;
             if options.dry_run {
-                continue;
+                return Ok(());
             }
-            crate::images::decode(&data, &image_path)?
-        };
+            let texture = crate::images::decode(&data, &image_path)?;
+            drop(data);
 
-        let file_stem = Path::new(image).file_stem().unwrap();
-
-        let mut end_filename = file_stem.to_os_string();
-        end_filename.push("-%d.webp");
-        let out_path = base_image_dir.join(&end_filename);
-        let convert_request = crate::images::ConvertRequest {
-            image: &texture,
-            output_path: out_path,
-            format: crate::images::OutputFormat::Webp {
-                quality: crate::images::WebpQuality::Lossless,
-            },
-            operation: Some(crate::images::ImageOperation::Tile(
-                crate::images::TileGeometry::new(2, 1),
-            )),
-        };
-
-        imaging.convert(convert_request).context("convert failed")?;
-    }
-
-    // Process occupation terrain
-    for image in &["terrain/occupation.dds"] {
-        let image_path = format!("map/{}", image);
-        let texture = {
-            let data = fs.read_file(&image_path)?;
-            if options.dry_run {
-                continue;
-            }
-            crate::images::decode(&data, &image_path)?
-        };
-
-        let file_stem = Path::new(image).file_stem().unwrap();
-        let mut end_filename = file_stem.to_os_string();
-        end_filename.push(".webp");
-        let out_path = base_image_dir.join(&end_filename);
-
-        let convert_request = crate::images::ConvertRequest {
-            image: &texture,
-            output_path: out_path,
-            format: crate::images::OutputFormat::Webp {
-                quality: crate::images::WebpQuality::Lossless,
-            },
-            operation: None,
-        };
-
-        imaging.convert(convert_request)?;
-    }
-
-    // Process other map textures
-    for image in &[
-        "world_normal.bmp",
-        "terrain/colormap_summer.dds",
-        "terrain/colormap_water.dds",
-        "terrain/noise-2d.dds",
-        "heightmap.bmp",
-        "terrain/atlas_normal0.dds",
-        "terrain/atlas0.dds",
-    ] {
-        let image_path = format!("map/{}", image);
-        let texture = {
-            let data = fs.read_file(&image_path)?;
-            if options.dry_run {
-                continue;
-            }
-            crate::images::decode(&data, &image_path)?
-        };
-
-        let file_stem = Path::new(image).file_stem().unwrap();
-        let mut end_filename = file_stem.to_os_string();
-        end_filename.push(".webp");
-        let out_path = base_image_dir.join(&end_filename);
-
-        let operation = if *image == "heightmap.bmp" {
-            Some(crate::images::ImageOperation::Resize(
-                crate::images::Geometry::new(2816, 1024),
-            ))
-        } else {
-            None
-        };
-
-        let convert_request = crate::images::ConvertRequest {
-            image: &texture,
-            output_path: out_path,
-            format: crate::images::OutputFormat::Webp {
-                quality: crate::images::WebpQuality::Lossless,
-            },
-            operation,
-        };
-
-        imaging.convert(convert_request)?;
-    }
-
-    // Process atlas textures with cropping
-    for image in &["terrain/atlas_normal0.dds", "terrain/atlas0.dds"] {
-        let image_path = format!("map/{}", image);
-        let texture = {
-            let data = fs.read_file(&image_path)?;
-            if options.dry_run {
-                continue;
-            }
-            crate::images::decode(&data, &image_path)?
-        };
-
-        let file_stem = Path::new(image).file_stem().unwrap();
-
-        for i in &["rock", "green"] {
-            let mut end_filename = file_stem.to_os_string();
-            end_filename.push("_");
-            end_filename.push(i);
-            end_filename.push(".webp");
-            let out_path = base_image_dir.join(&end_filename);
-
-            let crop_geometry = match *i {
-                "rock" => crate::images::CropGeometry::new(512, 512, 1024, 512),
-                "green" => crate::images::CropGeometry::new(512, 512, 512, 1024),
-                _ => unreachable!(),
-            };
-
-            let convert_request = crate::images::ConvertRequest {
-                image: &texture,
-                output_path: out_path,
-                format: crate::images::OutputFormat::Webp {
-                    quality: crate::images::WebpQuality::Lossless,
-                },
-                operation: Some(crate::images::ImageOperation::Crop(crop_geometry)),
-            };
-
-            imaging.convert(convert_request)?;
-        }
-    }
+            outputs
+                .into_par_iter()
+                .try_for_each(|(file_name, operation)| {
+                    imaging
+                        .convert(crate::images::ConvertRequest {
+                            image: &texture,
+                            output_path: base_image_dir.join(file_name),
+                            format: crate::images::OutputFormat::Webp {
+                                quality: crate::images::WebpQuality::Lossless,
+                            },
+                            operation,
+                        })
+                        .with_context(|| format!("unable to convert {image_path} to {file_name}"))
+                })
+        })?;
 
     // Always process the province definitions to get center locations
     let center_locations = process_province_definitions(fs)?;

@@ -9,7 +9,7 @@ pub mod rust;
 pub use error::ImageError;
 pub use rust::RustImageProcessor;
 
-pub trait ImageProcessor {
+pub trait ImageProcessor: Sync {
     fn convert(&self, request: ConvertRequest<'_>) -> Result<()>;
     fn montage(&self, request: MontageRequest) -> Result<()>;
 }

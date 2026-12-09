@@ -10,6 +10,7 @@ use eu5app::game_data::{
 };
 use pdx_map::WorldTiles;
 use rawzip::CompressionMethod;
+use rayon::prelude::*;
 use serde::Serialize;
 use std::io::Write;
 use std::path::Path;
@@ -21,6 +22,9 @@ const FRONTEND_GOODS_ICONS_DIR: &str = concat!(
 
 const TRADE_GOODS_ICON_PATH: &str = "game/main_menu/gfx/interface/icons/trade_goods";
 const FLAGS_PER_ATLAS: usize = 128;
+/// Atlases montaged at once. Larger batches gain little speed for the memory of
+/// the extra full-size flags.
+const ATLASES_PER_BATCH: usize = 2;
 
 struct FileProviderAdapter<P>(P);
 
@@ -249,20 +253,35 @@ where
     }
     std::fs::create_dir_all(&flags_dir)?;
 
-    for (atlas_index, atlas_images) in renderer.render_chunks(FLAGS_PER_ATLAS).enumerate() {
-        imaging.montage(MontageRequest {
-            images: atlas_images,
-            output_path: flags_dir.join(format!("flags-{atlas_index:02}.webp")),
-            format: OutputFormat::Webp {
-                quality: WebpQuality::Quality(90),
+    // Montage a batch of atlases in parallel while the next batch renders, so
+    // at most two batches of full-size flags are alive at once.
+    let mut atlases = renderer.render_chunks(FLAGS_PER_ATLAS).enumerate();
+    let mut batch: Vec<_> = atlases.by_ref().take(ATLASES_PER_BATCH).collect();
+    while !batch.is_empty() {
+        let (next, montaged) = rayon::join(
+            || atlases.by_ref().take(ATLASES_PER_BATCH).collect(),
+            || {
+                batch
+                    .into_par_iter()
+                    .try_for_each(|(atlas_index, atlas_images)| {
+                        imaging.montage(MontageRequest {
+                            images: atlas_images,
+                            output_path: flags_dir.join(format!("flags-{atlas_index:02}.webp")),
+                            format: OutputFormat::Webp {
+                                quality: WebpQuality::Quality(90),
+                            },
+                            sizing: MontageSizing::Scaled {
+                                sizes: crate::eu5::coat_of_arms::flag_montage_geometries(),
+                                filter: ScaleFilter::Lanczos,
+                            },
+                            background: Some(Color::Transparent),
+                            additional_args: vec![],
+                        })
+                    })
             },
-            sizing: MontageSizing::Scaled {
-                sizes: crate::eu5::coat_of_arms::flag_montage_geometries(),
-                filter: ScaleFilter::Lanczos,
-            },
-            background: Some(Color::Transparent),
-            additional_args: vec![],
-        })?;
+        );
+        montaged?;
+        batch = next;
     }
 
     tracing::info!(
