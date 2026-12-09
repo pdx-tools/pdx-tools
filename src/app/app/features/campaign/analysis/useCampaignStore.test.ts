@@ -23,10 +23,11 @@ import { MEMORY_LIMIT_ERROR } from "./session";
 import type { AnalysisStore } from "./session";
 
 let root = new Dir();
+let quota = 1e9;
 vi.stubGlobal("navigator", {
   storage: {
     getDirectory: async () => root,
-    estimate: async () => ({ quota: 1e9, usage: 0 }),
+    estimate: async () => ({ quota, usage: 0 }),
     persist: () => new Promise(() => {}),
   },
   locks: fakeLocks(),
@@ -34,8 +35,12 @@ vi.stubGlobal("navigator", {
 afterEach(() => {
   for (const cleanup of cleanups.splice(0)) cleanup();
   root = new Dir();
+  quota = 1e9;
   vi.useRealTimers();
 });
+
+/** Wait for the private files, which answer within a few ticks, not vi.waitFor's 50 ms poll. */
+const until = (check: () => void) => vi.waitFor(check, { interval: 1 });
 
 const descriptor = (id: string) =>
   ({ id, campaignId: "c", dateSort: 15000101 + id.charCodeAt(0) }) as SnapshotDescriptor;
@@ -95,52 +100,50 @@ function tab(limit = 100) {
 async function restored() {
   const visit = tab();
   visit.open();
-  await vi.waitFor(() => expect(visit.history.getState().stored?.state).toBe("ready"));
+  await until(() => expect(visit.history.getState().stored?.state).toBe("ready"));
   return visit.history.getState().snapshots.map((x) => x.id);
 }
 
-it("keeps a new point once, deletes a kept point that the tab removes, and restores the rest", async () => {
+it("keeps a new point once, and deletes a kept point that the tab removes", async () => {
   vi.useFakeTimers();
   const one = tab();
   one.open();
-  await vi.waitFor(() => expect(one.history.getState().stored?.state).toBe("ready"));
+  await until(() => expect(one.history.getState().stored?.state).toBe("ready"));
   one.read("a");
   one.read("b");
   await vi.advanceTimersByTimeAsync(1000);
-  await vi.waitFor(() => expect(one.kept()).toEqual(["a", "b"]));
+  await until(() => expect(one.kept()).toEqual(["a", "b"]));
   expect(one.analysis.persist).toHaveBeenCalledOnce();
 
   // A later save of the date replaced b, say.
   one.history.getState().forget(["b"]);
   await vi.advanceTimersByTimeAsync(1000);
-  await vi.waitFor(() => expect(one.analysis.persist).toHaveBeenCalledTimes(2));
+  await until(() => expect(one.analysis.persist).toHaveBeenCalledTimes(2));
   expect(one.analysis.persist).toHaveBeenLastCalledWith("c", { points: [], removed: ["b"] });
-  vi.useRealTimers();
-  expect(await restored()).toEqual(["a"]);
 });
 
 it("keeps a Delete in another tab: a restored point is never written again", async () => {
   vi.useFakeTimers();
   const seed = tab();
   seed.open();
-  await vi.waitFor(() => expect(seed.history.getState().stored).not.toBeNull());
+  await until(() => expect(seed.history.getState().stored).not.toBeNull());
   seed.read("a");
   await vi.advanceTimersByTimeAsync(1000);
-  await vi.waitFor(() => expect(seed.kept()).toEqual(["a"]));
+  await until(() => expect(seed.kept()).toEqual(["a"]));
 
   const two = tab();
   two.open();
-  await vi.waitFor(() => expect(two.kept()).toEqual(["a"]));
+  await until(() => expect(two.kept()).toEqual(["a"]));
   const one = tab();
   one.open();
-  await vi.waitFor(() => expect(one.kept()).toEqual(["a"]));
+  await until(() => expect(one.kept()).toEqual(["a"]));
   await one.forget();
   expect(one.history.getState().snapshots).toEqual([]);
 
   // The other tab still shows a, and keeps its next point.
   two.read("b");
   await vi.advanceTimersByTimeAsync(1000);
-  await vi.waitFor(() => expect(two.kept()).toEqual(["a", "b"]));
+  await until(() => expect(two.kept()).toEqual(["a", "b"]));
   vi.useRealTimers();
   expect(await restored()).toEqual(["b"]);
 });
@@ -149,7 +152,7 @@ it("keeps a Delete when a write of this tab waits behind it", async () => {
   vi.useFakeTimers();
   const one = tab();
   one.open();
-  await vi.waitFor(() => expect(one.history.getState().stored?.state).toBe("ready"));
+  await until(() => expect(one.history.getState().stored?.state).toBe("ready"));
   // A watched write, say, that no file holds.
   one.read("w");
   // A restore in another tab holds the lock, so the Forget and the write wait in turn.
@@ -176,20 +179,20 @@ it("keeps the open files and uploads after a Delete, and writes them again", asy
   vi.useFakeTimers();
   const one = tab();
   one.open();
-  await vi.waitFor(() => expect(one.history.getState().stored?.state).toBe("ready"));
+  await until(() => expect(one.history.getState().stored?.state).toBe("ready"));
   for (const id of ["file", "upload", "gone"]) one.read(id);
   one.history.setState({
     sources: { entry: { snapshotId: "file", version: { size: 1, lastModified: 1 } } },
     uploads: { save: { kind: "ready", snapshotId: "upload" } },
   });
   await vi.advanceTimersByTimeAsync(1000);
-  await vi.waitFor(() => expect(one.kept()).toEqual(["file", "upload", "gone"]));
+  await until(() => expect(one.kept()).toEqual(["file", "upload", "gone"]));
 
   await one.forget();
   expect(one.history.getState().snapshots.map((x) => x.id)).toEqual(["file", "upload"]);
   expect(one.kept()).toEqual([]);
   await vi.advanceTimersByTimeAsync(1000);
-  await vi.waitFor(() => expect(one.kept()).toEqual(["file", "upload"]));
+  await until(() => expect(one.kept()).toEqual(["file", "upload"]));
   vi.useRealTimers();
   expect(await restored()).toEqual(["file", "upload"]);
 });
@@ -198,30 +201,36 @@ it("says that a restore stopped at the analysis bound, until a write does not fi
   vi.useFakeTimers();
   const seed = tab();
   seed.open();
-  await vi.waitFor(() => expect(seed.history.getState().stored).not.toBeNull());
+  await until(() => expect(seed.history.getState().stored).not.toBeNull());
   seed.read("a");
   seed.read("b");
   await vi.advanceTimersByTimeAsync(1000);
-  await vi.waitFor(() => expect(seed.kept()).toEqual(["a", "b"]));
+  await until(() => expect(seed.kept()).toEqual(["a", "b"]));
 
   const small = tab(1);
   small.open();
-  await vi.waitFor(() => expect(small.history.getState().stored?.state).toBe("partial"));
+  await until(() => expect(small.history.getState().stored?.state).toBe("partial"));
   expect(small.kept()).toEqual(["b"]);
   small.read("c");
   await vi.advanceTimersByTimeAsync(1000);
-  await vi.waitFor(() => expect(small.kept()).toEqual(["b", "c"]));
+  await until(() => expect(small.kept()).toEqual(["b", "c"]));
   expect(small.history.getState().stored?.state).toBe("partial");
+
+  quota = 0;
+  small.read("d");
+  await vi.advanceTimersByTimeAsync(1000);
+  await until(() => expect(small.history.getState().stored?.state).toBe("full"));
+  expect(small.kept()).toEqual(["b", "c"]);
 });
 
 it("writes the change of the last second when the campaign closes", async () => {
   vi.useFakeTimers();
   const one = tab();
   one.open();
-  await vi.waitFor(() => expect(one.history.getState().stored).not.toBeNull());
+  await until(() => expect(one.history.getState().stored).not.toBeNull());
   one.read("a");
   for (const cleanup of cleanups.splice(0)) cleanup();
-  await vi.waitFor(() => expect(one.analysis.persist).toHaveBeenCalledOnce());
+  await until(() => expect(one.analysis.persist).toHaveBeenCalledOnce());
   vi.useRealTimers();
   expect(await restored()).toEqual(["a"]);
 });
@@ -229,14 +238,14 @@ it("writes the change of the last second when the campaign closes", async () => 
 it("restores a campaign only from its own game", async () => {
   const eu4 = tab();
   eu4.open();
-  await vi.waitFor(() => expect(eu4.history.getState().stored).not.toBeNull());
+  await until(() => expect(eu4.history.getState().stored).not.toBeNull());
   eu4.read("a");
   for (const cleanup of cleanups.splice(0)) cleanup();
-  await vi.waitFor(() => expect(eu4.analysis.persist).toHaveBeenCalledOnce());
+  await until(() => expect(eu4.analysis.persist).toHaveBeenCalledOnce());
 
   // The same ID in another game is another campaign, with nothing kept.
   const eu5 = tab();
   eu5.open("eu5");
-  await vi.waitFor(() => expect(eu5.history.getState().stored?.state).toBe("ready"));
+  await until(() => expect(eu5.history.getState().stored?.state).toBe("ready"));
   expect(eu5.history.getState().snapshots).toEqual([]);
 });

@@ -99,7 +99,7 @@ it("stops downloads when the player stops the analysis", async () => {
     download,
   });
   const running = analyze([], "campaign", [{ saveId: "a", name: "a.eu4" }]);
-  await vi.waitFor(() => expect(download).toHaveBeenCalledOnce());
+  await vi.waitFor(() => expect(download).toHaveBeenCalledOnce(), { interval: 1 });
   history.getState().cancel!();
   await running;
   expect(history.getState().uploads).toEqual({});
