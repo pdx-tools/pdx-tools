@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { laneBars, warWindow } from "./wars";
+import { LANE_ROWS, laneBars, laneWarAt, warWindow } from "./wars";
 
 const war = (from: number, to: number | null) => ({ from, to });
 
 describe("laneBars", () => {
   const lane = (spans: [number, number][]) =>
-    spans.map(([from, to], i) => ({ from, to, name: `${i}`, defender: false, menLost: 0 }));
+    spans.map(([from, to], i) => ({ from, to, name: `${i}`, defender: false, casualties: 0 }));
 
   it("splits the lane only while two wars run at once", () => {
     // A war that runs inside a longer one, then one that starts as the longer one ends.
@@ -46,6 +46,20 @@ describe("laneBars", () => {
       [2, 2, false],
     ]);
     expect(at(110).map((x) => [x.war, x.alone])).toEqual([[3, true]]);
+  });
+
+  it("puts a fourth war at once and on in a shared last row, where a click still reaches each", () => {
+    // Twelve wars at once, the last joined at 110 and all still running at 500.
+    const wars = lane(Array.from({ length: 12 }, (_, i) => [i * 10, 1000 - i] as [number, number]));
+    const { rows, bars } = laneBars(wars, 2000);
+    expect(rows).toBe(LANE_ROWS);
+    // At 500 all twelve run: three rows of their own, then the shared last row.
+    const at500 = bars.filter((x) => x.from <= 500 && x.to > 500).map((x) => x.row);
+    expect(at500).toEqual([0, 1, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3]);
+    // Just after its join, a click opens that war.
+    const under = (day: number) =>
+      wars.flatMap((war, i) => (war.from <= day && day <= war.to ? [i] : []));
+    wars.forEach((war, i) => expect(laneWarAt(wars, under(war.from + 1))).toBe(i));
   });
 });
 

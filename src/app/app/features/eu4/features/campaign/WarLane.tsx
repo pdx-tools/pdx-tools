@@ -1,7 +1,9 @@
 import { useLayoutEffect, useRef, useState } from "react";
+import { cx } from "class-variance-authority";
 import { dateFromDayNumber, formatLongDate } from "@/features/timeline/date";
 import { edgeFor } from "./historyOption";
 import type { Palette, PlotMap } from "./historyOption";
+import { laneWarAt } from "./wars";
 import type { LaneBar, LaneWar } from "./wars";
 
 /** From the axis to the lane. */
@@ -10,7 +12,7 @@ export const LANE_GAP = 8;
 const LANE_HEIGHT = 6;
 /** A row of the lane where wars run at once, with a pixel between rows. */
 const ROW = (LANE_HEIGHT - 1) / 2;
-/** The lane's height: from three wars at once, it grows a row for each. */
+/** The lane's height: from three wars at once, it grows a row for each, up to its last row. */
 const laneHeight = (rows: number) => Math.max(LANE_HEIGHT, rows * (ROW + 1) - 1);
 /** What the lane adds under the axis, before the save labels. */
 export const laneRoomFor = (rows: number) => LANE_GAP + laneHeight(rows) + 6;
@@ -20,7 +22,7 @@ const HIT = 7;
 const dateText = (day: number) => formatLongDate(dateFromDayNumber(day));
 
 /** "1498 Dec 17 – 1503 Jul 31", or "since 1525 Jun 2" while the war runs. */
-export const warDates = (war: LaneWar) =>
+const warDates = (war: LaneWar) =>
   war.to === null ? `since ${dateText(war.from)}` : `${dateText(war.from)} – ${dateText(war.to)}`;
 
 const menText = (men: number) =>
@@ -45,7 +47,7 @@ export function WarLane({
   onOpen,
 }: {
   wars: readonly LaneWar[];
-  /** The wars' bars and rows, from `laneBars`. */
+  /** The wars' bars and rows, and each war's row, from `laneBars`. */
   bars: readonly LaneBar[];
   rows: number;
   /** The open save's day: a running war's bar stops there. */
@@ -80,6 +82,9 @@ export function WarLane({
   const pointAt = (event: React.MouseEvent<HTMLDivElement>) =>
     event.clientX - event.currentTarget.getBoundingClientRect().left + left - HIT;
   const shown = hovered.map((i) => wars[i]).filter(Boolean);
+  // Many wars at once are listed by name and casualties in two columns; their bars and
+  // the shade give the dates.
+  const many = shown.length > 8;
 
   // The card is centered over the wars it names, and kept inside the chart.
   const card = useRef<HTMLDivElement>(null);
@@ -102,17 +107,17 @@ export function WarLane({
         width={right}
         height={top + height}
       >
-        {shown.map((war) => (
+        {/* One shade over the wars' span, which stays light however many there are. */}
+        {shown.length > 0 && (
           <rect
-            key={war.name}
-            x={clip(war.from)}
+            x={spanFrom}
             y={map.top}
-            width={Math.max(1, clip(Math.min(war.to ?? end, end)) - clip(war.from))}
+            width={Math.max(1, spanTo - spanFrom)}
             height={map.height}
             fill={color}
             opacity={dark ? 0.16 : 0.1}
           />
-        ))}
+        )}
         {bars.map((bar, i) => {
           const x0 = clip(bar.from);
           const x1 = clip(bar.to);
@@ -148,10 +153,7 @@ export function WarLane({
         }}
         onMouseLeave={() => setHovered([])}
         onClick={(event) => {
-          const found = hits(pointAt(event));
-          // Where two wars run at once, the shorter one, as the longer has room of its own.
-          const span = (i: number) => (wars[i].to ?? end) - wars[i].from;
-          const war = found.sort((a, b) => span(a) - span(b))[0];
+          const war = laneWarAt(wars, hits(pointAt(event)));
           if (war !== undefined) onOpen(wars[war]);
         }}
       />
@@ -178,19 +180,27 @@ export function WarLane({
         <div
           ref={card}
           aria-hidden
-          className="pointer-events-none absolute z-10 rounded-md bg-slate-900/95 px-3 py-1.5 text-[13px] leading-[18px] whitespace-nowrap text-slate-200 shadow-lg ring-1 ring-slate-700 dark:bg-slate-800/95"
+          // In the sheet's theme, as the chart's other hover cards are; many wars take two columns.
+          className={cx(
+            "pointer-events-none absolute z-10 gap-x-5 rounded-md bg-white px-3 py-1.5 text-[13px] leading-[18px] whitespace-nowrap text-gray-700 shadow-lg ring-1 ring-gray-300 dark:bg-slate-800 dark:text-slate-200 dark:ring-slate-700",
+            many && "columns-2",
+          )}
           style={{ left: cardLeft, top: map.top + map.height - 6, transform: "translateY(-100%)" }}
         >
+          {many && (
+            <div className="text-gray-500 [column-span:all] dark:text-slate-400">
+              {shown.length} wars · casualties
+            </div>
+          )}
           {shown.map((war) => (
             <div key={war.name}>
-              <b className="font-semibold text-white">{war.name}</b>
-              <span className="text-slate-400">
+              <b className="font-semibold text-gray-950 dark:text-white">{war.name}</b>
+              <span className="text-gray-500 dark:text-slate-400">
                 {" · "}
-                {warDates(war)}
-                {war.defender ? " · defender" : ""}
-                {" · "}
+                {!many && `${warDates(war)}${war.defender ? " · defender" : ""} · `}
               </span>
-              {menText(war.menLost)} men lost
+              {menText(war.casualties)}
+              {!many && " casualties"}
             </div>
           ))}
         </div>

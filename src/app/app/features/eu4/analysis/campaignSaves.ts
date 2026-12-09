@@ -178,7 +178,7 @@ export function analysisSaves(
           retry: false,
         };
       })
-      // Dots sit at the parsed date, so Earlier and Later save follow them.
+      // Dots sit at the parsed date, so stepping through the saves follows them.
       .sort((a, b) => dateSort(a.date) - dateSort(b.date))
   );
 }

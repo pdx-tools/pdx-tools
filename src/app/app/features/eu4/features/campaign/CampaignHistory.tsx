@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { cx } from "class-variance-authority";
 import { Alert } from "@/components/Alert";
 import { Button } from "@/components/Button";
@@ -12,11 +12,10 @@ import type { AnalysisSave } from "@/features/eu4/analysis/campaignSaves";
 import { useEu4Actions, useEu4Countries, useEu4Meta, useTagFilter } from "@/features/eu4/store";
 import { getEu4Worker } from "@/features/eu4/worker/getEu4Worker";
 import type { ChartCountries, CountryMetric, CountryTag, ManaFigure } from "@/wasm/wasm_eu4";
-import { useProvincesFigure } from "./ProvincesFigure";
+import { CountryMenu, useProvincesFigure } from "./ProvincesFigure";
 import { firstSaveIn } from "./provinces";
 import { useHeld } from "./useHeld";
 import { useWatchStart } from "./useWatchStart";
-import { useOpenSlot } from "./useOpenSlot";
 import { useCampaignSheet } from "@/features/eu4/store";
 import {
   MANA_TYPES,
@@ -70,14 +69,13 @@ import { PendingMark, byStatus } from "./HistoryOverlay";
 import type { PendingSave } from "./HistoryOverlay";
 import { NextStep, canWatchFiles } from "@/features/eu4/features/campaign/NextStep";
 import { useHistoryModel } from "./useHistoryModel";
-import { selectSave, setZoom, useCampaignView, useFocus, useZoom } from "./view";
+import { FigureDrawn, selectSave, setZoom, useCampaignView, useFocus, useZoom } from "./view";
 import { isGeneratedTag, subjectOf } from "./history";
 import { captureException } from "@/lib/captureException";
 import { getErrorMessage } from "@/lib/getErrorMessage";
 import type { Eu4Campaign } from "./useEu4Campaign";
-import { laneWars, warWindow, warsAt } from "./wars";
+import { laneWars, warWindow } from "./wars";
 import type { LaneWar } from "./wars";
-import { warDates } from "./WarLane";
 
 /** The most countries that a filter gives a chart. */
 const COUNTRY_LIMIT = 20;
@@ -99,10 +97,43 @@ export function CampaignHistory({
     if (playthroughId && !enabled && !paused)
       useEu4History.getState().enableAnalysis(playthroughId);
   }, [playthroughId, enabled, paused]);
-  const figure = campaignFigures[id];
+  // The selection follows a step to another save, as the open marker does, and a
+  // watched write dated before the last, as when the player loaded an older save.
+  const open = campaign.saves.find((x) => x.save.isOpen);
+  const openKey = open?.save.key ?? null;
+  const openDay = open ? dayNumber(open.date) : null;
+  useEffect(() => {
+    if (!playthroughId || !openKey || openDay === null) return;
+    const { lastOpen } = useCampaignView.getState();
+    if (
+      lastOpen?.campaignId === playthroughId &&
+      (lastOpen.saveKey !== openKey || openDay < lastOpen.day)
+    )
+      selectSave(playthroughId, openKey);
+    useCampaignView.setState({
+      lastOpen: { campaignId: playthroughId, saveKey: openKey, day: openDay },
+    });
+  }, [playthroughId, openKey, openDay]);
+
+  // Another figure draws out of sight while the last stays on screen, and takes its
+  // place once its chart has drawn, so a switch never shows an empty or half-drawn chart.
+  const [shown, setShown] = useState(id);
+  const next = id === shown ? null : id;
+  // A figure with no chart to draw, such as one without figures yet, takes its place soon.
+  useEffect(() => {
+    if (!next) return;
+    const timer = setTimeout(() => setShown(next), 300);
+    return () => clearTimeout(timer);
+  }, [next]);
+  const figures = next ? [shown, next] : [shown];
   return (
     // Provinces' table fills the sheet and scrolls in place.
-    <div className={cx("flex flex-col gap-3", figure.kind === "provinces" && "h-full")}>
+    <div
+      className={cx(
+        "relative flex flex-col gap-3",
+        figures.some((x) => campaignFigures[x].kind === "provinces") && "h-full",
+      )}
+    >
       <AnalysisBand campaign={campaign} />
       {campaign.saves.length < 2 ? (
         <NextStep
@@ -111,7 +142,19 @@ export function CampaignHistory({
           onResume={campaign.resume}
         />
       ) : (
-        <FigureView campaign={campaign} figure={figure} />
+        figures.map((x) => (
+          <div
+            key={x}
+            inert={x === next}
+            className={
+              x === next ? "invisible absolute inset-0 flex flex-col overflow-hidden" : "contents"
+            }
+          >
+            <FigureDrawn value={x === next ? () => setShown(x) : null}>
+              <FigureView campaign={campaign} figure={campaignFigures[x]} />
+            </FigureDrawn>
+          </div>
+        ))
       )}
     </div>
   );
@@ -339,11 +382,11 @@ function CountryFigure({
       unclear: result ? unclearTags(result) : [],
     };
   }, [result, snapshotIds, campaign.saves]);
-  // Held by the figure, so a wait for more countries keeps its lines.
+  // Held, so a wait for more countries keeps the lines.
   // The rows are held with the chart they belong to, so a filter change draws neither
   // the old rows as the world total nor the new filter's notes beside them.
   const now = useMemo(() => ({ data, chart }), [data, chart]);
-  const { data: kept, chart: keptChart } = useHeld(now, !!result, `country ${metric}`);
+  const { data: kept, chart: keptChart } = useHeld(now, !!result);
   const leftOutPlayed = useLeftOutPlayed(campaign, keptChart, shown);
   return (
     <CampaignView
@@ -493,14 +536,12 @@ function ManaCountryFigure({
         : null,
       notCarried: notCarried(result, tags),
       hasResult: !!result,
+      // The view that the figures are of, as a toggle asks for another.
+      view,
     }),
-    [withoutNothing, data.columns, chart, answers, result, tags, snapshotIds],
+    [withoutNothing, data.columns, chart, answers, result, tags, snapshotIds, view],
   );
-  const {
-    data: kept,
-    chart: keptChart,
-    ...extras
-  } = useHeld(bundle, !!result, JSON.stringify(manaFigure(option, view)));
+  const { data: kept, chart: keptChart, ...extras } = useHeld(bundle, !!result);
   const leftOutPlayed = useLeftOutPlayed(campaign, keptChart, shown);
   return (
     <CampaignView
@@ -515,7 +556,6 @@ function ManaCountryFigure({
       viewRow={<ManaViewRow option={option} />}
       mana={{
         option,
-        view,
         ...extras,
         reading: manaReading({
           countriesLoading: !tags && !chartError,
@@ -684,43 +724,26 @@ function CampaignView({
   const baseline = mana ? baselineOf(selected, watchStart) : null;
   const spacing = useMemo(() => saveSpacing(days), [days]);
   const zoom = useZoom(playthroughId);
-  // A view that Mana sets on its own: Banked's opening window, By country's whole run. It
-  // stays in this chart and never writes the shared zoom, so other figures keep the
-  // player's; a zoom of the player's own replaces it.
-  const [auto, setAuto] = useState<{ view: [number, number] | null } | null>(null);
-  const view = auto ? auto.view : (zoom?.view ?? null);
-  const fitted = !auto && !!zoom?.fitted && view !== null;
+  const last = days[days.length - 1];
+  // A view that reached the latest save moves along with each newer one, as a player
+  // watching the last years while playing expects.
+  const view = useMemo((): [number, number] | null => {
+    const shift = zoom?.latest === undefined ? 0 : last - zoom.latest;
+    return zoom?.view && shift > 0
+      ? [zoom.view[0] + shift, zoom.view[1] + shift]
+      : (zoom?.view ?? null);
+  }, [zoom, last]);
+  const fitted = !!zoom?.fitted && view !== null;
   // A selection that leaves the view, such as a step to another open save, shows every save again.
   const outOfView =
     !!view && selected >= 0 && (days[selected] < view[0] || days[selected] > view[1]);
-  if (outOfView && auto) setAuto({ view: null });
   useEffect(() => {
-    if (outOfView && !auto && playthroughId) setZoom(playthroughId, null, false);
-  }, [outOfView, playthroughId, auto]);
-  // Banked opens on the watched session, else the last ten years, and keeps to the newest
-  // save while the game writes and the newest is selected.
-  const option = mana?.option ?? null;
-  const last = days.length ? days[days.length - 1] : null;
-  const atEnd = selected === columns.length - 1;
-  // The option and newest save last seen, whatever was selected then.
-  const [seen, setSeen] = useState<{ option: string | null; last: number | null }>({
-    option: null,
-    last: null,
-  });
-  if (last !== null && (seen.option !== option || seen.last !== last)) {
-    setSeen({ option, last });
-    const from = watchStart >= 0 && watchStart < days.length - 1 ? days[watchStart] : last - 3653;
-    const opening = { view: from > days[0] ? ([from, last] as [number, number]) : null };
-    if (seen.option !== option)
-      setAuto(option === "banked" ? opening : option === "country" ? { view: null } : null);
-    // A new save seen with the newest selected moves an automatic window along.
-    else if (option === "banked" && atEnd && auto) setAuto(opening);
-  }
-  /** The player's own zoom, which ends any automatic view, and the war it shows. */
+    if (outOfView && playthroughId) setZoom(playthroughId, null, false);
+  }, [outOfView, playthroughId]);
+  /** The player's zoom, which every figure shares, and the war it shows. */
   const setPlayerZoom = (next: [number, number] | null, fit: boolean, war?: string) => {
-    if (!playthroughId) return;
-    setAuto(null);
-    setZoom(playthroughId, next, fit, war);
+    if (playthroughId)
+      setZoom(playthroughId, next, fit, war, next && !war && next[1] >= last ? last : undefined);
   };
   const select = (column: number) => {
     const save = columns[column];
@@ -762,7 +785,6 @@ function CampaignView({
     ? columns.findIndex((x) => x.save.key === campaign.open!.save.key)
     : -1;
   const selectedSave = columns[selected];
-  const { openSlot, changed } = useOpenSlot(campaign, selectedSave);
 
   // The lane of the followed country's wars, under every figure of countries, from the open
   // save. Provinces follows its one row.
@@ -839,13 +861,9 @@ function CampaignView({
     );
   }
 
-  const dateText = (column: number) => formatLongDate(columns[column].date);
   const standingRows = mana
     ? manaStandingRows(model.standingRows, rows, selected, baseline, mana)
     : model.standingRows;
-  const laneColor =
-    model.lines.find((line) => line.key === laneKey)?.colors.findLast(Boolean) ?? null;
-  const atWars = laneShown && laneKey ? warsAt(wars, days[selected], laneEnd) : [];
   // A war's window: its saves, with the first after the peace selected, as Provinces counts
   // what was taken up to the selected save. A window of one save is only selected.
   const openWar = (war: LaneWar) => {
@@ -858,38 +876,12 @@ function CampaignView({
     }
     group.current?.focus();
   };
-  const warLine = atWars.length > 0 && (
-    <span className="flex items-center gap-2 whitespace-nowrap">
-      <span
-        aria-hidden
-        className="inline-block h-1.5 w-3 shrink-0 rounded-xs"
-        style={{ background: laneColor ?? undefined }}
-      />
-      {atWars.map((war, i) => (
-        <Fragment key={war.name}>
-          {i > 0 && " · "}
-          <button
-            type="button"
-            className="truncate font-semibold text-gray-900 underline-offset-2 hover:underline focus-visible:underline dark:text-white"
-            title="Show the war's saves"
-            onClick={() => openWar(war)}
-          >
-            {war.name}
-          </button>
-          {atWars.length === 1 && (
-            <span className="text-gray-600 dark:text-gray-300">{warDates(war)}</span>
-          )}
-        </Fragment>
-      ))}
-    </span>
-  );
   const sentence = promptSentence({
     rows: world ? [] : rows,
     names,
     subject,
     pointed,
     selected,
-    wars: warLine || null,
     hint: !world && !!focus.subject && !compared && pins.length === 0,
   });
   // The axis spans every known save, read or not: "whole" and the clamps follow it.
@@ -911,7 +903,7 @@ function CampaignView({
   };
   const onZoom = (next: [number, number] | null) => zoomTo(next);
   // A war's window is named for its war, as the cursor now stands past it.
-  const zoomWar = !auto ? zoom?.war : undefined;
+  const zoomWar = zoom?.war;
   const chips = view && (
     <span className="flex items-center gap-2 text-sm">
       <Button
@@ -938,9 +930,6 @@ function CampaignView({
     while (at >= 0 && at < columns.length && !inView(at)) at += Math.sign(by);
     if (at >= 0 && at < columns.length) select(at);
   };
-  const earlier = selected > 0 && inView(selected - 1) ? dateText(selected - 1) : null;
-  const later =
-    selected < columns.length - 1 && inView(selected + 1) ? dateText(selected + 1) : null;
 
   // A table of more than one value column has heads over its columns; the since head
   // names its baseline.
@@ -989,7 +978,6 @@ function CampaignView({
       pending={pending}
       axis={axis}
       fill={!!table}
-      total={!!figure.total}
       lane={
         laneShown
           ? { wars: laneKey ? wars : NO_WARS, end: laneEnd, key: laneKey, onOpen: openWar }
@@ -997,11 +985,33 @@ function CampaignView({
       }
     />
   );
+  // The followed country, whose wars the lane shows, is chosen here as well as on the chart.
+  const menu = country
+    ? country(selected)
+    : !world &&
+      playthroughId && (
+        <CountryMenu
+          campaignId={playthroughId}
+          columns={columns}
+          selected={selected}
+          rows={[...rows, ...nothing]}
+          followed={subject}
+          focus={focus}
+          names={names}
+          format={figure.format}
+        />
+      );
   const top = (
     <>
-      {viewRow ?? country?.(selected)}
+      {viewRow ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {menu}
+          {viewRow}
+        </div>
+      ) : (
+        menu
+      )}
       <Alert.Error msg={error} />
-      {changed}
       {chart && (
         <ChartCountriesNote chart={chart} count={rows.length + nothing.length} loaded={loaded} />
       )}
@@ -1039,11 +1049,7 @@ function CampaignView({
       <HistoryHeader
         date={selectedSave.date}
         title={`${selectedSave.save.name} · ${sourceText(selectedSave.save)}`}
-        earlier={earlier}
-        later={later}
-        onStep={step}
         sentence={sentence}
-        openSlot={openSlot}
       />
       {table ? (
         // Beside the table, the chart fills the left column.
@@ -1106,9 +1112,8 @@ function dateOfDay(day: number) {
 
 /**
  * The header's line: only how to use the chart, never what the figures mean.
- * Pointing at a country offers to follow it; else it names the followed
- * country's wars at the selected save; else a followed country offers a
- * comparison.
+ * Pointing at a country offers to follow it; else a followed country
+ * offers a comparison.
  */
 function promptSentence({
   rows,
@@ -1116,7 +1121,6 @@ function promptSentence({
   subject,
   pointed,
   selected,
-  wars,
   hint,
 }: {
   rows: readonly CampaignRow[];
@@ -1124,8 +1128,6 @@ function promptSentence({
   subject: string | null;
   pointed: string | null;
   selected: number;
-  /** The followed country's wars at the selected save, or null. */
-  wars: React.ReactNode;
   /** The reader chose the followed country and compares none yet. */
   hint: boolean;
 }) {
@@ -1141,7 +1143,6 @@ function promptSentence({
       </>
     );
   }
-  if (wars) return wars;
   return hint ? <>Click another country to compare it; Escape lets go.</> : null;
 }
 
