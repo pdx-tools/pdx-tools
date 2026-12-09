@@ -1,4 +1,4 @@
-use super::file_provider::{FileProvider, FsFile};
+use super::file_provider::FileProvider;
 use anyhow::Result;
 use std::collections::HashSet;
 use std::io::Read;
@@ -36,11 +36,6 @@ impl<P: FileProvider> FileProvider for FileAccessTracker<P> {
             }
         }
         Ok(files)
-    }
-
-    fn fs_file(&self, path: &str) -> Result<FsFile> {
-        self.track_access(path);
-        self.provider.fs_file(path)
     }
 
     fn open_file(&self, path: &str) -> Result<Box<dyn Read>> {

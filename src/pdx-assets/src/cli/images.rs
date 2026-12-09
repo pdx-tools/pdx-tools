@@ -64,7 +64,10 @@ impl MontageArgs {
                 .file_stem()
                 .and_then(|name| name.to_str())
                 .with_context(|| format!("invalid image name: {}", path.display()))?;
-            images.push((name.to_owned(), path));
+            let data =
+                fs::read(&path).with_context(|| format!("unable to read {}", path.display()))?;
+            let image = crate::images::decode(&data, &path.to_string_lossy())?;
+            images.push((name.to_owned(), image.into_rgba8()));
         }
         images.sort_by(|left, right| left.0.cmp(&right.0));
 
@@ -85,7 +88,7 @@ impl MontageArgs {
             WebpQuality::Quality(self.quality)
         };
         RustImageProcessor::create()?.montage(MontageRequest {
-            images: &images,
+            images,
             output_path: self.output_path.clone(),
             format: OutputFormat::Webp { quality },
             sizing,

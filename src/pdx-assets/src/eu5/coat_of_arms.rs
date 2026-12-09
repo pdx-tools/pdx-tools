@@ -5,7 +5,6 @@
 //! and renders country flags.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result};
@@ -54,7 +53,7 @@ pub fn flag_montage_geometries() -> Vec<Geometry> {
 /// Renders EU5 country flags from a game file provider: merged heraldry
 /// definitions, resolved into render-ready models, plus an on-demand BC7 texture
 /// cache. Load once, then [`trace`](Self::trace) or
-/// [`render_to_pngs`](Self::render_to_pngs).
+/// [`render_chunks`](Self::render_chunks).
 #[derive(Debug)]
 pub struct Eu5FlagRenderer<'a, P: FileProvider + ?Sized> {
     textures: ProviderTextures<'a, P>,
@@ -105,20 +104,23 @@ impl<'a, P: FileProvider + ?Sized> Eu5FlagRenderer<'a, P> {
         }
     }
 
-    /// Render flags in parallel and write each PNG immediately, keeping only
-    /// one full-resolution bitmap per Rayon worker alive at a time.
-    pub fn render_to_pngs(&self, output_dir: &Path) -> Result<Vec<(String, PathBuf)>> {
-        self.flags
-            .par_iter()
-            .map(|(key, coa)| {
-                let image = render(coa, &self.textures, &self.config);
-                let path = output_dir.join(format!("{key}.png"));
-                image
-                    .save(&path)
-                    .with_context(|| format!("could not write rendered flag {key}"))?;
-                Ok((key.clone(), path))
-            })
-            .collect()
+    /// The number of flags [`render_chunks`](Self::render_chunks) yields.
+    pub fn flag_count(&self) -> usize {
+        self.flags.len()
+    }
+
+    /// Render flags in key order, `chunk_size` at a time. Each chunk renders
+    /// in parallel, and only the chunk being consumed stays in memory.
+    pub fn render_chunks(
+        &self,
+        chunk_size: usize,
+    ) -> impl Iterator<Item = Vec<(String, RgbaImage)>> + '_ {
+        self.flags.chunks(chunk_size).map(|chunk| {
+            chunk
+                .par_iter()
+                .map(|(key, coa)| (key.clone(), render(coa, &self.textures, &self.config)))
+                .collect()
+        })
     }
 }
 

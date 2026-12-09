@@ -1,5 +1,6 @@
 use crate::{FileProvider, images::ImageProcessor};
 use anyhow::{Context, Result};
+use image::RgbaImage;
 use std::path::Path;
 
 pub trait GameAssetCompiler {
@@ -32,6 +33,30 @@ impl PackageOptions {
             game_version: None,
         }
     }
+}
+
+/// Read each keyed image so bundle tracing records it. Only a compile that
+/// writes images, one neither minimal nor a dry run, decodes them.
+pub(crate) fn load_images<P: FileProvider + ?Sized>(
+    fs: &P,
+    images: Vec<(String, String)>,
+    options: &PackageOptions,
+) -> Result<Option<Vec<(String, RgbaImage)>>> {
+    if options.dry_run || options.minimal {
+        for (_, path) in &images {
+            fs.read_file(path)?;
+        }
+        return Ok(None);
+    }
+
+    images
+        .into_iter()
+        .map(|(key, path)| {
+            let image = crate::images::decode(&fs.read_file(&path)?, &path)?;
+            Ok((key, image.into_rgba8()))
+        })
+        .collect::<Result<_>>()
+        .map(Some)
 }
 
 pub struct Eu4AssetCompliler;
