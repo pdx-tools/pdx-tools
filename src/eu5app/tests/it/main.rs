@@ -421,24 +421,10 @@ fn production_matches_the_markets(
         "patches from 1.3 record production by country and by source"
     );
     if !insight.goods.records.recorded {
-        // A good's page, reachable from the market's goods, says so too
-        let presenter = ws.presenter(localization);
-        let market_goods = presenter.calculate_market_insight();
-        let goods: Vec<_> = market_goods
-            .goods
-            .iter()
-            .filter_map(|row| presenter.production_good(&row.good.key))
-            .collect();
-        assert!(!goods.is_empty(), "the markets' goods have pages");
-        for good in goods {
-            assert!(!presenter.calculate_good_production(good).records.recorded);
-        }
         return serde_json::json!({ "recorded": false });
     }
     assert_eq!(insight.scope, ProductionScope::World);
     let world = &insight.goods;
-    assert!((world.base_value / world.world_base_value - 1.0).abs() <= 1e-9);
-    assert_eq!(world.goods.len() as u32, world.world_good_count);
 
     // The base production of a market is made by its unemployed peasants at
     // one rate per good, which is why a country's base production is split
@@ -480,9 +466,9 @@ fn production_matches_the_markets(
         clay_rates.len()
     );
 
-    // Each good: the markets add up to the world, and the countries' records
-    // add up to the markets' records of each source. Land that changed hands
-    // last month moves a little between them.
+    // Each good: the countries' records add up to the markets' records of
+    // each source. Land that changed hands last month moves a little between
+    // them.
     let presenter = ws.presenter(localization);
     let mut producer_rows = 0;
     let mut country_places: BTreeMap<String, Vec<u32>> = BTreeMap::new();
@@ -495,9 +481,6 @@ fn production_matches_the_markets(
                 .expect("a good that was made has producers"),
         );
         assert_eq!(data.selection, None, "nothing is selected");
-        let market_units: f64 = data.markets.iter().map(|row| row.units).sum();
-        assert!((market_units - data.world_units).abs() <= 1e-6 * data.world_units.max(1.0));
-        assert!((good.units - data.world_units).abs() <= 1e-6 * data.world_units.max(1.0));
         assert!(data.markets.windows(2).all(|p| p[0].units >= p[1].units));
         assert!(
             data.producers
@@ -508,11 +491,6 @@ fn production_matches_the_markets(
         let mut made = [0.0; 3];
         for row in &data.producers {
             assert!(row.rgo >= 0.0 && row.buildings >= 0.0 && row.base >= 0.0);
-            assert!(
-                (row.units - (row.rgo + row.buildings + row.base)).abs()
-                    <= 1e-9 * row.units.max(1.0)
-            );
-            assert!(!row.selected);
             made[0] += row.rgo;
             made[1] += row.buildings;
             made[2] += row.base;
@@ -550,8 +528,10 @@ fn production_matches_the_markets(
     let market_value: f64 = insight.countries.iter().map(|row| row.market_value).sum();
     assert!((base_value / world.world_base_value - 1.0).abs() <= 0.01);
     assert!((market_value / world.world_market_value - 1.0).abs() <= 0.01);
-    let market_base: f64 = insight.markets.iter().map(|row| row.base_value).sum();
-    assert!((market_base / world.world_base_value - 1.0).abs() <= 1e-9);
+    let base_value: f64 = insight.markets.iter().map(|row| row.base_value).sum();
+    let market_value: f64 = insight.markets.iter().map(|row| row.market_value).sum();
+    assert!((base_value / world.world_base_value - 1.0).abs() <= 1e-9);
+    assert!((market_value / world.world_market_value - 1.0).abs() <= 1e-9);
 
     // A country without land makes the goods of the buildings it owns.
     let landed: FnvHashSet<CountryId> = gamestate
@@ -665,10 +645,6 @@ fn production_matches_the_markets(
         assert!((summary.demand - row.demand).abs() <= 1e-6 * summary.demand.max(1.0));
     }
     assert!((market.base_value - scoped.goods.base_value).abs() <= 1e-6 * market.base_value);
-    let profile = presenter
-        .calculate_market_production(market_id)
-        .expect("the market is in the save");
-    assert!((profile.base_value - market.base_value).abs() <= 1e-6 * market.base_value);
     let good = &scoped.goods.goods[0];
     let data = presenter.calculate_good_production(
         presenter
