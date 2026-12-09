@@ -291,7 +291,7 @@ jobs:
         if: matrix.with_tokens
         run: cd assets/tokens && ln -s tokens/* .
 
-      - uses: jdx/mise-action@v4
+      - uses: jdx/mise-action@v5
         with:
           version: 2026.9.17
           cache: false
