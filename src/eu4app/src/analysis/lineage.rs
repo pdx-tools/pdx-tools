@@ -583,6 +583,10 @@ mod tests {
                 (vec!["ULM@1550".into()], LineageKind::Country),
             ]
         );
+        let found = lineages([tag("BYZ")], &switches, |_| true);
+        let byz = found.iter().find(|x| x.tags[0].tag == tag("BYZ")).unwrap();
+        assert_eq!(byz.held_in(date(1500), &[]), None);
+        assert_eq!(byz.held_in(date(1560), &switches), None);
     }
 
     #[test]
@@ -658,17 +662,6 @@ mod tests {
         assert!(
             country_switches(tag("FRA"), [(date(1500), tag("FRA"))].into_iter(), &[]).is_empty()
         );
-    }
-
-    #[test]
-    fn switches_of_two_countries_on_one_day_join_nothing() {
-        // A00 forms B00, and C00 also forms B00, on one day.
-        let switches = [switch("A00", "B00", 1600), switch("C00", "B00", 1600)];
-        let found = lineages([tag("B00")], &switches, |_| true);
-        let b = found.iter().find(|x| x.tags[0].tag == tag("B00")).unwrap();
-        assert_eq!(b.kind, LineageKind::Ambiguous);
-        assert_eq!(b.held_in(date(1500), &[]), None);
-        assert_eq!(b.held_in(date(1610), &switches), None);
     }
 
     #[test]

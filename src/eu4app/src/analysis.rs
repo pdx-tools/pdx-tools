@@ -1787,45 +1787,6 @@ mod tests {
             ]
         );
 
-        // Two holders that cannot be told apart: two switches into BYZ on
-        // one date. BYZ is one flagged lineage and joins neither.
-        let unclear = vec![
-            saved("a", 1444, &[p("BYZ", 10.0), q("ULM", 3.0)], vec![]),
-            saved(
-                "b",
-                1600,
-                &[p("BYZ", 20.0)],
-                vec![switch("ULM", "BYZ", 1550), switch("TRE", "BYZ", 1550)],
-            ),
-        ];
-        let mut store = Store::new();
-        for snapshot in unclear {
-            store.append(snapshot, usize::MAX).unwrap();
-        }
-        let Eu4Answer::CountrySeries(answer) = answer(
-            &store,
-            Eu4Query::CountrySeries {
-                tags: vec![tag("BYZ"), tag("ULM")],
-                metric: CountryMetric::ProvinceDevelopment,
-            },
-        ) else {
-            panic!("country series");
-        };
-        let byz = answer
-            .iter()
-            .find(|x| x.lineage.tags()[0].tag == tag("BYZ"))
-            .unwrap();
-        assert_eq!(byz.lineage.kind(), LineageKind::Ambiguous);
-        assert_eq!(byz.lineage.tags().len(), 1);
-        assert_eq!(
-            histories(answer),
-            [
-                // Two countries took BYZ on one day: its values are not shown.
-                ("BYZ".into(), vec![None, None]),
-                ("ULM".into(), vec![cell("ULM", 3.0), None]),
-            ]
-        );
-
         // The first BYZ lives in 1500. After it is gone, ULM forms BYZ and
         // that country forms ROM on one day. Its history orders the two
         // switches, so it is one country through ULM, BYZ and ROM. The 1600
@@ -1913,22 +1874,6 @@ mod tests {
             panic!("played countries");
         };
         assert_eq!(by_save, [vec![tag("ALO")], vec![]]);
-
-        // Two countries switch into BYZ on one day: whose BYZ it is cannot
-        // be told, so BYZ has no values.
-        let two_countries = vec![
-            saved("a", 1500, &[p("BYZ", 10.0)], vec![]),
-            saved(
-                "b",
-                1610,
-                &[p("BYZ", 30.0)],
-                vec![switch("ULM", "BYZ", 1600), switch("TRE", "BYZ", 1600)],
-            ),
-        ];
-        assert_eq!(
-            run(two_countries, &["BYZ"]),
-            [("BYZ".into(), vec![None, None])]
-        );
 
         // A colonial nation forms BYZ after the first BYZ is gone. The
         // switch is not followed, but the two holders of BYZ stay apart.
@@ -2019,65 +1964,9 @@ mod tests {
     }
 
     #[test]
-    fn mana_categories_group_by_game_version() {
-        use ManaUse::*;
-        // 1.35 and later: category 36 is a signed net counter, not spend.
-        let latest = [
-            (0, Ideas),
-            (1, Tech),
-            (2, Stability),
-            (7, Develop),
-            (17, Cores),
-            (14, Peace),
-            (22, Peace),
-            (8, Leaders),
-            (30, Leaders),
-            (43, Leaders),
-            (44, Leaders),
-            (15, Other),
-            (39, Other),
-            (60, Other),
-        ];
-        for (index, found) in latest {
-            assert_eq!(mana_use(37, index), Some(found), "{index}");
-        }
-        // The peace terms and war exhaustion, and every leader, army and
-        // fleet action, of the 1.35 layout, as eu4save names them.
-        for index in [14, 21, 22, 24] {
-            assert_eq!(mana_use(35, index), Some(Peace), "{index}");
-        }
-        for index in [3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 30, 40, 43, 44] {
-            assert_eq!(mana_use(35, index), Some(Leaders), "{index}");
-        }
-        assert_eq!(mana_use(35, 36), None);
-        assert_eq!(mana_use(37, 37), None);
-        // 1.31 to 1.34 dropped native advancement at 25, so later actions move down one.
-        for (index, found) in [
-            (30, Leaders),
-            (38, Leaders),
-            (42, Leaders),
-            (45, Leaders),
-            (46, Leaders),
-            (24, Peace),
-        ] {
-            assert_eq!(mana_use(34, index), Some(found), "{index}");
-        }
-        assert_eq!(mana_use(34, 36), Some(Other));
-        assert_eq!(mana_use(34, 43), Some(Other));
-        assert_eq!(mana_use(34, 37), None);
-        // Up to 1.30 it is still there.
-        for (index, found) in [
-            (31, Leaders),
-            (39, Leaders),
-            (43, Leaders),
-            (21, Peace),
-            (30, Other),
-            (36, Other),
-        ] {
-            assert_eq!(mana_use(30, index), Some(found), "{index}");
-        }
-        assert_eq!(mana_use(29, 38), None);
-        // A negative index folds into Other, as eu4save folds it.
-        assert_eq!(mana_use(37, -1), Some(Other));
+    fn a_negative_mana_category_is_other() {
+        // Saves of the three layouts check the other categories against
+        // eu4save's breakdown, which folds a negative index into Other.
+        assert_eq!(mana_use(37, -1), Some(ManaUse::Other));
     }
 }
