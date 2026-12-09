@@ -1,4 +1,4 @@
-use crate::asset_compilers::PackageOptions;
+use crate::asset_compilers::{PackageOptions, load_images};
 use crate::images::{
     Color, Geometry, MontageRequest, MontageSizing, OutputFormat, ScaleFilter, WebpQuality,
 };
@@ -12,7 +12,7 @@ use pdx_map::WorldTiles;
 use rawzip::CompressionMethod;
 use serde::Serialize;
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 const FRONTEND_GOODS_ICONS_DIR: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -97,13 +97,7 @@ where
         )))
         .collect::<Vec<_>>();
     goods_icon_names.sort();
-    let goods_images: Vec<(String, PathBuf)> = goods_icon_names
-        .into_iter()
-        .map(|(name, path)| {
-            let f = fs.fs_file(&path)?;
-            Ok((name, f.path))
-        })
-        .collect::<Result<_>>()?;
+    let goods_images = load_images(fs, goods_icon_names, options)?;
 
     // Bundle tracing must visit the coat of arms assets so they are included in
     // newly created source bundles. Full compiles also need them to generate
@@ -207,12 +201,12 @@ where
         "EU5 optimized bundle parts created"
     );
 
-    if !options.minimal {
+    if let (Some(goods_images), Some(flag_renderer)) = (goods_images, &flag_renderer) {
         let frontend_goods_dir = Path::new(FRONTEND_GOODS_ICONS_DIR);
         std::fs::create_dir_all(frontend_goods_dir)?;
 
         imaging.montage(MontageRequest {
-            images: &goods_images,
+            images: goods_images,
             output_path: frontend_goods_dir.join("goods.webp"),
             format: OutputFormat::Webp {
                 quality: WebpQuality::Lossless,
@@ -231,21 +225,15 @@ where
             "EU5 goods icon atlas generated"
         );
 
-        translate_flags(
-            imaging,
-            &version_dir,
-            flag_renderer
-                .as_ref()
-                .expect("full EU5 compiles initialize the flag renderer"),
-        )?;
+        translate_flags(imaging, &version_dir, flag_renderer)?;
     }
 
     Ok(())
 }
 
-/// Render every scoped coat of arms to temporary PNGs and montage consecutive
-/// chunks of 128 sorted keys into multi-resolution flag atlases. Sorting makes
-/// the split reproducible and usually keeps a country's named variants together.
+/// Render every scoped coat of arms and montage consecutive chunks of 128 sorted
+/// keys into multi-resolution flag atlases. Sorting makes the split
+/// reproducible and usually keeps a country's named variants together.
 fn translate_flags<I, P>(
     imaging: &I,
     version_dir: &Path,
@@ -255,16 +243,13 @@ where
     I: ImageProcessor,
     P: FileProvider + ?Sized,
 {
-    let temp = tempfile::tempdir()?;
-    let flag_images = renderer.render_to_pngs(temp.path())?;
-
     let flags_dir = version_dir.join("common").join("images").join("flags");
     if flags_dir.exists() {
         std::fs::remove_dir_all(&flags_dir)?;
     }
     std::fs::create_dir_all(&flags_dir)?;
 
-    for (atlas_index, atlas_images) in flag_images.chunks(FLAGS_PER_ATLAS).enumerate() {
+    for (atlas_index, atlas_images) in renderer.render_chunks(FLAGS_PER_ATLAS).enumerate() {
         imaging.montage(MontageRequest {
             images: atlas_images,
             output_path: flags_dir.join(format!("flags-{atlas_index:02}.webp")),
@@ -283,8 +268,8 @@ where
     tracing::info!(
         name: "eu5.flags.complete",
         output_dir = %flags_dir.display(),
-        flag_count = flag_images.len(),
-        atlas_count = flag_images.len().div_ceil(FLAGS_PER_ATLAS),
+        flag_count = renderer.flag_count(),
+        atlas_count = renderer.flag_count().div_ceil(FLAGS_PER_ATLAS),
         "EU5 country flag atlas generated"
     );
 

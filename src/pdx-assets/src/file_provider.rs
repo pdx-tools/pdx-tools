@@ -5,23 +5,12 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use walkdir::WalkDir;
 
-#[derive(Debug)]
-pub struct FsFile {
-    pub path: PathBuf,
-}
-
 pub trait FileProvider: Send + Sync {
     fn read_file(&self, path: &str) -> Result<Vec<u8>>;
     fn read_to_string(&self, path: &str) -> Result<String>;
     fn file_exists(&self, path: &str) -> bool;
     fn walk_directory(&self, path: &str, ends_with: &[&str]) -> Result<Vec<String>>;
     fn open_file(&self, path: &str) -> Result<Box<dyn Read>>;
-
-    /// Returns the file system path for a given path.
-    ///
-    /// For zip file this will extract the file to a temporary location,
-    /// whereas for directory provider it will essentially be a no-op.
-    fn fs_file(&self, path: &str) -> Result<FsFile>;
 }
 
 #[derive(Debug)]
@@ -81,13 +70,6 @@ impl FileProvider for DirectoryProvider {
         Ok(files)
     }
 
-    fn fs_file(&self, path: &str) -> Result<FsFile> {
-        // For directory provider, no extraction needed - return direct path
-        Ok(FsFile {
-            path: self.base_path.join(path),
-        })
-    }
-
     fn open_file(&self, path: &str) -> Result<Box<dyn Read>> {
         let full_path = self.base_path.join(path);
         let file = fs::File::open(&full_path)
@@ -100,7 +82,6 @@ impl FileProvider for DirectoryProvider {
 pub struct ZipProvider {
     zip_path: PathBuf,
     file_index: HashMap<String, (rawzip::ZipArchiveEntryWayfinder, rawzip::CompressionMethod)>,
-    temp_dir: tempfile::TempDir,
 }
 
 impl ZipProvider {
@@ -129,7 +110,6 @@ impl ZipProvider {
         Ok(Self {
             zip_path,
             file_index,
-            temp_dir: tempfile::tempdir()?,
         })
     }
 
@@ -222,24 +202,6 @@ impl FileProvider for ZipProvider {
         Ok(results)
     }
 
-    fn fs_file(&self, path: &str) -> Result<FsFile> {
-        let (wayfinder, compression_method) = self
-            .file_index
-            .get(path)
-            .ok_or_else(|| anyhow!("File not found: {}", path))?;
-
-        let file_name = Path::new(path)
-            .file_name()
-            .ok_or_else(|| anyhow!("Invalid path: {}", path))?;
-        let temp_path = self.temp_dir.path().join(file_name);
-
-        // Read file data and write to temp file
-        let file_data = self.read_file_data(*wayfinder, *compression_method)?;
-        fs::write(&temp_path, file_data)?;
-
-        Ok(FsFile { path: temp_path })
-    }
-
     fn open_file(&self, path: &str) -> Result<Box<dyn Read>> {
         let (wayfinder, compression_method) = self
             .file_index
@@ -285,10 +247,6 @@ where
         self.as_ref().walk_directory(path, ends_with)
     }
 
-    fn fs_file(&self, path: &str) -> Result<FsFile> {
-        self.as_ref().fs_file(path)
-    }
-
     fn open_file(&self, path: &str) -> Result<Box<dyn Read>> {
         self.as_ref().open_file(path)
     }
@@ -312,10 +270,6 @@ where
 
     fn walk_directory(&self, path: &str, ends_with: &[&str]) -> Result<Vec<String>> {
         (*self).walk_directory(path, ends_with)
-    }
-
-    fn fs_file(&self, path: &str) -> Result<FsFile> {
-        (*self).fs_file(path)
     }
 
     fn open_file(&self, path: &str) -> Result<Box<dyn Read>> {
@@ -448,21 +402,6 @@ mod tests {
     }
 
     #[test]
-    fn fs_file_extracts_zip_entry_to_temp_file() {
-        let tmp = zip_with_files(&[(
-            "gfx/interface/icon.dds",
-            b"fake image data",
-            rawzip::CompressionMethod::STORE,
-        )]);
-        let provider = ZipProvider::new(tmp.path()).unwrap();
-
-        let fs_file = provider.fs_file("gfx/interface/icon.dds").unwrap();
-
-        assert_eq!(fs_file.path.file_name().unwrap(), "icon.dds");
-        assert_eq!(fs::read(fs_file.path).unwrap(), b"fake image data");
-    }
-
-    #[test]
     fn missing_zip_entry_returns_not_found_errors() {
         let tmp = zip_with_files(&[("exists.txt", b"x", rawzip::CompressionMethod::STORE)]);
         let provider = ZipProvider::new(tmp.path()).unwrap();
@@ -474,10 +413,6 @@ mod tests {
         );
         assert_eq!(
             provider.open_file("missing.txt").err().unwrap().to_string(),
-            "File not found: missing.txt"
-        );
-        assert_eq!(
-            provider.fs_file("missing.txt").unwrap_err().to_string(),
             "File not found: missing.txt"
         );
     }

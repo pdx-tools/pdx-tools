@@ -4,9 +4,8 @@ use super::{
 };
 use anyhow::{Context, Result, bail, ensure};
 use image::{
-    DynamicImage, ImageDecoder, ImageFormat, ImageReader, Rgba, RgbaImage,
+    DynamicImage, ImageFormat, Rgba, RgbaImage,
     imageops::{self, FilterType},
-    metadata::Orientation,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -16,27 +15,7 @@ pub struct RustImageProcessor;
 
 impl RustImageProcessor {
     pub fn create() -> Result<Self> {
-        image_extras::register();
         Ok(Self)
-    }
-
-    fn load_image(path: &Path, apply_orientation: bool) -> Result<DynamicImage> {
-        let reader = ImageReader::open(path)
-            .with_context(|| format!("unable to open image: {}", path.display()))?;
-        let mut decoder = reader
-            .into_decoder()
-            .with_context(|| format!("unable to decode image: {}", path.display()))?;
-        let orientation = if apply_orientation {
-            decoder
-                .orientation()
-                .with_context(|| format!("unable to read image orientation: {}", path.display()))?
-        } else {
-            Orientation::NoTransforms
-        };
-        let mut image = DynamicImage::from_decoder(decoder)
-            .with_context(|| format!("unable to read image: {}", path.display()))?;
-        image.apply_orientation(orientation);
-        Ok(image)
     }
 
     fn save_image(image: &DynamicImage, path: &Path, format: &OutputFormat) -> Result<()> {
@@ -88,7 +67,7 @@ impl RustImageProcessor {
         Ok(())
     }
 
-    fn create_montage_index(request: &MontageRequest<'_>) -> Result<()> {
+    fn create_montage_index(request: &MontageRequest) -> Result<()> {
         let json_path = request.output_path.with_extension("json");
         let mut data = String::from("{\n");
         for (position, (key, _)) in request.images.iter().enumerate() {
@@ -131,26 +110,7 @@ impl RustImageProcessor {
         Ok(alpha_off)
     }
 
-    fn load_montage_images(
-        request: &MontageRequest<'_>,
-        alpha_off: bool,
-    ) -> Result<Vec<RgbaImage>> {
-        request
-            .images
-            .iter()
-            .map(|(_, path)| {
-                let mut image = Self::load_image(path, true)?.to_rgba8();
-                if alpha_off {
-                    for pixel in image.pixels_mut() {
-                        pixel[3] = 255;
-                    }
-                }
-                Ok(image)
-            })
-            .collect()
-    }
-
-    fn native_montage(images: &[RgbaImage], background: Rgba<u8>) -> Result<RgbaImage> {
+    fn native_montage(images: &[&RgbaImage], background: Rgba<u8>) -> Result<RgbaImage> {
         let columns = (images.len() as f64).sqrt().ceil() as usize;
         ensure!(columns > 0, "montage requires at least one image");
 
@@ -177,7 +137,7 @@ impl RustImageProcessor {
         for (row, row_height) in row_heights.iter().enumerate() {
             let mut x = 0u32;
             for image in images.iter().skip(row * columns).take(columns) {
-                imageops::overlay(&mut output, image, i64::from(x), i64::from(y));
+                imageops::overlay(&mut output, *image, i64::from(x), i64::from(y));
                 x = x
                     .checked_add(image.width())
                     .context("montage width overflow")?;
@@ -191,7 +151,7 @@ impl RustImageProcessor {
     }
 
     fn scaled_montage(
-        images: &[RgbaImage],
+        images: &[&RgbaImage],
         size: &Geometry,
         filter: ScaleFilter,
         background: Rgba<u8>,
@@ -211,19 +171,21 @@ impl RustImageProcessor {
         let mut output = RgbaImage::from_pixel(width, height, background);
 
         for (position, image) in images.iter().enumerate() {
-            let resized =
+            let resized;
+            let tile =
                 if !allow_upscale && image.width() <= size.width && image.height() <= size.height {
-                    image.clone()
+                    *image
                 } else {
-                    DynamicImage::ImageRgba8(image.clone())
+                    resized = DynamicImage::ImageRgba8((*image).clone())
                         .resize(size.width, size.height, filter.filter_type())
-                        .to_rgba8()
+                        .into_rgba8();
+                    &resized
                 };
             let column = position as u32 % columns;
             let row = position as u32 / columns;
             imageops::overlay(
                 &mut output,
-                &resized,
+                tile,
                 i64::from(column * size.width),
                 i64::from(row * size.height),
             );
@@ -234,11 +196,11 @@ impl RustImageProcessor {
 }
 
 impl ImageProcessor for RustImageProcessor {
-    fn convert(&self, request: ConvertRequest) -> Result<()> {
-        let image = Self::load_image(&request.input_path, false)?;
+    fn convert(&self, request: ConvertRequest<'_>) -> Result<()> {
+        let image = request.image;
         match request.operation {
             Some(ImageOperation::Tile(tile)) => {
-                Self::save_tiled_image(&image, &request.output_path, &request.format, &tile)
+                Self::save_tiled_image(image, &request.output_path, &request.format, &tile)
             }
             Some(ImageOperation::Resize(geometry)) => {
                 ensure!(geometry.width > 0, "resize width must be greater than zero");
@@ -262,18 +224,24 @@ impl ImageProcessor for RustImageProcessor {
                 let image = image.crop_imm(crop.x_offset, crop.y_offset, crop.width, crop.height);
                 Self::save_image(&image, &request.output_path, &request.format)
             }
-            None => Self::save_image(&image, &request.output_path, &request.format),
+            None => Self::save_image(image, &request.output_path, &request.format),
         }
     }
 
-    fn montage(&self, request: MontageRequest<'_>) -> Result<()> {
+    fn montage(&self, mut request: MontageRequest) -> Result<()> {
         ensure!(
             !request.images.is_empty(),
             "montage requires at least one image"
         );
         Self::create_montage_index(&request)?;
-        let alpha_off = Self::alpha_off(&request.additional_args)?;
-        let images = Self::load_montage_images(&request, alpha_off)?;
+        if Self::alpha_off(&request.additional_args)? {
+            for (_, image) in &mut request.images {
+                for pixel in image.pixels_mut() {
+                    pixel[3] = 255;
+                }
+            }
+        }
+        let images: Vec<&RgbaImage> = request.images.iter().map(|(_, image)| image).collect();
         let background = Self::montage_background(request.background.as_ref());
 
         match &request.sizing {
@@ -297,12 +265,12 @@ impl ImageProcessor for RustImageProcessor {
 
 impl RustImageProcessor {
     fn write_scaled_montages(
-        images: &[RgbaImage],
+        images: &[&RgbaImage],
         sizes: &[Geometry],
         filter: ScaleFilter,
         background: Rgba<u8>,
         allow_upscale: bool,
-        request: &MontageRequest<'_>,
+        request: &MontageRequest,
     ) -> Result<()> {
         ensure!(
             !sizes.is_empty(),
@@ -384,24 +352,20 @@ fn encode_webp(image: &RgbaImage, quality: &WebpQuality) -> Result<Vec<u8>> {
 mod tests {
     use super::*;
 
-    fn write_source(path: &Path, width: u32, height: u32, color: Rgba<u8>) -> Result<()> {
-        RgbaImage::from_pixel(width, height, color).save(path)?;
-        Ok(())
-    }
-
     #[test]
     fn scaled_montage_resizes_and_pads_images() -> Result<()> {
         let temp = tempfile::tempdir()?;
-        let first = temp.path().join("first.png");
-        let second = temp.path().join("second.png");
-        write_source(&first, 10, 20, Rgba([255, 0, 0, 255]))?;
-        write_source(&second, 20, 10, Rgba([0, 0, 255, 255]))?;
-
         let output = temp.path().join("montage.png");
         RustImageProcessor::create()?.montage(MontageRequest {
-            images: &[
-                (String::from("first"), first),
-                (String::from("second"), second),
+            images: vec![
+                (
+                    String::from("first"),
+                    RgbaImage::from_pixel(10, 20, Rgba([255, 0, 0, 255])),
+                ),
+                (
+                    String::from("second"),
+                    RgbaImage::from_pixel(20, 10, Rgba([0, 0, 255, 255])),
+                ),
             ],
             output_path: output.clone(),
             format: OutputFormat::Png,
@@ -429,12 +393,11 @@ mod tests {
     #[test]
     fn tile_uses_one_based_scene_numbers() -> Result<()> {
         let temp = tempfile::tempdir()?;
-        let source = temp.path().join("source.png");
-        write_source(&source, 10, 5, Rgba([255, 0, 0, 255]))?;
+        let source = DynamicImage::ImageRgba8(RgbaImage::from_pixel(10, 5, Rgba([255, 0, 0, 255])));
         let output = temp.path().join("tile-%d.png");
 
         RustImageProcessor::create()?.convert(ConvertRequest {
-            input_path: source,
+            image: &source,
             output_path: output,
             format: OutputFormat::Png,
             operation: Some(ImageOperation::Tile(super::super::TileGeometry::new(3, 2))),

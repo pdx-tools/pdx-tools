@@ -1,5 +1,5 @@
 use crate::FileProvider;
-use crate::asset_compilers::PackageOptions;
+use crate::asset_compilers::{PackageOptions, load_images};
 use crate::eu4::data::map::{self, GameProvince};
 use crate::eu4::data::religion::religion_rebels;
 use crate::eu4::data::{
@@ -214,21 +214,20 @@ where
         .iter()
         .map(|(name, investment)| {
             let sprite_path = sprites.get(&investment.sprite).unwrap();
-            let file_handle = fs.fs_file(&sprite_path.display().to_string())?;
-            Ok((name.clone(), file_handle.path.clone()))
+            (name.clone(), sprite_path.display().to_string())
         })
-        .collect::<anyhow::Result<Vec<_>>>()?;
+        .collect::<Vec<_>>();
 
     // Sort for a deterministic montage: the source is a hash map, whose
     // iteration order otherwise reshuffles the atlas on every build.
     sprite_images.sort_by(|a, b| a.0.cmp(&b.0));
 
-    if !options.dry_run && !options.minimal {
+    if let Some(sprite_images) = load_images(fs, sprite_images, options)? {
         let image_out_dir = Path::new(&out_dir).join("common/images/tc-investments");
         std::fs::create_dir_all(&image_out_dir)?;
 
         let montage_request = crate::images::MontageRequest {
-            images: &sprite_images,
+            images: sprite_images,
             output_path: image_out_dir.join("investments.webp"),
             format: crate::images::OutputFormat::Webp {
                 quality: crate::images::WebpQuality::Quality(MONTAGE_WEBP_QUALITY),
@@ -303,19 +302,16 @@ where
 
     let mut personalities_order = personalities_map
         .iter()
-        .map(|(name, path)| {
-            let file_handle = fs.fs_file(&path.display().to_string())?;
-            Ok((name.clone(), file_handle.path.clone()))
-        })
-        .collect::<anyhow::Result<Vec<_>>>()?;
+        .map(|(name, path)| (name.clone(), path.display().to_string()))
+        .collect::<Vec<_>>();
     personalities_order.sort_unstable();
 
-    if !options.dry_run && !options.minimal {
+    if let Some(personalities_order) = load_images(fs, personalities_order, options)? {
         let image_out_dir = Path::new(&out_dir).join("common/images/personalities");
         std::fs::create_dir_all(&image_out_dir)?;
 
         let montage_request = crate::images::MontageRequest {
-            images: &personalities_order,
+            images: personalities_order,
             output_path: image_out_dir.join("personalities.webp"),
             format: crate::images::OutputFormat::Webp {
                 quality: crate::images::WebpQuality::Quality(MONTAGE_WEBP_QUALITY),
@@ -364,21 +360,20 @@ where
         .iter()
         .map(|(advisor, _)| {
             let advisor_path = format!("gfx/interface/advisors/{}.dds", advisor);
-            let file_handle = fs.fs_file(&advisor_path)?;
-            Ok((advisor.clone(), file_handle.path.clone()))
+            (advisor.clone(), advisor_path)
         })
-        .collect::<anyhow::Result<Vec<_>>>()?;
+        .collect::<Vec<_>>();
 
     // Sort for a deterministic montage: the source is a hash map, whose
     // iteration order otherwise reshuffles the atlas on every build.
     advisors_montage.sort_by(|a, b| a.0.cmp(&b.0));
 
-    if !options.dry_run && !options.minimal {
+    if let Some(advisors_montage) = load_images(fs, advisors_montage, options)? {
         let image_out_dir = Path::new(&out_dir).join("common/images/advisors");
         std::fs::create_dir_all(&image_out_dir)?;
 
         let montage_request = crate::images::MontageRequest {
-            images: &advisors_montage,
+            images: advisors_montage,
             output_path: image_out_dir.join("advisors.webp"),
             format: crate::images::OutputFormat::Webp {
                 quality: crate::images::WebpQuality::Quality(MONTAGE_WEBP_QUALITY),
@@ -696,24 +691,23 @@ where
         if let Some(file_stem) = path.file_stem()
             && let Some(tag) = file_stem.to_str()
         {
-            let file_handle = fs.fs_file(&flag_file)?;
-            flags_with_paths.push((tag.to_string(), file_handle.path.clone()));
+            flags_with_paths.push((tag.to_string(), flag_file.clone()));
         }
     }
 
     // Sort by tag name for consistent output
     flags_with_paths.sort_by(|a, b| a.0.cmp(&b.0));
 
-    if options.dry_run || options.minimal {
+    let Some(flags) = load_images(fs, flags_with_paths, options)? else {
         return Ok(());
-    }
+    };
 
     let base_flag_path = Path::new(&out_dir).join("common/images/flags");
     std::fs::create_dir_all(&base_flag_path)
         .with_context(|| format!("unable to create: {}", base_flag_path.display()))?;
 
     let montage_request = crate::images::MontageRequest {
-        images: &flags_with_paths,
+        images: flags,
         output_path: base_flag_path.join("flags.webp"),
         format: crate::images::OutputFormat::Webp {
             quality: crate::images::WebpQuality::Quality(MONTAGE_WEBP_QUALITY),
@@ -756,18 +750,15 @@ where
         .filter_map(|x| {
             let path = achievement_paths.get(&x.id)?;
             let achievement_path = path.display().to_string().replace("//", "/");
-            let file_handle = fs
-                .fs_file(achievement_path.as_str())
-                .expect("unable to get file");
-            Some((x.id.to_string(), file_handle.path))
+            Some((x.id.to_string(), achievement_path))
         })
         .collect::<Vec<_>>();
 
     achieves.sort_unstable_by(|a, b| a.0.cmp(&b.0));
 
-    if options.dry_run || options.minimal {
+    let Some(achieves) = load_images(fs, achieves, options)? else {
         return Ok(());
-    }
+    };
 
     let base_achievements_path = Path::new(&out_dir).join("common/images/achievements");
     std::fs::create_dir_all(&base_achievements_path)
@@ -775,7 +766,7 @@ where
 
     // Create montage using trait
     let montage_request = crate::images::MontageRequest {
-        images: &achieves,
+        images: achieves,
         output_path: base_achievements_path.join("achievements.webp"),
         format: crate::images::OutputFormat::Webp {
             quality: crate::images::WebpQuality::Quality(MONTAGE_WEBP_QUALITY),
@@ -851,25 +842,26 @@ where
             image_path.clone()
         };
 
-        let file_handle = fs.fs_file(&final_image_path)?;
-
         if new_name.ends_with("westerngfx") {
-            western_buildings.push((new_name, file_handle.path));
+            western_buildings.push((new_name, final_image_path));
         } else if !new_name.ends_with("gfx") {
-            global_buildings.push((new_name, file_handle.path));
+            global_buildings.push((new_name, final_image_path));
         }
     }
 
-    if options.dry_run || options.minimal {
+    let western_buildings = load_images(fs, western_buildings, options)?;
+    let global_buildings = load_images(fs, global_buildings, options)?;
+    let (Some(western_buildings), Some(global_buildings)) = (western_buildings, global_buildings)
+    else {
         return Ok(());
-    }
+    };
 
     // Turn alpha off as else buildings like latin_admiralty are converted to
     // something that is completely transparent
     let additional_args = vec!["-alpha".to_string(), "Off".to_string()];
 
     let montage_request = crate::images::MontageRequest {
-        images: &western_buildings,
+        images: western_buildings,
         output_path: base_path.join("westerngfx.webp"),
         format: crate::images::OutputFormat::Webp {
             quality: crate::images::WebpQuality::Quality(MONTAGE_WEBP_QUALITY),
@@ -882,7 +874,7 @@ where
     imaging.montage(montage_request)?;
 
     let montage_request = crate::images::MontageRequest {
-        images: &global_buildings,
+        images: global_buildings,
         output_path: base_path.join("global.webp"),
         format: crate::images::OutputFormat::Webp {
             quality: crate::images::WebpQuality::Quality(MONTAGE_WEBP_QUALITY),
@@ -916,10 +908,13 @@ where
     // Process province, terrain, and river maps (32-bit images)
     for image in &["provinces.bmp", "terrain.bmp", "rivers.bmp"] {
         let image_path = format!("map/{}", image);
-        let file_handle = fs.fs_file(&image_path)?;
-        if options.dry_run {
-            continue;
-        }
+        let texture = {
+            let data = fs.read_file(&image_path)?;
+            if options.dry_run {
+                continue;
+            }
+            crate::images::decode(&data, &image_path)?
+        };
 
         let file_stem = Path::new(image).file_stem().unwrap();
 
@@ -927,7 +922,7 @@ where
         end_filename.push("-%d.webp");
         let out_path = base_image_dir.join(&end_filename);
         let convert_request = crate::images::ConvertRequest {
-            input_path: file_handle.path.clone(),
+            image: &texture,
             output_path: out_path,
             format: crate::images::OutputFormat::Webp {
                 quality: crate::images::WebpQuality::Lossless,
@@ -943,10 +938,13 @@ where
     // Process occupation terrain
     for image in &["terrain/occupation.dds"] {
         let image_path = format!("map/{}", image);
-        let file_handle = fs.fs_file(&image_path)?;
-        if options.dry_run {
-            continue;
-        }
+        let texture = {
+            let data = fs.read_file(&image_path)?;
+            if options.dry_run {
+                continue;
+            }
+            crate::images::decode(&data, &image_path)?
+        };
 
         let file_stem = Path::new(image).file_stem().unwrap();
         let mut end_filename = file_stem.to_os_string();
@@ -954,7 +952,7 @@ where
         let out_path = base_image_dir.join(&end_filename);
 
         let convert_request = crate::images::ConvertRequest {
-            input_path: file_handle.path,
+            image: &texture,
             output_path: out_path,
             format: crate::images::OutputFormat::Webp {
                 quality: crate::images::WebpQuality::Lossless,
@@ -976,10 +974,13 @@ where
         "terrain/atlas0.dds",
     ] {
         let image_path = format!("map/{}", image);
-        let file_handle = fs.fs_file(&image_path)?;
-        if options.dry_run {
-            continue;
-        }
+        let texture = {
+            let data = fs.read_file(&image_path)?;
+            if options.dry_run {
+                continue;
+            }
+            crate::images::decode(&data, &image_path)?
+        };
 
         let file_stem = Path::new(image).file_stem().unwrap();
         let mut end_filename = file_stem.to_os_string();
@@ -995,7 +996,7 @@ where
         };
 
         let convert_request = crate::images::ConvertRequest {
-            input_path: file_handle.path,
+            image: &texture,
             output_path: out_path,
             format: crate::images::OutputFormat::Webp {
                 quality: crate::images::WebpQuality::Lossless,
@@ -1009,10 +1010,13 @@ where
     // Process atlas textures with cropping
     for image in &["terrain/atlas_normal0.dds", "terrain/atlas0.dds"] {
         let image_path = format!("map/{}", image);
-        let file_handle = fs.fs_file(&image_path)?;
-        if options.dry_run {
-            continue;
-        }
+        let texture = {
+            let data = fs.read_file(&image_path)?;
+            if options.dry_run {
+                continue;
+            }
+            crate::images::decode(&data, &image_path)?
+        };
 
         let file_stem = Path::new(image).file_stem().unwrap();
 
@@ -1030,7 +1034,7 @@ where
             };
 
             let convert_request = crate::images::ConvertRequest {
-                input_path: file_handle.path.clone(),
+                image: &texture,
                 output_path: out_path,
                 format: crate::images::OutputFormat::Webp {
                     quality: crate::images::WebpQuality::Lossless,
