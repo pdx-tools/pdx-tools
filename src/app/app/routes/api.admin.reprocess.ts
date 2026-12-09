@@ -83,7 +83,10 @@ export const action = withCore(
     // On a row that a concurrent transaction changed, Postgres evaluates the
     // SET list again against the new row, which keeps the concurrent change.
     const patches = JSON.stringify(entries.map((x) => ({ id: x.saveId, patch: x.save })));
-    const rows = db.execute<{ updated: number; not_found: string[] }>(sql`
+    // A unique violation is two saves with the same hash, a conflict in the
+    // data that sending the request again does not fix.
+    const [result] = await db
+      .execute<{ updated: number; not_found: string[] }>(sql`
       WITH input AS (
         SELECT x.id, x.patch
         FROM jsonb_to_recordset(${patches}::jsonb) AS x(id text, patch jsonb)
@@ -110,20 +113,20 @@ export const action = withCore(
           SELECT COALESCE(jsonb_agg(input.id ORDER BY input.id), '[]') FROM input
           WHERE NOT EXISTS (SELECT 1 FROM eu4_saves s WHERE s.id = input.id)
         ) AS not_found
-    `);
-    // Two saves with the same hash is a conflict in the data, which sending
-    // the request again does not fix.
-    const [result] = await rows.catch((ex: unknown) => {
-      if (
-        ex instanceof DrizzleQueryError &&
-        ex.cause instanceof postgres.PostgresError &&
-        ex.cause.code === "23505"
-      ) {
-        throw new ValidationError(`save hash conflict: ${ex.cause.detail}`);
-      }
-      throw ex;
-    });
+    `)
+      .catch((ex: unknown) => {
+        if (
+          ex instanceof DrizzleQueryError &&
+          ex.cause instanceof postgres.PostgresError &&
+          ex.cause.code === "23505"
+        ) {
+          throw new ValidationError(`save hash conflict: ${ex.cause.detail}`);
+        }
+        throw ex;
+      });
 
+    // A save deleted while the statement runs counts as unchanged, as the
+    // not-found check sees the rows from before the statement.
     const response: ReprocessResponse = {
       updated: result.updated,
       unchanged: entries.length - result.updated - result.not_found.length,

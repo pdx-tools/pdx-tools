@@ -165,6 +165,13 @@ impl ReprocessArgs {
             })
         })?;
 
+        // A save in two of the given directories would otherwise be
+        // rejected partway through, at the batch that has both.
+        let mut ids = HashSet::new();
+        if let Some(dupe) = saves.iter().find(|x| !ids.insert(&x.save_id)) {
+            bail!("save {} is in the input more than once", dupe.save_id);
+        }
+
         if let Some((site, user_id, api_key)) = upload {
             return upload_saves(site, user_id, api_key, &saves);
         }
@@ -193,13 +200,6 @@ fn upload_saves(
     api_key: &str,
     saves: &[ReprocessEntry],
 ) -> anyhow::Result<ExitCode> {
-    // A save in two of the given directories would otherwise stop the run
-    // partway, at the batch that has both.
-    let mut ids = HashSet::new();
-    if let Some(dupe) = saves.iter().find(|x| !ids.insert(&x.save_id)) {
-        bail!("save {} is in the input more than once", dupe.save_id);
-    }
-
     let url = format!("{}/api/admin/reprocess", site.trim_end_matches('/'));
     let batches = saves.len().div_ceil(BATCH_SIZE);
     let (mut updated, mut unchanged, mut not_found) = (0, 0, Vec::new());
