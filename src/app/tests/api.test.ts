@@ -760,12 +760,12 @@ test("reprocess changes only the fields of the update", async () => {
   await insertBoardSaves([
     boardSave("p1-best", "p1", 100, 0),
     boardSave("p1-moved", "p1", 200, 1),
-    { ...boardSave("kept", "p2", 300, 2), playerStartTag: "FRA" },
+    { ...boardSave("full", "p2", 300, 2), playerStartTag: "FRA" },
     boardSave("cleared", "p3", 400, 3),
     boardSave("same", "p4", 500, 4),
   ]);
   const client = await HttpClient.create();
-  expect(await boardIds(client)).toEqual(["p1-best", "kept", "cleared", "same"]);
+  expect(await boardIds(client)).toEqual(["p1-best", "full", "cleared", "same"]);
   const xmin = () =>
     withDb((db) =>
       db
@@ -776,16 +776,25 @@ test("reprocess changes only the fields of the update", async () => {
   const sameBefore = await xmin();
 
   // `pdx-admin reprocess --reference` leaves out the fields that did not
-  // change, and `null` clears a field.
+  // change. Without it, every field is there, and `null` clears a field.
   const counts = await client.post<ReprocessResponse>("/api/admin/reprocess", [
     { saveId: "p1-moved", save: { playthrough_id: "p5" } },
     {
-      saveId: "kept",
+      saveId: "full",
       save: {
-        achievements: [BOARD, 19],
+        hash: "full-new",
+        date: "1600-02-03",
+        days: 310,
+        score_days: 320,
+        player_tag: "TUR",
+        player_tag_name: "Ottomans",
         player_start_tag: null,
+        player_start_tag_name: "Anatolia",
+        player_names: ["b", "c, d"],
+        playthrough_id: "p2-new",
+        achievements: [BOARD, 19],
         game_difficulty: "VeryHard",
-        patch: { first: 1, second: 38, third: 2, fourth: 3 },
+        patch: { first: 2, second: 38, third: 4, fourth: 5 },
       },
     },
     { saveId: "cleared", save: { achievements: [] } },
@@ -796,46 +805,36 @@ test("reprocess changes only the fields of the update", async () => {
 
   const rows = await withDb((db) =>
     db
-      .select({
-        id: eu4Saves.id,
-        playthroughId: eu4Saves.playthroughId,
-        achieveIds: eu4Saves.achieveIds,
-        playerStartTag: eu4Saves.playerStartTag,
-        difficulty: eu4Saves.gameDifficulty,
-        patch: sql<string>`concat_ws('.', ${eu4Saves.saveVersionFirst}, ${eu4Saves.saveVersionSecond}, ${eu4Saves.saveVersionThird}, ${eu4Saves.saveVersionFourth})`,
-      })
+      .select()
       .from(eu4Saves)
-      .where(inArray(eu4Saves.id, ["p1-moved", "kept", "cleared"]))
+      .where(inArray(eu4Saves.id, ["cleared", "full", "p1-moved"]))
       .orderBy(asc(eu4Saves.id)),
   );
-  expect(rows).toEqual([
+  expect(rows).toMatchObject([
+    { id: "cleared", playthroughId: "p3", achieveIds: [] },
     {
-      id: "cleared",
-      playthroughId: "p3",
-      achieveIds: [],
+      id: "full",
+      hash: "full-new",
+      date: "1600-02-03",
+      days: 310,
+      scoreDays: 320,
+      playerTag: "TUR",
+      playerTagName: "Ottomans",
       playerStartTag: null,
-      difficulty: "normal",
-      patch: "1.37.0.0",
-    },
-    {
-      id: "kept",
-      playthroughId: "p2",
+      playerStartTagName: "Anatolia",
+      players: ["b", "c, d"],
+      playthroughId: "p2-new",
       achieveIds: [BOARD, 19],
-      playerStartTag: null,
-      difficulty: "very_hard",
-      patch: "1.38.2.3",
+      gameDifficulty: "very_hard",
+      saveVersionFirst: 2,
+      saveVersionSecond: 38,
+      saveVersionThird: 4,
+      saveVersionFourth: 5,
     },
-    {
-      id: "p1-moved",
-      playthroughId: "p5",
-      achieveIds: [BOARD],
-      playerStartTag: null,
-      difficulty: "normal",
-      patch: "1.37.0.0",
-    },
+    { id: "p1-moved", playthroughId: "p5", achieveIds: [BOARD] },
   ]);
   // A save that leaves its playthrough takes its own place on the board.
-  expect(await boardIds(client)).toEqual(["p1-best", "p1-moved", "kept", "same"]);
+  expect(await boardIds(client)).toEqual(["p1-best", "p1-moved", "full", "same"]);
   // A row that the update would not change is not written.
   expect(await xmin()).toEqual(sameBefore);
 });

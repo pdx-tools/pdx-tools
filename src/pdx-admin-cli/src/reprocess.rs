@@ -123,7 +123,7 @@ impl ReprocessArgs {
                         match existing_records.get(&save_id) {
                             Some(existing) => {
                                 let diff = diff_saves(existing, save)?;
-                                if diff.has_change() {
+                                if diff != UpdateSave::default() {
                                     Ok(Some(ReprocessEntry {
                                         save_id,
                                         save: diff,
@@ -212,24 +212,6 @@ impl From<ParsedFile> for UpdateSave {
             achievements: Some(x.achievements.unwrap_or_default()),
             hash: Some(x.hash),
         }
-    }
-}
-
-impl UpdateSave {
-    fn has_change(&self) -> bool {
-        self.patch.is_some()
-            || self.playthrough_id.is_some()
-            || self.game_difficulty.is_some()
-            || self.player_names.is_some()
-            || self.player_tag.is_some()
-            || self.player_tag_name.is_some()
-            || self.player_start_tag.is_some()
-            || self.player_start_tag_name.is_some()
-            || self.date.is_some()
-            || self.days.is_some()
-            || self.score_days.is_some()
-            || self.achievements.is_some()
-            || self.hash.is_some()
     }
 }
 
@@ -385,6 +367,61 @@ fn extract_existing_records<T: Read>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_diff_saves_sends_the_parsed_values() {
+        let db = FlatSave {
+            id: String::from("a"),
+            hash: String::from("h"),
+            date: String::from("1500-01-01"),
+            days: 20000,
+            score_days: Some(20000),
+            player_tag: String::from("FRA"),
+            player_tag_name: String::from("France"),
+            achieve_ids: String::from("{18}"),
+            players: String::from("{a}"),
+            player_start_tag: None,
+            player_start_tag_name: None,
+            game_difficulty: GameDifficulty::Normal,
+            playthrough_id: String::from("old"),
+            save_version_first: 1,
+            save_version_second: 37,
+            save_version_third: 0,
+            save_version_fourth: 0,
+        };
+        let patch = SavePatch {
+            first: 1,
+            second: 37,
+            third: 5,
+            fourth: 0,
+        };
+        let parsed = ParsedFile {
+            patch,
+            encoding: eu4save::Encoding::Text,
+            playthrough_id: String::from("new"),
+            game_difficulty: GameDifficulty::Normal,
+            is_ironman: true,
+            is_multiplayer: false,
+            player_names: vec![String::from("a")],
+            player_tag: String::from("FRA"),
+            player_tag_name: String::from("France"),
+            player_start_tag: None,
+            player_start_tag_name: None,
+            date: String::from("1500-01-01"),
+            days: 20000,
+            score_date: String::from("1500-01-01"),
+            score_days: 20000,
+            achievements: Some(vec![18]),
+            patch_shorthand: String::from("1.37"),
+            hash: String::from("h"),
+        };
+        let expected = UpdateSave {
+            patch: Some(patch),
+            playthrough_id: Some(String::from("new")),
+            ..Default::default()
+        };
+        assert_eq!(diff_saves(&db, parsed).unwrap(), expected);
+    }
 
     #[test]
     fn test_same_optional_text() {

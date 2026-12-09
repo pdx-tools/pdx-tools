@@ -120,11 +120,12 @@ export interface SavePostResponse {
 }
 
 /**
- * The most entries in one request to the admin reprocess endpoint: about six
- * times the EU4 saves of 2026, so that one request carries a whole reprocess.
- * A full file of this many is about 30 MB, below the Workers body limit.
+ * The most entries in one request to the admin reprocess endpoint, so that
+ * one request carries a whole reprocess: more than twice the EU4 saves of
+ * 2026. The Worker's 128 MB of memory sets the limit. A full file of this
+ * many takes about 60 MB while the endpoint parses and validates it.
  */
-export const REPROCESS_MAX_ENTRIES = 50_000;
+export const REPROCESS_MAX_ENTRIES = 20_000;
 
 export interface ReprocessResponse {
   updated: number;

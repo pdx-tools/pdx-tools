@@ -70,7 +70,14 @@ export const action = withCore(
     const body: unknown = await request.json().catch(() => {
       throw new ValidationError("request body is not valid JSON");
     });
-    const entries = ReprocessBody.parse(body);
+    // Report the first problem only: a schema mismatch with the CLI would
+    // otherwise repeat for every save.
+    const parsed = ReprocessBody.safeParse(body);
+    if (!parsed.success) {
+      const [issue] = parsed.error.issues;
+      throw new ValidationError([...issue.path, issue.message].join(": "));
+    }
+    const entries = parsed.data;
     const ids = new Set(entries.map((x) => x.saveId));
     if (ids.size !== entries.length) {
       throw new ValidationError("a save is in the request more than once");
@@ -125,8 +132,6 @@ export const action = withCore(
         throw ex;
       });
 
-    // A save deleted while the statement runs counts as unchanged, as the
-    // not-found check sees the rows from before the statement.
     const response: ReprocessResponse = {
       updated: result.updated,
       unchanged: entries.length - result.updated - result.not_found.length,
