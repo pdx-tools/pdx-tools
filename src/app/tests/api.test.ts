@@ -759,7 +759,12 @@ test("achievement bests rebuild after a bulk update", async () => {
 test("reprocess changes only the fields of the update", async () => {
   await insertBoardSaves([
     boardSave("p1-best", "p1", 100, 0),
-    boardSave("p1-moved", "p1", 200, 1),
+    {
+      ...boardSave("p1-moved", "p1", 200, 1),
+      playerTagName: "France",
+      playerStartTag: "FRA",
+      playerStartTagName: "France",
+    },
     { ...boardSave("full", "p2", 300, 2), playerStartTag: "FRA" },
     boardSave("cleared", "p3", 400, 3),
     boardSave("same", "p4", 500, 4),
@@ -831,7 +836,14 @@ test("reprocess changes only the fields of the update", async () => {
       saveVersionThird: 4,
       saveVersionFourth: 5,
     },
-    { id: "p1-moved", playthroughId: "p5", achieveIds: [BOARD] },
+    {
+      id: "p1-moved",
+      playthroughId: "p5",
+      achieveIds: [BOARD],
+      playerTagName: "France",
+      playerStartTag: "FRA",
+      playerStartTagName: "France",
+    },
   ]);
   // A save that leaves its playthrough takes its own place on the board.
   expect(await boardIds(client)).toEqual(["p1-best", "p1-moved", "full", "same"]);

@@ -17,10 +17,10 @@ const smallint = z.int().min(0).max(32767);
 
 /**
  * The fields of a save that `pdx-admin reprocess` sends, keyed by the
- * columns of the SET list in the update below. A
- * missing field leaves its column as it is, and `null` clears a nullable
- * column: `JSON.stringify` leaves out the undefined values, so a missing
- * field is missing from the patch that the database gets too.
+ * columns of the SET list in the update below. A missing field leaves its
+ * column as it is, and `null` clears a nullable column: `JSON.stringify`
+ * leaves out the undefined values, so a missing field is missing from the
+ * patch that the database gets too.
  */
 const SaveUpdate = z
   .strictObject({
@@ -78,17 +78,16 @@ export const action = withCore(
       throw new ValidationError([...issue.path, issue.message].join(": "));
     }
     const entries = parsed.data;
-    const ids = new Set(entries.map((x) => x.saveId));
-    if (ids.size !== entries.length) {
-      throw new ValidationError("a save is in the request more than once");
+    const ids = new Set<string>();
+    const dupe = entries.find((x) => ids.size === ids.add(x.saveId).size);
+    if (dupe) {
+      throw new ValidationError(`save ${dupe.saveId} is in the request more than once`);
     }
 
     // One statement is one transaction, so the request is all or nothing,
     // and the update trigger runs once. `jsonb_populate_record` takes the
     // columns that a patch leaves out from the row. Only a row that the
     // patch changes is written, so a full update costs as little as a diff.
-    // On a row that a concurrent transaction changed, Postgres evaluates the
-    // SET list again against the new row, which keeps the concurrent change.
     const patches = JSON.stringify(entries.map((x) => ({ id: x.saveId, patch: x.save })));
     // A unique violation is two saves with the same hash, a conflict in the
     // data that sending the request again does not fix.

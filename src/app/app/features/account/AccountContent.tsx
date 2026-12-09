@@ -106,10 +106,13 @@ export const AccountContent = () => {
                       return;
                     }
                     reprocess.mutate(data, {
-                      onSuccess: (counts) =>
+                      onSuccess: ({ updated, unchanged, notFound }) => {
+                        const missing = notFound.slice(0, 10).join(", ");
+                        const more = notFound.length > 10 ? ", …" : "";
                         toast.success(
-                          `Reprocessed: ${counts.updated} updated, ${counts.unchanged} unchanged, ${counts.notFound.length} not found`,
-                        ),
+                          `Reprocessed: ${updated} updated, ${unchanged} unchanged, ${notFound.length} not found${missing && ` (${missing}${more})`}`,
+                        );
+                      },
                       onError: (e) =>
                         toast.error("Reprocess failed", {
                           description: e.message,

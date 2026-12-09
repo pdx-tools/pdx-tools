@@ -49,6 +49,9 @@ impl ReprocessArgs {
                     .filter(|e| e.file_type().is_file())
                     .filter(|e| e.path().extension().is_none());
 
+                // A save in two of the given directories could give two
+                // different updates, which the endpoint rejects.
+                let mut ids = HashSet::new();
                 for file in files {
                     let path = file.path();
 
@@ -60,6 +63,14 @@ impl ReprocessArgs {
                         }
                         continue;
                     };
+
+                    if !ids.insert(save_id.clone()) {
+                        let err = Err(anyhow::anyhow!(
+                            "save {save_id} is in the input more than once"
+                        ));
+                        let _ = tx.send(err);
+                        return;
+                    }
 
                     let file = std::fs::File::open(path)
                         .with_context(|| format!("unable to open: {}", path.display()));
@@ -143,13 +154,6 @@ impl ReprocessArgs {
                     .collect::<Result<Vec<_>, _>>()
             })
         })?;
-
-        // The endpoint rejects a file with a save in it twice, which a save in
-        // two of the given directories would cause.
-        let mut ids = HashSet::new();
-        if let Some(dupe) = saves.iter().find(|x| !ids.insert(&x.save_id)) {
-            bail!("save {} is in the input more than once", dupe.save_id);
-        }
 
         let stdout = io::stdout();
         let mut locked = stdout.lock();
