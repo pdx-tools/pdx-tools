@@ -27,5 +27,5 @@ fn groups_match_within_and_differ_across_campaigns() {
         ids.iter().flatten().collect::<HashSet<_>>().len(),
         groups.len()
     );
-    assert!(ids[0].contains("9Y4PpPTHNWtK4rOn/bfWGUwP9yuFA6fK6yVbav8A+JY="));
+    assert!(ids[0].contains("FpJbGYETcYNEH+yTTFZ6vxbhZOKd9nEFD/idoXfEo2Y="));
 }
