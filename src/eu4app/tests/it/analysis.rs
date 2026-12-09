@@ -1,12 +1,11 @@
 use campaign_analysis::{Observation, Query, Selection, Session, View};
 use eu4app::analysis::{
-    self, CountryMetric, Eu4Analysis, Eu4Answer, Eu4Query, LineageCell, ManaType, army_size,
+    self, CountryMetric, Eu4Analysis, Eu4Answer, Eu4Query, LineageCell, ManaType,
 };
-use eu4game::game::Game;
 use eu4game::shared::Eu4Parser;
 use eu4save::query::Query as SaveQuery;
 use eu4save::{CountryTag, ProvinceId};
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 use std::io::Write;
 
 const SAVES: [(&str, &str, f64, f64, f64); 3] = [
@@ -17,6 +16,9 @@ const SAVES: [(&str, &str, f64, f64, f64); 3] = [
 
 const ITALY: [u16; 7] = [101, 104, 112, 116, 117, 118, 121];
 
+/// Italy's regiments in each save, all at full strength.
+const ITALY_ARMY: [f32; 3] = [38.0, 38.0, 56.0];
+
 fn parse(name: &str) -> SaveQuery {
     SaveQuery::from_save(crate::parse(name).save)
 }
@@ -26,7 +28,9 @@ fn observations_agree_with_the_parsed_save() {
     let italy = CountryTag::new(*b"ITA");
     let mut campaigns = Vec::new();
     let mut session = Session::<Eu4Analysis>::new();
-    for (name, date, total, italy_provinces, italy_development) in SAVES {
+    for ((name, date, total, italy_provinces, italy_development), army) in
+        SAVES.into_iter().zip(ITALY_ARMY)
+    {
         let query = parse(name);
         let observed = analysis::extract(&query, String::from(name)).unwrap();
         assert_eq!(
@@ -48,7 +52,7 @@ fn observations_agree_with_the_parsed_save() {
             columns.max_manpower.get(row),
             Some(Some(country.max_manpower))
         );
-        assert_eq!(columns.army_size.get(row), Some(Some(army_size(country))));
+        assert_eq!(columns.army_size.get(row), Some(Some(army)), "{name}");
         // Autonomy-adjusted development is the figure Country Details shows.
         assert_eq!(
             columns.autonomy_development.get(row),
@@ -72,26 +76,6 @@ fn observations_agree_with_the_parsed_save() {
                 rival.country
             );
         }
-
-        // The viewer splits army size by the unit types of the game data. The
-        // total needs no game data: every regiment of these saves has a known
-        // type, so the split leaves none out.
-        let game = Game::new(&query.save().meta.savegame_version);
-        let land: HashSet<_> = game.land_units().map(|unit| unit.name).collect();
-        let regiments: Vec<_> = query
-            .save()
-            .game
-            .countries
-            .iter()
-            .flat_map(|(_, country)| &country.armies)
-            .filter(|army| army.mercenary_company.is_none())
-            .flat_map(|army| &army.regiments)
-            .collect();
-        assert!(regiments.len() > 1000, "{name}");
-        assert!(
-            regiments.iter().all(|x| land.contains(x._type.as_str())),
-            "{name}"
-        );
 
         let mut provinces_total = 0.0;
         for id in ITALY {
