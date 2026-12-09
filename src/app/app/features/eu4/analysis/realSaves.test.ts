@@ -1,7 +1,8 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { beforeAll, expect, it } from "vitest";
 import { MEMORY_LIMIT_ERROR, STALE_GENERATION_ERROR } from "@/features/campaign/analysis/session";
+import type * as Eu4Wasm from "@/wasm/wasm_eu4";
 import type { Eu4Query } from "@/wasm/wasm_eu4";
 import { provinceRows, provinceTotals } from "@/features/eu4/features/campaign/provinces";
 import type { Eu4Snapshot } from "./analysisTypes";
@@ -27,16 +28,21 @@ async function fixture(name: string) {
 
 if (required && !ready) throw Error("EU4 analysis tests require the WASM parser and tokens");
 
+// The tests share one parse of the saves, which is most of their time.
+let wasm: typeof Eu4Wasm;
+const parsed: Eu4Snapshot[] = [];
+beforeAll(async () => {
+  if (!ready) return;
+  wasm = await import("@/wasm/wasm_eu4");
+  await wasm.default({ module_or_path: readFileSync(join(wasmDir, "wasm_eu4_bg.wasm")) });
+  wasm.set_tokens(new Uint8Array(readFileSync(tokens)));
+  for (const name of saves) parsed.push(wasm.parse_analysis(await fixture(name)));
+});
+
 it.skipIf(!ready)(
   "imports real saves of one campaign and agrees with the parsed saves",
   async () => {
-    const wasm = await import("@/wasm/wasm_eu4");
-    await wasm.default({ module_or_path: readFileSync(join(wasmDir, "wasm_eu4_bg.wasm")) });
-    wasm.set_tokens(new Uint8Array(readFileSync(tokens)));
-
     const store = new wasm.Eu4AnalysisStore();
-    const parsed: Eu4Snapshot[] = [];
-    for (const name of saves) parsed.push(wasm.parse_analysis(await fixture(name)));
     const campaigns = new Set(parsed.map((snapshot) => snapshot.descriptor.campaignId));
     expect(campaigns.size).toBe(1);
     const [campaignId] = campaigns;
@@ -91,13 +97,7 @@ it.skipIf(!ready)(
 );
 
 it.skipIf(!ready)("totals a country's provinces as its development series", async () => {
-  const wasm = await import("@/wasm/wasm_eu4");
-  await wasm.default({ module_or_path: readFileSync(join(wasmDir, "wasm_eu4_bg.wasm")) });
-  wasm.set_tokens(new Uint8Array(readFileSync(tokens)));
-
   const store = new wasm.Eu4AnalysisStore();
-  const parsed: Eu4Snapshot[] = [];
-  for (const name of saves) parsed.push(wasm.parse_analysis(await fixture(name)));
   for (const { data } of parsed) store.append(0, data, Infinity);
   const reply = store.query({
     generation: 0,
