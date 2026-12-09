@@ -380,7 +380,7 @@ impl Eu5WasmMapRenderer {
             "Color data length must match initialized location arrays"
         );
         color_data.copy_to(destination);
-        self.map.update_colors(&self.location_arrays);
+        self.map.update_locations(&self.location_arrays);
     }
 
     #[wasm_bindgen]
@@ -565,7 +565,7 @@ impl Eu5WasmMapRenderer {
 
     fn upload_preview(&mut self) {
         self.compose_preview();
-        self.map.update_flags(&self.location_arrays);
+        self.map.update_locations(&self.location_arrays);
     }
 }
 

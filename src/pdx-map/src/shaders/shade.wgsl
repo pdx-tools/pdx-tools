@@ -55,10 +55,25 @@ struct ShadeUniforms {
 
 @group(0) @binding(0) var resolved_texture: texture_2d<u32>;
 @group(0) @binding(1) var<uniform> uniforms: ShadeUniforms;
-@group(0) @binding(2) var<storage, read> location_primary_colors: array<u32>;
-@group(0) @binding(3) var<storage, read> location_states: array<u32>;
-@group(0) @binding(4) var<storage, read> location_border_colors: array<u32>;
-@group(0) @binding(5) var<storage, read> location_secondary_colors: array<u32>;
+// Location data, one Rgba32Uint texel per location, row by row: the
+// primary color, border color, secondary color, and state flags. One fetch
+// reads all four, which matters for the neighbors of the border scan.
+@group(0) @binding(2) var location_data: texture_2d<u32>;
+
+// Width of the location texture. Matches `DATA_TEXTURE_WIDTH`.
+const DATA_WIDTH = 4096u;
+
+struct Location {
+    primary_color: u32,
+    border_color: u32,
+    secondary_color: u32,
+    state_flags: u32,
+}
+
+fn location_at(i: u32) -> Location {
+    let d = textureLoad(location_data, vec2<u32>(i % DATA_WIDTH, i / DATA_WIDTH), 0);
+    return Location(d.x, d.y, d.z, d.w);
+}
 
 const STATE_NO_LOCATION_BORDERS = 1u; // Bit 0: opt out of location border drawing
 const STATE_HIGHLIGHTED = 2u; // Bit 1: location is highlighted (hover effect)
@@ -203,22 +218,6 @@ fn highlight(c: vec3<f32>) -> vec3<f32> {
     return min(c + vec3<f32>(0.25), vec3<f32>(1.0));
 }
 
-fn get_primary_color_by_index(location_idx: u32) -> u32 {
-    return location_primary_colors[location_idx];
-}
-
-fn get_border_color_by_index(location_idx: u32) -> u32 {
-    return location_border_colors[location_idx];
-}
-
-fn get_secondary_color_by_index(location_idx: u32) -> u32 {
-    return location_secondary_colors[location_idx];
-}
-
-fn get_state_flags_by_index(location_idx: u32) -> u32 {
-    return location_states[location_idx];
-}
-
 fn is_interaction_enabled(state_flags: u32, flag: u32) -> bool {
     return (state_flags & flag) != 0u && (uniforms.interaction_mask & flag) != 0u;
 }
@@ -310,20 +309,21 @@ fn visit_neighbor(
     }
     // In the secondary stripe zone, a neighbor with the same stripe color
     // is not a location border
+    let neighbor = location_at(neighbor_location_idx);
     let same_stripe = center.in_secondary_zone
-        && get_secondary_color_by_index(neighbor_location_idx) == center.secondary_color;
+        && neighbor.secondary_color == center.secondary_color;
     (*result).location_border = (*result).location_border
         || (differs && d <= location_reach && !same_stripe);
 
     let edge = select(FAR, d, differs && d <= edge_reach);
-    let neighbor_terrain = terrain_class(get_state_flags_by_index(neighbor_location_idx));
+    let neighbor_terrain = terrain_class(neighbor.state_flags);
     let terrain_differs = neighbor_terrain != center.terrain;
     let filled = (center.terrain == TERRAIN_IMPASSABLE || center.terrain == TERRAIN_LAKE)
-        && get_primary_color_by_index(neighbor_location_idx) == center.primary_color;
+        && neighbor.primary_color == center.primary_color;
     let coast = terrain_differs
         && (neighbor_terrain == TERRAIN_WATER || center.terrain == TERRAIN_WATER);
     let owner = center.terrain == TERRAIN_LAND && select(
-        get_border_color_by_index(neighbor_location_idx) != center.border_color,
+        neighbor.border_color != center.border_color,
         neighbor_terrain == TERRAIN_UNOWNED,
         terrain_differs,
     );
@@ -407,15 +407,16 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let location_idx = resolved_id(screen);
 
     // Check which interaction effects are active for this renderer.
-    let state_flags = get_state_flags_by_index(location_idx);
+    let location = location_at(location_idx);
+    let state_flags = location.state_flags;
     let is_dimmed = is_interaction_enabled(state_flags, STATE_DIMMED);
     let is_softened = is_interaction_enabled(state_flags, STATE_SOFTENED);
     let is_highlighted = is_interaction_enabled(state_flags, STATE_HIGHLIGHTED)
         || is_interaction_enabled(state_flags, STATE_PREVIEW);
     let is_focused = is_interaction_enabled(state_flags, STATE_FOCUSED);
 
-    let primary_color = get_primary_color_by_index(location_idx);
-    let secondary_color = get_secondary_color_by_index(location_idx);
+    let primary_color = location.primary_color;
+    let secondary_color = location.secondary_color;
     let has_stripes = primary_color != secondary_color && secondary_color != 0u;
 
     let stripe_blend = stripe_blend_factor(vec2<f32>(safe));
@@ -434,7 +435,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         location_idx,
         primary_color,
         secondary_color,
-        get_border_color_by_index(location_idx),
+        location.border_color,
         center_terrain,
         in_secondary_zone,
     );

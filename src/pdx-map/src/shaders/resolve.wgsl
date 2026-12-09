@@ -41,9 +41,16 @@ struct ResolveUniforms {
 }
 
 // The world's location indices in 16x16 tiles: a table of tile entries,
-// then each tile's packed pixel indices and its palette. See
-// `world/tiles.rs`.
-@group(0) @binding(0) var<storage, read> world_tiles: array<u32>;
+// then each tile's packed pixel indices and its palette, as words of an
+// R32Uint texture, row by row. See `world/tiles.rs`.
+@group(0) @binding(0) var world_tiles: texture_2d<u32>;
+
+// Width of the world tiles texture. Matches `DATA_TEXTURE_WIDTH`.
+const DATA_WIDTH = 4096u;
+
+fn tile_word(i: u32) -> u32 {
+    return textureLoad(world_tiles, vec2<u32>(i % DATA_WIDTH, i / DATA_WIDTH), 0).r;
+}
 
 const TILE = 16u;
 @group(0) @binding(2) var<uniform> uniforms: ResolveUniforms;
@@ -64,17 +71,17 @@ fn id_at(global_x: i32, global_y: i32) -> u32 {
     let x = u32(wrap_x_coordinate(global_x));
     let y = u32(clamp(global_y, 0, i32(uniforms.tile_height) - 1));
     let tiles_per_row = (uniforms.tile_width * 2u + TILE - 1u) / TILE;
-    let entry = world_tiles[(y / TILE) * tiles_per_row + x / TILE];
+    let entry = tile_word((y / TILE) * tiles_per_row + x / TILE);
     let block = entry >> 3u;
     // Bit widths 0, 1, 2, 4, 8, 16 by code
     let bits = (1u << (entry & 7u)) >> 1u;
     let bit = ((y % TILE) * TILE + x % TILE) * bits;
-    let word = world_tiles[block + bit / 32u];
+    let word = tile_word(block + bit / 32u);
     let index = (word >> (bit % 32u)) & ((1u << bits) - 1u);
     if (bits == 16u) {
         return index;
     }
-    let pair = world_tiles[block + 8u * bits + index / 2u];
+    let pair = tile_word(block + 8u * bits + index / 2u);
     return (pair >> ((index % 2u) * 16u)) & 0xFFFFu;
 }
 

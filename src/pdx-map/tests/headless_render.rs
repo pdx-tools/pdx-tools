@@ -700,3 +700,59 @@ fn dimmed_sea_stays_below_dimmed_land() {
     let [sea, ..] = to_oklab(frame.px(63, 15));
     assert!(sea < land, "sea L {sea} is not below land L {land}");
 }
+
+/// The world tiles and the location data are textures 4096 texels wide, so
+/// a real map spans several rows of each. A world where every pixel is its
+/// own location fills two rows of locations and part of a third, and its
+/// tiles, which need 16 bits a pixel, fill more than a row of words.
+#[test]
+fn locations_past_the_first_texture_row_keep_their_colors() {
+    const WIDTH: u32 = 100;
+    const HEIGHT: u32 = 60;
+    let id = |x: u32, y: u32| (y * WIDTH * 2 + x) as u16;
+    let color = |id: u16| GpuColor::from_rgb(id as u8, (id >> 8) as u8, 100);
+    let half = |offset: u32| -> Vec<R16> {
+        (0..HEIGHT)
+            .flat_map(|y| (0..WIDTH).map(move |x| R16::new(id(x + offset, y))))
+            .collect()
+    };
+    let (west, east) = (half(0), half(WIDTH));
+    let tiles = WorldTiles::from_rows(WorldRows::new(
+        0,
+        &west,
+        &east,
+        HemisphereLength::new(WIDTH),
+    ));
+    assert!(tiles.words().len() > 4096, "the tiles fill more than a row");
+
+    let locations = (WIDTH * 2 * HEIGHT) as usize;
+    assert!(locations > 2 * 4096 && !locations.is_multiple_of(4096));
+    let ids: Vec<LocationId> = (0..locations as u32).map(LocationId::new).collect();
+    let mut arrays = LocationArrays::from_locations(&ids);
+    let colors: Vec<GpuColor> = (0..locations).map(|i| color(i as u16)).collect();
+    arrays.set_primary_colors(&colors);
+    arrays.set_secondary_colors(&colors);
+    arrays.set_border_colors(&colors);
+
+    let frame = frame_or_skip!(async {
+        let gpu = shared_gpu().await?;
+        let mut renderer =
+            HeadlessMapRenderer::new(gpu.clone(), gpu.upload_world_tiles(&tiles)).unwrap();
+        renderer.update_locations(&arrays);
+        renderer.set_location_borders(false);
+        renderer.set_owner_borders(false);
+        let rect = Rect::new(WorldPoint::new(0, 0), WorldSize::new(WIDTH * 2, HEIGHT));
+        let rgba = renderer.capture_world(rect).await.unwrap();
+        Some(Frame {
+            width: WIDTH * 2,
+            rgba,
+        })
+    });
+
+    for y in 0..HEIGHT {
+        for x in 0..WIDTH * 2 {
+            let (r, g, b) = color(id(x, y)).rgb();
+            assert_eq!(frame.px(x, y), [r, g, b], "location at ({x}, {y})");
+        }
+    }
+}
