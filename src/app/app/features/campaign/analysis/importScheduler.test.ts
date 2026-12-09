@@ -246,13 +246,13 @@ describe("session clear", () => {
     expect(session.appended).toEqual([]);
   });
 
-  it("of another campaign across an append of a claimed generation is not a failure", async () => {
+  it("of another campaign, whose release rejects an append, is not a failure", async () => {
     // A claim of another campaign releases the worker, which rejects the append.
     const { promise: released, reject } = Promise.withResolvers<AppendResult<SnapshotDescriptor>>();
     const session = sink(() => released);
-    const opts = options({ concurrency: 1, generation: 1 });
+    const opts = options({ concurrency: 1 });
     const run = importBatch(files(1), parser, session, opts);
-    await vi.waitFor(() => expect(session.append).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(session.append).toHaveBeenCalledOnce(), { interval: 1 });
     session.clear();
     reject(new DOMException("Campaign analysis was released", "AbortError"));
     expect((await run).files).toEqual(["cancelled"]);
