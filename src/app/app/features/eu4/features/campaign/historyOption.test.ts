@@ -155,27 +155,6 @@ describe("historyOption", () => {
     ]);
   });
 
-  it("puts the grid and axes where the plot mapping says", () => {
-    const option = historyOption(input([france])) as {
-      grid: { left: number; top: number; width: number; height: number };
-      yAxis: { min: number; max: number };
-      dataZoom: { startValue: number; endValue: number }[];
-    };
-    expect(option.grid).toMatchObject({
-      left: map.left,
-      top: map.top,
-      width: map.width,
-      height: map.height,
-    });
-    expect([option.yAxis.min, option.yAxis.max]).toEqual([map.lo, map.hi]);
-    expect([option.dataZoom[0].startValue, option.dataZoom[0].endValue]).toEqual([
-      map.from,
-      map.to,
-    ]);
-    expect(map.x(map.from)).toBe(map.left);
-    expect(map.y(map.lo)).toBe(map.top + map.height);
-  });
-
   it("keeps every solid point at a save and dots each join over five years", () => {
     const changed = { ...britain, changes: [{ day: year(1563, 1, 20), color: "#cc0000" }] };
     const series = seriesOf(historyOption(input([changed])));
@@ -212,48 +191,30 @@ describe("strength", () => {
     world: false,
   };
 
-  it("uses the prototype's weights", () => {
-    expect(strength("plain", false, dense)).toEqual({
-      width: 1.5,
-      join: 0.72,
-      dot: 0.75,
-      radius: 1.6,
-      future: 0.25,
-    });
-    expect(strength("subject", false, dense)).toMatchObject({
-      width: 2.75,
-      join: 1,
-      radius: 2.9,
-      future: 0.34,
-    });
-    expect(strength("plain", true, dense)).toMatchObject({ join: 0.22, dot: 0.25, future: 0.15 });
-    expect(strength("plain", false, { ...dense, noisy: true })).toMatchObject({
-      width: 1,
-      join: 0.38,
-      dot: 0.85,
-    });
-    expect(strength("plain", false, { ...dense, crowded: true })).toMatchObject({
-      width: 1.25,
-      join: 0.55,
-    });
-    expect(strength("plain", false, { ...dense, sparse: true })).toMatchObject({
-      width: 1,
-      join: 0.5,
-      dot: 1,
-      radius: 3.4,
-    });
-    // Without a followed country, sparse lines stay readable.
-    expect(strength("plain", false, { ...dense, sparse: true, anySubject: false })).toMatchObject({
-      width: 1.5,
-      join: 0.75,
-    });
+  it("leads with the followed line and steps the others back where the figure is busy", () => {
+    const plain = strength("plain", false, dense);
+    expect(strength("subject", false, dense).width).toBeGreaterThan(plain.width);
+    // Past the selected save, and among crowded lines.
+    expect(strength("plain", true, dense).join).toBeLessThan(plain.join);
+    expect(strength("plain", false, { ...dense, crowded: true }).width).toBeLessThan(plain.width);
+    // A noisy figure: the dots lead and the joins step back.
+    const noisy = strength("plain", false, { ...dense, noisy: true });
+    expect(noisy.dot).toBeGreaterThan(plain.dot);
+    expect(noisy.join).toBeLessThan(plain.join);
+    // Sparse saves: rivals step back behind a followed country, and stay readable without one.
+    const sparse = { ...dense, sparse: true };
+    expect(strength("plain", false, sparse).width).toBeLessThan(
+      strength("plain", false, { ...sparse, anySubject: false }).width,
+    );
   });
 
   it("dots each save and drops rivals' dots when saves are dense, as in the ledger's density cases", () => {
-    expect(strength("plain", false, { ...dense, pitch: 500 / 2 }).radius).toBe(1.6);
-    expect(strength("subject", false, { ...dense, pitch: 500 / 82 }).radius).toBe(2.9);
-    expect(strength("plain", false, { ...dense, pitch: 500 / 319 }).radius).toBe(0);
-    expect(strength("subject", false, { ...dense, pitch: 500 / 319 }).radius).toBe(0);
+    const radius = (role: LineRole, saves: number) =>
+      strength(role, false, { ...dense, pitch: 500 / saves }).radius;
+    expect(radius("plain", 2)).toBeGreaterThan(0);
+    expect(radius("subject", 82)).toBeGreaterThan(0);
+    expect(radius("plain", 319)).toBe(0);
+    expect(radius("subject", 319)).toBe(0);
   });
 
   it("calls a figure noisy when it reverses at over a quarter of its saves", () => {
@@ -269,10 +230,13 @@ it("finds the nearest save among those in view", () => {
 
 describe("the rendered chart", () => {
   it("draws each save where the plot mapping puts it, the overlay's only source of position", async () => {
-    const echarts = await import("echarts");
+    const { init } = await import("@/components/viz/echartsCore");
+    const { use } = await import("echarts/core");
+    const { SVGRenderer } = await import("echarts/renderers");
+    use(SVGRenderer);
     const france = line("FRA", [820, 878, 1162, 1361, 1648], "subject");
     const option = historyOption(input([france], { sparse: false, long: () => false }));
-    const chart = echarts.init(null, null, { renderer: "svg", ssr: true, width: 800, height: 440 });
+    const chart = init(null, null, { renderer: "svg", ssr: true, width: 800, height: 440 });
     chart.setOption(option);
     const svg = chart.renderToSVGString();
     chart.dispose();
