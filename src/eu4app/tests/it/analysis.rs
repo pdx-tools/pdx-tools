@@ -4,9 +4,11 @@ use eu4app::analysis::{
 };
 use eu4app::{AiTagsState, TagFilter, TagsState};
 use eu4game::shared::Eu4Parser;
+use eu4save::models::Eu4Save;
 use eu4save::query::Query as SaveQuery;
 use eu4save::{CountryTag, ProvinceId};
 use std::collections::BTreeSet;
+use std::sync::LazyLock;
 
 /// A save, its date, world development, and Italy's provinces, development
 /// and men lost in its lifetime, in thousands, in battle and to attrition.
@@ -42,19 +44,51 @@ fn parse(name: &str) -> SaveQuery {
     SaveQuery::from_save(crate::parse(name).save)
 }
 
+/// The saves of `SAVES`, parsed once for every test.
+static ITA2: LazyLock<Vec<Eu4Save>> =
+    LazyLock::new(|| SAVES.map(|save| crate::parse(save.0).save).into());
+
+/// Each save of `SAVES` and its snapshot.
+fn ita2() -> Vec<(SaveQuery, Observation<Eu4Analysis>)> {
+    SAVES
+        .iter()
+        .zip(ITA2.iter())
+        .map(|(&(name, ..), save)| {
+            let query = SaveQuery::from_save(save.clone());
+            let observed = analysis::extract(&query, String::from(name)).unwrap();
+            (query, observed)
+        })
+        .collect()
+}
+
+/// A session of the snapshots, read in the binary form that JavaScript
+/// moves, and their one campaign.
+fn session<'a>(
+    snapshots: impl IntoIterator<Item = &'a Observation<Eu4Analysis>>,
+) -> (Session<Eu4Analysis>, String) {
+    let mut session = Session::<Eu4Analysis>::new();
+    let mut campaign = String::new();
+    for observed in snapshots {
+        session.append(0, &observed.encode(), usize::MAX).unwrap();
+        let id = &observed.descriptor.campaign_id;
+        assert!(campaign.is_empty() || &campaign == id, "{campaign} {id}");
+        campaign.clone_from(id);
+    }
+    (session, campaign)
+}
+
 #[test]
 fn observations_agree_with_the_parsed_save() {
     if crate::skip_without_assets() {
         return;
     }
     let italy = CountryTag::new(*b"ITA");
-    let mut campaigns = Vec::new();
-    let mut session = Session::<Eu4Analysis>::new();
-    for ((name, date, total, italy_provinces, italy_development, men_lost), army) in
-        SAVES.into_iter().zip(ITALY_ARMY)
+    let saves = ita2();
+    for (
+        ((name, date, total, italy_provinces, italy_development, men_lost), army),
+        (query, observed),
+    ) in SAVES.into_iter().zip(ITALY_ARMY).zip(&saves)
     {
-        let query = parse(name);
-        let observed = analysis::extract(&query, String::from(name)).unwrap();
         assert_eq!(
             campaign_analysis::Descriptor::new(observed.descriptor.clone(), ())
                 .derived
@@ -84,7 +118,7 @@ fn observations_agree_with_the_parsed_save() {
         );
 
         // 1.29 counts category 38 signed. Only some countries carry mana.
-        mana_agrees(&query, &observed, &[38]);
+        mana_agrees(query, observed, &[38]);
         assert!(
             observed.payload().country_mana.len() < observed.payload().countries.len(),
             "{name}"
@@ -116,15 +150,12 @@ fn observations_agree_with_the_parsed_save() {
             );
         }
         assert_eq!(provinces_total, italy_provinces, "{name}");
-
-        session.append(0, &observed.encode(), usize::MAX).unwrap();
-        campaigns.push(observed.descriptor.campaign_id);
     }
 
-    assert!(campaigns.iter().all(|id| id == &campaigns[0]));
+    let (session, campaign) = session(saves.iter().map(|(_, observed)| observed));
     assert_eq!(session.memory().layouts, 3);
 
-    let view = View::select(session.store(), &campaigns[0], &Selection::All);
+    let view = View::select(session.store(), &campaign, &Selection::All);
     let values = |query: Eu4Query| {
         let Eu4Answer::WorldDevelopment(values) = query.answer(&view) else {
             panic!("values");
@@ -220,18 +251,17 @@ fn no_mana_use_goes_down_between_saves() {
     if crate::skip_without_assets() {
         return;
     }
-    let old = SAVES.map(|save| save.0);
-    for saves in [&old[..], &["PREMADE1.eu4.zst", "PREMADE2.eu4"][..]] {
-        let mut session = Session::<Eu4Analysis>::new();
-        let mut tags = BTreeSet::new();
-        let mut campaign = String::new();
-        for name in saves {
-            let observed = analysis::extract(&parse(name), String::from(*name)).unwrap();
-            tags.extend(observed.payload().country_mana.keys().iter().copied());
-            campaign = observed.descriptor.campaign_id.clone();
-            session.append(0, &observed.encode(), usize::MAX).unwrap();
-        }
+    let old: Vec<_> = ita2().into_iter().map(|(_, observed)| observed).collect();
+    let new: Vec<_> = ["PREMADE1.eu4.zst", "PREMADE2.eu4"]
+        .map(|name| analysis::extract(&parse(name), String::from(name)).unwrap())
+        .into();
+    for (layout, snapshots) in [("1.29", old), ("1.35", new)] {
+        let (session, campaign) = session(&snapshots);
         let view = View::select(session.store(), &campaign, &Selection::All);
+        let tags: BTreeSet<_> = snapshots
+            .iter()
+            .flat_map(|x| x.payload().country_mana.keys().iter().copied())
+            .collect();
         let mut compared = 0;
         for ty in [ManaType::Adm, ManaType::Dip, ManaType::Mil] {
             let Eu4Answer::ManaUses(lineages) = (Eu4Query::ManaUses {
@@ -245,13 +275,13 @@ fn no_mana_use_goes_down_between_saves() {
                 let values: Vec<_> = lineage.values.iter().flatten().collect();
                 for pair in values.windows(2) {
                     for (before, after) in pair[0].iter().zip(pair[1]) {
-                        assert!(after >= before, "{saves:?} {ty:?} {:?}", lineage.lineage);
+                        assert!(after >= before, "{layout} {ty:?} {:?}", lineage.lineage);
                         compared += 1;
                     }
                 }
             }
         }
-        assert!(compared > 1000, "{saves:?} {compared}");
+        assert!(compared > 1000, "{layout} {compared}");
     }
 }
 
@@ -352,14 +382,9 @@ fn province_runs_agree_with_the_parsed_saves() {
         return;
     }
     let italy = CountryTag::new(*b"ITA");
-    let saves: Vec<_> = SAVES.iter().map(|save| parse(save.0)).collect();
-    let mut session = Session::<Eu4Analysis>::new();
-    let mut campaign = String::new();
-    for (save, name) in saves.iter().zip(SAVES.map(|save| save.0)) {
-        let observed = analysis::extract(save, String::from(name)).unwrap();
-        campaign = observed.descriptor.campaign_id.clone();
-        session.append(0, &observed.encode(), usize::MAX).unwrap();
-    }
+    let snapshots = ita2();
+    let saves: Vec<_> = snapshots.iter().map(|(query, _)| query).collect();
+    let (session, campaign) = session(snapshots.iter().map(|(_, observed)| observed));
     let view = View::select(session.store(), &campaign, &Selection::All);
     let Eu4Answer::ProvinceRuns(lineages) =
         (Eu4Query::ProvinceRuns { tags: vec![italy] }).answer(&view)
@@ -486,15 +511,10 @@ fn men_lost_only_grow_and_hold_the_wars_losses() {
     if crate::skip_without_assets() {
         return;
     }
-    let mut session = Session::<Eu4Analysis>::new();
-    let mut campaign = String::new();
+    let saves = ita2();
     let mut tags = BTreeSet::new();
-    for (name, ..) in SAVES {
-        let query = parse(name);
-        let observed = analysis::extract(&query, String::from(name)).unwrap();
+    for ((name, ..), (query, observed)) in SAVES.iter().zip(&saves) {
         tags.extend(observed.payload().countries.keys().iter().copied());
-        campaign = observed.descriptor.campaign_id.clone();
-        session.append(0, &observed.encode(), usize::MAX).unwrap();
 
         // Each war keeps what a participant lost, apart from the country's
         // lifetime counters. A country that died in a tag switch is left
@@ -531,6 +551,7 @@ fn men_lost_only_grow_and_hold_the_wars_losses() {
         }
         assert!(alive > 250, "{name} {alive}");
     }
+    let (session, campaign) = session(saves.iter().map(|(_, observed)| observed));
     let view = View::select(session.store(), &campaign, &Selection::All);
     let Eu4Answer::CountrySeries(series) = (Eu4Query::CountrySeries {
         tags: tags.into_iter().collect(),
