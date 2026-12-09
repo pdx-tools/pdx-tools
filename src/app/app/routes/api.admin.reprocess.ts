@@ -1,5 +1,5 @@
 import { getAuth } from "@/server-lib/auth/session";
-import { toDbDifficulty } from "@/server-lib/db";
+import { table, toDbDifficulty } from "@/server-lib/db";
 import { withDb } from "@/server-lib/db/middleware";
 import { ValidationError } from "@/server-lib/errors";
 import { log } from "@/server-lib/logging";
@@ -13,15 +13,42 @@ import { z } from "zod";
 import { ensurePermissions } from "@/lib/auth";
 import type { Route } from "./+types/api.admin.reprocess";
 
-const smallint = z.int().min(0).max(32767);
+const saves = table.eu4Saves;
+
+/** The columns that a reprocess can change, and the only ones it writes. */
+const columns = [
+  saves.hash,
+  saves.date,
+  saves.days,
+  saves.scoreDays,
+  saves.playerTag,
+  saves.playerTagName,
+  saves.playerStartTag,
+  saves.playerStartTagName,
+  saves.players,
+  saves.playthroughId,
+  saves.achieveIds,
+  saves.gameDifficulty,
+  saves.saveVersionFirst,
+  saves.saveVersionSecond,
+  saves.saveVersionThird,
+  saves.saveVersionFourth,
+] as const;
 
 /**
- * The fields of a save that `pdx-admin reprocess` sends, keyed by the
- * columns of the SET list in the update below. A missing field leaves its
- * column as it is, and `null` clears a nullable column: `JSON.stringify`
- * leaves out the undefined values, so a missing field is missing from the
- * patch that the database gets too.
+ * A patch for `jsonb_populate_record`: a value for each column, keyed by its
+ * database name. `undefined` leaves the column as it is and `null` clears a
+ * nullable column, as `JSON.stringify` leaves out the undefined values.
  */
+type SavePatch = {
+  [C in (typeof columns)[number] as C["_"]["name"]]:
+    | (C["_"]["notNull"] extends true ? C["_"]["data"] : C["_"]["data"] | null)
+    | undefined;
+};
+
+const smallint = z.int().min(0).max(32767);
+
+/** The fields of a save that `pdx-admin reprocess` sends. */
 const SaveUpdate = z
   .strictObject({
     hash: z.string(),
@@ -39,7 +66,7 @@ const SaveUpdate = z
     patch: z.strictObject({ first: smallint, second: smallint, third: smallint, fourth: smallint }),
   })
   .partial()
-  .transform((save) => ({
+  .transform((save): SavePatch => ({
     hash: save.hash,
     date: save.date,
     days: save.days,
@@ -61,6 +88,13 @@ const SaveUpdate = z
 const ReprocessBody = z
   .array(z.strictObject({ saveId: z.string(), save: SaveUpdate }))
   .max(REPROCESS_MAX_ENTRIES);
+
+const ReprocessResult = z.object({ updated: z.int(), not_found: z.array(z.string()) });
+
+const columnList = sql.join(
+  columns.map((column) => sql.identifier(column.name)),
+  sql`, `,
+);
 
 export const action = withCore(
   withDb(async ({ request, context }: Route.ActionArgs, { db }) => {
@@ -91,22 +125,16 @@ export const action = withCore(
     const patches = JSON.stringify(entries.map((x) => ({ id: x.saveId, patch: x.save })));
     // A unique violation is two saves with the same hash, a conflict in the
     // data that sending the request again does not fix.
-    const [result] = await db
-      .execute<{ updated: number; not_found: string[] }>(sql`
+    const [row] = await db
+      .execute(sql`
       WITH input AS (
         SELECT x.id, x.patch
         FROM jsonb_to_recordset(${patches}::jsonb) AS x(id text, patch jsonb)
       ), updated AS (
-        UPDATE eu4_saves s
-        SET (hash, date, days, score_days, player_tag, player_tag_name,
-             player_start_tag, player_start_tag_name, players, playthrough_id,
-             achieve_ids, game_difficulty, save_version_first,
-             save_version_second, save_version_third, save_version_fourth) = (
-          SELECT n.hash, n.date, n.days, n.score_days, n.player_tag, n.player_tag_name,
-                 n.player_start_tag, n.player_start_tag_name, n.players, n.playthrough_id,
-                 n.achieve_ids, n.game_difficulty, n.save_version_first,
-                 n.save_version_second, n.save_version_third, n.save_version_fourth
-          FROM jsonb_populate_record(s, input.patch) n
+        UPDATE ${saves} s
+        -- The subquery's columns shadow those of s.
+        SET (${columnList}) = (
+          SELECT ${columnList} FROM jsonb_populate_record(s, input.patch)
         )
         FROM input
         WHERE s.id = input.id AND s IS DISTINCT FROM jsonb_populate_record(s, input.patch)
@@ -117,7 +145,7 @@ export const action = withCore(
         -- jsonb, as the driver does not parse arrays without fetch_types.
         (
           SELECT COALESCE(jsonb_agg(input.id ORDER BY input.id), '[]') FROM input
-          WHERE NOT EXISTS (SELECT 1 FROM eu4_saves s WHERE s.id = input.id)
+          WHERE NOT EXISTS (SELECT 1 FROM ${saves} s WHERE s.id = input.id)
         ) AS not_found
     `)
       .catch((ex: unknown) => {
@@ -130,6 +158,12 @@ export const action = withCore(
         }
         throw ex;
       });
+    // Not `parse`: a ZodError would be reported as a bad request.
+    const parsedResult = ReprocessResult.safeParse(row);
+    if (!parsedResult.success) {
+      throw new Error("unexpected reprocess result", { cause: parsedResult.error });
+    }
+    const result = parsedResult.data;
 
     const response: ReprocessResponse = {
       updated: result.updated,
