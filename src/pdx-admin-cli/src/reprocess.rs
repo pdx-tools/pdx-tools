@@ -49,8 +49,9 @@ impl ReprocessArgs {
                     .filter(|e| e.file_type().is_file())
                     .filter(|e| e.path().extension().is_none());
 
-                // A save in two of the given directories could give two
-                // different updates, which the endpoint rejects.
+                // A save in two of the given directories is ambiguous: with
+                // --reference, a copy without changes is left out and the
+                // other copy is sent as the only one.
                 let mut ids = HashSet::new();
                 for file in files {
                     let path = file.path();
