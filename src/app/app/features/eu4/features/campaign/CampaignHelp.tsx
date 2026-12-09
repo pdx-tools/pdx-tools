@@ -133,8 +133,8 @@ export function CampaignHelp({
       {!figure.startsWith("world-") && figure !== "mana-use" && (
         <p>
           The bars under the time axis are the followed country&apos;s wars, from the open save.
-          Point at one for its dates and men lost; click it, or its name above the chart, to show
-          its saves. Provinces then lists what was taken between them, from any country.
+          Point at or tab to one for its dates and men lost; click it, or its name above the chart,
+          to show its saves. Provinces then lists what was taken between them, from any country.
         </p>
       )}
       {figure !== "mana-use" && (
