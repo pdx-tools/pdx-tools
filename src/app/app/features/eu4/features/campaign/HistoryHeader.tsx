@@ -3,7 +3,7 @@ import { MONTH_ABBR } from "@/features/timeline/date";
 import type { DateComponents } from "@/features/timeline/date";
 import { MONTH_DAY_SIZERS } from "@/features/timeline/TimelineReadout";
 
-/** The heading of the history chart: the selected date, large, over one sentence. */
+/** The heading of a chart: the selected date, large, over one sentence where the figure has one. */
 export function HistoryHeader({
   date,
   title,
@@ -12,7 +12,8 @@ export function HistoryHeader({
   date: DateComponents;
   /** The save's file and source, on hover. */
   title: string;
-  sentence: ReactNode;
+  /** A line under the date, kept when empty, so the chart never moves; none without. */
+  sentence?: ReactNode;
 }) {
   return (
     <div className="flex flex-col pt-1">
@@ -27,10 +28,14 @@ export function HistoryHeader({
           </span>
         </span>
       </span>
-      {/* One line under the date, kept when empty, so the chart never moves. */}
-      <p aria-live="polite" className="min-h-5 text-sm leading-5 text-gray-700 dark:text-gray-200">
-        {sentence}
-      </p>
+      {sentence !== undefined && (
+        <p
+          aria-live="polite"
+          className="min-h-5 text-sm leading-5 text-gray-700 dark:text-gray-200"
+        >
+          {sentence}
+        </p>
+      )}
     </div>
   );
 }

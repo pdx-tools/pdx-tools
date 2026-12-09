@@ -81,9 +81,7 @@ export function CampaignHelp({
           </p>
           <p>
             &ldquo;Since&rdquo; counts from the save where watching began while you watch, and
-            otherwise from the save before the selected one. In By use, the hover gives the span to
-            each save from the one before, with its length; &ldquo;about N a year&rdquo; is that
-            span&apos;s spend over its length.
+            otherwise from the save before. In By use, pointing at a save shows it in the table.
           </p>
           <p>
             Mana is kept for the played countries, their rivals and those with 50 or more
@@ -135,8 +133,8 @@ export function CampaignHelp({
       {!figure.startsWith("world-") && figure !== "mana-use" && (
         <p>
           The bars under the time axis are the followed country&apos;s wars, from the open save.
-          Point at or tab to one for its dates and casualties; click it to show its saves. Provinces
-          then lists what was taken between them, from any country.
+          Point at or tab to one for its dates, and on Casualties its own casualties; click it to
+          show its saves. Provinces then lists what was acquired between them, from any country.
         </p>
       )}
       {figure !== "mana-use" && (

@@ -17,7 +17,7 @@ import { signed } from "./mana";
 import { nameOf } from "./model";
 import type { CountryInfo } from "./model";
 import {
-  TAKEN_SPAN_DAYS,
+  ACQUIRED_SPAN_DAYS,
   provinceRows,
   provinceTotals,
   provincesCsv,
@@ -151,7 +151,7 @@ export function ProvinceTable({
   const heads: { key: SortKey; title: string; numeric?: boolean; tip?: string }[] = [
     { key: "name", title: "Province" },
     { key: "area", title: "Area" },
-    { key: "taken", title: "Taken" },
+    { key: "acquired", title: "Acquired" },
     {
       key: "development",
       title: year(selected),
@@ -162,12 +162,12 @@ export function ProvinceTable({
       key: "change",
       title: "Change",
       numeric: true,
-      tip: `Development change while held: since taken, or since ${zoomed ? `the ${saveAt(from)} save` : "the start"}`,
+      tip: `Development change while held: since acquired, or since ${zoomed ? `the ${saveAt(from)} save` : "the start"}`,
     },
   ];
   const totals = provinceTotals(rows ?? []);
-  const takenCell = (row: ProvinceRow) => {
-    if (!row.taken)
+  const acquiredCell = (row: ProvinceRow) => {
+    if (!row.acquired)
       return (
         <span
           className="text-gray-500 dark:text-gray-400"
@@ -177,8 +177,8 @@ export function ProvinceTable({
         </span>
       );
     const before = row.since - 1;
-    const span = dayNumber(dates[row.since]) - dayNumber(dates[before]) > TAKEN_SPAN_DAYS;
-    const { from: owner, by } = row.taken;
+    const span = dayNumber(dates[row.since]) - dayNumber(dates[before]) > ACQUIRED_SPAN_DAYS;
+    const { from: owner, by } = row.acquired;
     const formerName = owner ? countryName(owner) : "Unowned";
     return (
       <span
@@ -194,12 +194,13 @@ export function ProvinceTable({
             <span className="truncate text-gray-600 dark:text-gray-300">{formerName}</span>
           </>
         ) : (
-          <span className="text-gray-600 dark:text-gray-300">unowned</span>
+          // An unowned province comes to a country by a colony.
+          <span className="text-gray-500 dark:text-gray-400">colonized</span>
         )}
       </span>
     );
   };
-  // A complete area reads quietly, so one still being taken stands out.
+  // A complete area reads quietly, so one not yet whole stands out.
   const areaShare = ({ held, of }: { held: number; of: number }) => (
     <span
       className={cx(
@@ -239,12 +240,23 @@ export function ProvinceTable({
       <table
         className="grid w-full text-sm"
         aria-label="Provinces"
-        aria-rowcount={items.length + 2}
+        aria-rowcount={items.length + 3}
       >
         <thead className="sticky top-0 z-10 grid bg-white dark:bg-slate-900">
+          {/* The selected save's development and its change while held, under one head. */}
+          <tr aria-rowindex={1} className={cx(columns, "h-5 items-end")}>
+            <td colSpan={3} className="col-span-3" />
+            <th
+              colSpan={2}
+              scope="colgroup"
+              className="col-span-2 mx-2 border-b border-gray-300 text-center text-xs font-medium text-gray-600 dark:border-gray-600 dark:text-gray-300"
+            >
+              Development
+            </th>
+          </tr>
           <tr
-            aria-rowindex={1}
-            className={cx(columns, "h-9 border-b border-gray-300 dark:border-gray-600")}
+            aria-rowindex={2}
+            className={cx(columns, "h-8 border-b border-gray-300 dark:border-gray-600")}
           >
             {heads.map((head) => {
               const on = sort.key === head.key;
@@ -260,18 +272,15 @@ export function ProvinceTable({
                   <button
                     type="button"
                     title={head.tip}
-                    className={cx(
-                      "inline-flex items-center gap-1 py-1",
-                      head.numeric && "flex-row-reverse",
-                    )}
+                    className="inline-flex items-center gap-1 py-1"
                     onClick={() => {
-                      // A first press sorts names and takings from the earliest, and
+                      // A first press sorts names and acquisitions from the earliest, and
                       // numbers from the largest.
                       setSort({
                         key: head.key,
                         descending: on
                           ? !sort.descending
-                          : head.key !== "name" && head.key !== "taken",
+                          : head.key !== "name" && head.key !== "acquired",
                       });
                       // A new order reads from its top.
                       virtualizer.scrollToOffset(0);
@@ -329,7 +338,7 @@ export function ProvinceTable({
                   <tr
                     key={item.key}
                     style={style}
-                    aria-rowindex={virtual.index + 2}
+                    aria-rowindex={virtual.index + 3}
                     className={cx(
                       columns,
                       "border-b border-gray-200 tabular-nums dark:border-gray-700",
@@ -373,7 +382,7 @@ export function ProvinceTable({
                     }
                   }}
                   style={style}
-                  aria-rowindex={virtual.index + 2}
+                  aria-rowindex={virtual.index + 3}
                   tabIndex={virtual.index === tabbable ? 0 : -1}
                   data-state={picked === row.id ? "selected" : undefined}
                   className={cx(
@@ -403,7 +412,7 @@ export function ProvinceTable({
                       </>
                     )}
                   </td>
-                  <td className="px-2">{takenCell(row)}</td>
+                  <td className="px-2">{acquiredCell(row)}</td>
                   <td className="px-2 text-right">{formatInt(row.development)}</td>
                   <td
                     className={cx("px-2 text-right", zero && "text-gray-500 dark:text-gray-400")}
@@ -418,7 +427,7 @@ export function ProvinceTable({
         )}
         <tfoot className="sticky bottom-0 grid bg-white font-medium dark:bg-slate-900">
           <tr
-            aria-rowindex={items.length + 2}
+            aria-rowindex={items.length + 3}
             className={cx(
               columns,
               "h-9 border-t border-gray-300 tabular-nums dark:border-gray-600",
@@ -429,7 +438,7 @@ export function ProvinceTable({
                 ? ""
                 : `${totals.count} ${totals.count === 1 ? "province" : "provinces"}`}
             </td>
-            {/* The split ends under Taken and may reach under Area, which the foot leaves empty. */}
+            {/* The split ends under Acquired and may reach under Area, which the foot leaves empty. */}
             <td className="col-span-2 px-2 text-right font-normal whitespace-nowrap text-gray-600 dark:text-gray-300">
               {rows !== null && (
                 <>
@@ -438,9 +447,9 @@ export function ProvinceTable({
                   </b>{" "}
                   {zoomed ? `dev held ≤${year(from)}` : "dev at start"} ·{" "}
                   <b className="font-medium text-gray-900 dark:text-white">
-                    {formatInt(totals.taken)}
+                    {formatInt(totals.acquired)}
                   </b>{" "}
-                  dev taken
+                  dev acquired
                 </>
               )}
             </td>

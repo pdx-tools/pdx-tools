@@ -10,7 +10,6 @@ import {
   notCarried,
   nothingText,
   spentNothing,
-  yearsText,
 } from "./mana";
 import type { CampaignRow } from "./model";
 
@@ -25,10 +24,6 @@ it("counts since from the watched session, else from the save before", () => {
   expect(baselineOf(0, -1)).toBeNull();
   expect(sinceHead(columns, { column: 1 }, 1)).toBe("since watching");
   expect(sinceHead(columns, { column: 2 }, -1)).toBe("since 1525 Mar 1");
-  expect(yearsText(394)).toBe("1.1 years");
-  // Two saves a game year apart: the game's years have 365 days.
-  expect(yearsText(365)).toBe("1 year");
-  expect(yearsText(110)).toBe("110 days");
 });
 
 it("asks for the chosen types and uses", () => {

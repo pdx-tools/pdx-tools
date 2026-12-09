@@ -125,12 +125,12 @@ it.skipIf(!ready)("totals a country's provinces as its development series", asyn
   expect(provinceTotals(provinceRows(provinces, at, 2, 1))).toEqual({
     count: 34,
     atStart: 383,
-    taken: 193,
+    acquired: 193,
     development: 583,
     change: 7,
   });
   // Savoy's Nice lost a point of development as Italy took it, which is not Italy's change.
   const nice = provinceRows(provinces, at, 2, 0).find((row) => row.id === 102);
-  expect(nice).toMatchObject({ base: 9, change: 0, taken: { from: "SAV", by: "ITA" } });
+  expect(nice).toMatchObject({ base: 9, change: 0, acquired: { from: "SAV", by: "ITA" } });
   store.free();
 });

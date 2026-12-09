@@ -31,7 +31,8 @@ const menText = (men: number) =>
 /**
  * The followed country's wars as bars under the time axis, in its line's
  * color. Pointing at a bar, or tabbing to it, shades the war on the plot and
- * opens a card at the plot's foot; a click or Enter opens the war's window.
+ * opens a card at the plot's foot with its name, dates and side; a click or
+ * Enter opens the war's window.
  */
 export function WarLane({
   wars,
@@ -40,10 +41,10 @@ export function WarLane({
   end,
   map,
   top,
-  width,
   color,
   palette,
   dark,
+  casualties,
   onOpen,
 }: {
   wars: readonly LaneWar[];
@@ -55,11 +56,11 @@ export function WarLane({
   map: PlotMap;
   /** The lane's top edge. */
   top: number;
-  /** The chart's width, which the card stays within. */
-  width: number;
   color: string;
   palette: Palette;
   dark: boolean;
+  /** The figure is of casualties, so a war's card adds its own, from the open save. */
+  casualties: boolean;
   onOpen: (war: LaneWar) => void;
 }) {
   const [hovered, setHovered] = useState<number[]>([]);
@@ -82,11 +83,11 @@ export function WarLane({
   const pointAt = (event: React.MouseEvent<HTMLDivElement>) =>
     event.clientX - event.currentTarget.getBoundingClientRect().left + left - HIT;
   const shown = hovered.map((i) => wars[i]).filter(Boolean);
-  // Many wars at once are listed by name and casualties in two columns; their bars and
-  // the shade give the dates.
+  // Many wars at once are listed by name in two columns; their bars and the shade give
+  // the dates.
   const many = shown.length > 8;
 
-  // The card is centered over the wars it names, and kept inside the chart.
+  // The card is centered over the wars it names, and kept over the plot, clear of the standings.
   const card = useRef<HTMLDivElement>(null);
   const [cardWidth, setCardWidth] = useState(0);
   useLayoutEffect(() => {
@@ -96,7 +97,7 @@ export function WarLane({
   const spanTo = Math.max(...shown.map((war) => clip(Math.min(war.to ?? end, end))));
   const cardLeft = Math.max(
     0,
-    Math.min((spanFrom + spanTo) / 2 - cardWidth / 2, width - cardWidth),
+    Math.min((spanFrom + spanTo) / 2 - cardWidth / 2, right - cardWidth),
   );
 
   return (
@@ -189,18 +190,17 @@ export function WarLane({
         >
           {many && (
             <div className="text-gray-500 [column-span:all] dark:text-slate-400">
-              {shown.length} wars · casualties
+              {shown.length} wars{casualties && " · casualties"}
             </div>
           )}
           {shown.map((war) => (
             <div key={war.name}>
               <b className="font-semibold text-gray-950 dark:text-white">{war.name}</b>
               <span className="text-gray-500 dark:text-slate-400">
-                {" · "}
-                {!many && `${warDates(war)}${war.defender ? " · defender" : ""} · `}
+                {!many && ` · ${warDates(war)}${war.defender ? " · defender" : ""}`}
+                {casualties && " · "}
               </span>
-              {menText(war.casualties)}
-              {!many && " casualties"}
+              {casualties && `${menText(war.casualties)}${many ? "" : " casualties"}`}
             </div>
           ))}
         </div>

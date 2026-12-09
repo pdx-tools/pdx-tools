@@ -1,25 +1,21 @@
 import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type * as echarts from "echarts/core";
 import { Alert } from "@/components/Alert";
-import { EChart, escapeEChartsHtml } from "@/components/viz/EChart";
+import { EChart } from "@/components/viz/EChart";
 import type { EChartsOption } from "@/components/viz/EChart";
 import { useAnalysisQuery } from "@/features/campaign/analysis/useAnalysisQuery";
 import type { SnapshotSelection } from "@/features/campaign/analysis/session";
 import { eu4Analysis } from "@/features/eu4/analysis/analysisClient";
 import { useEu4History } from "@/features/eu4/analysis/store";
 import { useCampaignSheet } from "@/features/eu4/store";
-import {
-  DAYS_PER_YEAR,
-  dateFromDayNumber,
-  dayNumber,
-  formatLongDate,
-} from "@/features/timeline/date";
+import { dateFromDayNumber, dayNumber, formatLongDate } from "@/features/timeline/date";
 import { formatInt } from "@/lib/format";
 import { isDarkMode } from "@/lib/dark";
 import type { CountryTag } from "@/wasm/wasm_eu4";
 import type { CampaignFigure } from "./figures";
 import { HistoryHeader } from "./HistoryHeader";
 import { palettes, sessionBand } from "./historyOption";
+import { timeTicks } from "./timeTicks";
 import {
   MANA_USES,
   baselineOf,
@@ -36,7 +32,6 @@ import {
   sinceHead,
   useFullName,
   useName,
-  yearsText,
 } from "./mana";
 import { ManaViewRow } from "./ManaControls";
 import { alignColumns, lineageKey, nameOf, sourceText, unclearTags } from "./model";
@@ -170,6 +165,7 @@ export function ManaUseView({
     [columns, playthroughId],
   );
   const selectedSave = columns[selected];
+  const [hovered, setHovered] = useState<number | null>(null);
 
   const viewRow = (
     <ManaViewRow
@@ -203,8 +199,10 @@ export function ManaUseView({
       </div>
     );
   }
-  const baseline = baselineOf(selected, watchStart);
-  const now = subject.values[selected];
+  // Pointing at a save shows it in the table, as the stack's values there.
+  const at = hovered !== null && subject.values[hovered] ? hovered : selected;
+  const baseline = baselineOf(at, watchStart);
+  const now = subject.values[at];
   const before = baseline ? subject.values[baseline.column] : null;
   const since = now && before ? now.map((x, i) => x - before[i]) : null;
   const total = now ? now.reduce((a, b) => a + b, 0) : null;
@@ -216,7 +214,9 @@ export function ManaUseView({
       No mana figures for {b(missingFollowed)}; showing {subject.name}.{" "}
     </>
   );
-  const said = !now && <>No mana figures for {b(subject.name)} in this save.</>;
+  const said = !subject.values[selected] && (
+    <>No mana figures for {b(subject.name)} in this save.</>
+  );
   const sentence = (instead || said) && (
     <>
       {instead}
@@ -262,19 +262,25 @@ export function ManaUseView({
             session={watchStart >= 0 ? days[watchStart] : null}
             label={`${figure.title}, ${subject.name}, ${formatLongDate(selectedSave.date)}`}
             onSelect={select}
+            onHover={setHovered}
           />
           <table className="min-w-64 grow self-start text-sm tabular-nums">
             <caption className="sr-only">
-              {subject.name}, {typesText(shown)} by use, {formatLongDate(selectedSave.date)}
+              {subject.name}, {typesText(shown)} by use, {formatLongDate(columns[at].date)}
             </caption>
             <thead>
               <tr className="text-xs text-gray-600 dark:text-gray-300">
                 <th className="text-left font-normal">
                   {typesText(shown)[0].toUpperCase() + typesText(shown).slice(1)}
                 </th>
-                <th className="text-right font-normal">spent</th>
+                {/* Wide enough for any year and date, so pointing along the chart never reflows. */}
+                <th className="min-w-24 text-right font-normal whitespace-nowrap">
+                  spent by {columns[at].date.year}
+                </th>
                 <th className="text-right font-normal">share</th>
-                {since && <th className="text-right font-normal whitespace-nowrap">{sinceText}</th>}
+                {since && (
+                  <th className="min-w-30 text-right font-normal whitespace-nowrap">{sinceText}</th>
+                )}
               </tr>
             </thead>
             <tbody>
@@ -313,9 +319,11 @@ export function ManaUseView({
   );
 }
 
-/** The subject's spend since 1444 stacked by use, a dot per save on its total. */
-const GRID = { left: 52, right: 12, top: 12, bottom: 28 };
+/** The plot's margins: the top leaves room for the hovered date. */
+const GRID = { left: 52, right: 12, top: 22, bottom: 28 };
+const HEIGHT = 400;
 
+/** The subject's spend since 1444 stacked by use, a dot per save on its total. */
 function UseChart({
   line,
   days,
@@ -323,6 +331,7 @@ function UseChart({
   session,
   label,
   onSelect,
+  onHover,
 }: {
   line: UseLine;
   days: readonly number[];
@@ -331,12 +340,12 @@ function UseChart({
   session: number | null;
   label: string;
   onSelect: (column: number) => void;
+  onHover: (column: number | null) => void;
 }) {
   const dark = isDarkMode();
   const palette = palettes[dark ? "dark" : "light"];
   const option = useMemo((): EChartsOption => {
-    const points = days.flatMap((day, i) => (line.values[i] ? [{ day, i }] : []));
-    // The plot is some 320 px wide.
+    // The plot is at least 320 px wide.
     const band =
       session === null
         ? null
@@ -344,58 +353,19 @@ function UseChart({
             perPixel: Math.max(1, days[days.length - 1] - days[0]) / 320,
             left: days[0],
           });
-    const year = (day: number) => String(dateFromDayNumber(day).year);
-    const tooltip = (column: number) => {
-      const now = line.values[column];
-      if (!now) return "";
-      const previous = points.filter((x) => x.i < column).at(-1);
-      const before = previous ? line.values[previous.i] : null;
-      const span = previous ? days[column] - previous.day : 0;
-      const rows = MANA_USES.map((use, k) => {
-        const added = before ? ` (${signed(now[k] - before[k])})` : "";
-        return `${escapeEChartsHtml(useFullName[use])}: ${formatInt(now[k])}${added}`;
-      });
-      const total = now.reduce((a, b) => a + b, 0);
-      const added = before ? total - before.reduce((a, b) => a + b, 0) : 0;
-      const rate =
-        before && span > 0
-          ? `<br/>${signed(added)} in ${yearsText(span)}, about ${formatInt((added / span) * DAYS_PER_YEAR)} a year`
-          : "";
-      return `<b>${escapeEChartsHtml(formatLongDate(dateFromDayNumber(days[column])))}</b><br/>${rows.join("<br/>")}${rate}`;
-    };
+    // Round years, as the other figures' axes have, as many as fit the narrowest plot.
+    const { ticks, label, room } = timeTicks(days[0], days[days.length - 1]);
+    const every = Math.max(1, Math.ceil((room * ticks.length) / 320));
+    const labels = ticks.filter((_, i) => i % every === 0);
     return {
       animation: false,
       grid: GRID,
-      tooltip: {
-        trigger: "axis",
-        // Kept inside the plot, and narrow enough to wrap on the narrow sheet.
-        confine: true,
-        // In the sheet's theme, as the war lane's card is: slate-800, slate-700 and slate-200.
-        ...(dark && {
-          backgroundColor: "#1e293b",
-          borderColor: "#334155",
-          textStyle: { color: "#e2e8f0" },
-        }),
-        extraCssText: "max-width: 240px; white-space: normal;",
-        position: (point, _params, _dom, _rect, size) => {
-          const [w, h] = size.contentSize;
-          const [viewW, viewH] = size.viewSize;
-          const right = viewW - GRID.right - w;
-          const x = point[0] + 12 <= right ? point[0] + 12 : point[0] - 12 - w;
-          const y = Math.min(point[1] + 12, viewH - GRID.bottom - h);
-          return [Math.max(GRID.left, Math.min(x, right)), Math.max(GRID.top, y)];
-        },
-        formatter: (params: unknown) => {
-          const first = (Array.isArray(params) ? params[0] : params) as { dataIndex?: number };
-          const column = first?.dataIndex ?? -1;
-          return column >= 0 ? tooltip(column) : "";
-        },
-      },
       xAxis: {
         type: "value",
         min: days[0],
         max: days[days.length - 1],
-        axisLabel: { formatter: year, color: palette.faint, hideOverlap: true },
+        axisTick: { customValues: labels },
+        axisLabel: { customValues: labels, formatter: label, color: palette.faint },
         splitLine: { show: false },
       },
       yAxis: {
@@ -407,7 +377,7 @@ function UseChart({
       series: [
         ...MANA_USES.map((use, k) => ({
           type: "line" as const,
-          name: useFullName[use],
+          name: useName[use],
           stack: "uses",
           symbol: "none",
           // A save that does not carry the country breaks the bands there.
@@ -442,33 +412,111 @@ function UseChart({
     };
   }, [line, days, selected, session, palette, dark]);
   // The chart lives across renders, so a click reads the latest saves.
-  const latest = useRef({ days, line, onSelect });
+  const latest = useRef({ days, line, onSelect, onHover });
   useLayoutEffect(() => {
-    latest.current = { days, line, onSelect };
+    latest.current = { days, line, onSelect, onHover };
   });
+  const [rule, setRule] = useState<{ column: number; x: number; y: number; width: number } | null>(
+    null,
+  );
   const drawn = useContext(FigureDrawn);
   const onInit = useCallback(
     (chart: echarts.ECharts) => {
       const zr = chart.getZr();
-      const click = (event: { offsetX: number; offsetY: number }) => {
-        const { days, line, onSelect } = latest.current;
-        const [day] = chart.convertFromPixel({ xAxisIndex: 0 }, [event.offsetX, event.offsetY]);
+      // The save with figures nearest the pointer, or -1 off the plot.
+      const nearest = (offsetX: number) => {
+        const { days, line } = latest.current;
+        if (offsetX < GRID.left - 6 || offsetX > chart.getWidth() - GRID.right + 6) return -1;
+        // An axis alone converts one coordinate, not a point.
+        const day = chart.convertFromPixel({ xAxisIndex: 0 }, offsetX);
         let best = -1;
         days.forEach((x, i) => {
           if (line.values[i] && (best < 0 || Math.abs(x - day) < Math.abs(days[best] - day)))
             best = i;
         });
-        if (best >= 0) onSelect(best);
+        return best;
+      };
+      const click = (event: { offsetX: number }) => {
+        const best = nearest(event.offsetX);
+        if (best >= 0) latest.current.onSelect(best);
       };
       zr.on("click", click);
+      // Pointing at a save marks it, and the table shows it.
+      let shown = -1;
+      const move = (event: { offsetX: number }) => {
+        const { days, line, onHover } = latest.current;
+        const best = nearest(event.offsetX);
+        if (best === shown) return;
+        shown = best;
+        if (best < 0) {
+          setRule(null);
+          onHover(null);
+          return;
+        }
+        const total = line.values[best]!.reduce((a, b) => a + b, 0);
+        setRule({
+          column: best,
+          x: chart.convertToPixel({ xAxisIndex: 0 }, days[best]),
+          y: chart.convertToPixel({ yAxisIndex: 0 }, total),
+          width: chart.getWidth(),
+        });
+        onHover(best);
+      };
+      const out = () => {
+        shown = -1;
+        setRule(null);
+        latest.current.onHover(null);
+      };
+      zr.on("mousemove", move);
+      zr.on("globalout", out);
       drawn?.();
-      return () => zr.off("click", click);
+      return () => {
+        zr.off("click", click);
+        zr.off("mousemove", move);
+        zr.off("globalout", out);
+      };
     },
     [drawn],
   );
   return (
-    <div role="img" aria-label={label} className="min-w-80 grow basis-80">
-      <EChart option={option} onInit={onInit} style={{ height: 400, width: "100%" }} />
+    // On a narrow sheet the plot takes the width and the table stands under it.
+    <div role="img" aria-label={label} className="relative min-w-80 grow basis-[32rem]">
+      <EChart option={option} onInit={onInit} style={{ height: HEIGHT, width: "100%" }} />
+      {/* The hovered save, as the other figures mark it: a rule, the date over it, a dot on the total. */}
+      {rule && rule.column !== selected && (
+        <>
+          <svg
+            aria-hidden
+            className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
+          >
+            <line
+              x1={Math.round(rule.x) + 0.5}
+              x2={Math.round(rule.x) + 0.5}
+              y1={GRID.top - 4}
+              y2={HEIGHT - GRID.bottom}
+              stroke={palette.hoverRule}
+            />
+            <circle
+              cx={rule.x}
+              cy={rule.y}
+              r={3.6}
+              fill={palette.ink}
+              stroke={palette.ground}
+              strokeWidth={1.5}
+            />
+          </svg>
+          <div
+            aria-hidden
+            className="pointer-events-none absolute top-0 -translate-x-1/2 text-xs font-semibold whitespace-nowrap text-gray-950 tabular-nums dark:text-white"
+            style={{
+              left: Math.min(Math.max(rule.x, GRID.left + 32), rule.width - GRID.right - 32),
+              textShadow: `0 0 2px ${palette.ground}, 0 0 2px ${palette.ground}, 0 0 3px ${palette.ground}`,
+            }}
+          >
+            {formatLongDate(dateFromDayNumber(days[rule.column]))}
+          </div>
+        </>
+      )}
     </div>
   );
 }

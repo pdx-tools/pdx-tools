@@ -1,6 +1,6 @@
 import type { ManaFigure, ManaType, ManaUse } from "@/wasm/wasm_eu4";
 import { formatInt } from "@/lib/format";
-import { DAYS_PER_YEAR, formatLongDate } from "@/features/timeline/date";
+import { formatLongDate } from "@/features/timeline/date";
 import type { AnalysisSave } from "@/features/eu4/analysis/campaignSaves";
 import { valueOf } from "./history";
 import type { CampaignRow } from "./model";
@@ -141,13 +141,6 @@ export function sinceHead(
   return baseline.column === watchStart
     ? "since watching"
     : `since ${formatLongDate(columns[baseline.column].date)}`;
-}
-
-/** A span of days in words: "110 days", "1 year", "2.7 years". The game's years have 365 days. */
-export function yearsText(days: number) {
-  if (days < DAYS_PER_YEAR) return `${days} ${days === 1 ? "day" : "days"}`;
-  const text = (days / DAYS_PER_YEAR).toLocaleString("en-US", { maximumFractionDigits: 1 });
-  return text === "1" ? "1 year" : `${text} years`;
 }
 
 /** A change written with its sign, as the since columns show it: "+104", "0". */

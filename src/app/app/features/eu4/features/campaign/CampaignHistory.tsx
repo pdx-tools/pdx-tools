@@ -59,7 +59,6 @@ import {
   unclearTags,
 } from "./model";
 import type { CampaignData, CampaignRow, CountryInfo } from "./model";
-import { nameNear } from "./model";
 import { AddSaves } from "./AddSaves";
 import { LiveStatus, STORAGE_FULL } from "./LiveStatus";
 import { useEu4Watch } from "../../campaignWatch";
@@ -766,7 +765,7 @@ function CampaignView({
     format: figure.format,
     fine: figure.fine,
   });
-  const { subject, pins, pointed, compared, focus } = model;
+  const { subject, pointed, focus } = model;
   // The drawer closes on Escape from the document, so this listens on the window first,
   // while focus is in the chart.
   const scope = useRef<HTMLDivElement>(null);
@@ -865,7 +864,7 @@ function CampaignView({
     ? manaStandingRows(model.standingRows, rows, selected, baseline, mana)
     : model.standingRows;
   // A war's window: its saves, with the first after the peace selected, as Provinces counts
-  // what was taken up to the selected save. A window of one save is only selected.
+  // what was acquired up to the selected save. A window of one save is only selected.
   const openWar = (war: LaneWar) => {
     const { from, to } = warWindow(days, war, openColumn);
     select(to);
@@ -876,14 +875,6 @@ function CampaignView({
     }
     group.current?.focus();
   };
-  const sentence = promptSentence({
-    rows: world ? [] : rows,
-    names,
-    subject,
-    pointed,
-    selected,
-    hint: !world && !!focus.subject && !compared && pins.length === 0,
-  });
   // The axis spans every known save, read or not: "whole" and the clamps follow it.
   const axis = axisBounds(days, pending);
   const zoomTo = (wanted: [number, number] | null, fit = fitted) => {
@@ -980,7 +971,14 @@ function CampaignView({
       fill={!!table}
       lane={
         laneShown
-          ? { wars: laneKey ? wars : NO_WARS, end: laneEnd, key: laneKey, onOpen: openWar }
+          ? {
+              wars: laneKey ? wars : NO_WARS,
+              end: laneEnd,
+              key: laneKey,
+              // On Casualties, a war's card adds its own count.
+              casualties: figure.kind === "country" && figure.metric === "menLost",
+              onOpen: openWar,
+            }
           : null
       }
     />
@@ -1049,7 +1047,6 @@ function CampaignView({
       <HistoryHeader
         date={selectedSave.date}
         title={`${selectedSave.save.name} · ${sourceText(selectedSave.save)}`}
-        sentence={sentence}
       />
       {table ? (
         // Beside the table, the chart fills the left column.
@@ -1108,42 +1105,6 @@ function yearOfDay(day: number) {
 
 function dateOfDay(day: number) {
   return formatLongDate(dateFromDayNumber(day));
-}
-
-/**
- * The header's line: only how to use the chart, never what the figures mean.
- * Pointing at a country offers to follow it; else a followed country
- * offers a comparison.
- */
-function promptSentence({
-  rows,
-  names,
-  subject,
-  pointed,
-  selected,
-  hint,
-}: {
-  rows: readonly CampaignRow[];
-  names: ReadonlyMap<string, CountryInfo>;
-  subject: string | null;
-  pointed: string | null;
-  selected: number;
-  /** The reader chose the followed country and compares none yet. */
-  hint: boolean;
-}) {
-  const at = !rows.some((x) => x.key === subject) && rows.find((x) => x.key === pointed);
-  if (at) {
-    return (
-      <>
-        Click to follow{" "}
-        <b className="font-semibold text-gray-900 dark:text-white">
-          {nameNear(at, selected, names)}
-        </b>
-        .
-      </>
-    );
-  }
-  return hint ? <>Click another country to compare it; Escape lets go.</> : null;
 }
 
 /** Says when the filter gives one country, or none. */

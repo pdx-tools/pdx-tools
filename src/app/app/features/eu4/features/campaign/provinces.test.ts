@@ -6,7 +6,7 @@ import { firstSaveIn, provinceRows, provinceTotals, provincesData, tableItems } 
 
 // After Kush: Alodia forms Nubia before the third save. The Mamluks built
 // Cairo up before Nubia took it in the fourth save; Soba grew under both of
-// Nubia's tags; Gezira was lost in the third save and taken back in the
+// Nubia's tags; Gezira was lost in the third save and regained in the
 // fourth. Each province's owner, whether Nubia held it, and its development,
 // in each of the five saves.
 type State = [owner: string, held: boolean, development: number];
@@ -75,29 +75,36 @@ it("counts change only while held, from where the hold in view began", () => {
       base: 33,
       change: 0,
       since: 3,
-      taken: { from: "MAM", by: "NBI" },
+      acquired: { from: "MAM", by: "NBI" },
     },
     // Alodia becoming Nubia takes nothing.
-    { id: 1239, development: 41, base: 7, change: 34, since: 0, taken: null },
-    { id: 1240, development: 6, base: 6, change: 0, since: 3, taken: { from: "FNJ", by: "NBI" } },
+    { id: 1239, development: 41, base: 7, change: 34, since: 0, acquired: null },
+    {
+      id: 1240,
+      development: 6,
+      base: 6,
+      change: 0,
+      since: 3,
+      acquired: { from: "FNJ", by: "NBI" },
+    },
   ]);
   // Cairo is not Nubia's before the fourth save.
   expect(provinceRows(provinces, at, 2, 0).map((x) => x.id)).toEqual([1239]);
 });
 
-it("splits the total into the start, what was taken and the change", () => {
+it("splits the total into the start, what was acquired and the change", () => {
   expect(provinceTotals(provinceRows(provinces, at, 4, 0))).toEqual({
     count: 3,
     atStart: 7,
-    taken: 39,
+    acquired: 39,
     development: 80,
     change: 34,
   });
-  // Zoomed to the fourth save, every hold starts in view: nothing was taken since.
+  // Zoomed to the fourth save, every hold starts in view: nothing was acquired since.
   expect(provinceTotals(provinceRows(provinces, at, 4, 3))).toEqual({
     count: 3,
     atStart: 69,
-    taken: 0,
+    acquired: 0,
     development: 80,
     change: 11,
   });
@@ -110,13 +117,13 @@ it("splits the total into the start, what was taken and the change", () => {
   expect(provinceTotals(provinceRows(provinces, at, 4, from))).toEqual({
     count: 3,
     atStart: 30,
-    taken: 39,
+    acquired: 39,
     development: 80,
     change: 11,
   });
 });
 
-it("aligns the reply to the listed saves, and sees no taking in a save left out", () => {
+it("aligns the reply to the listed saves, and sees no change of owner in a save left out", () => {
   // The list leaves out s2, where Funj held Gezira.
   const saves = ["s0", "s1", "s3", "s4"].map(
     (id) => ({ save: { key: id }, snapshot: { id } }) as AnalysisSave,
@@ -126,7 +133,7 @@ it("aligns the reply to the listed saves, and sees no taking in a save left out"
   expect(data.rows[0].cells.map(valueOf)).toEqual([11, 11, 69, 80]);
   const held = data.provinces.get(data.rows[0].key)!;
   const gezira = provinceRows(held, data.at, 2, 0).find((x) => x.id === 1240);
-  expect(gezira).toMatchObject({ base: 4, change: 2, taken: null });
+  expect(gezira).toMatchObject({ base: 4, change: 2, acquired: null });
 });
 
 const place = (id: number, name: string, area: string, size: number, region: string) =>
