@@ -231,11 +231,13 @@ it("lets a persist sent before a claim of another campaign finish before the wor
   // The campaign's last change, written as the next campaign opens in the same effects.
   const persisted = worker.persist("campaign", { points: [], removed: [] });
   worker.claim("next");
-  await vi.waitFor(() => expect(mocks.api.persist).toHaveBeenCalledOnce());
+  await vi.waitFor(() => expect(mocks.api.persist).toHaveBeenCalledOnce(), { interval: 1 });
   expect(mocks.workers[0].terminate).not.toHaveBeenCalled();
   written({ kept: ["a"], full: false });
   expect(await persisted).toEqual({ kept: ["a"], full: false });
-  await vi.waitFor(() => expect(mocks.workers[0].terminate).toHaveBeenCalledOnce());
+  await vi.waitFor(() => expect(mocks.workers[0].terminate).toHaveBeenCalledOnce(), {
+    interval: 1,
+  });
 });
 
 it("releases the session of another game on a claim", async () => {
