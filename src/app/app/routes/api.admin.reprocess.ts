@@ -7,6 +7,7 @@ import { withCore } from "@/server-lib/middleware";
 import { REPROCESS_MAX_ENTRIES } from "@/server-lib/models";
 import type { ReprocessResponse } from "@/server-lib/models";
 import { sql } from "drizzle-orm";
+import type { GetColumnData } from "drizzle-orm";
 import { DrizzleQueryError } from "drizzle-orm/errors";
 import postgres from "postgres";
 import { z } from "zod";
@@ -41,9 +42,7 @@ const columns = [
  * nullable column, as `JSON.stringify` leaves out the undefined values.
  */
 type SavePatch = {
-  [C in (typeof columns)[number] as C["_"]["name"]]:
-    | (C["_"]["notNull"] extends true ? C["_"]["data"] : C["_"]["data"] | null)
-    | undefined;
+  [C in (typeof columns)[number] as C["_"]["name"]]: GetColumnData<C> | undefined;
 };
 
 const smallint = z.int().min(0).max(32767);
@@ -159,11 +158,10 @@ export const action = withCore(
         throw ex;
       });
     // Not `parse`: a ZodError would be reported as a bad request.
-    const parsedResult = ReprocessResult.safeParse(row);
-    if (!parsedResult.success) {
-      throw new Error("unexpected reprocess result", { cause: parsedResult.error });
+    const { data: result, error } = ReprocessResult.safeParse(row);
+    if (error) {
+      throw new Error("unexpected reprocess result", { cause: error });
     }
-    const result = parsedResult.data;
 
     const response: ReprocessResponse = {
       updated: result.updated,
