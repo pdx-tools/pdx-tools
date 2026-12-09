@@ -9,7 +9,7 @@ import {
 } from "@tanstack/react-query";
 import type { Achievement, Difficulty } from "@/wasm/wasm_app";
 import { getEu4Worker } from "@/features/eu4/worker/getEu4Worker";
-import type { SavePostResponse, UploadMetadaInput } from "@/server-lib/models";
+import type { ReprocessResponse, SavePostResponse, UploadMetadaInput } from "@/server-lib/models";
 import { createCompressionWorker } from "@/features/compress";
 import type { PdxSession } from "@/server-lib/auth/session";
 import type { FeedResponse } from "@/routes/api.feed";
@@ -246,7 +246,8 @@ export const pdxApi = {
     useReprocess: () => {
       const queryClient = useQueryClient();
       return useMutation({
-        mutationFn: (body: unknown) => sendJson("/api/admin/reprocess", { body }),
+        mutationFn: (body: unknown) =>
+          sendJsonAs<ReprocessResponse>("/api/admin/reprocess", { body }),
         onSuccess: invalidateSaves(queryClient),
       });
     },

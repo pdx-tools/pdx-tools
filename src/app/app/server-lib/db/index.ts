@@ -1,6 +1,5 @@
 import { eu4AchievementBests, eu4Saves, eu5Saves, users } from "./schema";
-import type { GameDifficulty, Save } from "./schema";
-import type { ParsedFile } from "../functions";
+import type { GameDifficulty } from "./schema";
 import { sql, eq, asc, desc } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
@@ -109,31 +108,6 @@ export const apiKeyAtRest = async (key: string) => {
   const data = new TextEncoder().encode(key);
   const digest = await crypto.subtle.digest({ name: "SHA-256" }, data);
   return Buffer.from(digest).toString("base64url");
-};
-
-export const fromParsedSave = (save: Partial<ParsedFile>): Partial<Save> => {
-  const result: Partial<Save> = {
-    date: save.date,
-    days: save.days,
-    playerTag: save.player_tag,
-    playerTagName: save.player_tag_name,
-    playerStartTag: save.player_start_tag,
-    playerStartTagName: save.player_start_tag_name,
-    players: save.player_names,
-    playthroughId: save.playthrough_id,
-    // An update has only the fields that changed, so leave out a missing list
-    // instead of clearing it.
-    achieveIds: save.achievements ?? undefined,
-    gameDifficulty: save.game_difficulty && toDbDifficulty(save.game_difficulty),
-    saveVersionFirst: save.patch?.first,
-    saveVersionSecond: save.patch?.second,
-    saveVersionThird: save.patch?.third,
-    saveVersionFourth: save.patch?.fourth,
-    scoreDays: save.score_days,
-    hash: save.hash,
-  };
-
-  return Object.fromEntries(Object.entries(result).filter(([, v]) => v !== undefined));
 };
 
 export const table = {

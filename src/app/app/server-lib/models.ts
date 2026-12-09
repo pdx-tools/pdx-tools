@@ -118,3 +118,17 @@ export type Eu5HeaderMetadata = z.infer<typeof eu5HeaderMetadata>;
 export interface SavePostResponse {
   save_id: string;
 }
+
+/**
+ * The most entries in one request to the admin reprocess endpoint, so that
+ * one request carries a whole reprocess: more than twice the EU4 saves of
+ * 2026. The Worker's 128 MB of memory sets the limit. A full file of this
+ * many takes about 60 MB while the endpoint parses and validates it.
+ */
+export const REPROCESS_MAX_ENTRIES = 20_000;
+
+export interface ReprocessResponse {
+  updated: number;
+  unchanged: number;
+  notFound: string[];
+}

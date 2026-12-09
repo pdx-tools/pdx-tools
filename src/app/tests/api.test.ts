@@ -6,7 +6,8 @@ import { eu4AchievementBests, eu4Saves, eu5Saves, users } from "@/server-lib/db/
 import type { NewEu5Save, NewSave, UserSaves } from "@/server-lib/db";
 import { beforeEach, expect, test } from "vitest";
 import { asc, eq, inArray, sql } from "drizzle-orm";
-import type { SavePostResponse } from "@/server-lib/models";
+import { REPROCESS_MAX_ENTRIES } from "@/server-lib/models";
+import type { ReprocessResponse, SavePostResponse } from "@/server-lib/models";
 import { pdxFns } from "@/server-lib/functions";
 import type { AchievementApiResponse } from "@/routes/api.achievements.$achievementId";
 import type { FeedResponse } from "@/routes/api.feed";
@@ -757,36 +758,134 @@ test("achievement bests rebuild after a bulk update", async () => {
 
 test("reprocess changes only the fields of the update", async () => {
   await insertBoardSaves([
-    boardSave("kept", "p1", 100, 0),
-    boardSave("replaced", "p2", 200, 1),
-    boardSave("cleared", "p3", 300, 2),
+    boardSave("p1-best", "p1", 100, 0),
+    {
+      ...boardSave("p1-moved", "p1", 200, 1),
+      playerTagName: "France",
+      playerStartTag: "FRA",
+      playerStartTagName: "France",
+    },
+    { ...boardSave("full", "p2", 300, 2), playerStartTag: "FRA" },
+    boardSave("cleared", "p3", 400, 3),
+    boardSave("same", "p4", 500, 4),
   ]);
+  const client = await HttpClient.create();
+  expect(await boardIds(client)).toEqual(["p1-best", "full", "cleared", "same"]);
+  const xmin = () =>
+    withDb((db) =>
+      db
+        .select({ xmin: sql<string>`xmin::text` })
+        .from(eu4Saves)
+        .where(eq(eu4Saves.id, "same")),
+    );
+  const sameBefore = await xmin();
 
   // `pdx-admin reprocess --reference` leaves out the fields that did not
-  // change.
-  const client = await HttpClient.create();
-  await client.post("/api/admin/reprocess", [
-    { saveId: "kept", save: { playthrough_id: "p1-new" } },
-    { saveId: "replaced", save: { achievements: [BOARD, 19] } },
+  // change. Without it, every field is there, and `null` clears a field.
+  const counts = await client.post<ReprocessResponse>("/api/admin/reprocess", [
+    { saveId: "p1-moved", save: { playthrough_id: "p5" } },
+    {
+      saveId: "full",
+      save: {
+        hash: "full-new",
+        date: "1600-02-03",
+        days: 310,
+        score_days: 320,
+        player_tag: "TUR",
+        player_tag_name: "Ottomans",
+        player_start_tag: null,
+        player_start_tag_name: "Anatolia",
+        player_names: ["b", "c, d"],
+        playthrough_id: "p2-new",
+        achievements: [BOARD, 19],
+        game_difficulty: "VeryHard",
+        patch: { first: 2, second: 38, third: 4, fourth: 5 },
+      },
+    },
     { saveId: "cleared", save: { achievements: [] } },
+    { saveId: "same", save: { playthrough_id: "p4", achievements: [BOARD], days: 500 } },
+    { saveId: "unknown", save: { playthrough_id: "p6" } },
   ]);
+  expect(counts).toEqual({ updated: 3, unchanged: 1, notFound: ["unknown"] });
 
   const rows = await withDb((db) =>
     db
-      .select({
-        id: eu4Saves.id,
-        playthroughId: eu4Saves.playthroughId,
-        achieveIds: eu4Saves.achieveIds,
-      })
+      .select()
+      .from(eu4Saves)
+      .where(inArray(eu4Saves.id, ["cleared", "full", "p1-moved"]))
+      .orderBy(asc(eu4Saves.id)),
+  );
+  expect(rows).toMatchObject([
+    { id: "cleared", playthroughId: "p3", achieveIds: [] },
+    {
+      id: "full",
+      hash: "full-new",
+      date: "1600-02-03",
+      days: 310,
+      scoreDays: 320,
+      playerTag: "TUR",
+      playerTagName: "Ottomans",
+      playerStartTag: null,
+      playerStartTagName: "Anatolia",
+      players: ["b", "c, d"],
+      playthroughId: "p2-new",
+      achieveIds: [BOARD, 19],
+      gameDifficulty: "very_hard",
+      saveVersionFirst: 2,
+      saveVersionSecond: 38,
+      saveVersionThird: 4,
+      saveVersionFourth: 5,
+    },
+    {
+      id: "p1-moved",
+      playthroughId: "p5",
+      achieveIds: [BOARD],
+      playerTagName: "France",
+      playerStartTag: "FRA",
+      playerStartTagName: "France",
+    },
+  ]);
+  // A save that leaves its playthrough takes its own place on the board.
+  expect(await boardIds(client)).toEqual(["p1-best", "p1-moved", "full", "same"]);
+  // A row that the update would not change is not written.
+  expect(await xmin()).toEqual(sameBefore);
+});
+
+test("reprocess rejects a bad request and changes nothing", async () => {
+  await insertBoardSaves([boardSave("a", "p1", 100, 0), boardSave("b", "p2", 200, 1)]);
+  const client = await HttpClient.create();
+  const change = { saveId: "a", save: { playthrough_id: "changed" } };
+  const reprocess = (body: unknown) =>
+    fetch(pdxUrl("/api/admin/reprocess"), {
+      method: "POST",
+      body: JSON.stringify(body),
+      headers: { "Content-Type": "application/json", Cookie: client.cookieHeader },
+    });
+
+  const rejected = [
+    [change, { saveId: "b", save: { score_date: "1500.1.1" } }],
+    [change, { saveId: "b", save: { days: "200" } }],
+    [change, { saveId: "a", save: { days: 1 } }],
+    Array.from({ length: REPROCESS_MAX_ENTRIES + 1 }, (_, i) => ({ saveId: `s${i}`, save: {} })),
+  ];
+  for (const body of rejected) {
+    expect((await reprocess(body)).status).toBe(400);
+  }
+
+  // A database error in one entry undoes the others.
+  const conflict = await reprocess([change, { saveId: "b", save: { hash: "a" } }]);
+  expect(conflict.status).toBe(400);
+
+  const rows = await withDb((db) =>
+    db
+      .select({ id: eu4Saves.id, playthroughId: eu4Saves.playthroughId })
       .from(eu4Saves)
       .orderBy(asc(eu4Saves.id)),
   );
   expect(rows).toEqual([
-    { id: "cleared", playthroughId: "p3", achieveIds: [] },
-    { id: "kept", playthroughId: "p1-new", achieveIds: [BOARD] },
-    { id: "replaced", playthroughId: "p2", achieveIds: [BOARD, 19] },
+    { id: "a", playthroughId: "p1" },
+    { id: "b", playthroughId: "p2" },
   ]);
-  expect(await boardIds(client)).toEqual(["kept", "replaced"]);
 });
 
 test("latest podium needs three places", async () => {

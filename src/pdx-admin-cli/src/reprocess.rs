@@ -6,7 +6,7 @@ use eu4save::models::GameDifficulty;
 use rayon::iter::{ParallelBridge, ParallelIterator};
 use serde::{Deserialize, Deserializer, Serialize, de};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fmt,
     io::{self, Cursor, Read},
     path::PathBuf,
@@ -49,6 +49,10 @@ impl ReprocessArgs {
                     .filter(|e| e.file_type().is_file())
                     .filter(|e| e.path().extension().is_none());
 
+                // A save in two of the given directories is ambiguous: with
+                // --reference, a copy without changes is left out and the
+                // other copy is sent as the only one.
+                let mut ids = HashSet::new();
                 for file in files {
                     let path = file.path();
 
@@ -60,6 +64,14 @@ impl ReprocessArgs {
                         }
                         continue;
                     };
+
+                    if !ids.insert(save_id.clone()) {
+                        let err = Err(anyhow::anyhow!(
+                            "save {save_id} is in the input more than once"
+                        ));
+                        let _ = tx.send(err);
+                        return;
+                    }
 
                     let file = std::fs::File::open(path)
                         .with_context(|| format!("unable to open: {}", path.display()));
@@ -123,7 +135,7 @@ impl ReprocessArgs {
                         match existing_records.get(&save_id) {
                             Some(existing) => {
                                 let diff = diff_saves(existing, save)?;
-                                if diff.has_change() {
+                                if diff != UpdateSave::default() {
                                     Ok(Some(ReprocessEntry {
                                         save_id,
                                         save: diff,
@@ -181,13 +193,9 @@ struct UpdateSave {
     #[serde(skip_serializing_if = "Option::is_none")]
     days: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    score_date: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     score_days: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     achievements: Option<Vec<i32>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    patch_shorthand: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     hash: Option<String>,
 }
@@ -205,32 +213,10 @@ impl From<ParsedFile> for UpdateSave {
             player_start_tag_name: Some(x.player_start_tag_name),
             date: Some(x.date),
             days: Some(x.days),
-            score_date: Some(x.score_date),
             score_days: Some(x.score_days),
             achievements: Some(x.achievements.unwrap_or_default()),
-            patch_shorthand: Some(x.patch_shorthand),
             hash: Some(x.hash),
         }
-    }
-}
-
-impl UpdateSave {
-    fn has_change(&self) -> bool {
-        self.patch.is_some()
-            || self.playthrough_id.is_some()
-            || self.game_difficulty.is_some()
-            || self.player_names.is_some()
-            || self.player_tag.is_some()
-            || self.player_tag_name.is_some()
-            || self.player_start_tag.is_some()
-            || self.player_start_tag_name.is_some()
-            || self.date.is_some()
-            || self.days.is_some()
-            || self.score_date.is_some()
-            || self.score_days.is_some()
-            || self.achievements.is_some()
-            || self.patch_shorthand.is_some()
-            || self.hash.is_some()
     }
 }
 
@@ -298,7 +284,6 @@ where
 fn diff_saves(db: &FlatSave, a: ParsedFile) -> anyhow::Result<UpdateSave> {
     let a_achievements = a.achievements.clone().unwrap_or_default();
 
-    let patch_shorthand = format!("{}.{}", db.save_version_first, db.save_version_second);
     let achievements = postgres_split(&db.achieve_ids)
         .unwrap_or_default()
         .into_iter()
@@ -306,7 +291,6 @@ fn diff_saves(db: &FlatSave, a: ParsedFile) -> anyhow::Result<UpdateSave> {
         .collect::<Result<Vec<_>, _>>()
         .with_context(|| format!("unable to parse achievements: {}", db.achieve_ids))?;
     let score_days = db.score_days.unwrap_or(0);
-    let score_date = applib::eu4_days_to_date(score_days);
     let player_names = postgres_split(&db.players).context("expected at least one player")?;
     let patch = SavePatch {
         first: db.save_version_first,
@@ -316,7 +300,7 @@ fn diff_saves(db: &FlatSave, a: ParsedFile) -> anyhow::Result<UpdateSave> {
     };
 
     Ok(UpdateSave {
-        patch: a.patch.ne(&patch).then_some(patch),
+        patch: a.patch.ne(&patch).then_some(a.patch),
         playthrough_id: a
             .playthrough_id
             .ne(&db.playthrough_id)
@@ -340,13 +324,8 @@ fn diff_saves(db: &FlatSave, a: ParsedFile) -> anyhow::Result<UpdateSave> {
         .then_some(a.player_start_tag_name),
         date: a.date.ne(&db.date).then_some(a.date),
         days: a.days.ne(&db.days).then_some(a.days),
-        score_date: a.score_date.ne(&score_date).then_some(a.score_date),
         score_days: a.score_days.ne(&score_days).then_some(a.score_days),
         achievements: a_achievements.ne(&achievements).then_some(a_achievements),
-        patch_shorthand: a
-            .patch_shorthand
-            .ne(&patch_shorthand)
-            .then_some(a.patch_shorthand),
         hash: a.hash.ne(&db.hash).then_some(a.hash),
     })
 }
@@ -393,6 +372,61 @@ fn extract_existing_records<T: Read>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_diff_saves_sends_the_parsed_values() {
+        let db = FlatSave {
+            id: String::from("a"),
+            hash: String::from("h"),
+            date: String::from("1500-01-01"),
+            days: 20000,
+            score_days: Some(20000),
+            player_tag: String::from("FRA"),
+            player_tag_name: String::from("France"),
+            achieve_ids: String::from("{18}"),
+            players: String::from("{a}"),
+            player_start_tag: None,
+            player_start_tag_name: None,
+            game_difficulty: GameDifficulty::Normal,
+            playthrough_id: String::from("old"),
+            save_version_first: 1,
+            save_version_second: 37,
+            save_version_third: 0,
+            save_version_fourth: 0,
+        };
+        let patch = SavePatch {
+            first: 1,
+            second: 37,
+            third: 5,
+            fourth: 0,
+        };
+        let parsed = ParsedFile {
+            patch,
+            encoding: eu4save::Encoding::Text,
+            playthrough_id: String::from("new"),
+            game_difficulty: GameDifficulty::Normal,
+            is_ironman: true,
+            is_multiplayer: false,
+            player_names: vec![String::from("a")],
+            player_tag: String::from("FRA"),
+            player_tag_name: String::from("France"),
+            player_start_tag: None,
+            player_start_tag_name: None,
+            date: String::from("1500-01-01"),
+            days: 20000,
+            score_date: String::from("1500-01-01"),
+            score_days: 20000,
+            achievements: Some(vec![18]),
+            patch_shorthand: String::from("1.37"),
+            hash: String::from("h"),
+        };
+        let expected = UpdateSave {
+            patch: Some(patch),
+            playthrough_id: Some(String::from("new")),
+            ..Default::default()
+        };
+        assert_eq!(diff_saves(&db, parsed).unwrap(), expected);
+    }
 
     #[test]
     fn test_same_optional_text() {
