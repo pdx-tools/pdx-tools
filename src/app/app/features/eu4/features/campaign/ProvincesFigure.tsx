@@ -68,7 +68,7 @@ export function useProvincesFigure(
     [result, snapshotIds, saves],
   );
   // The last answer stays, whole, while a new filter or country is asked.
-  const { columns, rows, provinces, at } = useHeld(now, !!result, "provinces");
+  const { columns, rows, provinces, at } = useHeld(now, !!result);
 
   const multiplayer = useEu4Meta().multiplayer;
   // A former owner shows once its lineage answers, and never another country in its place.
@@ -140,6 +140,7 @@ export function useProvincesFigure(
           followed={followed?.key ?? null}
           focus={focus}
           names={names}
+          format={(value) => `${formatInt(value)} dev`}
         />
       ),
     table: ({ selected, from }: { selected: number; from: number }) => (
@@ -197,12 +198,11 @@ function useProvincePlaces(provinces: readonly HeldProvince[] | null) {
 }
 
 /**
- * The country that Provinces follows, from the filter's countries, each with
- * its development at the selected save or the year of its last save, then
- * the former owners of its provinces. It is the followed country of every
- * figure.
+ * The followed country of every figure, whose wars the lane shows: the
+ * chart's countries, each with its figure at the selected save or the year
+ * of its last save, then on Provinces the former owners of its provinces.
  */
-function CountryMenu({
+export function CountryMenu({
   campaignId,
   columns,
   selected,
@@ -211,22 +211,24 @@ function CountryMenu({
   followed,
   focus,
   names,
+  format,
 }: {
   campaignId: string;
   columns: readonly AnalysisSave[];
   selected: number;
   rows: readonly CampaignRow[];
   /** The tags that the followed country took provinces from, outside the rows. */
-  former: readonly string[];
+  former?: readonly string[];
   followed: string | null;
   focus: Focus;
   names: ReadonlyMap<string, CountryInfo>;
+  format: (value: number) => string;
 }) {
   const valueAt = (row: CampaignRow) => valueOf(row.cells[selected]);
   const ordered = [...rows].sort((a, b) => (valueAt(b) ?? -1) - (valueAt(a) ?? -1));
   const hint = (row: CampaignRow) => {
     const value = valueAt(row);
-    if (value !== null) return `${formatInt(value)} dev`;
+    if (value !== null) return format(value);
     const last = row.cells.findLastIndex((x) => x);
     return last >= 0 && last < selected ? `until ${columns[last].date.year}` : "";
   };
@@ -254,7 +256,7 @@ function CountryMenu({
     >
       <Select.Trigger asChild className="h-8 min-w-32 self-start">
         <Button aria-label="Country" className="gap-2 text-sm">
-          <Select.Value placeholder="Pick a country" />
+          <Select.Value placeholder="Follow a country" />
           <Select.Icon asChild>
             <PlayIcon className="h-3 w-3 rotate-90 self-center opacity-50" />
           </Select.Icon>
@@ -269,7 +271,7 @@ function CountryMenu({
             )}
           </Select.Item>
         ))}
-        {former.length > 0 && (
+        {former && former.length > 0 && (
           <Select.Group>
             <Select.Separator />
             <Select.Label>Taken from</Select.Label>

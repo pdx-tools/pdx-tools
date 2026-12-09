@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type * as echarts from "echarts/core";
 import { Alert } from "@/components/Alert";
 import { EChart, escapeEChartsHtml } from "@/components/viz/EChart";
@@ -46,8 +46,7 @@ import type { CountryInfo } from "./model";
 
 import type { Eu4Campaign } from "./useEu4Campaign";
 import { useWatchStart } from "./useWatchStart";
-import { useOpenSlot } from "./useOpenSlot";
-import { selectSave, useCampaignView, useFocus } from "./view";
+import { FigureDrawn, selectSave, useCampaignView, useFocus } from "./view";
 
 /** One country's spend by use at each read save. */
 type UseLine = {
@@ -106,7 +105,7 @@ export function ManaUseView({
     () => ({ result: answers?.uses ?? null, snapshotIds, types: view.types }),
     [answers, snapshotIds, view.types],
   );
-  const { result, snapshotIds: ids, types } = useHeld(answer, !!answers, "mana-use");
+  const { result, snapshotIds: ids, types } = useHeld(answer, !!answers);
   const shown = { ...view, types };
   const { columns, lines, missing, unclear, spentNothing } = useMemo(() => {
     const { columns, at } = alignColumns(ids, campaign.saves);
@@ -171,7 +170,6 @@ export function ManaUseView({
     [columns, playthroughId],
   );
   const selectedSave = columns[selected];
-  const { openSlot, changed } = useOpenSlot(campaign, selectedSave);
 
   const viewRow = (
     <ManaViewRow
@@ -227,7 +225,6 @@ export function ManaUseView({
   );
   // The use colors for the sheet's theme.
   const colors = manaUseColors(isDarkMode());
-  const dateText = (column: number) => formatLongDate(columns[column].date);
   // The since column names its baseline.
   const sinceText = baseline ? sinceHead(columns, baseline, watchStart) : null;
   const parts = now ? shares(now) : [];
@@ -236,7 +233,6 @@ export function ManaUseView({
     <div className="flex flex-col gap-3">
       {viewRow}
       <Alert.Error msg={error} />
-      {changed}
       <div
         role="group"
         tabIndex={0}
@@ -256,11 +252,7 @@ export function ManaUseView({
         <HistoryHeader
           date={selectedSave.date}
           title={`${selectedSave.save.name} · ${sourceText(selectedSave.save)}`}
-          earlier={selected > 0 ? dateText(selected - 1) : null}
-          later={selected < columns.length - 1 ? dateText(selected + 1) : null}
-          onStep={(by) => select(selected + by)}
           sentence={sentence}
-          openSlot={openSlot}
         />
         <div className="flex flex-wrap gap-4">
           <UseChart
@@ -378,6 +370,12 @@ function UseChart({
         trigger: "axis",
         // Kept inside the plot, and narrow enough to wrap on the narrow sheet.
         confine: true,
+        // In the sheet's theme, as the war lane's card is: slate-800, slate-700 and slate-200.
+        ...(dark && {
+          backgroundColor: "#1e293b",
+          borderColor: "#334155",
+          textStyle: { color: "#e2e8f0" },
+        }),
         extraCssText: "max-width: 240px; white-space: normal;",
         position: (point, _params, _dom, _rect, size) => {
           const [w, h] = size.contentSize;
@@ -448,21 +446,26 @@ function UseChart({
   useLayoutEffect(() => {
     latest.current = { days, line, onSelect };
   });
-  const onInit = useCallback((chart: echarts.ECharts) => {
-    const zr = chart.getZr();
-    const click = (event: { offsetX: number; offsetY: number }) => {
-      const { days, line, onSelect } = latest.current;
-      const [day] = chart.convertFromPixel({ xAxisIndex: 0 }, [event.offsetX, event.offsetY]);
-      let best = -1;
-      days.forEach((x, i) => {
-        if (line.values[i] && (best < 0 || Math.abs(x - day) < Math.abs(days[best] - day)))
-          best = i;
-      });
-      if (best >= 0) onSelect(best);
-    };
-    zr.on("click", click);
-    return () => zr.off("click", click);
-  }, []);
+  const drawn = useContext(FigureDrawn);
+  const onInit = useCallback(
+    (chart: echarts.ECharts) => {
+      const zr = chart.getZr();
+      const click = (event: { offsetX: number; offsetY: number }) => {
+        const { days, line, onSelect } = latest.current;
+        const [day] = chart.convertFromPixel({ xAxisIndex: 0 }, [event.offsetX, event.offsetY]);
+        let best = -1;
+        days.forEach((x, i) => {
+          if (line.values[i] && (best < 0 || Math.abs(x - day) < Math.abs(days[best] - day)))
+            best = i;
+        });
+        if (best >= 0) onSelect(best);
+      };
+      zr.on("click", click);
+      drawn?.();
+      return () => zr.off("click", click);
+    },
+    [drawn],
+  );
   return (
     <div role="img" aria-label={label} className="min-w-80 grow basis-80">
       <EChart option={option} onInit={onInit} style={{ height: 400, width: "100%" }} />

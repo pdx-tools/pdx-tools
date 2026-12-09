@@ -1,3 +1,4 @@
+import { createContext } from "react";
 import { create } from "zustand";
 import type { ChartCountries } from "@/wasm/wasm_eu4";
 import { NO_FOCUS } from "./history";
@@ -22,13 +23,15 @@ export const useCampaignView = create<{
   focus: { campaignId: string; focus: Focus } | null;
   /**
    * The days in view, or null for the whole campaign, a scale fitted to them,
-   * and the war whose window they are.
+   * and the war whose window they are. A view that reached the latest save
+   * keeps that save's day in `latest`, so it moves along with newer saves.
    */
   zoom: {
     campaignId: string;
     view: [number, number] | null;
     fitted: boolean;
     war?: string;
+    latest?: number;
   } | null;
 }>()(() => ({
   pinned: null,
@@ -63,6 +66,13 @@ export function setZoom(
   view: [number, number] | null,
   fitted: boolean,
   war?: string,
+  latest?: number,
 ) {
-  useCampaignView.setState({ zoom: { campaignId, view, fitted, war } });
+  useCampaignView.setState({ zoom: { campaignId, view, fitted, war, latest } });
 }
+
+/**
+ * Called by a figure drawn out of sight once its chart has drawn, so that it
+ * takes the place of the figure on screen; null for the figure on screen.
+ */
+export const FigureDrawn = createContext<(() => void) | null>(null);

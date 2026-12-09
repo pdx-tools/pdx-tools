@@ -20,8 +20,8 @@ const definitions: Record<FigureId, string> = {
   army: "the men in the country's land regiments, mercenaries too, in thousands; not regiments or the force limit.",
   navy: "every ship in the country's navies, transports too, as the Health grid counts them.",
   "max-manpower": "the country's maximum manpower in thousands, not its current pool.",
-  "men-lost":
-    "the men the country has lost in land battles and to attrition since 1444, in thousands, as Casualties counts them; rebels and peacetime too. It never goes down, so the hover says what came since the previous save.",
+  casualties:
+    "the men the country has lost in land battles and to attrition since 1444, in thousands; rebels and peacetime too.",
   "mana-use":
     "the chosen country's mana spent since 1444, stacked by what it bought. The table gives each use its own figures.",
   "mana-country":
@@ -95,12 +95,14 @@ export function CampaignHelp({
         Pick a figure with the menu; type its first letter to jump to it. A figure with options
         shows them beside the menu, and each keeps the option you last chose.
       </p>
+      <p>
+        Click the chart to select a save. Or tab to the chart: the left and right arrows step
+        through the saves, and Home and End go to the first and the last. The map&apos;s timeline
+        opens a save; a dashed line marks the open one on the chart.
+      </p>
       {/* By use is a stack for one country, with no lines, zoom or follow. */}
       {figure === "mana-use" ? (
-        <p>
-          Choose the country with the Country menu. Click the chart or use the arrows to select a
-          save.
-        </p>
+        <p>Choose the country with the Country menu.</p>
       ) : (
         <p>
           A dashed join spans more than five years between saves, or a gap well over the
@@ -124,17 +126,17 @@ export function CampaignHelp({
             not say who played it at a given date.
           </p>
           <p>
-            Click a country&apos;s line or row to follow it; with one followed, click another
-            country to compare it, up to three. Escape lets go of the compared countries, then the
-            followed one.
+            Pick the country to follow in the menu above the chart, or click its line or row; with
+            one followed, click another country to compare it, up to three. Escape lets go of the
+            compared countries, then the followed one.
           </p>
         </>
       )}
       {!figure.startsWith("world-") && figure !== "mana-use" && (
         <p>
           The bars under the time axis are the followed country&apos;s wars, from the open save.
-          Point at or tab to one for its dates and men lost; click it, or its name above the chart,
-          to show its saves. Provinces then lists what was taken between them, from any country.
+          Point at or tab to one for its dates and casualties; click it to show its saves. Provinces
+          then lists what was taken between them, from any country.
         </p>
       )}
       {figure !== "mana-use" && (

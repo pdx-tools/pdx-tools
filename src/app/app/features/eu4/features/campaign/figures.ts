@@ -9,7 +9,7 @@ export type FigureId =
   | "army"
   | "navy"
   | "max-manpower"
-  | "men-lost"
+  | "casualties"
   | "world-development"
   | "world-autonomy-development"
   | "mana-use"
@@ -23,7 +23,7 @@ export type FamilyId =
   | "provinces"
   | "core-income"
   | "military"
-  | "men-lost"
+  | "casualties"
   | "mana"
   | "world";
 
@@ -40,8 +40,6 @@ export type ManaOption = Extract<FigureKind, { kind: "mana" }>["view"];
 export type CampaignFigure = FigureKind & {
   /** The figure's segment within its family. */
   option: string;
-  /** A running total, so a hover adds what came since the previous save. */
-  total?: boolean;
   title: string;
   unit: string;
   /** The value as the viewer shows it. */
@@ -130,12 +128,11 @@ export const campaignFigures: Record<FigureId, CampaignFigure> = {
     metric: "maxManpower",
     ...men,
   },
-  "men-lost": {
-    option: "Men lost",
-    title: "Men lost",
+  casualties: {
+    option: "Casualties",
+    title: "Casualties",
     kind: "country",
     metric: "menLost",
-    total: true,
     ...men,
   },
   "mana-use": { option: "By use", title: "Mana by use", view: "use", ...mana },
@@ -181,7 +178,7 @@ export const families: readonly Family[] = [
   { id: "provinces", title: "Provinces", figures: ["provinces"] },
   { id: "core-income", title: "Core income", figures: ["core-income"] },
   { id: "military", title: "Military", figures: ["army", "navy", "max-manpower"] },
-  { id: "men-lost", title: "Men lost", figures: ["men-lost"] },
+  { id: "casualties", title: "Casualties", figures: ["casualties"] },
   {
     id: "world",
     title: "World development",

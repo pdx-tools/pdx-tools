@@ -322,8 +322,6 @@ export type HoverProps = {
   format: (value: number) => string;
   fine: (value: number, digits: number) => string;
   dateOf: (day: number) => string;
-  /** A running total: the pointed or followed line adds what came since the previous save. */
-  total: boolean;
 };
 
 /**
@@ -374,16 +372,6 @@ export const Hover = memo(function Hover(p: HoverProps) {
     map.top - 4,
     map.top + map.height + 6,
   ).tops;
-  // A running total says what it grew by since the previous save, on the line pointed at,
-  // else the followed one.
-  const grown = (() => {
-    const key = p.pointed ?? p.subject;
-    const line = p.total && h > 0 ? p.lines.find((x) => x.key === key) : null;
-    const [now, before] = [line?.values[h], line?.values[h - 1]];
-    if (!line || now == null || before == null) return null;
-    const sign = now >= before ? "+" : "";
-    return { key: line.key, text: `${sign}${p.format(now - before)} since the previous save` };
-  })();
   const reach = hx + 9 + labelWidth;
   const left = reach > plotR || (hx < fx && reach > fx);
   const near = Math.abs(hx - fx) < 70;
@@ -464,9 +452,6 @@ export const Hover = memo(function Hover(p: HoverProps) {
                 <span>
                   {texts[i]}
                   {emphasized ? ` ${line.names[h] ?? ""}` : ""}
-                  {grown?.key === line.key && (
-                    <span className="font-normal">{` · ${grown.text}`}</span>
-                  )}
                 </span>
               </div>
             );

@@ -1,6 +1,7 @@
 import type { Lineage, LineageCell, LineageValues } from "@/wasm/wasm_eu4";
 import type { AnalysisSave } from "@/features/eu4/analysis/campaignSaves";
 import type { ChartedSave } from "@/features/campaign/types";
+import { figuresOnlyText } from "@/features/campaign/saveText";
 import { formatIsoDate } from "@/features/timeline/date";
 import { valueOf } from "./history";
 
@@ -27,10 +28,12 @@ export type CountryInfo = { name: string; color: string };
 
 /**
  * Where a save comes from. A local file is not called uploaded: an upload of
- * the same date can hold another save.
+ * the same date can hold another save. A save with figures only says why it
+ * does not open.
  */
 export function sourceText(save: ChartedSave): string {
-  if (save.source.kind === "figures") return "Figures only";
+  if (save.source.kind === "figures")
+    return `Figures only: ${figuresOnlyText(save.source.reason).toLowerCase()}`;
   if (save.source.kind === "local") return "Local file";
   return save.source.userName ? `Upload by ${save.source.userName}` : "Upload";
 }

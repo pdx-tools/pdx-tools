@@ -13,7 +13,7 @@ it("names the chosen option in the CSV's file name", () => {
     "-campaign-development-autonomy-adjusted.csv",
   );
   expect(csvSuffix("military", "navy")).toBe("-campaign-military-navy.csv");
-  expect(csvSuffix("men-lost", "men-lost")).toBe("-campaign-men-lost.csv");
+  expect(csvSuffix("casualties", "casualties")).toBe("-campaign-casualties.csv");
 });
 
 it("never writes a value just under zero as -0", () => {
