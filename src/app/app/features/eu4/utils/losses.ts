@@ -27,11 +27,12 @@ export function expandLosses(data: number[]) {
   const landTotalAttrition = infantryAttrition + cavalryAttrition + artilleryAttrition;
   const landTotal = landTotalBattle + landTotalAttrition;
 
-  const navyTotalBattle = heavyShipBattle + lightShipBattle + galleyShipBattle + lightShipBattle;
+  const navyTotalBattle =
+    heavyShipBattle + lightShipBattle + galleyShipBattle + transportShipBattle;
   const navyTotalCapture =
-    heavyShipCapture + lightShipCapture + galleyShipCapture + lightShipCapture;
+    heavyShipCapture + lightShipCapture + galleyShipCapture + transportShipCapture;
   const navyTotalAttrition =
-    heavyShipAttrition + lightShipAttrition + galleyShipAttrition + lightShipAttrition;
+    heavyShipAttrition + lightShipAttrition + galleyShipAttrition + transportShipAttrition;
   const navyTotal = navyTotalBattle + navyTotalCapture + navyTotalAttrition;
   const total = navyTotal + landTotal;
   const totalBattle = landTotalBattle + navyTotalBattle;
