@@ -427,7 +427,10 @@ impl<'g> ModifierResolver<'_, 'g> {
                         Some(tag) => self.world.state(id, tag).is_some().into(),
                         None => Truth::False,
                     },
-                    Op::HasPort => self.has_port(id, province),
+                    Op::HasPort => match self.ws.game.get_province(&id).and_then(|x| x.has_port) {
+                        Some(has_port) => has_port.into(),
+                        None => Truth::Unknown,
+                    },
                     Op::HasOwnerReligion => match owner {
                         Some((_, c)) => {
                             (c.religion.is_some() && c.religion == province.religion).into()
@@ -473,31 +476,6 @@ impl<'g> ModifierResolver<'_, 'g> {
                 None => Truth::Unknown,
             },
             None => Truth::False,
-        }
-    }
-
-    /// Whether a province has a port. The game data does not say, so only a
-    /// coastal terrain, an island, or a naval building settles it.
-    pub(crate) fn has_port(&self, id: ProvinceId, province: &Province) -> Truth {
-        const NAVAL: [&str; 6] = [
-            "dock",
-            "drydock",
-            "shipyard",
-            "grand_shipyard",
-            "coastal_defence",
-            "naval_battery",
-        ];
-        let coastal_terrain = self.ws.game.get_province(&id).is_some_and(|p| {
-            p.province_is_on_an_island
-                || matches!(
-                    p.terrain,
-                    schemas::eu4::Terrain::Coastline | schemas::eu4::Terrain::CoastalDesert
-                )
-        });
-        if coastal_terrain || NAVAL.iter().any(|b| province.buildings.contains_key(*b)) {
-            Truth::True
-        } else {
-            Truth::Unknown
         }
     }
 }

@@ -253,6 +253,12 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
         self.hegemonies(&mut sink, tag);
         self.empires(&mut sink, tag, country);
         self.country_monuments(&mut sink, tag);
+        // A level 3 port is also good for the navy
+        for (&id, province) in &self.ws.query.save().game.provinces {
+            if province.owner == Some(tag) {
+                self.center_of_trade(&mut sink, id, province, countrywide);
+            }
+        }
         self.trade_company_owner(&mut sink, tag);
         self.owner_of_triggered(&mut sink, tag);
 
@@ -1110,90 +1116,47 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
         }
     }
 
-    /// The center of trade of a province, and those of its state. The
-    /// coastal and the inland center of a level are alternatives: when
-    /// whether the province has a port is unknown, the first is kept as
-    /// uncertain.
+    /// The center of trade of a province, and those of its state
     fn centers_of_trade(&self, sink: &mut Sink<'_, 'w, 'g>, id: ProvinceId, owner: CountryTag) {
         let provinces = &self.ws.query.save().game.provinces;
         let in_state = self.world.state(id, owner).is_some();
-        let state_centers = self
+        let state = self
             .world
             .area(id)
             .filter(|_| in_state)
             .map(|area| area.provinces.as_slice())
-            .unwrap_or_default()
-            .iter()
-            .filter(|&&p| p != id)
-            .filter_map(|&p| Some((p, provinces.get(&p)?)))
-            .filter(|(_, p)| p.owner == Some(owner) && p.center_of_trade > 0);
-        let own = provinces
-            .get(&id)
-            .filter(|p| p.center_of_trade > 0)
-            .map(|p| (id, p));
-
-        for (center, province) in own.into_iter().chain(state_centers) {
-            let level = province.center_of_trade;
-            let scope = if center == id {
-                ModifierScope::Province
-            } else {
-                ModifierScope::State
+            .unwrap_or_default();
+        let others = state.iter().copied().filter(|&p| p != id);
+        for center in std::iter::once(id).chain(others) {
+            let Some(province) = provinces.get(&center) else {
+                continue;
             };
-            let wanted = |row: &ModifierRow| {
-                row.part() == level
-                    && (row.scope() == scope
-                        || (center == id && row.scope() == ModifierScope::State))
-            };
-
-            // A coastal and an inland source share each level, with a
-            // condition for one or the other
-            let scope = Scope::Province(center, province);
-            let mut sources: Vec<(&str, Truth)> = Vec::new();
-            for row in self.catalog().sources(Kind::CenterOfTrade) {
-                if row.part() != level || sources.iter().any(|(name, _)| *name == row.name()) {
-                    continue;
-                }
-                let truth = row.condition().map_or(Truth::True, |x| {
-                    self.evaluate(self.catalog().condition(x), scope)
+            if province.owner == Some(owner) {
+                self.center_of_trade(sink, center, province, |row| match row.scope() {
+                    ModifierScope::Province => center == id,
+                    ModifierScope::State => true,
+                    _ => false,
                 });
-                sources.push((row.name(), truth));
-            }
-            if let Some(&(name, _)) = sources.iter().find(|(_, x)| *x == Truth::True) {
-                for row in self.catalog().source(Kind::CenterOfTrade, name) {
-                    if wanted(&row) {
-                        sink.add_unconditionally(row, ONE, Certainty::Certain);
-                    }
-                }
-                continue;
-            }
-
-            // What the sources that are possible have in common is certain
-            sources.retain(|(_, x)| *x == Truth::Unknown);
-            let Some((&(name, _), others)) = sources.split_first() else {
-                continue;
-            };
-            let rows = |name| {
-                let rows = self.catalog().source(Kind::CenterOfTrade, name);
-                rows.filter(wanted)
-            };
-            for row in rows(name) {
-                for entry in row.entries() {
-                    let shared = others
-                        .iter()
-                        .all(|(name, _)| rows(*name).any(|x| x.entries().any(|y| y == entry)));
-                    sink.out.push(Contribution {
-                        row: row.id(),
-                        key: entry.key,
-                        value: entry.value,
-                        certainty: if shared {
-                            Certainty::Certain
-                        } else {
-                            Certainty::Uncertain
-                        },
-                    });
-                }
             }
         }
+    }
+
+    /// The rows of a center of trade that pass a filter. Each level has
+    /// coastal and inland ones, with conditions on its province.
+    fn center_of_trade(
+        &self,
+        sink: &mut Sink<'_, 'w, 'g>,
+        id: ProvinceId,
+        province: &'w Province,
+        filter: impl Fn(&ModifierRow) -> bool,
+    ) {
+        let scope = std::mem::replace(&mut sink.scope, Scope::Province(id, province));
+        for row in self.catalog().sources(Kind::CenterOfTrade) {
+            if row.part() == province.center_of_trade && filter(&row) {
+                sink.add(row, ONE);
+            }
+        }
+        sink.scope = scope;
     }
 
     /// Monuments in a province, and those of its owner in its area and

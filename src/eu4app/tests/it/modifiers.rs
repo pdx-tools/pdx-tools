@@ -125,6 +125,21 @@ fn sources_of_development_cost() {
     let has = |ws: &Eu4Workspace, id, line| lines(&breakdown(ws, id, 0.0), 1).contains(&line);
     // Another province of the monument's area
     assert!(has(&ws, 4230, ("Gyeongbok Palace", -0.05)));
+    // Its state gets the state's modifiers of its World Port, not its own
+    assert!(has(&ws, 4230, ("World Port", -0.1)));
+    let resolver = ws.modifiers().unwrap();
+    let catalog = resolver.catalog();
+    let ports = |id, key| {
+        let province = resolver.province_modifiers(ProvinceId::from(id)).unwrap();
+        let rows = province.breakdown(catalog.key(key).unwrap());
+        rows.filter(|x| catalog.row_by_id(x.row).name() == "world_port")
+            .map(|x| x.certainty)
+            .collect::<Vec<_>>()
+    };
+    let key = "province_trade_power_value";
+    assert_eq!(ports(735, key), [Certainty::Certain]);
+    assert_eq!(ports(4230, key), []);
+    assert_eq!(ports(735, "navy_tradition_decay"), [Certainty::Certain]);
     // An edict, and an issue that the parliament passed
     assert!(has(&ws, 4107, ("Encourage Development", -0.1)));
     assert!(has(&ws, 75, ("Land Reform", -0.1)));
@@ -152,6 +167,48 @@ fn sources_of_development_cost() {
     // Only in provinces of the primary culture: Oxford, not the Pale
     let reform = ("Strengthened Parliament", -0.1);
     assert!(has(&ws, 237, reform) && !has(&ws, 373, reform));
+}
+
+/// The centers of trade of a level cost the same on a coast and inland, but
+/// have other names and modifiers
+#[test]
+fn centers_of_trade_by_port() {
+    // Herat, Kyoto, which is inland on an island, and the ports of London
+    // and Lisbon, whose terrains are not coastal
+    let centers = [
+        (446, 2, ("Market Town", -0.05)),
+        (1020, 3, ("World Trade Center", -0.1)),
+        (236, 2, ("Entrepot", -0.05)),
+        (227, 3, ("World Port", -0.1)),
+    ];
+    let ws = edited("Lippe.eu4", |game| {
+        for (id, level, _) in centers {
+            let province = game.provinces.get_mut(&ProvinceId::from(id)).unwrap();
+            province.center_of_trade = level;
+            province.buildings.clear();
+        }
+    });
+    let Some(ws) = ws else { return };
+    for (id, _, line) in centers {
+        let cost = breakdown(&ws, id, 0.0);
+        let mut shown = lines(&cost, 1);
+        shown.retain(|(name, _)| centers.iter().any(|(_, _, x)| x.0 == *name));
+        assert_eq!(shown, [line], "{id}");
+    }
+
+    let resolver = ws.modifiers().unwrap();
+    let catalog = resolver.catalog();
+    for (id, key, name) in [
+        (1020, "local_manpower_modifier", "world_trade_center"),
+        (227, "navy_tradition_decay", "world_port"),
+    ] {
+        let province = resolver.province_modifiers(ProvinceId::from(id)).unwrap();
+        let mut sources = province.breakdown(catalog.key(key).unwrap());
+        assert!(
+            sources.any(|x| catalog.row_by_id(x.row).name() == name),
+            "{name}"
+        );
+    }
 }
 
 /// A desert of 25 development whose infrastructure was expanded once, for
