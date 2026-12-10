@@ -273,7 +273,8 @@ pub struct ScaleArg {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConditionOperand<'a> {
     None,
-    /// The number of values that a logic op pops
+    /// The number of values that a logic op pops, or of instructions in the body
+    /// of a quantifier
     Count(u32),
     String(&'a str),
     /// In ten-thousandths

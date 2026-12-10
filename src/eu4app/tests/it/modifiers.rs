@@ -6,7 +6,9 @@ use eu4app::{
 use eu4game::modifiers::{
     ConditionOp, ConditionOperand, MODIFIER_VALUE_SCALE, ModifierRole, ModifierSourceKind,
 };
-use eu4save::models::{ActiveWar, CustomNationalIdea, Eu4Save, GameState, StateEdict, WarHistory};
+use eu4save::models::{
+    ActiveWar, CustomNationalIdea, Eu4Save, GameState, Papacy, Relation, StateEdict, WarHistory,
+};
 use eu4save::{CountryTag, Eu4Date, ProvinceId};
 use std::collections::{BTreeSet, HashMap};
 
@@ -401,6 +403,7 @@ fn subjects_and_overlords() {
                 dependency.subject_type = "crown_colony".to_string();
             }
         }
+        game.active_wars = vec![war(&["DAN"], &["PAP"])];
     });
     let resolver = ws.modifiers();
     let from_subjects = |tag: &str, key| {
@@ -425,7 +428,7 @@ fn subjects_and_overlords() {
         assert_eq!(from_subjects(colony, "merchants"), []);
     }
     // The conditions of its other modifiers are on Denmark again: its colonies
-    // are too small for this one
+    // are too small for this one of a war in Italy
     let denmark = resolver.country_modifiers("DAN".parse().unwrap()).unwrap();
     let mut rows = denmark.contributions().iter();
     assert!(rows.any(|x| {
@@ -545,6 +548,115 @@ fn countries_at_war() {
         let names = rows.map(|x| resolver.catalog().row_by_id(x.row).name());
         let names: BTreeSet<_> = names.filter(|x| sources.contains(x)).collect();
         assert!(names.iter().eq(expected), "{tag}: {names:?}");
+    }
+}
+
+/// Every country here grants the same privilege and has the same reform, and
+/// the Ottomans are the target of the crusade.
+#[test]
+fn land_morale_in_wars_and_truces() {
+    const ZEALOTRY: &str = "estate_church_for_the_faith";
+    const CRUSADER: &str = "crusader";
+    const AHMUDAN: &str = "ahmudan_system_defender";
+    let cases: [(&str, &[(&str, i32)]); 13] = [
+        // Does not control its capital
+        ("POL", &[(CRUSADER, 1000), (ZEALOTRY, 500)]),
+        // Does not pay for all of the army
+        ("LIT", &[(ZEALOTRY, 500)]),
+        // Controls no province
+        ("NOR", &[(ZEALOTRY, 500)]),
+        // The first of the defenders, and one who joined
+        ("CAS", &[(AHMUDAN, 750), (ZEALOTRY, 500)]),
+        ("ARA", &[(AHMUDAN, 750), (ZEALOTRY, 500)]),
+        // A war with their own religion, and with an annexed country
+        ("SWE", &[(ZEALOTRY, -500)]),
+        ("DAN", &[(AHMUDAN, 750), (ZEALOTRY, -500)]),
+        ("PRO", &[(ZEALOTRY, -500)]),
+        // A truce with the Ottomans, also when only they list it, and with
+        // their own religion
+        ("BOH", &[]),
+        ("POR", &[]),
+        ("SAX", &[(ZEALOTRY, -500)]),
+        // In a war that every attacker left, and with a reform against the
+        // penalty
+        ("FRA", &[(ZEALOTRY, -500)]),
+        ("HAB", &[]),
+    ];
+
+    let tag = |x: &str| x.parse::<CountryTag>().unwrap();
+    let ws = edited("Lippe.eu4", |game| {
+        let date = Eu4Date::from_ymd(1477, 1, 1);
+        game.active_wars = vec![
+            war(&["POL", "LIT", "NOR"], &["TUR"]),
+            war(&["GRA"], &["CAS", "ARA"]),
+            war(&["SWE"], &["DAN"]),
+            war(&["PRO"], &["MOR"]),
+            war(&[], &["FRA"]),
+        ];
+        // Mods have papacies of other religions
+        for (religion, data) in &mut game.religion_instance_data {
+            let target = if religion == "catholic" { "TUR" } else { "FRA" };
+            data.papacy = Some(Papacy {
+                controller: CountryTag::NONE,
+                crusade_target: Some(tag(target)),
+                golden_bull: None,
+            });
+        }
+        for province in game.provinces.values_mut() {
+            if province.controller == Some(tag("NOR")) {
+                province.controller = Some(tag("TUR"));
+            }
+        }
+        for (country_tag, country) in &mut game.countries {
+            let truces_with: &[&str] = match country_tag.as_str() {
+                "BOH" => &["TUR"],
+                "TUR" => &["BOH", "POR"],
+                "SAX" => &["DAN"],
+                "DAN" => &["SAX"],
+                _ => &[],
+            };
+            let truces = truces_with.iter();
+            country.active_relations = truces.map(|x| (tag(x), Relation { truce: true })).collect();
+            if country_tag.as_str() == "MOR" {
+                country.num_of_cities = 0;
+            }
+            if !cases.iter().any(|(x, _)| *x == country_tag.as_str()) {
+                continue;
+            }
+            assert_eq!(country.religion.as_deref(), Some("catholic"));
+            if country_tag.as_str() == "POL" {
+                let capital = game.provinces.get_mut(&country.capital);
+                capital.unwrap().controller = Some(tag("TUR"));
+            }
+            let privilege = (ZEALOTRY.to_string(), date);
+            country.estates[0].granted_privileges.push(privilege);
+            country.land_maintenance = if *country_tag == tag("LIT") {
+                0.95
+            } else {
+                1.0
+            };
+            let reforms = &mut country.government.as_mut().unwrap().reform_stack.reforms;
+            reforms.push("ahmudan_system_reform".to_string());
+            if *country_tag == tag("HAB") {
+                reforms.push("balanced_mission_reform".to_string());
+            }
+        }
+    });
+    let resolver = ws.modifiers();
+    let catalog = resolver.catalog();
+    let land_morale = catalog.key("land_morale").unwrap();
+    for (country, expected) in cases {
+        let modifiers = resolver.country_modifiers(tag(country)).unwrap();
+        let lines = modifiers.contributions().of(land_morale).iter();
+        let mut lines: Vec<_> = lines
+            .map(|x| (catalog.row_by_id(x.row).name(), x.value, x.certainty))
+            .filter(|(name, _, _)| [ZEALOTRY, CRUSADER, AHMUDAN].contains(name))
+            .collect();
+        lines.sort();
+        let expected = expected
+            .iter()
+            .map(|&(name, x)| (name, x, Certainty::Certain));
+        assert_eq!(lines, expected.collect::<Vec<_>>(), "{country}");
     }
 }
 

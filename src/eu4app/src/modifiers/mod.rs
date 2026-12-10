@@ -185,6 +185,10 @@ pub(crate) struct World {
     subjects: HashMap<CountryTag, Vec<(CountryTag, String)>>,
     /// The countries at war with each one that is at war
     enemies: HashMap<CountryTag, Vec<CountryTag>>,
+    /// The countries on the side of the defenders of a war
+    defenders: HashSet<CountryTag>,
+    /// The countries that have a truce with each one
+    truces: HashMap<CountryTag, Vec<CountryTag>>,
     /// Hired advisors by id: their type and skill
     advisors: HashMap<u32, (String, u8)>,
     /// The provinces with triggered modifiers in effect, by owner
@@ -314,13 +318,23 @@ impl World {
         }
 
         let mut enemies: HashMap<_, Vec<_>> = HashMap::new();
+        let mut defenders = HashSet::new();
         for war in &save.game.active_wars {
             // A war that is over can stay in the save with only one side
             for &attacker in &war.attackers {
                 for &defender in &war.defenders {
                     enemies.entry(attacker).or_default().push(defender);
                     enemies.entry(defender).or_default().push(attacker);
+                    defenders.insert(defender);
                 }
+            }
+        }
+
+        let mut truces: HashMap<_, Vec<_>> = HashMap::new();
+        for (tag, country) in &save.game.countries {
+            let relations = country.active_relations.iter();
+            for (other, _) in relations.filter(|(_, x)| x.truce) {
+                truces.entry(*other).or_default().push(*tag);
             }
         }
 
@@ -379,6 +393,8 @@ impl World {
             subject_types,
             subjects,
             enemies,
+            defenders,
+            truces,
             advisors,
             triggered,
             monuments,

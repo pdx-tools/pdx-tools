@@ -46,14 +46,24 @@ pub(crate) enum Scope<'w> {
     Province(ProvinceId, &'w Province),
     /// An advisor of a country. Every atom in it is unknown.
     Advisor(CountryTag, &'w Country),
+    /// Any of the countries that the country of the program has no war or
+    /// truce with. The save does not tell which of them it knows, so every
+    /// other atom is unknown.
+    Stranger,
     /// A scope the program cannot enter, like the owner of an unowned
     /// province. Every atom in it is unknown.
     Invalid,
 }
 
+/// The country that ROOT is in a program
+type Root<'w> = Option<(CountryTag, &'w Country)>;
+
 impl<'g> ModifierResolver<'_, 'g> {
     pub(crate) fn evaluate(&self, program: ConditionProgram<'g>, scope: Scope<'_>) -> Truth {
-        let mut stack: Vec<Truth> = Vec::new();
+        let root = match (program.scope(), scope) {
+            (ConditionScope::Country, Scope::Country(tag, c)) => Some((tag, c)),
+            _ => None,
+        };
         // A country's advisors, and the owner of a province's source
         let scope = match (program.scope(), scope) {
             (ConditionScope::Advisor, Scope::Country(tag, c)) => Scope::Advisor(tag, c),
@@ -61,9 +71,21 @@ impl<'g> ModifierResolver<'_, 'g> {
             (ConditionScope::Province, Scope::Country(..)) => Scope::Invalid,
             _ => scope,
         };
+        let instructions: Vec<_> = program.instructions().collect();
+        self.run(&instructions, scope, root)
+    }
+
+    fn run(
+        &self,
+        mut program: &[ConditionInstruction<'g>],
+        scope: Scope<'_>,
+        root: Root<'_>,
+    ) -> Truth {
+        let mut stack: Vec<Truth> = Vec::new();
         let mut scopes = vec![scope];
         let mut arg = None;
-        for ins in program.instructions() {
+        while let Some((ins, rest)) = program.split_first() {
+            program = rest;
             let scope = *scopes.last().unwrap_or(&Scope::Invalid);
             let value = match ins.op {
                 ConditionOp::And | ConditionOp::Or | ConditionOp::Not => {
@@ -96,7 +118,18 @@ impl<'g> ModifierResolver<'_, 'g> {
                     };
                     continue;
                 }
-                _ => self.atom(&ins, scope, arg.take()),
+                ConditionOp::AnyCountry | ConditionOp::AnyProvince | ConditionOp::CrusadeTarget => {
+                    let body = match ins.operand {
+                        ConditionOperand::Count(n) => program.split_at_checked(n as usize),
+                        _ => None,
+                    };
+                    let Some((body, rest)) = body else {
+                        return Truth::Unknown;
+                    };
+                    program = rest;
+                    self.quantify(ins.op, body, root)
+                }
+                _ => self.atom(ins, scope, arg.take(), root),
             };
             stack.push(value);
         }
@@ -108,6 +141,55 @@ impl<'g> ModifierResolver<'_, 'g> {
         }
     }
 
+    /// Whether the body of a quantifier is true in any of its scopes
+    fn quantify(
+        &self,
+        op: ConditionOp,
+        body: &[ConditionInstruction<'g>],
+        root: Root<'_>,
+    ) -> Truth {
+        // The program of a province or an advisor has no ROOT country
+        let Some((tag, country)) = root else {
+            return Truth::Unknown;
+        };
+        let game = &self.ws.query.save().game;
+        let scopes: &mut dyn Iterator<Item = Scope> = match op {
+            ConditionOp::CrusadeTarget => {
+                let religions = &game.religion_instance_data;
+                let religion = country.religion.as_ref().and_then(|x| religions.get(x));
+                let papacy = religion.and_then(|x| x.papacy.as_ref());
+                let target = papacy.and_then(|x| self.country(x.crusade_target?));
+                &mut target.map(|(tag, c)| Scope::Country(tag, c)).into_iter()
+            }
+            ConditionOp::AnyProvince => {
+                let provinces = game.provinces.iter();
+                &mut provinces.map(|(id, p)| Scope::Province(*id, p))
+            }
+            ConditionOp::AnyCountry => {
+                // ROOT surely knows those that it is at war or in a truce with
+                let known = [&self.world.enemies, &self.world.truces];
+                let tags = known.into_iter().filter_map(|x| x.get(&tag)).flatten();
+                &mut tags
+                    .filter_map(|tag| self.country(*tag))
+                    .filter(|(_, c)| c.num_of_cities > 0)
+                    .map(|(tag, c)| Scope::Country(tag, c))
+                    .chain([Scope::Stranger])
+            }
+            _ => return Truth::Unknown,
+        };
+
+        let mut truth = Truth::False;
+        for scope in scopes {
+            match self.run(body, scope, root) {
+                Truth::False => {}
+                // ROOT may know none of the strangers
+                Truth::True if !matches!(scope, Scope::Stranger) => return Truth::True,
+                _ => truth = Truth::Unknown,
+            }
+        }
+        truth
+    }
+
     fn owner<'s>(&'s self, scope: Scope<'s>) -> Scope<'s> {
         match scope {
             Scope::Province(_, province) => province
@@ -115,7 +197,7 @@ impl<'g> ModifierResolver<'_, 'g> {
                 .and_then(|tag| self.country(tag))
                 .map_or(Scope::Invalid, |(tag, c)| Scope::Country(tag, c)),
             Scope::Advisor(tag, country) => Scope::Country(tag, country),
-            Scope::Country(..) | Scope::Invalid => Scope::Invalid,
+            Scope::Country(..) | Scope::Stranger | Scope::Invalid => Scope::Invalid,
         }
     }
 
@@ -142,10 +224,30 @@ impl<'g> ModifierResolver<'_, 'g> {
             .map_or(Scope::Invalid, |p| Scope::Province(id, p))
     }
 
-    fn atom(&self, ins: &ConditionInstruction<'g>, scope: Scope<'_>, arg: Option<&str>) -> Truth {
+    fn atom(
+        &self,
+        ins: &ConditionInstruction<'g>,
+        scope: Scope<'_>,
+        arg: Option<&str>,
+        root: Root<'_>,
+    ) -> Truth {
         use ConditionOp as Op;
         let save = self.ws.query.save();
         let string = match ins.operand {
+            ConditionOperand::String("ROOT") => {
+                let root = root.as_ref();
+                let value = match ins.op {
+                    Op::ControlledBy | Op::WarWith | Op::TruceWith | Op::WarDefender => {
+                        root.map(|(tag, _)| tag.as_str())
+                    }
+                    Op::Religion => root.and_then(|(_, c)| c.religion.as_deref()),
+                    _ => None,
+                };
+                let Some(value) = value else {
+                    return Truth::Unknown;
+                };
+                value
+            }
             ConditionOperand::String(s) => s,
             _ => "",
         };
@@ -190,6 +292,14 @@ impl<'g> ModifierResolver<'_, 'g> {
         }
 
         match scope {
+            Scope::Stranger => match ins.op {
+                Op::WarWith | Op::TruceWith
+                    if root.is_some_and(|(tag, _)| tag.as_str() == string) =>
+                {
+                    Truth::False
+                }
+                _ => Truth::Unknown,
+            },
             Scope::Invalid | Scope::Advisor(..) => Truth::Unknown,
             Scope::Country(tag, country) => {
                 let in_capital = |f: &dyn Fn(ProvinceId) -> Truth| f(country.capital);
@@ -318,6 +428,20 @@ impl<'g> ModifierResolver<'_, 'g> {
                     Op::Capital => (Some(country.capital) == province_operand).into(),
                     Op::Ai => (!country.human).into(),
                     Op::IsAtWar => self.world.enemies.contains_key(&tag).into(),
+                    Op::WarWith => {
+                        let mut enemies = self.world.enemies.get(&tag).into_iter().flatten();
+                        enemies.any(|x| x.as_str() == string).into()
+                    }
+                    Op::TruceWith => {
+                        let mut relations = country.active_relations.iter();
+                        let truce = relations.any(|(x, r)| r.truce && x.as_str() == string);
+                        truce.into()
+                    }
+                    // Of another defender it would take a look at each war
+                    Op::WarDefender if tag.as_str() == string => {
+                        self.world.defenders.contains(&tag).into()
+                    }
+                    Op::Exists => (country.num_of_cities > 0).into(),
                     Op::IsEmperor => {
                         (save.game.empire.as_ref().and_then(|x| x.emperor) == Some(tag)).into()
                     }
@@ -341,7 +465,7 @@ impl<'g> ModifierResolver<'_, 'g> {
                     Op::Continent | Op::Region | Op::Superregion | Op::Area | Op::IsPartOfHre => {
                         // The capital answers geographic triggers of a country
                         in_capital(&|id| match self.province_scope(id) {
-                            scope @ Scope::Province(..) => self.atom(ins, scope, arg),
+                            scope @ Scope::Province(..) => self.atom(ins, scope, arg, root),
                             _ => Truth::Unknown,
                         })
                     }
@@ -360,6 +484,7 @@ impl<'g> ModifierResolver<'_, 'g> {
                     Op::TotalDevelopment => at_least(country.raw_development),
                     Op::NumOfCities => at_least(country.num_of_cities as f32),
                     Op::NumOfPorts => at_least(country.num_of_total_ports as f32),
+                    Op::LandMaintenance => at_least(country.land_maintenance),
                     Op::AdmTech => at_least(f32::from(country.technology.adm_tech)),
                     Op::DipTech => at_least(f32::from(country.technology.dip_tech)),
                     Op::MilTech => at_least(f32::from(country.technology.mil_tech)),
@@ -496,6 +621,9 @@ impl<'g> ModifierResolver<'_, 'g> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Eu4Workspace;
+    use eu4game::shared::Eu4Parser;
+    use eu4save::models::Relation;
 
     #[test]
     fn connectives_are_three_valued() {
@@ -514,5 +642,64 @@ mod tests {
         for (op, values, expected) in cases {
             assert_eq!(combine(op, values), expected, "{op:?} {values:?}");
         }
+    }
+
+    /// The world is at peace, and only Austria lists its truce with Lüneburg.
+    /// Other countries are strangers, so what is asked of them besides their
+    /// wars and truces depends on which ones are known.
+    #[test]
+    fn strangers_are_unknown() {
+        let data = std::fs::read(pdx_fixtures::request("eu4", "Lippe.eu4")).unwrap();
+        let mut out = Eu4Parser::new().parse(&data).unwrap();
+        let [austria, luneburg] = ["HAB", "LUN"].map(|x| x.parse().unwrap());
+        out.save.game.active_wars.clear();
+        for (tag, country) in &mut out.save.game.countries {
+            country.active_relations.clear();
+            if *tag == austria {
+                let truce = (luneburg, Relation { truce: true });
+                country.active_relations.push(truce);
+            }
+        }
+        let ws = Eu4Workspace::embedded(out.save, out.encoding);
+        let resolver = ws.modifiers();
+
+        let any_country = |root, body: &[_]| {
+            let root = resolver.country(root);
+            resolver.quantify(ConditionOp::AnyCountry, body, root)
+        };
+        let atom = |op, country| ConditionInstruction {
+            op,
+            operand: ConditionOperand::String(country),
+        };
+        let connective = |op, n| ConditionInstruction {
+            op,
+            operand: ConditionOperand::Count(n),
+        };
+        let at_war = atom(ConditionOp::WarWith, "ROOT");
+        let religion = atom(ConditionOp::Religion, "ROOT");
+        let in_truce = atom(ConditionOp::TruceWith, "ROOT");
+        let cases = [
+            (vec![at_war], Truth::False),
+            (vec![in_truce], Truth::False),
+            (vec![atom(ConditionOp::WarWith, "FRA")], Truth::Unknown),
+            (vec![religion], Truth::Unknown),
+            (
+                vec![religion, at_war, connective(ConditionOp::And, 2)],
+                Truth::False,
+            ),
+            // Not even that there is one
+            (
+                vec![at_war, connective(ConditionOp::Not, 1)],
+                Truth::Unknown,
+            ),
+        ];
+        for (body, expected) in cases {
+            assert_eq!(any_country(austria, &body), expected, "{body:?}");
+        }
+        assert_eq!(any_country(luneburg, &[in_truce]), Truth::True);
+        let other_truce = atom(ConditionOp::TruceWith, "FRA");
+        assert_eq!(any_country(luneburg, &[other_truce]), Truth::Unknown);
+        let no_root = resolver.quantify(ConditionOp::AnyCountry, &[at_war], None);
+        assert_eq!(no_root, Truth::Unknown);
     }
 }

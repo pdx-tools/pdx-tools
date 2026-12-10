@@ -87,6 +87,8 @@ const ATOMS: &[(&[u8], Atom)] = &[
         Atom::Str(Op::SecondaryReligionGroup),
     ),
     (b"is_subject_of_type", Atom::Str(Op::IsSubjectOfType)),
+    (b"war_with", Atom::Str(Op::WarWith)),
+    (b"truce_with", Atom::Str(Op::TruceWith)),
     (b"province_id", Atom::Province(Op::ProvinceId)),
     (b"owns", Atom::Province(Op::Owns)),
     (b"owns_core_province", Atom::Province(Op::OwnsCoreProvince)),
@@ -126,6 +128,7 @@ const ATOMS: &[(&[u8], Atom)] = &[
         b"revolution_target_exists",
         Atom::Bool(Op::RevolutionTargetExists),
     ),
+    (b"exists", Atom::Bool(Op::Exists)),
     (b"stability", Atom::Num(Op::Stability)),
     (b"prestige", Atom::Num(Op::Prestige)),
     (b"legitimacy", Atom::Num(Op::Legitimacy)),
@@ -150,6 +153,7 @@ const ATOMS: &[(&[u8], Atom)] = &[
     (b"adm", Atom::Num(Op::Adm)),
     (b"dip", Atom::Num(Op::Dip)),
     (b"mil", Atom::Num(Op::Mil)),
+    (b"land_maintenance", Atom::Num(Op::LandMaintenance)),
     (b"estate_loyalty", Atom::Estate(Op::EstateLoyalty)),
     (b"estate_influence", Atom::Estate(Op::EstateInfluence)),
 ];
@@ -173,6 +177,9 @@ fn compares_scopes(op: Op) -> bool {
             | Op::WasTag
             | Op::ControlledBy
             | Op::OwnedBy
+            | Op::WarWith
+            | Op::TruceWith
+            | Op::WarDefender
             | Op::Religion
             | Op::ReligionGroup
             | Op::SecondaryReligion
@@ -641,6 +648,31 @@ impl<'t, 'a> Compiler<'_, '_, 't, 'a> {
                 self.conjunction(block)?;
                 self.push(Op::ExitScope, 0);
             }
+            b"any_country" | b"any_known_country" | b"any_province" | b"crusade_target" => {
+                let Some(block) = block else {
+                    self.unsupported(key)?;
+                    return Ok(true);
+                };
+                let op = match lower.as_slice() {
+                    b"any_province" => Op::AnyProvince,
+                    b"crusade_target" => Op::CrusadeTarget,
+                    _ => Op::AnyCountry,
+                };
+                let start = self.words.len();
+                self.push(op, 0);
+                self.conjunction(block)?;
+                let body = self.words.len() - start - 1;
+                self.words[start] = word(op, body as u32);
+            }
+            b"is_in_war" => {
+                let mut fields = block.into_iter().flat_map(|x| x.fields());
+                match (fields.next(), fields.next()) {
+                    (Some(field), None) if field.key_is(b"defenders") => {
+                        self.atom(key, Atom::Str(Op::WarDefender), field.op(), field.value())?;
+                    }
+                    _ => self.unsupported(key)?,
+                }
+            }
             b"has_government_attribute" => {
                 let attribute = self.scalar(value);
                 let reforms = attribute.and_then(|x| self.script.attributes.get(x.as_slice()));
@@ -729,13 +761,14 @@ impl<'t, 'a> Compiler<'_, '_, 't, 'a> {
         let equal = matches!(operator, Some(Operator::Equal));
         match atom {
             Atom::Str(op) => {
-                let Some(text) = self.scalar(value).filter(|_| equal) else {
+                let Some(mut text) = self.scalar(value).filter(|_| equal) else {
                     return self.unsupported(key);
                 };
-                // A scope as the value, like `religion = ROOT`, compares
-                // with a scope that the program does not track.
-                let scope_value = compares_scopes(op) && is_scope(&text);
-                if scope_value || text.contains(&b'$') {
+                // Of the scopes as a value, like `religion = ROOT`, a program
+                // tracks only the one that it starts in.
+                if compares_scopes(op) && text.eq_ignore_ascii_case(b"root") {
+                    text.make_ascii_uppercase();
+                } else if (compares_scopes(op) && is_scope(&text)) || text.contains(&b'$') {
                     return self.unsupported(key);
                 }
                 let id = self
@@ -922,6 +955,27 @@ pub(super) mod tests {
                 "if = { limit = { ai = yes } stability = 2 }",
                 "Ai Stability>=20000 And(2) Ai Not(1) Or(2)",
             ),
+            // Quantifiers hold the length of their body
+            (
+                "any_known_country = {
+                    NOT = { religion = root }
+                    OR = { war_with = root truce_with = FRA }
+                }
+                ai = yes",
+                "AnyCountry(6) Religion:ROOT Not(1) WarWith:ROOT TruceWith:FRA Or(2) And(2) \
+                 Ai And(2)",
+            ),
+            (
+                "crusade_target = { any_province = { controlled_by = ROOT } exists = yes }",
+                "CrusadeTarget(4) AnyProvince(1) ControlledBy:ROOT Exists And(2)",
+            ),
+            // The only part of a war that is modeled
+            ("is_in_war = { defenders = ROOT }", "WarDefender:ROOT"),
+            (
+                "is_in_war = { defenders = ROOT casus_belli = cb_crusade }",
+                "Unsupported:is_in_war",
+            ),
+            ("is_in_war = { attackers = ROOT }", "Unsupported:is_in_war"),
             // Attributes by the reforms that give them, unless one takes them
             ("has_government_attribute = rare", "HasReform:one"),
             (
@@ -936,11 +990,11 @@ pub(super) mod tests {
                 "has_government_attribute = lost",
                 "Unsupported:has_government_attribute",
             ),
-            // Comparisons with scopes are not modeled, but a name can look like a
-            // scope
+            // Comparisons with other scopes are not modeled, but a name can look
+            // like a scope
             (
-                "religion = ROOT tag = emperor culture = event_target:x",
-                "Unsupported:religion Unsupported:tag Unsupported:culture And(3)",
+                "tag = emperor culture = event_target:x",
+                "Unsupported:tag Unsupported:culture And(2)",
             ),
             (
                 "has_dlc = \"Emperor\" has_country_flag = owner",
