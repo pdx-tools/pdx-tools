@@ -318,15 +318,11 @@ enum ConditionScope : ubyte {
 
 /// A condition program is a sequence of 32 bit words for a stack machine: an
 /// op in the high 8 bits and an operand in the low 24 bits. An atom pushes
-/// true, false, or unknown. A string atom's operand indexes condition
-/// strings, a numeric atom's operand indexes condition numbers and is true
-/// when the value is at least the number. A province atom's operand is a
-/// province id.
-///
-/// The ops are grouped by operand kind, and ConditionOp::operand_kind in
-/// eu4_condition.rs reads the groups by their bounds: add an op inside its
-/// group.
+/// true, false, or unknown. ConditionOp::operand_kind in eu4_condition.rs
+/// lists the first and last atom of each kind of operand.
 enum ConditionOp : ubyte {
+  // Start of control ops
+
   True,
   False,
   /// Pop operand values and push their conjunction
@@ -346,6 +342,8 @@ enum ConditionOp : ubyte {
   ExitScope,
   /// A string operand for the next op, as the estate of EstateLoyalty
   StringArg,
+
+  // Start of string atoms. The operand indexes condition strings
 
   HasDlc,
   Tag,
@@ -397,12 +395,16 @@ enum ConditionOp : ubyte {
   SecondaryReligionGroup,
   IsSubjectOfType,
 
+  // Start of province atoms. The operand is a province id
+
   ProvinceId,
   Owns,
   OwnsCoreProvince,
   Controls,
   HasDiscovered,
   Capital,
+
+  // Start of boolean atoms, which have no operand
 
   Ai,
   IsAtWar,
@@ -429,6 +431,9 @@ enum ConditionOp : ubyte {
   IsFederationNation,
   RevolutionTargetExists,
 
+  // Start of numeric atoms. The operand indexes condition numbers, and the
+  // atom is true when the value is at least the number
+
   Stability,
   Prestige,
   Legitimacy,
@@ -454,7 +459,6 @@ enum ConditionOp : ubyte {
   Adm,
   Dip,
   Mil,
-
   /// Preceded by the estate as a StringArg
   EstateLoyalty,
   /// Preceded by the estate as a StringArg

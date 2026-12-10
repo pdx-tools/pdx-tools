@@ -17,8 +17,7 @@ pub enum ConditionOperandKind {
 
 impl ConditionOp {
     /// The operand kind of an op, or None for an op that this version of the
-    /// schema does not know. The ops of eu4.fbs are grouped by operand kind,
-    /// and this reads the groups by their bounds.
+    /// schema does not know. Each range is a group of atoms in eu4.fbs.
     pub fn operand_kind(self) -> Option<ConditionOperandKind> {
         let kind = match self {
             ConditionOp::True

@@ -1472,14 +1472,8 @@ pub const ENUM_VALUES_CONDITION_OP: [ConditionOp; 115] = [
 
 /// A condition program is a sequence of 32 bit words for a stack machine: an
 /// op in the high 8 bits and an operand in the low 24 bits. An atom pushes
-/// true, false, or unknown. A string atom's operand indexes condition
-/// strings, a numeric atom's operand indexes condition numbers and is true
-/// when the value is at least the number. A province atom's operand is a
-/// province id.
-///
-/// The ops are grouped by operand kind, and ConditionOp::operand_kind in
-/// eu4_condition.rs reads the groups by their bounds: add an op inside its
-/// group.
+/// true, false, or unknown. ConditionOp::operand_kind in eu4_condition.rs
+/// lists the first and last atom of each kind of operand.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 #[repr(transparent)]
 pub struct ConditionOp(pub u8);
