@@ -30,6 +30,10 @@ use crate::insights::markets::presentation::{
 };
 use crate::insights::population::presentation::PopulationInsightData;
 use crate::insights::population_growth::presentation::PopulationGrowthInsightData;
+use crate::insights::production::ProductionGood;
+use crate::insights::production::presentation::{
+    GoodProductionData, ProductionGoodsData, ProductionInsightData,
+};
 use crate::insights::religion::presentation::ReligionInsightData;
 use crate::insights::rgo::presentation::RgoInsightData;
 use crate::insights::state_efficacy::presentation::StateEfficacyInsightData;
@@ -63,6 +67,38 @@ impl<'a, 'bump> Eu5Presenter<'a, 'bump> {
 
     pub fn calculate_market_insight(&self) -> MarketInsightData {
         self.workspace.calculate_market_insight().present(&self.ctx)
+    }
+
+    /// The good of a name, if the save's markets made it.
+    pub fn production_good(&self, name: &str) -> Option<ProductionGood> {
+        self.workspace.production_good(name)
+    }
+
+    pub fn calculate_good_production(&self, good: ProductionGood) -> GoodProductionData {
+        self.workspace
+            .calculate_good_production(good)
+            .present(&self.ctx)
+    }
+
+    pub fn calculate_production_insight(&self) -> ProductionInsightData {
+        self.workspace
+            .calculate_production_insight()
+            .present(&self.ctx)
+    }
+
+    pub fn calculate_country_production(&self, country_idx: CountryIdx) -> ProductionGoodsData {
+        self.workspace
+            .calculate_country_production(country_idx)
+            .present(&self.ctx)
+    }
+
+    pub fn calculate_market_production(
+        &self,
+        market_id: eu5save::models::MarketId,
+    ) -> Option<ProductionGoodsData> {
+        self.workspace
+            .calculate_market_production(market_id)
+            .map(|data| data.present(&self.ctx))
     }
 
     pub fn calculate_development_insight(&self) -> DevelopmentInsightData {

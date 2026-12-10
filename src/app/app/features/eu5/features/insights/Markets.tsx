@@ -57,9 +57,10 @@ import { logAxis, logDomain, logPosition } from "./countryScatter";
 import { logName, ResetZoom, SCATTER_GRID, useBoxZoom } from "./scatterZoom";
 import { useEu5SaveDate, useEu5UserSelectionRevision } from "../../store/eu5Store";
 import { EmptyNote, GameSegmented, GameTabs, SectionTitle, StatItem } from "../../components";
-import { usePanelNav } from "../profiles/PanelNavContext";
+import { goodProfileEntry, usePanelNav } from "../profiles/PanelNavContext";
 import type { MarketsView } from "../profiles/PanelNavContext";
 import { MarketPeopleView } from "./MarketPeopleView";
+import { MarketsProduction } from "./MarketsProduction";
 
 const GOODS_BAR_CAP = 20;
 const ARROW_WINDOW_MONTHS = 12;
@@ -178,9 +179,12 @@ function MarketsGoodsHeader({ data }: { data?: MarketScopeSummary }) {
   // the demand it fails, the access that explains it, and the market count,
   // which shifts over a campaign.
   return (
-    <InsightReadout figure={<Figure value={data.marketValue} />} unit="market value">
+    <InsightReadout
+      figure={<Figure value={data.marketValue} prefix="$" />}
+      unit="market value of goods bought last month"
+    >
       <ReadoutFigure
-        value={<Figure value={data.shortageValue} />}
+        value={<Figure value={data.shortageValue} prefix="$" />}
         label={
           <>
             shortage, <Figure value={data.unmetDemandShare} form="percent" /> of demand unmet
@@ -201,7 +205,7 @@ function MarketsPopulationHeader({ data }: { data?: MarketScopeSummary }) {
 
   return (
     <InsightReadout figure={<Figure value={data.population} form="count" />} unit="people">
-      <ReadoutFigure value={<Figure value={data.marketValue} />} label="market value" />
+      <ReadoutFigure value={<Figure value={data.marketValue} prefix="$" />} label="market value" />
       <ReadoutFigure value={<Figure value={data.marketCount} form="count" />} label="markets" />
     </InsightReadout>
   );
@@ -230,7 +234,8 @@ export function MarketsInsight() {
         className="flex min-h-0 flex-1 flex-col"
       >
         <GameTabs.List aria-label="Markets view" className="shrink-0 px-2">
-          <GameTabs.Trigger value="goods">Goods</GameTabs.Trigger>
+          <GameTabs.Trigger value="goods">Supply &amp; demand</GameTabs.Trigger>
+          <GameTabs.Trigger value="production">Production</GameTabs.Trigger>
           <GameTabs.Trigger value="population">Population</GameTabs.Trigger>
         </GameTabs.List>
         <GameTabs.Content value="goods" className={TAB_CONTENT}>
@@ -246,6 +251,9 @@ export function MarketsInsight() {
               <Eu5InsightEmptyState title="No market data in the selected scope." />
             ))}
         </GameTabs.Content>
+        <GameTabs.Content value="production" className={TAB_CONTENT}>
+          {marketsView === "production" && <MarketsProduction />}
+        </GameTabs.Content>
       </GameTabs>
     </div>
   );
@@ -253,12 +261,21 @@ export function MarketsInsight() {
 
 function MarketGoodsView({ data }: { data: MarketInsightData }) {
   const { goods, markets, goodMarketCells: cells, topProductionLocations: topProduction } = data;
+  const nav = usePanelNav();
   return (
     <>
       {goods.length > 0 && (
         <section>
           <SectionTitle>Shortage and surplus by good</SectionTitle>
-          <GoodsPressureChart goods={goods} />
+          <GoodsPressureChart
+            goods={goods}
+            onGoodOpen={(good) =>
+              nav.pushMany(
+                [goodProfileEntry(good.good)],
+                nav.stack.length === 0 ? "Markets · Supply & demand" : undefined,
+              )
+            }
+          />
         </section>
       )}
 
@@ -278,7 +295,7 @@ function MarketGoodsView({ data }: { data: MarketInsightData }) {
 
       {topProduction.length > 0 && (
         <section>
-          <SectionTitle>Top production locations</SectionTitle>
+          <SectionTitle>Top RGO locations</SectionTitle>
           <MarketProductionLocations locations={topProduction} />
         </section>
       )}
@@ -317,12 +334,16 @@ export function GoodsPressureChart({
   goods,
   selectedGoodKey,
   onGoodSelect,
+  onGoodOpen,
   metric: controlledMetric,
   onMetricChange,
 }: {
   goods: ScopedGoodSummary[];
   selectedGoodKey?: string;
+  /** A click on a bar */
   onGoodSelect?: (good: ScopedGoodSummary) => void;
+  /** A click on a good's name */
+  onGoodOpen?: (good: ScopedGoodSummary) => void;
   metric?: GoodsPressureMetric;
   onMetricChange?: (metric: GoodsPressureMetric) => void;
 }) {
@@ -360,6 +381,8 @@ export function GoodsPressureChart({
     isValueMetric ? d.shortageValue > 0 || d.surplusValue > 0 : d.shortage > 0 || d.surplus > 0,
   );
 
+  // Whether a name opens its good shapes the chart; the click itself is an event
+  const namesOpen = onGoodOpen !== undefined;
   const option = useMemo((): EChartsOption => {
     const metricLabel = isValueMetric ? "value" : "units";
 
@@ -410,6 +433,7 @@ export function GoodsPressureChart({
       yAxis: {
         type: "category",
         inverse: true,
+        triggerEvent: namesOpen,
         axisLabel: goodsAxisLabel(
           atlas,
           sorted.map((g) => g.good.key),
@@ -478,7 +502,7 @@ export function GoodsPressureChart({
         },
       ],
     };
-  }, [sorted, isValueMetric, selectedGoodKey, atlas]);
+  }, [sorted, isValueMetric, selectedGoodKey, atlas, namesOpen]);
 
   if (!hasImbalance) {
     return (
@@ -488,13 +512,24 @@ export function GoodsPressureChart({
     );
   }
 
-  const handlePressureClick = useEffectEvent((params: { dataIndex?: number }) => {
+  const handleBarClick = (params: { dataIndex?: number }) => {
     if (!onGoodSelect) return;
     const dataIndex = params.dataIndex;
     if (dataIndex == null) return;
     const good = sorted[dataIndex];
     if (good) onGoodSelect(good);
-  });
+  };
+
+  const handlePressureClick = useEffectEvent(
+    (params: { componentType?: string; dataIndex?: number; value?: unknown }) => {
+      if (params.componentType === "yAxis") {
+        const good = sorted.find((g) => g.good.name === params.value);
+        if (good) onGoodOpen?.(good);
+        return;
+      }
+      handleBarClick(params);
+    },
+  );
 
   const height = sorted.length * 20 + 60;
   return (
@@ -515,7 +550,7 @@ export function GoodsPressureChart({
         option={option}
         style={{ height: `${height}px`, width: "100%" }}
         onInit={
-          onGoodSelect
+          onGoodSelect || onGoodOpen
             ? (chart) => {
                 chart.on("click", handlePressureClick);
               }
@@ -538,7 +573,7 @@ export function MarketGoodDetail({ good }: { good: ScopedGoodSummary }) {
   return (
     <div className="flex flex-col gap-4">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatItem boxed label="Price" value={<Figure value={good.weightedPrice} />} />
+        <StatItem boxed label="Price" value={<Figure value={good.weightedPrice} prefix="$" />} />
         <StatItem boxed label="Supply" value={<Figure value={good.supply} />} />
         <StatItem boxed label="Demand" value={<Figure value={good.demand} />} />
         <StatItem boxed label="Taken" value={<Figure value={good.totalTaken} />} />

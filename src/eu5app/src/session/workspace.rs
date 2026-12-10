@@ -74,6 +74,9 @@ pub struct Eu5Workspace<'bump> {
     location_terrain: LocationIndexedVec<Terrain>,
     location_building_levels: OnceLock<LocationIndexedVec<f64>>,
     market_people: OnceLock<Vec<market_people::MarketPeopleAgg>>,
+    /// Who made which goods last month. The save records it once, at the
+    /// save date.
+    production_table: OnceLock<production::ProductionTable>,
     map_colors: OnceLock<map_render::MapColors>,
     fill_components: terrain_fill::FillComponents,
     /// The political fill of surrounded terrain on the timeline date: the
@@ -191,6 +194,7 @@ mod map_render;
 mod market_people;
 mod opening_view;
 mod overlay;
+mod production;
 mod rank;
 mod selection_ops;
 mod terrain_fill;
@@ -270,6 +274,7 @@ impl<'bump> Eu5Workspace<'bump> {
             location_terrain,
             location_building_levels: OnceLock::new(),
             market_people: OnceLock::new(),
+            production_table: OnceLock::new(),
             map_colors: OnceLock::new(),
             fill_components,
             fill_donors,

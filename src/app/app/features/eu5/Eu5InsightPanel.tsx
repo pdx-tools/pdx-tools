@@ -2,10 +2,11 @@ import { useMapHistory } from "./history/context";
 import type React from "react";
 import { useCallback } from "react";
 import { ResizablePanel } from "./components/ResizablePanel";
-import type { ActiveProfileIdentity, EntityHeader } from "@/wasm/wasm_eu5";
+import type { ActiveProfileIdentity, EntityHeader, GoodRef } from "@/wasm/wasm_eu5";
 import { formatInt } from "@/lib/format";
 import { Figure } from "./components/Figure";
 import { Eu5Flag } from "./components/flags/Eu5Flag";
+import { Eu5Icon } from "./components/icons/Eu5Icon";
 import { formatLongDate } from "@/features/timeline/date";
 import {
   useEu5MapMode,
@@ -27,6 +28,7 @@ import { BuildingLevelsInsight } from "./features/insights/BuildingLevels";
 import { ReligionInsight } from "./features/insights/ReligionInsight";
 import { RgoInsight } from "./features/insights/Rgo";
 import { PoliticalInsight } from "./features/insights/Political";
+import { GoodProduction } from "./features/production/GoodProduction";
 import { EntityProfileRoot } from "./features/profiles";
 import { PanelNavProvider, usePanelNav } from "./features/profiles/PanelNavContext";
 import { Breadcrumb } from "./features/profiles/Breadcrumb";
@@ -97,6 +99,8 @@ function PanelContentInner() {
     content = <EntityProfileRoot identity={top.profile} />;
   } else if (!preview && top?.kind === "profile") {
     content = <EntityProfileRoot identity={top.profile} />;
+  } else if (!preview && top?.kind === "good") {
+    content = <GoodProduction key={top.good.key} good={top.good} origin={top.origin} />;
   } else if (activeProfile != null) {
     content = (
       <EntityProfileRoot key={profileIdentityKey(activeProfile)} identity={activeProfile} />
@@ -198,6 +202,7 @@ function InsightPanelTitle() {
   const currentMapMode = useEu5MapMode();
   const topProfile =
     nav.top?.kind === "profile" || nav.top?.kind === "focus" ? nav.top.profile : null;
+  if (nav.top?.kind === "good") return <GoodPanelTitle good={nav.top.good} />;
   const identity = topProfile ?? selectionState?.activeProfile;
 
   if (identity) return <ProfilePanelTitle identity={identity} />;
@@ -244,6 +249,21 @@ function InsightScopeLine() {
 
 function countOf(n: number, singular: string, plural = `${singular}s`) {
   return `${formatInt(n)} ${n === 1 ? singular : plural}`;
+}
+
+/** A good's production; the page states its scope, the world or the selection. */
+function GoodPanelTitle({ good }: { good: GoodRef }) {
+  return (
+    <span className="flex min-w-0 flex-col gap-1">
+      <span className="inline-flex min-w-0 items-center gap-2 font-game-ui text-sm font-semibold text-game-ink-300">
+        <Eu5Icon family="goods" id={good.key} alt="" size="sm" className="shrink-0" />
+        <span className="truncate">{good.name}</span>
+      </span>
+      <span className="truncate font-game-num text-[12px] text-game-ink-500">
+        Production · last month
+      </span>
+    </span>
+  );
 }
 
 function ProfilePanelTitle({ identity }: { identity: ActiveProfileIdentity }) {

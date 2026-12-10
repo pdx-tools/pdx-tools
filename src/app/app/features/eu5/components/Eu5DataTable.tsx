@@ -223,7 +223,21 @@ export type Eu5DataTableProps<TData extends RowData> = {
   tableOptions?: Eu5DataTableOptions<TData>;
   /** Return content to insert before a row; `sorted` indicates an applied sort. */
   rowSeparator?: (row: TData, index: number, ctx: { sorted: boolean }) => React.ReactNode | null;
+  /** Show only the first rows in the current sort, and the rows it keeps */
+  rowLimit?: RowLimit<TData>;
 };
+
+export type RowLimit<TData> = { count: number; keep?: (row: TData) => boolean };
+
+/** The rows a limit shows, of rows in their sorted order, each with its data */
+export function limitRows<TRow, TData>(
+  rows: TRow[],
+  limit: RowLimit<TData> | undefined,
+  dataOf: (row: TRow) => TData,
+): TRow[] {
+  if (!limit) return rows;
+  return rows.filter((row, i) => i < limit.count || (limit.keep?.(dataOf(row)) ?? false));
+}
 
 type ResolvedPaginationConfig = {
   enabled: boolean;
@@ -246,6 +260,7 @@ export function Eu5DataTable<TData extends RowData>({
   onRowFocusChange,
   tableOptions,
   rowSeparator,
+  rowLimit,
 }: Eu5DataTableProps<TData>) {
   const [sorting, setSorting] = useState<SortingState>(initialSorting);
 
@@ -288,7 +303,11 @@ export function Eu5DataTable<TData extends RowData>({
       : {}),
   });
 
-  const rows = table.getRowModel().rows;
+  const sortedRows = table.getRowModel().rows;
+  const rows = useMemo(
+    () => limitRows(sortedRows, rowLimit, (row) => row.original),
+    [sortedRows, rowLimit],
+  );
   const filteredCount = data.length;
   const displayTotal = totalCount ?? data.length;
   const showTitleCount = totalCount !== undefined || data.length !== filteredCount;
