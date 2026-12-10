@@ -1130,7 +1130,7 @@ fn technologies<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::
         {
             c.row(Kind::Technology, &category)
                 .role(Role::AheadOfTime)
-                .label("")
+                .label(format!("ahead_of_time_{category}_tech"))
                 .modifiers(ahead)?;
         }
 
@@ -1140,7 +1140,10 @@ fn technologies<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::
             .filter_map(|field| field.value()?.as_block());
         for (level, block) in levels.enumerate() {
             let level = u8::try_from(level)?;
-            let row = c.row(Kind::Technology, &category).part(level).label("");
+            let row = c
+                .row(Kind::Technology, &category)
+                .part(level)
+                .label(format!("{category}_tech_cs_{level}_name"));
             for field in block.fields() {
                 let key = field.key().as_bytes();
                 let Some(token) = field.value().and_then(|v| v.as_scalar_token()) else {

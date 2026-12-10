@@ -186,6 +186,12 @@ fn try_catalog(files: &[(&str, &str)]) -> anyhow::Result<ModifierCatalog> {
         ("serfdom", "Serfdom"),
         ("estate_nobles", "Nobility"),
         ("estate_nobles_land_rights", "$ESTATE_NAME$ Land Rights"),
+        ("mil_tech_cs_1_name", "Medieval Military"),
+        ("RANK_3", "Empire"),
+        ("DEFENDER_OF_FAITH", "Defender of the Faith"),
+        ("merchant_personality", "Merchant"),
+        ("reichsreform_title", "§OCall for Reichsreform§!"),
+        ("focused", "Inward and £adm£ Focus"),
         ("western_tech", "Western Technology Group: §Y$VAL$%§!"),
         ("MODIFIER_DEVELOPMENT_COST", "Development Cost"),
         ("MODIFIER_MAY_REFILL_GARRISON", "May Refill Garrison"),
@@ -222,6 +228,62 @@ fn test_syntax_errors() {
             assert!(error.contains(path), "{error}");
         }
     }
+}
+
+#[test]
+fn test_labels() {
+    let catalog = catalog(&[
+        (
+            "common/technologies/mil.txt",
+            "monarch_power = MIL technology = { combat_width = 15 } technology = { combat_width = 20 }",
+        ),
+        (
+            "common/government_ranks/ranks.txt",
+            "3 = { land_morale = 1 }",
+        ),
+        (
+            "common/defender_of_faith/tiers.txt",
+            "defender_of_faith_1 = { modifier = { land_morale = 1 } }",
+        ),
+        (
+            "common/ancestor_personalities/core.txt",
+            "ancestor_merchant_personality = { land_morale = 1 }",
+        ),
+        (
+            "common/imperial_reforms/hre.txt",
+            "reichsreform = { emperor = { land_morale = 1 } }",
+        ),
+        (
+            "common/estates/eunuchs.txt",
+            "estate_eunuchs = { influence_modifier = { desc = focused influence = 5 } }",
+        ),
+    ]);
+    let cases = [
+        (Kind::GovernmentRank, "3", "Empire"),
+        (
+            Kind::DefenderOfFaith,
+            "defender_of_faith_1",
+            "Defender of the Faith",
+        ),
+        (
+            Kind::AncestorPersonality,
+            "ancestor_merchant_personality",
+            "Merchant",
+        ),
+        (
+            Kind::ImperialReform,
+            "reichsreform",
+            "Call for Reichsreform",
+        ),
+        (Kind::Estate, "estate_eunuchs", "Inward and Focus"),
+    ];
+    for (kind, name, label) in cases {
+        assert_eq!(row(&catalog, kind, name).label(), label);
+    }
+
+    let levels = rows(&catalog, Kind::Technology, "mil");
+    let labels = levels.iter().map(|x| x.label()).collect::<Vec<_>>();
+    assert_eq!(labels, vec!["", "Medieval Military"]);
 }
 
 struct Found<'c> {

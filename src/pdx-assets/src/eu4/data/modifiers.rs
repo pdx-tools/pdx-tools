@@ -442,7 +442,22 @@ impl<'s, 't, 'a> Collector<'s, 't, 'a> {
         let labels = rows
             .iter()
             .map(|(row, _)| {
-                let label = localization.get(&row.label).map_or("", String::as_str);
+                // Some sources have no string under their own name
+                let label = localization
+                    .get(&row.label)
+                    .or_else(|| {
+                        let key = &row.label;
+                        localization.get(&match row.kind {
+                            Kind::GovernmentRank => format!("RANK_{key}"),
+                            // Before 1.35, the tiers share a name
+                            Kind::DefenderOfFaith => "DEFENDER_OF_FAITH".to_string(),
+                            // An ancestor has the personality of a ruler
+                            Kind::AncestorPersonality => key.replacen("ancestor_", "", 1),
+                            // Like a decision, as an imperial reform
+                            _ => format!("{key}_title"),
+                        })
+                    })
+                    .map_or("", String::as_str);
                 let estate = (row.kind == Kind::EstatePrivilege)
                     .then(|| self.privilege_estates.get(&row.name))
                     .flatten()
@@ -524,9 +539,9 @@ impl<'s, 't, 'a> Collector<'s, 't, 'a> {
     }
 }
 
-/// A localized label without its formatting: color codes like `§Y`, and
-/// placeholders like `$VAL$`. A privilege's `$ESTATE_NAME$` becomes the
-/// name of its estate.
+/// A localized label without its formatting: color codes like `§Y`, icons
+/// like `£adm£`, and placeholders like `$VAL$`. A privilege's
+/// `$ESTATE_NAME$` becomes the name of its estate.
 fn clean_label(label: &str, estate: Option<&str>) -> String {
     let label = match estate {
         Some(estate) => label.replace("$ESTATE_NAME$", estate),
@@ -534,14 +549,16 @@ fn clean_label(label: &str, estate: Option<&str>) -> String {
     };
     let mut out = String::with_capacity(label.len());
     let mut chars = label.chars();
-    let mut in_placeholder = false;
+    let mut in_code = false;
     while let Some(c) = chars.next() {
         match c {
             '§' => {
                 chars.next();
             }
-            '$' => in_placeholder = !in_placeholder,
-            _ if !in_placeholder => out.push(c),
+            '$' | '£' => in_code = !in_code,
+            // Codes leave the spaces on both of their sides
+            ' ' if out.ends_with(' ') => {}
+            _ if !in_code => out.push(c),
             _ => {}
         }
     }
