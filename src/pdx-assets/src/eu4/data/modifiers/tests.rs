@@ -107,12 +107,17 @@ fn test_condition_compiler() {
             "if = { limit = { ai = yes } stability = 2 }",
             "Ai Stability>=20000 And(2) Ai Not(1) Or(2)",
         ),
-        // Comparisons with scopes are not modeled, and always true folds
-        // away from a conjunction
+        // Comparisons with scopes are not modeled, but a name can look like a
+        // scope
         (
-            "religion = ROOT culture = event_target:x",
-            "Unsupported:religion Unsupported:culture And(2)",
+            "religion = ROOT tag = emperor culture = event_target:x",
+            "Unsupported:religion Unsupported:tag Unsupported:culture And(3)",
         ),
+        (
+            "has_dlc = \"Emperor\" has_country_flag = owner",
+            "HasDlc:Emperor HasCountryFlag:owner And(2)",
+        ),
+        // Always true folds away from a conjunction
         (
             "always = yes OR = { always = yes ai = yes }",
             "True Ai Or(2)",

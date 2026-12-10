@@ -165,6 +165,54 @@ fn atom(key: &[u8]) -> Option<Atom> {
         .map(|&(_, atom)| atom)
 }
 
+/// Whether a trigger's value can be a scope, as in `religion = ROOT`. The
+/// value of any other trigger is a name that may look like a scope, as in
+/// `has_dlc = "Emperor"`.
+fn compares_scopes(op: Op) -> bool {
+    matches!(
+        op,
+        Op::Tag
+            | Op::WasTag
+            | Op::ControlledBy
+            | Op::OwnedBy
+            | Op::Religion
+            | Op::ReligionGroup
+            | Op::SecondaryReligion
+            | Op::SecondaryReligionGroup
+            | Op::DominantReligion
+            | Op::HreReligion
+            | Op::HasHarmonizedWith
+            | Op::PrimaryCulture
+            | Op::AcceptedCulture
+            | Op::Culture
+            | Op::CultureGroup
+            | Op::TechnologyGroup
+            | Op::Continent
+            | Op::Region
+            | Op::Superregion
+            | Op::Area
+            | Op::TradeGoods
+    )
+}
+
+fn is_scope(value: &[u8]) -> bool {
+    let value = value.to_ascii_lowercase();
+    matches!(
+        value.as_slice(),
+        b"root"
+            | b"from"
+            | b"fromfrom"
+            | b"fromfromfrom"
+            | b"prev"
+            | b"prevprev"
+            | b"this"
+            | b"owner"
+            | b"controller"
+            | b"emperor"
+            | b"capital"
+    ) || value.starts_with(b"event_target:")
+}
+
 pub fn word(op: Op, operand: u32) -> u32 {
     debug_assert!(operand <= MAX_OPERAND);
     (u32::from(op.0) << 24) | operand
@@ -629,23 +677,8 @@ impl<'t, 'a> Compiler<'_, '_, 't, 'a> {
                 };
                 // A scope as the value, like `religion = ROOT`, compares
                 // with a scope that the program does not track.
-                let lower = text.to_ascii_lowercase();
-                let scope_value = matches!(
-                    lower.as_slice(),
-                    b"root"
-                        | b"from"
-                        | b"fromfrom"
-                        | b"fromfromfrom"
-                        | b"prev"
-                        | b"prevprev"
-                        | b"this"
-                        | b"owner"
-                        | b"controller"
-                        | b"emperor"
-                        | b"capital"
-                ) || lower.starts_with(b"event_target:")
-                    || text.contains(&b'$');
-                if scope_value {
+                let scope_value = compares_scopes(op) && is_scope(&text);
+                if scope_value || text.contains(&b'$') {
                     return self.unsupported(key);
                 }
                 let id = self
