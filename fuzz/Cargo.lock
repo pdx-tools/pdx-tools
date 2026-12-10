@@ -34,7 +34,7 @@ checksum = "3bc62ac97cc33321f50863d514c3bc38a453947a8f9e781137e47c7401020aed"
 [[package]]
 name = "arena-serde"
 version = "0.1.0"
-source = "git+https://github.com/rakaly/jomini.git#6a2abb8d0c9eb5ad836f7a898bec3538e79e90c1"
+source = "git+https://github.com/rakaly/jomini.git#b80709a31d92126f9bb227ff95c4d361c8a5c256"
 dependencies = [
  "arena-serde-derive",
  "bumpalo",
@@ -44,7 +44,7 @@ dependencies = [
 [[package]]
 name = "arena-serde-derive"
 version = "0.1.0"
-source = "git+https://github.com/rakaly/jomini.git#6a2abb8d0c9eb5ad836f7a898bec3538e79e90c1"
+source = "git+https://github.com/rakaly/jomini.git#b80709a31d92126f9bb227ff95c4d361c8a5c256"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -221,7 +221,7 @@ version = "0.1.0"
 [[package]]
 name = "eu4save"
 version = "0.8.2"
-source = "git+https://github.com/rakaly/jomini.git#6a2abb8d0c9eb5ad836f7a898bec3538e79e90c1"
+source = "git+https://github.com/rakaly/jomini.git#b80709a31d92126f9bb227ff95c4d361c8a5c256"
 dependencies = [
  "flate2",
  "jomini",
@@ -256,7 +256,7 @@ dependencies = [
 [[package]]
 name = "eu5save"
 version = "0.1.0"
-source = "git+https://github.com/rakaly/jomini.git#6a2abb8d0c9eb5ad836f7a898bec3538e79e90c1"
+source = "git+https://github.com/rakaly/jomini.git#b80709a31d92126f9bb227ff95c4d361c8a5c256"
 dependencies = [
  "arena-serde",
  "bumpalo",
