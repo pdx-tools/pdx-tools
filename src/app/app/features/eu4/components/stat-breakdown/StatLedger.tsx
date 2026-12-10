@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { cx } from "class-variance-authority";
+import { MONTH_ABBR } from "@/features/timeline/date";
 import type { StatBreakdown, StatGroup, StatLine } from "@/wasm/wasm_eu4";
 import { AdjustmentLabel } from "./AdjustmentRow";
 import { WideRow } from "./WideRow";
@@ -33,6 +34,15 @@ function formatTotal(x: number, digits: number) {
   return withMinus(
     x.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits }),
   );
+}
+
+/** When a line ends, or what it is from */
+function formatNote({ until, kind }: StatLine) {
+  if (until) {
+    const [year, month] = until.split("-");
+    return `until ${MONTH_ABBR[Number(month)]} ${year}`;
+  }
+  return kind?.replaceAll("-", " ");
 }
 
 export type StatTotal = {
@@ -75,12 +85,14 @@ function Capped({ uncapped, children }: { uncapped: string; children: ReactNode 
 
 function Row({
   name,
+  note,
   value,
   className,
   valueClassName = className,
   ruled,
 }: {
   name: ReactNode;
+  note?: string;
   value: ReactNode;
   className?: string;
   valueClassName?: string;
@@ -95,6 +107,13 @@ function Row({
         className={cx("pr-4 text-left align-top font-normal wrap-anywhere", padding, className)}
       >
         {name}
+        {note ? (
+          <>
+            {/* Not a margin, which would indent a note that wraps */}
+            {"\u2002"}
+            <span className={cx("inline-block text-xs not-italic", tone.muted)}>{note}</span>
+          </>
+        ) : null}
       </th>
       <td
         className={cx(
@@ -213,6 +232,7 @@ function Group({
         <Row
           key={i}
           name={line.name}
+          note={formatNote(line)}
           value={formatLine(line.value)}
           className={tone.name}
           valueClassName={lineClass(line)}
@@ -236,6 +256,7 @@ function Group({
               {line.name}
             </>
           }
+          note={formatNote(line)}
           value={formatLine(line.value)}
           className={cx("italic", tone.muted)}
           ruled={i === 0}

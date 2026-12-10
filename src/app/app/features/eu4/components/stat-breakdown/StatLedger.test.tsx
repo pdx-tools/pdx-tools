@@ -133,6 +133,26 @@ test("uncertain lines end their group with the range of its sum", () => {
   ]);
 });
 
+test("a line tells when it ends, or else what it is from", () => {
+  const breakdown = stat([
+    group({
+      lines: [
+        { name: "Golden Era", value: -0.1, until: "1508-05-31" },
+        { name: "Cloth", value: -0.1, kind: "trade-good" },
+        { name: "Center of Trade", value: -0.05, kind: "center-of-trade", until: "1508-12-01" },
+        { name: "Free Cities", value: -0.1, kind: "idea", uncertain: true },
+      ],
+    }),
+  ]);
+
+  expect(rows(<StatLedger breakdown={breakdown} />).slice(2)).toEqual([
+    ["Golden Era\u2002until May 1508", "−10%"],
+    ["Cloth\u2002trade good", "−10%"],
+    ["Center of Trade\u2002until Dec 1508", "−5%"],
+    ["May apply: Free Cities\u2002idea", "−10%"],
+  ]);
+});
+
 test("editing replaces the adjustment of the province only", () => {
   const breakdown = stat([
     group({ label: "Reform", lines: [{ name: "Inward Focus", value: -0.05 }] }),

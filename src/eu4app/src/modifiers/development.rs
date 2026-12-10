@@ -128,6 +128,7 @@ impl DevelopmentCost {
                     source: LineSource::Engine("Capital city"),
                     value: -(discount as i32),
                     certainty: Certainty::Certain,
+                    until: None,
                 });
             }
         }
@@ -173,6 +174,7 @@ impl DevelopmentCost {
                 source: LineSource::User(adjustment),
                 value: (value * f64::from(ONE)).round() as i32,
                 certainty: Certainty::Certain,
+                until: None,
             });
         }
     }
@@ -191,6 +193,7 @@ impl DevelopmentCost {
                     source: LineSource::Row(row.id(), x.key),
                     value: x.value,
                     certainty: Certainty::Certain,
+                    until: None,
                 }));
             }
         }
@@ -273,6 +276,7 @@ impl DevelopmentCost {
                 source: LineSource::Engine("Modifier"),
                 value,
                 certainty: Certainty::Certain,
+                until: None,
             }],
         });
         Self {

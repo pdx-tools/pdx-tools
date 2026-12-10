@@ -1,6 +1,7 @@
 use crate::parse;
 use eu4app::{
     Assume, Certainty, EdictChange, Eu4Workspace, InstitutionCost, StatAdjustment, StatBreakdown,
+    StatLineKind,
 };
 use eu4game::modifiers::{
     ConditionOp, ConditionOperand, MODIFIER_VALUE_SCALE, ModifierRole, ModifierSourceKind,
@@ -251,6 +252,51 @@ fn ports_of_a_random_new_world() {
         [(entrepot.clone(), true), (market_town, true)]
     );
     assert_eq!(centers(227), [(entrepot, false)]);
+}
+
+#[test]
+fn lines_say_what_they_are_from_and_when_they_end() {
+    let noted = |ws: &Eu4Workspace, id| {
+        let lines = breakdown(ws, id).groups.into_iter().flat_map(|x| x.lines);
+        lines
+            .filter(|x| x.kind.is_some() || x.until.is_some())
+            .map(|x| (x.name, x.kind, x.until))
+            .collect::<Vec<_>>()
+    };
+    let line = |name: &str, kind, until: Option<&str>| {
+        let until = until.map(|x| Eu4Date::parse(x).unwrap());
+        (name.to_string(), kind, until)
+    };
+    let Some(ws) = lippe() else { return };
+    // The modifier of a country, and those of a province and a golden era
+    let ghazzah = [
+        line("Maliki Scholars", None, Some("1479.11.7")),
+        line("Diwan al-Khass", Some(StatLineKind::Reform), None),
+    ];
+    assert_eq!(noted(&ws, 364), ghazzah);
+    let capital = [
+        line("Cloth", Some(StatLineKind::TradeGood), None),
+        line("Golden Era", None, Some("1514.1.1")),
+        line("Growth of Capital", None, Some("1484.12.1")),
+        line("Renaissance", Some(StatLineKind::Institution), None),
+    ];
+    assert_eq!(noted(&ws, 4775), capital);
+
+    // Not the ambition of its "Infrastructure Ideas"
+    let genoa = [
+        line("The Grand Council", Some(StatLineKind::Idea), None),
+        line("Cloth", Some(StatLineKind::TradeGood), None),
+        line("Renaissance", Some(StatLineKind::Institution), None),
+    ];
+    assert_eq!(noted(&ws, 4719), genoa);
+
+    // The date of a modifier that does not end
+    let ws = edited("Lippe.eu4", |game| {
+        let province = game.provinces.get_mut(&ProvinceId::from(4775)).unwrap();
+        province.modifiers[0].date = Some(Eu4Date::parse("-1.1.1").unwrap());
+    });
+    let capital = noted(&ws.unwrap(), 4775);
+    assert!(!capital.iter().any(|x| x.0 == "Growth of Capital"));
 }
 
 /// A desert of 25 development whose infrastructure was expanded once, for

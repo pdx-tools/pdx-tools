@@ -3,12 +3,14 @@
 
 use super::{
     Certainty, Contribution, CountryModifiers, MODIFIER_VALUE_SCALE, ModifierCatalog,
-    ModifierKeyId, ModifierResolver, ModifierRowId, ProvinceModifiers,
+    ModifierKeyId, ModifierResolver, ModifierRole, ModifierRow, ModifierRowId, ModifierSourceKind,
+    ProvinceModifiers,
 };
 use crate::models::{
     StatAdjustment, StatBaseValue, StatBetter, StatBound, StatBounds, StatBreakdown, StatCap,
-    StatGroup, StatLine, StatOp,
+    StatGroup, StatLine, StatLineKind, StatOp,
 };
+use eu4save::Eu4Date;
 use std::cmp::Reverse;
 
 const ONE: i32 = MODIFIER_VALUE_SCALE;
@@ -66,6 +68,8 @@ pub struct Line {
     /// In ten-thousandths
     pub value: i32,
     pub certainty: Certainty,
+    /// When it ends, if the save tells
+    pub until: Option<Eu4Date>,
 }
 
 impl From<&Contribution> for Line {
@@ -74,6 +78,7 @@ impl From<&Contribution> for Line {
             source: LineSource::Row(x.row, x.key),
             value: x.value,
             certainty: x.certainty,
+            until: x.until,
         }
     }
 }
@@ -189,6 +194,43 @@ impl Clamped {
 pub struct StatValue {
     pub total: Clamped,
     pub sums: Vec<Clamped>,
+}
+
+/// What gives a modifier, unless its name already says so, like those of
+/// terrains and static modifiers, or the save does not: event modifiers are
+/// from missions, decisions, and privileges too.
+fn line_kind(row: ModifierRow) -> Option<StatLineKind> {
+    use ModifierSourceKind as Kind;
+    use StatLineKind::*;
+    Some(match row.kind() {
+        // The traditions and the ambition are named "Saxon Ideas"
+        Kind::Idea if matches!(row.role(), ModifierRole::Start | ModifierRole::Bonus) => {
+            return None;
+        }
+        Kind::Idea | Kind::CustomIdea => Idea,
+        Kind::Policy => Policy,
+        Kind::EstatePrivilege => Privilege,
+        Kind::GovernmentReform => Reform,
+        Kind::GovernmentMechanic => GovernmentPower,
+        Kind::GreatProject => Monument,
+        Kind::ReligiousSchool => School,
+        Kind::ChurchAspect | Kind::FetishistCult | Kind::GuruTeaching => Religion,
+        Kind::Isolationism => Isolationism,
+        Kind::GoldenBull => GoldenBull,
+        Kind::HolyOrder => HolyOrder,
+        Kind::Advisor => Advisor,
+        Kind::AgeAbility => AgeAbility,
+        Kind::Institution => Institution,
+        Kind::Building => Building,
+        Kind::TradeGood => TradeGood,
+        Kind::CenterOfTrade => CenterOfTrade,
+        Kind::TradeCompanyInvestment => TradeCompany,
+        Kind::StateEdict => Edict,
+        Kind::Disaster => Disaster,
+        Kind::Decree => Decree,
+        Kind::ImperialReform => ImperialReform,
+        _ => return None,
+    })
 }
 
 fn to_f64(x: i32) -> f64 {
@@ -308,6 +350,11 @@ impl Stat {
                         name: name(line),
                         value: to_f64(line.value),
                         uncertain: line.certainty == Certainty::Uncertain,
+                        kind: match line.source {
+                            LineSource::Row(row, _) => line_kind(resolver.catalog().row_by_id(row)),
+                            _ => None,
+                        },
+                        until: line.until,
                         user: match line.source {
                             LineSource::User(adjustment) => Some(adjustment),
                             _ => None,
@@ -350,6 +397,7 @@ mod tests {
                 source: LineSource::Engine("Line"),
                 value,
                 certainty,
+                until: None,
             })
             .collect();
         Stat {

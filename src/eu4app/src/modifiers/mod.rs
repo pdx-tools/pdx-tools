@@ -18,11 +18,11 @@ use collect::development_scaled;
 use condition::{Scope, Truth};
 pub(crate) use development::{DevelopmentCost, EXPAND_INFRASTRUCTURE_ADM_COST};
 use eu4game::modifiers::{
-    MODIFIER_VALUE_SCALE, ModifierCatalog, ModifierKeyId, ModifierRole, ModifierRowId,
+    MODIFIER_VALUE_SCALE, ModifierCatalog, ModifierKeyId, ModifierRole, ModifierRow, ModifierRowId,
     ModifierSourceKind,
 };
 use eu4save::{
-    CountryTag, ProvinceId,
+    CountryTag, Eu4Date, ProvinceId,
     models::{Country, StateEdict},
 };
 pub use stat::{Assume, GroupDef, LineSource, Stat, StatBase, StatDef};
@@ -84,6 +84,8 @@ pub struct Contribution {
     /// In ten-thousandths, after the row's scale
     pub value: i32,
     pub certainty: Certainty,
+    /// When it ends, if the save tells
+    pub until: Option<Eu4Date>,
 }
 
 /// Contributions sorted by key, so that the breakdown of a key is one

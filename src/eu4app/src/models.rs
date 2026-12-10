@@ -1506,10 +1506,47 @@ pub struct StatLine {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub uncertain: bool,
+    /// What gives the line, when its name does not say so
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub kind: Option<StatLineKind>,
+    /// When the line ends
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub until: Option<Eu4Date>,
     /// Set when the user added the line
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub user: Option<StatAdjustment>,
+}
+
+/// What gives a modifier
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "kebab-case")]
+pub enum StatLineKind {
+    Advisor,
+    AgeAbility,
+    Building,
+    CenterOfTrade,
+    Decree,
+    Disaster,
+    Edict,
+    GoldenBull,
+    GovernmentPower,
+    HolyOrder,
+    Idea,
+    ImperialReform,
+    Institution,
+    Isolationism,
+    Monument,
+    Policy,
+    Privilege,
+    Reform,
+    Religion,
+    School,
+    TradeCompany,
+    TradeGood,
 }
 
 /// What a user's correction applies to
