@@ -70,10 +70,31 @@ pub struct DefaultMap {
     pub lakes: Vec<ProvinceId>,
 }
 
-#[derive(Deserialize)]
-struct ClimateData {
+/// The province lists of map/climate.txt
+#[derive(Deserialize, Default, Debug)]
+pub struct ClimateData {
     #[serde(default)]
-    impassable: Vec<ProvinceId>,
+    pub impassable: Vec<ProvinceId>,
+    #[serde(default)]
+    pub tropical: Vec<ProvinceId>,
+    #[serde(default)]
+    pub arid: Vec<ProvinceId>,
+    #[serde(default)]
+    pub arctic: Vec<ProvinceId>,
+}
+
+impl ClimateData {
+    pub fn climates(&self) -> HashMap<ProvinceId, schemas::eu4::Climate> {
+        use schemas::eu4::Climate;
+        [
+            (&self.tropical, Climate::Tropical),
+            (&self.arid, Climate::Arid),
+            (&self.arctic, Climate::Arctic),
+        ]
+        .into_iter()
+        .flat_map(|(ids, climate)| ids.iter().map(move |&id| (id, climate)))
+        .collect()
+    }
 }
 
 impl Terrain {
@@ -223,9 +244,8 @@ pub fn parse_definition(data: &[u8]) -> HashMap<u16, Rgb> {
     result
 }
 
-pub fn parse_impassable_provinces(data: &[u8]) -> anyhow::Result<Vec<ProvinceId>> {
-    let climate: ClimateData = crate::eu4::deserialize(data).context("unable to parse climate")?;
-    Ok(climate.impassable)
+pub fn parse_climate(data: &[u8]) -> anyhow::Result<ClimateData> {
+    crate::eu4::deserialize(data).context("unable to parse climate")
 }
 
 /// Parse the island size limit from common/defines.lua.
@@ -596,6 +616,7 @@ pub struct GameProvince {
     pub id: ProvinceId,
     pub terrain: schemas::eu4::Terrain,
     pub province_is_on_an_island: bool,
+    pub climate: schemas::eu4::Climate,
 }
 
 #[cfg(test)]
@@ -767,9 +788,14 @@ mod tests {
     #[test]
     fn test_parse_map_province_lists() {
         let climate = b"tropical = { 1 2 } impassable = { 3 4 } equator_y_on_province_image = 656";
+        let climate = parse_climate(climate).unwrap();
         assert_eq!(
-            parse_impassable_provinces(climate).unwrap(),
+            climate.impassable,
             vec![ProvinceId::from(3), ProvinceId::from(4)]
+        );
+        assert_eq!(
+            climate.climates().get(&ProvinceId::from(2)),
+            Some(&schemas::eu4::Climate::Tropical)
         );
 
         assert_eq!(

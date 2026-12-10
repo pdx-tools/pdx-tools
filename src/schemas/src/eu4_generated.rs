@@ -195,6 +195,101 @@ impl<'a> flatbuffers::Verifiable for Terrain {
 
 impl flatbuffers::SimpleToVerifyInSlice for Terrain {}
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
+pub const ENUM_MIN_CLIMATE: u8 = 0;
+#[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
+pub const ENUM_MAX_CLIMATE: u8 = 3;
+#[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
+#[allow(non_camel_case_types)]
+pub const ENUM_VALUES_CLIMATE: [Climate; 4] = [
+  Climate::Temperate,
+  Climate::Tropical,
+  Climate::Arid,
+  Climate::Arctic,
+];
+
+/// The climate of map/climate.txt. Each climate but temperate is also the
+/// name of a static modifier.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+#[repr(transparent)]
+pub struct Climate(pub u8);
+#[allow(non_upper_case_globals)]
+impl Climate {
+  pub const Temperate: Self = Self(0);
+  pub const Tropical: Self = Self(1);
+  pub const Arid: Self = Self(2);
+  pub const Arctic: Self = Self(3);
+
+  pub const ENUM_MIN: u8 = 0;
+  pub const ENUM_MAX: u8 = 3;
+  pub const ENUM_VALUES: &'static [Self] = &[
+    Self::Temperate,
+    Self::Tropical,
+    Self::Arid,
+    Self::Arctic,
+  ];
+  /// Returns the variant's name or "" if unknown.
+  pub fn variant_name(self) -> Option<&'static str> {
+    match self {
+      Self::Temperate => Some("Temperate"),
+      Self::Tropical => Some("Tropical"),
+      Self::Arid => Some("Arid"),
+      Self::Arctic => Some("Arctic"),
+      _ => None,
+    }
+  }
+}
+impl core::fmt::Debug for Climate {
+  fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
+    if let Some(name) = self.variant_name() {
+      f.write_str(name)
+    } else {
+      f.write_fmt(format_args!("<UNKNOWN {:?}>", self.0))
+    }
+  }
+}
+impl<'a> flatbuffers::Follow<'a> for Climate {
+  type Inner = Self;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    let b = flatbuffers::read_scalar_at::<u8>(buf, loc);
+    Self(b)
+  }
+}
+
+impl flatbuffers::Push for Climate {
+    type Output = Climate;
+    #[inline]
+    unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
+        flatbuffers::emplace_scalar::<u8>(dst, self.0);
+    }
+}
+
+impl flatbuffers::EndianScalar for Climate {
+  type Scalar = u8;
+  #[inline]
+  fn to_little_endian(self) -> u8 {
+    self.0.to_le()
+  }
+  #[inline]
+  #[allow(clippy::wrong_self_convention)]
+  fn from_little_endian(v: u8) -> Self {
+    let b = u8::from_le(v);
+    Self(b)
+  }
+}
+
+impl<'a> flatbuffers::Verifiable for Climate {
+  #[inline]
+  fn run_verifier(
+    v: &mut flatbuffers::Verifier, pos: usize
+  ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
+    use self::flatbuffers::Verifiable;
+    u8::run_verifier(v, pos)
+  }
+}
+
+impl flatbuffers::SimpleToVerifyInSlice for Climate {}
+#[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
 pub const ENUM_MIN_LAND_UNIT_KIND: u8 = 0;
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
 pub const ENUM_MAX_LAND_UNIT_KIND: u8 = 2;
@@ -376,6 +471,1422 @@ impl<'a> flatbuffers::Verifiable for NavalUnitKind {
 }
 
 impl flatbuffers::SimpleToVerifyInSlice for NavalUnitKind {}
+#[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
+pub const ENUM_MIN_MODIFIER_SOURCE_KIND: u8 = 0;
+#[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
+pub const ENUM_MAX_MODIFIER_SOURCE_KIND: u8 = 54;
+#[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
+#[allow(non_camel_case_types)]
+pub const ENUM_VALUES_MODIFIER_SOURCE_KIND: [ModifierSourceKind; 55] = [
+  ModifierSourceKind::StaticModifier,
+  ModifierSourceKind::EventModifier,
+  ModifierSourceKind::TriggeredModifier,
+  ModifierSourceKind::ProvinceTriggeredModifier,
+  ModifierSourceKind::Idea,
+  ModifierSourceKind::CustomIdea,
+  ModifierSourceKind::Policy,
+  ModifierSourceKind::EstatePrivilege,
+  ModifierSourceKind::Estate,
+  ModifierSourceKind::EstateCrownLand,
+  ModifierSourceKind::GovernmentReform,
+  ModifierSourceKind::GovernmentRank,
+  ModifierSourceKind::GovernmentMechanic,
+  ModifierSourceKind::GreatProject,
+  ModifierSourceKind::Religion,
+  ModifierSourceKind::ReligiousSchool,
+  ModifierSourceKind::ChurchAspect,
+  ModifierSourceKind::PersonalDeity,
+  ModifierSourceKind::FetishistCult,
+  ModifierSourceKind::Guru,
+  ModifierSourceKind::GuruTeaching,
+  ModifierSourceKind::OrthodoxIcon,
+  ModifierSourceKind::ReligiousReform,
+  ModifierSourceKind::Fervor,
+  ModifierSourceKind::Isolationism,
+  ModifierSourceKind::DefenderOfFaith,
+  ModifierSourceKind::Advisor,
+  ModifierSourceKind::RulerPersonality,
+  ModifierSourceKind::LeaderPersonality,
+  ModifierSourceKind::AncestorPersonality,
+  ModifierSourceKind::AgeAbility,
+  ModifierSourceKind::Institution,
+  ModifierSourceKind::Technology,
+  ModifierSourceKind::Building,
+  ModifierSourceKind::TradeGood,
+  ModifierSourceKind::Terrain,
+  ModifierSourceKind::CenterOfTrade,
+  ModifierSourceKind::StateEdict,
+  ModifierSourceKind::HolyOrder,
+  ModifierSourceKind::TradeCompanyInvestment,
+  ModifierSourceKind::TradingPolicy,
+  ModifierSourceKind::ParliamentIssue,
+  ModifierSourceKind::Faction,
+  ModifierSourceKind::Disaster,
+  ModifierSourceKind::Decree,
+  ModifierSourceKind::GoldenBull,
+  ModifierSourceKind::Hegemon,
+  ModifierSourceKind::SubjectTypeUpgrade,
+  ModifierSourceKind::ImperialReform,
+  ModifierSourceKind::FederationAdvancement,
+  ModifierSourceKind::FlagshipModification,
+  ModifierSourceKind::NavalDoctrine,
+  ModifierSourceKind::Professionalism,
+  ModifierSourceKind::MercenaryCompany,
+  ModifierSourceKind::NativeAdvancement,
+];
+
+/// The game feature that a modifier source belongs to. Its name is the script
+/// identifier that a save refers to.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+#[repr(transparent)]
+pub struct ModifierSourceKind(pub u8);
+#[allow(non_upper_case_globals)]
+impl ModifierSourceKind {
+  pub const StaticModifier: Self = Self(0);
+  pub const EventModifier: Self = Self(1);
+  pub const TriggeredModifier: Self = Self(2);
+  pub const ProvinceTriggeredModifier: Self = Self(3);
+  /// An idea group: the start (traditions), each idea in unlock order, and
+  /// the bonus (ambition).
+  pub const Idea: Self = Self(4);
+  pub const CustomIdea: Self = Self(5);
+  pub const Policy: Self = Self(6);
+  pub const EstatePrivilege: Self = Self(7);
+  pub const Estate: Self = Self(8);
+  pub const EstateCrownLand: Self = Self(9);
+  pub const GovernmentReform: Self = Self(10);
+  pub const GovernmentRank: Self = Self(11);
+  /// A power of a government mechanic, like `russian_administrative_rule`.
+  pub const GovernmentMechanic: Self = Self(12);
+  pub const GreatProject: Self = Self(13);
+  pub const Religion: Self = Self(14);
+  pub const ReligiousSchool: Self = Self(15);
+  pub const ChurchAspect: Self = Self(16);
+  pub const PersonalDeity: Self = Self(17);
+  pub const FetishistCult: Self = Self(18);
+  pub const Guru: Self = Self(19);
+  pub const GuruTeaching: Self = Self(20);
+  pub const OrthodoxIcon: Self = Self(21);
+  pub const ReligiousReform: Self = Self(22);
+  pub const Fervor: Self = Self(23);
+  pub const Isolationism: Self = Self(24);
+  pub const DefenderOfFaith: Self = Self(25);
+  pub const Advisor: Self = Self(26);
+  pub const RulerPersonality: Self = Self(27);
+  pub const LeaderPersonality: Self = Self(28);
+  pub const AncestorPersonality: Self = Self(29);
+  pub const AgeAbility: Self = Self(30);
+  pub const Institution: Self = Self(31);
+  /// A technology category (adm, dip, mil): one row per level.
+  pub const Technology: Self = Self(32);
+  pub const Building: Self = Self(33);
+  pub const TradeGood: Self = Self(34);
+  pub const Terrain: Self = Self(35);
+  pub const CenterOfTrade: Self = Self(36);
+  pub const StateEdict: Self = Self(37);
+  pub const HolyOrder: Self = Self(38);
+  pub const TradeCompanyInvestment: Self = Self(39);
+  pub const TradingPolicy: Self = Self(40);
+  pub const ParliamentIssue: Self = Self(41);
+  pub const Faction: Self = Self(42);
+  pub const Disaster: Self = Self(43);
+  pub const Decree: Self = Self(44);
+  pub const GoldenBull: Self = Self(45);
+  pub const Hegemon: Self = Self(46);
+  pub const SubjectTypeUpgrade: Self = Self(47);
+  pub const ImperialReform: Self = Self(48);
+  pub const FederationAdvancement: Self = Self(49);
+  pub const FlagshipModification: Self = Self(50);
+  pub const NavalDoctrine: Self = Self(51);
+  pub const Professionalism: Self = Self(52);
+  pub const MercenaryCompany: Self = Self(53);
+  pub const NativeAdvancement: Self = Self(54);
+
+  pub const ENUM_MIN: u8 = 0;
+  pub const ENUM_MAX: u8 = 54;
+  pub const ENUM_VALUES: &'static [Self] = &[
+    Self::StaticModifier,
+    Self::EventModifier,
+    Self::TriggeredModifier,
+    Self::ProvinceTriggeredModifier,
+    Self::Idea,
+    Self::CustomIdea,
+    Self::Policy,
+    Self::EstatePrivilege,
+    Self::Estate,
+    Self::EstateCrownLand,
+    Self::GovernmentReform,
+    Self::GovernmentRank,
+    Self::GovernmentMechanic,
+    Self::GreatProject,
+    Self::Religion,
+    Self::ReligiousSchool,
+    Self::ChurchAspect,
+    Self::PersonalDeity,
+    Self::FetishistCult,
+    Self::Guru,
+    Self::GuruTeaching,
+    Self::OrthodoxIcon,
+    Self::ReligiousReform,
+    Self::Fervor,
+    Self::Isolationism,
+    Self::DefenderOfFaith,
+    Self::Advisor,
+    Self::RulerPersonality,
+    Self::LeaderPersonality,
+    Self::AncestorPersonality,
+    Self::AgeAbility,
+    Self::Institution,
+    Self::Technology,
+    Self::Building,
+    Self::TradeGood,
+    Self::Terrain,
+    Self::CenterOfTrade,
+    Self::StateEdict,
+    Self::HolyOrder,
+    Self::TradeCompanyInvestment,
+    Self::TradingPolicy,
+    Self::ParliamentIssue,
+    Self::Faction,
+    Self::Disaster,
+    Self::Decree,
+    Self::GoldenBull,
+    Self::Hegemon,
+    Self::SubjectTypeUpgrade,
+    Self::ImperialReform,
+    Self::FederationAdvancement,
+    Self::FlagshipModification,
+    Self::NavalDoctrine,
+    Self::Professionalism,
+    Self::MercenaryCompany,
+    Self::NativeAdvancement,
+  ];
+  /// Returns the variant's name or "" if unknown.
+  pub fn variant_name(self) -> Option<&'static str> {
+    match self {
+      Self::StaticModifier => Some("StaticModifier"),
+      Self::EventModifier => Some("EventModifier"),
+      Self::TriggeredModifier => Some("TriggeredModifier"),
+      Self::ProvinceTriggeredModifier => Some("ProvinceTriggeredModifier"),
+      Self::Idea => Some("Idea"),
+      Self::CustomIdea => Some("CustomIdea"),
+      Self::Policy => Some("Policy"),
+      Self::EstatePrivilege => Some("EstatePrivilege"),
+      Self::Estate => Some("Estate"),
+      Self::EstateCrownLand => Some("EstateCrownLand"),
+      Self::GovernmentReform => Some("GovernmentReform"),
+      Self::GovernmentRank => Some("GovernmentRank"),
+      Self::GovernmentMechanic => Some("GovernmentMechanic"),
+      Self::GreatProject => Some("GreatProject"),
+      Self::Religion => Some("Religion"),
+      Self::ReligiousSchool => Some("ReligiousSchool"),
+      Self::ChurchAspect => Some("ChurchAspect"),
+      Self::PersonalDeity => Some("PersonalDeity"),
+      Self::FetishistCult => Some("FetishistCult"),
+      Self::Guru => Some("Guru"),
+      Self::GuruTeaching => Some("GuruTeaching"),
+      Self::OrthodoxIcon => Some("OrthodoxIcon"),
+      Self::ReligiousReform => Some("ReligiousReform"),
+      Self::Fervor => Some("Fervor"),
+      Self::Isolationism => Some("Isolationism"),
+      Self::DefenderOfFaith => Some("DefenderOfFaith"),
+      Self::Advisor => Some("Advisor"),
+      Self::RulerPersonality => Some("RulerPersonality"),
+      Self::LeaderPersonality => Some("LeaderPersonality"),
+      Self::AncestorPersonality => Some("AncestorPersonality"),
+      Self::AgeAbility => Some("AgeAbility"),
+      Self::Institution => Some("Institution"),
+      Self::Technology => Some("Technology"),
+      Self::Building => Some("Building"),
+      Self::TradeGood => Some("TradeGood"),
+      Self::Terrain => Some("Terrain"),
+      Self::CenterOfTrade => Some("CenterOfTrade"),
+      Self::StateEdict => Some("StateEdict"),
+      Self::HolyOrder => Some("HolyOrder"),
+      Self::TradeCompanyInvestment => Some("TradeCompanyInvestment"),
+      Self::TradingPolicy => Some("TradingPolicy"),
+      Self::ParliamentIssue => Some("ParliamentIssue"),
+      Self::Faction => Some("Faction"),
+      Self::Disaster => Some("Disaster"),
+      Self::Decree => Some("Decree"),
+      Self::GoldenBull => Some("GoldenBull"),
+      Self::Hegemon => Some("Hegemon"),
+      Self::SubjectTypeUpgrade => Some("SubjectTypeUpgrade"),
+      Self::ImperialReform => Some("ImperialReform"),
+      Self::FederationAdvancement => Some("FederationAdvancement"),
+      Self::FlagshipModification => Some("FlagshipModification"),
+      Self::NavalDoctrine => Some("NavalDoctrine"),
+      Self::Professionalism => Some("Professionalism"),
+      Self::MercenaryCompany => Some("MercenaryCompany"),
+      Self::NativeAdvancement => Some("NativeAdvancement"),
+      _ => None,
+    }
+  }
+}
+impl core::fmt::Debug for ModifierSourceKind {
+  fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
+    if let Some(name) = self.variant_name() {
+      f.write_str(name)
+    } else {
+      f.write_fmt(format_args!("<UNKNOWN {:?}>", self.0))
+    }
+  }
+}
+impl<'a> flatbuffers::Follow<'a> for ModifierSourceKind {
+  type Inner = Self;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    let b = flatbuffers::read_scalar_at::<u8>(buf, loc);
+    Self(b)
+  }
+}
+
+impl flatbuffers::Push for ModifierSourceKind {
+    type Output = ModifierSourceKind;
+    #[inline]
+    unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
+        flatbuffers::emplace_scalar::<u8>(dst, self.0);
+    }
+}
+
+impl flatbuffers::EndianScalar for ModifierSourceKind {
+  type Scalar = u8;
+  #[inline]
+  fn to_little_endian(self) -> u8 {
+    self.0.to_le()
+  }
+  #[inline]
+  #[allow(clippy::wrong_self_convention)]
+  fn from_little_endian(v: u8) -> Self {
+    let b = u8::from_le(v);
+    Self(b)
+  }
+}
+
+impl<'a> flatbuffers::Verifiable for ModifierSourceKind {
+  #[inline]
+  fn run_verifier(
+    v: &mut flatbuffers::Verifier, pos: usize
+  ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
+    use self::flatbuffers::Verifiable;
+    u8::run_verifier(v, pos)
+  }
+}
+
+impl flatbuffers::SimpleToVerifyInSlice for ModifierSourceKind {}
+#[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
+pub const ENUM_MIN_MODIFIER_SCOPE: u8 = 0;
+#[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
+pub const ENUM_MAX_MODIFIER_SCOPE: u8 = 7;
+#[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
+#[allow(non_camel_case_types)]
+pub const ENUM_VALUES_MODIFIER_SCOPE: [ModifierScope; 8] = [
+  ModifierScope::Any,
+  ModifierScope::Country,
+  ModifierScope::Province,
+  ModifierScope::Area,
+  ModifierScope::Region,
+  ModifierScope::State,
+  ModifierScope::TradeNode,
+  ModifierScope::Unit,
+];
+
+/// What the entries of a row modify.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+#[repr(transparent)]
+pub struct ModifierScope(pub u8);
+#[allow(non_upper_case_globals)]
+impl ModifierScope {
+  /// Decided by where the save applies it, like an event modifier that can
+  /// be a country or a province modifier
+  pub const Any: Self = Self(0);
+  pub const Country: Self = Self(1);
+  /// The province that has the source
+  pub const Province: Self = Self(2);
+  /// Each province in the area of the source
+  pub const Area: Self = Self(3);
+  /// Each province in the region of the source
+  pub const Region: Self = Self(4);
+  /// Each province in the state of the source
+  pub const State: Self = Self(5);
+  /// Each province in the trade node of the source
+  pub const TradeNode: Self = Self(6);
+  /// Only the units that the source applies to, like special regiments,
+  /// mercenaries, or a flagship
+  pub const Unit: Self = Self(7);
+
+  pub const ENUM_MIN: u8 = 0;
+  pub const ENUM_MAX: u8 = 7;
+  pub const ENUM_VALUES: &'static [Self] = &[
+    Self::Any,
+    Self::Country,
+    Self::Province,
+    Self::Area,
+    Self::Region,
+    Self::State,
+    Self::TradeNode,
+    Self::Unit,
+  ];
+  /// Returns the variant's name or "" if unknown.
+  pub fn variant_name(self) -> Option<&'static str> {
+    match self {
+      Self::Any => Some("Any"),
+      Self::Country => Some("Country"),
+      Self::Province => Some("Province"),
+      Self::Area => Some("Area"),
+      Self::Region => Some("Region"),
+      Self::State => Some("State"),
+      Self::TradeNode => Some("TradeNode"),
+      Self::Unit => Some("Unit"),
+      _ => None,
+    }
+  }
+}
+impl core::fmt::Debug for ModifierScope {
+  fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
+    if let Some(name) = self.variant_name() {
+      f.write_str(name)
+    } else {
+      f.write_fmt(format_args!("<UNKNOWN {:?}>", self.0))
+    }
+  }
+}
+impl<'a> flatbuffers::Follow<'a> for ModifierScope {
+  type Inner = Self;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    let b = flatbuffers::read_scalar_at::<u8>(buf, loc);
+    Self(b)
+  }
+}
+
+impl flatbuffers::Push for ModifierScope {
+    type Output = ModifierScope;
+    #[inline]
+    unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
+        flatbuffers::emplace_scalar::<u8>(dst, self.0);
+    }
+}
+
+impl flatbuffers::EndianScalar for ModifierScope {
+  type Scalar = u8;
+  #[inline]
+  fn to_little_endian(self) -> u8 {
+    self.0.to_le()
+  }
+  #[inline]
+  #[allow(clippy::wrong_self_convention)]
+  fn from_little_endian(v: u8) -> Self {
+    let b = u8::from_le(v);
+    Self(b)
+  }
+}
+
+impl<'a> flatbuffers::Verifiable for ModifierScope {
+  #[inline]
+  fn run_verifier(
+    v: &mut flatbuffers::Verifier, pos: usize
+  ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
+    use self::flatbuffers::Verifiable;
+    u8::run_verifier(v, pos)
+  }
+}
+
+impl flatbuffers::SimpleToVerifyInSlice for ModifierScope {}
+#[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
+pub const ENUM_MIN_MODIFIER_ROLE: u8 = 0;
+#[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
+pub const ENUM_MAX_MODIFIER_ROLE: u8 = 20;
+#[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
+#[allow(non_camel_case_types)]
+pub const ENUM_VALUES_MODIFIER_ROLE: [ModifierRole; 21] = [
+  ModifierRole::Base,
+  ModifierRole::Start,
+  ModifierRole::Bonus,
+  ModifierRole::Secondary,
+  ModifierRole::AheadOfTime,
+  ModifierRole::Happy,
+  ModifierRole::Neutral,
+  ModifierRole::Angry,
+  ModifierRole::TradingIn,
+  ModifierRole::Emperor,
+  ModifierRole::Member,
+  ModifierRole::Elector,
+  ModifierRole::Overlord,
+  ModifierRole::Subject,
+  ModifierRole::Max,
+  ModifierRole::CompanyArea,
+  ModifierRole::CompanyRegion,
+  ModifierRole::OwnerCompanyRegion,
+  ModifierRole::MerchantCountries,
+  ModifierRole::SameFaith,
+  ModifierRole::Assimilation,
+];
+
+/// The part of a source that a row comes from, when a source has more than
+/// one kind of part.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+#[repr(transparent)]
+pub struct ModifierRole(pub u8);
+#[allow(non_upper_case_globals)]
+impl ModifierRole {
+  pub const Base: Self = Self(0);
+  /// Idea group traditions
+  pub const Start: Self = Self(1);
+  /// Idea group ambition
+  pub const Bonus: Self = Self(2);
+  /// A religion as the secondary religion of a syncretic country
+  pub const Secondary: Self = Self(3);
+  /// A technology category when the country is ahead of time in it
+  pub const AheadOfTime: Self = Self(4);
+  pub const Happy: Self = Self(5);
+  pub const Neutral: Self = Self(6);
+  pub const Angry: Self = Self(7);
+  /// A trade good bonus to the country that trades in it
+  pub const TradingIn: Self = Self(8);
+  pub const Emperor: Self = Self(9);
+  pub const Member: Self = Self(10);
+  pub const Elector: Self = Self(11);
+  pub const Overlord: Self = Self(12);
+  pub const Subject: Self = Self(13);
+  /// A hegemony at its maximum
+  pub const Max: Self = Self(14);
+  /// Trade company provinces in the area of an investment
+  pub const CompanyArea: Self = Self(15);
+  /// Trade company provinces in the region of an investment
+  pub const CompanyRegion: Self = Self(16);
+  /// The investor's trade company provinces in the region of an investment
+  pub const OwnerCompanyRegion: Self = Self(17);
+  /// Countries with a merchant in the trade node
+  pub const MerchantCountries: Self = Self(18);
+  /// A defender of the faith bonus for countries of the same faith
+  pub const SameFaith: Self = Self(19);
+  /// A government reform bonus for a culture that the country assimilated,
+  /// named by the scale arg subject
+  pub const Assimilation: Self = Self(20);
+
+  pub const ENUM_MIN: u8 = 0;
+  pub const ENUM_MAX: u8 = 20;
+  pub const ENUM_VALUES: &'static [Self] = &[
+    Self::Base,
+    Self::Start,
+    Self::Bonus,
+    Self::Secondary,
+    Self::AheadOfTime,
+    Self::Happy,
+    Self::Neutral,
+    Self::Angry,
+    Self::TradingIn,
+    Self::Emperor,
+    Self::Member,
+    Self::Elector,
+    Self::Overlord,
+    Self::Subject,
+    Self::Max,
+    Self::CompanyArea,
+    Self::CompanyRegion,
+    Self::OwnerCompanyRegion,
+    Self::MerchantCountries,
+    Self::SameFaith,
+    Self::Assimilation,
+  ];
+  /// Returns the variant's name or "" if unknown.
+  pub fn variant_name(self) -> Option<&'static str> {
+    match self {
+      Self::Base => Some("Base"),
+      Self::Start => Some("Start"),
+      Self::Bonus => Some("Bonus"),
+      Self::Secondary => Some("Secondary"),
+      Self::AheadOfTime => Some("AheadOfTime"),
+      Self::Happy => Some("Happy"),
+      Self::Neutral => Some("Neutral"),
+      Self::Angry => Some("Angry"),
+      Self::TradingIn => Some("TradingIn"),
+      Self::Emperor => Some("Emperor"),
+      Self::Member => Some("Member"),
+      Self::Elector => Some("Elector"),
+      Self::Overlord => Some("Overlord"),
+      Self::Subject => Some("Subject"),
+      Self::Max => Some("Max"),
+      Self::CompanyArea => Some("CompanyArea"),
+      Self::CompanyRegion => Some("CompanyRegion"),
+      Self::OwnerCompanyRegion => Some("OwnerCompanyRegion"),
+      Self::MerchantCountries => Some("MerchantCountries"),
+      Self::SameFaith => Some("SameFaith"),
+      Self::Assimilation => Some("Assimilation"),
+      _ => None,
+    }
+  }
+}
+impl core::fmt::Debug for ModifierRole {
+  fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
+    if let Some(name) = self.variant_name() {
+      f.write_str(name)
+    } else {
+      f.write_fmt(format_args!("<UNKNOWN {:?}>", self.0))
+    }
+  }
+}
+impl<'a> flatbuffers::Follow<'a> for ModifierRole {
+  type Inner = Self;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    let b = flatbuffers::read_scalar_at::<u8>(buf, loc);
+    Self(b)
+  }
+}
+
+impl flatbuffers::Push for ModifierRole {
+    type Output = ModifierRole;
+    #[inline]
+    unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
+        flatbuffers::emplace_scalar::<u8>(dst, self.0);
+    }
+}
+
+impl flatbuffers::EndianScalar for ModifierRole {
+  type Scalar = u8;
+  #[inline]
+  fn to_little_endian(self) -> u8 {
+    self.0.to_le()
+  }
+  #[inline]
+  #[allow(clippy::wrong_self_convention)]
+  fn from_little_endian(v: u8) -> Self {
+    let b = u8::from_le(v);
+    Self(b)
+  }
+}
+
+impl<'a> flatbuffers::Verifiable for ModifierRole {
+  #[inline]
+  fn run_verifier(
+    v: &mut flatbuffers::Verifier, pos: usize
+  ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
+    use self::flatbuffers::Verifiable;
+    u8::run_verifier(v, pos)
+  }
+}
+
+impl flatbuffers::SimpleToVerifyInSlice for ModifierRole {}
+#[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
+pub const ENUM_MIN_MODIFIER_SCALE: u8 = 0;
+#[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
+pub const ENUM_MAX_MODIFIER_SCALE: u8 = 43;
+#[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
+#[allow(non_camel_case_types)]
+pub const ENUM_VALUES_MODIFIER_SCALE: [ModifierScale; 44] = [
+  ModifierScale::None,
+  ModifierScale::AdvisorSkill,
+  ModifierScale::CustomIdeaLevel,
+  ModifierScale::EstateInfluence,
+  ModifierScale::EstateLoyalty,
+  ModifierScale::EstateLandShare,
+  ModifierScale::FactionInfluence,
+  ModifierScale::GovernmentPower,
+  ModifierScale::GovernmentPowerReverse,
+  ModifierScale::GovernmentPowerRange,
+  ModifierScale::CrownLand,
+  ModifierScale::Hegemony,
+  ModifierScale::PerPrince,
+  ModifierScale::Prestige,
+  ModifierScale::ArmyTradition,
+  ModifierScale::NavyTradition,
+  ModifierScale::PowerProjection,
+  ModifierScale::Absolutism,
+  ModifierScale::Stability,
+  ModifierScale::WarExhaustion,
+  ModifierScale::Inflation,
+  ModifierScale::Mercantilism,
+  ModifierScale::Legitimacy,
+  ModifierScale::RepublicanTradition,
+  ModifierScale::Devotion,
+  ModifierScale::HordeUnity,
+  ModifierScale::Meritocracy,
+  ModifierScale::Corruption,
+  ModifierScale::OverExtension,
+  ModifierScale::Development,
+  ModifierScale::LocalAutonomy,
+  ModifierScale::Devastation,
+  ModifierScale::Innovativeness,
+  ModifierScale::ReligiousUnity,
+  ModifierScale::Piety,
+  ModifierScale::Karma,
+  ModifierScale::Authority,
+  ModifierScale::Doom,
+  ModifierScale::Fervor,
+  ModifierScale::ChurchPower,
+  ModifierScale::PapalInfluence,
+  ModifierScale::Mandate,
+  ModifierScale::ImperialAuthority,
+  ModifierScale::LibertyDesire,
+];
+
+/// A save quantity that scales the entries of a row. The resolver multiplies
+/// each value by it.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+#[repr(transparent)]
+pub struct ModifierScale(pub u8);
+#[allow(non_upper_case_globals)]
+impl ModifierScale {
+  pub const None: Self = Self(0);
+  pub const AdvisorSkill: Self = Self(1);
+  /// The level of a custom idea
+  pub const CustomIdeaLevel: Self = Self(2);
+  pub const EstateInfluence: Self = Self(3);
+  pub const EstateLoyalty: Self = Self(4);
+  pub const EstateLandShare: Self = Self(5);
+  pub const FactionInfluence: Self = Self(6);
+  /// A government mechanic power, from its minimum to its maximum, or across
+  /// the row's scale range when it has one
+  pub const GovernmentPower: Self = Self(7);
+  /// As GovernmentPower, but full at the minimum
+  pub const GovernmentPowerReverse: Self = Self(8);
+  /// Unscaled, while a government mechanic power is within the row's range
+  pub const GovernmentPowerRange: Self = Self(9);
+  /// Unscaled, while the crown land share is within the row's range
+  pub const CrownLand: Self = Self(10);
+  /// The progress of a hegemony
+  pub const Hegemony: Self = Self(11);
+  /// The number of princes in the empire
+  pub const PerPrince: Self = Self(12);
+  pub const Prestige: Self = Self(13);
+  pub const ArmyTradition: Self = Self(14);
+  pub const NavyTradition: Self = Self(15);
+  pub const PowerProjection: Self = Self(16);
+  pub const Absolutism: Self = Self(17);
+  pub const Stability: Self = Self(18);
+  pub const WarExhaustion: Self = Self(19);
+  pub const Inflation: Self = Self(20);
+  pub const Mercantilism: Self = Self(21);
+  pub const Legitimacy: Self = Self(22);
+  pub const RepublicanTradition: Self = Self(23);
+  pub const Devotion: Self = Self(24);
+  pub const HordeUnity: Self = Self(25);
+  pub const Meritocracy: Self = Self(26);
+  pub const Corruption: Self = Self(27);
+  pub const OverExtension: Self = Self(28);
+  /// Province development
+  pub const Development: Self = Self(29);
+  pub const LocalAutonomy: Self = Self(30);
+  pub const Devastation: Self = Self(31);
+  pub const Innovativeness: Self = Self(32);
+  pub const ReligiousUnity: Self = Self(33);
+  pub const Piety: Self = Self(34);
+  pub const Karma: Self = Self(35);
+  pub const Authority: Self = Self(36);
+  pub const Doom: Self = Self(37);
+  pub const Fervor: Self = Self(38);
+  pub const ChurchPower: Self = Self(39);
+  pub const PapalInfluence: Self = Self(40);
+  pub const Mandate: Self = Self(41);
+  pub const ImperialAuthority: Self = Self(42);
+  pub const LibertyDesire: Self = Self(43);
+
+  pub const ENUM_MIN: u8 = 0;
+  pub const ENUM_MAX: u8 = 43;
+  pub const ENUM_VALUES: &'static [Self] = &[
+    Self::None,
+    Self::AdvisorSkill,
+    Self::CustomIdeaLevel,
+    Self::EstateInfluence,
+    Self::EstateLoyalty,
+    Self::EstateLandShare,
+    Self::FactionInfluence,
+    Self::GovernmentPower,
+    Self::GovernmentPowerReverse,
+    Self::GovernmentPowerRange,
+    Self::CrownLand,
+    Self::Hegemony,
+    Self::PerPrince,
+    Self::Prestige,
+    Self::ArmyTradition,
+    Self::NavyTradition,
+    Self::PowerProjection,
+    Self::Absolutism,
+    Self::Stability,
+    Self::WarExhaustion,
+    Self::Inflation,
+    Self::Mercantilism,
+    Self::Legitimacy,
+    Self::RepublicanTradition,
+    Self::Devotion,
+    Self::HordeUnity,
+    Self::Meritocracy,
+    Self::Corruption,
+    Self::OverExtension,
+    Self::Development,
+    Self::LocalAutonomy,
+    Self::Devastation,
+    Self::Innovativeness,
+    Self::ReligiousUnity,
+    Self::Piety,
+    Self::Karma,
+    Self::Authority,
+    Self::Doom,
+    Self::Fervor,
+    Self::ChurchPower,
+    Self::PapalInfluence,
+    Self::Mandate,
+    Self::ImperialAuthority,
+    Self::LibertyDesire,
+  ];
+  /// Returns the variant's name or "" if unknown.
+  pub fn variant_name(self) -> Option<&'static str> {
+    match self {
+      Self::None => Some("None"),
+      Self::AdvisorSkill => Some("AdvisorSkill"),
+      Self::CustomIdeaLevel => Some("CustomIdeaLevel"),
+      Self::EstateInfluence => Some("EstateInfluence"),
+      Self::EstateLoyalty => Some("EstateLoyalty"),
+      Self::EstateLandShare => Some("EstateLandShare"),
+      Self::FactionInfluence => Some("FactionInfluence"),
+      Self::GovernmentPower => Some("GovernmentPower"),
+      Self::GovernmentPowerReverse => Some("GovernmentPowerReverse"),
+      Self::GovernmentPowerRange => Some("GovernmentPowerRange"),
+      Self::CrownLand => Some("CrownLand"),
+      Self::Hegemony => Some("Hegemony"),
+      Self::PerPrince => Some("PerPrince"),
+      Self::Prestige => Some("Prestige"),
+      Self::ArmyTradition => Some("ArmyTradition"),
+      Self::NavyTradition => Some("NavyTradition"),
+      Self::PowerProjection => Some("PowerProjection"),
+      Self::Absolutism => Some("Absolutism"),
+      Self::Stability => Some("Stability"),
+      Self::WarExhaustion => Some("WarExhaustion"),
+      Self::Inflation => Some("Inflation"),
+      Self::Mercantilism => Some("Mercantilism"),
+      Self::Legitimacy => Some("Legitimacy"),
+      Self::RepublicanTradition => Some("RepublicanTradition"),
+      Self::Devotion => Some("Devotion"),
+      Self::HordeUnity => Some("HordeUnity"),
+      Self::Meritocracy => Some("Meritocracy"),
+      Self::Corruption => Some("Corruption"),
+      Self::OverExtension => Some("OverExtension"),
+      Self::Development => Some("Development"),
+      Self::LocalAutonomy => Some("LocalAutonomy"),
+      Self::Devastation => Some("Devastation"),
+      Self::Innovativeness => Some("Innovativeness"),
+      Self::ReligiousUnity => Some("ReligiousUnity"),
+      Self::Piety => Some("Piety"),
+      Self::Karma => Some("Karma"),
+      Self::Authority => Some("Authority"),
+      Self::Doom => Some("Doom"),
+      Self::Fervor => Some("Fervor"),
+      Self::ChurchPower => Some("ChurchPower"),
+      Self::PapalInfluence => Some("PapalInfluence"),
+      Self::Mandate => Some("Mandate"),
+      Self::ImperialAuthority => Some("ImperialAuthority"),
+      Self::LibertyDesire => Some("LibertyDesire"),
+      _ => None,
+    }
+  }
+}
+impl core::fmt::Debug for ModifierScale {
+  fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
+    if let Some(name) = self.variant_name() {
+      f.write_str(name)
+    } else {
+      f.write_fmt(format_args!("<UNKNOWN {:?}>", self.0))
+    }
+  }
+}
+impl<'a> flatbuffers::Follow<'a> for ModifierScale {
+  type Inner = Self;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    let b = flatbuffers::read_scalar_at::<u8>(buf, loc);
+    Self(b)
+  }
+}
+
+impl flatbuffers::Push for ModifierScale {
+    type Output = ModifierScale;
+    #[inline]
+    unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
+        flatbuffers::emplace_scalar::<u8>(dst, self.0);
+    }
+}
+
+impl flatbuffers::EndianScalar for ModifierScale {
+  type Scalar = u8;
+  #[inline]
+  fn to_little_endian(self) -> u8 {
+    self.0.to_le()
+  }
+  #[inline]
+  #[allow(clippy::wrong_self_convention)]
+  fn from_little_endian(v: u8) -> Self {
+    let b = u8::from_le(v);
+    Self(b)
+  }
+}
+
+impl<'a> flatbuffers::Verifiable for ModifierScale {
+  #[inline]
+  fn run_verifier(
+    v: &mut flatbuffers::Verifier, pos: usize
+  ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
+    use self::flatbuffers::Verifiable;
+    u8::run_verifier(v, pos)
+  }
+}
+
+impl flatbuffers::SimpleToVerifyInSlice for ModifierScale {}
+#[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
+pub const ENUM_MIN_CONDITION_OP: u8 = 0;
+#[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
+pub const ENUM_MAX_CONDITION_OP: u8 = 114;
+#[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
+#[allow(non_camel_case_types)]
+pub const ENUM_VALUES_CONDITION_OP: [ConditionOp; 115] = [
+  ConditionOp::True,
+  ConditionOp::False,
+  ConditionOp::And,
+  ConditionOp::Or,
+  ConditionOp::Not,
+  ConditionOp::Unsupported,
+  ConditionOp::EnterOwner,
+  ConditionOp::EnterCapital,
+  ConditionOp::ExitScope,
+  ConditionOp::StringArg,
+  ConditionOp::HasDlc,
+  ConditionOp::Tag,
+  ConditionOp::WasTag,
+  ConditionOp::HasCountryFlag,
+  ConditionOp::HasGlobalFlag,
+  ConditionOp::HasProvinceFlag,
+  ConditionOp::HasGovernmentMechanic,
+  ConditionOp::HasGovernmentAttribute,
+  ConditionOp::HasReform,
+  ConditionOp::Government,
+  ConditionOp::Religion,
+  ConditionOp::ReligionGroup,
+  ConditionOp::SecondaryReligion,
+  ConditionOp::DominantReligion,
+  ConditionOp::PrimaryCulture,
+  ConditionOp::Culture,
+  ConditionOp::CultureGroup,
+  ConditionOp::TechnologyGroup,
+  ConditionOp::HasIdea,
+  ConditionOp::HasIdeaGroup,
+  ConditionOp::FullIdeaGroup,
+  ConditionOp::HasEstate,
+  ConditionOp::HasEstatePrivilege,
+  ConditionOp::HasCountryModifier,
+  ConditionOp::HasProvinceModifier,
+  ConditionOp::MissionCompleted,
+  ConditionOp::CurrentAge,
+  ConditionOp::Continent,
+  ConditionOp::Region,
+  ConditionOp::Superregion,
+  ConditionOp::Area,
+  ConditionOp::TradeGoods,
+  ConditionOp::HasBuilding,
+  ConditionOp::HasChurchAspect,
+  ConditionOp::HasPersonalDeity,
+  ConditionOp::HasInstitution,
+  ConditionOp::IsInstitutionEnabled,
+  ConditionOp::IsReligionEnabled,
+  ConditionOp::HreReligion,
+  ConditionOp::HreReformPassed,
+  ConditionOp::HasHarmonizedWith,
+  ConditionOp::ControlledBy,
+  ConditionOp::OwnedBy,
+  ConditionOp::NationalFocus,
+  ConditionOp::HasTerrain,
+  ConditionOp::HasClimate,
+  ConditionOp::AcceptedCulture,
+  ConditionOp::SecondaryReligionGroup,
+  ConditionOp::IsSubjectOfType,
+  ConditionOp::ProvinceId,
+  ConditionOp::Owns,
+  ConditionOp::OwnsCoreProvince,
+  ConditionOp::Controls,
+  ConditionOp::HasDiscovered,
+  ConditionOp::Capital,
+  ConditionOp::Ai,
+  ConditionOp::IsAtWar,
+  ConditionOp::IsCapital,
+  ConditionOp::IsEmperor,
+  ConditionOp::IsEmperorOfChina,
+  ConditionOp::IsElector,
+  ConditionOp::IsPartOfHre,
+  ConditionOp::IsSubject,
+  ConditionOp::IsRevolutionary,
+  ConditionOp::IsReligionReformed,
+  ConditionOp::IsExcommunicated,
+  ConditionOp::IsGreatPower,
+  ConditionOp::IsMonarchLeader,
+  ConditionOp::HasOwnerReligion,
+  ConditionOp::HasOwnerCulture,
+  ConditionOp::HasOwnerAcceptedCulture,
+  ConditionOp::HasPort,
+  ConditionOp::IsCity,
+  ConditionOp::IsState,
+  ConditionOp::IsIsland,
+  ConditionOp::HreReligionLocked,
+  ConditionOp::NormalOrHistoricalNations,
+  ConditionOp::IsFederationNation,
+  ConditionOp::RevolutionTargetExists,
+  ConditionOp::Stability,
+  ConditionOp::Prestige,
+  ConditionOp::Legitimacy,
+  ConditionOp::ArmyTradition,
+  ConditionOp::NavyTradition,
+  ConditionOp::ArmyProfessionalism,
+  ConditionOp::Mercantilism,
+  ConditionOp::Piety,
+  ConditionOp::PatriarchAuthority,
+  ConditionOp::Absolutism,
+  ConditionOp::Development,
+  ConditionOp::TotalDevelopment,
+  ConditionOp::NumOfCities,
+  ConditionOp::NumOfPorts,
+  ConditionOp::Devastation,
+  ConditionOp::IsYear,
+  ConditionOp::Meritocracy,
+  ConditionOp::PowerProjection,
+  ConditionOp::AdmTech,
+  ConditionOp::DipTech,
+  ConditionOp::MilTech,
+  ConditionOp::Adm,
+  ConditionOp::Dip,
+  ConditionOp::Mil,
+  ConditionOp::EstateLoyalty,
+  ConditionOp::EstateInfluence,
+];
+
+/// A condition program is a sequence of 32 bit words for a stack machine: an
+/// op in the high 8 bits and an operand in the low 24 bits. An atom pushes
+/// true, false, or unknown. A string atom's operand indexes condition
+/// strings, a numeric atom's operand indexes condition numbers and is true
+/// when the value is at least the number. A province atom's operand is a
+/// province id.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+#[repr(transparent)]
+pub struct ConditionOp(pub u8);
+#[allow(non_upper_case_globals)]
+impl ConditionOp {
+  pub const True: Self = Self(0);
+  pub const False: Self = Self(1);
+  /// Pop operand values and push their conjunction
+  pub const And: Self = Self(2);
+  /// Pop operand values and push their disjunction
+  pub const Or: Self = Self(3);
+  /// Pop operand values and push true when none of them is true
+  pub const Not: Self = Self(4);
+  /// A trigger that is not modeled. The operand is its name. Push unknown
+  pub const Unsupported: Self = Self(5);
+  /// Evaluate the following atoms in the scope of the owner of the province
+  pub const EnterOwner: Self = Self(6);
+  /// Evaluate the following atoms in the capital of the country
+  pub const EnterCapital: Self = Self(7);
+  /// Return to the scope before the last Enter
+  pub const ExitScope: Self = Self(8);
+  /// A string operand for the next op, as the estate of EstateLoyalty
+  pub const StringArg: Self = Self(9);
+  pub const HasDlc: Self = Self(10);
+  pub const Tag: Self = Self(11);
+  pub const WasTag: Self = Self(12);
+  pub const HasCountryFlag: Self = Self(13);
+  pub const HasGlobalFlag: Self = Self(14);
+  pub const HasProvinceFlag: Self = Self(15);
+  pub const HasGovernmentMechanic: Self = Self(16);
+  pub const HasGovernmentAttribute: Self = Self(17);
+  pub const HasReform: Self = Self(18);
+  pub const Government: Self = Self(19);
+  pub const Religion: Self = Self(20);
+  pub const ReligionGroup: Self = Self(21);
+  pub const SecondaryReligion: Self = Self(22);
+  pub const DominantReligion: Self = Self(23);
+  pub const PrimaryCulture: Self = Self(24);
+  pub const Culture: Self = Self(25);
+  pub const CultureGroup: Self = Self(26);
+  pub const TechnologyGroup: Self = Self(27);
+  pub const HasIdea: Self = Self(28);
+  pub const HasIdeaGroup: Self = Self(29);
+  pub const FullIdeaGroup: Self = Self(30);
+  pub const HasEstate: Self = Self(31);
+  pub const HasEstatePrivilege: Self = Self(32);
+  pub const HasCountryModifier: Self = Self(33);
+  pub const HasProvinceModifier: Self = Self(34);
+  pub const MissionCompleted: Self = Self(35);
+  pub const CurrentAge: Self = Self(36);
+  pub const Continent: Self = Self(37);
+  pub const Region: Self = Self(38);
+  pub const Superregion: Self = Self(39);
+  pub const Area: Self = Self(40);
+  pub const TradeGoods: Self = Self(41);
+  pub const HasBuilding: Self = Self(42);
+  pub const HasChurchAspect: Self = Self(43);
+  pub const HasPersonalDeity: Self = Self(44);
+  pub const HasInstitution: Self = Self(45);
+  pub const IsInstitutionEnabled: Self = Self(46);
+  pub const IsReligionEnabled: Self = Self(47);
+  pub const HreReligion: Self = Self(48);
+  pub const HreReformPassed: Self = Self(49);
+  pub const HasHarmonizedWith: Self = Self(50);
+  pub const ControlledBy: Self = Self(51);
+  pub const OwnedBy: Self = Self(52);
+  pub const NationalFocus: Self = Self(53);
+  pub const HasTerrain: Self = Self(54);
+  pub const HasClimate: Self = Self(55);
+  pub const AcceptedCulture: Self = Self(56);
+  pub const SecondaryReligionGroup: Self = Self(57);
+  pub const IsSubjectOfType: Self = Self(58);
+  pub const ProvinceId: Self = Self(59);
+  pub const Owns: Self = Self(60);
+  pub const OwnsCoreProvince: Self = Self(61);
+  pub const Controls: Self = Self(62);
+  pub const HasDiscovered: Self = Self(63);
+  pub const Capital: Self = Self(64);
+  pub const Ai: Self = Self(65);
+  pub const IsAtWar: Self = Self(66);
+  pub const IsCapital: Self = Self(67);
+  pub const IsEmperor: Self = Self(68);
+  pub const IsEmperorOfChina: Self = Self(69);
+  pub const IsElector: Self = Self(70);
+  pub const IsPartOfHre: Self = Self(71);
+  pub const IsSubject: Self = Self(72);
+  pub const IsRevolutionary: Self = Self(73);
+  pub const IsReligionReformed: Self = Self(74);
+  pub const IsExcommunicated: Self = Self(75);
+  pub const IsGreatPower: Self = Self(76);
+  pub const IsMonarchLeader: Self = Self(77);
+  pub const HasOwnerReligion: Self = Self(78);
+  pub const HasOwnerCulture: Self = Self(79);
+  pub const HasOwnerAcceptedCulture: Self = Self(80);
+  pub const HasPort: Self = Self(81);
+  pub const IsCity: Self = Self(82);
+  pub const IsState: Self = Self(83);
+  pub const IsIsland: Self = Self(84);
+  pub const HreReligionLocked: Self = Self(85);
+  pub const NormalOrHistoricalNations: Self = Self(86);
+  pub const IsFederationNation: Self = Self(87);
+  pub const RevolutionTargetExists: Self = Self(88);
+  pub const Stability: Self = Self(89);
+  pub const Prestige: Self = Self(90);
+  pub const Legitimacy: Self = Self(91);
+  pub const ArmyTradition: Self = Self(92);
+  pub const NavyTradition: Self = Self(93);
+  pub const ArmyProfessionalism: Self = Self(94);
+  pub const Mercantilism: Self = Self(95);
+  pub const Piety: Self = Self(96);
+  pub const PatriarchAuthority: Self = Self(97);
+  pub const Absolutism: Self = Self(98);
+  pub const Development: Self = Self(99);
+  pub const TotalDevelopment: Self = Self(100);
+  pub const NumOfCities: Self = Self(101);
+  pub const NumOfPorts: Self = Self(102);
+  pub const Devastation: Self = Self(103);
+  pub const IsYear: Self = Self(104);
+  pub const Meritocracy: Self = Self(105);
+  pub const PowerProjection: Self = Self(106);
+  pub const AdmTech: Self = Self(107);
+  pub const DipTech: Self = Self(108);
+  pub const MilTech: Self = Self(109);
+  /// The skills of the ruler
+  pub const Adm: Self = Self(110);
+  pub const Dip: Self = Self(111);
+  pub const Mil: Self = Self(112);
+  /// Preceded by the estate as a StringArg
+  pub const EstateLoyalty: Self = Self(113);
+  /// Preceded by the estate as a StringArg
+  pub const EstateInfluence: Self = Self(114);
+
+  pub const ENUM_MIN: u8 = 0;
+  pub const ENUM_MAX: u8 = 114;
+  pub const ENUM_VALUES: &'static [Self] = &[
+    Self::True,
+    Self::False,
+    Self::And,
+    Self::Or,
+    Self::Not,
+    Self::Unsupported,
+    Self::EnterOwner,
+    Self::EnterCapital,
+    Self::ExitScope,
+    Self::StringArg,
+    Self::HasDlc,
+    Self::Tag,
+    Self::WasTag,
+    Self::HasCountryFlag,
+    Self::HasGlobalFlag,
+    Self::HasProvinceFlag,
+    Self::HasGovernmentMechanic,
+    Self::HasGovernmentAttribute,
+    Self::HasReform,
+    Self::Government,
+    Self::Religion,
+    Self::ReligionGroup,
+    Self::SecondaryReligion,
+    Self::DominantReligion,
+    Self::PrimaryCulture,
+    Self::Culture,
+    Self::CultureGroup,
+    Self::TechnologyGroup,
+    Self::HasIdea,
+    Self::HasIdeaGroup,
+    Self::FullIdeaGroup,
+    Self::HasEstate,
+    Self::HasEstatePrivilege,
+    Self::HasCountryModifier,
+    Self::HasProvinceModifier,
+    Self::MissionCompleted,
+    Self::CurrentAge,
+    Self::Continent,
+    Self::Region,
+    Self::Superregion,
+    Self::Area,
+    Self::TradeGoods,
+    Self::HasBuilding,
+    Self::HasChurchAspect,
+    Self::HasPersonalDeity,
+    Self::HasInstitution,
+    Self::IsInstitutionEnabled,
+    Self::IsReligionEnabled,
+    Self::HreReligion,
+    Self::HreReformPassed,
+    Self::HasHarmonizedWith,
+    Self::ControlledBy,
+    Self::OwnedBy,
+    Self::NationalFocus,
+    Self::HasTerrain,
+    Self::HasClimate,
+    Self::AcceptedCulture,
+    Self::SecondaryReligionGroup,
+    Self::IsSubjectOfType,
+    Self::ProvinceId,
+    Self::Owns,
+    Self::OwnsCoreProvince,
+    Self::Controls,
+    Self::HasDiscovered,
+    Self::Capital,
+    Self::Ai,
+    Self::IsAtWar,
+    Self::IsCapital,
+    Self::IsEmperor,
+    Self::IsEmperorOfChina,
+    Self::IsElector,
+    Self::IsPartOfHre,
+    Self::IsSubject,
+    Self::IsRevolutionary,
+    Self::IsReligionReformed,
+    Self::IsExcommunicated,
+    Self::IsGreatPower,
+    Self::IsMonarchLeader,
+    Self::HasOwnerReligion,
+    Self::HasOwnerCulture,
+    Self::HasOwnerAcceptedCulture,
+    Self::HasPort,
+    Self::IsCity,
+    Self::IsState,
+    Self::IsIsland,
+    Self::HreReligionLocked,
+    Self::NormalOrHistoricalNations,
+    Self::IsFederationNation,
+    Self::RevolutionTargetExists,
+    Self::Stability,
+    Self::Prestige,
+    Self::Legitimacy,
+    Self::ArmyTradition,
+    Self::NavyTradition,
+    Self::ArmyProfessionalism,
+    Self::Mercantilism,
+    Self::Piety,
+    Self::PatriarchAuthority,
+    Self::Absolutism,
+    Self::Development,
+    Self::TotalDevelopment,
+    Self::NumOfCities,
+    Self::NumOfPorts,
+    Self::Devastation,
+    Self::IsYear,
+    Self::Meritocracy,
+    Self::PowerProjection,
+    Self::AdmTech,
+    Self::DipTech,
+    Self::MilTech,
+    Self::Adm,
+    Self::Dip,
+    Self::Mil,
+    Self::EstateLoyalty,
+    Self::EstateInfluence,
+  ];
+  /// Returns the variant's name or "" if unknown.
+  pub fn variant_name(self) -> Option<&'static str> {
+    match self {
+      Self::True => Some("True"),
+      Self::False => Some("False"),
+      Self::And => Some("And"),
+      Self::Or => Some("Or"),
+      Self::Not => Some("Not"),
+      Self::Unsupported => Some("Unsupported"),
+      Self::EnterOwner => Some("EnterOwner"),
+      Self::EnterCapital => Some("EnterCapital"),
+      Self::ExitScope => Some("ExitScope"),
+      Self::StringArg => Some("StringArg"),
+      Self::HasDlc => Some("HasDlc"),
+      Self::Tag => Some("Tag"),
+      Self::WasTag => Some("WasTag"),
+      Self::HasCountryFlag => Some("HasCountryFlag"),
+      Self::HasGlobalFlag => Some("HasGlobalFlag"),
+      Self::HasProvinceFlag => Some("HasProvinceFlag"),
+      Self::HasGovernmentMechanic => Some("HasGovernmentMechanic"),
+      Self::HasGovernmentAttribute => Some("HasGovernmentAttribute"),
+      Self::HasReform => Some("HasReform"),
+      Self::Government => Some("Government"),
+      Self::Religion => Some("Religion"),
+      Self::ReligionGroup => Some("ReligionGroup"),
+      Self::SecondaryReligion => Some("SecondaryReligion"),
+      Self::DominantReligion => Some("DominantReligion"),
+      Self::PrimaryCulture => Some("PrimaryCulture"),
+      Self::Culture => Some("Culture"),
+      Self::CultureGroup => Some("CultureGroup"),
+      Self::TechnologyGroup => Some("TechnologyGroup"),
+      Self::HasIdea => Some("HasIdea"),
+      Self::HasIdeaGroup => Some("HasIdeaGroup"),
+      Self::FullIdeaGroup => Some("FullIdeaGroup"),
+      Self::HasEstate => Some("HasEstate"),
+      Self::HasEstatePrivilege => Some("HasEstatePrivilege"),
+      Self::HasCountryModifier => Some("HasCountryModifier"),
+      Self::HasProvinceModifier => Some("HasProvinceModifier"),
+      Self::MissionCompleted => Some("MissionCompleted"),
+      Self::CurrentAge => Some("CurrentAge"),
+      Self::Continent => Some("Continent"),
+      Self::Region => Some("Region"),
+      Self::Superregion => Some("Superregion"),
+      Self::Area => Some("Area"),
+      Self::TradeGoods => Some("TradeGoods"),
+      Self::HasBuilding => Some("HasBuilding"),
+      Self::HasChurchAspect => Some("HasChurchAspect"),
+      Self::HasPersonalDeity => Some("HasPersonalDeity"),
+      Self::HasInstitution => Some("HasInstitution"),
+      Self::IsInstitutionEnabled => Some("IsInstitutionEnabled"),
+      Self::IsReligionEnabled => Some("IsReligionEnabled"),
+      Self::HreReligion => Some("HreReligion"),
+      Self::HreReformPassed => Some("HreReformPassed"),
+      Self::HasHarmonizedWith => Some("HasHarmonizedWith"),
+      Self::ControlledBy => Some("ControlledBy"),
+      Self::OwnedBy => Some("OwnedBy"),
+      Self::NationalFocus => Some("NationalFocus"),
+      Self::HasTerrain => Some("HasTerrain"),
+      Self::HasClimate => Some("HasClimate"),
+      Self::AcceptedCulture => Some("AcceptedCulture"),
+      Self::SecondaryReligionGroup => Some("SecondaryReligionGroup"),
+      Self::IsSubjectOfType => Some("IsSubjectOfType"),
+      Self::ProvinceId => Some("ProvinceId"),
+      Self::Owns => Some("Owns"),
+      Self::OwnsCoreProvince => Some("OwnsCoreProvince"),
+      Self::Controls => Some("Controls"),
+      Self::HasDiscovered => Some("HasDiscovered"),
+      Self::Capital => Some("Capital"),
+      Self::Ai => Some("Ai"),
+      Self::IsAtWar => Some("IsAtWar"),
+      Self::IsCapital => Some("IsCapital"),
+      Self::IsEmperor => Some("IsEmperor"),
+      Self::IsEmperorOfChina => Some("IsEmperorOfChina"),
+      Self::IsElector => Some("IsElector"),
+      Self::IsPartOfHre => Some("IsPartOfHre"),
+      Self::IsSubject => Some("IsSubject"),
+      Self::IsRevolutionary => Some("IsRevolutionary"),
+      Self::IsReligionReformed => Some("IsReligionReformed"),
+      Self::IsExcommunicated => Some("IsExcommunicated"),
+      Self::IsGreatPower => Some("IsGreatPower"),
+      Self::IsMonarchLeader => Some("IsMonarchLeader"),
+      Self::HasOwnerReligion => Some("HasOwnerReligion"),
+      Self::HasOwnerCulture => Some("HasOwnerCulture"),
+      Self::HasOwnerAcceptedCulture => Some("HasOwnerAcceptedCulture"),
+      Self::HasPort => Some("HasPort"),
+      Self::IsCity => Some("IsCity"),
+      Self::IsState => Some("IsState"),
+      Self::IsIsland => Some("IsIsland"),
+      Self::HreReligionLocked => Some("HreReligionLocked"),
+      Self::NormalOrHistoricalNations => Some("NormalOrHistoricalNations"),
+      Self::IsFederationNation => Some("IsFederationNation"),
+      Self::RevolutionTargetExists => Some("RevolutionTargetExists"),
+      Self::Stability => Some("Stability"),
+      Self::Prestige => Some("Prestige"),
+      Self::Legitimacy => Some("Legitimacy"),
+      Self::ArmyTradition => Some("ArmyTradition"),
+      Self::NavyTradition => Some("NavyTradition"),
+      Self::ArmyProfessionalism => Some("ArmyProfessionalism"),
+      Self::Mercantilism => Some("Mercantilism"),
+      Self::Piety => Some("Piety"),
+      Self::PatriarchAuthority => Some("PatriarchAuthority"),
+      Self::Absolutism => Some("Absolutism"),
+      Self::Development => Some("Development"),
+      Self::TotalDevelopment => Some("TotalDevelopment"),
+      Self::NumOfCities => Some("NumOfCities"),
+      Self::NumOfPorts => Some("NumOfPorts"),
+      Self::Devastation => Some("Devastation"),
+      Self::IsYear => Some("IsYear"),
+      Self::Meritocracy => Some("Meritocracy"),
+      Self::PowerProjection => Some("PowerProjection"),
+      Self::AdmTech => Some("AdmTech"),
+      Self::DipTech => Some("DipTech"),
+      Self::MilTech => Some("MilTech"),
+      Self::Adm => Some("Adm"),
+      Self::Dip => Some("Dip"),
+      Self::Mil => Some("Mil"),
+      Self::EstateLoyalty => Some("EstateLoyalty"),
+      Self::EstateInfluence => Some("EstateInfluence"),
+      _ => None,
+    }
+  }
+}
+impl core::fmt::Debug for ConditionOp {
+  fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
+    if let Some(name) = self.variant_name() {
+      f.write_str(name)
+    } else {
+      f.write_fmt(format_args!("<UNKNOWN {:?}>", self.0))
+    }
+  }
+}
+impl<'a> flatbuffers::Follow<'a> for ConditionOp {
+  type Inner = Self;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    let b = flatbuffers::read_scalar_at::<u8>(buf, loc);
+    Self(b)
+  }
+}
+
+impl flatbuffers::Push for ConditionOp {
+    type Output = ConditionOp;
+    #[inline]
+    unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
+        flatbuffers::emplace_scalar::<u8>(dst, self.0);
+    }
+}
+
+impl flatbuffers::EndianScalar for ConditionOp {
+  type Scalar = u8;
+  #[inline]
+  fn to_little_endian(self) -> u8 {
+    self.0.to_le()
+  }
+  #[inline]
+  #[allow(clippy::wrong_self_convention)]
+  fn from_little_endian(v: u8) -> Self {
+    let b = u8::from_le(v);
+    Self(b)
+  }
+}
+
+impl<'a> flatbuffers::Verifiable for ConditionOp {
+  #[inline]
+  fn run_verifier(
+    v: &mut flatbuffers::Verifier, pos: usize
+  ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
+    use self::flatbuffers::Verifiable;
+    u8::run_verifier(v, pos)
+  }
+}
+
+impl flatbuffers::SimpleToVerifyInSlice for ConditionOp {}
 // struct Rgb, aligned to 1
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq)]
@@ -830,6 +2341,7 @@ impl<'a> Province<'a> {
   pub const VT_PROVINCE_IS_ON_AN_ISLAND: flatbuffers::VOffsetT = 8;
   pub const VT_CENTER_X: flatbuffers::VOffsetT = 10;
   pub const VT_CENTER_Y: flatbuffers::VOffsetT = 12;
+  pub const VT_CLIMATE: flatbuffers::VOffsetT = 14;
 
   #[inline]
   pub unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
@@ -844,6 +2356,7 @@ impl<'a> Province<'a> {
     builder.add_center_y(args.center_y);
     builder.add_center_x(args.center_x);
     builder.add_id(args.id);
+    builder.add_climate(args.climate);
     builder.add_province_is_on_an_island(args.province_is_on_an_island);
     builder.add_terrain(args.terrain);
     builder.finish()
@@ -895,6 +2408,13 @@ impl<'a> Province<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<u16>(Province::VT_CENTER_Y, Some(0)).unwrap()}
   }
+  #[inline]
+  pub fn climate(&self) -> Climate {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<Climate>(Province::VT_CLIMATE, Some(Climate::Temperate)).unwrap()}
+  }
 }
 
 impl flatbuffers::Verifiable for Province<'_> {
@@ -909,6 +2429,7 @@ impl flatbuffers::Verifiable for Province<'_> {
      .visit_field::<bool>("province_is_on_an_island", Self::VT_PROVINCE_IS_ON_AN_ISLAND, false)?
      .visit_field::<u16>("center_x", Self::VT_CENTER_X, false)?
      .visit_field::<u16>("center_y", Self::VT_CENTER_Y, false)?
+     .visit_field::<Climate>("climate", Self::VT_CLIMATE, false)?
      .finish();
     Ok(())
   }
@@ -919,6 +2440,7 @@ pub struct ProvinceArgs {
     pub province_is_on_an_island: bool,
     pub center_x: u16,
     pub center_y: u16,
+    pub climate: Climate,
 }
 impl<'a> Default for ProvinceArgs {
   #[inline]
@@ -929,6 +2451,7 @@ impl<'a> Default for ProvinceArgs {
       province_is_on_an_island: false,
       center_x: 0,
       center_y: 0,
+      climate: Climate::Temperate,
     }
   }
 }
@@ -959,6 +2482,10 @@ impl<'a: 'b, 'b, A: flatbuffers::Allocator + 'a> ProvinceBuilder<'a, 'b, A> {
     self.fbb_.push_slot::<u16>(Province::VT_CENTER_Y, center_y, 0);
   }
   #[inline]
+  pub fn add_climate(&mut self, climate: Climate) {
+    self.fbb_.push_slot::<Climate>(Province::VT_CLIMATE, climate, Climate::Temperate);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut flatbuffers::FlatBufferBuilder<'a, A>) -> ProvinceBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     ProvinceBuilder {
@@ -981,6 +2508,7 @@ impl core::fmt::Debug for Province<'_> {
       ds.field("province_is_on_an_island", &self.province_is_on_an_island());
       ds.field("center_x", &self.center_x());
       ds.field("center_y", &self.center_y());
+      ds.field("climate", &self.climate());
       ds.finish()
   }
 }
@@ -2025,6 +3553,563 @@ impl core::fmt::Debug for NavalUnit<'_> {
       ds.finish()
   }
 }
+pub enum ModifierScaleArgOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+/// More about the scale or role of a row.
+pub struct ModifierScaleArg<'a> {
+  pub _tab: flatbuffers::Table<'a>,
+}
+
+impl<'a> flatbuffers::Follow<'a> for ModifierScaleArg<'a> {
+  type Inner = ModifierScaleArg<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: flatbuffers::Table::new(buf, loc) }
+  }
+}
+
+impl<'a> ModifierScaleArg<'a> {
+  pub const VT_ROW: flatbuffers::VOffsetT = 4;
+  pub const VT_START: flatbuffers::VOffsetT = 6;
+  pub const VT_END: flatbuffers::VOffsetT = 8;
+  pub const VT_SUBJECT: flatbuffers::VOffsetT = 10;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
+    ModifierScaleArg { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args ModifierScaleArgArgs<'args>
+  ) -> flatbuffers::WIPOffset<ModifierScaleArg<'bldr>> {
+    let mut builder = ModifierScaleArgBuilder::new(_fbb);
+    if let Some(x) = args.subject { builder.add_subject(x); }
+    builder.add_end(args.end);
+    builder.add_start(args.start);
+    builder.add_row(args.row);
+    builder.finish()
+  }
+
+
+  #[inline]
+  pub fn row(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(ModifierScaleArg::VT_ROW, Some(0)).unwrap()}
+  }
+  /// The scale quantity at which the row starts to apply, in ten-thousandths
+  #[inline]
+  pub fn start(&self) -> i32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<i32>(ModifierScaleArg::VT_START, Some(0)).unwrap()}
+  }
+  /// The scale quantity at which the row is full or stops applying, in
+  /// ten-thousandths
+  #[inline]
+  pub fn end(&self) -> i32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<i32>(ModifierScaleArg::VT_END, Some(0)).unwrap()}
+  }
+  /// What the row is for when its source does not imply it: the estate of
+  /// a parliament issue, or the culture of an assimilation bonus
+  #[inline]
+  pub fn subject(&self) -> Option<&'a str> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<&str>>(ModifierScaleArg::VT_SUBJECT, None)}
+  }
+}
+
+impl flatbuffers::Verifiable for ModifierScaleArg<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut flatbuffers::Verifier, pos: usize
+  ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
+    use self::flatbuffers::Verifiable;
+    v.visit_table(pos)?
+     .visit_field::<u32>("row", Self::VT_ROW, false)?
+     .visit_field::<i32>("start", Self::VT_START, false)?
+     .visit_field::<i32>("end", Self::VT_END, false)?
+     .visit_field::<flatbuffers::ForwardsUOffset<&str>>("subject", Self::VT_SUBJECT, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct ModifierScaleArgArgs<'a> {
+    pub row: u32,
+    pub start: i32,
+    pub end: i32,
+    pub subject: Option<flatbuffers::WIPOffset<&'a str>>,
+}
+impl<'a> Default for ModifierScaleArgArgs<'a> {
+  #[inline]
+  fn default() -> Self {
+    ModifierScaleArgArgs {
+      row: 0,
+      start: 0,
+      end: 0,
+      subject: None,
+    }
+  }
+}
+
+pub struct ModifierScaleArgBuilder<'a: 'b, 'b, A: flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: flatbuffers::WIPOffset<flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: flatbuffers::Allocator + 'a> ModifierScaleArgBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_row(&mut self, row: u32) {
+    self.fbb_.push_slot::<u32>(ModifierScaleArg::VT_ROW, row, 0);
+  }
+  #[inline]
+  pub fn add_start(&mut self, start: i32) {
+    self.fbb_.push_slot::<i32>(ModifierScaleArg::VT_START, start, 0);
+  }
+  #[inline]
+  pub fn add_end(&mut self, end: i32) {
+    self.fbb_.push_slot::<i32>(ModifierScaleArg::VT_END, end, 0);
+  }
+  #[inline]
+  pub fn add_subject(&mut self, subject: flatbuffers::WIPOffset<&'b  str>) {
+    self.fbb_.push_slot_always::<flatbuffers::WIPOffset<_>>(ModifierScaleArg::VT_SUBJECT, subject);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut flatbuffers::FlatBufferBuilder<'a, A>) -> ModifierScaleArgBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    ModifierScaleArgBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> flatbuffers::WIPOffset<ModifierScaleArg<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl core::fmt::Debug for ModifierScaleArg<'_> {
+  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+    let mut ds = f.debug_struct("ModifierScaleArg");
+      ds.field("row", &self.row());
+      ds.field("start", &self.start());
+      ds.field("end", &self.end());
+      ds.field("subject", &self.subject());
+      ds.finish()
+  }
+}
+pub enum ModifierCatalogOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+/// The modifiers of the game's script, as columns. Within one key the
+/// entries of all sources add up. Values are fixed point in ten-thousandths.
+pub struct ModifierCatalog<'a> {
+  pub _tab: flatbuffers::Table<'a>,
+}
+
+impl<'a> flatbuffers::Follow<'a> for ModifierCatalog<'a> {
+  type Inner = ModifierCatalog<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: flatbuffers::Table::new(buf, loc) }
+  }
+}
+
+impl<'a> ModifierCatalog<'a> {
+  pub const VT_KEYS: flatbuffers::VOffsetT = 4;
+  pub const VT_KEY_LABELS: flatbuffers::VOffsetT = 6;
+  pub const VT_ROW_KINDS: flatbuffers::VOffsetT = 8;
+  pub const VT_ROW_NAMES: flatbuffers::VOffsetT = 10;
+  pub const VT_ROW_PARTS: flatbuffers::VOffsetT = 12;
+  pub const VT_ROW_ROLES: flatbuffers::VOffsetT = 14;
+  pub const VT_ROW_SCOPES: flatbuffers::VOffsetT = 16;
+  pub const VT_ROW_SCALES: flatbuffers::VOffsetT = 18;
+  pub const VT_ROW_CONDITIONS: flatbuffers::VOffsetT = 20;
+  pub const VT_ROW_ENTRY_STARTS: flatbuffers::VOffsetT = 22;
+  pub const VT_ROW_LABELS: flatbuffers::VOffsetT = 24;
+  pub const VT_ENTRY_KEYS: flatbuffers::VOffsetT = 26;
+  pub const VT_ENTRY_VALUES: flatbuffers::VOffsetT = 28;
+  pub const VT_SCALE_ARGS: flatbuffers::VOffsetT = 30;
+  pub const VT_CONDITION_STARTS: flatbuffers::VOffsetT = 32;
+  pub const VT_CONDITION_WORDS: flatbuffers::VOffsetT = 34;
+  pub const VT_CONDITION_STRINGS: flatbuffers::VOffsetT = 36;
+  pub const VT_CONDITION_NUMBERS: flatbuffers::VOffsetT = 38;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
+    ModifierCatalog { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args ModifierCatalogArgs<'args>
+  ) -> flatbuffers::WIPOffset<ModifierCatalog<'bldr>> {
+    let mut builder = ModifierCatalogBuilder::new(_fbb);
+    if let Some(x) = args.condition_numbers { builder.add_condition_numbers(x); }
+    if let Some(x) = args.condition_strings { builder.add_condition_strings(x); }
+    if let Some(x) = args.condition_words { builder.add_condition_words(x); }
+    if let Some(x) = args.condition_starts { builder.add_condition_starts(x); }
+    if let Some(x) = args.scale_args { builder.add_scale_args(x); }
+    if let Some(x) = args.entry_values { builder.add_entry_values(x); }
+    if let Some(x) = args.entry_keys { builder.add_entry_keys(x); }
+    if let Some(x) = args.row_labels { builder.add_row_labels(x); }
+    if let Some(x) = args.row_entry_starts { builder.add_row_entry_starts(x); }
+    if let Some(x) = args.row_conditions { builder.add_row_conditions(x); }
+    if let Some(x) = args.row_scales { builder.add_row_scales(x); }
+    if let Some(x) = args.row_scopes { builder.add_row_scopes(x); }
+    if let Some(x) = args.row_roles { builder.add_row_roles(x); }
+    if let Some(x) = args.row_parts { builder.add_row_parts(x); }
+    if let Some(x) = args.row_names { builder.add_row_names(x); }
+    if let Some(x) = args.row_kinds { builder.add_row_kinds(x); }
+    if let Some(x) = args.key_labels { builder.add_key_labels(x); }
+    if let Some(x) = args.keys { builder.add_keys(x); }
+    builder.finish()
+  }
+
+
+  /// Modifier keys, sorted. A key id is an index into this list.
+  #[inline]
+  pub fn keys(&self) -> Option<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<&'a str>>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<&'a str>>>>(ModifierCatalog::VT_KEYS, None)}
+  }
+  /// The English name of each key, or empty
+  #[inline]
+  pub fn key_labels(&self) -> Option<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<&'a str>>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<&'a str>>>>(ModifierCatalog::VT_KEY_LABELS, None)}
+  }
+  /// Rows, sorted by kind, name, part, and role. A source with parts has a
+  /// row for each, like the ideas of a group, the levels of a technology,
+  /// the tiers of a great project, or the conditional modifiers of a
+  /// privilege.
+  #[inline]
+  pub fn row_kinds(&self) -> Option<flatbuffers::Vector<'a, ModifierSourceKind>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'a, ModifierSourceKind>>>(ModifierCatalog::VT_ROW_KINDS, None)}
+  }
+  #[inline]
+  pub fn row_names(&self) -> Option<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<&'a str>>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<&'a str>>>>(ModifierCatalog::VT_ROW_NAMES, None)}
+  }
+  /// The ordinal of a part: an idea (start 0, ideas 1 to 7, bonus 255), a
+  /// technology level, a great project tier, or a center of trade level
+  #[inline]
+  pub fn row_parts(&self) -> Option<flatbuffers::Vector<'a, u8>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'a, u8>>>(ModifierCatalog::VT_ROW_PARTS, None)}
+  }
+  #[inline]
+  pub fn row_roles(&self) -> Option<flatbuffers::Vector<'a, ModifierRole>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'a, ModifierRole>>>(ModifierCatalog::VT_ROW_ROLES, None)}
+  }
+  #[inline]
+  pub fn row_scopes(&self) -> Option<flatbuffers::Vector<'a, ModifierScope>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'a, ModifierScope>>>(ModifierCatalog::VT_ROW_SCOPES, None)}
+  }
+  #[inline]
+  pub fn row_scales(&self) -> Option<flatbuffers::Vector<'a, ModifierScale>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'a, ModifierScale>>>(ModifierCatalog::VT_ROW_SCALES, None)}
+  }
+  /// Condition id, 0 when unconditional
+  #[inline]
+  pub fn row_conditions(&self) -> Option<flatbuffers::Vector<'a, u16>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'a, u16>>>(ModifierCatalog::VT_ROW_CONDITIONS, None)}
+  }
+  /// The first entry of each row. A row ends where the next starts.
+  #[inline]
+  pub fn row_entry_starts(&self) -> Option<flatbuffers::Vector<'a, u32>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'a, u32>>>(ModifierCatalog::VT_ROW_ENTRY_STARTS, None)}
+  }
+  /// The English name of a row, or empty
+  #[inline]
+  pub fn row_labels(&self) -> Option<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<&'a str>>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<&'a str>>>>(ModifierCatalog::VT_ROW_LABELS, None)}
+  }
+  #[inline]
+  pub fn entry_keys(&self) -> Option<flatbuffers::Vector<'a, u16>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'a, u16>>>(ModifierCatalog::VT_ENTRY_KEYS, None)}
+  }
+  #[inline]
+  pub fn entry_values(&self) -> Option<flatbuffers::Vector<'a, i32>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'a, i32>>>(ModifierCatalog::VT_ENTRY_VALUES, None)}
+  }
+  /// Sorted by row
+  #[inline]
+  pub fn scale_args(&self) -> Option<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<ModifierScaleArg<'a>>>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<ModifierScaleArg>>>>(ModifierCatalog::VT_SCALE_ARGS, None)}
+  }
+  /// The first word of each condition program, by condition id. Condition 0
+  /// is empty.
+  #[inline]
+  pub fn condition_starts(&self) -> Option<flatbuffers::Vector<'a, u32>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'a, u32>>>(ModifierCatalog::VT_CONDITION_STARTS, None)}
+  }
+  #[inline]
+  pub fn condition_words(&self) -> Option<flatbuffers::Vector<'a, u32>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'a, u32>>>(ModifierCatalog::VT_CONDITION_WORDS, None)}
+  }
+  #[inline]
+  pub fn condition_strings(&self) -> Option<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<&'a str>>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<&'a str>>>>(ModifierCatalog::VT_CONDITION_STRINGS, None)}
+  }
+  /// In ten-thousandths
+  #[inline]
+  pub fn condition_numbers(&self) -> Option<flatbuffers::Vector<'a, i32>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'a, i32>>>(ModifierCatalog::VT_CONDITION_NUMBERS, None)}
+  }
+}
+
+impl flatbuffers::Verifiable for ModifierCatalog<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut flatbuffers::Verifier, pos: usize
+  ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
+    use self::flatbuffers::Verifiable;
+    v.visit_table(pos)?
+     .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, flatbuffers::ForwardsUOffset<&'_ str>>>>("keys", Self::VT_KEYS, false)?
+     .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, flatbuffers::ForwardsUOffset<&'_ str>>>>("key_labels", Self::VT_KEY_LABELS, false)?
+     .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, ModifierSourceKind>>>("row_kinds", Self::VT_ROW_KINDS, false)?
+     .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, flatbuffers::ForwardsUOffset<&'_ str>>>>("row_names", Self::VT_ROW_NAMES, false)?
+     .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, u8>>>("row_parts", Self::VT_ROW_PARTS, false)?
+     .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, ModifierRole>>>("row_roles", Self::VT_ROW_ROLES, false)?
+     .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, ModifierScope>>>("row_scopes", Self::VT_ROW_SCOPES, false)?
+     .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, ModifierScale>>>("row_scales", Self::VT_ROW_SCALES, false)?
+     .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, u16>>>("row_conditions", Self::VT_ROW_CONDITIONS, false)?
+     .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, u32>>>("row_entry_starts", Self::VT_ROW_ENTRY_STARTS, false)?
+     .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, flatbuffers::ForwardsUOffset<&'_ str>>>>("row_labels", Self::VT_ROW_LABELS, false)?
+     .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, u16>>>("entry_keys", Self::VT_ENTRY_KEYS, false)?
+     .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, i32>>>("entry_values", Self::VT_ENTRY_VALUES, false)?
+     .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, flatbuffers::ForwardsUOffset<ModifierScaleArg>>>>("scale_args", Self::VT_SCALE_ARGS, false)?
+     .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, u32>>>("condition_starts", Self::VT_CONDITION_STARTS, false)?
+     .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, u32>>>("condition_words", Self::VT_CONDITION_WORDS, false)?
+     .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, flatbuffers::ForwardsUOffset<&'_ str>>>>("condition_strings", Self::VT_CONDITION_STRINGS, false)?
+     .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, i32>>>("condition_numbers", Self::VT_CONDITION_NUMBERS, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct ModifierCatalogArgs<'a> {
+    pub keys: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<&'a str>>>>,
+    pub key_labels: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<&'a str>>>>,
+    pub row_kinds: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, ModifierSourceKind>>>,
+    pub row_names: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<&'a str>>>>,
+    pub row_parts: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, u8>>>,
+    pub row_roles: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, ModifierRole>>>,
+    pub row_scopes: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, ModifierScope>>>,
+    pub row_scales: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, ModifierScale>>>,
+    pub row_conditions: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, u16>>>,
+    pub row_entry_starts: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, u32>>>,
+    pub row_labels: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<&'a str>>>>,
+    pub entry_keys: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, u16>>>,
+    pub entry_values: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, i32>>>,
+    pub scale_args: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<ModifierScaleArg<'a>>>>>,
+    pub condition_starts: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, u32>>>,
+    pub condition_words: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, u32>>>,
+    pub condition_strings: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<&'a str>>>>,
+    pub condition_numbers: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, i32>>>,
+}
+impl<'a> Default for ModifierCatalogArgs<'a> {
+  #[inline]
+  fn default() -> Self {
+    ModifierCatalogArgs {
+      keys: None,
+      key_labels: None,
+      row_kinds: None,
+      row_names: None,
+      row_parts: None,
+      row_roles: None,
+      row_scopes: None,
+      row_scales: None,
+      row_conditions: None,
+      row_entry_starts: None,
+      row_labels: None,
+      entry_keys: None,
+      entry_values: None,
+      scale_args: None,
+      condition_starts: None,
+      condition_words: None,
+      condition_strings: None,
+      condition_numbers: None,
+    }
+  }
+}
+
+pub struct ModifierCatalogBuilder<'a: 'b, 'b, A: flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: flatbuffers::WIPOffset<flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: flatbuffers::Allocator + 'a> ModifierCatalogBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_keys(&mut self, keys: flatbuffers::WIPOffset<flatbuffers::Vector<'b , flatbuffers::ForwardsUOffset<&'b  str>>>) {
+    self.fbb_.push_slot_always::<flatbuffers::WIPOffset<_>>(ModifierCatalog::VT_KEYS, keys);
+  }
+  #[inline]
+  pub fn add_key_labels(&mut self, key_labels: flatbuffers::WIPOffset<flatbuffers::Vector<'b , flatbuffers::ForwardsUOffset<&'b  str>>>) {
+    self.fbb_.push_slot_always::<flatbuffers::WIPOffset<_>>(ModifierCatalog::VT_KEY_LABELS, key_labels);
+  }
+  #[inline]
+  pub fn add_row_kinds(&mut self, row_kinds: flatbuffers::WIPOffset<flatbuffers::Vector<'b , ModifierSourceKind>>) {
+    self.fbb_.push_slot_always::<flatbuffers::WIPOffset<_>>(ModifierCatalog::VT_ROW_KINDS, row_kinds);
+  }
+  #[inline]
+  pub fn add_row_names(&mut self, row_names: flatbuffers::WIPOffset<flatbuffers::Vector<'b , flatbuffers::ForwardsUOffset<&'b  str>>>) {
+    self.fbb_.push_slot_always::<flatbuffers::WIPOffset<_>>(ModifierCatalog::VT_ROW_NAMES, row_names);
+  }
+  #[inline]
+  pub fn add_row_parts(&mut self, row_parts: flatbuffers::WIPOffset<flatbuffers::Vector<'b , u8>>) {
+    self.fbb_.push_slot_always::<flatbuffers::WIPOffset<_>>(ModifierCatalog::VT_ROW_PARTS, row_parts);
+  }
+  #[inline]
+  pub fn add_row_roles(&mut self, row_roles: flatbuffers::WIPOffset<flatbuffers::Vector<'b , ModifierRole>>) {
+    self.fbb_.push_slot_always::<flatbuffers::WIPOffset<_>>(ModifierCatalog::VT_ROW_ROLES, row_roles);
+  }
+  #[inline]
+  pub fn add_row_scopes(&mut self, row_scopes: flatbuffers::WIPOffset<flatbuffers::Vector<'b , ModifierScope>>) {
+    self.fbb_.push_slot_always::<flatbuffers::WIPOffset<_>>(ModifierCatalog::VT_ROW_SCOPES, row_scopes);
+  }
+  #[inline]
+  pub fn add_row_scales(&mut self, row_scales: flatbuffers::WIPOffset<flatbuffers::Vector<'b , ModifierScale>>) {
+    self.fbb_.push_slot_always::<flatbuffers::WIPOffset<_>>(ModifierCatalog::VT_ROW_SCALES, row_scales);
+  }
+  #[inline]
+  pub fn add_row_conditions(&mut self, row_conditions: flatbuffers::WIPOffset<flatbuffers::Vector<'b , u16>>) {
+    self.fbb_.push_slot_always::<flatbuffers::WIPOffset<_>>(ModifierCatalog::VT_ROW_CONDITIONS, row_conditions);
+  }
+  #[inline]
+  pub fn add_row_entry_starts(&mut self, row_entry_starts: flatbuffers::WIPOffset<flatbuffers::Vector<'b , u32>>) {
+    self.fbb_.push_slot_always::<flatbuffers::WIPOffset<_>>(ModifierCatalog::VT_ROW_ENTRY_STARTS, row_entry_starts);
+  }
+  #[inline]
+  pub fn add_row_labels(&mut self, row_labels: flatbuffers::WIPOffset<flatbuffers::Vector<'b , flatbuffers::ForwardsUOffset<&'b  str>>>) {
+    self.fbb_.push_slot_always::<flatbuffers::WIPOffset<_>>(ModifierCatalog::VT_ROW_LABELS, row_labels);
+  }
+  #[inline]
+  pub fn add_entry_keys(&mut self, entry_keys: flatbuffers::WIPOffset<flatbuffers::Vector<'b , u16>>) {
+    self.fbb_.push_slot_always::<flatbuffers::WIPOffset<_>>(ModifierCatalog::VT_ENTRY_KEYS, entry_keys);
+  }
+  #[inline]
+  pub fn add_entry_values(&mut self, entry_values: flatbuffers::WIPOffset<flatbuffers::Vector<'b , i32>>) {
+    self.fbb_.push_slot_always::<flatbuffers::WIPOffset<_>>(ModifierCatalog::VT_ENTRY_VALUES, entry_values);
+  }
+  #[inline]
+  pub fn add_scale_args(&mut self, scale_args: flatbuffers::WIPOffset<flatbuffers::Vector<'b , flatbuffers::ForwardsUOffset<ModifierScaleArg<'b >>>>) {
+    self.fbb_.push_slot_always::<flatbuffers::WIPOffset<_>>(ModifierCatalog::VT_SCALE_ARGS, scale_args);
+  }
+  #[inline]
+  pub fn add_condition_starts(&mut self, condition_starts: flatbuffers::WIPOffset<flatbuffers::Vector<'b , u32>>) {
+    self.fbb_.push_slot_always::<flatbuffers::WIPOffset<_>>(ModifierCatalog::VT_CONDITION_STARTS, condition_starts);
+  }
+  #[inline]
+  pub fn add_condition_words(&mut self, condition_words: flatbuffers::WIPOffset<flatbuffers::Vector<'b , u32>>) {
+    self.fbb_.push_slot_always::<flatbuffers::WIPOffset<_>>(ModifierCatalog::VT_CONDITION_WORDS, condition_words);
+  }
+  #[inline]
+  pub fn add_condition_strings(&mut self, condition_strings: flatbuffers::WIPOffset<flatbuffers::Vector<'b , flatbuffers::ForwardsUOffset<&'b  str>>>) {
+    self.fbb_.push_slot_always::<flatbuffers::WIPOffset<_>>(ModifierCatalog::VT_CONDITION_STRINGS, condition_strings);
+  }
+  #[inline]
+  pub fn add_condition_numbers(&mut self, condition_numbers: flatbuffers::WIPOffset<flatbuffers::Vector<'b , i32>>) {
+    self.fbb_.push_slot_always::<flatbuffers::WIPOffset<_>>(ModifierCatalog::VT_CONDITION_NUMBERS, condition_numbers);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut flatbuffers::FlatBufferBuilder<'a, A>) -> ModifierCatalogBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    ModifierCatalogBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> flatbuffers::WIPOffset<ModifierCatalog<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl core::fmt::Debug for ModifierCatalog<'_> {
+  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+    let mut ds = f.debug_struct("ModifierCatalog");
+      ds.field("keys", &self.keys());
+      ds.field("key_labels", &self.key_labels());
+      ds.field("row_kinds", &self.row_kinds());
+      ds.field("row_names", &self.row_names());
+      ds.field("row_parts", &self.row_parts());
+      ds.field("row_roles", &self.row_roles());
+      ds.field("row_scopes", &self.row_scopes());
+      ds.field("row_scales", &self.row_scales());
+      ds.field("row_conditions", &self.row_conditions());
+      ds.field("row_entry_starts", &self.row_entry_starts());
+      ds.field("row_labels", &self.row_labels());
+      ds.field("entry_keys", &self.entry_keys());
+      ds.field("entry_values", &self.entry_values());
+      ds.field("scale_args", &self.scale_args());
+      ds.field("condition_starts", &self.condition_starts());
+      ds.field("condition_words", &self.condition_words());
+      ds.field("condition_strings", &self.condition_strings());
+      ds.field("condition_numbers", &self.condition_numbers());
+      ds.finish()
+  }
+}
 pub enum GameOffset {}
 #[derive(Copy, Clone, PartialEq)]
 
@@ -2057,6 +4142,7 @@ impl<'a> Game<'a> {
   pub const VT_LAND_UNITS: flatbuffers::VOffsetT = 30;
   pub const VT_NAVAL_UNITS: flatbuffers::VOffsetT = 32;
   pub const VT_TERRAIN: flatbuffers::VOffsetT = 34;
+  pub const VT_MODIFIERS: flatbuffers::VOffsetT = 36;
 
   #[inline]
   pub unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
@@ -2068,6 +4154,7 @@ impl<'a> Game<'a> {
     args: &'args GameArgs<'args>
   ) -> flatbuffers::WIPOffset<Game<'bldr>> {
     let mut builder = GameBuilder::new(_fbb);
+    if let Some(x) = args.modifiers { builder.add_modifiers(x); }
     if let Some(x) = args.terrain { builder.add_terrain(x); }
     if let Some(x) = args.naval_units { builder.add_naval_units(x); }
     if let Some(x) = args.land_units { builder.add_land_units(x); }
@@ -2202,6 +4289,13 @@ impl<'a> Game<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<TerrainInfo>>>>(Game::VT_TERRAIN, None)}
   }
+  #[inline]
+  pub fn modifiers(&self) -> Option<ModifierCatalog<'a>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<ModifierCatalog>>(Game::VT_MODIFIERS, None)}
+  }
 }
 
 impl flatbuffers::Verifiable for Game<'_> {
@@ -2227,6 +4321,7 @@ impl flatbuffers::Verifiable for Game<'_> {
      .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, flatbuffers::ForwardsUOffset<LandUnit>>>>("land_units", Self::VT_LAND_UNITS, false)?
      .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, flatbuffers::ForwardsUOffset<NavalUnit>>>>("naval_units", Self::VT_NAVAL_UNITS, false)?
      .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, flatbuffers::ForwardsUOffset<TerrainInfo>>>>("terrain", Self::VT_TERRAIN, false)?
+     .visit_field::<flatbuffers::ForwardsUOffset<ModifierCatalog>>("modifiers", Self::VT_MODIFIERS, false)?
      .finish();
     Ok(())
   }
@@ -2248,6 +4343,7 @@ pub struct GameArgs<'a> {
     pub land_units: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<LandUnit<'a>>>>>,
     pub naval_units: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<NavalUnit<'a>>>>>,
     pub terrain: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<TerrainInfo<'a>>>>>,
+    pub modifiers: Option<flatbuffers::WIPOffset<ModifierCatalog<'a>>>,
 }
 impl<'a> Default for GameArgs<'a> {
   #[inline]
@@ -2269,6 +4365,7 @@ impl<'a> Default for GameArgs<'a> {
       land_units: None,
       naval_units: None,
       terrain: None,
+      modifiers: None,
     }
   }
 }
@@ -2343,6 +4440,10 @@ impl<'a: 'b, 'b, A: flatbuffers::Allocator + 'a> GameBuilder<'a, 'b, A> {
     self.fbb_.push_slot_always::<flatbuffers::WIPOffset<_>>(Game::VT_TERRAIN, terrain);
   }
   #[inline]
+  pub fn add_modifiers(&mut self, modifiers: flatbuffers::WIPOffset<ModifierCatalog<'b >>) {
+    self.fbb_.push_slot_always::<flatbuffers::WIPOffset<ModifierCatalog>>(Game::VT_MODIFIERS, modifiers);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut flatbuffers::FlatBufferBuilder<'a, A>) -> GameBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     GameBuilder {
@@ -2376,6 +4477,7 @@ impl core::fmt::Debug for Game<'_> {
       ds.field("land_units", &self.land_units());
       ds.field("naval_units", &self.naval_units());
       ds.field("terrain", &self.terrain());
+      ds.field("modifiers", &self.modifiers());
       ds.finish()
   }
 }

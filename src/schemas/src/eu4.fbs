@@ -44,12 +44,22 @@ table Country {
   culturegfx:string;
 }
 
+/// The climate of map/climate.txt. Each climate but temperate is also the
+/// name of a static modifier.
+enum Climate : ubyte {
+  Temperate,
+  Tropical,
+  Arid,
+  Arctic,
+}
+
 table Province {
   id:uint16 (key);
   terrain:Terrain;
   province_is_on_an_island:bool;
   center_x: uint16;
   center_y: uint16;
+  climate:Climate;
 }
 
 table EntryUI16List {
@@ -112,6 +122,383 @@ table NavalUnit {
   sailors: uint16;
 }
 
+/// The game feature that a modifier source belongs to. Its name is the script
+/// identifier that a save refers to.
+enum ModifierSourceKind : ubyte {
+  StaticModifier,
+  EventModifier,
+  TriggeredModifier,
+  ProvinceTriggeredModifier,
+  /// An idea group: the start (traditions), each idea in unlock order, and
+  /// the bonus (ambition).
+  Idea,
+  CustomIdea,
+  Policy,
+  EstatePrivilege,
+  Estate,
+  EstateCrownLand,
+  GovernmentReform,
+  GovernmentRank,
+  /// A power of a government mechanic, like `russian_administrative_rule`.
+  GovernmentMechanic,
+  GreatProject,
+  Religion,
+  ReligiousSchool,
+  ChurchAspect,
+  PersonalDeity,
+  FetishistCult,
+  Guru,
+  GuruTeaching,
+  OrthodoxIcon,
+  ReligiousReform,
+  Fervor,
+  Isolationism,
+  DefenderOfFaith,
+  Advisor,
+  RulerPersonality,
+  LeaderPersonality,
+  AncestorPersonality,
+  AgeAbility,
+  Institution,
+  /// A technology category (adm, dip, mil): one row per level.
+  Technology,
+  Building,
+  TradeGood,
+  Terrain,
+  CenterOfTrade,
+  StateEdict,
+  HolyOrder,
+  TradeCompanyInvestment,
+  TradingPolicy,
+  ParliamentIssue,
+  Faction,
+  Disaster,
+  Decree,
+  GoldenBull,
+  Hegemon,
+  SubjectTypeUpgrade,
+  ImperialReform,
+  FederationAdvancement,
+  FlagshipModification,
+  NavalDoctrine,
+  Professionalism,
+  MercenaryCompany,
+  NativeAdvancement,
+}
+
+/// What the entries of a row modify.
+enum ModifierScope : ubyte {
+  /// Decided by where the save applies it, like an event modifier that can
+  /// be a country or a province modifier
+  Any,
+  Country,
+  /// The province that has the source
+  Province,
+  /// Each province in the area of the source
+  Area,
+  /// Each province in the region of the source
+  Region,
+  /// Each province in the state of the source
+  State,
+  /// Each province in the trade node of the source
+  TradeNode,
+  /// Only the units that the source applies to, like special regiments,
+  /// mercenaries, or a flagship
+  Unit,
+}
+
+/// The part of a source that a row comes from, when a source has more than
+/// one kind of part.
+enum ModifierRole : ubyte {
+  Base,
+  /// Idea group traditions
+  Start,
+  /// Idea group ambition
+  Bonus,
+  /// A religion as the secondary religion of a syncretic country
+  Secondary,
+  /// A technology category when the country is ahead of time in it
+  AheadOfTime,
+  Happy,
+  Neutral,
+  Angry,
+  /// A trade good bonus to the country that trades in it
+  TradingIn,
+  Emperor,
+  Member,
+  Elector,
+  Overlord,
+  Subject,
+  /// A hegemony at its maximum
+  Max,
+  /// Trade company provinces in the area of an investment
+  CompanyArea,
+  /// Trade company provinces in the region of an investment
+  CompanyRegion,
+  /// The investor's trade company provinces in the region of an investment
+  OwnerCompanyRegion,
+  /// Countries with a merchant in the trade node
+  MerchantCountries,
+  /// A defender of the faith bonus for countries of the same faith
+  SameFaith,
+  /// A government reform bonus for a culture that the country assimilated,
+  /// named by the scale arg subject
+  Assimilation,
+}
+
+/// A save quantity that scales the entries of a row. The resolver multiplies
+/// each value by it.
+enum ModifierScale : ubyte {
+  None,
+  AdvisorSkill,
+  /// The level of a custom idea
+  CustomIdeaLevel,
+  EstateInfluence,
+  EstateLoyalty,
+  EstateLandShare,
+  FactionInfluence,
+  /// A government mechanic power, from its minimum to its maximum, or across
+  /// the row's scale range when it has one
+  GovernmentPower,
+  /// As GovernmentPower, but full at the minimum
+  GovernmentPowerReverse,
+  /// Unscaled, while a government mechanic power is within the row's range
+  GovernmentPowerRange,
+  /// Unscaled, while the crown land share is within the row's range
+  CrownLand,
+  /// The progress of a hegemony
+  Hegemony,
+  /// The number of princes in the empire
+  PerPrince,
+  Prestige,
+  ArmyTradition,
+  NavyTradition,
+  PowerProjection,
+  Absolutism,
+  Stability,
+  WarExhaustion,
+  Inflation,
+  Mercantilism,
+  Legitimacy,
+  RepublicanTradition,
+  Devotion,
+  HordeUnity,
+  Meritocracy,
+  Corruption,
+  OverExtension,
+  /// Province development
+  Development,
+  LocalAutonomy,
+  Devastation,
+  Innovativeness,
+  ReligiousUnity,
+  Piety,
+  Karma,
+  Authority,
+  Doom,
+  Fervor,
+  ChurchPower,
+  PapalInfluence,
+  Mandate,
+  ImperialAuthority,
+  LibertyDesire,
+}
+
+/// More about the scale or role of a row.
+table ModifierScaleArg {
+  row:uint32;
+  /// The scale quantity at which the row starts to apply, in ten-thousandths
+  start:int32;
+  /// The scale quantity at which the row is full or stops applying, in
+  /// ten-thousandths
+  end:int32;
+  /// What the row is for when its source does not imply it: the estate of
+  /// a parliament issue, or the culture of an assimilation bonus
+  subject:string;
+}
+
+/// A condition program is a sequence of 32 bit words for a stack machine: an
+/// op in the high 8 bits and an operand in the low 24 bits. An atom pushes
+/// true, false, or unknown. A string atom's operand indexes condition
+/// strings, a numeric atom's operand indexes condition numbers and is true
+/// when the value is at least the number. A province atom's operand is a
+/// province id.
+enum ConditionOp : ubyte {
+  True,
+  False,
+  /// Pop operand values and push their conjunction
+  And,
+  /// Pop operand values and push their disjunction
+  Or,
+  /// Pop operand values and push true when none of them is true
+  Not,
+  /// A trigger that is not modeled. The operand is its name. Push unknown
+  Unsupported,
+  /// Evaluate the following atoms in the scope of the owner of the province
+  EnterOwner,
+  /// Evaluate the following atoms in the capital of the country
+  EnterCapital,
+  /// Return to the scope before the last Enter
+  ExitScope,
+  /// A string operand for the next op, as the estate of EstateLoyalty
+  StringArg,
+
+  HasDlc,
+  Tag,
+  WasTag,
+  HasCountryFlag,
+  HasGlobalFlag,
+  HasProvinceFlag,
+  HasGovernmentMechanic,
+  HasGovernmentAttribute,
+  HasReform,
+  Government,
+  Religion,
+  ReligionGroup,
+  SecondaryReligion,
+  DominantReligion,
+  PrimaryCulture,
+  Culture,
+  CultureGroup,
+  TechnologyGroup,
+  HasIdea,
+  HasIdeaGroup,
+  FullIdeaGroup,
+  HasEstate,
+  HasEstatePrivilege,
+  HasCountryModifier,
+  HasProvinceModifier,
+  MissionCompleted,
+  CurrentAge,
+  Continent,
+  Region,
+  Superregion,
+  Area,
+  TradeGoods,
+  HasBuilding,
+  HasChurchAspect,
+  HasPersonalDeity,
+  HasInstitution,
+  IsInstitutionEnabled,
+  IsReligionEnabled,
+  HreReligion,
+  HreReformPassed,
+  HasHarmonizedWith,
+  ControlledBy,
+  OwnedBy,
+  NationalFocus,
+  HasTerrain,
+  HasClimate,
+  AcceptedCulture,
+  SecondaryReligionGroup,
+  IsSubjectOfType,
+
+  ProvinceId,
+  Owns,
+  OwnsCoreProvince,
+  Controls,
+  HasDiscovered,
+  Capital,
+
+  Ai,
+  IsAtWar,
+  IsCapital,
+  IsEmperor,
+  IsEmperorOfChina,
+  IsElector,
+  IsPartOfHre,
+  IsSubject,
+  IsRevolutionary,
+  IsReligionReformed,
+  IsExcommunicated,
+  IsGreatPower,
+  IsMonarchLeader,
+  HasOwnerReligion,
+  HasOwnerCulture,
+  HasOwnerAcceptedCulture,
+  HasPort,
+  IsCity,
+  IsState,
+  IsIsland,
+  HreReligionLocked,
+  NormalOrHistoricalNations,
+  IsFederationNation,
+  RevolutionTargetExists,
+
+  Stability,
+  Prestige,
+  Legitimacy,
+  ArmyTradition,
+  NavyTradition,
+  ArmyProfessionalism,
+  Mercantilism,
+  Piety,
+  PatriarchAuthority,
+  Absolutism,
+  Development,
+  TotalDevelopment,
+  NumOfCities,
+  NumOfPorts,
+  Devastation,
+  IsYear,
+  Meritocracy,
+  PowerProjection,
+  AdmTech,
+  DipTech,
+  MilTech,
+  /// The skills of the ruler
+  Adm,
+  Dip,
+  Mil,
+
+  /// Preceded by the estate as a StringArg
+  EstateLoyalty,
+  /// Preceded by the estate as a StringArg
+  EstateInfluence,
+}
+
+/// The modifiers of the game's script, as columns. Within one key the
+/// entries of all sources add up. Values are fixed point in ten-thousandths.
+table ModifierCatalog {
+  /// Modifier keys, sorted. A key id is an index into this list.
+  keys:[string];
+  /// The English name of each key, or empty
+  key_labels:[string];
+
+  /// Rows, sorted by kind, name, part, and role. A source with parts has a
+  /// row for each, like the ideas of a group, the levels of a technology,
+  /// the tiers of a great project, or the conditional modifiers of a
+  /// privilege.
+  row_kinds:[ModifierSourceKind];
+  row_names:[string];
+  /// The ordinal of a part: an idea (start 0, ideas 1 to 7, bonus 255), a
+  /// technology level, a great project tier, or a center of trade level
+  row_parts:[ubyte];
+  row_roles:[ModifierRole];
+  row_scopes:[ModifierScope];
+  row_scales:[ModifierScale];
+  /// Condition id, 0 when unconditional
+  row_conditions:[uint16];
+  /// The first entry of each row. A row ends where the next starts.
+  row_entry_starts:[uint32];
+  /// The English name of a row, or empty
+  row_labels:[string];
+
+  entry_keys:[uint16];
+  entry_values:[int32];
+
+  /// Sorted by row
+  scale_args:[ModifierScaleArg];
+
+  /// The first word of each condition program, by condition id. Condition 0
+  /// is empty.
+  condition_starts:[uint32];
+  condition_words:[uint32];
+  condition_strings:[string];
+  /// In ten-thousandths
+  condition_numbers:[int32];
+}
+
 table Game {
   countries:[Country];
 
@@ -133,6 +520,7 @@ table Game {
   land_units:[LandUnit];
   naval_units:[NavalUnit];
   terrain:[TerrainInfo];
+  modifiers:ModifierCatalog;
 }
 
 root_type Game;
