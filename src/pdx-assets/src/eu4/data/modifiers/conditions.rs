@@ -18,7 +18,7 @@ const MAX_OPERAND: u32 = (1 << 24) - 1;
 const MAX_INLINE_DEPTH: usize = 16;
 
 #[derive(Debug, Clone, Copy)]
-pub(super) enum Atom {
+enum Atom {
     Str(Op),
     Bool(Op),
     Num(Op),
@@ -27,7 +27,7 @@ pub(super) enum Atom {
 }
 
 /// The triggers that the compiler models, by key.
-pub(super) const ATOMS: &[(&[u8], Atom)] = &[
+const ATOMS: &[(&[u8], Atom)] = &[
     (b"has_dlc", Atom::Str(Op::HasDlc)),
     (b"tag", Atom::Str(Op::Tag)),
     (b"was_tag", Atom::Str(Op::WasTag)),
@@ -757,5 +757,145 @@ impl<'t, 'a> Compiler<'_, '_, 't, 'a> {
             self.push(Op::Not, 1);
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+pub(super) mod tests {
+    use super::*;
+    use jomini::text::syntax;
+    use schemas::ConditionOperandKind;
+
+    /// A condition program as text, like `Tag:FRA Not(1)`
+    pub fn program(conditions: &Conditions, id: u32) -> String {
+        conditions.programs[id as usize]
+            .iter()
+            .map(|word| {
+                let op = Op((word >> 24) as u8);
+                let operand = (word & 0x00FF_FFFF) as usize;
+                let name = op.variant_name().unwrap();
+                match op.operand_kind().unwrap() {
+                    ConditionOperandKind::None => name.to_string(),
+                    ConditionOperandKind::Count => format!("{name}({operand})"),
+                    ConditionOperandKind::String => {
+                        format!("{name}:{}", conditions.strings[operand])
+                    }
+                    ConditionOperandKind::Number => {
+                        format!("{name}>={}", conditions.numbers[operand])
+                    }
+                    ConditionOperandKind::Province => format!("{name}#{operand}"),
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    #[test]
+    fn test_condition_compiler() {
+        let scripted = syntax::parse(
+            b"is_big = { total_development = $amount$ }
+            at_peace = { is_at_war = no }
+            flags = { has_country_flag = a [[extra] has_country_flag = $extra$ ] [[!extra] has_country_flag = none ] }
+            recursive = { recursive = yes }",
+        );
+        let parses = [scripted];
+        let scripted = ScriptedTriggers::new(&parses);
+        let mut conditions = Conditions::default();
+        let mut compile = |trigger: &str| {
+            let data = format!("trigger = {{ {trigger} }}");
+            let parse = syntax::parse(data.as_bytes());
+            let block = parse.ast().get(b"trigger").unwrap().value().unwrap();
+            let block = block.as_block().unwrap();
+            let id = conditions
+                .compile(&scripted, Scope::Country, &[], &[block])
+                .unwrap();
+            program(&conditions, id)
+        };
+
+        let cases = [
+            // Keys in any case, and a NOT is a NOR
+            ("TAG = AIR", "Tag:AIR"),
+            (
+                "NOT = { tag = FRA religion = catholic }",
+                "Tag:FRA Religion:catholic Not(2)",
+            ),
+            (
+                "NAND = { ai = yes is_at_war = yes }",
+                "Ai IsAtWar And(2) Not(1)",
+            ),
+            ("nor = { ai = yes }", "Ai Not(1)"),
+            // Comparisons, as at least the number
+            ("stability < 1", "Stability>=10000 Not(1)"),
+            ("prestige <= 50", "Prestige>=500001 Not(1)"),
+            ("stability > 0", "Stability>=1"),
+            // Scripted triggers: arguments, optional blocks, negation, depth
+            ("is_big = { amount = 100 }", "TotalDevelopment>=1000000"),
+            ("at_peace = no", "IsAtWar Not(1) Not(1)"),
+            (
+                "flags = { extra = b }",
+                "HasCountryFlag:a HasCountryFlag:b And(2)",
+            ),
+            ("flags = yes", "HasCountryFlag:a HasCountryFlag:none And(2)"),
+            ("recursive = yes", "Unsupported:recursive"),
+            // Scopes and estates
+            (
+                "owner = { culture_group = x ai = yes }",
+                "EnterOwner CultureGroup:x Ai And(2) ExitScope",
+            ),
+            (
+                "estate_loyalty = { estate = estate_nobles loyalty = 50 }",
+                "StringArg:estate_nobles EstateLoyalty>=500000",
+            ),
+            // A branch without a limit always holds
+            ("if = { prestige = 10 }", "Prestige>=100000"),
+            (
+                "if = { limit = { ai = yes } stability = 2 }
+                 else_if = { limit = { is_at_war = yes } stability = 1 }
+                 else = { stability > 0 }",
+                "Ai Stability>=20000 And(2) Ai Not(1) IsAtWar Stability>=10000 And(3) \
+                 Ai Not(1) IsAtWar Not(1) Stability>=1 And(3) Or(3)",
+            ),
+            (
+                "if = { limit = { ai = yes } stability = 2 }",
+                "Ai Stability>=20000 And(2) Ai Not(1) Or(2)",
+            ),
+            // Comparisons with scopes are not modeled, but a name can look like a
+            // scope
+            (
+                "religion = ROOT tag = emperor culture = event_target:x",
+                "Unsupported:religion Unsupported:tag Unsupported:culture And(3)",
+            ),
+            (
+                "has_dlc = \"Emperor\" has_country_flag = owner",
+                "HasDlc:Emperor HasCountryFlag:owner And(2)",
+            ),
+            // Always true folds away from a conjunction
+            (
+                "always = yes OR = { always = yes ai = yes }",
+                "True Ai Or(2)",
+            ),
+            ("always = yes", ""),
+        ];
+        for (trigger, expected) in cases {
+            assert_eq!(compile(trigger), expected, "{trigger}");
+        }
+    }
+
+    #[test]
+    fn test_atoms_match_their_operand_kind() {
+        for (key, atom) in ATOMS {
+            let (op, kind) = match *atom {
+                Atom::Str(op) => (op, ConditionOperandKind::String),
+                Atom::Bool(op) => (op, ConditionOperandKind::None),
+                Atom::Num(op) | Atom::Estate(op) => (op, ConditionOperandKind::Number),
+                Atom::Province(op) => (op, ConditionOperandKind::Province),
+            };
+            assert_eq!(
+                op.operand_kind(),
+                Some(kind),
+                "{}",
+                String::from_utf8_lossy(key)
+            );
+        }
     }
 }
