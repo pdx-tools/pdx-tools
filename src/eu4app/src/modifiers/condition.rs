@@ -317,7 +317,7 @@ impl<'g> ModifierResolver<'_, 'g> {
                         .into(),
                     Op::Capital => (Some(country.capital) == province_operand).into(),
                     Op::Ai => (!country.human).into(),
-                    Op::IsAtWar => self.world.at_war.contains(&tag).into(),
+                    Op::IsAtWar => self.world.enemies.contains_key(&tag).into(),
                     Op::IsEmperor => {
                         (save.game.empire.as_ref().and_then(|x| x.emperor) == Some(tag)).into()
                     }

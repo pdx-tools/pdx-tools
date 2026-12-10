@@ -6,7 +6,7 @@ use eu4app::{
 use eu4game::modifiers::{
     ConditionOp, ConditionOperand, MODIFIER_VALUE_SCALE, ModifierRole, ModifierSourceKind,
 };
-use eu4save::models::{CustomNationalIdea, Eu4Save, GameState, StateEdict};
+use eu4save::models::{ActiveWar, CustomNationalIdea, Eu4Save, GameState, StateEdict, WarHistory};
 use eu4save::{CountryTag, Eu4Date, ProvinceId};
 use std::collections::{BTreeSet, HashMap};
 
@@ -498,6 +498,54 @@ fn assimilated_culture_groups() {
         names(uncertain),
         ["iranian", "burman", "dravidian", "eastern_aryan"]
     );
+}
+
+fn war(attackers: &[&str], defenders: &[&str]) -> ActiveWar {
+    let tags = |x: &[&str]| x.iter().map(|x| x.parse().unwrap()).collect();
+    ActiveWar {
+        name: String::new(),
+        history: WarHistory::default(),
+        participants: Vec::new(),
+        attackers: tags(attackers),
+        defenders: tags(defenders),
+        original_attacker: CountryTag::NONE,
+        original_defender: CountryTag::NONE,
+    }
+}
+
+/// The Ahmudan system gives a modifier to both sides of a war
+#[test]
+fn countries_at_war() {
+    let ws = edited("Lippe.eu4", |game| {
+        game.active_wars = vec![
+            war(&["POL"], &["TUR"]),
+            war(&["SWE"], &[]),
+            war(&[], &["DAN"]),
+        ];
+        for (tag, country) in &mut game.countries {
+            if matches!(tag.as_str(), "POL" | "TUR" | "SWE" | "DAN") {
+                let government = country.government.as_mut().unwrap();
+                let reforms = &mut government.reform_stack.reforms;
+                reforms.push("ahmudan_system_reform".to_string());
+            }
+        }
+    });
+    let resolver = ws.modifiers();
+    let sources = ["ahmudan_system_attacker", "peace", "war"];
+    for (tag, expected) in [
+        ("POL", ["ahmudan_system_attacker", "war"].as_slice()),
+        ("TUR", &["ahmudan_system_attacker", "war"]),
+        // Every enemy left the war
+        ("SWE", &["peace"]),
+        ("DAN", &["peace"]),
+    ] {
+        let country = resolver.country_modifiers(tag.parse().unwrap()).unwrap();
+        let rows = country.contributions().iter();
+        let rows = rows.filter(|x| x.certainty == Certainty::Certain);
+        let names = rows.map(|x| resolver.catalog().row_by_id(x.row).name());
+        let names: BTreeSet<_> = names.filter(|x| sources.contains(x)).collect();
+        assert!(names.iter().eq(expected), "{tag}: {names:?}");
+    }
 }
 
 /// The Aztecs, who have not reformed their religion, the native Cherokee,

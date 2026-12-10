@@ -256,7 +256,7 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
         sink.scaled_static("absolutism", percent(country.absolutism));
         sink.scaled_static("corruption", percent(country.corruption));
 
-        let at_war = self.world.at_war.contains(&tag);
+        let at_war = self.world.enemies.contains_key(&tag);
         sink.scaled_static(if at_war { "war" } else { "peace" }, ONE);
         if country.is_great_power {
             sink.scaled_static("is_great_power", ONE);

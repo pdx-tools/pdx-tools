@@ -183,7 +183,8 @@ pub(crate) struct World {
     subject_types: HashMap<CountryTag, String>,
     /// The subjects of each overlord with their type
     subjects: HashMap<CountryTag, Vec<(CountryTag, String)>>,
-    at_war: HashSet<CountryTag>,
+    /// The countries at war with each one that is at war
+    enemies: HashMap<CountryTag, Vec<CountryTag>>,
     /// Hired advisors by id: their type and skill
     advisors: HashMap<u32, (String, u8)>,
     /// The provinces with triggered modifiers in effect, by owner
@@ -312,13 +313,16 @@ impl World {
             subjects.entry(x.first).or_default().push(subject);
         }
 
-        let at_war = save
-            .game
-            .active_wars
-            .iter()
-            .flat_map(|war| &war.participants)
-            .map(|x| x.tag)
-            .collect();
+        let mut enemies: HashMap<_, Vec<_>> = HashMap::new();
+        for war in &save.game.active_wars {
+            // A war that is over can stay in the save with only one side
+            for &attacker in &war.attackers {
+                for &defender in &war.defenders {
+                    enemies.entry(attacker).or_default().push(defender);
+                    enemies.entry(defender).or_default().push(attacker);
+                }
+            }
+        }
 
         let hired: HashSet<u32> = save
             .game
@@ -374,7 +378,7 @@ impl World {
             culture_groups,
             subject_types,
             subjects,
-            at_war,
+            enemies,
             advisors,
             triggered,
             monuments,
