@@ -10,7 +10,6 @@ use anyhow::Context;
 use eu4save::{CountryTag, ProvinceId};
 use eu5save::hash::FnvBuildHasher;
 use pdx_map::{HemisphereLength, R16, WorldRows, WorldTiles};
-use pdx_zstd::zstd_tee::ZstdTee;
 use rawbmp::{Pixels, Rgb};
 use rayon::prelude::*;
 use regex::Regex;
@@ -1537,10 +1536,13 @@ fn generate_output_files(out_game_dir: &Path, game_data: &GameData) -> anyhow::R
     buffer.finish(game, None);
     let raw = buffer.finished_data();
 
-    let mut writer = ZstdTee::create(out_game_dir.join("data"))?;
-    writer.write_all(raw)?;
-    writer.flush()?;
-    writer.finish()?;
+    // The app downloads data.bin for each save, so compress it hard: one
+    // frame of known size also keeps the decoder's window to the data.
+    std::fs::write(out_game_dir.join("data-raw.bin"), raw)?;
+    std::fs::write(
+        out_game_dir.join("data.bin"),
+        zstd::bulk::compress(raw, 19)?,
+    )?;
 
     Ok(())
 }
