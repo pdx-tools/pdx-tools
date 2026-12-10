@@ -184,6 +184,13 @@ enum ModifierSourceKind : ubyte {
   Professionalism,
   MercenaryCompany,
   NativeAdvancement,
+  /// A papal council position: `harsh`, `neutral`, or `concilatory`
+  CouncilPosition,
+  /// A papal council concession, with a Harsh and a Conciliatory row
+  CouncilConcession,
+  /// The bonus for having harmonized with a religion or religion group,
+  /// copied from the modifier that the religion names, which is the subject
+  HarmonizedReligion,
 }
 
 /// What the entries of a row modify.
@@ -203,7 +210,9 @@ enum ModifierScope : ubyte {
   /// Each province in the trade node of the source
   TradeNode,
   /// Only the units that the source applies to, like special regiments,
-  /// mercenaries, or a flagship
+  /// mercenaries, or a flagship. For a static or event modifier flagged with
+  /// `is_<unit>_modifier`, the row's subject names the unit, like
+  /// `janissary` or `mercenary`.
   Unit,
 }
 
@@ -241,70 +250,54 @@ enum ModifierRole : ubyte {
   MerchantCountries,
   /// A defender of the faith bonus for countries of the same faith
   SameFaith,
-  /// A government reform bonus for a culture that the country assimilated,
-  /// named by the scale arg subject
+  /// A government reform bonus for a culture group that the country
+  /// assimilated, named by the row's subject
   Assimilation,
+  /// A council concession taken harshly
+  Harsh,
+  /// A council concession taken conciliatorily
+  Conciliatory,
+  /// The modifiers of the base `manufactory` building, which a building with
+  /// a list of manufactory goods and no modifiers of its own has. Inferred
+  /// from the script: the game does not state the inheritance.
+  Manufactory,
 }
 
-/// A save quantity that scales the entries of a row. The resolver multiplies
-/// each value by it.
+/// How the entries of a row scale. With None, each value applies as is.
 enum ModifierScale : ubyte {
   None,
+  /// The skill of the advisor
   AdvisorSkill,
   /// The level of a custom idea
   CustomIdeaLevel,
+  /// The influence of the estate, as a fraction of 100
   EstateInfluence,
+  /// The loyalty of the estate, as a fraction of 100
   EstateLoyalty,
+  /// The share of land that the estate owns
   EstateLandShare,
   FactionInfluence,
-  /// A government mechanic power, from its minimum to its maximum, or across
-  /// the row's scale range when it has one
+  /// A government mechanic power. The scale arg holds the power's minimum
+  /// and maximum (the minimum is 0 when the script gives none).
   GovernmentPower,
   /// As GovernmentPower, but full at the minimum
   GovernmentPowerReverse,
-  /// Unscaled, while a government mechanic power is within the row's range
+  /// Unscaled, while a government mechanic power is within the scale arg's
+  /// range
   GovernmentPowerRange,
-  /// Unscaled, while the crown land share is within the row's range
+  /// Unscaled, while the crown land share is within the scale arg's range
   CrownLand,
   /// The progress of a hegemony
   Hegemony,
   /// The number of princes in the empire
   PerPrince,
-  Prestige,
-  ArmyTradition,
-  NavyTradition,
-  PowerProjection,
-  Absolutism,
-  Stability,
-  WarExhaustion,
-  Inflation,
-  Mercantilism,
-  Legitimacy,
-  RepublicanTradition,
-  Devotion,
-  HordeUnity,
-  Meritocracy,
-  Corruption,
-  OverExtension,
-  /// Province development
-  Development,
-  LocalAutonomy,
-  Devastation,
-  Innovativeness,
-  ReligiousUnity,
-  Piety,
-  Karma,
-  Authority,
-  Doom,
-  Fervor,
-  ChurchPower,
-  PapalInfluence,
-  Mandate,
-  ImperialAuthority,
-  LibertyDesire,
+  /// A static modifier, which the game applies and scales by its own rules:
+  /// the source name identifies them, like `prestige` (scaled by prestige),
+  /// `legitimacy` (by legitimacy - 50) or `local_autonomy_multiplicative`.
+  Engine,
 }
 
-/// More about the scale or role of a row.
+/// The range of a row's scale.
 table ModifierScaleArg {
   row:uint32;
   /// The scale quantity at which the row starts to apply, in ten-thousandths
@@ -312,9 +305,14 @@ table ModifierScaleArg {
   /// The scale quantity at which the row is full or stops applying, in
   /// ten-thousandths
   end:int32;
-  /// What the row is for when its source does not imply it: the estate of
-  /// a parliament issue, or the culture of an assimilation bonus
-  subject:string;
+}
+
+/// The scope that a condition program starts in.
+enum ConditionScope : ubyte {
+  Country,
+  Province,
+  /// An advisor, whose owner is the country that employs it
+  Advisor,
 }
 
 /// A condition program is a sequence of 32 bit words for a stack machine: an
@@ -323,6 +321,10 @@ table ModifierScaleArg {
 /// strings, a numeric atom's operand indexes condition numbers and is true
 /// when the value is at least the number. A province atom's operand is a
 /// province id.
+///
+/// The ops are grouped by operand kind, and ConditionOp::operand_kind in
+/// eu4_condition.rs reads the groups by their bounds: add an op inside its
+/// group.
 enum ConditionOp : ubyte {
   True,
   False,
@@ -334,7 +336,8 @@ enum ConditionOp : ubyte {
   Not,
   /// A trigger that is not modeled. The operand is its name. Push unknown
   Unsupported,
-  /// Evaluate the following atoms in the scope of the owner of the province
+  /// Evaluate the following atoms in the scope of the owner of the current
+  /// scope: the owner of a province, or the employer of an advisor
   EnterOwner,
   /// Evaluate the following atoms in the capital of the country
   EnterCapital,
@@ -465,11 +468,15 @@ table ModifierCatalog {
   /// The English name of each key, or empty
   key_labels:[string];
 
+  /// The subjects of rows, sorted and unique. The empty string is first.
+  subjects:[string];
+
   /// Rows, sorted by kind, name, part, and role. A source with parts has a
   /// row for each, like the ideas of a group, the levels of a technology,
   /// the tiers of a great project, or the conditional modifiers of a
   /// privilege.
   row_kinds:[ModifierSourceKind];
+  /// The script name of the source
   row_names:[string];
   /// The ordinal of a part: an idea (start 0, ideas 1 to 7, bonus 255), a
   /// technology level, a great project tier, or a center of trade level
@@ -483,6 +490,11 @@ table ModifierCatalog {
   row_entry_starts:[uint32];
   /// The English name of a row, or empty
   row_labels:[string];
+  /// What the row is for when its source does not imply it, as an index
+  /// into subjects (0 when none): the estate of a parliament issue, the
+  /// culture group of an assimilation bonus, the unit of a unit modifier, or
+  /// the modifier that a harmonized religion names
+  row_subjects:[uint16];
 
   entry_keys:[uint16];
   entry_values:[int32];
@@ -493,6 +505,8 @@ table ModifierCatalog {
   /// The first word of each condition program, by condition id. Condition 0
   /// is empty.
   condition_starts:[uint32];
+  /// The scope that each condition program starts in
+  condition_scopes:[ConditionScope];
   condition_words:[uint32];
   condition_strings:[string];
   /// In ten-thousandths

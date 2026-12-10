@@ -3,19 +3,20 @@
 //! See `ModifierCatalog` in eu4.fbs for the layout.
 
 use eu4save::ProvinceId;
+pub use schemas::ConditionOperandKind;
 pub use schemas::eu4::{
-    ConditionOp, ModifierRole, ModifierScale, ModifierScope, ModifierSourceKind,
+    ConditionOp, ConditionScope, ModifierRole, ModifierScale, ModifierScope, ModifierSourceKind,
 };
-use schemas::flatbuffers::Vector;
+use schemas::flatbuffers::{ForwardsUOffset, Vector};
 
 /// Modifier values and condition numbers are fixed point in ten-thousandths.
 pub const MODIFIER_VALUE_SCALE: i32 = 10_000;
 
-/// A modifier key, like `development_cost`.
+/// A modifier key, like `development_cost`, of the catalog it came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ModifierKeyId(u16);
 
-/// A condition program. Rows without a condition have none.
+/// A condition program of the catalog it came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ConditionId(u16);
 
@@ -43,7 +44,7 @@ impl<'a> ModifierCatalog<'a> {
         Self { data }
     }
 
-    fn keys(&self) -> Vector<'a, schemas::flatbuffers::ForwardsUOffset<&'a str>> {
+    fn keys(&self) -> Vector<'a, ForwardsUOffset<&'a str>> {
         self.data.keys().unwrap_or_default()
     }
 
@@ -137,8 +138,13 @@ impl<'a> ModifierCatalog<'a> {
         } else {
             words.len()
         };
+        let scope = self
+            .data
+            .condition_scopes()
+            .map_or(ConditionScope::Country, |x| x.get(index));
         ConditionProgram {
             catalog: *self,
+            scope,
             start,
             end,
         }
@@ -195,6 +201,15 @@ impl<'a> ModifierRow<'a> {
         (!label.is_empty()).then_some(label)
     }
 
+    /// What the row is for when its source does not imply it: the estate of
+    /// a parliament issue, the culture group of an assimilation bonus, the
+    /// unit of a unit modifier, or the modifier of a harmonized religion
+    pub fn subject(&self) -> Option<&'a str> {
+        let index = self.data().row_subjects()?.get(self.index);
+        let subject = self.data().subjects()?.get(usize::from(index));
+        (!subject.is_empty()).then_some(subject)
+    }
+
     pub fn entries(&self) -> impl Iterator<Item = ModifierEntry> + use<'a> {
         let data = self.data();
         let starts = data.row_entry_starts().unwrap();
@@ -212,8 +227,8 @@ impl<'a> ModifierRow<'a> {
         })
     }
 
-    /// The range and subject of the row's scale, when it has them
-    pub fn scale_arg(&self) -> Option<ScaleArg<'a>> {
+    /// The range of the row's scale, when it has one
+    pub fn scale_arg(&self) -> Option<ScaleArg> {
         let args = self.data().scale_args()?;
         let index =
             crate::game::binary_search_by(&args, |arg| (arg.row() as usize).cmp(&self.index))
@@ -222,20 +237,16 @@ impl<'a> ModifierRow<'a> {
         Some(ScaleArg {
             start: arg.start(),
             end: arg.end(),
-            subject: arg.subject(),
         })
     }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ScaleArg<'a> {
+pub struct ScaleArg {
     /// In ten-thousandths
     pub start: i32,
     /// In ten-thousandths
     pub end: i32,
-    /// The estate of a parliament issue or the culture of an assimilation
-    /// bonus
-    pub subject: Option<&'a str>,
 }
 
 /// The operand of a condition instruction, decoded by its op.
@@ -260,6 +271,7 @@ pub struct ConditionInstruction<'a> {
 #[derive(Debug, Clone, Copy)]
 pub struct ConditionProgram<'a> {
     catalog: ModifierCatalog<'a>,
+    scope: ConditionScope,
     start: usize,
     end: usize,
 }
@@ -269,6 +281,13 @@ impl<'a> ConditionProgram<'a> {
         self.start == self.end
     }
 
+    /// The scope that the program starts in
+    pub fn scope(&self) -> ConditionScope {
+        self.scope
+    }
+
+    /// The instructions of the program. An op that this version does not
+    /// know decodes as Unsupported.
     pub fn instructions(&self) -> impl Iterator<Item = ConditionInstruction<'a>> + use<'a> {
         let data = self.catalog.data;
         let words = data.condition_words().unwrap_or_default();
@@ -278,92 +297,39 @@ impl<'a> ConditionProgram<'a> {
             let word = words.get(i);
             let op = ConditionOp((word >> 24) as u8);
             let operand = word & 0x00FF_FFFF;
-            let operand = match op {
-                ConditionOp::True
-                | ConditionOp::False
-                | ConditionOp::EnterOwner
-                | ConditionOp::EnterCapital
-                | ConditionOp::ExitScope => ConditionOperand::None,
-                ConditionOp::And | ConditionOp::Or | ConditionOp::Not => {
-                    ConditionOperand::Count(operand)
+            let index = operand as usize;
+            match op.operand_kind() {
+                Some(ConditionOperandKind::None) => ConditionInstruction {
+                    op,
+                    operand: ConditionOperand::None,
+                },
+                Some(ConditionOperandKind::Count) => ConditionInstruction {
+                    op,
+                    operand: ConditionOperand::Count(operand),
+                },
+                Some(ConditionOperandKind::String) if index < strings.len() => {
+                    ConditionInstruction {
+                        op,
+                        operand: ConditionOperand::String(strings.get(index)),
+                    }
                 }
-                ConditionOp::ProvinceId
-                | ConditionOp::Owns
-                | ConditionOp::OwnsCoreProvince
-                | ConditionOp::Controls
-                | ConditionOp::HasDiscovered
-                | ConditionOp::Capital => {
-                    ConditionOperand::Province(ProvinceId::new(operand as i32))
+                Some(ConditionOperandKind::Number) if index < numbers.len() => {
+                    ConditionInstruction {
+                        op,
+                        operand: ConditionOperand::Number(numbers.get(index)),
+                    }
                 }
-                op if is_numeric(op) => ConditionOperand::Number(numbers.get(operand as usize)),
-                op if is_boolean(op) => ConditionOperand::None,
-                _ => ConditionOperand::String(strings.get(operand as usize)),
-            };
-            ConditionInstruction { op, operand }
+                Some(ConditionOperandKind::Province) => ConditionInstruction {
+                    op,
+                    operand: ConditionOperand::Province(ProvinceId::new(operand as i32)),
+                },
+                _ => ConditionInstruction {
+                    op: ConditionOp::Unsupported,
+                    operand: ConditionOperand::String(op.variant_name().unwrap_or("unknown op")),
+                },
+            }
         })
     }
-}
-
-fn is_numeric(op: ConditionOp) -> bool {
-    matches!(
-        op,
-        ConditionOp::Stability
-            | ConditionOp::Prestige
-            | ConditionOp::Legitimacy
-            | ConditionOp::ArmyTradition
-            | ConditionOp::NavyTradition
-            | ConditionOp::ArmyProfessionalism
-            | ConditionOp::Mercantilism
-            | ConditionOp::Piety
-            | ConditionOp::PatriarchAuthority
-            | ConditionOp::Absolutism
-            | ConditionOp::Development
-            | ConditionOp::TotalDevelopment
-            | ConditionOp::NumOfCities
-            | ConditionOp::NumOfPorts
-            | ConditionOp::Devastation
-            | ConditionOp::IsYear
-            | ConditionOp::Meritocracy
-            | ConditionOp::PowerProjection
-            | ConditionOp::AdmTech
-            | ConditionOp::DipTech
-            | ConditionOp::MilTech
-            | ConditionOp::Adm
-            | ConditionOp::Dip
-            | ConditionOp::Mil
-            | ConditionOp::EstateLoyalty
-            | ConditionOp::EstateInfluence
-    )
-}
-
-fn is_boolean(op: ConditionOp) -> bool {
-    matches!(
-        op,
-        ConditionOp::Ai
-            | ConditionOp::IsAtWar
-            | ConditionOp::IsCapital
-            | ConditionOp::IsEmperor
-            | ConditionOp::IsEmperorOfChina
-            | ConditionOp::IsElector
-            | ConditionOp::IsPartOfHre
-            | ConditionOp::IsSubject
-            | ConditionOp::IsRevolutionary
-            | ConditionOp::IsReligionReformed
-            | ConditionOp::IsExcommunicated
-            | ConditionOp::IsGreatPower
-            | ConditionOp::IsMonarchLeader
-            | ConditionOp::HasOwnerReligion
-            | ConditionOp::HasOwnerCulture
-            | ConditionOp::HasOwnerAcceptedCulture
-            | ConditionOp::HasPort
-            | ConditionOp::IsCity
-            | ConditionOp::IsState
-            | ConditionOp::IsIsland
-            | ConditionOp::HreReligionLocked
-            | ConditionOp::NormalOrHistoricalNations
-            | ConditionOp::IsFederationNation
-            | ConditionOp::RevolutionTargetExists
-    )
 }
 
 #[cfg(test)]
@@ -371,14 +337,17 @@ mod tests {
     use super::*;
     use crate::game::Game;
 
-    /// The catalog of 1.37, or None to skip a test without game data that
-    /// has a catalog, unless `PDX_REQUIRE_TEST_ASSETS=1`
+    /// The catalog of 1.37, or None to skip a test without 1.37 game data
+    /// that has a catalog, unless `PDX_REQUIRE_TEST_ASSETS=1`
     fn catalog() -> Option<ModifierCatalog<'static>> {
-        let catalog = Game::from_flatbuffer(eu4game_data::game_data(37)).modifiers();
+        // Game data falls back to the latest version, so check for 1.37
+        let catalog = (eu4game_data::LATEST_MINOR >= 37)
+            .then(|| Game::from_flatbuffer(eu4game_data::game_data(37)).modifiers())
+            .flatten();
         if catalog.is_none() && std::env::var("PDX_REQUIRE_TEST_ASSETS").as_deref() == Ok("1") {
-            panic!("EU4 1.37 game data has no modifier catalog");
+            panic!("no EU4 1.37 game data with a modifier catalog");
         } else if catalog.is_none() {
-            eprintln!("skipped: EU4 1.37 game data has no modifier catalog");
+            eprintln!("skipped: no EU4 1.37 game data with a modifier catalog");
         }
         catalog
     }
@@ -509,13 +478,70 @@ mod tests {
             .unwrap();
         assert_eq!(entries(&catalog, &row), vec![("trade_efficiency", 500)]);
 
-        // A province scope like `1361 = { has_merchant = ROOT }` is unsupported
+        // The conjunction of the potential and trigger, with the province
+        // scopes like `1361 = { has_merchant = ROOT }` unsupported
+        let condition = catalog.condition(row.condition().unwrap());
+        assert_eq!(condition.scope(), ConditionScope::Country);
+        let program = program(condition);
+        for atom in [
+            "NumOfPorts>=10000",
+            "EnterCapital Continent:asia ExitScope Not(1)",
+            "HasDiscovered#1460",
+            "HasIdea:quest_for_the_new_world",
+            "Unsupported:1361",
+        ] {
+            assert!(program.contains(atom), "{atom} in {program}");
+        }
+        assert!(program.ends_with("And(7)"), "{program}");
+    }
+
+    #[test]
+    fn modifiers_that_need_more_than_a_pure_block() {
+        let Some(catalog) = catalog() else { return };
+        let first = |kind, name| catalog.source(kind, name).next().unwrap();
+
+        // A custom idea's modifier that no other block has
+        let idea = first(
+            ModifierSourceKind::CustomIdea,
+            "custom_idea_enemy_core_creation",
+        );
         assert_eq!(
-            program(catalog.condition(row.condition().unwrap())),
-            "NumOfPorts>=10000 EnterCapital Continent:asia ExitScope Not(1) EnterCapital \
-             Continent:oceania ExitScope Not(1) HasDiscovered#1460 NumOfPorts>=40000 \
-             HasIdea:quest_for_the_new_world Unsupported:1361 Unsupported:1343 Unsupported:504 \
-             Unsupported:1340 Or(4) And(7)"
+            entries(&catalog, &idea),
+            vec![("enemy_core_creation", 1500)]
+        );
+
+        // The game applies and scales static modifiers by its own rules
+        let autonomy = first(
+            ModifierSourceKind::StaticModifier,
+            "local_autonomy_multiplicative",
+        );
+        assert_eq!(autonomy.scale(), ModifierScale::Engine);
+
+        // Trigger keys in any case
+        let air = first(ModifierSourceKind::Idea, "AIR_ideas");
+        assert_eq!(
+            program(catalog.condition(air.condition().unwrap())),
+            "Tag:AIR"
+        );
+
+        let marines = first(ModifierSourceKind::EventModifier, "eng_strict_marines");
+        assert_eq!(
+            (marines.scope(), marines.subject()),
+            (ModifierScope::Unit, Some("marine"))
+        );
+
+        // Professionalism applies from its threshold
+        let garrison = first(
+            ModifierSourceKind::Professionalism,
+            "refill_garrison_modifier",
+        );
+        assert_eq!(
+            program(catalog.condition(garrison.condition().unwrap())),
+            "ArmyProfessionalism>=4000"
+        );
+        assert_eq!(
+            entries(&catalog, &garrison),
+            vec![("may_refill_garrison", 10_000)]
         );
     }
 

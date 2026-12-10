@@ -3,9 +3,11 @@
 //! quantity that scales it.
 //!
 //! The vocabulary of modifier keys comes from blocks that hold only
-//! modifiers, like static and event modifiers and the ideas of a group. A
-//! block that mixes modifiers with other fields, like a policy or a
-//! technology level, keeps only the fields whose key is in the vocabulary.
+//! modifiers, like static and event modifiers and the ideas of a group, and
+//! from the keys that the game localizes as modifiers (`MODIFIER_<KEY>`). A
+//! block that mixes modifiers with other fields, like a policy, keeps only
+//! the fields whose key is in the vocabulary, and the compiler logs the
+//! fields that it drops.
 
 mod conditions;
 mod sources;
@@ -19,7 +21,7 @@ use jomini::{
     },
 };
 use schemas::eu4::{
-    ModifierRole as Role, ModifierScale as Scale, ModifierScope as Scope,
+    ConditionScope, ModifierRole as Role, ModifierScale as Scale, ModifierScope as Scope,
     ModifierSourceKind as Kind,
 };
 use schemas::flatbuffers::{FlatBufferBuilder, WIPOffset};
@@ -57,13 +59,26 @@ pub fn fixed_point(text: &str) -> anyhow::Result<Option<i32>> {
     Ok(Some(value))
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Origin {
+    /// From a block that holds only modifiers, so the key is in the
+    /// vocabulary
+    Pure,
+    /// Kept, but not evidence that the key is a modifier elsewhere, as the
+    /// base values of a technology level
+    Kept,
+    /// From a block that mixes modifiers with other fields: kept when the
+    /// key is in the vocabulary
+    Mixed,
+}
+
 #[derive(Debug)]
 struct Entry {
     key: String,
-    value: i32,
-    /// From a block that holds only modifiers, so the key is in the
-    /// vocabulary
-    pure: bool,
+    /// A mixed field that is not a number of ten-thousandths is an error
+    /// only if the key turns out to be a modifier.
+    value: Result<i32, String>,
+    origin: Origin,
 }
 
 /// A row as extractors build it, before the vocabulary is known.
@@ -81,6 +96,17 @@ pub struct RawRow {
     /// The localization key of the row's label
     label: String,
     entries: Vec<Entry>,
+}
+
+/// Mixed-block fields that a source kind knows are not modifiers, beyond
+/// the fields that are not numbers.
+fn is_meta_field(key: &[u8]) -> bool {
+    // Custom ideas: the cost of each level, the maximum level, and the
+    // nation designer's default
+    let level_cost = key
+        .strip_prefix(b"level_cost_")
+        .is_some_and(|n| n.iter().all(u8::is_ascii_digit));
+    level_cost || matches!(key, b"max_level" | b"default" | b"base_cost")
 }
 
 /// Fields of a block that holds only modifiers that are not modifiers.
@@ -136,64 +162,113 @@ impl RawRow {
         self
     }
 
+    /// Add a modifier that defines its key, like a normalized field
     pub fn entry(&mut self, key: &str, value: i32) -> &mut Self {
+        self.push(key, Ok(value), Origin::Pure)
+    }
+
+    /// Add a value that is kept without defining its key as a modifier
+    /// elsewhere, as a technology's base value
+    pub fn kept(&mut self, key: &str, value: i32) -> &mut Self {
+        self.push(key, Ok(value), Origin::Kept)
+    }
+
+    fn push(&mut self, key: &str, value: Result<i32, String>, origin: Origin) -> &mut Self {
         self.entries.push(Entry {
             key: key.to_string(),
             value,
-            pure: true,
+            origin,
         });
         self
     }
 
     /// Add each field of a block that holds only modifiers. A block that
     /// marks itself as applying to special units, like
-    /// `is_janissary_modifier = yes`, gets the unit scope.
+    /// `is_janissary_modifier = yes`, gets the unit scope and the unit as
+    /// its subject.
     pub fn modifiers(&mut self, block: Block<'_, '_>) -> anyhow::Result<&mut Self> {
-        self.scalars(block, true)
+        self.scalars(block, Origin::Pure, &[])
+    }
+
+    /// As `modifiers`, without some fields that are not modifiers
+    pub fn modifiers_except(
+        &mut self,
+        block: Block<'_, '_>,
+        except: &[&[u8]],
+    ) -> anyhow::Result<&mut Self> {
+        self.scalars(block, Origin::Pure, except)
     }
 
     /// Add the fields of a block that mixes modifiers with other fields.
     pub fn mixed(&mut self, block: Block<'_, '_>) -> anyhow::Result<&mut Self> {
-        self.scalars(block, false)
+        self.scalars(block, Origin::Mixed, &[])
     }
 
-    fn scalars(&mut self, block: Block<'_, '_>, pure: bool) -> anyhow::Result<&mut Self> {
+    /// As `mixed`, without some fields that the caller reads
+    pub fn mixed_except(
+        &mut self,
+        block: Block<'_, '_>,
+        except: &[&[u8]],
+    ) -> anyhow::Result<&mut Self> {
+        self.scalars(block, Origin::Mixed, except)
+    }
+
+    fn scalars(
+        &mut self,
+        block: Block<'_, '_>,
+        origin: Origin,
+        except: &[&[u8]],
+    ) -> anyhow::Result<&mut Self> {
+        let pure = origin == Origin::Pure;
+        let earlier = self.entries.len();
         for field in block.fields() {
             let key = field.key().as_bytes();
+            if except.contains(&key) {
+                continue;
+            }
             let Some(token) = field.value().and_then(|v| v.as_scalar_token()) else {
                 continue;
             };
             if field.op() != Some(Operator::Equal) || token.is_quoted() {
                 continue;
             }
-            if pure && key.starts_with(b"is_") && key.ends_with(b"_modifier") {
-                if !META_KEYS.contains(&key) && token.as_bytes() == b"yes" {
+            let unit = key
+                .strip_prefix(b"is_")
+                .and_then(|x| x.strip_suffix(b"_modifier"))
+                .filter(|_| pure && !META_KEYS.contains(&key));
+            if let Some(unit) = unit {
+                if token.as_bytes() == b"yes" {
+                    // The unit applies to the whole row, so a block with it
+                    // must be a row of its own.
+                    anyhow::ensure!(
+                        earlier == 0,
+                        "{}: a unit modifier block shares a row",
+                        self.name
+                    );
                     self.scope = Scope::Unit;
+                    self.subject = Some(String::from_utf8_lossy(unit).into_owned());
                 }
                 continue;
             }
-            if pure && META_KEYS.contains(&key) {
+            if (pure && META_KEYS.contains(&key)) || is_meta_field(key) {
                 continue;
             }
             let text = Windows1252Encoding::new().decode(token.as_bytes());
             let value = match text.as_ref() {
-                "yes" => VALUE_SCALE as i32,
+                "yes" => Ok(VALUE_SCALE as i32),
                 "no" => continue,
                 text => match fixed_point(text) {
-                    Ok(Some(value)) => value,
+                    Ok(Some(value)) => Ok(value),
                     Ok(None) => continue,
-                    Err(e) => {
+                    Err(e) if pure => {
                         let key = String::from_utf8_lossy(key);
                         anyhow::bail!("{}: {key}: {e}", self.name)
                     }
+                    Err(e) => Err(e.to_string()),
                 },
             };
             let key = Windows1252Encoding::new().decode(key);
-            self.entries.push(Entry {
-                key: key.into_owned(),
-                value,
-                pure,
-            });
+            self.push(&key, value, origin);
         }
         Ok(self)
     }
@@ -206,6 +281,8 @@ pub struct Collector<'s, 't, 'a> {
     conditions: Conditions,
     scripted: &'s ScriptedTriggers<'t, 'a>,
     defined: HashSet<(u8, String)>,
+    /// The estate of each privilege, whose name privilege labels refer to
+    pub privilege_estates: HashMap<String, String>,
 }
 
 impl<'s, 't, 'a> Collector<'s, 't, 'a> {
@@ -215,6 +292,7 @@ impl<'s, 't, 'a> Collector<'s, 't, 'a> {
             conditions: Conditions::default(),
             scripted,
             defined: HashSet::new(),
+            privilege_estates: HashMap::new(),
         }
     }
 
@@ -242,13 +320,42 @@ impl<'s, 't, 'a> Collector<'s, 't, 'a> {
         self.rows.last_mut().unwrap()
     }
 
-    /// Compile the conjunction of trigger blocks into a condition id.
-    pub fn condition<'b>(&mut self, blocks: &[Block<'b, 'b>]) -> anyhow::Result<u32>
+    /// Compile the conjunction of trigger blocks that start in a scope into
+    /// a condition id.
+    pub fn condition<'b>(
+        &mut self,
+        scope: ConditionScope,
+        blocks: &[Block<'b, 'b>],
+    ) -> anyhow::Result<u32>
     where
         't: 'b,
         'a: 'b,
     {
-        self.conditions.compile(self.scripted, blocks)
+        self.conditions.compile(self.scripted, scope, &[], blocks)
+    }
+
+    /// As `condition`, conjoined with atoms
+    pub fn condition_with<'b>(
+        &mut self,
+        scope: ConditionScope,
+        atoms: &[u32],
+        blocks: &[Block<'b, 'b>],
+    ) -> anyhow::Result<u32>
+    where
+        't: 'b,
+        'a: 'b,
+    {
+        self.conditions.compile(self.scripted, scope, atoms, blocks)
+    }
+
+    /// The modifiers of the source's rows so far, as `(key, value)`
+    pub fn entries_of(&self, kind: Kind, name: &str) -> Vec<(String, i32)> {
+        self.rows
+            .iter()
+            .filter(|row| row.kind == kind && row.name == name)
+            .flat_map(|row| &row.entries)
+            .filter_map(|e| Some((e.key.clone(), *e.value.as_ref().ok()?)))
+            .collect()
     }
 
     pub fn conditions(&mut self) -> &mut Conditions {
@@ -258,37 +365,65 @@ impl<'s, 't, 'a> Collector<'s, 't, 'a> {
     /// Resolve the vocabulary, drop what does not modify anything, and lay
     /// out the columns.
     pub fn finish(self, localization: &HashMap<String, String>) -> anyhow::Result<ModifierCatalog> {
-        let vocabulary: HashSet<&str> = self
+        let localized_modifier = |key: &str| {
+            let upper = key.to_uppercase();
+            localization
+                .get(&format!("MODIFIER_{upper}"))
+                .or_else(|| localization.get(&upper))
+        };
+        let pure: HashSet<&str> = self
             .rows
             .iter()
             .flat_map(|row| &row.entries)
-            .filter(|entry| entry.pure)
+            .filter(|entry| entry.origin == Origin::Pure)
             .map(|entry| entry.key.as_str())
             .collect();
+        let is_modifier = |entry: &Entry| {
+            entry.origin != Origin::Mixed
+                || pure.contains(entry.key.as_str())
+                || localization.contains_key(&format!("MODIFIER_{}", entry.key.to_uppercase()))
+        };
 
-        let mut rows: Vec<(&RawRow, Vec<&Entry>)> = self
-            .rows
-            .iter()
-            .map(|row| {
-                let entries = row
-                    .entries
-                    .iter()
-                    .filter(|e| e.value != 0 && (e.pure || vocabulary.contains(e.key.as_str())))
-                    .collect::<Vec<_>>();
-                (row, entries)
-            })
-            .filter(|(_, entries)| !entries.is_empty())
-            .collect();
+        let mut dropped: BTreeMap<(&str, String), usize> = BTreeMap::new();
+        let mut rows: Vec<(&RawRow, Vec<(&str, i32)>)> = Vec::with_capacity(self.rows.len());
+        for row in &self.rows {
+            let mut entries = Vec::new();
+            for entry in &row.entries {
+                if !is_modifier(entry) {
+                    let kind = row.kind.variant_name().unwrap_or("?").to_string();
+                    *dropped.entry((entry.key.as_str(), kind)).or_default() += 1;
+                    continue;
+                }
+                let value = match &entry.value {
+                    Ok(value) => *value,
+                    Err(e) => anyhow::bail!("{}: {}: {e}", row.name, entry.key),
+                };
+                if value != 0 {
+                    entries.push((entry.key.as_str(), value));
+                }
+            }
+            if !entries.is_empty() {
+                rows.push((row, entries));
+            }
+        }
+        if !dropped.is_empty() {
+            let fields = dropped
+                .iter()
+                .map(|((key, kind), count)| format!("{key} ({kind} x{count})"))
+                .collect::<Vec<_>>();
+            tracing::info!(
+                "modifier catalog: dropped {} kinds of fields that are not modifiers: {}",
+                fields.len(),
+                fields.join(", ")
+            );
+        }
         rows.sort_by(|(a, _), (b, _)| {
             (a.kind.0, &a.name, a.part, a.role.0).cmp(&(b.kind.0, &b.name, b.part, b.role.0))
         });
 
         let keys: BTreeMap<&str, u16> = rows
             .iter()
-            .flat_map(|(_, entries)| entries.iter().map(|e| e.key.as_str()))
-            .collect::<HashSet<_>>()
-            .into_iter()
-            .map(|key| (key, 0))
+            .flat_map(|(_, entries)| entries.iter().map(|(key, _)| (*key, 0)))
             .collect();
         anyhow::ensure!(
             keys.len() <= usize::from(u16::MAX),
@@ -299,19 +434,38 @@ impl<'s, 't, 'a> Collector<'s, 't, 'a> {
             .enumerate()
             .map(|(id, key)| (key, id as u16))
             .collect();
-
-        let localize = |key: &str| localization.get(key).cloned().unwrap_or_default();
         let key_labels = keys
             .keys()
-            .map(|key| {
-                let upper = key.to_uppercase();
-                localization
-                    .get(&format!("MODIFIER_{upper}"))
-                    .or_else(|| localization.get(&upper))
-                    .cloned()
-                    .unwrap_or_default()
-            })
+            .map(|key| localized_modifier(key).cloned().unwrap_or_default())
             .collect();
+
+        let labels = rows
+            .iter()
+            .map(|(row, _)| {
+                let label = localization.get(&row.label).map_or("", String::as_str);
+                let estate = (row.kind == Kind::EstatePrivilege)
+                    .then(|| self.privilege_estates.get(&row.name))
+                    .flatten()
+                    .and_then(|estate| localization.get(estate));
+                clean_label(label, estate.map(String::as_str))
+            })
+            .collect::<Vec<_>>();
+
+        // Names and labels are strings of each row, as a table of them with
+        // an index for each row is larger. Subjects are few.
+        let mut subjects: BTreeMap<&str, u16> = BTreeMap::from([("", 0)]);
+        for (row, _) in &rows {
+            if let Some(subject) = &row.subject {
+                subjects.insert(subject, 0);
+            }
+        }
+        anyhow::ensure!(
+            subjects.len() <= usize::from(u16::MAX),
+            "too many row subjects"
+        );
+        for (id, value) in subjects.values_mut().enumerate() {
+            *value = id as u16;
+        }
 
         // Keep only the conditions that remaining rows refer to
         let mut conditions = Conditions::default();
@@ -319,23 +473,22 @@ impl<'s, 't, 'a> Collector<'s, 't, 'a> {
         let mut out_rows = Vec::with_capacity(rows.len());
         let mut entries = Vec::new();
         let mut scale_args = Vec::new();
-        for (row, row_entries) in &rows {
+        for ((row, row_entries), label) in rows.iter().zip(&labels) {
             let condition = match condition_ids.get(&row.condition) {
                 Some(&id) => id,
                 None => {
-                    let words = self.conditions.programs[row.condition as usize].clone();
-                    let id = conditions.add(words);
+                    let index = row.condition as usize;
+                    let words = self.conditions.programs[index].clone();
+                    let id = conditions.add(self.conditions.scopes[index], words);
                     condition_ids.insert(row.condition, id);
                     id
                 }
             };
-            if row.range.is_some() || row.subject.is_some() {
-                let (start, end) = row.range.unwrap_or_default();
+            if let Some((start, end)) = row.range {
                 scale_args.push(ScaleArg {
                     row: out_rows.len() as u32,
                     start,
                     end,
-                    subject: row.subject.clone(),
                 });
             }
             out_rows.push(Row {
@@ -348,9 +501,10 @@ impl<'s, 't, 'a> Collector<'s, 't, 'a> {
                 condition: u16::try_from(condition)
                     .map_err(|_| anyhow::anyhow!("too many conditions"))?,
                 entry_start: entries.len() as u32,
-                label: localize(&row.label),
+                label: label.clone(),
+                subject: row.subject.as_deref().map_or(0, |x| subjects[x]),
             });
-            entries.extend(row_entries.iter().map(|e| (keys[e.key.as_str()], e.value)));
+            entries.extend(row_entries.iter().map(|(key, value)| (keys[key], *value)));
         }
 
         // The strings and numbers of the kept programs are shared with the
@@ -361,6 +515,7 @@ impl<'s, 't, 'a> Collector<'s, 't, 'a> {
         Ok(ModifierCatalog {
             keys: keys.into_keys().map(String::from).collect(),
             key_labels,
+            subjects: subjects.into_keys().map(String::from).collect(),
             rows: out_rows,
             entries,
             scale_args,
@@ -369,6 +524,33 @@ impl<'s, 't, 'a> Collector<'s, 't, 'a> {
     }
 }
 
+/// A localized label without its formatting: color codes like `§Y`, and
+/// placeholders like `$VAL$`. A privilege's `$ESTATE_NAME$` becomes the
+/// name of its estate.
+fn clean_label(label: &str, estate: Option<&str>) -> String {
+    let label = match estate {
+        Some(estate) => label.replace("$ESTATE_NAME$", estate),
+        None => label.to_string(),
+    };
+    let mut out = String::with_capacity(label.len());
+    let mut chars = label.chars();
+    let mut in_placeholder = false;
+    while let Some(c) = chars.next() {
+        match c {
+            '§' => {
+                chars.next();
+            }
+            '$' => in_placeholder = !in_placeholder,
+            _ if !in_placeholder => out.push(c),
+            _ => {}
+        }
+    }
+    out.trim()
+        .trim_end_matches(|c: char| c == ':' || c == '%' || c.is_whitespace())
+        .to_string()
+}
+
+/// A row, whose subject is an index into the catalog's subjects
 #[derive(Debug)]
 pub struct Row {
     pub kind: Kind,
@@ -380,6 +562,7 @@ pub struct Row {
     pub condition: u16,
     pub entry_start: u32,
     pub label: String,
+    pub subject: u16,
 }
 
 #[derive(Debug)]
@@ -387,13 +570,14 @@ pub struct ScaleArg {
     pub row: u32,
     pub start: i32,
     pub end: i32,
-    pub subject: Option<String>,
 }
 
 #[derive(Debug)]
 pub struct ModifierCatalog {
     pub keys: Vec<String>,
     pub key_labels: Vec<String>,
+    /// Sorted and unique, with the empty string first
+    pub subjects: Vec<String>,
     pub rows: Vec<Row>,
     /// (key id, value) of each row, grouped by row
     pub entries: Vec<(u16, i32)>,
@@ -419,6 +603,12 @@ impl ModifierCatalog {
             .collect::<Vec<_>>();
         let key_labels = buffer.create_vector(&key_labels);
 
+        let subjects = self
+            .subjects
+            .iter()
+            .map(|x| buffer.create_string(x))
+            .collect::<Vec<_>>();
+        let subjects = buffer.create_vector(&subjects);
         let row_kinds = buffer.create_vector_from_iter(self.rows.iter().map(|x| x.kind));
         let row_names = self
             .rows
@@ -439,6 +629,7 @@ impl ModifierCatalog {
             .map(|x| buffer.create_shared_string(&x.label))
             .collect::<Vec<_>>();
         let row_labels = buffer.create_vector(&row_labels);
+        let row_subjects = buffer.create_vector_from_iter(self.rows.iter().map(|x| x.subject));
 
         let entry_keys = buffer.create_vector_from_iter(self.entries.iter().map(|x| x.0));
         let entry_values = buffer.create_vector_from_iter(self.entries.iter().map(|x| x.1));
@@ -446,14 +637,12 @@ impl ModifierCatalog {
             .scale_args
             .iter()
             .map(|arg| {
-                let subject = arg.subject.as_deref().map(|x| buffer.create_string(x));
                 schemas::eu4::ModifierScaleArg::create(
                     buffer,
                     &schemas::eu4::ModifierScaleArgArgs {
                         row: arg.row,
                         start: arg.start,
                         end: arg.end,
-                        subject,
                     },
                 )
             })
@@ -467,6 +656,7 @@ impl ModifierCatalog {
             words.extend_from_slice(program);
         }
         let condition_starts = buffer.create_vector(&starts);
+        let condition_scopes = buffer.create_vector(&self.conditions.scopes);
         let condition_words = buffer.create_vector(&words);
         let condition_strings = self
             .conditions
@@ -482,6 +672,7 @@ impl ModifierCatalog {
             &schemas::eu4::ModifierCatalogArgs {
                 keys: Some(keys),
                 key_labels: Some(key_labels),
+                subjects: Some(subjects),
                 row_kinds: Some(row_kinds),
                 row_names: Some(row_names),
                 row_parts: Some(row_parts),
@@ -491,10 +682,12 @@ impl ModifierCatalog {
                 row_conditions: Some(row_conditions),
                 row_entry_starts: Some(row_entry_starts),
                 row_labels: Some(row_labels),
+                row_subjects: Some(row_subjects),
                 entry_keys: Some(entry_keys),
                 entry_values: Some(entry_values),
                 scale_args: Some(scale_args),
                 condition_starts: Some(condition_starts),
+                condition_scopes: Some(condition_scopes),
                 condition_words: Some(condition_words),
                 condition_strings: Some(condition_strings),
                 condition_numbers: Some(condition_numbers),

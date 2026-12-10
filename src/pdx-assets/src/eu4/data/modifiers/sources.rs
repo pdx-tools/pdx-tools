@@ -8,8 +8,8 @@ use jomini::{
     text::syntax::{self, Block},
 };
 use schemas::eu4::{
-    ConditionOp as Op, ModifierRole as Role, ModifierScale as Scale, ModifierScope as Scope,
-    ModifierSourceKind as Kind,
+    ConditionOp as Op, ConditionScope as Root, ModifierRole as Role, ModifierScale as Scale,
+    ModifierScope as Scope, ModifierSourceKind as Kind,
 };
 
 fn decode(data: &[u8]) -> String {
@@ -125,47 +125,6 @@ fn mixed_definitions<P: FileProvider + ?Sized>(
     })
 }
 
-/// The quantity that the game scales a static modifier by.
-fn static_scale(name: &str) -> Scale {
-    match name {
-        "prestige" => Scale::Prestige,
-        "army_tradition" => Scale::ArmyTradition,
-        "navy_tradition" => Scale::NavyTradition,
-        "power_projection" => Scale::PowerProjection,
-        "absolutism" => Scale::Absolutism,
-        "stability" | "positive_stability" | "negative_stability" => Scale::Stability,
-        "war_exhaustion" => Scale::WarExhaustion,
-        "inflation" => Scale::Inflation,
-        "mercantilism" => Scale::Mercantilism,
-        "legitimacy" => Scale::Legitimacy,
-        "republican_tradition" | "inverse_republican_tradition" => Scale::RepublicanTradition,
-        "devotion" => Scale::Devotion,
-        "horde_unity" => Scale::HordeUnity,
-        "meritocracy" | "low_meritocracy" => Scale::Meritocracy,
-        "corruption" => Scale::Corruption,
-        "over_extension" => Scale::OverExtension,
-        "development" | "development_scaled" => Scale::Development,
-        "local_autonomy" | "local_autonomy_trade_company" => Scale::LocalAutonomy,
-        "devastation" => Scale::Devastation,
-        "innovativeness" => Scale::Innovativeness,
-        "religious_unity" | "inverse_religious_unity" => Scale::ReligiousUnity,
-        "positive_piety" | "negative_piety" => Scale::Piety,
-        "positive_karma" | "negative_karma" => Scale::Karma,
-        "authority" => Scale::Authority,
-        "doom" => Scale::Doom,
-        "fervor" => Scale::Fervor,
-        "church_power" => Scale::ChurchPower,
-        "papal_influence" => Scale::PapalInfluence,
-        "positive_mandate" | "negative_mandate" => Scale::Mandate,
-        "positive_imperial_authority_emperor"
-        | "positive_imperial_authority_member"
-        | "negative_imperial_authority_emperor"
-        | "negative_imperial_authority_member" => Scale::ImperialAuthority,
-        "liberty_desire" => Scale::LibertyDesire,
-        _ => Scale::None,
-    }
-}
-
 /// Technology values that are base values: elsewhere the same key is a
 /// percentage, like `land_morale`.
 const TECHNOLOGY_BASE_KEYS: &[(&[u8], &str)] = &[
@@ -178,11 +137,12 @@ const TECHNOLOGY_BASE_KEYS: &[(&[u8], &str)] = &[
 const TECHNOLOGY_OTHER_KEYS: &[&[u8]] = &[b"year", b"sprite_level"];
 
 pub fn collect<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::Result<()> {
+    // The game applies static modifiers, and scales them, by its own rules
     each(fs, "common/static_modifiers", |name, block| {
         if c.define(Kind::StaticModifier, name) {
             c.row(Kind::StaticModifier, name)
                 .scope(Scope::Any)
-                .scale(static_scale(name))
+                .scale(Scale::Engine)
                 .modifiers(block)?;
         }
         Ok(())
@@ -197,16 +157,18 @@ pub fn collect<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::R
         Ok(())
     })?;
 
-    for (dir, kind, scope) in [
+    for (dir, kind, scope, root) in [
         (
             "common/triggered_modifiers",
             Kind::TriggeredModifier,
             Scope::Country,
+            Root::Country,
         ),
         (
             "common/province_triggered_modifiers",
             Kind::ProvinceTriggeredModifier,
             Scope::Province,
+            Root::Province,
         ),
     ] {
         each(fs, dir, |name, block| {
@@ -214,7 +176,8 @@ pub fn collect<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::R
                 return Ok(());
             }
             let triggers = [sub(block, b"potential"), sub(block, b"trigger")];
-            let condition = c.condition(&triggers.into_iter().flatten().collect::<Vec<_>>())?;
+            let triggers = triggers.into_iter().flatten().collect::<Vec<_>>();
+            let condition = c.condition(root, &triggers)?;
             c.row(kind, name)
                 .scope(scope)
                 .condition(condition)
@@ -229,7 +192,8 @@ pub fn collect<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::R
         if !c.define(Kind::Idea, group) {
             return Ok(());
         }
-        let condition = c.condition(&sub(block, b"trigger").into_iter().collect::<Vec<_>>())?;
+        let trigger = sub(block, b"trigger").into_iter().collect::<Vec<_>>();
+        let condition = c.condition(Root::Country, &trigger)?;
         let mut idea = 0u8;
         for (key, ideas) in named(block) {
             let (role, part, label) = match key.as_str() {
@@ -251,12 +215,13 @@ pub fn collect<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::R
         Ok(())
     })?;
 
+    // A custom idea's fields are its modifier and the costs of its levels
     each(fs, "common/custom_ideas", |_category, block| {
         for (name, idea) in named(block) {
             if c.define(Kind::CustomIdea, &name) {
                 c.row(Kind::CustomIdea, &name)
                     .scale(Scale::CustomIdeaLevel)
-                    .mixed(idea)?;
+                    .modifiers(idea)?;
             }
         }
         Ok(())
@@ -277,7 +242,10 @@ pub fn collect<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::R
             (b"loyalty", "estate_loyalty"),
         ] {
             if let Some(value) = number(block, field)? {
-                row.entry(key, value * 100);
+                let points = value
+                    .checked_mul(100)
+                    .ok_or_else(|| anyhow::anyhow!("{name}: {key} is out of range"))?;
+                row.entry(key, points);
             }
         }
         for part in [&b"benefits"[..], b"penalties"] {
@@ -306,8 +274,8 @@ pub fn collect<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::R
             (b"loyalty_scaled_conditional_modifier", Scale::EstateLoyalty),
         ] {
             for conditional in subs(block, key) {
-                let condition =
-                    c.condition(&sub(conditional, b"trigger").into_iter().collect::<Vec<_>>())?;
+                let trigger = sub(conditional, b"trigger").into_iter().collect::<Vec<_>>();
+                let condition = c.condition(Root::Country, &trigger)?;
                 if let Some(modifiers) = sub(conditional, b"modifier") {
                     c.row(Kind::EstatePrivilege, name)
                         .scale(scale)
@@ -324,6 +292,16 @@ pub fn collect<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::R
     each(fs, "common/estates", |name, block| {
         if !c.define(Kind::Estate, name) {
             return Ok(());
+        }
+        for privileges in subs(block, b"privileges") {
+            for privilege in privileges.values().filter_map(|v| v.as_scalar_token()) {
+                let privilege = decode(privilege.as_bytes());
+                c.privilege_estates.insert(privilege, name.to_string());
+            }
+        }
+        if let Some(influence) = number(block, b"base_influence")? {
+            c.row(Kind::Estate, name)
+                .entry("estate_influence", influence);
         }
         blocks(
             c,
@@ -387,8 +365,8 @@ pub fn collect<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::R
                 let Some(value) = number(modifier, field)? else {
                     continue;
                 };
-                let condition =
-                    c.condition(&sub(modifier, b"trigger").into_iter().collect::<Vec<_>>())?;
+                let trigger = sub(modifier, b"trigger").into_iter().collect::<Vec<_>>();
+                let condition = c.condition(Root::Country, &trigger)?;
                 let label = scalar(modifier, b"desc").unwrap_or_default();
                 c.row(Kind::Estate, name)
                     .condition(condition)
@@ -432,8 +410,8 @@ pub fn collect<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::R
             &[(b"modifiers", Role::Base, Scope::Country, Scale::None)],
         )?;
         for conditional in subs(block, b"conditional") {
-            let condition =
-                c.condition(&sub(conditional, b"allow").into_iter().collect::<Vec<_>>())?;
+            let allow = sub(conditional, b"allow").into_iter().collect::<Vec<_>>();
+            let condition = c.condition(Root::Country, &allow)?;
             c.row(Kind::GovernmentReform, name)
                 .condition(condition)
                 .mixed(conditional)?;
@@ -459,13 +437,19 @@ pub fn collect<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::R
         Scope::Country,
     )?;
 
-    // The powers of government mechanics
+    // The powers of government mechanics. A scaled row's range is the
+    // power's minimum and maximum; a range row's is its own.
     each(fs, "common/government_mechanics", |_mechanic, block| {
         for powers in subs(block, b"powers") {
             for (power, power_block) in named(powers) {
                 if !c.define(Kind::GovernmentMechanic, &power) {
                     continue;
                 }
+                let bounds = number(power_block, b"max")?
+                    .map(|max| {
+                        Ok::<_, anyhow::Error>((number(power_block, b"min")?.unwrap_or(0), max))
+                    })
+                    .transpose()?;
                 for (key, scale) in [
                     (&b"scaled_modifier"[..], Scale::GovernmentPower),
                     (b"reverse_scaled_modifier", Scale::GovernmentPowerReverse),
@@ -475,17 +459,21 @@ pub fn collect<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::R
                         let Some(modifiers) = sub(scaled, b"modifier") else {
                             continue;
                         };
-                        let condition =
-                            c.condition(&sub(scaled, b"trigger").into_iter().collect::<Vec<_>>())?;
-                        let range = (
+                        let trigger = sub(scaled, b"trigger").into_iter().collect::<Vec<_>>();
+                        let condition = c.condition(Root::Country, &trigger)?;
+                        let range = match (
                             number(scaled, b"start_value")?,
                             number(scaled, b"end_value")?,
-                        );
+                        ) {
+                            (Some(start), Some(end)) => Some((start, end)),
+                            _ if scale != Scale::GovernmentPowerRange => bounds,
+                            _ => None,
+                        };
                         let row = c
                             .row(Kind::GovernmentMechanic, &power)
                             .scale(scale)
                             .condition(condition);
-                        if let (Some(start), Some(end)) = range {
+                        if let Some((start, end)) = range {
                             row.range(start, end);
                         }
                         row.modifiers(modifiers)?;
@@ -497,13 +485,14 @@ pub fn collect<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::R
     })?;
 
     // Great projects: each tier is a part, and the modifiers apply while the
-    // province can use them.
+    // province can use them. A conditional modifier mixes province and
+    // country modifiers, so its keys decide where it applies.
     each(fs, "common/great_projects", |name, block| {
         if !c.define(Kind::GreatProject, name) {
             return Ok(());
         }
         let can_use = sub(block, b"can_use_modifiers_trigger");
-        let condition = c.condition(&can_use.into_iter().collect::<Vec<_>>())?;
+        let condition = c.condition(Root::Province, &can_use.into_iter().collect::<Vec<_>>())?;
         for tier in 0..=3u8 {
             let Some(tier_block) = sub(block, format!("tier_{tier}").as_bytes()) else {
                 continue;
@@ -524,10 +513,12 @@ pub fn collect<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::R
             }
             for conditional in subs(tier_block, b"conditional_modifier") {
                 let triggers = [can_use, sub(conditional, b"trigger")];
-                let condition = c.condition(&triggers.into_iter().flatten().collect::<Vec<_>>())?;
+                let triggers = triggers.into_iter().flatten().collect::<Vec<_>>();
+                let condition = c.condition(Root::Province, &triggers)?;
                 if let Some(modifiers) = sub(conditional, b"modifier") {
                     c.row(Kind::GreatProject, name)
                         .part(tier)
+                        .scope(Scope::Any)
                         .condition(condition)
                         .modifiers(modifiers)?;
                 }
@@ -538,7 +529,8 @@ pub fn collect<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::R
 
     // Religions and what they contain: schools, icons, gurus and their
     // teachings
-    each(fs, "common/religions", |_group, group| {
+    each(fs, "common/religions", |group_name, group| {
+        harmonized(c, group_name, group);
         for schools in subs(group, b"religious_schools") {
             for (school, school_block) in named(schools) {
                 if c.define(Kind::ReligiousSchool, &school) {
@@ -549,6 +541,10 @@ pub fn collect<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::R
         for (religion, block) in named(group) {
             if sub(block, b"country").is_none() && sub(block, b"province").is_none() {
                 continue;
+            }
+            harmonized(c, &religion, block);
+            for papacy in subs(block, b"papacy") {
+                papal_council(c, papacy)?;
             }
             if !c.define(Kind::Religion, &religion) {
                 continue;
@@ -689,8 +685,8 @@ pub fn collect<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::R
         }
         c.row(Kind::Advisor, name).mixed(block)?;
         for scaled in subs(block, b"skill_scaled_modifier") {
-            let condition =
-                c.condition(&sub(scaled, b"trigger").into_iter().collect::<Vec<_>>())?;
+            let trigger = sub(scaled, b"trigger").into_iter().collect::<Vec<_>>();
+            let condition = c.condition(Root::Advisor, &trigger)?;
             if let Some(modifiers) = sub(scaled, b"modifier") {
                 c.row(Kind::Advisor, name)
                     .scale(Scale::AdvisorSkill)
@@ -779,12 +775,33 @@ pub fn collect<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::R
             if program.len() > 1 {
                 program.push(word(Op::Or, program.len() as u32));
             }
-            let condition = c.conditions().add(program);
+            let condition = c.conditions().add(Root::Province, program);
             c.row(Kind::Building, name)
                 .scope(Scope::Province)
                 .label(label)
                 .condition(condition)
                 .modifiers(modifiers)?;
+        }
+        Ok(())
+    })?;
+
+    // A manufactory with no modifiers of its own has those of the base
+    // `manufactory` building, as wharves have its goods produced
+    let manufactory = c.entries_of(Kind::Building, "manufactory");
+    each(fs, "common/buildings", |name, block| {
+        if name == "manufactory" || sub(block, b"manufactory").is_none() {
+            return Ok(());
+        }
+        if sub(block, b"modifier").is_some() {
+            return Ok(());
+        }
+        let row = c
+            .row(Kind::Building, name)
+            .role(Role::Manufactory)
+            .scope(Scope::Province)
+            .label(format!("building_{name}"));
+        for (key, value) in &manufactory {
+            row.entry(key, *value);
         }
         Ok(())
     })?;
@@ -813,14 +830,15 @@ pub fn collect<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::R
         if !c.define(Kind::CenterOfTrade, name) {
             return Ok(());
         }
-        let level = number(block, b"level")?.map_or(0, |x| (x / VALUE_SCALE as i32) as u8);
+        let level = number(block, b"level")?.unwrap_or(0) / VALUE_SCALE as i32;
+        let level = u8::try_from(level)?;
         let port = word(Op::HasPort, 0);
         let program = match scalar(block, b"type").as_deref() {
             Some("coastal") => vec![port],
             Some("inland") => vec![port, word(Op::Not, 1)],
             _ => Vec::new(),
         };
-        let condition = c.conditions().add(program);
+        let condition = c.conditions().add(Root::Province, program);
         for (key, scope) in [
             (&b"province_modifiers"[..], Scope::Province),
             (b"state_modifiers", Scope::State),
@@ -1072,13 +1090,21 @@ pub fn collect<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::R
         Ok(())
     })?;
 
+    // Professionalism levels apply from their threshold of army
+    // professionalism
     each(fs, "common/professionalism", |name, block| {
-        if c.define(Kind::Professionalism, name) {
-            let condition = c.condition(&sub(block, b"trigger").into_iter().collect::<Vec<_>>())?;
-            c.row(Kind::Professionalism, name)
-                .condition(condition)
-                .mixed(block)?;
+        if !c.define(Kind::Professionalism, name) {
+            return Ok(());
         }
+        let threshold = number(block, b"army_professionalism")?.unwrap_or(0);
+        let atom = c
+            .conditions()
+            .at_least(Op::ArmyProfessionalism, threshold)?;
+        let trigger = sub(block, b"trigger").into_iter().collect::<Vec<_>>();
+        let condition = c.condition_with(Root::Country, &[atom], &trigger)?;
+        c.row(Kind::Professionalism, name)
+            .condition(condition)
+            .modifiers_except(block, &[b"army_professionalism"])?;
         Ok(())
     })?;
 
@@ -1096,8 +1122,9 @@ pub fn collect<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::R
     Ok(())
 }
 
-/// Technology levels by category. Values that are base values elsewhere
-/// percentages get their own keys.
+/// Technology levels by category. A level's values are kept, but are not
+/// evidence that their keys are modifiers elsewhere. Values that are base
+/// values, where the same key elsewhere is a percentage, get their own keys.
 fn technologies<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::Result<()> {
     for path in fs.walk_directory("common/technologies", &[".txt"])? {
         let data = fs.read_file(&path)?;
@@ -1149,7 +1176,7 @@ fn technologies<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::
                     .iter()
                     .find(|(from, _)| *from == key)
                     .map_or_else(|| decode(key), |(_, to)| to.to_string());
-                row.entry(&key, value);
+                row.kept(&key, value);
             }
         }
     }
@@ -1170,11 +1197,66 @@ fn terrain<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::Resul
     else {
         return Ok(());
     };
+    // A terrain's supply limit is the base that the province's supply limit
+    // modifiers add to.
     for (name, block) in named(categories) {
         if c.define(Kind::Terrain, &name) {
-            c.row(Kind::Terrain, &name)
-                .scope(Scope::Province)
-                .mixed(block)?;
+            let row = c.row(Kind::Terrain, &name).scope(Scope::Province);
+            row.mixed_except(block, &[b"supply_limit"])?;
+            if let Some(supply) = number(block, b"supply_limit")? {
+                row.entry("base_supply_limit", supply);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The bonus for harmonizing with a religion or group, copied from the
+/// event or static modifier that it names.
+fn harmonized(c: &mut Collector, name: &str, block: Block<'_, '_>) {
+    let Some(modifier) = scalar(block, b"harmonized_modifier") else {
+        return;
+    };
+    if !c.define(Kind::HarmonizedReligion, name) {
+        return;
+    }
+    let mut entries = c.entries_of(Kind::EventModifier, &modifier);
+    if entries.is_empty() {
+        entries = c.entries_of(Kind::StaticModifier, &modifier);
+    }
+    let row = c
+        .row(Kind::HarmonizedReligion, name)
+        .subject(&modifier)
+        .label(modifier.clone());
+    for (key, value) in &entries {
+        row.entry(key, *value);
+    }
+}
+
+/// The positions and concessions of the papal council
+fn papal_council(c: &mut Collector, papacy: Block<'_, '_>) -> anyhow::Result<()> {
+    for position in ["harsh", "neutral", "concilatory"] {
+        if let Some(modifiers) = sub(papacy, position.as_bytes())
+            && c.define(Kind::CouncilPosition, position)
+        {
+            c.row(Kind::CouncilPosition, position)
+                .label(format!("{}_POSITION_TAKEN", position.to_uppercase()))
+                .modifiers(modifiers)?;
+        }
+    }
+    for concessions in subs(papacy, b"concessions") {
+        for (concession, block) in named(concessions) {
+            if !c.define(Kind::CouncilConcession, &concession) {
+                continue;
+            }
+            for (stance, role) in [("harsh", Role::Harsh), ("concilatory", Role::Conciliatory)] {
+                if let Some(modifiers) = sub(block, stance.as_bytes()) {
+                    c.row(Kind::CouncilConcession, &concession)
+                        .role(role)
+                        .label(format!("{concession}_{stance}"))
+                        .modifiers(modifiers)?;
+                }
+            }
         }
     }
     Ok(())

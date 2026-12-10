@@ -9,7 +9,7 @@ use jomini::{
         syntax::{Block, Field, Item, Parse, Value},
     },
 };
-use schemas::eu4::ConditionOp as Op;
+use schemas::eu4::{ConditionOp as Op, ConditionScope as Scope};
 use std::collections::HashMap;
 
 const MAX_OPERAND: u32 = (1 << 24) - 1;
@@ -17,8 +17,8 @@ const MAX_OPERAND: u32 = (1 << 24) - 1;
 /// How deep scripted triggers may nest before the compiler gives up on one.
 const MAX_INLINE_DEPTH: usize = 16;
 
-#[derive(Clone, Copy)]
-enum Atom {
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Atom {
     Str(Op),
     Bool(Op),
     Num(Op),
@@ -26,121 +26,143 @@ enum Atom {
     Estate(Op),
 }
 
+/// The triggers that the compiler models, by key.
+pub(super) const ATOMS: &[(&[u8], Atom)] = &[
+    (b"has_dlc", Atom::Str(Op::HasDlc)),
+    (b"tag", Atom::Str(Op::Tag)),
+    (b"was_tag", Atom::Str(Op::WasTag)),
+    (b"has_country_flag", Atom::Str(Op::HasCountryFlag)),
+    (b"has_global_flag", Atom::Str(Op::HasGlobalFlag)),
+    (b"has_province_flag", Atom::Str(Op::HasProvinceFlag)),
+    (
+        b"has_government_mechanic",
+        Atom::Str(Op::HasGovernmentMechanic),
+    ),
+    (
+        b"has_government_attribute",
+        Atom::Str(Op::HasGovernmentAttribute),
+    ),
+    (b"has_reform", Atom::Str(Op::HasReform)),
+    (b"government", Atom::Str(Op::Government)),
+    (b"religion", Atom::Str(Op::Religion)),
+    (b"religion_group", Atom::Str(Op::ReligionGroup)),
+    (b"secondary_religion", Atom::Str(Op::SecondaryReligion)),
+    (b"dominant_religion", Atom::Str(Op::DominantReligion)),
+    (b"primary_culture", Atom::Str(Op::PrimaryCulture)),
+    (b"culture", Atom::Str(Op::Culture)),
+    (b"culture_group", Atom::Str(Op::CultureGroup)),
+    (b"technology_group", Atom::Str(Op::TechnologyGroup)),
+    (b"has_idea", Atom::Str(Op::HasIdea)),
+    (b"has_idea_group", Atom::Str(Op::HasIdeaGroup)),
+    (b"full_idea_group", Atom::Str(Op::FullIdeaGroup)),
+    (b"has_estate", Atom::Str(Op::HasEstate)),
+    (b"has_estate_privilege", Atom::Str(Op::HasEstatePrivilege)),
+    (b"has_country_modifier", Atom::Str(Op::HasCountryModifier)),
+    (b"has_province_modifier", Atom::Str(Op::HasProvinceModifier)),
+    (b"mission_completed", Atom::Str(Op::MissionCompleted)),
+    (b"current_age", Atom::Str(Op::CurrentAge)),
+    (b"continent", Atom::Str(Op::Continent)),
+    (b"region", Atom::Str(Op::Region)),
+    (b"superregion", Atom::Str(Op::Superregion)),
+    (b"area", Atom::Str(Op::Area)),
+    (b"trade_goods", Atom::Str(Op::TradeGoods)),
+    (b"has_building", Atom::Str(Op::HasBuilding)),
+    (b"has_church_aspect", Atom::Str(Op::HasChurchAspect)),
+    (b"has_personal_deity", Atom::Str(Op::HasPersonalDeity)),
+    (b"has_institution", Atom::Str(Op::HasInstitution)),
+    (
+        b"is_institution_enabled",
+        Atom::Str(Op::IsInstitutionEnabled),
+    ),
+    (b"is_religion_enabled", Atom::Str(Op::IsReligionEnabled)),
+    (b"hre_religion", Atom::Str(Op::HreReligion)),
+    (b"hre_reform_passed", Atom::Str(Op::HreReformPassed)),
+    (b"has_harmonized_with", Atom::Str(Op::HasHarmonizedWith)),
+    (b"controlled_by", Atom::Str(Op::ControlledBy)),
+    (b"owned_by", Atom::Str(Op::OwnedBy)),
+    (b"national_focus", Atom::Str(Op::NationalFocus)),
+    (b"has_terrain", Atom::Str(Op::HasTerrain)),
+    (b"has_climate", Atom::Str(Op::HasClimate)),
+    (b"accepted_culture", Atom::Str(Op::AcceptedCulture)),
+    (
+        b"secondary_religion_group",
+        Atom::Str(Op::SecondaryReligionGroup),
+    ),
+    (b"is_subject_of_type", Atom::Str(Op::IsSubjectOfType)),
+    (b"province_id", Atom::Province(Op::ProvinceId)),
+    (b"owns", Atom::Province(Op::Owns)),
+    (b"owns_core_province", Atom::Province(Op::OwnsCoreProvince)),
+    (b"controls", Atom::Province(Op::Controls)),
+    (b"has_discovered", Atom::Province(Op::HasDiscovered)),
+    (b"capital", Atom::Province(Op::Capital)),
+    (b"ai", Atom::Bool(Op::Ai)),
+    (b"is_at_war", Atom::Bool(Op::IsAtWar)),
+    (b"is_capital", Atom::Bool(Op::IsCapital)),
+    (b"is_emperor", Atom::Bool(Op::IsEmperor)),
+    (b"is_emperor_of_china", Atom::Bool(Op::IsEmperorOfChina)),
+    (b"is_elector", Atom::Bool(Op::IsElector)),
+    (b"is_part_of_hre", Atom::Bool(Op::IsPartOfHre)),
+    (b"is_subject", Atom::Bool(Op::IsSubject)),
+    (b"is_revolutionary", Atom::Bool(Op::IsRevolutionary)),
+    (b"is_religion_reformed", Atom::Bool(Op::IsReligionReformed)),
+    (b"is_excommunicated", Atom::Bool(Op::IsExcommunicated)),
+    (b"is_great_power", Atom::Bool(Op::IsGreatPower)),
+    (b"is_monarch_leader", Atom::Bool(Op::IsMonarchLeader)),
+    (b"has_owner_religion", Atom::Bool(Op::HasOwnerReligion)),
+    (b"has_owner_culture", Atom::Bool(Op::HasOwnerCulture)),
+    (
+        b"has_owner_accepted_culture",
+        Atom::Bool(Op::HasOwnerAcceptedCulture),
+    ),
+    (b"has_port", Atom::Bool(Op::HasPort)),
+    (b"is_city", Atom::Bool(Op::IsCity)),
+    (b"is_state", Atom::Bool(Op::IsState)),
+    (b"is_island", Atom::Bool(Op::IsIsland)),
+    (b"hre_religion_locked", Atom::Bool(Op::HreReligionLocked)),
+    (
+        b"normal_or_historical_nations",
+        Atom::Bool(Op::NormalOrHistoricalNations),
+    ),
+    (b"is_federation_nation", Atom::Bool(Op::IsFederationNation)),
+    (
+        b"revolution_target_exists",
+        Atom::Bool(Op::RevolutionTargetExists),
+    ),
+    (b"stability", Atom::Num(Op::Stability)),
+    (b"prestige", Atom::Num(Op::Prestige)),
+    (b"legitimacy", Atom::Num(Op::Legitimacy)),
+    (b"army_tradition", Atom::Num(Op::ArmyTradition)),
+    (b"navy_tradition", Atom::Num(Op::NavyTradition)),
+    (b"army_professionalism", Atom::Num(Op::ArmyProfessionalism)),
+    (b"mercantilism", Atom::Num(Op::Mercantilism)),
+    (b"piety", Atom::Num(Op::Piety)),
+    (b"patriarch_authority", Atom::Num(Op::PatriarchAuthority)),
+    (b"absolutism", Atom::Num(Op::Absolutism)),
+    (b"development", Atom::Num(Op::Development)),
+    (b"total_development", Atom::Num(Op::TotalDevelopment)),
+    (b"num_of_cities", Atom::Num(Op::NumOfCities)),
+    (b"num_of_ports", Atom::Num(Op::NumOfPorts)),
+    (b"devastation", Atom::Num(Op::Devastation)),
+    (b"is_year", Atom::Num(Op::IsYear)),
+    (b"meritocracy", Atom::Num(Op::Meritocracy)),
+    (b"power_projection", Atom::Num(Op::PowerProjection)),
+    (b"adm_tech", Atom::Num(Op::AdmTech)),
+    (b"dip_tech", Atom::Num(Op::DipTech)),
+    (b"mil_tech", Atom::Num(Op::MilTech)),
+    (b"adm", Atom::Num(Op::Adm)),
+    (b"dip", Atom::Num(Op::Dip)),
+    (b"mil", Atom::Num(Op::Mil)),
+    (b"estate_loyalty", Atom::Estate(Op::EstateLoyalty)),
+    (b"estate_influence", Atom::Estate(Op::EstateInfluence)),
+];
+
+/// The atom of a trigger key. The game reads trigger keys in any case, as
+/// `TAG = AIR`.
 fn atom(key: &[u8]) -> Option<Atom> {
-    use Atom::*;
-    let atom = match key {
-        b"has_dlc" => Str(Op::HasDlc),
-        b"tag" => Str(Op::Tag),
-        b"was_tag" => Str(Op::WasTag),
-        b"has_country_flag" => Str(Op::HasCountryFlag),
-        b"has_global_flag" => Str(Op::HasGlobalFlag),
-        b"has_province_flag" => Str(Op::HasProvinceFlag),
-        b"has_government_mechanic" => Str(Op::HasGovernmentMechanic),
-        b"has_government_attribute" => Str(Op::HasGovernmentAttribute),
-        b"has_reform" => Str(Op::HasReform),
-        b"government" => Str(Op::Government),
-        b"religion" => Str(Op::Religion),
-        b"religion_group" => Str(Op::ReligionGroup),
-        b"secondary_religion" => Str(Op::SecondaryReligion),
-        b"dominant_religion" => Str(Op::DominantReligion),
-        b"primary_culture" => Str(Op::PrimaryCulture),
-        b"culture" => Str(Op::Culture),
-        b"culture_group" => Str(Op::CultureGroup),
-        b"technology_group" => Str(Op::TechnologyGroup),
-        b"has_idea" => Str(Op::HasIdea),
-        b"has_idea_group" => Str(Op::HasIdeaGroup),
-        b"full_idea_group" => Str(Op::FullIdeaGroup),
-        b"has_estate" => Str(Op::HasEstate),
-        b"has_estate_privilege" => Str(Op::HasEstatePrivilege),
-        b"has_country_modifier" => Str(Op::HasCountryModifier),
-        b"has_province_modifier" => Str(Op::HasProvinceModifier),
-        b"mission_completed" => Str(Op::MissionCompleted),
-        b"current_age" => Str(Op::CurrentAge),
-        b"continent" => Str(Op::Continent),
-        b"region" => Str(Op::Region),
-        b"superregion" => Str(Op::Superregion),
-        b"area" => Str(Op::Area),
-        b"trade_goods" => Str(Op::TradeGoods),
-        b"has_building" => Str(Op::HasBuilding),
-        b"has_church_aspect" => Str(Op::HasChurchAspect),
-        b"has_personal_deity" => Str(Op::HasPersonalDeity),
-        b"has_institution" => Str(Op::HasInstitution),
-        b"is_institution_enabled" => Str(Op::IsInstitutionEnabled),
-        b"is_religion_enabled" => Str(Op::IsReligionEnabled),
-        b"hre_religion" => Str(Op::HreReligion),
-        b"hre_reform_passed" => Str(Op::HreReformPassed),
-        b"has_harmonized_with" => Str(Op::HasHarmonizedWith),
-        b"controlled_by" => Str(Op::ControlledBy),
-        b"owned_by" => Str(Op::OwnedBy),
-        b"national_focus" => Str(Op::NationalFocus),
-        b"has_terrain" => Str(Op::HasTerrain),
-        b"has_climate" => Str(Op::HasClimate),
-        b"accepted_culture" => Str(Op::AcceptedCulture),
-        b"secondary_religion_group" => Str(Op::SecondaryReligionGroup),
-        b"is_subject_of_type" => Str(Op::IsSubjectOfType),
-
-        b"province_id" => Province(Op::ProvinceId),
-        b"owns" => Province(Op::Owns),
-        b"owns_core_province" => Province(Op::OwnsCoreProvince),
-        b"controls" => Province(Op::Controls),
-        b"has_discovered" => Province(Op::HasDiscovered),
-        b"capital" => Province(Op::Capital),
-
-        b"ai" => Bool(Op::Ai),
-        b"is_at_war" => Bool(Op::IsAtWar),
-        b"is_capital" => Bool(Op::IsCapital),
-        b"is_emperor" => Bool(Op::IsEmperor),
-        b"is_emperor_of_china" => Bool(Op::IsEmperorOfChina),
-        b"is_elector" => Bool(Op::IsElector),
-        b"is_part_of_hre" => Bool(Op::IsPartOfHre),
-        b"is_subject" => Bool(Op::IsSubject),
-        b"is_revolutionary" => Bool(Op::IsRevolutionary),
-        b"is_religion_reformed" => Bool(Op::IsReligionReformed),
-        b"is_excommunicated" => Bool(Op::IsExcommunicated),
-        b"is_great_power" => Bool(Op::IsGreatPower),
-        b"is_monarch_leader" => Bool(Op::IsMonarchLeader),
-        b"has_owner_religion" => Bool(Op::HasOwnerReligion),
-        b"has_owner_culture" => Bool(Op::HasOwnerCulture),
-        b"has_owner_accepted_culture" => Bool(Op::HasOwnerAcceptedCulture),
-        b"has_port" => Bool(Op::HasPort),
-        b"is_city" => Bool(Op::IsCity),
-        b"is_state" => Bool(Op::IsState),
-        b"is_island" => Bool(Op::IsIsland),
-        b"hre_religion_locked" => Bool(Op::HreReligionLocked),
-        b"normal_or_historical_nations" => Bool(Op::NormalOrHistoricalNations),
-        b"is_federation_nation" => Bool(Op::IsFederationNation),
-        b"revolution_target_exists" => Bool(Op::RevolutionTargetExists),
-
-        b"stability" => Num(Op::Stability),
-        b"prestige" => Num(Op::Prestige),
-        b"legitimacy" => Num(Op::Legitimacy),
-        b"army_tradition" => Num(Op::ArmyTradition),
-        b"navy_tradition" => Num(Op::NavyTradition),
-        b"army_professionalism" => Num(Op::ArmyProfessionalism),
-        b"mercantilism" => Num(Op::Mercantilism),
-        b"piety" => Num(Op::Piety),
-        b"patriarch_authority" => Num(Op::PatriarchAuthority),
-        b"absolutism" => Num(Op::Absolutism),
-        b"development" => Num(Op::Development),
-        b"total_development" => Num(Op::TotalDevelopment),
-        b"num_of_cities" => Num(Op::NumOfCities),
-        b"num_of_ports" => Num(Op::NumOfPorts),
-        b"devastation" => Num(Op::Devastation),
-        b"is_year" => Num(Op::IsYear),
-        b"meritocracy" => Num(Op::Meritocracy),
-        b"power_projection" => Num(Op::PowerProjection),
-        b"adm_tech" => Num(Op::AdmTech),
-        b"dip_tech" => Num(Op::DipTech),
-        b"mil_tech" => Num(Op::MilTech),
-        b"adm" => Num(Op::Adm),
-        b"dip" => Num(Op::Dip),
-        b"mil" => Num(Op::Mil),
-
-        b"estate_loyalty" => Estate(Op::EstateLoyalty),
-        b"estate_influence" => Estate(Op::EstateInfluence),
-        _ => return None,
-    };
-    Some(atom)
+    ATOMS
+        .iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case(key))
+        .map(|&(_, atom)| atom)
 }
 
 pub fn word(op: Op, operand: u32) -> u32 {
@@ -153,7 +175,9 @@ pub fn word(op: Op, operand: u32) -> u32 {
 #[derive(Debug)]
 pub struct Conditions {
     pub programs: Vec<Vec<u32>>,
-    ids: HashMap<Vec<u32>, u32>,
+    /// The scope that each program starts in
+    pub scopes: Vec<Scope>,
+    ids: HashMap<(u8, Vec<u32>), u32>,
     pub strings: Vec<String>,
     string_ids: HashMap<String, u32>,
     pub numbers: Vec<i32>,
@@ -164,7 +188,8 @@ impl Default for Conditions {
     fn default() -> Self {
         Self {
             programs: vec![Vec::new()],
-            ids: HashMap::from([(Vec::new(), 0)]),
+            scopes: vec![Scope::Country],
+            ids: HashMap::new(),
             strings: Vec::new(),
             string_ids: HashMap::new(),
             numbers: Vec::new(),
@@ -196,39 +221,52 @@ impl Conditions {
         Ok(id)
     }
 
-    /// Intern a program and return its condition id
-    pub fn add(&mut self, program: Vec<u32>) -> u32 {
-        if let Some(&id) = self.ids.get(&program) {
+    /// A numeric atom that is true when the value is at least the number
+    pub fn at_least(&mut self, op: Op, number: i32) -> anyhow::Result<u32> {
+        Ok(word(op, self.number(number)?))
+    }
+
+    /// Intern a program and return its condition id. A program that is
+    /// always true is condition 0.
+    pub fn add(&mut self, scope: Scope, program: Vec<u32>) -> u32 {
+        if program.is_empty() || program == [word(Op::True, 0)] {
+            return 0;
+        }
+        let key = (scope.0, program);
+        if let Some(&id) = self.ids.get(&key) {
             return id;
         }
         let id = self.programs.len() as u32;
-        self.programs.push(program.clone());
-        self.ids.insert(program, id);
+        self.programs.push(key.1.clone());
+        self.scopes.push(scope);
+        self.ids.insert(key, id);
         id
     }
 
-    /// Compile the conjunction of trigger blocks. An empty conjunction is
-    /// condition 0.
+    /// Compile the conjunction of atoms and trigger blocks that starts in a
+    /// scope.
     pub fn compile<'t, 'a>(
         &mut self,
         scripted: &ScriptedTriggers<'t, 'a>,
+        scope: Scope,
+        atoms: &[u32],
         blocks: &[Block<'t, 'a>],
     ) -> anyhow::Result<u32> {
         let mut compiler = Compiler {
             conditions: self,
             scripted,
-            words: Vec::new(),
+            words: atoms.to_vec(),
             params: Vec::new(),
         };
-        let mut pushed = 0;
+        let mut pushed = atoms.len();
         for block in blocks {
-            pushed += compiler.items(block.items())?;
+            pushed += compiler.items(block.items(), Fold::True)?;
         }
         if pushed > 1 {
             compiler.push(Op::And, pushed as u32);
         }
         let words = compiler.words;
-        Ok(self.add(words))
+        Ok(self.add(scope, words))
     }
 }
 
@@ -240,11 +278,14 @@ pub struct ScriptedTriggers<'t, 'a> {
 
 impl<'t, 'a> ScriptedTriggers<'t, 'a> {
     pub fn new(parses: &'t [Parse<'a>]) -> Self {
-        let triggers = parses
-            .iter()
-            .flat_map(|parse| parse.ast().fields())
-            .filter_map(|field| Some((field.key().as_bytes(), field.value()?.as_block()?)))
-            .collect();
+        // Of duplicate definitions the first is kept, as for modifier sources
+        let mut triggers = HashMap::new();
+        let fields = parses.iter().flat_map(|parse| parse.ast().fields());
+        for field in fields {
+            if let Some(block) = field.value().and_then(|v| v.as_block()) {
+                triggers.entry(field.key().as_bytes()).or_insert(block);
+            }
+        }
         Self { triggers }
     }
 }
@@ -255,6 +296,14 @@ struct Compiler<'c, 's, 't, 'a> {
     words: Vec<u32>,
     /// The arguments of each scripted trigger being inlined
     params: Vec<HashMap<Vec<u8>, Vec<u8>>>,
+}
+
+/// Whether a list of statements drops the ones that are always true, as a
+/// conjunction may.
+#[derive(Clone, Copy, PartialEq)]
+enum Fold {
+    True,
+    None,
 }
 
 enum Statement<'t, 'a> {
@@ -304,12 +353,17 @@ impl<'t, 'a> Compiler<'_, '_, 't, 'a> {
     }
 
     /// Compile each statement and return how many values were pushed.
-    fn items(&mut self, items: impl Iterator<Item = Item<'t, 'a>>) -> anyhow::Result<usize> {
+    fn items(
+        &mut self,
+        items: impl Iterator<Item = Item<'t, 'a>>,
+        fold: Fold,
+    ) -> anyhow::Result<usize> {
         let mut statements = Vec::new();
         self.statements(items, &mut statements);
         let mut pushed = 0;
         let mut iter = statements.into_iter().peekable();
         while let Some(statement) = iter.next() {
+            let start = self.words.len();
             let field = match statement {
                 Statement::Field(field) => field,
                 Statement::Value(value) => {
@@ -343,13 +397,17 @@ impl<'t, 'a> Compiler<'_, '_, 't, 'a> {
             } else if self.field(field)? {
                 pushed += 1;
             }
+            if fold == Fold::True && self.words[start..] == [word(Op::True, 0)] {
+                self.words.truncate(start);
+                pushed -= 1;
+            }
         }
         Ok(pushed)
     }
 
     /// Push one value for the conjunction of a block's statements.
     fn conjunction(&mut self, block: Block<'t, 'a>) -> anyhow::Result<()> {
-        match self.items(block.items())? {
+        match self.items(block.items(), Fold::True)? {
             0 => self.push(Op::True, 0),
             1 => {}
             n => self.push(Op::And, n as u32),
@@ -359,7 +417,8 @@ impl<'t, 'a> Compiler<'_, '_, 't, 'a> {
 
     /// An `if`, `else_if`, ..., `else` chain is true when the body of the
     /// first branch whose limit holds is true, or when no limit holds and
-    /// there is no `else`.
+    /// there is no `else`. A branch without a limit always holds, like an
+    /// `else`.
     fn if_chain(&mut self, branches: &[Field<'t, 'a>]) -> anyhow::Result<()> {
         let Some(blocks) = branches
             .iter()
@@ -374,7 +433,7 @@ impl<'t, 'a> Compiler<'_, '_, 't, 'a> {
         let mut has_else = false;
         for (branch, block) in branches.iter().zip(blocks) {
             let limit = block.get(b"limit").and_then(|x| x.value()?.as_block());
-            has_else |= branch.key_is(b"else");
+            let always = branch.key_is(b"else") || limit.is_none();
 
             // Earlier limits that failed
             for &earlier in &limits {
@@ -389,15 +448,19 @@ impl<'t, 'a> Compiler<'_, '_, 't, 'a> {
             let body = block
                 .items()
                 .filter(|item| item.as_field().is_none_or(|field| !field.key_is(b"limit")));
-            pushed += self.items(body)?;
+            pushed += self.items(body, Fold::True)?;
             match pushed {
                 0 => self.push(Op::True, 0),
                 1 => {}
                 n => self.push(Op::And, n as u32),
             }
             terms += 1;
-            if let Some(limit) = limit {
-                limits.push(limit);
+            match limit {
+                Some(limit) if !always => limits.push(limit),
+                _ => {
+                    has_else = true;
+                    break;
+                }
             }
         }
 
@@ -449,25 +512,27 @@ impl<'t, 'a> Compiler<'_, '_, 't, 'a> {
         let key = field.key().as_bytes();
         let value = field.value();
         let block = value.and_then(|v| v.as_block());
-        match key {
-            // The game reads the logic keys in any case
-            b"AND" | b"OR" | b"NOT" | b"NOR" | b"NAND" | b"and" | b"or" | b"not" => {
+        // The game reads trigger keys in any case
+        let lower = key.to_ascii_lowercase();
+        match lower.as_slice() {
+            b"and" | b"or" | b"not" | b"nor" | b"nand" => {
                 let Some(block) = block else {
                     self.unsupported(key)?;
                     return Ok(true);
                 };
-                match key {
-                    b"AND" | b"and" => self.conjunction(block)?,
-                    b"NAND" => {
+                match lower.as_slice() {
+                    b"and" => self.conjunction(block)?,
+                    b"nand" => {
                         self.conjunction(block)?;
                         self.push(Op::Not, 1);
                     }
-                    b"OR" | b"or" => match self.items(block.items())? {
+                    b"or" => match self.items(block.items(), Fold::None)? {
                         0 => self.push(Op::False, 0),
                         n => self.push(Op::Or, n as u32),
                     },
+                    // NOT is a NOR
                     _ => {
-                        let n = self.items(block.items())?;
+                        let n = self.items(block.items(), Fold::None)?;
                         self.push(Op::Not, n as u32);
                     }
                 }
@@ -482,7 +547,7 @@ impl<'t, 'a> Compiler<'_, '_, 't, 'a> {
                     self.unsupported(key)?;
                     return Ok(true);
                 };
-                let enter = if key == b"owner" {
+                let enter = if lower == b"owner" {
                     Op::EnterOwner
                 } else {
                     Op::EnterCapital
@@ -497,7 +562,9 @@ impl<'t, 'a> Compiler<'_, '_, 't, 'a> {
                 _ => self.unsupported(key)?,
             },
             _ => {
-                if let Some(&body) = self.scripted.triggers.get(key) {
+                let scripted = self.scripted.triggers.get(key);
+                let scripted = scripted.or_else(|| self.scripted.triggers.get(lower.as_slice()));
+                if let Some(&body) = scripted {
                     self.inline(key, body, value)?;
                 } else if let Some(atom) = atom(key) {
                     self.atom(key, atom, field.op(), value)?;
@@ -562,10 +629,22 @@ impl<'t, 'a> Compiler<'_, '_, 't, 'a> {
                 };
                 // A scope as the value, like `religion = ROOT`, compares
                 // with a scope that the program does not track.
+                let lower = text.to_ascii_lowercase();
                 let scope_value = matches!(
-                    text.as_slice(),
-                    b"ROOT" | b"FROM" | b"PREV" | b"THIS" | b"PREVPREV" | b"owner" | b"controller"
-                ) || text.contains(&b'$');
+                    lower.as_slice(),
+                    b"root"
+                        | b"from"
+                        | b"fromfrom"
+                        | b"fromfromfrom"
+                        | b"prev"
+                        | b"prevprev"
+                        | b"this"
+                        | b"owner"
+                        | b"controller"
+                        | b"emperor"
+                        | b"capital"
+                ) || lower.starts_with(b"event_target:")
+                    || text.contains(&b'$');
                 if scope_value {
                     return self.unsupported(key);
                 }

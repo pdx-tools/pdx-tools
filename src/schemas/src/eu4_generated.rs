@@ -474,10 +474,10 @@ impl flatbuffers::SimpleToVerifyInSlice for NavalUnitKind {}
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
 pub const ENUM_MIN_MODIFIER_SOURCE_KIND: u8 = 0;
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
-pub const ENUM_MAX_MODIFIER_SOURCE_KIND: u8 = 54;
+pub const ENUM_MAX_MODIFIER_SOURCE_KIND: u8 = 57;
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
 #[allow(non_camel_case_types)]
-pub const ENUM_VALUES_MODIFIER_SOURCE_KIND: [ModifierSourceKind; 55] = [
+pub const ENUM_VALUES_MODIFIER_SOURCE_KIND: [ModifierSourceKind; 58] = [
   ModifierSourceKind::StaticModifier,
   ModifierSourceKind::EventModifier,
   ModifierSourceKind::TriggeredModifier,
@@ -533,6 +533,9 @@ pub const ENUM_VALUES_MODIFIER_SOURCE_KIND: [ModifierSourceKind; 55] = [
   ModifierSourceKind::Professionalism,
   ModifierSourceKind::MercenaryCompany,
   ModifierSourceKind::NativeAdvancement,
+  ModifierSourceKind::CouncilPosition,
+  ModifierSourceKind::CouncilConcession,
+  ModifierSourceKind::HarmonizedReligion,
 ];
 
 /// The game feature that a modifier source belongs to. Its name is the script
@@ -601,9 +604,16 @@ impl ModifierSourceKind {
   pub const Professionalism: Self = Self(52);
   pub const MercenaryCompany: Self = Self(53);
   pub const NativeAdvancement: Self = Self(54);
+  /// A papal council position: `harsh`, `neutral`, or `concilatory`
+  pub const CouncilPosition: Self = Self(55);
+  /// A papal council concession, with a Harsh and a Conciliatory row
+  pub const CouncilConcession: Self = Self(56);
+  /// The bonus for having harmonized with a religion or religion group,
+  /// copied from the modifier that the religion names, which is the subject
+  pub const HarmonizedReligion: Self = Self(57);
 
   pub const ENUM_MIN: u8 = 0;
-  pub const ENUM_MAX: u8 = 54;
+  pub const ENUM_MAX: u8 = 57;
   pub const ENUM_VALUES: &'static [Self] = &[
     Self::StaticModifier,
     Self::EventModifier,
@@ -660,6 +670,9 @@ impl ModifierSourceKind {
     Self::Professionalism,
     Self::MercenaryCompany,
     Self::NativeAdvancement,
+    Self::CouncilPosition,
+    Self::CouncilConcession,
+    Self::HarmonizedReligion,
   ];
   /// Returns the variant's name or "" if unknown.
   pub fn variant_name(self) -> Option<&'static str> {
@@ -719,6 +732,9 @@ impl ModifierSourceKind {
       Self::Professionalism => Some("Professionalism"),
       Self::MercenaryCompany => Some("MercenaryCompany"),
       Self::NativeAdvancement => Some("NativeAdvancement"),
+      Self::CouncilPosition => Some("CouncilPosition"),
+      Self::CouncilConcession => Some("CouncilConcession"),
+      Self::HarmonizedReligion => Some("HarmonizedReligion"),
       _ => None,
     }
   }
@@ -812,7 +828,9 @@ impl ModifierScope {
   /// Each province in the trade node of the source
   pub const TradeNode: Self = Self(6);
   /// Only the units that the source applies to, like special regiments,
-  /// mercenaries, or a flagship
+  /// mercenaries, or a flagship. For a static or event modifier flagged with
+  /// `is_<unit>_modifier`, the row's subject names the unit, like
+  /// `janissary` or `mercenary`.
   pub const Unit: Self = Self(7);
 
   pub const ENUM_MIN: u8 = 0;
@@ -896,10 +914,10 @@ impl flatbuffers::SimpleToVerifyInSlice for ModifierScope {}
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
 pub const ENUM_MIN_MODIFIER_ROLE: u8 = 0;
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
-pub const ENUM_MAX_MODIFIER_ROLE: u8 = 20;
+pub const ENUM_MAX_MODIFIER_ROLE: u8 = 23;
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
 #[allow(non_camel_case_types)]
-pub const ENUM_VALUES_MODIFIER_ROLE: [ModifierRole; 21] = [
+pub const ENUM_VALUES_MODIFIER_ROLE: [ModifierRole; 24] = [
   ModifierRole::Base,
   ModifierRole::Start,
   ModifierRole::Bonus,
@@ -921,6 +939,9 @@ pub const ENUM_VALUES_MODIFIER_ROLE: [ModifierRole; 21] = [
   ModifierRole::MerchantCountries,
   ModifierRole::SameFaith,
   ModifierRole::Assimilation,
+  ModifierRole::Harsh,
+  ModifierRole::Conciliatory,
+  ModifierRole::Manufactory,
 ];
 
 /// The part of a source that a row comes from, when a source has more than
@@ -961,12 +982,20 @@ impl ModifierRole {
   pub const MerchantCountries: Self = Self(18);
   /// A defender of the faith bonus for countries of the same faith
   pub const SameFaith: Self = Self(19);
-  /// A government reform bonus for a culture that the country assimilated,
-  /// named by the scale arg subject
+  /// A government reform bonus for a culture group that the country
+  /// assimilated, named by the row's subject
   pub const Assimilation: Self = Self(20);
+  /// A council concession taken harshly
+  pub const Harsh: Self = Self(21);
+  /// A council concession taken conciliatorily
+  pub const Conciliatory: Self = Self(22);
+  /// The modifiers of the base `manufactory` building, which a building with
+  /// a list of manufactory goods and no modifiers of its own has. Inferred
+  /// from the script: the game does not state the inheritance.
+  pub const Manufactory: Self = Self(23);
 
   pub const ENUM_MIN: u8 = 0;
-  pub const ENUM_MAX: u8 = 20;
+  pub const ENUM_MAX: u8 = 23;
   pub const ENUM_VALUES: &'static [Self] = &[
     Self::Base,
     Self::Start,
@@ -989,6 +1018,9 @@ impl ModifierRole {
     Self::MerchantCountries,
     Self::SameFaith,
     Self::Assimilation,
+    Self::Harsh,
+    Self::Conciliatory,
+    Self::Manufactory,
   ];
   /// Returns the variant's name or "" if unknown.
   pub fn variant_name(self) -> Option<&'static str> {
@@ -1014,6 +1046,9 @@ impl ModifierRole {
       Self::MerchantCountries => Some("MerchantCountries"),
       Self::SameFaith => Some("SameFaith"),
       Self::Assimilation => Some("Assimilation"),
+      Self::Harsh => Some("Harsh"),
+      Self::Conciliatory => Some("Conciliatory"),
+      Self::Manufactory => Some("Manufactory"),
       _ => None,
     }
   }
@@ -1072,10 +1107,10 @@ impl flatbuffers::SimpleToVerifyInSlice for ModifierRole {}
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
 pub const ENUM_MIN_MODIFIER_SCALE: u8 = 0;
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
-pub const ENUM_MAX_MODIFIER_SCALE: u8 = 43;
+pub const ENUM_MAX_MODIFIER_SCALE: u8 = 13;
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
 #[allow(non_camel_case_types)]
-pub const ENUM_VALUES_MODIFIER_SCALE: [ModifierScale; 44] = [
+pub const ENUM_VALUES_MODIFIER_SCALE: [ModifierScale; 14] = [
   ModifierScale::None,
   ModifierScale::AdvisorSkill,
   ModifierScale::CustomIdeaLevel,
@@ -1089,102 +1124,48 @@ pub const ENUM_VALUES_MODIFIER_SCALE: [ModifierScale; 44] = [
   ModifierScale::CrownLand,
   ModifierScale::Hegemony,
   ModifierScale::PerPrince,
-  ModifierScale::Prestige,
-  ModifierScale::ArmyTradition,
-  ModifierScale::NavyTradition,
-  ModifierScale::PowerProjection,
-  ModifierScale::Absolutism,
-  ModifierScale::Stability,
-  ModifierScale::WarExhaustion,
-  ModifierScale::Inflation,
-  ModifierScale::Mercantilism,
-  ModifierScale::Legitimacy,
-  ModifierScale::RepublicanTradition,
-  ModifierScale::Devotion,
-  ModifierScale::HordeUnity,
-  ModifierScale::Meritocracy,
-  ModifierScale::Corruption,
-  ModifierScale::OverExtension,
-  ModifierScale::Development,
-  ModifierScale::LocalAutonomy,
-  ModifierScale::Devastation,
-  ModifierScale::Innovativeness,
-  ModifierScale::ReligiousUnity,
-  ModifierScale::Piety,
-  ModifierScale::Karma,
-  ModifierScale::Authority,
-  ModifierScale::Doom,
-  ModifierScale::Fervor,
-  ModifierScale::ChurchPower,
-  ModifierScale::PapalInfluence,
-  ModifierScale::Mandate,
-  ModifierScale::ImperialAuthority,
-  ModifierScale::LibertyDesire,
+  ModifierScale::Engine,
 ];
 
-/// A save quantity that scales the entries of a row. The resolver multiplies
-/// each value by it.
+/// How the entries of a row scale. With None, each value applies as is.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 #[repr(transparent)]
 pub struct ModifierScale(pub u8);
 #[allow(non_upper_case_globals)]
 impl ModifierScale {
   pub const None: Self = Self(0);
+  /// The skill of the advisor
   pub const AdvisorSkill: Self = Self(1);
   /// The level of a custom idea
   pub const CustomIdeaLevel: Self = Self(2);
+  /// The influence of the estate, as a fraction of 100
   pub const EstateInfluence: Self = Self(3);
+  /// The loyalty of the estate, as a fraction of 100
   pub const EstateLoyalty: Self = Self(4);
+  /// The share of land that the estate owns
   pub const EstateLandShare: Self = Self(5);
   pub const FactionInfluence: Self = Self(6);
-  /// A government mechanic power, from its minimum to its maximum, or across
-  /// the row's scale range when it has one
+  /// A government mechanic power. The scale arg holds the power's minimum
+  /// and maximum (the minimum is 0 when the script gives none).
   pub const GovernmentPower: Self = Self(7);
   /// As GovernmentPower, but full at the minimum
   pub const GovernmentPowerReverse: Self = Self(8);
-  /// Unscaled, while a government mechanic power is within the row's range
+  /// Unscaled, while a government mechanic power is within the scale arg's
+  /// range
   pub const GovernmentPowerRange: Self = Self(9);
-  /// Unscaled, while the crown land share is within the row's range
+  /// Unscaled, while the crown land share is within the scale arg's range
   pub const CrownLand: Self = Self(10);
   /// The progress of a hegemony
   pub const Hegemony: Self = Self(11);
   /// The number of princes in the empire
   pub const PerPrince: Self = Self(12);
-  pub const Prestige: Self = Self(13);
-  pub const ArmyTradition: Self = Self(14);
-  pub const NavyTradition: Self = Self(15);
-  pub const PowerProjection: Self = Self(16);
-  pub const Absolutism: Self = Self(17);
-  pub const Stability: Self = Self(18);
-  pub const WarExhaustion: Self = Self(19);
-  pub const Inflation: Self = Self(20);
-  pub const Mercantilism: Self = Self(21);
-  pub const Legitimacy: Self = Self(22);
-  pub const RepublicanTradition: Self = Self(23);
-  pub const Devotion: Self = Self(24);
-  pub const HordeUnity: Self = Self(25);
-  pub const Meritocracy: Self = Self(26);
-  pub const Corruption: Self = Self(27);
-  pub const OverExtension: Self = Self(28);
-  /// Province development
-  pub const Development: Self = Self(29);
-  pub const LocalAutonomy: Self = Self(30);
-  pub const Devastation: Self = Self(31);
-  pub const Innovativeness: Self = Self(32);
-  pub const ReligiousUnity: Self = Self(33);
-  pub const Piety: Self = Self(34);
-  pub const Karma: Self = Self(35);
-  pub const Authority: Self = Self(36);
-  pub const Doom: Self = Self(37);
-  pub const Fervor: Self = Self(38);
-  pub const ChurchPower: Self = Self(39);
-  pub const PapalInfluence: Self = Self(40);
-  pub const Mandate: Self = Self(41);
-  pub const ImperialAuthority: Self = Self(42);
-  pub const LibertyDesire: Self = Self(43);
+  /// A static modifier, which the game applies and scales by its own rules:
+  /// the source name identifies them, like `prestige` (scaled by prestige),
+  /// `legitimacy` (by legitimacy - 50) or `local_autonomy_multiplicative`.
+  pub const Engine: Self = Self(13);
 
   pub const ENUM_MIN: u8 = 0;
-  pub const ENUM_MAX: u8 = 43;
+  pub const ENUM_MAX: u8 = 13;
   pub const ENUM_VALUES: &'static [Self] = &[
     Self::None,
     Self::AdvisorSkill,
@@ -1199,37 +1180,7 @@ impl ModifierScale {
     Self::CrownLand,
     Self::Hegemony,
     Self::PerPrince,
-    Self::Prestige,
-    Self::ArmyTradition,
-    Self::NavyTradition,
-    Self::PowerProjection,
-    Self::Absolutism,
-    Self::Stability,
-    Self::WarExhaustion,
-    Self::Inflation,
-    Self::Mercantilism,
-    Self::Legitimacy,
-    Self::RepublicanTradition,
-    Self::Devotion,
-    Self::HordeUnity,
-    Self::Meritocracy,
-    Self::Corruption,
-    Self::OverExtension,
-    Self::Development,
-    Self::LocalAutonomy,
-    Self::Devastation,
-    Self::Innovativeness,
-    Self::ReligiousUnity,
-    Self::Piety,
-    Self::Karma,
-    Self::Authority,
-    Self::Doom,
-    Self::Fervor,
-    Self::ChurchPower,
-    Self::PapalInfluence,
-    Self::Mandate,
-    Self::ImperialAuthority,
-    Self::LibertyDesire,
+    Self::Engine,
   ];
   /// Returns the variant's name or "" if unknown.
   pub fn variant_name(self) -> Option<&'static str> {
@@ -1247,37 +1198,7 @@ impl ModifierScale {
       Self::CrownLand => Some("CrownLand"),
       Self::Hegemony => Some("Hegemony"),
       Self::PerPrince => Some("PerPrince"),
-      Self::Prestige => Some("Prestige"),
-      Self::ArmyTradition => Some("ArmyTradition"),
-      Self::NavyTradition => Some("NavyTradition"),
-      Self::PowerProjection => Some("PowerProjection"),
-      Self::Absolutism => Some("Absolutism"),
-      Self::Stability => Some("Stability"),
-      Self::WarExhaustion => Some("WarExhaustion"),
-      Self::Inflation => Some("Inflation"),
-      Self::Mercantilism => Some("Mercantilism"),
-      Self::Legitimacy => Some("Legitimacy"),
-      Self::RepublicanTradition => Some("RepublicanTradition"),
-      Self::Devotion => Some("Devotion"),
-      Self::HordeUnity => Some("HordeUnity"),
-      Self::Meritocracy => Some("Meritocracy"),
-      Self::Corruption => Some("Corruption"),
-      Self::OverExtension => Some("OverExtension"),
-      Self::Development => Some("Development"),
-      Self::LocalAutonomy => Some("LocalAutonomy"),
-      Self::Devastation => Some("Devastation"),
-      Self::Innovativeness => Some("Innovativeness"),
-      Self::ReligiousUnity => Some("ReligiousUnity"),
-      Self::Piety => Some("Piety"),
-      Self::Karma => Some("Karma"),
-      Self::Authority => Some("Authority"),
-      Self::Doom => Some("Doom"),
-      Self::Fervor => Some("Fervor"),
-      Self::ChurchPower => Some("ChurchPower"),
-      Self::PapalInfluence => Some("PapalInfluence"),
-      Self::Mandate => Some("Mandate"),
-      Self::ImperialAuthority => Some("ImperialAuthority"),
-      Self::LibertyDesire => Some("LibertyDesire"),
+      Self::Engine => Some("Engine"),
       _ => None,
     }
   }
@@ -1333,6 +1254,97 @@ impl<'a> flatbuffers::Verifiable for ModifierScale {
 }
 
 impl flatbuffers::SimpleToVerifyInSlice for ModifierScale {}
+#[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
+pub const ENUM_MIN_CONDITION_SCOPE: u8 = 0;
+#[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
+pub const ENUM_MAX_CONDITION_SCOPE: u8 = 2;
+#[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
+#[allow(non_camel_case_types)]
+pub const ENUM_VALUES_CONDITION_SCOPE: [ConditionScope; 3] = [
+  ConditionScope::Country,
+  ConditionScope::Province,
+  ConditionScope::Advisor,
+];
+
+/// The scope that a condition program starts in.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+#[repr(transparent)]
+pub struct ConditionScope(pub u8);
+#[allow(non_upper_case_globals)]
+impl ConditionScope {
+  pub const Country: Self = Self(0);
+  pub const Province: Self = Self(1);
+  /// An advisor, whose owner is the country that employs it
+  pub const Advisor: Self = Self(2);
+
+  pub const ENUM_MIN: u8 = 0;
+  pub const ENUM_MAX: u8 = 2;
+  pub const ENUM_VALUES: &'static [Self] = &[
+    Self::Country,
+    Self::Province,
+    Self::Advisor,
+  ];
+  /// Returns the variant's name or "" if unknown.
+  pub fn variant_name(self) -> Option<&'static str> {
+    match self {
+      Self::Country => Some("Country"),
+      Self::Province => Some("Province"),
+      Self::Advisor => Some("Advisor"),
+      _ => None,
+    }
+  }
+}
+impl core::fmt::Debug for ConditionScope {
+  fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
+    if let Some(name) = self.variant_name() {
+      f.write_str(name)
+    } else {
+      f.write_fmt(format_args!("<UNKNOWN {:?}>", self.0))
+    }
+  }
+}
+impl<'a> flatbuffers::Follow<'a> for ConditionScope {
+  type Inner = Self;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    let b = flatbuffers::read_scalar_at::<u8>(buf, loc);
+    Self(b)
+  }
+}
+
+impl flatbuffers::Push for ConditionScope {
+    type Output = ConditionScope;
+    #[inline]
+    unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
+        flatbuffers::emplace_scalar::<u8>(dst, self.0);
+    }
+}
+
+impl flatbuffers::EndianScalar for ConditionScope {
+  type Scalar = u8;
+  #[inline]
+  fn to_little_endian(self) -> u8 {
+    self.0.to_le()
+  }
+  #[inline]
+  #[allow(clippy::wrong_self_convention)]
+  fn from_little_endian(v: u8) -> Self {
+    let b = u8::from_le(v);
+    Self(b)
+  }
+}
+
+impl<'a> flatbuffers::Verifiable for ConditionScope {
+  #[inline]
+  fn run_verifier(
+    v: &mut flatbuffers::Verifier, pos: usize
+  ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
+    use self::flatbuffers::Verifiable;
+    u8::run_verifier(v, pos)
+  }
+}
+
+impl flatbuffers::SimpleToVerifyInSlice for ConditionScope {}
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
 pub const ENUM_MIN_CONDITION_OP: u8 = 0;
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
@@ -1463,6 +1475,10 @@ pub const ENUM_VALUES_CONDITION_OP: [ConditionOp; 115] = [
 /// strings, a numeric atom's operand indexes condition numbers and is true
 /// when the value is at least the number. A province atom's operand is a
 /// province id.
+///
+/// The ops are grouped by operand kind, and ConditionOp::operand_kind in
+/// eu4_condition.rs reads the groups by their bounds: add an op inside its
+/// group.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 #[repr(transparent)]
 pub struct ConditionOp(pub u8);
@@ -1478,7 +1494,8 @@ impl ConditionOp {
   pub const Not: Self = Self(4);
   /// A trigger that is not modeled. The operand is its name. Push unknown
   pub const Unsupported: Self = Self(5);
-  /// Evaluate the following atoms in the scope of the owner of the province
+  /// Evaluate the following atoms in the scope of the owner of the current
+  /// scope: the owner of a province, or the employer of an advisor
   pub const EnterOwner: Self = Self(6);
   /// Evaluate the following atoms in the capital of the country
   pub const EnterCapital: Self = Self(7);
@@ -3556,7 +3573,7 @@ impl core::fmt::Debug for NavalUnit<'_> {
 pub enum ModifierScaleArgOffset {}
 #[derive(Copy, Clone, PartialEq)]
 
-/// More about the scale or role of a row.
+/// The range of a row's scale.
 pub struct ModifierScaleArg<'a> {
   pub _tab: flatbuffers::Table<'a>,
 }
@@ -3573,7 +3590,6 @@ impl<'a> ModifierScaleArg<'a> {
   pub const VT_ROW: flatbuffers::VOffsetT = 4;
   pub const VT_START: flatbuffers::VOffsetT = 6;
   pub const VT_END: flatbuffers::VOffsetT = 8;
-  pub const VT_SUBJECT: flatbuffers::VOffsetT = 10;
 
   #[inline]
   pub unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
@@ -3582,10 +3598,9 @@ impl<'a> ModifierScaleArg<'a> {
   #[allow(unused_mut)]
   pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: flatbuffers::Allocator + 'bldr>(
     _fbb: &'mut_bldr mut flatbuffers::FlatBufferBuilder<'bldr, A>,
-    args: &'args ModifierScaleArgArgs<'args>
+    args: &'args ModifierScaleArgArgs
   ) -> flatbuffers::WIPOffset<ModifierScaleArg<'bldr>> {
     let mut builder = ModifierScaleArgBuilder::new(_fbb);
-    if let Some(x) = args.subject { builder.add_subject(x); }
     builder.add_end(args.end);
     builder.add_start(args.start);
     builder.add_row(args.row);
@@ -3617,15 +3632,6 @@ impl<'a> ModifierScaleArg<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<i32>(ModifierScaleArg::VT_END, Some(0)).unwrap()}
   }
-  /// What the row is for when its source does not imply it: the estate of
-  /// a parliament issue, or the culture of an assimilation bonus
-  #[inline]
-  pub fn subject(&self) -> Option<&'a str> {
-    // Safety:
-    // Created from valid Table for this object
-    // which contains a valid value in this slot
-    unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<&str>>(ModifierScaleArg::VT_SUBJECT, None)}
-  }
 }
 
 impl flatbuffers::Verifiable for ModifierScaleArg<'_> {
@@ -3638,25 +3644,22 @@ impl flatbuffers::Verifiable for ModifierScaleArg<'_> {
      .visit_field::<u32>("row", Self::VT_ROW, false)?
      .visit_field::<i32>("start", Self::VT_START, false)?
      .visit_field::<i32>("end", Self::VT_END, false)?
-     .visit_field::<flatbuffers::ForwardsUOffset<&str>>("subject", Self::VT_SUBJECT, false)?
      .finish();
     Ok(())
   }
 }
-pub struct ModifierScaleArgArgs<'a> {
+pub struct ModifierScaleArgArgs {
     pub row: u32,
     pub start: i32,
     pub end: i32,
-    pub subject: Option<flatbuffers::WIPOffset<&'a str>>,
 }
-impl<'a> Default for ModifierScaleArgArgs<'a> {
+impl<'a> Default for ModifierScaleArgArgs {
   #[inline]
   fn default() -> Self {
     ModifierScaleArgArgs {
       row: 0,
       start: 0,
       end: 0,
-      subject: None,
     }
   }
 }
@@ -3679,10 +3682,6 @@ impl<'a: 'b, 'b, A: flatbuffers::Allocator + 'a> ModifierScaleArgBuilder<'a, 'b,
     self.fbb_.push_slot::<i32>(ModifierScaleArg::VT_END, end, 0);
   }
   #[inline]
-  pub fn add_subject(&mut self, subject: flatbuffers::WIPOffset<&'b  str>) {
-    self.fbb_.push_slot_always::<flatbuffers::WIPOffset<_>>(ModifierScaleArg::VT_SUBJECT, subject);
-  }
-  #[inline]
   pub fn new(_fbb: &'b mut flatbuffers::FlatBufferBuilder<'a, A>) -> ModifierScaleArgBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     ModifierScaleArgBuilder {
@@ -3703,7 +3702,6 @@ impl core::fmt::Debug for ModifierScaleArg<'_> {
       ds.field("row", &self.row());
       ds.field("start", &self.start());
       ds.field("end", &self.end());
-      ds.field("subject", &self.subject());
       ds.finish()
   }
 }
@@ -3727,22 +3725,25 @@ impl<'a> flatbuffers::Follow<'a> for ModifierCatalog<'a> {
 impl<'a> ModifierCatalog<'a> {
   pub const VT_KEYS: flatbuffers::VOffsetT = 4;
   pub const VT_KEY_LABELS: flatbuffers::VOffsetT = 6;
-  pub const VT_ROW_KINDS: flatbuffers::VOffsetT = 8;
-  pub const VT_ROW_NAMES: flatbuffers::VOffsetT = 10;
-  pub const VT_ROW_PARTS: flatbuffers::VOffsetT = 12;
-  pub const VT_ROW_ROLES: flatbuffers::VOffsetT = 14;
-  pub const VT_ROW_SCOPES: flatbuffers::VOffsetT = 16;
-  pub const VT_ROW_SCALES: flatbuffers::VOffsetT = 18;
-  pub const VT_ROW_CONDITIONS: flatbuffers::VOffsetT = 20;
-  pub const VT_ROW_ENTRY_STARTS: flatbuffers::VOffsetT = 22;
-  pub const VT_ROW_LABELS: flatbuffers::VOffsetT = 24;
-  pub const VT_ENTRY_KEYS: flatbuffers::VOffsetT = 26;
-  pub const VT_ENTRY_VALUES: flatbuffers::VOffsetT = 28;
-  pub const VT_SCALE_ARGS: flatbuffers::VOffsetT = 30;
-  pub const VT_CONDITION_STARTS: flatbuffers::VOffsetT = 32;
-  pub const VT_CONDITION_WORDS: flatbuffers::VOffsetT = 34;
-  pub const VT_CONDITION_STRINGS: flatbuffers::VOffsetT = 36;
-  pub const VT_CONDITION_NUMBERS: flatbuffers::VOffsetT = 38;
+  pub const VT_SUBJECTS: flatbuffers::VOffsetT = 8;
+  pub const VT_ROW_KINDS: flatbuffers::VOffsetT = 10;
+  pub const VT_ROW_NAMES: flatbuffers::VOffsetT = 12;
+  pub const VT_ROW_PARTS: flatbuffers::VOffsetT = 14;
+  pub const VT_ROW_ROLES: flatbuffers::VOffsetT = 16;
+  pub const VT_ROW_SCOPES: flatbuffers::VOffsetT = 18;
+  pub const VT_ROW_SCALES: flatbuffers::VOffsetT = 20;
+  pub const VT_ROW_CONDITIONS: flatbuffers::VOffsetT = 22;
+  pub const VT_ROW_ENTRY_STARTS: flatbuffers::VOffsetT = 24;
+  pub const VT_ROW_LABELS: flatbuffers::VOffsetT = 26;
+  pub const VT_ROW_SUBJECTS: flatbuffers::VOffsetT = 28;
+  pub const VT_ENTRY_KEYS: flatbuffers::VOffsetT = 30;
+  pub const VT_ENTRY_VALUES: flatbuffers::VOffsetT = 32;
+  pub const VT_SCALE_ARGS: flatbuffers::VOffsetT = 34;
+  pub const VT_CONDITION_STARTS: flatbuffers::VOffsetT = 36;
+  pub const VT_CONDITION_SCOPES: flatbuffers::VOffsetT = 38;
+  pub const VT_CONDITION_WORDS: flatbuffers::VOffsetT = 40;
+  pub const VT_CONDITION_STRINGS: flatbuffers::VOffsetT = 42;
+  pub const VT_CONDITION_NUMBERS: flatbuffers::VOffsetT = 44;
 
   #[inline]
   pub unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
@@ -3757,10 +3758,12 @@ impl<'a> ModifierCatalog<'a> {
     if let Some(x) = args.condition_numbers { builder.add_condition_numbers(x); }
     if let Some(x) = args.condition_strings { builder.add_condition_strings(x); }
     if let Some(x) = args.condition_words { builder.add_condition_words(x); }
+    if let Some(x) = args.condition_scopes { builder.add_condition_scopes(x); }
     if let Some(x) = args.condition_starts { builder.add_condition_starts(x); }
     if let Some(x) = args.scale_args { builder.add_scale_args(x); }
     if let Some(x) = args.entry_values { builder.add_entry_values(x); }
     if let Some(x) = args.entry_keys { builder.add_entry_keys(x); }
+    if let Some(x) = args.row_subjects { builder.add_row_subjects(x); }
     if let Some(x) = args.row_labels { builder.add_row_labels(x); }
     if let Some(x) = args.row_entry_starts { builder.add_row_entry_starts(x); }
     if let Some(x) = args.row_conditions { builder.add_row_conditions(x); }
@@ -3770,6 +3773,7 @@ impl<'a> ModifierCatalog<'a> {
     if let Some(x) = args.row_parts { builder.add_row_parts(x); }
     if let Some(x) = args.row_names { builder.add_row_names(x); }
     if let Some(x) = args.row_kinds { builder.add_row_kinds(x); }
+    if let Some(x) = args.subjects { builder.add_subjects(x); }
     if let Some(x) = args.key_labels { builder.add_key_labels(x); }
     if let Some(x) = args.keys { builder.add_keys(x); }
     builder.finish()
@@ -3792,6 +3796,14 @@ impl<'a> ModifierCatalog<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<&'a str>>>>(ModifierCatalog::VT_KEY_LABELS, None)}
   }
+  /// The subjects of rows, sorted and unique. The empty string is first.
+  #[inline]
+  pub fn subjects(&self) -> Option<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<&'a str>>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<&'a str>>>>(ModifierCatalog::VT_SUBJECTS, None)}
+  }
   /// Rows, sorted by kind, name, part, and role. A source with parts has a
   /// row for each, like the ideas of a group, the levels of a technology,
   /// the tiers of a great project, or the conditional modifiers of a
@@ -3803,6 +3815,7 @@ impl<'a> ModifierCatalog<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'a, ModifierSourceKind>>>(ModifierCatalog::VT_ROW_KINDS, None)}
   }
+  /// The script name of the source
   #[inline]
   pub fn row_names(&self) -> Option<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<&'a str>>> {
     // Safety:
@@ -3864,6 +3877,17 @@ impl<'a> ModifierCatalog<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<&'a str>>>>(ModifierCatalog::VT_ROW_LABELS, None)}
   }
+  /// What the row is for when its source does not imply it, as an index
+  /// into subjects (0 when none): the estate of a parliament issue, the
+  /// culture group of an assimilation bonus, the unit of a unit modifier, or
+  /// the modifier that a harmonized religion names
+  #[inline]
+  pub fn row_subjects(&self) -> Option<flatbuffers::Vector<'a, u16>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'a, u16>>>(ModifierCatalog::VT_ROW_SUBJECTS, None)}
+  }
   #[inline]
   pub fn entry_keys(&self) -> Option<flatbuffers::Vector<'a, u16>> {
     // Safety:
@@ -3894,6 +3918,14 @@ impl<'a> ModifierCatalog<'a> {
     // Created from valid Table for this object
     // which contains a valid value in this slot
     unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'a, u32>>>(ModifierCatalog::VT_CONDITION_STARTS, None)}
+  }
+  /// The scope that each condition program starts in
+  #[inline]
+  pub fn condition_scopes(&self) -> Option<flatbuffers::Vector<'a, ConditionScope>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'a, ConditionScope>>>(ModifierCatalog::VT_CONDITION_SCOPES, None)}
   }
   #[inline]
   pub fn condition_words(&self) -> Option<flatbuffers::Vector<'a, u32>> {
@@ -3928,6 +3960,7 @@ impl flatbuffers::Verifiable for ModifierCatalog<'_> {
     v.visit_table(pos)?
      .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, flatbuffers::ForwardsUOffset<&'_ str>>>>("keys", Self::VT_KEYS, false)?
      .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, flatbuffers::ForwardsUOffset<&'_ str>>>>("key_labels", Self::VT_KEY_LABELS, false)?
+     .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, flatbuffers::ForwardsUOffset<&'_ str>>>>("subjects", Self::VT_SUBJECTS, false)?
      .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, ModifierSourceKind>>>("row_kinds", Self::VT_ROW_KINDS, false)?
      .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, flatbuffers::ForwardsUOffset<&'_ str>>>>("row_names", Self::VT_ROW_NAMES, false)?
      .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, u8>>>("row_parts", Self::VT_ROW_PARTS, false)?
@@ -3937,10 +3970,12 @@ impl flatbuffers::Verifiable for ModifierCatalog<'_> {
      .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, u16>>>("row_conditions", Self::VT_ROW_CONDITIONS, false)?
      .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, u32>>>("row_entry_starts", Self::VT_ROW_ENTRY_STARTS, false)?
      .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, flatbuffers::ForwardsUOffset<&'_ str>>>>("row_labels", Self::VT_ROW_LABELS, false)?
+     .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, u16>>>("row_subjects", Self::VT_ROW_SUBJECTS, false)?
      .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, u16>>>("entry_keys", Self::VT_ENTRY_KEYS, false)?
      .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, i32>>>("entry_values", Self::VT_ENTRY_VALUES, false)?
      .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, flatbuffers::ForwardsUOffset<ModifierScaleArg>>>>("scale_args", Self::VT_SCALE_ARGS, false)?
      .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, u32>>>("condition_starts", Self::VT_CONDITION_STARTS, false)?
+     .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, ConditionScope>>>("condition_scopes", Self::VT_CONDITION_SCOPES, false)?
      .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, u32>>>("condition_words", Self::VT_CONDITION_WORDS, false)?
      .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, flatbuffers::ForwardsUOffset<&'_ str>>>>("condition_strings", Self::VT_CONDITION_STRINGS, false)?
      .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, i32>>>("condition_numbers", Self::VT_CONDITION_NUMBERS, false)?
@@ -3951,6 +3986,7 @@ impl flatbuffers::Verifiable for ModifierCatalog<'_> {
 pub struct ModifierCatalogArgs<'a> {
     pub keys: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<&'a str>>>>,
     pub key_labels: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<&'a str>>>>,
+    pub subjects: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<&'a str>>>>,
     pub row_kinds: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, ModifierSourceKind>>>,
     pub row_names: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<&'a str>>>>,
     pub row_parts: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, u8>>>,
@@ -3960,10 +3996,12 @@ pub struct ModifierCatalogArgs<'a> {
     pub row_conditions: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, u16>>>,
     pub row_entry_starts: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, u32>>>,
     pub row_labels: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<&'a str>>>>,
+    pub row_subjects: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, u16>>>,
     pub entry_keys: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, u16>>>,
     pub entry_values: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, i32>>>,
     pub scale_args: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<ModifierScaleArg<'a>>>>>,
     pub condition_starts: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, u32>>>,
+    pub condition_scopes: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, ConditionScope>>>,
     pub condition_words: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, u32>>>,
     pub condition_strings: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<&'a str>>>>,
     pub condition_numbers: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, i32>>>,
@@ -3974,6 +4012,7 @@ impl<'a> Default for ModifierCatalogArgs<'a> {
     ModifierCatalogArgs {
       keys: None,
       key_labels: None,
+      subjects: None,
       row_kinds: None,
       row_names: None,
       row_parts: None,
@@ -3983,10 +4022,12 @@ impl<'a> Default for ModifierCatalogArgs<'a> {
       row_conditions: None,
       row_entry_starts: None,
       row_labels: None,
+      row_subjects: None,
       entry_keys: None,
       entry_values: None,
       scale_args: None,
       condition_starts: None,
+      condition_scopes: None,
       condition_words: None,
       condition_strings: None,
       condition_numbers: None,
@@ -4006,6 +4047,10 @@ impl<'a: 'b, 'b, A: flatbuffers::Allocator + 'a> ModifierCatalogBuilder<'a, 'b, 
   #[inline]
   pub fn add_key_labels(&mut self, key_labels: flatbuffers::WIPOffset<flatbuffers::Vector<'b , flatbuffers::ForwardsUOffset<&'b  str>>>) {
     self.fbb_.push_slot_always::<flatbuffers::WIPOffset<_>>(ModifierCatalog::VT_KEY_LABELS, key_labels);
+  }
+  #[inline]
+  pub fn add_subjects(&mut self, subjects: flatbuffers::WIPOffset<flatbuffers::Vector<'b , flatbuffers::ForwardsUOffset<&'b  str>>>) {
+    self.fbb_.push_slot_always::<flatbuffers::WIPOffset<_>>(ModifierCatalog::VT_SUBJECTS, subjects);
   }
   #[inline]
   pub fn add_row_kinds(&mut self, row_kinds: flatbuffers::WIPOffset<flatbuffers::Vector<'b , ModifierSourceKind>>) {
@@ -4044,6 +4089,10 @@ impl<'a: 'b, 'b, A: flatbuffers::Allocator + 'a> ModifierCatalogBuilder<'a, 'b, 
     self.fbb_.push_slot_always::<flatbuffers::WIPOffset<_>>(ModifierCatalog::VT_ROW_LABELS, row_labels);
   }
   #[inline]
+  pub fn add_row_subjects(&mut self, row_subjects: flatbuffers::WIPOffset<flatbuffers::Vector<'b , u16>>) {
+    self.fbb_.push_slot_always::<flatbuffers::WIPOffset<_>>(ModifierCatalog::VT_ROW_SUBJECTS, row_subjects);
+  }
+  #[inline]
   pub fn add_entry_keys(&mut self, entry_keys: flatbuffers::WIPOffset<flatbuffers::Vector<'b , u16>>) {
     self.fbb_.push_slot_always::<flatbuffers::WIPOffset<_>>(ModifierCatalog::VT_ENTRY_KEYS, entry_keys);
   }
@@ -4058,6 +4107,10 @@ impl<'a: 'b, 'b, A: flatbuffers::Allocator + 'a> ModifierCatalogBuilder<'a, 'b, 
   #[inline]
   pub fn add_condition_starts(&mut self, condition_starts: flatbuffers::WIPOffset<flatbuffers::Vector<'b , u32>>) {
     self.fbb_.push_slot_always::<flatbuffers::WIPOffset<_>>(ModifierCatalog::VT_CONDITION_STARTS, condition_starts);
+  }
+  #[inline]
+  pub fn add_condition_scopes(&mut self, condition_scopes: flatbuffers::WIPOffset<flatbuffers::Vector<'b , ConditionScope>>) {
+    self.fbb_.push_slot_always::<flatbuffers::WIPOffset<_>>(ModifierCatalog::VT_CONDITION_SCOPES, condition_scopes);
   }
   #[inline]
   pub fn add_condition_words(&mut self, condition_words: flatbuffers::WIPOffset<flatbuffers::Vector<'b , u32>>) {
@@ -4091,6 +4144,7 @@ impl core::fmt::Debug for ModifierCatalog<'_> {
     let mut ds = f.debug_struct("ModifierCatalog");
       ds.field("keys", &self.keys());
       ds.field("key_labels", &self.key_labels());
+      ds.field("subjects", &self.subjects());
       ds.field("row_kinds", &self.row_kinds());
       ds.field("row_names", &self.row_names());
       ds.field("row_parts", &self.row_parts());
@@ -4100,10 +4154,12 @@ impl core::fmt::Debug for ModifierCatalog<'_> {
       ds.field("row_conditions", &self.row_conditions());
       ds.field("row_entry_starts", &self.row_entry_starts());
       ds.field("row_labels", &self.row_labels());
+      ds.field("row_subjects", &self.row_subjects());
       ds.field("entry_keys", &self.entry_keys());
       ds.field("entry_values", &self.entry_values());
       ds.field("scale_args", &self.scale_args());
       ds.field("condition_starts", &self.condition_starts());
+      ds.field("condition_scopes", &self.condition_scopes());
       ds.field("condition_words", &self.condition_words());
       ds.field("condition_strings", &self.condition_strings());
       ds.field("condition_numbers", &self.condition_numbers());
