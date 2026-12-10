@@ -6,8 +6,8 @@ use super::{
     ModifierKeyId, ModifierResolver, ModifierRowId, ProvinceModifiers,
 };
 use crate::models::{
-    StatBaseValue, StatBetter, StatBound, StatBounds, StatBreakdown, StatCap, StatGroup, StatLine,
-    StatOp,
+    StatAdjustment, StatBaseValue, StatBetter, StatBound, StatBounds, StatBreakdown, StatCap,
+    StatGroup, StatLine, StatOp,
 };
 use std::cmp::Reverse;
 
@@ -57,7 +57,7 @@ pub enum LineSource {
     /// discount of development cost
     Engine(&'static str),
     /// What the user added
-    User,
+    User(StatAdjustment),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -286,7 +286,10 @@ impl Stat {
             let name = |line: &Line| match line.source {
                 LineSource::Row(row, _) => resolver.row_label(row),
                 LineSource::Engine(name) => name.to_string(),
-                LineSource::User => String::from("Your adjustment"),
+                LineSource::User(StatAdjustment::Country) => {
+                    String::from("Country-wide adjustment")
+                }
+                LineSource::User(StatAdjustment::Province) => String::from("Your adjustment"),
             };
             lines.sort_by_cached_key(|x| (x.certainty, Reverse(x.value.abs()), name(x)));
             StatGroup {
@@ -305,7 +308,10 @@ impl Stat {
                         name: name(line),
                         value: to_f64(line.value),
                         uncertain: line.certainty == Certainty::Uncertain,
-                        user: line.source == LineSource::User,
+                        user: match line.source {
+                            LineSource::User(adjustment) => Some(adjustment),
+                            _ => None,
+                        },
                     })
                     .collect(),
             }

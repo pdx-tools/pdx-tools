@@ -1494,8 +1494,17 @@ pub struct StatLine {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub uncertain: bool,
-    /// Whether the user added the line
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    /// Set when the user added the line
+    #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
-    pub user: bool,
+    pub user: Option<StatAdjustment>,
+}
+
+/// What a user's correction applies to
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "lowercase")]
+pub enum StatAdjustment {
+    Country,
+    Province,
 }

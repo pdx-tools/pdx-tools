@@ -133,7 +133,7 @@ export function eu4GetCountryInstitutionPush(
   tag: string,
   countryAdjustment: number,
   expandInfrastructureCost: number,
-  adjustments: Map<number, number>,
+  adjustments: ReadonlyMap<number, number>,
 ) {
   return timeSync("country institution push calculation", () =>
     wasm.save.get_country_institutions(
@@ -145,8 +145,12 @@ export function eu4GetCountryInstitutionPush(
   );
 }
 
-export function eu4GetProvinceDevelopmentCost(provinceId: number, adjustment: number) {
-  return wasm.save.get_province_development_cost(provinceId, adjustment);
+export function eu4GetProvinceDevelopmentCost(
+  provinceId: number,
+  countryAdjustment: number,
+  adjustment: number | undefined,
+) {
+  return wasm.save.get_province_development_cost(provinceId, countryAdjustment, adjustment);
 }
 
 export function eu4GetCountryProvinceCulture(tag: string): CountryCulture[] {

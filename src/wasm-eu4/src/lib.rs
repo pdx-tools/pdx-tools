@@ -284,15 +284,18 @@ impl SaveFile {
     }
 
     /// What makes up the cost to develop an owned province, with the user's
-    /// adjustment
+    /// adjustments of the country and the province
     pub fn get_province_development_cost(
         &self,
         province_id: u16,
-        adjustment: f64,
+        country_adjustment: f64,
+        adjustment: Option<f64>,
     ) -> Result<Option<Ts<StatBreakdown>>, JsError> {
         let id = ProvinceId::from(i32::from(province_id));
         let resolver = self.ws.modifiers();
-        option_into_ts(resolver.and_then(|x| x.development_cost_breakdown(id, adjustment)))
+        option_into_ts(
+            resolver.and_then(|x| x.development_cost_breakdown(id, country_adjustment, adjustment)),
+        )
     }
 
     pub fn get_country_province_religion(

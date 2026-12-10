@@ -9,7 +9,7 @@ use super::{
     Assume, Certainty, GroupDef, LineSource, MODIFIER_VALUE_SCALE, ModifierResolver,
     ModifierSourceKind, ProvinceModifiers, Stat, StatBase, StatDef, development_scaled, fixed,
 };
-use crate::models::{StatBetter, StatBreakdown, StatOp};
+use crate::models::{StatAdjustment, StatBetter, StatBreakdown, StatOp};
 use eu4save::{CountryTag, ProvinceId};
 
 const ONE: i32 = MODIFIER_VALUE_SCALE;
@@ -153,13 +153,24 @@ impl DevelopmentCost {
         }
     }
 
-    /// Add a user's correction to the modifiers
-    pub(crate) fn adjust(&mut self, value: f64) {
-        let value = (value * f64::from(ONE)).round() as i32;
-        if value != 0 {
+    /// Add the user's corrections of the country and of the province to the
+    /// modifiers. That of the province is the last word on it, even when it
+    /// is 0, so nothing about its cost stays uncertain.
+    pub(crate) fn adjust(&mut self, country: f64, province: Option<f64>) {
+        if province.is_some() {
+            for group in &mut self.stat.groups {
+                group.lines.retain(|x| x.certainty == Certainty::Certain);
+            }
+        }
+        let country = Some(country).filter(|&x| x != 0.0);
+        for (adjustment, value) in [
+            (StatAdjustment::Country, country),
+            (StatAdjustment::Province, province),
+        ] {
+            let Some(value) = value else { continue };
             self.stat.groups[MODIFIERS].lines.push(Line {
-                source: LineSource::User,
-                value,
+                source: LineSource::User(adjustment),
+                value: (value * f64::from(ONE)).round() as i32,
                 certainty: Certainty::Certain,
             });
         }
@@ -222,15 +233,16 @@ impl ModifierResolver<'_, '_> {
         Some(DevelopmentCost::new(self, &province))
     }
 
-    /// The breakdown of the development cost of an owned province, with a
-    /// user's correction
+    /// The breakdown of the development cost of an owned province, with the
+    /// user's corrections of its country and of itself
     pub fn development_cost_breakdown(
         &self,
         id: ProvinceId,
-        adjustment: f64,
+        country_adjustment: f64,
+        adjustment: Option<f64>,
     ) -> Option<StatBreakdown> {
         let mut cost = self.development_cost(id)?;
-        cost.adjust(adjustment);
+        cost.adjust(country_adjustment, adjustment);
         let province = self.ws.query.save().game.provinces.get(&id)?;
         Some(cost.stat.breakdown(self, &province.name))
     }

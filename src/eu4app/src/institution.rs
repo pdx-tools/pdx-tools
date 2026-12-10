@@ -258,11 +258,10 @@ impl Eu4Workspace<'_> {
                 let Some(mut cost) = resolver.development_cost(*id) else {
                     continue;
                 };
-                let adjustment = adjustments.get(id).copied().unwrap_or_default();
                 let dev_cost_modifier = f64::from(cost.modifier())
                     / f64::from(MODIFIER_VALUE_SCALE)
                     + country_adjustment;
-                cost.adjust(adjustment + country_adjustment);
+                cost.adjust(country_adjustment, adjustments.get(id).copied());
 
                 let dev =
                     (save.base_tax + save.base_production + save.base_manpower).floor() as i32;
