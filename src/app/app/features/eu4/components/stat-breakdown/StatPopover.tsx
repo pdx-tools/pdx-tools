@@ -84,7 +84,7 @@ export function StatPopover({ stat, subject, load, adjustment, ...total }: StatP
             show(true);
           }
         }}
-        className="relative cursor-pointer rounded-sm px-0.5 tabular-nums underline decoration-gray-600 decoration-dotted decoration-1 underline-offset-4 after:absolute after:-inset-x-2 after:-inset-y-0.5 after:content-[''] hover:decoration-current hover:decoration-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600 aria-expanded:bg-sky-100 aria-expanded:decoration-current aria-expanded:decoration-solid dark:decoration-slate-400 dark:focus-visible:outline-sky-400 dark:aria-expanded:bg-sky-900/60 pointer-coarse:after:-inset-x-4 pointer-coarse:after:-inset-y-3"
+        className="relative cursor-pointer rounded-sm px-0.5 whitespace-nowrap tabular-nums underline decoration-gray-600 decoration-dotted decoration-1 underline-offset-4 after:absolute after:-inset-x-2 after:-inset-y-0.5 after:content-[''] hover:decoration-current hover:decoration-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600 aria-expanded:bg-sky-100 aria-expanded:decoration-current aria-expanded:decoration-solid dark:decoration-slate-400 dark:focus-visible:outline-sky-400 dark:aria-expanded:bg-sky-900/60 pointer-coarse:after:-inset-x-4 pointer-coarse:after:-inset-y-3"
       >
         {adjustment?.value !== undefined ? (
           <>
@@ -109,7 +109,7 @@ export function StatPopover({ stat, subject, load, adjustment, ...total }: StatP
         aria-labelledby={`${id}-title`}
         // A breakdown that outgrows its skeleton moves above the trigger when
         // less than 40% of the window is left below, instead of scrolling
-        className="flex max-h-[max(40dvh,var(--radix-popover-content-available-height))] w-max max-w-[min(26rem,calc(100vw-32px))] min-w-72 flex-col overflow-hidden rounded-md border border-solid border-gray-400/50 bg-white text-left text-sm text-gray-900 shadow-lg dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:shadow-black/50"
+        className="flex max-h-[max(40dvh,var(--radix-popover-content-available-height))] w-max max-w-[min(26rem,calc(100vw-32px))] min-w-[min(18rem,calc(100vw-32px))] flex-col overflow-hidden rounded-md border border-solid border-gray-400/50 bg-white text-left text-sm text-gray-900 shadow-lg dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:shadow-black/50"
       >
         <Breakdown
           key={attempt}
@@ -159,11 +159,11 @@ function Breakdown({
 
   return (
     <>
-      <div className="flex shrink-0 items-baseline justify-between gap-6 border-b border-solid border-gray-200 px-3 py-2 dark:border-slate-700">
-        <h2 id={titleId} className="text-sm font-semibold text-gray-900 dark:text-slate-100">
+      <div className="flex shrink-0 flex-wrap items-baseline justify-between gap-x-6 border-b border-solid border-gray-200 px-3 py-2 dark:border-slate-700">
+        <h2 id={titleId} className="flex-1 text-sm font-semibold text-gray-900 dark:text-slate-100">
           {stat} <span className="font-normal text-gray-500 dark:text-slate-400">· {subject}</span>
         </h2>
-        <span className="text-base font-semibold text-gray-900 tabular-nums dark:text-slate-100">
+        <span className="ml-auto text-base font-semibold whitespace-nowrap text-gray-900 tabular-nums dark:text-slate-100">
           <StatTotalText total={total} range={range} digits={digits} />
         </span>
       </div>

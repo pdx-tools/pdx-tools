@@ -25,7 +25,7 @@ const stat = (groups: StatGroup[], x: Partial<StatBreakdown> = {}): StatBreakdow
 
 const bound = (sum: number) => ({ sum, uncapped: sum, capped: false });
 
-/** The name and the value of each row */
+/** The cells of each row */
 function rows(element: ReactElement) {
   const text = (html: string) => html.replaceAll(/<[^>]*>/g, "");
   const markup = renderToStaticMarkup(element);
@@ -49,7 +49,7 @@ test("the only group with lines shows its sum", () => {
 
   expect(rows(<StatLedger breakdown={breakdown} />)).toEqual([
     ["Base", "50"],
-    ["Modifiers", "−6.3%"],
+    ["Modifiers −6.3%"],
     ["Economic ideas", "−20%"],
     ["Devastation", "+3.7%"],
     ["Arid", "+10%"],
@@ -64,9 +64,9 @@ test("groups that compound show factors", () => {
 
   expect(rows(<StatLedger breakdown={breakdown} />)).toEqual([
     ["Base", "50"],
-    ["Reform", "×0.95"],
+    ["Reform ×0.95"],
     ["Inward Focus", "−5%"],
-    ["Modifiers", "×1.76"],
+    ["Modifiers ×1.76"],
     ["Jungle", "+76%"],
   ]);
 });
@@ -84,7 +84,7 @@ test("a group named like its stat has no row", () => {
   expect(of([missionaries])).toEqual([["Church", "+1"]]);
   // Unless another group needs to be told from it
   const other = group({ lines: [{ name: "Reform", value: 0.1 }] });
-  expect(of([missionaries, other])).toContainEqual(["Missionaries", "+1"]);
+  expect(of([missionaries, other])).toContainEqual(["Missionaries +1"]);
 });
 
 test("a cap shows what it limits, as percentages even among factors", () => {
@@ -105,9 +105,9 @@ test("a cap shows what it limits, as percentages even among factors", () => {
   );
 
   const actual = rows(<StatLedger breakdown={breakdown} />);
-  expect(actual).toContainEqual(["Modifiers", "−94% →limited to −90%"]);
-  expect(actual).toContainEqual(["Range", "−90% to −84%"]);
-  expect(actual).toContainEqual(["Limit", "1,200 →limited to 999"]);
+  expect(actual).toContainEqual(["Modifiers −94% →limited to −90%"]);
+  expect(actual).toContainEqual(["Range −90% to −84%"]);
+  expect(actual).toContainEqual(["Limit 1,200 →limited to 999"]);
 });
 
 test("uncertain lines end their group with the range of its sum", () => {
@@ -126,11 +126,11 @@ test("uncertain lines end their group with the range of its sum", () => {
   expect(rows(<StatLedger breakdown={uncertain(0.81)} />).slice(2)).toEqual([
     ["Jungle", "+76%"],
     ["May apply: Land Reform", "−10%"],
-    ["Range", "+66% to +81%"],
+    ["Range +66% to +81%"],
   ]);
-  expect(rows(<StatLedger breakdown={uncertain(0.66)} />)).not.toContainEqual(
-    expect.arrayContaining(["Range"]),
-  );
+  expect(rows(<StatLedger breakdown={uncertain(0.66)} />)).not.toContainEqual([
+    expect.stringMatching("Range"),
+  ]);
 });
 
 test("editing replaces the adjustment of the province only", () => {
@@ -152,9 +152,9 @@ test("editing replaces the adjustment of the province only", () => {
 
   expect(rows(<StatLedger breakdown={breakdown} adjustment={editor} />)).toEqual([
     ["Base", "50"],
-    ["Reform", "×1.00"],
+    ["Reform ×1.00"],
     ["Inward Focus", "−5%"],
-    ["Modifiers", "×1.00"],
+    ["Modifiers ×1.00"],
     ["Jungle", "+5%"],
     ["Country-wide adjustment", "+10%"],
     ["editor"],

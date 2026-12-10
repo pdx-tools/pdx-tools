@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { cx } from "class-variance-authority";
 import type { StatBreakdown, StatGroup, StatLine } from "@/wasm/wasm_eu4";
 import { AdjustmentLabel } from "./AdjustmentRow";
+import { WideRow } from "./WideRow";
 
 const tone = {
   neutral: "text-gray-900 dark:text-slate-100",
@@ -89,7 +90,10 @@ function Row({
   const padding = ruled ? "pt-1.5 pb-0.5" : "py-0.5";
   return (
     <tr className={cx(ruled && "border-t border-dashed border-gray-300 dark:border-slate-600")}>
-      <th scope="row" className={cx("pr-6 text-left align-top font-normal", padding, className)}>
+      <th
+        scope="row"
+        className={cx("pr-4 text-left align-top font-normal wrap-anywhere", padding, className)}
+      >
         {name}
       </th>
       <td
@@ -147,7 +151,7 @@ export function StatLedger({
       ))}
       {breakdown.cap ? (
         <tbody>
-          <Row
+          <WideRow
             name="Limit"
             value={
               <Capped uncapped={formatTotal(breakdown.cap.uncapped, breakdown.digits)}>
@@ -190,14 +194,10 @@ function Group({
   return (
     <tbody className={cx(titled && "[&>tr:not(:first-child)>:first-child]:pl-3")}>
       {titled ? (
-        <tr className="font-medium">
-          <th
-            scope="rowgroup"
-            className={cx("pt-2 pr-6 pb-0.5 text-left font-medium", tone.neutral)}
-          >
-            {group.label}
-          </th>
-          <td className="pt-2 pb-0.5 text-right whitespace-nowrap tabular-nums">
+        <WideRow
+          scope="rowgroup"
+          name={group.label}
+          value={
             <span className={tone[toneOf(group.sum)]}>
               {group.cap ? (
                 <Capped uncapped={formatSum(group.cap.uncapped)}>{formatSum(group.sum)}</Capped>
@@ -205,8 +205,9 @@ function Group({
                 formatSum(group.sum)
               )}
             </span>
-          </td>
-        </tr>
+          }
+          className={tone.neutral}
+        />
       ) : null}
       {certain.map((line, i) => (
         <Row
@@ -241,7 +242,7 @@ function Group({
         />
       ))}
       {bounds && bounds[0] !== bounds[1] ? (
-        <Row
+        <WideRow
           name="Range"
           value={`${bounds[0]} to ${bounds[1]}`}
           className={cx("italic", tone.muted)}

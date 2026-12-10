@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import PencilSquareIcon from "@heroicons/react/16/solid/PencilSquareIcon";
 import XMarkIcon from "@heroicons/react/16/solid/XMarkIcon";
 import { AdjustmentInput } from "./AdjustmentInput";
+import { WideRow } from "./WideRow";
 
 export type Adjustment = {
   /** A fraction, where -0.1 is -10%, or undefined without an adjustment */
@@ -49,11 +50,9 @@ export function AdjustmentRow({ value, onChange }: Adjustment) {
   }
 
   return (
-    <tr>
-      <th scope="row" className="py-0.5 pr-6 text-left font-normal">
-        <AdjustmentLabel>Your adjustment</AdjustmentLabel>
-      </th>
-      <td className="py-0.5 text-right whitespace-nowrap">
+    <WideRow
+      name={<AdjustmentLabel>Your adjustment</AdjustmentLabel>}
+      value={
         <span className="inline-flex items-center gap-1">
           <AdjustmentInput
             aria-label="Your adjustment, percent"
@@ -75,7 +74,7 @@ export function AdjustmentRow({ value, onChange }: Adjustment) {
             <XMarkIcon className="h-4 w-4" />
           </button>
         </span>
-      </td>
-    </tr>
+      }
+    />
   );
 }
