@@ -21,13 +21,16 @@ Navigate to the institution module, where we can see how many institutions the s
 
 Using the province of Ghazzah as an example, PDX Tools has calculated that the cheapest way to push the institution here is the following sequence:
 
+- Enact the Encourage Development edict
 - Dev from 8 to 15
 - Expand infrastructure
 - Dev from 15 to 20
 - Exploit at 20
 - Dev from 19 to 23
 
-The final cost will be 1,012 mana. This mana cost includes the cost to expand infrastructure.
+The final cost will be 932 mana. This mana cost includes the cost to expand infrastructure.
+
+States are assumed to enact Encourage Development when it saves mana, unless they enacted another edict in the past year. To plan without it, uncheck the edict above the table.
 
 ## Check the dev cost
 
