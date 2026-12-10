@@ -36,12 +36,12 @@ fn each<P: GameFileSource + ?Sized>(
 }
 
 /// The block of a field of a block.
-fn sub<'t, 'a>(block: Block<'t, 'a>, key: &[u8]) -> Option<Block<'t, 'a>> {
+pub fn sub<'t, 'a>(block: Block<'t, 'a>, key: &[u8]) -> Option<Block<'t, 'a>> {
     block.get(key)?.value()?.as_block()
 }
 
 /// The blocks of each field of a block with a key.
-fn subs<'t, 'a>(block: Block<'t, 'a>, key: &[u8]) -> impl Iterator<Item = Block<'t, 'a>> {
+pub fn subs<'t, 'a>(block: Block<'t, 'a>, key: &[u8]) -> impl Iterator<Item = Block<'t, 'a>> {
     block
         .fields()
         .filter(move |field| field.key_is(key))

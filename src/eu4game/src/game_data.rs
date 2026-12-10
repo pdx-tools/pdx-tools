@@ -311,7 +311,6 @@ model_enum! {
         HasGlobalFlag,
         HasProvinceFlag,
         HasGovernmentMechanic,
-        HasGovernmentAttribute,
         HasReform,
         Government,
         Religion,

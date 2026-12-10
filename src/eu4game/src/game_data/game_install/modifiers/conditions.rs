@@ -1,7 +1,10 @@
 //! Compile trigger blocks into postfix programs for a three-valued stack
 //! machine. See `ConditionOp` in the game data model for the word layout.
 
-use super::fixed_point;
+use super::{
+    fixed_point,
+    sources::{sub, subs},
+};
 use crate::game_data::{ConditionOp as Op, ConditionScope as Scope};
 use jomini::{
     Encoding, Windows1252Encoding,
@@ -10,7 +13,7 @@ use jomini::{
         syntax::{Block, Field, Item, Parse, Value},
     },
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 const MAX_OPERAND: u32 = (1 << 24) - 1;
 
@@ -37,10 +40,6 @@ const ATOMS: &[(&[u8], Atom)] = &[
     (
         b"has_government_mechanic",
         Atom::Str(Op::HasGovernmentMechanic),
-    ),
-    (
-        b"has_government_attribute",
-        Atom::Str(Op::HasGovernmentAttribute),
     ),
     (b"has_reform", Atom::Str(Op::HasReform)),
     (b"government", Atom::Str(Op::Government)),
@@ -294,14 +293,14 @@ impl Conditions {
     /// scope.
     pub fn compile<'t, 'a>(
         &mut self,
-        scripted: &ScriptedTriggers<'t, 'a>,
+        script: &Script<'t, 'a>,
         scope: Scope,
         atoms: &[u32],
         blocks: &[Block<'t, 'a>],
     ) -> anyhow::Result<u32> {
         let mut compiler = Compiler {
             conditions: self,
-            scripted,
+            script,
             words: atoms.to_vec(),
             params: Vec::new(),
         };
@@ -317,29 +316,68 @@ impl Conditions {
     }
 }
 
-/// The trigger bodies of common/scripted_triggers by name.
+/// The parts of the script that triggers refer to by name.
 #[derive(Debug)]
-pub struct ScriptedTriggers<'t, 'a> {
+pub struct Script<'t, 'a> {
+    /// The bodies of common/scripted_triggers
     triggers: HashMap<&'a [u8], Block<'t, 'a>>,
+    /// The reforms of common/government_reforms that give each custom
+    /// attribute. Without the attributes that another reform takes away, as it
+    /// is not known which reform prevails.
+    attributes: HashMap<&'a [u8], Vec<Giver<'t, 'a>>>,
 }
 
-impl<'t, 'a> ScriptedTriggers<'t, 'a> {
-    pub fn new(parses: &'t [Parse<'a>]) -> Self {
+/// A reform that gives an attribute, and the trigger that it does so under
+type Giver<'t, 'a> = (&'a [u8], Option<Block<'t, 'a>>);
+
+impl<'t, 'a> Script<'t, 'a> {
+    pub fn new(triggers: &'t [Parse<'a>], reforms: &'t [Parse<'a>]) -> Self {
+        fn blocks<'t, 'a>(
+            parses: &'t [Parse<'a>],
+        ) -> impl Iterator<Item = (&'a [u8], Block<'t, 'a>)> {
+            let fields = parses.iter().flat_map(|parse| parse.ast().fields());
+            fields.filter_map(|x| Some((x.key().as_bytes(), x.value()?.as_block()?)))
+        }
+
         // Of duplicate definitions the first is kept, as for modifier sources
-        let mut triggers = HashMap::new();
-        let fields = parses.iter().flat_map(|parse| parse.ast().fields());
-        for field in fields {
-            if let Some(block) = field.value().and_then(|v| v.as_block()) {
-                triggers.entry(field.key().as_bytes()).or_insert(block);
+        let mut trigger_blocks = HashMap::new();
+        for (name, block) in blocks(triggers) {
+            trigger_blocks.entry(name).or_insert(block);
+        }
+
+        let mut attributes = HashMap::<_, Vec<_>>::new();
+        let mut taken = HashSet::new();
+        for (reform, block) in blocks(reforms) {
+            let conditional = subs(block, b"conditional");
+            let conditional = conditional.map(|x| (sub(x, b"allow"), x));
+            for (allow, block) in std::iter::once((None, block)).chain(conditional) {
+                let fields = subs(block, b"custom_attributes").flat_map(|x| x.fields());
+                for field in fields {
+                    let attribute = field.key().as_bytes();
+                    let value = field.value().and_then(|x| x.as_scalar_token());
+                    if value.is_some_and(|x| x.as_bytes() == b"yes") {
+                        attributes
+                            .entry(attribute)
+                            .or_default()
+                            .push((reform, allow));
+                    } else {
+                        taken.insert(attribute);
+                    }
+                }
             }
         }
-        Self { triggers }
+        attributes.retain(|attribute, _| !taken.contains(attribute));
+
+        Self {
+            triggers: trigger_blocks,
+            attributes,
+        }
     }
 }
 
 struct Compiler<'c, 's, 't, 'a> {
     conditions: &'c mut Conditions,
-    scripted: &'s ScriptedTriggers<'t, 'a>,
+    script: &'s Script<'t, 'a>,
     words: Vec<u32>,
     /// The arguments of each scripted trigger being inlined
     params: Vec<HashMap<Vec<u8>, Vec<u8>>>,
@@ -603,14 +641,34 @@ impl<'t, 'a> Compiler<'_, '_, 't, 'a> {
                 self.conjunction(block)?;
                 self.push(Op::ExitScope, 0);
             }
+            b"has_government_attribute" => {
+                let attribute = self.scalar(value);
+                let reforms = attribute.and_then(|x| self.script.attributes.get(x.as_slice()));
+                let Some(reforms) = reforms else {
+                    self.unsupported(key)?;
+                    return Ok(true);
+                };
+                for &(reform, allow) in reforms {
+                    let reform = Windows1252Encoding::new().decode(reform);
+                    let reform = self.conditions.string(&reform)?;
+                    self.push(Op::HasReform, reform);
+                    if let Some(allow) = allow {
+                        self.conjunction(allow)?;
+                        self.push(Op::And, 2);
+                    }
+                }
+                if reforms.len() > 1 {
+                    self.push(Op::Or, reforms.len() as u32);
+                }
+            }
             b"always" => match self.scalar(value).as_deref() {
                 Some(b"yes") => self.push(Op::True, 0),
                 Some(b"no") => self.push(Op::False, 0),
                 _ => self.unsupported(key)?,
             },
             _ => {
-                let scripted = self.scripted.triggers.get(key);
-                let scripted = scripted.or_else(|| self.scripted.triggers.get(lower.as_slice()));
+                let scripted = self.script.triggers.get(key);
+                let scripted = scripted.or_else(|| self.script.triggers.get(lower.as_slice()));
                 if let Some(&body) = scripted {
                     self.inline(key, body, value)?;
                 } else if let Some(atom) = atom(key) {
@@ -791,14 +849,20 @@ pub(super) mod tests {
 
     #[test]
     fn test_condition_compiler() {
-        let scripted = syntax::parse(
+        let triggers = [syntax::parse(
             b"is_big = { total_development = $amount$ }
             at_peace = { is_at_war = no }
             flags = { has_country_flag = a [[extra] has_country_flag = $extra$ ] [[!extra] has_country_flag = none ] }
             recursive = { recursive = yes }",
-        );
-        let parses = [scripted];
-        let scripted = ScriptedTriggers::new(&parses);
+        )];
+        let reforms = [syntax::parse(
+            b"one = { custom_attributes = { common = yes lost = yes rare = yes } }
+            two = {
+                custom_attributes = { common = yes }
+                conditional = { allow = { ai = yes } custom_attributes = { allowed = yes lost = no } }
+            }",
+        )];
+        let script = Script::new(&triggers, &reforms);
         let mut conditions = Conditions::default();
         let mut compile = |trigger: &str| {
             let data = format!("trigger = {{ {trigger} }}");
@@ -806,7 +870,7 @@ pub(super) mod tests {
             let block = parse.ast().get(b"trigger").unwrap().value().unwrap();
             let block = block.as_block().unwrap();
             let id = conditions
-                .compile(&scripted, Scope::Country, &[], &[block])
+                .compile(&script, Scope::Country, &[], &[block])
                 .unwrap();
             program(&conditions, id)
         };
@@ -857,6 +921,20 @@ pub(super) mod tests {
             (
                 "if = { limit = { ai = yes } stability = 2 }",
                 "Ai Stability>=20000 And(2) Ai Not(1) Or(2)",
+            ),
+            // Attributes by the reforms that give them, unless one takes them
+            ("has_government_attribute = rare", "HasReform:one"),
+            (
+                "has_government_attribute = common",
+                "HasReform:one HasReform:two Or(2)",
+            ),
+            (
+                "has_government_attribute = allowed",
+                "HasReform:two Ai And(2)",
+            ),
+            (
+                "has_government_attribute = lost",
+                "Unsupported:has_government_attribute",
             ),
             // Comparisons with scopes are not modeled, but a name can look like a
             // scope
