@@ -1,0 +1,322 @@
+use crate::parse;
+use eu4app::modifiers::{Assume, Certainty, MODIFIER_VALUE_SCALE, ModifierSourceKind};
+use eu4app::{Eu4Workspace, StatBreakdown};
+use eu4game::modifiers::{ConditionOp, ConditionOperand};
+use eu4save::ProvinceId;
+use eu4save::models::{CustomNationalIdea, GameState};
+
+/// A save, or None to skip a test without game data that has a modifier
+/// catalog, unless `PDX_REQUIRE_TEST_ASSETS=1`
+fn workspace_with_modifiers(save: &str) -> Option<Eu4Workspace<'static>> {
+    edited(save, |_| {})
+}
+
+fn edited(save: &str, edit: impl FnOnce(&mut GameState)) -> Option<Eu4Workspace<'static>> {
+    let mut out = parse(save);
+    edit(&mut out.save.game);
+    let ws = Eu4Workspace::embedded(out.save, out.encoding);
+    if ws.modifiers().is_some() {
+        return Some(ws);
+    }
+    if std::env::var("PDX_REQUIRE_TEST_ASSETS").as_deref() == Ok("1") {
+        panic!("game data of {save} has no modifier catalog");
+    }
+    eprintln!("skipped: game data of {save} has no modifier catalog");
+    None
+}
+
+fn lippe() -> Option<Eu4Workspace<'static>> {
+    workspace_with_modifiers("Lippe.eu4")
+}
+
+fn breakdown(ws: &Eu4Workspace, id: i32, adjustment: f64) -> StatBreakdown {
+    let resolver = ws.modifiers().unwrap();
+    resolver
+        .development_cost_breakdown(ProvinceId::from(id), adjustment)
+        .unwrap()
+}
+
+fn lines(breakdown: &StatBreakdown, group: usize) -> Vec<(&str, f64)> {
+    let lines = breakdown.groups[group].lines.iter();
+    lines.map(|x| (x.name.as_str(), x.value)).collect()
+}
+
+/// What countries paid for the only province they developed until a later
+/// save of the same playthrough: a month later in 1.29, and four years later
+/// in 1.30
+#[test]
+fn development_costs_are_what_countries_paid() {
+    let paid = [
+        ("ita2.eu4", 446, 58.0),
+        ("tartartar.eu4", 4715, 51.0),
+        ("tartartar.eu4", 2955, 45.0),
+        ("tartartar.eu4", 416, 67.0),
+        // A vassal, for half more
+        ("tartartar.eu4", 199, 86.0),
+    ];
+    for (save, id, paid) in paid {
+        let Some(ws) = workspace_with_modifiers(save) else {
+            return;
+        };
+        assert_eq!(breakdown(&ws, id, 0.0).total, paid, "{save} {id}");
+    }
+}
+
+/// Provinces whose lines come from as many kinds of sources as possible
+#[test]
+fn sources_of_development_cost() {
+    // The capital of a country with 863 development, and a province with
+    // devastation 18.6, of the 20% at 100
+    let Some(ws) = lippe() else { return };
+    let capital = breakdown(&ws, 4775, 0.0);
+    assert_eq!(
+        lines(&capital, 1),
+        [
+            ("Development", 1.35),
+            ("Capital city", -0.431),
+            ("Woods", 0.15),
+            ("Burghers", -0.1),
+            ("Cloth", -0.1),
+            ("Golden Era", -0.1),
+            ("Growth of Capital", -0.1),
+            ("Renaissance", -0.05),
+            ("Innovativeness", -0.029),
+        ]
+    );
+    assert_eq!(capital.total, 79.0);
+    // The modifier that the institution table shows leaves out development
+    let resolver = ws.modifiers().unwrap();
+    let cost = resolver.development_cost(ProvinceId::from(4775)).unwrap();
+    assert_eq!(cost.modifier(), -7600);
+    let kildare = breakdown(&ws, 4120, 0.0);
+    assert!(lines(&kildare, 1).contains(&("Devastation", 0.037)));
+    // A quarter and a half of the mood of estates with little influence
+    for (id, value) in [(102, 0.025), (1024, 0.05)] {
+        assert!(lines(&breakdown(&ws, id, 0.0), 1).contains(&("Burghers", value)));
+    }
+
+    let Some(ws) = workspace_with_modifiers("kongo2.eu4") else {
+        return;
+    };
+    // A capital with a monument and its area, before 1.34, when the adm
+    // technology gave development efficiency
+    let hanseong = breakdown(&ws, 735, 0.0);
+    assert_eq!(lines(&hanseong, 0), [("ADM technology 17", -0.1)]);
+    assert_eq!(
+        lines(&hanseong, 1),
+        [
+            ("Development", 2.28),
+            ("Capital city", -0.226),
+            ("Economic Ideas", -0.2),
+            ("Rainy Season Bring Fertility", -0.2),
+            ("University", -0.2),
+            ("Inwards Perfection", -0.102),
+            ("Gyeongbok Palace", -0.1),
+            ("High Harmony", -0.1),
+            ("World Port", -0.1),
+            ("Burghers", 0.075),
+            ("Farmlands", -0.05),
+            ("Gyeongbok Palace", -0.05),
+            ("Renaissance", -0.05),
+            ("Innovativeness", -0.002),
+        ]
+    );
+    let has = |ws: &Eu4Workspace, id, line| lines(&breakdown(ws, id, 0.0), 1).contains(&line);
+    // Another province of the monument's area
+    assert!(has(&ws, 4230, ("Gyeongbok Palace", -0.05)));
+    // An edict, and an issue that the parliament passed
+    assert!(has(&ws, 4107, ("Encourage Development", -0.1)));
+    assert!(has(&ws, 75, ("Land Reform", -0.1)));
+
+    let Some(ws) = workspace_with_modifiers("Anizah.eu4") else {
+        return;
+    };
+    assert!(has(&ws, 2024, ("District", -0.15)));
+    // Full and 75%, as an estate's influence has its own modifiers that are
+    // active, and those that have not run out
+    assert!(has(&ws, 104, ("Burghers", -0.1)));
+    assert!(has(&ws, 1096, ("Burghers", -0.075)));
+    assert_eq!(lines(&breakdown(&ws, 2632, 0.0), 0), [("Jesuits", -0.05)]);
+    // Only the modifiers of a monument's current tier
+    let resolver = ws.modifiers().unwrap();
+    let owner = resolver.country_modifiers("ADE".parse().unwrap()).unwrap();
+    let rows = owner.contributions().iter();
+    let mut tiers: Vec<_> = rows
+        .map(|x| resolver.catalog().row_by_id(x.row))
+        .filter(|row| row.name() == "kaaba")
+        .map(|row| row.part())
+        .collect();
+    tiers.dedup();
+    assert_eq!(tiers, [3]);
+    // Only in provinces of the primary culture: Oxford, not the Pale
+    let reform = ("Strengthened Parliament", -0.1);
+    assert!(has(&ws, 237, reform) && !has(&ws, 373, reform));
+}
+
+/// A desert of 25 development whose infrastructure was expanded once, for
+/// 22 levels of 3% and -15%
+#[test]
+fn cost_at_another_development() {
+    let Some(ws) = workspace_with_modifiers("Anizah.eu4") else {
+        return;
+    };
+    let resolver = ws.modifiers().unwrap();
+    let cost = resolver.development_cost(ProvinceId::from(2335)).unwrap();
+    assert_eq!(cost.cost(), 53);
+    assert_eq!(cost.cost_at(25, 1, Assume::Certain), 53);
+    // 33 levels and -30%: 45 * (1.188 + 0.33 - 0.15)
+    assert_eq!(cost.cost_at(30, 2, Assume::Certain), 61);
+}
+
+/// What the fixtures do not have, in a save on very hard difficulty
+#[test]
+fn countries_of_players() {
+    let unlocked = [("FRA", 0), ("POL", 3), ("CAS", 20), ("MLC", 21)];
+    let ws = edited("Lippe.eu4", |game| {
+        for (tag, country) in &mut game.countries {
+            country.human = matches!(tag.as_str(), "FRA" | "MLC");
+            if let Some((_, ideas)) = unlocked.iter().find(|(x, _)| tag.as_str() == *x) {
+                country.active_idea_groups = vec![("any_ideas".to_string(), *ideas)];
+                // Merchants as the seven ideas, colonists as the traditions,
+                // and diplomats as the ambition
+                let ideas = [[43; 7].as_slice(), &[44; 2], &[45]].concat();
+                let idea = |index| CustomNationalIdea { level: 1, index };
+                country.custom_national_ideas = ideas.into_iter().map(idea).collect();
+            }
+            if tag.as_str() == "LPP" {
+                country.raw_development = 1863.0;
+            }
+        }
+    });
+    let Some(ws) = ws else { return };
+    let resolver = ws.modifiers().unwrap();
+    let catalog = resolver.catalog();
+
+    let envoys = ["merchants", "colonists", "diplomats"].map(|x| catalog.key(x).unwrap());
+    let custom = unlocked.map(|(tag, _)| {
+        let modifiers = resolver.country_modifiers(tag.parse().unwrap()).unwrap();
+        envoys.map(|key| {
+            let rows = modifiers.contributions().of(key).iter();
+            rows.filter(|x| {
+                let row = catalog.row_by_id(x.row);
+                row.kind() == ModifierSourceKind::CustomIdea
+            })
+            .count()
+        })
+    });
+    assert_eq!(custom, [[0, 2, 0], [1, 2, 0], [6, 2, 0], [7, 2, 1]]);
+
+    // Subjects of players do not get the bonuses to the AI, and tributaries
+    // may. Those of the AI do.
+    let bonus = |id| {
+        let cost = breakdown(&ws, id, 0.0);
+        let mut lines = cost.groups.into_iter().flat_map(|x| x.lines);
+        lines
+            .find(|x| x.name == "AI (Very Hard)")
+            .map(|x| x.uncertain)
+    };
+    assert_eq!(bonus(4387), None);
+    assert_eq!(bonus(4810), Some(true));
+    assert_eq!(bonus(279), Some(false));
+
+    // At most half off
+    let capital = breakdown(&ws, 4775, 0.0);
+    assert!(lines(&capital, 1).contains(&("Capital city", -0.5)));
+}
+
+/// The Aztecs, who have not reformed their religion, the native Cherokee,
+/// the Ojibwe whom diseases struck 15 years ago instead of 38, and the
+/// Iroquois with a reformed government. The Huron and the Incan HJA have
+/// left their primitive technology group.
+#[test]
+fn primitive_nations() {
+    let ws = edited("ita1.eu4", |game| {
+        for (tag, country) in &mut game.countries {
+            if matches!(tag.as_str(), "HUR" | "HJA") {
+                country.technology_group = Some("high_american".to_string());
+            }
+        }
+    });
+    let Some(ws) = ws else { return };
+    let lines = |id| {
+        let cost = breakdown(&ws, id, 0.0);
+        let lines = cost.groups.into_iter().flat_map(|x| x.lines);
+        lines
+            .filter(|x| ["Primitives", "Rapid Collapse of Society"].contains(&x.name.as_str()))
+            .map(|x| (x.value, x.uncertain))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(lines(2645), [(0.5, false)]);
+    assert_eq!(lines(2548), [(0.5, true)]);
+    assert_eq!(lines(1001), [(0.33, false), (0.5, true)]);
+    for id in [959, 2586, 814] {
+        assert_eq!(lines(id), [], "{id}");
+    }
+
+    // Once the catalog models this, the resolver's own rule can go
+    let catalog = ws.modifiers().unwrap().catalog();
+    let mut rows = catalog.source(
+        ModifierSourceKind::TriggeredModifier,
+        "rapid_collapse_of_society",
+    );
+    let condition = catalog.condition(rows.next().unwrap().condition().unwrap());
+    let unsupported = condition.instructions().any(|x| {
+        x.op == ConditionOp::Unsupported
+            && x.operand == ConditionOperand::String("had_country_flag")
+    });
+    assert!(unsupported);
+}
+
+#[test]
+fn labels() {
+    let Some(ws) = lippe() else { return };
+    let resolver = ws.modifiers().unwrap();
+    let label = |name| {
+        let mut rows = resolver
+            .catalog()
+            .source(ModifierSourceKind::EstatePrivilege, name);
+        resolver.row_label(rows.next().unwrap().id())
+    };
+    // "Allow [Root.GetBurghersName] Economic Freedom"
+    let boost = label("estate_burghers_economical_boost");
+    assert_eq!(boost, "Allow Economic Freedom");
+    // Only a placeholder
+    let supremacy = label("estate_qizilbash_supremacy_over_the_aristocracy");
+    assert_eq!(supremacy, "Estate qizilbash supremacy over the aristocracy");
+}
+
+/// A save lists the envoys that a country has, which its modifiers must
+/// add up to
+#[test]
+fn envoys_match_the_save() {
+    let Some(ws) = lippe() else { return };
+    let resolver = ws.modifiers().unwrap();
+    let catalog = resolver.catalog();
+    let mut mismatches = Vec::new();
+    for (tag, country) in &ws.query().save().game.countries {
+        if country.num_of_cities == 0 {
+            continue;
+        }
+        let modifiers = resolver.country_modifiers(*tag).unwrap();
+        for (name, recorded) in [
+            ("colonists", &country.colonists),
+            ("diplomats", &country.diplomats),
+            ("merchants", &country.merchants),
+            ("missionaries", &country.missionaries),
+        ] {
+            let contributions = modifiers.contributions().of(catalog.key(name).unwrap());
+            if contributions
+                .iter()
+                .any(|x| x.certainty == Certainty::Uncertain)
+            {
+                continue;
+            }
+            let resolved: i32 = contributions.iter().map(|x| x.value).sum();
+            let recorded = recorded.envoys.len() as i32 * MODIFIER_VALUE_SCALE;
+            if resolved != recorded {
+                mismatches.push((tag, name, resolved, recorded));
+            }
+        }
+    }
+    assert_eq!(mismatches, []);
+}

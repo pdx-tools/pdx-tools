@@ -1,0 +1,203 @@
+//! The cost to develop a province by one: `PS_IMPROVE_PROVINCE_BASE`,
+//! modified by the development cost modifier, then by everything that the
+//! game's tooltip lists together. What countries pay between two saves
+//! confirms it (`pdx-fun modifier-oracles`).
+
+use super::{
+    Assume, Certainty, GroupDef, Line, LineSource, MODIFIER_VALUE_SCALE, ModifierResolver,
+    ModifierSourceKind, ProvinceModifiers, Stat, StatBase, StatDef, development_scaled,
+};
+use crate::models::{StatBetter, StatBreakdown, StatOp};
+use eu4save::ProvinceId;
+
+const ONE: i32 = MODIFIER_VALUE_SCALE;
+
+/// `PS_IMPROVE_PROVINCE_CAPITAL_DISCOUNT`: the discount of the capital for
+/// each 100 total development of the country
+const CAPITAL_DISCOUNT_PER_100: i32 = ONE / 20;
+
+/// The most that the capital discount takes off
+const CAPITAL_DISCOUNT_MAX: i32 = ONE / 2;
+
+pub const DEVELOPMENT_COST: StatDef = StatDef {
+    label: "Development cost",
+    better: StatBetter::Lower,
+    digits: 0,
+    // PS_IMPROVE_PROVINCE_BASE
+    base: StatBase::Constant(50 * ONE),
+    groups: &[
+        GroupDef {
+            label: "Development cost modifier",
+            op: StatOp::Mul,
+            keys: &[
+                "development_cost_modifier",
+                "local_development_cost_modifier",
+            ],
+            negated: &["development_efficiency"],
+            min: Some(-ONE),
+            max: None,
+        },
+        GroupDef {
+            label: "Modifiers",
+            op: StatOp::Mul,
+            keys: &[
+                "development_cost",
+                "local_development_cost",
+                "development_cost_in_primary_culture",
+                "all_power_cost",
+            ],
+            negated: &[],
+            min: Some(-9 * ONE / 10),
+            max: None,
+        },
+    ],
+    min: None,
+    max: Some(999 * ONE),
+    floor: true,
+};
+
+/// The group of [`DEVELOPMENT_COST`] with most of the modifiers
+const MODIFIERS: usize = 1;
+
+/// The development cost of a province, at its development and expansions
+/// or at others.
+#[derive(Debug, Clone)]
+pub struct DevelopmentCost {
+    pub(crate) stat: Stat,
+    /// The development cost of each `development_scaled` level and of each
+    /// expansion of infrastructure, whose lines are replaced at other
+    /// developments and expansions
+    pub(crate) per_level: i32,
+    pub(crate) per_expansion: i32,
+    pub(crate) development: i32,
+    pub(crate) expansions: i32,
+}
+
+impl DevelopmentCost {
+    pub fn new(resolver: &ModifierResolver, province: &ProvinceModifiers) -> Self {
+        let catalog = resolver.catalog();
+        let mut stat = Stat::new(DEVELOPMENT_COST, catalog, province);
+        let save = resolver.ws.query.save();
+        let save_province = save.game.provinces.get(&province.id);
+        let owner = resolver.country(province.owner).map(|(_, c)| c);
+
+        let primary = owner.and_then(|c| c.primary_culture.as_deref());
+        let culture = save_province.and_then(|p| p.culture.as_deref());
+        if primary.is_none() || primary != culture {
+            let key = catalog.key("development_cost_in_primary_culture");
+            stat.groups[MODIFIERS]
+                .lines
+                .retain(|x| !matches!(x.source, LineSource::Row(_, k) if Some(k) == key));
+        }
+
+        if let Some(owner) = owner.filter(|c| c.capital == province.id) {
+            let discount = f64::from(owner.raw_development) / 100.0;
+            let discount = (discount * f64::from(CAPITAL_DISCOUNT_PER_100)) as i32;
+            // The fixed point of the game has three decimals
+            let discount = (discount / 10 * 10).min(CAPITAL_DISCOUNT_MAX);
+            if discount > 0 {
+                stat.groups[MODIFIERS].lines.push(Line {
+                    source: LineSource::Engine("Capital city"),
+                    value: -discount,
+                    certainty: Certainty::Certain,
+                });
+            }
+        }
+
+        let per_unit = |name: &str| {
+            let key = catalog.key("local_development_cost");
+            catalog
+                .source(ModifierSourceKind::StaticModifier, name)
+                .flat_map(|row| row.entries())
+                .filter(|entry| Some(entry.key) == key)
+                .map(|entry| entry.value)
+                .sum::<i32>()
+        };
+
+        let development = save_province.map_or(0, |p| {
+            (p.base_tax + p.base_production + p.base_manpower).floor() as i32
+        });
+        Self {
+            stat,
+            per_level: per_unit("development_scaled"),
+            per_expansion: per_unit("expanded_infrastructure"),
+            development,
+            expansions: save_province.map_or(0, |p| p.expand_infrastructure),
+        }
+    }
+
+    /// Add a user's correction to the modifiers
+    pub fn adjust(&mut self, value: f64) {
+        let value = (value * f64::from(ONE)).round() as i32;
+        if value != 0 {
+            self.stat.groups[MODIFIERS].lines.push(Line {
+                source: LineSource::User,
+                value,
+                certainty: Certainty::Certain,
+            });
+        }
+    }
+
+    /// The cost in monarch points
+    pub fn cost(&self) -> i32 {
+        self.stat.evaluate(Assume::Certain).total.value / ONE
+    }
+
+    /// The least and greatest cost, when uncertain modifiers change it
+    pub fn range(&self) -> Option<(i32, i32)> {
+        self.stat.range().map(|(lo, hi)| (lo / ONE, hi / ONE))
+    }
+
+    /// The cost in monarch points at another development and number of
+    /// infrastructure expansions
+    pub fn cost_at(&self, development: i32, expansions: i32, assume: Assume) -> i32 {
+        let shift =
+            self.growth(development, expansions) - self.growth(self.development, self.expansions);
+        let sums = self
+            .stat
+            .groups
+            .iter()
+            .enumerate()
+            .map(|(i, group)| group.sum(assume) + if i == MODIFIERS { shift } else { 0 });
+        self.stat.def.evaluate(self.stat.base, sums).total.value / ONE
+    }
+
+    /// The sum of the modifiers besides development and the expansions of
+    /// infrastructure, which vary as a province grows
+    pub fn modifier(&self) -> i32 {
+        self.stat.groups[MODIFIERS].sum(Assume::Certain)
+            - self.growth(self.development, self.expansions)
+    }
+
+    /// The modifiers of a development and number of expansions
+    fn growth(&self, development: i32, expansions: i32) -> i32 {
+        let level =
+            i64::from(self.per_level) * i64::from(development_scaled(development)) / i64::from(ONE);
+        level as i32 + self.per_expansion * expansions
+    }
+
+    pub fn stat(&self) -> &Stat {
+        &self.stat
+    }
+}
+
+impl ModifierResolver<'_, '_> {
+    /// The development cost of an owned province
+    pub fn development_cost(&self, id: ProvinceId) -> Option<DevelopmentCost> {
+        let province = self.province_modifiers(id)?;
+        Some(DevelopmentCost::new(self, &province))
+    }
+
+    /// The breakdown of the development cost of an owned province, with a
+    /// user's correction
+    pub fn development_cost_breakdown(
+        &self,
+        id: ProvinceId,
+        adjustment: f64,
+    ) -> Option<StatBreakdown> {
+        let mut cost = self.development_cost(id)?;
+        cost.adjust(adjustment);
+        let province = self.ws.query.save().game.provinces.get(&id)?;
+        Some(cost.stat.breakdown(self, &province.name))
+    }
+}

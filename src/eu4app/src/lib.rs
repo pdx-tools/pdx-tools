@@ -5,6 +5,7 @@ mod institution;
 mod ledger;
 mod map;
 mod models;
+pub mod modifiers;
 mod tag_filter;
 mod timeline;
 mod war;
