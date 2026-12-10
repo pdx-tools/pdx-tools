@@ -133,6 +133,7 @@ export function eu4GetCountryInstitutionPush(
   tag: string,
   countryAdjustment: number,
   expandInfrastructureCost: number,
+  edict: boolean,
   adjustments: ReadonlyMap<number, number>,
 ) {
   return timeSync("country institution push calculation", () =>
@@ -140,6 +141,7 @@ export function eu4GetCountryInstitutionPush(
       tag,
       countryAdjustment,
       expandInfrastructureCost,
+      edict,
       adjustments,
     ),
   );

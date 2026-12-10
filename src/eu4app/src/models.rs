@@ -1364,12 +1364,25 @@ pub struct InstitutionCost {
     pub current_dev: i32,
     pub final_dev: i32,
     pub current_institution_progress: f32,
+    /// How to get the Encourage Development edict, when the mana cost counts
+    /// on it
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub edict: Option<EdictChange>,
     /// The cost to develop the province by one, the total of its breakdown
     pub total: i32,
     /// The least and greatest cost, when uncertain modifiers change it
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub range: Option<(i32, i32)>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "lowercase")]
+pub enum EdictChange {
+    Enact,
+    Swap,
 }
 
 #[derive(Debug, Serialize)]
@@ -1379,6 +1392,8 @@ pub struct CountryInstitution {
     pub institutions_embraced: i32,
     /// Whether the game data has modifiers: without, there are no costs
     pub modifiers_available: bool,
+    /// Whether states can have the Encourage Development edict
+    pub edict_available: bool,
     /// The cost to expand infrastructure, unless the user has another
     pub expand_infrastructure_cost: i32,
     pub dev_push: Vec<InstitutionCost>,

@@ -61,6 +61,17 @@ function InstructionSteps({ row }: { row: InstitutionCost }) {
     <div className="space-y-1 text-xs">
       {steps.map((step, index) => {
         switch (step.type) {
+          case "edict":
+            return (
+              <div key={step.type}>
+                <abbr
+                  title={`${step.change === "enact" ? "Enact" : "Swap to"} Encourage Development`}
+                  className="cursor-help no-underline"
+                >
+                  {step.change === "enact" ? "Enact edict" : "Swap edict"}
+                </abbr>
+              </div>
+            );
           case "develop":
             return (
               <div key={`dev-${index}`}>
@@ -165,23 +176,25 @@ const columns = [
 export const CountryInstitution = ({ details }: { details: CountryDetails }) => {
   const { tag } = details;
   const [expandCost, setExpandCost] = useState(50);
+  const [edict, setEdict] = useState(true);
   const { countries, provinces } = useDevelopmentCostAdjustments();
   const { adjustCountryDevelopmentCost } = useEu4Actions();
   const countryAdjustment = countries.get(tag) ?? 0;
   const meta = useEu4Meta();
   // What reorders the rows. Adjusting a province leaves its row in place.
   const order = useMemo(
-    () => ({ meta, tag, countryAdjustment, expandCost }),
-    [meta, tag, countryAdjustment, expandCost],
+    () => ({ meta, tag, countryAdjustment, expandCost, edict }),
+    [meta, tag, countryAdjustment, expandCost, edict],
   );
   const institutionPush = useThrottle(
     useCallback(
       async (worker: Eu4Worker) => {
-        const { tag, countryAdjustment, expandCost } = order;
+        const { tag, countryAdjustment, expandCost, edict } = order;
         const push = await worker.eu4GetCountryInstitutionPush(
           tag,
           countryAdjustment,
           expandCost,
+          edict,
           provinces,
         );
         const rows = push.dev_push.map((x): InstitutionRow => {
@@ -248,6 +261,19 @@ export const CountryInstitution = ({ details }: { details: CountryDetails }) => 
                 />
               </span>
             </label>
+            {data.edict_available ? (
+              <label className="flex max-w-96 items-center justify-between gap-4">
+                Encourage Development edict:
+                <span className="flex w-20 shrink-0 items-center">
+                  <input
+                    type="checkbox"
+                    className="size-4 accent-sky-600"
+                    checked={edict}
+                    onChange={(e) => setEdict(e.currentTarget.checked)}
+                  />
+                </span>
+              </label>
+            ) : null}
           </div>
 
           <DataTable

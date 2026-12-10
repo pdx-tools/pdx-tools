@@ -161,4 +161,15 @@ test("correct the development cost of a province", async ({ page }) => {
   await countryWide.fill("");
   await expect(cost).toHaveText(String(originalCost));
   await expect(manaCost).toHaveText(originalManaCost);
+
+  // The plan counts on an edict until told not to, and the rows follow it.
+  const enact = row.getByText("Enact edict");
+  await expect(enact).toBeVisible();
+  await sheet.getByLabel("Encourage Development edict").uncheck();
+  await expect(enact).toBeHidden();
+  await expect(manaCost).not.toHaveText(originalManaCost);
+  await expect(cost).toHaveText(String(originalCost));
+  const cells = await sheet.locator("tbody td:nth-child(4)").allInnerTexts();
+  const manaCosts = cells.map((x) => Number(x.replace(",", "")));
+  expect(manaCosts).toEqual(manaCosts.toSorted((a, b) => a - b));
 });

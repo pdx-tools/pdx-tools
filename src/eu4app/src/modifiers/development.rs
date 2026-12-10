@@ -6,8 +6,9 @@
 
 use super::stat::Line;
 use super::{
-    Assume, Certainty, GroupDef, LineSource, MODIFIER_VALUE_SCALE, ModifierResolver,
-    ModifierSourceKind, ProvinceModifiers, Stat, StatBase, StatDef, development_scaled, fixed,
+    Assume, Certainty, GroupDef, LineSource, MODIFIER_VALUE_SCALE, ModifierCatalog,
+    ModifierResolver, ModifierSourceKind, ProvinceModifiers, Stat, StatBase, StatDef,
+    development_scaled, fixed,
 };
 use crate::models::{StatAdjustment, StatBetter, StatBreakdown, StatOp};
 use eu4save::{CountryTag, ProvinceId};
@@ -173,6 +174,25 @@ impl DevelopmentCost {
                 value: (value * f64::from(ONE)).round() as i32,
                 certainty: Certainty::Certain,
             });
+        }
+    }
+
+    /// Replace the edict of the province's state
+    pub(crate) fn enact(&mut self, catalog: ModifierCatalog, edict: &str) {
+        let kind = ModifierSourceKind::StateEdict;
+        for group in &mut self.stat.groups {
+            group.lines.retain(|x| {
+                !matches!(x.source, LineSource::Row(row, _) if catalog.row_by_id(row).kind() == kind)
+            });
+            for row in catalog.source(kind, edict) {
+                let entries = row.entries();
+                let entries = entries.filter(|x| group.def.keys.contains(&catalog.key_name(x.key)));
+                group.lines.extend(entries.map(|x| Line {
+                    source: LineSource::Row(row.id(), x.key),
+                    value: x.value,
+                    certainty: Certainty::Certain,
+                }));
+            }
         }
     }
 

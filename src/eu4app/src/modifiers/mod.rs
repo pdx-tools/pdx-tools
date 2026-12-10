@@ -21,7 +21,10 @@ use eu4game::modifiers::{
     MODIFIER_VALUE_SCALE, ModifierCatalog, ModifierKeyId, ModifierRole, ModifierRowId,
     ModifierSourceKind,
 };
-use eu4save::{CountryTag, ProvinceId, models::Country};
+use eu4save::{
+    CountryTag, ProvinceId,
+    models::{Country, StateEdict},
+};
 pub use stat::{Assume, GroupDef, LineSource, Stat, StatBase, StatDef};
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
@@ -167,10 +170,10 @@ struct Geo {
 
 /// A country's state in an area
 #[derive(Debug)]
-struct AreaState {
+pub(crate) struct AreaState {
     country: CountryTag,
     prosperity: f32,
-    edict: Option<String>,
+    pub(crate) edict: Option<StateEdict>,
     holy_order: Option<String>,
 }
 
@@ -192,7 +195,7 @@ struct Monument {
 
 /// What the resolver looks up across the save, computed once per save.
 #[derive(Debug)]
-struct World {
+pub(crate) struct World {
     geo: Vec<Geo>,
     /// Names of regions, superregions, and continents
     names: Vec<String>,
@@ -297,7 +300,7 @@ impl World {
                 .map(|x| AreaState {
                     country: x.country,
                     prosperity: x.prosperity,
-                    edict: x.active_edict.as_ref().map(|e| e.which.clone()),
+                    edict: x.active_edict.clone(),
                     holy_order: x.holy_order.clone(),
                 })
                 .collect();
@@ -421,7 +424,7 @@ impl World {
     }
 
     /// The state of a country that a province is in, if the area is one
-    fn state(&self, id: ProvinceId, tag: CountryTag) -> Option<&AreaState> {
+    pub(crate) fn state(&self, id: ProvinceId, tag: CountryTag) -> Option<&AreaState> {
         self.area(id)?.states.iter().find(|x| x.country == tag)
     }
 
@@ -456,7 +459,7 @@ impl ModifierCache {
 pub struct ModifierResolver<'w, 'g> {
     ws: &'w Eu4Workspace<'g>,
     catalog: ModifierCatalog<'g>,
-    world: &'w World,
+    pub(crate) world: &'w World,
 }
 
 impl<'g> Eu4Workspace<'g> {

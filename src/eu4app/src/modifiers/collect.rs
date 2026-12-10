@@ -1026,7 +1026,7 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
                 sink.scaled_static("prosperity", ONE);
             }
             if let Some(edict) = &state.edict {
-                sink.source(Kind::StateEdict, edict, local);
+                sink.source(Kind::StateEdict, &edict.which, local);
             }
             if let Some(order) = &state.holy_order {
                 sink.source(Kind::HolyOrder, order, local);

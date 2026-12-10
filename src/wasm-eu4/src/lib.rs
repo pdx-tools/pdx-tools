@@ -272,6 +272,7 @@ impl SaveFile {
         tag: &str,
         country_adjustment: f64,
         expand_infrastructure_cost: Option<i32>,
+        edict: bool,
         adjustments: JsValue,
     ) -> Result<Ts<CountryInstitution>, JsError> {
         let adjustments: HashMap<ProvinceId, f64> = serde_wasm_bindgen::from_value(adjustments)?;
@@ -279,6 +280,7 @@ impl SaveFile {
             save_country(&self.ws, tag)?,
             country_adjustment,
             expand_infrastructure_cost,
+            edict,
             &adjustments,
         ))
     }
