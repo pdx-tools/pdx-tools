@@ -16,6 +16,17 @@ pub const MODIFIER_VALUE_SCALE: i32 = 10_000;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ModifierKeyId(u16);
 
+impl ModifierKeyId {
+    /// The position of the key among the catalog's keys, for dense tables
+    pub fn index(self) -> usize {
+        usize::from(self.0)
+    }
+}
+
+/// A row of the catalog, to keep a reference to a row without its catalog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ModifierRowId(u32);
+
 /// A condition program of the catalog it came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ConditionId(u16);
@@ -52,6 +63,11 @@ impl<'a> ModifierCatalog<'a> {
         self.data.row_kinds().map_or(0, |x| x.len())
     }
 
+    /// The number of keys. Key ids are below it.
+    pub fn key_count(&self) -> usize {
+        self.keys().len()
+    }
+
     pub fn key(&self, name: &str) -> Option<ModifierKeyId> {
         let keys = self.keys();
         let index = crate::game::binary_search_by(&keys, |key| key.cmp(name)).ok()?;
@@ -73,6 +89,11 @@ impl<'a> ModifierCatalog<'a> {
             catalog: *self,
             index,
         }
+    }
+
+    /// The row of an id from [`ModifierRow::id`] of this catalog
+    pub fn row_by_id(&self, id: ModifierRowId) -> ModifierRow<'a> {
+        self.row(id.0 as usize)
     }
 
     /// The first row at or after (kind, name)
@@ -170,6 +191,10 @@ pub struct ModifierRow<'a> {
 impl<'a> ModifierRow<'a> {
     fn data(&self) -> schemas::eu4::ModifierCatalog<'a> {
         self.catalog.data
+    }
+
+    pub fn id(&self) -> ModifierRowId {
+        ModifierRowId(self.index as u32)
     }
 
     pub fn kind(&self) -> ModifierSourceKind {

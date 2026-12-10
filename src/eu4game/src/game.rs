@@ -173,6 +173,13 @@ impl<'a> Game<'a> {
         self.data.modifiers().map(ModifierCatalog::new)
     }
 
+    /// The religion group of a religion, like `christian`
+    pub fn religion_group(&self, key: &str) -> Option<&'a str> {
+        let religions = self.data.religions().unwrap();
+        let idx = binary_search_by(&religions, |x| x.key_compare_with_value(key)).ok()?;
+        religions.get(idx).group()
+    }
+
     pub fn religion(&self, key: &str) -> Option<GameReligion<'a>> {
         let religions = self.data.religions().unwrap();
         let idx = binary_search_by(&religions, |x| x.key_compare_with_value(key)).ok()?;
