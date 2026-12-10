@@ -3047,6 +3047,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
+ "eu4app",
  "eu4game",
  "eu4save",
  "image",
@@ -3054,6 +3055,7 @@ dependencies = [
  "pdx-assets",
  "pdx-map",
  "rawbmp",
+ "rayon",
  "schemas",
  "tracing",
  "tracing-subscriber",

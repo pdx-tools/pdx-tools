@@ -14,12 +14,14 @@ workspace = true
 [dependencies]
 anyhow = { workspace = true }
 clap = { features = ["derive", "env"], workspace = true }
+eu4app = { workspace = true, features = ["embedded"] }
 eu4game = { workspace = true, default-features = false, features = ["embedded"] }
 eu4save = { workspace = true, default-features = false, features = ["serialize"] }
 image = { workspace = true, features = ["png", "bmp"] }
 pdx-assets = { workspace = true }
 pdx-map = { workspace = true }
 rawbmp = { workspace = true }
+rayon = { workspace = true }
 schemas = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true, features = ["env-filter", "fmt"] }
