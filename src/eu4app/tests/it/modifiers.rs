@@ -1,5 +1,7 @@
 use crate::parse;
-use eu4app::modifiers::{Assume, Certainty, MODIFIER_VALUE_SCALE, ModifierSourceKind};
+use eu4app::modifiers::{
+    Assume, Certainty, MODIFIER_VALUE_SCALE, ModifierRole, ModifierSourceKind,
+};
 use eu4app::{Eu4Workspace, InstitutionCost, StatBreakdown};
 use eu4game::modifiers::{ConditionOp, ConditionOperand};
 use eu4save::models::{CustomNationalIdea, GameState};
@@ -280,6 +282,63 @@ fn countries_of_players() {
     // At most half off
     let capital = breakdown(&ws, 4775, 0.0);
     assert!(lines(&capital, 1).contains(&("Capital city", -0.5)));
+}
+
+/// The bonuses of the Mughal reform for the culture groups that a country has
+/// assimilated and still owns provinces of
+#[test]
+fn assimilated_culture_groups() {
+    let bonuses = |ws: &Eu4Workspace, tag: &str| {
+        let resolver = ws.modifiers().unwrap();
+        let country = resolver.country_modifiers(tag.parse().unwrap()).unwrap();
+        let contributions = country.contributions().iter();
+        contributions
+            .map(|x| (resolver.catalog().row_by_id(x.row), x.certainty))
+            .filter(|(row, _)| row.role() == ModifierRole::Assimilation)
+            .map(|(row, certainty)| (row.subject().unwrap().to_string(), certainty))
+            .collect::<Vec<_>>()
+    };
+    // The Khmer are of the 51st culture group of 1.37
+    let ws = edited("Lippe.eu4", |game| {
+        for (tag, country) in &mut game.countries {
+            country.assimilated_culture_groups = match tag.as_str() {
+                "LPP" => vec![50, 51, 52],
+                "FRA" => vec![50, 52],
+                "CAS" => vec![51],
+                _ => continue,
+            };
+            let government = country.government.as_mut().unwrap();
+            let reforms = &mut government.reform_stack.reforms;
+            reforms.push("mughal_government".to_string());
+        }
+        for id in [4775, 183] {
+            let province = game.provinces.get_mut(&ProvinceId::from(id)).unwrap();
+            province.culture = Some("khmer".to_string());
+        }
+    });
+    let Some(ws) = ws else { return };
+    let khmer = ("southeastasian_group".to_string(), Certainty::Certain);
+    assert_eq!(bonuses(&ws, "LPP"), [khmer]);
+    assert_eq!(bonuses(&ws, "FRA"), []);
+    assert_eq!(bonuses(&ws, "CAS"), []);
+
+    // Saves of 1.30 do not list the groups
+    let Some(ws) = workspace_with_modifiers("sis.eu4") else {
+        return;
+    };
+    let (certain, uncertain): (Vec<_>, Vec<_>) = bonuses(&ws, "MUG")
+        .into_iter()
+        .partition(|(_, certainty)| *certainty == Certainty::Certain);
+    let names = |x: Vec<(String, _)>| x.into_iter().map(|(name, _)| name).collect::<Vec<_>>();
+    // All of their provinces, and some of them
+    assert_eq!(
+        names(certain),
+        ["hindusthani", "central_indic", "western_aryan"]
+    );
+    assert_eq!(
+        names(uncertain),
+        ["iranian", "burman", "dravidian", "eastern_aryan"]
+    );
 }
 
 /// The Aztecs, who have not reformed their religion, the native Cherokee,

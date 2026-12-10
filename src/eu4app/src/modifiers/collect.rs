@@ -245,7 +245,7 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
         self.triggered_modifiers(&mut sink, country);
         self.technologies(&mut sink, country);
         self.ideas(&mut sink, country);
-        self.government(&mut sink, country);
+        self.government(&mut sink, tag, country);
         self.advisors(&mut sink, country);
         self.ruler_personalities(&mut sink, country);
         self.religion(&mut sink, tag, country);
@@ -494,7 +494,7 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
         }
     }
 
-    fn government(&self, sink: &mut Sink<'_, 'w, 'g>, country: &Country) {
+    fn government(&self, sink: &mut Sink<'_, 'w, 'g>, tag: CountryTag, country: &Country) {
         for policy in &country.active_policies {
             sink.source(Kind::Policy, &policy.policy, countrywide);
         }
@@ -507,12 +507,13 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
                 if !countrywide(&row) || row.scale() != ModifierScale::None {
                     continue;
                 }
-                // The save does not tell which cultures are assimilated
                 let certainty = match row.role() {
-                    ModifierRole::Assimilation => Certainty::Uncertain,
-                    _ => Certainty::Certain,
+                    ModifierRole::Assimilation => self.assimilation(&row, tag, country),
+                    _ => Some(Certainty::Certain),
                 };
-                sink.add_as(row, ONE, certainty);
+                if let Some(certainty) = certainty {
+                    sink.add_as(row, ONE, certainty);
+                }
             }
         }
 
@@ -547,6 +548,43 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
             for row in self.catalog().source(Kind::Faction, &faction.kind) {
                 sink.add(row, percent(faction.influence));
             }
+        }
+    }
+
+    /// Whether a country has the bonus for a culture group. A group is listed
+    /// once a country owns all of its provinces, and can stay listed after it
+    /// loses some. The envoys of countries that own none show that the bonus
+    /// is gone.
+    fn assimilation(
+        &self,
+        row: &ModifierRow,
+        tag: CountryTag,
+        country: &Country,
+    ) -> Option<Certainty> {
+        let save = self.ws.query.save();
+        let mut owned = save
+            .game
+            .provinces
+            .values()
+            .filter(|p| {
+                let culture = p.culture.as_deref();
+                culture.and_then(|x| self.world.culture_group(x)) == row.subject()
+            })
+            .map(|p| p.owner == Some(tag));
+        if save.meta.savegame_version.second >= 31 {
+            // Numbered from 1
+            let mut groups = self.catalog().numbered(Kind::CultureGroup).zip(1..);
+            let number = groups.find(|(x, _)| Some(*x) == row.subject());
+            let assimilated =
+                number.is_some_and(|(_, x)| country.assimilated_culture_groups.contains(&x));
+            return (assimilated && owned.any(|x| x)).then_some(Certainty::Certain);
+        }
+        // Earlier saves do not list the groups
+        let owned: Vec<_> = owned.collect();
+        match (owned.contains(&true), owned.contains(&false)) {
+            (true, true) => Some(Certainty::Uncertain),
+            (true, false) => Some(Certainty::Certain),
+            (false, _) => None,
         }
     }
 
