@@ -813,8 +813,9 @@ pub const ENUM_VALUES_MODIFIER_SCOPE: [ModifierScope; 8] = [
 pub struct ModifierScope(pub u8);
 #[allow(non_upper_case_globals)]
 impl ModifierScope {
-  /// Decided by where the save applies it, like an event modifier that can
-  /// be a country or a province modifier
+  /// Not stated by the script: an event modifier applies to whatever the
+  /// save attaches it to, and a conditional modifier of a great project can
+  /// mix keys for its province with keys for the country
   pub const Any: Self = Self(0);
   pub const Country: Self = Self(1);
   /// The province that has the source
@@ -828,9 +829,9 @@ impl ModifierScope {
   /// Each province in the trade node of the source
   pub const TradeNode: Self = Self(6);
   /// Only the units that the source applies to, like special regiments,
-  /// mercenaries, or a flagship. For a static or event modifier flagged with
-  /// `is_<unit>_modifier`, the row's subject names the unit, like
-  /// `janissary` or `mercenary`.
+  /// mercenaries, or a flagship. When the modifiers of any kind of source
+  /// are flagged with `is_<unit>_modifier`, the row's subject names the
+  /// unit, like `janissary` or `mercenary`.
   pub const Unit: Self = Self(7);
 
   pub const ENUM_MIN: u8 = 0;

@@ -98,11 +98,9 @@ pub struct RawRow {
     entries: Vec<Entry>,
 }
 
-/// Mixed-block fields that a source kind knows are not modifiers, beyond
-/// the fields that are not numbers.
-fn is_meta_field(key: &[u8]) -> bool {
-    // Custom ideas: the cost of each level, the maximum level, and the
-    // nation designer's default
+/// Fields of a custom idea that are not modifiers: the cost of each level,
+/// the maximum level, and the nation designer's default.
+fn is_custom_idea_field(key: &[u8]) -> bool {
     let level_cost = key
         .strip_prefix(b"level_cost_")
         .is_some_and(|n| n.iter().all(u8::is_ascii_digit));
@@ -250,7 +248,9 @@ impl RawRow {
                 }
                 continue;
             }
-            if (pure && META_KEYS.contains(&key)) || is_meta_field(key) {
+            if (pure && META_KEYS.contains(&key))
+                || (self.kind == Kind::CustomIdea && is_custom_idea_field(key))
+            {
                 continue;
             }
             let text = Windows1252Encoding::new().decode(token.as_bytes());
