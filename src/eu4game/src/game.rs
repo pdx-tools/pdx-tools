@@ -1,4 +1,4 @@
-use crate::GameProvince;
+use crate::{GameProvince, modifiers::ModifierCatalog};
 pub use eu4game_data::LATEST_MINOR;
 use eu4save::{CountryTag, ProvinceId};
 use schemas::{
@@ -146,6 +146,7 @@ impl<'a> Game<'a> {
             terrain: x.terrain(),
             center_x: x.center_x(),
             center_y: x.center_y(),
+            climate: x.climate(),
         })
     }
 
@@ -163,7 +164,13 @@ impl<'a> Game<'a> {
             terrain: x.terrain(),
             center_x: x.center_x(),
             center_y: x.center_y(),
+            climate: x.climate(),
         })
+    }
+
+    /// The modifier catalog, or None for game data compiled without one
+    pub fn modifiers(&self) -> Option<ModifierCatalog<'a>> {
+        self.data.modifiers().map(ModifierCatalog::new)
     }
 
     pub fn religion(&self, key: &str) -> Option<GameReligion<'a>> {

@@ -8,6 +8,7 @@ pub struct GameProvince {
     pub province_is_on_an_island: bool,
     pub center_x: u16,
     pub center_y: u16,
+    pub climate: schemas::eu4::Climate,
 }
 
 impl GameProvince {
