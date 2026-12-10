@@ -8,8 +8,8 @@ use eu4app::{
     AchievementsScore, CountryAdvisors, CountryDetails, CountryHistory, CountryInstitution,
     CountryMana, CountryReligions, Eu4Workspace, FileObservationFrequency, HealthData,
     LocalizedLedger, MapPayload, MapPayloadKind, MapQuickTipPayload, Monitor, ProvinceDetails,
-    ProvinceDevDensity, Reparse, RootTree, SaveInfo, TagFilter, TimelineData, TimelineKind,
-    WarInfo,
+    ProvinceDevDensity, Reparse, RootTree, SaveInfo, StatBreakdown, TagFilter, TimelineData,
+    TimelineKind, WarInfo,
 };
 use eu4game::{game::Game, shared::Eu4Parser};
 use eu4save::{
@@ -270,17 +270,29 @@ impl SaveFile {
     pub fn get_country_institutions(
         &self,
         tag: &str,
-        country_development_modifier: f64,
+        country_adjustment: f64,
         expand_infrastructure_cost: i32,
-        overrides: JsValue,
+        adjustments: JsValue,
     ) -> Result<Ts<CountryInstitution>, JsError> {
-        let overrides: HashMap<ProvinceId, f64> = serde_wasm_bindgen::from_value(overrides)?;
+        let adjustments: HashMap<ProvinceId, f64> = serde_wasm_bindgen::from_value(adjustments)?;
         into_ts(self.ws.country_institutions(
             save_country(&self.ws, tag)?,
-            country_development_modifier,
+            country_adjustment,
             expand_infrastructure_cost,
-            &overrides,
+            &adjustments,
         ))
+    }
+
+    /// What makes up the cost to develop an owned province, with the user's
+    /// adjustment
+    pub fn get_province_development_cost(
+        &self,
+        province_id: u16,
+        adjustment: f64,
+    ) -> Result<Option<Ts<StatBreakdown>>, JsError> {
+        let id = ProvinceId::from(i32::from(province_id));
+        let resolver = self.ws.modifiers();
+        option_into_ts(resolver.and_then(|x| x.development_cost_breakdown(id, adjustment)))
     }
 
     pub fn get_country_province_religion(

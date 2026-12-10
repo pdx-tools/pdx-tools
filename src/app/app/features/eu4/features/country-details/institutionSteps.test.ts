@@ -14,8 +14,8 @@ function createInstitutionCost(overrides: Partial<InstitutionCost> = {}): Instit
     current_dev: 3,
     final_dev: 10,
     current_institution_progress: 0,
+    total: 50,
     dev_cost_modifier: 0,
-    dev_cost_modifier_heuristic: 0,
     exploit_at: undefined,
     ...overrides,
   };

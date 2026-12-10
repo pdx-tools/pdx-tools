@@ -22,8 +22,8 @@ import styles from "./CountryInstitution.module.css";
 
 function ProvinceModifier(props: InstitutionCost) {
   const actions = useInstitutionActions();
-  const override = useProvinceModifierOverride(props.province_id);
-  const value = Math.round((override ?? props.dev_cost_modifier) * 100);
+  const adjustment = useProvinceAdjustment(props.province_id);
+  const value = Math.round((props.dev_cost_modifier + (adjustment ?? 0)) * 100);
 
   return (
     <div className="flex">
@@ -31,20 +31,20 @@ function ProvinceModifier(props: InstitutionCost) {
         className="mr-1 w-14 border-gray-400/25 px-2 text-right"
         value={value}
         onChange={(e) => {
-          if (override === undefined && e.value == value) {
+          if (adjustment === undefined && e.value == value) {
             return;
           }
 
-          actions.overrideModifier(props.province_id, e.value / 100);
+          actions.adjust(props.province_id, e.value / 100 - props.dev_cost_modifier);
         }}
       />
       %
-      {override !== undefined && override !== props.dev_cost_modifier_heuristic ? (
+      {adjustment !== undefined ? (
         <IconButton
           className="pl-2"
           variant="ghost"
           shape="none"
-          onClick={() => actions.clearOverride(props.province_id)}
+          onClick={() => actions.clearAdjustment(props.province_id)}
           tooltip={"Reset modified dev cost modifier"}
           icon={<XMarkIcon className="h-4 w-4 opacity-50 transition-opacity hover:opacity-100" />}
         />
@@ -166,39 +166,40 @@ const columns = [
 ];
 
 type CountryInstitutionState = {
-  overrides: Map<number, number>;
+  // What the user adds to the development cost modifier of a province
+  adjustments: Map<number, number>;
   actions: {
-    overrideModifier: (id: number, modifier: number) => void;
-    clearOverride: (id: number) => void;
+    adjust: (id: number, modifier: number) => void;
+    clearAdjustment: (id: number) => void;
   };
 };
 
 const useInstitutionStore = create<CountryInstitutionState>()((set, get) => ({
-  overrides: new Map(),
+  adjustments: new Map(),
   actions: {
-    overrideModifier: function (id: number, modifier: number): void {
-      set({ overrides: new Map(get().overrides).set(id, modifier) });
+    adjust: function (id: number, modifier: number): void {
+      set({ adjustments: new Map(get().adjustments).set(id, modifier) });
     },
-    clearOverride: function (id: number): void {
-      const newMap = new Map(get().overrides);
+    clearAdjustment: function (id: number): void {
+      const newMap = new Map(get().adjustments);
       newMap.delete(id);
-      set({ overrides: newMap });
+      set({ adjustments: newMap });
     },
   },
 }));
 
 const useInstitutionActions = () => useInstitutionStore((x) => x.actions);
-const useProvinceModifierOverride = (id: number) => useInstitutionStore((x) => x.overrides.get(id));
+const useProvinceAdjustment = (id: number) => useInstitutionStore((x) => x.adjustments.get(id));
 
 export const CountryInstitution = ({ details }: { details: CountryDetails }) => {
   const [modifier, setModifier] = useState(0);
   const [expandCost, setExpandCost] = useState(50);
-  const overrides = useInstitutionStore((x) => x.overrides);
+  const adjustments = useInstitutionStore((x) => x.adjustments);
   const institutionPush = useThrottle(
     useCallback(
       (worker: Eu4Worker) =>
-        worker.eu4GetCountryInstitutionPush(details.tag, modifier / 100, expandCost, overrides),
-      [details.tag, modifier, expandCost, overrides],
+        worker.eu4GetCountryInstitutionPush(details.tag, modifier / 100, expandCost, adjustments),
+      [details.tag, modifier, expandCost, adjustments],
     ),
     150,
   );
@@ -247,7 +248,7 @@ export const CountryInstitution = ({ details }: { details: CountryDetails }) => 
               </div>
             </Tooltip.Trigger>
             <Tooltip.Content className="max-w-72">
-              The development cost modifier that all provinces share (eg: renaissance: -5%)
+              Added to the development cost modifier of every province
             </Tooltip.Content>
           </Tooltip>
           <div>
@@ -260,17 +261,6 @@ export const CountryInstitution = ({ details }: { details: CountryDetails }) => 
               />
             </label>
           </div>
-        </div>
-        <div>
-          <div className="font-semibold">Detected province development cost modifiers</div>
-          <ul className="flex h-20 flex-col flex-wrap gap-x-12 pl-4">
-            <li>✔️ Terrain</li>
-            <li>✔️ Center of Trade</li>
-            <li>✔️ Prosperity</li>
-            <li>✔️ Trade Goods</li>
-            <li>✔️ Capital</li>
-            <li>❌ Everything else is manual</li>
-          </ul>
         </div>
       </div>
 

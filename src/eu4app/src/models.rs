@@ -1364,8 +1364,15 @@ pub struct InstitutionCost {
     pub current_dev: i32,
     pub final_dev: i32,
     pub current_institution_progress: f32,
+    /// The cost to develop the province by one, the total of its breakdown
+    pub total: i32,
+    /// The least and greatest cost, when uncertain modifiers change it
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub range: Option<(i32, i32)>,
+    /// The sum of the modifiers besides development, the expansions of
+    /// infrastructure, and the adjustment of the province
     pub dev_cost_modifier: f64,
-    pub dev_cost_modifier_heuristic: f64,
 }
 
 #[derive(Debug, Serialize)]
@@ -1373,6 +1380,8 @@ pub struct InstitutionCost {
 pub struct CountryInstitution {
     pub institutions_available: i32,
     pub institutions_embraced: i32,
+    /// Whether the game data has modifiers: without, there are no costs
+    pub modifiers_available: bool,
     pub dev_push: Vec<InstitutionCost>,
 }
 

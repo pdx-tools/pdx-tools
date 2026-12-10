@@ -1,9 +1,10 @@
 use crate::parse;
 use eu4app::modifiers::{Assume, Certainty, MODIFIER_VALUE_SCALE, ModifierSourceKind};
-use eu4app::{Eu4Workspace, StatBreakdown};
+use eu4app::{Eu4Workspace, InstitutionCost, StatBreakdown};
 use eu4game::modifiers::{ConditionOp, ConditionOperand};
-use eu4save::ProvinceId;
 use eu4save::models::{CustomNationalIdea, GameState};
+use eu4save::{CountryTag, ProvinceId};
+use std::collections::HashMap;
 
 /// A save, or None to skip a test without game data that has a modifier
 /// catalog, unless `PDX_REQUIRE_TEST_ASSETS=1`
@@ -283,6 +284,50 @@ fn labels() {
     // Only a placeholder
     let supremacy = label("estate_qizilbash_supremacy_over_the_aristocracy");
     assert_eq!(supremacy, "Estate qizilbash supremacy over the aristocracy");
+}
+
+#[test]
+fn adjustment_flows_into_breakdown_and_institutions() {
+    let Some(ws) = lippe() else { return };
+    let lithuania = ws.query().save_country(&CountryTag::new(*b"LIT")).unwrap();
+    let push = |adjustments| {
+        ws.country_institutions(lithuania, 0.0, 50, &adjustments)
+            .dev_push
+    };
+    let id = ProvinceId::from(1935);
+    let before = push(HashMap::new());
+    let after = push(HashMap::from([(id, -0.2)]));
+    let ziemgala = |push: &[InstitutionCost]| {
+        let cost = push.iter().find(|x| x.province_id == id).unwrap();
+        (cost.total, cost.mana_cost, cost.dev_cost_modifier)
+    };
+
+    // Three clicks from development 6, of 20% off and then of 40% off. The
+    // resolved modifier does not include the adjustment.
+    assert_eq!(ziemgala(&before), (39, 117, -0.205));
+    assert_eq!(ziemgala(&after), (29, 87, -0.205));
+
+    let adjusted = breakdown(&ws, 1935, -0.2);
+    assert_eq!(adjusted.total, 29.0);
+    assert_eq!(adjusted.groups[1].sum, -0.405);
+    let user = adjusted.groups[1].lines.iter().filter(|x| x.user);
+    assert_eq!(user.map(|x| x.value).collect::<Vec<_>>(), [-0.2]);
+
+    let others = |push: Vec<InstitutionCost>| {
+        let mut costs: Vec<_> = push
+            .into_iter()
+            .filter(|x| x.province_id != id)
+            .map(|x| (x.province_id, x.total, x.mana_cost))
+            .collect();
+        costs.sort();
+        costs
+    };
+    assert_eq!(others(before), others(after));
+
+    // The country's adjustment is in the resolved modifier and adds to the
+    // province's
+    let country = ws.country_institutions(lithuania, -0.1, 50, &HashMap::from([(id, -0.2)]));
+    assert_eq!(ziemgala(&country.dev_push), (24, 72, -0.305));
 }
 
 /// A save lists the envoys that a country has, which its modifiers must
