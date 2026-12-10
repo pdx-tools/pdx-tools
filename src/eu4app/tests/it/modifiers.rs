@@ -99,10 +99,6 @@ fn sources_of_development_cost() {
         ]
     );
     assert_eq!(capital.total, 79.0);
-    // The modifier that the institution table shows leaves out development
-    let resolver = ws.modifiers().unwrap();
-    let cost = resolver.development_cost(ProvinceId::from(4775)).unwrap();
-    assert_eq!(cost.modifier(), -7600);
     let kildare = breakdown(&ws, 4120);
     assert!(lines(&kildare, 1).contains(&("Devastation", 0.037)));
     // A quarter and a half of the mood of estates with little influence

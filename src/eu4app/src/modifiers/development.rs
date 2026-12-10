@@ -200,13 +200,6 @@ impl DevelopmentCost {
         self.stat.def.evaluate(self.stat.base, sums).total.value / ONE
     }
 
-    /// The sum of the modifiers besides development and the expansions of
-    /// infrastructure, which vary as a province grows
-    pub fn modifier(&self) -> i32 {
-        self.stat.groups[MODIFIERS].sum(Assume::Certain)
-            - self.growth(self.development, self.expansions)
-    }
-
     /// The modifiers of a development and number of expansions
     fn growth(&self, development: i32, expansions: i32) -> i32 {
         let level =

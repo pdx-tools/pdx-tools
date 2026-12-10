@@ -3,7 +3,7 @@ use crate::{
     modifiers::{Assume, DevelopmentCost, EXPAND_INFRASTRUCTURE_ADM_COST},
     workspace::Eu4Workspace,
 };
-use eu4game::{ProvinceExt, modifiers::MODIFIER_VALUE_SCALE};
+use eu4game::ProvinceExt;
 use eu4save::{ProvinceId, models::Province, query::SaveCountry};
 use std::collections::HashMap;
 
@@ -197,7 +197,6 @@ struct ProvinceInstitution<'a> {
     current_institution_progress: f32,
     province_id: ProvinceId,
     dev: i32,
-    dev_cost_modifier: f64,
     cost: DevelopmentCost,
 }
 
@@ -258,9 +257,6 @@ impl Eu4Workspace<'_> {
                 let Some(mut cost) = resolver.development_cost(*id) else {
                     continue;
                 };
-                let dev_cost_modifier = f64::from(cost.modifier())
-                    / f64::from(MODIFIER_VALUE_SCALE)
-                    + country_adjustment;
                 cost.adjust(country_adjustment, adjustments.get(id).copied());
 
                 let dev =
@@ -279,7 +275,6 @@ impl Eu4Workspace<'_> {
                     province: save,
                     province_id: *id,
                     dev,
-                    dev_cost_modifier,
                     cost,
                 })
             }
@@ -301,7 +296,6 @@ impl Eu4Workspace<'_> {
                 current_institution_progress: x.current_institution_progress,
                 total: x.cost.cost(),
                 range: x.cost.range(),
-                dev_cost_modifier: x.dev_cost_modifier,
             })
             .collect();
 

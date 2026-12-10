@@ -1,4 +1,5 @@
 import { test, expect, logIn, openSave, campaignDate, clickSideBar } from "./fixtures";
+import type { Locator } from "@playwright/test";
 
 test("a second save replaces the first, and its timeline steps", async ({ page }) => {
   await openSave(page, "eu4", "ita1.eu4");
@@ -58,4 +59,106 @@ test("upload a save, share it, and delete it", async ({ page, visitor }) => {
 
   const gone = await visitor.request.get(apiPath);
   expect(gone.status()).toBe(404);
+});
+
+test("correct the development cost of a province", async ({ page }) => {
+  await openSave(page, "eu4", "ita1.eu4");
+  await clickSideBar(page, "Country breakdown");
+  const sheet = page.getByRole("dialog").filter({ has: page.getByRole("tablist") });
+  const selectCountry = async (tag: string) => {
+    await sheet.getByRole("combobox").first().click();
+    await page.getByPlaceholder("Search countries").fill(tag);
+    await page.getByRole("option").first().click();
+  };
+  await selectCountry("JNP");
+  await sheet.getByRole("tab", { name: "Institution" }).click();
+
+  // The province that is the cheapest to push, until its cost rises.
+  const firstRow = sheet.getByRole("row").nth(1);
+  const label = await firstRow.getByRole("cell").first().innerText();
+  const name = label.replace(/ \(\d+\)$/, "");
+  const row = sheet.getByRole("row").filter({ hasText: label });
+  const cost = row.getByRole("button");
+  const manaCost = row.getByRole("cell").nth(3);
+  const breakdown = page.getByRole("dialog", { name: `Development cost · ${name}` });
+  const total = breakdown.getByRole("heading").locator("+ *");
+  const input = breakdown.getByLabel("Your adjustment");
+  const amount = async (x: Locator) => Number((await x.innerText()).replace("Adjusted", ""));
+  const originalCost = await amount(cost);
+  const originalManaCost = await manaCost.innerText();
+
+  // Hover shows the breakdown for as long as it lasts, and leaves focus alone.
+  const search = sheet.getByPlaceholder("Search...");
+  await search.focus();
+  await cost.hover();
+  await expect(breakdown.getByRole("rowgroup").first()).toBeVisible();
+  await expect(total).toHaveText(String(originalCost));
+  await expect(search).toBeFocused();
+  await search.hover();
+  await expect(breakdown).toBeHidden();
+
+  // Escape closes the breakdown and not the sheet below it.
+  await cost.click();
+  await expect(breakdown).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(breakdown).toBeHidden();
+  await expect(cost).toBeFocused();
+
+  // Add an adjustment with only the keyboard. The row stays where it is.
+  await page.keyboard.press("Enter");
+  await expect(breakdown.getByRole("button", { name: "Add adjustment" })).toBeVisible();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await expect(input).toBeFocused();
+  await page.keyboard.insertText("50");
+  await expect.poll(() => amount(total)).toBeGreaterThan(originalCost);
+  await expect(cost).toHaveText(`Adjusted ${await amount(total)}`);
+  await expect(manaCost).not.toHaveText(originalManaCost);
+  await expect(firstRow).toContainText(label);
+
+  // It outlives the breakdown, and can be edited through nothing and a sign.
+  await page.keyboard.press("Escape");
+  await expect(breakdown).toBeHidden();
+  await cost.click();
+  await expect(input).toHaveValue("50");
+  await input.focus();
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.type("-5");
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue("-5");
+  await expect.poll(() => amount(total)).toBeLessThan(originalCost);
+  const loweredCost = await amount(total);
+  await expect(cost).toHaveText(`Adjusted ${loweredCost}`);
+  await page.keyboard.press("Escape");
+
+  // The adjustment of a country adds to it, and is not that of another.
+  const countryWide = sheet.getByLabel("Country-wide dev cost adjustment");
+  await countryWide.fill("20");
+  await expect.poll(() => amount(cost)).toBeGreaterThan(loweredCost);
+  const bothCost = await amount(cost);
+  await selectCountry("FRA");
+  await expect(row).toBeHidden();
+  await expect(countryWide).toHaveValue("");
+  await selectCountry("JNP");
+  await expect(countryWide).toHaveValue("20");
+  await expect(cost).toHaveText(`Adjusted ${bothCost}`);
+  await cost.click();
+  await expect(breakdown.getByRole("row", { name: "Country-wide adjustment +20%" })).toBeVisible();
+
+  const remove = breakdown.getByRole("button", { name: "Remove adjustment" });
+  await remove.click();
+  await expect(cost).not.toContainText("Adjusted");
+
+  // 0 is an adjustment too, unlike one that is yet to be typed.
+  await page.keyboard.press("Enter");
+  await expect(input).toBeFocused();
+  await expect(cost).not.toContainText("Adjusted");
+  await page.keyboard.type("0");
+  await expect(cost).toContainText("Adjusted");
+  await remove.click();
+  await expect(cost).not.toContainText("Adjusted");
+  await page.keyboard.press("Escape");
+  await countryWide.fill("");
+  await expect(cost).toHaveText(String(originalCost));
+  await expect(manaCost).toHaveText(originalManaCost);
 });

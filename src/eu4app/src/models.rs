@@ -1370,9 +1370,6 @@ pub struct InstitutionCost {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub range: Option<(i32, i32)>,
-    /// The sum of the modifiers besides development, the expansions of
-    /// infrastructure, and the adjustment of the province
-    pub dev_cost_modifier: f64,
 }
 
 #[derive(Debug, Serialize)]
