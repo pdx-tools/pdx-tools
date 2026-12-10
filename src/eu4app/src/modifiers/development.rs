@@ -201,3 +201,44 @@ impl ModifierResolver<'_, '_> {
         Some(cost.stat.breakdown(self, &province.name))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What the game charged. The first is from the tooltip of the game, whose
+    /// lines add up in one group; the others are what countries paid between
+    /// two saves of a playthrough.
+    #[test]
+    fn development_cost_is_what_the_game_charged() {
+        // Reform, Maliki scholars, renaissance, farmlands, world trade center,
+        // prosperity, development, infrastructure, golden era, corruption, and
+        // innovativeness
+        let tooltip = [
+            -500, -1000, -500, -500, -1000, -1000, 1800, -1500, -1000, 120, -10,
+        ];
+        for (base, modifiers, paid) in [
+            (0, tooltip.into_iter().sum(), 24),
+            // The groups multiply, and the cost is rounded down only at the end
+            (-3000, 3240, 46),
+            (-500, -1340, 41),
+            (-500, 2460, 59),
+        ] {
+            let cost = DEVELOPMENT_COST.evaluate(50 * ONE, [base, modifiers]);
+            assert_eq!(cost.total.value / ONE, paid, "{base}, {modifiers}");
+        }
+    }
+
+    /// Ten levels of development cost 3% each from development 10, two such
+    /// for each from 20, and so on: the first 30 levels of a spreadsheet
+    #[test]
+    fn development_scales_the_cost() {
+        #[rustfmt::skip]
+        let costs = [50, 50, 50, 50, 50, 50, 50, 51, 53, 54, 56, 57, 59, 60, 62, 63, 65, 68, 71, 74, 77, 80, 83, 86, 89, 92, 95, 99];
+        let actual = (3..=30).map(|dev| {
+            let level = development_scaled(dev) * 3 / 100;
+            DEVELOPMENT_COST.evaluate(50 * ONE, [0, level]).total.value / ONE
+        });
+        assert_eq!(actual.collect::<Vec<_>>(), costs);
+    }
+}

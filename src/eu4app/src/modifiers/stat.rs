@@ -326,3 +326,75 @@ impl Stat {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::modifiers::DEVELOPMENT_COST;
+
+    fn development_cost(lines: &[(i32, Certainty)]) -> Stat {
+        let mut groups: Vec<_> = DEVELOPMENT_COST
+            .groups
+            .iter()
+            .map(|&def| Group { def, lines: vec![] })
+            .collect();
+        groups[1].lines = lines
+            .iter()
+            .map(|&(value, certainty)| Line {
+                source: LineSource::Engine("Line"),
+                value,
+                certainty,
+            })
+            .collect();
+        Stat {
+            def: DEVELOPMENT_COST,
+            base: 50 * ONE,
+            groups,
+        }
+    }
+
+    #[test]
+    fn caps_bind_on_the_group_and_the_total() {
+        use Certainty::Certain;
+        let cheap = development_cost(&[(-2 * ONE, Certain)]).evaluate(Assume::Certain);
+        let nine_tenths = Clamped {
+            value: -9000,
+            uncapped: -2 * ONE,
+        };
+        assert_eq!(cheap.sums[1], nine_tenths);
+        assert_eq!(
+            (cheap.total.value, cheap.total.is_capped()),
+            (5 * ONE, false)
+        );
+
+        let dear = development_cost(&[(30 * ONE, Certain)]).evaluate(Assume::Certain);
+        let total = Clamped {
+            value: 999 * ONE,
+            uncapped: 1550 * ONE,
+        };
+        assert_eq!(dear.total, total);
+
+        // Two discounts of more than everything are not a cost
+        let free = DEVELOPMENT_COST.evaluate(50 * ONE, [-2 * ONE, -2 * ONE]);
+        assert_eq!(free.total.value, 0);
+    }
+
+    #[test]
+    fn uncertain_lines_widen_the_range_but_not_the_total() {
+        use Certainty::{Certain, Uncertain};
+        // Opposite uncertain lines never apply together at either end
+        let stat = development_cost(&[(1000, Certain), (-2000, Uncertain), (3000, Uncertain)]);
+        assert_eq!(stat.evaluate(Assume::Certain).total.value, 55 * ONE);
+        assert_eq!(stat.range(), Some((45 * ONE, 70 * ONE)));
+
+        // A line that rounding or a cap hides is no range
+        assert_eq!(
+            development_cost(&[(0, Certain), (100, Uncertain)]).range(),
+            None
+        );
+        assert_eq!(
+            development_cost(&[(-9500, Certain), (-2000, Uncertain)]).range(),
+            None
+        );
+    }
+}

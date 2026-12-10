@@ -26,7 +26,7 @@ impl From<bool> for Truth {
 
 /// Combine the values of a connective in Kleene's logic: a known value
 /// that decides the result wins over an unknown one. `Not` is a NOR.
-pub(crate) fn combine(op: ConditionOp, values: &[Truth]) -> Truth {
+fn combine(op: ConditionOp, values: &[Truth]) -> Truth {
     let any = |t| values.contains(&t);
     match op {
         ConditionOp::And if any(Truth::False) => Truth::False,
@@ -498,6 +498,30 @@ impl<'g> ModifierResolver<'_, 'g> {
             Truth::True
         } else {
             Truth::Unknown
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn connectives_are_three_valued() {
+        use Truth::{False as F, True as T, Unknown as U};
+        let cases = [
+            (ConditionOp::And, &[T, U][..], U),
+            (ConditionOp::And, &[F, U], F),
+            (ConditionOp::And, &[T, T], T),
+            (ConditionOp::Or, &[F, U], U),
+            (ConditionOp::Or, &[T, U], T),
+            (ConditionOp::Or, &[F, F], F),
+            (ConditionOp::Not, &[F, U], U),
+            (ConditionOp::Not, &[T, U], F),
+            (ConditionOp::Not, &[F, F], T),
+        ];
+        for (op, values, expected) in cases {
+            assert_eq!(combine(op, values), expected, "{op:?} {values:?}");
         }
     }
 }

@@ -12,8 +12,6 @@ mod collect;
 mod condition;
 mod development;
 mod stat;
-#[cfg(test)]
-mod tests;
 
 use crate::Eu4Workspace;
 pub use development::*;
@@ -628,3 +626,41 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
 
 pub(crate) use collect::development_scaled;
 pub(crate) use condition::{Scope, Truth};
+
+#[cfg(all(test, feature = "embedded"))]
+mod tests {
+    use super::*;
+    use eu4game::{game::Game, modifiers::ModifierSourceKind as Kind};
+
+    /// Saves number these, so a name that the game data has and the lists do
+    /// not is a misspelled or missing one
+    #[test]
+    fn numbered_names_are_those_of_the_game_data() {
+        for minor in 29..=37 {
+            let data = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/game/eu4");
+            let data = std::path::Path::new(data).join(format!("1.{minor}"));
+            if !data.exists() {
+                eprintln!("skipped: no EU4 1.{minor} game data");
+                continue;
+            }
+            let game = Game::from_flatbuffer(eu4game_data::game_data(minor));
+            let Some(catalog) = game.modifiers() else {
+                continue;
+            };
+            let lists = [
+                (Kind::Institution, &INSTITUTIONS[..]),
+                (Kind::Isolationism, &ISOLATIONISM),
+                (Kind::OrthodoxIcon, &ORTHODOX_ICONS),
+                (Kind::TradeGood, &TRADE_GOODS),
+            ];
+            for (kind, names) in lists {
+                let unlisted: Vec<_> = catalog
+                    .sources(kind)
+                    .map(|row| row.name())
+                    .filter(|name| !names.contains(name))
+                    .collect();
+                assert_eq!(unlisted, [""; 0], "1.{minor} {kind:?}");
+            }
+        }
+    }
+}
