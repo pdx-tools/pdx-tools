@@ -437,19 +437,14 @@ pub fn collect<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::R
         Scope::Country,
     )?;
 
-    // The powers of government mechanics. A scaled row's range is the
-    // power's minimum and maximum; a range row's is its own.
+    // The powers of government mechanics. Their readme.txt has the defaults of
+    // a row's range, which do not depend on the power's minimum and maximum.
     each(fs, "common/government_mechanics", |_mechanic, block| {
         for powers in subs(block, b"powers") {
             for (power, power_block) in named(powers) {
                 if !c.define(Kind::GovernmentMechanic, &power) {
                     continue;
                 }
-                let bounds = number(power_block, b"max")?
-                    .map(|max| {
-                        Ok::<_, anyhow::Error>((number(power_block, b"min")?.unwrap_or(0), max))
-                    })
-                    .transpose()?;
                 for (key, scale) in [
                     (&b"scaled_modifier"[..], Scale::GovernmentPower),
                     (b"reverse_scaled_modifier", Scale::GovernmentPowerReverse),
@@ -461,22 +456,13 @@ pub fn collect<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::R
                         };
                         let trigger = sub(scaled, b"trigger").into_iter().collect::<Vec<_>>();
                         let condition = c.condition(Root::Country, &trigger)?;
-                        let range = match (
-                            number(scaled, b"start_value")?,
-                            number(scaled, b"end_value")?,
-                        ) {
-                            (Some(start), Some(end)) => Some((start, end)),
-                            _ if scale != Scale::GovernmentPowerRange => bounds,
-                            _ => None,
-                        };
-                        let row = c
-                            .row(Kind::GovernmentMechanic, &power)
+                        let start = number(scaled, b"start_value")?.unwrap_or(0);
+                        let end = number(scaled, b"end_value")?.unwrap_or(100 * VALUE_SCALE as i32);
+                        c.row(Kind::GovernmentMechanic, &power)
                             .scale(scale)
-                            .condition(condition);
-                        if let Some((start, end)) = range {
-                            row.range(start, end);
-                        }
-                        row.modifiers(modifiers)?;
+                            .condition(condition)
+                            .range(start, end)
+                            .modifiers(modifiers)?;
                     }
                 }
             }

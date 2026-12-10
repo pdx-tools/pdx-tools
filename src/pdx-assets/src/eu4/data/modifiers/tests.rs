@@ -415,9 +415,10 @@ fn test_scales_scopes_and_subjects() {
         ),
         (
             "common/government_mechanics/00_mechanics.txt",
-            "blood_mechanic = { powers = { blood = { max = 100
-                scaled_modifier = { modifier = { land_morale = 0.1 } }
-                range_modifier = { start_value = 50 end_value = 100 modifier = { max_absolutism = 5 } } } } }",
+            "blood_mechanic = { powers = { blood = { min = -100 max = 150
+                scaled_modifier = { start_value = 90 modifier = { land_morale = 0.1 } }
+                reverse_scaled_modifier = { start_value = -100 end_value = 0 modifier = { land_morale = 0.1 } }
+                range_modifier = { modifier = { max_absolutism = 5 } } } } }",
         ),
         (
             "common/parliament_issues/00_issues.txt",
@@ -498,8 +499,9 @@ fn test_scales_scopes_and_subjects() {
     assert_eq!(
         ranges,
         vec![
-            (Scale::GovernmentPower, Some((0, 1_000_000))),
-            (Scale::GovernmentPowerRange, Some((500_000, 1_000_000))),
+            (Scale::GovernmentPower, Some((900_000, 1_000_000))),
+            (Scale::GovernmentPowerReverse, Some((-1_000_000, 0))),
+            (Scale::GovernmentPowerRange, Some((0, 1_000_000))),
         ]
     );
 

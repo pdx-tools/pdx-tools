@@ -1146,10 +1146,10 @@ impl ModifierScale {
   /// The share of land that the estate owns
   pub const EstateLandShare: Self = Self(5);
   pub const FactionInfluence: Self = Self(6);
-  /// A government mechanic power. The scale arg holds the power's minimum
-  /// and maximum (the minimum is 0 when the script gives none).
+  /// A government mechanic power, from nothing at the start of the scale arg
+  /// to full at its end. The start may be above the end.
   pub const GovernmentPower: Self = Self(7);
-  /// As GovernmentPower, but full at the minimum
+  /// As GovernmentPower, but from full at the start to nothing at the end
   pub const GovernmentPowerReverse: Self = Self(8);
   /// Unscaled, while a government mechanic power is within the scale arg's
   /// range
