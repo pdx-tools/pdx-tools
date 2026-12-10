@@ -149,7 +149,32 @@ fn test_atoms_match_their_operand_kind() {
     }
 }
 
+/// A file of each source that the catalog requires
+const CORE_FILES: [(&str, &str); 4] = [
+    (
+        "common/static_modifiers/core.txt",
+        "base_values = { land_morale = 1 development_cost = 0 max_absolutism = 0 local_development_cost = 0 }
+        prestige = { diplomatic_reputation = 1 }",
+    ),
+    (
+        "common/event_modifiers/core.txt",
+        "core_event = { land_morale = 1 }",
+    ),
+    (
+        "common/ideas/core.txt",
+        "core_ideas = { idea = { land_morale = 1 } }",
+    ),
+    (
+        "common/technologies/core.txt",
+        "technology = { land_morale = 1 }",
+    ),
+];
+
 fn catalog(files: &[(&str, &str)]) -> ModifierCatalog {
+    try_catalog(&[&CORE_FILES, files].concat()).unwrap()
+}
+
+fn try_catalog(files: &[(&str, &str)]) -> anyhow::Result<ModifierCatalog> {
     let dir = tempfile::tempdir().unwrap();
     for (path, data) in files {
         let path = dir.path().join(path);
@@ -169,7 +194,18 @@ fn catalog(files: &[(&str, &str)]) -> ModifierCatalog {
         .into_iter()
         .map(|(k, v)| (k.to_string(), v.to_string()))
         .collect();
-    extract(&DirectoryProvider::new(dir.path()), &localization).unwrap()
+    extract(&DirectoryProvider::new(dir.path()), &localization)
+}
+
+#[test]
+fn test_incomplete_source() {
+    for (index, (path, _)) in CORE_FILES.iter().enumerate() {
+        let mut files = CORE_FILES.to_vec();
+        files.remove(index);
+        let error = try_catalog(&files).unwrap_err().to_string();
+        let dir = path.trim_end_matches("/core.txt");
+        assert!(error.contains(dir), "{error}");
+    }
 }
 
 struct Found<'c> {
@@ -239,16 +275,9 @@ fn row<'c>(catalog: &'c ModifierCatalog, kind: Kind, name: &str) -> Found<'c> {
     rows.remove(0)
 }
 
-const STATIC_MODIFIERS: (&str, &str) = (
-    "common/static_modifiers/00_static_modifiers.txt",
-    "base_values = { land_morale = 1 development_cost = 0 max_absolutism = 0 local_development_cost = 0 }
-    prestige = { diplomatic_reputation = 1 }",
-);
-
 #[test]
 fn test_ideas_technology_and_privileges() {
     let catalog = catalog(&[
-        STATIC_MODIFIERS,
         (
             "common/ideas/00_basic_ideas.txt",
             "aristocracy_ideas = {
@@ -384,7 +413,6 @@ fn test_ideas_technology_and_privileges() {
 #[test]
 fn test_scales_scopes_and_subjects() {
     let catalog = catalog(&[
-        STATIC_MODIFIERS,
         (
             "common/event_modifiers/00_event_modifiers.txt",
             "janissaries_denied_reward = { discipline = -0.05 is_janissary_modifier = yes }

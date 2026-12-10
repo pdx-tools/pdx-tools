@@ -705,6 +705,15 @@ fn read_dir<P: FileProvider + ?Sized>(fs: &P, dir: &str) -> anyhow::Result<Vec<V
         .collect()
 }
 
+/// Sources that every game version has. Without these, the game source is
+/// incomplete, like a bundle that predates the catalog.
+const CORE_SOURCES: &[(Kind, &str)] = &[
+    (Kind::StaticModifier, "common/static_modifiers"),
+    (Kind::EventModifier, "common/event_modifiers"),
+    (Kind::Idea, "common/ideas"),
+    (Kind::Technology, "common/technologies"),
+];
+
 /// Extract the modifier catalog of a game version.
 pub fn extract<P: FileProvider + ?Sized>(
     fs: &P,
@@ -718,7 +727,14 @@ pub fn extract<P: FileProvider + ?Sized>(
     let scripted = ScriptedTriggers::new(&trigger_parses);
     let mut collector = Collector::new(&scripted);
     sources::collect(fs, &mut collector)?;
-    collector.finish(localization)
+    let catalog = collector.finish(localization)?;
+    for (kind, dir) in CORE_SOURCES {
+        anyhow::ensure!(
+            catalog.rows.iter().any(|row| row.kind == *kind),
+            "no modifiers in {dir}: the game source is incomplete, so recreate its bundle"
+        );
+    }
+    Ok(catalog)
 }
 
 #[cfg(test)]
