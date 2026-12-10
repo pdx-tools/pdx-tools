@@ -1,12 +1,9 @@
 //! One extractor per source kind. Each reads the files of its directory and
 //! adds a row for each part of a source that carries modifiers.
 
-use super::{Collector, VALUE_SCALE, conditions::word, fixed_point, read_dir};
+use super::{Collector, VALUE_SCALE, conditions::word, fixed_point, parse, read_dir};
 use crate::FileProvider;
-use jomini::{
-    Encoding, Windows1252Encoding,
-    text::syntax::{self, Block},
-};
+use jomini::{Encoding, Windows1252Encoding, text::syntax::Block};
 use schemas::eu4::{
     ConditionOp as Op, ConditionScope as Root, ModifierRole as Role, ModifierScale as Scale,
     ModifierScope as Scope, ModifierSourceKind as Kind,
@@ -23,8 +20,8 @@ fn each<P: FileProvider + ?Sized>(
     dir: &str,
     mut f: impl FnMut(&str, Block<'_, '_>) -> anyhow::Result<()>,
 ) -> anyhow::Result<()> {
-    for data in read_dir(fs, dir)? {
-        let parse = syntax::parse(&data);
+    for (path, data) in read_dir(fs, dir)? {
+        let parse = parse(&path, &data)?;
         for field in parse.ast().fields() {
             if let Some(block) = field.value().and_then(|v| v.as_block()) {
                 f(&decode(field.key().as_bytes()), block)?;
@@ -1112,9 +1109,8 @@ pub fn collect<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::R
 /// evidence that their keys are modifiers elsewhere. Values that are base
 /// values, where the same key elsewhere is a percentage, get their own keys.
 fn technologies<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::Result<()> {
-    for path in fs.walk_directory("common/technologies", &[".txt"])? {
-        let data = fs.read_file(&path)?;
-        let parse = syntax::parse(&data);
+    for (path, data) in read_dir(fs, "common/technologies")? {
+        let parse = parse(&path, &data)?;
         let root = parse.ast();
         let category = root
             .get(b"monarch_power")
@@ -1174,8 +1170,9 @@ fn terrain<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::Resul
     if !fs.file_exists("map/terrain.txt") {
         return Ok(());
     }
-    let data = fs.read_file("map/terrain.txt")?;
-    let parse = syntax::parse(&data);
+    let path = "map/terrain.txt";
+    let data = fs.read_file(path)?;
+    let parse = parse(path, &data)?;
     let Some(categories) = parse
         .ast()
         .get(b"categories")

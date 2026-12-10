@@ -17,7 +17,7 @@ use jomini::{
     Encoding, Windows1252Encoding,
     text::{
         Operator,
-        syntax::{self, Block},
+        syntax::{self, Block, Parse},
     },
 };
 use schemas::eu4::{
@@ -698,11 +698,24 @@ impl ModifierCatalog {
 
 /// Read the script files of a directory. A directory that the game version
 /// does not have is empty.
-fn read_dir<P: FileProvider + ?Sized>(fs: &P, dir: &str) -> anyhow::Result<Vec<Vec<u8>>> {
+fn read_dir<P: FileProvider + ?Sized>(fs: &P, dir: &str) -> anyhow::Result<Vec<(String, Vec<u8>)>> {
     fs.walk_directory(dir, &[".txt"])?
-        .iter()
-        .map(|path| fs.read_file(path))
+        .into_iter()
+        .map(|path| {
+            let data = fs.read_file(&path)?;
+            Ok((path, data))
+        })
         .collect()
+}
+
+/// Parse a script file. Any syntax error fails, even one that the parser
+/// recovers from, as a stray `}` moves the fields after it out of their block.
+fn parse<'a>(path: &str, data: &'a [u8]) -> anyhow::Result<Parse<'a>> {
+    let parse = syntax::parse(data);
+    if let Some(error) = parse.errors().first() {
+        anyhow::bail!("{path}: {error}");
+    }
+    Ok(parse)
 }
 
 /// Sources that every game version has. Without these, the game source is
@@ -722,8 +735,8 @@ pub fn extract<P: FileProvider + ?Sized>(
     let trigger_files = read_dir(fs, "common/scripted_triggers")?;
     let trigger_parses = trigger_files
         .iter()
-        .map(|data| syntax::parse(data))
-        .collect::<Vec<_>>();
+        .map(|(path, data)| parse(path, data))
+        .collect::<anyhow::Result<Vec<_>>>()?;
     let scripted = ScriptedTriggers::new(&trigger_parses);
     let mut collector = Collector::new(&scripted);
     sources::collect(fs, &mut collector)?;

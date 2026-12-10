@@ -208,6 +208,22 @@ fn test_incomplete_source() {
     }
 }
 
+#[test]
+fn test_syntax_errors() {
+    for path in [
+        "common/policies/00_policies.txt",
+        "common/technologies/adm.txt",
+        "common/scripted_triggers/00_triggers.txt",
+        "map/terrain.txt",
+    ] {
+        for data in ["x = { y = 1 } }", "x = { y = 1"] {
+            let files = [&CORE_FILES[..], &[(path, data)]].concat();
+            let error = try_catalog(&files).unwrap_err().to_string();
+            assert!(error.contains(path), "{error}");
+        }
+    }
+}
+
 struct Found<'c> {
     catalog: &'c ModifierCatalog,
     index: usize,
