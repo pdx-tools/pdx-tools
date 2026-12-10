@@ -196,7 +196,7 @@ export const Home = ({ subtitle }: HomeProps) => {
                 <SafariIcon className="h-8 w-8 text-gray-300" />
               </div>
               <div className="text-xs">
-                Recommended: Chrome (88+), Edge (88+).
+                Recommended: Chrome (91+), Edge (91+).
                 <div>Supported: Firefox (105+), Safari (17.0+).</div>
               </div>
             </div>
