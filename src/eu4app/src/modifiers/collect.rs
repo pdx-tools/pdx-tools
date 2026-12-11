@@ -43,16 +43,6 @@ pub(crate) fn development_scaled(development: i32) -> i32 {
         * ONE
 }
 
-/// The technology groups that are `is_primitive` in common/technology.txt
-const PRIMITIVE_GROUPS: [&str; 6] = [
-    "north_american",
-    "mesoamerican",
-    "south_american",
-    "andean",
-    "aboriginal_tech",
-    "polynesian_tech",
-];
-
 /// Custom ideas by their position in common/custom_ideas, which the save
 /// tells them by: those that add to a resolved stat and whose position is
 /// the same from 1.29 to 1.37
@@ -347,18 +337,12 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
         // Countries of a primitive technology group are primitive until they
         // reform their religion, which takes all of its reforms first. With
         // them, or with a native government, what paid prices show is unclear.
-        let primitive = country
-            .technology_group
-            .as_deref()
-            .is_some_and(|x| PRIMITIVE_GROUPS.contains(&x));
         let reforms = || country.active_religious_reform.iter().flat_map(|x| &x.1);
         let native = country
             .government
             .as_ref()
             .is_some_and(|x| x.government == "native");
-        let certainty = if !primitive {
-            None
-        } else if reforms().any(|&x| x == 0) {
+        let certainty = if reforms().any(|&x| x == 0) {
             Some(Certainty::Certain)
         } else if native || reforms().next().is_some() {
             Some(Certainty::Uncertain)
@@ -370,7 +354,10 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
                 .catalog()
                 .source(Kind::StaticModifier, "primitive_nation")
             {
-                sink.add_as(row, ONE, certainty);
+                // Older data lacks the condition on the technology group
+                if row.condition().is_some() {
+                    sink.add_as(row, ONE, certainty);
+                }
             }
         }
 
