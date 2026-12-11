@@ -283,10 +283,7 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
                 .catalog()
                 .source(Kind::StaticModifier, "primitive_nation")
             {
-                // Older data lacks the condition on the technology group
-                if row.condition().is_some() {
-                    sink.add_as(row, ONE, certainty);
-                }
+                sink.add_as(row, ONE, certainty);
             }
         }
 
