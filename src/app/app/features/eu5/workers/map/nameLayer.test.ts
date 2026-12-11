@@ -20,11 +20,10 @@ class FakeCanvas {
     this.text += text;
   }
   measureText = (text: string) => ({ width: text.length * 60 });
-  getImageData = (_x: number, _y: number, width: number, height: number) => ({
-    width,
-    height,
-    text: this.text,
-  });
+  getImageData = (_x: number, _y: number, width: number, height: number) => {
+    now += cost;
+    return { width, height, text: this.text };
+  };
 }
 
 /** An atlas with room for one short name */
@@ -90,8 +89,11 @@ function open(
 }
 
 let now = 0;
+/** How long a picture takes to draw, in milliseconds */
+let cost = 0;
 beforeEach(() => {
   now = 0;
+  cost = 0;
   vi.stubGlobal("self", {});
   vi.stubGlobal("OffscreenCanvas", FakeCanvas);
   vi.spyOn(performance, "now").mockImplementation(() => now);
@@ -184,6 +186,7 @@ it("draws nothing while the names are hidden", () => {
   const { layer, drawn } = open();
   layer.draw(view(0));
   layer.setVisible(false);
+  now = 1000;
   layer.draw(view(0));
   expect(drawn).toEqual([]);
 });
@@ -201,4 +204,70 @@ it("makes room in a full atlas for the names that come into view", () => {
     expect(drawn.map((label) => label.text)).toEqual([text]);
     now += 1000;
   }
+});
+
+/** Two realms too small for their names at the size of the largest letters */
+const SMALL = {
+  Mecklenburg: (x: number, y: number) => x > 20 && x < 120 && y > 100 && y < 200,
+  Brandenburg: (x: number, y: number) => x > 140 && x < 240 && y > 100 && y < 200,
+};
+
+it("draws again only the names whose letters change size as the map zooms", () => {
+  const { layer, loads } = open({
+    ...SMALL,
+    France: (x, y) => x > 300 && x < 600 && y > 100 && y < 200,
+  });
+  layer.draw(view(0));
+  expect(loads()).toBe(3);
+  now = 1000;
+  // France has the largest letters before and after.
+  layer.draw(view(0, 533));
+  expect(loads()).toBe(5);
+});
+
+it("shows a name in its last picture until a later frame draws its new one", () => {
+  // A picture takes more than the share of a frame for them.
+  cost = 5;
+  const { layer, drawn, loads } = open(SMALL);
+  const frame = (width: number, wait: number) => {
+    now += wait;
+    layer.draw(view(0, width));
+    return drawn.map((label) => label.text);
+  };
+  frame(800, 0);
+  expect(frame(800, 100)).toEqual(["Mecklenburg", "Brandenburg"]);
+  // A zoom grows the letters, and a zoom back shrinks them before Brandenburg has its new picture.
+  expect(frame(533, 1000)).toEqual(["Mecklenburg", "Brandenburg"]);
+  expect(frame(800, 200)).toEqual(["Mecklenburg", "Brandenburg"]);
+  expect(loads()).toBe(4);
+});
+
+it("shows the names in their old colors until the new ones are drawn", () => {
+  cost = 5;
+  const { layer, drawn, loads } = open(SMALL);
+  layer.draw(view(0));
+  now += 100;
+  layer.draw(view(0));
+  for (const color of [0xff0000, 0x00ff00]) {
+    layer.setColors(new Uint32Array(0x10000).fill(color));
+    now += 100;
+    layer.draw(view(0));
+    expect(drawn.map((label) => label.text)).toEqual(["Mecklenburg", "Brandenburg"]);
+  }
+  expect(loads()).toBe(4);
+});
+
+it("changes the map for the names alone only every few frames", () => {
+  const { layer, drawn } = open();
+  layer.draw(view(0));
+  now = 10;
+  layer.draw(view(0));
+  expect(drawn[0].alpha).toBe(0);
+  now = 30;
+  layer.draw(view(0));
+  expect(drawn[0].alpha).toBeCloseTo(30 / 180);
+  // A moving map changes with each frame anyway.
+  now = 40;
+  layer.draw(view(10));
+  expect(drawn[0].alpha).toBeCloseTo(40 / 180);
 });

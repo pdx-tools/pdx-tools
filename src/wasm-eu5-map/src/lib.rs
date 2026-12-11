@@ -464,8 +464,11 @@ impl Eu5WasmMapRenderer {
                     picture: [left, top, w, h],
                 },
             );
-        self.labels.show(labels.collect());
-        self.map.request_frame();
+        // A frame at the size of a large window is costly, so the same labels
+        // do not make one due.
+        if self.labels.show(labels.collect()) {
+            self.map.request_frame();
+        }
     }
 
     /// Draw the current picture. A failed frame stays due.
