@@ -825,8 +825,12 @@ export const createMapEngine = async (
           );
         }
 
+        // Full resolution has the names of the half, at twice the detail.
         const [worldWidth] = app.world_size();
-        names.drawWorld(ctx, output.width / worldWidth);
+        const detail = output.width / (worldWidth / 2);
+        ctx.setTransform(detail, 0, 0, detail, 0, 0);
+        names.drawWorld(ctx, 0.5);
+        ctx.resetTransform();
 
         // Composite the small overlay canvas on top if provided
         if (overlayInfo) {
