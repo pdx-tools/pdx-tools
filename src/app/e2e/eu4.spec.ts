@@ -175,47 +175,55 @@ test("correct the development cost of a province", async ({ page }) => {
   expect(manaCosts).toEqual(manaCosts.toSorted((a, b) => a - b));
 });
 
-test("type what it costs to expand infrastructure", async ({ page }) => {
+test("replace what it costs to expand infrastructure", async ({ page }) => {
   await openSave(page, "eu4", "Lippe.eu4");
   await clickSideBar(page, "Country breakdown");
   await selectCountry(page, "MAM");
   await page.getByRole("tab", { name: "Institution" }).click();
 
-  const cost = page.getByLabel("Expand infrastructure mana cost");
+  const cost = page.getByRole("button", { name: "Expand infrastructure mana cost" });
+  const breakdown = page.getByRole("dialog", { name: "Expand infrastructure cost · Mamluks" });
+  const input = breakdown.getByLabel("Your cost");
   const manaCosts = page.locator("tbody td:nth-child(4)");
-  const type = async (text: string) => {
-    await cost.fill(text);
-    await cost.press("Enter");
-  };
   await expect(manaCosts.first()).toBeVisible();
-  await expect(cost).toHaveValue("");
-  const calculatedCost = (await cost.getAttribute("placeholder"))!;
+  const calculatedCost = await cost.innerText();
   const calculated = await manaCosts.allInnerTexts();
 
-  // What is typed replaces the calculated cost, even 0, until it is cleared.
-  for (const text of [calculatedCost, ""]) {
-    await type("0");
-    await expect(manaCosts).not.toHaveText(calculated);
-    await type(text);
-    await expect(manaCosts).toHaveText(calculated);
+  // The plan follows what is typed, even 0.
+  await cost.click();
+  await expect(breakdown.getByRole("heading").locator("+ *")).toHaveText(calculatedCost);
+  await breakdown.getByRole("button", { name: "Use your own cost" }).click();
+  await expect(input).toBeFocused();
+  await input.fill("0");
+  await expect(manaCosts).not.toHaveText(calculated);
+  await input.fill(calculatedCost);
+  await expect(manaCosts).toHaveText(calculated);
+
+  // Only a whole cost counts.
+  for (const [text, counted] of [
+    ["3000000000", "999"],
+    ["12.5", "12"],
+    ["-5", "0"],
+  ]) {
+    await input.press("ControlOrMeta+A");
+    await page.keyboard.type(text);
+    await expect(input).toHaveValue(counted);
+    await expect(cost).toHaveText(`Adjusted ${counted}`);
   }
 
-  // What can't be a cost gives way to the last one that was typed.
-  await type("7");
-  for (const text of ["abc", "-5", "12.5", "3000000000", "1e400"]) {
-    await cost.fill(text);
-    await cost.press("Tab");
-    await expect(cost).toHaveValue("7");
-  }
-  await type("  ");
-  await expect(cost).toHaveValue("");
-
-  // Each country has its own.
-  await type("0");
+  // It outlives the breakdown and the tab, and is not for another country.
+  await page.keyboard.press("Escape");
+  await expect(breakdown).toBeHidden();
   await selectCountry(page, "TUR");
-  await expect(cost).toHaveValue("");
-  await cost.focus();
-  await cost.press("Tab");
+  await expect(cost).not.toContainText("Adjusted");
   await selectCountry(page, "MAM");
-  await expect(cost).toHaveValue("0");
+  await page.getByRole("tab", { name: "General" }).click();
+  await page.getByRole("tab", { name: "Institution" }).click();
+  await expect(cost).toHaveText("Adjusted 0");
+  await expect(manaCosts).not.toHaveText(calculated);
+
+  await cost.click();
+  await breakdown.getByRole("button", { name: "Use the calculated cost" }).click();
+  await expect(cost).toHaveText(calculatedCost);
+  await expect(manaCosts).toHaveText(calculated);
 });

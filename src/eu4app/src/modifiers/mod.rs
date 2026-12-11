@@ -16,7 +16,7 @@ mod stat;
 use crate::Eu4Workspace;
 use collect::development_scaled;
 use condition::{Scope, Truth};
-pub(crate) use development::{DevelopmentCost, EXPAND_INFRASTRUCTURE_ADM_COST};
+pub(crate) use development::DevelopmentCost;
 use eu4game::modifiers::{
     MODIFIER_VALUE_SCALE, ModifierCatalog, ModifierKeyId, ModifierRole, ModifierRow, ModifierRowId,
     ModifierSourceKind,

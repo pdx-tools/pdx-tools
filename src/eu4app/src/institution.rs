@@ -1,6 +1,6 @@
 use crate::{
     models::{CountryInstitution, EdictChange, InstitutionCost},
-    modifiers::{Assume, DevelopmentCost, EXPAND_INFRASTRUCTURE_ADM_COST, ModifierResolver},
+    modifiers::{Assume, DevelopmentCost, ModifierResolver},
     workspace::Eu4Workspace,
 };
 use eu4game::ProvinceExt;
@@ -261,12 +261,10 @@ impl Eu4Workspace<'_> {
         let resolver = self.modifiers();
         let meta = &self.query.save().meta;
         let edict_available = meta.dlc_enabled.iter().any(|x| x == "Mandate of Heaven");
-        let calculated_expand_cost = resolver
-            .and_then(|x| x.expand_infrastructure_cost(tag))
-            .unwrap_or(EXPAND_INFRASTRUCTURE_ADM_COST);
-        let expand_infrastructure_cost =
-            expand_infrastructure_cost.unwrap_or(calculated_expand_cost);
-        if let Some(resolver) = &resolver {
+        let calculated_expand_cost = resolver.and_then(|x| x.expand_infrastructure_cost(tag));
+        if let (Some(resolver), Some(calculated)) = (&resolver, &calculated_expand_cost) {
+            let expand_infrastructure_cost =
+                expand_infrastructure_cost.unwrap_or(calculated.total as i32);
             for (id, save) in provinces {
                 let current_institution_progress = save
                     .institutions
@@ -343,7 +341,6 @@ impl Eu4Workspace<'_> {
         CountryInstitution {
             institutions_available: institutions_spawned as i32,
             institutions_embraced: institutions_embraced as i32,
-            modifiers_available: resolver.is_some(),
             edict_available,
             expand_infrastructure_cost: calculated_expand_cost,
             dev_push,

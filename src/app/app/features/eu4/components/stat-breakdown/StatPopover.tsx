@@ -32,11 +32,25 @@ type StatPopoverProps = StatTotal & {
   load: (worker: Eu4Worker) => Promise<StatBreakdown>;
   /** When given, the user can adjust the stat */
   adjustment?: Adjustment;
+  /** The id of what names the value, where a table does not */
+  labelId?: string;
 };
 
+/** What the user has a stat be instead of its total */
+const replacementOf = (adjustment?: Adjustment) =>
+  adjustment?.effect === "replace" ? adjustment.value : undefined;
+
 /** A value that shows what it is made of, on hover until the pointer leaves or on click */
-export function StatPopover({ stat, subject, load, adjustment, ...total }: StatPopoverProps) {
+export function StatPopover({
+  stat,
+  subject,
+  load,
+  adjustment,
+  labelId,
+  ...total
+}: StatPopoverProps) {
   const id = useId();
+  const replacement = replacementOf(adjustment);
   const open = useShown((x) => x.id === id);
   const pinned = useShown((x) => x.id === id && x.pinned);
   const [attempt, setAttempt] = useState(0);
@@ -73,6 +87,8 @@ export function StatPopover({ stat, subject, load, adjustment, ...total }: StatP
   return (
     <Popover open={open} onOpenChange={hide}>
       <Popover.Trigger
+        id={`${id}-trigger`}
+        aria-labelledby={labelId && `${labelId} ${id}-trigger`}
         onPointerEnter={(e) => onHover(e, OPEN_DELAY_MS, () => show(false))}
         onPointerLeave={onPointerLeave}
         onClick={(e) => {
@@ -92,7 +108,7 @@ export function StatPopover({ stat, subject, load, adjustment, ...total }: StatP
             <span className="sr-only">Adjusted </span>
           </>
         ) : null}
-        <StatTotalText {...total} />
+        <StatTotalText {...(replacement === undefined ? total : { total: replacement })} />
       </Popover.Trigger>
       <Popover.Content
         side="bottom"
@@ -139,9 +155,10 @@ function Breakdown({
   pinned,
   onRetry,
   ...loading
-}: StatPopoverProps & { titleId: string; pinned: boolean; onRetry: () => void }) {
+}: Omit<StatPopoverProps, "labelId"> & { titleId: string; pinned: boolean; onRetry: () => void }) {
   const { data, error } = useEu4Worker(load);
   const { total, range, digits } = (!error && data) || loading;
+  const replacement = replacementOf(adjustment);
   const ref = useRef<HTMLDivElement>(null);
 
   // Stays editable while it animates closed
@@ -149,6 +166,8 @@ function Breakdown({
   if (pinned && !editable) {
     setEditable(true);
   }
+
+  const row = adjustment && <AdjustmentRow {...adjustment} editable={editable} />;
 
   // Pinning moves focus in, to where arrow keys scroll
   useEffect(() => {
@@ -164,7 +183,18 @@ function Breakdown({
           {stat} <span className="font-normal text-gray-500 dark:text-slate-400">· {subject}</span>
         </h2>
         <span className="ml-auto text-base font-semibold whitespace-nowrap text-gray-900 tabular-nums dark:text-slate-100">
-          <StatTotalText total={total} range={range} digits={digits} />
+          {replacement === undefined ? (
+            <StatTotalText total={total} range={range} digits={digits} />
+          ) : (
+            <>
+              <s className="mr-2 font-normal text-gray-500 dark:text-slate-400">
+                <span className="sr-only">Calculated </span>
+                <StatTotalText total={total} range={range} digits={digits} />
+              </s>
+              <span className="sr-only">Adjusted </span>
+              <StatTotalText total={replacement} />
+            </>
+          )}
         </span>
       </div>
       <div
@@ -177,7 +207,8 @@ function Breakdown({
         ) : data ? (
           <StatLedger
             breakdown={data}
-            adjustment={adjustment && editable ? <AdjustmentRow {...adjustment} /> : undefined}
+            adjustment={adjustment?.effect === "add" && editable ? row : undefined}
+            replacement={adjustment?.effect === "replace" ? row : undefined}
           />
         ) : (
           <Skeleton />

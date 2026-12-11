@@ -132,14 +132,17 @@ function Row({
  * Everything that adds up to a stat.
  *
  * `adjustment` is the table row that edits the user's adjustment. It stands in
- * for the line of that adjustment, at the end of the last group.
+ * for the line of that adjustment, at the end of the last group. `replacement`
+ * is the row of what the user has the stat be instead.
  */
 export function StatLedger({
   breakdown,
   adjustment,
+  replacement,
 }: {
   breakdown: StatBreakdown;
   adjustment?: ReactNode;
+  replacement?: ReactNode;
 }) {
   const adjustable = adjustment ? breakdown.groups.at(-1) : undefined;
   const groups = breakdown.groups.filter((x) => x.lines.length > 0 || x === adjustable);
@@ -179,6 +182,11 @@ export function StatLedger({
             }
             className={tone.muted}
           />
+        </tbody>
+      ) : null}
+      {replacement ? (
+        <tbody className="[&>tr]:border-t [&>tr]:border-solid [&>tr]:border-gray-200 dark:[&>tr]:border-slate-700 [&>tr>*]:pt-1.5">
+          {replacement}
         </tbody>
       ) : null}
     </table>

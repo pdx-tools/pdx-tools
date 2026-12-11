@@ -64,16 +64,14 @@ pub(crate) const DEVELOPMENT_COST: StatDef = StatDef {
 /// The group of [`DEVELOPMENT_COST`] with most of the modifiers
 const MODIFIERS: usize = 1;
 
-/// The cost to expand infrastructure, without modifiers
-pub(crate) const EXPAND_INFRASTRUCTURE_ADM_COST: i32 = 50;
-
 /// The cost to expand infrastructure, checked only against what one country
 /// with both modifiers paid between two saves. The minimum is a guess.
 const EXPAND_INFRASTRUCTURE_COST: StatDef = StatDef {
     label: "Expand infrastructure cost",
     better: StatBetter::Lower,
     digits: 0,
-    base: StatBase::Constant(EXPAND_INFRASTRUCTURE_ADM_COST * ONE),
+    // EXPAND_INFRASTRUCTURE_ADM_COST
+    base: StatBase::Constant(50 * ONE),
     groups: &[GroupDef {
         label: "Modifiers",
         op: StatOp::Mul,
@@ -236,11 +234,11 @@ impl DevelopmentCost {
 }
 
 impl ModifierResolver<'_, '_> {
-    /// The cost in monarch points for a country to expand infrastructure
-    pub(crate) fn expand_infrastructure_cost(&self, tag: CountryTag) -> Option<i32> {
+    /// The breakdown of the cost for a country to expand infrastructure
+    pub(crate) fn expand_infrastructure_cost(&self, tag: CountryTag) -> Option<StatBreakdown> {
         let modifiers = self.country_modifiers(tag)?;
         let stat = Stat::new(EXPAND_INFRASTRUCTURE_COST, self.catalog(), modifiers);
-        Some(stat.evaluate(Assume::Certain).total.value / ONE)
+        Some(stat.breakdown(self, &self.ws.localize_country(tag)))
     }
 
     /// The development cost of an owned province

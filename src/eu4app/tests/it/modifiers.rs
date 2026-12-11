@@ -790,7 +790,15 @@ fn expand_infrastructure_cost() {
     let lithuania = ws.query().save_country(&CountryTag::new(*b"LIT")).unwrap();
     let plan = |cost| {
         let push = ws.country_institutions(lithuania, 0.0, cost, false, &HashMap::new());
-        assert_eq!(push.expand_infrastructure_cost, 32);
+        let cost = push.expand_infrastructure_cost.unwrap();
+        assert_eq!((cost.subject.as_str(), cost.total), ("Lithuania", 32.0));
+        assert_eq!(
+            lines(&cost, 0),
+            [
+                ("Efficient Construction Plans", -0.25),
+                ("Innovativeness", -0.1)
+            ]
+        );
         let costs = push.dev_push.into_iter();
         costs
             .map(|x| (x.province_id, x.mana_cost))

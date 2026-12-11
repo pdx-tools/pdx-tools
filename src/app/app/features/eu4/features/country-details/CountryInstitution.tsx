@@ -1,17 +1,16 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useId, useMemo, useState } from "react";
 import type { CountryDetails } from "../../types/models";
 import { useEu4Worker } from "../../worker";
 import type { Eu4Worker } from "../../worker";
 import { Alert } from "@/components/Alert";
 import { formatFloat, formatInt } from "@/lib/format";
-import type { InstitutionCost } from "@/wasm/wasm_eu4";
+import type { InstitutionCost, StatBreakdown } from "@/wasm/wasm_eu4";
 import { createColumnHelper } from "@/lib/tanstack-table";
 import { Table } from "@/components/Table";
 import { DataTable } from "@/components/DataTable";
 import { useThrottle } from "@/hooks/useThrottle";
 import { Divider } from "@/components/Divider";
 import { Tooltip } from "@/components/Tooltip";
-import { InputNumber } from "@/components/InputNumber";
 import { Link } from "@/components/Link";
 import { Badge } from "@/components/Badge";
 import { calculateInstitutionSteps, consolidateSteps } from "./institutionSteps";
@@ -52,10 +51,40 @@ function DevelopmentCost({ row }: { row: InstitutionRow }) {
         [id, country, province],
       )}
       adjustment={{
+        effect: "add",
         value: adjustment,
         onChange: (value) => adjustProvinceDevelopmentCost(id, value),
       }}
     />
+  );
+}
+
+function ExpandInfrastructureCost({ tag, breakdown }: { tag: string; breakdown: StatBreakdown }) {
+  const labelId = useId();
+  const cost = useExpandInfrastructureCosts().get(tag);
+  const { setExpandInfrastructureCost } = useEu4Actions();
+
+  return (
+    <div className="flex max-w-96 items-center justify-between gap-4">
+      <span id={labelId}>Expand infrastructure mana cost:</span>
+      <span className="w-20 shrink-0">
+        <span className="block w-14 px-1.5 text-right">
+          <StatPopover
+            stat={breakdown.stat}
+            subject={breakdown.subject}
+            total={breakdown.total}
+            range={breakdown.range}
+            load={useCallback(async () => breakdown, [breakdown])}
+            labelId={labelId}
+            adjustment={{
+              effect: "replace",
+              value: cost,
+              onChange: (value) => setExpandInfrastructureCost(tag, value),
+            }}
+          />
+        </span>
+      </span>
+    </div>
   );
 }
 
@@ -183,7 +212,7 @@ export const CountryInstitution = ({ details }: { details: CountryDetails }) => 
   const expandCost = useExpandInfrastructureCosts().get(tag);
   const [edict, setEdict] = useState(true);
   const { countries, provinces } = useDevelopmentCostAdjustments();
-  const { adjustCountryDevelopmentCost, setExpandInfrastructureCost } = useEu4Actions();
+  const { adjustCountryDevelopmentCost } = useEu4Actions();
   const countryAdjustment = countries.get(tag) ?? 0;
   const meta = useEu4Meta();
   // What reorders the rows. Adjusting a province leaves its row in place.
@@ -240,7 +269,7 @@ export const CountryInstitution = ({ details }: { details: CountryDetails }) => 
         </Link>
         )
       </Divider>
-      {data.modifiers_available ? (
+      {data.expand_infrastructure_cost ? (
         <>
           <div className="space-y-1 pt-5">
             <label className="flex max-w-96 items-center justify-between gap-4">
@@ -256,19 +285,11 @@ export const CountryInstitution = ({ details }: { details: CountryDetails }) => 
                 %
               </span>
             </label>
-            <label className="flex max-w-96 items-center justify-between gap-4">
-              Expand infrastructure mana cost:
-              <span className="w-20 shrink-0">
-                <InputNumber
-                  key={tag}
-                  className="w-14 px-1.5 py-0.5 text-right placeholder:text-gray-500 dark:placeholder:text-slate-300/75"
-                  placeholder={String(data.expand_infrastructure_cost)}
-                  value={expandCost}
-                  max={999}
-                  onChange={(value) => setExpandInfrastructureCost(tag, value)}
-                />
-              </span>
-            </label>
+            <ExpandInfrastructureCost
+              key={tag}
+              tag={tag}
+              breakdown={data.expand_infrastructure_cost}
+            />
             {data.edict_available ? (
               <label className="flex max-w-96 items-center justify-between gap-4">
                 Encourage Development edict:

@@ -1390,12 +1390,13 @@ pub enum EdictChange {
 pub struct CountryInstitution {
     pub institutions_available: i32,
     pub institutions_embraced: i32,
-    /// Whether the game data has modifiers: without, there are no costs
-    pub modifiers_available: bool,
     /// Whether states can have the Encourage Development edict
     pub edict_available: bool,
-    /// The cost to expand infrastructure, unless the user has another
-    pub expand_infrastructure_cost: i32,
+    /// What makes up the cost to expand infrastructure, unless the game data
+    /// has no modifiers: without, there are no costs
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub expand_infrastructure_cost: Option<StatBreakdown>,
     pub dev_push: Vec<InstitutionCost>,
 }
 
