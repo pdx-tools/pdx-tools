@@ -50,6 +50,8 @@ const GRAY: [number, number, number] = [128, 128, 128];
 
 /** How long a name takes to come, go or change size, in milliseconds */
 const CHANGE = 180;
+/** How long a frame can spend on placing names, in milliseconds */
+const PLACE_BUDGET = 4;
 /** The names are placed again when the map zooms by this factor */
 const BAND = 1 / SIZE_STEP;
 /** How far past its band a zoom goes before the next one, so that one notch back and forth does not swap names */
@@ -118,6 +120,8 @@ export class MapNameLayer {
   private band = 1;
   /** The names are to be placed again, also when the scale is the same */
   private due = true;
+  /** The names on their way to their places for a scale, over some frames */
+  private placing: { band: number; names: Generator<void, PlacedName[]> } | null = null;
   private shown = new Map<string, Shown>();
   private leaving: PlacedName[] = [];
   /** When the names were placed last */
@@ -212,24 +216,41 @@ export class MapNameLayer {
 
   /** Place the names for this scale, if a zoom, the names or the face has made that due. */
   private place(scale: number, now: number): void {
-    const { band } = this;
-    const inBand = scale >= band / BAND_SLACK && scale < band * BAND * BAND_SLACK;
-    if (inBand && !this.due) return;
-    // One change ends before the next, so a fast zoom skips the bands that it passes.
-    if (now - this.placedAt < CHANGE) {
+    // New names do not wait for the old ones.
+    if (this.due) this.placing = null;
+    if (this.placing === null) {
+      const { band } = this;
+      const inBand = scale >= band / BAND_SLACK && scale < band * BAND * BAND_SLACK;
+      if (inBand && !this.due) return;
+      // One change ends before the next, so a fast zoom skips the bands that it passes.
+      if (now - this.placedAt < CHANGE) {
+        this.dirty = true;
+        return;
+      }
+      this.due = false;
+      // The low end of the band, so that a name in it has at least the room that it was given.
+      const low = BAND ** Math.floor(Math.log(scale) / Math.log(BAND));
+      const { worldWidth, locationAt } = this.map;
+      const names = placeNames(this.names, low, worldWidth, locationAt, this.measure);
+      this.placing = { band: low, names };
+    }
+
+    const { band, names } = this.placing;
+    const end = performance.now() + PLACE_BUDGET;
+    let step = names.next();
+    while (!step.done && performance.now() < end) step = names.next();
+    if (!step.done) {
+      // The old names stay until then.
       this.dirty = true;
       return;
     }
+    this.placing = null;
     this.placedAt = now;
-    this.due = false;
-    // The low end of the band, so that a name in it has at least the room that it was given.
-    const low = BAND ** Math.floor(Math.log(scale) / Math.log(BAND));
-    this.band = low;
+    this.band = band;
 
-    const { worldWidth, locationAt } = this.map;
     const before = this.shown;
     this.shown = new Map();
-    for (const name of placeNames(this.names, low, worldWidth, locationAt, this.measure)) {
+    for (const name of step.value) {
       const { key } = name.realm;
       const last = before.get(key);
       const stays = last !== undefined && samePlace(last.name, name);
@@ -266,6 +287,7 @@ export class MapNameLayer {
       this.leaving = [];
       this.due = true;
       this.placedAt = -Infinity;
+      this.placing = null;
     }
 
     const done = Math.min(1, (now - this.placedAt) / CHANGE);
