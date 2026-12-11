@@ -3,7 +3,7 @@
 //! records. This is the only code that knows the layout of the save.
 
 use super::{
-    Certainty, Contribution, ModifierResolver, Scope, Truth, climate_name, fixed, terrain_names,
+    Certainty, Contribution, ModifierResolver, Scope, Truth, climate_name, fixed, terrain_name,
 };
 use eu4game::modifiers::{
     MODIFIER_VALUE_SCALE, ModifierRole, ModifierRow, ModifierScale, ModifierScope,
@@ -935,12 +935,7 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
         let game_province = self.ws.game.get_province(&id);
 
         if let Some(game_province) = game_province {
-            if let Some(terrain) = terrain_names(game_province.terrain)
-                .iter()
-                .find(|x| catalog.source(Kind::Terrain, x).next().is_some())
-            {
-                sink.source(Kind::Terrain, terrain, local);
-            }
+            sink.source(Kind::Terrain, terrain_name(game_province.terrain), local);
             sink.scaled_static(climate_name(game_province.climate), ONE);
         }
 
