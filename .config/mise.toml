@@ -67,8 +67,6 @@ flag "--release"
 run = "wasm-bindgen --target web ./target/wasm32-unknown-unknown/{% if usage.release %}release{% else %}wasm-dev{% endif %}/{{ usage.module }}.wasm --out-dir {{ usage.out_dir }}{% if usage.release %} && wasm-opt -O2 --reorder-functions-by-name {{ usage.out_dir }}/{{ usage.module }}_bg.wasm -o {{ usage.out_dir }}/{{ usage.module }}_bg.wasm{% endif %}"
 hide = true
 
-# The EU5 map again, drawing with WebGL2. Its files have the same names, so they
-# go in a target directory of their own.
 [tasks."build:wasm:webgl"]
 usage = 'flag "--release"'
 run = [
