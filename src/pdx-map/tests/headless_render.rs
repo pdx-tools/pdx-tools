@@ -703,33 +703,34 @@ fn dimmed_sea_stays_below_dimmed_land() {
 }
 
 #[test]
-fn labels_show_their_part_of_the_atlas() {
+fn labels_stand_in_the_world() {
     let layer = LabelLayer::default();
-    // Two pictures side by side: opaque white, and half-transparent black
-    let white = [255; 4].repeat(16 * 8);
-    let shadow = [0, 0, 0, 128].repeat(16 * 8);
-    layer.load(40, 100, 16, white);
-    layer.load(56, 100, 16, shadow);
-    let label = |x: f32, angle: f32, picture_x: f32| Label {
-        center: [x, 12.0],
+    // The left half of the picture is opaque white, and the right is half-transparent black.
+    let row = [[255; 4].repeat(8), [0, 0, 0, 128].repeat(8)].concat();
+    layer.load(40, 100, 16, row.repeat(8));
+    let label = |x: f32, angle: f32| Label {
+        center: WorldPoint::new(x, 12.0),
         // Half the size of its picture
         size: [8.0, 4.0],
         angle,
         alpha: 1.0,
-        picture: [picture_x, 100.0, 16.0, 8.0],
+        picture: [40.0, 100.0, 16.0, 8.0],
     };
-    let turned = std::f32::consts::FRAC_PI_2;
 
-    let capture = async |labels: Vec<Label>| {
+    let frame = frame_or_skip!(async {
         let arrays = location_arrays([LocationFlags::empty(); LOCATIONS]);
         let mut renderer = headless(&hemisphere(0), &hemisphere(HEMI_W), &arrays).await?;
         renderer.add_layer(layer.clone());
-        layer.show(labels);
+        layer.show(vec![
+            label(20.0, 0.0),
+            label(40.0, std::f32::consts::FRAC_PI_2),
+        ]);
+        // A view that starts inside the world, at two pixels per world pixel
         let bounds = ViewportBounds {
-            rect: full_world(),
-            zoom_level: 1.0,
+            rect: Rect::new(WorldPoint::new(10, 4), WorldSize::new(40, 16)),
+            zoom_level: 2.0,
         };
-        let surface = PhysicalSize::new(HEMI_W * 2, HEMI_H);
+        let surface = PhysicalSize::new(80, 32);
         let buffer = renderer.capture_viewport(bounds, surface).await.unwrap();
         let rgba: Vec<u8> = buffer.rows().flat_map(|r| r.iter().copied()).collect();
         buffer.finish();
@@ -737,17 +738,19 @@ fn labels_show_their_part_of_the_atlas() {
             width: surface.width,
             rgba,
         })
-    };
-    let frame = frame_or_skip!(capture(vec![
-        label(20.0, 0.0, 40.0),
-        label(40.0, turned, 40.0),
-        label(52.0, 0.0, 56.0),
-    ]));
+    });
 
-    frame.assert_px(20, 12, [255; 3], "middle of the label");
-    frame.assert_px(17, 11, [255; 3], "left end of the label");
-    frame.assert_px(20, 15, RED, "below the label");
-    frame.assert_px(40, 15, [255; 3], "bottom end of the turned label");
-    frame.assert_px(43, 12, GREEN, "right of the turned label");
-    frame.assert_px(52, 12, GREEN.map(|c| c / 2), "map through the shadow");
+    // The world's (20, 12) is at (20, 16), and the size of a label does not zoom.
+    frame.assert_px(18, 16, [255; 3], "left half");
+    frame.assert_px(22, 16, RED.map(|c| c / 2), "map through the right half");
+    frame.assert_px(26, 16, RED, "right of the label");
+    // Clockwise, so the left half of the turned label is at its top.
+    frame.assert_px(60, 14, [255; 3], "top half of the turned label");
+    frame.assert_px(
+        60,
+        18,
+        GREEN.map(|c| c / 2),
+        "bottom half of the turned label",
+    );
+    frame.assert_px(64, 16, GREEN, "right of the turned label");
 }

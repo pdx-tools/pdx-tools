@@ -432,10 +432,11 @@ impl Eu5WasmMapRenderer {
         self.map.request_frame();
     }
 
-    /// The width and height of the atlas that `load_label` writes to.
+    /// The size of the atlas that `load_label` writes to: `[width, height]`.
     #[wasm_bindgen]
-    pub fn label_atlas_size() -> u32 {
-        LabelLayer::ATLAS_SIZE
+    pub fn label_atlas_size() -> Vec<u32> {
+        let size = LabelLayer::ATLAS_SIZE;
+        vec![size.width, size.height]
     }
 
     /// Put the picture of a label in the atlas, with its top left corner at
@@ -446,9 +447,9 @@ impl Eu5WasmMapRenderer {
     }
 
     /// Show these labels over the map from the next frame, in place of the
-    /// ones before. Each is ten numbers: the middle, width and height on the
-    /// canvas in physical pixels, the clockwise turn in radians, the opacity,
-    /// and the `x`, `y`, width and height of its picture in the atlas.
+    /// ones before. Each is ten numbers: the middle in world units, the width
+    /// and height in physical pixels, the clockwise turn in radians, the
+    /// opacity, and the `x`, `y`, width and height of its picture in the atlas.
     #[wasm_bindgen]
     pub fn show_labels(&mut self, labels: &[f32]) {
         let (labels, rest) = labels.as_chunks();
@@ -456,7 +457,7 @@ impl Eu5WasmMapRenderer {
         let labels =
             labels.iter().map(
                 |&[x, y, width, height, angle, alpha, left, top, w, h]| Label {
-                    center: [x, y],
+                    center: WorldPoint::new(x, y),
                     size: [width, height],
                     angle,
                     alpha,

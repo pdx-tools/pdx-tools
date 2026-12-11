@@ -6,6 +6,8 @@ const CELL = 10;
 
 /** A canvas that gives the text drawn on it since it was cleared as its picture */
 class FakeCanvas {
+  /** What a pixel of the blank canvas reads as */
+  noise = 0;
   width = 1;
   height = 1;
   private text = "";
@@ -24,8 +26,12 @@ class FakeCanvas {
     width,
     height,
     text: this.text,
+    data: [this.noise],
   });
 }
+
+/** An atlas with room for one short name */
+const ROOM_FOR_ONE = { width: 110, height: 110 };
 
 type Drawn = { text: string; x: number; y: number; width: number; alpha: number };
 
@@ -33,9 +39,12 @@ type Drawn = { text: string; x: number; y: number; width: number; alpha: number 
 function fakeMap() {
   const atlas = new Map<string, string>();
   const drawn: Drawn[] = [];
+  let count = 0;
   return {
     drawn,
+    loads: () => count,
     loadLabel: (x: number, y: number, picture: ImageData) => {
+      count++;
       atlas.set(`${x},${y}`, (picture as unknown as { text: string }).text);
     },
     showLabels: (labels: Float32Array) => {
@@ -56,7 +65,7 @@ function open(
   realms: Record<string, (x: number, y: number) => boolean> = {
     France: (x, y) => x > 300 && x < 600 && y > 100 && y < 200,
   },
-  atlasSize = 2048,
+  atlas = { width: 2048, height: 2048 },
 ) {
   const points = new Uint32Array(0x10000 * 2).fill(0xffffffff);
   const land: Record<string, number[]> = {};
@@ -67,20 +76,20 @@ function open(
       for (const name in realms) if (realms[name](x, y)) (land[name] ??= []).push(id);
     }
   }
-  const { drawn, ...map } = fakeMap();
+  const { drawn, loads, ...map } = fakeMap();
   const frame = { width: 800, height: 400, scaleFactor: 1 };
   const layer = new MapNameLayer(frame, {
     points,
     worldWidth: WORLD,
     locationAt,
-    atlasSize,
+    atlas,
     ...map,
   });
   layer.setNames({
     names: Object.keys(realms).map((text) => ({ text, locationCount: land[text].length })),
     locations: Uint16Array.from(Object.values(land).flat()),
   });
-  return { layer, drawn };
+  return { layer, drawn, loads };
 }
 
 let now = 0;
@@ -97,7 +106,7 @@ afterEach(() => {
 
 const view = (x: number, width = 800) => ({ x, y: 0, width, height: width / 2 });
 
-it("moves a name only with its land as the map pans, to past the edge of the view", () => {
+it("leaves a name in its place in the world as the map pans, to past the edge of the view", () => {
   const { layer, drawn } = open();
   layer.draw(view(0));
   now = 1000;
@@ -105,11 +114,37 @@ it("moves a name only with its land as the map pans, to past the edge of the vie
   const start = drawn[0];
   for (let x = 0; x <= 450; x += 50) {
     layer.draw(view(x));
-    expect(drawn).toEqual([{ ...start, x: expect.closeTo(start.x - x) }]);
+    expect(drawn).toEqual([{ ...start, x: expect.closeTo(start.x) }]);
   }
-  // The view wraps around the world.
-  layer.draw(view(-100));
-  expect(drawn).toEqual([{ ...start, x: expect.closeTo(start.x + 100) }]);
+});
+
+it("shows both copies of a name that the edges of a view of the whole world cut", () => {
+  const { layer, drawn } = open();
+  layer.draw(view(0, WORLD));
+  const [{ x }] = drawn;
+  layer.draw(view(x - 10, WORLD));
+  expect(drawn.map((label) => label.x)).toEqual([expect.closeTo(x), expect.closeTo(x + WORLD)]);
+});
+
+it("draws a name again in the new color of its land", () => {
+  const { layer, loads } = open();
+  layer.draw(view(0));
+  layer.draw(view(50));
+  expect(loads()).toBe(1);
+  layer.setColors(new Uint32Array(0x10000).fill(0xff0000));
+  layer.draw(view(50));
+  expect(loads()).toBe(2);
+});
+
+it("keeps the names of a full atlas from one frame to the next", () => {
+  const west = (x: number, y: number) => x > 100 && x < 400 && y > 100 && y < 200;
+  const east = (x: number, y: number) => x > 600 && x < 900 && y > 100 && y < 200;
+  const { layer, drawn, loads } = open({ Ur: west, Fu: east }, ROOM_FOR_ONE);
+  for (let x = 0; x < 50; x += 10) {
+    layer.draw(view(x, WORLD));
+    expect(drawn.map((label) => label.text)).toEqual(["UR"]);
+  }
+  expect(loads()).toBe(1);
 });
 
 it("never makes a name smaller as the map zooms in", () => {
@@ -148,6 +183,17 @@ it("fades a name in and out when the names change", () => {
   expect(drawn).toEqual([]);
 });
 
+it("draws nothing where the browser gives noise for the pixels of a canvas", () => {
+  class NoisyCanvas extends FakeCanvas {
+    override noise = 200;
+  }
+  vi.stubGlobal("OffscreenCanvas", NoisyCanvas);
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  const { layer, drawn } = open();
+  layer.draw(view(0));
+  expect(drawn).toEqual([]);
+});
+
 it("draws nothing while the names are hidden", () => {
   const { layer, drawn } = open();
   layer.draw(view(0));
@@ -156,11 +202,10 @@ it("draws nothing while the names are hidden", () => {
   expect(drawn).toEqual([]);
 });
 
-// The atlas below has room for one name.
 it("makes room in a full atlas for the names that come into view", () => {
   const west = (x: number, y: number) => x > 100 && x < 400 && y > 100 && y < 200;
   const east = (x: number, y: number) => x > 600 && x < 900 && y > 100 && y < 200;
-  const { layer, drawn } = open({ Ur: west, Fu: east }, 110);
+  const { layer, drawn } = open({ Ur: west, Fu: east }, ROOM_FOR_ONE);
   for (const [x, text] of [
     [0, "UR"],
     [500, "FU"],

@@ -19,8 +19,8 @@ pub trait RenderLayer: wgpu::WasmNotSendSync {
     /// Called when the render target is resized so layers can recreate GPU state
     fn resize(&mut self, _config: &wgpu::SurfaceConfiguration, _device: &wgpu::Device) {}
 
-    /// Called before rendering to upload any per-frame data to the GPU
-    fn update(&mut self, _queue: &wgpu::Queue) {}
+    /// Called before a frame of `viewport` renders, to upload its data to the GPU
+    fn update(&mut self, _queue: &wgpu::Queue, _viewport: &ViewportBounds) {}
 
     /// Record draw commands for this layer
     fn draw(
@@ -1130,9 +1130,9 @@ impl MapScene {
         self.resources.update_flags(device, queue, arrays);
     }
 
-    pub fn update_layers(&mut self, queue: &wgpu::Queue) {
+    pub fn update_layers(&mut self, queue: &wgpu::Queue, viewport: &ViewportBounds) {
         for entry in &mut self.layers {
-            entry.layer.update(queue);
+            entry.layer.update(queue, viewport);
         }
     }
 
@@ -1287,7 +1287,7 @@ impl SurfaceMapRenderer {
                 });
 
         let queue = &self.gpu.gpu.queue;
-        self.scene.update_layers(queue);
+        self.scene.update_layers(queue, &bounds);
         let frame = self.scene.prepare_frame(queue, bounds, size, format);
         self.scene.renderer().resolve(&mut encoder, &frame);
 
@@ -1647,7 +1647,7 @@ impl HeadlessMapRenderer {
 
         let queue = &self.gpu.gpu.queue;
         if draw_layers {
-            self.scene.update_layers(queue);
+            self.scene.update_layers(queue, &render_bounds);
         }
 
         let size = PhysicalSize::new(texture_width, texture_height);

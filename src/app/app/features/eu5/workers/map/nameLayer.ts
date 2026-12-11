@@ -63,7 +63,7 @@ const LINE = 1.6;
 /** A part of the atlas with the picture of a name, and the size of its letters there */
 type Picture = { x: number; y: number; width: number; height: number; size: number };
 
-/** A name in the view: its middle and the size of its letters, in device pixels */
+/** A name in the view: its middle in the world, and the size of its letters in device pixels */
 type Seen = { name: PlacedName; x: number; y: number; size: number; alpha: number };
 
 /** The map under the names */
@@ -72,8 +72,8 @@ type MapUnder = {
   points: Uint32Array;
   worldWidth: number;
   locationAt: (x: number, y: number) => number;
-  /** The width and height of the map's atlas of labels */
-  atlasSize: number;
+  /** The size of the map's atlas of labels */
+  atlas: { width: number; height: number };
   /** Put a picture in the atlas */
   loadLabel: (x: number, y: number, picture: ImageData) => void;
   /** Show these labels, as `show_labels` of the map takes them */
@@ -124,6 +124,7 @@ export class MapNameLayer {
   private placedAt = -Infinity;
   private colors: Uint32Array | null = null;
   private visible = true;
+  private readonly readable: boolean;
   /** The names, their colors or the frame changed since the last draw, or a name is in a change */
   private dirty = true;
   private lastView: Rect | null = null;
@@ -133,9 +134,13 @@ export class MapNameLayer {
     private frame: Frame,
     private readonly map: MapUnder,
   ) {
-    const ctx = new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true });
+    const ctx = new OffscreenCanvas(16, 16).getContext("2d", { willReadFrequently: true });
     if (!ctx) throw new Error("No 2D context for the map names");
     this.ctx = ctx;
+    // Firefox can give noise for the pixels of a canvas, to resist
+    // fingerprinting. It shows on a blank one. Noise of one step does not.
+    this.readable = !ctx.getImageData(0, 0, 16, 16).data.some((channel) => channel > 1);
+    if (!this.readable) console.warn("The browser hides canvas pixels, so the map has no names");
     void this.loadFont();
   }
 
@@ -253,7 +258,7 @@ export class MapNameLayer {
     const { width, height, scaleFactor } = this.frame;
     const scale = { x: width / view.width, y: height / view.height };
     const now = performance.now();
-    if (this.visible) {
+    if (this.visible && this.readable) {
       this.shapeNames();
       this.place(scale.x / scaleFactor, now);
     } else {
@@ -274,27 +279,33 @@ export class MapNameLayer {
       const size = Math.min(worldSize * scale.x, largest(name) * scaleFactor);
       const reach = (this.measure(name.realm.text, name.capitals) * size) / 2 + size;
       const span = worldWidth * scale.x;
-      // The copy of the world that the view shows
-      const x = modulo((name.x - view.x) * scale.x + reach, span) - reach;
       const y = (name.y - view.y) * scale.y;
-      if (x - reach > width || y + reach < 0 || y - reach > height) return;
-      seen.push({ name, x, y, size, alpha });
+      if (y + reach < 0 || y - reach > height) return;
+      // Each copy of the world that the view shows
+      const first = modulo((name.x - view.x) * scale.x + reach, span) - reach;
+      for (let x = first; x - reach <= width; x += span) {
+        seen.push({ name, x: view.x + x / scale.x, y: name.y, size, alpha });
+      }
     };
-    for (const name of this.leaving) see(name, 1 - done);
     for (const { name, before } of this.shown.values()) {
       if (before === null) see(name, done);
       else see(name, 1, before + (name.size - before) * done);
     }
+    // Last, so that they are the ones that do not fit in a full atlas.
+    for (const name of this.leaving) see(name, 1 - done);
     this.map.showLabels(this.labels(seen));
   }
 
   /** The labels of these names, as the map takes them */
   private labels(seen: Seen[]): Float32Array {
-    const inAtlas = () => seen.every(({ name }) => this.picture(name) !== null);
-    if (!inAtlas()) {
-      // The atlas is full of names that are out of view. A name that does not fit after this does not show.
+    const fit = () =>
+      new Set(seen.filter(({ name }) => this.picture(name)).map(({ name }) => name));
+    const fitting = fit();
+    // A full atlas makes room by dropping the names that are out of view. If
+    // it has none, the names that do not fit do not show.
+    if (seen.some(({ name }) => !fitting.has(name)) && this.pictures.size > fitting.size) {
       this.clearAtlas();
-      inAtlas();
+      fit();
     }
     return Float32Array.from(
       seen.flatMap(({ name, x, y, size, alpha }) => {
@@ -312,7 +323,7 @@ export class MapNameLayer {
     const known = this.pictures.get(name);
     if (known !== undefined) return known;
 
-    const { atlasSize } = this.map;
+    const { atlas } = this.map;
     // The map draws a picture between its pixels, which at one for one blurs the letters.
     const detail = Math.max(2, this.frame.scaleFactor);
     // The size at the high end of the band, so that a zoom inside it does not stretch the letters.
@@ -323,12 +334,12 @@ export class MapNameLayer {
     const width = Math.ceil(this.measure(name.realm.text, name.capitals) * size + halo) + 2;
     const height = Math.ceil(size * LINE + halo) + 2;
     const { pen } = this;
-    if (pen.x + width > atlasSize) {
+    if (pen.x + width > atlas.width) {
       pen.x = 0;
       pen.y += pen.row;
       pen.row = 0;
     }
-    if (width > atlasSize || pen.y + height > atlasSize) return null;
+    if (width > atlas.width || pen.y + height > atlas.height) return null;
 
     const land = this.colors ? meanColor(this.colors, name.realm.land) : GRAY;
     // The size at the low end, so that the ink is the same wherever in the band the name shows.

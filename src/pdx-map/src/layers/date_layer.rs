@@ -301,7 +301,7 @@ impl RenderLayer for DateLayer {
         self.rebuild_resources(device, config.width, config.height);
     }
 
-    fn update(&mut self, queue: &wgpu::Queue) {
+    fn update(&mut self, queue: &wgpu::Queue, _viewport: &ViewportBounds) {
         self.upload(queue);
     }
 

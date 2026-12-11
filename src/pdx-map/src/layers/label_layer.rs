@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use bytemuck::{Pod, Zeroable};
 use wgpu::util::DeviceExt;
 
-use crate::{PhysicalSize, RenderLayer, ViewportBounds};
+use crate::{PhysicalSize, RenderLayer, ViewportBounds, WorldPoint};
 
 /// Labels over the map, as its names. They are drawn in the pass that draws
 /// the map, so that the two can not show a frame apart.
@@ -18,8 +18,9 @@ pub struct LabelLayer(Arc<Mutex<State>>);
 /// A part of the atlas, shown on the render target
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Label {
-    /// The middle of the label on the target, in pixels
-    pub center: [f32; 2],
+    /// The middle of the label, in the world. A point past the edge of the
+    /// world is on the next copy of it.
+    pub center: WorldPoint<f32>,
     /// Its width and height on the target, in pixels
     pub size: [f32; 2],
     /// Its clockwise turn, in radians
@@ -56,8 +57,8 @@ struct Gpu {
 }
 
 impl LabelLayer {
-    /// The width and height of the atlas that holds the pictures of labels
-    pub const ATLAS_SIZE: u32 = 2048;
+    /// The size of the atlas that holds the pictures of labels
+    pub const ATLAS_SIZE: PhysicalSize<u32> = PhysicalSize::new(4096, 2048);
 
     /// Put a picture in the atlas, with its top left corner at `x`, `y`. Its
     /// colors are not premultiplied, as a canvas gives them.
@@ -91,7 +92,7 @@ impl RenderLayer for LabelLayer {
         gpu.target = target;
     }
 
-    fn update(&mut self, queue: &wgpu::Queue) {
+    fn update(&mut self, queue: &wgpu::Queue, viewport: &ViewportBounds) {
         let state = &mut *self.state();
         let Some(gpu) = &mut state.gpu else { return };
         for picture in state.uploads.drain(..) {
@@ -100,7 +101,7 @@ impl RenderLayer for LabelLayer {
         let instances: Vec<Instance> = state
             .labels
             .iter()
-            .map(|label| Instance::new(label, gpu.target))
+            .map(|label| Instance::new(label, viewport, gpu.target))
             .collect();
         gpu.set_instances(queue, &instances);
     }
@@ -136,23 +137,25 @@ struct Instance {
 }
 
 impl Instance {
-    fn new(label: &Label, target: PhysicalSize<u32>) -> Self {
+    fn new(label: &Label, viewport: &ViewportBounds, target: PhysicalSize<u32>) -> Self {
+        let view = viewport.rect;
+        let center = [
+            (label.center.x - view.origin.x as f32) / view.size.width as f32,
+            (label.center.y - view.origin.y as f32) / view.size.height as f32,
+        ];
         // Two units of clip space across the target, with y up
         let clip = [2.0 / target.width as f32, -2.0 / target.height as f32];
         let [width, height] = label.size.map(|length| length / 2.0);
         let (sin, cos) = label.angle.sin_cos();
-        let [x, y, w, h] = label
-            .picture
-            .map(|length| length / LabelLayer::ATLAS_SIZE as f32);
+        let atlas = LabelLayer::ATLAS_SIZE;
+        let atlas = [atlas.width as f32, atlas.height as f32];
+        let [x, y, w, h] = label.picture;
         Self {
-            center: [
-                label.center[0] * clip[0] - 1.0,
-                label.center[1] * clip[1] + 1.0,
-            ],
+            center: [center[0] * 2.0 - 1.0, 1.0 - center[1] * 2.0],
             across: [cos * width * clip[0], sin * width * clip[1]],
             down: [-sin * height * clip[0], cos * height * clip[1]],
-            uv_origin: [x, y],
-            uv_size: [w, h],
+            uv_origin: [x / atlas[0], y / atlas[1]],
+            uv_size: [w / atlas[0], h / atlas[1]],
             alpha: label.alpha,
         }
     }
@@ -202,8 +205,8 @@ impl Gpu {
         let atlas = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("Label Atlas"),
             size: wgpu::Extent3d {
-                width: LabelLayer::ATLAS_SIZE,
-                height: LabelLayer::ATLAS_SIZE,
+                width: LabelLayer::ATLAS_SIZE.width,
+                height: LabelLayer::ATLAS_SIZE.height,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
