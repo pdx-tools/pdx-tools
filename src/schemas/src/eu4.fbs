@@ -408,7 +408,6 @@ enum ConditionOp : ubyte {
   ControlledBy,
   OwnedBy,
   NationalFocus,
-  HasTerrain,
   HasClimate,
   AcceptedCulture,
   SecondaryReligionGroup,

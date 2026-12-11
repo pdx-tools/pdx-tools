@@ -81,7 +81,6 @@ const ATOMS: &[(&[u8], Atom)] = &[
     (b"controlled_by", Atom::Str(Op::ControlledBy)),
     (b"owned_by", Atom::Str(Op::OwnedBy)),
     (b"national_focus", Atom::Str(Op::NationalFocus)),
-    (b"has_terrain", Atom::Str(Op::HasTerrain)),
     (b"has_climate", Atom::Str(Op::HasClimate)),
     (b"accepted_culture", Atom::Str(Op::AcceptedCulture)),
     (

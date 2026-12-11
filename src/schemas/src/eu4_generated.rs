@@ -1365,10 +1365,10 @@ impl flatbuffers::SimpleToVerifyInSlice for ConditionScope {}
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
 pub const ENUM_MIN_CONDITION_OP: u8 = 0;
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
-pub const ENUM_MAX_CONDITION_OP: u8 = 114;
+pub const ENUM_MAX_CONDITION_OP: u8 = 113;
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
 #[allow(non_camel_case_types)]
-pub const ENUM_VALUES_CONDITION_OP: [ConditionOp; 115] = [
+pub const ENUM_VALUES_CONDITION_OP: [ConditionOp; 114] = [
   ConditionOp::True,
   ConditionOp::False,
   ConditionOp::And,
@@ -1423,7 +1423,6 @@ pub const ENUM_VALUES_CONDITION_OP: [ConditionOp; 115] = [
   ConditionOp::ControlledBy,
   ConditionOp::OwnedBy,
   ConditionOp::NationalFocus,
-  ConditionOp::HasTerrain,
   ConditionOp::HasClimate,
   ConditionOp::AcceptedCulture,
   ConditionOp::SecondaryReligionGroup,
@@ -1558,73 +1557,72 @@ impl ConditionOp {
   pub const ControlledBy: Self = Self(51);
   pub const OwnedBy: Self = Self(52);
   pub const NationalFocus: Self = Self(53);
-  pub const HasTerrain: Self = Self(54);
-  pub const HasClimate: Self = Self(55);
-  pub const AcceptedCulture: Self = Self(56);
-  pub const SecondaryReligionGroup: Self = Self(57);
-  pub const IsSubjectOfType: Self = Self(58);
-  pub const ProvinceId: Self = Self(59);
-  pub const Owns: Self = Self(60);
-  pub const OwnsCoreProvince: Self = Self(61);
-  pub const Controls: Self = Self(62);
-  pub const HasDiscovered: Self = Self(63);
-  pub const Capital: Self = Self(64);
-  pub const Ai: Self = Self(65);
-  pub const IsAtWar: Self = Self(66);
-  pub const IsCapital: Self = Self(67);
-  pub const IsEmperor: Self = Self(68);
-  pub const IsEmperorOfChina: Self = Self(69);
-  pub const IsElector: Self = Self(70);
-  pub const IsPartOfHre: Self = Self(71);
-  pub const IsSubject: Self = Self(72);
-  pub const IsRevolutionary: Self = Self(73);
-  pub const IsReligionReformed: Self = Self(74);
-  pub const IsExcommunicated: Self = Self(75);
-  pub const IsGreatPower: Self = Self(76);
-  pub const IsMonarchLeader: Self = Self(77);
-  pub const HasOwnerReligion: Self = Self(78);
-  pub const HasOwnerCulture: Self = Self(79);
-  pub const HasOwnerAcceptedCulture: Self = Self(80);
-  pub const HasPort: Self = Self(81);
-  pub const IsCity: Self = Self(82);
-  pub const IsState: Self = Self(83);
-  pub const IsIsland: Self = Self(84);
-  pub const HreReligionLocked: Self = Self(85);
-  pub const NormalOrHistoricalNations: Self = Self(86);
-  pub const IsFederationNation: Self = Self(87);
-  pub const RevolutionTargetExists: Self = Self(88);
-  pub const Stability: Self = Self(89);
-  pub const Prestige: Self = Self(90);
-  pub const Legitimacy: Self = Self(91);
-  pub const ArmyTradition: Self = Self(92);
-  pub const NavyTradition: Self = Self(93);
-  pub const ArmyProfessionalism: Self = Self(94);
-  pub const Mercantilism: Self = Self(95);
-  pub const Piety: Self = Self(96);
-  pub const PatriarchAuthority: Self = Self(97);
-  pub const Absolutism: Self = Self(98);
-  pub const Development: Self = Self(99);
-  pub const TotalDevelopment: Self = Self(100);
-  pub const NumOfCities: Self = Self(101);
-  pub const NumOfPorts: Self = Self(102);
-  pub const Devastation: Self = Self(103);
-  pub const IsYear: Self = Self(104);
-  pub const Meritocracy: Self = Self(105);
-  pub const PowerProjection: Self = Self(106);
-  pub const AdmTech: Self = Self(107);
-  pub const DipTech: Self = Self(108);
-  pub const MilTech: Self = Self(109);
+  pub const HasClimate: Self = Self(54);
+  pub const AcceptedCulture: Self = Self(55);
+  pub const SecondaryReligionGroup: Self = Self(56);
+  pub const IsSubjectOfType: Self = Self(57);
+  pub const ProvinceId: Self = Self(58);
+  pub const Owns: Self = Self(59);
+  pub const OwnsCoreProvince: Self = Self(60);
+  pub const Controls: Self = Self(61);
+  pub const HasDiscovered: Self = Self(62);
+  pub const Capital: Self = Self(63);
+  pub const Ai: Self = Self(64);
+  pub const IsAtWar: Self = Self(65);
+  pub const IsCapital: Self = Self(66);
+  pub const IsEmperor: Self = Self(67);
+  pub const IsEmperorOfChina: Self = Self(68);
+  pub const IsElector: Self = Self(69);
+  pub const IsPartOfHre: Self = Self(70);
+  pub const IsSubject: Self = Self(71);
+  pub const IsRevolutionary: Self = Self(72);
+  pub const IsReligionReformed: Self = Self(73);
+  pub const IsExcommunicated: Self = Self(74);
+  pub const IsGreatPower: Self = Self(75);
+  pub const IsMonarchLeader: Self = Self(76);
+  pub const HasOwnerReligion: Self = Self(77);
+  pub const HasOwnerCulture: Self = Self(78);
+  pub const HasOwnerAcceptedCulture: Self = Self(79);
+  pub const HasPort: Self = Self(80);
+  pub const IsCity: Self = Self(81);
+  pub const IsState: Self = Self(82);
+  pub const IsIsland: Self = Self(83);
+  pub const HreReligionLocked: Self = Self(84);
+  pub const NormalOrHistoricalNations: Self = Self(85);
+  pub const IsFederationNation: Self = Self(86);
+  pub const RevolutionTargetExists: Self = Self(87);
+  pub const Stability: Self = Self(88);
+  pub const Prestige: Self = Self(89);
+  pub const Legitimacy: Self = Self(90);
+  pub const ArmyTradition: Self = Self(91);
+  pub const NavyTradition: Self = Self(92);
+  pub const ArmyProfessionalism: Self = Self(93);
+  pub const Mercantilism: Self = Self(94);
+  pub const Piety: Self = Self(95);
+  pub const PatriarchAuthority: Self = Self(96);
+  pub const Absolutism: Self = Self(97);
+  pub const Development: Self = Self(98);
+  pub const TotalDevelopment: Self = Self(99);
+  pub const NumOfCities: Self = Self(100);
+  pub const NumOfPorts: Self = Self(101);
+  pub const Devastation: Self = Self(102);
+  pub const IsYear: Self = Self(103);
+  pub const Meritocracy: Self = Self(104);
+  pub const PowerProjection: Self = Self(105);
+  pub const AdmTech: Self = Self(106);
+  pub const DipTech: Self = Self(107);
+  pub const MilTech: Self = Self(108);
   /// The skills of the ruler
-  pub const Adm: Self = Self(110);
-  pub const Dip: Self = Self(111);
-  pub const Mil: Self = Self(112);
+  pub const Adm: Self = Self(109);
+  pub const Dip: Self = Self(110);
+  pub const Mil: Self = Self(111);
   /// Preceded by the estate as a StringArg
-  pub const EstateLoyalty: Self = Self(113);
+  pub const EstateLoyalty: Self = Self(112);
   /// Preceded by the estate as a StringArg
-  pub const EstateInfluence: Self = Self(114);
+  pub const EstateInfluence: Self = Self(113);
 
   pub const ENUM_MIN: u8 = 0;
-  pub const ENUM_MAX: u8 = 114;
+  pub const ENUM_MAX: u8 = 113;
   pub const ENUM_VALUES: &'static [Self] = &[
     Self::True,
     Self::False,
@@ -1680,7 +1678,6 @@ impl ConditionOp {
     Self::ControlledBy,
     Self::OwnedBy,
     Self::NationalFocus,
-    Self::HasTerrain,
     Self::HasClimate,
     Self::AcceptedCulture,
     Self::SecondaryReligionGroup,
@@ -1799,7 +1796,6 @@ impl ConditionOp {
       Self::ControlledBy => Some("ControlledBy"),
       Self::OwnedBy => Some("OwnedBy"),
       Self::NationalFocus => Some("NationalFocus"),
-      Self::HasTerrain => Some("HasTerrain"),
       Self::HasClimate => Some("HasClimate"),
       Self::AcceptedCulture => Some("AcceptedCulture"),
       Self::SecondaryReligionGroup => Some("SecondaryReligionGroup"),
