@@ -169,6 +169,14 @@ impl Eu5WasmMapRenderer {
             .collect()
     }
 
+    /// The color id of the location at a point in world units.
+    #[wasm_bindgen]
+    pub fn location_at(&self, x: f32, y: f32) -> u16 {
+        self.spatial_index
+            .location_at(WorldPoint::new(x, y))
+            .value()
+    }
+
     /// The size of the whole world in world units: `[width, height]`.
     #[wasm_bindgen]
     pub fn world_size(&self) -> Vec<u32> {

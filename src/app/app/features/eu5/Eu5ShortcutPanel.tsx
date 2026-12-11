@@ -4,7 +4,6 @@ import { cx } from "class-variance-authority";
 import { Popover } from "@/components/Popover";
 import { focusRing } from "@/components/game/focusRing";
 import { sectionLabel } from "@/components/game/SectionTitle";
-import { mapCoverRef } from "./MapNames";
 import { Kbd } from "@/components/game/Kbd";
 
 interface Shortcut {
@@ -109,7 +108,6 @@ export function Eu5ShortcutPanel() {
         </button>
       </Popover.Trigger>
       <Popover.Content
-        ref={mapCoverRef}
         side="bottom"
         align="center"
         sideOffset={16}

@@ -1,7 +1,6 @@
 import type { CarriedSelection, Eu5Carry } from "./campaignCarry";
 import type { OverlayReply } from "./workers/game/game-module";
 import type { LocationClickChangeEvent } from "./workers/map/map-module";
-import type { Rect } from "./workers/map/atlas";
 import type {
   BoxSelectOverlayRect,
   CursorHint,
@@ -220,8 +219,6 @@ export interface AppTriggers {
   generateScreenshot(fullResolution: boolean): Promise<Blob>;
   toggleOwnerBorders(): Promise<void>;
   setMapNamesVisible(visible: boolean): void;
-  /** The parts of the map that panels cover, in CSS pixels. No name goes under them. */
-  coverMapNames(covers: Rect[]): void;
   jumpToLocation(
     locationIdx: number,
     insets: { left: number; right: number; top: number; bottom: number },
@@ -374,7 +371,6 @@ export class Eu5UIEngine implements AppEngine {
       this.gameInstance.showMapNames(visible);
       this.updateState(() => ({ mapNamesVisible: visible }));
     },
-    coverMapNames: (covers) => this.gameInstance.coverMapNames(covers),
     jumpToLocation: (locationIdx, insets) => this.gameInstance.jumpToLocation(locationIdx, insets),
     fitWorldRect: (rect) => this.gameInstance.fitWorldRect(rect),
   };

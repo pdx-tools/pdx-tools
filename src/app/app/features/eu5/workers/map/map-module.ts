@@ -34,7 +34,6 @@ import type {
 } from "@pdx.tools/timelapse";
 import type { Eu5DateComponents } from "@/wasm/wasm_eu5";
 import { MapNameLayer } from "./nameLayer";
-import type { Rect } from "./atlas";
 
 // Reverse lookup: numeric WebKeyCode value → string key code name
 const webKeyCodeToString = Object.fromEntries(
@@ -310,6 +309,7 @@ export const createMapEngine = async (
   const names = new MapNameLayer(namesConfig.canvas, display, {
     points: new Uint32Array(app.location_points()),
     worldWidth,
+    locationAt: (x, y) => app.location_at(x, y),
   });
   names.setVisible(namesConfig.visible);
 
@@ -647,6 +647,8 @@ export const createMapEngine = async (
     if (newLocations) {
       hasLocationInformation = true;
       app.sync_location_array(newLocations);
+      // The primary colors come first in both buffers.
+      names.setColors(newLocations);
       newLocations = null;
       // The location array has colors too, so the overlay goes over it again.
       overlayDirty = overlay !== null;
@@ -658,6 +660,7 @@ export const createMapEngine = async (
     if (newMapData) {
       if (newMapData.colors) {
         app.sync_color_array(newMapData.colors);
+        names.setColors(newMapData.colors);
       }
       if (newMapData.flags) {
         app.sync_flag_array(newMapData.flags);
@@ -936,10 +939,6 @@ export const createMapEngine = async (
             names.setVisible(command.visible);
             break;
           }
-          case "coverNames": {
-            names.setCovers(command.covers);
-            break;
-          }
         }
       }
     },
@@ -985,9 +984,7 @@ export const createMapEngine = async (
 
 export type MapCommand =
   | { kind: "setOwnerBorders"; enabled: boolean }
-  | { kind: "showNames"; visible: boolean }
-  /** The parts of the map that panels cover, in CSS pixels. No name goes under them. */
-  | { kind: "coverNames"; covers: Rect[] };
+  | { kind: "showNames"; visible: boolean };
 
 /** A snapshot for the overlay, in the format of the live buffers. */
 export type OverlayFrame = {

@@ -21,7 +21,6 @@ import type * as Eu5MapWorkerModuleDefinition from "./workers/map/map-module";
 import type { SharedCanvasInputConfig } from "@/lib/canvas_courier";
 import type { BoxSelectOverlayRect } from "./types/box-select";
 import type { CursorHint, LocationClickChangeEvent } from "./workers/map/map-module";
-import type { Rect } from "./workers/map/atlas";
 import type {
   DatePlateColors,
   DatePlateFonts,
@@ -409,9 +408,6 @@ function saveWorker(saveEngine: SaveEngine, mapEngine: MapEngine, gameWorker: Eu
     },
     showMapNames: (visible: boolean) => {
       void mapEngine.execCommands([{ kind: "showNames", visible }]);
-    },
-    coverMapNames: (covers: Rect[]) => {
-      void mapEngine.execCommands([{ kind: "coverNames", covers }]);
     },
 
     startHoverTracking: () => mapEngine.startHoverTracking(),

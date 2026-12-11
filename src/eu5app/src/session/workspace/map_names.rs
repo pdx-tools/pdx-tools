@@ -1,14 +1,12 @@
 use super::*;
-use crate::map_names::{MapNameSource, MapNameText, MapNamesSource, NamePlacement};
+use crate::map_names::{MapNameSource, MapNameText, MapNamesSource};
 use crate::presentation::OwnedCountryName;
 use crate::selection::SelectionPreset;
 use pdx_map::TopologyIndex;
 use std::cmp::Reverse;
 
-/// Great powers up to this rank always try to show their names.
-const MUST_SHOW_GREAT_POWERS: i32 = 10;
-/// A map of religions or markets always tries to show this many of the largest.
-const MUST_SHOW_CATEGORIES: usize = 8;
+/// Great powers up to this rank are named before the other realms.
+const FIRST_GREAT_POWERS: i32 = 10;
 
 impl<'bump> Eu5Workspace<'bump> {
     /// The names to set on the map, the most important first. A map of
@@ -71,16 +69,8 @@ impl<'bump> Eu5Workspace<'bump> {
         groups.sort_by_key(|(_, locations)| (Reverse(locations.len()), locations[0]));
         groups
             .into_iter()
-            .enumerate()
-            .map(|(at, (key, locations))| MapNameSource {
+            .map(|(key, locations)| MapNameSource {
                 text: text(key),
-                placement: if !selection.is_empty() {
-                    NamePlacement::LeaderLine
-                } else if at < MUST_SHOW_CATEGORIES {
-                    NamePlacement::NearLand
-                } else {
-                    NamePlacement::OnLand
-                },
                 locations,
             })
             .collect()
@@ -143,7 +133,7 @@ impl<'bump> Eu5Workspace<'bump> {
             .filter_map(|(by_land, realm)| {
                 let player = is_player(&realm);
                 let rank = great_power_rank(&realm);
-                let great_power = rank.is_some_and(|rank| rank <= MUST_SHOW_GREAT_POWERS);
+                let great_power = rank.is_some_and(|rank| rank <= FIRST_GREAT_POWERS);
                 let is_home = realm.live.is_some() && realm.live == home;
                 // Each realm has a name, and it shows where its land has room for it.
                 if players_only && !player {
@@ -169,14 +159,6 @@ impl<'bump> Eu5Workspace<'bump> {
                 };
                 let name = MapNameSource {
                     text,
-                    // A selected name can stand away from crowded land, with a line to it.
-                    placement: if is_home || !selection.is_empty() {
-                        NamePlacement::LeaderLine
-                    } else if player || great_power {
-                        NamePlacement::NearLand
-                    } else {
-                        NamePlacement::OnLand
-                    },
                     locations: realm.locations,
                 };
                 Some(((tier, by_land), name))
