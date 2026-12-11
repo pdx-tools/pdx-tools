@@ -1,13 +1,12 @@
 import { timeAsync, timeSync } from "@/lib/timeit";
 import { log } from "@/lib/log";
-import init, {
-  Eu5CanvasSurface,
+import type {
+  CanvasDisplay,
   Eu5WasmMapRenderer,
-  location_borders_at_zoom,
-  setup_eu5_map_wasm,
+  LogLevel,
+  OpeningView,
 } from "../../../../wasm/wasm_eu5_map";
-import type { CanvasDisplay, LogLevel, OpeningView } from "../../../../wasm/wasm_eu5_map";
-import wasmPath from "../../../../wasm/wasm_eu5_map_bg.wasm?url";
+import { loadMapWasm } from "./map-wasm";
 import { proxy, expose } from "comlink";
 import { formatInt } from "@/lib/format";
 import type { ScreenshotOverlayData, SelectionOp, TableCell } from "@/wasm/wasm_eu5";
@@ -64,7 +63,9 @@ function wheelScrollLines(
   return -pixels / WHEEL_PIXELS_PER_LINE;
 }
 
-const initialized = timeAsync("Load EU5 Map Wasm module", () => init({ module_or_path: wasmPath }));
+const initialized = loadMapWasm();
+// A failure is thrown where the Wasm is awaited.
+initialized.catch(() => {});
 
 let appResolve: (value: Eu5WasmMapRenderer | PromiseLike<Eu5WasmMapRenderer>) => void;
 let appReject: (reason?: any) => void;
@@ -111,8 +112,7 @@ let presentationToken = 0;
  */
 type Recording = {
   /** The surface the frames are rendered to, at the band's own size. */
-  canvas: OffscreenCanvas;
-  renderer: ReturnType<Eu5WasmMapRenderer["create_screenshot_renderer"]>;
+  target: MapExport;
   encoder: TimelapseEncoder;
   /** The world rectangle every frame shows, in world units. */
   rect: { x: number; y: number; width: number; height: number };
@@ -254,11 +254,11 @@ export const createMapEngine = async (
     height: display.height,
     scaleFactor: display.scaleFactor,
   };
-  const wasm = await initialized;
+  const { module: wasm, memory } = await initialized;
   onProgress?.(5, "Preparing canvas");
 
   const canvasInit = await timeAsync("Canvas Initialization", () =>
-    Eu5CanvasSurface.init(canvas, display),
+    wasm.Eu5CanvasSurface.init(canvas, display),
   );
   onProgress?.(5, "Loading map data");
 
@@ -266,8 +266,8 @@ export const createMapEngine = async (
   onProgress?.(12, "Building map textures");
 
   try {
-    const app = timeSync("Load Map", () => Eu5WasmMapRenderer.load(canvasInit, bundle));
-    log(`EU5 map wasm memory: ${formatInt(wasm.memory.buffer.byteLength / 2 ** 20)} MiB`);
+    const app = timeSync("Load Map", () => wasm.Eu5WasmMapRenderer.load(canvasInit, bundle));
+    log(`EU5 map wasm memory: ${formatInt(memory.buffer.byteLength / 2 ** 20)} MiB`);
     onProgress?.(18, "Rendering map");
     appResolve(app);
   } catch (e) {
@@ -601,8 +601,6 @@ export const createMapEngine = async (
   };
 
   let hasLocationInformation = false;
-  // Firefox stalls and tears the map unless every frame is drawn.
-  const drawsEveryFrame = navigator.userAgent.includes("Firefox");
 
   // Location and grouping data arrive from the game worker between frames
   // and reach the GPU here, at the next use: the top of the render loop, or
@@ -683,9 +681,6 @@ export const createMapEngine = async (
 
       if (diff >= 4) {
         prevDimensions = { ...newDimensions };
-        // Firefox also needs to wait for queued work before resizing
-        // otherwise it will freeze up
-        await app.queued_work().wait();
         app.resize(newDimensions.width, newDimensions.height, newDimensions.scaleFactor);
       }
 
@@ -700,7 +695,7 @@ export const createMapEngine = async (
 
     // A frame is costly on a large canvas or without a GPU, so the map draws
     // only when a change to its view, data or canvas has made one due.
-    if (hasLocationInformation && (drawsEveryFrame || app.frame_due())) {
+    if (hasLocationInformation && app.frame_due()) {
       app.render();
     }
   };
@@ -724,8 +719,14 @@ export const createMapEngine = async (
   const closeRecording = (): Recording | null => {
     const open = recording;
     recording = null;
-    open?.renderer.free();
+    if (open !== null) closeExport(open.target);
     return open;
+  };
+
+  const openExport = async (width: number, height: number): Promise<MapExport> => {
+    const canvas = new OffscreenCanvas(width, height);
+    const surface = await wasm.Eu5ExportSurface.init(canvas);
+    return { canvas, renderer: app.create_screenshot_renderer(surface) };
   };
 
   let inputReader = new SharedCanvasInputReader(inputConfig);
@@ -742,10 +743,11 @@ export const createMapEngine = async (
       applyPendingSync();
 
       // The world renders in strips, so borders continue across the seams
-      const shot = app.create_world_screenshot();
+      const shot = app.plan_world_screenshot();
+      const target = await openExport(shot.stripWidth, shot.height);
       try {
         const scale = fullResolution ? 1 : 0.5;
-        const output = { width: shot.width() * scale, height: shot.height() * scale };
+        const output = { width: shot.width * scale, height: shot.height * scale };
 
         const compositeCanvas = new OffscreenCanvas(output.width, output.height);
         const ctx = compositeCanvas.getContext("2d");
@@ -759,15 +761,14 @@ export const createMapEngine = async (
           overlayInfo = createOverlayCanvas(overlayData, fullResolution, output.height);
         }
 
-        const canvas = shot.canvas();
-        for (let i = 0; i < shot.strip_count(); i++) {
-          const strip = shot.render_strip(i);
+        for (const strip of shot.strips) {
+          target.renderer.render_world_rect(strip.x, 0, shot.stripWidth, shot.height);
           ctx.drawImage(
-            canvas,
+            target.canvas,
             0,
             0,
             strip.width,
-            shot.height(),
+            shot.height,
             strip.x * scale,
             0,
             strip.width * scale,
@@ -783,7 +784,7 @@ export const createMapEngine = async (
         // Convert composite canvas to PNG blob and return
         return await compositeCanvas.convertToBlob({ type: "image/png" });
       } finally {
-        shot.free();
+        closeExport(target);
       }
     },
 
@@ -818,22 +819,21 @@ export const createMapEngine = async (
         output,
       });
 
-      const canvas = new OffscreenCanvas(layout.band.width, layout.band.height);
-      const renderer = app.create_screenshot_renderer(canvas);
+      const target = await openExport(layout.band.width, layout.band.height);
       // Location borders follow the film's own zoom, as they follow the
       // player's on the live map. The whole world in a 1080p frame is far
       // below the zoom at which they read, and a film of it would carry them
       // as noise on every border; a close view keeps them.
-      renderer.set_location_borders(
-        location_borders_at_zoom(layout.band.width / layout.rect.width),
+      target.renderer.set_location_borders(
+        wasm.location_borders_at_zoom(layout.band.width / layout.rect.width),
       );
       try {
         // Loaded on demand: the muxer is large, and most sessions never record.
         const { TimelapseEncoder } = await import("@pdx.tools/timelapse/encoder");
         const encoder = await TimelapseEncoder.create({ layout, output, colors, fonts, log });
-        recording = { canvas, renderer, encoder, rect: layout.rect };
+        recording = { target, encoder, rect: layout.rect };
       } catch (e) {
-        renderer.free();
+        closeExport(target);
         throw e;
       }
       return layout;
@@ -858,10 +858,11 @@ export const createMapEngine = async (
       }
       const renderStart = performance.now();
       applyPendingSync();
-      const { rect, canvas, encoder } = recording;
-      recording.renderer.render_world_rect(rect.x, rect.y, rect.width, rect.height);
+      const { rect, target, encoder } = recording;
+      app.sync_screenshot_renderer(target.renderer);
+      target.renderer.render_world_rect(rect.x, rect.y, rect.width, rect.height);
       const renderMs = performance.now() - renderStart;
-      const encodeMs = await encoder.addFrame(canvas, date, repeat);
+      const encodeMs = await encoder.addFrame(target.canvas, date, repeat);
       return { renderMs, encodeMs };
     },
 
@@ -929,6 +930,19 @@ export const createMapEngine = async (
     stopHoverTracking: stopHoverTracking,
   });
 };
+
+/** A canvas apart from the page's that draws the map for an export. */
+type MapExport = {
+  canvas: OffscreenCanvas;
+  renderer: ReturnType<Eu5WasmMapRenderer["create_screenshot_renderer"]>;
+};
+
+function closeExport({ canvas, renderer }: MapExport) {
+  renderer.free();
+  // A browser holds only a few WebGL2 contexts at once, and keeps one until it
+  // is lost or collected.
+  canvas.getContext("webgl2")?.getExtension("WEBGL_lose_context")?.loseContext();
+}
 
 export type MapCommand = { kind: "setOwnerBorders"; enabled: boolean };
 
@@ -1159,6 +1173,6 @@ export async function initialize(port: MessagePort, level: LogLevel) {
   const endpoint = mapGameEndpoint();
   expose(endpoint, port);
 
-  await initialized;
-  timeSync("Setup EU5 Map Wasm", () => setup_eu5_map_wasm(level));
+  const { module } = await initialized;
+  timeSync("Setup EU5 Map Wasm", () => module.setup_eu5_map_wasm(level));
 }

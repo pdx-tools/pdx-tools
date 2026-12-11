@@ -246,13 +246,19 @@ impl PdxMapRenderer {
         }
     }
 
-    /// Start a screenshot of the whole world
     #[wasm_bindgen]
-    pub fn create_world_screenshot(&self) -> Result<PdxWorldScreenshot, JsError> {
-        let world = self.map.hemisphere_size().world();
-        PdxWorldScreenshot::new(world, |canvas| {
-            create_screenshot_renderer(&self.map, canvas)
-        })
+    pub fn plan_world_screenshot(&self) -> Result<Ts<WorldScreenshotPlan>, JsError> {
+        Ok(WorldScreenshotPlan::new(&self.map)?.into_ts()?)
+    }
+
+    /// Draw the map on another canvas.
+    #[wasm_bindgen]
+    pub fn create_screenshot_renderer(
+        &self,
+        canvas: OffscreenCanvas,
+    ) -> Result<PdxScreenshotRenderer, JsError> {
+        create_screenshot_renderer(&self.map, canvas)
+            .map_err(|e| JsError::new(&format!("Failed to create screenshot renderer: {e}")))
     }
 }
 
@@ -264,7 +270,7 @@ impl PdxMapRenderer {
 
 #[wasm_bindgen]
 pub struct WasmQueuedWorkFuture {
-    pub(crate) future: QueuedWorkFuture,
+    future: QueuedWorkFuture,
 }
 
 #[wasm_bindgen]
@@ -272,13 +278,6 @@ impl WasmQueuedWorkFuture {
     #[wasm_bindgen]
     pub async fn wait(self) {
         self.future.wait().await;
-    }
-}
-
-impl WasmQueuedWorkFuture {
-    /// Create a new WasmQueuedWorkFuture from a QueuedWorkFuture (for library use)
-    pub fn from_queued_work_future(future: QueuedWorkFuture) -> Self {
-        Self { future }
     }
 }
 
@@ -330,6 +329,17 @@ pub struct PdxScreenshotRenderer {
     size: PhysicalSize<u32>,
 }
 
+impl PdxScreenshotRenderer {
+    pub fn new(renderer: ScreenshotRenderer, size: PhysicalSize<u32>) -> Self {
+        Self { renderer, size }
+    }
+
+    /// Upload the location data of a detached renderer.
+    pub fn update_locations(&mut self, arrays: &LocationArrays) {
+        self.renderer.update_locations(arrays);
+    }
+}
+
 #[wasm_bindgen]
 impl PdxScreenshotRenderer {
     /// Show or hide the borders between locations.
@@ -372,85 +382,46 @@ impl PdxScreenshotRenderer {
     }
 }
 
-/// Where a rendered strip goes in the world screenshot, in pixels.
+/// Where a strip goes in the world screenshot, in pixels.
 #[derive(Copy, Clone, Debug, Serialize, tsify::Tsify)]
 pub struct ScreenshotStrip {
     pub x: u32,
     pub width: u32,
 }
 
-/// A screenshot of the whole world at one pixel per world pixel, rendered
-/// strip by strip on a canvas of its own, so borders continue across the
-/// seams. After rendering a strip, draw the first `width` columns of the
-/// canvas at `x` of the screenshot.
-#[wasm_bindgen]
-pub struct PdxWorldScreenshot {
-    renderer: PdxScreenshotRenderer,
-    canvas: OffscreenCanvas,
-    plan: StripPlan,
-    world: WorldSize<u32>,
+/// How to draw a screenshot of the whole world, at one pixel per world pixel,
+/// in strips that the GPU can hold. Draw each strip on a canvas `strip_width`
+/// by `height`, so borders continue across the seams, and copy its first
+/// `width` columns to `x` of the screenshot.
+#[derive(Clone, Debug, Serialize, tsify::Tsify)]
+#[serde(rename_all = "camelCase")]
+pub struct WorldScreenshotPlan {
+    pub width: u32,
+    pub height: u32,
+    pub strip_width: u32,
+    pub strips: Vec<ScreenshotStrip>,
 }
 
-impl PdxWorldScreenshot {
-    /// Make the canvas the plan needs and a renderer for it.
-    pub fn new(
-        world: WorldSize<u32>,
-        create_renderer: impl FnOnce(OffscreenCanvas) -> Result<PdxScreenshotRenderer, RenderError>,
-    ) -> Result<Self, JsError> {
-        let plan = StripPlan::new(world.width);
-        let canvas = OffscreenCanvas::new(plan.render_width(), world.height)
-            .map_err(|_| JsError::new("Failed to create the screenshot canvas"))?;
-        let renderer = create_renderer(canvas.clone())
-            .map_err(|e| JsError::new(&format!("Failed to create screenshot renderer: {e}")))?;
-        Ok(Self {
-            renderer,
-            canvas,
-            plan,
-            world,
-        })
-    }
-}
-
-#[wasm_bindgen]
-impl PdxWorldScreenshot {
-    /// The canvas each strip renders on
-    #[wasm_bindgen]
-    pub fn canvas(&self) -> OffscreenCanvas {
-        self.canvas.clone()
-    }
-
-    /// Width of the screenshot, in pixels
-    #[wasm_bindgen]
-    pub fn width(&self) -> u32 {
-        self.world.width
-    }
-
-    /// Height of the screenshot and of the canvas, in pixels
-    #[wasm_bindgen]
-    pub fn height(&self) -> u32 {
-        self.world.height
-    }
-
-    #[wasm_bindgen]
-    pub fn strip_count(&self) -> usize {
-        self.plan.strips().len()
-    }
-
-    /// Render a strip to the canvas and say where it goes.
-    #[wasm_bindgen]
-    pub fn render_strip(&mut self, index: usize) -> Result<Ts<ScreenshotStrip>, JsError> {
-        let strip = *self
-            .plan
-            .strips()
-            .get(index)
-            .ok_or_else(|| JsError::new("screenshot strip out of range"))?;
-        self.renderer
-            .render_world_rect(strip.x, 0, self.plan.render_width(), self.world.height)?;
-        let strip = ScreenshotStrip {
+impl WorldScreenshotPlan {
+    pub fn new(map: &SurfaceMapRenderer) -> Result<Self, JsError> {
+        let world = map.hemisphere_size().world();
+        let max_texture = map.gpu().max_texture_dimension();
+        if world.height > max_texture {
+            return Err(JsError::new(
+                "The GPU is too small for a screenshot of the world",
+            ));
+        }
+        let plan = StripPlan::new(world.width, max_texture);
+        let strips = plan.strips().iter().map(|strip| ScreenshotStrip {
             x: strip.x,
             width: strip.width,
-        };
-        strip.into_ts().map_err(JsError::from)
+        });
+        Ok(Self {
+            width: world.width,
+            height: world.height,
+            strip_width: plan.render_width(),
+            strips: strips.collect(),
+        })
     }
 }
 
@@ -462,7 +433,7 @@ pub fn create_screenshot_renderer(
     let size = PhysicalSize::new(canvas.width(), canvas.height());
     let surface_target = get_surface_target(canvas);
     let renderer = map.create_screenshot_renderer(surface_target, size)?;
-    Ok(PdxScreenshotRenderer { renderer, size })
+    Ok(PdxScreenshotRenderer::new(renderer, size))
 }
 
 #[cfg(target_family = "wasm")]

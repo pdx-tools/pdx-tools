@@ -47,6 +47,7 @@ run = [
         "build:wasm:module wasm_hoi4{% if usage.release %} --release{% endif %}",
         "build:wasm:module wasm_imperator{% if usage.release %} --release{% endif %}",
         "build:wasm:module wasm_vic3{% if usage.release %} --release{% endif %}",
+        "build:wasm:webgl{% if usage.release %} --release{% endif %}",
         "build:wasm:module wasm_pdx_map src/pdx-map-playground/src/workers/wasm{% if usage.release %} --release{% endif %}",
     ] },
 ]
@@ -64,6 +65,14 @@ flag "--release"
 '''
 # Group related functions by name to improve Brotli compression.
 run = "wasm-bindgen --target web ./target/wasm32-unknown-unknown/{% if usage.release %}release{% else %}wasm-dev{% endif %}/{{ usage.module }}.wasm --out-dir {{ usage.out_dir }}{% if usage.release %} && wasm-opt -O2 --reorder-functions-by-name {{ usage.out_dir }}/{{ usage.module }}_bg.wasm -o {{ usage.out_dir }}/{{ usage.module }}_bg.wasm{% endif %}"
+hide = true
+
+[tasks."build:wasm:webgl"]
+usage = 'flag "--release"'
+run = [
+    "cargo build --profile {% if usage.release %}release{% else %}wasm-dev{% endif %} --target wasm32-unknown-unknown --target-dir target/webgl -p wasm-eu5-map --features webgl",
+    "wasm-bindgen --target web ./target/webgl/wasm32-unknown-unknown/{% if usage.release %}release{% else %}wasm-dev{% endif %}/wasm_eu5_map.wasm --out-dir src/app/app/wasm --out-name wasm_eu5_map_webgl{% if usage.release %} && wasm-opt -O2 --reorder-functions-by-name src/app/app/wasm/wasm_eu5_map_webgl_bg.wasm -o src/app/app/wasm/wasm_eu5_map_webgl_bg.wasm{% endif %}",
+]
 hide = true
 
 [tasks."build:api"]

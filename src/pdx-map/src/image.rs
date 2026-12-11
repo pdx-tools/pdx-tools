@@ -1,5 +1,5 @@
 use crate::PhysicalSize;
-use crate::renderer::MAX_SEAMLESS_WIDTH;
+use crate::renderer::GUARD_BAND;
 
 /// One vertical strip of a wide image: its left edge and its width in the
 /// image, both in pixels.
@@ -23,10 +23,11 @@ pub struct StripPlan {
 }
 
 impl StripPlan {
-    /// Plan the fewest strips for an image `width` pixels wide. An image
-    /// narrow enough is one strip.
-    pub fn new(width: u32) -> Self {
-        let count = width.div_ceil(MAX_SEAMLESS_WIDTH).max(1);
+    /// Plan the fewest strips for an image `width` pixels wide, on a GPU
+    /// with textures up to `max_texture` pixels wide. An image narrow enough
+    /// is one strip.
+    pub fn new(width: u32, max_texture: u32) -> Self {
+        let count = width.div_ceil(max_texture - 2 * GUARD_BAND).max(1);
         let render_width = width.div_ceil(count);
         let strips = (0..count)
             .map(|i| {
@@ -108,7 +109,7 @@ mod tests {
     #[test]
     fn strip_plans_use_the_fewest_strips_that_keep_the_guard_band() {
         let strips = |width| {
-            let plan = StripPlan::new(width);
+            let plan = StripPlan::new(width, 8192);
             let strips: Vec<_> = plan.strips().iter().map(|s| (s.x, s.width)).collect();
             (plan.render_width(), strips)
         };
@@ -122,14 +123,9 @@ mod tests {
             (5462, vec![(0, 5462), (5462, 5462), (10924, 5460)])
         );
 
-        assert_eq!(
-            strips(MAX_SEAMLESS_WIDTH),
-            (MAX_SEAMLESS_WIDTH, vec![(0, MAX_SEAMLESS_WIDTH)])
-        );
-        assert_eq!(
-            strips(MAX_SEAMLESS_WIDTH + 1),
-            (4089, vec![(0, 4089), (4089, 4088)])
-        );
+        // 8 pixels of guard band on each side
+        assert_eq!(strips(8176), (8176, vec![(0, 8176)]));
+        assert_eq!(strips(8177), (4089, vec![(0, 4089), (4089, 4088)]));
     }
 
     #[test]

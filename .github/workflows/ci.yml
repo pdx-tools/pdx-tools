@@ -331,7 +331,7 @@ jobs:
           mise run admin:assets:compile:all
       - name: Install a software GPU
         if: matrix.os == 'ubuntu-latest' && matrix.with_tokens
-        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
+        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers libegl1 libegl-mesa0 libgl1-mesa-dri
 
       - name: Install browser dependencies
         if: matrix.os == 'ubuntu-latest' && matrix.suite == 'app-tests'
@@ -352,7 +352,13 @@ jobs:
           if [ "$RUNNER_OS" = "Windows" ]; then app_tests=test:app:integration; fi
           case "${{ matrix.suite }}" in
             no-tokens) mise run test:wasm; mise run build:app ;;
-            rust-tests) mise run test:cargo ;;
+            rust-tests)
+              mise run test:cargo
+              # Render again on OpenGL ES, which shares WebGL2's shaders
+              if [ "$RUNNER_OS" = "Linux" ]; then
+                WGPU_BACKEND=gl mise exec -- cargo test -p pdx-map --test headless_render
+              fi
+              ;;
             app-tests) mise run "$app_tests" ::: typecheck; mise run build:app ;;
           esac
 

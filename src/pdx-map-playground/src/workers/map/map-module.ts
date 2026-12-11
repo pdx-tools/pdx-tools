@@ -159,34 +159,35 @@ export const createMapEngine = async ({
 
     generateWorldScreenshot: async (): Promise<Blob> => {
       // The world renders in strips, so borders continue across the seams
-      const shot = app.create_world_screenshot();
+      const shot = app.plan_world_screenshot();
+      const canvas = new OffscreenCanvas(shot.stripWidth, shot.height);
+      const renderer = app.create_screenshot_renderer(canvas);
       try {
-        const compositeCanvas = new OffscreenCanvas(shot.width(), shot.height());
+        const compositeCanvas = new OffscreenCanvas(shot.width, shot.height);
         const ctx = compositeCanvas.getContext("2d");
         if (!ctx) {
           throw new Error("Failed to get 2D context for composite canvas");
         }
 
-        const canvas = shot.canvas();
-        for (let i = 0; i < shot.strip_count(); i++) {
-          const strip = shot.render_strip(i);
+        for (const strip of shot.strips) {
+          renderer.render_world_rect(strip.x, 0, shot.stripWidth, shot.height);
           ctx.drawImage(
             canvas,
             0,
             0,
             strip.width,
-            shot.height(),
+            shot.height,
             strip.x,
             0,
             strip.width,
-            shot.height(),
+            shot.height,
           );
         }
 
         // Convert to PNG blob
         return await compositeCanvas.convertToBlob({ type: "image/png" });
       } finally {
-        shot.free();
+        renderer.free();
       }
     },
   });

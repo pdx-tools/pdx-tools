@@ -1,7 +1,6 @@
 use bytemuck::{Pod, Zeroable};
 use std::collections::HashMap;
 use wgpu::SurfaceTarget;
-use wgpu::util::DeviceExt;
 
 use crate::error::{RenderError, RenderErrorKind, SurfaceError};
 use crate::frame_tracker::FrameTracker;
@@ -51,14 +50,82 @@ impl LayerEntry {
     }
 }
 
-/// Maximum texture dimension supported
-pub(crate) const MAX_TEXTURE_DIMENSION: u32 = 8192;
+/// The largest texture dimension to ask of a GPU. WebGL2 can have less.
+const MAX_TEXTURE_DIMENSION: u32 = 8192;
+
+/// Width of the textures that hold data arrays: the world tiles and the
+/// locations. Shaders find texel `i` at `(i % W, i / W)`, so this must match
+/// `DATA_WIDTH` in the shaders. Storage buffers would be simpler, but
+/// WebGL2 has none.
+const DATA_TEXTURE_WIDTH: u32 = 4096;
+
+/// A texture of `format` that holds at least `texels` texels. Its height is
+/// capped by the texture size limit, so it holds at most 32M texels: world
+/// tiles of 128 MiB, where EU5 needs 11 MiB.
+fn data_texture(
+    device: &wgpu::Device,
+    label: &str,
+    format: wgpu::TextureFormat,
+    texels: usize,
+) -> wgpu::Texture {
+    let rows = (texels as u32).div_ceil(DATA_TEXTURE_WIDTH).max(1);
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d {
+            width: DATA_TEXTURE_WIDTH,
+            height: rows,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    })
+}
+
+/// Write `words` to the start of a data texture of `N` words a texel: the
+/// whole rows, then the part of the last row
+fn write_data_texture<const N: usize>(queue: &wgpu::Queue, texture: &wgpu::Texture, words: &[u32]) {
+    let row_words = DATA_TEXTURE_WIDTH as usize * N;
+    let (whole, rest) = words.split_at(words.len() / row_words * row_words);
+    let write = |data: &[u32], y: u32, height: u32| {
+        if data.is_empty() {
+            return;
+        }
+        let width = (data.len() / N) as u32 / height;
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d { x: 0, y, z: 0 },
+                aspect: wgpu::TextureAspect::All,
+            },
+            bytemuck::cast_slice(data),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(width * N as u32 * 4),
+                rows_per_image: Some(height),
+            },
+            wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+        );
+    };
+    let rows = (whole.len() / row_words) as u32;
+    write(whole, 0, rows.max(1));
+    write(rest, rows, 1);
+}
 
 /// The location index of every pixel of one world on the GPU, as
-/// [`WorldTiles`] hold it. Cloning is cheap: the clone shares the buffer.
+/// [`WorldTiles`] hold it. Cloning is cheap: the clone shares the texture.
 #[derive(Debug, Clone)]
 pub struct GpuWorldTiles {
-    buffer: wgpu::Buffer,
+    view: wgpu::TextureView,
     hemisphere: HemisphereSize<u32>,
 }
 
@@ -130,11 +197,8 @@ struct ResolveUniforms {
 /// the screen edge while panning. Covers an owner border on a 4x display.
 ///
 /// This is the upper limit. [`GuardBand`] shrinks it on an axis where the
-/// output is near [`MAX_TEXTURE_DIMENSION`], down to zero at the limit.
-const GUARD_BAND: u32 = 8;
-
-/// Widest output that keeps the full guard band on its left and right.
-pub(crate) const MAX_SEAMLESS_WIDTH: u32 = MAX_TEXTURE_DIMENSION - 2 * GUARD_BAND;
+/// output is near the largest texture of the GPU, down to zero at the limit.
+pub(crate) const GUARD_BAND: u32 = 8;
 
 /// Uniforms for the shade pass: the appearance
 #[repr(C)]
@@ -200,11 +264,15 @@ fn border_radius(logical_width: f32, zoom_level: f32, scale_factor: f32) -> u32 
 }
 
 impl ShadeUniforms {
-    fn new(config: &RenderConfig, bounds: ViewportBounds, size: PhysicalSize<u32>) -> Self {
+    fn new(
+        config: &RenderConfig,
+        bounds: ViewportBounds,
+        size: PhysicalSize<u32>,
+        band: GuardBand,
+    ) -> Self {
         // Physical pixels per world pixel on each axis
         let px_scale_x = size.width as f32 / bounds.rect.size.width.max(1) as f32;
         let px_scale_y = size.height as f32 / bounds.rect.size.height.max(1) as f32;
-        let band = GuardBand::around(size);
 
         // The zoom level is logical pixels per world pixel, so the ratio to
         // the physical scale recovers the display scale factor. Deriving it
@@ -277,30 +345,42 @@ impl GpuContext {
         tracing::instrument(name = "pdx-map.gpu.upload-tiles", skip_all, level = "debug")
     )]
     pub fn upload_world_tiles(&self, tiles: &WorldTiles) -> GpuWorldTiles {
-        let buffer = self
-            .gpu
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("World Tiles"),
-                contents: bytemuck::cast_slice(tiles.words()),
-                usage: wgpu::BufferUsages::STORAGE,
-            });
+        let words = tiles.words();
+        let texture = data_texture(
+            &self.gpu.device,
+            "World Tiles",
+            wgpu::TextureFormat::R32Uint,
+            words.len(),
+        );
+        write_data_texture::<1>(&self.gpu.queue, &texture, words);
         GpuWorldTiles {
-            buffer,
+            view: texture.create_view(&wgpu::TextureViewDescriptor::default()),
             hemisphere: tiles.hemisphere_size(),
         }
     }
 
+    /// The largest width and height a render target can have
+    pub fn max_texture_dimension(&self) -> u32 {
+        self.gpu.device.limits().max_texture_dimension_2d
+    }
+
     /// Create a new GPU instance
     pub fn create_instance() -> wgpu::Instance {
+        // Use DX12 backend on Windows as it seems less susceptible to
+        // swap-chain issues. and DX12 will become the default on windows
+        // someday: https://github.com/gfx-rs/wgpu/issues/2719
+        #[cfg(target_os = "windows")]
+        let backends = wgpu::Backends::DX12;
+        #[cfg(not(target_os = "windows"))]
+        let backends = if cfg!(all(target_family = "wasm", feature = "webgl")) {
+            wgpu::Backends::GL
+        } else {
+            wgpu::Backends::all()
+        };
         wgpu::Instance::new(wgpu::InstanceDescriptor {
-            // Use DX12 backend on Windows as it seems less susceptible to
-            // swap-chain issues. and DX12 will become the default on windows
-            // someday: https://github.com/gfx-rs/wgpu/issues/2719
-            #[cfg(target_os = "windows")]
-            backends: wgpu::Backends::DX12,
-            #[cfg(not(target_os = "windows"))]
-            backends: wgpu::Backends::all(),
+            // WGPU_BACKEND picks another, such as gl to run the tests on
+            // the OpenGL ES backend that WebGL2 shares its shaders with
+            backends: backends.with_env(),
             ..wgpu::InstanceDescriptor::new_without_display_handle()
         })
     }
@@ -335,13 +415,16 @@ impl GpuContext {
         instance: wgpu::Instance,
         adapter: wgpu::Adapter,
     ) -> Result<Self, RenderError> {
-        // A world of busy tiles can outgrow the default buffer limits
-        let adapter_limits = adapter.limits();
+        // Ask for the limits of WebGL2 but for the texture size, so that a
+        // native test fails when a change leans on more than WebGL2 offers.
+        // Browsers raise requests below the WebGPU defaults to the defaults.
+        // A GPU that cannot hold the data textures has no device.
         let limits = wgpu::Limits {
-            max_texture_dimension_2d: MAX_TEXTURE_DIMENSION,
-            max_storage_buffer_binding_size: adapter_limits.max_storage_buffer_binding_size,
-            max_buffer_size: adapter_limits.max_buffer_size,
-            ..Default::default()
+            max_texture_dimension_2d: adapter
+                .limits()
+                .max_texture_dimension_2d
+                .clamp(DATA_TEXTURE_WIDTH, MAX_TEXTURE_DIMENSION),
+            ..wgpu::Limits::downlevel_webgl2_defaults()
         };
 
         let (device, queue) = adapter
@@ -403,11 +486,6 @@ impl GpuSurfaceContext {
         tracing::instrument(name = "pdx-map.gpu.new-surface", skip_all, level = "info")
     )]
     pub async fn new(surface: impl Into<SurfaceTarget<'static>>) -> Result<Self, RenderError> {
-        let surface = surface.into();
-        Self::new_surface(surface).await
-    }
-
-    async fn new_surface(surface: SurfaceTarget<'static>) -> Result<Self, RenderError> {
         let instance = GpuContext::create_instance();
         let surface = instance.create_surface(surface)?;
         let adapter = GpuContext::request_adapter(&instance, Some(&surface)).await?;
@@ -440,18 +518,16 @@ impl<'a> GpuSurfaceContextRef<'a> {
     }
 }
 
-/// GPU resource container - owns the world tiles and the location buffers
+/// GPU resource container - owns the world tiles and the location data
 #[derive(Debug, Clone)]
 pub(crate) struct MapResources {
     world: GpuWorldTiles,
 
-    // Storage buffers
-    primary_colors: wgpu::Buffer,
-    border_colors: wgpu::Buffer,
-    secondary_colors: wgpu::Buffer,
-    states: wgpu::Buffer,
+    // One texel a location: the primary, border and secondary colors and
+    // the state flags
+    locations: wgpu::Texture,
 
-    // Incremented when a buffer is reallocated so renderers rebuild their
+    // Incremented when the texture is reallocated so renderers rebuild their
     // bind groups
     generation: u64,
 }
@@ -459,93 +535,42 @@ pub(crate) struct MapResources {
 impl MapResources {
     /// Create new map resources for a world
     pub fn new(ctx: &GpuContext, world: GpuWorldTiles) -> Self {
-        let device = &ctx.gpu.device;
-
-        let [primary_colors, border_colors, secondary_colors, states] =
-            Self::location_buffers(device, 1);
-
         Self {
             world,
-            primary_colors,
-            border_colors,
-            secondary_colors,
-            states,
+            locations: Self::location_texture(&ctx.gpu.device, 1),
             generation: 0,
         }
     }
 
-    /// Update storage buffers from location arrays
+    /// Upload the location arrays
     pub fn update(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, arrays: &LocationArrays) {
-        self.update_colors(device, queue, arrays);
-        self.update_flags(device, queue, arrays);
-    }
-
-    /// Update the primary, owner, and secondary color buffers.
-    pub fn update_colors(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        arrays: &LocationArrays,
-    ) {
-        self.ensure_capacity(device, arrays.len());
-        let buffers = arrays.buffers();
-
-        queue.write_buffer(
-            &self.primary_colors,
-            0,
-            bytemuck::cast_slice(buffers.primary_colors()),
-        );
-        queue.write_buffer(
-            &self.border_colors,
-            0,
-            bytemuck::cast_slice(buffers.border_colors()),
-        );
-        queue.write_buffer(
-            &self.secondary_colors,
-            0,
-            bytemuck::cast_slice(buffers.secondary_colors()),
-        );
-    }
-
-    /// Update the state flags buffer.
-    pub fn update_flags(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        arrays: &LocationArrays,
-    ) {
-        self.ensure_capacity(device, arrays.len());
-        let buffers = arrays.buffers();
-        queue.write_buffer(&self.states, 0, bytemuck::cast_slice(buffers.state_flags()));
-    }
-
-    fn ensure_capacity(&mut self, device: &wgpu::Device, locations: usize) {
-        if locations > (self.border_colors.size() as usize / std::mem::size_of::<u32>()) {
-            let [primary_colors, border_colors, secondary_colors, states] =
-                Self::location_buffers(device, locations as u64);
-            self.primary_colors = primary_colors;
-            self.border_colors = border_colors;
-            self.secondary_colors = secondary_colors;
-            self.states = states;
+        let locations = arrays.len();
+        let size = self.locations.size();
+        if locations > (size.width * size.height) as usize {
+            self.locations = Self::location_texture(device, locations);
             self.generation += 1;
         }
+
+        let buffers = arrays.buffers();
+        let words = bytemuck::cast_slice::<crate::GpuColor, u32>;
+        let primary = words(buffers.primary_colors());
+        let border = words(buffers.border_colors());
+        let secondary = words(buffers.secondary_colors());
+        let states = bytemuck::cast_slice::<LocationFlags, u32>(buffers.state_flags());
+        let mut texels = Vec::with_capacity(locations * 4);
+        for i in 0..locations {
+            texels.extend_from_slice(&[primary[i], border[i], secondary[i], states[i]]);
+        }
+        write_data_texture::<4>(queue, &self.locations, &texels);
     }
 
-    fn location_buffers(device: &wgpu::Device, locations: u64) -> [wgpu::Buffer; 4] {
-        [
-            "Location Primary Colors Buffer",
-            "Location Border Colors Buffer",
-            "Location Secondary Colors Buffer",
-            "Location States Buffer",
-        ]
-        .map(|label| {
-            device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(label),
-                size: locations * std::mem::size_of::<u32>() as u64,
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            })
-        })
+    fn location_texture(device: &wgpu::Device, locations: usize) -> wgpu::Texture {
+        data_texture(
+            device,
+            "Locations",
+            wgpu::TextureFormat::Rgba32Uint,
+            locations,
+        )
     }
 }
 
@@ -578,7 +603,7 @@ impl MapPipelines {
             label: Some("Map Resolve Bind Group Layout"),
             entries: &[
                 // Binding 0: World tiles
-                storage_entry(0),
+                uint_texture_entry(0),
                 // Binding 2: Resolve uniforms
                 uniform_entry(2),
             ],
@@ -591,14 +616,8 @@ impl MapPipelines {
                 uint_texture_entry(0),
                 // Binding 1: Shade uniforms
                 uniform_entry(1),
-                // Binding 2: Location primary colors buffer
-                storage_entry(2),
-                // Binding 3: Location states buffer
-                storage_entry(3),
-                // Binding 4: Location border colors buffer
-                storage_entry(4),
-                // Binding 5: Location secondary colors buffer
-                storage_entry(5),
+                // Binding 2: Location data
+                uint_texture_entry(2),
             ],
         });
 
@@ -639,19 +658,6 @@ fn uniform_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
         visibility: wgpu::ShaderStages::FRAGMENT,
         ty: wgpu::BindingType::Buffer {
             ty: wgpu::BufferBindingType::Uniform,
-            has_dynamic_offset: false,
-            min_binding_size: None,
-        },
-        count: None,
-    }
-}
-
-fn storage_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
-    wgpu::BindGroupLayoutEntry {
-        binding,
-        visibility: wgpu::ShaderStages::FRAGMENT,
-        ty: wgpu::BindingType::Buffer {
-            ty: wgpu::BufferBindingType::Storage { read_only: true },
             has_dynamic_offset: false,
             min_binding_size: None,
         },
@@ -732,8 +738,7 @@ struct ResolvedTarget {
 }
 
 impl ResolvedTarget {
-    fn new(device: &wgpu::Device, size: PhysicalSize<u32>) -> Self {
-        let band = GuardBand::around(size);
+    fn new(device: &wgpu::Device, size: PhysicalSize<u32>, band: GuardBand) -> Self {
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("Resolved Location Texture"),
             size: wgpu::Extent3d {
@@ -756,8 +761,8 @@ impl ResolvedTarget {
 
 /// The guard band on each axis that fits around an output.
 ///
-/// The resolved target grows by the band on each side, so an axis near
-/// [`MAX_TEXTURE_DIMENSION`] uses a smaller band to stay inside it. Each
+/// The resolved target grows by the band on each side, so an axis near the
+/// largest texture of the GPU uses a smaller band to stay inside it. Each
 /// axis has its own band, so a tall, narrow strip keeps the full band at
 /// its left and right.
 #[derive(Debug, Clone, Copy)]
@@ -767,9 +772,8 @@ struct GuardBand {
 }
 
 impl GuardBand {
-    fn around(size: PhysicalSize<u32>) -> Self {
-        let fit =
-            |length: u32| GUARD_BAND.min(MAX_TEXTURE_DIMENSION.saturating_sub(length.max(1)) / 2);
+    fn around(size: PhysicalSize<u32>, max_texture: u32) -> Self {
+        let fit = |length: u32| GUARD_BAND.min(max_texture.saturating_sub(length.max(1)) / 2);
         Self {
             x: fit(size.width),
             y: fit(size.height),
@@ -868,7 +872,7 @@ impl MapRenderer {
         format: wgpu::TextureFormat,
     ) -> MapFrame {
         let hemisphere = self.config.hemisphere_size();
-        let band = GuardBand::around(size);
+        let band = GuardBand::around(size, self.device.limits().max_texture_dimension_2d);
         let resolve_uniforms = ResolveUniforms {
             tile_width: hemisphere.width,
             tile_height: hemisphere.height,
@@ -889,14 +893,14 @@ impl MapRenderer {
             bytemuck::cast_slice(&[resolve_uniforms]),
         );
 
-        let shade_uniforms = ShadeUniforms::new(&self.config, bounds, size);
+        let shade_uniforms = ShadeUniforms::new(&self.config, bounds, size, band);
         queue.write_buffer(
             &self.shade_uniforms,
             0,
             bytemuck::cast_slice(&[shade_uniforms]),
         );
 
-        let resolved_view = self.ensure_resolved_target(size);
+        let resolved_view = self.ensure_resolved_target(size, band);
         let bind_groups = self.ensure_bind_groups(resources, &resolved_view);
 
         MapFrame {
@@ -907,11 +911,15 @@ impl MapRenderer {
         }
     }
 
-    fn ensure_resolved_target(&mut self, size: PhysicalSize<u32>) -> wgpu::TextureView {
+    fn ensure_resolved_target(
+        &mut self,
+        size: PhysicalSize<u32>,
+        band: GuardBand,
+    ) -> wgpu::TextureView {
         match &self.resolved {
             Some(target) if target.size == size => target.view.clone(),
             _ => {
-                let target = ResolvedTarget::new(&self.device, size);
+                let target = ResolvedTarget::new(&self.device, size, band);
                 let view = target.view.clone();
                 self.resolved = Some(target);
                 // The shade bind group holds the old view
@@ -940,7 +948,7 @@ impl MapRenderer {
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: resources.world.buffer.as_entire_binding(),
+                    resource: wgpu::BindingResource::TextureView(&resources.world.view),
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
@@ -949,6 +957,9 @@ impl MapRenderer {
             ],
         });
 
+        let locations = resources
+            .locations
+            .create_view(&wgpu::TextureViewDescriptor::default());
         let shade = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("Map Shade Bind Group"),
             layout: &self.pipelines.shade_layout,
@@ -963,19 +974,7 @@ impl MapRenderer {
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
-                    resource: resources.primary_colors.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: resources.states.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: resources.border_colors.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 5,
-                    resource: resources.secondary_colors.as_entire_binding(),
+                    resource: wgpu::BindingResource::TextureView(&locations),
                 },
             ],
         });
@@ -1118,16 +1117,6 @@ impl MapScene {
     pub fn update_locations(&mut self, queue: &wgpu::Queue, arrays: &LocationArrays) {
         let device = &self.base_renderer.device;
         self.resources.update(device, queue, arrays);
-    }
-
-    pub fn update_colors(&mut self, queue: &wgpu::Queue, arrays: &LocationArrays) {
-        let device = &self.base_renderer.device;
-        self.resources.update_colors(device, queue, arrays);
-    }
-
-    pub fn update_flags(&mut self, queue: &wgpu::Queue, arrays: &LocationArrays) {
-        let device = &self.base_renderer.device;
-        self.resources.update_flags(device, queue, arrays);
     }
 
     pub fn update_layers(&mut self, queue: &wgpu::Queue) {
@@ -1334,18 +1323,12 @@ impl SurfaceMapRenderer {
         self.scene.hemisphere_size()
     }
 
+    pub fn gpu(&self) -> &GpuContext {
+        &self.gpu
+    }
+
     pub fn update_locations(&mut self, arrays: &LocationArrays) {
         self.scene.update_locations(&self.gpu.gpu.queue, arrays);
-        self.frame.invalidate();
-    }
-
-    pub fn update_colors(&mut self, arrays: &LocationArrays) {
-        self.scene.update_colors(&self.gpu.gpu.queue, arrays);
-        self.frame.invalidate();
-    }
-
-    pub fn update_flags(&mut self, arrays: &LocationArrays) {
-        self.scene.update_flags(&self.gpu.gpu.queue, arrays);
         self.frame.invalidate();
     }
 
@@ -1393,7 +1376,11 @@ impl SurfaceMapRenderer {
     }
 
     /// Create an independent screenshot renderer that shares GPU resources but
-    /// operates with a separate surface
+    /// operates with a separate surface.
+    ///
+    /// This does not work with WebGL2, where a device draws on the canvas of
+    /// its context and on no other. See
+    /// [`SurfaceMapRenderer::create_detached_screenshot_renderer`].
     pub fn create_screenshot_renderer(
         &self,
         screenshot_target: SurfaceTarget<'static>,
@@ -1418,14 +1405,32 @@ impl SurfaceMapRenderer {
         Ok(ScreenshotRenderer { renderer })
     }
 
+    /// Create a screenshot renderer on a device of its own, with the settings
+    /// of this renderer. `world` is the world that this renderer draws.
+    ///
+    /// Its locations are blank until
+    /// [`ScreenshotRenderer::update_locations`].
+    pub fn create_detached_screenshot_renderer(
+        &self,
+        components: GpuSurfaceContext,
+        world: &WorldTiles,
+        size: PhysicalSize<u32>,
+    ) -> ScreenshotRenderer {
+        let tiles = components.upload_world_tiles(world);
+        let mut renderer = Self::new(components, tiles, size);
+        let config = renderer.scene.config_mut();
+        *config = *self.scene.config();
+        config.disable_interactions();
+        ScreenshotRenderer { renderer }
+    }
+
     fn queue(&self) -> &wgpu::Queue {
         &self.gpu.gpu.queue
     }
 }
 
 /// Draws on a surface of its own from the location data of the renderer
-/// that made it. It cannot change that data, so every change goes through
-/// the original renderer and makes a frame due there.
+/// that made it, unless it is detached.
 pub struct ScreenshotRenderer {
     renderer: SurfaceMapRenderer,
 }
@@ -1435,6 +1440,11 @@ impl ScreenshotRenderer {
     /// the settings of the one that made it.
     pub fn set_location_borders(&mut self, enabled: bool) {
         self.renderer.set_location_borders(enabled);
+    }
+
+    /// Upload the location data of a detached renderer.
+    pub fn update_locations(&mut self, arrays: &LocationArrays) {
+        self.renderer.update_locations(arrays);
     }
 
     /// Draw `bounds` to the screenshot surface
@@ -1529,7 +1539,7 @@ impl HeadlessMapRenderer {
     /// the finished image instead.
     #[cfg_attr(feature = "tracing", tracing::instrument(name = "pdx-map.headless.capture-world", skip(self), fields(rect = %rect)))]
     pub async fn capture_world(&mut self, rect: WorldRect<u32>) -> Result<Vec<u8>, RenderError> {
-        let plan = StripPlan::new(rect.size.width);
+        let plan = StripPlan::new(rect.size.width, self.gpu.max_texture_dimension());
         let height = rect.size.height;
         self.ensure_target(PhysicalSize::new(plan.render_width(), height))?;
 
@@ -1552,9 +1562,10 @@ impl HeadlessMapRenderer {
     /// Make the render target `size`, and let the layers know when it
     /// changes.
     fn ensure_target(&mut self, size: PhysicalSize<u32>) -> Result<(), RenderError> {
-        let fits = |length: u32| (1..=MAX_TEXTURE_DIMENSION).contains(&length);
+        let max = self.gpu.max_texture_dimension();
+        let fits = |length: u32| (1..=max).contains(&length);
         if !fits(size.width) || !fits(size.height) {
-            return Err(RenderError::new(RenderErrorKind::TargetSize(size)));
+            return Err(RenderError::new(RenderErrorKind::TargetSize { size, max }));
         }
 
         let unchanged =
@@ -1751,16 +1762,6 @@ impl HeadlessMapRenderer {
         self.scene.update_locations(queue, arrays);
     }
 
-    pub fn update_colors(&mut self, arrays: &LocationArrays) {
-        let queue = &self.gpu.gpu.queue;
-        self.scene.update_colors(queue, arrays);
-    }
-
-    pub fn update_flags(&mut self, arrays: &LocationArrays) {
-        let queue = &self.gpu.gpu.queue;
-        self.scene.update_flags(queue, arrays);
-    }
-
     pub fn set_interaction_mask(&mut self, mask: LocationFlags) {
         self.scene.config_mut().set_interaction_mask(mask);
     }
@@ -1850,13 +1851,15 @@ mod tests {
     #[test]
     fn shade_uniforms_derive_the_scale_factor() {
         let config = RenderConfig::new(HemisphereSize::new(32, 24));
+        let shade =
+            |bounds, size| ShadeUniforms::new(&config, bounds, size, GuardBand::around(size, 4096));
 
         // Logical 64x24 at zoom 1 on a 2x display is a 128x48 surface
         let bounds = ViewportBounds {
             rect: crate::Rect::new(WorldPoint::new(16, 0), crate::WorldSize::new(64, 24)),
             zoom_level: 1.0,
         };
-        let uniforms = ShadeUniforms::new(&config, bounds, PhysicalSize::new(128, 48));
+        let uniforms = shade(bounds, PhysicalSize::new(128, 48));
         assert_eq!(uniforms.scale_factor, 2.0);
         assert_eq!(uniforms.stripe_phase_x, 32.0);
         assert_eq!(uniforms.stripe_phase_y, 0.0);
@@ -1866,24 +1869,21 @@ mod tests {
             rect: crate::Rect::new(WorldPoint::new(0, 0), crate::WorldSize::new(128, 24)),
             zoom_level: 0.5,
         };
-        let uniforms = ShadeUniforms::new(&config, bounds, PhysicalSize::new(64, 12));
+        let uniforms = shade(bounds, PhysicalSize::new(64, 12));
         assert_eq!(uniforms.scale_factor, 1.0);
     }
 
     #[test]
     fn guard_band_fits_the_texture_limit_per_axis() {
         let band = |width, height| {
-            let band = GuardBand::around(PhysicalSize::new(width, height));
+            let band = GuardBand::around(PhysicalSize::new(width, height), 4096);
             (band.x, band.y)
         };
         assert_eq!(band(1024, 1024), (GUARD_BAND, GUARD_BAND));
-        assert_eq!(band(MAX_TEXTURE_DIMENSION - 8, 1024), (4, GUARD_BAND));
+        assert_eq!(band(4096 - 8, 1024), (4, GUARD_BAND));
 
         // A full-height strip keeps its band at the left and right
-        assert_eq!(
-            band(MAX_SEAMLESS_WIDTH, MAX_TEXTURE_DIMENSION),
-            (GUARD_BAND, 0)
-        );
+        assert_eq!(band(4096 - 2 * GUARD_BAND, 4096), (GUARD_BAND, 0));
     }
 
     #[test]
