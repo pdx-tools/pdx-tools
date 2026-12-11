@@ -5,6 +5,7 @@ pub mod cultures;
 pub mod game_version;
 pub mod localization;
 pub mod map;
+pub mod modifiers;
 pub mod personalities;
 pub mod regions;
 pub mod religion;

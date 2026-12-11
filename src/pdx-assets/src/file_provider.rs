@@ -47,6 +47,11 @@ impl FileProvider for DirectoryProvider {
         let full_path = self.base_path.join(path);
         let mut files = Vec::new();
 
+        // A directory that a game version does not have is empty, as in a zip
+        if !full_path.exists() {
+            return Ok(files);
+        }
+
         for entry in WalkDir::new(&full_path) {
             let entry = entry?;
             if entry.file_type().is_file() {

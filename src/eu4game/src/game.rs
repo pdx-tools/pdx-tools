@@ -1,4 +1,4 @@
-use crate::GameProvince;
+use crate::{GameProvince, modifiers::ModifierCatalog};
 pub use eu4game_data::LATEST_MINOR;
 use eu4save::{CountryTag, ProvinceId};
 use schemas::{
@@ -146,6 +146,8 @@ impl<'a> Game<'a> {
             terrain: x.terrain(),
             center_x: x.center_x(),
             center_y: x.center_y(),
+            climate: x.climate(),
+            has_port: x.has_port(),
         })
     }
 
@@ -163,7 +165,21 @@ impl<'a> Game<'a> {
             terrain: x.terrain(),
             center_x: x.center_x(),
             center_y: x.center_y(),
+            climate: x.climate(),
+            has_port: x.has_port(),
         })
+    }
+
+    /// The modifier catalog, or None for game data compiled without one
+    pub fn modifiers(&self) -> Option<ModifierCatalog<'a>> {
+        self.data.modifiers().map(ModifierCatalog::new)
+    }
+
+    /// The religion group of a religion, like `christian`
+    pub fn religion_group(&self, key: &str) -> Option<&'a str> {
+        let religions = self.data.religions().unwrap();
+        let idx = binary_search_by(&religions, |x| x.key_compare_with_value(key)).ok()?;
+        religions.get(idx).group()
     }
 
     pub fn religion(&self, key: &str) -> Option<GameReligion<'a>> {

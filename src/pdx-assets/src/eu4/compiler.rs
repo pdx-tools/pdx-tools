@@ -3,14 +3,13 @@ use crate::asset_compilers::{PackageOptions, load_images};
 use crate::eu4::data::map::{self, GameProvince};
 use crate::eu4::data::religion::religion_rebels;
 use crate::eu4::data::{
-    achievements, area, continents, cultures, localization, personalities, regions, religion,
-    sprites, superregion,
+    achievements, area, continents, cultures, localization, modifiers, personalities, regions,
+    religion, sprites, superregion,
 };
 use anyhow::Context;
 use eu4save::{CountryTag, ProvinceId};
 use eu5save::hash::FnvBuildHasher;
 use pdx_map::{HemisphereLength, R16, WorldRows, WorldTiles};
-use pdx_zstd::zstd_tee::ZstdTee;
 use rawbmp::{Pixels, Rgb};
 use rayon::prelude::*;
 use regex::Regex;
@@ -41,6 +40,7 @@ struct GameData<'a> {
     religions: &'a [religion::Religion],
     religious_rebels: &'a HashMap<String, religion::ReligiousRebels>,
     units: &'a [(String, UnitFile)],
+    modifiers: &'a modifiers::ModifierCatalog,
 }
 
 // New function that uses FileProvider for asset processing
@@ -74,6 +74,7 @@ where
     let culture_groups = generate_culture_groups(fs)?;
     let (religions_data, religious_rebels) = generate_religions(fs, &localization)?;
     let units = extract_units(fs)?;
+    let modifiers = modifiers::extract(fs, &localization).context("modifier catalog error")?;
 
     translate_flags(fs, imaging, out_dir, options).context("country flag error")?;
     translate_achievements_images(fs, imaging, out_dir, options)
@@ -107,6 +108,7 @@ where
             religions: &religions_data,
             religious_rebels: &religious_rebels,
             units: &units,
+            modifiers: &modifiers,
         };
 
         generate_output_files(out_dir, &game_data)?;
@@ -411,14 +413,13 @@ fn generate_provinces<P: FileProvider + ?Sized>(
         .map(ProvinceId::as_u16)
         .collect();
 
-    let impassable_provs: HashSet<_> = if fs.file_exists("map/climate.txt") {
-        map::parse_impassable_provinces(&fs.read_file("map/climate.txt")?)?
-            .into_iter()
-            .map(|id| id.as_u16())
-            .collect()
+    let climate = if fs.file_exists("map/climate.txt") {
+        map::parse_climate(&fs.read_file("map/climate.txt")?)?
     } else {
-        HashSet::new()
+        map::ClimateData::default()
     };
+    let impassable_provs: HashSet<_> = climate.impassable.iter().map(|id| id.as_u16()).collect();
+    let climates = climate.climates();
 
     let definitions = fs.read_file("map/definition.csv")?;
     let total_provs = map::parse_definition(&definitions).len();
@@ -431,6 +432,9 @@ fn generate_provinces<P: FileProvider + ?Sized>(
         &impassable_provs,
         island_size_limit,
     );
+
+    let sea_provs = ocean_provs.iter().map(ProvinceId::as_u16).collect();
+    let port_provs = map::calculate_port_provinces(&provinces, &sea_provs);
 
     let trees = fs
         .file_exists("map/trees.bmp")
@@ -459,10 +463,16 @@ fn generate_provinces<P: FileProvider + ?Sized>(
                 .with_context(|| format!("terrain is missing for province {id}"))?
         };
 
+        let id = ProvinceId::from(i32::from(id));
         terrains.push(GameProvince {
-            id: ProvinceId::from(i32::from(id)),
+            id,
             terrain,
-            province_is_on_an_island: island_provs.contains(&id),
+            province_is_on_an_island: island_provs.contains(&id.as_u16()),
+            has_port: port_provs.contains(&id.as_u16()),
+            climate: climates
+                .get(&id)
+                .copied()
+                .unwrap_or(schemas::eu4::Climate::Temperate),
         });
     }
 
@@ -1344,6 +1354,8 @@ fn generate_output_files(out_game_dir: &Path, game_data: &GameData) -> anyhow::R
                 province_is_on_an_island: province.province_is_on_an_island,
                 center_x,
                 center_y,
+                climate: province.climate,
+                has_port: Some(province.has_port),
             },
         );
         provinces.push(entry);
@@ -1500,6 +1512,8 @@ fn generate_output_files(out_game_dir: &Path, game_data: &GameData) -> anyhow::R
     let land_units = buffer.create_vector(&land_units);
     let naval_units = buffer.create_vector(&naval_units);
 
+    let modifiers = game_data.modifiers.write(&mut buffer);
+
     // GAME
     let game = schemas::eu4::Game::create(
         &mut buffer,
@@ -1520,16 +1534,20 @@ fn generate_output_files(out_game_dir: &Path, game_data: &GameData) -> anyhow::R
             land_units: Some(land_units),
             naval_units: Some(naval_units),
             terrain: Some(terrain),
+            modifiers: Some(modifiers),
         },
     );
 
     buffer.finish(game, None);
     let raw = buffer.finished_data();
 
-    let mut writer = ZstdTee::create(out_game_dir.join("data"))?;
-    writer.write_all(raw)?;
-    writer.flush()?;
-    writer.finish()?;
+    // The app downloads data.bin for each save, so compress it hard: one
+    // frame of known size also keeps the decoder's window to the data.
+    std::fs::write(out_game_dir.join("data-raw.bin"), raw)?;
+    std::fs::write(
+        out_game_dir.join("data.bin"),
+        zstd::bulk::compress(raw, 19)?,
+    )?;
 
     Ok(())
 }

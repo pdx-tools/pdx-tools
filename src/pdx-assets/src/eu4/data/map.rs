@@ -70,10 +70,31 @@ pub struct DefaultMap {
     pub lakes: Vec<ProvinceId>,
 }
 
-#[derive(Deserialize)]
-struct ClimateData {
+/// The province lists of map/climate.txt
+#[derive(Deserialize, Default, Debug)]
+pub struct ClimateData {
     #[serde(default)]
-    impassable: Vec<ProvinceId>,
+    pub impassable: Vec<ProvinceId>,
+    #[serde(default)]
+    pub tropical: Vec<ProvinceId>,
+    #[serde(default)]
+    pub arid: Vec<ProvinceId>,
+    #[serde(default)]
+    pub arctic: Vec<ProvinceId>,
+}
+
+impl ClimateData {
+    pub fn climates(&self) -> HashMap<ProvinceId, schemas::eu4::Climate> {
+        use schemas::eu4::Climate;
+        [
+            (&self.tropical, Climate::Tropical),
+            (&self.arid, Climate::Arid),
+            (&self.arctic, Climate::Arctic),
+        ]
+        .into_iter()
+        .flat_map(|(ids, climate)| ids.iter().map(move |&id| (id, climate)))
+        .collect()
+    }
 }
 
 impl Terrain {
@@ -223,9 +244,8 @@ pub fn parse_definition(data: &[u8]) -> HashMap<u16, Rgb> {
     result
 }
 
-pub fn parse_impassable_provinces(data: &[u8]) -> anyhow::Result<Vec<ProvinceId>> {
-    let climate: ClimateData = crate::eu4::deserialize(data).context("unable to parse climate")?;
-    Ok(climate.impassable)
+pub fn parse_climate(data: &[u8]) -> anyhow::Result<ClimateData> {
+    crate::eu4::deserialize(data).context("unable to parse climate")
 }
 
 /// Parse the island size limit from common/defines.lua.
@@ -591,11 +611,36 @@ fn apply_tree_overrides_to_pixels(
     Ok(())
 }
 
+/// Return the provinces that border a sea, as those that border a lake have
+/// no port. The map wraps east to west.
+pub fn calculate_port_provinces(provinces: &ProvinceRaster, sea: &HashSet<u16>) -> HashSet<u16> {
+    let ids = provinces.ids();
+    let width = provinces.width();
+    let mut ports = HashSet::new();
+    for (index, &id) in ids.iter().enumerate() {
+        let column = index % width;
+        let right = ids[index - column + (column + 1) % width];
+        let below = ids.get(index + width).copied().unwrap_or(id);
+        for neighbor in [right, below] {
+            if neighbor == id {
+                continue;
+            }
+            let (id_is_sea, neighbor_is_sea) = (sea.contains(&id), sea.contains(&neighbor));
+            if id_is_sea != neighbor_is_sea {
+                ports.insert(if id_is_sea { neighbor } else { id });
+            }
+        }
+    }
+    ports
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct GameProvince {
     pub id: ProvinceId,
     pub terrain: schemas::eu4::Terrain,
     pub province_is_on_an_island: bool,
+    pub has_port: bool,
+    pub climate: schemas::eu4::Climate,
 }
 
 #[cfg(test)]
@@ -767,9 +812,14 @@ mod tests {
     #[test]
     fn test_parse_map_province_lists() {
         let climate = b"tropical = { 1 2 } impassable = { 3 4 } equator_y_on_province_image = 656";
+        let climate = parse_climate(climate).unwrap();
         assert_eq!(
-            parse_impassable_provinces(climate).unwrap(),
+            climate.impassable,
             vec![ProvinceId::from(3), ProvinceId::from(4)]
+        );
+        assert_eq!(
+            climate.climates().get(&ProvinceId::from(2)),
+            Some(&schemas::eu4::Climate::Tropical)
         );
 
         assert_eq!(
@@ -808,6 +858,25 @@ mod tests {
         let islands =
             calculate_island_provinces(&provinces, &HashSet::from([0]), &HashSet::from([3]), 3);
         assert_eq!(islands, HashSet::new());
+    }
+
+    #[test]
+    fn test_ports() {
+        // Provinces 1, 2, 5, and 7 border the sea, 9, the first across the
+        // edge of the map. Province 3 is only diagonal to it, and 4 borders
+        // the lake, 8.
+        let provinces = ProvinceRaster::from_ids(
+            vec![
+                2, 3, 3, 3, //
+                9, 5, 3, 1, //
+                7, 3, 8, 4, //
+            ],
+            4,
+            3,
+        )
+        .unwrap();
+        let ports = calculate_port_provinces(&provinces, &HashSet::from([9]));
+        assert_eq!(ports, HashSet::from([1, 2, 5, 7]));
     }
 
     #[test]

@@ -81,11 +81,6 @@ impl ZstdTee {
         })
     }
 
-    pub fn create<P: AsRef<Path>>(p: P) -> Result<Self> {
-        let files = ZstdFiles::from_path(p)?;
-        Self::from_zstd_files(files)
-    }
-
     pub fn finish(mut self) -> Result<()> {
         if let Some(compressor) = self.compressor.take() {
             compressor.finish()?;
