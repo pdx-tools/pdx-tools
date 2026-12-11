@@ -141,8 +141,8 @@ fuzz_target!(|data: &[u8]| {
         let _ = ws.country_states(country);
         let _ = ws.country_estates(country);
         let _ = ws.country_casualties(tag);
-        let _ = ws.country_institutions(country, 0.1, 50, &HashMap::new());
-        let _ = ws.country_institutions(country, -1.0, -50, &overrides);
+        let _ = ws.country_institutions(country, 0.1, None, &HashMap::new());
+        let _ = ws.country_institutions(country, -1.0, Some(-50), &overrides);
         let _ = ws.map_position_of(tag);
     }
 

@@ -1,6 +1,6 @@
 use crate::{
     models::{CountryInstitution, InstitutionCost},
-    modifiers::{Assume, DevelopmentCost},
+    modifiers::{Assume, DevelopmentCost, EXPAND_INFRASTRUCTURE_ADM_COST},
     workspace::Eu4Workspace,
 };
 use eu4game::{ProvinceExt, modifiers::MODIFIER_VALUE_SCALE};
@@ -204,12 +204,13 @@ struct ProvinceInstitution<'a> {
 impl Eu4Workspace<'_> {
     /// The cost to push an institution in each province of a country. The
     /// user's adjustments, for the whole country and by province, add to the
-    /// modifiers of development cost.
+    /// modifiers of development cost. The user's cost to expand
+    /// infrastructure replaces that of the country.
     pub fn country_institutions(
         &self,
         save_country: SaveCountry<'_>,
         country_adjustment: f64,
-        expand_infrastructure_cost: i32,
+        expand_infrastructure_cost: Option<i32>,
         adjustments: &HashMap<ProvinceId, f64>,
     ) -> CountryInstitution {
         let SaveCountry { tag, country, .. } = save_country;
@@ -237,6 +238,11 @@ impl Eu4Workspace<'_> {
             .filter(|(_, prov)| prov.owner.is_some_and(|owner| owner == tag));
 
         let resolver = self.modifiers();
+        let calculated_expand_cost = resolver
+            .and_then(|x| x.expand_infrastructure_cost(tag))
+            .unwrap_or(EXPAND_INFRASTRUCTURE_ADM_COST);
+        let expand_infrastructure_cost =
+            expand_infrastructure_cost.unwrap_or(calculated_expand_cost);
         if let Some(resolver) = &resolver {
             for (id, save) in provinces {
                 let current_institution_progress = save
@@ -304,6 +310,7 @@ impl Eu4Workspace<'_> {
             institutions_available: institutions_spawned as i32,
             institutions_embraced: institutions_embraced as i32,
             modifiers_available: resolver.is_some(),
+            expand_infrastructure_cost: calculated_expand_cost,
             dev_push,
         }
     }

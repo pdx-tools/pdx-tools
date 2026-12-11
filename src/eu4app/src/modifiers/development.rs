@@ -10,7 +10,7 @@ use super::{
     ModifierSourceKind, ProvinceModifiers, Stat, StatBase, StatDef, development_scaled, fixed,
 };
 use crate::models::{StatBetter, StatBreakdown, StatOp};
-use eu4save::ProvinceId;
+use eu4save::{CountryTag, ProvinceId};
 
 const ONE: i32 = MODIFIER_VALUE_SCALE;
 
@@ -62,6 +62,29 @@ pub(crate) const DEVELOPMENT_COST: StatDef = StatDef {
 
 /// The group of [`DEVELOPMENT_COST`] with most of the modifiers
 const MODIFIERS: usize = 1;
+
+/// The cost to expand infrastructure, without modifiers
+pub(crate) const EXPAND_INFRASTRUCTURE_ADM_COST: i32 = 50;
+
+/// The cost to expand infrastructure, checked only against what one country
+/// with both modifiers paid between two saves. The minimum is a guess.
+const EXPAND_INFRASTRUCTURE_COST: StatDef = StatDef {
+    label: "Expand infrastructure cost",
+    better: StatBetter::Lower,
+    digits: 0,
+    base: StatBase::Constant(EXPAND_INFRASTRUCTURE_ADM_COST * ONE),
+    groups: &[GroupDef {
+        label: "Modifiers",
+        op: StatOp::Mul,
+        keys: &["expand_infrastructure_cost_modifier", "all_power_cost"],
+        negated: &[],
+        min: None,
+        max: None,
+    }],
+    min: Some(0),
+    max: None,
+    floor: true,
+};
 
 /// The development cost of a province, at its development and expansions
 /// or at others.
@@ -186,6 +209,13 @@ impl DevelopmentCost {
 }
 
 impl ModifierResolver<'_, '_> {
+    /// The cost in monarch points for a country to expand infrastructure
+    pub(crate) fn expand_infrastructure_cost(&self, tag: CountryTag) -> Option<i32> {
+        let modifiers = self.country_modifiers(tag)?;
+        let stat = Stat::new(EXPAND_INFRASTRUCTURE_COST, self.catalog(), modifiers);
+        Some(stat.evaluate(Assume::Certain).total.value / ONE)
+    }
+
     /// The development cost of an owned province
     pub fn development_cost(&self, id: ProvinceId) -> Option<DevelopmentCost> {
         let province = self.province_modifiers(id)?;
@@ -258,6 +288,15 @@ mod tests {
         ] {
             let cost = DEVELOPMENT_COST.evaluate(50 * ONE, [base, modifiers]);
             assert_eq!(cost.total.value / ONE, paid, "{base}, {modifiers}");
+        }
+    }
+
+    /// Only the 32 is what a country paid, and the minimum is a guess
+    #[test]
+    fn expand_infrastructure_cost() {
+        for (sum, expected) in [(30, 50), (-3500, 32), (-12000, 0)] {
+            let cost = EXPAND_INFRASTRUCTURE_COST.evaluate(50 * ONE, [sum]);
+            assert_eq!(cost.total.value / ONE, expected, "{sum}");
         }
     }
 

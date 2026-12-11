@@ -549,7 +549,7 @@ fn adjustment_flows_into_breakdown_and_institutions() {
     let Some(ws) = lippe() else { return };
     let lithuania = ws.query().save_country(&CountryTag::new(*b"LIT")).unwrap();
     let push = |adjustments| {
-        ws.country_institutions(lithuania, 0.0, 50, &adjustments)
+        ws.country_institutions(lithuania, 0.0, Some(50), &adjustments)
             .dev_push
     };
     let id = ProvinceId::from(1935);
@@ -584,8 +584,32 @@ fn adjustment_flows_into_breakdown_and_institutions() {
 
     // The country's adjustment is in the resolved modifier and adds to the
     // province's
-    let country = ws.country_institutions(lithuania, -0.1, 50, &HashMap::from([(id, -0.2)]));
+    let country = ws.country_institutions(lithuania, -0.1, Some(50), &HashMap::from([(id, -0.2)]));
     assert_eq!(ziemgala(&country.dev_push), (24, 72, -0.305));
+}
+
+#[test]
+fn expand_infrastructure_cost() {
+    let ws = edited("Lippe.eu4", |game| {
+        let mut countries = game.countries.iter_mut();
+        let (_, lithuania) = countries.find(|(tag, _)| tag.as_str() == "LIT").unwrap();
+        // A quarter off from the third idea, and a tenth
+        let ideas = ("infrastructure_ideas".to_string(), 3);
+        lithuania.active_idea_groups.push(ideas);
+        lithuania.innovativeness = 100.0;
+    });
+    let Some(ws) = ws else { return };
+    let lithuania = ws.query().save_country(&CountryTag::new(*b"LIT")).unwrap();
+    let plan = |cost| {
+        let push = ws.country_institutions(lithuania, 0.0, cost, &HashMap::new());
+        assert_eq!(push.expand_infrastructure_cost, 32);
+        let costs = push.dev_push.into_iter();
+        costs
+            .map(|x| (x.province_id, x.mana_cost))
+            .collect::<HashMap<_, _>>()
+    };
+    assert_eq!(plan(None), plan(Some(32)));
+    assert_ne!(plan(None), plan(Some(0)));
 }
 
 /// A save lists the envoys that a country has, which its modifiers must

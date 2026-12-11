@@ -1382,6 +1382,8 @@ pub struct CountryInstitution {
     pub institutions_embraced: i32,
     /// Whether the game data has modifiers: without, there are no costs
     pub modifiers_available: bool,
+    /// The cost to expand infrastructure, unless the user has another
+    pub expand_infrastructure_cost: i32,
     pub dev_push: Vec<InstitutionCost>,
 }
 
