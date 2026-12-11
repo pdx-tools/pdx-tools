@@ -132,19 +132,41 @@ test("correct the development cost of a province", async ({ page }) => {
   await expect(cost).toHaveText(`Adjusted ${loweredCost}`);
   await page.keyboard.press("Escape");
 
-  // The adjustment of a country adds to it, and is not that of another.
-  const countryWide = sheet.getByLabel("Country-wide dev cost adjustment");
-  await countryWide.fill("20");
-  await expect.poll(() => amount(cost)).toBeGreaterThan(loweredCost);
+  // It moves to all provinces of the country and back.
+  await cost.click();
+  await input.fill("20");
+  await expect.poll(() => amount(total)).toBeGreaterThan(originalCost);
+  const raisedCost = await amount(total);
+  const countryWide = breakdown.getByLabel("All provinces of");
+  await countryWide.check();
+  await expect(cost).toHaveText(String(raisedCost));
+  await countryWide.uncheck();
+  await expect(cost).toHaveText(`Adjusted ${raisedCost}`);
+  await countryWide.check();
+  await expect(cost).toHaveText(String(raisedCost));
+  await expect(firstRow).toContainText(label);
+  await page.keyboard.press("Escape");
+  await expect(sheet.getByText(/^Country-wide dev cost adjustment:\s*\+20%$/)).toBeVisible();
+
+  // The adjustment of a province adds to it, and it is not that of another country.
+  await cost.click();
+  await breakdown.getByRole("button", { name: "Add adjustment" }).click();
+  await page.keyboard.type("-5");
+  await expect(cost).toContainText("Adjusted");
   const bothCost = await amount(cost);
+  expect(bothCost).toBeGreaterThan(loweredCost);
+  expect(bothCost).toBeLessThan(raisedCost);
+  await page.keyboard.press("Escape");
+  const clear = sheet.getByRole("button", { name: "Remove country-wide adjustment" });
   await selectCountry(page, "FRA");
   await expect(row).toBeHidden();
-  await expect(countryWide).toHaveValue("");
+  await expect(clear).toBeHidden();
   await selectCountry(page, "JNP");
-  await expect(countryWide).toHaveValue("20");
+  await expect(clear).toBeVisible();
   await expect(cost).toHaveText(`Adjusted ${bothCost}`);
   await cost.click();
   await expect(breakdown.getByRole("row", { name: "Country-wide adjustment +20%" })).toBeVisible();
+  await expect(countryWide).toBeHidden();
 
   const remove = breakdown.getByRole("button", { name: "Remove adjustment" });
   await remove.click();
@@ -159,7 +181,8 @@ test("correct the development cost of a province", async ({ page }) => {
   await remove.click();
   await expect(cost).not.toContainText("Adjusted");
   await page.keyboard.press("Escape");
-  await countryWide.fill("");
+  await clear.click();
+  await expect(clear).toBeHidden();
   await expect(cost).toHaveText(String(originalCost));
   await expect(manaCost).toHaveText(originalManaCost);
 

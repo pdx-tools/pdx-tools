@@ -21,11 +21,13 @@ import {
   useEu4Meta,
   useExpandInfrastructureCosts,
 } from "../../store";
-import { AdjustmentInput } from "../../components/stat-breakdown/AdjustmentInput";
-import { StatPopover } from "../../components/stat-breakdown/StatPopover";
+import { RemoveButton } from "../../components/stat-breakdown/AdjustmentRow";
+import { formatPercent } from "../../components/stat-breakdown/StatLedger";
+import { StatPopover, usePinned } from "../../components/stat-breakdown/StatPopover";
 import styles from "./CountryInstitution.module.css";
 
 type InstitutionRow = InstitutionCost & {
+  country: { tag: string; name: string };
   /** The adjustments that the costs include */
   adjustments: { country: number; province: number | undefined };
 };
@@ -33,8 +35,9 @@ type InstitutionRow = InstitutionCost & {
 function DevelopmentCost({ row }: { row: InstitutionRow }) {
   const id = row.province_id;
   const { country, province } = row.adjustments;
-  const { adjustProvinceDevelopmentCost } = useEu4Actions();
-  const adjustment = useDevelopmentCostAdjustments().provinces.get(id);
+  const { tag, name } = row.country;
+  const { adjustCountryDevelopmentCost, adjustProvinceDevelopmentCost } = useEu4Actions();
+  const { countries, provinces } = useDevelopmentCostAdjustments();
 
   return (
     <StatPopover
@@ -52,8 +55,13 @@ function DevelopmentCost({ row }: { row: InstitutionRow }) {
       )}
       adjustment={{
         effect: "add",
-        value: adjustment,
+        value: provinces.get(id),
         onChange: (value) => adjustProvinceDevelopmentCost(id, value),
+        countryWide: {
+          country: name,
+          value: countries.get(tag),
+          onChange: (value) => adjustCountryDevelopmentCost(tag, value),
+        },
       }}
     />
   );
@@ -68,21 +76,19 @@ function ExpandInfrastructureCost({ tag, breakdown }: { tag: string; breakdown: 
     <div className="flex max-w-96 items-center justify-between gap-4">
       <span id={labelId}>Expand infrastructure mana cost:</span>
       <span className="w-20 shrink-0">
-        <span className="block w-14 px-1.5 text-right">
-          <StatPopover
-            stat={breakdown.stat}
-            subject={breakdown.subject}
-            total={breakdown.total}
-            range={breakdown.range}
-            load={useCallback(async () => breakdown, [breakdown])}
-            labelId={labelId}
-            adjustment={{
-              effect: "replace",
-              value: cost,
-              onChange: (value) => setExpandInfrastructureCost(tag, value),
-            }}
-          />
-        </span>
+        <StatPopover
+          stat={breakdown.stat}
+          subject={breakdown.subject}
+          total={breakdown.total}
+          range={breakdown.range}
+          load={useCallback(async () => breakdown, [breakdown])}
+          labelId={labelId}
+          adjustment={{
+            effect: "replace",
+            value: cost,
+            onChange: (value) => setExpandInfrastructureCost(tag, value),
+          }}
+        />
       </span>
     </div>
   );
@@ -208,22 +214,28 @@ const columns = [
 ];
 
 export const CountryInstitution = ({ details }: { details: CountryDetails }) => {
-  const { tag } = details;
+  const { tag, name } = details;
   const expandCost = useExpandInfrastructureCosts().get(tag);
   const [edict, setEdict] = useState(true);
   const { countries, provinces } = useDevelopmentCostAdjustments();
   const { adjustCountryDevelopmentCost } = useEu4Actions();
   const countryAdjustment = countries.get(tag) ?? 0;
+  // Rows stay under a breakdown that adjusts the country until it closes
+  const pinned = usePinned();
+  const [settledAdjustment, setSettledAdjustment] = useState(countryAdjustment);
+  if (!pinned && settledAdjustment !== countryAdjustment) {
+    setSettledAdjustment(countryAdjustment);
+  }
   const meta = useEu4Meta();
   // What reorders the rows. Adjusting a province leaves its row in place.
   const order = useMemo(
-    () => ({ meta, tag, countryAdjustment, expandCost, edict }),
-    [meta, tag, countryAdjustment, expandCost, edict],
+    () => ({ meta, tag, name, settledAdjustment, expandCost, edict }),
+    [meta, tag, name, settledAdjustment, expandCost, edict],
   );
   const institutionPush = useThrottle(
     useCallback(
       async (worker: Eu4Worker) => {
-        const { tag, countryAdjustment, expandCost, edict } = order;
+        const { tag, name, expandCost, edict } = order;
         const push = await worker.eu4GetCountryInstitutionPush(
           tag,
           countryAdjustment,
@@ -233,11 +245,12 @@ export const CountryInstitution = ({ details }: { details: CountryDetails }) => 
         );
         const rows = push.dev_push.map((x): InstitutionRow => {
           const province = provinces.get(x.province_id);
-          return { ...x, adjustments: { country: countryAdjustment, province } };
+          const adjustments = { country: countryAdjustment, province };
+          return { ...x, country: { tag, name }, adjustments };
         });
-        return { ...push, rows, order };
+        return { ...push, rows, order, countryAdjustment };
       },
-      [order, provinces],
+      [order, countryAdjustment, provinces],
     ),
     150,
   );
@@ -273,19 +286,6 @@ export const CountryInstitution = ({ details }: { details: CountryDetails }) => 
         <>
           {/* Apart enough for the touch area of a cost */}
           <div className="space-y-1 pt-5 pointer-coarse:space-y-3.5">
-            <label className="flex max-w-96 items-center justify-between gap-4">
-              Country-wide dev cost adjustment:
-              <span className="flex w-20 shrink-0 items-center gap-1">
-                <AdjustmentInput
-                  key={tag}
-                  className="w-14"
-                  placeholder="0"
-                  value={countries.get(tag)}
-                  onChange={(value) => adjustCountryDevelopmentCost(tag, value)}
-                />
-                %
-              </span>
-            </label>
             <ExpandInfrastructureCost
               key={tag}
               tag={tag}
@@ -303,6 +303,18 @@ export const CountryInstitution = ({ details }: { details: CountryDetails }) => 
                   />
                 </span>
               </label>
+            ) : null}
+            {data.order.settledAdjustment !== 0 ? (
+              <div className="flex max-w-96 items-center justify-between gap-4">
+                Country-wide dev cost adjustment:
+                <span className="flex w-20 shrink-0 items-center gap-1 tabular-nums">
+                  {formatPercent(data.countryAdjustment)}
+                  <RemoveButton
+                    label="Remove country-wide adjustment"
+                    onClick={() => adjustCountryDevelopmentCost(data.order.tag, undefined)}
+                  />
+                </span>
+              </div>
             ) : null}
           </div>
 

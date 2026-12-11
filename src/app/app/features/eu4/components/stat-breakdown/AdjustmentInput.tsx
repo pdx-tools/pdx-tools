@@ -9,13 +9,13 @@ const LIMIT = 999;
  * closing what holds the input loses nothing.
  */
 export function AdjustmentInput({
-  percent = true,
+  percent,
   value,
   onChange,
   className,
   ...props
 }: Omit<ComponentProps<typeof Input>, "type" | "value" | "onChange"> & {
-  percent?: boolean;
+  percent: boolean;
   /** A fraction if a percentage, where -0.1 is -10%, or undefined without a number */
   value: number | undefined;
   onChange: (value: number | undefined) => void;

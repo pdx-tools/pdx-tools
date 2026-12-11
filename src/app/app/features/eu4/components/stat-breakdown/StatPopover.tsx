@@ -15,6 +15,7 @@ import type { StatTotal } from "./StatLedger";
 
 const OPEN_DELAY_MS = 300;
 const CLOSE_DELAY_MS = 150;
+const RECENT_MS = 500;
 
 /** The breakdown that shows. Only one does, and one that is pinned stays until closed. */
 const useShown = create<{ id?: string; pinned: boolean }>()(() => ({ pinned: false }));
@@ -24,6 +25,19 @@ const close = (id: string) => {
     useShown.setState({ id: undefined, pinned: false });
   }
 };
+
+/** Whether a breakdown is pinned, or just was, as the click that closes one can open another */
+export function usePinned() {
+  const pinned = useShown((x) => x.pinned);
+  const [recent, setRecent] = useState(pinned);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setRecent(pinned), pinned ? 0 : RECENT_MS);
+    return () => clearTimeout(timer);
+  }, [pinned]);
+
+  return pinned || recent;
+}
 
 type StatPopoverProps = StatTotal & {
   stat: string;
