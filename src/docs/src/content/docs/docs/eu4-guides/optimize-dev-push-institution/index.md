@@ -47,7 +47,7 @@ If the game disagrees, select the dev cost and add an adjustment with the differ
 
 An adjustment also settles a range: enter the sum of the modifiers in italics that apply and any that PDX Tools missed, or 0 if there are none.
 
-If all provinces are off by the same amount, enter it once as the country-wide dev cost adjustment above the table.
+If all provinces are off by the same amount, check the box under the adjustment to apply it to all of them.
 
 ## Check the expand infrastructure cost
 
