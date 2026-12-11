@@ -212,7 +212,8 @@ impl InteractionController {
         }
 
         let bounds = self.viewport.viewport_bounds();
-        let base_step = bounds.rect.size.width.min(bounds.rect.size.height) * delta.as_secs_f32();
+        let base_step =
+            bounds.rect.size.width.min(bounds.rect.size.height) as f32 * 1.0 * delta.as_secs_f32();
 
         let mut dir_x: f32 = 0.0;
         let mut dir_y: f32 = 0.0;
@@ -256,11 +257,6 @@ impl InteractionController {
         self.viewport.resize(canvas_size);
     }
 
-    /// Allow a zoom of up to `max_zoom` logical pixels per world pixel.
-    pub fn set_max_zoom(&mut self, max_zoom: f32) {
-        self.viewport.set_max_zoom(max_zoom);
-    }
-
     /// Get the current viewport bounds.
     pub fn viewport_bounds(&self) -> ViewportBounds {
         self.viewport.viewport_bounds()
@@ -281,12 +277,10 @@ impl InteractionController {
 
     /// Get the current cursor position.
     pub fn cursor_position(&self) -> LogicalPoint<f32> {
-        self.cursor_pos.unwrap_or_else(|| self.canvas_center())
-    }
-
-    fn canvas_center(&self) -> LogicalPoint<f32> {
-        let size = self.viewport.canvas_size();
-        LogicalPoint::new(size.width as f32 / 2.0, size.height as f32 / 2.0)
+        self.cursor_pos.unwrap_or_else(|| {
+            let size = self.viewport.viewport_bounds().rect.size;
+            LogicalPoint::new(size.width as f32 / 2.0, size.height as f32 / 2.0)
+        })
     }
 
     /// Get the current world position under the cursor.
@@ -313,8 +307,6 @@ impl InteractionController {
     /// Returns `true` if a pan was kicked off (animated or snapped), `false` if no pan was needed.
     pub fn pan_to_visible_region(&mut self, target: PanTarget, insets: ViewportInsets) -> bool {
         let Some(resolved) = self.viewport.resolve_pan(target, insets) else {
-            // A move in flight would take the target out of view
-            self.animation = None;
             return false;
         };
 
@@ -386,49 +378,24 @@ impl InteractionController {
     /// is large enough to see. A closer view keeps its zoom and pans.
     pub fn jump_to(&mut self, target: WorldPoint<f32>, insets: ViewportInsets, zoom: JumpZoom) {
         if self.viewport.zoom_level() < zoom.zoom_in_below {
-            self.fly_to(target, zoom.to, insets);
+            let mut end = self.viewport.clone();
+            end.zoom_to(target, zoom.to, insets);
+            self.move_to(end, insets);
         } else {
             self.pan_to_visible_region(PanTarget::Point(target), insets);
         }
     }
 
-    /// Move `target` to the center of the visible area at `zoom`, within the
-    /// zoom limits.
-    pub fn fly_to(&mut self, target: WorldPoint<f32>, zoom: f32, insets: ViewportInsets) {
-        let mut end = self.viewport.clone();
-        end.zoom_to(target, zoom, insets);
-        self.move_to(end, insets);
-    }
-
-    /// Show `target` in the center of the canvas at `zoom`, within the zoom
-    /// limits.
-    pub fn look_at(&mut self, target: WorldPoint<f32>, zoom: f32) {
-        self.animation = None;
-        self.viewport
-            .zoom_to(target, zoom, ViewportInsets::default());
-    }
-
-    /// Zoom by `factor` around the center of the canvas. A move that is still
-    /// in flight counts as done, so quick steps add up.
-    pub fn zoom_by(&mut self, factor: f32) {
-        let mut end = self.viewport.clone();
-        if let Some(move_) = self.animation {
-            end.set_zoom_with_point_at(move_.to_zoom, move_.to, move_.anchor);
-        }
-        let center = end.canvas_to_world(self.canvas_center());
-        self.fly_to(center, end.zoom_level() * factor, ViewportInsets::default());
-    }
-
-    /// The world point in the center of the canvas.
-    pub fn center(&self) -> WorldPoint<f32> {
-        self.viewport.canvas_to_world(self.canvas_center())
-    }
-
     /// Center on world point.
     pub fn center_on(&mut self, world: WorldPoint<f32>) {
         self.animation = None;
+        let canvas_size = self.viewport_bounds().rect.size;
+        let canvas_center = LogicalPoint::new(
+            canvas_size.width as f32 / 2.0,
+            canvas_size.height as f32 / 2.0,
+        );
         self.viewport
-            .set_world_point_under_cursor(world, self.canvas_center());
+            .set_world_point_under_cursor(world, canvas_center);
     }
 }
 
@@ -598,7 +565,7 @@ mod tests {
             .rect
             .size
             .width
-            .min(initial_bounds.rect.size.height)
+            .min(initial_bounds.rect.size.height) as f32
             * step.as_secs_f32())
         .round() as i32;
 
@@ -934,34 +901,5 @@ mod tests {
         let released = c.viewport_bounds();
         c.tick(frame);
         assert_eq!(c.viewport_bounds(), released);
-    }
-
-    #[test]
-    fn quick_zoom_steps_add_up() {
-        let mut input = make_controller(LogicalSize::new(800, 600), WorldSize::new(2000, 1000));
-        input.look_at(WorldPoint::new(700.0, 500.0), 1.0);
-        input.zoom_by(1.25);
-        input.tick(Duration::from_millis(10));
-        input.zoom_by(1.25);
-        input.tick(Duration::from_secs(1));
-
-        assert_eq!(input.zoom_level(), 1.25 * 1.25);
-        let center = input.center();
-        assert!((center.x - 700.0).abs() < 0.01, "{center}");
-        assert!((center.y - 500.0).abs() < 0.01, "{center}");
-
-        // A zoom on the way to a place still arrives there
-        input.fly_to(
-            WorldPoint::new(1200.0, 400.0),
-            1.5,
-            ViewportInsets::default(),
-        );
-        input.tick(Duration::from_millis(10));
-        input.zoom_by(1.25);
-        input.tick(Duration::from_secs(1));
-        assert_eq!(input.zoom_level(), 1.5 * 1.25);
-        let center = input.center();
-        assert!((center.x - 1200.0).abs() < 0.01, "{center}");
-        assert!((center.y - 400.0).abs() < 0.01, "{center}");
     }
 }

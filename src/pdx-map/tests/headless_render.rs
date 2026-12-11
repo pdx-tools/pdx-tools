@@ -257,7 +257,10 @@ async fn render_flagged(
     renderer.set_owner_borders(owner_borders);
     renderer.set_scale_factor(scale_factor);
 
-    let bounds = ViewportBounds::new(rect);
+    let bounds = ViewportBounds {
+        rect,
+        zoom_level: 1.0,
+    };
     let buffer = renderer.capture_viewport(bounds, surface).await.unwrap();
     let rgba: Vec<u8> = buffer.rows().flat_map(|r| r.iter().copied()).collect();
     buffer.finish();
@@ -593,7 +596,10 @@ fn focused_outline_looks_past_the_owner_edge() {
             renderer.set_interaction_mask(LocationFlags::FOCUSED);
             renderer.set_owner_borders(owner_borders);
             renderer.set_scale_factor(2.0);
-            let bounds = ViewportBounds::new(full_world());
+            let bounds = ViewportBounds {
+                rect: full_world(),
+                zoom_level: 1.0,
+            };
             let surface = PhysicalSize::new(HEMI_W * 4, HEMI_H * 2);
             let buffer = renderer.capture_viewport(bounds, surface).await.unwrap();
             let rgba: Vec<u8> = buffer.rows().flat_map(|r| r.iter().copied()).collect();
@@ -634,7 +640,10 @@ fn selection_dims_softens_and_shades_owner_borders() {
             let mut renderer = headless(&hemisphere(0), &hemisphere(HEMI_W), &arrays).await?;
             renderer.set_interaction_mask(LocationFlags::INTERACTION);
             renderer.set_location_borders(false);
-            let bounds = ViewportBounds::new(full_world());
+            let bounds = ViewportBounds {
+                rect: full_world(),
+                zoom_level: 1.0,
+            };
             let surface = PhysicalSize::new(HEMI_W * 2, HEMI_H);
             let buffer = renderer.capture_viewport(bounds, surface).await.unwrap();
             let rgba: Vec<u8> = buffer.rows().flat_map(|r| r.iter().copied()).collect();
@@ -673,7 +682,10 @@ fn dimmed_sea_stays_below_dimmed_land() {
     let frame = frame_or_skip!(async {
         let mut renderer = headless(&hemisphere(0), &hemisphere(HEMI_W), &arrays).await?;
         renderer.set_interaction_mask(LocationFlags::INTERACTION);
-        let bounds = ViewportBounds::new(full_world());
+        let bounds = ViewportBounds {
+            rect: full_world(),
+            zoom_level: 1.0,
+        };
         let surface = PhysicalSize::new(HEMI_W * 2, HEMI_H);
         let buffer = renderer.capture_viewport(bounds, surface).await.unwrap();
         let rgba: Vec<u8> = buffer.rows().flat_map(|r| r.iter().copied()).collect();
@@ -743,60 +755,4 @@ fn locations_past_the_first_texture_row_keep_their_colors() {
             assert_eq!(frame.px(x, y), [r, g, b], "location at ({x}, {y})");
         }
     }
-}
-
-/// Zoomed in, a diagonal of world pixels draws as a slope instead of a
-/// staircase, it moves by fractions of a world pixel, and a location of a
-/// single pixel is still there.
-#[test]
-fn upscaled_views_smooth_the_map() {
-    const SCALE: u32 = 8;
-    const VIEW: u32 = 8;
-    let id = |x: u32, y: u32| match (x, y) {
-        (20, 4) => 2,
-        _ if x > y => 1,
-        _ => 0,
-    };
-    let half = |offset: u32| -> Vec<R16> {
-        (0..HEMI_H)
-            .flat_map(|y| (0..HEMI_W).map(move |x| R16::new(id(x + offset, y))))
-            .collect()
-    };
-    let arrays = location_arrays([LocationFlags::empty(); LOCATIONS]);
-    let view = async |x: f32, y: f32| {
-        let mut renderer = headless(&half(0), &half(HEMI_W), &arrays).await?;
-        renderer.set_location_borders(false);
-        renderer.set_owner_borders(false);
-        let size = VIEW as f32;
-        let bounds = ViewportBounds {
-            rect: Rect::new(WorldPoint::new(x, y), WorldSize::new(size, size)),
-            zoom_level: 1.0,
-        };
-        let surface = PhysicalSize::new(VIEW * SCALE, VIEW * SCALE);
-        let buffer = renderer.capture_viewport(bounds, surface).await.unwrap();
-        let rgba: Vec<u8> = buffer.rows().flat_map(|r| r.iter().copied()).collect();
-        buffer.finish();
-        Some(Frame {
-            width: surface.width,
-            rgba,
-        })
-    };
-
-    // The line between the locations runs through the points halfway
-    // between the centers of their pixels. As blocks, it would be off by up
-    // to half a world pixel.
-    for (origin, edge) in [(8.0, 4), (8.25, 2), (8.5, 0)] {
-        let frame = frame_or_skip!(view(origin, 8.0));
-        for y in 0..VIEW * SCALE - 8 {
-            let red = (0..VIEW * SCALE).filter(|&x| frame.px(x, y) == RED).count() as i32;
-            let expected = y as i32 + edge;
-            assert!(
-                red.abs_diff(expected) <= 1,
-                "row {y} at {origin}: the edge is at {red}, not {expected}"
-            );
-        }
-    }
-
-    let frame = frame_or_skip!(view(16.0, 0.0));
-    frame.assert_px(4 * SCALE + SCALE / 2, 4 * SCALE + SCALE / 2, BLUE, "pixel");
 }

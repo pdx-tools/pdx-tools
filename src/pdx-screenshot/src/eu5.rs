@@ -6,7 +6,7 @@ use eu5app::{
 use pdx_map::layers::DateLayer;
 use pdx_map::{
     GpuContext, GpuWorldTiles, HeadlessMapRenderer, LocationArrays, PhysicalSize, ViewportBounds,
-    WorldPoint, WorldRect, WorldSize,
+    WorldPoint, WorldSize,
 };
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -139,7 +139,7 @@ pub fn prepare(gpu: &GpuContext, data: &[u8]) -> Result<PreparedSave, Screenshot
 
 const CAPITAL_ZOOM_OUT: f32 = std::f32::consts::SQRT_2;
 
-fn centered_viewport(center: WorldPoint<u32>) -> WorldRect<u32> {
+fn centered_viewport(center: WorldPoint<u32>) -> ViewportBounds {
     let world = eu5app::hemisphere_size().world();
     let size = WorldSize::new(
         (OUTPUT_SIZE.width as f32 * CAPITAL_ZOOM_OUT) as u32,
@@ -151,16 +151,17 @@ fn centered_viewport(center: WorldPoint<u32>) -> WorldRect<u32> {
         .y
         .saturating_sub(half.height)
         .min(world.height.saturating_sub(size.height));
-    WorldRect::new(WorldPoint::new(x, y), size)
+    let mut viewport = ViewportBounds::new(size);
+    viewport.rect.origin = WorldPoint::new(x, y);
+    viewport
 }
 
-fn world_viewport() -> WorldRect<u32> {
+fn world_viewport() -> ViewportBounds {
     let world = eu5app::hemisphere_size().world();
     let viewport_width = world.height * OUTPUT_SIZE.width / OUTPUT_SIZE.height;
-    WorldRect::new(
-        WorldPoint::new((world.width - viewport_width) / 2, 0),
-        WorldSize::new(viewport_width, world.height),
-    )
+    let mut viewport = ViewportBounds::new(WorldSize::new(viewport_width, world.height));
+    viewport.rect.origin.x = (world.width - viewport_width) / 2;
+    viewport
 }
 
 /// Render a prepared save to a WebP image. Returns the WebP-encoded bytes.
@@ -175,11 +176,9 @@ pub async fn render(gpu: &GpuContext, save: PreparedSave) -> Result<Vec<u8>, Scr
         .map(centered_viewport)
         .unwrap_or_else(world_viewport);
 
-    let zoom = OUTPUT_SIZE.width as f32 / viewport.size.width as f32;
+    let zoom = OUTPUT_SIZE.width as f32 / viewport.rect.size.width as f32;
     renderer.set_location_borders(should_highlight_individual_locations(zoom));
-    let capture = renderer
-        .capture_viewport(ViewportBounds::new(viewport), OUTPUT_SIZE)
-        .await?;
+    let capture = renderer.capture_viewport(viewport, OUTPUT_SIZE).await?;
     let stride = OUTPUT_SIZE.width as usize * 4;
     let mut rgba = vec![0; OUTPUT_SIZE.area() as usize * 4];
     for (source, destination) in capture.rows().zip(rgba.chunks_exact_mut(stride)) {

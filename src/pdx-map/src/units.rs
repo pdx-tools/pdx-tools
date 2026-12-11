@@ -169,15 +169,6 @@ impl<Unit, T> Rect<Unit, T> {
     }
 }
 
-impl<Unit> Rect<Unit, u32> {
-    pub fn as_f32(self) -> Rect<Unit, f32> {
-        Rect::new(
-            Point::new(self.origin.x as f32, self.origin.y as f32),
-            Size::new(self.size.width as f32, self.size.height as f32),
-        )
-    }
-}
-
 impl<Unit> Rect<Unit, f32> {
     pub fn center(&self) -> Point<Unit, f32> {
         Point::new(
