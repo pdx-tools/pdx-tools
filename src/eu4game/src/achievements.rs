@@ -485,6 +485,7 @@ impl<'a> AchievementHunter<'a> {
             self.a_blessed_nation(),
             self.mehmet_ambition(),
             self.tiger_of_mysore(),
+            self.pandya_empire(),
             self.the_third_way(),
             //            self.gothic_invasion(),
         ]
@@ -3004,6 +3005,30 @@ impl<'a> AchievementHunter<'a> {
         };
 
         let desc = "Mysore owns or has subject owns correct provinces";
+        result.and(AchievementCondition::new(has_all_provinces, desc));
+        result
+    }
+
+    pub fn pandya_empire(&self) -> AchievementResult {
+        let mut result = AchievementResult::new(245);
+        result.and(self.no_custom_nations());
+        result.and(self.normal_start_date());
+
+        let starter = self.starting_country == "MAD";
+        let desc = "started as Madurai";
+        result.and(AchievementCondition::new(starter, desc));
+
+        let has_all_provinces = if result.completed() {
+            let owned = |prov: &Province, _| prov.owner == Some(self.tag);
+            self.all_provs_in_region("coromandel_region", owned)
+                && ["malabar_area", "mysore_area", "rayalaseema_area"]
+                    .iter()
+                    .all(|area| self.all_provs_in_area(area, owned))
+        } else {
+            false
+        };
+
+        let desc = "owns the Coromandel region and the Malabar, Mysore, and Rayalaseema areas";
         result.and(AchievementCondition::new(has_all_provinces, desc));
         result
     }

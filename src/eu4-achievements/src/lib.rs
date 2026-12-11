@@ -383,6 +383,12 @@ pub fn achievements() -> Vec<Achievement> {
             difficulty: Difficulty::Hard,
         },
         Achievement {
+            id: 245,
+            name: String::from("Pandya Empire"),
+            description: String::from("Starting as Madurai, conquer the Pandya Territories."),
+            difficulty: Difficulty::Hard,
+        },
+        Achievement {
             id: 296,
             name: String::from("AEIOU"),
             description: String::from("Complete the Austrian mission tree."),
