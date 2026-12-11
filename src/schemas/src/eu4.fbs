@@ -191,6 +191,11 @@ enum ModifierSourceKind : ubyte {
   /// The bonus for having harmonized with a religion or religion group,
   /// copied from the modifier that the religion names, which is the subject
   HarmonizedReligion,
+  /// A type of subject nation, with a Subject row for each modifier of the
+  /// subject and an Overlord row for each that its overlord gets from it.
+  /// The conditions of both are on the subject nation. Copied from the
+  /// modifiers that the type names, which are the subjects of the rows.
+  SubjectType,
 }
 
 /// What the entries of a row modify.
@@ -498,7 +503,8 @@ table ModifierCatalog {
   /// What the row is for when its source does not imply it, as an index
   /// into subjects (0 when none): the estate of a parliament issue, the
   /// culture group of an assimilation bonus, the unit of a unit modifier, or
-  /// the modifier that a harmonized religion names
+  /// the modifier that a harmonized religion or a type of subject nation
+  /// names
   row_subjects:[uint16];
 
   entry_keys:[uint16];

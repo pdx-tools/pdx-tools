@@ -1,7 +1,7 @@
 //! One extractor per source kind. Each reads the files of its directory and
 //! adds a row for each part of a source that carries modifiers.
 
-use super::{Collector, VALUE_SCALE, conditions::word, fixed_point, parse, read_dir};
+use super::{Collector, RawRow, VALUE_SCALE, conditions::word, fixed_point, parse, read_dir};
 use crate::FileProvider;
 use anyhow::Context as _;
 use jomini::{Encoding, Windows1252Encoding, text::syntax::Block};
@@ -9,6 +9,7 @@ use schemas::eu4::{
     ConditionOp as Op, ConditionScope as Root, ModifierRole as Role, ModifierScale as Scale,
     ModifierScope as Scope, ModifierSourceKind as Kind,
 };
+use std::collections::BTreeMap;
 
 fn decode(data: &[u8]) -> String {
     Windows1252Encoding::new().decode(data).into_owned()
@@ -1026,6 +1027,8 @@ pub fn collect<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::R
         Ok(())
     })?;
 
+    subject_types(fs, c)?;
+
     each(fs, "common/subject_type_upgrades", |name, block| {
         if c.define(Kind::SubjectTypeUpgrade, name) {
             blocks(
@@ -1220,26 +1223,105 @@ fn terrain<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::Resul
     Ok(())
 }
 
-/// The bonus for harmonizing with a religion or group, copied from the
-/// event or static modifier that it names.
-fn harmonized(c: &mut Collector, name: &str, block: Block<'_, '_>) {
-    let Some(modifier) = scalar(block, b"harmonized_modifier") else {
-        return;
-    };
-    if !c.define(Kind::HarmonizedReligion, name) {
-        return;
-    }
-    let mut entries = c.entries_of(Kind::EventModifier, &modifier);
+/// Add a row with a copy of the event or static modifier that a source names
+fn copied<'c>(
+    c: &'c mut Collector<'_, '_, '_>,
+    kind: Kind,
+    name: &str,
+    modifier: &str,
+) -> &'c mut RawRow {
+    let mut entries = c.entries_of(Kind::EventModifier, modifier);
     if entries.is_empty() {
-        entries = c.entries_of(Kind::StaticModifier, &modifier);
+        entries = c.entries_of(Kind::StaticModifier, modifier);
     }
-    let row = c
-        .row(Kind::HarmonizedReligion, name)
-        .subject(&modifier)
-        .label(modifier.clone());
+    let row = c.row(kind, name).subject(modifier).label(modifier);
     for (key, value) in &entries {
         row.entry(key, *value);
     }
+    row
+}
+
+/// The bonus for harmonizing with a religion or group
+fn harmonized(c: &mut Collector, name: &str, block: Block<'_, '_>) {
+    if let Some(modifier) = scalar(block, b"harmonized_modifier")
+        && c.define(Kind::HarmonizedReligion, name)
+    {
+        copied(c, Kind::HarmonizedReligion, name, &modifier);
+    }
+}
+
+/// The modifiers of each type of subject nation, with those of the type that
+/// it copies
+fn subject_types<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::Result<()> {
+    #[derive(Clone, Default)]
+    struct SubjectType<'t, 'a> {
+        /// The cities that a subject needs for its overlord to get modifiers
+        cities: i32,
+        /// Modifiers with their triggers
+        modifiers: Vec<(Role, String, Option<Block<'t, 'a>>)>,
+    }
+
+    let files = read_dir(fs, "common/subject_types")?;
+    let parses = files
+        .iter()
+        .map(|(path, data)| parse(path, data))
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    // The types are all declared as empty blocks before they are defined
+    let mut types: BTreeMap<String, SubjectType> = BTreeMap::new();
+    for field in parses.iter().flat_map(|parse| parse.ast().fields()) {
+        let Some(block) = field.value().and_then(|v| v.as_block()) else {
+            continue;
+        };
+        let name = decode(field.key().as_bytes());
+        let mut subject_type = SubjectType::default();
+        for field in block.fields() {
+            let role = match field.key().as_bytes() {
+                b"copy_from" => {
+                    let parent = scalar(block, b"copy_from").and_then(|x| types.get(&x));
+                    subject_type = parent
+                        .with_context(|| format!("{name} copies an unknown subject type"))?
+                        .clone();
+                    continue;
+                }
+                b"cities_required_for_bonuses" => {
+                    subject_type.cities =
+                        number(block, b"cities_required_for_bonuses")?.unwrap_or_default();
+                    continue;
+                }
+                b"modifier_subject" => Role::Subject,
+                b"modifier_overlord" => Role::Overlord,
+                _ => continue,
+            };
+            match field.value().and_then(|v| v.as_block()) {
+                Some(block) => {
+                    let modifier = scalar(block, b"modifier")
+                        .with_context(|| format!("{name} has an unnamed modifier"))?;
+                    let trigger = sub(block, b"trigger");
+                    subject_type.modifiers.push((role, modifier, trigger));
+                }
+                // `modifier_subject = clear`
+                None => subject_type.modifiers.retain(|(x, ..)| *x != role),
+            }
+        }
+        types.insert(name, subject_type);
+    }
+
+    for (name, subject_type) in &types {
+        for (role, modifier, trigger) in &subject_type.modifiers {
+            let mut atoms = Vec::new();
+            if *role == Role::Overlord && subject_type.cities > 0 {
+                atoms.push(
+                    c.conditions()
+                        .at_least(Op::NumOfCities, subject_type.cities)?,
+                );
+            }
+            let condition = c.condition_with(Root::Country, &atoms, trigger.as_slice())?;
+            copied(c, Kind::SubjectType, name, modifier)
+                .role(*role)
+                .condition(condition);
+        }
+    }
+    Ok(())
 }
 
 /// The positions and concessions of the papal council

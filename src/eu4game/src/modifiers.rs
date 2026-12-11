@@ -203,7 +203,8 @@ impl<'a> ModifierRow<'a> {
 
     /// What the row is for when its source does not imply it: the estate of
     /// a parliament issue, the culture group of an assimilation bonus, the
-    /// unit of a unit modifier, or the modifier of a harmonized religion
+    /// unit of a unit modifier, or the modifier of a harmonized religion or
+    /// a type of subject nation
     pub fn subject(&self) -> Option<&'a str> {
         let index = self.data().row_subjects()?.get(self.index);
         let subject = self.data().subjects()?.get(usize::from(index));

@@ -742,6 +742,7 @@ const CORE_SOURCES: &[(Kind, &str)] = &[
     (Kind::EventModifier, "common/event_modifiers"),
     (Kind::Idea, "common/ideas"),
     (Kind::Technology, "common/technologies"),
+    (Kind::SubjectType, "common/subject_types"),
 ];
 
 /// Extract the modifier catalog of a game version.
@@ -787,7 +788,7 @@ mod tests {
     }
 
     /// A file of each source that the catalog requires
-    const CORE_FILES: [(&str, &str); 5] = [
+    const CORE_FILES: [(&str, &str); 6] = [
         (
             "common/static_modifiers/core.txt",
             "base_values = { land_morale = 1 development_cost = 0 max_absolutism = 0 local_development_cost = 0 }
@@ -810,6 +811,10 @@ mod tests {
             "common/technology.txt",
             "groups = { western = { start_level = 3 } andean = { is_primitive = yes } chinese = { }
                 south_american = { is_primitive = yes } }",
+        ),
+        (
+            "common/subject_types/core.txt",
+            "vassal = { modifier_subject = { modifier = core_event } }",
         ),
     ];
 
@@ -1129,6 +1134,77 @@ mod tests {
             catalog.key_labels[development_cost.unwrap()],
             "Development Cost"
         );
+    }
+
+    #[test]
+    fn test_subject_types() {
+        let catalog = catalog(&[
+            (
+                "common/static_modifiers/subjects.txt",
+                "subject_nation = { land_forcelimit = -3 } large_colonial_nation = { merchants = 1 }
+                crown_colony_overlord = { merchants = 2 } march_bonus = { defensiveness = 0.2 }
+                union_subject = { }",
+            ),
+            (
+                "common/event_modifiers/subjects.txt",
+                "pirate_subject = { navy_tradition = 0.25 }",
+            ),
+            (
+                "common/subject_types/00_subject_types.txt",
+                "march = {} colony = {} crown_colony = {} union = {}
+                default = { cities_required_for_bonuses = 0 modifier_overlord = clear
+                    modifier_subject = { modifier = subject_nation } }
+                march = { copy_from = default
+                    modifier_overlord = { modifier = pirate_subject trigger = { tag = PIR } }
+                    modifier_subject = clear
+                    modifier_subject = { trigger = { NOT = { development_of_overlord_fraction = 0.25 } }
+                        modifier = march_bonus } }
+                colony = { copy_from = default cities_required_for_bonuses = 10
+                    modifier_overlord = { modifier = large_colonial_nation
+                        trigger = { has_country_flag = loyal } } }
+                crown_colony = { copy_from = colony count = colony
+                    modifier_overlord = { modifier = crown_colony_overlord } }
+                union = { copy_from = default modifier_overlord = { modifier = union_subject } }",
+            ),
+        ]);
+        let of = |name| {
+            rows(&catalog, Kind::SubjectType, name)
+                .iter()
+                .map(|x| (x.row().role, x.entries.clone(), x.program()))
+                .collect::<Vec<_>>()
+        };
+        let expected =
+            |role, entries: &str, program: &str| (role, entries.to_string(), program.to_string());
+        let nation = expected(Role::Subject, "land_forcelimit=-30000", "");
+        let large = expected(
+            Role::Overlord,
+            "merchants=10000",
+            "NumOfCities>=100000 HasCountryFlag:loyal And(2)",
+        );
+        // What a type copies, unless it clears that
+        assert_eq!(of("colony"), [large.clone(), nation.clone()]);
+        assert_eq!(
+            of("crown_colony"),
+            [
+                large,
+                expected(Role::Overlord, "merchants=20000", "NumOfCities>=100000"),
+                nation.clone(),
+            ]
+        );
+        assert_eq!(
+            of("march"),
+            [
+                expected(Role::Overlord, "navy_tradition=2500", "Tag:PIR"),
+                expected(
+                    Role::Subject,
+                    "defensiveness=2000",
+                    "Unsupported:development_of_overlord_fraction Not(1)"
+                ),
+            ]
+        );
+        assert_eq!(of("union"), [nation]);
+        let union = row(&catalog, Kind::SubjectType, "union");
+        assert_eq!(union.subject(), "subject_nation");
     }
 
     #[test]

@@ -474,10 +474,10 @@ impl flatbuffers::SimpleToVerifyInSlice for NavalUnitKind {}
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
 pub const ENUM_MIN_MODIFIER_SOURCE_KIND: u8 = 0;
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
-pub const ENUM_MAX_MODIFIER_SOURCE_KIND: u8 = 57;
+pub const ENUM_MAX_MODIFIER_SOURCE_KIND: u8 = 58;
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
 #[allow(non_camel_case_types)]
-pub const ENUM_VALUES_MODIFIER_SOURCE_KIND: [ModifierSourceKind; 58] = [
+pub const ENUM_VALUES_MODIFIER_SOURCE_KIND: [ModifierSourceKind; 59] = [
   ModifierSourceKind::StaticModifier,
   ModifierSourceKind::EventModifier,
   ModifierSourceKind::TriggeredModifier,
@@ -536,6 +536,7 @@ pub const ENUM_VALUES_MODIFIER_SOURCE_KIND: [ModifierSourceKind; 58] = [
   ModifierSourceKind::CouncilPosition,
   ModifierSourceKind::CouncilConcession,
   ModifierSourceKind::HarmonizedReligion,
+  ModifierSourceKind::SubjectType,
 ];
 
 /// The game feature that a modifier source belongs to. Its name is the script
@@ -611,9 +612,14 @@ impl ModifierSourceKind {
   /// The bonus for having harmonized with a religion or religion group,
   /// copied from the modifier that the religion names, which is the subject
   pub const HarmonizedReligion: Self = Self(57);
+  /// A type of subject nation, with a Subject row for each modifier of the
+  /// subject and an Overlord row for each that its overlord gets from it.
+  /// The conditions of both are on the subject nation. Copied from the
+  /// modifiers that the type names, which are the subjects of the rows.
+  pub const SubjectType: Self = Self(58);
 
   pub const ENUM_MIN: u8 = 0;
-  pub const ENUM_MAX: u8 = 57;
+  pub const ENUM_MAX: u8 = 58;
   pub const ENUM_VALUES: &'static [Self] = &[
     Self::StaticModifier,
     Self::EventModifier,
@@ -673,6 +679,7 @@ impl ModifierSourceKind {
     Self::CouncilPosition,
     Self::CouncilConcession,
     Self::HarmonizedReligion,
+    Self::SubjectType,
   ];
   /// Returns the variant's name or "" if unknown.
   pub fn variant_name(self) -> Option<&'static str> {
@@ -735,6 +742,7 @@ impl ModifierSourceKind {
       Self::CouncilPosition => Some("CouncilPosition"),
       Self::CouncilConcession => Some("CouncilConcession"),
       Self::HarmonizedReligion => Some("HarmonizedReligion"),
+      Self::SubjectType => Some("SubjectType"),
       _ => None,
     }
   }
@@ -3875,7 +3883,8 @@ impl<'a> ModifierCatalog<'a> {
   /// What the row is for when its source does not imply it, as an index
   /// into subjects (0 when none): the estate of a parliament issue, the
   /// culture group of an assimilation bonus, the unit of a unit modifier, or
-  /// the modifier that a harmonized religion names
+  /// the modifier that a harmonized religion or a type of subject nation
+  /// names
   #[inline]
   pub fn row_subjects(&self) -> Option<flatbuffers::Vector<'a, u16>> {
     // Safety:
