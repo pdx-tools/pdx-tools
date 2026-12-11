@@ -54,7 +54,7 @@ vi.mock("./map-wasm", () => ({
     memory: { buffer: new ArrayBuffer(0) },
     module: {
       Eu5CanvasSurface: { init: vi.fn(async () => ({})) },
-      Eu5WasmMapRenderer: { load: () => mocks.app, label_atlas_size: () => 2048 },
+      Eu5WasmMapRenderer: { load: () => mocks.app, label_atlas_size: () => [4096, 2048] },
       setup_eu5_map_wasm: vi.fn(),
       location_borders_at_zoom: vi.fn(),
     },
@@ -215,6 +215,7 @@ describe("EU5 map frame loop", () => {
     writer.enqueueResize({ width: 1280, height: 720, scaleFactor: 2 }, 1);
     await nextFrame();
     await nextFrame();
+    expect(mocks.names.resize).toHaveBeenCalledWith({ width: 1280, height: 720, scaleFactor: 2 });
     expect(mocks.app.render).toHaveBeenCalledTimes(3);
 
     // A hidden map draws nothing, and draws again once it shows.
@@ -239,6 +240,7 @@ describe("EU5 map frame loop", () => {
     await nextFrame();
 
     expect(mocks.names.setNames).toHaveBeenLastCalledWith(names);
+    expect(mocks.names.setColors).toHaveBeenLastCalledWith(new Uint32Array([7]));
     expect(mocks.app.render).toHaveBeenCalledTimes(renders + 1);
     expect(mocks.names.draw).toHaveBeenCalledOnce();
     expect(mocks.names.draw).toHaveBeenCalledWith({ x: 50, y: 0, width: 800, height: 400 });

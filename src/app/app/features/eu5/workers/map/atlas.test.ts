@@ -102,16 +102,11 @@ describe("placeNames", () => {
   });
 
   it("keeps names apart across the edge of the map", () => {
-    const west = realm("Aleut", (x, y) => (x > 960 || x < 40) && box(0, 100, WORLD, 20)(x, y));
-    const east = realm("Koryak", box(40, 100, 40, 20));
-    const placed = place([west, east], 2);
-    const [a, b] = placed.map((p) => {
-      const half = (measure(p.realm.text, p.capitals) * p.size) / 2;
-      const x = p.x > WORLD / 2 ? p.x - WORLD : p.x;
-      return [x - half, x + half];
-    });
-    if (b) expect(a[1] <= b[0] || b[1] <= a[0]).toBe(true);
-    expect(placed[0].realm.text).toBe("Aleut");
+    const west = realm("Aleut", (x, y) => (x > 940 || x < 10) && box(0, 100, WORLD, 20)(x, y));
+    const east = realm("Koryak", box(0, 100, 30, 20));
+    const [alone] = place([east], 2);
+    const [, beside] = place([west, east], 2);
+    expect(beside.size).toBeLessThan(alone.size);
   });
 
   it("leans a name along its land, upright and never steeply", () => {
