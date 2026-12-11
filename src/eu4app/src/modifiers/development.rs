@@ -1,7 +1,8 @@
 //! The cost to develop a province by one: `PS_IMPROVE_PROVINCE_BASE`,
 //! modified by the development cost modifier, then by everything that the
 //! game's tooltip lists together. What countries pay between two saves
-//! confirms it (`pdx-fun modifier-oracles`).
+//! confirms how the modifiers combine (`pdx-fun modifier-oracles`), but not
+//! the limits of their sums and of the cost.
 
 use super::stat::Line;
 use super::{
@@ -48,6 +49,8 @@ pub(crate) const DEVELOPMENT_COST: StatDef = StatDef {
                 "all_power_cost",
             ],
             negated: &[],
+            // Carried over from the original calculation of pdx-tools, which
+            // gives no source for it
             min: Some(-9 * ONE / 10),
             max: None,
         },

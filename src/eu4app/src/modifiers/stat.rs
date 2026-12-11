@@ -43,7 +43,7 @@ pub struct GroupDef {
     pub keys: &'static [&'static str],
     /// Keys that subtract, like `development_efficiency` before 1.34
     pub negated: &'static [&'static str],
-    /// The least and greatest sum, like -90%
+    /// The least and greatest sum
     pub min: Option<i32>,
     pub max: Option<i32>,
 }
