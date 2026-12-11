@@ -312,7 +312,6 @@ impl Eu4Workspace<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::modifiers::{Certainty, DEVELOPMENT_COST, Group, Line, LineSource, Stat};
 
     // Tests generated from: https://docs.google.com/spreadsheets/d/1I45UTLi1twV-std0vq57J_LCJETWLSNEAqJmjhGE-8c/edit#gid=2146778308
     #[test]
@@ -378,33 +377,8 @@ mod tests {
         );
     }
 
-    /// A development cost of 3% for each level, 15% off for each expansion
-    /// of infrastructure, and a modifier
-    fn development_cost(value: i32) -> DevelopmentCost {
-        let line = Line {
-            source: LineSource::Engine("Modifier"),
-            value,
-            certainty: Certainty::Certain,
-        };
-        let [first, second] = DEVELOPMENT_COST.groups else {
-            panic!("two groups");
-        };
-        let group = |def, lines| Group { def, lines };
-        DevelopmentCost {
-            stat: Stat {
-                def: DEVELOPMENT_COST,
-                base: 50 * MODIFIER_VALUE_SCALE,
-                groups: vec![group(*first, vec![]), group(*second, vec![line])],
-            },
-            per_level: 300,
-            per_expansion: -1500,
-            development: 0,
-            expansions: 0,
-        }
-    }
-
-    /// The development costs are in fixed point: in floating point each path
-    /// comes out one cheaper, as 50 × 0.58 is 28.999…
+    /// Each path develops at 26 with an expansion, for 50 × 1.3: 65, though
+    /// 64.999… in floating point
     #[test]
     fn test_institution_cost() {
         fn institution(dev: i32) -> ProvinceDevStrategy {
@@ -414,7 +388,7 @@ mod tests {
                 current_expand_infrastructure: 0,
                 exploitable: true,
             };
-            institution_cost(stats, &development_cost(-2700), 50)
+            institution_cost(stats, &DevelopmentCost::from_sums([0, -2700]), 50)
         }
 
         assert_eq!(
@@ -458,7 +432,7 @@ mod tests {
             exploitable: true,
         };
 
-        let cost = institution_cost(stats, &development_cost(-1000), 50);
+        let cost = institution_cost(stats, &DevelopmentCost::from_sums([-1000, 0]), 50);
         assert_eq!(
             cost,
             ProvinceDevStrategy {

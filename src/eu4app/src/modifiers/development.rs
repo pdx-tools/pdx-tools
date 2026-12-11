@@ -203,6 +203,34 @@ impl ModifierResolver<'_, '_> {
 }
 
 #[cfg(test)]
+impl DevelopmentCost {
+    /// The sums of the development cost modifier and of the other modifiers,
+    /// 3% more for each level of development, and 15% off for each expansion
+    pub(crate) fn from_sums(sums: [i32; 2]) -> Self {
+        let groups = DEVELOPMENT_COST.groups.iter().zip(sums);
+        let groups = groups.map(|(&def, value)| super::Group {
+            def,
+            lines: vec![Line {
+                source: LineSource::Engine("Modifier"),
+                value,
+                certainty: Certainty::Certain,
+            }],
+        });
+        Self {
+            stat: Stat {
+                def: DEVELOPMENT_COST,
+                base: 50 * ONE,
+                groups: groups.collect(),
+            },
+            per_level: 300,
+            per_expansion: -1500,
+            development: 0,
+            expansions: 0,
+        }
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -229,16 +257,36 @@ mod tests {
         }
     }
 
-    /// Ten levels of development cost 3% each from development 10, two such
-    /// for each from 20, and so on: the first 30 levels of a spreadsheet
+    /// The modifiers of developments 3 to 40: 3% for each level from 10, 6%
+    /// from 20, and so on
     #[test]
-    fn development_scales_the_cost() {
+    fn modifiers_of_development() {
         #[rustfmt::skip]
-        let costs = [50, 50, 50, 50, 50, 50, 50, 51, 53, 54, 56, 57, 59, 60, 62, 63, 65, 68, 71, 74, 77, 80, 83, 86, 89, 92, 95, 99];
-        let actual = (3..=30).map(|dev| {
-            let level = development_scaled(dev) * 3 / 100;
-            DEVELOPMENT_COST.evaluate(50 * ONE, [0, level]).total.value / ONE
-        });
-        assert_eq!(actual.collect::<Vec<_>>(), costs);
+        let percents = [
+            0, 0, 0, 0, 0, 0, 0, 3, 6, 9, 12, 15, 18, 21, 24, 27, 30, 36, 42,
+            48, 54, 60, 66, 72, 78, 84, 90, 99, 108, 117, 126, 135, 144, 153, 162, 171, 180, 192,
+        ];
+        let cost = DevelopmentCost::from_sums([0, 0]);
+        let actual = (3..=40).map(|dev| cost.growth(dev, 0));
+        assert_eq!(actual.collect::<Vec<_>>(), percents.map(|x| x * ONE / 100));
+    }
+
+    /// The costs at developments 3 to 30, when infrastructure is expanded at
+    /// each 15
+    #[test]
+    fn costs_of_development() {
+        #[rustfmt::skip]
+        let costs = [
+            ([0, 0], [50, 50, 50, 50, 50, 50, 50, 51, 53, 54, 56, 57, 46, 48, 49, 51, 52, 55, 58, 61, 64, 67, 70, 73, 76, 79, 82, 74]),
+            ([0, -1000], [45, 45, 45, 45, 45, 45, 45, 46, 48, 49, 51, 52, 41, 43, 44, 46, 47, 50, 53, 56, 59, 62, 65, 68, 71, 74, 77, 69]),
+            ([-1000, 0], [45, 45, 45, 45, 45, 45, 45, 46, 47, 49, 50, 51, 41, 43, 44, 45, 47, 49, 52, 55, 58, 60, 63, 66, 68, 71, 74, 67]),
+            ([-1000, -1000], [40, 40, 40, 40, 40, 40, 40, 41, 43, 44, 45, 47, 37, 38, 40, 41, 42, 45, 48, 50, 53, 56, 58, 61, 64, 67, 69, 62]),
+        ];
+        for (sums, costs) in costs {
+            let mut cost = DevelopmentCost::from_sums(sums);
+            cost.per_expansion = -2500;
+            let actual = (3..=30).map(|dev| cost.cost_at(dev, dev / 15, Assume::Certain));
+            assert_eq!(actual.collect::<Vec<_>>(), costs, "{sums:?}");
+        }
     }
 }
