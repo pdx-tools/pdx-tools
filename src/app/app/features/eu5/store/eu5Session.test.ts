@@ -14,7 +14,6 @@ const mocks = vi.hoisted(() => ({
   terminate: vi.fn(),
   read: vi.fn(),
   open: vi.fn(),
-  supported: vi.fn(() => true),
   emit: vi.fn(),
   applyCarry: vi.fn(),
 }));
@@ -41,7 +40,6 @@ vi.mock("@/lib/canvas_courier", () => ({
   },
 }));
 vi.mock("@/lib/captureException", () => ({ captureException: vi.fn() }));
-vi.mock("@/lib/compatibility", () => ({ isWebGPUSupported: mocks.supported }));
 vi.mock("@/lib/events", () => ({ emitEvent: mocks.emit }));
 vi.mock("../campaignCarry", () => ({ applyEu5Carry: mocks.applyCarry }));
 vi.mock("../game-adapter", () => ({
@@ -86,7 +84,6 @@ async function openSession(input = save("previous")) {
 beforeEach(() => {
   vi.resetAllMocks();
   campaignTransitions.failed();
-  mocks.supported.mockReturnValue(true);
   mocks.read.mockImplementation(async (input: Eu5SaveInput) => ({
     save: input.kind === "handle" ? { kind: "file", file: await input.file.getFile() } : input,
     data: new Blob(),

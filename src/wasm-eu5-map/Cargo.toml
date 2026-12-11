@@ -10,11 +10,17 @@ workspace = true
 doctest = false
 crate-type = ["cdylib", "rlib"]
 
+# The graphics API. A build has one, as each adds to the download.
+[features]
+default = ["webgpu"]
+webgl = ["pdx-map/webgl"]
+webgpu = ["pdx-map/webgpu"]
+
 [dependencies]
 eu5app = { workspace = true, features = ["tsify"] }
 eu5save = { workspace = true, default-features = false }
 js-sys = { workspace = true }
-pdx-map = { workspace = true, features = ["tracing", "interaction", "webgpu"] }
+pdx-map = { workspace = true, features = ["tracing", "interaction"] }
 tsify = { workspace = true, default-features = false, features = ["js"] }
 wasm-bindgen = { workspace = true }
 wasm-bindgen-futures = { workspace = true }

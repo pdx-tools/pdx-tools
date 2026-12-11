@@ -8,18 +8,18 @@ use pdx_map::{
     Aabb, CanvasDimensions, Clock, GpuLocationIdx, GpuSurfaceContext, InteractionController,
     KeyboardKey, LocationArrays, LocationBitset, LocationFlags, LogicalPoint, LogicalSize,
     MouseButton, PhysicalSize, R16, SpatialIndex, SurfaceMapRenderer, ViewportBounds,
-    ViewportInsets, WorldPoint, WorldRect, WorldSize, default_clock,
+    ViewportInsets, WorldPoint, WorldRect, WorldSize, WorldTiles, default_clock,
 };
 use std::time::Duration;
-use tsify::Ts;
+use tsify::{Ts, Tsify};
 use wasm_bindgen::prelude::*;
 use web_sys::OffscreenCanvas;
 
 // Re-export common types from wasm-pdxmap
 use wasm_pdx_map::create_screenshot_renderer;
 pub use wasm_pdx_map::{
-    CanvasDisplay, PdxScreenshotRenderer as WasmScreenshotRenderer, PdxWorldScreenshot,
-    WasmQueuedWorkFuture, WasmViewportInsets, get_surface_target,
+    CanvasDisplay, PdxScreenshotRenderer as WasmScreenshotRenderer, WasmViewportInsets,
+    WorldScreenshotPlan, get_surface_target,
 };
 
 #[wasm_bindgen]
@@ -54,6 +54,34 @@ impl Eu5CanvasSurface {
     }
 }
 
+/// A canvas to draw the map on for a screenshot or a recording
+#[wasm_bindgen]
+pub struct Eu5ExportSurface {
+    canvas: OffscreenCanvas,
+    /// With WebGL2, a device draws on one canvas, so each export has its own.
+    own_gpu: Option<GpuSurfaceContext>,
+}
+
+impl std::fmt::Debug for Eu5ExportSurface {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Eu5ExportSurface").finish()
+    }
+}
+
+#[wasm_bindgen]
+impl Eu5ExportSurface {
+    #[wasm_bindgen]
+    pub async fn init(canvas: OffscreenCanvas) -> Result<Eu5ExportSurface, JsError> {
+        let own_gpu = if cfg!(feature = "webgl") {
+            let gpu = GpuSurfaceContext::new(get_surface_target(canvas.clone())).await;
+            Some(gpu.map_err(|e| JsError::new(&format!("Failed to start an export: {e}")))?)
+        } else {
+            None
+        };
+        Ok(Eu5ExportSurface { canvas, own_gpu })
+    }
+}
+
 /// Whether the map at `zoom` draws the borders between locations. The same
 /// rule the live map applies as the player zooms, for a surface that renders
 /// at a zoom of its own.
@@ -68,8 +96,9 @@ pub struct Eu5WasmMapRenderer {
     input: InteractionController,
     /// The view the map draws, written only by `apply_viewport`.
     view: ViewportBounds,
-    /// Which location is at a point and where each location is. The world
-    /// it was built from is not kept.
+    /// The world, kept only if exports upload it to a GPU device of their own
+    tiles: Option<WorldTiles>,
+    /// Which location is at a point and where each location is.
     spatial_index: SpatialIndex,
     spatial_scratch: LocationBitset,
     location_arrays: LocationArrays,
@@ -102,11 +131,14 @@ impl Eu5WasmMapRenderer {
         } = bundle
             .load()
             .map_err(|e| JsError::new(&format!("Failed to load map: {e}")))?;
-        let tiles = surface.pipeline_components.upload_world_tiles(&tiles);
+        let gpu_tiles = surface.pipeline_components.upload_world_tiles(&tiles);
 
         let display: CanvasDimensions = surface.display.into();
-        let renderer =
-            SurfaceMapRenderer::new(surface.pipeline_components, tiles, display.physical_size());
+        let renderer = SurfaceMapRenderer::new(
+            surface.pipeline_components,
+            gpu_tiles,
+            display.physical_size(),
+        );
         let map_size = renderer.hemisphere_size().world();
 
         // Initialize input controller with map size
@@ -116,6 +148,7 @@ impl Eu5WasmMapRenderer {
             map: renderer,
             view: input.viewport_bounds(),
             input,
+            tiles: cfg!(feature = "webgl").then_some(tiles),
             spatial_index,
             spatial_scratch: LocationBitset::new(),
             location_arrays: LocationArrays::new(),
@@ -338,24 +371,39 @@ impl Eu5WasmMapRenderer {
         self.map.resize(PhysicalSize::new(width, height));
     }
 
-    /// Create a separate screenshot renderer that shares GPU resources but operates independently
+    /// Create a separate renderer for an export. It shows the locations of
+    /// this map as of the last `sync_screenshot_renderer`.
     #[wasm_bindgen]
     pub fn create_screenshot_renderer(
         &self,
-        canvas: OffscreenCanvas,
+        surface: Eu5ExportSurface,
     ) -> Result<WasmScreenshotRenderer, JsError> {
-        create_screenshot_renderer(&self.map, canvas)
-            .map_err(|e| JsError::new(&format!("Failed to create screenshot renderer: {e}")))
+        let (Some(gpu), Some(tiles)) = (surface.own_gpu, &self.tiles) else {
+            return create_screenshot_renderer(&self.map, surface.canvas)
+                .map_err(|e| JsError::new(&format!("Failed to create screenshot renderer: {e}")));
+        };
+
+        let size = PhysicalSize::new(surface.canvas.width(), surface.canvas.height());
+        let renderer = self
+            .map
+            .create_detached_screenshot_renderer(gpu, tiles, size);
+        let mut renderer = WasmScreenshotRenderer::new(renderer, size);
+        self.sync_screenshot_renderer(&mut renderer);
+        Ok(renderer)
     }
 
-    /// Start a screenshot of the whole world
+    /// Bring an export up to date with the locations of this map.
     #[wasm_bindgen]
-    pub fn create_world_screenshot(&self) -> Result<PdxWorldScreenshot, JsError> {
-        let world = self.map.hemisphere_size().world();
-        let max_texture = self.map.gpu().max_texture_dimension();
-        PdxWorldScreenshot::new(world, max_texture, |canvas| {
-            create_screenshot_renderer(&self.map, canvas)
-        })
+    pub fn sync_screenshot_renderer(&self, renderer: &mut WasmScreenshotRenderer) {
+        // Without its own GPU device, an export shares the locations.
+        if self.tiles.is_some() {
+            renderer.update_locations(&self.location_arrays);
+        }
+    }
+
+    #[wasm_bindgen]
+    pub fn plan_world_screenshot(&self) -> Result<Ts<WorldScreenshotPlan>, JsError> {
+        Ok(WorldScreenshotPlan::new(&self.map)?.into_ts()?)
     }
 
     /// Synchronize a location array from JS to Rust
@@ -464,11 +512,6 @@ impl Eu5WasmMapRenderer {
     #[wasm_bindgen]
     pub fn set_owner_borders(&mut self, enabled: bool) {
         self.map.set_owner_borders(enabled);
-    }
-
-    #[wasm_bindgen]
-    pub fn queued_work(&self) -> WasmQueuedWorkFuture {
-        WasmQueuedWorkFuture::from_queued_work_future(self.map.queued_work())
     }
 }
 

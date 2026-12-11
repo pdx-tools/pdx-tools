@@ -44,6 +44,7 @@ run = [
         "build:wasm:module wasm_eu5{% if usage.release %} --release{% endif %}",
         "build:wasm:module wasm_eu5_diagnostics{% if usage.release %} --release{% endif %}",
         "build:wasm:module wasm_eu5_map{% if usage.release %} --release{% endif %}",
+        "build:wasm:module wasm_eu5_map --webgl{% if usage.release %} --release{% endif %}",
         "build:wasm:module wasm_hoi4{% if usage.release %} --release{% endif %}",
         "build:wasm:module wasm_imperator{% if usage.release %} --release{% endif %}",
         "build:wasm:module wasm_vic3{% if usage.release %} --release{% endif %}",
@@ -53,7 +54,12 @@ run = [
 
 [tasks."build:wasm:cargo"]
 usage = 'flag "--release"'
-run = "cargo build --profile {% if usage.release %}release{% else %}wasm-dev{% endif %} --target wasm32-unknown-unknown -p wasm-*"
+# The WebGL2 build of a map has the file names of its WebGPU build, so it has a
+# target directory of its own.
+run = [
+    "cargo build --profile {% if usage.release %}release{% else %}wasm-dev{% endif %} --target wasm32-unknown-unknown -p wasm-*",
+    "cargo build --profile {% if usage.release %}release{% else %}wasm-dev{% endif %} --target wasm32-unknown-unknown --target-dir target/webgl -p wasm-eu5-map --no-default-features --features webgl{% if usage.release %} --config src/wasm-eu5-map/webgl-release.toml{% endif %}",
+]
 hide = true
 
 [tasks."build:wasm:module"]
@@ -61,9 +67,10 @@ usage = '''
 arg "<module>" help="Rust library name of the module, for example wasm_eu5"
 arg "[out_dir]" default="src/app/app/wasm" help="Directory for the bindings"
 flag "--release"
+flag "--webgl" help="Use the WebGL2 build of the module"
 '''
 # Group related functions by name to improve Brotli compression.
-run = "wasm-bindgen --target web ./target/wasm32-unknown-unknown/{% if usage.release %}release{% else %}wasm-dev{% endif %}/{{ usage.module }}.wasm --out-dir {{ usage.out_dir }}{% if usage.release %} && wasm-opt -O2 --reorder-functions-by-name {{ usage.out_dir }}/{{ usage.module }}_bg.wasm -o {{ usage.out_dir }}/{{ usage.module }}_bg.wasm{% endif %}"
+run = "wasm-bindgen --target web ./target/{% if usage.webgl %}webgl/{% endif %}wasm32-unknown-unknown/{% if usage.release %}release{% else %}wasm-dev{% endif %}/{{ usage.module }}.wasm --out-dir {{ usage.out_dir }} --out-name {{ usage.module }}{% if usage.webgl %}_webgl{% endif %}{% if usage.release %} && wasm-opt -O2 --reorder-functions-by-name {{ usage.out_dir }}/{{ usage.module }}{% if usage.webgl %}_webgl{% endif %}_bg.wasm -o {{ usage.out_dir }}/{{ usage.module }}{% if usage.webgl %}_webgl{% endif %}_bg.wasm{% endif %}"
 hide = true
 
 [tasks."build:api"]

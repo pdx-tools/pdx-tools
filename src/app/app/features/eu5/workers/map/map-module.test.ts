@@ -30,7 +30,6 @@ const mocks = vi.hoisted(() => {
       commit_box_selection: vi.fn(() => new Uint32Array([1])),
       clear_box_highlight: vi.fn(),
       clear_committed_box_highlight: vi.fn(),
-      queued_work: vi.fn(() => ({ wait: async () => {} })),
       resize: vi.fn(change),
       tick: vi.fn(),
       frame_due: vi.fn(() => frame.due),
@@ -42,12 +41,16 @@ const mocks = vi.hoisted(() => {
   };
 });
 
-vi.mock("../../../../wasm/wasm_eu5_map", () => ({
-  default: vi.fn(async () => ({ memory: { buffer: new ArrayBuffer(0) } })),
-  Eu5CanvasSurface: { init: vi.fn(async () => ({})) },
-  Eu5WasmMapRenderer: { load: () => mocks.app },
-  setup_eu5_map_wasm: vi.fn(),
-  location_borders_at_zoom: vi.fn(),
+vi.mock("./map-wasm", () => ({
+  loadMapWasm: async () => ({
+    memory: { buffer: new ArrayBuffer(0) },
+    module: {
+      Eu5CanvasSurface: { init: vi.fn(async () => ({})) },
+      Eu5WasmMapRenderer: { load: () => mocks.app },
+      setup_eu5_map_wasm: vi.fn(),
+      location_borders_at_zoom: vi.fn(),
+    },
+  }),
 }));
 vi.mock("@/lib/log", () => ({ log: vi.fn() }));
 vi.mock("comlink", () => ({ proxy: (value: unknown) => value, expose: mocks.expose }));
@@ -207,17 +210,6 @@ describe("EU5 map frame loop", () => {
     await nextFrame();
     await nextFrame();
     expect(mocks.app.render).toHaveBeenCalledTimes(4);
-  });
-
-  it("draws every frame in Firefox", async () => {
-    vi.stubGlobal("navigator", {
-      userAgent: "Mozilla/5.0 (rv:145.0) Gecko/20100101 Firefox/145.0",
-    });
-    await openMap();
-    const renders = mocks.app.render.mock.calls.length;
-    await nextFrame();
-    await nextFrame();
-    expect(mocks.app.render).toHaveBeenCalledTimes(renders + 2);
   });
 
   it("keeps drawing after failed frames and logs the failure once", async () => {

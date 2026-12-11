@@ -1,8 +1,6 @@
 import { CanvasCourierHost } from "@/lib/canvas_courier";
 import type { CanvasCourierSurface, CanvasCourierTransport } from "@/lib/canvas_courier";
 import { captureException } from "@/lib/captureException";
-import { isWebGPUSupported } from "@/lib/compatibility";
-import { UnsupportedEnvironmentError } from "@/lib/unsupportedEnvironment";
 import { emitEvent } from "@/lib/events";
 import { registerAnalysisTerminator } from "@/features/engine/analysisLifecycle";
 import type { AnalysisChange } from "@/features/engine/analysisLifecycle";
@@ -191,13 +189,6 @@ class Eu5Session {
   /** Recreate workers when the canvas is replaced. */
   private startMap(surface: CanvasCourierSurface, transport: CanvasCourierTransport): void {
     if (this.destroyed) return;
-    if (!isWebGPUSupported()) {
-      const error = new UnsupportedEnvironmentError("WebGPU is not supported in your browser");
-      this.update({ status: "error", error });
-      this.rejectStep(error);
-      return;
-    }
-
     this.workers?.terminate();
     const workers = Eu5GameAdapter.create();
     this.workers = workers;

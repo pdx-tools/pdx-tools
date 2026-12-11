@@ -121,7 +121,7 @@ wasm-bindgen = { version = "0.2.129", default-features = false }
 wasm-bindgen-futures = "0.4.79"
 wasm-bindgen-test = "0.3.79"
 wasm-pdx-core = { path = "src/wasm-pdx-core" }
-wasm-pdx-map = { path = "src/wasm-pdx-map" }
+wasm-pdx-map = { path = "src/wasm-pdx-map", default-features = false }
 web-sys = "0.3.106"
 webp = "0.3"
 wgpu = { version = "31.0", default-features = false, features = [

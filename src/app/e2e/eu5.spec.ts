@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import { devices } from "@playwright/test";
 import { test, expect, logIn, openSave, campaignDate } from "./fixtures";
 
 // An EU5 1.4 save with a campaign history. The compiled 1.4 game bundle must
@@ -108,4 +110,32 @@ test("share a save, open its permalink, and delete it", async ({ page, visitor }
 
   const gone = await page.request.get(`/api${path}`);
   expect(gone.status()).toBe(404);
+});
+
+test.describe("in Firefox", () => {
+  // The name is enough for Chromium to draw as the app does in Firefox.
+  test.use({ userAgent: devices["Desktop Firefox"].userAgent });
+
+  test("draw the map with WebGL2 and export it", async ({ page }) => {
+    const webGl2 = page.waitForRequest(/wasm_eu5_map_webgl.*\.wasm$/);
+    await page.goto("/");
+    await openSave(page, "eu5", SAVE);
+    await webGl2;
+    await expect(campaignDate(page)).toHaveAttribute("aria-valuetext", "1617 Apr 1");
+
+    const download = page.waitForEvent("download", { timeout: 60_000 });
+    await page.getByRole("button", { name: "Screenshot", exact: true }).click();
+    const png = await readFile(await (await download).path());
+    const colors = await page.evaluate(async (base64) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${base64}`;
+      await image.decode();
+      const ctx = new OffscreenCanvas(256, 128).getContext("2d")!;
+      ctx.drawImage(image, 0, 0, 256, 128);
+      const pixels = new Uint32Array(ctx.getImageData(0, 0, 256, 128).data.buffer);
+      return new Set(pixels).size;
+    }, png.toString("base64"));
+    // Hundreds of countries, and not a blank image
+    expect(colors).toBeGreaterThan(200);
+  });
 });

@@ -20,19 +20,11 @@ const SUPPORT_LINKS = [
   },
 ];
 
-function isWebGPUError(error: unknown): boolean {
-  if (isUnsupportedEnvironment(error)) {
-    return true;
-  }
-
-  const message = getErrorMessage(error).toLowerCase();
-  return message.includes("webgpu");
-}
-
 export const Eu5ErrorDisplay = ({ error }: Eu5ErrorDisplayProps) => {
   const { resetSaveAnalysis } = useEngineActions();
-  const isWebGPU = isWebGPUError(error);
   const detail = getErrorMessage(error);
+  const noGpu =
+    isUnsupportedEnvironment(error) || /webgpu|webgl|initialize gpu/i.test(detail ?? "");
 
   return (
     <div className="absolute inset-0 z-50 flex items-center justify-center bg-game-page px-6 font-game-ui">
@@ -43,20 +35,20 @@ export const Eu5ErrorDisplay = ({ error }: Eu5ErrorDisplayProps) => {
             aria-hidden="true"
           />
           <h2 className="text-[17px] leading-tight font-medium text-game-ink-100">
-            {isWebGPU ? "This browser can't render the map" : "This save didn't load"}
+            {noGpu ? "This browser can't render the map" : "This save didn't load"}
           </h2>
         </div>
 
         <p className="mt-3 text-[12.5px] leading-[1.5] text-game-ink-300">
-          {isWebGPU
-            ? "The EU5 map is drawn with WebGPU, and this browser could not start it."
+          {noGpu
+            ? "The EU5 map is drawn with WebGPU or WebGL2, and this browser could not start either."
             : "The save could not be parsed."}
         </p>
 
-        {isWebGPU ? (
+        {noGpu ? (
           <ul className="mt-3 flex flex-col gap-1 text-[12.5px] leading-[1.5] text-game-ink-500">
             <li>Turn on hardware acceleration in your browser settings.</li>
-            <li>Try Chrome, Edge, or Brave — WebGPU ships there first.</li>
+            <li>Try the latest version of Chrome, Edge, or Firefox.</li>
           </ul>
         ) : null}
 

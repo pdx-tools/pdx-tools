@@ -380,12 +380,8 @@ impl GpuContext {
         let backends = wgpu::Backends::all();
         // WGPU_BACKEND picks another, such as gl to run the tests on the
         // OpenGL ES backend that WebGL2 shares its shaders with
-        Self::instance_of(backends.with_env())
-    }
-
-    fn instance_of(backends: wgpu::Backends) -> wgpu::Instance {
         wgpu::Instance::new(wgpu::InstanceDescriptor {
-            backends,
+            backends: backends.with_env(),
             ..wgpu::InstanceDescriptor::new_without_display_handle()
         })
     }
@@ -492,26 +488,7 @@ impl GpuSurfaceContext {
         tracing::instrument(name = "pdx-map.gpu.new-surface", skip_all, level = "info")
     )]
     pub async fn new(surface: impl Into<SurfaceTarget<'static>>) -> Result<Self, RenderError> {
-        Self::new_surface(GpuContext::create_instance(), surface.into()).await
-    }
-
-    /// Create a new GPU surface context on WebGL2, for browsers that may not
-    /// have WebGPU.
-    ///
-    /// The device draws on the canvas of its WebGL2 context and on no other,
-    /// so [`SurfaceMapRenderer::create_screenshot_renderer`] does not work
-    /// with it. Make another context for another canvas.
-    #[cfg(feature = "webgl")]
-    pub async fn new_webgl(
-        surface: impl Into<SurfaceTarget<'static>>,
-    ) -> Result<Self, RenderError> {
-        Self::new_surface(GpuContext::instance_of(wgpu::Backends::GL), surface.into()).await
-    }
-
-    async fn new_surface(
-        instance: wgpu::Instance,
-        surface: SurfaceTarget<'static>,
-    ) -> Result<Self, RenderError> {
+        let instance = GpuContext::create_instance();
         let surface = instance.create_surface(surface)?;
         let adapter = GpuContext::request_adapter(&instance, Some(&surface)).await?;
         let core = GpuContext::from_instance_and_adapter(instance, adapter).await?;
@@ -1444,7 +1421,11 @@ impl SurfaceMapRenderer {
     }
 
     /// Create an independent screenshot renderer that shares GPU resources but
-    /// operates with a separate surface
+    /// operates with a separate surface.
+    ///
+    /// This does not work with WebGL2, where a device draws on the canvas of
+    /// its context and on no other. See
+    /// [`SurfaceMapRenderer::create_detached_screenshot_renderer`].
     pub fn create_screenshot_renderer(
         &self,
         screenshot_target: SurfaceTarget<'static>,
@@ -1469,14 +1450,32 @@ impl SurfaceMapRenderer {
         Ok(ScreenshotRenderer { renderer })
     }
 
+    /// Create a screenshot renderer on a device of its own, with the settings
+    /// of this renderer. `world` is the world that this renderer draws.
+    ///
+    /// Its locations are blank until
+    /// [`ScreenshotRenderer::update_locations`].
+    pub fn create_detached_screenshot_renderer(
+        &self,
+        components: GpuSurfaceContext,
+        world: &WorldTiles,
+        size: PhysicalSize<u32>,
+    ) -> ScreenshotRenderer {
+        let tiles = components.upload_world_tiles(world);
+        let mut renderer = Self::new(components, tiles, size);
+        let config = renderer.scene.config_mut();
+        *config = *self.scene.config();
+        config.disable_interactions();
+        ScreenshotRenderer { renderer }
+    }
+
     fn queue(&self) -> &wgpu::Queue {
         &self.gpu.gpu.queue
     }
 }
 
 /// Draws on a surface of its own from the location data of the renderer
-/// that made it. It cannot change that data, so every change goes through
-/// the original renderer and makes a frame due there.
+/// that made it, unless it is detached.
 pub struct ScreenshotRenderer {
     renderer: SurfaceMapRenderer,
 }
@@ -1486,6 +1485,11 @@ impl ScreenshotRenderer {
     /// the settings of the one that made it.
     pub fn set_location_borders(&mut self, enabled: bool) {
         self.renderer.set_location_borders(enabled);
+    }
+
+    /// Upload the location data of a detached renderer.
+    pub fn update_locations(&mut self, arrays: &LocationArrays) {
+        self.renderer.update_locations(arrays);
     }
 
     /// Draw `bounds` to the screenshot surface
