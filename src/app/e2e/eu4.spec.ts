@@ -200,8 +200,22 @@ test("type what it costs to expand infrastructure", async ({ page }) => {
     await expect(manaCosts).toHaveText(calculated);
   }
 
-  // It is not for another country.
+  // What can't be a cost gives way to the last one that was typed.
+  await type("7");
+  for (const text of ["abc", "-5", "12.5", "3000000000", "1e400"]) {
+    await cost.fill(text);
+    await cost.press("Tab");
+    await expect(cost).toHaveValue("7");
+  }
+  await type("  ");
+  await expect(cost).toHaveValue("");
+
+  // Each country has its own.
   await type("0");
   await selectCountry(page, "TUR");
   await expect(cost).toHaveValue("");
+  await cost.focus();
+  await cost.press("Tab");
+  await selectCountry(page, "MAM");
+  await expect(cost).toHaveValue("0");
 });

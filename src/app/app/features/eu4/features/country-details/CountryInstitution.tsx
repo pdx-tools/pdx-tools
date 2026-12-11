@@ -16,7 +16,12 @@ import { Link } from "@/components/Link";
 import { Badge } from "@/components/Badge";
 import { calculateInstitutionSteps, consolidateSteps } from "./institutionSteps";
 import { check } from "@/lib/isPresent";
-import { useDevelopmentCostAdjustments, useEu4Actions, useEu4Meta } from "../../store";
+import {
+  useDevelopmentCostAdjustments,
+  useEu4Actions,
+  useEu4Meta,
+  useExpandInfrastructureCosts,
+} from "../../store";
 import { AdjustmentInput } from "../../components/stat-breakdown/AdjustmentInput";
 import { StatPopover } from "../../components/stat-breakdown/StatPopover";
 import styles from "./CountryInstitution.module.css";
@@ -175,11 +180,10 @@ const columns = [
 
 export const CountryInstitution = ({ details }: { details: CountryDetails }) => {
   const { tag } = details;
-  const [typedExpandCost, setTypedExpandCost] = useState<{ tag: string; cost: number }>();
-  const expandCost = typedExpandCost?.tag === tag ? typedExpandCost.cost : undefined;
+  const expandCost = useExpandInfrastructureCosts().get(tag);
   const [edict, setEdict] = useState(true);
   const { countries, provinces } = useDevelopmentCostAdjustments();
-  const { adjustCountryDevelopmentCost } = useEu4Actions();
+  const { adjustCountryDevelopmentCost, setExpandInfrastructureCost } = useEu4Actions();
   const countryAdjustment = countries.get(tag) ?? 0;
   const meta = useEu4Meta();
   // What reorders the rows. Adjusting a province leaves its row in place.
@@ -260,11 +264,8 @@ export const CountryInstitution = ({ details }: { details: CountryDetails }) => 
                   className="w-14 px-1.5 py-0.5 text-right placeholder:text-gray-500 dark:placeholder:text-slate-300/75"
                   placeholder={String(data.expand_infrastructure_cost)}
                   value={expandCost}
-                  onChange={({ value }) =>
-                    setTypedExpandCost(
-                      value === undefined ? undefined : { tag, cost: Math.max(value, 0) },
-                    )
-                  }
+                  max={999}
+                  onChange={(value) => setExpandInfrastructureCost(tag, value)}
                 />
               </span>
             </label>

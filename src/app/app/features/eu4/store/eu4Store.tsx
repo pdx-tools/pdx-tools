@@ -98,6 +98,8 @@ type Eu4State = Eu4StateProps & {
     countries: ReadonlyMap<CountryTag, number>;
     provinces: ReadonlyMap<number, number>;
   };
+  /** What the user typed that countries pay to expand infrastructure */
+  expandInfrastructureCosts: ReadonlyMap<CountryTag, number>;
   watcher: {
     status: "idle" | "running" | "working";
   };
@@ -124,6 +126,7 @@ type Eu4State = Eu4StateProps & {
     stopTimelapse: () => void;
     adjustCountryDevelopmentCost: (tag: CountryTag, value: number | undefined) => void;
     adjustProvinceDevelopmentCost: (provinceId: number, value: number | undefined) => void;
+    setExpandInfrastructureCost: (tag: CountryTag, value: number | undefined) => void;
     startWatcher: (frequency: FileObservationFrequency) => void;
     stopWatcher: () => void;
     updateProvinceColors: (options?: { countryColors?: Uint8Array }) => Promise<void>;
@@ -249,6 +252,7 @@ export const createEu4Store = async ({
     locked: false,
     timelapse: { status: "idle", frame: 0, frames: 0 },
     developmentCostAdjustments: { countries: new Map(), provinces: new Map() },
+    expandInfrastructureCosts: new Map(),
     watcher: {
       status: "idle",
     },
@@ -478,6 +482,8 @@ export const createEu4Store = async ({
           },
         });
       },
+      setExpandInfrastructureCost: (tag, value) =>
+        set({ expandInfrastructureCosts: withEntry(get().expandInfrastructureCosts, tag, value) }),
       startWatcher: (frequency: FileObservationFrequency) => {
         emitEvent({ kind: "Save watching", frequency });
         getEu4Worker().startFileObserver(
@@ -620,6 +626,7 @@ export const useValueFormatPreference = () => useEu4Store((x) => x.prefereredVal
 export const useShowOnetimeLineItems = () => useEu4Store((x) => x.showOneTimeLineItems);
 export const useCountryDrawerVisible = () => useEu4Store((x) => x.countryDrawerVisible);
 export const useDevelopmentCostAdjustments = () => useEu4Store((x) => x.developmentCostAdjustments);
+export const useExpandInfrastructureCosts = () => useEu4Store((x) => x.expandInfrastructureCosts);
 export const useWatcher = () => useEu4Store((x) => x.watcher);
 export const useEu4Timeline = () => useEu4Store(selectTimeline);
 export const useEu4TimelineRequestedDay = () => useEu4Store((x) => x.requestedDay);

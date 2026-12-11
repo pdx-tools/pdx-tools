@@ -4,15 +4,15 @@ import { Input } from "@/components/Input";
 import { keyboardTrigger } from "@/lib/keyboardTrigger";
 
 type InputEvent = React.SyntheticEvent<ComponentRef<typeof Input>>;
-type InputNumberEvent = InputEvent & { value: number | undefined };
 export const InputNumber = forwardRef<
   ComponentRef<typeof Input>,
-  Omit<ComponentPropsWithoutRef<typeof Input>, "value" | "onChange"> & {
-    /** Undefined when the input is empty */
+  Omit<ComponentPropsWithoutRef<typeof Input>, "value" | "onChange" | "max"> & {
+    /** A whole number, or undefined when the input is empty */
     value: number | undefined;
-    onChange: (e: InputNumberEvent) => void;
+    onChange: (value: number | undefined) => void;
+    max: number;
   }
->(function InputNumber({ value, onChange, ...props }, ref) {
+>(function InputNumber({ value, onChange, max, ...props }, ref) {
   const [backing, setBacking] = useState<number | string | undefined>(value);
 
   // When value changes, update the backing store
@@ -23,16 +23,15 @@ export const InputNumber = forwardRef<
   }
 
   const changeCb = (e: InputEvent) => {
-    const text = e.currentTarget.value;
-    const result = text === "" ? undefined : Number(text);
-    if (Number.isNaN(result)) {
+    const text = e.currentTarget.value.trim();
+    const typed = text === "" ? undefined : Number(text);
+    if (typed !== undefined && !(Number.isInteger(typed) && typed >= 0 && typed <= max)) {
+      setBacking(value);
       return;
     }
 
-    onChange({
-      value: result,
-      ...e,
-    });
+    setBacking(typed);
+    onChange(typed);
   };
 
   return (
