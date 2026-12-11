@@ -50,8 +50,10 @@ const GRAY: [number, number, number] = [128, 128, 128];
 
 /** How long a name takes to come, go or change size, in milliseconds */
 const CHANGE = 180;
-/** How long a frame can spend on placing names, in milliseconds */
-const PLACE_BUDGET = 4;
+/** How long a frame can spend on placing names, and again on drawing them, in milliseconds */
+const BUDGET = 4;
+/** How often the names alone can change the map, in milliseconds */
+const STEP = 25;
 /** The names are placed again when the map zooms by this factor */
 const BAND = 1 / SIZE_STEP;
 /** How far past its band a zoom goes before the next one, so that one notch back and forth does not swap names */
@@ -66,7 +68,14 @@ const LINE = 1.6;
 type Picture = { x: number; y: number; width: number; height: number; size: number };
 
 /** A name in the view: its middle in the world, and the size of its letters in device pixels */
-type Seen = { name: PlacedName; x: number; y: number; size: number; alpha: number };
+type Seen = {
+  name: PlacedName;
+  standIn: PlacedName | null;
+  x: number;
+  y: number;
+  size: number;
+  alpha: number;
+};
 
 /** The map under the names */
 type MapUnder = {
@@ -82,8 +91,11 @@ type MapUnder = {
   showLabels: (labels: Float32Array) => void;
 };
 
-/** A name on the map, and the size that it had if it was here before */
-type Shown = { name: PlacedName; before: number | null };
+/**
+ * A name on the map, the size that it had if it was here before, and the
+ * name whose picture it shows until its own is drawn
+ */
+type Shown = { name: PlacedName; before: number | null; standIn: PlacedName | null };
 
 function sameLand(a: Uint16Array, b: Uint16Array): boolean {
   if (a.length !== b.length) return false;
@@ -108,7 +120,9 @@ function landKey(locations: Uint16Array): string {
 export class MapNameLayer {
   /** Where the letters are measured, and drawn on their way to the atlas */
   private readonly ctx: OffscreenCanvasRenderingContext2D;
-  private readonly pictures = new Map<PlacedName, Picture>();
+  private pictures = new Map<PlacedName, Picture>();
+  /** The pictures from before the atlas was last cleared. Each shows until another is drawn over it. */
+  private cleared = new Map<PlacedName, Picture>();
   /** Where the next picture goes in the atlas, and the height of its row */
   private pen = { x: 0, y: 0, row: 0 };
   private names: RealmName[] = [];
@@ -131,6 +145,8 @@ export class MapNameLayer {
   /** The names, their colors or the frame changed since the last draw, or a name is in a change */
   private dirty = true;
   private lastView: Rect | null = null;
+  /** When the names last gave the map their labels */
+  private shownAt = -Infinity;
   private readonly widths = new Map<string, number>();
 
   constructor(
@@ -231,7 +247,7 @@ export class MapNameLayer {
     }
 
     const { band, names } = this.placing;
-    const end = performance.now() + PLACE_BUDGET;
+    const end = performance.now() + BUDGET;
     let step = names.next();
     while (!step.done && performance.now() < end) step = names.next();
     if (!step.done) {
@@ -241,7 +257,6 @@ export class MapNameLayer {
     }
     this.placing = null;
     this.placedAt = now;
-    this.band = band;
 
     const before = this.shown;
     this.shown = new Map();
@@ -250,24 +265,28 @@ export class MapNameLayer {
       const last = before.get(key);
       const stays = last !== undefined && samePlace(last.name, name);
       if (stays) before.delete(key);
-      this.shown.set(key, { name, before: stays ? last.name.size : null });
+      const standIn = stays ? (this.drawn(last.name) ? last.name : last.standIn) : null;
+      this.shown.set(key, { name, before: stays ? last.name.size : null, standIn });
+      // Letters of the same size keep their picture.
+      const picture = stays && this.pictures.get(last.name);
+      if (picture && Math.abs(last.name.size * this.band - name.size * band) < 0.01) {
+        this.pictures.set(name, picture);
+      }
     }
+    this.band = band;
     this.leaving = [...before.values()].map(({ name }) => name);
   }
 
   /** Give the map the names of this view for its next frame, when it or the names changed. */
   draw(view: Rect): void {
     const last = this.lastView;
-    if (
-      !this.dirty &&
-      last &&
-      last.x === view.x &&
-      last.y === view.y &&
-      last.width === view.width &&
-      last.height === view.height
-    ) {
-      return;
-    }
+    const moved =
+      !last ||
+      last.x !== view.x ||
+      last.y !== view.y ||
+      last.width !== view.width ||
+      last.height !== view.height;
+    if (!this.dirty && !moved) return;
     this.dirty = false;
     this.lastView = view;
 
@@ -291,7 +310,12 @@ export class MapNameLayer {
 
     const { worldWidth } = this.map;
     const seen: Seen[] = [];
-    const see = (name: PlacedName, alpha: number, worldSize = name.size) => {
+    const see = (
+      name: PlacedName,
+      standIn: PlacedName | null,
+      alpha: number,
+      worldSize = name.size,
+    ) => {
       // Letters grow with their land up to the largest size, and then hold it.
       const size = Math.min(worldSize * scale.x, largest(name) * scaleFactor);
       const reach = (this.measure(name.realm.text, name.capitals) * size) / 2 + size;
@@ -301,33 +325,49 @@ export class MapNameLayer {
       // Each copy of the world that the view shows
       const first = modulo((name.x - view.x) * scale.x + reach, span) - reach;
       for (let x = first; x - reach <= width; x += span) {
-        seen.push({ name, x: view.x + x / scale.x, y: name.y, size, alpha });
+        seen.push({ name, standIn, x: view.x + x / scale.x, y: name.y, size, alpha });
       }
     };
-    for (const { name, before } of this.shown.values()) {
-      if (before === null) see(name, done);
-      else see(name, 1, before + (name.size - before) * done);
+    for (const { name, before, standIn } of this.shown.values()) {
+      if (before === null) see(name, standIn, done);
+      else see(name, standIn, 1, before + (name.size - before) * done);
     }
     // Last, so that they are the ones that do not fit in a full atlas.
-    for (const name of this.leaving) see(name, 1 - done);
-    this.map.showLabels(this.labels(seen));
+    for (const name of this.leaving) see(name, null, 1 - done);
+    const labels = this.labels(seen);
+    // A frame of a large map is costly, so the names alone change it only
+    // every few frames. They change with each frame of a moving map.
+    if (moved || now - this.shownAt >= STEP) {
+      this.map.showLabels(labels);
+      this.shownAt = now;
+    } else {
+      this.dirty = true;
+    }
   }
 
   /** The labels of these names, as the map takes them */
   private labels(seen: Seen[]): Float32Array {
-    const fit = () =>
-      new Set(seen.filter(({ name }) => this.picture(name)).map(({ name }) => name));
-    const fitting = fit();
-    // A full atlas makes room by dropping the names that are out of view. If
-    // it has none, the names that do not fit do not show.
-    if (seen.some(({ name }) => !fitting.has(name)) && this.pictures.size > fitting.size) {
+    // New pictures take a share of each frame, and the rest wait for the next.
+    const end = performance.now() + BUDGET;
+    const inView = new Set(seen.map(({ name }) => name));
+    for (const name of inView) {
+      if (this.pictures.has(name)) continue;
+      if (performance.now() > end) {
+        this.dirty = true;
+        break;
+      }
+      if (this.picture(name) !== null) continue;
+      // A full atlas makes room by dropping the names that are out of view. If
+      // it has none, the names that do not fit do not show.
+      if ([...this.pictures.keys()].every((other) => inView.has(other))) continue;
       this.clearAtlas();
-      fit();
+      this.dirty = true;
+      this.picture(name);
     }
     return Float32Array.from(
-      seen.flatMap(({ name, x, y, size, alpha }) => {
-        const picture = this.pictures.get(name);
-        if (picture === undefined) return [];
+      seen.flatMap(({ name, standIn, x, y, size, alpha }) => {
+        const picture = this.drawn(name) ?? (standIn && this.drawn(standIn));
+        if (!picture) return [];
         const { x: left, y: top, width, height } = picture;
         const by = size / picture.size;
         return [x, y, width * by, height * by, name.angle, alpha, left, top, width, height];
@@ -335,11 +375,20 @@ export class MapNameLayer {
     );
   }
 
-  /** The picture of a name in the atlas, drawn now if it is new, or null when the atlas is full */
-  private picture(name: PlacedName): Picture | null {
-    const known = this.pictures.get(name);
-    if (known !== undefined) return known;
+  /** The picture of a name, also one from before the atlas was cleared that is still in it */
+  private drawn(name: PlacedName): Picture | undefined {
+    const cleared = this.cleared.get(name);
+    return this.pictures.get(name) ?? (cleared && this.intact(cleared) ? cleared : undefined);
+  }
 
+  /** True for a picture from before the atlas was cleared that no new one is drawn over */
+  private intact({ x, y }: Picture): boolean {
+    const { pen } = this;
+    return y >= pen.y + pen.row || (y >= pen.y && x >= pen.x);
+  }
+
+  /** Draw the picture of a name in the atlas, or give null when the atlas is full */
+  private picture(name: PlacedName): Picture | null {
     const { atlas } = this.map;
     // The map draws a picture between its pixels, which at one for one blurs the letters.
     const detail = Math.max(2, this.frame.scaleFactor);
@@ -370,7 +419,9 @@ export class MapNameLayer {
   }
 
   private clearAtlas(): void {
-    this.pictures.clear();
+    const kept = [...this.cleared].filter(([, picture]) => this.intact(picture));
+    this.cleared = new Map([...kept, ...this.pictures]);
+    this.pictures = new Map();
     this.pen = { x: 0, y: 0, row: 0 };
   }
 
