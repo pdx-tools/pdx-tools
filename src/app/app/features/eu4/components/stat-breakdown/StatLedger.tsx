@@ -20,7 +20,7 @@ const percentFormat = new Intl.NumberFormat(undefined, {
   maximumFractionDigits: 2,
   signDisplay: "exceptZero",
 });
-export const formatPercent = (x: number) => withMinus(percentFormat.format(x));
+const formatPercent = (x: number) => withMinus(percentFormat.format(x));
 
 const amountFormat = new Intl.NumberFormat(undefined, {
   maximumFractionDigits: 2,
@@ -131,9 +131,9 @@ function Row({
 /**
  * Everything that adds up to a stat.
  *
- * `adjustment` is the table rows that edit the user's adjustments. They stand
- * in for the lines of those, at the end of the last group. `replacement` is
- * the row of what the user has the stat be instead.
+ * `adjustment` is the table row that edits the user's adjustment. It stands in
+ * for the line of that adjustment, at the end of the last group. `replacement`
+ * is the row of what the user has the stat be instead.
  */
 export function StatLedger({
   breakdown,
@@ -214,7 +214,7 @@ function Group({
   const lineClass = (line: StatLine) => (toneOf(line.value) === "bad" ? tone.bad : tone.name);
 
   const certain = group.lines.filter((x) => !x.uncertain && !x.user);
-  const user = adjustment ? [] : group.lines.filter((x) => x.user);
+  const user = group.lines.filter((x) => x.user && !(adjustment && x.user === "province"));
   const uncertain = group.lines.filter((x) => x.uncertain);
   const bounds = group.bounds && [group.bounds.lo.sum, group.bounds.hi.sum].map(formatSum);
 

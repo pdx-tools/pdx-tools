@@ -76,6 +76,12 @@ export function StatPopover({
     close(id);
   };
 
+  const onApplyToAll = () => {
+    returnsFocus.current = false;
+    hide();
+    adjustment?.onApplyToAll?.();
+  };
+
   const onHover = (e: PointerEvent, delay: number, action: () => void) => {
     if (e.pointerType === "mouse") {
       clearTimeout(timer.current);
@@ -133,7 +139,7 @@ export function StatPopover({
           stat={stat}
           subject={subject}
           load={load}
-          adjustment={adjustment}
+          adjustment={adjustment?.onApplyToAll ? { ...adjustment, onApplyToAll } : adjustment}
           pinned={pinned}
           onRetry={() => {
             show(true);

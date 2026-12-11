@@ -1,24 +1,21 @@
 import { useState } from "react";
-import type { MouseEventHandler, ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import PencilSquareIcon from "@heroicons/react/16/solid/PencilSquareIcon";
 import XMarkIcon from "@heroicons/react/16/solid/XMarkIcon";
 import { AdjustmentInput } from "./AdjustmentInput";
 import { WideRow } from "./WideRow";
 
-type Edit = {
-  /** Undefined without an adjustment */
-  value: number | undefined;
-  onChange: (value: number | undefined) => void;
-};
-
-export type Adjustment = Edit & {
+export type Adjustment = {
   /**
    * `add` a fraction to the modifiers, where -0.1 is -10%, or `replace` the
    * total with a cost
    */
   effect: "add" | "replace";
-  /** When given, the user can adjust all provinces of the country instead */
-  countryWide?: Edit & { country: string };
+  /** Undefined without an adjustment */
+  value: number | undefined;
+  onChange: (value: number | undefined) => void;
+  /** When given, the user can move the adjustment to all provinces, which closes the breakdown */
+  onApplyToAll?: () => void;
 };
 
 export function AdjustmentLabel({ children }: { children: ReactNode }) {
@@ -30,152 +27,97 @@ export function AdjustmentLabel({ children }: { children: ReactNode }) {
   );
 }
 
-export function RemoveButton({
-  label,
-  onClick,
-}: {
-  label: string;
-  onClick: MouseEventHandler<HTMLElement>;
-}) {
+export function RemoveButton(props: ComponentProps<"button">) {
   return (
     <button
       type="button"
-      aria-label={label}
       className="cursor-pointer rounded p-1 opacity-60 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-sky-600"
-      onClick={onClick}
+      {...props}
     >
       <XMarkIcon className="h-4 w-4" />
     </button>
   );
 }
 
-function AdjustmentField({
-  name,
-  removeLabel,
-  percent,
-  autoFocus,
-  value,
-  onChange,
-  onRemove,
-}: Edit & {
-  name: string;
-  removeLabel: string;
-  percent: boolean;
-  autoFocus?: boolean;
-  onRemove: () => void;
-}) {
-  return (
-    <WideRow
-      name={<AdjustmentLabel>{name}</AdjustmentLabel>}
-      value={
-        <span className="inline-flex items-center gap-1">
-          <AdjustmentInput
-            percent={percent}
-            aria-label={percent ? `${name}, percent` : name}
-            autoFocus={autoFocus}
-            className="w-14"
-            value={value}
-            onChange={onChange}
-          />
-          {percent ? "%" : null}
-          <RemoveButton
-            label={removeLabel}
-            onClick={() => {
-              onRemove();
-              onChange(undefined);
-            }}
-          />
-        </span>
-      }
-    />
-  );
-}
+const buttonClass =
+  "inline-flex cursor-pointer items-center gap-1.5 rounded-sm py-0.5 text-sky-700 hover:underline focus-visible:outline-2 focus-visible:outline-sky-600 dark:text-sky-400";
 
 const labels = {
   add: { start: "Add adjustment", name: "Your adjustment", remove: "Remove adjustment" },
   replace: { start: "Use your own cost", name: "Your cost", remove: "Use the calculated cost" },
 };
 
-/** The user's adjustments, as rows of a breakdown */
+/** The user's adjustment, as a row of a breakdown */
 export function AdjustmentRow({
   effect,
-  countryWide,
+  value,
+  onChange,
+  onApplyToAll,
   editable,
-  ...own
 }: Adjustment & { editable: boolean }) {
   const { start, name, remove } = labels[effect];
   const percent = effect === "add";
-  // Only the user hides a field, as it can be empty while the user types
-  const [shown, setShown] = useState({
-    own: own.value !== undefined,
-    country: countryWide?.value !== undefined,
-  });
-  // Each press of a button hands its focus to the own field, or what adds it
-  const [presses, setPresses] = useState(0);
-  const press = (change: Partial<typeof shown>) => {
-    setShown({ ...shown, ...change });
-    setPresses(presses + 1);
+  // Only the buttons change whether the input shows, as it can be empty while
+  // the user types. Either button hands its focus to what replaces it.
+  const [editing, setEditing] = useState(value !== undefined);
+  const [pressed, setPressed] = useState(false);
+  const edit = (editing: boolean) => {
+    setEditing(editing);
+    setPressed(true);
   };
 
   if (!editable) {
-    return <WideRow name={<AdjustmentLabel>{name}</AdjustmentLabel>} value={own.value} />;
+    return <WideRow name={<AdjustmentLabel>{name}</AdjustmentLabel>} value={value} />;
+  }
+
+  if (!editing) {
+    return (
+      <tr>
+        <td colSpan={2} className="py-1">
+          <button
+            type="button"
+            autoFocus={pressed}
+            className={buttonClass}
+            onClick={() => edit(true)}
+          >
+            <PencilSquareIcon className="h-3.5 w-3.5" />
+            {start}
+          </button>
+        </td>
+      </tr>
+    );
   }
 
   return (
     <>
-      {countryWide && shown.country ? (
-        <AdjustmentField
-          {...countryWide}
-          name="Country-wide adjustment"
-          removeLabel="Remove country-wide adjustment"
-          percent={percent}
-          onRemove={() => press({ country: false })}
-        />
-      ) : null}
-      {shown.own ? (
-        <AdjustmentField
-          key={presses}
-          {...own}
-          name={name}
-          removeLabel={remove}
-          percent={percent}
-          autoFocus={presses > 0}
-          onRemove={() => press({ own: false })}
-        />
-      ) : null}
-      {/* Not when both are adjusted, as one would replace the other */}
-      {countryWide && shown.own !== shown.country ? (
+      <WideRow
+        name={<AdjustmentLabel>{name}</AdjustmentLabel>}
+        value={
+          <span className="inline-flex items-center gap-1">
+            <AdjustmentInput
+              percent={percent}
+              aria-label={percent ? `${name}, percent` : name}
+              autoFocus={pressed}
+              className="w-14"
+              value={value}
+              onChange={onChange}
+            />
+            {percent ? "%" : null}
+            <RemoveButton
+              aria-label={remove}
+              onClick={() => {
+                edit(false);
+                onChange(undefined);
+              }}
+            />
+          </span>
+        }
+      />
+      {onApplyToAll ? (
         <tr>
-          <td colSpan={2}>
-            <label className="ml-5 inline-flex cursor-pointer items-center gap-2 py-0.5 pointer-coarse:py-2">
-              <input
-                type="checkbox"
-                className="size-4 shrink-0 accent-sky-600"
-                checked={shown.country}
-                onChange={() => {
-                  const [from, to] = shown.own ? [own, countryWide] : [countryWide, own];
-                  to.onChange(from.value);
-                  from.onChange(undefined);
-                  setShown({ own: shown.country, country: shown.own });
-                  setPresses(0);
-                }}
-              />
-              All provinces of {countryWide.country}
-            </label>
-          </td>
-        </tr>
-      ) : null}
-      {!shown.own ? (
-        <tr key={presses}>
-          <td colSpan={2} className="py-1">
-            <button
-              type="button"
-              autoFocus={presses > 0}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-sm py-0.5 text-sky-700 hover:underline focus-visible:outline-2 focus-visible:outline-sky-600 dark:text-sky-400"
-              onClick={() => press({ own: true })}
-            >
-              <PencilSquareIcon className="h-3.5 w-3.5" />
-              {start}
+          <td colSpan={2} className="pl-5">
+            <button type="button" className={buttonClass} onClick={onApplyToAll}>
+              Apply to all provinces
             </button>
           </td>
         </tr>

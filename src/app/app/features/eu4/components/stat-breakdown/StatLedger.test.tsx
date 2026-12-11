@@ -153,7 +153,7 @@ test("a line tells when it ends, or else what it is from", () => {
   ]);
 });
 
-test("editing replaces the adjustments", () => {
+test("editing replaces the adjustment of the province only", () => {
   const breakdown = stat([
     group({ label: "Reform", lines: [{ name: "Inward Focus", value: -0.05 }] }),
     group({
@@ -176,6 +176,7 @@ test("editing replaces the adjustments", () => {
     ["Inward Focus", "−5%"],
     ["Modifiers ×1.00"],
     ["Jungle", "+5%"],
+    ["Country-wide adjustment", "+10%"],
     ["editor"],
   ]);
 
