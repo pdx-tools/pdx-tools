@@ -34,6 +34,9 @@ pub struct Label {
 #[derive(Default)]
 struct State {
     labels: Vec<Label>,
+    /// Pictures that wait for the labels that show them, so that a picture
+    /// does not replace the one under a label before that label goes
+    loaded: Vec<Picture>,
     uploads: Vec<Picture>,
     gpu: Option<Gpu>,
 }
@@ -60,8 +63,9 @@ impl LabelLayer {
     /// The size of the atlas that holds the pictures of labels
     pub const ATLAS_SIZE: PhysicalSize<u32> = PhysicalSize::new(4096, 2048);
 
-    /// Put a picture in the atlas, with its top left corner at `x`, `y`. Its
-    /// colors are not premultiplied, as a canvas gives them.
+    /// Put a picture in the atlas, with its top left corner at `x`, `y`, with
+    /// the next labels that are shown. Its colors are not premultiplied, as a
+    /// canvas gives them.
     pub fn load(&self, x: u32, y: u32, width: u32, mut rgba: Vec<u8>) {
         for pixel in rgba.as_chunks_mut::<4>().0 {
             let alpha = u16::from(pixel[3]);
@@ -69,15 +73,17 @@ impl LabelLayer {
                 *channel = ((u16::from(*channel) * alpha + 127) / 255) as u8;
             }
         }
-        self.state().uploads.push(Picture { x, y, width, rgba });
+        self.state().loaded.push(Picture { x, y, width, rgba });
     }
 
     /// Show these labels in place of the ones before. True when that, or a
     /// picture loaded since, changes what the map shows.
     pub fn show(&self, labels: Vec<Label>) -> bool {
         let mut state = self.state();
-        let changed = state.labels != labels || !state.uploads.is_empty();
+        let state = &mut *state;
+        let changed = state.labels != labels || !state.loaded.is_empty();
         state.labels = labels;
+        state.uploads.append(&mut state.loaded);
         changed
     }
 
@@ -319,10 +325,19 @@ mod tests {
         };
         assert!(layer.show(vec![label]));
         assert!(!layer.show(vec![label]));
-        assert!(layer.show(vec![Label { alpha: 0.5, ..label }]));
+        assert!(layer.show(vec![Label {
+            alpha: 0.5,
+            ..label
+        }]));
 
-        // A new picture can be in the place of the one that a label shows.
+        // A new picture can be in the place of the one that a label shows, so
+        // it goes to the atlas with the labels shown after it.
         layer.load(0, 0, 1, vec![255; 4]);
-        assert!(layer.show(vec![Label { alpha: 0.5, ..label }]));
+        assert!(layer.state().uploads.is_empty());
+        assert!(layer.show(vec![Label {
+            alpha: 0.5,
+            ..label
+        }]));
+        assert_eq!(layer.state().uploads.len(), 1);
     }
 }
