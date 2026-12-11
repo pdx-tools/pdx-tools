@@ -773,6 +773,18 @@ const CORE_SOURCES: &[(Kind, &str)] = &[
     (Kind::SubjectType, "common/subject_types"),
 ];
 
+/// As `CORE_SOURCES`, for the kinds that saves refer to by a number
+const NUMBERED_SOURCES: &[(Kind, &str)] = &[
+    (Kind::CustomIdea, "common/custom_ideas"),
+    (Kind::CultureGroup, "common/cultures"),
+    (Kind::Institution, "common/institutions"),
+    (Kind::Isolationism, "common/isolationism"),
+    (Kind::OrthodoxIcon, "common/religions"),
+    (Kind::TradeGood, "common/tradegoods"),
+];
+
+const INCOMPLETE: &str = "the game source is incomplete, so recreate its bundle";
+
 /// Extract the modifier catalog of a game version.
 pub fn extract<P: FileProvider + ?Sized>(
     fs: &P,
@@ -787,11 +799,14 @@ pub fn extract<P: FileProvider + ?Sized>(
     let mut collector = Collector::new(&scripted);
     sources::collect(fs, &mut collector)?;
     let catalog = collector.finish(localization)?;
-    for (kind, dir) in CORE_SOURCES {
-        anyhow::ensure!(
-            catalog.rows.iter().any(|row| row.kind == *kind),
-            "no modifiers in {dir}: the game source is incomplete, so recreate its bundle"
-        );
+    let no_rows = CORE_SOURCES
+        .iter()
+        .filter(|(kind, _)| !catalog.rows.iter().any(|row| row.kind == *kind));
+    let no_numbers = NUMBERED_SOURCES
+        .iter()
+        .filter(|(kind, _)| !catalog.numbered.contains_key(kind));
+    if let Some((kind, dir)) = no_rows.chain(no_numbers).next() {
+        anyhow::bail!("no {kind:?} in {dir}: {INCOMPLETE}");
     }
     Ok(catalog)
 }
@@ -816,16 +831,17 @@ mod tests {
     }
 
     /// A file of each source that the catalog requires
-    const CORE_FILES: [(&str, &str); 6] = [
+    const CORE_FILES: [(&str, &str); 12] = [
         (
             "common/static_modifiers/core.txt",
             "base_values = { land_morale = 1 development_cost = 0 max_absolutism = 0 local_development_cost = 0 }
             prestige = { diplomatic_reputation = 1 }
-            primitive_nation = { development_cost = 0.5 }",
+            primitive_nation = { development_cost = 0.5 }
+            core = { land_morale = 1 }",
         ),
         (
             "common/event_modifiers/core.txt",
-            "core_event = { land_morale = 1 }",
+            "core = { land_morale = 1 }",
         ),
         (
             "common/ideas/core.txt",
@@ -842,8 +858,23 @@ mod tests {
         ),
         (
             "common/subject_types/core.txt",
-            "vassal = { modifier_subject = { modifier = core_event } }",
+            "vassal = { modifier_subject = { modifier = core } }",
         ),
+        (
+            "common/custom_ideas/core.txt",
+            "core_ideas = { transports = { transport_power = 0.2 } }",
+        ),
+        ("common/cultures/core.txt", "germanic = { }"),
+        ("common/institutions/core.txt", "renaissance = { }"),
+        (
+            "common/isolationism/core.txt",
+            "open = { isolation_value = 0 }",
+        ),
+        (
+            "common/religions/core.txt",
+            "christian = { coptic = { country = { } orthodox_icons = { icon_michael = { } } } }",
+        ),
+        ("common/tradegoods/core.txt", "wool = { }"),
     ];
 
     fn catalog(files: &[(&str, &str)]) -> ModifierCatalog {
@@ -886,7 +917,7 @@ mod tests {
             files.remove(index);
             let error = try_catalog(&files).unwrap_err().to_string();
             let dir = path.trim_end_matches("/core.txt");
-            assert!(error.contains(dir), "{error}");
+            assert!(error.contains(dir) && error.contains(INCOMPLETE), "{error}");
         }
     }
 
@@ -1236,8 +1267,21 @@ mod tests {
     }
 
     #[test]
+    fn test_subject_type_of_unknown_modifier() {
+        let path = "common/subject_types/00_subject_types.txt";
+        let files = [(path, "march = { modifier_overlord = { modifier = typo } }")];
+        let error = try_catalog(&[&CORE_FILES, &files[..]].concat()).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("march has an unknown modifier typo")
+        );
+    }
+
+    #[test]
     fn test_sources_that_saves_number() {
-        // Those without modifiers count too
+        // Those without modifiers count too, and those defined again, as by
+        // the core files, do not
         let catalog = catalog(&[
             (
                 "common/custom_ideas/00_custom_ideas.txt",

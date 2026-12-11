@@ -1,7 +1,9 @@
 //! One extractor per source kind. Each reads the files of its directory and
 //! adds a row for each part of a source that carries modifiers.
 
-use super::{Collector, RawRow, VALUE_SCALE, conditions::word, fixed_point, parse, read_dir};
+use super::{
+    Collector, INCOMPLETE, RawRow, VALUE_SCALE, conditions::word, fixed_point, parse, read_dir,
+};
 use crate::FileProvider;
 use anyhow::Context as _;
 use jomini::{Encoding, Windows1252Encoding, text::syntax::Block};
@@ -137,7 +139,9 @@ const TECHNOLOGY_OTHER_KEYS: &[&[u8]] = &[b"year", b"sprite_level"];
 
 pub fn collect<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::Result<()> {
     let path = "common/technology.txt";
-    let data = fs.read_file(path)?;
+    let data = fs
+        .read_file(path)
+        .with_context(|| format!("no {path}: {INCOMPLETE}"))?;
     let technology = parse(path, &data)?;
     let groups = technology
         .ast()
@@ -239,8 +243,8 @@ pub fn collect<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::R
     // A custom idea's fields are its modifier and the costs of its levels
     each(fs, "common/custom_ideas", |_category, block| {
         for (name, idea) in named(block) {
-            c.number(Kind::CustomIdea, &name);
             if c.define(Kind::CustomIdea, &name) {
+                c.number(Kind::CustomIdea, &name);
                 c.row(Kind::CustomIdea, &name)
                     .scale(Scale::CustomIdeaLevel)
                     .modifiers(idea)?;
@@ -421,7 +425,9 @@ pub fn collect<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::R
     })?;
 
     each(fs, "common/cultures", |name, _| {
-        c.number(Kind::CultureGroup, name);
+        if c.define(Kind::CultureGroup, name) {
+            c.number(Kind::CultureGroup, name);
+        }
         Ok(())
     })?;
     each(fs, "common/government_reforms", |name, block| {
@@ -542,7 +548,7 @@ pub fn collect<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::R
     // Religions and what they contain: schools, icons, gurus and their
     // teachings
     each(fs, "common/religions", |group_name, group| {
-        harmonized(c, group_name, group);
+        harmonized(c, group_name, group)?;
         for schools in subs(group, b"religious_schools") {
             for (school, school_block) in named(schools) {
                 if c.define(Kind::ReligiousSchool, &school) {
@@ -554,7 +560,7 @@ pub fn collect<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::R
             if sub(block, b"country").is_none() && sub(block, b"province").is_none() {
                 continue;
             }
-            harmonized(c, &religion, block);
+            harmonized(c, &religion, block)?;
             for papacy in subs(block, b"papacy") {
                 papal_council(c, papacy)?;
             }
@@ -579,8 +585,8 @@ pub fn collect<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::R
             )?;
             for icons in subs(block, b"orthodox_icons") {
                 for (icon, icon_block) in named(icons) {
-                    c.number(Kind::OrthodoxIcon, &icon);
                     if c.define(Kind::OrthodoxIcon, &icon) {
+                        c.number(Kind::OrthodoxIcon, &icon);
                         c.row(Kind::OrthodoxIcon, &icon).mixed(icon_block)?;
                     }
                 }
@@ -661,17 +667,19 @@ pub fn collect<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::R
         Ok(())
     })?;
 
-    modifier_blocks(
-        fs,
-        c,
-        "common/isolationism",
-        Kind::Isolationism,
-        Scope::Country,
-    )?;
     let mut levels = Vec::new();
     each(fs, "common/isolationism", |name, block| {
-        let value = number(block, b"isolation_value")?;
-        levels.extend(value.map(|value| (value, name.to_string())));
+        if c.define(Kind::Isolationism, name) {
+            blocks(
+                c,
+                Kind::Isolationism,
+                name,
+                block,
+                &[(b"modifier", Role::Base, Scope::Country, Scale::None)],
+            )?;
+            let value = number(block, b"isolation_value")?;
+            levels.extend(value.map(|value| (value, name.to_string())));
+        }
         Ok(())
     })?;
     levels.retain(|(value, _)| *value >= 0);
@@ -761,8 +769,8 @@ pub fn collect<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::R
     })?;
 
     each(fs, "common/institutions", |name, block| {
-        c.number(Kind::Institution, name);
         if c.define(Kind::Institution, name) {
+            c.number(Kind::Institution, name);
             blocks(
                 c,
                 Kind::Institution,
@@ -832,8 +840,8 @@ pub fn collect<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::R
     })?;
 
     each(fs, "common/tradegoods", |name, block| {
-        c.number(Kind::TradeGood, name);
         if c.define(Kind::TradeGood, name) {
+            c.number(Kind::TradeGood, name);
             blocks(
                 c,
                 Kind::TradeGood,
@@ -1242,31 +1250,34 @@ fn terrain<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::Resul
     Ok(())
 }
 
-/// Add a row with a copy of the event or static modifier that a source names
+/// Add a row with a copy of the event or static modifier that a source names,
+/// which may be empty
 fn copied<'c>(
     c: &'c mut Collector<'_, '_, '_>,
     kind: Kind,
     name: &str,
     modifier: &str,
-) -> &'c mut RawRow {
-    let mut entries = c.entries_of(Kind::EventModifier, modifier);
-    if entries.is_empty() {
-        entries = c.entries_of(Kind::StaticModifier, modifier);
-    }
+) -> anyhow::Result<&'c mut RawRow> {
+    let source = [Kind::EventModifier, Kind::StaticModifier]
+        .into_iter()
+        .find(|kind| c.defined.contains(&(kind.0, modifier.to_string())))
+        .with_context(|| format!("{name} has an unknown modifier {modifier}"))?;
+    let entries = c.entries_of(source, modifier);
     let row = c.row(kind, name).subject(modifier).label(modifier);
     for (key, value) in &entries {
         row.entry(key, *value);
     }
-    row
+    Ok(row)
 }
 
 /// The bonus for harmonizing with a religion or group
-fn harmonized(c: &mut Collector, name: &str, block: Block<'_, '_>) {
+fn harmonized(c: &mut Collector, name: &str, block: Block<'_, '_>) -> anyhow::Result<()> {
     if let Some(modifier) = scalar(block, b"harmonized_modifier")
         && c.define(Kind::HarmonizedReligion, name)
     {
-        copied(c, Kind::HarmonizedReligion, name, &modifier);
+        copied(c, Kind::HarmonizedReligion, name, &modifier)?;
     }
+    Ok(())
 }
 
 /// The modifiers of each type of subject nation, with those of the type that
@@ -1335,7 +1346,7 @@ fn subject_types<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow:
                 );
             }
             let condition = c.condition_with(Root::Country, &atoms, trigger.as_slice())?;
-            copied(c, Kind::SubjectType, name, modifier)
+            copied(c, Kind::SubjectType, name, modifier)?
                 .role(*role)
                 .condition(condition);
         }
