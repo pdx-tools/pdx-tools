@@ -3,8 +3,7 @@
 //! records. This is the only code that knows the layout of the save.
 
 use super::{
-    Certainty, Contribution, ISOLATIONISM, ModifierResolver, ORTHODOX_ICONS, Scope, TRADE_GOODS,
-    Truth, climate_name, fixed, terrain_names,
+    Certainty, Contribution, ModifierResolver, Scope, Truth, climate_name, fixed, terrain_names,
 };
 use eu4game::modifiers::{
     MODIFIER_VALUE_SCALE, ModifierRole, ModifierRow, ModifierScale, ModifierScope,
@@ -183,7 +182,10 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
             sink.source(Kind::AgeAbility, ability, countrywide);
         }
         for &goods in &country.traded_bonus {
-            if let Some(goods) = TRADE_GOODS.get(usize::from(goods)) {
+            // 0 is no goods
+            if let Some(i) = usize::from(goods).checked_sub(1)
+                && let Some(goods) = self.catalog().numbered(Kind::TradeGood).nth(i)
+            {
                 sink.source(Kind::TradeGood, goods, |row| {
                     row.role() == ModifierRole::TradingIn
                 });
@@ -749,7 +751,7 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
             && let Some(icon) = country
                 .current_icon
                 .and_then(|x| usize::try_from(x).ok())
-                .and_then(|x| ORTHODOX_ICONS.get(x))
+                .and_then(|x| self.catalog().numbered(Kind::OrthodoxIcon).nth(x))
         {
             sink.source(Kind::OrthodoxIcon, icon, countrywide);
         }
@@ -772,14 +774,15 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
         if country.religion.as_deref() == Some("shinto")
             && let Some(level) = usize::try_from(country.isolationism)
                 .ok()
-                .and_then(|x| ISOLATIONISM.get(x))
+                .and_then(|x| self.catalog().numbered(Kind::Isolationism).nth(x))
         {
             sink.source(Kind::Isolationism, level, countrywide);
         }
     }
 
     fn institutions(&self, sink: &mut Sink<'_, 'w, 'g>, country: &Country) {
-        for (name, embraced) in super::INSTITUTIONS.iter().zip(&country.institutions) {
+        let names = self.catalog().numbered(Kind::Institution);
+        for (name, embraced) in names.zip(&country.institutions) {
             if *embraced > 0 {
                 sink.source(Kind::Institution, name, countrywide);
             }

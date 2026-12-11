@@ -5,6 +5,7 @@
 use super::{ModifierResolver, fixed};
 use eu4game::modifiers::{
     ConditionInstruction, ConditionOp, ConditionOperand, ConditionProgram, ConditionScope,
+    ModifierSourceKind as Kind,
 };
 use eu4save::{
     CountryTag, PdsDate, ProvinceId,
@@ -156,6 +157,10 @@ impl<'g> ModifierResolver<'_, 'g> {
             ConditionOperand::Province(id) => Some(id),
             _ => None,
         };
+        let institution = || {
+            let mut names = self.catalog.numbered(Kind::Institution);
+            names.position(|x| x == string)
+        };
         let at_least = |value: f32| Truth::from(fixed(value) >= number);
 
         // Scope independent atoms
@@ -176,7 +181,7 @@ impl<'g> ModifierResolver<'_, 'g> {
                 return target.is_some_and(|x| !x.is_none()).into();
             }
             Op::IsInstitutionEnabled => {
-                return match super::INSTITUTIONS.iter().position(|&x| x == string) {
+                return match institution() {
                     Some(i) => save.game.institutions.get(i).is_some_and(|&x| x > 0).into(),
                     None => Truth::Unknown,
                 };
@@ -278,12 +283,10 @@ impl<'g> ModifierResolver<'_, 'g> {
                     Op::HasPersonalDeity => {
                         (country.personal_deity.as_deref() == Some(string)).into()
                     }
-                    Op::HasInstitution => {
-                        match super::INSTITUTIONS.iter().position(|&x| x == string) {
-                            Some(i) => country.institutions.get(i).is_some_and(|&x| x > 0).into(),
-                            None => Truth::Unknown,
-                        }
-                    }
+                    Op::HasInstitution => match institution() {
+                        Some(i) => country.institutions.get(i).is_some_and(|&x| x > 0).into(),
+                        None => Truth::Unknown,
+                    },
                     Op::NationalFocus => {
                         use eu4save::models::NationalFocus as F;
                         let focus = match country.national_focus {

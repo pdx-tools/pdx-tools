@@ -6,7 +6,7 @@ use eu4app::{Eu4Workspace, InstitutionCost, StatBreakdown};
 use eu4game::modifiers::{ConditionOp, ConditionOperand};
 use eu4save::models::{CustomNationalIdea, GameState};
 use eu4save::{CountryTag, ProvinceId};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 /// A save, or None to skip a test without game data that has a modifier
 /// catalog, unless `PDX_REQUIRE_TEST_ASSETS=1`
@@ -243,8 +243,19 @@ fn countries_of_players() {
                 let idea = |index| CustomNationalIdea { level: 1, index };
                 country.custom_national_ideas = ideas.into_iter().map(idea).collect();
             }
-            if tag.as_str() == "LPP" {
-                country.raw_development = 1863.0;
+            match tag.as_str() {
+                "LPP" => country.raw_development = 1863.0,
+                "MOS" => {
+                    country.religion = Some("orthodox".to_string());
+                    country.current_icon = Some(1);
+                    country.institutions = vec![1, 0, 0, 0, 1, 0, 0, 0];
+                }
+                "JAP" => {
+                    country.religion = Some("shinto".to_string());
+                    country.isolationism = 4;
+                    country.traded_bonus = vec![0, 24];
+                }
+                _ => {}
             }
         }
     });
@@ -266,6 +277,33 @@ fn countries_of_players() {
         })
     });
     assert_eq!(custom, [[0, 2, 0], [1, 2, 0], [6, 2, 0], [7, 2, 1]]);
+
+    // What the save refers to by a number
+    let numbered = |tag: &str| {
+        let modifiers = resolver.country_modifiers(tag.parse().unwrap()).unwrap();
+        let rows = modifiers.contributions().iter();
+        rows.map(|x| catalog.row_by_id(x.row))
+            .filter(|row| {
+                use ModifierSourceKind as Kind;
+                [
+                    Kind::Institution,
+                    Kind::Isolationism,
+                    Kind::OrthodoxIcon,
+                    Kind::TradeGood,
+                ]
+                .contains(&row.kind())
+            })
+            .map(|row| row.name())
+            .collect::<BTreeSet<_>>()
+    };
+    assert_eq!(
+        numbered("MOS"),
+        BTreeSet::from(["feudalism", "global_trade", "icon_eleusa"])
+    );
+    assert_eq!(
+        numbered("JAP"),
+        BTreeSet::from(["closed_doors_isolation", "tropical_wood"])
+    );
 
     // Subjects of players do not get the bonuses to the AI, and tributaries
     // may. Those of the AI do.
