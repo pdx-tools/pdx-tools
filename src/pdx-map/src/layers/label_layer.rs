@@ -72,9 +72,13 @@ impl LabelLayer {
         self.state().uploads.push(Picture { x, y, width, rgba });
     }
 
-    /// Show these labels in place of the ones before
-    pub fn show(&self, labels: Vec<Label>) {
-        self.state().labels = labels;
+    /// Show these labels in place of the ones before. True when that, or a
+    /// picture loaded since, changes what the map shows.
+    pub fn show(&self, labels: Vec<Label>) -> bool {
+        let mut state = self.state();
+        let changed = state.labels != labels || !state.uploads.is_empty();
+        state.labels = labels;
+        changed
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -296,5 +300,29 @@ impl Gpu {
                 self.instances = Some((buffer, instances.len() as u32));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_new_labels_or_pictures_change_the_map() {
+        let layer = LabelLayer::default();
+        let label = Label {
+            center: WorldPoint::new(20.0, 12.0),
+            size: [8.0, 4.0],
+            angle: 0.0,
+            alpha: 1.0,
+            picture: [0.0, 0.0, 1.0, 1.0],
+        };
+        assert!(layer.show(vec![label]));
+        assert!(!layer.show(vec![label]));
+        assert!(layer.show(vec![Label { alpha: 0.5, ..label }]));
+
+        // A new picture can be in the place of the one that a label shows.
+        layer.load(0, 0, 1, vec![255; 4]);
+        assert!(layer.show(vec![Label { alpha: 0.5, ..label }]));
     }
 }
