@@ -3,7 +3,7 @@ use eu4app::{Assume, Certainty, Eu4Workspace, InstitutionCost, StatBreakdown};
 use eu4game::modifiers::{
     ConditionOp, ConditionOperand, MODIFIER_VALUE_SCALE, ModifierRole, ModifierSourceKind,
 };
-use eu4save::models::{CustomNationalIdea, GameState};
+use eu4save::models::{CustomNationalIdea, Eu4Save, GameState};
 use eu4save::{CountryTag, ProvinceId};
 use std::collections::{BTreeSet, HashMap};
 
@@ -14,8 +14,12 @@ fn workspace_with_modifiers(save: &str) -> Option<Eu4Workspace<'static>> {
 }
 
 fn edited(save: &str, edit: impl FnOnce(&mut GameState)) -> Option<Eu4Workspace<'static>> {
+    edited_save(save, |save| edit(&mut save.game))
+}
+
+fn edited_save(save: &str, edit: impl FnOnce(&mut Eu4Save)) -> Option<Eu4Workspace<'static>> {
     let mut out = parse(save);
-    edit(&mut out.save.game);
+    edit(&mut out.save);
     let ws = Eu4Workspace::embedded(out.save, out.encoding);
     if ws.modifiers().is_some() {
         return Some(ws);
@@ -210,6 +214,36 @@ fn centers_of_trade_by_port() {
             "{name}"
         );
     }
+}
+
+/// Whether a center of trade is a port is only unknown in the random part of
+/// the world
+#[test]
+fn ports_of_a_random_new_world() {
+    let ws = edited_save("Lippe.eu4", |save| {
+        save.meta.is_random_new_world = true;
+        for id in [852, 227] {
+            let provinces = &mut save.game.provinces;
+            let province = provinces.get_mut(&ProvinceId::from(id)).unwrap();
+            province.center_of_trade = 2;
+        }
+    });
+    let Some(ws) = ws else { return };
+    let centers = |id| {
+        let cost = breakdown(&ws, id, 0.0);
+        let lines = cost.groups.into_iter().flat_map(|x| x.lines);
+        lines
+            .filter(|x| ["Entrepot", "Market Town"].contains(&x.name.as_str()))
+            .map(|x| (x.name, x.uncertain))
+            .collect::<Vec<_>>()
+    };
+    // Mexico and Lisbon
+    let [entrepot, market_town] = ["Entrepot", "Market Town"].map(String::from);
+    assert_eq!(
+        centers(852),
+        [(entrepot.clone(), true), (market_town, true)]
+    );
+    assert_eq!(centers(227), [(entrepot, false)]);
 }
 
 /// A desert of 25 development whose infrastructure was expanded once, for

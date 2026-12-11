@@ -430,6 +430,16 @@ impl<'g> ModifierResolver<'_, 'g> {
                         Some(tag) => self.world.state(id, tag).is_some().into(),
                         None => Truth::False,
                     },
+                    // Game data only has the historical New World
+                    Op::HasPort
+                        if save.meta.is_random_new_world
+                            && !matches!(
+                                self.world.name(geo.continent),
+                                Some("europe" | "asia" | "africa" | "oceania")
+                            ) =>
+                    {
+                        Truth::Unknown
+                    }
                     Op::HasPort => match self.ws.game.get_province(&id).and_then(|x| x.has_port) {
                         Some(has_port) => has_port.into(),
                         None => Truth::Unknown,
