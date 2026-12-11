@@ -5,7 +5,7 @@
 
 use super::{
     Assume, Certainty, GroupDef, Line, LineSource, MODIFIER_VALUE_SCALE, ModifierResolver,
-    ModifierSourceKind, ProvinceModifiers, Stat, StatBase, StatDef, development_scaled,
+    ModifierSourceKind, ProvinceModifiers, Stat, StatBase, StatDef, development_scaled, fixed,
 };
 use crate::models::{StatBetter, StatBreakdown, StatOp};
 use eu4save::ProvinceId;
@@ -14,10 +14,10 @@ const ONE: i32 = MODIFIER_VALUE_SCALE;
 
 /// `PS_IMPROVE_PROVINCE_CAPITAL_DISCOUNT`: the discount of the capital for
 /// each 100 total development of the country
-const CAPITAL_DISCOUNT_PER_100: i32 = ONE / 20;
+const CAPITAL_DISCOUNT_PER_100: i64 = ONE as i64 / 20;
 
 /// The most that the capital discount takes off
-const CAPITAL_DISCOUNT_MAX: i32 = ONE / 2;
+const CAPITAL_DISCOUNT_MAX: i64 = ONE as i64 / 2;
 
 pub const DEVELOPMENT_COST: StatDef = StatDef {
     label: "Development cost",
@@ -91,14 +91,14 @@ impl DevelopmentCost {
         }
 
         if let Some(owner) = owner.filter(|c| c.capital == province.id) {
-            let discount = f64::from(owner.raw_development) / 100.0;
-            let discount = (discount * f64::from(CAPITAL_DISCOUNT_PER_100)) as i32;
+            let discount = i64::from(fixed(owner.raw_development)) * CAPITAL_DISCOUNT_PER_100
+                / (100 * i64::from(ONE));
             // The fixed point of the game has three decimals
             let discount = (discount / 10 * 10).min(CAPITAL_DISCOUNT_MAX);
             if discount > 0 {
                 stat.groups[MODIFIERS].lines.push(Line {
                     source: LineSource::Engine("Capital city"),
-                    value: -discount,
+                    value: -(discount as i32),
                     certainty: Certainty::Certain,
                 });
             }

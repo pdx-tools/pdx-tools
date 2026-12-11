@@ -245,6 +245,8 @@ fn countries_of_players() {
             }
             match tag.as_str() {
                 "LPP" => country.raw_development = 1863.0,
+                // 20.1% off, which is less in floating point
+                "FRA" => country.raw_development = 402.0,
                 "MOS" => {
                     country.religion = Some("orthodox".to_string());
                     country.current_icon = Some(1);
@@ -318,9 +320,11 @@ fn countries_of_players() {
     assert_eq!(bonus(4810), Some(true));
     assert_eq!(bonus(279), Some(false));
 
-    // At most half off
-    let capital = breakdown(&ws, 4775, 0.0);
-    assert!(lines(&capital, 1).contains(&("Capital city", -0.5)));
+    // 5% off for each 100 development, at most half
+    for (id, discount) in [(183, -0.201), (4775, -0.5)] {
+        let capital = breakdown(&ws, id, 0.0);
+        assert!(lines(&capital, 1).contains(&("Capital city", discount)));
+    }
 }
 
 /// What the types of subjects give, of which some is on conditions about the
