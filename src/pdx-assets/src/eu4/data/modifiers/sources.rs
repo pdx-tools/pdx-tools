@@ -448,13 +448,17 @@ pub fn collect<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::R
                 .condition(condition)
                 .mixed(conditional)?;
         }
-        // The bonus for each culture that the country has assimilated
-        for cultures in subs(block, b"assimilation_cultures") {
-            for (culture, modifiers) in named(cultures) {
+        // The bonus for each culture group that the country has assimilated
+        for groups in subs(block, b"assimilation_cultures") {
+            for (group, modifiers) in named(groups) {
+                anyhow::ensure!(
+                    c.defined.contains(&(Kind::CultureGroup.0, group.clone())),
+                    "{name} assimilates an unknown culture group {group}"
+                );
                 c.row(Kind::GovernmentReform, name)
                     .role(Role::Assimilation)
-                    .subject(&culture)
-                    .label(culture.clone())
+                    .subject(&group)
+                    .label(group.clone())
                     .mixed(modifiers)?;
             }
         }

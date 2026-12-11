@@ -1267,15 +1267,22 @@ mod tests {
     }
 
     #[test]
-    fn test_subject_type_of_unknown_modifier() {
-        let path = "common/subject_types/00_subject_types.txt";
-        let files = [(path, "march = { modifier_overlord = { modifier = typo } }")];
-        let error = try_catalog(&[&CORE_FILES, &files[..]].concat()).unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains("march has an unknown modifier typo")
-        );
+    fn test_unknown_names() {
+        for (path, data, expected) in [
+            (
+                "common/subject_types/00_subject_types.txt",
+                "march = { modifier_overlord = { modifier = typo } }",
+                "march has an unknown modifier typo",
+            ),
+            (
+                "common/government_reforms/00_reforms.txt",
+                "mughals = { assimilation_cultures = { typo = { land_morale = 0.1 } } }",
+                "mughals assimilates an unknown culture group typo",
+            ),
+        ] {
+            let error = try_catalog(&[&CORE_FILES, &[(path, data)][..]].concat()).unwrap_err();
+            assert!(error.to_string().contains(expected), "{error}");
+        }
     }
 
     #[test]
@@ -1380,7 +1387,7 @@ mod tests {
             ),
             (
                 "common/government_reforms/00_reforms.txt",
-                "assimilation = { assimilation_cultures = { altaic = { land_morale = 0.1 effect = { x = y } } } }",
+                "assimilation = { assimilation_cultures = { germanic = { land_morale = 0.1 effect = { x = y } } } }",
             ),
             (
                 "common/buildings/00_buildings.txt",
@@ -1473,7 +1480,7 @@ mod tests {
         let assimilation = row(&catalog, Kind::GovernmentReform, "assimilation");
         assert_eq!(
             (assimilation.row().role, assimilation.subject()),
-            (Role::Assimilation, "altaic")
+            (Role::Assimilation, "germanic")
         );
 
         let wharf = row(&catalog, Kind::Building, "wharf");
