@@ -124,7 +124,14 @@ wasm-pdx-core = { path = "src/wasm-pdx-core" }
 wasm-pdx-map = { path = "src/wasm-pdx-map" }
 web-sys = "0.3.106"
 webp = "0.3"
-wgpu = { version = "31.0" }
+wgpu = { version = "31.0", default-features = false, features = [
+  "dx12",
+  "gles",
+  "metal",
+  "std",
+  "vulkan",
+  "wgsl",
+] }
 winit = "0.30"
 zstd = { version = "0.14", default-features = false }
 

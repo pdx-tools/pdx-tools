@@ -150,9 +150,9 @@ impl Eu5WasmMapRenderer {
     /// be shaped like.
     #[wasm_bindgen]
     pub fn viewport_world_rect(&self) -> Vec<u32> {
-        let rect = self.input.viewport_bounds().rect;
+        let rect = self.input.viewport_bounds().snapped();
         vec![
-            rect.origin.x,
+            rect.origin.x % self.map.hemisphere_size().world().width,
             rect.origin.y,
             rect.size.width,
             rect.size.height,
@@ -352,7 +352,8 @@ impl Eu5WasmMapRenderer {
     #[wasm_bindgen]
     pub fn create_world_screenshot(&self) -> Result<PdxWorldScreenshot, JsError> {
         let world = self.map.hemisphere_size().world();
-        PdxWorldScreenshot::new(world, |canvas| {
+        let max_texture = self.map.gpu().max_texture_dimension();
+        PdxWorldScreenshot::new(world, max_texture, |canvas| {
             create_screenshot_renderer(&self.map, canvas)
         })
     }

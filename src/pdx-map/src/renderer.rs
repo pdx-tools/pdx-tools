@@ -50,8 +50,8 @@ impl LayerEntry {
     }
 }
 
-/// Maximum texture dimension supported
-pub(crate) const MAX_TEXTURE_DIMENSION: u32 = 8192;
+/// The largest texture dimension to ask of a GPU. WebGL2 can have less.
+const MAX_TEXTURE_DIMENSION: u32 = 8192;
 
 /// Width of the textures that hold data arrays: the world tiles and the
 /// locations. Shaders find texel `i` at `(i % W, i / W)`, so this must match
@@ -143,6 +143,8 @@ pub(crate) struct RenderConfig {
     pub enable_location_borders: bool,
     pub enable_owner_borders: bool,
     pub interaction_mask: LocationFlags,
+    /// Logical width of a stripe and its gap, at zoom 1 and below
+    pub stripe_width: f32,
 }
 
 impl RenderConfig {
@@ -153,6 +155,7 @@ impl RenderConfig {
             enable_location_borders: true,
             enable_owner_borders: true,
             interaction_mask: LocationFlags::INTERACTION,
+            stripe_width: STRIPE_WIDTH,
         }
     }
 
@@ -177,11 +180,12 @@ impl RenderConfig {
 struct ResolveUniforms {
     tile_width: u32,
     tile_height: u32,
-    view_x: u32,
-    view_y: u32,
+    // In world pixels. Whole numbers, unless the view is upscaled.
+    view_x: f32,
+    view_y: f32,
 
-    view_width: u32,
-    view_height: u32,
+    view_width: f32,
+    view_height: f32,
     surface_width: u32,
     surface_height: u32,
 
@@ -197,11 +201,8 @@ struct ResolveUniforms {
 /// the screen edge while panning. Covers an owner border on a 4x display.
 ///
 /// This is the upper limit. [`GuardBand`] shrinks it on an axis where the
-/// output is near [`MAX_TEXTURE_DIMENSION`], down to zero at the limit.
-const GUARD_BAND: u32 = 8;
-
-/// Widest output that keeps the full guard band on its left and right.
-pub(crate) const MAX_SEAMLESS_WIDTH: u32 = MAX_TEXTURE_DIMENSION - 2 * GUARD_BAND;
+/// output is near the largest texture of the GPU, down to zero at the limit.
+pub(crate) const GUARD_BAND: u32 = 8;
 
 /// Uniforms for the shade pass: the appearance
 #[repr(C)]
@@ -213,7 +214,7 @@ struct ShadeUniforms {
     enable_owner_borders: u32,
 
     interaction_mask: u32,
-    scale_factor: f32,
+    stripe_width: f32,
     stripe_phase_x: f32,
     stripe_phase_y: f32,
 
@@ -237,6 +238,7 @@ const LOCATION_BORDER_WIDTH: f32 = 1.0;
 const OWNER_BORDER_WIDTH: f32 = 1.0;
 /// Logical width of the light band inside an owner border
 const OWNER_GLOW_WIDTH: f32 = 2.0;
+const STRIPE_WIDTH: f32 = 8.0;
 
 /// Strength of the border darkening for a zoom level.
 ///
@@ -267,11 +269,15 @@ fn border_radius(logical_width: f32, zoom_level: f32, scale_factor: f32) -> u32 
 }
 
 impl ShadeUniforms {
-    fn new(config: &RenderConfig, bounds: ViewportBounds, size: PhysicalSize<u32>) -> Self {
+    fn new(
+        config: &RenderConfig,
+        bounds: ViewportBounds,
+        size: PhysicalSize<u32>,
+        band: GuardBand,
+    ) -> Self {
         // Physical pixels per world pixel on each axis
-        let px_scale_x = size.width as f32 / bounds.rect.size.width.max(1) as f32;
-        let px_scale_y = size.height as f32 / bounds.rect.size.height.max(1) as f32;
-        let band = GuardBand::around(size);
+        let px_scale_x = size.width as f32 / bounds.rect.size.width.max(1.0);
+        let px_scale_y = size.height as f32 / bounds.rect.size.height.max(1.0);
 
         // The zoom level is logical pixels per world pixel, so the ratio to
         // the physical scale recovers the display scale factor. Deriving it
@@ -289,9 +295,9 @@ impl ShadeUniforms {
             enable_location_borders: config.enable_location_borders as u32,
             enable_owner_borders: config.enable_owner_borders as u32,
             interaction_mask: config.interaction_mask.bits(),
-            scale_factor,
-            stripe_phase_x: bounds.rect.origin.x as f32 * px_scale_x,
-            stripe_phase_y: bounds.rect.origin.y as f32 * px_scale_y,
+            stripe_width: config.stripe_width * bounds.zoom_level.max(1.0) * scale_factor,
+            stripe_phase_x: bounds.rect.origin.x * px_scale_x,
+            stripe_phase_y: bounds.rect.origin.y * px_scale_y,
             location_border_radius: border_radius(
                 LOCATION_BORDER_WIDTH,
                 bounds.zoom_level,
@@ -358,6 +364,11 @@ impl GpuContext {
         }
     }
 
+    /// The largest width and height a render target can have
+    pub fn max_texture_dimension(&self) -> u32 {
+        self.gpu.device.limits().max_texture_dimension_2d
+    }
+
     /// Create a new GPU instance
     pub fn create_instance() -> wgpu::Instance {
         // Use DX12 backend on Windows as it seems less susceptible to
@@ -367,10 +378,14 @@ impl GpuContext {
         let backends = wgpu::Backends::DX12;
         #[cfg(not(target_os = "windows"))]
         let backends = wgpu::Backends::all();
+        // WGPU_BACKEND picks another, such as gl to run the tests on the
+        // OpenGL ES backend that WebGL2 shares its shaders with
+        Self::instance_of(backends.with_env())
+    }
+
+    fn instance_of(backends: wgpu::Backends) -> wgpu::Instance {
         wgpu::Instance::new(wgpu::InstanceDescriptor {
-            // WGPU_BACKEND picks another, such as gl to run the tests on
-            // the OpenGL ES backend that WebGL2 shares its shaders with
-            backends: backends.with_env(),
+            backends,
             ..wgpu::InstanceDescriptor::new_without_display_handle()
         })
     }
@@ -408,8 +423,12 @@ impl GpuContext {
         // Ask for the limits of WebGL2 but for the texture size, so that a
         // native test fails when a change leans on more than WebGL2 offers.
         // Browsers raise requests below the WebGPU defaults to the defaults.
+        // A GPU that cannot hold the data textures has no device.
         let limits = wgpu::Limits {
-            max_texture_dimension_2d: MAX_TEXTURE_DIMENSION,
+            max_texture_dimension_2d: adapter
+                .limits()
+                .max_texture_dimension_2d
+                .clamp(DATA_TEXTURE_WIDTH, MAX_TEXTURE_DIMENSION),
             ..wgpu::Limits::downlevel_webgl2_defaults()
         };
 
@@ -460,6 +479,7 @@ impl GpuContext {
     }
 }
 
+#[derive(Debug)]
 pub struct GpuSurfaceContext {
     core: GpuContext,
     surface: wgpu::Surface<'static>,
@@ -472,12 +492,26 @@ impl GpuSurfaceContext {
         tracing::instrument(name = "pdx-map.gpu.new-surface", skip_all, level = "info")
     )]
     pub async fn new(surface: impl Into<SurfaceTarget<'static>>) -> Result<Self, RenderError> {
-        let surface = surface.into();
-        Self::new_surface(surface).await
+        Self::new_surface(GpuContext::create_instance(), surface.into()).await
     }
 
-    async fn new_surface(surface: SurfaceTarget<'static>) -> Result<Self, RenderError> {
-        let instance = GpuContext::create_instance();
+    /// Create a new GPU surface context on WebGL2, for browsers that may not
+    /// have WebGPU.
+    ///
+    /// The device draws on the canvas of its WebGL2 context and on no other,
+    /// so [`SurfaceMapRenderer::create_screenshot_renderer`] does not work
+    /// with it. Make another context for another canvas.
+    #[cfg(feature = "webgl")]
+    pub async fn new_webgl(
+        surface: impl Into<SurfaceTarget<'static>>,
+    ) -> Result<Self, RenderError> {
+        Self::new_surface(GpuContext::instance_of(wgpu::Backends::GL), surface.into()).await
+    }
+
+    async fn new_surface(
+        instance: wgpu::Instance,
+        surface: SurfaceTarget<'static>,
+    ) -> Result<Self, RenderError> {
         let surface = instance.create_surface(surface)?;
         let adapter = GpuContext::request_adapter(&instance, Some(&surface)).await?;
         let core = GpuContext::from_instance_and_adapter(instance, adapter).await?;
@@ -571,6 +605,9 @@ impl MapResources {
 struct MapPipelines {
     resolve_layout: wgpu::BindGroupLayout,
     resolve_pipeline: wgpu::RenderPipeline,
+    /// The resolve pass for a view where a world pixel covers more than one
+    /// output pixel
+    upscale_pipeline: wgpu::RenderPipeline,
     shade_shader: wgpu::ShaderModule,
     shade_layout: wgpu::BindGroupLayout,
 }
@@ -612,18 +649,23 @@ impl MapPipelines {
             ],
         });
 
-        // The resolve target format never changes, so its pipeline is built once
-        let resolve_pipeline = fullscreen_pipeline(
-            device,
-            "Map Resolve Pipeline",
-            &resolve_shader,
-            &resolve_layout,
-            RESOLVED_FORMAT,
-        );
+        // The resolve target format never changes, so its pipelines are
+        // built once
+        let resolve_pipeline = |label, entry| {
+            fullscreen_pipeline(
+                device,
+                label,
+                &resolve_shader,
+                entry,
+                &resolve_layout,
+                RESOLVED_FORMAT,
+            )
+        };
 
         Self {
+            resolve_pipeline: resolve_pipeline("Map Resolve Pipeline", "fs_main"),
+            upscale_pipeline: resolve_pipeline("Map Upscale Pipeline", "fs_upscale"),
             resolve_layout,
-            resolve_pipeline,
             shade_shader,
             shade_layout,
         }
@@ -656,12 +698,13 @@ fn uniform_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
     }
 }
 
-/// Create a fullscreen triangle pipeline for a shader with `vs_main` and
-/// `fs_main` entry points
+/// Create a fullscreen triangle pipeline for a shader with a `vs_main` entry
+/// point and the fragment entry point `fragment`
 fn fullscreen_pipeline(
     device: &wgpu::Device,
     label: &str,
     shader: &wgpu::ShaderModule,
+    fragment: &str,
     layout: &wgpu::BindGroupLayout,
     format: wgpu::TextureFormat,
 ) -> wgpu::RenderPipeline {
@@ -692,7 +735,7 @@ fn fullscreen_pipeline(
         },
         fragment: Some(wgpu::FragmentState {
             module: shader,
-            entry_point: Some("fs_main"),
+            entry_point: Some(fragment),
             targets: &[Some(wgpu::ColorTargetState {
                 format,
                 blend,
@@ -729,8 +772,7 @@ struct ResolvedTarget {
 }
 
 impl ResolvedTarget {
-    fn new(device: &wgpu::Device, size: PhysicalSize<u32>) -> Self {
-        let band = GuardBand::around(size);
+    fn new(device: &wgpu::Device, size: PhysicalSize<u32>, band: GuardBand) -> Self {
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("Resolved Location Texture"),
             size: wgpu::Extent3d {
@@ -753,8 +795,8 @@ impl ResolvedTarget {
 
 /// The guard band on each axis that fits around an output.
 ///
-/// The resolved target grows by the band on each side, so an axis near
-/// [`MAX_TEXTURE_DIMENSION`] uses a smaller band to stay inside it. Each
+/// The resolved target grows by the band on each side, so an axis near the
+/// largest texture of the GPU uses a smaller band to stay inside it. Each
 /// axis has its own band, so a tall, narrow strip keeps the full band at
 /// its left and right.
 #[derive(Debug, Clone, Copy)]
@@ -764,9 +806,8 @@ struct GuardBand {
 }
 
 impl GuardBand {
-    fn around(size: PhysicalSize<u32>) -> Self {
-        let fit =
-            |length: u32| GUARD_BAND.min(MAX_TEXTURE_DIMENSION.saturating_sub(length.max(1)) / 2);
+    fn around(size: PhysicalSize<u32>, max_texture: u32) -> Self {
+        let fit = |length: u32| GUARD_BAND.min(max_texture.saturating_sub(length.max(1)) / 2);
         Self {
             x: fit(size.width),
             y: fit(size.height),
@@ -785,6 +826,7 @@ struct FrameBindGroups {
 /// GPU handles a frame needs to record the resolve and shade passes
 pub(crate) struct MapFrame {
     resolved_view: wgpu::TextureView,
+    resolve_pipeline: wgpu::RenderPipeline,
     resolve_bind_group: wgpu::BindGroup,
     shade_bind_group: wgpu::BindGroup,
     shade_pipeline: wgpu::RenderPipeline,
@@ -865,7 +907,16 @@ impl MapRenderer {
         format: wgpu::TextureFormat,
     ) -> MapFrame {
         let hemisphere = self.config.hemisphere_size();
-        let band = GuardBand::around(size);
+        let band = GuardBand::around(size, self.device.limits().max_texture_dimension_2d);
+        let upscale = bounds.rect.size.width < size.width as f32;
+        let bounds = if upscale {
+            bounds
+        } else {
+            ViewportBounds {
+                rect: bounds.snapped().as_f32(),
+                ..bounds
+            }
+        };
         let resolve_uniforms = ResolveUniforms {
             tile_width: hemisphere.width,
             tile_height: hemisphere.height,
@@ -886,29 +937,38 @@ impl MapRenderer {
             bytemuck::cast_slice(&[resolve_uniforms]),
         );
 
-        let shade_uniforms = ShadeUniforms::new(&self.config, bounds, size);
+        let shade_uniforms = ShadeUniforms::new(&self.config, bounds, size, band);
         queue.write_buffer(
             &self.shade_uniforms,
             0,
             bytemuck::cast_slice(&[shade_uniforms]),
         );
 
-        let resolved_view = self.ensure_resolved_target(size);
+        let resolved_view = self.ensure_resolved_target(size, band);
         let bind_groups = self.ensure_bind_groups(resources, &resolved_view);
 
         MapFrame {
             resolved_view,
+            resolve_pipeline: if upscale {
+                self.pipelines.upscale_pipeline.clone()
+            } else {
+                self.pipelines.resolve_pipeline.clone()
+            },
             resolve_bind_group: bind_groups.0,
             shade_bind_group: bind_groups.1,
             shade_pipeline: self.shade_pipeline_for_format(format),
         }
     }
 
-    fn ensure_resolved_target(&mut self, size: PhysicalSize<u32>) -> wgpu::TextureView {
+    fn ensure_resolved_target(
+        &mut self,
+        size: PhysicalSize<u32>,
+        band: GuardBand,
+    ) -> wgpu::TextureView {
         match &self.resolved {
             Some(target) if target.size == size => target.view.clone(),
             _ => {
-                let target = ResolvedTarget::new(&self.device, size);
+                let target = ResolvedTarget::new(&self.device, size, band);
                 let view = target.view.clone();
                 self.resolved = Some(target);
                 // The shade bind group holds the old view
@@ -998,7 +1058,7 @@ impl MapRenderer {
             multiview_mask: None,
         });
 
-        pass.set_pipeline(&self.pipelines.resolve_pipeline);
+        pass.set_pipeline(&frame.resolve_pipeline);
         pass.set_bind_group(0, &frame.resolve_bind_group, &[]);
         pass.draw(0..3, 0..1); // Full-screen triangle
     }
@@ -1019,6 +1079,7 @@ impl MapRenderer {
                     &self.device,
                     "Map Shade Pipeline",
                     &self.pipelines.shade_shader,
+                    "fs_main",
                     &self.pipelines.shade_layout,
                     format,
                 )
@@ -1101,6 +1162,12 @@ impl MapScene {
                 entry.layer.draw(pass, viewport, size);
             }
         }
+    }
+
+    pub fn set_world(&mut self, world: GpuWorldTiles) {
+        self.base_renderer.config.hemisphere = world.hemisphere_size();
+        self.resources.world = world;
+        self.resources.generation += 1;
     }
 
     pub fn update_locations(&mut self, queue: &wgpu::Queue, arrays: &LocationArrays) {
@@ -1312,6 +1379,16 @@ impl SurfaceMapRenderer {
         self.scene.hemisphere_size()
     }
 
+    /// Draw another world on the same surface
+    pub fn set_world(&mut self, world: GpuWorldTiles) {
+        self.scene.set_world(world);
+        self.frame.invalidate();
+    }
+
+    pub fn gpu(&self) -> &GpuContext {
+        &self.gpu
+    }
+
     pub fn update_locations(&mut self, arrays: &LocationArrays) {
         self.scene.update_locations(&self.gpu.gpu.queue, arrays);
         self.frame.invalidate();
@@ -1337,6 +1414,12 @@ impl SurfaceMapRenderer {
 
     pub fn set_owner_borders(&mut self, enabled: bool) {
         self.change_config(|config| config.enable_owner_borders = enabled);
+    }
+
+    /// Set the logical width of a stripe and its gap, at zoom 1 and below.
+    /// Closer, stripes grow with the map.
+    pub fn set_stripe_width(&mut self, width: f32) {
+        self.change_config(|config| config.stripe_width = width);
     }
 
     pub fn set_interaction_mask(&mut self, mask: LocationFlags) {
@@ -1497,18 +1580,18 @@ impl HeadlessMapRenderer {
     /// the finished image instead.
     #[cfg_attr(feature = "tracing", tracing::instrument(name = "pdx-map.headless.capture-world", skip(self), fields(rect = %rect)))]
     pub async fn capture_world(&mut self, rect: WorldRect<u32>) -> Result<Vec<u8>, RenderError> {
-        let plan = StripPlan::new(rect.size.width);
+        let plan = StripPlan::new(rect.size.width, self.gpu.max_texture_dimension());
         let height = rect.size.height;
         self.ensure_target(PhysicalSize::new(plan.render_width(), height))?;
 
         let mut image = StitchedImage::new(PhysicalSize::new(rect.size.width, height));
         for &strip in plan.strips() {
             let origin = WorldPoint::new(rect.origin.x + strip.x, rect.origin.y);
-            let bounds = ViewportBounds {
-                rect: WorldRect::new(origin, WorldSize::new(plan.render_width(), height)),
-                // The render derives the zoom from the target size
-                zoom_level: 1.0,
-            };
+            // The render derives the zoom from the target size
+            let bounds = ViewportBounds::new(WorldRect::new(
+                origin,
+                WorldSize::new(plan.render_width(), height),
+            ));
             let view = self.render(bounds, false).await?;
             let strip_bytes = strip.width as usize * 4;
             image.write_strip(strip, view.rows().map(|row| &row[..strip_bytes]));
@@ -1520,9 +1603,10 @@ impl HeadlessMapRenderer {
     /// Make the render target `size`, and let the layers know when it
     /// changes.
     fn ensure_target(&mut self, size: PhysicalSize<u32>) -> Result<(), RenderError> {
-        let fits = |length: u32| (1..=MAX_TEXTURE_DIMENSION).contains(&length);
+        let max = self.gpu.max_texture_dimension();
+        let fits = |length: u32| (1..=max).contains(&length);
         if !fits(size.width) || !fits(size.height) {
-            return Err(RenderError::new(RenderErrorKind::TargetSize(size)));
+            return Err(RenderError::new(RenderErrorKind::TargetSize { size, max }));
         }
 
         let unchanged =
@@ -1570,8 +1654,8 @@ impl HeadlessMapRenderer {
 
         // The zoom level that fits the world bounds into the target.
         // zoom = logical pixels / world_units
-        let zoom_x = texture_width as f32 / self.scale_factor / bounds.rect.size.width as f32;
-        let zoom_y = texture_height as f32 / self.scale_factor / bounds.rect.size.height as f32;
+        let zoom_x = texture_width as f32 / self.scale_factor / bounds.rect.size.width;
+        let zoom_y = texture_height as f32 / self.scale_factor / bounds.rect.size.height;
         let render_bounds = ViewportBounds {
             rect: bounds.rect,
             zoom_level: zoom_x.max(zoom_y),
@@ -1806,42 +1890,51 @@ mod tests {
     use super::*;
 
     #[test]
-    fn shade_uniforms_derive_the_scale_factor() {
+    fn shade_uniforms_follow_the_display_and_the_zoom() {
         let config = RenderConfig::new(HemisphereSize::new(32, 24));
 
         // Logical 64x24 at zoom 1 on a 2x display is a 128x48 surface
-        let bounds = ViewportBounds {
-            rect: crate::Rect::new(WorldPoint::new(16, 0), crate::WorldSize::new(64, 24)),
-            zoom_level: 1.0,
+        let uniforms = |bounds, size| {
+            let band = GuardBand::around(size, 2048);
+            ShadeUniforms::new(&config, bounds, size, band)
         };
-        let uniforms = ShadeUniforms::new(&config, bounds, PhysicalSize::new(128, 48));
-        assert_eq!(uniforms.scale_factor, 2.0);
-        assert_eq!(uniforms.stripe_phase_x, 32.0);
-        assert_eq!(uniforms.stripe_phase_y, 0.0);
+        let bounds = ViewportBounds::new(WorldRect::new(
+            WorldPoint::new(16, 0),
+            WorldSize::new(64, 24),
+        ));
+        let hidpi = uniforms(bounds, PhysicalSize::new(128, 48));
+        assert_eq!(hidpi.owner_border_radius, 2);
+        assert_eq!(hidpi.stripe_width, 2.0 * STRIPE_WIDTH);
+        assert_eq!(hidpi.stripe_phase_x, 32.0);
+        assert_eq!(hidpi.stripe_phase_y, 0.0);
 
-        // Zoomed out on a 1x display: 128 world pixels in 64 physical pixels
-        let bounds = ViewportBounds {
-            rect: crate::Rect::new(WorldPoint::new(0, 0), crate::WorldSize::new(128, 24)),
-            zoom_level: 0.5,
-        };
-        let uniforms = ShadeUniforms::new(&config, bounds, PhysicalSize::new(64, 12));
-        assert_eq!(uniforms.scale_factor, 1.0);
+        // Stripes grow with the map, but do not shrink with it: too thin to
+        // tell apart, their two colors would blend into a third.
+        for (zoom, owner_border, stripe) in [(0.5, 1, 1.0), (4.0, 1, 4.0)] {
+            let bounds = ViewportBounds {
+                rect: WorldRect::new(
+                    WorldPoint::new(0.0, 0.0),
+                    WorldSize::new(64.0 / zoom, 24.0 / zoom),
+                ),
+                zoom_level: zoom,
+            };
+            let shade = uniforms(bounds, PhysicalSize::new(64, 24));
+            assert_eq!(shade.owner_border_radius, owner_border);
+            assert_eq!(shade.stripe_width, stripe * STRIPE_WIDTH);
+        }
     }
 
     #[test]
     fn guard_band_fits_the_texture_limit_per_axis() {
         let band = |width, height| {
-            let band = GuardBand::around(PhysicalSize::new(width, height));
+            let band = GuardBand::around(PhysicalSize::new(width, height), 4096);
             (band.x, band.y)
         };
         assert_eq!(band(1024, 1024), (GUARD_BAND, GUARD_BAND));
-        assert_eq!(band(MAX_TEXTURE_DIMENSION - 8, 1024), (4, GUARD_BAND));
+        assert_eq!(band(4096 - 8, 1024), (4, GUARD_BAND));
 
         // A full-height strip keeps its band at the left and right
-        assert_eq!(
-            band(MAX_SEAMLESS_WIDTH, MAX_TEXTURE_DIMENSION),
-            (GUARD_BAND, 0)
-        );
+        assert_eq!(band(4096 - 2 * GUARD_BAND, 4096), (GUARD_BAND, 0));
     }
 
     #[test]

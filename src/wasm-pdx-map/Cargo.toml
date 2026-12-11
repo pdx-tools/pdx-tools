@@ -9,7 +9,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 js-sys = { workspace = true }
-pdx-map = { workspace = true, features = ["render", "interaction"] }
+pdx-map = { workspace = true, features = ["interaction", "webgpu"] }
 serde = { workspace = true, features = ["derive"] }
 tsify = { workspace = true, default-features = false, features = ["js"] }
 wasm-bindgen = { workspace = true }

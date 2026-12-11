@@ -250,7 +250,8 @@ impl PdxMapRenderer {
     #[wasm_bindgen]
     pub fn create_world_screenshot(&self) -> Result<PdxWorldScreenshot, JsError> {
         let world = self.map.hemisphere_size().world();
-        PdxWorldScreenshot::new(world, |canvas| {
+        let max_texture = self.map.gpu().max_texture_dimension();
+        PdxWorldScreenshot::new(world, max_texture, |canvas| {
             create_screenshot_renderer(&self.map, canvas)
         })
     }
@@ -363,7 +364,7 @@ impl PdxScreenshotRenderer {
         }
 
         let bounds = ViewportBounds {
-            rect: WorldRect::new(WorldPoint::new(x, y), WorldSize::new(width, height)),
+            rect: WorldRect::new(WorldPoint::new(x, y), WorldSize::new(width, height)).as_f32(),
             zoom_level: self.size.width as f32 / width as f32,
         };
         self.renderer
@@ -395,9 +396,10 @@ impl PdxWorldScreenshot {
     /// Make the canvas the plan needs and a renderer for it.
     pub fn new(
         world: WorldSize<u32>,
+        max_texture: u32,
         create_renderer: impl FnOnce(OffscreenCanvas) -> Result<PdxScreenshotRenderer, RenderError>,
     ) -> Result<Self, JsError> {
-        let plan = StripPlan::new(world.width);
+        let plan = StripPlan::new(world.width, max_texture);
         let canvas = OffscreenCanvas::new(plan.render_width(), world.height)
             .map_err(|_| JsError::new("Failed to create the screenshot canvas"))?;
         let renderer = create_renderer(canvas.clone())
