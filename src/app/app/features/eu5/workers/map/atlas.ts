@@ -266,6 +266,15 @@ class Grid {
   }
 }
 
+/** Place the names at once, as for an image that does not move */
+export function placeNamesNow(...args: Parameters<typeof placeNames>): PlacedName[] {
+  const placing = placeNames(...args);
+  for (;;) {
+    const step = placing.next();
+    if (step.done) return step.value;
+  }
+}
+
 /**
  * Place the names, in their order, on the whole world at one scale. Each name
  * takes the largest size that fits on its own land, or none. The view has no
