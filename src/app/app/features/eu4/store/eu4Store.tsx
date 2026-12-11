@@ -468,7 +468,7 @@ export const createEu4Store = async ({
         const { countries, provinces } = get().developmentCostAdjustments;
         set({
           developmentCostAdjustments: {
-            countries: withEntry(countries, tag, value),
+            countries: withEntry(countries, tag, value || undefined),
             provinces,
           },
         });

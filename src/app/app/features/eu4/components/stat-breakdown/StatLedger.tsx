@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { cx } from "class-variance-authority";
 import { MONTH_ABBR } from "@/features/timeline/date";
 import type { StatBreakdown, StatGroup, StatLine } from "@/wasm/wasm_eu4";
-import { AdjustmentLabel } from "./AdjustmentLabel";
+import { AdjustmentLabel } from "./AdjustmentRow";
 import { WideRow } from "./WideRow";
 
 const tone = {

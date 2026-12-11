@@ -23,7 +23,7 @@ import {
 } from "../../store";
 import { RemoveButton } from "../../components/stat-breakdown/AdjustmentRow";
 import { formatPercent } from "../../components/stat-breakdown/StatLedger";
-import { StatPopover, usePinned } from "../../components/stat-breakdown/StatPopover";
+import { StatPopover } from "../../components/stat-breakdown/StatPopover";
 import styles from "./CountryInstitution.module.css";
 
 type InstitutionRow = InstitutionCost & {
@@ -220,17 +220,11 @@ export const CountryInstitution = ({ details }: { details: CountryDetails }) => 
   const { countries, provinces } = useDevelopmentCostAdjustments();
   const { adjustCountryDevelopmentCost } = useEu4Actions();
   const countryAdjustment = countries.get(tag) ?? 0;
-  // Rows stay under a breakdown that adjusts the country until it closes
-  const pinned = usePinned();
-  const [settledAdjustment, setSettledAdjustment] = useState(countryAdjustment);
-  if (!pinned && settledAdjustment !== countryAdjustment) {
-    setSettledAdjustment(countryAdjustment);
-  }
   const meta = useEu4Meta();
-  // What reorders the rows. Adjusting a province leaves its row in place.
+  // What reorders the rows. Adjusting dev costs leaves rows in place.
   const order = useMemo(
-    () => ({ meta, tag, name, settledAdjustment, expandCost, edict }),
-    [meta, tag, name, settledAdjustment, expandCost, edict],
+    () => ({ meta, tag, name, expandCost, edict }),
+    [meta, tag, name, expandCost, edict],
   );
   const institutionPush = useThrottle(
     useCallback(
@@ -304,14 +298,17 @@ export const CountryInstitution = ({ details }: { details: CountryDetails }) => 
                 </span>
               </label>
             ) : null}
-            {data.order.settledAdjustment !== 0 ? (
+            {data.countryAdjustment !== 0 ? (
               <div className="flex max-w-96 items-center justify-between gap-4">
                 Country-wide dev cost adjustment:
                 <span className="flex w-20 shrink-0 items-center gap-1 tabular-nums">
                   {formatPercent(data.countryAdjustment)}
                   <RemoveButton
                     label="Remove country-wide adjustment"
-                    onClick={() => adjustCountryDevelopmentCost(data.order.tag, undefined)}
+                    onClick={(e) => {
+                      e.currentTarget.closest<HTMLElement>("[role=tabpanel]")?.focus();
+                      adjustCountryDevelopmentCost(data.order.tag, undefined);
+                    }}
                   />
                 </span>
               </div>
