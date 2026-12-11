@@ -135,9 +135,9 @@ test("correct the development cost of a province", async ({ page }) => {
   const applyToAll = breakdown.getByRole("button", { name: "Apply to all provinces" });
   await applyToAll.click();
   const countryWide = sheet.getByLabel("Country-wide dev cost adjustment");
+  await expect(breakdown).toBeHidden();
   await expect(countryWide).toBeFocused();
   await expect(countryWide).toHaveValue("-5");
-  await expect(breakdown).toBeHidden();
   await expect(cost).toHaveText(String(loweredCost));
   await countryWide.fill("20");
   await expect.poll(() => amount(cost)).toBeGreaterThan(originalCost);

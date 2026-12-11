@@ -45,7 +45,10 @@ function DevelopmentCost({ row }: { row: InstitutionRow }) {
   const applyToAll = () => {
     flushSync(() => {
       adjustCountryDevelopmentCost(row.tag, adjustment ?? 0);
-      adjustProvinceDevelopmentCost(id, undefined);
+      // A 0 still settles the cost of the province
+      if (adjustment !== 0) {
+        adjustProvinceDevelopmentCost(id, undefined);
+      }
     });
     document.getElementById(COUNTRY_ADJUSTMENT_ID)?.focus();
   };
