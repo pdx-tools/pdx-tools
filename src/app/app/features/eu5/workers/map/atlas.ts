@@ -271,16 +271,18 @@ class Grid {
  * takes the largest size that fits on its own land, or none. The view has no
  * say, so a pan changes nothing.
  *
+ * A world of names takes longer than a frame, so this stops before each name.
+ *
  * @param scale CSS pixels for each world unit
  * @param locationAt The color id of the location at a point
  */
-export function placeNames(
+export function* placeNames(
   names: readonly RealmName[],
   scale: number,
   worldWidth: number,
   locationAt: (x: number, y: number) => number,
   measure: MeasureText,
-): PlacedName[] {
+): Generator<void, PlacedName[]> {
   const placed: PlacedName[] = [];
   const boxes = new Grid();
   const owners = new Int32Array(0x10000).fill(-1);
@@ -314,7 +316,8 @@ export function placeNames(
     return misses / (columns * 2);
   };
 
-  names.forEach((realm, n) => {
+  for (const [n, realm] of names.entries()) {
+    yield;
     const { shape, text, spots } = realm;
     const major = shape.major * scale;
     // A name reads left to right, so a slope folds into the upright half.
@@ -352,8 +355,8 @@ export function placeNames(
         boxes.add({ ...box, x0: box.x0 + shift, x1: box.x1 + shift });
       }
       placed.push({ realm, ...place, size: size / scale, capitals });
-      return;
+      break;
     }
-  });
+  }
   return placed;
 }

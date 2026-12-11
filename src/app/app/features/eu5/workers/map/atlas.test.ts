@@ -29,8 +29,13 @@ function realm(text: string, has: (x: number, y: number) => boolean): RealmName 
 const box = (x: number, y: number, width: number, height: number) => (px: number, py: number) =>
   px > x && px < x + width && py > y && py < y + height;
 
-const place = (names: RealmName[], scale = 1) =>
-  placeNames(names, scale, WORLD, locationAt, measure);
+function place(names: RealmName[], scale = 1): PlacedName[] {
+  const placing = placeNames(names, scale, WORLD, locationAt, measure);
+  for (;;) {
+    const { done, value } = placing.next();
+    if (done) return value;
+  }
+}
 
 /** The share of the letters of a name that are on its land */
 function onLand(name: PlacedName): number {
