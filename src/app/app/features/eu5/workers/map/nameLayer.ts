@@ -8,6 +8,7 @@ import {
   MAX_SIZE,
   SIZE_STEP,
   placeNames,
+  placeNamesNow,
   realmShape,
   realmSpots,
 } from "./atlas";
@@ -352,6 +353,29 @@ export class MapNameLayer {
     }
   }
 
+  /** Draw the names on an image of the whole world, at this many pixels to a world unit */
+  drawWorld(ctx: OffscreenCanvasRenderingContext2D, scale: number): void {
+    if (!this.visible) return;
+    this.shapeNames();
+    const { worldWidth, locationAt } = this.map;
+    const span = worldWidth * scale;
+    for (const name of placeNamesNow(this.names, scale, worldWidth, locationAt, this.measure)) {
+      const land = this.colors ? meanColor(this.colors, name.realm.land) : GRAY;
+      const ink = inkOn(land, name.size * scale);
+      const size = Math.min(name.size * scale, largest(name));
+      const reach = (this.measure(name.realm.text, name.capitals) * size) / 2 + size;
+      // A name across the edge of the world shows on both sides of the image.
+      for (const x of [name.x * scale - span, name.x * scale, name.x * scale + span]) {
+        if (x + reach < 0 || x - reach > span) continue;
+        ctx.save();
+        ctx.translate(x, name.y * scale);
+        ctx.rotate(name.angle);
+        drawName(ctx, name, { x: 0, y: 0, size, halo: HALO }, ink);
+        ctx.restore();
+      }
+    }
+  }
+
   /** The labels of these names, as the map takes them */
   private labels(seen: Seen[]): Float32Array {
     // New pictures take a share of each frame, and the rest wait for the next.
@@ -417,7 +441,11 @@ export class MapNameLayer {
     const land = this.colors ? meanColor(this.colors, name.realm.land) : GRAY;
     // The size at the low end, so that the ink is the same wherever in the band the name shows.
     const ink = inkOn(land, name.size * this.band);
-    this.map.loadLabel(pen.x, pen.y, drawName(this.ctx, name, { width, height, size, halo }, ink));
+    this.map.loadLabel(
+      pen.x,
+      pen.y,
+      drawPicture(this.ctx, name, { width, height, size, halo }, ink),
+    );
     const picture = { x: pen.x, y: pen.y, width, height, size };
     this.pictures.set(name, picture);
     pen.x += width;
@@ -482,8 +510,8 @@ const samePlace = (a: PlacedName, b: PlacedName) =>
 /** The largest letters of a name, in CSS pixels */
 const largest = ({ capitals }: PlacedName) => (capitals ? MAX_SIZE : CAPITALS_FROM - 1);
 
-/** Draw a name in the middle of a picture */
-function drawName(
+/** Draw the name in the middle of a picture */
+function drawPicture(
   ctx: OffscreenCanvasRenderingContext2D,
   name: PlacedName,
   { width, height, size, halo }: { width: number; height: number; size: number; halo: number },
@@ -494,6 +522,18 @@ function drawName(
   if (canvas.width < width) canvas.width = width;
   if (canvas.height < height) canvas.height = height;
   ctx.clearRect(0, 0, width, height);
+  drawName(ctx, name, { x: width / 2, y: height / 2, size, halo }, ink);
+  return ctx.getImageData(0, 0, width, height);
+}
+
+/** Draw a name with its middle at a point */
+function drawName(
+  ctx: OffscreenCanvasRenderingContext2D,
+  name: PlacedName,
+  at: { x: number; y: number; size: number; halo: number },
+  ink: { letters: string; halo: string },
+): void {
+  const { size } = at;
   const spacing = name.capitals ? size * CAPITAL_SPACING : 0;
   const text = name.capitals ? name.realm.text.toUpperCase() : name.realm.text;
   ctx.font = font(size);
@@ -502,11 +542,10 @@ function drawName(
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.strokeStyle = ink.halo;
-  ctx.lineWidth = halo;
+  ctx.lineWidth = at.halo;
   // The space after the last letter would move the text off its middle.
-  const x = width / 2 + spacing / 2;
-  ctx.strokeText(text, x, height / 2);
+  const x = at.x + spacing / 2;
+  ctx.strokeText(text, x, at.y);
   ctx.fillStyle = ink.letters;
-  ctx.fillText(text, x, height / 2);
-  return ctx.getImageData(0, 0, width, height);
+  ctx.fillText(text, x, at.y);
 }

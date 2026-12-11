@@ -825,6 +825,9 @@ export const createMapEngine = async (
           );
         }
 
+        const [worldWidth] = app.world_size();
+        names.drawWorld(ctx, output.width / worldWidth);
+
         // Composite the small overlay canvas on top if provided
         if (overlayInfo) {
           ctx.drawImage(overlayInfo.canvas, overlayInfo.x, overlayInfo.y);

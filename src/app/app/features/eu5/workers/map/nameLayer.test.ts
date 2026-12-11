@@ -219,6 +219,32 @@ it("draws the names again in the face once it loads", async () => {
   expect(loads()).toBe(2);
 });
 
+it("draws the names on an image of the world, on both sides of its edge", () => {
+  const { layer } = open({
+    France: (x, y) => x > 300 && x < 600 && y > 100 && y < 200,
+    Aleut: (x, y) => (x < 100 || x > 900) && y > 300 && y < 400,
+  });
+  const at = { x: 0, y: 0 };
+  const written: [string, number, number][] = [];
+  const image = Object.assign(new FakeCanvas(), {
+    save() {},
+    restore: () => Object.assign(at, { x: 0, y: 0 }),
+    translate: (x: number, y: number) => Object.assign(at, { x, y }),
+    rotate() {},
+    fillText: (text: string) => written.push([text, at.x, at.y]),
+  });
+  layer.drawWorld(image as unknown as OffscreenCanvasRenderingContext2D, 0.5);
+  expect(written).toEqual([
+    ["FRANCE", expect.closeTo(225, -1), expect.closeTo(75, -1)],
+    ["Aleut", expect.closeTo(0, -1), expect.closeTo(175, -1)],
+    ["Aleut", expect.closeTo(500, -1), expect.closeTo(175, -1)],
+  ]);
+  layer.setVisible(false);
+  written.length = 0;
+  layer.drawWorld(image as unknown as OffscreenCanvasRenderingContext2D, 0.5);
+  expect(written).toEqual([]);
+});
+
 it("draws nothing while the names are hidden", () => {
   const { layer, drawn } = open();
   layer.draw(view(0));
