@@ -260,13 +260,12 @@ const emitCursor = (hint: CursorHint) => {
 export const createMapEngine = async (
   {
     canvas,
-    names: namesConfig,
+    namesVisible,
     display,
     inputConfig,
   }: {
     canvas: OffscreenCanvas;
-    /** A canvas over the map for the names on it, and if they show at the start */
-    names: { canvas: OffscreenCanvas; visible: boolean };
+    namesVisible: boolean;
     display: CanvasDisplay;
     inputConfig: SharedCanvasInputConfig;
   },
@@ -306,12 +305,15 @@ export const createMapEngine = async (
 
   const app = await appTask;
   const [worldWidth] = app.world_size();
-  const names = new MapNameLayer(namesConfig.canvas, display, {
+  const names = new MapNameLayer(display, {
     points: new Uint32Array(app.location_points()),
     worldWidth,
     locationAt: (x, y) => app.location_at(x, y),
+    atlasSize: Eu5WasmMapRenderer.label_atlas_size(),
+    loadLabel: (x, y, { width, data }) => app.load_label(x, y, width, new Uint8Array(data.buffer)),
+    showLabels: (labels) => app.show_labels(labels),
   });
-  names.setVisible(namesConfig.visible);
+  names.setVisible(namesVisible);
 
   // Send initial zoom level to game worker
   const initialZoom = app.get_zoom();
@@ -731,9 +733,8 @@ export const createMapEngine = async (
         // otherwise it will freeze up
         await app.queued_work().wait();
         app.resize(newDimensions.width, newDimensions.height, newDimensions.scaleFactor);
+        names.resize(newDimensions);
       }
-      // The names follow each resize, so that they and the panels share one size in CSS pixels.
-      names.resize(newDimensions);
 
       newDimensions = null;
     }
@@ -744,13 +745,13 @@ export const createMapEngine = async (
     }
     publishViewport();
 
+    if (lastViewport !== null) names.draw(lastViewport.viewport);
+
     // A frame is costly on a large canvas or without a GPU, so the map draws
     // only when a change to its view, data or canvas has made one due.
     if (hasLocationInformation && (drawsEveryFrame || app.frame_due())) {
       app.render();
     }
-    // In the same frame as the map, so that the names move with it.
-    if (lastViewport !== null) names.draw(lastViewport.viewport);
   };
   // Four integers read off the input state: cheap enough for every frame,
   // and the comparison keeps a resting map silent.

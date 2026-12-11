@@ -15,7 +15,7 @@ use crate::{
 ///
 /// A layer shows the same picture for the same view and render target: a
 /// surface renderer draws a new frame only when its own state changes.
-pub trait RenderLayer: Send + Sync {
+pub trait RenderLayer: wgpu::WasmNotSendSync {
     /// Called when the render target is resized so layers can recreate GPU state
     fn resize(&mut self, _config: &wgpu::SurfaceConfiguration, _device: &wgpu::Device) {}
 

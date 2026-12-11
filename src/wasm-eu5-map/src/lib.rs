@@ -4,6 +4,7 @@ use eu5app::{
     should_highlight_individual_locations,
 };
 use eu5save::hash::FnvHashSet;
+use pdx_map::layers::{Label, LabelLayer};
 use pdx_map::{
     Aabb, CanvasDimensions, Clock, GpuLocationIdx, GpuSurfaceContext, InteractionController,
     KeyboardKey, LocationArrays, LocationBitset, LocationFlags, LogicalPoint, LogicalSize,
@@ -72,6 +73,8 @@ pub struct Eu5WasmMapRenderer {
     /// it was built from is not kept.
     spatial_index: SpatialIndex,
     spatial_scratch: LocationBitset,
+    /// The layer over the map for the names on it
+    labels: LabelLayer,
     location_arrays: LocationArrays,
     /// The locations inside the current box-select drag.
     preview_locations: LocationBitset,
@@ -105,8 +108,10 @@ impl Eu5WasmMapRenderer {
         let tiles = surface.pipeline_components.upload_world_tiles(&tiles);
 
         let display: CanvasDimensions = surface.display.into();
-        let renderer =
+        let mut renderer =
             SurfaceMapRenderer::new(surface.pipeline_components, tiles, display.physical_size());
+        let labels = LabelLayer::default();
+        renderer.add_layer(labels.clone());
         let map_size = renderer.hemisphere_size().world();
 
         // Initialize input controller with map size
@@ -114,6 +119,7 @@ impl Eu5WasmMapRenderer {
 
         let mut app = Eu5WasmMapRenderer {
             map: renderer,
+            labels,
             view: input.viewport_bounds(),
             input,
             spatial_index,
@@ -423,6 +429,41 @@ impl Eu5WasmMapRenderer {
     /// was hidden.
     #[wasm_bindgen]
     pub fn request_frame(&mut self) {
+        self.map.request_frame();
+    }
+
+    /// The width and height of the atlas that `load_label` writes to.
+    #[wasm_bindgen]
+    pub fn label_atlas_size() -> u32 {
+        LabelLayer::ATLAS_SIZE
+    }
+
+    /// Put the picture of a label in the atlas, with its top left corner at
+    /// `x`, `y`. The pixels are those of a canvas's image data.
+    #[wasm_bindgen]
+    pub fn load_label(&mut self, x: u32, y: u32, width: u32, rgba: Vec<u8>) {
+        self.labels.load(x, y, width, rgba);
+    }
+
+    /// Show these labels over the map from the next frame, in place of the
+    /// ones before. Each is ten numbers: the middle, width and height on the
+    /// canvas in physical pixels, the clockwise turn in radians, the opacity,
+    /// and the `x`, `y`, width and height of its picture in the atlas.
+    #[wasm_bindgen]
+    pub fn show_labels(&mut self, labels: &[f32]) {
+        let (labels, rest) = labels.as_chunks();
+        assert!(rest.is_empty(), "a label is ten numbers");
+        let labels =
+            labels.iter().map(
+                |&[x, y, width, height, angle, alpha, left, top, w, h]| Label {
+                    center: [x, y],
+                    size: [width, height],
+                    angle,
+                    alpha,
+                    picture: [left, top, w, h],
+                },
+            );
+        self.labels.show(labels.collect());
         self.map.request_frame();
     }
 

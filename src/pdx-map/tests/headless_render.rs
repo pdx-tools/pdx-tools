@@ -2,6 +2,7 @@
 //! sufficient) and skip when none is available. Set `PDX_REQUIRE_GPU=1` to
 //! make a missing adapter fail the tests.
 
+use pdx_map::layers::{Label, LabelLayer};
 use pdx_map::{
     GpuColor, GpuContext, HeadlessMapRenderer, HemisphereLength, LocationArrays, LocationFlags,
     LocationId, PhysicalSize, R16, Rect, ViewportBounds, WorldPoint, WorldRect, WorldRows,
@@ -699,4 +700,54 @@ fn dimmed_sea_stays_below_dimmed_land() {
     let [land, ..] = to_oklab(frame.px(20, 15));
     let [sea, ..] = to_oklab(frame.px(63, 15));
     assert!(sea < land, "sea L {sea} is not below land L {land}");
+}
+
+#[test]
+fn labels_show_their_part_of_the_atlas() {
+    let layer = LabelLayer::default();
+    // Two pictures side by side: opaque white, and half-transparent black
+    let white = [255; 4].repeat(16 * 8);
+    let shadow = [0, 0, 0, 128].repeat(16 * 8);
+    layer.load(40, 100, 16, white);
+    layer.load(56, 100, 16, shadow);
+    let label = |x: f32, angle: f32, picture_x: f32| Label {
+        center: [x, 12.0],
+        // Half the size of its picture
+        size: [8.0, 4.0],
+        angle,
+        alpha: 1.0,
+        picture: [picture_x, 100.0, 16.0, 8.0],
+    };
+    let turned = std::f32::consts::FRAC_PI_2;
+
+    let capture = async |labels: Vec<Label>| {
+        let arrays = location_arrays([LocationFlags::empty(); LOCATIONS]);
+        let mut renderer = headless(&hemisphere(0), &hemisphere(HEMI_W), &arrays).await?;
+        renderer.add_layer(layer.clone());
+        layer.show(labels);
+        let bounds = ViewportBounds {
+            rect: full_world(),
+            zoom_level: 1.0,
+        };
+        let surface = PhysicalSize::new(HEMI_W * 2, HEMI_H);
+        let buffer = renderer.capture_viewport(bounds, surface).await.unwrap();
+        let rgba: Vec<u8> = buffer.rows().flat_map(|r| r.iter().copied()).collect();
+        buffer.finish();
+        Some(Frame {
+            width: surface.width,
+            rgba,
+        })
+    };
+    let frame = frame_or_skip!(capture(vec![
+        label(20.0, 0.0, 40.0),
+        label(40.0, turned, 40.0),
+        label(52.0, 0.0, 56.0),
+    ]));
+
+    frame.assert_px(20, 12, [255; 3], "middle of the label");
+    frame.assert_px(17, 11, [255; 3], "left end of the label");
+    frame.assert_px(20, 15, RED, "below the label");
+    frame.assert_px(40, 15, [255; 3], "bottom end of the turned label");
+    frame.assert_px(43, 12, GREEN, "right of the turned label");
+    frame.assert_px(52, 12, GREEN.map(|c| c / 2), "map through the shadow");
 }
