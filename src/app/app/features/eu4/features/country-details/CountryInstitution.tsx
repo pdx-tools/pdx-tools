@@ -271,7 +271,8 @@ export const CountryInstitution = ({ details }: { details: CountryDetails }) => 
       </Divider>
       {data.expand_infrastructure_cost ? (
         <>
-          <div className="space-y-1 pt-5">
+          {/* Apart enough for the touch area of a cost */}
+          <div className="space-y-1 pt-5 pointer-coarse:space-y-3.5">
             <label className="flex max-w-96 items-center justify-between gap-4">
               Country-wide dev cost adjustment:
               <span className="flex w-20 shrink-0 items-center gap-1">

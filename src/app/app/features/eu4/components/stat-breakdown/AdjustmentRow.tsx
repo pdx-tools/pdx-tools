@@ -49,9 +49,7 @@ export function AdjustmentRow({
   };
 
   if (!editable) {
-    return value === undefined ? null : (
-      <WideRow name={<AdjustmentLabel>{name}</AdjustmentLabel>} value={value} />
-    );
+    return <WideRow name={<AdjustmentLabel>{name}</AdjustmentLabel>} value={value} />;
   }
 
   if (!editing) {

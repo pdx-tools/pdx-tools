@@ -195,6 +195,7 @@ test("replace what it costs to expand infrastructure", async ({ page }) => {
   await breakdown.getByRole("button", { name: "Use your own cost" }).click();
   await expect(input).toBeFocused();
   await input.fill("0");
+  await expect(breakdown.locator("s")).toHaveText(`Calculated ${calculatedCost}`);
   await expect(manaCosts).not.toHaveText(calculated);
   await input.fill(calculatedCost);
   await expect(manaCosts).toHaveText(calculated);

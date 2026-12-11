@@ -167,7 +167,10 @@ function Breakdown({
     setEditable(true);
   }
 
-  const row = adjustment && <AdjustmentRow {...adjustment} editable={editable} />;
+  const row =
+    adjustment && (editable || replacement !== undefined) ? (
+      <AdjustmentRow {...adjustment} editable={editable} />
+    ) : undefined;
 
   // Pinning moves focus in, to where arrow keys scroll
   useEffect(() => {
@@ -207,7 +210,7 @@ function Breakdown({
         ) : data ? (
           <StatLedger
             breakdown={data}
-            adjustment={adjustment?.effect === "add" && editable ? row : undefined}
+            adjustment={adjustment?.effect === "add" ? row : undefined}
             replacement={adjustment?.effect === "replace" ? row : undefined}
           />
         ) : (
