@@ -1,10 +1,10 @@
 use crate::{
-    models::{CountryInstitution, InstitutionCost},
-    modifiers::{Assume, DevelopmentCost, EXPAND_INFRASTRUCTURE_ADM_COST},
+    models::{CountryInstitution, EdictChange, InstitutionCost},
+    modifiers::{Assume, DevelopmentCost, ModifierResolver},
     workspace::Eu4Workspace,
 };
-use eu4game::{ProvinceExt, modifiers::MODIFIER_VALUE_SCALE};
-use eu4save::{ProvinceId, models::Province, query::SaveCountry};
+use eu4game::ProvinceExt;
+use eu4save::{CountryTag, Eu4Date, ProvinceId, models::Province, query::SaveCountry};
 use std::collections::HashMap;
 
 // The minimum development required to be able to exploit a province
@@ -14,6 +14,11 @@ const MIN_INSITUTION_POINTS: i32 = 601;
 
 // province institution is out of 100 but points are out of 601
 const INSTITUTION_SCALING: f64 = MIN_INSITUTION_POINTS as f64 / 100.0;
+
+const ENCOURAGE_DEVELOPMENT: &str = "edict_encourage_development";
+
+// EDICTS_DURATION_MONTHS: how long an edict lasts at least
+const EDICT_DAYS: i32 = 365;
 
 // Compute the province development that would cause an institution to spawn
 // there, given the starting development and current progress.
@@ -182,6 +187,20 @@ fn institution_cost(
     optimal
 }
 
+// How to get another edict in a province, when it can have one
+fn edict_change(
+    resolver: &ModifierResolver,
+    id: ProvinceId,
+    owner: CountryTag,
+    date: Eu4Date,
+) -> Option<EdictChange> {
+    match &resolver.world.state(id, owner)?.edict {
+        None => Some(EdictChange::Enact),
+        Some(x) if x.date.days_until(&date) >= EDICT_DAYS => Some(EdictChange::Swap),
+        Some(_) => None,
+    }
+}
+
 #[derive(Debug, Default, Clone, Copy)]
 struct ProvinceStats {
     dev: i32,
@@ -197,20 +216,22 @@ struct ProvinceInstitution<'a> {
     current_institution_progress: f32,
     province_id: ProvinceId,
     dev: i32,
-    dev_cost_modifier: f64,
     cost: DevelopmentCost,
+    edict: Option<EdictChange>,
 }
 
 impl Eu4Workspace<'_> {
     /// The cost to push an institution in each province of a country. The
     /// user's adjustments, for the whole country and by province, add to the
     /// modifiers of development cost. The user's cost to expand
-    /// infrastructure replaces that of the country.
+    /// infrastructure replaces that of the country. With `edict`, the states
+    /// that can have the Encourage Development edict are assumed to enact it.
     pub fn country_institutions(
         &self,
         save_country: SaveCountry<'_>,
         country_adjustment: f64,
         expand_infrastructure_cost: Option<i32>,
+        edict: bool,
         adjustments: &HashMap<ProvinceId, f64>,
     ) -> CountryInstitution {
         let SaveCountry { tag, country, .. } = save_country;
@@ -238,12 +259,12 @@ impl Eu4Workspace<'_> {
             .filter(|(_, prov)| prov.owner.is_some_and(|owner| owner == tag));
 
         let resolver = self.modifiers();
-        let calculated_expand_cost = resolver
-            .and_then(|x| x.expand_infrastructure_cost(tag))
-            .unwrap_or(EXPAND_INFRASTRUCTURE_ADM_COST);
-        let expand_infrastructure_cost =
-            expand_infrastructure_cost.unwrap_or(calculated_expand_cost);
-        if let Some(resolver) = &resolver {
+        let meta = &self.query.save().meta;
+        let edict_available = meta.dlc_enabled.iter().any(|x| x == "Mandate of Heaven");
+        let calculated_expand_cost = resolver.and_then(|x| x.expand_infrastructure_cost(tag));
+        if let (Some(resolver), Some(calculated)) = (&resolver, &calculated_expand_cost) {
+            let expand_infrastructure_cost =
+                expand_infrastructure_cost.unwrap_or(calculated.total as i32);
             for (id, save) in provinces {
                 let current_institution_progress = save
                     .institutions
@@ -258,11 +279,7 @@ impl Eu4Workspace<'_> {
                 let Some(mut cost) = resolver.development_cost(*id) else {
                     continue;
                 };
-                let adjustment = adjustments.get(id).copied().unwrap_or_default();
-                let dev_cost_modifier = f64::from(cost.modifier())
-                    / f64::from(MODIFIER_VALUE_SCALE)
-                    + country_adjustment;
-                cost.adjust(adjustment + country_adjustment);
+                cost.adjust(country_adjustment, adjustments.get(id).copied());
 
                 let dev =
                     (save.base_tax + save.base_production + save.base_manpower).floor() as i32;
@@ -270,9 +287,24 @@ impl Eu4Workspace<'_> {
                     dev,
                     institution_progress: current_institution_progress,
                     current_expand_infrastructure: save.expand_infrastructure,
-                    exploitable: !save.recently_exploited(self.query.save().meta.date),
+                    exploitable: !save.recently_exploited(meta.date),
                 };
-                let results = institution_cost(stats, &cost, expand_infrastructure_cost);
+                let plan = |cost| institution_cost(stats, cost, expand_infrastructure_cost);
+                let mut results = plan(&cost);
+
+                let mut change = None;
+                if edict
+                    && edict_available
+                    && let Some(possible) = edict_change(resolver, *id, tag, meta.date)
+                {
+                    let mut cost = cost.clone();
+                    cost.enact(resolver.catalog(), ENCOURAGE_DEVELOPMENT);
+                    let enacted = plan(&cost);
+                    if enacted.mana_cost < results.mana_cost {
+                        results = enacted;
+                        change = Some(possible);
+                    }
+                }
 
                 costs.push(ProvinceInstitution {
                     results,
@@ -280,8 +312,8 @@ impl Eu4Workspace<'_> {
                     province: save,
                     province_id: *id,
                     dev,
-                    dev_cost_modifier,
                     cost,
+                    edict: change,
                 })
             }
         }
@@ -300,16 +332,16 @@ impl Eu4Workspace<'_> {
                 current_dev: x.dev,
                 final_dev: x.results.final_dev,
                 current_institution_progress: x.current_institution_progress,
+                edict: x.edict,
                 total: x.cost.cost(),
                 range: x.cost.range(),
-                dev_cost_modifier: x.dev_cost_modifier,
             })
             .collect();
 
         CountryInstitution {
             institutions_available: institutions_spawned as i32,
             institutions_embraced: institutions_embraced as i32,
-            modifiers_available: resolver.is_some(),
+            edict_available,
             expand_infrastructure_cost: calculated_expand_cost,
             dev_push,
         }

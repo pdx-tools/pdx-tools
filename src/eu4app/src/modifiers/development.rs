@@ -6,10 +6,11 @@
 
 use super::stat::Line;
 use super::{
-    Assume, Certainty, GroupDef, LineSource, MODIFIER_VALUE_SCALE, ModifierResolver,
-    ModifierSourceKind, ProvinceModifiers, Stat, StatBase, StatDef, development_scaled, fixed,
+    Assume, Certainty, GroupDef, LineSource, MODIFIER_VALUE_SCALE, ModifierCatalog,
+    ModifierResolver, ModifierSourceKind, ProvinceModifiers, Stat, StatBase, StatDef,
+    development_scaled, fixed,
 };
-use crate::models::{StatBetter, StatBreakdown, StatOp};
+use crate::models::{StatAdjustment, StatBetter, StatBreakdown, StatOp};
 use eu4save::{CountryTag, ProvinceId};
 
 const ONE: i32 = MODIFIER_VALUE_SCALE;
@@ -63,16 +64,14 @@ pub(crate) const DEVELOPMENT_COST: StatDef = StatDef {
 /// The group of [`DEVELOPMENT_COST`] with most of the modifiers
 const MODIFIERS: usize = 1;
 
-/// The cost to expand infrastructure, without modifiers
-pub(crate) const EXPAND_INFRASTRUCTURE_ADM_COST: i32 = 50;
-
 /// The cost to expand infrastructure, checked only against what one country
 /// with both modifiers paid between two saves. The minimum is a guess.
 const EXPAND_INFRASTRUCTURE_COST: StatDef = StatDef {
     label: "Expand infrastructure cost",
     better: StatBetter::Lower,
     digits: 0,
-    base: StatBase::Constant(EXPAND_INFRASTRUCTURE_ADM_COST * ONE),
+    // EXPAND_INFRASTRUCTURE_ADM_COST
+    base: StatBase::Constant(50 * ONE),
     groups: &[GroupDef {
         label: "Modifiers",
         op: StatOp::Mul,
@@ -127,6 +126,7 @@ impl DevelopmentCost {
                     source: LineSource::Engine("Capital city"),
                     value: -(discount as i32),
                     certainty: Certainty::Certain,
+                    until: None,
                 });
             }
         }
@@ -153,15 +153,47 @@ impl DevelopmentCost {
         }
     }
 
-    /// Add a user's correction to the modifiers
-    pub(crate) fn adjust(&mut self, value: f64) {
-        let value = (value * f64::from(ONE)).round() as i32;
-        if value != 0 {
+    /// Add the user's corrections of the country and of the province to the
+    /// modifiers. That of the province is the last word on it, even when it
+    /// is 0, so nothing about its cost stays uncertain.
+    pub(crate) fn adjust(&mut self, country: f64, province: Option<f64>) {
+        if province.is_some() {
+            for group in &mut self.stat.groups {
+                group.lines.retain(|x| x.certainty == Certainty::Certain);
+            }
+        }
+        let country = Some(country).filter(|&x| x != 0.0);
+        for (adjustment, value) in [
+            (StatAdjustment::Country, country),
+            (StatAdjustment::Province, province),
+        ] {
+            let Some(value) = value else { continue };
             self.stat.groups[MODIFIERS].lines.push(Line {
-                source: LineSource::User,
-                value,
+                source: LineSource::User(adjustment),
+                value: (value * f64::from(ONE)).round() as i32,
                 certainty: Certainty::Certain,
+                until: None,
             });
+        }
+    }
+
+    /// Replace the edict of the province's state
+    pub(crate) fn enact(&mut self, catalog: ModifierCatalog, edict: &str) {
+        let kind = ModifierSourceKind::StateEdict;
+        for group in &mut self.stat.groups {
+            group.lines.retain(|x| {
+                !matches!(x.source, LineSource::Row(row, _) if catalog.row_by_id(row).kind() == kind)
+            });
+            for row in catalog.source(kind, edict) {
+                let entries = row.entries();
+                let entries = entries.filter(|x| group.def.keys.contains(&catalog.key_name(x.key)));
+                group.lines.extend(entries.map(|x| Line {
+                    source: LineSource::Row(row.id(), x.key),
+                    value: x.value,
+                    certainty: Certainty::Certain,
+                    until: None,
+                }));
+            }
         }
     }
 
@@ -189,13 +221,6 @@ impl DevelopmentCost {
         self.stat.def.evaluate(self.stat.base, sums).total.value / ONE
     }
 
-    /// The sum of the modifiers besides development and the expansions of
-    /// infrastructure, which vary as a province grows
-    pub fn modifier(&self) -> i32 {
-        self.stat.groups[MODIFIERS].sum(Assume::Certain)
-            - self.growth(self.development, self.expansions)
-    }
-
     /// The modifiers of a development and number of expansions
     fn growth(&self, development: i32, expansions: i32) -> i32 {
         let level =
@@ -209,11 +234,11 @@ impl DevelopmentCost {
 }
 
 impl ModifierResolver<'_, '_> {
-    /// The cost in monarch points for a country to expand infrastructure
-    pub(crate) fn expand_infrastructure_cost(&self, tag: CountryTag) -> Option<i32> {
+    /// The breakdown of the cost for a country to expand infrastructure
+    pub(crate) fn expand_infrastructure_cost(&self, tag: CountryTag) -> Option<StatBreakdown> {
         let modifiers = self.country_modifiers(tag)?;
         let stat = Stat::new(EXPAND_INFRASTRUCTURE_COST, self.catalog(), modifiers);
-        Some(stat.evaluate(Assume::Certain).total.value / ONE)
+        Some(stat.breakdown(self, &self.ws.localize_country(tag)))
     }
 
     /// The development cost of an owned province
@@ -222,15 +247,16 @@ impl ModifierResolver<'_, '_> {
         Some(DevelopmentCost::new(self, &province))
     }
 
-    /// The breakdown of the development cost of an owned province, with a
-    /// user's correction
+    /// The breakdown of the development cost of an owned province, with the
+    /// user's corrections of its country and of itself
     pub fn development_cost_breakdown(
         &self,
         id: ProvinceId,
-        adjustment: f64,
+        country_adjustment: f64,
+        adjustment: Option<f64>,
     ) -> Option<StatBreakdown> {
         let mut cost = self.development_cost(id)?;
-        cost.adjust(adjustment);
+        cost.adjust(country_adjustment, adjustment);
         let province = self.ws.query.save().game.provinces.get(&id)?;
         Some(cost.stat.breakdown(self, &province.name))
     }
@@ -248,6 +274,7 @@ impl DevelopmentCost {
                 source: LineSource::Engine("Modifier"),
                 value,
                 certainty: Certainty::Certain,
+                until: None,
             }],
         });
         Self {

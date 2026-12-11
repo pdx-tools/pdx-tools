@@ -1364,15 +1364,25 @@ pub struct InstitutionCost {
     pub current_dev: i32,
     pub final_dev: i32,
     pub current_institution_progress: f32,
+    /// How to get the Encourage Development edict, when the mana cost counts
+    /// on it
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub edict: Option<EdictChange>,
     /// The cost to develop the province by one, the total of its breakdown
     pub total: i32,
     /// The least and greatest cost, when uncertain modifiers change it
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub range: Option<(i32, i32)>,
-    /// The sum of the modifiers besides development, the expansions of
-    /// infrastructure, and the adjustment of the province
-    pub dev_cost_modifier: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "lowercase")]
+pub enum EdictChange {
+    Enact,
+    Swap,
 }
 
 #[derive(Debug, Serialize)]
@@ -1380,10 +1390,13 @@ pub struct InstitutionCost {
 pub struct CountryInstitution {
     pub institutions_available: i32,
     pub institutions_embraced: i32,
-    /// Whether the game data has modifiers: without, there are no costs
-    pub modifiers_available: bool,
-    /// The cost to expand infrastructure, unless the user has another
-    pub expand_infrastructure_cost: i32,
+    /// Whether states can have the Encourage Development edict
+    pub edict_available: bool,
+    /// What makes up the cost to expand infrastructure, unless the game data
+    /// has no modifiers: without, there are no costs
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub expand_infrastructure_cost: Option<StatBreakdown>,
     pub dev_push: Vec<InstitutionCost>,
 }
 
@@ -1494,8 +1507,54 @@ pub struct StatLine {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub uncertain: bool,
-    /// Whether the user added the line
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    /// What gives the line, when its name does not say so
+    #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
-    pub user: bool,
+    pub kind: Option<StatLineKind>,
+    /// When the line ends
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub until: Option<Eu4Date>,
+    /// Set when the user added the line
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub user: Option<StatAdjustment>,
+}
+
+/// What gives a modifier
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "kebab-case")]
+pub enum StatLineKind {
+    Advisor,
+    AgeAbility,
+    Building,
+    CenterOfTrade,
+    Decree,
+    Disaster,
+    Edict,
+    GoldenBull,
+    GovernmentPower,
+    HolyOrder,
+    Idea,
+    ImperialReform,
+    Institution,
+    Isolationism,
+    Monument,
+    Policy,
+    Privilege,
+    Reform,
+    Religion,
+    School,
+    TradeCompany,
+    TradeGood,
+}
+
+/// What a user's correction applies to
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "lowercase")]
+pub enum StatAdjustment {
+    Country,
+    Province,
 }

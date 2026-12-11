@@ -15,7 +15,6 @@ function createInstitutionCost(overrides: Partial<InstitutionCost> = {}): Instit
     final_dev: 10,
     current_institution_progress: 0,
     total: 50,
-    dev_cost_modifier: 0,
     exploit_at: undefined,
     ...overrides,
   };
@@ -188,6 +187,21 @@ describe("calculateInstitutionSteps", () => {
 });
 
 describe("consolidateSteps", () => {
+  it("should start with the edict, on its own", () => {
+    const province = createInstitutionCost({
+      current_dev: 20,
+      final_dev: 36,
+      additional_expand_infrastructure: 1,
+      edict: "swap",
+    });
+    const result = consolidateSteps(calculateInstitutionSteps(province));
+    expect(result).toEqual([
+      { type: "edict", change: "swap" },
+      { type: "develop", from: 20, to: 20, followedBy: [{ type: "expand", at: 20, times: 1 }] },
+      { type: "develop", from: 20, to: 36, followedBy: [] },
+    ]);
+  });
+
   it("should return empty array for empty steps", () => {
     const result = consolidateSteps([]);
     expect(result).toEqual([]);

@@ -1,10 +1,13 @@
 use crate::parse;
-use eu4app::{Assume, Certainty, Eu4Workspace, InstitutionCost, StatBreakdown};
+use eu4app::{
+    Assume, Certainty, EdictChange, Eu4Workspace, InstitutionCost, StatAdjustment, StatBreakdown,
+    StatLineKind,
+};
 use eu4game::modifiers::{
     ConditionOp, ConditionOperand, MODIFIER_VALUE_SCALE, ModifierRole, ModifierSourceKind,
 };
-use eu4save::models::{CustomNationalIdea, Eu4Save, GameState};
-use eu4save::{CountryTag, ProvinceId};
+use eu4save::models::{CustomNationalIdea, Eu4Save, GameState, StateEdict};
+use eu4save::{CountryTag, Eu4Date, ProvinceId};
 use std::collections::{BTreeSet, HashMap};
 
 /// A save, or None to skip a test without game data that has a modifier
@@ -35,10 +38,19 @@ fn lippe() -> Option<Eu4Workspace<'static>> {
     workspace_with_modifiers("Lippe.eu4")
 }
 
-fn breakdown(ws: &Eu4Workspace, id: i32, adjustment: f64) -> StatBreakdown {
+fn breakdown(ws: &Eu4Workspace, id: i32) -> StatBreakdown {
+    adjusted_breakdown(ws, id, 0.0, None)
+}
+
+fn adjusted_breakdown(
+    ws: &Eu4Workspace,
+    id: i32,
+    country_adjustment: f64,
+    adjustment: Option<f64>,
+) -> StatBreakdown {
     let resolver = ws.modifiers().unwrap();
     resolver
-        .development_cost_breakdown(ProvinceId::from(id), adjustment)
+        .development_cost_breakdown(ProvinceId::from(id), country_adjustment, adjustment)
         .unwrap()
 }
 
@@ -64,7 +76,7 @@ fn development_costs_are_what_countries_paid() {
         let Some(ws) = workspace_with_modifiers(save) else {
             return;
         };
-        assert_eq!(breakdown(&ws, id, 0.0).total, paid, "{save} {id}");
+        assert_eq!(breakdown(&ws, id).total, paid, "{save} {id}");
     }
 }
 
@@ -74,7 +86,7 @@ fn sources_of_development_cost() {
     // The capital of a country with 863 development, and a province with
     // devastation 18.6, of the 20% at 100
     let Some(ws) = lippe() else { return };
-    let capital = breakdown(&ws, 4775, 0.0);
+    let capital = breakdown(&ws, 4775);
     assert_eq!(
         lines(&capital, 1),
         [
@@ -90,15 +102,11 @@ fn sources_of_development_cost() {
         ]
     );
     assert_eq!(capital.total, 79.0);
-    // The modifier that the institution table shows leaves out development
-    let resolver = ws.modifiers().unwrap();
-    let cost = resolver.development_cost(ProvinceId::from(4775)).unwrap();
-    assert_eq!(cost.modifier(), -7600);
-    let kildare = breakdown(&ws, 4120, 0.0);
+    let kildare = breakdown(&ws, 4120);
     assert!(lines(&kildare, 1).contains(&("Devastation", 0.037)));
     // A quarter and a half of the mood of estates with little influence
     for (id, value) in [(102, 0.025), (1024, 0.05)] {
-        assert!(lines(&breakdown(&ws, id, 0.0), 1).contains(&("Burghers", value)));
+        assert!(lines(&breakdown(&ws, id), 1).contains(&("Burghers", value)));
     }
 
     let Some(ws) = workspace_with_modifiers("kongo2.eu4") else {
@@ -106,7 +114,7 @@ fn sources_of_development_cost() {
     };
     // A capital with a monument and its area, before 1.34, when the adm
     // technology gave development efficiency
-    let hanseong = breakdown(&ws, 735, 0.0);
+    let hanseong = breakdown(&ws, 735);
     assert_eq!(lines(&hanseong, 0), [("ADM technology 17", -0.1)]);
     assert_eq!(
         lines(&hanseong, 1),
@@ -127,7 +135,7 @@ fn sources_of_development_cost() {
             ("Innovativeness", -0.002),
         ]
     );
-    let has = |ws: &Eu4Workspace, id, line| lines(&breakdown(ws, id, 0.0), 1).contains(&line);
+    let has = |ws: &Eu4Workspace, id, line| lines(&breakdown(ws, id), 1).contains(&line);
     // Another province of the monument's area
     assert!(has(&ws, 4230, ("Gyeongbok Palace", -0.05)));
     // Its state gets the state's modifiers of its World Port, not its own
@@ -157,7 +165,7 @@ fn sources_of_development_cost() {
     // active, and those that have not run out
     assert!(has(&ws, 104, ("Burghers", -0.1)));
     assert!(has(&ws, 1096, ("Burghers", -0.075)));
-    assert_eq!(lines(&breakdown(&ws, 2632, 0.0), 0), [("Jesuits", -0.05)]);
+    assert_eq!(lines(&breakdown(&ws, 2632), 0), [("Jesuits", -0.05)]);
     // Only the modifiers of a monument's current tier
     let resolver = ws.modifiers().unwrap();
     let owner = resolver.country_modifiers("ADE".parse().unwrap()).unwrap();
@@ -195,7 +203,7 @@ fn centers_of_trade_by_port() {
     });
     let Some(ws) = ws else { return };
     for (id, _, line) in centers {
-        let cost = breakdown(&ws, id, 0.0);
+        let cost = breakdown(&ws, id);
         let mut shown = lines(&cost, 1);
         shown.retain(|(name, _)| centers.iter().any(|(_, _, x)| x.0 == *name));
         assert_eq!(shown, [line], "{id}");
@@ -230,7 +238,7 @@ fn ports_of_a_random_new_world() {
     });
     let Some(ws) = ws else { return };
     let centers = |id| {
-        let cost = breakdown(&ws, id, 0.0);
+        let cost = breakdown(&ws, id);
         let lines = cost.groups.into_iter().flat_map(|x| x.lines);
         lines
             .filter(|x| ["Entrepot", "Market Town"].contains(&x.name.as_str()))
@@ -244,6 +252,51 @@ fn ports_of_a_random_new_world() {
         [(entrepot.clone(), true), (market_town, true)]
     );
     assert_eq!(centers(227), [(entrepot, false)]);
+}
+
+#[test]
+fn lines_say_what_they_are_from_and_when_they_end() {
+    let noted = |ws: &Eu4Workspace, id| {
+        let lines = breakdown(ws, id).groups.into_iter().flat_map(|x| x.lines);
+        lines
+            .filter(|x| x.kind.is_some() || x.until.is_some())
+            .map(|x| (x.name, x.kind, x.until))
+            .collect::<Vec<_>>()
+    };
+    let line = |name: &str, kind, until: Option<&str>| {
+        let until = until.map(|x| Eu4Date::parse(x).unwrap());
+        (name.to_string(), kind, until)
+    };
+    let Some(ws) = lippe() else { return };
+    // The modifier of a country, and those of a province and a golden era
+    let ghazzah = [
+        line("Maliki Scholars", None, Some("1479.11.7")),
+        line("Diwan al-Khass", Some(StatLineKind::Reform), None),
+    ];
+    assert_eq!(noted(&ws, 364), ghazzah);
+    let capital = [
+        line("Cloth", Some(StatLineKind::TradeGood), None),
+        line("Golden Era", None, Some("1514.1.1")),
+        line("Growth of Capital", None, Some("1484.12.1")),
+        line("Renaissance", Some(StatLineKind::Institution), None),
+    ];
+    assert_eq!(noted(&ws, 4775), capital);
+
+    // Not the ambition of its "Infrastructure Ideas"
+    let genoa = [
+        line("The Grand Council", Some(StatLineKind::Idea), None),
+        line("Cloth", Some(StatLineKind::TradeGood), None),
+        line("Renaissance", Some(StatLineKind::Institution), None),
+    ];
+    assert_eq!(noted(&ws, 4719), genoa);
+
+    // The date of a modifier that does not end
+    let ws = edited("Lippe.eu4", |game| {
+        let province = game.provinces.get_mut(&ProvinceId::from(4775)).unwrap();
+        province.modifiers[0].date = Some(Eu4Date::parse("-1.1.1").unwrap());
+    });
+    let capital = noted(&ws.unwrap(), 4775);
+    assert!(!capital.iter().any(|x| x.0 == "Growth of Capital"));
 }
 
 /// A desert of 25 development whose infrastructure was expanded once, for
@@ -343,7 +396,7 @@ fn countries_of_players() {
     // Subjects of players do not get the bonuses to the AI, and tributaries
     // may. Those of the AI do.
     let bonus = |id| {
-        let cost = breakdown(&ws, id, 0.0);
+        let cost = breakdown(&ws, id);
         let mut lines = cost.groups.into_iter().flat_map(|x| x.lines);
         lines
             .find(|x| x.name == "AI (Very Hard)")
@@ -355,7 +408,7 @@ fn countries_of_players() {
 
     // 5% off for each 100 development, at most half
     for (id, discount) in [(183, -0.201), (4775, -0.5)] {
-        let capital = breakdown(&ws, id, 0.0);
+        let capital = breakdown(&ws, id);
         assert!(lines(&capital, 1).contains(&("Capital city", discount)));
     }
 }
@@ -498,7 +551,7 @@ fn primitive_nations() {
     });
     let Some(ws) = ws else { return };
     let lines = |id| {
-        let cost = breakdown(&ws, id, 0.0);
+        let cost = breakdown(&ws, id);
         let lines = cost.groups.into_iter().flat_map(|x| x.lines);
         lines
             .filter(|x| ["Primitives", "Rapid Collapse of Society"].contains(&x.name.as_str()))
@@ -545,11 +598,11 @@ fn labels() {
 }
 
 #[test]
-fn adjustment_flows_into_breakdown_and_institutions() {
+fn adjustments_flow_into_breakdown_and_institutions() {
     let Some(ws) = lippe() else { return };
     let lithuania = ws.query().save_country(&CountryTag::new(*b"LIT")).unwrap();
     let push = |adjustments| {
-        ws.country_institutions(lithuania, 0.0, Some(50), &adjustments)
+        ws.country_institutions(lithuania, 0.0, Some(50), false, &adjustments)
             .dev_push
     };
     let id = ProvinceId::from(1935);
@@ -557,19 +610,16 @@ fn adjustment_flows_into_breakdown_and_institutions() {
     let after = push(HashMap::from([(id, -0.2)]));
     let ziemgala = |push: &[InstitutionCost]| {
         let cost = push.iter().find(|x| x.province_id == id).unwrap();
-        (cost.total, cost.mana_cost, cost.dev_cost_modifier)
+        (cost.total, cost.mana_cost)
     };
 
-    // Three clicks from development 6, of 20% off and then of 40% off. The
-    // resolved modifier does not include the adjustment.
-    assert_eq!(ziemgala(&before), (39, 117, -0.205));
-    assert_eq!(ziemgala(&after), (29, 87, -0.205));
+    // Three clicks from development 6, of 20% off and then of 40% off
+    assert_eq!(ziemgala(&before), (39, 117));
+    assert_eq!(ziemgala(&after), (29, 87));
 
-    let adjusted = breakdown(&ws, 1935, -0.2);
+    let adjusted = adjusted_breakdown(&ws, 1935, 0.0, Some(-0.2));
     assert_eq!(adjusted.total, 29.0);
     assert_eq!(adjusted.groups[1].sum, -0.405);
-    let user = adjusted.groups[1].lines.iter().filter(|x| x.user);
-    assert_eq!(user.map(|x| x.value).collect::<Vec<_>>(), [-0.2]);
 
     let others = |push: Vec<InstitutionCost>| {
         let mut costs: Vec<_> = push
@@ -582,10 +632,148 @@ fn adjustment_flows_into_breakdown_and_institutions() {
     };
     assert_eq!(others(before), others(after));
 
-    // The country's adjustment is in the resolved modifier and adds to the
-    // province's
-    let country = ws.country_institutions(lithuania, -0.1, Some(50), &HashMap::from([(id, -0.2)]));
-    assert_eq!(ziemgala(&country.dev_push), (24, 72, -0.305));
+    // The country's adjustment adds to the province's
+    let country = ws.country_institutions(
+        lithuania,
+        -0.1,
+        Some(50),
+        false,
+        &HashMap::from([(id, -0.2)]),
+    );
+    assert_eq!(ziemgala(&country.dev_push), (24, 72));
+    let adjusted = adjusted_breakdown(&ws, 1935, -0.1, Some(-0.2));
+    assert_eq!(adjusted.total, 24.0);
+    let lines = adjusted.groups[1].lines.iter();
+    let user: Vec<_> = lines.filter_map(|x| Some((x.user?, x.value))).collect();
+    assert_eq!(
+        user,
+        [
+            (StatAdjustment::Province, -0.2),
+            (StatAdjustment::Country, -0.1)
+        ]
+    );
+}
+
+/// The adjustment of a province settles what may apply, even when it is 0,
+/// where one of its country does not
+#[test]
+fn province_adjustment_settles_uncertainty() {
+    let Some(ws) = workspace_with_modifiers("ita1.eu4") else {
+        return;
+    };
+    let tondo = ws.query().save_country(&CountryTag::new(*b"TDO")).unwrap();
+    let cost = |country_adjustment, adjustment: Option<f64>| {
+        let id = ProvinceId::from(2697);
+        let adjustments = HashMap::from_iter(adjustment.map(|x| (id, x)));
+        let push =
+            ws.country_institutions(tondo, country_adjustment, Some(50), false, &adjustments);
+        let mut rows = push.dev_push.iter();
+        let row = rows.find(|x| x.province_id == id).unwrap();
+        let breakdown = adjusted_breakdown(&ws, 2697, country_adjustment, adjustment);
+        let range = breakdown.range.map(|(lo, hi)| (lo as i32, hi as i32));
+        assert_eq!((breakdown.total as i32, range), (row.total, row.range));
+        let mut lines = breakdown.groups.iter().flat_map(|x| &x.lines);
+        let uncertain = lines.any(|x| x.uncertain);
+        assert_eq!(uncertain, range.is_some());
+        (row.total, uncertain)
+    };
+    let (total, uncertain) = cost(0.0, None);
+    assert!(uncertain);
+    assert!(cost(-0.1, None).1);
+    assert!(!cost(-0.1, Some(-0.1)).1);
+    // What may apply then does not
+    assert_eq!(cost(0.0, Some(0.0)), (total, false));
+}
+
+/// The plan counts on the Encourage Development edict in the states that can
+/// enact it
+#[test]
+fn edict_in_institution_plan() {
+    use EdictChange::{Enact, Swap};
+    // A year and a day less before the date of the save
+    let (year, less) = (Eu4Date::from_ymd(1476, 1, 3), Eu4Date::from_ymd(1476, 1, 4));
+    let edicts = [
+        ("balkh_area", "edict_protect_trade", year),
+        ("shahrizor_area", "edict_protect_trade", less),
+        ("persian_gulf_coast", "edict_encourage_development", year),
+        ("herat_area", "chinese_industrialization", year),
+    ];
+    let ws = edited("Lippe.eu4", |game| {
+        for (area, which, date) in edicts {
+            let area = game.map_area_data.get_mut(area).unwrap();
+            let states = &mut area.state.as_mut().unwrap().country_states;
+            let state = states.iter_mut().find(|x| x.country.as_str() == "TIM");
+            let which = which.to_string();
+            state.unwrap().active_edict = Some(StateEdict { which, date });
+        }
+        game.map_area_data.remove("azerbaijan_area");
+    });
+    let Some(ws) = ws else { return };
+    let id = ProvinceId::from;
+    let tag = "TIM".parse().unwrap();
+    let plan = |edict, country, adjustments: &[(i32, f64)]| {
+        let adjustments = adjustments.iter().map(|&(x, value)| (id(x), value));
+        let country_tag = ws.query().save_country(&tag).unwrap();
+        let push = ws.country_institutions(
+            country_tag,
+            country,
+            Some(50),
+            edict,
+            &adjustments.collect(),
+        );
+        assert!(push.edict_available);
+        let rows = push.dev_push.into_iter().map(|x| (x.province_id, x));
+        rows.collect::<HashMap<_, _>>()
+    };
+
+    let (on, off) = (plan(true, 0.0, &[]), plan(false, 0.0, &[]));
+    for (province, edict) in [
+        (2235, Some(Enact)),
+        (2227, Some(Swap)),
+        // Too soon to swap
+        (2211, None),
+        // On already
+        (430, None),
+        // A territory
+        (2215, None),
+        // Rapid Industrialization multiplies the other modifiers, which is
+        // worth less than adding to them where they lower the cost, and more
+        // where they raise it
+        (446, Some(Swap)),
+        (4324, None),
+    ] {
+        let (on, off) = (&on[&id(province)], &off[&id(province)]);
+        assert_eq!((on.edict, off.edict), (edict, None), "{province}");
+        assert_eq!(on.mana_cost < off.mana_cost, edict.is_some(), "{province}");
+        assert_eq!(on.total, off.total, "{province}");
+    }
+
+    // The edict adds to the adjustments, which here cancel it out
+    let provinces = [2235, 2227];
+    let country = plan(true, 0.1, &[]);
+    let province = plan(true, 0.0, &provinces.map(|x| (x, 0.1)));
+    for x in provinces.map(id) {
+        assert_eq!(country[&x].mana_cost, off[&x].mana_cost);
+        assert_eq!(province[&x].mana_cost, off[&x].mana_cost);
+    }
+
+    // And adds nothing to costs that are at their least
+    let mut capped = plan(true, -5.0, &[]).into_values();
+    assert!(capped.all(|x| x.edict.is_none()));
+}
+
+#[test]
+fn edicts_need_mandate_of_heaven() {
+    let mut out = parse("Lippe.eu4");
+    out.save
+        .meta
+        .dlc_enabled
+        .retain(|x| x != "Mandate of Heaven");
+    let ws = Eu4Workspace::embedded(out.save, out.encoding);
+    let country = ws.query().save_country(&"TIM".parse().unwrap()).unwrap();
+    let push = ws.country_institutions(country, 0.0, Some(50), true, &HashMap::new());
+    assert!(!push.edict_available);
+    assert!(push.dev_push.iter().all(|x| x.edict.is_none()));
 }
 
 #[test]
@@ -601,8 +789,16 @@ fn expand_infrastructure_cost() {
     let Some(ws) = ws else { return };
     let lithuania = ws.query().save_country(&CountryTag::new(*b"LIT")).unwrap();
     let plan = |cost| {
-        let push = ws.country_institutions(lithuania, 0.0, cost, &HashMap::new());
-        assert_eq!(push.expand_infrastructure_cost, 32);
+        let push = ws.country_institutions(lithuania, 0.0, cost, false, &HashMap::new());
+        let cost = push.expand_infrastructure_cost.unwrap();
+        assert_eq!((cost.subject.as_str(), cost.total), ("Lithuania", 32.0));
+        assert_eq!(
+            lines(&cost, 0),
+            [
+                ("Efficient Construction Plans", -0.25),
+                ("Innovativeness", -0.1)
+            ]
+        );
         let costs = push.dev_push.into_iter();
         costs
             .map(|x| (x.province_id, x.mana_cost))

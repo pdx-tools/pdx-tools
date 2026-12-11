@@ -1,6 +1,7 @@
-import type { InstitutionCost } from "@/wasm/wasm_eu4";
+import type { EdictChange, InstitutionCost } from "@/wasm/wasm_eu4";
 
 export type InstitutionStep =
+  | { type: "edict"; change: EdictChange }
   | { type: "develop"; from: number; to: number }
   | { type: "expand"; at: number; times?: number }
   | { type: "exploit"; at: number };
@@ -15,6 +16,7 @@ export function calculateInstitutionSteps({
   additional_expand_infrastructure,
   current_expand_infrastructure,
   current_institution_progress,
+  edict,
 }: InstitutionCost): InstitutionStep[] {
   // If province already has institution, no steps needed
   if (current_institution_progress >= 100) {
@@ -27,7 +29,7 @@ export function calculateInstitutionSteps({
     (_, i) => 15 * (current_expand_infrastructure + i + 1),
   );
 
-  const steps: InstitutionStep[] = [];
+  const steps: InstitutionStep[] = edict ? [{ type: "edict", change: edict }] : [];
   let currentDevTracker = current_dev;
 
   // Handle immediate expansions - consolidate into a single step with times count
@@ -120,9 +122,9 @@ export function calculateInstitutionSteps({
   return steps;
 }
 
-export type ConsolidatedInstitutionStep = Extract<InstitutionStep, { type: "develop" }> & {
-  followedBy: InstitutionStep[];
-};
+export type ConsolidatedInstitutionStep =
+  | Extract<InstitutionStep, { type: "edict" }>
+  | (Extract<InstitutionStep, { type: "develop" }> & { followedBy: InstitutionStep[] });
 
 /**
  * Consolidate steps into a more concentrated format, as one often "devs to" a
@@ -137,6 +139,11 @@ export function consolidateSteps(steps: InstitutionStep[]): ConsolidatedInstitut
     const currentStep = steps[stepIdx];
     const followedBy: InstitutionStep[] = [];
     stepIdx++;
+
+    if (currentStep.type === "edict") {
+      result.push(currentStep);
+      continue;
+    }
 
     // Create a standard develop step, whether the original was develop or expand/exploit
     const developStep: ConsolidatedInstitutionStep = {

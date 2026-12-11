@@ -10,7 +10,7 @@ use eu4game::modifiers::{
     ModifierSourceKind as Kind, ScaleArg,
 };
 use eu4save::{
-    CountryTag, ProvinceId,
+    CountryTag, Eu4Date, ProvinceId,
     models::{Country, Estate, GameDifficulty, Province},
 };
 use std::collections::HashSet;
@@ -92,8 +92,19 @@ impl<'g> Sink<'_, '_, 'g> {
                     key: entry.key,
                     value,
                     certainty,
+                    until: None,
                 });
             }
+        }
+    }
+
+    /// Set when the contributions since `start` end. Saves date a modifier
+    /// that does not end in year -1.
+    fn end(&mut self, start: usize, date: Option<Eu4Date>) {
+        let today = self.resolver.ws.query.save().meta.date;
+        let until = date.filter(|x| *x > today);
+        for x in &mut self.out[start..] {
+            x.until = until;
         }
     }
 
@@ -259,7 +270,9 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
             let months = 50 * 12 + country.extra_golden_era_months;
             let end = start.add_days(months * 365 / 12);
             if start <= save.meta.date && save.meta.date < end {
+                let first = sink.out.len();
                 sink.scaled_static("in_golden_era", ONE);
+                sink.end(first, Some(end));
             }
         }
 
@@ -316,6 +329,7 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
     /// modifiers, at their full value, and the issues that a parliament passed.
     fn country_modifiers_of_events(&self, sink: &mut Sink<'_, 'w, 'g>, country: &Country) {
         for modifier in &country.modifiers {
+            let start = sink.out.len();
             let name = modifier.modifier.as_str();
             let defines = |kind| self.catalog().source(kind, name).next().is_some();
             if defines(Kind::EventModifier) {
@@ -325,6 +339,7 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
             } else {
                 sink.scaled_static(name, ONE);
             }
+            sink.end(start, modifier.date);
         }
     }
 
@@ -573,7 +588,9 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
                     .iter()
                     .find(|(estate, _)| row.subject() == Some(&estate._type));
                 if let Some(&(_, influence)) = influence {
+                    let start = sink.out.len();
                     sink.add(row, influence);
+                    sink.end(start, modifier.date);
                 }
             }
         }
@@ -963,12 +980,14 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
         }
 
         for modifier in &province.modifiers {
+            let start = sink.out.len();
             let name = modifier.modifier.as_str();
             if catalog.source(Kind::EventModifier, name).next().is_some() {
                 sink.source(Kind::EventModifier, name, local);
             } else {
                 sink.scaled_static(name, ONE);
             }
+            sink.end(start, modifier.date);
         }
 
         for name in &province.applied_triggered_modifiers {
@@ -1026,7 +1045,7 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
                 sink.scaled_static("prosperity", ONE);
             }
             if let Some(edict) = &state.edict {
-                sink.source(Kind::StateEdict, edict, local);
+                sink.source(Kind::StateEdict, &edict.which, local);
             }
             if let Some(order) = &state.holy_order {
                 sink.source(Kind::HolyOrder, order, local);

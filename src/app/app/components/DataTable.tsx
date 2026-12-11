@@ -59,6 +59,8 @@ type DataTableProps<TData extends RowData> = {
   pageSizeOptions?: readonly number[];
   /** The plural noun for a row. When given, the table shows how many rows the filters keep. */
   rowNoun?: string;
+  /** When given, rows stay in place as their data changes, until this is another object or the user sorts, filters or pages. */
+  orderKey?: object;
   /** Receives the rows that the filters keep, each time they change. */
   onFilteredRowsChange?: (rows: TData[]) => void;
 } & Omit<Partial<AppTableOptions<TData>>, "columns" | "data"> &
@@ -75,6 +77,7 @@ export function DataTable<TData extends RowData & Partial<{ rowSpan: number }>>(
   enableColumnReordering = false,
   pageSizeOptions = PAGE_SIZE_OPTIONS,
   rowNoun,
+  orderKey,
   onFilteredRowsChange,
   size,
   ...options
@@ -118,7 +121,18 @@ export function DataTable<TData extends RowData & Partial<{ rowSpan: number }>>(
     ...options,
   });
 
-  const rows = table.getRowModel().rows;
+  const lastPage = Math.max(table.getPageCount() - 1, 0);
+  if (pagination && paginationState.pageIndex > lastPage) {
+    setPaginationState({ ...paginationState, pageIndex: lastPage });
+  }
+
+  const currentRows = table.getRowModel().rows;
+  const [held, setHeld] = useState<{ orderKey: object; state: typeof state; ids: string[] }>();
+  if (orderKey !== undefined && (held?.orderKey !== orderKey || held.state !== state)) {
+    setHeld({ orderKey, state, ids: currentRows.map((x) => x.id) });
+  }
+  const { rowsById } = table.getCoreRowModel();
+  const rows = held?.ids.map((id) => rowsById[id]).filter((x) => x !== undefined) ?? currentRows;
   const filteredRows = table.getFilteredRowModel().rows;
   // An effect event, so a new callback on each render does not notify again.
   const notifyFilteredRows = useEffectEvent((rows: typeof filteredRows) =>

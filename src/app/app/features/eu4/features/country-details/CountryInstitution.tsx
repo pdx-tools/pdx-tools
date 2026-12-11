@@ -1,54 +1,105 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useId, useMemo, useState } from "react";
+import { flushSync } from "react-dom";
 import type { CountryDetails } from "../../types/models";
 import { useEu4Worker } from "../../worker";
 import type { Eu4Worker } from "../../worker";
 import { Alert } from "@/components/Alert";
 import { formatFloat, formatInt } from "@/lib/format";
-import type { InstitutionCost } from "@/wasm/wasm_eu4";
+import type { InstitutionCost, StatBreakdown } from "@/wasm/wasm_eu4";
 import { createColumnHelper } from "@/lib/tanstack-table";
 import { Table } from "@/components/Table";
 import { DataTable } from "@/components/DataTable";
-import { create } from "zustand";
-import { IconButton } from "@/components/IconButton";
-import XMarkIcon from "@heroicons/react/16/solid/XMarkIcon";
 import { useThrottle } from "@/hooks/useThrottle";
 import { Divider } from "@/components/Divider";
 import { Tooltip } from "@/components/Tooltip";
-import { InputNumber } from "@/components/InputNumber";
 import { Link } from "@/components/Link";
 import { Badge } from "@/components/Badge";
 import { calculateInstitutionSteps, consolidateSteps } from "./institutionSteps";
+import { check } from "@/lib/isPresent";
+import {
+  useDevelopmentCostAdjustments,
+  useEu4Actions,
+  useEu4Meta,
+  useExpandInfrastructureCosts,
+} from "../../store";
+import { AdjustmentInput } from "../../components/stat-breakdown/AdjustmentInput";
+import { RemoveButton } from "../../components/stat-breakdown/AdjustmentRow";
+import { StatPopover } from "../../components/stat-breakdown/StatPopover";
 import styles from "./CountryInstitution.module.css";
 
-function ProvinceModifier(props: InstitutionCost) {
-  const actions = useInstitutionActions();
-  const adjustment = useProvinceAdjustment(props.province_id);
-  const value = Math.round((props.dev_cost_modifier + (adjustment ?? 0)) * 100);
+const COUNTRY_ADJUSTMENT_ID = "country-development-cost-adjustment";
+
+type InstitutionRow = InstitutionCost & {
+  tag: string;
+  /** The adjustments that the costs include */
+  adjustments: { country: number; province: number | undefined };
+};
+
+function DevelopmentCost({ row }: { row: InstitutionRow }) {
+  const id = row.province_id;
+  const { country, province } = row.adjustments;
+  const { adjustCountryDevelopmentCost, adjustProvinceDevelopmentCost } = useEu4Actions();
+  const { countries, provinces } = useDevelopmentCostAdjustments();
+  const adjustment = provinces.get(id);
+
+  const applyToAll = () => {
+    flushSync(() => {
+      adjustCountryDevelopmentCost(row.tag, adjustment ?? 0);
+      // A 0 still settles the cost of the province
+      if (adjustment !== 0) {
+        adjustProvinceDevelopmentCost(id, undefined);
+      }
+    });
+    document.getElementById(COUNTRY_ADJUSTMENT_ID)?.focus();
+  };
 
   return (
-    <div className="flex">
-      <InputNumber
-        className="mr-1 w-14 border-gray-400/25 px-2 text-right"
-        value={value}
-        onChange={(e) => {
-          if (adjustment === undefined && e.value == value) {
-            return;
-          }
+    <StatPopover
+      stat="Development cost"
+      subject={row.name}
+      total={row.total}
+      range={row.range}
+      load={useCallback(
+        async (worker) =>
+          check(
+            await worker.eu4GetProvinceDevelopmentCost(id, country, province),
+            "Unknown province",
+          ),
+        [id, country, province],
+      )}
+      adjustment={{
+        effect: "add",
+        value: adjustment,
+        onChange: (value) => adjustProvinceDevelopmentCost(id, value),
+        onApplyToAll: countries.has(row.tag) ? undefined : applyToAll,
+      }}
+    />
+  );
+}
 
-          actions.adjust(props.province_id, e.value / 100 - props.dev_cost_modifier);
-        }}
-      />
-      %
-      {adjustment !== undefined ? (
-        <IconButton
-          className="pl-2"
-          variant="ghost"
-          shape="none"
-          onClick={() => actions.clearAdjustment(props.province_id)}
-          tooltip={"Reset modified dev cost modifier"}
-          icon={<XMarkIcon className="h-4 w-4 opacity-50 transition-opacity hover:opacity-100" />}
+function ExpandInfrastructureCost({ tag, breakdown }: { tag: string; breakdown: StatBreakdown }) {
+  const labelId = useId();
+  const cost = useExpandInfrastructureCosts().get(tag);
+  const { setExpandInfrastructureCost } = useEu4Actions();
+
+  return (
+    <div className="flex max-w-96 items-center justify-between gap-4">
+      <span id={labelId}>Expand infrastructure mana cost:</span>
+      <span className="w-20 shrink-0">
+        <StatPopover
+          stat={breakdown.stat}
+          subject={breakdown.subject}
+          total={breakdown.total}
+          range={breakdown.range}
+          load={useCallback(async () => breakdown, [breakdown])}
+          labelId={labelId}
+          adjustment={{
+            effect: "replace",
+            value: cost,
+            onChange: (value) => setExpandInfrastructureCost(tag, value),
+          }}
         />
-      ) : null}
+      </span>
     </div>
   );
 }
@@ -60,6 +111,17 @@ function InstructionSteps({ row }: { row: InstitutionCost }) {
     <div className="space-y-1 text-xs">
       {steps.map((step, index) => {
         switch (step.type) {
+          case "edict":
+            return (
+              <div key={step.type}>
+                <abbr
+                  title={`${step.change === "enact" ? "Enact" : "Swap to"} Encourage Development`}
+                  className="cursor-help no-underline"
+                >
+                  {step.change === "enact" ? "Enact edict" : "Swap edict"}
+                </abbr>
+              </div>
+            );
           case "develop":
             return (
               <div key={`dev-${index}`}>
@@ -94,7 +156,7 @@ function InstructionSteps({ row }: { row: InstitutionCost }) {
   );
 }
 
-const columnHelper = createColumnHelper<InstitutionCost>();
+const columnHelper = createColumnHelper<InstitutionRow>();
 const columns = [
   columnHelper.accessor("name", {
     header: ({ column }) => <Table.ColumnHeader column={column} title="Province" />,
@@ -124,28 +186,24 @@ const columns = [
     ),
   }),
 
+  columnHelper.accessor("total", {
+    enableColumnFilter: false,
+    header: ({ column }) => (
+      <Table.ColumnHeader column={column} className={styles["header"]} title="Dev cost" />
+    ),
+    cell: ({ row }) => (
+      <div className="text-right">
+        <DevelopmentCost row={row.original} />
+      </div>
+    ),
+  }),
+
   columnHelper.accessor("mana_cost", {
     enableColumnFilter: false,
     header: ({ column }) => (
       <Table.ColumnHeader column={column} className={styles["header"]} title="Mana cost" />
     ),
     cell: (info) => <div className="text-right">{formatInt(info.getValue())}</div>,
-  }),
-
-  columnHelper.accessor("dev_cost_modifier", {
-    enableColumnFilter: false,
-    header: ({ column }) => (
-      <Tooltip>
-        <Tooltip.Trigger asChild>
-          <Table.ColumnHeader column={column} title="Dev modifier" />
-        </Tooltip.Trigger>
-        <Tooltip.Content className="max-w-72">
-          The calculated development cost modifier from province specific and country-wide sources.
-          Can be edited for exactness (exclude base cost from development and expand infrastructure)
-        </Tooltip.Content>
-      </Tooltip>
-    ),
-    cell: (info) => <ProvinceModifier {...info.row.original} />,
   }),
 
   columnHelper.display({
@@ -165,41 +223,37 @@ const columns = [
   }),
 ];
 
-type CountryInstitutionState = {
-  // What the user adds to the development cost modifier of a province
-  adjustments: Map<number, number>;
-  actions: {
-    adjust: (id: number, modifier: number) => void;
-    clearAdjustment: (id: number) => void;
-  };
-};
-
-const useInstitutionStore = create<CountryInstitutionState>()((set, get) => ({
-  adjustments: new Map(),
-  actions: {
-    adjust: function (id: number, modifier: number): void {
-      set({ adjustments: new Map(get().adjustments).set(id, modifier) });
-    },
-    clearAdjustment: function (id: number): void {
-      const newMap = new Map(get().adjustments);
-      newMap.delete(id);
-      set({ adjustments: newMap });
-    },
-  },
-}));
-
-const useInstitutionActions = () => useInstitutionStore((x) => x.actions);
-const useProvinceAdjustment = (id: number) => useInstitutionStore((x) => x.adjustments.get(id));
-
 export const CountryInstitution = ({ details }: { details: CountryDetails }) => {
-  const [modifier, setModifier] = useState(0);
-  const [expandCost, setExpandCost] = useState(50);
-  const adjustments = useInstitutionStore((x) => x.adjustments);
+  const { tag } = details;
+  const expandCost = useExpandInfrastructureCosts().get(tag);
+  const [edict, setEdict] = useState(true);
+  const { countries, provinces } = useDevelopmentCostAdjustments();
+  const { adjustCountryDevelopmentCost } = useEu4Actions();
+  const countryAdjustment = countries.get(tag) ?? 0;
+  const meta = useEu4Meta();
+  // What reorders the rows. Adjusting a province leaves its row in place.
+  const order = useMemo(
+    () => ({ meta, tag, countryAdjustment, expandCost, edict }),
+    [meta, tag, countryAdjustment, expandCost, edict],
+  );
   const institutionPush = useThrottle(
     useCallback(
-      (worker: Eu4Worker) =>
-        worker.eu4GetCountryInstitutionPush(details.tag, modifier / 100, expandCost, adjustments),
-      [details.tag, modifier, expandCost, adjustments],
+      async (worker: Eu4Worker) => {
+        const { tag, countryAdjustment, expandCost, edict } = order;
+        const push = await worker.eu4GetCountryInstitutionPush(
+          tag,
+          countryAdjustment,
+          expandCost,
+          edict,
+          provinces,
+        );
+        const rows = push.dev_push.map((x): InstitutionRow => {
+          const province = provinces.get(x.province_id);
+          return { ...x, tag, adjustments: { country: countryAdjustment, province } };
+        });
+        return { ...push, rows, order };
+      },
+      [order, provinces],
     ),
     150,
   );
@@ -231,47 +285,68 @@ export const CountryInstitution = ({ details }: { details: CountryDetails }) => 
         </Link>
         )
       </Divider>
-      <div className="flex gap-20">
-        <div className="space-y-1 pt-5">
-          <Tooltip>
-            <Tooltip.Trigger>
-              <div>
-                <label className="mr-1 inline-flex w-96 justify-between">
-                  Country-wide development cost modifier:
-                  <InputNumber
-                    className="w-14 px-2 py-1 text-right"
-                    value={modifier}
-                    onChange={(e) => setModifier(e.value)}
+      {data.expand_infrastructure_cost ? (
+        <>
+          {/* Apart enough for the touch area of a cost */}
+          <div className="space-y-1 pt-5 pointer-coarse:space-y-3.5">
+            <ExpandInfrastructureCost
+              key={tag}
+              tag={tag}
+              breakdown={data.expand_infrastructure_cost}
+            />
+            {data.edict_available ? (
+              <label className="flex max-w-96 items-center justify-between gap-4">
+                Encourage Development edict:
+                <span className="flex w-20 shrink-0 items-center">
+                  <input
+                    type="checkbox"
+                    className="size-4 accent-sky-600"
+                    checked={edict}
+                    onChange={(e) => setEdict(e.currentTarget.checked)}
                   />
-                </label>
-                %
+                </span>
+              </label>
+            ) : null}
+            {countries.has(tag) ? (
+              <div className="flex max-w-104 items-center justify-between gap-4">
+                <label htmlFor={COUNTRY_ADJUSTMENT_ID}>Country-wide dev cost adjustment:</label>
+                <span className="flex w-28 shrink-0 items-center gap-1">
+                  <AdjustmentInput
+                    key={tag}
+                    id={COUNTRY_ADJUSTMENT_ID}
+                    className="w-14"
+                    placeholder="0"
+                    value={countryAdjustment || undefined}
+                    // Stays while it has no number
+                    onChange={(value) => adjustCountryDevelopmentCost(tag, value ?? 0)}
+                  />
+                  %
+                  <RemoveButton
+                    aria-label="Remove country-wide adjustment"
+                    onClick={(e) => {
+                      e.currentTarget.closest<HTMLElement>("[role=tabpanel]")?.focus();
+                      adjustCountryDevelopmentCost(tag, undefined);
+                    }}
+                  />
+                </span>
               </div>
-            </Tooltip.Trigger>
-            <Tooltip.Content className="max-w-72">
-              Added to the development cost modifier of every province
-            </Tooltip.Content>
-          </Tooltip>
-          <div>
-            <label className="inline-flex w-96 justify-between">
-              Expand infrastructure mana cost:
-              <InputNumber
-                className="w-14 px-2 py-1 text-right"
-                value={expandCost}
-                onChange={(e) => setExpandCost(Math.max(e.value, 0))}
-              />
-            </label>
+            ) : null}
           </div>
-        </div>
-      </div>
 
-      <DataTable
-        className="pt-6"
-        data={data.dev_push}
-        columns={columns}
-        pagination={true}
-        autoResetPageIndex={false}
-        enableColumnFilters={true}
-      />
+          <DataTable
+            className="pt-6"
+            data={data.rows}
+            columns={columns}
+            getRowId={(row) => String(row.province_id)}
+            orderKey={data.order}
+            pagination={true}
+            autoResetPageIndex={false}
+            enableColumnFilters={true}
+          />
+        </>
+      ) : (
+        <p className="pt-5">Development costs are not available for this version of EU4.</p>
+      )}
     </div>
   );
 };
