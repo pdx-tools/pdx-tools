@@ -56,66 +56,6 @@ const CUSTOM_IDEAS: [(u16, &str); 7] = [
     (306, "custom_development_cost_modifier"),
 ];
 
-/// The static modifiers of a subject, and of its overlord, by the type of
-/// the subject: `modifier_subject` and `modifier_overlord` of
-/// common/subject_types. Those with a trigger are not modeled.
-fn subject_statics(kind: &str) -> (&'static [&'static str], &'static [&'static str]) {
-    match kind {
-        "vassal" | "client_vassal" | "incorporated_vassal" => {
-            (&["subject_nation", "vassal_nation"], &["vassal_subject"])
-        }
-        "hereditary_pronoia_subject_type" | "pronoia_subject_type" => (
-            &["subject_nation", "vassal_nation", "pronoia_base_modifiers"],
-            &["vassal_subject", "pronoia_base_overlord_modifiers"],
-        ),
-        "soyurghal_subject_type" => (
-            &[
-                "subject_nation",
-                "vassal_nation",
-                "soyurghal_base_modifiers",
-            ],
-            &["vassal_subject", "soyurghal_base_overlord_modifiers"],
-        ),
-        "march" | "client_march" => (&["subject_nation", "march_bonus"], &["march_subject"]),
-        "appanage" => (&["appanage_subject"], &["appanage_overlord"]),
-        "eyalet" | "core_eyalet" => (&["eyalet_modifier"], &[]),
-        "colony" | "european_colony" => (&["subject_nation"], &["large_colonial_nation"]),
-        "crown_colony" => (
-            &["subject_nation", "crown_colony_subject"],
-            &["crown_colony_overlord"],
-        ),
-        "private_enterprise" => (
-            &["subject_nation", "private_enterprise_subject"],
-            &["private_enterprise_overlord"],
-        ),
-        "self_governing_colony" => (
-            &["subject_nation", "self_governing_colony_subject"],
-            &["self_governing_colony_overlord"],
-        ),
-        "trade_protectorate" => (
-            &["trade_protectorate_subject_modifier"],
-            &["trade_protectorate_overlord_modifier"],
-        ),
-        "tributary_state" | "cultural_sphere_of_influence_subject" => (&[], &[]),
-        _ => (&["subject_nation"], &[]),
-    }
-}
-
-/// Whether a type of subject is a colonial nation, whose overlord gets its
-/// modifier once the colony has ten cities. The trigger is only on
-/// colonies without a charter, but the merchants of overlords say that it
-/// holds for all of them.
-fn is_colony(kind: &str) -> bool {
-    matches!(
-        kind,
-        "colony"
-            | "european_colony"
-            | "crown_colony"
-            | "private_enterprise"
-            | "self_governing_colony"
-    )
-}
-
 /// Collects the contributions of the rows that a scope has.
 struct Sink<'a, 'w, 'g> {
     resolver: &'a ModifierResolver<'w, 'g>,
@@ -361,26 +301,21 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
             }
         }
 
-        if let Some(subject) = self.world.subject_types.get(&tag) {
-            for name in subject_statics(subject).0 {
-                sink.scaled_static(name, ONE);
-            }
+        if let Some(kind) = self.world.subject_types.get(&tag) {
+            sink.source(Kind::SubjectType, kind, |row| {
+                row.role() == ModifierRole::Subject
+            });
         }
         for (subject, kind) in self.world.subjects.get(&tag).into_iter().flatten() {
-            let large = || {
-                self.country(*subject)
-                    .is_some_and(|(_, c)| c.num_of_cities >= 10)
-            };
-            if is_colony(kind) && !large() {
+            let Some((subject, country)) = self.country(*subject) else {
                 continue;
-            }
-            for name in subject_statics(kind).1 {
-                sink.scaled_static(name, ONE);
-            }
-            // Until 1.33, a charter's modifier was on top of any colony's
-            if is_colony(kind) && kind != "colony" && save.meta.savegame_version.second < 33 {
-                sink.scaled_static("large_colonial_nation", ONE);
-            }
+            };
+            // The conditions are on the subject, like the cities of a colony
+            let scope = std::mem::replace(&mut sink.scope, Scope::Country(subject, country));
+            sink.source(Kind::SubjectType, kind, |row| {
+                row.role() == ModifierRole::Overlord
+            });
+            sink.scope = scope;
         }
 
         if let Some(rank) = [1, 2, 3]

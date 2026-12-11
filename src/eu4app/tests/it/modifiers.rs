@@ -284,6 +284,62 @@ fn countries_of_players() {
     assert!(lines(&capital, 1).contains(&("Capital city", -0.5)));
 }
 
+/// What the types of subjects give, of which some is on conditions about the
+/// subject
+#[test]
+fn subjects_and_overlords() {
+    let ws = edited("Lippe.eu4", |game| {
+        for (tag, country) in &mut game.countries {
+            match tag.as_str() {
+                "DAN" | "SWE" => country.num_of_cities = 10,
+                "NOR" => country.num_of_cities = 9,
+                _ => {}
+            }
+        }
+        for dependency in &mut game.diplomacy.dependencies {
+            if dependency.first.as_str() == "DAN" {
+                dependency.subject_type = "crown_colony".to_string();
+            }
+        }
+    });
+    let Some(ws) = ws else { return };
+    let resolver = ws.modifiers().unwrap();
+    let from_subjects = |tag: &str, key| {
+        let country = resolver.country_modifiers(tag.parse().unwrap()).unwrap();
+        let key = resolver.catalog().key(key).unwrap();
+        let rows = country.contributions().of(key).iter();
+        rows.map(|x| (resolver.catalog().row_by_id(x.row), x))
+            .filter(|(row, _)| row.kind() == ModifierSourceKind::SubjectType)
+            .map(|(row, x)| (row.subject().unwrap(), x.value, x.certainty))
+            .collect::<Vec<_>>()
+    };
+    // Only the larger of two colonies gives a merchant
+    assert_eq!(
+        from_subjects("DAN", "merchants"),
+        [("crown_colony_overlord", 10_000, Certainty::Certain)]
+    );
+    for colony in ["SWE", "NOR"] {
+        assert_eq!(
+            from_subjects(colony, "global_colonial_growth"),
+            [("crown_colony_subject", 100_000, Certainty::Certain)]
+        );
+        assert_eq!(from_subjects(colony, "merchants"), []);
+    }
+    // A march, which may have too much of the development of its overlord
+    assert_eq!(
+        from_subjects("MOL", "land_forcelimit"),
+        [("subject_nation", -30_000, Certainty::Certain)]
+    );
+    assert_eq!(
+        from_subjects("MOL", "defensiveness"),
+        [("march_bonus", 2000, Certainty::Uncertain)]
+    );
+    assert_eq!(
+        from_subjects("HUN", "land_forcelimit"),
+        [("march_subject", 10_000, Certainty::Certain)]
+    );
+}
+
 /// The bonuses of the Mughal reform for the culture groups that a country has
 /// assimilated and still owns provinces of
 #[test]
