@@ -10,6 +10,25 @@ input_file: src/eu5app/tests/it/saves.d/SP_ironman_95ff2d32-01d9-446a-98bb-9eec4
     "largest_stability_tie": 1,
     "lender": true
   },
+  "map_names": {
+    "markets": [
+      "Hatunqulla",
+      "Iałopháybo",
+      "Canajoharie"
+    ],
+    "political": [
+      "Norway",
+      "Míng",
+      "Egypt",
+      "France",
+      "Khmer"
+    ],
+    "religion": [
+      "Catholicism",
+      "Sunnism",
+      "Sānjiào"
+    ]
+  },
   "market_people": {
     "largest_share_tie": 56,
     "markets": 131,

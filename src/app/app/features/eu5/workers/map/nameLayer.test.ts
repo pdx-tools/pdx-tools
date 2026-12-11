@@ -1,0 +1,336 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { MapNameLayer } from "./nameLayer";
+
+const WORLD = 1000;
+const CELL = 10;
+
+/** A canvas that gives the text drawn on it since it was cleared as its picture */
+class FakeCanvas {
+  width = 1;
+  height = 1;
+  private text = "";
+  font = "";
+  getContext = () => this;
+  canvas = this;
+  clearRect() {
+    this.text = "";
+  }
+  strokeText() {}
+  fillText(text: string) {
+    this.text += text;
+  }
+  measureText = (text: string) => ({ width: text.length * 60 });
+  getImageData = (_x: number, _y: number, width: number, height: number) => {
+    now += cost;
+    return { width, height, text: this.text };
+  };
+}
+
+/** An atlas with room for one short name */
+const ROOM_FOR_ONE = { width: 110, height: 110 };
+
+type Drawn = { text: string; x: number; y: number; width: number; alpha: number };
+
+/** A map that has the labels of its next frame, with the text of their pictures */
+function fakeMap() {
+  const atlas = new Map<string, string>();
+  const drawn: Drawn[] = [];
+  let count = 0;
+  return {
+    drawn,
+    loads: () => count,
+    loadLabel: (x: number, y: number, picture: ImageData) => {
+      count++;
+      atlas.set(`${x},${y}`, (picture as unknown as { text: string }).text);
+    },
+    showLabels: (labels: Float32Array) => {
+      drawn.length = 0;
+      for (let i = 0; i < labels.length; i += 10) {
+        const [x, y, width, , , alpha, left, top] = labels.subarray(i);
+        drawn.push({ text: atlas.get(`${left},${top}`)!, x, y, width, alpha });
+      }
+    },
+  };
+}
+
+const locationAt = (x: number, y: number) =>
+  Math.floor(y / CELL) * (WORLD / CELL) + Math.floor(x / CELL);
+
+/** A map of square locations, with a realm on each of these parts of it */
+function open(
+  realms: Record<string, (x: number, y: number) => boolean> = {
+    France: (x, y) => x > 300 && x < 600 && y > 100 && y < 200,
+  },
+  atlas = { width: 2048, height: 2048 },
+) {
+  const points = new Uint32Array(0x10000 * 2).fill(0xffffffff);
+  const land: Record<string, number[]> = {};
+  for (let y = CELL / 2; y < 500; y += CELL) {
+    for (let x = CELL / 2; x < WORLD; x += CELL) {
+      const id = locationAt(x, y);
+      points.set([x, y], id * 2);
+      for (const name in realms) if (realms[name](x, y)) (land[name] ??= []).push(id);
+    }
+  }
+  const { drawn, loads, ...map } = fakeMap();
+  const frame = { width: 800, height: 400, scaleFactor: 1 };
+  const layer = new MapNameLayer(frame, {
+    points,
+    worldWidth: WORLD,
+    locationAt,
+    atlas,
+    ...map,
+  });
+  const names = {
+    names: Object.keys(realms).map((text) => ({ text, locationCount: land[text].length })),
+    locations: Uint16Array.from(Object.values(land).flat()),
+  };
+  layer.setNames(names);
+  return { layer, drawn, loads, names };
+}
+
+let now = 0;
+/** How long a picture takes to draw, in milliseconds */
+let cost = 0;
+beforeEach(() => {
+  now = 0;
+  cost = 0;
+  vi.stubGlobal("self", {});
+  vi.stubGlobal("OffscreenCanvas", FakeCanvas);
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+const view = (x: number, width = 800) => ({ x, y: 0, width, height: width / 2 });
+
+it("leaves a name in its place in the world as the map pans, to past the edge of the view", () => {
+  const { layer, drawn } = open();
+  layer.draw(view(0));
+  now = 1000;
+  layer.draw(view(0));
+  const start = drawn[0];
+  for (let x = 0; x <= 450; x += 50) {
+    layer.draw(view(x));
+    expect(drawn).toEqual([{ ...start, x: expect.closeTo(start.x) }]);
+  }
+});
+
+it("shows both copies of a name that the edges of a view of the whole world cut", () => {
+  const { layer, drawn } = open();
+  layer.draw(view(0, WORLD));
+  const [{ x }] = drawn;
+  layer.draw(view(x - 10, WORLD));
+  expect(drawn.map((label) => label.x)).toEqual([expect.closeTo(x), expect.closeTo(x + WORLD)]);
+});
+
+it("draws a name again in the new color of its land", () => {
+  const { layer, loads } = open();
+  layer.draw(view(0));
+  layer.draw(view(50));
+  expect(loads()).toBe(1);
+  layer.setColors(new Uint32Array(0x10000).fill(0xff0000));
+  layer.draw(view(50));
+  expect(loads()).toBe(2);
+});
+
+it("keeps the names of a full atlas from one frame to the next", () => {
+  const west = (x: number, y: number) => x > 100 && x < 400 && y > 100 && y < 200;
+  const east = (x: number, y: number) => x > 600 && x < 900 && y > 100 && y < 200;
+  const { layer, drawn, loads } = open({ Ur: west, Fu: east }, ROOM_FOR_ONE);
+  for (let x = 0; x < 50; x += 10) {
+    layer.draw(view(x, WORLD));
+    expect(drawn.map((label) => label.text)).toEqual(["UR"]);
+  }
+  expect(loads()).toBe(1);
+});
+
+it("never makes a name smaller as the map zooms in", () => {
+  const { layer, drawn } = open();
+  let last = 0;
+  for (let width = 800; width > 250; width /= 1.1) {
+    // From notch to notch, and after the change that each makes
+    for (let frame = 0; frame < 4; frame++) {
+      now += 100;
+      layer.draw(view(300, width));
+      if (drawn.length === 0) continue;
+      expect(drawn.at(-1)!.width).toBeGreaterThanOrEqual(last - 0.001);
+      last = drawn.at(-1)!.width;
+    }
+  }
+  expect(last).toBeGreaterThan(0);
+});
+
+it("fades a name in and out when the names change", () => {
+  const { layer, drawn, names } = open();
+  layer.draw(view(0));
+  now = 90;
+  layer.draw(view(0));
+  expect(drawn[0].alpha).toBeCloseTo(0.5);
+  now = 1000;
+  layer.draw(view(0));
+  expect(drawn[0].alpha).toBe(1);
+
+  // The realm takes a new name.
+  layer.setNames({ ...names, names: [{ ...names.names[0], text: "Gaul" }] });
+  layer.draw(view(0));
+  now = 1090;
+  layer.draw(view(0));
+  expect(drawn.map(({ text, alpha }) => [text, alpha])).toEqual([
+    ["GAUL", expect.closeTo(0.5)],
+    ["FRANCE", expect.closeTo(0.5)],
+  ]);
+  now = 2000;
+  layer.draw(view(0));
+  expect(drawn.map(({ text }) => text)).toEqual(["GAUL"]);
+});
+
+it("takes the names off at once for a snapshot, whose land is of another date", () => {
+  const { layer, drawn, names } = open();
+  layer.draw(view(0));
+  // France leaves, and Gaul comes.
+  layer.setNames({ ...names, names: [{ ...names.names[0], text: "Gaul" }] });
+  now = 1000;
+  layer.draw(view(0));
+  layer.setNames({ names: [], locations: new Uint16Array() });
+  now = 1050;
+  layer.draw(view(0));
+  expect(drawn).toEqual([]);
+});
+
+it("draws the names again in the face once it loads", async () => {
+  const faces: (() => void)[] = [];
+  vi.stubGlobal("self", { fonts: new Set() });
+  vi.stubGlobal(
+    "FontFace",
+    class {
+      load = () => new Promise<void>((resolve) => faces.push(resolve));
+    },
+  );
+  const { layer, loads } = open();
+  layer.draw(view(0));
+  expect(loads()).toBe(1);
+  for (const loaded of faces) loaded();
+  await new Promise((resolve) => setTimeout(resolve));
+  now = 1000;
+  layer.draw(view(0));
+  expect(loads()).toBe(2);
+});
+
+it("draws the names on an image of the world, on both sides of its edge", () => {
+  const { layer } = open({
+    France: (x, y) => x > 300 && x < 600 && y > 100 && y < 200,
+    Aleut: (x, y) => (x < 100 || x > 900) && y > 300 && y < 400,
+  });
+  const at = { x: 0, y: 0 };
+  const written: [string, number, number][] = [];
+  const image = Object.assign(new FakeCanvas(), {
+    save() {},
+    restore: () => Object.assign(at, { x: 0, y: 0 }),
+    translate: (x: number, y: number) => Object.assign(at, { x, y }),
+    rotate() {},
+    fillText: (text: string) => written.push([text, at.x, at.y]),
+  });
+  layer.drawWorld(image as unknown as OffscreenCanvasRenderingContext2D, 0.5);
+  expect(written).toEqual([
+    ["FRANCE", expect.closeTo(225, -1), expect.closeTo(75, -1)],
+    ["Aleut", expect.closeTo(0, -1), expect.closeTo(175, -1)],
+    ["Aleut", expect.closeTo(500, -1), expect.closeTo(175, -1)],
+  ]);
+  layer.setVisible(false);
+  written.length = 0;
+  layer.drawWorld(image as unknown as OffscreenCanvasRenderingContext2D, 0.5);
+  expect(written).toEqual([]);
+});
+
+it("draws nothing while the names are hidden", () => {
+  const { layer, drawn } = open();
+  layer.draw(view(0));
+  layer.setVisible(false);
+  now = 1000;
+  layer.draw(view(0));
+  expect(drawn).toEqual([]);
+});
+
+it("makes room in a full atlas for the names that come into view", () => {
+  const west = (x: number, y: number) => x > 100 && x < 400 && y > 100 && y < 200;
+  const east = (x: number, y: number) => x > 600 && x < 900 && y > 100 && y < 200;
+  const { layer, drawn } = open({ Ur: west, Fu: east }, ROOM_FOR_ONE);
+  for (const [x, text] of [
+    [0, "UR"],
+    [500, "FU"],
+    [0, "UR"],
+  ] as const) {
+    layer.draw(view(x, 450));
+    expect(drawn.map((label) => label.text)).toEqual([text]);
+    now += 1000;
+  }
+});
+
+/** Two realms too small for their names at the size of the largest letters */
+const SMALL = {
+  Mecklenburg: (x: number, y: number) => x > 20 && x < 120 && y > 100 && y < 200,
+  Brandenburg: (x: number, y: number) => x > 140 && x < 240 && y > 100 && y < 200,
+};
+
+it("draws again only the names whose letters change size as the map zooms", () => {
+  const { layer, loads } = open({
+    ...SMALL,
+    France: (x, y) => x > 300 && x < 600 && y > 100 && y < 200,
+  });
+  layer.draw(view(0));
+  expect(loads()).toBe(3);
+  now = 1000;
+  // France has the largest letters before and after.
+  layer.draw(view(0, 533));
+  expect(loads()).toBe(5);
+});
+
+it("shows a name in its last picture until a later frame draws its new one", () => {
+  // A picture takes more than the share of a frame for them.
+  cost = 5;
+  const { layer, drawn, loads } = open(SMALL);
+  const frame = (width: number, wait: number) => {
+    now += wait;
+    layer.draw(view(0, width));
+    return drawn.map((label) => label.text);
+  };
+  frame(800, 0);
+  expect(frame(800, 100)).toEqual(["Mecklenburg", "Brandenburg"]);
+  // A zoom grows the letters, and a zoom back shrinks them before Brandenburg has its new picture.
+  expect(frame(533, 1000)).toEqual(["Mecklenburg", "Brandenburg"]);
+  expect(frame(800, 200)).toEqual(["Mecklenburg", "Brandenburg"]);
+  expect(loads()).toBe(4);
+});
+
+it("shows the names in their old colors until the new ones are drawn", () => {
+  cost = 5;
+  const { layer, drawn, loads } = open(SMALL);
+  layer.draw(view(0));
+  now += 100;
+  layer.draw(view(0));
+  for (const color of [0xff0000, 0x00ff00]) {
+    layer.setColors(new Uint32Array(0x10000).fill(color));
+    now += 100;
+    layer.draw(view(0));
+    expect(drawn.map((label) => label.text)).toEqual(["Mecklenburg", "Brandenburg"]);
+  }
+  expect(loads()).toBe(4);
+});
+
+it("changes the map for the names alone only every few frames", () => {
+  const { layer, drawn } = open();
+  layer.draw(view(0));
+  now = 10;
+  layer.draw(view(0));
+  expect(drawn[0].alpha).toBe(0);
+  now = 30;
+  layer.draw(view(0));
+  expect(drawn[0].alpha).toBeCloseTo(30 / 180);
+  // A moving map changes with each frame anyway.
+  now = 40;
+  layer.draw(view(10));
+  expect(drawn[0].alpha).toBeCloseTo(40 / 180);
+});

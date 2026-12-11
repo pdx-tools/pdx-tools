@@ -41,6 +41,8 @@ class Eu5Session {
   private pageSaves: Eu5SaveInput[];
 
   private claims = 0;
+  /** The names setting of the last shown save, for the next new map */
+  private mapNamesVisible = true;
 
   private unclaimed: ReturnType<typeof setTimeout> | null = null;
   private destroyed = false;
@@ -212,12 +214,16 @@ class Eu5Session {
     transport: CanvasCourierTransport,
     generation: number,
   ): Promise<void> {
+    // A new map keeps the names setting of the map it replaces, also when a load fails.
+    this.mapNamesVisible =
+      this.shown()?.getState().appState.mapNamesVisible ?? this.mapNamesVisible;
     this.update({ status: "pending", progress: { percent: 0, stage: "Starting workers" } });
 
     const source = readSaveData(save);
     const game = await workers.start(
       {
         canvas: surface.offscreen,
+        namesVisible: this.mapNamesVisible,
         display: transport.currentSize(),
         inputConfig: transport.inputConfig,
         save: source,
@@ -229,7 +235,7 @@ class Eu5Session {
       },
     );
 
-    const opened = await openEngine(game);
+    const opened = await openEngine(game, { mapNamesVisible: this.mapNamesVisible });
     if (!this.isCurrent(generation)) {
       opened.engine.destroy();
       return;
@@ -310,6 +316,7 @@ class Eu5Session {
 
     const opened = await openEngine(game, {
       ownerBordersEnabled: previous.getState().appState.ownerBordersEnabled,
+      mapNamesVisible: previous.getState().appState.mapNamesVisible,
     });
     if (!this.isCurrent(generation)) {
       opened.engine.destroy();

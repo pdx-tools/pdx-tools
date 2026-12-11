@@ -1,0 +1,371 @@
+/**
+ * Names set on the land as an atlas sets them: along a realm's long axis,
+ * sized by its extent, upright, and the most important name first.
+ */
+
+export type WorldPoint = { x: number; y: number };
+
+/** The shape of a realm in world units */
+export type RealmShape = {
+  center: WorldPoint;
+  /** The length along the long axis, and across it */
+  major: number;
+  minor: number;
+  /** The slope of the long axis, in radians */
+  angle: number;
+};
+
+/** A rectangle of the world in world units */
+export type Rect = { x: number; y: number; width: number; height: number };
+
+/**
+ * The value at `q` of the way up the values, which this reorders. A partial
+ * sort finds it, because a full sort costs more on a large realm.
+ */
+function quantile(values: Float64Array, q: number): number {
+  const k = Math.min(values.length - 1, Math.max(0, Math.round((values.length - 1) * q)));
+  let [low, high] = [0, values.length - 1];
+  while (low < high) {
+    const pivot = values[(low + high) >> 1];
+    let [i, j] = [low, high];
+    while (i <= j) {
+      while (values[i] < pivot) i++;
+      while (values[j] > pivot) j--;
+      if (i <= j) {
+        [values[i], values[j]] = [values[j], values[i]];
+        i++;
+        j--;
+      }
+    }
+    if (k <= j) high = j;
+    else if (k >= i) low = i;
+    else break;
+  }
+  return values[k];
+}
+
+/**
+ * The shape of a realm from the middles of the locations of one piece of its
+ * land, given as `[x, y]` pairs. The outer 5% on each side go, so that a long
+ * arm does not stretch a name.
+ */
+export function realmShape(points: Float64Array, worldWidth: number): RealmShape | null {
+  if (points.length === 0) return null;
+  const middle = landMiddle(points, worldWidth);
+  const count = points.length / 2;
+  const xs = new Float64Array(count);
+  const ys = new Float64Array(count);
+  for (let n = 0; n < count; n++) {
+    let x = points[n * 2] - middle;
+    x -= Math.round(x / worldWidth) * worldWidth;
+    xs[n] = x;
+    ys[n] = points[n * 2 + 1];
+  }
+
+  const [sortedX, sortedY] = [xs.slice(), ys.slice()];
+  const [xLow, xHigh] = [quantile(sortedX, 0.05), quantile(sortedX, 0.95)];
+  const [yLow, yHigh] = [quantile(sortedY, 0.05), quantile(sortedY, 0.95)];
+  const core = new Uint32Array(count);
+  let size = 0;
+  for (let n = 0; n < count; n++) {
+    if (xs[n] >= xLow && xs[n] <= xHigh && ys[n] >= yLow && ys[n] <= yHigh) core[size++] = n;
+  }
+  const body = size > 0 ? core.subarray(0, size) : Uint32Array.from(xs.keys());
+
+  let [meanX, meanY] = [0, 0];
+  for (const n of body) {
+    meanX += xs[n];
+    meanY += ys[n];
+  }
+  meanX /= body.length;
+  meanY /= body.length;
+  let [xx, yy, xy] = [0, 0, 0];
+  for (const n of body) {
+    const [dx, dy] = [xs[n] - meanX, ys[n] - meanY];
+    xx += dx * dx;
+    yy += dy * dy;
+    xy += dx * dy;
+  }
+  const angle = 0.5 * Math.atan2(2 * xy, xx - yy);
+  const [cosA, sinA] = [Math.cos(angle), Math.sin(angle)];
+  let [alongLow, alongHigh, acrossLow, acrossHigh] = [Infinity, -Infinity, Infinity, -Infinity];
+  // The name stands on the realm's own land, and not on a sea that the realm surrounds.
+  let nearest = body[0];
+  let nearestDistance = Infinity;
+  for (const n of body) {
+    const [dx, dy] = [xs[n] - meanX, ys[n] - meanY];
+    const along = dx * cosA + dy * sinA;
+    const across = -dx * sinA + dy * cosA;
+    alongLow = Math.min(alongLow, along);
+    alongHigh = Math.max(alongHigh, along);
+    acrossLow = Math.min(acrossLow, across);
+    acrossHigh = Math.max(acrossHigh, across);
+    const distance = dx * dx + dy * dy;
+    if (distance < nearestDistance) {
+      nearest = n;
+      nearestDistance = distance;
+    }
+  }
+  return {
+    center: {
+      x: (((xs[nearest] + middle) % worldWidth) + worldWidth) % worldWidth,
+      y: ys[nearest],
+    },
+    // One location has no extent, so it gets the room of one location.
+    major: Math.max(alongHigh - alongLow, worldWidth / 1200),
+    minor: Math.max(acrossHigh - acrossLow, worldWidth / 2400),
+    angle,
+  };
+}
+
+/** The world is cut into this many columns to find the gap in a piece of land */
+const COLUMNS = 90;
+
+/**
+ * The x that the land is read around. The world wraps, so the land is cut
+ * where it has the widest gap of empty columns, and read from the far side
+ * of that gap.
+ */
+function landMiddle(points: Float64Array, worldWidth: number): number {
+  const cell = worldWidth / COLUMNS;
+  const filled = new Uint8Array(COLUMNS);
+  for (let i = 0; i < points.length; i += 2) {
+    filled[((Math.floor(points[i] / cell) % COLUMNS) + COLUMNS) % COLUMNS] = 1;
+  }
+  let [gapStart, gapLength, run] = [-1, 0, 0];
+  // Two passes over the columns find a gap that wraps past the last column.
+  for (let n = 0; n < COLUMNS * 2; n++) {
+    run = filled[n % COLUMNS] ? 0 : run + 1;
+    if (run > gapLength && run <= COLUMNS) [gapStart, gapLength] = [n - run + 1, run];
+  }
+  // A body around the whole world has no gap, and is read from its first column.
+  const cut = gapStart < 0 ? 0 : (gapStart + gapLength / 2) * cell;
+  return cut + worldWidth / 2;
+}
+
+/** A name, the land that it names, and where on the land it can stand */
+export type RealmName = {
+  /** Tells the name from the others, also after the land changes */
+  key: string;
+  text: string;
+  /** Color ids */
+  land: Uint16Array;
+  shape: RealmShape;
+  /** The places to try, the best first, in world units */
+  spots: readonly WorldPoint[];
+};
+
+/** A name on the map, in world units, so that it pans and zooms with its land */
+export type PlacedName = {
+  realm: RealmName;
+  x: number;
+  y: number;
+  size: number;
+  /** Radians */
+  angle: number;
+  /** A large realm is set in spaced capitals */
+  capitals: boolean;
+};
+
+/** The width of a text in ems, at a font size of 1 */
+export type MeasureText = (text: string, capitals: boolean) => number;
+
+/** Capitals have this much space after each letter, in ems */
+export const CAPITAL_SPACING = 0.14;
+
+const MIN_SIZE = 11;
+/** The largest letters: capitals for a large realm, and title case below their size */
+export const MAX_SIZE = 28;
+export const CAPITALS_FROM = 18;
+/** Each smaller size that a name tries, as a share of the last */
+export const SIZE_STEP = 0.8;
+/** A realm this long on screen, in pixels, can have its name in capitals */
+const CAPITALS_REALM = 100;
+/** A name leans only when its realm is clearly long, and never steeply */
+const MAX_LEAN = Math.PI / 5;
+const LONG_REALM = 1.5;
+/** The space that each name keeps around it, so that two names never touch */
+const NAME_GAP = 4;
+/** The share of a name that can be off its land, as over a lake or a border */
+const OFF_LAND = 0.2;
+/** This many of the first names, at their smallest, can be further off their land than not show */
+const MAJORS = 20;
+const MAJOR_OFF_LAND = 0.5;
+/** The places on its land that a name tries */
+const SPOTS = 12;
+
+/** The places for a name on land with these points: the middle, then around it. */
+export function realmSpots(
+  shape: RealmShape,
+  points: Float64Array,
+  worldWidth: number,
+): WorldPoint[] {
+  const { center } = shape;
+  const others: (WorldPoint & { far: number })[] = [];
+  for (let i = 0; i < points.length; i += 2) {
+    const [x, y] = [points[i], points[i + 1]];
+    let dx = x - center.x;
+    dx -= Math.round(dx / worldWidth) * worldWidth;
+    others.push({ x, y, far: dx * dx + (y - center.y) ** 2 });
+  }
+  others.sort((a, b) => a.far - b.far);
+  // Every few of the nearer half, so that the places of a large realm are not all in its middle.
+  const step = Math.max(1, Math.floor(others.length / 2 / SPOTS));
+  return [center, ...others.filter((_, i) => i > 0 && i % step === 0).slice(0, SPOTS)];
+}
+
+type Box = { x0: number; y0: number; x1: number; y1: number };
+
+const touches = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+
+function textBox(x: number, y: number, width: number, height: number, angle: number): Box {
+  const w = Math.abs(Math.cos(angle)) * width + Math.abs(Math.sin(angle)) * height;
+  const h = Math.abs(Math.sin(angle)) * width + Math.abs(Math.cos(angle)) * height;
+  // About a letter between two names on one line, so that they do not read as one.
+  const gap = Math.max(NAME_GAP, height * 0.3);
+  return {
+    x0: x - w / 2 - gap,
+    y0: y - h / 2 - NAME_GAP / 2,
+    x1: x + w / 2 + gap,
+    y1: y + h / 2 + NAME_GAP / 2,
+  };
+}
+
+/** Boxes on the map, by cell, so that a test reads only its neighbors */
+class Grid {
+  private static readonly CELL = 64;
+  private readonly cells = new Map<number, Box[]>();
+
+  add(box: Box): void {
+    this.each(box, (key) => {
+      const boxes = this.cells.get(key);
+      if (boxes) boxes.push(box);
+      else this.cells.set(key, [box]);
+    });
+  }
+
+  touches(box: Box): boolean {
+    let found = false;
+    this.each(box, (key) => {
+      found ||= this.cells.get(key)?.some((other) => touches(box, other)) ?? false;
+    });
+    return found;
+  }
+
+  private each(area: Box, visit: (key: number) => void): void {
+    const cell = Grid.CELL;
+    for (let row = Math.floor(area.y0 / cell); row <= Math.floor(area.y1 / cell); row++) {
+      for (
+        let column = Math.floor(area.x0 / cell);
+        column <= Math.floor(area.x1 / cell);
+        column++
+      ) {
+        visit(row * 4096 + column);
+      }
+    }
+  }
+}
+
+/** Place the names at once, as for an image that does not move */
+export function placeNamesNow(...args: Parameters<typeof placeNames>): PlacedName[] {
+  const placing = placeNames(...args);
+  for (;;) {
+    const step = placing.next();
+    if (step.done) return step.value;
+  }
+}
+
+/**
+ * Place the names, in their order, on the whole world at one scale. Each name
+ * takes the largest size that fits on its own land, or none. The view has no
+ * say, so a pan changes nothing.
+ *
+ * A world of names takes longer than a frame, so this stops before each name.
+ *
+ * @param scale CSS pixels for each world unit
+ * @param locationAt The color id of the location at a point
+ */
+export function* placeNames(
+  names: readonly RealmName[],
+  scale: number,
+  worldWidth: number,
+  locationAt: (x: number, y: number) => number,
+  measure: MeasureText,
+): Generator<void, PlacedName[]> {
+  const placed: PlacedName[] = [];
+  const boxes = new Grid();
+  const owners = new Int32Array(0x10000).fill(-1);
+  names.forEach(({ land }, n) => land.forEach((id) => (owners[id] = n)));
+
+  /** The share of a name's letters off its land, or 1 once it is more than `most` */
+  const offLand = (
+    n: number,
+    x: number,
+    y: number,
+    width: number,
+    size: number,
+    angle: number,
+    most: number,
+  ) => {
+    const [cos, sin] = [Math.cos(angle) / scale, Math.sin(angle) / scale];
+    const columns = Math.max(3, Math.ceil(width / size));
+    let misses = 0;
+    for (let i = 0; i < columns; i++) {
+      // From the two ends inward, because an end is the most likely to miss.
+      const edge = (i >> 1) / (columns - 1);
+      const along = ((i % 2 === 0 ? edge : 1 - edge) - 0.5) * width;
+      const before = misses;
+      for (const across of [-0.35 * size, 0.35 * size]) {
+        const at = locationAt(x + along * cos - across * sin, y + along * sin + across * cos);
+        if (owners[at] !== n && ++misses > most * columns * 2) return 1;
+      }
+      // A first or last letter wholly off the land reads as the neighbor's.
+      if (i < 2 && misses - before === 2 && most <= OFF_LAND) return 1;
+    }
+    return misses / (columns * 2);
+  };
+
+  for (const [n, realm] of names.entries()) {
+    yield;
+    const { shape, text, spots } = realm;
+    const major = shape.major * scale;
+    // A name reads left to right, so a slope folds into the upright half.
+    const lean = shape.angle - Math.round(shape.angle / Math.PI) * Math.PI;
+    const long = shape.major / shape.minor >= LONG_REALM;
+    const angles = long ? [Math.max(-MAX_LEAN, Math.min(MAX_LEAN, lean)), 0] : [0];
+    // The points of the land are the middles of its locations, so the land goes a little further.
+    const room = (shape.major * 1.2 + worldWidth / 400) * scale;
+
+    const smaller = (size: number) => (size > MIN_SIZE ? Math.max(MIN_SIZE, size * SIZE_STEP) : 0);
+    for (let size = MAX_SIZE; size >= MIN_SIZE; size = smaller(size)) {
+      const capitals = size >= CAPITALS_FROM && major >= CAPITALS_REALM;
+      // Title case stays below the size of capitals, so that a larger name is never the lesser one.
+      if (!capitals) size = Math.min(size, CAPITALS_FROM - 1);
+      const width = measure(text, capitals) * size;
+      if (width > room) continue;
+      let best: { x: number; y: number; angle: number; box: Box } | null = null;
+      let least = n < MAJORS && size === MIN_SIZE ? MAJOR_OFF_LAND : OFF_LAND;
+      search: for (const angle of angles) {
+        for (const { x, y } of spots) {
+          const box = textBox(x * scale, y * scale, width, size * 1.15, angle);
+          if (boxes.touches(box)) continue;
+          const off = offLand(n, x, y, width, size, angle, least);
+          // The first of equal spots, because the best come first
+          if (off > least || (best && off === least)) continue;
+          [best, least] = [{ x, y, angle, box }, off];
+          if (off === 0) break search;
+        }
+      }
+      if (best === null) continue;
+
+      const { box, ...place } = best;
+      // The world wraps, so a name takes its place on both sides of the edge.
+      for (const shift of [-worldWidth * scale, 0, worldWidth * scale]) {
+        boxes.add({ ...box, x0: box.x0 + shift, x1: box.x1 + shift });
+      }
+      placed.push({ realm, ...place, size: size / scale, capitals });
+      break;
+    }
+  }
+  return placed;
+}

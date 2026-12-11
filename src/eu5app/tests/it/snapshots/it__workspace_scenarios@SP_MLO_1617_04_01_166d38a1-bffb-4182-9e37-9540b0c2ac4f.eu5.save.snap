@@ -10,6 +10,25 @@ input_file: src/eu5app/tests/it/saves.d/SP_MLO_1617_04_01_166d38a1-bffb-4182-9e3
     "largest_stability_tie": 4,
     "lender": true
   },
+  "map_names": {
+    "markets": [
+      "Iałopháybo",
+      "Hatunqulla",
+      "Cahokia"
+    ],
+    "political": [
+      "Great Britain",
+      "Ujjainiya",
+      "Goryeo",
+      "Khmer",
+      "Castile"
+    ],
+    "religion": [
+      "Sunnism",
+      "Catholicism",
+      "Lutheranism"
+    ]
+  },
   "market_people": {
     "largest_share_tie": 56,
     "markets": 148,

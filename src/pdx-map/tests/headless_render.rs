@@ -2,6 +2,7 @@
 //! sufficient) and skip when none is available. Set `PDX_REQUIRE_GPU=1` to
 //! make a missing adapter fail the tests.
 
+use pdx_map::layers::{Label, LabelLayer};
 use pdx_map::{
     GpuColor, GpuContext, HeadlessMapRenderer, HemisphereLength, LocationArrays, LocationFlags,
     LocationId, PhysicalSize, R16, Rect, ViewportBounds, WorldPoint, WorldRect, WorldRows,
@@ -699,4 +700,57 @@ fn dimmed_sea_stays_below_dimmed_land() {
     let [land, ..] = to_oklab(frame.px(20, 15));
     let [sea, ..] = to_oklab(frame.px(63, 15));
     assert!(sea < land, "sea L {sea} is not below land L {land}");
+}
+
+#[test]
+fn labels_stand_in_the_world() {
+    let layer = LabelLayer::default();
+    // The left half of the picture is opaque white, and the right is half-transparent black.
+    let row = [[255; 4].repeat(8), [0, 0, 0, 128].repeat(8)].concat();
+    layer.load(40, 100, 16, row.repeat(8));
+    let label = |x: f32, angle: f32| Label {
+        center: WorldPoint::new(x, 12.0),
+        // Half the size of its picture
+        size: [8.0, 4.0],
+        angle,
+        alpha: 1.0,
+        picture: [40.0, 100.0, 16.0, 8.0],
+    };
+
+    let frame = frame_or_skip!(async {
+        let arrays = location_arrays([LocationFlags::empty(); LOCATIONS]);
+        let mut renderer = headless(&hemisphere(0), &hemisphere(HEMI_W), &arrays).await?;
+        renderer.add_layer(layer.clone());
+        layer.show(vec![
+            label(20.0, 0.0),
+            label(40.0, std::f32::consts::FRAC_PI_2),
+        ]);
+        // A view that starts inside the world, at two pixels per world pixel
+        let bounds = ViewportBounds {
+            rect: Rect::new(WorldPoint::new(10, 4), WorldSize::new(40, 16)),
+            zoom_level: 2.0,
+        };
+        let surface = PhysicalSize::new(80, 32);
+        let buffer = renderer.capture_viewport(bounds, surface).await.unwrap();
+        let rgba: Vec<u8> = buffer.rows().flat_map(|r| r.iter().copied()).collect();
+        buffer.finish();
+        Some(Frame {
+            width: surface.width,
+            rgba,
+        })
+    });
+
+    // The world's (20, 12) is at (20, 16), and the size of a label does not zoom.
+    frame.assert_px(18, 16, [255; 3], "left half");
+    frame.assert_px(22, 16, RED.map(|c| c / 2), "map through the right half");
+    frame.assert_px(26, 16, RED, "right of the label");
+    // Clockwise, so the left half of the turned label is at its top.
+    frame.assert_px(60, 14, [255; 3], "top half of the turned label");
+    frame.assert_px(
+        60,
+        18,
+        GREEN.map(|c| c / 2),
+        "bottom half of the turned label",
+    );
+    frame.assert_px(64, 16, GREEN, "right of the turned label");
 }
