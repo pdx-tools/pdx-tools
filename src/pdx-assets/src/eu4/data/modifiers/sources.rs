@@ -3,6 +3,7 @@
 
 use super::{Collector, VALUE_SCALE, conditions::word, fixed_point, parse, read_dir};
 use crate::FileProvider;
+use anyhow::Context as _;
 use jomini::{Encoding, Windows1252Encoding, text::syntax::Block};
 use schemas::eu4::{
     ConditionOp as Op, ConditionScope as Root, ModifierRole as Role, ModifierScale as Scale,
@@ -134,13 +135,35 @@ const TECHNOLOGY_BASE_KEYS: &[(&[u8], &str)] = &[
 const TECHNOLOGY_OTHER_KEYS: &[&[u8]] = &[b"year", b"sprite_level"];
 
 pub fn collect<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::Result<()> {
+    let path = "common/technology.txt";
+    let data = fs.read_file(path)?;
+    let technology = parse(path, &data)?;
+    let groups = technology
+        .ast()
+        .get(b"groups")
+        .and_then(|f| f.value()?.as_block())
+        .context("no technology groups")?;
+    let mut primitive = Vec::new();
+    for (group, block) in named(groups) {
+        if scalar(block, b"is_primitive").as_deref() == Some("yes") {
+            let id = c.conditions().string(&group)?;
+            primitive.push(word(Op::TechnologyGroup, id));
+        }
+    }
+    primitive.push(word(Op::Or, primitive.len() as u32));
+    let primitive = c.conditions().add(Root::Country, primitive);
+
     // The game applies static modifiers, and scales them, by its own rules
     each(fs, "common/static_modifiers", |name, block| {
         if c.define(Kind::StaticModifier, name) {
-            c.row(Kind::StaticModifier, name)
+            let row = c
+                .row(Kind::StaticModifier, name)
                 .scope(Scope::Any)
                 .scale(Scale::Engine)
                 .modifiers(block)?;
+            if name == "primitive_nation" {
+                row.condition(primitive);
+            }
         }
         Ok(())
     })?;

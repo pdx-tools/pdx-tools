@@ -787,11 +787,12 @@ mod tests {
     }
 
     /// A file of each source that the catalog requires
-    const CORE_FILES: [(&str, &str); 4] = [
+    const CORE_FILES: [(&str, &str); 5] = [
         (
             "common/static_modifiers/core.txt",
             "base_values = { land_morale = 1 development_cost = 0 max_absolutism = 0 local_development_cost = 0 }
-            prestige = { diplomatic_reputation = 1 }",
+            prestige = { diplomatic_reputation = 1 }
+            primitive_nation = { development_cost = 0.5 }",
         ),
         (
             "common/event_modifiers/core.txt",
@@ -804,6 +805,11 @@ mod tests {
         (
             "common/technologies/core.txt",
             "technology = { land_morale = 1 }",
+        ),
+        (
+            "common/technology.txt",
+            "groups = { western = { start_level = 3 } andean = { is_primitive = yes } chinese = { }
+                south_american = { is_primitive = yes } }",
         ),
     ];
 
@@ -1204,7 +1210,15 @@ mod tests {
         ]);
 
         let prestige = row(&catalog, Kind::StaticModifier, "prestige");
-        assert_eq!(prestige.row().scale, Scale::Engine);
+        assert_eq!(
+            (prestige.row().scale, prestige.row().condition),
+            (Scale::Engine, 0)
+        );
+        let primitive = row(&catalog, Kind::StaticModifier, "primitive_nation");
+        assert_eq!(
+            primitive.program(),
+            "TechnologyGroup:andean TechnologyGroup:south_american Or(2)"
+        );
 
         let janissaries = row(&catalog, Kind::EventModifier, "janissaries_denied_reward");
         assert_eq!(
