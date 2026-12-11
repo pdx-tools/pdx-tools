@@ -132,7 +132,7 @@ export function eu4GetCountryHistory(tag: string) {
 export function eu4GetCountryInstitutionPush(
   tag: string,
   countryAdjustment: number,
-  expandInfrastructureCost: number,
+  expandInfrastructureCost: number | undefined,
   edict: boolean,
   adjustments: ReadonlyMap<number, number>,
 ) {

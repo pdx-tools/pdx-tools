@@ -1,5 +1,11 @@
 import { test, expect, logIn, openSave, campaignDate, clickSideBar } from "./fixtures";
-import type { Locator } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+
+async function selectCountry(page: Page, tag: string) {
+  await page.getByRole("dialog").getByRole("combobox").first().click();
+  await page.getByPlaceholder("Search countries").fill(tag);
+  await page.getByRole("option").first().click();
+}
 
 test("a second save replaces the first, and its timeline steps", async ({ page }) => {
   await openSave(page, "eu4", "ita1.eu4");
@@ -65,12 +71,7 @@ test("correct the development cost of a province", async ({ page }) => {
   await openSave(page, "eu4", "ita1.eu4");
   await clickSideBar(page, "Country breakdown");
   const sheet = page.getByRole("dialog").filter({ has: page.getByRole("tablist") });
-  const selectCountry = async (tag: string) => {
-    await sheet.getByRole("combobox").first().click();
-    await page.getByPlaceholder("Search countries").fill(tag);
-    await page.getByRole("option").first().click();
-  };
-  await selectCountry("JNP");
+  await selectCountry(page, "JNP");
   await sheet.getByRole("tab", { name: "Institution" }).click();
 
   // The province that is the cheapest to push, until its cost rises.
@@ -136,10 +137,10 @@ test("correct the development cost of a province", async ({ page }) => {
   await countryWide.fill("20");
   await expect.poll(() => amount(cost)).toBeGreaterThan(loweredCost);
   const bothCost = await amount(cost);
-  await selectCountry("FRA");
+  await selectCountry(page, "FRA");
   await expect(row).toBeHidden();
   await expect(countryWide).toHaveValue("");
-  await selectCountry("JNP");
+  await selectCountry(page, "JNP");
   await expect(countryWide).toHaveValue("20");
   await expect(cost).toHaveText(`Adjusted ${bothCost}`);
   await cost.click();
@@ -172,4 +173,35 @@ test("correct the development cost of a province", async ({ page }) => {
   const cells = await sheet.locator("tbody td:nth-child(4)").allInnerTexts();
   const manaCosts = cells.map((x) => Number(x.replace(",", "")));
   expect(manaCosts).toEqual(manaCosts.toSorted((a, b) => a - b));
+});
+
+test("type what it costs to expand infrastructure", async ({ page }) => {
+  await openSave(page, "eu4", "Lippe.eu4");
+  await clickSideBar(page, "Country breakdown");
+  await selectCountry(page, "MAM");
+  await page.getByRole("tab", { name: "Institution" }).click();
+
+  const cost = page.getByLabel("Expand infrastructure mana cost");
+  const manaCosts = page.locator("tbody td:nth-child(4)");
+  const type = async (text: string) => {
+    await cost.fill(text);
+    await cost.press("Enter");
+  };
+  await expect(manaCosts.first()).toBeVisible();
+  await expect(cost).toHaveValue("");
+  const calculatedCost = (await cost.getAttribute("placeholder"))!;
+  const calculated = await manaCosts.allInnerTexts();
+
+  // What is typed replaces the calculated cost, even 0, until it is cleared.
+  for (const text of [calculatedCost, ""]) {
+    await type("0");
+    await expect(manaCosts).not.toHaveText(calculated);
+    await type(text);
+    await expect(manaCosts).toHaveText(calculated);
+  }
+
+  // It is not for another country.
+  await type("0");
+  await selectCountry(page, "TUR");
+  await expect(cost).toHaveValue("");
 });

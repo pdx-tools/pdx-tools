@@ -175,7 +175,8 @@ const columns = [
 
 export const CountryInstitution = ({ details }: { details: CountryDetails }) => {
   const { tag } = details;
-  const [expandCost, setExpandCost] = useState(50);
+  const [typedExpandCost, setTypedExpandCost] = useState<{ tag: string; cost: number }>();
+  const expandCost = typedExpandCost?.tag === tag ? typedExpandCost.cost : undefined;
   const [edict, setEdict] = useState(true);
   const { countries, provinces } = useDevelopmentCostAdjustments();
   const { adjustCountryDevelopmentCost } = useEu4Actions();
@@ -255,9 +256,15 @@ export const CountryInstitution = ({ details }: { details: CountryDetails }) => 
               Expand infrastructure mana cost:
               <span className="w-20 shrink-0">
                 <InputNumber
-                  className="w-14 px-1.5 py-0.5 text-right"
+                  key={tag}
+                  className="w-14 px-1.5 py-0.5 text-right placeholder:text-gray-500 dark:placeholder:text-slate-300/75"
+                  placeholder={String(data.expand_infrastructure_cost)}
                   value={expandCost}
-                  onChange={(e) => setExpandCost(Math.max(e.value, 0))}
+                  onChange={({ value }) =>
+                    setTypedExpandCost(
+                      value === undefined ? undefined : { tag, cost: Math.max(value, 0) },
+                    )
+                  }
                 />
               </span>
             </label>
