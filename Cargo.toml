@@ -189,6 +189,22 @@ codegen-units = 1
 inherits = "release"
 codegen-units = 16
 
+# For the maps that draw with WebGL2. The GPU libraries are most of their
+# download. For size, they make it 15% smaller, and they do not run often enough
+# for that to slow the map.
+[profile.release-webgl]
+inherits = "release"
+
+[profile.release-webgl.package]
+naga = { opt-level = "z" }
+wgpu = { opt-level = "z" }
+wgpu-core = { opt-level = "z" }
+wgpu-hal = { opt-level = "z" }
+wgpu-types = { opt-level = "z" }
+
+[profile.wasm-dev-webgl]
+inherits = "wasm-dev"
+
 [profile.bench]
 debug = true
 
