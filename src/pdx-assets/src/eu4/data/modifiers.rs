@@ -283,6 +283,8 @@ pub struct Collector<'s, 't, 'a> {
     defined: HashSet<(u8, String)>,
     /// The estate of each privilege, whose name privilege labels refer to
     pub privilege_estates: HashMap<String, String>,
+    /// The sources of the kinds that saves refer to by a number, in order
+    numbered: BTreeMap<Kind, Vec<String>>,
 }
 
 impl<'s, 't, 'a> Collector<'s, 't, 'a> {
@@ -293,6 +295,7 @@ impl<'s, 't, 'a> Collector<'s, 't, 'a> {
             scripted,
             defined: HashSet::new(),
             privilege_estates: HashMap::new(),
+            numbered: BTreeMap::new(),
         }
     }
 
@@ -300,6 +303,14 @@ impl<'s, 't, 'a> Collector<'s, 't, 'a> {
     /// the first of duplicate definitions.
     pub fn define(&mut self, kind: Kind, name: &str) -> bool {
         self.defined.insert((kind.0, name.to_string()))
+    }
+
+    /// Give a source the next number by which saves refer to its kind.
+    pub fn number(&mut self, kind: Kind, name: &str) {
+        self.numbered
+            .entry(kind)
+            .or_default()
+            .push(name.to_string());
     }
 
     /// Add a row for a country with no condition, part, or scale.
@@ -535,6 +546,7 @@ impl<'s, 't, 'a> Collector<'s, 't, 'a> {
             entries,
             scale_args,
             conditions,
+            numbered: self.numbered,
         })
     }
 }
@@ -600,6 +612,7 @@ pub struct ModifierCatalog {
     pub entries: Vec<(u16, i32)>,
     pub scale_args: Vec<ScaleArg>,
     pub conditions: Conditions,
+    pub numbered: BTreeMap<Kind, Vec<String>>,
 }
 
 impl ModifierCatalog {
@@ -683,6 +696,20 @@ impl ModifierCatalog {
             .collect::<Vec<_>>();
         let condition_strings = buffer.create_vector(&condition_strings);
         let condition_numbers = buffer.create_vector(&self.conditions.numbers);
+        let numberings = self
+            .numbered
+            .iter()
+            .map(|(kind, names)| {
+                let names = names
+                    .iter()
+                    .map(|x| buffer.create_shared_string(x))
+                    .collect::<Vec<_>>();
+                let names = Some(buffer.create_vector(&names));
+                let args = schemas::eu4::ModifierNumberingArgs { kind: *kind, names };
+                schemas::eu4::ModifierNumbering::create(buffer, &args)
+            })
+            .collect::<Vec<_>>();
+        let numberings = buffer.create_vector(&numberings);
 
         schemas::eu4::ModifierCatalog::create(
             buffer,
@@ -708,6 +735,7 @@ impl ModifierCatalog {
                 condition_words: Some(condition_words),
                 condition_strings: Some(condition_strings),
                 condition_numbers: Some(condition_numbers),
+                numberings: Some(numberings),
             },
         )
     }
@@ -1205,6 +1233,62 @@ mod tests {
         assert_eq!(of("union"), [nation]);
         let union = row(&catalog, Kind::SubjectType, "union");
         assert_eq!(union.subject(), "subject_nation");
+    }
+
+    #[test]
+    fn test_sources_that_saves_number() {
+        // Those without modifiers count too
+        let catalog = catalog(&[
+            (
+                "common/custom_ideas/00_custom_ideas.txt",
+                "dip_ideas = { category = DIP transports = { transport_power = 0.1 } }
+                mil_ideas = { category = MIL nothing = { default = 1 } defense = { defensiveness = 0.1 } }",
+            ),
+            (
+                "common/custom_ideas/01_new_ideas.txt",
+                "adm_ideas = { category = ADM advisors = { advisor_cost = -0.1 } }",
+            ),
+            (
+                "common/cultures/00_cultures.txt",
+                "germanic = { swabian = { } } altaic = { graphical_culture = muslimgfx }",
+            ),
+            (
+                "common/institutions/00_core.txt",
+                "renaissance = { bonus = { development_cost = -0.05 } }
+                feudalism = { historical_start_date = 1.1.1 }",
+            ),
+            (
+                "common/isolationism/00_shinto.txt",
+                "closed = { isolation_value = 7 modifier = { development_cost = -0.1 } }
+                unused = { isolation_value = -1 modifier = { development_cost = -0.1 } }
+                open = { isolation_value = 0 modifier = { trade_efficiency = 0.1 } }",
+            ),
+            (
+                "common/religions/00_religion.txt",
+                "christian = { orthodox = { country = { tolerance_own = 1 } orthodox_icons = {
+                    icon_michael = { discipline = 0.05 } icon_eleusa = { defensiveness = 0.1 } } } }",
+            ),
+            (
+                "common/tradegoods/00_tradegoods.txt",
+                "wool = { modifier = { merchants = 1 } } unknown = { color = { 0 0 0 } }",
+            ),
+        ]);
+        let expected = [
+            (
+                Kind::CustomIdea,
+                &["transports", "nothing", "defense", "advisors"][..],
+            ),
+            (Kind::CultureGroup, &["germanic", "altaic"]),
+            (Kind::Institution, &["renaissance", "feudalism"]),
+            (Kind::Isolationism, &["open", "closed"]),
+            (Kind::OrthodoxIcon, &["icon_michael", "icon_eleusa"]),
+            (Kind::TradeGood, &["wool", "unknown"]),
+        ];
+        let expected = expected.map(|(kind, names)| {
+            let names = names.iter().map(|x| x.to_string());
+            (kind, names.collect())
+        });
+        assert_eq!(catalog.numbered, BTreeMap::from(expected));
     }
 
     #[test]

@@ -128,6 +128,15 @@ impl<'a> ModifierCatalog<'a> {
             .and_then(|row| row.label())
     }
 
+    /// The names of the sources of a kind in the order that saves number
+    /// them. Empty when saves refer to the kind by name.
+    pub fn numbered(&self, kind: ModifierSourceKind) -> impl Iterator<Item = &'a str> + use<'a> {
+        let numberings = self.data.numberings().into_iter().flatten();
+        numberings
+            .filter(move |numbering| numbering.kind() == kind)
+            .flat_map(|numbering| numbering.names().into_iter().flatten())
+    }
+
     pub fn condition(&self, id: ConditionId) -> ConditionProgram<'a> {
         let index = usize::from(id.0);
         let starts = self.data.condition_starts().unwrap_or_default();
@@ -509,6 +518,15 @@ mod tests {
         assert_eq!(
             entries(&catalog, &idea),
             vec![("enemy_core_creation", 1500)]
+        );
+        assert_eq!(
+            [0, 79, 350, 351].map(|i| catalog.numbered(ModifierSourceKind::CustomIdea).nth(i)),
+            [
+                Some("custom_idea_global_tax_modifier"),
+                Some("custom_idea_land_morale"),
+                Some("custom_manpower_against_imperial_enemies"),
+                None
+            ]
         );
 
         // The game applies and scales static modifiers by its own rules

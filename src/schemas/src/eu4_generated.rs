@@ -474,10 +474,10 @@ impl flatbuffers::SimpleToVerifyInSlice for NavalUnitKind {}
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
 pub const ENUM_MIN_MODIFIER_SOURCE_KIND: u8 = 0;
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
-pub const ENUM_MAX_MODIFIER_SOURCE_KIND: u8 = 58;
+pub const ENUM_MAX_MODIFIER_SOURCE_KIND: u8 = 59;
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
 #[allow(non_camel_case_types)]
-pub const ENUM_VALUES_MODIFIER_SOURCE_KIND: [ModifierSourceKind; 59] = [
+pub const ENUM_VALUES_MODIFIER_SOURCE_KIND: [ModifierSourceKind; 60] = [
   ModifierSourceKind::StaticModifier,
   ModifierSourceKind::EventModifier,
   ModifierSourceKind::TriggeredModifier,
@@ -537,6 +537,7 @@ pub const ENUM_VALUES_MODIFIER_SOURCE_KIND: [ModifierSourceKind; 59] = [
   ModifierSourceKind::CouncilConcession,
   ModifierSourceKind::HarmonizedReligion,
   ModifierSourceKind::SubjectType,
+  ModifierSourceKind::CultureGroup,
 ];
 
 /// The game feature that a modifier source belongs to. Its name is the script
@@ -617,9 +618,11 @@ impl ModifierSourceKind {
   /// The conditions of both are on the subject nation. Copied from the
   /// modifiers that the type names, which are the subjects of the rows.
   pub const SubjectType: Self = Self(58);
+  /// A culture group. It has no rows, only a number.
+  pub const CultureGroup: Self = Self(59);
 
   pub const ENUM_MIN: u8 = 0;
-  pub const ENUM_MAX: u8 = 58;
+  pub const ENUM_MAX: u8 = 59;
   pub const ENUM_VALUES: &'static [Self] = &[
     Self::StaticModifier,
     Self::EventModifier,
@@ -680,6 +683,7 @@ impl ModifierSourceKind {
     Self::CouncilConcession,
     Self::HarmonizedReligion,
     Self::SubjectType,
+    Self::CultureGroup,
   ];
   /// Returns the variant's name or "" if unknown.
   pub fn variant_name(self) -> Option<&'static str> {
@@ -743,6 +747,7 @@ impl ModifierSourceKind {
       Self::CouncilConcession => Some("CouncilConcession"),
       Self::HarmonizedReligion => Some("HarmonizedReligion"),
       Self::SubjectType => Some("SubjectType"),
+      Self::CultureGroup => Some("CultureGroup"),
       _ => None,
     }
   }
@@ -3708,6 +3713,122 @@ impl core::fmt::Debug for ModifierScaleArg<'_> {
       ds.finish()
   }
 }
+pub enum ModifierNumberingOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+/// The sources of a kind that saves refer to by a number
+pub struct ModifierNumbering<'a> {
+  pub _tab: flatbuffers::Table<'a>,
+}
+
+impl<'a> flatbuffers::Follow<'a> for ModifierNumbering<'a> {
+  type Inner = ModifierNumbering<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: flatbuffers::Table::new(buf, loc) }
+  }
+}
+
+impl<'a> ModifierNumbering<'a> {
+  pub const VT_KIND: flatbuffers::VOffsetT = 4;
+  pub const VT_NAMES: flatbuffers::VOffsetT = 6;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
+    ModifierNumbering { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args ModifierNumberingArgs<'args>
+  ) -> flatbuffers::WIPOffset<ModifierNumbering<'bldr>> {
+    let mut builder = ModifierNumberingBuilder::new(_fbb);
+    if let Some(x) = args.names { builder.add_names(x); }
+    builder.add_kind(args.kind);
+    builder.finish()
+  }
+
+
+  #[inline]
+  pub fn kind(&self) -> ModifierSourceKind {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<ModifierSourceKind>(ModifierNumbering::VT_KIND, Some(ModifierSourceKind::StaticModifier)).unwrap()}
+  }
+  /// The script names, in the order of the numbers
+  #[inline]
+  pub fn names(&self) -> Option<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<&'a str>>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<&'a str>>>>(ModifierNumbering::VT_NAMES, None)}
+  }
+}
+
+impl flatbuffers::Verifiable for ModifierNumbering<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut flatbuffers::Verifier, pos: usize
+  ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
+    use self::flatbuffers::Verifiable;
+    v.visit_table(pos)?
+     .visit_field::<ModifierSourceKind>("kind", Self::VT_KIND, false)?
+     .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, flatbuffers::ForwardsUOffset<&'_ str>>>>("names", Self::VT_NAMES, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct ModifierNumberingArgs<'a> {
+    pub kind: ModifierSourceKind,
+    pub names: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<&'a str>>>>,
+}
+impl<'a> Default for ModifierNumberingArgs<'a> {
+  #[inline]
+  fn default() -> Self {
+    ModifierNumberingArgs {
+      kind: ModifierSourceKind::StaticModifier,
+      names: None,
+    }
+  }
+}
+
+pub struct ModifierNumberingBuilder<'a: 'b, 'b, A: flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: flatbuffers::WIPOffset<flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: flatbuffers::Allocator + 'a> ModifierNumberingBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_kind(&mut self, kind: ModifierSourceKind) {
+    self.fbb_.push_slot::<ModifierSourceKind>(ModifierNumbering::VT_KIND, kind, ModifierSourceKind::StaticModifier);
+  }
+  #[inline]
+  pub fn add_names(&mut self, names: flatbuffers::WIPOffset<flatbuffers::Vector<'b , flatbuffers::ForwardsUOffset<&'b  str>>>) {
+    self.fbb_.push_slot_always::<flatbuffers::WIPOffset<_>>(ModifierNumbering::VT_NAMES, names);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut flatbuffers::FlatBufferBuilder<'a, A>) -> ModifierNumberingBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    ModifierNumberingBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> flatbuffers::WIPOffset<ModifierNumbering<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl core::fmt::Debug for ModifierNumbering<'_> {
+  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+    let mut ds = f.debug_struct("ModifierNumbering");
+      ds.field("kind", &self.kind());
+      ds.field("names", &self.names());
+      ds.finish()
+  }
+}
 pub enum ModifierCatalogOffset {}
 #[derive(Copy, Clone, PartialEq)]
 
@@ -3747,6 +3868,7 @@ impl<'a> ModifierCatalog<'a> {
   pub const VT_CONDITION_WORDS: flatbuffers::VOffsetT = 40;
   pub const VT_CONDITION_STRINGS: flatbuffers::VOffsetT = 42;
   pub const VT_CONDITION_NUMBERS: flatbuffers::VOffsetT = 44;
+  pub const VT_NUMBERINGS: flatbuffers::VOffsetT = 46;
 
   #[inline]
   pub unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
@@ -3758,6 +3880,7 @@ impl<'a> ModifierCatalog<'a> {
     args: &'args ModifierCatalogArgs<'args>
   ) -> flatbuffers::WIPOffset<ModifierCatalog<'bldr>> {
     let mut builder = ModifierCatalogBuilder::new(_fbb);
+    if let Some(x) = args.numberings { builder.add_numberings(x); }
     if let Some(x) = args.condition_numbers { builder.add_condition_numbers(x); }
     if let Some(x) = args.condition_strings { builder.add_condition_strings(x); }
     if let Some(x) = args.condition_words { builder.add_condition_words(x); }
@@ -3953,6 +4076,13 @@ impl<'a> ModifierCatalog<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'a, i32>>>(ModifierCatalog::VT_CONDITION_NUMBERS, None)}
   }
+  #[inline]
+  pub fn numberings(&self) -> Option<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<ModifierNumbering<'a>>>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<ModifierNumbering>>>>(ModifierCatalog::VT_NUMBERINGS, None)}
+  }
 }
 
 impl flatbuffers::Verifiable for ModifierCatalog<'_> {
@@ -3983,6 +4113,7 @@ impl flatbuffers::Verifiable for ModifierCatalog<'_> {
      .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, u32>>>("condition_words", Self::VT_CONDITION_WORDS, false)?
      .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, flatbuffers::ForwardsUOffset<&'_ str>>>>("condition_strings", Self::VT_CONDITION_STRINGS, false)?
      .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, i32>>>("condition_numbers", Self::VT_CONDITION_NUMBERS, false)?
+     .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, flatbuffers::ForwardsUOffset<ModifierNumbering>>>>("numberings", Self::VT_NUMBERINGS, false)?
      .finish();
     Ok(())
   }
@@ -4009,6 +4140,7 @@ pub struct ModifierCatalogArgs<'a> {
     pub condition_words: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, u32>>>,
     pub condition_strings: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<&'a str>>>>,
     pub condition_numbers: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, i32>>>,
+    pub numberings: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<ModifierNumbering<'a>>>>>,
 }
 impl<'a> Default for ModifierCatalogArgs<'a> {
   #[inline]
@@ -4035,6 +4167,7 @@ impl<'a> Default for ModifierCatalogArgs<'a> {
       condition_words: None,
       condition_strings: None,
       condition_numbers: None,
+      numberings: None,
     }
   }
 }
@@ -4129,6 +4262,10 @@ impl<'a: 'b, 'b, A: flatbuffers::Allocator + 'a> ModifierCatalogBuilder<'a, 'b, 
     self.fbb_.push_slot_always::<flatbuffers::WIPOffset<_>>(ModifierCatalog::VT_CONDITION_NUMBERS, condition_numbers);
   }
   #[inline]
+  pub fn add_numberings(&mut self, numberings: flatbuffers::WIPOffset<flatbuffers::Vector<'b , flatbuffers::ForwardsUOffset<ModifierNumbering<'b >>>>) {
+    self.fbb_.push_slot_always::<flatbuffers::WIPOffset<_>>(ModifierCatalog::VT_NUMBERINGS, numberings);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut flatbuffers::FlatBufferBuilder<'a, A>) -> ModifierCatalogBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     ModifierCatalogBuilder {
@@ -4167,6 +4304,7 @@ impl core::fmt::Debug for ModifierCatalog<'_> {
       ds.field("condition_words", &self.condition_words());
       ds.field("condition_strings", &self.condition_strings());
       ds.field("condition_numbers", &self.condition_numbers());
+      ds.field("numberings", &self.numberings());
       ds.finish()
   }
 }

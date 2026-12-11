@@ -239,6 +239,7 @@ pub fn collect<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::R
     // A custom idea's fields are its modifier and the costs of its levels
     each(fs, "common/custom_ideas", |_category, block| {
         for (name, idea) in named(block) {
+            c.number(Kind::CustomIdea, &name);
             if c.define(Kind::CustomIdea, &name) {
                 c.row(Kind::CustomIdea, &name)
                     .scale(Scale::CustomIdeaLevel)
@@ -419,6 +420,10 @@ pub fn collect<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::R
         Ok(())
     })?;
 
+    each(fs, "common/cultures", |name, _| {
+        c.number(Kind::CultureGroup, name);
+        Ok(())
+    })?;
     each(fs, "common/government_reforms", |name, block| {
         if !c.define(Kind::GovernmentReform, name) {
             return Ok(());
@@ -574,6 +579,7 @@ pub fn collect<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::R
             )?;
             for icons in subs(block, b"orthodox_icons") {
                 for (icon, icon_block) in named(icons) {
+                    c.number(Kind::OrthodoxIcon, &icon);
                     if c.define(Kind::OrthodoxIcon, &icon) {
                         c.row(Kind::OrthodoxIcon, &icon).mixed(icon_block)?;
                     }
@@ -662,6 +668,17 @@ pub fn collect<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::R
         Kind::Isolationism,
         Scope::Country,
     )?;
+    let mut levels = Vec::new();
+    each(fs, "common/isolationism", |name, block| {
+        let value = number(block, b"isolation_value")?;
+        levels.extend(value.map(|value| (value, name.to_string())));
+        Ok(())
+    })?;
+    levels.retain(|(value, _)| *value >= 0);
+    levels.sort_by_key(|(value, _)| *value);
+    for (_, name) in levels {
+        c.number(Kind::Isolationism, &name);
+    }
 
     each(fs, "common/defender_of_faith", |name, block| {
         if c.define(Kind::DefenderOfFaith, name) {
@@ -744,6 +761,7 @@ pub fn collect<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::R
     })?;
 
     each(fs, "common/institutions", |name, block| {
+        c.number(Kind::Institution, name);
         if c.define(Kind::Institution, name) {
             blocks(
                 c,
@@ -814,6 +832,7 @@ pub fn collect<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::R
     })?;
 
     each(fs, "common/tradegoods", |name, block| {
+        c.number(Kind::TradeGood, name);
         if c.define(Kind::TradeGood, name) {
             blocks(
                 c,

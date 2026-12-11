@@ -196,6 +196,8 @@ enum ModifierSourceKind : ubyte {
   /// The conditions of both are on the subject nation. Copied from the
   /// modifiers that the type names, which are the subjects of the rows.
   SubjectType,
+  /// A culture group. It has no rows, only a number.
+  CultureGroup,
 }
 
 /// What the entries of a row modify.
@@ -311,6 +313,13 @@ table ModifierScaleArg {
   /// The scale quantity at which the row is full or stops applying, in
   /// ten-thousandths
   end:int32;
+}
+
+/// The sources of a kind that saves refer to by a number
+table ModifierNumbering {
+  kind:ModifierSourceKind;
+  /// The script names, in the order of the numbers
+  names:[string];
 }
 
 /// The scope that a condition program starts in.
@@ -522,6 +531,8 @@ table ModifierCatalog {
   condition_strings:[string];
   /// In ten-thousandths
   condition_numbers:[int32];
+
+  numberings:[ModifierNumbering];
 }
 
 table Game {
