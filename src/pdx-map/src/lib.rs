@@ -14,7 +14,7 @@ mod frame_tracker;
 mod image;
 #[cfg(feature = "interaction")]
 mod interaction;
-#[cfg(feature = "date-layer")]
+#[cfg(feature = "render")]
 pub mod layers;
 #[cfg(feature = "render")]
 mod renderer;
