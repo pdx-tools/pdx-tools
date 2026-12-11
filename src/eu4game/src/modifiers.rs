@@ -150,7 +150,8 @@ impl<'a> ModifierCatalog<'a> {
     }
 
     /// The names of the sources of a kind in the order that saves number
-    /// them. Empty when saves refer to the kind by name.
+    /// them, from 1 for trade goods and culture groups and from 0 for the
+    /// other kinds. Empty when saves refer to the kind by name.
     pub fn numbered(&self, kind: ModifierSourceKind) -> impl Iterator<Item = &'a str> + use<'a> {
         let numberings = self.data.numberings().into_iter().flatten();
         numberings
@@ -544,15 +545,22 @@ mod tests {
             entries(&catalog, &idea),
             vec![("enemy_core_creation", 1500)]
         );
-        assert_eq!(
-            [0, 79, 350, 351].map(|i| catalog.numbered(ModifierSourceKind::CustomIdea).nth(i)),
-            [
-                Some("custom_idea_global_tax_modifier"),
-                Some("custom_idea_land_morale"),
+        use ModifierSourceKind as Kind;
+        for (kind, index, name) in [
+            (Kind::CustomIdea, 0, Some("custom_idea_global_tax_modifier")),
+            (Kind::CustomIdea, 79, Some("custom_idea_land_morale")),
+            (
+                Kind::CustomIdea,
+                350,
                 Some("custom_manpower_against_imperial_enemies"),
-                None
-            ]
-        );
+            ),
+            (Kind::CustomIdea, 351, None),
+            (Kind::TradeGood, 3, Some("cloth")),
+            (Kind::CultureGroup, 4, Some("latin")),
+            (Kind::OrthodoxIcon, 4, Some("icon_climacus")),
+        ] {
+            assert_eq!(catalog.numbered(kind).nth(index), name);
+        }
 
         // The game applies and scales static modifiers by its own rules
         let autonomy = first(

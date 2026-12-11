@@ -613,10 +613,13 @@ impl ModifierSourceKind {
   /// The bonus for having harmonized with a religion or religion group,
   /// copied from the modifier that the religion names, which is the subject
   pub const HarmonizedReligion: Self = Self(57);
-  /// A type of subject nation, with a Subject row for each modifier of the
-  /// subject and an Overlord row for each that its overlord gets from it.
-  /// The conditions of both are on the subject nation. Copied from the
-  /// modifiers that the type names, which are the subjects of the rows.
+  /// A type of subject nation, with a Subject row for each `modifier_subject`
+  /// and an Overlord row for each `modifier_overlord`. The other keys by
+  /// which an overlord gets something are left out, like
+  /// `forcelimit_to_overlord`, `forcelimit_bonus` before 1.33, and
+  /// `gives_daimyo_bonuses`. The conditions of both are on the subject
+  /// nation. Copied from the modifiers that the type names, which are the
+  /// subjects of the rows.
   pub const SubjectType: Self = Self(58);
   /// A culture group. It has no rows, only a number.
   pub const CultureGroup: Self = Self(59);
