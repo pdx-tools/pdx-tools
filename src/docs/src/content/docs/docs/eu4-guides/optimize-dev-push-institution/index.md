@@ -28,7 +28,7 @@ Using the province of Ghazzah as an example, PDX Tools has calculated that the c
 - Exploit at 20
 - Dev from 19 to 23
 
-The final cost will be 932 mana. This mana cost includes the cost to expand infrastructure.
+The final cost will be 933 mana. This mana cost includes the cost to expand infrastructure.
 
 States are assumed to enact Encourage Development when it saves mana, unless they enacted another edict in the past year. To plan without it, uncheck the edict above the table.
 
