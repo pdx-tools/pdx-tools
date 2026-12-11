@@ -81,11 +81,12 @@ function open(
     atlas,
     ...map,
   });
-  layer.setNames({
+  const names = {
     names: Object.keys(realms).map((text) => ({ text, locationCount: land[text].length })),
     locations: Uint16Array.from(Object.values(land).flat()),
-  });
-  return { layer, drawn, loads };
+  };
+  layer.setNames(names);
+  return { layer, drawn, loads, names };
 }
 
 let now = 0;
@@ -163,7 +164,7 @@ it("never makes a name smaller as the map zooms in", () => {
 });
 
 it("fades a name in and out when the names change", () => {
-  const { layer, drawn } = open();
+  const { layer, drawn, names } = open();
   layer.draw(view(0));
   now = 90;
   layer.draw(view(0));
@@ -172,14 +173,50 @@ it("fades a name in and out when the names change", () => {
   layer.draw(view(0));
   expect(drawn[0].alpha).toBe(1);
 
-  layer.setNames({ names: [], locations: new Uint16Array() });
+  // The realm takes a new name.
+  layer.setNames({ ...names, names: [{ ...names.names[0], text: "Gaul" }] });
   layer.draw(view(0));
   now = 1090;
   layer.draw(view(0));
-  expect(drawn[0].alpha).toBeCloseTo(0.5);
+  expect(drawn.map(({ text, alpha }) => [text, alpha])).toEqual([
+    ["GAUL", expect.closeTo(0.5)],
+    ["FRANCE", expect.closeTo(0.5)],
+  ]);
   now = 2000;
   layer.draw(view(0));
+  expect(drawn.map(({ text }) => text)).toEqual(["GAUL"]);
+});
+
+it("takes the names off at once for a snapshot, whose land is of another date", () => {
+  const { layer, drawn, names } = open();
+  layer.draw(view(0));
+  // France leaves, and Gaul comes.
+  layer.setNames({ ...names, names: [{ ...names.names[0], text: "Gaul" }] });
+  now = 1000;
+  layer.draw(view(0));
+  layer.setNames({ names: [], locations: new Uint16Array() });
+  now = 1050;
+  layer.draw(view(0));
   expect(drawn).toEqual([]);
+});
+
+it("draws the names again in the face once it loads", async () => {
+  const faces: (() => void)[] = [];
+  vi.stubGlobal("self", { fonts: new Set() });
+  vi.stubGlobal(
+    "FontFace",
+    class {
+      load = () => new Promise<void>((resolve) => faces.push(resolve));
+    },
+  );
+  const { layer, loads } = open();
+  layer.draw(view(0));
+  expect(loads()).toBe(1);
+  for (const loaded of faces) loaded();
+  await new Promise((resolve) => setTimeout(resolve));
+  now = 1000;
+  layer.draw(view(0));
+  expect(loads()).toBe(2);
 });
 
 it("draws nothing while the names are hidden", () => {

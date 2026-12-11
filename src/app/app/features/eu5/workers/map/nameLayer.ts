@@ -209,8 +209,14 @@ export class MapNameLayer {
       const { shape, spots } = known;
       return shape ? [{ key: `${text}#${count}`, text, land, shape, spots }] : [];
     });
-    // No names, as over a snapshot, keep the shapes for when the names come back.
+    // No names, as over a snapshot, keep the shapes for when the names come
+    // back. The names of the save go at once, because the land under them is
+    // of another date.
     if (names.length > 0) this.shapes = shapes;
+    else {
+      this.shown.clear();
+      this.leaving = [];
+    }
   }
 
   setVisible(visible: boolean): void {
@@ -270,6 +276,7 @@ export class MapNameLayer {
       // Letters of the same size keep their picture.
       const picture = stays && this.pictures.get(last.name);
       if (picture && Math.abs(last.name.size * this.band - name.size * band) < 0.01) {
+        this.pictures.delete(last.name);
         this.pictures.set(name, picture);
       }
     }
@@ -458,6 +465,7 @@ export class MapNameLayer {
           return;
         }
         this.widths.clear();
+        this.clearAtlas();
         this.due = true;
         this.dirty = true;
       }),
