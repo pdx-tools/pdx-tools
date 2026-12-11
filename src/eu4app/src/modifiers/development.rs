@@ -3,8 +3,9 @@
 //! game's tooltip lists together. What countries pay between two saves
 //! confirms it (`pdx-fun modifier-oracles`).
 
+use super::stat::Line;
 use super::{
-    Assume, Certainty, GroupDef, Line, LineSource, MODIFIER_VALUE_SCALE, ModifierResolver,
+    Assume, Certainty, GroupDef, LineSource, MODIFIER_VALUE_SCALE, ModifierResolver,
     ModifierSourceKind, ProvinceModifiers, Stat, StatBase, StatDef, development_scaled, fixed,
 };
 use crate::models::{StatBetter, StatBreakdown, StatOp};
@@ -19,7 +20,7 @@ const CAPITAL_DISCOUNT_PER_100: i64 = ONE as i64 / 20;
 /// The most that the capital discount takes off
 const CAPITAL_DISCOUNT_MAX: i64 = ONE as i64 / 2;
 
-pub const DEVELOPMENT_COST: StatDef = StatDef {
+pub(crate) const DEVELOPMENT_COST: StatDef = StatDef {
     label: "Development cost",
     better: StatBetter::Lower,
     digits: 0,
@@ -63,18 +64,18 @@ const MODIFIERS: usize = 1;
 /// or at others.
 #[derive(Debug, Clone)]
 pub struct DevelopmentCost {
-    pub(crate) stat: Stat,
+    stat: Stat,
     /// The development cost of each `development_scaled` level and of each
     /// expansion of infrastructure, whose lines are replaced at other
     /// developments and expansions
-    pub(crate) per_level: i32,
-    pub(crate) per_expansion: i32,
-    pub(crate) development: i32,
-    pub(crate) expansions: i32,
+    per_level: i32,
+    per_expansion: i32,
+    development: i32,
+    expansions: i32,
 }
 
 impl DevelopmentCost {
-    pub fn new(resolver: &ModifierResolver, province: &ProvinceModifiers) -> Self {
+    fn new(resolver: &ModifierResolver, province: &ProvinceModifiers) -> Self {
         let catalog = resolver.catalog();
         let mut stat = Stat::new(DEVELOPMENT_COST, catalog, province);
         let save = resolver.ws.query.save();
@@ -127,7 +128,7 @@ impl DevelopmentCost {
     }
 
     /// Add a user's correction to the modifiers
-    pub fn adjust(&mut self, value: f64) {
+    pub(crate) fn adjust(&mut self, value: f64) {
         let value = (value * f64::from(ONE)).round() as i32;
         if value != 0 {
             self.stat.groups[MODIFIERS].lines.push(Line {
@@ -144,7 +145,7 @@ impl DevelopmentCost {
     }
 
     /// The least and greatest cost, when uncertain modifiers change it
-    pub fn range(&self) -> Option<(i32, i32)> {
+    pub(crate) fn range(&self) -> Option<(i32, i32)> {
         self.stat.range().map(|(lo, hi)| (lo / ONE, hi / ONE))
     }
 
@@ -208,7 +209,7 @@ impl DevelopmentCost {
     /// 3% more for each level of development, and 15% off for each expansion
     pub(crate) fn from_sums(sums: [i32; 2]) -> Self {
         let groups = DEVELOPMENT_COST.groups.iter().zip(sums);
-        let groups = groups.map(|(&def, value)| super::Group {
+        let groups = groups.map(|(&def, value)| super::stat::Group {
             def,
             lines: vec![Line {
                 source: LineSource::Engine("Modifier"),

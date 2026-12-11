@@ -96,7 +96,7 @@ pub enum Assume {
 }
 
 impl Group {
-    pub fn sum(&self, assume: Assume) -> i32 {
+    pub(crate) fn sum(&self, assume: Assume) -> i32 {
         self.lines
             .iter()
             .filter(|x| {
@@ -111,7 +111,7 @@ impl Group {
             .sum()
     }
 
-    pub fn is_uncertain(&self) -> bool {
+    fn is_uncertain(&self) -> bool {
         self.lines
             .iter()
             .any(|x| x.certainty == Certainty::Uncertain)
@@ -172,7 +172,7 @@ impl Clamped {
         Self { value, uncapped }
     }
 
-    pub fn is_capped(&self) -> bool {
+    fn is_capped(&self) -> bool {
         self.value != self.uncapped
     }
 
@@ -197,7 +197,7 @@ fn to_f64(x: i32) -> f64 {
 
 impl StatDef {
     /// The value from a base and the sum of each group
-    pub fn evaluate(&self, base: i32, sums: impl IntoIterator<Item = i32>) -> StatValue {
+    pub(crate) fn evaluate(&self, base: i32, sums: impl IntoIterator<Item = i32>) -> StatValue {
         let mut value = i64::from(base);
         let sums = self
             .groups
@@ -264,7 +264,7 @@ impl Stat {
 
     /// The least and greatest value, when uncertain lines change the value
     /// as displayed
-    pub fn range(&self) -> Option<(i32, i32)> {
+    pub(crate) fn range(&self) -> Option<(i32, i32)> {
         let [total, lo, hi] = [Assume::Certain, Assume::Lowest, Assume::Highest]
             .map(|assume| self.evaluate(assume).total.value);
         let shown = |x| self.def.displayed(x);
@@ -330,7 +330,7 @@ impl Stat {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::modifiers::DEVELOPMENT_COST;
+    use crate::modifiers::development::DEVELOPMENT_COST;
 
     fn development_cost(lines: &[(i32, Certainty)]) -> Stat {
         let mut groups: Vec<_> = DEVELOPMENT_COST

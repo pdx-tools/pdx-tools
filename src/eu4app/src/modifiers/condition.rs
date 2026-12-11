@@ -13,7 +13,7 @@ use eu4save::{
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Truth {
+pub(crate) enum Truth {
     False,
     True,
     Unknown,
@@ -41,7 +41,7 @@ fn combine(op: ConditionOp, values: &[Truth]) -> Truth {
 
 /// What a condition is evaluated against.
 #[derive(Debug, Clone, Copy)]
-pub enum Scope<'w> {
+pub(crate) enum Scope<'w> {
     Country(CountryTag, &'w Country),
     Province(ProvinceId, &'w Province),
     /// An advisor of a country. Every atom in it is unknown.

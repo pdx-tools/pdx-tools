@@ -1,9 +1,9 @@
 use anyhow::Context;
 use clap::Args;
 use eu4app::{
-    Eu4Workspace, StatBetter, StatOp,
-    modifiers::{Assume, GroupDef, LineSource, MODIFIER_VALUE_SCALE, Stat, StatBase, StatDef},
+    Assume, Eu4Workspace, GroupDef, LineSource, Stat, StatBase, StatBetter, StatDef, StatOp,
 };
+use eu4game::modifiers::MODIFIER_VALUE_SCALE;
 use eu4game::shared::{Eu4Parser, playthrough_id};
 use eu4save::{CountryTag, Eu4Date, ProvinceId, models::Country};
 use rayon::prelude::*;

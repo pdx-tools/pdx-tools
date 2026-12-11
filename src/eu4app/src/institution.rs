@@ -1,9 +1,9 @@
 use crate::{
     models::{CountryInstitution, InstitutionCost},
-    modifiers::{Assume, DevelopmentCost, MODIFIER_VALUE_SCALE},
+    modifiers::{Assume, DevelopmentCost},
     workspace::Eu4Workspace,
 };
-use eu4game::ProvinceExt;
+use eu4game::{ProvinceExt, modifiers::MODIFIER_VALUE_SCALE};
 use eu4save::{ProvinceId, models::Province, query::SaveCountry};
 use std::collections::HashMap;
 

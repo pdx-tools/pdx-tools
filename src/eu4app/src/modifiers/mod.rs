@@ -14,22 +14,24 @@ mod development;
 mod stat;
 
 use crate::Eu4Workspace;
-pub use development::*;
-pub use eu4game::modifiers::{
-    MODIFIER_VALUE_SCALE, ModifierCatalog, ModifierKeyId, ModifierRole, ModifierRow, ModifierRowId,
+use collect::development_scaled;
+use condition::{Scope, Truth};
+pub(crate) use development::DevelopmentCost;
+use eu4game::modifiers::{
+    MODIFIER_VALUE_SCALE, ModifierCatalog, ModifierKeyId, ModifierRole, ModifierRowId,
     ModifierSourceKind,
 };
 use eu4save::{CountryTag, ProvinceId, models::Country};
-pub use stat::*;
+pub use stat::{Assume, GroupDef, LineSource, Stat, StatBase, StatDef};
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
 /// A save quantity as ten-thousandths
-pub(crate) fn fixed(value: f32) -> i32 {
+fn fixed(value: f32) -> i32 {
     (f64::from(value) * f64::from(MODIFIER_VALUE_SCALE)).round() as i32
 }
 
-pub(crate) fn terrain_name(terrain: schemas::eu4::Terrain) -> &'static str {
+fn terrain_name(terrain: schemas::eu4::Terrain) -> &'static str {
     use schemas::eu4::Terrain as T;
     match terrain {
         T::Grasslands => "grasslands",
@@ -53,7 +55,7 @@ pub(crate) fn terrain_name(terrain: schemas::eu4::Terrain) -> &'static str {
     }
 }
 
-pub(crate) fn climate_name(climate: schemas::eu4::Climate) -> &'static str {
+fn climate_name(climate: schemas::eu4::Climate) -> &'static str {
     use schemas::eu4::Climate as C;
     match climate {
         C::Tropical => "tropical",
@@ -99,7 +101,7 @@ impl Contributions {
     }
 
     /// The sum of the certain contributions to a key
-    pub fn total(&self, key: ModifierKeyId) -> i32 {
+    fn total(&self, key: ModifierKeyId) -> i32 {
         self.of(key)
             .iter()
             .filter(|x| x.certainty == Certainty::Certain)
@@ -121,7 +123,7 @@ pub struct CountryModifiers {
 }
 
 impl CountryModifiers {
-    pub fn total(&self, key: ModifierKeyId) -> i32 {
+    fn total(&self, key: ModifierKeyId) -> i32 {
         self.totals.get(key.index()).copied().unwrap_or_default()
     }
 
@@ -133,14 +135,14 @@ impl CountryModifiers {
 /// The modifiers of a province: its own sources, and those of its owner.
 #[derive(Debug)]
 pub struct ProvinceModifiers<'w> {
-    pub id: ProvinceId,
-    pub owner: CountryTag,
-    pub country: &'w CountryModifiers,
-    pub local: Contributions,
+    id: ProvinceId,
+    owner: CountryTag,
+    country: &'w CountryModifiers,
+    local: Contributions,
 }
 
 impl ProvinceModifiers<'_> {
-    pub fn total(&self, key: ModifierKeyId) -> i32 {
+    fn total(&self, key: ModifierKeyId) -> i32 {
         self.country.total(key) + self.local.total(key)
     }
 
@@ -156,58 +158,58 @@ impl ProvinceModifiers<'_> {
 /// The geographic divisions of a province, as indices into the names of
 /// the world
 #[derive(Debug, Default, Clone, Copy)]
-pub(crate) struct Geo {
-    pub area: Option<u16>,
-    pub region: Option<u16>,
-    pub superregion: Option<u16>,
-    pub continent: Option<u16>,
+struct Geo {
+    area: Option<u16>,
+    region: Option<u16>,
+    superregion: Option<u16>,
+    continent: Option<u16>,
 }
 
 /// A country's state in an area
 #[derive(Debug)]
-pub(crate) struct AreaState {
-    pub country: CountryTag,
-    pub prosperity: f32,
-    pub edict: Option<String>,
-    pub holy_order: Option<String>,
+struct AreaState {
+    country: CountryTag,
+    prosperity: f32,
+    edict: Option<String>,
+    holy_order: Option<String>,
 }
 
 #[derive(Debug)]
-pub(crate) struct Area {
-    pub name: String,
-    pub provinces: Vec<ProvinceId>,
-    pub states: Vec<AreaState>,
+struct Area {
+    name: String,
+    provinces: Vec<ProvinceId>,
+    states: Vec<AreaState>,
     /// Trade company investments by investor
-    pub investments: Vec<(CountryTag, Vec<String>)>,
+    investments: Vec<(CountryTag, Vec<String>)>,
 }
 
 #[derive(Debug)]
-pub(crate) struct Monument {
-    pub name: String,
-    pub province: ProvinceId,
-    pub tier: u8,
+struct Monument {
+    name: String,
+    province: ProvinceId,
+    tier: u8,
 }
 
 /// What the resolver looks up across the save, computed once per save.
 #[derive(Debug)]
-pub(crate) struct World {
+struct World {
     geo: Vec<Geo>,
     /// Names of regions, superregions, and continents
     names: Vec<String>,
-    pub areas: Vec<Area>,
+    areas: Vec<Area>,
     /// (culture, group), sorted by culture
     culture_groups: Vec<(String, String)>,
-    pub subject_types: HashMap<CountryTag, String>,
+    subject_types: HashMap<CountryTag, String>,
     /// The subjects of each overlord with their type
-    pub subjects: HashMap<CountryTag, Vec<(CountryTag, String)>>,
-    pub at_war: HashSet<CountryTag>,
+    subjects: HashMap<CountryTag, Vec<(CountryTag, String)>>,
+    at_war: HashSet<CountryTag>,
     /// Hired advisors by id: their type and skill
-    pub advisors: HashMap<u32, (String, u8)>,
+    advisors: HashMap<u32, (String, u8)>,
     /// The provinces with triggered modifiers in effect, by owner
-    pub triggered: HashMap<CountryTag, Vec<ProvinceId>>,
-    pub monuments: Vec<Monument>,
+    triggered: HashMap<CountryTag, Vec<ProvinceId>>,
+    monuments: Vec<Monument>,
     /// The number of countries of each religion
-    pub religion_countries: HashMap<String, u32>,
+    religion_countries: HashMap<String, u32>,
 }
 
 impl World {
@@ -399,31 +401,31 @@ impl World {
         }
     }
 
-    pub fn geo(&self, id: ProvinceId) -> Geo {
+    fn geo(&self, id: ProvinceId) -> Geo {
         self.geo
             .get(usize::from(id.as_u16()))
             .copied()
             .unwrap_or_default()
     }
 
-    pub fn area(&self, id: ProvinceId) -> Option<&Area> {
+    fn area(&self, id: ProvinceId) -> Option<&Area> {
         self.geo(id).area.map(|i| &self.areas[usize::from(i)])
     }
 
-    pub fn area_name(&self, id: ProvinceId) -> Option<&str> {
+    fn area_name(&self, id: ProvinceId) -> Option<&str> {
         self.area(id).map(|x| x.name.as_str())
     }
 
-    pub fn name(&self, index: Option<u16>) -> Option<&str> {
+    fn name(&self, index: Option<u16>) -> Option<&str> {
         self.names.get(usize::from(index?)).map(String::as_str)
     }
 
     /// The state of a country that a province is in, if the area is one
-    pub fn state(&self, id: ProvinceId, tag: CountryTag) -> Option<&AreaState> {
+    fn state(&self, id: ProvinceId, tag: CountryTag) -> Option<&AreaState> {
         self.area(id)?.states.iter().find(|x| x.country == tag)
     }
 
-    pub fn culture_group(&self, culture: &str) -> Option<&str> {
+    fn culture_group(&self, culture: &str) -> Option<&str> {
         let i = self
             .culture_groups
             .binary_search_by(|(c, _)| c.as_str().cmp(culture))
@@ -441,7 +443,7 @@ pub(crate) struct ModifierCache {
 }
 
 impl ModifierCache {
-    pub fn new(countries: usize) -> Self {
+    pub(crate) fn new(countries: usize) -> Self {
         Self {
             world: OnceLock::new(),
             countries: (0..countries).map(|_| OnceLock::new()).collect(),
@@ -452,9 +454,9 @@ impl ModifierCache {
 /// Resolves the modifiers of the countries and provinces of a save.
 #[derive(Debug, Clone, Copy)]
 pub struct ModifierResolver<'w, 'g> {
-    pub(crate) ws: &'w Eu4Workspace<'g>,
+    ws: &'w Eu4Workspace<'g>,
     catalog: ModifierCatalog<'g>,
-    pub(crate) world: &'w World,
+    world: &'w World,
 }
 
 impl<'g> Eu4Workspace<'g> {
@@ -476,7 +478,7 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
         self.catalog
     }
 
-    pub(crate) fn country(&self, tag: CountryTag) -> Option<(CountryTag, &'w Country)> {
+    fn country(&self, tag: CountryTag) -> Option<(CountryTag, &'w Country)> {
         let country = self.ws.query.save_country(&tag)?;
         Some((country.tag, country.country))
     }
@@ -550,6 +552,3 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
         first.to_uppercase() + rest
     }
 }
-
-pub(crate) use collect::development_scaled;
-pub(crate) use condition::{Scope, Truth};
