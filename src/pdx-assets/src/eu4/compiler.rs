@@ -433,6 +433,9 @@ fn generate_provinces<P: FileProvider + ?Sized>(
         island_size_limit,
     );
 
+    let sea_provs = ocean_provs.iter().map(ProvinceId::as_u16).collect();
+    let port_provs = map::calculate_port_provinces(&provinces, &sea_provs);
+
     let trees = fs
         .file_exists("map/trees.bmp")
         .then(|| fs.read_file("map/trees.bmp"))
@@ -465,6 +468,7 @@ fn generate_provinces<P: FileProvider + ?Sized>(
             id,
             terrain,
             province_is_on_an_island: island_provs.contains(&id.as_u16()),
+            has_port: port_provs.contains(&id.as_u16()),
             climate: climates
                 .get(&id)
                 .copied()
@@ -1351,6 +1355,7 @@ fn generate_output_files(out_game_dir: &Path, game_data: &GameData) -> anyhow::R
                 center_x,
                 center_y,
                 climate: province.climate,
+                has_port: Some(province.has_port),
             },
         );
         provinces.push(entry);

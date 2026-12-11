@@ -2367,6 +2367,7 @@ impl<'a> Province<'a> {
   pub const VT_CENTER_X: flatbuffers::VOffsetT = 10;
   pub const VT_CENTER_Y: flatbuffers::VOffsetT = 12;
   pub const VT_CLIMATE: flatbuffers::VOffsetT = 14;
+  pub const VT_HAS_PORT: flatbuffers::VOffsetT = 16;
 
   #[inline]
   pub unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
@@ -2381,6 +2382,7 @@ impl<'a> Province<'a> {
     builder.add_center_y(args.center_y);
     builder.add_center_x(args.center_x);
     builder.add_id(args.id);
+    if let Some(x) = args.has_port { builder.add_has_port(x); }
     builder.add_climate(args.climate);
     builder.add_province_is_on_an_island(args.province_is_on_an_island);
     builder.add_terrain(args.terrain);
@@ -2440,6 +2442,13 @@ impl<'a> Province<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<Climate>(Province::VT_CLIMATE, Some(Climate::Temperate)).unwrap()}
   }
+  #[inline]
+  pub fn has_port(&self) -> Option<bool> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<bool>(Province::VT_HAS_PORT, None)}
+  }
 }
 
 impl flatbuffers::Verifiable for Province<'_> {
@@ -2455,6 +2464,7 @@ impl flatbuffers::Verifiable for Province<'_> {
      .visit_field::<u16>("center_x", Self::VT_CENTER_X, false)?
      .visit_field::<u16>("center_y", Self::VT_CENTER_Y, false)?
      .visit_field::<Climate>("climate", Self::VT_CLIMATE, false)?
+     .visit_field::<bool>("has_port", Self::VT_HAS_PORT, false)?
      .finish();
     Ok(())
   }
@@ -2466,6 +2476,7 @@ pub struct ProvinceArgs {
     pub center_x: u16,
     pub center_y: u16,
     pub climate: Climate,
+    pub has_port: Option<bool>,
 }
 impl<'a> Default for ProvinceArgs {
   #[inline]
@@ -2477,6 +2488,7 @@ impl<'a> Default for ProvinceArgs {
       center_x: 0,
       center_y: 0,
       climate: Climate::Temperate,
+      has_port: None,
     }
   }
 }
@@ -2511,6 +2523,10 @@ impl<'a: 'b, 'b, A: flatbuffers::Allocator + 'a> ProvinceBuilder<'a, 'b, A> {
     self.fbb_.push_slot::<Climate>(Province::VT_CLIMATE, climate, Climate::Temperate);
   }
   #[inline]
+  pub fn add_has_port(&mut self, has_port: bool) {
+    self.fbb_.push_slot_always::<bool>(Province::VT_HAS_PORT, has_port);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut flatbuffers::FlatBufferBuilder<'a, A>) -> ProvinceBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     ProvinceBuilder {
@@ -2534,6 +2550,7 @@ impl core::fmt::Debug for Province<'_> {
       ds.field("center_x", &self.center_x());
       ds.field("center_y", &self.center_y());
       ds.field("climate", &self.climate());
+      ds.field("has_port", &self.has_port());
       ds.finish()
   }
 }

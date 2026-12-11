@@ -60,6 +60,8 @@ table Province {
   center_x: uint16;
   center_y: uint16;
   climate:Climate;
+  // Null in data compiled before this field
+  has_port:bool = null;
 }
 
 table EntryUI16List {

@@ -611,11 +611,35 @@ fn apply_tree_overrides_to_pixels(
     Ok(())
 }
 
+/// Return the provinces that border a sea, as those that border a lake have
+/// no port. The map wraps east to west.
+pub fn calculate_port_provinces(provinces: &ProvinceRaster, sea: &HashSet<u16>) -> HashSet<u16> {
+    let ids = provinces.ids();
+    let width = provinces.width();
+    let mut ports = HashSet::new();
+    for (index, &id) in ids.iter().enumerate() {
+        let column = index % width;
+        let right = ids[index - column + (column + 1) % width];
+        let below = ids.get(index + width).copied().unwrap_or(id);
+        for neighbor in [right, below] {
+            if neighbor == id {
+                continue;
+            }
+            let (id_is_sea, neighbor_is_sea) = (sea.contains(&id), sea.contains(&neighbor));
+            if id_is_sea != neighbor_is_sea {
+                ports.insert(if id_is_sea { neighbor } else { id });
+            }
+        }
+    }
+    ports
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct GameProvince {
     pub id: ProvinceId,
     pub terrain: schemas::eu4::Terrain,
     pub province_is_on_an_island: bool,
+    pub has_port: bool,
     pub climate: schemas::eu4::Climate,
 }
 
@@ -834,6 +858,25 @@ mod tests {
         let islands =
             calculate_island_provinces(&provinces, &HashSet::from([0]), &HashSet::from([3]), 3);
         assert_eq!(islands, HashSet::new());
+    }
+
+    #[test]
+    fn test_ports() {
+        // Provinces 1, 2, 5, and 7 border the sea, 9, the first across the
+        // edge of the map. Province 3 is only diagonal to it, and 4 borders
+        // the lake, 8.
+        let provinces = ProvinceRaster::from_ids(
+            vec![
+                2, 3, 3, 3, //
+                9, 5, 3, 1, //
+                7, 3, 8, 4, //
+            ],
+            4,
+            3,
+        )
+        .unwrap();
+        let ports = calculate_port_provinces(&provinces, &HashSet::from([9]));
+        assert_eq!(ports, HashSet::from([1, 2, 5, 7]));
     }
 
     #[test]

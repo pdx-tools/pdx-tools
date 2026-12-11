@@ -147,6 +147,7 @@ impl<'a> Game<'a> {
             center_x: x.center_x(),
             center_y: x.center_y(),
             climate: x.climate(),
+            has_port: x.has_port(),
         })
     }
 
@@ -165,6 +166,7 @@ impl<'a> Game<'a> {
             center_x: x.center_x(),
             center_y: x.center_y(),
             climate: x.climate(),
+            has_port: x.has_port(),
         })
     }
 

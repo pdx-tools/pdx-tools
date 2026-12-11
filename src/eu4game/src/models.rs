@@ -9,6 +9,8 @@ pub struct GameProvince {
     pub center_x: u16,
     pub center_y: u16,
     pub climate: schemas::eu4::Climate,
+    /// Whether it borders a sea, or None for game data compiled without it
+    pub has_port: Option<bool>,
 }
 
 impl GameProvince {
