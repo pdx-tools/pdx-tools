@@ -7,13 +7,9 @@ edition = "2024"
 doctest = false
 crate-type = ["cdylib", "rlib"]
 
-[features]
-default = ["webgpu"]
-webgpu = ["pdx-map/webgpu"]
-
 [dependencies]
 js-sys = { workspace = true }
-pdx-map = { workspace = true, features = ["interaction"] }
+pdx-map = { workspace = true, features = ["render", "interaction"] }
 serde = { workspace = true, features = ["derive"] }
 tsify = { workspace = true, default-features = false, features = ["js"] }
 wasm-bindgen = { workspace = true }

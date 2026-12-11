@@ -372,7 +372,11 @@ impl GpuContext {
         #[cfg(target_os = "windows")]
         let backends = wgpu::Backends::DX12;
         #[cfg(not(target_os = "windows"))]
-        let backends = wgpu::Backends::all();
+        let backends = if cfg!(all(target_family = "wasm", feature = "webgl")) {
+            wgpu::Backends::GL
+        } else {
+            wgpu::Backends::all()
+        };
         wgpu::Instance::new(wgpu::InstanceDescriptor {
             // WGPU_BACKEND picks another, such as gl to run the tests on
             // the OpenGL ES backend that WebGL2 shares its shaders with

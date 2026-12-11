@@ -9,10 +9,9 @@ interaction = []
 render = ["dep:wgpu", "dep:futures-channel"]
 tracing = ["dep:tracing"]
 date-layer = ["render"]
-# The browser backends. A map picks one, as each adds to the size of its wasm.
-# WebGL2 brings wgpu's shader translator and validation along.
+# In browsers, draw with WebGL2 instead of WebGPU. This makes the wasm much
+# larger, as WebGL2 needs wgpu's shader translator and validation.
 webgl = ["render", "wgpu/webgl"]
-webgpu = ["render", "wgpu/webgpu"]
 
 [dependencies]
 bytemuck = { workspace = true, features = ["derive"] }

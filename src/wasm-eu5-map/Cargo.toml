@@ -10,11 +10,9 @@ workspace = true
 doctest = false
 crate-type = ["cdylib", "rlib"]
 
-# The graphics API. A build has one, as each adds to the download.
 [features]
-default = ["webgpu"]
+# Draw with WebGL2 instead of WebGPU
 webgl = ["pdx-map/webgl"]
-webgpu = ["pdx-map/webgpu"]
 
 [dependencies]
 eu5app = { workspace = true, features = ["tsify"] }

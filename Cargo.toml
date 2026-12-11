@@ -121,17 +121,10 @@ wasm-bindgen = { version = "0.2.129", default-features = false }
 wasm-bindgen-futures = "0.4.79"
 wasm-bindgen-test = "0.3.79"
 wasm-pdx-core = { path = "src/wasm-pdx-core" }
-wasm-pdx-map = { path = "src/wasm-pdx-map", default-features = false }
+wasm-pdx-map = { path = "src/wasm-pdx-map" }
 web-sys = "0.3.106"
 webp = "0.3"
-wgpu = { version = "31.0", default-features = false, features = [
-  "dx12",
-  "gles",
-  "metal",
-  "std",
-  "vulkan",
-  "wgsl",
-] }
+wgpu = { version = "31.0" }
 winit = "0.30"
 zstd = { version = "0.14", default-features = false }
 
@@ -188,22 +181,6 @@ codegen-units = 1
 [profile.wasm-dev]
 inherits = "release"
 codegen-units = 16
-
-# For the maps that draw with WebGL2. The GPU libraries are most of their
-# download. For size, they make it 15% smaller, and they do not run often enough
-# for that to slow the map.
-[profile.release-webgl]
-inherits = "release"
-
-[profile.release-webgl.package]
-naga = { opt-level = "z" }
-wgpu = { opt-level = "z" }
-wgpu-core = { opt-level = "z" }
-wgpu-hal = { opt-level = "z" }
-wgpu-types = { opt-level = "z" }
-
-[profile.wasm-dev-webgl]
-inherits = "wasm-dev"
 
 [profile.bench]
 debug = true
