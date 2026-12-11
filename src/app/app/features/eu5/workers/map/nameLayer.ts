@@ -128,7 +128,6 @@ export class MapNameLayer {
   private placedAt = -Infinity;
   private colors: Uint32Array | null = null;
   private visible = true;
-  private readonly readable: boolean;
   /** The names, their colors or the frame changed since the last draw, or a name is in a change */
   private dirty = true;
   private lastView: Rect | null = null;
@@ -138,13 +137,9 @@ export class MapNameLayer {
     private frame: Frame,
     private readonly map: MapUnder,
   ) {
-    const ctx = new OffscreenCanvas(16, 16).getContext("2d", { willReadFrequently: true });
+    const ctx = new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true });
     if (!ctx) throw new Error("No 2D context for the map names");
     this.ctx = ctx;
-    // Firefox can give noise for the pixels of a canvas, to resist
-    // fingerprinting. It shows on a blank one. Noise of one step does not.
-    this.readable = !ctx.getImageData(0, 0, 16, 16).data.some((channel) => channel > 1);
-    if (!this.readable) console.warn("The browser hides canvas pixels, so the map has no names");
     void this.loadFont();
   }
 
@@ -279,7 +274,7 @@ export class MapNameLayer {
     const { width, height, scaleFactor } = this.frame;
     const scale = { x: width / view.width, y: height / view.height };
     const now = performance.now();
-    if (this.visible && this.readable) {
+    if (this.visible) {
       this.shapeNames();
       this.place(scale.x / scaleFactor, now);
     } else {

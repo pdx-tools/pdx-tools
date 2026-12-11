@@ -6,8 +6,6 @@ const CELL = 10;
 
 /** A canvas that gives the text drawn on it since it was cleared as its picture */
 class FakeCanvas {
-  /** What a pixel of the blank canvas reads as */
-  noise = 0;
   width = 1;
   height = 1;
   private text = "";
@@ -26,7 +24,6 @@ class FakeCanvas {
     width,
     height,
     text: this.text,
-    data: [this.noise],
   });
 }
 
@@ -179,17 +176,6 @@ it("fades a name in and out when the names change", () => {
   layer.draw(view(0));
   expect(drawn[0].alpha).toBeCloseTo(0.5);
   now = 2000;
-  layer.draw(view(0));
-  expect(drawn).toEqual([]);
-});
-
-it("draws nothing where the browser gives noise for the pixels of a canvas", () => {
-  class NoisyCanvas extends FakeCanvas {
-    override noise = 200;
-  }
-  vi.stubGlobal("OffscreenCanvas", NoisyCanvas);
-  vi.spyOn(console, "warn").mockImplementation(() => {});
-  const { layer, drawn } = open();
   layer.draw(view(0));
   expect(drawn).toEqual([]);
 });
