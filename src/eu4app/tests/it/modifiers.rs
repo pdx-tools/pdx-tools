@@ -367,6 +367,13 @@ fn subjects_and_overlords() {
         );
         assert_eq!(from_subjects(colony, "merchants"), []);
     }
+    // The conditions of its other modifiers are on Denmark again: its colonies
+    // are too small for this one
+    let denmark = resolver.country_modifiers("DAN".parse().unwrap()).unwrap();
+    let mut rows = denmark.contributions().iter();
+    assert!(rows.any(|x| {
+        resolver.catalog().row_by_id(x.row).name() == "italian_wars_triggered_modifier"
+    }));
     // A march, which may have too much of the development of its overlord
     assert_eq!(
         from_subjects("MOL", "land_forcelimit"),
@@ -440,15 +447,18 @@ fn assimilated_culture_groups() {
 }
 
 /// The Aztecs, who have not reformed their religion, the native Cherokee,
-/// the Ojibwe whom diseases struck 15 years ago instead of 38, and the
-/// Iroquois with a reformed government. The Huron and the Incan HJA have
-/// left their primitive technology group.
+/// the Ojibwe whom diseases struck 15 years ago instead of 38, but who lack
+/// feudalism, and the Iroquois, who have it, with a reformed government. The
+/// Huron and the Incan HJA have left their primitive technology group.
 #[test]
 fn primitive_nations() {
     let ws = edited("ita1.eu4", |game| {
         for (tag, country) in &mut game.countries {
-            if matches!(tag.as_str(), "HUR" | "HJA") {
-                country.technology_group = Some("high_american".to_string());
+            match tag.as_str() {
+                "HUR" | "HJA" => country.technology_group = Some("high_american".to_string()),
+                "OJI" => country.institutions = vec![0, 1, 1],
+                "IRO" => country.institutions = vec![1, 0, 0],
+                _ => {}
             }
         }
     });
