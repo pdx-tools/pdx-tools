@@ -54,7 +54,7 @@ vi.mock("./map-wasm", () => ({
     memory: { buffer: new ArrayBuffer(0) },
     module: {
       Eu5CanvasSurface: { init: vi.fn(async () => ({})) },
-      Eu5WasmMapRenderer: { load: () => mocks.app },
+      Eu5WasmMapRenderer: { load: () => mocks.app, label_atlas_size: () => 2048 },
       setup_eu5_map_wasm: vi.fn(),
       location_borders_at_zoom: vi.fn(),
     },
@@ -111,7 +111,7 @@ async function openMap() {
   const engine = await module.createMapEngine(
     {
       canvas: {} as OffscreenCanvas,
-      names: { canvas: {} as OffscreenCanvas, visible: true },
+      namesVisible: true,
       display: { width: 960, height: 640, scaleFactor: 2 },
       inputConfig: config,
     },
@@ -226,7 +226,7 @@ describe("EU5 map frame loop", () => {
     expect(mocks.app.render).toHaveBeenCalledTimes(4);
   });
 
-  it("draws new names and a new view in the frame that draws the map", async () => {
+  it("gives the names of a new view to the frame that draws it", async () => {
     const { endpoint } = await openMap();
     const names = {
       names: [{ text: "France", locationCount: 1 }],
@@ -242,8 +242,8 @@ describe("EU5 map frame loop", () => {
     expect(mocks.app.render).toHaveBeenCalledTimes(renders + 1);
     expect(mocks.names.draw).toHaveBeenCalledOnce();
     expect(mocks.names.draw).toHaveBeenCalledWith({ x: 50, y: 0, width: 800, height: 400 });
-    expect(mocks.app.render.mock.invocationCallOrder.at(-1)).toBeLessThan(
-      mocks.names.draw.mock.invocationCallOrder[0],
+    expect(mocks.names.draw.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.app.render.mock.invocationCallOrder.at(-1)!,
     );
   });
 

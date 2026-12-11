@@ -99,8 +99,7 @@ export class Eu5GameAdapter {
   async start(
     config: {
       canvas: OffscreenCanvas;
-      /** The canvas over the map for the names on it, and if they show at the start */
-      names: { canvas: OffscreenCanvas; visible: boolean };
+      namesVisible: boolean;
       display: {
         width: number;
         height: number;
@@ -163,11 +162,11 @@ export class Eu5GameAdapter {
         transfer(
           {
             canvas: config.canvas,
-            names: config.names,
+            namesVisible: config.namesVisible,
             display: config.display,
             inputConfig: config.inputConfig,
           },
-          [config.canvas, config.names.canvas],
+          [config.canvas],
         ),
         proxy({
           mapBundle: mapBundleApi,

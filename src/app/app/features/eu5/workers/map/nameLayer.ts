@@ -46,12 +46,39 @@ const NOT_ON_MAP = 0xffffffff;
 /** A realm's land and its shape */
 type Shaped = { land: Uint16Array; shape: RealmShape | null; spots: WorldPoint[] };
 
+const GRAY: [number, number, number] = [128, 128, 128];
+
 /** How long a name takes to come, go or change size, in milliseconds */
 const CHANGE = 180;
 /** The names are placed again when the map zooms by this factor */
 const BAND = 1 / SIZE_STEP;
 /** How far past its band a zoom goes before the next one, so that one notch back and forth does not swap names */
 const BAND_SLACK = 1.05;
+
+/** The width of the halo around the letters, in CSS pixels */
+const HALO = 4;
+/** The height of a name's picture over the size of its letters, with room for accents */
+const LINE = 1.6;
+
+/** A part of the atlas with the picture of a name, and the size of its letters there */
+type Picture = { x: number; y: number; width: number; height: number; size: number };
+
+/** A name in the view: its middle and the size of its letters, in device pixels */
+type Seen = { name: PlacedName; x: number; y: number; size: number; alpha: number };
+
+/** The map under the names */
+type MapUnder = {
+  /** Each location's middle as `[x, y]` pairs by color id */
+  points: Uint32Array;
+  worldWidth: number;
+  locationAt: (x: number, y: number) => number;
+  /** The width and height of the map's atlas of labels */
+  atlasSize: number;
+  /** Put a picture in the atlas */
+  loadLabel: (x: number, y: number, picture: ImageData) => void;
+  /** Show these labels, as `show_labels` of the map takes them */
+  showLabels: (labels: Float32Array) => void;
+};
 
 /** A name on the map, and the size that it had if it was here before */
 type Shown = { name: PlacedName; before: number | null };
@@ -72,57 +99,43 @@ function landKey(locations: Uint16Array): string {
 }
 
 /**
- * The names on the map, drawn on their own canvas over it. The map worker
- * draws them in the same frame as the map, and they are placed in the world,
- * so a pan moves them only with their land.
+ * The names on the map. Each becomes a picture that the map draws in its own
+ * frame, and they are placed in the world, so a pan moves them only with
+ * their land.
  */
 export class MapNameLayer {
+  /** Where the letters are measured, and drawn on their way to the atlas */
   private readonly ctx: OffscreenCanvasRenderingContext2D;
+  private readonly pictures = new Map<PlacedName, Picture>();
+  /** Where the next picture goes in the atlas, and the height of its row */
+  private pen = { x: 0, y: 0, row: 0 };
   private names: RealmName[] = [];
   /** The shapes of the last names, by a key of their land */
   private shapes = new Map<string, Shaped>();
   /** Names that have come but have no shapes yet */
   private pending: MapNames | null = null;
-  /** The scale that the names are placed at, or null to place them again */
-  private band: number | null = null;
+  /** The scale that the names are placed at */
+  private band = 1;
+  /** The names are to be placed again, also when the scale is the same */
+  private due = true;
   private shown = new Map<string, Shown>();
   private leaving: PlacedName[] = [];
   /** When the names were placed last */
   private placedAt = -Infinity;
   private colors: Uint32Array | null = null;
-  private inks = new WeakMap<PlacedName, ReturnType<typeof inkOn>>();
   private visible = true;
-  /** The names, colors or canvas changed since the last draw, or a name is in a change */
+  /** The names, their colors or the frame changed since the last draw, or a name is in a change */
   private dirty = true;
   private lastView: Rect | null = null;
-  /** The canvas has nothing on it */
-  private blank = true;
   private readonly widths = new Map<string, number>();
-  private frame: Frame;
 
-  /**
-   * @param map Each location's middle as `[x, y]` pairs by color id, the
-   * width of the world, and the location at a point. They are of one map, so
-   * a shape stays true.
-   */
   constructor(
-    private readonly canvas: OffscreenCanvas,
-    frame: Frame,
-    private readonly map: {
-      points: Uint32Array;
-      worldWidth: number;
-      locationAt: (x: number, y: number) => number;
-    },
+    private frame: Frame,
+    private readonly map: MapUnder,
   ) {
-    const ctx = canvas.getContext("2d");
+    const ctx = new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true });
     if (!ctx) throw new Error("No 2D context for the map names");
     this.ctx = ctx;
-    this.frame = frame;
-    this.resize(frame);
-    // A canvas that lost its picture draws the names again.
-    canvas.addEventListener("contextrestored", () => {
-      this.dirty = true;
-    });
     void this.loadFont();
   }
 
@@ -135,7 +148,7 @@ export class MapNameLayer {
   /** Take the color of each location, by color id. The ink of a name comes from its land. */
   setColors(colors: Uint32Array): void {
     this.colors = colors;
-    this.inks = new WeakMap();
+    this.clearAtlas();
     this.dirty = true;
   }
 
@@ -145,7 +158,7 @@ export class MapNameLayer {
     const { names, locations } = this.pending;
     const { points, worldWidth } = this.map;
     this.pending = null;
-    this.band = null;
+    this.due = true;
     const shapes = new Map<string, Shaped>();
     const keys = new Map<string, number>();
     let start = 0;
@@ -185,30 +198,25 @@ export class MapNameLayer {
     this.dirty = true;
   }
 
-  /** Match the size of the map canvas, in device pixels */
+  /** Match the size of the map, in device pixels */
   resize(frame: Frame): void {
-    const same =
-      frame.width === this.frame.width &&
-      frame.height === this.frame.height &&
-      frame.scaleFactor === this.frame.scaleFactor;
-    if (same && this.canvas.width === frame.width && this.canvas.height === frame.height) return;
+    if (frame.scaleFactor !== this.frame.scaleFactor) this.clearAtlas();
     this.frame = frame;
-    this.canvas.width = frame.width;
-    this.canvas.height = frame.height;
-    this.blank = true;
     this.dirty = true;
   }
 
   /** Place the names for this scale, if a zoom, the names or the face has made that due. */
   private place(scale: number, now: number): void {
     const { band } = this;
-    if (band !== null && scale >= band / BAND_SLACK && scale < band * BAND * BAND_SLACK) return;
+    const inBand = scale >= band / BAND_SLACK && scale < band * BAND * BAND_SLACK;
+    if (inBand && !this.due) return;
     // One change ends before the next, so a fast zoom skips the bands that it passes.
     if (now - this.placedAt < CHANGE) {
       this.dirty = true;
       return;
     }
     this.placedAt = now;
+    this.due = false;
     // The low end of the band, so that a name in it has at least the room that it was given.
     const low = BAND ** Math.floor(Math.log(scale) / Math.log(BAND));
     this.band = low;
@@ -226,7 +234,7 @@ export class MapNameLayer {
     this.leaving = [...before.values()].map(({ name }) => name);
   }
 
-  /** Draw the names for this view, when it or the names changed. */
+  /** Give the map the names of this view for its next frame, when it or the names changed. */
   draw(view: Rect): void {
     const last = this.lastView;
     if (
@@ -242,64 +250,100 @@ export class MapNameLayer {
     this.dirty = false;
     this.lastView = view;
 
-    const { ctx, frame } = this;
-    const width = frame.width / frame.scaleFactor;
-    const height = frame.height / frame.scaleFactor;
+    const { width, height, scaleFactor } = this.frame;
     const scale = { x: width / view.width, y: height / view.height };
     const now = performance.now();
     if (this.visible) {
       this.shapeNames();
-      this.place(scale.x, now);
+      this.place(scale.x / scaleFactor, now);
     } else {
       this.shown.clear();
       this.leaving = [];
-      this.band = null;
+      this.due = true;
       this.placedAt = -Infinity;
     }
 
     const done = Math.min(1, (now - this.placedAt) / CHANGE);
     if (done < 1) this.dirty = true;
     else this.leaving = [];
-    const empty = this.shown.size === 0 && this.leaving.length === 0;
-    if (empty && this.blank) return;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, frame.width, frame.height);
-    this.blank = empty;
 
-    ctx.setTransform(frame.scaleFactor, 0, 0, frame.scaleFactor, 0, 0);
-    ctx.lineJoin = "round";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
     const { worldWidth } = this.map;
-    const drawAt = (name: PlacedName, alpha: number, worldSize = name.size) => {
+    const seen: Seen[] = [];
+    const see = (name: PlacedName, alpha: number, worldSize = name.size) => {
       // Letters grow with their land up to the largest size, and then hold it.
-      const size = Math.min(worldSize * scale.x, name.capitals ? MAX_SIZE : CAPITALS_FROM - 1);
+      const size = Math.min(worldSize * scale.x, largest(name) * scaleFactor);
       const reach = (this.measure(name.realm.text, name.capitals) * size) / 2 + size;
       const span = worldWidth * scale.x;
       // The copy of the world that the view shows
       const x = modulo((name.x - view.x) * scale.x + reach, span) - reach;
       const y = (name.y - view.y) * scale.y;
       if (x - reach > width || y + reach < 0 || y - reach > height) return;
-      ctx.globalAlpha = alpha;
-      drawName(ctx, name, { x, y, size }, this.inkOf(name));
+      seen.push({ name, x, y, size, alpha });
     };
-    for (const name of this.leaving) drawAt(name, 1 - done);
+    for (const name of this.leaving) see(name, 1 - done);
     for (const { name, before } of this.shown.values()) {
-      if (before === null) drawAt(name, done);
-      else drawAt(name, 1, before + (name.size - before) * done);
+      if (before === null) see(name, done);
+      else see(name, 1, before + (name.size - before) * done);
     }
-    ctx.globalAlpha = 1;
+    this.map.showLabels(this.labels(seen));
   }
 
-  private inkOf(name: PlacedName): ReturnType<typeof inkOn> {
-    let ink = this.inks.get(name);
-    if (ink === undefined) {
-      // The size in the band, so that a zoom inside it does not change the ink.
-      const size = name.size * (this.band ?? 1);
-      ink = inkOn(this.colors ? meanColor(this.colors, name.realm.land) : [128, 128, 128], size);
-      this.inks.set(name, ink);
+  /** The labels of these names, as the map takes them */
+  private labels(seen: Seen[]): Float32Array {
+    const inAtlas = () => seen.every(({ name }) => this.picture(name) !== null);
+    if (!inAtlas()) {
+      // The atlas is full of names that are out of view. A name that does not fit after this does not show.
+      this.clearAtlas();
+      inAtlas();
     }
-    return ink;
+    return Float32Array.from(
+      seen.flatMap(({ name, x, y, size, alpha }) => {
+        const picture = this.pictures.get(name);
+        if (picture === undefined) return [];
+        const { x: left, y: top, width, height } = picture;
+        const by = size / picture.size;
+        return [x, y, width * by, height * by, name.angle, alpha, left, top, width, height];
+      }),
+    );
+  }
+
+  /** The picture of a name in the atlas, drawn now if it is new, or null when the atlas is full */
+  private picture(name: PlacedName): Picture | null {
+    const known = this.pictures.get(name);
+    if (known !== undefined) return known;
+
+    const { atlasSize } = this.map;
+    // The map draws a picture between its pixels, which at one for one blurs the letters.
+    const detail = Math.max(2, this.frame.scaleFactor);
+    // The size at the high end of the band, so that a zoom inside it does not stretch the letters.
+    const top = name.size * this.band * BAND * BAND_SLACK;
+    const size = Math.min(top, largest(name)) * detail;
+    const halo = HALO * detail;
+    // A picture has a clear edge, so that it does not blend with the next one in the atlas.
+    const width = Math.ceil(this.measure(name.realm.text, name.capitals) * size + halo) + 2;
+    const height = Math.ceil(size * LINE + halo) + 2;
+    const { pen } = this;
+    if (pen.x + width > atlasSize) {
+      pen.x = 0;
+      pen.y += pen.row;
+      pen.row = 0;
+    }
+    if (width > atlasSize || pen.y + height > atlasSize) return null;
+
+    const land = this.colors ? meanColor(this.colors, name.realm.land) : GRAY;
+    // The size at the low end, so that the ink is the same wherever in the band the name shows.
+    const ink = inkOn(land, name.size * this.band);
+    this.map.loadLabel(pen.x, pen.y, drawName(this.ctx, name, { width, height, size, halo }, ink));
+    const picture = { x: pen.x, y: pen.y, width, height, size };
+    this.pictures.set(name, picture);
+    pen.x += width;
+    pen.row = Math.max(pen.row, height);
+    return picture;
+  }
+
+  private clearAtlas(): void {
+    this.pictures.clear();
+    this.pen = { x: 0, y: 0, row: 0 };
   }
 
   private readonly measure: MeasureText = (text, capitals) => {
@@ -335,7 +379,7 @@ export class MapNameLayer {
           return;
         }
         this.widths.clear();
-        this.band = null;
+        this.due = true;
         this.dirty = true;
       }),
     );
@@ -348,26 +392,34 @@ const modulo = (value: number, by: number) => ((value % by) + by) % by;
 const samePlace = (a: PlacedName, b: PlacedName) =>
   a.x === b.x && a.y === b.y && a.angle === b.angle && a.capitals === b.capitals;
 
+/** The largest letters of a name, in CSS pixels */
+const largest = ({ capitals }: PlacedName) => (capitals ? MAX_SIZE : CAPITALS_FROM - 1);
+
+/** Draw a name in the middle of a picture */
 function drawName(
   ctx: OffscreenCanvasRenderingContext2D,
   name: PlacedName,
-  at: { x: number; y: number; size: number },
+  { width, height, size, halo }: { width: number; height: number; size: number; halo: number },
   ink: { letters: string; halo: string },
-): void {
-  const { size } = at;
-  const text = name.capitals ? name.realm.text.toUpperCase() : name.realm.text;
-  ctx.save();
-  ctx.translate(at.x, at.y);
-  ctx.rotate(name.angle);
-  ctx.font = font(size);
+): ImageData {
+  const { canvas } = ctx;
+  // A new size clears the canvas and its settings, so it only grows.
+  if (canvas.width < width) canvas.width = width;
+  if (canvas.height < height) canvas.height = height;
+  ctx.clearRect(0, 0, width, height);
   const spacing = name.capitals ? size * CAPITAL_SPACING : 0;
+  const text = name.capitals ? name.realm.text.toUpperCase() : name.realm.text;
+  ctx.font = font(size);
   ctx.letterSpacing = `${spacing}px`;
-  // The space after the last letter would move the text off its middle.
-  ctx.translate(spacing / 2, 0);
+  ctx.lineJoin = "round";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
   ctx.strokeStyle = ink.halo;
-  ctx.lineWidth = 4;
-  ctx.strokeText(text, 0, 0);
+  ctx.lineWidth = halo;
+  // The space after the last letter would move the text off its middle.
+  const x = width / 2 + spacing / 2;
+  ctx.strokeText(text, x, height / 2);
   ctx.fillStyle = ink.letters;
-  ctx.fillText(text, 0, 0);
-  ctx.restore();
+  ctx.fillText(text, x, height / 2);
+  return ctx.getImageData(0, 0, width, height);
 }
