@@ -1364,8 +1364,15 @@ pub struct InstitutionCost {
     pub current_dev: i32,
     pub final_dev: i32,
     pub current_institution_progress: f32,
+    /// The cost to develop the province by one, the total of its breakdown
+    pub total: i32,
+    /// The least and greatest cost, when uncertain modifiers change it
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub range: Option<(i32, i32)>,
+    /// The sum of the modifiers besides development, the expansions of
+    /// infrastructure, and the adjustment of the province
     pub dev_cost_modifier: f64,
-    pub dev_cost_modifier_heuristic: f64,
 }
 
 #[derive(Debug, Serialize)]
@@ -1373,5 +1380,122 @@ pub struct InstitutionCost {
 pub struct CountryInstitution {
     pub institutions_available: i32,
     pub institutions_embraced: i32,
+    /// Whether the game data has modifiers: without, there are no costs
+    pub modifiers_available: bool,
+    /// The cost to expand infrastructure, unless the user has another
+    pub expand_infrastructure_cost: i32,
     pub dev_push: Vec<InstitutionCost>,
+}
+
+/// A stat with the lines that make it up, like the tooltip of the game
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+pub struct StatBreakdown {
+    pub stat: String,
+    pub subject: String,
+    pub better: StatBetter,
+    pub digits: u8,
+    /// The value without the uncertain lines
+    pub total: f64,
+    /// The least and greatest value, when uncertain lines change the value
+    /// as displayed
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub range: Option<(f64, f64)>,
+    /// The cap of the total, when it binds
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub cap: Option<StatCap>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub base: Option<StatBaseValue>,
+    pub groups: Vec<StatGroup>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "lowercase")]
+pub enum StatBetter {
+    Lower,
+    Higher,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+pub struct StatBaseValue {
+    pub label: String,
+    pub value: f64,
+}
+
+/// What a group does to the running value with its sum
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "lowercase")]
+pub enum StatOp {
+    /// Multiply by `1 + sum`
+    Mul,
+    /// Add whole things, like envoys
+    Count,
+}
+
+/// Lines that add up to one term of a stat
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+pub struct StatGroup {
+    pub label: String,
+    pub op: StatOp,
+    /// The sum of the certain lines, capped
+    pub sum: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub factor: Option<f64>,
+    /// The cap of the sum, when it binds
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub cap: Option<StatCap>,
+    /// The sums that uncertain lines allow
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub bounds: Option<StatBounds>,
+    /// The certain lines from the greatest, then the uncertain ones
+    pub lines: Vec<StatLine>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+pub struct StatCap {
+    pub limit: f64,
+    pub uncapped: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+pub struct StatBounds {
+    /// With every uncertain line that decreases the sum
+    pub lo: StatBound,
+    /// With every uncertain line that increases the sum
+    pub hi: StatBound,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+pub struct StatBound {
+    pub sum: f64,
+    pub uncapped: f64,
+    pub capped: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+pub struct StatLine {
+    pub name: String,
+    pub value: f64,
+    /// Whether the line depends on what the save does not tell
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub uncertain: bool,
+    /// Whether the user added the line
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub user: bool,
 }

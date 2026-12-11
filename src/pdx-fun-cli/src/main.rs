@@ -6,6 +6,7 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 mod ai_development;
 mod index_image;
+mod modifier_oracles;
 mod province_borders;
 mod province_names;
 mod smallest_province;
@@ -33,6 +34,8 @@ enum Commands {
     AiDevelopment(ai_development::AiDevelopmentArgs),
     /// Converts images into split R16 hemisphere textures
     IndexImage(index_image::IndexImageArgs),
+    /// Checks resolved EU4 modifiers against what saves record
+    ModifierOracles(modifier_oracles::ModifierOraclesArgs),
     /// Shows which provinces borders which
     ProvinceBorders(province_borders::ProvinceBordersArgs),
     /// Produces a tsv of most common habitable province letter
@@ -64,6 +67,7 @@ fn main() -> ExitCode {
     let exit_code = match &cli.command {
         Commands::AiDevelopment(x) => x.run(),
         Commands::IndexImage(x) => x.run(),
+        Commands::ModifierOracles(x) => x.run(),
         Commands::ProvinceBorders(x) => x.run(),
         Commands::ProvinceNames(x) => x.run(),
         Commands::SmallestProvince(x) => x.run(),

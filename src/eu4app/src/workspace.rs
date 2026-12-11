@@ -28,6 +28,7 @@ pub struct Eu4Workspace<'g> {
     pub(crate) player_histories: Vec<eu4save::query::PlayerHistory>,
     pub(crate) tag_resolver: TagResolver,
     pub(crate) religion_lookup: ReligionLookup,
+    pub(crate) modifier_cache: crate::modifiers::ModifierCache,
 }
 
 #[cfg(feature = "embedded")]
@@ -54,6 +55,8 @@ impl<'g> Eu4Workspace<'g> {
         let player_histories = query.player_histories(&nation_events);
         let tag_resolver = query.tag_resolver(&nation_events);
         let religion_lookup = query.religion_lookup();
+        let modifier_cache =
+            crate::modifiers::ModifierCache::new(query.save().game.countries.len());
         Self {
             query,
             game,
@@ -64,6 +67,7 @@ impl<'g> Eu4Workspace<'g> {
             player_histories,
             tag_resolver,
             religion_lookup,
+            modifier_cache,
         }
     }
 
