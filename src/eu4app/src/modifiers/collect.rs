@@ -43,19 +43,6 @@ pub(crate) fn development_scaled(development: i32) -> i32 {
         * ONE
 }
 
-/// Custom ideas by their position in common/custom_ideas, which the save
-/// tells them by: those that add to a resolved stat and whose position is
-/// the same from 1.29 to 1.37
-const CUSTOM_IDEAS: [(u16, &str); 7] = [
-    (4, "custom_idea_missionaries"),
-    (9, "custom_idea_development_cost"),
-    (43, "custom_idea_merchants"),
-    (44, "custom_idea_colonists"),
-    (45, "custom_idea_diplomats"),
-    (227, "custom_all_power_cost"),
-    (306, "custom_development_cost_modifier"),
-];
-
 /// Collects the contributions of the rows that a scope has.
 struct Sink<'a, 'w, 'g> {
     resolver: &'a ModifierResolver<'w, 'g>,
@@ -405,9 +392,11 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
                 7 | 8 => 0,
                 _ => 21,
             };
-            let name = CUSTOM_IDEAS.iter().find(|(index, _)| *index == idea.index);
-            if let Some((_, name)) = name
-                && unlocked >= needed
+            if unlocked >= needed
+                && let Some(name) = self
+                    .catalog()
+                    .numbered(Kind::CustomIdea)
+                    .nth(usize::from(idea.index))
             {
                 for row in self.catalog().source(Kind::CustomIdea, name) {
                     sink.add(row, i32::from(idea.level) * ONE);

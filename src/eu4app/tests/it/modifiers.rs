@@ -238,8 +238,8 @@ fn countries_of_players() {
             if let Some((_, ideas)) = unlocked.iter().find(|(x, _)| tag.as_str() == *x) {
                 country.active_idea_groups = vec![("any_ideas".to_string(), *ideas)];
                 // Merchants as the seven ideas, colonists as the traditions,
-                // and diplomats as the ambition
-                let ideas = [[43; 7].as_slice(), &[44; 2], &[45]].concat();
+                // and development cost as the ambition
+                let ideas = [[43; 7].as_slice(), &[44; 2], &[306]].concat();
                 let idea = |index| CustomNationalIdea { level: 1, index };
                 country.custom_national_ideas = ideas.into_iter().map(idea).collect();
             }
@@ -252,10 +252,11 @@ fn countries_of_players() {
     let resolver = ws.modifiers().unwrap();
     let catalog = resolver.catalog();
 
-    let envoys = ["merchants", "colonists", "diplomats"].map(|x| catalog.key(x).unwrap());
+    let keys = ["merchants", "colonists", "development_cost_modifier"];
+    let keys = keys.map(|x| catalog.key(x).unwrap());
     let custom = unlocked.map(|(tag, _)| {
         let modifiers = resolver.country_modifiers(tag.parse().unwrap()).unwrap();
-        envoys.map(|key| {
+        keys.map(|key| {
             let rows = modifiers.contributions().of(key).iter();
             rows.filter(|x| {
                 let row = catalog.row_by_id(x.row);
