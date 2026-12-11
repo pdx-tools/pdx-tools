@@ -1,10 +1,16 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useStore } from "zustand";
 import { AnalysisQuery } from "./query";
-import type { AnalysisHistory } from "./analysisState";
+import type { StoreApi } from "zustand";
 import type { SnapshotDescriptor } from "./descriptor";
 import type { AnalysisStore, Answers, Batch, SnapshotSelection, TypesOf } from "./session";
 import type { AnalysisWorkerClient } from "./workerClient";
+
+/** The snapshots of a history, whatever the game adds to their descriptors. */
+type SnapshotHistory = Pick<
+  StoreApi<{ snapshots: readonly SnapshotDescriptor[] }>,
+  "getState" | "getInitialState" | "subscribe"
+>;
 
 /**
  * Run named game queries on the snapshots of a campaign, or on the selected
@@ -13,7 +19,7 @@ import type { AnalysisWorkerClient } from "./workerClient";
  */
 export function useAnalysisQuery<S extends AnalysisStore, B extends Batch<TypesOf<S>>>(
   client: AnalysisWorkerClient<S>,
-  history: AnalysisHistory<SnapshotDescriptor>,
+  history: SnapshotHistory,
   campaignId: string | null,
   queries: B,
   selection?: SnapshotSelection,
