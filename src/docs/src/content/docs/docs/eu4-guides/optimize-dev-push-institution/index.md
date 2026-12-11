@@ -51,4 +51,4 @@ If all provinces are off by the same amount, enter it once as the country-wide d
 
 ## Check the expand infrastructure cost
 
-PDX Tools calculates this from the save too. Select it above the table to see the modifiers. If the game disagrees, enter the cost it shows.
+PDX Tools calculates this from the save too. Select it above the table to see the modifiers. If the game disagrees, select "Use your own cost" and enter the game's.
