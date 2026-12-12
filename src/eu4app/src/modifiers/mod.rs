@@ -34,8 +34,8 @@ fn fixed(value: f32) -> i32 {
     (f64::from(value) * f64::from(MODIFIER_VALUE_SCALE)).round() as i32
 }
 
-fn climate_name(climate: schemas::eu4::Climate) -> &'static str {
-    use schemas::eu4::Climate as C;
+fn climate_name(climate: eu4game::Climate) -> &'static str {
+    use eu4game::Climate as C;
     match climate {
         C::Tropical => "tropical",
         C::Arid => "arid",

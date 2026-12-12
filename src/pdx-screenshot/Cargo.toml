@@ -16,7 +16,6 @@ eu4 = [
     "dep:pdx-map",
     "dep:pdx-zstd",
     "dep:pdx-tokens",
-    "dep:schemas",
     "dep:webp",
     "pdx-map?/render",
     "pdx-map?/date-layer",
@@ -45,7 +44,6 @@ image = { workspace = true, optional = true, default-features = false }
 pdx-map = { workspace = true, optional = true }
 pdx-tokens = { workspace = true, optional = true, features = ["inline"] }
 pdx-zstd = { workspace = true, optional = true }
-schemas = { workspace = true, optional = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
 webp = { workspace = true, optional = true }

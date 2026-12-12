@@ -22,7 +22,6 @@ pdx-assets = { workspace = true }
 pdx-map = { workspace = true }
 rawbmp = { workspace = true }
 rayon = { workspace = true }
-schemas = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true, features = ["env-filter", "fmt"] }
 walkdir = { workspace = true }

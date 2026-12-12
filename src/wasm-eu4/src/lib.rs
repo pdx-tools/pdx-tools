@@ -457,11 +457,7 @@ pub fn parse_save(
         .strip_prefix("1.")
         .and_then(|x| x.parse().ok())
         .ok_or_else(no_data)?;
-    let game = Game::cached(minor, || -> Result<_, JsError> {
-        let game_data = Box::leak(pdx_zstd::decode_all(&game_data)?.into_boxed_slice());
-        Ok(schemas::eu4::Game::decode(game_data)?)
-    })
-    .ok_or_else(no_data)??;
+    let game = Game::from_compressed(minor, &game_data).ok_or_else(no_data)??;
     Ok(SaveFile {
         ws: Eu4Workspace::new(out.save, out.encoding, game, province_id_to_color_index),
     })

@@ -1,4 +1,4 @@
-use crate::{GameProvince, modifiers::ModifierCatalog};
+use crate::{GameDataError, GameProvince, modifiers::ModifierCatalog};
 pub use eu4game_data::LATEST_MINOR;
 use eu4save::{CountryTag, ProvinceId};
 use std::{collections::HashMap, sync::OnceLock};
@@ -73,28 +73,35 @@ impl Game<'static> {
         } else {
             LATEST_MINOR
         };
-        let data = Self::cached(minor, || {
-            schemas::eu4::Game::decode(eu4game_data::game_data(minor))
-        });
-        data.expect("a minor version with game data")
+        Self::cached(minor, || Ok(eu4game_data::game_data(minor)))
+            .expect("a minor version with game data")
             .expect("embedded game data to be valid")
+    }
+
+    /// The game data of a minor version from its zstd compressed data.bin,
+    /// or None for a minor version without game data. Like the embedded game
+    /// data, it is decoded once and kept, so later calls skip `data`.
+    pub fn from_compressed(minor: u16, data: &[u8]) -> Option<Result<Self, GameDataError>> {
+        Self::cached(minor, || {
+            Ok(Box::leak(pdx_zstd::decode_all(data)?.into_boxed_slice()))
+        })
     }
 
     /// The game data of a minor version, decoded on first use and kept for
     /// the life of the process, or None for a minor version without game
     /// data. There is one slot for each minor version with game data, so the
     /// cache stays as small as the versions are few.
-    pub fn cached<E>(
+    fn cached(
         minor: u16,
-        decode: impl FnOnce() -> Result<schemas::eu4::Game<'static>, E>,
-    ) -> Option<Result<Self, E>> {
+        data: impl FnOnce() -> Result<&'static [u8], GameDataError>,
+    ) -> Option<Result<Self, GameDataError>> {
         static SLOTS: [OnceLock<schemas::eu4::Game<'static>>; eu4game_data::MINORS.len()] =
             [const { OnceLock::new() }; eu4game_data::MINORS.len()];
         let index = eu4game_data::MINORS.iter().position(|&x| x == minor)?;
         let slot = &SLOTS[index];
         let data = match slot.get() {
             Some(data) => data,
-            None => match decode() {
+            None => match data().and_then(|x| Ok(schemas::eu4::Game::decode(x)?)) {
                 Ok(data) => slot.get_or_init(|| data),
                 Err(e) => return Some(Err(e)),
             },

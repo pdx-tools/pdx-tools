@@ -1,4 +1,5 @@
 use clap::Args;
+use eu4game::ProvinceKind;
 use pdx_assets::eu4::data::map;
 use rawbmp::{Bmp, Pixels, Rgb};
 use std::{
@@ -16,18 +17,14 @@ pub struct ProvinceBordersArgs {
 
 impl ProvinceBordersArgs {
     pub fn run(&self) -> anyhow::Result<ExitCode> {
-        let data = std::fs::read("./assets/game/eu4/1.30/data-raw.bin")?;
-        let game = schemas::eu4::Game::decode(&data)?;
+        let game = eu4game::game::Game::embedded(30);
         let mut province_terrains: HashSet<u16> = HashSet::new();
         let mut ocean_provs: HashSet<u16> = HashSet::new();
-        for record in &game.provinces {
-            province_terrains.insert(record.id);
-            let is_ocean = matches!(
-                record.kind,
-                schemas::eu4::ProvinceKind::Ocean | schemas::eu4::ProvinceKind::Lake
-            );
-            if is_ocean {
-                ocean_provs.insert(record.id);
+        for province in game.provinces() {
+            let id = province.id.as_u16();
+            province_terrains.insert(id);
+            if matches!(province.kind, ProvinceKind::Ocean | ProvinceKind::Lake) {
+                ocean_provs.insert(id);
             }
         }
 

@@ -1,5 +1,5 @@
 use eu4save::{CountryTag, ProvinceId};
-pub use schemas::eu4::ProvinceKind;
+pub use schemas::eu4::{Climate, ProvinceKind};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct GameProvince<'a> {
@@ -11,7 +11,7 @@ pub struct GameProvince<'a> {
     pub province_is_on_an_island: bool,
     pub center_x: u16,
     pub center_y: u16,
-    pub climate: schemas::eu4::Climate,
+    pub climate: Climate,
     /// Whether it borders a sea
     pub has_port: bool,
 }

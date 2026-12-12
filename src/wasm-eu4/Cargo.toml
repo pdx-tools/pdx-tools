@@ -20,7 +20,6 @@ eu4save = { default-features = false, features = ["tsify"] , workspace = true }
 js-sys = { workspace = true }
 pdx-tokens = { workspace = true }
 pdx-zstd = { workspace = true }
-schemas = { workspace = true }
 serde = { features = ["derive"] , workspace = true }
 serde-wasm-bindgen = { workspace = true }
 tsify = { default-features = false, features = ["js"] , workspace = true }
