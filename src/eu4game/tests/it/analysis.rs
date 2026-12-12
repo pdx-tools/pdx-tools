@@ -45,7 +45,7 @@ fn observations_agree_with_the_parsed_save() {
             let row = observed
                 .payload()
                 .provinces
-                .row(&ProvinceId::new(i32::from(id)))
+                .row(&ProvinceId::new(id))
                 .unwrap();
             provinces_total += f64::from(
                 *observed
@@ -86,7 +86,7 @@ fn observations_agree_with_the_parsed_save() {
     assert_eq!(rows(Eu4Query::WorldDevelopment), expected(|save| save.2));
     assert_eq!(
         rows(Eu4Query::ProvinceDevelopment {
-            province_ids: ITALY.map(|id| ProvinceId::from(i32::from(id))).to_vec()
+            province_ids: ITALY.map(ProvinceId::new).to_vec()
         }),
         expected(|save| save.3)
     );

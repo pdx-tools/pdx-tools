@@ -133,7 +133,7 @@ impl<'a> Game<'a> {
         let idx = binary_search_by(&provs, |x| x.key_compare_with_value(key.as_u16())).ok()?;
         let x = provs.get(idx);
         Some(GameProvince {
-            id: ProvinceId::new(x.id() as i32),
+            id: ProvinceId::new(x.id()),
             province_is_on_an_island: x.province_is_on_an_island(),
             kind: x.kind(),
             terrain: x.terrain().map(|x| terrains.get(usize::from(x))),
@@ -154,7 +154,7 @@ impl<'a> Game<'a> {
         let provs = self.data.provinces().unwrap();
         let terrains = self.data.terrain().unwrap();
         provs.iter().map(move |x| GameProvince {
-            id: ProvinceId::new(x.id() as i32),
+            id: ProvinceId::new(x.id()),
             province_is_on_an_island: x.province_is_on_an_island(),
             kind: x.kind(),
             terrain: x.terrain().map(|x| terrains.get(usize::from(x))),
@@ -205,22 +205,18 @@ impl<'a> Game<'a> {
             .value()
             .unwrap()
             .iter()
-            .map(|x| ProvinceId::new(x as i32));
+            .map(ProvinceId::new);
         Some(res)
     }
 
     pub fn continents(
         &self,
     ) -> impl Iterator<Item = (&'a str, impl Iterator<Item = ProvinceId> + 'a)> + 'a {
-        self.data.continents().unwrap().iter().map(|x| {
-            (
-                x.key(),
-                x.value()
-                    .unwrap()
-                    .iter()
-                    .map(|id| ProvinceId::new(id as i32)),
-            )
-        })
+        self.data
+            .continents()
+            .unwrap()
+            .iter()
+            .map(|x| (x.key(), x.value().unwrap().iter().map(ProvinceId::new)))
     }
 
     pub fn superregions(
@@ -246,27 +242,18 @@ impl<'a> Game<'a> {
     pub fn areas(
         &self,
     ) -> impl Iterator<Item = (&'a str, impl Iterator<Item = ProvinceId> + 'a)> + 'a {
-        self.data.areas().unwrap().iter().map(|x| {
-            (
-                x.key(),
-                x.value()
-                    .unwrap()
-                    .iter()
-                    .map(|id| ProvinceId::new(id as i32)),
-            )
-        })
+        self.data
+            .areas()
+            .unwrap()
+            .iter()
+            .map(|x| (x.key(), x.value().unwrap().iter().map(ProvinceId::new)))
     }
 
     pub fn area_provinces(&self, area: &str) -> Option<impl Iterator<Item = ProvinceId> + '_> {
         let areas = self.data.areas().unwrap();
         let idx = binary_search_by(&areas, |x| x.key_compare_with_value(area)).ok()?;
 
-        let res = areas
-            .get(idx)
-            .value()
-            .unwrap()
-            .iter()
-            .map(|x| ProvinceId::new(x as i32));
+        let res = areas.get(idx).value().unwrap().iter().map(ProvinceId::new);
         Some(res)
     }
 

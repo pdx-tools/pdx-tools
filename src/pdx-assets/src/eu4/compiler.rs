@@ -426,7 +426,7 @@ fn generate_provinces<P: FileProvider + ?Sized>(
     let water_provs: HashSet<_> = ocean_provs
         .iter()
         .chain(lake_provs.iter())
-        .map(ProvinceId::as_u16)
+        .map(|id| id.as_u16())
         .collect();
 
     let climate = if fs.file_exists("map/climate.txt") {
@@ -452,7 +452,7 @@ fn generate_provinces<P: FileProvider + ?Sized>(
         island_size_limit,
     );
 
-    let sea_provs = ocean_provs.iter().map(ProvinceId::as_u16).collect();
+    let sea_provs = ocean_provs.iter().map(|id| id.as_u16()).collect();
     let port_provs = map::calculate_port_provinces(&provinces, &sea_provs);
 
     let trees = fs
@@ -470,9 +470,9 @@ fn generate_provinces<P: FileProvider + ?Sized>(
     use schemas::eu4::ProvinceKind;
     let mut result = Vec::new();
     for (&id, _) in center_locations.iter().filter(|&(&id, _)| id != 0) {
-        let kind = if ocean_provs.contains(&ProvinceId::from(i32::from(id))) {
+        let kind = if ocean_provs.contains(&ProvinceId::new(id)) {
             ProvinceKind::Ocean
-        } else if lake_provs.contains(&ProvinceId::from(i32::from(id))) {
+        } else if lake_provs.contains(&ProvinceId::new(id)) {
             ProvinceKind::Lake
         } else if impassable_provs.contains(&id) {
             ProvinceKind::Wasteland
@@ -489,7 +489,7 @@ fn generate_provinces<P: FileProvider + ?Sized>(
             _ => None,
         };
 
-        let id = ProvinceId::from(i32::from(id));
+        let id = ProvinceId::new(id);
         result.push(GameProvince {
             id,
             kind,
@@ -1191,7 +1191,7 @@ fn generate_output_files(out_game_dir: &Path, game_data: &GameData) -> anyhow::R
     let mut areas_vec = Vec::new();
     for (key, provinces) in game_data.areas.iter() {
         let key = buffer.create_string(key);
-        let ids = provinces.iter().map(ProvinceId::as_u16);
+        let ids = provinces.iter().map(|id| id.as_u16());
         let vec = buffer.create_vector_from_iter(ids);
         let entry = schemas::eu4::EntryUI16List::create(
             &mut buffer,
@@ -1248,7 +1248,7 @@ fn generate_output_files(out_game_dir: &Path, game_data: &GameData) -> anyhow::R
     let mut continents_vec = Vec::new();
     for (key, provinces) in game_data.continents.iter() {
         let key = buffer.create_string(key);
-        let ids = provinces.iter().map(ProvinceId::as_u16);
+        let ids = provinces.iter().map(|id| id.as_u16());
         let vec = buffer.create_vector_from_iter(ids);
         let entry = schemas::eu4::EntryUI16List::create(
             &mut buffer,

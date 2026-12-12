@@ -14,7 +14,7 @@ fn timelapse_end(ws: &Eu4Workspace, kind: TimelineKind) -> Vec<u8> {
 #[test]
 fn battle_losses_count_both_sides_and_only_paint_on_the_map() {
     let out = parse("gra.eu4");
-    let with_battle_in = |location: i32, attacker: i32, defender: i32| {
+    let with_battle_in = |location: u16, attacker: i32, defender: i32| {
         let mut save = out.save.clone();
         let end = save.meta.date;
         let (war, mut battle) = save
