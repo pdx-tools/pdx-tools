@@ -15,9 +15,9 @@ use crate::map_projection::{
     MapProjection, MapProjectionData, MapProjectionError, ValidatedMapProjectionData,
 };
 use campaign_analysis::{
-    AnalysisError, BoundSelectionRows, Columns, DecodeError, Decoder, Encoder, Game, History,
-    IndexRegistry, MapOrder, Observation, PayloadError, ReferenceError, RowSelect, Series,
-    SnapshotDescriptor, SnapshotSource, Table, TextRegistry, View,
+    AnalysisError, Columns, DecodeError, Decoder, Encoder, Game, IndexRegistry, MapOrder,
+    Observation, PayloadError, ReferenceError, Series, SnapshotDescriptor, SnapshotSource, Table,
+    TextRegistry,
 };
 use eu5save::models::{CountryId, Gamestate, LocationId, MarketId};
 use serde::{Deserialize, Serialize};
@@ -152,81 +152,80 @@ pub fn frame(observation: &Observation<Eu5Analysis>) -> ValidatedMapProjectionDa
     )
 }
 
-/// The snapshot of a save from its map projection and its world summary.
-pub fn observation(
-    projection: MapProjection,
-    world: WorldSummary,
-    source: SnapshotSource,
-) -> Result<Observation<Eu5Analysis>, AnalysisError> {
-    observation_with_analytics(projection, world, Analytics::default(), source)
+/// What the snapshot of a save keeps: its map projection, world summary and
+/// analytical tables. Extract it while the gamestate is borrowed, and make
+/// the snapshot once the save's content hash is known.
+#[derive(Debug)]
+pub struct Extracted {
+    pub projection: MapProjection,
+    pub world: WorldSummary,
+    pub analytics: Analytics,
 }
 
-/// The full snapshot of a save from its map projection, world summary, and
-/// analytical country/market tables.
-pub fn observation_with_analytics(
-    projection: MapProjection,
-    world: WorldSummary,
-    analytics: Analytics,
-    source: SnapshotSource,
-) -> Result<Observation<Eu5Analysis>, AnalysisError> {
-    let MapProjection {
-        layout_key,
-        location_ids,
-        control,
-        market_access,
-        development,
-        population,
-        building_levels,
-        rgo_level,
-        wealth,
-        unrealized_tax_base,
-        population_growth,
-        owners,
-        controllers,
-        religions,
-        markets,
-        countries,
-        religion_colors,
-        market_colors,
-    } = projection;
-    let columns = ProjectionColumns {
-        control,
-        market_access,
-        development,
-        population,
-        building_levels,
-        rgo_level,
-        wealth,
-        unrealized_tax_base,
-        population_growth,
-        owners,
-        controllers,
-        religions,
-        markets,
-    };
-    Observation::new(
-        SnapshotDescriptor::new::<Eu5Analysis>(source, layout_key),
-        Eu5Detail { world },
-        Eu5Payload {
-            locations: Table::map_order(location_ids, columns)?,
+/// Extract the snapshot contents of a parsed save.
+pub fn extract(game: &Gamestate<'_>) -> Result<Extracted, AnalysisError> {
+    let projection = crate::map_projection::extract(game)
+        .map_err(|error| AnalysisError::Payload(PayloadError::Invalid(error.to_string())))?;
+    Ok(Extracted {
+        projection,
+        world: crate::map_projection::world_summary(game),
+        analytics: Analytics::extract(game)?,
+    })
+}
+
+impl Extracted {
+    /// The snapshot of the save that `source` describes.
+    pub fn observation(
+        self,
+        source: SnapshotSource,
+    ) -> Result<Observation<Eu5Analysis>, AnalysisError> {
+        let MapProjection {
+            layout_key,
+            location_ids,
+            control,
+            market_access,
+            development,
+            population,
+            building_levels,
+            rgo_level,
+            wealth,
+            unrealized_tax_base,
+            population_growth,
+            owners,
+            controllers,
+            religions,
+            markets,
             countries,
             religion_colors,
             market_colors,
-            analytics,
-        },
-    )
-}
-
-/// Extract map projection, world summary, and analytical tables from a parsed save.
-pub fn extract(
-    game: &Gamestate<'_>,
-    source: SnapshotSource,
-) -> Result<Observation<Eu5Analysis>, AnalysisError> {
-    let projection = crate::map_projection::extract(game)
-        .map_err(|error| AnalysisError::Payload(PayloadError::Invalid(error.to_string())))?;
-    let world = crate::map_projection::world_summary(game);
-    let analytics = Analytics::extract(game)?;
-    observation_with_analytics(projection, world, analytics, source)
+        } = self.projection;
+        let columns = ProjectionColumns {
+            control,
+            market_access,
+            development,
+            population,
+            building_levels,
+            rgo_level,
+            wealth,
+            unrealized_tax_base,
+            population_growth,
+            owners,
+            controllers,
+            religions,
+            markets,
+        };
+        Observation::new(
+            SnapshotDescriptor::new::<Eu5Analysis>(source, layout_key),
+            Eu5Detail { world: self.world },
+            Eu5Payload {
+                locations: Table::map_order(location_ids, columns)?,
+                countries,
+                religion_colors,
+                market_colors,
+                analytics: self.analytics,
+            },
+        )
+    }
 }
 
 /// Preview and video rendering transfer only map columns. The analytical
@@ -339,21 +338,12 @@ impl Game for Eu5Analysis {
 campaign_analysis::queries! {
     /// The EU5 history queries.
     pub enum Eu5Query for Eu5Analysis => Eu5Answer {
-        /// The population of the world on each date, as the world summary of
-        /// the save counts it.
-        WorldPopulation => History = world_population,
-        /// The population of a fixed set of locations on each date. If a
-        /// snapshot does not have one of the locations, its total is a gap.
-        LocationPopulation {
-            #[cfg_attr(feature = "tsify", tsify(type = "number[]"))]
-            location_ids: Vec<LocationId>
-        } => History = location_population,
         /// All countries, goods, and market centers seen across the selected
         /// snapshots.
         AnalyticsCatalog => AnalyticsCatalog = analytics::catalog,
         /// The world total of a country metric across owned locations on each
         /// date.
-        WorldSeries { metric: CountryMetric } => History = analytics::world_series,
+        WorldSeries { metric: CountryMetric } => Vec<Option<f64>> = analytics::world_series,
         /// One series per country ID. A country absent on a date has a gap
         /// there.
         CountrySeries {
@@ -384,7 +374,7 @@ campaign_analysis::queries! {
             #[serde(default)]
             #[cfg_attr(feature = "tsify", tsify(type = "number[] | undefined"))]
             centers: Option<Vec<LocationId>>
-        } => History = analytics::market_weighted_price,
+        } => Vec<Option<f64>> = analytics::market_weighted_price,
         /// Sorted market center location IDs touched by a country across the
         /// selected snapshots.
         CountryMarketCenters {
@@ -394,28 +384,11 @@ campaign_analysis::queries! {
     }
 }
 
-pub fn world_population(view: &View<'_, Eu5Analysis>) -> History {
-    view.series(|snapshot| Some(f64::from(snapshot.detail().world.total_population)))
-}
-
-pub fn location_population(view: &View<'_, Eu5Analysis>, location_ids: Vec<LocationId>) -> History {
-    let mut select = RowSelect::new(&location_ids);
-    view.series(|snapshot| {
-        let table = &snapshot.payload().locations;
-        match select.resolve_bound(table) {
-            BoundSelectionRows::Rows(rows) => {
-                Some(rows.values(|c| &c.population).map(|x| f64::from(*x)).sum())
-            }
-            BoundSelectionRows::MissingKey | BoundSelectionRows::EmptySelection => None,
-        }
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::map_projection::NO_ROW;
-    use campaign_analysis::{Query, Selection, Store, date_from_sort};
+    use campaign_analysis::{Query, Selection, Store, View, date_from_sort};
 
     fn save(
         hash: &str,
@@ -455,59 +428,23 @@ mod tests {
             date: date_from_sort(date_sort).unwrap(),
             game_version: String::from("1.0.0"),
         };
-        observation(projection, world, source).unwrap()
-    }
-
-    fn store() -> Store<Eu5Analysis> {
-        let mut store = Store::new();
-        for (hash, date, population, world) in [
-            ("a", 14000101, &[100.0, 50.0][..], 150),
-            ("b", 14100101, &[120.75, 60.5][..], 120),
-            ("c", 14200101, &[130.0][..], 130),
-        ] {
-            store
-                .append(save(hash, date, population, world), usize::MAX)
-                .unwrap();
+        Extracted {
+            projection,
+            world,
+            analytics: Analytics::default(),
         }
-        store
+        .observation(source)
+        .unwrap()
     }
 
     fn values(store: &Store<Eu5Analysis>, campaign: &str, query: Eu5Query) -> Vec<Option<f64>> {
         let view = View::select(store, campaign, &Selection::All);
-        let (Eu5Answer::WorldPopulation(history)
-        | Eu5Answer::LocationPopulation(history)
-        | Eu5Answer::WorldSeries(history)
-        | Eu5Answer::MarketWeightedPrice(history)) = query.answer(&view)
+        let (Eu5Answer::WorldSeries(values) | Eu5Answer::MarketWeightedPrice(values)) =
+            query.answer(&view)
         else {
-            panic!("expected history answer");
+            panic!("expected values");
         };
-        history.rows.into_iter().map(|row| row.value).collect()
-    }
-
-    #[test]
-    fn sums_a_fixed_set_of_locations_and_a_missing_location_is_a_gap() {
-        let store = store();
-        let fixed = |ids: &[u32]| {
-            values(
-                &store,
-                "campaign",
-                Eu5Query::LocationPopulation {
-                    location_ids: ids.iter().copied().map(LocationId::new).collect(),
-                },
-            )
-        };
-        assert_eq!(fixed(&[42, 43]), [Some(150.0), Some(181.25), None]);
-        assert_eq!(fixed(&[42]), [Some(100.0), Some(120.75), Some(130.0)]);
-    }
-
-    #[test]
-    fn world_population_comes_from_the_world_summary() {
-        let store = store();
-        assert_eq!(
-            values(&store, "campaign", Eu5Query::WorldPopulation),
-            [Some(150.0), Some(120.0), Some(130.0)]
-        );
-        assert!(values(&store, "other", Eu5Query::WorldPopulation).is_empty());
+        values
     }
 
     #[test]

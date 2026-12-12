@@ -9,8 +9,6 @@ const root = join(import.meta.dirname, "../../../../../..");
 const wasmDir = join(root, "src/app/app/wasm");
 const tokens = join(root, "assets/tokens/eu4.bin");
 const saves = ["ita2.eu4", "ita2_later.eu4", "ita2_later13.eu4"];
-/** Genoa, Milan, Venice, Florence, Siena, Rome and Naples. */
-const ITALY = [101, 104, 112, 116, 117, 118, 121];
 
 const ready = existsSync(join(wasmDir, "wasm_eu4_bg.wasm")) && existsSync(tokens);
 const required = process.env.PDX_REQUIRE_TEST_ASSETS === "1";
@@ -68,22 +66,16 @@ it.skipIf(!ready)(
       const reply = store.query({ generation: 1, campaignId, query });
       if (reply.outcome.status !== "ok") throw Error(reply.outcome.status);
       const { answer } = reply.outcome;
-      if (answer.kind !== "worldDevelopment" && answer.kind !== "provinceDevelopment") {
-        throw Error(answer.kind);
-      }
+      if (answer.kind !== "worldDevelopment") throw Error(answer.kind);
       expect(answer.kind).toBe(query.kind);
-      return answer.value.rows.map((row) => [row.date, row.value]);
+      const dates = new Map(parsed.map(({ descriptor }) => [descriptor.id, descriptor.date]));
+      return answer.value.map((value, i) => [dates.get(reply.snapshotIds[i]), value]);
     };
     // These totals come from the save viewer's province list.
     expect(run({ kind: "worldDevelopment" })).toEqual([
       ["1528-07-01", 19311],
       ["1528-08-01", 19316],
       ["1547-03-05", 19888],
-    ]);
-    expect(run({ kind: "provinceDevelopment", provinceIds: ITALY })).toEqual([
-      ["1528-07-01", 196],
-      ["1528-08-01", 196],
-      ["1547-03-05", 198],
     ]);
     expect(
       store.query({ generation: 0, campaignId, query: { kind: "worldDevelopment" } }).outcome,

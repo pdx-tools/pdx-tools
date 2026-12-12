@@ -3,13 +3,12 @@
 
 use crate::shared::playthrough_id;
 use campaign_analysis::{
-    AnalysisError, BoundSelectionRows, Columns, DecodeError, Decoder, Encoder, Game, History,
-    IndexRegistry, NullableColumn, Observation, PayloadError, PrefixKey, Prefixed, ReferenceError,
-    RowSelect, Series, SnapshotDescriptor, SnapshotSource, Table, TableError, TextRegistry,
-    TextRow, Texts, View, check_length,
+    AnalysisError, Columns, DecodeError, Decoder, Encoder, Game, IndexRegistry, NullableColumn,
+    Observation, PayloadError, ReferenceError, Series, SnapshotDescriptor, SnapshotSource, Table,
+    View,
 };
 use eu4save::{CountryTag, ProvinceId, models::Province, query::Query};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::hash::{Hash, Hasher};
 
 /// The development of a province, as the province list of the viewer shows it.
@@ -54,32 +53,10 @@ pub struct CountryColumns {
 }
 campaign_analysis::columns!(rows CountryColumns, "countries" { max_manpower });
 
-/// A religion of a country. The religion is a row of the snapshot religions.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct CountryReligion {
-    pub tag: CountryTag,
-    pub religion: TextRow,
-}
-impl PrefixKey for CountryReligion {
-    type Prefix = CountryTag;
-    fn prefix(&self) -> &CountryTag {
-        &self.tag
-    }
-}
-
-/// The development of the owned provinces of each religion of a country.
-#[derive(Debug, Clone, PartialEq)]
-pub struct CountryReligionColumns {
-    pub development: Vec<f32>,
-}
-campaign_analysis::columns!(rows CountryReligionColumns, "country_religions" { development });
-
 #[derive(Debug, Clone, PartialEq)]
 pub struct Eu4Payload {
     pub provinces: Table<ProvinceId, ProvinceColumns>,
     pub countries: Table<CountryTag, CountryColumns>,
-    pub religions: Texts,
-    pub country_religions: Table<CountryReligion, CountryReligionColumns, Prefixed>,
 }
 impl Columns for Eu4Payload {
     fn encode(&self, out: &mut Encoder) {
@@ -87,16 +64,6 @@ impl Columns for Eu4Payload {
             .encode_with(out, |keys, out| out.serde(&keys));
         self.countries
             .encode_with(out, |keys, out| encode_tags(keys.iter(), out));
-        self.religions.encode(out);
-        self.country_religions.encode_with(out, |keys, out| {
-            encode_tags(keys.iter().map(|key| &key.tag), out);
-            out.column(
-                &keys
-                    .iter()
-                    .map(|key| key.religion.get())
-                    .collect::<Vec<_>>(),
-            );
-        });
     }
     fn decode(input: &mut Decoder<'_>) -> Result<Self, DecodeError> {
         let provinces = Table::decode_sorted_with(input, |input| {
@@ -106,41 +73,16 @@ impl Columns for Eu4Payload {
                 .collect()
         })?;
         let countries = Table::decode_sorted_with(input, decode_tags)?;
-        let religions = Texts::decode(input).map_err(|error| error.in_table("religions"))?;
-        let country_religions = Table::decode_sorted_prefix_with(input, |input| {
-            let tags = decode_tags(input)?;
-            let rows = input.column::<u32>()?;
-            check_length(rows.len(), tags.len()).map_err(DecodeError::Column)?;
-            Ok(tags
-                .into_iter()
-                .zip(rows)
-                .map(|(tag, row)| CountryReligion {
-                    tag,
-                    religion: TextRow::new(row),
-                })
-                .collect())
-        })?;
         Ok(Self {
             provinces,
             countries,
-            religions,
-            country_religions,
         })
     }
-    /// Country religion keys are local to the snapshot, so they count here.
     fn heap_bytes(&self) -> usize {
-        self.provinces.columns().heap_bytes()
-            + self.countries.columns().heap_bytes()
-            + self.religions.heap_bytes()
-            + size_of_val(self.country_religions.keys())
-            + self.country_religions.columns().heap_bytes()
+        self.provinces.columns().heap_bytes() + self.countries.columns().heap_bytes()
     }
     fn allocated_bytes(&self) -> usize {
-        self.provinces.columns().allocated_bytes()
-            + self.countries.columns().allocated_bytes()
-            + self.religions.allocated_bytes()
-            + size_of_val(self.country_religions.keys())
-            + self.country_religions.columns().allocated_bytes()
+        self.provinces.columns().allocated_bytes() + self.countries.columns().allocated_bytes()
     }
 }
 fn encode_tags<'a>(tags: impl Iterator<Item = &'a CountryTag>, out: &mut Encoder) {
@@ -170,15 +112,6 @@ fn checked_province(id: i32) -> Result<ProvinceId, String> {
     } else {
         Ok(ProvinceId::new(id))
     }
-}
-fn deserialize_provinces<'de, D: serde::Deserializer<'de>>(
-    input: D,
-) -> Result<Vec<ProvinceId>, D::Error> {
-    use serde::Deserialize;
-    Vec::<i32>::deserialize(input)?
-        .into_iter()
-        .map(|id| checked_province(id).map_err(serde::de::Error::custom))
-        .collect()
 }
 
 impl Eu4Payload {
@@ -258,12 +191,10 @@ pub fn extract(
     let mut ids = Vec::with_capacity(provinces.len());
     let mut development = Vec::with_capacity(provinces.len());
     let mut owner = Vec::with_capacity(provinces.len());
-    let mut religions = BTreeMap::<(CountryTag, &str), f64>::new();
     for (id, province) in provinces {
         id.hash(&mut fingerprint);
         ids.push(*id);
-        let value = province_development(province);
-        development.push(value);
+        development.push(province_development(province));
         owner.push(match province.owner {
             Some(tag) => {
                 let offset = tags.binary_search(&tag).expect("a collected owner");
@@ -273,25 +204,7 @@ pub fn extract(
             }
             None => CountryRow::NONE,
         });
-        if let (Some(tag), Some(religion)) = (province.owner, province.religion.as_deref()) {
-            *religions.entry((tag, religion)).or_default() += f64::from(value);
-        }
     }
-
-    let texts = Texts::new(
-        religions
-            .keys()
-            .map(|(_, religion)| *religion)
-            .collect::<BTreeSet<_>>(),
-    )
-    .map_err(|error| TableError::Key(error).in_table("religions"))?;
-    let (religion_keys, religion_development) = religions
-        .into_iter()
-        .map(|((tag, religion), development)| {
-            let religion = texts.find(religion).expect("a collected religion");
-            (CountryReligion { tag, religion }, development as f32)
-        })
-        .unzip();
 
     let date = save.meta.date;
     let version = &save.meta.savegame_version;
@@ -313,23 +226,15 @@ pub fn extract(
         Eu4Payload {
             provinces: Table::sorted(ids, ProvinceColumns { development, owner })?,
             countries: Table::sorted(tags, countries)?,
-            religions: texts,
-            country_religions: Table::sorted_prefix(
-                religion_keys,
-                CountryReligionColumns {
-                    development: religion_development,
-                },
-            )?,
         },
     )
 }
 
 campaign_analysis::registries! {
-    /// The keys and texts that the EU4 snapshots of a store share.
+    /// The keys that the EU4 snapshots of a store share.
     pub struct Eu4Shared => Eu4Prepared {
         provinces: IndexRegistry<ProvinceId>,
         countries: IndexRegistry<CountryTag>,
-        religions: TextRegistry,
     }
 }
 
@@ -347,13 +252,7 @@ impl Game for Eu4Analysis {
     fn validate(payload: &Eu4Payload) -> Result<(), PayloadError> {
         let provinces = payload.provinces.columns();
         let countries = payload.countries.columns();
-        let measurements = [
-            &provinces.development,
-            &payload.country_religions.columns().development,
-        ];
-        if measurements
-            .iter()
-            .any(|column| column.iter().any(|x| !x.is_finite()))
+        if provinces.development.iter().any(|x| !x.is_finite())
             || countries
                 .max_manpower
                 .iter()
@@ -377,18 +276,6 @@ impl Game for Eu4Analysis {
             })
             .in_table("provinces"));
         }
-        for key in payload.country_religions.keys() {
-            payload
-                .religions
-                .check(key.religion)
-                .map_err(|error| PayloadError::Reference(error).in_table("country_religions"))?;
-            if payload.country_offset(&key.tag).is_none() {
-                return Err(PayloadError::Invalid(format!(
-                    "Country religions of {} have no country row",
-                    key.tag
-                )));
-            }
-        }
         Ok(())
     }
     fn prepare(
@@ -401,7 +288,6 @@ impl Game for Eu4Analysis {
                 .provinces
                 .prepare(&mut payload.provinces, Some(layout))?,
             countries: shared.countries.prepare(&mut payload.countries, None)?,
-            religions: shared.religions.prepare(&mut payload.religions)?,
         })
     }
 }
@@ -419,51 +305,22 @@ pub enum CountryMetric {
     MaxManpower,
 }
 
-/// How to split a country value.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[serde(rename_all = "camelCase")]
-pub enum CountryDimension {
-    /// Development by the religion of the owned provinces.
-    Religion,
-}
-
 campaign_analysis::queries! {
     /// The EU4 history queries.
     pub enum Eu4Query for Eu4Analysis => Eu4Answer {
         /// The development of all owned provinces on each date.
-        WorldDevelopment => History = world_development,
-        /// The development of a fixed set of provinces on each date. If a
-        /// snapshot does not have one of the provinces, its total is a gap.
-        ProvinceDevelopment { #[serde(deserialize_with = "deserialize_provinces")] province_ids: Vec<ProvinceId> } => History = fixed_province_development,
+        WorldDevelopment => Vec<Option<f64>> = world_development,
         /// One series for each country. A country that does not exist on a
         /// date has a gap there.
         CountrySeries { tags: Vec<CountryTag>, metric: CountryMetric } => Vec<Series<CountryTag>> = country_series,
-        /// One series for each part of a country value on the selected
-        /// dates, by name. A part is zero on a date where the country exists
-        /// without it, and a gap where the country does not exist.
-        CountryBreakdown { tag: CountryTag, dimension: CountryDimension } => Vec<Series<String>> = country_breakdown,
     }
 }
 
-pub fn world_development(view: &View<'_, Eu4Analysis>) -> History {
-    view.series(|snapshot| Some(snapshot.payload().owned_development()))
-}
-
-pub fn fixed_province_development(
-    view: &View<'_, Eu4Analysis>,
-    province_ids: Vec<ProvinceId>,
-) -> History {
-    let mut selection = RowSelect::new(&province_ids);
-    view.series(|snapshot| {
-        let table = &snapshot.payload().provinces;
-        match selection.resolve_bound(table) {
-            BoundSelectionRows::Rows(rows) => {
-                Some(rows.values(|c| &c.development).map(|x| f64::from(*x)).sum())
-            }
-            BoundSelectionRows::EmptySelection | BoundSelectionRows::MissingKey => None,
-        }
-    })
+pub fn world_development(view: &View<'_, Eu4Analysis>) -> Vec<Option<f64>> {
+    view.snapshots()
+        .iter()
+        .map(|snapshot| Some(snapshot.payload().owned_development()))
+        .collect()
 }
 
 pub fn country_series(
@@ -498,65 +355,13 @@ pub fn country_series(
     series
 }
 
-pub fn country_breakdown(
-    view: &View<'_, Eu4Analysis>,
-    tag: CountryTag,
-    dimension: CountryDimension,
-) -> Vec<Series<String>> {
-    match dimension {
-        CountryDimension::Religion => religion_development(view, tag),
-    }
-}
-
-/// A religion with no owned province on a date where the country exists is
-/// zero there.
-fn religion_development(view: &View<'_, Eu4Analysis>, tag: CountryTag) -> Vec<Series<String>> {
-    let snapshots = view.snapshots();
-    let mut exists = vec![false; snapshots.len()];
-    let mut totals = BTreeMap::new();
-    for (at, snapshot) in snapshots.iter().enumerate() {
-        let payload = snapshot.payload();
-        if payload.country_offset(&tag).is_none() {
-            continue;
-        }
-        exists[at] = true;
-        let rows = payload.country_religions.prefix_range(&tag);
-        for (key, development) in rows.keys().iter().zip(rows.values(|c| &c.development)) {
-            let id = payload
-                .religions
-                .id(key.religion)
-                .expect("a stored snapshot has an ID for each religion");
-            totals
-                .entry(id)
-                .or_insert_with(|| vec![None; snapshots.len()])[at] = Some(f64::from(*development));
-        }
-    }
-    let texts = &view.shared().religions;
-    let mut series: Vec<_> = totals
-        .into_iter()
-        .map(|(id, mut values)| {
-            for (value, exists) in values.iter_mut().zip(&exists) {
-                if *exists {
-                    value.get_or_insert(0.0);
-                }
-            }
-            Series {
-                key: texts.text(id).expect("a store text").to_owned(),
-                values,
-            }
-        })
-        .collect();
-    series.sort_unstable_by(|a, b| a.key.cmp(&b.key));
-    series
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use campaign_analysis::{Query, Selection, Session, Store};
 
-    /// A province: its ID, development, owner and religion.
-    type Spec = (i32, f32, Option<&'static str>, Option<&'static str>);
+    /// A province: its ID, development and owner.
+    type Spec = (i32, f32, Option<&'static str>);
 
     fn tag(tag: &str) -> CountryTag {
         tag.parse().unwrap()
@@ -574,25 +379,6 @@ mod tests {
             .into_iter()
             .collect();
         let count = tags.len();
-        let religions = Texts::new(
-            provinces
-                .iter()
-                .filter(|p| p.2.is_some())
-                .filter_map(|p| p.3)
-                .collect::<BTreeSet<_>>(),
-        )
-        .unwrap();
-        let mut breakdown = BTreeMap::<CountryReligion, f32>::new();
-        for (_, development, owner, religion) in provinces {
-            if let (Some(owner), Some(religion)) = (owner, religion) {
-                let key = CountryReligion {
-                    tag: tag(owner),
-                    religion: religions.find(religion).unwrap(),
-                };
-                *breakdown.entry(key).or_default() += development;
-            }
-        }
-        let (keys, development) = breakdown.into_iter().unzip();
         Eu4Payload {
             provinces: Table::sorted(
                 provinces.iter().map(|p| ProvinceId::new(p.0)).collect(),
@@ -617,9 +403,6 @@ mod tests {
                 },
             )
             .unwrap(),
-            religions,
-            country_religions: Table::sorted_prefix(keys, CountryReligionColumns { development })
-                .unwrap(),
         }
     }
 
@@ -664,27 +447,24 @@ mod tests {
                 "b",
                 (1500, 1, 1),
                 &[
-                    (1, 12.0, Some("ENG"), Some("catholic")),
-                    (2, 20.0, None, Some("catholic")),
-                    (3, 31.0, Some("FRA"), Some("catholic")),
+                    (1, 12.0, Some("ENG")),
+                    (2, 20.0, None),
+                    (3, 31.0, Some("FRA")),
                 ],
             ),
             observation(
                 "a",
                 (1444, 11, 11),
                 &[
-                    (1, 10.0, Some("ENG"), Some("catholic")),
-                    (2, 20.0, Some("ENG"), Some("catholic")),
-                    (3, 30.0, Some("ENG"), Some("orthodox")),
+                    (1, 10.0, Some("ENG")),
+                    (2, 20.0, Some("ENG")),
+                    (3, 30.0, Some("ENG")),
                 ],
             ),
             observation_with(
                 "c",
                 (1600, 1, 1),
-                &[
-                    (1, 15.0, Some("FRA"), Some("calvinist")),
-                    (2, 25.0, Some("FRA"), Some("catholic")),
-                ],
+                &[(1, 15.0, Some("FRA")), (2, 25.0, Some("FRA"))],
                 &["SWE"],
             ),
         ]
@@ -704,9 +484,7 @@ mod tests {
 
     fn values(store: &Store<Eu4Analysis>, query: Eu4Query) -> Vec<Option<f64>> {
         match answer(store, query) {
-            Eu4Answer::WorldDevelopment(history) | Eu4Answer::ProvinceDevelopment(history) => {
-                history.rows.into_iter().map(|row| row.value).collect()
-            }
+            Eu4Answer::WorldDevelopment(values) => values,
             other => panic!("{other:?}"),
         }
     }
@@ -721,22 +499,6 @@ mod tests {
             values(&store(), Eu4Query::WorldDevelopment),
             [Some(60.0), Some(43.0), Some(40.0)]
         );
-    }
-
-    #[test]
-    fn sums_a_fixed_set_of_provinces_and_a_missing_province_is_a_gap() {
-        let store = store();
-        let fixed = |province_ids: &[i32]| {
-            values(
-                &store,
-                Eu4Query::ProvinceDevelopment {
-                    province_ids: province_ids.iter().copied().map(ProvinceId::from).collect(),
-                },
-            )
-        };
-        assert_eq!(fixed(&[1, 3]), [Some(40.0), Some(43.0), None]);
-        assert_eq!(fixed(&[2]), [Some(20.0), Some(20.0), Some(25.0)]);
-        assert_eq!(fixed(&[]), [None, None, None]);
     }
 
     #[test]
@@ -786,67 +548,26 @@ mod tests {
     }
 
     #[test]
-    fn a_breakdown_joins_religions_across_snapshot_dictionaries() {
-        let store = store();
-        let run = |name: &str| match answer(
-            &store,
-            Eu4Query::CountryBreakdown {
-                tag: tag(name),
-                dimension: CountryDimension::Religion,
-            },
-        ) {
-            Eu4Answer::CountryBreakdown(answer) => series(answer),
-            other => panic!("{other:?}"),
-        };
-        // Catholic is row 0 in the first two dictionaries and row 1 in the third.
-        assert_eq!(
-            run("FRA"),
-            [
-                (String::from("calvinist"), vec![None, Some(0.0), Some(15.0)]),
-                (String::from("catholic"), vec![None, Some(31.0), Some(25.0)]),
-            ]
-        );
-        assert_eq!(
-            run("ENG"),
-            [
-                (String::from("catholic"), vec![Some(30.0), Some(12.0), None]),
-                (String::from("orthodox"), vec![Some(30.0), Some(0.0), None]),
-            ]
-        );
-        assert!(run("SWE").is_empty());
-    }
-
-    #[test]
-    fn shares_keys_and_texts_and_a_failed_append_changes_nothing() {
+    fn shares_keys_and_a_failed_append_changes_nothing() {
         let mut store = store();
         let memory = store.memory();
         // Equal province and country keys share.
         assert_eq!(memory.layouts, 2 + 3);
-        let texts = "catholicorthodoxcalvinist".len();
-        assert_eq!(store.shared().religions.memory().data_bytes, texts);
 
-        let sunni = || {
+        let next = || {
             observation(
                 "d",
                 (1700, 1, 1),
-                &[
-                    (1, 1.0, Some("TUR"), Some("sunni")),
-                    (2, 1.0, Some("TUR"), None),
-                ],
+                &[(1, 1.0, Some("TUR")), (2, 1.0, Some("TUR"))],
             )
         };
-        let error = store.append(sunni(), memory.buffer_bytes).unwrap_err();
+        let error = store.append(next(), memory.buffer_bytes).unwrap_err();
         assert_eq!(error, AnalysisError::MemoryFull);
         assert_eq!(store.memory(), memory);
-        assert_eq!(store.shared().religions.memory().data_bytes, texts);
-        store.append(sunni(), usize::MAX).unwrap();
-        assert_eq!(
-            store.shared().religions.memory().data_bytes,
-            texts + "sunni".len()
-        );
+        store.append(next(), usize::MAX).unwrap();
 
         // A stored snapshot gives back the bytes of the parser.
-        let originals: Vec<_> = saves().into_iter().chain([sunni()]).collect();
+        let originals: Vec<_> = saves().into_iter().chain([next()]).collect();
         for stored in store.snapshots() {
             let original = originals
                 .iter()
@@ -857,20 +578,8 @@ mod tests {
     }
 
     #[test]
-    fn admission_charges_only_new_text() {
-        let added = |religion| {
-            let mut store = store();
-            let before = store.memory().buffer_bytes;
-            let next = observation("d", (1700, 1, 1), &[(1, 1.0, Some("TUR"), Some(religion))]);
-            store.append(next, usize::MAX).unwrap();
-            store.memory().buffer_bytes - before
-        };
-        assert_eq!(added("sunni") - added("orthodox"), "sunni".len());
-    }
-
-    #[test]
     fn a_country_without_a_record_has_gaps() {
-        let mut payload = payload(&[(1, 5.0, Some("ENG"), None)], &[]);
+        let mut payload = payload(&[(1, 5.0, Some("ENG"))], &[]);
         payload.countries = Table::sorted(
             vec![tag("ENG")],
             CountryColumns {
@@ -938,28 +647,8 @@ mod tests {
         )
         .unwrap();
 
-        let mut religion = valid.clone();
-        religion.religions = Texts::new(Vec::<&str>::new()).unwrap();
-
-        let mut country = valid.clone();
-        country.country_religions = Table::sorted_prefix(
-            vec![CountryReligion {
-                tag: tag("SWE"),
-                religion: valid.religions.find("catholic").unwrap(),
-            }],
-            CountryReligionColumns {
-                development: vec![1.0],
-            },
-        )
-        .unwrap();
-
         let mut session = Session::<Eu4Analysis>::new();
-        for (payload, message) in [
-            (owner, "owner names row 2 of 2"),
-            (manpower, "not finite"),
-            (religion, "Dictionary reference 0 is outside 0 rows"),
-            (country, "SWE"),
-        ] {
+        for (payload, message) in [(owner, "owner names row 2 of 2"), (manpower, "not finite")] {
             let error = Observation::<Eu4Analysis>::decode(&splice(&payload)).unwrap_err();
             assert!(error.to_string().contains(message), "{error}");
             let before = session.memory();
@@ -971,13 +660,12 @@ mod tests {
     }
 
     #[test]
-    fn full_province_identity_survives_queries_and_encoding() {
-        let mut store = Store::<Eu4Analysis>::new();
+    fn full_province_identity_survives_encoding() {
         let large = 65536 + 42;
         let observation = observation(
             "wide",
             (1500, 1, 1),
-            &[(42, 1.0, Some("ENG"), None), (large, 7.0, None, None)],
+            &[(42, 1.0, Some("ENG")), (large, 7.0, None)],
         );
         let bytes = observation.encode();
         let decoded = Observation::<Eu4Analysis>::decode(&bytes).unwrap();
@@ -985,25 +673,13 @@ mod tests {
             decoded.payload().provinces.keys(),
             [ProvinceId::new(42), ProvinceId::new(large)]
         );
-        store.append(decoded, usize::MAX).unwrap();
-        for (id, expected) in [(42, 1.0), (large, 7.0)] {
-            let query: Eu4Query = serde_json::from_value(
-                serde_json::json!({"kind":"provinceDevelopment","provinceIds":[id]}),
-            )
-            .unwrap();
-            assert_eq!(values(&store, query), [Some(expected)]);
-        }
-        for invalid in [
-            serde_json::json!(-42),
-            serde_json::json!(i32::MIN),
-            serde_json::json!(2147483648u64),
-            serde_json::json!(1.5),
-        ] {
-            serde_json::from_value::<Eu4Query>(
-                serde_json::json!({"kind":"provinceDevelopment","provinceIds":[invalid]}),
-            )
-            .unwrap_err();
-        }
+        let provinces = &decoded.payload().provinces;
+        let development = |id| {
+            provinces.value(provinces.row(&ProvinceId::new(id)).unwrap(), |c| {
+                &c.development
+            })
+        };
+        assert_eq!(*development(large).unwrap(), 7.0);
         // Replace only the province IDs of a complete payload.
         let keys = |raw: i32| {
             let mut out = Encoder::new();
@@ -1011,7 +687,7 @@ mod tests {
             out.finish()
         };
         let mut out = Encoder::new();
-        payload(&[(1, 1.0, None, None)], &[]).encode(&mut out);
+        payload(&[(1, 1.0, None)], &[]).encode(&mut out);
         let rest = out.finish().split_off(keys(1).len());
         for raw in [-42, i32::MIN] {
             let bytes = [keys(raw), rest.clone()].concat();

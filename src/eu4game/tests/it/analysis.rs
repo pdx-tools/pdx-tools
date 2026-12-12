@@ -1,5 +1,5 @@
-use campaign_analysis::{History, Query, Selection, Session, View};
-use eu4game::analysis::{self, CountryDimension, CountryMetric, Eu4Analysis, Eu4Answer, Eu4Query};
+use campaign_analysis::{Query, Selection, Session, View};
+use eu4game::analysis::{self, CountryMetric, Eu4Analysis, Eu4Answer, Eu4Query};
 use eu4save::query::Query as SaveQuery;
 use eu4save::{CountryTag, ProvinceId};
 
@@ -22,10 +22,7 @@ fn observations_agree_with_the_parsed_save() {
     let mut layouts = Vec::new();
     let mut session = Session::<Eu4Analysis>::new();
     for (name, date, total, italy_provinces, italy_development) in SAVES {
-        let mut save = crate::parse(name).save;
-        let milan = save.game.provinces.get_mut(&ProvinceId::new(104)).unwrap();
-        milan.religion = Some(String::from("catholic"));
-        let query = SaveQuery::from_save(save);
+        let query = parse(name);
         let observed = analysis::extract(&query, String::from(name)).unwrap();
         assert_eq!(observed.descriptor.date, date);
         assert_eq!(observed.payload().owned_development(), total, "{name}");
@@ -67,29 +64,19 @@ fn observations_agree_with_the_parsed_save() {
     assert_eq!(session.memory().layouts, 3);
 
     let view = View::select(session.store(), &campaigns[0], &Selection::All);
-    let rows = |query: Eu4Query| {
-        let (Eu4Answer::WorldDevelopment(History { rows })
-        | Eu4Answer::ProvinceDevelopment(History { rows })) = query.answer(&view)
-        else {
-            panic!("history");
+    let values = |query: Eu4Query| {
+        let Eu4Answer::WorldDevelopment(values) = query.answer(&view) else {
+            panic!("values");
         };
-        rows.into_iter()
-            .map(|row| (row.date, row.value))
-            .collect::<Vec<_>>()
+        values
     };
     let expected = |pick: fn(&(&str, &str, f64, f64, f64)) -> f64| {
         SAVES
             .iter()
-            .map(|save| (save.1.to_owned(), Some(pick(save))))
+            .map(|save| Some(pick(save)))
             .collect::<Vec<_>>()
     };
-    assert_eq!(rows(Eu4Query::WorldDevelopment), expected(|save| save.2));
-    assert_eq!(
-        rows(Eu4Query::ProvinceDevelopment {
-            province_ids: ITALY.map(|id| ProvinceId::from(i32::from(id))).to_vec()
-        }),
-        expected(|save| save.3)
-    );
+    assert_eq!(values(Eu4Query::WorldDevelopment), expected(|save| save.2));
 
     let development: Vec<_> = SAVES.iter().map(|save| Some(save.4)).collect();
     let Eu4Answer::CountrySeries(series) = (Eu4Query::CountrySeries {
@@ -100,22 +87,6 @@ fn observations_agree_with_the_parsed_save() {
         panic!("country series");
     };
     assert_eq!(series[0].values, development);
-    let Eu4Answer::CountryBreakdown(religions) = (Eu4Query::CountryBreakdown {
-        tag: italy,
-        dimension: CountryDimension::Religion,
-    })
-    .answer(&view) else {
-        panic!("country breakdown");
-    };
-    let religions: Vec<_> = religions.into_iter().map(|x| (x.key, x.values)).collect();
-    let breakdown = vec![
-        (String::from("catholic"), vec![Some(40.0); 3]),
-        (
-            String::from("protestant"),
-            vec![Some(343.0), Some(343.0), Some(543.0)],
-        ),
-    ];
-    assert_eq!(religions, breakdown);
 }
 
 #[test]

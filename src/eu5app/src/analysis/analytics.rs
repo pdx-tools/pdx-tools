@@ -4,9 +4,9 @@
 
 use crate::population::POP_SIZE_SCALE;
 use campaign_analysis::{
-    ColumnError, Columns, DecodeError, Decoder, Encoder, History, NullableColumn, PayloadError,
-    PrefixKey, Prefixed, RowColumns, Series, Table, TableError, TextId, TextRegistry, TextRow,
-    Texts, View, check_length,
+    ColumnError, Columns, DecodeError, Decoder, Encoder, NullableColumn, PayloadError, PrefixKey,
+    Prefixed, RowColumns, Series, Table, TableError, TextId, TextRegistry, TextRow, Texts, View,
+    check_length,
 };
 use eu5save::hash::FxHashMap;
 use eu5save::models::{
@@ -1166,14 +1166,17 @@ pub fn catalog(view: &View<'_, Eu5Analysis>) -> AnalyticsCatalog {
     }
 }
 
-pub fn world_series(view: &View<'_, Eu5Analysis>, metric: CountryMetric) -> History {
-    view.series(|snapshot| {
-        let countries = &snapshot.payload().analytics.countries;
-        if countries.is_empty() {
-            return None;
-        }
-        countries.columns().world_total(metric)
-    })
+pub fn world_series(view: &View<'_, Eu5Analysis>, metric: CountryMetric) -> Vec<Option<f64>> {
+    view.snapshots()
+        .iter()
+        .map(|snapshot| {
+            let countries = &snapshot.payload().analytics.countries;
+            if countries.is_empty() {
+                return None;
+            }
+            countries.columns().world_total(metric)
+        })
+        .collect()
 }
 
 pub fn country_series(
@@ -1351,49 +1354,52 @@ pub fn market_weighted_price(
     view: &View<'_, Eu5Analysis>,
     good: String,
     centers: Option<Vec<LocationId>>,
-) -> History {
+) -> Vec<Option<f64>> {
     let filter: Option<HashSet<u32>> =
         centers.map(|list| list.into_iter().map(LocationId::value).collect());
-    view.series(|snapshot| {
-        if filter.as_ref().is_some_and(HashSet::is_empty) {
-            return None;
-        }
-        let analytics = &snapshot.payload().analytics;
-        let good_row = analytics.goods.find(&good)?;
-        let rows = analytics.market_goods.prefix_range(&good_row);
-        let market_centers = &analytics.markets.columns().center;
-        let mut weighted_price = 0.0;
-        let mut volume = 0.0;
-        for ((key, price), taken) in rows
-            .keys()
-            .iter()
-            .zip(rows.values(|c| &c.price))
-            .zip(rows.values(|c| &c.total_taken))
-        {
-            let Some(market_row) = analytics.market_offset(key.market) else {
-                continue;
-            };
-            let center = market_centers[market_row];
-            if filter
-                .as_ref()
-                .is_some_and(|allowed| !allowed.contains(&center))
-            {
-                continue;
+    view.snapshots()
+        .iter()
+        .map(|snapshot| {
+            if filter.as_ref().is_some_and(HashSet::is_empty) {
+                return None;
             }
-            if let (Some(price), Some(taken)) = (price, taken)
-                && taken > 0.0
+            let analytics = &snapshot.payload().analytics;
+            let good_row = analytics.goods.find(&good)?;
+            let rows = analytics.market_goods.prefix_range(&good_row);
+            let market_centers = &analytics.markets.columns().center;
+            let mut weighted_price = 0.0;
+            let mut volume = 0.0;
+            for ((key, price), taken) in rows
+                .keys()
+                .iter()
+                .zip(rows.values(|c| &c.price))
+                .zip(rows.values(|c| &c.total_taken))
             {
-                let taken = f64::from(taken);
-                weighted_price += f64::from(price) * taken;
-                volume += taken;
+                let Some(market_row) = analytics.market_offset(key.market) else {
+                    continue;
+                };
+                let center = market_centers[market_row];
+                if filter
+                    .as_ref()
+                    .is_some_and(|allowed| !allowed.contains(&center))
+                {
+                    continue;
+                }
+                if let (Some(price), Some(taken)) = (price, taken)
+                    && taken > 0.0
+                {
+                    let taken = f64::from(taken);
+                    weighted_price += f64::from(price) * taken;
+                    volume += taken;
+                }
             }
-        }
-        if volume <= 0.0 {
-            return None;
-        }
-        let price = weighted_price / volume;
-        price.is_finite().then_some(price)
-    })
+            if volume <= 0.0 {
+                return None;
+            }
+            let price = weighted_price / volume;
+            price.is_finite().then_some(price)
+        })
+        .collect()
 }
 
 pub fn market_centers(view: &View<'_, Eu5Analysis>, country_id: CountryId) -> Vec<u32> {
