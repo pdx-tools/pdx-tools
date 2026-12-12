@@ -12,10 +12,10 @@ track-parse = []
 tsify = ["dep:tsify", "dep:wasm-bindgen", "campaign-analysis/tsify"]
 
 [dependencies]
-bumpalo = { workspace = true }
 arena-serde = { workspace = true }
-bitcode = { workspace = true }
 base64 = { workspace = true }
+bitcode = { workspace = true }
+bumpalo = { workspace = true }
 bytemuck = { workspace = true, features = ["derive"] }
 campaign-analysis = { workspace = true }
 eu5save = { workspace = true }
@@ -38,12 +38,12 @@ name = "it"
 path = "tests/it/main.rs"
 
 [dev-dependencies]
-campaign-analysis = { workspace = true }
 bytemuck = { workspace = true }
+campaign-analysis = { workspace = true }
 eu5app = { path = ".", features = ["game-install", "track-parse"] }
 insta = { workspace = true, features = ["glob"] }
 pdx-fixtures = { workspace = true }
+pdx-save-codec = { workspace = true }
 rstest = { workspace = true }
 serde_json = { workspace = true }
 tempfile = { workspace = true }
-pdx-save-codec = { workspace = true }

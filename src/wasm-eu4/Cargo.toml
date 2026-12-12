@@ -16,11 +16,11 @@ crate-type = ["cdylib", "rlib"]
 campaign-analysis = { workspace = true, features = ["wasm"] }
 eu4app = { workspace = true, features = ["tsify"] }
 eu4game = { default-features = false, features = ["tsify"], workspace = true }
-schemas = { workspace = true }
 eu4save = { default-features = false, features = ["tsify"] , workspace = true }
 js-sys = { workspace = true }
-pdx-zstd = { workspace = true }
 pdx-tokens = { workspace = true }
+pdx-zstd = { workspace = true }
+schemas = { workspace = true }
 serde = { features = ["derive"] , workspace = true }
 serde-wasm-bindgen = { workspace = true }
 tsify = { default-features = false, features = ["js"] , workspace = true }

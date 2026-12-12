@@ -15,10 +15,10 @@ wasm = ["tsify", "dep:js-sys"]
 doctest = false
 
 [dependencies]
+bitcode = { workspace = true }
 bytemuck = { workspace = true, features = ["extern_crate_alloc"] }
 jomini = { workspace = true }
 js-sys = { workspace = true, optional = true }
-bitcode = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 tsify = { workspace = true, optional = true }
 wasm-bindgen = { workspace = true, optional = true }
