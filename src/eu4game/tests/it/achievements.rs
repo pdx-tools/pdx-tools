@@ -87,7 +87,7 @@ fn eligibility_gates() {
         ("future country history", |s| {
             let date = s.meta.date.add_days(1);
             let history = &mut s.game.countries[0].1.history.events;
-            history.push((date, CountryEvent::Capital(1)));
+            history.push((date, CountryEvent::Capital(ProvinceId::new(1))));
         }),
         ("future war history", |s| {
             let date = s.meta.date.add_days(1);
