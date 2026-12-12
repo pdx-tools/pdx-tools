@@ -1,10 +1,7 @@
 use crate::{GameProvince, modifiers::ModifierCatalog};
 pub use eu4game_data::LATEST_MINOR;
 use eu4save::{CountryTag, ProvinceId};
-use schemas::{
-    eu4::Terrain,
-    flatbuffers::{Follow, Vector},
-};
+use schemas::flatbuffers::{Follow, Vector};
 use std::{cmp::Ordering, collections::HashMap};
 
 #[derive(Debug)]
@@ -49,12 +46,6 @@ pub enum NavalUnitKind {
     LightShip,
     Galley,
     Transport,
-}
-
-#[derive(Debug)]
-pub struct TerrainInfo {
-    pub terrain: Terrain,
-    pub local_development_cost: f32,
 }
 
 #[derive(Debug)]
@@ -136,14 +127,16 @@ impl<'a> Game<'a> {
         String::from(res)
     }
 
-    pub fn get_province(&self, key: &ProvinceId) -> Option<GameProvince> {
+    pub fn get_province(&self, key: &ProvinceId) -> Option<GameProvince<'a>> {
         let provs = self.data.provinces().unwrap();
+        let terrains = self.data.terrain().unwrap();
         let idx = binary_search_by(&provs, |x| x.key_compare_with_value(key.as_u16())).ok()?;
         let x = provs.get(idx);
         Some(GameProvince {
             id: ProvinceId::new(x.id() as i32),
             province_is_on_an_island: x.province_is_on_an_island(),
-            terrain: x.terrain(),
+            kind: x.kind(),
+            terrain: x.terrain().map(|x| terrains.get(usize::from(x))),
             center_x: x.center_x(),
             center_y: x.center_y(),
             climate: x.climate(),
@@ -157,12 +150,14 @@ impl<'a> Game<'a> {
     }
 
     /// Iterator provinces (excludes placholder ones)
-    pub fn provinces(&self) -> impl Iterator<Item = GameProvince> + 'a {
+    pub fn provinces(&self) -> impl Iterator<Item = GameProvince<'a>> + 'a {
         let provs = self.data.provinces().unwrap();
-        provs.iter().map(|x| GameProvince {
+        let terrains = self.data.terrain().unwrap();
+        provs.iter().map(move |x| GameProvince {
             id: ProvinceId::new(x.id() as i32),
             province_is_on_an_island: x.province_is_on_an_island(),
-            terrain: x.terrain(),
+            kind: x.kind(),
+            terrain: x.terrain().map(|x| terrains.get(usize::from(x))),
             center_x: x.center_x(),
             center_y: x.center_y(),
             climate: x.climate(),
@@ -378,17 +373,6 @@ impl<'a> Game<'a> {
             },
         })
     }
-
-    pub fn terrain_infos(&self) -> impl Iterator<Item = TerrainInfo> + 'a {
-        self.data.terrain().unwrap().iter().map(|x| TerrainInfo {
-            terrain: x.id(),
-            local_development_cost: x.local_development_cost(),
-        })
-    }
-
-    pub fn terrain_info(&self, terrain: schemas::eu4::Terrain) -> Option<TerrainInfo> {
-        self.terrain_infos().find(|x| x.terrain == terrain)
-    }
 }
 
 pub fn binary_search_by<'a, 'b: 'a, T, F>(haystack: &'b Vector<T>, mut f: F) -> Result<usize, usize>
@@ -430,5 +414,15 @@ mod tests {
             let counts = (game.total_provinces(), game.provinces().count());
             assert_eq!(counts, (total, provinces), "1.{minor}");
         }
+    }
+
+    #[test]
+    fn only_land_provinces_have_a_terrain() {
+        let game = Game::from_flatbuffer(eu4game_data::game_data(37));
+        let terrain = |id| game.get_province(&ProvinceId::new(id)).unwrap().terrain;
+        assert_eq!(terrain(1), Some("grasslands"), "Stockholm");
+        assert_eq!(terrain(354), Some("coastal_desert"));
+        assert_eq!(terrain(1252), None, "a sea province");
+        assert_eq!(game.localize("coastal_desert"), Some("Coastal Desert"));
     }
 }

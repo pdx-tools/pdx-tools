@@ -16,6 +16,16 @@ pub struct Terrain {
     pub tree: HashMap<String, TreeTerrain>,
 }
 
+/// A terrain category, as its position in the categories of terrain.txt
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct TerrainId(u8);
+
+impl TerrainId {
+    pub fn index(self) -> u8 {
+        self.0
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TerrainOverridePrecedence {
     /// Keep the first category for a province.
@@ -48,7 +58,7 @@ pub struct TerrainCategory {
     #[serde(default)]
     pub terrain_override: Vec<u16>,
     #[serde(default)]
-    pub local_development_cost: f32,
+    pub is_water: bool,
 }
 
 #[derive(Deserialize, Debug, Clone)]
@@ -98,29 +108,24 @@ impl ClimateData {
 }
 
 impl Terrain {
-    pub fn overrides(&self) -> HashMap<u16, String> {
-        let mut result = HashMap::new();
-        for (terrain_key, cat) in &self.categories {
-            for &t_override in &cat.terrain_override {
-                result
-                    .entry(t_override)
-                    .or_insert_with(|| terrain_key.clone());
-            }
-        }
-
-        result
+    /// The key of a terrain category, like `coastal_desert`
+    pub fn key(&self, id: TerrainId) -> &str {
+        &self.categories[usize::from(id.0)].0
     }
 
+    fn category(&self, name: &str) -> Option<TerrainId> {
+        let index = self.categories.iter().position(|(key, _)| key == name)?;
+        Some(TerrainId(index as u8))
+    }
+
+    /// The terrain category that terrain.txt sets for a province
     pub fn province_terrain_overrides(
         &self,
         precedence: TerrainOverridePrecedence,
-    ) -> HashMap<u16, schemas::eu4::Terrain> {
+    ) -> HashMap<u16, TerrainId> {
         let mut result = HashMap::new();
-        for (terrain_name, category) in &self.categories {
-            let Some(terrain) = terrain_from_name(terrain_name) else {
-                continue;
-            };
-
+        for (terrain, (_, category)) in self.categories.iter().enumerate() {
+            let terrain = TerrainId(terrain as u8);
             for &province_id in &category.terrain_override {
                 match precedence {
                     TerrainOverridePrecedence::First => {
@@ -136,10 +141,11 @@ impl Terrain {
         result
     }
 
-    fn terrain_indices(&self) -> HashMap<u8, schemas::eu4::Terrain> {
+    /// The terrain category of each terrain.bmp palette index
+    fn terrain_indices(&self) -> HashMap<u8, TerrainId> {
         let mut result = HashMap::new();
         for graphical in self.terrain.values() {
-            let Some(terrain) = terrain_from_name(&graphical.ty) else {
+            let Some(terrain) = self.category(&graphical.ty) else {
                 continue;
             };
 
@@ -151,10 +157,11 @@ impl Terrain {
         result
     }
 
-    fn terrain_representatives(&self) -> HashMap<schemas::eu4::Terrain, u8> {
-        let mut result: HashMap<schemas::eu4::Terrain, u8> = HashMap::new();
+    /// The lowest terrain.bmp palette index of each terrain category
+    fn terrain_representatives(&self) -> HashMap<TerrainId, u8> {
+        let mut result: HashMap<TerrainId, u8> = HashMap::new();
         for graphical in self.terrain.values() {
-            let Some(terrain) = terrain_from_name(&graphical.ty) else {
+            let Some(terrain) = self.category(&graphical.ty) else {
                 continue;
             };
 
@@ -173,7 +180,7 @@ impl Terrain {
         let mut result = HashMap::new();
         let representatives = self.terrain_representatives();
         for tree in self.tree.values() {
-            let Some(terrain) = terrain_from_name(&tree.terrain) else {
+            let Some(terrain) = self.category(&tree.terrain) else {
                 continue;
             };
             let Some(&representative) = representatives.get(&terrain) else {
@@ -189,34 +196,14 @@ impl Terrain {
     }
 }
 
-fn terrain_from_name(name: &str) -> Option<schemas::eu4::Terrain> {
-    Some(match name {
-        "grasslands" | "plains" => schemas::eu4::Terrain::Grasslands,
-        "hills" => schemas::eu4::Terrain::Hills,
-        "mountain" | "mountains" => schemas::eu4::Terrain::Mountains,
-        "desert" => schemas::eu4::Terrain::Desert,
-        "farmlands" => schemas::eu4::Terrain::Farmlands,
-        "forest" => schemas::eu4::Terrain::Forest,
-        "ocean" => schemas::eu4::Terrain::Ocean,
-        "inland_ocean" => schemas::eu4::Terrain::InlandOcean,
-        "coastal_desert" => schemas::eu4::Terrain::CoastalDesert,
-        "savannah" => schemas::eu4::Terrain::Savannah,
-        "drylands" => schemas::eu4::Terrain::Drylands,
-        "highlands" => schemas::eu4::Terrain::Highlands,
-        "coastline" => schemas::eu4::Terrain::Coastline,
-        "glacier" => schemas::eu4::Terrain::Glacier,
-        "impassable_mountains" => schemas::eu4::Terrain::ImpassableMountain,
-        "marsh" => schemas::eu4::Terrain::Marsh,
-        "steppe" => schemas::eu4::Terrain::Steppe,
-        "wasteland" => schemas::eu4::Terrain::Wasteland,
-        "jungle" => schemas::eu4::Terrain::Jungle,
-        "woods" => schemas::eu4::Terrain::Woods,
-        _ => return None,
-    })
-}
-
-pub fn parse_terrain_txt(data: &[u8]) -> Terrain {
-    crate::eu4::deserialize(data).unwrap()
+pub fn parse_terrain_txt(data: &[u8]) -> anyhow::Result<Terrain> {
+    let terrain: Terrain = crate::eu4::deserialize(data).context("unable to parse terrain.txt")?;
+    // A TerrainId is a byte
+    ensure!(
+        terrain.categories.len() <= 256,
+        "terrain.txt has more than 256 categories"
+    );
+    Ok(terrain)
 }
 
 pub fn parse_default_map(data: &[u8]) -> DefaultMap {
@@ -406,19 +393,23 @@ pub fn calculate_island_provinces(
         .collect()
 }
 
-/// Return the terrain of each province.
+/// Return the terrain category of each province, as an index into the
+/// categories of terrain.txt.
 ///
 /// A province gets its terrain from the most common terrain of its pixels,
 /// unless terrain.txt overrides it.
 pub fn calculate_province_terrains(
     provinces: &ProvinceRaster,
-    terrain_txt: &[u8],
+    terrain: &Terrain,
     terrain_bmp: &[u8],
     trees_bmp: Option<&[u8]>,
     override_precedence: TerrainOverridePrecedence,
-) -> anyhow::Result<HashMap<u16, schemas::eu4::Terrain>> {
-    let terrain = parse_terrain_txt(terrain_txt);
-    let counts = terrain_counts(&terrain, provinces, terrain_bmp, trees_bmp)?;
+) -> anyhow::Result<HashMap<u16, TerrainId>> {
+    let counts = terrain_counts(terrain, provinces, terrain_bmp, trees_bmp)?;
+
+    // Ties go to the terrain that is first in the terrain.bmp palette
+    let representatives = terrain.terrain_representatives();
+    let palette_order = |terrain: &TerrainId| representatives[terrain];
 
     let mut result = terrain.province_terrain_overrides(override_precedence);
     for (province_id, province_counts) in counts {
@@ -426,7 +417,9 @@ pub fn calculate_province_terrains(
             province_counts
                 .into_iter()
                 .max_by(|(terrain_a, count_a), (terrain_b, count_b)| {
-                    count_a.cmp(count_b).then_with(|| terrain_b.cmp(terrain_a))
+                    count_a
+                        .cmp(count_b)
+                        .then_with(|| palette_order(terrain_b).cmp(&palette_order(terrain_a)))
                 })
         else {
             continue;
@@ -442,7 +435,7 @@ fn terrain_counts(
     provinces: &ProvinceRaster,
     terrain_bmp: &[u8],
     trees_bmp: Option<&[u8]>,
-) -> anyhow::Result<HashMap<u16, HashMap<schemas::eu4::Terrain, usize>>> {
+) -> anyhow::Result<HashMap<u16, HashMap<TerrainId, usize>>> {
     let width = provinces.width();
     let height = provinces.height();
     let terrain_bmp = Bmp::parse(terrain_bmp).context("unable to parse terrain.bmp")?;
@@ -471,32 +464,32 @@ fn terrain_counts(
         )?;
     }
 
-    let mut counts: HashMap<u16, HashMap<schemas::eu4::Terrain, usize>> = HashMap::new();
+    // Water pixels do not count, and wooded pixels count twice
+    let pixel_weights: Vec<usize> = terrain
+        .categories
+        .iter()
+        .map(|(key, category)| match key.as_str() {
+            _ if category.is_water => 0,
+            "forest" | "jungle" | "woods" => 2,
+            _ => 1,
+        })
+        .collect();
+
+    let mut counts: HashMap<u16, HashMap<TerrainId, usize>> = HashMap::new();
     for (&province_id, &terrain_index) in provinces.ids().iter().zip(canonical_terrain.iter()) {
         let Some(terrain) = terrain_indices_by_type.get(&terrain_index).copied() else {
             continue;
         };
-        if matches!(
-            terrain,
-            schemas::eu4::Terrain::Ocean | schemas::eu4::Terrain::InlandOcean
-        ) {
+        let weight = pixel_weights[usize::from(terrain.0)];
+        if weight == 0 {
             continue;
         }
 
-        let count = counts
+        *counts
             .entry(province_id)
             .or_default()
             .entry(terrain)
-            .or_insert(0);
-        *count += 1;
-        if matches!(
-            terrain,
-            schemas::eu4::Terrain::Forest
-                | schemas::eu4::Terrain::Jungle
-                | schemas::eu4::Terrain::Woods
-        ) {
-            *count += 1;
-        }
+            .or_insert(0) += weight;
     }
 
     Ok(counts)
@@ -637,7 +630,9 @@ pub fn calculate_port_provinces(provinces: &ProvinceRaster, sea: &HashSet<u16>) 
 #[derive(Debug, Clone, PartialEq)]
 pub struct GameProvince {
     pub id: ProvinceId,
-    pub terrain: schemas::eu4::Terrain,
+    pub kind: schemas::eu4::ProvinceKind,
+    /// Only a land province has a terrain
+    pub terrain: Option<TerrainId>,
     pub province_is_on_an_island: bool,
     pub has_port: bool,
     pub climate: schemas::eu4::Climate,
@@ -685,27 +680,19 @@ mod tests {
         }     
         ";
 
-        let terrain = parse_terrain_txt(data.as_bytes());
+        let terrain = parse_terrain_txt(data.as_bytes()).unwrap();
         assert_eq!(terrain.terrain.get("grasslands").unwrap().color[0], 0);
         assert_eq!(terrain.terrain.get("hills").unwrap().color[0], 1);
 
-        let terrain_overrides = terrain.overrides();
-        assert_eq!(terrain_overrides.get(&1), None);
-        assert_eq!(
-            terrain_overrides.get(&104).unwrap(),
-            &String::from("grasslands")
-        );
-        assert_eq!(
-            terrain_overrides.get(&109).unwrap(),
-            &String::from("grasslands")
-        );
-        assert_eq!(terrain_overrides.get(&70).unwrap(), &String::from("hills"));
-
         let first = terrain.province_terrain_overrides(TerrainOverridePrecedence::First);
-        assert_eq!(first.get(&104), Some(&schemas::eu4::Terrain::Grasslands));
+        let key = |id: u16| first.get(&id).map(|x| terrain.key(*x));
+        assert_eq!(key(1), None);
+        assert_eq!(key(70), Some("hills"));
+        assert_eq!(key(104), Some("grasslands"));
+        assert_eq!(key(109), Some("grasslands"));
 
         let last = terrain.province_terrain_overrides(TerrainOverridePrecedence::Last);
-        assert_eq!(last.get(&104), Some(&schemas::eu4::Terrain::Hills));
+        assert_eq!(last.get(&104).map(|x| terrain.key(*x)), Some("hills"));
     }
 
     #[test]

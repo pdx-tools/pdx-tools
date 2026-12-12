@@ -2,9 +2,7 @@
 //! keeps the source and adds its active rows, scaled by what the save
 //! records. This is the only code that knows the layout of the save.
 
-use super::{
-    Certainty, Contribution, ModifierResolver, Scope, Truth, climate_name, fixed, terrain_name,
-};
+use super::{Certainty, Contribution, ModifierResolver, Scope, Truth, climate_name, fixed};
 use eu4game::modifiers::{
     MODIFIER_VALUE_SCALE, ModifierRole, ModifierRow, ModifierScale, ModifierScope,
     ModifierSourceKind as Kind, ScaleArg,
@@ -949,7 +947,9 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
         let game_province = self.ws.game.get_province(&id);
 
         if let Some(game_province) = game_province {
-            sink.source(Kind::Terrain, terrain_name(game_province.terrain), local);
+            if let Some(terrain) = game_province.terrain {
+                sink.source(Kind::Terrain, terrain, local);
+            }
             sink.scaled_static(climate_name(game_province.climate), ONE);
         }
 

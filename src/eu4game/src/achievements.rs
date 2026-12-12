@@ -2006,7 +2006,7 @@ impl<'a> AchievementHunter<'a> {
                     .filter(|x| {
                         self.game
                             .get_province(x)
-                            .is_none_or(|x| x.terrain == schemas::eu4::Terrain::Grasslands)
+                            .is_none_or(|x| x.terrain == Some("grasslands"))
                     })
                     .all(|prov| self.owns_or_non_sovereign_subject_of_id(prov))
             })
@@ -2565,12 +2565,8 @@ impl<'a> AchievementHunter<'a> {
                 .iter()
                 .filter(|(_, prov)| prov.owner.as_ref() == Some(&self.tag))
                 .all(|(id, _)| {
-                    self.game.get_province(id).is_some_and(|x| {
-                        matches!(
-                            x.terrain,
-                            schemas::eu4::Terrain::Desert | schemas::eu4::Terrain::CoastalDesert
-                        )
-                    })
+                    let terrain = self.game.get_province(id).and_then(|x| x.terrain);
+                    matches!(terrain, Some("desert" | "coastal_desert"))
                 })
         } else {
             false

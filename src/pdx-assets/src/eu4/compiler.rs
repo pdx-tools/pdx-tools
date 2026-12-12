@@ -33,7 +33,7 @@ struct GameData<'a> {
     superregions: &'a [(String, Vec<String>)],
     continents: &'a [(String, Vec<ProvinceId>)],
     culture_groups: &'a [(String, Vec<String>)],
-    terrain: &'a [(schemas::eu4::Terrain, f32)],
+    terrain: &'a [String],
     provinces: &'a [GameProvince],
     center_locations: &'a HashMap<u16, (u16, u16)>,
     localization: &'a HashMap<String, String>,
@@ -63,8 +63,10 @@ where
     let persons = generate_ruler_personalities(fs, imaging, &localization, out_dir, options)?;
     let advs = generate_advisors(fs, imaging, &localization, out_dir, options)?;
     let center_locations = translate_map(fs, imaging, out_dir, options)?;
-    let (total_provs, provs) = generate_provinces(fs, game_version, &center_locations)?;
-    let terrain = generate_terrain(fs)?;
+    let terrain_txt = map::parse_terrain_txt(&fs.read_file("map/terrain.txt")?)?;
+    let (total_provs, provs) =
+        generate_provinces(fs, game_version, &terrain_txt, &center_locations)?;
+    let terrain: Vec<_> = terrain_txt.categories.into_iter().map(|x| x.0).collect();
 
     // Generate map data
     let areas = generate_areas(fs)?;
@@ -402,6 +404,7 @@ where
 fn generate_provinces<P: FileProvider + ?Sized>(
     fs: &P,
     game_version: &str,
+    terrain: &map::Terrain,
     center_locations: &HashMap<u16, (u16, u16)>,
 ) -> anyhow::Result<(usize, Vec<GameProvince>)> {
     let default_map = map::parse_default_map(&fs.read_file("map/default.map")?);
@@ -442,30 +445,38 @@ fn generate_provinces<P: FileProvider + ?Sized>(
         .transpose()?;
     let calculated_terrains = map::calculate_province_terrains(
         &provinces,
-        &fs.read_file("map/terrain.txt")?,
+        terrain,
         &fs.read_file("map/terrain.bmp")?,
         trees.as_deref(),
         map::TerrainOverridePrecedence::for_game_version(game_version),
     )?;
 
-    let mut terrains = Vec::new();
+    use schemas::eu4::ProvinceKind;
+    let mut result = Vec::new();
     for (&id, _) in center_locations.iter().filter(|&(&id, _)| id != 0) {
-        let terrain = if ocean_provs.contains(&ProvinceId::from(i32::from(id))) {
-            schemas::eu4::Terrain::Ocean
+        let kind = if ocean_provs.contains(&ProvinceId::from(i32::from(id))) {
+            ProvinceKind::Ocean
         } else if lake_provs.contains(&ProvinceId::from(i32::from(id))) {
-            schemas::eu4::Terrain::Lake
+            ProvinceKind::Lake
         } else if impassable_provs.contains(&id) {
-            schemas::eu4::Terrain::Wasteland
+            ProvinceKind::Wasteland
         } else {
-            calculated_terrains
-                .get(&id)
-                .copied()
-                .with_context(|| format!("terrain is missing for province {id}"))?
+            ProvinceKind::Land
+        };
+        let terrain = match kind {
+            ProvinceKind::Land => Some(
+                calculated_terrains
+                    .get(&id)
+                    .copied()
+                    .with_context(|| format!("terrain is missing for province {id}"))?,
+            ),
+            _ => None,
         };
 
         let id = ProvinceId::from(i32::from(id));
-        terrains.push(GameProvince {
+        result.push(GameProvince {
             id,
+            kind,
             terrain,
             province_is_on_an_island: island_provs.contains(&id.as_u16()),
             has_port: port_provs.contains(&id.as_u16()),
@@ -476,22 +487,17 @@ fn generate_provinces<P: FileProvider + ?Sized>(
         });
     }
 
-    terrains.sort_by_key(|x| x.id);
-    terrains.dedup();
+    result.sort_by_key(|x| x.id);
+    result.dedup();
 
     let mapped_water = ocean_provs
         .iter()
         .chain(lake_provs.iter())
         .filter(|id| center_locations.contains_key(&id.as_u16()))
         .collect::<HashSet<_>>();
-    let emitted_water = terrains
+    let emitted_water = result
         .iter()
-        .filter(|province| {
-            matches!(
-                province.terrain,
-                schemas::eu4::Terrain::Ocean | schemas::eu4::Terrain::Lake
-            )
-        })
+        .filter(|province| matches!(province.kind, ProvinceKind::Ocean | ProvinceKind::Lake))
         .map(|province| &province.id)
         .collect::<HashSet<_>>();
     anyhow::ensure!(
@@ -501,41 +507,7 @@ fn generate_provinces<P: FileProvider + ?Sized>(
         emitted_water.difference(&mapped_water),
     );
 
-    Ok((total_provs, terrains))
-}
-
-fn generate_terrain<P: FileProvider + ?Sized>(
-    fs: &P,
-) -> anyhow::Result<Vec<(schemas::eu4::Terrain, f32)>> {
-    let terrain_data = fs.read_file("map/terrain.txt")?;
-    let terrain = map::parse_terrain_txt(&terrain_data)
-        .categories
-        .into_iter()
-        .filter_map(|(terrain, data)| {
-            let terrain = match terrain.as_str() {
-                "grasslands" => Some(schemas::eu4::Terrain::Grasslands),
-                "hills" => Some(schemas::eu4::Terrain::Hills),
-                "mountain" => Some(schemas::eu4::Terrain::Mountains),
-                "desert" => Some(schemas::eu4::Terrain::Desert),
-                "marsh" => Some(schemas::eu4::Terrain::Marsh),
-                "farmlands" => Some(schemas::eu4::Terrain::Farmlands),
-                "forest" => Some(schemas::eu4::Terrain::Forest),
-                "coastal_desert" => Some(schemas::eu4::Terrain::CoastalDesert),
-                "coastline" => Some(schemas::eu4::Terrain::Coastline),
-                "savannah" => Some(schemas::eu4::Terrain::Savannah),
-                "drylands" => Some(schemas::eu4::Terrain::Drylands),
-                "highlands" => Some(schemas::eu4::Terrain::Highlands),
-                "woods" => Some(schemas::eu4::Terrain::Woods),
-                "jungle" => Some(schemas::eu4::Terrain::Jungle),
-                "steppe" => Some(schemas::eu4::Terrain::Steppe),
-                "glacier" => Some(schemas::eu4::Terrain::Glacier),
-                "pti" | "ocean" | "inland_ocean" | "wasteland" | "impassable_mountains" => None,
-                x => panic!("unknown terrain: {}", x),
-            }?;
-            Some((terrain, data.local_development_cost))
-        })
-        .collect::<Vec<_>>();
-    Ok(terrain)
+    Ok((total_provs, result))
 }
 
 fn generate_areas<P: FileProvider + ?Sized>(
@@ -1350,12 +1322,13 @@ fn generate_output_files(out_game_dir: &Path, game_data: &GameData) -> anyhow::R
             &mut buffer,
             &schemas::eu4::ProvinceArgs {
                 id: province.id.as_u16(),
-                terrain: province.terrain,
+                terrain: province.terrain.map(map::TerrainId::index),
                 province_is_on_an_island: province.province_is_on_an_island,
                 center_x,
                 center_y,
                 climate: province.climate,
                 has_port: Some(province.has_port),
+                kind: province.kind,
             },
         );
         provinces.push(entry);
@@ -1363,22 +1336,16 @@ fn generate_output_files(out_game_dir: &Path, game_data: &GameData) -> anyhow::R
     let provinces = buffer.create_vector(&provinces);
 
     // TERRAIN
-    let mut terrains = Vec::new();
-    for (terrain, local_dev) in game_data.terrain.iter() {
-        let entry = schemas::eu4::TerrainInfo::create(
-            &mut buffer,
-            &schemas::eu4::TerrainInfoArgs {
-                id: *terrain,
-                local_development_cost: *local_dev,
-            },
-        );
-        terrains.push(entry);
-    }
+    let terrains: Vec<_> = game_data
+        .terrain
+        .iter()
+        .map(|key| buffer.create_string(key))
+        .collect();
     let terrain = buffer.create_vector(&terrains);
 
     // LOCALIZATION
-    // Keep culture names, and area names that lack the _area suffix, like
-    // basque_country.
+    // Keep culture and terrain names, and area names that lack the _area
+    // suffix, like basque_country.
     let keys: HashSet<&str> = game_data
         .areas
         .iter()
@@ -1389,6 +1356,7 @@ fn generate_output_files(out_game_dir: &Path, game_data: &GameData) -> anyhow::R
                 .iter()
                 .flat_map(|(_, cultures)| cultures.iter().map(String::as_str)),
         )
+        .chain(game_data.terrain.iter().map(String::as_str))
         .collect();
     let mut localization_vec: Vec<_> = game_data
         .localization

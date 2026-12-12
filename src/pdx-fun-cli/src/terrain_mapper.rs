@@ -48,9 +48,10 @@ impl TerrainMapperArgs {
             &read_map_file(&*provider, prefix, "definition.csv")?,
             &read_map_file(&*provider, prefix, "provinces.bmp")?,
         )?;
+        let terrain = map::parse_terrain_txt(&read_map_file(&*provider, prefix, "terrain.txt")?)?;
         let calculated = map::calculate_province_terrains(
             &provinces,
-            &read_map_file(&*provider, prefix, "terrain.txt")?,
+            &terrain,
             &read_map_file(&*provider, prefix, "terrain.bmp")?,
             Some(&trees),
             override_precedence,
@@ -58,8 +59,8 @@ impl TerrainMapperArgs {
 
         let mut calculated: Vec<_> = calculated.into_iter().collect();
         calculated.sort_unstable_by_key(|(id, _)| *id);
-        for (id, terrain) in calculated {
-            println!("{id}\t{}", terrain.variant_name().unwrap_or("unknown"));
+        for (id, province_terrain) in calculated {
+            println!("{id}\t{}", terrain.key(province_terrain));
         }
 
         Ok(ExitCode::SUCCESS)

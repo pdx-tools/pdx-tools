@@ -23,8 +23,8 @@ impl ProvinceBordersArgs {
         for record in game.provinces().unwrap().iter() {
             province_terrains.insert(record.id());
             let is_ocean = matches!(
-                record.terrain(),
-                schemas::eu4::Terrain::Ocean | schemas::eu4::Terrain::Lake
+                record.kind(),
+                schemas::eu4::ProvinceKind::Ocean | schemas::eu4::ProvinceKind::Lake
             );
             if is_ocean {
                 ocean_provs.insert(record.id());

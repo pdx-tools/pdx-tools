@@ -1,40 +1,16 @@
 namespace Rakaly.Eu4;
 
-enum Terrain : ubyte {
-  Grasslands = 0,
-  Hills = 1,
-  Mountains = 2,
-  Desert = 3,
-  Farmlands = 10,
-  Forest = 12,
-  Ocean = 15,
-  InlandOcean = 17,
-  CoastalDesert = 19,
-  Savannah = 20,
-  Drylands = 22,
-  Highlands = 23,
-  Coastline = 35,
-
-  Glacier,
-  ImpassableMountain,
-  Marsh,
-  Steppe,
-  Wasteland,
+enum ProvinceKind : ubyte {
+  Land,
+  Ocean,
   Lake,
-
-  Jungle = 254,
-  Woods = 255,
+  Wasteland,
 }
 
 struct Rgb {
   r:uint8;
   g:uint8;
   b:uint8;
-}
-
-table TerrainInfo {
-  id:Terrain;
-  local_development_cost:float32;
 }
 
 table Country {
@@ -55,13 +31,16 @@ enum Climate : ubyte {
 
 table Province {
   id:uint16 (key);
-  terrain:Terrain;
+
+  /// Index into Game.terrain. Only land provinces have a terrain.
+  terrain:ubyte = null;
   province_is_on_an_island:bool;
   center_x: uint16;
   center_y: uint16;
   climate:Climate;
   // Null in data compiled before this field
   has_port:bool = null;
+  kind:ProvinceKind;
 }
 
 table EntryUI16List {
@@ -559,7 +538,8 @@ table Game {
   religions:[Religion];
   land_units:[LandUnit];
   naval_units:[NavalUnit];
-  terrain:[TerrainInfo];
+  /// The terrain categories of map/terrain.txt by key. Mods add their own.
+  terrain:[string];
   modifiers:ModifierCatalog;
 }
 

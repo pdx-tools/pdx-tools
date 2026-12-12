@@ -478,7 +478,8 @@ impl Eu4Workspace<'_> {
                 terrain: self
                     .game
                     .get_province(id)
-                    .map(|x| terrain_name(x.terrain))
+                    .and_then(|x| x.terrain)
+                    .map(|x| self.game.localize(x).unwrap_or(x).to_string())
                     .unwrap_or_default(),
                 region: prov_region
                     .get(id)
@@ -792,29 +793,5 @@ impl Eu4Workspace<'_> {
                     })
             })
             .collect()
-    }
-}
-
-/// The terrain name as the game shows it, e.g. "Coastal Desert".
-fn terrain_name(terrain: schemas::eu4::Terrain) -> String {
-    let name = terrain.variant_name().unwrap_or_default();
-    let mut result = String::with_capacity(name.len() + 2);
-    for (i, c) in name.char_indices() {
-        if i > 0 && c.is_ascii_uppercase() {
-            result.push(' ');
-        }
-        result.push(c);
-    }
-    result
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use schemas::eu4::Terrain;
-
-    #[test]
-    fn terrain_names_match_the_game() {
-        assert_eq!(terrain_name(Terrain::CoastalDesert), "Coastal Desert");
     }
 }

@@ -69,14 +69,14 @@ pub async fn render_screenshot(
     // political border on it.
     let save = parsed.query.save();
     for province in game.provinces() {
-        let flags = match province.terrain {
-            schemas::eu4::Terrain::Ocean => {
+        let flags = match province.kind {
+            eu4game::ProvinceKind::Ocean => {
                 LocationFlags::WATER.union(LocationFlags::NO_LOCATION_BORDERS)
             }
-            schemas::eu4::Terrain::Lake => {
+            eu4game::ProvinceKind::Lake => {
                 LocationFlags::LAKE.union(LocationFlags::NO_LOCATION_BORDERS)
             }
-            schemas::eu4::Terrain::Wasteland => {
+            eu4game::ProvinceKind::Wasteland => {
                 LocationFlags::IMPASSABLE.union(LocationFlags::NO_LOCATION_BORDERS)
             }
             _ => {

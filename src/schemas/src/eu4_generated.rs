@@ -3,13 +3,6 @@
 
 // @generated
 
-#![allow(
-    missing_debug_implementations,
-    unused_lifetimes,
-    unsafe_op_in_unsafe_fn,
-    clippy::all
-)]
-
 use core::mem;
 use core::cmp::Ordering;
 
@@ -34,116 +27,48 @@ pub mod eu_4 {
   use self::flatbuffers::{EndianScalar, Follow};
 
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
-pub const ENUM_MIN_TERRAIN: u8 = 0;
+pub const ENUM_MIN_PROVINCE_KIND: u8 = 0;
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
-pub const ENUM_MAX_TERRAIN: u8 = 255;
+pub const ENUM_MAX_PROVINCE_KIND: u8 = 3;
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
 #[allow(non_camel_case_types)]
-pub const ENUM_VALUES_TERRAIN: [Terrain; 21] = [
-  Terrain::Grasslands,
-  Terrain::Hills,
-  Terrain::Mountains,
-  Terrain::Desert,
-  Terrain::Farmlands,
-  Terrain::Forest,
-  Terrain::Ocean,
-  Terrain::InlandOcean,
-  Terrain::CoastalDesert,
-  Terrain::Savannah,
-  Terrain::Drylands,
-  Terrain::Highlands,
-  Terrain::Coastline,
-  Terrain::Glacier,
-  Terrain::ImpassableMountain,
-  Terrain::Marsh,
-  Terrain::Steppe,
-  Terrain::Wasteland,
-  Terrain::Lake,
-  Terrain::Jungle,
-  Terrain::Woods,
+pub const ENUM_VALUES_PROVINCE_KIND: [ProvinceKind; 4] = [
+  ProvinceKind::Land,
+  ProvinceKind::Ocean,
+  ProvinceKind::Lake,
+  ProvinceKind::Wasteland,
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 #[repr(transparent)]
-pub struct Terrain(pub u8);
+pub struct ProvinceKind(pub u8);
 #[allow(non_upper_case_globals)]
-impl Terrain {
-  pub const Grasslands: Self = Self(0);
-  pub const Hills: Self = Self(1);
-  pub const Mountains: Self = Self(2);
-  pub const Desert: Self = Self(3);
-  pub const Farmlands: Self = Self(10);
-  pub const Forest: Self = Self(12);
-  pub const Ocean: Self = Self(15);
-  pub const InlandOcean: Self = Self(17);
-  pub const CoastalDesert: Self = Self(19);
-  pub const Savannah: Self = Self(20);
-  pub const Drylands: Self = Self(22);
-  pub const Highlands: Self = Self(23);
-  pub const Coastline: Self = Self(35);
-  pub const Glacier: Self = Self(36);
-  pub const ImpassableMountain: Self = Self(37);
-  pub const Marsh: Self = Self(38);
-  pub const Steppe: Self = Self(39);
-  pub const Wasteland: Self = Self(40);
-  pub const Lake: Self = Self(41);
-  pub const Jungle: Self = Self(254);
-  pub const Woods: Self = Self(255);
+impl ProvinceKind {
+  pub const Land: Self = Self(0);
+  pub const Ocean: Self = Self(1);
+  pub const Lake: Self = Self(2);
+  pub const Wasteland: Self = Self(3);
 
   pub const ENUM_MIN: u8 = 0;
-  pub const ENUM_MAX: u8 = 255;
+  pub const ENUM_MAX: u8 = 3;
   pub const ENUM_VALUES: &'static [Self] = &[
-    Self::Grasslands,
-    Self::Hills,
-    Self::Mountains,
-    Self::Desert,
-    Self::Farmlands,
-    Self::Forest,
+    Self::Land,
     Self::Ocean,
-    Self::InlandOcean,
-    Self::CoastalDesert,
-    Self::Savannah,
-    Self::Drylands,
-    Self::Highlands,
-    Self::Coastline,
-    Self::Glacier,
-    Self::ImpassableMountain,
-    Self::Marsh,
-    Self::Steppe,
-    Self::Wasteland,
     Self::Lake,
-    Self::Jungle,
-    Self::Woods,
+    Self::Wasteland,
   ];
   /// Returns the variant's name or "" if unknown.
   pub fn variant_name(self) -> Option<&'static str> {
     match self {
-      Self::Grasslands => Some("Grasslands"),
-      Self::Hills => Some("Hills"),
-      Self::Mountains => Some("Mountains"),
-      Self::Desert => Some("Desert"),
-      Self::Farmlands => Some("Farmlands"),
-      Self::Forest => Some("Forest"),
+      Self::Land => Some("Land"),
       Self::Ocean => Some("Ocean"),
-      Self::InlandOcean => Some("InlandOcean"),
-      Self::CoastalDesert => Some("CoastalDesert"),
-      Self::Savannah => Some("Savannah"),
-      Self::Drylands => Some("Drylands"),
-      Self::Highlands => Some("Highlands"),
-      Self::Coastline => Some("Coastline"),
-      Self::Glacier => Some("Glacier"),
-      Self::ImpassableMountain => Some("ImpassableMountain"),
-      Self::Marsh => Some("Marsh"),
-      Self::Steppe => Some("Steppe"),
-      Self::Wasteland => Some("Wasteland"),
       Self::Lake => Some("Lake"),
-      Self::Jungle => Some("Jungle"),
-      Self::Woods => Some("Woods"),
+      Self::Wasteland => Some("Wasteland"),
       _ => None,
     }
   }
 }
-impl core::fmt::Debug for Terrain {
+impl core::fmt::Debug for ProvinceKind {
   fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
     if let Some(name) = self.variant_name() {
       f.write_str(name)
@@ -152,7 +77,7 @@ impl core::fmt::Debug for Terrain {
     }
   }
 }
-impl<'a> flatbuffers::Follow<'a> for Terrain {
+impl<'a> flatbuffers::Follow<'a> for ProvinceKind {
   type Inner = Self;
   #[inline]
   unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
@@ -161,15 +86,15 @@ impl<'a> flatbuffers::Follow<'a> for Terrain {
   }
 }
 
-impl flatbuffers::Push for Terrain {
-    type Output = Terrain;
+impl flatbuffers::Push for ProvinceKind {
+    type Output = ProvinceKind;
     #[inline]
     unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
         flatbuffers::emplace_scalar::<u8>(dst, self.0);
     }
 }
 
-impl flatbuffers::EndianScalar for Terrain {
+impl flatbuffers::EndianScalar for ProvinceKind {
   type Scalar = u8;
   #[inline]
   fn to_little_endian(self) -> u8 {
@@ -183,7 +108,7 @@ impl flatbuffers::EndianScalar for Terrain {
   }
 }
 
-impl<'a> flatbuffers::Verifiable for Terrain {
+impl<'a> flatbuffers::Verifiable for ProvinceKind {
   #[inline]
   fn run_verifier(
     v: &mut flatbuffers::Verifier, pos: usize
@@ -193,7 +118,7 @@ impl<'a> flatbuffers::Verifiable for Terrain {
   }
 }
 
-impl flatbuffers::SimpleToVerifyInSlice for Terrain {}
+impl flatbuffers::SimpleToVerifyInSlice for ProvinceKind {}
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
 pub const ENUM_MIN_CLIMATE: u8 = 0;
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
@@ -2071,120 +1996,6 @@ impl<'a> Rgb {
 
 }
 
-pub enum TerrainInfoOffset {}
-#[derive(Copy, Clone, PartialEq)]
-
-pub struct TerrainInfo<'a> {
-  pub _tab: flatbuffers::Table<'a>,
-}
-
-impl<'a> flatbuffers::Follow<'a> for TerrainInfo<'a> {
-  type Inner = TerrainInfo<'a>;
-  #[inline]
-  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-    Self { _tab: flatbuffers::Table::new(buf, loc) }
-  }
-}
-
-impl<'a> TerrainInfo<'a> {
-  pub const VT_ID: flatbuffers::VOffsetT = 4;
-  pub const VT_LOCAL_DEVELOPMENT_COST: flatbuffers::VOffsetT = 6;
-
-  #[inline]
-  pub unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
-    TerrainInfo { _tab: table }
-  }
-  #[allow(unused_mut)]
-  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: flatbuffers::Allocator + 'bldr>(
-    _fbb: &'mut_bldr mut flatbuffers::FlatBufferBuilder<'bldr, A>,
-    args: &'args TerrainInfoArgs
-  ) -> flatbuffers::WIPOffset<TerrainInfo<'bldr>> {
-    let mut builder = TerrainInfoBuilder::new(_fbb);
-    builder.add_local_development_cost(args.local_development_cost);
-    builder.add_id(args.id);
-    builder.finish()
-  }
-
-
-  #[inline]
-  pub fn id(&self) -> Terrain {
-    // Safety:
-    // Created from valid Table for this object
-    // which contains a valid value in this slot
-    unsafe { self._tab.get::<Terrain>(TerrainInfo::VT_ID, Some(Terrain::Grasslands)).unwrap()}
-  }
-  #[inline]
-  pub fn local_development_cost(&self) -> f32 {
-    // Safety:
-    // Created from valid Table for this object
-    // which contains a valid value in this slot
-    unsafe { self._tab.get::<f32>(TerrainInfo::VT_LOCAL_DEVELOPMENT_COST, Some(0.0)).unwrap()}
-  }
-}
-
-impl flatbuffers::Verifiable for TerrainInfo<'_> {
-  #[inline]
-  fn run_verifier(
-    v: &mut flatbuffers::Verifier, pos: usize
-  ) -> Result<(), flatbuffers::InvalidFlatbuffer> {
-    use self::flatbuffers::Verifiable;
-    v.visit_table(pos)?
-     .visit_field::<Terrain>("id", Self::VT_ID, false)?
-     .visit_field::<f32>("local_development_cost", Self::VT_LOCAL_DEVELOPMENT_COST, false)?
-     .finish();
-    Ok(())
-  }
-}
-pub struct TerrainInfoArgs {
-    pub id: Terrain,
-    pub local_development_cost: f32,
-}
-impl<'a> Default for TerrainInfoArgs {
-  #[inline]
-  fn default() -> Self {
-    TerrainInfoArgs {
-      id: Terrain::Grasslands,
-      local_development_cost: 0.0,
-    }
-  }
-}
-
-pub struct TerrainInfoBuilder<'a: 'b, 'b, A: flatbuffers::Allocator + 'a> {
-  fbb_: &'b mut flatbuffers::FlatBufferBuilder<'a, A>,
-  start_: flatbuffers::WIPOffset<flatbuffers::TableUnfinishedWIPOffset>,
-}
-impl<'a: 'b, 'b, A: flatbuffers::Allocator + 'a> TerrainInfoBuilder<'a, 'b, A> {
-  #[inline]
-  pub fn add_id(&mut self, id: Terrain) {
-    self.fbb_.push_slot::<Terrain>(TerrainInfo::VT_ID, id, Terrain::Grasslands);
-  }
-  #[inline]
-  pub fn add_local_development_cost(&mut self, local_development_cost: f32) {
-    self.fbb_.push_slot::<f32>(TerrainInfo::VT_LOCAL_DEVELOPMENT_COST, local_development_cost, 0.0);
-  }
-  #[inline]
-  pub fn new(_fbb: &'b mut flatbuffers::FlatBufferBuilder<'a, A>) -> TerrainInfoBuilder<'a, 'b, A> {
-    let start = _fbb.start_table();
-    TerrainInfoBuilder {
-      fbb_: _fbb,
-      start_: start,
-    }
-  }
-  #[inline]
-  pub fn finish(self) -> flatbuffers::WIPOffset<TerrainInfo<'a>> {
-    let o = self.fbb_.end_table(self.start_);
-    flatbuffers::WIPOffset::new(o.value())
-  }
-}
-
-impl core::fmt::Debug for TerrainInfo<'_> {
-  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-    let mut ds = f.debug_struct("TerrainInfo");
-      ds.field("id", &self.id());
-      ds.field("local_development_cost", &self.local_development_cost());
-      ds.finish()
-  }
-}
 pub enum CountryOffset {}
 #[derive(Copy, Clone, PartialEq)]
 
@@ -2367,6 +2178,7 @@ impl<'a> Province<'a> {
   pub const VT_CENTER_Y: flatbuffers::VOffsetT = 12;
   pub const VT_CLIMATE: flatbuffers::VOffsetT = 14;
   pub const VT_HAS_PORT: flatbuffers::VOffsetT = 16;
+  pub const VT_KIND: flatbuffers::VOffsetT = 18;
 
   #[inline]
   pub unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
@@ -2381,10 +2193,11 @@ impl<'a> Province<'a> {
     builder.add_center_y(args.center_y);
     builder.add_center_x(args.center_x);
     builder.add_id(args.id);
+    builder.add_kind(args.kind);
     if let Some(x) = args.has_port { builder.add_has_port(x); }
     builder.add_climate(args.climate);
     builder.add_province_is_on_an_island(args.province_is_on_an_island);
-    builder.add_terrain(args.terrain);
+    if let Some(x) = args.terrain { builder.add_terrain(x); }
     builder.finish()
   }
 
@@ -2406,12 +2219,13 @@ impl<'a> Province<'a> {
     let key = self.id();
     key.cmp(&val)
   }
+  /// Index into Game.terrain. Only land provinces have a terrain.
   #[inline]
-  pub fn terrain(&self) -> Terrain {
+  pub fn terrain(&self) -> Option<u8> {
     // Safety:
     // Created from valid Table for this object
     // which contains a valid value in this slot
-    unsafe { self._tab.get::<Terrain>(Province::VT_TERRAIN, Some(Terrain::Grasslands)).unwrap()}
+    unsafe { self._tab.get::<u8>(Province::VT_TERRAIN, None)}
   }
   #[inline]
   pub fn province_is_on_an_island(&self) -> bool {
@@ -2448,6 +2262,13 @@ impl<'a> Province<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<bool>(Province::VT_HAS_PORT, None)}
   }
+  #[inline]
+  pub fn kind(&self) -> ProvinceKind {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<ProvinceKind>(Province::VT_KIND, Some(ProvinceKind::Land)).unwrap()}
+  }
 }
 
 impl flatbuffers::Verifiable for Province<'_> {
@@ -2458,36 +2279,39 @@ impl flatbuffers::Verifiable for Province<'_> {
     use self::flatbuffers::Verifiable;
     v.visit_table(pos)?
      .visit_field::<u16>("id", Self::VT_ID, false)?
-     .visit_field::<Terrain>("terrain", Self::VT_TERRAIN, false)?
+     .visit_field::<u8>("terrain", Self::VT_TERRAIN, false)?
      .visit_field::<bool>("province_is_on_an_island", Self::VT_PROVINCE_IS_ON_AN_ISLAND, false)?
      .visit_field::<u16>("center_x", Self::VT_CENTER_X, false)?
      .visit_field::<u16>("center_y", Self::VT_CENTER_Y, false)?
      .visit_field::<Climate>("climate", Self::VT_CLIMATE, false)?
      .visit_field::<bool>("has_port", Self::VT_HAS_PORT, false)?
+     .visit_field::<ProvinceKind>("kind", Self::VT_KIND, false)?
      .finish();
     Ok(())
   }
 }
 pub struct ProvinceArgs {
     pub id: u16,
-    pub terrain: Terrain,
+    pub terrain: Option<u8>,
     pub province_is_on_an_island: bool,
     pub center_x: u16,
     pub center_y: u16,
     pub climate: Climate,
     pub has_port: Option<bool>,
+    pub kind: ProvinceKind,
 }
 impl<'a> Default for ProvinceArgs {
   #[inline]
   fn default() -> Self {
     ProvinceArgs {
       id: 0,
-      terrain: Terrain::Grasslands,
+      terrain: None,
       province_is_on_an_island: false,
       center_x: 0,
       center_y: 0,
       climate: Climate::Temperate,
       has_port: None,
+      kind: ProvinceKind::Land,
     }
   }
 }
@@ -2502,8 +2326,8 @@ impl<'a: 'b, 'b, A: flatbuffers::Allocator + 'a> ProvinceBuilder<'a, 'b, A> {
     self.fbb_.push_slot::<u16>(Province::VT_ID, id, 0);
   }
   #[inline]
-  pub fn add_terrain(&mut self, terrain: Terrain) {
-    self.fbb_.push_slot::<Terrain>(Province::VT_TERRAIN, terrain, Terrain::Grasslands);
+  pub fn add_terrain(&mut self, terrain: u8) {
+    self.fbb_.push_slot_always::<u8>(Province::VT_TERRAIN, terrain);
   }
   #[inline]
   pub fn add_province_is_on_an_island(&mut self, province_is_on_an_island: bool) {
@@ -2524,6 +2348,10 @@ impl<'a: 'b, 'b, A: flatbuffers::Allocator + 'a> ProvinceBuilder<'a, 'b, A> {
   #[inline]
   pub fn add_has_port(&mut self, has_port: bool) {
     self.fbb_.push_slot_always::<bool>(Province::VT_HAS_PORT, has_port);
+  }
+  #[inline]
+  pub fn add_kind(&mut self, kind: ProvinceKind) {
+    self.fbb_.push_slot::<ProvinceKind>(Province::VT_KIND, kind, ProvinceKind::Land);
   }
   #[inline]
   pub fn new(_fbb: &'b mut flatbuffers::FlatBufferBuilder<'a, A>) -> ProvinceBuilder<'a, 'b, A> {
@@ -2550,6 +2378,7 @@ impl core::fmt::Debug for Province<'_> {
       ds.field("center_y", &self.center_y());
       ds.field("climate", &self.climate());
       ds.field("has_port", &self.has_port());
+      ds.field("kind", &self.kind());
       ds.finish()
   }
 }
@@ -4496,12 +4325,13 @@ impl<'a> Game<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<NavalUnit>>>>(Game::VT_NAVAL_UNITS, None)}
   }
+  /// The terrain categories of map/terrain.txt by key. Mods add their own.
   #[inline]
-  pub fn terrain(&self) -> Option<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<TerrainInfo<'a>>>> {
+  pub fn terrain(&self) -> Option<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<&'a str>>> {
     // Safety:
     // Created from valid Table for this object
     // which contains a valid value in this slot
-    unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<TerrainInfo>>>>(Game::VT_TERRAIN, None)}
+    unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<&'a str>>>>(Game::VT_TERRAIN, None)}
   }
   #[inline]
   pub fn modifiers(&self) -> Option<ModifierCatalog<'a>> {
@@ -4534,7 +4364,7 @@ impl flatbuffers::Verifiable for Game<'_> {
      .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, flatbuffers::ForwardsUOffset<Religion>>>>("religions", Self::VT_RELIGIONS, false)?
      .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, flatbuffers::ForwardsUOffset<LandUnit>>>>("land_units", Self::VT_LAND_UNITS, false)?
      .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, flatbuffers::ForwardsUOffset<NavalUnit>>>>("naval_units", Self::VT_NAVAL_UNITS, false)?
-     .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, flatbuffers::ForwardsUOffset<TerrainInfo>>>>("terrain", Self::VT_TERRAIN, false)?
+     .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, flatbuffers::ForwardsUOffset<&'_ str>>>>("terrain", Self::VT_TERRAIN, false)?
      .visit_field::<flatbuffers::ForwardsUOffset<ModifierCatalog>>("modifiers", Self::VT_MODIFIERS, false)?
      .finish();
     Ok(())
@@ -4556,7 +4386,7 @@ pub struct GameArgs<'a> {
     pub religions: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<Religion<'a>>>>>,
     pub land_units: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<LandUnit<'a>>>>>,
     pub naval_units: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<NavalUnit<'a>>>>>,
-    pub terrain: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<TerrainInfo<'a>>>>>,
+    pub terrain: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<&'a str>>>>,
     pub modifiers: Option<flatbuffers::WIPOffset<ModifierCatalog<'a>>>,
 }
 impl<'a> Default for GameArgs<'a> {
@@ -4650,7 +4480,7 @@ impl<'a: 'b, 'b, A: flatbuffers::Allocator + 'a> GameBuilder<'a, 'b, A> {
     self.fbb_.push_slot_always::<flatbuffers::WIPOffset<_>>(Game::VT_NAVAL_UNITS, naval_units);
   }
   #[inline]
-  pub fn add_terrain(&mut self, terrain: flatbuffers::WIPOffset<flatbuffers::Vector<'b , flatbuffers::ForwardsUOffset<TerrainInfo<'b >>>>) {
+  pub fn add_terrain(&mut self, terrain: flatbuffers::WIPOffset<flatbuffers::Vector<'b , flatbuffers::ForwardsUOffset<&'b  str>>>) {
     self.fbb_.push_slot_always::<flatbuffers::WIPOffset<_>>(Game::VT_TERRAIN, terrain);
   }
   #[inline]
