@@ -3,9 +3,9 @@
 //! make a missing adapter fail the tests.
 
 use pdx_map::{
-    GpuColor, GpuContext, HeadlessMapRenderer, HemisphereLength, LocationArrays, LocationFlags,
-    LocationId, PhysicalSize, R16, Rect, ViewportBounds, WorldPoint, WorldRect, WorldRows,
-    WorldSize, WorldTiles,
+    GpuColor, GpuContext, HeadlessMapRenderer, HemisphereLength, HemisphereSize, LocationArrays,
+    LocationFlags, LocationId, PhysicalSize, R16, Rect, SpatialIndexBuilder, ViewportBounds,
+    WorldPoint, WorldRect, WorldRows, WorldSize, WorldTiles,
 };
 
 const HEMI_W: u32 = 32;
@@ -745,50 +745,52 @@ fn locations_past_the_first_texture_row_keep_their_colors() {
     }
 }
 
-/// Zoomed in, a diagonal of world pixels draws as a slope instead of a
-/// staircase, it moves by fractions of a world pixel, and a location of a
-/// single pixel is still there.
-#[test]
-fn upscaled_views_smooth_the_map() {
-    const SCALE: u32 = 8;
-    const VIEW: u32 = 8;
-    let id = |x: u32, y: u32| match (x, y) {
-        (20, 4) => 2,
-        _ if x > y => 1,
-        _ => 0,
-    };
+/// Draw a map of `id` with location fills only, zoomed in to `scale`
+/// screen pixels per world pixel, with the view's corner at `(x, y)`.
+async fn upscaled(id: fn(u32, u32) -> u16, x: f32, y: f32, scale: u32) -> Option<Frame> {
+    const VIEW: u32 = 12;
     let half = |offset: u32| -> Vec<R16> {
         (0..HEMI_H)
             .flat_map(|y| (0..HEMI_W).map(move |x| R16::new(id(x + offset, y))))
             .collect()
     };
     let arrays = location_arrays([LocationFlags::empty(); LOCATIONS]);
-    let view = async |x: f32, y: f32| {
-        let mut renderer = headless(&half(0), &half(HEMI_W), &arrays).await?;
-        renderer.set_location_borders(false);
-        renderer.set_owner_borders(false);
-        let size = VIEW as f32;
-        let bounds = ViewportBounds {
-            rect: Rect::new(WorldPoint::new(x, y), WorldSize::new(size, size)),
-            zoom_level: 1.0,
-        };
-        let surface = PhysicalSize::new(VIEW * SCALE, VIEW * SCALE);
-        let buffer = renderer.capture_viewport(bounds, surface).await.unwrap();
-        let rgba: Vec<u8> = buffer.rows().flat_map(|r| r.iter().copied()).collect();
-        buffer.finish();
-        Some(Frame {
-            width: surface.width,
-            rgba,
-        })
+    let mut renderer = headless(&half(0), &half(HEMI_W), &arrays).await?;
+    renderer.set_location_borders(false);
+    renderer.set_owner_borders(false);
+    let bounds = ViewportBounds {
+        rect: Rect::new(
+            WorldPoint::new(x, y),
+            WorldSize::new(VIEW as f32, VIEW as f32),
+        ),
+        zoom_level: 1.0,
     };
+    let surface = PhysicalSize::new(VIEW * scale, VIEW * scale);
+    let buffer = renderer.capture_viewport(bounds, surface).await.unwrap();
+    let rgba: Vec<u8> = buffer.rows().flat_map(|r| r.iter().copied()).collect();
+    buffer.finish();
+    Some(Frame {
+        width: surface.width,
+        rgba,
+    })
+}
 
+/// Location 1 below the diagonal, 0 above it
+fn diagonal(x: u32, y: u32) -> u16 {
+    u16::from(x > y)
+}
+
+/// Zoomed in, a diagonal of world pixels draws as a slope instead of a
+/// staircase, and it moves by fractions of a world pixel.
+#[test]
+fn upscaled_views_smooth_the_map() {
     // The line between the locations runs through the points halfway
     // between the centers of their pixels. As blocks, it would be off by up
     // to half a world pixel.
     for (origin, edge) in [(8.0, 4), (8.25, 2), (8.5, 0)] {
-        let frame = frame_or_skip!(view(origin, 8.0));
-        for y in 0..VIEW * SCALE - 8 {
-            let red = (0..VIEW * SCALE).filter(|&x| frame.px(x, y) == RED).count() as i32;
+        let frame = frame_or_skip!(upscaled(diagonal, origin, 8.0, 8));
+        for y in 0..frame.width - 8 {
+            let red = (0..frame.width).filter(|&x| frame.px(x, y) == RED).count() as i32;
             let expected = y as i32 + edge;
             assert!(
                 red.abs_diff(expected) <= 1,
@@ -796,7 +798,120 @@ fn upscaled_views_smooth_the_map() {
             );
         }
     }
+}
 
-    let frame = frame_or_skip!(view(16.0, 0.0));
-    frame.assert_px(4 * SCALE + SCALE / 2, 4 * SCALE + SCALE / 2, BLUE, "pixel");
+/// Zooms just past one world pixel per screen pixel, at views that do not
+/// line up with the world pixels
+const SMALL_ZOOMS: [(u32, f32, f32); 6] = [
+    (2, 14.0, 0.0),
+    (2, 14.25, 0.5),
+    (3, 14.1, 0.3),
+    (3, 14.4, 0.7),
+    (4, 14.125, 0.375),
+    (5, 14.3, 0.1),
+];
+
+/// A location of one world pixel still shows when a blur of its
+/// neighbors would outvote it everywhere.
+#[test]
+fn a_one_pixel_location_shows_at_every_zoom() {
+    let id = |x, y| if (x, y) == (20, 4) { 2 } else { 0 };
+    for (scale, x, y) in SMALL_ZOOMS {
+        let frame = frame_or_skip!(upscaled(id, x, y, scale));
+        let shown = frame.rgba.chunks(4).filter(|p| p[..3] == BLUE).count();
+        assert!(shown > 0, "lost at {scale}x from ({x}, {y})");
+    }
+
+    // Closer, it is a dot, not a speck
+    let frame = frame_or_skip!(upscaled(id, 14.0, 0.0, 8));
+    let shown = frame.rgba.chunks(4).filter(|p| p[..3] == BLUE).count();
+    assert!(shown >= 12, "{shown} pixels at 8x");
+}
+
+/// A location one world pixel wide along a diagonal stays one piece: its
+/// pixels touch only at their corners, which a vote would hand to the
+/// location around it.
+#[test]
+fn a_one_pixel_diagonal_stays_connected() {
+    let id = |x: u32, y: u32| {
+        if x == y + 14 && (16..26).contains(&x) {
+            2
+        } else {
+            0
+        }
+    };
+    for (scale, x, y) in SMALL_ZOOMS.into_iter().chain([(8, 14.0, 6.0)]) {
+        let frame = frame_or_skip!(upscaled(id, x, y, scale));
+        let width = frame.width;
+        let blue: Vec<bool> = frame.rgba.chunks(4).map(|p| p[..3] == BLUE).collect();
+        let Some(start) = blue.iter().position(|&b| b) else {
+            panic!("no line at {scale}x from ({x}, {y})");
+        };
+        let mut seen = vec![false; blue.len()];
+        let mut stack = vec![start];
+        seen[start] = true;
+        while let Some(i) = stack.pop() {
+            let (px, py) = (i as u32 % width, i as u32 / width);
+            // Diagonal steps count: a line one pixel wide on a diagonal
+            // reads as one line, as it does drawn with blocks.
+            for (dx, dy) in (-1..=1).flat_map(|dy| (-1..=1).map(move |dx| (dx, dy))) {
+                let (nx, ny) = (px as i64 + dx, py as i64 + dy);
+                let inside = (0..width as i64).contains(&nx) && (0..width as i64).contains(&ny);
+                let j = (ny * width as i64 + nx) as usize;
+                if inside && blue[j] && !seen[j] {
+                    seen[j] = true;
+                    stack.push(j);
+                }
+            }
+        }
+        let pieces = blue.iter().zip(&seen).filter(|&(&b, &s)| b && !s).count();
+        assert_eq!(pieces, 0, "the line breaks at {scale}x from ({x}, {y})");
+    }
+}
+
+/// Hover and clicks pick the location drawn under the cursor, also where
+/// the smoothed outlines leave the world pixels.
+#[test]
+fn picks_land_on_the_drawn_location() {
+    let id = |x: u32, y: u32| match (x, y) {
+        (20, 4) => 2,
+        _ if x + y == 26 && x < 12 => 3,
+        _ if x == y + 14 && (16..26).contains(&x) => 3,
+        _ => u16::from(x > y),
+    };
+    let half = |offset: u32| -> Vec<R16> {
+        (0..HEMI_H)
+            .flat_map(|y| (0..HEMI_W).map(move |x| R16::new(id(x + offset, y))))
+            .collect()
+    };
+    let (west, east) = (half(0), half(HEMI_W));
+    let mut builder = SpatialIndexBuilder::new(HemisphereSize::new(HEMI_W, HEMI_H));
+    builder.push(WorldRows::new(0, &west, &east, HEMI_WIDTH));
+    let index = builder.finish();
+
+    for (scale, x, y) in [
+        (2, 3.0, 1.0),
+        (3, 4.3, 2.1),
+        (4, 14.125, 0.375),
+        (6, 6.4, 7.7),
+    ] {
+        let frame = frame_or_skip!(upscaled(id, x, y, scale));
+        let view = WorldRect::new(WorldPoint::new(x, y), WorldSize::new(12.0, 12.0));
+        let surface = PhysicalSize::new(frame.width, frame.width);
+        for py in 0..frame.width {
+            for px in 0..frame.width {
+                let point = WorldPoint::new(
+                    x + (px as f32 + 0.5) / scale as f32,
+                    y + (py as f32 + 0.5) / scale as f32,
+                );
+                let picked = index.location_drawn_at(point, view, surface);
+                let expected = [RED, GREEN, BLUE, YELLOW][usize::from(picked.value())];
+                assert_eq!(
+                    frame.px(px, py),
+                    expected,
+                    "({px}, {py}) at {scale}x from ({x}, {y})"
+                );
+            }
+        }
+    }
 }

@@ -110,9 +110,12 @@ fn world_pixel(output: vec2<i32>) -> vec2<i32> {
 // How much the kernel blurs the outlines of locations: the B of the cubic
 // filters of Mitchell and Netravali, from 0 for Catmull-Rom, which keeps the
 // steps of the pixels, to 1 for the B-spline, which rounds them off. A pixel
-// has (1 - B / 3)^2 of the weight at its center. Up to 0.878 that is the
-// majority, so thin shapes keep the middle of their pixels.
+// has (1 - B / 3)^2 of the weight at its center, which keeps the winner
+// among the inner 2x2 texels.
 const BLUR = 0.85;
+
+// Radius of the core of a world pixel that always shows its location
+const CORE = 0.3;
 
 // Weights of the four texels around a position `t` past the second of them
 fn cubic(t: f32) -> vec4<f32> {
@@ -134,7 +137,9 @@ fn cubic(t: f32) -> vec4<f32> {
 }
 
 // Location index at a world position between pixel centers, for a view
-// where a world pixel covers more than one output pixel.
+// where a world pixel covers more than one output pixel: the center of the
+// output pixel `output`, in a view from `origin` with output pixels `pixel`
+// world pixels wide.
 //
 // Nearest-pixel lookup would show each world pixel as a block, and a
 // border as a staircase. Instead, each location's indicator is blurred over
@@ -146,7 +151,13 @@ fn cubic(t: f32) -> vec4<f32> {
 // weight than the whole outer ring. So the shader keeps a total for each
 // inner texel's location and no arrays, which keeps its register use, and
 // so the GPU's occupancy, close to the plain lookup.
-fn upscaled_id(world: vec2<f32>) -> u32 {
+//
+// A blur outvotes what is thin: a location one pixel across, or the corner
+// where the pixels of a one-pixel diagonal touch. Two rules keep those.
+// `SpatialIndex::location_drawn_at` follows the same steps, so that the
+// map picks the location it draws.
+fn upscaled_id(output: vec2<i32>, origin: vec2<f32>, pixel: vec2<f32>) -> u32 {
+    let world = origin + (vec2<f32>(output) + 0.5) * pixel;
     let p = world - 0.5;
     let base = vec2<i32>(floor(p));
     let t = p - floor(p);
@@ -159,15 +170,43 @@ fn upscaled_id(world: vec2<f32>) -> u32 {
         return a;
     }
 
+    // A world pixel keeps a round core, and the output pixel that holds its
+    // center, so that no location is too small to see. Every output pixel
+    // around the center works out the second the same way, so one of them
+    // always matches. The core stays inside the line that smooths a
+    // staircase, which passes 0.35 from the center of each step.
+    let near = vec2<i32>(t >= vec2<f32>(0.5));
+    let offset = t - vec2<f32>(near);
+    let center = vec2<f32>(base + near) + 0.5;
+    if (dot(offset, offset) < CORE * CORE
+        || all(vec2<i32>(floor((center - origin) / pixel)) == output)) {
+        let right = near.x > 0;
+        return select(select(a, b, right), select(c, d, right), near.y > 0);
+    }
+
     let wx = cubic(t.x);
     let wy = cubic(t.y);
     var total = vec4<f32>(0.0);
+    var count_a = 0u;
+    var count_b = 0u;
     for (var j = 0; j < 4; j++) {
         for (var i = 0; i < 4; i++) {
             let id = id_at(base.x + i - 1, base.y + j - 1);
             let w = wx[i] * wy[j];
             total += select(vec4<f32>(0.0), vec4<f32>(w), vec4<u32>(id) == vec4<u32>(a, b, c, d));
+            count_a += u32(id == a);
+            count_b += u32(id == b);
         }
+    }
+
+    // Two locations that meet only at corners, as a line one pixel wide on
+    // a diagonal does. The one with fewer pixels around is the line, and
+    // it keeps a band one pixel wide along its diagonal.
+    if (a == d && b == c && a != b && count_a != count_b) {
+        if (count_a < count_b) {
+            return select(b, a, abs(t.x - t.y) < 0.5);
+        }
+        return select(a, b, abs(t.x + t.y - 1.0) < 0.5);
     }
 
     var best = a;
@@ -209,6 +248,5 @@ fn fs_upscale(in: VertexOutput) -> @location(0) u32 {
     let origin = vec2<f32>(uniforms.view_x, uniforms.view_y);
     let view = vec2<f32>(uniforms.view_width, uniforms.view_height);
     let surface = vec2<f32>(f32(uniforms.surface_width), f32(uniforms.surface_height));
-    let output = vec2<f32>(output_pixel(in.position)) + 0.5;
-    return upscaled_id(origin + output * view / surface);
+    return upscaled_id(output_pixel(in.position), origin, view / surface);
 }

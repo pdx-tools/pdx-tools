@@ -1363,6 +1363,11 @@ impl SurfaceMapRenderer {
         self.frame.invalidate();
     }
 
+    /// The size of the surface
+    pub fn size(&self) -> PhysicalSize<u32> {
+        PhysicalSize::new(self.surface_config.width, self.surface_config.height)
+    }
+
     /// Reconfigure the surface. This clears it, so a frame is always due.
     #[cfg_attr(
         feature = "tracing",

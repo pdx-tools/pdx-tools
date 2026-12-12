@@ -287,7 +287,9 @@ impl Eu5WasmMapRenderer {
     #[wasm_bindgen]
     pub fn pick_location(&mut self) -> u16 {
         let world_coords = self.input.world_position();
-        self.spatial_index.location_at(world_coords).value()
+        self.spatial_index
+            .location_drawn_at(world_coords, self.view.rect, self.map.size())
+            .value()
     }
 
     #[wasm_bindgen]
