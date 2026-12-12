@@ -575,6 +575,12 @@ export const createMapEngine = async (
       case SharedCanvasEventType.Wheel: {
         app.on_scroll(wheelScrollLines(event));
         zoomChangeCallback?.(app.get_zoom());
+        // The point under the cursor stays, but zoomed in, the smoothed
+        // outlines around it move.
+        if (lastCursorPosition !== null) {
+          lastProcessedWorldCoordinates = null;
+          updateCursorWorldPosition(lastCursorPosition.x, lastCursorPosition.y);
+        }
         break;
       }
       case SharedCanvasEventType.FocusChange: {
