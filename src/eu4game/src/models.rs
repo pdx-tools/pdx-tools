@@ -1,5 +1,5 @@
+pub use crate::game_data::{Climate, ProvinceKind};
 use eu4save::{CountryTag, ProvinceId};
-pub use schemas::eu4::{Climate, ProvinceKind};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct GameProvince<'a> {

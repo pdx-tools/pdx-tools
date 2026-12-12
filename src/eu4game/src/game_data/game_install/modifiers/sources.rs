@@ -4,13 +4,13 @@
 use super::{
     Collector, INCOMPLETE, RawRow, VALUE_SCALE, conditions::word, fixed_point, parse, read_dir,
 };
-use crate::FileProvider;
-use anyhow::Context as _;
-use jomini::{Encoding, Windows1252Encoding, text::syntax::Block};
-use schemas::eu4::{
+use crate::game_data::game_install::GameFileSource;
+use crate::game_data::{
     ConditionOp as Op, ConditionScope as Root, ModifierRole as Role, ModifierScale as Scale,
     ModifierScope as Scope, ModifierSourceKind as Kind,
 };
+use anyhow::Context as _;
+use jomini::{Encoding, Windows1252Encoding, text::syntax::Block};
 use std::collections::BTreeMap;
 
 fn decode(data: &[u8]) -> String {
@@ -19,7 +19,7 @@ fn decode(data: &[u8]) -> String {
 
 /// Call `f` with the name and block of each top-level definition of a
 /// directory.
-fn each<P: FileProvider + ?Sized>(
+fn each<P: GameFileSource + ?Sized>(
     fs: &P,
     dir: &str,
     mut f: impl FnMut(&str, Block<'_, '_>) -> anyhow::Result<()>,
@@ -89,7 +89,7 @@ fn blocks<'t, 'a>(
 }
 
 /// Sources whose modifiers are in a `modifier` block of each definition.
-fn modifier_blocks<P: FileProvider + ?Sized>(
+fn modifier_blocks<P: GameFileSource + ?Sized>(
     fs: &P,
     c: &mut Collector,
     dir: &str,
@@ -111,7 +111,7 @@ fn modifier_blocks<P: FileProvider + ?Sized>(
 }
 
 /// Sources whose modifiers are among the other fields of each definition.
-fn mixed_definitions<P: FileProvider + ?Sized>(
+fn mixed_definitions<P: GameFileSource + ?Sized>(
     fs: &P,
     c: &mut Collector,
     dir: &str,
@@ -137,7 +137,7 @@ const TECHNOLOGY_BASE_KEYS: &[(&[u8], &str)] = &[
 /// Fields of a technology level that are not modifiers.
 const TECHNOLOGY_OTHER_KEYS: &[&[u8]] = &[b"year", b"sprite_level"];
 
-pub fn collect<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::Result<()> {
+pub fn collect<P: GameFileSource + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::Result<()> {
     let path = "common/technology.txt";
     let data = fs
         .read_file(path)
@@ -1165,7 +1165,7 @@ pub fn collect<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::R
 /// Technology levels by category. A level's values are kept, but are not
 /// evidence that their keys are modifiers elsewhere. Values that are base
 /// values, where the same key elsewhere is a percentage, get their own keys.
-fn technologies<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::Result<()> {
+fn technologies<P: GameFileSource + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::Result<()> {
     for (path, data) in read_dir(fs, "common/technologies")? {
         let parse = parse(&path, &data)?;
         let root = parse.ast();
@@ -1226,7 +1226,7 @@ fn technologies<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::
 }
 
 /// The terrain categories of map/terrain.txt
-fn terrain<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::Result<()> {
+fn terrain<P: GameFileSource + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::Result<()> {
     if !fs.file_exists("map/terrain.txt") {
         return Ok(());
     }
@@ -1286,7 +1286,7 @@ fn harmonized(c: &mut Collector, name: &str, block: Block<'_, '_>) -> anyhow::Re
 
 /// The modifiers of each type of subject nation, with those of the type that
 /// it copies
-fn subject_types<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::Result<()> {
+fn subject_types<P: GameFileSource + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::Result<()> {
     #[derive(Clone, Default)]
     struct SubjectType<'t, 'a> {
         /// The cities that a subject needs for its overlord to get modifiers

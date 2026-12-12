@@ -1,9 +1,17 @@
-//! The game data of an EU4 version, as compiled by pdx-assets. Tables keyed
-//! by a string or id are sorted by it for binary search.
+//! The game data of an EU4 version: the model that pdx-assets compiles and
+//! [`crate::game::Game`] reads, and with the `game-install` feature, the
+//! parsing of a game installation into it. Tables keyed by a string or id are
+//! sorted by it for binary search.
+
+mod condition;
+#[cfg(feature = "game-install")]
+pub mod game_install;
+
+pub use condition::ConditionOperandKind;
 
 use bitcode::{Decode, Encode};
 
-macro_rules! schema_enum {
+macro_rules! model_enum {
     ($(#[$meta:meta])* $name:ident { $($(#[$vmeta:meta])* $variant:ident),* $(,)? }) => {
         $(#[$meta])*
         #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Encode, Decode)]
@@ -28,7 +36,7 @@ macro_rules! schema_enum {
     };
 }
 
-schema_enum! {
+model_enum! {
     ProvinceKind {
         Land,
         Ocean,
@@ -37,7 +45,7 @@ schema_enum! {
     }
 }
 
-schema_enum! {
+model_enum! {
     /// The climate of map/climate.txt. Each climate but temperate is also the
     /// name of a static modifier.
     Climate {
@@ -48,7 +56,7 @@ schema_enum! {
     }
 }
 
-schema_enum! {
+model_enum! {
     LandUnitKind {
         Infantry,
         Cavalry,
@@ -56,7 +64,7 @@ schema_enum! {
     }
 }
 
-schema_enum! {
+model_enum! {
     NavalUnitKind {
         HeavyShip,
         LightShip,
@@ -65,7 +73,7 @@ schema_enum! {
     }
 }
 
-schema_enum! {
+model_enum! {
     /// The game feature that a modifier source belongs to. Its name is the script
     /// identifier that a save refers to.
     ModifierSourceKind {
@@ -148,7 +156,7 @@ schema_enum! {
     }
 }
 
-schema_enum! {
+model_enum! {
     /// What the entries of a row modify.
     ModifierScope {
         /// Not stated by the script: an event modifier applies to whatever the
@@ -174,7 +182,7 @@ schema_enum! {
     }
 }
 
-schema_enum! {
+model_enum! {
     /// The part of a source that a row comes from, when a source has more than
     /// one kind of part.
     ModifierRole {
@@ -223,7 +231,7 @@ schema_enum! {
     }
 }
 
-schema_enum! {
+model_enum! {
     /// How the entries of a row scale. With None, each value applies as is.
     ModifierScale {
         None,
@@ -259,7 +267,7 @@ schema_enum! {
     }
 }
 
-schema_enum! {
+model_enum! {
     /// The scope that a condition program starts in.
     ConditionScope {
         Country,
@@ -269,10 +277,10 @@ schema_enum! {
     }
 }
 
-schema_enum! {
+model_enum! {
     /// A condition program is a sequence of instructions for a stack machine:
     /// an op and a 24 bit operand. An atom pushes true, false, or unknown.
-    /// ConditionOp::operand_kind in eu4_condition.rs lists the first and last
+    /// ConditionOp::operand_kind in game_data/condition.rs lists the first and last
     /// atom of each kind of operand.
     ConditionOp {
         // Start of control ops

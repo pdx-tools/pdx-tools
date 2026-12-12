@@ -1,6 +1,6 @@
 use clap::Args;
 use eu4game::ProvinceKind;
-use pdx_assets::eu4::data::map;
+use eu4game::game_data::game_install::map;
 use rawbmp::{Bmp, Pixels, Rgb};
 use std::{
     collections::{HashMap, HashSet},

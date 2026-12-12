@@ -10,7 +10,7 @@ use std::{
 
 #[derive(Deserialize, Debug, Clone)]
 pub struct Terrain {
-    #[serde(default, deserialize_with = "crate::de::deserialize_vec_pair")]
+    #[serde(default, deserialize_with = "super::vec_pair::deserialize_vec_pair")]
     pub categories: Vec<(String, TerrainCategory)>,
     pub terrain: HashMap<String, GraphicalTerrain>,
     pub tree: HashMap<String, TreeTerrain>,
@@ -96,8 +96,8 @@ pub struct ClimateData {
 }
 
 impl ClimateData {
-    pub fn climates(&self) -> HashMap<ProvinceId, schemas::eu4::Climate> {
-        use schemas::eu4::Climate;
+    pub fn climates(&self) -> HashMap<ProvinceId, crate::game_data::Climate> {
+        use crate::game_data::Climate;
         [
             (&self.tropical, Climate::Tropical),
             (&self.arid, Climate::Arid),
@@ -199,7 +199,7 @@ impl Terrain {
 }
 
 pub fn parse_terrain_txt(data: &[u8]) -> anyhow::Result<Terrain> {
-    let terrain: Terrain = crate::eu4::deserialize(data).context("unable to parse terrain.txt")?;
+    let terrain: Terrain = super::deserialize(data).context("unable to parse terrain.txt")?;
     // A TerrainId is a byte
     ensure!(
         terrain.categories.len() <= 256,
@@ -209,7 +209,7 @@ pub fn parse_terrain_txt(data: &[u8]) -> anyhow::Result<Terrain> {
 }
 
 pub fn parse_default_map(data: &[u8]) -> anyhow::Result<DefaultMap> {
-    Ok(crate::eu4::deserialize(data)?)
+    Ok(super::deserialize(data)?)
 }
 
 pub fn parse_definition(data: &[u8]) -> HashMap<u16, Rgb> {
@@ -234,7 +234,7 @@ pub fn parse_definition(data: &[u8]) -> HashMap<u16, Rgb> {
 }
 
 pub fn parse_climate(data: &[u8]) -> anyhow::Result<ClimateData> {
-    crate::eu4::deserialize(data).context("unable to parse climate")
+    super::deserialize(data).context("unable to parse climate")
 }
 
 /// Parse the island size limit from common/defines.lua.
@@ -630,14 +630,16 @@ pub fn calculate_port_provinces(provinces: &ProvinceRaster, sea: &HashSet<u16>) 
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct GameProvince {
+pub(super) struct GameProvince {
     pub id: ProvinceId,
-    pub kind: schemas::eu4::ProvinceKind,
+    pub kind: crate::game_data::ProvinceKind,
     /// Only a land province has a terrain
     pub terrain: Option<TerrainId>,
     pub province_is_on_an_island: bool,
     pub has_port: bool,
-    pub climate: schemas::eu4::Climate,
+    pub climate: crate::game_data::Climate,
+    /// The mean position of its pixels on the map
+    pub center: (u16, u16),
 }
 
 #[cfg(test)]
@@ -808,7 +810,7 @@ mod tests {
         );
         assert_eq!(
             climate.climates().get(&ProvinceId::from(2)),
-            Some(&schemas::eu4::Climate::Tropical)
+            Some(&crate::game_data::Climate::Tropical)
         );
 
         let default_map = b"max_provinces = 4942 sea_starts = { 1252 } lakes = { 1326 }";

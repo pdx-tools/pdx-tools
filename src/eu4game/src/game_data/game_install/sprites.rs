@@ -21,6 +21,6 @@ pub struct SpriteType {
 }
 
 pub fn parse_sprites(data: &[u8]) -> Vec<SpriteType> {
-    let interface: SpriteFile = crate::eu4::deserialize(data).unwrap();
+    let interface: SpriteFile = super::deserialize(data).unwrap();
     interface.sprite_types.sprite_types
 }

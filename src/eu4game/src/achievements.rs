@@ -147,6 +147,8 @@ pub struct AchievementHunter<'a> {
     self_and_subjects: HashSet<CountryTag>,
 }
 
+/// A score weighted by how far its patch is behind the latest with game data
+#[cfg(feature = "versions")]
 #[derive(Clone, Serialize, Debug)]
 pub struct WeightedScore {
     /// The adjusted score
@@ -156,6 +158,7 @@ pub struct WeightedScore {
     pub date: String,
 }
 
+#[cfg(feature = "versions")]
 impl WeightedScore {
     pub fn from_save(save: &Eu4Save) -> Option<Self> {
         let patch = &save.meta.savegame_version;
@@ -175,6 +178,7 @@ impl WeightedScore {
     }
 }
 
+#[cfg(feature = "versions")]
 pub fn weighted_factor(major: u16, minor: u16) -> Option<f64> {
     let latest = crate::game::LATEST_MINOR;
     if major != 1 || minor < 29 {

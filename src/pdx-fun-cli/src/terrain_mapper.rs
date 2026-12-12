@@ -1,9 +1,7 @@
 use anyhow::Context;
 use clap::Args;
-use pdx_assets::{
-    FileProvider, create_provider,
-    eu4::data::{game_version, map},
-};
+use eu4game::game_data::game_install::map;
+use pdx_assets::{FileProvider, create_provider, eu4::game_version};
 use std::{fs, path::PathBuf, process::ExitCode};
 
 #[derive(Args)]

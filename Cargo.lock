@@ -1077,10 +1077,12 @@ dependencies = [
 name = "eu4game"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "base64",
  "bitcode",
  "bytemuck",
  "campaign-analysis",
+ "csv",
  "erased-serde",
  "eu4-achievements",
  "eu4game-data",
@@ -1090,12 +1092,14 @@ dependencies = [
  "pdx-fixtures",
  "pdx-tokens",
  "pdx-zstd",
+ "rawbmp",
+ "regex",
  "rstest",
- "schemas",
  "serde",
  "serde_json",
  "serde_path_to_error",
  "thiserror 2.0.18",
+ "tracing",
  "tsify",
  "wasm-bindgen",
 ]
@@ -2997,9 +3001,8 @@ dependencies = [
  "attohttpc",
  "bitcode",
  "clap",
- "csv",
  "eu4-achievements",
- "eu4save",
+ "eu4game",
  "eu5app",
  "eu5save",
  "flate2",
@@ -3014,7 +3017,6 @@ dependencies = [
  "rawzip",
  "rayon",
  "regex",
- "schemas",
  "serde",
  "serde_json",
  "tempfile",
@@ -3897,13 +3899,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "91c1b7e4904c873ef0710c1f407dde2e6287de2bebc1bbbf7d430bb7cbffd939"
 dependencies = [
  "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "schemas"
-version = "0.1.0"
-dependencies = [
- "bitcode",
 ]
 
 [[package]]

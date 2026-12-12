@@ -3,6 +3,7 @@ pub mod analysis;
 mod errors;
 mod ext;
 pub mod game;
+pub mod game_data;
 mod models;
 pub mod modifiers;
 pub mod province_control;
