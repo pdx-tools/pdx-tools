@@ -1,0 +1,11 @@
+{
+  "sections": {
+    "improvements": [
+      "EU4: new modifier engine drives institution development",
+      "EU4: Add achievement 'Pandya Empire'"
+    ],
+    "fixes": [
+      "EU5: the map no longer flickers in Firefox as it falls back to WebGL2 now"
+    ]
+  }
+}
