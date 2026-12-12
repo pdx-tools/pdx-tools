@@ -1,8 +1,7 @@
 use super::World;
 use crate::R16;
-use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, bitcode::Encode, bitcode::Decode)]
 pub struct TopologyIndex {
     neighbors: Vec<R16>,
     meta: Vec<NodeEntry>,
@@ -100,7 +99,7 @@ impl TopologyIndex {
     }
 }
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, bitcode::Encode, bitcode::Decode)]
 struct NodeEntry {
     offset: u32,
     len: u16,
@@ -199,12 +198,12 @@ mod tests {
     }
 
     #[test]
-    fn topology_index_round_trips_through_postcard() {
+    fn topology_index_round_trips_through_bitcode() {
         let grid = vec![2u16, 0u16, 0u16, 1u16];
         let world = world_from_grid(&grid, 4, 1);
         let topology = TopologyIndex::from_world(&world);
-        let bytes = postcard::to_allocvec(&topology).unwrap();
-        let decoded: TopologyIndex = postcard::from_bytes(&bytes).unwrap();
+        let bytes = bitcode::encode(&topology);
+        let decoded: TopologyIndex = bitcode::decode(&bytes).unwrap();
         assert_eq!(topology, decoded);
     }
 

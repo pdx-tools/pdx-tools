@@ -1,7 +1,21 @@
 use pdx_map::{R16, Rgb};
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    PartialOrd,
+    Ord,
+    Serialize,
+    Deserialize,
+    bitcode::Encode,
+    bitcode::Decode,
+)]
+#[serde(transparent)]
 pub struct ColorIdx(R16);
 
 impl ColorIdx {
@@ -26,26 +40,7 @@ impl From<ColorIdx> for R16 {
     }
 }
 
-impl<'de> Deserialize<'de> for ColorIdx {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        let raw = u16::deserialize(deserializer)?;
-        Ok(ColorIdx(R16::new(raw)))
-    }
-}
-
-impl Serialize for ColorIdx {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: serde::Serializer,
-    {
-        serializer.serialize_u16(self.0.value())
-    }
-}
-
-#[derive(Deserialize, Serialize, Debug, Clone)]
+#[derive(Debug, Clone, bitcode::Encode, bitcode::Decode)]
 pub struct GameLocation {
     pub name: String,
     pub terrain: Terrain,
@@ -61,44 +56,13 @@ pub struct RawGameLocationData {
     pub coordinates: (u16, u16),
 }
 
-#[derive(Debug, Default, Copy, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Default, Copy, Clone, PartialEq, Eq, Hash, bitcode::Encode, bitcode::Decode)]
 pub enum Terrain {
     #[default]
     Other,
     Impassable,
     Sea,
     Lake,
-}
-
-impl Serialize for Terrain {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: serde::Serializer,
-    {
-        let s = match self {
-            Terrain::Other => 1,
-            Terrain::Impassable => 2,
-            Terrain::Sea => 3,
-            Terrain::Lake => 4,
-        };
-        serializer.serialize_u8(s)
-    }
-}
-
-impl<'de> Deserialize<'de> for Terrain {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        let s = u8::deserialize(deserializer)?;
-        match s {
-            1 => Ok(Terrain::Other),
-            2 => Ok(Terrain::Impassable),
-            3 => Ok(Terrain::Sea),
-            4 => Ok(Terrain::Lake),
-            _ => Err(serde::de::Error::custom("invalid terrain value")),
-        }
-    }
 }
 
 impl Terrain {

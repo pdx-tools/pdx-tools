@@ -143,20 +143,16 @@ where
         write_entry(
             &mut archive,
             "location_lookup.bin",
-            &postcard::to_allocvec(&locations)?,
+            &bitcode::encode(&locations),
         )?;
         write_entry(
             &mut archive,
             "game_data.bin",
-            &postcard::to_allocvec(&GoodsData {
+            &bitcode::encode(&GoodsData {
                 goods: raw_game_data.goods,
-            })?,
+            }),
         )?;
-        write_entry(
-            &mut archive,
-            "topology.bin",
-            &postcard::to_allocvec(&topology)?,
-        )?;
+        write_entry(&mut archive, "topology.bin", &bitcode::encode(&topology))?;
         archive.finish()?
     };
 
@@ -169,9 +165,9 @@ where
         write_entry(
             &mut archive,
             "localizations.bin",
-            &postcard::to_allocvec(&LocalizationsData {
+            &bitcode::encode(&LocalizationsData {
                 entries: raw_game_data.localizations,
-            })?,
+            }),
         )?;
         archive.finish()?
     };
@@ -188,7 +184,7 @@ where
         write_entry(
             &mut archive,
             "world_meta.bin",
-            &postcard::to_allocvec(&WorldMetadata::new(max_location_index))?,
+            &bitcode::encode(&WorldMetadata::new(max_location_index)),
         )?;
 
         let tiles = WorldTiles::from_rows(textures.textures().world().as_rows());

@@ -22,7 +22,7 @@ image_dds = { workspace = true }
 jomini = { workspace = true, features = ["syntax"] }
 pdx-map = { workspace = true, default-features = false }
 pdx-zstd = { workspace = true }
-postcard = { workspace = true }
+bitcode = { workspace = true }
 rawbmp = { workspace = true }
 rawzip = { workspace = true }
 rayon = { workspace = true }

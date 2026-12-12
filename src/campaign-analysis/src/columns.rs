@@ -101,8 +101,8 @@ impl Encoder {
         self.bytes.resize(len, 0);
     }
 
-    pub fn serde<T: serde::Serialize>(&mut self, value: &T) {
-        self.column(&postcard::to_allocvec(value).expect("snapshot value can be encoded"));
+    pub fn value<T: bitcode::Encode + ?Sized>(&mut self, value: &T) {
+        self.column(&bitcode::encode(value));
     }
 
     pub fn finish(self) -> Vec<u8> {
@@ -150,15 +150,9 @@ impl<'a> Decoder<'a> {
     }
 
     /// A value that fills its column exactly.
-    pub fn serde<T: serde::de::DeserializeOwned>(&mut self) -> Result<T, DecodeError> {
+    pub fn value<T: bitcode::DecodeOwned>(&mut self) -> Result<T, DecodeError> {
         let bytes = self.column::<u8>()?;
-        match postcard::take_from_bytes(&bytes) {
-            Ok((value, [])) => Ok(value),
-            Ok(_) => Err(DecodeError::Header(String::from(
-                "A value has data after its end",
-            ))),
-            Err(error) => Err(DecodeError::Header(error.to_string())),
-        }
+        bitcode::decode(&bytes).map_err(|error| DecodeError::Header(error.to_string()))
     }
 
     /// Refuse bytes after the last column.
@@ -600,10 +594,16 @@ mod tests {
     }
 
     #[test]
-    fn a_serde_value_must_fill_its_column() {
+    fn a_value_must_fill_its_column() {
+        let mut bytes = bitcode::encode("ab");
         let mut out = Encoder::new();
-        out.column(&[2u8, b'a', b'b', 0]);
-        Decoder::new(&out.finish()).serde::<String>().unwrap_err();
+        out.column(&bytes);
+        assert_eq!(Decoder::new(&out.finish()).value::<String>().unwrap(), "ab");
+
+        bytes.push(0);
+        let mut out = Encoder::new();
+        out.column(&bytes);
+        Decoder::new(&out.finish()).value::<String>().unwrap_err();
     }
 
     #[test]

@@ -3,7 +3,7 @@ use jomini::common::{Date, PdsDate};
 use serde::{Deserialize, Serialize};
 
 /// The fields that each game gives for a snapshot.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, bitcode::Encode, bitcode::Decode)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase")]
 pub struct SnapshotDescriptor {

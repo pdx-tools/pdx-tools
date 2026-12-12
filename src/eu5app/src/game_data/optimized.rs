@@ -4,10 +4,9 @@ use crate::{
 };
 use pdx_map::{R16, SpatialIndex, TopologyIndex, WorldTiles};
 use rawzip::{ZipArchive, ZipSliceArchive};
-use serde::{Deserialize, Serialize};
 use std::io::Read;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, bitcode::Encode, bitcode::Decode)]
 pub struct WorldMetadata {
     max_location_index: u16,
 }
@@ -87,7 +86,7 @@ where
             .map_err(GameDataError::ZipAccess)?;
         let location_buf = &mut buf[..self.location_lookup.0 as usize];
         pdx_zstd::decode_to(location_entry.data(), location_buf)?;
-        let locations: Vec<GameLocation> = postcard::from_bytes(location_buf)?;
+        let locations: Vec<GameLocation> = bitcode::decode(location_buf)?;
 
         let game_data_entry = self
             .zip
@@ -95,7 +94,7 @@ where
             .map_err(GameDataError::ZipAccess)?;
         let game_data_buf = &mut buf[..self.game_data.0 as usize];
         pdx_zstd::decode_to(game_data_entry.data(), game_data_buf)?;
-        let game_data: GoodsData = postcard::from_bytes(game_data_buf)?;
+        let game_data: GoodsData = bitcode::decode(game_data_buf)?;
 
         let topology_entry = self
             .zip
@@ -103,7 +102,7 @@ where
             .map_err(GameDataError::ZipAccess)?;
         let topology_buf = &mut buf[..self.topology.0 as usize];
         pdx_zstd::decode_to(topology_entry.data(), topology_buf)?;
-        let topology: TopologyIndex = postcard::from_bytes(topology_buf)?;
+        let topology: TopologyIndex = bitcode::decode(topology_buf)?;
 
         Ok(GameData {
             locations,
@@ -148,7 +147,7 @@ where
             .map_err(GameDataError::ZipAccess)?;
         let mut buf = vec![0; self.localizations.0 as usize];
         pdx_zstd::decode_to(entry.data(), &mut buf)?;
-        let data: LocalizationsData = postcard::from_bytes(&buf)?;
+        let data: LocalizationsData = bitcode::decode(&buf)?;
         Ok(Localization::new(data.entries))
     }
 }
@@ -243,7 +242,7 @@ where
 
         let mut buf = vec![0; meta_bytes as usize];
         self.read_entry(wayfinder, &mut buf)?;
-        let metadata: WorldMetadata = postcard::from_bytes(&buf)?;
+        let metadata: WorldMetadata = bitcode::decode(&buf)?;
         Ok(Some(metadata.max_location()))
     }
 
@@ -602,7 +601,7 @@ mod tests {
     fn write_test_entry<W: Write>(
         archive: &mut rawzip::ZipArchiveWriter<W>,
         filename: &str,
-        data: impl Serialize,
+        data: impl bitcode::Encode,
     ) {
         let (mut entry, config) = archive
             .new_file(filename)
@@ -611,7 +610,7 @@ mod tests {
             .unwrap();
         let encoder = pdx_zstd::Encoder::new(&mut entry, 1).unwrap();
         let mut writer = config.wrap(encoder);
-        let bytes = postcard::to_allocvec(&data).unwrap();
+        let bytes = bitcode::encode(&data);
         writer.write_all(&bytes).unwrap();
         let (encoder, out) = writer.finish().unwrap();
         encoder.finish().unwrap();

@@ -64,7 +64,12 @@ pub trait Game: Sized + 'static {
     /// The descriptor fields of this game: a struct with named fields, as
     /// JavaScript reads them next to the common fields. A game without
     /// fields uses an empty struct.
-    type Detail: Serialize + DeserializeOwned + Clone + fmt::Debug;
+    type Detail: Serialize
+        + DeserializeOwned
+        + bitcode::Encode
+        + bitcode::DecodeOwned
+        + Clone
+        + fmt::Debug;
     /// The concrete tables and dictionaries of a snapshot.
     type Payload: Columns + fmt::Debug;
     type Query: Query<Self>;
@@ -113,7 +118,15 @@ mod tests {
         }
     }
 
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[derive(
+        Debug,
+        Clone,
+        PartialEq,
+        serde::Serialize,
+        serde::Deserialize,
+        bitcode::Encode,
+        bitcode::Decode,
+    )]
     struct Tag {
         tag: u32,
     }

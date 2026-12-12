@@ -2,7 +2,9 @@ use eu5save::models::Color;
 use pdx_map::Rgb;
 use serde::{Deserialize, Serialize, Serializer};
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, bitcode::Encode, bitcode::Decode,
+)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[cfg_attr(feature = "tsify", tsify(type = "string"))]
 pub struct Srgb(pub [u8; 3]);
@@ -37,12 +39,7 @@ impl Serialize for Srgb {
     where
         S: Serializer,
     {
-        // serde-wasm-bindgen is true, postcard is false
-        if serializer.is_human_readable() {
-            serializer.collect_str(self)
-        } else {
-            self.0.serialize(serializer)
-        }
+        serializer.collect_str(self)
     }
 }
 
@@ -139,13 +136,5 @@ mod tests {
         let color = Srgb([0x14, 0x96, 0x2d]);
         let json = serde_json::to_string(&color).unwrap();
         assert_eq!(json, "\"#14962d\"");
-    }
-
-    #[test]
-    fn srgb_serializes_binary_as_three_bytes() {
-        let color = Srgb([0x14, 0x96, 0x2d]);
-        let bytes = postcard::to_allocvec(&color).unwrap();
-        assert_eq!(bytes, [0x14, 0x96, 0x2d]);
-        assert_eq!(postcard::from_bytes::<Srgb>(&bytes).unwrap(), color);
     }
 }

@@ -16,7 +16,7 @@ pub enum GameDataError {
     ZipAccess(#[source] rawzip::Error),
 
     #[error("Failed to deserialize data: {0}")]
-    Deserialization(#[from] postcard::Error),
+    Deserialization(#[from] bitcode::Error),
 
     #[error("Missing file in bundle: {0}")]
     MissingFile(String),

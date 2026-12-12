@@ -46,11 +46,11 @@ impl<G: Game> Observation<G> {
         if input.raw(MAGIC.len())? != MAGIC {
             return Err(DecodeError::NotASnapshot.into());
         }
-        let descriptor: SnapshotDescriptor = input.serde()?;
+        let descriptor: SnapshotDescriptor = input.value()?;
         if descriptor.game != G::GAME {
             return Err(AnalysisError::WrongGame { game: G::GAME });
         }
-        let detail = input.serde()?;
+        let detail = input.value()?;
         let payload = G::Payload::decode(&mut input)?;
         input.finish()?;
         Self::new(descriptor, detail, payload)
@@ -59,18 +59,13 @@ impl<G: Game> Observation<G> {
 
 pub(crate) fn encode(
     descriptor: &SnapshotDescriptor,
-    detail: &impl serde::Serialize,
+    detail: &impl bitcode::Encode,
     payload: impl FnOnce(&mut Encoder),
 ) -> Vec<u8> {
     let mut out = Encoder::new();
     out.raw(&MAGIC);
-    out.column(&header_bytes(descriptor));
-    out.column(&header_bytes(detail));
+    out.value(descriptor);
+    out.value(detail);
     payload(&mut out);
     out.finish()
-}
-
-/// Postcard cannot fail on the headers: they have no maps of unknown length.
-fn header_bytes<T: serde::Serialize>(value: &T) -> Vec<u8> {
-    postcard::to_allocvec(value).expect("a snapshot header can be encoded")
 }

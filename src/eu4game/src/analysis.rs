@@ -83,8 +83,9 @@ pub struct Eu4Payload {
 }
 impl Columns for Eu4Payload {
     fn encode(&self, out: &mut Encoder) {
-        self.provinces
-            .encode_with(out, |keys, out| out.serde(&keys));
+        self.provinces.encode_with(out, |keys, out| {
+            out.column(&keys.iter().map(|id| id.as_u16()).collect::<Vec<_>>())
+        });
         self.countries
             .encode_with(out, |keys, out| encode_tags(keys.iter(), out));
         self.religions.encode(out);
@@ -100,10 +101,11 @@ impl Columns for Eu4Payload {
     }
     fn decode(input: &mut Decoder<'_>) -> Result<Self, DecodeError> {
         let provinces = Table::decode_sorted_with(input, |input| {
-            let raw: Vec<i32> = input.serde()?;
-            raw.into_iter()
-                .map(|id| checked_province(id).map_err(DecodeError::Header))
-                .collect()
+            Ok(input
+                .column::<u16>()?
+                .into_iter()
+                .map(ProvinceId::new)
+                .collect())
         })?;
         let countries = Table::decode_sorted_with(input, decode_tags)?;
         let religions = Texts::decode(input).map_err(|error| error.in_table("religions"))?;
@@ -214,7 +216,9 @@ impl Eu4Payload {
     clippy::empty_structs_with_brackets,
     reason = "TypeScript reads a struct with fields as an object; a unit struct is null"
 )]
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, bitcode::Encode, bitcode::Decode,
+)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 pub struct Eu4Detail {}
 
@@ -999,20 +1003,6 @@ mod tests {
                 serde_json::json!({"kind":"provinceDevelopment","provinceIds":[invalid]}),
             )
             .unwrap_err();
-        }
-        // Replace only the province IDs of a complete payload.
-        let keys = |raw: i32| {
-            let mut out = Encoder::new();
-            out.serde(&vec![raw]);
-            out.finish()
-        };
-        let mut out = Encoder::new();
-        payload(&[(1, 1.0, None, None)], &[]).encode(&mut out);
-        let rest = out.finish().split_off(keys(1).len());
-        for raw in [-42, 65536, i32::MIN] {
-            let bytes = [keys(raw), rest.clone()].concat();
-            let error = Eu4Payload::decode(&mut Decoder::new(&bytes)).unwrap_err();
-            assert!(error.to_string().contains("0 to 65535"), "{error}");
         }
     }
 }

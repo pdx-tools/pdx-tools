@@ -23,7 +23,7 @@ use eu5save::models::{CountryId, Gamestate, LocationId, MarketId};
 use serde::{Deserialize, Serialize};
 
 /// The EU5 fields of a snapshot descriptor.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, bitcode::Encode, bitcode::Decode)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase")]
 pub struct Eu5Detail {
