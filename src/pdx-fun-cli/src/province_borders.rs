@@ -17,17 +17,17 @@ pub struct ProvinceBordersArgs {
 impl ProvinceBordersArgs {
     pub fn run(&self) -> anyhow::Result<ExitCode> {
         let data = std::fs::read("./assets/game/eu4/1.30/data-raw.bin")?;
-        let game = schemas::eu4::root_as_game(&data)?;
+        let game = schemas::eu4::Game::decode(&data)?;
         let mut province_terrains: HashSet<u16> = HashSet::new();
         let mut ocean_provs: HashSet<u16> = HashSet::new();
-        for record in game.provinces().unwrap().iter() {
-            province_terrains.insert(record.id());
+        for record in &game.provinces {
+            province_terrains.insert(record.id);
             let is_ocean = matches!(
-                record.kind(),
+                record.kind,
                 schemas::eu4::ProvinceKind::Ocean | schemas::eu4::ProvinceKind::Lake
             );
             if is_ocean {
-                ocean_provs.insert(record.id());
+                ocean_provs.insert(record.id);
             }
         }
 

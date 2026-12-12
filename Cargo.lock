@@ -1212,16 +1212,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5baebc0774151f905a1a2cc41989300b1e6fbb29aff0ceffa1064fdd3088d582"
 
 [[package]]
-name = "flatbuffers"
-version = "25.12.19"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "35f6839d7b3b98adde531effaf34f0c2badc6f4735d26fe74709d8e513a96ef3"
-dependencies = [
- "bitflags 2.11.0",
- "rustc_version",
-]
-
-[[package]]
 name = "flate2"
 version = "1.1.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3916,7 +3906,7 @@ dependencies = [
 name = "schemas"
 version = "0.1.0"
 dependencies = [
- "flatbuffers",
+ "bitcode",
 ]
 
 [[package]]
@@ -4991,6 +4981,7 @@ dependencies = [
  "js-sys",
  "pdx-tokens",
  "pdx-zstd",
+ "schemas",
  "serde",
  "serde-wasm-bindgen",
  "tsify",

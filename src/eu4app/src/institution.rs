@@ -261,8 +261,8 @@ impl Eu4Workspace<'_> {
         let resolver = self.modifiers();
         let meta = &self.query.save().meta;
         let edict_available = meta.dlc_enabled.iter().any(|x| x == "Mandate of Heaven");
-        let calculated_expand_cost = resolver.and_then(|x| x.expand_infrastructure_cost(tag));
-        if let (Some(resolver), Some(calculated)) = (&resolver, &calculated_expand_cost) {
+        let calculated_expand_cost = resolver.expand_infrastructure_cost(tag);
+        if let Some(calculated) = &calculated_expand_cost {
             let expand_infrastructure_cost =
                 expand_infrastructure_cost.unwrap_or(calculated.total as i32);
             for (id, save) in provinces {
@@ -295,7 +295,7 @@ impl Eu4Workspace<'_> {
                 let mut change = None;
                 if edict
                     && edict_available
-                    && let Some(possible) = edict_change(resolver, *id, tag, meta.date)
+                    && let Some(possible) = edict_change(&resolver, *id, tag, meta.date)
                 {
                     let mut cost = cost.clone();
                     cost.enact(resolver.catalog(), ENCOURAGE_DEVELOPMENT);

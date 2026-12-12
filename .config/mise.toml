@@ -13,16 +13,6 @@ min_version = "2026.9.17"
 "github:rustwasm/wasm-bindgen" = { version = "0.2.129", extract_all = "true" }
 "github:WebAssembly/binaryen" = { version = "version_133", strip_components = 1, bin_path = "bin" }
 
-[tools."github:google/flatbuffers"]
-version = "25.2.10"
-matching = "clang"
-exe = "flatc"
-
-[tools."github:google/flatbuffers".platforms]
-macos-arm64 = { asset_pattern = "Mac.flatc.binary.zip" }
-macos-x64 = { asset_pattern = "MacIntel.flatc.binary.zip" }
-windows-x64 = { asset_pattern = "Windows.flatc.binary.zip" }
-
 [settings]
 idiomatic_version_file_enable_tools = ["rust"]
 lockfile = true

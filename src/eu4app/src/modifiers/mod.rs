@@ -441,16 +441,15 @@ pub struct ModifierResolver<'w, 'g> {
 }
 
 impl<'g> Eu4Workspace<'g> {
-    /// The modifier resolver, or None when the game data has no modifier
-    /// catalog
-    pub fn modifiers(&self) -> Option<ModifierResolver<'_, 'g>> {
-        let catalog = self.game.modifiers()?;
+    /// The modifier resolver
+    pub fn modifiers(&self) -> ModifierResolver<'_, 'g> {
+        let catalog = self.game.modifiers();
         let world = self.modifier_cache.world.get_or_init(|| World::new(self));
-        Some(ModifierResolver {
+        ModifierResolver {
             ws: self,
             catalog,
             world,
-        })
+        }
     }
 }
 

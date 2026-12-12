@@ -236,10 +236,11 @@ async function loadEu4Save(
     )
     .then((map) => new MapController(mapWorker, map, mapCanvas, mapContainer));
 
+  const dataVersion = gameVersion(version);
   const [gameData, provincesUniqueIndex] = await Promise.all([
     run({
       fn: () =>
-        fetchOk(dataUrls(gameVersion(version)))
+        fetchOk(dataUrls(dataVersion))
           .then((x) => x.arrayBuffer())
           .then((x) => new Uint8Array(x)),
       name: `fetch game data (${version})`,
@@ -253,7 +254,7 @@ async function loadEu4Save(
   ]);
 
   const saveTask = run({
-    fn: () => worker.eu4GameParse(gameData, provincesUniqueIndex),
+    fn: () => worker.eu4GameParse(dataVersion, gameData, provincesUniqueIndex),
     name: "save deserialized",
     progress: 40,
   });

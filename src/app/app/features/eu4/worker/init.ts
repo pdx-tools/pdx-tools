@@ -8,6 +8,7 @@ import { fetchOk } from "@/lib/fetch";
 import type { Eu4SaveInput } from "../store";
 import { captureException } from "@/lib/captureException";
 import { resetTimelineCursor } from "./timeline";
+import type { GameVersion } from "@/lib/game_gen";
 
 export const initializeWasm = wasm.initializeModule;
 export async function fetchData(save: Eu4SaveInput) {
@@ -37,9 +38,13 @@ export async function fetchData(save: Eu4SaveInput) {
   }
 }
 
-export function eu4GameParse(gameData: Uint8Array, provinceIdToColorIndex: Uint16Array) {
+export function eu4GameParse(
+  gameVersion: GameVersion,
+  gameData: Uint8Array,
+  provinceIdToColorIndex: Uint16Array,
+) {
   const data = wasm.takeStash();
-  wasm.save = wasm.module.parse_save(data, gameData, provinceIdToColorIndex);
+  wasm.save = wasm.module.parse_save(data, gameVersion, gameData, provinceIdToColorIndex);
   const meta = getMeta(wasm.save);
   const achievements = wasm.save.get_achievements();
   const defaultSelectedTag = eu4DefaultSelectedTag(meta);

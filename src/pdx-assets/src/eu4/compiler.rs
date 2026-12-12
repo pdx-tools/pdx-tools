@@ -1165,210 +1165,70 @@ fn rgb_key(r: u8, g: u8, b: u8) -> u32 {
 }
 
 fn generate_output_files(out_game_dir: &Path, game_data: &GameData) -> anyhow::Result<()> {
-    let mut buffer = schemas::flatbuffers::FlatBufferBuilder::new();
+    use schemas::eu4;
 
-    // COUNTRIES
-    let mut countries_vec = Vec::new();
-    for country in game_data.countries.iter() {
-        let tag = buffer.create_string(country.tag.as_str());
-        let name = buffer.create_string(country.name.as_str());
-        let adjective = buffer.create_string(country.adjective.as_str());
-        let culturegfx = buffer.create_string(country.culturegfx.as_str());
-        let entry = schemas::eu4::Country::create(
-            &mut buffer,
-            &schemas::eu4::CountryArgs {
-                tag: Some(tag),
-                name: Some(name),
-                adjective: Some(adjective),
-                culturegfx: Some(culturegfx),
-            },
-        );
-        countries_vec.push(entry);
-    }
-    let countries = buffer.create_vector(&countries_vec);
+    let countries = game_data
+        .countries
+        .iter()
+        .map(|country| eu4::Country {
+            tag: country.tag.as_str(),
+            name: country.name.as_str(),
+            adjective: country.adjective.as_str(),
+            culturegfx: country.culturegfx.as_str(),
+        })
+        .collect();
 
-    // AREAS
-    let mut areas_vec = Vec::new();
-    for (key, provinces) in game_data.areas.iter() {
-        let key = buffer.create_string(key);
-        let ids = provinces.iter().map(|id| id.as_u16());
-        let vec = buffer.create_vector_from_iter(ids);
-        let entry = schemas::eu4::EntryUI16List::create(
-            &mut buffer,
-            &schemas::eu4::EntryUI16ListArgs {
-                key: Some(key),
-                value: Some(vec),
-            },
-        );
-        areas_vec.push(entry);
-    }
-    let areas = buffer.create_vector(&areas_vec);
-
-    // REGIONS
-    let mut regions_vec = Vec::new();
-    for (key, areas) in game_data.regions.iter() {
-        let key = buffer.create_string(key);
-        let strs = areas
+    fn province_lists(lists: &[(String, Vec<ProvinceId>)]) -> Vec<eu4::EntryU16List<'_>> {
+        lists
             .iter()
-            .map(|x| buffer.create_string(x.as_str()))
-            .collect::<Vec<_>>();
-        let vec = buffer.create_vector(&strs);
-        let entry = schemas::eu4::EntryStringList::create(
-            &mut buffer,
-            &schemas::eu4::EntryStringListArgs {
-                key: Some(key),
-                value: Some(vec),
-            },
-        );
-        regions_vec.push(entry);
+            .map(|(key, provinces)| eu4::EntryU16List {
+                key: key.as_str(),
+                value: provinces.iter().map(|id| id.as_u16()).collect(),
+            })
+            .collect()
     }
-    let regions = buffer.create_vector(&regions_vec);
-
-    // SUPER-REGIONS
-    let mut superregions_vec = Vec::new();
-    for (key, areas) in game_data.superregions.iter() {
-        let key = buffer.create_string(key);
-        let strs = areas
+    fn string_lists(lists: &[(String, Vec<String>)]) -> Vec<eu4::EntryStringList<'_>> {
+        lists
             .iter()
-            .map(|x| buffer.create_string(x.as_str()))
-            .collect::<Vec<_>>();
-        let vec = buffer.create_vector(&strs);
-        let entry = schemas::eu4::EntryStringList::create(
-            &mut buffer,
-            &schemas::eu4::EntryStringListArgs {
-                key: Some(key),
-                value: Some(vec),
-            },
-        );
-        superregions_vec.push(entry);
+            .map(|(key, values)| eu4::EntryStringList {
+                key: key.as_str(),
+                value: values.iter().map(String::as_str).collect(),
+            })
+            .collect()
     }
-    let superregions = buffer.create_vector(&superregions_vec);
-
-    // CONTINENTS
-    let mut continents_vec = Vec::new();
-    for (key, provinces) in game_data.continents.iter() {
-        let key = buffer.create_string(key);
-        let ids = provinces.iter().map(|id| id.as_u16());
-        let vec = buffer.create_vector_from_iter(ids);
-        let entry = schemas::eu4::EntryUI16List::create(
-            &mut buffer,
-            &schemas::eu4::EntryUI16ListArgs {
-                key: Some(key),
-                value: Some(vec),
-            },
-        );
-        continents_vec.push(entry);
-    }
-    let continents = buffer.create_vector(&continents_vec);
-
-    // CULTURE-GROUPS
-    let mut culture_groups_vec = Vec::new();
-    for (key, cultures) in game_data.culture_groups.iter() {
-        let key = buffer.create_string(key);
-        let strs = cultures
+    fn sorted_strings(map: &HashMap<String, String>) -> Vec<eu4::EntryString<'_>> {
+        let mut entries: Vec<_> = map
             .iter()
-            .map(|x| buffer.create_string(x.as_str()))
-            .collect::<Vec<_>>();
-        let vec = buffer.create_vector(&strs);
-        let entry = schemas::eu4::EntryStringList::create(
-            &mut buffer,
-            &schemas::eu4::EntryStringListArgs {
-                key: Some(key),
-                value: Some(vec),
-            },
-        );
-        culture_groups_vec.push(entry);
+            .map(|(key, value)| eu4::EntryString {
+                key: key.as_str(),
+                value: value.as_str(),
+            })
+            .collect();
+        entries.sort_unstable_by_key(|x| x.key);
+        entries
     }
-    let culture_groups = buffer.create_vector(&culture_groups_vec);
 
-    // TRADE COMPANY INVESTMENTS
-    let mut data = game_data.trade_companies.iter().collect::<Vec<_>>();
-    data.sort_unstable_by_key(|(key1, _)| *key1);
-    let mut trade_companies = Vec::new();
-    for (key, name) in data.iter() {
-        let key = buffer.create_string(key);
-        let name = buffer.create_string(name);
-        let entry = schemas::eu4::EntryString::create(
-            &mut buffer,
-            &schemas::eu4::EntryStringArgs {
-                key: Some(key),
-                value: Some(name),
-            },
-        );
-        trade_companies.push(entry);
-    }
-    let trade_companies = buffer.create_vector(&trade_companies);
-
-    // PERSONALITIES
-    let mut data = game_data.personalities.iter().collect::<Vec<_>>();
-    data.sort_unstable_by_key(|(key1, _)| *key1);
-    let mut personalities = Vec::new();
-    for (key, name) in data.iter() {
-        let key = buffer.create_string(key);
-        let name = buffer.create_string(name);
-        let entry = schemas::eu4::EntryString::create(
-            &mut buffer,
-            &schemas::eu4::EntryStringArgs {
-                key: Some(key),
-                value: Some(name),
-            },
-        );
-        personalities.push(entry);
-    }
-    let personalities = buffer.create_vector(&personalities);
-
-    // ADVISORS
-    let mut data = game_data.advisors.iter().collect::<Vec<_>>();
-    data.sort_unstable_by_key(|(key1, _)| *key1);
-    let mut advisors = Vec::new();
-    for (key, name) in data.iter() {
-        let key = buffer.create_string(key);
-        let name = buffer.create_string(name);
-        let entry = schemas::eu4::EntryString::create(
-            &mut buffer,
-            &schemas::eu4::EntryStringArgs {
-                key: Some(key),
-                value: Some(name),
-            },
-        );
-        advisors.push(entry);
-    }
-    let advisors = buffer.create_vector(&advisors);
-
-    // PROVINCES
-    let mut provinces = Vec::new();
-    for province in game_data.provinces.iter() {
-        let (center_x, center_y) = *game_data
-            .center_locations
-            .get(&province.id.as_u16())
-            .ok_or_else(|| anyhow::anyhow!("province not found in map: {}", province.id))?;
-
-        let entry = schemas::eu4::Province::create(
-            &mut buffer,
-            &schemas::eu4::ProvinceArgs {
+    let provinces = game_data
+        .provinces
+        .iter()
+        .map(|province| {
+            let (center_x, center_y) = *game_data
+                .center_locations
+                .get(&province.id.as_u16())
+                .ok_or_else(|| anyhow::anyhow!("province not found in map: {}", province.id))?;
+            Ok(eu4::Province {
                 id: province.id.as_u16(),
                 terrain: province.terrain.map(map::TerrainId::index),
                 province_is_on_an_island: province.province_is_on_an_island,
                 center_x,
                 center_y,
                 climate: province.climate,
-                has_port: Some(province.has_port),
+                has_port: province.has_port,
                 kind: province.kind,
-            },
-        );
-        provinces.push(entry);
-    }
-    let provinces = buffer.create_vector(&provinces);
+            })
+        })
+        .collect::<anyhow::Result<_>>()?;
 
-    // TERRAIN
-    let terrains: Vec<_> = game_data
-        .terrain
-        .iter()
-        .map(|key| buffer.create_string(key))
-        .collect();
-    let terrain = buffer.create_vector(&terrains);
-
-    // LOCALIZATION
     // Keep culture and terrain names, and area names that lack the _area
     // suffix, like basque_country.
     let keys: HashSet<&str> = game_data
@@ -1383,7 +1243,7 @@ fn generate_output_files(out_game_dir: &Path, game_data: &GameData) -> anyhow::R
         )
         .chain(game_data.terrain.iter().map(String::as_str))
         .collect();
-    let mut localization_vec: Vec<_> = game_data
+    let mut localization: Vec<_> = game_data
         .localization
         .iter()
         .filter(|(k, _v)| {
@@ -1393,153 +1253,96 @@ fn generate_output_files(out_game_dir: &Path, game_data: &GameData) -> anyhow::R
                 || k.ends_with("_region")
                 || keys.contains(k.as_str())
         })
+        .map(|(key, value)| eu4::EntryString {
+            key: key.as_str(),
+            value: value.as_str(),
+        })
         .collect();
-    localization_vec.sort_unstable();
-    let mut localization_entries = Vec::new();
-    for (key, name) in localization_vec.iter() {
-        let key = buffer.create_string(key);
-        let name = buffer.create_string(name);
-        let entry = schemas::eu4::EntryString::create(
-            &mut buffer,
-            &schemas::eu4::EntryStringArgs {
-                key: Some(key),
-                value: Some(name),
-            },
-        );
-        localization_entries.push(entry);
-    }
-    let localization = buffer.create_vector(&localization_entries);
+    localization.sort_unstable_by_key(|x| x.key);
 
-    // RELIGIONS
-    let mut religions = Vec::new();
-    for religion in game_data.religions.iter() {
-        let key = buffer.create_string(&religion.id);
-        let name = buffer.create_string(&religion.name);
-        let group = buffer.create_string(&religion.group);
-        let color =
-            schemas::eu4::Rgb::new(religion.colors[0], religion.colors[1], religion.colors[2]);
-
-        let strs = religion
-            .allowed_conversions
-            .iter()
-            .map(|x| buffer.create_string(x.as_str()))
-            .collect::<Vec<_>>();
-        let allowed_conversions = buffer.create_vector(&strs);
-
-        let rebels = game_data.religious_rebels.get(&religion.id);
-        let entry = schemas::eu4::Religion::create(
-            &mut buffer,
-            &schemas::eu4::ReligionArgs {
-                key: Some(key),
-                group: Some(group),
-                name: Some(name),
-                color: Some(&color),
-                allowed_conversion: Some(allowed_conversions),
+    let religions = game_data
+        .religions
+        .iter()
+        .map(|religion| {
+            let rebels = game_data.religious_rebels.get(&religion.id);
+            eu4::Religion {
+                key: religion.id.as_str(),
+                group: religion.group.as_str(),
+                name: religion.name.as_str(),
+                allowed_conversion: religion
+                    .allowed_conversions
+                    .iter()
+                    .map(String::as_str)
+                    .collect(),
                 negotiate_convert_on_dominant_religion: rebels
                     .is_some_and(|x| x.negotiate_convert_on_dominant_religion),
                 force_convert_on_break: rebels.is_some_and(|x| x.force_convert_on_break),
-            },
-        );
-        religions.push(entry);
-    }
-    let religions = buffer.create_vector(&religions);
+                color: religion.colors,
+            }
+        })
+        .collect();
 
-    // UNITS
     let mut land_units = Vec::new();
     let mut naval_units = Vec::new();
-    for (unit_name, unit) in game_data.units {
-        let unit_name = buffer.create_string(unit_name);
+    for (name, unit) in game_data.units {
+        let land = |kind| eu4::LandUnit {
+            name: name.as_str(),
+            kind,
+            maneuver: unit.maneuver,
+            offensive_morale: unit.offensive_morale,
+            defensive_morale: unit.defensive_morale,
+            offensive_fire: unit.offensive_fire,
+            defensive_fire: unit.defensive_fire,
+            offensive_shock: unit.offensive_shock,
+            defensive_shock: unit.defensive_shock,
+        };
+        let naval = |kind| eu4::NavalUnit {
+            name: name.as_str(),
+            kind,
+            hull_size: unit.hull_size,
+            base_cannons: unit.base_cannons,
+            blockade: unit.blockade,
+            sail_speed: unit.sail_speed,
+            sailors: unit.sailors,
+        };
         match unit._type {
-            UnitKind::Infantry | UnitKind::Cavalry | UnitKind::Artillery => {
-                let kind = match unit._type {
-                    UnitKind::Infantry => schemas::eu4::LandUnitKind::Infantry,
-                    UnitKind::Cavalry => schemas::eu4::LandUnitKind::Cavalry,
-                    UnitKind::Artillery => schemas::eu4::LandUnitKind::Artillery,
-                    _ => unreachable!(),
-                };
-
-                let unit = schemas::eu4::LandUnit::create(
-                    &mut buffer,
-                    &schemas::eu4::LandUnitArgs {
-                        name: Some(unit_name),
-                        kind,
-                        maneuver: unit.maneuver,
-                        offensive_morale: unit.offensive_morale,
-                        defensive_morale: unit.defensive_morale,
-                        offensive_fire: unit.offensive_fire,
-                        defensive_fire: unit.defensive_fire,
-                        offensive_shock: unit.offensive_shock,
-                        defensive_shock: unit.defensive_shock,
-                    },
-                );
-
-                land_units.push(unit);
-            }
-            _ => {
-                let kind = match unit._type {
-                    UnitKind::HeavyShip => schemas::eu4::NavalUnitKind::HeavyShip,
-                    UnitKind::LightShip => schemas::eu4::NavalUnitKind::LightShip,
-                    UnitKind::Galley => schemas::eu4::NavalUnitKind::Galley,
-                    UnitKind::Transport => schemas::eu4::NavalUnitKind::Transport,
-                    _ => unreachable!(),
-                };
-
-                let unit = schemas::eu4::NavalUnit::create(
-                    &mut buffer,
-                    &schemas::eu4::NavalUnitArgs {
-                        name: Some(unit_name),
-                        kind,
-                        hull_size: unit.hull_size,
-                        base_cannons: unit.base_cannons,
-                        blockade: unit.blockade,
-                        sail_speed: unit.sail_speed,
-                        sailors: unit.sailors,
-                    },
-                );
-
-                naval_units.push(unit);
-            }
+            UnitKind::Infantry => land_units.push(land(eu4::LandUnitKind::Infantry)),
+            UnitKind::Cavalry => land_units.push(land(eu4::LandUnitKind::Cavalry)),
+            UnitKind::Artillery => land_units.push(land(eu4::LandUnitKind::Artillery)),
+            UnitKind::HeavyShip => naval_units.push(naval(eu4::NavalUnitKind::HeavyShip)),
+            UnitKind::LightShip => naval_units.push(naval(eu4::NavalUnitKind::LightShip)),
+            UnitKind::Galley => naval_units.push(naval(eu4::NavalUnitKind::Galley)),
+            UnitKind::Transport => naval_units.push(naval(eu4::NavalUnitKind::Transport)),
         }
     }
 
-    let land_units = buffer.create_vector(&land_units);
-    let naval_units = buffer.create_vector(&naval_units);
-
-    let modifiers = game_data.modifiers.write(&mut buffer);
-
-    // GAME
-    let game = schemas::eu4::Game::create(
-        &mut buffer,
-        &schemas::eu4::GameArgs {
-            countries: Some(countries),
-            total_provinces: game_data.total_provinces as u32,
-            provinces: Some(provinces),
-            localization: Some(localization),
-            areas: Some(areas),
-            regions: Some(regions),
-            superregions: Some(superregions),
-            continents: Some(continents),
-            culture_groups: Some(culture_groups),
-            trade_companies: Some(trade_companies),
-            personalities: Some(personalities),
-            advisors: Some(advisors),
-            religions: Some(religions),
-            land_units: Some(land_units),
-            naval_units: Some(naval_units),
-            terrain: Some(terrain),
-            modifiers: Some(modifiers),
-        },
-    );
-
-    buffer.finish(game, None);
-    let raw = buffer.finished_data();
+    let game = eu4::Game {
+        countries,
+        total_provinces: game_data.total_provinces as u32,
+        provinces,
+        localization,
+        areas: province_lists(game_data.areas),
+        regions: string_lists(game_data.regions),
+        superregions: string_lists(game_data.superregions),
+        continents: province_lists(game_data.continents),
+        culture_groups: string_lists(game_data.culture_groups),
+        trade_companies: sorted_strings(game_data.trade_companies),
+        personalities: sorted_strings(game_data.personalities),
+        advisors: sorted_strings(game_data.advisors),
+        religions,
+        land_units,
+        naval_units,
+        terrain: game_data.terrain.iter().map(String::as_str).collect(),
+        modifiers: game_data.modifiers.to_schema(),
+    };
+    let raw = game.encode();
 
     // The app downloads data.bin for each save, so compress it hard: one
     // frame of known size also keeps the decoder's window to the data.
-    std::fs::write(out_game_dir.join("data-raw.bin"), raw)?;
+    std::fs::write(out_game_dir.join("data-raw.bin"), &raw)?;
     std::fs::write(
         out_game_dir.join("data.bin"),
-        zstd::bulk::compress(raw, 19)?,
+        zstd::bulk::compress(&raw, 19)?,
     )?;
 
     Ok(())

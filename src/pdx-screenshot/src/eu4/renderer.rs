@@ -13,7 +13,7 @@ use pdx_map::layers::DateLayer;
 #[tracing::instrument(
     level = "debug",
     name = "screenshot.render",
-    skip(parsed, gpu, patch_assets, game_data),
+    skip(parsed, gpu, patch_assets, game),
     fields(
         color_count = patch_assets.color_count,
         provinces = patch_assets.color_index.len(),
@@ -23,14 +23,13 @@ pub async fn render_screenshot(
     parsed: ParsedSave,
     gpu: &GpuContext,
     patch_assets: &PatchScreenshotAssets,
-    game_data: &[u8],
+    game: &eu4game::game::Game<'_>,
 ) -> Result<Vec<u8>, ScreenshotError> {
-    let game = eu4game::game::Game::from_flatbuffer(game_data);
     let is_multiplayer = parsed.is_multiplayer();
 
     let (primary_colors, secondary_colors) = super::colors::generate_political_colors(
         parsed.query.save(),
-        &game,
+        game,
         &patch_assets.color_index,
         patch_assets.color_count,
     );
@@ -109,7 +108,7 @@ pub async fn render_screenshot(
     let viewport = if is_multiplayer {
         viewport::calculate_mp_viewport()
     } else {
-        let center = viewport::player_capital_anchor(&parsed.query, &game)
+        let center = viewport::player_capital_anchor(&parsed.query, game)
             .map(|(x, y)| WorldPoint::new(x as u32, y as u32))
             .unwrap_or_else(|| {
                 tracing::warn!("player capital not found, using world center");

@@ -9,6 +9,6 @@ Some tasks the asset pipeline is responsible for:
 - Splitting images so that they don't exceed common texture size limits on GPUs
 - Conversion from incompatible image formats: (eg: `.dds` / `.tga`) to be browser compatible
 - Optimize images for size
-- Compile game data into prepared flatbuffers data so that the web client can avoid time spent parsing data
+- Compile game data into prepared binary data so that the web client can avoid time spent parsing data
 - Collate individual images into spritesheet montages.
 - Use native Rust image processing without external image tools.

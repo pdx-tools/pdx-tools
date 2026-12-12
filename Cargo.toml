@@ -61,7 +61,6 @@ eu4game-data = { path = "src/eu4game-data", default-features = false }
 eu4save = { git = "https://github.com/rakaly/jomini.git", default-features = false }
 eu5app = { path = "src/eu5app", default-features = false }
 eu5save = { git = "https://github.com/rakaly/jomini.git", default-features = false }
-flatbuffers = "25.12.19"
 flate2 = { version = "1.1.9", default-features = false }
 futures-channel = { version = "0.3.32" }
 gungraun = "0.17.2"

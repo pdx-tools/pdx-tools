@@ -134,7 +134,7 @@ jobs:
           mise exec -- rustc --version
           mise exec -- pnpm --version
           # The build scripts run during a check, so this also compiles the
-          # flatbuffers schema and the zstd C sources for wasm.
+          # zstd C sources for wasm.
           mise run tokenize
           mise exec -- cargo check --workspace --exclude 'wasm-*'
           mise run setup:wasm
