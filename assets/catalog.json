@@ -6,47 +6,47 @@
         {
           "branch": "1.29.6",
           "game_version": "1.29.6",
-          "sha256": "34db7d13ac789f63e74a6b59210216aad42ebfb4e4d5d4636c1213c0564c07e9"
+          "sha256": "f881795fa30ca2f79a9852a0ce5cc63c14a6f09dd35394a1b74c252e217e3a35"
         },
         {
           "branch": "1.30.6",
           "game_version": "1.30.6",
-          "sha256": "cc11936a931c60764449bf9ac5c0d70958ad949d1dbec37cf25eea176c3ccec8"
+          "sha256": "5e711f8b6b400d117a7803baabb2fc7dae65b73ebfc993938281a72e3656bab7"
         },
         {
           "branch": "1.31.6",
           "game_version": "1.31.6",
-          "sha256": "8d774ffd5120bd12220a6a663d2643765e6137f641a5db25f310cd88c477ceb7"
+          "sha256": "d357cc77644a631a629456a414f1115807e740da4469ff199e678af8a9a83401"
         },
         {
           "branch": "1.32.2",
           "game_version": "1.32.2",
-          "sha256": "96e2338f1016461470bf648797e5277e250e59fb3a5c8bd636b5761719518c97"
+          "sha256": "94809c5c7c70847ade324c4c056d44cca694aa4e9eb59aaff70e11302608be94"
         },
         {
           "branch": "1.33.3",
           "game_version": "1.33.3",
-          "sha256": "0f9818b8b80c4a0aa57f86eed970ea0156efec994d2206a42fe73d89a78f5351"
+          "sha256": "5156d2f8d2539ebc8b5eb70d8ec961866d852fab1226e54748b9948d831db016"
         },
         {
           "branch": "1.34.5",
           "game_version": "1.34.5",
-          "sha256": "8b5192968b8c94a4ebbea53b6bbaea14209dba60f08f19694ec2ce0d253debf3"
+          "sha256": "0350f280330befa9eaed23ff9c2a39413ba6adfb8a861b5dbca9d7f35d1c75f9"
         },
         {
           "branch": "1.35.6",
           "game_version": "1.35.6",
-          "sha256": "a01a7a42d7beb5475cab86372afc9c9e99691289b910d3fe050f5486cfbf413d"
+          "sha256": "336b5cf98782218c9c052c365d127be462dea834f64c763dee95c663547ecd29"
         },
         {
           "branch": "1.36.2",
           "game_version": "1.36.2",
-          "sha256": "6f8a3941990f90e979a1a59c6046982e78c7b705157f6b53d9e46b45012e8218"
+          "sha256": "fcb6488c62cd0d91813cd66736412ca0d0a22fc651e347898709fd4e69d48dcd"
         },
         {
           "branch": "public",
           "game_version": "1.37.5",
-          "sha256": "5146505afacce0c0a27e3ac00690a0a6297b70bba758981da18db569a5bc5cf6"
+          "sha256": "5f289af428f0f36b7eb6d7656a9a055b168d794eab556c1c38c0d42fdbf44388"
         }
       ]
     },
