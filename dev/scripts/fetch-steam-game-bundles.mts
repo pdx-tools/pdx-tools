@@ -48,10 +48,10 @@ const targets: BundleTarget[] = [
       version: release.game_version,
     })),
   ),
-  { game: "ck3", version: "1.21.0.3" },
-  { game: "hoi4", version: "1.19.3" },
+  { game: "ck3", version: "1.21.1.1" },
+  { game: "hoi4", version: "1.20.2" },
   { game: "imperator", version: "2.0.5" },
-  { game: "vic3", version: "1.15.0" },
+  { game: "vic3", version: "1.15.3" },
 ];
 
 type Options = {
