@@ -15,7 +15,7 @@ use eu4save::{
     models::{Country, Province},
     query::Query,
 };
-use lineage::{GameDate, HeldTag, Lineage, LineageKind, TagSwitch, lineages, tag_switches};
+use lineage::{HeldTag, Lineage, LineageKind, TagSwitch, lineages, tag_switches};
 use std::collections::BTreeSet;
 
 /// The development of a province, as the province list of the viewer shows it.
@@ -663,7 +663,9 @@ impl Game for Eu4Analysis {
     const GAME: &'static str = "eu4";
     /// 2: the rivals table and the connected countries are gone.
     /// 3: countries have ships, men lost and core income.
-    const PAYLOAD_VERSION: u8 = 3;
+    /// 4: a tag switch keeps its date as fields and no longer says whether
+    ///    it joins tags.
+    const PAYLOAD_VERSION: u8 = 4;
     type Detail = Eu4Detail;
     type Payload = Eu4Payload;
     type Shared = Eu4Shared;
@@ -871,7 +873,7 @@ fn follow<T>(
                 .iter()
                 .enumerate()
                 .map(|(i, snapshot)| {
-                    let date = GameDate::from_date_sort(snapshot.descriptor().date_sort);
+                    let date = snapshot.descriptor().save_date()?;
                     let payload = snapshot.payload();
                     let (held, &HeldTag { tag, .. }) = lineage.held_in(date, &payload.switches)?;
                     Some((tag, held, value(i, payload, tag)?))
@@ -880,10 +882,11 @@ fn follow<T>(
             // A save that says the tag it held there was played counts, also
             // where the country has no figure, such as after an annexation.
             let played = view.snapshots().iter().any(|snapshot| {
-                let date = GameDate::from_date_sort(snapshot.descriptor().date_sort);
                 let payload = snapshot.payload();
-                lineage
-                    .held_in(date, &payload.switches)
+                snapshot
+                    .descriptor()
+                    .save_date()
+                    .and_then(|date| lineage.held_in(date, &payload.switches))
                     .is_some_and(|(_, held)| payload.played.binary_search(&held.tag).is_ok())
             });
             Followed {
@@ -1331,17 +1334,20 @@ mod tests {
         Some((tag.to_owned(), value))
     }
 
+    fn new_year(year: i32) -> eu4save::Eu4Date {
+        eu4save::Eu4Date::from_ymd(i16::try_from(year).unwrap(), 1, 1)
+    }
+
     /// A country's switch, the first one of its history.
     fn switch(from: &str, to: &str, year: i32) -> TagSwitch {
         TagSwitch {
             from: tag(from),
             to: tag(to),
-            date: GameDate::from_date_sort(year * 10000 + 101),
+            date: new_year(year),
             country: tag(from),
-            country_since: GameDate::from_date_sort(year * 10000 + 101),
+            country_since: new_year(year),
             order: 0,
             copy: 0,
-            joins: true,
         }
     }
 

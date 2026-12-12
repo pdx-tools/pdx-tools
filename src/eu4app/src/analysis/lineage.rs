@@ -11,50 +11,8 @@
 //! countries touch a tag on one day, their order is unknown; that tag is one
 //! lineage, flagged, and joined to no other.
 
-use eu4save::{
-    CountryTag, PdsDate,
-    models::{CountryEvent, Eu4Save},
-};
+use eu4save::{CountryTag, Eu4Date, TagHistory, models::Eu4Save};
 use std::collections::{BTreeMap, BTreeSet};
-
-/// A game date, written `YYYY-MM-DD`. It orders like the `date_sort` of a
-/// snapshot descriptor.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct GameDate(i32);
-impl GameDate {
-    pub fn from_eu4(date: eu4save::Eu4Date) -> Self {
-        Self::from_date_sort(
-            i32::from(date.year()) * 10000 + i32::from(date.month()) * 100 + i32::from(date.day()),
-        )
-    }
-    /// The date of a snapshot `date_sort`, such as 14441111.
-    pub fn from_date_sort(date_sort: i32) -> Self {
-        Self(date_sort)
-    }
-    pub fn date_sort(self) -> i32 {
-        self.0
-    }
-}
-impl serde::Serialize for GameDate {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let (year, month, day) = (self.0 / 10000, self.0 / 100 % 100, self.0 % 100);
-        serializer.collect_str(&format_args!("{year:04}-{month:02}-{day:02}"))
-    }
-}
-impl<'de> serde::Deserialize<'de> for GameDate {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let text = <String as serde::Deserialize>::deserialize(deserializer)?;
-        let parts: Vec<_> = text.split('-').map(str::parse::<i32>).collect();
-        match parts[..] {
-            [Ok(year), Ok(month), Ok(day)]
-                if (1..=12).contains(&month) && (1..=31).contains(&day) && year >= 0 =>
-            {
-                Ok(Self(year * 10000 + month * 100 + day))
-            }
-            _ => Err(serde::de::Error::custom("Expected a date as YYYY-MM-DD")),
-        }
-    }
-}
 
 /// A country that changed its tag on a date, as its history in a save
 /// records it.
@@ -64,34 +22,23 @@ impl<'de> serde::Deserialize<'de> for GameDate {
 pub struct TagSwitch {
     pub from: CountryTag,
     pub to: CountryTag,
-    pub date: GameDate,
+    pub date: Eu4Date,
     /// The first tag of the country that switched. With the date of its
     /// first switch, this names the country across the saves of a campaign.
     pub country: CountryTag,
     /// The date of that country's first switch.
-    pub country_since: GameDate,
+    pub country_since: Eu4Date,
     /// The place of the switch in that country's history, which orders its
     /// switches on one day.
     pub order: u16,
     /// Which one this is of switches that one save records alike for
     /// different countries. Usually 0.
     pub copy: u8,
-    /// False when the save does not tell where the switch went for sure:
-    /// the country lists more earlier tags than it records switches, so the
-    /// destination of its last switch is a guess. Such a switch ends and
-    /// starts holdings but joins no tags.
-    pub joins: bool,
 }
 impl TagSwitch {
     /// The country that made the switch, as its history names it.
-    fn maker(&self) -> (CountryTag, GameDate) {
+    fn maker(&self) -> (CountryTag, Eu4Date) {
         (self.country, self.country_since)
-    }
-}
-impl TagSwitch {
-    /// False for a recorded switch to the same tag, which changes nothing.
-    pub fn changes_tag(&self) -> bool {
-        self.from != self.to
     }
 }
 
@@ -103,17 +50,7 @@ pub fn tag_switches(save: &Eu4Save) -> Vec<TagSwitch> {
         .game
         .countries
         .iter()
-        .flat_map(|(tag, country)| {
-            let froms = country
-                .history
-                .events
-                .iter()
-                .filter_map(|(date, event)| match *event {
-                    CountryEvent::ChangedTagFrom(from) => Some((GameDate::from_eu4(*date), from)),
-                    _ => None,
-                });
-            country_switches(*tag, froms, &country.previous_country_tags)
-        })
+        .flat_map(|entry| country_switches(TagHistory::from(entry).switches()))
         .collect();
     number_alike(&mut switches);
     switches
@@ -135,49 +72,23 @@ fn number_alike(switches: &mut [TagSwitch]) {
     }
 }
 
-/// The switches of one country: the tags it changed from, with their dates,
-/// and the tags that the save lists as its earlier ones.
-fn country_switches(
-    tag: CountryTag,
-    froms: impl Iterator<Item = (GameDate, CountryTag)>,
-    previous: &[CountryTag],
-) -> Vec<TagSwitch> {
-    let froms: Vec<_> = froms.collect();
-    // The tag after the last switch, as eu4save reads it.
-    let latest = previous.get(froms.len()).copied().unwrap_or(tag);
-    let tos = froms
-        .iter()
-        .skip(1)
-        .map(|(_, from)| *from)
-        .chain(std::iter::once(latest));
-    // The last switch's destination is a guess when the country lists more
-    // earlier tags than it records switches.
-    let guessed = previous.len() > froms.len();
-    let last = froms.len().saturating_sub(1);
-    // A switch to the same tag changes nothing, so it neither names the
-    // country nor takes a place in its order.
-    let changes: Vec<_> = froms
-        .iter()
-        .zip(tos)
+/// The switches of one country, in the order of its history. Its first
+/// switch names it.
+fn country_switches(switches: impl Iterator<Item = eu4save::TagSwitch>) -> Vec<TagSwitch> {
+    let mut first = None;
+    switches
         .enumerate()
-        .map(|(at, (&(date, from), to))| (date, from, to, !(guessed && at == last)))
-        .filter(|(_, from, to, _)| from != to)
-        .collect();
-    let Some(&(country_since, country, _, _)) = changes.first() else {
-        return Vec::new();
-    };
-    changes
-        .iter()
-        .enumerate()
-        .map(|(order, &(date, from, to, joins))| TagSwitch {
-            from,
-            to,
-            date,
-            country,
-            country_since,
-            order: u16::try_from(order).unwrap_or(u16::MAX),
-            copy: 0,
-            joins,
+        .map(|(order, switch)| {
+            let (country, country_since) = *first.get_or_insert((switch.from, switch.date));
+            TagSwitch {
+                from: switch.from,
+                to: switch.to,
+                date: switch.date,
+                country,
+                country_since,
+                order: u16::try_from(order).unwrap_or(u16::MAX),
+                copy: 0,
+            }
         })
         .collect()
 }
@@ -190,13 +101,13 @@ pub struct HeldTag {
     pub tag: CountryTag,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional, type = "string"))]
-    pub from: Option<GameDate>,
+    pub from: Option<Eu4Date>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional, type = "string"))]
-    pub until: Option<GameDate>,
+    pub until: Option<Eu4Date>,
 }
 impl HeldTag {
-    pub fn contains(&self, date: GameDate) -> bool {
+    pub fn contains(&self, date: Eu4Date) -> bool {
         self.from.is_none_or(|from| from <= date) && self.until.is_none_or(|until| date < until)
     }
 }
@@ -240,7 +151,7 @@ impl Lineage {
     /// - A save records its own past switches, up to and including its own
     ///   day. One that lacks a switch of the held tag on its own day is from
     ///   before that switch, and resolves to nothing.
-    pub fn held_in(&self, date: GameDate, recorded: &[TagSwitch]) -> Option<(usize, &HeldTag)> {
+    pub fn held_in(&self, date: Eu4Date, recorded: &[TagSwitch]) -> Option<(usize, &HeldTag)> {
         if self.kind == LineageKind::Ambiguous {
             return None;
         }
@@ -288,7 +199,7 @@ pub fn lineages(
     tracked: impl Fn(&CountryTag) -> bool,
 ) -> Vec<Lineage> {
     // Saves of one campaign record the same switch, so each counts once.
-    let switches: BTreeSet<_> = switches.iter().filter(|x| x.changes_tag()).collect();
+    let switches: BTreeSet<_> = switches.iter().collect();
     let mut events = BTreeMap::<CountryTag, Vec<Event>>::new();
     for switch in &switches {
         events
@@ -320,8 +231,7 @@ pub fn lineages(
         let Some(Event::Out(switch)) = segment.end else {
             return None;
         };
-        let linked =
-            !segment.ambiguous && switch.joins && tracked(&switch.from) && tracked(&switch.to);
+        let linked = !segment.ambiguous && tracked(&switch.from) && tracked(&switch.to);
         linked.then(|| starts.get(&switch).copied()).flatten()
     };
     let continued: BTreeSet<_> = (0..segments.len()).filter_map(next).collect();
@@ -428,12 +338,17 @@ fn segments_of(tag: CountryTag, events: &[Event]) -> Vec<Segment> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use eu4save::PdsDate;
 
     fn tag(tag: &str) -> CountryTag {
         tag.parse().unwrap()
     }
-    fn date(year: i32) -> GameDate {
-        GameDate::from_date_sort(year * 10000 + 101)
+    fn date(year: i32) -> Eu4Date {
+        day(year * 10000 + 101)
+    }
+    /// The date of a `YYYYMMDD` key, such as 14441111.
+    fn day(sort: i32) -> Eu4Date {
+        campaign_analysis::date_from_sort(sort).unwrap()
     }
     /// The first switch of a country, from its first tag.
     fn switch(from: &str, to: &str, year: i32) -> TagSwitch {
@@ -445,7 +360,6 @@ mod tests {
             country_since: date(year),
             order: 0,
             copy: 0,
-            joins: true,
         }
     }
     /// The switches of one country in its order: `chain[i]` is (from, to, date_sort).
@@ -453,15 +367,14 @@ mod tests {
         chain
             .iter()
             .enumerate()
-            .map(|(order, &(from, to, day))| TagSwitch {
+            .map(|(order, &(from, to, sort))| TagSwitch {
                 from: tag(from),
                 to: tag(to),
-                date: GameDate::from_date_sort(day),
+                date: day(sort),
                 country: tag(chain[0].0),
-                country_since: GameDate::from_date_sort(chain[0].2),
+                country_since: day(chain[0].2),
                 order: order as u16,
                 copy: 0,
-                joins: true,
             })
             .collect()
     }
@@ -479,7 +392,7 @@ mod tests {
                 let tags = lineage
                     .tags
                     .iter()
-                    .map(|x| format!("{}@{}", x.tag, x.from.map_or(0, |x| x.date_sort() / 10000)))
+                    .map(|x| format!("{}@{}", x.tag, x.from.map_or(0, |x| x.year())))
                     .collect();
                 (tags, lineage.kind)
             })
@@ -612,18 +525,19 @@ mod tests {
     }
 
     #[test]
-    fn each_country_keeps_its_switches() {
-        // BYZ forms ROM, and a released country takes BYZ back.
-        let rome = country_switches(tag("ROM"), [(date(1600), tag("BYZ"))].into_iter(), &[]);
-        let byzantium = country_switches(tag("BYZ"), std::iter::empty(), &[]);
-        assert_eq!(rome, [switch("BYZ", "ROM", 1600)]);
-        assert_eq!(byzantium, []);
-
+    fn a_country_is_named_by_its_first_switch() {
         // A chain: BRA to PRU to GER.
+        let recorded = |from: &str, to: &str, sort| eu4save::TagSwitch {
+            date: day(sort),
+            from: tag(from),
+            to: tag(to),
+        };
         let germany = country_switches(
-            tag("GER"),
-            [(date(1525), tag("BRA")), (date(1700), tag("PRU"))].into_iter(),
-            &[],
+            [
+                recorded("BRA", "PRU", 15250101),
+                recorded("PRU", "GER", 17000101),
+            ]
+            .into_iter(),
         );
         assert_eq!(
             germany,
@@ -647,18 +561,6 @@ mod tests {
             .collect();
         held.sort();
         assert_eq!(held, [(1, tag("ALO")), (2, tag("NBI"))]);
-    }
-
-    #[test]
-    fn a_recorded_switch_to_the_same_tag_changes_nothing() {
-        let found = lineages([tag("FRA")], &[switch("FRA", "FRA", 1500)], |_| true);
-        assert_eq!(found.len(), 1);
-        let same = [switch("FRA", "FRA", 1500)];
-        assert_eq!(tag_in(&found[0], 1500, &same), Some(tag("FRA")));
-        assert_eq!(tag_in(&found[0], 1600, &same), Some(tag("FRA")));
-        assert!(
-            country_switches(tag("FRA"), [(date(1500), tag("FRA"))].into_iter(), &[]).is_empty()
-        );
     }
 
     #[test]
@@ -736,7 +638,7 @@ mod tests {
             player.tags.iter().filter(|h| h.tag == tag("TIM")).count(),
             2
         );
-        let at = |day| GameDate::from_date_sort(day);
+        let at = day;
         let held = |day| player.held_in(at(day), &switches).map(|x| x.1.tag);
         assert_eq!(held(14710309), Some(tag("UHW")));
         assert_eq!(held(14600104), Some(tag("TIM")));
@@ -807,20 +709,6 @@ mod tests {
     }
 
     #[test]
-    fn a_switch_to_the_same_tag_does_not_change_a_country_name() {
-        // A later save that also records an earlier switch to the same tag
-        // names and orders the country's real switch the same way.
-        let plain = country_switches(tag("BBB"), [(date(1500), tag("AAA"))].into_iter(), &[]);
-        let with_noop = country_switches(
-            tag("BBB"),
-            [(date(1400), tag("AAA")), (date(1500), tag("AAA"))].into_iter(),
-            &[],
-        );
-        assert_eq!(plain, [switch("AAA", "BBB", 1500)]);
-        assert_eq!(with_noop, plain);
-    }
-
-    #[test]
     fn a_holding_taken_by_one_country_and_left_by_another_joins_nothing() {
         // AAA forms BBB and is annexed; a released BBB forms CCC.
         let switches = [switch("AAA", "BBB", 1500), switch("BBB", "CCC", 1550)];
@@ -832,20 +720,5 @@ mod tests {
             .unwrap();
         assert_eq!(mixed.kind, LineageKind::Ambiguous);
         assert_eq!(mixed.held_in(date(1520), &switches), None);
-    }
-
-    #[test]
-    fn a_guessed_destination_joins_nothing() {
-        // SRH formed a tag in 1618; the save lists DLH as an earlier tag
-        // but records no switch to the country's tag now, JNP.
-        let switches = country_switches(
-            tag("JNP"),
-            [(date(1618), tag("SRH"))].into_iter(),
-            &[tag("SRH"), tag("DLH")],
-        );
-        assert_eq!(switches.len(), 1);
-        assert!(!switches[0].joins);
-        let found = lineages([tag("SRH"), tag("DLH")], &switches, |_| true);
-        assert!(found.iter().all(|x| x.tags.len() == 1));
     }
 }
