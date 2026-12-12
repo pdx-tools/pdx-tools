@@ -577,7 +577,7 @@ export const createMapEngine = async (
         zoomChangeCallback?.(app.get_zoom());
         // The point under the cursor stays, but zoomed in, the smoothed
         // outlines around it move.
-        if (lastCursorPosition !== null) {
+        if (lastCursorPosition !== null && boxDrag === null) {
           lastProcessedWorldCoordinates = null;
           updateCursorWorldPosition(lastCursorPosition.x, lastCursorPosition.y);
         }
