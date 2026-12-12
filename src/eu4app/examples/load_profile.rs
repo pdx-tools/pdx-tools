@@ -317,17 +317,14 @@ fn main() {
         .map(|&x| u16::from_le_bytes(x))
         .collect();
 
+    let name = dir.file_name().unwrap().to_str().unwrap();
+    let minor: u16 = name.split_once('.').unwrap().1.parse().unwrap();
     let s = stage("game data decode");
-    let game_data = pdx_zstd::decode_all(&game_zst).unwrap();
+    let game = Game::from_compressed(minor, &game_zst).unwrap().unwrap();
     s.end();
-    eprintln!(
-        "  game data {} decoded bytes={}",
-        dir.file_name().unwrap().display(),
-        game_data.len()
-    );
+    eprintln!("  game data {name} compressed bytes={}", game_zst.len());
 
     let s = stage("workspace new");
-    let game = Game::from_flatbuffer(&game_data);
     let mut ws = Eu4Workspace::new(parsed.save, parsed.encoding, game, color_index);
     s.end();
 

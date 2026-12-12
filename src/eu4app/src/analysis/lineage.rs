@@ -16,9 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// A country that changed its tag on a date, as its history in a save
 /// records it.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
-)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct TagSwitch {
     pub from: CountryTag,
     pub to: CountryTag,

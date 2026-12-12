@@ -7,7 +7,7 @@ use crate::war::{LAND_LOSSES, create_losses};
 use campaign_analysis::{
     AnalysisError, Columns, DecodeError, Decoder, Encoder, Game, IndexRegistry, NullableColumn,
     Observation, PayloadError, ReferenceError, SnapshotDescriptor, SnapshotSource, Table,
-    TableError, View,
+    TableError, View, date_from_sort, date_sort,
 };
 use eu4game::shared::playthrough_id;
 use eu4save::{
@@ -386,8 +386,21 @@ impl Columns for Eu4Payload {
             .encode_with(out, |keys, out| encode_tags(keys.iter(), out));
         self.country_mana
             .encode_with(out, |keys, out| encode_tags(keys.iter(), out));
-        out.serde(&self.switches);
-        out.serde(&self.played);
+        let switches: Vec<_> = self
+            .switches
+            .iter()
+            .map(|x| StoredSwitch {
+                from: tag_bytes(&x.from),
+                to: tag_bytes(&x.to),
+                date: date_sort(x.date),
+                country: tag_bytes(&x.country),
+                country_since: date_sort(x.country_since),
+                order: x.order,
+                copy: x.copy,
+            })
+            .collect();
+        out.value(&switches);
+        encode_tags(self.played.iter(), out);
     }
     fn decode(input: &mut Decoder<'_>) -> Result<Self, DecodeError> {
         let provinces = Table::decode_sorted_with(input, |input| {
@@ -399,8 +412,25 @@ impl Columns for Eu4Payload {
         })?;
         let countries = Table::decode_sorted_with(input, decode_tags)?;
         let country_mana = Table::decode_sorted_with(input, decode_tags)?;
-        let switches = input.serde()?;
-        let played = input.serde()?;
+        let date = |sort| {
+            date_from_sort(sort).ok_or_else(|| DecodeError::Header(String::from("Invalid date")))
+        };
+        let switches = input
+            .value::<Vec<StoredSwitch>>()?
+            .into_iter()
+            .map(|x| {
+                Ok(TagSwitch {
+                    from: decode_tag(x.from)?,
+                    to: decode_tag(x.to)?,
+                    date: date(x.date)?,
+                    country: decode_tag(x.country)?,
+                    country_since: date(x.country_since)?,
+                    order: x.order,
+                    copy: x.copy,
+                })
+            })
+            .collect::<Result<_, DecodeError>>()?;
+        let played = decode_tags(input)?;
         Ok(Self {
             provinces,
             countries,
@@ -426,23 +456,35 @@ impl Columns for Eu4Payload {
     }
 }
 
+/// A tag switch as a snapshot keeps it: tags as their bytes, and dates as
+/// `YYYYMMDD`.
+#[derive(bitcode::Encode, bitcode::Decode)]
+struct StoredSwitch {
+    from: [u8; 3],
+    to: [u8; 3],
+    date: i32,
+    country: [u8; 3],
+    country_since: i32,
+    order: u16,
+    copy: u8,
+}
+
+fn tag_bytes(tag: &CountryTag) -> [u8; 3] {
+    let mut bytes = [0; 3];
+    bytes.copy_from_slice(tag.as_bytes());
+    bytes
+}
 fn encode_tags<'a>(tags: impl Iterator<Item = &'a CountryTag>, out: &mut Encoder) {
-    let bytes: Vec<[u8; 3]> = tags
-        .map(|tag| {
-            let mut bytes = [0; 3];
-            bytes.copy_from_slice(tag.as_bytes());
-            bytes
-        })
-        .collect();
-    out.column(&bytes);
+    out.column(&tags.map(tag_bytes).collect::<Vec<_>>());
+}
+fn decode_tag(bytes: [u8; 3]) -> Result<CountryTag, DecodeError> {
+    CountryTag::create(bytes).map_err(|_| DecodeError::Header(String::from("Invalid tag")))
 }
 fn decode_tags(input: &mut Decoder<'_>) -> Result<Vec<CountryTag>, DecodeError> {
     input
         .column::<[u8; 3]>()?
         .into_iter()
-        .map(|tag| {
-            CountryTag::create(tag).map_err(|_| DecodeError::Header(String::from("Invalid tag")))
-        })
+        .map(decode_tag)
         .collect()
 }
 impl Eu4Payload {
@@ -663,8 +705,8 @@ impl Game for Eu4Analysis {
     const GAME: &'static str = "eu4";
     /// 2: the rivals table and the connected countries are gone.
     /// 3: countries have ships, men lost and core income.
-    /// 4: a tag switch keeps its date as fields and no longer says whether
-    ///    it joins tags.
+    /// 4: tag switches keep their dates as `YYYYMMDD` and no longer say
+    ///    whether they join tags.
     const PAYLOAD_VERSION: u8 = 4;
     type Detail = Eu4Detail;
     type Payload = Eu4Payload;
@@ -1723,6 +1765,19 @@ mod tests {
             })
         };
         assert_eq!(*development(large).unwrap(), 7.0);
+    }
+
+    #[test]
+    fn switches_and_played_countries_survive_encoding() {
+        let switches = vec![switch("ALO", "NBI", 1451), switch("BYZ", "ROM", 1453)];
+        let saved = saved("a", 1460, &[(1, 20.0, Some("NBI"))], switches);
+        let mut payload = saved.payload().clone();
+        payload.played = vec![tag("NBI")];
+        let observation =
+            Observation::<Eu4Analysis>::new(saved.descriptor.clone(), Eu4Detail {}, payload)
+                .unwrap();
+        let decoded = Observation::<Eu4Analysis>::decode(&observation.encode()).unwrap();
+        assert_eq!(decoded.payload(), observation.payload());
     }
 
     #[test]
