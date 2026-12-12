@@ -38,19 +38,19 @@ fn lippe() -> Option<Eu4Workspace<'static>> {
     workspace_with_modifiers("Lippe.eu4")
 }
 
-fn breakdown(ws: &Eu4Workspace, id: i32) -> StatBreakdown {
+fn breakdown(ws: &Eu4Workspace, id: u16) -> StatBreakdown {
     adjusted_breakdown(ws, id, 0.0, None)
 }
 
 fn adjusted_breakdown(
     ws: &Eu4Workspace,
-    id: i32,
+    id: u16,
     country_adjustment: f64,
     adjustment: Option<f64>,
 ) -> StatBreakdown {
     let resolver = ws.modifiers().unwrap();
     resolver
-        .development_cost_breakdown(ProvinceId::from(id), country_adjustment, adjustment)
+        .development_cost_breakdown(ProvinceId::new(id), country_adjustment, adjustment)
         .unwrap()
 }
 
@@ -711,7 +711,7 @@ fn edict_in_institution_plan() {
     let Some(ws) = ws else { return };
     let id = ProvinceId::from;
     let tag = "TIM".parse().unwrap();
-    let plan = |edict, country, adjustments: &[(i32, f64)]| {
+    let plan = |edict, country, adjustments: &[(u16, f64)]| {
         let adjustments = adjustments.iter().map(|&(x, value)| (id(x), value));
         let country_tag = ws.query().save_country(&tag).unwrap();
         let push = ws.country_institutions(

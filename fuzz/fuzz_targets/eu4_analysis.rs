@@ -156,7 +156,7 @@ fuzz_target!(|data: &[u8]| {
         .copied()
         .take(32)
         .collect::<Vec<_>>();
-    let edges = [0, 1, -1, 65_536].map(ProvinceId::new);
+    let edges = [0, 1, u16::MAX].map(ProvinceId::new);
     for id in province_ids.into_iter().chain(edges) {
         let _ = ws.province_details(id);
         for kind in MAP_KINDS {

@@ -243,7 +243,7 @@ impl SaveFile {
         &self,
         province_id: u16,
     ) -> Result<Option<Ts<ProvinceDetails>>, JsError> {
-        let id = ProvinceId::from(i32::from(province_id));
+        let id = ProvinceId::new(province_id);
         option_into_ts(self.ws.province_details(id))
     }
 
@@ -293,7 +293,7 @@ impl SaveFile {
         country_adjustment: f64,
         adjustment: Option<f64>,
     ) -> Result<Option<Ts<StatBreakdown>>, JsError> {
-        let id = ProvinceId::from(i32::from(province_id));
+        let id = ProvinceId::new(province_id);
         let resolver = self.ws.modifiers();
         option_into_ts(
             resolver.and_then(|x| x.development_cost_breakdown(id, country_adjustment, adjustment)),
@@ -352,7 +352,7 @@ impl SaveFile {
 
     pub fn map_quick_tip(
         &self,
-        province_id: i32,
+        province_id: u16,
         payload: Ts<MapPayloadKind>,
         days: Option<i32>,
     ) -> Result<Option<Ts<MapQuickTipPayload>>, JsError> {

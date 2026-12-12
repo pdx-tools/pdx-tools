@@ -893,11 +893,11 @@ impl<'a> AchievementHunter<'a> {
                 ][..]
             };
 
-            prov_ids.iter().all(|id: &i32| {
+            prov_ids.iter().all(|id: &u16| {
                 self.save
                     .game
                     .provinces
-                    .get(&ProvinceId::from(*id))
+                    .get(&ProvinceId::new(*id))
                     .is_some_and(|prov| owned_and_cored_by(prov, self.tag))
             })
         } else {

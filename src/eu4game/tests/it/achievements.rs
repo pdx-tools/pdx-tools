@@ -87,7 +87,7 @@ fn eligibility_gates() {
         ("future country history", |s| {
             let date = s.meta.date.add_days(1);
             let history = &mut s.game.countries[0].1.history.events;
-            history.push((date, CountryEvent::Capital(1)));
+            history.push((date, CountryEvent::Capital(ProvinceId::new(1))));
         }),
         ("future war history", |s| {
             let date = s.meta.date.add_days(1);
@@ -107,7 +107,7 @@ fn eligibility_gates() {
 #[case::empire_of_mann("EmpireofMannEnd.eu4", 259, 12)]
 #[case::eat_your_greens("eat-your-greens.eu4", 275, 417)]
 #[case::true_heir_of_timur("sis.eu4", 277, 563)]
-fn tributary_provinces_do_not_count(#[case] name: &str, #[case] id: i32, #[case] province: i32) {
+fn tributary_provinces_do_not_count(#[case] name: &str, #[case] id: i32, #[case] province: u16) {
     let out = parse(name);
     let subject = CountryTag::new(*b"SCO");
     let completes = |tribute_type| {

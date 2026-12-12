@@ -1717,7 +1717,7 @@ impl Eu4Workspace<'_> {
     ) -> Option<CountryHistoryEvent> {
         match event {
             CountryEvent::Capital(x) => {
-                let id = ProvinceId::new(*x as i32);
+                let id = *x;
                 Some(CountryHistoryEvent {
                     date,
                     event: CountryHistoryEventKind::Capital {

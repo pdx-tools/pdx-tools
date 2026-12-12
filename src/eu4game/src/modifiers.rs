@@ -357,7 +357,7 @@ impl<'a> ConditionProgram<'a> {
                 }
                 Some(ConditionOperandKind::Province) => ConditionInstruction {
                     op,
-                    operand: ConditionOperand::Province(ProvinceId::new(operand as i32)),
+                    operand: ConditionOperand::Province(ProvinceId::new(operand as u16)),
                 },
                 _ => ConditionInstruction {
                     op: ConditionOp::Unsupported,

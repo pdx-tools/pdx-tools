@@ -163,13 +163,8 @@ fn decode_tags(input: &mut Decoder<'_>) -> Result<Vec<CountryTag>, DecodeError> 
         .collect()
 }
 fn checked_province(id: i32) -> Result<ProvinceId, String> {
-    if id < 0 {
-        Err(String::from(
-            "Province IDs must be nonnegative i32 integers",
-        ))
-    } else {
-        Ok(ProvinceId::new(id))
-    }
+    ProvinceId::try_from(id)
+        .map_err(|_| String::from("Province IDs must be integers from 0 to 65535"))
 }
 fn deserialize_provinces<'de, D: serde::Deserializer<'de>>(
     input: D,
@@ -556,7 +551,7 @@ mod tests {
     use campaign_analysis::{Query, Selection, Session, Store};
 
     /// A province: its ID, development, owner and religion.
-    type Spec = (i32, f32, Option<&'static str>, Option<&'static str>);
+    type Spec = (u16, f32, Option<&'static str>, Option<&'static str>);
 
     fn tag(tag: &str) -> CountryTag {
         tag.parse().unwrap()
@@ -726,7 +721,7 @@ mod tests {
     #[test]
     fn sums_a_fixed_set_of_provinces_and_a_missing_province_is_a_gap() {
         let store = store();
-        let fixed = |province_ids: &[i32]| {
+        let fixed = |province_ids: &[u16]| {
             values(
                 &store,
                 Eu4Query::ProvinceDevelopment {
@@ -973,7 +968,7 @@ mod tests {
     #[test]
     fn full_province_identity_survives_queries_and_encoding() {
         let mut store = Store::<Eu4Analysis>::new();
-        let large = 65536 + 42;
+        let large = u16::MAX;
         let observation = observation(
             "wide",
             (1500, 1, 1),
@@ -995,6 +990,7 @@ mod tests {
         }
         for invalid in [
             serde_json::json!(-42),
+            serde_json::json!(65536),
             serde_json::json!(i32::MIN),
             serde_json::json!(2147483648u64),
             serde_json::json!(1.5),
@@ -1013,10 +1009,10 @@ mod tests {
         let mut out = Encoder::new();
         payload(&[(1, 1.0, None, None)], &[]).encode(&mut out);
         let rest = out.finish().split_off(keys(1).len());
-        for raw in [-42, i32::MIN] {
+        for raw in [-42, 65536, i32::MIN] {
             let bytes = [keys(raw), rest.clone()].concat();
             let error = Eu4Payload::decode(&mut Decoder::new(&bytes)).unwrap_err();
-            assert!(error.to_string().contains("nonnegative"), "{error}");
+            assert!(error.to_string().contains("0 to 65535"), "{error}");
         }
     }
 }
