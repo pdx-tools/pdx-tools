@@ -601,7 +601,6 @@ pub struct ScaleArg {
 }
 
 #[derive(Debug)]
-#[cfg_attr(test, derive(Default))]
 pub struct ModifierCatalog {
     pub keys: Vec<String>,
     pub key_labels: Vec<String>,

@@ -74,14 +74,9 @@ impl GameAssetCompiler for Eu4AssetCompliler {
             None => crate::eu4::game_version::extract_game_version(provider)
                 .context("Unable to extract EU4 game version")?,
         };
+        let minor = crate::eu4::game_version::parse_minor(&game_version)?;
         let out_dir = out_dir.join("eu4").join(&game_version);
-        crate::eu4::compiler::parse_game_assets(
-            provider,
-            imaging,
-            &out_dir,
-            &game_version,
-            options,
-        )?;
+        crate::eu4::compiler::parse_game_assets(provider, imaging, &out_dir, minor, options)?;
         Ok(CompilationOutput { game_version })
     }
 }

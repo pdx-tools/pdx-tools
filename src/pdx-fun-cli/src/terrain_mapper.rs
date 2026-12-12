@@ -34,10 +34,12 @@ impl TerrainMapperArgs {
             }
             None => None,
         };
-        let override_precedence = game_version
-            .as_deref()
-            .map(map::TerrainOverridePrecedence::for_game_version)
-            .unwrap_or(map::TerrainOverridePrecedence::First);
+        let override_precedence = match game_version {
+            Some(version) => {
+                map::TerrainOverridePrecedence::for_minor(game_version::parse_minor(&version)?)
+            }
+            None => map::TerrainOverridePrecedence::First,
+        };
         let trees = match &self.trees {
             Some(path) => fs::read(path).context("unable to read tree map")?,
             None => read_map_file(&*provider, prefix, "trees.bmp")?,

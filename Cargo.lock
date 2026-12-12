@@ -3003,6 +3003,7 @@ dependencies = [
  "clap",
  "eu4-achievements",
  "eu4game",
+ "eu4save",
  "eu5app",
  "eu5save",
  "flate2",

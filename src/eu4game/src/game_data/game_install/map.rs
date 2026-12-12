@@ -11,9 +11,9 @@ use std::{
 #[derive(Deserialize, Debug, Clone)]
 pub struct Terrain {
     #[serde(default, deserialize_with = "super::vec_pair::deserialize_vec_pair")]
-    pub categories: Vec<(String, TerrainCategory)>,
-    pub terrain: HashMap<String, GraphicalTerrain>,
-    pub tree: HashMap<String, TreeTerrain>,
+    pub(crate) categories: Vec<(String, TerrainCategory)>,
+    pub(crate) terrain: HashMap<String, GraphicalTerrain>,
+    pub(crate) tree: HashMap<String, TreeTerrain>,
 }
 
 /// A terrain category, as its position in the categories of terrain.txt
@@ -21,7 +21,7 @@ pub struct Terrain {
 pub struct TerrainId(u8);
 
 impl TerrainId {
-    pub fn index(self) -> u8 {
+    pub(crate) fn index(self) -> u8 {
         self.0
     }
 }
@@ -35,26 +35,15 @@ pub enum TerrainOverridePrecedence {
 }
 
 impl TerrainOverridePrecedence {
-    /// Return the duplicate override rule used by an EU4 release.
-    ///
-    /// EU4 releases before 1.30 keep the last duplicate entry. EU4 1.30 and
-    /// later keep the first duplicate entry.
-    pub fn for_game_version(game_version: &str) -> Self {
-        let mut components = game_version
-            .trim_start_matches('v')
-            .split('.')
-            .map(|component| component.parse::<u32>().ok());
-        let major = components.next().flatten();
-        let minor = components.next().flatten();
-        match (major, minor) {
-            (Some(major), Some(minor)) if (major, minor) < (1, 30) => Self::Last,
-            _ => Self::First,
-        }
+    /// The duplicate override rule of an EU4 1.x minor version: releases
+    /// before 1.30 keep the last duplicate entry, and later ones the first.
+    pub fn for_minor(minor: u16) -> Self {
+        if minor < 30 { Self::Last } else { Self::First }
     }
 }
 
 #[derive(Deserialize, Debug, Clone)]
-pub struct TerrainCategory {
+pub(crate) struct TerrainCategory {
     #[serde(default)]
     pub terrain_override: Vec<u16>,
     #[serde(default)]
@@ -62,20 +51,20 @@ pub struct TerrainCategory {
 }
 
 #[derive(Deserialize, Debug, Clone)]
-pub struct GraphicalTerrain {
+pub(crate) struct GraphicalTerrain {
     #[serde(alias = "type")]
     pub ty: String,
     pub color: Vec<u8>,
 }
 
 #[derive(Deserialize, Debug, Clone)]
-pub struct TreeTerrain {
+pub(crate) struct TreeTerrain {
     pub terrain: String,
     pub color: Vec<u8>,
 }
 
 #[derive(Deserialize, Debug, Clone)]
-pub struct DefaultMap {
+pub(crate) struct DefaultMap {
     /// One more than the highest province id
     pub max_provinces: usize,
     pub sea_starts: Vec<ProvinceId>,
@@ -84,7 +73,7 @@ pub struct DefaultMap {
 
 /// The province lists of map/climate.txt
 #[derive(Deserialize, Default, Debug)]
-pub struct ClimateData {
+pub(crate) struct ClimateData {
     #[serde(default)]
     pub impassable: Vec<ProvinceId>,
     #[serde(default)]
@@ -96,7 +85,7 @@ pub struct ClimateData {
 }
 
 impl ClimateData {
-    pub fn climates(&self) -> HashMap<ProvinceId, crate::game_data::Climate> {
+    pub(crate) fn climates(&self) -> HashMap<ProvinceId, crate::game_data::Climate> {
         use crate::game_data::Climate;
         [
             (&self.tropical, Climate::Tropical),
@@ -121,7 +110,7 @@ impl Terrain {
     }
 
     /// The terrain category that terrain.txt sets for a province
-    pub fn province_terrain_overrides(
+    pub(crate) fn province_terrain_overrides(
         &self,
         precedence: TerrainOverridePrecedence,
     ) -> HashMap<u16, TerrainId> {
@@ -208,11 +197,12 @@ pub fn parse_terrain_txt(data: &[u8]) -> anyhow::Result<Terrain> {
     Ok(terrain)
 }
 
-pub fn parse_default_map(data: &[u8]) -> anyhow::Result<DefaultMap> {
+pub(crate) fn parse_default_map(data: &[u8]) -> anyhow::Result<DefaultMap> {
     Ok(super::deserialize(data)?)
 }
 
-pub fn parse_definition(data: &[u8]) -> HashMap<u16, Rgb> {
+/// The color of each province of definition.csv
+pub(crate) fn parse_definition(data: &[u8]) -> anyhow::Result<HashMap<ProvinceId, Rgb>> {
     let mut result = HashMap::new();
     let mut record = csv::ByteRecord::new();
     let mut rdr = csv::ReaderBuilder::new()
@@ -221,19 +211,34 @@ pub fn parse_definition(data: &[u8]) -> HashMap<u16, Rgb> {
         .flexible(true)
         .from_reader(Cursor::new(data));
 
-    while rdr.read_byte_record(&mut record).unwrap() {
-        let province_id = Scalar::new(&record[0]).to_u64().unwrap() as u16;
-        let r = Scalar::new(&record[1]).to_u64().unwrap() as u8;
-        let g = Scalar::new(&record[2]).to_u64().unwrap() as u8;
-        let b = Scalar::new(&record[3]).to_u64().unwrap() as u8;
-        let val = Rgb { r, g, b };
-        result.insert(province_id, val);
+    while rdr
+        .read_byte_record(&mut record)
+        .context("unable to read definition.csv")?
+    {
+        let line = record.position().map_or(0, |x| x.line());
+        let number = |column: usize| -> anyhow::Result<u64> {
+            let field = record.get(column);
+            let number = field.and_then(|x| Scalar::new(x).to_u64().ok());
+            number.with_context(|| format!("definition.csv:{line} lacks number {}", column + 1))
+        };
+        let province_id = u16::try_from(number(0)?)
+            .with_context(|| format!("definition.csv:{line} has a province id out of range"))?;
+        let color = |column: usize| -> anyhow::Result<u8> {
+            let color = u8::try_from(number(column)?);
+            color.with_context(|| format!("definition.csv:{line} has a color out of range"))
+        };
+        let rgb = Rgb {
+            r: color(1)?,
+            g: color(2)?,
+            b: color(3)?,
+        };
+        result.insert(ProvinceId::new(province_id), rgb);
     }
 
-    result
+    Ok(result)
 }
 
-pub fn parse_climate(data: &[u8]) -> anyhow::Result<ClimateData> {
+pub(crate) fn parse_climate(data: &[u8]) -> anyhow::Result<ClimateData> {
     super::deserialize(data).context("unable to parse climate")
 }
 
@@ -241,7 +246,7 @@ pub fn parse_climate(data: &[u8]) -> anyhow::Result<ClimateData> {
 ///
 /// The limit is mandatory. A defines.lua that does not have it is out of
 /// date or incomplete.
-pub fn parse_island_size_limit(data: &[u8]) -> anyhow::Result<usize> {
+pub(crate) fn parse_island_size_limit(data: &[u8]) -> anyhow::Result<usize> {
     let text = std::str::from_utf8(data).context("defines.lua is not valid UTF-8")?;
     let value = text
         .lines()
@@ -275,9 +280,20 @@ pub struct ProvinceRaster {
 impl ProvinceRaster {
     /// Decode provinces.bmp with the colors from definition.csv.
     pub fn decode(definition_csv: &[u8], provinces_bmp: &[u8]) -> anyhow::Result<Self> {
-        let definitions: HashMap<Rgb, u16> = parse_definition(definition_csv)
+        Self::from_definitions(&parse_definition(definition_csv)?, provinces_bmp)
+    }
+
+    /// Decode provinces.bmp with the color of each province. Of provinces
+    /// that share a color, a pixel of it is the one with the largest id.
+    fn from_definitions(
+        definitions: &HashMap<ProvinceId, Rgb>,
+        provinces_bmp: &[u8],
+    ) -> anyhow::Result<Self> {
+        let mut colors: Vec<_> = definitions.iter().map(|(&id, &rgb)| (rgb, id)).collect();
+        colors.sort_unstable();
+        let definitions: HashMap<Rgb, u16> = colors
             .into_iter()
-            .map(|(province_id, color)| (color, province_id))
+            .map(|(color, id)| (color, id.as_u16()))
             .collect();
 
         let bmp = Bmp::parse(provinces_bmp).context("unable to parse provinces.bmp")?;
@@ -298,16 +314,6 @@ impl ProvinceRaster {
         Ok(Self { ids, width, height })
     }
 
-    /// Build a raster from province IDs in row-major order.
-    pub fn from_ids(ids: Vec<u16>, width: usize, height: usize) -> anyhow::Result<Self> {
-        ensure!(width > 0 && height > 0, "province raster has no pixels");
-        ensure!(
-            ids.len() == width * height,
-            "province raster has an invalid pixel count"
-        );
-        Ok(Self { ids, width, height })
-    }
-
     pub fn ids(&self) -> &[u16] {
         &self.ids
     }
@@ -321,12 +327,60 @@ impl ProvinceRaster {
     }
 }
 
+/// The provinces of definition.csv and the province of each pixel of
+/// provinces.bmp
+#[derive(Debug)]
+pub(crate) struct ProvinceMap {
+    colors: Vec<(Rgb, ProvinceId)>,
+    raster: ProvinceRaster,
+}
+
+impl ProvinceMap {
+    pub(crate) fn decode(definition_csv: &[u8], provinces_bmp: &[u8]) -> anyhow::Result<Self> {
+        let mut definitions = parse_definition(definition_csv)?;
+        let raster = ProvinceRaster::from_definitions(&definitions, provinces_bmp)?;
+
+        definitions.insert(ProvinceId::new(0), Rgb::from((0, 0, 0)));
+        let mut colors: Vec<_> = definitions.into_iter().map(|(id, rgb)| (rgb, id)).collect();
+        colors.sort_unstable();
+        Ok(Self { colors, raster })
+    }
+
+    /// The color of each province, and black for province 0, sorted by color
+    /// and then id
+    pub(crate) fn into_colors(self) -> Vec<(Rgb, ProvinceId)> {
+        self.colors
+    }
+
+    pub(crate) fn raster(&self) -> &ProvinceRaster {
+        &self.raster
+    }
+
+    /// The mean position of each province's pixels, rounded down, with rows
+    /// counted from 1 at the top
+    pub(crate) fn centers(&self) -> HashMap<u16, (u16, u16)> {
+        let ProvinceRaster { ids, width, height } = &self.raster;
+        let max_id = ids.iter().copied().max().unwrap_or_default();
+        let mut sums = vec![(0u64, 0u64, 0u64); usize::from(max_id) + 1];
+        for (i, &id) in ids.iter().enumerate() {
+            let sum = &mut sums[usize::from(id)];
+            sum.0 += (i % width) as u64;
+            sum.1 += (height - i / width) as u64;
+            sum.2 += 1;
+        }
+
+        let sums = sums.into_iter().enumerate().filter(|(_, sum)| sum.2 > 0);
+        sums.map(|(id, (x, y, n))| (id as u16, ((x / n) as u16, (y / n) as u16)))
+            .collect()
+    }
+}
+
 /// Return the provinces on landmasses that are not larger than the size limit.
 ///
 /// A landmass is a group of 4-connected non-water pixels. The map wraps
 /// east to west. Impassable provinces join landmasses and count toward
 /// their size, but are never islands themselves.
-pub fn calculate_island_provinces(
+pub(crate) fn calculate_island_provinces(
     provinces: &ProvinceRaster,
     water: &HashSet<u16>,
     impassable: &HashSet<u16>,
@@ -608,7 +662,10 @@ fn apply_tree_overrides_to_pixels(
 
 /// Return the provinces that border a sea, as those that border a lake have
 /// no port. The map wraps east to west.
-pub fn calculate_port_provinces(provinces: &ProvinceRaster, sea: &HashSet<u16>) -> HashSet<u16> {
+pub(crate) fn calculate_port_provinces(
+    provinces: &ProvinceRaster,
+    sea: &HashSet<u16>,
+) -> HashSet<u16> {
     let ids = provinces.ids();
     let width = provinces.width();
     let mut ports = HashSet::new();
@@ -655,13 +712,22 @@ mod tests {
 3004;189;110;220;Unused1
 ";
 
-        let actual = parse_definition(data.as_bytes());
-        let mut expected = HashMap::new();
-        expected.insert(1, Rgb::from((128, 34, 64)));
-        expected.insert(2, Rgb::from((0, 36, 128)));
-        expected.insert(3, Rgb::from((128, 38, 192)));
-        expected.insert(3004, Rgb::from((189, 110, 220)));
+        let actual = parse_definition(data.as_bytes()).unwrap();
+        let expected = HashMap::from([
+            (ProvinceId::new(1), Rgb::from((128, 34, 64))),
+            (ProvinceId::new(2), Rgb::from((0, 36, 128))),
+            (ProvinceId::new(3), Rgb::from((128, 38, 192))),
+            (ProvinceId::new(3004), Rgb::from((189, 110, 220))),
+        ]);
         assert_eq!(actual, expected);
+
+        let error = parse_definition(b"province;red;green;blue\n1;128;x;64\n").unwrap_err();
+        assert_eq!(error.to_string(), "definition.csv:2 lacks number 3");
+        let error = parse_definition(b"province;red;green;blue\n1;128;256;64\n").unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "definition.csv:2 has a color out of range"
+        );
     }
 
     #[test]
@@ -701,22 +767,9 @@ mod tests {
 
     #[test]
     fn test_terrain_override_precedence_by_version() {
-        assert_eq!(
-            TerrainOverridePrecedence::for_game_version("1.28.3"),
-            TerrainOverridePrecedence::Last
-        );
-        assert_eq!(
-            TerrainOverridePrecedence::for_game_version("v1.29"),
-            TerrainOverridePrecedence::Last
-        );
-        assert_eq!(
-            TerrainOverridePrecedence::for_game_version("1.30"),
-            TerrainOverridePrecedence::First
-        );
-        assert_eq!(
-            TerrainOverridePrecedence::for_game_version("1.37"),
-            TerrainOverridePrecedence::First
-        );
+        let precedence = TerrainOverridePrecedence::for_minor;
+        assert_eq!(precedence(29), TerrainOverridePrecedence::Last);
+        assert_eq!(precedence(30), TerrainOverridePrecedence::First);
     }
 
     #[test]
@@ -827,9 +880,11 @@ mod tests {
         // Province 1 wraps east to west into a landmass of four pixels.
         // Province 2 is a landmass of two pixels. Province 3 is a one pixel
         // impassable landmass.
-        let provinces =
-            ProvinceRaster::from_ids(vec![1, 0, 2, 0, 1, 1, 0, 2, 0, 0, 0, 0, 0, 3, 0], 5, 3)
-                .unwrap();
+        let provinces = ProvinceRaster {
+            ids: vec![1, 0, 2, 0, 1, 1, 0, 2, 0, 0, 0, 0, 0, 3, 0],
+            width: 5,
+            height: 3,
+        };
         let islands =
             calculate_island_provinces(&provinces, &HashSet::from([0]), &HashSet::from([3]), 2);
         assert_eq!(islands, HashSet::from([2]));
@@ -839,16 +894,15 @@ mod tests {
     fn test_islands_split_province_uses_largest_landmass() {
         // Province 2 has one pixel on the mainland and one pixel offshore.
         // Province 4 is joined to the mainland only through impassable 3.
-        let provinces = ProvinceRaster::from_ids(
-            vec![
+        let provinces = ProvinceRaster {
+            ids: vec![
                 1, 1, 0, 0, 2, 0, //
                 1, 2, 0, 0, 0, 0, //
                 3, 4, 0, 0, 0, 0, //
             ],
-            6,
-            3,
-        )
-        .unwrap();
+            width: 6,
+            height: 3,
+        };
         let islands =
             calculate_island_provinces(&provinces, &HashSet::from([0]), &HashSet::from([3]), 3);
         assert_eq!(islands, HashSet::new());
@@ -859,16 +913,15 @@ mod tests {
         // Provinces 1, 2, 5, and 7 border the sea, 9, the first across the
         // edge of the map. Province 3 is only diagonal to it, and 4 borders
         // the lake, 8.
-        let provinces = ProvinceRaster::from_ids(
-            vec![
+        let provinces = ProvinceRaster {
+            ids: vec![
                 2, 3, 3, 3, //
                 9, 5, 3, 1, //
                 7, 3, 8, 4, //
             ],
-            4,
-            3,
-        )
-        .unwrap();
+            width: 4,
+            height: 3,
+        };
         let ports = calculate_port_provinces(&provinces, &HashSet::from([9]));
         assert_eq!(ports, HashSet::from([1, 2, 5, 7]));
     }

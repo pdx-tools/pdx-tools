@@ -13,6 +13,7 @@ bitcode = { workspace = true }
 clap = { workspace = true, features = ["derive"] }
 eu4-achievements = { workspace = true }
 eu4game = { workspace = true, features = ["game-install"] }
+eu4save = { workspace = true, default-features = false }
 eu5app = { workspace = true, features = ["game-install"] }
 eu5save = { workspace = true, default-features = false }
 flate2 = { workspace = true, default-features = false, features = ["zlib-rs"]}

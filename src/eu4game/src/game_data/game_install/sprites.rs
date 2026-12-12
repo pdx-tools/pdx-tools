@@ -20,7 +20,7 @@ pub struct SpriteType {
     pub texturefile: PathBuf,
 }
 
-pub fn parse_sprites(data: &[u8]) -> Vec<SpriteType> {
-    let interface: SpriteFile = super::deserialize(data).unwrap();
-    interface.sprite_types.sprite_types
+pub fn parse_sprites(data: &[u8]) -> anyhow::Result<Vec<SpriteType>> {
+    let interface: SpriteFile = super::deserialize(data)?;
+    Ok(interface.sprite_types.sprite_types)
 }

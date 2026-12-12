@@ -2,11 +2,11 @@ use std::collections::HashMap;
 
 use eu4save::ProvinceId;
 
-pub fn parse_continents(data: &[u8]) -> HashMap<String, Vec<ProvinceId>> {
-    let mut result: HashMap<String, Vec<ProvinceId>> = super::deserialize(data).unwrap();
+pub fn parse_continents(data: &[u8]) -> anyhow::Result<HashMap<String, Vec<ProvinceId>>> {
+    let mut result: HashMap<String, Vec<ProvinceId>> = super::deserialize(data)?;
     result.remove("island_check_provinces");
     result.remove("new_world");
-    result
+    Ok(result)
 }
 
 #[cfg(test)]
@@ -30,7 +30,7 @@ island_check_provinces = {
 new_world = {
 }
 "#;
-        let continents = parse_continents(&data[..]);
+        let continents = parse_continents(&data[..]).unwrap();
         let expected: HashMap<_, _> = [(String::from("asia"), vec![ProvinceId::from(4296)])]
             .into_iter()
             .collect();

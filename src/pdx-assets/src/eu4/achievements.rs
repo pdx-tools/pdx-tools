@@ -1,21 +1,23 @@
+use anyhow::Context;
 use eu4game::game_data::game_install::sprites;
 use regex::Regex;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-pub fn achievement_images(data: &[u8]) -> HashMap<i32, PathBuf> {
-    let sprites = sprites::parse_sprites(data);
+pub fn achievement_images(data: &[u8]) -> anyhow::Result<HashMap<i32, PathBuf>> {
+    let sprites = sprites::parse_sprites(data)?;
     let re = Regex::new(r"^GFX_achievement_(\d+)$").unwrap();
 
-    sprites
-        .into_iter()
-        .filter_map(|sprite| {
-            re.captures(&sprite.name)
-                .and_then(|cap| cap.get(1))
-                .map(|x| x.as_str().parse::<i32>().unwrap())
-                .map(|achieve_id| (achieve_id, sprite.texturefile))
-        })
-        .collect()
+    let mut images = HashMap::new();
+    for sprite in sprites {
+        let Some(id) = re.captures(&sprite.name).and_then(|cap| cap.get(1)) else {
+            continue;
+        };
+        let id = id.as_str().parse::<i32>();
+        let id = id.with_context(|| format!("{} has an id out of range", sprite.name))?;
+        images.insert(id, sprite.texturefile);
+    }
+    Ok(images)
 }
 
 #[cfg(test)]
@@ -25,7 +27,7 @@ mod tests {
     #[test]
     fn test_parse_achievements() {
         let data = include_bytes!("../../tests/fixtures/interface/achievements.gfx");
-        let images = achievement_images(&data[..]);
+        let images = achievement_images(&data[..]).unwrap();
         let first = images.get(&1).unwrap();
         assert_eq!(
             first,

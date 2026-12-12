@@ -1,10 +1,9 @@
 use clap::Args;
 use eu4game::ProvinceKind;
 use eu4game::game_data::game_install::map;
-use rawbmp::{Bmp, Pixels, Rgb};
 use std::{
     collections::{HashMap, HashSet},
-    path::{Path, PathBuf},
+    path::PathBuf,
     process::ExitCode,
 };
 
@@ -28,27 +27,15 @@ impl ProvinceBordersArgs {
             }
         }
 
-        let definitions = Path::new(&self.map_dir).join("definition.csv");
-        let definitions = std::fs::read(&definitions)?;
-        let definitions = map::parse_definition(&definitions);
-        let definitions: HashMap<Rgb, u16> = definitions.into_iter().map(|(k, v)| (v, k)).collect();
+        let raster = map::ProvinceRaster::decode(
+            &std::fs::read(self.map_dir.join("definition.csv"))?,
+            &std::fs::read(self.map_dir.join("provinces.bmp"))?,
+        )?;
+        let provinces = raster.ids();
 
-        let provinces_bmp = Path::new(&self.map_dir).join("provinces.bmp");
-        let provinces_bmp = std::fs::read(&provinces_bmp)?;
-        let bmp = Bmp::parse(&provinces_bmp)?;
-        let Pixels::Rgb(pixels) = bmp.pixels();
-        let provinces: Vec<u16> = pixels
-            .into_iter()
-            .map(|x| *definitions.get(&x).unwrap())
-            .collect();
-
-        let prev_row = provinces.chunks_exact(bmp.dib_header.width as usize);
-        let province_rows = provinces
-            .chunks_exact(bmp.dib_header.width as usize)
-            .skip(1);
-        let next_row = provinces
-            .chunks_exact(bmp.dib_header.width as usize)
-            .skip(2);
+        let prev_row = provinces.chunks_exact(raster.width());
+        let province_rows = provinces.chunks_exact(raster.width()).skip(1);
+        let next_row = provinces.chunks_exact(raster.width()).skip(2);
 
         let mut adjacencies: HashMap<u16, HashSet<u16>> = HashMap::new();
 

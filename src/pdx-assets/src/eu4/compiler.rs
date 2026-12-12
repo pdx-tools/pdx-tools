@@ -2,7 +2,8 @@ use crate::FileProvider;
 use crate::asset_compilers::{PackageOptions, load_images};
 use crate::eu4::achievements;
 use anyhow::Context;
-use eu4game::game_data::game_install::{GameFileSource, RawGameData, map, sprites};
+use eu4game::game_data::game_install::{GameFileSource, RawGameData, sprites};
+use eu4save::ProvinceId;
 use eu5save::hash::FnvBuildHasher;
 use pdx_map::{HemisphereLength, R16, WorldRows, WorldTiles};
 use rawbmp::Rgb;
@@ -35,14 +36,14 @@ pub fn parse_game_assets<P, I>(
     fs: &P,
     imaging: &I,
     out_dir: &Path,
-    game_version: &str,
+    minor: u16,
     options: &PackageOptions,
 ) -> anyhow::Result<()>
 where
     P: FileProvider + ?Sized,
     I: crate::images::ImageProcessor,
 {
-    let raw = RawGameData::from_source(&FileProviderAdapter(fs), game_version)?;
+    let raw = RawGameData::from_source(&FileProviderAdapter(fs), minor)?;
 
     translate_ui_images(fs, imaging, &raw, out_dir, options)?;
     translate_map(fs, imaging, out_dir, options)?;
@@ -51,14 +52,9 @@ where
         .context("achievement images error")?;
     translate_building_images(fs, imaging, out_dir, options).context("building images error")?;
 
-    let definitions = fs.read_file("map/definition.csv")?;
-
     // Skip output generation in trace mode
     if !options.dry_run {
-        let mut definitions = map::parse_definition(&definitions);
-        definitions.insert(0, Rgb::from((0, 0, 0)));
-
-        generate_province_definition_binaries(fs, definitions.iter(), out_dir)?;
+        generate_province_definition_binaries(fs, raw.province_colors(), out_dir)?;
 
         let raw = raw.game().encode();
 
@@ -90,21 +86,22 @@ where
     let format = OutputFormat::Webp {
         quality: WebpQuality::Quality(MONTAGE_WEBP_QUALITY),
     };
+    let ui = raw.images();
     let atlases = [
         (
-            &raw.trade_company_investment_images,
+            &ui.trade_company_investments,
             "tc-investments/investments.webp",
             MontageSizing::Native,
             None,
         ),
         (
-            &raw.ruler_personality_images,
+            &ui.ruler_personalities,
             "personalities/personalities.webp",
             MontageSizing::Native,
             Some(Color::Transparent),
         ),
         (
-            &raw.advisor_images,
+            &ui.advisors,
             "advisors/advisors.webp",
             // The UI displays advisors at 32px or 48px; generate one atlas at
             // the native 77px size and let the browser downscale it.
@@ -117,7 +114,8 @@ where
     ];
 
     for (images, output, sizing, background) in atlases {
-        let Some(images) = load_images(fs, images.clone(), options)? else {
+        let images = images.iter().map(|x| (x.key.clone(), x.path.clone()));
+        let Some(images) = load_images(fs, images.collect(), options)? else {
             continue;
         };
         let output_path = out_dir.join("common/images").join(output);
@@ -206,7 +204,8 @@ where
     I: crate::images::ImageProcessor,
 {
     let achievements_gfx_data = fs.read_file("interface/achievements.gfx")?;
-    let achievement_paths = achievements::achievement_images(achievements_gfx_data.as_slice());
+    let achievement_paths = achievements::achievement_images(&achievements_gfx_data)
+        .context("unable to parse interface/achievements.gfx")?;
     let achievement_data = eu4_achievements::achievements();
 
     let mut achieves = achievement_data
@@ -267,7 +266,8 @@ where
     }
 
     let data = fs.read_file("interface/building_icons.gfx")?;
-    let sprites = sprites::parse_sprites(data.as_slice());
+    let sprites =
+        sprites::parse_sprites(&data).context("unable to parse interface/building_icons.gfx")?;
 
     let mut western_buildings = Vec::new();
     let mut global_buildings = Vec::new();
@@ -446,16 +446,15 @@ where
     Ok(())
 }
 
-fn generate_province_definition_binaries<'a, P>(
+/// Write the province colors, sorted by color and then id, and the tiles
+fn generate_province_definition_binaries<P>(
     fs: &P,
-    definitions: impl Iterator<Item = (&'a u16, &'a Rgb)>,
+    definitions: &[(Rgb, ProvinceId)],
     out_game_dir: &Path,
 ) -> anyhow::Result<()>
 where
     P: FileProvider + ?Sized,
 {
-    let mut definitions: Vec<(_, _)> = definitions.map(|(id, rgb)| (rgb, id)).collect();
-    definitions.sort_unstable();
     let mut provs: Vec<_> = definitions
         .iter()
         .enumerate()
@@ -469,7 +468,7 @@ where
     // These files don't compress that well (and are small), so we skip compression
     let color_order_file = std::fs::File::create(map_dir.join("color-order.bin"))?;
     let mut color_order_writer = BufWriter::new(color_order_file);
-    for (rgb, _prov_id) in &definitions {
+    for (rgb, _prov_id) in definitions {
         color_order_writer.write_all(&[rgb.r, rgb.g, rgb.b])?;
     }
     color_order_writer.flush()?;
@@ -483,7 +482,7 @@ where
     }
     color_index_writer.flush()?;
 
-    generate_province_tiles(fs, &definitions, &map_dir)?;
+    generate_province_tiles(fs, definitions, &map_dir)?;
 
     Ok(())
 }
@@ -491,7 +490,7 @@ where
 #[tracing::instrument(name = "eu4.generate_province_tiles", level = "info", skip_all)]
 fn generate_province_tiles<P>(
     fs: &P,
-    definitions: &[(&Rgb, &u16)],
+    definitions: &[(Rgb, ProvinceId)],
     map_dir: &Path,
 ) -> anyhow::Result<()>
 where
