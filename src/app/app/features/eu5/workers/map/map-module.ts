@@ -348,11 +348,12 @@ export const createMapEngine = async (
     const worldPos = app.canvas_to_world();
     const worldCoordinates = { x: worldPos[0], y: worldPos[1] };
 
-    const threshold = 1.0;
+    // Zoomed in, a drawn border can run inside a world pixel, so any move
+    // can change the location under the cursor
     const hasChanged =
       !lastProcessedWorldCoordinates ||
-      Math.abs(worldCoordinates.x - lastProcessedWorldCoordinates.x) >= threshold ||
-      Math.abs(worldCoordinates.y - lastProcessedWorldCoordinates.y) >= threshold;
+      worldCoordinates.x !== lastProcessedWorldCoordinates.x ||
+      worldCoordinates.y !== lastProcessedWorldCoordinates.y;
 
     if (!hasChanged) {
       return;
