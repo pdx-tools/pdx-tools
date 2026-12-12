@@ -1,3 +1,4 @@
+use anyhow::Context;
 use jomini::{
     Windows1252Encoding,
     text::syntax::{self, Block, Value},
@@ -39,24 +40,29 @@ pub struct ReligionBody {
 pub fn parse_enhanced_religions(
     data: &[u8],
     localization: &HashMap<String, String>,
-) -> Vec<Religion> {
-    parse_religions(data)
+) -> anyhow::Result<Vec<Religion>> {
+    parse_religions(data)?
         .into_iter()
-        .map(|religion| Religion {
-            group: religion.group,
-            name: String::from(localization.get(&religion.id).unwrap()),
-            id: religion.id,
-            colors: religion.colors,
-            allowed_conversions: religion.allowed_conversions,
+        .map(|religion| {
+            let name = localization
+                .get(&religion.id)
+                .with_context(|| format!("religion {} lacks a name", religion.id))?;
+            Ok(Religion {
+                group: religion.group,
+                name: name.clone(),
+                id: religion.id,
+                colors: religion.colors,
+                allowed_conversions: religion.allowed_conversions,
+            })
         })
         .collect()
 }
 
-pub fn parse_religions(data: &[u8]) -> Vec<RawReligion> {
+pub fn parse_religions(data: &[u8]) -> anyhow::Result<Vec<RawReligion>> {
     let parsed = syntax::parse(data);
     let encoding = Windows1252Encoding::new();
     let doc = parsed.document(encoding);
-    doc.check().unwrap();
+    doc.check()?;
     let mut result = Vec::new();
     for group in doc.root().fields() {
         let Some(block) = group.value().and_then(|value| value.as_block()) else {
@@ -67,10 +73,13 @@ pub fn parse_religions(data: &[u8]) -> Vec<RawReligion> {
                 continue;
             };
             if religion.get(b"color").is_some() {
-                let body: ReligionBody = doc.deserialize_value(value).unwrap();
+                let id = field.key().decode(encoding).into_owned();
+                let body: ReligionBody = doc
+                    .deserialize_value(value)
+                    .with_context(|| format!("unable to parse religion {id}"))?;
                 result.push(RawReligion {
                     group: group.key().decode(encoding).into_owned(),
-                    id: field.key().decode(encoding).into_owned(),
+                    id,
                     colors: body.color,
                     allowed_conversions: body.allowed_conversions,
                 });
@@ -78,7 +87,7 @@ pub fn parse_religions(data: &[u8]) -> Vec<RawReligion> {
         }
     }
 
-    result
+    Ok(result)
 }
 
 pub fn religion_rebels(data: &[u8]) -> Option<ReligiousRebels> {
@@ -165,7 +174,7 @@ mod tests {
             
         }"#;
 
-        let actual = parse_religions(data.as_bytes());
+        let actual = parse_religions(data.as_bytes()).unwrap();
         assert_eq!(
             actual,
             vec![RawReligion {

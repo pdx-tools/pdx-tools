@@ -76,6 +76,8 @@ pub struct TreeTerrain {
 
 #[derive(Deserialize, Debug, Clone)]
 pub struct DefaultMap {
+    /// One more than the highest province id
+    pub max_provinces: usize,
     pub sea_starts: Vec<ProvinceId>,
     pub lakes: Vec<ProvinceId>,
 }
@@ -206,8 +208,8 @@ pub fn parse_terrain_txt(data: &[u8]) -> anyhow::Result<Terrain> {
     Ok(terrain)
 }
 
-pub fn parse_default_map(data: &[u8]) -> DefaultMap {
-    crate::eu4::deserialize(data).unwrap()
+pub fn parse_default_map(data: &[u8]) -> anyhow::Result<DefaultMap> {
+    Ok(crate::eu4::deserialize(data)?)
 }
 
 pub fn parse_definition(data: &[u8]) -> HashMap<u16, Rgb> {
@@ -808,6 +810,9 @@ mod tests {
             climate.climates().get(&ProvinceId::from(2)),
             Some(&schemas::eu4::Climate::Tropical)
         );
+
+        let default_map = b"max_provinces = 4942 sea_starts = { 1252 } lakes = { 1326 }";
+        assert_eq!(parse_default_map(default_map).unwrap().max_provinces, 4942);
 
         assert_eq!(
             parse_island_size_limit(b"NGame = {\nSIZE_LIMIT_FOR_ISLANDS = 25000\n}").unwrap(),

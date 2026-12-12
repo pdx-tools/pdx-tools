@@ -9,6 +9,10 @@ pub trait FileProvider: Send + Sync {
     fn read_file(&self, path: &str) -> Result<Vec<u8>>;
     fn read_to_string(&self, path: &str) -> Result<String>;
     fn file_exists(&self, path: &str) -> bool;
+
+    /// The files under a directory whose names end with one of `ends_with`,
+    /// in the order of their paths. Where two files define the same thing,
+    /// the compiler keeps what the later file has.
     fn walk_directory(&self, path: &str, ends_with: &[&str]) -> Result<Vec<String>>;
     fn open_file(&self, path: &str) -> Result<Box<dyn Read>>;
 }
