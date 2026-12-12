@@ -1,10 +1,13 @@
 use eu4save::{CountryTag, ProvinceId};
-use schemas::eu4::Terrain;
+pub use schemas::eu4::ProvinceKind;
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct GameProvince {
+pub struct GameProvince<'a> {
     pub id: ProvinceId,
-    pub terrain: schemas::eu4::Terrain,
+    pub kind: ProvinceKind,
+    /// The key of a land province's terrain in map/terrain.txt, like
+    /// `coastal_desert`
+    pub terrain: Option<&'a str>,
     pub province_is_on_an_island: bool,
     pub center_x: u16,
     pub center_y: u16,
@@ -13,12 +16,9 @@ pub struct GameProvince {
     pub has_port: Option<bool>,
 }
 
-impl GameProvince {
+impl GameProvince<'_> {
     pub fn is_habitable(&self) -> bool {
-        !matches!(
-            self.terrain,
-            Terrain::Wasteland | Terrain::Ocean | Terrain::Lake
-        )
+        self.kind == ProvinceKind::Land
     }
 }
 

@@ -5,11 +5,6 @@ use serde::{
 use std::collections::HashMap;
 use std::fmt;
 
-#[derive(Debug, Deserialize, PartialEq)]
-pub struct Cultures {
-    pub culture_groups: HashMap<String, CultureGroup>,
-}
-
 #[derive(Debug, PartialEq)]
 pub struct CultureGroup {
     pub graphical_culture: Option<String>,
@@ -70,11 +65,9 @@ impl<'de> Deserialize<'de> for CultureGroup {
     }
 }
 
-pub fn parse_cultures(data: &[u8]) -> Cultures {
-    let groups = crate::eu4::deserialize(data).unwrap();
-    Cultures {
-        culture_groups: groups,
-    }
+/// The culture groups of a file of common/cultures by name
+pub fn parse_cultures(data: &[u8]) -> anyhow::Result<HashMap<String, CultureGroup>> {
+    Ok(crate::eu4::deserialize(data)?)
 }
 
 #[cfg(test)]
@@ -104,8 +97,8 @@ mod tests {
         }
 "#;
 
-        let actual = parse_cultures(data.as_bytes());
-        let latin = actual.culture_groups.get("latin").unwrap();
+        let actual = parse_cultures(data.as_bytes()).unwrap();
+        let latin = actual.get("latin").unwrap();
         assert_eq!(latin.cultures, vec![String::from("romagnan")]);
     }
 }

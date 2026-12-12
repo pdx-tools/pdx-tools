@@ -34,30 +34,6 @@ fn fixed(value: f32) -> i32 {
     (f64::from(value) * f64::from(MODIFIER_VALUE_SCALE)).round() as i32
 }
 
-fn terrain_name(terrain: schemas::eu4::Terrain) -> &'static str {
-    use schemas::eu4::Terrain as T;
-    match terrain {
-        T::Grasslands => "grasslands",
-        T::Hills => "hills",
-        T::Mountains => "mountain",
-        T::Desert => "desert",
-        T::Farmlands => "farmlands",
-        T::Forest => "forest",
-        T::CoastalDesert => "coastal_desert",
-        T::Savannah => "savannah",
-        T::Drylands => "drylands",
-        T::Highlands => "highlands",
-        T::Coastline => "coastline",
-        T::Glacier => "glacier",
-        T::ImpassableMountain => "impassable_mountains",
-        T::Marsh => "marsh",
-        T::Steppe => "steppe",
-        T::Jungle => "jungle",
-        T::Woods => "woods",
-        _ => "",
-    }
-}
-
 fn climate_name(climate: schemas::eu4::Climate) -> &'static str {
     use schemas::eu4::Climate as C;
     match climate {
