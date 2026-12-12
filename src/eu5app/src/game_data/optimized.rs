@@ -293,7 +293,8 @@ where
             .zip
             .get_entry(wayfinder)
             .map_err(GameDataError::ZipAccess)?;
-        let mut decoder = pdx_zstd::Decoder::with_window_log_max(entry.data(), MAP_WINDOW_LOG_MAX)?;
+        let mut decoder =
+            pdx_zstd::Decoder::with_window_log_max(entry.data(), BUNDLE_WINDOW_LOG_MAX)?;
         let mut words = vec![0u32; (size / 4) as usize];
         let io_error = |error: std::io::Error| match error.kind() {
             std::io::ErrorKind::UnexpectedEof => GameDataError::TilesSize { size },
@@ -314,10 +315,11 @@ where
     }
 }
 
-/// The most history, as a power of two, that a map entry may ask its decoder
-/// to keep. The bundles are written with much less; a frame that asks for
-/// more is refused rather than given that much memory.
-const MAP_WINDOW_LOG_MAX: u32 = 23;
+/// The most history, as a power of two, that a bundle entry may ask its
+/// decoder to keep. pdx-assets writes every entry with this window, and the
+/// map decoder refuses a frame that asks for more rather than give it that
+/// much memory.
+pub const BUNDLE_WINDOW_LOG_MAX: u32 = 23;
 
 #[cfg(test)]
 mod tests {

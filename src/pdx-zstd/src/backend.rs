@@ -82,6 +82,17 @@ impl<W: Write> Encoder<W> {
         Ok(Self { inner: encoder })
     }
 
+    /// An encoder whose frames keep at most `2^window_log` bytes of history,
+    /// whatever the level, so a decoder with that window limit reads them.
+    pub fn with_window_log(writer: W, level: i32, window_log: u32) -> Result<Self> {
+        let mut encoder =
+            zstd::Encoder::new(writer, level).map_err(|e| Error::Zstd(Box::new(e)))?;
+        encoder
+            .window_log(window_log)
+            .map_err(|e| Error::Zstd(Box::new(e)))?;
+        Ok(Self { inner: encoder })
+    }
+
     pub fn finish(self) -> Result<W> {
         self.inner.finish().map_err(|e| Error::Zstd(Box::new(e)))
     }
