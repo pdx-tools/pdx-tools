@@ -348,11 +348,12 @@ export const createMapEngine = async (
     const worldPos = app.canvas_to_world();
     const worldCoordinates = { x: worldPos[0], y: worldPos[1] };
 
-    const threshold = 1.0;
+    // Zoomed in, a drawn border can run inside a world pixel, so any move
+    // can change the location under the cursor
     const hasChanged =
       !lastProcessedWorldCoordinates ||
-      Math.abs(worldCoordinates.x - lastProcessedWorldCoordinates.x) >= threshold ||
-      Math.abs(worldCoordinates.y - lastProcessedWorldCoordinates.y) >= threshold;
+      worldCoordinates.x !== lastProcessedWorldCoordinates.x ||
+      worldCoordinates.y !== lastProcessedWorldCoordinates.y;
 
     if (!hasChanged) {
       return;
@@ -574,6 +575,12 @@ export const createMapEngine = async (
       case SharedCanvasEventType.Wheel: {
         app.on_scroll(wheelScrollLines(event));
         zoomChangeCallback?.(app.get_zoom());
+        // The point under the cursor stays, but zoomed in, the smoothed
+        // outlines around it move.
+        if (lastCursorPosition !== null && boxDrag === null) {
+          lastProcessedWorldCoordinates = null;
+          updateCursorWorldPosition(lastCursorPosition.x, lastCursorPosition.y);
+        }
         break;
       }
       case SharedCanvasEventType.FocusChange: {

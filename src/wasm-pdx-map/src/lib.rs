@@ -373,7 +373,7 @@ impl PdxScreenshotRenderer {
         }
 
         let bounds = ViewportBounds {
-            rect: WorldRect::new(WorldPoint::new(x, y), WorldSize::new(width, height)),
+            rect: WorldRect::new(WorldPoint::new(x, y), WorldSize::new(width, height)).as_f32(),
             zoom_level: self.size.width as f32 / width as f32,
         };
         self.renderer

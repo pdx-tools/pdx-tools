@@ -1,5 +1,5 @@
 use super::{WorldRows, pixel_under};
-use crate::{HemisphereSize, R16, World, WorldPoint, WorldSize};
+use crate::{HemisphereSize, PhysicalSize, R16, World, WorldPoint, WorldRect, WorldSize};
 use std::fmt::{self, Display};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -179,6 +179,93 @@ impl SpatialIndex {
             .map(R16::new)
             .find(|&loc| spans_contain(self.spans_of(loc), x, y))
             .expect("every pixel belongs to a location in its tile")
+    }
+
+    /// The location the map draws at `point`, in a view of `view` drawn
+    /// on `surface`. Zoomed in past one world pixel per output pixel, the
+    /// renderer smooths the outlines of locations, and this takes the same
+    /// steps as its `upscaled_id` in `resolve.wgsl`, so that a pick lands
+    /// on the location drawn under it.
+    pub fn location_drawn_at(
+        &self,
+        point: WorldPoint<f32>,
+        view: WorldRect<f32>,
+        surface: PhysicalSize<u32>,
+    ) -> R16 {
+        let pixel = [
+            view.size.width / surface.width.max(1) as f32,
+            view.size.height / surface.height.max(1) as f32,
+        ];
+        if pixel[0] >= 1.0 {
+            return self.location_at(point);
+        }
+
+        let origin = [view.origin.x, view.origin.y];
+        let output = [
+            ((point.x - origin[0]) / pixel[0]).floor() as i32,
+            ((point.y - origin[1]) / pixel[1]).floor() as i32,
+        ];
+        let world = [0, 1].map(|i| origin[i] + (output[i] as f32 + 0.5) * pixel[i]);
+        let p = world.map(|w| w - 0.5);
+        let base = p.map(|p| p.floor() as i32);
+        let t = [p[0] - p[0].floor(), p[1] - p[1].floor()];
+        let id = |x: i32, y: i32| self.location_at(WorldPoint::new(x as f32 + 0.5, y as f32 + 0.5));
+
+        let inner = [
+            id(base[0], base[1]),
+            id(base[0] + 1, base[1]),
+            id(base[0], base[1] + 1),
+            id(base[0] + 1, base[1] + 1),
+        ];
+        let [a, b, c, d] = inner;
+        if a == b && a == c && a == d {
+            return a;
+        }
+
+        const CORE: f32 = 0.3;
+        let near = t.map(|t| i32::from(t >= 0.5));
+        let offset = [0, 1].map(|i| t[i] - near[i] as f32);
+        let center = [0, 1].map(|i| (base[i] + near[i]) as f32 + 0.5);
+        if offset[0] * offset[0] + offset[1] * offset[1] < CORE * CORE
+            || (0..2).all(|i| ((center[i] - origin[i]) / pixel[i]).floor() as i32 == output[i])
+        {
+            return inner[(near[1] * 2 + near[0]) as usize];
+        }
+
+        let (wx, wy) = (cubic(t[0]), cubic(t[1]));
+        let mut total = [0.0f32; 4];
+        let (mut count_a, mut count_b) = (0, 0);
+        for j in 0..4 {
+            for i in 0..4 {
+                let loc = id(base[0] + i - 1, base[1] + j - 1);
+                let w = wx[i as usize] * wy[j as usize];
+                for (total, candidate) in total.iter_mut().zip(inner) {
+                    if loc == candidate {
+                        *total += w;
+                    }
+                }
+                count_a += u32::from(loc == a);
+                count_b += u32::from(loc == b);
+            }
+        }
+
+        if a == d && b == c && a != b && count_a != count_b {
+            return if count_a < count_b {
+                if (t[0] - t[1]).abs() < 0.5 { a } else { b }
+            } else if (t[0] + t[1] - 1.0).abs() < 0.5 {
+                b
+            } else {
+                a
+            };
+        }
+
+        let mut best = 0;
+        for k in 1..4 {
+            if total[k] > total[best] {
+                best = k;
+            }
+        }
+        inner[best]
     }
 
     /// The pixel that stands for the middle of `loc`: the middle of its middle
@@ -550,6 +637,28 @@ fn set_bitrange(bitset: &mut [u64], start: usize, end: usize) {
         }
         bitset[hi_word] |= !0u64 >> (63 - hi_bit);
     }
+}
+
+/// Weights of the four texels around a position `t` past the second of
+/// them, as `cubic` in `resolve.wgsl`
+fn cubic(t: f32) -> [f32; 4] {
+    const BLUR: f32 = 0.85;
+    let t2 = t * t;
+    let catmull_rom = [
+        t * (-0.5 + t * (1.0 - 0.5 * t)),
+        1.0 + t2 * (-2.5 + 1.5 * t),
+        t * (0.5 + t * (2.0 - 1.5 * t)),
+        t2 * (-0.5 + 0.5 * t),
+    ];
+    let s = 1.0 - t;
+    let b_spline = [
+        s * s * s / 6.0,
+        (4.0 + t2 * (-6.0 + 3.0 * t)) / 6.0,
+        (4.0 + s * s * (-6.0 + 3.0 * s)) / 6.0,
+        t2 * t / 6.0,
+    ];
+    // As WGSL's mix, for the same rounding
+    [0, 1, 2, 3].map(|i| catmull_rom[i] * (1.0 - BLUR) + b_spline[i] * BLUR)
 }
 
 #[cfg(test)]

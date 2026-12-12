@@ -47,10 +47,10 @@ mod tests {
     use crate::{WorldPoint, WorldRect, WorldSize};
 
     fn view(x: u32) -> ViewportBounds {
-        ViewportBounds {
-            rect: WorldRect::new(WorldPoint::new(x, 0), WorldSize::new(64, 32)),
-            zoom_level: 1.0,
-        }
+        ViewportBounds::new(WorldRect::new(
+            WorldPoint::new(x, 0),
+            WorldSize::new(64, 32),
+        ))
     }
 
     #[test]

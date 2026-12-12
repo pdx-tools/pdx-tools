@@ -212,8 +212,7 @@ impl InteractionController {
         }
 
         let bounds = self.viewport.viewport_bounds();
-        let base_step =
-            bounds.rect.size.width.min(bounds.rect.size.height) as f32 * 1.0 * delta.as_secs_f32();
+        let base_step = bounds.rect.size.width.min(bounds.rect.size.height) * delta.as_secs_f32();
 
         let mut dir_x: f32 = 0.0;
         let mut dir_y: f32 = 0.0;
@@ -277,10 +276,12 @@ impl InteractionController {
 
     /// Get the current cursor position.
     pub fn cursor_position(&self) -> LogicalPoint<f32> {
-        self.cursor_pos.unwrap_or_else(|| {
-            let size = self.viewport.viewport_bounds().rect.size;
-            LogicalPoint::new(size.width as f32 / 2.0, size.height as f32 / 2.0)
-        })
+        self.cursor_pos.unwrap_or_else(|| self.canvas_center())
+    }
+
+    fn canvas_center(&self) -> LogicalPoint<f32> {
+        let size = self.viewport.canvas_size();
+        LogicalPoint::new(size.width as f32 / 2.0, size.height as f32 / 2.0)
     }
 
     /// Get the current world position under the cursor.
@@ -389,13 +390,8 @@ impl InteractionController {
     /// Center on world point.
     pub fn center_on(&mut self, world: WorldPoint<f32>) {
         self.animation = None;
-        let canvas_size = self.viewport_bounds().rect.size;
-        let canvas_center = LogicalPoint::new(
-            canvas_size.width as f32 / 2.0,
-            canvas_size.height as f32 / 2.0,
-        );
         self.viewport
-            .set_world_point_under_cursor(world, canvas_center);
+            .set_world_point_under_cursor(world, self.canvas_center());
     }
 }
 
@@ -565,7 +561,7 @@ mod tests {
             .rect
             .size
             .width
-            .min(initial_bounds.rect.size.height) as f32
+            .min(initial_bounds.rect.size.height)
             * step.as_secs_f32())
         .round() as i32;
 
