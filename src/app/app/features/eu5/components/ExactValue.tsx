@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { cx } from "class-variance-authority";
 import { focusRing } from "@/components/game/focusRing";
 import { Tooltip } from "@/components/Tooltip";
+import { AnimatedValue } from "./AnimatedValue";
 
 /** The row name of a figure in a rail. A rail has one tab stop, and arrow keys go through it. */
 export const RailFigureName = createContext<string | undefined>(undefined);
@@ -19,18 +20,17 @@ export function ExactValue({
   children: ReactNode;
 }) {
   const railName = useContext(RailFigureName);
-  if (exact === undefined) return <>{children}</>;
+  if (exact === undefined) return <AnimatedValue value={children} />;
   return (
     <Tooltip>
       <Tooltip.Trigger asChild>
-        <span
+        <AnimatedValue
+          value={children}
           tabIndex={railName ? -1 : 0}
           data-rail-value={railName ? "" : undefined}
           aria-label={railName ? `${railName}: ${exact}` : undefined}
           className={cx("rounded-[1px]", focusRing)}
-        >
-          {children}
-        </span>
+        />
       </Tooltip.Trigger>
       <Tooltip.Content side="top" className="font-game-num text-xs tabular-nums">
         {exact}

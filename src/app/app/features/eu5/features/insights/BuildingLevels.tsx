@@ -325,6 +325,9 @@ function ForeignOwnerCellsTable({ cells }: { cells: BuildingTypeForeignOwnerCell
       className="w-full"
       columns={columns}
       data={cells}
+      tableOptions={{
+        getRowId: (row) => JSON.stringify([row.owner.country.key, row.building.key]),
+      }}
       getRowHoverTarget={(row) => ({
         kind: "country",
         countryIdx: row.owner.country.key,
