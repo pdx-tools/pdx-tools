@@ -28,6 +28,8 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "camelCase")]
 pub struct Eu5Detail {
     pub world: WorldSummary,
+    /// Snapshots with equal location IDs have the same layout key.
+    pub layout_key: String,
 }
 
 /// Aligned location columns. The location table keeps the keys.
@@ -145,11 +147,7 @@ impl Eu5Payload {
 /// Borrow paint data from an observation that passed local payload validation.
 /// The map worker must decode transferred bytes before it calls this function.
 pub fn frame(observation: &Observation<Eu5Analysis>) -> ValidatedMapProjectionData<'_> {
-    ValidatedMapProjectionData::new(
-        observation
-            .payload()
-            .data(&observation.descriptor.layout_key),
-    )
+    ValidatedMapProjectionData::new(observation.payload().data(&observation.detail.layout_key))
 }
 
 /// What the snapshot of a save keeps: its map projection, world summary and
@@ -215,8 +213,11 @@ impl Extracted {
             markets,
         };
         Observation::new(
-            SnapshotDescriptor::new::<Eu5Analysis>(source, layout_key),
-            Eu5Detail { world: self.world },
+            SnapshotDescriptor::new::<Eu5Analysis>(source),
+            Eu5Detail {
+                world: self.world,
+                layout_key,
+            },
             Eu5Payload {
                 locations: Table::map_order(location_ids, columns)?,
                 countries,
@@ -261,7 +262,6 @@ pub struct Eu5Analysis;
 
 impl Game for Eu5Analysis {
     const GAME: &'static str = "eu5";
-    const ARTIFACTS: &'static [&'static str] = &["observations", "map"];
     type Detail = Eu5Detail;
     type Payload = Eu5Payload;
     type Shared = Eu5Shared;
@@ -307,13 +307,13 @@ impl Game for Eu5Analysis {
     }
     fn prepare(
         payload: &mut Eu5Payload,
-        layout: &str,
+        detail: &Eu5Detail,
         shared: &Eu5Shared,
     ) -> Result<Eu5Prepared, AnalysisError> {
         Ok(Eu5Prepared {
             locations: shared
                 .locations
-                .prepare(&mut payload.locations, Some(layout))?,
+                .prepare(&mut payload.locations, Some(&detail.layout_key))?,
             countries: shared
                 .countries
                 .prepare(&mut payload.analytics.countries, None)?,

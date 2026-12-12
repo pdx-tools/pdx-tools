@@ -3,12 +3,12 @@ import { trackWorker } from "@/lib/sentryWorker";
 import { isWorkerFailure } from "@/lib/workerQueue";
 import { analysisAdmission } from "./admission";
 import type { AnalysisAdmission, ImportLease } from "./admission";
-import { MEMORY_LIMIT_ERROR, isAnswerOf, staleGenerationError } from "./session";
+import { MEMORY_LIMIT_ERROR, staleGenerationError } from "./session";
 import type {
   AnalysisStore,
-  AnswerValue,
+  Answers,
   Async,
-  QueryOf,
+  Batch,
   QueryOutcome,
   QueryReply,
   SnapshotOf,
@@ -42,13 +42,14 @@ export type AnalysisWorkerOptions = {
   appendTimeoutMs?: number;
 };
 
-export type QueryCall<Q> = {
+export type QueryCall<B> = {
   campaignId: string;
   /** All snapshots of the campaign when not given. */
   selection?: SnapshotSelection;
   identity: string;
   sequence: number;
-  query: Q;
+  /** One request: every query reads the same snapshots. */
+  queries: B;
 };
 
 export type AnalysisWorkerClient<S extends AnalysisStore> = {
@@ -79,10 +80,10 @@ export type AnalysisWorkerClient<S extends AnalysisStore> = {
   claim: (campaignId: string) => void;
   /** Stop the worker and forget its campaign. The next call starts a new worker. */
   release: () => void;
-  /** Run a game query in the current generation. */
-  query: <Q extends QueryOf<S>>(
-    call: QueryCall<Q>,
-  ) => Promise<QueryReply<AnswerValue<TypesOf<S>, Q["kind"]>>>;
+  /** Run named game queries on one set of snapshots in the current generation. */
+  query: <B extends Batch<TypesOf<S>>>(
+    call: QueryCall<B>,
+  ) => Promise<QueryReply<Answers<TypesOf<S>, B>>>;
 };
 
 /** A client of a worker that also serves frames, as `frameServer` gives them. */
@@ -269,17 +270,28 @@ function createSession<S extends AnalysisStore>({
     claimed = campaignId;
   };
 
-  const query = async <Q extends QueryOf<S>>(
-    call: QueryCall<Q>,
-  ): Promise<QueryReply<AnswerValue<TypesOf<S>, Q["kind"]>>> => {
-    const { identity, sequence, campaignId, selection = { kind: "all" }, query } = call;
-    const reply = await instance().client.query({ generation, campaignId, selection, query });
-    let outcome: QueryOutcome<AnswerValue<TypesOf<S>, Q["kind"]>> = { status: "stale" };
+  const query = async <B extends Batch<TypesOf<S>>>(
+    call: QueryCall<B>,
+  ): Promise<QueryReply<Answers<TypesOf<S>, B>>> => {
+    const { identity, sequence, campaignId, selection = { kind: "all" }, queries } = call;
+    const named = Object.entries(queries);
+    const asked = named.flatMap(([, query]) => (query === null ? [] : [query]));
+    const reply = await instance().client.query({
+      generation,
+      campaignId,
+      selection,
+      queries: asked,
+    });
+    let outcome: QueryOutcome<Answers<TypesOf<S>, B>> = { status: "stale" };
     if (reply.outcome.status === "ok") {
-      const { answer } = reply.outcome;
-      if (!isAnswerOf(answer, query.kind))
-        throw Error(`The ${query.kind} query got the answer of another query`);
-      outcome = { status: "ok", value: answer.value };
+      const { answers } = reply.outcome;
+      if (answers.length !== asked.length || answers.some((x, i) => x.kind !== asked[i].kind))
+        throw Error("The queries got the answers of other queries");
+      let at = 0;
+      const value = Object.fromEntries(
+        named.map(([key, query]) => [key, query === null ? null : answers[at++].value]),
+      );
+      outcome = { status: "ok", value: value as Answers<TypesOf<S>, B> };
     }
     return {
       generation: reply.generation,

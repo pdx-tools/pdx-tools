@@ -5,19 +5,6 @@ import type { Eu5SnapshotDescriptor } from "./analysisTypes";
 
 export const mapFrameDate = (frame: Eu5SnapshotDescriptor): DateComponents => descriptorDate(frame);
 
-/** Frame discovery uses published metadata, not another copy of all campaign descriptors. */
-export function publishedMapFrames(
-  snapshots: readonly Eu5SnapshotDescriptor[],
-  campaign: string,
-  layout: string,
-): Eu5SnapshotDescriptor[] {
-  return compatibleMapFrames(
-    snapshots.filter((snapshot) => snapshot.artifacts.includes("map")),
-    campaign,
-    layout,
-  );
-}
-
 /** Keep the whole known campaign visible while analytical observations arrive. */
 export function mapTimelineBounds(
   current: DateComponents,
@@ -33,9 +20,13 @@ export function mapTimelineBounds(
   return { start, end };
 }
 
-/** Never paint another campaign or an incompatible terrain/location mapping. */
+/**
+ * Never paint another campaign or an incompatible terrain/location mapping.
+ * Frame discovery uses published metadata, not another copy of all campaign
+ * descriptors.
+ */
 export function compatibleMapFrames(
-  frames: Eu5SnapshotDescriptor[],
+  frames: readonly Eu5SnapshotDescriptor[],
   campaign: string,
   layout: string,
 ) {

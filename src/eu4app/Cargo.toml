@@ -9,9 +9,11 @@ workspace = true
 
 [features]
 embedded = ["eu4game/embedded", "dep:eu4game-data", "eu4game-data/embedded-screenshot"]
-tsify = ["dep:tsify", "dep:wasm-bindgen", "eu4game/tsify", "eu4save/tsify"]
+tsify = ["dep:tsify", "dep:wasm-bindgen", "campaign-analysis/tsify", "eu4save/tsify"]
 
 [dependencies]
+bytemuck = { workspace = true, features = ["derive"] }
+campaign-analysis = { workspace = true }
 eu4game = { workspace = true }
 eu4game-data = { workspace = true, optional = true }
 eu4save = { workspace = true }
@@ -24,5 +26,10 @@ wasm-bindgen = { workspace = true, optional = true }
 [dev-dependencies]
 eu4app = { path = ".", features = ["embedded"] }
 eu4game-data = { workspace = true, features = ["embedded-screenshot"] }
+highway = { workspace = true }
+jomini = { workspace = true }
 pdx-fixtures = { workspace = true }
+pdx-save-codec = { workspace = true }
 pdx-tokens = { workspace = true, features = ["inline"] }
+pdx-zstd = { workspace = true }
+serde_json = { workspace = true }

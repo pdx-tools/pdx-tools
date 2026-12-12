@@ -1,3 +1,4 @@
+pub mod analysis;
 mod country;
 mod development;
 mod health;

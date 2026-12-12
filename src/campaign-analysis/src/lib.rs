@@ -37,7 +37,8 @@ pub use columns::{
     ReferenceError, RowColumns, check_length,
 };
 pub use descriptor::{
-    Descriptor, SnapshotDescriptor, SnapshotSource, date_from_sort, date_sort, snapshot_id,
+    DerivedDescriptor, Descriptor, SnapshotDescriptor, SnapshotSource, date_from_sort, date_sort,
+    snapshot_id,
 };
 pub use query::{Query, QueryOutcome, QueryReply, QueryRequest, Selection, Series, View};
 pub use registry::Registry;
@@ -56,8 +57,11 @@ use std::fmt;
 /// The snapshot rules of one game.
 pub trait Game: Sized + 'static {
     const GAME: &'static str;
-    /// The kinds of data in the payload, such as "observations" or "map".
-    const ARTIFACTS: &'static [&'static str];
+    /// The version of the game's part of the binary form: the descriptor
+    /// fields of [`Game::Detail`] and the columns of [`Game::Payload`].
+    /// Raise it when either changes. A snapshot of another version is
+    /// refused as `AnalysisSnapshotVersion`.
+    const PAYLOAD_VERSION: u8 = 1;
     /// The descriptor fields of this game: a struct with named fields, as
     /// JavaScript reads them next to the common fields. A game without
     /// fields uses an empty struct.
@@ -75,7 +79,7 @@ pub trait Game: Sized + 'static {
     /// them. The store commits the plan only if the snapshot fits.
     fn prepare(
         payload: &mut Self::Payload,
-        layout: &str,
+        detail: &Self::Detail,
         shared: &Self::Shared,
     ) -> Result<<Self::Shared as Registry>::Prepared, AnalysisError>;
 }
@@ -110,9 +114,10 @@ mod tests {
         }
     }
 
+    /// Snapshots with equal IDs can share a layout name.
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    struct Tag {
-        tag: u32,
+    struct Layout {
+        layout: String,
     }
 
     fn sum(view: &View<'_, TestGame>, ids: Vec<u32>) -> Vec<Option<f64>> {
@@ -149,8 +154,7 @@ mod tests {
 
     impl Game for TestGame {
         const GAME: &'static str = "test";
-        const ARTIFACTS: &'static [&'static str] = &["observations"];
-        type Detail = Tag;
+        type Detail = Layout;
         type Payload = Values;
         type Query = TestQuery;
         type Shared = IndexRegistry<u32>;
@@ -161,10 +165,10 @@ mod tests {
         }
         fn prepare(
             payload: &mut Values,
-            layout: &str,
+            detail: &Layout,
             shared: &Self::Shared,
         ) -> Result<PreparedIndex<u32>, AnalysisError> {
-            shared.prepare(&mut payload.table, Some(layout))
+            shared.prepare(&mut payload.table, Some(&detail.layout))
         }
     }
 
@@ -172,22 +176,30 @@ mod tests {
     const IDS: usize = 8;
     const VALUES: usize = 16;
 
-    fn descriptor(hash: &str, date_sort: i32, layout: &str) -> SnapshotDescriptor {
-        SnapshotDescriptor::new::<TestGame>(
-            SnapshotSource {
-                campaign_id: String::from("campaign"),
-                content_hash: String::from(hash),
-                date: date_from_sort(date_sort).unwrap(),
-                game_version: String::from("1.0"),
-            },
-            String::from(layout),
-        )
+    fn descriptor(hash: &str, date_sort: i32) -> SnapshotDescriptor {
+        SnapshotDescriptor::new::<TestGame>(SnapshotSource {
+            campaign_id: String::from("campaign"),
+            content_hash: String::from(hash),
+            date: date_from_sort(date_sort).unwrap(),
+            game_version: String::from("1.0"),
+        })
     }
 
+    /// A snapshot whose layout name is its IDs.
     fn observation(descriptor: SnapshotDescriptor, ids: &[u32]) -> Observation<TestGame> {
+        observation_in(descriptor, &format!("{ids:?}"), ids)
+    }
+
+    fn observation_in(
+        descriptor: SnapshotDescriptor,
+        layout: &str,
+        ids: &[u32],
+    ) -> Observation<TestGame> {
         Observation::new(
             descriptor,
-            Tag { tag: 7 },
+            Layout {
+                layout: String::from(layout),
+            },
             Values {
                 table: Table::map_order(
                     ids.to_vec(),
@@ -204,7 +216,7 @@ mod tests {
         descriptor: SnapshotDescriptor,
         ids: &[u32],
         limit: usize,
-    ) -> Result<Appended<Tag>, AnalysisError> {
+    ) -> Result<Appended<Layout>, AnalysisError> {
         store.append(observation(descriptor, ids), limit)
     }
 
@@ -218,11 +230,13 @@ mod tests {
 
     #[test]
     fn makes_the_descriptor_from_the_game_and_the_save() {
-        let descriptor = descriptor("hash", 14441111, "layout");
-        assert_eq!(descriptor.id, "test:hash");
-        assert_eq!(descriptor.date, "1444-11-11");
+        let descriptor = descriptor("hash", 14441111);
+        assert_eq!(descriptor.id(), "test:hash");
+        assert_eq!(
+            Descriptor::new(descriptor.clone(), ()).derived.date,
+            "1444-11-11"
+        );
         assert_eq!(descriptor.date_sort, 14441111);
-        assert_eq!(descriptor.artifacts, ["observations"]);
         let before_zero = Date::from_ymd(-17, 12, 31);
         let source = SnapshotSource {
             campaign_id: String::from("campaign"),
@@ -230,9 +244,12 @@ mod tests {
             date: before_zero,
             game_version: String::from("1.0"),
         };
-        let early = SnapshotDescriptor::new::<TestGame>(source, String::from("layout"));
+        let early = SnapshotDescriptor::new::<TestGame>(source);
         assert_eq!(
-            (early.date.as_str(), early.date_sort),
+            (
+                Descriptor::new(early.clone(), ()).derived.date.as_str(),
+                early.date_sort
+            ),
             ("-017-12-31", -168769)
         );
         assert_eq!(early.save_date(), Some(before_zero));
@@ -250,9 +267,9 @@ mod tests {
     }
 
     #[test]
-    fn refuses_a_descriptor_whose_dates_disagree() {
-        let mut descriptor = descriptor("a", 15000101, "[42]");
-        descriptor.date_sort = 15000102;
+    fn refuses_a_descriptor_whose_date_sort_is_not_a_date() {
+        let mut descriptor = descriptor("a", 15000101);
+        descriptor.date_sort = 15000132;
         let mut store = Store::new();
         assert_eq!(
             append(&mut store, descriptor, &[42], usize::MAX).unwrap_err(),
@@ -262,11 +279,11 @@ mod tests {
 
     #[test]
     fn the_binary_form_gives_the_same_snapshot() {
-        let original = observation(descriptor("a", 14441111, "layout"), &[42, 43]);
+        let original = observation(descriptor("a", 14441111), &[42, 43]);
         let bytes = original.encode();
         let decoded = Observation::<TestGame>::decode(&bytes).unwrap();
         assert_eq!(decoded.descriptor, original.descriptor);
-        assert_eq!(decoded.detail, Tag { tag: 7 });
+        assert_eq!(decoded.detail, original.detail);
         assert_eq!(decoded.payload().table.keys(), [42, 43]);
         assert_eq!(decoded.payload(), original.payload());
 
@@ -277,8 +294,8 @@ mod tests {
 
     #[test]
     fn refuses_other_games_and_damaged_bytes() {
-        let bytes = observation(descriptor("a", 14441111, "layout"), &[42]).encode();
-        let mut other = descriptor("a", 14441111, "layout");
+        let bytes = observation(descriptor("a", 14441111), &[42]).encode();
+        let mut other = descriptor("a", 14441111);
         other.game = String::from("other");
         let other = observation(other, &[42]).encode();
         assert_eq!(
@@ -299,7 +316,7 @@ mod tests {
         let mut store = Store::<TestGame>::new();
         append(
             &mut store,
-            descriptor("later", 13600401, "layout"),
+            descriptor("later", 13600401),
             &[42, 43],
             usize::MAX,
         )
@@ -307,7 +324,7 @@ mod tests {
         assert_eq!(store.memory().buffer_bytes, IDS + VALUES);
         append(
             &mut store,
-            descriptor("first", 13600101, "layout"),
+            descriptor("first", 13600101),
             &[42, 43],
             usize::MAX,
         )
@@ -331,12 +348,12 @@ mod tests {
     #[test]
     fn does_not_count_a_duplicate() {
         let mut store = Store::<TestGame>::new();
-        let first = || descriptor("first", 13600101, "layout");
+        let first = || descriptor("first", 13600101);
         append(&mut store, first(), &[42, 43], usize::MAX).unwrap();
         let before = store.memory();
         let result = append(&mut store, first(), &[42, 43], 0).unwrap();
         assert!(result.duplicate);
-        assert_eq!(result.descriptor.detail, Tag { tag: 7 });
+        assert_eq!(result.descriptor.detail.layout, "[42, 43]");
         assert_eq!(store.memory(), before);
     }
 
@@ -345,7 +362,7 @@ mod tests {
         let mut store = Store::<TestGame>::new();
         append(
             &mut store,
-            descriptor("first", 13600101, "layout"),
+            descriptor("first", 13600101),
             &[42, 43],
             usize::MAX,
         )
@@ -353,55 +370,55 @@ mod tests {
         let before = store.memory();
         // The limit has room for one more snapshot with a shared layout.
         let limit = before.buffer_bytes + VALUES;
-        let next = || descriptor("x", 13600401, "layout");
+        let next = || descriptor("x", 13600401);
         let refusals = [
             (
-                descriptor("alternate", 13600101, "layout"),
-                vec![42, 43],
+                observation(descriptor("alternate", 13600101), &[42, 43]),
                 "already occupies",
             ),
             (
-                SnapshotDescriptor {
-                    game: String::from("other"),
-                    ..next()
-                },
-                vec![42, 43],
+                observation(
+                    SnapshotDescriptor {
+                        game: String::from("other"),
+                        ..next()
+                    },
+                    &[42, 43],
+                ),
                 "accepts test snapshots",
             ),
             (
-                SnapshotDescriptor {
-                    id: String::from("x"),
-                    ..next()
-                },
-                vec![42, 43],
+                observation(
+                    SnapshotDescriptor {
+                        campaign_id: String::new(),
+                        ..next()
+                    },
+                    &[42, 43],
+                ),
                 "Invalid snapshot descriptor",
             ),
             (
-                SnapshotDescriptor {
-                    campaign_id: String::new(),
-                    ..next()
-                },
-                vec![42, 43],
-                "Invalid snapshot descriptor",
-            ),
-            (
-                SnapshotDescriptor {
-                    campaign_id: String::from("second"),
-                    ..next()
-                },
-                vec![42, 43],
+                observation(
+                    SnapshotDescriptor {
+                        campaign_id: String::from("second"),
+                        ..next()
+                    },
+                    &[42, 43],
+                ),
                 "another campaign",
             ),
-            (next(), vec![42, 44], "Incompatible"),
+            // The layout name of the store with other IDs.
+            (
+                observation_in(next(), "[42, 43]", &[42, 44]),
+                "Incompatible",
+            ),
             // A new layout adds its IDs, so it does not fit.
             (
-                descriptor("x", 13600401, "other"),
-                vec![42, 44],
+                observation(descriptor("x", 13600401), &[42, 44]),
                 "Campaign analysis is full",
             ),
         ];
-        for (row, ids, message) in refusals {
-            let error = append(&mut store, row, &ids, limit).unwrap_err();
+        for (row, message) in refusals {
+            let error = store.append(row, limit).unwrap_err();
             assert!(error.to_string().contains(message), "{error}");
             assert_eq!(store.memory(), before);
         }
@@ -418,25 +435,24 @@ mod tests {
             ("c", 14200101, &[42, 43][..]),
             ("a", 14000101, &[42, 43][..]),
         ] {
-            let layout = format!("{ids:?}");
-            let bytes = observation(descriptor(hash, date, &layout), ids).encode();
+            let bytes = observation(descriptor(hash, date), ids).encode();
             session.append(0, &bytes, usize::MAX).unwrap();
         }
         session
     }
 
-    fn request(query: TestQuery, selection: Selection) -> QueryRequest<TestQuery> {
+    fn request(queries: Vec<TestQuery>, selection: Selection) -> QueryRequest<TestQuery> {
         QueryRequest {
             generation: 0,
             campaign_id: String::from("campaign"),
             selection,
-            query,
+            queries,
         }
     }
 
-    fn answer(session: &Session<TestGame>, request: QueryRequest<TestQuery>) -> TestAnswer {
+    fn answers(session: &Session<TestGame>, request: QueryRequest<TestQuery>) -> Vec<TestAnswer> {
         match session.query(request).outcome {
-            QueryOutcome::Ok { answer } => answer,
+            QueryOutcome::Ok { answers } => answers,
             QueryOutcome::Stale => panic!("stale"),
         }
     }
@@ -444,12 +460,15 @@ mod tests {
     #[test]
     fn answers_each_query_with_its_own_answer_kind_and_gaps() {
         let session = session();
-        let sum =
-            |ids: Vec<u32>| match answer(&session, request(TestQuery::Sum { ids }, Selection::All))
-            {
-                TestAnswer::Sum(values) => values,
-                other => panic!("{other:?}"),
-            };
+        let sum = |ids: Vec<u32>| match answers(
+            &session,
+            request(vec![TestQuery::Sum { ids }], Selection::All),
+        )
+        .as_slice()
+        {
+            [TestAnswer::Sum(values)] => values.clone(),
+            other => panic!("{other:?}"),
+        };
         // In date order: a, b, c.
         assert_eq!(sum(vec![42, 43]), [Some(850.0), None, Some(850.0)]);
         assert_eq!(sum(vec![]), [None, None, None]);
@@ -462,7 +481,7 @@ mod tests {
         let mut store = Store::<TestGame>::new();
         append(
             &mut store,
-            descriptor("a", 14000101, "unsorted"),
+            descriptor("a", 14000101),
             &[43, 7, 42],
             usize::MAX,
         )
@@ -483,17 +502,21 @@ mod tests {
                 snapshot_id("test", "missing"),
             ],
         };
-        let reply = session.query(request(TestQuery::Count, some));
+        // Each query of a batch reads the same snapshots, and its answer
+        // has its place.
+        let batch = vec![TestQuery::Count, TestQuery::Sum { ids: vec![42] }];
+        let reply = session.query(request(batch.clone(), some));
         assert_eq!(reply.snapshot_ids, ["test:a", "test:c"]);
-        assert!(matches!(
-            reply.outcome,
-            QueryOutcome::Ok {
-                answer: TestAnswer::Count(2)
-            }
-        ));
+        let QueryOutcome::Ok { answers } = reply.outcome else {
+            panic!("stale");
+        };
+        let [TestAnswer::Count(2), TestAnswer::Sum(sum)] = answers.as_slice() else {
+            panic!("{answers:?}");
+        };
+        assert_eq!(sum, &[Some(420.0), Some(420.0)]);
         let other = QueryRequest {
             campaign_id: String::from("other"),
-            ..request(TestQuery::Count, Selection::All)
+            ..request(batch, Selection::All)
         };
         assert!(session.query(other).snapshot_ids.is_empty());
     }
@@ -501,7 +524,7 @@ mod tests {
     #[test]
     fn a_new_generation_refuses_old_appends_and_old_queries() {
         let mut session = session();
-        let late = observation(descriptor("late", 15000101, "late"), &[1]).encode();
+        let late = observation(descriptor("late", 15000101), &[1]).encode();
         session.clear(1);
         assert_eq!(
             session.append(0, &late, usize::MAX).unwrap_err(),
@@ -509,7 +532,7 @@ mod tests {
         );
         assert!(matches!(
             session
-                .query(request(TestQuery::Count, Selection::All))
+                .query(request(vec![TestQuery::Count], Selection::All))
                 .outcome,
             QueryOutcome::Stale
         ));
@@ -519,6 +542,26 @@ mod tests {
             "AnalysisStaleGeneration"
         );
         assert!(!session.append(4, &late, usize::MAX).unwrap().duplicate);
+    }
+
+    #[test]
+    fn a_removed_snapshot_frees_its_date_and_its_columns() {
+        let mut session = session();
+        let before = session.memory();
+        let stale = snapshot_id("test", "b");
+        let other = observation(descriptor("other", 14100101), &[42]).encode();
+        let conflict = session.append(0, &other, usize::MAX).unwrap_err();
+        assert!(matches!(conflict, AnalysisError::DateConflict { .. }));
+        assert_eq!(conflict.name().as_str(), "AnalysisDateConflict");
+        assert_eq!(
+            session.remove(1, std::slice::from_ref(&stale)).unwrap_err(),
+            AnalysisError::Stale
+        );
+        session.remove(0, std::slice::from_ref(&stale)).unwrap();
+        session.snapshot(&stale).unwrap_err();
+        assert!(session.memory().buffer_bytes < before.buffer_bytes);
+        session.append(0, &other, usize::MAX).unwrap();
+        assert_eq!(session.memory(), before);
     }
 
     #[test]
@@ -540,12 +583,12 @@ mod tests {
         );
         assert_eq!(session.store().campaign(), None);
         // Another save at the same date is accepted after a clear.
-        let bytes = observation(descriptor("z", 14000101, "layout"), &[7]).encode();
+        let bytes = observation(descriptor("z", 14000101), &[7]).encode();
         session.append(1, &bytes, usize::MAX).unwrap();
     }
     #[test]
     fn append_does_not_repeat_construction_validation_or_build_lookups() {
-        let original = observation(descriptor("a", 15000101, "map"), &[43, 42]);
+        let original = observation(descriptor("a", 15000101), &[43, 42]);
         let bytes = original.encode();
         let decoded = Observation::<TestGame>::decode(&bytes).unwrap();
         let count = VALIDATIONS.with(std::cell::Cell::get);
@@ -554,11 +597,27 @@ mod tests {
         assert_eq!(VALIDATIONS.with(std::cell::Cell::get), count);
         assert_eq!(store.memory().index_bytes, 0);
         let mut next = Observation::<TestGame>::decode(&bytes).unwrap();
-        next.descriptor = descriptor("b", 15000102, "map");
+        next.descriptor = descriptor("b", 15000102);
         let count = VALIDATIONS.with(std::cell::Cell::get);
         let before = store.memory();
         store.append(next, 0).unwrap_err();
         assert_eq!(store.memory(), before);
         assert_eq!(VALIDATIONS.with(std::cell::Cell::get), count);
+    }
+
+    #[test]
+    fn a_snapshot_of_an_unknown_version_is_refused_by_name() {
+        let mut bytes = observation(descriptor("v", 15000101), &[42]).encode();
+        Observation::<TestGame>::decode(&bytes).unwrap();
+        bytes[5] = 9;
+        let error = Observation::<TestGame>::decode(&bytes).unwrap_err();
+        assert!(matches!(
+            error,
+            AnalysisError::Decode(DecodeError::Version {
+                format: 1,
+                version: 9
+            })
+        ));
+        assert_eq!(error.name().as_str(), "AnalysisSnapshotVersion");
     }
 }

@@ -45,8 +45,6 @@ const descriptor = (game: string, hash: string, campaignId: string): SnapshotDes
   date: "1444-11-11",
   dateSort: 14441111,
   gameVersion: "1.0.0",
-  layoutKey: game,
-  artifacts: ["observations"],
 });
 
 /** The descriptor in each opaque snapshot, as Rust reads it. */
@@ -65,6 +63,7 @@ const eu5Save = (hash: string) =>
     ...descriptor("eu5", hash, "eu5-campaign"),
     game: "eu5",
     world: { locationCount: 1, countryCount: 1, totalPopulation: 1 },
+    layoutKey: "layout",
   });
 
 /** Keeps the descriptors of one campaign, as the Rust store does. */

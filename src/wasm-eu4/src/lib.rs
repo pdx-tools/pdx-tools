@@ -174,6 +174,14 @@ impl SaveFile {
         into_ts(self.ws.provinces(&payload.to_rust()?).into())
     }
 
+    pub fn chart_countries(
+        &self,
+        payload: Ts<TagFilter>,
+        limit: usize,
+    ) -> Result<Ts<eu4app::analysis::ChartCountries>, JsError> {
+        into_ts(self.ws.chart_countries(&payload.to_rust()?, limit))
+    }
+
     pub fn get_health(&self, payload: Ts<TagFilter>) -> Result<Ts<HealthData>, JsError> {
         into_ts(self.ws.health(&payload.to_rust()?))
     }

@@ -1,7 +1,6 @@
 use eu4game::shared::{Eu4Parser, Eu4SaveOutput};
 
 mod achievements;
-mod analysis;
 mod playthrough_id;
 mod shared;
 
