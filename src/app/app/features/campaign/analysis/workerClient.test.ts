@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
     memory: vi.fn(),
     connectFrames: vi.fn(),
     disconnectFrames: vi.fn(),
+    persist: vi.fn(),
   },
   untrack: vi.fn(),
   workers: [] as Worker[],
@@ -139,10 +140,10 @@ it("starts a new worker when the worker cannot open, such as after a failed WASM
 it("fails the worker when an append does not answer", async () => {
   vi.useFakeTimers();
   try {
-    const { createAnalysisWorker } = await import("./workerClient");
+    const { createStoringAnalysisWorker } = await import("./workerClient");
     const onFailure = vi.fn();
     const admission = new AnalysisAdmission({ residentBytes: 100, parserBytes: 1000 });
-    const worker = createAnalysisWorker<Store>({
+    const worker = createStoringAnalysisWorker<Store>({
       session: "test",
       admission,
       start: () => new Worker("worker.js"),
@@ -214,6 +215,29 @@ it("stops the worker on a release, and a claim of another campaign releases it",
   // The next call starts a new worker.
   await worker.append(worker.generation(), output(), lease);
   expect(mocks.workers).toHaveLength(2);
+});
+
+it("lets a persist sent before a claim of another campaign finish before the worker stops", async () => {
+  const { createStoringAnalysisWorker } = await import("./workerClient");
+  const worker = createStoringAnalysisWorker<Store>({
+    session: "test",
+    admission: new AnalysisAdmission({ residentBytes: 100, parserBytes: 1000 }),
+    start: () => new Worker("worker.js"),
+    onFailure: vi.fn(),
+  });
+  let written: (reply: unknown) => void = () => {};
+  mocks.api.persist.mockReturnValue(new Promise((resolve) => (written = resolve)));
+  worker.claim("campaign");
+  // The campaign's last change, written as the next campaign opens in the same effects.
+  const persisted = worker.persist("campaign", { points: [], removed: [] });
+  worker.claim("next");
+  await vi.waitFor(() => expect(mocks.api.persist).toHaveBeenCalledOnce(), { interval: 1 });
+  expect(mocks.workers[0].terminate).not.toHaveBeenCalled();
+  written({ kept: ["a"], full: false });
+  expect(await persisted).toEqual({ kept: ["a"], full: false });
+  await vi.waitFor(() => expect(mocks.workers[0].terminate).toHaveBeenCalledOnce(), {
+    interval: 1,
+  });
 });
 
 it("releases the session of another game on a claim", async () => {

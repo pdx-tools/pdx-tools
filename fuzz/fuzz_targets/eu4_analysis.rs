@@ -66,7 +66,6 @@ fuzz_target!(|data: &[u8]| {
     let _ = ws.info();
     let _ = ws.mode();
     let _ = ws.initial_map_position();
-    let _ = ws.monitor();
     let _ = ws.countries();
     // What campaign analysis keeps of each save.
     let _ = eu4app::analysis::extract(ws.query(), String::from("fuzz")).map(|x| x.encode());

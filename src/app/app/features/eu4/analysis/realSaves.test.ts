@@ -1,8 +1,10 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { beforeAll, expect, it } from "vitest";
 import { MEMORY_LIMIT_ERROR, STALE_GENERATION_ERROR } from "@/features/campaign/analysis/session";
+import type * as Eu4Wasm from "@/wasm/wasm_eu4";
 import type { Eu4Query } from "@/wasm/wasm_eu4";
+import { provinceRows, provinceTotals } from "@/features/eu4/features/campaign/provinces";
 import type { Eu4Snapshot } from "./analysisTypes";
 
 const root = join(import.meta.dirname, "../../../../../..");
@@ -26,19 +28,32 @@ async function fixture(name: string) {
 
 if (required && !ready) throw Error("EU4 analysis tests require the WASM parser and tokens");
 
+// The tests share one parse of the saves, which is most of their time.
+let wasm: typeof Eu4Wasm;
+const parsed: Eu4Snapshot[] = [];
+beforeAll(async () => {
+  if (!ready) return;
+  wasm = await import("@/wasm/wasm_eu4");
+  await wasm.default({ module_or_path: readFileSync(join(wasmDir, "wasm_eu4_bg.wasm")) });
+  wasm.set_tokens(new Uint8Array(readFileSync(tokens)));
+  for (const name of saves) parsed.push(wasm.parse_analysis(await fixture(name)));
+});
+
 it.skipIf(!ready)(
   "imports real saves of one campaign and agrees with the parsed saves",
   async () => {
-    const wasm = await import("@/wasm/wasm_eu4");
-    await wasm.default({ module_or_path: readFileSync(join(wasmDir, "wasm_eu4_bg.wasm")) });
-    wasm.set_tokens(new Uint8Array(readFileSync(tokens)));
-
     const store = new wasm.Eu4AnalysisStore();
-    const parsed: Eu4Snapshot[] = [];
-    for (const name of saves) parsed.push(wasm.parse_analysis(await fixture(name)));
     const campaigns = new Set(parsed.map((snapshot) => snapshot.descriptor.campaignId));
     expect(campaigns.size).toBe(1);
     const [campaignId] = campaigns;
+
+    // Browsers keep snapshots in this binary form. A change to it, or to
+    // what a snapshot takes from a save, raises the game's PAYLOAD_VERSION
+    // before it changes this hash, so browsers drop the snapshots they kept.
+    const golden = await crypto.subtle.digest("SHA-256", parsed[0].data);
+    expect(Buffer.from(golden).toString("hex")).toBe(
+      "4cd79394b5b121f3841f3db32084eeec4c98f5c53793ee887cb0ea190ee4c1a6",
+    );
 
     // The store refuses a snapshot that does not fit, and one from a
     // generation that a clear ended.
@@ -80,3 +95,42 @@ it.skipIf(!ready)(
     store.free();
   },
 );
+
+it.skipIf(!ready)("totals a country's provinces as its development series", async () => {
+  const store = new wasm.Eu4AnalysisStore();
+  for (const { data } of parsed) store.append(0, data, Infinity);
+  const reply = store.query({
+    generation: 0,
+    campaignId: parsed[0].descriptor.campaignId,
+    queries: [
+      { kind: "countrySeries", tags: ["ITA"], metric: "provinceDevelopment" },
+      { kind: "provinceRuns", tags: ["ITA"] },
+    ],
+  });
+  if (reply.outcome.status !== "ok") throw Error(reply.outcome.status);
+  const [series, runs] = reply.outcome.answers;
+  if (series.kind !== "countrySeries" || runs.kind !== "provinceRuns") throw Error("kinds");
+  const values = series.value[0].values;
+  const { provinces } = runs.value[0];
+  const at = reply.snapshotIds.map((_, i) => i);
+
+  // The table's total is the chart's value at every save.
+  for (let selected = 0; selected < at.length; selected++) {
+    const totals = provinceTotals(provinceRows(provinces, at, selected, 0));
+    const value = values[selected];
+    expect(value?.kind === "value" && value.value).toBe(totals.development);
+  }
+  // Zoomed from the second save: Italy took 193 of its 583 development in the 19 years to the
+  // third, and grew 7 in what it held at the second, as the parsed saves count them.
+  expect(provinceTotals(provinceRows(provinces, at, 2, 1))).toEqual({
+    count: 34,
+    atStart: 383,
+    acquired: 193,
+    development: 583,
+    change: 7,
+  });
+  // Savoy's Nice lost a point of development as Italy took it, which is not Italy's change.
+  const nice = provinceRows(provinces, at, 2, 0).find((row) => row.id === 102);
+  expect(nice).toMatchObject({ base: 9, change: 0, acquired: { from: "SAV", by: "ITA" } });
+  store.free();
+});

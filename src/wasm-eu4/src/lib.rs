@@ -1,15 +1,15 @@
 use crate::models::{
     CountriesCasualties, CountriesExpenses, CountriesIncome, CountryCultures, CountryInfoList,
-    CountryLeaders, CountryStateDetailsList, CountryTags, Estates, GreatPowers, IdeaGroups,
-    LocalizedTags, OptionalCountryTag, OwnedDevelopmentStatesList, PlayerHistories, Players,
-    ProvinceList, RunningMonarchs, SingleCountryWarCasualtiesList, StringList, Wars,
+    CountryLeaders, CountryStateDetailsList, CountryTags, CountryWars, Estates, GreatPowers,
+    IdeaGroups, LocalizedTags, OptionalCountryTag, OwnedDevelopmentStatesList, PlayerHistories,
+    Players, ProvinceList, ProvincePlaces, RunningMonarchs, SingleCountryWarCasualtiesList,
+    StringList, Wars,
 };
 use eu4app::{
     AchievementsScore, CountryAdvisors, CountryDetails, CountryHistory, CountryInstitution,
-    CountryMana, CountryReligions, Eu4Workspace, FileObservationFrequency, HealthData,
-    LocalizedLedger, MapPayload, MapPayloadKind, MapQuickTipPayload, Monitor, ProvinceDetails,
-    ProvinceDevDensity, Reparse, RootTree, SaveInfo, StatBreakdown, TagFilter, TimelineData,
-    TimelineKind, WarInfo,
+    CountryMana, CountryReligions, Eu4Workspace, HealthData, LocalizedLedger, MapPayload,
+    MapPayloadKind, MapQuickTipPayload, ProvinceDetails, ProvinceDevDensity, Reparse, RootTree,
+    SaveInfo, StatBreakdown, TagFilter, TimelineData, TimelineKind, WarInfo,
 };
 use eu4game::{game::Game, shared::Eu4Parser};
 use eu4save::{
@@ -74,13 +74,12 @@ pub struct SaveFile {
 impl SaveFile {
     pub fn reparse(
         &mut self,
-        frequency: Ts<FileObservationFrequency>,
+        playthrough: &str,
         save_data: Vec<u8>,
     ) -> Result<Ts<Reparse>, JsError> {
-        let frequency = frequency.to_rust()?;
         into_ts(
             self.ws
-                .reparse(frequency, &save_data, tokens::get_tokens())
+                .reparse(playthrough, &save_data, tokens::get_tokens())
                 .map_err(JsError::from)?,
         )
     }
@@ -247,6 +246,11 @@ impl SaveFile {
         into_ts(self.ws.geographical_development(&payload.to_rust()?))
     }
 
+    pub fn province_places(&self, ids: Vec<i32>) -> Result<Ts<ProvincePlaces>, JsError> {
+        let ids: Vec<_> = ids.into_iter().map(ProvinceId::new).collect();
+        into_ts(self.ws.province_places(&ids).into())
+    }
+
     pub fn get_province_details(
         &self,
         province_id: u16,
@@ -393,6 +397,11 @@ impl SaveFile {
         into_ts(self.ws.wars(&payload.to_rust()?).into())
     }
 
+    /// The wars of a country, by the tag it holds in this save.
+    pub fn country_wars(&self, tag: &str) -> Result<Ts<CountryWars>, JsError> {
+        into_ts(self.ws.country_wars(parse_tag(tag)?).into())
+    }
+
     pub fn get_country_casualties(
         &self,
         tag: &str,
@@ -402,10 +411,6 @@ impl SaveFile {
 
     pub fn get_war(&self, war_name: &str) -> Result<Option<Ts<WarInfo>>, JsError> {
         option_into_ts(self.ws.war(war_name))
-    }
-
-    pub fn monitoring_data(&self) -> Result<Ts<Monitor>, JsError> {
-        into_ts(self.ws.monitor())
     }
 }
 

@@ -8,9 +8,9 @@ use tsify::Tsify;
 
 use eu4app::{
     CountryCasualties, CountryCulture, CountryDevEffiency, CountryInfo, CountryLeader,
-    CountryManaExpenditure, CountryStateDetails, Estate, GreatPower, IdeaGroup,
+    CountryManaExpenditure, CountryStateDetails, CountryWar, Estate, GreatPower, IdeaGroup,
     LocalizedCountryExpense, LocalizedCountryIncome, LocalizedTag, OwnedDevelopmentStates,
-    PlayerHistory, ProvinceItem, RunningMonarch, SingleCountryWarCasualties, War,
+    PlayerHistory, ProvinceItem, ProvincePlace, RunningMonarch, SingleCountryWarCasualties, War,
 };
 
 /// Looks like bindgen doesn't include generics in the typescript signature
@@ -48,10 +48,12 @@ wasm_wrapper!(
     Vec<SingleCountryWarCasualties>
 );
 wasm_wrapper!(Wars, Vec<War>);
+wasm_wrapper!(CountryWars, Vec<CountryWar>);
 wasm_wrapper!(PlayerHistories, Vec<PlayerHistory>);
 wasm_wrapper!(IdeaGroups, Vec<IdeaGroup>);
 wasm_wrapper!(OptionalCountryTag, Option<CountryTag>);
 wasm_wrapper!(ProvinceList, Vec<ProvinceItem>);
+wasm_wrapper!(ProvincePlaces, Vec<ProvincePlace>);
 wasm_wrapper!(CountryDevEfficiencies, Vec<CountryDevEffiency>);
 wasm_wrapper!(CountriesManaExpenditure, Vec<CountryManaExpenditure>);
 

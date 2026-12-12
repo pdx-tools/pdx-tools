@@ -91,6 +91,30 @@ pub struct ProvinceItem {
     pub in_hre: bool,
 }
 
+/// Where a province lies: its name in the save, its area and region, and
+/// its center and color index on the map.
+#[derive(Serialize, Debug)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub struct ProvincePlace {
+    pub id: ProvinceId,
+    pub name: String,
+    pub area: Option<ProvinceGroup>,
+    pub region: Option<ProvinceGroup>,
+    pub center: [u16; 2],
+    pub color_index: u16,
+}
+
+/// An area or region of the game data, and how many land provinces it has.
+#[derive(Serialize, Debug, Clone)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub struct ProvinceGroup {
+    pub key: String,
+    pub name: String,
+    pub provinces: usize,
+}
+
 #[derive(Serialize, Debug, Clone)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase")]
@@ -359,6 +383,20 @@ pub struct CountryArmedForces {
     pub naval_morale: Option<f32>,
 }
 
+/// A war of one country, with the country's own join and exit.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub struct CountryWar {
+    pub name: String,
+    pub joined: Eu4Date,
+    /// None while the country is still at war in the save.
+    pub exited: Option<Eu4Date>,
+    pub defender: bool,
+    /// The men it lost in the war's land battles and to attrition.
+    pub men_lost: u32,
+}
+
 #[derive(Serialize, Clone, Debug)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 pub struct SingleCountryWarCasualties {
@@ -452,16 +490,9 @@ pub struct LocalizedLedger {
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Reparse {
-    TooSoon { date: Eu4Date },
     Updated,
-}
-
-#[derive(Debug, Serialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[serde(rename_all = "camelCase")]
-pub struct Monitor {
-    pub date: Eu4Date,
-    pub countries: Vec<CountryDetails>,
+    /// The file now holds another campaign, so the save was kept.
+    OtherCampaign,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -678,15 +709,6 @@ pub struct ContinentDevelopment {
     pub production: f32,
     pub manpower: f32,
     pub children: Vec<SuperRegionDevelopment>,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-pub enum FileObservationFrequency {
-    EverySave,
-    Daily,
-    Monthly,
-    Yearly,
 }
 
 #[derive(Debug, Serialize)]
