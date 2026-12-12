@@ -183,9 +183,9 @@ impl Eu5WasmMapRenderer {
     /// be shaped like.
     #[wasm_bindgen]
     pub fn viewport_world_rect(&self) -> Vec<u32> {
-        let rect = self.input.viewport_bounds().rect;
+        let rect = self.input.viewport_bounds().snapped();
         vec![
-            rect.origin.x,
+            rect.origin.x % self.map.hemisphere_size().world().width,
             rect.origin.y,
             rect.size.width,
             rect.size.height,
