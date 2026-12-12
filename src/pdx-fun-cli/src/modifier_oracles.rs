@@ -1,4 +1,3 @@
-use anyhow::Context;
 use clap::Args;
 use eu4app::{
     Assume, Eu4Workspace, GroupDef, LineSource, Stat, StatBase, StatBetter, StatDef, StatOp,
@@ -178,7 +177,7 @@ impl Snapshot {
     fn read(path: &Path) -> anyhow::Result<Self> {
         let out = Eu4Parser::new().parse(&std::fs::read(path)?)?;
         let ws = Eu4Workspace::embedded(out.save, out.encoding);
-        let resolver = ws.modifiers().context("game data has no modifiers")?;
+        let resolver = ws.modifiers();
         let save = ws.query().save();
         let spent = |x: &[(i32, i32)]| {
             let spent = x.iter().find(|(kind, _)| *kind == SPENT_ON_DEVELOPMENT);
@@ -467,7 +466,7 @@ impl ModifierOraclesArgs {
         let version = meta.savegame_version.second;
         anyhow::ensure!((29..=37).contains(&version), "unsupported 1.{version}");
         let ws = Eu4Workspace::embedded(out.save, out.encoding);
-        let resolver = ws.modifiers().context("game data has no modifiers")?;
+        let resolver = ws.modifiers();
         let catalog = resolver.catalog();
         let game = &ws.query().save().game;
         let at_war: HashSet<_> = game
@@ -513,7 +512,7 @@ impl ModifierOraclesArgs {
                         continue;
                     };
                     let row = catalog.row_by_id(id);
-                    let kind = row.kind().variant_name().unwrap_or("?");
+                    let kind = row.kind().variant_name();
                     sources.insert(format!("{kind}:{}", row.name()));
                 }
                 for source in sources {

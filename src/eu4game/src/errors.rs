@@ -28,3 +28,13 @@ pub enum Eu4GameError {
     #[error("io error")]
     Io(#[from] io::Error),
 }
+
+/// Game data that does not decode
+#[derive(Error, Debug)]
+pub enum GameDataError {
+    #[error("unable to inflate game data: {0}")]
+    Inflate(#[from] pdx_zstd::Error),
+
+    #[error("unable to decode game data: {0}")]
+    Decode(#[from] bitcode::Error),
+}

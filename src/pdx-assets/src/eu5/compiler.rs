@@ -5,13 +5,12 @@ use crate::images::{
 use crate::{FileProvider, ImageProcessor};
 use anyhow::Result;
 use eu5app::game_data::{
-    GoodsData, LocalizationsData, TILES_ENTRY, WorldMetadata,
+    BUNDLE_WINDOW_LOG_MAX, GoodsData, LocalizationsData, TILES_ENTRY, WorldMetadata,
     game_install::{GameFileSource, RawGameData},
 };
 use pdx_map::WorldTiles;
 use rawzip::CompressionMethod;
 use rayon::prelude::*;
-use serde::Serialize;
 use std::io::Write;
 use std::path::Path;
 
@@ -25,6 +24,9 @@ const FLAGS_PER_ATLAS: usize = 128;
 /// Atlases montaged at once. Larger batches gain little speed for the memory of
 /// the extra full-size flags.
 const ATLASES_PER_BATCH: usize = 2;
+/// The app downloads these bundles for each game version, so compress hard: the
+/// map tiles are a third smaller at 19 than at 7, for seconds more compile time.
+const ZSTD_LEVEL: i32 = 19;
 
 struct FileProviderAdapter<P>(P);
 
@@ -138,15 +140,19 @@ where
         let writer = std::io::BufWriter::new(output);
         let mut archive = rawzip::ZipArchiveWriter::new(writer);
 
-        write_entry(&mut archive, "location_lookup.bin", &locations)?;
+        write_entry(
+            &mut archive,
+            "location_lookup.bin",
+            &bitcode::encode(&locations),
+        )?;
         write_entry(
             &mut archive,
             "game_data.bin",
-            GoodsData {
+            &bitcode::encode(&GoodsData {
                 goods: raw_game_data.goods,
-            },
+            }),
         )?;
-        write_entry(&mut archive, "topology.bin", &topology)?;
+        write_entry(&mut archive, "topology.bin", &bitcode::encode(&topology))?;
         archive.finish()?
     };
 
@@ -159,9 +165,9 @@ where
         write_entry(
             &mut archive,
             "localizations.bin",
-            LocalizationsData {
+            &bitcode::encode(&LocalizationsData {
                 entries: raw_game_data.localizations,
-            },
+            }),
         )?;
         archive.finish()?
     };
@@ -178,21 +184,11 @@ where
         write_entry(
             &mut archive,
             "world_meta.bin",
-            WorldMetadata::new(max_location_index),
+            &bitcode::encode(&WorldMetadata::new(max_location_index)),
         )?;
 
         let tiles = WorldTiles::from_rows(textures.textures().world().as_rows());
-        let bytes = tiles.to_le_bytes();
-        let (mut entry, config) = archive
-            .new_file(TILES_ENTRY)
-            .compression_method(CompressionMethod::ZSTD)
-            .start()?;
-        let encoder = pdx_zstd::Encoder::new(&mut entry, 7)?;
-        let mut writer = config.wrap(encoder);
-        writer.write_all(&bytes)?;
-        let (encoder, out) = writer.finish()?;
-        encoder.finish()?;
-        entry.finish(out)?;
+        write_entry(&mut archive, TILES_ENTRY, &tiles.to_le_bytes())?;
 
         archive.finish()?
     };
@@ -298,16 +294,16 @@ where
 fn write_entry<W: Write>(
     archive: &mut rawzip::ZipArchiveWriter<W>,
     filename: &str,
-    data: impl Serialize,
+    bytes: &[u8],
 ) -> Result<()> {
     let (mut entry, config) = archive
         .new_file(filename)
         .compression_method(CompressionMethod::ZSTD)
         .start()?;
-    let encoder = pdx_zstd::Encoder::new(&mut entry, 7)?;
+    let encoder =
+        pdx_zstd::Encoder::with_window_log(&mut entry, ZSTD_LEVEL, BUNDLE_WINDOW_LOG_MAX)?;
     let mut writer = config.wrap(encoder);
-    let bytes = postcard::to_allocvec(&data)?;
-    writer.write_all(&bytes)?;
+    writer.write_all(bytes)?;
 
     let (encoder, out) = writer.finish()?;
     encoder.finish()?;
@@ -324,4 +320,34 @@ fn write_entry<W: Write>(
     );
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Read;
+
+    #[test]
+    fn entries_decode_under_the_window_limit_of_the_app() {
+        // Larger than the window, so the encoder cannot shrink the window to
+        // the size of the data
+        let window = 1usize << BUNDLE_WINDOW_LOG_MAX;
+        let data: Vec<u8> = (0..window + window / 2)
+            .map(|i| (i as u32).wrapping_mul(0x9E37_79B1).to_le_bytes()[3])
+            .collect();
+
+        let mut zip = Vec::new();
+        let mut archive = rawzip::ZipArchiveWriter::new(&mut zip);
+        write_entry(&mut archive, "data.bin", &data).unwrap();
+        archive.finish().unwrap();
+
+        let zip = rawzip::ZipArchive::from_slice(&zip).unwrap();
+        let entry = zip.entries().next().unwrap().unwrap();
+        let entry = zip.get_entry(entry.wayfinder()).unwrap();
+        let mut decoder =
+            pdx_zstd::Decoder::with_window_log_max(entry.data(), BUNDLE_WINDOW_LOG_MAX).unwrap();
+        let mut decoded = Vec::new();
+        decoder.read_to_end(&mut decoded).unwrap();
+        assert!(decoded == data);
+    }
 }

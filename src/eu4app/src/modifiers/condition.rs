@@ -440,8 +440,8 @@ impl<'g> ModifierResolver<'_, 'g> {
                     {
                         Truth::Unknown
                     }
-                    Op::HasPort => match self.ws.game.get_province(&id).and_then(|x| x.has_port) {
-                        Some(has_port) => has_port.into(),
+                    Op::HasPort => match self.ws.game.get_province(&id) {
+                        Some(province) => province.has_port.into(),
                         None => Truth::Unknown,
                     },
                     Op::HasOwnerReligion => match owner {

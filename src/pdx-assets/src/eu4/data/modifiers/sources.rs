@@ -452,7 +452,7 @@ pub fn collect<P: FileProvider + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::R
         for groups in subs(block, b"assimilation_cultures") {
             for (group, modifiers) in named(groups) {
                 anyhow::ensure!(
-                    c.defined.contains(&(Kind::CultureGroup.0, group.clone())),
+                    c.defined.contains(&(Kind::CultureGroup, group.clone())),
                     "{name} assimilates an unknown culture group {group}"
                 );
                 c.row(Kind::GovernmentReform, name)
@@ -1264,7 +1264,7 @@ fn copied<'c>(
 ) -> anyhow::Result<&'c mut RawRow> {
     let source = [Kind::EventModifier, Kind::StaticModifier]
         .into_iter()
-        .find(|kind| c.defined.contains(&(kind.0, modifier.to_string())))
+        .find(|&kind| c.defined.contains(&(kind, modifier.to_string())))
         .with_context(|| format!("{name} has an unknown modifier {modifier}"))?;
     let entries = c.entries_of(source, modifier);
     let row = c.row(kind, name).subject(modifier).label(modifier);

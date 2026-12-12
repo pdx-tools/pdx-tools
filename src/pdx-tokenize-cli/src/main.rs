@@ -5,7 +5,7 @@ use std::process::ExitCode;
 use tracing_subscriber::filter::LevelFilter;
 
 #[derive(Parser)]
-#[command(author, version, about = "Converts token text files into flatbuffers", long_about = None)]
+#[command(author, version, about = "Converts token text files into binary token files", long_about = None)]
 struct Cli {
     /// Directory containing token text files
     tokens_dir: std::path::PathBuf,

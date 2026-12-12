@@ -1,5 +1,5 @@
 //! Compile trigger blocks into postfix programs for a three-valued stack
-//! machine. See `ConditionOp` in eu4.fbs for the word layout.
+//! machine. See `ConditionOp` in the eu4 schema for the word layout.
 
 use super::fixed_point;
 use jomini::{
@@ -214,7 +214,7 @@ fn is_scope(value: &[u8]) -> bool {
 
 pub fn word(op: Op, operand: u32) -> u32 {
     debug_assert!(operand <= MAX_OPERAND);
-    (u32::from(op.0) << 24) | operand
+    (u32::from(op as u8) << 24) | operand
 }
 
 /// The interned condition programs of a catalog. Condition 0 is the empty,
@@ -224,7 +224,7 @@ pub struct Conditions {
     pub programs: Vec<Vec<u32>>,
     /// The scope that each program starts in
     pub scopes: Vec<Scope>,
-    ids: HashMap<(u8, Vec<u32>), u32>,
+    ids: HashMap<(Scope, Vec<u32>), u32>,
     pub strings: Vec<String>,
     string_ids: HashMap<String, u32>,
     pub numbers: Vec<i32>,
@@ -279,7 +279,7 @@ impl Conditions {
         if program.is_empty() || program == [word(Op::True, 0)] {
             return 0;
         }
-        let key = (scope.0, program);
+        let key = (scope, program);
         if let Some(&id) = self.ids.get(&key) {
             return id;
         }
@@ -746,7 +746,7 @@ impl<'t, 'a> Compiler<'_, '_, 't, 'a> {
             Some(Operator::LessThan) => (number, true),
             Some(Operator::LessThanEqual) => (number.saturating_add(1), true),
             _ => {
-                let name = op.variant_name().unwrap_or("comparison");
+                let name = op.variant_name();
                 return self.unsupported(name.as_bytes());
             }
         };
@@ -770,10 +770,10 @@ pub(super) mod tests {
         conditions.programs[id as usize]
             .iter()
             .map(|word| {
-                let op = Op((word >> 24) as u8);
+                let op = Op::from_u8((word >> 24) as u8).unwrap();
                 let operand = (word & 0x00FF_FFFF) as usize;
-                let name = op.variant_name().unwrap();
-                match op.operand_kind().unwrap() {
+                let name = op.variant_name();
+                match op.operand_kind() {
                     ConditionOperandKind::None => name.to_string(),
                     ConditionOperandKind::Count => format!("{name}({operand})"),
                     ConditionOperandKind::String => {
@@ -889,12 +889,7 @@ pub(super) mod tests {
                 Atom::Num(op) | Atom::Estate(op) => (op, ConditionOperandKind::Number),
                 Atom::Province(op) => (op, ConditionOperandKind::Province),
             };
-            assert_eq!(
-                op.operand_kind(),
-                Some(kind),
-                "{}",
-                String::from_utf8_lossy(key)
-            );
+            assert_eq!(op.operand_kind(), kind, "{}", String::from_utf8_lossy(key));
         }
     }
 }

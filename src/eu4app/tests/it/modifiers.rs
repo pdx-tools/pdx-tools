@@ -1,4 +1,4 @@
-use crate::parse;
+use crate::{parse, workspace};
 use eu4app::{
     Assume, Certainty, EdictChange, Eu4Workspace, InstitutionCost, StatAdjustment, StatBreakdown,
     StatLineKind,
@@ -10,32 +10,14 @@ use eu4save::models::{CustomNationalIdea, Eu4Save, GameState, StateEdict};
 use eu4save::{CountryTag, Eu4Date, ProvinceId};
 use std::collections::{BTreeSet, HashMap};
 
-/// A save, or None to skip a test without game data that has a modifier
-/// catalog, unless `PDX_REQUIRE_TEST_ASSETS=1`
-fn workspace_with_modifiers(save: &str) -> Option<Eu4Workspace<'static>> {
-    edited(save, |_| {})
-}
-
-fn edited(save: &str, edit: impl FnOnce(&mut GameState)) -> Option<Eu4Workspace<'static>> {
+fn edited(save: &str, edit: impl FnOnce(&mut GameState)) -> Eu4Workspace<'static> {
     edited_save(save, |save| edit(&mut save.game))
 }
 
-fn edited_save(save: &str, edit: impl FnOnce(&mut Eu4Save)) -> Option<Eu4Workspace<'static>> {
+fn edited_save(save: &str, edit: impl FnOnce(&mut Eu4Save)) -> Eu4Workspace<'static> {
     let mut out = parse(save);
     edit(&mut out.save);
-    let ws = Eu4Workspace::embedded(out.save, out.encoding);
-    if ws.modifiers().is_some() {
-        return Some(ws);
-    }
-    if std::env::var("PDX_REQUIRE_TEST_ASSETS").as_deref() == Ok("1") {
-        panic!("game data of {save} has no modifier catalog");
-    }
-    eprintln!("skipped: game data of {save} has no modifier catalog");
-    None
-}
-
-fn lippe() -> Option<Eu4Workspace<'static>> {
-    workspace_with_modifiers("Lippe.eu4")
+    Eu4Workspace::embedded(out.save, out.encoding)
 }
 
 fn breakdown(ws: &Eu4Workspace, id: u16) -> StatBreakdown {
@@ -48,7 +30,7 @@ fn adjusted_breakdown(
     country_adjustment: f64,
     adjustment: Option<f64>,
 ) -> StatBreakdown {
-    let resolver = ws.modifiers().unwrap();
+    let resolver = ws.modifiers();
     resolver
         .development_cost_breakdown(ProvinceId::new(id), country_adjustment, adjustment)
         .unwrap()
@@ -73,9 +55,7 @@ fn development_costs_are_what_countries_paid() {
         ("tartartar.eu4", 199, 86.0),
     ];
     for (save, id, paid) in paid {
-        let Some(ws) = workspace_with_modifiers(save) else {
-            return;
-        };
+        let ws = workspace(save);
         assert_eq!(breakdown(&ws, id).total, paid, "{save} {id}");
     }
 }
@@ -85,7 +65,7 @@ fn development_costs_are_what_countries_paid() {
 fn sources_of_development_cost() {
     // The capital of a country with 863 development, and a province with
     // devastation 18.6, of the 20% at 100
-    let Some(ws) = lippe() else { return };
+    let ws = workspace("Lippe.eu4");
     let capital = breakdown(&ws, 4775);
     assert_eq!(
         lines(&capital, 1),
@@ -109,9 +89,7 @@ fn sources_of_development_cost() {
         assert!(lines(&breakdown(&ws, id), 1).contains(&("Burghers", value)));
     }
 
-    let Some(ws) = workspace_with_modifiers("kongo2.eu4") else {
-        return;
-    };
+    let ws = workspace("kongo2.eu4");
     // A capital with a monument and its area, before 1.34, when the adm
     // technology gave development efficiency
     let hanseong = breakdown(&ws, 735);
@@ -140,7 +118,7 @@ fn sources_of_development_cost() {
     assert!(has(&ws, 4230, ("Gyeongbok Palace", -0.05)));
     // Its state gets the state's modifiers of its World Port, not its own
     assert!(has(&ws, 4230, ("World Port", -0.1)));
-    let resolver = ws.modifiers().unwrap();
+    let resolver = ws.modifiers();
     let catalog = resolver.catalog();
     let ports = |id, key| {
         let province = resolver.province_modifiers(ProvinceId::from(id)).unwrap();
@@ -157,9 +135,7 @@ fn sources_of_development_cost() {
     assert!(has(&ws, 4107, ("Encourage Development", -0.1)));
     assert!(has(&ws, 75, ("Land Reform", -0.1)));
 
-    let Some(ws) = workspace_with_modifiers("Anizah.eu4") else {
-        return;
-    };
+    let ws = workspace("Anizah.eu4");
     assert!(has(&ws, 2024, ("District", -0.15)));
     // Full and 75%, as an estate's influence has its own modifiers that are
     // active, and those that have not run out
@@ -167,7 +143,7 @@ fn sources_of_development_cost() {
     assert!(has(&ws, 1096, ("Burghers", -0.075)));
     assert_eq!(lines(&breakdown(&ws, 2632), 0), [("Jesuits", -0.05)]);
     // Only the modifiers of a monument's current tier
-    let resolver = ws.modifiers().unwrap();
+    let resolver = ws.modifiers();
     let owner = resolver.country_modifiers("ADE".parse().unwrap()).unwrap();
     let rows = owner.contributions().iter();
     let mut tiers: Vec<_> = rows
@@ -201,7 +177,6 @@ fn centers_of_trade_by_port() {
             province.buildings.clear();
         }
     });
-    let Some(ws) = ws else { return };
     for (id, _, line) in centers {
         let cost = breakdown(&ws, id);
         let mut shown = lines(&cost, 1);
@@ -209,7 +184,7 @@ fn centers_of_trade_by_port() {
         assert_eq!(shown, [line], "{id}");
     }
 
-    let resolver = ws.modifiers().unwrap();
+    let resolver = ws.modifiers();
     let catalog = resolver.catalog();
     for (id, key, name) in [
         (1020, "local_manpower_modifier", "world_trade_center"),
@@ -236,7 +211,6 @@ fn ports_of_a_random_new_world() {
             province.center_of_trade = 2;
         }
     });
-    let Some(ws) = ws else { return };
     let centers = |id| {
         let cost = breakdown(&ws, id);
         let lines = cost.groups.into_iter().flat_map(|x| x.lines);
@@ -267,7 +241,7 @@ fn lines_say_what_they_are_from_and_when_they_end() {
         let until = until.map(|x| Eu4Date::parse(x).unwrap());
         (name.to_string(), kind, until)
     };
-    let Some(ws) = lippe() else { return };
+    let ws = workspace("Lippe.eu4");
     // The modifier of a country, and those of a province and a golden era
     let ghazzah = [
         line("Maliki Scholars", None, Some("1479.11.7")),
@@ -295,7 +269,7 @@ fn lines_say_what_they_are_from_and_when_they_end() {
         let province = game.provinces.get_mut(&ProvinceId::from(4775)).unwrap();
         province.modifiers[0].date = Some(Eu4Date::parse("-1.1.1").unwrap());
     });
-    let capital = noted(&ws.unwrap(), 4775);
+    let capital = noted(&ws, 4775);
     assert!(!capital.iter().any(|x| x.0 == "Growth of Capital"));
 }
 
@@ -303,10 +277,8 @@ fn lines_say_what_they_are_from_and_when_they_end() {
 /// 22 levels of 3% and -15%
 #[test]
 fn cost_at_another_development() {
-    let Some(ws) = workspace_with_modifiers("Anizah.eu4") else {
-        return;
-    };
-    let resolver = ws.modifiers().unwrap();
+    let ws = workspace("Anizah.eu4");
+    let resolver = ws.modifiers();
     let cost = resolver.development_cost(ProvinceId::from(2335)).unwrap();
     assert_eq!(cost.cost(), 53);
     assert_eq!(cost.cost_at(25, 1, Assume::Certain), 53);
@@ -347,8 +319,7 @@ fn countries_of_players() {
             }
         }
     });
-    let Some(ws) = ws else { return };
-    let resolver = ws.modifiers().unwrap();
+    let resolver = ws.modifiers();
     let catalog = resolver.catalog();
 
     let keys = ["merchants", "colonists", "development_cost_modifier"];
@@ -431,8 +402,7 @@ fn subjects_and_overlords() {
             }
         }
     });
-    let Some(ws) = ws else { return };
-    let resolver = ws.modifiers().unwrap();
+    let resolver = ws.modifiers();
     let from_subjects = |tag: &str, key| {
         let country = resolver.country_modifiers(tag.parse().unwrap()).unwrap();
         let key = resolver.catalog().key(key).unwrap();
@@ -481,7 +451,7 @@ fn subjects_and_overlords() {
 #[test]
 fn assimilated_culture_groups() {
     let bonuses = |ws: &Eu4Workspace, tag: &str| {
-        let resolver = ws.modifiers().unwrap();
+        let resolver = ws.modifiers();
         let country = resolver.country_modifiers(tag.parse().unwrap()).unwrap();
         let contributions = country.contributions().iter();
         contributions
@@ -508,16 +478,13 @@ fn assimilated_culture_groups() {
             province.culture = Some("khmer".to_string());
         }
     });
-    let Some(ws) = ws else { return };
     let khmer = ("southeastasian_group".to_string(), Certainty::Certain);
     assert_eq!(bonuses(&ws, "LPP"), [khmer]);
     assert_eq!(bonuses(&ws, "FRA"), []);
     assert_eq!(bonuses(&ws, "CAS"), []);
 
     // Saves of 1.30 do not list the groups
-    let Some(ws) = workspace_with_modifiers("sis.eu4") else {
-        return;
-    };
+    let ws = workspace("sis.eu4");
     let (certain, uncertain): (Vec<_>, Vec<_>) = bonuses(&ws, "MUG")
         .into_iter()
         .partition(|(_, certainty)| *certainty == Certainty::Certain);
@@ -549,7 +516,6 @@ fn primitive_nations() {
             }
         }
     });
-    let Some(ws) = ws else { return };
     let lines = |id| {
         let cost = breakdown(&ws, id);
         let lines = cost.groups.into_iter().flat_map(|x| x.lines);
@@ -566,7 +532,7 @@ fn primitive_nations() {
     }
 
     // Once the catalog models this, the resolver's own rule can go
-    let catalog = ws.modifiers().unwrap().catalog();
+    let catalog = ws.modifiers().catalog();
     let mut rows = catalog.source(
         ModifierSourceKind::TriggeredModifier,
         "rapid_collapse_of_society",
@@ -581,8 +547,8 @@ fn primitive_nations() {
 
 #[test]
 fn labels() {
-    let Some(ws) = lippe() else { return };
-    let resolver = ws.modifiers().unwrap();
+    let ws = workspace("Lippe.eu4");
+    let resolver = ws.modifiers();
     let label = |name| {
         let mut rows = resolver
             .catalog()
@@ -599,7 +565,7 @@ fn labels() {
 
 #[test]
 fn adjustments_flow_into_breakdown_and_institutions() {
-    let Some(ws) = lippe() else { return };
+    let ws = workspace("Lippe.eu4");
     let lithuania = ws.query().save_country(&CountryTag::new(*b"LIT")).unwrap();
     let push = |adjustments| {
         ws.country_institutions(lithuania, 0.0, Some(50), false, &adjustments)
@@ -658,9 +624,7 @@ fn adjustments_flow_into_breakdown_and_institutions() {
 /// where one of its country does not
 #[test]
 fn province_adjustment_settles_uncertainty() {
-    let Some(ws) = workspace_with_modifiers("ita1.eu4") else {
-        return;
-    };
+    let ws = workspace("ita1.eu4");
     let tondo = ws.query().save_country(&CountryTag::new(*b"TDO")).unwrap();
     let cost = |country_adjustment, adjustment: Option<f64>| {
         let id = ProvinceId::from(2697);
@@ -708,7 +672,6 @@ fn edict_in_institution_plan() {
         }
         game.map_area_data.remove("azerbaijan_area");
     });
-    let Some(ws) = ws else { return };
     let id = ProvinceId::from;
     let tag = "TIM".parse().unwrap();
     let plan = |edict, country, adjustments: &[(u16, f64)]| {
@@ -786,7 +749,6 @@ fn expand_infrastructure_cost() {
         lithuania.active_idea_groups.push(ideas);
         lithuania.innovativeness = 100.0;
     });
-    let Some(ws) = ws else { return };
     let lithuania = ws.query().save_country(&CountryTag::new(*b"LIT")).unwrap();
     let plan = |cost| {
         let push = ws.country_institutions(lithuania, 0.0, cost, false, &HashMap::new());
@@ -812,8 +774,8 @@ fn expand_infrastructure_cost() {
 /// add up to
 #[test]
 fn envoys_match_the_save() {
-    let Some(ws) = lippe() else { return };
-    let resolver = ws.modifiers().unwrap();
+    let ws = workspace("Lippe.eu4");
+    let resolver = ws.modifiers();
     let catalog = resolver.catalog();
     let mut mismatches = Vec::new();
     for (tag, country) in &ws.query().save().game.countries {

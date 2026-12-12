@@ -66,8 +66,7 @@ const PROVINCE_ID_TYPE: &'static str = r#"export type ProvinceId = number;"#;
 #[wasm_bindgen]
 #[derive(Debug)]
 pub struct SaveFile {
-    ws: Eu4Workspace<'static>, // drop order matters
-    _game_data: Vec<u8>,
+    ws: Eu4Workspace<'static>,
 }
 
 #[wasm_bindgen]
@@ -295,9 +294,7 @@ impl SaveFile {
     ) -> Result<Option<Ts<StatBreakdown>>, JsError> {
         let id = ProvinceId::new(province_id);
         let resolver = self.ws.modifiers();
-        option_into_ts(
-            resolver.and_then(|x| x.development_cost_breakdown(id, country_adjustment, adjustment)),
-        )
+        option_into_ts(resolver.development_cost_breakdown(id, country_adjustment, adjustment))
     }
 
     pub fn get_country_province_religion(
@@ -443,6 +440,7 @@ pub fn parse_meta(data: &[u8]) -> Result<Ts<eu4save::models::Meta>, JsError> {
 #[wasm_bindgen]
 pub fn parse_save(
     save_data: Vec<u8>,
+    game_version: &str,
     game_data: Vec<u8>,
     province_id_to_color_index: Vec<u16>,
 ) -> Result<SaveFile, JsError> {
@@ -452,13 +450,16 @@ pub fn parse_save(
         .parse_with(&save_data, tokens)
         .or_else(|_| parser.with_debug(true).parse_with(&save_data, tokens))?;
 
-    let game_data = pdx_zstd::decode_all(&game_data)?;
-    let game = Game::from_flatbuffer(&game_data);
-    // Cast away the lifetime so that we can store it in a wasm-bindgen compatible struct
-    let game: Game<'static> = unsafe { std::mem::transmute(game) };
+    // The version of the game data, like 1.37, which for a save of a version
+    // without game data of its own is another
+    let no_data = || JsError::new(&format!("no game data for {game_version}"));
+    let minor = game_version
+        .strip_prefix("1.")
+        .and_then(|x| x.parse().ok())
+        .ok_or_else(no_data)?;
+    let game = Game::from_compressed(minor, &game_data).ok_or_else(no_data)??;
     Ok(SaveFile {
         ws: Eu4Workspace::new(out.save, out.encoding, game, province_id_to_color_index),
-        _game_data: game_data,
     })
 }
 

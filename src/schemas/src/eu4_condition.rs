@@ -16,10 +16,9 @@ pub enum ConditionOperandKind {
 }
 
 impl ConditionOp {
-    /// The operand kind of an op, or None for an op that this version of the
-    /// schema does not know. Each range is a group of atoms in eu4.fbs.
-    pub fn operand_kind(self) -> Option<ConditionOperandKind> {
-        let kind = match self {
+    /// The operand kind of an op. Each range is a group of atoms in eu4.rs.
+    pub fn operand_kind(self) -> ConditionOperandKind {
+        match self {
             ConditionOp::True
             | ConditionOp::False
             | ConditionOp::EnterOwner
@@ -27,21 +26,20 @@ impl ConditionOp {
             | ConditionOp::ExitScope => ConditionOperandKind::None,
             ConditionOp::And | ConditionOp::Or | ConditionOp::Not => ConditionOperandKind::Count,
             ConditionOp::Unsupported | ConditionOp::StringArg => ConditionOperandKind::String,
-            op if (ConditionOp::HasDlc.0..=ConditionOp::IsSubjectOfType.0).contains(&op.0) => {
+            op if (ConditionOp::HasDlc..=ConditionOp::IsSubjectOfType).contains(&op) => {
                 ConditionOperandKind::String
             }
-            op if (ConditionOp::ProvinceId.0..=ConditionOp::Capital.0).contains(&op.0) => {
+            op if (ConditionOp::ProvinceId..=ConditionOp::Capital).contains(&op) => {
                 ConditionOperandKind::Province
             }
-            op if (ConditionOp::Ai.0..=ConditionOp::RevolutionTargetExists.0).contains(&op.0) => {
+            op if (ConditionOp::Ai..=ConditionOp::RevolutionTargetExists).contains(&op) => {
                 ConditionOperandKind::None
             }
-            op if (ConditionOp::Stability.0..=ConditionOp::EstateInfluence.0).contains(&op.0) => {
+            op if (ConditionOp::Stability..=ConditionOp::EstateInfluence).contains(&op) => {
                 ConditionOperandKind::Number
             }
-            _ => return None,
-        };
-        Some(kind)
+            op => unreachable!("{op:?} is in no group of operands"),
+        }
     }
 }
 
@@ -50,10 +48,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_condition_op_has_an_operand_kind() {
-        for op in ConditionOp::ENUM_VALUES {
-            assert!(op.operand_kind().is_some(), "{op:?}");
+    fn every_condition_op_is_in_a_group_of_operands() {
+        for &op in ConditionOp::ENUM_VALUES {
+            op.operand_kind();
         }
-        assert_eq!(ConditionOp(ConditionOp::ENUM_MAX + 1).operand_kind(), None);
     }
 }

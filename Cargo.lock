@@ -389,6 +389,30 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "72503af1e72be411d74ca45cd6b309878fcb35354e252fc2a3a8bda3a97082a0"
 
 [[package]]
+name = "bitcode"
+version = "0.6.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0a6ed1b54d8dc333e7be604d00fa9262f4635485ffea923647b6521a5fff045d"
+dependencies = [
+ "arrayvec",
+ "bitcode_derive",
+ "bytemuck",
+ "glam",
+ "serde",
+]
+
+[[package]]
+name = "bitcode_derive"
+version = "0.6.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "238b90427dfad9da4a9abd60f3ec1cdee6b80454bde49ed37f1781dd8e9dc7f9"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.117",
+]
+
+[[package]]
 name = "bitflags"
 version = "1.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -502,10 +526,10 @@ dependencies = [
 name = "campaign-analysis"
 version = "0.1.0"
 dependencies = [
+ "bitcode",
  "bytemuck",
  "jomini",
  "js-sys",
- "postcard",
  "serde",
  "tsify",
  "wasm-bindgen",
@@ -636,15 +660,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c0f78a02292a74a88ac736019ab962ece0bc380e3f977bf72e376c5d78ff0678"
 dependencies = [
  "cc",
-]
-
-[[package]]
-name = "cobs"
-version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0fa961b519f0b462e3a3b4a34b64d119eeaca1d59af726fe450bbba07a9fc0a1"
-dependencies = [
- "thiserror 2.0.18",
 ]
 
 [[package]]
@@ -991,18 +1006,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "48c757948c5ede0e46177b7add2e67155f70e33c07fea8284df6576da70b3719"
 
 [[package]]
-name = "embedded-io"
-version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ef1a6892d9eef45c8fa6b9e0086428a2cca8491aca8f787c534a3d6d0bcb3ced"
-
-[[package]]
-name = "embedded-io"
-version = "0.6.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "edd0f118536f44f5ccd48bcb8b111bdc3de888b58c74639dfb034a357d0f206d"
-
-[[package]]
 name = "encode_unicode"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1065,7 +1068,6 @@ dependencies = [
  "eu4save",
  "pdx-fixtures",
  "pdx-tokens",
- "schemas",
  "serde",
  "tsify",
  "wasm-bindgen",
@@ -1076,6 +1078,7 @@ name = "eu4game"
 version = "0.1.0"
 dependencies = [
  "base64",
+ "bitcode",
  "bytemuck",
  "campaign-analysis",
  "erased-serde",
@@ -1123,6 +1126,7 @@ version = "0.1.0"
 dependencies = [
  "arena-serde",
  "base64",
+ "bitcode",
  "bumpalo",
  "bytemuck",
  "campaign-analysis",
@@ -1136,7 +1140,6 @@ dependencies = [
  "pdx-map",
  "pdx-save-codec",
  "pdx-zstd",
- "postcard",
  "rawzip",
  "regex",
  "rstest",
@@ -1206,16 +1209,6 @@ name = "find-msvc-tools"
 version = "0.1.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5baebc0774151f905a1a2cc41989300b1e6fbb29aff0ceffa1064fdd3088d582"
-
-[[package]]
-name = "flatbuffers"
-version = "25.12.19"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "35f6839d7b3b98adde531effaf34f0c2badc6f4735d26fe74709d8e513a96ef3"
-dependencies = [
- "bitflags 2.11.0",
- "rustc_version",
-]
 
 [[package]]
 name = "flate2"
@@ -3002,6 +2995,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "attohttpc",
+ "bitcode",
  "clap",
  "csv",
  "eu4-achievements",
@@ -3016,7 +3010,6 @@ dependencies = [
  "mimalloc",
  "pdx-map",
  "pdx-zstd",
- "postcard",
  "rawbmp",
  "rawzip",
  "rayon",
@@ -3056,7 +3049,6 @@ dependencies = [
  "pdx-map",
  "rawbmp",
  "rayon",
- "schemas",
  "tracing",
  "tracing-subscriber",
  "walkdir 3.1.0",
@@ -3066,9 +3058,9 @@ dependencies = [
 name = "pdx-map"
 version = "0.1.0"
 dependencies = [
+ "bitcode",
  "bytemuck",
  "futures-channel",
- "postcard",
  "serde",
  "tokio",
  "tracing",
@@ -3111,7 +3103,6 @@ dependencies = [
  "pdx-map",
  "pdx-tokens",
  "pdx-zstd",
- "schemas",
  "thiserror 2.0.18",
  "tracing",
  "webp",
@@ -3279,18 +3270,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "091397be61a01d4be58e7841595bd4bfedb15f1cd54977d79b8271e94ed799a3"
 dependencies = [
  "portable-atomic",
-]
-
-[[package]]
-name = "postcard"
-version = "1.1.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6764c3b5dd454e283a30e6dfe78e9b31096d9e32036b5d1eaac7a6119ccb9a24"
-dependencies = [
- "cobs",
- "embedded-io 0.4.0",
- "embedded-io 0.6.1",
- "serde",
 ]
 
 [[package]]
@@ -3924,7 +3903,7 @@ dependencies = [
 name = "schemas"
 version = "0.1.0"
 dependencies = [
- "flatbuffers",
+ "bitcode",
 ]
 
 [[package]]

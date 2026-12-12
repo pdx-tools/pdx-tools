@@ -9,6 +9,7 @@ workspace = true
 [dependencies]
 anyhow = { workspace = true }
 attohttpc = { workspace = true }
+bitcode = { workspace = true }
 clap = { workspace = true, features = ["derive"] }
 csv = { workspace = true }
 eu4-achievements = { workspace = true }
@@ -22,7 +23,6 @@ image_dds = { workspace = true }
 jomini = { workspace = true, features = ["syntax"] }
 pdx-map = { workspace = true, default-features = false }
 pdx-zstd = { workspace = true }
-postcard = { workspace = true }
 rawbmp = { workspace = true }
 rawzip = { workspace = true }
 rayon = { workspace = true }

@@ -580,58 +580,6 @@ url_api = "https://api.github.com/repos/cargo-bins/cargo-binstall/releases/asset
 url = "https://github.com/cargo-bins/cargo-binstall/releases/download/v1.12.5/cargo-binstall-x86_64-pc-windows-msvc.zip"
 url_api = "https://api.github.com/repos/cargo-bins/cargo-binstall/releases/assets/255288000"
 
-[[tools."github:google/flatbuffers"]]
-version = "25.2.10"
-backend = "github:google/flatbuffers"
-specifiers = ["25.2.10"]
-
-[tools."github:google/flatbuffers".options]
-asset_pattern = "Windows.flatc.binary.zip"
-matching = "clang"
-
-[tools."github:google/flatbuffers"."platforms.windows-x64"]
-url = "https://github.com/google/flatbuffers/releases/download/v25.2.10/Windows.flatc.binary.zip"
-url_api = "https://api.github.com/repos/google/flatbuffers/releases/assets/228083068"
-
-[[tools."github:google/flatbuffers"]]
-version = "25.2.10"
-backend = "github:google/flatbuffers"
-
-[tools."github:google/flatbuffers".options]
-matching = "clang"
-
-[tools."github:google/flatbuffers"."platforms.linux-arm64"]
-url = "https://github.com/google/flatbuffers/releases/download/v25.2.10/Linux.flatc.binary.clang%2B%2B-18.zip"
-url_api = "https://api.github.com/repos/google/flatbuffers/releases/assets/228082668"
-
-[tools."github:google/flatbuffers"."platforms.linux-x64"]
-url = "https://github.com/google/flatbuffers/releases/download/v25.2.10/Linux.flatc.binary.clang%2B%2B-18.zip"
-url_api = "https://api.github.com/repos/google/flatbuffers/releases/assets/228082668"
-
-[[tools."github:google/flatbuffers"]]
-version = "25.2.10"
-backend = "github:google/flatbuffers"
-
-[tools."github:google/flatbuffers".options]
-asset_pattern = "Mac.flatc.binary.zip"
-matching = "clang"
-
-[tools."github:google/flatbuffers"."platforms.macos-arm64"]
-url = "https://github.com/google/flatbuffers/releases/download/v25.2.10/Mac.flatc.binary.zip"
-url_api = "https://api.github.com/repos/google/flatbuffers/releases/assets/228082524"
-
-[[tools."github:google/flatbuffers"]]
-version = "25.2.10"
-backend = "github:google/flatbuffers"
-
-[tools."github:google/flatbuffers".options]
-asset_pattern = "MacIntel.flatc.binary.zip"
-matching = "clang"
-
-[tools."github:google/flatbuffers"."platforms.macos-x64"]
-url = "https://github.com/google/flatbuffers/releases/download/v25.2.10/MacIntel.flatc.binary.zip"
-url_api = "https://api.github.com/repos/google/flatbuffers/releases/assets/228082633"
-
 [[tools."github:pnpm/pnpm"]]
 version = "12.4.1"
 backend = "github:pnpm/pnpm"

@@ -14,26 +14,27 @@ embedded = ["eu4game-data/embedded"]
 tsify = ["dep:tsify", "dep:wasm-bindgen", "campaign-analysis/tsify"]
 
 [dependencies]
+base64 = { workspace = true }
+bitcode = { workspace = true }
 bytemuck = { workspace = true, features = ["derive"] }
 campaign-analysis = { workspace = true }
-jomini = { workspace = true }
 erased-serde = { workspace = true }
 eu4-achievements = { workspace = true }
 eu4game-data = { workspace = true }
 eu4save = { default-features = false, features = ["zstd_c"], workspace = true }
+highway = { workspace = true }
+jomini = { workspace = true }
 pdx-tokens = { workspace = true, features = ["inline"] }
+pdx-zstd = { workspace = true }
 schemas = { workspace = true }
 serde = { features = ["derive"] , workspace = true }
 serde_path_to_error = { workspace = true }
-highway = { workspace = true }
-base64 = { workspace = true }
 thiserror = { workspace = true }
-pdx-zstd = { workspace = true }
 tsify = { workspace = true, optional = true }
 wasm-bindgen = { workspace = true, optional = true }
 
 [dev-dependencies]
-serde_json = { workspace = true }
 campaign-analysis = { workspace = true }
 pdx-fixtures = { workspace = true }
 rstest = { workspace = true }
+serde_json = { workspace = true }

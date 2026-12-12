@@ -6,30 +6,29 @@ pub mod game_install;
 
 pub use error::GameDataError;
 pub use optimized::{
-    BundleMap, OptimizedGameBundle, OptimizedLocalizationBundle, OptimizedMapBundle, TILES_ENTRY,
-    WorldMetadata,
+    BUNDLE_WINDOW_LOG_MAX, BundleMap, OptimizedGameBundle, OptimizedLocalizationBundle,
+    OptimizedMapBundle, TILES_ENTRY, WorldMetadata,
 };
 
 use eu5save::hash::FxHashMap;
 use pdx_map::{R16, TopologyIndex};
-use serde::{Deserialize, Serialize};
 
 use crate::GameLocation;
 use crate::color::Srgb;
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, bitcode::Encode, bitcode::Decode)]
 pub struct GoodsData {
     pub goods: FxHashMap<String, GoodData>,
 }
 
 /// On-disk bundle format for the flat localization map. Constructs a
 /// runtime [`Localization`] on load.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, bitcode::Encode, bitcode::Decode)]
 pub struct LocalizationsData {
     pub entries: FxHashMap<String, String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, PartialEq, bitcode::Encode, bitcode::Decode)]
 pub struct GoodData {
     pub color_hex: Srgb,
     pub default_market_price: f64,

@@ -34,6 +34,17 @@ fn main() {
         latest_minor
     );
 
+    let minors: Vec<_> = versions
+        .iter()
+        .map(|(_, minor)| minor.to_string())
+        .collect();
+    let _ = writeln!(
+        embedded_file,
+        "/// The minor versions with game data, ascending. Game data of any other\n\
+         /// minor version is that of the latest.\npub const MINORS: &[u16] = &[{}];",
+        minors.join(", ")
+    );
+
     let embed_game = env::var_os("CARGO_FEATURE_EMBEDDED").is_some();
     let embed_screenshot = env::var_os("CARGO_FEATURE_EMBEDDED_SCREENSHOT").is_some();
     if !embed_game && !embed_screenshot {

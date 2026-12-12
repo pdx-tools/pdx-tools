@@ -89,10 +89,10 @@ impl Texts {
 }
 impl Columns for Texts {
     fn encode(&self, out: &mut Encoder) {
-        out.serde(&self.texts.iter().map(|text| &**text).collect::<Vec<_>>());
+        out.value(&self.texts.iter().map(|text| &**text).collect::<Vec<_>>());
     }
     fn decode(input: &mut Decoder<'_>) -> Result<Self, DecodeError> {
-        let texts: Vec<String> = input.serde()?;
+        let texts: Vec<String> = input.value()?;
         Self::new(texts).map_err(|error| DecodeError::Table(TableError::Key(error)))
     }
     /// The text bytes belong to the store dictionary.
@@ -214,7 +214,7 @@ mod tests {
             dictionary
         );
         let mut out = Encoder::new();
-        out.serde(&["b", "a"]);
+        out.value(&vec!["b", "a"]);
         Texts::decode(&mut Decoder::new(&out.finish())).unwrap_err();
     }
 

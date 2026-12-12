@@ -1,8 +1,7 @@
-use crate::{GameProvince, modifiers::ModifierCatalog};
+use crate::{GameDataError, GameProvince, modifiers::ModifierCatalog};
 pub use eu4game_data::LATEST_MINOR;
 use eu4save::{CountryTag, ProvinceId};
-use schemas::flatbuffers::{Follow, Vector};
-use std::{cmp::Ordering, collections::HashMap};
+use std::{collections::HashMap, sync::OnceLock};
 
 #[derive(Debug)]
 pub struct LocalizedCountry {
@@ -56,36 +55,75 @@ pub struct EntryStringList<'a> {
 
 #[derive(Debug, Clone, Copy)]
 pub struct Game<'a> {
-    data: schemas::eu4::Game<'a>,
+    data: &'a schemas::eu4::Game<'a>,
+}
+
+impl Game<'static> {
+    #[cfg(feature = "embedded")]
+    pub fn new(version: &eu4save::models::SavegameVersion) -> Self {
+        Self::embedded(version.second)
+    }
+
+    /// The embedded game data of a minor version, which is that of the
+    /// latest version for a minor version without game data of its own
+    #[cfg(feature = "embedded")]
+    pub fn embedded(minor: u16) -> Self {
+        let minor = if eu4game_data::MINORS.contains(&minor) {
+            minor
+        } else {
+            LATEST_MINOR
+        };
+        Self::cached(minor, || Ok(eu4game_data::game_data(minor)))
+            .expect("a minor version with game data")
+            .expect("embedded game data to be valid")
+    }
+
+    /// The game data of a minor version from its zstd compressed data.bin,
+    /// or None for a minor version without game data. Like the embedded game
+    /// data, it is decoded once and kept, so later calls skip `data`.
+    pub fn from_compressed(minor: u16, data: &[u8]) -> Option<Result<Self, GameDataError>> {
+        Self::cached(minor, || {
+            Ok(Box::leak(pdx_zstd::decode_all(data)?.into_boxed_slice()))
+        })
+    }
+
+    /// The game data of a minor version, decoded on first use and kept for
+    /// the life of the process, or None for a minor version without game
+    /// data. There is one slot for each minor version with game data, so the
+    /// cache stays as small as the versions are few.
+    fn cached(
+        minor: u16,
+        data: impl FnOnce() -> Result<&'static [u8], GameDataError>,
+    ) -> Option<Result<Self, GameDataError>> {
+        static SLOTS: [OnceLock<schemas::eu4::Game<'static>>; eu4game_data::MINORS.len()] =
+            [const { OnceLock::new() }; eu4game_data::MINORS.len()];
+        let index = eu4game_data::MINORS.iter().position(|&x| x == minor)?;
+        let slot = &SLOTS[index];
+        let data = match slot.get() {
+            Some(data) => data,
+            None => match data().and_then(|x| Ok(schemas::eu4::Game::decode(x)?)) {
+                Ok(data) => slot.get_or_init(|| data),
+                Err(e) => return Some(Err(e)),
+            },
+        };
+        Some(Ok(Self { data }))
+    }
 }
 
 impl<'a> Game<'a> {
-    #[cfg(feature = "embedded")]
-    pub fn new(version: &eu4save::models::SavegameVersion) -> Self {
-        Self::from_flatbuffer(eu4game_data::game_data(version.second))
+    pub fn localize(&self, key: &str) -> Option<&'a str> {
+        lookup(&self.data.localization, key).map(|x| x.value)
     }
 
-    pub fn from_flatbuffer(data: &'a [u8]) -> Self {
-        let fb = schemas::eu4::root_as_game(data).unwrap();
-        Self { data: fb }
-    }
-
-    pub fn localize(&self, key: &str) -> Option<&str> {
-        let localization = self.data.localization().unwrap();
-        binary_search_by(&localization, |x| x.key_compare_with_value(key))
-            .ok()
-            .and_then(|x| localization.get(x).value())
-    }
-
-    pub fn localize_building(&self, key: &str) -> Option<&str> {
+    pub fn localize_building(&self, key: &str) -> Option<&'a str> {
         let needle = format!("building_{}", key);
         self.localize(&needle)
     }
 
-    pub fn localize_country_ref(&self, tag: &CountryTag) -> Option<&str> {
-        let countries = self.data.countries().unwrap();
-        let idx = binary_search_by(&countries, |x| x.key_compare_with_value(tag.as_str()));
-        idx.ok().and_then(|x| countries.get(x).name())
+    pub fn localize_country_ref(&self, tag: &CountryTag) -> Option<&'a str> {
+        let countries = &self.data.countries;
+        let idx = countries.binary_search_by_key(&tag.as_str(), |x| x.tag);
+        idx.ok().map(|x| countries[x].name)
     }
 
     pub fn localize_country(&self, tag: &CountryTag) -> Option<String> {
@@ -93,235 +131,181 @@ impl<'a> Game<'a> {
     }
 
     pub fn localize_trade_company(&self, key: &str) -> String {
-        let trade_companies = self.data.trade_companies().unwrap();
-        let idx = binary_search_by(&trade_companies, |x| x.key_compare_with_value(key));
-        let res = idx
-            .ok()
-            .and_then(|x| trade_companies.get(x).value())
-            .unwrap_or(key);
-        String::from(res)
+        let value = lookup(&self.data.trade_companies, key).map(|x| x.value);
+        String::from(value.unwrap_or(key))
     }
 
     pub fn localize_personality(&self, key: &str) -> String {
-        let personalities = self.data.personalities().unwrap();
-        let idx = binary_search_by(&personalities, |x| x.key_compare_with_value(key));
-        let res = idx
-            .ok()
-            .and_then(|x| personalities.get(x).value())
-            .unwrap_or(key);
-        String::from(res)
+        let value = lookup(&self.data.personalities, key).map(|x| x.value);
+        String::from(value.unwrap_or(key))
     }
 
     pub fn advisor_ids(&self) -> impl Iterator<Item = &'a str> + 'a {
-        let advisors = self.data.advisors().unwrap();
-        advisors.iter().map(|x| x.key())
+        self.data.advisors.iter().map(|x| x.key)
     }
 
     pub fn localize_advisor(&self, key: &str) -> String {
-        let advisors = self.data.advisors().unwrap();
-        let idx = binary_search_by(&advisors, |x| x.key_compare_with_value(key));
-        let res = idx
-            .ok()
-            .and_then(|x| advisors.get(x).value())
-            .unwrap_or(key);
-        String::from(res)
+        let value = lookup(&self.data.advisors, key).map(|x| x.value);
+        String::from(value.unwrap_or(key))
+    }
+
+    fn province(&self, x: &schemas::eu4::Province) -> GameProvince<'a> {
+        GameProvince {
+            id: ProvinceId::new(x.id),
+            province_is_on_an_island: x.province_is_on_an_island,
+            kind: x.kind,
+            terrain: x
+                .terrain
+                .and_then(|t| self.data.terrain.get(usize::from(t)).copied()),
+            center_x: x.center_x,
+            center_y: x.center_y,
+            climate: x.climate,
+            has_port: x.has_port,
+        }
     }
 
     pub fn get_province(&self, key: &ProvinceId) -> Option<GameProvince<'a>> {
-        let provs = self.data.provinces().unwrap();
-        let terrains = self.data.terrain().unwrap();
-        let idx = binary_search_by(&provs, |x| x.key_compare_with_value(key.as_u16())).ok()?;
-        let x = provs.get(idx);
-        Some(GameProvince {
-            id: ProvinceId::new(x.id()),
-            province_is_on_an_island: x.province_is_on_an_island(),
-            kind: x.kind(),
-            terrain: x.terrain().map(|x| terrains.get(usize::from(x))),
-            center_x: x.center_x(),
-            center_y: x.center_y(),
-            climate: x.climate(),
-            has_port: x.has_port(),
-        })
+        let provs = &self.data.provinces;
+        let idx = provs.binary_search_by_key(&key.as_u16(), |x| x.id).ok()?;
+        Some(self.province(&provs[idx]))
     }
 
     /// Count of provinces (includes placeholder ones found in save files)
     pub fn total_provinces(&self) -> usize {
-        self.data.total_provinces() as usize
+        self.data.total_provinces as usize
     }
 
     /// Iterator provinces (excludes placholder ones)
     pub fn provinces(&self) -> impl Iterator<Item = GameProvince<'a>> + 'a {
-        let provs = self.data.provinces().unwrap();
-        let terrains = self.data.terrain().unwrap();
-        provs.iter().map(move |x| GameProvince {
-            id: ProvinceId::new(x.id()),
-            province_is_on_an_island: x.province_is_on_an_island(),
-            kind: x.kind(),
-            terrain: x.terrain().map(|x| terrains.get(usize::from(x))),
-            center_x: x.center_x(),
-            center_y: x.center_y(),
-            climate: x.climate(),
-            has_port: x.has_port(),
-        })
+        let game = *self;
+        self.data.provinces.iter().map(move |x| game.province(x))
     }
 
-    /// The modifier catalog, or None for game data compiled without one
-    pub fn modifiers(&self) -> Option<ModifierCatalog<'a>> {
-        self.data.modifiers().map(ModifierCatalog::new)
+    pub fn modifiers(&self) -> ModifierCatalog<'a> {
+        ModifierCatalog::new(&self.data.modifiers)
     }
 
     /// The religion group of a religion, like `christian`
     pub fn religion_group(&self, key: &str) -> Option<&'a str> {
-        let religions = self.data.religions().unwrap();
-        let idx = binary_search_by(&religions, |x| x.key_compare_with_value(key)).ok()?;
-        religions.get(idx).group()
+        lookup(&self.data.religions, key).map(|x| x.group)
     }
 
     pub fn religion(&self, key: &str) -> Option<GameReligion<'a>> {
-        let religions = self.data.religions().unwrap();
-        let idx = binary_search_by(&religions, |x| x.key_compare_with_value(key)).ok()?;
-        let res = religions.get(idx);
+        let religions = &self.data.religions;
+        let idx = religions.binary_search_by_key(&key, |x| x.key).ok()?;
+        let res = &religions[idx];
 
         Some(GameReligion {
             index: idx,
-            id: res.key(),
-            name: res.name(),
-            color: res.color().0,
-            allowed_conversions: res.allowed_conversion().iter().flatten().collect(),
-            force_convert_on_break: res.force_convert_on_break(),
-            negotiate_convert_on_dominant_religion: res.negotiate_convert_on_dominant_religion(),
+            id: res.key,
+            name: res.name,
+            color: res.color,
+            allowed_conversions: res.allowed_conversion.clone(),
+            force_convert_on_break: res.force_convert_on_break,
+            negotiate_convert_on_dominant_religion: res.negotiate_convert_on_dominant_religion,
         })
     }
 
     pub fn continent_provinces(
         &self,
         continent: &str,
-    ) -> Option<impl Iterator<Item = ProvinceId> + 'a> {
-        let continents = self.data.continents().unwrap();
-        let idx = binary_search_by(&continents, |x| x.key_compare_with_value(continent)).ok()?;
-
-        let res = continents
-            .get(idx)
-            .value()
-            .unwrap()
-            .iter()
-            .map(ProvinceId::new);
-        Some(res)
+    ) -> Option<impl Iterator<Item = ProvinceId> + 'a + use<'a>> {
+        lookup(&self.data.continents, continent).map(|x| provinces(&x.value))
     }
 
     pub fn continents(
         &self,
     ) -> impl Iterator<Item = (&'a str, impl Iterator<Item = ProvinceId> + 'a)> + 'a {
         self.data
-            .continents()
-            .unwrap()
+            .continents
             .iter()
-            .map(|x| (x.key(), x.value().unwrap().iter().map(ProvinceId::new)))
+            .map(|x| (x.key, provinces(&x.value)))
     }
 
     pub fn superregions(
         &self,
     ) -> impl Iterator<Item = (&'a str, impl Iterator<Item = &'a str> + 'a)> + 'a {
         self.data
-            .superregions()
-            .unwrap()
+            .superregions
             .iter()
-            .map(|x| (x.key(), x.value().unwrap().iter()))
+            .map(|x| (x.key, x.value.iter().copied()))
     }
 
     pub fn regions(
         &self,
     ) -> impl Iterator<Item = (&'a str, impl Iterator<Item = &'a str> + 'a)> + 'a {
         self.data
-            .regions()
-            .unwrap()
+            .regions
             .iter()
-            .map(|x| (x.key(), x.value().unwrap().iter()))
+            .map(|x| (x.key, x.value.iter().copied()))
     }
 
     pub fn areas(
         &self,
     ) -> impl Iterator<Item = (&'a str, impl Iterator<Item = ProvinceId> + 'a)> + 'a {
-        self.data
-            .areas()
-            .unwrap()
-            .iter()
-            .map(|x| (x.key(), x.value().unwrap().iter().map(ProvinceId::new)))
+        self.data.areas.iter().map(|x| (x.key, provinces(&x.value)))
     }
 
-    pub fn area_provinces(&self, area: &str) -> Option<impl Iterator<Item = ProvinceId> + '_> {
-        let areas = self.data.areas().unwrap();
-        let idx = binary_search_by(&areas, |x| x.key_compare_with_value(area)).ok()?;
-
-        let res = areas.get(idx).value().unwrap().iter().map(ProvinceId::new);
-        Some(res)
+    pub fn area_provinces(
+        &self,
+        area: &str,
+    ) -> Option<impl Iterator<Item = ProvinceId> + 'a + use<'a>> {
+        lookup(&self.data.areas, area).map(|x| provinces(&x.value))
     }
 
-    pub fn region_provinces(&self, region: &str) -> Option<impl Iterator<Item = ProvinceId> + '_> {
-        let regions = self.data.regions().unwrap();
-        let idx = binary_search_by(&regions, |x| x.key_compare_with_value(region)).ok()?;
-
-        let res = regions
-            .get(idx)
-            .value()
-            .unwrap()
-            .iter()
-            .flat_map(|area| self.area_provinces(area))
-            .flatten();
-        Some(res)
+    pub fn region_provinces(
+        &self,
+        region: &str,
+    ) -> Option<impl Iterator<Item = ProvinceId> + 'a + use<'a>> {
+        let game = *self;
+        let areas = self.region_areas(region)?;
+        Some(
+            areas
+                .flat_map(move |area| game.area_provinces(area))
+                .flatten(),
+        )
     }
 
-    pub fn region_areas(&self, region: &str) -> Option<impl Iterator<Item = &'a str> + 'a> {
-        let regions = self.data.regions().unwrap();
-        let idx = binary_search_by(&regions, |x| x.key_compare_with_value(region)).ok()?;
-
-        let res = regions.get(idx).value().unwrap().iter();
-        Some(res)
+    pub fn region_areas(
+        &self,
+        region: &str,
+    ) -> Option<impl Iterator<Item = &'a str> + 'a + use<'a>> {
+        lookup(&self.data.regions, region).map(|x| x.value.iter().copied())
     }
 
     pub fn superregion_regions(
         &self,
         superregion: &str,
-    ) -> Option<impl Iterator<Item = &'a str> + 'a> {
-        let superregions = self.data.superregions().unwrap();
-        let idx =
-            binary_search_by(&superregions, |x| x.key_compare_with_value(superregion)).ok()?;
-
-        let res = superregions.get(idx).value().unwrap().iter();
-        Some(res)
+    ) -> Option<impl Iterator<Item = &'a str> + 'a + use<'a>> {
+        lookup(&self.data.superregions, superregion).map(|x| x.value.iter().copied())
     }
 
     pub fn culture_group_cultures(
         &self,
         group: &str,
-    ) -> Option<impl Iterator<Item = &'a str> + 'a> {
-        let culture_groups = self.data.culture_groups().unwrap();
-        let idx = binary_search_by(&culture_groups, |x| x.key_compare_with_value(group)).ok()?;
-
-        let res = culture_groups.get(idx).value().unwrap().iter();
-        Some(res)
+    ) -> Option<impl Iterator<Item = &'a str> + 'a + use<'a>> {
+        lookup(&self.data.culture_groups, group).map(|x| x.value.iter().copied())
     }
 
     pub fn culture_groups(&self) -> impl Iterator<Item = EntryStringList<'a>> + 'a {
         self.data
-            .culture_groups()
-            .unwrap()
+            .culture_groups
             .iter()
             .map(|group| EntryStringList {
-                key: group.key(),
-                list: group.value().unwrap().iter().collect(),
+                key: group.key,
+                list: group.value.clone(),
             })
     }
 
-    pub fn province_area(&self, id: &ProvinceId) -> Option<&str> {
-        let areas = self.data.areas().unwrap();
-        areas
+    pub fn province_area(&self, id: &ProvinceId) -> Option<&'a str> {
+        self.data
+            .areas
             .iter()
-            .find(|entry| entry.value().unwrap().iter().any(|p| p == id.as_u16()))
-            .map(|entry| entry.key())
+            .find(|entry| entry.value.contains(&id.as_u16()))
+            .map(|entry| entry.key)
     }
 
-    pub fn province_area_lookup(&self) -> HashMap<ProvinceId, &str> {
+    pub fn province_area_lookup(&self) -> HashMap<ProvinceId, &'a str> {
         self.areas()
             .flat_map(|(area, provs)| provs.map(move |p| (p, area)))
             .collect()
@@ -338,57 +322,73 @@ impl<'a> Game<'a> {
             .collect()
     }
 
-    pub fn land_units(&self) -> impl Iterator<Item = LandUnit<'_>> {
-        self.data.land_units().unwrap().iter().map(|x| LandUnit {
-            name: x.name(),
-            kind: match x.kind() {
+    pub fn land_units(&self) -> impl Iterator<Item = LandUnit<'a>> + 'a {
+        self.data.land_units.iter().map(|x| LandUnit {
+            name: x.name,
+            kind: match x.kind {
+                schemas::eu4::LandUnitKind::Infantry => LandUnitKind::Infantry,
                 schemas::eu4::LandUnitKind::Cavalry => LandUnitKind::Cavalry,
                 schemas::eu4::LandUnitKind::Artillery => LandUnitKind::Artillery,
-                _ => LandUnitKind::Infantry,
             },
         })
     }
 
-    pub fn naval_units(&self) -> impl Iterator<Item = NavalUnit<'_>> {
-        self.data.naval_units().unwrap().iter().map(|x| NavalUnit {
-            name: x.name(),
-            kind: match x.kind() {
+    pub fn naval_units(&self) -> impl Iterator<Item = NavalUnit<'a>> + 'a {
+        self.data.naval_units.iter().map(|x| NavalUnit {
+            name: x.name,
+            kind: match x.kind {
                 schemas::eu4::NavalUnitKind::HeavyShip => NavalUnitKind::HeavyShip,
                 schemas::eu4::NavalUnitKind::LightShip => NavalUnitKind::LightShip,
                 schemas::eu4::NavalUnitKind::Galley => NavalUnitKind::Galley,
-                _ => NavalUnitKind::Transport,
+                schemas::eu4::NavalUnitKind::Transport => NavalUnitKind::Transport,
             },
         })
     }
 }
 
-pub fn binary_search_by<'a, 'b: 'a, T, F>(haystack: &'b Vector<T>, mut f: F) -> Result<usize, usize>
-where
-    F: FnMut(T::Inner) -> Ordering,
-    T: Follow<'a> + 'a,
-{
-    let mut size = haystack.len();
-    let mut left = 0;
-    let mut right = size;
-    while left < right {
-        let mid = left + size / 2;
-        let cmp = f(haystack.get(mid));
-        if cmp == Ordering::Less {
-            left = mid + 1;
-        } else if cmp == Ordering::Greater {
-            right = mid;
-        } else {
-            return Ok(mid);
-        }
+/// Entries sorted by their key
+trait Keyed<'a> {
+    fn key(&self) -> &'a str;
+}
 
-        size = right - left;
-    }
-    Err(left)
+macro_rules! keyed {
+    ($($ty:ident),*) => {
+        $(impl<'a> Keyed<'a> for schemas::eu4::$ty<'a> {
+            fn key(&self) -> &'a str {
+                self.key
+            }
+        })*
+    };
+}
+
+keyed!(EntryString, EntryStringList, EntryU16List, Religion);
+
+fn lookup<'a, 'b, T: Keyed<'a>>(entries: &'b [T], key: &str) -> Option<&'b T> {
+    let idx = entries.binary_search_by_key(&key, |x| x.key()).ok()?;
+    Some(&entries[idx])
+}
+
+fn provinces(ids: &[u16]) -> impl Iterator<Item = ProvinceId> + '_ {
+    ids.iter().copied().map(ProvinceId::new)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The game data of a minor version, or None to skip a test without it,
+    /// unless `PDX_REQUIRE_TEST_ASSETS=1`. Not the latest's in its place.
+    fn game(minor: u16) -> Option<Game<'static>> {
+        if eu4game_data::MINORS.contains(&minor) {
+            return Some(Game::embedded(minor));
+        }
+        if std::env::var("PDX_REQUIRE_TEST_ASSETS").as_deref() == Ok("1") {
+            panic!("no EU4 1.{minor} game data");
+        }
+        eprintln!("skipped: no EU4 1.{minor} game data");
+        None
+    }
+
     #[test]
     fn province_counts() {
         for (minor, total, provinces) in [
@@ -397,15 +397,32 @@ mod tests {
             (31, 4941, 3925),
             (32, 4941, 3925),
         ] {
-            let game = Game::from_flatbuffer(eu4game_data::game_data(minor));
+            let Some(game) = game(minor) else { continue };
             let counts = (game.total_provinces(), game.provinces().count());
             assert_eq!(counts, (total, provinces), "1.{minor}");
         }
     }
 
     #[test]
+    fn minor_versions_without_game_data_share_the_latest() {
+        let Some(latest) = game(LATEST_MINOR) else {
+            return;
+        };
+        for minor in [0, LATEST_MINOR + 1, u16::MAX] {
+            assert!(
+                std::ptr::eq(Game::embedded(minor).data, latest.data),
+                "1.{minor}"
+            );
+        }
+        let first = eu4game_data::MINORS[0];
+        if first != LATEST_MINOR {
+            assert!(!std::ptr::eq(Game::embedded(first).data, latest.data));
+        }
+    }
+
+    #[test]
     fn only_land_provinces_have_a_terrain() {
-        let game = Game::from_flatbuffer(eu4game_data::game_data(37));
+        let Some(game) = game(37) else { return };
         let terrain = |id| game.get_province(&ProvinceId::new(id)).unwrap().terrain;
         assert_eq!(terrain(1), Some("grasslands"), "Stockholm");
         assert_eq!(terrain(354), Some("coastal_desert"));

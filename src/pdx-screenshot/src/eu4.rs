@@ -35,13 +35,8 @@ pub async fn render(gpu: &GpuContext, data: &[u8]) -> Result<Vec<u8>, Screenshot
 
     let patch_assets = load_patch_assets(gpu, minor_version)?;
 
-    let image_buffer = renderer::render_screenshot(
-        parsed,
-        gpu,
-        patch_assets,
-        eu4game_data::game_data(minor_version),
-    )
-    .await?;
+    let game = eu4game::game::Game::embedded(minor_version);
+    let image_buffer = renderer::render_screenshot(parsed, gpu, patch_assets, &game).await?;
 
     Ok(crate::encode::encode_webp(
         image_buffer,

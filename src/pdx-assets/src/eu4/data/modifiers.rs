@@ -24,7 +24,6 @@ use schemas::eu4::{
     ConditionScope, ModifierRole as Role, ModifierScale as Scale, ModifierScope as Scope,
     ModifierSourceKind as Kind,
 };
-use schemas::flatbuffers::{FlatBufferBuilder, WIPOffset};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::FileProvider;
@@ -280,7 +279,7 @@ pub struct Collector<'s, 't, 'a> {
     rows: Vec<RawRow>,
     conditions: Conditions,
     scripted: &'s ScriptedTriggers<'t, 'a>,
-    defined: HashSet<(u8, String)>,
+    defined: HashSet<(Kind, String)>,
     /// The estate of each privilege, whose name privilege labels refer to
     pub privilege_estates: HashMap<String, String>,
     /// The sources of the kinds that saves refer to by a number, in order
@@ -302,7 +301,7 @@ impl<'s, 't, 'a> Collector<'s, 't, 'a> {
     /// Whether this is the first definition of a source. The game keeps
     /// the first of duplicate definitions.
     pub fn define(&mut self, kind: Kind, name: &str) -> bool {
-        self.defined.insert((kind.0, name.to_string()))
+        self.defined.insert((kind, name.to_string()))
     }
 
     /// Give a source the next number by which saves refer to its kind.
@@ -401,7 +400,7 @@ impl<'s, 't, 'a> Collector<'s, 't, 'a> {
             let mut entries = Vec::new();
             for entry in &row.entries {
                 if !is_modifier(entry) {
-                    let kind = row.kind.variant_name().unwrap_or("?").to_string();
+                    let kind = row.kind.variant_name().to_string();
                     *dropped.entry((entry.key.as_str(), kind)).or_default() += 1;
                     continue;
                 }
@@ -429,7 +428,7 @@ impl<'s, 't, 'a> Collector<'s, 't, 'a> {
             );
         }
         rows.sort_by(|(a, _), (b, _)| {
-            (a.kind.0, &a.name, a.part, a.role.0).cmp(&(b.kind.0, &b.name, b.part, b.role.0))
+            (a.kind, &a.name, a.part, a.role).cmp(&(b.kind, &b.name, b.part, b.role))
         });
 
         let keys: BTreeMap<&str, u16> = rows
@@ -616,128 +615,62 @@ pub struct ModifierCatalog {
 }
 
 impl ModifierCatalog {
-    pub fn write<'b>(
-        &self,
-        buffer: &mut FlatBufferBuilder<'b>,
-    ) -> WIPOffset<schemas::eu4::ModifierCatalog<'b>> {
-        let keys = self
-            .keys
-            .iter()
-            .map(|x| buffer.create_string(x))
-            .collect::<Vec<_>>();
-        let keys = buffer.create_vector(&keys);
-        let key_labels = self
-            .key_labels
-            .iter()
-            .map(|x| buffer.create_shared_string(x))
-            .collect::<Vec<_>>();
-        let key_labels = buffer.create_vector(&key_labels);
-
-        let subjects = self
-            .subjects
-            .iter()
-            .map(|x| buffer.create_string(x))
-            .collect::<Vec<_>>();
-        let subjects = buffer.create_vector(&subjects);
-        let row_kinds = buffer.create_vector_from_iter(self.rows.iter().map(|x| x.kind));
-        let row_names = self
-            .rows
-            .iter()
-            .map(|x| buffer.create_shared_string(&x.name))
-            .collect::<Vec<_>>();
-        let row_names = buffer.create_vector(&row_names);
-        let row_parts = buffer.create_vector_from_iter(self.rows.iter().map(|x| x.part));
-        let row_roles = buffer.create_vector_from_iter(self.rows.iter().map(|x| x.role));
-        let row_scopes = buffer.create_vector_from_iter(self.rows.iter().map(|x| x.scope));
-        let row_scales = buffer.create_vector_from_iter(self.rows.iter().map(|x| x.scale));
-        let row_conditions = buffer.create_vector_from_iter(self.rows.iter().map(|x| x.condition));
-        let row_entry_starts =
-            buffer.create_vector_from_iter(self.rows.iter().map(|x| x.entry_start));
-        let row_labels = self
-            .rows
-            .iter()
-            .map(|x| buffer.create_shared_string(&x.label))
-            .collect::<Vec<_>>();
-        let row_labels = buffer.create_vector(&row_labels);
-        let row_subjects = buffer.create_vector_from_iter(self.rows.iter().map(|x| x.subject));
-
-        let entry_keys = buffer.create_vector_from_iter(self.entries.iter().map(|x| x.0));
-        let entry_values = buffer.create_vector_from_iter(self.entries.iter().map(|x| x.1));
-        let scale_args = self
-            .scale_args
-            .iter()
-            .map(|arg| {
-                schemas::eu4::ModifierScaleArg::create(
-                    buffer,
-                    &schemas::eu4::ModifierScaleArgArgs {
-                        row: arg.row,
-                        start: arg.start,
-                        end: arg.end,
-                    },
-                )
-            })
-            .collect::<Vec<_>>();
-        let scale_args = buffer.create_vector(&scale_args);
-
-        let mut starts = Vec::with_capacity(self.conditions.programs.len());
-        let mut words = Vec::new();
-        for program in &self.conditions.programs {
-            starts.push(words.len() as u32);
-            words.extend_from_slice(program);
+    /// The catalog as columns of the game data schema
+    pub fn to_schema(&self) -> schemas::eu4::ModifierCatalog<'_> {
+        fn strs(values: &[String]) -> Vec<&str> {
+            values.iter().map(String::as_str).collect()
         }
-        let condition_starts = buffer.create_vector(&starts);
-        let condition_scopes = buffer.create_vector(&self.conditions.scopes);
-        let condition_words = buffer.create_vector(&words);
-        let condition_strings = self
-            .conditions
-            .strings
-            .iter()
-            .map(|x| buffer.create_string(x))
-            .collect::<Vec<_>>();
-        let condition_strings = buffer.create_vector(&condition_strings);
-        let condition_numbers = buffer.create_vector(&self.conditions.numbers);
-        let numberings = self
-            .numbered
-            .iter()
-            .map(|(kind, names)| {
-                let names = names
-                    .iter()
-                    .map(|x| buffer.create_shared_string(x))
-                    .collect::<Vec<_>>();
-                let names = Some(buffer.create_vector(&names));
-                let args = schemas::eu4::ModifierNumberingArgs { kind: *kind, names };
-                schemas::eu4::ModifierNumbering::create(buffer, &args)
-            })
-            .collect::<Vec<_>>();
-        let numberings = buffer.create_vector(&numberings);
-
-        schemas::eu4::ModifierCatalog::create(
-            buffer,
-            &schemas::eu4::ModifierCatalogArgs {
-                keys: Some(keys),
-                key_labels: Some(key_labels),
-                subjects: Some(subjects),
-                row_kinds: Some(row_kinds),
-                row_names: Some(row_names),
-                row_parts: Some(row_parts),
-                row_roles: Some(row_roles),
-                row_scopes: Some(row_scopes),
-                row_scales: Some(row_scales),
-                row_conditions: Some(row_conditions),
-                row_entry_starts: Some(row_entry_starts),
-                row_labels: Some(row_labels),
-                row_subjects: Some(row_subjects),
-                entry_keys: Some(entry_keys),
-                entry_values: Some(entry_values),
-                scale_args: Some(scale_args),
-                condition_starts: Some(condition_starts),
-                condition_scopes: Some(condition_scopes),
-                condition_words: Some(condition_words),
-                condition_strings: Some(condition_strings),
-                condition_numbers: Some(condition_numbers),
-                numberings: Some(numberings),
-            },
-        )
+        let mut condition_starts = Vec::with_capacity(self.conditions.programs.len());
+        let mut condition_ops = Vec::new();
+        let mut condition_operands = Vec::new();
+        for program in &self.conditions.programs {
+            condition_starts.push(condition_ops.len() as u32);
+            for &word in program {
+                let op = schemas::eu4::ConditionOp::from_u8((word >> 24) as u8);
+                condition_ops.push(op.expect("a condition word of a ConditionOp"));
+                condition_operands.push(word & 0x00FF_FFFF);
+            }
+        }
+        schemas::eu4::ModifierCatalog {
+            keys: strs(&self.keys),
+            key_labels: strs(&self.key_labels),
+            subjects: strs(&self.subjects),
+            row_kinds: self.rows.iter().map(|x| x.kind).collect(),
+            row_names: self.rows.iter().map(|x| x.name.as_str()).collect(),
+            row_parts: self.rows.iter().map(|x| x.part).collect(),
+            row_roles: self.rows.iter().map(|x| x.role).collect(),
+            row_scopes: self.rows.iter().map(|x| x.scope).collect(),
+            row_scales: self.rows.iter().map(|x| x.scale).collect(),
+            row_conditions: self.rows.iter().map(|x| x.condition).collect(),
+            row_entry_starts: self.rows.iter().map(|x| x.entry_start).collect(),
+            row_labels: self.rows.iter().map(|x| x.label.as_str()).collect(),
+            row_subjects: self.rows.iter().map(|x| x.subject).collect(),
+            entry_keys: self.entries.iter().map(|x| x.0).collect(),
+            entry_values: self.entries.iter().map(|x| x.1).collect(),
+            scale_args: self
+                .scale_args
+                .iter()
+                .map(|arg| schemas::eu4::ModifierScaleArg {
+                    row: arg.row,
+                    start: arg.start,
+                    end: arg.end,
+                })
+                .collect(),
+            condition_starts,
+            condition_scopes: self.conditions.scopes.clone(),
+            condition_ops,
+            condition_operands,
+            condition_strings: strs(&self.conditions.strings),
+            condition_numbers: self.conditions.numbers.clone(),
+            numberings: self
+                .numbered
+                .iter()
+                .map(|(kind, names)| schemas::eu4::ModifierNumbering {
+                    kind: *kind,
+                    names: strs(names),
+                })
+                .collect(),
+        }
     }
 }
 
