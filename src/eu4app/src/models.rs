@@ -213,6 +213,19 @@ pub struct WarInfo {
     pub defenders: WarInfoSide,
     /// Provinces that changed hands between the sides as members made peace
     pub province_changes: Vec<ProvinceConquer>,
+    pub fort_falls: Vec<FortFall>,
+}
+
+/// A fort or capital that one side took from the other, recaptures included
+#[derive(Serialize, Debug)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub struct FortFall {
+    pub date: Eu4Date,
+    pub province_id: ProvinceId,
+    pub name: String,
+    pub taken_by: LocalizedTag,
+    pub taken_from: LocalizedTag,
 }
 
 #[derive(Debug)]

@@ -6,7 +6,7 @@ import { formatFloat, formatInt } from "@/lib/format";
 import { Flag } from "@/features/eu4/components/avatars";
 import { useEu4Worker } from "@/features/eu4/worker";
 import type { BattleInfo, WarInfo, WarParticipant } from "../../worker/module";
-import type { BattleSide, ProvinceConquer } from "@/wasm/wasm_eu4";
+import type { BattleSide, FortFall, ProvinceConquer } from "@/wasm/wasm_eu4";
 import { Tooltip } from "@/components/Tooltip";
 import { createColumnHelper } from "@/lib/tanstack-table";
 import { Table } from "@/components/Table";
@@ -22,6 +22,8 @@ import { divergingPoles } from "@/components/viz/echartsTheme";
 import { addDays, formatIsoDate, parseDate } from "@/features/timeline/date";
 import { check } from "@/lib/isPresent";
 
+const noFortFalls: FortFall[] = [];
+const noBattles: BattleInfo[] = [];
 const month = (date: string) => date.slice(0, date.lastIndexOf("-"));
 
 function ProvinceCount({ provinces }: { provinces: ProvinceConquer[] }) {
@@ -301,8 +303,12 @@ function WarReport({ war }: { war: WarInfo }) {
   const end = war.endDate ?? formatIsoDate(addDays(check(parseDate(war.startDate)), war.days));
   const landBattles = war.battles.filter((x) => !isNaval(x));
   const navalBattles = war.battles.filter(isNaval);
-  const [domain, setDomain] = useState(landBattles.length > 0 ? "land" : "naval");
+  const hasLand = landBattles.length > 0 || war.fortFalls.length > 0;
+  const [domain, setDomain] = useState(hasLand ? "land" : "naval");
   const battles = domain === "land" ? landBattles : navalBattles;
+  const fortFalls = domain === "land" ? war.fortFalls : noFortFalls;
+  // Too few battles to chart leaves the timeline its fort lane
+  const charted = battles.length >= 3 ? battles : noBattles;
 
   const sides = [war.attackers, war.defenders].map((side, i) => {
     const tags = new Set(side.members.map((x) => x.country.tag));
@@ -311,6 +317,7 @@ function WarReport({ war }: { war: WarInfo }) {
     return {
       side,
       battlesWon: war.battles.filter((x) => x.attackerWon === (i === 0)).length,
+      forts: war.fortFalls.filter((x) => tags.has(x.takenBy.tag)).length,
       battleLosses: sum((x) => x.losses.landTotalBattle),
       attritionLosses: sum((x) => x.losses.landTotalAttrition),
       shipsLost: sum((x) => x.losses.navyTotal),
@@ -320,12 +327,13 @@ function WarReport({ war }: { war: WarInfo }) {
 
   const measures: [string, (x: (typeof sides)[number]) => ReactNode][] = [
     ["Battles won", (x) => formatInt(x.battlesWon)],
+    ["Forts captured", (x) => formatInt(x.forts)],
+    ["Provinces taken", (x) => <ProvinceCount provinces={x.provinces} />],
     ["Men lost in battle", (x) => formatInt(x.battleLosses)],
     ["Men lost to attrition", (x) => formatInt(x.attritionLosses)],
     ...(sides.some((x) => x.shipsLost > 0)
       ? [["Ships lost", (x) => formatInt(x.shipsLost)] satisfies (typeof measures)[number]]
       : []),
-    ["Provinces taken", (x) => <ProvinceCount provinces={x.provinces} />],
   ];
 
   const participants = [
@@ -371,11 +379,11 @@ function WarReport({ war }: { war: WarInfo }) {
         <DataTable columns={participantColumns} data={participants} enableSorting={false} />
       </section>
 
-      {war.battles.length > 0 && (
+      {(war.battles.length > 0 || war.fortFalls.length > 0) && (
         <section className="flex flex-col gap-2">
           <div className="flex items-center gap-4">
             <h3 className="text-lg">Battles</h3>
-            {landBattles.length > 0 && navalBattles.length > 0 && (
+            {hasLand && navalBattles.length > 0 && (
               <ToggleGroup
                 type="single"
                 className="inline-flex rounded-md bg-gray-100 p-1 dark:bg-slate-800"
@@ -392,34 +400,44 @@ function WarReport({ war }: { war: WarInfo }) {
               </ToggleGroup>
             )}
           </div>
-          {battles.length >= 3 && (
+          {(charted.length > 0 || fortFalls.length > 0) && (
             <BattleTimeline
               key={`timeline-${domain}`}
               war={war}
               end={end}
-              battles={battles}
+              battles={charted}
+              fortFalls={fortFalls}
               onMap={onMap}
               chartRef={timeline}
             />
           )}
-          <DataTable
-            key={domain}
-            columns={battleColumns}
-            data={battles}
-            initialSorting={[{ id: "date", desc: false }]}
-            onRow={{
-              hover: (row) => {
-                onMap.hover(row?.location ?? null);
-                timeline.current?.dispatchAction(
-                  row
-                    ? { type: "showTip", seriesIndex: 0, dataIndex: battles.indexOf(row) }
-                    : { type: "hideTip" },
-                );
-              },
-              focus: (row) => onMap.focus(row?.location ?? null),
-              press: (row) => onMap.go(row.location),
-            }}
-          />
+          {battles.length > 0 && (
+            <DataTable
+              key={domain}
+              columns={battleColumns}
+              data={battles}
+              initialSorting={[{ id: "date", desc: false }]}
+              onRow={{
+                hover: (row) => {
+                  onMap.hover(row?.location ?? null);
+                  // Only charted battles have a tip, and hiding one lets go
+                  // of the map, so an uncharted row leaves the chart be
+                  const dataIndex = row ? charted.indexOf(row) : -1;
+                  if (!row) {
+                    timeline.current?.dispatchAction({ type: "hideTip" });
+                  } else if (dataIndex >= 0) {
+                    timeline.current?.dispatchAction({
+                      type: "showTip",
+                      seriesIndex: 0,
+                      dataIndex,
+                    });
+                  }
+                },
+                focus: (row) => onMap.focus(row?.location ?? null),
+                press: (row) => onMap.go(row.location),
+              }}
+            />
+          )}
         </section>
       )}
     </div>

@@ -1,7 +1,8 @@
 use crate::{
     models::{
-        BattleInfo, BattleSide, CountryCasualties, LeaderStats, ProvinceConquer, RawWarInfo,
-        SingleCountryWarCasualties, War, WarInfo, WarInfoSide, WarOverview, WarParticipant,
+        BattleInfo, BattleSide, CountryCasualties, FortFall, LeaderStats, ProvinceConquer,
+        RawWarInfo, SingleCountryWarCasualties, War, WarInfo, WarInfoSide, WarOverview,
+        WarParticipant,
     },
     tag_filter::TagFilter,
     workspace::Eu4Workspace,
@@ -9,7 +10,7 @@ use crate::{
 use eu4game::SaveGameQuery;
 use eu4save::{
     CountryTag, Eu4Date,
-    models::{WarEvent, WarHistory},
+    models::{CountryEvent, ProvinceEvent, ProvinceEventValue, WarEvent, WarHistory},
 };
 use std::collections::{HashMap, HashSet};
 
@@ -343,6 +344,7 @@ impl Eu4Workspace<'_> {
         let battles = self.battle_info(war.history);
         let result = self.war_info(&war);
         let province_changes = self.war_province_changes(&result);
+        let fort_falls = self.war_fort_falls(&result);
         Some(WarInfo {
             name: result.name,
             start_date: result.start_date,
@@ -352,6 +354,7 @@ impl Eu4Workspace<'_> {
             defenders: result.defenders,
             battles,
             province_changes,
+            fort_falls,
         })
     }
 
@@ -378,5 +381,120 @@ impl Eu4Workspace<'_> {
                 (attacking(x.from) && defending(x.to)) || (defending(x.from) && attacking(x.to))
             });
         self.province_conquered(changes)
+    }
+
+    /// Forts and capitals whose control passed from a member of one side to a
+    /// member of the other while both fought. Changes on the day a member made
+    /// peace are that peace's returns and transfers.
+    pub(crate) fn war_fort_falls(&self, info: &RawWarInfo) -> Vec<FortFall> {
+        let save = self.query.save();
+        let end = info.end_date.unwrap_or(save.meta.date);
+
+        // Province history names a country by its tag at the time, so a member
+        // that later switched tags is matched as the same country
+        let country = |tag, date| {
+            self.tag_resolver
+                .resolve(tag, date)
+                .map_or(tag, |x| x.current)
+        };
+        let attackers = info.attackers.members.iter().map(|x| (true, x));
+        let members = (attackers.chain(info.defenders.members.iter().map(|x| (false, x))))
+            .map(|(attacking, x)| (country(x.country.tag, x.joined), attacking, x))
+            .collect::<Vec<_>>();
+        let fighting = |tag, date| {
+            let country = country(tag, date);
+            let mut fighting = members.iter().filter(|(c, _, x)| {
+                *c == country && x.joined <= date && x.exited.is_none_or(|e| date < e)
+            });
+            fighting
+                .next()
+                .map(|(_, attacking, x)| (*attacking, &x.country))
+        };
+        let capital = |tag, date| {
+            let history = &self.query.country(&tag)?.history;
+            let moves = history.events.iter().take_while(|(d, _)| *d <= date);
+            let moves = moves.filter_map(|(_, event)| match event {
+                CountryEvent::Capital(id) => Some(*id),
+                _ => None,
+            });
+            moves.last().or(history.capital)
+        };
+        let is_fort = |key: &str, value| {
+            key.starts_with("fort_") && !matches!(value, &ProvinceEventValue::Bool(false))
+        };
+
+        let mut result = Vec::new();
+        for (&id, province) in &save.game.provinces {
+            let history = &province.history;
+            let mut forts = (history.other.iter())
+                .filter(|(key, value)| is_fort(key, value))
+                .map(|(key, _)| key.as_str())
+                .collect::<Vec<_>>();
+            let mut owner = history.owner;
+            let mut controller = None;
+
+            // A day can list several controllers, as when an ally hands over
+            // a siege it won. The day's last one holds the province.
+            let days = history.events.chunk_by(|(a, _), (b, _)| a == b);
+            for day in days.take_while(|x| x[0].0 <= end) {
+                let date = day[0].0;
+                let from = controller.or(owner);
+                let (mut transferred, mut seized) = (false, false);
+                for (_, event) in day {
+                    match event {
+                        ProvinceEvent::Owner(tag) => {
+                            owner = Some(*tag);
+                            transferred = true;
+                        }
+                        ProvinceEvent::Controller(x) => {
+                            controller = Some(x.tag);
+                            seized = true;
+                        }
+                        ProvinceEvent::KV((key, value)) if key.starts_with("fort_") => {
+                            forts.retain(|x| x != key);
+                            if is_fort(key, value) {
+                                forts.push(key);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+
+                // A new owner, as at a peace, takes control unless the day says
+                // otherwise, and the handover is no siege
+                if transferred {
+                    if !seized {
+                        controller = owner;
+                    }
+                    continue;
+                }
+
+                let (Some(from), Some(to)) = (from, controller) else {
+                    continue;
+                };
+                if from == to {
+                    continue;
+                }
+                let (Some((by_attackers, by)), Some((from_attackers, lost))) =
+                    (fighting(to, date), fighting(from, date))
+                else {
+                    continue;
+                };
+                if by_attackers != from_attackers
+                    && (!forts.is_empty() || owner.is_some_and(|x| capital(x, date) == Some(id)))
+                {
+                    result.push(FortFall {
+                        date,
+                        province_id: id,
+                        name: province.name.clone(),
+                        taken_by: by.clone(),
+                        taken_from: lost.clone(),
+                    });
+                }
+            }
+        }
+
+        result.sort_by_key(|x| (x.date, x.province_id));
+        result
     }
 }

@@ -1,9 +1,10 @@
 use crate::{parse, workspace};
 use eu4app::{
     AiTagsState, CountryHistoryEventKind, Eu4Workspace, ProvinceConquer, TagFilter, TagsState,
-    WarInfo,
+    WarInfo, WarParticipant,
 };
-use eu4save::CountryTag;
+use eu4save::{CountryTag, models::WarEvent};
+use std::collections::HashSet;
 
 #[test]
 fn participation_shares_per_side() {
@@ -130,4 +131,121 @@ fn province_changes_at_each_peace() {
     };
     assert_eq!(gains(b"BOH"), hun_to_boh);
     assert_eq!(gains(b"ROM"), [change(1826, "HUN", "BYZ")]);
+}
+
+#[test]
+fn fort_falls_explain_occupied_forts() {
+    for name in ["ita1.eu4", "tartartar.eu4"] {
+        let ws = workspace(name);
+        let game = &ws.query().save().game;
+
+        let (mut occupied, mut held) = (0, 0);
+        for war in &game.active_wars {
+            let war = ws.war(&war.name).unwrap();
+            let side = |tag| {
+                let fighting = |x: &WarParticipant| x.country.tag == tag && x.exited.is_none();
+                let attacking = war.attackers.members.iter().any(fighting);
+                let defending = war.defenders.members.iter().any(fighting);
+                (attacking || defending).then_some(attacking)
+            };
+
+            // Forts and capitals occupied across the front today, read from
+            // the live map rather than history, are exactly the occupations
+            // that the latest fall of their province explains
+            for (id, province) in &game.provinces {
+                let (Some(owner), Some(controller)) = (province.owner, province.controller) else {
+                    continue;
+                };
+                let buildings = &province.buildings;
+                let fort = buildings.iter().any(|(k, &v)| v && k.starts_with("fort_"));
+                let capital = ws.query().country(&owner).is_some_and(|x| x.capital == *id);
+                let crossed = side(owner).is_some_and(|x| side(controller) == Some(!x));
+                let latest = war.fort_falls.iter().rfind(|x| x.province_id == *id);
+                let holds =
+                    controller != owner && latest.is_some_and(|x| x.taken_by.tag == controller);
+                if crossed && (fort || capital) {
+                    occupied += 1;
+                    assert!(holds, "{} in {}", province.name, war.name);
+                }
+                if holds {
+                    held += 1;
+                    assert!(fort || capital, "{} in {}", province.name, war.name);
+                }
+            }
+        }
+        assert!(occupied > 0 && held > 0, "{name}");
+    }
+}
+
+#[test]
+fn fort_falls_cross_sides_while_both_fight() {
+    for name in ["ita1.eu4", "tartartar.eu4"] {
+        let ws = workspace(name);
+        let game = &ws.query().save().game;
+        let active = game.active_wars.iter().map(|x| (&x.name, &x.history));
+        let previous = game.previous_wars.iter().map(|x| (&x.name, &x.history));
+        let mut seen = HashSet::new();
+        let mut falls = 0;
+        for (war, history) in active.chain(previous).filter(|(x, _)| seen.insert(*x)) {
+            // A country fights on a side from the day it's added until the
+            // day it's removed, which is its peace
+            let side = |tag, date| {
+                let events = history.events.iter().take_while(|(d, _)| *d <= date);
+                let membership = events.filter_map(|(_, x)| match x {
+                    WarEvent::AddAttacker(x) if *x == tag => Some(Some(true)),
+                    WarEvent::AddDefender(x) if *x == tag => Some(Some(false)),
+                    WarEvent::RemoveAttacker(x) | WarEvent::RemoveDefender(x) if *x == tag => {
+                        Some(None)
+                    }
+                    _ => None,
+                });
+                membership.last().flatten()
+            };
+
+            for fall in ws.war(war).unwrap().fort_falls {
+                falls += 1;
+                let by = side(fall.taken_by.tag, fall.date);
+                let from = side(fall.taken_from.tag, fall.date);
+                assert!(by.is_some() && from == by.map(|x| !x), "{fall:?} in {war}");
+            }
+        }
+        assert!(falls > 0, "{name}");
+    }
+}
+
+#[test]
+fn fort_fall_goes_to_the_days_last_controller() {
+    // Mahikantha's history lists Delhi, then its ally Gujarat, as controller
+    // on the day Idar lost it
+    let ws = workspace("ita1.eu4");
+    let war = ws.war("Gujarati Jihad against Marwar").unwrap();
+    let falls = war
+        .fort_falls
+        .iter()
+        .filter(|x| x.province_id.as_u16() == 4480);
+    let falls = falls
+        .map(|x| (x.date, x.taken_from.tag, x.taken_by.tag))
+        .collect::<Vec<_>>();
+    let expected = (
+        eu4save::Eu4Date::from_ymd(1583, 11, 16),
+        CountryTag::new(*b"IDR"),
+        CountryTag::new(*b"GUJ"),
+    );
+    assert_eq!(falls, [expected]);
+}
+
+#[test]
+fn fort_fall_matches_a_member_by_a_later_tag() {
+    // Roma's history names Byzantium's recapture by ROM, the tag it took in
+    // 1782, while the war lists it as BYZ
+    let ws = workspace("Basileus.eu4");
+    let war = ws.war("War of the Protestant League").unwrap();
+    let date = eu4save::Eu4Date::from_ymd(1557, 6, 14);
+    let fall = war
+        .fort_falls
+        .iter()
+        .find(|x| x.province_id.as_u16() == 118 && x.date == date);
+    let fall = fall.unwrap();
+    let tags = (fall.taken_from.tag, fall.taken_by.tag);
+    assert_eq!(tags, (CountryTag::new(*b"PAL"), CountryTag::new(*b"BYZ")));
 }
