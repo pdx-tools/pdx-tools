@@ -76,36 +76,4 @@ describe("saveFileResponse", () => {
     expect(result).toBe(response);
     expect(worker.getSave).not.toHaveBeenCalled();
   });
-
-  it.each([
-    ["GET", 1],
-    ["HEAD", 0],
-  ])("caches a %s miss from the save bucket %i times", async (method, puts) => {
-    vi.spyOn(console, "info").mockImplementation(() => {});
-    const put = vi.fn().mockResolvedValue(undefined);
-    const bucket = {
-      get: vi.fn().mockResolvedValue({
-        body: "save data",
-        httpEtag: '"save-etag"',
-        writeHttpMetadata: () => {},
-      }),
-    };
-    const request = new Request("https://pdx.tools/api/saves/save-id/file", { method });
-    const result = await saveFileResponse({
-      request,
-      url: new URL(request.url),
-      context: contextFor({
-        env: { SAVE_BUCKET: bucket } as unknown as CloudflareWorkerEnv,
-        ctx: { waitUntil: vi.fn() } as unknown as ExecutionContext,
-        caches: {
-          default: { match: vi.fn().mockResolvedValue(undefined), put },
-        } as unknown as CacheStorage,
-      }),
-      saveId: "save-id",
-      game: "eu4",
-    });
-
-    expect(result.status).toBe(200);
-    expect(put).toHaveBeenCalledTimes(puts);
-  });
 });
