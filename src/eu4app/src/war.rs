@@ -8,7 +8,7 @@ use crate::{
 };
 use eu4game::SaveGameQuery;
 use eu4save::{
-    CountryTag, Eu4Date, PdsDate,
+    CountryTag, Eu4Date,
     models::{WarEvent, WarHistory},
 };
 use std::collections::{HashMap, HashSet};
@@ -46,15 +46,18 @@ impl Eu4Workspace<'_> {
         values
     }
 
-    pub fn wars(&self, filter: &TagFilter) -> Vec<War> {
-        let tags = self.matching_tags(filter);
-        let previous_wars = &self.query.save().game.previous_wars;
-        let active_wars = &self.query.save().game.active_wars;
-        let prev = previous_wars.iter().map(WarOverview::from);
-        let act = active_wars.iter().map(WarOverview::from);
-
+    /// Previous and active wars that can open a war report
+    fn listed_wars(&self) -> impl Iterator<Item = WarOverview<'_>> {
+        let game = &self.query.save().game;
+        let prev = game.previous_wars.iter().map(WarOverview::from);
+        let act = game.active_wars.iter().map(WarOverview::from);
         prev.chain(act)
             .filter(|x| !x.name.is_empty() && x.original_attacker.is_some())
+    }
+
+    pub fn wars(&self, filter: &TagFilter) -> Vec<War> {
+        let tags = self.matching_tags(filter);
+        self.listed_wars()
             .map(|x| {
                 let battles = x
                     .history
@@ -125,34 +128,22 @@ impl Eu4Workspace<'_> {
     }
 
     pub fn country_casualties(&self, tag: CountryTag) -> Vec<SingleCountryWarCasualties> {
-        let previous_wars = self.query.save().game.previous_wars.iter().filter_map(|x| {
-            x.participants.iter().find(|p| p.tag == tag).map(|p| {
-                let start = x.history.events.first().map(|(date, _)| *date);
-                let end = x.history.events.last().map(|(date, _)| *date);
-                let total_participation: f64 =
-                    x.participants.iter().map(|o| f64::from(o.value)).sum();
-                let share = if total_participation > 0.0 {
-                    f64::from(p.value) / total_participation
-                } else {
-                    0.0
-                };
-                (x, p, share, start, end)
+        self.listed_wars()
+            .filter_map(|x| {
+                let war = self.war_info(&x);
+                let members = war.attackers.members.iter();
+                let member = members.chain(&war.defenders.members).find(|m| {
+                    let resolved = self.tag_resolver.resolve(m.country.tag, m.joined);
+                    resolved.map_or(m.country.tag, |r| r.current) == tag
+                })?;
+                Some(SingleCountryWarCasualties {
+                    losses: member.losses,
+                    start: war.start_date,
+                    end: war.end_date,
+                    war: war.name,
+                })
             })
-        });
-
-        let mut result = Vec::new();
-        for (war, participant, participation_percent, start, end) in previous_wars {
-            result.push(SingleCountryWarCasualties {
-                war: war.name.clone(),
-                losses: Eu4Workspace::create_losses(&participant.losses.members),
-                participation: participant.value,
-                participation_percent,
-                start: start.map(|x| x.iso_8601().to_string()),
-                end: end.map(|x| x.iso_8601().to_string()),
-            });
-        }
-
-        result
+            .collect()
     }
 
     pub(crate) fn war_info(&self, war: &WarOverview) -> RawWarInfo {
