@@ -230,17 +230,7 @@ export class CanvasCourierTransport {
   }
 
   private syncSurfaceSize(surface: CanvasCourierDomSurface): void {
-    let nextSize = this.measureSurface(surface);
-    // A zoom can keep the size in device pixels. The observer's last size is
-    // exact, where the product of the CSS size and the ratio can be a pixel short.
-    const last = this.canvasSize;
-    if (SUPPORTS_DEVICE_PIXEL_CONTENT_BOX && last !== undefined) {
-      const bounds = surface.canvas.getBoundingClientRect();
-      nextSize = canvasPhysicalSize(bounds.width, bounds.height, nextSize.scaleFactor, {
-        inlineSize: last.width,
-        blockSize: last.height,
-      });
-    }
+    const nextSize = this.measureSurface(surface);
     this.canvasSize = nextSize;
     this.inputQueue.writer.enqueueResize(nextSize);
   }
@@ -252,9 +242,10 @@ export class CanvasCourierTransport {
     this.resizeObserver = undefined;
   }
 
-  // A DPR change can keep the size in device pixels, as a browser zoom can,
-  // and Safari has no devicePixelContentBoxSize. Then the ResizeObserver
-  // does not fire, so a matchMedia query reports the change.
+  // Safari has no devicePixelContentBoxSize, so a DPR change does not fire the
+  // ResizeObserver, and a matchMedia query reports it. Elsewhere the observer
+  // fires in the frame of a change to the size in device pixels, but not for a
+  // change that keeps that size, as a browser zoom can.
   private observeDevicePixelRatio(surface: CanvasCourierDomSurface): void {
     const mediaQuery = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
     mediaQuery.addEventListener(
@@ -264,8 +255,24 @@ export class CanvasCourierTransport {
           return;
         }
 
-        this.syncSurfaceSize(surface);
         this.observeDevicePixelRatio(surface);
+        if (!SUPPORTS_DEVICE_PIXEL_CONTENT_BOX) {
+          this.syncSurfaceSize(surface);
+          return;
+        }
+
+        // A size the observer has not reported by the next frame is the same.
+        // A later zoom leaves the size at its ratio to its own frames.
+        const scaleFactor = window.devicePixelRatio;
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            const last = this.canvasSize;
+            if (this.activeSurface?.canvas !== surface.canvas || last === undefined) return;
+            if (window.devicePixelRatio !== scaleFactor || last.scaleFactor === scaleFactor) return;
+            this.canvasSize = { ...last, scaleFactor };
+            this.inputQueue.writer.enqueueResize(this.canvasSize);
+          }),
+        );
       },
       { once: true, signal: this.attachmentAbortController?.signal },
     );
