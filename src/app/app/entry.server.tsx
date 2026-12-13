@@ -1,11 +1,10 @@
-import type { ActionFunctionArgs, EntryContext, LoaderFunctionArgs } from "react-router";
-import { isRouteErrorResponse, ServerRouter } from "react-router";
+import type { EntryContext } from "react-router";
+import { ServerRouter } from "react-router";
 import { renderToReadableStream } from "react-dom/server";
-import { log, requestLogFields } from "./server-lib/logging";
+import { log } from "./server-lib/logging";
 import { mediaOrigin } from "./lib/media";
-import { STREAM_TIMEOUT_MS } from "./server-lib/middleware";
 
-export const streamTimeout = STREAM_TIMEOUT_MS;
+export { handleError } from "./server-lib/middleware";
 
 export default async function handleRequest(
   request: Request,
@@ -47,30 +46,4 @@ export default async function handleRequest(
     headers: responseHeaders,
     status: responseStatusCode,
   });
-}
-
-export function handleError(error: unknown, { request }: LoaderFunctionArgs | ActionFunctionArgs) {
-  if (request.signal.aborted) return;
-
-  if (isRouteErrorResponse(error)) {
-    // Don't log 404 errors
-    if (error.status === 404) return;
-
-    // Clients cause 4xx responses, like a GET on a route without a loader
-    if (error.status < 500) {
-      const reason =
-        "error" in error && error.error instanceof Error ? error.error.message : undefined;
-      log.warn({
-        ...requestLogFields(request),
-        msg: "request rejected",
-        status: error.status,
-        error: reason,
-      });
-      return;
-    }
-
-    if ("error" in error && error.error) error = error.error;
-  }
-
-  log.exception(error, { ...requestLogFields(request), msg: "server error" });
 }

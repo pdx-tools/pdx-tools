@@ -4,7 +4,7 @@ import { seo } from "@/lib/seo";
 import { mediaPreconnectLinks } from "@/lib/media";
 import { usingDb } from "@/server-lib/db/connection";
 import { FeedGame, getFeed } from "@/server-lib/fn/feed";
-import { logStreamed, withCore } from "@/server-lib/middleware";
+import { withCore } from "@/server-lib/middleware";
 import { pdxKeys } from "@/services/appApi";
 import { useLoaderData } from "react-router";
 import { dehydrate, QueryClient } from "@tanstack/react-query";
@@ -26,18 +26,15 @@ export const loader = withCore(async ({ request, context }: Route.LoaderArgs) =>
 
   const { db, close } = usingDb(context);
   const queryClient = new QueryClient();
-  const prefetch = logStreamed(
-    request,
-    queryClient
-      .fetchInfiniteQuery({
-        queryKey: pdxKeys.feed({ game }),
-        queryFn: () => getFeed(db, { game, pageSize: PAGE_SIZE, cursor: undefined }),
-        retry: false,
-        initialPageParam: undefined,
-      })
-      .then(() => dehydrate(queryClient))
-      .finally(() => close()),
-  );
+  const prefetch = queryClient
+    .fetchInfiniteQuery({
+      queryKey: pdxKeys.feed({ game }),
+      queryFn: () => getFeed(db, { game, pageSize: PAGE_SIZE, cursor: undefined }),
+      retry: false,
+      initialPageParam: undefined,
+    })
+    .then(() => dehydrate(queryClient))
+    .finally(() => close());
 
   return { game, prefetch };
 });

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { redirect, RouterContextProvider } from "react-router";
 import type { LoaderFunctionArgs } from "react-router";
-import { logStreamed, STREAM_TIMEOUT_MS, withCore } from "./middleware";
+import { withCore } from "./middleware";
 import { NotFoundError, ValidationError } from "./errors";
 import { cloudflareContext } from "./cloudflare-context";
 import type { CloudflareContext } from "./cloudflare-context";
@@ -9,13 +9,13 @@ import { log } from "./logging";
 
 vi.mock("./posthog", () => ({ flushEvents: async () => {} }));
 
-function args(): LoaderFunctionArgs {
+function args(signal?: AbortSignal): LoaderFunctionArgs {
   const context = new RouterContextProvider();
   context.set(cloudflareContext, {
     ctx: { waitUntil: () => {} },
   } as unknown as CloudflareContext);
   return {
-    request: new Request("https://pdx.tools/api/saves?x=1", { method: "POST" }),
+    request: new Request("https://pdx.tools/api/saves?x=1", { method: "POST", signal }),
     params: {},
     context,
     unstable_pattern: "",
@@ -96,35 +96,32 @@ describe("withCore", () => {
   });
 });
 
-describe("logStreamed", () => {
-  const request = new Request("https://pdx.tools/saves?game=eu4");
-
+describe("withCore streamed data", () => {
   afterEach(() => {
-    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
-  it("logs a rejection with the request and rethrows it", async () => {
+  const streaming = (prefetch: Promise<string>, signal?: AbortSignal) =>
+    withCore(async () => ({ game: "eu4", prefetch }))(args(signal));
+
+  it("reports a rejected promise once, and the page still gets the rejection", async () => {
     const error = vi.spyOn(log, "error").mockImplementation(() => {});
     const err = new Error("connection terminated");
 
-    await expect(logStreamed(request, Promise.reject(err))).rejects.toBe(err);
+    const data = await streaming(Promise.reject(err));
+    await expect(data.prefetch).rejects.toBe(err);
+    expect(error).toHaveBeenCalledOnce();
     expect(error).toHaveBeenCalledWith(
-      expect.objectContaining({ path: "/saves", error: "connection terminated" }),
+      expect.objectContaining({ path: "/api/saves", msg: "server error", error: err.message }),
     );
   });
 
-  it("warns at the timeout, even if the data never arrives", async () => {
-    vi.useFakeTimers();
-    const warn = vi.spyOn(log, "warn").mockImplementation(() => {});
+  it("does not report a resolved promise or an aborted request", async () => {
+    const error = vi.spyOn(log, "error").mockImplementation(() => {});
 
-    expect(await logStreamed(request, Promise.resolve("feed"))).toBe("feed");
-    void logStreamed(request, new Promise(() => {}));
-
-    vi.advanceTimersByTime(STREAM_TIMEOUT_MS - 1);
-    expect(warn).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(1);
-    expect(warn).toHaveBeenCalledOnce();
-    expect(warn).toHaveBeenCalledWith(expect.objectContaining({ path: "/saves" }));
+    expect(await (await streaming(Promise.resolve("feed"))).prefetch).toBe("feed");
+    const aborted = await streaming(Promise.reject(new Error("aborted")), AbortSignal.abort());
+    await expect(aborted.prefetch).rejects.toThrow("aborted");
+    expect(error).not.toHaveBeenCalled();
   });
 });

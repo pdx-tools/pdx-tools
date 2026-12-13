@@ -2,7 +2,8 @@ import { NotFoundError, ValidationError } from "./errors";
 import { log, requestLogFields } from "./logging";
 import { ZodError } from "zod";
 import { flushEvents } from "./posthog";
-import type { LoaderFunctionArgs } from "react-router";
+import { isRouteErrorResponse } from "react-router";
+import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import { AuthorizationError } from "@/lib/auth";
 import { getCloudflare } from "./cloudflare-context";
 
@@ -55,34 +56,33 @@ function logFailure(request: Request, err: unknown, status: number) {
 }
 
 /**
- * How long React Router streams a loader's promise before it gives up on it.
- * The client then sees only "Unexpected Server Error".
+ * Report a server error. React Router calls this as `handleError` from
+ * entry.server, and `withCore` calls it for the promises a loader streams.
  */
-export const STREAM_TIMEOUT_MS = 4950;
+export function handleError(error: unknown, { request }: LoaderFunctionArgs | ActionFunctionArgs) {
+  if (request.signal.aborted) return;
 
-/**
- * Log the failure of a promise that a loader streams to the page. React
- * Router calls `handleError` for neither its rejection nor its timeout, and
- * the client sees both as "Unexpected Server Error".
- *
- * The timeout is logged by a timer, not when the promise settles: after the
- * stream times out the response can end, and Workers may then cancel the
- * promise before it settles.
- */
-export function logStreamed<T>(request: Request, promise: Promise<T>): Promise<T> {
-  const timer = setTimeout(() => {
-    log.warn({ ...requestLogFields(request), msg: "streamed data outlasted the stream timeout" });
-  }, STREAM_TIMEOUT_MS);
-  return promise
-    .catch((err: unknown) => {
-      log.exception(err, {
+  if (isRouteErrorResponse(error)) {
+    // Don't log 404 errors
+    if (error.status === 404) return;
+
+    // Clients cause 4xx responses, like a GET on a route without a loader
+    if (error.status < 500) {
+      const reason =
+        "error" in error && error.error instanceof Error ? error.error.message : undefined;
+      log.warn({
         ...requestLogFields(request),
-        msg: "streamed data failed",
-        thrownType: thrownType(err),
+        msg: "request rejected",
+        status: error.status,
+        error: reason,
       });
-      throw err;
-    })
-    .finally(() => clearTimeout(timer));
+      return;
+    }
+
+    if ("error" in error && error.error) error = error.error;
+  }
+
+  log.exception(error, { ...requestLogFields(request), msg: "server error" });
 }
 
 export function withCore<A1 extends LoaderFunctionArgs, T extends Array<unknown>, R>(
@@ -90,6 +90,17 @@ export function withCore<A1 extends LoaderFunctionArgs, T extends Array<unknown>
 ) {
   return function (a1: A1, ...args: T) {
     return fn(a1, ...args)
+      .then((data) => {
+        // React Router never calls handleError when a promise that a loader
+        // streams to the page rejects, so report it here. The page still gets
+        // the original promise.
+        if (typeof data === "object" && data !== null) {
+          for (const value of Object.values(data)) {
+            if (value instanceof Promise) value.catch((err: unknown) => handleError(err, a1));
+          }
+        }
+        return data;
+      })
       .catch((err: unknown) => {
         const response = toResponse(err);
         logFailure(a1.request, err, response.status);
