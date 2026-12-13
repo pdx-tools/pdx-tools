@@ -46,11 +46,16 @@ impl Eu4GameError {
                 }
 
                 // A file that is neither a text nor a binary save is read as
-                // a zip. One that starts as a zip was cut short.
-                Eu4ErrorKind::Zip(_) if data.starts_with(b"PK\x03\x04") => {
+                // a zip. A save that starts as a zip but has no end was cut
+                // short. Other zip errors in a zip may be the parser's own.
+                Eu4ErrorKind::Zip(_) if !data.starts_with(b"PK\x03\x04") => {
+                    Some(SaveFileError::NotRecognized)
+                }
+                Eu4ErrorKind::Zip(e)
+                    if matches!(e.kind(), rawzip::ErrorKind::MissingEndOfCentralDirectory) =>
+                {
                     Some(SaveFileError::Incomplete)
                 }
-                Eu4ErrorKind::Zip(_) => Some(SaveFileError::NotRecognized),
                 _ => None,
             },
             _ => None,
@@ -72,7 +77,7 @@ pub enum SaveFileError {
     #[serde(rename = "SaveIncomplete")]
     Incomplete,
 
-    #[error("This save exceeds the {} MB limit", MAX_SAVE_SIZE >> 20)]
+    #[error("This save exceeds the {} MB limit when uncompressed", MAX_SAVE_SIZE >> 20)]
     #[serde(rename = "SaveTooLarge")]
     TooLarge,
 }
@@ -148,6 +153,15 @@ mod tests {
         let save = zip(&[("meta", b"EU4txt\ndate=1444.11.11\n", 23)]);
         let partial = &save[..save.len() / 2];
         assert_eq!(meta_error(partial), Some(SaveFileError::Incomplete));
+    }
+
+    #[test]
+    fn zip_with_an_end_the_parser_rejects_is_not_the_file_at_fault() {
+        let mut save = zip(&[("meta", b"EU4txt\ndate=1444.11.11\n", 23)]);
+        // Point the end record's central directory offset past the file
+        let end = save.len();
+        save[end - 6..end - 2].copy_from_slice(&(end as u32).to_le_bytes());
+        assert_eq!(meta_error(&save), None);
     }
 
     #[test]
