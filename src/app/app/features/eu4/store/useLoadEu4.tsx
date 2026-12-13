@@ -183,6 +183,7 @@ async function loadEu4Save(
     kind: "Save parsed",
     game: "eu4",
     source: save.kind === "server" ? "remote" : "local",
+    step: campaignTransitions.opening() !== null,
   });
 
   const resources = resourceUrls(version);
