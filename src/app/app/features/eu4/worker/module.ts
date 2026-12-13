@@ -289,10 +289,7 @@ export function eu4GetCountriesWarLosses(filter: CountryMatcher): CountryLosses[
 export type SingleCountryWarCasualties = ReturnType<typeof eu4GetSingleCountryCasualties>[number];
 export function eu4GetSingleCountryCasualties(tag: string) {
   const raw = wasm.save.get_country_casualties(tag);
-  return raw.map((x) => ({
-    ...x,
-    losses: expandLosses(x.losses),
-  }));
+  return raw.map(({ losses, ...rest }) => ({ ...rest, ...expandLosses(losses) }));
 }
 
 function sumLosses(participants: Wars[number]["attackers"]["members"]) {
