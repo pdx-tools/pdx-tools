@@ -1,8 +1,8 @@
 use eu4save::ProvinceId;
 use std::collections::HashMap;
 
-pub fn parse_areas(data: &[u8]) -> HashMap<String, Vec<ProvinceId>> {
-    crate::eu4::deserialize(data).unwrap()
+pub fn parse_areas(data: &[u8]) -> anyhow::Result<HashMap<String, Vec<ProvinceId>>> {
+    Ok(super::deserialize(data)?)
 }
 
 #[cfg(test)]
@@ -23,7 +23,7 @@ mod tests {
         gujarat_area = { }
         "#;
 
-        let areas = parse_areas(&data[..]);
+        let areas = parse_areas(&data[..]).unwrap();
         let doab = vec![524, 556, 2063, 4496];
         let doab = doab.into_iter().map(ProvinceId::new).collect::<Vec<_>>();
         let lahore = vec![507, 2075, 2076, 4510, 4513];

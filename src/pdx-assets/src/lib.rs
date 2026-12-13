@@ -3,7 +3,6 @@ mod asset_source;
 mod bundler;
 mod cli;
 pub mod coat_of_arms;
-pub mod de;
 pub mod eu4;
 pub mod eu5;
 mod file_provider;

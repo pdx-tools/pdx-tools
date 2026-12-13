@@ -1,682 +1,136 @@
 use crate::FileProvider;
 use crate::asset_compilers::{PackageOptions, load_images};
-use crate::eu4::data::map::{self, GameProvince};
-use crate::eu4::data::religion::religion_rebels;
-use crate::eu4::data::{
-    achievements, area, continents, cultures, modifiers, personalities, regions, religion, sprites,
-    superregion,
-};
+use crate::eu4::achievements;
 use anyhow::Context;
-use eu4save::{CountryTag, ProvinceId};
+use eu4game::game_data::game_install::{GameFileSource, RawGameData, sprites};
+use eu4save::ProvinceId;
 use eu5save::hash::FnvBuildHasher;
 use pdx_map::{HemisphereLength, R16, WorldRows, WorldTiles};
-use rawbmp::{Pixels, Rgb};
+use rawbmp::Rgb;
 use rayon::prelude::*;
-use regex::Regex;
-use serde::{Deserialize, de::IgnoredAny};
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::HashMap;
 use std::io::{BufWriter, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 // Empirically, q88 is the knee where higher quality adds substantially more
 // bytes than fidelity across both continuous-tone and transparent atlases.
 const MONTAGE_WEBP_QUALITY: u8 = 88;
 
-struct GameData<'a> {
-    countries: &'a [Country],
-    trade_companies: &'a HashMap<String, String>,
-    personalities: &'a HashMap<String, String>,
-    advisors: &'a HashMap<String, String>,
-    total_provinces: usize,
-    areas: &'a [(String, Vec<ProvinceId>)],
-    regions: &'a [(String, Vec<String>)],
-    superregions: &'a [(String, Vec<String>)],
-    continents: &'a [(String, Vec<ProvinceId>)],
-    culture_groups: &'a [(String, Vec<String>)],
-    terrain: &'a [String],
-    provinces: &'a [GameProvince],
-    center_locations: &'a HashMap<u16, (u16, u16)>,
-    localization: &'a HashMap<String, String>,
-    religions: &'a [religion::Religion],
-    religious_rebels: &'a HashMap<String, religion::ReligiousRebels>,
-    units: &'a [(String, UnitFile)],
-    modifiers: &'a modifiers::ModifierCatalog,
+struct FileProviderAdapter<'a, P: ?Sized>(&'a P);
+
+impl<P: FileProvider + ?Sized> GameFileSource for FileProviderAdapter<'_, P> {
+    fn read_file(&self, path: &str) -> anyhow::Result<Vec<u8>> {
+        self.0.read_file(path)
+    }
+
+    fn file_exists(&self, path: &str) -> bool {
+        self.0.file_exists(path)
+    }
+
+    fn walk_directory(&self, path: &str, ends_with: &[&str]) -> anyhow::Result<Vec<String>> {
+        self.0.walk_directory(path, ends_with)
+    }
 }
 
-// New function that uses FileProvider for asset processing
 pub fn parse_game_assets<P, I>(
     fs: &P,
     imaging: &I,
     out_dir: &Path,
-    game_version: &str,
+    minor: u16,
     options: &PackageOptions,
 ) -> anyhow::Result<()>
 where
     P: FileProvider + ?Sized,
     I: crate::images::ImageProcessor,
 {
-    // This is the FileProvider-based implementation
-    let localization = english_localization(fs)?;
+    let raw = RawGameData::from_source(&FileProviderAdapter(fs), minor)?;
 
-    let countries = generate_countries(fs, &localization)?;
-    let tc = generate_trade_company_investments(fs, imaging, &localization, out_dir, options)?;
-    let persons = generate_ruler_personalities(fs, imaging, &localization, out_dir, options)?;
-    let advs = generate_advisors(fs, imaging, &localization, out_dir, options)?;
-    let center_locations = translate_map(fs, imaging, out_dir, options)?;
-    let terrain_txt = map::parse_terrain_txt(&fs.read_file("map/terrain.txt")?)?;
-    let (total_provs, provs) =
-        generate_provinces(fs, game_version, &terrain_txt, &center_locations)?;
-    let terrain: Vec<_> = terrain_txt.categories.into_iter().map(|x| x.0).collect();
-
-    // Generate map data
-    let areas = generate_areas(fs)?;
-    let regions = generate_regions(fs)?;
-    let superregions = generate_superregions(fs)?;
-    let continents = generate_continents(fs)?;
-    let culture_groups = generate_culture_groups(fs)?;
-    let (religions_data, religious_rebels) = generate_religions(fs, &localization)?;
-    let units = extract_units(fs)?;
-    let modifiers = modifiers::extract(fs, &localization).context("modifier catalog error")?;
-
+    translate_ui_images(fs, imaging, &raw, out_dir, options)?;
+    translate_map(fs, imaging, out_dir, options)?;
     translate_flags(fs, imaging, out_dir, options).context("country flag error")?;
     translate_achievements_images(fs, imaging, out_dir, options)
         .context("achievement images error")?;
     translate_building_images(fs, imaging, out_dir, options).context("building images error")?;
 
-    let definitions = fs.read_file("map/definition.csv")?;
-
     // Skip output generation in trace mode
     if !options.dry_run {
-        let mut definitions = map::parse_definition(&definitions);
-        definitions.insert(0, Rgb::from((0, 0, 0)));
+        generate_province_definition_binaries(fs, raw.province_colors(), out_dir)?;
 
-        generate_province_definition_binaries(fs, definitions.iter(), out_dir)?;
+        let raw = raw.game().encode();
 
-        let game_data = GameData {
-            countries: &countries,
-            trade_companies: &tc,
-            personalities: &persons,
-            advisors: &advs,
-            total_provinces: total_provs,
-            areas: &areas,
-            regions: &regions,
-            superregions: &superregions,
-            continents: &continents,
-            culture_groups: &culture_groups,
-            terrain: &terrain,
-            provinces: &provs,
-            center_locations: &center_locations,
-            localization: &localization,
-            religions: &religions_data,
-            religious_rebels: &religious_rebels,
-            units: &units,
-            modifiers: &modifiers,
-        };
-
-        generate_output_files(out_dir, &game_data)?;
+        // The app downloads data.bin for each save, so compress it hard: one
+        // frame of known size also keeps the decoder's window to the data.
+        std::fs::write(out_dir.join("data-raw.bin"), &raw)?;
+        std::fs::write(out_dir.join("data.bin"), zstd::bulk::compress(&raw, 19)?)?;
     }
 
     Ok(())
 }
 
-fn english_localization<P: FileProvider + ?Sized>(
-    fs: &P,
-) -> anyhow::Result<HashMap<String, String>> {
-    let mut result = HashMap::new();
-
-    // Walk the localisation directory to find all english.yml files
-    let localization_files = fs.walk_directory("localisation", &["english.yml"])?;
-
-    for file_path in localization_files {
-        let data = fs.read_to_string(&file_path)?;
-        let locals = parse_localization(&data);
-        result.extend(locals);
-    }
-
-    Ok(result)
-}
-
-fn parse_localization(data: &str) -> HashMap<String, String> {
-    let quote_container = Regex::new("\"(.*)\"").unwrap();
-    let mut result = HashMap::new();
-    for line in data.lines().skip(1) {
-        let mut splits = line.split(':');
-        if let Some(field) = splits.next() {
-            let key = field.trim();
-
-            // skip comments and blanks
-            if key.starts_with('#') || key.is_empty() {
-                continue;
-            }
-
-            if let Some(field2) = splits.next() {
-                let rest = splits.collect::<Vec<_>>().join(":");
-                let value = format!("{}:{}", field2, rest);
-                if let Some(caps) = quote_container.captures(&value) {
-                    result.insert(key.to_string(), caps.get(1).unwrap().as_str().to_string());
-                }
-            }
-        }
-    }
-    result
-}
-
-struct Country {
-    tag: CountryTag,
-    name: String,
-    adjective: String,
-    culturegfx: String,
-}
-
-fn generate_countries<P: FileProvider + ?Sized>(
-    fs: &P,
-    localization: &HashMap<String, String>,
-) -> anyhow::Result<Vec<Country>> {
-    let mut tags = BTreeSet::new();
-    for file in fs.walk_directory("common/country_tags", &[".txt"])? {
-        let data = fs.read_file(&file)?;
-        let file_tags: HashMap<CountryTag, IgnoredAny> =
-            crate::eu4::deserialize(&data).with_context(|| format!("unable to parse {file}"))?;
-        tags.extend(file_tags.into_keys());
-    }
-
-    let mut countries = Vec::new();
-    for tag in tags {
-        let name = localization
-            .get(tag.as_str())
-            .with_context(|| format!("country {tag} lacks a name"))?;
-        let adjective = localization
-            .get(&format!("{tag}_ADJ"))
-            .with_context(|| format!("country {tag} lacks an adjective"))?;
-        countries.push(Country {
-            tag,
-            name: name.clone(),
-            adjective: adjective.clone(),
-            culturegfx: String::from("westerngfx"),
-        });
-    }
-
-    Ok(countries)
-}
-
-fn generate_trade_company_investments<P, I>(
+/// The atlases of trade company investments, ruler personalities, and
+/// advisors
+fn translate_ui_images<P, I>(
     fs: &P,
     imaging: &I,
-    localization: &HashMap<String, String>,
+    raw: &RawGameData,
     out_dir: &Path,
     options: &PackageOptions,
-) -> anyhow::Result<HashMap<String, String>>
+) -> anyhow::Result<()>
 where
     P: FileProvider + ?Sized,
     I: crate::images::ImageProcessor,
 {
-    #[derive(Debug, Deserialize)]
-    struct InvestmentData {
-        pub sprite: String,
-    }
+    use crate::images::{Color, Geometry, MontageRequest, MontageSizing, OutputFormat};
+    use crate::images::{ScaleFilter, WebpQuality};
 
-    let mut data: HashMap<String, InvestmentData> = HashMap::new();
-    for file in fs.walk_directory("common/tradecompany_investments", &[".txt"])? {
-        let file_data = fs.read_file(&file)?;
-        let investments: HashMap<String, InvestmentData> = crate::eu4::deserialize(&file_data)
-            .with_context(|| format!("unable to parse {file}"))?;
-        data.extend(investments);
-    }
-
-    let gfx_data = fs.read_file("interface/trade_company_investments_view.gfx")?;
-    let gfx = sprites::parse_sprites(gfx_data.as_slice());
-    let sprites: HashMap<String, PathBuf> =
-        gfx.into_iter().map(|x| (x.name, x.texturefile)).collect();
-    let mut sprite_images = data
-        .iter()
-        .map(|(name, investment)| {
-            let sprite_path = sprites.get(&investment.sprite).unwrap();
-            (name.clone(), sprite_path.display().to_string())
-        })
-        .collect::<Vec<_>>();
-
-    // Sort for a deterministic montage: the source is a hash map, whose
-    // iteration order otherwise reshuffles the atlas on every build.
-    sprite_images.sort_by(|a, b| a.0.cmp(&b.0));
-
-    if let Some(sprite_images) = load_images(fs, sprite_images, options)? {
-        let image_out_dir = Path::new(&out_dir).join("common/images/tc-investments");
-        std::fs::create_dir_all(&image_out_dir)?;
-
-        let montage_request = crate::images::MontageRequest {
-            images: sprite_images,
-            output_path: image_out_dir.join("investments.webp"),
-            format: crate::images::OutputFormat::Webp {
-                quality: crate::images::WebpQuality::Quality(MONTAGE_WEBP_QUALITY),
-            },
-            sizing: crate::images::MontageSizing::Native,
-            background: None,
-            additional_args: vec![],
-        };
-
-        imaging.montage(montage_request)?;
-    }
-
-    let name_ids: HashSet<_> = data.keys().map(|name_id| name_id.as_str()).collect();
-
-    let translate: HashMap<_, _> = localization
-        .iter()
-        .filter_map(|(k, v)| {
-            if name_ids.contains(k.as_str()) {
-                Some((k.clone(), v.replace("[Root.GetAdjective] ", "")))
-            } else {
-                None
-            }
-        })
-        .collect();
-
-    Ok(translate)
-}
-
-fn generate_ruler_personalities<P, I>(
-    fs: &P,
-    imaging: &I,
-    localization: &HashMap<String, String>,
-    out_dir: &Path,
-    options: &PackageOptions,
-) -> anyhow::Result<HashMap<String, String>>
-where
-    P: FileProvider + ?Sized,
-    I: crate::images::ImageProcessor,
-{
-    let personality_files = fs.walk_directory("common/ruler_personalities", &[".txt"])?;
-
-    let mut personalities_map: HashMap<String, PathBuf> = HashMap::new();
-    for person_file in personality_files {
-        let data = fs.read_file(&person_file)?;
-        let parsed_persons = personalities::personalities(data.as_slice());
-
-        for (personality, possible_traits) in parsed_persons.into_iter() {
-            let actual_trait = possible_traits
-                .iter()
-                .find_map(|possible| {
-                    let p = format!("gfx/interface/ideas_EU4/{}.dds", possible);
-                    let backup = format!(
-                        "gfx/interface/ideas_EU4/{}.dds",
-                        possible.replace("_opposite", "")
-                    );
-
-                    if fs.file_exists(&p) {
-                        Some(p)
-                    } else if fs.file_exists(&backup) {
-                        Some(backup)
-                    } else {
-                        None
-                    }
-                })
-                .ok_or_else(|| {
-                    anyhow::anyhow!("unable to find personality imaging for {}", personality)
-                })?;
-
-            personalities_map.insert(personality, PathBuf::from(actual_trait));
-        }
-    }
-
-    let mut personalities_order = personalities_map
-        .iter()
-        .map(|(name, path)| (name.clone(), path.display().to_string()))
-        .collect::<Vec<_>>();
-    personalities_order.sort_unstable();
-
-    if let Some(personalities_order) = load_images(fs, personalities_order, options)? {
-        let image_out_dir = Path::new(&out_dir).join("common/images/personalities");
-        std::fs::create_dir_all(&image_out_dir)?;
-
-        let montage_request = crate::images::MontageRequest {
-            images: personalities_order,
-            output_path: image_out_dir.join("personalities.webp"),
-            format: crate::images::OutputFormat::Webp {
-                quality: crate::images::WebpQuality::Quality(MONTAGE_WEBP_QUALITY),
-            },
-            sizing: crate::images::MontageSizing::Native,
-            background: Some(crate::images::Color::Transparent),
-            additional_args: vec![],
-        };
-
-        imaging.montage(montage_request)?;
-    }
-
-    let translate: HashMap<_, _> = localization
-        .iter()
-        .filter(|(k, _v)| personalities_map.contains_key(*k))
-        .map(|(k, v)| (k.clone(), v.clone()))
-        .collect();
-
-    Ok(translate)
-}
-
-fn generate_advisors<P, I>(
-    fs: &P,
-    imaging: &I,
-    localization: &HashMap<String, String>,
-    out_dir: &Path,
-    options: &PackageOptions,
-) -> anyhow::Result<HashMap<String, String>>
-where
-    P: FileProvider + ?Sized,
-    I: crate::images::ImageProcessor,
-{
-    let advisor_files = fs.walk_directory("common/advisortypes", &[".txt"])?;
-
-    let mut advisors = Vec::new();
-    for advisor_file in advisor_files {
-        let data = fs.read_file(&advisor_file)?;
-        let advise: HashMap<String, IgnoredAny> = crate::eu4::deserialize(&data)?;
-
-        for advisor in advise.keys() {
-            advisors.push((advisor.clone(), localization.get(advisor).unwrap().clone()));
-        }
-    }
-
-    let mut advisors_montage = advisors
-        .iter()
-        .map(|(advisor, _)| {
-            let advisor_path = format!("gfx/interface/advisors/{}.dds", advisor);
-            (advisor.clone(), advisor_path)
-        })
-        .collect::<Vec<_>>();
-
-    // Sort for a deterministic montage: the source is a hash map, whose
-    // iteration order otherwise reshuffles the atlas on every build.
-    advisors_montage.sort_by(|a, b| a.0.cmp(&b.0));
-
-    if let Some(advisors_montage) = load_images(fs, advisors_montage, options)? {
-        let image_out_dir = Path::new(&out_dir).join("common/images/advisors");
-        std::fs::create_dir_all(&image_out_dir)?;
-
-        let montage_request = crate::images::MontageRequest {
-            images: advisors_montage,
-            output_path: image_out_dir.join("advisors.webp"),
-            format: crate::images::OutputFormat::Webp {
-                quality: crate::images::WebpQuality::Quality(MONTAGE_WEBP_QUALITY),
-            },
+    let format = OutputFormat::Webp {
+        quality: WebpQuality::Quality(MONTAGE_WEBP_QUALITY),
+    };
+    let ui = raw.images();
+    let atlases = [
+        (
+            &ui.trade_company_investments,
+            "tc-investments/investments.webp",
+            MontageSizing::Native,
+            None,
+        ),
+        (
+            &ui.ruler_personalities,
+            "personalities/personalities.webp",
+            MontageSizing::Native,
+            Some(Color::Transparent),
+        ),
+        (
+            &ui.advisors,
+            "advisors/advisors.webp",
             // The UI displays advisors at 32px or 48px; generate one atlas at
             // the native 77px size and let the browser downscale it.
-            sizing: crate::images::MontageSizing::Scaled {
-                sizes: vec![crate::images::Geometry::new(77, 77)],
-                filter: crate::images::ScaleFilter::Lanczos,
+            MontageSizing::Scaled {
+                sizes: vec![Geometry::new(77, 77)],
+                filter: ScaleFilter::Lanczos,
             },
-            background: Some(crate::images::Color::Transparent),
+            Some(Color::Transparent),
+        ),
+    ];
+
+    for (images, output, sizing, background) in atlases {
+        let images = images.iter().map(|x| (x.key.clone(), x.path.clone()));
+        let Some(images) = load_images(fs, images.collect(), options)? else {
+            continue;
+        };
+        let output_path = out_dir.join("common/images").join(output);
+        std::fs::create_dir_all(output_path.parent().unwrap())?;
+        imaging.montage(MontageRequest {
+            images,
+            output_path,
+            format: format.clone(),
+            sizing,
+            background,
             additional_args: vec![],
-        };
-
-        imaging.montage(montage_request)?;
+        })?;
     }
 
-    let translate = advisors.into_iter().collect::<HashMap<_, _>>();
-
-    Ok(translate)
-}
-
-fn generate_provinces<P: FileProvider + ?Sized>(
-    fs: &P,
-    game_version: &str,
-    terrain: &map::Terrain,
-    center_locations: &HashMap<u16, (u16, u16)>,
-) -> anyhow::Result<(usize, Vec<GameProvince>)> {
-    let default_map = map::parse_default_map(&fs.read_file("map/default.map")?)
-        .context("unable to parse map/default.map")?;
-    let ocean_provs: HashSet<_> = default_map.sea_starts.iter().copied().collect();
-    let lake_provs: HashSet<_> = default_map.lakes.iter().copied().collect();
-    let water_provs: HashSet<_> = ocean_provs
-        .iter()
-        .chain(lake_provs.iter())
-        .map(|id| id.as_u16())
-        .collect();
-
-    let climate = if fs.file_exists("map/climate.txt") {
-        map::parse_climate(&fs.read_file("map/climate.txt")?)?
-    } else {
-        map::ClimateData::default()
-    };
-    let impassable_provs: HashSet<_> = climate.impassable.iter().map(|id| id.as_u16()).collect();
-    let climates = climate.climates();
-
-    // A save has a province for each id that the map allows, and
-    // definition.csv need not define each of them
-    let total_provs = default_map.max_provinces.checked_sub(1);
-    let total_provs = total_provs.context("default.map allows no provinces")?;
-    let definitions = fs.read_file("map/definition.csv")?;
-    let provinces = map::ProvinceRaster::decode(&definitions, &fs.read_file("map/provinces.bmp")?)?;
-
-    let island_size_limit = map::parse_island_size_limit(&fs.read_file("common/defines.lua")?)?;
-    let island_provs = map::calculate_island_provinces(
-        &provinces,
-        &water_provs,
-        &impassable_provs,
-        island_size_limit,
-    );
-
-    let sea_provs = ocean_provs.iter().map(|id| id.as_u16()).collect();
-    let port_provs = map::calculate_port_provinces(&provinces, &sea_provs);
-
-    let trees = fs
-        .file_exists("map/trees.bmp")
-        .then(|| fs.read_file("map/trees.bmp"))
-        .transpose()?;
-    let calculated_terrains = map::calculate_province_terrains(
-        &provinces,
-        terrain,
-        &fs.read_file("map/terrain.bmp")?,
-        trees.as_deref(),
-        map::TerrainOverridePrecedence::for_game_version(game_version),
-    )?;
-
-    use schemas::eu4::ProvinceKind;
-    let mut result = Vec::new();
-    for (&id, _) in center_locations.iter().filter(|&(&id, _)| id != 0) {
-        let kind = if ocean_provs.contains(&ProvinceId::new(id)) {
-            ProvinceKind::Ocean
-        } else if lake_provs.contains(&ProvinceId::new(id)) {
-            ProvinceKind::Lake
-        } else if impassable_provs.contains(&id) {
-            ProvinceKind::Wasteland
-        } else {
-            ProvinceKind::Land
-        };
-        let terrain = match kind {
-            ProvinceKind::Land => Some(
-                calculated_terrains
-                    .get(&id)
-                    .copied()
-                    .with_context(|| format!("terrain is missing for province {id}"))?,
-            ),
-            _ => None,
-        };
-
-        let id = ProvinceId::new(id);
-        result.push(GameProvince {
-            id,
-            kind,
-            terrain,
-            province_is_on_an_island: island_provs.contains(&id.as_u16()),
-            has_port: port_provs.contains(&id.as_u16()),
-            climate: climates
-                .get(&id)
-                .copied()
-                .unwrap_or(schemas::eu4::Climate::Temperate),
-        });
-    }
-
-    result.sort_by_key(|x| x.id);
-    result.dedup();
-
-    let mapped_water = ocean_provs
-        .iter()
-        .chain(lake_provs.iter())
-        .filter(|id| center_locations.contains_key(&id.as_u16()))
-        .collect::<HashSet<_>>();
-    let emitted_water = result
-        .iter()
-        .filter(|province| matches!(province.kind, ProvinceKind::Ocean | ProvinceKind::Lake))
-        .map(|province| &province.id)
-        .collect::<HashSet<_>>();
-    anyhow::ensure!(
-        mapped_water == emitted_water,
-        "mapped water province mismatch: missing={:?}, unexpected={:?}",
-        mapped_water.difference(&emitted_water),
-        emitted_water.difference(&mapped_water),
-    );
-
-    Ok((total_provs, result))
-}
-
-fn generate_areas<P: FileProvider + ?Sized>(
-    fs: &P,
-) -> anyhow::Result<Vec<(String, Vec<ProvinceId>)>> {
-    let data = fs.read_file("map/area.txt")?;
-    let mut data = area::parse_areas(&data).into_iter().collect::<Vec<_>>();
-    data.sort_unstable_by(|(key1, _), (key2, _)| key1.cmp(key2));
-    Ok(data)
-}
-
-fn generate_regions<P: FileProvider + ?Sized>(
-    fs: &P,
-) -> anyhow::Result<Vec<(String, Vec<String>)>> {
-    let data = fs.read_file("map/region.txt")?;
-    let mut data = regions::parse_regions(&data)
-        .into_iter()
-        .collect::<Vec<_>>();
-    data.sort_unstable_by(|(key1, _), (key2, _)| key1.cmp(key2));
-    Ok(data)
-}
-
-fn generate_superregions<P: FileProvider + ?Sized>(
-    fs: &P,
-) -> anyhow::Result<Vec<(String, Vec<String>)>> {
-    let data = fs.read_file("map/superregion.txt")?;
-    let mut data = superregion::parse_superregions(&data)
-        .into_iter()
-        .collect::<Vec<_>>();
-    data.sort_unstable_by(|(key1, _), (key2, _)| key1.cmp(key2));
-    Ok(data)
-}
-
-fn generate_continents<P: FileProvider + ?Sized>(
-    fs: &P,
-) -> anyhow::Result<Vec<(String, Vec<ProvinceId>)>> {
-    let data = fs.read_file("map/continent.txt")?;
-    let mut data = continents::parse_continents(&data)
-        .into_iter()
-        .collect::<Vec<_>>();
-    data.sort_unstable_by(|(key1, _), (key2, _)| key1.cmp(key2));
-    Ok(data)
-}
-
-fn generate_culture_groups<P: FileProvider + ?Sized>(
-    fs: &P,
-) -> anyhow::Result<Vec<(String, Vec<String>)>> {
-    let mut groups = HashMap::new();
-    for file in fs.walk_directory("common/cultures", &[".txt"])? {
-        let file_groups = cultures::parse_cultures(&fs.read_file(&file)?)
-            .with_context(|| format!("unable to parse {file}"))?;
-        groups.extend(file_groups);
-    }
-    let mut data = groups
-        .into_iter()
-        .map(|(key, group)| (key, group.cultures))
-        .collect::<Vec<_>>();
-    data.sort_unstable_by(|(key1, _), (key2, _)| key1.cmp(key2));
-    Ok(data)
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum UnitKind {
-    Infantry,
-    Cavalry,
-    Artillery,
-    HeavyShip,
-    LightShip,
-    Galley,
-    Transport,
-}
-
-#[derive(Deserialize)]
-struct UnitFile {
-    #[serde(alias = "type")]
-    _type: UnitKind,
-    #[serde(default)]
-    maneuver: u8,
-    #[serde(default)]
-    offensive_morale: u8,
-    #[serde(default)]
-    defensive_morale: u8,
-    #[serde(default)]
-    offensive_fire: u8,
-    #[serde(default)]
-    defensive_fire: u8,
-    #[serde(default)]
-    offensive_shock: u8,
-    #[serde(default)]
-    defensive_shock: u8,
-
-    #[serde(default)]
-    hull_size: u8,
-    #[serde(default)]
-    base_cannons: u8,
-    #[serde(default)]
-    blockade: u8,
-    #[serde(default)]
-    sail_speed: f32,
-    #[serde(default)]
-    sailors: u16,
-}
-
-fn extract_units<P: FileProvider + ?Sized>(fs: &P) -> anyhow::Result<Vec<(String, UnitFile)>> {
-    let unit_files = fs.walk_directory("common/units", &[".txt"])?;
-
-    let mut units = Vec::new();
-    for unit_file in unit_files {
-        let data = fs.read_file(&unit_file)?;
-        let unit: UnitFile = crate::eu4::deserialize(&data)?;
-
-        // Extract filename without extension
-        let filename = std::path::Path::new(&unit_file)
-            .file_stem()
-            .context("unable to get file prefix")?
-            .to_str()
-            .context("unable to convert file name")?;
-
-        units.push((String::from(filename), unit));
-    }
-
-    Ok(units)
-}
-
-fn generate_religions<P: FileProvider + ?Sized>(
-    fs: &P,
-    localization: &HashMap<String, String>,
-) -> anyhow::Result<(
-    Vec<religion::Religion>,
-    HashMap<String, religion::ReligiousRebels>,
-)> {
-    let mut religions = BTreeMap::new();
-    for file in fs.walk_directory("common/religions", &[".txt"])? {
-        let file_religions =
-            religion::parse_enhanced_religions(&fs.read_file(&file)?, localization)
-                .with_context(|| format!("unable to read {file}"))?;
-        religions.extend(file_religions.into_iter().map(|x| (x.id.clone(), x)));
-    }
-    let data: Vec<_> = religions.into_values().collect();
-
-    // Get religious rebels data
-    let rebel_files = fs.walk_directory("common/rebel_types", &[".txt"])?;
-    let mut religious_rebels: HashMap<String, religion::ReligiousRebels> = HashMap::new();
-
-    for rebel_file in rebel_files {
-        let rebel_data = fs.read_file(&rebel_file)?;
-        if let Some(rebels) = religion_rebels(&rebel_data) {
-            religious_rebels.insert(rebels.religion.clone(), rebels);
-        }
-    }
-
-    Ok((data, religious_rebels))
+    Ok(())
 }
 
 fn translate_flags<P, I>(
@@ -750,7 +204,8 @@ where
     I: crate::images::ImageProcessor,
 {
     let achievements_gfx_data = fs.read_file("interface/achievements.gfx")?;
-    let achievement_paths = achievements::achievement_images(achievements_gfx_data.as_slice());
+    let achievement_paths = achievements::achievement_images(&achievements_gfx_data)
+        .context("unable to parse interface/achievements.gfx")?;
     let achievement_data = eu4_achievements::achievements();
 
     let mut achieves = achievement_data
@@ -811,7 +266,8 @@ where
     }
 
     let data = fs.read_file("interface/building_icons.gfx")?;
-    let sprites = sprites::parse_sprites(data.as_slice());
+    let sprites =
+        sprites::parse_sprites(&data).context("unable to parse interface/building_icons.gfx")?;
 
     let mut western_buildings = Vec::new();
     let mut global_buildings = Vec::new();
@@ -902,7 +358,7 @@ fn translate_map<P, I>(
     imaging: &I,
     out_game_dir: &Path,
     options: &PackageOptions,
-) -> anyhow::Result<HashMap<u16, (u16, u16)>>
+) -> anyhow::Result<()>
 where
     P: FileProvider + ?Sized,
     I: crate::images::ImageProcessor,
@@ -987,71 +443,18 @@ where
                 })
         })?;
 
-    // Always process the province definitions to get center locations
-    let center_locations = process_province_definitions(fs)?;
-
-    Ok(center_locations)
+    Ok(())
 }
 
-fn process_province_definitions<P: FileProvider + ?Sized>(
+/// Write the province colors, sorted by color and then id, and the tiles
+fn generate_province_definition_binaries<P>(
     fs: &P,
-) -> anyhow::Result<HashMap<u16, (u16, u16)>> {
-    // Read and parse province definitions
-    let definitions = fs.read_file("map/definition.csv")?;
-    let mut definitions = map::parse_definition(&definitions);
-    definitions.insert(0, Rgb::from((0, 0, 0)));
-
-    let mut definitions: Vec<(_, _)> = definitions.iter().map(|(id, rgb)| (rgb, id)).collect();
-    definitions.sort_unstable();
-
-    let mut provs: Vec<_> = definitions
-        .iter()
-        .enumerate()
-        .map(|(i, (_rgb, id))| (id, i))
-        .collect();
-    provs.sort_unstable_by_key(|(id, _index)| **id);
-
-    // Calculate pixel location of center of province
-    let provinces_file_data = fs.read_file("map/provinces.bmp")?;
-    let definitions: HashMap<_, _> = definitions.into_iter().collect();
-    let mut pixel_locations: HashMap<u16, Vec<(u16, u16)>> = HashMap::new();
-
-    let provinces_bmp =
-        rawbmp::Bmp::parse(provinces_file_data.as_slice()).context("unable to parse bmp")?;
-    let Pixels::Rgb(pixs) = provinces_bmp.pixels();
-    let width = provinces_bmp.dib_header.width.unsigned_abs() as usize;
-    let height = provinces_bmp.dib_header.height.unsigned_abs() as u16;
-
-    for (i, pix) in pixs.enumerate() {
-        let id = definitions.get(&pix).copied().unwrap();
-        let x = (i % width) as u16;
-        let y = height - (i / width) as u16;
-        let coord = pixel_locations.entry(*id).or_default();
-        coord.push((x, y));
-    }
-
-    let center_locations: HashMap<u16, (u16, u16)> = pixel_locations
-        .iter()
-        .map(|(id, coords)| {
-            let x = coords.iter().map(|(x, _)| *x as u32).sum::<u32>() / coords.len() as u32;
-            let y = coords.iter().map(|(_, y)| *y as u32).sum::<u32>() / coords.len() as u32;
-            (*id, (x as u16, y as u16))
-        })
-        .collect();
-
-    Ok(center_locations)
-}
-
-fn generate_province_definition_binaries<'a, P>(
-    fs: &P,
-    definitions: impl Iterator<Item = (&'a u16, &'a Rgb)>,
+    definitions: &[(Rgb, ProvinceId)],
     out_game_dir: &Path,
 ) -> anyhow::Result<()>
 where
     P: FileProvider + ?Sized,
 {
-    let mut definitions: Vec<(_, _)> = definitions.map(|(id, rgb)| (rgb, id)).collect();
-    definitions.sort_unstable();
     let mut provs: Vec<_> = definitions
         .iter()
         .enumerate()
@@ -1065,7 +468,7 @@ where
     // These files don't compress that well (and are small), so we skip compression
     let color_order_file = std::fs::File::create(map_dir.join("color-order.bin"))?;
     let mut color_order_writer = BufWriter::new(color_order_file);
-    for (rgb, _prov_id) in &definitions {
+    for (rgb, _prov_id) in definitions {
         color_order_writer.write_all(&[rgb.r, rgb.g, rgb.b])?;
     }
     color_order_writer.flush()?;
@@ -1079,7 +482,7 @@ where
     }
     color_index_writer.flush()?;
 
-    generate_province_tiles(fs, &definitions, &map_dir)?;
+    generate_province_tiles(fs, definitions, &map_dir)?;
 
     Ok(())
 }
@@ -1087,7 +490,7 @@ where
 #[tracing::instrument(name = "eu4.generate_province_tiles", level = "info", skip_all)]
 fn generate_province_tiles<P>(
     fs: &P,
-    definitions: &[(&Rgb, &u16)],
+    definitions: &[(Rgb, ProvinceId)],
     map_dir: &Path,
 ) -> anyhow::Result<()>
 where
@@ -1162,238 +565,4 @@ where
 #[inline]
 fn rgb_key(r: u8, g: u8, b: u8) -> u32 {
     (u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b)
-}
-
-fn generate_output_files(out_game_dir: &Path, game_data: &GameData) -> anyhow::Result<()> {
-    use schemas::eu4;
-
-    let countries = game_data
-        .countries
-        .iter()
-        .map(|country| eu4::Country {
-            tag: country.tag.as_str(),
-            name: country.name.as_str(),
-            adjective: country.adjective.as_str(),
-            culturegfx: country.culturegfx.as_str(),
-        })
-        .collect();
-
-    fn province_lists(lists: &[(String, Vec<ProvinceId>)]) -> Vec<eu4::EntryU16List<'_>> {
-        lists
-            .iter()
-            .map(|(key, provinces)| eu4::EntryU16List {
-                key: key.as_str(),
-                value: provinces.iter().map(|id| id.as_u16()).collect(),
-            })
-            .collect()
-    }
-    fn string_lists(lists: &[(String, Vec<String>)]) -> Vec<eu4::EntryStringList<'_>> {
-        lists
-            .iter()
-            .map(|(key, values)| eu4::EntryStringList {
-                key: key.as_str(),
-                value: values.iter().map(String::as_str).collect(),
-            })
-            .collect()
-    }
-    fn sorted_strings(map: &HashMap<String, String>) -> Vec<eu4::EntryString<'_>> {
-        let mut entries: Vec<_> = map
-            .iter()
-            .map(|(key, value)| eu4::EntryString {
-                key: key.as_str(),
-                value: value.as_str(),
-            })
-            .collect();
-        entries.sort_unstable_by_key(|x| x.key);
-        entries
-    }
-
-    let provinces = game_data
-        .provinces
-        .iter()
-        .map(|province| {
-            let (center_x, center_y) = *game_data
-                .center_locations
-                .get(&province.id.as_u16())
-                .ok_or_else(|| anyhow::anyhow!("province not found in map: {}", province.id))?;
-            Ok(eu4::Province {
-                id: province.id.as_u16(),
-                terrain: province.terrain.map(map::TerrainId::index),
-                province_is_on_an_island: province.province_is_on_an_island,
-                center_x,
-                center_y,
-                climate: province.climate,
-                has_port: province.has_port,
-                kind: province.kind,
-            })
-        })
-        .collect::<anyhow::Result<_>>()?;
-
-    // Keep culture and terrain names, and area names that lack the _area
-    // suffix, like basque_country.
-    let keys: HashSet<&str> = game_data
-        .areas
-        .iter()
-        .map(|(area, _)| area.as_str())
-        .chain(
-            game_data
-                .culture_groups
-                .iter()
-                .flat_map(|(_, cultures)| cultures.iter().map(String::as_str)),
-        )
-        .chain(game_data.terrain.iter().map(String::as_str))
-        .collect();
-    let mut localization: Vec<_> = game_data
-        .localization
-        .iter()
-        .filter(|(k, _v)| {
-            k.starts_with("building_")
-                || k.ends_with("_area")
-                || k.ends_with("_superregion")
-                || k.ends_with("_region")
-                || keys.contains(k.as_str())
-        })
-        .map(|(key, value)| eu4::EntryString {
-            key: key.as_str(),
-            value: value.as_str(),
-        })
-        .collect();
-    localization.sort_unstable_by_key(|x| x.key);
-
-    let religions = game_data
-        .religions
-        .iter()
-        .map(|religion| {
-            let rebels = game_data.religious_rebels.get(&religion.id);
-            eu4::Religion {
-                key: religion.id.as_str(),
-                group: religion.group.as_str(),
-                name: religion.name.as_str(),
-                allowed_conversion: religion
-                    .allowed_conversions
-                    .iter()
-                    .map(String::as_str)
-                    .collect(),
-                negotiate_convert_on_dominant_religion: rebels
-                    .is_some_and(|x| x.negotiate_convert_on_dominant_religion),
-                force_convert_on_break: rebels.is_some_and(|x| x.force_convert_on_break),
-                color: religion.colors,
-            }
-        })
-        .collect();
-
-    let mut land_units = Vec::new();
-    let mut naval_units = Vec::new();
-    for (name, unit) in game_data.units {
-        let land = |kind| eu4::LandUnit {
-            name: name.as_str(),
-            kind,
-            maneuver: unit.maneuver,
-            offensive_morale: unit.offensive_morale,
-            defensive_morale: unit.defensive_morale,
-            offensive_fire: unit.offensive_fire,
-            defensive_fire: unit.defensive_fire,
-            offensive_shock: unit.offensive_shock,
-            defensive_shock: unit.defensive_shock,
-        };
-        let naval = |kind| eu4::NavalUnit {
-            name: name.as_str(),
-            kind,
-            hull_size: unit.hull_size,
-            base_cannons: unit.base_cannons,
-            blockade: unit.blockade,
-            sail_speed: unit.sail_speed,
-            sailors: unit.sailors,
-        };
-        match unit._type {
-            UnitKind::Infantry => land_units.push(land(eu4::LandUnitKind::Infantry)),
-            UnitKind::Cavalry => land_units.push(land(eu4::LandUnitKind::Cavalry)),
-            UnitKind::Artillery => land_units.push(land(eu4::LandUnitKind::Artillery)),
-            UnitKind::HeavyShip => naval_units.push(naval(eu4::NavalUnitKind::HeavyShip)),
-            UnitKind::LightShip => naval_units.push(naval(eu4::NavalUnitKind::LightShip)),
-            UnitKind::Galley => naval_units.push(naval(eu4::NavalUnitKind::Galley)),
-            UnitKind::Transport => naval_units.push(naval(eu4::NavalUnitKind::Transport)),
-        }
-    }
-
-    let game = eu4::Game {
-        countries,
-        total_provinces: game_data.total_provinces as u32,
-        provinces,
-        localization,
-        areas: province_lists(game_data.areas),
-        regions: string_lists(game_data.regions),
-        superregions: string_lists(game_data.superregions),
-        continents: province_lists(game_data.continents),
-        culture_groups: string_lists(game_data.culture_groups),
-        trade_companies: sorted_strings(game_data.trade_companies),
-        personalities: sorted_strings(game_data.personalities),
-        advisors: sorted_strings(game_data.advisors),
-        religions,
-        land_units,
-        naval_units,
-        terrain: game_data.terrain.iter().map(String::as_str).collect(),
-        modifiers: game_data.modifiers.to_schema(),
-    };
-    let raw = game.encode();
-
-    // The app downloads data.bin for each save, so compress it hard: one
-    // frame of known size also keeps the decoder's window to the data.
-    std::fs::write(out_game_dir.join("data-raw.bin"), &raw)?;
-    std::fs::write(
-        out_game_dir.join("data.bin"),
-        zstd::bulk::compress(&raw, 19)?,
-    )?;
-
-    Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::file_provider::DirectoryProvider;
-
-    #[test]
-    fn countries_come_from_each_tag_file() {
-        let dir = tempfile::tempdir().unwrap();
-        let tags = dir.path().join("common/country_tags");
-        std::fs::create_dir_all(&tags).unwrap();
-        std::fs::write(
-            tags.join("00_countries.txt"),
-            "SWE = \"countries/Sweden.txt\"",
-        )
-        .unwrap();
-        std::fs::write(tags.join("01_more.txt"), "A01 = \"countries/Lorent.txt\"").unwrap();
-        let fs = DirectoryProvider::new(dir.path());
-        let mut localization: HashMap<String, String> = [
-            ("SWE", "Sweden"),
-            ("SWE_ADJ", "Swedish"),
-            ("A01", "Lorent"),
-            ("A01_ADJ", "Lorentish"),
-        ]
-        .map(|(key, value)| (key.to_string(), value.to_string()))
-        .into();
-
-        let countries = generate_countries(&fs, &localization).unwrap();
-        let countries: Vec<_> = countries
-            .iter()
-            .map(|x| (x.tag.as_str(), x.name.as_str(), x.adjective.as_str()))
-            .collect();
-        let expected = [("A01", "Lorent", "Lorentish"), ("SWE", "Sweden", "Swedish")];
-        assert_eq!(countries, expected);
-
-        localization.remove("A01_ADJ");
-        let error = generate_countries(&fs, &localization).err().unwrap();
-        assert_eq!(error.to_string(), "country A01 lacks an adjective");
-    }
-
-    #[test]
-    fn localization_keeps_what_is_quoted() {
-        let data = "l_english:\n # a comment\n andes_superregion:0 \"Andes\"\n ratio: \"1:2\"\n";
-        let expected = HashMap::from([
-            (String::from("andes_superregion"), String::from("Andes")),
-            (String::from("ratio"), String::from("1:2")),
-        ]);
-        assert_eq!(parse_localization(data), expected);
-    }
 }
