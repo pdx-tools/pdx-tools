@@ -1,4 +1,7 @@
 import { Suspense } from "react";
+import { Await } from "react-router";
+import { HydrationBoundary } from "@tanstack/react-query";
+import type { DehydratedState } from "@tanstack/react-query";
 import { cx } from "class-variance-authority";
 import { Link } from "@/components/Link";
 import { LoadingState } from "@/components/LoadingState";
@@ -43,7 +46,13 @@ function GameFilter({ game }: { game: FeedGame | undefined }) {
   );
 }
 
-export function SavesFeedPage({ game }: { game: FeedGame | undefined }) {
+export function SavesFeedPage({
+  game,
+  prefetch,
+}: {
+  game: FeedGame | undefined;
+  prefetch: Promise<DehydratedState>;
+}) {
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-8 p-5 md:p-9">
       <header className="flex flex-col gap-3">
@@ -52,15 +61,22 @@ export function SavesFeedPage({ game }: { game: FeedGame | undefined }) {
         </h1>
         <GameFilter game={game} />
       </header>
-      <Suspense fallback={<LoadingState />}>
-        <ErrorCatcher
-          fallback={(args) => (
-            <ErrorDisplay {...args} className="m-8" title="Failed to load shared saves" />
-          )}
-        >
-          <FeedList key={game ?? "all"} query={{ game }} />
-        </ErrorCatcher>
-      </Suspense>
+      <ErrorCatcher
+        key={game ?? "all"}
+        fallback={(args) => (
+          <ErrorDisplay {...args} className="m-8" title="Failed to load shared saves" />
+        )}
+      >
+        <Suspense fallback={<LoadingState />}>
+          <Await resolve={prefetch}>
+            {(dehydratedState) => (
+              <HydrationBoundary state={dehydratedState}>
+                <FeedList query={{ game }} />
+              </HydrationBoundary>
+            )}
+          </Await>
+        </Suspense>
+      </ErrorCatcher>
     </div>
   );
 }
