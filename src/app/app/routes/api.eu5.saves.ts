@@ -1,4 +1,5 @@
 import postgres from "postgres";
+import { eq } from "drizzle-orm";
 import { DrizzleQueryError } from "drizzle-orm/errors";
 import { ensureFeature, ensurePermissions } from "@/lib/auth";
 import { timeit } from "@/lib/timeit";
@@ -13,7 +14,7 @@ import { log } from "@/server-lib/logging";
 import { pdxMetrics } from "@/server-lib/metrics";
 import { captureEvent } from "@/server-lib/posthog";
 import { withCore } from "@/server-lib/middleware";
-import { eu5HeaderMetadata, uploadContentType } from "@/server-lib/models";
+import { eu5HeaderMetadata, saveExists, uploadContentType } from "@/server-lib/models";
 import type { SavePostResponse } from "@/server-lib/models";
 import { pdxStorage } from "@/server-lib/storage";
 import { pdxOg } from "@/server-lib/og";
@@ -147,6 +148,23 @@ export const action = withCore(async ({ request, context }: Route.ActionArgs) =>
     const { db, close } = usingDb(context);
     try {
       await db.insert(table.eu5Saves).values(newSave);
+    } catch (error) {
+      // A unique constraint violation is taken to be idx_eu5_save_hash: the
+      // save is already uploaded, so point to it.
+      if (
+        error instanceof DrizzleQueryError &&
+        error.cause instanceof postgres.PostgresError &&
+        error.cause.code === "23505"
+      ) {
+        const [existing] = await db
+          .select({ id: table.eu5Saves.id })
+          .from(table.eu5Saves)
+          .where(eq(table.eu5Saves.hash, newSave.hash));
+        throw existing
+          ? Response.json(saveExists(existing.id), { status: 400 })
+          : new ValidationError("save already exists");
+      }
+      throw error;
     } finally {
       close();
     }
@@ -161,14 +179,6 @@ export const action = withCore(async ({ request, context }: Route.ActionArgs) =>
           log.exception(cleanupError, { msg: "unable to delete failed EU5 upload", saveId }),
         ),
     );
-
-    if (
-      error instanceof DrizzleQueryError &&
-      error.cause instanceof postgres.PostgresError &&
-      error.cause.code === "23505"
-    ) {
-      throw new ValidationError("save already exists");
-    }
     throw error;
   });
 

@@ -119,6 +119,13 @@ export interface SavePostResponse {
   save_id: string;
 }
 
+/** The error response to an upload of a save that is already uploaded */
+export function saveExists(saveId: string) {
+  return { name: "SaveExistsError", msg: "save already exists", save_id: saveId } as const;
+}
+
+export type SaveExistsResponse = ReturnType<typeof saveExists>;
+
 /**
  * The most entries in one request to the admin reprocess endpoint, so that
  * one request carries a whole reprocess: more than twice the EU4 saves of

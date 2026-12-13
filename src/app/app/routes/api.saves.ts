@@ -1,4 +1,5 @@
 import postgres from "postgres";
+import { eq } from "drizzle-orm";
 import { DrizzleQueryError } from "drizzle-orm/errors";
 import { ensurePermissions } from "@/lib/auth";
 import { timeit } from "@/lib/timeit";
@@ -13,7 +14,7 @@ import { log } from "@/server-lib/logging";
 import { pdxMetrics } from "@/server-lib/metrics";
 import { captureEvent } from "@/server-lib/posthog";
 import { withCore } from "@/server-lib/middleware";
-import { headerMetadata, uploadContentType, uploadMetadata } from "@/server-lib/models";
+import { headerMetadata, saveExists, uploadContentType, uploadMetadata } from "@/server-lib/models";
 import type { SavePostResponse } from "@/server-lib/models";
 import { pdxOg } from "@/server-lib/og";
 import { pdxStorage } from "@/server-lib/storage";
@@ -167,6 +168,24 @@ export const action = withCore(async ({ request, context }: Route.ActionArgs) =>
         await tx.insert(table.eu4Saves).values(newSave);
         await uploadTask;
       });
+    } catch (error) {
+      // A unique constraint violation is taken to be idx_eu4_save_hash: the
+      // save is already uploaded, so point to it.
+      // https://www.postgresql.org/docs/current/errcodes-appendix.html
+      if (
+        error instanceof DrizzleQueryError &&
+        error.cause instanceof postgres.PostgresError &&
+        error.cause.code === "23505"
+      ) {
+        const [existing] = await db
+          .select({ id: table.eu4Saves.id })
+          .from(table.eu4Saves)
+          .where(eq(table.eu4Saves.hash, newSave.hash));
+        throw existing
+          ? Response.json(saveExists(existing.id), { status: 400 })
+          : new ValidationError("save already exists");
+      }
+      throw error;
     } finally {
       close();
     }
@@ -199,18 +218,6 @@ export const action = withCore(async ({ request, context }: Route.ActionArgs) =>
         log.exception(err, { msg: "unable to delete uploaded save file", saveId });
       });
     cloudflare.ctx.waitUntil(deleteUploadedFile);
-
-    // If we have a unique constraint violation, let's assume it is the
-    // idx_save_hash and throw a validation error.
-    // https://www.postgresql.org/docs/current/errcodes-appendix.html
-    if (
-      ex instanceof DrizzleQueryError &&
-      ex.cause instanceof postgres.PostgresError &&
-      ex.cause.code === "23505"
-    ) {
-      throw new ValidationError("save already exists");
-    }
-
     throw ex;
   }
 });
