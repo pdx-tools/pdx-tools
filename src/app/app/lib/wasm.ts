@@ -1,6 +1,5 @@
 import { fetchOk } from "@/lib/fetch";
 import { check } from "@/lib/isPresent";
-import { transfer } from "comlink";
 import { timeAsync } from "./timeit";
 
 type Allocated = {
@@ -9,7 +8,7 @@ type Allocated = {
 
 type Wasm<P> = {
   default(path: { module_or_path: P }): Promise<unknown>;
-  melt(data: Uint8Array): Uint8Array;
+  melt(data: Uint8Array): Blob;
   set_tokens(tokens: Uint8Array): void;
 };
 
@@ -82,12 +81,9 @@ export function createWasmGame<WasmModule extends Wasm<P>, SaveFile extends Allo
       }
     }
 
-    async melt(): Promise<Uint8Array<ArrayBuffer>> {
+    async melt(): Promise<Blob> {
       const data = await this.viewData();
-
-      // we know that wasm-bindgen does not return shared array buffers.
-      const melt = this.module.melt(data) as Uint8Array<ArrayBuffer>;
-      return transfer(melt, [melt.buffer]);
+      return this.module.melt(data);
     }
 
     stash(data: Uint8Array<ArrayBuffer>, stashOp: StashOp) {

@@ -2,7 +2,7 @@ use jomini::common::{Date, PdsDate};
 use models::{
     Vic3CountryGraphData, Vic3CountryGraphDataResponse, Vic3GoodPrice, Vic3GraphData, Vic3Metadata,
 };
-use std::io::Cursor;
+use std::io::Write;
 use tsify::{Ts, Tsify};
 use vic3save::markets::{Vic3GoodEstimationError, goods_price_based_on_buildings};
 use vic3save::savefile::Vic3Country;
@@ -10,6 +10,7 @@ use vic3save::stats::{Vic3CountryStatsRateIter, Vic3StatsGDPIter};
 use vic3save::{DeserializeVic3, MeltOptions, Vic3Melt};
 use vic3save::{FailedResolveStrategy, Vic3Error, Vic3File, savefile::Vic3Save};
 use wasm_bindgen::prelude::*;
+use wasm_pdx_core::blob::BlobWriter;
 
 mod models;
 mod tokens;
@@ -209,17 +210,16 @@ pub fn parse_save(data: &[u8]) -> Result<SaveFile, JsError> {
     Ok(s)
 }
 
-fn _melt(data: &[u8]) -> Result<Vec<u8>, Vic3Error> {
+fn _melt(data: &[u8], out: &mut impl Write) -> Result<(), Vic3Error> {
     let file = Vic3File::from_slice(data)?;
-    let mut out = Cursor::new(Vec::new());
     let options = MeltOptions::new().on_failed_resolve(FailedResolveStrategy::Ignore);
-    (&file).melt(options, tokens::get_tokens(), &mut out)?;
-    Ok(out.into_inner())
+    (&file).melt(options, tokens::get_tokens(), out)?;
+    Ok(())
 }
 
 #[wasm_bindgen]
-pub fn melt(data: &[u8]) -> Result<js_sys::Uint8Array, JsError> {
-    _melt(data)
-        .map(|x| js_sys::Uint8Array::from(x.as_slice()))
-        .map_err(JsError::from)
+pub fn melt(data: &[u8]) -> Result<web_sys::Blob, JsError> {
+    let mut out = BlobWriter::new();
+    _melt(data, &mut out)?;
+    Ok(out.finish()?)
 }

@@ -32,7 +32,7 @@ use eu5save::{Eu5ErrorKind, Eu5Melt};
 use eu5save::{FailedResolveStrategy, MeltOptions};
 use pdx_tokens::FlatResolver;
 use serde::{Deserialize, Serialize};
-use std::io::Cursor;
+use std::io::Write;
 use std::ops::Deref;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -159,7 +159,7 @@ impl From<Eu5MapMode> for MapMode {
 mod analysis;
 mod tokens;
 pub use tokens::set_tokens;
-use wasm_pdx_core::blob::{BlobReader, read_blob_start};
+use wasm_pdx_core::blob::{BlobReader, BlobWriter, read_blob_start};
 
 #[derive(Debug, Clone, Deserialize, Serialize, tsify::Tsify)]
 #[serde(tag = "type", content = "value")]
@@ -1477,30 +1477,28 @@ impl BufferParts {
     }
 }
 
-fn _melt(data: &[u8]) -> Result<Vec<u8>, eu5save::Eu5Error> {
-    let mut out = Cursor::new(Vec::new());
-
+fn _melt(data: &[u8], out: &mut impl Write) -> Result<(), eu5save::Eu5Error> {
     // A Zstd stream holds an uncompressed text save, and a text save melts
     // to itself, so the decoded stream is the melted save.
     if pdx_zstd::is_zstd_compressed(data) {
-        pdx_zstd::copy_decode(data, &mut out).map_err(|error| {
+        pdx_zstd::copy_decode(data, out).map_err(|error| {
             eu5save::Eu5Error::from(std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
                 error.to_string(),
             ))
         })?;
-        return Ok(out.into_inner());
+        return Ok(());
     }
 
     let file = eu5save::Eu5File::from_slice(data).map_err(Eu5ErrorKind::from)?;
     let options = MeltOptions::new().on_failed_resolve(FailedResolveStrategy::Ignore);
-    (&file).melt(options, tokens::get_tokens(), &mut out)?;
-    Ok(out.into_inner())
+    (&file).melt(options, tokens::get_tokens(), out)?;
+    Ok(())
 }
 
 #[wasm_bindgen]
-pub fn melt(data: &[u8]) -> Result<js_sys::Uint8Array, JsError> {
-    _melt(data)
-        .map(|x| js_sys::Uint8Array::from(x.as_slice()))
-        .map_err(JsError::from)
+pub fn melt(data: &[u8]) -> Result<web_sys::Blob, JsError> {
+    let mut out = BlobWriter::new();
+    _melt(data, &mut out)?;
+    Ok(out.finish()?)
 }
