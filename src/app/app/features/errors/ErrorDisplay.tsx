@@ -1,9 +1,10 @@
-import React from "react";
+import React, { useEffect } from "react";
 import { useAsyncError } from "react-router";
 import { cx } from "class-variance-authority";
 import ExclamationTriangleIcon from "@heroicons/react/24/outline/ExclamationTriangleIcon";
 import { Button } from "@/components/Button";
 import { Collapsible } from "@/components/Collapsible";
+import { captureException } from "@/lib/captureException";
 import { getErrorMessage } from "@/lib/getErrorMessage";
 import { DISCORD_INVITE_URL } from "@/lib/links";
 import { Link } from "@/components/Link";
@@ -129,7 +130,14 @@ export const ErrorDisplay = ({
   );
 };
 
-/** An `<Await errorElement>` that shows why the awaited promise rejected. */
-export const AsyncErrorDisplay = (props: Omit<ErrorDisplayProps, "error">) => (
-  <ErrorDisplay {...props} error={useAsyncError()} />
-);
+/**
+ * An `<Await errorElement>` that reports and shows why the awaited promise
+ * rejected. React Router passes the rejection to no error boundary.
+ */
+export const AsyncErrorDisplay = (props: Omit<ErrorDisplayProps, "error" | "eventId">) => {
+  const error = useAsyncError();
+  useEffect(() => {
+    captureException(error);
+  }, [error]);
+  return <ErrorDisplay {...props} error={error} />;
+};

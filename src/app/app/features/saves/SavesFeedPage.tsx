@@ -61,24 +61,25 @@ export function SavesFeedPage({
         </h1>
         <GameFilter game={game} />
       </header>
-      <ErrorCatcher
-        fallback={(args) => (
-          <ErrorDisplay {...args} className="m-8" title="Failed to load shared saves" />
-        )}
-      >
-        <Suspense fallback={<LoadingState />}>
-          <Await
-            resolve={prefetch}
-            errorElement={<AsyncErrorDisplay className="m-8" title="Failed to load shared saves" />}
-          >
-            {(dehydratedState) => (
+      <Suspense fallback={<LoadingState />}>
+        <Await
+          resolve={prefetch}
+          errorElement={<AsyncErrorDisplay className="m-8" title="Failed to load shared saves" />}
+        >
+          {(dehydratedState) => (
+            <ErrorCatcher
+              key={game ?? "all"}
+              fallback={(args) => (
+                <ErrorDisplay {...args} className="m-8" title="Failed to load shared saves" />
+              )}
+            >
               <HydrationBoundary state={dehydratedState}>
-                <FeedList key={game ?? "all"} query={{ game }} />
+                <FeedList query={{ game }} />
               </HydrationBoundary>
-            )}
-          </Await>
-        </Suspense>
-      </ErrorCatcher>
+            </ErrorCatcher>
+          )}
+        </Await>
+      </Suspense>
     </div>
   );
 }
