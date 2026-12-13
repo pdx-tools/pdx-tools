@@ -3,6 +3,7 @@ import { ServerRouter } from "react-router";
 import { renderToReadableStream } from "react-dom/server";
 import { log } from "./server-lib/logging";
 import { mediaOrigin } from "./lib/media";
+import { reportedStreamErrors } from "./server-lib/middleware";
 
 export { handleError } from "./server-lib/middleware";
 
@@ -28,7 +29,7 @@ export default async function handleRequest(
     {
       signal: controller.signal,
       onError(error: unknown) {
-        if (!controller.signal.aborted) {
+        if (!controller.signal.aborted && !reportedStreamErrors.has(error as object)) {
           log.exception(error, { msg: "streaming error" });
         }
         responseStatusCode = 500;

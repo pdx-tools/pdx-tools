@@ -85,6 +85,12 @@ export function handleError(error: unknown, { request }: LoaderFunctionArgs | Ac
   log.exception(error, { ...requestLogFields(request), msg: "server error" });
 }
 
+/**
+ * Errors of streamed loader data that `withCore` reported. A document render
+ * rethrows them, so its `onError` skips them.
+ */
+export const reportedStreamErrors = new WeakSet<object>();
+
 export function withCore<A1 extends LoaderFunctionArgs, T extends Array<unknown>, R>(
   fn: (a1: A1, ...args: T) => Promise<R>,
 ) {
@@ -96,7 +102,11 @@ export function withCore<A1 extends LoaderFunctionArgs, T extends Array<unknown>
         // the original promise.
         if (typeof data === "object" && data !== null) {
           for (const value of Object.values(data)) {
-            if (value instanceof Promise) value.catch((err: unknown) => handleError(err, a1));
+            if (!(value instanceof Promise)) continue;
+            value.catch((err: unknown) => {
+              if (typeof err === "object" && err !== null) reportedStreamErrors.add(err);
+              handleError(err, a1);
+            });
           }
         }
         return data;
