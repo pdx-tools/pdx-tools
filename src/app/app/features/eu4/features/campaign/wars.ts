@@ -62,11 +62,18 @@ export function laneBars(wars: readonly LaneWar[], end: number): { bars: LaneBar
 }
 
 /**
- * Of the wars under the pointer, the one that began last, so a click reaches
- * each war just after its start, however many share the last row.
+ * Of the wars under the pointer, those in its row if any, the one that began
+ * last, so a click reaches each war just after its start, however many share
+ * the last row.
  */
-export function laneWarAt(wars: readonly LaneWar[], found: readonly number[]): number | undefined {
-  return found.reduce<number | undefined>(
+export function laneWarAt(
+  wars: readonly LaneWar[],
+  bars: readonly LaneBar[],
+  found: readonly number[],
+  row: number,
+): number | undefined {
+  const inRow = found.filter((i) => bars.some((bar) => bar.war === i && bar.row === row));
+  return (inRow.length ? inRow : found).reduce<number | undefined>(
     (best, i) => (best === undefined || wars[i].from > wars[best].from ? i : best),
     undefined,
   );

@@ -82,6 +82,10 @@ export function WarLane({
   const order = wars.map((_, i) => i).sort((a, b) => wars[a].from - wars[b].from);
   const pointAt = (event: React.MouseEvent<HTMLDivElement>) =>
     event.clientX - event.currentTarget.getBoundingClientRect().left + left - HIT;
+  const rowAt = (event: React.MouseEvent<HTMLDivElement>) => {
+    const y = event.clientY - event.currentTarget.getBoundingClientRect().top - HIT;
+    return Math.min(rows - 1, Math.max(0, Math.floor((y + LANE_HEIGHT / 2) / (ROW + 1))));
+  };
   const shown = hovered.map((i) => wars[i]).filter(Boolean);
   // Many wars at once are listed by name in two columns; their bars and the shade give
   // the dates.
@@ -154,7 +158,7 @@ export function WarLane({
         }}
         onMouseLeave={() => setHovered([])}
         onClick={(event) => {
-          const war = laneWarAt(wars, hits(pointAt(event)));
+          const war = laneWarAt(wars, bars, hits(pointAt(event)), rowAt(event));
           if (war !== undefined) onOpen(wars[war]);
         }}
       />

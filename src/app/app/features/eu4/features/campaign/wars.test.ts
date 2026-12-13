@@ -56,10 +56,21 @@ describe("laneBars", () => {
     // At 500 all twelve run: three rows of their own, then the shared last row.
     const at500 = bars.filter((x) => x.from <= 500 && x.to > 500).map((x) => x.row);
     expect(at500).toEqual([0, 1, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3]);
-    // Just after its join, a click opens that war.
+    // Just after its join, a click in its row opens that war.
     const under = (day: number) =>
       wars.flatMap((war, i) => (war.from <= day && day <= war.to ? [i] : []));
-    wars.forEach((war, i) => expect(laneWarAt(wars, under(war.from + 1))).toBe(i));
+    const rowOf = (war: number) => bars.find((x) => x.war === war)!.row;
+    wars.forEach((war, i) => expect(laneWarAt(wars, bars, under(war.from + 1), rowOf(i))).toBe(i));
+  });
+
+  it("opens the war in the row clicked, not one that began later in another", () => {
+    const wars = lane([
+      [0, 100],
+      [40, 60],
+    ]);
+    const { bars } = laneBars(wars, 200);
+    expect(laneWarAt(wars, bars, [0, 1], 0)).toBe(0);
+    expect(laneWarAt(wars, bars, [0, 1], 1)).toBe(1);
   });
 });
 
