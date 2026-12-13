@@ -27,8 +27,8 @@ struct ShadeUniforms {
     enable_owner_borders: u32,
 
     interaction_mask: u32,
-    // Physical pixels per logical pixel
-    scale_factor: f32,
+    // Stripe period in physical pixels
+    stripe_width: f32,
     // Screen-space offset of the stripe pattern so stripes stay anchored to
     // the world while the view pans
     stripe_phase_x: f32,
@@ -112,9 +112,6 @@ const DIMMED_EDGE_SCALE = 0.5;
 // Around a focused location, the selection moves this part of the way to
 // the dimmed color
 const SOFTENED_SHARE = 0.5;
-
-// Stripe period in logical pixels
-const STRIPE_WIDTH = 8.0;
 
 const TAU = acos(-1.0) * 2.0;
 
@@ -376,12 +373,10 @@ fn scan_surroundings(
     return result;
 }
 
-// Screen-space stripe blend factor (consistent thickness across zoom)
 fn stripe_blend_factor(screen: vec2<f32>) -> f32 {
-    let stripe_px = STRIPE_WIDTH * uniforms.scale_factor;
     let phase = vec2<f32>(uniforms.stripe_phase_x, uniforms.stripe_phase_y);
     let anchored = screen + phase;
-    let pattern_val = (anchored.x + anchored.y) / stripe_px;
+    let pattern_val = (anchored.x + anchored.y) / uniforms.stripe_width;
 
     let wave = 0.5 + 0.5 * cos(pattern_val * TAU);
     let edge = fwidth(wave);

@@ -56,16 +56,27 @@ impl JumpZoom {
 /// Represents the bounds of the current viewport in world coordinates
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ViewportBounds {
-    pub rect: WorldRect<u32>,
+    pub rect: WorldRect<f32>,
     pub zoom_level: f32,
 }
 
 impl ViewportBounds {
-    pub fn new(size: WorldSize<u32>) -> Self {
+    pub fn new(rect: WorldRect<u32>) -> Self {
         Self {
-            rect: Rect::new(WorldPoint::new(0, 0), size),
+            rect: rect.as_f32(),
             zoom_level: 1.0,
         }
+    }
+
+    /// The view in whole world pixels
+    pub fn snapped(&self) -> WorldRect<u32> {
+        Rect::new(
+            WorldPoint::new(
+                self.rect.origin.x.round() as u32,
+                self.rect.origin.y.round() as u32,
+            ),
+            WorldSize::new(self.rect.size.width as u32, self.rect.size.height as u32),
+        )
     }
 }
 
@@ -95,7 +106,9 @@ pub struct MapViewport {
 }
 
 impl MapViewport {
-    const MAX_ZOOM: f32 = 2.0;
+    /// The closest zoom. Past one world pixel per screen pixel, the
+    /// renderer smooths the outlines, so the map stays sharp this close.
+    const MAX_ZOOM: f32 = 6.0;
 
     /// Create a new MapController with the given canvas and tile dimensions
     pub fn new(canvas_size: LogicalSize<u32>, tile_size: WorldSize<u32>) -> Self {
@@ -137,7 +150,7 @@ impl MapViewport {
 
         // Update zoom level with dynamic minimum zoom bounds checking
         self.zoom_level *= zoom_delta;
-        self.zoom_level = self.zoom_level.clamp(self.min_zoom(), Self::MAX_ZOOM);
+        self.zoom_level = self.clamp_zoom(self.zoom_level);
         self.set_world_point_under_cursor(world, cursor);
     }
 
@@ -154,14 +167,7 @@ impl MapViewport {
             .max(Self::min_zoom_for_canvas(size, self.map_size));
 
         // Ensure viewport position is still valid with new dimensions
-        // Remove horizontal bounds checking (wraparound), keep vertical bounds
-        let world_height = (size.height as f32 / self.zoom_level) as u32;
-        let max_y = self.map_size.height.saturating_sub(world_height) as f32;
-        self.viewport_position.x = self
-            .viewport_position
-            .x
-            .rem_euclid(self.map_size.width as f32);
-        self.viewport_position.y = self.viewport_position.y.clamp(0.0, max_y);
+        self.set_position_clamped(self.viewport_position);
     }
 
     /// Show all of `rect`, as large as the zoom limits allow, centered on
@@ -169,7 +175,7 @@ impl MapViewport {
     pub fn fit(&mut self, rect: WorldRect<u32>) {
         let zoom_x = self.canvas_size.width as f32 / rect.size.width.max(1) as f32;
         let zoom_y = self.canvas_size.height as f32 / rect.size.height.max(1) as f32;
-        self.zoom_level = zoom_x.min(zoom_y).clamp(self.min_zoom(), Self::MAX_ZOOM);
+        self.zoom_level = self.clamp_zoom(zoom_x.min(zoom_y));
 
         let world = WorldPoint::new(
             rect.origin.x as f32 + rect.size.width as f32 / 2.0,
@@ -193,24 +199,17 @@ impl MapViewport {
     }
 
     /// Get the world area currently being displayed (in world coordinates)
-    fn world_area(&self) -> WorldSize<u32> {
-        let world_width = (self.canvas_size.width as f32 / self.zoom_level) as u32;
-        let world_height = (self.canvas_size.height as f32 / self.zoom_level) as u32;
-        WorldSize::new(world_width, world_height)
+    fn world_area(&self) -> WorldSize<f32> {
+        WorldSize::new(
+            self.canvas_size.width as f32 / self.zoom_level,
+            self.canvas_size.height as f32 / self.zoom_level,
+        )
     }
 
     /// Get viewport bounds in world coordinates
     pub fn viewport_bounds(&self) -> ViewportBounds {
-        let size = self.world_area();
-        let max_y = self.map_size.height.saturating_sub(size.height) as f32;
-        let origin_x = self
-            .viewport_position
-            .x
-            .round()
-            .rem_euclid(self.map_size.width as f32);
-        let origin_y = self.viewport_position.y.round().clamp(0.0, max_y);
         ViewportBounds {
-            rect: Rect::new(WorldPoint::new(origin_x as u32, origin_y as u32), size),
+            rect: Rect::new(self.viewport_position, self.world_area()),
             zoom_level: self.zoom_level,
         }
     }
@@ -221,13 +220,10 @@ impl MapViewport {
             return;
         }
 
-        let world_area = self.world_area();
-        let max_y = self.map_size.height.saturating_sub(world_area.height) as f32;
-        let new_viewport_x = self.viewport_position.x + delta.x;
-        let new_viewport_y = self.viewport_position.y + delta.y;
-
-        self.viewport_position.x = new_viewport_x.rem_euclid(self.map_size.width as f32);
-        self.viewport_position.y = new_viewport_y.clamp(0.0, max_y);
+        self.set_position_clamped(WorldPoint::new(
+            self.viewport_position.x + delta.x,
+            self.viewport_position.y + delta.y,
+        ));
     }
 
     /// Convert canvas coordinates to world coordinates
@@ -254,15 +250,10 @@ impl MapViewport {
         world: WorldPoint<f32>,
         canvas: LogicalPoint<f32>,
     ) {
-        let world_height = self.canvas_size.height as f32 / self.zoom_level;
-        let new_viewport_x = world.x - canvas.x / self.zoom_level;
-        let new_viewport_y = world.y - canvas.y / self.zoom_level;
-
-        // Apply bounds checking - horizontal wraparound, vertical clamping
-        let max_y = self.map_size.height - (world_height as u32);
-
-        self.viewport_position.x = new_viewport_x.rem_euclid(self.map_size.width as f32);
-        self.viewport_position.y = new_viewport_y.clamp(0.0, max_y as f32);
+        self.set_position_clamped(WorldPoint::new(
+            world.x - canvas.x / self.zoom_level,
+            world.y - canvas.y / self.zoom_level,
+        ));
     }
 
     /// Convert a canvas-space rectangle to one or two world-space AABBs,
@@ -318,10 +309,15 @@ impl MapViewport {
         self.map_size
     }
 
-    /// Set viewport position, applying the same wrap/clamp rules as `pan_by`.
+    /// The size of the canvas in logical pixels.
+    pub fn canvas_size(&self) -> LogicalSize<u32> {
+        self.canvas_size
+    }
+
+    /// Set viewport position: x wraps around the map, and y stops at its
+    /// edges.
     pub fn set_position_clamped(&mut self, pos: WorldPoint<f32>) {
-        let world_height = self.canvas_size.height as f32 / self.zoom_level;
-        let max_y = (self.map_size.height as f32 - world_height).max(0.0);
+        let max_y = (self.map_size.height as f32 - self.world_area().height).max(0.0);
         self.viewport_position.x = pos.x.rem_euclid(self.map_size.width as f32);
         self.viewport_position.y = pos.y.clamp(0.0, max_y);
     }
@@ -407,7 +403,7 @@ impl MapViewport {
         world: WorldPoint<f32>,
         canvas: LogicalPoint<f32>,
     ) {
-        self.zoom_level = zoom.clamp(self.min_zoom(), Self::MAX_ZOOM);
+        self.zoom_level = self.clamp_zoom(zoom);
         self.set_world_point_under_cursor(world, canvas);
     }
 
@@ -440,8 +436,11 @@ impl MapViewport {
         self.resolve_pan(target, insets).is_none()
     }
 
-    fn min_zoom(&self) -> f32 {
-        Self::min_zoom_for_canvas(self.canvas_size, self.map_size)
+    /// The nearest zoom in the limits. A canvas larger than the map at its
+    /// closest zoom is filled all the same.
+    fn clamp_zoom(&self, zoom: f32) -> f32 {
+        zoom.min(Self::MAX_ZOOM)
+            .max(Self::min_zoom_for_canvas(self.canvas_size, self.map_size))
     }
 
     fn min_zoom_for_canvas(canvas_size: LogicalSize<u32>, map_size: WorldSize<u32>) -> f32 {
@@ -566,24 +565,12 @@ mod tests {
     fn test_viewport_bounds_display() {
         let bounds = ViewportBounds {
             rect: crate::units::WorldRect::new(
-                crate::units::WorldPoint::new(100u32, 200u32),
-                crate::units::WorldSize::new(1920u32, 1080u32),
+                crate::units::WorldPoint::new(100.5, 200.0),
+                crate::units::WorldSize::new(1920.0, 1080.0),
             ),
             zoom_level: 1.5,
         };
-        assert_eq!(format!("{}", bounds), "1920x1080@(100,200) z:1.50");
-    }
-
-    #[test]
-    fn test_viewport_bounds_display_origin_zero() {
-        let bounds = ViewportBounds {
-            rect: crate::units::WorldRect::new(
-                crate::units::WorldPoint::new(0u32, 0u32),
-                crate::units::WorldSize::new(800u32, 600u32),
-            ),
-            zoom_level: 2.0,
-        };
-        assert_eq!(format!("{}", bounds), "800x600@(0,0) z:2.00");
+        assert_eq!(format!("{}", bounds), "1920x1080@(100.5,200) z:1.50");
     }
 
     fn make_viewport_at(
@@ -891,6 +878,7 @@ mod tests {
         }
 
         let moved = viewport.viewport_bounds();
-        assert_eq!(moved.rect.origin.x - initial.rect.origin.x, 1);
+        let panned = moved.rect.origin.x - initial.rect.origin.x;
+        assert!((panned - 1.0).abs() < 1e-4, "{panned}");
     }
 }
