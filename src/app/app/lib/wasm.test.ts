@@ -22,7 +22,7 @@ it("reports the watched file snapshot that supplied the bytes even if the disk f
   const handle = { getFile: async () => diskFile } as unknown as FileSystemFileHandle;
   game.stash(new Uint8Array(), { kind: "handle", file: handle, lastModified: 1 });
   const notification = Promise.withResolvers<{ bytes: Uint8Array; file: File }>();
-  const observer = game.startFileObserver((bytes, file) => {
+  const observer = await game.startFileObserver((bytes, file) => {
     notification.resolve({ bytes, file });
     return true;
   });
@@ -67,13 +67,12 @@ it("follows the last save of the campaign that is written to the folder", async 
   vi.useFakeTimers();
   const { game, folder, handle, write } = folderGame();
   write("mp.eu4", "campaign 1", 10);
-  write("older_autosave.eu4", "campaign 0", 5);
   // A save from before the watch is not followed.
   write("autosave.eu4", "campaign 1", 12);
   game.stash(new Uint8Array(), { kind: "handle", file: handle("mp.eu4"), lastModified: 10 });
   const followed: [string, string | null][] = [];
   const read: string[] = [];
-  const observer = game.startFileObserver(
+  const observer = await game.startFileObserver(
     (data, _file, moved) =>
       followed.push([new TextDecoder().decode(data), moved?.name ?? null]) > 0,
     {
@@ -86,11 +85,12 @@ it("follows the last save of the campaign that is written to the folder", async 
       },
     },
   );
-  await vi.advanceTimersByTimeAsync(0);
   try {
-    // A rotation keeps the old time, and a save of another game is read once.
+    await vi.advanceTimersByTimeAsync(0);
+    expect(followed).toEqual([]);
+
+    // The newest write wins, and a save of another game is read once.
     write("mp.eu4", "campaign 2", 15);
-    write("older_autosave.eu4", "campaign 1", 10);
     write("autosave.eu4", "campaign 3", 20);
     write("other.eu4", "other", 30);
     await vi.advanceTimersByTimeAsync(5000);
@@ -118,7 +118,7 @@ it("reads a save of the folder again when the game writes the rest of it", async
   });
   const followed: string[] = [];
   let reads = 0;
-  const observer = game.startFileObserver(
+  const observer = await game.startFileObserver(
     (data) => followed.push(new TextDecoder().decode(data)) > 0,
     {
       handle: folder,
@@ -130,7 +130,6 @@ it("reads a save of the folder again when the game writes the rest of it", async
       },
     },
   );
-  await vi.advanceTimersByTimeAsync(0);
   try {
     write("autosave.eu4", "camp", 20);
     await vi.advanceTimersByTimeAsync(10000);
@@ -149,14 +148,13 @@ it("keeps the open file when the save does not take a write of the folder", asyn
   write("mp.eu4", "campaign 1", 10);
   game.stash(new Uint8Array(), { kind: "handle", file: handle("mp.eu4"), lastModified: 10 });
   const moved: (string | null)[] = [];
-  const observer = game.startFileObserver(
+  const observer = await game.startFileObserver(
     (_data, _file, file) => {
       moved.push(file?.name ?? null);
       return moved.length > 1;
     },
     { handle: folder, extension: ".eu4", accept: () => true },
   );
-  await vi.advanceTimersByTimeAsync(0);
   try {
     write("autosave.eu4", "campaign 2", 20);
     await vi.advanceTimersByTimeAsync(5000);

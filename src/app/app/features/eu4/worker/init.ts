@@ -116,7 +116,7 @@ export function supportsFileObserver() {
 }
 
 export type FileObservationFrequency = Parameters<typeof wasm.save.reparse>[0];
-let observer: ReturnType<(typeof wasm)["startFileObserver"]> | undefined;
+let observer: Awaited<ReturnType<(typeof wasm)["startFileObserver"]>> | undefined;
 
 export type WatchedSave = {
   meta: EnhancedMeta;
@@ -130,7 +130,7 @@ export type WatchedSave = {
  * Reparse each later write of the open save. With a folder, follow the saves
  * of the open campaign in it, such as autosaves, which have another name.
  */
-export function startFileObserver(
+export async function startFileObserver(
   frequency: FileObservationFrequency,
   /** Show the reparsed save. The watch reads the file of a save that was shown. */
   cb: (save: WatchedSave) => Promise<boolean>,
@@ -144,7 +144,7 @@ export function startFileObserver(
     accept: (data: Uint8Array) =>
       wasm.module.read_save_identity(data).playthroughId === playthroughId,
   };
-  observer = wasm.startFileObserver(async (data, file, moved) => {
+  observer = await wasm.startFileObserver(async (data, file, moved) => {
     try {
       const reparse = timeSync(
         (result) =>

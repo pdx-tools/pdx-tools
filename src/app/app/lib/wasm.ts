@@ -111,7 +111,7 @@ export function createWasmGame<WasmModule extends Wasm<P>, SaveFile extends Allo
      * when it is not the open file. The callback tells whether the open save
      * took the write, and so reads its file from now on.
      */
-    startFileObserver(
+    async startFileObserver(
       callback: (
         data: Uint8Array,
         file: File,
@@ -130,8 +130,6 @@ export function createWasmGame<WasmModule extends Wasm<P>, SaveFile extends Allo
       const rejected = new Map<string, number>();
       let timeoutHandle: ReturnType<typeof setTimeout>;
       let stopped = false;
-      // The saves in the folder before the watch are not its writes.
-      let seeded = folder === undefined;
 
       function intervalCheck() {
         // The game may still be writing the save. Try again on the next tick.
@@ -154,31 +152,10 @@ export function createWasmGame<WasmModule extends Wasm<P>, SaveFile extends Allo
         }
 
         // A rename keeps the time of a write, so a rotated autosave is not a write.
-        const handles: FileSystemFileHandle[] = [];
-        for await (const handle of folder.handle.values()) {
-          if (handle.kind === "file" && handle.name.toLowerCase().endsWith(folder.extension)) {
-            handles.push(handle);
-          }
-        }
-        // In parallel, a sweep of 1000 saves takes about a third of the time.
-        const files = await Promise.all(handles.map((x) => x.getFile().catch(() => null)));
-
-        const written: { handle: FileSystemFileHandle; file: File }[] = [];
-        let newest = lastModified;
-        for (const [i, handle] of handles.entries()) {
-          const file = files[i];
-          if (file === null) continue;
-          newest = Math.max(newest, file.lastModified);
-          if (file.lastModified <= lastModified) continue;
-          if (rejected.get(handle.name) === file.lastModified) continue;
-          written.push({ handle, file });
-        }
-        if (!seeded) {
-          seeded = true;
-          lastModified = newest;
-          return null;
-        }
-
+        const written = (await listSaves(folder)).filter(
+          ({ handle, file }) =>
+            file.lastModified > lastModified && rejected.get(handle.name) !== file.lastModified,
+        );
         written.sort((a, b) => b.file.lastModified - a.file.lastModified);
         for (const { handle, file } of written) {
           // A save that is still written cannot be read, so it is read on the next tick.
@@ -199,6 +176,21 @@ export function createWasmGame<WasmModule extends Wasm<P>, SaveFile extends Allo
         return null;
       }
 
+      async function listSaves(folder: WatchedFolder) {
+        const handles: FileSystemFileHandle[] = [];
+        for await (const handle of folder.handle.values()) {
+          if (handle.kind === "file" && handle.name.toLowerCase().endsWith(folder.extension)) {
+            handles.push(handle);
+          }
+        }
+        // In parallel, a sweep of 1000 saves takes about a third of the time.
+        const files = await Promise.all(handles.map((x) => x.getFile().catch(() => null)));
+        return handles.flatMap((handle, i) => {
+          const file = files[i];
+          return file === null ? [] : [{ handle, file }];
+        });
+      }
+
       async function poll() {
         const write = await nextWrite();
         if (write === null || stopped) return;
@@ -211,6 +203,10 @@ export function createWasmGame<WasmModule extends Wasm<P>, SaveFile extends Allo
         stashed = { kind: "handle", file: current!, lastModified };
       }
 
+      // The saves in the folder before the watch are not its writes.
+      for (const { file } of folder ? await listSaves(folder) : []) {
+        lastModified = Math.max(lastModified, file.lastModified);
+      }
       intervalCheck();
 
       return {

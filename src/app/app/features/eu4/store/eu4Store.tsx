@@ -543,19 +543,13 @@ export const createEu4Store = async ({
           return true;
         };
 
-        // Start is off while the worker starts the watch.
+        await getEu4Worker().startFileObserver(
+          frequency,
+          // The worker waits for each follow, so they come one at a time.
+          proxy((save: WatchedSave) => (following = follow(save))),
+          folder,
+        );
         set({ watcher: { ...get().watcher, status: "running" } });
-        try {
-          await getEu4Worker().startFileObserver(
-            frequency,
-            // The worker waits for each follow, so they come one at a time.
-            proxy((save: WatchedSave) => (following = follow(save))),
-            folder,
-          );
-        } catch (error) {
-          set({ watcher: { ...get().watcher, status: "idle" } });
-          throw error;
-        }
       },
 
       stopWatcher: async () => {
