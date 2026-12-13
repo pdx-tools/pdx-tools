@@ -344,6 +344,7 @@ class Eu5Session {
         kind: "Save parsed",
         game: "eu5",
         source: store.getState().input.kind === "server" ? "remote" : "local",
+        step: this.pendingStep !== null,
       });
     }
     this.update({ status: "success", data: store, stepping: false });

@@ -7,6 +7,8 @@ export type Event =
       kind: "Save parsed";
       game: DetectedDataType;
       source: "local" | "remote" | "watched";
+      /** The save was opened by stepping through a campaign. */
+      step?: boolean;
     }
   | {
       kind: "Save melted" | "Save downloaded";

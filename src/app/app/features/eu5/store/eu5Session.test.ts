@@ -202,6 +202,23 @@ describe("EU5 campaign transitions", () => {
     expect(mocks.terminate).toHaveBeenCalledOnce();
   });
 
+  it("reports campaign steps apart from opened saves", async () => {
+    await openSession();
+    expect(mocks.emit).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ kind: "Save parsed", step: false }),
+    );
+
+    mocks.emit.mockClear();
+    await stepEu5Session(save("next"));
+    // A target on another patch replaces the map.
+    mocks.load.mockResolvedValueOnce(null);
+    await stepEu5Session(save("another-patch"));
+    expect(mocks.emit.mock.calls).toEqual([
+      [expect.objectContaining({ kind: "Save parsed", step: true })],
+      [expect.objectContaining({ kind: "Save parsed", step: true })],
+    ]);
+  });
+
   it("restores the previous session before rejecting a failed step", async () => {
     const previous = save("previous");
     const session = await openSession(previous);
