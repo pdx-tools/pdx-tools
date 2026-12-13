@@ -63,6 +63,8 @@ type DataTableProps<TData extends RowData> = {
   orderKey?: object;
   /** Receives the rows that the filters keep, each time they change. */
   onFilteredRowsChange?: (rows: TData[]) => void;
+  /** Receives the row with the pointer, and null once the pointer leaves the rows. */
+  onRowHover?: (row: TData | null) => void;
 } & Omit<Partial<AppTableOptions<TData>>, "columns" | "data"> &
   ComponentProps<typeof Table>;
 
@@ -79,6 +81,7 @@ export function DataTable<TData extends RowData & Partial<{ rowSpan: number }>>(
   rowNoun,
   orderKey,
   onFilteredRowsChange,
+  onRowHover,
   size,
   ...options
 }: DataTableProps<TData>) {
@@ -273,10 +276,14 @@ export function DataTable<TData extends RowData & Partial<{ rowSpan: number }>>(
             </Table.Row>
           ))}
         </Table.Header>
-        <Table.Body>
+        <Table.Body onMouseLeave={onRowHover && (() => onRowHover(null))}>
           {rows.length ? (
             rows.map((row) => (
-              <Table.Row key={row.id} data-state={row.getIsSelected() && "selected"}>
+              <Table.Row
+                key={row.id}
+                data-state={row.getIsSelected() && "selected"}
+                onMouseEnter={onRowHover && (() => onRowHover(row.original))}
+              >
                 {row.getVisibleCells().map((cell, i) =>
                   i == 0 && cell.row.original.rowSpan === 0 ? null : (
                     <Table.Cell

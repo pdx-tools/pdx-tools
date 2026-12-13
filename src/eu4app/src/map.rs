@@ -13,6 +13,13 @@ impl Eu4Workspace<'_> {
         self.map_position_of(self.query.save().meta.player)
     }
 
+    /// Where the map draws a province of the game data.
+    pub fn map_position_of_province(&self, id: ProvinceId) -> Option<(u16, u16)> {
+        self.game
+            .get_province(&id)
+            .map(|x| (x.center_x, x.center_y))
+    }
+
     pub fn map_position_of(&self, tag: CountryTag) -> (u16, u16) {
         self.query
             .country(&tag)
