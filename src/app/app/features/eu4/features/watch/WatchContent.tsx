@@ -67,32 +67,15 @@ export const WatchContent = () => {
     }
   };
 
+  const idle = watcher.status === "idle";
   return (
     <div className="flex flex-col gap-10">
-      <div className="mb-0 max-w-prose space-y-4">
-        <p>
-          Watching a save will update PDX Tools whenever the choosen elapsed amount of time has
-          passed in the loaded save.
-        </p>
-        <p>
-          {
-            "“Any Modification” will update whenever the save file is written (eg: exploit dev and then save the game)."
-          }
-        </p>
-        <p>
-          Ironman files will automatically update every 3 months. Watching an autosave is dependent
-          on in-game settings.
-        </p>
-        <p>
-          Outside of ironman, autosaves go to other files than the save you opened. Watch the save
-          folder to follow every save of this campaign written to it.
-        </p>
-      </div>
-      <div className="flex flex-wrap gap-12">
+      <div className="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-3">
+        <span>Watch</span>
         <ToggleGroup
           type="single"
-          disabled={watcher.status !== "idle"}
-          className="inline-flex self-center rounded-md border border-white/10 bg-white/5 p-1"
+          disabled={!idle}
+          className="inline-flex justify-self-start rounded-md border border-white/10 bg-white/5 p-1"
           value={target}
           onValueChange={(x) => x && setChosen(x as WatchTarget)}
           aria-label="what to watch"
@@ -104,35 +87,39 @@ export const WatchContent = () => {
             Save folder
           </ToggleGroup.Item>
         </ToggleGroup>
+        <p className="col-start-2 text-sm opacity-75">
+          {target === "file"
+            ? "For ironman, which saves to one file."
+            : "For other games, whose autosaves go to other files."}
+        </p>
+        <span>Update on each new</span>
         <ToggleGroup
           type="single"
-          disabled={watcher.status !== "idle"}
-          className="inline-flex self-center rounded-md border border-white/10 bg-white/5 p-1"
+          disabled={!idle}
+          className="inline-flex justify-self-start rounded-md border border-white/10 bg-white/5 p-1"
           defaultValue={defaultFrequency}
           onValueChange={(x) => x && setUpdateFrequency(x as FileObservationFrequency)}
           aria-label="update frequency"
         >
           <ToggleGroup.Item value={"EverySave" satisfies FileObservationFrequency}>
-            Any Modification
+            save
           </ToggleGroup.Item>
           <ToggleGroup.Item value={"Daily" satisfies FileObservationFrequency}>
-            Daily
+            day
           </ToggleGroup.Item>
           <ToggleGroup.Item value={"Monthly" satisfies FileObservationFrequency}>
-            Monthly
+            month
           </ToggleGroup.Item>
           <ToggleGroup.Item value={"Yearly" satisfies FileObservationFrequency}>
-            Yearly
+            year
           </ToggleGroup.Item>
         </ToggleGroup>
-        <div className="flex gap-2">
-          <Button onClick={() => void start()} disabled={watcher.status !== "idle"}>
-            Start
-          </Button>
-          <Button disabled={watcher.status === "idle"} onClick={() => actions.stopWatcher()}>
-            Stop
-          </Button>
-        </div>
+        <Button
+          className="col-start-2 justify-self-start"
+          onClick={() => void (idle ? start() : actions.stopWatcher())}
+        >
+          {idle ? "Start watching" : "Stop watching"}
+        </Button>
       </div>
       <Alert.Error msg={startError} />
       <WatchCountryDetails />
