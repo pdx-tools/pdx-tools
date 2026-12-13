@@ -217,6 +217,7 @@ export class MapNameLayer {
     else {
       this.shown.clear();
       this.leaving = [];
+      this.placing = null;
     }
   }
 
@@ -234,8 +235,8 @@ export class MapNameLayer {
 
   /** Place the names for this scale, if a zoom, the names or the face has made that due. */
   private place(scale: number, now: number): void {
-    // New names do not wait for the old ones.
-    if (this.due) this.placing = null;
+    // A placement ends before the next, as names that come with each step of
+    // the timeline would otherwise never show.
     if (this.placing === null) {
       const { band } = this;
       const inBand = scale >= band / BAND_SLACK && scale < band * BAND * BAND_SLACK;
