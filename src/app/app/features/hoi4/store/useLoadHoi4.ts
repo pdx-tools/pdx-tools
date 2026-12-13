@@ -75,7 +75,7 @@ export function useLoadHoi4(input: File) {
         captureException(error);
       });
     return () => {
-      controller.abort("cancelling save load");
+      controller.abort();
     };
   }, [input]);
 

@@ -1,15 +1,14 @@
 import type { Event, EventHint } from "@sentry/react-router";
-import { setCaptureExceptionImplementation } from "@/lib/captureException";
+import { isExpectedError, setCaptureExceptionImplementation } from "@/lib/captureException";
 import { setWebWorkerIntegration } from "@/lib/sentryWorker";
 import { withPostHog } from "@/lib/posthogClient";
-import { isUnsupportedEnvironment } from "@/lib/unsupportedEnvironment";
 
 /**
- * Keep unsupported environments out of Sentry for errors that bypass
+ * Keep expected errors out of Sentry for errors that bypass
  * `captureException`, such as unhandled rejections.
  */
 export function filterEvent(event: Event, hint: EventHint): Event | null {
-  return isUnsupportedEnvironment(hint.originalException) ? null : event;
+  return isExpectedError(hint.originalException) ? null : event;
 }
 
 /**

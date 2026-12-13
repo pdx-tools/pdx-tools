@@ -126,7 +126,7 @@ function useLoadImperator(input: ImperatorSaveFile) {
         captureException(error);
       });
     return () => {
-      controller.abort("cancelling save load");
+      controller.abort();
     };
   }, [input]);
 

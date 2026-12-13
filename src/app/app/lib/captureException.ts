@@ -1,4 +1,5 @@
 import type { captureException as SentryCaptureException } from "@sentry/react-router";
+import { isAbortError } from "@/lib/abortController";
 import { getErrorMessage } from "@/lib/getErrorMessage";
 import { isStaleVersion } from "@/lib/staleVersion";
 import { isUnsupportedEnvironment } from "@/lib/unsupportedEnvironment";
@@ -12,9 +13,17 @@ type CaptureExceptionImpl = (
 let captureImplementation: CaptureExceptionImpl | undefined;
 
 /**
+ * An outcome that no code change fixes: the browser lacks a required
+ * capability (see `unsupportedEnvironment.ts`), or the operation was
+ * cancelled.
+ */
+export function isExpectedError(error: unknown): boolean {
+  return isUnsupportedEnvironment(error) || isAbortError(error);
+}
+
+/**
  * Report an error to Sentry, unless no code change could fix it: the page
- * runs a replaced version (see `staleVersion.ts`), or the browser lacks a
- * required capability (see `unsupportedEnvironment.ts`).
+ * runs a replaced version (see `staleVersion.ts`), or the error is expected.
  */
 export const captureException = (
   exception: Parameters<CaptureException>[0],
@@ -26,7 +35,7 @@ export const captureException = (
     console.error(getErrorMessage(exception));
   }
 
-  if (isStaleVersion() || isUnsupportedEnvironment(exception)) {
+  if (isStaleVersion() || isExpectedError(exception)) {
     return undefined;
   }
 
