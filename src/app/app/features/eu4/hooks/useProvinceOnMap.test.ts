@@ -1,13 +1,16 @@
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import type { MapController } from "@pdx.tools/map";
 
 vi.mock("../store", () => ({}));
+vi.mock("@/lib/captureException", () => ({ captureException: () => {} }));
 // The color index of a province is its ID plus 100.
-vi.mock("../worker", () => ({
-  getEu4Worker: () => ({
+const getWorker = vi.hoisted(() => vi.fn());
+vi.mock("../worker", () => ({ getEu4Worker: getWorker }));
+beforeEach(() =>
+  getWorker.mockReturnValue({
     eu4GetProvinceIdToColorIndex: async () => Uint16Array.from({ length: 10 }, (_, i) => i + 100),
   }),
-}));
+);
 import { provinceHighlight } from "./useProvinceOnMap";
 
 /** A map that province details has lit, and the highlights that it was asked for. */
@@ -54,4 +57,29 @@ it("keeps the picked province lit once the rows let go", async () => {
   highlight.hover(null);
   await settled();
   expect(map.highlighted).toBe(103);
+});
+
+it("puts back a province picked on the map while the rows held the highlight", async () => {
+  const { map, highlight } = fakeMap(7);
+  highlight.focus(3);
+  await settled();
+  // Province details lights the province picked on the map.
+  await map.highlightProvince({ colorIndex: 9 });
+  highlight.focus(null);
+  await settled();
+  expect(map.highlighted).toBe(9);
+});
+
+it("lights the rows again after the worker failed once", async () => {
+  const { map, highlight } = fakeMap(undefined);
+  const worker = { eu4GetProvinceIdToColorIndex: vi.fn() };
+  worker.eu4GetProvinceIdToColorIndex
+    .mockRejectedValueOnce(Error("busy"))
+    .mockResolvedValue(Uint16Array.from({ length: 10 }, (_, i) => i + 100));
+  getWorker.mockReturnValue(worker);
+  highlight.hover(3);
+  await settled();
+  highlight.hover(4);
+  await settled();
+  expect(map.highlighted).toBe(104);
 });

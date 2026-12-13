@@ -3,6 +3,7 @@ import type { MapController } from "@pdx.tools/map";
 import { useSideBarContainer } from "../components/SideBarContainer";
 import { useEu4Actions, useEu4Map } from "../store";
 import { getEu4Worker } from "../worker";
+import { captureException } from "@/lib/captureException";
 
 /**
  * Rows of provinces on the map: the row with the pointer, else the focused
@@ -98,18 +99,27 @@ function applyHighlight(map: MapController, s: Highlight) {
   const colorIndex = s.colorIndex;
   if (!colorIndex) {
     s.busy = true;
+    // A failure is asked again at the next wish.
     void getEu4Worker()
       .eu4GetProvinceIdToColorIndex()
-      .then((x) => {
-        s.colorIndex = x;
-        s.busy = false;
-        applyHighlight(map, s);
-      });
+      .then(
+        (x) => {
+          s.colorIndex = x;
+          s.busy = false;
+          applyHighlight(map, s);
+        },
+        (error) => {
+          s.busy = false;
+          captureException(error);
+        },
+      );
     return;
   }
   const id = s.hovered ?? s.focused;
   const lit = id === null ? null : (colorIndex[id] ?? null);
-  if ((lit !== null || s.picked !== null) && !s.engaged) {
+  // What to put back: the map's highlight when the rows take it, or once
+  // another, such as a province picked on the map, changes it.
+  if (s.engaged ? map.highlighted !== s.shown : lit !== null || s.picked !== null) {
     s.engaged = true;
     s.rest = map.highlighted;
     s.shown = map.highlighted;
@@ -127,9 +137,11 @@ function applyHighlight(map: MapController, s: Highlight) {
   s.busy = true;
   const done =
     want === undefined ? map.unhighlightProvince() : map.highlightProvince({ colorIndex: want });
-  void Promise.resolve(done).finally(() => {
-    s.shown = want;
-    s.busy = false;
-    applyHighlight(map, s);
-  });
+  void Promise.resolve(done)
+    .catch(captureException)
+    .finally(() => {
+      s.shown = want;
+      s.busy = false;
+      applyHighlight(map, s);
+    });
 }
