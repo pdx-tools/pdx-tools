@@ -399,7 +399,9 @@ export class MapNameLayer {
       seen.flatMap(({ name, standIn, x, y, size, alpha }) => {
         const picture = this.drawn(name) ?? (standIn && this.drawn(standIn));
         if (!picture) return [];
-        const { x: left, y: top, width, height } = picture;
+        // Inside the clear edge, as the map blends the edge with its outside.
+        const [left, top] = [picture.x + 1, picture.y + 1];
+        const [width, height] = [picture.width - 2, picture.height - 2];
         const by = size / picture.size;
         return [x, y, width * by, height * by, name.angle, alpha, left, top, width, height];
       }),
@@ -427,7 +429,7 @@ export class MapNameLayer {
     const top = name.size * this.band * BAND * BAND_SLACK;
     const size = Math.min(top, largest(name)) * detail;
     const halo = HALO * detail;
-    // A picture has a clear edge, so that it does not blend with the next one in the atlas.
+    // A picture has a clear edge, so that a label does not show what is next to it in the atlas.
     const width = Math.ceil(this.measure(name.realm.text, name.capitals) * size + halo) + 2;
     const height = Math.ceil(size * LINE + halo) + 2;
     const { pen } = this;
