@@ -161,7 +161,6 @@ beforeEach(async () => {
       entry.id,
       {
         playthroughId: toPlaythroughId("campaign"),
-        campaignIdHint: null,
         date: { year: 1360 + index, month: 1, day: 1 },
       },
       files[index],

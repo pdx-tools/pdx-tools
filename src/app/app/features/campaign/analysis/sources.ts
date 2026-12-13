@@ -74,7 +74,6 @@ export function associateSources(
       entry.id,
       {
         playthroughId: toPlaythroughId(descriptor.campaignId),
-        campaignIdHint: null,
         date: descriptorDate(descriptor),
       },
       version,

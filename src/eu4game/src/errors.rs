@@ -19,6 +19,9 @@ pub enum Eu4GameError {
     #[error("No meta file detected")]
     NoMeta,
 
+    #[error("save has no start date")]
+    NoStartDate,
+
     #[error("save file is too large at: {0} bytes")]
     TooLarge(usize),
 

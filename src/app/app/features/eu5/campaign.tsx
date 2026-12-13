@@ -47,7 +47,6 @@ function useEu5OpenSave(input: Eu5SaveInput): OpenSave | null {
     return {
       game: "eu5",
       playthroughId,
-      campaignIdHint: null,
       multiplayer,
       date,
       name,

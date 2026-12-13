@@ -447,6 +447,26 @@ pub fn parse_meta(data: &[u8]) -> Result<Ts<eu4save::models::Meta>, JsError> {
     into_ts(meta)
 }
 
+/// The campaign and date of a save, for the campaign timeline.
+#[derive(Debug, serde::Serialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveIdentity {
+    playthrough_id: String,
+    date: eu4save::Eu4Date,
+}
+
+/// Read the exact campaign of a save without a full parse.
+#[wasm_bindgen]
+pub fn read_save_identity(data: &[u8]) -> Result<Ts<SaveIdentity>, JsError> {
+    wasm_pdx_core::console_error_panic_hook::set_once();
+    let tokens = tokens::get_tokens();
+    let meta = eu4game::shared::parse_meta(data, tokens)?;
+    into_ts(SaveIdentity {
+        playthrough_id: eu4game::shared::read_playthrough_id(data, tokens)?,
+        date: meta.date,
+    })
+}
+
 #[wasm_bindgen]
 pub fn parse_save(
     save_data: Vec<u8>,
