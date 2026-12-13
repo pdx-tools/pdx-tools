@@ -6,12 +6,10 @@ import type { Range } from "@tanstack/react-virtual";
 import ChevronDownIcon from "@heroicons/react/20/solid/ChevronDownIcon";
 import ChevronUpDownIcon from "@heroicons/react/20/solid/ChevronUpDownIcon";
 import { Flag } from "@/features/eu4/components/avatars";
-import { useSideBarContainer } from "@/features/eu4/components/SideBarContainer";
-import { useEu4Actions, useEu4Map } from "@/features/eu4/store";
+import { useProvinceOnMap } from "@/features/eu4/hooks/useProvinceOnMap";
 import { dayNumber, formatLongDate } from "@/features/timeline/date";
 import type { DateComponents } from "@/features/timeline/date";
 import { formatInt } from "@/lib/format";
-import type { MapController } from "@pdx.tools/map";
 import type { HeldProvince, ProvincePlace } from "@/wasm/wasm_eu4";
 import { signed } from "./mana";
 import { nameOf } from "./model";
@@ -115,18 +113,14 @@ export function ProvinceTable({
     overscan: 12,
   });
 
-  const map = useMapHighlight();
+  const map = useProvinceOnMap();
   const [picked, setPicked] = useState<number | null>(null);
   const focusNext = useRef<number | null>(null);
-  const { panTo } = useEu4Actions();
-  const sheet = useSideBarContainer();
   const choose = (index: number) => {
     const item = items[index];
-    if (item?.kind !== "province" || !item.place) return;
+    if (item?.kind !== "province") return;
     setPicked(item.row.id);
-    map.pick(item.place.colorIndex);
-    // Clear of the sheet.
-    panTo(item.place.center, sheet.containerRef.current?.getBoundingClientRect().width);
+    map.go(item.row.id);
   };
   const onKeyDown = (event: KeyboardEvent, index: number) => {
     if (event.key === "Enter" || event.key === " ") {
@@ -389,10 +383,10 @@ export function ProvinceTable({
                     columns,
                     "cursor-pointer border-b border-gray-200 tabular-nums transition-colors hover:bg-gray-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-600 data-[state=selected]:bg-gray-200 dark:border-gray-700 dark:hover:bg-gray-700/40 dark:data-[state=selected]:bg-gray-600/50",
                   )}
-                  onMouseEnter={() => place && map.hover(place.colorIndex)}
+                  onMouseEnter={() => map.hover(row.id)}
                   onFocus={() => {
                     setActive(virtual.index);
-                    if (place) map.focus(place.colorIndex);
+                    map.focus(row.id);
                   }}
                   onClick={() => choose(virtual.index)}
                   onKeyDown={(event) => onKeyDown(event, virtual.index)}
@@ -460,83 +454,4 @@ export function ProvinceTable({
       </table>
     </div>
   );
-}
-
-/**
- * Light the province of the row with the pointer, else of the focused row.
- * The map has one highlight, which province details sets too, so letting go
- * of the rows puts back what was lit before, or the picked province. Only
- * the latest wish waits while the map applies one.
- */
-function useMapHighlight() {
-  const map = useEu4Map();
-  const state = useRef<Highlight>({
-    hovered: null,
-    focused: null,
-    rest: undefined,
-    engaged: false,
-    shown: undefined,
-    busy: false,
-  });
-  useEffect(() => {
-    const s = state.current;
-    return () => {
-      s.hovered = null;
-      s.focused = null;
-      applyHighlight(map, s);
-    };
-  }, [map]);
-  return useMemo(
-    () => ({
-      hover: (colorIndex: number | null) => {
-        state.current.hovered = colorIndex;
-        applyHighlight(map, state.current);
-      },
-      focus: (colorIndex: number | null) => {
-        state.current.focused = colorIndex;
-        applyHighlight(map, state.current);
-      },
-      /** The rows let go to this province from now on. */
-      pick: (colorIndex: number) => {
-        state.current.rest = colorIndex;
-        applyHighlight(map, state.current);
-      },
-    }),
-    [map],
-  );
-}
-
-type Highlight = {
-  hovered: number | null;
-  focused: number | null;
-  /** What the map shows once the rows let go: as found, or picked. */
-  rest: number | undefined;
-  /** The rows have taken the highlight since they last let go. */
-  engaged: boolean;
-  shown: number | undefined;
-  busy: boolean;
-};
-
-/** Ask the map for the wanted highlight, one call at a time, so the latest wish wins. */
-function applyHighlight(map: MapController, s: Highlight) {
-  const lit = s.hovered ?? s.focused;
-  if (lit !== null && !s.engaged) {
-    s.engaged = true;
-    s.rest = map.highlighted;
-    s.shown = map.highlighted;
-  }
-  if (!s.engaged || s.busy) return;
-  const want = lit ?? s.rest;
-  if (want === s.shown) {
-    if (lit === null) s.engaged = false;
-    return;
-  }
-  s.busy = true;
-  const done =
-    want === undefined ? map.unhighlightProvince() : map.highlightProvince({ colorIndex: want });
-  void Promise.resolve(done).finally(() => {
-    s.shown = want;
-    s.busy = false;
-    applyHighlight(map, s);
-  });
 }

@@ -142,8 +142,6 @@ const place = (id: number, name: string, area: string, size: number, region: str
     name,
     area: { key: area, name: area, provinces: size },
     region: { key: region, name: region, provinces: 10 },
-    center: [0, 0],
-    colorIndex: id,
   }) satisfies ProvincePlace;
 const places = new Map(
   [

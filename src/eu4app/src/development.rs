@@ -516,8 +516,6 @@ impl Eu4Workspace<'_> {
         ids.iter()
             .filter_map(|id| {
                 let province = self.query.save().game.provinces.get(id)?;
-                let center = self.game.get_province(id)?;
-                let color_index = *self.color_index.get(usize::from(id.as_u16()))?;
                 let area = areas
                     .get(id)
                     .map(|key| group(key, self.game.area_provinces(key).map(Iterator::collect)));
@@ -529,8 +527,6 @@ impl Eu4Workspace<'_> {
                     name: province.name.clone(),
                     area,
                     region,
-                    center: [center.center_x, center.center_y],
-                    color_index,
                 })
             })
             .collect()
