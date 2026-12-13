@@ -1,4 +1,5 @@
 import React from "react";
+import { useAsyncError } from "react-router";
 import { cx } from "class-variance-authority";
 import ExclamationTriangleIcon from "@heroicons/react/24/outline/ExclamationTriangleIcon";
 import { Button } from "@/components/Button";
@@ -127,3 +128,8 @@ export const ErrorDisplay = ({
     </Card>
   );
 };
+
+/** An `<Await errorElement>` that shows why the awaited promise rejected. */
+export const AsyncErrorDisplay = (props: Omit<ErrorDisplayProps, "error">) => (
+  <ErrorDisplay {...props} error={useAsyncError()} />
+);

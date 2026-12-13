@@ -5,7 +5,7 @@ import type { DehydratedState } from "@tanstack/react-query";
 import { cx } from "class-variance-authority";
 import { Link } from "@/components/Link";
 import { LoadingState } from "@/components/LoadingState";
-import { ErrorCatcher, ErrorDisplay } from "@/features/errors";
+import { AsyncErrorDisplay, ErrorCatcher, ErrorDisplay } from "@/features/errors";
 import type { FeedGame } from "@/server-lib/fn/feed";
 import { FeedList } from "./FeedList";
 
@@ -62,13 +62,15 @@ export function SavesFeedPage({
         <GameFilter game={game} />
       </header>
       <ErrorCatcher
-        resetKey={prefetch}
         fallback={(args) => (
           <ErrorDisplay {...args} className="m-8" title="Failed to load shared saves" />
         )}
       >
         <Suspense fallback={<LoadingState />}>
-          <Await resolve={prefetch}>
+          <Await
+            resolve={prefetch}
+            errorElement={<AsyncErrorDisplay className="m-8" title="Failed to load shared saves" />}
+          >
             {(dehydratedState) => (
               <HydrationBoundary state={dehydratedState}>
                 <FeedList key={game ?? "all"} query={{ game }} />
