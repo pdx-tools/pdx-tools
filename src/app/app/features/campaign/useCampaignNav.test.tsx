@@ -41,7 +41,6 @@ vi.mock("./reader", () => ({ readSaveIdentity: vi.fn() }));
 const open: OpenSave = {
   game: "eu5",
   playthroughId: toPlaythroughId("campaign"),
-  campaignIdHint: null,
   multiplayer: false,
   date: { year: 1400, month: 1, day: 1 },
   name: "previous.eu5",
@@ -104,7 +103,6 @@ beforeEach(() => {
   mocks.address.mockReturnValue("/eu5/saves/previous");
   registry = createLocalSaveRegistry(async () => ({
     playthroughId: open.playthroughId,
-    campaignIdHint: null,
     date: target.date,
   }));
   transitions = createCampaignTransitions();
@@ -294,7 +292,6 @@ it("keeps the open local entry after another selection replaces its reference an
 it("distinguishes open local saves that have the same file name", async () => {
   registry = createLocalSaveRegistry(async (_, file): Promise<SaveIdentity> => ({
     playthroughId: open.playthroughId,
-    campaignIdHint: null,
     date: { year: Number(await file.text()), month: 1, day: 1 },
   }));
   const refs = [

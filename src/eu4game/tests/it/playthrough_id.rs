@@ -1,5 +1,5 @@
-use crate::parse;
-use eu4game::shared::playthrough_id;
+use crate::{parse, request};
+use eu4game::shared::{playthrough_id, read_playthrough_id};
 use eu4save::query::Query;
 use std::collections::HashSet;
 
@@ -17,7 +17,13 @@ fn groups_match_within_and_differ_across_campaigns() {
         .map(|group| {
             group
                 .iter()
-                .map(|name| playthrough_id(&Query::from_save(parse(name).save)))
+                .map(|name| {
+                    let id = playthrough_id(&Query::from_save(parse(name).save));
+                    let tokens = pdx_tokens::Eu4FlatTokens::new();
+                    let read = read_playthrough_id(&request(name), tokens.resolver()).unwrap();
+                    assert_eq!(read, id, "{name}");
+                    id
+                })
                 .collect()
         })
         .collect();

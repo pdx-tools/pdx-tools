@@ -5,7 +5,6 @@ import type { LocalSaveRef, SaveIdentity } from "./types";
 
 const identity = (year = 1400): SaveIdentity => ({
   playthroughId: toPlaythroughId("campaign"),
-  campaignIdHint: null,
   date: { year, month: 1, day: 1 },
 });
 
@@ -141,15 +140,16 @@ it("registers new handles without reading their files", async () => {
   expect(getFile).not.toHaveBeenCalled();
 });
 
-it("keeps the exact EU4 identity when a previously opened handle is selected again unchanged", async () => {
-  const header = { ...identity(), playthroughId: null, campaignIdHint: "early-session" };
-  const registry = createLocalSaveRegistry(async () => header);
+it("keeps the identity of the open parse when its handle is selected again unchanged", async () => {
+  const registry = createLocalSaveRegistry(async () => ({
+    ...identity(),
+    playthroughId: toPlaythroughId("read"),
+  }));
   const file = new File(["save"], "autosave.eu4", { lastModified: 1 });
   const ref = handleRef(async () => file, 1, file.name);
   const [entry] = await registry.register("eu4", [ref]);
   const opened = {
     ...identity(),
-    campaignIdHint: header.campaignIdHint,
     game: "eu4" as const,
     multiplayer: false,
     name: file.name,
@@ -162,7 +162,6 @@ it("keeps the exact EU4 identity when a previously opened handle is selected aga
   const later = {
     ...opened,
     date: { year: 1500, month: 1, day: 1 },
-    campaignIdHint: "late-session",
     name: nextFile.name,
     source: registry.sourceFor("eu4", nextRef, nextFile),
   };
@@ -173,12 +172,11 @@ it("keeps the exact EU4 identity when a previously opened handle is selected aga
   expect(campaignMembership(registry.get(entry.id)!.identity!, later)).toBe("same");
 });
 
-it("drops a previously opened EU4 identity when the selected handle has changed", async () => {
+it("reads the identity again when the handle of the open save has changed", async () => {
   let file = new File(["1400"], "autosave.eu4", { lastModified: 1 });
   const registry = createLocalSaveRegistry(async (_, file) => ({
     ...identity(Number(await file.text())),
-    playthroughId: null,
-    campaignIdHint: "new-session",
+    playthroughId: toPlaythroughId("read"),
   }));
   const ref = handleRef(async () => file, 1, file.name);
   const [entry] = await registry.register("eu4", [ref]);
@@ -192,7 +190,7 @@ it("drops a previously opened EU4 identity when the selected handle has changed"
   file = new File(["1500"], "autosave.eu4", { lastModified: 2 });
   await registry.register("eu4", [ref]);
   await registry.readIdentity(entry.id);
-  expect(registry.get(entry.id)?.identity?.playthroughId).toBeNull();
+  expect(registry.get(entry.id)?.identity?.playthroughId).toBe("read");
   expect(registry.get(entry.id)?.identity?.date.year).toBe(1500);
 });
 
