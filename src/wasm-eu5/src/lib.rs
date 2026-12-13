@@ -32,7 +32,7 @@ use eu5save::{Eu5ErrorKind, Eu5Melt};
 use eu5save::{FailedResolveStrategy, MeltOptions};
 use pdx_tokens::FlatResolver;
 use serde::{Deserialize, Serialize};
-use std::io::Cursor;
+use std::io::Write;
 use std::ops::Deref;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -1477,30 +1477,92 @@ impl BufferParts {
     }
 }
 
-fn _melt(data: &[u8]) -> Result<Vec<u8>, eu5save::Eu5Error> {
-    let mut out = Cursor::new(Vec::new());
+/// The size of the parts that a melted save is handed to JS in.
+const MELT_PART_LEN: usize = 8 * 1024 * 1024;
 
+/// Hands a melted save to JS a part at a time. A melted save is several
+/// times larger than the save, and growing one buffer to its size next to
+/// the open save runs out of wasm memory, which aborts.
+struct MeltedParts {
+    parts: js_sys::Array,
+    buf: Vec<u8>,
+}
+
+impl Write for MeltedParts {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        if self.buf.len() + buf.len() > MELT_PART_LEN {
+            self.flush()?;
+        }
+        self.buf.extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        if !self.buf.is_empty() {
+            self.parts
+                .push(&js_sys::Uint8Array::from(self.buf.as_slice()));
+            self.buf.clear();
+        }
+        Ok(())
+    }
+}
+
+fn _melt(data: &[u8], out: &mut impl Write) -> Result<(), eu5save::Eu5Error> {
     // A Zstd stream holds an uncompressed text save, and a text save melts
     // to itself, so the decoded stream is the melted save.
     if pdx_zstd::is_zstd_compressed(data) {
-        pdx_zstd::copy_decode(data, &mut out).map_err(|error| {
+        pdx_zstd::copy_decode(data, out).map_err(|error| {
             eu5save::Eu5Error::from(std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
                 error.to_string(),
             ))
         })?;
-        return Ok(out.into_inner());
+        return Ok(());
     }
 
     let file = eu5save::Eu5File::from_slice(data).map_err(Eu5ErrorKind::from)?;
     let options = MeltOptions::new().on_failed_resolve(FailedResolveStrategy::Ignore);
-    (&file).melt(options, tokens::get_tokens(), &mut out)?;
-    Ok(out.into_inner())
+    (&file).melt(options, tokens::get_tokens(), out)?;
+    Ok(())
 }
 
 #[wasm_bindgen]
-pub fn melt(data: &[u8]) -> Result<js_sys::Uint8Array, JsError> {
-    _melt(data)
-        .map(|x| js_sys::Uint8Array::from(x.as_slice()))
-        .map_err(JsError::from)
+pub fn melt(data: &[u8]) -> Result<web_sys::Blob, JsError> {
+    let mut out = MeltedParts {
+        parts: js_sys::Array::new(),
+        buf: Vec::with_capacity(MELT_PART_LEN),
+    };
+    _melt(data, &mut out)?;
+    out.flush()?;
+    web_sys::Blob::new_with_u8_array_sequence(&out.parts)
+        .map_err(|_| JsError::new("unable to hold the melted save in memory"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wasm_bindgen_futures::JsFuture;
+    use wasm_bindgen_test::wasm_bindgen_test;
+
+    #[wasm_bindgen_test]
+    async fn melt_hands_over_a_save_larger_than_a_part_whole_and_in_order() {
+        let mut save = Vec::new();
+        for line in 0.. {
+            if save.len() > MELT_PART_LEN * 2 + MELT_PART_LEN / 3 {
+                break;
+            }
+            writeln!(save, "line={line}").unwrap();
+        }
+        let compressed = pdx_zstd::encode_all(&save, 1).unwrap();
+
+        let blob = melt(&compressed).unwrap();
+        let melted = JsFuture::from(blob.array_buffer()).await.unwrap();
+        let melted = js_sys::Uint8Array::new(&melted).to_vec();
+        assert!(
+            melted == save,
+            "{} melted bytes, {} expected",
+            melted.len(),
+            save.len()
+        );
+    }
 }
