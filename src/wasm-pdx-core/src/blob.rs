@@ -215,12 +215,15 @@ impl Default for BlobWriter {
 }
 
 impl Write for BlobWriter {
+    /// Takes at most what fills the current part, so the buffer never grows
+    /// past a part, even when a text save is written in one call.
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        if self.buf.len() + buf.len() > WRITER_PART_LEN {
+        if self.buf.len() == WRITER_PART_LEN {
             self.push_part()?;
         }
-        self.buf.extend_from_slice(buf);
-        Ok(buf.len())
+        let len = buf.len().min(WRITER_PART_LEN - self.buf.len());
+        self.buf.extend_from_slice(&buf[..len]);
+        Ok(len)
     }
 
     /// The parts are joined only in [`finish`](Self::finish), so a flush
@@ -255,15 +258,22 @@ mod tests {
     #[wasm_bindgen_test]
     async fn writer_hands_over_bytes_larger_than_a_part_whole_and_in_order() {
         let mut expected = Vec::new();
-        let mut writer = BlobWriter::new();
         for line in 0.. {
             if expected.len() > WRITER_PART_LEN * 2 + WRITER_PART_LEN / 3 {
                 break;
             }
-            let line = format!("line={line}\n");
-            expected.extend_from_slice(line.as_bytes());
-            writer.write_all(line.as_bytes()).unwrap();
+            writeln!(expected, "line={line}").unwrap();
         }
+
+        // Small writes cross the first part, as a binary save melts, then
+        // the rest comes in one write, as a text save melts.
+        let mut writer = BlobWriter::new();
+        let (lines, rest) = expected.split_at(WRITER_PART_LEN + WRITER_PART_LEN / 8);
+        for line in lines.split_inclusive(|&x| x == b'\n') {
+            writer.write_all(line).unwrap();
+        }
+        writer.write_all(rest).unwrap();
+        assert!(writer.buf.capacity() <= WRITER_PART_LEN);
 
         let blob = writer.finish().unwrap();
         let written = JsFuture::from(blob.array_buffer()).await.unwrap();
