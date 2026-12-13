@@ -1498,11 +1498,17 @@ impl Write for MeltedParts {
     }
 
     fn flush(&mut self) -> std::io::Result<()> {
-        if !self.buf.is_empty() {
-            self.parts
-                .push(&js_sys::Uint8Array::from(self.buf.as_slice()));
-            self.buf.clear();
+        if self.buf.is_empty() {
+            return Ok(());
         }
+
+        // Each part becomes a blob right away so that its bytes are not held
+        // twice when the parts are joined: a blob of blobs does not copy them.
+        let part = js_sys::Array::of1(&js_sys::Uint8Array::from(self.buf.as_slice()));
+        let part = web_sys::Blob::new_with_u8_array_sequence(&part)
+            .map_err(|_| std::io::Error::other("unable to create a blob of the melted save"))?;
+        self.parts.push(&part);
+        self.buf.clear();
         Ok(())
     }
 }
@@ -1534,8 +1540,8 @@ pub fn melt(data: &[u8]) -> Result<web_sys::Blob, JsError> {
     };
     _melt(data, &mut out)?;
     out.flush()?;
-    web_sys::Blob::new_with_u8_array_sequence(&out.parts)
-        .map_err(|_| JsError::new("unable to hold the melted save in memory"))
+    web_sys::Blob::new_with_blob_sequence(&out.parts)
+        .map_err(|_| JsError::new("unable to create a blob of the melted save"))
 }
 
 #[cfg(test)]
