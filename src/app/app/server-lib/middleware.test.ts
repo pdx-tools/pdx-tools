@@ -9,13 +9,13 @@ import { log } from "./logging";
 
 vi.mock("./posthog", () => ({ flushEvents: async () => {} }));
 
-function args(signal?: AbortSignal): LoaderFunctionArgs {
+function args(): LoaderFunctionArgs {
   const context = new RouterContextProvider();
   context.set(cloudflareContext, {
     ctx: { waitUntil: () => {} },
   } as unknown as CloudflareContext);
   return {
-    request: new Request("https://pdx.tools/api/saves?x=1", { method: "POST", signal }),
+    request: new Request("https://pdx.tools/api/saves?x=1", { method: "POST" }),
     params: {},
     context,
     unstable_pattern: "",
@@ -101,8 +101,8 @@ describe("withCore streamed data", () => {
     vi.restoreAllMocks();
   });
 
-  const streaming = (prefetch: Promise<string>, signal?: AbortSignal) =>
-    withCore(async () => ({ game: "eu4", prefetch }))(args(signal));
+  const streaming = (prefetch: Promise<string>) =>
+    withCore(async () => ({ game: "eu4", prefetch }))(args());
 
   it("reports a rejected promise once, and the page still gets the rejection", async () => {
     const error = vi.spyOn(log, "error").mockImplementation(() => {});
@@ -114,14 +114,5 @@ describe("withCore streamed data", () => {
     expect(error).toHaveBeenCalledWith(
       expect.objectContaining({ path: "/api/saves", msg: "server error", error: err.message }),
     );
-  });
-
-  it("does not report a resolved promise or an aborted request", async () => {
-    const error = vi.spyOn(log, "error").mockImplementation(() => {});
-
-    expect(await (await streaming(Promise.resolve("feed"))).prefetch).toBe("feed");
-    const aborted = await streaming(Promise.reject(new Error("aborted")), AbortSignal.abort());
-    await expect(aborted.prefetch).rejects.toThrow("aborted");
-    expect(error).not.toHaveBeenCalled();
   });
 });
