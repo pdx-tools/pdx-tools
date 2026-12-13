@@ -211,6 +211,7 @@ dependencies = [
  "jomini",
  "pdx-tokens",
  "pdx-zstd",
+ "rawzip",
  "serde",
  "serde_path_to_error",
  "thiserror 2.0.18",
@@ -223,7 +224,7 @@ version = "0.1.0"
 [[package]]
 name = "eu4save"
 version = "0.8.2"
-source = "git+https://github.com/rakaly/jomini.git#104d79fd2b24c108ad488d8a2404b456c060270a"
+source = "git+https://github.com/rakaly/jomini.git#953d50609547dfb3efa03175b39ce4341b33ac01"
 dependencies = [
  "flate2",
  "jomini",
