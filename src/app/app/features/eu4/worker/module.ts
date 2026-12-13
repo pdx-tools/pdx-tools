@@ -330,23 +330,17 @@ export function eu4GetWars(filter: CountryMatcher) {
 
 export type WarInfo = ReturnType<typeof eu4GetWarInfo>;
 export type BattleInfo = WarInfo["battles"][number];
-export type WarParticipant = WarInfo["attackerParticipants"][number];
+export type WarParticipant = WarInfo["attackers"]["members"][number];
 export function eu4GetWarInfo(war: string) {
   const raw = wasm.save.get_war(war);
   if (!raw) {
     throw new Error(`Did not find war by the name of ${war}`);
   }
-  return {
-    ...raw,
-    attackerParticipants: raw.attackers.members.map((x) => ({
-      ...x,
-      losses: expandLosses(x.losses),
-    })),
-    defenderParticipants: raw.defenders.members.map((x) => ({
-      ...x,
-      losses: expandLosses(x.losses),
-    })),
-  };
+  const side = (x: typeof raw.attackers) => ({
+    ...x,
+    members: x.members.map((member) => ({ ...member, losses: expandLosses(member.losses) })),
+  });
+  return { ...raw, attackers: side(raw.attackers), defenders: side(raw.defenders) };
 }
 
 export type MonitorData = ReturnType<typeof eu4MonitoringData>;

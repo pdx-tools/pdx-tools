@@ -179,21 +179,12 @@ export const Help = ({ module }: HelpProps) => {
       return (
         <>
           <ul className="space-y-2">
-            <li>Participants that are a part of a war since the start are denoted with "---"</li>
-            <li>Participants that are a part of the war until the end are denoted with "---"</li>
-          </ul>
-          <b>Battle Help</b>
-          <ul className="space-y-2">
-            <li>The side that won the battle is highlighted</li>
             <li>
               Which side defended in a battle is not recorded so the attacker / defender terminology
               is in relation to war aggressors and defenders
             </li>
-            <li>Hovering over a commander will show the commander name.</li>
-            <li>Commander stats are written in the order of (fire / shock / maneuver / siege).</li>
             <li>
-              Dead mercenary commanders are wiped from history (RIP). Their stats are replaced with
-              question marks to denote a leader was present but their stats unknown
+              Dead mercenary commanders are wiped from history (RIP), so their stats are unknown
             </li>
             <li>
               The commander of a battle may not be the country that initiated the battle. For
