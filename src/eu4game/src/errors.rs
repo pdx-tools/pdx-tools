@@ -25,9 +25,6 @@ pub enum Eu4GameError {
     #[error("save file is too large at: {0} bytes")]
     TooLarge(usize),
 
-    #[error("save archive error: {0}")]
-    Zip(#[from] rawzip::Error),
-
     #[error("unable to inflate detected zstd data: {0}")]
     ZstdInflate(#[from] pdx_zstd::Error),
 

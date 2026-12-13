@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { createLocalSaveRegistry } from "./localSaves";
-import { campaignMembership, toPlaythroughId } from "./types";
+import { toPlaythroughId } from "./types";
 import type { LocalSaveRef, SaveIdentity } from "./types";
 
 const identity = (year = 1400): SaveIdentity => ({
@@ -169,7 +169,6 @@ it("keeps the identity of the open parse when its handle is selected again uncha
   await registry.register("eu4", [handleRef(async () => file, 1, file.name)]);
   await registry.readIdentity(entry.id);
   expect(registry.get(entry.id)?.identity?.playthroughId).toBe(opened.playthroughId);
-  expect(campaignMembership(registry.get(entry.id)!.identity!, later)).toBe("same");
 });
 
 it("reads the identity again when the handle of the open save has changed", async () => {

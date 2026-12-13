@@ -125,72 +125,52 @@ fn hash_playthrough(seeds: [i32; 3], start_date: Eu4Date) -> String {
 pub fn read_playthrough_id(data: &[u8], resolver: &FlatResolver) -> Result<String, Eu4GameError> {
     let fields = if pdx_zstd::is_zstd_compressed(data) {
         scan_reader(pdx_zstd::Decoder::from_slice(data)?, resolver)?
-    } else if data.starts_with(b"EU4") {
-        scan_slice(data, resolver)?
     } else {
-        // Read the entry directly: an early stop never reaches the checksum,
-        // so the archive reader's verification is only overhead.
-        let zip = rawzip::ZipArchive::from_slice(data)?;
-        let mut entries = zip.entries();
-        let record = loop {
-            match entries.next_entry()? {
-                Some(x) if x.file_path().as_ref() == b"gamestate" => break x,
-                Some(_) => {}
-                None => {
-                    return Err(Eu4Error::from(Eu4ErrorKind::MissingFile(
-                        Eu4FileEntryName::Gamestate,
-                    ))
-                    .into());
-                }
+        let file = Eu4File::from_slice(data)?;
+        match file.kind() {
+            Eu4SliceFileKind::Text(x) => scan_text(ParserSource::from_slice(x.get_ref()))?,
+            Eu4SliceFileKind::Binary(x) => {
+                scan_binary(ParserSource::from_slice(x.get_ref()), resolver)?
             }
-        };
-        let entry = zip.get_entry(record.wayfinder())?;
-        match record.compression_method() {
-            rawzip::CompressionMethod::STORE => scan_slice(entry.data(), resolver)?,
-            rawzip::CompressionMethod::DEFLATE => {
-                scan_reader(flate2::bufread::DeflateDecoder::new(entry.data()), resolver)?
+            Eu4SliceFileKind::Zip(zip) => {
+                scan_reader(zip.get(Eu4FileEntryName::Gamestate)?, resolver)?
             }
-            rawzip::CompressionMethod::ZSTD => {
-                scan_reader(pdx_zstd::Decoder::from_slice(entry.data())?, resolver)?
-            }
-            _ => return Err(Eu4Error::from(Eu4ErrorKind::UnknownCompression).into()),
         }
     };
     let start_date = fields.start_date.ok_or(Eu4GameError::NoStartDate)?;
     Ok(hash_playthrough(fields.seeds, start_date))
 }
 
-fn scan_slice(data: &[u8], resolver: &FlatResolver) -> Result<PlaythroughFields, Eu4GameError> {
-    let (header, body) = data
-        .split_at_checked(6)
-        .ok_or(Eu4Error::from(Eu4ErrorKind::UnknownHeader))?;
-    scan_source(header, ParserSource::from_slice(body), resolver)
-}
-
+/// Read a save or gamestate that starts with its header.
 fn scan_reader(
     mut reader: impl Read,
     resolver: &FlatResolver,
 ) -> Result<PlaythroughFields, Eu4GameError> {
     let mut header = [0u8; 6];
     reader.read_exact(&mut header)?;
-    scan_source(&header, ParserSource::from_reader(reader), resolver)
+    let source = ParserSource::from_reader(reader);
+    match &header {
+        b"EU4txt" => scan_text(source),
+        b"EU4bin" => scan_binary(source, resolver),
+        _ => Err(Eu4Error::from(Eu4ErrorKind::UnknownHeader).into()),
+    }
 }
 
-fn scan_source(
-    header: &[u8],
+fn scan_text(source: ParserSource<'_>) -> Result<PlaythroughFields, Eu4GameError> {
+    scan_fields(&mut TextTokens(jomini::text::TokenReader::from_source(
+        source,
+    )))
+}
+
+fn scan_binary(
     source: ParserSource<'_>,
     resolver: &FlatResolver,
 ) -> Result<PlaythroughFields, Eu4GameError> {
-    match header {
-        b"EU4txt" => scan_fields(&mut TextTokens(jomini::text::TokenReader::from_source(
-            source,
-        ))),
-        b"EU4bin" => {
-            let reader = jomini::binary::TokenReader::from_source(source);
-            scan_fields(&mut binary_tokens(reader, resolver)?)
-        }
-        _ => Err(Eu4Error::from(Eu4ErrorKind::UnknownHeader).into()),
+    if resolver.is_empty() {
+        return Err(Eu4GameError::MissingTokens);
     }
+    let reader = jomini::binary::TokenReader::from_source(source);
+    scan_fields(&mut BinaryTokens { reader, resolver })
 }
 
 #[derive(Default)]
@@ -238,16 +218,6 @@ impl Tokens for TextTokens<'_> {
 struct BinaryTokens<'a, 'r> {
     reader: jomini::binary::TokenReader<'a>,
     resolver: &'a FlatResolver<'r>,
-}
-
-fn binary_tokens<'a, 'r>(
-    reader: jomini::binary::TokenReader<'a>,
-    resolver: &'a FlatResolver<'r>,
-) -> Result<BinaryTokens<'a, 'r>, Eu4GameError> {
-    if resolver.is_empty() {
-        return Err(Eu4GameError::MissingTokens);
-    }
-    Ok(BinaryTokens { reader, resolver })
 }
 
 impl Tokens for BinaryTokens<'_, '_> {
@@ -615,6 +585,44 @@ mod tests {
         summer.append(b"world");
         let hash = summer.finish().unwrap();
         assert_eq!(hash, "/p54eGIaz1s/t1mJgg7qSZwKd+s+R19l1t1xcdou/Yc=");
+    }
+
+    #[test]
+    fn read_playthrough_id_of_a_plain_text_save() {
+        let save = br#"EU4txt
+date=1450.1.1
+provinces={
+    -1={
+        name="a } \" {"
+        start_date=1200.1.1
+    }
+}
+countries={
+    ---={
+        decision_seed=1
+    }
+    REB={
+        decision_seed=5
+    }
+    SWE={
+        decision_seed=9
+    }
+    PIR={
+        decision_seed=6
+        history={
+            decision_seed=7
+        }
+    }
+    NAT={
+    }
+}
+start_date=1444.11.11
+"#;
+        // Only top-level fields count: the start date after the countries,
+        // and each tag's own seed, with a missing one as 0.
+        let id = read_playthrough_id(save, &FlatResolver::empty()).unwrap();
+        let start = Eu4Date::from_ymd(1444, 11, 11);
+        assert_eq!(id, hash_playthrough([5, 6, 0], start));
     }
 
     #[test]

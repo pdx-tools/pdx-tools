@@ -12,6 +12,7 @@ fn groups_match_within_and_differ_across_campaigns() {
         &["tartartar.eu4", "tartar-gold.eu4"],
         &["PREMADE1.eu4.zst", "PREMADE2.eu4"],
     ];
+    let tokens = pdx_tokens::Eu4FlatTokens::new();
     let ids: Vec<HashSet<String>> = groups
         .iter()
         .map(|group| {
@@ -19,7 +20,6 @@ fn groups_match_within_and_differ_across_campaigns() {
                 .iter()
                 .map(|name| {
                     let id = playthrough_id(&Query::from_save(parse(name).save));
-                    let tokens = pdx_tokens::Eu4FlatTokens::new();
                     let read = read_playthrough_id(&request(name), tokens.resolver()).unwrap();
                     assert_eq!(read, id, "{name}");
                     id
