@@ -69,8 +69,8 @@ type DataTableProps<TData extends RowData> = {
    * pointer or the focus leaves the rows.
    */
   onRow?: {
-    hover: (row: TData | null) => void;
-    focus: (row: TData | null) => void;
+    hover?: (row: TData | null) => void;
+    focus?: (row: TData | null) => void;
     press: (row: TData) => void;
   };
 } & Omit<Partial<AppTableOptions<TData>>, "columns" | "data"> &
@@ -285,13 +285,10 @@ export function DataTable<TData extends RowData & Partial<{ rowSpan: number }>>(
           ))}
         </Table.Header>
         <Table.Body
-          onMouseLeave={onRow && (() => onRow.hover(null))}
-          onBlur={
-            onRow &&
-            ((event) => {
-              if (!event.currentTarget.contains(event.relatedTarget)) onRow.focus(null);
-            })
-          }
+          onMouseLeave={() => onRow?.hover?.(null)}
+          onBlur={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget)) onRow?.focus?.(null);
+          }}
         >
           {rows.length ? (
             rows.map((row) => (
@@ -302,8 +299,8 @@ export function DataTable<TData extends RowData & Partial<{ rowSpan: number }>>(
                   tabIndex: 0,
                   className:
                     "cursor-pointer hover:bg-gray-200/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-600 dark:hover:bg-gray-600/50",
-                  onMouseEnter: () => onRow.hover(row.original),
-                  onFocus: () => onRow.focus(row.original),
+                  onMouseEnter: () => onRow.hover?.(row.original),
+                  onFocus: () => onRow.focus?.(row.original),
                   onClick: (event: React.MouseEvent<HTMLTableRowElement>) => {
                     if (pressesRow(event)) onRow.press(row.original);
                   },
