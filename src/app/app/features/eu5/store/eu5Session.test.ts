@@ -213,6 +213,7 @@ describe("EU5 campaign transitions", () => {
     // A target on another patch replaces the map.
     mocks.load.mockResolvedValueOnce(null);
     await stepEu5Session(save("another-patch"));
+    expect(mocks.start).toHaveBeenCalledTimes(2);
     expect(mocks.emit.mock.calls).toEqual([
       [expect.objectContaining({ kind: "Save parsed", step: true })],
       [expect.objectContaining({ kind: "Save parsed", step: true })],
