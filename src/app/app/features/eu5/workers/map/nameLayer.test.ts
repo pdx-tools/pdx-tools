@@ -47,7 +47,8 @@ function fakeMap() {
       drawn.length = 0;
       for (let i = 0; i < labels.length; i += 10) {
         const [x, y, width, , , alpha, left, top] = labels.subarray(i);
-        drawn.push({ text: atlas.get(`${left},${top}`)!, x, y, width, alpha });
+        // A label shows its picture inside the picture's clear edge.
+        drawn.push({ text: atlas.get(`${left - 1},${top - 1}`)!, x, y, width, alpha });
       }
     },
   };
