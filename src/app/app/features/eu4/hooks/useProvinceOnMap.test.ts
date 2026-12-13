@@ -35,26 +35,29 @@ const settled = () => new Promise((resolve) => setTimeout(resolve));
 
 it("lights the latest row and puts back what was lit before once the rows let go", async () => {
   const { map, asked, highlight } = fakeMap(7);
-  highlight.focus(null);
-  await settled();
   highlight.hover(1);
-  // The map is busy with 1, so the wishes until it answers are passed over but the last.
+  await settled();
   highlight.hover(2);
+  // The map is busy with 2, so the wishes until it answers are passed over but the last.
   highlight.hover(3);
   highlight.hover(null);
   highlight.focus(4);
   await settled();
   highlight.focus(null);
   await settled();
-  expect(asked).toEqual([101, 104, 7]);
+  expect(asked).toEqual([101, 102, 104, 7]);
   expect(map.highlighted).toBe(7);
 });
 
-it("keeps the picked province lit once the rows let go", async () => {
+it("keeps a province lit when another list that does not hold it lets go", async () => {
   const { map, highlight } = fakeMap(undefined);
-  highlight.hover(3);
-  highlight.pick(3);
-  highlight.hover(null);
+  const other = provinceHighlight(map as unknown as MapController);
+  highlight.focus(3);
+  other.hover(4);
+  await settled();
+  // The other list unmounts, as a scrolled row does.
+  other.hover(null);
+  other.focus(null);
   await settled();
   expect(map.highlighted).toBe(103);
 });

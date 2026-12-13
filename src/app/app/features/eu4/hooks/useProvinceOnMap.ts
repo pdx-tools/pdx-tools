@@ -6,66 +6,66 @@ import { getEu4Worker } from "../worker";
 import { captureException } from "@/lib/captureException";
 
 /**
- * Rows of provinces on the map: the row with the pointer, else the focused
- * row, lights its province, and going to a row pans the map to it, clear of
- * the sheet, and keeps it lit once the rows let go.
+ * Provinces on the map: the one with the pointer, else the focused one, is
+ * lit, and going to one pans the map to it, clear of the sheet.
  */
 export function useProvinceOnMap() {
   const map = useEu4Map();
   const { panToProvince } = useEu4Actions();
   const sheet = useSideBarContainer();
-  useEffect(() => {
-    const highlight = provinceHighlight(map);
-    return () => {
+  const highlight = useMemo(() => provinceHighlight(map), [map]);
+  useEffect(
+    () => () => {
       highlight.hover(null);
       highlight.focus(null);
-    };
-  }, [map]);
-  return useMemo(() => {
-    const highlight = provinceHighlight(map);
-    return {
+    },
+    [highlight],
+  );
+  return useMemo(
+    () => ({
       hover: highlight.hover,
       focus: highlight.focus,
-      go: (provinceId: number) => {
-        highlight.pick(provinceId);
-        void panToProvince(provinceId, sheet.containerRef.current?.getBoundingClientRect().width);
-      },
-    };
-  }, [map, panToProvince, sheet]);
+      go: (provinceId: number) =>
+        void panToProvince(provinceId, sheet.containerRef.current?.getBoundingClientRect().width),
+    }),
+    [highlight, panToProvince, sheet],
+  );
 }
 
-/** The highlight of the map's province rows, which every table of the map shares. */
+/**
+ * A user of the highlight that every province list of the map shares. It
+ * lets go of only what it holds, so one that unmounts, as a scrolled row
+ * does, leaves the others' province lit.
+ */
 export function provinceHighlight(map: MapController) {
   const s = highlightOf(map);
+  const owner = {};
   return {
     hover: (provinceId: number | null) => {
-      s.hovered = provinceId;
+      if (provinceId === null && s.hovered?.owner !== owner) return;
+      s.hovered = provinceId === null ? null : { id: provinceId, owner };
       applyHighlight(map, s);
     },
     focus: (provinceId: number | null) => {
-      s.focused = provinceId;
-      applyHighlight(map, s);
-    },
-    /** Light the province once the rows let go. */
-    pick: (provinceId: number) => {
-      s.picked = provinceId;
+      if (provinceId === null && s.focused?.owner !== owner) return;
+      s.focused = provinceId === null ? null : { id: provinceId, owner };
       applyHighlight(map, s);
     },
   };
 }
 
+type Held = { id: number; owner: object };
+
 /**
  * The map has one highlight, which province details sets too, so letting go
- * of the rows puts back what was lit before, or the province picked.
+ * puts back what was lit before.
  */
 type Highlight = {
-  hovered: number | null;
-  focused: number | null;
-  /** The province gone to, until the rows let go to it. */
-  picked: number | null;
+  hovered: Held | null;
+  focused: Held | null;
   /** The map's color index of each province ID, once the worker answers. */
   colorIndex: Uint16Array | null;
-  /** What the map shows once the rows let go: as found, or picked. */
+  /** What the map shows once the rows let go. */
   rest: number | undefined;
   /** The rows have taken the highlight since they last let go. */
   engaged: boolean;
@@ -81,7 +81,6 @@ function highlightOf(map: MapController) {
     s = {
       hovered: null,
       focused: null,
-      picked: null,
       colorIndex: null,
       rest: undefined,
       engaged: false,
@@ -115,18 +114,14 @@ function applyHighlight(map: MapController, s: Highlight) {
       );
     return;
   }
-  const id = s.hovered ?? s.focused;
-  const lit = id === null ? null : (colorIndex[id] ?? null);
+  const held = s.hovered ?? s.focused;
+  const lit = held === null ? null : (colorIndex[held.id] ?? null);
   // What to put back: the map's highlight when the rows take it, or once
   // another, such as a province picked on the map, changes it.
-  if (s.engaged ? map.highlighted !== s.shown : lit !== null || s.picked !== null) {
+  if (s.engaged ? map.highlighted !== s.shown : lit !== null) {
     s.engaged = true;
     s.rest = map.highlighted;
     s.shown = map.highlighted;
-  }
-  if (s.picked !== null) {
-    s.rest = colorIndex[s.picked];
-    s.picked = null;
   }
   if (!s.engaged) return;
   const want = lit ?? s.rest;

@@ -9,7 +9,6 @@ import { createColumnHelper } from "@/lib/tanstack-table";
 import { Table } from "@/components/Table";
 import { DataTable } from "@/components/DataTable";
 import { Divider } from "@/components/Divider";
-import { useProvinceOnMap } from "../../hooks/useProvinceOnMap";
 
 interface BattleViewProps {
   warName: string;
@@ -436,12 +435,6 @@ export const BattleView = ({ warName }: BattleViewProps) => {
       [warName],
     ),
   );
-  const onMap = useProvinceOnMap();
-  const onRow = {
-    hover: (row: BattleInfo | null) => onMap.hover(row?.location ?? null),
-    focus: (row: BattleInfo | null) => onMap.focus(row?.location ?? null),
-    press: (row: BattleInfo) => onMap.go(row.location),
-  };
 
   return (
     <div className="grid grid-cols-1 gap-12">
@@ -468,12 +461,12 @@ export const BattleView = ({ warName }: BattleViewProps) => {
 
       <div>
         <Divider>Land Battles</Divider>
-        <DataTable data={data?.landBattles ?? []} columns={landColumns} onRow={onRow} />
+        <DataTable data={data?.landBattles ?? []} columns={landColumns} />
       </div>
 
       <div>
         <Divider>Naval Battles</Divider>
-        <DataTable data={data?.navalBattles ?? []} columns={navyColumns} onRow={onRow} />
+        <DataTable data={data?.navalBattles ?? []} columns={navyColumns} />
       </div>
     </div>
   );
