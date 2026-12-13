@@ -113,7 +113,12 @@ export const CasualtiesTable = () => {
           data={data}
           pagination={true}
           initialSorting={[{ id: totals[domain].total, desc: true }]}
-          onRow={{ press: setSelected }}
+          onRow={{
+            press: (x) => {
+              setSelected(x);
+              setWar(null);
+            },
+          }}
         />
       )}
       <SheetExpansion
@@ -130,7 +135,14 @@ export const CasualtiesTable = () => {
         {war !== null ? (
           <BattleView warName={war} />
         ) : (
-          selected && <CasualtiesWarTable record={selected} domain={domain} onWar={setWar} />
+          selected && (
+            <CasualtiesWarTable
+              key={selected.tag}
+              record={selected}
+              domain={domain}
+              onWar={setWar}
+            />
+          )
         )}
       </SheetExpansion>
     </div>
