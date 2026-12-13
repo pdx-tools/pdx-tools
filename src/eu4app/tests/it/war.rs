@@ -1,4 +1,4 @@
-use crate::parse;
+use crate::{parse, workspace};
 use eu4app::{AiTagsState, Eu4Workspace, TagFilter, TagsState, WarInfo};
 
 #[test]
@@ -50,4 +50,36 @@ fn participation_shares_per_side() {
     assert!(shares(ws.war(&name).unwrap()).iter().all(|x| *x > 0.0));
     let edited = Eu4Workspace::embedded(save, out.encoding);
     assert!(shares(edited.war(&name).unwrap()).iter().all(|x| *x == 0.0));
+}
+
+#[test]
+fn country_casualties_follow_tag_switches_and_active_wars() {
+    let ws = workspace("Basileus.eu4");
+    let filter = TagFilter {
+        players: TagsState::All,
+        ai: AiTagsState::All,
+        include: Vec::new(),
+        exclude: Vec::new(),
+        include_subjects: false,
+    };
+
+    let active = ws.wars(&filter).into_iter().find(|x| x.end_date.is_none());
+    let active = active.expect("an active war");
+    let breakdown = ws.country_casualties(active.attackers.original.tag);
+    let listed = breakdown.iter().find(|x| x.war == active.name).unwrap();
+    assert_eq!((listed.start, listed.end), (active.start_date, None));
+
+    // The player was BYZ until forming ROM in 1782. Its BYZ wars count, and
+    // never beyond its lifetime ledger.
+    let rom = "ROM".parse().unwrap();
+    let breakdown = ws.country_casualties(rom);
+    let switch = eu4save::Eu4Date::from_ymd(1782, 10, 3);
+    assert!(breakdown.iter().any(|x| x.end.is_some_and(|d| d < switch)));
+
+    let ledger = ws.war_losses(&filter).into_iter().find(|x| x.tag == rom);
+    let ledger = ledger.unwrap().losses;
+    for (slot, lifetime) in ledger.into_iter().enumerate() {
+        let wars: u32 = breakdown.iter().map(|x| x.losses[slot]).sum();
+        assert!(wars <= lifetime, "slot {slot}: {wars} > {lifetime}");
+    }
 }

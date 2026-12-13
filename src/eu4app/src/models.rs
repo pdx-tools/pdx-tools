@@ -361,10 +361,8 @@ pub struct CountryArmedForces {
 pub struct SingleCountryWarCasualties {
     pub war: String,
     pub losses: [u32; 21],
-    pub participation: f32,
-    pub participation_percent: f64,
-    pub start: Option<String>,
-    pub end: Option<String>,
+    pub start: Eu4Date,
+    pub end: Option<Eu4Date>,
 }
 
 #[derive(Serialize, Clone, Debug)]
