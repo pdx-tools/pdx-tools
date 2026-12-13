@@ -47,7 +47,8 @@ export async function saveFileResponse({
 
     const cache = caches.default;
 
-    let response = await cache.match(cacheKey);
+    // HEAD requests can reuse the cached GET response
+    let response = await cache.match(cacheKey, { ignoreMethod: true });
     if (response) {
       cacheResult = "HIT";
       log.info({ msg: "cache hit", key: saveId });
@@ -80,7 +81,8 @@ export async function saveFileResponse({
       return response;
     }
 
-    if (response.status === 200) {
+    // The Cache API stores only GET responses, so HEAD requests skip it.
+    if (response.status === 200 && request.method === "GET") {
       ctx.waitUntil(cache.put(cacheKey, response.clone()));
     }
 

@@ -52,6 +52,20 @@ export function handleError(error: unknown, { request }: LoaderFunctionArgs | Ac
   if (isRouteErrorResponse(error)) {
     // Don't log 404 errors
     if (error.status === 404) return;
+
+    // Clients cause 4xx responses, like a GET on a route without a loader
+    if (error.status < 500) {
+      const reason =
+        "error" in error && error.error instanceof Error ? error.error.message : undefined;
+      log.warn({
+        ...requestLogFields(request),
+        msg: "request rejected",
+        status: error.status,
+        error: reason,
+      });
+      return;
+    }
+
     if ("error" in error && error.error) error = error.error;
   }
 
