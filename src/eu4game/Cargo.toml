@@ -14,8 +14,9 @@ embedded = ["versions", "eu4game-data/embedded"]
 # Parse the game data of an installation, for the asset compiler
 game-install = ["dep:anyhow", "dep:csv", "dep:rawbmp", "dep:regex", "dep:tracing", "jomini/syntax"]
 tsify = ["dep:tsify", "dep:wasm-bindgen", "campaign-analysis/tsify"]
-# The minor versions that have game data, from the compiled assets, which
-# the reader needs to construct a Game
+# The EU4 versions compiled into assets/game/eu4, so a save gets the game
+# data of its version, or the latest, and is scored against the latest.
+# Off in the asset compiler, which writes those folders.
 versions = ["dep:eu4game-data"]
 
 [dependencies]
