@@ -41,7 +41,13 @@ impl Eu4GameError {
         match self {
             Eu4GameError::TooLarge(_) => Some(SaveFileError::TooLarge),
             Eu4GameError::Parse(error) => match error.kind() {
-                Eu4ErrorKind::MissingFile(_) | Eu4ErrorKind::UnknownHeader => {
+                // A zip that lacks a save's entries, like one of photos. The
+                // parser stops listing at a bad entry and reports the rest
+                // missing, so the zip must list in full.
+                Eu4ErrorKind::MissingFile(_)
+                    if rawzip::ZipArchive::from_slice(data)
+                        .is_ok_and(|zip| zip.entries().all(|entry| entry.is_ok())) =>
+                {
                     Some(SaveFileError::NotRecognized)
                 }
 
@@ -138,6 +144,16 @@ mod tests {
     fn zip_of_other_files_is_not_a_save() {
         let photos = zip(&[("photo.jpg", b"\xff\xd8\xff\xe0", 4)]);
         assert_eq!(meta_error(&photos), Some(SaveFileError::NotRecognized));
+    }
+
+    #[test]
+    fn zip_that_does_not_list_is_not_the_file_at_fault() {
+        let mut save = zip(&[("meta", b"EU4txt\ndate=1444.11.11\n", 23)]);
+        // Break the signature of the central directory's first entry
+        let end = save.len();
+        let directory = u32::from_le_bytes(save[end - 6..end - 2].try_into().unwrap());
+        save[directory as usize] = 0;
+        assert_eq!(meta_error(&save), None);
     }
 
     #[test]
