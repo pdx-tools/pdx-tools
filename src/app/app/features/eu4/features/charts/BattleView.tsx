@@ -1,5 +1,7 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import type * as echarts from "echarts/core";
+import { cx } from "class-variance-authority";
 import { formatFloat, formatInt } from "@/lib/format";
 import { Flag } from "@/features/eu4/components/avatars";
 import { useEu4Worker } from "@/features/eu4/worker";
@@ -15,6 +17,10 @@ import { ToggleGroup } from "@/components/ToggleGroup";
 import { GameIconSprite } from "../../components/icons";
 import { useProvinceOnMap } from "../../hooks/useProvinceOnMap";
 import { WarSideLeader } from "./WarSideLeader";
+import { BattleTimeline } from "./BattleTimeline";
+import { divergingPoles } from "@/components/viz/echartsTheme";
+import { addDays, formatIsoDate, parseDate } from "@/features/timeline/date";
+import { check } from "@/lib/isPresent";
 
 const month = (date: string) => date.slice(0, date.lastIndexOf("-"));
 
@@ -59,8 +65,38 @@ type ParticipantRow = WarParticipant & {
   rowSpan: number;
   lossesShare: number;
   gains: ProvinceConquer[];
-  wholeWar: boolean;
+  /** Where the member's time in the war starts and ends, as fractions of the war */
+  span: [number, number];
+  partial: boolean;
 };
+
+function WarSpan({ row }: { row: ParticipantRow }) {
+  const { joined, exited, span, partial } = row;
+  return (
+    <Tooltip>
+      <Tooltip.Trigger className="flex items-center gap-2">
+        <span className="relative h-1.5 w-24 shrink-0 rounded-full bg-gray-200 dark:bg-gray-700">
+          <span
+            className={cx("absolute h-1.5 min-w-1.5 rounded-full", !partial && "opacity-40")}
+            style={{
+              left: `${span[0] * 100}%`,
+              width: `${(span[1] - span[0]) * 100}%`,
+              backgroundColor: row.side === "Attackers" ? divergingPoles.warm : divergingPoles.cool,
+            }}
+          />
+        </span>
+        {partial && (
+          <span className="text-gray-500 tabular-nums dark:text-gray-400">
+            {month(joined)} – {exited ? month(exited) : ""}
+          </span>
+        )}
+      </Tooltip.Trigger>
+      <Tooltip.Content>
+        {joined} – {exited ?? ""}
+      </Tooltip.Content>
+    </Tooltip>
+  );
+}
 
 const participantHelper = createColumnHelper<ParticipantRow>();
 const participantColumns = [
@@ -79,10 +115,7 @@ const participantColumns = [
   participantHelper.accessor("joined", {
     header: "In war",
     meta: { className: "no-break" },
-    cell: ({ row }) =>
-      row.original.wholeWar
-        ? "whole war"
-        : `${month(row.original.joined)} – ${row.original.exited ? month(row.original.exited) : ""}`,
+    cell: ({ row }) => <WarSpan row={row.original} />,
   }),
 
   participantHelper.group({
@@ -163,7 +196,7 @@ function BattleSideCell({ side, naval }: { side: BattleSide; naval: boolean }) {
             </ul>
           </Tooltip.Content>
         </Tooltip>{" "}
-        −{formatInt(side.losses)}
+        {forces > 0 && side.losses >= forces ? "wiped" : `−${formatInt(side.losses)}`}
       </div>
       {side.commander && !stats && (
         <span className="text-xs text-gray-500 dark:text-gray-400">{side.commander}</span>
@@ -244,10 +277,14 @@ const battleColumns = [
 
 function participantRows(
   war: WarInfo,
+  end: string,
   side: ParticipantRow["side"],
   members: WarParticipant[],
 ): ParticipantRow[] {
   const sideLosses = members.reduce((acc, x) => acc + x.losses.landTotal, 0);
+  const [start, stop] = [Date.parse(war.startDate), Date.parse(end)];
+  const fraction = (date: string) =>
+    Math.min(1, Math.max(0, (Date.parse(date) - start) / (stop - start)));
   return members
     .toSorted((a, b) => b.participationPercent - a.participationPercent)
     .map((x, i) => ({
@@ -256,12 +293,15 @@ function participantRows(
       rowSpan: i === 0 ? members.length : 0,
       lossesShare: sideLosses > 0 ? x.losses.landTotal / sideLosses : 0,
       gains: war.provinceChanges.filter((change) => change.to.tag === x.country.tag),
-      wholeWar: x.joined <= war.startDate && (!x.exited || x.exited === war.endDate),
+      span: [fraction(x.joined), x.exited ? fraction(x.exited) : 1],
+      partial: x.joined > war.startDate || (x.exited !== undefined && x.exited < end),
     }));
 }
 
 function WarReport({ war }: { war: WarInfo }) {
   const onMap = useProvinceOnMap();
+  const timeline = useRef<echarts.ECharts | null>(null);
+  const end = war.endDate ?? formatIsoDate(addDays(check(parseDate(war.startDate)), war.days));
   const landBattles = war.battles.filter((x) => !isNaval(x));
   const navalBattles = war.battles.filter(isNaval);
   const [domain, setDomain] = useState(landBattles.length > 0 ? "land" : "naval");
@@ -292,8 +332,8 @@ function WarReport({ war }: { war: WarInfo }) {
   ];
 
   const participants = [
-    ...participantRows(war, "Attackers", war.attackers.members),
-    ...participantRows(war, "Defenders", war.defenders.members),
+    ...participantRows(war, end, "Attackers", war.attackers.members),
+    ...participantRows(war, end, "Defenders", war.defenders.members),
   ];
 
   return (
@@ -355,13 +395,30 @@ function WarReport({ war }: { war: WarInfo }) {
               </ToggleGroup>
             )}
           </div>
+          {battles.length >= 3 && (
+            <BattleTimeline
+              key={`timeline-${domain}`}
+              war={war}
+              end={end}
+              battles={battles}
+              onMap={onMap}
+              chartRef={timeline}
+            />
+          )}
           <DataTable
             key={domain}
             columns={battleColumns}
             data={battles}
             initialSorting={[{ id: "date", desc: false }]}
             onRow={{
-              hover: (row) => onMap.hover(row?.location ?? null),
+              hover: (row) => {
+                onMap.hover(row?.location ?? null);
+                timeline.current?.dispatchAction(
+                  row
+                    ? { type: "showTip", seriesIndex: 0, dataIndex: battles.indexOf(row) }
+                    : { type: "hideTip" },
+                );
+              },
               focus: (row) => onMap.focus(row?.location ?? null),
               press: (row) => onMap.go(row.location),
             }}
