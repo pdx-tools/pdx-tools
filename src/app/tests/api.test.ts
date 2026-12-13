@@ -394,7 +394,12 @@ test("reject duplicate uploads", async () => {
   const tatarUpload = await client.uploadSave(tatarPath);
   expect(tatarUpload.save_id).toBeDefined();
 
-  await expect(client.uploadSave(tatarPath)).rejects.toThrow("save already exists");
+  const duplicate = await client.uploadSaveReq(tatarPath);
+  expect(duplicate.status).toBe(400);
+  expect(await duplicate.json()).toMatchObject({
+    name: "SaveExistsError",
+    save_id: tatarUpload.save_id,
+  });
 });
 
 test("eu5 upload, file download, and delete", async () => {
@@ -415,7 +420,10 @@ test("eu5 upload, file download, and delete", async () => {
 
   const duplicate = await client.uploadEu5SaveReq("debug-1.4.eu5");
   expect(duplicate.status).toBe(400);
-  expect(await duplicate.json()).toMatchObject({ msg: "save already exists" });
+  expect(await duplicate.json()).toMatchObject({
+    name: "SaveExistsError",
+    save_id: upload.save_id,
+  });
 
   await client.delete(`/api/eu5/saves/${upload.save_id}`);
   const gone = await client.getReq(`/api/eu5/saves/${upload.save_id}`);

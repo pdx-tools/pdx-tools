@@ -106,7 +106,7 @@ function useLoadCk3(input: Ck3SaveFile) {
         captureException(error);
       });
     return () => {
-      controller.abort("cancelling save load");
+      controller.abort();
     };
   }, [input]);
 

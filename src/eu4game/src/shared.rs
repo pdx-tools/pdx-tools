@@ -15,6 +15,9 @@ use std::io::Read;
 // This file contains code that is shared between the server and wasm, but not strictly relevant to
 // the save file.
 
+/// The largest save, uncompressed, that the parser reads
+pub const MAX_SAVE_SIZE: usize = 300 * 1024 * 1024;
+
 fn new_key() -> Key {
     // Partition primes! No particular reason why I chose them.
     Key([10619863, 6620830889, 80630964769, 228204732751])
@@ -471,7 +474,7 @@ impl Eu4Parser {
         } else {
             let mut file = Eu4File::from_slice(data)?;
             let file_size = file.size();
-            if file_size > 300 * 1024 * 1024 {
+            if file_size > MAX_SAVE_SIZE {
                 return Err(Eu4GameError::TooLarge(file_size));
             }
 

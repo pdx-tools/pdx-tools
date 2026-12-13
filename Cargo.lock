@@ -1093,6 +1093,7 @@ dependencies = [
  "pdx-tokens",
  "pdx-zstd",
  "rawbmp",
+ "rawzip",
  "regex",
  "rstest",
  "serde",

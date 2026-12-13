@@ -241,6 +241,8 @@ async function loadEu4Save(
       }),
     )
     .then((map) => new MapController(mapWorker, map, mapCanvas, mapContainer));
+  // The load awaits the map last. When an earlier step fails or the load is
+  // cancelled, nothing awaits it, so its rejection must not go unhandled.
   mapControllerTask.catch(() => {});
 
   const dataVersion = gameVersion(version);
@@ -260,15 +262,11 @@ async function loadEu4Save(
     }),
   ]);
 
-  const saveTask = run({
+  const { meta, achievements, defaultSelectedTag } = await run({
     fn: () => worker.eu4GameParse(dataVersion, gameData, provincesUniqueIndex),
     name: "save deserialized",
     progress: 40,
   });
-
-  signal.throwIfAborted();
-
-  const { meta, achievements, defaultSelectedTag } = await saveTask;
   const [countries, mapPosition] = await Promise.all([
     run({
       fn: () => worker.eu4GetCountries(),
@@ -396,7 +394,7 @@ export const useLoadEu4 = (save: Eu4SaveInput) => {
       });
 
     return () => {
-      controller.abort("cancelling save load");
+      controller.abort();
     };
   }, [save, mapContainer]);
 

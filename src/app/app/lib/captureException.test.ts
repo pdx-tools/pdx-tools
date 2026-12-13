@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { SaveExistsError } from "./saveExistsError";
 import { UnsupportedEnvironmentError } from "./unsupportedEnvironment";
 
 async function setup() {
@@ -38,6 +39,22 @@ it("recognizes an unsupported environment relayed from a worker", async () => {
     name: "UnsupportedEnvironmentError",
   });
   captureException(error);
+  expect(capture).not.toHaveBeenCalled();
+});
+
+it("does not report a file that is not a save", async () => {
+  const { captureException, capture } = await setup();
+  // wasm names the error, which comlink keeps when it relays it.
+  const error = Object.assign(new Error("This file is not an EU4 save"), {
+    name: "SaveNotRecognized",
+  });
+  captureException(error);
+  expect(capture).not.toHaveBeenCalled();
+});
+
+it("does not report an upload of a save that is already uploaded", async () => {
+  const { captureException, capture } = await setup();
+  captureException(new SaveExistsError("l3mDIfueYIB-gjB0gOliK"));
   expect(capture).not.toHaveBeenCalled();
 });
 

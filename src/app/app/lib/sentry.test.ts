@@ -59,3 +59,9 @@ it.each([
 ])("reports %s: %s", (type, value) => {
   expect(sent(type, value)).toBe(true);
 });
+
+it("drops a cancellation", () => {
+  const controller = new AbortController();
+  controller.abort();
+  expect(filterEvent(event, { originalException: controller.signal.reason })).toBeNull();
+});
