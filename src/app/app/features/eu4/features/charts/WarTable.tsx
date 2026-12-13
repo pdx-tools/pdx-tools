@@ -23,7 +23,7 @@ const columnHelper = createColumnHelper<WarTableData>();
 const columns = [
   columnHelper.accessor("name", {
     sortFn: "text",
-    meta: { className: "min-w-[180px]" },
+    meta: { className: "min-w-[150px]" },
     header: ({ column }) => <Table.ColumnHeader column={column} title="Name" />,
   }),
 
@@ -46,16 +46,9 @@ const columns = [
     cell: ({ row }) => <WarSideLeader side={row.original.defenders} />,
   }),
 
-  columnHelper.accessor("battles", {
-    sortFn: "basic",
-    header: ({ column }) => <Table.ColumnHeader column={column} title="Battles" />,
-    meta: { className: "text-right" },
-    cell: (info) => formatInt(info.getValue()),
-  }),
-
   columnHelper.accessor("landLosses", {
     sortFn: "basic",
-    header: ({ column }) => <Table.ColumnHeader column={column} title="Land losses" />,
+    header: ({ column }) => <Table.ColumnHeader column={column} title="Losses" />,
     meta: { className: "text-right" },
     cell: (info) => formatInt(info.getValue()),
   }),

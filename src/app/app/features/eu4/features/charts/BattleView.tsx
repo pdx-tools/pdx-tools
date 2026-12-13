@@ -341,13 +341,17 @@ function WarReport({ war }: { war: WarInfo }) {
             {landBattles.length > 0 && navalBattles.length > 0 && (
               <ToggleGroup
                 type="single"
-                className="inline-flex rounded-md border border-white/10 bg-white/5 p-1"
+                className="inline-flex rounded-md bg-gray-100 p-1 dark:bg-slate-800"
                 value={domain}
                 onValueChange={(value) => value && setDomain(value)}
                 aria-label="Battle kind"
               >
-                <ToggleGroup.Item value="land">Land</ToggleGroup.Item>
-                <ToggleGroup.Item value="naval">Naval</ToggleGroup.Item>
+                <ToggleGroup.Item variant="segment" value="land">
+                  Land
+                </ToggleGroup.Item>
+                <ToggleGroup.Item variant="segment" value="naval">
+                  Naval
+                </ToggleGroup.Item>
               </ToggleGroup>
             )}
           </div>
