@@ -14,7 +14,12 @@ import type {
   CountryTag,
 } from "../types/models";
 import { getEu4Worker } from "../worker/getEu4Worker";
-import type { EnhancedMeta, FileObservationFrequency, MapTimelapseItem } from "../worker/module";
+import type {
+  EnhancedMeta,
+  FileObservationFrequency,
+  MapTimelapseItem,
+  WatchedSave,
+} from "../worker/module";
 import type { TimelineData, TimelineKind } from "@/wasm/wasm_eu4";
 import { proxy } from "comlink";
 import { emitEvent } from "@/lib/events";
@@ -36,7 +41,10 @@ import type {
 } from "@/features/timeline/controller";
 import { log } from "@/lib/log";
 import type { Eu4Carry } from "../campaignCarry";
-import type { FileVersion } from "@/features/campaign/types";
+import { registerLocalSaves } from "@/features/campaign/localSaves";
+import { localSaveName } from "@/features/campaign/types";
+import type { FileVersion, LocalSaveRef } from "@/features/campaign/types";
+import { replaceInput } from "@/features/engine/engineStore";
 import type { Eu4SaveInput } from "./useLoadEu4";
 
 export const emptyEu4CountryFilter: CountryMatcher = {
@@ -129,7 +137,11 @@ type Eu4State = Eu4StateProps & {
     adjustCountryDevelopmentCost: (tag: CountryTag, value: number | undefined) => void;
     adjustProvinceDevelopmentCost: (provinceId: number, value: number | undefined) => void;
     setExpandInfrastructureCost: (tag: CountryTag, value: number | undefined) => void;
-    startWatcher: (frequency: FileObservationFrequency) => void;
+    /** Watch the open file, or the saves of its campaign in a folder. */
+    startWatcher: (
+      frequency: FileObservationFrequency,
+      folder?: FileSystemDirectoryHandle,
+    ) => Promise<void>;
     stopWatcher: () => void;
     updateProvinceColors: (options?: { countryColors?: Uint8Array }) => Promise<void>;
     updateMap: (frame: MapTimelapseItem) => void;
@@ -139,11 +151,22 @@ type Eu4State = Eu4StateProps & {
       achievements: AchievementsScore;
       countries: EnhancedCountryInfo[];
       fileVersion: FileVersion | null;
+      input: Eu4SaveInput;
     }) => Promise<void>;
     zoomIn: () => void;
     zoomOut: () => void;
   };
 };
+
+/** An input that names the save on screen, so the page input that changes to it is not a load. */
+let shownInput: Eu4SaveInput | null = null;
+
+/** Whether `input` is the save on screen. Any other input is a load, which ends the mark. */
+export function isShownInput(input: Eu4SaveInput): boolean {
+  if (input === shownInput) return true;
+  shownInput = null;
+  return false;
+}
 
 export type Eu4Store = StoreApi<Eu4State>;
 type Eu4StoreInit = Eu4StateProps & {
@@ -166,6 +189,8 @@ export const createEu4Store = async ({
   const worker = getEu4Worker();
   const politicalTimeline = await worker.eu4GetTimeline("political");
   let playbackFrame: number | null = null;
+  /** The watched write that the view is showing. */
+  let following: Promise<unknown> = Promise.resolve();
   let rewindTimer: ReturnType<typeof setTimeout> | null = null;
   let timelapseStopped = false;
   const defaults = {
@@ -494,26 +519,43 @@ export const createEu4Store = async ({
       },
       setExpandInfrastructureCost: (tag, value) =>
         set({ expandInfrastructureCosts: withEntry(get().expandInfrastructureCosts, tag, value) }),
-      startWatcher: (frequency: FileObservationFrequency) => {
+      startWatcher: async (frequency, folder) => {
         emitEvent({ kind: "Save watching", frequency });
-        getEu4Worker().startFileObserver(
-          frequency,
-          proxy(async ({ meta, achievements, fileVersion }) => {
-            emitEvent({ kind: "Save parsed", game: "eu4", source: "watched" });
-            get().actions.updateSave({
-              meta,
-              achievements,
-              fileVersion,
-              countries: await getEu4Worker().eu4GetCountries(),
-            });
-          }),
-        );
+        const follow = async ({ meta, achievements, fileVersion, moved }: WatchedSave) => {
+          emitEvent({ kind: "Save parsed", game: "eu4", source: "watched" });
+          const previous = get().save.input;
+          let input = previous;
+          if (moved) {
+            // Register the followed file, so the campaign has it.
+            const ref: LocalSaveRef = { kind: "handle", file: moved, name: moved.name };
+            [{ ref: input }] = await registerLocalSaves("eu4", [ref]);
+          }
+          await get().actions.updateSave({
+            meta,
+            achievements,
+            fileVersion,
+            input,
+            countries: await getEu4Worker().eu4GetCountries(),
+          });
+          if (input !== previous && replaceInput(previous, { kind: "eu4", data: input })) {
+            shownInput = input;
+          }
+          return true;
+        };
 
+        await getEu4Worker().startFileObserver(
+          frequency,
+          // The worker waits for each follow, so they come one at a time.
+          proxy((save: WatchedSave) => (following = follow(save))),
+          folder,
+        );
         set({ watcher: { ...get().watcher, status: "running" } });
       },
 
       stopWatcher: async () => {
         await getEu4Worker().stopFileObserver();
+        // Nothing changes the view once the watch is stopped.
+        await following.catch(() => {});
         set({ watcher: { ...get().watcher, status: "idle" } });
       },
 
@@ -542,7 +584,7 @@ export const createEu4Store = async ({
           country: frame.country,
         });
       },
-      async updateSave({ meta, achievements, countries, fileVersion }) {
+      async updateSave({ meta, achievements, countries, fileVersion, input }) {
         // The worker dropped its cursor with the reparse. Re-read only the
         // timelines that have been read before; the rest load on demand.
         const kinds = Object.keys(get().timelines) as TimelineKind[];
@@ -553,6 +595,11 @@ export const createEu4Store = async ({
         set({
           save: {
             ...get().save,
+            input,
+            saveInfo:
+              input.kind === "server"
+                ? get().save.saveInfo
+                : { kind: "sync", data: localSaveName(input) },
             fileVersion,
             meta,
             achievements,
