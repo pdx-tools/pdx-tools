@@ -99,19 +99,10 @@ export async function init(
 
   state.gl = gl;
   const shaders = await loadShaders(sourceUrls);
-  const compilation = compileShaders(gl, [shaders.map, shaders.xbr]);
-  return new Promise<InitToken>((res, rej) =>
-    queueMicrotask(() => {
-      try {
-        const [mapProgram, xbrProgram] = compilation.linked();
-        state.mapShader = MapShader.create(gl, mapProgram);
-        state.xbrShader = XbrShader.create(gl, xbrProgram);
-        res({} as InitToken);
-      } catch (error) {
-        rej(error);
-      }
-    }),
-  );
+  const [mapProgram, xbrProgram] = compileShaders(gl, [shaders.map, shaders.xbr]).linked();
+  state.mapShader = MapShader.create(gl, mapProgram);
+  state.xbrShader = XbrShader.create(gl, xbrProgram);
+  return {} as InitToken;
 }
 
 export async function withResources(
