@@ -3,6 +3,9 @@ import { isRouteErrorResponse, ServerRouter } from "react-router";
 import { renderToReadableStream } from "react-dom/server";
 import { log, requestLogFields } from "./server-lib/logging";
 import { mediaOrigin } from "./lib/media";
+import { STREAM_TIMEOUT_MS } from "./server-lib/middleware";
+
+export const streamTimeout = STREAM_TIMEOUT_MS;
 
 export default async function handleRequest(
   request: Request,

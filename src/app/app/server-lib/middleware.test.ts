@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { redirect, RouterContextProvider } from "react-router";
 import type { LoaderFunctionArgs } from "react-router";
-import { withCore } from "./middleware";
+import { logStreamed, STREAM_TIMEOUT_MS, withCore } from "./middleware";
 import { NotFoundError, ValidationError } from "./errors";
 import { cloudflareContext } from "./cloudflare-context";
 import type { CloudflareContext } from "./cloudflare-context";
@@ -93,5 +93,36 @@ describe("withCore", () => {
 
     expect(thrown.status).toBe(500);
     expect(error).toHaveBeenCalledWith(expect.objectContaining({ thrownType: "Object" }));
+  });
+});
+
+describe("logStreamed", () => {
+  const request = new Request("https://pdx.tools/saves?game=eu4");
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("logs a rejection with the request and rethrows it", async () => {
+    const error = vi.spyOn(log, "error").mockImplementation(() => {});
+    const err = new Error("connection terminated");
+
+    await expect(logStreamed(request, Promise.reject(err))).rejects.toBe(err);
+    expect(error).toHaveBeenCalledWith(
+      expect.objectContaining({ path: "/saves", error: "connection terminated" }),
+    );
+  });
+
+  it("warns only when the data outlasts the stream", async () => {
+    const warn = vi.spyOn(log, "warn").mockImplementation(() => {});
+    const now = vi.spyOn(performance, "now");
+
+    now.mockReturnValueOnce(0).mockReturnValueOnce(STREAM_TIMEOUT_MS);
+    expect(await logStreamed(request, Promise.resolve("feed"))).toBe("feed");
+    expect(warn).not.toHaveBeenCalled();
+
+    now.mockReturnValueOnce(0).mockReturnValueOnce(STREAM_TIMEOUT_MS + 1);
+    await logStreamed(request, Promise.resolve("feed"));
+    expect(warn).toHaveBeenCalledWith(expect.objectContaining({ path: "/saves" }));
   });
 });

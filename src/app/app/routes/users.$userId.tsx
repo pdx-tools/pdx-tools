@@ -12,7 +12,7 @@ import { mediaPreconnectLinks } from "@/lib/media";
 import { getUserInfo } from "@/server-lib/db";
 import { usingDb } from "@/server-lib/db/connection";
 import { getFeed } from "@/server-lib/fn/feed";
-import { withCore } from "@/server-lib/middleware";
+import { logStreamed, withCore } from "@/server-lib/middleware";
 import { pdxKeys } from "@/services/appApi";
 import { Await, useLoaderData } from "react-router";
 import { dehydrate, HydrationBoundary, QueryClient } from "@tanstack/react-query";
@@ -35,7 +35,7 @@ export const links = () => mediaPreconnectLinks;
 
 const PAGE_SIZE = 25;
 
-export const loader = withCore(async ({ params, context }: Route.LoaderArgs) => {
+export const loader = withCore(async ({ request, params, context }: Route.LoaderArgs) => {
   const { userId: uid } = params;
   if (!uid) {
     throw new Response("Missing user", {
@@ -47,15 +47,18 @@ export const loader = withCore(async ({ params, context }: Route.LoaderArgs) => 
   const queryClient = new QueryClient();
   // The feed streams in after the page. The user row is one primary key
   // lookup, so the page waits for it, and an unknown user gets a 404.
-  const prefetch = queryClient
-    .fetchInfiniteQuery({
-      queryKey: pdxKeys.feed({ user: uid }),
-      queryFn: () => getFeed(db, { user: userId(uid), pageSize: PAGE_SIZE, cursor: undefined }),
-      retry: false,
-      initialPageParam: undefined,
-    })
-    .then(() => dehydrate(queryClient))
-    .finally(() => close());
+  const prefetch = logStreamed(
+    request,
+    queryClient
+      .fetchInfiniteQuery({
+        queryKey: pdxKeys.feed({ user: uid }),
+        queryFn: () => getFeed(db, { user: userId(uid), pageSize: PAGE_SIZE, cursor: undefined }),
+        retry: false,
+        initialPageParam: undefined,
+      })
+      .then(() => dehydrate(queryClient))
+      .finally(() => close()),
+  );
 
   try {
     const user = await getUserInfo(db, userId(uid));

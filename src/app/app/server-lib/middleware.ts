@@ -54,6 +54,42 @@ function logFailure(request: Request, err: unknown, status: number) {
   }
 }
 
+/**
+ * How long React Router streams a loader's promise before it gives up on it.
+ * The client then sees only "Unexpected Server Error".
+ */
+export const STREAM_TIMEOUT_MS = 4950;
+
+/**
+ * Log the outcome of a promise that a loader streams to the page. React
+ * Router calls `handleError` for neither its rejection nor its timeout, and
+ * the client sees both as "Unexpected Server Error".
+ */
+export function logStreamed<T>(request: Request, promise: Promise<T>): Promise<T> {
+  const start = performance.now();
+  return promise.then(
+    (data) => {
+      const elapsedMs = performance.now() - start;
+      if (elapsedMs > STREAM_TIMEOUT_MS) {
+        log.warn({
+          ...requestLogFields(request),
+          msg: "streamed data resolved after the stream timed out",
+          elapsedMs: elapsedMs.toFixed(0),
+        });
+      }
+      return data;
+    },
+    (err: unknown) => {
+      log.exception(err, {
+        ...requestLogFields(request),
+        msg: "streamed data failed",
+        thrownType: thrownType(err),
+      });
+      throw err;
+    },
+  );
+}
+
 export function withCore<A1 extends LoaderFunctionArgs, T extends Array<unknown>, R>(
   fn: (a1: A1, ...args: T) => Promise<R>,
 ) {

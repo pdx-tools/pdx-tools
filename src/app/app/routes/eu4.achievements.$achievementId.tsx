@@ -5,7 +5,7 @@ import { AchievementLayout, AchievementPage } from "@/features/eu4/AchievementPa
 import { seo } from "@/lib/seo";
 import { usingDb } from "@/server-lib/db/connection";
 import { fetchAchievement, findAchievement } from "@/server-lib/fn/achievement";
-import { withCore } from "@/server-lib/middleware";
+import { logStreamed, withCore } from "@/server-lib/middleware";
 import { Await, useLoaderData } from "react-router";
 import { Suspense } from "react";
 import { z } from "zod";
@@ -18,17 +18,22 @@ export const meta = ({ loaderData }: Route.MetaArgs) =>
   });
 
 const ParamSchema = z.object({ achievementId: z.string() });
-export const loader = withCore(async ({ params: rawParams, context }: Route.LoaderArgs) => {
-  const params = ParamSchema.parse(rawParams);
-  const achievement = findAchievement(params);
+export const loader = withCore(
+  async ({ request, params: rawParams, context }: Route.LoaderArgs) => {
+    const params = ParamSchema.parse(rawParams);
+    const achievement = findAchievement(params);
 
-  const { db, close } = usingDb(context);
-  const savesPromise = fetchAchievement(db, achievement).finally(() => close());
-  return {
-    achievement,
-    savesPromise,
-  };
-});
+    const { db, close } = usingDb(context);
+    const savesPromise = logStreamed(
+      request,
+      fetchAchievement(db, achievement).finally(() => close()),
+    );
+    return {
+      achievement,
+      savesPromise,
+    };
+  },
+);
 
 export default function Eu4Achievement() {
   const { achievement, savesPromise } = useLoaderData<typeof loader>();
