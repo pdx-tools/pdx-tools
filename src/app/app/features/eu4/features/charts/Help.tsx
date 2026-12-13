@@ -164,28 +164,13 @@ export const Help = ({ module }: HelpProps) => {
         </>
       );
     }
-    case "navy-casualties":
-    case "army-casualties": {
+    case "casualties": {
       return (
         <>
+          <p>Losses come from the in-game ledger, including countries that no longer exist.</p>
           <p>
-            The army and navy casualty tables are equivalent to the in game "Losses" ledger page,
-            except for a couple of improvements
-          </p>
-          <ul>
-            <li>
-              Sorting is always done numerically (so 800 won't ever be deemed greater than 20K)
-            </li>
-            <li>Countries that no longer exist are included in the table</li>
-            <li>
-              This is a more detailed breakdown of attrition losses than what is featured in game
-            </li>
-          </ul>
-          <p>
-            An interesting note about army losses is that the numbers you see can't be derived from
-            losses from war battles as those don't take into account losses from battles with rebels
-            (which are not stored in the save, unfortunately) and attrition from non-enemy
-            circumstances.
+            "Outside wars" is the part of a country's losses that the save doesn't tie to a war:
+            battles against rebels and attrition in peacetime.
           </p>
         </>
       );
