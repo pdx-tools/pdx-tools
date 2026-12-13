@@ -66,7 +66,9 @@ export function useFileDrop({ onFile, enabled = true }: FileDropProps) {
 
         const files: FileKind[] = [];
         for (const request of requests) {
-          const handle = await request.handle;
+          // Without a handle, such as when the browser aborts the request,
+          // open the dropped file instead.
+          const handle = await request.handle?.catch(() => null);
           if (handle?.kind === "file") {
             files.push({ kind: "handle", file: handle as FileSystemFileHandle });
           } else if (request.file !== null) {
