@@ -11,18 +11,26 @@ interface ErrorCatcherProps {
     eventId?: string | null;
   }) => React.ReactElement;
   onReset?: () => void;
+  /** Clears a caught error when it changes, like a new loader promise. */
+  resetKey?: unknown;
 }
 
 interface ErrorCatcherState {
   error: unknown | null;
   componentStack?: string | null;
   eventId?: string | null;
+  resetKey: unknown;
 }
 
 export class ErrorCatcher extends React.Component<ErrorCatcherProps, ErrorCatcherState> {
   constructor(props: ErrorCatcherProps) {
     super(props);
-    this.state = { error: null, componentStack: null, eventId: null };
+    this.state = { error: null, componentStack: null, eventId: null, resetKey: props.resetKey };
+  }
+
+  static getDerivedStateFromProps(props: ErrorCatcherProps, state: ErrorCatcherState) {
+    if (Object.is(props.resetKey, state.resetKey)) return null;
+    return { error: null, componentStack: null, eventId: null, resetKey: props.resetKey };
   }
 
   static getDerivedStateFromError(error: unknown) {

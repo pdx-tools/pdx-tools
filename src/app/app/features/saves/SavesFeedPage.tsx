@@ -62,7 +62,7 @@ export function SavesFeedPage({
         <GameFilter game={game} />
       </header>
       <ErrorCatcher
-        key={game ?? "all"}
+        resetKey={prefetch}
         fallback={(args) => (
           <ErrorDisplay {...args} className="m-8" title="Failed to load shared saves" />
         )}
@@ -71,7 +71,7 @@ export function SavesFeedPage({
           <Await resolve={prefetch}>
             {(dehydratedState) => (
               <HydrationBoundary state={dehydratedState}>
-                <FeedList query={{ game }} />
+                <FeedList key={game ?? "all"} query={{ game }} />
               </HydrationBoundary>
             )}
           </Await>

@@ -89,6 +89,7 @@ export default function UserRoute() {
           {canManageFeatures && <UserFeaturesPanel userId={user.user_id} />}
 
           <ErrorCatcher
+            resetKey={prefetch}
             fallback={(args) => (
               <ErrorDisplay {...args} className="m-8" title="Failed to load shared saves" />
             )}

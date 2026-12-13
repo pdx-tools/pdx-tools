@@ -40,6 +40,7 @@ export default function Eu4Achievement() {
         title={achievement.name}
       >
         <ErrorCatcher
+          resetKey={savesPromise}
           fallback={(args) => (
             <ErrorDisplay
               {...args}
