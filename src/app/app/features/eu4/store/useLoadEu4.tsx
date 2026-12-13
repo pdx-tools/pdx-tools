@@ -10,7 +10,7 @@ import { useRef, useEffect, useReducer } from "react";
 import type { Dispatch } from "react";
 import { shaderUrls, fetchProvinceUniqueIndex, resourceUrls } from "../features/map/resources";
 import { getEu4Worker } from "../worker/getEu4Worker";
-import { initialEu4CountryFilter, createEu4Store, loadSettings } from "./eu4Store";
+import { initialEu4CountryFilter, createEu4Store, isShownInput, loadSettings } from "./eu4Store";
 import type { Eu4Store } from "./eu4Store";
 import { dataUrls, gameVersion } from "@/lib/game_gen";
 import { pdxAbortController } from "@/lib/abortController";
@@ -343,8 +343,13 @@ export const useLoadEu4 = (save: Eu4SaveInput) => {
       return;
     }
 
+    if (isShownInput(save) && storeRef.current !== null) {
+      return;
+    }
+
     const controller = pdxAbortController();
     const settings = loadSettings();
+    // The watch of the save on screen ends, even when this load fails.
     loadEu4Save(
       save,
       mapCanvas.current,

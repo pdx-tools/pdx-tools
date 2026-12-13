@@ -24,6 +24,15 @@ type StashOp =
     }
   | { kind: "remote"; url: string };
 
+/** A folder of saves, and whether a save in it is of the open campaign. */
+export type WatchedFolder = {
+  handle: FileSystemDirectoryHandle;
+  /** Such as ".eu4". */
+  extension: string;
+  /** Throws for a save that cannot be read yet. */
+  accept: (data: Uint8Array) => boolean;
+};
+
 export function createWasmGame<WasmModule extends Wasm<P>, SaveFile extends Allocated, P>(
   mod: WasmModule,
   wasmPath: P,
@@ -95,39 +104,112 @@ export function createWasmGame<WasmModule extends Wasm<P>, SaveFile extends Allo
       return stashed?.kind === "handle";
     }
 
-    startFileObserver(callback: (data: Uint8Array, file: File) => Promise<void> | void) {
-      if (stashed?.kind !== "handle") {
+    /**
+     * Call `callback` with each later write of the open save. With a folder,
+     * the write can be any save in it that `folder.accept` takes, such as an
+     * autosave of the same campaign. `moved` is then the file of the write,
+     * when it is not the open file. The callback tells whether the open save
+     * took the write, and so reads its file from now on.
+     */
+    startFileObserver(
+      callback: (
+        data: Uint8Array,
+        file: File,
+        moved: FileSystemFileHandle | null,
+      ) => Promise<boolean> | boolean,
+      folder?: WatchedFolder,
+    ) {
+      const open = stashed;
+      if (open?.kind !== "handle" && (folder === undefined || open?.kind !== "file")) {
         throw new Error("file observer not supported");
       }
 
-      const handle = stashed.file;
-      let lastModified = stashed.lastModified;
+      let current = open.kind === "handle" ? open.file : null;
+      let lastModified = open.kind === "handle" ? open.lastModified : open.file.lastModified;
+      // The saves of other campaigns, and files that are not saves, so they are read once.
+      const rejected = new Map<string, number>();
       let timeoutHandle: ReturnType<typeof setTimeout>;
+      let stopped = false;
+      // The saves in the folder before the watch are not its writes.
+      let seeded = folder === undefined;
 
       function intervalCheck() {
         // The game may still be writing the save. Try again on the next tick.
-        poll().catch((error: unknown) =>
-          console.warn("Unable to check the save for changes", error),
-        );
-        timeoutHandle = setTimeout(() => intervalCheck(), 5000);
+        poll()
+          .catch((error: unknown) => console.warn("Unable to check the save for changes", error))
+          .finally(() => {
+            if (!stopped) timeoutHandle = setTimeout(() => intervalCheck(), 5000);
+          });
+      }
+
+      async function nextWrite() {
+        if (folder === undefined) {
+          const handle = current!;
+          const file = await timeAsync("poll file", () => handle.getFile());
+          if (file.lastModified <= lastModified) return null;
+          const data = new Uint8Array(
+            await timeAsync("read polled file", () => file.arrayBuffer()),
+          );
+          return { handle, file, data };
+        }
+
+        // A rename keeps the time of a write, so a rotated autosave is not a write.
+        const written: { handle: FileSystemFileHandle; file: File }[] = [];
+        let newest = lastModified;
+        for await (const handle of folder.handle.values()) {
+          if (handle.kind !== "file" || !handle.name.toLowerCase().endsWith(folder.extension)) {
+            continue;
+          }
+          const file = await handle.getFile().catch(() => null);
+          if (file === null) continue;
+          newest = Math.max(newest, file.lastModified);
+          if (file.lastModified <= lastModified) continue;
+          if (rejected.get(handle.name) === file.lastModified) continue;
+          written.push({ handle, file });
+        }
+        if (!seeded) {
+          seeded = true;
+          lastModified = newest;
+          return null;
+        }
+
+        written.sort((a, b) => b.file.lastModified - a.file.lastModified);
+        for (const { handle, file } of written) {
+          // A save that is still written cannot be read, so it is read on the next tick.
+          const data = await file.arrayBuffer().then(
+            (x) => new Uint8Array(x),
+            () => null,
+          );
+          if (data === null) continue;
+          let accepted = false;
+          try {
+            accepted = folder.accept(data);
+          } catch {
+            // Read whole, so it is not a save. A later write gives it another time.
+          }
+          if (accepted) return { handle, file, data };
+          rejected.set(handle.name, file.lastModified);
+        }
+        return null;
       }
 
       async function poll() {
-        const file = await timeAsync("poll file", () => handle.getFile());
-        if (file.lastModified <= lastModified) {
-          return;
-        }
-
+        const write = await nextWrite();
+        if (write === null || stopped) return;
+        const { handle, file, data } = write;
         lastModified = file.lastModified;
-        stashed = { kind: "handle", file: handle, lastModified };
-        const bytes = await timeAsync("read polled file", () => file.arrayBuffer());
-        await callback(new Uint8Array(bytes), file);
+        const isOpen =
+          current === handle || (current !== null && (await current.isSameEntry(handle)));
+        if (!(await callback(data, file, isOpen ? null : handle))) return;
+        if (!isOpen) current = handle;
+        stashed = { kind: "handle", file: current!, lastModified };
       }
 
       intervalCheck();
 
       return {
         stopObserver() {
+          stopped = true;
           clearTimeout(timeoutHandle);
         },
       };
