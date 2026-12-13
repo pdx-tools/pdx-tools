@@ -335,3 +335,38 @@ it("changes the map for the names alone only every few frames", () => {
   layer.draw(view(10));
   expect(drawn[0].alpha).toBeCloseTo(40 / 180);
 });
+
+it("places names that come with every frame, as on a playing timeline", () => {
+  // Each look at the clock takes a millisecond, so placing ten realms takes frames.
+  vi.spyOn(performance, "now").mockImplementation(() => now++);
+  const realms = Object.fromEntries(
+    Array.from({ length: 10 }, (_, n) => [
+      `R${n}`,
+      (x: number, y: number) => x > n * 90 && x < n * 90 + 80 && y > 100 && y < 200,
+    ]),
+  );
+  const { layer, drawn, names } = open(realms);
+  for (let step = 0; step < 100; step++) {
+    layer.setNames({
+      ...names,
+      names: names.names.map((name) => ({ ...name, text: `${name.text}.${step}` })),
+    });
+    now += 16;
+    layer.draw(view(0, WORLD));
+  }
+  expect(drawn.some(({ text }) => !/^R\d$/.test(text))).toBe(true);
+
+  // A snapshot in the middle of a placement keeps the names of the save off.
+  const frames = (count: number) => {
+    for (let frame = 0; frame < count; frame++) {
+      now += 16;
+      layer.draw(view(0, WORLD));
+    }
+  };
+  frames(30);
+  layer.setNames(names);
+  frames(1);
+  layer.setNames({ names: [], locations: new Uint16Array() });
+  frames(8);
+  expect(drawn).toEqual([]);
+});
