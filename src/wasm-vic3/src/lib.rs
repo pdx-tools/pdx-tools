@@ -240,7 +240,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn goods_prices_without_enough_buildings_are_empty() {
+    fn goods_prices_come_from_the_countrys_buildings() {
         let country = |tag: &str, state: u32| {
             let stats = "{ sample_rate=28 count=0 }";
             format!(
@@ -257,7 +257,6 @@ mod tests {
                 1={{ {} }}
                 2={{ {} }}
                 3={{ {} }}
-                4=none
             }} }}
             building_manager={{ database={{
                 1={{ building="a" state=10 goods_cost=100 input_goods={{ goods={{ 1=1 2=2 }} }} }}
