@@ -305,11 +305,14 @@ fn next_step(
         None => return Ok(Step::End),
         Some(Item::Close) => return Ok(Step::Close),
         Some(Item::Text(key)) => classify(key),
+        // A key that is a number or an unknown token still has a value to
+        // read, or the value would be taken for the next key.
+        Some(Item::Int(_) | Item::Other) => Field::Other,
         Some(Item::Open) => {
             tokens.skip_container()?;
             return Ok(Step::Skipped);
         }
-        Some(_) => return Ok(Step::Skipped),
+        Some(Item::Equal) => return Ok(Step::Skipped),
     };
     let step = match tokens.next()? {
         Some(Item::Equal) => None,
@@ -612,5 +615,63 @@ mod tests {
         summer.append(b"world");
         let hash = summer.finish().unwrap();
         assert_eq!(hash, "/p54eGIaz1s/t1mJgg7qSZwKd+s+R19l1t1xcdou/Yc=");
+    }
+
+    #[test]
+    fn read_playthrough_id_pairs_keys_that_are_not_text() {
+        // Ids from 10000 resolve to these names in order; 10003 is unknown.
+        let mut tokens = vec![0, 0, 0, 0];
+        for name in ["start_date", "countries", "decision_seed"] {
+            tokens.push(name.len() as u8);
+            tokens.extend_from_slice(name.as_bytes());
+        }
+        let resolver = FlatResolver::from_slice(&tokens);
+
+        const EQUAL: u16 = 0x01;
+        const OPEN: u16 = 0x03;
+        const CLOSE: u16 = 0x04;
+        fn id(save: &mut Vec<u8>, x: u16) {
+            save.extend_from_slice(&x.to_le_bytes());
+        }
+        fn int(save: &mut Vec<u8>, x: i32) {
+            id(save, 0x0c);
+            save.extend_from_slice(&x.to_le_bytes());
+        }
+        fn text(save: &mut Vec<u8>, x: &[u8]) {
+            id(save, 0x0f);
+            id(save, x.len() as u16);
+            save.extend_from_slice(x);
+        }
+
+        let start = Eu4Date::from_ymd(1444, 11, 11);
+        let mut save = b"EU4bin".to_vec();
+        for x in [10000, EQUAL] {
+            id(&mut save, x);
+        }
+        int(&mut save, start.to_binary());
+        for x in [10001, EQUAL, OPEN] {
+            id(&mut save, x);
+        }
+        for (tag, seed) in [("REB", 5), ("PIR", 6), ("NAT", 7)] {
+            text(&mut save, tag.as_bytes());
+            for x in [EQUAL, OPEN, 10003, EQUAL] {
+                id(&mut save, x);
+            }
+            // An unknown id and an integer key, each with a string value,
+            // come before the seed.
+            text(&mut save, b"abc");
+            int(&mut save, 12);
+            id(&mut save, EQUAL);
+            text(&mut save, b"def");
+            for x in [10002, EQUAL] {
+                id(&mut save, x);
+            }
+            int(&mut save, seed);
+            id(&mut save, CLOSE);
+        }
+        id(&mut save, CLOSE);
+
+        let id = read_playthrough_id(&save, &resolver).unwrap();
+        assert_eq!(id, hash_playthrough([5, 6, 7], start));
     }
 }
