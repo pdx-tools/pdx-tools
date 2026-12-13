@@ -315,8 +315,7 @@ export function eu4GetWars(filter: CountryMatcher) {
     const dLosses = sumLosses(x.defenders.members);
     return {
       ...x,
-      totalBattleLosses: aLosses.totalBattle + dLosses.totalBattle,
-      totalAttritionLosses: aLosses.totalAttrition + dLosses.totalAttrition,
+      landLosses: aLosses.landTotal + dLosses.landTotal,
       attackers: {
         ...x.attackers,
         losses: aLosses,

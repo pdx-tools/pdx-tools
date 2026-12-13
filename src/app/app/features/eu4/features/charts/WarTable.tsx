@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { BattleView } from "./BattleView";
+import { WarSideLeader, warYears } from "./WarSideLeader";
 import { formatInt } from "@/lib/format";
-import { Flag } from "@/features/eu4/components/avatars";
 import { createCsv } from "@/lib/csv";
 import { useVisualizationDispatch } from "@/components/viz";
 import { useEu4Worker } from "@/features/eu4/worker";
@@ -19,31 +19,6 @@ interface WarTableData extends War {
   defenders: WarSide;
 }
 
-function FlagColumn({ data }: { data: WarSide }) {
-  return (
-    <Flag tag={data.original.tag} name={data.original.name}>
-      <Flag.CountryName />
-      <div className="flex items-start gap-2">
-        <Flag.Tooltip asChild showName>
-          <Flag.DrawerTrigger>
-            <Flag.Image />
-          </Flag.DrawerTrigger>
-        </Flag.Tooltip>
-
-        <div className="flex w-20 flex-wrap">
-          {data.members.slice(1, 30).map((x) => (
-            <Flag tag={x.country.tag} key={x.country.tag} name={x.country.name}>
-              <Flag.Tooltip showName>
-                <Flag.Image size="xs" />
-              </Flag.Tooltip>
-            </Flag>
-          ))}
-        </div>
-      </div>
-    </Flag>
-  );
-}
-
 const columnHelper = createColumnHelper<WarTableData>();
 const columns = [
   columnHelper.accessor("name", {
@@ -54,35 +29,21 @@ const columns = [
 
   columnHelper.accessor("start_date", {
     sortFn: "alphanumeric",
-    header: ({ column }) => <Table.ColumnHeader column={column} title="Start" />,
-    meta: { className: "text-right no-break" },
-    cell: (info) => info.getValue() ?? "---",
+    header: ({ column }) => <Table.ColumnHeader column={column} title="Years" />,
+    meta: { className: "no-break" },
+    cell: ({ row }) => warYears(row.original.start_date, row.original.end_date),
   }),
 
-  columnHelper.accessor("end_date", {
-    sortFn: "alphanumeric",
-    header: ({ column }) => <Table.ColumnHeader column={column} title="End" />,
-    meta: { className: "text-right no-break" },
-    cell: (info) => info.getValue() ?? "---",
+  columnHelper.accessor("attackers.original.name", {
+    sortFn: "text",
+    header: ({ column }) => <Table.ColumnHeader column={column} title="Attackers" />,
+    cell: ({ row }) => <WarSideLeader side={row.original.attackers} />,
   }),
 
-  columnHelper.accessor("days", {
-    sortFn: "basic",
-    header: ({ column }) => <Table.ColumnHeader column={column} title="Days" />,
-    meta: { className: "text-right" },
-    cell: (info) => formatInt(info.getValue()),
-  }),
-
-  columnHelper.accessor("attackers.original", {
-    header: "Attackers",
-    cell: (info) => <FlagColumn data={info.row.original.attackers} />,
-    meta: { className: "align-top" },
-  }),
-
-  columnHelper.accessor("defenders.original", {
-    header: "Defenders",
-    cell: (info) => <FlagColumn data={info.row.original.defenders} />,
-    meta: { className: "align-top" },
+  columnHelper.accessor("defenders.original.name", {
+    sortFn: "text",
+    header: ({ column }) => <Table.ColumnHeader column={column} title="Defenders" />,
+    cell: ({ row }) => <WarSideLeader side={row.original.defenders} />,
   }),
 
   columnHelper.accessor("battles", {
@@ -92,61 +53,11 @@ const columns = [
     cell: (info) => formatInt(info.getValue()),
   }),
 
-  columnHelper.group({
-    header: "Total Losses",
-    columns: [
-      columnHelper.accessor("totalBattleLosses", {
-        sortFn: "basic",
-        header: ({ column }) => <Table.ColumnHeader column={column} title="Battle" />,
-        meta: { className: "text-right" },
-        cell: (info) => formatInt(info.getValue()),
-      }),
-
-      columnHelper.accessor("totalAttritionLosses", {
-        sortFn: "basic",
-        header: ({ column }) => <Table.ColumnHeader column={column} title="Attrition" />,
-        meta: { className: "text-right" },
-        cell: (info) => formatInt(info.getValue()),
-      }),
-    ],
-  }),
-
-  columnHelper.group({
-    header: "Attacker Losses",
-    columns: [
-      columnHelper.accessor("attackers.losses.totalBattle", {
-        sortFn: "basic",
-        header: ({ column }) => <Table.ColumnHeader column={column} title="Battle" />,
-        meta: { className: "text-right" },
-        cell: (info) => formatInt(info.getValue()),
-      }),
-
-      columnHelper.accessor("attackers.losses.totalAttrition", {
-        sortFn: "basic",
-        header: ({ column }) => <Table.ColumnHeader column={column} title="Attrition" />,
-        meta: { className: "text-right" },
-        cell: (info) => formatInt(info.getValue()),
-      }),
-    ],
-  }),
-
-  columnHelper.group({
-    header: "Defender Losses",
-    columns: [
-      columnHelper.accessor("defenders.losses.totalBattle", {
-        sortFn: "basic",
-        header: ({ column }) => <Table.ColumnHeader column={column} title="Battle" />,
-        meta: { className: "text-right" },
-        cell: (info) => formatInt(info.getValue()),
-      }),
-
-      columnHelper.accessor("defenders.losses.totalAttrition", {
-        sortFn: "basic",
-        header: ({ column }) => <Table.ColumnHeader column={column} title="Attrition" />,
-        meta: { className: "text-right" },
-        cell: (info) => formatInt(info.getValue()),
-      }),
-    ],
+  columnHelper.accessor("landLosses", {
+    sortFn: "basic",
+    header: ({ column }) => <Table.ColumnHeader column={column} title="Land losses" />,
+    meta: { className: "text-right" },
+    cell: (info) => formatInt(info.getValue()),
   }),
 ];
 
@@ -177,13 +88,15 @@ export const WarTable = () => {
           attacker_main: x.attackers.original.tag,
           attacker_main_name: x.attackers.original.name,
           attacker_members: `"{${x.attackers.members.map((y) => y.country.tag).join(",")}}"`,
-          attacker_battle_losses: x.attackers.losses.totalBattle,
-          attacker_attrition_losses: x.attackers.losses.totalAttrition,
+          attacker_battle_losses: x.attackers.losses.landTotalBattle,
+          attacker_attrition_losses: x.attackers.losses.landTotalAttrition,
+          attacker_ships_lost: x.attackers.losses.navyTotal,
           defender_main: x.defenders.original.tag,
           defender_main_name: x.defenders.original.name,
           defender_members: `"{${x.defenders.members.map((y) => y.country.tag).join(",")}}"`,
-          defender_battle_losses: x.defenders.losses.totalBattle,
-          defender_attrition_losses: x.defenders.losses.totalAttrition,
+          defender_battle_losses: x.defenders.losses.landTotalBattle,
+          defender_attrition_losses: x.defenders.losses.landTotalAttrition,
+          defender_ships_lost: x.defenders.losses.navyTotal,
         }));
 
         return createCsv(dataCsv, [
@@ -196,11 +109,13 @@ export const WarTable = () => {
           "attacker_members",
           "attacker_battle_losses",
           "attacker_attrition_losses",
+          "attacker_ships_lost",
           "defender_main",
           "defender_main_name",
           "defender_members",
           "defender_battle_losses",
           "defender_attrition_losses",
+          "defender_ships_lost",
           "battles",
         ]);
       },
@@ -214,7 +129,7 @@ export const WarTable = () => {
         columns={columns}
         data={data}
         pagination={true}
-        initialSorting={[{ id: "totalBattleLosses", desc: true }]}
+        initialSorting={[{ id: "landLosses", desc: true }]}
         onRow={{ press: setSelected }}
       />
       <SheetExpansion

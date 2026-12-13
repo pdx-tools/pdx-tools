@@ -22,7 +22,6 @@ const unitTypes: [string, keyof Losses, keyof Losses][] = [
   ["Light", "lightShipBattle", "lightShipAttrition"],
   ["Galley", "galleyShipBattle", "galleyShipAttrition"],
   ["Trnspt", "transportShipBattle", "transportShipAttrition"],
-  ["Total", "totalBattle", "totalAttrition"],
 ];
 
 const NumberCell = ({ children }: { children: number }) => (
@@ -42,7 +41,6 @@ const ParticipantsSummary = ({ participants }: { participants: WarParticipant[] 
       <NumberCell>{fieldSum("lightShipBattle")}</NumberCell>
       <NumberCell>{fieldSum("galleyShipBattle")}</NumberCell>
       <NumberCell>{fieldSum("transportShipBattle")}</NumberCell>
-      <NumberCell>{fieldSum("totalBattle")}</NumberCell>
       <NumberCell>{fieldSum("infantryAttrition")}</NumberCell>
       <NumberCell>{fieldSum("cavalryAttrition")}</NumberCell>
       <NumberCell>{fieldSum("artilleryAttrition")}</NumberCell>
@@ -50,7 +48,6 @@ const ParticipantsSummary = ({ participants }: { participants: WarParticipant[] 
       <NumberCell>{fieldSum("lightShipAttrition")}</NumberCell>
       <NumberCell>{fieldSum("galleyShipAttrition")}</NumberCell>
       <NumberCell>{fieldSum("transportShipAttrition")}</NumberCell>
-      <NumberCell>{fieldSum("totalAttrition")}</NumberCell>
     </Table.Row>
   );
 };
