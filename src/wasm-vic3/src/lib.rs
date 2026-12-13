@@ -95,22 +95,14 @@ impl SaveFileImpl {
     /// Returns no prices when the country's buildings cannot determine them,
     /// as happens for countries with too few or too uniform buildings.
     pub fn get_country_goods_prices(&self, country: &Vic3Country) -> Vec<Vic3GoodPrice> {
-        // The solver skips buildings without goods cost or sales above 1, and
-        // panics when it is left with no buildings at all.
-        let buildings: Vec<_> = self
+        let buildings = self
             .save
             .building_manager
             .database
             .values()
             .flatten()
-            .filter(|b| country.states.contains(&b.state))
-            .filter(|b| b.goods_cost > 1.0 || b.goods_sales > 1.0)
-            .collect();
-        if buildings.is_empty() {
-            return Vec::new();
-        }
-
-        let Ok(goods_prices) = goods_price_based_on_buildings(buildings.into_iter()) else {
+            .filter(|b| country.states.contains(&b.state));
+        let Ok(goods_prices) = goods_price_based_on_buildings(buildings) else {
             return Vec::new();
         };
         let mut goods_prices_vec: Vec<_> = goods_prices
@@ -287,7 +279,7 @@ mod tests {
             ]
         );
 
-        // No building with goods cost or sales: the solver would panic
+        // No building with goods cost or sales
         assert!(prices("BBB").is_empty());
 
         // One building and three goods: the solver cannot determine prices
