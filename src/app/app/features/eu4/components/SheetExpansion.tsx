@@ -5,6 +5,7 @@ import { Button } from "@/components/Button";
 import { cx } from "class-variance-authority";
 import { MenuUnfoldIcon } from "@/components/icons/MenuUnfoldIcon";
 import { MenuFoldIcon } from "@/components/icons/MenuFoldIcon";
+import ArrowLeftIcon from "@heroicons/react/24/outline/ArrowLeftIcon";
 
 /** A drilldown sheet over the chart drawer. It's non-modal so the map stays
  * visible and interactive while it's open. */
@@ -13,11 +14,13 @@ export const SheetExpansion = ({
   title,
   open,
   onOpenChange,
+  onBack,
 }: {
   children: ReactNode;
   title: ReactNode;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onBack?: () => void;
 }) => {
   const [expanded, setExpanded] = useState(false);
   return (
@@ -40,6 +43,12 @@ export const SheetExpansion = ({
             )}
             <span className="sr-only">{expanded ? "Fold" : "Expand"}</span>
           </Button>
+          {onBack && (
+            <Button variant="ghost" shape="square" onClick={onBack}>
+              <ArrowLeftIcon className="h-4 w-4" />
+              <span className="sr-only">Back</span>
+            </Button>
+          )}
           <Sheet.Title>{title}</Sheet.Title>
         </Sheet.Header>
         <Sheet.Body className="px-4 pt-6">{children}</Sheet.Body>

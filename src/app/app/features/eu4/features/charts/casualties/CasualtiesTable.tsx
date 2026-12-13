@@ -13,6 +13,7 @@ import { Table } from "@/components/Table";
 import { DataTable } from "@/components/DataTable";
 import { ToggleGroup } from "@/components/ToggleGroup";
 import { SheetExpansion } from "../../../components/SheetExpansion";
+import { BattleView } from "../BattleView";
 import { CasualtiesWarTable, lossColumns, totals } from "./CasualtiesWarTable";
 import type { Domain } from "./CasualtiesWarTable";
 
@@ -72,6 +73,7 @@ export const CasualtiesTable = () => {
   const visualizationDispatch = useVisualizationDispatch();
   const [domain, setDomain] = useState<Domain>("land");
   const [selected, setSelected] = useState<CountryLosses | null>(null);
+  const [war, setWar] = useState<string | null>(null);
   const columns = useMemo(
     () => [countryColumn, ...lossColumns<CountryLosses>(domain), attritionShareColumn(domain)],
     [domain],
@@ -115,11 +117,21 @@ export const CasualtiesTable = () => {
         />
       )}
       <SheetExpansion
-        title={selected?.name}
+        title={war ?? selected?.name}
         open={selected !== null}
-        onOpenChange={(open) => !open && setSelected(null)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setSelected(null);
+            setWar(null);
+          }
+        }}
+        onBack={war === null ? undefined : () => setWar(null)}
       >
-        {selected && <CasualtiesWarTable record={selected} domain={domain} />}
+        {war !== null ? (
+          <BattleView warName={war} />
+        ) : (
+          selected && <CasualtiesWarTable record={selected} domain={domain} onWar={setWar} />
+        )}
       </SheetExpansion>
     </div>
   );

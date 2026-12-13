@@ -115,9 +115,11 @@ const warColumns = [
 export const CasualtiesWarTable = ({
   record,
   domain,
+  onWar,
 }: {
   record: CountryLosses;
   domain: Domain;
+  onWar: (war: string) => void;
 }) => {
   const { data: wars, error } = useEu4Worker(
     useCallback((worker) => worker.eu4GetSingleCountryCasualties(record.tag), [record.tag]),
@@ -143,6 +145,7 @@ export const CasualtiesWarTable = ({
       data={wars}
       pagination={true}
       initialSorting={[{ id: totals[domain].total, desc: true }]}
+      onRow={{ press: (row) => onWar(row.war) }}
       summary={
         <Table.Row>
           <Table.Cell colSpan={warColumns.length}>Outside wars</Table.Cell>
