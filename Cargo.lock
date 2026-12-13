@@ -4929,12 +4929,13 @@ name = "wasm-ck3"
 version = "0.1.0"
 dependencies = [
  "ck3save",
- "js-sys",
  "pdx-tokens",
  "pdx-zstd",
  "serde",
  "serde-wasm-bindgen",
  "wasm-bindgen",
+ "wasm-pdx-core",
+ "web-sys",
 ]
 
 [[package]]
@@ -4979,6 +4980,7 @@ dependencies = [
  "tsify",
  "wasm-bindgen",
  "wasm-pdx-core",
+ "web-sys",
 ]
 
 [[package]]
@@ -5040,12 +5042,13 @@ name = "wasm-hoi4"
 version = "0.1.0"
 dependencies = [
  "hoi4save",
- "js-sys",
  "pdx-tokens",
  "pdx-zstd",
  "serde",
  "tsify",
  "wasm-bindgen",
+ "wasm-pdx-core",
+ "web-sys",
 ]
 
 [[package]]
@@ -5053,12 +5056,13 @@ name = "wasm-imperator"
 version = "0.1.0"
 dependencies = [
  "imperator-save",
- "js-sys",
  "pdx-tokens",
  "pdx-zstd",
  "serde",
  "serde-wasm-bindgen",
  "wasm-bindgen",
+ "wasm-pdx-core",
+ "web-sys",
 ]
 
 [[package]]
@@ -5084,6 +5088,7 @@ dependencies = [
  "tsify",
  "wasm-bindgen",
  "wasm-bindgen-futures",
+ "wasm-bindgen-test",
  "web-sys",
 ]
 
@@ -5105,7 +5110,6 @@ name = "wasm-vic3"
 version = "0.1.0"
 dependencies = [
  "jomini",
- "js-sys",
  "pdx-tokens",
  "pdx-zstd",
  "serde",
@@ -5113,6 +5117,8 @@ dependencies = [
  "tsify",
  "vic3save",
  "wasm-bindgen",
+ "wasm-pdx-core",
+ "web-sys",
 ]
 
 [[package]]

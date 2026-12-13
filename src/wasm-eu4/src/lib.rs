@@ -13,13 +13,14 @@ use eu4app::{
 };
 use eu4game::{game::Game, shared::Eu4Parser};
 use eu4save::{
-    CountryTag, Eu4File, FailedResolveStrategy, MeltOptions, PdsDate, ProvinceId, models::Meta,
-    query::SaveCountry,
+    CountryTag, Eu4Error, Eu4File, FailedResolveStrategy, MeltOptions, PdsDate, ProvinceId,
+    models::Meta, query::SaveCountry,
 };
 use models::{CountriesManaExpenditure, CountryDevEfficiencies};
-use std::{collections::HashMap, io::Cursor};
+use std::{collections::HashMap, io::Write};
 use tsify::{Ts, Tsify};
 use wasm_bindgen::prelude::*;
+use wasm_pdx_core::blob::BlobWriter;
 
 /// A country tag from the UI. A tag that names no country in the save, like
 /// the player of a save without the player's country, is an error rather
@@ -473,26 +474,26 @@ pub fn parse_save(
 }
 
 #[wasm_bindgen]
-pub fn melt(data: &[u8]) -> Result<js_sys::Uint8Array, JsError> {
-    if pdx_zstd::is_zstd_compressed(data) {
-        let inflated = pdx_zstd::decode_all(data)
-            .map_err(|e| JsError::new(&format!("Decompression error: {}", e)))?;
-        _melt(&inflated)
-    } else {
-        _melt(data)
-    }
+pub fn melt(data: &[u8]) -> Result<web_sys::Blob, JsError> {
+    let mut out = BlobWriter::new();
+    _melt(data, &mut out)?;
+    Ok(out.finish()?)
 }
 
-fn _melt(data: &[u8]) -> Result<js_sys::Uint8Array, JsError> {
-    let mut output = Cursor::new(Vec::new());
-    Eu4File::from_slice(data)
-        .and_then(|file| {
-            file.melt(
-                MeltOptions::new().on_failed_resolve(FailedResolveStrategy::Ignore),
-                tokens::get_tokens(),
-                &mut output,
-            )
-        })
-        .map(|_| js_sys::Uint8Array::from(output.get_ref().as_slice()))
-        .map_err(JsError::from)
+fn _melt(data: &[u8], out: &mut impl Write) -> Result<(), Eu4Error> {
+    // A Zstd stream holds a save without a zip, which may be binary, so it is
+    // parsed like any other save.
+    let inflated;
+    let data = if pdx_zstd::is_zstd_compressed(data) {
+        inflated = pdx_zstd::decode_all(data)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string()))?;
+        &inflated
+    } else {
+        data
+    };
+
+    let file = Eu4File::from_slice(data)?;
+    let options = MeltOptions::new().on_failed_resolve(FailedResolveStrategy::Ignore);
+    file.melt(options, tokens::get_tokens(), out)?;
+    Ok(())
 }

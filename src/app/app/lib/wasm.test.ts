@@ -8,7 +8,7 @@ it("reports the watched file snapshot that supplied the bytes even if the disk f
   const game = createWasmGame(
     {
       default: async () => {},
-      melt: (data: Uint8Array) => data,
+      melt: () => new Blob(),
       set_tokens: () => {},
     },
     "test.wasm",

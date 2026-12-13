@@ -159,7 +159,7 @@ impl From<Eu5MapMode> for MapMode {
 mod analysis;
 mod tokens;
 pub use tokens::set_tokens;
-use wasm_pdx_core::blob::{BlobReader, read_blob_start};
+use wasm_pdx_core::blob::{BlobReader, BlobWriter, read_blob_start};
 
 #[derive(Debug, Clone, Deserialize, Serialize, tsify::Tsify)]
 #[serde(tag = "type", content = "value")]
@@ -1477,42 +1477,6 @@ impl BufferParts {
     }
 }
 
-/// The size of the parts that a melted save is handed to JS in.
-const MELT_PART_LEN: usize = 8 * 1024 * 1024;
-
-/// Hands a melted save to JS a part at a time. A melted save is several
-/// times larger than the save, and growing one buffer to its size next to
-/// the open save runs out of wasm memory, which aborts.
-struct MeltedParts {
-    parts: js_sys::Array,
-    buf: Vec<u8>,
-}
-
-impl Write for MeltedParts {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        if self.buf.len() + buf.len() > MELT_PART_LEN {
-            self.flush()?;
-        }
-        self.buf.extend_from_slice(buf);
-        Ok(buf.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        if self.buf.is_empty() {
-            return Ok(());
-        }
-
-        // Each part becomes a blob right away so that its bytes are not held
-        // twice when the parts are joined: a blob of blobs does not copy them.
-        let part = js_sys::Array::of1(&js_sys::Uint8Array::from(self.buf.as_slice()));
-        let part = web_sys::Blob::new_with_u8_array_sequence(&part)
-            .map_err(|_| std::io::Error::other("unable to create a blob of the melted save"))?;
-        self.parts.push(&part);
-        self.buf.clear();
-        Ok(())
-    }
-}
-
 fn _melt(data: &[u8], out: &mut impl Write) -> Result<(), eu5save::Eu5Error> {
     // A Zstd stream holds an uncompressed text save, and a text save melts
     // to itself, so the decoded stream is the melted save.
@@ -1534,41 +1498,7 @@ fn _melt(data: &[u8], out: &mut impl Write) -> Result<(), eu5save::Eu5Error> {
 
 #[wasm_bindgen]
 pub fn melt(data: &[u8]) -> Result<web_sys::Blob, JsError> {
-    let mut out = MeltedParts {
-        parts: js_sys::Array::new(),
-        buf: Vec::with_capacity(MELT_PART_LEN),
-    };
+    let mut out = BlobWriter::new();
     _melt(data, &mut out)?;
-    out.flush()?;
-    web_sys::Blob::new_with_blob_sequence(&out.parts)
-        .map_err(|_| JsError::new("unable to create a blob of the melted save"))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use wasm_bindgen_futures::JsFuture;
-    use wasm_bindgen_test::wasm_bindgen_test;
-
-    #[wasm_bindgen_test]
-    async fn melt_hands_over_a_save_larger_than_a_part_whole_and_in_order() {
-        let mut save = Vec::new();
-        for line in 0.. {
-            if save.len() > MELT_PART_LEN * 2 + MELT_PART_LEN / 3 {
-                break;
-            }
-            writeln!(save, "line={line}").unwrap();
-        }
-        let compressed = pdx_zstd::encode_all(&save, 1).unwrap();
-
-        let blob = melt(&compressed).unwrap();
-        let melted = JsFuture::from(blob.array_buffer()).await.unwrap();
-        let melted = js_sys::Uint8Array::new(&melted).to_vec();
-        assert!(
-            melted == save,
-            "{} melted bytes, {} expected",
-            melted.len(),
-            save.len()
-        );
-    }
+    Ok(out.finish()?)
 }
