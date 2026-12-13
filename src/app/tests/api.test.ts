@@ -938,4 +938,8 @@ test("unknown pages are not found and old site assets are gone", async () => {
 
   const asset = await fetch(pdxUrl("/_next/static/media/302.f96d6560.png"));
   expect(asset.status).toBe(410);
+
+  const retired = await fetch(pdxUrl("/assets/data-K5l5vNvI.bin"));
+  expect(retired.status).toBe(404);
+  expect(await retired.text()).toBe("Not found");
 });
