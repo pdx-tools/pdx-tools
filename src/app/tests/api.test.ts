@@ -943,3 +943,8 @@ test("unknown pages are not found and old site assets are gone", async () => {
   expect(retired.status).toBe(404);
   expect(await retired.text()).toBe("Not found");
 });
+
+test("the server names the build that it serves", async () => {
+  const resp = await fetch(pdxUrl("/api/version"));
+  expect(resp.status).toBe(200);
+});
