@@ -84,8 +84,8 @@ export const WatchContent = () => {
           on in-game settings.
         </p>
         <p>
-          Watching a folder follows every save of this campaign that is written to it, such as the
-          autosaves of a multiplayer game.
+          Outside of ironman, autosaves go to other files than the save you opened. Watch the save
+          folder to follow every save of this campaign written to it.
         </p>
       </div>
       <div className="flex flex-wrap gap-12">
