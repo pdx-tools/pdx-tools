@@ -158,6 +158,11 @@ async function loadEu4Save(
         }).then(res, reject);
       }));
 
+  // The map tasks settle while the load awaits the save, so mark them handled.
+  // A failure then reaches the load's error path once, and not Sentry first as
+  // an unhandled rejection.
+  shadersTask.catch(() => {});
+
   const initTasks = Promise.all([
     run({
       fn: () => worker.initializeWasm(),
@@ -236,6 +241,7 @@ async function loadEu4Save(
       }),
     )
     .then((map) => new MapController(mapWorker, map, mapCanvas, mapContainer));
+  mapControllerTask.catch(() => {});
 
   const dataVersion = gameVersion(version);
   const [gameData, provincesUniqueIndex] = await Promise.all([

@@ -104,7 +104,13 @@ const SelectItem = React.forwardRef<
         </SelectPrimitive.ItemIndicator>
       </span>
 
-      <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
+      {/* Radix portals the selected item's children into the trigger. Wrap
+          them in an element so React removes that element when the selection
+          changes: Google Translate replaces bare text nodes, and removing one
+          it replaced crashes React. */}
+      <SelectPrimitive.ItemText>
+        <span>{children}</span>
+      </SelectPrimitive.ItemText>
     </SelectPrimitive.Item>
   );
 });
