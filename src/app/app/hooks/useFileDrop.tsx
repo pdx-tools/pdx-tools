@@ -59,16 +59,18 @@ export function useFileDrop({ onFile, enabled = true }: FileDropProps) {
       if (e.dataTransfer && e.dataTransfer.items) {
         // Start file access during the drop event before the browser releases its items.
         const items = [...e.dataTransfer.items];
+        // Without a handle, such as when the browser aborts the request, open
+        // the dropped file instead. Catch each request now: a later one can
+        // reject while an earlier one is awaited.
         const requests = items.map((item) => ({
-          handle: "getAsFileSystemHandle" in item ? item.getAsFileSystemHandle() : null,
+          handle:
+            "getAsFileSystemHandle" in item ? item.getAsFileSystemHandle().catch(() => null) : null,
           file: item.getAsFile(),
         }));
 
         const files: FileKind[] = [];
         for (const request of requests) {
-          // Without a handle, such as when the browser aborts the request,
-          // open the dropped file instead.
-          const handle = await request.handle?.catch(() => null);
+          const handle = await request.handle;
           if (handle?.kind === "file") {
             files.push({ kind: "handle", file: handle as FileSystemFileHandle });
           } else if (request.file !== null) {
