@@ -1,4 +1,6 @@
-use eu4save::Eu4Error;
+use crate::shared::MAX_SAVE_SIZE;
+use eu4save::{Eu4Error, Eu4ErrorKind};
+use serde::Serialize;
 use std::io;
 use thiserror::Error;
 
@@ -32,6 +34,59 @@ pub enum Eu4GameError {
     Io(#[from] io::Error),
 }
 
+impl Eu4GameError {
+    /// The fault of the file, when the file and not the parser keeps the save
+    /// from being read. `data` is the file that failed.
+    pub fn save_file_error(&self, data: &[u8]) -> Option<SaveFileError> {
+        match self {
+            Eu4GameError::TooLarge(_) => Some(SaveFileError::TooLarge),
+            Eu4GameError::Parse(error) => match error.kind() {
+                Eu4ErrorKind::MissingFile(_) | Eu4ErrorKind::UnknownHeader => {
+                    Some(SaveFileError::NotRecognized)
+                }
+
+                // A file that is neither a text nor a binary save is read as
+                // a zip. One that starts as a zip was cut short.
+                Eu4ErrorKind::Zip(_) if data.starts_with(b"PK\x03\x04") => {
+                    Some(SaveFileError::Incomplete)
+                }
+                Eu4ErrorKind::Zip(_) => Some(SaveFileError::NotRecognized),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+}
+
+/// A file that cannot be read as a save through a fault of its own. The
+/// message is for the user, and JavaScript reads the variant as the error
+/// name.
+#[derive(Error, Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+pub enum SaveFileError {
+    #[error("This file is not an EU4 save")]
+    #[serde(rename = "SaveNotRecognized")]
+    NotRecognized,
+
+    #[error("This save is incomplete or corrupted")]
+    #[serde(rename = "SaveIncomplete")]
+    Incomplete,
+
+    #[error("This save exceeds the {} MB limit", MAX_SAVE_SIZE >> 20)]
+    #[serde(rename = "SaveTooLarge")]
+    TooLarge,
+}
+
+impl SaveFileError {
+    pub fn name(self) -> &'static str {
+        match self {
+            SaveFileError::NotRecognized => "SaveNotRecognized",
+            SaveFileError::Incomplete => "SaveIncomplete",
+            SaveFileError::TooLarge => "SaveTooLarge",
+        }
+    }
+}
+
 /// Game data that does not decode
 #[derive(Error, Debug)]
 pub enum GameDataError {
@@ -40,4 +95,77 @@ pub enum GameDataError {
 
     #[error("unable to decode game data: {0}")]
     Decode(#[from] bitcode::Error),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shared::{Eu4Parser, parse_meta};
+    use pdx_tokens::FlatResolver;
+    use std::io::{Cursor, Write};
+
+    /// A zip of zstd entries, each a name, its data, and the uncompressed
+    /// size it claims
+    fn zip(entries: &[(&str, &[u8], u64)]) -> Vec<u8> {
+        let mut archive = rawzip::ZipArchiveWriter::new(Cursor::new(Vec::new()));
+        for (name, data, size) in entries {
+            let (mut entry, _) = archive
+                .new_file(name)
+                .compression_method(rawzip::CompressionMethod::ZSTD)
+                .start()
+                .unwrap();
+            entry
+                .write_all(&pdx_zstd::encode_all(data, 1).unwrap())
+                .unwrap();
+            entry
+                .finish(rawzip::DataDescriptorOutput::new(0, *size))
+                .unwrap();
+        }
+        archive.finish().unwrap().into_inner()
+    }
+
+    fn meta_error(data: &[u8]) -> Option<SaveFileError> {
+        let error = parse_meta(data, &FlatResolver::empty()).unwrap_err();
+        error.save_file_error(data)
+    }
+
+    #[test]
+    fn zip_of_other_files_is_not_a_save() {
+        let photos = zip(&[("photo.jpg", b"\xff\xd8\xff\xe0", 4)]);
+        assert_eq!(meta_error(&photos), Some(SaveFileError::NotRecognized));
+    }
+
+    #[test]
+    fn file_that_is_no_zip_is_not_a_save() {
+        assert_eq!(
+            meta_error(b"\x89PNG\r\n\x1a\n"),
+            Some(SaveFileError::NotRecognized)
+        );
+    }
+
+    #[test]
+    fn zip_cut_short_is_incomplete() {
+        let save = zip(&[("meta", b"EU4txt\ndate=1444.11.11\n", 23)]);
+        let partial = &save[..save.len() / 2];
+        assert_eq!(meta_error(partial), Some(SaveFileError::Incomplete));
+    }
+
+    #[test]
+    fn save_over_the_limit_is_too_large() {
+        let size = (MAX_SAVE_SIZE + 1) as u64;
+        let save = zip(&[
+            ("meta", b"EU4txt", 6),
+            ("gamestate", b"EU4txt", size),
+            ("ai", b"EU4txt", 6),
+        ]);
+        let error = Eu4Parser::new()
+            .parse_with(&save, &FlatResolver::empty())
+            .unwrap_err();
+        assert_eq!(error.save_file_error(&save), Some(SaveFileError::TooLarge));
+    }
+
+    #[test]
+    fn save_the_parser_rejects_is_not_the_file_at_fault() {
+        assert_eq!(meta_error(b"EU4txt\ndate=1444.11.11\nplayer={"), None);
+    }
 }

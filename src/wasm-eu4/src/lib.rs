@@ -11,7 +11,7 @@ use eu4app::{
     ProvinceDevDensity, Reparse, RootTree, SaveInfo, StatBreakdown, TagFilter, TimelineData,
     TimelineKind, WarInfo,
 };
-use eu4game::{game::Game, shared::Eu4Parser};
+use eu4game::{Eu4GameError, game::Game, shared::Eu4Parser};
 use eu4save::{
     CountryTag, Eu4Error, Eu4File, FailedResolveStrategy, MeltOptions, PdsDate, ProvinceId,
     models::Meta, query::SaveCountry,
@@ -35,6 +35,20 @@ fn save_country<'a>(ws: &'a Eu4Workspace, tag: &str) -> Result<SaveCountry<'a>, 
     ws.query()
         .save_country(&tag)
         .ok_or_else(|| JsError::new(&format!("Country {tag} is not in the save")))
+}
+
+/// A save that does not parse. When the file is at fault, the error tells the
+/// user why and is named for it, so the app shows it and does not report it.
+fn parse_error(error: Eu4GameError, data: &[u8]) -> JsError {
+    let Some(fault) = error.save_file_error(data) else {
+        return JsError::from(error);
+    };
+
+    let js = JsError::new(&fault.to_string());
+    JsValue::from(js.clone())
+        .unchecked_ref::<js_sys::Error>()
+        .set_name(fault.name());
+    js
 }
 
 fn into_ts<T>(value: T) -> Result<Ts<T>, JsError>
@@ -81,7 +95,7 @@ impl SaveFile {
         into_ts(
             self.ws
                 .reparse(frequency, &save_data, tokens::get_tokens())
-                .map_err(JsError::from)?,
+                .map_err(|e| parse_error(e, &save_data))?,
         )
     }
 
@@ -443,7 +457,7 @@ impl TimelapseItem {
 pub fn parse_meta(data: &[u8]) -> Result<Ts<eu4save::models::Meta>, JsError> {
     wasm_pdx_core::console_error_panic_hook::set_once();
     let tokens = tokens::get_tokens();
-    let meta = eu4game::shared::parse_meta(data, tokens).map_err(JsError::from)?;
+    let meta = eu4game::shared::parse_meta(data, tokens).map_err(|e| parse_error(e, data))?;
     into_ts(meta)
 }
 
@@ -478,7 +492,8 @@ pub fn parse_save(
     let mut parser = Eu4Parser::new();
     let out = parser
         .parse_with(&save_data, tokens)
-        .or_else(|_| parser.with_debug(true).parse_with(&save_data, tokens))?;
+        .or_else(|_| parser.with_debug(true).parse_with(&save_data, tokens))
+        .map_err(|e| parse_error(e, &save_data))?;
 
     // The version of the game data, like 1.37, which for a save of a version
     // without game data of its own is another

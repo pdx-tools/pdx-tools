@@ -41,6 +41,16 @@ it("recognizes an unsupported environment relayed from a worker", async () => {
   expect(capture).not.toHaveBeenCalled();
 });
 
+it("does not report a file that is not a save", async () => {
+  const { captureException, capture } = await setup();
+  // wasm names the error, which comlink keeps when it relays it.
+  const error = Object.assign(new Error("This file is not an EU4 save"), {
+    name: "SaveNotRecognized",
+  });
+  captureException(error);
+  expect(capture).not.toHaveBeenCalled();
+});
+
 it("recognizes a browser with WebGPU but no GPU adapter", async () => {
   const { captureException, capture } = await setup();
   captureException(

@@ -46,5 +46,6 @@ wasm-bindgen = { workspace = true, optional = true }
 [dev-dependencies]
 campaign-analysis = { workspace = true }
 pdx-fixtures = { workspace = true }
+rawzip = { workspace = true }
 rstest = { workspace = true }
 serde_json = { workspace = true }
