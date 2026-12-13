@@ -61,33 +61,28 @@ function logFailure(request: Request, err: unknown, status: number) {
 export const STREAM_TIMEOUT_MS = 4950;
 
 /**
- * Log the outcome of a promise that a loader streams to the page. React
+ * Log the failure of a promise that a loader streams to the page. React
  * Router calls `handleError` for neither its rejection nor its timeout, and
  * the client sees both as "Unexpected Server Error".
+ *
+ * The timeout is logged by a timer, not when the promise settles: after the
+ * stream times out the response can end, and Workers may then cancel the
+ * promise before it settles.
  */
 export function logStreamed<T>(request: Request, promise: Promise<T>): Promise<T> {
-  const start = performance.now();
-  return promise.then(
-    (data) => {
-      const elapsedMs = performance.now() - start;
-      if (elapsedMs > STREAM_TIMEOUT_MS) {
-        log.warn({
-          ...requestLogFields(request),
-          msg: "streamed data resolved after the stream timed out",
-          elapsedMs: elapsedMs.toFixed(0),
-        });
-      }
-      return data;
-    },
-    (err: unknown) => {
+  const timer = setTimeout(() => {
+    log.warn({ ...requestLogFields(request), msg: "streamed data outlasted the stream timeout" });
+  }, STREAM_TIMEOUT_MS);
+  return promise
+    .catch((err: unknown) => {
       log.exception(err, {
         ...requestLogFields(request),
         msg: "streamed data failed",
         thrownType: thrownType(err),
       });
       throw err;
-    },
-  );
+    })
+    .finally(() => clearTimeout(timer));
 }
 
 export function withCore<A1 extends LoaderFunctionArgs, T extends Array<unknown>, R>(

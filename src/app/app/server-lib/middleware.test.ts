@@ -100,6 +100,7 @@ describe("logStreamed", () => {
   const request = new Request("https://pdx.tools/saves?game=eu4");
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
@@ -113,16 +114,17 @@ describe("logStreamed", () => {
     );
   });
 
-  it("warns only when the data outlasts the stream", async () => {
+  it("warns at the timeout, even if the data never arrives", async () => {
+    vi.useFakeTimers();
     const warn = vi.spyOn(log, "warn").mockImplementation(() => {});
-    const now = vi.spyOn(performance, "now");
 
-    now.mockReturnValueOnce(0).mockReturnValueOnce(STREAM_TIMEOUT_MS);
     expect(await logStreamed(request, Promise.resolve("feed"))).toBe("feed");
-    expect(warn).not.toHaveBeenCalled();
+    void logStreamed(request, new Promise(() => {}));
 
-    now.mockReturnValueOnce(0).mockReturnValueOnce(STREAM_TIMEOUT_MS + 1);
-    await logStreamed(request, Promise.resolve("feed"));
+    vi.advanceTimersByTime(STREAM_TIMEOUT_MS - 1);
+    expect(warn).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(warn).toHaveBeenCalledOnce();
     expect(warn).toHaveBeenCalledWith(expect.objectContaining({ path: "/saves" }));
   });
 });
