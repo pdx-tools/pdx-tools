@@ -1,7 +1,7 @@
 use crate::{
     models::{
-        BattleInfo, BattleSide, CountryCasualties, RawWarInfo, SingleCountryWarCasualties, War,
-        WarInfo, WarInfoSide, WarOverview, WarParticipant,
+        BattleInfo, BattleSide, CountryCasualties, LeaderStats, ProvinceConquer, RawWarInfo,
+        SingleCountryWarCasualties, War, WarInfo, WarInfoSide, WarOverview, WarParticipant,
     },
     tag_filter::TagFilter,
     workspace::Eu4Workspace,
@@ -103,7 +103,7 @@ impl Eu4Workspace<'_> {
         date: Eu4Date,
         tags: impl Iterator<Item = &'a CountryTag>,
         commander: &str,
-    ) -> String {
+    ) -> Option<LeaderStats> {
         tags.filter_map(|tag| self.query.country(tag))
             .flat_map(|country| {
                 let leaders = country
@@ -123,8 +123,12 @@ impl Eu4Workspace<'_> {
                 leaders.chain(merc_leaders)
             })
             .find(|leader| leader.name == commander)
-            .map(|x| format!("({} / {} / {} / {})", x.fire, x.shock, x.maneuver, x.siege))
-            .unwrap_or_else(|| String::from("(? / ? / ? / ?)"))
+            .map(|x| LeaderStats {
+                fire: x.fire,
+                shock: x.shock,
+                maneuver: x.maneuver,
+                siege: x.siege,
+            })
     }
 
     pub fn country_casualties(&self, tag: CountryTag) -> Vec<SingleCountryWarCasualties> {
@@ -271,33 +275,19 @@ impl Eu4Workspace<'_> {
                     defenders.remove(x);
                 }
                 WarEvent::Battle(b) => {
-                    let attacker_commander_stats = match b.attacker.commander.as_ref() {
-                        Some(name) => {
-                            let stats = commanders.entry(name).or_insert_with(|| {
-                                self.commander_stats(
-                                    *date,
-                                    attackers.iter().copied(),
-                                    name.as_str(),
-                                )
-                            });
-                            Some(stats.clone())
-                        }
-                        None => None,
+                    // Commanders are looked up among their side's members,
+                    // so the same name on each side is two commanders
+                    let mut stats = |is_attacker: bool, side: &eu4save::models::BattleSide| {
+                        let name = side.commander.as_ref()?;
+                        let members = if is_attacker { &attackers } else { &defenders };
+                        *commanders
+                            .entry((is_attacker, name.clone()))
+                            .or_insert_with(|| {
+                                self.commander_stats(*date, members.iter().copied(), name)
+                            })
                     };
-
-                    let defender_commander_stats = match b.defender.commander.as_ref() {
-                        Some(name) => {
-                            let stats = commanders.entry(name).or_insert_with(|| {
-                                self.commander_stats(
-                                    *date,
-                                    defenders.iter().copied(),
-                                    name.as_str(),
-                                )
-                            });
-                            Some(stats.clone())
-                        }
-                        None => None,
-                    };
+                    let attacker_commander_stats = stats(true, &b.attacker);
+                    let defender_commander_stats = stats(false, &b.defender);
 
                     let attacker = BattleSide::new(
                         &b.attacker,
@@ -353,6 +343,7 @@ impl Eu4Workspace<'_> {
 
         let battles = self.battle_info(war.history);
         let result = self.war_info(&war);
+        let province_changes = self.war_province_changes(&result);
         Some(WarInfo {
             name: result.name,
             start_date: result.start_date,
@@ -361,6 +352,32 @@ impl Eu4Workspace<'_> {
             attackers: result.attackers,
             defenders: result.defenders,
             battles,
+            province_changes,
         })
+    }
+
+    /// Provinces that went from one side to the other on a day that a member
+    /// made peace. Unrelated transfers between the sides on such a day count too.
+    pub(crate) fn war_province_changes(&self, info: &RawWarInfo) -> Vec<ProvinceConquer> {
+        let attackers = &info.attackers.members;
+        let defenders = &info.defenders.members;
+        let attacking = |tag| attackers.iter().any(|x| x.country.tag == tag);
+        let defending = |tag| defenders.iter().any(|x| x.country.tag == tag);
+
+        let mut peaces = attackers
+            .iter()
+            .chain(defenders.iter())
+            .filter_map(|x| x.exited)
+            .collect::<Vec<_>>();
+        peaces.sort_unstable();
+        peaces.dedup();
+
+        let changes = peaces
+            .into_iter()
+            .flat_map(|date| self.province_owners.events_on(date))
+            .filter(|x| {
+                (attacking(x.from) && defending(x.to)) || (defending(x.from) && attacking(x.to))
+            });
+        self.province_conquered(changes)
     }
 }

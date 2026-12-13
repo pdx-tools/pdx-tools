@@ -211,6 +211,8 @@ pub struct WarInfo {
     pub battles: Vec<BattleInfo>,
     pub attackers: WarInfoSide,
     pub defenders: WarInfoSide,
+    /// Provinces that changed hands between the sides as members made peace
+    pub province_changes: Vec<ProvinceConquer>,
 }
 
 #[derive(Debug)]
@@ -260,14 +262,24 @@ pub struct BattleSide {
     pub losses: i32,
     pub country: LocalizedTag,
     pub commander: Option<String>,
-    pub commander_stats: Option<String>,
+    /// None when unknown, as for a dead mercenary commander
+    pub commander_stats: Option<LeaderStats>,
+}
+
+#[derive(Serialize, Clone, Copy, Debug)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+pub struct LeaderStats {
+    pub fire: u16,
+    pub shock: u16,
+    pub maneuver: u16,
+    pub siege: u16,
 }
 
 impl BattleSide {
     pub fn new(
         raw: &eu4save::models::BattleSide,
         country: LocalizedTag,
-        commander_stats: Option<String>,
+        commander_stats: Option<LeaderStats>,
     ) -> Self {
         BattleSide {
             infantry: raw.infantry,

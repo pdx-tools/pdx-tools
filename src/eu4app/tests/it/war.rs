@@ -1,5 +1,9 @@
 use crate::{parse, workspace};
-use eu4app::{AiTagsState, Eu4Workspace, TagFilter, TagsState, WarInfo};
+use eu4app::{
+    AiTagsState, CountryHistoryEventKind, Eu4Workspace, ProvinceConquer, TagFilter, TagsState,
+    WarInfo,
+};
+use eu4save::CountryTag;
 
 #[test]
 fn participation_shares_per_side() {
@@ -82,4 +86,48 @@ fn country_casualties_follow_tag_switches_and_active_wars() {
         let wars: u32 = breakdown.iter().map(|x| x.losses[slot]).sum();
         assert!(wars <= lifetime, "slot {slot}: {wars} > {lifetime}");
     }
+}
+
+#[test]
+fn province_changes_at_each_peace() {
+    let ws = workspace("Basileus.eu4");
+    let war = "Bohemian Conquest of Pozsony";
+    let changes = |x: &[ProvinceConquer]| {
+        let mut result = x
+            .iter()
+            .map(|x| {
+                (
+                    x.province_id.as_u16(),
+                    x.from.tag.to_string(),
+                    x.to.tag.to_string(),
+                )
+            })
+            .collect::<Vec<_>>();
+        result.sort();
+        result
+    };
+    let change = |id: u16, from: &str, to: &str| (id, from.to_string(), to.to_string());
+
+    // Byzantium (now Rome) took 1826 when it made peace with Hungary, before
+    // Bohemia did. Country history recorded only Bohemia's gains.
+    let hun_to_boh = [135, 154, 1772, 4236].map(|id| change(id, "HUN", "BOH"));
+    let mut expected = hun_to_boh.to_vec();
+    expected.insert(3, change(1826, "HUN", "BYZ"));
+    assert_eq!(changes(&ws.war(war).unwrap().province_changes), expected);
+
+    let gains = |tag: &[u8; 3]| {
+        let country = ws.query().save_country(&CountryTag::new(*tag)).unwrap();
+        let history = ws.country_history(country).unwrap();
+        let end = history
+            .data
+            .iter()
+            .flat_map(|year| &year.events)
+            .find_map(|x| match &x.event {
+                CountryHistoryEventKind::WarEnd(end) if end.war == war => Some(end),
+                _ => None,
+            });
+        changes(&end.unwrap().province_gains)
+    };
+    assert_eq!(gains(b"BOH"), hun_to_boh);
+    assert_eq!(gains(b"ROM"), [change(1826, "HUN", "BYZ")]);
 }
