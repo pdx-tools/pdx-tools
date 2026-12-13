@@ -266,13 +266,13 @@ pub struct BattleSide {
     pub commander_stats: Option<LeaderStats>,
 }
 
+/// A battle commander's stats; siege plays no part in a battle
 #[derive(Serialize, Clone, Copy, Debug)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 pub struct LeaderStats {
     pub fire: u16,
     pub shock: u16,
     pub maneuver: u16,
-    pub siege: u16,
 }
 
 impl BattleSide {

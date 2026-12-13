@@ -127,7 +127,6 @@ impl Eu4Workspace<'_> {
                 fire: x.fire,
                 shock: x.shock,
                 maneuver: x.maneuver,
-                siege: x.siege,
             })
     }
 

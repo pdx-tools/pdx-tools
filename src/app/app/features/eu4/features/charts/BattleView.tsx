@@ -204,7 +204,10 @@ function BattleSideCell({ side, naval }: { side: BattleSide; naval: boolean }) {
       {side.commander && stats && (
         <Tooltip>
           <Tooltip.Trigger className="text-xs text-gray-500 dark:text-gray-400">
-            {side.commander}
+            {side.commander}{" "}
+            <span className="whitespace-nowrap tabular-nums">
+              {stats.fire}/{stats.shock}/{stats.maneuver}
+            </span>
           </Tooltip.Trigger>
           <Tooltip.Content>
             <dl className="grid grid-cols-[auto_auto] gap-x-3">
@@ -214,12 +217,6 @@ function BattleSideCell({ side, naval }: { side: BattleSide; naval: boolean }) {
               <dd className="text-right">{stats.shock}</dd>
               <dt>Maneuver</dt>
               <dd className="text-right">{stats.maneuver}</dd>
-              {!naval && (
-                <>
-                  <dt>Siege</dt>
-                  <dd className="text-right">{stats.siege}</dd>
-                </>
-              )}
             </dl>
           </Tooltip.Content>
         </Tooltip>
