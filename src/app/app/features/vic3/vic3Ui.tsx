@@ -16,7 +16,10 @@ import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 export const Vic3Page = () => {
   const meta = useVic3Meta();
   const filename = useSaveFilename();
-  const [selectedTag, setSelectedTag] = useState(meta.lastPlayedTag);
+  // A newly loaded save may lack the tag selected in the previous one
+  const [selection, setSelection] = useState({ meta, tag: meta.lastPlayedTag });
+  const selectedTag = selection.meta === meta ? selection.tag : meta.lastPlayedTag;
+  const setSelectedTag = (tag: string) => setSelection({ meta, tag });
   const { data: stats } = useVic3Worker(
     useCallback((worker) => worker.get_country_stats(selectedTag), [selectedTag]),
   );
