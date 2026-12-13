@@ -3,22 +3,28 @@ import type { ReactNode } from "react";
 import { Sheet } from "@/components/Sheet";
 import { Button } from "@/components/Button";
 import { cx } from "class-variance-authority";
-import PlusCircleIcon from "@heroicons/react/24/solid/PlusCircleIcon";
 import { MenuUnfoldIcon } from "@/components/icons/MenuUnfoldIcon";
 import { MenuFoldIcon } from "@/components/icons/MenuFoldIcon";
 
-export const SheetExpansion = ({ children, title }: { children: ReactNode; title: string }) => {
+/** A drilldown sheet over the chart drawer. It's non-modal so the map stays
+ * visible and interactive while it's open. */
+export const SheetExpansion = ({
+  children,
+  title,
+  open,
+  onOpenChange,
+}: {
+  children: ReactNode;
+  title: ReactNode;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) => {
   const [expanded, setExpanded] = useState(false);
   return (
-    <Sheet modal={true}>
-      <Sheet.Trigger asChild>
-        <Button variant="ghost" shape="none">
-          <span className="sr-only">{title}</span>
-          <PlusCircleIcon className="h-5 w-5 fill-sky-400/50" />
-        </Button>
-      </Sheet.Trigger>
+    <Sheet modal={false} open={open} onOpenChange={onOpenChange}>
       <Sheet.Content
         side="right"
+        onInteractOutside={(e) => e.preventDefault()}
         className={cx(
           "flex flex-col bg-white pt-4 transition-[width] duration-200 dark:bg-slate-900",
           expanded ? "w-full" : "w-[800px] max-w-full",

@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { BattleView } from "./BattleView";
 import { formatInt } from "@/lib/format";
 import { Flag } from "@/features/eu4/components/avatars";
@@ -46,15 +46,6 @@ function FlagColumn({ data }: { data: WarSide }) {
 
 const columnHelper = createColumnHelper<WarTableData>();
 const columns = [
-  columnHelper.display({
-    id: "actions",
-    cell: ({ row }) => (
-      <SheetExpansion title={`${row.original.name} Breakdown`}>
-        <BattleView warName={row.original.name} />
-      </SheetExpansion>
-    ),
-  }),
-
   columnHelper.accessor("name", {
     sortFn: "text",
     meta: { className: "min-w-[180px]" },
@@ -162,6 +153,7 @@ const columns = [
 export const WarTable = () => {
   const filter = useTagFilter();
   const visualizationDispatch = useVisualizationDispatch();
+  const [selected, setSelected] = useState<WarTableData | null>(null);
 
   const { data = [], error } = useEu4Worker(
     useCallback(
@@ -223,7 +215,15 @@ export const WarTable = () => {
         data={data}
         pagination={true}
         initialSorting={[{ id: "totalBattleLosses", desc: true }]}
+        onRow={{ press: setSelected }}
       />
+      <SheetExpansion
+        title={selected?.name}
+        open={selected !== null}
+        onOpenChange={(open) => !open && setSelected(null)}
+      >
+        {selected && <BattleView warName={selected.name} />}
+      </SheetExpansion>
     </>
   );
 };

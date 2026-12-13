@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useCountryCasualtyData } from "./hooks";
 import type { TableLosses } from "./hooks";
 import { useVisualizationDispatch } from "@/components/viz/visualization-context";
@@ -21,15 +21,6 @@ const unitTypes = [
 
 const columnHelper = createColumnHelper<TableLosses>();
 const columns = [
-  columnHelper.display({
-    id: "actions",
-    cell: ({ row }) => (
-      <SheetExpansion title={`${row.original.name} Casualty Breakdown`}>
-        <CountriesArmyCasualtiesWarTable record={row.original} />
-      </SheetExpansion>
-    ),
-  }),
-
   columnHelper.accessor("name", {
     sortFn: "text",
     header: ({ column }) => <Table.ColumnHeader column={column} title="Country" />,
@@ -79,6 +70,7 @@ const columns = [
 export const CountriesArmyCasualtiesTable = () => {
   const casualties = useCountryCasualtyData();
   const visualizationDispatch = useVisualizationDispatch();
+  const [selected, setSelected] = useState<TableLosses | null>(null);
 
   useEffect(() => {
     visualizationDispatch({
@@ -104,7 +96,15 @@ export const CountriesArmyCasualtiesTable = () => {
         data={casualties.data}
         pagination={true}
         initialSorting={[{ id: "landTotal", desc: true }]}
+        onRow={{ press: setSelected }}
       />
+      <SheetExpansion
+        title={selected?.name}
+        open={selected !== null}
+        onOpenChange={(open) => !open && setSelected(null)}
+      >
+        {selected && <CountriesArmyCasualtiesWarTable record={selected} />}
+      </SheetExpansion>
     </>
   );
 };
