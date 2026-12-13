@@ -1,4 +1,4 @@
-import { ErrorCatcher, ErrorDisplay } from "@/features/errors";
+import { AsyncErrorDisplay, ErrorCatcher, ErrorDisplay } from "@/features/errors";
 import { WebPage } from "@/components/layout";
 import { LoadingState } from "@/components/LoadingState";
 import { AchievementLayout, AchievementPage } from "@/features/eu4/AchievementPage";
@@ -39,21 +39,29 @@ export default function Eu4Achievement() {
         description={achievement.description}
         title={achievement.name}
       >
-        <ErrorCatcher
-          fallback={(args) => (
-            <ErrorDisplay
-              {...args}
-              title="Failed to fetch achievement leaderboard"
-              className="m-8"
-            />
-          )}
-        >
-          <Suspense fallback={<LoadingState />}>
-            <Await resolve={savesPromise}>
-              {(saves) => <AchievementPage achievement={saves} />}
-            </Await>
-          </Suspense>
-        </ErrorCatcher>
+        <Suspense fallback={<LoadingState />}>
+          <Await
+            resolve={savesPromise}
+            errorElement={
+              <AsyncErrorDisplay title="Failed to fetch achievement leaderboard" className="m-8" />
+            }
+          >
+            {(saves) => (
+              <ErrorCatcher
+                key={achievement.id}
+                fallback={(args) => (
+                  <ErrorDisplay
+                    {...args}
+                    title="Failed to fetch achievement leaderboard"
+                    className="m-8"
+                  />
+                )}
+              >
+                <AchievementPage achievement={saves} />
+              </ErrorCatcher>
+            )}
+          </Await>
+        </Suspense>
       </AchievementLayout>
     </WebPage>
   );
