@@ -29,8 +29,9 @@ function eventFilterIntegration() {
  */
 export const ignoreErrors = [
   // The network dropped. The browser says no more than this, and the page
-  // already shows the failure.
-  /^TypeError: (Failed to fetch|NetworkError when attempting to fetch resource\.|Load failed)( \([^)]+\))?$/,
+  // already shows the failure. Sentry appends the host it fetched from: only
+  // our own, so a fetch to another origin that CSP or CORS blocks is reported.
+  /^TypeError: (Failed to fetch|NetworkError when attempting to fetch resource\.|Load failed)( \(pdx\.tools\))?$/,
   /^TypeError: WebAssembly compilation aborted: Network error: Response body loading was aborted$/,
   /^TypeError: Error in input stream$/,
 

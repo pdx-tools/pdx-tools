@@ -49,6 +49,7 @@ it("ignores errors from browser extensions", () => {
 
 it.each([
   ["Error", "failed to fetch (404): <!DOCTYPE html>"],
+  ["TypeError", "Failed to fetch (example.com)"],
   ["TypeError", "Failed to fetch dynamically imported module: https://pdx.tools/assets/app.js"],
   ["RuntimeError", "unreachable"],
   [
