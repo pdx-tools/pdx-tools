@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import type { RefObject } from "react";
 import type * as echarts from "echarts/core";
 import { EChart } from "@/components/viz";
@@ -37,6 +37,13 @@ export function BattleTimeline({
   chartRef: RefObject<echarts.ECharts | null>;
 }) {
   const isDark = isDarkMode();
+
+  // The chart's handlers outlive a render, so they read the latest battles
+  // (a reparsed save can add some) through a ref.
+  const latest = useRef({ battles, onMap });
+  useEffect(() => {
+    latest.current = { battles, onMap };
+  });
 
   const option = useMemo((): EChartsOption => {
     const ink = isDark ? "#bbb" : "#666";
@@ -150,15 +157,15 @@ export function BattleTimeline({
       // A separate peace's tip has no axis data.
       const { dataByCoordSys, dataIndex } = e as { dataByCoordSys?: unknown; dataIndex: number };
       if (!dataByCoordSys) return;
-      hovered = battles[dataIndex];
-      onMap.hover(hovered?.location ?? null);
+      hovered = latest.current.battles[dataIndex];
+      latest.current.onMap.hover(hovered?.location ?? null);
     });
     chart.on("hideTip", () => {
       hovered = undefined;
-      onMap.hover(null);
+      latest.current.onMap.hover(null);
     });
     chart.getZr().on("click", () => {
-      if (hovered) onMap.go(hovered.location);
+      if (hovered) latest.current.onMap.go(hovered.location);
     });
     return () => {
       if (chartRef.current === chart) chartRef.current = null;
