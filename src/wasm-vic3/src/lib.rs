@@ -4,7 +4,7 @@ use models::{
 };
 use std::io::Cursor;
 use tsify::{Ts, Tsify};
-use vic3save::markets::{Vic3GoodEstimationError, goods_price_based_on_buildings};
+use vic3save::markets::goods_price_based_on_buildings;
 use vic3save::savefile::Vic3Country;
 use vic3save::stats::{Vic3CountryStatsRateIter, Vic3StatsGDPIter};
 use vic3save::{DeserializeVic3, MeltOptions, Vic3Melt};
@@ -50,14 +50,24 @@ impl SaveFile {
     }
 
     pub fn get_country_stats(&self, tag: &str) -> Result<Ts<Vic3GraphResponse>, JsError> {
+        let country = self
+            .0
+            .save
+            .get_country(tag)
+            .ok_or_else(|| JsError::new(&format!("unknown country tag: {tag}")))?;
         Vic3GraphResponse {
-            data: self.0.get_country_stats(tag),
+            data: self.0.country_stats(country),
         }
         .into_ts()
         .map_err(JsError::from)
     }
     pub fn get_country_goods_prices(&self, tag: &str) -> Result<Ts<Vic3MarketResponse>, JsError> {
-        let prices = self.0.get_country_goods_prices(tag)?;
+        let country = self
+            .0
+            .save
+            .get_country(tag)
+            .ok_or_else(|| JsError::new(&format!("unknown country tag: {tag}")))?;
+        let prices = self.0.get_country_goods_prices(country);
         Ok(Vic3MarketResponse { prices }.into_ts()?)
     }
 }
@@ -82,21 +92,27 @@ impl SaveFileImpl {
             .collect()
     }
 
-    pub fn get_country_goods_prices(
-        &self,
-        tag: &str,
-    ) -> Result<Vec<Vic3GoodPrice>, Vic3GoodEstimationError> {
-        let country = self.save.get_country(tag).unwrap();
-        let states = &country.states;
+    /// Returns no prices when the country's buildings cannot determine them,
+    /// as happens for countries with too few or too uniform buildings.
+    pub fn get_country_goods_prices(&self, country: &Vic3Country) -> Vec<Vic3GoodPrice> {
+        // The solver skips buildings without goods cost or sales above 1, and
+        // panics when it is left with no buildings at all.
+        let buildings: Vec<_> = self
+            .save
+            .building_manager
+            .database
+            .values()
+            .flatten()
+            .filter(|b| country.states.contains(&b.state))
+            .filter(|b| b.goods_cost > 1.0 || b.goods_sales > 1.0)
+            .collect();
+        if buildings.is_empty() {
+            return Vec::new();
+        }
 
-        let goods_prices = goods_price_based_on_buildings(
-            self.save
-                .building_manager
-                .database
-                .values()
-                .filter_map(|x| x.as_ref())
-                .filter(|b| states.contains(&b.state)),
-        )?;
+        let Ok(goods_prices) = goods_price_based_on_buildings(buildings.into_iter()) else {
+            return Vec::new();
+        };
         let mut goods_prices_vec: Vec<_> = goods_prices
             .iter()
             .map(|(good, price)| Vic3GoodPrice {
@@ -105,7 +121,7 @@ impl SaveFileImpl {
             })
             .collect();
         goods_prices_vec.sort_by(|a, b| a.good.cmp(&b.good));
-        Ok(goods_prices_vec)
+        goods_prices_vec
     }
 
     pub fn get_countries_stats(&self) -> Vec<Vic3CountryGraphData> {
@@ -119,11 +135,6 @@ impl SaveFileImpl {
                 stats: self.country_stats(country),
             })
             .collect()
-    }
-
-    pub fn get_country_stats(&self, tag: &str) -> Vec<Vic3GraphData> {
-        let country = self.save.get_country(tag).unwrap();
-        self.country_stats(country)
     }
 
     fn country_stats(&self, country: &Vic3Country) -> Vec<Vic3GraphData> {
@@ -222,4 +233,65 @@ pub fn melt(data: &[u8]) -> Result<js_sys::Uint8Array, JsError> {
     _melt(data)
         .map(|x| js_sys::Uint8Array::from(x.as_slice()))
         .map_err(JsError::from)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn goods_prices_without_enough_buildings_are_empty() {
+        let country = |tag: &str, state: u32| {
+            let stats = "{ sample_rate=28 count=0 }";
+            format!(
+                "definition=\"{tag}\" budget={{ weekly_income={{ 1 }} }} gdp={stats} \
+                 literacy={stats} prestige={stats} avgsoltrend={stats} \
+                 pop_statistics={{ trend_population={stats} }} states={{ {state} }}"
+            )
+        };
+        let data = format!(
+            r#"meta_data={{ version="1.9.0" game_date=1900.1.1 }}
+            counters={{ }}
+            previous_played={{ }}
+            country_manager={{ database={{
+                1={{ {} }}
+                2={{ {} }}
+                3={{ {} }}
+                4=none
+            }} }}
+            building_manager={{ database={{
+                1={{ building="a" state=10 goods_cost=100 input_goods={{ goods={{ 1=1 2=2 }} }} }}
+                2={{ building="b" state=10 goods_cost=140 input_goods={{ goods={{ 1=1 2=3 }} }} }}
+                3={{ building="farm" state=20 output_goods={{ goods={{ 7=10 }} }} }}
+                4={{ building="c" state=30 goods_cost=60 input_goods={{ goods={{ 1=1 2=1 3=1 }} }} }}
+            }} }}"#,
+            country("AAA", 10),
+            country("BBB", 20),
+            country("CCC", 30),
+        );
+        let save: Vic3Save = jomini::text::de::from_utf8_slice(data.as_bytes()).unwrap();
+        let save = SaveFileImpl {
+            save,
+            is_meltable: false,
+        };
+        let prices = |tag: &str| save.get_country_goods_prices(save.save.get_country(tag).unwrap());
+
+        let solved: Vec<_> = prices("AAA")
+            .into_iter()
+            .map(|x| (x.good, x.price.round()))
+            .collect();
+        assert_eq!(
+            solved,
+            vec![
+                (String::from("artillery"), 40.0),
+                (String::from("small_arms"), 20.0)
+            ]
+        );
+
+        // No building with goods cost or sales: the solver would panic
+        assert!(prices("BBB").is_empty());
+
+        // One building and three goods: the solver cannot determine prices
+        assert!(prices("CCC").is_empty());
+    }
 }
