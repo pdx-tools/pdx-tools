@@ -1,12 +1,13 @@
 import { useEffect } from "react";
 import { captureException } from "@/lib/captureException";
 import { IMPORT_BUSY_ERROR, analysisAdmission } from "./admission";
-import { isAnalysisPaused, withoutSnapshots } from "./analysisState";
+import { heldSnapshots, isAnalysisPaused, withoutSnapshots } from "./analysisState";
 import type { AnalysisHistory, CampaignStoreStatus } from "./analysisState";
 import type { SnapshotDescriptor } from "./descriptor";
 import { campaignDir, unkeptPoints, withRestored } from "./campaignStore";
 import { STALE_GENERATION_ERROR } from "./session";
 import type { AnalysisStore, DescriptorOf } from "./session";
+import type { CampaignSave } from "@/features/campaign/types";
 import type { StoringAnalysisWorkerClient } from "./workerClient";
 
 /** A release of the session or a new generation ends a call; that is not an error. */
@@ -182,10 +183,15 @@ export function useCampaignStore<S extends AnalysisStore>({
         history.setState({ stored: { campaignId, generation, state } });
         return write();
       }
+      // Another campaign may have opened during the look.
+      if (cancelled) return;
       analysis.claim(campaignId);
+      const claimed = analysis.generation();
       const lease = await importLease();
       let result;
       try {
+        // Or during the wait for the lease, or the claim was released.
+        if (cancelled || claimed !== analysis.generation()) return;
         result = await analysis.restore(campaignId, lease);
       } finally {
         lease.release();
@@ -226,20 +232,19 @@ export function useCampaignStore<S extends AnalysisStore>({
 
 /**
  * Remove what this browser keeps of the campaign, and the points that no
- * open file or upload holds. The open files are kept again from now on.
+ * open file or listed upload holds. The open files are kept again from now on.
  */
 export async function forgetCampaign<S extends AnalysisStore>(
   history: AnalysisHistory<DescriptorOf<S>>,
   analysis: StoringAnalysisWorkerClient<S>,
   campaignId: string,
+  /** The saves of the campaign now. */
+  saves: readonly CampaignSave[],
 ) {
   const lease = await importLease();
   try {
     const state = history.getState();
-    const held = new Set([
-      ...Object.values(state.sources).map((x) => x.snapshotId),
-      ...Object.values(state.uploads).flatMap((x) => (x.kind === "ready" ? [x.snapshotId] : [])),
-    ]);
+    const held = heldSnapshots(state, saves);
     const ids = state.snapshots
       .filter((x) => x.campaignId === campaignId && !held.has(x.id))
       .map((x) => x.id);

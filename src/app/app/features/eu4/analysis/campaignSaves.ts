@@ -1,5 +1,6 @@
 import { localSaveRegistry } from "@/features/campaign/localSaves";
 import type { LocalSaveEntry } from "@/features/campaign/localSaves";
+import { heldSnapshots } from "@/features/campaign/analysis/analysisState";
 import type { CampaignAnalysisState } from "@/features/campaign/analysis/analysisState";
 import type { CampaignUpload } from "@/features/campaign/analysis/analyzeCampaign";
 import { isEntryAnalyzed } from "@/features/campaign/analysis/autoAnalysis";
@@ -54,15 +55,7 @@ export function campaignPoints(
   state: PointState,
   playthroughId: string | null,
 ): ChartedSave[] {
-  const listed = new Set(
-    saves.flatMap((x) => (x.source.kind === "upload" ? [x.source.saveId] : [])),
-  );
-  const held = new Set([
-    ...Object.values(state.sources).map((x) => x.snapshotId),
-    ...Object.entries(state.uploads).flatMap(([saveId, x]) =>
-      x.kind === "ready" && listed.has(saveId) ? [x.snapshotId] : [],
-    ),
-  ]);
+  const held = heldSnapshots(state, saves);
   const figures = state.snapshots.flatMap((snapshot): FiguresOnlySave[] => {
     const point = state.points[snapshot.id];
     if (!point || held.has(snapshot.id) || snapshot.campaignId !== playthroughId) return [];

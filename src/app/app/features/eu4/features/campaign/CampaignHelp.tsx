@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Button } from "@/components/Button";
 import { Dialog } from "@/components/Dialog";
+import { useCampaignNavigation } from "@/features/campaign/CampaignProvider";
 import { forgetCampaign } from "@/features/campaign/analysis/useCampaignStore";
 import { eu4Analysis } from "@/features/eu4/analysis/analysisClient";
 import { useEu4History } from "@/features/eu4/analysis/store";
@@ -186,6 +187,7 @@ export function DeleteFigures({
   children: React.ReactNode;
 }) {
   const kept = useKept(campaignId);
+  const saves = useCampaignNavigation()?.saves;
   const [open, setOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -222,7 +224,7 @@ export function DeleteFigures({
               setDeleting(true);
               setError(null);
               try {
-                await forgetCampaign(useEu4History, eu4Analysis, campaignId);
+                await forgetCampaign(useEu4History, eu4Analysis, campaignId, saves ?? []);
                 setOpen(false);
               } catch (error) {
                 setError(getErrorMessage(error));

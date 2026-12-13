@@ -21,6 +21,7 @@ import { forgetCampaign, useCampaignStore } from "./useCampaignStore";
 import type { StoringAnalysisWorkerClient } from "./workerClient";
 import { MEMORY_LIMIT_ERROR } from "./session";
 import type { AnalysisStore } from "./session";
+import type { CampaignSave } from "@/features/campaign/types";
 
 let root = new Dir();
 let quota = 1e9;
@@ -67,7 +68,7 @@ function tab(limit = 100) {
   const api = campaignStoreApi(Promise.resolve(store), "eu4");
   const analysis = {
     generation: () => 1,
-    claim: () => {},
+    claim: vi.fn(),
     restore: async (campaignId: string) => ({
       generation: 1,
       reply: await api.restore(1, campaignId, limit),
@@ -77,10 +78,10 @@ function tab(limit = 100) {
     remove: async (ids: string[]) => ids.forEach((id) => held.delete(id)),
   };
   const history = create<CampaignAnalysisState>()((set) => campaignAnalysisState(set));
-  /** A save that this tab read. */
-  const read = (id: string) => {
+  /** A save that this tab read, from an upload with this save ID if given. */
+  const read = (id: string, upload?: string) => {
     held.add(id);
-    history.getState().add([descriptor(id)]);
+    history.getState().add([descriptor(id)], {}, upload ? { [upload]: id } : {});
   };
   const open = (game = "eu4") =>
     useCampaignStore({
@@ -89,8 +90,14 @@ function tab(limit = 100) {
       game,
       playthroughId: "c",
     });
-  const forget = () =>
-    forgetCampaign(history, analysis as unknown as StoringAnalysisWorkerClient<AnalysisStore>, "c");
+  /** Delete, while the campaign lists these uploads. */
+  const forget = (listed: string[] = []) =>
+    forgetCampaign(
+      history,
+      analysis as unknown as StoringAnalysisWorkerClient<AnalysisStore>,
+      "c",
+      listed.map((saveId) => ({ source: { kind: "upload", saveId } }) as CampaignSave),
+    );
   const kept = () =>
     Object.entries(history.getState().points).flatMap(([id, x]) => (x.kept ? [id] : []));
   return { history, analysis, read, open, forget, kept };
@@ -188,13 +195,32 @@ it("keeps the open files and uploads after a Delete, and writes them again", asy
   await vi.advanceTimersByTimeAsync(1000);
   await until(() => expect(one.kept()).toEqual(["file", "upload", "gone"]));
 
-  await one.forget();
+  await one.forget(["save"]);
   expect(one.history.getState().snapshots.map((x) => x.id)).toEqual(["file", "upload"]);
   expect(one.kept()).toEqual([]);
   await vi.advanceTimersByTimeAsync(1000);
   await until(() => expect(one.kept()).toEqual(["file", "upload"]));
   vi.useRealTimers();
   expect(await restored()).toEqual(["file", "upload"]);
+});
+
+it("deletes a kept upload that the campaign no longer lists", async () => {
+  vi.useFakeTimers();
+  const seed = tab();
+  seed.open();
+  await until(() => expect(seed.history.getState().stored?.state).toBe("ready"));
+  seed.read("upload", "save");
+  await vi.advanceTimersByTimeAsync(1000);
+  await until(() => expect(seed.kept()).toEqual(["upload"]));
+  vi.useRealTimers();
+
+  // The upload is gone from the campaign, so its point has figures only.
+  const visit = tab();
+  visit.open();
+  await until(() => expect(visit.kept()).toEqual(["upload"]));
+  await visit.forget();
+  expect(visit.history.getState().snapshots).toEqual([]);
+  expect(await restored()).toEqual([]);
 });
 
 it("says that a restore stopped at the analysis bound, until a write does not fit", async () => {
@@ -233,6 +259,23 @@ it("writes the change of the last second when the campaign closes", async () => 
   await until(() => expect(one.analysis.persist).toHaveBeenCalledOnce());
   vi.useRealTimers();
   expect(await restored()).toEqual(["a"]);
+});
+
+it("does not claim the analysis for a campaign closed during its restore", async () => {
+  const seed = tab();
+  seed.open();
+  await until(() => expect(seed.history.getState().stored).not.toBeNull());
+  seed.read("a");
+  for (const cleanup of cleanups.splice(0)) cleanup();
+  await until(() => expect(seed.analysis.persist).toHaveBeenCalledOnce());
+
+  // Another campaign opens while this one looks for its kept folder.
+  const one = tab();
+  one.open();
+  for (const cleanup of cleanups.splice(0)) cleanup();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(one.analysis.claim).not.toHaveBeenCalled();
+  expect(one.history.getState().snapshots).toEqual([]);
 });
 
 it("restores a campaign only from its own game", async () => {

@@ -1,6 +1,6 @@
 import type { StoreApi } from "zustand";
 import { localSaveRegistry } from "@/features/campaign/localSaves";
-import type { FileVersion } from "@/features/campaign/types";
+import type { CampaignSave, FileVersion } from "@/features/campaign/types";
 import { compareDescriptors } from "./descriptor";
 import type { SnapshotDescriptor, SourceAssociation } from "./descriptor";
 import type { ImportProgressState } from "./importTiming";
@@ -155,6 +155,26 @@ export function campaignAnalysisState<D extends SnapshotDescriptor>(
 }
 
 /** The state without these snapshots and the source associations to them. */
+/**
+ * The snapshots of the open files and of the uploads among the campaign's
+ * saves. Any other point of the campaign has figures only, also a kept
+ * upload that the campaign no longer lists.
+ */
+export function heldSnapshots(
+  state: Pick<CampaignAnalysisState, "sources" | "uploads">,
+  saves: readonly CampaignSave[],
+): Set<string> {
+  const listedUploads = new Set(
+    saves.flatMap((x) => (x.source.kind === "upload" ? [x.source.saveId] : [])),
+  );
+  return new Set([
+    ...Object.values(state.sources).map((x) => x.snapshotId),
+    ...Object.entries(state.uploads).flatMap(([saveId, x]) =>
+      x.kind === "ready" && listedUploads.has(saveId) ? [x.snapshotId] : [],
+    ),
+  ]);
+}
+
 export function withoutSnapshots<D extends SnapshotDescriptor>(
   state: Pick<CampaignAnalysisState<D>, "snapshots" | "sources" | "uploads" | "points">,
   ids: readonly string[],
