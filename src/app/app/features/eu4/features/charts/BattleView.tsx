@@ -74,7 +74,7 @@ function WarSpan({ row }: { row: ParticipantRow }) {
   const { joined, exited, span, partial } = row;
   return (
     <Tooltip>
-      <Tooltip.Trigger className="flex items-center gap-2">
+      <Tooltip.Trigger className="flex flex-col items-start gap-1">
         <span className="relative h-1.5 w-24 shrink-0 rounded-full bg-gray-200 dark:bg-gray-700">
           <span
             className={cx("absolute h-1.5 min-w-1.5 rounded-full", !partial && "opacity-40")}
@@ -86,7 +86,7 @@ function WarSpan({ row }: { row: ParticipantRow }) {
           />
         </span>
         {partial && (
-          <span className="text-gray-500 tabular-nums dark:text-gray-400">
+          <span className="text-xs text-gray-500 tabular-nums dark:text-gray-400">
             {month(joined)} – {exited ? month(exited) : ""}
           </span>
         )}
