@@ -149,12 +149,11 @@ export const action = withCore(async ({ request, context }: Route.ActionArgs) =>
     try {
       await db.insert(table.eu5Saves).values(newSave);
     } catch (error) {
-      // A unique constraint violation is taken to be idx_eu5_save_hash: the
-      // save is already uploaded, so point to it.
+      // The save is already uploaded, so point to it.
       if (
         error instanceof DrizzleQueryError &&
         error.cause instanceof postgres.PostgresError &&
-        error.cause.code === "23505"
+        error.cause.constraint_name === "idx_eu5_save_hash"
       ) {
         const [existing] = await db
           .select({ id: table.eu5Saves.id })

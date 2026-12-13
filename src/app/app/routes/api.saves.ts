@@ -169,13 +169,11 @@ export const action = withCore(async ({ request, context }: Route.ActionArgs) =>
         await uploadTask;
       });
     } catch (error) {
-      // A unique constraint violation is taken to be idx_eu4_save_hash: the
-      // save is already uploaded, so point to it.
-      // https://www.postgresql.org/docs/current/errcodes-appendix.html
+      // The save is already uploaded, so point to it.
       if (
         error instanceof DrizzleQueryError &&
         error.cause instanceof postgres.PostgresError &&
-        error.cause.code === "23505"
+        error.cause.constraint_name === "idx_eu4_save_hash"
       ) {
         const [existing] = await db
           .select({ id: table.eu4Saves.id })
