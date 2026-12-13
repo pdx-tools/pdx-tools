@@ -313,11 +313,20 @@ export class MapController {
     return this.worker.withCommands([{ kind: "move-camera-to", event: arg }], this.mapToken);
   }
 
+  private highlightedIndex: number | undefined;
+
+  /** The color index of the highlighted province, which every caller shares. */
+  public get highlighted() {
+    return this.highlightedIndex;
+  }
+
   public highlightProvince({ colorIndex }: { colorIndex: number }) {
+    this.highlightedIndex = colorIndex;
     return this.worker.highlightProvince(this.mapToken, colorIndex);
   }
 
   public unhighlightProvince() {
+    this.highlightedIndex = undefined;
     return this.worker.unhighlightProvince(this.mapToken);
   }
 

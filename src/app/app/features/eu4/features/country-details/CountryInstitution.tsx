@@ -26,6 +26,7 @@ import { AdjustmentInput } from "../../components/stat-breakdown/AdjustmentInput
 import { RemoveButton } from "../../components/stat-breakdown/AdjustmentRow";
 import { StatPopover } from "../../components/stat-breakdown/StatPopover";
 import styles from "./CountryInstitution.module.css";
+import { useProvinceOnMap } from "../../hooks/useProvinceOnMap";
 
 const COUNTRY_ADJUSTMENT_ID = "country-development-cost-adjustment";
 
@@ -229,6 +230,7 @@ export const CountryInstitution = ({ details }: { details: CountryDetails }) => 
   const [edict, setEdict] = useState(true);
   const { countries, provinces } = useDevelopmentCostAdjustments();
   const { adjustCountryDevelopmentCost } = useEu4Actions();
+  const onMap = useProvinceOnMap();
   const countryAdjustment = countries.get(tag) ?? 0;
   const meta = useEu4Meta();
   // What reorders the rows. Adjusting a province leaves its row in place.
@@ -338,6 +340,11 @@ export const CountryInstitution = ({ details }: { details: CountryDetails }) => 
             data={data.rows}
             columns={columns}
             getRowId={(row) => String(row.province_id)}
+            onRow={{
+              hover: (row) => onMap.hover(row?.province_id ?? null),
+              focus: (row) => onMap.focus(row?.province_id ?? null),
+              press: (row) => onMap.go(row.province_id),
+            }}
             orderKey={data.order}
             pagination={true}
             autoResetPageIndex={false}

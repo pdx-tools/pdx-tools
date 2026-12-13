@@ -11,6 +11,7 @@ import { DataTable } from "@/components/DataTable";
 import { useVisualizationDispatch } from "@/components/viz";
 import { createCsv } from "@/lib/csv";
 import { useTagFilter } from "../../store";
+import { useProvinceOnMap } from "../../hooks/useProvinceOnMap";
 
 const yesNo = (value: boolean) => (value ? "Yes" : "No");
 
@@ -212,6 +213,7 @@ export function ProvinceTable({
   showOwner,
   onFilteredRowsChange,
 }: ProvinceTableProps) {
+  const onMap = useProvinceOnMap();
   return (
     <>
       <Alert.Error msg={error} />
@@ -223,6 +225,11 @@ export function ProvinceTable({
         enableColumnFilters={true}
         rowNoun="provinces"
         onFilteredRowsChange={onFilteredRowsChange}
+        onRow={{
+          hover: (row) => onMap.hover(row?.id ?? null),
+          focus: (row) => onMap.focus(row?.id ?? null),
+          press: (row) => onMap.go(row.id),
+        }}
       />
     </>
   );

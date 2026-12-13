@@ -105,6 +105,11 @@ impl<'g> Eu4Workspace<'g> {
         &self.query
     }
 
+    /// The map's color index of each province ID.
+    pub fn color_index(&self) -> &[u16] {
+        &self.color_index
+    }
+
     pub fn game(&self) -> &Game<'g> {
         &self.game
     }

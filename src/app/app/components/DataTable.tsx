@@ -63,6 +63,16 @@ type DataTableProps<TData extends RowData> = {
   orderKey?: object;
   /** Receives the rows that the filters keep, each time they change. */
   onFilteredRowsChange?: (rows: TData[]) => void;
+  /**
+   * Rows that answer the pointer, the focus and a press, which is a click or
+   * Enter that no control of the row takes. Hover and focus get null once the
+   * pointer or the focus leaves the rows.
+   */
+  onRow?: {
+    hover: (row: TData | null) => void;
+    focus: (row: TData | null) => void;
+    press: (row: TData) => void;
+  };
 } & Omit<Partial<AppTableOptions<TData>>, "columns" | "data"> &
   ComponentProps<typeof Table>;
 
@@ -79,6 +89,7 @@ export function DataTable<TData extends RowData & Partial<{ rowSpan: number }>>(
   rowNoun,
   orderKey,
   onFilteredRowsChange,
+  onRow,
   size,
   ...options
 }: DataTableProps<TData>) {
@@ -273,10 +284,37 @@ export function DataTable<TData extends RowData & Partial<{ rowSpan: number }>>(
             </Table.Row>
           ))}
         </Table.Header>
-        <Table.Body>
+        <Table.Body
+          onMouseLeave={onRow && (() => onRow.hover(null))}
+          onBlur={
+            onRow &&
+            ((event) => {
+              if (!event.currentTarget.contains(event.relatedTarget)) onRow.focus(null);
+            })
+          }
+        >
           {rows.length ? (
             rows.map((row) => (
-              <Table.Row key={row.id} data-state={row.getIsSelected() && "selected"}>
+              <Table.Row
+                key={row.id}
+                data-state={row.getIsSelected() && "selected"}
+                {...(onRow && {
+                  tabIndex: 0,
+                  className:
+                    "cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-600",
+                  onMouseEnter: () => onRow.hover(row.original),
+                  onFocus: () => onRow.focus(row.original),
+                  onClick: (event: React.MouseEvent<HTMLTableRowElement>) => {
+                    if (pressesRow(event)) onRow.press(row.original);
+                  },
+                  onKeyDown: (event: React.KeyboardEvent<HTMLTableRowElement>) => {
+                    if (event.target !== event.currentTarget) return;
+                    if (event.key !== "Enter" && event.key !== " ") return;
+                    event.preventDefault();
+                    onRow.press(row.original);
+                  },
+                })}
+              >
                 {row.getVisibleCells().map((cell, i) =>
                   i == 0 && cell.row.original.rowSpan === 0 ? null : (
                     <Table.Cell
@@ -395,4 +433,16 @@ function cellClassName<TData extends RowData>(cell: AppCell<TData, unknown>): st
   }
 
   return cz;
+}
+
+/**
+ * A click on the row itself, not on a control of a cell nor inside the
+ * popover of one, which React passes up to the row too.
+ */
+function pressesRow(event: React.MouseEvent<HTMLTableRowElement>) {
+  const target = event.target as Element;
+  return (
+    event.currentTarget.contains(target) &&
+    !target.closest("a, button, input, select, textarea, label, [role=button]")
+  );
 }

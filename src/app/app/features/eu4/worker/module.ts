@@ -27,14 +27,8 @@ export * from "./timeline";
 export const getRawData = () => wasm.viewData();
 export const melt = () => wasm.melt();
 
-let provinceIdToColorIndex = new Uint16Array();
-
-export function eu4SetProvinceIdToColorIndex(_provinceIdToColorIndex: Uint16Array<ArrayBuffer>) {
-  provinceIdToColorIndex = _provinceIdToColorIndex;
-}
-
 export function eu4GetProvinceIdToColorIndex() {
-  return provinceIdToColorIndex;
+  return wasm.save.province_id_to_color_index();
 }
 
 export type MapColors = {
@@ -179,6 +173,11 @@ export function eu4InitialMapPosition(): [number, number] {
 export function eu4MapPositionOf(tag: string): [number, number] {
   const result = wasm.save.map_position_of_tag(tag);
   return [result[0], result[1]];
+}
+
+export function eu4MapPositionOfProvince(id: number): [number, number] | null {
+  const result = wasm.save.map_position_of_province(id);
+  return result ? [result[0], result[1]] : null;
 }
 
 export function eu4GetPlayerHistories() {

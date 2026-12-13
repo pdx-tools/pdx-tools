@@ -367,6 +367,15 @@ impl SaveFile {
         Ok(js_sys::Uint16Array::from(&[x, y][..]))
     }
 
+    pub fn province_id_to_color_index(&self) -> Vec<u16> {
+        self.ws.color_index().to_vec()
+    }
+
+    pub fn map_position_of_province(&self, id: u16) -> Option<js_sys::Uint16Array> {
+        let (x, y) = self.ws.map_position_of_province(ProvinceId::new(id))?;
+        Some(js_sys::Uint16Array::from(&[x, y][..]))
+    }
+
     pub fn matching_countries(&self, payload: Ts<TagFilter>) -> Result<Ts<LocalizedTags>, JsError> {
         into_ts(self.ws.matching_countries(&payload.to_rust()?).into())
     }

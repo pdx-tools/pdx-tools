@@ -53,6 +53,7 @@ import { cx } from "class-variance-authority";
 import { Button } from "@/components/Button";
 import { create } from "zustand";
 import { RulerName } from "./RulerName";
+import { ProvinceLink } from "../../components/ProvinceLink";
 
 const CountryHistoryCard = ({
   country,
@@ -104,7 +105,7 @@ const CountryHistoryCard = ({
           <div className="flex items-center gap-4 px-4 pb-4">
             <CapitalIcon />
             <p>
-              Changed capital to {evt.event.name} ({evt.event.id})
+              Changed capital to <ProvinceLink id={evt.event.id} name={evt.event.name} />
             </p>
           </div>
         </Card>
@@ -508,31 +509,29 @@ function ProvinceChanges({ provinces, gained }: { provinces: ProvinceConquer[]; 
   }
 
   const tags = new Set(provinces.map((x) => (gained ? x.from.name : x.to.name)));
+  const named = provinces.slice(0, provinces.length < 4 ? 3 : 2);
+  const others = provinces.length - named.length;
+  // The list's words around the provinces, which are links.
+  const items = [...named.map((x) => String(x.province_id)), ...(others ? ["others"] : [])];
 
   return (
     <div className="text-xs font-semibold text-gray-400/75">
       {gained ? "Gained" : "Lost"} provinces:{" "}
-      {formatList(
-        [
-          formatProvince(provinces[0]),
-          formatProvince(provinces[1]),
-          provinces.length < 4
-            ? formatProvince(provinces[2])
-            : `${formatInt(provinces.length - 2)} others`,
-        ].filter((x) => x),
-      )}{" "}
+      {listFormat.formatToParts(items).map((part, i) => {
+        if (part.type === "literal") return part.value;
+        const province = named.find((x) => String(x.province_id) === part.value);
+        return province ? (
+          <ProvinceLink key={i} id={province.province_id} name={province.name} />
+        ) : (
+          `${formatInt(others)} others`
+        );
+      })}{" "}
       {gained ? "from" : "to"} {formatList(Array.from(tags))}
     </div>
   );
 }
 
-function formatProvince(props?: { name: string; province_id: number }) {
-  if (!props) {
-    return "";
-  }
-
-  return `${props.name} (${props.province_id})`;
-}
+const listFormat = new Intl.ListFormat(undefined, { style: "long", type: "conjunction" });
 
 const HistoryIcons = ({ evt }: { evt: CountryHistoryEvent }) => {
   return (
@@ -668,7 +667,7 @@ const WarBattlesSummary = ({
         <>
           {" "}
           {pluralize("battle", battles.battle_ground.battles)} fought over{" "}
-          {battles.battle_ground.name} ({battles.battle_ground.id}) with{" "}
+          <ProvinceLink id={battles.battle_ground.id} name={battles.battle_ground.name} /> with{" "}
           <span className="all-small-caps">
             {abbreviateInt(battles.battle_ground.total_casualties)}
           </span>{" "}

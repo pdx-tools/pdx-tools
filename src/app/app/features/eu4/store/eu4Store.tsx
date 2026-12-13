@@ -106,6 +106,8 @@ type Eu4State = Eu4StateProps & {
   actions: {
     setCountryDrawer: (open: boolean) => void;
     panToTag: (tag: string, offset?: number) => Promise<void>;
+    /** Move the map to a province, `offset` pixels clear of the left. */
+    panToProvince: (provinceId: number, offset?: number) => Promise<void>;
     nextMapMode: () => void;
     setMapMode: (mode: Eu4State["mapMode"]) => Promise<void>;
     setMapShowStripes: (enabled: boolean) => Promise<void>;
@@ -178,6 +180,13 @@ export const createEu4Store = async ({
     showMapModeBorders: false,
     countryDrawerVisible: false,
   } as const;
+
+  /** Move the map to a point, `offset` pixels clear of the left. */
+  const panTo = (pos: readonly [number, number], offset?: number) => {
+    map.setScaleOfMax(0.5);
+    map.moveCameraTo({ x: pos[0], y: pos[1], offsetX: offset });
+    map.redrawViewport();
+  };
 
   const syncMapSettings = (state: Eu4State, options?: { draw?: boolean }) => {
     const gpu = webgl2Capabilities();
@@ -259,10 +268,11 @@ export const createEu4Store = async ({
     actions: {
       setCountryDrawer: (open: boolean) => set({ countryDrawerVisible: open }),
       panToTag: async (tag, offset?: number) => {
-        const pos = await getEu4Worker().eu4MapPositionOf(tag);
-        map.setScaleOfMax(0.5);
-        map.moveCameraTo({ x: pos[0], y: pos[1], offsetX: offset });
-        map.redrawViewport();
+        panTo(await getEu4Worker().eu4MapPositionOf(tag), offset);
+      },
+      panToProvince: async (provinceId, offset) => {
+        const pos = await getEu4Worker().eu4MapPositionOfProvince(provinceId);
+        if (pos) panTo(pos, offset);
       },
       nextMapMode: () => {
         const index = mapModes.indexOf(get().mapMode);
