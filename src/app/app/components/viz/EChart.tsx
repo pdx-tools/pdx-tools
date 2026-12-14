@@ -1,6 +1,7 @@
 import { adaptiveDuration, withUpdateMotion } from "./chartMotion";
-import { memo, useEffect, useEffectEvent, useRef } from "react";
+import { memo, useEffectEvent, useLayoutEffect, useRef } from "react";
 import type * as echarts from "echarts/core";
+import type * as EChartsCore from "./echartsCore";
 import type { ComposeOption } from "echarts/core";
 import { useGameTheme } from "@/components/GameThemeProvider";
 import { chartTheme } from "./echartsTheme";
@@ -66,6 +67,9 @@ const entities: Record<string, string> = {
 export const escapeEChartsHtml = (value: unknown) =>
   value == null ? "" : String(value).replace(/[&<>"']/g, (c) => entities[c]);
 
+/** ECharts, once the first chart that showed has loaded it. */
+let loaded: typeof EChartsCore | undefined;
+
 export const EChart = memo(function EChart({ option, style, onInit, className }: EChartProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<echarts.ECharts | null>(null);
@@ -76,9 +80,21 @@ export const EChart = memo(function EChart({ option, style, onInit, className }:
   const appliedRef = useRef<EChartProps["option"] | null>(null);
   const lastUpdateRef = useRef<{ option: EChartProps["option"]; at: number } | null>(null);
 
+  /** Fit the chart to its box, which a new layout may have changed. */
+  const fit = useEffectEvent(() => {
+    const chart = chartRef.current;
+    const container = containerRef.current;
+    if (!chart || !container || !visibleRef.current) return;
+    const { clientWidth: width, clientHeight: height } = container;
+    if (width && height && (width !== chart.getWidth() || height !== chart.getHeight()))
+      chart.resize();
+  });
+
   const applyOption = useEffectEvent(() => {
     const chart = chartRef.current;
     if (!chart || !visibleRef.current || appliedRef.current === option) return;
+    // The option is drawn at the size it is for, as both come in one render.
+    fit();
     const now = performance.now();
     const isSameOption = lastUpdateRef.current?.option === option;
     const duration = isSameOption ? 0 : adaptiveDuration(lastUpdateRef.current?.at ?? null, now);
@@ -88,38 +104,37 @@ export const EChart = memo(function EChart({ option, style, onInit, className }:
     if (!isSameOption) lastUpdateRef.current = { option, at: now };
   });
 
-  useEffect(() => {
+  // A layout effect, so a chart that mounts on screen once ECharts is loaded draws before the
+  // first paint: a new chart never shows an empty plot.
+  useLayoutEffect(() => {
     const container = containerRef.current;
     if (!container) return;
     let rafId: number | undefined;
     let cleanup: void | (() => void);
-    let size = { width: 0, height: 0 };
     let disposed = false;
 
-    const resize = () => {
-      const chart = chartRef.current;
-      if (!chart || !visibleRef.current) return;
-      const width = container.clientWidth;
-      const height = container.clientHeight;
-      if (width === 0 || height === 0 || (width === size.width && height === size.height)) return;
-      size = { width, height };
-      chart.resize();
-    };
-
-    const activate = async () => {
-      // ECharts loads with the first chart that shows, not with the code that imports this.
-      // A failed load gives undefined once `vite:preloadError` has offered a reload.
-      const core = await import("./echartsCore").catch(() => undefined);
-      if (disposed || !core) return;
+    const start = (core: typeof EChartsCore) => {
+      if (disposed) return;
       if (!chartRef.current) {
         const chart = core.init(container, theme);
         chartRef.current = chart;
-        size = { width: container.clientWidth, height: container.clientHeight };
         cleanup = onInitEvent(chart);
       } else {
-        resize();
+        fit();
       }
       applyOption();
+    };
+    const activate = () => {
+      if (loaded) return start(loaded);
+      // ECharts loads with the first chart that shows, not with the code that imports this.
+      // A failed load is left once `vite:preloadError` has offered a reload.
+      void import("./echartsCore").then(
+        (core) => {
+          loaded = core;
+          start(core);
+        },
+        () => {},
+      );
     };
 
     // Defer initializing off-screen charts and hold updates while clipped/hidden.
@@ -129,16 +144,23 @@ export const EChart = memo(function EChart({ option, style, onInit, className }:
             const entry = entries.at(-1);
             if (!entry) return;
             visibleRef.current = entry.isIntersecting;
-            if (entry.isIntersecting) void activate();
+            if (entry.isIntersecting) activate();
           })
         : null;
-    visibleRef.current = !visibility;
-    if (visibility) visibility.observe(container);
-    else void activate();
+    const box = container.getBoundingClientRect();
+    visibleRef.current =
+      !visibility ||
+      (!!loaded &&
+        box.bottom > 0 &&
+        box.right > 0 &&
+        box.top < innerHeight &&
+        box.left < innerWidth);
+    if (visibleRef.current) activate();
+    visibility?.observe(container);
 
     const resizeObserver = new ResizeObserver(() => {
       if (rafId != null) cancelAnimationFrame(rafId);
-      rafId = requestAnimationFrame(resize);
+      rafId = requestAnimationFrame(() => fit());
     });
     resizeObserver.observe(container);
 
@@ -155,7 +177,7 @@ export const EChart = memo(function EChart({ option, style, onInit, className }:
     };
   }, [theme]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     applyOption();
   }, [option]);
 
