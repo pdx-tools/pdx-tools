@@ -301,6 +301,7 @@ export const createEu4Store = async ({
         const found = await Promise.all(ids.map((id) => worker.eu4MapPositionOfProvince(id)));
         const positions = found.filter((x) => x !== null);
         if (positions.length === 0) return;
+        if (positions.length === 1) return panTo(positions[0], offset);
         const xs = positions.map((x) => x[0]);
         const ys = positions.map((x) => x[1]);
         const [left, right] = [Math.min(...xs), Math.max(...xs)];
@@ -311,14 +312,16 @@ export const createEu4Store = async ({
         map.setScaleOfMax(0.5);
         const { world, viewport } = await map.getViewport();
         const canvasWidth = map.canvas.getBoundingClientRect().width;
-        const clear = (canvasWidth - (offset ?? 0)) / canvasWidth;
+        // A sheet as wide as the map leaves nothing clear; fit as if a fifth were.
+        const clear =
+          canvasWidth > 0 ? Math.max(0.2, (canvasWidth - (offset ?? 0)) / canvasWidth) : 1;
         const fit = Math.min(
           1,
           (clear * viewport.width) / ((right - left) * 1.2),
           viewport.height / ((bottom - top) * 1.2),
         );
         const zoom = Math.max(fit, viewport.width / world.width, viewport.height / world.height);
-        panTo([(left + right) / 2, (top + bottom) / 2], offset, zoom);
+        panTo([(left + right) / 2, (top + bottom) / 2], offset, zoom || 1);
       },
       nextMapMode: () => {
         const index = mapModes.indexOf(get().mapMode);
