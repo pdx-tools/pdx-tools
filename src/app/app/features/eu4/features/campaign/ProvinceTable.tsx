@@ -1,4 +1,4 @@
-import { use, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, RefObject } from "react";
 import { cx } from "class-variance-authority";
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
@@ -53,8 +53,7 @@ export function ProvinceTable({
   provinces: readonly HeldProvince[] | null;
   /** The reply's snapshot of each column. */
   at: readonly number[];
-  /** Where each province is; the table shows once they come. */
-  places: Promise<ReadonlyMap<number, ProvincePlace>>;
+  places: ReadonlyMap<number, ProvincePlace>;
   /** The date of each column. */
   dates: readonly DateComponents[];
   selected: number;
@@ -68,8 +67,7 @@ export function ProvinceTable({
     [provinces, at, selected, from],
   );
   const [sort, setSort] = useState<ProvinceSort>({ key: "change", descending: true });
-  const placed = use(places);
-  const items = useMemo(() => tableItems(rows ?? [], placed, sort), [rows, placed, sort]);
+  const items = useMemo(() => tableItems(rows ?? [], places, sort), [rows, places, sort]);
   const countryName = useCallback((tag: string) => nameOf(names, tag), [names]);
 
   useEffect(() => {

@@ -86,6 +86,9 @@ export function useEu4Campaign() {
   const waitingUploads = saves.filter(
     (x) => x.save.source.kind === "upload" && x.status === "pending",
   ).length;
+  // The session of the snapshots, which a clear or another campaign ends. In the memo, so
+  // the sheet's deferred renders keep the session that their snapshots are of.
+  const session = eu4Analysis.signal();
   // One value while nothing changes, so the sheet can defer it.
   return useMemo(
     () => ({
@@ -101,6 +104,7 @@ export function useEu4Campaign() {
       progress,
       issues,
       waitingUploads,
+      session,
       stop: () => cancel?.(),
       /** Read the local saves again after a stop; uploads still wait for their press. */
       resume: () => playthroughId && useEu4History.getState().enableAnalysis(playthroughId),
@@ -124,6 +128,7 @@ export function useEu4Campaign() {
       progress,
       issues,
       waitingUploads,
+      session,
       cancel,
       points,
     ],
@@ -137,8 +142,8 @@ export function useCampaignQuery<B extends Batch<TypesOf<Eu4AnalysisStore>>>(
   campaign: Eu4Campaign,
   queries: B,
 ) {
-  const { playthroughId: campaignId, saves } = campaign;
-  return useAnalysisQuery(eu4Analysis, { campaignId, ids: shownIds(saves), queries });
+  const { playthroughId: campaignId, session, saves } = campaign;
+  return useAnalysisQuery(eu4Analysis, { campaignId, session, ids: shownIds(saves), queries });
 }
 
 /**

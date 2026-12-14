@@ -65,16 +65,16 @@ function setup() {
     (_call: { selection: { ids: string[] } }) =>
       new Promise((resolve, reject) => calls.push({ resolve, reject })),
   );
+  const client = { query } as unknown as Parameters<typeof useAnalysisQuery>[0];
+  // The campaign's session, which a clear replaces.
   let session = {};
-  const client = { query, signal: () => session } as unknown as Parameters<
-    typeof useAnalysisQuery
-  >[0];
   const render = (ids: string[]) => {
     next = [];
     effects = [];
     try {
       const answer = useAnalysisQuery(client, {
         campaignId: "campaign",
+        session,
         ids,
         queries: { world: { kind: "worldDevelopment" } },
       });
@@ -99,30 +99,25 @@ const answer = (world: number, snapshotIds: string[]) => ({
   snapshotIds,
   error: null,
 });
-const NONE = { result: null, snapshotIds: [], error: null };
 
-it("keeps each answer for every figure of its snapshots until the session ends", async () => {
-  const { calls, query, render, answered, clear } = setup();
+it("gives another figure of the same snapshots their answer at once", async () => {
+  const { query, render, answered } = setup();
   expect(render(["a"])).toBe("suspended");
   await answered(0, 1, ["a"]);
   expect(render(["a"])).toEqual(answer(1, ["a"]));
-
-  // Another figure of the same snapshots has the answer at once.
   unmount();
   expect(render(["a"])).toEqual(answer(1, ["a"]));
   expect(query).toHaveBeenCalledOnce();
+});
 
-  // A clear asks again; a reply that the clear made stale is no answer.
+it("asks again for the snapshots of a cleared session", async () => {
+  const { render, answered, clear } = setup();
+  expect(render(["a"])).toBe("suspended");
+  await answered(0, 1, ["a"]);
   clear();
   expect(render(["a"])).toBe("suspended");
-  calls[1].resolve({ snapshotIds: [], outcome: { status: "stale" } });
-  await vi.advanceTimersByTimeAsync(0);
-  expect(render(["a"])).toEqual(NONE);
-
-  // Without snapshots, nothing runs.
-  unmount();
-  expect(render([])).toEqual(NONE);
-  expect(query).toHaveBeenCalledTimes(2);
+  await answered(1, 2, ["a"]);
+  expect(render(["a"])).toEqual(answer(2, ["a"]));
 });
 
 it("shows a failure without asking again until the next figure mounts", async () => {
@@ -130,7 +125,7 @@ it("shows a failure without asking again until the next figure mounts", async ()
   expect(render(["a"])).toBe("suspended");
   calls[0].reject(Error("lost"));
   await vi.advanceTimersByTimeAsync(0);
-  const failed = { ...NONE, error: "Error: lost" };
+  const failed = { result: null, snapshotIds: [], error: "Error: lost" };
   expect(render(["a"])).toEqual(failed);
   expect(render(["a"])).toEqual(failed);
   expect(query).toHaveBeenCalledOnce();

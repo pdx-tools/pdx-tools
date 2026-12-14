@@ -1,6 +1,6 @@
 import { use, useEffect, useMemo } from "react";
 
-type Cache = {
+type PromiseCache = {
   <T>(key: string, load: () => Promise<T>): Promise<T>;
   /** Let the key go, unless it holds another promise by now. */
   forget: (key: string, promise: Promise<unknown>) => void;
@@ -10,7 +10,7 @@ type Cache = {
  * Promises by key, so that every reader of a key gets the one promise, as
  * React's `use` needs. The keys read last stay, up to `limit`.
  */
-function promiseCache(limit = 16): Cache {
+export function promiseCache(limit = 16): PromiseCache {
   const promises = new Map<string, Promise<unknown>>();
   const cache = <T>(key: string, load: () => Promise<T>) => {
     const promise = (promises.get(key) as Promise<T> | undefined) ?? load();
@@ -25,20 +25,13 @@ function promiseCache(limit = 16): Cache {
   return Object.assign(cache, { forget });
 }
 
-export type ScopedPromiseCache = ReturnType<typeof scopedPromiseCache>;
-
-/** A cache for each scope, such as a save, which goes with it. */
+/** The cache of each scope, such as a save, which goes with it. */
 export function scopedPromiseCache(limit?: number) {
-  const caches = new WeakMap<object, Cache>();
-  const of = (scope: object) => {
+  const caches = new WeakMap<object, PromiseCache>();
+  return (scope: object) => {
     let cache = caches.get(scope);
     if (!cache) caches.set(scope, (cache = promiseCache(limit)));
     return cache;
-  };
-  return {
-    read: <T>(scope: object, key: string, load: () => Promise<T>) => of(scope)(key, load),
-    forget: (scope: object, key: string, promise: Promise<unknown>) =>
-      caches.get(scope)?.forget(key, promise),
   };
 }
 
@@ -49,17 +42,16 @@ export function scopedPromiseCache(limit?: number) {
  * cache, so the next component to mount asks again.
  */
 export function useCachedAnswer<T extends { error: string | null }>(
-  cache: ScopedPromiseCache,
-  scope: object,
+  cache: PromiseCache,
   key: string | null,
   load: () => Promise<T>,
 ): T | null {
   // The key names what `load` asks, so a new `load` of the same key asks nothing new.
   // oxlint-disable-next-line react-hooks/exhaustive-deps
-  const promise = useMemo(() => key && cache.read(scope, key, load), [cache, scope, key]);
+  const promise = useMemo(() => key && cache(key, load), [cache, key]);
   const answer = promise ? use(promise) : null;
   useEffect(() => {
-    if (key && promise && answer?.error) cache.forget(scope, key, promise);
-  }, [cache, scope, key, promise, answer]);
+    if (key && promise && answer?.error) cache.forget(key, promise);
+  }, [cache, key, promise, answer]);
   return answer;
 }

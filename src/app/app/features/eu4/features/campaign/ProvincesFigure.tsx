@@ -1,4 +1,4 @@
-import { Suspense, useDeferredValue, useEffect, useMemo, useRef } from "react";
+import { use, useDeferredValue, useEffect, useMemo, useRef } from "react";
 import PlayIcon from "@heroicons/react/20/solid/PlayIcon";
 import { Button } from "@/components/Button";
 import { Select } from "@/components/Select";
@@ -125,24 +125,21 @@ export function useProvincesFigure(campaign: Eu4Campaign, chart: ChartCountries 
         />
       ),
     table: ({ selected, from }: { selected: number; from: number }) => (
-      // The chart shows without waiting for the places.
-      <Suspense>
-        <ProvinceTable
-          provinces={held}
-          at={at}
-          places={places}
-          dates={dates}
-          selected={selected}
-          from={from}
-          names={names}
-          csv={csv}
-        />
-      </Suspense>
+      <ProvinceTable
+        provinces={held}
+        at={at}
+        places={places}
+        dates={dates}
+        selected={selected}
+        from={from}
+        names={names}
+        csv={csv}
+      />
     ),
   };
 }
 
-const NO_PLACES = Promise.resolve<ReadonlyMap<number, ProvincePlace>>(new Map());
+const NO_PLACES: ReadonlyMap<number, ProvincePlace> = new Map();
 const placesOfSave = scopedPromiseCache();
 
 /**
@@ -153,19 +150,21 @@ function useProvincePlaces(provinces: readonly HeldProvince[] | null) {
   const live = useEu4Meta();
   const wanted = (provinces ?? []).map((x) => x.id).join(",");
   const asked = useDeferredValue(useMemo(() => ({ save: live, wanted }), [live, wanted]));
+  if (!asked.wanted) return NO_PLACES;
   const ids = asked.wanted;
-  if (!ids) return NO_PLACES;
-  return placesOfSave.read(asked.save, ids, () =>
-    getEu4Worker()
-      .eu4ProvincePlaces(ids.split(",").map(Number))
-      .then(
-        (found) => new Map(found.map((x) => [x.id, x])),
-        (error: unknown) => {
-          // Without their places, the rows keep the provinces' IDs.
-          captureException(error, { tags: { msg: "province-places" } });
-          return new Map();
-        },
-      ),
+  return use(
+    placesOfSave(asked.save)(ids, () =>
+      getEu4Worker()
+        .eu4ProvincePlaces(ids.split(",").map(Number))
+        .then(
+          (found) => new Map(found.map((x) => [x.id, x])),
+          (error: unknown) => {
+            // Without their places, the rows keep the provinces' IDs.
+            captureException(error, { tags: { msg: "province-places" } });
+            return NO_PLACES;
+          },
+        ),
+    ),
   );
 }
 

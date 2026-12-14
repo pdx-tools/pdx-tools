@@ -26,15 +26,24 @@ const answers = scopedPromiseCache();
  */
 export function useAnalysisQuery<S extends AnalysisStore, B extends Batch<TypesOf<S>>>(
   client: AnalysisWorkerClient<S>,
-  ask: { campaignId: string | null; ids: readonly string[]; queries: B },
+  ask: {
+    campaignId: string | null;
+    /**
+     * The session of the snapshots, from `client.signal()` as the deferred
+     * campaign read it, so a render of the last campaign keeps its answers.
+     */
+    session: object;
+    ids: readonly string[];
+    queries: B;
+  },
 ): QueryAnswer<Answers<TypesOf<S>, B>> {
-  const { campaignId, queries } = ask;
+  const { campaignId, session, queries } = ask;
   const ids = useThrottled(JSON.stringify(ask.ids), REFRESH_MS);
   const key =
     campaignId && ids !== "[]" && Object.values(queries).some((query) => query !== null)
       ? JSON.stringify([campaignId, ids, queries])
       : null;
-  const answer = useCachedAnswer(answers, client.signal(), key, () =>
+  const answer = useCachedAnswer(answers(session), key, () =>
     client
       .query({
         campaignId: campaignId!,
