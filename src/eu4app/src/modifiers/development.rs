@@ -59,6 +59,7 @@ pub(crate) const DEVELOPMENT_COST: StatDef = StatDef {
     min: None,
     max: Some(999 * ONE),
     floor: true,
+    percent: false,
 };
 
 /// The group of [`DEVELOPMENT_COST`] with most of the modifiers
@@ -83,6 +84,7 @@ const EXPAND_INFRASTRUCTURE_COST: StatDef = StatDef {
     min: Some(0),
     max: None,
     floor: true,
+    percent: false,
 };
 
 /// The development cost of a province, at its development and expansions

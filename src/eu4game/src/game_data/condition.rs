@@ -5,7 +5,8 @@ use super::ConditionOp;
 pub enum ConditionOperandKind {
     /// No operand: a constant, a scope change, or a boolean atom
     None,
-    /// The number of values that a logic op pops
+    /// The number of values that a logic op pops, or of words in the body of a
+    /// quantifier
     Count,
     /// An index into condition strings
     String,
@@ -25,17 +26,20 @@ impl ConditionOp {
             | ConditionOp::EnterCapital
             | ConditionOp::ExitScope => ConditionOperandKind::None,
             ConditionOp::And | ConditionOp::Or | ConditionOp::Not => ConditionOperandKind::Count,
+            op if (ConditionOp::AnyCountry..=ConditionOp::CrusadeTarget).contains(&op) => {
+                ConditionOperandKind::Count
+            }
             ConditionOp::Unsupported | ConditionOp::StringArg => ConditionOperandKind::String,
-            op if (ConditionOp::HasDlc..=ConditionOp::IsSubjectOfType).contains(&op) => {
+            op if (ConditionOp::HasDlc..=ConditionOp::WarDefender).contains(&op) => {
                 ConditionOperandKind::String
             }
             op if (ConditionOp::ProvinceId..=ConditionOp::Capital).contains(&op) => {
                 ConditionOperandKind::Province
             }
-            op if (ConditionOp::Ai..=ConditionOp::RevolutionTargetExists).contains(&op) => {
+            op if (ConditionOp::Ai..=ConditionOp::Exists).contains(&op) => {
                 ConditionOperandKind::None
             }
-            op if (ConditionOp::Stability..=ConditionOp::EstateInfluence).contains(&op) => {
+            op if (ConditionOp::Stability..=ConditionOp::LandMaintenance).contains(&op) => {
                 ConditionOperandKind::Number
             }
             op => unreachable!("{op:?} is in no group of operands"),

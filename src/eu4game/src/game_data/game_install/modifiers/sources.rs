@@ -36,12 +36,12 @@ fn each<P: GameFileSource + ?Sized>(
 }
 
 /// The block of a field of a block.
-fn sub<'t, 'a>(block: Block<'t, 'a>, key: &[u8]) -> Option<Block<'t, 'a>> {
+pub fn sub<'t, 'a>(block: Block<'t, 'a>, key: &[u8]) -> Option<Block<'t, 'a>> {
     block.get(key)?.value()?.as_block()
 }
 
 /// The blocks of each field of a block with a key.
-fn subs<'t, 'a>(block: Block<'t, 'a>, key: &[u8]) -> impl Iterator<Item = Block<'t, 'a>> {
+pub fn subs<'t, 'a>(block: Block<'t, 'a>, key: &[u8]) -> impl Iterator<Item = Block<'t, 'a>> {
     block
         .fields()
         .filter(move |field| field.key_is(key))
@@ -137,6 +137,16 @@ const TECHNOLOGY_BASE_KEYS: &[(&[u8], &str)] = &[
 /// Fields of a technology level that are not modifiers.
 const TECHNOLOGY_OTHER_KEYS: &[&[u8]] = &[b"year", b"sprite_level"];
 
+/// The condition that a country has any of the operands of an atom
+fn any_of(c: &mut Collector, op: Op, operands: &[String]) -> anyhow::Result<u32> {
+    let mut words = operands
+        .iter()
+        .map(|x| Ok(word(op, c.conditions().string(x)?)))
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    words.push(word(Op::Or, words.len() as u32));
+    Ok(c.conditions().add(Root::Country, words))
+}
+
 pub fn collect<P: GameFileSource + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::Result<()> {
     let path = "common/technology.txt";
     let data = fs
@@ -148,15 +158,40 @@ pub fn collect<P: GameFileSource + ?Sized>(fs: &P, c: &mut Collector) -> anyhow:
         .get(b"groups")
         .and_then(|f| f.value()?.as_block())
         .context("no technology groups")?;
-    let mut primitive = Vec::new();
-    for (group, block) in named(groups) {
-        if scalar(block, b"is_primitive").as_deref() == Some("yes") {
-            let id = c.conditions().string(&group)?;
-            primitive.push(word(Op::TechnologyGroup, id));
+    let primitive = named(groups)
+        .filter(|(_, block)| scalar(*block, b"is_primitive").as_deref() == Some("yes"))
+        .map(|(group, _)| group)
+        .collect::<Vec<_>>();
+    let primitive = any_of(c, Op::TechnologyGroup, &primitive)?;
+
+    // The religions and reforms that use karma, ancestors, horde unity, or
+    // revolutionary zeal, the only ones these mechanics' modifiers apply to
+    let (mut karma, mut ancestors, mut nomads) = (Vec::new(), Vec::new(), Vec::new());
+    let mut zealots = Vec::new();
+    each(fs, "common/religions", |_, group| {
+        for (religion, block) in named(group) {
+            if scalar(block, b"uses_karma").as_deref() == Some("yes") {
+                karma.push(religion.clone());
+            }
+            if scalar(block, b"ancestors").as_deref() == Some("yes") {
+                ancestors.push(religion);
+            }
         }
-    }
-    primitive.push(word(Op::Or, primitive.len() as u32));
-    let primitive = c.conditions().add(Root::Country, primitive);
+        Ok(())
+    })?;
+    each(fs, "common/government_reforms", |reform, block| {
+        if scalar(block, b"nomad").as_deref() == Some("yes") {
+            nomads.push(reform.to_string());
+        }
+        if scalar(block, b"uses_revolutionary_zeal").as_deref() == Some("yes") {
+            zealots.push(reform.to_string());
+        }
+        Ok(())
+    })?;
+    let karma = any_of(c, Op::Religion, &karma)?;
+    let ancestors = any_of(c, Op::Religion, &ancestors)?;
+    let nomads = any_of(c, Op::HasReform, &nomads)?;
+    let zealots = any_of(c, Op::HasReform, &zealots)?;
 
     // The game applies static modifiers, and scales them, by its own rules
     each(fs, "common/static_modifiers", |name, block| {
@@ -166,9 +201,28 @@ pub fn collect<P: GameFileSource + ?Sized>(fs: &P, c: &mut Collector) -> anyhow:
                 .scope(Scope::Any)
                 .scale(Scale::Engine)
                 .modifiers(block)?;
-            if name == "primitive_nation" {
-                row.condition(primitive);
+            let condition = match name {
+                "primitive_nation" => Some(primitive),
+                "karma_just_right" | "karma_too_high" | "karma_too_low" => Some(karma),
+                "horde_unity" => Some(nomads),
+                _ => None,
+            };
+            if let Some(condition) = condition {
+                row.condition(condition);
             }
+        }
+        Ok(())
+    })?;
+
+    // Scaled by revolutionary zeal, of the reforms that use it
+    each(fs, "common/revolution", |_, block| {
+        let zeal = sub(block, b"zeal_modifiers");
+        if let Some(zeal) = zeal.filter(|_| c.define(Kind::Revolution, "revolutionary_zeal")) {
+            c.row(Kind::Revolution, "revolutionary_zeal")
+                .scope(Scope::Country)
+                .scale(Scale::Engine)
+                .modifiers(zeal)?
+                .condition(zealots);
         }
         Ok(())
     })?;
@@ -441,12 +495,29 @@ pub fn collect<P: GameFileSource + ?Sized>(fs: &P, c: &mut Collector) -> anyhow:
             block,
             &[(b"modifiers", Role::Base, Scope::Country, Scale::None)],
         )?;
+        let states_general = |c: &mut Collector, block, condition| {
+            for sides in subs(block, b"states_general_mechanic") {
+                for (part, (side, modifiers)) in named(sides).enumerate() {
+                    let row = c.row(Kind::GovernmentReform, name);
+                    row.role(Role::StatesGeneral)
+                        .part(u8::try_from(part)?)
+                        .subject(&side)
+                        .mixed(modifiers)?;
+                    if let Some(condition) = condition {
+                        row.condition(condition);
+                    }
+                }
+            }
+            anyhow::Ok(())
+        };
+        states_general(c, block, None)?;
         for conditional in subs(block, b"conditional") {
             let allow = sub(conditional, b"allow").into_iter().collect::<Vec<_>>();
             let condition = c.condition(Root::Country, &allow)?;
             c.row(Kind::GovernmentReform, name)
                 .condition(condition)
                 .mixed(conditional)?;
+            states_general(c, conditional, Some(condition))?;
         }
         // The bonus for each culture group that the country has assimilated
         for groups in subs(block, b"assimilation_cultures") {
@@ -648,12 +719,22 @@ pub fn collect<P: GameFileSource + ?Sized>(fs: &P, c: &mut Collector) -> anyhow:
         Scope::Country,
     )?;
 
-    each(fs, "common/religious_reforms", |_religion, block| {
-        for (reform, reform_block) in named(block) {
-            if reform == "can_buy_idea" || !c.define(Kind::ReligiousReform, &reform) {
-                continue;
+    // Saves list the reforms of a group by their position, and the reforms
+    // are for the countries of the group's trigger, like its religion
+    each(fs, "common/religious_reforms", |group, block| {
+        let trigger = sub(block, b"trigger").into_iter().collect::<Vec<_>>();
+        let condition = c.condition(Root::Country, &trigger)?;
+        let reforms = named(block).filter(|(name, _)| {
+            !matches!(name.as_str(), "trigger" | "can_buy_idea" | "ai_will_do")
+        });
+        for (position, (reform, reform_block)) in reforms.enumerate() {
+            if c.define(Kind::ReligiousReform, &reform) {
+                c.row(Kind::ReligiousReform, &reform)
+                    .subject(group)
+                    .part(u8::try_from(position)?)
+                    .condition(condition)
+                    .mixed(reform_block)?;
             }
-            c.row(Kind::ReligiousReform, &reform).mixed(reform_block)?;
         }
         Ok(())
     })?;
@@ -747,13 +828,15 @@ pub fn collect<P: GameFileSource + ?Sized>(fs: &P, c: &mut Collector) -> anyhow:
         Kind::LeaderPersonality,
         Scope::Unit,
     )?;
-    mixed_definitions(
-        fs,
-        c,
-        "common/ancestor_personalities",
-        Kind::AncestorPersonality,
-        Scope::Country,
-    )?;
+    each(fs, "common/ancestor_personalities", |name, block| {
+        if c.define(Kind::AncestorPersonality, name) {
+            c.row(Kind::AncestorPersonality, name)
+                .scope(Scope::Country)
+                .condition(ancestors)
+                .mixed(block)?;
+        }
+        Ok(())
+    })?;
 
     each(fs, "common/ages", |_age, block| {
         for abilities in subs(block, b"abilities") {
@@ -992,24 +1075,7 @@ pub fn collect<P: GameFileSource + ?Sized>(fs: &P, c: &mut Collector) -> anyhow:
         Ok(())
     })?;
 
-    each(fs, "common/factions", |name, block| {
-        if c.define(Kind::Faction, name) {
-            blocks(
-                c,
-                Kind::Faction,
-                name,
-                block,
-                &[(
-                    b"modifier",
-                    Role::Base,
-                    Scope::Country,
-                    Scale::FactionInfluence,
-                )],
-            )?;
-        }
-        Ok(())
-    })?;
-
+    modifier_blocks(fs, c, "common/factions", Kind::Faction, Scope::Country)?;
     modifier_blocks(fs, c, "common/disasters", Kind::Disaster, Scope::Country)?;
     modifier_blocks(fs, c, "common/decrees", Kind::Decree, Scope::Country)?;
     modifier_blocks(

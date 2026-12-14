@@ -1,12 +1,15 @@
 use crate::{parse, workspace};
 use eu4app::{
-    Assume, Certainty, EdictChange, Eu4Workspace, InstitutionCost, StatAdjustment, StatBreakdown,
-    StatLineKind,
+    Assume, Certainty, CountryStat, EdictChange, Eu4Workspace, InstitutionCost, StatAdjustment,
+    StatBreakdown, StatLineKind,
 };
 use eu4game::modifiers::{
     ConditionOp, ConditionOperand, MODIFIER_VALUE_SCALE, ModifierRole, ModifierSourceKind,
 };
-use eu4save::models::{CustomNationalIdea, Eu4Save, GameState, StateEdict};
+use eu4save::models::{
+    ActiveWar, Ancestor, CustomNationalIdea, Eu4Save, Faction, GameState, Papacy, Relation,
+    Revolution, StateEdict, WarHistory,
+};
 use eu4save::{CountryTag, Eu4Date, ProvinceId};
 use std::collections::{BTreeSet, HashMap};
 
@@ -401,6 +404,7 @@ fn subjects_and_overlords() {
                 dependency.subject_type = "crown_colony".to_string();
             }
         }
+        game.active_wars = vec![war(&["DAN"], &["PAP"])];
     });
     let resolver = ws.modifiers();
     let from_subjects = |tag: &str, key| {
@@ -424,8 +428,8 @@ fn subjects_and_overlords() {
         );
         assert_eq!(from_subjects(colony, "merchants"), []);
     }
-    // The conditions of its other modifiers are on Denmark again: its colonies
-    // are too small for this one
+    // Denmark's own modifiers are judged on Denmark, which is at war with the
+    // Papal States
     let denmark = resolver.country_modifiers("DAN".parse().unwrap()).unwrap();
     let mut rows = denmark.contributions().iter();
     assert!(rows.any(|x| {
@@ -498,6 +502,337 @@ fn assimilated_culture_groups() {
         names(uncertain),
         ["iranian", "burman", "dravidian", "eastern_aryan"]
     );
+}
+
+fn war(attackers: &[&str], defenders: &[&str]) -> ActiveWar {
+    let tags = |x: &[&str]| x.iter().map(|x| x.parse().unwrap()).collect();
+    ActiveWar {
+        name: String::new(),
+        history: WarHistory::default(),
+        participants: Vec::new(),
+        attackers: tags(attackers),
+        defenders: tags(defenders),
+        original_attacker: CountryTag::NONE,
+        original_defender: CountryTag::NONE,
+    }
+}
+
+/// The Ahmudan system gives a modifier to both sides of a war
+#[test]
+fn countries_at_war() {
+    let ws = edited("Lippe.eu4", |game| {
+        game.active_wars = vec![
+            war(&["POL"], &["TUR"]),
+            war(&["SWE"], &[]),
+            war(&[], &["DAN"]),
+        ];
+        for (tag, country) in &mut game.countries {
+            if matches!(tag.as_str(), "POL" | "TUR" | "SWE" | "DAN") {
+                let government = country.government.as_mut().unwrap();
+                let reforms = &mut government.reform_stack.reforms;
+                reforms.push("ahmudan_system_reform".to_string());
+            }
+        }
+    });
+    let resolver = ws.modifiers();
+    let sources = ["ahmudan_system_attacker", "peace", "war"];
+    for (tag, expected) in [
+        ("POL", ["ahmudan_system_attacker", "war"].as_slice()),
+        ("TUR", &["ahmudan_system_attacker", "war"]),
+        // Every enemy left the war
+        ("SWE", &["peace"]),
+        ("DAN", &["peace"]),
+    ] {
+        let country = resolver.country_modifiers(tag.parse().unwrap()).unwrap();
+        let rows = country.contributions().iter();
+        let rows = rows.filter(|x| x.certainty == Certainty::Certain);
+        let names = rows.map(|x| resolver.catalog().row_by_id(x.row).name());
+        let names: BTreeSet<_> = names.filter(|x| sources.contains(x)).collect();
+        assert!(names.iter().eq(expected), "{tag}: {names:?}");
+    }
+}
+
+/// Every country here grants the same privilege and has the same reform, and
+/// the Ottomans are the target of the crusade.
+#[test]
+fn land_morale_in_wars_and_truces() {
+    const ZEALOTRY: &str = "estate_church_for_the_faith";
+    const CRUSADER: &str = "crusader";
+    const AHMUDAN: &str = "ahmudan_system_defender";
+    let cases: [(&str, &[(&str, i32)]); 13] = [
+        // Does not control its capital
+        ("POL", &[(CRUSADER, 1000), (ZEALOTRY, 500)]),
+        // Does not pay for all of the army
+        ("LIT", &[(ZEALOTRY, 500)]),
+        // Controls no province
+        ("NOR", &[(ZEALOTRY, 500)]),
+        // The first of the defenders, and one who joined
+        ("CAS", &[(AHMUDAN, 750), (ZEALOTRY, 500)]),
+        ("ARA", &[(AHMUDAN, 750), (ZEALOTRY, 500)]),
+        // A war with their own religion, and with an annexed country
+        ("SWE", &[(ZEALOTRY, -500)]),
+        ("DAN", &[(AHMUDAN, 750), (ZEALOTRY, -500)]),
+        ("PRO", &[(ZEALOTRY, -500)]),
+        // A truce with the Ottomans that only one side lists, and with their
+        // own religion
+        ("BOH", &[]),
+        ("POR", &[]),
+        ("SAX", &[(ZEALOTRY, -500)]),
+        // In a war that every attacker left, and with a reform against the
+        // penalty
+        ("FRA", &[(ZEALOTRY, -500)]),
+        ("HAB", &[]),
+    ];
+
+    let tag = |x: &str| x.parse::<CountryTag>().unwrap();
+    let ws = edited("Lippe.eu4", |game| {
+        let date = Eu4Date::from_ymd(1477, 1, 1);
+        game.active_wars = vec![
+            war(&["POL", "LIT", "NOR"], &["TUR"]),
+            war(&["GRA"], &["CAS", "ARA"]),
+            war(&["SWE"], &["DAN"]),
+            war(&["PRO"], &["MOR"]),
+            war(&[], &["FRA"]),
+        ];
+        // Mods have papacies of other religions
+        for (religion, data) in &mut game.religion_instance_data {
+            let target = if religion == "catholic" { "TUR" } else { "FRA" };
+            data.papacy = Some(Papacy {
+                controller: CountryTag::NONE,
+                crusade_target: Some(tag(target)),
+                golden_bull: None,
+            });
+        }
+        for province in game.provinces.values_mut() {
+            if province.controller == Some(tag("NOR")) {
+                province.controller = Some(tag("TUR"));
+            }
+        }
+        for (country_tag, country) in &mut game.countries {
+            let truces_with: &[&str] = match country_tag.as_str() {
+                "BOH" => &["TUR"],
+                "TUR" => &["POR"],
+                "SAX" => &["DAN"],
+                "DAN" => &["SAX"],
+                _ => &[],
+            };
+            let truces = truces_with.iter();
+            country.active_relations = truces.map(|x| (tag(x), Relation { truce: true })).collect();
+            if country_tag.as_str() == "MOR" {
+                country.num_of_cities = 0;
+            }
+            if !cases.iter().any(|(x, _)| *x == country_tag.as_str()) {
+                continue;
+            }
+            assert_eq!(country.religion.as_deref(), Some("catholic"));
+            if country_tag.as_str() == "POL" {
+                let capital = game.provinces.get_mut(&country.capital);
+                capital.unwrap().controller = Some(tag("TUR"));
+            }
+            let privilege = (ZEALOTRY.to_string(), date);
+            country.estates[0].granted_privileges.push(privilege);
+            country.land_maintenance = if *country_tag == tag("LIT") {
+                0.95
+            } else {
+                1.0
+            };
+            let reforms = &mut country.government.as_mut().unwrap().reform_stack.reforms;
+            reforms.push("ahmudan_system_reform".to_string());
+            if *country_tag == tag("HAB") {
+                reforms.push("balanced_mission_reform".to_string());
+            }
+        }
+    });
+    let resolver = ws.modifiers();
+    let catalog = resolver.catalog();
+    let land_morale = catalog.key("land_morale").unwrap();
+    for (country, expected) in cases {
+        let modifiers = resolver.country_modifiers(tag(country)).unwrap();
+        let lines = modifiers.contributions().of(land_morale).iter();
+        let mut lines: Vec<_> = lines
+            .map(|x| (catalog.row_by_id(x.row).name(), x.value, x.certainty))
+            .filter(|(name, _, _)| [ZEALOTRY, CRUSADER, AHMUDAN].contains(name))
+            .collect();
+        lines.sort();
+        let expected = expected
+            .iter()
+            .map(|&(name, x)| (name, x, Certainty::Certain));
+        assert_eq!(lines, expected.collect::<Vec<_>>(), "{country}");
+    }
+}
+
+/// Regiments at full maintenance recover to the land morale of their country
+#[test]
+fn land_morale_is_what_regiments_recover_to() {
+    let ws = edited("Lippe.eu4", |_| {});
+    let resolver = ws.modifiers();
+    for (country, morale) in [("HUN", 3.6), ("MOL", 3.414), ("TUR", 4.395)] {
+        let tag = country.parse::<CountryTag>().unwrap();
+        let land_morale = resolver.country_stat_breakdown(tag, CountryStat::LandMorale);
+        let land_morale = land_morale.unwrap();
+        assert!((land_morale.total - morale).abs() < 0.001, "{country}");
+        let regiments = ws.query().save_country(&tag).unwrap().country.armies.iter();
+        let regiments = regiments.flat_map(|x| &x.regiments);
+        let max = regiments.map(|x| f64::from(x.morale)).fold(0.0, f64::max);
+        assert!((max - morale).abs() < 0.001, "{country}");
+    }
+}
+
+/// Sources of discipline and morale that the game gives by its own rules or
+/// by what a save records of them
+#[test]
+fn discipline_and_morale_by_the_rules_of_the_game() {
+    // The rows of each country: the row's name, its key, and its value
+    type Rows = &'static [(&'static str, &'static str, i32)];
+    let cases: [(&str, Rows); 21] = [
+        // Only the faction in power, in full
+        ("POL", &[]),
+        ("LIT", &[("mr_aristocrats", "land_morale", 500)]),
+        // The reforms passed of the country's religion
+        ("SWE", &[("nahuatl_reform_3", "discipline", 500)]),
+        ("DAN", &[]),
+        // Karma, of a religion that has it
+        ("CAS", &[("karma_just_right", "discipline", 500)]),
+        ("ARA", &[("karma_too_low", "discipline", 250)]),
+        ("NOR", &[]),
+        // Horde unity, of a horde, from -10% at none to 10% at full
+        ("BOH", &[("horde_unity", "discipline", 1000)]),
+        ("SAX", &[("horde_unity", "discipline", -500)]),
+        ("HAB", &[]),
+        ("FRA", &[("revolution_target", "land_morale", 1000)]),
+        // The ancestor of a religion that has them
+        ("POR", &[("ancestor_strict_personality", "discipline", 500)]),
+        ("PRO", &[]),
+        ("BRA", &[]),
+        // Bankruptcy, for five years
+        ("ENG", &[("bankruptcy", "land_morale", -5000)]),
+        ("SCO", &[]),
+        ("BUR", &[("invasion_nation", "discipline", 2500)]),
+        // Revolutionary zeal, of a revolutionary government
+        ("VEN", &[("revolutionary_zeal", "discipline", 250)]),
+        ("TUS", &[]),
+        // The side of the states general in power
+        ("MLO", &[("feuillant_reform", "land_morale", 1000)]),
+        ("GEN", &[]),
+    ];
+    let tag = |x: &str| x.parse::<CountryTag>().unwrap();
+    let ws = edited_save("Lippe.eu4", |save| {
+        let date = save.meta.date;
+        let game = &mut save.game;
+        game.revolution = Some(Revolution {
+            target: Some(tag("FRA")),
+        });
+        for (country_tag, country) in &mut game.countries {
+            let faction = |kind: &str, influence| Faction {
+                kind: kind.to_string(),
+                influence,
+            };
+            let reforms = |flags: &[u8]| vec![("nahuatl_reforms".to_string(), flags.to_vec())];
+            let ancestor = || Ancestor {
+                name: String::new(),
+                personality: Some("ancestor_strict_personality".to_string()),
+            };
+            match country_tag.as_str() {
+                "POL" => {
+                    country.factions =
+                        vec![faction("mr_aristocrats", 40.0), faction("mr_traders", 60.0)]
+                }
+                "LIT" => {
+                    country.factions =
+                        vec![faction("mr_aristocrats", 60.0), faction("mr_traders", 40.0)]
+                }
+                "SWE" => {
+                    country.religion = Some("nahuatl".to_string());
+                    country.active_religious_reform = reforms(&[1, 0, 1, 0, 0]);
+                }
+                "DAN" => country.active_religious_reform = reforms(&[1, 1, 1, 1, 1]),
+                "CAS" | "NOR" => {
+                    let religion = if country_tag.as_str() == "CAS" {
+                        "vajrayana"
+                    } else {
+                        "catholic"
+                    };
+                    country.religion = Some(religion.to_string());
+                    country.karma = 0.0;
+                }
+                "ARA" => {
+                    country.religion = Some("mahayana".to_string());
+                    country.karma = -50.0;
+                }
+                "BOH" | "SAX" | "HAB" => {
+                    country.horde_unity = if country_tag.as_str() == "SAX" {
+                        25.0
+                    } else {
+                        100.0
+                    };
+                    if country_tag.as_str() != "HAB" {
+                        let government = country.government.as_mut().unwrap();
+                        let reforms = &mut government.reform_stack.reforms;
+                        reforms.push("steppe_horde".to_string());
+                    }
+                }
+                "POR" | "PRO" => {
+                    if country_tag.as_str() == "POR" {
+                        country.religion = Some("totemism".to_string());
+                    }
+                    country.ancestors = vec![ancestor()];
+                }
+                "ENG" => country.last_bankrupt = Some(date.add_days(-365)),
+                "SCO" => country.last_bankrupt = Some(date.add_days(-6 * 365)),
+                "BUR" => country.invasion_nation = true,
+                "VEN" | "TUS" => {
+                    country.revolutionary_zeal = 50.0;
+                    if country_tag.as_str() == "VEN" {
+                        let government = country.government.as_mut().unwrap();
+                        let reforms = &mut government.reform_stack.reforms;
+                        reforms.push("revolutionary_republic_reform".to_string());
+                    }
+                }
+                "MLO" | "GEN" => {
+                    let lean = if country_tag.as_str() == "MLO" {
+                        -0.5
+                    } else {
+                        0.5
+                    };
+                    country.statists_vs_monarchists = lean;
+                    let government = country.government.as_mut().unwrap();
+                    let reforms = &mut government.reform_stack.reforms;
+                    reforms.push("feuillant_reform".to_string());
+                }
+                _ => {}
+            }
+        }
+    });
+    let resolver = ws.modifiers();
+    let catalog = resolver.catalog();
+    let keys = ["discipline", "land_morale"].map(|x| catalog.key(x).unwrap());
+    let names: Vec<&str> = cases
+        .iter()
+        .flat_map(|(_, x)| x.iter().map(|(name, _, _)| *name))
+        .chain(["mr_traders", "nahuatl_reform_1", "karma_too_high"])
+        .collect();
+    for (country, expected) in cases {
+        let modifiers = resolver.country_modifiers(tag(country)).unwrap();
+        let contributions = keys
+            .iter()
+            .flat_map(|&key| modifiers.contributions().of(key));
+        let mut lines: Vec<_> = contributions
+            .map(|x| {
+                (
+                    catalog.row_by_id(x.row).name(),
+                    catalog.key_name(x.key),
+                    x.value,
+                    x.certainty,
+                )
+            })
+            .filter(|(name, ..)| names.contains(name))
+            .collect();
+        lines.sort();
+        let expected = expected
+            .iter()
+            .map(|&(name, key, x)| (name, key, x, Certainty::Certain));
+        assert_eq!(lines, expected.collect::<Vec<_>>(), "{country}");
+    }
 }
 
 /// The Aztecs, who have not reformed their religion, the native Cherokee,
