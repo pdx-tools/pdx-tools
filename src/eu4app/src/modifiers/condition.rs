@@ -433,9 +433,8 @@ impl<'g> ModifierResolver<'_, 'g> {
                         enemies.any(|x| x.as_str() == string).into()
                     }
                     Op::TruceWith => {
-                        let mut relations = country.active_relations.iter();
-                        let truce = relations.any(|(x, r)| r.truce && x.as_str() == string);
-                        truce.into()
+                        let mut truces = self.world.truces.get(&tag).into_iter().flatten();
+                        truces.any(|x| x.as_str() == string).into()
                     }
                     // Of another defender it would take a look at each war
                     Op::WarDefender if tag.as_str() == string => {
@@ -651,7 +650,7 @@ mod tests {
     fn strangers_are_unknown() {
         let data = std::fs::read(pdx_fixtures::request("eu4", "Lippe.eu4")).unwrap();
         let mut out = Eu4Parser::new().parse(&data).unwrap();
-        let [austria, luneburg] = ["HAB", "LUN"].map(|x| x.parse().unwrap());
+        let [austria, luneburg, bohemia] = ["HAB", "LUN", "BOH"].map(|x| x.parse().unwrap());
         out.save.game.active_wars.clear();
         for (tag, country) in &mut out.save.game.countries {
             country.active_relations.clear();
@@ -694,9 +693,11 @@ mod tests {
             ),
         ];
         for (body, expected) in cases {
-            assert_eq!(any_country(austria, &body), expected, "{body:?}");
+            assert_eq!(any_country(bohemia, &body), expected, "{body:?}");
         }
+        // A truce is on both sides, though only one side lists it
         assert_eq!(any_country(luneburg, &[in_truce]), Truth::True);
+        assert_eq!(any_country(austria, &[in_truce]), Truth::True);
         let other_truce = atom(ConditionOp::TruceWith, "FRA");
         assert_eq!(any_country(luneburg, &[other_truce]), Truth::Unknown);
         let no_root = resolver.quantify(ConditionOp::AnyCountry, &[at_war], None);

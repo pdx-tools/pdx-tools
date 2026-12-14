@@ -189,7 +189,7 @@ pub(crate) struct World {
     enemies: HashMap<CountryTag, Vec<CountryTag>>,
     /// The countries on the side of the defenders of a war
     defenders: HashSet<CountryTag>,
-    /// The countries that have a truce with each one
+    /// The countries in a truce with each one, from either side
     truces: HashMap<CountryTag, Vec<CountryTag>>,
     /// Hired advisors by id: their type and skill
     advisors: HashMap<u32, (String, u8)>,
@@ -337,7 +337,13 @@ impl World {
             let relations = country.active_relations.iter();
             for (other, _) in relations.filter(|(_, x)| x.truce) {
                 truces.entry(*other).or_default().push(*tag);
+                truces.entry(*tag).or_default().push(*other);
             }
+        }
+        // Saves list a truce on both sides or only one
+        for tags in truces.values_mut() {
+            tags.sort_unstable();
+            tags.dedup();
         }
 
         let hired: HashSet<u32> = save

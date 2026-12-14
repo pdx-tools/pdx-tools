@@ -573,8 +573,8 @@ fn land_morale_in_wars_and_truces() {
         ("SWE", &[(ZEALOTRY, -500)]),
         ("DAN", &[(AHMUDAN, 750), (ZEALOTRY, -500)]),
         ("PRO", &[(ZEALOTRY, -500)]),
-        // A truce with the Ottomans, also when only they list it, and with
-        // their own religion
+        // A truce with the Ottomans that only one side lists, and with their
+        // own religion
         ("BOH", &[]),
         ("POR", &[]),
         ("SAX", &[(ZEALOTRY, -500)]),
@@ -611,7 +611,7 @@ fn land_morale_in_wars_and_truces() {
         for (country_tag, country) in &mut game.countries {
             let truces_with: &[&str] = match country_tag.as_str() {
                 "BOH" => &["TUR"],
-                "TUR" => &["BOH", "POR"],
+                "TUR" => &["POR"],
                 "SAX" => &["DAN"],
                 "DAN" => &["SAX"],
                 _ => &[],

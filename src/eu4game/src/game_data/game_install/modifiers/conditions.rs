@@ -676,7 +676,8 @@ impl<'t, 'a> Compiler<'_, '_, 't, 'a> {
             b"has_government_attribute" => {
                 let attribute = self.scalar(value);
                 let reforms = attribute.and_then(|x| self.script.attributes.get(x.as_slice()));
-                let Some(reforms) = reforms else {
+                // An allow can ask for the attribute that it gives
+                let Some(reforms) = reforms.filter(|_| self.params.len() < MAX_INLINE_DEPTH) else {
                     self.unsupported(key)?;
                     return Ok(true);
                 };
@@ -685,7 +686,11 @@ impl<'t, 'a> Compiler<'_, '_, 't, 'a> {
                     let reform = self.conditions.string(&reform)?;
                     self.push(Op::HasReform, reform);
                     if let Some(allow) = allow {
-                        self.conjunction(allow)?;
+                        // A script of its own, without the arguments of a caller
+                        self.params.push(HashMap::new());
+                        let result = self.conjunction(allow);
+                        self.params.pop();
+                        result?;
                         self.push(Op::And, 2);
                     }
                 }
@@ -893,6 +898,9 @@ pub(super) mod tests {
             two = {
                 custom_attributes = { common = yes }
                 conditional = { allow = { ai = yes } custom_attributes = { allowed = yes lost = no } }
+            }
+            three = {
+                conditional = { allow = { has_government_attribute = itself } custom_attributes = { itself = yes } }
             }",
         )];
         let script = Script::new(&triggers, &reforms);
@@ -1010,6 +1018,13 @@ pub(super) mod tests {
         for (trigger, expected) in cases {
             assert_eq!(compile(trigger), expected, "{trigger}");
         }
+
+        // An attribute that its own allow asks for, until the depth of inlining
+        let itself = compile("has_government_attribute = itself");
+        let expected = "HasReform:three ".repeat(MAX_INLINE_DEPTH)
+            + "Unsupported:has_government_attribute"
+            + &" And(2)".repeat(MAX_INLINE_DEPTH);
+        assert_eq!(itself, expected);
     }
 
     #[test]
