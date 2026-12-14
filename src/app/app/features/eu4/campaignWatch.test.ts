@@ -267,13 +267,14 @@ it("reads the figures of a dropped file that starts a folder watch", async () =>
   ]);
 });
 
-it("stays on the open file when the view fails on a newer save of the folder", async () => {
+it("moves the watch to a newer save that the view fails on, and keeps its figures", async () => {
   const { write, watching, poll } = await watchFolder();
   write("autosave.eu4", "c", 20);
   mocks.worker.eu4Reparse.mockRejectedValueOnce(Error("oom"));
   await poll();
-  expect(watching().name).toBe("mp.eu4");
+  expect(watching()).toMatchObject({ name: "autosave.eu4", writing: false });
   expect(shownInput).toMatchObject({ name: "mp.eu4" });
+  expect(mocks.importWrite.mock.lastCall?.[0]).toMatchObject({ name: "autosave.eu4" });
 });
 
 it("moves the watch alone when another save of the campaign is open", async () => {
@@ -295,11 +296,6 @@ it("moves the watch to a newer save that a step to another save kept the view fr
   // The player steps to another save while the worker reads the autosave.
   mocks.worker.eu4Reparse.mockResolvedValueOnce({ kind: "replaced" });
   await poll();
-  expect(watching().name).toBe("mp.eu4");
-  const [other] = await localSaveRegistry.register("eu4", [
-    { kind: "file", file: new File(["c"], "old.eu4") },
-  ]);
-  shownInput = other.ref;
-  await poll();
   expect(watching().name).toBe("autosave.eu4");
+  expect(shownInput).toMatchObject({ name: "mp.eu4" });
 });

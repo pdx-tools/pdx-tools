@@ -308,7 +308,6 @@ export async function readWrite(context: () => WatchContext) {
   const parsed = store.getState().save.fileVersion;
   const viewFollows = isWatchedOpen(watching, open) && opening === null;
   const viewBehind = moved || !parsed || !sameFileVersion(parsed, version);
-  let viewMoved = false;
   // A write that the view failed on is not parsed again, but its figures are still read.
   if (watched && handle && viewFollows && viewBehind && !failedBefore(watchRun.failedView)) {
     const result = await getEu4Worker()
@@ -331,22 +330,21 @@ export async function readWrite(context: () => WatchContext) {
       await store
         .getState()
         .actions.updateSave({ meta, achievements, fileVersion, countries, input });
-      viewMoved = moved;
     }
   }
-  // The watch moves with the open save; one that the view does not follow moves alone.
-  if (moved && (viewMoved || !viewFollows)) {
+  // The watch moves to a newer save of the folder. A view that could not read
+  // it stays on its save, and no longer follows the watch.
+  if (moved) {
     watchRun.since = file.lastModified;
     update({
       entryId: entry.id,
       name: entry.name,
       startVersion: null,
       lastWrite: file.lastModified,
+      writing: false,
     });
-  } else if (moved) {
-    return;
-  } else {
-    if (file.lastModified !== watching.lastWrite) update({ lastWrite: file.lastModified });
+  } else if (file.lastModified !== watching.lastWrite) {
+    update({ lastWrite: file.lastModified });
   }
 
   // Without kept figures, the registry reads the date of a write, which the campaign shows.
