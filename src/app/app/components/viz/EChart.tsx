@@ -1,4 +1,5 @@
 import { adaptiveDuration, withUpdateMotion } from "./chartMotion";
+import type { createGpuScatter, gpuScatterOption } from "./gpuScatter";
 import { memo, useEffect, useEffectEvent, useRef } from "react";
 import type * as echarts from "echarts/core";
 import type { ComposeOption } from "echarts/core";
@@ -52,6 +53,8 @@ export interface EChartProps {
   /** Called for each new chart. A function that it gives back runs before the chart goes. */
   onInit?: (chart: echarts.ECharts) => void | (() => void);
   className?: string;
+  /** Render a single circular scatterplot's points on the GPU. */
+  gpuScatter?: boolean;
 }
 
 const entities: Record<string, string> = {
@@ -66,9 +69,19 @@ const entities: Record<string, string> = {
 export const escapeEChartsHtml = (value: unknown) =>
   value == null ? "" : String(value).replace(/[&<>"']/g, (c) => entities[c]);
 
-export const EChart = memo(function EChart({ option, style, onInit, className }: EChartProps) {
+export const EChart = memo(function EChart({
+  option,
+  style,
+  onInit,
+  className,
+  gpuScatter = false,
+}: EChartProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<echarts.ECharts | null>(null);
+  const gpuRef = useRef<{
+    scatter: NonNullable<ReturnType<typeof createGpuScatter>>;
+    option: typeof gpuScatterOption;
+  }>(undefined);
   const theme = chartTheme(useGameTheme()?.theme);
   const onInitEvent = useEffectEvent((chart: echarts.ECharts) => onInit?.(chart));
 
@@ -83,10 +96,15 @@ export const EChart = memo(function EChart({ option, style, onInit, className }:
     const isSameOption = lastUpdateRef.current?.option === option;
     const duration = isSameOption ? 0 : adaptiveDuration(lastUpdateRef.current?.at ?? null, now);
     const resolved = typeof option === "function" ? option(chart) : option;
-    chart.setOption(withUpdateMotion(resolved, duration), { notMerge: true });
+    const next = withUpdateMotion(resolved, duration);
+    const gpu = gpuRef.current;
+    chart.setOption(gpu ? gpu.option(next) : next, { notMerge: true });
+    gpu?.scatter.update(next);
     appliedRef.current = option;
     if (!isSameOption) lastUpdateRef.current = { option, at: now };
   });
+
+  const hasPendingOption = useEffectEvent(() => appliedRef.current !== option);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -96,7 +114,7 @@ export const EChart = memo(function EChart({ option, style, onInit, className }:
     let size = { width: 0, height: 0 };
     let disposed = false;
 
-    const resize = () => {
+    const resize = (syncGpu = true) => {
       const chart = chartRef.current;
       if (!chart || !visibleRef.current) return;
       const width = container.clientWidth;
@@ -104,21 +122,38 @@ export const EChart = memo(function EChart({ option, style, onInit, className }:
       if (width === 0 || height === 0 || (width === size.width && height === size.height)) return;
       size = { width, height };
       chart.resize();
+      if (syncGpu) gpuRef.current?.scatter.resize();
     };
 
     const activate = async () => {
-      // ECharts loads with the first chart that shows, not with the code that imports this.
+      // ECharts (and the WebGL scatter layer) load with the first chart that shows,
+      // not with the code that imports this.
       // A failed load gives undefined once `vite:preloadError` has offered a reload.
-      const core = await import("./echartsCore").catch(() => undefined);
+      const [core, gpuMod] = await Promise.all([
+        import("./echartsCore").catch(() => undefined),
+        gpuScatter ? import("./gpuScatter").catch(() => undefined) : Promise.resolve(undefined),
+      ]);
       if (disposed || !core) return;
       if (!chartRef.current) {
         const chart = core.init(container, theme);
         chartRef.current = chart;
+        if (gpuScatter && gpuMod) {
+          const scatter = gpuMod.createGpuScatter(chart, () => {
+            gpuRef.current?.scatter.dispose();
+            gpuRef.current = undefined;
+            appliedRef.current = null;
+            applyOption();
+          });
+          if (scatter) gpuRef.current = { scatter, option: gpuMod.gpuScatterOption };
+        }
         size = { width: container.clientWidth, height: container.clientHeight };
         cleanup = onInitEvent(chart);
       } else {
-        resize();
+        // If a new option is pending, only resize ECharts here so WebGL rebuilds once in applyOption.
+        resize(!hasPendingOption());
       }
+      if (visibleRef.current) gpuRef.current?.scatter.resume();
+      else gpuRef.current?.scatter.pause();
       applyOption();
     };
 
@@ -130,6 +165,7 @@ export const EChart = memo(function EChart({ option, style, onInit, className }:
             if (!entry) return;
             visibleRef.current = entry.isIntersecting;
             if (entry.isIntersecting) void activate();
+            else gpuRef.current?.scatter.pause();
           })
         : null;
     visibleRef.current = !visibility;
@@ -138,7 +174,7 @@ export const EChart = memo(function EChart({ option, style, onInit, className }:
 
     const resizeObserver = new ResizeObserver(() => {
       if (rafId != null) cancelAnimationFrame(rafId);
-      rafId = requestAnimationFrame(resize);
+      rafId = requestAnimationFrame(() => resize(true));
     });
     resizeObserver.observe(container);
 
@@ -147,13 +183,15 @@ export const EChart = memo(function EChart({ option, style, onInit, className }:
       if (rafId != null) cancelAnimationFrame(rafId);
       visibility?.disconnect();
       resizeObserver.disconnect();
+      gpuRef.current?.scatter.dispose();
+      gpuRef.current = undefined;
       cleanup?.();
       chartRef.current?.dispose();
       chartRef.current = null;
       appliedRef.current = null;
       lastUpdateRef.current = null;
     };
-  }, [theme]);
+  }, [gpuScatter, theme]);
 
   useEffect(() => {
     applyOption();
