@@ -27,12 +27,12 @@ vi.mock("@/lib/toast", () => ({ toast: { info: vi.fn() } }));
 vi.mock("@/lib/events", () => ({ emitEvent: () => {} }));
 vi.mock("@/lib/captureException", () => ({ captureException: () => {} }));
 import { localSaveRegistry } from "@/features/campaign/localSaves";
-import type { OpenSave } from "@/features/campaign/types";
+import type { LocalSaveRef, OpenSave } from "@/features/campaign/types";
 import { fileVersion } from "@/features/campaign/types";
 import { watchedWriteImporter } from "@/features/campaign/analysis/watchedWrite";
 import type { Eu4Snapshot, Eu4SnapshotDescriptor } from "./analysis/analysisTypes";
 import { useEu4History } from "./analysis/store";
-import { readWrite, startWatching, useEu4Watch } from "./campaignWatch";
+import { readWrite, startWatching, stopWatching, useEu4Watch } from "./campaignWatch";
 import type { Eu4Store } from "./store";
 
 const descriptor = (id: string, dateSort: number) =>
@@ -227,13 +227,14 @@ async function watchFolder() {
   ]);
   shown = fileVersion(files.get("mp.eu4")!);
   const watching = () => useEu4Watch.getState().watching!;
-  // The open save follows the watched file, as the store's input does.
-  const open = (entryId = watching().entryId) =>
+  // The open save is the store's input, as in the app.
+  shownInput = entry.ref;
+  const open = () =>
     ({
       playthroughId: "c",
-      source: { kind: "local", entryId, ref: entry.ref, fileVersion: shown },
+      source: localSaveRegistry.sourceFor("eu4", shownInput as LocalSaveRef, shown),
     }) as unknown as OpenSave;
-  await startWatching(open(entry.id), true, folder);
+  await startWatching(open(), true, folder);
   mocks.worker.eu4Reparse.mockImplementation(async (_handle, file: File) => ({
     kind: "updated",
     fileVersion: fileVersion(file),
@@ -271,4 +272,15 @@ it("reads a save of the folder again when the game writes the rest of it", async
   write("autosave.eu4", "c", 21);
   await poll();
   expect(watching().name).toBe("autosave.eu4");
+});
+
+it("does not move the open save once the player stops the watch", async () => {
+  const { write, poll } = await watchFolder();
+  write("autosave.eu4", "c", 20);
+  mocks.readIdentity.mockImplementationOnce(async () => {
+    stopWatching();
+    return { playthroughId: "c", date: { year: 1500, month: 1, day: 1 } };
+  });
+  await poll();
+  expect(mocks.worker.eu4Reparse).not.toHaveBeenCalled();
 });

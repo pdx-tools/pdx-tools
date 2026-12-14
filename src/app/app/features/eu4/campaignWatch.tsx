@@ -257,8 +257,12 @@ export async function readWrite(context: () => WatchContext) {
   if (entry && watching.folder) {
     const write = await nextFolderWrite(watching.folder, entry.ref, watching.playthroughId);
     if (write) return moveTo(write, watching, context);
-    // A dropped file has no writes of its own to read.
-    if (entry.ref.kind !== "handle") return;
+    // A dropped file has no writes of its own to read, but its figures start the run.
+    if (entry.ref.kind !== "handle") {
+      const adopted = adoptWatchStart(useEu4History.getState(), entry.id, watching.watch);
+      if (adopted && current()) useEu4History.setState(adopted);
+      return;
+    }
   }
   const handle = entry?.ref.kind === "handle" ? entry.ref.file : null;
   const file = handle && (await handle.getFile().catch(() => null));
@@ -386,6 +390,8 @@ async function moveTo(
     keepFigures &&
     history.analysisEnabledCampaigns.includes(watching.playthroughId) &&
     !isAnalysisPaused(history, watching.playthroughId);
+  // The folder's reads can take a while, and the player can stop the watch meanwhile.
+  if (useEu4Watch.getState().watching?.watch !== watching.watch) return;
   if (isWatchedOpen(watching, open) && opening === null) {
     const result = await getEu4Worker()
       .eu4Reparse(handle, file, watching.playthroughId, keep, true)
