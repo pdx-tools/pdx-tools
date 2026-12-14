@@ -47,13 +47,6 @@ export function BattleTimeline({
   const isDark = isDarkMode();
   const plot = battles.length > 0 ? plotHeight : 0;
 
-  // The chart's handlers outlive a render, so they read the latest battles
-  // and fort falls (a reparsed save can add some) through a ref.
-  const latest = useRef({ battles, fortFalls, onMap });
-  useEffect(() => {
-    latest.current = { battles, fortFalls, onMap };
-  });
-
   // Falls stack in their column, the attackers' captures above the
   // defenders', up to maxRows high. Hovering a column lists all of its falls.
   const lane = useMemo(() => {
@@ -83,6 +76,13 @@ export function BattleTimeline({
       height: rows > 0 ? (rows + 1.5) * rowHeight : 0,
     };
   }, [war, end, fortFalls]);
+
+  // The chart's handlers outlive a render, so they read the latest battles
+  // and fort falls (a reparsed save can add some) through a ref.
+  const latest = useRef({ battles, fortFalls, bins: lane.bins, onMap });
+  useEffect(() => {
+    latest.current = { battles, fortFalls, bins: lane.bins, onMap };
+  });
 
   const option = useMemo((): EChartsOption => {
     const ink = isDark ? "#bbb" : "#666";
@@ -252,12 +252,16 @@ export function BattleTimeline({
         seriesIndex: number;
       };
       if (!dataByCoordSys) return;
-      const { battles, fortFalls, onMap } = latest.current;
-      hovered =
-        seriesIndex === fortSeries
-          ? fortFalls[dataIndex]?.provinceId
-          : battles[dataIndex]?.location;
-      onMap.hover(hovered ?? null);
+      const { battles, fortFalls, bins, onMap } = latest.current;
+      if (seriesIndex === fortSeries) {
+        // A fort lights its whole column and pans to its own province
+        hovered = fortFalls[dataIndex]?.provinceId;
+        const column = fortFalls.filter((_, i) => bins[i] === bins[dataIndex]);
+        onMap.hover(column.map((x) => x.provinceId));
+      } else {
+        hovered = battles[dataIndex]?.location;
+        onMap.hover(hovered ?? null);
+      }
     });
     chart.on("hideTip", () => {
       hovered = undefined;

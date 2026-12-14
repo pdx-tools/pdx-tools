@@ -14,13 +14,13 @@ beforeEach(() =>
 import { provinceHighlight } from "./useProvinceOnMap";
 
 /** A map that province details has lit, and the highlights that it was asked for. */
-function fakeMap(highlighted: number | undefined) {
-  const asked: (number | undefined)[] = [];
+function fakeMap(highlighted: readonly number[] | undefined) {
+  const asked: (readonly number[] | undefined)[] = [];
   const map = {
     highlighted,
-    highlightProvince: async ({ colorIndex }: { colorIndex: number }) => {
-      asked.push(colorIndex);
-      map.highlighted = colorIndex;
+    highlightProvince: async ({ colorIndices }: { colorIndices: readonly number[] }) => {
+      asked.push(colorIndices);
+      map.highlighted = colorIndices;
     },
     unhighlightProvince: async () => {
       asked.push(undefined);
@@ -34,7 +34,7 @@ function fakeMap(highlighted: number | undefined) {
 const settled = () => new Promise((resolve) => setTimeout(resolve));
 
 it("lights the latest row and puts back what was lit before once the rows let go", async () => {
-  const { map, asked, highlight } = fakeMap(7);
+  const { map, asked, highlight } = fakeMap([7]);
   highlight.hover(1);
   await settled();
   highlight.hover(2);
@@ -45,8 +45,18 @@ it("lights the latest row and puts back what was lit before once the rows let go
   await settled();
   highlight.focus(null);
   await settled();
-  expect(asked).toEqual([101, 102, 104, 7]);
-  expect(map.highlighted).toBe(7);
+  expect(asked).toEqual([[101], [102], [104], [7]]);
+  expect(map.highlighted).toEqual([7]);
+});
+
+it("lights every province of a list and puts back what was lit before", async () => {
+  const { map, highlight } = fakeMap([7]);
+  highlight.hover([1, 2, 3]);
+  await settled();
+  expect(map.highlighted).toEqual([101, 102, 103]);
+  highlight.hover(null);
+  await settled();
+  expect(map.highlighted).toEqual([7]);
 });
 
 it("keeps a province lit when another list that does not hold it lets go", async () => {
@@ -59,18 +69,18 @@ it("keeps a province lit when another list that does not hold it lets go", async
   other.hover(null);
   other.focus(null);
   await settled();
-  expect(map.highlighted).toBe(103);
+  expect(map.highlighted).toEqual([103]);
 });
 
 it("puts back a province picked on the map while the rows held the highlight", async () => {
-  const { map, highlight } = fakeMap(7);
+  const { map, highlight } = fakeMap([7]);
   highlight.focus(3);
   await settled();
   // Province details lights the province picked on the map.
-  await map.highlightProvince({ colorIndex: 9 });
+  await map.highlightProvince({ colorIndices: [9] });
   highlight.focus(null);
   await settled();
-  expect(map.highlighted).toBe(9);
+  expect(map.highlighted).toEqual([9]);
 });
 
 it("lights the rows again after the worker failed once", async () => {
@@ -84,5 +94,5 @@ it("lights the rows again after the worker failed once", async () => {
   await settled();
   highlight.hover(4);
   await settled();
-  expect(map.highlighted).toBe(104);
+  expect(map.highlighted).toEqual([104]);
 });

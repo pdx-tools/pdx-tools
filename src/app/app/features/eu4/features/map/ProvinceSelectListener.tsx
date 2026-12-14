@@ -15,7 +15,7 @@ export const ProvinceSelectListener = () => {
       async onProvinceSelect(province) {
         const details = await getEu4Worker().eu4GetProvinceDeteails(province.provinceId);
         if (details) {
-          map.highlightProvince(province);
+          map.highlightProvince({ colorIndices: [province.colorIndex] });
           setDrawerVisible(true);
           setData(details);
         } else {
