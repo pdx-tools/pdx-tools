@@ -388,13 +388,41 @@ test("EU4 campaign figures stay on screen through a switch, and the CSV is of th
   page,
 }) => {
   await page.addInitScript(() => localStorage.setItem("developer", "1"));
+  // The later save opens, whose wars the lane shows.
   await openFiles(page, [
-    await saveFixture("eu4", "ita2.eu4"),
     await saveFixture("eu4", "ita2_later13.eu4"),
+    await saveFixture("eu4", "ita2.eu4"),
   ]);
   await clickSideBar(page, "Campaign");
   const standings = page.getByLabel(/Enter follows or compares the country of a row\.$/);
   await expect(standings).toHaveAttribute("aria-label", /^Development, /, { timeout: 30_000 });
+
+  // Following another country empties the war lane until its own wars come, never showing
+  // the last country's wars in the new one's color.
+  const lane = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('[aria-label$=": show the war\'s saves"]')]
+        .map((x) => x.getAttribute("aria-label"))
+        .join("|"),
+    );
+  // The lane ends at the open save once it is read.
+  await expect.poll(lane, { timeout: 30_000 }).not.toBe("");
+  const followed = await lane();
+  await page.evaluate(() => {
+    const lanes: string[] = [];
+    Object.assign(window, { lanes });
+    new MutationObserver(() => {
+      const wars = document.querySelectorAll('[aria-label$=": show the war\'s saves"]');
+      lanes.push([...wars].map((x) => x.getAttribute("aria-label")).join("|"));
+    }).observe(document.body, { subtree: true, childList: true, attributes: true });
+  });
+  await page.getByRole("combobox", { name: "Country", exact: true }).click();
+  await page.getByRole("option", { name: /^Ottomans/ }).click();
+  await expect
+    .poll(async () => [followed, ""].includes(await lane()), { timeout: 10_000 })
+    .toBe(false);
+  const lanes = await page.evaluate(() => (window as unknown as { lanes: string[] }).lanes);
+  expect(lanes.find((x) => x !== followed)).toBe("");
 
   // After each change of the page from the switch on, a chart shows: the last until the next.
   await page.evaluate(() => {
@@ -436,8 +464,10 @@ test("EU4 campaign figures stay on screen through a switch, and the CSV is of th
       buttons.find((x) => new RegExp(csvButton).test(x.getAttribute("aria-label") ?? ""))!.click();
     }, csvButton.source),
   ]);
+  // Provinces has not drawn yet, so the CSV is of every figure, as the one on screen.
   const shown = await read(during);
-  expect(shown.text.startsWith("province id")).toBe(shown.provinces);
+  expect(shown.provinces).toBe(false);
+  expect(shown.text).toMatch(/^figure,unit,/);
   const [after] = await Promise.all([
     page.waitForEvent("download"),
     page.getByRole("button", { name: "Download these provinces as CSV" }).click(),

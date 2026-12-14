@@ -75,6 +75,8 @@ type Eu4StateProps = {
 };
 
 type Eu4State = Eu4StateProps & {
+  /** Which save the save worker holds: each load and each update counts on from the last. */
+  saveSerial: number;
   mapMode: MapPayload["kind"];
   showSecondaryColor: boolean;
   paintSubjectInOverlordHue: boolean;
@@ -166,6 +168,12 @@ export type CampaignSheet = {
 
 /** An input that names the save on screen, so the page input that changes to it is not a load. */
 let shownInput: Eu4SaveInput | null = null;
+
+/**
+ * Counts the saves given to the save worker. It outlives each store, as the
+ * query cache does, so a key of one save never names another.
+ */
+let saveCount = 0;
 
 /** Whether `input` is the save on screen. Any other input is a load, which ends the mark. */
 export function isShownInput(input: Eu4SaveInput): boolean {
@@ -284,6 +292,7 @@ export const createEu4Store = async ({
     ...defaults,
     ...prevStore?.getState(),
     save,
+    saveSerial: ++saveCount,
     map,
     ...settings,
     selectedTag: carriedTag ?? save.defaultSelectedCountry,
@@ -582,6 +591,7 @@ export const createEu4Store = async ({
             achievements,
             countries,
           },
+          saveSerial: ++saveCount,
           timelines: { ...Object.fromEntries(loaded), political },
           // An earlier write, such as after a reload, ends before the kept date.
           requestedDay: live ? meta.total_days : Math.min(get().requestedDay, meta.total_days),
@@ -657,14 +667,8 @@ export const useShowMapModeBorders = () => useEu4Store((x) => x.showMapModeBorde
 export const usePaintSubjectInOverlordHue = () => useEu4Store((x) => x.paintSubjectInOverlordHue);
 export const useEu4Meta = () => useEu4Store((x) => x.save.meta);
 export const useEu4FileVersion = () => useEu4Store((x) => x.save.fileVersion);
-/**
- * Which save the save worker holds, as a key for what is asked of it: the
- * upload, or the file and its date, which a watched write changes.
- */
-export const useEu4SaveKey = () =>
-  useEu4Store(({ save: { input, meta } }) =>
-    input.kind === "server" ? input.saveId : `${localSaveName(input)} ${meta.total_days}`,
-  );
+/** Which save the save worker holds, as a key for what is asked of it. */
+export const useEu4SaveKey = () => useEu4Store((x) => x.saveSerial);
 export const useEu4SaveInput = () => useEu4Store((x) => x.save.input);
 export const useAchievements = () => useEu4Store((x) => x.save.achievements);
 export const useSelectedTag = () => useEu4Store((x) => x.selectedTag);

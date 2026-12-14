@@ -664,8 +664,9 @@ export function HistoryChart(props: HistoryChartProps) {
         dateOf={props.dateOf}
       />
       {lane?.tag && lane.key && (
-        // The chart draws without waiting for the wars.
-        <Suspense>
+        // The chart draws without waiting for the wars. Another country shows the
+        // empty lane until its own wars come, never the last one's.
+        <Suspense key={lane.tag}>
           <LaneOfWars
             lane={{ ...lane, tag: lane.tag }}
             onRows={setLaneRows}
@@ -729,9 +730,9 @@ function LaneOfWars({
   palette: Palette;
   dark: boolean;
 }) {
-  const save = useEu4SaveKey();
-  const asked = useDeferredValue(useMemo(() => ({ save, tag: lane.tag }), [save, lane.tag]));
-  const wars = useSuspenseQuery(countryWarsQuery(asked.save, asked.tag)).data;
+  // A new write of the save keeps the wars on screen until its own come.
+  const save = useDeferredValue(useEu4SaveKey());
+  const wars = useSuspenseQuery(countryWarsQuery(save, lane.tag)).data;
   const { bars, rows } = useMemo(() => laneBars(wars, lane.end), [wars, lane.end]);
   useLayoutEffect(() => {
     onRows(rows);

@@ -36,7 +36,7 @@ export const chartCountriesQuery = (campaignId: string, filter: CountryMatcher) 
   });
 
 /** The wars of a country, by the tag it holds in the open save, which keeps every war. */
-export const countryWarsQuery = (save: string, tag: string) =>
+export const countryWarsQuery = (save: number, tag: string) =>
   queryOptions({
     queryKey: ["eu4-country-wars", save, tag] as const,
     queryFn: () =>
@@ -51,7 +51,7 @@ export const countryWarsQuery = (save: string, tag: string) =>
   });
 
 /** Where each province is, as the open save says. */
-export const provincePlacesQuery = (save: string, ids: readonly number[]) =>
+export const provincePlacesQuery = (save: number, ids: readonly number[]) =>
   queryOptions({
     queryKey: ["eu4-province-places", save, ids] as const,
     queryFn: () =>
