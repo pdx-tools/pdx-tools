@@ -185,7 +185,7 @@ pub(crate) struct World {
     subject_types: HashMap<CountryTag, String>,
     /// The subjects of each overlord with their type
     subjects: HashMap<CountryTag, Vec<(CountryTag, String)>>,
-    /// The countries at war with each one that is at war
+    /// Each country at war, with the countries it is at war with
     enemies: HashMap<CountryTag, Vec<CountryTag>>,
     /// The countries on the side of the defenders of a war
     defenders: HashSet<CountryTag>,
