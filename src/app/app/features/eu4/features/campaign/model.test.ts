@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import type { AnalysisSave } from "@/features/eu4/analysis/campaignSaves";
 import type { LineageValues } from "@/wasm/wasm_eu4";
 import type { CampaignRow } from "./model";
-import { alignColumns, campaignCsv, lineageRows } from "./model";
+import { alignColumns, campaignCsv, csvLine, lineageRows } from "./model";
 
 const save = (id: string, year: number) =>
   ({
@@ -86,4 +86,10 @@ it("writes each figure's values to one CSV, leaving out a country without a reco
     "figure,unit,lineage,country,name,date,save,value",
     "Development,development points,ENG,ENG,England,1444-01-01,a.eu4,-12.5",
   ]);
+});
+
+it("writes a save name that a spreadsheet would run as a formula as text", () => {
+  expect(csvLine(["=HYPERLINK(1)", "a,b", -5, "1444-11-11"])).toBe(
+    `'=HYPERLINK(1),"a,b",-5,1444-11-11\n`,
+  );
 });

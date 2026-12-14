@@ -175,7 +175,8 @@ export function campaignCsv(
 /** One line of CSV, quoting the values that need it. */
 export function csvLine(values: readonly (string | number)[]) {
   const cell = (value: string | number) => {
-    const text = String(value);
+    // A save name such as =HYPERLINK(...) would run as a spreadsheet formula.
+    const text = typeof value === "string" && /^[=+\-@]/.test(value) ? `'${value}` : String(value);
     return /[",\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
   };
   return `${values.map(cell).join(",")}\n`;

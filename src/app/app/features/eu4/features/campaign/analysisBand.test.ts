@@ -38,10 +38,11 @@ it("keeps one band per kind in a fixed order, and the full one only when memory 
   expect(kinds({ reading: { downloading: false }, waitingUploads: 2 })).toEqual(["reading"]);
   expect(kinds({ waitingUploads: 2 })).toEqual(["uploads"]);
   expect(kinds({ pause: "stopped", waitingUploads: 2 })).toEqual(["stopped"]);
-  expect(kinds({ pause: "failed", saves: [...base.saves, save("failed", true)] })).toEqual([
-    "stopped",
-    "lost",
-  ]);
+  const lost = [...base.saves, save("failed", true)];
+  expect(kinds({ saves: lost })).toEqual(["lost"]);
+  // Retry would resume reading, so a paused campaign offers Resume alone.
+  expect(kinds({ pause: "failed", saves: lost })).toEqual(["stopped"]);
+  expect(kinds({ pause: "full", saves: lost })).toEqual(["full"]);
   expect(kinds({ pause: "full" })).toEqual(["full"]);
 });
 

@@ -190,16 +190,17 @@ export function useCampaignStore<S extends AnalysisStore>({
       const lease = await importLease();
       let result;
       try {
-        // Or during the wait for the lease, or the claim was released.
+        // Or during the wait for the lease, or the claim was released, or
+        // the player stopped reading, which a resume restores after.
         if (cancelled || claimed !== analysis.generation()) return;
+        if (isAnalysisPaused(history.getState(), campaignId)) return;
         result = await analysis.restore(campaignId, lease);
       } finally {
         lease.release();
       }
       const { reply } = result;
+      // A failure moves the session to a new generation, and waits for a resume.
       if (cancelled || result.generation !== analysis.generation()) return;
-      // A failure that paused the campaign meanwhile waits for a resume.
-      if (isAnalysisPaused(history.getState(), campaignId)) return;
       history.setState((state) => ({
         ...withRestored(state, reply),
         // A paused campaign, such as after a failure, stays paused.

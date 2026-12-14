@@ -19,6 +19,7 @@ import type { SnapshotDescriptor } from "./descriptor";
 import { Dir, fakeLocks } from "./fakePrivateFiles";
 import { forgetCampaign, useCampaignStore } from "./useCampaignStore";
 import type { StoringAnalysisWorkerClient } from "./workerClient";
+import { analysisAdmission } from "./admission";
 import { MEMORY_LIMIT_ERROR } from "./session";
 import type { AnalysisStore } from "./session";
 import type { CampaignSave } from "@/features/campaign/types";
@@ -291,4 +292,27 @@ it("restores a campaign only from its own game", async () => {
   eu5.open("eu5");
   await until(() => expect(eu5.history.getState().stored?.state).toBe("ready"));
   expect(eu5.history.getState().snapshots).toEqual([]);
+});
+
+it("restores a campaign that the player stopped during its restore once reading resumes", async () => {
+  const seed = tab();
+  seed.open();
+  await until(() => expect(seed.history.getState().stored).not.toBeNull());
+  seed.read("a");
+  for (const cleanup of cleanups.splice(0)) cleanup();
+  await until(() => expect(seed.analysis.persist).toHaveBeenCalledOnce());
+
+  // An import holds the lease while the player stops reading.
+  const lease = analysisAdmission().acquireImport();
+  const visit = tab();
+  const restore = vi.spyOn(visit.analysis, "restore");
+  visit.open();
+  await until(() => expect(visit.analysis.claim).toHaveBeenCalled());
+  visit.history.getState().pauseAnalysis("c");
+  lease.release();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(restore).not.toHaveBeenCalled();
+
+  visit.history.getState().enableAnalysis("c");
+  await until(() => expect(visit.history.getState().snapshots.map((x) => x.id)).toEqual(["a"]));
 });
