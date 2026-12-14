@@ -10,7 +10,7 @@ import { Alert } from "@/components/Alert";
 import { LoadingState } from "@/components/LoadingState";
 import { createColumnHelper } from "@/lib/tanstack-table";
 import { Table } from "@/components/Table";
-import { DataTable, rowLink } from "@/components/DataTable";
+import { DataTable, drilldownColumn } from "@/components/DataTable";
 import { ToggleGroup } from "@/components/ToggleGroup";
 import { SheetExpansion } from "../../../components/SheetExpansion";
 import { BattleView } from "../BattleView";
@@ -51,7 +51,7 @@ const columnHelper = createColumnHelper<CountryLosses>();
 const countryColumn = columnHelper.accessor("name", {
   sortFn: "text",
   header: ({ column }) => <Table.ColumnHeader column={column} title="Country" />,
-  // The flag opens the country drawer, as flags do, and the name the row's breakdown
+  // The flag opens the country drawer, as flags do; the rest of the row opens the breakdown
   cell: ({ row }) => (
     <Flag tag={row.original.tag} name={row.original.name}>
       <span className="flex items-center gap-x-2">
@@ -60,7 +60,7 @@ const countryColumn = columnHelper.accessor("name", {
             <Flag.Image />
           </Flag.DrawerTrigger>
         </Flag.Tooltip>
-        <Flag.CountryName className={rowLink} />
+        <Flag.CountryName />
       </span>
     </Flag>
   ),
@@ -87,7 +87,12 @@ export const CasualtiesTable = () => {
   const [selected, setSelected] = useState<CountryLosses | null>(null);
   const [war, setWar] = useState<string | null>(null);
   const columns = useMemo(
-    () => [countryColumn, ...lossColumns<CountryLosses>(domain), attritionShareColumn(domain)],
+    () => [
+      countryColumn,
+      ...lossColumns<CountryLosses>(domain),
+      attritionShareColumn(domain),
+      drilldownColumn<CountryLosses>(),
+    ],
     [domain],
   );
 

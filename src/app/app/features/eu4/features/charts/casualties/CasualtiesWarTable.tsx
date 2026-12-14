@@ -10,7 +10,7 @@ import { Alert } from "@/components/Alert";
 import { LoadingState } from "@/components/LoadingState";
 import { createColumnHelper } from "@/lib/tanstack-table";
 import { Table } from "@/components/Table";
-import { DataTable, rowLink } from "@/components/DataTable";
+import { DataTable, drilldownColumn } from "@/components/DataTable";
 
 export type Domain = "land" | "naval";
 
@@ -101,7 +101,6 @@ const warColumns = [
   columnHelper.accessor("war", {
     sortFn: "text",
     header: ({ column }) => <Table.ColumnHeader column={column} title="War" />,
-    cell: (info) => <span className={rowLink}>{info.getValue()}</span>,
   }),
 
   columnHelper.accessor("start", {
@@ -126,7 +125,11 @@ export const CasualtiesWarTable = ({
     useCallback((worker) => worker.eu4GetSingleCountryCasualties(record.tag), [record.tag]),
   );
   const columns = useMemo(
-    () => [...warColumns, ...lossColumns<SingleCountryWarCasualties>(domain)],
+    () => [
+      ...warColumns,
+      ...lossColumns<SingleCountryWarCasualties>(domain),
+      drilldownColumn<SingleCountryWarCasualties>(),
+    ],
     [domain],
   );
 
@@ -155,6 +158,7 @@ export const CasualtiesWarTable = ({
               <LossCell domain={domain} metric={metric} losses={outside} />
             </Table.Cell>
           ))}
+          <Table.Cell />
         </Table.Row>
       }
     />

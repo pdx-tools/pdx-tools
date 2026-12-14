@@ -298,7 +298,7 @@ export function DataTable<TData extends RowData & Partial<{ rowSpan: number }>>(
                 {...(onRow && {
                   tabIndex: 0,
                   className:
-                    "group/row cursor-pointer hover:bg-gray-200/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-600 dark:hover:bg-gray-600/50",
+                    "cursor-pointer hover:bg-gray-200/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-600 dark:hover:bg-gray-600/50",
                   onMouseEnter: () => onRow.hover?.(row.original),
                   onFocus: () => onRow.focus?.(row.original),
                   onClick: (event: React.MouseEvent<HTMLTableRowElement>) => {
@@ -432,8 +432,21 @@ function cellClassName<TData extends RowData>(cell: AppCell<TData, unknown>): st
   return cz;
 }
 
-/** Text that names where pressing its row goes, styled as a link */
-export const rowLink = "text-sky-700 group-hover/row:underline dark:text-sky-400";
+/**
+ * A last column that marks rows whose press opens a drilldown. Rows whose
+ * press pans the map leave it out.
+ */
+export function drilldownColumn<TData extends RowData>(): AppColumnDef<TData> {
+  return {
+    id: "drilldown",
+    header: "",
+    enableSorting: false,
+    meta: { className: "w-px pl-0", headClassName: "w-px pl-0" },
+    cell: () => (
+      <ChevronRightIcon aria-hidden className="size-4 text-gray-500 dark:text-slate-400" />
+    ),
+  };
+}
 
 /**
  * A click on the row itself, not on a control of a cell nor inside the

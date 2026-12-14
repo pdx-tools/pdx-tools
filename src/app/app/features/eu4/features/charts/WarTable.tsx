@@ -11,7 +11,7 @@ import { Alert } from "@/components/Alert";
 import { createColumnHelper } from "@/lib/tanstack-table";
 import { SheetExpansion } from "../../components/SheetExpansion";
 import { Table } from "@/components/Table";
-import { DataTable, rowLink } from "@/components/DataTable";
+import { DataTable, drilldownColumn } from "@/components/DataTable";
 
 interface WarTableData extends War {
   key: number;
@@ -25,7 +25,6 @@ const columns = [
     sortFn: "text",
     meta: { className: "min-w-[150px]" },
     header: ({ column }) => <Table.ColumnHeader column={column} title="Name" />,
-    cell: (info) => <span className={rowLink}>{info.getValue()}</span>,
   }),
 
   columnHelper.accessor("start_date", {
@@ -53,6 +52,7 @@ const columns = [
     meta: { className: "text-right" },
     cell: (info) => formatInt(info.getValue()),
   }),
+  drilldownColumn<WarTableData>(),
 ];
 
 export const WarTable = () => {
