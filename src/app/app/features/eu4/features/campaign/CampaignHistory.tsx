@@ -19,7 +19,7 @@ import { useVisualizationDispatch } from "@/components/viz";
 import { dateFromDayNumber, dayNumber, formatLongDate } from "@/features/timeline/date";
 import { useEu4History } from "@/features/eu4/analysis/store";
 import type { AnalysisSave } from "@/features/eu4/analysis/campaignSaves";
-import { useEu4Actions, useEu4Meta, useTagFilter } from "@/features/eu4/store";
+import { useEu4Actions, useEu4Meta, useEu4SaveKey, useTagFilter } from "@/features/eu4/store";
 import type { ChartCountries, CountryMetric, CountryTag, ManaFigure } from "@/wasm/wasm_eu4";
 import { CountryMenu, useProvincesFigure } from "./ProvincesFigure";
 import { firstSaveIn } from "./provinces";
@@ -179,6 +179,7 @@ type FigureProps<K extends CampaignFigure["kind"] = CampaignFigure["kind"]> = {
 /** The chart of a figure, by its kind, its failure in its place, and the CSV of the sheet. */
 function FigureView({ campaign, selection, figure }: FigureProps) {
   const filter = useDeferredValue(useTagFilter());
+  const save = useDeferredValue(useEu4SaveKey());
   const names = useCountryNames();
   const queryClient = useQueryClient();
   const visualizationDispatch = useVisualizationDispatch();
@@ -191,14 +192,14 @@ function FigureView({ campaign, selection, figure }: FigureProps) {
       type: "update-csv-data",
       getCsvData: async () => {
         const chart = await queryClient.fetchQuery(
-          chartCountriesQuery(selection.campaignId, filter),
+          chartCountriesQuery(selection.campaignId, save, filter),
         );
         return everyFigureCsv(queryClient, selection, saves, chart.tags, names);
       },
     });
     // Another figure or none: no CSV of a selection that may have ended.
     return () => visualizationDispatch({ type: "update-csv-data", getCsvData: async () => "" });
-  }, [ownCsv, queryClient, selection, filter, saves, names, visualizationDispatch]);
+  }, [ownCsv, queryClient, selection, save, filter, saves, names, visualizationDispatch]);
   // What the figure asks by, besides the figure itself, which mounts anew on a switch.
   const asked = [selection, filter, useFocus(selection.campaignId)];
   return (
@@ -223,7 +224,8 @@ function CountriesFigure({
   figure,
 }: FigureProps<"country" | "provinces" | "mana">) {
   const filter = useDeferredValue(useTagFilter());
-  const chart = useSuspenseQuery(chartCountriesQuery(selection.campaignId, filter)).data;
+  const save = useDeferredValue(useEu4SaveKey());
+  const chart = useSuspenseQuery(chartCountriesQuery(selection.campaignId, save, filter)).data;
   const shown = { campaign, selection, chart };
   switch (figure.kind) {
     case "country":

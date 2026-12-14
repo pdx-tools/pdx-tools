@@ -24,13 +24,10 @@ export function useCampaignQuery<B extends Batch<TypesOf<Eu4AnalysisStore>>>(
   return useSuspenseQuery(analysisQuery(eu4Analysis, selection, queries)).data;
 }
 
-/**
- * The countries of the filter. They are of the campaign, not of the open
- * save, so stepping to another save keeps the chart's countries.
- */
-export const chartCountriesQuery = (campaignId: string, filter: CountryMatcher) =>
+/** The countries of the filter, as the open save ranks them, such as its great powers. */
+export const chartCountriesQuery = (campaignId: string, save: number, filter: CountryMatcher) =>
   queryOptions({
-    queryKey: ["eu4-chart-countries", campaignId, filter] as const,
+    queryKey: ["eu4-chart-countries", campaignId, save, filter] as const,
     queryFn: () => getEu4Worker().eu4ChartCountries(filter, COUNTRY_LIMIT),
     ...kept,
   });
