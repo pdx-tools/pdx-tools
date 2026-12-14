@@ -122,8 +122,11 @@ export async function eu4Reparse(
     }
   | { kind: "otherCampaign" | "replaced" }
 > {
+  // A save that opens while the write is read wins over it.
+  const held = wasm.held;
   const data = new Uint8Array(await file.arrayBuffer());
-  if (!moved && !(await wasm.holdsHandle(handle))) return { kind: "replaced" };
+  if (wasm.held !== held || (!moved && !(await wasm.holdsHandle(handle))))
+    return { kind: "replaced" };
   const reparse = timeSync("reparsed save", () => wasm.save.reparse(playthroughId, data));
   if (reparse.kind === "otherCampaign") return reparse;
   if (moved) wasm.follow(handle);

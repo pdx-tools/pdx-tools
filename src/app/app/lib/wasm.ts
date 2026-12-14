@@ -89,6 +89,11 @@ export function createWasmGame<WasmModule extends Wasm<P>, SaveFile extends Allo
       stashed = stashOp;
     }
 
+    /** Where the open save came from; another load or follow replaces it. */
+    get held() {
+      return stashed;
+    }
+
     /** The open save is now this file, such as a newer autosave of its campaign. */
     follow(handle: FileSystemFileHandle) {
       stashed = { kind: "handle", file: handle };
