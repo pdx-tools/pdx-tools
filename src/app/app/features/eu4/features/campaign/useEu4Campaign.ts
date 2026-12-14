@@ -86,8 +86,6 @@ export function useEu4Campaign() {
   const waitingUploads = saves.filter(
     (x) => x.save.source.kind === "upload" && x.status === "pending",
   ).length;
-  // The session that the snapshots are of. A clear removes them, so this is read again then.
-  const generation = eu4Analysis.generation();
   // One value while nothing changes, so the sheet can defer it.
   return useMemo(
     () => ({
@@ -103,7 +101,6 @@ export function useEu4Campaign() {
       progress,
       issues,
       waitingUploads,
-      generation,
       stop: () => cancel?.(),
       /** Read the local saves again after a stop; uploads still wait for their press. */
       resume: () => playthroughId && useEu4History.getState().enableAnalysis(playthroughId),
@@ -127,7 +124,6 @@ export function useEu4Campaign() {
       progress,
       issues,
       waitingUploads,
-      generation,
       cancel,
       points,
     ],
@@ -141,8 +137,8 @@ export function useCampaignQuery<B extends Batch<TypesOf<Eu4AnalysisStore>>>(
   campaign: Eu4Campaign,
   queries: B,
 ) {
-  const { playthroughId: campaignId, generation, saves } = campaign;
-  return useAnalysisQuery(eu4Analysis, { campaignId, generation, ids: shownIds(saves), queries });
+  const { playthroughId: campaignId, saves } = campaign;
+  return useAnalysisQuery(eu4Analysis, { campaignId, ids: shownIds(saves), queries });
 }
 
 /**

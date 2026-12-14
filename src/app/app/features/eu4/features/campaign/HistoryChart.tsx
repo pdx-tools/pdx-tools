@@ -1,11 +1,21 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  Suspense,
+  memo,
+  use,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type * as echarts from "echarts/core";
 import { EChart } from "@/components/viz/EChart";
 import { isDarkMode } from "@/lib/dark";
 import { placeRows, saveLabels, valueScale } from "./history";
 import type { ValueScale } from "./history";
 import { historyOption, lineSeriesIds, nearestColumn, palettes, plotMap } from "./historyOption";
-import type { ChartLine, Comparison } from "./historyOption";
+import type { ChartLine, Comparison, Palette, PlotMap } from "./historyOption";
 import { Hover, Marks, PendingMark, ROW, TOP } from "./HistoryOverlay";
 import { byStatus } from "./HistoryOverlay";
 import type { PendingSave } from "./HistoryOverlay";
@@ -86,10 +96,11 @@ export type HistoryChartProps = {
   /**
    * The lane of the followed country's wars, with the open save's day where a
    * running war's bar stops; absent where the figure has no lane. No wars, or
-   * no followed country, keep the lane's room empty.
+   * no followed country, keep the lane's room empty, as does the lane until
+   * its wars come.
    */
   lane?: {
-    wars: readonly LaneWar[];
+    wars: Promise<readonly LaneWar[]>;
     end: number;
     /** The line whose color the bars take. */
     key: string | null;
@@ -198,13 +209,9 @@ export function HistoryChart(props: HistoryChartProps) {
   // The marks of the saves not read yet sit between the axis and its labels, then the lane.
   const markRoom = pending ? MARKS : 0;
   const lane = props.lane ?? null;
-  const [laneWars, laneEnd, laneKey] = [lane?.wars, lane?.end, lane?.key];
-  const laneLayout = useMemo(
-    () => (laneWars && laneEnd !== undefined && laneKey ? laneBars(laneWars, laneEnd) : null),
-    [laneWars, laneEnd, laneKey],
-  );
-  // The lane grows a row for each war that runs at once, from three on.
-  const laneRoom = lane ? laneRoomFor(laneLayout?.rows ?? 1) : 0;
+  // The lane grows a row for each war that runs at once, from three on, as its wars say.
+  const [laneRows, setLaneRows] = useState(1);
+  const laneRoom = lane ? laneRoomFor(laneRows) : 0;
   // D5's 384 px (330 narrow), grown to at most 520 px where the drawer has the room.
   const base = narrow ? 330 : 384;
   const grown = Math.min(520, size.room - AXIS - (slider ? SLIDER : 0) - 96);
@@ -652,22 +659,22 @@ export function HistoryChart(props: HistoryChartProps) {
         fine={props.fine}
         dateOf={props.dateOf}
       />
-      {lane && laneLayout && (
-        <WarLane
-          wars={lane.wars}
-          bars={laneLayout.bars}
-          rows={laneLayout.rows}
-          end={lane.end}
-          map={live}
-          top={TOP + plotHeight + markRoom + LANE_GAP}
-          color={
-            drawn.find((line) => line.key === lane.key)?.colors.findLast(Boolean) ?? palette.accent
-          }
-          palette={palette}
-          dark={dark}
-          casualties={lane.casualties}
-          onOpen={lane.onOpen}
-        />
+      {lane && (
+        // The chart shows without waiting for the wars.
+        <Suspense>
+          <LaneOfWars
+            lane={lane}
+            onRows={setLaneRows}
+            map={live}
+            top={TOP + plotHeight + markRoom + LANE_GAP}
+            color={
+              drawn.find((line) => line.key === lane.key)?.colors.findLast(Boolean) ??
+              palette.accent
+            }
+            palette={palette}
+            dark={dark}
+          />
+        </Suspense>
       )}
       {!world && (
         <div
@@ -699,6 +706,36 @@ export function HistoryChart(props: HistoryChartProps) {
       )}
     </div>
   );
+}
+
+/** The lane's bars, once the wars come, with the rows that they take. */
+function LaneOfWars({
+  lane,
+  onRows,
+  ...drawn
+}: {
+  lane: NonNullable<HistoryChartProps["lane"]>;
+  onRows: (rows: number) => void;
+  map: PlotMap;
+  top: number;
+  color: string;
+  palette: Palette;
+  dark: boolean;
+}) {
+  const wars = use(lane.wars);
+  const { bars, rows } = useMemo(() => laneBars(wars, lane.end), [wars, lane.end]);
+  useLayoutEffect(() => onRows(rows), [onRows, rows]);
+  return lane.key ? (
+    <WarLane
+      {...drawn}
+      wars={wars}
+      bars={bars}
+      rows={rows}
+      end={lane.end}
+      casualties={lane.casualties}
+      onOpen={lane.onOpen}
+    />
+  ) : null;
 }
 
 /** A line's value at a day between the two saves around it, or null where it has no join. */

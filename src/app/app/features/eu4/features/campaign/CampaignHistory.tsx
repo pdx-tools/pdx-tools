@@ -1,4 +1,4 @@
-import { Suspense, use, useDeferredValue, useEffect, useMemo, useRef } from "react";
+import { Suspense, useDeferredValue, useEffect, useMemo, useRef } from "react";
 import { cx } from "class-variance-authority";
 import { Alert } from "@/components/Alert";
 import { Button } from "@/components/Button";
@@ -68,7 +68,7 @@ import { captureException } from "@/lib/captureException";
 import { getErrorMessage } from "@/lib/getErrorMessage";
 import { shownIds, useCampaignQuery } from "./useEu4Campaign";
 import type { Eu4Campaign } from "./useEu4Campaign";
-import { promiseCache, scopedPromiseCache } from "@/lib/promiseCache";
+import { scopedPromiseCache, useCachedAnswer } from "@/lib/promiseCache";
 import { laneWars, warWindow } from "./wars";
 import type { LaneWar } from "./wars";
 
@@ -480,7 +480,8 @@ function ManaCountryFigure({
 
 type ChartCountriesRead = { chart: ChartCountries | null; error: string | null };
 
-const chartCountries = promiseCache();
+/** The countries of each session's filters, which a clear or another campaign ends. */
+const chartCountries = scopedPromiseCache();
 
 /**
  * The countries of the filter, or why they could not be read. The first read
@@ -489,9 +490,11 @@ const chartCountries = promiseCache();
 function useChartCountries(campaignId: string | null): ChartCountriesRead {
   // Another filter keeps the figure on screen until its countries and their answers.
   const filter = useDeferredValue(useTagFilter());
-  if (!campaignId) return { chart: null, error: null };
-  return use(
-    chartCountries(`${campaignId} ${JSON.stringify(filter)}`, () =>
+  const read = useCachedAnswer(
+    chartCountries,
+    eu4Analysis.signal(),
+    campaignId && `${campaignId} ${JSON.stringify(filter)}`,
+    () =>
       getEu4Worker()
         .eu4ChartCountries(filter, COUNTRY_LIMIT)
         .then(
@@ -504,32 +507,30 @@ function useChartCountries(campaignId: string | null): ChartCountriesRead {
             };
           },
         ),
-    ),
   );
+  return read ?? { chart: null, error: null };
 }
 
-const NO_WARS: readonly LaneWar[] = [];
+const NO_WARS = Promise.resolve<readonly LaneWar[]>([]);
 const warsOfSave = scopedPromiseCache();
 
 /**
  * The wars of a country, by the tag it holds in the open save, which keeps
  * every war. Another open save or country keeps the lane until its wars.
  */
-function useLaneWars(tag: string | null): readonly LaneWar[] {
+function useLaneWars(tag: string | null) {
   const live = useEu4Meta();
   const asked = useDeferredValue(useMemo(() => ({ save: live, tag }), [live, tag]));
-  if (!asked.tag) return NO_WARS;
   const at = asked.tag;
-  return use(
-    warsOfSave(asked.save, at, () =>
-      getEu4Worker()
-        .eu4CountryWars(at)
-        .then(laneWars, (error: unknown) => {
-          // Without its wars, the lane stays empty.
-          captureException(error, { tags: { msg: "campaign-wars" } });
-          return NO_WARS;
-        }),
-    ),
+  if (!at) return NO_WARS;
+  return warsOfSave.read(asked.save, at, () =>
+    getEu4Worker()
+      .eu4CountryWars(at)
+      .then(laneWars, (error: unknown) => {
+        // Without its wars, the lane stays empty.
+        captureException(error, { tags: { msg: "campaign-wars" } });
+        return [];
+      }),
   );
 }
 
