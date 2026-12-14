@@ -237,7 +237,6 @@ fn campaign(paths: &[String], tokens: &FlatResolver, tags: &[CountryTag]) {
             "world autonomy development",
             Eu4Query::WorldAutonomyDevelopment,
         ),
-        ("played countries", Eu4Query::PlayedCountries),
         ("development", series(CountryMetric::ProvinceDevelopment)),
         (
             "autonomy development",

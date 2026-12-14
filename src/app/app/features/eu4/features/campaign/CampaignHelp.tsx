@@ -91,13 +91,10 @@ export function CampaignHelp({
         </>
       )}
       <p>
-        Pick a figure with the menu; type its first letter to jump to it. A figure with options
-        shows them beside the menu, and each keeps the option you last chose.
-      </p>
-      <p>
-        Click the chart to select a save. Or tab to the chart: the left and right arrows step
-        through the saves, and Home and End go to the first and the last. The map&apos;s timeline
-        opens a save; a dashed line marks the open one on the chart.
+        Type a figure&apos;s first letter to pick it
+        {figure !== "mana-use" &&
+          "; plus and minus zoom around the selected save, and 0 shows every save"}
+        . A dashed line marks the open save.
       </p>
       {/* By use is a stack for one country, with no lines, zoom or follow. */}
       {figure === "mana-use" ? (
@@ -137,9 +134,6 @@ export function CampaignHelp({
           Point at or tab to one for its dates, and on Casualties its own casualties; click it to
           show its saves. Provinces then lists what was acquired between them, from any country.
         </p>
-      )}
-      {figure !== "mana-use" && (
-        <p>Plus and minus zoom in time around the selected save; 0 shows every save again.</p>
       )}
       <p>
         The campaign list keeps one save for each date; &ldquo;Not shown&rdquo; lists the other

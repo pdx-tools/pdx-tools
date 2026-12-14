@@ -1,16 +1,6 @@
 import { expect, it } from "vitest";
 import type { AnalysisSave } from "@/features/eu4/analysis/campaignSaves";
-import {
-  baselineOf,
-  sinceHead,
-  emptyText,
-  manaReading,
-  manaFigure,
-  notCarried,
-  nothingText,
-  spentNothing,
-} from "./mana";
-import type { CampaignRow } from "./model";
+import { baselineOf, sinceHead, emptyText, manaReading, manaFigure, notCarried } from "./mana";
 
 const save = (year: number, month = 1, day = 1) =>
   ({ date: { year, month, day } }) as unknown as AnalysisSave;
@@ -60,24 +50,4 @@ it("says what was not spent", () => {
   expect(manaReading({ ...idle, campaignReading: true, hasResult: false })).toBe(true);
   expect(manaReading({ ...idle, campaignReading: true, hasResult: true })).toBe(false);
   expect(manaReading({ ...idle, countriesLoading: true, hasResult: true })).toBe(true);
-  const view = { types: "all", use: "all", pool: "adm" } as const;
-  expect(nothingText(view, ["Muscovy", "Bohemia"])).toBe("Muscovy and Bohemia: nothing spent");
-  expect(nothingText({ ...view, types: "adm", use: "develop" }, ["Muscovy"])).toBe(
-    "Muscovy: no admin mana spent on developing provinces",
-  );
-});
-
-it("keeps the followed country drawn when it spent nothing on the choice", () => {
-  const row = (key: string, value: number): CampaignRow => ({
-    key,
-    lineage: null,
-    played: key === "NBI",
-    cells: [{ kind: "value", tag: key, held: 0, value }],
-  });
-  const rows = [row("NBI", 0), row("MAM", 120), row("ADA", 0)];
-  expect(spentNothing(rows, "NBI").map((x) => x.key)).toEqual(["ADA"]);
-  expect(spentNothing(rows, null).map((x) => x.key)).toEqual(["NBI", "ADA"]);
-  // Nobody spent anything: the followed row goes too, so the sheet says so instead.
-  const zeros = [row("NBI", 0), row("ADA", 0)];
-  expect(spentNothing(zeros, "NBI").map((x) => x.key)).toEqual(["NBI", "ADA"]);
 });

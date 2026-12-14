@@ -30,10 +30,8 @@ import {
   useFullName,
   useName,
   emptyText,
-  spentNothing,
   manaReading,
   notCarried,
-  nothingText,
   notCarriedText,
 } from "./mana";
 import type { Baseline, ManaView } from "./mana";
@@ -68,8 +66,8 @@ import { PendingMark, byStatus } from "./HistoryOverlay";
 import type { PendingSave } from "./HistoryOverlay";
 import { NextStep, canWatchFiles } from "@/features/eu4/features/campaign/NextStep";
 import { useHistoryModel } from "./useHistoryModel";
-import { FigureDrawn, selectSave, setZoom, useCampaignView, useFocus, useZoom } from "./view";
-import { isGeneratedTag, subjectOf } from "./history";
+import { FigureDrawn, selectSave, setZoom, useCampaignView, useZoom } from "./view";
+import { isGeneratedTag } from "./history";
 import { captureException } from "@/lib/captureException";
 import { getErrorMessage } from "@/lib/getErrorMessage";
 import type { Eu4Campaign } from "./useEu4Campaign";
@@ -200,7 +198,6 @@ const WORLD_DEVELOPMENT = { kind: "worldDevelopment" } as const;
 const WORLD_AUTONOMY_DEVELOPMENT = { kind: "worldAutonomyDevelopment" } as const;
 const worldQuery = (figure: Extract<CampaignFigure, { kind: "world" }>) =>
   figure.measure === "raw" ? WORLD_DEVELOPMENT : WORLD_AUTONOMY_DEVELOPMENT;
-const PLAYED_COUNTRIES = { kind: "playedCountries" } as const;
 
 function WorldFigure({
   campaign,
@@ -391,7 +388,6 @@ function CountryFigure({
   // the old rows as the world total nor the new filter's notes beside them.
   const now = useMemo(() => ({ data, chart }), [data, chart]);
   const { data: kept, chart: keptChart } = useHeld(now, !!result);
-  const leftOutPlayed = useLeftOutPlayed(campaign, keptChart, shown);
   return (
     <CampaignView
       campaign={campaign}
@@ -399,7 +395,6 @@ function CountryFigure({
       data={kept}
       error={error ?? chartError}
       chart={keptChart}
-      leftOutPlayed={leftOutPlayed}
     />
   );
 }
@@ -411,7 +406,6 @@ function ManaUseFigure({ campaign, figure }: { campaign: Eu4Campaign; figure: Ca
   const countries = useEu4Countries();
   const names = useMemo(() => new Map(countries.map((x) => [x.tag, x])), [countries]);
   const tags = chart?.tags ?? null;
-  const leftOutPlayed = useLeftOutPlayed(campaign, chart, shown);
   return (
     <ManaUseView
       campaign={campaign}
@@ -425,38 +419,11 @@ function ManaUseFigure({ campaign, figure }: { campaign: Eu4Campaign; figure: Ca
           campaign={campaign}
           chart={chart}
           unclear={unclear.map((tag) => tagNote(names, tag))}
-          leftOutPlayed={leftOutPlayed}
           notes={notCarried ? [notCarried] : []}
         />
       )}
     />
   );
-}
-
-/** The generated tags that the chart leaves out, with the saves that say they were played. */
-function useLeftOutPlayed(
-  campaign: Eu4Campaign,
-  chart: ChartCountries | null,
-  shown: SnapshotSelection,
-): LeftOutPlayed[] {
-  const wanted = !!chart?.leftOut.length;
-  const queries = useMemo(() => ({ played: wanted ? PLAYED_COUNTRIES : null }), [wanted]);
-  const { result, snapshotIds } = useAnalysisQuery(
-    eu4Analysis,
-    useEu4History,
-    campaign.playthroughId,
-    queries,
-    shown,
-  );
-  const played = result?.played;
-  return useMemo(() => {
-    if (!chart || !played) return [];
-    const { columns, at } = alignColumns(snapshotIds, campaign.saves);
-    return chart.leftOut.flatMap((tag) => {
-      const saves = at.flatMap((i, k) => (played[i]?.includes(tag) ? [columns[k]] : []));
-      return saves.length ? [{ tag, saves }] : [];
-    });
-  }, [chart, played, snapshotIds, campaign.saves]);
 }
 
 /** By country and Banked: a mana figure of each country, with the since column. */
@@ -507,21 +474,11 @@ function ManaCountryFigure({
       unclear: result ? unclearTags(result) : [],
     };
   }, [result, snapshotIds, campaign.saves]);
-  // A country that spent nothing on the use is not a row; Not shown names it. The
-  // followed country stays. Pointing at a country keeps the same rows.
-  const multiplayer = useEu4Meta().multiplayer;
-  const focus = useFocus(campaign.playthroughId);
-  const withoutNothing = useMemo(() => {
-    const nothing =
-      option === "country" ? spentNothing(data.rows, subjectOf(focus, data.rows, multiplayer)) : [];
-    const rows = data.rows.filter((row) => !nothing.includes(row));
-    return { data: nothing.length ? { ...data, rows } : data, nothing };
-  }, [data, option, focus, multiplayer]);
   // The rows and what Mana draws beside them, aligned to the same columns and held
   // together, so a wait for more countries keeps every column of the chart.
   const bundle = useMemo(
     () => ({
-      ...withoutNothing,
+      data,
       chart,
       spent: answers?.spent
         ? byKey(answers.spent, snapshotIds, data.columns, (x, i) => valueOf(x.values[i]))
@@ -534,10 +491,9 @@ function ManaCountryFigure({
       // The view that the figures are of, as a toggle asks for another.
       view,
     }),
-    [withoutNothing, data.columns, chart, answers, result, tags, snapshotIds, view],
+    [data, chart, answers, result, tags, snapshotIds, view],
   );
   const { data: kept, chart: keptChart, ...extras } = useHeld(bundle, !!result);
-  const leftOutPlayed = useLeftOutPlayed(campaign, keptChart, shown);
   return (
     <CampaignView
       campaign={campaign}
@@ -545,7 +501,6 @@ function ManaCountryFigure({
       data={kept}
       error={error ?? chartError}
       chart={keptChart}
-      leftOutPlayed={leftOutPlayed}
       viewRow={<ManaViewRow option={option} />}
       mana={{
         option,
@@ -640,16 +595,12 @@ function useLaneWars(tag: string | null): readonly LaneWar[] {
   return found && found.tag === tag ? found.wars : NO_WARS;
 }
 
-/** A generated tag that the chart leaves out, and the saves that say it was played. */
-type LeftOutPlayed = { tag: string; saves: AnalysisSave[] };
-
 function CampaignView({
   campaign,
   figure,
   data,
   error,
   chart,
-  leftOutPlayed = [],
   viewRow,
   mana,
   country,
@@ -660,7 +611,6 @@ function CampaignView({
   data: CampaignData;
   error: string | null;
   chart: ChartCountries | null;
-  leftOutPlayed?: readonly LeftOutPlayed[];
   /** The controls of the figure's view, first in the body. */
   viewRow?: React.ReactNode;
   /** The picker of the one country that the figure follows, first in the body. */
@@ -678,8 +628,6 @@ function CampaignView({
     uses: Map<string, (number[] | null)[]> | null;
     /** The chart's countries that no save carries mana for. */
     notCarried: readonly string[];
-    /** By country's rows of countries that spent nothing on the use, which `data` leaves out. */
-    nothing: readonly CampaignRow[];
     hasResult: boolean;
     /** Something can still give figures: see `manaReading`. */
     reading: boolean;
@@ -733,7 +681,6 @@ function CampaignView({
   // Other players of a multiplayer campaign may be filtered out, so none is followed by default.
   const multiplayer = useEu4Meta().multiplayer;
   const { rows } = data;
-  const nothing = mana?.nothing ?? [];
   const model = useHistoryModel({
     playthroughId,
     rows,
@@ -790,29 +737,10 @@ function CampaignView({
   const missing = (mana?.notCarried ?? []).filter(
     (tag) => !isGeneratedTag(tag) && filterTags.has(tag),
   );
-  const notes = mana
-    ? [
-        ...(nothing.length
-          ? [
-              {
-                text: nothingText(
-                  mana.view,
-                  nothing.map((row) => nameAtLast(names, row)),
-                ),
-                count: nothing.length,
-              },
-            ]
-          : []),
-        ...(missing.length
-          ? [
-              {
-                text: notCarriedText(missing.map((tag) => nameOf(names, tag))),
-                count: missing.length,
-              },
-            ]
-          : []),
-      ]
-    : [];
+  const notes =
+    mana && missing.length
+      ? [{ text: notCarriedText(missing.map((tag) => nameOf(names, tag))), count: missing.length }]
+      : [];
   if (!columns.length || selected < 0 || (mana && !rows.length)) {
     const empty =
       mana &&
@@ -820,7 +748,6 @@ function CampaignView({
         reading: mana.reading,
         failed: !!error,
         hasResult: mana.hasResult,
-        allSpentNothing: nothing.length > 0 && !rows.length,
         view: mana.view,
       });
     return (
@@ -829,13 +756,7 @@ function CampaignView({
         <Alert.Error msg={error} />
         {empty && <p className="text-sm text-gray-700 dark:text-gray-200">{empty}</p>}
         {pending && <PendingAxis pending={pending} />}
-        <Foot
-          campaign={campaign}
-          chart={chart}
-          unclear={unclear}
-          leftOutPlayed={leftOutPlayed}
-          notes={notes}
-        />
+        <Foot campaign={campaign} chart={chart} unclear={unclear} notes={notes} />
       </div>
     );
   }
@@ -971,7 +892,7 @@ function CampaignView({
           campaignId={playthroughId}
           columns={columns}
           selected={selected}
-          rows={[...rows, ...nothing]}
+          rows={rows}
           followed={subject}
           focus={focus}
           names={names}
@@ -989,7 +910,7 @@ function CampaignView({
         menu
       )}
       <Alert.Error msg={error} />
-      {chart && <ChartCountriesNote chart={chart} count={rows.length + nothing.length} />}
+      {chart && <ChartCountriesNote chart={chart} count={rows.length} />}
     </>
   );
   const chartGroup = (
@@ -1041,14 +962,7 @@ function CampaignView({
       <p aria-live="polite" aria-atomic className="sr-only">
         Selected {formatLongDate(selectedSave.date)}, {selectedSave.save.name}
       </p>
-      <Foot
-        campaign={campaign}
-        chart={chart}
-        unclear={unclear}
-        leftOutPlayed={leftOutPlayed}
-        chips={chips}
-        notes={notes}
-      />
+      <Foot campaign={campaign} chart={chart} unclear={unclear} chips={chips} notes={notes} />
     </>
   );
   if (table) {
@@ -1167,24 +1081,11 @@ function PendingAxis({ pending }: { pending: readonly PendingSave[] }) {
   );
 }
 
-/** "the 1691, 1723 and 1761 saves", by date where two saves share a year. */
-function yearsText(saves: readonly AnalysisSave[], all: readonly AnalysisSave[]) {
-  const labels = saves.map((x) =>
-    all.some((y) => y !== x && y.date.year === x.date.year)
-      ? formatLongDate(x.date)
-      : String(x.date.year),
-  );
-  const list =
-    labels.length <= 1 ? labels.join("") : `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}`;
-  return `the ${list} ${saves.length === 1 ? "save" : "saves"}`;
-}
-
 /** Add saves, and what the chart leaves out, folded into one line. */
 function Foot({
   campaign,
   chart,
   unclear,
-  leftOutPlayed,
   chips,
   notes = [],
 }: {
@@ -1196,7 +1097,6 @@ function Foot({
   chips?: React.ReactNode;
   /** The names of the tags whose holders cannot be told apart. */
   unclear: readonly string[];
-  leftOutPlayed: readonly LeftOutPlayed[];
 }) {
   const { saves, issues, nav } = campaign;
   const unreadable = saves.filter((x) => x.status === "failed" && !x.retry);
@@ -1220,31 +1120,16 @@ function Foot({
   const dateEntries = [...sameDate].map(
     ([date, { kept, others }]) => `${date}: ${others.join(", ")} (shows ${kept})`,
   );
-  // The open save may give a generated tag to another country than the one played, so only its kind is named.
-  const kindOf = (tag: string) =>
-    ({
-      C: "a colonial nation",
-      E: "an estate country",
-      F: "a federation",
-      K: "a client state",
-      T: "a trade company",
-    })[tag[0]] ?? "a generated country";
-  const playedTags = new Set(leftOutPlayed.map((x) => x.tag));
-  const tags = (chart?.leftOut ?? []).filter((tag) => !playedTags.has(tag));
+  const tags = chart?.leftOut ?? [];
   const entries = [
     ...saveEntries,
     ...dateEntries,
-    ...leftOutPlayed.map(
-      ({ tag, saves: played }) =>
-        `${tag} (${kindOf(tag)}, played in ${yearsText(played, campaign.saves)}): tag reused, not followed`,
-    ),
     ...(tags.length ? [`${tags.join(", ")}: tags reused, not followed`] : []),
     ...(unclear.length ? [`${unclear.join(", ")}: holders can't be told apart`] : []),
     ...notes.map((note) => note.text),
     ...(nav?.truncated ? ["Only the latest 200 uploads are listed."] : []),
   ];
-  const countryCount =
-    tags.length + leftOutPlayed.length + unclear.length + notes.reduce((n, x) => n + x.count, 0);
+  const countryCount = tags.length + unclear.length + notes.reduce((n, x) => n + x.count, 0);
   const parts = [
     saveEntries.length > 0 && plural(saveEntries.length, "save", "saves"),
     sameDateCount > 0 && `${plural(sameDateCount, "more save", "more saves")} of shown dates`,
@@ -1298,10 +1183,6 @@ function StoreTrouble({ campaignId }: { campaignId: string | null }) {
     );
   return null;
 }
-
-/** A row's name by the last tag it held in the chart. */
-const nameAtLast = (names: ReadonlyMap<string, CountryInfo>, row: CampaignRow) =>
-  nameOf(names, row.cells.findLast((x) => x)?.tag ?? row.key);
 
 /** What the split bars' colors mean, in stack order. */
 function UseLegend() {

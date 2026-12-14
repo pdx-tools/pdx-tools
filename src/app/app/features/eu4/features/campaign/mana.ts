@@ -2,8 +2,6 @@ import type { ManaFigure, ManaType, ManaUse } from "@/wasm/wasm_eu4";
 import { formatInt } from "@/lib/format";
 import { formatLongDate } from "@/features/timeline/date";
 import type { AnalysisSave } from "@/features/eu4/analysis/campaignSaves";
-import { valueOf } from "./history";
-import type { CampaignRow } from "./model";
 import type { ManaOption } from "./figures";
 
 export const MANA_TYPES = ["adm", "dip", "mil"] as const satisfies readonly ManaType[];
@@ -162,13 +160,6 @@ function listText(items: readonly string[]) {
     : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 }
 
-/** Why a country without spend on the view's choice has no row. */
-export function nothingText(view: ManaView, names: readonly string[]) {
-  if (view.types === "all" && view.use === "all") return `${listText(names)}: nothing spent`;
-  const on = view.use === "all" ? "" : ` on ${useSentence[view.use]}`;
-  return `${listText(names)}: no ${spentText(view)} spent${on}`;
-}
-
 /** The chart's tags that no lineage of the answer holds: no save carries their mana. */
 export function notCarried(
   answer: readonly { lineage: { tags: readonly { tag: string }[] } }[] | null,
@@ -204,14 +195,14 @@ export function emptyText({
   reading,
   failed,
   hasResult,
-  allSpentNothing,
+  allSpentNothing = false,
   view,
 }: {
   reading: boolean;
   failed: boolean;
   hasResult: boolean;
   /** Every country of the chart has figures, all of them zero on the choice. */
-  allSpentNothing: boolean;
+  allSpentNothing?: boolean;
   view: ManaView;
 }): string | null {
   if (failed) return null;
@@ -222,15 +213,4 @@ export function emptyText({
     return `No country of the chart spent ${spentText(view)}${on}.`;
   }
   return "No mana figures for the chart's countries.";
-}
-
-/**
- * The rows that spent nothing on the choice, which are not rows of the chart.
- * The followed country stays drawn even at zero, as it is emphasized at rest,
- * unless every country is at zero.
- */
-export function spentNothing(rows: readonly CampaignRow[], followed: string | null): CampaignRow[] {
-  const none = rows.filter((row) => !row.cells.some((cell) => (valueOf(cell) ?? 0) > 0));
-  // When nobody spent anything there is no chart, and the empty sentence says so.
-  return none.length === rows.length ? none : none.filter((row) => row.key !== followed);
 }

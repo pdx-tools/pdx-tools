@@ -829,9 +829,6 @@ campaign_analysis::queries! {
         /// switches that the snapshots record, each with a value in some
         /// snapshot. Generated tags ([`is_generated_tag`]) have none.
         CountrySeries { tags: Vec<CountryTag>, metric: CountryMetric } => Vec<LineageValues> = country_series,
-        /// The countries that each snapshot marks as played, now or before,
-        /// in date order.
-        PlayedCountries => Vec<Vec<CountryTag>> = played_by_snapshot,
         /// A mana figure of the lineages that hold the tags, as
         /// `CountrySeries` follows them.
         ManaSeries { tags: Vec<CountryTag>, figure: ManaFigure } => Vec<LineageValues> = mana_series,
@@ -841,13 +838,6 @@ campaign_analysis::queries! {
         /// snapshot, each as the runs of its owner and development.
         ProvinceRuns { tags: Vec<CountryTag> } => Vec<LineageProvinces> = province_runs,
     }
-}
-
-pub fn played_by_snapshot(view: &View<'_, Eu4Analysis>) -> Vec<Vec<CountryTag>> {
-    view.snapshots()
-        .iter()
-        .map(|snapshot| snapshot.payload().played.clone())
-        .collect()
 }
 
 pub fn world_development(view: &View<'_, Eu4Analysis>) -> Vec<Option<f64>> {
@@ -1873,10 +1863,6 @@ mod tests {
                 ("FRA".into(), true)
             ]
         );
-        let Eu4Answer::PlayedCountries(by_save) = answer(&store, Eu4Query::PlayedCountries) else {
-            panic!("played countries");
-        };
-        assert_eq!(by_save, [vec![tag("ALO")], vec![tag("FRA")]]);
     }
 
     #[test]
