@@ -301,7 +301,7 @@ export function DataTable<TData extends RowData & Partial<{ rowSpan: number }>>(
                 {...(onRow && {
                   tabIndex: 0,
                   className:
-                    "cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-600",
+                    "cursor-pointer hover:bg-gray-200/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-600 dark:hover:bg-gray-600/50",
                   onMouseEnter: () => onRow.hover(row.original),
                   onFocus: () => onRow.focus(row.original),
                   onClick: (event: React.MouseEvent<HTMLTableRowElement>) => {
