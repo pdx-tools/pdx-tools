@@ -259,7 +259,9 @@ export async function readWrite(context: () => WatchContext) {
         ? { watching: { ...state.watching, ...patch } }
         : state,
     );
-  let entry = localSaveRegistry.get(watching.entryId);
+  // The save that the view shows when it follows the watch.
+  const watched = localSaveRegistry.get(watching.entryId);
+  let entry = watched;
   let file: File | null = null;
   if (entry && watching.folder) {
     const write = await nextFolderWrite(
@@ -308,9 +310,9 @@ export async function readWrite(context: () => WatchContext) {
   const viewBehind = moved || !parsed || !sameFileVersion(parsed, version);
   let viewMoved = false;
   // A write that the view failed on is not parsed again, but its figures are still read.
-  if (handle && viewFollows && viewBehind && !failedBefore(watchRun.failedView)) {
+  if (watched && handle && viewFollows && viewBehind && !failedBefore(watchRun.failedView)) {
     const result = await getEu4Worker()
-      .eu4Reparse(handle, file, watching.playthroughId, moved)
+      .eu4Reparse(watched.ref, handle, file, watching.playthroughId, moved)
       .catch((error: unknown) => {
         // The game can still be writing the file. The next write is read again.
         watchRun.failedView = version;

@@ -1,4 +1,4 @@
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 
 vi.mock("./common", async () => {
   const { createWasmGame } = await import("@/lib/wasm");
@@ -7,22 +7,51 @@ vi.mock("./common", async () => {
 vi.mock("./timeline", () => ({ resetTimelineCursor: () => {} }));
 import { wasm } from "./common";
 import { eu4Reparse } from "./init";
-import type { PlaythroughId } from "@/features/campaign/types";
+import type { LocalSaveRef, PlaythroughId } from "@/features/campaign/types";
 
-it("keeps a save that opens while a newer autosave of the campaign is read", async () => {
-  const reparse = vi.fn();
+const handleOf = (name: string) =>
+  ({
+    kind: "file",
+    name,
+    isSameEntry: async (other: FileSystemFileHandle) => other.name === name,
+  }) as unknown as FileSystemFileHandle;
+/** The save that the player opened and the watch follows. */
+const watched: LocalSaveRef = { kind: "handle", file: handleOf("mp.eu4"), name: "mp.eu4" };
+const autosave = handleOf("autosave.eu4");
+const next = { kind: "remote", url: "/api/saves/next/file" } as const;
+const reparse = vi.fn(() => ({ kind: "otherCampaign" }));
+
+beforeEach(() => {
+  reparse.mockClear();
   wasm.save = { reparse, free: () => {} } as never;
-  const autosave = { kind: "file", name: "autosave.eu4" } as FileSystemFileHandle;
-  // The player steps to an upload while the worker reads the autosave.
-  const next = { kind: "remote", url: "/api/saves/next/file" } as const;
-  const file = {
+  wasm.stash(new Uint8Array(), { kind: "handle", file: watched.file });
+});
+
+/** The autosave, whose read runs `during`. */
+const written = (during = () => {}) =>
+  ({
     arrayBuffer: async () => {
-      wasm.stash(new Uint8Array(), next);
+      during();
       return new ArrayBuffer(0);
     },
-  } as unknown as File;
-  const result = await eu4Reparse(autosave, file, "c" as PlaythroughId, true);
-  expect(result).toEqual({ kind: "replaced" });
+  }) as unknown as File;
+
+it("reads a newer autosave of the campaign while the watched save is open", async () => {
+  const result = await eu4Reparse(watched, autosave, written(), "c" as PlaythroughId, true);
+  expect(result).toEqual({ kind: "otherCampaign" });
+  expect(reparse).toHaveBeenCalledOnce();
+});
+
+it("keeps a save that opened before the call or while the autosave is read", async () => {
+  // The player stepped to an upload before a stale watch asked.
+  wasm.stash(new Uint8Array(), next);
+  const before = await eu4Reparse(watched, autosave, written(), "c" as PlaythroughId, true);
+  expect(before).toEqual({ kind: "replaced" });
+
+  wasm.stash(new Uint8Array(), { kind: "handle", file: watched.file });
+  const during = written(() => wasm.stash(new Uint8Array(), next));
+  expect(await eu4Reparse(watched, autosave, during, "c" as PlaythroughId, true)).toEqual({
+    kind: "replaced",
+  });
   expect(reparse).not.toHaveBeenCalled();
-  expect(wasm.held).toBe(next);
 });

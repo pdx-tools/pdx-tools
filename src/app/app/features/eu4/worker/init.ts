@@ -1,5 +1,5 @@
 import { fileVersion, toPlaythroughId } from "@/features/campaign/types";
-import type { FileVersion, PlaythroughId } from "@/features/campaign/types";
+import type { FileVersion, LocalSaveRef, PlaythroughId } from "@/features/campaign/types";
 import { timeSync } from "@/lib/timeit";
 import type { AchievementsScore } from "../types/models";
 import { wasm } from "./common";
@@ -104,11 +104,13 @@ function eu4DefaultSelectedTag(meta: EnhancedMeta): string {
 }
 
 /**
- * Replace the open save with a new write of its file, or with a save that
- * `moved` it to, such as a newer autosave in its folder. A write of another
- * campaign, or a save that another file replaced meanwhile, is not read.
+ * Replace the open save, read from `held`, with a new write of its file, or
+ * with a save that `moved` it to, such as a newer autosave in its folder. A
+ * write of another campaign, or a save that another load replaced before or
+ * during the read, is not read.
  */
 export async function eu4Reparse(
+  held: LocalSaveRef,
   handle: FileSystemFileHandle,
   file: File,
   playthroughId: PlaythroughId,
@@ -122,11 +124,9 @@ export async function eu4Reparse(
     }
   | { kind: "otherCampaign" | "replaced" }
 > {
-  // A save that opens while the write is read wins over it.
-  const held = wasm.held;
   const data = new Uint8Array(await file.arrayBuffer());
-  if (wasm.held !== held || (!moved && !(await wasm.holdsHandle(handle))))
-    return { kind: "replaced" };
+  // A load before the call or during the read wins; nothing awaits from here on.
+  if (!(await wasm.holds(held))) return { kind: "replaced" };
   const reparse = timeSync("reparsed save", () => wasm.save.reparse(playthroughId, data));
   if (reparse.kind === "otherCampaign") return reparse;
   if (moved) wasm.follow(handle);

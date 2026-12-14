@@ -182,7 +182,7 @@ async function watchFolder() {
       source: localSaveRegistry.sourceFor("eu4", shownInput as LocalSaveRef, shown),
     }) as unknown as OpenSave;
   await startWatching(open(), true, folder);
-  mocks.worker.eu4Reparse.mockImplementation(async (_handle, file: File) => ({
+  mocks.worker.eu4Reparse.mockImplementation(async (_held, _handle, file: File) => ({
     kind: "updated",
     fileVersion: fileVersion(file),
   }));
@@ -205,7 +205,8 @@ it("moves the open save to the newest save of the campaign in its folder", async
   expect(mocks.importWrite.mock.lastCall?.[0]).toMatchObject({ name: "autosave.eu4" });
   await poll();
   expect(mocks.worker.eu4Reparse).toHaveBeenCalledOnce();
-  expect(mocks.worker.eu4Reparse.mock.calls[0].slice(2)).toEqual(["c", true]);
+  expect(mocks.worker.eu4Reparse.mock.calls[0][0]).toMatchObject({ name: "mp.eu4" });
+  expect(mocks.worker.eu4Reparse.mock.calls[0].slice(3)).toEqual(["c", true]);
   expect(watching().name).toBe("autosave.eu4");
   expect(shownInput).toMatchObject({ kind: "handle", name: "autosave.eu4" });
   expect(mocks.readIdentity.mock.calls.filter(([, f]) => f.name === "other.eu4")).toHaveLength(1);

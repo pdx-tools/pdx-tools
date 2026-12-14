@@ -89,22 +89,25 @@ export function createWasmGame<WasmModule extends Wasm<P>, SaveFile extends Allo
       stashed = stashOp;
     }
 
-    /** Where the open save came from; another load or follow replaces it. */
-    get held() {
-      return stashed;
-    }
-
     /** The open save is now this file, such as a newer autosave of its campaign. */
     follow(handle: FileSystemFileHandle) {
       stashed = { kind: "handle", file: handle };
     }
 
-    /** True when the open save was read from this file. */
-    async holdsHandle(handle: FileSystemFileHandle) {
+    /** True when the open save was read from this file or handle, as another thread sent it. */
+    async holds(
+      source: { kind: "file"; file: File } | { kind: "handle"; file: FileSystemFileHandle },
+    ) {
       const op = stashed;
-      if (op?.kind !== "handle") return false;
+      let same = false;
+      if (op?.kind === "handle" && source.kind === "handle") {
+        same = await op.file.isSameEntry(source.file);
+      } else if (op?.kind === "file" && source.kind === "file") {
+        const [a, b] = [op.file, source.file];
+        same = a.name === b.name && a.size === b.size && a.lastModified === b.lastModified;
+      }
       // Another save can open while the entries are compared.
-      return (await op.file.isSameEntry(handle)) && stashed === op;
+      return same && stashed === op;
     }
 
     viewStash() {
