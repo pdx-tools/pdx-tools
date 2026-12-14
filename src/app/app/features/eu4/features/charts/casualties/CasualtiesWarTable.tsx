@@ -101,6 +101,12 @@ const warColumns = [
   columnHelper.accessor("war", {
     sortFn: "text",
     header: ({ column }) => <Table.ColumnHeader column={column} title="War" />,
+    // Styled as a link: pressing the row opens the war's report
+    cell: (info) => (
+      <span className="text-sky-700 group-hover:underline dark:text-sky-400">
+        {info.getValue()}
+      </span>
+    ),
   }),
 
   columnHelper.accessor("start", {

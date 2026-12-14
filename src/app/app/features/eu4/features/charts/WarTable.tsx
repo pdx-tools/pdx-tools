@@ -25,6 +25,12 @@ const columns = [
     sortFn: "text",
     meta: { className: "min-w-[150px]" },
     header: ({ column }) => <Table.ColumnHeader column={column} title="Name" />,
+    // Styled as a link: pressing the row opens the war's report
+    cell: (info) => (
+      <span className="text-sky-700 group-hover:underline dark:text-sky-400">
+        {info.getValue()}
+      </span>
+    ),
   }),
 
   columnHelper.accessor("start_date", {
