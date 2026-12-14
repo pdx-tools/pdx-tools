@@ -26,27 +26,20 @@ const activeColumns = [
     ),
   }),
 
-  columnHelper.accessor(
-    (x) =>
-      x.infantryUnits.strength +
-      x.cavalryUnits.strength +
-      x.artilleryUnits.strength +
-      x.mercenaryUnits.strength,
-    {
-      id: "total-units",
-      sortFn: "basic",
-      header: ({ column }) => (
-        <Table.ColumnHeader
-          column={column}
-          className="justify-end"
-          title="Current force strength"
-          icon={<GameIconSprite src="infantry" alt="" />}
-        />
-      ),
-      meta: { className: "text-right" },
-      cell: (info) => <LandForceStrengthTooltip force={info.row.original} />,
-    },
-  ),
+  columnHelper.accessor((x) => x.armySize, {
+    id: "total-units",
+    sortFn: "basic",
+    header: ({ column }) => (
+      <Table.ColumnHeader
+        column={column}
+        className="justify-end"
+        title="Current force strength"
+        icon={<GameIconSprite src="infantry" alt="" />}
+      />
+    ),
+    meta: { className: "text-right" },
+    cell: (info) => <LandForceStrengthTooltip force={info.row.original} />,
+  }),
 
   columnHelper.accessor((x) => x.netManpower, {
     id: "manpower-reserves",
@@ -284,13 +277,7 @@ const activeColumns = [
 
 function ParticipantHealth({ participants }: { participants: Participant[] }) {
   const data = participants.filter((x) => !x.exited);
-  const totalUnits = data.map(
-    (x) =>
-      x.infantryUnits.strength +
-      x.cavalryUnits.strength +
-      x.artilleryUnits.strength +
-      x.mercenaryUnits.strength,
-  );
+  const totalUnits = data.map((x) => x.armySize);
   const totalReserves = data.map((x) => x.netManpower);
   const totalNetCash = data.map((x) => x.treasury - x.debt);
   const totalMonthlyProfit = data.map((x) => budgetSelect.operatingProfit(x.budget));
