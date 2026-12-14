@@ -10,7 +10,7 @@ import { Alert } from "@/components/Alert";
 import { LoadingState } from "@/components/LoadingState";
 import { createColumnHelper } from "@/lib/tanstack-table";
 import { Table } from "@/components/Table";
-import { DataTable } from "@/components/DataTable";
+import { DataTable, rowLink } from "@/components/DataTable";
 import { ToggleGroup } from "@/components/ToggleGroup";
 import { SheetExpansion } from "../../../components/SheetExpansion";
 import { BattleView } from "../BattleView";
@@ -51,7 +51,19 @@ const columnHelper = createColumnHelper<CountryLosses>();
 const countryColumn = columnHelper.accessor("name", {
   sortFn: "text",
   header: ({ column }) => <Table.ColumnHeader column={column} title="Country" />,
-  cell: ({ row }) => <Flag tag={row.original.tag} name={row.original.name} />,
+  // The flag opens the country drawer, as flags do, and the name the row's breakdown
+  cell: ({ row }) => (
+    <Flag tag={row.original.tag} name={row.original.name}>
+      <span className="flex items-center gap-x-2">
+        <Flag.Tooltip asChild>
+          <Flag.DrawerTrigger>
+            <Flag.Image />
+          </Flag.DrawerTrigger>
+        </Flag.Tooltip>
+        <Flag.CountryName className={rowLink} />
+      </span>
+    </Flag>
+  ),
 });
 
 const attritionShareColumn = (domain: Domain) => {
@@ -122,7 +134,7 @@ export const CasualtiesTable = () => {
         />
       )}
       <SheetExpansion
-        title={war ?? selected?.name}
+        title={war ?? (selected && <Flag tag={selected.tag} name={selected.name} />)}
         open={selected !== null}
         onOpenChange={(open) => {
           if (!open) {

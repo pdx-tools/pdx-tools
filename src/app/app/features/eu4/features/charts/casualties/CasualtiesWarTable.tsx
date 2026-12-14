@@ -10,7 +10,7 @@ import { Alert } from "@/components/Alert";
 import { LoadingState } from "@/components/LoadingState";
 import { createColumnHelper } from "@/lib/tanstack-table";
 import { Table } from "@/components/Table";
-import { DataTable } from "@/components/DataTable";
+import { DataTable, rowLink } from "@/components/DataTable";
 
 export type Domain = "land" | "naval";
 
@@ -101,12 +101,7 @@ const warColumns = [
   columnHelper.accessor("war", {
     sortFn: "text",
     header: ({ column }) => <Table.ColumnHeader column={column} title="War" />,
-    // Styled as a link: pressing the row opens the war's report
-    cell: (info) => (
-      <span className="text-sky-700 group-hover:underline dark:text-sky-400">
-        {info.getValue()}
-      </span>
-    ),
+    cell: (info) => <span className={rowLink}>{info.getValue()}</span>,
   }),
 
   columnHelper.accessor("start", {

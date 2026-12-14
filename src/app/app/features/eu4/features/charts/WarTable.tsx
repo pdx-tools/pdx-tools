@@ -11,7 +11,7 @@ import { Alert } from "@/components/Alert";
 import { createColumnHelper } from "@/lib/tanstack-table";
 import { SheetExpansion } from "../../components/SheetExpansion";
 import { Table } from "@/components/Table";
-import { DataTable } from "@/components/DataTable";
+import { DataTable, rowLink } from "@/components/DataTable";
 
 interface WarTableData extends War {
   key: number;
@@ -25,12 +25,7 @@ const columns = [
     sortFn: "text",
     meta: { className: "min-w-[150px]" },
     header: ({ column }) => <Table.ColumnHeader column={column} title="Name" />,
-    // Styled as a link: pressing the row opens the war's report
-    cell: (info) => (
-      <span className="text-sky-700 group-hover:underline dark:text-sky-400">
-        {info.getValue()}
-      </span>
-    ),
+    cell: (info) => <span className={rowLink}>{info.getValue()}</span>,
   }),
 
   columnHelper.accessor("start_date", {
