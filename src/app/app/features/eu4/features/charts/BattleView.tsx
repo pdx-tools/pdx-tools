@@ -413,7 +413,7 @@ function WarReport({ war }: { war: WarInfo }) {
   return (
     <div className="flex flex-col gap-8">
       <p className="tabular-nums">
-        {war.startDate} – {war.endDate}
+        {war.startDate} – {war.endDate ?? "now"}
         {war.outcome === "WhitePeace" && " · White peace"}
         {war.outcome === "AttackerWon" && ` · ${war.attackers.original.name} won`}
         {war.outcome === "DefenderWon" && ` · ${war.defenders.original.name} won`}

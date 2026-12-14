@@ -11,6 +11,7 @@ import { LoadingState } from "@/components/LoadingState";
 import { createColumnHelper } from "@/lib/tanstack-table";
 import { Table } from "@/components/Table";
 import { DataTable, drilldownColumn } from "@/components/DataTable";
+import { warYears } from "../WarSideLeader";
 
 export type Domain = "land" | "naval";
 
@@ -95,7 +96,6 @@ export function lossColumns<T extends Losses>(domain: Domain) {
   );
 }
 
-const year = (date: string) => date.split("-")[0];
 const columnHelper = createColumnHelper<SingleCountryWarCasualties>();
 const warColumns = [
   columnHelper.accessor("war", {
@@ -107,8 +107,7 @@ const warColumns = [
     sortFn: "alphanumeric",
     header: ({ column }) => <Table.ColumnHeader column={column} title="Years" />,
     meta: { className: "no-break" },
-    cell: ({ row }) =>
-      `${year(row.original.start)}–${row.original.end ? year(row.original.end) : ""}`,
+    cell: ({ row }) => warYears(row.original.start, row.original.end),
   }),
 ];
 

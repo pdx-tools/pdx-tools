@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { BattleView } from "./BattleView";
 import { WarSideLeader, warYears } from "./WarSideLeader";
 import { formatInt } from "@/lib/format";
@@ -12,12 +12,15 @@ import { createColumnHelper } from "@/lib/tanstack-table";
 import { SheetExpansion } from "../../components/SheetExpansion";
 import { Table } from "@/components/Table";
 import { DataTable, drilldownColumn } from "@/components/DataTable";
+import { ToggleGroup } from "@/components/ToggleGroup";
 
 interface WarTableData extends War {
   key: number;
   attackers: WarSide;
   defenders: WarSide;
 }
+
+type Scope = "ongoing" | "all";
 
 const columnHelper = createColumnHelper<WarTableData>();
 const columns = [
@@ -59,6 +62,7 @@ export const WarTable = () => {
   const filter = useTagFilter();
   const visualizationDispatch = useVisualizationDispatch();
   const [selected, setSelected] = useState<WarTableData | null>(null);
+  const [scope, setScope] = useState<Scope>("all");
 
   const { data = [], error } = useEu4Worker(
     useCallback(
@@ -73,11 +77,14 @@ export const WarTable = () => {
     ),
   );
 
+  const ongoing = useMemo(() => data.filter((x) => !x.end_date), [data]);
+  const rows = scope === "ongoing" ? ongoing : data;
+
   useEffect(() => {
     visualizationDispatch({
       type: "update-csv-data",
       getCsvData: async () => {
-        const dataCsv = data.map((x) => ({
+        const dataCsv = rows.map((x) => ({
           ...x,
           attacker_main: x.attackers.original.tag,
           attacker_main_name: x.attackers.original.name,
@@ -114,14 +121,28 @@ export const WarTable = () => {
         ]);
       },
     });
-  }, [data, visualizationDispatch]);
+  }, [rows, visualizationDispatch]);
 
   return (
-    <>
+    <div className="flex flex-col gap-4">
       <Alert.Error msg={error} />
+      <ToggleGroup
+        type="single"
+        aria-label="Wars"
+        className="inline-flex self-start rounded-md bg-gray-100 p-1 dark:bg-slate-800"
+        value={scope}
+        onValueChange={(x) => x && setScope(x as Scope)}
+      >
+        <ToggleGroup.Item variant="segment" value={"ongoing" satisfies Scope}>
+          Ongoing ({ongoing.length})
+        </ToggleGroup.Item>
+        <ToggleGroup.Item variant="segment" value={"all" satisfies Scope}>
+          All
+        </ToggleGroup.Item>
+      </ToggleGroup>
       <DataTable
         columns={columns}
-        data={data}
+        data={rows}
         pagination={true}
         initialSorting={[{ id: "landLosses", desc: true }]}
         onRow={{ press: setSelected }}
@@ -133,6 +154,6 @@ export const WarTable = () => {
       >
         {selected && <BattleView warName={selected.name} />}
       </SheetExpansion>
-    </>
+    </div>
   );
 };

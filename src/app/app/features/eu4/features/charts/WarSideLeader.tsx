@@ -4,9 +4,9 @@ import type { LocalizedTag } from "@/wasm/wasm_eu4";
 
 const year = (date: string) => date.split("-")[0];
 
-/** `1499–1503`, or `1683–` for an ongoing war */
+/** `1499–1503`, or `1683–now` for an ongoing war */
 export const warYears = (start: string, end: string | undefined) =>
-  `${year(start)}–${end ? year(end) : ""}`;
+  `${year(start)}–${end ? year(end) : "now"}`;
 
 /** The side's leader, with how many others fought on the side */
 export function WarSideLeader({
