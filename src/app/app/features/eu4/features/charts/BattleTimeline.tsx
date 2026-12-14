@@ -156,10 +156,10 @@ export function BattleTimeline({
           const fort = items.find((x) => x.seriesIndex === fortSeries);
           const fortTips = fortFalls.flatMap((x, i) =>
             fort && lane.bins[i] === lane.bins[fort.dataIndex]
-              ? `<div><span style="color:${fortColor(i)}">◆</span> ` +
-                `<b>${escapeEChartsHtml(x.name)}</b> · ` +
-                escapeEChartsHtml(`${x.takenBy.name} ← ${x.takenFrom.name}`) +
-                ` · ${x.date}</div>`
+              ? `<div><b>${escapeEChartsHtml(x.name)}</b> ${x.date}</div>` +
+                `<div><span style="color:${fortColor(i)}">◆</span> ` +
+                escapeEChartsHtml(`${x.takenBy.name} took it from ${x.takenFrom.name}`) +
+                `</div>`
               : [],
           );
           return [...battleTips, ...fortTips].join(`<div style="height:8px"></div>`);
