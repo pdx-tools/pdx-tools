@@ -3,7 +3,7 @@ use crate::{
         ActiveWarParticipant, BattleGroundProvince, CountryActiveWar, CountryAdvisors,
         CountryArmedForces, CountryCulture, CountryDetails, CountryHistory, CountryHistoryEvent,
         CountryHistoryEventKind, CountryHistoryLeader, CountryHistoryMonarch, CountryHistoryYear,
-        CountryLeader, CountryMana, CountryMonarch, CountryReligion, CountryReligions,
+        CountryLeader, CountryMana, CountryMonarch, CountryReligion, CountryReligions, CountryStat,
         CountryStateDetails, CultureTolerance, DecisionCount, DiplomacyEntry, DiplomacyKind,
         Estate, FailedHeir, GovernmentStrength, GreatAdvisor, InfluenceModifier, LandUnitStrength,
         LocalizedObj, MonarchKind, MonarchStats, ProgressDate, ProvinceConquer, ProvinceGc,
@@ -352,6 +352,11 @@ impl Eu4Workspace<'_> {
         };
 
         let save_game_query = SaveGameQuery::new(&self.query, &self.game);
+        let resolver = self.modifiers();
+        let stat = |stat| {
+            let stat = resolver.country_stat(country_tag, stat);
+            stat.map(|x| x.summary()).unwrap_or_default()
+        };
         CountryDetails {
             id: save_country.id,
             tag: country_tag,
@@ -388,6 +393,8 @@ impl Eu4Workspace<'_> {
             inheritance,
             diplomacy: diplomacy_entries,
             armed_forces: self.armed_forces(country),
+            land_morale: stat(CountryStat::LandMorale),
+            discipline: stat(CountryStat::Discipline),
             manpower: country.manpower,
             max_manpower: country.max_manpower,
             professionalism: country.army_professionalism,
@@ -447,11 +454,8 @@ impl Eu4Workspace<'_> {
         let mut infantry = LandUnitStrength::default();
         let mut cavalry = LandUnitStrength::default();
         let mut artillery = LandUnitStrength::default();
-        let mut max_land_morale = 0.0f32;
 
         for (unit, regiment) in units {
-            max_land_morale = max_land_morale.max(regiment.morale);
-
             match unit {
                 eu4game::game::LandUnitKind::Infantry => {
                     infantry.count += 1;
@@ -506,8 +510,8 @@ impl Eu4Workspace<'_> {
             }
         }
 
-        // Using unit morale as an approximation for total morale is fraught
-        // with edge cases. The biggest is unit morale may not reflect land
+        // Using ship morale as an approximation for total morale is fraught
+        // with edge cases. The biggest is that ship morale may not reflect naval
         // maintenance costs which takes at least a month tick to update. We at
         // least try and mitigate the harm by checking if the morale is at the
         // minimum value so we can communicate to the user we gave up on the
@@ -515,13 +519,6 @@ impl Eu4Workspace<'_> {
 
         // Minimum morale should be 0.51, but we use 0.52 for a bit of leeway.
         const MIN_MORALE: f32 = 0.52;
-        let max_land_morale = if max_land_morale <= MIN_MORALE {
-            None
-        } else {
-            Some(max_land_morale)
-        };
-
-        // Same thing for naval morale
         let max_naval_morale = if max_naval_morale <= MIN_MORALE {
             None
         } else {
@@ -551,7 +548,6 @@ impl Eu4Workspace<'_> {
             transport_units: transport,
             net_manpower,
             max_manpower,
-            land_morale: max_land_morale,
             naval_morale: max_naval_morale,
         }
     }

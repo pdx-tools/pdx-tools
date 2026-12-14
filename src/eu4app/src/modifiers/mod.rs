@@ -11,6 +11,7 @@
 mod collect;
 mod condition;
 mod development;
+mod military;
 mod stat;
 
 use crate::Eu4Workspace;
@@ -25,6 +26,7 @@ use eu4save::{
     CountryTag, Eu4Date, ProvinceId,
     models::{Country, StateEdict},
 };
+pub use military::{DISCIPLINE, LAND_MORALE};
 pub use stat::{Assume, GroupDef, LineSource, Stat, StatBase, StatDef};
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
@@ -183,7 +185,12 @@ pub(crate) struct World {
     subject_types: HashMap<CountryTag, String>,
     /// The subjects of each overlord with their type
     subjects: HashMap<CountryTag, Vec<(CountryTag, String)>>,
-    at_war: HashSet<CountryTag>,
+    /// Each country at war, with the countries it is at war with
+    enemies: HashMap<CountryTag, Vec<CountryTag>>,
+    /// The countries on the side of the defenders of a war
+    defenders: HashSet<CountryTag>,
+    /// The countries in a truce with each one, from either side
+    truces: HashMap<CountryTag, Vec<CountryTag>>,
     /// Hired advisors by id: their type and skill
     advisors: HashMap<u32, (String, u8)>,
     /// The provinces with triggered modifiers in effect, by owner
@@ -312,13 +319,32 @@ impl World {
             subjects.entry(x.first).or_default().push(subject);
         }
 
-        let at_war = save
-            .game
-            .active_wars
-            .iter()
-            .flat_map(|war| &war.participants)
-            .map(|x| x.tag)
-            .collect();
+        let mut enemies: HashMap<_, Vec<_>> = HashMap::new();
+        let mut defenders = HashSet::new();
+        for war in &save.game.active_wars {
+            // A war that is over can stay in the save with only one side
+            for &attacker in &war.attackers {
+                for &defender in &war.defenders {
+                    enemies.entry(attacker).or_default().push(defender);
+                    enemies.entry(defender).or_default().push(attacker);
+                    defenders.insert(defender);
+                }
+            }
+        }
+
+        let mut truces: HashMap<_, Vec<_>> = HashMap::new();
+        for (tag, country) in &save.game.countries {
+            let relations = country.active_relations.iter();
+            for (other, _) in relations.filter(|(_, x)| x.truce) {
+                truces.entry(*other).or_default().push(*tag);
+                truces.entry(*tag).or_default().push(*other);
+            }
+        }
+        // Saves list a truce on both sides or only one
+        for tags in truces.values_mut() {
+            tags.sort_unstable();
+            tags.dedup();
+        }
 
         let hired: HashSet<u32> = save
             .game
@@ -374,7 +400,9 @@ impl World {
             culture_groups,
             subject_types,
             subjects,
-            at_war,
+            enemies,
+            defenders,
+            truces,
             advisors,
             triggered,
             monuments,

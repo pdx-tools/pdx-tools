@@ -16,7 +16,7 @@ use crate::game_data::{
     ConditionScope, ModifierRole as Role, ModifierScale as Scale, ModifierScope as Scope,
     ModifierSourceKind as Kind,
 };
-pub use conditions::{Conditions, ScriptedTriggers};
+pub use conditions::{Conditions, Script};
 use jomini::{
     Encoding, Windows1252Encoding,
     text::{
@@ -278,7 +278,7 @@ impl RawRow {
 pub struct Collector<'s, 't, 'a> {
     rows: Vec<RawRow>,
     conditions: Conditions,
-    scripted: &'s ScriptedTriggers<'t, 'a>,
+    script: &'s Script<'t, 'a>,
     defined: HashSet<(Kind, String)>,
     /// The estate of each privilege, whose name privilege labels refer to
     pub privilege_estates: HashMap<String, String>,
@@ -287,11 +287,11 @@ pub struct Collector<'s, 't, 'a> {
 }
 
 impl<'s, 't, 'a> Collector<'s, 't, 'a> {
-    pub fn new(scripted: &'s ScriptedTriggers<'t, 'a>) -> Self {
+    pub fn new(script: &'s Script<'t, 'a>) -> Self {
         Self {
             rows: Vec::new(),
             conditions: Conditions::default(),
-            scripted,
+            script,
             defined: HashSet::new(),
             privilege_estates: HashMap::new(),
             numbered: BTreeMap::new(),
@@ -341,7 +341,7 @@ impl<'s, 't, 'a> Collector<'s, 't, 'a> {
         't: 'b,
         'a: 'b,
     {
-        self.conditions.compile(self.scripted, scope, &[], blocks)
+        self.conditions.compile(self.script, scope, &[], blocks)
     }
 
     /// As `condition`, conjoined with atoms
@@ -355,7 +355,7 @@ impl<'s, 't, 'a> Collector<'s, 't, 'a> {
         't: 'b,
         'a: 'b,
     {
-        self.conditions.compile(self.scripted, scope, atoms, blocks)
+        self.conditions.compile(self.script, scope, atoms, blocks)
     }
 
     /// The modifiers of the source's rows so far, as `(key, value)`
@@ -726,13 +726,15 @@ pub fn extract<P: GameFileSource + ?Sized>(
     fs: &P,
     localization: &HashMap<String, String>,
 ) -> anyhow::Result<ModifierCatalog> {
-    let trigger_files = read_dir(fs, "common/scripted_triggers")?;
-    let trigger_parses = trigger_files
-        .iter()
-        .map(|(path, data)| parse(path, data))
-        .collect::<anyhow::Result<Vec<_>>>()?;
-    let scripted = ScriptedTriggers::new(&trigger_parses);
-    let mut collector = Collector::new(&scripted);
+    let triggers = read_dir(fs, "common/scripted_triggers")?;
+    let reforms = read_dir(fs, "common/government_reforms")?;
+    let [triggers, reforms] = [&triggers, &reforms].map(|files| {
+        let parses = files.iter().map(|(path, data)| parse(path, data));
+        parses.collect::<anyhow::Result<Vec<_>>>()
+    });
+    let (triggers, reforms) = (triggers?, reforms?);
+    let script = Script::new(&triggers, &reforms);
+    let mut collector = Collector::new(&script);
     sources::collect(fs, &mut collector)?;
     let catalog = collector.finish(localization)?;
     let no_rows = CORE_SOURCES
@@ -1056,10 +1058,7 @@ mod tests {
                 (255, Role::Bonus, "Aristocratic Ideas", "leader_siege=10000"),
             ]
         );
-        assert_eq!(
-            ideas[1].program(),
-            "HasGovernmentAttribute:enables_aristocratic_idea_group"
-        );
+        assert_eq!(ideas[1].program(), "Unsupported:has_government_attribute");
 
         // A technology's morale is the base that other morale modifiers scale,
         // and its values are not evidence of modifiers elsewhere: the policy's
@@ -1317,7 +1316,20 @@ mod tests {
             ),
             (
                 "common/government_reforms/00_reforms.txt",
-                "assimilation = { assimilation_cultures = { germanic = { land_morale = 0.1 effect = { x = y } } } }",
+                "assimilation = { assimilation_cultures = { germanic = { land_morale = 0.1 effect = { x = y } } } }
+                states = { conditional = { allow = { ai = yes } states_general_mechanic = {
+                    statists = { land_morale = 0.1 } orangists = { discipline = 0.05 } } } }
+                zealous = { uses_revolutionary_zeal = yes }",
+            ),
+            (
+                "common/revolution/00_revolution.txt",
+                "revolution = { revolution_province_modifiers = { local_unrest = 0.25 }
+                    zeal_modifiers = { discipline = 0.05 } }",
+            ),
+            (
+                "common/religious_reforms/00_reforms.txt",
+                "nahuatl_reforms = { trigger = { religion = nahuatl } can_buy_idea = { stability = 1 }
+                    first = { colonists = 1 } second = { discipline = 0.05 } ai_will_do = { factor = 1 } }",
             ),
             (
                 "common/buildings/00_buildings.txt",
@@ -1411,6 +1423,32 @@ mod tests {
         assert_eq!(
             (assimilation.row().role, assimilation.subject()),
             (Role::Assimilation, "germanic")
+        );
+
+        // Sides of the states general and religious reforms by their position
+        let states = rows(&catalog, Kind::GovernmentReform, "states");
+        let sides = states
+            .iter()
+            .filter(|x| x.row().role == Role::StatesGeneral)
+            .map(|x| (x.row().part, x.subject(), x.program(), x.entries.as_str()))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            sides,
+            vec![
+                (0, "statists", String::from("Ai"), "land_morale=1000"),
+                (1, "orangists", String::from("Ai"), "discipline=500"),
+            ]
+        );
+        // At 100 zeal, of the reforms that use it
+        let zeal = row(&catalog, Kind::Revolution, "revolutionary_zeal");
+        assert_eq!(
+            (zeal.program(), zeal.entries.as_str()),
+            (String::from("HasReform:zealous Or(1)"), "discipline=500")
+        );
+        let second = row(&catalog, Kind::ReligiousReform, "second");
+        assert_eq!(
+            (second.row().part, second.subject(), second.program()),
+            (1, "nahuatl_reforms", String::from("Religion:nahuatl"))
         );
 
         let wharf = row(&catalog, Kind::Building, "wharf");

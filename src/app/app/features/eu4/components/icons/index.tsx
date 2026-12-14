@@ -25,6 +25,7 @@ export const iconSpriteTitle = {
   debt: "Debt",
   decision: "Decision",
   development: "Development",
+  discipline: "Discipline",
   devotion: "Devotion",
   diplomat: "Diplomat",
   ducats: "Net Cash",
@@ -91,6 +92,7 @@ function iconSpriteDimension(x: keyof typeof data) {
     case "merchant":
       return 31;
     case "land_morale":
+    case "discipline":
     case "capital":
     case "culture":
     case "religion":
@@ -169,6 +171,7 @@ export const ManpowerIcon = ({ alt }: { alt?: string }) => <GameIcon src={"manpo
 export const LandMoraleIcon = ({ alt }: { alt?: string }) => (
   <GameIcon src="land_morale" alt={alt} />
 );
+export const DisciplineIcon = () => <GameIcon src="discipline" />;
 export const NavalMoraleIcon = ({ alt }: { alt?: string }) => (
   <GameIcon src="naval_morale" alt={alt} />
 );

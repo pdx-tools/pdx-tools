@@ -163,7 +163,7 @@ function Breakdown({
   ...loading
 }: Omit<StatPopoverProps, "labelId"> & { titleId: string; pinned: boolean; onRetry: () => void }) {
   const { data, error } = useEu4Worker(load);
-  const { total, range, digits } = (!error && data) || loading;
+  const { total, range, digits, percent } = (!error && data) || loading;
   const replacement = replacementOf(adjustment);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -193,12 +193,12 @@ function Breakdown({
         </h2>
         <span className="ml-auto text-base font-semibold whitespace-nowrap text-gray-900 tabular-nums dark:text-slate-100">
           {replacement === undefined ? (
-            <StatTotalText total={total} range={range} digits={digits} />
+            <StatTotalText total={total} range={range} digits={digits} percent={percent} />
           ) : (
             <>
               <s className="mr-2 font-normal text-gray-500 dark:text-slate-400">
                 <span className="sr-only">Calculated </span>
-                <StatTotalText total={total} range={range} digits={digits} />
+                <StatTotalText total={total} range={range} digits={digits} percent={percent} />
               </s>
               <span className="sr-only">Adjusted </span>
               <StatTotalText total={replacement} />
