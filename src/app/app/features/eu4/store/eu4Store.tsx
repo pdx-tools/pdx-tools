@@ -40,6 +40,7 @@ import { figureOf } from "../features/campaign/figures";
 import type { FamilyId, FigureId } from "../features/campaign/figures";
 import { DEFAULT_MANA_VIEW } from "../features/campaign/mana";
 import type { ManaView } from "../features/campaign/mana";
+import { replaceInput } from "@/features/engine/engineStore";
 import { localSaveName } from "@/features/campaign/types";
 import type { FileVersion } from "@/features/campaign/types";
 import type { Eu4SaveInput } from "./useLoadEu4";
@@ -558,6 +559,7 @@ export const createEu4Store = async ({
         });
       },
       async updateSave({ meta, achievements, countries, fileVersion, input }) {
+        const previous = get().save.input;
         // The worker dropped its cursor with the reparse. Re-read only the
         // timelines that have been read before; the rest load on demand.
         const kinds = Object.keys(get().timelines) as TimelineKind[];
@@ -588,6 +590,10 @@ export const createEu4Store = async ({
 
         await get().actions.updateProvinceColors();
         get().map.redrawMap();
+        // A newer save of the campaign in another file is on screen now, so its input is not a load.
+        if (input !== previous && replaceInput(previous, { kind: "eu4", data: input })) {
+          shownInput = input;
+        }
       },
       zoomIn: () => {
         get().map.zoomIn();

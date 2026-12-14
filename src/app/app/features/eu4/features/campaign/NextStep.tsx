@@ -2,7 +2,7 @@ import { Button } from "@/components/Button";
 import { useIsCampaignAnalysisEnabled } from "@/features/campaign/analysis/useIsCampaignAnalysisEnabled";
 import { formatLongDate } from "@/features/timeline/date";
 import type { DateComponents } from "@/features/timeline/date";
-import { startWatching, useEu4Watch } from "../../campaignWatch";
+import { useEu4Watch } from "../../campaignWatch";
 import { AddSaves } from "./AddSaves";
 import { useWatchable } from "./LiveStatus";
 
@@ -65,15 +65,15 @@ export function NextStep({
       <Step title={so}>
         {note}
         <p>
-          Watch {watchable.name} and each save the game writes adds a point. Or add saves you
-          already have.
+          {watchable.label} and each save the game writes adds a point. Or add saves you already
+          have.
         </p>
         <span className="flex gap-3">
           <Button
             variant={resume ? "default" : "primary"}
-            onClick={() => startWatching(watchable.open, keepFigures)}
+            onClick={() => watchable.start(keepFigures)}
           >
-            Watch {watchable.name}
+            {watchable.label}
           </Button>
           <AddSaves />
         </span>
@@ -108,13 +108,9 @@ export function WatchStep() {
     );
   return (
     <Step title={null}>
-      <p>Watch {watchable.name}, and the map follows each save the game writes.</p>
-      <Button
-        variant="primary"
-        className="self-start"
-        onClick={() => startWatching(watchable.open, false)}
-      >
-        Watch {watchable.name}
+      <p>{watchable.label}, and the map follows each save the game writes.</p>
+      <Button variant="primary" className="self-start" onClick={() => watchable.start(false)}>
+        {watchable.label}
       </Button>
     </Step>
   );

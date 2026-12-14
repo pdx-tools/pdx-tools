@@ -107,7 +107,8 @@ function eu4DefaultSelectedTag(meta: EnhancedMeta): string {
 }
 
 /**
- * Replace the open save with a new write of its file. A write of another
+ * Replace the open save with a new write of its file, or with a save that
+ * `moved` it to, such as a newer autosave in its folder. A write of another
  * campaign, or a save that another file replaced meanwhile, is not read.
  * The campaign analysis snapshot comes from the same parse when asked for.
  */
@@ -116,6 +117,7 @@ export async function eu4Reparse(
   file: File,
   playthroughId: PlaythroughId,
   withSnapshot: boolean,
+  moved = false,
 ): Promise<
   | {
       kind: "updated";
@@ -127,9 +129,10 @@ export async function eu4Reparse(
   | { kind: "otherCampaign" | "replaced" }
 > {
   const data = new Uint8Array(await file.arrayBuffer());
-  if (!(await wasm.holdsHandle(handle))) return { kind: "replaced" };
+  if (!moved && !(await wasm.holdsHandle(handle))) return { kind: "replaced" };
   const reparse = timeSync("reparsed save", () => wasm.save.reparse(playthroughId, data));
   if (reparse.kind === "otherCampaign") return reparse;
+  if (moved) wasm.follow(handle);
 
   // The old cursor points into the save that was just replaced.
   resetTimelineCursor();

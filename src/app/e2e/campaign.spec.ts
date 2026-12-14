@@ -161,19 +161,25 @@ test("EU4 folder watch follows a later save of the campaign", async ({ page }) =
   await page.evaluate(() => {
     window.showDirectoryPicker = () => navigator.storage.getDirectory();
   });
-  await clickSideBar(page, "Watch save");
-  const sheet = page.getByRole("dialog");
-  await sheet.getByRole("radio", { name: "Save folder" }).click();
-  await sheet.getByRole("button", { name: "Start watching" }).click();
-  await expect(sheet.getByRole("button", { name: "Stop watching" })).toBeVisible();
+  await clickSideBar(page, "Campaign");
+  await page.getByRole("dialog").getByRole("button", { name: "Watch save folder" }).click();
+  const watching = (name: string) =>
+    expect(page.getByRole("button", { name: `Campaign, watching ${name}` })).toBeVisible();
+  await watching("ita2.eu4");
+  const parses: string[] = [];
+  page.on("console", (message) => {
+    const text = message.text();
+    if (text.includes("Save parsed")) parses.push(text);
+  });
 
   // The save of another campaign is newer, and is not followed.
   await writeToFolder(page, "ita2_later.eu4");
   await writeToFolder(page, "patch130.eu4");
   await expect(campaignDate(page)).toHaveAttribute("aria-valuetext", "1528 Aug 1");
   await expectSaveIndex(page, 2, 2);
-  // A load of the followed save would end the watch.
-  await expect(sheet.getByRole("button", { name: "Stop watching" })).toBeVisible();
+  await watching("ita2_later.eu4");
+  // The view follows the save without loading it again.
+  expect(parses).toEqual([expect.stringContaining("watched")]);
 });
 
 test("EU5 campaign steps keep the view and recover from an invalid save", async ({

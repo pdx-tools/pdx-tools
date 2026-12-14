@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { create } from "zustand";
 import { useCampaignNavigation } from "@/features/campaign/CampaignProvider";
-import { localSaveRegistry } from "@/features/campaign/localSaves";
-import { fileVersion, sameFileVersion } from "@/features/campaign/types";
-import type { FileVersion, OpenSave, PlaythroughId } from "@/features/campaign/types";
+import { localSaveRegistry, registerLocalSaves } from "@/features/campaign/localSaves";
+import { readSaveIdentity } from "@/features/campaign/reader";
+import { fileVersion, localSaveName, sameFileVersion } from "@/features/campaign/types";
+import type { FileVersion, LocalSaveRef, OpenSave, PlaythroughId } from "@/features/campaign/types";
 import { useIsCampaignAnalysisEnabled } from "@/features/campaign/analysis/useIsCampaignAnalysisEnabled";
 import { isAnalysisPaused } from "@/features/campaign/analysis/analysisState";
 import { keepDurable } from "@/features/campaign/analysis/useCampaignStore";
@@ -37,6 +38,11 @@ export type WatchedFile = Readonly<{
   writing: boolean;
   /** Why the figures of the last write were not kept. */
   figuresError: string | null;
+  /**
+   * The game's save folder, outside of ironman, where autosaves go to other
+   * files. The watch moves to each newer save of the campaign in it.
+   */
+  folder: FileSystemDirectoryHandle | null;
 }>;
 
 /** The watched file of this tab. It outlives campaign navigation. */
@@ -47,12 +53,72 @@ let parsedWrite: { version: FileVersion; snapshot: Eu4Snapshot } | null = null;
 /** The file versions that failed, so a poll does not read them again. */
 const failed = { view: null as FileVersion | null, figures: null as FileVersion | null };
 
-/** Watch the file of the open save, if it is a local file that the browser can read again. */
-export function startWatching(open: OpenSave, keepFigures: boolean) {
-  if (open.source.kind !== "local" || open.source.ref.kind !== "handle") return;
+/** The newest write of the folder that the watch has seen, and the saves of other campaigns in it. */
+const folderSeen = { since: 0, rejected: new Map<string, number>() };
+
+async function listSaves(folder: FileSystemDirectoryHandle) {
+  const handles: FileSystemFileHandle[] = [];
+  for await (const handle of folder.values()) {
+    if (handle.kind === "file" && handle.name.toLowerCase().endsWith(".eu4")) handles.push(handle);
+  }
+  // In parallel, a sweep of 1000 saves takes about a third of the time.
+  const files = await Promise.all(handles.map((x) => x.getFile().catch(() => null)));
+  return handles.flatMap((handle, i) => {
+    const file = files[i];
+    return file === null ? [] : [{ handle, file }];
+  });
+}
+
+/**
+ * The newest save of the campaign that the game wrote to the folder since
+ * the last one. Null when it is the watched file, which reads its own writes.
+ */
+async function nextFolderWrite(
+  folder: FileSystemDirectoryHandle,
+  watched: LocalSaveRef,
+  playthroughId: PlaythroughId,
+) {
+  // A rename keeps the time of a write, so a rotated autosave is not a write.
+  const written = (await listSaves(folder))
+    .filter(
+      ({ handle, file }) =>
+        file.lastModified > folderSeen.since &&
+        folderSeen.rejected.get(handle.name) !== file.lastModified,
+    )
+    .sort((a, b) => b.file.lastModified - a.file.lastModified);
+  for (const write of written) {
+    const own = watched.kind === "handle" && (await watched.file.isSameEntry(write.handle));
+    const identity = own ? null : await readSaveIdentity("eu4", write.file).catch(() => null);
+    if (own || identity?.playthroughId === playthroughId) {
+      folderSeen.since = write.file.lastModified;
+      return own ? null : write;
+    }
+    // Another campaign, or a save that the game still writes, which a later write gives another time.
+    folderSeen.rejected.set(write.handle.name, write.file.lastModified);
+  }
+  return null;
+}
+
+/**
+ * Watch the file of the open save, if it is a local file that the browser
+ * can read again, or the saves of its campaign in a folder.
+ */
+export async function startWatching(
+  open: OpenSave,
+  keepFigures: boolean,
+  folder: FileSystemDirectoryHandle | null = null,
+) {
+  if (open.source.kind !== "local") return;
   const { entryId, ref, fileVersion } = open.source;
   const { playthroughId } = open;
   if (entryId === null || playthroughId === null) return;
+  if (folder === null && ref.kind !== "handle") return;
+  // The saves in the folder before the watch are not its writes.
+  folderSeen.rejected.clear();
+  folderSeen.since = fileVersion?.lastModified ?? 0;
+  for (const { file } of folder ? await listSaves(folder) : []) {
+    folderSeen.since = Math.max(folderSeen.since, file.lastModified);
+  }
   // A watched write has no file of its own, so ask the browser to keep the figures.
   if (keepFigures) void keepDurable();
   failed.view = null;
@@ -63,7 +129,7 @@ export function startWatching(open: OpenSave, keepFigures: boolean) {
     watching: {
       watch: crypto.randomUUID(),
       entryId,
-      name: ref.name,
+      name: localSaveName(ref),
       playthroughId,
       startVersion: fileVersion,
       firstWriteRead: false,
@@ -71,6 +137,7 @@ export function startWatching(open: OpenSave, keepFigures: boolean) {
       unreadable: false,
       writing: false,
       figuresError: null,
+      folder,
     },
   });
   // Watching charts each write, so the campaign's other files are read too.
@@ -187,6 +254,12 @@ export async function readWrite(context: () => WatchContext) {
         : state,
     );
   const entry = localSaveRegistry.get(watching.entryId);
+  if (entry && watching.folder) {
+    const write = await nextFolderWrite(watching.folder, entry.ref, watching.playthroughId);
+    if (write) return moveTo(write, watching, context);
+    // A dropped file has no writes of its own to read.
+    if (entry.ref.kind !== "handle") return;
+  }
   const handle = entry?.ref.kind === "handle" ? entry.ref.file : null;
   const file = handle && (await handle.getFile().catch(() => null));
   if (!entry || !handle || !file) {
@@ -292,4 +365,57 @@ export async function readWrite(context: () => WatchContext) {
       update({ figuresError: null, writing: false });
       return;
   }
+}
+
+/**
+ * Watch a newer save of the campaign in the folder, such as an autosave. The
+ * open save moves to it, and the next read keeps its figures.
+ */
+async function moveTo(
+  write: { handle: FileSystemFileHandle; file: File },
+  watching: WatchedFile,
+  context: () => WatchContext,
+) {
+  const { handle, file } = write;
+  const [entry] = await registerLocalSaves("eu4", [
+    { kind: "handle", file: handle, name: handle.name },
+  ]);
+  const { store, open, opening, keepFigures } = context();
+  const history = useEu4History.getState();
+  const keep =
+    keepFigures &&
+    history.analysisEnabledCampaigns.includes(watching.playthroughId) &&
+    !isAnalysisPaused(history, watching.playthroughId);
+  if (isWatchedOpen(watching, open) && opening === null) {
+    const result = await getEu4Worker()
+      .eu4Reparse(handle, file, watching.playthroughId, keep, true)
+      .catch((error: unknown) => {
+        // The game can still be writing the file. Its next write is read again.
+        captureException(error, { tags: { msg: "file-watcher" } });
+        return null;
+      });
+    if (result?.kind !== "updated" || context().store !== store) return;
+    emitEvent({ kind: "Save parsed", game: "eu4", source: "watched" });
+    const { meta, achievements, fileVersion, snapshot } = result;
+    parsedWrite = snapshot ? { version: fileVersion, snapshot } : null;
+    const countries = await getEu4Worker().eu4GetCountries();
+    await store
+      .getState()
+      .actions.updateSave({ meta, achievements, fileVersion, countries, input: entry.ref });
+  }
+  useEu4Watch.setState((state) =>
+    state.watching?.watch === watching.watch
+      ? {
+          watching: {
+            ...state.watching,
+            entryId: entry.id,
+            name: entry.name,
+            startVersion: null,
+            firstWriteRead: true,
+            lastWrite: file.lastModified,
+            writing: false,
+          },
+        }
+      : state,
+  );
 }

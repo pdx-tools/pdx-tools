@@ -2,19 +2,49 @@ import { cx } from "class-variance-authority";
 import { Button } from "@/components/Button";
 import { useIsCampaignAnalysisEnabled } from "@/features/campaign/analysis/useIsCampaignAnalysisEnabled";
 import { useEu4History } from "@/features/eu4/analysis/store";
+import { isAbortError } from "@/lib/abortController";
+import { toast } from "@/lib/toast";
 import { useEu4OpenSave } from "../../campaign";
+import { useEu4Meta } from "../../store";
 import { startWatching, stopWatching, useEu4Watch } from "../../campaignWatch";
 import type { WatchedFile } from "../../campaignWatch";
 
 /** What a full store means for the player: the figures of new saves are not kept. */
 export const STORAGE_FULL = "Storage full: new saves won't be here next visit";
 
-/** The open file, if the browser can read it again, so it can be watched. */
+/**
+ * How the open save can be watched. Ironman saves to one file, so the watch
+ * reads it again. Outside of ironman, autosaves go to other files, so the
+ * watch follows the save folder, as it does for a file the page can't read again.
+ */
 export function useWatchable() {
   const open = useEu4OpenSave();
-  if (open?.source.kind !== "local") return null;
-  const { ref, entryId } = open.source;
-  return ref.kind === "handle" && entryId !== null ? { open, name: ref.name } : null;
+  const ironman = useEu4Meta().is_ironman;
+  if (open?.source.kind !== "local" || open.source.entryId === null) return null;
+  const { ref } = open.source;
+  if ((!ironman || ref.kind !== "handle") && "showDirectoryPicker" in window) {
+    const start = async (keepFigures: boolean) => {
+      const folder = await window.showDirectoryPicker({
+        id: "eu4-saves",
+        mode: "read",
+        startIn: ref.kind === "handle" ? ref.file : undefined,
+      });
+      await startWatching(open, keepFigures, folder);
+    };
+    return {
+      label: "Watch save folder",
+      start: (keepFigures: boolean) =>
+        start(keepFigures).catch((error: unknown) => {
+          if (!isAbortError(error))
+            toast.error("Can't watch the folder", { description: String(error) });
+        }),
+    };
+  }
+  if (ref.kind !== "handle") return null;
+  return {
+    label: `Watch ${ref.name}`,
+    start: (keepFigures: boolean) => startWatching(open, keepFigures),
+  };
 }
 
 /**
@@ -31,9 +61,9 @@ export function LiveStatus() {
   return (
     <Button
       className="h-8 px-3 py-0 text-sm font-normal"
-      onClick={() => startWatching(watchable.open, keepFigures)}
+      onClick={() => watchable.start(keepFigures)}
     >
-      Watch {watchable.name}
+      {watchable.label}
     </Button>
   );
 }

@@ -98,6 +98,11 @@ export function createWasmGame<WasmModule extends Wasm<P>, SaveFile extends Allo
       stashed = stashOp;
     }
 
+    /** The open save is now this file, such as a newer autosave of its campaign. */
+    follow(handle: FileSystemFileHandle) {
+      stashed = { kind: "handle", file: handle };
+    }
+
     /** True when the open save was read from this file. */
     async holdsHandle(handle: FileSystemFileHandle) {
       const op = stashed;
