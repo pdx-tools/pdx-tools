@@ -30,10 +30,12 @@ const formatAmount = (x: number) => withMinus(amountFormat.format(x));
 
 const formatFactor = (x: number) => `×${(1 + x).toFixed(2)}`;
 
-function formatTotal(x: number, digits: number) {
-  return withMinus(
-    x.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits }),
-  );
+function formatTotal(x: number, digits: number, percent = false) {
+  const text = x.toLocaleString(undefined, {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  });
+  return withMinus(percent ? `${text}%` : text);
 }
 
 /** When a line ends, or what it is from */
@@ -50,14 +52,16 @@ export type StatTotal = {
   /** The least and greatest value, when it is uncertain */
   range?: readonly [number, number];
   digits?: number;
+  /** Shown as a percentage, like discipline */
+  percent?: boolean;
 };
 
-export function StatTotalText({ total, range, digits = 0 }: StatTotal) {
+export function StatTotalText({ total, range, digits = 0, percent }: StatTotal) {
   if (!range) {
-    return formatTotal(total, digits);
+    return formatTotal(total, digits, percent);
   }
 
-  const [lo, hi] = range.map((x) => formatTotal(x, digits));
+  const [lo, hi] = range.map((x) => formatTotal(x, digits, percent));
   return (
     <>
       <span aria-hidden="true">
@@ -153,7 +157,7 @@ export function StatLedger({
         <tbody>
           <Row
             name={breakdown.base.label}
-            value={formatTotal(breakdown.base.value, breakdown.digits)}
+            value={formatTotal(breakdown.base.value, breakdown.digits, breakdown.percent)}
             className={tone.name}
             valueClassName={tone.neutral}
           />
@@ -176,8 +180,10 @@ export function StatLedger({
           <WideRow
             name="Limit"
             value={
-              <Capped uncapped={formatTotal(breakdown.cap.uncapped, breakdown.digits)}>
-                {formatTotal(breakdown.cap.limit, breakdown.digits)}
+              <Capped
+                uncapped={formatTotal(breakdown.cap.uncapped, breakdown.digits, breakdown.percent)}
+              >
+                {formatTotal(breakdown.cap.limit, breakdown.digits, breakdown.percent)}
               </Capped>
             }
             className={tone.muted}

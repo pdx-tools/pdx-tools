@@ -28,6 +28,8 @@ pub struct StatDef {
     pub max: Option<i32>,
     /// Round the value down to a whole number
     pub floor: bool,
+    /// Shown as a percentage, like discipline
+    pub percent: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -233,7 +235,7 @@ fn line_kind(row: ModifierRow) -> Option<StatLineKind> {
     })
 }
 
-fn to_f64(x: i32) -> f64 {
+pub(crate) fn to_f64(x: i32) -> f64 {
     f64::from(x) / f64::from(ONE)
 }
 
@@ -368,6 +370,7 @@ impl Stat {
             subject: subject.to_string(),
             better: self.def.better,
             digits: self.def.digits,
+            percent: self.def.percent,
             total: to_f64(value.total.value),
             range: self.range().map(|(lo, hi)| (to_f64(lo), to_f64(hi))),
             cap: value.total.cap(),

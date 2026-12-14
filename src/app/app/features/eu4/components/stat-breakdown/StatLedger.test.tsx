@@ -203,3 +203,18 @@ test("a total has the digits of its stat, and a range reads as words", () => {
     '<span aria-hidden="true">4.0–7.0</span><span class="sr-only">4.0 to 7.0</span>',
   );
 });
+
+test("a percentage shows its sign on the total and the base", () => {
+  expect(renderToStaticMarkup(<StatTotalText total={108.4} digits={1} percent />)).toBe("108.4%");
+  const breakdown = stat([group({ sum: 0.084, lines: [{ name: "Absolutism", value: 0.084 }] })], {
+    stat: "Discipline",
+    digits: 1,
+    percent: true,
+    base: { label: "Base", value: 100 },
+  });
+  expect(rows(<StatLedger breakdown={breakdown} />)).toEqual([
+    ["Base", "100.0%"],
+    ["Modifiers +8.4%"],
+    ["Absolutism", "+8.4%"],
+  ]);
+});
