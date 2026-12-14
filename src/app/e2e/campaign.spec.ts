@@ -1,5 +1,5 @@
 import fs from "node:fs/promises";
-import type { Page, TestInfo } from "@playwright/test";
+import type { Download, Page, TestInfo } from "@playwright/test";
 import { test, expect, campaignDate, clickSideBar, logIn } from "./fixtures";
 import { readSaveFixture, saveFixture } from "../tests/support";
 
@@ -382,4 +382,67 @@ test("EU5 analyzed dates update the export estimate and play", async ({ page }, 
   await page.getByRole("button", { name: "Play", exact: true }).click();
   await expect(date).toHaveAttribute("aria-valuetext", "1340 Sep 1");
   await expectEu5Date(page, "1340 Sep 1");
+});
+
+test("EU4 campaign figures stay on screen through a switch, and the CSV is of the one shown", async ({
+  page,
+}) => {
+  await page.addInitScript(() => localStorage.setItem("developer", "1"));
+  await openFiles(page, [
+    await saveFixture("eu4", "ita2.eu4"),
+    await saveFixture("eu4", "ita2_later13.eu4"),
+  ]);
+  await clickSideBar(page, "Campaign");
+  const standings = page.getByLabel(/Enter follows or compares the country of a row\.$/);
+  await expect(standings).toHaveAttribute("aria-label", /^Development, /, { timeout: 30_000 });
+
+  // After each change of the page from the switch on, a chart shows: the last until the next.
+  await page.evaluate(() => {
+    const shown: (string | null)[] = [];
+    Object.assign(window, { chartsShown: shown });
+    new MutationObserver(() => {
+      const chart = document.querySelector(
+        '[aria-label$="Enter follows or compares the country of a row."]',
+      );
+      const visible = chart?.checkVisibility() ? chart.getAttribute("aria-label") : null;
+      shown.push(visible?.split(",")[0] ?? null);
+    }).observe(document.body, { subtree: true, childList: true, attributes: true });
+  });
+  const figure = page.getByRole("combobox", { name: "Figure" });
+  await figure.click();
+  await page.getByRole("option", { name: /^Military/ }).click();
+  await expect(standings).toHaveAttribute("aria-label", /^Army size, /);
+  const frames = await page.evaluate(
+    () => (window as unknown as { chartsShown: string[] }).chartsShown,
+  );
+  expect(new Set(frames)).toEqual(new Set(["Development", "Army size"]));
+
+  // A CSV taken during the switch is of the figure on screen, by its name and its rows; once
+  // Provinces draws, it is of Provinces.
+  const csvButton = /^Download (these provinces|every figure) as CSV$/;
+  const read = async (download: Download) => ({
+    provinces: download.suggestedFilename().endsWith("-campaign-provinces.csv"),
+    text: await fs.readFile(await download.path(), "utf8"),
+  });
+  await figure.click();
+  // Pick Provinces and press the CSV button in one task, before Provinces can draw.
+  const [during] = await Promise.all([
+    page.waitForEvent("download"),
+    page.evaluate(async (csvButton) => {
+      const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')];
+      option.find((x) => x.textContent?.startsWith("Provinces"))!.click();
+      await new Promise(queueMicrotask);
+      const buttons = [...document.querySelectorAll<HTMLElement>("button")];
+      buttons.find((x) => new RegExp(csvButton).test(x.getAttribute("aria-label") ?? ""))!.click();
+    }, csvButton.source),
+  ]);
+  const shown = await read(during);
+  expect(shown.text.startsWith("province id")).toBe(shown.provinces);
+  const [after] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Download these provinces as CSV" }).click(),
+  ]);
+  const provinces = await read(after);
+  expect(provinces.provinces).toBe(true);
+  expect(provinces.text).toMatch(/^province id/);
 });

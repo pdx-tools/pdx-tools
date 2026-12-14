@@ -204,8 +204,8 @@ export function figureOf(family: FamilyId, chosen: Partial<Record<FamilyId, Figu
 }
 
 /** The end of the CSV's file name: the family, and the option where it has several. */
-export function csvSuffix(family: FamilyId, figure: FigureId) {
-  const options = familyOf(family).figures;
+export function csvSuffix(figure: FigureId) {
+  const { id: family, figures: options } = families.find((x) => x.figures.includes(figure))!;
   const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-");
   const option = options.length > 1 ? `-${slug(campaignFigures[figure].option)}` : "";
   return `-campaign-${family}${option}.csv`;

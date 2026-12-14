@@ -77,10 +77,14 @@ import type { LaneWar } from "./wars";
  * chart of the saves that are read, with the rest marked on its axis.
  */
 export function CampaignHistory({
-  figure: requested,
+  figure,
+  busy,
   campaign,
 }: {
+  /** The figure on screen, which follows a switch once the next one has its answers. */
   figure: FigureId;
+  /** Another figure is coming. */
+  busy: boolean;
   campaign: Eu4Campaign;
 }) {
   const { enabled, paused, playthroughId } = campaign;
@@ -107,14 +111,14 @@ export function CampaignHistory({
     });
   }, [playthroughId, openKey, openDay]);
 
-  // The figure and its snapshots are deferred: a switch or new snapshots keep the figure on
-  // screen until the next one has its answers, so the chart never shows empty or half drawn.
-  const figure = useDeferredValue(requested);
+  // The snapshots are deferred: new ones keep the figure on screen until it has their
+  // answers, so the chart never shows empty or half drawn.
   const selection = useDeferredValue(useCampaignSelection(campaign));
   const chart = useDeferredValue(campaign.saves.length >= 2);
   return (
     // Provinces' table fills the sheet and scrolls in place.
     <div
+      aria-busy={busy}
       className={cx(
         "relative flex flex-col gap-3",
         campaignFigures[figure].kind === "provinces" && "h-full",

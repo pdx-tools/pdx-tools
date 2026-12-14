@@ -1,3 +1,4 @@
+import { useDeferredValue } from "react";
 import { cx } from "class-variance-authority";
 import QuestionMarkCircleIcon from "@heroicons/react/24/outline/QuestionMarkCircleIcon";
 import { Button } from "@/components/Button";
@@ -78,7 +79,9 @@ function CampaignSheetContent() {
 function FiguresSheet() {
   const { expanded } = useCampaignSheet();
   const { setCampaignSheet } = useEu4Actions();
-  const figure = useCampaignFigure();
+  // The figure on screen follows a switch once it has its answers; its tools and CSV follow it.
+  const requested = useCampaignFigure();
+  const figure = useDeferredValue(requested);
   const campaign = useEu4Campaign();
   // Known saves, read or not, so the width changes only when a save is added.
   const chart = campaign.saves.length >= 2;
@@ -101,13 +104,13 @@ function FiguresSheet() {
               )}
               <span className="sr-only">{expanded ? "Fold" : "Expand"}</span>
             </Button>
-            <ChartRow />
+            <ChartRow shown={figure} />
           </>
         )
       }
       help={<CampaignHelpSheet figure={figure} campaignId={campaign.playthroughId} />}
     >
-      <CampaignHistory figure={figure} campaign={campaign} />
+      <CampaignHistory figure={figure} busy={figure !== requested} campaign={campaign} />
       {/* With a chart, the figure's foot holds the watch. */}
       {!chart && <WatchFoot />}
     </SheetFrame>

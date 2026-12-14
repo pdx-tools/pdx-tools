@@ -17,14 +17,17 @@ import {
 import { campaignFigures, csvSuffix, familyHint, familyOf, families } from "./figures";
 import type { FamilyId, FigureId } from "./figures";
 
-/** The chart's tools in the sheet's header: the figure, its countries and CSV. */
-export function ChartRow() {
+/**
+ * The chart's tools in the sheet's header: the figure, its countries and CSV.
+ * The CSV is of the figure on screen, which follows a switch once it draws.
+ */
+export function ChartRow({ shown }: { shown: FigureId }) {
   const { family } = useCampaignSheet();
   const figure = useCampaignFigure();
   const { setCampaignSheet } = useEu4Actions();
   const viz = useVisualization();
-  const filename = useSaveFilenameWith(csvSuffix(family, figure));
-  const kind = campaignFigures[figure].kind;
+  const filename = useSaveFilenameWith(csvSuffix(shown));
+  const kind = campaignFigures[shown].kind;
   // The world total has no countries; Provinces lists the filter's in its country menu.
   const filtered = kind !== "world";
   const csvLabel =

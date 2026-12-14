@@ -9,11 +9,9 @@ it("keeps each family's last option", () => {
 });
 
 it("names the chosen option in the CSV's file name", () => {
-  expect(csvSuffix("development", "autonomy-development")).toBe(
-    "-campaign-development-autonomy-adjusted.csv",
-  );
-  expect(csvSuffix("military", "navy")).toBe("-campaign-military-navy.csv");
-  expect(csvSuffix("casualties", "casualties")).toBe("-campaign-casualties.csv");
+  expect(csvSuffix("autonomy-development")).toBe("-campaign-development-autonomy-adjusted.csv");
+  expect(csvSuffix("navy")).toBe("-campaign-military-navy.csv");
+  expect(csvSuffix("casualties")).toBe("-campaign-casualties.csv");
 });
 
 it("never writes a value just under zero as -0", () => {
