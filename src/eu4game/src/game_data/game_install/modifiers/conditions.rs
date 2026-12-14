@@ -310,6 +310,7 @@ impl Conditions {
             script,
             words: atoms.to_vec(),
             params: Vec::new(),
+            attributes: Vec::new(),
         };
         let mut pushed = atoms.len();
         for block in blocks {
@@ -388,6 +389,8 @@ struct Compiler<'c, 's, 't, 'a> {
     words: Vec<u32>,
     /// The arguments of each scripted trigger being inlined
     params: Vec<HashMap<Vec<u8>, Vec<u8>>>,
+    /// The government attributes whose reforms are being inlined
+    attributes: Vec<Vec<u8>>,
 }
 
 /// Whether a list of statements drops the ones that are always true, as a
@@ -674,13 +677,16 @@ impl<'t, 'a> Compiler<'_, '_, 't, 'a> {
                 }
             }
             b"has_government_attribute" => {
-                let attribute = self.scalar(value);
-                let reforms = attribute.and_then(|x| self.script.attributes.get(x.as_slice()));
+                let attribute = self.scalar(value).unwrap_or_default();
+                let reforms = self.script.attributes.get(attribute.as_slice());
                 // An allow can ask for the attribute that it gives
-                let Some(reforms) = reforms.filter(|_| self.params.len() < MAX_INLINE_DEPTH) else {
+                let repeated = self.attributes.contains(&attribute);
+                let deep = self.params.len() >= MAX_INLINE_DEPTH;
+                let Some(reforms) = reforms.filter(|_| !repeated && !deep) else {
                     self.unsupported(key)?;
                     return Ok(true);
                 };
+                self.attributes.push(attribute);
                 for &(reform, allow) in reforms {
                     let reform = Windows1252Encoding::new().decode(reform);
                     let reform = self.conditions.string(&reform)?;
@@ -697,6 +703,7 @@ impl<'t, 'a> Compiler<'_, '_, 't, 'a> {
                 if reforms.len() > 1 {
                     self.push(Op::Or, reforms.len() as u32);
                 }
+                self.attributes.pop();
             }
             b"always" => match self.scalar(value).as_deref() {
                 Some(b"yes") => self.push(Op::True, 0),
@@ -1019,12 +1026,11 @@ pub(super) mod tests {
             assert_eq!(compile(trigger), expected, "{trigger}");
         }
 
-        // An attribute that its own allow asks for, until the depth of inlining
-        let itself = compile("has_government_attribute = itself");
-        let expected = "HasReform:three ".repeat(MAX_INLINE_DEPTH)
-            + "Unsupported:has_government_attribute"
-            + &" And(2)".repeat(MAX_INLINE_DEPTH);
-        assert_eq!(itself, expected);
+        // An attribute that its own allow asks for is not inlined again
+        assert_eq!(
+            compile("has_government_attribute = itself"),
+            "HasReform:three Unsupported:has_government_attribute And(2)"
+        );
     }
 
     #[test]
