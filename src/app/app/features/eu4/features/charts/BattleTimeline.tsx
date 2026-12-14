@@ -158,7 +158,7 @@ export function BattleTimeline({
             fort && lane.bins[i] === lane.bins[fort.dataIndex]
               ? `<div><b>${escapeEChartsHtml(x.name)}</b> ${x.date}</div>` +
                 `<div><span style="color:${fortColor(i)}">◆</span> ` +
-                escapeEChartsHtml(`${x.takenBy.name} took it from ${x.takenFrom.name}`) +
+                escapeEChartsHtml(`${x.takenFrom.name} → ${x.takenBy.name}`) +
                 `</div>`
               : [],
           );
