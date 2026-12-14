@@ -86,8 +86,8 @@ export function useEu4Campaign() {
   const waitingUploads = saves.filter(
     (x) => x.save.source.kind === "upload" && x.status === "pending",
   ).length;
-  // The session of the snapshots, which a clear or another campaign ends. In the memo, so
-  // the sheet's deferred renders keep the session that their snapshots are of.
+  // The session of the snapshots, which a clear or another campaign ends. The memo keeps it
+  // with them, so the sheet's deferred renders ask the session that their snapshots are of.
   const session = eu4Analysis.signal();
   // One value while nothing changes, so the sheet can defer it.
   return useMemo(

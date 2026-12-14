@@ -110,14 +110,18 @@ it("gives another figure of the same snapshots their answer at once", async () =
   expect(query).toHaveBeenCalledOnce();
 });
 
-it("asks again for the snapshots of a cleared session", async () => {
-  const { render, answered, clear } = setup();
+it("asks again for the snapshots of a cleared session, never for those it removed", async () => {
+  const { query, render, answered, clear } = setup();
   expect(render(["a"])).toBe("suspended");
   await answered(0, 1, ["a"]);
   clear();
   expect(render(["a"])).toBe("suspended");
   await answered(1, 2, ["a"]);
   expect(render(["a"])).toEqual(answer(2, ["a"]));
+
+  clear();
+  expect(render([])).toEqual({ result: null, snapshotIds: [], error: null });
+  expect(query).toHaveBeenCalledTimes(2);
 });
 
 it("shows a failure without asking again until the next figure mounts", async () => {

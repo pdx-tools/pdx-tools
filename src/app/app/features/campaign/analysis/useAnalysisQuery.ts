@@ -38,7 +38,9 @@ export function useAnalysisQuery<S extends AnalysisStore, B extends Batch<TypesO
   },
 ): QueryAnswer<Answers<TypesOf<S>, B>> {
   const { campaignId, session, queries } = ask;
-  const ids = useThrottled(JSON.stringify(ask.ids), REFRESH_MS);
+  const throttled = useThrottled(JSON.stringify(ask.ids), REFRESH_MS);
+  // A clear empties the snapshots at once, so the ones it removed are not asked for.
+  const ids = ask.ids.length ? throttled : "[]";
   const key =
     campaignId && ids !== "[]" && Object.values(queries).some((query) => query !== null)
       ? JSON.stringify([campaignId, ids, queries])
