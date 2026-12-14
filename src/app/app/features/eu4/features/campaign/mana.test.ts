@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { AnalysisSave } from "@/features/eu4/analysis/campaignSaves";
-import { baselineOf, sinceHead, emptyText, manaReading, manaFigure, notCarried } from "./mana";
+import { baselineOf, sinceHead, emptyText, manaFigure, notCarried } from "./mana";
 
 const save = (year: number, month = 1, day = 1) =>
   ({ date: { year, month, day } }) as unknown as AnalysisSave;
@@ -45,9 +45,4 @@ it("says what was not spent", () => {
   expect(emptyText({ ...empty, failed: true, reading: true })).toBeNull();
   // Stopped before the first snapshot: no result, nothing reading, and the band says why.
   expect(emptyText({ ...empty, hasResult: false })).toBeNull();
-  const idle = { countriesLoading: false, queryLoading: false, campaignReading: false };
-  expect(manaReading({ ...idle, hasResult: false })).toBe(false);
-  expect(manaReading({ ...idle, campaignReading: true, hasResult: false })).toBe(true);
-  expect(manaReading({ ...idle, campaignReading: true, hasResult: true })).toBe(false);
-  expect(manaReading({ ...idle, countriesLoading: true, hasResult: true })).toBe(true);
 });

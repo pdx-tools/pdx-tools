@@ -1,12 +1,8 @@
-import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type * as echarts from "echarts/core";
 import { Alert } from "@/components/Alert";
 import { EChart } from "@/components/viz/EChart";
 import type { EChartsOption } from "@/components/viz/EChart";
-import { useAnalysisQuery } from "@/features/campaign/analysis/useAnalysisQuery";
-import type { SnapshotSelection } from "@/features/campaign/analysis/session";
-import { eu4Analysis } from "@/features/eu4/analysis/analysisClient";
-import { useEu4History } from "@/features/eu4/analysis/store";
 import { useCampaignSheet } from "@/features/eu4/store";
 import { dateFromDayNumber, dayNumber, formatLongDate } from "@/features/timeline/date";
 import { formatInt } from "@/lib/format";
@@ -24,7 +20,6 @@ import {
   shares,
   signed,
   emptyText,
-  manaReading,
   notCarried,
   notCarriedText,
   typesText,
@@ -36,12 +31,12 @@ import {
 import { ManaViewRow } from "./ManaControls";
 import { alignColumns, lineageKey, nameOf, sourceText, unclearTags } from "./model";
 import { findKey } from "./history";
-import { useHeld } from "./useHeld";
 import type { CountryInfo } from "./model";
 
+import { useCampaignQuery } from "./useEu4Campaign";
 import type { Eu4Campaign } from "./useEu4Campaign";
 import { useWatchStart } from "./useWatchStart";
-import { FigureDrawn, selectSave, useCampaignView, useFocus } from "./view";
+import { selectSave, useCampaignView, useFocus } from "./view";
 
 /** One country's spend by use at each read save. */
 type UseLine = {
@@ -61,17 +56,15 @@ export function ManaUseView({
   figure,
   tags,
   countriesError,
-  selection,
   names,
   foot,
 }: {
   campaign: Eu4Campaign;
   figure: CampaignFigure;
-  /** The chart's countries, or null while they load or after they failed to. */
+  /** The chart's countries, or null after they failed to load. */
   tags: readonly CountryTag[] | null;
   /** Why the chart's countries could not be read. */
   countriesError: string | null;
-  selection: SnapshotSelection;
   names: ReadonlyMap<string, CountryInfo>;
   /** The sheet's foot, with a note on the countries that have no mana figures. */
   foot: (
@@ -80,30 +73,19 @@ export function ManaUseView({
   ) => React.ReactNode;
 }) {
   const { playthroughId } = campaign;
-  const view = useCampaignSheet().mana;
-  const queries = useMemo(
-    () => ({
-      uses: tags ? { kind: "manaUses" as const, tags: [...tags], types: chosenTypes(view) } : null,
-    }),
-    [tags, view],
-  );
+  // A toggle keeps the figure on screen until the answers of the new view.
+  const view = useDeferredValue(useCampaignSheet().mana);
   const {
     result: answers,
     snapshotIds,
     error: queryError,
-    loading: queryLoading,
-  } = useAnalysisQuery(eu4Analysis, useEu4History, playthroughId, queries, selection);
+  } = useCampaignQuery(campaign, {
+    uses: tags ? { kind: "manaUses", tags: [...tags], types: chosenTypes(view) } : null,
+  });
   const error = queryError ?? countriesError;
-  // A toggle of a type or a change of countries keeps the last answer until the next,
-  // with the types it is of, so the table never names other types over it.
-  const answer = useMemo(
-    () => ({ result: answers?.uses ?? null, snapshotIds, types: view.types }),
-    [answers, snapshotIds, view.types],
-  );
-  const { result, snapshotIds: ids, types } = useHeld(answer, !!answers);
-  const shown = { ...view, types };
+  const result = answers?.uses ?? null;
   const { columns, lines, missing, unclear, spentNothing } = useMemo(() => {
-    const { columns, at } = alignColumns(ids, campaign.saves);
+    const { columns, at } = alignColumns(snapshotIds, campaign.saves);
     const lines: UseLine[] = (result ?? []).flatMap((x) => {
       const values = at.map((i) => x.values[i] ?? null);
       if (!values.some((uses) => uses && uses.some((v) => v > 0))) return [];
@@ -124,7 +106,7 @@ export function ManaUseView({
     // Carried, with nothing spent on the types.
     const spentNothing = !!result?.length && !lines.length && !unclear.length;
     return { columns, lines, missing, unclear, spentNothing };
-  }, [result, ids, campaign.saves, names, tags]);
+  }, [result, snapshotIds, campaign.saves, names, tags]);
 
   // The subject: the one chosen here, else the followed country, else a played one.
   const focus = useFocus(playthroughId);
@@ -178,16 +160,11 @@ export function ManaUseView({
     />
   );
   const empty = emptyText({
-    reading: manaReading({
-      countriesLoading: tags === null && !countriesError,
-      queryLoading,
-      campaignReading: !!campaign.progress,
-      hasResult: !!result,
-    }),
+    reading: !!campaign.progress && !result,
     failed: !!error,
     hasResult: !!result,
     allSpentNothing: spentNothing,
-    view: { ...shown, use: "all" },
+    view: { ...view, use: "all" },
   });
   if (!subject || selected < 0 || !columns.length) {
     return (
@@ -266,12 +243,12 @@ export function ManaUseView({
           />
           <table className="min-w-64 grow self-start text-sm tabular-nums">
             <caption className="sr-only">
-              {subject.name}, {typesText(shown)} by use, {formatLongDate(columns[at].date)}
+              {subject.name}, {typesText(view)} by use, {formatLongDate(columns[at].date)}
             </caption>
             <thead>
               <tr className="text-xs text-gray-600 dark:text-gray-300">
                 <th className="text-left font-normal">
-                  {typesText(shown)[0].toUpperCase() + typesText(shown).slice(1)}
+                  {typesText(view)[0].toUpperCase() + typesText(view).slice(1)}
                 </th>
                 {/* Wide enough for any year and date, so pointing along the chart never reflows. */}
                 <th className="min-w-24 text-right font-normal whitespace-nowrap">
@@ -419,65 +396,60 @@ function UseChart({
   const [rule, setRule] = useState<{ column: number; x: number; y: number; width: number } | null>(
     null,
   );
-  const drawn = useContext(FigureDrawn);
-  const onInit = useCallback(
-    (chart: echarts.ECharts) => {
-      const zr = chart.getZr();
-      // The save with figures nearest the pointer, or -1 off the plot.
-      const nearest = (offsetX: number) => {
-        const { days, line } = latest.current;
-        if (offsetX < GRID.left - 6 || offsetX > chart.getWidth() - GRID.right + 6) return -1;
-        // An axis alone converts one coordinate, not a point.
-        const day = chart.convertFromPixel({ xAxisIndex: 0 }, offsetX);
-        let best = -1;
-        days.forEach((x, i) => {
-          if (line.values[i] && (best < 0 || Math.abs(x - day) < Math.abs(days[best] - day)))
-            best = i;
-        });
-        return best;
-      };
-      const click = (event: { offsetX: number }) => {
-        const best = nearest(event.offsetX);
-        if (best >= 0) latest.current.onSelect(best);
-      };
-      zr.on("click", click);
-      // Pointing at a save marks it, and the table shows it.
-      let shown = -1;
-      const move = (event: { offsetX: number }) => {
-        const { days, line, onHover } = latest.current;
-        const best = nearest(event.offsetX);
-        if (best === shown) return;
-        shown = best;
-        if (best < 0) {
-          setRule(null);
-          onHover(null);
-          return;
-        }
-        const total = line.values[best]!.reduce((a, b) => a + b, 0);
-        setRule({
-          column: best,
-          x: chart.convertToPixel({ xAxisIndex: 0 }, days[best]),
-          y: chart.convertToPixel({ yAxisIndex: 0 }, total),
-          width: chart.getWidth(),
-        });
-        onHover(best);
-      };
-      const out = () => {
-        shown = -1;
+  const onInit = useCallback((chart: echarts.ECharts) => {
+    const zr = chart.getZr();
+    // The save with figures nearest the pointer, or -1 off the plot.
+    const nearest = (offsetX: number) => {
+      const { days, line } = latest.current;
+      if (offsetX < GRID.left - 6 || offsetX > chart.getWidth() - GRID.right + 6) return -1;
+      // An axis alone converts one coordinate, not a point.
+      const day = chart.convertFromPixel({ xAxisIndex: 0 }, offsetX);
+      let best = -1;
+      days.forEach((x, i) => {
+        if (line.values[i] && (best < 0 || Math.abs(x - day) < Math.abs(days[best] - day)))
+          best = i;
+      });
+      return best;
+    };
+    const click = (event: { offsetX: number }) => {
+      const best = nearest(event.offsetX);
+      if (best >= 0) latest.current.onSelect(best);
+    };
+    zr.on("click", click);
+    // Pointing at a save marks it, and the table shows it.
+    let shown = -1;
+    const move = (event: { offsetX: number }) => {
+      const { days, line, onHover } = latest.current;
+      const best = nearest(event.offsetX);
+      if (best === shown) return;
+      shown = best;
+      if (best < 0) {
         setRule(null);
-        latest.current.onHover(null);
-      };
-      zr.on("mousemove", move);
-      zr.on("globalout", out);
-      drawn?.();
-      return () => {
-        zr.off("click", click);
-        zr.off("mousemove", move);
-        zr.off("globalout", out);
-      };
-    },
-    [drawn],
-  );
+        onHover(null);
+        return;
+      }
+      const total = line.values[best]!.reduce((a, b) => a + b, 0);
+      setRule({
+        column: best,
+        x: chart.convertToPixel({ xAxisIndex: 0 }, days[best]),
+        y: chart.convertToPixel({ yAxisIndex: 0 }, total),
+        width: chart.getWidth(),
+      });
+      onHover(best);
+    };
+    const out = () => {
+      shown = -1;
+      setRule(null);
+      latest.current.onHover(null);
+    };
+    zr.on("mousemove", move);
+    zr.on("globalout", out);
+    return () => {
+      zr.off("click", click);
+      zr.off("mousemove", move);
+      zr.off("globalout", out);
+    };
+  }, []);
   return (
     // On a narrow sheet the plot takes the width and the table stands under it.
     <div role="img" aria-label={label} className="relative min-w-80 grow basis-[32rem]">

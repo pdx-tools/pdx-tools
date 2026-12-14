@@ -1,17 +1,13 @@
-import { createContext } from "react";
 import { create } from "zustand";
-import type { ChartCountries } from "@/wasm/wasm_eu4";
 import { NO_FOCUS } from "./history";
 import type { Focus } from "./history";
 
 /**
  * What the Campaign sheet keeps for a campaign while saves open and close
- * and the reader moves between figures: the pinned countries, the selected
- * save, the subject and pins, and the zoom.
+ * and the reader moves between figures: the selected save, the subject and
+ * pins, and the zoom.
  */
 export const useCampaignView = create<{
-  /** The chart countries stay pinned until the filter or the campaign changes. */
-  pinned: { campaignId: string; filter: string; countries: ChartCountries } | null;
   /** The key of the selected campaign save. */
   selected: { campaignId: string; saveKey: string } | null;
   /**
@@ -34,7 +30,6 @@ export const useCampaignView = create<{
     latest?: number;
   } | null;
 }>()(() => ({
-  pinned: null,
   selected: null,
   lastOpen: null,
   focus: null,
@@ -70,9 +65,3 @@ export function setZoom(
 ) {
   useCampaignView.setState({ zoom: { campaignId, view, fitted, war, latest } });
 }
-
-/**
- * Called by a figure drawn out of sight once its chart has drawn, so that it
- * takes the place of the figure on screen; null for the figure on screen.
- */
-export const FigureDrawn = createContext<(() => void) | null>(null);

@@ -123,9 +123,6 @@ export type QueryOutcome<T> =
 
 export type QueryReply<T> = {
   generation: number;
-  /** The query and its arguments, as the subscriber identifies them. */
-  identity: string;
-  sequence: number;
   /** The snapshots that the query read, in date order. */
   snapshotIds: string[];
   outcome: QueryOutcome<T>;

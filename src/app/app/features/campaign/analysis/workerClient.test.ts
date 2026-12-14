@@ -335,8 +335,6 @@ it("sends a batch with the current generation and selection, and names each answ
   }));
   const call = {
     campaignId: "c",
-    identity: "i",
-    sequence: 3,
     queries: { name: { kind: "name" as const }, skipped: null, total: { kind: "total" as const } },
   };
   const reply = await worker.query(call);
@@ -348,8 +346,6 @@ it("sends a batch with the current generation and selection, and names each answ
   }>();
   expect(reply).toEqual({
     generation: 1,
-    identity: "i",
-    sequence: 3,
     snapshotIds: ["a"],
     outcome: { status: "ok", value: { name: "seven", skipped: null, total: 7 } },
   });

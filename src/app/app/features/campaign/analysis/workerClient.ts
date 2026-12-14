@@ -49,8 +49,6 @@ export type QueryCall<B> = {
   campaignId: string;
   /** All snapshots of the campaign when not given. */
   selection?: SnapshotSelection;
-  identity: string;
-  sequence: number;
   /** One request: every query reads the same snapshots. */
   queries: B;
 };
@@ -327,7 +325,7 @@ function createSession<S extends AnalysisStore>({
   const query = async <B extends Batch<TypesOf<S>>>(
     call: QueryCall<B>,
   ): Promise<QueryReply<Answers<TypesOf<S>, B>>> => {
-    const { identity, sequence, campaignId, selection = { kind: "all" }, queries } = call;
+    const { campaignId, selection = { kind: "all" }, queries } = call;
     const named = Object.entries(queries);
     const asked = named.flatMap(([, query]) => (query === null ? [] : [query]));
     const reply = await instance().client.query({
@@ -347,13 +345,7 @@ function createSession<S extends AnalysisStore>({
       );
       outcome = { status: "ok", value: value as Answers<TypesOf<S>, B> };
     }
-    return {
-      generation: reply.generation,
-      identity,
-      sequence,
-      snapshotIds: reply.snapshotIds,
-      outcome,
-    };
+    return { generation: reply.generation, snapshotIds: reply.snapshotIds, outcome };
   };
 
   const restore: StoringAnalysisWorkerClient<S>["restore"] = async (campaignId, lease) => {

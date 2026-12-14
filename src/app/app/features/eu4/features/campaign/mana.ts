@@ -174,18 +174,6 @@ export function notCarried(
 export const notCarriedText = (names: readonly string[]) => `${listText(names)}: no mana figures`;
 
 /**
- * True while something can still give a mana view its figures: the chart's
- * countries load, the query runs, or the campaign reads saves and none has
- * given a result yet. A stopped, failed or full campaign is not reading.
- */
-export const manaReading = (state: {
-  countriesLoading: boolean;
-  queryLoading: boolean;
-  campaignReading: boolean;
-  hasResult: boolean;
-}) => state.countriesLoading || state.queryLoading || (state.campaignReading && !state.hasResult);
-
-/**
  * What a mana view says when it has no rows: still reading, every country of
  * the chart spent nothing on the choice, or none is carried. Without a
  * result and nothing reading, such as after a stop, it says nothing: the band

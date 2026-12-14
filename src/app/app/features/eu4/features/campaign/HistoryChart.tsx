@@ -1,13 +1,4 @@
-import {
-  memo,
-  useCallback,
-  useContext,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type * as echarts from "echarts/core";
 import { EChart } from "@/components/viz/EChart";
 import { isDarkMode } from "@/lib/dark";
@@ -29,7 +20,6 @@ import {
 import type { StandingHeads, StandingRow, StandingsLayout } from "./Standings";
 import { timeTicks } from "./timeTicks";
 import { LANE_GAP, WarLane, laneRoomFor } from "./WarLane";
-import { FigureDrawn } from "./view";
 import { laneBars } from "./wars";
 import type { LaneWar } from "./wars";
 
@@ -462,143 +452,136 @@ export function HistoryChart(props: HistoryChartProps) {
     rehover.current();
   }, [option]);
 
-  // A figure drawn out of sight takes the screen once its lines are drawn, which the
-  // chart does as it starts.
-  const onDrawn = useContext(FigureDrawn);
-  const onInit = useCallback(
-    (chart: echarts.ECharts) => {
-      chartRef.current = chart;
-      const zr = chart.getZr();
-      let pointedKey: string | null = null;
-      let shown: number | null = null;
-      const inside = (x: number, y: number) => {
-        const { live } = latest.current;
-        return (
-          x >= live.left - 6 &&
-          x <= live.left + live.width + 6 &&
-          y >= live.top - 16 &&
-          y <= live.top + live.height + 8
-        );
+  const onInit = useCallback((chart: echarts.ECharts) => {
+    chartRef.current = chart;
+    const zr = chart.getZr();
+    let pointedKey: string | null = null;
+    let shown: number | null = null;
+    const inside = (x: number, y: number) => {
+      const { live } = latest.current;
+      return (
+        x >= live.left - 6 &&
+        x <= live.left + live.width + 6 &&
+        y >= live.top - 16 &&
+        y <= live.top + live.height + 8
+      );
+    };
+    const columnAt = (x: number) => {
+      const { props, live } = latest.current;
+      const day = live.from + ((x - live.left) / live.width) * (live.to - live.from);
+      return nearestColumn(props.days, day, [live.from, live.to]);
+    };
+    const hit = (x: number, y: number) => {
+      const { props, live } = latest.current;
+      if (!inside(x, y)) return { column: -1, key: null };
+      const column = columnAt(x);
+      if (column < 0 || props.world) return { column, key: null };
+      const day = live.from + ((x - live.left) / live.width) * (live.to - live.from);
+      const atSave = Math.abs(live.x(props.days[column]) - x) <= 8;
+      // Lines in front first; within a role, a later series is drawn over an earlier one.
+      const rank = { subject: 0, compared: 1, plain: 2, grey: 3 } as const;
+      const order = props.lines
+        .map((line, index) => ({ line, index }))
+        .sort((a, b) => rank[a.line.role] - rank[b.line.role] || b.index - a.index);
+      let key: string | null = null;
+      let best = 7;
+      for (const { line } of order) {
+        const value =
+          valueNear(line, props.days, day, column) ?? (atSave ? line.values[column] : null);
+        if (value === null || value === undefined) continue;
+        const distance = Math.abs(live.y(value) - y);
+        if (distance < best) {
+          best = distance;
+          key = line.key;
+        }
+      }
+      return { column, key };
+    };
+    rehover.current = () => {
+      const at = pointerAt.current;
+      const { column, key } = at ? hit(at.x, at.y) : { column: -1, key: null };
+      const next = column >= 0 ? column : null;
+      if (next !== shown) {
+        shown = next;
+        setHover(next);
+      }
+      // The line, or the save, under a resting pointer can change too.
+      if (at) zr.setCursorStyle(key || column >= 0 ? "pointer" : "default");
+      if (at && key !== pointedKey) {
+        pointedKey = key;
+        latest.current.props.onPoint(key);
+      }
+    };
+    zr.on("mousemove", (event) => {
+      pointerAt.current = { x: event.offsetX, y: event.offsetY };
+      const { column, key } = hit(event.offsetX, event.offsetY);
+      // A click on a line follows its country, and anywhere else on the plot selects the save.
+      zr.setCursorStyle(key || column >= 0 ? "pointer" : "default");
+      const next = column >= 0 ? column : null;
+      if (next !== shown) {
+        shown = next;
+        setHover(next);
+      }
+      if (key !== pointedKey) {
+        pointedKey = key;
+        latest.current.props.onPoint(key);
+      }
+    });
+    zr.on("globalout", () => {
+      pointerAt.current = null;
+      shown = null;
+      setHover(null);
+      if (pointedKey !== null) {
+        pointedKey = null;
+        latest.current.props.onPoint(null);
+      }
+    });
+    zr.on("click", (event) => {
+      const { column, key } = hit(event.offsetX, event.offsetY);
+      if (key) latest.current.props.onPick(key);
+      else if (column >= 0) latest.current.props.onSelect(column);
+    });
+    // The strip moves the view at once: the overlay follows the event, and the view
+    // is kept once the hand rests.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    chart.on("datazoom", (event: unknown) => {
+      const raw = event as {
+        batch?: { start?: number; end?: number }[];
+        start?: number;
+        end?: number;
       };
-      const columnAt = (x: number) => {
-        const { props, live } = latest.current;
-        const day = live.from + ((x - live.left) / live.width) * (live.to - live.from);
-        return nearestColumn(props.days, day, [live.from, live.to]);
-      };
-      const hit = (x: number, y: number) => {
-        const { props, live } = latest.current;
-        if (!inside(x, y)) return { column: -1, key: null };
-        const column = columnAt(x);
-        if (column < 0 || props.world) return { column, key: null };
-        const day = live.from + ((x - live.left) / live.width) * (live.to - live.from);
-        const atSave = Math.abs(live.x(props.days[column]) - x) <= 8;
-        // Lines in front first; within a role, a later series is drawn over an earlier one.
-        const rank = { subject: 0, compared: 1, plain: 2, grey: 3 } as const;
-        const order = props.lines
-          .map((line, index) => ({ line, index }))
-          .sort((a, b) => rank[a.line.role] - rank[b.line.role] || b.index - a.index);
-        let key: string | null = null;
-        let best = 7;
-        for (const { line } of order) {
-          const value =
-            valueNear(line, props.days, day, column) ?? (atSave ? line.values[column] : null);
-          if (value === null || value === undefined) continue;
-          const distance = Math.abs(live.y(value) - y);
-          if (distance < best) {
-            best = distance;
-            key = line.key;
-          }
+      const at = raw.batch?.[0] ?? raw;
+      const { props } = latest.current;
+      // The whole is the axis, which also places the saves not read yet.
+      const [first, last] = latest.current.extent;
+      if (at.start === undefined || at.end === undefined) return;
+      // The overlay follows the bounds ECharts applied; whole days are kept once the hand rests.
+      const applied = (
+        chart.getOption() as { dataZoom?: { startValue?: number; endValue?: number }[] }
+      ).dataZoom?.[0];
+      const view: [number, number] = [
+        applied?.startValue ?? first + ((last - first) * at.start) / 100,
+        applied?.endValue ?? first + ((last - first) * at.end) / 100,
+      ];
+      const base = props.view ?? [first, last];
+      const key = `${base[0]}:${base[1]}`;
+      setDrag({ key, view });
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        // A zoom set meanwhile, by the keys or a chip, wins over this drag.
+        const now = latest.current.props.view ?? [first, last];
+        if (`${now[0]}:${now[1]}` === key) {
+          const whole = view[0] <= first && view[1] >= last;
+          latest.current.props.onZoom(whole ? null : [Math.round(view[0]), Math.round(view[1])]);
         }
-        return { column, key };
-      };
-      rehover.current = () => {
-        const at = pointerAt.current;
-        const { column, key } = at ? hit(at.x, at.y) : { column: -1, key: null };
-        const next = column >= 0 ? column : null;
-        if (next !== shown) {
-          shown = next;
-          setHover(next);
-        }
-        // The line, or the save, under a resting pointer can change too.
-        if (at) zr.setCursorStyle(key || column >= 0 ? "pointer" : "default");
-        if (at && key !== pointedKey) {
-          pointedKey = key;
-          latest.current.props.onPoint(key);
-        }
-      };
-      zr.on("mousemove", (event) => {
-        pointerAt.current = { x: event.offsetX, y: event.offsetY };
-        const { column, key } = hit(event.offsetX, event.offsetY);
-        // A click on a line follows its country, and anywhere else on the plot selects the save.
-        zr.setCursorStyle(key || column >= 0 ? "pointer" : "default");
-        const next = column >= 0 ? column : null;
-        if (next !== shown) {
-          shown = next;
-          setHover(next);
-        }
-        if (key !== pointedKey) {
-          pointedKey = key;
-          latest.current.props.onPoint(key);
-        }
-      });
-      zr.on("globalout", () => {
-        pointerAt.current = null;
-        shown = null;
-        setHover(null);
-        if (pointedKey !== null) {
-          pointedKey = null;
-          latest.current.props.onPoint(null);
-        }
-      });
-      zr.on("click", (event) => {
-        const { column, key } = hit(event.offsetX, event.offsetY);
-        if (key) latest.current.props.onPick(key);
-        else if (column >= 0) latest.current.props.onSelect(column);
-      });
-      // The strip moves the view at once: the overlay follows the event, and the view
-      // is kept once the hand rests.
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      chart.on("datazoom", (event: unknown) => {
-        const raw = event as {
-          batch?: { start?: number; end?: number }[];
-          start?: number;
-          end?: number;
-        };
-        const at = raw.batch?.[0] ?? raw;
-        const { props } = latest.current;
-        // The whole is the axis, which also places the saves not read yet.
-        const [first, last] = latest.current.extent;
-        if (at.start === undefined || at.end === undefined) return;
-        // The overlay follows the bounds ECharts applied; whole days are kept once the hand rests.
-        const applied = (
-          chart.getOption() as { dataZoom?: { startValue?: number; endValue?: number }[] }
-        ).dataZoom?.[0];
-        const view: [number, number] = [
-          applied?.startValue ?? first + ((last - first) * at.start) / 100,
-          applied?.endValue ?? first + ((last - first) * at.end) / 100,
-        ];
-        const base = props.view ?? [first, last];
-        const key = `${base[0]}:${base[1]}`;
-        setDrag({ key, view });
-        clearTimeout(timer);
-        timer = setTimeout(() => {
-          // A zoom set meanwhile, by the keys or a chip, wins over this drag.
-          const now = latest.current.props.view ?? [first, last];
-          if (`${now[0]}:${now[1]}` === key) {
-            const whole = view[0] <= first && view[1] >= last;
-            latest.current.props.onZoom(whole ? null : [Math.round(view[0]), Math.round(view[1])]);
-          }
-          setDrag(null);
-        }, 250);
-      });
-      onDrawn?.();
-      return () => {
-        clearTimeout(timer);
-        chartRef.current = null;
-      };
-    },
-    [onDrawn],
-  );
+        setDrag(null);
+      }, 250);
+    });
+    return () => {
+      clearTimeout(timer);
+      chartRef.current = null;
+    };
+  }, []);
 
   // A scrolling table's head stands above the list, which keeps its place.
   const standingsTop = placement.layout.kind === "flow" ? TOP - 12 - (heads ? HEAD_HEIGHT : 0) : 0;

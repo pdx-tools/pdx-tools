@@ -1,10 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, use, useDeferredValue, useEffect, useMemo, useRef } from "react";
 import { cx } from "class-variance-authority";
 import { Alert } from "@/components/Alert";
 import { Button } from "@/components/Button";
 import { useVisualizationDispatch } from "@/components/viz";
-import { useAnalysisQuery } from "@/features/campaign/analysis/useAnalysisQuery";
-import type { SnapshotSelection } from "@/features/campaign/analysis/session";
 import { dateFromDayNumber, dayNumber, formatLongDate } from "@/features/timeline/date";
 import { eu4Analysis } from "@/features/eu4/analysis/analysisClient";
 import { useEu4History } from "@/features/eu4/analysis/store";
@@ -14,7 +12,6 @@ import { getEu4Worker } from "@/features/eu4/worker/getEu4Worker";
 import type { ChartCountries, CountryMetric, CountryTag, ManaFigure } from "@/wasm/wasm_eu4";
 import { CountryMenu, useProvincesFigure } from "./ProvincesFigure";
 import { firstSaveIn } from "./provinces";
-import { useHeld } from "./useHeld";
 import { useWatchStart } from "./useWatchStart";
 import { useCampaignSheet } from "@/features/eu4/store";
 import {
@@ -30,7 +27,6 @@ import {
   useFullName,
   useName,
   emptyText,
-  manaReading,
   notCarried,
   notCarriedText,
 } from "./mana";
@@ -66,11 +62,13 @@ import { PendingMark, byStatus } from "./HistoryOverlay";
 import type { PendingSave } from "./HistoryOverlay";
 import { NextStep, canWatchFiles } from "@/features/eu4/features/campaign/NextStep";
 import { useHistoryModel } from "./useHistoryModel";
-import { FigureDrawn, selectSave, setZoom, useCampaignView, useZoom } from "./view";
+import { selectSave, setZoom, useCampaignView, useZoom } from "./view";
 import { isGeneratedTag } from "./history";
 import { captureException } from "@/lib/captureException";
 import { getErrorMessage } from "@/lib/getErrorMessage";
+import { shownIds, useCampaignQuery } from "./useEu4Campaign";
 import type { Eu4Campaign } from "./useEu4Campaign";
+import { promiseCache, scopedPromiseCache } from "@/lib/promiseCache";
 import { laneWars, warWindow } from "./wars";
 import type { LaneWar } from "./wars";
 
@@ -82,13 +80,13 @@ const COUNTRY_LIMIT = 20;
  * chart of the saves that are read, with the rest marked on its axis.
  */
 export function CampaignHistory({
-  figure: id,
-  campaign,
+  figure,
+  campaign: live,
 }: {
   figure: FigureId;
   campaign: Eu4Campaign;
 }) {
-  const { enabled, paused, playthroughId } = campaign;
+  const { enabled, paused, playthroughId } = live;
   // Local saves are read without a press; a stopped campaign waits for Resume.
   useEffect(() => {
     if (playthroughId && !enabled && !paused)
@@ -96,7 +94,7 @@ export function CampaignHistory({
   }, [playthroughId, enabled, paused]);
   // The selection follows a step to another save, as the open marker does, and a
   // watched write dated before the last, as when the player loaded an older save.
-  const open = campaign.saves.find((x) => x.save.isOpen);
+  const open = live.saves.find((x) => x.save.isOpen);
   const openKey = open?.save.key ?? null;
   const openDay = open ? dayNumber(open.date) : null;
   useEffect(() => {
@@ -112,25 +110,44 @@ export function CampaignHistory({
     });
   }, [playthroughId, openKey, openDay]);
 
-  // Another figure draws out of sight while the last stays on screen, and takes its
-  // place once its chart has drawn, so a switch never shows an empty or half-drawn chart.
-  const [shown, setShown] = useState(id);
-  const next = id === shown ? null : id;
-  // A figure with no chart to draw, such as one without figures yet, takes its place soon.
-  useEffect(() => {
-    if (!next) return;
-    const timer = setTimeout(() => setShown(next), 300);
-    return () => clearTimeout(timer);
-  }, [next]);
-  const figures = next ? [shown, next] : [shown];
+  // The figure and its saves are deferred: a switch or new saves keep the figure on screen
+  // until the next one has its answers, so the chart never shows empty or half drawn.
+  const id = useDeferredValue(figure);
+  const campaign = useDeferredValue(live);
+  return (
+    // Provinces' table fills the sheet and scrolls in place.
+    <div
+      className={cx(
+        "relative flex flex-col gap-3",
+        campaignFigures[id].kind === "provinces" && "h-full",
+      )}
+    >
+      <AnalysisBand campaign={live} />
+      {/* Only the first answers show the fallback: later ones come in deferred renders. */}
+      <Suspense>
+        {campaign.saves.length < 2 ? (
+          <NextStep
+            date={campaign.saves[0]?.date ?? null}
+            pause={pauseNote(campaign.pause, campaign.issues)}
+            onResume={campaign.resume}
+          />
+        ) : (
+          <FigureView key={id} campaign={campaign} figure={campaignFigures[id]} />
+        )}
+      </Suspense>
+    </div>
+  );
+}
 
+/** The chart of a figure, by its kind, and the CSV of the sheet. */
+function FigureView({ campaign, figure }: { campaign: Eu4Campaign; figure: CampaignFigure }) {
+  const countries = useChartCountries(campaign.playthroughId);
   // The CSV has every figure of the chart's countries; Provinces makes its own.
-  const { chart } = useChartCountries(playthroughId);
-  const tags = chart?.tags;
-  const countries = useEu4Countries();
-  const names = useMemo(() => new Map(countries.map((x) => [x.tag, x])), [countries]);
+  const tags = countries.chart?.tags;
+  const all = useEu4Countries();
+  const names = useMemo(() => new Map(all.map((x) => [x.tag, x])), [all]);
   const visualizationDispatch = useVisualizationDispatch();
-  const ownCsv = campaignFigures[id].kind === "provinces";
+  const ownCsv = figure.kind === "provinces";
   useEffect(() => {
     if (ownCsv) return;
     visualizationDispatch({
@@ -138,54 +155,23 @@ export function CampaignHistory({
       getCsvData: () => everyFigureCsv(campaign, tags ?? [], names),
     });
   }, [ownCsv, campaign, tags, names, visualizationDispatch]);
-  return (
-    // Provinces' table fills the sheet and scrolls in place.
-    <div
-      className={cx(
-        "relative flex flex-col gap-3",
-        figures.some((x) => campaignFigures[x].kind === "provinces") && "h-full",
-      )}
-    >
-      <AnalysisBand campaign={campaign} />
-      {campaign.saves.length < 2 ? (
-        <NextStep
-          date={campaign.saves[0]?.date ?? null}
-          pause={pauseNote(campaign.pause, campaign.issues)}
-          onResume={campaign.resume}
-        />
-      ) : (
-        figures.map((x) => (
-          <div
-            key={x}
-            inert={x === next}
-            className={
-              x === next ? "invisible absolute inset-0 flex flex-col overflow-hidden" : "contents"
-            }
-          >
-            <FigureDrawn value={x === next ? () => setShown(x) : null}>
-              <FigureView campaign={campaign} figure={campaignFigures[x]} />
-            </FigureDrawn>
-          </div>
-        ))
-      )}
-    </div>
-  );
-}
-
-/** The chart of a figure, by its kind. */
-function FigureView({ campaign, figure }: { campaign: Eu4Campaign; figure: CampaignFigure }) {
   switch (figure.kind) {
     case "country":
-      return <CountryFigure campaign={campaign} figure={figure} metric={figure.metric} />;
+      return <CountryFigure campaign={campaign} figure={figure} countries={countries} />;
     case "world":
       return <WorldFigure campaign={campaign} figure={figure} />;
     case "provinces":
-      return <ProvincesFigure campaign={campaign} figure={figure} />;
+      return <ProvincesFigure campaign={campaign} figure={figure} countries={countries} />;
     case "mana":
       return figure.view === "use" ? (
-        <ManaUseFigure campaign={campaign} figure={figure} />
+        <ManaUseFigure campaign={campaign} figure={figure} countries={countries} />
       ) : (
-        <ManaCountryFigure campaign={campaign} figure={figure} option={figure.view} />
+        <ManaCountryFigure
+          campaign={campaign}
+          figure={figure}
+          option={figure.view}
+          countries={countries}
+        />
       );
     default:
       return figure satisfies never;
@@ -206,14 +192,7 @@ function WorldFigure({
   campaign: Eu4Campaign;
   figure: Extract<CampaignFigure, { kind: "world" }>;
 }) {
-  const queries = useMemo(() => ({ world: worldQuery(figure) }), [figure]);
-  const { result, snapshotIds, error } = useAnalysisQuery(
-    eu4Analysis,
-    useEu4History,
-    campaign.playthroughId,
-    queries,
-    useShownSnapshots(campaign),
-  );
+  const { result, snapshotIds, error } = useCampaignQuery(campaign, { world: worldQuery(figure) });
   const data = useMemo(
     () => worldData(result?.world ?? null, snapshotIds, campaign.saves),
     [result, snapshotIds, campaign.saves],
@@ -250,10 +229,16 @@ function worldData(
 }
 
 /** The followed country's provinces, drawn in the sheet's chart and table. */
-function ProvincesFigure({ campaign, figure }: { campaign: Eu4Campaign; figure: CampaignFigure }) {
-  const { chart, error: chartError } = useChartCountries(campaign.playthroughId);
-  const shown = useShownSnapshots(campaign);
-  const { data, error, country, table } = useProvincesFigure(campaign, chart, shown);
+function ProvincesFigure({
+  campaign,
+  figure,
+  countries: { chart, error: chartError },
+}: {
+  campaign: Eu4Campaign;
+  figure: CampaignFigure;
+  countries: ChartCountriesRead;
+}) {
+  const { data, error, country, table } = useProvincesFigure(campaign, chart);
   return (
     <CampaignView
       campaign={campaign}
@@ -333,9 +318,7 @@ async function everyFigureCsv(
   }
   const reply = await eu4Analysis.query({
     campaignId,
-    identity: "csv",
-    sequence: 0,
-    selection: shownSelection(saves),
+    selection: { kind: "ids", ids: shownIds(saves) },
     queries,
   });
   // Another read or a watched write started a new session of the figures.
@@ -356,24 +339,20 @@ async function everyFigureCsv(
 function CountryFigure({
   campaign,
   figure,
-  metric,
+  countries: { chart, error: chartError },
 }: {
   campaign: Eu4Campaign;
-  figure: CampaignFigure;
-  metric: CountryMetric;
+  figure: Extract<CampaignFigure, { kind: "country" }>;
+  countries: ChartCountriesRead;
 }) {
-  const { chart, error: chartError } = useChartCountries(campaign.playthroughId);
-  const shown = useShownSnapshots(campaign);
   const tags = chart?.tags ?? null;
-  const queries = useMemo(
-    () => ({ series: tags ? { kind: "countrySeries" as const, tags, metric } : null }),
-    [tags, metric],
-  );
   const {
     result: answers,
     snapshotIds,
     error,
-  } = useAnalysisQuery(eu4Analysis, useEu4History, campaign.playthroughId, queries, shown);
+  } = useCampaignQuery(campaign, {
+    series: tags ? { kind: "countrySeries", tags, metric: figure.metric } : null,
+  });
   const result = answers?.series ?? null;
   const data = useMemo((): CampaignData => {
     const { columns, at } = alignColumns(snapshotIds, campaign.saves);
@@ -383,26 +362,27 @@ function CountryFigure({
       unclear: result ? unclearTags(result) : [],
     };
   }, [result, snapshotIds, campaign.saves]);
-  // Held, so a wait for more countries keeps the lines.
-  // The rows are held with the chart they belong to, so a filter change draws neither
-  // the old rows as the world total nor the new filter's notes beside them.
-  const now = useMemo(() => ({ data, chart }), [data, chart]);
-  const { data: kept, chart: keptChart } = useHeld(now, !!result);
   return (
     <CampaignView
       campaign={campaign}
       figure={figure}
-      data={kept}
+      data={data}
       error={error ?? chartError}
-      chart={keptChart}
+      chart={chart}
     />
   );
 }
 
 /** By use: the chart's countries and the sheet's parts around the use view. */
-function ManaUseFigure({ campaign, figure }: { campaign: Eu4Campaign; figure: CampaignFigure }) {
-  const { chart, error: chartError } = useChartCountries(campaign.playthroughId);
-  const shown = useShownSnapshots(campaign);
+function ManaUseFigure({
+  campaign,
+  figure,
+  countries: { chart, error: chartError },
+}: {
+  campaign: Eu4Campaign;
+  figure: CampaignFigure;
+  countries: ChartCountriesRead;
+}) {
   const countries = useEu4Countries();
   const names = useMemo(() => new Map(countries.map((x) => [x.tag, x])), [countries]);
   const tags = chart?.tags ?? null;
@@ -412,7 +392,6 @@ function ManaUseFigure({ campaign, figure }: { campaign: Eu4Campaign; figure: Ca
       figure={figure}
       tags={tags}
       countriesError={chartError}
-      selection={shown}
       names={names}
       foot={(notCarried, unclear) => (
         <Foot
@@ -431,40 +410,33 @@ function ManaCountryFigure({
   campaign,
   figure,
   option,
+  countries: { chart, error: chartError },
 }: {
   campaign: Eu4Campaign;
   figure: CampaignFigure;
   option: Exclude<ManaOption, "use">;
+  countries: ChartCountriesRead;
 }) {
-  const view = useCampaignSheet().mana;
-  const { chart, error: chartError } = useChartCountries(campaign.playthroughId);
-  const shown = useShownSnapshots(campaign);
+  // A toggle keeps the figure on screen until the answers of the new view.
+  const view = useDeferredValue(useCampaignSheet().mana);
   const tags = chart?.tags ?? null;
   // Banked sets the same type's spend beside the pool, and By country the uses.
-  const queries = useMemo(
-    () => ({
-      figure: tags ? { kind: "manaSeries" as const, tags, figure: manaFigure(option, view) } : null,
-      spent:
-        tags && option === "banked"
-          ? {
-              kind: "manaSeries" as const,
-              tags,
-              figure: manaFigure("country", { ...view, types: view.pool, use: "all" }),
-            }
-          : null,
-      uses:
-        tags && option === "country"
-          ? { kind: "manaUses" as const, tags, types: [...MANA_TYPES] }
-          : null,
-    }),
-    [tags, option, view],
-  );
   const {
     result: answers,
     snapshotIds,
     error,
-    loading: queryLoading,
-  } = useAnalysisQuery(eu4Analysis, useEu4History, campaign.playthroughId, queries, shown);
+  } = useCampaignQuery(campaign, {
+    figure: tags ? { kind: "manaSeries", tags, figure: manaFigure(option, view) } : null,
+    spent:
+      tags && option === "banked"
+        ? {
+            kind: "manaSeries",
+            tags,
+            figure: manaFigure("country", { ...view, types: view.pool, use: "all" }),
+          }
+        : null,
+    uses: tags && option === "country" ? { kind: "manaUses", tags, types: [...MANA_TYPES] } : null,
+  });
   const result = answers?.figure ?? null;
   const data = useMemo((): CampaignData => {
     const { columns, at } = alignColumns(snapshotIds, campaign.saves);
@@ -474,125 +446,91 @@ function ManaCountryFigure({
       unclear: result ? unclearTags(result) : [],
     };
   }, [result, snapshotIds, campaign.saves]);
-  // The rows and what Mana draws beside them, aligned to the same columns and held
-  // together, so a wait for more countries keeps every column of the chart.
-  const bundle = useMemo(
+  // What Mana draws beside the rows, aligned to the same columns.
+  const extras = useMemo(
     () => ({
-      data,
-      chart,
       spent: answers?.spent
         ? byKey(answers.spent, snapshotIds, data.columns, (x, i) => valueOf(x.values[i]))
         : null,
       uses: answers?.uses
         ? byKey(answers.uses, snapshotIds, data.columns, (x, i) => x.values[i] ?? null)
         : null,
-      notCarried: notCarried(result, tags),
-      hasResult: !!result,
-      // The view that the figures are of, as a toggle asks for another.
-      view,
     }),
-    [data, chart, answers, result, tags, snapshotIds, view],
+    [answers, snapshotIds, data.columns],
   );
-  const { data: kept, chart: keptChart, ...extras } = useHeld(bundle, !!result);
   return (
     <CampaignView
       campaign={campaign}
       figure={figure}
-      data={kept}
+      data={data}
       error={error ?? chartError}
-      chart={keptChart}
+      chart={chart}
       viewRow={<ManaViewRow option={option} />}
       mana={{
         option,
+        view,
         ...extras,
-        reading: manaReading({
-          countriesLoading: !tags && !chartError,
-          queryLoading,
-          campaignReading: !!campaign.progress,
-          hasResult: !!result,
-        }),
+        notCarried: notCarried(result, tags),
+        hasResult: !!result,
+        reading: !!campaign.progress && !result,
       }}
     />
   );
 }
 
-/**
- * The snapshots of the saves that the chart shows. A snapshot that the
- * campaign list left out, such as of a date it shows another save of, adds
- * no tag switches.
- */
-function useShownSnapshots(campaign: Eu4Campaign): SnapshotSelection {
-  const ids = shownSelection(campaign.saves).ids.join("\n");
-  return useMemo(() => ({ kind: "ids", ids: ids ? ids.split("\n") : [] }), [ids]);
-}
+type ChartCountriesRead = { chart: ChartCountries | null; error: string | null };
 
-function shownSelection(saves: readonly AnalysisSave[]) {
-  return { kind: "ids" as const, ids: saves.flatMap((x) => (x.snapshot ? [x.snapshot.id] : [])) };
-}
+const chartCountries = promiseCache();
 
 /**
- * The countries of the filter, pinned so that opening another save keeps them,
- * or why they could not be read.
+ * The countries of the filter, or why they could not be read. The first read
+ * of a campaign and filter stays, so opening another save keeps them.
  */
-function useChartCountries(campaignId: string | null) {
-  const filter = useTagFilter();
-  const key = JSON.stringify(filter);
-  const current = useCampaignView((state) =>
-    state.pinned && state.pinned.campaignId === campaignId && state.pinned.filter === key
-      ? state.pinned.countries
-      : null,
+function useChartCountries(campaignId: string | null): ChartCountriesRead {
+  // Another filter keeps the figure on screen until its countries and their answers.
+  const filter = useDeferredValue(useTagFilter());
+  if (!campaignId) return { chart: null, error: null };
+  return use(
+    chartCountries(`${campaignId} ${JSON.stringify(filter)}`, () =>
+      getEu4Worker()
+        .eu4ChartCountries(filter, COUNTRY_LIMIT)
+        .then(
+          (chart) => ({ chart, error: null }),
+          (error: unknown) => {
+            captureException(error, { tags: { msg: "chart-countries" } });
+            return {
+              chart: null,
+              error: `The chart's countries could not be read: ${getErrorMessage(error)}`,
+            };
+          },
+        ),
+    ),
   );
-  const asked = `${campaignId} ${key}`;
-  const [failed, setFailed] = useState<{ asked: string; error: string } | null>(null);
-  useEffect(() => {
-    if (current || !campaignId) return;
-    let cancelled = false;
-    void getEu4Worker()
-      .eu4ChartCountries(filter, COUNTRY_LIMIT)
-      .then((countries) => {
-        if (!cancelled)
-          useCampaignView.setState({ pinned: { campaignId, filter: key, countries } });
-      })
-      .catch((error: unknown) => {
-        if (cancelled) return;
-        captureException(error, { tags: { msg: "chart-countries" } });
-        setFailed({
-          asked,
-          error: `The chart's countries could not be read: ${getErrorMessage(error)}`,
-        });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [current, campaignId, filter, key, asked]);
-  // A chart that loaded after a failure clears it.
-  return { chart: current, error: failed?.asked === asked && !current ? failed.error : null };
 }
 
 const NO_WARS: readonly LaneWar[] = [];
+const warsOfSave = scopedPromiseCache();
 
 /**
  * The wars of a country, by the tag it holds in the open save, which keeps
- * every war. Another open save asks again, and the last wars show meanwhile.
+ * every war. Another open save or country keeps the lane until its wars.
  */
 function useLaneWars(tag: string | null): readonly LaneWar[] {
-  const save = useEu4Meta();
-  const [found, setFound] = useState<{ tag: string; wars: readonly LaneWar[] } | null>(null);
-  useEffect(() => {
-    if (!tag) return;
-    let cancelled = false;
-    getEu4Worker()
-      .eu4CountryWars(tag)
-      .then((wars) => {
-        if (!cancelled) setFound({ tag, wars: laneWars(wars) });
-      })
-      // Without its wars, the lane stays empty.
-      .catch((error: unknown) => captureException(error, { tags: { msg: "campaign-wars" } }));
-    return () => {
-      cancelled = true;
-    };
-  }, [tag, save]);
-  return found && found.tag === tag ? found.wars : NO_WARS;
+  const live = useEu4Meta();
+  const asked = useDeferredValue(useMemo(() => ({ save: live, tag }), [live, tag]));
+  if (!asked.tag) return NO_WARS;
+  const at = asked.tag;
+  return use(
+    warsOfSave(asked.save, at, () =>
+      getEu4Worker()
+        .eu4CountryWars(at)
+        .then(laneWars, (error: unknown) => {
+          // Without its wars, the lane stays empty.
+          captureException(error, { tags: { msg: "campaign-wars" } });
+          return NO_WARS;
+        }),
+    ),
+  );
 }
 
 function CampaignView({
@@ -629,7 +567,7 @@ function CampaignView({
     /** The chart's countries that no save carries mana for. */
     notCarried: readonly string[];
     hasResult: boolean;
-    /** Something can still give figures: see `manaReading`. */
+    /** Reading goes on, and nothing has answered yet. */
     reading: boolean;
   };
 }) {
