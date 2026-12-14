@@ -28,12 +28,11 @@ export type CampaignAnalyzer<Api, R, D extends SnapshotDescriptor> = {
    */
   download?: (upload: CampaignUpload, signal: AbortSignal) => Promise<File>;
   /**
-   * Release the snapshot of a file's earlier version, such as of a rolling
-   * autosave, once no save is bound to it, and one of another save's date
-   * that no save holds, which the new snapshot replaces. A game that shows
-   * every snapshot keeps them.
+   * A new snapshot replaces the snapshot of its date that no save holds,
+   * such as of an earlier version of a file. A game that shows every
+   * snapshot keeps them.
    */
-  releaseEarlierVersions?: boolean;
+  replaceSameDate?: boolean;
 };
 
 /** The most saves that one import reads. */
@@ -53,13 +52,7 @@ export function campaignAnalyzer<
   Api,
   R extends { descriptor: SnapshotDescriptor },
   D extends SnapshotDescriptor,
->({
-  history,
-  analysis,
-  parser,
-  download,
-  releaseEarlierVersions = false,
-}: CampaignAnalyzer<Api, R, D>) {
+>({ history, analysis, parser, download, replaceSameDate = false }: CampaignAnalyzer<Api, R, D>) {
   return async function analyzeCampaign(
     entries: LocalSaveEntry[],
     playthroughId: string,
@@ -102,28 +95,6 @@ export function campaignAnalyzer<
         uploads: { ...state.uploads, [saveId]: { kind: "failed", reason, error } },
       }));
 
-    // The snapshots of earlier versions of the files that this import read.
-    const superseded = new Set<string>();
-    /** Release the snapshots that no save is bound to anymore. Nothing shows them. */
-    const reclaim = async (ids: ReadonlySet<string>) => {
-      const state = history.getState();
-      const bound = new Set([
-        // Watched writes stay: the game wrote over their files. Kept points stay too.
-        ...Object.entries(state.points).flatMap(([id, x]) =>
-          x.watch !== null || x.kept ? [id] : [],
-        ),
-        ...Object.values(state.sources).map((x) => x.snapshotId),
-        ...Object.values(state.uploads).flatMap((x) => (x.kind === "ready" ? [x.snapshotId] : [])),
-      ]);
-      const unbound = state.snapshots
-        .map((snapshot) => snapshot.id)
-        .filter((id) => ids.has(id) && !bound.has(id));
-      // A stopped import still releases them, but a later session has none of them.
-      if (!unbound.length || session.aborted) return;
-      await analysis.remove(unbound);
-      history.getState().forget(unbound);
-    };
-
     // The store keeps one snapshot for each date. The files of this import
     // hold their earlier versions no longer, but what it added stays. An
     // upload holds nothing: the campaign list keeps a file over an upload of
@@ -149,11 +120,10 @@ export function campaignAnalyzer<
             x.id !== id &&
             !held.has(x.id),
         );
-        if (releaseEarlierVersions && replaced) {
-          await analysis.remove([replaced.id]);
-          history.getState().forget([replaced.id]);
-        }
-        const stored = await analysis.append(generation, output, lease);
+        const replaces = replaceSameDate ? replaced?.id : undefined;
+        // The store swaps them in one step, so a failure keeps the replaced snapshot.
+        const stored = await analysis.append(generation, output, lease, replaces);
+        if (replaces) history.getState().forget([replaces]);
         added.add(stored.descriptor.id);
         return stored;
       },
@@ -265,15 +235,6 @@ export function campaignAnalyzer<
             if ("descriptor" in completion) {
               const { descriptor } = completion;
               const associations = associateSources(sourcesOf(file), file, descriptor);
-              const before = history.getState().sources;
-              for (const id of Object.keys(associations)) {
-                const previous = before[id]?.snapshotId;
-                if (releaseEarlierVersions && previous && previous !== descriptor.id)
-                  superseded.add(previous);
-              }
-              // A file that changed while it was parsed gives a snapshot no save is bound to.
-              if (releaseEarlierVersions && !Object.keys(associations).length)
-                superseded.add(descriptor.id);
               history.getState().add([descriptor], associations);
             } else if (completion.status === "failed" && !otherCampaign.has(file)) {
               for (const { entry } of sourcesOf(file)) recordFailure(entry, completion.error, file);
@@ -332,14 +293,11 @@ export function campaignAnalyzer<
         // Do not parse more saves that cannot fit.
         history.getState().pauseAnalysis(playthroughId, "full");
       } else if (download && uploads.length) {
-        // The uploads can need the memory of the released snapshots.
-        await reclaim(superseded);
         issues.push(...(await analyzeUploads(uploads, entries.length, download)));
       }
     } catch (error) {
       if (!signal.aborted) issues.push(String(error));
     } finally {
-      await reclaim(superseded).catch((error) => issues.push(String(error)));
       lease.release();
       history.setState((state) => ({
         progress: null,

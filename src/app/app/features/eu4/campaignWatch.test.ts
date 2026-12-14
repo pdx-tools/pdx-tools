@@ -113,7 +113,7 @@ it("keeps a write from the viewer's parse, without parsing it again", async () =
   mocks.worker.eu4Reparse.mockResolvedValue({ kind: "updated", fileVersion: {}, snapshot: parsed });
   await poll();
   expect(mocks.worker.eu4Reparse).toHaveBeenCalledOnce();
-  expect(analysis.append).toHaveBeenCalledWith(1, parsed, expect.anything());
+  expect(analysis.append).toHaveBeenCalledWith(1, parsed, expect.anything(), undefined);
   expect(parse).not.toHaveBeenCalled();
   const state = useEu4History.getState();
   expect(state.snapshots.map((x) => x.id)).toEqual(["d"]);

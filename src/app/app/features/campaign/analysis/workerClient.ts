@@ -76,13 +76,15 @@ export type AnalysisWorkerClient<S extends AnalysisStore> = {
   /** Aborts when the current generation ends. */
   signal: () => AbortSignal;
   /**
-   * Store parser output from an import that started in `generation`. The
-   * import must hold the lease, which gives the resident limit.
+   * Store parser output from an import that started in `generation`, in
+   * place of the snapshot `replaces` of its date. The import must hold the
+   * lease, which gives the resident limit.
    */
   append: (
     generation: number,
     output: SnapshotOf<S>,
     lease: ImportLease,
+    replaces?: string,
   ) => Promise<StoreAppendReply<TypesOf<S>>>;
   /** Release all snapshots of the campaign and stop imports. */
   clear: () => Promise<void>;
@@ -279,7 +281,7 @@ function createSession<S extends AnalysisStore>({
     return self;
   };
 
-  const append: AnalysisWorkerClient<S>["append"] = async (requested, output, lease) => {
+  const append: AnalysisWorkerClient<S>["append"] = async (requested, output, lease, replaces) => {
     if (!lease.active()) throw Error("Campaign analysis can only store snapshots of an import");
     if (requested !== generation) throw staleGenerationError();
     const worker = instance();
@@ -289,7 +291,12 @@ function createSession<S extends AnalysisStore>({
     // worker stores appends one at a time, so the time includes earlier appends.
     const timer = setTimeout(() => worker.stop(new Error(FAILURE_MESSAGE)), appendTimeoutMs);
     const reply = await worker.client
-      .append(requested, transfer(output.data, [output.data.buffer]), lease.residentLimit())
+      .append(
+        requested,
+        transfer(output.data, [output.data.buffer]),
+        lease.residentLimit(),
+        replaces ?? null,
+      )
       .catch((error: unknown) => {
         if (error instanceof Error && error.name === MEMORY_LIMIT_ERROR)
           error.message = `Campaign analysis is full. It keeps at most ${mib(admission().limits.residentBytes)} of snapshots in memory.`;

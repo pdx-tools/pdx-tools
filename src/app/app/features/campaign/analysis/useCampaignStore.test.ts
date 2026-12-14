@@ -314,5 +314,9 @@ it("restores a campaign that the player stopped during its restore once reading 
   expect(restore).not.toHaveBeenCalled();
 
   visit.history.getState().enableAnalysis("c");
-  await until(() => expect(visit.history.getState().snapshots.map((x) => x.id)).toEqual(["a"]));
+  // A second restore, which a loaded machine can take over a second for.
+  await vi.waitFor(
+    () => expect(visit.history.getState().snapshots.map((x) => x.id)).toEqual(["a"]),
+    { interval: 1, timeout: 5000 },
+  );
 });

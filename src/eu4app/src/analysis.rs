@@ -1738,7 +1738,7 @@ mod tests {
             assert!(error.to_string().contains(message), "{error}");
             let before = session.memory();
             session
-                .append(0, &splice(&payload), usize::MAX)
+                .append(0, &splice(&payload), usize::MAX, None)
                 .unwrap_err();
             assert_eq!(session.memory(), before);
         }

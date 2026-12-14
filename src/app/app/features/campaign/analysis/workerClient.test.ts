@@ -191,7 +191,7 @@ it("passes the limit of the lease and keeps the bytes that the worker reports", 
     memory: memory(30),
   });
   await worker.append(1, output(), lease);
-  expect(mocks.api.append).toHaveBeenCalledWith(1, expect.anything(), 100);
+  expect(mocks.api.append).toHaveBeenCalledWith(1, expect.anything(), 100, null);
   expect(admission.residentBytes()).toBe(30);
 });
 

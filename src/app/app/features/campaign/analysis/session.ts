@@ -65,7 +65,12 @@ export type StoreAppendReply<T extends StoreTypes> = {
 /** The store class that `campaign_analysis::wasm_store!` declares for a game. */
 export type AnalysisStore<T extends StoreTypes = StoreTypes> = {
   open(generation: number): void;
-  append(generation: number, data: T["data"], limitBytes: number): StoreAppendReply<T>;
+  append(
+    generation: number,
+    data: T["data"],
+    limitBytes: number,
+    replaces?: string | null,
+  ): StoreAppendReply<T>;
   clear(generation: number): StoreMemory;
   remove(generation: number, ids: string[]): StoreMemory;
   query(request: StoreQueryRequest<T>): StoreQueryReply<T>;
