@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type * as echarts from "echarts/core";
 import { cx } from "class-variance-authority";
@@ -26,14 +26,54 @@ const noFortFalls: FortFall[] = [];
 const noBattles: BattleInfo[] = [];
 const month = (date: string) => date.slice(0, date.lastIndexOf("-"));
 
-function ProvinceCount({ provinces }: { provinces: ProvinceConquer[] }) {
+type OnMap = ReturnType<typeof useProvinceOnMap>;
+
+/** A button's props that light provinces on the map and go to them when pressed. */
+const mapLink = (onMap: OnMap, provinces: number[]) => ({
+  className:
+    "cursor-pointer underline decoration-dotted underline-offset-2 hover:decoration-solid focus-visible:outline-2 focus-visible:outline-sky-600",
+  onMouseEnter: () => onMap.hover(provinces),
+  onMouseLeave: () => onMap.hover(null),
+  onFocus: () => onMap.focus(provinces),
+  onBlur: () => onMap.focus(null),
+  onClick: () => onMap.go(provinces),
+});
+
+function MapCount({
+  provinces,
+  count,
+  onMap,
+}: {
+  provinces: number[];
+  count: number;
+  onMap: OnMap;
+}) {
+  if (provinces.length === 0) {
+    return formatInt(count);
+  }
+
+  return (
+    <button type="button" {...mapLink(onMap, provinces)}>
+      {formatInt(count)}
+    </button>
+  );
+}
+
+function ProvinceCount({ provinces, onMap }: { provinces: ProvinceConquer[]; onMap: OnMap }) {
   if (provinces.length === 0) {
     return "—";
   }
 
   return (
     <Tooltip>
-      <Tooltip.Trigger>{formatInt(provinces.length)}</Tooltip.Trigger>
+      <Tooltip.Trigger
+        {...mapLink(
+          onMap,
+          provinces.map((x) => x.province_id),
+        )}
+      >
+        {formatInt(provinces.length)}
+      </Tooltip.Trigger>
       <Tooltip.Content>
         <ul>
           {provinces.map((x) => (
@@ -101,7 +141,7 @@ function WarSpan({ row }: { row: ParticipantRow }) {
 }
 
 const participantHelper = createColumnHelper<ParticipantRow>();
-const participantColumns = [
+const participantColumns = (onMap: OnMap) => [
   participantHelper.accessor("side", {
     header: "Side",
     meta: { className: "align-top" },
@@ -150,7 +190,7 @@ const participantColumns = [
     id: "provinces",
     header: "Provinces",
     meta: { className: "text-right" },
-    cell: ({ row }) => <ProvinceCount provinces={row.original.gains} />,
+    cell: ({ row }) => <ProvinceCount provinces={row.original.gains} onMap={onMap} />,
   }),
 ];
 
@@ -307,6 +347,7 @@ function participantRows(
 
 function WarReport({ war }: { war: WarInfo }) {
   const onMap = useProvinceOnMap();
+  const columns = useMemo(() => participantColumns(onMap), [onMap]);
   const timeline = useRef<echarts.ECharts | null>(null);
   const end = war.endDate ?? formatIsoDate(addDays(check(parseDate(war.startDate)), war.days));
   const landBattles = war.battles.filter((x) => !isNaval(x));
@@ -322,10 +363,14 @@ function WarReport({ war }: { war: WarInfo }) {
     const tags = new Set(side.members.map((x) => x.country.tag));
     const sum = (f: (x: WarParticipant) => number) =>
       side.members.reduce((acc, x) => acc + f(x), 0);
+    const forts = war.fortFalls.filter((x) => tags.has(x.takenBy.tag));
+    const won = (x: BattleInfo) => x.attackerWon === (i === 0);
     return {
       side,
-      battlesWon: war.battles.filter((x) => x.attackerWon === (i === 0)).length,
-      forts: war.fortFalls.filter((x) => tags.has(x.takenBy.tag)).length,
+      battlesWon: war.battles.filter(won).length,
+      battleProvinces: [...new Set(landBattles.filter(won).map((x) => x.location))],
+      forts: forts.length,
+      fortProvinces: [...new Set(forts.map((x) => x.provinceId))],
       battleLosses: sum((x) => x.losses.landTotalBattle),
       attritionLosses: sum((x) => x.losses.landTotalAttrition),
       shipsLost: sum((x) => x.losses.navyTotal),
@@ -334,9 +379,15 @@ function WarReport({ war }: { war: WarInfo }) {
   });
 
   const measures: [string, (x: (typeof sides)[number]) => ReactNode][] = [
-    ["Battles won", (x) => formatInt(x.battlesWon)],
-    ["Forts captured", (x) => formatInt(x.forts)],
-    ["Provinces taken", (x) => <ProvinceCount provinces={x.provinces} />],
+    [
+      "Battles won",
+      (x) => <MapCount provinces={x.battleProvinces} count={x.battlesWon} onMap={onMap} />,
+    ],
+    [
+      "Forts captured",
+      (x) => <MapCount provinces={x.fortProvinces} count={x.forts} onMap={onMap} />,
+    ],
+    ["Provinces taken", (x) => <ProvinceCount provinces={x.provinces} onMap={onMap} />],
     ["Men lost in battle", (x) => formatInt(x.battleLosses)],
     ["Men lost to attrition", (x) => formatInt(x.attritionLosses)],
     ...(sides.some((x) => x.shipsLost > 0)
@@ -384,7 +435,7 @@ function WarReport({ war }: { war: WarInfo }) {
 
       <section className="flex flex-col gap-2">
         <h3 className="text-lg">Participants</h3>
-        <DataTable columns={participantColumns} data={participants} enableSorting={false} />
+        <DataTable columns={columns} data={participants} enableSorting={false} />
       </section>
 
       {(war.battles.length > 0 || war.fortFalls.length > 0) && (
