@@ -167,6 +167,7 @@ pub fn collect<P: GameFileSource + ?Sized>(fs: &P, c: &mut Collector) -> anyhow:
     // What the game gives countries by their religion or government, which
     // the static modifiers and personalities that it applies are only for
     let (mut karma, mut ancestors, mut nomads) = (Vec::new(), Vec::new(), Vec::new());
+    let mut zealots = Vec::new();
     each(fs, "common/religions", |_, group| {
         for (religion, block) in named(group) {
             if scalar(block, b"uses_karma").as_deref() == Some("yes") {
@@ -182,11 +183,15 @@ pub fn collect<P: GameFileSource + ?Sized>(fs: &P, c: &mut Collector) -> anyhow:
         if scalar(block, b"nomad").as_deref() == Some("yes") {
             nomads.push(reform.to_string());
         }
+        if scalar(block, b"uses_revolutionary_zeal").as_deref() == Some("yes") {
+            zealots.push(reform.to_string());
+        }
         Ok(())
     })?;
     let karma = any_of(c, Op::Religion, &karma)?;
     let ancestors = any_of(c, Op::Religion, &ancestors)?;
     let nomads = any_of(c, Op::HasReform, &nomads)?;
+    let zealots = any_of(c, Op::HasReform, &zealots)?;
 
     // The game applies static modifiers, and scales them, by its own rules
     each(fs, "common/static_modifiers", |name, block| {
@@ -205,6 +210,19 @@ pub fn collect<P: GameFileSource + ?Sized>(fs: &P, c: &mut Collector) -> anyhow:
             if let Some(condition) = condition {
                 row.condition(condition);
             }
+        }
+        Ok(())
+    })?;
+
+    // Scaled by revolutionary zeal, of the reforms that use it
+    each(fs, "common/revolution", |_, block| {
+        let zeal = sub(block, b"zeal_modifiers");
+        if let Some(zeal) = zeal.filter(|_| c.define(Kind::Revolution, "revolutionary_zeal")) {
+            c.row(Kind::Revolution, "revolutionary_zeal")
+                .scope(Scope::Country)
+                .scale(Scale::Engine)
+                .modifiers(zeal)?
+                .condition(zealots);
         }
         Ok(())
     })?;

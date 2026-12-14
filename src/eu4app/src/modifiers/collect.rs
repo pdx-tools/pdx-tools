@@ -269,6 +269,23 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
         }
         // Of hordes, by the conditions of the catalog: at 50 unity it is none
         sink.scaled_static("horde_unity", fixed((country.horde_unity - 50.0) / 50.0));
+        // Of revolutionary governments, by the conditions of the catalog
+        for row in self
+            .catalog()
+            .source(Kind::Revolution, "revolutionary_zeal")
+        {
+            sink.add(row, percent(country.revolutionary_zeal));
+        }
+        if country.invasion_nation {
+            sink.scaled_static("invasion_nation", ONE);
+        }
+        // For BANKRUPTCY_DURATION years
+        let bankrupt = country.last_bankrupt.map(|x| x.add_days(5 * 365));
+        if let Some(end) = bankrupt.filter(|end| save.meta.date < *end) {
+            let first = sink.out.len();
+            sink.scaled_static("bankruptcy", ONE);
+            sink.end(first, Some(end));
+        }
         if let Some(start) = country.golden_era_date {
             let months = 50 * 12 + country.extra_golden_era_months;
             let end = start.add_days(months * 365 / 12);
@@ -437,8 +454,12 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
                 }
                 let certainty = match row.role() {
                     ModifierRole::Assimilation => self.assimilation(&row, tag, country),
-                    // Which side is in power is not read from the save
-                    ModifierRole::StatesGeneral => Some(Certainty::Uncertain),
+                    // The first side, like the statists, is in power below 0
+                    // and the second, like the monarchists, above
+                    ModifierRole::StatesGeneral => match country.statists_vs_monarchists {
+                        0.0 => Some(Certainty::Uncertain),
+                        x => ((x > 0.0) == (row.part() == 1)).then_some(Certainty::Certain),
+                    },
                     _ => Some(Certainty::Certain),
                 };
                 if let Some(certainty) = certainty {

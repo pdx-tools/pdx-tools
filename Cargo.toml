@@ -57,7 +57,8 @@ eu4-achievements = { path = "src/eu4-achievements", default-features = false }
 eu4app = { path = "src/eu4app" }
 eu4game = { path = "src/eu4game", default-features = false }
 eu4game-data = { path = "src/eu4game-data", default-features = false }
-eu4save = { git = "https://github.com/rakaly/jomini.git", default-features = false }
+# Back to master once rakaly/jomini#378 merges
+eu4save = { git = "https://github.com/rakaly/jomini.git", branch = "eu4-country-fields", default-features = false }
 eu5app = { path = "src/eu5app", default-features = false }
 eu5save = { git = "https://github.com/rakaly/jomini.git", default-features = false }
 flate2 = { version = "1.1.9", default-features = false }

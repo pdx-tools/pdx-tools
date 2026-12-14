@@ -1318,7 +1318,13 @@ mod tests {
                 "common/government_reforms/00_reforms.txt",
                 "assimilation = { assimilation_cultures = { germanic = { land_morale = 0.1 effect = { x = y } } } }
                 states = { conditional = { allow = { ai = yes } states_general_mechanic = {
-                    statists = { land_morale = 0.1 } orangists = { discipline = 0.05 } } } }",
+                    statists = { land_morale = 0.1 } orangists = { discipline = 0.05 } } } }
+                zealous = { uses_revolutionary_zeal = yes }",
+            ),
+            (
+                "common/revolution/00_revolution.txt",
+                "revolution = { revolution_province_modifiers = { local_unrest = 0.25 }
+                    zeal_modifiers = { discipline = 0.05 } }",
             ),
             (
                 "common/religious_reforms/00_reforms.txt",
@@ -1432,6 +1438,12 @@ mod tests {
                 (0, "statists", String::from("Ai"), "land_morale=1000"),
                 (1, "orangists", String::from("Ai"), "discipline=500"),
             ]
+        );
+        // At 100 zeal, of the reforms that use it
+        let zeal = row(&catalog, Kind::Revolution, "revolutionary_zeal");
+        assert_eq!(
+            (zeal.program(), zeal.entries.as_str()),
+            (String::from("HasReform:zealous Or(1)"), "discipline=500")
         );
         let second = row(&catalog, Kind::ReligiousReform, "second");
         assert_eq!(

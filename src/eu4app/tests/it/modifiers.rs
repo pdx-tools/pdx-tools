@@ -684,7 +684,7 @@ fn land_morale_is_what_regiments_recover_to() {
 fn discipline_and_morale_by_the_rules_of_the_game() {
     // The rows of each country: the row's name, its key, and its value
     type Rows = &'static [(&'static str, &'static str, i32)];
-    let cases: [(&str, Rows); 14] = [
+    let cases: [(&str, Rows); 21] = [
         // Only the faction in power, in full
         ("POL", &[]),
         ("LIT", &[("mr_aristocrats", "land_morale", 500)]),
@@ -704,9 +704,21 @@ fn discipline_and_morale_by_the_rules_of_the_game() {
         ("POR", &[("ancestor_strict_personality", "discipline", 500)]),
         ("PRO", &[]),
         ("BRA", &[]),
+        // Bankruptcy, for five years
+        ("ENG", &[("bankruptcy", "land_morale", -5000)]),
+        ("SCO", &[]),
+        ("BUR", &[("invasion_nation", "discipline", 2500)]),
+        // Revolutionary zeal, of a revolutionary government
+        ("VEN", &[("revolutionary_zeal", "discipline", 250)]),
+        ("TUS", &[]),
+        // The side of the states general in power
+        ("MLO", &[("feuillant_reform", "land_morale", 1000)]),
+        ("GEN", &[]),
     ];
     let tag = |x: &str| x.parse::<CountryTag>().unwrap();
-    let ws = edited("Lippe.eu4", |game| {
+    let ws = edited_save("Lippe.eu4", |save| {
+        let date = save.meta.date;
+        let game = &mut save.game;
         game.revolution = Some(Revolution {
             target: Some(tag("FRA")),
         });
@@ -764,6 +776,28 @@ fn discipline_and_morale_by_the_rules_of_the_game() {
                         country.religion = Some("totemism".to_string());
                     }
                     country.ancestors = vec![ancestor()];
+                }
+                "ENG" => country.last_bankrupt = Some(date.add_days(-365)),
+                "SCO" => country.last_bankrupt = Some(date.add_days(-6 * 365)),
+                "BUR" => country.invasion_nation = true,
+                "VEN" | "TUS" => {
+                    country.revolutionary_zeal = 50.0;
+                    if country_tag.as_str() == "VEN" {
+                        let government = country.government.as_mut().unwrap();
+                        let reforms = &mut government.reform_stack.reforms;
+                        reforms.push("revolutionary_republic_reform".to_string());
+                    }
+                }
+                "MLO" | "GEN" => {
+                    let lean = if country_tag.as_str() == "MLO" {
+                        -0.5
+                    } else {
+                        0.5
+                    };
+                    country.statists_vs_monarchists = lean;
+                    let government = country.government.as_mut().unwrap();
+                    let reforms = &mut government.reform_stack.reforms;
+                    reforms.push("feuillant_reform".to_string());
                 }
                 _ => {}
             }

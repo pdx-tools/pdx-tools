@@ -106,6 +106,8 @@ model_enum! {
         Fervor,
         Isolationism,
         DefenderOfFaith,
+        /// The modifiers of revolutionary zeal, `revolutionary_zeal`, at 100 zeal
+        Revolution,
         Advisor,
         RulerPersonality,
         LeaderPersonality,
