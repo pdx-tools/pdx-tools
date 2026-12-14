@@ -1,6 +1,7 @@
 use clap::Args;
 use eu4app::{
-    Assume, Eu4Workspace, GroupDef, LineSource, Stat, StatBase, StatBetter, StatDef, StatOp,
+    Assume, Eu4Workspace, GroupDef, LAND_MORALE, LineSource, Stat, StatBase, StatBetter, StatDef,
+    StatOp,
 };
 use eu4game::modifiers::MODIFIER_VALUE_SCALE;
 use eu4game::shared::{Eu4Parser, playthrough_id};
@@ -68,9 +69,8 @@ const fn envoys(label: &'static str, groups: &'static [GroupDef]) -> StatDef {
 const ORACLES: [Oracle; 5] = [
     Oracle {
         stat: StatDef {
-            digits: 2,
-            base: StatBase::Key("base_land_morale"),
-            ..envoys("land_morale", &[group(StatOp::Mul, &["land_morale"])])
+            label: "land_morale",
+            ..LAND_MORALE
         },
         // The last of three decimals of the modifiers, times the base
         tolerance: 0.0065,

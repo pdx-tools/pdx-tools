@@ -352,7 +352,6 @@ pub struct CountryArmedForces {
     pub transport_units: usize,
     pub max_manpower: f32,
     pub net_manpower: f32,
-    pub land_morale: Option<f32>,
     pub naval_morale: Option<f32>,
 }
 
@@ -475,6 +474,17 @@ pub struct HealthDatumOptional {
     pub value: Option<f32>,
 }
 
+/// A stat of the health grid that has a breakdown
+#[derive(Serialize, Clone, Debug)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+pub struct HealthStat {
+    pub color: u8,
+    pub value: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub range: Option<(f64, f64)>,
+}
+
 #[derive(Serialize, Clone, Debug)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 pub struct LeaderDatum {
@@ -513,7 +523,8 @@ pub struct CountryHealth {
 
     // army
     pub best_general: LeaderDatum,
-    pub land_morale: HealthDatumOptional,
+    pub land_morale: HealthStat,
+    pub discipline: HealthStat,
     pub army_tradition: HealthDatum,
     pub net_manpower: HealthDatum,
     pub force_strength: HealthDatum,
@@ -761,6 +772,8 @@ pub struct CountryDetails {
     pub inheritance: Inheritance,
     pub diplomacy: Vec<DiplomacyEntry>,
     pub armed_forces: CountryArmedForces,
+    pub land_morale: StatSummary,
+    pub discipline: StatSummary,
     pub manpower: f32,
     pub max_manpower: f32,
     pub professionalism: f32,
@@ -1398,6 +1411,28 @@ pub struct CountryInstitution {
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub expand_infrastructure_cost: Option<StatBreakdown>,
     pub dev_push: Vec<InstitutionCost>,
+}
+
+/// A stat of a country that has a breakdown
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub enum CountryStat {
+    LandMorale,
+    Discipline,
+}
+
+/// What a stat adds up to, without its breakdown
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+pub struct StatSummary {
+    /// The value without the uncertain lines
+    pub total: f64,
+    /// The least and greatest value, when uncertain lines change the value
+    /// as displayed
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub range: Option<(f64, f64)>,
 }
 
 /// A stat with the lines that make it up, like the tooltip of the game

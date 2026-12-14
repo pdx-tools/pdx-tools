@@ -11,6 +11,7 @@
 mod collect;
 mod condition;
 mod development;
+mod military;
 mod stat;
 
 use crate::Eu4Workspace;
@@ -25,6 +26,7 @@ use eu4save::{
     CountryTag, Eu4Date, ProvinceId,
     models::{Country, StateEdict},
 };
+pub use military::{DISCIPLINE, LAND_MORALE};
 pub use stat::{Assume, GroupDef, LineSource, Stat, StatBase, StatDef};
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;

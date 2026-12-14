@@ -233,7 +233,7 @@ fn line_kind(row: ModifierRow) -> Option<StatLineKind> {
     })
 }
 
-fn to_f64(x: i32) -> f64 {
+pub(crate) fn to_f64(x: i32) -> f64 {
     f64::from(x) / f64::from(ONE)
 }
 

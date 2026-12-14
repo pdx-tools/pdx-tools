@@ -8,6 +8,7 @@ import {
   ArtilleryIcon,
   CavalryIcon,
   CorruptionIcon,
+  DisciplineIcon,
   DebtIcon,
   GalleyIcon,
   GoldIcon,
@@ -64,6 +65,7 @@ import { HelpTooltip } from "@/components/HelpTooltip";
 import { LeaderStats } from "../../components/LeaderStats";
 import { Card } from "@/components/Card";
 import { MoraleText } from "../../components/MoraleText";
+import { CountryStatPopover } from "../../components/stat-breakdown/CountryStatPopover";
 
 interface CountryDetailsProps {
   details: CountryDetails;
@@ -331,9 +333,25 @@ export const CountryDetailsDescriptions = ({ details }: CountryDetailsProps) => 
         <div className="grid grid-cols-3 gap-8">
           <div>
             <div className="flex text-right">
-              <LandMoraleIcon alt="Land morale (estimate)" />
+              <LandMoraleIcon />
               <span className="grow">
-                <MoraleText value={details.armed_forces.landMorale} />
+                <CountryStatPopover
+                  tag={details.tag}
+                  name={details.name}
+                  stat="landMorale"
+                  summary={details.land_morale}
+                />
+              </span>
+            </div>
+            <div className="flex text-right">
+              <DisciplineIcon />
+              <span className="grow">
+                <CountryStatPopover
+                  tag={details.tag}
+                  name={details.name}
+                  stat="discipline"
+                  summary={details.discipline}
+                />
               </span>
             </div>
             <div className="flex text-right">

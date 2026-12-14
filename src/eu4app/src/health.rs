@@ -1,7 +1,7 @@
 use crate::{
     models::{
-        CountryArmedForces, CountryHealth, HealthData, HealthDatum, HealthDatumOptional,
-        HealthTechnology, LeaderDatum,
+        CountryArmedForces, CountryHealth, CountryStat, HealthData, HealthDatum,
+        HealthDatumOptional, HealthStat, HealthTechnology, LeaderDatum, StatSummary,
     },
     tag_filter::TagFilter,
     workspace::Eu4Workspace,
@@ -33,6 +33,8 @@ impl Eu4Workspace<'_> {
             technology: CountryTechnology,
             ideas: i32,
             corruption: f32,
+            land_morale: StatSummary,
+            discipline: StatSummary,
         }
 
         impl CountryHealthDatum {
@@ -52,6 +54,7 @@ impl Eu4Workspace<'_> {
         }
 
         let sgq = SaveGameQuery::new(&self.query, &self.game);
+        let resolver = self.modifiers();
         let tags = self.filter_stored_tags(filter, 30);
         let countries: Vec<_> = self
             .query
@@ -78,6 +81,10 @@ impl Eu4Workspace<'_> {
                     .sum::<usize>();
 
                 let armed_forces = self.armed_forces(country);
+                let stat = |stat| {
+                    let stat = resolver.country_stat(*tag, stat);
+                    stat.map(|x| x.summary()).unwrap_or_default()
+                };
 
                 let ideas = country
                     .active_idea_groups
@@ -101,6 +108,8 @@ impl Eu4Workspace<'_> {
                     army_tradition: country.army_tradition,
                     navy_tradition: country.navy_tradition,
                     professionalism: country.army_professionalism,
+                    land_morale: stat(CountryStat::LandMorale),
+                    discipline: stat(CountryStat::Discipline),
                 }
             })
             .collect();
@@ -167,8 +176,12 @@ impl Eu4Workspace<'_> {
         let max_corruption = countries.iter().map(|x| x.inflation).fold(15., f32::max);
         let max_land_morale = countries
             .iter()
-            .filter_map(|x| x.armed_forces.land_morale)
-            .fold(0., f32::max);
+            .map(|x| x.land_morale.total)
+            .fold(0., f64::max);
+        let max_discipline = countries
+            .iter()
+            .map(|x| x.discipline.total)
+            .fold(0., f64::max);
         let max_naval_morale = countries
             .iter()
             .filter_map(|x| x.armed_forces.naval_morale)
@@ -248,13 +261,21 @@ impl Eu4Workspace<'_> {
                             color: 0,
                         }),
 
-                    land_morale: HealthDatumOptional {
-                        value: country.armed_forces.land_morale,
-                        color: country
-                            .armed_forces
-                            .land_morale
-                            .map(|x| x * blue_max / max_land_morale)
-                            .unwrap_or(blue_min) as u8,
+                    land_morale: HealthStat {
+                        value: country.land_morale.total,
+                        range: country.land_morale.range,
+                        color: (country.land_morale.total * f64::from(blue_max) / max_land_morale)
+                            as u8,
+                    },
+                    // No more discipline than the base is neutral
+                    discipline: HealthStat {
+                        value: country.discipline.total,
+                        range: country.discipline.range,
+                        color: (f64::from(blue_min)
+                            + (country.discipline.total - 100.0)
+                                / (max_discipline - 100.0).max(1.0)
+                                * f64::from(blue_max - blue_min))
+                            as u8,
                     },
 
                     army_tradition: HealthDatum {

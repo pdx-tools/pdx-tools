@@ -1,7 +1,7 @@
 use crate::{parse, workspace};
 use eu4app::{
-    Assume, Certainty, EdictChange, Eu4Workspace, InstitutionCost, StatAdjustment, StatBreakdown,
-    StatLineKind,
+    Assume, Certainty, CountryStat, EdictChange, Eu4Workspace, InstitutionCost, StatAdjustment,
+    StatBreakdown, StatLineKind,
 };
 use eu4game::modifiers::{
     ConditionOp, ConditionOperand, MODIFIER_VALUE_SCALE, ModifierRole, ModifierSourceKind,
@@ -658,6 +658,23 @@ fn land_morale_in_wars_and_truces() {
             .iter()
             .map(|&(name, x)| (name, x, Certainty::Certain));
         assert_eq!(lines, expected.collect::<Vec<_>>(), "{country}");
+    }
+}
+
+/// Regiments at full maintenance recover to the land morale of their country
+#[test]
+fn land_morale_is_what_regiments_recover_to() {
+    let ws = edited("Lippe.eu4", |_| {});
+    let resolver = ws.modifiers();
+    for (country, morale) in [("HUN", 3.6), ("MOL", 3.414), ("TUR", 4.395)] {
+        let tag = country.parse::<CountryTag>().unwrap();
+        let land_morale = resolver.country_stat_breakdown(tag, CountryStat::LandMorale);
+        let land_morale = land_morale.unwrap();
+        assert!((land_morale.total - morale).abs() < 0.001, "{country}");
+        let regiments = ws.query().save_country(&tag).unwrap().country.armies.iter();
+        let regiments = regiments.flat_map(|x| &x.regiments);
+        let max = regiments.map(|x| f64::from(x.morale)).fold(0.0, f64::max);
+        assert!((max - morale).abs() < 0.001, "{country}");
     }
 }
 
