@@ -45,6 +45,9 @@ export type Event =
   | {
       kind: "Preload error";
       saveLoaded: boolean;
+    }
+  | {
+      kind: "Stale asset error";
     };
 
 export function emitEvent({ kind, ...props }: Event) {

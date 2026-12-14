@@ -33,6 +33,7 @@ export VITE_EXTERNAL_ADDRESS=$EXTERNAL_ADDRESS
 export VITE_SENTRY_DSN=$SENTRY_DSN
 export VITE_SENTRY_ORG=$SENTRY_ORG
 export VITE_POSTHOG_KEY=$POSTHOG_KEY
+export VITE_BUILD_ID=$release_sha
 
 mise run release:build
 cd src/app

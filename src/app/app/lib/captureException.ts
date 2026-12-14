@@ -1,7 +1,7 @@
 import type { captureException as SentryCaptureException } from "@sentry/react-router";
 import { isAbortError } from "@/lib/abortController";
 import { getErrorMessage } from "@/lib/getErrorMessage";
-import { isStaleVersion } from "@/lib/staleVersion";
+import { checkStaleVersion, isStaleVersion } from "@/lib/staleVersion";
 import { isUnsupportedEnvironment } from "@/lib/unsupportedEnvironment";
 import type { SaveExistsResponse } from "@/server-lib/models";
 import type { SaveFileError } from "@/wasm/wasm_eu4";
@@ -13,6 +13,13 @@ type CaptureExceptionImpl = (
 ) => ReturnType<CaptureException>;
 
 let captureImplementation: CaptureExceptionImpl | undefined;
+let staleAssetHandler: (() => void) | undefined;
+
+// A deploy removes the assets of the build before it. A tab that still runs
+// that build sees the plain 404 that `server.ts` answers for a missing asset,
+// a wasm 404, or a worker that cannot start.
+const ASSET_LOAD_FAILURE =
+  /^failed to fetch \(404\): Not found$|^failed to fetch Wasm: 404|^Worker failed$/;
 
 /**
  * The names of errors that the user's file causes. Wasm names a save that the
@@ -49,6 +56,8 @@ export function isExpectedError(error: unknown): boolean {
 /**
  * Report an error to Sentry, unless no code change could fix it: the page
  * runs a replaced version (see `staleVersion.ts`), or the error is expected.
+ * A failed asset load is reported unless the server confirms that it serves
+ * another build; then the page offers a reload.
  */
 export const captureException = (
   exception: Parameters<CaptureException>[0],
@@ -64,7 +73,20 @@ export const captureException = (
     return undefined;
   }
 
+  if (ASSET_LOAD_FAILURE.test(getErrorMessage(exception))) {
+    void checkStaleVersion().then((stale) => {
+      if (stale) staleAssetHandler?.();
+      else captureImplementation?.(exception, captureContext);
+    });
+    return undefined;
+  }
+
   return captureImplementation?.(exception, captureContext);
+};
+
+/** The page offers a reload with `staleAssetPrompt.ts`. Workers have no prompt. */
+export const setStaleAssetHandler = (handler: () => void) => {
+  staleAssetHandler = handler;
 };
 
 export const setCaptureExceptionImplementation = (
