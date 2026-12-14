@@ -17,10 +17,7 @@ import type { ImportPhaseState } from "./importTiming";
 /** The parts of a game that analyze its campaign saves. */
 export type CampaignAnalyzer<Api, R, D extends SnapshotDescriptor> = {
   history: AnalysisHistory<D>;
-  analysis: AnalysisSink<R, D> & {
-    claim: (campaignId: string) => void;
-    remove: (ids: string[]) => Promise<void>;
-  };
+  analysis: AnalysisSink<R, D> & { claim: (campaignId: string) => void };
   parser: ParserAdapter<Api, R>;
   /**
    * Download an uploaded save from the endpoint that the viewer reads, as a
@@ -45,7 +42,7 @@ export type CampaignUpload = { saveId: string; name: string };
 const UPLOAD_BATCH = 4;
 
 /**
- * Analyze local campaign entries, then uploads, without opening a save or
+ * Analyze local campaign entries, or uploads, without opening a save or
  * controlling navigation.
  */
 export function campaignAnalyzer<
@@ -129,171 +126,164 @@ export function campaignAnalyzer<
       },
     };
 
-    /** Download a few uploads, parse them, and drop their bytes before the next ones. */
-    const analyzeUploads = async (
-      uploads: readonly CampaignUpload[],
-      before: number,
-      download: NonNullable<CampaignAnalyzer<Api, R, D>["download"]>,
-    ) => {
-      const issues: string[] = [];
-      let completed = 0;
-      const total = before + uploads.length;
-      const progress = (fileName: string, downloading: boolean) =>
-        history.setState({
-          progress: { completed: before + completed, total, startedAt, fileName, downloading },
+    try {
+      if (uploads.length && download) {
+        // Download a few uploads, parse them, and drop their bytes before the next ones.
+        let completed = 0;
+        const total = uploads.length;
+        const progress = (fileName: string, downloading: boolean) =>
+          history.setState({
+            progress: { completed, total, startedAt, fileName, downloading },
+          });
+        for (let i = 0; i < uploads.length && !signal.aborted; i += UPLOAD_BATCH) {
+          const batch = uploads.slice(i, i + UPLOAD_BATCH);
+          history.setState({ analyzingUploadIds: batch.map((x) => x.saveId) });
+          progress(batch[0].name, true);
+          const downloaded = await Promise.all(
+            batch.map(async (upload) => {
+              try {
+                return { upload, file: await download(upload, signal) };
+              } catch (error) {
+                if (signal.aborted) return null;
+                completed++;
+                issues.push(`Could not download ${upload.name}: ${String(error)}`);
+                recordUpload(upload.saveId, "download", String(error));
+                return null;
+              }
+            }),
+          );
+          if (signal.aborted) break;
+          const files = downloaded.filter((x) => x !== null);
+          const uploadOf = new Map(files.map(({ upload, file }) => [file, upload]));
+          const result = await importBatch(
+            files.map((x) => x.file),
+            parser,
+            sink,
+            {
+              signal,
+              lease,
+              onFileComplete: (completion) => {
+                const upload = uploadOf.get(completion.file)!;
+                if ("descriptor" in completion) {
+                  const { descriptor } = completion;
+                  history.getState().add([descriptor], {}, { [upload.saveId]: descriptor.id });
+                } else if (completion.status === "failed") {
+                  recordUpload(upload.saveId, "read", completion.error);
+                }
+              },
+              onProgress: ({ fileName }) => {
+                completed++;
+                progress(fileName, false);
+              },
+              refuseOutput: ({ descriptor }) =>
+                descriptor.campaignId === playthroughId
+                  ? null
+                  : "belongs to another campaign; not analyzed with this campaign.",
+            },
+          );
+          issues.push(...result.failures.map(({ fileName, error }) => `${fileName}: ${error}`));
+          if (result.memoryFull) {
+            const refused = result.outcomes.refused + result.outcomes.unprocessed;
+            issues.push(
+              `${result.memoryFull} ${refused === 1 ? "1 upload was" : `${refused} uploads were`} not analyzed.`,
+            );
+            history.getState().pauseAnalysis(playthroughId, "full");
+            break;
+          }
+        }
+      } else {
+        const { sources, failures } = await readSources(entries, signal).catch((error) => {
+          if (signal.aborted) return { sources: [], failures: [] };
+          throw error;
         });
-      for (let i = 0; i < uploads.length && !signal.aborted; i += UPLOAD_BATCH) {
-        const batch = uploads.slice(i, i + UPLOAD_BATCH);
-        history.setState({ analyzingUploadIds: batch.map((x) => x.saveId) });
-        progress(batch[0].name, true);
-        const downloaded = await Promise.all(
-          batch.map(async (upload) => {
-            try {
-              return { upload, file: await download(upload, signal) };
-            } catch (error) {
-              if (signal.aborted) return null;
-              completed++;
-              issues.push(`Could not download ${upload.name}: ${String(error)}`);
-              recordUpload(upload.saveId, "download", String(error));
-              return null;
-            }
-          }),
-        );
-        if (signal.aborted) break;
-        const files = downloaded.filter((x) => x !== null);
-        const uploadOf = new Map(files.map(({ upload, file }) => [file, upload]));
+        if (signal.aborted) return;
+        for (const { entry, error } of failures) {
+          issues.push(`${entry.name}: ${error}`);
+          recordFailure(entry, error);
+        }
+        const unavailable = entries.length - sources.length;
+        const byFile = sourcesByFile(sources);
+        const sourcesOf = (file: File) => byFile.get(file) ?? [];
+        // These saves are not failures. Their identity moves them to another campaign.
+        const otherCampaign = new Set<File>();
+        let lastProgress = 0;
+        let phase: ImportPhaseState = {
+          phase: "import",
+          completed: 0,
+          total: sources.length,
+          startedAt,
+        };
         const result = await importBatch(
-          files.map((x) => x.file),
+          sources.map((source) => source.file),
           parser,
           sink,
           {
             signal,
             lease,
             onFileComplete: (completion) => {
-              const upload = uploadOf.get(completion.file)!;
+              const { file } = completion;
               if ("descriptor" in completion) {
                 const { descriptor } = completion;
-                history.getState().add([descriptor], {}, { [upload.saveId]: descriptor.id });
-              } else if (completion.status === "failed") {
-                recordUpload(upload.saveId, "read", completion.error);
+                const associations = associateSources(sourcesOf(file), file, descriptor);
+                history.getState().add([descriptor], associations);
+              } else if (completion.status === "failed" && !otherCampaign.has(file)) {
+                for (const { entry } of sourcesOf(file))
+                  recordFailure(entry, completion.error, file);
               }
             },
-            onProgress: ({ fileName }) => {
-              completed++;
-              progress(fileName, false);
+            onActiveFiles: (active) => {
+              if (signal.aborted) return;
+              history.setState({
+                analyzingEntryIds: active.flatMap((file) =>
+                  sourcesOf(file).flatMap(({ entry }) => (currentEntry(entry) ? [entry.id] : [])),
+                ),
+              });
             },
-            refuseOutput: ({ descriptor }) =>
-              descriptor.campaignId === playthroughId
-                ? null
-                : "belongs to another campaign; not analyzed with this campaign.",
+            onProgress: ({ completed, total, fileName, active }) => {
+              phase = {
+                ...phase,
+                completed,
+                concurrency: Math.max(phase.concurrency ?? 1, active),
+              };
+              const now = performance.now();
+              if (completed === total || now - lastProgress > 150) {
+                lastProgress = now;
+                history.setState({
+                  progress: {
+                    completed: completed + unavailable,
+                    total: total + unavailable,
+                    startedAt,
+                    fileName,
+                    phase,
+                  },
+                });
+              }
+            },
+            // A save of another campaign does not use the memory of this analysis.
+            refuseOutput: ({ descriptor }, file) => {
+              if (descriptor.campaignId === playthroughId) return null;
+              // The local save remembers its campaign, so navigation does not show it here.
+              otherCampaign.add(file);
+              const ids = Object.keys(associateSources(sourcesOf(file), file, descriptor));
+              history.setState((state) => ({
+                failedSources: Object.fromEntries(
+                  Object.entries(state.failedSources).filter(([id]) => !ids.includes(id)),
+                ),
+              }));
+              return "belongs to another campaign; not analyzed with this campaign.";
+            },
           },
         );
         issues.push(...result.failures.map(({ fileName, error }) => `${fileName}: ${error}`));
         if (result.memoryFull) {
           const refused = result.outcomes.refused + result.outcomes.unprocessed;
+          const saves = refused === 1 ? "1 save was" : `${refused} saves were`;
           issues.push(
-            `${result.memoryFull} ${refused === 1 ? "1 upload was" : `${refused} uploads were`} not analyzed.`,
+            `${result.memoryFull} ${saves} not analyzed. Clear the campaign analysis to analyze other saves.`,
           );
+          // Do not parse more saves that cannot fit.
           history.getState().pauseAnalysis(playthroughId, "full");
-          break;
         }
-      }
-      return issues;
-    };
-
-    try {
-      const { sources, failures } = await readSources(entries, signal).catch((error) => {
-        if (signal.aborted) return { sources: [], failures: [] };
-        throw error;
-      });
-      if (signal.aborted) return;
-      for (const { entry, error } of failures) {
-        issues.push(`${entry.name}: ${error}`);
-        recordFailure(entry, error);
-      }
-      const unavailable = entries.length - sources.length;
-      const byFile = sourcesByFile(sources);
-      const sourcesOf = (file: File) => byFile.get(file) ?? [];
-      // These saves are not failures. Their identity moves them to another campaign.
-      const otherCampaign = new Set<File>();
-      let lastProgress = 0;
-      let phase: ImportPhaseState = {
-        phase: "import",
-        completed: 0,
-        total: sources.length,
-        startedAt,
-      };
-      const result = await importBatch(
-        sources.map((source) => source.file),
-        parser,
-        sink,
-        {
-          signal,
-          lease,
-          onFileComplete: (completion) => {
-            const { file } = completion;
-            if ("descriptor" in completion) {
-              const { descriptor } = completion;
-              const associations = associateSources(sourcesOf(file), file, descriptor);
-              history.getState().add([descriptor], associations);
-            } else if (completion.status === "failed" && !otherCampaign.has(file)) {
-              for (const { entry } of sourcesOf(file)) recordFailure(entry, completion.error, file);
-            }
-          },
-          onActiveFiles: (active) => {
-            if (signal.aborted) return;
-            history.setState({
-              analyzingEntryIds: active.flatMap((file) =>
-                sourcesOf(file).flatMap(({ entry }) => (currentEntry(entry) ? [entry.id] : [])),
-              ),
-            });
-          },
-          onProgress: ({ completed, total, fileName, active }) => {
-            phase = {
-              ...phase,
-              completed,
-              concurrency: Math.max(phase.concurrency ?? 1, active),
-            };
-            const now = performance.now();
-            if (completed === total || now - lastProgress > 150) {
-              lastProgress = now;
-              history.setState({
-                progress: {
-                  completed: completed + unavailable,
-                  total: total + unavailable + uploads.length,
-                  startedAt,
-                  fileName,
-                  phase,
-                },
-              });
-            }
-          },
-          // A save of another campaign does not use the memory of this analysis.
-          refuseOutput: ({ descriptor }, file) => {
-            if (descriptor.campaignId === playthroughId) return null;
-            // The local save remembers its campaign, so navigation does not show it here.
-            otherCampaign.add(file);
-            const ids = Object.keys(associateSources(sourcesOf(file), file, descriptor));
-            history.setState((state) => ({
-              failedSources: Object.fromEntries(
-                Object.entries(state.failedSources).filter(([id]) => !ids.includes(id)),
-              ),
-            }));
-            return "belongs to another campaign; not analyzed with this campaign.";
-          },
-        },
-      );
-      issues.push(...result.failures.map(({ fileName, error }) => `${fileName}: ${error}`));
-      if (result.memoryFull) {
-        const refused = result.outcomes.refused + result.outcomes.unprocessed;
-        const saves = refused === 1 ? "1 save was" : `${refused} saves were`;
-        issues.push(
-          `${result.memoryFull} ${saves} not analyzed. Clear the campaign analysis to analyze other saves.`,
-        );
-        // Do not parse more saves that cannot fit.
-        history.getState().pauseAnalysis(playthroughId, "full");
-      } else if (download && uploads.length) {
-        issues.push(...(await analyzeUploads(uploads, entries.length, download)));
       }
     } catch (error) {
       if (!signal.aborted) issues.push(String(error));

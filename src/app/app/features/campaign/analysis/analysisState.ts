@@ -132,11 +132,11 @@ export function campaignAnalysisState<D extends SnapshotDescriptor>(
         ]);
         const points = { ...state.points };
         for (const { id } of snapshots) points[id] ??= { name: "", watch: null };
-        const name = (id: string, name: string | undefined) => {
-          if (points[id] && name && !points[id].name) points[id] = { ...points[id], name };
-        };
-        for (const [entryId, { snapshotId }] of Object.entries(sources))
-          name(snapshotId, localSaveRegistry.get(entryId)?.name);
+        for (const [entryId, { snapshotId }] of Object.entries(sources)) {
+          const name = localSaveRegistry.get(entryId)?.name;
+          if (points[snapshotId] && name && !points[snapshotId].name)
+            points[snapshotId] = { ...points[snapshotId], name };
+        }
         for (const [saveId, snapshotId] of Object.entries(uploads))
           if (points[snapshotId] && !points[snapshotId].upload)
             points[snapshotId] = { ...points[snapshotId], upload: saveId };
@@ -154,7 +154,6 @@ export function campaignAnalysisState<D extends SnapshotDescriptor>(
   };
 }
 
-/** The state without these snapshots and the source associations to them. */
 /**
  * The snapshots of the open files and of the uploads among the campaign's
  * saves. Any other point of the campaign has figures only, also a kept
@@ -175,6 +174,7 @@ export function heldSnapshots(
   ]);
 }
 
+/** The state without these snapshots and the source associations to them. */
 export function withoutSnapshots<D extends SnapshotDescriptor>(
   state: Pick<CampaignAnalysisState<D>, "snapshots" | "sources" | "uploads" | "points">,
   ids: readonly string[],

@@ -61,6 +61,13 @@ const filesOf = (id: string) => {
   return { snapshot: `${name}.gz`, record: `${name}.json` };
 };
 
+/** Remove a point: its record first, so no record names a missing snapshot. */
+async function removePoint(dir: FileSystemDirectoryHandle, id: string) {
+  const { snapshot, record } = filesOf(id);
+  await remove(dir, record);
+  await remove(dir, snapshot);
+}
+
 /** A point's record: the point, and the date by which a restore orders it. */
 type KeptRecord = KeptPoint & { dateSort: number };
 
@@ -105,11 +112,6 @@ export function campaignStoreApi<S extends AnalysisStore>(opened: Promise<S>, ga
       const names: string[] = [];
       for await (const name of (dir as unknown as { keys(): AsyncIterable<string> }).keys())
         names.push(name);
-      const unreadable = async (id: string) => {
-        const { snapshot, record } = filesOf(id);
-        await remove(dir, record);
-        await remove(dir, snapshot);
-      };
       const records: KeptRecord[] = [];
       for (const name of names) {
         const id = decodeURIComponent(name.replace(/\.(gz|json)$/, ""));
@@ -121,7 +123,7 @@ export function campaignStoreApi<S extends AnalysisStore>(opened: Promise<S>, ga
         }
         const kept = keptRecord(id, await readFile(dir, record));
         if (kept) records.push(kept);
-        else await unreadable(id);
+        else await removePoint(dir, id);
       }
       // The latest first: when the analysis bound stops the restore, the earliest wait on disk.
       records.sort((a, b) => b.dateSort - a.dateSort);
@@ -136,7 +138,7 @@ export function campaignStoreApi<S extends AnalysisStore>(opened: Promise<S>, ga
             throw error;
           }));
         if (!data) {
-          await unreadable(point.id);
+          await removePoint(dir, point.id);
           continue;
         }
         try {
@@ -148,7 +150,7 @@ export function campaignStoreApi<S extends AnalysisStore>(opened: Promise<S>, ga
           if (name === MEMORY_LIMIT_ERROR) reply.full = true;
           // Of another version, or of a date that another snapshot holds: it never appends.
           else if (name === SNAPSHOT_VERSION_ERROR || name === DATE_CONFLICT_ERROR)
-            await unreadable(point.id);
+            await removePoint(dir, point.id);
           // Anything else, such as a trap in the analysis, fails the restore and deletes nothing.
           else throw error;
         }
@@ -163,11 +165,7 @@ export function campaignStoreApi<S extends AnalysisStore>(opened: Promise<S>, ga
       // No folder until there is a point to keep.
       const dir = await folder(campaignId, points.length > 0);
       if (!dir) return reply;
-      for (const id of removed) {
-        const { snapshot, record } = filesOf(id);
-        await remove(dir, record);
-        await remove(dir, snapshot);
-      }
+      for (const id of removed) await removePoint(dir, id);
       // The browser's quota, checked once: the first point that does not fit stops the rest.
       const estimate = await navigator.storage.estimate();
       let room = (estimate.quota ?? 0) - (estimate.usage ?? 0);
@@ -188,8 +186,7 @@ export function campaignStoreApi<S extends AnalysisStore>(opened: Promise<S>, ga
           await writeFile(dir, record, new TextEncoder().encode(JSON.stringify(kept)));
         } catch (error) {
           if (!(error instanceof DOMException && error.name === "QuotaExceededError")) throw error;
-          await remove(dir, snapshot);
-          await remove(dir, record);
+          await removePoint(dir, point.id);
           reply.full = true;
           break;
         }
@@ -206,4 +203,4 @@ export function campaignStoreApi<S extends AnalysisStore>(opened: Promise<S>, ga
   return { restore, persist, forget };
 }
 
-export type CampaignStoreApi = ReturnType<typeof campaignStoreApi>;
+export type CampaignStoreApi<S extends AnalysisStore> = ReturnType<typeof campaignStoreApi<S>>;

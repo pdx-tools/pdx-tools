@@ -1,7 +1,6 @@
 import type { Lineage, LineageCell, LineageValues } from "@/wasm/wasm_eu4";
 import type { AnalysisSave } from "@/features/eu4/analysis/campaignSaves";
-import type { ChartedSave } from "@/features/campaign/types";
-import { figuresOnlyText } from "@/features/campaign/saveText";
+import type { ChartedSave } from "@/features/eu4/analysis/campaignSaves";
 import { formatIsoDate } from "@/features/timeline/date";
 import { valueOf } from "./history";
 
@@ -33,7 +32,7 @@ export type CountryInfo = { name: string; color: string };
  */
 export function sourceText(save: ChartedSave): string {
   if (save.source.kind === "figures")
-    return `Figures only: ${figuresOnlyText(save.source.reason).toLowerCase()}`;
+    return `Figures only: ${save.source.reason === "writtenOver" ? "the game wrote over this save" : "this file isn't open in this tab"}`;
   if (save.source.kind === "local") return "Local file";
   return save.source.userName ? `Upload by ${save.source.userName}` : "Upload";
 }

@@ -20,10 +20,11 @@ export const STORAGE_FULL = "Storage full: new saves won't be here next visit";
 export function useWatchable() {
   const open = useEu4OpenSave();
   const ironman = useEu4Meta().is_ironman;
+  const keepFigures = useIsCampaignAnalysisEnabled();
   if (open?.source.kind !== "local" || open.source.entryId === null) return null;
   const { ref } = open.source;
   if ((!ironman || ref.kind !== "handle") && "showDirectoryPicker" in window) {
-    const start = async (keepFigures: boolean) => {
+    const start = async () => {
       const folder = await window.showDirectoryPicker({
         id: "eu4-saves",
         mode: "read",
@@ -33,8 +34,8 @@ export function useWatchable() {
     };
     return {
       label: "Watch save folder",
-      start: (keepFigures: boolean) =>
-        start(keepFigures).catch((error: unknown) => {
+      start: () =>
+        start().catch((error: unknown) => {
           if (!isAbortError(error))
             toast.error("Can't watch the folder", { description: String(error) });
         }),
@@ -43,7 +44,7 @@ export function useWatchable() {
   if (ref.kind !== "handle") return null;
   return {
     label: `Watch ${ref.name}`,
-    start: (keepFigures: boolean) => startWatching(open, keepFigures),
+    start: () => startWatching(open, keepFigures),
   };
 }
 
@@ -55,14 +56,10 @@ export function useWatchable() {
 export function LiveStatus() {
   const watching = useEu4Watch((state) => state.watching);
   const watchable = useWatchable();
-  const keepFigures = useIsCampaignAnalysisEnabled();
   if (watching) return <Watching watching={watching} />;
   if (!watchable) return null;
   return (
-    <Button
-      className="h-8 px-3 py-0 text-sm font-normal"
-      onClick={() => watchable.start(keepFigures)}
-    >
+    <Button className="h-8 px-3 py-0 text-sm font-normal" onClick={watchable.start}>
       {watchable.label}
     </Button>
   );
@@ -95,7 +92,7 @@ function Watching({ watching }: { watching: WatchedFile }) {
         ? "new figures aren't saved"
         : full
           ? STORAGE_FULL
-          : watching.firstWriteRead
+          : watching.lastWrite !== (watching.startVersion?.lastModified ?? 0)
             ? `last write ${lastWrite}`
             : "waiting for the game to save";
   const trouble = watching.unreadable || watching.writing || !!watching.figuresError || full;

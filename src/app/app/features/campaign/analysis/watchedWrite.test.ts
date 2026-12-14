@@ -12,7 +12,8 @@ vi.mock("./importScheduler", () => ({
   importBatch: (_files: File[], _parser: unknown, sink: unknown, options: unknown) =>
     mocks.importBatch(options, sink),
 }));
-import { adoptWatchStart, watchedWriteImporter } from "./watchedWrite";
+import { analysisAdmission } from "./admission";
+import { watchedWriteImporter } from "./watchedWrite";
 
 const file = new File([], "autosave.eu4");
 let entry: LocalSaveEntry;
@@ -40,6 +41,8 @@ function parses(next: SnapshotDescriptor) {
       options: ImportOptions<SnapshotDescriptor>,
       sink: AnalysisSink<{ descriptor: SnapshotDescriptor }, SnapshotDescriptor>,
     ) => {
+      const refused = options.refuseOutput?.({ descriptor: next }, file);
+      if (refused) return { failures: [{ fileName: file.name, error: refused }], memoryFull: null };
       const stored = await sink.append(1, { descriptor: next }, options.lease);
       const status = stored.duplicate ? "duplicate" : "accepted";
       options.onFileComplete({ status, file, descriptor: stored.descriptor });
@@ -82,16 +85,17 @@ it("changes nothing when a write does not parse", async () => {
 
 it("replaces the point of its date, unless another save holds it", async () => {
   parses(descriptor("b", 15100101));
-  // A point of this run, and a dropped save.
-  for (const holder of ["run", "dropped"] as const) {
+  // A point of this run, a dropped save, and an upload.
+  for (const holder of ["run", "dropped", "upload"] as const) {
     const state = history();
     state.getState().add([descriptor("a", 15100101)]);
     if (holder === "run") watched(state, "s", "a");
     if (holder === "dropped") heldByFile(state, "a");
+    if (holder === "upload") state.setState({ uploads: { u: { kind: "ready", snapshotId: "a" } } });
     const { importWrite, analysis } = importer(state);
     const outcome = await importWrite(entry, file, "c", "s", false);
     const ids = state.getState().snapshots.map((x) => x.id);
-    if (holder === "dropped") {
+    if (holder !== "run") {
       // The write keeps no figures of its own, and is not the dropped save's point.
       expect(outcome).toEqual({ kind: "skipped" });
       expect(analysis.append).not.toHaveBeenCalled();
@@ -139,13 +143,20 @@ it("supersedes the later watched points when the game goes back, not the opened 
   expect(opened.getState().points.d.watch).toBe("s");
 });
 
-it("starts a watch run at the state that analysis read before it", () => {
+it("stops at another campaign, waits for another import, and says when the store is full", async () => {
   const state = history();
-  state.getState().add([descriptor("a", 15100101)], {
-    [entry.id]: { snapshotId: "a", version: { size: 1, lastModified: 1 } },
+  const { importWrite } = importer(state);
+  parses({ ...descriptor("x", 15100101), campaignId: "other" });
+  expect(await importWrite(entry, file, "c", "s", false)).toEqual({ kind: "otherCampaign" });
+
+  const lease = analysisAdmission().acquireImport();
+  expect(await importWrite(entry, file, "c", "s", false)).toEqual({ kind: "busy" });
+  lease.release();
+
+  mocks.importBatch.mockResolvedValue({ failures: [], memoryFull: "Memory is full." });
+  expect(await importWrite(entry, file, "c", "s", false)).toEqual({
+    kind: "full",
+    error: "Memory is full.",
   });
-  const adopted = adoptWatchStart(state.getState(), entry.id, "s");
-  expect(adopted?.points.a.watch).toBe("s");
-  // A point of a run is not adopted again.
-  expect(adoptWatchStart({ ...state.getState(), ...adopted! }, entry.id, "t")).toBeNull();
+  expect(state.getState().snapshots).toEqual([]);
 });

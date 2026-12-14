@@ -66,7 +66,7 @@ it("runs again when snapshots arrive and gives nothing after a new generation", 
   await vi.runAllTimersAsync();
   expect(run().result).toEqual({ world: 1 });
 
-  // A new snapshot runs the query again, at most once a second.
+  // A new snapshot runs the query again.
   history.getState().add([snapshot("b")]);
   run();
   await vi.runAllTimersAsync();

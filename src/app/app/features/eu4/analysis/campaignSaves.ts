@@ -10,11 +10,38 @@ import {
 } from "@/features/campaign/analysis/saveStatus";
 import type { SaveAnalysisStatus } from "@/features/campaign/saveAnalysisPresentation";
 import { saveProblemText } from "@/features/campaign/saveText";
-import { isFiguresOnly } from "@/features/campaign/types";
-import type { CampaignSave, ChartedSave, FiguresOnlySave } from "@/features/campaign/types";
-import { dateSort, descriptorDate } from "@/features/campaign/analysis/descriptor";
+import type { CampaignSave } from "@/features/campaign/types";
+import { descriptorDate } from "@/features/campaign/analysis/descriptor";
+import { dayNumber } from "@/features/timeline/date";
 import type { DateComponents } from "@/features/timeline/date";
 import type { Eu4SnapshotDescriptor } from "./analysisTypes";
+
+/** Why the browser has the figures of a save but no file to open. */
+export type FiguresOnlyReason =
+  /** A watched state, which the game wrote over. */
+  | "writtenOver"
+  /** A save whose file this tab does not have. */
+  | "notOpen";
+
+/**
+ * A save whose figures the campaign analysis kept, but whose file this tab
+ * cannot open, such as a watched state that the game wrote over. It is
+ * never a `CampaignSave`, so navigation cannot open it.
+ */
+export type FiguresOnlySave = Readonly<{
+  key: string;
+  date: DateComponents;
+  name: string;
+  isOpen: false;
+  source: Readonly<{ kind: "figures"; snapshotId: string; reason: FiguresOnlyReason }>;
+}>;
+
+/** A save of the campaign chart: one that opens, or one with figures only. */
+export type ChartedSave = CampaignSave | FiguresOnlySave;
+
+export function isFiguresOnly(save: ChartedSave): save is FiguresOnlySave {
+  return save.source.kind === "figures";
+}
 
 /** A campaign save that analysis reads, and its snapshot when analysis has it. */
 export type AnalysisSave = {
@@ -172,6 +199,6 @@ export function analysisSaves(
         };
       })
       // Dots sit at the parsed date, so stepping through the saves follows them.
-      .sort((a, b) => dateSort(a.date) - dateSort(b.date))
+      .sort((a, b) => dayNumber(a.date) - dayNumber(b.date))
   );
 }

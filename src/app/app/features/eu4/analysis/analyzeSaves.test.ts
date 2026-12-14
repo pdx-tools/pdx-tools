@@ -2,7 +2,7 @@ import { expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   analyze: vi.fn(),
   session: new AbortController(),
-  state: { progress: {}, pausedCampaigns: {} as Record<string, string> },
+  state: { pausedCampaigns: {} as Record<string, string> },
   uploads: [{ saveId: "u", name: "u.eu4" }],
 }));
 vi.mock("./analyzeCampaign", () => ({ analyzeEu4Campaign: mocks.analyze }));
@@ -33,7 +33,7 @@ async function readAfterBusy(during: () => void) {
   return mocks.analyze.mock.calls.length;
 }
 
-it("reads the uploads after another import ends, also one that shows progress", async () => {
+it("reads the uploads after another import ends", async () => {
   expect(await readAfterBusy(() => {})).toBe(2);
   expect(mocks.analyze).toHaveBeenLastCalledWith([], "campaign", [{ saveId: "u", name: "u.eu4" }]);
 });

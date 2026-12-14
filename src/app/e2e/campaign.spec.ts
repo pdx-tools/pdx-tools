@@ -179,7 +179,7 @@ test("EU4 folder watch follows a later save of the campaign", async ({ page }) =
   await expectSaveIndex(page, 2, 2);
   await watching("ita2_later.eu4");
   // The view follows the save without loading it again.
-  expect(parses).toEqual([expect.stringContaining("watched")]);
+  await expect.poll(() => parses).toEqual([expect.stringContaining("watched")]);
 });
 
 test("EU5 campaign steps keep the view and recover from an invalid save", async ({

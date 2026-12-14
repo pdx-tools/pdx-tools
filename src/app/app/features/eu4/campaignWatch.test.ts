@@ -29,16 +29,13 @@ vi.mock("@/lib/captureException", () => ({ captureException: () => {} }));
 import { localSaveRegistry } from "@/features/campaign/localSaves";
 import type { LocalSaveRef, OpenSave } from "@/features/campaign/types";
 import { fileVersion } from "@/features/campaign/types";
-import { watchedWriteImporter } from "@/features/campaign/analysis/watchedWrite";
-import type { Eu4Snapshot, Eu4SnapshotDescriptor } from "./analysis/analysisTypes";
+import type { Eu4SnapshotDescriptor } from "./analysis/analysisTypes";
 import { useEu4History } from "./analysis/store";
 import { readWrite, startWatching, stopWatching, useEu4Watch } from "./campaignWatch";
 import type { Eu4Store } from "./store";
 
 const descriptor = (id: string, dateSort: number) =>
   ({ id, campaignId: "c", dateSort }) as Eu4SnapshotDescriptor;
-const snapshot = (id: string, dateSort: number) =>
-  ({ descriptor: descriptor(id, dateSort), data: new Uint8Array([1]) }) as unknown as Eu4Snapshot;
 
 /** The game's file: what the next read gets, or a failure. */
 let file: () => Promise<File>;
@@ -87,67 +84,28 @@ beforeEach(() => {
   mocks.readIdentity.mockClear();
 });
 
-it("keeps a write from the viewer's parse, without parsing it again", async () => {
-  const analysis = {
-    claim: () => {},
-    generation: () => 1,
-    signal: () => new AbortController().signal,
-    append: vi.fn(async (_generation: number, output: Eu4Snapshot) => ({
-      descriptor: output.descriptor,
-      duplicate: false,
-    })),
-    remove: vi.fn(async (_ids: string[]) => {}),
-  };
-  const parse = vi.fn();
-  mocks.importWrite.mockImplementation(
-    watchedWriteImporter({
-      history: useEu4History,
-      analysis,
-      parser: { refuse: () => null, start: parse, parse, peakBytes: () => 0 },
-    }),
-  );
-  const { poll } = await watch();
-
+it("starts a watch run at the point that analysis read before the watch", async () => {
+  const { entry, poll } = await watch();
   writes(2);
-  const parsed = snapshot("d", 15050101);
-  mocks.worker.eu4Reparse.mockResolvedValue({ kind: "updated", fileVersion: {}, snapshot: parsed });
-  await poll();
-  expect(mocks.worker.eu4Reparse).toHaveBeenCalledOnce();
-  expect(analysis.append).toHaveBeenCalledWith(1, parsed, expect.anything(), undefined);
-  expect(parse).not.toHaveBeenCalled();
-  const state = useEu4History.getState();
-  expect(state.snapshots.map((x) => x.id)).toEqual(["d"]);
-  expect(state.points.d.watch).toBe(useEu4Watch.getState().watching?.watch);
-});
-
-it("keeps the viewer's parse while another import runs, and tries again with it", async () => {
-  const { poll } = await watch();
-  writes(2);
-  const parsed = snapshot("d", 15050101);
-  mocks.worker.eu4Reparse.mockResolvedValue({
-    kind: "updated",
-    fileVersion: { size: 1, lastModified: 2 },
-    snapshot: parsed,
+  mocks.worker.eu4Reparse.mockResolvedValue({ kind: "replaced" });
+  useEu4History.getState().add([descriptor("a", 15100101)], {
+    [entry.id]: { snapshotId: "a", version: { size: 1, lastModified: 2 } },
   });
-  mocks.importWrite.mockResolvedValueOnce({ kind: "busy" }).mockResolvedValueOnce({ kind: "kept" });
   await poll();
-  await poll();
-  expect(mocks.worker.eu4Reparse).toHaveBeenCalledOnce();
-  expect(mocks.importWrite).toHaveBeenCalledTimes(2);
-  expect(mocks.importWrite.mock.calls[1][5]).toBe(parsed);
+  expect(useEu4History.getState().points.a.watch).toBe(useEu4Watch.getState().watching?.watch);
+  expect(mocks.importWrite).not.toHaveBeenCalled();
 });
 
-it("asks the viewer's parse for no figures while the campaign is paused", async () => {
+it("keeps no figures while the campaign is paused", async () => {
   const { poll } = await watch();
   useEu4History.getState().pauseAnalysis("c");
   writes(2);
   mocks.worker.eu4Reparse.mockResolvedValue({
     kind: "updated",
     fileVersion: { size: 1, lastModified: 2 },
-    snapshot: null,
   });
   await poll();
-  expect(mocks.worker.eu4Reparse).toHaveBeenCalledWith(handle, expect.any(File), "c", false, false);
+  expect(mocks.worker.eu4Reparse).toHaveBeenCalledOnce();
   expect(mocks.importWrite).not.toHaveBeenCalled();
 });
 
@@ -161,17 +119,7 @@ it("stops watching when the file holds another campaign", async () => {
 });
 
 it("waits for a file that can't be read or is being written, and reads its next write", async () => {
-  const { entry } = await watch();
-  const poll = () =>
-    readWrite(() => ({
-      store,
-      open: {
-        playthroughId: "c",
-        source: { kind: "local", entryId: entry.id, ref: entry.ref, fileVersion: shown },
-      } as unknown as OpenSave,
-      opening: null,
-      keepFigures: true,
-    }));
+  const { poll } = await watch();
   const watching = () => useEu4Watch.getState().watching!;
 
   file = () => Promise.reject(new DOMException("gone", "NotFoundError"));
@@ -184,7 +132,7 @@ it("waits for a file that can't be read or is being written, and reads its next 
   mocks.importWrite.mockResolvedValue({ kind: "failed", error: "eof" });
   await poll();
   await poll();
-  expect(watching()).toMatchObject({ unreadable: false, writing: true });
+  expect(watching()).toMatchObject({ unreadable: false, writing: true, lastWrite: 2 });
   expect(mocks.worker.eu4Reparse).toHaveBeenCalledOnce();
   expect(mocks.importWrite).toHaveBeenCalledOnce();
 
@@ -193,12 +141,21 @@ it("waits for a file that can't be read or is being written, and reads its next 
   mocks.worker.eu4Reparse.mockResolvedValue({
     kind: "updated",
     fileVersion: { size: 1, lastModified: 3 },
-    snapshot: null,
   });
   mocks.importWrite.mockResolvedValue({ kind: "kept" });
   await poll();
-  expect(watching().writing).toBe(false);
+  expect(watching()).toMatchObject({ writing: false, lastWrite: 3 });
   expect(mocks.importWrite).toHaveBeenCalledTimes(2);
+});
+
+it("does not read again a write whose date another save holds", async () => {
+  const { poll } = await watch();
+  writes(2);
+  mocks.worker.eu4Reparse.mockResolvedValue({ kind: "replaced" });
+  mocks.importWrite.mockResolvedValue({ kind: "skipped" });
+  await poll();
+  await poll();
+  expect(mocks.importWrite).toHaveBeenCalledOnce();
 });
 
 /** A save folder whose files hold the campaign that they name, written at a time. */
@@ -238,7 +195,6 @@ async function watchFolder() {
   mocks.worker.eu4Reparse.mockImplementation(async (_handle, file: File) => ({
     kind: "updated",
     fileVersion: fileVersion(file),
-    snapshot: null,
   }));
   mocks.importWrite.mockResolvedValue({ kind: "kept" });
   const poll = () => readWrite(() => ({ store, open: open(), opening: null, keepFigures: true }));
@@ -259,7 +215,7 @@ it("moves the open save to the newest save of the campaign in its folder", async
   expect(mocks.importWrite.mock.lastCall?.[0]).toMatchObject({ name: "autosave.eu4" });
   await poll();
   expect(mocks.worker.eu4Reparse).toHaveBeenCalledOnce();
-  expect(mocks.worker.eu4Reparse.mock.calls[0].slice(2)).toEqual(["c", true, true]);
+  expect(mocks.worker.eu4Reparse.mock.calls[0].slice(2)).toEqual(["c", true]);
   expect(watching().name).toBe("autosave.eu4");
   expect(shownInput).toMatchObject({ kind: "handle", name: "autosave.eu4" });
   expect(mocks.readIdentity.mock.calls.filter(([, f]) => f.name === "other.eu4")).toHaveLength(1);
@@ -327,4 +283,17 @@ it("stays on the open file when the view fails on a newer save of the folder", a
   await poll();
   expect(watching().name).toBe("mp.eu4");
   expect(shownInput).toMatchObject({ name: "mp.eu4" });
+});
+
+it("moves the watch alone when another save of the campaign is open", async () => {
+  const { write, watching, poll } = await watchFolder();
+  const [other] = await localSaveRegistry.register("eu4", [
+    { kind: "file", file: new File(["c"], "old.eu4") },
+  ]);
+  shownInput = other.ref;
+  write("autosave.eu4", "c", 20);
+  await poll();
+  expect(watching().name).toBe("autosave.eu4");
+  expect(mocks.worker.eu4Reparse).not.toHaveBeenCalled();
+  expect(shownInput).toBe(other.ref);
 });

@@ -53,17 +53,6 @@ let durable: Promise<boolean> | null = null;
 export const keepDurable = () =>
   (durable ??= navigator.storage?.persist().catch(() => false) ?? Promise.resolve(false));
 
-const setStatus = <D extends SnapshotDescriptor>(
-  history: AnalysisHistory<D>,
-  campaignId: string,
-  state: CampaignStoreStatus["state"],
-) =>
-  history.setState((x) =>
-    x.stored?.campaignId === campaignId && x.stored.state !== state
-      ? { stored: { ...x.stored, state } }
-      : x,
-  );
-
 /**
  * Keep the points of the open campaign in this browser between visits.
  * They come back when the campaign opens, as saves with figures only. A new
@@ -114,10 +103,10 @@ export function useCampaignStore<S extends AnalysisStore>({
           if (cancelled || !ready() || !next) return;
           const reply = await analysis.persist(campaignId, next);
           for (const id of next.removed) removed.delete(id);
-          // A restore cut short stays said until a write does not fit.
-          const partial = history.getState().stored?.state === "partial";
-          setStatus(history, campaignId, reply.full ? "full" : partial ? "partial" : "ready");
           history.setState((state) => {
+            // A restore cut short stays said until a write does not fit.
+            const { stored } = state;
+            const status = reply.full ? "full" : stored?.state === "partial" ? "partial" : "ready";
             const points = { ...state.points };
             for (const id of reply.kept) {
               // Removed during the write: its files go with the next one.
@@ -126,7 +115,13 @@ export function useCampaignStore<S extends AnalysisStore>({
                 again = true;
               } else points[id] = { ...points[id], kept: true };
             }
-            return reply.kept.length ? { points } : state;
+            return {
+              points: reply.kept.length ? points : state.points,
+              stored:
+                stored?.campaignId === campaignId && stored.state !== status
+                  ? { ...stored, state: status }
+                  : stored,
+            };
           });
           // Firefox asks the player, and the answer can take any time.
           if (reply.kept.length) void keepDurable();

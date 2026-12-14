@@ -142,6 +142,7 @@ it("keeps a Delete in another tab: a restored point is never written again", asy
   const two = tab();
   two.open();
   await until(() => expect(two.kept()).toEqual(["a"]));
+  expect(two.history.getState().analysisEnabledCampaigns).toContain("c");
   const one = tab();
   one.open();
   await until(() => expect(one.kept()).toEqual(["a"]));
@@ -269,6 +270,8 @@ it("does not claim the analysis for a campaign closed during its restore", async
   seed.read("a");
   for (const cleanup of cleanups.splice(0)) cleanup();
   await until(() => expect(seed.analysis.persist).toHaveBeenCalledOnce());
+  // The write ends before the next tab reads the folder.
+  await seed.analysis.persist.mock.results[0].value;
 
   // Another campaign opens while this one looks for its kept folder.
   const one = tab();
@@ -286,6 +289,8 @@ it("restores a campaign only from its own game", async () => {
   eu4.read("a");
   for (const cleanup of cleanups.splice(0)) cleanup();
   await until(() => expect(eu4.analysis.persist).toHaveBeenCalledOnce());
+  // The write ends before the next tab reads the folder.
+  await eu4.analysis.persist.mock.results[0].value;
 
   // The same ID in another game is another campaign, with nothing kept.
   const eu5 = tab();
@@ -301,6 +306,8 @@ it("restores a campaign that the player stopped during its restore once reading 
   seed.read("a");
   for (const cleanup of cleanups.splice(0)) cleanup();
   await until(() => expect(seed.analysis.persist).toHaveBeenCalledOnce());
+  // The write ends before the next tab reads the folder.
+  await seed.analysis.persist.mock.results[0].value;
 
   // An import holds the lease while the player stops reading.
   const lease = analysisAdmission().acquireImport();
@@ -314,9 +321,5 @@ it("restores a campaign that the player stopped during its restore once reading 
   expect(restore).not.toHaveBeenCalled();
 
   visit.history.getState().enableAnalysis("c");
-  // A second restore, which a loaded machine can take over a second for.
-  await vi.waitFor(
-    () => expect(visit.history.getState().snapshots.map((x) => x.id)).toEqual(["a"]),
-    { interval: 1, timeout: 5000 },
-  );
+  await until(() => expect(visit.history.getState().snapshots.map((x) => x.id)).toEqual(["a"]));
 });

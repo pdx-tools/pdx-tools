@@ -5,23 +5,7 @@ import type { CampaignAnalyzer } from "./analyzeCampaign";
 import type { SnapshotDescriptor } from "./descriptor";
 import { importBatch } from "./importScheduler";
 import type { AnalysisSink, AppendResult } from "./importScheduler";
-import { MEMORY_LIMIT_ERROR } from "./session";
 import { associateSources } from "./sources";
-
-/**
- * Make the file's point, read before the watch began, the first point of the
- * watch run. Null when the point has a run already.
- */
-export function adoptWatchStart(
-  state: Pick<CampaignAnalysisState, "points" | "sources">,
-  entryId: string,
-  watch: string,
-): Pick<CampaignAnalysisState, "points"> | null {
-  const id = state.sources[entryId]?.snapshotId;
-  const point = id ? state.points[id] : undefined;
-  if (!id || !point || point.watch !== null) return null;
-  return { points: { ...state.points, [id]: { ...point, watch } } };
-}
 
 export type WriteOutcome =
   /** The campaign has the figures of the write. */
@@ -65,7 +49,11 @@ export function watchedWriteImporter<
   history,
   analysis,
   parser,
-}: Pick<CampaignAnalyzer<Api, R, D>, "history" | "analysis" | "parser">) {
+}: Pick<CampaignAnalyzer<Api, R, D>, "history" | "parser"> & {
+  analysis: CampaignAnalyzer<Api, R, D>["analysis"] & {
+    remove: (ids: string[]) => Promise<void>;
+  };
+}) {
   return async function importWrite(
     entry: LocalSaveEntry,
     file: File,
@@ -77,8 +65,6 @@ export function watchedWriteImporter<
      * supersedes nothing.
      */
     start: boolean,
-    /** The snapshot of this write, when the viewer's parse gave it. */
-    parsed: R | null = null,
   ): Promise<WriteOutcome> {
     let lease;
     try {
@@ -87,11 +73,6 @@ export function watchedWriteImporter<
       if (error instanceof Error && error.name === IMPORT_BUSY_ERROR) return { kind: "busy" };
       throw error;
     }
-    const remove = async (ids: string[]) => {
-      if (!ids.length) return;
-      await analysis.remove(ids);
-      history.getState().forget(ids);
-    };
     // The write's date is another save's, so the write is not its point.
     let skipped = false;
     const sink: AnalysisSink<R, D> = {
@@ -110,13 +91,18 @@ export function watchedWriteImporter<
         const stored = await analysis.append(generation, output, lease, sameDate?.id);
         if (sameDate) history.getState().forget([sameDate.id]);
         if (!start) {
-          const later = others.filter(
-            (x) =>
-              x.dateSort > dateSort &&
-              state.points[x.id]?.watch != null &&
-              !heldElsewhere(state, entry.id, x.id),
-          );
-          await remove(later.map((x) => x.id));
+          const later = others
+            .filter(
+              (x) =>
+                x.dateSort > dateSort &&
+                state.points[x.id]?.watch != null &&
+                !heldElsewhere(state, entry.id, x.id),
+            )
+            .map((x) => x.id);
+          if (later.length) {
+            await analysis.remove(later);
+            history.getState().forget(later);
+          }
         }
         return stored;
       },
@@ -133,15 +119,6 @@ export function watchedWriteImporter<
     };
     try {
       analysis.claim(playthroughId);
-      if (parsed) {
-        try {
-          return keep(await sink.append(analysis.generation(), parsed, lease));
-        } catch (error) {
-          if (error instanceof Error && error.name === MEMORY_LIMIT_ERROR)
-            return { kind: "full", error: error.message };
-          throw error;
-        }
-      }
       let outcome = null as WriteOutcome | null;
       const result = await importBatch([file], parser, sink, {
         signal: analysis.signal(),

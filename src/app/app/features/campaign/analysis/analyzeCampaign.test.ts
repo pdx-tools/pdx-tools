@@ -51,7 +51,6 @@ it("downloads uploads a few at a time and tells a failed download from a failed 
       generation: () => 1,
       signal: () => new AbortController().signal,
       append: vi.fn(),
-      remove: vi.fn(),
     },
     parser: { refuse: () => null, start: vi.fn(), parse: vi.fn(), peakBytes: () => 0 },
     download,
@@ -93,7 +92,6 @@ it("stops downloads when the player stops the analysis", async () => {
       generation: () => 1,
       signal: () => new AbortController().signal,
       append: vi.fn(),
-      remove: vi.fn(),
     },
     parser: { refuse: () => null, start: vi.fn(), parse: vi.fn(), peakBytes: () => 0 },
     download,
@@ -120,7 +118,6 @@ it("stops downloads once another claim releases the session", async () => {
       generation: () => 1,
       signal: () => session.signal,
       append: vi.fn(),
-      remove: vi.fn(),
     },
     parser: { refuse: () => null, start: vi.fn(), parse: vi.fn(), peakBytes: () => 0 },
     download,
@@ -177,7 +174,6 @@ function oneForEachDate(
       stored.set(descriptor.dateSort, descriptor.id);
       return { descriptor, duplicate: false };
     },
-    remove: vi.fn(),
   };
   const analyze = (history: AnalysisHistory, entries: LocalSaveEntry[]) =>
     campaignAnalyzer({
@@ -266,44 +262,10 @@ it("ends an import when another claim releases the session while files are read"
       generation: () => 1,
       signal: () => session.signal,
       append: vi.fn(),
-      remove: vi.fn(),
     },
     parser: { refuse: () => null, start: vi.fn(), parse: vi.fn(), peakBytes: () => 0 },
   });
   await analyze([entry], "campaign");
   expect(mocks.importBatch).not.toHaveBeenCalled();
   expect(history.getState().progress).toBeNull();
-});
-
-it("keeps an earlier version of a file as a point of the campaign", async () => {
-  const history = create<CampaignAnalysisState>()((set) => campaignAnalysisState(set));
-  const file = new File(["1510"], "autosave.eu4", { lastModified: 2 });
-  const [entry] = await localSaveRegistry.register("eu4", [{ kind: "file", file }]);
-  // The file held 1500 when it was read before.
-  history.getState().add([descriptor("eu4:1500")], {
-    [entry.id]: { snapshotId: "eu4:1500", version: { size: 4, lastModified: 1 } },
-  });
-  mocks.importBatch
-    .mockReset()
-    .mockImplementation(async (files: File[], options: ImportOptions<SnapshotDescriptor>) => {
-      for (const file of files)
-        options.onFileComplete({ status: "accepted", file, descriptor: descriptor("eu4:1510") });
-      return done;
-    });
-  const remove = vi.fn(async () => {});
-  await campaignAnalyzer({
-    history,
-    analysis: {
-      claim: () => {},
-      generation: () => 1,
-      signal: () => new AbortController().signal,
-      append: vi.fn(),
-      remove,
-    },
-    parser: { refuse: () => null, start: vi.fn(), parse: vi.fn(), peakBytes: () => 0 },
-    replaceSameDate: true,
-  })([entry], "campaign");
-  expect(remove).not.toHaveBeenCalled();
-  expect(history.getState().sources[entry.id].snapshotId).toBe("eu4:1510");
-  expect(history.getState().snapshots.map((x) => x.id)).toEqual(["eu4:1500", "eu4:1510"]);
 });

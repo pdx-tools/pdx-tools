@@ -23,15 +23,6 @@ import type {
   TypesOf,
 } from "./session";
 
-/** The methods of a worker that keeps points between visits, as `campaignStoreApi` gives them. */
-type CampaignStoreServer<D> = Omit<CampaignStoreApi, "restore"> & {
-  restore: (
-    generation: number,
-    campaignId: string,
-    limitBytes: number,
-  ) => Promise<RestoreReply<D> & { memory: ResidentMemory }>;
-};
-
 /** The frame methods that an analysis worker gives to game workers. */
 export type FrameServer = {
   connectFrames: (id: string, port: MessagePort) => void;
@@ -164,7 +155,7 @@ function createSession<S extends AnalysisStore>({
   onRelease = () => {},
   appendTimeoutMs = 60_000,
 }: AnalysisWorkerOptions): FrameAnalysisWorkerClient<S> & StoringAnalysisWorkerClient<S> {
-  type Api = StoreApi<TypesOf<S>> & Async<FrameServer> & CampaignStoreServer<DescriptorOf<S>>;
+  type Api = StoreApi<TypesOf<S>> & Async<FrameServer> & CampaignStoreApi<S>;
   // The shared admission reads the device memory, so get it when first used.
   const admission = () => custom ?? analysisAdmission();
   /** One started worker. A call keeps the instance that it started on. */

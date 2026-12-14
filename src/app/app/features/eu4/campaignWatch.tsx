@@ -16,8 +16,6 @@ import { useEu4History } from "./analysis/store";
 import { useEu4Context } from "./store";
 import type { Eu4Store } from "./store";
 import { getEu4Worker } from "./worker/getEu4Worker";
-import type { Eu4Snapshot } from "./analysis/analysisTypes";
-import { adoptWatchStart } from "@/features/campaign/analysis/watchedWrite";
 
 /** The file that the game writes, while the player watches it. */
 export type WatchedFile = Readonly<{
@@ -28,8 +26,6 @@ export type WatchedFile = Readonly<{
   playthroughId: PlaythroughId;
   /** The file as the player opened it when the watch began. */
   startVersion: FileVersion | null;
-  /** The game has written the file since the watch began. */
-  firstWriteRead: boolean;
   /** When the game last wrote the file, in ms since the epoch. */
   lastWrite: number;
   /** The file could not be found or opened. Each poll tries again. */
@@ -59,8 +55,6 @@ type WatchRun = {
   failedView: FileVersion | null;
   /** The write whose figures failed or need no reading. */
   doneFigures: FileVersion | null;
-  /** The snapshot of the last write that the viewer parsed, until the analysis keeps it. */
-  parsed: { version: FileVersion; snapshot: Eu4Snapshot } | null;
 };
 let run: WatchRun | null = null;
 
@@ -129,7 +123,7 @@ export async function startWatching(
   // A watched write has no file of its own, so ask the browser to keep the figures.
   if (keepFigures) void keepDurable();
   const watch = crypto.randomUUID();
-  run = { watch, since, rejected: new Map(), failedView: null, doneFigures: null, parsed: null };
+  run = { watch, since, rejected: new Map(), failedView: null, doneFigures: null };
   emitEvent({ kind: "Save watching" });
   useEu4Watch.setState({
     watching: {
@@ -138,7 +132,6 @@ export async function startWatching(
       name: localSaveName(ref),
       playthroughId,
       startVersion: fileVersion,
-      firstWriteRead: false,
       lastWrite: fileVersion?.lastModified ?? 0,
       unreadable: false,
       writing: false,
@@ -315,7 +308,7 @@ export async function readWrite(context: () => WatchContext) {
   // A write that the view failed on is not parsed again, but its figures are still read.
   if (handle && viewFollows && viewBehind && !failedBefore(watchRun.failedView)) {
     const result = await getEu4Worker()
-      .eu4Reparse(handle, file, watching.playthroughId, keep, moved)
+      .eu4Reparse(handle, file, watching.playthroughId, moved)
       .catch((error: unknown) => {
         // The game can still be writing the file. The next write is read again.
         watchRun.failedView = version;
@@ -328,16 +321,13 @@ export async function readWrite(context: () => WatchContext) {
     if (result?.kind === "updated" && context().store === store) {
       update({ writing: false });
       emitEvent({ kind: "Save parsed", game: "eu4", source: "watched" });
-      const { meta, achievements, fileVersion, snapshot } = result;
-      if (snapshot && current()) watchRun.parsed = { version, snapshot };
+      const { meta, achievements, fileVersion } = result;
       const countries = await getEu4Worker().eu4GetCountries();
-      if (context().store === store) {
-        const input = moved ? entry.ref : store.getState().save.input;
-        await store
-          .getState()
-          .actions.updateSave({ meta, achievements, fileVersion, countries, input });
-        viewMoved = moved;
-      }
+      const input = moved ? entry.ref : store.getState().save.input;
+      await store
+        .getState()
+        .actions.updateSave({ meta, achievements, fileVersion, countries, input });
+      viewMoved = moved;
     }
   }
   // The watch moves with the open save; one that the view does not follow moves alone.
@@ -346,15 +336,12 @@ export async function readWrite(context: () => WatchContext) {
       entryId: entry.id,
       name: entry.name,
       startVersion: null,
-      firstWriteRead: true,
       lastWrite: file.lastModified,
     });
   } else if (moved) {
     return;
   } else {
-    const written = !watching.startVersion || !sameFileVersion(watching.startVersion, version);
-    if (file.lastModified !== watching.lastWrite || (written && !watching.firstWriteRead))
-      update({ lastWrite: file.lastModified, firstWriteRead: watching.firstWriteRead || written });
+    if (file.lastModified !== watching.lastWrite) update({ lastWrite: file.lastModified });
   }
 
   // Without kept figures, the registry reads the date of a write, which the campaign shows.
@@ -367,9 +354,13 @@ export async function readWrite(context: () => WatchContext) {
   if (!keep) return readDate();
   const read = useEu4History.getState().sources[entry.id];
   if (read && sameFileVersion(read.version, version) && current()) {
-    // Analysis read the file before the watch began: that state starts the run.
-    const adopted = adoptWatchStart(useEu4History.getState(), entry.id, watching.watch);
-    if (adopted) useEu4History.setState(adopted);
+    // Analysis read the file before the watch began: that point starts the run.
+    const { points } = useEu4History.getState();
+    const point = points[read.snapshotId];
+    if (point?.watch === null)
+      useEu4History.setState({
+        points: { ...points, [read.snapshotId]: { ...point, watch: watching.watch } },
+      });
   }
   if ((read && sameFileVersion(read.version, version)) || failedBefore(watchRun.doneFigures))
     return readDate();
@@ -377,21 +368,7 @@ export async function readWrite(context: () => WatchContext) {
   // The file as the player opened it starts the run; the game did not go back.
   const start =
     !moved && !!watching.startVersion && sameFileVersion(watching.startVersion, version);
-  // A write that the viewer parsed is not parsed again.
-  const ready = watchRun.parsed && failedBefore(watchRun.parsed.version) ? watchRun.parsed : null;
-  // An append sends the snapshot's bytes away, so only a busy import keeps it for a retry.
-  const outcome = await importEu4Write(
-    entry,
-    file,
-    watching.playthroughId,
-    watching.watch,
-    start,
-    ready?.snapshot,
-  ).catch((error: unknown) => {
-    watchRun.parsed = null;
-    throw error;
-  });
-  if (outcome.kind !== "busy") watchRun.parsed = null;
+  const outcome = await importEu4Write(entry, file, watching.playthroughId, watching.watch, start);
   switch (outcome.kind) {
     case "otherCampaign":
       return stop();

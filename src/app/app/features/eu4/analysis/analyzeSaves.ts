@@ -1,6 +1,6 @@
 import { IMPORT_BUSY_ERROR, analysisAdmission } from "@/features/campaign/analysis/admission";
 import { isAnalysisPaused } from "@/features/campaign/analysis/analysisState";
-import type { ChartedSave } from "@/features/campaign/types";
+import type { ChartedSave } from "./campaignSaves";
 import { analyzeEu4Campaign } from "./analyzeCampaign";
 import { eu4Analysis } from "./analysisClient";
 import { pendingUploads } from "./campaignSaves";

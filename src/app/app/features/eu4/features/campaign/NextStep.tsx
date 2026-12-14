@@ -1,5 +1,4 @@
 import { Button } from "@/components/Button";
-import { useIsCampaignAnalysisEnabled } from "@/features/campaign/analysis/useIsCampaignAnalysisEnabled";
 import { formatLongDate } from "@/features/timeline/date";
 import type { DateComponents } from "@/features/timeline/date";
 import { useEu4Watch } from "../../campaignWatch";
@@ -25,7 +24,6 @@ export function NextStep({
 }) {
   const watching = useEu4Watch((state) => state.watching);
   const watchable = useWatchable();
-  const keepFigures = useIsCampaignAnalysisEnabled();
   const so = date ? `One save of this campaign so far: ${formatLongDate(date)}.` : null;
   const resume = !!pause?.resume;
   const note = pause && (
@@ -69,10 +67,7 @@ export function NextStep({
           have.
         </p>
         <span className="flex gap-3">
-          <Button
-            variant={resume ? "default" : "primary"}
-            onClick={() => watchable.start(keepFigures)}
-          >
+          <Button variant={resume ? "default" : "primary"} onClick={watchable.start}>
             {watchable.label}
           </Button>
           <AddSaves />
@@ -109,7 +104,7 @@ export function WatchStep() {
   return (
     <Step title={null}>
       <p>{watchable.label}, and the map follows each save the game writes.</p>
-      <Button variant="primary" className="self-start" onClick={() => watchable.start(false)}>
+      <Button variant="primary" className="self-start" onClick={watchable.start}>
         {watchable.label}
       </Button>
     </Step>

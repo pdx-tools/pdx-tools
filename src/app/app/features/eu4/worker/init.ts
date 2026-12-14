@@ -8,9 +8,6 @@ import { fetchOk } from "@/lib/fetch";
 import type { Eu4SaveInput } from "../store";
 import { resetTimelineCursor } from "./timeline";
 import type { GameVersion } from "@/lib/game_gen";
-import { transfer } from "comlink";
-import { captureException } from "@/lib/captureException";
-import type { Eu4Snapshot } from "../analysis/analysisTypes";
 
 export const initializeWasm = wasm.initializeModule;
 export async function fetchData(save: Eu4SaveInput) {
@@ -110,21 +107,18 @@ function eu4DefaultSelectedTag(meta: EnhancedMeta): string {
  * Replace the open save with a new write of its file, or with a save that
  * `moved` it to, such as a newer autosave in its folder. A write of another
  * campaign, or a save that another file replaced meanwhile, is not read.
- * The campaign analysis snapshot comes from the same parse when asked for.
  */
 export async function eu4Reparse(
   handle: FileSystemFileHandle,
   file: File,
   playthroughId: PlaythroughId,
-  withSnapshot: boolean,
-  moved = false,
+  moved: boolean,
 ): Promise<
   | {
       kind: "updated";
       meta: EnhancedMeta;
       achievements: AchievementsScore;
       fileVersion: FileVersion;
-      snapshot: Eu4Snapshot | null;
     }
   | { kind: "otherCampaign" | "replaced" }
 > {
@@ -136,19 +130,10 @@ export async function eu4Reparse(
 
   // The old cursor points into the save that was just replaced.
   resetTimelineCursor();
-  // The save is replaced already, so a failed snapshot must not fail the update.
-  let snapshot: Eu4Snapshot | null = null;
-  try {
-    if (withSnapshot) snapshot = wasm.save.analysis_snapshot();
-  } catch (error) {
-    captureException(error, { tags: { msg: "file-watcher" } });
-  }
-  const result = {
-    kind: "updated" as const,
+  return {
+    kind: "updated",
     meta: getMeta(wasm.save),
     achievements: wasm.save.get_achievements(),
     fileVersion: fileVersion(file),
-    snapshot,
   };
-  return snapshot ? transfer(result, [snapshot.data.buffer]) : result;
 }
