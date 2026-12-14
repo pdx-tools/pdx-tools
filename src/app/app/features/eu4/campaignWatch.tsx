@@ -50,7 +50,7 @@ export const useEu4Watch = create<{ watching: WatchedFile | null }>()(() => ({ w
 
 /** The snapshot of the last write that the viewer parsed, until the analysis keeps it. */
 let parsedWrite: { version: FileVersion; snapshot: Eu4Snapshot } | null = null;
-/** The file versions that failed, so a poll does not read them again. */
+/** The file versions that failed, or need no figures, so a poll does not read them again. */
 const failed = { view: null as FileVersion | null, figures: null as FileVersion | null };
 
 /** The newest write of the folder that the watch has seen, and the saves of other campaigns in it. */
@@ -366,6 +366,10 @@ export async function readWrite(context: () => WatchContext) {
     case "failed":
       failed.figures = version;
       update({ writing: true });
+      return readDate();
+    case "skipped":
+      failed.figures = version;
+      update({ figuresError: null, writing: false });
       return readDate();
     case "busy":
       return readDate();

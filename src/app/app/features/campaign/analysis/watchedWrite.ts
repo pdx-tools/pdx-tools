@@ -26,6 +26,8 @@ export function adoptWatchStart(
 export type WriteOutcome =
   /** The campaign has the figures of the write. */
   | { kind: "kept" }
+  /** Another save holds the write's date, and its figures stand for it. */
+  | { kind: "skipped" }
   /** A complete parse of another playthrough. Only this stops the watch. */
   | { kind: "otherCampaign" }
   /** A read or parse failed, such as while the game writes the file. */
@@ -90,6 +92,8 @@ export function watchedWriteImporter<
       await analysis.remove(ids);
       history.getState().forget(ids);
     };
+    // The write's date is another save's, so the write is not its point.
+    let skipped = false;
     const sink: AnalysisSink<R, D> = {
       generation: analysis.generation,
       signal: analysis.signal,
@@ -98,10 +102,13 @@ export function watchedWriteImporter<
         const state = history.getState();
         const others = state.snapshots.filter((x) => x.campaignId === campaignId && x.id !== id);
         const sameDate = others.find((x) => x.dateSort === dateSort);
-        if (sameDate && heldElsewhere(state, entry.id, sameDate.id))
+        if (sameDate && heldElsewhere(state, entry.id, sameDate.id)) {
+          skipped = true;
           return { descriptor: sameDate, duplicate: true };
-        await remove(sameDate ? [sameDate.id] : []);
-        const stored = await analysis.append(generation, output, lease);
+        }
+        // The store swaps them in one step, so a failure keeps the snapshot of the date.
+        const stored = await analysis.append(generation, output, lease, sameDate?.id);
+        if (sameDate) history.getState().forget([sameDate.id]);
         if (!start) {
           const later = others.filter(
             (x) =>
@@ -115,6 +122,7 @@ export function watchedWriteImporter<
       },
     };
     const keep = ({ descriptor, duplicate }: AppendResult<D>): WriteOutcome => {
+      if (skipped) return { kind: "skipped" };
       history.getState().add([descriptor], associateSources([{ entry, file }], file, descriptor));
       const state = history.getState();
       const point = state.points[descriptor.id];

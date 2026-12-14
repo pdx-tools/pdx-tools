@@ -89,15 +89,18 @@ it("replaces the point of its date, unless another save holds it", async () => {
     if (holder === "run") watched(state, "s", "a");
     if (holder === "dropped") heldByFile(state, "a");
     const { importWrite, analysis } = importer(state);
-    expect(await importWrite(entry, file, "c", "s", false)).toEqual({ kind: "kept" });
+    const outcome = await importWrite(entry, file, "c", "s", false);
     const ids = state.getState().snapshots.map((x) => x.id);
     if (holder === "dropped") {
-      // The write keeps no figures of its own: the dropped save's stand for its date.
+      // The write keeps no figures of its own, and is not the dropped save's point.
+      expect(outcome).toEqual({ kind: "skipped" });
       expect(analysis.append).not.toHaveBeenCalled();
       expect(ids).toEqual(["a"]);
-      expect(state.getState().sources[entry.id].snapshotId).toBe("a");
+      expect(state.getState().sources[entry.id]).toBeUndefined();
     } else {
-      expect(analysis.remove).toHaveBeenCalledWith(["a"]);
+      expect(outcome).toEqual({ kind: "kept" });
+      expect(analysis.append).toHaveBeenCalledWith(1, expect.anything(), expect.anything(), "a");
+      expect(analysis.remove).not.toHaveBeenCalled();
       expect(ids).toEqual(["b"]);
       expect(state.getState().points.b).toEqual({ name: "autosave.eu4", watch: "s" });
     }
