@@ -96,4 +96,5 @@ it("writes a save name that a spreadsheet would run as a formula as text", () =>
   expect(csvLine(["=HYPERLINK(1)", "a,b", 'say "hi"', -5, "1444-11-11"])).toBe(
     `'=HYPERLINK(1),"a,b","say ""hi""",-5,1444-11-11\n`,
   );
+  expect(csvLine(["\t=1+1", "\r=1+1", "a\rb"])).toBe(`'\t=1+1,"'\r=1+1","a\rb"\n`);
 });
