@@ -273,7 +273,8 @@ pub struct ScaleArg {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConditionOperand<'a> {
     None,
-    /// The number of values that a logic op pops
+    /// The number of values that a logic op pops, or of instructions in the body
+    /// of a quantifier
     Count(u32),
     String(&'a str),
     /// In ten-thousandths
@@ -388,7 +389,7 @@ mod tests {
         );
         assert_eq!(
             program(catalog.condition(serfdom.condition().unwrap())),
-            "HasGovernmentAttribute:enables_aristocratic_idea_group"
+            "Unsupported:has_government_attribute"
         );
         assert_eq!(rows[7].role(), ModifierRole::Bonus);
         assert_eq!(
@@ -432,7 +433,7 @@ mod tests {
         assert_eq!(
             program(catalog.condition(halved.condition().unwrap())),
             "HasIdea:respected_authority HasCountryFlag:has_halved_absolutism_reduction \
-             HasGovernmentAttribute:has_halved_absolutism_reduction_gov Or(3)"
+             Unsupported:has_government_attribute Or(3)"
         );
     }
 

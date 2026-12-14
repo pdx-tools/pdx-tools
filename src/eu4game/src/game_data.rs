@@ -106,6 +106,8 @@ model_enum! {
         Fervor,
         Isolationism,
         DefenderOfFaith,
+        /// The modifiers of revolutionary zeal, `revolutionary_zeal`, at 100 zeal
+        Revolution,
         Advisor,
         RulerPersonality,
         LeaderPersonality,
@@ -228,6 +230,9 @@ model_enum! {
         /// a list of manufactory goods and no modifiers of its own has. Inferred
         /// from the script: the game does not state the inheritance.
         Manufactory,
+        /// A side of the states general of a reform, like the statists, which is
+        /// the subject. Parts are the sides in the order of the script.
+        StatesGeneral,
     }
 }
 
@@ -245,7 +250,6 @@ model_enum! {
         EstateLoyalty,
         /// The share of land that the estate owns
         EstateLandShare,
-        FactionInfluence,
         /// A government mechanic power, from nothing at the start of the scale arg
         /// to full at its end. The start may be above the end.
         GovernmentPower,
@@ -303,7 +307,17 @@ model_enum! {
         ExitScope,
         /// A string operand for the next op, as the estate of EstateLoyalty
         StringArg,
-        // Start of string atoms. The operand indexes condition strings
+        // Start of quantifiers. The operand is how many of the words that follow
+        // are the body. Evaluate the body in each of a set of scopes, and push
+        // whether it is true in any
+        /// The countries that exist, or that the country of the program knows
+        AnyCountry,
+        /// The provinces of the world
+        AnyProvince,
+        /// The crusade target, if any, of the religion of the program's country
+        CrusadeTarget,
+        // Start of string atoms. The operand indexes condition strings. The string
+        // ROOT is the country of the program, or its religion for Religion
         HasDlc,
         Tag,
         WasTag,
@@ -311,7 +325,6 @@ model_enum! {
         HasGlobalFlag,
         HasProvinceFlag,
         HasGovernmentMechanic,
-        HasGovernmentAttribute,
         HasReform,
         Government,
         Religion,
@@ -352,6 +365,12 @@ model_enum! {
         AcceptedCulture,
         SecondaryReligionGroup,
         IsSubjectOfType,
+        /// At war with a country
+        WarWith,
+        /// In a truce with a country
+        TruceWith,
+        /// In a war in which a country is on the side of the defenders
+        WarDefender,
         // Start of province atoms. The operand is a province id
         ProvinceId,
         Owns,
@@ -384,6 +403,7 @@ model_enum! {
         NormalOrHistoricalNations,
         IsFederationNation,
         RevolutionTargetExists,
+        Exists,
         // Start of numeric atoms. The operand indexes condition numbers, and the
         // atom is true when the value is at least the number
         Stability,
@@ -415,6 +435,8 @@ model_enum! {
         EstateLoyalty,
         /// Preceded by the estate as a StringArg
         EstateInfluence,
+        /// From 0 to 1
+        LandMaintenance,
     }
 }
 
