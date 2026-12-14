@@ -174,31 +174,39 @@ function BattleSideCell({ side, naval }: { side: BattleSide; naval: boolean }) {
     ? side.heavy_ship + side.light_ship + side.galley + side.transport
     : side.infantry + side.cavalry + side.artillery;
   const stats = side.commander_stats;
+  const force = (
+    <Tooltip>
+      <Tooltip.Trigger>{formatInt(forces)}</Tooltip.Trigger>
+      <Tooltip.Content>
+        <ul>
+          {naval ? (
+            <>
+              <UnitCount icon="heavy_ship" count={side.heavy_ship} />
+              <UnitCount icon="light_ship" count={side.light_ship} />
+              <UnitCount icon="galley" count={side.galley} />
+              <UnitCount icon="transport" count={side.transport} />
+            </>
+          ) : (
+            <>
+              <UnitCount icon="infantry" count={side.infantry} />
+              <UnitCount icon="cavalry" count={side.cavalry} />
+              <UnitCount icon="artillery" count={side.artillery} />
+            </>
+          )}
+        </ul>
+      </Tooltip.Content>
+    </Tooltip>
+  );
   return (
     <div className="flex flex-col items-end">
       <div className="no-break tabular-nums">
-        <Tooltip>
-          <Tooltip.Trigger>{formatInt(forces)}</Tooltip.Trigger>
-          <Tooltip.Content>
-            <ul>
-              {naval ? (
-                <>
-                  <UnitCount icon="heavy_ship" count={side.heavy_ship} />
-                  <UnitCount icon="light_ship" count={side.light_ship} />
-                  <UnitCount icon="galley" count={side.galley} />
-                  <UnitCount icon="transport" count={side.transport} />
-                </>
-              ) : (
-                <>
-                  <UnitCount icon="infantry" count={side.infantry} />
-                  <UnitCount icon="cavalry" count={side.cavalry} />
-                  <UnitCount icon="artillery" count={side.artillery} />
-                </>
-              )}
-            </ul>
-          </Tooltip.Content>
-        </Tooltip>{" "}
-        {forces > 0 && side.losses >= forces ? "wiped" : `−${formatInt(side.losses)}`}
+        {forces > 0 && side.losses >= forces ? (
+          <>{force} wiped</>
+        ) : (
+          <>
+            −{formatInt(side.losses)} of {force}
+          </>
+        )}
       </div>
       {side.commander && !stats && (
         <span className="text-xs text-gray-500 dark:text-gray-400">{side.commander}</span>
