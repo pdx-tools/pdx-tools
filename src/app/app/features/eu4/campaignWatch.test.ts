@@ -147,7 +147,7 @@ it("asks the viewer's parse for no figures while the campaign is paused", async 
     snapshot: null,
   });
   await poll();
-  expect(mocks.worker.eu4Reparse).toHaveBeenCalledWith(handle, expect.any(File), "c", false);
+  expect(mocks.worker.eu4Reparse).toHaveBeenCalledWith(handle, expect.any(File), "c", false, false);
   expect(mocks.importWrite).not.toHaveBeenCalled();
 });
 
@@ -255,6 +255,8 @@ it("moves the open save to the newest save of the campaign in its folder", async
   write("autosave.eu4", "c", 20);
   write("other.eu4", "x", 30);
   await poll();
+  // The move keeps its figures in the same poll.
+  expect(mocks.importWrite.mock.lastCall?.[0]).toMatchObject({ name: "autosave.eu4" });
   await poll();
   expect(mocks.worker.eu4Reparse).toHaveBeenCalledOnce();
   expect(mocks.worker.eu4Reparse.mock.calls[0].slice(2)).toEqual(["c", true, true]);
@@ -316,4 +318,13 @@ it("reads the figures of a dropped file that starts a folder watch", async () =>
     useEu4Watch.getState().watching!.watch,
     true,
   ]);
+});
+
+it("stays on the open file when the view fails on a newer save of the folder", async () => {
+  const { write, watching, poll } = await watchFolder();
+  write("autosave.eu4", "c", 20);
+  mocks.worker.eu4Reparse.mockRejectedValueOnce(Error("oom"));
+  await poll();
+  expect(watching().name).toBe("mp.eu4");
+  expect(shownInput).toMatchObject({ name: "mp.eu4" });
 });
