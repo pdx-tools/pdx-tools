@@ -511,7 +511,7 @@ impl Eu4Workspace<'_> {
         }
 
         // Using ship morale as an approximation for total morale is fraught
-        // with edge cases. The biggest is ship morale may not reflect naval
+        // with edge cases. The biggest is that ship morale may not reflect naval
         // maintenance costs which takes at least a month tick to update. We at
         // least try and mitigate the harm by checking if the morale is at the
         // minimum value so we can communicate to the user we gave up on the

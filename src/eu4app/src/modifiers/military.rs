@@ -14,7 +14,7 @@ pub const LAND_MORALE: StatDef = StatDef {
     label: "Land morale",
     better: StatBetter::Higher,
     digits: 2,
-    // Of military technology
+    // From military technology
     base: StatBase::Key("base_land_morale"),
     groups: &[GroupDef {
         label: "Modifiers",

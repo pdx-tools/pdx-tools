@@ -776,8 +776,8 @@ impl<'t, 'a> Compiler<'_, '_, 't, 'a> {
                 let Some(mut text) = self.scalar(value).filter(|_| equal) else {
                     return self.unsupported(key);
                 };
-                // Of the scopes as a value, like `religion = ROOT`, a program
-                // tracks only the one that it starts in.
+                // A program tracks only the scope it starts in, so ROOT is the
+                // only scope it can compare with, like `religion = ROOT`
                 if compares_scopes(op) && text.eq_ignore_ascii_case(b"root") {
                     text.make_ascii_uppercase();
                 } else if (compares_scopes(op) && is_scope(&text)) || text.contains(&b'$') {

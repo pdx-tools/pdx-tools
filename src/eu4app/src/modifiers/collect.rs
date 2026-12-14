@@ -808,8 +808,8 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
                 sink.source(Kind::AncestorPersonality, personality, countrywide);
             }
         }
-        // KARMA_TOO_HIGH and KARMA_TOO_LOW, for the religions of the catalog's
-        // conditions
+        // The thresholds KARMA_TOO_HIGH and KARMA_TOO_LOW. The catalog rows apply
+        // only to religions that use karma
         let karma = match country.karma {
             x if x > 33.0 => "karma_too_high",
             x if x < -33.0 => "karma_too_low",

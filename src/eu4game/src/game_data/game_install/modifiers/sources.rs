@@ -164,8 +164,8 @@ pub fn collect<P: GameFileSource + ?Sized>(fs: &P, c: &mut Collector) -> anyhow:
         .collect::<Vec<_>>();
     let primitive = any_of(c, Op::TechnologyGroup, &primitive)?;
 
-    // What the game gives countries by their religion or government, which
-    // the static modifiers and personalities that it applies are only for
+    // The religions and reforms that use karma, ancestors, horde unity, or
+    // revolutionary zeal, the only ones these mechanics' modifiers apply to
     let (mut karma, mut ancestors, mut nomads) = (Vec::new(), Vec::new(), Vec::new());
     let mut zealots = Vec::new();
     each(fs, "common/religions", |_, group| {

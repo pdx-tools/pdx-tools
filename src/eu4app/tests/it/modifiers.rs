@@ -428,8 +428,8 @@ fn subjects_and_overlords() {
         );
         assert_eq!(from_subjects(colony, "merchants"), []);
     }
-    // The conditions of its other modifiers are on Denmark again: its colonies
-    // are too small for this one of a war in Italy
+    // Denmark's own modifiers are judged on Denmark, which is at war with the
+    // Papal States
     let denmark = resolver.country_modifiers("DAN".parse().unwrap()).unwrap();
     let mut rows = denmark.contributions().iter();
     assert!(rows.any(|x| {

@@ -55,7 +55,7 @@ pub(crate) enum Scope<'w> {
     Invalid,
 }
 
-/// The country that ROOT is in a program
+/// The country that ROOT refers to, if any
 type Root<'w> = Option<(CountryTag, &'w Country)>;
 
 impl<'g> ModifierResolver<'_, 'g> {
@@ -436,7 +436,8 @@ impl<'g> ModifierResolver<'_, 'g> {
                         let mut truces = self.world.truces.get(&tag).into_iter().flatten();
                         truces.any(|x| x.as_str() == string).into()
                     }
-                    // Of another defender it would take a look at each war
+                    // Only for the country itself. Another defender needs a war that
+                    // both are in, which is not modeled
                     Op::WarDefender if tag.as_str() == string => {
                         self.world.defenders.contains(&tag).into()
                     }
@@ -686,7 +687,8 @@ mod tests {
                 vec![religion, at_war, connective(ConditionOp::And, 2)],
                 Truth::False,
             ),
-            // Not even that there is one
+            // Not even whether any country is at peace with ROOT, which may know
+            // none of them
             (
                 vec![at_war, connective(ConditionOp::Not, 1)],
                 Truth::Unknown,
