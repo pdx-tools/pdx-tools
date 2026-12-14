@@ -267,9 +267,9 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
         if save.game.revolution.as_ref().and_then(|x| x.target) == Some(tag) {
             sink.scaled_static("revolution_target", ONE);
         }
-        // Of hordes, by the conditions of the catalog: at 50 unity it is none
+        // From -1 at 0 unity to 1 at 100. The catalog row applies only to hordes
         sink.scaled_static("horde_unity", fixed((country.horde_unity - 50.0) / 50.0));
-        // Of revolutionary governments, by the conditions of the catalog
+        // Full at 100 zeal. The catalog row applies only to reforms that use zeal
         for row in self
             .catalog()
             .source(Kind::Revolution, "revolutionary_zeal")
