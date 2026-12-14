@@ -243,7 +243,7 @@ export function BattleTimeline({
 
   const onInit = (chart: echarts.ECharts) => {
     chartRef.current = chart;
-    let hovered: number | undefined;
+    let hovered: number | number[] | undefined;
     chart.on("showTip", (e) => {
       // A separate peace's tip has no axis data.
       const { dataByCoordSys, dataIndex, seriesIndex } = e as {
@@ -254,14 +254,12 @@ export function BattleTimeline({
       if (!dataByCoordSys) return;
       const { battles, fortFalls, bins, onMap } = latest.current;
       if (seriesIndex === fortSeries) {
-        // A fort lights its whole column and pans to its own province
-        hovered = fortFalls[dataIndex]?.provinceId;
-        const column = fortFalls.filter((_, i) => bins[i] === bins[dataIndex]);
-        onMap.hover(column.map((x) => x.provinceId));
+        // A fort stands for its whole column
+        hovered = fortFalls.filter((_, i) => bins[i] === bins[dataIndex]).map((x) => x.provinceId);
       } else {
         hovered = battles[dataIndex]?.location;
-        onMap.hover(hovered ?? null);
       }
+      onMap.hover(hovered ?? null);
     });
     chart.on("hideTip", () => {
       hovered = undefined;

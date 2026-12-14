@@ -25,8 +25,8 @@ export function useProvinceOnMap() {
     () => ({
       hover: highlight.hover,
       focus: highlight.focus,
-      go: (provinceId: number) =>
-        void panToProvince(provinceId, sheet.containerRef.current?.getBoundingClientRect().width),
+      go: (provinces: number | readonly number[]) =>
+        void panToProvince(provinces, sheet.containerRef.current?.getBoundingClientRect().width),
     }),
     [highlight, panToProvince, sheet],
   );
