@@ -63,6 +63,7 @@ const fn envoys(label: &'static str, groups: &'static [GroupDef]) -> StatDef {
         min: None,
         max: None,
         floor: false,
+        percent: false,
     }
 }
 

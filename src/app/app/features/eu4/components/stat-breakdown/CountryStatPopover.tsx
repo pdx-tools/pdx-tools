@@ -4,9 +4,9 @@ import { check } from "@/lib/isPresent";
 import { StatPopover } from "./StatPopover";
 
 const stats = {
-  landMorale: { label: "Land morale", digits: 2 },
-  discipline: { label: "Discipline", digits: 1 },
-} satisfies Record<CountryStat, { label: string; digits: number }>;
+  landMorale: { label: "Land morale", digits: 2, percent: false },
+  discipline: { label: "Discipline", digits: 1, percent: true },
+} satisfies Record<CountryStat, { label: string; digits: number; percent: boolean }>;
 
 /** A stat of a country that shows what it is made of */
 export function CountryStatPopover({
@@ -20,7 +20,7 @@ export function CountryStatPopover({
   stat: CountryStat;
   summary: StatSummary;
 }) {
-  const { label, digits } = stats[stat];
+  const { label, digits, percent } = stats[stat];
   return (
     <StatPopover
       stat={label}
@@ -28,6 +28,7 @@ export function CountryStatPopover({
       total={summary.total}
       range={summary.range}
       digits={digits}
+      percent={percent}
       load={useCallback(
         async (worker) => check(await worker.eu4GetCountryStat(tag, stat), "Unknown country"),
         [tag, stat],

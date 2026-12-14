@@ -28,6 +28,8 @@ pub struct StatDef {
     pub max: Option<i32>,
     /// Round the value down to a whole number
     pub floor: bool,
+    /// Shown as a percentage, like discipline
+    pub percent: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -368,6 +370,7 @@ impl Stat {
             subject: subject.to_string(),
             better: self.def.better,
             digits: self.def.digits,
+            percent: self.def.percent,
             total: to_f64(value.total.value),
             range: self.range().map(|(lo, hi)| (to_f64(lo), to_f64(hi))),
             cap: value.total.cap(),

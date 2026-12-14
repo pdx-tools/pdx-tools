@@ -1443,6 +1443,10 @@ pub struct StatBreakdown {
     pub subject: String,
     pub better: StatBetter,
     pub digits: u8,
+    /// Shown as a percentage, like discipline
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub percent: bool,
     /// The value without the uncertain lines
     pub total: f64,
     /// The least and greatest value, when uncertain lines change the value

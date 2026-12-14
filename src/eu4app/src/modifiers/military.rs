@@ -27,6 +27,7 @@ pub const LAND_MORALE: StatDef = StatDef {
     min: None,
     max: None,
     floor: false,
+    percent: false,
 };
 
 /// As a percentage, like the game shows it
@@ -34,6 +35,7 @@ pub const DISCIPLINE: StatDef = StatDef {
     label: "Discipline",
     base: StatBase::Constant(100 * ONE),
     digits: 1,
+    percent: true,
     groups: &[GroupDef {
         keys: &["discipline"],
         ..LAND_MORALE.groups[0]
