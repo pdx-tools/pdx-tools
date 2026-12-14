@@ -166,10 +166,13 @@ test("EU4 folder watch follows a later save of the campaign", async ({ page }) =
   const watching = (name: string) =>
     expect(page.getByRole("button", { name: `Campaign, watching ${name}` })).toBeVisible();
   await watching("ita2.eu4");
+  // Where each parse of a save came from, by the events that the app logs.
   const parses: string[] = [];
-  page.on("console", (message) => {
-    const text = message.text();
-    if (text.includes("Save parsed")) parses.push(text);
+  page.on("console", async (message) => {
+    for (const arg of message.args()) {
+      const event = await arg.jsonValue().catch(() => null);
+      if (event?.kind === "Save parsed") parses.push(event.source);
+    }
   });
 
   // The save of another campaign is newer, and is not followed.
@@ -179,7 +182,7 @@ test("EU4 folder watch follows a later save of the campaign", async ({ page }) =
   await expectSaveIndex(page, 2, 2);
   await watching("ita2_later.eu4");
   // The view follows the save without loading it again.
-  await expect.poll(() => parses).toEqual([expect.stringContaining("watched")]);
+  await expect.poll(() => parses).toEqual(["watched"]);
 });
 
 test("EU5 campaign steps keep the view and recover from an invalid save", async ({
