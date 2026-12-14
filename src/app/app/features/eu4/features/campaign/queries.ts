@@ -5,7 +5,6 @@ import type { Batch, TypesOf } from "@/features/campaign/analysis/session";
 import { eu4Analysis } from "@/features/eu4/analysis/analysisClient";
 import { getEu4Worker } from "@/features/eu4/worker/getEu4Worker";
 import { captureException } from "@/lib/captureException";
-import { getErrorMessage } from "@/lib/getErrorMessage";
 import type { CountryMatcher } from "@/features/eu4/types/models";
 import type { Eu4AnalysisStore, ProvincePlace } from "@/wasm/wasm_eu4";
 import { laneWars } from "./wars";
@@ -15,20 +14,14 @@ import type { LaneWar } from "./wars";
 const COUNTRY_LIMIT = 20;
 
 /** Asked once a session or a save, and let go soon after nothing shows them. */
-const kept = { staleTime: Infinity, gcTime: 30_000, retry: false } as const;
-
-/** Named queries of the campaign's snapshots, in one round trip. */
-export const eu4AnalysisQuery = <B extends Batch<TypesOf<Eu4AnalysisStore>>>(
-  selection: AnalysisSelection,
-  queries: B,
-) => analysisQuery(eu4Analysis, selection, queries);
+const kept = { staleTime: Infinity, gcTime: 5_000, retry: false } as const;
 
 /** Run named queries on the selected snapshots. This suspends until they answer. */
 export function useCampaignQuery<B extends Batch<TypesOf<Eu4AnalysisStore>>>(
   selection: AnalysisSelection,
   queries: B,
 ) {
-  return useSuspenseQuery(eu4AnalysisQuery(selection, queries)).data;
+  return useSuspenseQuery(analysisQuery(eu4Analysis, selection, queries)).data;
 }
 
 /**
@@ -38,14 +31,7 @@ export function useCampaignQuery<B extends Batch<TypesOf<Eu4AnalysisStore>>>(
 export const chartCountriesQuery = (campaignId: string, filter: CountryMatcher) =>
   queryOptions({
     queryKey: ["eu4-chart-countries", campaignId, filter] as const,
-    queryFn: () =>
-      getEu4Worker()
-        .eu4ChartCountries(filter, COUNTRY_LIMIT)
-        .catch((error: unknown) => {
-          throw Error(`The chart's countries could not be read: ${getErrorMessage(error)}`, {
-            cause: error,
-          });
-        }),
+    queryFn: () => getEu4Worker().eu4ChartCountries(filter, COUNTRY_LIMIT),
     ...kept,
   });
 

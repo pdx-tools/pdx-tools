@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useCampaignNavigation } from "@/features/campaign/CampaignProvider";
 import { isAnalysisPaused } from "@/features/campaign/analysis/analysisState";
 import { localSaveRegistry } from "@/features/campaign/localSaves";
@@ -8,7 +8,7 @@ import { readEu4Uploads } from "@/features/eu4/analysis/analyzeSaves";
 import { analysisSaves, campaignPoints } from "@/features/eu4/analysis/campaignSaves";
 import { useEu4History } from "@/features/eu4/analysis/store";
 import { eu4Analysis } from "@/features/eu4/analysis/analysisClient";
-import { nextSelection } from "@/features/campaign/analysis/selection";
+import { SELECTION_PERIOD_MS, nextSelection } from "@/features/campaign/analysis/selection";
 import type { AnalysisSelection } from "@/features/campaign/analysis/selection";
 
 /** The open campaign, the saves that analysis reads and what analysis has of them. */
@@ -128,13 +128,19 @@ export function useCampaignSelection({ playthroughId, saves }: Eu4Campaign) {
     const ids = saves.flatMap((x) => (x.snapshot ? [x.snapshot.id] : []));
     return playthroughId && ids.length ? { campaignId: playthroughId, generation, ids } : null;
   }, [playthroughId, generation, saves]);
-  const [shown, setShown] = useState({ selection: wanted, at: 0 });
+  const [shown, setShown] = useState(wanted);
+  const next = nextSelection(shown, wanted);
+  const throttled = next === "throttle";
+  if (!throttled && next.show !== shown) setShown(next.show);
+  const shownAt = useRef(0);
   useEffect(() => {
-    const next = nextSelection(shown.selection, shown.at, wanted, Date.now());
-    if ("show" in next && next.show === shown.selection) return;
-    const wait = "wait" in next ? next.wait : 0;
-    const timer = setTimeout(() => setShown({ selection: wanted, at: Date.now() }), wait);
+    shownAt.current = Date.now();
+  }, [shown]);
+  useEffect(() => {
+    if (!throttled) return;
+    const wait = shownAt.current + SELECTION_PERIOD_MS - Date.now();
+    const timer = setTimeout(() => setShown(wanted), wait);
     return () => clearTimeout(timer);
-  }, [shown, wanted]);
-  return shown.selection;
+  }, [throttled, wanted]);
+  return shown;
 }

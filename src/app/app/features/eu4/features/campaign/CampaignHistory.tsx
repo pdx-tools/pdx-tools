@@ -1,8 +1,11 @@
-import { Component, Suspense, useDeferredValue, useEffect, useMemo, useRef } from "react";
+import { Suspense, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import { cx } from "class-variance-authority";
 import { Alert } from "@/components/Alert";
+import { analysisQuery } from "@/features/campaign/analysis/analysisQuery";
+import { eu4Analysis } from "@/features/eu4/analysis/analysisClient";
+import { ErrorCatcher } from "@/features/errors";
 import { Button } from "@/components/Button";
 import { useVisualizationDispatch } from "@/components/viz";
 import { dateFromDayNumber, dayNumber, formatLongDate } from "@/features/timeline/date";
@@ -62,12 +65,12 @@ import { PendingMark, byStatus } from "./HistoryOverlay";
 import type { PendingSave } from "./HistoryOverlay";
 import { NextStep, canWatchFiles } from "@/features/eu4/features/campaign/NextStep";
 import { useHistoryModel } from "./useHistoryModel";
-import { selectSave, setZoom, useCampaignView, useCountryNames, useZoom } from "./view";
+import { selectSave, setZoom, useCampaignView, useCountryNames, useFocus, useZoom } from "./view";
 import { isGeneratedTag } from "./history";
 import { getErrorMessage } from "@/lib/getErrorMessage";
 import { useCampaignSelection } from "./useEu4Campaign";
 import type { Eu4Campaign } from "./useEu4Campaign";
-import { chartCountriesQuery, eu4AnalysisQuery, useCampaignQuery } from "./queries";
+import { chartCountriesQuery, useCampaignQuery } from "./queries";
 import type { AnalysisSelection } from "@/features/campaign/analysis/selection";
 import { warWindow } from "./wars";
 import type { LaneWar } from "./wars";
@@ -185,14 +188,15 @@ function FigureView({ campaign, selection, figure }: FigureProps) {
         return everyFigureCsv(queryClient, selection, saves, chart.tags, names);
       },
     });
+    // Another figure or none: no CSV of a selection that may have ended.
+    return () => visualizationDispatch({ type: "update-csv-data", getCsvData: async () => "" });
   }, [ownCsv, queryClient, selection, filter, saves, names, visualizationDispatch]);
+  // What the figure asks by, besides the figure itself, which mounts anew on a switch.
+  const asked = [selection, filter, useFocus(selection.campaignId)];
   return (
-    <FigureErrors
-      fallback={(error) => (
-        <div className="flex flex-col gap-3">
-          <Alert.Error msg={getErrorMessage(error)} />
-          <Foot campaign={campaign} chart={null} unclear={[]} />
-        </div>
+    <ErrorCatcher
+      fallback={({ error, resetError }) => (
+        <FigureFailed error={error} retry={resetError} asked={asked} campaign={campaign} />
       )}
     >
       {figure.kind === "world" ? (
@@ -200,7 +204,7 @@ function FigureView({ campaign, selection, figure }: FigureProps) {
       ) : (
         <CountriesFigure campaign={campaign} selection={selection} figure={figure} />
       )}
-    </FigureErrors>
+    </ErrorCatcher>
   );
 }
 
@@ -227,39 +231,43 @@ function CountriesFigure({
   }
 }
 
+/** The queries of the figures, which a failed figure asks again. */
+const FIGURE_QUERIES: unknown[] = ["campaign-analysis", "eu4-chart-countries"];
+
 /**
- * A figure's failure in its place. Its renders show the failure without
- * asking again; the failed answers leave the cache, so the next figure to
- * mount, as on a switch, asks again.
+ * A figure's failure in its place. Its failed answers leave the cache, and the
+ * figure asks again once what it asks by changes, or on a switch.
  */
-function FigureErrors(props: {
-  fallback: (error: unknown) => React.ReactNode;
-  children: React.ReactNode;
+function FigureFailed({
+  error,
+  retry,
+  asked,
+  campaign,
+}: {
+  error: unknown;
+  retry: () => void;
+  asked: readonly unknown[];
+  campaign: Eu4Campaign;
 }) {
   const queryClient = useQueryClient();
-  const forget = () =>
-    queryClient.removeQueries({ type: "inactive", predicate: (x) => x.state.status === "error" });
-  return <ErrorCatch {...props} onError={forget} />;
-}
-
-class ErrorCatch extends Component<
-  {
-    fallback: (error: unknown) => React.ReactNode;
-    onError: () => void;
-    children: React.ReactNode;
-  },
-  { error: unknown }
-> {
-  override state = { error: null as unknown };
-  static getDerivedStateFromError(error: unknown) {
-    return { error };
-  }
-  override componentDidCatch() {
-    this.props.onError();
-  }
-  override render() {
-    return this.state.error ? this.props.fallback(this.state.error) : this.props.children;
-  }
+  useEffect(() => {
+    // A suspending query keeps its error for the next mount, which would show it again.
+    queryClient.removeQueries({
+      type: "inactive",
+      predicate: (x) => x.state.status === "error" && FIGURE_QUERIES.includes(x.queryKey[0]),
+    });
+  }, [queryClient]);
+  const [failedOn] = useState(asked);
+  const changed = asked.some((x, i) => x !== failedOn[i]);
+  useEffect(() => {
+    if (changed) retry();
+  }, [changed, retry]);
+  return (
+    <div className="flex flex-col gap-3">
+      <Alert.Error msg={`The figure could not be drawn: ${getErrorMessage(error)}`} />
+      <Foot campaign={campaign} chart={null} unclear={[]} />
+    </div>
+  );
 }
 
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
@@ -388,7 +396,7 @@ async function everyFigureCsv(
       );
   }
   const { result, snapshotIds } = await queryClient.fetchQuery(
-    eu4AnalysisQuery(selection, queries),
+    analysisQuery(eu4Analysis, selection, queries),
   );
   const { columns, at } = alignColumns(snapshotIds, saves);
   const data = (table: Table): CampaignData =>

@@ -8,16 +8,20 @@ const selection = (ids: string[], generation = 1): AnalysisSelection => ({
   ids,
 });
 
-/** Feed the wanted selections at their times, as the hook does, and list each one shown. */
+/**
+ * Feed the wanted selections at their times, as the hook does: a throttled
+ * one shows at the end of the period of the shown one. List each one shown.
+ */
 function run(steps: [at: number, wanted: AnalysisSelection | null][], end: number) {
   let shown: AnalysisSelection | null = null;
   let shownAt = 0;
   const changes: [number, AnalysisSelection | null][] = [];
   let wanted: AnalysisSelection | null = null;
   const settle = (now: number) => {
-    const next = nextSelection(shown, shownAt, wanted, now);
-    if ("show" in next && next.show !== shown) {
-      shown = next.show;
+    const next = nextSelection(shown, wanted);
+    const show = next !== "throttle" ? next.show : now >= shownAt + SELECTION_PERIOD_MS && wanted;
+    if (show !== false && show !== shown) {
+      shown = show;
       shownAt = now;
       changes.push([now, shown]);
     }
@@ -50,15 +54,15 @@ it("shows a burst of new snapshots once, then the latest a period later", () => 
 
 it("keeps an equal selection, so its figures keep their answers", () => {
   const shown = selection(["a"]);
-  const next = nextSelection(shown, 0, selection(["a"]), 10);
-  expect("show" in next && next.show).toBe(shown);
+  const next = nextSelection(shown, selection(["a"]));
+  expect(next !== "throttle" && next.show).toBe(shown);
 });
 
 it("shows another session or a clear at once, never with the old snapshots", () => {
   const shown = selection(["a", "b"]);
   const cleared = selection(["a"], 2);
-  expect(nextSelection(shown, 0, cleared, 10)).toEqual({ show: cleared });
-  expect(nextSelection(shown, 0, null, 10)).toEqual({ show: null });
+  expect(nextSelection(shown, cleared)).toEqual({ show: cleared });
+  expect(nextSelection(shown, null)).toEqual({ show: null });
   const other = { ...selection(["c"]), campaignId: "other" };
-  expect(nextSelection(shown, 0, other, 10)).toEqual({ show: other });
+  expect(nextSelection(shown, other)).toEqual({ show: other });
 });
