@@ -56,8 +56,6 @@ export type HistoryChartProps = {
   /** Each standing row's value, for its place beside the plot; null for a row without a figure. */
   values: readonly (number | null)[];
   world: boolean;
-  /** A dot at each save. */
-  dots: boolean;
   selected: number;
   open: number;
   /** The days in view, or null for all. */
@@ -157,7 +155,7 @@ export function HistoryChart(props: HistoryChartProps) {
       ),
     [lines, palette],
   );
-  const { fitted, sparse, long, dots, open, tick } = props;
+  const { fitted, sparse, long, open, tick } = props;
   const narrow = width < 600;
   const n = days.length;
   const pending = props.pending;
@@ -381,7 +379,6 @@ export function HistoryChart(props: HistoryChartProps) {
         days,
         lines: drawn,
         world,
-        dots,
         selected,
         open,
         map,
@@ -404,7 +401,6 @@ export function HistoryChart(props: HistoryChartProps) {
       days,
       drawn,
       world,
-      dots,
       selected,
       open,
       map,

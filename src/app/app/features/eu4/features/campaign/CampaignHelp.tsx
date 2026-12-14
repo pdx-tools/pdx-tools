@@ -179,7 +179,7 @@ export function CampaignHelp({
  * Delete what this browser keeps of the campaign, after a confirmation;
  * `children` opens it.
  */
-export function DeleteFigures({
+function DeleteFigures({
   campaignId,
   children,
 }: {

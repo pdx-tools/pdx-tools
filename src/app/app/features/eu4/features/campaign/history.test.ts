@@ -49,9 +49,10 @@ describe("valueScale", () => {
   });
 
   it("fits a range away from zero", () => {
-    const scale = valueScale(4000, 5200, false);
-    expect(scale.lo).toBeGreaterThan(0);
-    expect(scale.lo).toBeLessThanOrEqual(4000);
+    // The lower bound rounds down to a step, where the first tick is.
+    const scale = valueScale(4100, 5200, false);
+    expect(scale.lo).toBe(4000);
+    expect(scale.ticks[0]).toBe(scale.lo);
     expect(scale.hi).toBeGreaterThan(5200);
   });
 

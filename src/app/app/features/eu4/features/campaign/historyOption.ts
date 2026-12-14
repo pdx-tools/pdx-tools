@@ -266,8 +266,6 @@ export type HistoryOptionInput = {
   lines: readonly ChartLine[];
   /** One line, alone: the world total, or the one country of a figure. */
   world: boolean;
-  /** A dot at each save; off for a yearly series. */
-  dots: boolean;
   selected: number;
   /** The open save's column, or -1. */
   open: number;
@@ -542,7 +540,7 @@ export function historyOption(input: HistoryOptionInput): EChartsOption {
       animation: false,
     });
 
-    const radius = !input.dots ? 0 : own.radius;
+    const radius = own.radius;
     const size = (s: Strength) => (s.radius > 0 ? s.radius * 2 : 0);
     const pastLine: LineSeriesOption = {
       id: `a:${line.key}`,

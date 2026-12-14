@@ -47,7 +47,7 @@ export const useFullName: Record<ManaUse, string> = {
   other: "Other",
 };
 /** A use in a note, after "spent on": "no admin mana spent on technology". */
-export const useSentence: Record<ManaUse, string> = {
+const useSentence: Record<ManaUse, string> = {
   tech: "technology",
   ideas: "ideas",
   stability: "stability",
@@ -114,7 +114,7 @@ export function manaFigure(option: Exclude<ManaOption, "use">, view: ManaView): 
 }
 
 /** What was spent, in a sentence: "mana" for all types, or "admin mana". */
-export const spentText = (view: Pick<ManaView, "types">) =>
+const spentText = (view: Pick<ManaView, "types">) =>
   view.types === "all" ? "mana" : `${typeName[view.types].toLowerCase()} mana`;
 
 /** The types in a table head: "all mana", or "admin". */

@@ -38,7 +38,7 @@ export type StandingRow = {
 };
 
 /** The widths of the columns after the figure, when the rows have them. */
-export const SINCE_WIDTH = 96;
+const SINCE_WIDTH = 96;
 export const SPLIT_WIDTH = 76;
 
 /** The heads of a table of more than one value column. */
@@ -78,13 +78,13 @@ export function tableColumns(
  * The width of the figure cell: seven characters, such as "-12,345", at
  * about 8.5 px each. It is the same for every figure, so a note is too.
  */
-export const FIGURE_WIDTH = 60;
+const FIGURE_WIDTH = 60;
 
 /**
  * A row's earlier names fit whole beside its name: about 7 px a character of
  * name and 5.6 of note, in what the rank, flag, badge and figure leave.
  */
-export function noteFits(row: StandingRow): boolean {
+function noteFits(row: StandingRow): boolean {
   if (!row.note) return false;
   const room = 226 - 24 - 22 - 10 - FIGURE_WIDTH - (row.badge ? 44 : 0);
   return row.name.length * 7 + 6 + row.note.length * 5.6 <= room;

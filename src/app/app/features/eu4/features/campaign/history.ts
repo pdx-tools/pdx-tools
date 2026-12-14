@@ -167,7 +167,7 @@ export function placeRows(
 }
 
 /** Above this many countries, only some are in color. */
-export const ALL_IN_COLOR = 12;
+const ALL_IN_COLOR = 12;
 const TOP = 5;
 
 /**
@@ -309,7 +309,7 @@ export function findKey(rows: readonly { key: string }[], key: string | null): s
  * The one country played in a single-player campaign. A multiplayer
  * campaign has no default: its other players may be filtered out.
  */
-export function defaultSubject(rows: readonly LineRow[], multiplayer: boolean): string | null {
+function defaultSubject(rows: readonly LineRow[], multiplayer: boolean): string | null {
   if (multiplayer) return null;
   const played = rows.filter((row) => row.played);
   return played.length === 1 ? played[0].key : null;

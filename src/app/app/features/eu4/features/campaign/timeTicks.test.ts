@@ -32,3 +32,20 @@ it("puts ticks on round years, or on months for saves within one year", () => {
   );
   expect(days.ticks.map(days.label)).toEqual(["1444 Mar 12", "1444 Mar 16"]);
 });
+
+it("labels month ticks with their month, so a dense zoom repeats no year", () => {
+  const { ticks, label } = timeTicks(
+    dayNumber({ year: 1445, month: 2, day: 1 }),
+    dayNumber({ year: 1446, month: 5, day: 1 }),
+  );
+  expect(ticks.map(label)).toEqual([
+    "1445 Mar",
+    "1445 May",
+    "1445 Jul",
+    "1445 Sep",
+    "1445 Nov",
+    "1446 Jan",
+    "1446 Mar",
+    "1446 May",
+  ]);
+});

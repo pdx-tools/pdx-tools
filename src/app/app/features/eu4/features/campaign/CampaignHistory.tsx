@@ -125,6 +125,21 @@ export function CampaignHistory({
     return () => clearTimeout(timer);
   }, [next]);
   const figures = next ? [shown, next] : [shown];
+
+  // The CSV has every figure of the chart's countries; Provinces makes its own.
+  const { chart } = useChartCountries(playthroughId);
+  const tags = chart?.tags;
+  const countries = useEu4Countries();
+  const names = useMemo(() => new Map(countries.map((x) => [x.tag, x])), [countries]);
+  const visualizationDispatch = useVisualizationDispatch();
+  const ownCsv = campaignFigures[id].kind === "provinces";
+  useEffect(() => {
+    if (ownCsv) return;
+    visualizationDispatch({
+      type: "update-csv-data",
+      getCsvData: () => everyFigureCsv(campaign, tags ?? [], names),
+    });
+  }, [ownCsv, campaign, tags, names, visualizationDispatch]);
   return (
     // Provinces' table fills the sheet and scrolls in place.
     <div
@@ -206,17 +221,8 @@ function WorldFigure({
     () => worldData(result?.world ?? null, snapshotIds, campaign.saves),
     [result, snapshotIds, campaign.saves],
   );
-  // The CSV has the figures of the countries too.
-  const { chart: countries } = useChartCountries(campaign.playthroughId);
   return (
-    <CampaignView
-      campaign={campaign}
-      figure={figure}
-      data={data}
-      error={error}
-      chart={null}
-      csvTags={countries?.tags ?? []}
-    />
+    <CampaignView campaign={campaign} figure={figure} data={data} error={error} chart={null} />
   );
 }
 
@@ -258,7 +264,6 @@ function ProvincesFigure({ campaign, figure }: { campaign: Eu4Campaign; figure: 
       data={data}
       error={error ?? chartError}
       chart={null}
-      csvTags={null}
       country={country}
       table={table}
     />
@@ -395,8 +400,6 @@ function CountryFigure({
       error={error ?? chartError}
       chart={keptChart}
       leftOutPlayed={leftOutPlayed}
-      loaded={kept.columns.length > 0}
-      csvTags={chart?.tags ?? []}
     />
   );
 }
@@ -409,13 +412,6 @@ function ManaUseFigure({ campaign, figure }: { campaign: Eu4Campaign; figure: Ca
   const names = useMemo(() => new Map(countries.map((x) => [x.tag, x])), [countries]);
   const tags = chart?.tags ?? null;
   const leftOutPlayed = useLeftOutPlayed(campaign, chart, shown);
-  const visualizationDispatch = useVisualizationDispatch();
-  useEffect(() => {
-    visualizationDispatch({
-      type: "update-csv-data",
-      getCsvData: () => everyFigureCsv(campaign, tags ?? [], names),
-    });
-  }, [campaign, tags, names, visualizationDispatch]);
   return (
     <ManaUseView
       campaign={campaign}
@@ -550,8 +546,6 @@ function ManaCountryFigure({
       error={error ?? chartError}
       chart={keptChart}
       leftOutPlayed={leftOutPlayed}
-      loaded={kept.columns.length > 0}
-      csvTags={chart?.tags ?? []}
       viewRow={<ManaViewRow option={option} />}
       mana={{
         option,
@@ -656,8 +650,6 @@ function CampaignView({
   error,
   chart,
   leftOutPlayed = [],
-  loaded = true,
-  csvTags,
   viewRow,
   mana,
   country,
@@ -669,10 +661,6 @@ function CampaignView({
   error: string | null;
   chart: ChartCountries | null;
   leftOutPlayed?: readonly LeftOutPlayed[];
-  /** False while the values are still coming. */
-  loaded?: boolean;
-  /** The countries whose figures the CSV has; null when the figure makes its own CSV. */
-  csvTags: readonly CountryTag[] | null;
   /** The controls of the figure's view, first in the body. */
   viewRow?: React.ReactNode;
   /** The picker of the one country that the figure follows, first in the body. */
@@ -703,14 +691,6 @@ function CampaignView({
   const countries = useEu4Countries();
   const names = useMemo(() => new Map(countries.map((x) => [x.tag, x])), [countries]);
   const unclear = (data.unclear ?? []).map((tag) => tagNote(names, tag));
-  const visualizationDispatch = useVisualizationDispatch();
-  useEffect(() => {
-    if (!csvTags) return;
-    visualizationDispatch({
-      type: "update-csv-data",
-      getCsvData: () => everyFigureCsv(campaign, csvTags, names),
-    });
-  }, [campaign, csvTags, names, visualizationDispatch]);
 
   // Only saves with values can be selected. The latest one is selected at first.
   const selectedKey = useCampaignView((state) =>
@@ -943,7 +923,6 @@ function CampaignView({
       rows={standingRows}
       values={model.standingValues}
       world={world}
-      dots
       selected={selected}
       open={openColumn}
       view={view}
@@ -972,7 +951,7 @@ function CampaignView({
       lane={
         laneShown
           ? {
-              wars: laneKey ? wars : NO_WARS,
+              wars,
               end: laneEnd,
               key: laneKey,
               // On Casualties, a war's card adds its own count.
@@ -1010,9 +989,7 @@ function CampaignView({
         menu
       )}
       <Alert.Error msg={error} />
-      {chart && (
-        <ChartCountriesNote chart={chart} count={rows.length + nothing.length} loaded={loaded} />
-      )}
+      {chart && <ChartCountriesNote chart={chart} count={rows.length + nothing.length} />}
     </>
   );
   const chartGroup = (
@@ -1108,17 +1085,8 @@ function dateOfDay(day: number) {
 }
 
 /** Says when the filter gives one country, or none. */
-function ChartCountriesNote({
-  chart,
-  count,
-  loaded,
-}: {
-  chart: ChartCountries;
-  count: number;
-  loaded: boolean;
-}) {
+function ChartCountriesNote({ chart, count }: { chart: ChartCountries; count: number }) {
   const { updateTagFilter } = useEu4Actions();
-  if (!loaded) return null;
   if (count === 1)
     return (
       <p className="flex items-center gap-2 text-sm">

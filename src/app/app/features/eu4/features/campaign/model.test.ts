@@ -73,7 +73,10 @@ it("writes each figure's values to one CSV, leaving out a country without a reco
     [
       {
         figure: { title: "Development", unit: "development points" },
-        data: { columns, rows: [row({ kind: "value", tag: "ENG", held: 0, value: -12.5 })] },
+        data: {
+          columns,
+          rows: [row({ kind: "value", tag: "ENG", held: 0, value: Math.fround(-12.1) })],
+        },
       },
       {
         figure: { title: "Manpower", unit: "thousands of men" },
@@ -84,12 +87,13 @@ it("writes each figure's values to one CSV, leaving out a country without a reco
   );
   expect(csv.trim().split("\n")).toEqual([
     "figure,unit,lineage,country,name,date,save,value",
-    "Development,development points,ENG,ENG,England,1444-01-01,a.eu4,-12.5",
+    // A stored float32 has no noise in the CSV.
+    "Development,development points,ENG,ENG,England,1444-01-01,a.eu4,-12.1",
   ]);
 });
 
 it("writes a save name that a spreadsheet would run as a formula as text", () => {
-  expect(csvLine(["=HYPERLINK(1)", "a,b", -5, "1444-11-11"])).toBe(
-    `'=HYPERLINK(1),"a,b",-5,1444-11-11\n`,
+  expect(csvLine(["=HYPERLINK(1)", "a,b", 'say "hi"', -5, "1444-11-11"])).toBe(
+    `'=HYPERLINK(1),"a,b","say ""hi""",-5,1444-11-11\n`,
   );
 });

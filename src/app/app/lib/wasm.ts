@@ -22,15 +22,6 @@ type StashOp =
     }
   | { kind: "remote"; url: string };
 
-/** A folder of saves, and whether a save in it is of the open campaign. */
-export type WatchedFolder = {
-  handle: FileSystemDirectoryHandle;
-  /** Such as ".eu4". */
-  extension: string;
-  /** Throws for a save that cannot be read yet. */
-  accept: (data: Uint8Array) => boolean;
-};
-
 export function createWasmGame<WasmModule extends Wasm<P>, SaveFile extends Allocated, P>(
   mod: WasmModule,
   wasmPath: P,

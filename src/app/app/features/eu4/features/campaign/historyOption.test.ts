@@ -42,7 +42,6 @@ const input = (
   days,
   lines,
   world: false,
-  dots: true,
   selected: days.length - 1,
   open: -1,
   map,
@@ -94,24 +93,15 @@ describe("historyOption", () => {
     expect(rest.every((x) => x.silent)).toBe(true);
   });
 
-  it("labels month ticks with their month, so a dense zoom repeats no year", () => {
-    const { ticks, label } = timeTicks(year(1445, 2, 1), year(1446, 5, 1));
+  it("bolds only a save's label, not a time tick on the selected save's day", () => {
+    const { label } = timeTicks(days[0], days.at(-1)!);
     const option = historyOption(
-      input([france], { xLabels: { kind: "ticks", days: ticks, label } }),
+      input([france], { xLabels: { kind: "ticks", days: [days[3], days[4]], label } }),
     );
     const { axisLabel } = option.xAxis as {
       axisLabel: { customValues: number[]; formatter: (day: number) => string };
     };
-    expect(axisLabel.customValues.map(axisLabel.formatter)).toEqual([
-      "1445 Mar",
-      "1445 May",
-      "1445 Jul",
-      "1445 Sep",
-      "1445 Nov",
-      "1446 Jan",
-      "1446 Mar",
-      "1446 May",
-    ]);
+    expect(axisLabel.customValues.map(axisLabel.formatter).join()).not.toContain("{b|");
   });
 
   it("labels saves by year, and by month too where two share a year", () => {
@@ -156,13 +146,18 @@ describe("historyOption", () => {
   });
 
   it("keeps every solid point at a save and dots each join over five years", () => {
-    const changed = { ...britain, changes: [{ day: year(1563, 1, 20), color: "#cc0000" }] };
-    const series = seriesOf(historyOption(input([changed])));
+    const series = seriesOf(historyOption(input([britain])));
     const past = series.find((x) => x.id === "a:ENG>GBR")!;
     for (const point of points(past)) expect(days).toContain(point[0]);
     // Every join here spans over five years: the solid line is only its dots.
     expect(points(past).filter((p) => p[1] === null)).toHaveLength(4);
-    expect(series.find((x) => x.id === "d:ENG>GBR")!.data.length).toBeGreaterThan(0);
+    // Each join runs between its two saves, and a null ends it at the later one.
+    const join = (i: number) => [
+      [days[i], britain.values[i]],
+      [days[i + 1], britain.values[i + 1]],
+      [days[i + 1], null],
+    ];
+    expect(points(series.find((x) => x.id === "d:ENG>GBR")!)).toEqual([0, 1, 2, 3].flatMap(join));
   });
 });
 
