@@ -3,6 +3,7 @@ use eu4game::shared::{Eu4Parser, Eu4SaveOutput};
 use jomini::binary::TokenResolver;
 use std::io::Write;
 use std::path::Path;
+use std::sync::LazyLock;
 
 mod analysis;
 mod country;
@@ -45,6 +46,13 @@ fn read(name: &str) -> Vec<u8> {
 
 fn parse(name: &str) -> Eu4SaveOutput {
     Eu4Parser::new().parse(&read(name)).unwrap()
+}
+
+/// PREMADE2.eu4, which several tests read, parsed once.
+static PREMADE2: LazyLock<Eu4SaveOutput> = LazyLock::new(|| parse("PREMADE2.eu4"));
+
+fn premade2_workspace() -> Eu4Workspace<'static> {
+    Eu4Workspace::embedded(PREMADE2.save.clone(), PREMADE2.encoding)
 }
 
 fn workspace(name: &str) -> Eu4Workspace<'static> {

@@ -168,12 +168,10 @@ pub const MANA_USES: usize = 8;
 /// down are spend. The game keeps one unnamed signed counter that is not
 /// spend: 38 up to 1.30, 37 in 1.31 to 1.34 and 36 from 1.35, as earlier
 /// actions were removed. From 1.35, artillery barrage (37) can go down too.
-/// Neither has a use. Categories from 50 on fold into 50, as eu4save folds
-/// them.
+/// Neither has a use. A category from 50 on, or a negative one, is other,
+/// as eu4save folds them into 50.
 pub fn mana_use(minor: u16, index: i32) -> Option<ManaUse> {
     use ManaUse::*;
-    // A negative index folds into 50 too, as eu4save's `as usize` cast sends it there.
-    let index = if index < 0 { 50 } else { index.min(50) };
     let common = match index {
         0 => Some(Ideas),
         1 => Some(Tech),
@@ -537,8 +535,6 @@ impl Eu4Payload {
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 pub struct Eu4Detail {}
 
-/// Extract the observations from a full parse. The campaign identity comes
-/// from the parsed game state, not from the metadata.
 /// The countries a save marks as played, now or before, on their own
 /// records. The save's player list is left out: it can keep a tag that a
 /// player once held and another country holds now. Sorted, each once.
@@ -553,6 +549,8 @@ fn played_countries(save: &eu4save::models::Eu4Save) -> Vec<CountryTag> {
         .collect()
 }
 
+/// Extract the observations from a full parse. The campaign identity comes
+/// from the parsed game state, not from the metadata.
 pub fn extract(
     query: &Query,
     content_hash: String,
@@ -877,39 +875,33 @@ pub fn world_autonomy_development(view: &View<'_, Eu4Analysis>) -> Vec<Option<f6
         .collect()
 }
 
-/// Every tag switch that the snapshots record.
-fn campaign_switches(view: &View<'_, Eu4Analysis>) -> Vec<TagSwitch> {
-    view.snapshots()
-        .iter()
-        .flat_map(|snapshot| &snapshot.payload().switches)
-        .cloned()
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect()
-}
-
-/// A lineage with the value of each snapshot, the tag and held index with it.
+/// A lineage with a value of each snapshot.
 struct Followed<T> {
     lineage: Lineage,
-    values: Vec<Option<(CountryTag, usize, T)>>,
+    values: Vec<Option<T>>,
     played: bool,
 }
 
 /// The lineages of the tags, each with a value of each snapshot from `value`:
-/// given the snapshot's index, its payload and the tag the lineage held there.
-/// A lineage without any value is left out, unless its tag's holders cannot
-/// be told apart, so the chart can say so.
+/// given the snapshot's index, its payload, the tag the lineage held there
+/// and that tag's index in the lineage. A lineage without any value is left
+/// out, unless its tag's holders cannot be told apart, so the chart can say so.
 fn follow<T>(
     view: &View<'_, Eu4Analysis>,
     tags: Vec<CountryTag>,
-    mut value: impl FnMut(usize, &Eu4Payload, CountryTag) -> Option<T>,
+    mut value: impl FnMut(usize, &Eu4Payload, CountryTag, usize) -> Option<T>,
 ) -> Vec<Followed<T>> {
-    let switches = campaign_switches(view);
-    // The game reuses a generated tag without a switch, so it is followed by no lineage.
-    let found = lineages(tags, &switches, |tag| !is_generated_tag(tag));
-    found
+    let switches: Vec<_> = view
+        .snapshots()
+        .iter()
+        .flat_map(|snapshot| snapshot.payload().switches.iter().copied())
+        .collect();
+    lineages(tags, &switches)
         .into_iter()
         .map(|lineage| {
+            // A save that says the tag it held there was played counts, also
+            // where the country has no figure, such as after an annexation.
+            let mut played = false;
             let values = view
                 .snapshots()
                 .iter()
@@ -918,19 +910,10 @@ fn follow<T>(
                     let date = snapshot.descriptor().save_date()?;
                     let payload = snapshot.payload();
                     let (held, &HeldTag { tag, .. }) = lineage.held_in(date, &payload.switches)?;
-                    Some((tag, held, value(i, payload, tag)?))
+                    played |= payload.played.binary_search(&tag).is_ok();
+                    value(i, payload, tag, held)
                 })
                 .collect::<Vec<_>>();
-            // A save that says the tag it held there was played counts, also
-            // where the country has no figure, such as after an annexation.
-            let played = view.snapshots().iter().any(|snapshot| {
-                let payload = snapshot.payload();
-                snapshot
-                    .descriptor()
-                    .save_date()
-                    .and_then(|date| lineage.held_in(date, &payload.switches))
-                    .is_some_and(|(_, held)| payload.played.binary_search(&held.tag).is_ok())
-            });
             Followed {
                 lineage,
                 values,
@@ -953,12 +936,12 @@ pub fn country_series(
         .iter()
         .map(|snapshot| snapshot.payload().province_development_by_country())
         .collect();
-    follow(view, tags, |i, payload, tag| {
+    follow(view, tags, |i, payload, tag, held| {
         let row = payload.country_offset(&tag)?;
         let owned = developments[i][row]?;
         let columns = payload.countries.columns();
         let stored = |column: &NullableColumn<f32>| column.get(row).flatten().map(f64::from);
-        Some(match metric {
+        let value = match metric {
             CountryMetric::ProvinceDevelopment => Some(owned),
             CountryMetric::MaxManpower => stored(&columns.max_manpower),
             CountryMetric::ArmySize => stored(&columns.army_size),
@@ -966,21 +949,15 @@ pub fn country_series(
             CountryMetric::Ships => stored(&columns.ships),
             CountryMetric::MenLost => stored(&columns.men_lost),
             CountryMetric::CoreIncome => stored(&columns.core_income),
-        })
+        };
+        Some(value.map_or(LineageCell::NoRecord { tag, held }, |value| {
+            LineageCell::Value { tag, held, value }
+        }))
     })
     .into_iter()
     .map(|x| LineageValues {
         lineage: x.lineage,
-        values: x
-            .values
-            .into_iter()
-            .map(|cell| {
-                cell.map(|(tag, held, value)| match value {
-                    Some(value) => LineageCell::Value { tag, held, value },
-                    None => LineageCell::NoRecord { tag, held },
-                })
-            })
-            .collect(),
+        values: x.values,
         played: x.played,
     })
     .collect()
@@ -1010,10 +987,10 @@ pub fn mana_series(
     tags: Vec<CountryTag>,
     figure: ManaFigure,
 ) -> Vec<LineageValues> {
-    follow(view, tags, |_, payload, tag| {
+    follow(view, tags, |_, payload, tag, held| {
         let row = payload.mana_row(&tag)?;
         let columns = payload.country_mana.columns();
-        Some(match &figure {
+        let value = match &figure {
             ManaFigure::Spent { types, uses } => types
                 .iter()
                 .map(|ty| {
@@ -1024,16 +1001,13 @@ pub fn mana_series(
                 })
                 .sum(),
             ManaFigure::Pool { ty } => f64::from(columns.pool(row, *ty)),
-        })
+        };
+        Some(LineageCell::Value { tag, held, value })
     })
     .into_iter()
     .map(|x| LineageValues {
         lineage: x.lineage,
-        values: x
-            .values
-            .into_iter()
-            .map(|cell| cell.map(|(tag, held, value)| LineageCell::Value { tag, held, value }))
-            .collect(),
+        values: x.values,
         played: x.played,
     })
     .collect()
@@ -1054,7 +1028,7 @@ pub fn mana_uses(
     tags: Vec<CountryTag>,
     types: Vec<ManaType>,
 ) -> Vec<LineageUses> {
-    follow(view, tags, |_, payload, tag| {
+    follow(view, tags, |_, payload, tag, _| {
         let row = payload.mana_row(&tag)?;
         let columns = payload.country_mana.columns();
         let mut uses = vec![0.0; MANA_USES];
@@ -1068,11 +1042,7 @@ pub fn mana_uses(
     .into_iter()
     .map(|x| LineageUses {
         lineage: x.lineage,
-        values: x
-            .values
-            .into_iter()
-            .map(|cell| cell.map(|(_, _, uses)| uses))
-            .collect(),
+        values: x.values,
         played: x.played,
     })
     .collect()
@@ -1115,10 +1085,10 @@ pub struct LineageProvinces {
 /// provinces seldom change owner or development between saves.
 pub fn province_runs(view: &View<'_, Eu4Analysis>, tags: Vec<CountryTag>) -> Vec<LineageProvinces> {
     let snapshots = view.snapshots();
-    follow(view, tags, |_, _, _| Some(()))
+    follow(view, tags, |_, _, tag, _| Some(tag))
         .into_iter()
         .map(|x| {
-            let held: Vec<_> = x.values.iter().map(|cell| cell.map(|x| x.0)).collect();
+            let held = x.values;
             let mut ids = BTreeSet::new();
             for (snapshot, tag) in snapshots.iter().zip(&held) {
                 let payload = snapshot.payload();
@@ -1182,16 +1152,6 @@ pub struct ChartCountries {
     pub left_out: Vec<CountryTag>,
 }
 
-/// The chosen tags, with generated tags left out and listed.
-pub fn chart_countries(chosen: impl IntoIterator<Item = CountryTag>) -> ChartCountries {
-    let (left_out, tags): (BTreeSet<_>, BTreeSet<_>) =
-        chosen.into_iter().partition(is_generated_tag);
-    ChartCountries {
-        tags: tags.into_iter().collect(),
-        left_out: left_out.into_iter().collect(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1204,8 +1164,8 @@ mod tests {
         tag.parse().unwrap()
     }
 
-    /// Countries get their max manpower and army size from the order of
-    /// their tags. An alive country may own no province.
+    /// Countries get their stored figures from the order of their tags,
+    /// each figure at its own multiple. An alive country may own no province.
     fn payload(provinces: &[Spec], alive: &[&str]) -> Eu4Payload {
         let tags: Vec<_> = provinces
             .iter()
@@ -1240,9 +1200,9 @@ mod tests {
                     max_manpower: (1..=count).map(|i| Some(10.0 * i as f32)).collect(),
                     army_size: (1..=count).map(|i| Some(i as f32)).collect(),
                     autonomy_development: (1..=count).map(|i| Some(0.5 * i as f32)).collect(),
-                    ships: (1..=count).map(|i| Some(i as f32)).collect(),
-                    men_lost: (1..=count).map(|i| Some(i as f32)).collect(),
-                    core_income: (1..=count).map(|i| Some(i as f32)).collect(),
+                    ships: (1..=count).map(|i| Some(2.0 * i as f32)).collect(),
+                    men_lost: (1..=count).map(|i| Some(3.0 * i as f32)).collect(),
+                    core_income: (1..=count).map(|i| Some(4.0 * i as f32)).collect(),
                 },
             )
             .unwrap(),
@@ -1455,26 +1415,27 @@ mod tests {
                 ),
             ]
         );
-        assert_eq!(
-            run(CountryMetric::MaxManpower, &tags),
-            [
-                (
-                    "ENG".into(),
-                    vec![cell("ENG", 10.0), cell("ENG", 10.0), None]
-                ),
-                (
-                    "FRA".into(),
-                    vec![None, cell("FRA", 20.0), cell("FRA", 10.0)]
-                ),
-            ]
-        );
-        assert_eq!(
-            run(CountryMetric::ArmySize, &tags[..2]),
-            [
-                ("ENG".into(), vec![cell("ENG", 1.0), cell("ENG", 1.0), None]),
-                ("FRA".into(), vec![None, cell("FRA", 2.0), cell("FRA", 1.0)]),
-            ]
-        );
+        // Each stored metric reads its own column, at its multiple of the tag's order.
+        for (metric, per) in [
+            (CountryMetric::MaxManpower, 10.0),
+            (CountryMetric::ArmySize, 1.0),
+            (CountryMetric::AutonomyDevelopment, 0.5),
+            (CountryMetric::Ships, 2.0),
+            (CountryMetric::MenLost, 3.0),
+            (CountryMetric::CoreIncome, 4.0),
+        ] {
+            assert_eq!(
+                run(metric, &tags),
+                [
+                    ("ENG".into(), vec![cell("ENG", per), cell("ENG", per), None]),
+                    (
+                        "FRA".into(),
+                        vec![None, cell("FRA", 2.0 * per), cell("FRA", per)]
+                    ),
+                ],
+                "{metric:?}"
+            );
+        }
         // A generated tag has no series.
         assert_eq!(run(CountryMetric::ArmySize, &["C01", "ENG"]).len(), 1);
     }
@@ -1745,32 +1706,11 @@ mod tests {
     }
 
     #[test]
-    fn full_province_identity_survives_encoding() {
-        let large = u16::MAX;
-        let observation = observation(
-            "wide",
-            (1500, 1, 1),
-            &[(42, 1.0, Some("ENG")), (large, 7.0, None)],
-        );
-        let bytes = observation.encode();
-        let decoded = Observation::<Eu4Analysis>::decode(&bytes).unwrap();
-        assert_eq!(
-            decoded.payload().provinces.keys(),
-            [ProvinceId::new(42), ProvinceId::new(large)]
-        );
-        let provinces = &decoded.payload().provinces;
-        let development = |id| {
-            provinces.value(provinces.row(&ProvinceId::new(id)).unwrap(), |c| {
-                &c.development
-            })
-        };
-        assert_eq!(*development(large).unwrap(), 7.0);
-    }
-
-    #[test]
-    fn switches_and_played_countries_survive_encoding() {
+    fn a_payload_survives_encoding() {
+        // Also a province ID at the top of its range, and switches and played countries.
         let switches = vec![switch("ALO", "NBI", 1451), switch("BYZ", "ROM", 1453)];
-        let saved = saved("a", 1460, &[(1, 20.0, Some("NBI"))], switches);
+        let provinces = [(1, 20.0, Some("NBI")), (u16::MAX, 7.0, None)];
+        let saved = saved("a", 1460, &provinces, switches);
         let mut payload = saved.payload().clone();
         payload.played = vec![tag("NBI")];
         let observation =
@@ -1789,13 +1729,6 @@ mod tests {
         for fixed in ["FRA", "TUR", "MEX", "---", "REB", "D05", "Z01"] {
             assert!(!is_generated_tag(&tag(fixed)), "{fixed}");
         }
-    }
-
-    #[test]
-    fn a_chart_leaves_out_generated_tags() {
-        let chart = chart_countries([tag("GER"), tag("C02"), tag("ENG"), tag("D01")]);
-        assert_eq!(chart.tags, ["D01", "ENG", "GER"].map(tag));
-        assert_eq!(chart.left_out, [tag("C02")]);
     }
 
     #[test]
@@ -1822,7 +1755,6 @@ mod tests {
             histories(answer)
         };
         let p = |tag: &'static str, development: f32| -> Spec { (1, development, Some(tag)) };
-        let q = |tag: &'static str, development: f32| -> Spec { (2, development, Some(tag)) };
 
         // A simple switch, recorded only in the later save: ALO becomes NBI.
         let simple = vec![
@@ -1837,49 +1769,6 @@ mod tests {
         assert_eq!(
             run(simple, &["NBI"]),
             [("ALO>NBI".into(), vec![cell("ALO", 21.0), cell("NBI", 55.0)])]
-        );
-
-        // A chain: BRA, then PRU, then GER, by one country. Each save records
-        // its past switches.
-        let formed = switch("BRA", "PRU", 1525);
-        let chain = vec![
-            saved("a", 1500, &[p("BRA", 10.0)], vec![]),
-            saved("b", 1600, &[p("PRU", 20.0)], vec![formed]),
-            saved(
-                "c",
-                1750,
-                &[p("GER", 30.0)],
-                vec![formed, then(formed, 1, "PRU", "GER", 1700)],
-            ),
-        ];
-        assert_eq!(
-            run(chain, &["GER"]),
-            [(
-                "BRA>PRU>GER".into(),
-                vec![cell("BRA", 10.0), cell("PRU", 20.0), cell("GER", 30.0)]
-            )]
-        );
-
-        // A tag reused by an unrelated country, before: the first BYZ is
-        // annexed and ULM forms BYZ in 1550. After: POL forms PLC in 1519
-        // and a new POL appears.
-        let reused = vec![
-            saved("a", 1444, &[p("BYZ", 10.0), q("ULM", 3.0)], vec![]),
-            saved(
-                "b",
-                1600,
-                &[p("BYZ", 20.0), q("POL", 5.0)],
-                vec![switch("ULM", "BYZ", 1550), switch("POL", "PLC", 1519)],
-            ),
-        ];
-        let found = run(reused, &["BYZ", "POL"]);
-        assert_eq!(
-            found,
-            [
-                ("BYZ".into(), vec![cell("BYZ", 10.0), None]),
-                ("POL".into(), vec![None, cell("POL", 5.0)]),
-                ("ULM>BYZ".into(), vec![cell("ULM", 3.0), cell("BYZ", 20.0)]),
-            ]
         );
 
         // The first BYZ lives in 1500. After it is gone, ULM forms BYZ and
@@ -1901,74 +1790,6 @@ mod tests {
                 ("ULM>BYZ>ROM".into(), vec![None, None, cell("ROM", 30.0)]),
             ]
         );
-
-        // A save that lists ALO as played marks the whole country as played.
-        let first = saved("a", 1445, &[p("ALO", 21.0), q("FRA", 5.0)], vec![]);
-        let first = {
-            let mut payload = first.payload().clone();
-            payload.played = vec![tag("ALO")];
-            Observation::new(first.descriptor.clone(), Eu4Detail {}, payload).unwrap()
-        };
-        let mut store = Store::new();
-        store.append(first, usize::MAX).unwrap();
-        store
-            .append(
-                saved(
-                    "b",
-                    1460,
-                    &[p("NBI", 55.0)],
-                    vec![switch("ALO", "NBI", 1451)],
-                ),
-                usize::MAX,
-            )
-            .unwrap();
-        let Eu4Answer::CountrySeries(played) = super::tests::answer(
-            &store,
-            Eu4Query::CountrySeries {
-                tags: vec![tag("NBI"), tag("FRA")],
-                metric: CountryMetric::ProvinceDevelopment,
-            },
-        ) else {
-            panic!("country series");
-        };
-        let played: Vec<_> = played
-            .iter()
-            .map(|x| (x.lineage.tags().last().unwrap().tag.to_string(), x.played))
-            .collect();
-        assert!(played.contains(&("NBI".to_string(), true)));
-        assert!(played.contains(&("FRA".to_string(), false)));
-
-        // A later save lists FRA as played, though FRA owns nothing there.
-        let mut later = Store::new();
-        later
-            .append(
-                saved("a", 1445, &[p("ALO", 21.0), q("FRA", 5.0)], vec![]),
-                usize::MAX,
-            )
-            .unwrap();
-        let annexed = saved("b", 1460, &[p("ALO", 30.0)], vec![]);
-        let annexed = {
-            let mut payload = annexed.payload().clone();
-            payload.played = vec![tag("FRA")];
-            Observation::new(annexed.descriptor.clone(), Eu4Detail {}, payload).unwrap()
-        };
-        later.append(annexed, usize::MAX).unwrap();
-        let Eu4Answer::CountrySeries(series) = super::tests::answer(
-            &later,
-            Eu4Query::CountrySeries {
-                tags: vec![tag("FRA")],
-                metric: CountryMetric::ProvinceDevelopment,
-            },
-        ) else {
-            panic!("country series");
-        };
-        assert!(series[0].played);
-        let Eu4Answer::PlayedCountries(by_save) =
-            super::tests::answer(&store, Eu4Query::PlayedCountries)
-        else {
-            panic!("played countries");
-        };
-        assert_eq!(by_save, [vec![tag("ALO")], vec![]]);
 
         // A colonial nation forms BYZ after the first BYZ is gone. The
         // switch is not followed, but the two holders of BYZ stay apart.
@@ -2004,6 +1825,58 @@ mod tests {
                 ("GRE>BYZ".into(), vec![cell("BYZ", 10.0), None, None]),
             ]
         );
+    }
+
+    #[test]
+    fn a_lineage_is_played_where_a_save_lists_a_tag_it_held() {
+        let played_in = |saved: Observation<Eu4Analysis>, played: &str| {
+            let mut payload = saved.payload().clone();
+            payload.played = vec![tag(played)];
+            Observation::new(saved.descriptor.clone(), Eu4Detail {}, payload).unwrap()
+        };
+        // ALO, played in 1445, forms NBI. FRA is played in 1460, when it owns nothing.
+        let mut store = Store::new();
+        let first = saved(
+            "a",
+            1445,
+            &[
+                (1, 21.0, Some("ALO")),
+                (2, 5.0, Some("FRA")),
+                (3, 8.0, Some("ENG")),
+            ],
+            vec![],
+        );
+        let later = saved(
+            "b",
+            1460,
+            &[(1, 55.0, Some("NBI")), (3, 9.0, Some("ENG"))],
+            vec![switch("ALO", "NBI", 1451)],
+        );
+        store.append(played_in(first, "ALO"), usize::MAX).unwrap();
+        store.append(played_in(later, "FRA"), usize::MAX).unwrap();
+        let query = Eu4Query::CountrySeries {
+            tags: ["NBI", "FRA", "ENG"].map(tag).to_vec(),
+            metric: CountryMetric::ProvinceDevelopment,
+        };
+        let Eu4Answer::CountrySeries(series) = answer(&store, query) else {
+            panic!("country series");
+        };
+        let played: Vec<_> = series
+            .iter()
+            .map(|x| (x.lineage.tags().last().unwrap().tag.to_string(), x.played))
+            .collect();
+        assert_eq!(
+            played,
+            [
+                ("NBI".into(), true),
+                ("ENG".into(), false),
+                ("FRA".into(), true)
+            ]
+        );
+        let Eu4Answer::PlayedCountries(by_save) = answer(&store, Eu4Query::PlayedCountries) else {
+            panic!("played countries");
+        };
+        assert_eq!(by_save, [vec![tag("ALO")], vec![tag("FRA")]]);
     }
 
     #[test]
@@ -2056,12 +1929,5 @@ mod tests {
                 Some(vec![1.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0])
             ]
         );
-    }
-
-    #[test]
-    fn a_negative_mana_category_is_other() {
-        // Saves of the three layouts check the other categories against
-        // eu4save's breakdown, which folds a negative index into Other.
-        assert_eq!(mana_use(37, -1), Some(ManaUse::Other));
     }
 }

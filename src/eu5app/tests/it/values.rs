@@ -157,7 +157,9 @@ pub fn analytics_follow_the_save(ws: &mut Eu5Workspace) {
         .unwrap()
         .observation(source)
         .unwrap();
-    session.append(0, &observed.encode(), usize::MAX).unwrap();
+    session
+        .append(0, &observed.encode(), usize::MAX, None)
+        .unwrap();
     let view = View::select(session.store(), "campaign", &Selection::All);
 
     let ids: Vec<CountryId> = land.keys().copied().collect();

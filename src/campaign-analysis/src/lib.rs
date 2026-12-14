@@ -598,10 +598,13 @@ mod tests {
         assert_eq!(session.memory(), before);
         session.snapshot(&held).unwrap();
 
-        session.append(0, &other, usize::MAX, Some(&held)).unwrap();
+        // The limit counts the release: the swap of alike snapshots fits a full store.
+        session
+            .append(0, &other, before.buffer_bytes, Some(&held))
+            .unwrap();
         session.snapshot(&held).unwrap_err();
         session.snapshot(&snapshot_id("test", "other")).unwrap();
-        assert_eq!(session.memory().snapshots, before.snapshots);
+        assert_eq!(session.memory(), before);
     }
 
     #[test]
@@ -647,17 +650,18 @@ mod tests {
 
     #[test]
     fn a_snapshot_of_an_unknown_version_is_refused_by_name() {
-        let mut bytes = observation(descriptor("v", 15000101), &[42]).encode();
-        Observation::<TestGame>::decode(&bytes).unwrap();
-        bytes[5] = 9;
-        let error = Observation::<TestGame>::decode(&bytes).unwrap_err();
-        assert!(matches!(
-            error,
-            AnalysisError::Decode(DecodeError::Version {
-                format: 1,
-                version: 9
-            })
-        ));
-        assert_eq!(error.name().as_str(), "AnalysisSnapshotVersion");
+        let good = observation(descriptor("v", 15000101), &[42]).encode();
+        Observation::<TestGame>::decode(&good).unwrap();
+        // The format and payload version bytes follow the four magic bytes.
+        for (at, format, version) in [(4, 9, 1), (5, 1, 9)] {
+            let mut bytes = good.clone();
+            bytes[at] = 9;
+            let error = Observation::<TestGame>::decode(&bytes).unwrap_err();
+            assert_eq!(
+                error,
+                AnalysisError::Decode(DecodeError::Version { format, version })
+            );
+            assert_eq!(error.name().as_str(), "AnalysisSnapshotVersion");
+        }
     }
 }

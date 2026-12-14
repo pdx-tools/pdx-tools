@@ -413,11 +413,5 @@ fn main() {
         let outcome = ws.reparse(&playthrough, &data, tokens).unwrap();
         s.end();
         assert!(matches!(outcome, Reparse::Updated));
-
-        let s = stage("analysis snapshot");
-        let hash = ws.content_hash().unwrap().to_owned();
-        let snapshot = analysis::extract(ws.query(), hash).unwrap().encode();
-        s.end();
-        eprintln!("  snapshot digest={:016x}", digest(&snapshot));
     }
 }

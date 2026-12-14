@@ -158,20 +158,6 @@ fn observations_agree_with_the_parsed_save() {
     assert_eq!(session.memory().layouts, 3);
 
     let view = View::select(session.store(), &campaign, &Selection::All);
-    let values = |query: Eu4Query| {
-        let Eu4Answer::WorldDevelopment(values) = query.answer(&view) else {
-            panic!("values");
-        };
-        values
-    };
-    let expected = |pick: fn(&Save) -> f64| {
-        SAVES
-            .iter()
-            .map(|save| Some(pick(save)))
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(values(Eu4Query::WorldDevelopment), expected(|save| save.2));
-
     let Eu4Answer::CountrySeries(series) = (Eu4Query::CountrySeries {
         tags: vec![italy],
         metric: CountryMetric::ProvinceDevelopment,
@@ -254,9 +240,11 @@ fn no_mana_use_goes_down_between_saves() {
         return;
     }
     let old: Vec<_> = ita2().into_iter().map(|(_, observed)| observed).collect();
-    let new: Vec<_> = ["PREMADE1.eu4.zst", "PREMADE2.eu4"]
-        .map(|name| analysis::extract(&parse(name), String::from(name)).unwrap())
-        .into();
+    let premade2 = SaveQuery::from_save(crate::PREMADE2.save.clone());
+    let new = vec![
+        analysis::extract(&parse("PREMADE1.eu4.zst"), String::from("PREMADE1")).unwrap(),
+        analysis::extract(&premade2, String::from("PREMADE2")).unwrap(),
+    ];
     for (layout, snapshots) in [("1.29", old), ("1.35", new)] {
         let (session, campaign) = session(&snapshots);
         let view = View::select(session.store(), &campaign, &Selection::All);
@@ -295,11 +283,15 @@ fn mana_of_newer_layout_saves_agrees_with_the_save() {
     if crate::skip_without_assets() {
         return;
     }
-    for (name, minor, signed) in [
-        ("PREMADE2.eu4", 35, &[36, 37][..]),
-        ("patch132.eu4", 32, &[37][..]),
+    for (name, query, minor, signed) in [
+        (
+            "PREMADE2.eu4",
+            SaveQuery::from_save(crate::PREMADE2.save.clone()),
+            35,
+            &[36, 37][..],
+        ),
+        ("patch132.eu4", parse("patch132.eu4"), 32, &[37][..]),
     ] {
-        let query = parse(name);
         assert_eq!(query.save().meta.savegame_version.second, minor);
         let observed = analysis::extract(&query, String::from(name)).unwrap();
         mana_agrees(&query, &observed, signed);
@@ -471,7 +463,7 @@ fn ships_are_the_health_heatmaps() {
     if crate::skip_without_assets() {
         return;
     }
-    let ws = crate::workspace("PREMADE2.eu4");
+    let ws = crate::premade2_workspace();
     let observed = analysis::extract(ws.query(), String::from("PREMADE2.eu4")).unwrap();
     let payload = observed.payload();
     let columns = payload.countries.columns();

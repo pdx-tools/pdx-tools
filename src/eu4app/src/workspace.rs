@@ -28,7 +28,6 @@ pub struct Eu4Workspace<'g> {
     pub(crate) tag_resolver: TagResolver,
     pub(crate) religion_lookup: ReligionLookup,
     pub(crate) modifier_cache: crate::modifiers::ModifierCache,
-    content_hash: Option<String>,
 }
 
 #[cfg(feature = "embedded")]
@@ -71,7 +70,6 @@ impl<'g> Eu4Workspace<'g> {
             tag_resolver,
             religion_lookup,
             modifier_cache,
-            content_hash: None,
         }
     }
 
@@ -83,7 +81,7 @@ impl<'g> Eu4Workspace<'g> {
         data: &[u8],
         tokens: &FlatResolver,
     ) -> Result<Reparse, Eu4GameError> {
-        let parsed = Eu4Parser::new().with_hash(true).parse_with(data, tokens)?;
+        let parsed = Eu4Parser::new().parse_with(data, tokens)?;
         let query = Query::from_save(parsed.save);
         if playthrough_id(&query) != playthrough {
             return Ok(Reparse::OtherCampaign);
@@ -91,13 +89,7 @@ impl<'g> Eu4Workspace<'g> {
 
         let color_index = std::mem::take(&mut self.color_index);
         *self = Self::from_query(query, parsed.encoding, self.game, color_index);
-        self.content_hash = parsed.hash;
         Ok(Reparse::Updated)
-    }
-
-    /// The content hash of the save, once it was read again from its file.
-    pub fn content_hash(&self) -> Option<&str> {
-        self.content_hash.as_deref()
     }
 
     pub fn query(&self) -> &Query {

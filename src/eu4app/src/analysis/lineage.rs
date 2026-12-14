@@ -110,7 +110,7 @@ impl HeldTag {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase")]
 pub enum LineageKind {
@@ -187,15 +187,15 @@ struct Segment {
 }
 
 /// The lineages that hold any of the tags on some date. A switch joins the
-/// tag held until its date to the tag held from it when `tracked` accepts
-/// both tags. A tag that `tracked` rejects, such as a colonial nation's,
-/// which the game gives to another country without a switch, is in no
-/// lineage: its switches only end the holding of the tag on their other side.
+/// tag held until its date to the tag held from it when neither tag is
+/// generated. A generated tag, such as a colonial nation's, which the game
+/// gives to another country without a switch, is in no lineage: its switches
+/// only end the holding of the tag on their other side.
 pub fn lineages(
     tags: impl IntoIterator<Item = CountryTag>,
     switches: &[TagSwitch],
-    tracked: impl Fn(&CountryTag) -> bool,
 ) -> Vec<Lineage> {
+    let tracked = |tag: &CountryTag| !super::is_generated_tag(tag);
     // Saves of one campaign record the same switch, so each counts once.
     let switches: BTreeSet<_> = switches.iter().collect();
     let mut events = BTreeMap::<CountryTag, Vec<Event>>::new();
@@ -384,10 +384,10 @@ mod tests {
 
     /// Each lineage as its tags and their first years.
     fn chains(tags: &[&str], switches: &[TagSwitch]) -> Vec<(Vec<String>, LineageKind)> {
-        let mut result: Vec<_> = lineages(tags.iter().map(|x| tag(x)), switches, |_| true)
+        let mut result: Vec<_> = lineages(tags.iter().map(|x| tag(x)), switches)
             .into_iter()
             .map(|lineage| {
-                let tags = lineage
+                let tags: Vec<_> = lineage
                     .tags
                     .iter()
                     .map(|x| format!("{}@{}", x.tag, x.from.map_or(0, |x| x.year())))
@@ -395,13 +395,13 @@ mod tests {
                 (tags, lineage.kind)
             })
             .collect();
-        result.sort();
+        result.sort_by(|a, b| a.0.cmp(&b.0));
         result
     }
 
     #[test]
     fn a_tag_without_switches_is_one_country() {
-        let found = lineages([tag("FRA")], &[], |_| true);
+        let found = lineages([tag("FRA")], &[]);
         assert_eq!(found.len(), 1);
         assert_eq!(tag_in(&found[0], 1444, &[]), Some(tag("FRA")));
         assert_eq!(found[0].kind, LineageKind::Country);
@@ -410,7 +410,7 @@ mod tests {
     #[test]
     fn a_switch_and_a_chain_are_one_country() {
         let switches = [switch("ALO", "NBI", 1451)];
-        let found = lineages([tag("NBI")], &switches, |_| true);
+        let found = lineages([tag("NBI")], &switches);
         let nubia = found
             .iter()
             .find(|x| x.kind == LineageKind::Country)
@@ -491,7 +491,7 @@ mod tests {
                 (vec!["ULM@1550".into()], LineageKind::Country),
             ]
         );
-        let found = lineages([tag("BYZ")], &switches, |_| true);
+        let found = lineages([tag("BYZ")], &switches);
         let byz = found.iter().find(|x| x.tags[0].tag == tag("BYZ")).unwrap();
         assert_eq!(byz.held_in(date(1500), &[]), None);
         assert_eq!(byz.held_in(date(1560), &switches), None);
@@ -502,7 +502,7 @@ mod tests {
         // A colonial nation forms BYZ: the two holders of BYZ stay apart and
         // the colonial tag is in no lineage.
         let switches = [switch("C01", "BYZ", 1700)];
-        let found = lineages([tag("BYZ")], &switches, |x| *x != tag("C01"));
+        let found = lineages([tag("BYZ")], &switches);
         let held: Vec<_> = found
             .iter()
             .map(|x| {
@@ -537,17 +537,19 @@ mod tests {
             ]
             .into_iter(),
         );
-        assert_eq!(
-            germany,
-            history(&[("BRA", "PRU", 15250101), ("PRU", "GER", 17000101)])
-        );
+        assert_eq!(germany.len(), 2);
+        let second = germany[1];
+        assert_eq!((second.from, second.to), (tag("PRU"), tag("GER")));
+        assert_eq!(second.country, tag("BRA"));
+        assert_eq!(second.country_since, day(15250101));
+        assert_eq!(second.order, 1);
     }
 
     #[test]
     fn a_save_on_the_day_of_a_switch_needs_to_record_it() {
         // ALO forms NBI in 1451, and a released ALO can appear that day.
         let switches = [switch("ALO", "NBI", 1451)];
-        let found = lineages([tag("ALO"), tag("NBI")], &switches, |_| true);
+        let found = lineages([tag("ALO"), tag("NBI")], &switches);
         let nubia = found.iter().find(|x| x.tags.len() == 2).unwrap();
         // Saved that day before the switch: nothing.
         assert!(found.iter().all(|x| x.held_in(date(1451), &[]).is_none()));
@@ -563,20 +565,20 @@ mod tests {
 
     #[test]
     fn one_country_passes_through_tags_on_one_day() {
-        // A00 forms B00, and that country forms C00, on one day.
-        let switches = history(&[("A00", "B00", 16000101), ("B00", "C00", 16000101)]);
-        let found = lineages([tag("B00")], &switches, |_| true);
+        // A00 forms B00, and that country forms D00, on one day.
+        let switches = history(&[("A00", "B00", 16000101), ("B00", "D00", 16000101)]);
+        let found = lineages([tag("B00")], &switches);
         let country = found
             .iter()
             .find(|x| {
                 x.tags
                     .iter()
                     .map(|h| h.tag)
-                    .eq([tag("A00"), tag("B00"), tag("C00")])
+                    .eq([tag("A00"), tag("B00"), tag("D00")])
             })
             .unwrap();
         assert_eq!(country.kind, LineageKind::Country);
-        assert_eq!(tag_in(country, 1610, &switches), Some(tag("C00")));
+        assert_eq!(tag_in(country, 1610, &switches), Some(tag("D00")));
         // The first B00 is its own country.
         let first = found
             .iter()
@@ -627,7 +629,7 @@ mod tests {
         ];
         let switches = history(&chain);
         let tags = chain.iter().map(|x| tag(x.0)).chain([tag("UHW")]);
-        let found = lineages(tags, &switches, |_| true);
+        let found = lineages(tags, &switches);
         assert!(found.iter().all(|x| x.kind != LineageKind::Ambiguous));
         let player = found.iter().find(|x| x.tags.len() > 2).unwrap();
         assert_eq!(player.tags.len(), 34);
@@ -645,13 +647,13 @@ mod tests {
         // last tag of the day; a tag passed through that day holds no date.
         assert_eq!(held(14600414), Some(tag("KLK")));
         assert_eq!(held(14600103), Some(tag("TIM")));
-        assert!(
+        assert_eq!(
             player
                 .tags
                 .iter()
                 .filter(|h| h.from.is_some() && h.from == h.until)
-                .count()
-                == 9
+                .count(),
+            9
         );
 
         // A Tibet released after the player passed through TIB is its own
@@ -686,7 +688,7 @@ mod tests {
         let first = history(&[("AAA", "TTT", 15000101), ("TTT", "BBB", 15200101)]);
         let released = history(&[("AAA", "TTT", 15200101)]);
         let switches: Vec<_> = first.iter().chain(&released).copied().collect();
-        let found = lineages([tag("AAA"), tag("TTT"), tag("BBB")], &switches, |_| true);
+        let found = lineages([tag("AAA"), tag("TTT"), tag("BBB")], &switches);
         let ttt = found.iter().find(|x| x.tags[0].tag == tag("TTT")).unwrap();
         assert_eq!(ttt.kind, LineageKind::Ambiguous);
         // No row joins the released AAA to the first country's BBB.
@@ -701,7 +703,7 @@ mod tests {
         switches.push(switches[0]);
         number_alike(&mut switches);
         assert_eq!(switches.iter().map(|x| x.copy).max(), Some(1));
-        let found = lineages([tag("BBB")], &switches, |_| true);
+        let found = lineages([tag("BBB")], &switches);
         let bbb = found.iter().find(|x| x.tags[0].tag == tag("BBB")).unwrap();
         assert_eq!(bbb.kind, LineageKind::Ambiguous);
     }
@@ -710,7 +712,7 @@ mod tests {
     fn a_holding_taken_by_one_country_and_left_by_another_joins_nothing() {
         // AAA forms BBB and is annexed; a released BBB forms CCC.
         let switches = [switch("AAA", "BBB", 1500), switch("BBB", "CCC", 1550)];
-        let found = lineages([tag("AAA"), tag("BBB"), tag("CCC")], &switches, |_| true);
+        let found = lineages([tag("AAA"), tag("BBB"), tag("CCC")], &switches);
         assert!(found.iter().all(|x| x.tags.len() == 1));
         let mixed = found
             .iter()

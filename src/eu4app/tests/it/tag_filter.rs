@@ -1,4 +1,3 @@
-use crate::workspace;
 use eu4app::analysis::is_generated_tag;
 use eu4app::{AiTagsState, SaveMode, TagFilter, TagsState};
 
@@ -7,7 +6,7 @@ fn chart_countries_cuts_the_same_countries_each_call() {
     if crate::skip_without_assets() {
         return;
     }
-    let ws = workspace("PREMADE2.eu4");
+    let ws = crate::premade2_workspace();
     assert_eq!(ws.mode(), SaveMode::Multiplayer);
     let generated = ws
         .query()
@@ -33,6 +32,7 @@ fn chart_countries_cuts_the_same_countries_each_call() {
     assert_eq!(ws.chart_countries(&filter, limit), chart);
 
     assert_eq!(chart.tags.len(), limit);
+    assert!(chart.tags.is_sorted() && chart.left_out.is_sorted());
     for tag in &chart.tags {
         let country = ws.query().country(tag).unwrap();
         assert!(!is_generated_tag(tag), "{tag}");

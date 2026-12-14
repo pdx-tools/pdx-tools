@@ -31,5 +31,4 @@ jomini = { workspace = true }
 pdx-fixtures = { workspace = true }
 pdx-save-codec = { workspace = true }
 pdx-tokens = { workspace = true, features = ["inline"] }
-pdx-zstd = { workspace = true }
 serde_json = { workspace = true }
