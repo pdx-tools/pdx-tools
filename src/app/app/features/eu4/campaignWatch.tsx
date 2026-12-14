@@ -380,10 +380,6 @@ export async function readWrite(context: () => WatchContext) {
       watchRun.doneFigures = version;
       update({ writing: true });
       return readDate();
-    case "skipped":
-      watchRun.doneFigures = version;
-      update({ figuresError: null, writing: false });
-      return readDate();
     case "busy":
       return readDate();
     case "kept":

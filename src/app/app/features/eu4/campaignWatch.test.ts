@@ -148,16 +148,6 @@ it("waits for a file that can't be read or is being written, and reads its next 
   expect(mocks.importWrite).toHaveBeenCalledTimes(2);
 });
 
-it("does not read again a write whose date another save holds", async () => {
-  const { poll } = await watch();
-  writes(2);
-  mocks.worker.eu4Reparse.mockResolvedValue({ kind: "replaced" });
-  mocks.importWrite.mockResolvedValue({ kind: "skipped" });
-  await poll();
-  await poll();
-  expect(mocks.importWrite).toHaveBeenCalledOnce();
-});
-
 /** A save folder whose files hold the campaign that they name, written at a time. */
 async function watchFolder() {
   const files = new Map<string, File>();
