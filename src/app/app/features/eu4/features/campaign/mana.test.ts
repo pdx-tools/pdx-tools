@@ -27,13 +27,7 @@ it("asks for the chosen types and uses", () => {
 
 it("says what was not spent", () => {
   const military = { types: "mil", use: "stability", pool: "adm" } as const;
-  const empty = {
-    reading: false,
-    failed: false,
-    hasResult: true,
-    allSpentNothing: true,
-    view: military,
-  };
+  const empty = { allSpentNothing: true, view: military };
   expect(emptyText(empty)).toBe("No country of the chart spent military mana on stability.");
   expect(emptyText({ ...empty, view: { ...military, types: "all", use: "all" } })).toBe(
     "No country of the chart spent mana.",
@@ -41,8 +35,4 @@ it("says what was not spent", () => {
   expect(emptyText({ ...empty, allSpentNothing: false })).toBe(
     "No mana figures for the chart's countries.",
   );
-  expect(emptyText({ ...empty, reading: true })).toMatch(/^Reading/);
-  expect(emptyText({ ...empty, failed: true, reading: true })).toBeNull();
-  // Stopped before the first snapshot: no result, nothing reading, and the band says why.
-  expect(emptyText({ ...empty, hasResult: false })).toBeNull();
 });

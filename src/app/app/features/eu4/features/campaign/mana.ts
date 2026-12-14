@@ -162,10 +162,9 @@ function listText(items: readonly string[]) {
 
 /** The chart's tags that no lineage of the answer holds: no save carries their mana. */
 export function notCarried(
-  answer: readonly { lineage: { tags: readonly { tag: string }[] } }[] | null,
-  tags: readonly string[] | null,
+  answer: readonly { lineage: { tags: readonly { tag: string }[] } }[],
+  tags: readonly string[],
 ): string[] {
-  if (!answer || !tags) return [];
   const carried = new Set(answer.flatMap((x) => x.lineage.tags.map((held) => held.tag)));
   return tags.filter((tag) => !carried.has(tag));
 }
@@ -174,28 +173,17 @@ export function notCarried(
 export const notCarriedText = (names: readonly string[]) => `${listText(names)}: no mana figures`;
 
 /**
- * What a mana view says when it has no rows: still reading, every country of
- * the chart spent nothing on the choice, or none is carried. Without a
- * result and nothing reading, such as after a stop, it says nothing: the band
- * above says why.
+ * What a mana view says when it has no rows: every country of the chart
+ * spent nothing on the choice, or none is carried.
  */
 export function emptyText({
-  reading,
-  failed,
-  hasResult,
   allSpentNothing = false,
   view,
 }: {
-  reading: boolean;
-  failed: boolean;
-  hasResult: boolean;
   /** Every country of the chart has figures, all of them zero on the choice. */
   allSpentNothing?: boolean;
   view: ManaView;
-}): string | null {
-  if (failed) return null;
-  if (reading) return "Reading the mana figures of the chart's countries.";
-  if (!hasResult) return null;
+}): string {
   if (allSpentNothing) {
     const on = view.use === "all" ? "" : ` on ${useSentence[view.use]}`;
     return `No country of the chart spent ${spentText(view)}${on}.`;

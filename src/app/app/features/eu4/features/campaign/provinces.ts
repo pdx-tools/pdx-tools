@@ -12,18 +12,15 @@ export const ACQUIRED_SPAN_DAYS = 400;
  * from one reply: a column of the table is the same save as in the chart.
  */
 export function provincesData(
-  answers: {
-    series: readonly LineageValues[] | null;
-    runs: readonly LineageProvinces[] | null;
-  } | null,
+  answers: { series: readonly LineageValues[]; runs: readonly LineageProvinces[] },
   snapshotIds: readonly string[],
   saves: readonly AnalysisSave[],
 ) {
   const { columns, at } = alignColumns(snapshotIds, saves);
   return {
     columns,
-    rows: answers?.series ? lineageRows(answers.series, at) : [],
-    provinces: new Map(answers?.runs?.map((x) => [lineageKey(x.lineage), x.provinces])),
+    rows: lineageRows(answers.series, at),
+    provinces: new Map(answers.runs.map((x) => [lineageKey(x.lineage), x.provinces])),
     /** The reply's snapshot of each column. */
     at,
   };

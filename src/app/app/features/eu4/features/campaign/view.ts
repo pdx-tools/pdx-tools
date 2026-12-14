@@ -1,4 +1,7 @@
+import { useMemo } from "react";
 import { create } from "zustand";
+import { useEu4Countries } from "@/features/eu4/store";
+import type { CountryInfo } from "./model";
 import { NO_FOCUS } from "./history";
 import type { Focus } from "./history";
 
@@ -64,4 +67,10 @@ export function setZoom(
   latest?: number,
 ) {
   useCampaignView.setState({ zoom: { campaignId, view, fitted, war, latest } });
+}
+
+/** The open save's countries by tag, for their names and colors. */
+export function useCountryNames(): ReadonlyMap<string, CountryInfo> {
+  const countries = useEu4Countries();
+  return useMemo(() => new Map(countries.map((x) => [x.tag, x])), [countries]);
 }

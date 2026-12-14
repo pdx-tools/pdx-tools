@@ -1,4 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Suspense,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { useSuspenseQuery } from "@tanstack/react-query";
+import { useEu4SaveKey } from "@/features/eu4/store";
+import { provincePlacesQuery } from "./queries";
 import type { KeyboardEvent, RefObject } from "react";
 import { cx } from "class-variance-authority";
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
@@ -33,13 +44,49 @@ const HEIGHT = { region: 34, area: 28, province: 30 } as const;
 /** The ID of a group row's header, which its provinces name as theirs. */
 const headerId = (key: string) => `provinces-${key.replaceAll(" ", "-")}`;
 
+type TableProps = {
+  provinces: readonly HeldProvince[];
+  /** The reply's snapshot of each column. */
+  at: readonly number[];
+  /** The date of each column. */
+  dates: readonly DateComponents[];
+  selected: number;
+  from: number;
+  names: ReadonlyMap<string, CountryInfo>;
+  /** Where the figure's CSV reads the table, as sorted. */
+  csv: RefObject<() => string>;
+};
+
+const NO_PLACES: ReadonlyMap<number, ProvincePlace> = new Map();
+
+/**
+ * The provinces of the followed country at the selected save, with the
+ * provinces' IDs until the open save says where each one is.
+ */
+export function ProvinceTable(props: TableProps) {
+  return (
+    <Suspense fallback={<Table {...props} places={NO_PLACES} />}>
+      <PlacedTable {...props} />
+    </Suspense>
+  );
+}
+
+/** Another save, such as a watched write, or other provinces keep the last places until theirs. */
+function PlacedTable(props: TableProps) {
+  const save = useEu4SaveKey();
+  const ids = useMemo(() => props.provinces.map((x) => x.id), [props.provinces]);
+  const asked = useDeferredValue(useMemo(() => ({ save, ids }), [save, ids]));
+  const places = useSuspenseQuery(provincePlacesQuery(asked.save, asked.ids)).data;
+  return <Table {...props} places={places} />;
+}
+
 /**
  * The provinces of the followed country at the selected save: one flat list
  * that scrolls in place under its head and above its foot, grouped by region
  * and area when sorted by area. A row with the pointer or focus lights its
  * province on the map, and Enter or a click moves the map there.
  */
-export function ProvinceTable({
+function Table({
   provinces,
   at,
   places,
@@ -48,26 +95,13 @@ export function ProvinceTable({
   from,
   names,
   csv,
-}: {
-  /** Null while the provinces are coming. */
-  provinces: readonly HeldProvince[] | null;
-  /** The reply's snapshot of each column. */
-  at: readonly number[];
-  places: ReadonlyMap<number, ProvincePlace>;
-  /** The date of each column. */
-  dates: readonly DateComponents[];
-  selected: number;
-  from: number;
-  names: ReadonlyMap<string, CountryInfo>;
-  /** Where the figure's CSV reads the table, as sorted. */
-  csv: RefObject<() => string>;
-}) {
+}: TableProps & { places: ReadonlyMap<number, ProvincePlace> }) {
   const rows = useMemo(
-    () => (provinces ? provinceRows(provinces, at, selected, from) : null),
+    () => provinceRows(provinces, at, selected, from),
     [provinces, at, selected, from],
   );
   const [sort, setSort] = useState<ProvinceSort>({ key: "change", descending: true });
-  const items = useMemo(() => tableItems(rows ?? [], places, sort), [rows, places, sort]);
+  const items = useMemo(() => tableItems(rows, places, sort), [rows, places, sort]);
   const countryName = useCallback((tag: string) => nameOf(names, tag), [names]);
 
   useEffect(() => {
@@ -159,7 +193,7 @@ export function ProvinceTable({
       tip: `Development change while held: since acquired, or since ${zoomed ? `the ${saveAt(from)} save` : "the start"}`,
     },
   ];
-  const totals = provinceTotals(rows ?? []);
+  const totals = provinceTotals(rows);
   const acquiredCell = (row: ProvinceRow) => {
     if (!row.acquired)
       return (
@@ -295,130 +329,110 @@ export function ProvinceTable({
             })}
           </tr>
         </thead>
-        {rows === null ? (
-          <tbody className="grid" aria-hidden>
-            {[96, 70, 110, 84, 64, 90].map((width, i) => (
-              <tr
-                key={i}
-                className={cx(columns, "h-[30px] border-b border-gray-200 dark:border-gray-700")}
-              >
-                {[width, width + 24, width - 20, 20, 16].map((bar, j) => (
-                  <td key={j} className={cx("px-2", j > 2 && "text-right")}>
-                    <span
-                      className="inline-block h-2.5 rounded-sm bg-gray-200 dark:bg-gray-600"
-                      style={{ width: bar }}
-                    />
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        ) : (
-          <tbody className="relative grid" style={{ height: virtualizer.getTotalSize() }}>
-            {virtualizer.getVirtualItems().map((virtual) => {
-              const item = items[virtual.index];
-              const style = {
-                position: "absolute" as const,
-                top: 0,
-                width: "100%",
-                height: virtual.size,
-                transform: `translateY(${virtual.start}px)`,
-              };
-              if (item.kind !== "province") {
-                const region = item.kind === "region";
-                const complete = !region && item.share.held >= item.share.of;
-                const weight = region ? "font-semibold" : complete ? "font-normal" : "font-medium";
-                return (
-                  <tr
-                    key={item.key}
-                    style={style}
-                    aria-rowindex={virtual.index + 3}
-                    className={cx(
-                      columns,
-                      "border-b border-gray-200 tabular-nums dark:border-gray-700",
-                      weight,
-                      complete && "text-gray-500 dark:text-gray-400",
-                      region &&
-                        virtual.index > 0 &&
-                        "border-t border-t-gray-300 dark:border-t-gray-600",
-                    )}
-                  >
-                    <th
-                      scope="rowgroup"
-                      id={headerId(item.key)}
-                      aria-label={
-                        region
-                          ? `${item.name}, ${item.share.held} of ${item.share.of}`
-                          : `${item.region} › ${item.name}, ${item.share.held} of ${item.share.of}`
-                      }
-                      className={cx("truncate px-2 text-left", weight, !region && "pl-5")}
-                    >
-                      {item.name || "—"}
-                    </th>
-                    <td className="px-2">
-                      {item.share.held} of {item.share.of}
-                    </td>
-                    <td />
-                    <td className="px-2 text-right">{formatInt(item.development)}</td>
-                    <td className="px-2 text-right">{signed(item.change)}</td>
-                  </tr>
-                );
-              }
-              const { row, place, area } = item;
-              const zero = Math.round(row.change) === 0;
+        <tbody className="relative grid" style={{ height: virtualizer.getTotalSize() }}>
+          {virtualizer.getVirtualItems().map((virtual) => {
+            const item = items[virtual.index];
+            const style = {
+              position: "absolute" as const,
+              top: 0,
+              width: "100%",
+              height: virtual.size,
+              transform: `translateY(${virtual.start}px)`,
+            };
+            if (item.kind !== "province") {
+              const region = item.kind === "region";
+              const complete = !region && item.share.held >= item.share.of;
+              const weight = region ? "font-semibold" : complete ? "font-normal" : "font-medium";
               return (
                 <tr
-                  key={row.id}
-                  ref={(element) => {
-                    if (element && focusNext.current === virtual.index) {
-                      focusNext.current = null;
-                      element.focus({ preventScroll: true });
-                    }
-                  }}
+                  key={item.key}
                   style={style}
                   aria-rowindex={virtual.index + 3}
-                  tabIndex={virtual.index === tabbable ? 0 : -1}
-                  data-state={picked === row.id ? "selected" : undefined}
                   className={cx(
                     columns,
-                    "cursor-pointer border-b border-gray-200 tabular-nums transition-colors hover:bg-gray-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-600 data-[state=selected]:bg-gray-200 dark:border-gray-700 dark:hover:bg-gray-700/40 dark:data-[state=selected]:bg-gray-600/50",
+                    "border-b border-gray-200 tabular-nums dark:border-gray-700",
+                    weight,
+                    complete && "text-gray-500 dark:text-gray-400",
+                    region &&
+                      virtual.index > 0 &&
+                      "border-t border-t-gray-300 dark:border-t-gray-600",
                   )}
-                  onMouseEnter={() => map.hover(row.id)}
-                  onFocus={() => {
-                    setActive(virtual.index);
-                    map.focus(row.id);
-                  }}
-                  onClick={() => choose(virtual.index)}
-                  onKeyDown={(event) => onKeyDown(event, virtual.index)}
                 >
                   <th
-                    scope="row"
-                    headers={groups[virtual.index]}
-                    className={cx("truncate px-2 text-left font-normal", grouped && "pl-8")}
+                    scope="rowgroup"
+                    id={headerId(item.key)}
+                    aria-label={
+                      region
+                        ? `${item.name}, ${item.share.held} of ${item.share.of}`
+                        : `${item.region} › ${item.name}, ${item.share.held} of ${item.share.of}`
+                    }
+                    className={cx("truncate px-2 text-left", weight, !region && "pl-5")}
                   >
-                    {place?.name ?? row.id}
+                    {item.name || "—"}
                   </th>
-                  <td className="truncate px-2 text-gray-600 dark:text-gray-300">
-                    {!grouped && place?.area && (
-                      <>
-                        {place.area.name}
-                        {area && areaShare(area)}
-                      </>
-                    )}
+                  <td className="px-2">
+                    {item.share.held} of {item.share.of}
                   </td>
-                  <td className="px-2">{acquiredCell(row)}</td>
-                  <td className="px-2 text-right">{formatInt(row.development)}</td>
-                  <td
-                    className={cx("px-2 text-right", zero && "text-gray-500 dark:text-gray-400")}
-                    title={`Since the ${saveAt(row.since)} save`}
-                  >
-                    {zero ? "0" : signed(row.change)}
-                  </td>
+                  <td />
+                  <td className="px-2 text-right">{formatInt(item.development)}</td>
+                  <td className="px-2 text-right">{signed(item.change)}</td>
                 </tr>
               );
-            })}
-          </tbody>
-        )}
+            }
+            const { row, place, area } = item;
+            const zero = Math.round(row.change) === 0;
+            return (
+              <tr
+                key={row.id}
+                ref={(element) => {
+                  if (element && focusNext.current === virtual.index) {
+                    focusNext.current = null;
+                    element.focus({ preventScroll: true });
+                  }
+                }}
+                style={style}
+                aria-rowindex={virtual.index + 3}
+                tabIndex={virtual.index === tabbable ? 0 : -1}
+                data-state={picked === row.id ? "selected" : undefined}
+                className={cx(
+                  columns,
+                  "cursor-pointer border-b border-gray-200 tabular-nums transition-colors hover:bg-gray-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-600 data-[state=selected]:bg-gray-200 dark:border-gray-700 dark:hover:bg-gray-700/40 dark:data-[state=selected]:bg-gray-600/50",
+                )}
+                onMouseEnter={() => map.hover(row.id)}
+                onFocus={() => {
+                  setActive(virtual.index);
+                  map.focus(row.id);
+                }}
+                onClick={() => choose(virtual.index)}
+                onKeyDown={(event) => onKeyDown(event, virtual.index)}
+              >
+                <th
+                  scope="row"
+                  headers={groups[virtual.index]}
+                  className={cx("truncate px-2 text-left font-normal", grouped && "pl-8")}
+                >
+                  {place?.name ?? row.id}
+                </th>
+                <td className="truncate px-2 text-gray-600 dark:text-gray-300">
+                  {!grouped && place?.area && (
+                    <>
+                      {place.area.name}
+                      {area && areaShare(area)}
+                    </>
+                  )}
+                </td>
+                <td className="px-2">{acquiredCell(row)}</td>
+                <td className="px-2 text-right">{formatInt(row.development)}</td>
+                <td
+                  className={cx("px-2 text-right", zero && "text-gray-500 dark:text-gray-400")}
+                  title={`Since the ${saveAt(row.since)} save`}
+                >
+                  {zero ? "0" : signed(row.change)}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
         <tfoot className="sticky bottom-0 grid bg-white font-medium dark:bg-slate-900">
           <tr
             aria-rowindex={items.length + 3}
@@ -428,27 +442,21 @@ export function ProvinceTable({
             )}
           >
             <td className="px-2">
-              {rows === null
-                ? ""
-                : `${totals.count} ${totals.count === 1 ? "province" : "provinces"}`}
+              {`${totals.count} ${totals.count === 1 ? "province" : "provinces"}`}
             </td>
             {/* The split ends under Acquired and may reach under Area, which the foot leaves empty. */}
             <td className="col-span-2 px-2 text-right font-normal whitespace-nowrap text-gray-600 dark:text-gray-300">
-              {rows !== null && (
-                <>
-                  <b className="font-medium text-gray-900 dark:text-white">
-                    {formatInt(totals.atStart)}
-                  </b>{" "}
-                  {zoomed ? `dev held ≤${year(from)}` : "dev at start"} ·{" "}
-                  <b className="font-medium text-gray-900 dark:text-white">
-                    {formatInt(totals.acquired)}
-                  </b>{" "}
-                  dev acquired
-                </>
-              )}
+              <b className="font-medium text-gray-900 dark:text-white">
+                {formatInt(totals.atStart)}
+              </b>{" "}
+              {zoomed ? `dev held ≤${year(from)}` : "dev at start"} ·{" "}
+              <b className="font-medium text-gray-900 dark:text-white">
+                {formatInt(totals.acquired)}
+              </b>{" "}
+              dev acquired
             </td>
-            <td className="px-2 text-right">{rows !== null && formatInt(totals.development)}</td>
-            <td className="px-2 text-right">{rows !== null && signed(totals.change)}</td>
+            <td className="px-2 text-right">{formatInt(totals.development)}</td>
+            <td className="px-2 text-right">{signed(totals.change)}</td>
           </tr>
         </tfoot>
       </table>

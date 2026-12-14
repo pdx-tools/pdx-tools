@@ -657,6 +657,14 @@ export const useShowMapModeBorders = () => useEu4Store((x) => x.showMapModeBorde
 export const usePaintSubjectInOverlordHue = () => useEu4Store((x) => x.paintSubjectInOverlordHue);
 export const useEu4Meta = () => useEu4Store((x) => x.save.meta);
 export const useEu4FileVersion = () => useEu4Store((x) => x.save.fileVersion);
+/**
+ * Which save the save worker holds, as a key for what is asked of it: the
+ * upload, or the file and its date, which a watched write changes.
+ */
+export const useEu4SaveKey = () =>
+  useEu4Store(({ save: { input, meta } }) =>
+    input.kind === "server" ? input.saveId : `${localSaveName(input)} ${meta.total_days}`,
+  );
 export const useEu4SaveInput = () => useEu4Store((x) => x.save.input);
 export const useAchievements = () => useEu4Store((x) => x.save.achievements);
 export const useSelectedTag = () => useEu4Store((x) => x.selectedTag);

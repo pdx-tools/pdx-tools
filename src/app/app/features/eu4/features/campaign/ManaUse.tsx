@@ -1,6 +1,5 @@
 import { useCallback, useDeferredValue, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type * as echarts from "echarts/core";
-import { Alert } from "@/components/Alert";
 import { EChart } from "@/components/viz/EChart";
 import type { EChartsOption } from "@/components/viz/EChart";
 import { useCampaignSheet } from "@/features/eu4/store";
@@ -31,12 +30,11 @@ import {
 import { ManaViewRow } from "./ManaControls";
 import { alignColumns, lineageKey, nameOf, sourceText, unclearTags } from "./model";
 import { findKey } from "./history";
-import type { CountryInfo } from "./model";
-
-import { useCampaignQuery } from "./useEu4Campaign";
+import { useCampaignQuery } from "./queries";
 import type { Eu4Campaign } from "./useEu4Campaign";
 import { useWatchStart } from "./useWatchStart";
-import { selectSave, useCampaignView, useFocus } from "./view";
+import { selectSave, useCampaignView, useCountryNames, useFocus } from "./view";
+import type { AnalysisSelection } from "@/features/campaign/analysis/selection";
 
 /** One country's spend by use at each read save. */
 type UseLine = {
@@ -53,19 +51,16 @@ type UseLine = {
  */
 export function ManaUseView({
   campaign,
+  selection,
   figure,
   tags,
-  countriesError,
-  names,
   foot,
 }: {
   campaign: Eu4Campaign;
+  selection: AnalysisSelection;
   figure: CampaignFigure;
-  /** The chart's countries, or null after they failed to load. */
-  tags: readonly CountryTag[] | null;
-  /** Why the chart's countries could not be read. */
-  countriesError: string | null;
-  names: ReadonlyMap<string, CountryInfo>;
+  /** The chart's countries. */
+  tags: readonly CountryTag[];
   /** The sheet's foot, with a note on the countries that have no mana figures. */
   foot: (
     notCarried: { text: string; count: number } | null,
@@ -73,20 +68,18 @@ export function ManaUseView({
   ) => React.ReactNode;
 }) {
   const { playthroughId } = campaign;
+  const names = useCountryNames();
   // A toggle keeps the figure on screen until the answers of the new view.
   const view = useDeferredValue(useCampaignSheet().mana);
   const {
-    result: answers,
+    result: { uses: result },
     snapshotIds,
-    error: queryError,
-  } = useCampaignQuery(campaign, {
-    uses: tags ? { kind: "manaUses", tags: [...tags], types: chosenTypes(view) } : null,
+  } = useCampaignQuery(selection, {
+    uses: { kind: "manaUses", tags: [...tags], types: chosenTypes(view) },
   });
-  const error = queryError ?? countriesError;
-  const result = answers?.uses ?? null;
   const { columns, lines, missing, unclear, spentNothing } = useMemo(() => {
     const { columns, at } = alignColumns(snapshotIds, campaign.saves);
-    const lines: UseLine[] = (result ?? []).flatMap((x) => {
+    const lines: UseLine[] = result.flatMap((x) => {
       const values = at.map((i) => x.values[i] ?? null);
       if (!values.some((uses) => uses && uses.some((v) => v > 0))) return [];
       const held = x.lineage.tags;
@@ -102,9 +95,9 @@ export function ManaUseView({
     // The chart's countries that no save carries mana for.
     const missing = notCarried(result, tags);
     // A tag whose holders cannot be told apart has no values, so it is named apart.
-    const unclear = unclearTags(result ?? []);
+    const unclear = unclearTags(result);
     // Carried, with nothing spent on the types.
-    const spentNothing = !!result?.length && !lines.length && !unclear.length;
+    const spentNothing = !!result.length && !lines.length && !unclear.length;
     return { columns, lines, missing, unclear, spentNothing };
   }, [result, snapshotIds, campaign.saves, names, tags]);
 
@@ -159,19 +152,12 @@ export function ManaUseView({
       }}
     />
   );
-  const empty = emptyText({
-    reading: !!campaign.progress && !result,
-    failed: !!error,
-    hasResult: !!result,
-    allSpentNothing: spentNothing,
-    view: { ...view, use: "all" },
-  });
   if (!subject || selected < 0 || !columns.length) {
+    const empty = emptyText({ allSpentNothing: spentNothing, view: { ...view, use: "all" } });
     return (
       <div className="flex flex-col gap-3">
         {viewRow}
-        <Alert.Error msg={error} />
-        {empty && <p className="text-sm text-gray-700 dark:text-gray-200">{empty}</p>}
+        <p className="text-sm text-gray-700 dark:text-gray-200">{empty}</p>
         {foot(notes, unclear)}
       </div>
     );
@@ -209,7 +195,6 @@ export function ManaUseView({
   return (
     <div className="flex flex-col gap-3">
       {viewRow}
-      <Alert.Error msg={error} />
       <div
         role="group"
         tabIndex={0}

@@ -1,4 +1,4 @@
-import { use, useDeferredValue, useEffect, useMemo, useRef } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef } from "react";
 import PlayIcon from "@heroicons/react/20/solid/PlayIcon";
 import { Button } from "@/components/Button";
 import { Select } from "@/components/Select";
@@ -6,21 +6,20 @@ import { useVisualizationDispatch } from "@/components/viz";
 import type { AnalysisSave } from "@/features/eu4/analysis/campaignSaves";
 import { Flag } from "@/features/eu4/components/avatars";
 import { useSideBarContainer } from "@/features/eu4/components/SideBarContainer";
-import { useEu4Actions, useEu4Countries, useEu4Meta } from "@/features/eu4/store";
-import { getEu4Worker } from "@/features/eu4/worker/getEu4Worker";
+import { useEu4Actions, useEu4Meta } from "@/features/eu4/store";
 import { captureException } from "@/lib/captureException";
 import { formatInt } from "@/lib/format";
-import { scopedPromiseCache } from "@/lib/promiseCache";
-import type { ChartCountries, HeldProvince, ProvincePlace } from "@/wasm/wasm_eu4";
+import type { AnalysisSelection } from "@/features/campaign/analysis/selection";
+import type { ChartCountries } from "@/wasm/wasm_eu4";
 import { findKey, isGeneratedTag, subjectOf, valueOf } from "./history";
 import type { Focus } from "./history";
 import { nameNear, nameOf } from "./model";
 import type { CampaignData, CampaignRow, CountryInfo } from "./model";
 import { ProvinceTable } from "./ProvinceTable";
 import { provincesData } from "./provinces";
-import { useCampaignQuery } from "./useEu4Campaign";
+import { useCampaignQuery } from "./queries";
 import type { Eu4Campaign } from "./useEu4Campaign";
-import { setFocus, useFocus } from "./view";
+import { setFocus, useCountryNames, useFocus } from "./view";
 
 /**
  * The followed country's development, as a chart of its one line over a
@@ -28,23 +27,25 @@ import { setFocus, useFocus } from "./view";
  * countries, and of the provinces' former owners, picks the country. The
  * sheet draws the chart from `data`, with the menu and the table.
  */
-export function useProvincesFigure(campaign: Eu4Campaign, chart: ChartCountries | null) {
+export function useProvincesFigure(
+  campaign: Eu4Campaign,
+  selection: AnalysisSelection,
+  chart: ChartCountries,
+) {
   const { playthroughId, saves } = campaign;
   // A pick of a former owner keeps the figure on screen until its lineage answers.
   const focus = useDeferredValue(useFocus(playthroughId));
   // A former owner from the menu is followed by its tag, from outside the filter.
   const extra =
-    focus.subject &&
-    /^[A-Z][A-Z0-9]{2}$/.test(focus.subject) &&
-    !chart?.tags.includes(focus.subject)
+    focus.subject && /^[A-Z][A-Z0-9]{2}$/.test(focus.subject) && !chart.tags.includes(focus.subject)
       ? focus.subject
       : null;
   // The provinces of every country come with the chart's series, so a table and its
   // chart always read the same saves, and a pick of another country waits for nothing.
-  const tags = chart && (extra ? [...chart.tags, extra] : chart.tags);
-  const { result, snapshotIds, error } = useCampaignQuery(campaign, {
-    series: tags ? { kind: "countrySeries", tags, metric: "provinceDevelopment" } : null,
-    runs: tags ? { kind: "provinceRuns", tags } : null,
+  const tags = extra ? [...chart.tags, extra] : chart.tags;
+  const { result, snapshotIds } = useCampaignQuery(selection, {
+    series: { kind: "countrySeries", tags, metric: "provinceDevelopment" },
+    runs: { kind: "provinceRuns", tags },
   });
   const { columns, rows, provinces, at } = useMemo(
     () => provincesData(result, snapshotIds, saves),
@@ -57,14 +58,13 @@ export function useProvincesFigure(campaign: Eu4Campaign, chart: ChartCountries 
   const followed = rows.find((row) => row.key === subject) ?? null;
   // In multiplayer nothing is followed until a country is picked.
   const held = useMemo(
-    () => (followed ? (provinces.get(followed.key) ?? null) : []),
+    () => (followed ? (provinces.get(followed.key) ?? []) : []),
     [followed, provinces],
   );
-  const places = useProvincePlaces(held);
   // The countries that the followed one acquired provinces from, most provinces first.
   const former = useMemo(() => {
     const acquired = new Map<string, number>();
-    for (const { runs } of held ?? []) {
+    for (const { runs } of held) {
       runs.forEach((run, i) => {
         const before = runs[i - 1];
         if (run.held && before && !before.held && before.owner)
@@ -93,8 +93,7 @@ export function useProvincesFigure(campaign: Eu4Campaign, chart: ChartCountries 
     );
   }, [followedKey, lastTag, panToTag, sheet]);
 
-  const countries = useEu4Countries();
-  const names = useMemo(() => new Map(countries.map((x) => [x.tag, x])), [countries]);
+  const names = useCountryNames();
   const data = useMemo(
     (): CampaignData => ({ columns, rows: followed ? [followed] : [] }),
     [columns, followed],
@@ -108,7 +107,6 @@ export function useProvincesFigure(campaign: Eu4Campaign, chart: ChartCountries 
   }, [visualizationDispatch]);
   return {
     data,
-    error,
     country: (selected: number) =>
       playthroughId &&
       rows.length > 0 && (
@@ -128,7 +126,6 @@ export function useProvincesFigure(campaign: Eu4Campaign, chart: ChartCountries 
       <ProvinceTable
         provinces={held}
         at={at}
-        places={places}
         dates={dates}
         selected={selected}
         from={from}
@@ -137,35 +134,6 @@ export function useProvincesFigure(campaign: Eu4Campaign, chart: ChartCountries 
       />
     ),
   };
-}
-
-const NO_PLACES: ReadonlyMap<number, ProvincePlace> = new Map();
-const placesOfSave = scopedPromiseCache();
-
-/**
- * Where each province is, as the open save says. Another save, such as a
- * watched write, or other provinces keep the last places until the answer.
- */
-function useProvincePlaces(provinces: readonly HeldProvince[] | null) {
-  const live = useEu4Meta();
-  const wanted = (provinces ?? []).map((x) => x.id).join(",");
-  const asked = useDeferredValue(useMemo(() => ({ save: live, wanted }), [live, wanted]));
-  if (!asked.wanted) return NO_PLACES;
-  const ids = asked.wanted;
-  return use(
-    placesOfSave(asked.save)(ids, () =>
-      getEu4Worker()
-        .eu4ProvincePlaces(ids.split(",").map(Number))
-        .then(
-          (found) => new Map(found.map((x) => [x.id, x])),
-          (error: unknown) => {
-            // Without their places, the rows keep the provinces' IDs.
-            captureException(error, { tags: { msg: "province-places" } });
-            return NO_PLACES;
-          },
-        ),
-    ),
-  );
 }
 
 /**
