@@ -230,7 +230,7 @@ describe("EU5 map frame loop", () => {
   it("gives the names of a new view to the frame that draws it", async () => {
     const { endpoint } = await openMap();
     const names = {
-      names: [{ text: "France", locationCount: 1 }],
+      names: [{ text: "France", locationCount: 1, pieceCount: 1 }],
       locations: new Uint16Array([1]),
     };
     await endpoint.syncMapData({ colors: new Uint32Array([7]), names });
@@ -297,7 +297,7 @@ describe("EU5 map overlay", () => {
   it("keeps the save under the overlay and shows it again when the overlay clears", async () => {
     const { engine, endpoint } = await openMap();
     const names = {
-      names: [{ text: "France", locationCount: 1 }],
+      names: [{ text: "France", locationCount: 1, pieceCount: 1 }],
       locations: new Uint16Array([1]),
     };
     await endpoint.syncMapData({ names });
@@ -321,7 +321,7 @@ describe("EU5 map overlay", () => {
     // A new save under the overlay gets its locations, and the overlay stays on top.
     const locations = new Uint32Array([9]);
     const later = {
-      names: [{ text: "Burgundy", locationCount: 1 }],
+      names: [{ text: "Burgundy", locationCount: 1, pieceCount: 1 }],
       locations: new Uint16Array([1]),
     };
     await endpoint.syncSave({ locations, groupingTable: new Uint32Array([6]), names: later });

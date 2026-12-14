@@ -310,6 +310,7 @@ export const createMapEngine = async (
     points: new Uint32Array(app.location_points()),
     worldWidth,
     locationAt: (x, y) => app.location_at(x, y),
+    isWater: (id) => app.is_water(id),
     atlas: { width: atlasWidth, height: atlasHeight },
     loadLabel: (x, y, { width, data }) => app.load_label(x, y, width, new Uint8Array(data.buffer)),
     showLabels: (labels) => app.show_labels(labels),

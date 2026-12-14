@@ -12,7 +12,15 @@ import {
   realmShape,
   realmSpots,
 } from "./atlas";
-import type { MeasureText, PlacedName, RealmName, RealmShape, Rect, WorldPoint } from "./atlas";
+import type {
+  MeasureText,
+  NamedMap,
+  PlacedName,
+  RealmName,
+  RealmShape,
+  Rect,
+  WorldPoint,
+} from "./atlas";
 import { inkOn, meanColor } from "./ink";
 
 /** The face of the page's game text, with the ranges that each file holds */
@@ -79,11 +87,9 @@ type Seen = {
 };
 
 /** The map under the names */
-type MapUnder = {
+type MapUnder = NamedMap & {
   /** Each location's middle as `[x, y]` pairs by color id */
   points: Uint32Array;
-  worldWidth: number;
-  locationAt: (x: number, y: number) => number;
   /** The size of the map's atlas of labels */
   atlas: { width: number; height: number };
   /** Put a picture in the atlas */
@@ -183,7 +189,7 @@ export class MapNameLayer {
     const shapes = new Map<string, Shaped>();
     const keys = new Map<string, number>();
     let start = 0;
-    this.names = names.flatMap(({ text, locationCount }) => {
+    this.names = names.flatMap(({ text, locationCount, pieceCount }) => {
       const land = locations.subarray(start, start + locationCount);
       start += locationCount;
       // A step on the timeline changes the land of few realms. The others keep their shape.
@@ -191,9 +197,12 @@ export class MapNameLayer {
       let known = shapes.get(key) ?? this.shapes.get(key);
       // Two lists of land can have one key, so the land must also be the same.
       if (!known || !sameLand(known.land, land)) {
-        const at = new Float64Array(land.length * 2);
+        // The name stands on its main piece, in its shape. The land across a
+        // strait is the realm's too, so the name can reach over to it.
+        const piece = land.subarray(0, pieceCount);
+        const at = new Float64Array(piece.length * 2);
         let size = 0;
-        for (const id of land) {
+        for (const id of piece) {
           const x = points[id * 2];
           if (x === undefined || x === NOT_ON_MAP) continue;
           at[size++] = x;
@@ -249,8 +258,7 @@ export class MapNameLayer {
       this.due = false;
       // The low end of the band, so that a name in it has at least the room that it was given.
       const low = BAND ** Math.floor(Math.log(scale) / Math.log(BAND));
-      const { worldWidth, locationAt } = this.map;
-      const names = placeNames(this.names, low, worldWidth, locationAt, this.measure);
+      const names = placeNames(this.names, low, this.map, this.measure);
       this.placing = { band: low, names };
     }
 
@@ -358,9 +366,8 @@ export class MapNameLayer {
   drawWorld(ctx: OffscreenCanvasRenderingContext2D, scale: number): void {
     if (!this.visible) return;
     this.shapeNames();
-    const { worldWidth, locationAt } = this.map;
-    const span = worldWidth * scale;
-    for (const name of placeNamesNow(this.names, scale, worldWidth, locationAt, this.measure)) {
+    const span = this.map.worldWidth * scale;
+    for (const name of placeNamesNow(this.names, scale, this.map, this.measure)) {
       const land = this.colors ? meanColor(this.colors, name.realm.land) : GRAY;
       const ink = inkOn(land, name.size * scale);
       const size = Math.min(name.size * scale, largest(name));

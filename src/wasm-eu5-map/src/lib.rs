@@ -216,6 +216,16 @@ impl Eu5WasmMapRenderer {
             .value()
     }
 
+    /// Whether the location with this color id is sea or lake.
+    #[wasm_bindgen]
+    pub fn is_water(&self, id: u16) -> bool {
+        let water = LocationFlags::WATER.union(LocationFlags::LAKE);
+        let flags = self.location_arrays.buffers().state_flags();
+        flags
+            .get(usize::from(id))
+            .is_some_and(|flags| flags.bits() & water.bits() != 0)
+    }
+
     /// The size of the whole world in world units: `[width, height]`.
     #[wasm_bindgen]
     pub fn world_size(&self) -> Vec<u32> {
