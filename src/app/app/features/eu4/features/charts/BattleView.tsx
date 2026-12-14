@@ -1,6 +1,5 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import type * as echarts from "echarts/core";
 import { cx } from "class-variance-authority";
 import { formatFloat, formatInt } from "@/lib/format";
 import { Flag } from "@/features/eu4/components/avatars";
@@ -88,14 +87,16 @@ function ProvinceCount({ provinces, onMap }: { provinces: ProvinceConquer[]; onM
 function ShareBar({ share, children }: { share: number; children: ReactNode }) {
   return (
     <Tooltip>
-      <Tooltip.Trigger className="flex w-full items-center gap-2">
-        <span className="h-1.5 grow rounded-full bg-gray-200 dark:bg-gray-700">
-          <span
-            className="block h-1.5 rounded-full bg-gray-500 dark:bg-gray-400"
-            style={{ width: `${share * 100}%` }}
-          />
+      <Tooltip.Trigger asChild>
+        <span className="flex w-full items-center gap-2">
+          <span className="h-1.5 grow rounded-full bg-gray-200 dark:bg-gray-700">
+            <span
+              className="block h-1.5 rounded-full bg-gray-500 dark:bg-gray-400"
+              style={{ width: `${share * 100}%` }}
+            />
+          </span>
+          <span className="w-10 text-right tabular-nums">{formatInt(share * 100)}%</span>
         </span>
-        <span className="w-10 text-right tabular-nums">{formatInt(share * 100)}%</span>
       </Tooltip.Trigger>
       <Tooltip.Content>{children}</Tooltip.Content>
     </Tooltip>
@@ -116,22 +117,25 @@ function WarSpan({ row }: { row: ParticipantRow }) {
   const { joined, exited, span, partial } = row;
   return (
     <Tooltip>
-      <Tooltip.Trigger className="flex flex-col items-start gap-1">
-        <span className="relative h-1.5 w-24 shrink-0 rounded-full bg-gray-200 dark:bg-gray-700">
-          <span
-            className={cx("absolute h-1.5 min-w-1.5 rounded-full", !partial && "opacity-40")}
-            style={{
-              left: `${span[0] * 100}%`,
-              width: `${(span[1] - span[0]) * 100}%`,
-              backgroundColor: row.side === "Attackers" ? divergingPoles.warm : divergingPoles.cool,
-            }}
-          />
-        </span>
-        {partial && (
-          <span className="text-xs text-gray-500 tabular-nums dark:text-gray-400">
-            {month(joined)} – {exited ? month(exited) : ""}
+      <Tooltip.Trigger asChild>
+        <span className="flex flex-col items-start gap-1">
+          <span className="relative h-1.5 w-24 shrink-0 rounded-full bg-gray-200 dark:bg-gray-700">
+            <span
+              className={cx("absolute h-1.5 min-w-1.5 rounded-full", !partial && "opacity-40")}
+              style={{
+                left: `${span[0] * 100}%`,
+                width: `${(span[1] - span[0]) * 100}%`,
+                backgroundColor:
+                  row.side === "Attackers" ? divergingPoles.warm : divergingPoles.cool,
+              }}
+            />
           </span>
-        )}
+          {partial && (
+            <span className="text-xs text-gray-500 tabular-nums dark:text-gray-400">
+              {month(joined)} – {exited ? month(exited) : ""}
+            </span>
+          )}
+        </span>
       </Tooltip.Trigger>
       <Tooltip.Content>
         {joined} – {exited ?? ""}
@@ -216,7 +220,9 @@ function BattleSideCell({ side, naval }: { side: BattleSide; naval: boolean }) {
   const stats = side.commander_stats;
   const force = (
     <Tooltip>
-      <Tooltip.Trigger>{formatInt(forces)}</Tooltip.Trigger>
+      <Tooltip.Trigger asChild>
+        <span>{formatInt(forces)}</span>
+      </Tooltip.Trigger>
       <Tooltip.Content>
         <ul>
           {naval ? (
@@ -253,10 +259,12 @@ function BattleSideCell({ side, naval }: { side: BattleSide; naval: boolean }) {
       )}
       {side.commander && stats && (
         <Tooltip>
-          <Tooltip.Trigger className="text-xs text-gray-500 dark:text-gray-400">
-            {side.commander}{" "}
-            <span className="whitespace-nowrap tabular-nums">
-              {stats.fire}/{stats.shock}/{stats.maneuver}
+          <Tooltip.Trigger asChild>
+            <span className="text-xs text-gray-500 dark:text-gray-400">
+              {side.commander}{" "}
+              <span className="whitespace-nowrap tabular-nums">
+                {stats.fire}/{stats.shock}/{stats.maneuver}
+              </span>
             </span>
           </Tooltip.Trigger>
           <Tooltip.Content>
@@ -289,6 +297,9 @@ const battleColumns = [
   battleHelper.accessor("name", {
     sortFn: "text",
     header: ({ column }) => <Table.ColumnHeader column={column} title="Province" />,
+    cell: ({ row }) => (
+      <span className="underline decoration-dotted underline-offset-2">{row.original.name}</span>
+    ),
   }),
 
   battleHelper.accessor((x) => (x.attackerWon ? x.attacker : x.defender).country.name, {
@@ -348,7 +359,6 @@ function participantRows(
 function WarReport({ war }: { war: WarInfo }) {
   const onMap = useProvinceOnMap();
   const columns = useMemo(() => participantColumns(onMap), [onMap]);
-  const timeline = useRef<echarts.ECharts | null>(null);
   const end = war.endDate ?? formatIsoDate(addDays(check(parseDate(war.startDate)), war.days));
   const landBattles = war.battles.filter((x) => !isNaval(x));
   const navalBattles = war.battles.filter(isNaval);
@@ -469,8 +479,6 @@ function WarReport({ war }: { war: WarInfo }) {
               end={end}
               battles={charted}
               fortFalls={fortFalls}
-              onMap={onMap}
-              chartRef={timeline}
             />
           )}
           {battles.length > 0 && (
@@ -480,21 +488,7 @@ function WarReport({ war }: { war: WarInfo }) {
               data={battles}
               initialSorting={[{ id: "date", desc: false }]}
               onRow={{
-                hover: (row) => {
-                  onMap.hover(row?.location ?? null);
-                  // Only charted battles have a tip, and hiding one lets go
-                  // of the map, so an uncharted row leaves the chart be
-                  const dataIndex = row ? charted.indexOf(row) : -1;
-                  if (!row) {
-                    timeline.current?.dispatchAction({ type: "hideTip" });
-                  } else if (dataIndex >= 0) {
-                    timeline.current?.dispatchAction({
-                      type: "showTip",
-                      seriesIndex: 0,
-                      dataIndex,
-                    });
-                  }
-                },
+                hover: (row) => onMap.hover(row?.location ?? null),
                 focus: (row) => onMap.focus(row?.location ?? null),
                 press: (row) => onMap.go(row.location),
               }}

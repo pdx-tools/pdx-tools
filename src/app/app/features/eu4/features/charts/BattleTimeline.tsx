@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef } from "react";
-import type { RefObject } from "react";
 import type * as echarts from "echarts/core";
 import { EChart } from "@/components/viz";
 import type { EChartsOption } from "@/components/viz";
@@ -10,7 +9,7 @@ import { abbreviateInt, formatInt } from "@/lib/format";
 import { isDarkMode } from "@/lib/dark";
 import type { BattleSide, FortFall } from "@/wasm/wasm_eu4";
 import type { BattleInfo, WarInfo } from "../../worker/module";
-import type { useProvinceOnMap } from "../../hooks/useProvinceOnMap";
+import { useProvinceOnMap } from "../../hooks/useProvinceOnMap";
 
 const grid = { left: 4, right: 40, top: 8 };
 const plotHeight = 138;
@@ -34,16 +33,14 @@ export function BattleTimeline({
   end,
   battles,
   fortFalls,
-  onMap,
-  chartRef,
 }: {
   war: WarInfo;
   end: string;
   battles: BattleInfo[];
   fortFalls: FortFall[];
-  onMap: ReturnType<typeof useProvinceOnMap>;
-  chartRef: RefObject<echarts.ECharts | null>;
 }) {
+  // Its own user of the highlight, so a tip that hides late lets go of only the chart's provinces
+  const onMap = useProvinceOnMap();
   const isDark = isDarkMode();
   const plot = battles.length > 0 ? plotHeight : 0;
 
@@ -133,8 +130,6 @@ export function BattleTimeline({
       ],
       tooltip: {
         trigger: "axis",
-        // Hide at once on leave, so a delayed hide can't clear a table row's map hover
-        hideDelay: 0,
         axisPointer: { type: "line", lineStyle: { color: ink, type: "solid", width: 1 } },
         backgroundColor: isDark ? "#1e293b" : "#fff",
         borderColor: isDark ? "#334155" : "#e5e7eb",
@@ -242,8 +237,7 @@ export function BattleTimeline({
   }, [war, end, battles, fortFalls, lane, plot, isDark]);
 
   const onInit = (chart: echarts.ECharts) => {
-    chartRef.current = chart;
-    let hovered: number | number[] | undefined;
+    let hovered: number[] | undefined;
     chart.on("showTip", (e) => {
       // A separate peace's tip has no axis data.
       const { dataByCoordSys, dataIndex, seriesIndex } = e as {
@@ -253,13 +247,14 @@ export function BattleTimeline({
       };
       if (!dataByCoordSys) return;
       const { battles, fortFalls, bins, onMap } = latest.current;
+      // A mark stands for its whole column, as its tip does
       if (seriesIndex === fortSeries) {
-        // A fort stands for its whole column
         hovered = fortFalls.filter((_, i) => bins[i] === bins[dataIndex]).map((x) => x.provinceId);
       } else {
-        hovered = battles[dataIndex]?.location;
+        const date = battles[dataIndex]?.date;
+        hovered = battles.filter((x) => x.date === date).map((x) => x.location);
       }
-      onMap.hover(hovered ?? null);
+      onMap.hover(hovered);
     });
     chart.on("hideTip", () => {
       hovered = undefined;
@@ -268,9 +263,6 @@ export function BattleTimeline({
     chart.getZr().on("click", () => {
       if (hovered !== undefined) latest.current.onMap.go(hovered);
     });
-    return () => {
-      if (chartRef.current === chart) chartRef.current = null;
-    };
   };
 
   return (
