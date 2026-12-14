@@ -9,7 +9,12 @@ import {
 } from "@tanstack/react-query";
 import type { Achievement, Difficulty } from "@/wasm/wasm_app";
 import { getEu4Worker } from "@/features/eu4/worker/getEu4Worker";
-import type { ReprocessResponse, SavePostResponse, UploadMetadaInput } from "@/server-lib/models";
+import type {
+  ReprocessResponse,
+  SaveExistsResponse,
+  SavePostResponse,
+  UploadMetadaInput,
+} from "@/server-lib/models";
 import { createCompressionWorker } from "@/features/compress";
 import type { PdxSession } from "@/server-lib/auth/session";
 import type { FeedResponse } from "@/routes/api.feed";
@@ -19,6 +24,7 @@ import type { SaveResponse } from "@/server-lib/fn/save";
 import type { AchievementApiResponse } from "@/routes/api.achievements.$achievementId";
 import type { LatestPodium } from "@/server-lib/fn/achievement";
 import { log } from "@/lib/log";
+import { SaveExistsError } from "@/lib/saveExistsError";
 import type { Eu5LocalSave } from "@/features/eu5/store/types";
 import type {
   FeatureChangeInput,
@@ -115,7 +121,8 @@ function xhrUpload({
       }
 
       try {
-        reject(new Error(JSON.parse(request.response).msg));
+        const body: { msg: string } | SaveExistsResponse = JSON.parse(request.response);
+        reject("save_id" in body ? new SaveExistsError(body.save_id) : new Error(body.msg));
       } catch (e) {
         log("Failed to parse upload error response", e);
         reject(new Error(`Upload failed (${request.status}): ${request.response}`));

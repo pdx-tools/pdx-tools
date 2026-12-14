@@ -1,7 +1,8 @@
 //! Compile trigger blocks into postfix programs for a three-valued stack
-//! machine. See `ConditionOp` in the eu4 schema for the word layout.
+//! machine. See `ConditionOp` in the game data model for the word layout.
 
 use super::fixed_point;
+use crate::game_data::{ConditionOp as Op, ConditionScope as Scope};
 use jomini::{
     Encoding, Windows1252Encoding,
     text::{
@@ -9,7 +10,6 @@ use jomini::{
         syntax::{Block, Field, Item, Parse, Value},
     },
 };
-use schemas::eu4::{ConditionOp as Op, ConditionScope as Scope};
 use std::collections::HashMap;
 
 const MAX_OPERAND: u32 = (1 << 24) - 1;
@@ -762,8 +762,8 @@ impl<'t, 'a> Compiler<'_, '_, 't, 'a> {
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
+    use crate::game_data::ConditionOperandKind;
     use jomini::text::syntax;
-    use schemas::ConditionOperandKind;
 
     /// A condition program as text, like `Tag:FRA Not(1)`
     pub fn program(conditions: &Conditions, id: u32) -> String {

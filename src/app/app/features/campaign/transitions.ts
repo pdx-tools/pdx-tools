@@ -86,6 +86,8 @@ export function createCampaignTransitions() {
     settle,
     failed,
     takeView,
+    /** The key of the save that a campaign step is opening. */
+    opening: () => store.getState().opening,
     useOpening: () => useStore(store, (state) => state.opening),
   };
 }

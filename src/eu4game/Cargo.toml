@@ -10,26 +10,37 @@ workspace = true
 
 [features]
 default = ["embedded"]
-embedded = ["eu4game-data/embedded"]
+embedded = ["versions", "eu4game-data/embedded"]
+# Parse the game data of an installation, for the asset compiler
+game-install = ["dep:anyhow", "dep:csv", "dep:rawbmp", "dep:regex", "dep:tracing", "jomini/syntax"]
 tsify = ["dep:tsify", "dep:wasm-bindgen", "campaign-analysis/tsify"]
+# The EU4 versions compiled into assets/game/eu4, so a save gets the game
+# data of its version, or the latest, and is scored against the latest.
+# Off in the asset compiler, which writes those folders.
+versions = ["dep:eu4game-data"]
 
 [dependencies]
+anyhow = { workspace = true, optional = true }
 base64 = { workspace = true }
 bitcode = { workspace = true }
 bytemuck = { workspace = true, features = ["derive"] }
 campaign-analysis = { workspace = true }
+csv = { workspace = true, optional = true }
 erased-serde = { workspace = true }
 eu4-achievements = { workspace = true }
-eu4game-data = { workspace = true }
+eu4game-data = { workspace = true, optional = true }
 eu4save = { default-features = false, features = ["zstd_c"], workspace = true }
 highway = { workspace = true }
 jomini = { workspace = true }
 pdx-tokens = { workspace = true, features = ["inline"] }
 pdx-zstd = { workspace = true }
-schemas = { workspace = true }
+rawbmp = { workspace = true, optional = true }
+rawzip = { workspace = true }
+regex = { workspace = true, optional = true }
 serde = { features = ["derive"] , workspace = true }
 serde_path_to_error = { workspace = true }
 thiserror = { workspace = true }
+tracing = { workspace = true, optional = true }
 tsify = { workspace = true, optional = true }
 wasm-bindgen = { workspace = true, optional = true }
 

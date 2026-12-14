@@ -1,5 +1,4 @@
 import { WebPage } from "@/components/layout/WebPage";
-import { LoadingState } from "@/components/LoadingState";
 import { SavesFeedPage } from "@/features/saves/SavesFeedPage";
 import { seo } from "@/lib/seo";
 import { mediaPreconnectLinks } from "@/lib/media";
@@ -7,9 +6,8 @@ import { usingDb } from "@/server-lib/db/connection";
 import { FeedGame, getFeed } from "@/server-lib/fn/feed";
 import { withCore } from "@/server-lib/middleware";
 import { pdxKeys } from "@/services/appApi";
-import { Await, useLoaderData } from "react-router";
-import { dehydrate, HydrationBoundary, QueryClient } from "@tanstack/react-query";
-import { Suspense } from "react";
+import { useLoaderData } from "react-router";
+import { dehydrate, QueryClient } from "@tanstack/react-query";
 import type { Route } from "./+types/saves";
 
 export const meta = () =>
@@ -46,15 +44,7 @@ export default function SavesRoute() {
 
   return (
     <WebPage>
-      <Suspense fallback={<LoadingState />}>
-        <Await resolve={prefetch}>
-          {(dehydratedState) => (
-            <HydrationBoundary state={dehydratedState}>
-              <SavesFeedPage game={game} />
-            </HydrationBoundary>
-          )}
-        </Await>
-      </Suspense>
+      <SavesFeedPage game={game} prefetch={prefetch} />
     </WebPage>
   );
 }

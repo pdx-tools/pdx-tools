@@ -16,15 +16,16 @@ const posthogProxy = async (request: Request) => {
 
   const headers = new Headers(request.headers);
   headers.set("host", hostname);
+  // PostHog keeps its state in localStorage, so it does not need the session cookie
+  headers.delete("cookie");
 
+  const hasBody = request.method !== "GET" && request.method !== "HEAD";
   const init: RequestInit & { duplex?: "half" } = {
     method: request.method,
     headers,
-    // Disable lint using a body in GET requests as this is from the PostHog docs.
-    // oxlint-disable-next-line no-invalid-fetch-options
-    body: request.body as BodyInit | null,
+    body: hasBody ? request.body : null,
+    duplex: "half",
   };
-  init.duplex = "half";
 
   return fetch(newUrl, init);
 };

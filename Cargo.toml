@@ -23,7 +23,6 @@ members = [
   "src/pdx-tokens",
   "src/pdx-zstd",
   "src/rawbmp",
-  "src/schemas",
   "src/wasm-app",
   "src/wasm-ck3",
   "src/wasm-compress",
@@ -99,7 +98,6 @@ rawzip = "0.5.1"
 rayon = "1.11"
 regex = "1.12"
 rstest = "0.26.1"
-schemas = { path = "src/schemas" }
 serde = "1.0.228"
 serde_json = "1.0.149"
 serde_path_to_error = "0.1"

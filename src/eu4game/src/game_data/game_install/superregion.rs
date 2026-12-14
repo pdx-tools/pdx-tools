@@ -1,16 +1,12 @@
 use std::collections::HashMap;
 
-pub fn parse_superregions(data: &[u8]) -> HashMap<String, Vec<String>> {
-    let regions: HashMap<String, Vec<String>> = crate::eu4::deserialize(data).unwrap();
-    regions
-        .into_iter()
-        .map(|(key, val)| {
-            (
-                key,
-                val.into_iter().filter(|x| x.contains("_region")).collect(),
-            )
-        })
-        .collect()
+pub fn parse_superregions(data: &[u8]) -> anyhow::Result<HashMap<String, Vec<String>>> {
+    let regions: HashMap<String, Vec<String>> = super::deserialize(data)?;
+    let regions = regions.into_iter().map(|(key, val)| {
+        let regions = val.into_iter().filter(|x| x.contains("_region"));
+        (key, regions.collect())
+    });
+    Ok(regions.collect())
 }
 
 #[cfg(test)]
@@ -30,7 +26,7 @@ persia_superregion = {
 }
         "#;
 
-        let superregions = parse_superregions(&data[..]);
+        let superregions = parse_superregions(&data[..]).unwrap();
         let persia = vec![
             String::from("khorasan_region"),
             String::from("persia_region"),
