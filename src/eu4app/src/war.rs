@@ -1,7 +1,7 @@
 use crate::{
     models::{
         BattleInfo, BattleSide, CountryCasualties, FortFall, LeaderStats, ProvinceConquer,
-        RawWarInfo, SingleCountryWarCasualties, War, WarInfo, WarInfoSide, WarOverview,
+        RawWarInfo, SingleCountryWarCasualties, War, WarInfo, WarInfoSide, WarOutcome, WarOverview,
         WarParticipant,
     },
     tag_filter::TagFilter,
@@ -239,6 +239,11 @@ impl Eu4Workspace<'_> {
         };
 
         RawWarInfo {
+            outcome: war.outcome.map(|x| match x {
+                eu4save::models::WarOutcome::WhitePeace => WarOutcome::WhitePeace,
+                eu4save::models::WarOutcome::AttackerWon => WarOutcome::AttackerWon,
+                eu4save::models::WarOutcome::DefenderWon => WarOutcome::DefenderWon,
+            }),
             name: String::from(war.name),
             start_date,
             end_date: if war.is_active { None } else { last_date },
@@ -355,6 +360,7 @@ impl Eu4Workspace<'_> {
             battles,
             province_changes,
             fort_falls,
+            outcome: result.outcome,
         })
     }
 

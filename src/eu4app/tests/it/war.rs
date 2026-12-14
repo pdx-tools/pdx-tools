@@ -1,7 +1,7 @@
 use crate::{parse, workspace};
 use eu4app::{
     AiTagsState, CountryHistoryEventKind, Eu4Workspace, ProvinceConquer, TagFilter, TagsState,
-    WarInfo, WarParticipant,
+    WarInfo, WarOutcome, WarParticipant,
 };
 use eu4save::{CountryTag, models::WarEvent};
 use std::collections::HashSet;
@@ -73,6 +73,7 @@ fn country_casualties_follow_tag_switches_and_active_wars() {
     let breakdown = ws.country_casualties(active.attackers.original.tag);
     let listed = breakdown.iter().find(|x| x.war == active.name).unwrap();
     assert_eq!((listed.start, listed.end), (active.start_date, None));
+    assert_eq!(ws.war(&active.name).unwrap().outcome, None);
 
     // The player was BYZ until forming ROM in 1782. Its BYZ wars count, and
     // never beyond its lifetime ledger.
@@ -114,7 +115,11 @@ fn province_changes_at_each_peace() {
     let hun_to_boh = [135, 154, 1772, 4236].map(|id| change(id, "HUN", "BOH"));
     let mut expected = hun_to_boh.to_vec();
     expected.insert(3, change(1826, "HUN", "BYZ"));
-    assert_eq!(changes(&ws.war(war).unwrap().province_changes), expected);
+    let info = ws.war(war).unwrap();
+    assert_eq!(changes(&info.province_changes), expected);
+    // Bohemia attacked and took its provinces at the peace
+    assert_eq!(info.attackers.original.tag.to_string(), "BOH");
+    assert_eq!(info.outcome, Some(WarOutcome::AttackerWon));
 
     let gains = |tag: &[u8; 3]| {
         let country = ws.query().save_country(&CountryTag::new(*tag)).unwrap();

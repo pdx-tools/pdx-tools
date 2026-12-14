@@ -214,6 +214,16 @@ pub struct WarInfo {
     /// Provinces that changed hands between the sides as members made peace
     pub province_changes: Vec<ProvinceConquer>,
     pub fort_falls: Vec<FortFall>,
+    /// How the war leaders' final peace went; none while the war goes on
+    pub outcome: Option<WarOutcome>,
+}
+
+#[derive(Serialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+pub enum WarOutcome {
+    WhitePeace,
+    AttackerWon,
+    DefenderWon,
 }
 
 /// A fort or capital that one side took from the other, recaptures included
@@ -236,6 +246,7 @@ pub(crate) struct RawWarInfo {
     pub days: i32,
     pub attackers: WarInfoSide,
     pub defenders: WarInfoSide,
+    pub outcome: Option<WarOutcome>,
 }
 
 #[derive(Serialize, Debug)]
@@ -1350,6 +1361,7 @@ pub(crate) struct WarOverview<'a> {
     pub(crate) original_attacker: CountryTag,
     pub(crate) original_defender: CountryTag,
     pub(crate) is_active: bool,
+    pub(crate) outcome: Option<eu4save::models::WarOutcome>,
 }
 
 impl<'a> From<&'a PreviousWar> for WarOverview<'a> {
@@ -1361,6 +1373,7 @@ impl<'a> From<&'a PreviousWar> for WarOverview<'a> {
             original_attacker: value.original_attacker,
             original_defender: value.original_defender,
             is_active: false,
+            outcome: value.outcome,
         }
     }
 }
@@ -1374,6 +1387,7 @@ impl<'a> From<&'a ActiveWar> for WarOverview<'a> {
             original_attacker: value.original_attacker,
             original_defender: value.original_defender,
             is_active: true,
+            outcome: value.outcome,
         }
     }
 }
