@@ -14,8 +14,16 @@ export const app = {
   async fetch(request: Request, env: CloudflareWorkerEnv, ctx: ExecutionContext) {
     // Crawlers still ask for asset paths of the old Next.js site. A 410 tells
     // them that these files are gone permanently.
-    if (new URL(request.url).pathname.startsWith("/_next/")) {
+    const { pathname } = new URL(request.url);
+    if (pathname.startsWith("/_next/")) {
       return new Response(null, { status: 410 });
+    }
+
+    // Static assets answer before the worker runs, so this build lacks the
+    // file. Skip rendering the app's 404 page for a script or fetch.
+    // `captureException` recognizes this body as a tab of an earlier build.
+    if (pathname.startsWith("/assets/")) {
+      return new Response("Not found", { status: 404 });
     }
 
     try {

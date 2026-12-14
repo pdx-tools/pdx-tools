@@ -7,6 +7,8 @@ export type Event =
       kind: "Save parsed";
       game: DetectedDataType;
       source: "local" | "remote" | "watched";
+      /** The save was opened by stepping through a campaign. */
+      step?: boolean;
     }
   | {
       kind: "Save melted" | "Save downloaded";
@@ -43,6 +45,9 @@ export type Event =
   | {
       kind: "Preload error";
       saveLoaded: boolean;
+    }
+  | {
+      kind: "Stale asset error";
     };
 
 export function emitEvent({ kind, ...props }: Event) {

@@ -12,6 +12,7 @@ import { useSession } from "@/features/account";
 import { steamLoginHref } from "@/components/layout/auth/SteamButton";
 import { hasFeature } from "@/lib/auth";
 import { getErrorMessage } from "@/lib/getErrorMessage";
+import { SaveExistsError } from "@/lib/saveExistsError";
 import { DISCORD_INVITE_URL } from "@/lib/links";
 import { downloadData } from "@/lib/downloadData";
 import { emitEvent } from "@/lib/events";
@@ -72,12 +73,15 @@ export function useShareState(): ShareState {
       { save, filename, dispatch: setProgress },
       {
         onSuccess: (data) => setUploadedSaveId(data.save_id),
+        // A save that is already uploaded is shared: show its permalink.
         onError: (error) =>
-          toast.error("Could not share the save", {
-            description: getErrorMessage(error),
-            duration: Infinity,
-            closeButton: true,
-          }),
+          error instanceof SaveExistsError
+            ? setUploadedSaveId(error.saveId)
+            : toast.error("Could not share the save", {
+                description: getErrorMessage(error),
+                duration: Infinity,
+                closeButton: true,
+              }),
       },
     );
   };

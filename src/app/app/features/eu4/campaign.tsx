@@ -31,8 +31,6 @@ function useEu4OpenSave(): OpenSave | null {
     return {
       game: "eu4",
       playthroughId,
-      campaignIdHint: meta.campaign_id || null,
-
       multiplayer: meta.multiplayer,
       date,
       name,

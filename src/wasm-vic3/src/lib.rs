@@ -2,14 +2,15 @@ use jomini::common::{Date, PdsDate};
 use models::{
     Vic3CountryGraphData, Vic3CountryGraphDataResponse, Vic3GoodPrice, Vic3GraphData, Vic3Metadata,
 };
-use std::io::Cursor;
+use std::io::Write;
 use tsify::{Ts, Tsify};
-use vic3save::markets::{Vic3GoodEstimationError, goods_price_based_on_buildings};
+use vic3save::markets::goods_price_based_on_buildings;
 use vic3save::savefile::Vic3Country;
 use vic3save::stats::{Vic3CountryStatsRateIter, Vic3StatsGDPIter};
 use vic3save::{DeserializeVic3, MeltOptions, Vic3Melt};
 use vic3save::{FailedResolveStrategy, Vic3Error, Vic3File, savefile::Vic3Save};
 use wasm_bindgen::prelude::*;
+use wasm_pdx_core::blob::BlobWriter;
 
 mod models;
 mod tokens;
@@ -50,14 +51,24 @@ impl SaveFile {
     }
 
     pub fn get_country_stats(&self, tag: &str) -> Result<Ts<Vic3GraphResponse>, JsError> {
+        let country = self
+            .0
+            .save
+            .get_country(tag)
+            .ok_or_else(|| JsError::new(&format!("unknown country tag: {tag}")))?;
         Vic3GraphResponse {
-            data: self.0.get_country_stats(tag),
+            data: self.0.country_stats(country),
         }
         .into_ts()
         .map_err(JsError::from)
     }
     pub fn get_country_goods_prices(&self, tag: &str) -> Result<Ts<Vic3MarketResponse>, JsError> {
-        let prices = self.0.get_country_goods_prices(tag)?;
+        let country = self
+            .0
+            .save
+            .get_country(tag)
+            .ok_or_else(|| JsError::new(&format!("unknown country tag: {tag}")))?;
+        let prices = self.0.get_country_goods_prices(country);
         Ok(Vic3MarketResponse { prices }.into_ts()?)
     }
 }
@@ -82,21 +93,19 @@ impl SaveFileImpl {
             .collect()
     }
 
-    pub fn get_country_goods_prices(
-        &self,
-        tag: &str,
-    ) -> Result<Vec<Vic3GoodPrice>, Vic3GoodEstimationError> {
-        let country = self.save.get_country(tag).unwrap();
-        let states = &country.states;
-
-        let goods_prices = goods_price_based_on_buildings(
-            self.save
-                .building_manager
-                .database
-                .values()
-                .filter_map(|x| x.as_ref())
-                .filter(|b| states.contains(&b.state)),
-        )?;
+    /// Returns no prices when the country's buildings cannot determine them,
+    /// as happens for countries with too few or too uniform buildings.
+    pub fn get_country_goods_prices(&self, country: &Vic3Country) -> Vec<Vic3GoodPrice> {
+        let buildings = self
+            .save
+            .building_manager
+            .database
+            .values()
+            .flatten()
+            .filter(|b| country.states.contains(&b.state));
+        let Ok(goods_prices) = goods_price_based_on_buildings(buildings) else {
+            return Vec::new();
+        };
         let mut goods_prices_vec: Vec<_> = goods_prices
             .iter()
             .map(|(good, price)| Vic3GoodPrice {
@@ -105,7 +114,7 @@ impl SaveFileImpl {
             })
             .collect();
         goods_prices_vec.sort_by(|a, b| a.good.cmp(&b.good));
-        Ok(goods_prices_vec)
+        goods_prices_vec
     }
 
     pub fn get_countries_stats(&self) -> Vec<Vic3CountryGraphData> {
@@ -119,11 +128,6 @@ impl SaveFileImpl {
                 stats: self.country_stats(country),
             })
             .collect()
-    }
-
-    pub fn get_country_stats(&self, tag: &str) -> Vec<Vic3GraphData> {
-        let country = self.save.get_country(tag).unwrap();
-        self.country_stats(country)
     }
 
     fn country_stats(&self, country: &Vic3Country) -> Vec<Vic3GraphData> {
@@ -209,17 +213,16 @@ pub fn parse_save(data: &[u8]) -> Result<SaveFile, JsError> {
     Ok(s)
 }
 
-fn _melt(data: &[u8]) -> Result<Vec<u8>, Vic3Error> {
+fn _melt(data: &[u8], out: &mut impl Write) -> Result<(), Vic3Error> {
     let file = Vic3File::from_slice(data)?;
-    let mut out = Cursor::new(Vec::new());
     let options = MeltOptions::new().on_failed_resolve(FailedResolveStrategy::Ignore);
-    (&file).melt(options, tokens::get_tokens(), &mut out)?;
-    Ok(out.into_inner())
+    (&file).melt(options, tokens::get_tokens(), out)?;
+    Ok(())
 }
 
 #[wasm_bindgen]
-pub fn melt(data: &[u8]) -> Result<js_sys::Uint8Array, JsError> {
-    _melt(data)
-        .map(|x| js_sys::Uint8Array::from(x.as_slice()))
-        .map_err(JsError::from)
+pub fn melt(data: &[u8]) -> Result<web_sys::Blob, JsError> {
+    let mut out = BlobWriter::new();
+    _melt(data, &mut out)?;
+    Ok(out.finish()?)
 }

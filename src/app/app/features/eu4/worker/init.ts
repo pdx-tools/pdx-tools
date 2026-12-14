@@ -12,6 +12,8 @@ import type { GameVersion } from "@/lib/game_gen";
 
 export const initializeWasm = wasm.initializeModule;
 export async function fetchData(save: Eu4SaveInput) {
+  // A watch of the previous save would reparse its writes over this one.
+  stopFileObserver();
   switch (save.kind) {
     case "handle": {
       const file = await save.file.getFile();
@@ -114,16 +116,35 @@ export function supportsFileObserver() {
 }
 
 export type FileObservationFrequency = Parameters<typeof wasm.save.reparse>[0];
-let observer: ReturnType<(typeof wasm)["startFileObserver"]>;
-export function startFileObserver<T>(
+let observer: Awaited<ReturnType<(typeof wasm)["startFileObserver"]>> | undefined;
+
+export type WatchedSave = {
+  meta: EnhancedMeta;
+  achievements: AchievementsScore;
+  fileVersion: FileVersion;
+  /** The file of the save, when it is not the one opened. */
+  moved: FileSystemFileHandle | null;
+};
+
+/**
+ * Reparse each later write of the open save. With a folder, follow the saves
+ * of the open campaign in it, such as autosaves, which have another name.
+ */
+export async function startFileObserver(
   frequency: FileObservationFrequency,
-  cb: (save: {
-    meta: EnhancedMeta;
-    achievements: AchievementsScore;
-    fileVersion: FileVersion;
-  }) => T,
+  /** Show the reparsed save. The watch reads the file of a save that was shown. */
+  cb: (save: WatchedSave) => Promise<boolean>,
+  folder?: FileSystemDirectoryHandle,
 ) {
-  observer = wasm.startFileObserver((data, file) => {
+  stopFileObserver();
+  const { playthroughId } = wasm.save.save_info();
+  const watched = folder && {
+    handle: folder,
+    extension: ".eu4",
+    accept: (data: Uint8Array) =>
+      wasm.module.read_save_identity(data).playthroughId === playthroughId,
+  };
+  observer = await wasm.startFileObserver(async (data, file, moved) => {
     try {
       const reparse = timeSync(
         (result) =>
@@ -133,23 +154,26 @@ export function startFileObserver<T>(
         () => wasm.save.reparse(frequency, data),
       );
       if (reparse.kind === "tooSoon") {
-        return;
+        return false;
       }
 
       // The old cursor points into the save that was just replaced.
       resetTimelineCursor();
       const achievements = wasm.save.get_achievements();
-      cb({
+      return await cb({
         meta: getMeta(wasm.save),
         achievements,
         fileVersion: fileVersion(file),
+        moved,
       });
     } catch (ex) {
       captureException(ex, { tags: { msg: "file-watcher" } });
+      return false;
     }
-  });
+  }, watched);
 }
 
 export function stopFileObserver() {
-  observer.stopObserver();
+  observer?.stopObserver();
+  observer = undefined;
 }

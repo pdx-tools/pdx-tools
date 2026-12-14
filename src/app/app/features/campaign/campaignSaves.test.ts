@@ -23,9 +23,8 @@ const entry = (
   date: string | null,
   {
     playthroughId = CAMPAIGN,
-    campaignIdHint = null,
     batch = 1,
-  }: { playthroughId?: PlaythroughId | null; campaignIdHint?: string | null; batch?: number } = {},
+  }: { playthroughId?: PlaythroughId | null; batch?: number } = {},
 ): LocalSaveEntry => {
   const [year, month, day] = (date ?? "1-1-1").split("-").map(Number);
   return {
@@ -33,7 +32,7 @@ const entry = (
     game: "eu5",
     ref: { kind: "file", file: new File([], `${id}.eu5`) },
     name: `${id}.eu5`,
-    identity: date === null ? null : { playthroughId, campaignIdHint, date: { year, month, day } },
+    identity: date === null ? null : { playthroughId, date: { year, month, day } },
     version: null,
     problem: null,
     batch,
@@ -45,7 +44,6 @@ const openUpload = (saveId: string, date: string): OpenSave => {
   return {
     game: "eu5",
     playthroughId: CAMPAIGN,
-    campaignIdHint: null,
     multiplayer: false,
     date: { year, month, day },
     name: `${saveId}.eu5`,
@@ -174,28 +172,6 @@ describe("mergeCampaignSaves", () => {
       openEntry: local,
     });
     expect(saves.map((x) => x.key)).toEqual(["local:open", "upload:b"]);
-  });
-
-  it("groups EU4 files by the metadata campaign id until the fingerprint is known", () => {
-    const local = entry("open", "1400-01-01", { campaignIdHint: "hint", batch: 1 });
-    const saves = mergeCampaignSaves({
-      open: { ...openLocal("1400-01-01"), campaignIdHint: "hint" },
-      uploads: [],
-      entries: [
-        local,
-        // Of a later drop, but the hint is the same.
-        entry("hinted", "1410-01-01", { playthroughId: null, campaignIdHint: "hint", batch: 2 }),
-        // The game changed the campaign id, and the exact id is not known.
-        entry("changed", "1420-01-01", { playthroughId: null, campaignIdHint: "new", batch: 2 }),
-        entry("alone", "1430-01-01", { playthroughId: null, campaignIdHint: "new", batch: 3 }),
-      ],
-      openEntry: local,
-    });
-    expect(saves.map((x) => [x.key, x.membership])).toEqual([
-      ["local:open", "same"],
-      ["local:hinted", "same"],
-      ["local:changed", "unknown"],
-    ]);
   });
 
   it("adds the open save when no list has it", () => {

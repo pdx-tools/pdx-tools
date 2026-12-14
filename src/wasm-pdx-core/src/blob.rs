@@ -1,9 +1,12 @@
-use js_sys::Uint8Array;
+use js_sys::{Array, Uint8Array};
 use rawzip::ReaderAt;
-use std::{cell::Cell, io};
+use std::{
+    cell::Cell,
+    io::{self, Write},
+};
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
-use web_sys::{Blob, DomException, FileReaderSync};
+use web_sys::{Blob, BlobPropertyBag, DomException, FileReaderSync};
 
 /// The parser reads in small parts, and each read of a `Blob` has a high
 /// cost. Thus, read the `Blob` in large windows.
@@ -155,6 +158,86 @@ impl ReaderAt for BlobReader {
     }
 }
 
+/// The size of the parts that a [`BlobWriter`] hands to JS.
+const WRITER_PART_LEN: usize = 8 * 1024 * 1024;
+
+/// Writes bytes into a `Blob` a part at a time, such as a melted save, which
+/// is several times larger than the save. Growing one buffer to the full size
+/// next to the open save runs out of wasm memory, which aborts.
+pub struct BlobWriter {
+    parts: Array,
+    buf: Vec<u8>,
+}
+
+impl BlobWriter {
+    pub fn new() -> Self {
+        Self {
+            parts: Array::new(),
+            buf: Vec::with_capacity(WRITER_PART_LEN),
+        }
+    }
+
+    /// The written bytes as one `Blob` of type `application/octet-stream`.
+    pub fn finish(mut self) -> io::Result<Blob> {
+        self.push_part()?;
+        let options = BlobPropertyBag::new();
+        options.set_type("application/octet-stream");
+        Blob::new_with_blob_sequence_and_options(&self.parts, &options).map_err(write_error)
+    }
+
+    fn push_part(&mut self) -> io::Result<()> {
+        if self.buf.is_empty() {
+            return Ok(());
+        }
+
+        // Each part becomes a blob right away so that its bytes are not held
+        // twice when the parts are joined: a blob of blobs does not copy them.
+        let part = Array::of1(&Uint8Array::from(self.buf.as_slice()));
+        let part = Blob::new_with_u8_array_sequence(&part).map_err(write_error)?;
+        self.parts.push(&part);
+        self.buf.clear();
+        Ok(())
+    }
+}
+
+impl std::fmt::Debug for BlobWriter {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BlobWriter")
+            .field("parts", &self.parts.length())
+            .finish_non_exhaustive()
+    }
+}
+
+impl Default for BlobWriter {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Write for BlobWriter {
+    /// Takes at most what fills the current part, so the buffer never grows
+    /// past a part, even when a text save is written in one call.
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        if self.buf.len() == WRITER_PART_LEN {
+            self.push_part()?;
+        }
+        let len = buf.len().min(WRITER_PART_LEN - self.buf.len());
+        self.buf.extend_from_slice(&buf[..len]);
+        Ok(len)
+    }
+
+    /// The parts are joined only in [`finish`](Self::finish), so a flush
+    /// has nothing to hand over. Cutting a part here would leave many small
+    /// parts for a writer that flushes often.
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+fn write_error(error: JsValue) -> io::Error {
+    io::Error::other(format!("unable to create a blob: {error:?}"))
+}
+
 fn read_error(error: JsValue) -> io::Error {
     // A `File` is a snapshot. The browser stops reads after the file on
     // disk changes.
@@ -164,5 +247,42 @@ fn read_error(error: JsValue) -> io::Error {
         }
         Some(e) => io::Error::other(format!("{}: {}", e.name(), e.message())),
         None => io::Error::other(format!("{error:?}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wasm_bindgen_test::wasm_bindgen_test;
+
+    #[wasm_bindgen_test]
+    async fn writer_hands_over_bytes_larger_than_a_part_whole_and_in_order() {
+        let mut expected = Vec::new();
+        for line in 0.. {
+            if expected.len() > WRITER_PART_LEN * 2 + WRITER_PART_LEN / 3 {
+                break;
+            }
+            writeln!(expected, "line={line}").unwrap();
+        }
+
+        // Small writes cross the first part, as a binary save melts, then
+        // the rest comes in one write, as a text save melts.
+        let mut writer = BlobWriter::new();
+        let (lines, rest) = expected.split_at(WRITER_PART_LEN + WRITER_PART_LEN / 8);
+        for line in lines.split_inclusive(|&x| x == b'\n') {
+            writer.write_all(line).unwrap();
+        }
+        writer.write_all(rest).unwrap();
+        assert!(writer.buf.capacity() <= WRITER_PART_LEN);
+
+        let blob = writer.finish().unwrap();
+        let written = JsFuture::from(blob.array_buffer()).await.unwrap();
+        let written = Uint8Array::new(&written).to_vec();
+        assert!(
+            written == expected,
+            "{} bytes written, {} expected",
+            written.len(),
+            expected.len()
+        );
     }
 }

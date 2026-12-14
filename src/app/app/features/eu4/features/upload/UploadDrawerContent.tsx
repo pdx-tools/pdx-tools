@@ -1,11 +1,13 @@
 import { useSideBarContainerRef } from "../../components/SideBarContainer";
 import { Alert } from "@/components/Alert";
 import { Button } from "@/components/Button";
+import { Link } from "@/components/Link";
 import { Tooltip } from "@/components/Tooltip";
 import { UploadFaq } from "./UploadFaq";
 import type { FileUploadMutation } from "./hooks";
 import { useSession } from "@/features/account";
 import { hasPermission } from "@/lib/auth";
+import { SaveExistsError } from "@/lib/saveExistsError";
 
 export const UploadDrawerContent = ({ fileUpload }: { fileUpload: FileUploadMutation }) => {
   const sideBarContainerRef = useSideBarContainerRef();
@@ -24,7 +26,18 @@ export const UploadDrawerContent = ({ fileUpload }: { fileUpload: FileUploadMuta
         </Alert>
       ) : null}
 
-      <Alert.Error className="px-4 py-2" msg={fileUpload.error} />
+      {fileUpload.error instanceof SaveExistsError ? (
+        <Alert className="px-4 py-2" variant="info">
+          <Alert.Description>
+            {`This save is already uploaded. `}
+            <Link className="font-bold" href={`/eu4/saves/${fileUpload.error.saveId}`}>
+              Permalink
+            </Link>
+          </Alert.Description>
+        </Alert>
+      ) : (
+        <Alert.Error className="px-4 py-2" msg={fileUpload.error} />
+      )}
 
       <form
         className="flex flex-col gap-3"

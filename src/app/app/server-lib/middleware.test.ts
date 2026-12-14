@@ -95,3 +95,24 @@ describe("withCore", () => {
     expect(error).toHaveBeenCalledWith(expect.objectContaining({ thrownType: "Object" }));
   });
 });
+
+describe("withCore streamed data", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const streaming = (prefetch: Promise<string>) =>
+    withCore(async () => ({ game: "eu4", prefetch }))(args());
+
+  it("reports a rejected promise once, and the page still gets the rejection", async () => {
+    const error = vi.spyOn(log, "error").mockImplementation(() => {});
+    const err = new Error("connection terminated");
+
+    const data = await streaming(Promise.reject(err));
+    await expect(data.prefetch).rejects.toBe(err);
+    expect(error).toHaveBeenCalledOnce();
+    expect(error).toHaveBeenCalledWith(
+      expect.objectContaining({ path: "/api/saves", msg: "server error", error: err.message }),
+    );
+  });
+});

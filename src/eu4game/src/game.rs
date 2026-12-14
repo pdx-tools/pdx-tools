@@ -1,7 +1,12 @@
-use crate::{GameDataError, GameProvince, modifiers::ModifierCatalog};
-pub use eu4game_data::LATEST_MINOR;
+pub use crate::game_data::{LandUnitKind, NavalUnitKind};
+use crate::{GameProvince, modifiers::ModifierCatalog};
 use eu4save::{CountryTag, ProvinceId};
-use std::{collections::HashMap, sync::OnceLock};
+use std::collections::HashMap;
+#[cfg(feature = "versions")]
+use {crate::GameDataError, std::sync::OnceLock};
+
+#[cfg(feature = "versions")]
+pub use eu4game_data::LATEST_MINOR;
 
 #[derive(Debug)]
 pub struct LocalizedCountry {
@@ -27,24 +32,9 @@ pub struct LandUnit<'a> {
 }
 
 #[derive(Debug)]
-pub enum LandUnitKind {
-    Infantry,
-    Cavalry,
-    Artillery,
-}
-
-#[derive(Debug)]
 pub struct NavalUnit<'a> {
     pub name: &'a str,
     pub kind: NavalUnitKind,
-}
-
-#[derive(Debug)]
-pub enum NavalUnitKind {
-    HeavyShip,
-    LightShip,
-    Galley,
-    Transport,
 }
 
 #[derive(Debug)]
@@ -55,9 +45,10 @@ pub struct EntryStringList<'a> {
 
 #[derive(Debug, Clone, Copy)]
 pub struct Game<'a> {
-    data: &'a schemas::eu4::Game<'a>,
+    data: &'a crate::game_data::Game<'a>,
 }
 
+#[cfg(feature = "versions")]
 impl Game<'static> {
     #[cfg(feature = "embedded")]
     pub fn new(version: &eu4save::models::SavegameVersion) -> Self {
@@ -95,13 +86,13 @@ impl Game<'static> {
         minor: u16,
         data: impl FnOnce() -> Result<&'static [u8], GameDataError>,
     ) -> Option<Result<Self, GameDataError>> {
-        static SLOTS: [OnceLock<schemas::eu4::Game<'static>>; eu4game_data::MINORS.len()] =
+        static SLOTS: [OnceLock<crate::game_data::Game<'static>>; eu4game_data::MINORS.len()] =
             [const { OnceLock::new() }; eu4game_data::MINORS.len()];
         let index = eu4game_data::MINORS.iter().position(|&x| x == minor)?;
         let slot = &SLOTS[index];
         let data = match slot.get() {
             Some(data) => data,
-            None => match data().and_then(|x| Ok(schemas::eu4::Game::decode(x)?)) {
+            None => match data().and_then(|x| Ok(crate::game_data::Game::decode(x)?)) {
                 Ok(data) => slot.get_or_init(|| data),
                 Err(e) => return Some(Err(e)),
             },
@@ -149,7 +140,7 @@ impl<'a> Game<'a> {
         String::from(value.unwrap_or(key))
     }
 
-    fn province(&self, x: &schemas::eu4::Province) -> GameProvince<'a> {
+    fn province(&self, x: &crate::game_data::Province) -> GameProvince<'a> {
         GameProvince {
             id: ProvinceId::new(x.id),
             province_is_on_an_island: x.province_is_on_an_island,
@@ -325,23 +316,14 @@ impl<'a> Game<'a> {
     pub fn land_units(&self) -> impl Iterator<Item = LandUnit<'a>> + 'a {
         self.data.land_units.iter().map(|x| LandUnit {
             name: x.name,
-            kind: match x.kind {
-                schemas::eu4::LandUnitKind::Infantry => LandUnitKind::Infantry,
-                schemas::eu4::LandUnitKind::Cavalry => LandUnitKind::Cavalry,
-                schemas::eu4::LandUnitKind::Artillery => LandUnitKind::Artillery,
-            },
+            kind: x.kind,
         })
     }
 
     pub fn naval_units(&self) -> impl Iterator<Item = NavalUnit<'a>> + 'a {
         self.data.naval_units.iter().map(|x| NavalUnit {
             name: x.name,
-            kind: match x.kind {
-                schemas::eu4::NavalUnitKind::HeavyShip => NavalUnitKind::HeavyShip,
-                schemas::eu4::NavalUnitKind::LightShip => NavalUnitKind::LightShip,
-                schemas::eu4::NavalUnitKind::Galley => NavalUnitKind::Galley,
-                schemas::eu4::NavalUnitKind::Transport => NavalUnitKind::Transport,
-            },
+            kind: x.kind,
         })
     }
 }
@@ -353,7 +335,7 @@ trait Keyed<'a> {
 
 macro_rules! keyed {
     ($($ty:ident),*) => {
-        $(impl<'a> Keyed<'a> for schemas::eu4::$ty<'a> {
+        $(impl<'a> Keyed<'a> for crate::game_data::$ty<'a> {
             fn key(&self) -> &'a str {
                 self.key
             }
@@ -372,7 +354,7 @@ fn provinces(ids: &[u16]) -> impl Iterator<Item = ProvinceId> + '_ {
     ids.iter().copied().map(ProvinceId::new)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded"))]
 mod tests {
     use super::*;
 
