@@ -287,3 +287,18 @@ it("moves the watch alone when another save of the campaign is open", async () =
   expect(mocks.worker.eu4Reparse).not.toHaveBeenCalled();
   expect(shownInput).toBe(other.ref);
 });
+
+it("moves the watch to a newer save that a step to another save kept the view from", async () => {
+  const { write, watching, poll } = await watchFolder();
+  write("autosave.eu4", "c", 20);
+  // The player steps to another save while the worker reads the autosave.
+  mocks.worker.eu4Reparse.mockResolvedValueOnce({ kind: "replaced" });
+  await poll();
+  expect(watching().name).toBe("mp.eu4");
+  const [other] = await localSaveRegistry.register("eu4", [
+    { kind: "file", file: new File(["c"], "old.eu4") },
+  ]);
+  shownInput = other.ref;
+  await poll();
+  expect(watching().name).toBe("autosave.eu4");
+});

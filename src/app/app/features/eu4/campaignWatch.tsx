@@ -91,10 +91,12 @@ async function nextFolderWrite(
   for (const write of written) {
     const own = watched.kind === "handle" && (await watched.file.isSameEntry(write.handle));
     const identity = own ? null : await readSaveIdentity("eu4", write.file).catch(() => null);
-    if (own || identity?.playthroughId === playthroughId) {
+    if (own) {
       run.since = write.file.lastModified;
-      return own ? null : write;
+      return null;
     }
+    // Taken once the watch moves to it; until then each poll finds it again.
+    if (identity?.playthroughId === playthroughId) return write;
     // Another campaign, or a save that the game still writes, which a later write gives another time.
     run.rejected.set(write.handle.name, write.file.lastModified);
   }
@@ -332,6 +334,7 @@ export async function readWrite(context: () => WatchContext) {
   }
   // The watch moves with the open save; one that the view does not follow moves alone.
   if (moved && (viewMoved || !viewFollows)) {
+    watchRun.since = file.lastModified;
     update({
       entryId: entry.id,
       name: entry.name,
