@@ -140,6 +140,42 @@ test("EU4 local campaign saves keep the country and map mode, and each timeline 
   await expectSaveIndex(page, 2, 3);
 });
 
+/** Write a save to the folder that the folder picker of the page gives. */
+async function writeToFolder(page: Page, name: string) {
+  const data = (await readSaveFixture("eu4", name)).toString("base64");
+  await page.evaluate(
+    async ([name, data]) => {
+      const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+      const folder = await navigator.storage.getDirectory();
+      const file = await folder.getFileHandle(name, { create: true });
+      const writable = await file.createWritable();
+      await writable.write(bytes);
+      await writable.close();
+    },
+    [name, data] as const,
+  );
+}
+
+test("EU4 folder watch follows a later save of the campaign", async ({ page }) => {
+  await openFiles(page, [await saveFixture("eu4", "ita2.eu4")]);
+  await page.evaluate(() => {
+    window.showDirectoryPicker = () => navigator.storage.getDirectory();
+  });
+  await clickSideBar(page, "Watch save");
+  const sheet = page.getByRole("dialog");
+  await sheet.getByRole("radio", { name: "Save folder" }).click();
+  await sheet.getByRole("button", { name: "Start watching" }).click();
+  await expect(sheet.getByRole("button", { name: "Stop watching" })).toBeVisible();
+
+  // The save of another campaign is newer, and is not followed.
+  await writeToFolder(page, "ita2_later.eu4");
+  await writeToFolder(page, "patch130.eu4");
+  await expect(campaignDate(page)).toHaveAttribute("aria-valuetext", "1528 Aug 1");
+  await expectSaveIndex(page, 2, 2);
+  // A load of the followed save would end the watch.
+  await expect(sheet.getByRole("button", { name: "Stop watching" })).toBeVisible();
+});
+
 test("EU5 campaign steps keep the view and recover from an invalid save", async ({
   page,
 }, info) => {

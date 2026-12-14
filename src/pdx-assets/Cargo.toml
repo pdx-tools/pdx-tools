@@ -11,9 +11,9 @@ anyhow = { workspace = true }
 attohttpc = { workspace = true }
 bitcode = { workspace = true }
 clap = { workspace = true, features = ["derive"] }
-csv = { workspace = true }
 eu4-achievements = { workspace = true }
-eu4save = { default-features = false , workspace = true }
+eu4game = { workspace = true, features = ["game-install"] }
+eu4save = { workspace = true, default-features = false }
 eu5app = { workspace = true, features = ["game-install"] }
 eu5save = { workspace = true, default-features = false }
 flate2 = { workspace = true, default-features = false, features = ["zlib-rs"]}
@@ -27,7 +27,6 @@ rawbmp = { workspace = true }
 rawzip = { workspace = true }
 rayon = { workspace = true }
 regex = { workspace = true }
-schemas = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tracing = { workspace = true }

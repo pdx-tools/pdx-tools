@@ -90,11 +90,11 @@ pub fn parse_religions(data: &[u8]) -> anyhow::Result<Vec<RawReligion>> {
     Ok(result)
 }
 
-pub fn religion_rebels(data: &[u8]) -> Option<ReligiousRebels> {
+pub fn religion_rebels(data: &[u8]) -> anyhow::Result<Option<ReligiousRebels>> {
     let parsed = syntax::parse(data);
     let encoding = Windows1252Encoding::new();
     let doc = parsed.document(encoding);
-    doc.check().unwrap();
+    doc.check()?;
 
     let mut negotiate_convert_on_dominant_religion = false;
     let mut force_convert_on_break = false;
@@ -110,12 +110,17 @@ pub fn religion_rebels(data: &[u8]) -> Option<ReligiousRebels> {
             };
             match field.key().as_bytes() {
                 b"can_negotiate_trigger" => {
+                    let trigger = value
+                        .as_block()
+                        .context("can_negotiate_trigger is not a block")?;
                     negotiate_convert_on_dominant_religion =
-                        contains_key(value.as_block().unwrap(), b"dominant_religion");
+                        contains_key(trigger, b"dominant_religion");
                 }
                 b"demands_enforced_effect" => {
-                    force_convert_on_break =
-                        contains_key(value.as_block().unwrap(), b"change_religion");
+                    let effect = value
+                        .as_block()
+                        .context("demands_enforced_effect is not a block")?;
+                    force_convert_on_break = contains_key(effect, b"change_religion");
                 }
                 b"religion" => religion = value.decode(encoding).map(|name| name.into_owned()),
                 _ => {}
@@ -123,11 +128,11 @@ pub fn religion_rebels(data: &[u8]) -> Option<ReligiousRebels> {
         }
     }
 
-    religion.map(|religion| ReligiousRebels {
+    Ok(religion.map(|religion| ReligiousRebels {
         negotiate_convert_on_dominant_religion,
         force_convert_on_break,
         religion,
-    })
+    }))
 }
 
 fn contains_key(block: Block<'_, '_>, key: &[u8]) -> bool {
@@ -215,7 +220,7 @@ mod tests {
             }
         }"#;
 
-        let actual = religion_rebels(data.as_bytes());
+        let actual = religion_rebels(data.as_bytes()).unwrap();
         assert_eq!(
             actual,
             Some(ReligiousRebels {
@@ -253,7 +258,7 @@ mod tests {
             }
         }"#;
 
-        let actual = religion_rebels(data.as_bytes());
+        let actual = religion_rebels(data.as_bytes()).unwrap();
         assert_eq!(
             actual,
             Some(ReligiousRebels {
@@ -283,7 +288,7 @@ mod tests {
             }
         }"#;
 
-        let actual = religion_rebels(data.as_bytes());
+        let actual = religion_rebels(data.as_bytes()).unwrap();
         assert_eq!(
             actual,
             Some(ReligiousRebels {

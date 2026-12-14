@@ -233,8 +233,12 @@ export async function readWrite(context: () => WatchContext) {
       const { meta, achievements, fileVersion, snapshot } = result;
       if (snapshot && current()) parsedWrite = { version, snapshot };
       const countries = await getEu4Worker().eu4GetCountries();
-      if (context().store === store)
-        await store.getState().actions.updateSave({ meta, achievements, fileVersion, countries });
+      if (context().store === store) {
+        const { input } = store.getState().save;
+        await store
+          .getState()
+          .actions.updateSave({ meta, achievements, fileVersion, countries, input });
+      }
     }
   }
 

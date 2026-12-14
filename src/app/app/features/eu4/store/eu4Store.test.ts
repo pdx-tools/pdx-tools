@@ -23,6 +23,7 @@ it("keeps the date on a new write of the save, unless the view is at the end", a
     meta: { total_days: 10 },
     countries: [],
     defaultSelectedCountry: "FRA",
+    input: { kind: "server", saveId: "save" },
   } as unknown as Init["save"];
   const map = {
     update: () => {},
@@ -37,6 +38,7 @@ it("keeps the date on a new write of the save, unless the view is at the end", a
       achievements: save.achievements,
       countries: [],
       fileVersion: null,
+      input: store.getState().save.input,
     });
   };
 

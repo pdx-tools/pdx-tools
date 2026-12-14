@@ -12,6 +12,10 @@
 mod conditions;
 mod sources;
 
+use crate::game_data::{
+    ConditionScope, ModifierRole as Role, ModifierScale as Scale, ModifierScope as Scope,
+    ModifierSourceKind as Kind,
+};
 pub use conditions::{Conditions, ScriptedTriggers};
 use jomini::{
     Encoding, Windows1252Encoding,
@@ -20,13 +24,9 @@ use jomini::{
         syntax::{self, Block, Parse},
     },
 };
-use schemas::eu4::{
-    ConditionScope, ModifierRole as Role, ModifierScale as Scale, ModifierScope as Scope,
-    ModifierSourceKind as Kind,
-};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use crate::FileProvider;
+use super::GameFileSource;
 
 /// Modifier values and condition numbers are fixed point in ten-thousandths.
 /// Thousandths do not suffice: 1.37 has values like `0.0025`.
@@ -615,8 +615,8 @@ pub struct ModifierCatalog {
 }
 
 impl ModifierCatalog {
-    /// The catalog as columns of the game data schema
-    pub fn to_schema(&self) -> schemas::eu4::ModifierCatalog<'_> {
+    /// The catalog as columns of the game data model
+    pub fn to_model(&self) -> crate::game_data::ModifierCatalog<'_> {
         fn strs(values: &[String]) -> Vec<&str> {
             values.iter().map(String::as_str).collect()
         }
@@ -626,12 +626,12 @@ impl ModifierCatalog {
         for program in &self.conditions.programs {
             condition_starts.push(condition_ops.len() as u32);
             for &word in program {
-                let op = schemas::eu4::ConditionOp::from_u8((word >> 24) as u8);
+                let op = crate::game_data::ConditionOp::from_u8((word >> 24) as u8);
                 condition_ops.push(op.expect("a condition word of a ConditionOp"));
                 condition_operands.push(word & 0x00FF_FFFF);
             }
         }
-        schemas::eu4::ModifierCatalog {
+        crate::game_data::ModifierCatalog {
             keys: strs(&self.keys),
             key_labels: strs(&self.key_labels),
             subjects: strs(&self.subjects),
@@ -650,7 +650,7 @@ impl ModifierCatalog {
             scale_args: self
                 .scale_args
                 .iter()
-                .map(|arg| schemas::eu4::ModifierScaleArg {
+                .map(|arg| crate::game_data::ModifierScaleArg {
                     row: arg.row,
                     start: arg.start,
                     end: arg.end,
@@ -665,7 +665,7 @@ impl ModifierCatalog {
             numberings: self
                 .numbered
                 .iter()
-                .map(|(kind, names)| schemas::eu4::ModifierNumbering {
+                .map(|(kind, names)| crate::game_data::ModifierNumbering {
                     kind: *kind,
                     names: strs(names),
                 })
@@ -676,7 +676,10 @@ impl ModifierCatalog {
 
 /// Read the script files of a directory. A directory that the game version
 /// does not have is empty.
-fn read_dir<P: FileProvider + ?Sized>(fs: &P, dir: &str) -> anyhow::Result<Vec<(String, Vec<u8>)>> {
+fn read_dir<P: GameFileSource + ?Sized>(
+    fs: &P,
+    dir: &str,
+) -> anyhow::Result<Vec<(String, Vec<u8>)>> {
     fs.walk_directory(dir, &[".txt"])?
         .into_iter()
         .map(|path| {
@@ -719,7 +722,7 @@ const NUMBERED_SOURCES: &[(Kind, &str)] = &[
 const INCOMPLETE: &str = "the game source is incomplete, so recreate its bundle";
 
 /// Extract the modifier catalog of a game version.
-pub fn extract<P: FileProvider + ?Sized>(
+pub fn extract<P: GameFileSource + ?Sized>(
     fs: &P,
     localization: &HashMap<String, String>,
 ) -> anyhow::Result<ModifierCatalog> {
@@ -748,7 +751,7 @@ pub fn extract<P: FileProvider + ?Sized>(
 mod tests {
     use super::conditions::tests::program;
     use super::*;
-    use crate::DirectoryProvider;
+    use crate::game_data::game_install::TestFiles;
 
     #[test]
     fn test_fixed_point() {
@@ -815,12 +818,6 @@ mod tests {
     }
 
     fn try_catalog(files: &[(&str, &str)]) -> anyhow::Result<ModifierCatalog> {
-        let dir = tempfile::tempdir().unwrap();
-        for (path, data) in files {
-            let path = dir.path().join(path);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, data).unwrap();
-        }
         let localization = [
             ("aristocracy_ideas", "Aristocratic Ideas"),
             ("serfdom", "Serfdom"),
@@ -840,7 +837,7 @@ mod tests {
             .into_iter()
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect();
-        extract(&DirectoryProvider::new(dir.path()), &localization)
+        extract(&TestFiles::new(files), &localization)
     }
 
     #[test]

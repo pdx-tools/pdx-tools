@@ -3,7 +3,7 @@ import { LoadingState } from "@/components/LoadingState";
 import { TimeAgo } from "@/components/TimeAgo";
 import { useSession } from "@/features/account";
 import { Link } from "@/components/Link";
-import { ErrorCatcher, ErrorDisplay } from "@/features/errors";
+import { AsyncErrorDisplay, ErrorCatcher, ErrorDisplay } from "@/features/errors";
 import { FeedList } from "@/features/saves/FeedList";
 import { UserFeaturesPanel } from "@/features/account/UserFeaturesPanel";
 import { hasPermission, userId } from "@/lib/auth";
@@ -88,14 +88,20 @@ export default function UserRoute() {
 
           {canManageFeatures && <UserFeaturesPanel userId={user.user_id} />}
 
-          <ErrorCatcher
-            fallback={(args) => (
-              <ErrorDisplay {...args} className="m-8" title="Failed to load shared saves" />
-            )}
-          >
-            <Suspense fallback={<LoadingState />}>
-              <Await resolve={prefetch}>
-                {(dehydratedState) => (
+          <Suspense fallback={<LoadingState />}>
+            <Await
+              resolve={prefetch}
+              errorElement={
+                <AsyncErrorDisplay className="m-8" title="Failed to load shared saves" />
+              }
+            >
+              {(dehydratedState) => (
+                <ErrorCatcher
+                  key={user.user_id}
+                  fallback={(args) => (
+                    <ErrorDisplay {...args} className="m-8" title="Failed to load shared saves" />
+                  )}
+                >
                   <HydrationBoundary state={dehydratedState}>
                     <FeedList
                       query={{ user: user.user_id }}
@@ -103,10 +109,10 @@ export default function UserRoute() {
                       empty={<NoCampaigns isOwner={isOwner} userName={userName} />}
                     />
                   </HydrationBoundary>
-                )}
-              </Await>
-            </Suspense>
-          </ErrorCatcher>
+                </ErrorCatcher>
+              )}
+            </Await>
+          </Suspense>
         </div>
       </div>
     </WebPage>

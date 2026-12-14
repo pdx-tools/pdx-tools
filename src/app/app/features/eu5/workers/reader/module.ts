@@ -16,7 +16,6 @@ export async function readIdentity(file: File): Promise<SaveIdentity> {
   const meta = wasm_eu5.read_save_metadata(file);
   return {
     playthroughId: toPlaythroughId(meta.playthroughId),
-    campaignIdHint: null,
     date: meta.date,
   };
 }

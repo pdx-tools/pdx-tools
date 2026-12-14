@@ -32,8 +32,6 @@ export function useEu4OpenSave(): OpenSave | null {
     return {
       game: "eu4",
       playthroughId,
-      campaignIdHint: meta.campaign_id || null,
-
       multiplayer: meta.multiplayer,
       date,
       name,
@@ -59,8 +57,6 @@ export function Eu4CampaignProvider({
     (): CampaignAdapter => ({
       completion: "after-navigation",
       captureCarry: async () => ({ game: "eu4", payload: await captureEu4Carry(store) }),
-      // Each host and player of a multiplayer campaign writes another metadata campaign id.
-      laterUnknownFilesJoin: true,
     }),
     [store],
   );

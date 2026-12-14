@@ -1,4 +1,4 @@
-use crate::eu4::ConditionOp;
+use super::ConditionOp;
 
 /// What the 24 bit operand of a condition word is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -16,7 +16,7 @@ pub enum ConditionOperandKind {
 }
 
 impl ConditionOp {
-    /// The operand kind of an op. Each range is a group of atoms in eu4.rs.
+    /// The operand kind of an op. Each range is a group of atoms in game_data.rs.
     pub fn operand_kind(self) -> ConditionOperandKind {
         match self {
             ConditionOp::True

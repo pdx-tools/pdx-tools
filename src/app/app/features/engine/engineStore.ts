@@ -57,6 +57,21 @@ const useEngineStore = create<EngineState>()((set, get) => ({
   },
 }));
 
+/**
+ * Name the file of the save on screen, such as a watched autosave, without a
+ * load. Nothing changes when the page went to a save other than `previous`,
+ * which the result tells.
+ */
+export function replaceInput(
+  previous: Extract<SaveGameInput, { data: unknown }>["data"],
+  input: SaveGameInput,
+): boolean {
+  const current = useEngineStore.getState().input;
+  if (current === null || !("data" in current) || current.data !== previous) return false;
+  useEngineStore.setState({ input });
+  return true;
+}
+
 export const useSaveFileInput = () => useEngineStore((x) => x.input);
 export const useEngineActions = () => useEngineStore((x) => x.actions);
 export const isSaveLoaded = () => useEngineStore.getState().input !== null;

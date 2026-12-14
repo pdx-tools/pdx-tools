@@ -2,7 +2,7 @@ import { dayNumber, parseDate } from "@/features/timeline/date";
 import type { FeedSave } from "@/server-lib/fn/feed";
 import type { LocalSaveEntry } from "./localSaves";
 import { campaignMembership } from "./types";
-import type { CampaignSave, LocalSaveProblem, Membership, OpenSave, SaveIdentity } from "./types";
+import type { CampaignSave, LocalSaveProblem, OpenSave } from "./types";
 
 export type CampaignUpload = Pick<
   FeedSave,
@@ -21,8 +21,6 @@ type CampaignSaveInputs = {
   entries: readonly LocalSaveEntry[];
 
   openEntry: LocalSaveEntry | undefined;
-  /** See `CampaignAdapter`. */
-  laterUnknownFilesJoin?: boolean;
 };
 
 /** A save of the campaign that the list left out, because another save has its date. */
@@ -33,13 +31,7 @@ export type LeftOutSave = Readonly<{ save: CampaignSave; kept: CampaignSave }>;
  * Keep files selected with a campaign save visible while their membership is unknown.
  * The saves of the campaign that share a date with a point are left out.
  */
-export function mergeCampaign({
-  open,
-  uploads,
-  entries,
-  openEntry,
-  laterUnknownFilesJoin = false,
-}: CampaignSaveInputs): {
+export function mergeCampaign({ open, uploads, entries, openEntry }: CampaignSaveInputs): {
   saves: CampaignSave[];
   leftOut: LeftOutSave[];
 } {
@@ -87,23 +79,8 @@ export function mergeCampaign({
     ofGame.filter((x) => x.membership === "same").map((x) => x.entry.batch),
   );
   if (openEntry !== undefined) campaignBatches.add(openEntry.batch);
-  // A file added after the campaign's first known save is taken as one of
-  // its saves until a full parse says otherwise, unless its drop or its
-  // metadata id ties it to another campaign.
-  const start = Math.min(...campaignBatches);
-  const other = ofGame.filter((x) => x.membership === "different");
-  const otherBatches = new Set(other.map((x) => x.entry.batch));
-  const otherHints = new Set(other.map((x) => x.identity.campaignIdHint));
-  const added = (entry: LocalSaveEntry, identity: SaveIdentity, membership: Membership) =>
-    laterUnknownFilesJoin &&
-    membership === "unknown" &&
-    entry.batch > start &&
-    !otherBatches.has(entry.batch) &&
-    !(identity.campaignIdHint !== null && otherHints.has(identity.campaignIdHint));
-
   for (const { entry, identity, membership } of ofGame) {
-    const candidate = membership !== "same" && !campaignBatches.has(entry.batch);
-    if (candidate && !added(entry, identity, membership)) continue;
+    if (membership !== "same" && !campaignBatches.has(entry.batch)) continue;
     const isOpen = entry === openEntry;
     const date = isOpen ? open.date : identity.date;
     const day = dayNumber(date);
@@ -128,11 +105,6 @@ export function mergeCampaign({
       // Preserve a usable campaign save when a conflicting file has less reliable membership.
       if (
         current.isOpen ||
-        // A file taken in only until a full parse never displaces a save known to be of the campaign.
-        (laterUnknownFilesJoin &&
-          membership === "unknown" &&
-          current.membership === "same" &&
-          canOpen(current)) ||
         (!canOpen(entry) && canOpen(current)) ||
         (membership === "different" && current.membership !== "different")
       ) {

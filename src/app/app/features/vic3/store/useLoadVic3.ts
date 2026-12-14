@@ -111,7 +111,7 @@ export function useLoadVic3(save: Vic3SaveInput) {
         captureException(error);
       });
     return () => {
-      controller.abort("cancelling save load");
+      controller.abort();
     };
   }, [save]);
 

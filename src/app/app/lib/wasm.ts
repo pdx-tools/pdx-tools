@@ -1,6 +1,5 @@
 import { fetchOk } from "@/lib/fetch";
 import { check } from "@/lib/isPresent";
-import { transfer } from "comlink";
 
 type Allocated = {
   free(): void;
@@ -8,7 +7,7 @@ type Allocated = {
 
 type Wasm<P> = {
   default(path: { module_or_path: P }): Promise<unknown>;
-  melt(data: Uint8Array): Uint8Array;
+  melt(data: Uint8Array): Blob;
   set_tokens(tokens: Uint8Array): void;
 };
 
@@ -22,6 +21,15 @@ type StashOp =
       file: FileSystemFileHandle;
     }
   | { kind: "remote"; url: string };
+
+/** A folder of saves, and whether a save in it is of the open campaign. */
+export type WatchedFolder = {
+  handle: FileSystemDirectoryHandle;
+  /** Such as ".eu4". */
+  extension: string;
+  /** Throws for a save that cannot be read yet. */
+  accept: (data: Uint8Array) => boolean;
+};
 
 export function createWasmGame<WasmModule extends Wasm<P>, SaveFile extends Allocated, P>(
   mod: WasmModule,
@@ -80,12 +88,9 @@ export function createWasmGame<WasmModule extends Wasm<P>, SaveFile extends Allo
       }
     }
 
-    async melt(): Promise<Uint8Array<ArrayBuffer>> {
+    async melt(): Promise<Blob> {
       const data = await this.viewData();
-
-      // we know that wasm-bindgen does not return shared array buffers.
-      const melt = this.module.melt(data) as Uint8Array<ArrayBuffer>;
-      return transfer(melt, [melt.buffer]);
+      return this.module.melt(data);
     }
 
     stash(data: Uint8Array<ArrayBuffer>, stashOp: StashOp) {

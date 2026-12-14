@@ -26,7 +26,6 @@ it("does not mix games or known campaigns", () => {
           ...a,
           identity: {
             playthroughId: "other" as never,
-            campaignIdHint: null,
             date: { year: 1360, month: 1, day: 1 },
           },
         },

@@ -1,8 +1,11 @@
 import { Suspense } from "react";
+import { Await } from "react-router";
+import { HydrationBoundary } from "@tanstack/react-query";
+import type { DehydratedState } from "@tanstack/react-query";
 import { cx } from "class-variance-authority";
 import { Link } from "@/components/Link";
 import { LoadingState } from "@/components/LoadingState";
-import { ErrorCatcher, ErrorDisplay } from "@/features/errors";
+import { AsyncErrorDisplay, ErrorCatcher, ErrorDisplay } from "@/features/errors";
 import type { FeedGame } from "@/server-lib/fn/feed";
 import { FeedList } from "./FeedList";
 
@@ -43,7 +46,13 @@ function GameFilter({ game }: { game: FeedGame | undefined }) {
   );
 }
 
-export function SavesFeedPage({ game }: { game: FeedGame | undefined }) {
+export function SavesFeedPage({
+  game,
+  prefetch,
+}: {
+  game: FeedGame | undefined;
+  prefetch: Promise<DehydratedState>;
+}) {
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-8 p-5 md:p-9">
       <header className="flex flex-col gap-3">
@@ -53,13 +62,23 @@ export function SavesFeedPage({ game }: { game: FeedGame | undefined }) {
         <GameFilter game={game} />
       </header>
       <Suspense fallback={<LoadingState />}>
-        <ErrorCatcher
-          fallback={(args) => (
-            <ErrorDisplay {...args} className="m-8" title="Failed to load shared saves" />
-          )}
+        <Await
+          resolve={prefetch}
+          errorElement={<AsyncErrorDisplay className="m-8" title="Failed to load shared saves" />}
         >
-          <FeedList key={game ?? "all"} query={{ game }} />
-        </ErrorCatcher>
+          {(dehydratedState) => (
+            <ErrorCatcher
+              key={game ?? "all"}
+              fallback={(args) => (
+                <ErrorDisplay {...args} className="m-8" title="Failed to load shared saves" />
+              )}
+            >
+              <HydrationBoundary state={dehydratedState}>
+                <FeedList query={{ game }} />
+              </HydrationBoundary>
+            </ErrorCatcher>
+          )}
+        </Await>
       </Suspense>
     </div>
   );

@@ -7,12 +7,10 @@ struct Region {
     areas: Vec<String>,
 }
 
-pub fn parse_regions(data: &[u8]) -> HashMap<String, Vec<String>> {
-    let regions: HashMap<String, Region> = crate::eu4::deserialize(data).unwrap();
-    regions
-        .into_iter()
-        .map(|(key, val)| (key, val.areas))
-        .collect()
+pub fn parse_regions(data: &[u8]) -> anyhow::Result<HashMap<String, Vec<String>>> {
+    let regions: HashMap<String, Region> = super::deserialize(data)?;
+    let regions = regions.into_iter().map(|(key, val)| (key, val.areas));
+    Ok(regions.collect())
 }
 
 #[cfg(test)]
@@ -54,7 +52,7 @@ low_countries_region = {
 }         
         "#;
 
-        let regions = parse_regions(&data[..]);
+        let regions = parse_regions(&data[..]).unwrap();
         let guinea = vec![
             String::from("benin_area"),
             String::from("cap_verde_area"),

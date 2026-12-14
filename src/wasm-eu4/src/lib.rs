@@ -11,15 +11,16 @@ use eu4app::{
     MapPayloadKind, MapQuickTipPayload, ProvinceDetails, ProvinceDevDensity, Reparse, RootTree,
     SaveInfo, StatBreakdown, TagFilter, TimelineData, TimelineKind, WarInfo,
 };
-use eu4game::{game::Game, shared::Eu4Parser};
+use eu4game::{Eu4GameError, game::Game, shared::Eu4Parser};
 use eu4save::{
-    CountryTag, Eu4File, FailedResolveStrategy, MeltOptions, PdsDate, ProvinceId, models::Meta,
-    query::SaveCountry,
+    CountryTag, Eu4Error, Eu4File, FailedResolveStrategy, MeltOptions, PdsDate, ProvinceId,
+    models::Meta, query::SaveCountry,
 };
 use models::{CountriesManaExpenditure, CountryDevEfficiencies};
-use std::{collections::HashMap, io::Cursor};
+use std::{collections::HashMap, io::Write};
 use tsify::{Ts, Tsify};
 use wasm_bindgen::prelude::*;
+use wasm_pdx_core::blob::BlobWriter;
 
 /// A country tag from the UI. A tag that names no country in the save, like
 /// the player of a save without the player's country, is an error rather
@@ -34,6 +35,20 @@ fn save_country<'a>(ws: &'a Eu4Workspace, tag: &str) -> Result<SaveCountry<'a>, 
     ws.query()
         .save_country(&tag)
         .ok_or_else(|| JsError::new(&format!("Country {tag} is not in the save")))
+}
+
+/// A save that does not parse. When the file is at fault, the error tells the
+/// user why and is named for it, so the app shows it and does not report it.
+fn parse_error(error: Eu4GameError, data: &[u8]) -> JsError {
+    let Some(fault) = error.save_file_error(data) else {
+        return JsError::from(error);
+    };
+
+    let js = JsError::new(&fault.to_string());
+    JsValue::from(js.clone())
+        .unchecked_ref::<js_sys::Error>()
+        .set_name(fault.name());
+    js
 }
 
 fn into_ts<T>(value: T) -> Result<Ts<T>, JsError>
@@ -79,7 +94,7 @@ impl SaveFile {
         into_ts(
             self.ws
                 .reparse(playthrough, &save_data, tokens::get_tokens())
-                .map_err(JsError::from)?,
+                .map_err(|e| parse_error(e, &save_data))?,
         )
     }
 
@@ -455,8 +470,28 @@ impl TimelapseItem {
 pub fn parse_meta(data: &[u8]) -> Result<Ts<eu4save::models::Meta>, JsError> {
     wasm_pdx_core::console_error_panic_hook::set_once();
     let tokens = tokens::get_tokens();
-    let meta = eu4game::shared::parse_meta(data, tokens).map_err(JsError::from)?;
+    let meta = eu4game::shared::parse_meta(data, tokens).map_err(|e| parse_error(e, data))?;
     into_ts(meta)
+}
+
+/// The campaign and date of a save, for the campaign timeline.
+#[derive(Debug, serde::Serialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveIdentity {
+    playthrough_id: String,
+    date: eu4save::Eu4Date,
+}
+
+/// Read the exact campaign of a save without a full parse.
+#[wasm_bindgen]
+pub fn read_save_identity(data: &[u8]) -> Result<Ts<SaveIdentity>, JsError> {
+    wasm_pdx_core::console_error_panic_hook::set_once();
+    let tokens = tokens::get_tokens();
+    let meta = eu4game::shared::parse_meta(data, tokens)?;
+    into_ts(SaveIdentity {
+        playthrough_id: eu4game::shared::read_playthrough_id(data, tokens)?,
+        date: meta.date,
+    })
 }
 
 #[wasm_bindgen]
@@ -470,7 +505,8 @@ pub fn parse_save(
     let mut parser = Eu4Parser::new();
     let out = parser
         .parse_with(&save_data, tokens)
-        .or_else(|_| parser.with_debug(true).parse_with(&save_data, tokens))?;
+        .or_else(|_| parser.with_debug(true).parse_with(&save_data, tokens))
+        .map_err(|e| parse_error(e, &save_data))?;
 
     // The version of the game data, like 1.37, which for a save of a version
     // without game data of its own is another
@@ -486,26 +522,26 @@ pub fn parse_save(
 }
 
 #[wasm_bindgen]
-pub fn melt(data: &[u8]) -> Result<js_sys::Uint8Array, JsError> {
-    if pdx_zstd::is_zstd_compressed(data) {
-        let inflated = pdx_zstd::decode_all(data)
-            .map_err(|e| JsError::new(&format!("Decompression error: {}", e)))?;
-        _melt(&inflated)
-    } else {
-        _melt(data)
-    }
+pub fn melt(data: &[u8]) -> Result<web_sys::Blob, JsError> {
+    let mut out = BlobWriter::new();
+    _melt(data, &mut out)?;
+    Ok(out.finish()?)
 }
 
-fn _melt(data: &[u8]) -> Result<js_sys::Uint8Array, JsError> {
-    let mut output = Cursor::new(Vec::new());
-    Eu4File::from_slice(data)
-        .and_then(|file| {
-            file.melt(
-                MeltOptions::new().on_failed_resolve(FailedResolveStrategy::Ignore),
-                tokens::get_tokens(),
-                &mut output,
-            )
-        })
-        .map(|_| js_sys::Uint8Array::from(output.get_ref().as_slice()))
-        .map_err(JsError::from)
+fn _melt(data: &[u8], out: &mut impl Write) -> Result<(), Eu4Error> {
+    // A Zstd stream holds a save without a zip, which may be binary, so it is
+    // parsed like any other save.
+    let inflated;
+    let data = if pdx_zstd::is_zstd_compressed(data) {
+        inflated = pdx_zstd::decode_all(data)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string()))?;
+        &inflated
+    } else {
+        data
+    };
+
+    let file = Eu4File::from_slice(data)?;
+    let options = MeltOptions::new().on_failed_resolve(FailedResolveStrategy::Ignore);
+    file.melt(options, tokens::get_tokens(), out)?;
+    Ok(())
 }

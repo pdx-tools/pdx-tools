@@ -40,6 +40,7 @@ import { figureOf } from "../features/campaign/figures";
 import type { FamilyId, FigureId } from "../features/campaign/figures";
 import { DEFAULT_MANA_VIEW } from "../features/campaign/mana";
 import type { ManaView } from "../features/campaign/mana";
+import { localSaveName } from "@/features/campaign/types";
 import type { FileVersion } from "@/features/campaign/types";
 import type { Eu4SaveInput } from "./useLoadEu4";
 
@@ -144,6 +145,7 @@ type Eu4State = Eu4StateProps & {
       achievements: AchievementsScore;
       countries: EnhancedCountryInfo[];
       fileVersion: FileVersion | null;
+      input: Eu4SaveInput;
     }) => Promise<void>;
     zoomIn: () => void;
     zoomOut: () => void;
@@ -160,6 +162,16 @@ export type CampaignSheet = {
   mana: ManaView;
   expanded: boolean;
 };
+
+/** An input that names the save on screen, so the page input that changes to it is not a load. */
+let shownInput: Eu4SaveInput | null = null;
+
+/** Whether `input` is the save on screen. Any other input is a load, which ends the mark. */
+export function isShownInput(input: Eu4SaveInput): boolean {
+  if (input === shownInput) return true;
+  shownInput = null;
+  return false;
+}
 
 export type Eu4Store = StoreApi<Eu4State>;
 type Eu4StoreInit = Eu4StateProps & {
@@ -545,7 +557,7 @@ export const createEu4Store = async ({
           country: frame.country,
         });
       },
-      async updateSave({ meta, achievements, countries, fileVersion }) {
+      async updateSave({ meta, achievements, countries, fileVersion, input }) {
         // The worker dropped its cursor with the reparse. Re-read only the
         // timelines that have been read before; the rest load on demand.
         const kinds = Object.keys(get().timelines) as TimelineKind[];
@@ -558,6 +570,11 @@ export const createEu4Store = async ({
         set({
           save: {
             ...get().save,
+            input,
+            saveInfo:
+              input.kind === "server"
+                ? get().save.saveInfo
+                : { kind: "sync", data: localSaveName(input) },
             fileVersion,
             meta,
             achievements,

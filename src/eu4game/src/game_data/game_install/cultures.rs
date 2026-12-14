@@ -67,7 +67,7 @@ impl<'de> Deserialize<'de> for CultureGroup {
 
 /// The culture groups of a file of common/cultures by name
 pub fn parse_cultures(data: &[u8]) -> anyhow::Result<HashMap<String, CultureGroup>> {
-    Ok(crate::eu4::deserialize(data)?)
+    Ok(super::deserialize(data)?)
 }
 
 #[cfg(test)]

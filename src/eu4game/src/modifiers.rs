@@ -1,12 +1,12 @@
 //! Read the modifier catalog of the game data: every source of modifiers in
 //! the game's script, its entries, and the condition under which it applies.
-//! See [`schemas::eu4::ModifierCatalog`] for the layout.
+//! See [`crate::game_data::ModifierCatalog`] for the layout.
 
-use eu4save::ProvinceId;
-pub use schemas::ConditionOperandKind;
-pub use schemas::eu4::{
-    ConditionOp, ConditionScope, ModifierRole, ModifierScale, ModifierScope, ModifierSourceKind,
+pub use crate::game_data::{
+    ConditionOp, ConditionOperandKind, ConditionScope, ModifierRole, ModifierScale, ModifierScope,
+    ModifierSourceKind,
 };
+use eu4save::ProvinceId;
 
 /// Modifier values and condition numbers are fixed point in ten-thousandths.
 pub const MODIFIER_VALUE_SCALE: i32 = 10_000;
@@ -46,11 +46,11 @@ impl ModifierEntry {
 /// The modifier catalog of a game version.
 #[derive(Debug, Clone, Copy)]
 pub struct ModifierCatalog<'a> {
-    data: &'a schemas::eu4::ModifierCatalog<'a>,
+    data: &'a crate::game_data::ModifierCatalog<'a>,
 }
 
 impl<'a> ModifierCatalog<'a> {
-    pub(crate) fn new(data: &'a schemas::eu4::ModifierCatalog<'a>) -> Self {
+    pub(crate) fn new(data: &'a crate::game_data::ModifierCatalog<'a>) -> Self {
         Self { data }
     }
 
@@ -177,7 +177,7 @@ pub struct ModifierRow<'a> {
 }
 
 impl<'a> ModifierRow<'a> {
-    fn data(&self) -> &'a schemas::eu4::ModifierCatalog<'a> {
+    fn data(&self) -> &'a crate::game_data::ModifierCatalog<'a> {
         self.catalog.data
     }
 
@@ -327,7 +327,7 @@ impl<'a> ConditionProgram<'a> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded"))]
 mod tests {
     use super::*;
     use crate::game::Game;
@@ -561,9 +561,9 @@ mod tests {
         }
         let game = Game::embedded(37);
         let climate = |id| game.get_province(&ProvinceId::new(id)).unwrap().climate;
-        assert_eq!(climate(1), schemas::eu4::Climate::Temperate);
-        assert_eq!(climate(1164), schemas::eu4::Climate::Tropical);
-        assert_eq!(climate(427), schemas::eu4::Climate::Arid);
-        assert_eq!(climate(1034), schemas::eu4::Climate::Arctic);
+        assert_eq!(climate(1), crate::game_data::Climate::Temperate);
+        assert_eq!(climate(1164), crate::game_data::Climate::Tropical);
+        assert_eq!(climate(427), crate::game_data::Climate::Arid);
+        assert_eq!(climate(1034), crate::game_data::Climate::Arctic);
     }
 }

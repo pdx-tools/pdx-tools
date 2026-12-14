@@ -35,12 +35,9 @@ export function toPlaythroughId(raw: string): PlaythroughId | null {
   return raw === "" ? null : (raw as PlaythroughId);
 }
 
-/** Campaign identity and date, with unknown fields left null. */
+/** Campaign identity and date, with an unknown campaign left null. */
 export type SaveIdentity = Readonly<{
-  /** EU4 needs a full parse to determine the exact campaign identity. */
   playthroughId: PlaythroughId | null;
-  /** Matching EU4 metadata IDs indicate the same campaign. Different IDs are inconclusive. */
-  campaignIdHint: string | null;
   date: DateComponents;
 }>;
 
@@ -50,9 +47,6 @@ export type Membership = "same" | "different" | "unknown";
 export function campaignMembership(save: SaveIdentity, open: SaveIdentity): Membership {
   if (save.playthroughId !== null && open.playthroughId !== null) {
     return save.playthroughId === open.playthroughId ? "same" : "different";
-  }
-  if (save.campaignIdHint !== null && save.campaignIdHint === open.campaignIdHint) {
-    return "same";
   }
   return "unknown";
 }

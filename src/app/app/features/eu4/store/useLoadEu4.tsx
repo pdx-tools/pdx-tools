@@ -10,7 +10,7 @@ import { useRef, useEffect, useReducer } from "react";
 import type { Dispatch } from "react";
 import { shaderUrls, fetchProvinceUniqueIndex, resourceUrls } from "../features/map/resources";
 import { getEu4Worker } from "../worker/getEu4Worker";
-import { initialEu4CountryFilter, createEu4Store, loadSettings } from "./eu4Store";
+import { initialEu4CountryFilter, createEu4Store, isShownInput, loadSettings } from "./eu4Store";
 import type { Eu4Store } from "./eu4Store";
 import { dataUrls, gameVersion } from "@/lib/game_gen";
 import { pdxAbortController } from "@/lib/abortController";
@@ -158,6 +158,11 @@ async function loadEu4Save(
         }).then(res, reject);
       }));
 
+  // The map tasks settle while the load awaits the save, so mark them handled.
+  // A failure then reaches the load's error path once, and not Sentry first as
+  // an unhandled rejection.
+  shadersTask.catch(() => {});
+
   const initTasks = Promise.all([
     run({
       fn: () => worker.initializeWasm(),
@@ -183,6 +188,7 @@ async function loadEu4Save(
     kind: "Save parsed",
     game: "eu4",
     source: save.kind === "server" ? "remote" : "local",
+    step: campaignTransitions.opening() !== null,
   });
 
   const resources = resourceUrls(version);
@@ -235,6 +241,9 @@ async function loadEu4Save(
       }),
     )
     .then((map) => new MapController(mapWorker, map, mapCanvas, mapContainer));
+  // The load awaits the map last. When an earlier step fails or the load is
+  // cancelled, nothing awaits it, so its rejection must not go unhandled.
+  mapControllerTask.catch(() => {});
 
   const dataVersion = gameVersion(version);
   const [gameData, provincesUniqueIndex] = await Promise.all([
@@ -253,15 +262,11 @@ async function loadEu4Save(
     }),
   ]);
 
-  const saveTask = run({
+  const { meta, achievements, defaultSelectedTag } = await run({
     fn: () => worker.eu4GameParse(dataVersion, gameData, provincesUniqueIndex),
     name: "save deserialized",
     progress: 40,
   });
-
-  signal.throwIfAborted();
-
-  const { meta, achievements, defaultSelectedTag } = await saveTask;
   const [countries, mapPosition] = await Promise.all([
     run({
       fn: () => worker.eu4GetCountries(),
@@ -342,8 +347,13 @@ export const useLoadEu4 = (save: Eu4SaveInput) => {
       return;
     }
 
+    if (isShownInput(save) && storeRef.current !== null) {
+      return;
+    }
+
     const controller = pdxAbortController();
     const settings = loadSettings();
+    // The watch of the save on screen ends, even when this load fails.
     loadEu4Save(
       save,
       mapCanvas.current,
@@ -384,7 +394,7 @@ export const useLoadEu4 = (save: Eu4SaveInput) => {
       });
 
     return () => {
-      controller.abort("cancelling save load");
+      controller.abort();
     };
   }, [save, mapContainer]);
 

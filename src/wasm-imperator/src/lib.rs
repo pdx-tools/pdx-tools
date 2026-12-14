@@ -4,8 +4,9 @@ use imperator_save::{
     models::{Metadata, Save},
 };
 use serde::Serialize;
-use std::io::Cursor;
+use std::io::Write;
 use wasm_bindgen::prelude::*;
+use wasm_pdx_core::blob::BlobWriter;
 
 mod tokens;
 pub use tokens::*;
@@ -69,17 +70,16 @@ pub fn parse_save(data: &[u8]) -> Result<SaveFile, JsError> {
     Ok(s)
 }
 
-fn _melt(data: &[u8]) -> Result<Vec<u8>, ImperatorError> {
+fn _melt(data: &[u8], out: &mut impl Write) -> Result<(), ImperatorError> {
     let file = ImperatorFile::from_slice(data)?;
-    let mut out = Cursor::new(Vec::new());
     let options = MeltOptions::new().on_failed_resolve(FailedResolveStrategy::Ignore);
-    (&file).melt(options, tokens::get_tokens(), &mut out)?;
-    Ok(out.into_inner())
+    (&file).melt(options, tokens::get_tokens(), out)?;
+    Ok(())
 }
 
 #[wasm_bindgen]
-pub fn melt(data: &[u8]) -> Result<js_sys::Uint8Array, JsError> {
-    _melt(data)
-        .map(|x| js_sys::Uint8Array::from(x.as_slice()))
-        .map_err(JsError::from)
+pub fn melt(data: &[u8]) -> Result<web_sys::Blob, JsError> {
+    let mut out = BlobWriter::new();
+    _melt(data, &mut out)?;
+    Ok(out.finish()?)
 }

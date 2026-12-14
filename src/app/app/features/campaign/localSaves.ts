@@ -318,7 +318,6 @@ export function createLocalSaveRegistry(
       return;
     const identity: SaveIdentity = {
       playthroughId: open.playthroughId,
-      campaignIdHint: open.campaignIdHint,
       date: open.date,
     };
     const known = entry.identity;
@@ -327,7 +326,6 @@ export function createLocalSaveRegistry(
       (version !== null && entry.version !== null && sameFileVersion(version, entry.version));
     if (
       known?.playthroughId === identity.playthroughId &&
-      known.campaignIdHint === identity.campaignIdHint &&
       sameDate(known.date, identity.date) &&
       sameVersion
     )

@@ -179,6 +179,7 @@ depends = ["setup:wasm", "tokenize"]
 run = [
     "cargo test -p wasm-*",
     "cargo test -p wasm-eu5 --target wasm32-unknown-unknown",
+    "cargo test -p wasm-pdx-core --target wasm32-unknown-unknown",
 ]
 hide = true
 

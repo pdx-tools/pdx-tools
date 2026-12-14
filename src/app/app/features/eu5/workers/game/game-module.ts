@@ -488,14 +488,11 @@ const loadSaveInner = async (
       const dataArray = new Uint32Array(locationArray);
       return new Blob([dataArray.buffer], { type: "application/octet-stream" });
     },
-    melt: async (): Promise<Uint8Array<ArrayBuffer>> => {
+    melt: async (): Promise<Blob> => {
       // We re-read the save file so that we don't have to keep a potentially
       // large, uncompressed file in memory.
       const saveData = await timeAsync("Read Save File", () => readFile());
-      return timeSync(
-        "Melt save file",
-        () => wasm_eu5.melt(new Uint8Array(saveData)) as Uint8Array<ArrayBuffer>,
-      );
+      return timeSync("Melt save file", () => wasm_eu5.melt(new Uint8Array(saveData)));
     },
     onHoverDisplayUpdate: (callback: (data: DisplayData) => void) => {
       hoverDisplayCallback = callback;
