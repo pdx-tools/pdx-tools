@@ -298,7 +298,7 @@ export function DataTable<TData extends RowData & Partial<{ rowSpan: number }>>(
                 {...(onRow && {
                   tabIndex: 0,
                   className:
-                    "group cursor-pointer hover:bg-gray-200/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-600 dark:hover:bg-gray-600/50",
+                    "group/row cursor-pointer hover:bg-gray-200/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-600 dark:hover:bg-gray-600/50",
                   onMouseEnter: () => onRow.hover?.(row.original),
                   onFocus: () => onRow.focus?.(row.original),
                   onClick: (event: React.MouseEvent<HTMLTableRowElement>) => {
@@ -433,7 +433,7 @@ function cellClassName<TData extends RowData>(cell: AppCell<TData, unknown>): st
 }
 
 /** Text that names where pressing its row goes, styled as a link */
-export const rowLink = "text-sky-700 group-hover:underline dark:text-sky-400";
+export const rowLink = "text-sky-700 group-hover/row:underline dark:text-sky-400";
 
 /**
  * A click on the row itself, not on a control of a cell nor inside the
