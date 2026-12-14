@@ -8,7 +8,6 @@ vi.mock("./importScheduler", () => ({
   importBatch: (files: File[], _parser: unknown, sink: unknown, options: unknown) =>
     mocks.importBatch(files, options, sink),
 }));
-import { analysisAdmission } from "./admission";
 import { campaignAnalysisState } from "./analysisState";
 import type { AnalysisHistory, CampaignAnalysisState } from "./analysisState";
 import { campaignAnalyzer } from "./analyzeCampaign";

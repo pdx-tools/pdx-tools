@@ -10,7 +10,6 @@ import type {
   AnalysisStore,
   Answers,
   DescriptorOf,
-  ResidentMemory,
   Async,
   Batch,
   QueryOutcome,
