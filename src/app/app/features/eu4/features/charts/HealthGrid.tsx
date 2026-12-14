@@ -10,13 +10,14 @@ import { Alert } from "@/components/Alert";
 import { createColumnHelper } from "@/lib/tanstack-table";
 import type { AppSortFn } from "@/lib/tanstack-table";
 import { Table } from "@/components/Table";
-import type { HealthDatum, LeaderDatum } from "@/wasm/wasm_eu4";
+import type { HealthDatum, HealthStat, LeaderDatum } from "@/wasm/wasm_eu4";
 import { GameIconSprite, iconSpriteTitle } from "../../components/icons";
 import { LandForceStrengthTooltip } from "../../components/LandForceStrengthTooltip";
 import { NavalForceStrengthTooltip } from "../../components/NavalForceStrengthTooltip";
 import { DataTable } from "@/components/DataTable";
 import { cx } from "class-variance-authority";
 import { MoraleText } from "../../components/MoraleText";
+import { CountryStatPopover } from "../../components/stat-breakdown/CountryStatPopover";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const healthSort: AppSortFn<any> = (rowA, rowB, column) =>
@@ -147,14 +148,44 @@ const columns = [
       <Table.ColumnHeader
         column={column}
         className="justify-end"
-        title="Land morale (estimate)"
+        title={iconSpriteTitle.land_morale}
         icon={<GameIconSprite src="land_morale" alt="" />}
       />
     ),
     meta: {
-      className: (x: HealthDatum) => cx("no-break text-right", colorToClass(x.color)),
+      className: (x: HealthStat) => cx("no-break text-right", colorToClass(x.color)),
     },
-    cell: (info) => <MoraleText value={info.getValue().value} />,
+    cell: ({ row, getValue }) => (
+      <CountryStatPopover
+        tag={row.original.tag}
+        name={row.original.name}
+        stat="landMorale"
+        summary={{ total: getValue().value, range: getValue().range }}
+      />
+    ),
+  }),
+
+  columnHelper.accessor("discipline", {
+    sortFn: healthSort,
+    header: ({ column }) => (
+      <Table.ColumnHeader
+        column={column}
+        className="justify-end"
+        title={iconSpriteTitle.discipline}
+        icon={<GameIconSprite src="discipline" alt="" />}
+      />
+    ),
+    meta: {
+      className: (x: HealthStat) => cx("no-break text-right", colorToClass(x.color)),
+    },
+    cell: ({ row, getValue }) => (
+      <CountryStatPopover
+        tag={row.original.tag}
+        name={row.original.name}
+        stat="discipline"
+        summary={{ total: getValue().value, range: getValue().range }}
+      />
+    ),
   }),
 
   columnHelper.accessor("forceStrength", {
@@ -416,6 +447,7 @@ export const HealthGrid = () => {
               ["general_maneuver", x.bestGeneral.maneuver],
               ["general_siege", x.bestGeneral.siege],
               ["land_morale", x.landMorale.value],
+              ["discipline", x.discipline.value],
               ["army_tradition", x.armyTradition.value],
               ["manpower_balance", x.netManpower.value],
               ["force_strength", x.forceStrength.value],

@@ -18,7 +18,7 @@ import type { MapPayload, QuickTipPayload } from "../types/map";
 import { workLedgerData } from "../utils/ledger";
 import { expandLosses } from "../utils/losses";
 import { wasm } from "./common";
-import type { ActiveWarParticipant, Wars } from "@/wasm/wasm_eu4";
+import type { ActiveWarParticipant, CountryStat, Wars } from "@/wasm/wasm_eu4";
 import { timeSync } from "@/lib/timeit";
 import { createBudget } from "../features/country-details/budget";
 export * from "./init";
@@ -147,6 +147,10 @@ export function eu4GetProvinceDevelopmentCost(
   adjustment: number | undefined,
 ) {
   return wasm.save.get_province_development_cost(provinceId, countryAdjustment, adjustment);
+}
+
+export function eu4GetCountryStat(tag: string, stat: CountryStat) {
+  return wasm.save.get_country_stat(tag, stat);
 }
 
 export function eu4GetCountryProvinceCulture(tag: string): CountryCulture[] {

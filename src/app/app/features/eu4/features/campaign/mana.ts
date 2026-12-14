@@ -44,7 +44,7 @@ export const useFullName: Record<ManaUse, string> = {
   leaders: "Leaders, army and fleet actions",
   other: "Other",
 };
-/** A use in a note, after "spent on": "no admin mana spent on technology". */
+/** A use after "spent on": "No country of the chart spent admin mana on technology." */
 const useSentence: Record<ManaUse, string> = {
   tech: "technology",
   ideas: "ideas",

@@ -117,21 +117,23 @@ it("reads a stopped save again once the campaign resumes", async () => {
   expect(analyze).toHaveBeenCalledTimes(2);
 });
 
-it("lets failed saves take no place in an import", () => {
+it("lets failed saves take no place in an import, until their version is known", () => {
   hooks.slots = [];
   const history = create<CampaignAnalysisState>()((set) => campaignAnalysisState(set));
   history.getState().enableAnalysis("campaign");
-  const entries = Array.from(
-    { length: 1002 },
-    (_, i) =>
-      ({
-        id: `local-${i}`,
-        version: { size: 1, lastModified: 1 },
-        ref: { kind: "handle" },
-      }) as unknown as LocalSaveEntry,
-  );
+  const entry = (id: string, version: { size: number; lastModified: number } | null) =>
+    ({ id, version, ref: { kind: "handle" } }) as unknown as LocalSaveEntry;
+  const entries = [
+    entry("unknown", null),
+    ...Array.from({ length: 1002 }, (_, i) => entry(`local-${i}`, { size: 1, lastModified: 1 })),
+  ];
   history.setState({
-    failedSources: { "local-0": { version: { size: 1, lastModified: 1 }, error: "bad save" } },
+    failedSources: {
+      "local-0": { version: { size: 1, lastModified: 1 }, error: "bad save" },
+      // Saves that failed before their version was known: one is known now.
+      "local-1": { version: null, error: "NotFoundError" },
+      unknown: { version: null, error: "NotFoundError" },
+    },
   });
   const analyze = vi.fn(async () => {});
   hooks.at = 0;
@@ -147,30 +149,4 @@ it("lets failed saves take no place in an import", () => {
   expect(batch).toHaveLength(1000);
   expect(batch[0].id).toBe("local-1");
   expect(batch.at(-1)!.id).toBe("local-1000");
-});
-
-it("reads a save that failed before its version was known, once the version is known", () => {
-  hooks.slots = [];
-  const history = create<CampaignAnalysisState>()((set) => campaignAnalysisState(set));
-  history.getState().enableAnalysis("campaign");
-  const entry = (id: string, version: { size: number; lastModified: number } | null) =>
-    ({ id, version, ref: { kind: "handle" } }) as unknown as LocalSaveEntry;
-  history.setState({
-    failedSources: {
-      known: { version: null, error: "NotFoundError" },
-      unknown: { version: null, error: "NotFoundError" },
-    },
-  });
-  const analyze = vi.fn(async () => {});
-  hooks.at = 0;
-  useCampaignAutoAnalysis({
-    history,
-    claim: () => {},
-    playthroughId: "campaign",
-    featureEnabled: true,
-    pending: () => [entry("known", { size: 1, lastModified: 1 }), entry("unknown", null)],
-    analyze,
-  });
-  const batch = (analyze.mock.calls as unknown as [LocalSaveEntry[]][])[0][0];
-  expect(batch.map((x) => x.id)).toEqual(["known"]);
 });

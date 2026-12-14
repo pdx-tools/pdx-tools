@@ -1,7 +1,10 @@
 //! Compile trigger blocks into postfix programs for a three-valued stack
 //! machine. See `ConditionOp` in the game data model for the word layout.
 
-use super::fixed_point;
+use super::{
+    fixed_point,
+    sources::{sub, subs},
+};
 use crate::game_data::{ConditionOp as Op, ConditionScope as Scope};
 use jomini::{
     Encoding, Windows1252Encoding,
@@ -10,7 +13,7 @@ use jomini::{
         syntax::{Block, Field, Item, Parse, Value},
     },
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 const MAX_OPERAND: u32 = (1 << 24) - 1;
 
@@ -37,10 +40,6 @@ const ATOMS: &[(&[u8], Atom)] = &[
     (
         b"has_government_mechanic",
         Atom::Str(Op::HasGovernmentMechanic),
-    ),
-    (
-        b"has_government_attribute",
-        Atom::Str(Op::HasGovernmentAttribute),
     ),
     (b"has_reform", Atom::Str(Op::HasReform)),
     (b"government", Atom::Str(Op::Government)),
@@ -88,6 +87,8 @@ const ATOMS: &[(&[u8], Atom)] = &[
         Atom::Str(Op::SecondaryReligionGroup),
     ),
     (b"is_subject_of_type", Atom::Str(Op::IsSubjectOfType)),
+    (b"war_with", Atom::Str(Op::WarWith)),
+    (b"truce_with", Atom::Str(Op::TruceWith)),
     (b"province_id", Atom::Province(Op::ProvinceId)),
     (b"owns", Atom::Province(Op::Owns)),
     (b"owns_core_province", Atom::Province(Op::OwnsCoreProvince)),
@@ -127,6 +128,7 @@ const ATOMS: &[(&[u8], Atom)] = &[
         b"revolution_target_exists",
         Atom::Bool(Op::RevolutionTargetExists),
     ),
+    (b"exists", Atom::Bool(Op::Exists)),
     (b"stability", Atom::Num(Op::Stability)),
     (b"prestige", Atom::Num(Op::Prestige)),
     (b"legitimacy", Atom::Num(Op::Legitimacy)),
@@ -151,6 +153,7 @@ const ATOMS: &[(&[u8], Atom)] = &[
     (b"adm", Atom::Num(Op::Adm)),
     (b"dip", Atom::Num(Op::Dip)),
     (b"mil", Atom::Num(Op::Mil)),
+    (b"land_maintenance", Atom::Num(Op::LandMaintenance)),
     (b"estate_loyalty", Atom::Estate(Op::EstateLoyalty)),
     (b"estate_influence", Atom::Estate(Op::EstateInfluence)),
 ];
@@ -174,6 +177,9 @@ fn compares_scopes(op: Op) -> bool {
             | Op::WasTag
             | Op::ControlledBy
             | Op::OwnedBy
+            | Op::WarWith
+            | Op::TruceWith
+            | Op::WarDefender
             | Op::Religion
             | Op::ReligionGroup
             | Op::SecondaryReligion
@@ -294,16 +300,17 @@ impl Conditions {
     /// scope.
     pub fn compile<'t, 'a>(
         &mut self,
-        scripted: &ScriptedTriggers<'t, 'a>,
+        script: &Script<'t, 'a>,
         scope: Scope,
         atoms: &[u32],
         blocks: &[Block<'t, 'a>],
     ) -> anyhow::Result<u32> {
         let mut compiler = Compiler {
             conditions: self,
-            scripted,
+            script,
             words: atoms.to_vec(),
             params: Vec::new(),
+            attributes: Vec::new(),
         };
         let mut pushed = atoms.len();
         for block in blocks {
@@ -317,32 +324,73 @@ impl Conditions {
     }
 }
 
-/// The trigger bodies of common/scripted_triggers by name.
+/// The parts of the script that triggers refer to by name.
 #[derive(Debug)]
-pub struct ScriptedTriggers<'t, 'a> {
+pub struct Script<'t, 'a> {
+    /// The bodies of common/scripted_triggers
     triggers: HashMap<&'a [u8], Block<'t, 'a>>,
+    /// The reforms of common/government_reforms that give each custom
+    /// attribute. Without the attributes that another reform takes away, as it
+    /// is not known which reform prevails.
+    attributes: HashMap<&'a [u8], Vec<Giver<'t, 'a>>>,
 }
 
-impl<'t, 'a> ScriptedTriggers<'t, 'a> {
-    pub fn new(parses: &'t [Parse<'a>]) -> Self {
+/// A reform that gives an attribute, and the trigger that it does so under
+type Giver<'t, 'a> = (&'a [u8], Option<Block<'t, 'a>>);
+
+impl<'t, 'a> Script<'t, 'a> {
+    pub fn new(triggers: &'t [Parse<'a>], reforms: &'t [Parse<'a>]) -> Self {
+        fn blocks<'t, 'a>(
+            parses: &'t [Parse<'a>],
+        ) -> impl Iterator<Item = (&'a [u8], Block<'t, 'a>)> {
+            let fields = parses.iter().flat_map(|parse| parse.ast().fields());
+            fields.filter_map(|x| Some((x.key().as_bytes(), x.value()?.as_block()?)))
+        }
+
         // Of duplicate definitions the first is kept, as for modifier sources
-        let mut triggers = HashMap::new();
-        let fields = parses.iter().flat_map(|parse| parse.ast().fields());
-        for field in fields {
-            if let Some(block) = field.value().and_then(|v| v.as_block()) {
-                triggers.entry(field.key().as_bytes()).or_insert(block);
+        let mut trigger_blocks = HashMap::new();
+        for (name, block) in blocks(triggers) {
+            trigger_blocks.entry(name).or_insert(block);
+        }
+
+        let mut attributes = HashMap::<_, Vec<_>>::new();
+        let mut taken = HashSet::new();
+        for (reform, block) in blocks(reforms) {
+            let conditional = subs(block, b"conditional");
+            let conditional = conditional.map(|x| (sub(x, b"allow"), x));
+            for (allow, block) in std::iter::once((None, block)).chain(conditional) {
+                let fields = subs(block, b"custom_attributes").flat_map(|x| x.fields());
+                for field in fields {
+                    let attribute = field.key().as_bytes();
+                    let value = field.value().and_then(|x| x.as_scalar_token());
+                    if value.is_some_and(|x| x.as_bytes() == b"yes") {
+                        attributes
+                            .entry(attribute)
+                            .or_default()
+                            .push((reform, allow));
+                    } else {
+                        taken.insert(attribute);
+                    }
+                }
             }
         }
-        Self { triggers }
+        attributes.retain(|attribute, _| !taken.contains(attribute));
+
+        Self {
+            triggers: trigger_blocks,
+            attributes,
+        }
     }
 }
 
 struct Compiler<'c, 's, 't, 'a> {
     conditions: &'c mut Conditions,
-    scripted: &'s ScriptedTriggers<'t, 'a>,
+    script: &'s Script<'t, 'a>,
     words: Vec<u32>,
     /// The arguments of each scripted trigger being inlined
     params: Vec<HashMap<Vec<u8>, Vec<u8>>>,
+    /// The government attributes whose reforms are being inlined
+    attributes: Vec<Vec<u8>>,
 }
 
 /// Whether a list of statements drops the ones that are always true, as a
@@ -603,14 +651,68 @@ impl<'t, 'a> Compiler<'_, '_, 't, 'a> {
                 self.conjunction(block)?;
                 self.push(Op::ExitScope, 0);
             }
+            b"any_country" | b"any_known_country" | b"any_province" | b"crusade_target" => {
+                let Some(block) = block else {
+                    self.unsupported(key)?;
+                    return Ok(true);
+                };
+                let op = match lower.as_slice() {
+                    b"any_province" => Op::AnyProvince,
+                    b"crusade_target" => Op::CrusadeTarget,
+                    _ => Op::AnyCountry,
+                };
+                let start = self.words.len();
+                self.push(op, 0);
+                self.conjunction(block)?;
+                let body = self.words.len() - start - 1;
+                self.words[start] = word(op, body as u32);
+            }
+            b"is_in_war" => {
+                let mut fields = block.into_iter().flat_map(|x| x.fields());
+                match (fields.next(), fields.next()) {
+                    (Some(field), None) if field.key_is(b"defenders") => {
+                        self.atom(key, Atom::Str(Op::WarDefender), field.op(), field.value())?;
+                    }
+                    _ => self.unsupported(key)?,
+                }
+            }
+            b"has_government_attribute" => {
+                let attribute = self.scalar(value).unwrap_or_default();
+                let reforms = self.script.attributes.get(attribute.as_slice());
+                // An allow can ask for the attribute that it gives
+                let repeated = self.attributes.contains(&attribute);
+                let deep = self.params.len() >= MAX_INLINE_DEPTH;
+                let Some(reforms) = reforms.filter(|_| !repeated && !deep) else {
+                    self.unsupported(key)?;
+                    return Ok(true);
+                };
+                self.attributes.push(attribute);
+                for &(reform, allow) in reforms {
+                    let reform = Windows1252Encoding::new().decode(reform);
+                    let reform = self.conditions.string(&reform)?;
+                    self.push(Op::HasReform, reform);
+                    if let Some(allow) = allow {
+                        // A script of its own, without the arguments of a caller
+                        self.params.push(HashMap::new());
+                        let result = self.conjunction(allow);
+                        self.params.pop();
+                        result?;
+                        self.push(Op::And, 2);
+                    }
+                }
+                if reforms.len() > 1 {
+                    self.push(Op::Or, reforms.len() as u32);
+                }
+                self.attributes.pop();
+            }
             b"always" => match self.scalar(value).as_deref() {
                 Some(b"yes") => self.push(Op::True, 0),
                 Some(b"no") => self.push(Op::False, 0),
                 _ => self.unsupported(key)?,
             },
             _ => {
-                let scripted = self.scripted.triggers.get(key);
-                let scripted = scripted.or_else(|| self.scripted.triggers.get(lower.as_slice()));
+                let scripted = self.script.triggers.get(key);
+                let scripted = scripted.or_else(|| self.script.triggers.get(lower.as_slice()));
                 if let Some(&body) = scripted {
                     self.inline(key, body, value)?;
                 } else if let Some(atom) = atom(key) {
@@ -671,13 +773,14 @@ impl<'t, 'a> Compiler<'_, '_, 't, 'a> {
         let equal = matches!(operator, Some(Operator::Equal));
         match atom {
             Atom::Str(op) => {
-                let Some(text) = self.scalar(value).filter(|_| equal) else {
+                let Some(mut text) = self.scalar(value).filter(|_| equal) else {
                     return self.unsupported(key);
                 };
-                // A scope as the value, like `religion = ROOT`, compares
-                // with a scope that the program does not track.
-                let scope_value = compares_scopes(op) && is_scope(&text);
-                if scope_value || text.contains(&b'$') {
+                // A program tracks only the scope it starts in, so ROOT is the
+                // only scope it can compare with, like `religion = ROOT`
+                if compares_scopes(op) && text.eq_ignore_ascii_case(b"root") {
+                    text.make_ascii_uppercase();
+                } else if (compares_scopes(op) && is_scope(&text)) || text.contains(&b'$') {
                     return self.unsupported(key);
                 }
                 let id = self
@@ -791,14 +894,23 @@ pub(super) mod tests {
 
     #[test]
     fn test_condition_compiler() {
-        let scripted = syntax::parse(
+        let triggers = [syntax::parse(
             b"is_big = { total_development = $amount$ }
             at_peace = { is_at_war = no }
             flags = { has_country_flag = a [[extra] has_country_flag = $extra$ ] [[!extra] has_country_flag = none ] }
             recursive = { recursive = yes }",
-        );
-        let parses = [scripted];
-        let scripted = ScriptedTriggers::new(&parses);
+        )];
+        let reforms = [syntax::parse(
+            b"one = { custom_attributes = { common = yes lost = yes rare = yes } }
+            two = {
+                custom_attributes = { common = yes }
+                conditional = { allow = { ai = yes } custom_attributes = { allowed = yes lost = no } }
+            }
+            three = {
+                conditional = { allow = { has_government_attribute = itself } custom_attributes = { itself = yes } }
+            }",
+        )];
+        let script = Script::new(&triggers, &reforms);
         let mut conditions = Conditions::default();
         let mut compile = |trigger: &str| {
             let data = format!("trigger = {{ {trigger} }}");
@@ -806,7 +918,7 @@ pub(super) mod tests {
             let block = parse.ast().get(b"trigger").unwrap().value().unwrap();
             let block = block.as_block().unwrap();
             let id = conditions
-                .compile(&scripted, Scope::Country, &[], &[block])
+                .compile(&script, Scope::Country, &[], &[block])
                 .unwrap();
             program(&conditions, id)
         };
@@ -858,11 +970,46 @@ pub(super) mod tests {
                 "if = { limit = { ai = yes } stability = 2 }",
                 "Ai Stability>=20000 And(2) Ai Not(1) Or(2)",
             ),
-            // Comparisons with scopes are not modeled, but a name can look like a
-            // scope
+            // Quantifiers hold the length of their body
             (
-                "religion = ROOT tag = emperor culture = event_target:x",
-                "Unsupported:religion Unsupported:tag Unsupported:culture And(3)",
+                "any_known_country = {
+                    NOT = { religion = root }
+                    OR = { war_with = root truce_with = FRA }
+                }
+                ai = yes",
+                "AnyCountry(6) Religion:ROOT Not(1) WarWith:ROOT TruceWith:FRA Or(2) And(2) \
+                 Ai And(2)",
+            ),
+            (
+                "crusade_target = { any_province = { controlled_by = ROOT } exists = yes }",
+                "CrusadeTarget(4) AnyProvince(1) ControlledBy:ROOT Exists And(2)",
+            ),
+            // The only part of a war that is modeled
+            ("is_in_war = { defenders = ROOT }", "WarDefender:ROOT"),
+            (
+                "is_in_war = { defenders = ROOT casus_belli = cb_crusade }",
+                "Unsupported:is_in_war",
+            ),
+            ("is_in_war = { attackers = ROOT }", "Unsupported:is_in_war"),
+            // Attributes by the reforms that give them, unless one takes them
+            ("has_government_attribute = rare", "HasReform:one"),
+            (
+                "has_government_attribute = common",
+                "HasReform:one HasReform:two Or(2)",
+            ),
+            (
+                "has_government_attribute = allowed",
+                "HasReform:two Ai And(2)",
+            ),
+            (
+                "has_government_attribute = lost",
+                "Unsupported:has_government_attribute",
+            ),
+            // Comparisons with other scopes are not modeled, but a name can look
+            // like a scope
+            (
+                "tag = emperor culture = event_target:x",
+                "Unsupported:tag Unsupported:culture And(2)",
             ),
             (
                 "has_dlc = \"Emperor\" has_country_flag = owner",
@@ -878,6 +1025,12 @@ pub(super) mod tests {
         for (trigger, expected) in cases {
             assert_eq!(compile(trigger), expected, "{trigger}");
         }
+
+        // An attribute that its own allow asks for is not inlined again
+        assert_eq!(
+            compile("has_government_attribute = itself"),
+            "HasReform:three Unsupported:has_government_attribute And(2)"
+        );
     }
 
     #[test]

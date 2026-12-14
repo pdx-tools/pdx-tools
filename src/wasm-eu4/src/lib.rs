@@ -7,9 +7,9 @@ use crate::models::{
 };
 use eu4app::{
     AchievementsScore, CountryAdvisors, CountryDetails, CountryHistory, CountryInstitution,
-    CountryMana, CountryReligions, Eu4Workspace, HealthData, LocalizedLedger, MapPayload,
-    MapPayloadKind, MapQuickTipPayload, ProvinceDetails, ProvinceDevDensity, Reparse, RootTree,
-    SaveInfo, StatBreakdown, TagFilter, TimelineData, TimelineKind, WarInfo,
+    CountryMana, CountryReligions, CountryStat, Eu4Workspace, HealthData, LocalizedLedger,
+    MapPayload, MapPayloadKind, MapQuickTipPayload, ProvinceDetails, ProvinceDevDensity, Reparse,
+    RootTree, SaveInfo, StatBreakdown, TagFilter, TimelineData, TimelineKind, WarInfo,
 };
 use eu4game::{Eu4GameError, game::Game, shared::Eu4Parser};
 use eu4save::{
@@ -322,6 +322,16 @@ impl SaveFile {
         let id = ProvinceId::new(province_id);
         let resolver = self.ws.modifiers();
         option_into_ts(resolver.development_cost_breakdown(id, country_adjustment, adjustment))
+    }
+
+    /// What makes up a stat of a country, like its land morale
+    pub fn get_country_stat(
+        &self,
+        tag: &str,
+        stat: Ts<CountryStat>,
+    ) -> Result<Option<Ts<StatBreakdown>>, JsError> {
+        let resolver = self.ws.modifiers();
+        option_into_ts(resolver.country_stat_breakdown(parse_tag(tag)?, stat.to_rust()?))
     }
 
     pub fn get_country_province_religion(
