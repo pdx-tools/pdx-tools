@@ -345,7 +345,7 @@ function createSession<S extends AnalysisStore>({
       );
       outcome = { status: "ok", value: value as Answers<TypesOf<S>, B> };
     }
-    return { generation: reply.generation, snapshotIds: reply.snapshotIds, outcome };
+    return { snapshotIds: reply.snapshotIds, outcome };
   };
 
   const restore: StoringAnalysisWorkerClient<S>["restore"] = async (campaignId, lease) => {

@@ -345,7 +345,6 @@ it("sends a batch with the current generation and selection, and names each answ
     maybe: number | null;
   }>();
   expect(reply).toEqual({
-    generation: 1,
     snapshotIds: ["a"],
     outcome: { status: "ok", value: { name: "seven", skipped: null, total: 7 } },
   });

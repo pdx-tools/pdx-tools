@@ -122,7 +122,6 @@ export type QueryOutcome<T> =
   | { status: "stale" };
 
 export type QueryReply<T> = {
-  generation: number;
   /** The snapshots that the query read, in date order. */
   snapshotIds: string[];
   outcome: QueryOutcome<T>;
