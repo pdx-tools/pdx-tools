@@ -19,15 +19,16 @@ const same = (a: AnalysisSelection | null, b: AnalysisSelection | null) =>
     a.ids.every((id, i) => id === b.ids[i]));
 
 /**
- * The selection to show now, given the shown one, or "throttle". An equal one
- * keeps the shown one. Another campaign or session, or none, shows at once and
- * whole. More snapshots of the same session wait for the end of the period
- * that began when the shown one showed, then the latest shows.
+ * The selection to show now, or how long to wait before `wanted` shows. An
+ * equal one keeps the shown one. Another campaign or session, or none, shows
+ * at once and whole. More snapshots of the same session wait for the rest of
+ * the period since the shown one showed, `elapsed` ago; then the latest shows.
  */
 export function nextSelection(
   shown: AnalysisSelection | null,
   wanted: AnalysisSelection | null,
-): { show: AnalysisSelection | null } | "throttle" {
+  elapsed = 0,
+): { show: AnalysisSelection | null } | { wait: number } {
   if (same(shown, wanted)) return { show: shown };
   if (
     !shown ||
@@ -36,5 +37,5 @@ export function nextSelection(
     shown.generation !== wanted.generation
   )
     return { show: wanted };
-  return "throttle";
+  return { wait: Math.max(0, SELECTION_PERIOD_MS - elapsed) };
 }

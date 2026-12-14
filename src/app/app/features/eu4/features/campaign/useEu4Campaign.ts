@@ -8,7 +8,7 @@ import { readEu4Uploads } from "@/features/eu4/analysis/analyzeSaves";
 import { analysisSaves, campaignPoints } from "@/features/eu4/analysis/campaignSaves";
 import { useEu4History } from "@/features/eu4/analysis/store";
 import { eu4Analysis } from "@/features/eu4/analysis/analysisClient";
-import { SELECTION_PERIOD_MS, nextSelection } from "@/features/campaign/analysis/selection";
+import { nextSelection } from "@/features/campaign/analysis/selection";
 import type { AnalysisSelection } from "@/features/campaign/analysis/selection";
 
 /** The open campaign, the saves that analysis reads and what analysis has of them. */
@@ -129,18 +129,18 @@ export function useCampaignSelection({ playthroughId, saves }: Eu4Campaign) {
     return playthroughId && ids.length ? { campaignId: playthroughId, generation, ids } : null;
   }, [playthroughId, generation, saves]);
   const [shown, setShown] = useState(wanted);
+  // Another campaign, session or none shows in this render; more snapshots wait.
   const next = nextSelection(shown, wanted);
-  const throttled = next === "throttle";
-  if (!throttled && next.show !== shown) setShown(next.show);
+  if ("show" in next && next.show !== shown) setShown(next.show);
   const shownAt = useRef(0);
   useEffect(() => {
     shownAt.current = Date.now();
   }, [shown]);
   useEffect(() => {
-    if (!throttled) return;
-    const wait = shownAt.current + SELECTION_PERIOD_MS - Date.now();
-    const timer = setTimeout(() => setShown(wanted), wait);
+    const due = nextSelection(shown, wanted, Date.now() - shownAt.current);
+    if (!("wait" in due)) return;
+    const timer = setTimeout(() => setShown(wanted), due.wait);
     return () => clearTimeout(timer);
-  }, [throttled, wanted]);
+  }, [shown, wanted]);
   return shown;
 }

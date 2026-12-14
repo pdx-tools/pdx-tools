@@ -8,54 +8,18 @@ const selection = (ids: string[], generation = 1): AnalysisSelection => ({
   ids,
 });
 
-/**
- * Feed the wanted selections at their times, as the hook does: a throttled
- * one shows at the end of the period of the shown one. List each one shown.
- */
-function run(steps: [at: number, wanted: AnalysisSelection | null][], end: number) {
-  let shown: AnalysisSelection | null = null;
-  let shownAt = 0;
-  const changes: [number, AnalysisSelection | null][] = [];
-  let wanted: AnalysisSelection | null = null;
-  const settle = (now: number) => {
-    const next = nextSelection(shown, wanted);
-    const show = next !== "throttle" ? next.show : now >= shownAt + SELECTION_PERIOD_MS && wanted;
-    if (show !== false && show !== shown) {
-      shown = show;
-      shownAt = now;
-      changes.push([now, shown]);
-    }
-  };
-  for (let now = 0; now <= end; now += 50) {
-    const step = steps.find(([at]) => at === now);
-    if (step) wanted = step[1];
-    settle(now);
-  }
-  return changes;
-}
-
-it("shows a burst of new snapshots once, then the latest a period later", () => {
+it("waits with more snapshots for the rest of the period, then shows the latest", () => {
   const a = selection(["a"]);
-  const ab = selection(["a", "b"]);
   const abc = selection(["a", "b", "c"]);
-  const changes = run(
-    [
-      [0, a],
-      [100, ab],
-      [200, abc],
-    ],
-    3000,
-  );
-  expect(changes).toEqual([
-    [0, a],
-    [SELECTION_PERIOD_MS, abc],
-  ]);
+  expect(nextSelection(a, abc, 100)).toEqual({ wait: SELECTION_PERIOD_MS - 100 });
+  expect(nextSelection(a, abc, SELECTION_PERIOD_MS)).toEqual({ wait: 0 });
+  expect(nextSelection(a, abc, 3 * SELECTION_PERIOD_MS)).toEqual({ wait: 0 });
 });
 
 it("keeps an equal selection, so its figures keep their answers", () => {
   const shown = selection(["a"]);
   const next = nextSelection(shown, selection(["a"]));
-  expect(next !== "throttle" && next.show).toBe(shown);
+  expect("show" in next && next.show).toBe(shown);
 });
 
 it("shows another session or a clear at once, never with the old snapshots", () => {

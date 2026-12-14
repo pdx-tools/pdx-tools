@@ -1,4 +1,12 @@
-import { Suspense, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Suspense,
+  startTransition,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import { cx } from "class-variance-authority";
@@ -259,8 +267,9 @@ function FigureFailed({
   }, [queryClient]);
   const [failedOn] = useState(asked);
   const changed = asked.some((x, i) => x !== failedOn[i]);
+  // In a transition, so the failure stays until the figure is ready.
   useEffect(() => {
-    if (changed) retry();
+    if (changed) startTransition(retry);
   }, [changed, retry]);
   return (
     <div className="flex flex-col gap-3">

@@ -714,8 +714,8 @@ export function HistoryChart(props: HistoryChartProps) {
 }
 
 /**
- * The followed country's wars, as the open save has them. Another open save
- * or country keeps the lane until its wars.
+ * The followed country's wars, as the open save has them. A new save keeps
+ * the old wars until its own come; another country empties the lane.
  */
 function LaneOfWars({
   lane,
@@ -734,10 +734,8 @@ function LaneOfWars({
   const save = useDeferredValue(useEu4SaveKey());
   const wars = useSuspenseQuery(countryWarsQuery(save, lane.tag)).data;
   const { bars, rows } = useMemo(() => laneBars(wars, lane.end), [wars, lane.end]);
-  useLayoutEffect(() => {
-    onRows(rows);
-    return () => onRows(1);
-  }, [onRows, rows]);
+  // The lane keeps its height until the next country's rows come.
+  useLayoutEffect(() => onRows(rows), [onRows, rows]);
   return (
     <WarLane
       {...drawn}

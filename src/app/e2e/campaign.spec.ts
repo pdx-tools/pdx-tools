@@ -397,8 +397,7 @@ test("EU4 campaign figures stay on screen through a switch, and the CSV is of th
   const standings = page.getByLabel(/Enter follows or compares the country of a row\.$/);
   await expect(standings).toHaveAttribute("aria-label", /^Development, /, { timeout: 30_000 });
 
-  // Following another country empties the war lane until its own wars come, never showing
-  // the last country's wars in the new one's color.
+  // Following another country empties the war lane until its own wars come.
   const lane = () =>
     page.evaluate(() =>
       [...document.querySelectorAll('[aria-label$=": show the war\'s saves"]')]
