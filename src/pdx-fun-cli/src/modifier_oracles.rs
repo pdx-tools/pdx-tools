@@ -36,6 +36,9 @@ struct Oracle {
     tolerance: f64,
     /// What the save records of a country at peace, or not
     recorded: fn(&Country, bool) -> Option<f64>,
+    /// The fraction of the value that the save records while it is reduced,
+    /// like morale below full maintenance, which lasts for a while after
+    reduced: Option<f64>,
 }
 
 const fn group(op: StatOp, keys: &'static [&'static str]) -> GroupDef {
@@ -72,26 +75,31 @@ const ORACLES: [Oracle; 5] = [
         // The last of three decimals of the modifiers, times the base
         tolerance: 0.0065,
         recorded: full_morale,
+        reduced: Some(0.75),
     },
     Oracle {
         stat: envoys("diplomats", &[group(StatOp::Count, &["diplomats"])]),
         tolerance: 0.0,
         recorded: |x, _| Some(x.diplomats.envoys.len() as f64),
+        reduced: None,
     },
     Oracle {
         stat: envoys("merchants", &[group(StatOp::Count, &["merchants"])]),
         tolerance: 0.0,
         recorded: |x, _| Some(x.merchants.envoys.len() as f64),
+        reduced: None,
     },
     Oracle {
         stat: envoys("colonists", &[group(StatOp::Count, &["colonists"])]),
         tolerance: 0.0,
         recorded: |x, _| Some(x.colonists.envoys.len() as f64),
+        reduced: None,
     },
     Oracle {
         stat: envoys("missionaries", &[group(StatOp::Count, &["missionaries"])]),
         tolerance: 0.0,
         recorded: |x, _| Some(x.missionaries.envoys.len() as f64),
+        reduced: None,
     },
 ];
 
@@ -496,6 +504,12 @@ impl ModifierOraclesArgs {
                     .map(|x| f64::from(stat.evaluate(x).total.value))
                     .map(|x| x / f64::from(MODIFIER_VALUE_SCALE));
                 let tolerance = oracle.tolerance;
+                if oracle
+                    .reduced
+                    .is_some_and(|x| (recorded - x * total).abs() <= tolerance)
+                {
+                    continue;
+                }
                 let differ = (recorded - total).abs() > tolerance;
                 let above = recorded > hi + tolerance;
                 let out_of_range = recorded < lo - tolerance || above;

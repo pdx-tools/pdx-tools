@@ -7,7 +7,8 @@ use eu4game::modifiers::{
     ConditionOp, ConditionOperand, MODIFIER_VALUE_SCALE, ModifierRole, ModifierSourceKind,
 };
 use eu4save::models::{
-    ActiveWar, CustomNationalIdea, Eu4Save, GameState, Papacy, Relation, StateEdict, WarHistory,
+    ActiveWar, Ancestor, CustomNationalIdea, Eu4Save, Faction, GameState, Papacy, Relation,
+    Revolution, StateEdict, WarHistory,
 };
 use eu4save::{CountryTag, Eu4Date, ProvinceId};
 use std::collections::{BTreeSet, HashMap};
@@ -656,6 +657,129 @@ fn land_morale_in_wars_and_truces() {
         let expected = expected
             .iter()
             .map(|&(name, x)| (name, x, Certainty::Certain));
+        assert_eq!(lines, expected.collect::<Vec<_>>(), "{country}");
+    }
+}
+
+/// Sources of discipline and morale that the game gives by its own rules or
+/// by what a save records of them
+#[test]
+fn discipline_and_morale_by_the_rules_of_the_game() {
+    // The rows of each country: the row's name, its key, and its value
+    type Rows = &'static [(&'static str, &'static str, i32)];
+    let cases: [(&str, Rows); 14] = [
+        // Only the faction in power, in full
+        ("POL", &[]),
+        ("LIT", &[("mr_aristocrats", "land_morale", 500)]),
+        // The reforms passed of the country's religion
+        ("SWE", &[("nahuatl_reform_3", "discipline", 500)]),
+        ("DAN", &[]),
+        // Karma, of a religion that has it
+        ("CAS", &[("karma_just_right", "discipline", 500)]),
+        ("ARA", &[("karma_too_low", "discipline", 250)]),
+        ("NOR", &[]),
+        // Horde unity, of a horde, from -10% at none to 10% at full
+        ("BOH", &[("horde_unity", "discipline", 1000)]),
+        ("SAX", &[("horde_unity", "discipline", -500)]),
+        ("HAB", &[]),
+        ("FRA", &[("revolution_target", "land_morale", 1000)]),
+        // The ancestor of a religion that has them
+        ("POR", &[("ancestor_strict_personality", "discipline", 500)]),
+        ("PRO", &[]),
+        ("BRA", &[]),
+    ];
+    let tag = |x: &str| x.parse::<CountryTag>().unwrap();
+    let ws = edited("Lippe.eu4", |game| {
+        game.revolution = Some(Revolution {
+            target: Some(tag("FRA")),
+        });
+        for (country_tag, country) in &mut game.countries {
+            let faction = |kind: &str, influence| Faction {
+                kind: kind.to_string(),
+                influence,
+            };
+            let reforms = |flags: &[u8]| vec![("nahuatl_reforms".to_string(), flags.to_vec())];
+            let ancestor = || Ancestor {
+                name: String::new(),
+                personality: Some("ancestor_strict_personality".to_string()),
+            };
+            match country_tag.as_str() {
+                "POL" => {
+                    country.factions =
+                        vec![faction("mr_aristocrats", 40.0), faction("mr_traders", 60.0)]
+                }
+                "LIT" => {
+                    country.factions =
+                        vec![faction("mr_aristocrats", 60.0), faction("mr_traders", 40.0)]
+                }
+                "SWE" => {
+                    country.religion = Some("nahuatl".to_string());
+                    country.active_religious_reform = reforms(&[1, 0, 1, 0, 0]);
+                }
+                "DAN" => country.active_religious_reform = reforms(&[1, 1, 1, 1, 1]),
+                "CAS" | "NOR" => {
+                    let religion = if country_tag.as_str() == "CAS" {
+                        "vajrayana"
+                    } else {
+                        "catholic"
+                    };
+                    country.religion = Some(religion.to_string());
+                    country.karma = 0.0;
+                }
+                "ARA" => {
+                    country.religion = Some("mahayana".to_string());
+                    country.karma = -50.0;
+                }
+                "BOH" | "SAX" | "HAB" => {
+                    country.horde_unity = if country_tag.as_str() == "SAX" {
+                        25.0
+                    } else {
+                        100.0
+                    };
+                    if country_tag.as_str() != "HAB" {
+                        let government = country.government.as_mut().unwrap();
+                        let reforms = &mut government.reform_stack.reforms;
+                        reforms.push("steppe_horde".to_string());
+                    }
+                }
+                "POR" | "PRO" => {
+                    if country_tag.as_str() == "POR" {
+                        country.religion = Some("totemism".to_string());
+                    }
+                    country.ancestors = vec![ancestor()];
+                }
+                _ => {}
+            }
+        }
+    });
+    let resolver = ws.modifiers();
+    let catalog = resolver.catalog();
+    let keys = ["discipline", "land_morale"].map(|x| catalog.key(x).unwrap());
+    let names: Vec<&str> = cases
+        .iter()
+        .flat_map(|(_, x)| x.iter().map(|(name, _, _)| *name))
+        .chain(["mr_traders", "nahuatl_reform_1", "karma_too_high"])
+        .collect();
+    for (country, expected) in cases {
+        let modifiers = resolver.country_modifiers(tag(country)).unwrap();
+        let contributions = keys
+            .iter()
+            .flat_map(|&key| modifiers.contributions().of(key));
+        let mut lines: Vec<_> = contributions
+            .map(|x| {
+                (
+                    catalog.row_by_id(x.row).name(),
+                    catalog.key_name(x.key),
+                    x.value,
+                    x.certainty,
+                )
+            })
+            .filter(|(name, ..)| names.contains(name))
+            .collect();
+        lines.sort();
+        let expected = expected
+            .iter()
+            .map(|&(name, key, x)| (name, key, x, Certainty::Certain));
         assert_eq!(lines, expected.collect::<Vec<_>>(), "{country}");
     }
 }

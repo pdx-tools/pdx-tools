@@ -1316,7 +1316,14 @@ mod tests {
             ),
             (
                 "common/government_reforms/00_reforms.txt",
-                "assimilation = { assimilation_cultures = { germanic = { land_morale = 0.1 effect = { x = y } } } }",
+                "assimilation = { assimilation_cultures = { germanic = { land_morale = 0.1 effect = { x = y } } } }
+                states = { conditional = { allow = { ai = yes } states_general_mechanic = {
+                    statists = { land_morale = 0.1 } orangists = { discipline = 0.05 } } } }",
+            ),
+            (
+                "common/religious_reforms/00_reforms.txt",
+                "nahuatl_reforms = { trigger = { religion = nahuatl } can_buy_idea = { stability = 1 }
+                    first = { colonists = 1 } second = { discipline = 0.05 } ai_will_do = { factor = 1 } }",
             ),
             (
                 "common/buildings/00_buildings.txt",
@@ -1410,6 +1417,26 @@ mod tests {
         assert_eq!(
             (assimilation.row().role, assimilation.subject()),
             (Role::Assimilation, "germanic")
+        );
+
+        // Sides of the states general and religious reforms by their position
+        let states = rows(&catalog, Kind::GovernmentReform, "states");
+        let sides = states
+            .iter()
+            .filter(|x| x.row().role == Role::StatesGeneral)
+            .map(|x| (x.row().part, x.subject(), x.program(), x.entries.as_str()))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            sides,
+            vec![
+                (0, "statists", String::from("Ai"), "land_morale=1000"),
+                (1, "orangists", String::from("Ai"), "discipline=500"),
+            ]
+        );
+        let second = row(&catalog, Kind::ReligiousReform, "second");
+        assert_eq!(
+            (second.row().part, second.subject(), second.program()),
+            (1, "nahuatl_reforms", String::from("Religion:nahuatl"))
         );
 
         let wharf = row(&catalog, Kind::Building, "wharf");

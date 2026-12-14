@@ -264,6 +264,11 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
         if save.game.empire.as_ref().and_then(|x| x.emperor) == Some(tag) {
             sink.scaled_static("emperor", ONE);
         }
+        if save.game.revolution.as_ref().and_then(|x| x.target) == Some(tag) {
+            sink.scaled_static("revolution_target", ONE);
+        }
+        // Of hordes, by the conditions of the catalog: at 50 unity it is none
+        sink.scaled_static("horde_unity", fixed((country.horde_unity - 50.0) / 50.0));
         if let Some(start) = country.golden_era_date {
             let months = 50 * 12 + country.extra_golden_era_months;
             let end = start.add_days(months * 365 / 12);
@@ -432,6 +437,8 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
                 }
                 let certainty = match row.role() {
                     ModifierRole::Assimilation => self.assimilation(&row, tag, country),
+                    // Which side is in power is not read from the save
+                    ModifierRole::StatesGeneral => Some(Certainty::Uncertain),
                     _ => Some(Certainty::Certain),
                 };
                 if let Some(certainty) = certainty {
@@ -467,10 +474,13 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
             }
         }
 
-        for faction in &country.factions {
-            for row in self.catalog().source(Kind::Faction, &faction.kind) {
-                sink.add(row, percent(faction.influence));
-            }
+        // Only the faction in power gives its modifiers
+        let in_power = country
+            .factions
+            .iter()
+            .max_by(|a, b| a.influence.total_cmp(&b.influence));
+        if let Some(faction) = in_power {
+            sink.source(Kind::Faction, &faction.kind, countrywide);
         }
     }
 
@@ -715,6 +725,15 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
                 sink.source(Kind::DefenderOfFaith, &tier, |row| {
                     row.role() == ModifierRole::Base
                 });
+                // Before 1.30 the tiers were one static modifier
+                if self
+                    .catalog()
+                    .sources(Kind::DefenderOfFaith)
+                    .next()
+                    .is_none()
+                {
+                    sink.scaled_static("defender_of_faith", ONE);
+                }
             }
         }
         for (religion, datum) in &save.game.religion_instance_data {
@@ -755,6 +774,27 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
         for active in country.fervor.iter().flat_map(|x| &x.actives) {
             sink.source(Kind::Fervor, active, countrywide);
         }
+        for (group, passed) in &country.active_religious_reform {
+            for row in self.catalog().sources(Kind::ReligiousReform) {
+                let position = usize::from(row.part());
+                if row.subject() == Some(group) && passed.get(position) == Some(&1) {
+                    sink.add(row, ONE);
+                }
+            }
+        }
+        for ancestor in &country.ancestors {
+            if let Some(personality) = &ancestor.personality {
+                sink.source(Kind::AncestorPersonality, personality, countrywide);
+            }
+        }
+        // KARMA_TOO_HIGH and KARMA_TOO_LOW, for the religions of the catalog's
+        // conditions
+        let karma = match country.karma {
+            x if x > 33.0 => "karma_too_high",
+            x if x < -33.0 => "karma_too_low",
+            _ => "karma_just_right",
+        };
+        sink.scaled_static(karma, ONE);
         // Legalism is above zero and mysticism below
         let piety = fixed(country.piety);
         sink.scaled_static("positive_piety", piety.max(0));

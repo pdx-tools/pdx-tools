@@ -228,6 +228,9 @@ model_enum! {
         /// a list of manufactory goods and no modifiers of its own has. Inferred
         /// from the script: the game does not state the inheritance.
         Manufactory,
+        /// A side of the states general of a reform, like the statists, which is
+        /// the subject. Parts are the sides in the order of the script.
+        StatesGeneral,
     }
 }
 
@@ -245,7 +248,6 @@ model_enum! {
         EstateLoyalty,
         /// The share of land that the estate owns
         EstateLandShare,
-        FactionInfluence,
         /// A government mechanic power, from nothing at the start of the scale arg
         /// to full at its end. The start may be above the end.
         GovernmentPower,
