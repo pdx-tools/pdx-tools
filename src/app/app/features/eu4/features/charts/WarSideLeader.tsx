@@ -27,8 +27,8 @@ export function WarSideLeader({
       </Flag>
       {others.length > 0 && (
         <Tooltip>
-          <Tooltip.Trigger className="text-gray-500 dark:text-gray-400">
-            +{others.length}
+          <Tooltip.Trigger asChild>
+            <span className="text-gray-500 dark:text-gray-400">+{others.length}</span>
           </Tooltip.Trigger>
           <Tooltip.Content>
             <ul>
