@@ -186,8 +186,10 @@ const MAX_LEAN = Math.PI / 5;
 const LONG_REALM = 1.5;
 /** The space that each name keeps around it, so that two names never touch */
 const NAME_GAP = 4;
-/** The share of a name that can be off its land, as over a lake or a border */
+/** The share of a name that can be off its land, as over a border */
 const OFF_LAND = 0.2;
+/** The share of a name that can be over water between two ends of it on its land */
+const OVER_WATER = 1 / 3;
 /** This many of the first names, at their smallest, can be further off their land than not show */
 const MAJORS = 20;
 const MAJOR_OFF_LAND = 0.5;
@@ -275,6 +277,15 @@ export function placeNamesNow(...args: Parameters<typeof placeNames>): PlacedNam
   }
 }
 
+/** The map that the names go on */
+export type NamedMap = {
+  worldWidth: number;
+  /** The color id of the location at a point */
+  locationAt: (x: number, y: number) => number;
+  /** Whether the location with a color id is sea or lake */
+  isWater: (id: number) => boolean;
+};
+
 /**
  * Place the names, in their order, on the whole world at one scale. Each name
  * takes the largest size that fits on its own land, or none. The view has no
@@ -283,13 +294,11 @@ export function placeNamesNow(...args: Parameters<typeof placeNames>): PlacedNam
  * A world of names takes longer than a frame, so this stops before each name.
  *
  * @param scale CSS pixels for each world unit
- * @param locationAt The color id of the location at a point
  */
 export function* placeNames(
   names: readonly RealmName[],
   scale: number,
-  worldWidth: number,
-  locationAt: (x: number, y: number) => number,
+  { worldWidth, locationAt, isWater }: NamedMap,
   measure: MeasureText,
 ): Generator<void, PlacedName[]> {
   const placed: PlacedName[] = [];
@@ -297,7 +306,10 @@ export function* placeNames(
   const owners = new Int32Array(0x10000).fill(-1);
   names.forEach(({ land }, n) => land.forEach((id) => (owners[id] = n)));
 
-  /** The share of a name's letters off its land, or 1 once it is more than `most` */
+  /**
+   * The share of a name's letters off its land, or 1 once it is more than
+   * `most`, and the share over water between its ends on the land
+   */
   const offLand = (
     n: number,
     x: number,
@@ -306,23 +318,35 @@ export function* placeNames(
     size: number,
     angle: number,
     most: number,
-  ) => {
+  ): [number, number] => {
     const [cos, sin] = [Math.cos(angle) / scale, Math.sin(angle) / scale];
     const columns = Math.max(3, Math.ceil(width / size));
-    let misses = 0;
+    let [misses, wet] = [0, 0];
+    /** The ends of each line of letters that are on the land */
+    const ends = [0, 0];
     for (let i = 0; i < columns; i++) {
       // From the two ends inward, because an end is the most likely to miss.
       const edge = (i >> 1) / (columns - 1);
       const along = ((i % 2 === 0 ? edge : 1 - edge) - 0.5) * width;
       const before = misses;
-      for (const across of [-0.35 * size, 0.35 * size]) {
+      for (const line of [0, 1]) {
+        const across = (line - 0.5) * 0.7 * size;
         const at = locationAt(x + along * cos - across * sin, y + along * sin + across * cos);
-        if (owners[at] !== n && ++misses > most * columns * 2) return 1;
+        if (owners[at] === n) {
+          if (i < 2) ends[line]++;
+          continue;
+        }
+        // Water between two ends on the land is the realm's, as a strait or a bay.
+        if (ends[line] === 2 && isWater(at)) {
+          wet++;
+          continue;
+        }
+        if (++misses > most * columns * 2) return [1, 0];
       }
       // A first or last letter wholly off the land reads as the neighbor's.
-      if (i < 2 && misses - before === 2 && most <= OFF_LAND) return 1;
+      if (i < 2 && misses - before === 2 && most <= OFF_LAND) return [1, 0];
     }
-    return misses / (columns * 2);
+    return [misses / (columns * 2), wet / (columns * 2)];
   };
 
   for (const [n, realm] of names.entries()) {
@@ -344,16 +368,19 @@ export function* placeNames(
       const width = measure(text, capitals) * size;
       if (width > room) continue;
       let best: { x: number; y: number; angle: number; box: Box } | null = null;
-      let least = n < MAJORS && size === MIN_SIZE ? MAJOR_OFF_LAND : OFF_LAND;
+      const most = n < MAJORS && size === MIN_SIZE ? MAJOR_OFF_LAND : OFF_LAND;
+      let least = Infinity;
       search: for (const angle of angles) {
         for (const { x, y } of spots) {
           const box = textBox(x * scale, y * scale, width, size * 1.15, angle);
           if (boxes.touches(box)) continue;
-          const off = offLand(n, x, y, width, size, angle, least);
-          // The first of equal spots, because the best come first
-          if (off > least || (best && off === least)) continue;
-          [best, least] = [{ x, y, angle, box }, off];
-          if (off === 0) break search;
+          const [off, wet] = offLand(n, x, y, width, size, angle, Math.min(most, least));
+          // Water lets a name fit, but a spot on the land is the better. Of
+          // equal spots the first, because the best come first. Past its
+          // share, water is as off the land.
+          if (off > most || (wet > OVER_WATER && off + wet > most) || off + wet >= least) continue;
+          [best, least] = [{ x, y, angle, box }, off + wet];
+          if (least === 0) break search;
         }
       }
       if (best === null) continue;

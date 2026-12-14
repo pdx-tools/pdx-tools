@@ -34,7 +34,10 @@ impl Present for MapNameText {
 #[derive(Debug, Clone)]
 pub(crate) struct MapNameSource {
     pub text: MapNameText,
+    /// The land of the name, its main piece first
     pub locations: Vec<u16>,
+    /// The number of the first locations that are the main piece. The rest is across a strait.
+    pub piece: usize,
 }
 
 /// The names for the map date, mode and selection, the most important first.
@@ -51,6 +54,9 @@ pub struct MapName {
     pub text: String,
     /// The number of the name's locations in [`MapNames::locations`].
     pub location_count: u32,
+    /// The number of the first of those that are one piece of land, whose
+    /// shape the name follows. The rest is land across a strait.
+    pub piece_count: u32,
 }
 
 /// The names for the map date, mode and selection, the most important first.
@@ -92,6 +98,7 @@ impl Present for MapNamesSource {
             out.names.push(MapName {
                 text: name.text.present(ctx),
                 location_count: name.locations.len() as u32,
+                piece_count: name.piece as u32,
             });
             out.locations.extend(name.locations);
         }

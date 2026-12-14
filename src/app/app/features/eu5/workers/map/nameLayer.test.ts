@@ -29,7 +29,7 @@ class FakeCanvas {
 /** An atlas with room for one short name */
 const ROOM_FOR_ONE = { width: 110, height: 110 };
 
-type Drawn = { text: string; x: number; y: number; width: number; alpha: number };
+type Drawn = { text: string; x: number; y: number; width: number; angle: number; alpha: number };
 
 /** A map that has the labels of its next frame, with the text of their pictures */
 function fakeMap() {
@@ -46,9 +46,9 @@ function fakeMap() {
     showLabels: (labels: Float32Array) => {
       drawn.length = 0;
       for (let i = 0; i < labels.length; i += 10) {
-        const [x, y, width, , , alpha, left, top] = labels.subarray(i);
+        const [x, y, width, , angle, alpha, left, top] = labels.subarray(i);
         // A label shows its picture inside the picture's clear edge.
-        drawn.push({ text: atlas.get(`${left - 1},${top - 1}`)!, x, y, width, alpha });
+        drawn.push({ text: atlas.get(`${left - 1},${top - 1}`)!, x, y, width, angle, alpha });
       }
     },
   };
@@ -57,20 +57,27 @@ function fakeMap() {
 const locationAt = (x: number, y: number) =>
   Math.floor(y / CELL) * (WORLD / CELL) + Math.floor(x / CELL);
 
-/** A map of square locations, with a realm on each of these parts of it */
+/**
+ * A map of square locations, with a realm on each of these parts of it. Land
+ * that a realm has `"across"` a strait comes after its main piece.
+ */
 function open(
-  realms: Record<string, (x: number, y: number) => boolean> = {
+  realms: Record<string, (x: number, y: number) => boolean | "across"> = {
     France: (x, y) => x > 300 && x < 600 && y > 100 && y < 200,
   },
   atlas = { width: 2048, height: 2048 },
 ) {
   const points = new Uint32Array(0x10000 * 2).fill(0xffffffff);
-  const land: Record<string, number[]> = {};
+  const [piece, across] = [new Map<string, number[]>(), new Map<string, number[]>()];
+  for (const name in realms) [piece, across].forEach((land) => land.set(name, []));
   for (let y = CELL / 2; y < 500; y += CELL) {
     for (let x = CELL / 2; x < WORLD; x += CELL) {
       const id = locationAt(x, y);
       points.set([x, y], id * 2);
-      for (const name in realms) if (realms[name](x, y)) (land[name] ??= []).push(id);
+      for (const name in realms) {
+        const on = realms[name](x, y);
+        if (on) (on === "across" ? across : piece).get(name)!.push(id);
+      }
     }
   }
   const { drawn, loads, ...map } = fakeMap();
@@ -79,12 +86,19 @@ function open(
     points,
     worldWidth: WORLD,
     locationAt,
+    isWater: () => false,
     atlas,
     ...map,
   });
+  const texts = Object.keys(realms);
   const names = {
-    names: Object.keys(realms).map((text) => ({ text, locationCount: land[text].length })),
-    locations: Uint16Array.from(Object.values(land).flat()),
+    names: texts.map((text) => {
+      const pieceCount = piece.get(text)!.length;
+      return { text, locationCount: pieceCount + across.get(text)!.length, pieceCount };
+    }),
+    locations: Uint16Array.from(
+      texts.flatMap((text) => [...piece.get(text)!, ...across.get(text)!]),
+    ),
   };
   layer.setNames(names);
   return { layer, drawn, loads, names };
@@ -369,4 +383,20 @@ it("places names that come with every frame, as on a playing timeline", () => {
   layer.setNames({ names: [], locations: new Uint16Array() });
   frames(8);
   expect(drawn).toEqual([]);
+});
+
+it("leans a name along the main piece of its land, and not the land across a strait", () => {
+  // Two short strips that climb to the right, far apart. Together they run
+  // steeply from one to the other.
+  const strip = (x: number, y: number, at: number) =>
+    x > 200 && x < 360 && Math.abs(y - (at - x / 2)) < 15;
+  const { layer, drawn } = open({
+    Naples: (x, y) => strip(x, y, 480) || (strip(x, y, 230) && "across"),
+  });
+  for (let frame = 0; frame < 20; frame++) {
+    now += 16;
+    layer.draw(view(0, WORLD));
+  }
+  expect(drawn).toHaveLength(1);
+  expect(drawn[0].angle).toBeCloseTo(Math.atan(-1 / 2), 1);
 });

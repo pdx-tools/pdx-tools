@@ -1184,7 +1184,7 @@ fn foreign_owner_cells_hold_the_most_foreign_building(
 }
 
 /// A name on the map and the hover of its land say one thing, on the save date and on the
-/// first date of the timeline. A name stands on its own land only: one piece of a realm's
+/// first date of the timeline. A name stands on its own land only: one body of a realm's
 /// land, or of the land that has a religion or market. A selection names only its countries.
 fn map_names_are_those_of_the_date(
     ws: &mut Eu5Workspace,
