@@ -245,16 +245,20 @@ export async function forgetCampaign<S extends AnalysisStore>(
       .map((x) => x.id);
     // Out of the analysis first, so a write queued behind the Forget cannot keep them again.
     await analysis.remove(ids);
-    await analysis.forget(campaignId);
+    // The analysis dropped them, so the page does too, even if the files stay.
+    try {
+      await analysis.forget(campaignId);
+    } finally {
+      history.setState((state) => withoutSnapshots(state, ids));
+    }
     history.setState((state) => {
-      const rest = withoutSnapshots(state, ids);
       // The open files are kept again.
       const points = Object.fromEntries(
-        Object.entries(rest.points).map(([id, point]) => [id, { ...point, kept: undefined }]),
+        Object.entries(state.points).map(([id, point]) => [id, { ...point, kept: undefined }]),
       );
       // A new status, so the store does not delete the files of these points again.
       const stored = state.stored && { ...state.stored, state: "ready" as const };
-      return { ...rest, points, stored };
+      return { points, stored };
     });
   } finally {
     lease.release();

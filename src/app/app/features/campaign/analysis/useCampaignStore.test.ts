@@ -323,3 +323,14 @@ it("restores a campaign that the player stopped during its restore once reading 
   visit.history.getState().enableAnalysis("c");
   await until(() => expect(visit.history.getState().snapshots.map((x) => x.id)).toEqual(["a"]));
 });
+
+it("drops the deleted points from the page when their files cannot be deleted", async () => {
+  const one = tab();
+  one.read("a");
+  one.analysis.forget = async () => {
+    throw Error("The campaign's files are locked");
+  };
+  await expect(one.forget()).rejects.toThrow("locked");
+  // The analysis no longer holds them, so the page does not list them.
+  expect(one.history.getState().snapshots).toEqual([]);
+});
