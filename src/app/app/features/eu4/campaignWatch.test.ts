@@ -284,3 +284,36 @@ it("does not move the open save once the player stops the watch", async () => {
   await poll();
   expect(mocks.worker.eu4Reparse).not.toHaveBeenCalled();
 });
+
+it("keeps reading the figures of a write that the view failed on", async () => {
+  const { poll } = await watch();
+  writes(2);
+  mocks.worker.eu4Reparse.mockRejectedValue(Error("oom"));
+  mocks.importWrite.mockResolvedValueOnce({ kind: "busy" }).mockResolvedValueOnce({ kind: "kept" });
+  await poll();
+  await poll();
+  expect(mocks.worker.eu4Reparse).toHaveBeenCalledOnce();
+  expect(mocks.importWrite).toHaveBeenCalledTimes(2);
+});
+
+it("reads the figures of a dropped file that starts a folder watch", async () => {
+  const dropped = new File(["c"], "ita2.eu4", { lastModified: 5 });
+  const [entry] = await localSaveRegistry.register("eu4", [{ kind: "file", file: dropped }]);
+  shown = fileVersion(dropped);
+  const open = {
+    playthroughId: "c",
+    source: { kind: "local", entryId: entry.id, ref: entry.ref, fileVersion: shown },
+  } as unknown as OpenSave;
+  const folder = { async *values() {} } as unknown as FileSystemDirectoryHandle;
+  await startWatching(open, true, folder);
+  mocks.importWrite.mockResolvedValue({ kind: "kept" });
+  await readWrite(() => ({ store, open, opening: null, keepFigures: true }));
+  expect(mocks.worker.eu4Reparse).not.toHaveBeenCalled();
+  expect(mocks.importWrite.mock.calls[0].slice(0, 5)).toEqual([
+    entry,
+    dropped,
+    "c",
+    useEu4Watch.getState().watching!.watch,
+    true,
+  ]);
+});

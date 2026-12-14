@@ -257,16 +257,14 @@ export async function readWrite(context: () => WatchContext) {
   if (entry && watching.folder) {
     const write = await nextFolderWrite(watching.folder, entry.ref, watching.playthroughId);
     if (write) return moveTo(write, watching, context);
-    // A dropped file has no writes of its own to read, but its figures start the run.
-    if (entry.ref.kind !== "handle") {
-      const adopted = adoptWatchStart(useEu4History.getState(), entry.id, watching.watch);
-      if (adopted && current()) useEu4History.setState(adopted);
-      return;
-    }
   }
+  // A dropped file, watched through its folder, never changes: its figures start the run.
   const handle = entry?.ref.kind === "handle" ? entry.ref.file : null;
-  const file = handle && (await handle.getFile().catch(() => null));
-  if (!entry || !handle || !file) {
+  const file =
+    entry?.ref.kind === "file"
+      ? entry.ref.file
+      : handle && (await handle.getFile().catch(() => null));
+  if (!entry || !file) {
     update({ unreadable: true });
     return;
   }
@@ -291,8 +289,14 @@ export async function readWrite(context: () => WatchContext) {
     !isAnalysisPaused(history, watching.playthroughId);
   const parsed = store.getState().save.fileVersion;
   const viewBehind = !parsed || !sameFileVersion(parsed, version);
-  if (isWatchedOpen(watching, open) && viewBehind && opening === null) {
-    if (failedBefore(failed.view)) return;
+  // A write that the view failed on is not parsed again, but its figures are still read.
+  if (
+    handle &&
+    isWatchedOpen(watching, open) &&
+    viewBehind &&
+    opening === null &&
+    !failedBefore(failed.view)
+  ) {
     const result = await getEu4Worker()
       .eu4Reparse(handle, file, watching.playthroughId, keep)
       .catch((error: unknown) => {
