@@ -19,7 +19,11 @@ export function useStagedImport() {
       });
       return;
     }
-    openSave(saves.map((file) => ({ kind: "handle", file })));
+    // The program sent them oldest first.
+    openSave(
+      saves.map((file) => ({ kind: "handle", file })),
+      "last",
+    );
   });
 
   useEffect(() => {
@@ -28,7 +32,7 @@ export function useStagedImport() {
       // A reload opens nothing: the registry of local saves does not outlive the page.
       const { pathname, search } = window.location;
       window.history.replaceState(window.history.state, "", pathname + search);
-      holdImport(id);
+      void holdImport(id);
       openStaged(id).catch(captureException);
     }
     sweepImports().catch(captureException);

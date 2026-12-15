@@ -109,9 +109,10 @@ function connect(sender: Window, update: (state: State) => void) {
     if (accepted) return;
     accepted = true;
     const id = newImportId();
-    holdImport(id);
     update({ kind: "copying", saves, copied: 0 });
     try {
+      // Before the folder exists, so no sweep takes it for abandoned.
+      await holdImport(id);
       const dir = await importDir(id, true);
       for (const [index, { name, size }] of saves.entries()) {
         const save = await receive(index);

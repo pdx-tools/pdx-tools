@@ -33,9 +33,14 @@ export async function removeImport(id: string) {
   await (await importsDir(false)).removeEntry(id, { recursive: true });
 }
 
-/** Keep an import for as long as this page lives. */
+/** Keep an import for as long as this page lives, once the lock is granted. */
 export function holdImport(id: string) {
-  void navigator.locks.request(`import ${id}`, () => new Promise<never>(() => {}));
+  return new Promise<void>((granted) => {
+    void navigator.locks.request(`import ${id}`, () => {
+      granted();
+      return new Promise<never>(() => {});
+    });
+  });
 }
 
 const notFound = (error: unknown) =>
@@ -76,10 +81,11 @@ export async function sweepImports() {
   for await (const [name] of entriesOf(dir)) names.push(name);
   for (const name of names) {
     await navigator.locks.request(`import ${name}`, { ifAvailable: true }, async (lock) => {
-      if (!lock) return;
-      // A copy holds its lock, so an import without saves was abandoned.
       const saves = await stagedSaves(name);
-      const files = await Promise.all((saves ?? []).map((save) => save.getFile()));
+      // Another tab's sweep removed it already.
+      if (!lock || saves === null) return;
+      // A copy holds its lock before it creates the import, so one without saves was abandoned.
+      const files = await Promise.all(saves.map((save) => save.getFile()));
       const written = Math.max(0, ...files.map((file) => file.lastModified));
       if (Date.now() - written >= SWEEP_AFTER_MS) await dir.removeEntry(name, { recursive: true });
     });

@@ -54,6 +54,12 @@ it.each(["eu4", "eu5"])(
     expect(mocks.input).toHaveBeenCalledExactlyOnceWith({ kind: game, data: newer });
   },
 );
+it("opens the last of an ordered selection even when an earlier one is newer", async () => {
+  const newer = input("new.eu4", 2),
+    last = input("last.eu4", 1);
+  await publish([newer, last], "last");
+  expect(mocks.input).toHaveBeenCalledExactlyOnceWith({ kind: "eu4", data: last });
+});
 it.each(["eu4", "eu5"])(
   "registers added %s saves without replacing the current save",
   async (game) => {
