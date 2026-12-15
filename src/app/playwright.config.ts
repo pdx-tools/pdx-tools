@@ -37,11 +37,16 @@ export default defineConfig({
       use: {
         ...devices["Desktop Chrome"],
         launchOptions: {
-          // Use software rendering; SwiftShader is too slow for EU4 on Linux.
+          // Draw WebGL with Vulkan on Linux (lavapipe in CI) and Metal on macOS,
+          // where WebGPU draws too. SwiftShader takes seconds for an EU4 frame.
           args: [
             "--enable-unsafe-webgpu",
             "--enable-features=Vulkan",
-            process.platform === "linux" ? "--use-angle=vulkan" : "--use-angle=swiftshader",
+            process.platform === "linux"
+              ? "--use-angle=vulkan"
+              : process.platform === "darwin"
+                ? "--use-angle=metal"
+                : "--use-angle=swiftshader",
             "--ignore-gpu-blocklist",
           ],
         },
