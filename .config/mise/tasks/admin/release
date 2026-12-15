@@ -37,7 +37,6 @@ export VITE_BUILD_ID=$release_sha
 
 mise run release:build
 cd src/app
-find build/ -iname "*.map" -delete
 pnpm exec wrangler versions upload --tag "$release_tag" --message "$release_message"
 
 docker tag ghcr.io/pdx-tools/api:nightly us-west1-docker.pkg.dev/$GCLOUD_PROJECT/docker/api:nightly
