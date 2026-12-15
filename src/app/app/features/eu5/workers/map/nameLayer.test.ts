@@ -85,7 +85,11 @@ function open(
   const layer = new MapNameLayer(frame, {
     points,
     worldWidth: WORLD,
-    locationAt,
+    locationAt: (x: number, y: number) => {
+      now += lookup;
+      lookups++;
+      return locationAt(x, y);
+    },
     isWater: () => false,
     atlas,
     ...map,
@@ -107,9 +111,14 @@ function open(
 let now = 0;
 /** How long a picture takes to draw, in milliseconds */
 let cost = 0;
+/** How long placing a name takes for each point of land that it tests, in milliseconds */
+let lookup = 0;
+let lookups = 0;
 beforeEach(() => {
   now = 0;
   cost = 0;
+  lookup = 0;
+  lookups = 0;
   vi.stubGlobal("self", {});
   vi.stubGlobal("OffscreenCanvas", FakeCanvas);
   vi.spyOn(performance, "now").mockImplementation(() => now);
@@ -305,7 +314,7 @@ it("draws again only the names whose letters change size as the map zooms", () =
 
 it("shows a name in its last picture until a later frame draws its new one", () => {
   // A picture takes more than the share of a frame for them.
-  cost = 5;
+  cost = 11;
   const { layer, drawn, loads } = open(SMALL);
   const frame = (width: number, wait: number) => {
     now += wait;
@@ -321,7 +330,7 @@ it("shows a name in its last picture until a later frame draws its new one", () 
 });
 
 it("shows the names in their old colors until the new ones are drawn", () => {
-  cost = 5;
+  cost = 11;
   const { layer, drawn, loads } = open(SMALL);
   layer.draw(view(0));
   now += 100;
@@ -333,6 +342,41 @@ it("shows the names in their old colors until the new ones are drawn", () => {
     expect(drawn.map((label) => label.text)).toEqual(["Mecklenburg", "Brandenburg"]);
   }
   expect(loads()).toBe(4);
+});
+
+it("draws fewer new pictures in a frame while the map moves", () => {
+  cost = 3;
+  const { layer, loads } = open({
+    ...SMALL,
+    France: (x, y) => x > 300 && x < 600 && y > 100 && y < 200,
+  });
+  // The first frame moves to the view.
+  layer.draw(view(0));
+  expect(loads()).toBe(2);
+  now += 100;
+  layer.draw(view(0));
+  expect(loads()).toBe(3);
+  // New colors make each name due for a new picture.
+  layer.setColors(new Uint32Array(0x10000).fill(0xff0000));
+  layer.draw(view(0));
+  expect(loads()).toBe(6);
+  layer.setColors(new Uint32Array(0x10000).fill(0x00ff00));
+  layer.draw(view(10));
+  expect(loads()).toBe(8);
+});
+
+it("draws the pictures of placed names in what a placement leaves of a frame", () => {
+  // Each name takes the whole of a frame to place.
+  lookup = 20;
+  cost = 1;
+  const { layer, loads } = open(SMALL);
+  for (let frame = 0; frame < 20; frame++) {
+    const [looked, loaded] = [lookups, loads()];
+    now += 100;
+    layer.draw(view(0));
+    expect(lookups > looked && loads() > loaded).toBe(false);
+  }
+  expect(loads()).toBe(2);
 });
 
 it("changes the map for the names alone only every few frames", () => {

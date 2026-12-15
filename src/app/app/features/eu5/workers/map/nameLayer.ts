@@ -59,8 +59,12 @@ const GRAY: [number, number, number] = [128, 128, 128];
 
 /** How long a name takes to come, go or change size, in milliseconds */
 const CHANGE = 180;
-/** How long a frame can spend on placing names, and again on drawing them, in milliseconds */
-const BUDGET = 4;
+/**
+ * How long a frame can spend on placing and drawing names, in milliseconds:
+ * little while the map moves, so that it stays smooth, and more while it
+ * rests, so that the names settle in fewer frames
+ */
+const BUDGET = { moving: 4, resting: 10 };
 /** How often the names alone can change the map, in milliseconds */
 const STEP = 25;
 /** The names are placed again when the map zooms by this factor */
@@ -263,7 +267,7 @@ export class MapNameLayer {
   }
 
   /** Place the names for this scale, if a zoom, the names or the face has made that due. */
-  private place(scale: number, now: number): void {
+  private place(scale: number, now: number, end: number): void {
     // A placement ends before the next, as names that come with each step of
     // the timeline would otherwise never show.
     if (this.placing === null) {
@@ -286,7 +290,6 @@ export class MapNameLayer {
     }
 
     const { band, names } = this.placing;
-    const end = performance.now() + BUDGET;
     let step = names.next();
     while (!step.done && performance.now() < end) step = names.next();
     if (!step.done) {
@@ -338,9 +341,10 @@ export class MapNameLayer {
     const { width, height, scaleFactor } = this.frame;
     const scale = { x: width / view.width, y: height / view.height };
     const now = performance.now();
+    const end = now + (moved ? BUDGET.moving : BUDGET.resting);
     if (this.visible) {
       this.shapeNames();
-      this.place(scale.x / scaleFactor, now);
+      this.place(scale.x / scaleFactor, now, end);
     } else {
       this.shown.clear();
       this.leaving = [];
@@ -379,7 +383,7 @@ export class MapNameLayer {
     }
     // Last, so that they are the ones that do not fit in a full atlas.
     for (const name of this.leaving) see(name, null, 1 - done);
-    const labels = this.labels(seen);
+    const labels = this.labels(seen, end);
     // A frame of a large map is costly, so the names alone change it only
     // every few frames. They change with each frame of a moving map.
     if (moved || now - this.shownAt >= STEP) {
@@ -413,9 +417,8 @@ export class MapNameLayer {
   }
 
   /** The labels of these names, as the map takes them */
-  private labels(seen: Seen[]): Float32Array {
-    // New pictures take a share of each frame, and the rest wait for the next.
-    const end = performance.now() + BUDGET;
+  private labels(seen: Seen[], end: number): Float32Array {
+    // New pictures take what is left of the frame, and the rest wait for the next.
     const inView = new Set(seen.map(({ name }) => name));
     for (const name of inView) {
       if (this.pictures.get(name)?.stale === false) continue;
