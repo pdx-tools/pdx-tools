@@ -208,8 +208,8 @@ function body(state: State) {
             ))}
           </ul>
           <p className="text-sm text-gray-600 dark:text-gray-300">
-            {state.saves.length > 1 ? `${megabytes(total)} in all. ` : ""}PDX Tools keeps a copy in
-            this browser until you close it.
+            {state.saves.length > 1 ? `${megabytes(total)} in all. ` : ""}PDX Tools copies them into
+            this browser and removes the copy on a later visit, once you have closed them.
           </p>
           <div className="flex justify-end gap-2">
             <Button onClick={state.cancel}>Cancel</Button>
