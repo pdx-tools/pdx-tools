@@ -26,10 +26,6 @@ export function share(part: number, whole: number) {
   return whole > 0 ? part / whole : 0;
 }
 
-export function basisLabel(basis: ProductionBasis) {
-  return basis === "base" ? "base prices" : "market prices";
-}
-
 /* ----------------------------------------------------------------------------
  * Sources
  * ------------------------------------------------------------------------- */

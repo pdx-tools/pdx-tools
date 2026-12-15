@@ -232,11 +232,14 @@ export function PanelNavProvider({ children }: { children: React.ReactNode }) {
   // so Back returns to it.
   const setProfileTab = useCallback((kind: ProfileTabKind, value: string, marketsRoot = false) => {
     if (marketsRoot) {
-      setMarketsProfileTabs((tabs) => setProfileTabValue(tabs, kind, value));
+      // The tab sets the Markets view, which sets the other profiles' tabs.
       const view = (Object.keys(PROFILE_TAB_OF_VIEW) as MarketsView[]).find(
         (view) => PROFILE_TAB_OF_VIEW[view][kind] === value,
       );
       if (view) setMarketsViewState(view);
+      setMarketsProfileTabs((tabs) =>
+        setProfileTabValue(view ? { ...tabs, ...PROFILE_TAB_OF_VIEW[view] } : tabs, kind, value),
+      );
     } else {
       setProfileTabs((tabs) => setProfileTabValue(tabs, kind, value));
     }

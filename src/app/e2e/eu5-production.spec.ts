@@ -30,15 +30,17 @@ test("production by market, country, and good", async ({ page }) => {
   // Back returns to the goods as they were left: in full.
   await expect(page.getByRole("button", { name: "Show the top 10" }).first()).toBeVisible();
 
-  // A country's Production tab ranks it among the makers of each good, and a
-  // good opens its makers with the country marked, without changing the
-  // selection.
+  // Narrowed to one country, Markets › Production opens the country's
+  // Production tab, which ranks it among the makers of each good. A good opens
+  // its makers with the country marked, without changing the selection.
   await page.getByRole("button", { name: "Search countries or locations", exact: true }).click();
   await page.getByPlaceholder("Search countries or locations...").fill("Milan");
   await page.getByRole("option", { name: /MLO Milan/ }).click();
-  await page.getByRole("tab", { name: "Production" }).click();
-  await expect(page.getByText("of 583", { exact: true })).toBeVisible();
-  await expect(page.getByText("#14", { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Production" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await expect(page.getByText("of 583", { exact: true }).locator("..")).toContainText("#14");
   const cloth = page
     .getByRole("row")
     .filter({ has: page.getByRole("button", { name: "Cloth", exact: true }) });
@@ -47,8 +49,7 @@ test("production by market, country, and good", async ({ page }) => {
   await expect(page.getByText("units made last month", { exact: true })).toBeVisible();
   const milan = page
     .getByRole("row")
-    .filter({ has: page.getByRole("button", { name: /Milan/ }) })
-    .first();
+    .filter({ has: page.getByRole("button", { name: "Milan", exact: true }) });
   await expect(milan).toHaveAttribute("data-in-filter", "true");
   await expect(milan).toContainText("495.8");
 
@@ -57,8 +58,11 @@ test("production by market, country, and good", async ({ page }) => {
   await page.getByRole("button", { name: "Genoa Market" }).first().click();
   await expect(page.getByText("of 148", { exact: true })).toBeVisible();
 
-  // Back returns to the country, which is still selected.
-  await page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("button").first().click();
+  // Back returns to the good, then to the country, which is still selected.
+  const breadcrumb = page.getByRole("navigation", { name: "Breadcrumb" });
+  await breadcrumb.getByRole("button", { name: "Cloth", exact: true }).click();
+  await expect(milan).toHaveAttribute("data-in-filter", "true");
+  await breadcrumb.getByRole("button").first().click();
   await expect(page.getByText("of 583", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Clear selection" })).toBeVisible();
 });

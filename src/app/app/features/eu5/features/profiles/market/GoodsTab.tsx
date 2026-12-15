@@ -12,6 +12,7 @@ import { useEu5Trigger } from "../useEu5Trigger";
 import { Figure } from "../../../components/Figure";
 import { GoodLink } from "../../production/ProductionParts";
 import { goodProfileEntry, usePanelNav } from "../PanelNavContext";
+import type { GoodOrigin } from "../PanelNavContext";
 import type { GoodRef, ScopedGoodSummary } from "@/wasm/wasm_eu5";
 import { GameSegmented, SectionTitle, Skeleton } from "../../../components";
 
@@ -77,9 +78,6 @@ function computeExportRows(goods: ScopedGoodSummary[]): ExportRow[] {
   return rows;
 }
 
-/** The market whose goods open who made them, and Back's label */
-type GoodsOrigin = { marketId: number; marketName: string };
-
 function SummaryTable({
   rows,
   metric,
@@ -87,7 +85,7 @@ function SummaryTable({
 }: {
   rows: { good: GoodRef; primaryUnits: number; primaryValue: number }[];
   metric: GoodsPressureMetric;
-  origin: GoodsOrigin;
+  origin: GoodOrigin;
 }) {
   const sorted = useMemo(
     () =>
@@ -117,8 +115,8 @@ function SummaryTable({
             <span className="w-[102px] shrink-0">
               <GoodLink
                 good={row.good}
-                origin={{ kind: "market", id: origin.marketId, name: origin.marketName }}
-                backLabel={`${origin.marketName} · Overview`}
+                origin={origin}
+                backLabel={`${origin.name} · Overview`}
               />
             </span>
             <div className="relative h-3 flex-1 overflow-hidden rounded-full bg-game-panel-hover">
@@ -147,7 +145,7 @@ function ImportExportSummary({
 }: {
   goods: ScopedGoodSummary[];
   metric: GoodsPressureMetric;
-  origin: GoodsOrigin;
+  origin: GoodOrigin;
 }) {
   const importRows = useMemo(() => computeImportRows(goods), [goods]);
   const exportRows = useMemo(() => computeExportRows(goods), [goods]);
@@ -208,6 +206,10 @@ export function MarketGoodsTabContent({
   marketName: string;
 }) {
   const nav = usePanelNav();
+  const origin = useMemo<GoodOrigin>(
+    () => ({ kind: "market", id: marketId, name: marketName }),
+    [marketId, marketName],
+  );
   const [selectedGoodKey, setSelectedGoodKey] = useState<string | null>(null);
   const [metric, setMetric] = useState<GoodsPressureMetric>("units");
   const { data: goods, loading } = useEu5Trigger(
@@ -257,7 +259,7 @@ export function MarketGoodsTabContent({
         </GameSegmented>
       </div>
 
-      <ImportExportSummary goods={goods} metric={metric} origin={{ marketId, marketName }} />
+      <ImportExportSummary goods={goods} metric={metric} origin={origin} />
 
       <GoodsPressureChart
         goods={goods}
@@ -265,7 +267,7 @@ export function MarketGoodsTabContent({
         onGoodSelect={(good) => setSelectedGoodKey(good.good.key)}
         onGoodOpen={(good) =>
           nav.pushMany(
-            [goodProfileEntry(good.good, { kind: "market", id: marketId, name: marketName })],
+            [goodProfileEntry(good.good, origin)],
             nav.stack.length === 0 ? `${marketName} · Overview` : undefined,
           )
         }
@@ -301,7 +303,7 @@ export function MarketGoodsTabContent({
             Who made
             <GoodLink
               good={selectedGood.good}
-              origin={{ kind: "market", id: marketId, name: marketName }}
+              origin={origin}
               backLabel={`${marketName} · Overview`}
             />
             last month, worldwide
