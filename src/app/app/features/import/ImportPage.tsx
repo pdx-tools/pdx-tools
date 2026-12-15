@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
+import { extensionType } from "@/features/engine/engineStore";
 import { formatFloat, pluralize } from "@/lib/format";
 import { getErrorMessage } from "@/lib/getErrorMessage";
 import { holdImport, importDir, newImportId, removeImport } from "./staging";
@@ -50,6 +51,13 @@ function parseOffer(data: Record<string, unknown>): OfferedSave[] | string {
     if (!Number.isSafeInteger(save.size) || save.size! < 0) {
       return `Not a save size: ${String(save.size)}`;
     }
+  }
+  // The viewer opens one save, and only EU4 and EU5 group several into a campaign.
+  const games = new Set((saves as OfferedSave[]).map((save) => extensionType(save.name)));
+  if (games.size > 1) return "Offer saves of one game";
+  const [game] = games;
+  if (saves.length > 1 && game !== "eu4" && game !== "eu5") {
+    return "Only EU4 and EU5 saves can be offered together";
   }
   return (saves as OfferedSave[]).map(({ name, size }) => ({ name, size }));
 }
