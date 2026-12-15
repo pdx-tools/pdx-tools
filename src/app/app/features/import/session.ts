@@ -90,6 +90,10 @@ export function connect(sender: Window, update: (state: ImportState) => void) {
       origin = event.origin;
       const offer = parseOffer(data);
       if (typeof offer === "string") return fail(offer);
+      // Safari before 26 has private files but cannot stream into them.
+      if (!("createWritable" in (globalThis.FileSystemFileHandle?.prototype ?? {}))) {
+        return fail("This browser cannot keep the saves. Update it, or drag the saves instead");
+      }
       saves = offer;
       update({ kind: "offered", saves, open: () => void accept(), cancel: decline });
     } else if (

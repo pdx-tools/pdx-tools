@@ -36,7 +36,8 @@ export function useStagedImport() {
       const { pathname, search } = window.location;
       window.history.replaceState(window.history.state, "", pathname + search);
       // Hold it before reading, so no sweep removes it meanwhile.
-      holdImport(id)
+      // The import page releases the lock as it unloads.
+      holdImport(id, AbortSignal.timeout(10_000))
         .then(() => openStaged(id))
         .catch((error: unknown) => {
           captureException(error);
