@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Sheet } from "@/components/Sheet";
 import { Button } from "@/components/Button";
@@ -16,7 +16,7 @@ export const SheetExpansion = ({
   open,
   onOpenChange,
   onBack,
-  opener,
+  shows,
 }: {
   children: ReactNode;
   title: ReactNode;
@@ -25,21 +25,27 @@ export const SheetExpansion = ({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onBack?: () => void;
-  /** What opened the sheet, or showed it something else, when not what had focus on open */
-  opener?: HTMLElement;
+  /** What the sheet shows: a change from outside the sheet moves where focus goes back to */
+  shows?: unknown;
 }) => {
   const [expanded, setExpanded] = useState(false);
-  // Focus goes back to what opened the sheet, unless that has gone since
+  // Focus goes back to what last opened the sheet or changed what it shows
+  // from outside it, unless that has gone since. This runs before the sheet
+  // takes focus, and after a pressed row within it has gone, leaving the body.
+  const content = useRef<HTMLDivElement>(null);
   const returnTo = useRef<Element | null>(null);
-  useEffect(() => {
-    if (opener) returnTo.current = opener;
-  }, [opener]);
+  useLayoutEffect(() => {
+    const focused = document.activeElement;
+    if (open && focused !== document.body && !content.current?.contains(focused)) {
+      returnTo.current = focused;
+    }
+  }, [open, shows]);
   return (
     <Sheet modal={false} open={open} onOpenChange={onOpenChange}>
       <Sheet.Content
+        ref={content}
         side="right"
         onInteractOutside={(e) => e.preventDefault()}
-        onOpenAutoFocus={() => (returnTo.current = opener ?? document.activeElement)}
         onCloseAutoFocus={(e) => {
           const target = returnTo.current;
           if (target instanceof HTMLElement && target.isConnected) {

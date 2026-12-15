@@ -230,14 +230,11 @@ export function WarReportSheet({
   war,
   onClose,
   onBack,
-  opener,
   fallback,
 }: {
   war: string | null;
   onClose: () => void;
   onBack?: () => void;
-  /** What pressed for the war, for focus to go back to on close */
-  opener?: HTMLElement;
   fallback?: { title: ReactNode; body: ReactNode };
 }) {
   const { data, error } = useEu4Worker(
@@ -256,7 +253,7 @@ export function WarReportSheet({
       open={war !== null || fallback !== undefined}
       onOpenChange={(open) => !open && onClose()}
       onBack={onBack}
-      opener={opener}
+      shows={war}
     >
       {war === null ? (
         fallback?.body

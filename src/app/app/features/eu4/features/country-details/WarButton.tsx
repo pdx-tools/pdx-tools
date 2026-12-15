@@ -13,13 +13,13 @@ export function WarButton({
   className?: string;
   children: ReactNode;
 }) {
-  const open = useCountryWar()?.name === war;
+  const open = useCountryWar() === war;
   const { setCountryWar } = useEu4Actions();
   return (
     <button
       type="button"
       aria-current={open || undefined}
-      onClick={(e) => setCountryWar({ name: war, opener: e.currentTarget })}
+      onClick={() => setCountryWar(war)}
       className={cx(
         "flex items-center rounded-md px-2 text-left hover:bg-gray-100 focus-visible:outline-2 focus-visible:outline-sky-600 dark:hover:bg-slate-700/50",
         open && "bg-gray-100 dark:bg-slate-700/50",

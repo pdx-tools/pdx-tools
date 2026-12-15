@@ -1,5 +1,4 @@
 import { Fragment, memo, useCallback, useMemo, useRef } from "react";
-import type { ReactNode } from "react";
 import type { CountryDetails } from "../../types/models";
 import { useEu4Worker } from "../../worker";
 import type {
@@ -28,12 +27,11 @@ import {
   MilitaryManaFocusedIcon,
   MilitaryManaIcon,
   ModifierIcon,
-  PeaceIcon,
   PolicyIcon,
   QueenIcon,
   ReligionIcon,
   RulerIcon,
-  WarIcon,
+  GameIconSprite,
 } from "../../components/icons";
 import { AdvisorImage } from "../../components/AdvisorImage";
 import { LeaderStats } from "../../components/LeaderStats";
@@ -342,7 +340,7 @@ const CountryHistoryCard = ({
             </div>
             <HistoryIcons evt={evt} />
           </div>
-          <WarRow war={event.war} icon={<WarIcon />} />
+          <WarRow war={event.war} icon="war" />
           <div className="flex flex-wrap gap-8 pt-1 pr-4 pb-4 pl-16">
             <div className="flex flex-col gap-1">
               <div className="text-sm font-semibold">Attackers</div>
@@ -376,7 +374,7 @@ const CountryHistoryCard = ({
             </div>
             <HistoryIcons evt={evt} />
           </div>
-          <WarRow war={event.war} icon={<PeaceIcon />} verdict={verdict} />
+          <WarRow war={event.war} icon="peace" verdict={verdict} />
           <p className="pt-1 pr-4 pb-4 pl-16 text-sm">
             <WarFigures event={event} />
           </p>
@@ -417,10 +415,19 @@ const CountryHistoryCard = ({
 };
 
 /** The war's row on a card, which opens the war's report over the drawer */
-function WarRow({ war, icon, verdict }: { war: string; icon: ReactNode; verdict?: string | null }) {
+function WarRow({
+  war,
+  icon,
+  verdict,
+}: {
+  war: string;
+  icon: "war" | "peace";
+  verdict?: string | null;
+}) {
   return (
     <WarButton war={war} className="mx-2 w-[calc(100%-1rem)] gap-4 py-2">
-      <span className="flex self-start">{icon}</span>
+      {/* A bare icon, as a button holds no tooltip's */}
+      <GameIconSprite src={icon} alt="" className="self-start" />
       <span className="grow">
         {verdict && (
           <>

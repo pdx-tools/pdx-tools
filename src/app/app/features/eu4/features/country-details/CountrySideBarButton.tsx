@@ -241,11 +241,7 @@ const CountryDetailsContent = () => {
         </Tabs.Content>
       </Tabs>
       {/* Outside the tabs, so a switch of tab leaves the report open */}
-      <WarReportSheet
-        war={countryWar?.name ?? null}
-        opener={countryWar?.opener}
-        onClose={() => setCountryWar(null)}
-      />
+      <WarReportSheet war={countryWar} onClose={() => setCountryWar(null)} />
     </Sheet.Content>
   );
 };
