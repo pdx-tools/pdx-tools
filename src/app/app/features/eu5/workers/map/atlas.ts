@@ -220,22 +220,61 @@ export function realmSpots(
   return [center, ...others.filter((_, i) => i > 0 && i % step === 0).slice(0, SPOTS)];
 }
 
-type Box = { x0: number; y0: number; x1: number; y1: number };
+/**
+ * The room of a name: a rectangle around its middle, half as long and as
+ * high as these, turned with the name, and the upright bounds of that
+ */
+type Box = {
+  x: number;
+  y: number;
+  long: number;
+  high: number;
+  cos: number;
+  sin: number;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+};
 
-const touches = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+/** How far a box reaches from its middle along a direction */
+const reach = (box: Box, cos: number, sin: number) =>
+  box.long * Math.abs(box.cos * cos + box.sin * sin) +
+  box.high * Math.abs(box.cos * sin - box.sin * cos);
+
+/** True when two boxes overlap. A leaning name is no larger than its letters, as an upright bound would be. */
+function touches(a: Box, b: Box): boolean {
+  if (!(a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1)) return false;
+  // The sides of either box are the directions that can keep the two apart.
+  const [dx, dy] = [b.x - a.x, b.y - a.y];
+  for (const [cos, sin] of [
+    [a.cos, a.sin],
+    [-a.sin, a.cos],
+    [b.cos, b.sin],
+    [-b.sin, b.cos],
+  ]) {
+    if (Math.abs(dx * cos + dy * sin) >= reach(a, cos, sin) + reach(b, cos, sin)) return false;
+  }
+  return true;
+}
 
 function textBox(x: number, y: number, width: number, height: number, angle: number): Box {
-  const w = Math.abs(Math.cos(angle)) * width + Math.abs(Math.sin(angle)) * height;
-  const h = Math.abs(Math.sin(angle)) * width + Math.abs(Math.cos(angle)) * height;
   // About a letter between two names on one line, so that they do not read as one.
-  const gap = Math.max(NAME_GAP, height * 0.3);
-  return {
-    x0: x - w / 2 - gap,
-    y0: y - h / 2 - NAME_GAP / 2,
-    x1: x + w / 2 + gap,
-    y1: y + h / 2 + NAME_GAP / 2,
-  };
+  const long = width / 2 + Math.max(NAME_GAP, height * 0.3);
+  const high = height / 2 + NAME_GAP / 2;
+  const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+  const box = { x, y, long, high, cos, sin, x0: 0, y0: 0, x1: 0, y1: 0 };
+  const [w, h] = [reach(box, 1, 0), reach(box, 0, 1)];
+  return { ...box, x0: x - w, y0: y - h, x1: x + w, y1: y + h };
 }
+
+/** The box moved across the world, for a name across the edge of the map */
+const shifted = (box: Box, by: number): Box => ({
+  ...box,
+  x: box.x + by,
+  x0: box.x0 + by,
+  x1: box.x1 + by,
+});
 
 /** Boxes on the map, by cell, so that a test reads only its neighbors */
 class Grid {
@@ -320,9 +359,9 @@ export function* placeNames(
     const width = measure(text, was.capitals) * size;
     const box = textBox(was.x * scale, was.y * scale, width, size * 1.15, was.angle);
     for (const shift of [-worldWidth * scale, 0, worldWidth * scale]) {
-      const shifted = { ...box, x0: box.x0 + shift, x1: box.x1 + shift };
-      held.add(shifted);
-      holder.set(shifted, n);
+      const copy = shifted(box, shift);
+      held.add(copy);
+      holder.set(copy, n);
     }
   }
   const owners = new Int32Array(0x10000).fill(-1);
@@ -429,7 +468,7 @@ export function* placeNames(
         const { box, ...place } = best;
         // The world wraps, so a name takes its place on both sides of the edge.
         for (const shift of [-worldWidth * scale, 0, worldWidth * scale]) {
-          boxes.add({ ...box, x0: box.x0 + shift, x1: box.x1 + shift });
+          boxes.add(shifted(box, shift));
         }
         placed.push({ realm, ...place, size: size / scale, capitals });
         break fit;
