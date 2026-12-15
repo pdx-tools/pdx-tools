@@ -3,8 +3,7 @@ import type { VizModules } from "../../types/visualizations";
 import { AnnualIncome, AnnualScore, AnnualNationSize, AnnualInflation } from "./annual-ledger";
 import { HealthGrid } from "./HealthGrid";
 import { WarTable } from "./WarTable";
-import { CountriesArmyCasualtiesTable } from "./casualties/CountriesArmyCasualtiesTable";
-import { CountriesNavyCasualtiesTable } from "./casualties/CountriesNavyCasualtiesTable";
+import { CasualtiesTable } from "./casualties/CasualtiesTable";
 import { CountriesExpensesTable } from "./CountriesExpensesTable";
 import { CountriesIncomeTable } from "./CountriesIncomeTable";
 import { CountriesTotalExpensesTable } from "./CountriesTotalExpensesTable";
@@ -40,10 +39,8 @@ export const VizRenderer = ({ module }: VizRendererProps) => {
       return <CountriesExpensesTable />;
     case "total-expense-table":
       return <CountriesTotalExpensesTable />;
-    case "army-casualties":
-      return <CountriesArmyCasualtiesTable />;
-    case "navy-casualties":
-      return <CountriesNavyCasualtiesTable />;
+    case "casualties":
+      return <CasualtiesTable />;
     case "wars":
       return <WarTable />;
     case "geographical-development":

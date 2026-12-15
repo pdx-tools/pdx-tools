@@ -123,7 +123,7 @@ async function main() {
     onProvinceHover: (e) => (hoveredEl.textContent = e.toString()),
     onProvinceSelect: (e) => {
       selectedEl.textContent = e.provinceId.toString();
-      map.highlightProvince(e);
+      map.highlightProvince({ colorIndices: [e.colorIndex] });
     },
     onDraw: (e) => {
       let cancellations = ``;

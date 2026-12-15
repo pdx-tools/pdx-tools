@@ -59,7 +59,7 @@ export class WebGLMap {
   public scale: number;
   public focusPoint: [number, number];
   private maxViewWidth = 24000;
-  private selectedProvinceColorInd: number | undefined;
+  private selectedProvinceColorInds: readonly number[] = [];
   private originalPrimaryColor: Uint8Array = new Uint8Array();
   private originalSecondaryColor: Uint8Array = new Uint8Array();
   public showProvinceBorders = false;
@@ -391,45 +391,35 @@ export class WebGLMap {
     this.highlightSelectedProvince();
   }
 
-  public highlightProvince(provinceColorIndex: number) {
-    this.selectedProvinceColorInd = provinceColorIndex;
+  public highlightProvince(provinceColorIndices: readonly number[]) {
+    this.selectedProvinceColorInds = provinceColorIndices;
     this.highlightSelectedProvince();
   }
 
   public unhighlightProvince() {
-    this.selectedProvinceColorInd = undefined;
+    this.selectedProvinceColorInds = [];
     this.highlightSelectedProvince();
   }
 
   private highlightSelectedProvince() {
-    if (this.selectedProvinceColorInd !== undefined) {
-      const newPrimary = this.originalPrimaryColor.slice();
-      newPrimary[this.selectedProvinceColorInd * 4] = 255;
-      newPrimary[this.selectedProvinceColorInd * 4 + 1] = 255;
-      newPrimary[this.selectedProvinceColorInd * 4 + 2] = 255;
-
-      this.glResources.fillPrimaryProvinceColorsTexture(newPrimary);
-
+    const primary = this.originalPrimaryColor;
+    const secondary = this.originalSecondaryColor;
+    const newPrimary = primary.slice();
+    const newSecondary = secondary.slice();
+    for (const index of this.selectedProvinceColorInds) {
       const isStriped =
-        this.originalPrimaryColor[this.selectedProvinceColorInd * 4] !=
-          this.originalSecondaryColor[this.selectedProvinceColorInd * 4] ||
-        this.originalPrimaryColor[this.selectedProvinceColorInd * 4 + 1] !=
-          this.originalSecondaryColor[this.selectedProvinceColorInd * 4 + 1] ||
-        this.originalPrimaryColor[this.selectedProvinceColorInd * 4 + 2] !=
-          this.originalSecondaryColor[this.selectedProvinceColorInd * 4 + 2];
+        primary[index * 4] != secondary[index * 4] ||
+        primary[index * 4 + 1] != secondary[index * 4 + 1] ||
+        primary[index * 4 + 2] != secondary[index * 4 + 2];
 
-      const newSecondary = this.originalSecondaryColor.slice();
+      newPrimary.fill(255, index * 4, index * 4 + 3);
       if (!isStriped) {
-        newSecondary[this.selectedProvinceColorInd * 4] = 255;
-        newSecondary[this.selectedProvinceColorInd * 4 + 1] = 255;
-        newSecondary[this.selectedProvinceColorInd * 4 + 2] = 255;
+        newSecondary.fill(255, index * 4, index * 4 + 3);
       }
-
-      this.glResources.fillSecondaryProvinceColorsTexture(newSecondary);
-    } else {
-      this.glResources.fillPrimaryProvinceColorsTexture(this.originalPrimaryColor);
-      this.glResources.fillSecondaryProvinceColorsTexture(this.originalSecondaryColor);
     }
+
+    this.glResources.fillPrimaryProvinceColorsTexture(newPrimary);
+    this.glResources.fillSecondaryProvinceColorsTexture(newSecondary);
   }
 
   private canvasDisplayDimensions() {

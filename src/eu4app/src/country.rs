@@ -1861,12 +1861,6 @@ impl Eu4Workspace<'_> {
         let is_war_leader = join_tag == war.original_attacker || join_tag == war.original_defender;
         let is_attacking = join_attackers.is_some();
 
-        let opposing_side = if is_attacking {
-            &info.defenders
-        } else {
-            &info.attackers
-        };
-
         let our_losses = participant.losses;
 
         let mut attacker_losses = [0u32; 21];
@@ -1916,27 +1910,11 @@ impl Eu4Workspace<'_> {
             return;
         };
 
-        let opposing_peaces = opposing_side
-            .members
-            .iter()
-            .filter_map(|x| Some((x.exited?, x.country.tag)))
-            .collect::<Vec<_>>();
-
-        let province_gains = opposing_peaces.iter().flat_map(|(date, opponent)| {
-            self.province_owners
-                .events_on(*date)
-                .iter()
-                .filter(move |x| x.from == opponent && x.to == join_tag)
-        });
-        let province_gains = self.province_conquered(province_gains);
-
-        let province_losses = self
-            .province_owners
-            .events_on(peaced_out)
-            .iter()
-            .filter(|x| x.from == join_tag)
-            .filter(|x| opposing_side.members.iter().any(|o| o.country.tag == x.to));
-        let province_losses = self.province_conquered(province_losses);
+        let (province_gains, province_losses) = self
+            .war_province_changes(&info)
+            .into_iter()
+            .filter(|x| x.from.tag == join_tag || x.to.tag == join_tag)
+            .partition(|x| x.to.tag == join_tag);
 
         let end = info.end_date.unwrap_or(peaced_out);
 
@@ -1961,7 +1939,7 @@ impl Eu4Workspace<'_> {
         });
     }
 
-    fn province_conquered<'a>(
+    pub(crate) fn province_conquered<'a>(
         &self,
         iter: impl Iterator<Item = &'a ProvinceOwnerChange>,
     ) -> Vec<ProvinceConquer> {

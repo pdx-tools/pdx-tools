@@ -177,7 +177,7 @@ dependencies = [
 [[package]]
 name = "arena-serde"
 version = "0.1.0"
-source = "git+https://github.com/rakaly/jomini.git#676232f54bd73c25664d41f012766fa3090ef829"
+source = "git+https://github.com/rakaly/jomini.git#6704cd892aaae0debc6a80f881a3e11c1dd79c6d"
 dependencies = [
  "arena-serde-derive",
  "bumpalo",
@@ -187,7 +187,7 @@ dependencies = [
 [[package]]
 name = "arena-serde-derive"
 version = "0.1.0"
-source = "git+https://github.com/rakaly/jomini.git#676232f54bd73c25664d41f012766fa3090ef829"
+source = "git+https://github.com/rakaly/jomini.git#6704cd892aaae0debc6a80f881a3e11c1dd79c6d"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -606,7 +606,7 @@ dependencies = [
 [[package]]
 name = "ck3save"
 version = "0.4.3"
-source = "git+https://github.com/rakaly/jomini.git#676232f54bd73c25664d41f012766fa3090ef829"
+source = "git+https://github.com/rakaly/jomini.git#6704cd892aaae0debc6a80f881a3e11c1dd79c6d"
 dependencies = [
  "jomini",
  "serde",
@@ -1046,7 +1046,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1112,7 +1112,7 @@ version = "0.1.0"
 [[package]]
 name = "eu4save"
 version = "0.8.2"
-source = "git+https://github.com/rakaly/jomini.git#676232f54bd73c25664d41f012766fa3090ef829"
+source = "git+https://github.com/rakaly/jomini.git#6704cd892aaae0debc6a80f881a3e11c1dd79c6d"
 dependencies = [
  "flate2",
  "jomini",
@@ -1179,7 +1179,7 @@ dependencies = [
 [[package]]
 name = "eu5save"
 version = "0.1.0"
-source = "git+https://github.com/rakaly/jomini.git#676232f54bd73c25664d41f012766fa3090ef829"
+source = "git+https://github.com/rakaly/jomini.git#6704cd892aaae0debc6a80f881a3e11c1dd79c6d"
 dependencies = [
  "arena-serde",
  "bumpalo",
@@ -1622,7 +1622,7 @@ checksum = "9040319a6910b901d5d49cbada4a99db52836a1b63228a05f7e2b7f8feef89b1"
 [[package]]
 name = "hoi4save"
 version = "0.4.0"
-source = "git+https://github.com/rakaly/jomini.git#676232f54bd73c25664d41f012766fa3090ef829"
+source = "git+https://github.com/rakaly/jomini.git#6704cd892aaae0debc6a80f881a3e11c1dd79c6d"
 dependencies = [
  "jomini",
  "serde",
@@ -1884,7 +1884,7 @@ dependencies = [
 [[package]]
 name = "imperator-save"
 version = "0.4.2"
-source = "git+https://github.com/rakaly/jomini.git#676232f54bd73c25664d41f012766fa3090ef829"
+source = "git+https://github.com/rakaly/jomini.git#6704cd892aaae0debc6a80f881a3e11c1dd79c6d"
 dependencies = [
  "jomini",
  "serde",
@@ -3795,7 +3795,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -3852,7 +3852,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -4302,7 +4302,7 @@ dependencies = [
  "getrandom 0.4.2",
  "once_cell",
  "rustix 1.1.4",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -4754,7 +4754,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 [[package]]
 name = "vic3save"
 version = "0.1.0"
-source = "git+https://github.com/rakaly/jomini.git#676232f54bd73c25664d41f012766fa3090ef829"
+source = "git+https://github.com/rakaly/jomini.git#6704cd892aaae0debc6a80f881a3e11c1dd79c6d"
 dependencies = [
  "getrandom 0.3.4",
  "jomini",
@@ -5510,7 +5510,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]

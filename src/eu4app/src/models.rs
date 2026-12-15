@@ -211,6 +211,31 @@ pub struct WarInfo {
     pub battles: Vec<BattleInfo>,
     pub attackers: WarInfoSide,
     pub defenders: WarInfoSide,
+    /// Provinces that changed hands between the sides as members made peace
+    pub province_changes: Vec<ProvinceConquer>,
+    pub fort_falls: Vec<FortFall>,
+    /// How the war leaders' final peace went; none while the war goes on
+    pub outcome: Option<WarOutcome>,
+}
+
+#[derive(Serialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+pub enum WarOutcome {
+    WhitePeace,
+    AttackerWon,
+    DefenderWon,
+}
+
+/// A fort or capital that one side took from the other, recaptures included
+#[derive(Serialize, Debug)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub struct FortFall {
+    pub date: Eu4Date,
+    pub province_id: ProvinceId,
+    pub name: String,
+    pub taken_by: LocalizedTag,
+    pub taken_from: LocalizedTag,
 }
 
 #[derive(Debug)]
@@ -221,6 +246,7 @@ pub(crate) struct RawWarInfo {
     pub days: i32,
     pub attackers: WarInfoSide,
     pub defenders: WarInfoSide,
+    pub outcome: Option<WarOutcome>,
 }
 
 #[derive(Serialize, Debug)]
@@ -260,14 +286,24 @@ pub struct BattleSide {
     pub losses: i32,
     pub country: LocalizedTag,
     pub commander: Option<String>,
-    pub commander_stats: Option<String>,
+    /// None when unknown, as for a dead mercenary commander
+    pub commander_stats: Option<LeaderStats>,
+}
+
+/// A battle commander's stats; siege plays no part in a battle
+#[derive(Serialize, Clone, Copy, Debug)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+pub struct LeaderStats {
+    pub fire: u16,
+    pub shock: u16,
+    pub maneuver: u16,
 }
 
 impl BattleSide {
     pub fn new(
         raw: &eu4save::models::BattleSide,
         country: LocalizedTag,
-        commander_stats: Option<String>,
+        commander_stats: Option<LeaderStats>,
     ) -> Self {
         BattleSide {
             infantry: raw.infantry,
@@ -360,10 +396,8 @@ pub struct CountryArmedForces {
 pub struct SingleCountryWarCasualties {
     pub war: String,
     pub losses: [u32; 21],
-    pub participation: f32,
-    pub participation_percent: f64,
-    pub start: Option<String>,
-    pub end: Option<String>,
+    pub start: Eu4Date,
+    pub end: Option<Eu4Date>,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -1327,6 +1361,7 @@ pub(crate) struct WarOverview<'a> {
     pub(crate) original_attacker: CountryTag,
     pub(crate) original_defender: CountryTag,
     pub(crate) is_active: bool,
+    pub(crate) outcome: Option<eu4save::models::WarOutcome>,
 }
 
 impl<'a> From<&'a PreviousWar> for WarOverview<'a> {
@@ -1338,6 +1373,7 @@ impl<'a> From<&'a PreviousWar> for WarOverview<'a> {
             original_attacker: value.original_attacker,
             original_defender: value.original_defender,
             is_active: false,
+            outcome: value.outcome,
         }
     }
 }
@@ -1351,6 +1387,7 @@ impl<'a> From<&'a ActiveWar> for WarOverview<'a> {
             original_attacker: value.original_attacker,
             original_defender: value.original_defender,
             is_active: true,
+            outcome: value.outcome,
         }
     }
 }

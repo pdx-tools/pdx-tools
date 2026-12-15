@@ -164,28 +164,13 @@ export const Help = ({ module }: HelpProps) => {
         </>
       );
     }
-    case "navy-casualties":
-    case "army-casualties": {
+    case "casualties": {
       return (
         <>
+          <p>Losses come from the in-game ledger, including countries that no longer exist.</p>
           <p>
-            The army and navy casualty tables are equivalent to the in game "Losses" ledger page,
-            except for a couple of improvements
-          </p>
-          <ul>
-            <li>
-              Sorting is always done numerically (so 800 won't ever be deemed greater than 20K)
-            </li>
-            <li>Countries that no longer exist are included in the table</li>
-            <li>
-              This is a more detailed breakdown of attrition losses than what is featured in game
-            </li>
-          </ul>
-          <p>
-            An interesting note about army losses is that the numbers you see can't be derived from
-            losses from war battles as those don't take into account losses from battles with rebels
-            (which are not stored in the save, unfortunately) and attrition from non-enemy
-            circumstances.
+            "Outside wars" is the part of a country's losses that the save doesn't tie to a war:
+            battles against rebels and attrition in peacetime.
           </p>
         </>
       );
@@ -194,21 +179,12 @@ export const Help = ({ module }: HelpProps) => {
       return (
         <>
           <ul className="space-y-2">
-            <li>Participants that are a part of a war since the start are denoted with "---"</li>
-            <li>Participants that are a part of the war until the end are denoted with "---"</li>
-          </ul>
-          <b>Battle Help</b>
-          <ul className="space-y-2">
-            <li>The side that won the battle is highlighted</li>
             <li>
               Which side defended in a battle is not recorded so the attacker / defender terminology
               is in relation to war aggressors and defenders
             </li>
-            <li>Hovering over a commander will show the commander name.</li>
-            <li>Commander stats are written in the order of (fire / shock / maneuver / siege).</li>
             <li>
-              Dead mercenary commanders are wiped from history (RIP). Their stats are replaced with
-              question marks to denote a leader was present but their stats unknown
+              Dead mercenary commanders are wiped from history (RIP), so their stats are unknown
             </li>
             <li>
               The commander of a battle may not be the country that initiated the battle. For

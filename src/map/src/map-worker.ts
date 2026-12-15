@@ -220,9 +220,9 @@ export async function screenshot(
   return offscreen.convertToBlob(options);
 }
 
-export async function highlightProvince(_map: MapToken, provinceColorIndex: number) {
+export async function highlightProvince(_map: MapToken, provinceColorIndices: readonly number[]) {
   const map = state.map!;
-  map.highlightProvince(provinceColorIndex);
+  map.highlightProvince(provinceColorIndices);
   map.redrawMap();
 }
 
