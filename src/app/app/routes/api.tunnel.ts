@@ -20,8 +20,16 @@ export async function action({ request, context }: Route.ActionArgs) {
     throw new Error(`Invalid sentry project id: ${project_id}`);
   }
 
+  // Forward only what Sentry reads, never the user's cookies.
+  const headers = new Headers();
+  for (const name of ["Content-Type", "User-Agent"]) {
+    const value = request.headers.get(name);
+    if (value) {
+      headers.set(name, value);
+    }
+  }
+
   // https://community.cloudflare.com/t/ip-address-of-the-remote-origin-of-the-request/13080
-  const headers = new Headers(request.headers);
   const clientIp = request.headers.get("CF-Connecting-IP");
   if (clientIp) {
     headers.set("X-Forwarded-For", clientIp);
