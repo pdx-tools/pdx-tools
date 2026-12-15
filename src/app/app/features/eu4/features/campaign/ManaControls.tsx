@@ -119,7 +119,7 @@ function Segment({
     <ToggleGroup
       type="single"
       aria-label={label}
-      className="inline-flex rounded-md border border-solid border-gray-300 bg-white p-0.5 dark:border-gray-600 dark:bg-slate-900"
+      className="inline-flex rounded-md bg-gray-100 p-1 dark:bg-slate-800"
       value={value}
       onValueChange={(x: string) => x && onChange(x)}
     >

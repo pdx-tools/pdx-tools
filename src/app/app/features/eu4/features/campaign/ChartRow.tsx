@@ -83,7 +83,7 @@ function FigureOptions({ family, figure }: { family: FamilyId; figure: FigureId 
     <ToggleGroup
       type="single"
       aria-label={`${familyOf(family).title} figure`}
-      className="inline-flex rounded-md border border-solid border-gray-300 bg-white p-0.5 dark:border-gray-600 dark:bg-slate-900"
+      className="inline-flex rounded-md bg-gray-100 p-1 dark:bg-slate-800"
       value={figure}
       onValueChange={(x: FigureId | "") => {
         if (x) setCampaignSheet({ figures: { ...figures, [family]: x } });

@@ -1,15 +1,16 @@
 use crate::{
     models::{
-        BattleInfo, BattleSide, CountryCasualties, CountryWar, RawWarInfo,
-        SingleCountryWarCasualties, War, WarInfo, WarInfoSide, WarOverview, WarParticipant,
+        BattleInfo, BattleSide, CountryCasualties, CountryWar, FortFall, LeaderStats,
+        ProvinceConquer, RawWarInfo, SingleCountryWarCasualties, War, WarInfo, WarInfoSide,
+        WarOutcome, WarOverview, WarParticipant,
     },
     tag_filter::TagFilter,
     workspace::Eu4Workspace,
 };
 use eu4game::SaveGameQuery;
 use eu4save::{
-    CountryTag, Eu4Date, PdsDate,
-    models::{WarEvent, WarHistory},
+    CountryTag, Eu4Date,
+    models::{CountryEvent, ProvinceEvent, ProvinceEventValue, WarEvent, WarHistory},
 };
 use std::collections::{HashMap, HashSet};
 
@@ -50,15 +51,18 @@ impl Eu4Workspace<'_> {
             .collect()
     }
 
-    pub fn wars(&self, filter: &TagFilter) -> Vec<War> {
-        let tags = self.matching_tags(filter);
-        let previous_wars = &self.query.save().game.previous_wars;
-        let active_wars = &self.query.save().game.active_wars;
-        let prev = previous_wars.iter().map(WarOverview::from);
-        let act = active_wars.iter().map(WarOverview::from);
-
+    /// Previous and active wars that can open a war report
+    fn listed_wars(&self) -> impl Iterator<Item = WarOverview<'_>> {
+        let game = &self.query.save().game;
+        let prev = game.previous_wars.iter().map(WarOverview::from);
+        let act = game.active_wars.iter().map(WarOverview::from);
         prev.chain(act)
             .filter(|x| !x.name.is_empty() && x.original_attacker.is_some())
+    }
+
+    pub fn wars(&self, filter: &TagFilter) -> Vec<War> {
+        let tags = self.matching_tags(filter);
+        self.listed_wars()
             .map(|x| {
                 let battles = x
                     .history
@@ -104,7 +108,7 @@ impl Eu4Workspace<'_> {
         date: Eu4Date,
         tags: impl Iterator<Item = &'a CountryTag>,
         commander: &str,
-    ) -> String {
+    ) -> Option<LeaderStats> {
         tags.filter_map(|tag| self.query.country(tag))
             .flat_map(|country| {
                 let leaders = country
@@ -124,52 +128,38 @@ impl Eu4Workspace<'_> {
                 leaders.chain(merc_leaders)
             })
             .find(|leader| leader.name == commander)
-            .map(|x| format!("({} / {} / {} / {})", x.fire, x.shock, x.maneuver, x.siege))
-            .unwrap_or_else(|| String::from("(? / ? / ? / ?)"))
+            .map(|x| LeaderStats {
+                fire: x.fire,
+                shock: x.shock,
+                maneuver: x.maneuver,
+            })
     }
 
     pub fn country_casualties(&self, tag: CountryTag) -> Vec<SingleCountryWarCasualties> {
-        let previous_wars = self.query.save().game.previous_wars.iter().filter_map(|x| {
-            x.participants.iter().find(|p| p.tag == tag).map(|p| {
-                let start = x.history.events.first().map(|(date, _)| *date);
-                let end = x.history.events.last().map(|(date, _)| *date);
-                let total_participation: f64 =
-                    x.participants.iter().map(|o| f64::from(o.value)).sum();
-                let share = if total_participation > 0.0 {
-                    f64::from(p.value) / total_participation
-                } else {
-                    0.0
-                };
-                (x, p, share, start, end)
+        self.listed_wars()
+            .filter_map(|x| {
+                let war = self.war_info(&x);
+                let members = war.attackers.members.iter();
+                let member = members.chain(&war.defenders.members).find(|m| {
+                    let resolved = self.tag_resolver.resolve(m.country.tag, m.joined);
+                    resolved.map_or(m.country.tag, |r| r.current) == tag
+                })?;
+                Some(SingleCountryWarCasualties {
+                    losses: member.losses,
+                    start: war.start_date,
+                    end: war.end_date,
+                    war: war.name,
+                })
             })
-        });
-
-        let mut result = Vec::new();
-        for (war, participant, participation_percent, start, end) in previous_wars {
-            result.push(SingleCountryWarCasualties {
-                war: war.name.clone(),
-                losses: create_losses(&participant.losses.members),
-                participation: participant.value,
-                participation_percent,
-                start: start.map(|x| x.iso_8601().to_string()),
-                end: end.map(|x| x.iso_8601().to_string()),
-            });
-        }
-
-        result
+            .collect()
     }
 
     /// The wars of a country since the game's start, past and running. A
     /// participant is recorded under the tag it held then, so a country that
     /// changed its tag keeps the wars of its former tags.
     pub fn country_wars(&self, tag: CountryTag) -> Vec<CountryWar> {
-        let game = &self.query.save().game;
-        let start = game.start_date;
-        let previous = game.previous_wars.iter().map(WarOverview::from);
-        let active = game.active_wars.iter().map(WarOverview::from);
-        previous
-            .chain(active)
-            .filter(|war| !war.name.is_empty() && war.original_attacker.is_some())
+        let start = self.query.save().game.start_date;
+        self.listed_wars()
             .filter_map(|war| {
                 let info = self.war_info(&war);
                 let attackers = info.attackers.members.iter().map(|x| (false, x));
@@ -283,6 +273,11 @@ impl Eu4Workspace<'_> {
         };
 
         RawWarInfo {
+            outcome: war.outcome.map(|x| match x {
+                eu4save::models::WarOutcome::WhitePeace => WarOutcome::WhitePeace,
+                eu4save::models::WarOutcome::AttackerWon => WarOutcome::AttackerWon,
+                eu4save::models::WarOutcome::DefenderWon => WarOutcome::DefenderWon,
+            }),
             name: String::from(war.name),
             start_date,
             end_date: if war.is_active { None } else { last_date },
@@ -319,33 +314,19 @@ impl Eu4Workspace<'_> {
                     defenders.remove(x);
                 }
                 WarEvent::Battle(b) => {
-                    let attacker_commander_stats = match b.attacker.commander.as_ref() {
-                        Some(name) => {
-                            let stats = commanders.entry(name).or_insert_with(|| {
-                                self.commander_stats(
-                                    *date,
-                                    attackers.iter().copied(),
-                                    name.as_str(),
-                                )
-                            });
-                            Some(stats.clone())
-                        }
-                        None => None,
+                    // Commanders are looked up among their side's members,
+                    // so the same name on each side is two commanders
+                    let mut stats = |is_attacker: bool, side: &eu4save::models::BattleSide| {
+                        let name = side.commander.as_ref()?;
+                        let members = if is_attacker { &attackers } else { &defenders };
+                        *commanders
+                            .entry((is_attacker, name.clone()))
+                            .or_insert_with(|| {
+                                self.commander_stats(*date, members.iter().copied(), name)
+                            })
                     };
-
-                    let defender_commander_stats = match b.defender.commander.as_ref() {
-                        Some(name) => {
-                            let stats = commanders.entry(name).or_insert_with(|| {
-                                self.commander_stats(
-                                    *date,
-                                    defenders.iter().copied(),
-                                    name.as_str(),
-                                )
-                            });
-                            Some(stats.clone())
-                        }
-                        None => None,
-                    };
+                    let attacker_commander_stats = stats(true, &b.attacker);
+                    let defender_commander_stats = stats(false, &b.defender);
 
                     let attacker = BattleSide::new(
                         &b.attacker,
@@ -401,6 +382,8 @@ impl Eu4Workspace<'_> {
 
         let battles = self.battle_info(war.history);
         let result = self.war_info(&war);
+        let province_changes = self.war_province_changes(&result);
+        let fort_falls = self.war_fort_falls(&result);
         Some(WarInfo {
             name: result.name,
             start_date: result.start_date,
@@ -409,6 +392,149 @@ impl Eu4Workspace<'_> {
             attackers: result.attackers,
             defenders: result.defenders,
             battles,
+            province_changes,
+            fort_falls,
+            outcome: result.outcome,
         })
+    }
+
+    /// Provinces that went from one side to the other on a day that a member
+    /// made peace. Unrelated transfers between the sides on such a day count too.
+    pub(crate) fn war_province_changes(&self, info: &RawWarInfo) -> Vec<ProvinceConquer> {
+        let attackers = &info.attackers.members;
+        let defenders = &info.defenders.members;
+        let attacking = |tag| attackers.iter().any(|x| x.country.tag == tag);
+        let defending = |tag| defenders.iter().any(|x| x.country.tag == tag);
+
+        let mut peaces = attackers
+            .iter()
+            .chain(defenders.iter())
+            .filter_map(|x| x.exited)
+            .collect::<Vec<_>>();
+        peaces.sort_unstable();
+        peaces.dedup();
+
+        let changes = peaces
+            .into_iter()
+            .flat_map(|date| self.province_owners.events_on(date))
+            .filter(|x| {
+                (attacking(x.from) && defending(x.to)) || (defending(x.from) && attacking(x.to))
+            });
+        self.province_conquered(changes)
+    }
+
+    /// Forts and capitals whose control passed from a member of one side to a
+    /// member of the other while both fought. Changes on the day a member made
+    /// peace are that peace's returns and transfers.
+    pub(crate) fn war_fort_falls(&self, info: &RawWarInfo) -> Vec<FortFall> {
+        let save = self.query.save();
+        let end = info.end_date.unwrap_or(save.meta.date);
+
+        // Province history names a country by its tag at the time, so a member
+        // that later switched tags is matched as the same country
+        let country = |tag, date| {
+            self.tag_resolver
+                .resolve(tag, date)
+                .map_or(tag, |x| x.current)
+        };
+        let attackers = info.attackers.members.iter().map(|x| (true, x));
+        let members = (attackers.chain(info.defenders.members.iter().map(|x| (false, x))))
+            .map(|(attacking, x)| (country(x.country.tag, x.joined), attacking, x))
+            .collect::<Vec<_>>();
+        let fighting = |tag, date| {
+            let country = country(tag, date);
+            let mut fighting = members.iter().filter(|(c, _, x)| {
+                *c == country && x.joined <= date && x.exited.is_none_or(|e| date < e)
+            });
+            fighting
+                .next()
+                .map(|(_, attacking, x)| (*attacking, &x.country))
+        };
+        let capital = |tag, date| {
+            let history = &self.query.country(&tag)?.history;
+            let moves = history.events.iter().take_while(|(d, _)| *d <= date);
+            let moves = moves.filter_map(|(_, event)| match event {
+                CountryEvent::Capital(id) => Some(*id),
+                _ => None,
+            });
+            moves.last().or(history.capital)
+        };
+        let is_fort = |key: &str, value| {
+            key.starts_with("fort_") && !matches!(value, &ProvinceEventValue::Bool(false))
+        };
+
+        let mut result = Vec::new();
+        for (&id, province) in &save.game.provinces {
+            let history = &province.history;
+            let mut forts = (history.other.iter())
+                .filter(|(key, value)| is_fort(key, value))
+                .map(|(key, _)| key.as_str())
+                .collect::<Vec<_>>();
+            let mut owner = history.owner;
+            let mut controller = None;
+
+            // A day can list several controllers, as when an ally hands over
+            // a siege it won. The day's last one holds the province.
+            let days = history.events.chunk_by(|(a, _), (b, _)| a == b);
+            for day in days.take_while(|x| x[0].0 <= end) {
+                let date = day[0].0;
+                let from = controller.or(owner);
+                let (mut transferred, mut seized) = (false, false);
+                for (_, event) in day {
+                    match event {
+                        ProvinceEvent::Owner(tag) => {
+                            owner = Some(*tag);
+                            transferred = true;
+                        }
+                        ProvinceEvent::Controller(x) => {
+                            controller = Some(x.tag);
+                            seized = true;
+                        }
+                        ProvinceEvent::KV((key, value)) if key.starts_with("fort_") => {
+                            forts.retain(|x| x != key);
+                            if is_fort(key, value) {
+                                forts.push(key);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+
+                // A new owner, as at a peace, takes control unless the day says
+                // otherwise, and the handover is no siege
+                if transferred {
+                    if !seized {
+                        controller = owner;
+                    }
+                    continue;
+                }
+
+                let (Some(from), Some(to)) = (from, controller) else {
+                    continue;
+                };
+                if from == to {
+                    continue;
+                }
+                let (Some((by_attackers, by)), Some((from_attackers, lost))) =
+                    (fighting(to, date), fighting(from, date))
+                else {
+                    continue;
+                };
+                if by_attackers != from_attackers
+                    && (!forts.is_empty() || owner.is_some_and(|x| capital(x, date) == Some(id)))
+                {
+                    result.push(FortFall {
+                        date,
+                        province_id: id,
+                        name: province.name.clone(),
+                        taken_by: by.clone(),
+                        taken_from: lost.clone(),
+                    });
+                }
+            }
+        }
+
+        result.sort_by_key(|x| (x.date, x.province_id));
+        result
     }
 }

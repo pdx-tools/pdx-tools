@@ -303,10 +303,7 @@ export function eu4CountryWars(tag: string) {
 export type SingleCountryWarCasualties = ReturnType<typeof eu4GetSingleCountryCasualties>[number];
 export function eu4GetSingleCountryCasualties(tag: string) {
   const raw = wasm.save.get_country_casualties(tag);
-  return raw.map((x) => ({
-    ...x,
-    losses: expandLosses(x.losses),
-  }));
+  return raw.map(({ losses, ...rest }) => ({ ...rest, ...expandLosses(losses) }));
 }
 
 function sumLosses(participants: Wars[number]["attackers"]["members"]) {
@@ -328,8 +325,7 @@ export function eu4GetWars(filter: CountryMatcher) {
     const dLosses = sumLosses(x.defenders.members);
     return {
       ...x,
-      totalBattleLosses: aLosses.totalBattle + dLosses.totalBattle,
-      totalAttritionLosses: aLosses.totalAttrition + dLosses.totalAttrition,
+      landLosses: aLosses.landTotal + dLosses.landTotal,
       attackers: {
         ...x.attackers,
         losses: aLosses,
@@ -344,23 +340,17 @@ export function eu4GetWars(filter: CountryMatcher) {
 
 export type WarInfo = ReturnType<typeof eu4GetWarInfo>;
 export type BattleInfo = WarInfo["battles"][number];
-export type WarParticipant = WarInfo["attackerParticipants"][number];
+export type WarParticipant = WarInfo["attackers"]["members"][number];
 export function eu4GetWarInfo(war: string) {
   const raw = wasm.save.get_war(war);
   if (!raw) {
     throw new Error(`Did not find war by the name of ${war}`);
   }
-  return {
-    ...raw,
-    attackerParticipants: raw.attackers.members.map((x) => ({
-      ...x,
-      losses: expandLosses(x.losses),
-    })),
-    defenderParticipants: raw.defenders.members.map((x) => ({
-      ...x,
-      losses: expandLosses(x.losses),
-    })),
-  };
+  const side = (x: typeof raw.attackers) => ({
+    ...x,
+    members: x.members.map((member) => ({ ...member, losses: expandLosses(member.losses) })),
+  });
+  return { ...raw, attackers: side(raw.attackers), defenders: side(raw.defenders) };
 }
 
 export function eu4DaysToDate(s: number) {
