@@ -1357,6 +1357,8 @@ fn subject_types<P: GameFileSource + ?Sized>(fs: &P, c: &mut Collector) -> anyho
     struct SubjectType<'t, 'a> {
         /// The cities that a subject needs for its overlord to get modifiers
         cities: i32,
+        /// The share of its land force limit that a subject gives its overlord
+        forcelimit_to_overlord: i32,
         /// Modifiers with their triggers
         modifiers: Vec<(Role, String, Option<Block<'t, 'a>>)>,
     }
@@ -1386,6 +1388,11 @@ fn subject_types<P: GameFileSource + ?Sized>(fs: &P, c: &mut Collector) -> anyho
                 b"cities_required_for_bonuses" => {
                     subject_type.cities =
                         number(block, b"cities_required_for_bonuses")?.unwrap_or_default();
+                    continue;
+                }
+                b"forcelimit_to_overlord" => {
+                    subject_type.forcelimit_to_overlord =
+                        number(block, b"forcelimit_to_overlord")?.unwrap_or_default();
                     continue;
                 }
                 b"modifier_subject" => Role::Subject,
@@ -1419,6 +1426,12 @@ fn subject_types<P: GameFileSource + ?Sized>(fs: &P, c: &mut Collector) -> anyho
             copied(c, Kind::SubjectType, name, modifier)?
                 .role(*role)
                 .condition(condition);
+        }
+        if subject_type.forcelimit_to_overlord != 0 {
+            c.row(Kind::SubjectType, name).role(Role::ToOverlord).kept(
+                "forcelimit_to_overlord",
+                subject_type.forcelimit_to_overlord,
+            );
         }
     }
     Ok(())

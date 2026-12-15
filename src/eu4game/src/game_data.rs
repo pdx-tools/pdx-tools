@@ -146,12 +146,12 @@ model_enum! {
         /// copied from the modifier that the religion names, which is the subject
         HarmonizedReligion,
         /// A type of subject nation, with a Subject row for each `modifier_subject`
-        /// and an Overlord row for each `modifier_overlord`. The other keys by
-        /// which an overlord gets something are left out, like
-        /// `forcelimit_to_overlord`, `forcelimit_bonus` before 1.33, and
-        /// `gives_daimyo_bonuses`. The conditions of both are on the subject
-        /// nation. Copied from the modifiers that the type names, which are the
-        /// subjects of the rows.
+        /// and an Overlord row for each `modifier_overlord`, and a ToOverlord row
+        /// with its `forcelimit_to_overlord`. The other keys by which an
+        /// overlord gets something are left out, like `forcelimit_bonus` before
+        /// 1.33 and `gives_daimyo_bonuses`. The conditions of both are on the
+        /// subject nation. Copied from the modifiers that the type names, which
+        /// are the subjects of the rows.
         SubjectType,
         /// A culture group. It has no rows, only a number.
         CultureGroup,
@@ -233,6 +233,9 @@ model_enum! {
         /// A side of the states general of a reform, like the statists, which is
         /// the subject. Parts are the sides in the order of the script.
         StatesGeneral,
+        /// What a subject type gives the overlord of the subject's own stats, like
+        /// the share of its land force limit: not modifiers of either
+        ToOverlord,
     }
 }
 
