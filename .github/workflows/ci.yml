@@ -18,7 +18,7 @@ permissions:
 jobs:
   build-devcontainer:
     runs-on: ${{ matrix.runner }}
-    if: |
+    if: &run-ci |
       (github.event_name == 'pull_request' && github.event.action != 'labeled' &&
         github.event.pull_request.head.repo.full_name == github.repository) ||
       github.event_name == 'push' ||
@@ -73,12 +73,7 @@ jobs:
   test-devcontainer:
     runs-on: ${{ matrix.runner }}
     needs: build-devcontainer
-    if: |
-      (github.event_name == 'pull_request' && github.event.action != 'labeled' &&
-        github.event.pull_request.head.repo.full_name == github.repository) ||
-      github.event_name == 'push' ||
-      github.event_name == 'schedule' ||
-      (github.event_name == 'pull_request_target' && contains(github.event.pull_request.labels.*.name, 'safe to test'))
+    if: *run-ci
     permissions:
       contents: read
       packages: read
@@ -195,12 +190,7 @@ jobs:
 
   build:
     runs-on: ${{ matrix.os }}
-    if: |
-      (github.event_name == 'pull_request' && github.event.action != 'labeled' &&
-        github.event.pull_request.head.repo.full_name == github.repository) ||
-      github.event_name == 'push' ||
-      github.event_name == 'schedule' ||
-      (github.event_name == 'pull_request_target' && contains(github.event.pull_request.labels.*.name, 'safe to test'))
+    if: *run-ci
     strategy:
       fail-fast: false
       matrix:
@@ -438,7 +428,7 @@ jobs:
   # macOS runs nightly, and on a same-repo pull request with the "macos"
   # label.
   build-macos:
-    runs-on: macos-15
+    runs-on: ${{ matrix.os }}
     if: |
       github.event_name == 'schedule' ||
       (github.event_name == 'pull_request' &&
