@@ -22,7 +22,7 @@ export default defineConfig(() => ({
   worker: {
     format: "es",
   },
-  plugins: [cloudflare({ viteEnvironment: { name: "ssr" } }), tailwindcss(), reactRouter()].concat(
+  plugins: [cloudflare(), tailwindcss(), reactRouter()].concat(
     process.env.PDX_RELEASE
       ? [
           sentryVitePlugin({

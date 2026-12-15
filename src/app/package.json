@@ -8,7 +8,6 @@
   "scripts": {
     "dev": "react-router dev --port 3001",
     "build": "react-router build",
-    "deploy": "wrangler deploy",
     "preview": "vite preview --port 3000",
     "generate": "drizzle-kit generate --config drizzle-kit.config.ts",
     "test": "vitest"
@@ -50,7 +49,7 @@
     "zustand": "5.1.0"
   },
   "devDependencies": {
-    "@cloudflare/vite-plugin": "1.72.2",
+    "@cloudflare/vite-plugin": "2.0.3",
     "@playwright/test": "1.66.0",
     "@react-router/dev": "8.5.4",
     "@react-router/fs-routes": "8.5.4",
@@ -62,12 +61,12 @@
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "@types/wicg-file-system-access": "2023.10.7",
+    "cf": "1.1.0",
     "drizzle-kit": "0.31.11",
     "tailwindcss": "4.3.5",
     "typescript": "catalog:",
     "vite": "catalog:",
-    "vitest": "5.1.2",
-    "wrangler": "catalog:"
+    "vitest": "5.1.2"
   },
   "browserslist": [
     "defaults and supports webgl2 and supports wasm and supports offscreencanvas"

@@ -16,4 +16,4 @@ assets/saves
 assets/game-bundles
 assets/steam
 dev/infra
-src/app/build
+src/app/.cloudflare

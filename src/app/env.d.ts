@@ -2,7 +2,7 @@ import type * as CloudflareWorkersModule from "cloudflare:workers";
 import type { PreviewSaves } from "./app/server-lib/preview-saves";
 
 declare global {
-  // Wrangler does not generate types for preview bindings.
+  // A binding to a Worker by name has no RPC types.
   type CloudflareWorkerEnv = typeof CloudflareWorkersModule.env & {
     PREVIEW_SAVES?: Service<PreviewSaves>;
   };

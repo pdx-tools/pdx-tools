@@ -34,7 +34,7 @@ node_modules
 *.tsbuildinfo
 
 .react-router/
-worker-configuration.d.ts
+.cloudflare/
 
 # Generated docs content
 src/docs/src/pages/changelog.mdx
