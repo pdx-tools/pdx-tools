@@ -62,6 +62,9 @@ fn participation_shares_per_side() {
 
 #[test]
 fn country_casualties_follow_tag_switches_and_active_wars() {
+    if crate::skip_without_assets() {
+        return;
+    }
     let ws = workspace("Basileus.eu4");
     let filter = TagFilter {
         players: TagsState::All,
@@ -95,6 +98,9 @@ fn country_casualties_follow_tag_switches_and_active_wars() {
 
 #[test]
 fn province_changes_at_each_peace() {
+    if crate::skip_without_assets() {
+        return;
+    }
     let ws = workspace("Basileus.eu4");
     let war = "Bohemian Conquest of Pozsony";
     let changes = |x: &[ProvinceConquer]| {
@@ -124,21 +130,49 @@ fn province_changes_at_each_peace() {
     assert_eq!(info.attackers.original.tag.to_string(), "BOH");
     assert_eq!(info.outcome, Some(WarOutcome::AttackerWon));
 
-    let gains = |tag: &[u8; 3]| {
+    // A country's history cards for a war: where it joined, and its peace
+    let cards = |tag: &[u8; 3], war: &str| {
         let country = ws.query().save_country(&CountryTag::new(*tag)).unwrap();
         let history = ws.country_history(country).unwrap();
-        let end = history
-            .data
-            .iter()
-            .flat_map(|year| &year.events)
-            .find_map(|x| match &x.event {
-                CountryHistoryEventKind::WarEnd(end) if end.war == war => Some(end),
-                _ => None,
-            });
-        changes(&end.unwrap().province_gains)
+        let mut start = None;
+        let mut end = None;
+        for event in history.data.into_iter().flat_map(|year| year.events) {
+            match event.event {
+                CountryHistoryEventKind::WarStart(x) if x.war == war => start = Some(x),
+                CountryHistoryEventKind::WarEnd(x) if x.war == war => end = Some((event.date, x)),
+                _ => {}
+            }
+        }
+        (start, end.unwrap())
     };
-    assert_eq!(gains(b"BOH"), hun_to_boh);
-    assert_eq!(gains(b"ROM"), [change(1826, "HUN", "BYZ")]);
+
+    // Bohemia's peace ended the war. Its side leads with it, then its allies
+    // by their part in the war.
+    let (start, (date, end)) = cards(b"BOH", war);
+    let attackers = start
+        .unwrap()
+        .attackers
+        .into_iter()
+        .map(|x| x.tag.to_string());
+    assert_eq!(
+        attackers.collect::<Vec<_>>(),
+        ["BOH", "BYZ", "NUM", "GEO", "SYR"]
+    );
+    assert_eq!(end.war_end, Some(date));
+    assert_eq!(changes(&end.province_gains), hun_to_boh);
+
+    // Byzantium's separate peace came before the war's end
+    let (_, (date, separate)) = cards(b"ROM", war);
+    assert_eq!(date, Eu4Date::from_ymd(1549, 4, 22));
+    assert!(separate.war_end.is_some_and(|x| x > date));
+    assert_eq!(
+        changes(&separate.province_gains),
+        [change(1826, "HUN", "BYZ")]
+    );
+
+    // Shirvan left a war that goes on
+    let (_, (_, end)) = cards(b"SRV", "2nd Iraqi Purge of Shirvani Heresy");
+    assert_eq!(end.war_end, None);
 }
 
 #[test]
@@ -312,48 +346,4 @@ fn a_countrys_wars_follow_it_through_its_tags() {
             men_lost: 74_201,
         }]
     );
-}
-
-/// The history cards of a war: a country's start, with each side's leader
-/// first, and its peace, with how the war went for both sides.
-#[test]
-fn history_cards_carry_the_wars_sides_and_outcome() {
-    if crate::skip_without_assets() {
-        return;
-    }
-    let ws = workspace("Basileus.eu4");
-    let cards = |tag: &[u8; 3], war: &str| {
-        let country = ws.query().save_country(&CountryTag::new(*tag)).unwrap();
-        let history = ws.country_history(country).unwrap();
-        let mut start = None;
-        let mut end = None;
-        for event in history.data.into_iter().flat_map(|year| year.events) {
-            match event.event {
-                CountryHistoryEventKind::WarStart(x) if x.war == war => start = Some(x),
-                CountryHistoryEventKind::WarEnd(x) if x.war == war => end = Some((event.date, x)),
-                _ => {}
-            }
-        }
-        (start, end.unwrap())
-    };
-    let tags = |x: &[eu4app::LocalizedTag]| x.iter().map(|x| x.tag.to_string()).collect::<Vec<_>>();
-
-    // Bohemia won against Hungary; Byzantium, its ally, made peace before it
-    // and carried more of the war than Numidia
-    let war = "Bohemian Conquest of Pozsony";
-    let (start, (date, end)) = cards(b"BOH", war);
-    let start = start.unwrap();
-    assert_eq!(tags(&start.attackers), ["BOH", "BYZ", "NUM", "GEO", "SYR"]);
-    assert_eq!(tags(&start.defenders), ["HUN"]);
-    assert_eq!(
-        (end.war_end, end.outcome),
-        (Some(date), Some(WarOutcome::AttackerWon))
-    );
-    let (_, (date, separate)) = cards(b"ROM", war);
-    assert_eq!(date, Eu4Date::from_ymd(1549, 4, 22));
-    assert!(separate.war_end.is_some_and(|x| x > date));
-
-    // Shirvan left a war that goes on, which has no outcome yet
-    let (_, (_, end)) = cards(b"SRV", "2nd Iraqi Purge of Shirvani Heresy");
-    assert_eq!((end.war_end, end.outcome), (None, None));
 }

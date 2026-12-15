@@ -1619,12 +1619,9 @@ impl Eu4Workspace<'_> {
             })
         }
 
-        for war in &game.previous_wars {
-            self.country_history_war(&resolver, &mut events, WarOverview::from(war))
-        }
-
-        for war in &game.active_wars {
-            self.country_history_war(&resolver, &mut events, WarOverview::from(war))
+        // The wars that open a report, as a card's war does
+        for war in self.listed_wars() {
+            self.country_history_war(&resolver, &mut events, war)
         }
 
         events.sort_by_key(|a| a.date);

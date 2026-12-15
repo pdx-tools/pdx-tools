@@ -52,7 +52,7 @@ impl Eu4Workspace<'_> {
     }
 
     /// Previous and active wars that can open a war report
-    fn listed_wars(&self) -> impl Iterator<Item = WarOverview<'_>> {
+    pub(crate) fn listed_wars(&self) -> impl Iterator<Item = WarOverview<'_>> {
         let game = &self.query.save().game;
         let prev = game.previous_wars.iter().map(WarOverview::from);
         let act = game.active_wars.iter().map(WarOverview::from);
