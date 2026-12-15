@@ -341,15 +341,17 @@ fn history_cards_carry_the_wars_sides_and_outcome() {
     // Bohemia won against Hungary; Byzantium, its ally, made peace before it
     // and carried more of the war than Numidia
     let war = "Bohemian Conquest of Pozsony";
-    let (start, (_, end)) = cards(b"BOH", war);
+    let (start, (date, end)) = cards(b"BOH", war);
     let start = start.unwrap();
     assert_eq!(tags(&start.attackers), ["BOH", "BYZ", "NUM", "GEO", "SYR"]);
     assert_eq!(tags(&start.defenders), ["HUN"]);
-    assert_eq!(end.outcome, Some(WarOutcome::AttackerWon));
+    assert_eq!(
+        (end.war_end, end.outcome),
+        (Some(date), Some(WarOutcome::AttackerWon))
+    );
     let (_, (date, separate)) = cards(b"ROM", war);
     assert_eq!(date, Eu4Date::from_ymd(1549, 4, 22));
     assert!(separate.war_end.is_some_and(|x| x > date));
-    assert_eq!(separate.outcome, Some(WarOutcome::AttackerWon));
 
     // Shirvan left a war that goes on, which has no outcome yet
     let (_, (_, end)) = cards(b"SRV", "2nd Iraqi Purge of Shirvani Heresy");

@@ -288,10 +288,6 @@ pub struct BattleInfo {
     pub attacker_won: bool,
     pub attacker: BattleSide,
     pub defender: BattleSide,
-    pub winner_alliance: f32,
-    pub loser_alliance: f32,
-    pub losses: i32,
-    pub forces: u32,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -339,16 +335,6 @@ impl BattleSide {
             commander: raw.commander.clone(),
             commander_stats,
         }
-    }
-
-    pub fn forces(&self) -> u32 {
-        self.infantry
-            + self.cavalry
-            + self.artillery
-            + self.heavy_ship
-            + self.light_ship
-            + self.galley
-            + self.transport
     }
 }
 

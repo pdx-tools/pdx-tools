@@ -343,11 +343,7 @@ impl Eu4Workspace<'_> {
                         name: b.name.clone(),
                         date: *date,
                         location: b.location.as_u16(),
-                        loser_alliance: b.loser_alliance,
-                        winner_alliance: b.winner_alliance,
                         attacker_won: b.attacker_won,
-                        forces: attacker.forces() + defender.forces(),
-                        losses: attacker.losses + defender.losses,
                         attacker,
                         defender,
                     };
