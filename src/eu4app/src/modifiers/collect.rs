@@ -283,6 +283,17 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
             sink.scaled_static("free_cities_in_hre", free_cities * ONE);
             sink.scaled_static("states_in_hre", states * ONE);
         }
+        // The leader of a league is its first member, and counts as one
+        for league in &save.game.trade_leagues {
+            match league.members.iter().position(|x| *x == tag) {
+                Some(0) => {
+                    let members = league.members.len() as i32;
+                    sink.scaled_static("scaled_trade_league_leader", members * ONE);
+                }
+                Some(_) => sink.scaled_static("in_trade_league", ONE),
+                None => {}
+            }
+        }
         if save.game.revolution.as_ref().and_then(|x| x.target) == Some(tag) {
             sink.scaled_static("revolution_target", ONE);
         }

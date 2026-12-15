@@ -8,7 +8,7 @@ use eu4game::modifiers::{
 };
 use eu4save::models::{
     ActiveWar, Ancestor, CustomNationalIdea, Eu4Save, Faction, GameState, Papacy, Relation,
-    Revolution, StateEdict, WarHistory,
+    Revolution, StateEdict, TradeLeague, WarHistory,
 };
 use eu4save::{CountryTag, Eu4Date, ProvinceId};
 use std::collections::{BTreeSet, HashMap};
@@ -1269,4 +1269,34 @@ fn land_force_limit_of_the_emperor() {
         game.provinces.get_mut(&capital).unwrap().hre = false;
     });
     assert_eq!(members(&ws), (Some(24.0), Some(6.0)));
+}
+
+/// The leader of a trade league, its first member, has a regiment for each
+/// member, itself included
+#[test]
+fn land_force_limit_of_a_trade_league_leader() {
+    let league = |members: &[&str]| {
+        let members: Vec<CountryTag> = members.iter().map(|x| x.parse().unwrap()).collect();
+        let ws = edited("Lippe.eu4", |game| {
+            game.trade_leagues = vec![TradeLeague { members }];
+        });
+        let force_limit = |tag: &str| {
+            let tag = tag.parse().unwrap();
+            let breakdown = ws
+                .modifiers()
+                .country_stat_breakdown(tag, CountryStat::LandForceLimit);
+            let lines = breakdown.unwrap().groups[0].lines.clone();
+            lines
+                .into_iter()
+                .map(|x| (x.name, x.value))
+                .collect::<Vec<_>>()
+        };
+        (force_limit("VEN"), force_limit("GEN"))
+    };
+    let (alone, _) = league(&[]);
+    let (leader, member) = league(&["VEN", "GEN", "MLO"]);
+    let added: Vec<_> = leader.iter().filter(|x| !alone.contains(x)).collect();
+    let name = "Trade League Leader (scaled by member number)";
+    assert_eq!(added, [&(String::from(name), 3.0)]);
+    assert_eq!(member, league(&[]).1);
 }
