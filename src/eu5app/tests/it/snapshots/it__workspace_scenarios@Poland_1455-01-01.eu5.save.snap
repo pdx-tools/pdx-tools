@@ -18,6 +18,14 @@ input_file: src/eu5app/tests/it/saves.d/Poland_1455-01-01.eu5.save
   },
   "most_foreign_building": "banking_office 940",
   "players_outside_the_great_powers": 0,
+  "production": {
+    "goods": 74,
+    "markets": 139,
+    "producer_rows": 16179,
+    "producers": 1020,
+    "world_base_value": 224463.0,
+    "world_market_value": 162813.0
+  },
   "projection": "0x862f443ac40db67a",
   "returning_countries": {
     "countries": [

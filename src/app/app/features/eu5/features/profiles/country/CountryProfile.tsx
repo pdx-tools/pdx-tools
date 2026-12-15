@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { GameTabs } from "../../../components";
 import { CountryOverviewTabContent } from "./EconomyTab";
 import { ReligionTabContent } from "./ReligionTab";
@@ -8,6 +9,7 @@ import { useEu5MapMode } from "../../../store";
 import { useEu5Trigger } from "../useEu5Trigger";
 import { ProfileSkeleton } from "../ProfileSkeleton";
 import { useProfileTab } from "../PanelNavContext";
+import { EntityProductionTab } from "../../production/EntityProductionTab";
 
 export function CountryProfile({ countryIdx }: { countryIdx: number }) {
   const mode = useEu5MapMode();
@@ -29,6 +31,7 @@ export function CountryProfile({ countryIdx }: { countryIdx: number }) {
       >
         <GameTabs.List className="shrink-0 px-2">
           <GameTabs.Trigger value="overview">Overview</GameTabs.Trigger>
+          <GameTabs.Trigger value="production">Production</GameTabs.Trigger>
           <GameTabs.Trigger value="religion">Religion</GameTabs.Trigger>
           <GameTabs.Trigger value="population">Population</GameTabs.Trigger>
           <GameTabs.Trigger value="locations">Locations</GameTabs.Trigger>
@@ -42,6 +45,14 @@ export function CountryProfile({ countryIdx }: { countryIdx: number }) {
             data={profile.overview}
             locations={profile.locations.locations}
           />
+        </GameTabs.Content>
+        <GameTabs.Content
+          value="production"
+          className="min-h-0 flex-1 basis-0 overflow-y-auto px-4 py-4"
+        >
+          {profileTab.value === "production" && (
+            <CountryProductionTab countryIdx={countryIdx} name={profile.header.name} />
+          )}
         </GameTabs.Content>
         <GameTabs.Content
           value="religion"
@@ -72,4 +83,16 @@ export function CountryProfile({ countryIdx }: { countryIdx: number }) {
       </GameTabs>
     </div>
   );
+}
+
+function CountryProductionTab({ countryIdx, name }: { countryIdx: number; name: string }) {
+  const { data, loading } = useEu5Trigger(
+    (engine) => engine.queries.getCountryProduction(countryIdx),
+    [countryIdx],
+  );
+  const origin = useMemo(
+    () => ({ kind: "country" as const, id: countryIdx, name }),
+    [countryIdx, name],
+  );
+  return <EntityProductionTab data={data} loading={loading} origin={origin} />;
 }

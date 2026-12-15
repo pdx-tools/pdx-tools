@@ -16,6 +16,7 @@ import { Eu5DataTable, Eu5MapDataTable } from "../../../components";
 import { createColumnHelper } from "@/lib/tanstack-table";
 import { notedUnownedShare } from "../../insights/marketPeople";
 import { MarketPopulationTab, Ranked } from "./PopulationTab";
+import { EntityProductionTab } from "../../production/EntityProductionTab";
 
 export function MarketProfile({ marketId }: { marketId: number }) {
   const profileTab = useProfileTab("market");
@@ -37,6 +38,7 @@ export function MarketProfile({ marketId }: { marketId: number }) {
       >
         <GameTabs.List className="shrink-0 px-2">
           <GameTabs.Trigger value="overview">Overview</GameTabs.Trigger>
+          <GameTabs.Trigger value="production">Production</GameTabs.Trigger>
           <GameTabs.Trigger value="population">Population</GameTabs.Trigger>
           <GameTabs.Trigger value="locations">Locations</GameTabs.Trigger>
           <GameTabs.Trigger value="members">Members</GameTabs.Trigger>
@@ -46,7 +48,17 @@ export function MarketProfile({ marketId }: { marketId: number }) {
           className="min-h-0 flex-1 basis-0 overflow-y-auto px-4 py-4"
         >
           <MarketHeaderStats profile={profile} />
-          {activeTab === "overview" && <MarketGoodsTabContent marketId={marketId} />}
+          {activeTab === "overview" && (
+            <MarketGoodsTabContent marketId={marketId} marketName={profile.header.name} />
+          )}
+        </GameTabs.Content>
+        <GameTabs.Content
+          value="production"
+          className="min-h-0 flex-1 basis-0 overflow-y-auto px-4 py-4"
+        >
+          {activeTab === "production" && (
+            <MarketProductionTab marketId={marketId} name={profile.header.name} />
+          )}
         </GameTabs.Content>
         <GameTabs.Content
           value="population"
@@ -85,7 +97,7 @@ function MarketHeaderStats({ profile }: { profile: MarketProfileData }) {
           label="Market Value"
           value={
             <Ranked
-              figure={<Figure value={profile.marketValue} />}
+              figure={<Figure value={profile.marketValue} prefix="$" />}
               rank={ranks.marketValue}
               cohort={cohort}
             />
@@ -230,4 +242,13 @@ function MarketMembers({
       initialSorting={[{ id: "tradeAdvantage", desc: true }]}
     />
   );
+}
+
+function MarketProductionTab({ marketId, name }: { marketId: number; name: string }) {
+  const { data, loading } = useEu5Trigger(
+    (engine) => engine.queries.getMarketProduction(marketId),
+    [marketId],
+  );
+  const origin = useMemo(() => ({ kind: "market" as const, id: marketId, name }), [marketId, name]);
+  return <EntityProductionTab data={data} loading={loading} origin={origin} />;
 }
