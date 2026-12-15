@@ -5,7 +5,6 @@ import type {
   Eu4Detail,
   Eu4Query,
   parse_analysis,
-  ProvinceId,
 } from "@/wasm/wasm_eu4";
 import type {
   Eu5AnalysisStore,
@@ -41,9 +40,6 @@ it("gives each store and parser the types of its own game", () => {
   expectTypeOf<Eu4SnapshotDescriptor>().toEqualTypeOf<SnapshotDescriptor & Eu4Detail>();
   expectTypeOf<SnapshotOf<Eu4AnalysisStore>>().toEqualTypeOf<Eu4Snapshot>();
   expectTypeOf<ReturnType<typeof parse_analysis>>().toEqualTypeOf<Eu4Snapshot>();
-  expectTypeOf<Extract<Eu4Query, { kind: "provinceDevelopment" }>["provinceIds"]>().toEqualTypeOf<
-    ProvinceId[]
-  >();
 
   expectTypeOf<TypesOf<Eu5AnalysisStore>>().toEqualTypeOf<{
     descriptor: Eu5SnapshotDescriptor;
@@ -54,9 +50,7 @@ it("gives each store and parser the types of its own game", () => {
   expectTypeOf<Eu5AnalysisStore>().toExtend<AnalysisStore<TypesOf<Eu5AnalysisStore>>>();
   expectTypeOf<Eu5SnapshotDescriptor>().toEqualTypeOf<SnapshotDescriptor & Eu5Detail>();
   expectTypeOf<SnapshotOf<Eu5AnalysisStore>>().toEqualTypeOf<Eu5Snapshot>();
-  expectTypeOf<Extract<Eu5Query, { kind: "locationPopulation" }>["locationIds"]>().toEqualTypeOf<
-    number[]
-  >();
+  expectTypeOf<Extract<Eu5Query, { kind: "marketSeries" }>["centers"]>().toEqualTypeOf<number[]>();
   expectTypeOf<ReturnType<ImportLoader["parse_import"]>>().toEqualTypeOf<Eu5Snapshot>();
   expectTypeOf<Parameters<Eu5App["paint_map_projection"]>[1]>().toEqualTypeOf<Eu5SnapshotData>();
 

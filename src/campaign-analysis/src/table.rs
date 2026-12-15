@@ -1,8 +1,7 @@
 //! Typed keys and immutable, aligned table columns.
 use crate::{ColumnError, Columns, DecodeError, Decoder, Encoder, RowColumns};
-use std::borrow::Cow;
 use std::cell::{Cell, OnceCell};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::marker::PhantomData;
 use std::ops::{Bound, RangeBounds};
@@ -386,134 +385,6 @@ impl<'a, K, C> RowRange<'a, K, C> {
             .map(move |i| column.get_value(i).expect("validated aligned column"))
     }
 }
-#[derive(Debug)]
-enum ResolvedRows {
-    MissingKey,
-    Rows(Box<[u32]>),
-}
-/// A borrowed set of keys with one cached resolution for each encountered
-/// index. Rows follow the order of the given keys, and a repeated key counts
-/// once, at its first place.
-/// Use `resolve_bound` to read each table. Use `resolve` and `bind` to read
-/// another snapshot with the same index. See the EU4 province query.
-#[derive(Debug)]
-pub struct RowSelect<'q, K: Clone> {
-    keys: Cow<'q, [K]>,
-    cache: Vec<(IndexId, ResolvedRows)>,
-}
-#[derive(Debug)]
-pub enum SelectionRows<'a> {
-    EmptySelection,
-    MissingKey,
-    Rows(ResolvedBatch<'a>),
-}
-/// A selection resolved and bound to the table supplied to `resolve_bound`.
-#[derive(Debug)]
-pub enum BoundSelectionRows<'t, 'r, C> {
-    EmptySelection,
-    MissingKey,
-    Rows(BoundRows<'t, 'r, C>),
-}
-#[derive(Debug)]
-pub struct ResolvedBatch<'a> {
-    index: IndexId,
-    offsets: &'a [u32],
-}
-#[derive(Debug)]
-pub struct BoundRows<'a, 'b, C> {
-    columns: &'a C,
-    offsets: &'b [u32],
-}
-impl<'q, K: Copy + Ord + Hash> RowSelect<'q, K> {
-    pub fn new(keys: &'q [K]) -> Self {
-        let mut seen = HashSet::new();
-        let keys = if keys.len() < 2 || keys.iter().all(|key| seen.insert(*key)) {
-            Cow::Borrowed(keys)
-        } else {
-            seen.clear();
-            Cow::Owned(
-                keys.iter()
-                    .copied()
-                    .filter(|key| seen.insert(*key))
-                    .collect(),
-            )
-        };
-        Self {
-            keys,
-            cache: Vec::new(),
-        }
-    }
-    /// Resolve and bind in one operation. The resolved offsets come from this
-    /// table, so no rebinding identity check is required.
-    pub fn resolve_bound<'r, 't, C, O>(
-        &'r mut self,
-        table: &'t Table<K, C, O>,
-    ) -> BoundSelectionRows<'t, 'r, C> {
-        match self.resolve(table) {
-            SelectionRows::EmptySelection => BoundSelectionRows::EmptySelection,
-            SelectionRows::MissingKey => BoundSelectionRows::MissingKey,
-            SelectionRows::Rows(rows) => BoundSelectionRows::Rows(BoundRows {
-                columns: &table.columns,
-                offsets: rows.offsets,
-            }),
-        }
-    }
-    pub fn resolve<C, O>(&mut self, table: &Table<K, C, O>) -> SelectionRows<'_> {
-        if self.keys.is_empty() {
-            return SelectionRows::EmptySelection;
-        }
-        let at = match self.cache.iter().position(|(id, _)| *id == table.index.id) {
-            Some(at) => at,
-            None => {
-                let rows: Option<Vec<u32>> = self
-                    .keys
-                    .iter()
-                    .map(|key| table.row(key).map(|row| row.offset))
-                    .collect();
-                let rows = rows.map_or(ResolvedRows::MissingKey, |rows| {
-                    ResolvedRows::Rows(rows.into_boxed_slice())
-                });
-                self.cache.push((table.index.id, rows));
-                self.cache.len() - 1
-            }
-        };
-        match &self.cache[at].1 {
-            ResolvedRows::MissingKey => SelectionRows::MissingKey,
-            ResolvedRows::Rows(offsets) => SelectionRows::Rows(ResolvedBatch {
-                index: table.index.id,
-                offsets,
-            }),
-        }
-    }
-}
-impl<'b> ResolvedBatch<'b> {
-    pub fn bind<'a, K, C, O>(
-        &self,
-        table: &'a Table<K, C, O>,
-    ) -> Result<BoundRows<'a, 'b, C>, RowError> {
-        if self.index != table.index.id {
-            return Err(RowError::ForeignIndex);
-        }
-        Ok(BoundRows {
-            columns: &table.columns,
-            offsets: self.offsets,
-        })
-    }
-}
-impl<C> BoundRows<'_, '_, C> {
-    pub fn values<'a, A: Column + 'a>(
-        &'a self,
-        column: impl FnOnce(&C) -> &A,
-    ) -> impl ExactSizeIterator<Item = A::Value<'a>> {
-        let column = column(self.columns);
-        self.offsets.iter().map(move |i| {
-            column
-                .get_value(*i as usize)
-                .expect("validated aligned column")
-        })
-    }
-}
-
 /// A typed registry. Fingerprint collisions use exact ordered-key comparison.
 /// Declare one registry for each table schema. Keys must implement `Copy`.
 #[derive(Debug)]
@@ -700,39 +571,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn bound_resolution_reads_each_snapshots_columns() {
-        let mut registry = IndexRegistry::<u32>::default();
-        let mut first = Table::map_order(vec![2u32, 1], vec![20u8, 10]).unwrap();
-        let plan = registry.prepare(&mut first, None).unwrap();
-        registry.commit(plan);
-        let mut equal = Table::map_order(vec![2u32, 1], vec![200u8, 100]).unwrap();
-        let plan = registry.prepare(&mut equal, None).unwrap();
-        registry.commit(plan);
-        let changed = Table::map_order(vec![1u32, 2], vec![11u8, 21]).unwrap();
-        let mut select = RowSelect::new(&[1, 2]);
-        for (table, expected) in [
-            (&first, [10, 20]),
-            (&equal, [100, 200]),
-            (&changed, [11, 21]),
-            (&first, [10, 20]),
-        ] {
-            let BoundSelectionRows::Rows(rows) = select.resolve_bound(table) else {
-                panic!("resolved rows");
-            };
-            assert_eq!(rows.values(|v| v).copied().collect::<Vec<_>>(), expected);
-        }
-        assert_eq!(select.cache.len(), 2);
-        assert!(matches!(
-            RowSelect::new(&[]).resolve_bound(&first),
-            BoundSelectionRows::EmptySelection
-        ));
-        assert!(matches!(
-            RowSelect::new(&[3]).resolve_bound(&first),
-            BoundSelectionRows::MissingKey
-        ));
-    }
-
-    #[test]
     fn construction_and_encoding_do_not_require_hash() {
         #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
         struct Ordered(u32);
@@ -846,27 +684,12 @@ mod tests {
     }
 
     #[test]
-    fn foreign_rows_and_resolved_batches_fail_in_every_build() {
+    fn foreign_rows_fail_in_every_build() {
         let a = Table::sorted(vec![1u32, 2], vec![10u32, 20]).unwrap();
         let b = Table::sorted(vec![1u32, 2], vec![30u32, 40]).unwrap();
         let row = a.row(&1).unwrap();
         assert_eq!(b.value(row, |v| v).unwrap_err(), RowError::ForeignIndex);
         assert_eq!(b.key(row).unwrap_err(), RowError::ForeignIndex);
-        let keys = [1];
-        let mut select = RowSelect::new(&keys);
-        let SelectionRows::Rows(batch) = select.resolve(&a) else {
-            panic!("resolved")
-        };
-        assert_eq!(batch.bind(&b).unwrap_err(), RowError::ForeignIndex);
-        assert_eq!(
-            batch
-                .bind(&a)
-                .unwrap()
-                .values(|v| v)
-                .copied()
-                .collect::<Vec<_>>(),
-            [10]
-        );
         let touched = Cell::new(false);
         assert_eq!(
             b.value(row, |v| {
@@ -887,42 +710,6 @@ mod tests {
             offset: u32::MAX,
         };
         assert_eq!(a.value(out, |v| v).unwrap_err(), RowError::OutOfBounds);
-    }
-
-    #[test]
-    fn selection_cache_checks_changed_order_and_missing_and_empty_keys() {
-        let a = Table::map_order(vec![2u32, 1], vec![20u32, 10]).unwrap();
-        let b = Table::map_order(vec![1u32, 2], vec![100u32, 200]).unwrap();
-        let keys = [1, 2];
-        let mut select = RowSelect::new(&keys);
-        for (table, expected) in [(&a, vec![10, 20]), (&b, vec![100, 200]), (&a, vec![10, 20])] {
-            let SelectionRows::Rows(batch) = select.resolve(table) else {
-                panic!("resolved")
-            };
-            assert_eq!(
-                batch
-                    .bind(table)
-                    .unwrap()
-                    .values(|v| v)
-                    .copied()
-                    .collect::<Vec<_>>(),
-                expected
-            );
-        }
-        assert_eq!(select.cache.len(), 2);
-        assert!(matches!(
-            RowSelect::new(&[]).resolve(&a),
-            SelectionRows::EmptySelection
-        ));
-        assert!(matches!(
-            RowSelect::new(&[3]).resolve(&a),
-            SelectionRows::MissingKey
-        ));
-        let mut repeated = RowSelect::new(&[1, 2, 1]);
-        let BoundSelectionRows::Rows(rows) = repeated.resolve_bound(&a) else {
-            panic!("resolved")
-        };
-        assert_eq!(rows.values(|v| v).copied().collect::<Vec<_>>(), [10, 20]);
     }
 
     #[test]

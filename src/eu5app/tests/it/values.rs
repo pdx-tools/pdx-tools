@@ -153,7 +153,10 @@ pub fn analytics_follow_the_save(ws: &mut Eu5Workspace) {
         game_version: String::from("1.0.0"),
     };
     let mut session = Session::<Eu5Analysis>::new();
-    let observed = eu5app::analysis::extract(game, source).unwrap();
+    let observed = eu5app::analysis::extract(game)
+        .unwrap()
+        .observation(source)
+        .unwrap();
     session.append(0, &observed.encode(), usize::MAX).unwrap();
     let view = View::select(session.store(), "campaign", &Selection::All);
 

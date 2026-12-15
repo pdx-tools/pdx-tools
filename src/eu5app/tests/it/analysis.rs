@@ -150,18 +150,16 @@ fn map_projection_preserves_all_modes_and_leaves_the_full_save_unchanged() {
     let mut frame = eu5app::map_projection::extract(ws.gamestate()).unwrap();
     assert_eq!(frame.layout_key, ws.map_projection_layout_key());
     // The store keeps the binary form, and the map paints from it.
-    let bytes = eu5app::analysis::observation(
-        eu5app::map_projection::extract(ws.gamestate()).unwrap(),
-        eu5app::map_projection::world_summary(ws.gamestate()),
-        campaign_analysis::SnapshotSource {
+    let bytes = eu5app::analysis::extract(ws.gamestate())
+        .unwrap()
+        .observation(campaign_analysis::SnapshotSource {
             campaign_id: String::from("campaign"),
             content_hash: String::from(save),
             date: jomini::common::Date::from_ymd(1617, 4, 1),
             game_version: String::from("1.0.0"),
-        },
-    )
-    .unwrap()
-    .encode();
+        })
+        .unwrap()
+        .encode();
     let stored =
         campaign_analysis::Observation::<eu5app::analysis::Eu5Analysis>::decode(&bytes).unwrap();
     use eu5app::MapMode::*;
@@ -302,16 +300,26 @@ fn observed_world_population(projection: &eu5app::map_projection::MapProjection)
         .sum()
 }
 
+/// The history of Poland: the world population and Poland's religions are
+/// pinned, the map observations count the world's people, the world's
+/// religions are the sum of the countries', and its market prices are those
+/// of the save.
 #[test]
-fn world_population_of_the_map_observations_agrees_with_the_world_summary() {
+fn world_country_and_market_history_agree_with_parsed_saves() {
     if !utils::has_private_assets() {
         return;
     }
     use campaign_analysis::{Query, Selection, Session, SnapshotSource, View};
-    use eu5app::analysis::{Eu5Analysis, Eu5Answer, Eu5Query};
+    use eu5app::analysis::{
+        CountryDimension, CountryMetric, Eu5Analysis, Eu5Answer, Eu5Query, MarketMetric,
+    };
     use jomini::common::Date;
-    let mut layouts = Vec::new();
+    use std::collections::{BTreeMap, BTreeSet};
+
     let mut session = Session::<Eu5Analysis>::new();
+    let mut layouts = Vec::new();
+    let mut centers = BTreeSet::new();
+    let mut prices = Vec::new();
     for (save, date, population) in [
         ("Poland_1339-02-03.eu5", (1339, 2, 3), 355_459_580),
         ("Poland_1455-01-01.eu5", (1455, 1, 1), 358_275_487),
@@ -329,63 +337,15 @@ fn world_population_of_the_map_observations_agrees_with_the_world_summary() {
             date,
             "{save}"
         );
-        let projection = eu5app::map_projection::extract(&game).unwrap();
-        let summary = eu5app::map_projection::world_summary(&game);
-        assert_eq!(summary.total_population, population, "{save}");
+        let extracted = eu5app::analysis::extract(&game).unwrap();
+        assert_eq!(extracted.world.total_population, population, "{save}");
         assert_eq!(
-            observed_world_population(&projection),
-            summary.total_population,
+            observed_world_population(&extracted.projection),
+            population,
             "{save}"
         );
-        layouts.push(projection.layout_key.clone());
+        layouts.push(extracted.projection.layout_key.clone());
 
-        let source = SnapshotSource {
-            campaign_id: String::from("poland"),
-            content_hash: String::from(save),
-            date: Date::from_ymd(date.0, date.1, date.2),
-            game_version: String::from("1.0.0"),
-        };
-        let observed = eu5app::analysis::observation(projection, summary, source).unwrap();
-        // The store reads the binary form that JavaScript moves.
-        session.append(0, &observed.encode(), usize::MAX).unwrap();
-    }
-    assert_eq!(layouts[0], layouts[1]);
-    let view = View::select(session.store(), "poland", &Selection::All);
-    let Eu5Answer::WorldPopulation(world) = Eu5Query::WorldPopulation.answer(&view) else {
-        panic!("another answer kind");
-    };
-    let values: Vec<_> = world.rows.iter().map(|row| row.value).collect();
-    assert_eq!(values, [Some(355_459_580.0), Some(358_275_487.0)]);
-}
-
-/// The history of Poland: its religions are pinned, and its market prices are
-/// those of the save.
-#[test]
-fn country_and_market_history_agree_with_parsed_saves() {
-    if !utils::has_private_assets() {
-        return;
-    }
-    use campaign_analysis::{Query, Selection, Session, SnapshotSource, View};
-    use eu5app::analysis::{
-        CountryDimension, CountryMetric, Eu5Analysis, Eu5Answer, Eu5Query, MarketMetric,
-    };
-    use jomini::common::Date;
-    use std::collections::{BTreeMap, BTreeSet};
-
-    let mut session = Session::<Eu5Analysis>::new();
-    let mut centers = BTreeSet::new();
-    let mut prices = Vec::new();
-    for (save, date) in [
-        ("Poland_1339-02-03.eu5", (1339, 2, 3)),
-        ("Poland_1455-01-01.eu5", (1455, 1, 1)),
-    ] {
-        let file = eu5save::Eu5File::from_file(utils::request_file(save)).unwrap();
-        let arena = bumpalo::Bump::new();
-        let game = eu5app::Eu5SaveLoader::open(file, utils::tokens())
-            .unwrap()
-            .parse(&arena)
-            .unwrap()
-            .gamestate;
         let markets = &game.market_manager;
         for entry in game.locations.iter() {
             let location = entry.location();
@@ -414,9 +374,11 @@ fn country_and_market_history_agree_with_parsed_saves() {
             date: Date::from_ymd(date.0, date.1, date.2),
             game_version: String::from("1.0.0"),
         };
-        let observed = eu5app::analysis::extract(&game, source).unwrap();
+        let observed = extracted.observation(source).unwrap();
+        // The store reads the binary form that JavaScript moves.
         session.append(0, &observed.encode(), usize::MAX).unwrap();
     }
+    assert_eq!(layouts[0], layouts[1]);
     let view = View::select(session.store(), "poland", &Selection::All);
 
     let Eu5Answer::AnalyticsCatalog(catalog) = Eu5Query::AnalyticsCatalog.answer(&view) else {
@@ -441,17 +403,19 @@ fn country_and_market_history_agree_with_parsed_saves() {
     .answer(&view) else {
         panic!("world series");
     };
-    let locations: Vec<_> = locations.rows.into_iter().map(|row| row.value).collect();
     assert_eq!(locations, [Some(13_589.0), Some(13_677.0)]);
 
-    let Eu5Answer::CountryBreakdown(religions) = (Eu5Query::CountryBreakdown {
-        country_id: Some(poland),
-        dimension: CountryDimension::Religion,
-    })
-    .answer(&view) else {
-        panic!("country breakdown");
+    let breakdown = |country_id| {
+        let Eu5Answer::CountryBreakdown(series) = (Eu5Query::CountryBreakdown {
+            country_id,
+            dimension: CountryDimension::Religion,
+        })
+        .answer(&view) else {
+            panic!("country breakdown");
+        };
+        series
     };
-    let religions: Vec<_> = religions
+    let religions: Vec<_> = breakdown(Some(poland))
         .into_iter()
         .map(|series| (series.key, series.values))
         .collect();
@@ -466,6 +430,35 @@ fn country_and_market_history_agree_with_parsed_saves() {
             (String::from("romuva"), vec![Some(0.0), Some(22_261.0)]),
         ]
     );
+
+    // The world is the sum of the countries' breakdowns, with a series for
+    // each religion that some country has.
+    let mut summed = BTreeMap::<String, Vec<Option<f64>>>::new();
+    for country in &catalog.countries {
+        let id = eu5save::models::CountryId::new(country.country_id);
+        for series in breakdown(Some(id)) {
+            let total = summed
+                .entry(series.key)
+                .or_insert_with(|| vec![Some(0.0); series.values.len()]);
+            for (total, value) in total.iter_mut().zip(series.values) {
+                *total = Some(total.unwrap_or(0.0) + value.unwrap_or(0.0));
+            }
+        }
+    }
+    let world: BTreeMap<_, _> = breakdown(None)
+        .into_iter()
+        .map(|series| (series.key, series.values))
+        .collect();
+    assert!(world.keys().eq(summed.keys()));
+    for (key, values) in &world {
+        assert_eq!(values.len(), summed[key].len(), "{key}");
+        for (value, sum) in values.iter().zip(&summed[key]) {
+            let (value, sum) = (value.expect("a world value"), sum.unwrap());
+            // The save holds f32 values, which another order of summing rounds apart.
+            let tolerance = sum.abs() * f64::from(f32::EPSILON) * 16.0;
+            assert!((value - sum).abs() <= tolerance, "{key}: {value} != {sum}");
+        }
+    }
 
     let Eu5Answer::CountryMarketCenters(actual) =
         (Eu5Query::CountryMarketCenters { country_id: poland }).answer(&view)

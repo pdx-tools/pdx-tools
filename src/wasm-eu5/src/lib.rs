@@ -430,25 +430,19 @@ const GAMESTATE_ARENA_CAPACITY: usize = 100 * 1024 * 1024;
 fn analysis_result(
     loaded: Eu5LoadedSave<'_, eu5app::SaveCheckSummer>,
 ) -> Result<Ts<analysis::AnalysisSnapshot>, JsError> {
-    let (projection, world, analytics, campaign_id, date, game_version) = {
+    let (extracted, campaign_id, date, game_version) = {
         let game = &loaded.gamestate;
         let meta = game.metadata();
         if meta.playthrough_id.to_str().is_empty() {
             return Err(JsError::new("Save has no campaign ID"));
         }
         let date = Eu5DateComponents::from(meta.date);
-        let projection =
-            eu5app::map_projection::extract(game).map_err(|e| JsError::new(&e.to_string()))?;
-        let analytics = eu5app::analysis::Analytics::extract(game)
-            .map_err(|e| campaign_analysis::wasm::error(e.into()))?;
         let version = format!(
             "{}.{}.{}",
             meta.version.major, meta.version.minor, meta.version.patch
         );
         (
-            projection,
-            eu5app::map_projection::world_summary(game),
-            analytics,
+            eu5app::analysis::extract(game).map_err(campaign_analysis::wasm::error)?,
             meta.playthrough_id.to_str().to_owned(),
             jomini::common::Date::from_ymd_opt(date.year, date.month, date.day)
                 .ok_or_else(|| JsError::new("Save date is out of range"))?,
@@ -461,9 +455,9 @@ fn analysis_result(
         date,
         game_version,
     };
-    let observation =
-        eu5app::analysis::observation_with_analytics(projection, world, analytics, source)
-            .map_err(campaign_analysis::wasm::error)?;
+    let observation = extracted
+        .observation(source)
+        .map_err(campaign_analysis::wasm::error)?;
     analysis::AnalysisSnapshot::observation(&observation)
 }
 
