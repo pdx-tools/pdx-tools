@@ -352,17 +352,16 @@ impl<'bump> Eu5Workspace<'bump> {
     }
 
     fn recompute_derived_scope(&mut self) {
-        // The players are countries in each map mode.
-        let kind =
-            if self.selection_state.preset() == Some(crate::selection::SelectionPreset::Players) {
-                EntityKind::Country
-            } else {
-                Self::entity_kind_for_map_mode(self.current_map_mode)
-            };
+        let kind = Self::entity_kind_for_map_mode(self.current_map_mode);
         self.recompute_derived_scope_for_kind(kind);
     }
 
     fn recompute_derived_scope_for_kind(&mut self, kind: EntityKind) {
+        // The players are countries in each map mode.
+        let kind = match self.selection_state.preset() {
+            Some(crate::selection::SelectionPreset::Players) => EntityKind::Country,
+            None => kind,
+        };
         self.refresh_followed_countries(kind);
         self.recompute_scope_anchor(kind);
     }

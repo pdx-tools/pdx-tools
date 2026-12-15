@@ -166,7 +166,8 @@ const Eu5UiContent = ({
       if (event.key !== "Escape" || busy || preview) return;
       // Esc takes off a focus, then the selection. The players are the
       // default scope of a group's save, so there Esc goes back to them.
-      // Esc does not move the map.
+      // With nothing selected ("All"), Esc does nothing. Esc does not move
+      // the map.
       const selection = engine.getState().selectionState;
       if (selection == null || selection.isEmpty) return;
       if (!groupSave || selection.focusedLocation != null) {
