@@ -76,16 +76,6 @@ impl MapNames {
     pub fn locations(&self) -> &[u16] {
         &self.locations
     }
-
-    /// Each name with the map color ids of its land.
-    pub fn lands(&self) -> impl Iterator<Item = (&MapName, &[u16])> {
-        let mut rest = self.locations.as_slice();
-        self.names.iter().map(move |name| {
-            let (land, after) = rest.split_at(name.location_count as usize);
-            rest = after;
-            (name, land)
-        })
-    }
 }
 
 impl Present for MapNamesSource {

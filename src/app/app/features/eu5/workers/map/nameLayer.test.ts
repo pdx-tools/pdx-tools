@@ -33,22 +33,29 @@ type Drawn = { text: string; x: number; y: number; width: number; angle: number;
 
 /** A map that has the labels of its next frame, with the text of their pictures */
 function fakeMap() {
-  const atlas = new Map<string, string>();
+  const atlas: { x: number; y: number; width: number; height: number; text: string }[] = [];
   const drawn: Drawn[] = [];
-  let count = 0;
   return {
     drawn,
-    loads: () => count,
+    loads: () => atlas.length,
     loadLabel: (x: number, y: number, picture: ImageData) => {
-      count++;
-      atlas.set(`${x},${y}`, (picture as unknown as { text: string }).text);
+      const { width, height, text } = picture as unknown as ImageData & { text: string };
+      atlas.push({ x, y, width, height, text });
     },
     showLabels: (labels: Float32Array) => {
       drawn.length = 0;
       for (let i = 0; i < labels.length; i += 10) {
-        const [x, y, width, , angle, alpha, left, top] = labels.subarray(i);
-        // A label shows its picture inside the picture's clear edge.
-        drawn.push({ text: atlas.get(`${left - 1},${top - 1}`)!, x, y, width, angle, alpha });
+        const [x, y, width, , angle, alpha, left, top, across, down] = labels.subarray(i);
+        // A label shows its picture inside the picture's clear edge, and the
+        // letters of each picture drawn over that since.
+        const own = atlas.findLastIndex((p) => p.x === left - 1 && p.y === top - 1);
+        const text = atlas
+          .slice(own)
+          .filter((p) => p.x < left + across && left < p.x + p.width)
+          .filter((p) => p.y < top + down && top < p.y + p.height)
+          .map((p) => p.text)
+          .join(" + ");
+        drawn.push({ text, x, y, width, angle, alpha });
       }
     },
   };
@@ -224,7 +231,8 @@ it("takes the names off at once for a snapshot, whose land is of another date", 
   expect(drawn).toEqual([]);
 });
 
-it("draws the names again in the face once it loads", async () => {
+/** A face for the names, and a function that loads it */
+function face() {
   const faces: (() => void)[] = [];
   vi.stubGlobal("self", { fonts: new Set() });
   vi.stubGlobal(
@@ -233,14 +241,54 @@ it("draws the names again in the face once it loads", async () => {
       load = () => new Promise<void>((resolve) => faces.push(resolve));
     },
   );
+  return async () => {
+    for (const loaded of faces) loaded();
+    await new Promise((resolve) => setTimeout(resolve));
+  };
+}
+
+it("draws the names again in the face once it loads", async () => {
+  const load = face();
   const { layer, loads } = open();
   layer.draw(view(0));
   expect(loads()).toBe(1);
-  for (const loaded of faces) loaded();
-  await new Promise((resolve) => setTimeout(resolve));
+  await load();
   now = 1000;
   layer.draw(view(0));
   expect(loads()).toBe(2);
+});
+
+it("never shows a name in the letters of a picture drawn over its last one", async () => {
+  // A picture takes more than the share of a frame for them.
+  cost = 11;
+  let em = 60;
+  vi.stubGlobal(
+    "OffscreenCanvas",
+    class extends FakeCanvas {
+      override measureText = (text: string) => ({ width: text.length * em });
+    },
+  );
+  const load = face();
+  // Names with room to grow, so that they keep their places and sizes
+  const realm = (from: number) => (x: number, y: number) =>
+    x > from && x < from + 100 && y > 100 && y < 200;
+  const { layer, drawn } = open({ Altmark: realm(20), Neumark: realm(140), Havel: realm(260) });
+  const frames = (count: number) =>
+    Array.from({ length: count }, () => {
+      now += 100;
+      layer.draw(view(0));
+      return drawn.map((label) => label.text);
+    });
+  frames(4);
+  // The face has wider letters, so each new picture reaches over the start of the next old one.
+  em = 66;
+  await load();
+  expect(frames(4)).toEqual([
+    ["Altmark", "Havel"],
+    ["Altmark", "Neumark"],
+    ["Altmark", "Neumark", "Havel"],
+    ["Altmark", "Neumark", "Havel"],
+  ]);
 });
 
 it("draws the names on an image of the world, on both sides of its edge", () => {
@@ -516,4 +564,24 @@ it("leans a name along the main piece of its land, and not the land across a str
   }
   expect(drawn).toHaveLength(1);
   expect(drawn[0].angle).toBeCloseTo(Math.atan(-1 / 2), 1);
+});
+
+it("draws the names again at a new pixel ratio", () => {
+  const { layer, loads } = open();
+  layer.draw(view(0));
+  // The window moves to a screen with denser pixels than the pictures have.
+  layer.resize({ width: 2400, height: 1200, scaleFactor: 3 });
+  layer.draw(view(0));
+  expect(loads()).toBe(2);
+});
+
+it("does not place the names again for one notch of zoom out and back", () => {
+  const { layer } = open();
+  layer.draw(view(0));
+  const placed = lookups;
+  for (const width of [830, 800, 830, 800]) {
+    now += 1000;
+    layer.draw(view(0, width));
+  }
+  expect(lookups).toBe(placed);
 });

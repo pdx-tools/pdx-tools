@@ -142,6 +142,14 @@ describe("placeNames", () => {
     expect(place([pomerania], 1, undefined, new Map([["Pomerania", off]]))).toEqual([placed]);
   });
 
+  it("places a name afresh at another size than that of its last place", () => {
+    const pomerania = realm("Pomerania", box(100, 100, 300, 60));
+    const [placed] = place([pomerania]);
+    // Its letters were smaller there, as before its land grew.
+    const was = { ...placed, x: placed.x - 20, size: placed.size * 0.8 };
+    expect(place([pomerania], 1, undefined, new Map([["Pomerania", was]]))).toEqual([placed]);
+  });
+
   it("leaves a lean that its land no longer has", () => {
     // Too compact to lean, so its name is upright.
     const saxony = realm("Saxony", box(100, 100, 120, 100));

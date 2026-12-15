@@ -8,6 +8,7 @@ use eu5app::entity_profile::EntityKind;
 use eu5app::game_data::Localization;
 use eu5app::hover::presentation::DisplayData as HoverDisplayData;
 use eu5app::insights::markets::presentation::MarketPeopleRow;
+use eu5app::map_names::{MapName, MapNames};
 use eu5app::population::PopulationHistory;
 use eu5app::{
     Eu5SaveLoader, Eu5Workspace, LocationData, MapMode, SelectionOp, SelectionSet, SelectionTarget,
@@ -1183,6 +1184,16 @@ fn foreign_owner_cells_hold_the_most_foreign_building(
     ))
 }
 
+/// Each name with the map color ids of its land, which follow one another in the order of the names.
+fn lands(names: &MapNames) -> impl Iterator<Item = (&MapName, &[u16])> {
+    let mut rest = names.locations();
+    names.names().iter().map(move |name| {
+        let (land, after) = rest.split_at(name.location_count as usize);
+        rest = after;
+        (name, land)
+    })
+}
+
 /// A name on the map and the hover of its land say one thing, on the save date and on the
 /// first date of the timeline. A name stands on the land that shows it only: one body of a realm's
 /// land, or of the land that has a religion or market. A selection names only its countries.
@@ -1211,7 +1222,7 @@ fn map_names_are_those_of_the_date(
             HoverDisplayData::Country { country, .. } => Some(country.country.name),
             _ => None,
         };
-        for (name, land) in names.lands() {
+        for (name, land) in lands(&names) {
             // Also the terrain that the map paints in the realm's color
             let foreign = land
                 .iter()
@@ -1232,8 +1243,7 @@ fn map_names_are_those_of_the_date(
                 })
                 .filter_map(|idx| Some(ws.center_at(idx)?.value()))
                 .collect();
-            let named = names
-                .lands()
+            let named = lands(&names)
                 .flat_map(|(_, land)| land)
                 .filter(|id| filled.contains(id))
                 .count();
@@ -1268,6 +1278,16 @@ fn map_names_are_those_of_the_date(
             .is_some()
     });
     assert!(named(ws) <= religious);
+    // Terrain that the map paints in the color of the religion around it is named with it.
+    let names = ws.presenter(localization).map_names();
+    let unreligious = |id: &&u16| {
+        let location = ws.gamestate().locations.index(by_color[*id]).location();
+        location.religion.is_none()
+    };
+    assert!(
+        names.locations().iter().any(|id| unreligious(&id)),
+        "no filled terrain is named with its religion"
+    );
 
     ws.set_map_mode(MapMode::Markets);
     let markets = first_names(ws, 3);
@@ -1299,10 +1319,10 @@ fn map_names_are_those_of_the_date(
         SelectionSet::Locations(vec![location]),
     );
     let names = ws.presenter(localization).map_names();
-    let lands: Vec<_> = names.lands().collect();
-    assert_eq!(lands.len(), 1);
-    assert_eq!(lands[0].0.text, country.country.name);
-    assert_eq!(lands[0].1, [ws.center_at(location).unwrap().value()]);
+    let only: Vec<_> = lands(&names).collect();
+    assert_eq!(only.len(), 1);
+    assert_eq!(only[0].0.text, country.country.name);
+    assert_eq!(only[0].1, [ws.center_at(location).unwrap().value()]);
 
     // A selected country is named over the same land as without a selection,
     // the terrain that the map paints in its color too.
@@ -1324,9 +1344,7 @@ fn map_names_are_those_of_the_date(
         };
         let land_of = |ws: &mut Eu5Workspace| {
             let names = ws.presenter(localization).map_names();
-            let land = names
-                .lands()
-                .find(|(name, _)| name.text == country.country.name);
+            let land = lands(&names).find(|(name, _)| name.text == country.country.name);
             land.map(|(_, land)| land.to_vec())
         };
         let whole = land_of(ws);
@@ -1338,6 +1356,19 @@ fn map_names_are_those_of_the_date(
             SelectionSet::Countries(selected.into_iter().collect()),
         );
         assert_eq!(land_of(ws), whole, "{} selected", country.country.name);
+    }
+    ws.clear_selection();
+
+    // The players preset also selects their subjects, but names the players only.
+    ws.select_players();
+    if !ws.selection_state().is_empty() {
+        let players = ws.players().count();
+        let names = ws.presenter(localization).map_names();
+        assert!(
+            (1..=players).contains(&names.names().len()),
+            "{} names for {players} players",
+            names.names().len()
+        );
     }
     ws.clear_selection();
 
