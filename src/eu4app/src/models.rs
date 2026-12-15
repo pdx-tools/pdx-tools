@@ -1323,52 +1323,27 @@ pub enum MonarchKind {
 pub struct WarStart {
     pub war: String,
     pub war_start: Eu4Date,
+    /// Each side's leader, then its other members by participation
     pub attackers: Vec<LocalizedTag>,
     pub defenders: Vec<LocalizedTag>,
     pub is_war_leader: bool,
     pub is_attacking: bool,
     pub is_active: bool,
-    pub attacker_losses: [u32; 21],
-    pub defender_losses: [u32; 21],
-    pub our_losses: [u32; 21],
-    pub our_participation: f32,
-    pub our_participation_percent: f64,
-}
-
-#[derive(Debug, Serialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-pub struct BattleGroundProvince {
-    pub id: ProvinceId,
-    pub name: String,
-    pub battles: usize,
-    pub total_casualties: i32,
 }
 
 #[derive(Debug, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 pub struct WarEnd {
     pub war: String,
+    /// None while the war goes on
     pub war_end: Option<Eu4Date>,
     pub is_attacking: bool,
-    pub land_battles: WarBattles,
-    pub naval_battles: WarBattles,
-    pub attacker_losses: [u32; 21],
-    pub defender_losses: [u32; 21],
-    pub war_duration_days: i32,
-    pub our_duration_days: i32,
+    /// How the war leaders' final peace went, as `WarInfo::outcome`
+    pub outcome: Option<WarOutcome>,
     pub our_losses: [u32; 21],
-    pub our_participation: f32,
     pub our_participation_percent: f64,
     pub province_gains: Vec<ProvinceConquer>,
     pub province_losses: Vec<ProvinceConquer>,
-}
-
-#[derive(Debug, Serialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-pub struct WarBattles {
-    pub count: usize,
-    pub won: usize,
-    pub battle_ground: Option<BattleGroundProvince>,
 }
 
 #[derive(Debug, Serialize)]

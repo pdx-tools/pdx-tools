@@ -14,24 +14,13 @@ import { Flag } from "@/features/eu4/components/avatars";
 import { abbreviateInt, formatInt } from "@/lib/format";
 import { isDarkMode } from "@/lib/dark";
 import type { BattleInfo, WarInfo } from "../../worker/module";
-import { useProvinceOnMap } from "../../hooks/useProvinceOnMap";
+import { mapLink, useProvinceOnMap } from "../../hooks/useProvinceOnMap";
 import { ROW, frontColumns, frontRows, warCamps } from "./warFront";
 import type { Camp, Column, Figures, FrontRow, Member } from "./warFront";
 
 type OnMap = ReturnType<typeof useProvinceOnMap>;
 /** An element that a custom series draws */
 type Element = Extract<CustomSeriesRenderItemReturn, { type: "group" }>["children"][number];
-
-/** A button's props that light provinces on the map and go to them when pressed. */
-export const mapLink = (onMap: OnMap, provinces: number[]) => ({
-  className:
-    "cursor-pointer underline decoration-dotted underline-offset-2 hover:decoration-solid focus-visible:outline-2 focus-visible:outline-sky-600",
-  onMouseEnter: () => onMap.hover(provinces),
-  onMouseLeave: () => onMap.hover(null),
-  onFocus: () => onMap.focus(provinces),
-  onBlur: () => onMap.focus(null),
-  onClick: () => onMap.go(provinces),
-});
 
 const widths: Record<Column, number> = {
   participation: 40,

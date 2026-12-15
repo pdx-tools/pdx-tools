@@ -12,10 +12,10 @@ import { Alert } from "@/components/Alert";
 import { LoadingState } from "@/components/LoadingState";
 import { GameIconSprite } from "../../components/icons";
 import { SheetSubtitle } from "../../components/SheetExpansion";
-import { useProvinceOnMap } from "../../hooks/useProvinceOnMap";
+import { mapLink, useProvinceOnMap } from "../../hooks/useProvinceOnMap";
 import { addDays, formatIsoDate, parseDate } from "@/features/timeline/date";
 import { check } from "@/lib/isPresent";
-import { WarFront, mapLink } from "./WarFront";
+import { WarFront } from "./WarFront";
 import { isNaval } from "./warFront";
 
 function UnitCount({

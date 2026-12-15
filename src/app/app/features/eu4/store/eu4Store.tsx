@@ -87,6 +87,8 @@ type Eu4State = Eu4StateProps & {
   showMapModeBorders: boolean;
   selectedTag: string;
   countryDrawerVisible: boolean;
+  /** The war whose report is open over the country drawer. A campaign step closes it. */
+  countryWar: string | null;
   /** The world charts drawer. A campaign step keeps it. */
   charts: ChartDrawer;
   /** The campaign sheet: watching and every save of the campaign. A campaign step keeps it. */
@@ -114,6 +116,7 @@ type Eu4State = Eu4StateProps & {
   expandInfrastructureCosts: ReadonlyMap<CountryTag, number>;
   actions: {
     setCountryDrawer: (open: boolean) => void;
+    setCountryWar: (war: string | null) => void;
     setCharts: (charts: Partial<ChartDrawer>) => void;
     setCampaignSheet: (sheet: Partial<CampaignSheet>) => void;
     panToTag: (tag: string, offset?: number) => Promise<void>;
@@ -296,6 +299,7 @@ export const createEu4Store = async ({
     map,
     ...settings,
     selectedTag: carriedTag ?? save.defaultSelectedCountry,
+    countryWar: null,
     ...(carry && {
       mapMode: carry.mapMode,
       countryDrawerVisible: carry.countryDrawerVisible && carriedTag !== null,
@@ -312,7 +316,11 @@ export const createEu4Store = async ({
     developmentCostAdjustments: { countries: new Map(), provinces: new Map() },
     expandInfrastructureCosts: new Map(),
     actions: {
-      setCountryDrawer: (open: boolean) => set({ countryDrawerVisible: open }),
+      setCountryDrawer: (open: boolean) =>
+        set(
+          open ? { countryDrawerVisible: true } : { countryDrawerVisible: false, countryWar: null },
+        ),
+      setCountryWar: (war) => set({ countryWar: war }),
       setCharts: (charts) => set({ charts: { ...get().charts, ...charts } }),
       setCampaignSheet: (sheet) => set({ campaignSheet: { ...get().campaignSheet, ...sheet } }),
       panToTag: async (tag, offset?: number) => {
@@ -542,7 +550,9 @@ export const createEu4Store = async ({
         }
       },
 
-      setSelectedTag: (tag: string) => set({ selectedTag: tag, countryDrawerVisible: true }),
+      // A country picked from the war report, its own included, shows in the drawer
+      setSelectedTag: (tag: string) =>
+        set({ selectedTag: tag, countryDrawerVisible: true, countryWar: null }),
       setPrefersPercents: (checked: boolean) =>
         set({ prefereredValueFormat: checked ? "percent" : "absolute" }),
       setShowOneTimeLineItems: (checked: boolean) => set({ showOneTimeLineItems: checked }),
@@ -700,6 +710,7 @@ export const useTagFilter = () => useEu4Store((x) => x.countryFilter);
 export const useValueFormatPreference = () => useEu4Store((x) => x.prefereredValueFormat);
 export const useShowOnetimeLineItems = () => useEu4Store((x) => x.showOneTimeLineItems);
 export const useCountryDrawerVisible = () => useEu4Store((x) => x.countryDrawerVisible);
+export const useCountryWar = () => useEu4Store((x) => x.countryWar);
 export const useDevelopmentCostAdjustments = () => useEu4Store((x) => x.developmentCostAdjustments);
 export const useExpandInfrastructureCosts = () => useEu4Store((x) => x.expandInfrastructureCosts);
 export const useChartDrawer = () => useEu4Store((x) => x.charts);

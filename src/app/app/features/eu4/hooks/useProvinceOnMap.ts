@@ -33,6 +33,17 @@ export function useProvinceOnMap() {
   );
 }
 
+/** A button's props that light provinces on the map and go to them when pressed. */
+export const mapLink = (onMap: ReturnType<typeof useProvinceOnMap>, provinces: number[]) => ({
+  className:
+    "cursor-pointer underline decoration-dotted underline-offset-2 hover:decoration-solid focus-visible:outline-2 focus-visible:outline-sky-600",
+  onMouseEnter: () => onMap.hover(provinces),
+  onMouseLeave: () => onMap.hover(null),
+  onFocus: () => onMap.focus(provinces),
+  onBlur: () => onMap.focus(null),
+  onClick: () => onMap.go(provinces),
+});
+
 /**
  * A user of the highlight that every province list of the map shares. It
  * lets go of only what it holds, so one that unmounts, as a scrolled row

@@ -1,4 +1,5 @@
-import { memo, useCallback, useMemo, useRef } from "react";
+import { Fragment, memo, useCallback, useMemo, useRef } from "react";
+import type { ReactNode } from "react";
 import type { CountryDetails } from "../../types/models";
 import { useEu4Worker } from "../../worker";
 import type {
@@ -7,7 +8,6 @@ import type {
   LeaderKind,
   LocalizedTag,
   ProvinceConquer,
-  WarBattles,
 } from "@/wasm/wasm_eu4";
 import { Alert } from "@/components/Alert";
 import { Card } from "@/components/Card";
@@ -16,7 +16,6 @@ import {
   AdminManaFocusedIcon,
   AdminManaIcon,
   AdmiralIcon,
-  AttritionLossesIcon,
   CapitalIcon,
   ConquistadorIcon,
   CultureIcon,
@@ -25,9 +24,7 @@ import {
   DiplomaticManaIcon,
   ExplorerIcon,
   GeneralIcon,
-  HeavyShipIcon,
   HeirIcon,
-  InfantryIcon,
   MilitaryManaFocusedIcon,
   MilitaryManaIcon,
   ModifierIcon,
@@ -41,10 +38,9 @@ import {
 import { AdvisorImage } from "../../components/AdvisorImage";
 import { LeaderStats } from "../../components/LeaderStats";
 import { expandLosses } from "../../utils/losses";
-import type { Losses } from "../../utils/losses";
-import { abbreviateInt, formatInt, formatList, pluralize, sentenceCasing } from "@/lib/format";
+import { formatInt, sentenceCasing } from "@/lib/format";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useEu4Actions, useEu4Meta, useSelectedDate } from "../../store";
+import { useCountryWar, useEu4Actions, useEu4Meta, useSelectedDate } from "../../store";
 import MapIcon from "@heroicons/react/24/outline/MapIcon";
 import EyeSlashIcon from "@heroicons/react/24/outline/EyeSlashIcon";
 import FunnelIcon from "@heroicons/react/16/solid/FunnelIcon";
@@ -54,6 +50,9 @@ import { Button } from "@/components/Button";
 import { create } from "zustand";
 import { RulerName } from "./RulerName";
 import { ProvinceLink } from "../../components/ProvinceLink";
+import { Tooltip } from "@/components/Tooltip";
+import ChevronRightIcon from "@heroicons/react/24/outline/ChevronRightIcon";
+import { mapLink, useProvinceOnMap } from "../../hooks/useProvinceOnMap";
 
 const CountryHistoryCard = ({
   country,
@@ -343,106 +342,44 @@ const CountryHistoryCard = ({
             </div>
             <HistoryIcons evt={evt} />
           </div>
-          <div className="flex items-center gap-4 px-4 pb-4">
-            <div className="flex self-start">
-              <WarIcon />
+          <WarRow war={event.war} icon={<WarIcon />} />
+          <div className="flex flex-wrap gap-8 pt-1 pr-4 pb-4 pl-16">
+            <div className="flex flex-col gap-1">
+              <div className="text-sm font-semibold">Attackers</div>
+              <FlagList flags={event.attackers} country={country} />
             </div>
-            <div className="flex flex-col gap-2">
-              <div>{evt.event.war}</div>
-              <div className="flex flex-wrap gap-8">
-                <div className="flex flex-col">
-                  <div className="text-sm font-semibold">Attackers</div>
-                  {evt.event.is_active ? (
-                    <SideCasualties losses={expandLosses(evt.event.attacker_losses)} />
-                  ) : null}
-                  <FlagList flags={evt.event.attackers} />
-                </div>
-                <div>
-                  <div className="text-sm font-semibold">Defenders</div>
-                  {evt.event.is_active ? (
-                    <SideCasualties losses={expandLosses(evt.event.defender_losses)} />
-                  ) : null}
-                  <FlagList flags={evt.event.defenders} />
-                </div>
-                {evt.event.is_active ? (
-                  <div>
-                    <div>
-                      <span className="text-sm font-semibold">{country.name}</span>{" "}
-                      <span className="no-break text-xs font-semibold text-gray-400/75">
-                        (participation: {formatInt(evt.event.our_participation_percent * 100)}%)
-                      </span>
-                    </div>
-                    <SideCasualties losses={expandLosses(evt.event.our_losses)} />
-                  </div>
-                ) : null}
-              </div>
+            <div className="flex flex-col gap-1">
+              <div className="text-sm font-semibold">Defenders</div>
+              <FlagList flags={event.defenders} country={country} />
             </div>
           </div>
         </Card>
       );
     }
     case "warEnd": {
-      const losses = expandLosses(evt.event.our_losses);
-      const attackingLosses = expandLosses(evt.event.attacker_losses);
-      const defendingLosses = expandLosses(evt.event.defender_losses);
-
-      const warStatus = evt.event.war_end ? `ended on ${evt.event.war_end}` : "is ongoing";
+      const event = evt.event;
+      const separate = !event.war_end || evt.date < event.war_end;
+      const verdict = separate
+        ? "Separate peace"
+        : event.outcome === "WhitePeace"
+          ? "White peace"
+          : event.outcome
+            ? (event.outcome === "AttackerWon") === event.is_attacking
+              ? "Won"
+              : "Lost"
+            : null;
       return (
         <Card>
           <div className="flex px-2 pt-0.5">
             <div className="grow text-xs font-semibold text-gray-400/75">
-              {evt.date}: {evt.event.war_end != evt.date ? "Separate" : ""} peace after{" "}
-              {formatInt(evt.event.our_duration_days)} days
-              {evt.event.war_end != evt.date
-                ? `. War ${warStatus} after ${formatInt(
-                    evt.event.war_duration_days,
-                  )} days of conflict`
-                : ""}
+              {evt.date}: {separate ? "separate peace" : "peace"}
             </div>
-
             <HistoryIcons evt={evt} />
           </div>
-          <div className="flex items-center gap-4 px-4 pb-4">
-            <div className="flex self-start">
-              <PeaceIcon />
-            </div>
-            <div className="flex flex-col gap-2">
-              <div>{evt.event.war}</div>
-              <div className="flex flex-wrap gap-8">
-                <div>
-                  <div className="text-sm font-semibold">Attackers</div>
-                  <SideCasualties losses={attackingLosses} />
-                </div>
-                <div>
-                  <div className="text-sm font-semibold">Defenders</div>
-                  <SideCasualties losses={defendingLosses} />
-                </div>
-                <div>
-                  <div>
-                    <span className="text-sm font-semibold">{country.name}</span>{" "}
-                    <span className="no-break text-xs font-semibold text-gray-400/75">
-                      (participation: {formatInt(evt.event.our_participation_percent * 100)}%)
-                    </span>
-                  </div>
-                  <SideCasualties losses={losses} />
-                </div>
-              </div>
-              <div>
-                <ProvinceChanges provinces={evt.event.province_gains} gained />
-                <ProvinceChanges provinces={evt.event.province_losses} gained={false} />
-                <WarBattlesSummary
-                  is_attacking={evt.event.is_attacking}
-                  battles={evt.event.land_battles}
-                  type="Land"
-                />
-                <WarBattlesSummary
-                  is_attacking={evt.event.is_attacking}
-                  battles={evt.event.naval_battles}
-                  type="Naval"
-                />
-              </div>
-            </div>
-          </div>
+          <WarRow war={event.war} icon={<PeaceIcon />} verdict={verdict} />
+          <p className="pt-1 pr-4 pb-4 pl-16 text-sm">
+            <WarFigures event={event} />
+          </p>
         </Card>
       );
     }
@@ -479,56 +416,119 @@ const CountryHistoryCard = ({
   }
 };
 
-function FlagList({ flags }: { flags: LocalizedTag[] }) {
-  const first = flags[0];
+/** The war's row on a card, which opens the war's report over the drawer */
+function WarRow({ war, icon, verdict }: { war: string; icon: ReactNode; verdict?: string | null }) {
+  const open = useCountryWar() === war;
+  const { setCountryWar } = useEu4Actions();
+  return (
+    <button
+      type="button"
+      aria-current={open || undefined}
+      onClick={() => setCountryWar(war)}
+      className={cx(
+        "mx-2 flex w-[calc(100%-1rem)] items-center gap-4 rounded-md px-2 py-2 text-left hover:bg-gray-100 focus-visible:outline-2 focus-visible:outline-sky-600 dark:hover:bg-slate-700/50",
+        open && "bg-gray-100 dark:bg-slate-700/50",
+      )}
+    >
+      <span className="flex self-start">{icon}</span>
+      <span className="grow">
+        {verdict && (
+          <>
+            <span className="font-semibold">{verdict}</span> ·{" "}
+          </>
+        )}
+        {war}
+      </span>
+      <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-gray-500 dark:text-slate-400" />
+    </button>
+  );
+}
+
+/** A side's leader, then its other members by participation, as flags that open their countries */
+function FlagList({ flags, country }: { flags: LocalizedTag[]; country: LocalizedTag }) {
+  const [leader, ...rest] = flags;
+  const shown = rest.slice(0, rest.length > 7 ? 6 : 7);
+  const flag = (x: LocalizedTag, size: "small" | "xs") => (
+    <Flag key={x.tag} name={x.name} tag={x.tag}>
+      {/* The drawer's own country is already open */}
+      {x.tag === country.tag ? (
+        <Flag.Tooltip showName>
+          <Flag.Image size={size} />
+        </Flag.Tooltip>
+      ) : (
+        <Flag.Tooltip asChild showName>
+          <Flag.DrawerTrigger>
+            <Flag.Image size={size} />
+          </Flag.DrawerTrigger>
+        </Flag.Tooltip>
+      )}
+    </Flag>
+  );
 
   return (
     <div className="flex items-start gap-2">
-      <Flag key={first.tag} name={first.name} tag={first.tag}>
-        <Flag.Tooltip showName>
-          <Flag.Image size="small" />
-        </Flag.Tooltip>
-      </Flag>
-
-      <div className="flex w-44 flex-wrap">
-        {flags.slice(1).map((x) => (
-          <Flag key={x.tag} name={x.name} tag={x.tag}>
-            <Flag.Tooltip showName>
-              <Flag.Image size="xs" />
-            </Flag.Tooltip>
-          </Flag>
-        ))}
+      {flag(leader, "small")}
+      <div className="flex flex-wrap items-center">
+        {shown.map((x) => flag(x, "xs"))}
+        {rest.length > shown.length && (
+          <span className="ml-1 text-sm text-gray-500 dark:text-slate-400">
+            +{formatInt(rest.length - shown.length)}
+          </span>
+        )}
       </div>
     </div>
   );
 }
 
-function ProvinceChanges({ provinces, gained }: { provinces: ProvinceConquer[]; gained: boolean }) {
-  if (provinces.length === 0) {
-    return null;
-  }
-
-  const tags = new Set(provinces.map((x) => (gained ? x.from.name : x.to.name)));
-  const named = provinces.slice(0, provinces.length < 4 ? 3 : 2);
-  const others = provinces.length - named.length;
-  // The list's words around the provinces, which are links.
-  const items = [...named.map((x) => String(x.province_id)), ...(others ? ["others"] : [])];
-
+/** Provinces as a count that lights them on the map and lists them on hover */
+function ProvinceCount({ provinces }: { provinces: ProvinceConquer[] }) {
+  const onMap = useProvinceOnMap();
+  const ids = provinces.map((x) => x.province_id);
   return (
-    <div className="text-xs font-semibold text-gray-400/75">
-      {gained ? "Gained" : "Lost"} provinces:{" "}
-      {listFormat.formatToParts(items).map((part, i) => {
-        if (part.type === "literal") return part.value;
-        const province = named.find((x) => String(x.province_id) === part.value);
-        return province ? (
-          <ProvinceLink key={i} id={province.province_id} name={province.name} />
-        ) : (
-          `${formatInt(others)} others`
-        );
-      })}{" "}
-      {gained ? "from" : "to"} {formatList(Array.from(tags))}
-    </div>
+    <Tooltip>
+      <Tooltip.Trigger {...mapLink(onMap, ids)}>
+        {formatInt(provinces.length)} {provinces.length === 1 ? "province" : "provinces"}
+      </Tooltip.Trigger>
+      <Tooltip.Content>
+        <ul>
+          {provinces.map((x) => (
+            <li key={x.province_id}>{x.name}</li>
+          ))}
+        </ul>
+      </Tooltip.Content>
+    </Tooltip>
   );
+}
+
+/** The country's own part in the war, in the war report's order */
+function WarFigures({ event }: { event: CountryHistoryEvent["event"] & { kind: "warEnd" } }) {
+  const losses = expandLosses(event.our_losses);
+  const lost = [
+    losses.landTotalBattle > 0 && `${formatInt(losses.landTotalBattle)} in battle`,
+    losses.landTotalAttrition > 0 && `${formatInt(losses.landTotalAttrition)} to attrition`,
+    losses.navyTotal > 0 &&
+      `${formatInt(losses.navyTotal)} ${losses.navyTotal === 1 ? "ship" : "ships"}`,
+  ].filter((x) => x !== false);
+  const parts = [
+    <>Participation {formatInt(event.our_participation_percent * 100)}%</>,
+    lost.length > 0 && <>Lost {listFormat.format(lost)}</>,
+    event.province_gains.length > 0 && (
+      <>
+        Gained <ProvinceCount provinces={event.province_gains} />
+      </>
+    ),
+    event.province_losses.length > 0 && (
+      <>
+        Ceded <ProvinceCount provinces={event.province_losses} />
+      </>
+    ),
+  ].filter((x) => x !== false);
+  return parts.map((x, i) => (
+    <Fragment key={i}>
+      {i > 0 && " · "}
+      {x}
+    </Fragment>
+  ));
 }
 
 const listFormat = new Intl.ListFormat(undefined, { style: "long", type: "conjunction" });
@@ -646,38 +646,6 @@ const HistoryMapIcon = ({ evt }: { evt: CountryHistoryEvent }) => {
   );
 };
 
-const WarBattlesSummary = ({
-  is_attacking,
-  battles,
-  type,
-}: {
-  is_attacking: boolean;
-  battles: WarBattles;
-  type: "Land" | "Naval";
-}) => {
-  if (battles.count == 0) {
-    return null;
-  }
-
-  return (
-    <div className="text-xs font-semibold text-gray-400/75">
-      {type} battles: {formatInt(battles.count)}. The {is_attacking ? "attackers" : "defenders"} won{" "}
-      {pluralize("battle", battles.won)}.
-      {battles.battle_ground ? (
-        <>
-          {" "}
-          {pluralize("battle", battles.battle_ground.battles)} fought over{" "}
-          <ProvinceLink id={battles.battle_ground.id} name={battles.battle_ground.name} /> with{" "}
-          <span className="all-small-caps">
-            {abbreviateInt(battles.battle_ground.total_casualties)}
-          </span>{" "}
-          total {type == "Land" ? "losses" : "sunk"}.
-        </>
-      ) : null}
-    </div>
-  );
-};
-
 const NationalFocusIcon = ({ focus }: { focus: string }) => {
   switch (focus) {
     case "ADM":
@@ -717,25 +685,6 @@ const LeaderKindIcon = ({ kind }: { kind: LeaderKind }) => {
     case "General":
       return <GeneralIcon />;
   }
-};
-
-const SideCasualties = ({ losses }: { losses: Losses }) => {
-  return (
-    <div className="flex w-44 justify-between gap-2">
-      <div className="flex items-end">
-        <span className="all-small-caps">{abbreviateInt(losses.landTotal)}</span>
-        <InfantryIcon alt="Battles + attrition losses" />
-      </div>
-      <div className="flex items-end">
-        <span className="all-small-caps">{abbreviateInt(losses.landTotalAttrition)}</span>
-        <AttritionLossesIcon />
-      </div>
-      <div className="flex items-end">
-        <span className="all-small-caps">{abbreviateInt(losses.navyTotal)}</span>
-        <HeavyShipIcon alt="Ships lost" />
-      </div>
-    </div>
-  );
 };
 
 const FilterOverlay = () => {

@@ -9,6 +9,7 @@ import {
 import { Sheet } from "@/components/Sheet";
 import {
   useCountryDrawerVisible,
+  useCountryWar,
   useEu4Actions,
   useEu4Countries,
   useSelectedTag,
@@ -43,6 +44,8 @@ import { emitEvent } from "@/lib/events";
 import { CountryHistory } from "./CountryHistory";
 import { CountryInstitution } from "./CountryInstitution";
 import { ActiveWarCard } from "./ActiveWarCard";
+import { SheetExpansion } from "../../components/SheetExpansion";
+import { BattleView } from "../charts/BattleView";
 
 export const CountrySideBarButton = ({ children, ...props }: SideBarButtonProps) => {
   const visible = useCountryDrawerVisible();
@@ -66,6 +69,8 @@ const CountryDetailsContent = () => {
   const [expanded, setExpanded] = useState(false);
   const selectedTag = useSelectedTag();
   const sideBarContainerRef = useSideBarContainerRef();
+  const countryWar = useCountryWar();
+  const { setCountryWar } = useEu4Actions();
 
   const { data: [country, rulers, advisors] = [undefined, [], undefined], error } = useEu4Worker(
     useCallback(
@@ -236,6 +241,14 @@ const CountryDetailsContent = () => {
           {country && <CountryEstates details={country} />}
         </Tabs.Content>
       </Tabs>
+      {/* Outside the tabs, so a switch of tab leaves the report open */}
+      <SheetExpansion
+        title={countryWar}
+        open={countryWar !== null}
+        onOpenChange={(open) => !open && setCountryWar(null)}
+      >
+        {countryWar !== null && <BattleView warName={countryWar} />}
+      </SheetExpansion>
     </Sheet.Content>
   );
 };

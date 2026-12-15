@@ -1,4 +1,4 @@
-import { createContext, useContext, useState } from "react";
+import { createContext, useContext, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Sheet } from "@/components/Sheet";
@@ -33,11 +33,20 @@ export const SheetExpansion = ({
 }) => {
   const [expanded, setExpanded] = useState(false);
   const [subtitle, setSubtitle] = useState<HTMLElement | null>(null);
+  const opener = useRef<Element | null>(null);
   return (
     <Sheet modal={false} open={open} onOpenChange={onOpenChange}>
       <Sheet.Content
         side="right"
         onInteractOutside={(e) => e.preventDefault()}
+        // Focus goes back to what opened the sheet, unless that has gone since
+        onOpenAutoFocus={() => (opener.current = document.activeElement)}
+        onCloseAutoFocus={(e) => {
+          if (opener.current instanceof HTMLElement && opener.current.isConnected) {
+            e.preventDefault();
+            opener.current.focus();
+          }
+        }}
         className={cx(
           "flex flex-col bg-white pt-4 transition-[width] duration-200 dark:bg-slate-900",
           expanded ? "w-full" : "w-[900px] max-w-full",
