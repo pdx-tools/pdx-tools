@@ -44,17 +44,6 @@ export const useFullName: Record<ManaUse, string> = {
   leaders: "Leaders, army and fleet actions",
   other: "Other",
 };
-/** A use after "spent on": "No country of the chart spent admin mana on technology." */
-const useSentence: Record<ManaUse, string> = {
-  tech: "technology",
-  ideas: "ideas",
-  stability: "stability",
-  develop: "developing provinces",
-  cores: "coring provinces",
-  peace: "peace terms and war exhaustion",
-  leaders: "leaders, army and fleet actions",
-  other: "other actions",
-};
 /**
  * Seven hues and a grey for Other, where every pair, not only neighbors in
  * the stack, stays apart for protanopia, deuteranopia and tritanopia, and
@@ -91,11 +80,11 @@ export type ManaView = {
   /** Which types By use and By country add up. */
   types: "all" | ManaType;
   /** The use that By country plots. */
-  use: "all" | ManaUse;
+  use: ManaUse;
   /** The pool that Banked plots. */
   pool: ManaType;
 };
-export const DEFAULT_MANA_VIEW: ManaView = { types: "all", use: "all", pool: "adm" };
+export const DEFAULT_MANA_VIEW: ManaView = { types: "all", use: "tech", pool: "adm" };
 
 export const chosenTypes = (view: ManaView): ManaType[] =>
   view.types === "all" ? [...MANA_TYPES] : [view.types];
@@ -107,7 +96,7 @@ export function manaFigure(option: Exclude<ManaOption, "use">, view: ManaView): 
     : {
         kind: "spent",
         types: chosenTypes(view),
-        uses: view.use === "all" ? [...MANA_USES] : [view.use],
+        uses: [view.use],
       };
 }
 
@@ -174,19 +163,17 @@ export const notCarriedText = (names: readonly string[]) => `${listText(names)}:
 
 /**
  * What a mana view says when it has no rows: every country of the chart
- * spent nothing on the choice, or none is carried.
+ * spent nothing of the types, or none is carried.
  */
 export function emptyText({
   allSpentNothing = false,
   view,
 }: {
-  /** Every country of the chart has figures, all of them zero on the choice. */
+  /** Every country of the chart has figures, all of them zero. */
   allSpentNothing?: boolean;
-  view: ManaView;
+  view: Pick<ManaView, "types">;
 }): string {
-  if (allSpentNothing) {
-    const on = view.use === "all" ? "" : ` on ${useSentence[view.use]}`;
-    return `No country of the chart spent ${spentText(view)}${on}.`;
-  }
-  return "No mana figures for the chart's countries.";
+  return allSpentNothing
+    ? `No country of the chart spent ${spentText(view)}.`
+    : "No mana figures for the chart's countries.";
 }

@@ -39,16 +39,13 @@ export function ManaViewRow({
         <MenuSelect
           label="Use"
           value={view.use}
-          onChange={(x) => set({ use: x as ManaView["use"] })}
-          options={[
-            { value: "all", label: "All uses" },
-            // The closed menu shows the short label; the list gives the full name.
-            ...MANA_USES.map((x: ManaUse) => ({
-              value: x,
-              label: useFullName[x],
-              short: useName[x],
-            })),
-          ]}
+          onChange={(x) => set({ use: x as ManaUse })}
+          // The closed menu shows the short label; the list gives the full name.
+          options={MANA_USES.map((x: ManaUse) => ({
+            value: x,
+            label: useFullName[x],
+            short: useName[x],
+          }))}
         />
       )}
       {option === "banked" ? (

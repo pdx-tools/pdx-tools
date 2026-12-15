@@ -42,7 +42,7 @@ it("carries the chart drawer and the country filter to the next save", async () 
     open: true,
     family: "mana",
     figures: { mana: "mana-banked" },
-    mana: { types: "all", use: "all", pool: "adm" },
+    mana: { types: "all", use: "tech", pool: "adm" },
     expanded: false,
   });
   expect(next.getState().countryFilter).toEqual(filter);

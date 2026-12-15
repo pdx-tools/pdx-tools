@@ -18,18 +18,15 @@ it("counts since from the watched session, else from the save before", () => {
 it("asks for the chosen types and uses", () => {
   const view = { types: "dip", use: "develop", pool: "mil" } as const;
   expect(manaFigure("country", view)).toEqual({ kind: "spent", types: ["dip"], uses: ["develop"] });
-  const all = manaFigure("country", { ...view, use: "all" });
-  expect(all.kind === "spent" && new Set(all.uses).size).toBe(8);
   expect(manaFigure("banked", view)).toEqual({ kind: "pool", type: "mil" });
   const held = (...tags: string[]) => ({ lineage: { tags: tags.map((tag) => ({ tag })) } });
   expect(notCarried([held("ALO", "NBI"), held("MAM")], ["NBI", "RYU", "MAM"])).toEqual(["RYU"]);
 });
 
 it("says what was not spent", () => {
-  const military = { types: "mil", use: "stability", pool: "adm" } as const;
-  const empty = { allSpentNothing: true, view: military };
-  expect(emptyText(empty)).toBe("No country of the chart spent military mana on stability.");
-  expect(emptyText({ ...empty, view: { ...military, types: "all", use: "all" } })).toBe(
+  const empty = { allSpentNothing: true, view: { types: "mil" } } as const;
+  expect(emptyText(empty)).toBe("No country of the chart spent military mana.");
+  expect(emptyText({ ...empty, view: { types: "all" } })).toBe(
     "No country of the chart spent mana.",
   );
   expect(emptyText({ ...empty, allSpentNothing: false })).toBe(

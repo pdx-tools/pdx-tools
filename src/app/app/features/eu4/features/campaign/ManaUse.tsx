@@ -153,7 +153,7 @@ export function ManaUseView({
     />
   );
   if (!subject || selected < 0 || !columns.length) {
-    const empty = emptyText({ allSpentNothing: spentNothing, view: { ...view, use: "all" } });
+    const empty = emptyText({ allSpentNothing: spentNothing, view });
     return (
       <div className="flex flex-col gap-3">
         {viewRow}

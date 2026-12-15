@@ -478,7 +478,7 @@ function ManaCountryFigure({
         ? {
             kind: "manaSeries",
             tags,
-            figure: manaFigure("country", { ...view, types: view.pool, use: "all" }),
+            figure: { kind: "spent", types: [view.pool], uses: [...MANA_USES] },
           }
         : null,
     uses: option === "country" ? { kind: "manaUses", tags, types: [...MANA_TYPES] } : null,
