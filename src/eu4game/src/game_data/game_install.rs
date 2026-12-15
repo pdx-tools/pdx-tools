@@ -218,6 +218,11 @@ impl RawGameData {
             )
             .chain(self.terrain.iter().map(String::as_str))
             .collect();
+        // The names of subject types, like "Client State"
+        let subject_types: HashSet<String> = (self.modifiers.rows.iter())
+            .filter(|x| x.kind == model::ModifierSourceKind::SubjectType)
+            .map(|x| format!("{}_title", x.name))
+            .collect();
         let mut localization: Vec<_> = self
             .localization
             .iter()
@@ -227,6 +232,7 @@ impl RawGameData {
                     || k.ends_with("_superregion")
                     || k.ends_with("_region")
                     || keys.contains(k.as_str())
+                    || subject_types.contains(k.as_str())
             })
             .map(|(key, value)| model::EntryString {
                 key: key.as_str(),

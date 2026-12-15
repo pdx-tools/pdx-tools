@@ -6,21 +6,32 @@ use eu4app::{
 use eu4game::modifiers::{
     ConditionOp, ConditionOperand, MODIFIER_VALUE_SCALE, ModifierRole, ModifierSourceKind,
 };
+use eu4game::shared::Eu4SaveOutput;
 use eu4save::models::{
-    ActiveWar, Ancestor, CustomNationalIdea, Eu4Save, Faction, GameState, Papacy, Relation,
-    Revolution, StateEdict, TradeLeague, WarHistory,
+    ActiveWar, Ancestor, CustomNationalIdea, DiplomacyDependency, Eu4Save, Faction, GameState,
+    Papacy, Relation, Revolution, StateEdict, TradeLeague, WarHistory,
 };
 use eu4save::{CountryTag, Eu4Date, ProvinceId};
 use std::collections::{BTreeSet, HashMap};
+use std::sync::LazyLock;
 
 fn edited(save: &str, edit: impl FnOnce(&mut GameState)) -> Eu4Workspace<'static> {
     edited_save(save, |save| edit(&mut save.game))
 }
 
+/// Lippe.eu4, which most tests here edit, parsed once
+static LIPPE: LazyLock<Eu4SaveOutput> = LazyLock::new(|| parse("Lippe.eu4"));
+
 fn edited_save(save: &str, edit: impl FnOnce(&mut Eu4Save)) -> Eu4Workspace<'static> {
-    let mut out = parse(save);
-    edit(&mut out.save);
-    Eu4Workspace::embedded(out.save, out.encoding)
+    let (mut save, encoding) = match save {
+        "Lippe.eu4" => (LIPPE.save.clone(), LIPPE.encoding),
+        _ => {
+            let out = parse(save);
+            (out.save, out.encoding)
+        }
+    };
+    edit(&mut save);
+    Eu4Workspace::embedded(save, encoding)
 }
 
 fn breakdown(ws: &Eu4Workspace, id: u16) -> StatBreakdown {
@@ -68,7 +79,7 @@ fn development_costs_are_what_countries_paid() {
 fn sources_of_development_cost() {
     // The capital of a country with 863 development, and a province with
     // devastation 18.6, of the 20% at 100
-    let ws = workspace("Lippe.eu4");
+    let ws = edited("Lippe.eu4", |_| {});
     let capital = breakdown(&ws, 4775);
     assert_eq!(
         lines(&capital, 1),
@@ -244,7 +255,7 @@ fn lines_say_what_they_are_from_and_when_they_end() {
         let until = until.map(|x| Eu4Date::parse(x).unwrap());
         (name.to_string(), kind, until)
     };
-    let ws = workspace("Lippe.eu4");
+    let ws = edited("Lippe.eu4", |_| {});
     // The modifier of a country, and those of a province and a golden era
     let ghazzah = [
         line("Maliki Scholars", None, Some("1479.11.7")),
@@ -883,7 +894,7 @@ fn primitive_nations() {
 
 #[test]
 fn labels() {
-    let ws = workspace("Lippe.eu4");
+    let ws = edited("Lippe.eu4", |_| {});
     let resolver = ws.modifiers();
     let label = |name| {
         let mut rows = resolver
@@ -901,7 +912,7 @@ fn labels() {
 
 #[test]
 fn adjustments_flow_into_breakdown_and_institutions() {
-    let ws = workspace("Lippe.eu4");
+    let ws = edited("Lippe.eu4", |_| {});
     let lithuania = ws.query().save_country(&CountryTag::new(*b"LIT")).unwrap();
     let push = |adjustments| {
         ws.country_institutions(lithuania, 0.0, Some(50), false, &adjustments)
@@ -1110,7 +1121,7 @@ fn expand_infrastructure_cost() {
 /// add up to
 #[test]
 fn envoys_match_the_save() {
-    let ws = workspace("Lippe.eu4");
+    let ws = edited("Lippe.eu4", |_| {});
     let resolver = ws.modifiers();
     let catalog = resolver.catalog();
     let mut mismatches = Vec::new();
@@ -1200,7 +1211,7 @@ fn land_force_limit_of_provinces_and_subjects() {
     let close = |a: Option<f64>, b: f64| a.is_some_and(|a| (a - b).abs() < 0.001);
 
     // Hungary's march gives a regiment and a fifth of its force limit
-    let ws = workspace("Lippe.eu4");
+    let ws = edited("Lippe.eu4", |_| {});
     let moldavia = force_limit(&ws, "MOL").total;
     let hungary = force_limit(&ws, "HUN");
     let lines = &hungary.groups[0].lines;
@@ -1225,6 +1236,38 @@ fn land_force_limit_of_provinces_and_subjects() {
     let union = as_type("personal_union");
     assert_eq!(line(&force_limit(&union, "HUN"), "Moldavia"), None);
 
+    // What may not apply, like the penalty of a pronoiar, is a line of its
+    // own, so the subject's share stays certain
+    let pronoiar = force_limit(&as_type("hereditary_pronoia_subject_type"), "HUN");
+    let lines = &pronoiar.groups[0].lines;
+    let moldavia = lines.iter().find(|x| x.name == "Moldavia").unwrap();
+    assert_eq!(
+        moldavia.subject_type.as_deref(),
+        Some("hereditary pronoiar")
+    );
+    assert!(!moldavia.uncertain);
+    let uncertain: Vec<_> = lines
+        .iter()
+        .filter(|x| x.uncertain)
+        .map(|x| x.value)
+        .collect();
+    assert_eq!(uncertain, [-5.0]);
+
+    // Moldavia shares the force limit its own vassal gives it
+    let ws = edited("Lippe.eu4", |game| {
+        game.diplomacy.dependencies.push(DiplomacyDependency {
+            first: "MOL".parse().unwrap(),
+            second: "BOS".parse().unwrap(),
+            start_date: None,
+            end_date: None,
+            subject_type: String::from("vassal"),
+        });
+    });
+    let moldavia = force_limit(&ws, "MOL");
+    assert!(line(&moldavia, "Bosnia").is_some());
+    let share = line(&force_limit(&ws, "HUN"), "Moldavia");
+    assert!(close(share, 1.0 + moldavia.total / 5.0));
+
     // Autonomy takes the force limit of development and buildings alike
     let autonomy = |value: f32| {
         edited("Lippe.eu4", |game| {
@@ -1242,6 +1285,7 @@ fn land_force_limit_of_provinces_and_subjects() {
         (development, camps)
     };
     let (development, camps) = at(0.0);
+    assert!(development.is_some_and(|x| x > 0.0) && camps.is_some_and(|x| x > 0.0));
     let half = at(50.0);
     assert_eq!(half, (development.map(|x| x / 2.0), camps.map(|x| x / 2.0)));
     assert_eq!(at(100.0), (None, None));
@@ -1262,7 +1306,10 @@ fn land_force_limit_of_the_emperor() {
             line("Free Cities in the Holy Roman Empire"),
         )
     };
-    assert_eq!(members(&workspace("Lippe.eu4")), (Some(24.5), Some(6.0)));
+    assert_eq!(
+        members(&edited("Lippe.eu4", |_| {})),
+        (Some(24.5), Some(6.0))
+    );
     // Brandenburg moves its capital out of the empire
     let ws = edited("Lippe.eu4", |game| {
         let capital = game.countries.iter().find(|(tag, _)| tag.as_str() == "BRA");
@@ -1294,10 +1341,10 @@ fn land_force_limit_of_a_trade_league_leader() {
         };
         (force_limit("VEN"), force_limit("GEN"))
     };
-    let (alone, _) = league(&[]);
+    let (alone, outside) = league(&[]);
     let (leader, member) = league(&["VEN", "GEN", "MLO"]);
     let added: Vec<_> = leader.iter().filter(|x| !alone.contains(x)).collect();
     let name = "Trade League Leader (scaled by member number)";
     assert_eq!(added, [&(String::from(name), 3.0)]);
-    assert_eq!(member, league(&[]).1);
+    assert_eq!(member, outside);
 }

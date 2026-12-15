@@ -103,8 +103,9 @@ impl Stat {
 
 impl ModifierResolver<'_, '_> {
     pub fn country_stat(&self, tag: CountryTag, stat: CountryStat) -> Option<Stat> {
+        let modifiers = self.country_modifiers(tag)?;
+        let mut out = Stat::new(stat.def(), self.catalog(), modifiers);
         if let CountryStat::LandForceLimit = stat {
-            let mut out = self.own_force_limit(tag)?;
             // What subject types give their overlords is in the line of
             // each subject
             let lines = &mut out.groups[REGIMENTS].lines;
@@ -116,19 +117,9 @@ impl ModifierResolver<'_, '_> {
                 }
                 _ => true,
             });
+            lines.extend(self.force_limit_of_provinces(tag));
             lines.extend(self.force_limit_of_subjects(tag));
-            return Some(out);
         }
-        let modifiers = self.country_modifiers(tag)?;
-        Some(Stat::new(stat.def(), self.catalog(), modifiers))
-    }
-
-    /// The force limit of a country without what its subjects give
-    fn own_force_limit(&self, tag: CountryTag) -> Option<Stat> {
-        let modifiers = self.country_modifiers(tag)?;
-        let mut out = Stat::new(LAND_FORCE_LIMIT, self.catalog(), modifiers);
-        let provinces = self.force_limit_of_provinces(tag);
-        out.groups[REGIMENTS].lines.extend(provinces);
         Some(out)
     }
 
@@ -164,7 +155,8 @@ impl ModifierResolver<'_, '_> {
 
     /// What each subject gives the country: what its type gives every
     /// overlord, like the regiment of a vassal, and the share of its force
-    /// limit, which `vassal_forcelimit_bonus` increases
+    /// limit, which `vassal_forcelimit_bonus` increases. What may not apply
+    /// has lines of its own.
     fn force_limit_of_subjects(&self, tag: CountryTag) -> Vec<Line> {
         let catalog = self.catalog();
         let Some(key) = catalog.key("land_forcelimit") else {
@@ -182,9 +174,12 @@ impl ModifierResolver<'_, '_> {
                 until: None,
             };
             for x in self.collect_from_subject(*subject, kind) {
-                if x.key == key {
-                    line.value += x.value;
-                    line.certainty = line.certainty.max(x.certainty);
+                if x.key != key {
+                    continue;
+                }
+                match x.certainty {
+                    Certainty::Certain => line.value += x.value,
+                    Certainty::Uncertain => lines.push(Line::from(&x)),
                 }
             }
             let share = catalog
@@ -192,9 +187,9 @@ impl ModifierResolver<'_, '_> {
                 .filter(|row| row.role() == ModifierRole::ToOverlord)
                 .flat_map(|row| row.entries())
                 .find(|x| catalog.key_name(x.key) == "forcelimit_to_overlord");
-            // Subjects do not have subjects of their own
+            // Subject trees have no cycles
             let force_limit = share
-                .and_then(|_| self.own_force_limit(*subject))
+                .and_then(|_| self.country_stat(*subject, CountryStat::LandForceLimit))
                 .map(|x| x.evaluate(Assume::Certain).total.value);
             if let (Some(share), Some(force_limit)) = (share, force_limit) {
                 let value = i64::from(force_limit) * i64::from(share.value) / i64::from(ONE)
