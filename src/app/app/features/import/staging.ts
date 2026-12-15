@@ -10,14 +10,15 @@
  * holds goes at the next sweep.
  */
 
-/** Long enough for the import page to hand its lock to the viewer. */
+/**
+ * Long enough for the import page to hand its lock to the viewer, counted
+ * from the last save it wrote.
+ */
 const SWEEP_AFTER_MS = 10 * 60 * 1000;
 
-const ID_PATTERN = /^(\d+)-[0-9a-f-]{36}$/;
+export const newImportId = () => crypto.randomUUID();
 
-export const newImportId = () => `${Date.now()}-${crypto.randomUUID()}`;
-
-export const isImportId = (id: string) => ID_PATTERN.test(id);
+export const isImportId = (id: string) => /^[0-9a-f-]{36}$/.test(id);
 
 async function importsDir(create: boolean) {
   const root = await navigator.storage.getDirectory();
@@ -74,10 +75,13 @@ export async function sweepImports() {
   const names: string[] = [];
   for await (const [name] of entriesOf(dir)) names.push(name);
   for (const name of names) {
-    const created = Number(ID_PATTERN.exec(name)?.[1] ?? 0);
-    if (Date.now() - created < SWEEP_AFTER_MS) continue;
     await navigator.locks.request(`import ${name}`, { ifAvailable: true }, async (lock) => {
-      if (lock) await dir.removeEntry(name, { recursive: true });
+      if (!lock) return;
+      // A copy holds its lock, so an import without saves was abandoned.
+      const saves = await stagedSaves(name);
+      const files = await Promise.all((saves ?? []).map((save) => save.getFile()));
+      const written = Math.max(0, ...files.map((file) => file.lastModified));
+      if (Date.now() - written >= SWEEP_AFTER_MS) await dir.removeEntry(name, { recursive: true });
     });
   }
 }

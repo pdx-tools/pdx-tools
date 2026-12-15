@@ -93,8 +93,9 @@ or `[::1]`). When the player clicks a button on that page, it opens
 2. The program offers its saves:
    `{ type: "pdx-tools:offer", version: 1, saves: [{ name, size }] }`.
    `name` is a file name with the game's extension (`.eu4`, `.eu5`, `.ck3`,
-   `.hoi4`, `.rome` or `.v3`), and `size` is its length in bytes. PDX
-   Tools shows the offer to the player, who opens or cancels it.
+   `.hoi4`, `.rome` or `.v3`), and `size` is its length in bytes. Offer
+   saves oldest first: PDX Tools opens the last one. It shows the offer to
+   the player, who opens or cancels it.
 3. For each save in turn, PDX Tools sends
    `{ type: "pdx-tools:request", index }`, and the program replies with
    `{ type: "pdx-tools:save", index, save }`, where `save` is a `Blob` (or
