@@ -8,6 +8,9 @@ use std::collections::HashSet;
 
 #[test]
 fn participation_shares_per_side() {
+    if crate::skip_without_assets() {
+        return;
+    }
     let out = parse("Basileus.eu4");
     let mut save = out.save.clone();
     let name = save.game.previous_wars[0].name.clone();

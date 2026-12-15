@@ -57,7 +57,6 @@ it.skipIf(!ready)(
     expect(parsed.descriptor).toMatchObject({
       game: "eu5",
       date: "1339-02-03",
-      artifacts: ["observations", "map"],
       world: { totalPopulation: 355_459_580 },
     });
 
@@ -75,37 +74,35 @@ it.skipIf(!ready)(
     expect(stored.data).toBeInstanceOf(Uint8Array);
 
     const { campaignId } = parsed.descriptor;
-    const catalog = store.query({ generation: 0, campaignId, query: { kind: "analyticsCatalog" } });
-    if (catalog.outcome.status !== "ok" || catalog.outcome.answer.kind !== "analyticsCatalog")
-      throw Error("Expected analytical catalog");
-    expect(catalog.outcome.answer.value.goods).not.toHaveLength(0);
-    expect(catalog.outcome.answer.value.countries.length).toBeGreaterThan(100);
-    expect(catalog.outcome.answer.value.markets).not.toHaveLength(0);
-
-    const countryId = catalog.outcome.answer.value.countries[0].countryId;
-    const countrySeries = store.query({
+    const catalogReply = store.query({
       generation: 0,
       campaignId,
-      query: { kind: "countrySeries", countryIds: [countryId], metric: "population" },
+      queries: [{ kind: "analyticsCatalog" }],
     });
-    if (
-      countrySeries.outcome.status !== "ok" ||
-      countrySeries.outcome.answer.kind !== "countrySeries"
-    )
-      throw Error("Expected country series");
-    expect(countrySeries.outcome.answer.value[0].key).toBe(countryId);
-    expect(countrySeries.outcome.answer.value[0].values[0]).toBeGreaterThan(0);
+    const catalog = catalogReply.outcome.status === "ok" ? catalogReply.outcome.answers[0] : null;
+    if (catalog?.kind !== "analyticsCatalog") throw Error("Expected analytical catalog");
+    expect(catalog.value.goods).not.toHaveLength(0);
+    expect(catalog.value.countries.length).toBeGreaterThan(100);
+    expect(catalog.value.markets).not.toHaveLength(0);
 
-    const good = catalog.outcome.answer.value.goods[0];
-    const center = catalog.outcome.answer.value.markets[0].center;
-    const marketSeries = store.query({
+    const countryId = catalog.value.countries[0].countryId;
+    const good = catalog.value.goods[0];
+    const center = catalog.value.markets[0].center;
+    const series = store.query({
       generation: 0,
       campaignId,
-      query: { kind: "marketSeries", good, centers: [center], metric: "price" },
+      queries: [
+        { kind: "countrySeries", countryIds: [countryId], metric: "population" },
+        { kind: "marketSeries", good, centers: [center], metric: "price" },
+      ],
     });
-    if (marketSeries.outcome.status !== "ok" || marketSeries.outcome.answer.kind !== "marketSeries")
-      throw Error("Expected market series");
-    expect(marketSeries.outcome.answer.value[0].key).toBe(center);
+    if (series.outcome.status !== "ok") throw Error("Expected series");
+    const [country, market] = series.outcome.answers;
+    if (country.kind !== "countrySeries" || market.kind !== "marketSeries")
+      throw Error("Expected each answer in the place of its query");
+    expect(country.value[0].key).toBe(countryId);
+    expect(country.value[0].values[0]).toBeGreaterThan(0);
+    expect(market.value[0].key).toBe(center);
 
     expect(store.map_frame(parsed.descriptor.id).data.byteLength).toBeLessThan(
       stored.data.byteLength,

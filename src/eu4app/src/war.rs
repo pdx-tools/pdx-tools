@@ -14,6 +14,24 @@ use eu4save::{
 };
 use std::collections::{HashMap, HashSet};
 
+/// The members of a losses record that count men lost on land: infantry,
+/// cavalry and artillery, each in battle and to attrition.
+pub(crate) const LAND_LOSSES: [usize; 6] = [0, 1, 3, 4, 6, 7];
+
+pub(crate) fn create_losses(data: &[i32]) -> [u32; 21] {
+    let mut values = [0u32; 21];
+    const LOSSES_MAX: i32 = i32::MAX / 1000;
+    const LOSSES_MIN: i32 = -LOSSES_MAX;
+    for (&x, y) in data.iter().zip(values.iter_mut()) {
+        *y += match x {
+            0.. => x as u32,
+            LOSSES_MIN..=-1 => (x + 2 * LOSSES_MAX) as u32,
+            _ => x.unsigned_abs(),
+        };
+    }
+    values
+}
+
 impl Eu4Workspace<'_> {
     pub fn war_losses(&self, filter: &TagFilter) -> Vec<CountryCasualties> {
         let countries = self.matching_tags(filter);
@@ -28,23 +46,9 @@ impl Eu4Workspace<'_> {
             .map(|(tag, c)| CountryCasualties {
                 tag: *tag,
                 name: save_game_query.localize_country(tag),
-                losses: Eu4Workspace::create_losses(&c.losses.members),
+                losses: create_losses(&c.losses.members),
             })
             .collect()
-    }
-
-    fn create_losses(data: &[i32]) -> [u32; 21] {
-        let mut values = [0u32; 21];
-        const LOSSES_MAX: i32 = i32::MAX / 1000;
-        const LOSSES_MIN: i32 = -LOSSES_MAX;
-        for (&x, y) in data.iter().zip(values.iter_mut()) {
-            *y += match x {
-                0.. => x as u32,
-                LOSSES_MIN..=-1 => (x + 2 * LOSSES_MAX) as u32,
-                _ => x.unsigned_abs(),
-            };
-        }
-        values
     }
 
     /// Previous and active wars that can open a war report
@@ -208,7 +212,7 @@ impl Eu4Workspace<'_> {
                 country: self.localize_tag(participant.tag),
                 participation: participant.value,
                 participation_percent: f64::from(participant.value),
-                losses: Eu4Workspace::create_losses(&participant.losses.members),
+                losses: create_losses(&participant.losses.members),
                 joined: join,
                 exited: exit,
             };

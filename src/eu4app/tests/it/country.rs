@@ -4,6 +4,9 @@ use eu4save::{CountryTag, ProvinceId};
 
 #[test]
 fn ruler_averages() {
+    if crate::skip_without_assets() {
+        return;
+    }
     let ws = workspace("gra.eu4");
     let orleans = ws.query().save_country(&CountryTag::new(*b"ORL")).unwrap();
     let rulers: Vec<_> = ws
@@ -45,6 +48,9 @@ fn ruler_averages() {
 
 #[test]
 fn cultures_religions_and_states_have_their_game_names() {
+    if crate::skip_without_assets() {
+        return;
+    }
     let ws = workspace("Lippe.eu4");
     let castile = ws.query().save_country(&CountryTag::new(*b"CAS")).unwrap();
 
@@ -79,6 +85,9 @@ fn cultures_religions_and_states_have_their_game_names() {
 
 #[test]
 fn countries_named_empty_in_the_save_show_their_tag() {
+    if crate::skip_without_assets() {
+        return;
+    }
     // Some saves store custom nations with `name=""`.
     let d00 = CountryTag::new(*b"D00");
     let out = parse("gra.eu4");

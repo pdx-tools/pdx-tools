@@ -1,5 +1,5 @@
 use campaign_analysis::wasm_store;
-use eu4game::analysis::{Eu4Analysis, Eu4Answer, Eu4Detail, Eu4Query};
+use eu4app::analysis::{Eu4Analysis, Eu4Answer, Eu4Detail, Eu4Query};
 use eu4game::shared::Eu4Parser;
 use eu4save::query::Query;
 use tsify::Ts;
@@ -20,7 +20,7 @@ pub fn parse_analysis(data: Vec<u8>) -> Result<Ts<AnalysisSnapshot>, JsError> {
     let content_hash = out
         .hash
         .ok_or_else(|| JsError::new("The save parser gave no content hash"))?;
-    let observation = eu4game::analysis::extract(&Query::from_save(out.save), content_hash)
+    let observation = eu4app::analysis::extract(&Query::from_save(out.save), content_hash)
         .map_err(campaign_analysis::wasm::error)?;
     AnalysisSnapshot::observation(&observation)
 }

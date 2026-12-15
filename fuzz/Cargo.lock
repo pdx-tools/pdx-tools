@@ -188,6 +188,9 @@ dependencies = [
 name = "eu4app"
 version = "0.1.0"
 dependencies = [
+ "bitcode",
+ "bytemuck",
+ "campaign-analysis",
  "eu4game",
  "eu4game-data",
  "eu4save",
@@ -201,8 +204,6 @@ version = "0.1.0"
 dependencies = [
  "base64",
  "bitcode",
- "bytemuck",
- "campaign-analysis",
  "erased-serde",
  "eu4-achievements",
  "eu4game-data",

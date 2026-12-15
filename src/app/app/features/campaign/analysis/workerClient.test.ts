@@ -1,8 +1,8 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, expectTypeOf, it, vi } from "vitest";
 import { AnalysisAdmission } from "./admission";
 import type { QueryReply, QueryRequest, SnapshotData } from "@/wasm/wasm_eu5";
 import type { SnapshotDescriptor } from "./descriptor";
-import type { AnalysisStore, ResidentMemory } from "./session";
+import type { AnalysisStore, Answers, QueryOutcome, ResidentMemory, TypesOf } from "./session";
 
 const mocks = vi.hoisted(() => ({
   api: {
@@ -27,7 +27,9 @@ type Store = AnalysisStore & {
     data: SnapshotData<"test">,
     limitBytes: number,
   ): { descriptor: SnapshotDescriptor; duplicate: boolean; memory: ResidentMemory };
-  query(request: QueryRequest<{ kind: "total" }>): QueryReply<{ kind: "total"; value: number }>;
+  query(
+    request: QueryRequest<{ kind: "total" } | { kind: "name" }>,
+  ): QueryReply<{ kind: "total"; value: number } | { kind: "name"; value: string }>;
 };
 const memory = (bufferBytes: number): ResidentMemory => ({
   bufferBytes,
@@ -294,31 +296,56 @@ it("sends each append without waiting for the reply before it", async () => {
   await Promise.all(pending);
 });
 
-it("sends queries with the current generation and the requested snapshot selection", async () => {
+it("sends a batch with the current generation and selection, and names each answer", async () => {
   const { worker } = await client();
   mocks.api.clear.mockResolvedValue(memory(0));
   mocks.api.query.mockImplementation(async (request) => ({
     generation: request.generation,
     snapshotIds: ["a"],
-    outcome: { status: "ok", answer: { kind: "total", value: 7 } },
+    outcome: {
+      status: "ok",
+      answers: request.queries.map(({ kind }: { kind: string }) =>
+        kind === "total" ? { kind, value: 7 } : { kind, value: "seven" },
+      ),
+    },
   }));
-  const call = { campaignId: "c", identity: "i", sequence: 3, query: { kind: "total" as const } };
-  expect(await worker.query(call)).toEqual({
+  const call = {
+    campaignId: "c",
+    identity: "i",
+    sequence: 3,
+    queries: { name: { kind: "name" as const }, skipped: null, total: { kind: "total" as const } },
+  };
+  const reply = await worker.query(call);
+  expectTypeOf(reply.outcome).toEqualTypeOf<
+    QueryOutcome<{ name: string; skipped: null; total: number }>
+  >();
+  expectTypeOf<Answers<TypesOf<Store>, { maybe: { kind: "total" } | null }>>().toEqualTypeOf<{
+    maybe: number | null;
+  }>();
+  expect(reply).toEqual({
     generation: 1,
     identity: "i",
     sequence: 3,
     snapshotIds: ["a"],
-    outcome: { status: "ok", value: 7 },
+    outcome: { status: "ok", value: { name: "seven", skipped: null, total: 7 } },
   });
+  // A null query is not asked.
   expect(mocks.api.query).toHaveBeenLastCalledWith({
     generation: 1,
     campaignId: "c",
     selection: { kind: "all" },
-    query: { kind: "total" },
+    queries: [{ kind: "name" }, { kind: "total" }],
   });
   await worker.clear();
   await worker.query({ ...call, selection: { kind: "ids", ids: ["a"] } });
   expect(mocks.api.query).toHaveBeenLastCalledWith(
     expect.objectContaining({ generation: 2, selection: { kind: "ids", ids: ["a"] } }),
   );
+  // An answer out of place is a bug, not a result.
+  mocks.api.query.mockResolvedValue({
+    generation: 2,
+    snapshotIds: [],
+    outcome: { status: "ok", answers: [{ kind: "name", value: "seven" }] },
+  });
+  await expect(worker.query({ ...call, queries: { total: { kind: "total" } } })).rejects.toThrow();
 });

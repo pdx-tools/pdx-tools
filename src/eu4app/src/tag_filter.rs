@@ -1,3 +1,4 @@
+use crate::analysis::{ChartCountries, is_generated_tag};
 use crate::{models::LocalizedTag, workspace::Eu4Workspace};
 use eu4save::CountryTag;
 use serde::{Deserialize, Serialize};
@@ -145,7 +146,23 @@ impl Eu4Workspace<'_> {
         filter: &TagFilter,
         limit: usize,
     ) -> HashSet<CountryTag> {
-        let tags = self.matching_tags(filter);
+        self.filter_stored_tags_where(filter, limit, |_| true)
+    }
+
+    /// The tags of the filter that `keep` accepts, at most `limit` of them.
+    fn filter_stored_tags_where(
+        &self,
+        filter: &TagFilter,
+        limit: usize,
+        keep: impl Fn(&CountryTag) -> bool + Copy,
+    ) -> HashSet<CountryTag> {
+        let matching = |ai| -> HashSet<CountryTag> {
+            self.matching_tags_with(filter, ai)
+                .into_iter()
+                .filter(keep)
+                .collect()
+        };
+        let tags = matching(filter.ai);
         if tags.len() > limit {
             let ai = if self.player_histories.len() == 1 {
                 AiTagsState::Great
@@ -153,24 +170,36 @@ impl Eu4Workspace<'_> {
                 AiTagsState::None
             };
 
-            let ntags = self.matching_tags_with(filter, ai);
+            let ntags = matching(ai);
 
             let inter: HashSet<CountryTag> = tags.intersection(&ntags).cloned().collect();
             if inter.is_empty() {
-                tags.into_iter()
-                    .enumerate()
-                    .filter(|(i, _x)| *i < limit)
-                    .map(|(_i, x)| x)
-                    .collect()
+                // Sorted, so each call keeps the same tags.
+                let mut tags: Vec<_> = tags.into_iter().collect();
+                tags.sort_unstable();
+                tags.into_iter().take(limit).collect()
             } else {
                 inter
             }
         } else if filter.ai == AiTagsState::Alive && self.player_histories.len() == 1 {
             // If there are fewer AI alive than the limit, we should consider
             // past greats to the AI that is alive
-            self.matching_tags_with(filter, AiTagsState::Great)
+            matching(AiTagsState::Great)
         } else {
             tags
         }
+    }
+
+    /// The countries of a campaign chart: the tags of the filter, up to the
+    /// limit, and the generated tags that the chart leaves out.
+    pub fn chart_countries(&self, filter: &TagFilter, limit: usize) -> ChartCountries {
+        // The generated tags that the other charts show for this filter.
+        let left_out = self
+            .filter_stored_tags(filter, limit)
+            .into_iter()
+            .filter(is_generated_tag);
+        // The limit counts only the tags that the chart keeps.
+        let tags = self.filter_stored_tags_where(filter, limit, |tag| !is_generated_tag(tag));
+        crate::analysis::chart_countries(tags.into_iter().chain(left_out))
     }
 }

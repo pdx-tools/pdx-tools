@@ -1,10 +1,13 @@
 import type { DateComponents } from "@/features/timeline/date";
-import type { SnapshotDescriptor } from "@/wasm/wasm_eu5";
+import type { Descriptor } from "@/wasm/wasm_eu5";
 import type { FileVersion } from "../types";
 
-// Each game module generates the same shared analysis types from the
-// campaign-analysis crate.
-export type { SnapshotDescriptor };
+/**
+ * The common fields of a snapshot of any game, as JavaScript reads them. Each
+ * game module generates the same shared analysis types from the
+ * campaign-analysis crate.
+ */
+export type SnapshotDescriptor = Descriptor<unknown>;
 
 export function descriptorDate(descriptor: Pick<SnapshotDescriptor, "dateSort">): DateComponents {
   const { dateSort } = descriptor;

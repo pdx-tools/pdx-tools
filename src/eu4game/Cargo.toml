@@ -13,7 +13,7 @@ default = ["embedded"]
 embedded = ["versions", "eu4game-data/embedded"]
 # Parse the game data of an installation, for the asset compiler
 game-install = ["dep:anyhow", "dep:csv", "dep:rawbmp", "dep:regex", "dep:tracing", "jomini/syntax"]
-tsify = ["dep:tsify", "dep:wasm-bindgen", "campaign-analysis/tsify"]
+tsify = ["dep:tsify", "dep:wasm-bindgen"]
 # The EU4 versions compiled into assets/game/eu4, so a save gets the game
 # data of its version, or the latest, and is scored against the latest.
 # Off in the asset compiler, which writes those folders.
@@ -23,8 +23,6 @@ versions = ["dep:eu4game-data"]
 anyhow = { workspace = true, optional = true }
 base64 = { workspace = true }
 bitcode = { workspace = true }
-bytemuck = { workspace = true, features = ["derive"] }
-campaign-analysis = { workspace = true }
 csv = { workspace = true, optional = true }
 erased-serde = { workspace = true }
 eu4-achievements = { workspace = true }
@@ -45,7 +43,5 @@ tsify = { workspace = true, optional = true }
 wasm-bindgen = { workspace = true, optional = true }
 
 [dev-dependencies]
-campaign-analysis = { workspace = true }
 pdx-fixtures = { workspace = true }
 rstest = { workspace = true }
-serde_json = { workspace = true }

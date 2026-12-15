@@ -26,6 +26,9 @@ fn ruler(ws: &Eu4Workspace, tag: &[u8; 3]) -> (String, Option<RulerRegency>) {
 
 #[test]
 fn regency_council_before_1_31() {
+    if crate::skip_without_assets() {
+        return;
+    }
     let ws = workspace("patch130.eu4");
     let council = RulerRegency::Regent { estate: None };
     assert_eq!(
@@ -36,6 +39,9 @@ fn regency_council_before_1_31() {
 
 #[test]
 fn regencies_since_1_31() {
+    if crate::skip_without_assets() {
+        return;
+    }
     let ws = workspace("gra.eu4");
     let council = RulerRegency::Regent { estate: None };
 
