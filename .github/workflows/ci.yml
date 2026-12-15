@@ -221,18 +221,15 @@ jobs:
           - os: windows-latest
             suite: app-tests
             with_tokens: true
-          - os: macos-15
-            suite: app-tests
-            with_tokens: true
     name: build / ${{ matrix.os }} / ${{ matrix.suite }}
-    env:
+    env: &build-env
       ASSET_CACHE_PATHS: |
         assets/game-bundles
       PDX_FIXTURES_LOG: ${{ github.workspace }}/fixtures.log
       CARGO_INCREMENTAL: 0
       CARGO_PROFILE_DEV_DEBUG: 0
       CARGO_TERM_COLOR: always
-    steps:
+    steps: &build-steps
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -298,13 +295,14 @@ jobs:
 
       # Only the slow suites use the cache, and only master saves it. A save
       # from each pull request would make the job longer and push the master
-      # entries out of the repository cache limit.
+      # entries out of the repository cache limit. Runs from
+      # pull_request_target have the master ref but pull request code.
       - name: Cache Rust dependencies
         if: matrix.with_tokens
         uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.suite }}
-          save-if: ${{ github.ref == 'refs/heads/master' }}
+          save-if: ${{ github.ref == 'refs/heads/master' && github.event_name != 'pull_request_target' }}
 
       - name: Get pnpm store directory
         shell: bash
@@ -431,3 +429,25 @@ jobs:
         with:
           path: ${{ env.STORE_PATH }}
           key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+
+  # Hosted macOS runners are often short of capacity, and a job that never
+  # gets a runner fails CI, which holds back the master preview deploy. Thus
+  # macOS runs nightly, and on a pull request only with the "macos" label.
+  build-macos:
+    runs-on: macos-15
+    if: |
+      github.event_name == 'schedule' ||
+      (github.event_name == 'pull_request_target' &&
+        contains(github.event.pull_request.labels.*.name, 'macos') &&
+        (github.event.action != 'labeled' || github.event.label.name == 'macos') &&
+        (github.event.pull_request.head.repo.full_name == github.repository ||
+          contains(github.event.pull_request.labels.*.name, 'safe to test')))
+    strategy:
+      matrix:
+        include:
+          - os: macos-15
+            suite: app-tests
+            with_tokens: true
+    name: build / ${{ matrix.os }} / ${{ matrix.suite }}
+    env: *build-env
+    steps: *build-steps
