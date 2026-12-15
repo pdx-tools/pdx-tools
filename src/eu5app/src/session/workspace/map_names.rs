@@ -93,17 +93,13 @@ impl<'bump> Eu5Workspace<'bump> {
             .collect()
     }
 
-    /// The realms of the map date. The player's own country comes first, then
-    /// the players and the great powers by rank, then the realms with the most
-    /// land. A past date has no ranks, because the save keeps only the ranks
-    /// of the save date.
+    /// The realms of the map date. The players come first, then the great
+    /// powers, each by rank, then the realms with the most land. A past date
+    /// has no ranks, because the save keeps only the ranks of the save date.
     fn realm_names(&self) -> Vec<(MapNameText, Vec<u16>)> {
         let selection = &self.selection_state;
         let live = self.is_timeline_live();
         let players: FnvHashSet<CountryIdx> = self.players().map(|player| player.country).collect();
-        let home = (players.len() == 1)
-            .then(|| players.iter().next().copied())
-            .flatten();
 
         // With a selection, a realm is named for its land in the selection.
         let mut land = Vec::new();
@@ -154,7 +150,6 @@ impl<'bump> Eu5Workspace<'bump> {
                 let player = is_player(&realm);
                 let rank = great_power_rank(&realm);
                 let great_power = rank.is_some_and(|rank| rank <= FIRST_GREAT_POWERS);
-                let is_home = realm.live.is_some() && realm.live == home;
                 // Each realm has a name, and it shows where its land has room for it.
                 if players_only && !player {
                     return None;
@@ -172,10 +167,9 @@ impl<'bump> Eu5Workspace<'bump> {
                     }
                 };
                 let tier = match () {
-                    _ if is_home => (0, 0),
-                    _ if player => (1, rank.unwrap_or(i32::MAX)),
-                    _ if great_power => (2, rank.unwrap_or_default()),
-                    _ => (3, 0),
+                    _ if player => (0, rank.unwrap_or(i32::MAX)),
+                    _ if great_power => (1, rank.unwrap_or_default()),
+                    _ => (2, 0),
                 };
                 Some(((tier, by_land), (text, realm.locations)))
             })
