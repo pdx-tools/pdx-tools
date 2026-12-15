@@ -8,8 +8,9 @@ export type DbTransaction = Parameters<Parameters<DbConnection["transaction"]>[0
 export type DbRoute = { dbConn: Promise<DbConnection> };
 
 function dbConnect(connection: string) {
-  // Create postgres connection according to cloudflare best practices
-  const sql = postgres(connection, { fetch_types: false });
+  // Create postgres connection according to cloudflare best practices: a
+  // Worker request has at most 6 open connections.
+  const sql = postgres(connection, { max: 5, fetch_types: false });
   const orm = drizzle(sql);
   return {
     sql,
