@@ -44,8 +44,7 @@ import { emitEvent } from "@/lib/events";
 import { CountryHistory } from "./CountryHistory";
 import { CountryInstitution } from "./CountryInstitution";
 import { ActiveWarCard } from "./ActiveWarCard";
-import { SheetExpansion } from "../../components/SheetExpansion";
-import { BattleView } from "../charts/BattleView";
+import { WarReportSheet } from "../charts/BattleView";
 
 export const CountrySideBarButton = ({ children, ...props }: SideBarButtonProps) => {
   const visible = useCountryDrawerVisible();
@@ -242,13 +241,11 @@ const CountryDetailsContent = () => {
         </Tabs.Content>
       </Tabs>
       {/* Outside the tabs, so a switch of tab leaves the report open */}
-      <SheetExpansion
-        title={countryWar}
-        open={countryWar !== null}
-        onOpenChange={(open) => !open && setCountryWar(null)}
-      >
-        {countryWar !== null && <BattleView warName={countryWar} />}
-      </SheetExpansion>
+      <WarReportSheet
+        war={countryWar?.name ?? null}
+        opener={countryWar?.opener}
+        onClose={() => setCountryWar(null)}
+      />
     </Sheet.Content>
   );
 };

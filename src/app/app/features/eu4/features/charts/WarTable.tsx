@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { BattleView } from "./BattleView";
+import { WarReportSheet } from "./BattleView";
 import { WarSideLeader, warYears } from "./WarSideLeader";
 import { formatInt } from "@/lib/format";
 import { createCsv } from "@/lib/csv";
@@ -9,7 +9,6 @@ import { useTagFilter } from "../../store";
 import type { War, WarSide } from "../../worker/module";
 import { Alert } from "@/components/Alert";
 import { createColumnHelper } from "@/lib/tanstack-table";
-import { SheetExpansion } from "../../components/SheetExpansion";
 import { Table } from "@/components/Table";
 import { DataTable, drilldownColumn } from "@/components/DataTable";
 import { ToggleGroup } from "@/components/ToggleGroup";
@@ -147,13 +146,7 @@ export const WarTable = () => {
         initialSorting={[{ id: "landLosses", desc: true }]}
         onRow={{ press: setSelected }}
       />
-      <SheetExpansion
-        title={selected?.name}
-        open={selected !== null}
-        onOpenChange={(open) => !open && setSelected(null)}
-      >
-        {selected && <BattleView warName={selected.name} />}
-      </SheetExpansion>
+      <WarReportSheet war={selected?.name ?? null} onClose={() => setSelected(null)} />
     </div>
   );
 };

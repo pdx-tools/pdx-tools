@@ -1,9 +1,17 @@
 import type { FortFall, ProvinceConquer } from "@/wasm/wasm_eu4";
+import { addDays, formatIsoDate, parseDate } from "@/features/timeline/date";
+import { check } from "@/lib/isPresent";
 import type { BattleInfo, WarInfo, WarParticipant } from "../../worker/module";
 
 /** A battle that no regiment fought in on the attacking side was fought at sea */
 export const isNaval = (x: BattleInfo) =>
   x.attacker.infantry + x.attacker.cavalry + x.attacker.artillery === 0;
+
+/** A battle side's regiments, or its ships at sea */
+export const forces = (x: BattleInfo["attacker"], naval: boolean) =>
+  naval
+    ? x.heavy_ship + x.light_ship + x.galley + x.transport
+    : x.infantry + x.cavalry + x.artillery;
 
 /** A member's part in the war, or the sum of several members' */
 export type Figures = {
@@ -31,7 +39,6 @@ export type Camp = {
   members: Member[];
   /** The member that is the camp, when it has no other */
   single: Member | null;
-  rows: CampRow[];
   total: Figures;
   landWon: BattleInfo[];
   seaWon: BattleInfo[];
@@ -51,7 +58,7 @@ const sumFigures = (xs: Figures[]): Figures => ({
 });
 
 /** The camp's rows: past the cap, the top members with the leader among them, then the others */
-function campRows(members: Member[], expanded: boolean): CampRow[] {
+function campRows({ members }: Camp, expanded: boolean): CampRow[] {
   if (members.length <= 1) return [];
   const rows = members.map((member) => ({ kind: "member" as const, member }));
   if (members.length <= CAMP_ROWS) return rows;
@@ -66,7 +73,11 @@ function campRows(members: Member[], expanded: boolean): CampRow[] {
   ];
 }
 
-export function warCamps(war: WarInfo, expanded: { attackers: boolean; defenders: boolean }) {
+export type WarModel = ReturnType<typeof warModel>;
+
+/** The war as two camps, its battles split by land and sea, and the end of its time axis */
+export function warModel(war: WarInfo) {
+  const end = war.endDate ?? formatIsoDate(addDays(check(parseDate(war.startDate)), war.days));
   const landBattles = war.battles.filter((x) => !isNaval(x));
   const navalBattles = war.battles.filter(isNaval);
   const camp = (side: WarInfo["attackers"], attacking: boolean): Camp => {
@@ -95,7 +106,6 @@ export function warCamps(war: WarInfo, expanded: { attackers: boolean; defenders
       attacking,
       members,
       single: members.length === 1 ? members[0] : null,
-      rows: campRows(members, attacking ? expanded.attackers : expanded.defenders),
       total: sumFigures(members.map((x) => x.figures)),
       landWon: landBattles.filter(won),
       seaWon: navalBattles.filter(won),
@@ -103,6 +113,7 @@ export function warCamps(war: WarInfo, expanded: { attackers: boolean; defenders
   };
 
   return {
+    end,
     landBattles,
     navalBattles,
     attackers: camp(war.attackers, true),
@@ -138,35 +149,47 @@ export type FrontRow = { y: number; h: number } & (
 );
 
 export const ROW = 28;
+/** A line of battles won beside a camp's half */
+export const GUTTER_LINE = 22;
 const HEAD = 40;
 const SEA = 32;
 const HALF = 84;
-const GUTTER_LINE = 22;
 
 /**
  * The row table that the names, the chart and the numbers are all laid out
  * from, so they align without measuring. A camp's sea band, with charted
  * naval battles, sits outside its land half; the halves meet at the axis.
+ * Beside each half are the battles its camp won: on land, and at sea when
+ * the naval battles are too few to chart.
  */
-export function frontRows(
-  attackers: Camp,
-  defenders: Camp,
-  { land, sea, gutterLines }: { land: boolean; sea: boolean; gutterLines: number },
+export function frontLayout(
+  { landBattles, navalBattles, attackers, defenders }: WarModel,
+  expanded: { attackers: boolean; defenders: boolean },
 ) {
-  const bare = !land && !sea && attackers.rows.length === 0 && defenders.rows.length === 0;
-  const half = bare ? ROW : Math.max(land ? HALF : 56, ROW + GUTTER_LINE * gutterLines + 6);
-  const camp = (camp: Camp) =>
-    camp.rows.map((row) => ({ kind: "camp" as const, camp, row, h: ROW }));
-  const seaBand = (camp: Camp) => (sea ? [{ kind: "sea" as const, camp, h: SEA }] : []);
+  const land = landBattles.length >= 3 ? landBattles : [];
+  const sea = navalBattles.length >= 3 ? navalBattles : [];
+  const gutter = [
+    ...(landBattles.length > 0 ? (["land"] as const) : []),
+    ...(navalBattles.length > 0 && sea.length === 0 ? (["sea"] as const) : []),
+  ];
+  const campRow = (camp: Camp, expanded: boolean) =>
+    campRows(camp, expanded).map((row) => ({ kind: "camp" as const, camp, row, h: ROW }));
+  const above = campRow(attackers, expanded.attackers);
+  const below = campRow(defenders, expanded.defenders);
+  const forts = attackers.total.forts.length + defenders.total.forts.length > 0;
+  const chart = land.length + sea.length + above.length + below.length > 0 || forts;
+  const lines = ROW + GUTTER_LINE * gutter.length;
+  const half = chart ? Math.max(land.length > 0 ? HALF : 56, lines + 6) : lines;
+  const seaBand = (camp: Camp) => (sea.length > 0 ? [{ kind: "sea" as const, camp, h: SEA }] : []);
   const rows = [
     { kind: "head" as const, h: HEAD },
-    ...camp(attackers),
+    ...above,
     ...seaBand(attackers),
     { kind: "half" as const, camp: attackers, h: half },
-    { kind: "front" as const, h: bare ? 1 : 24 },
+    { kind: "front" as const, h: chart ? 24 : 1 },
     { kind: "half" as const, camp: defenders, h: half },
     ...seaBand(defenders),
-    ...camp(defenders),
+    ...below,
   ];
   let y = 0;
   const placed = rows.map((x) => {
@@ -174,5 +197,5 @@ export function frontRows(
     y += x.h;
     return row;
   });
-  return { rows: placed, height: y, bare };
+  return { rows: placed, height: y, chart, land, sea, gutter };
 }

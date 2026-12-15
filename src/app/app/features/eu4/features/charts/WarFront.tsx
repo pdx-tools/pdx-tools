@@ -13,10 +13,11 @@ import { Tooltip } from "@/components/Tooltip";
 import { Flag } from "@/features/eu4/components/avatars";
 import { abbreviateInt, formatInt } from "@/lib/format";
 import { isDarkMode } from "@/lib/dark";
+import { check } from "@/lib/isPresent";
 import type { BattleInfo, WarInfo } from "../../worker/module";
 import { mapLink, useProvinceOnMap } from "../../hooks/useProvinceOnMap";
-import { ROW, frontColumns, frontRows, warCamps } from "./warFront";
-import type { Camp, Column, Figures, FrontRow, Member } from "./warFront";
+import { GUTTER_LINE, ROW, forces, frontColumns, frontLayout } from "./warFront";
+import type { Camp, Column, Figures, FrontRow, Member, WarModel } from "./warFront";
 
 type OnMap = ReturnType<typeof useProvinceOnMap>;
 /** An element that a custom series draws */
@@ -214,21 +215,28 @@ function MemberName({ member, warEnd }: { member: Member; warEnd: string | undef
   );
 }
 
+/** How many battles a camp won, whose provinces light on the map */
 function WonCount({
   battles,
-  text,
+  label,
   onMap,
 }: {
   battles: BattleInfo[];
-  text: (count: ReactNode) => ReactNode;
+  label: string;
   onMap: OnMap;
 }) {
-  if (battles.length === 0) return text(null);
   const provinces = [...new Set(battles.map((x) => x.location))];
-  return text(
-    <button type="button" {...mapLink(onMap, provinces)}>
-      {formatInt(battles.length)}
-    </button>,
+  return (
+    <span>
+      {battles.length === 0 ? (
+        "No"
+      ) : (
+        <button type="button" {...mapLink(onMap, provinces)}>
+          {formatInt(battles.length)}
+        </button>
+      )}{" "}
+      {label}
+    </span>
   );
 }
 
@@ -237,41 +245,27 @@ function WonCount({
  * in the war on the shared time axis and their figures beside it, and the
  * battles at the front between the camps.
  */
-export function WarFront({ war, end }: { war: WarInfo; end: string }) {
+export function WarFront({ war, model }: { war: WarInfo; model: WarModel }) {
   const [expanded, setExpanded] = useState({ attackers: false, defenders: false });
-  const { landBattles, navalBattles, attackers, defenders } = useMemo(
-    () => warCamps(war, expanded),
-    [war, expanded],
-  );
-  const landCharted = landBattles.length >= 3;
-  const seaCharted = navalBattles.length >= 3;
-  const naval = navalBattles.length > 0;
-  const gutterLines = +(landBattles.length > 0) + +(naval && !seaCharted);
-  const layout = useMemo(
-    () => frontRows(attackers, defenders, { land: landCharted, sea: seaCharted, gutterLines }),
-    [attackers, defenders, landCharted, seaCharted, gutterLines],
-  );
-  const columns = frontColumns([attackers, defenders]);
+  const layout = useMemo(() => frontLayout(model, expanded), [model, expanded]);
+  const columns = frontColumns([model.attackers, model.defenders]);
   // The counts' own user of the highlight; the chart has another
   const onMap = useProvinceOnMap();
 
-  const landWon = (camp: Camp) => (
-    <WonCount
-      battles={camp.landWon}
-      onMap={onMap}
-      text={(n) =>
-        naval ? (
-          <>{n ?? "None"} won on land</>
-        ) : (
-          <>
-            {n ?? "No"} {camp.landWon.length === 1 ? "battle" : "battles"} won
-          </>
-        )
-      }
-    />
-  );
-  const seaWon = (camp: Camp) => (
-    <WonCount battles={camp.seaWon} onMap={onMap} text={(n) => <>{n ?? "None"} won at sea</>} />
+  const landWon = ({ landWon: won }: Camp) => {
+    const one = won.length === 1;
+    const label =
+      model.navalBattles.length > 0
+        ? one
+          ? "win on land"
+          : "wins on land"
+        : one
+          ? "battle won"
+          : "battles won";
+    return <WonCount battles={won} onMap={onMap} label={label} />;
+  };
+  const seaWon = ({ seaWon: won }: Camp) => (
+    <WonCount battles={won} onMap={onMap} label={won.length === 1 ? "win at sea" : "wins at sea"} />
   );
 
   const toggle = (camp: Camp, open: boolean, label: ReactNode) => (
@@ -304,9 +298,7 @@ export function WarFront({ war, end }: { war: WarInfo; end: string }) {
         }
         break;
       case "sea":
-        return (
-          <span className="text-xs text-gray-500 dark:text-slate-400">{seaWon(row.camp)}</span>
-        );
+        return <div className="text-xs text-gray-500 dark:text-slate-400">{seaWon(row.camp)}</div>;
       case "half": {
         const { camp } = row;
         const label = (
@@ -320,20 +312,11 @@ export function WarFront({ war, end }: { war: WarInfo; end: string }) {
             )}
           </div>
         );
-        const won = (
-          <>
-            {landBattles.length > 0 && (
-              <div className="flex h-[22px] items-center">
-                <span>{landWon(camp)}</span>
-              </div>
-            )}
-            {naval && !seaCharted && (
-              <div className="flex h-[22px] items-center">
-                <span>{seaWon(camp)}</span>
-              </div>
-            )}
-          </>
-        );
+        const won = layout.gutter.map((kind) => (
+          <div key={kind} className="flex items-center" style={{ height: GUTTER_LINE }}>
+            {kind === "land" ? landWon(camp) : seaWon(camp)}
+          </div>
+        ));
         return (
           <div className={cx("flex h-full flex-col text-sm", camp.attacking && "justify-end")}>
             {camp.attacking ? won : label}
@@ -394,14 +377,14 @@ export function WarFront({ war, end }: { war: WarInfo; end: string }) {
         ))}
       </div>
       <div className="relative">
-        {!layout.bare && (
+        {layout.chart && (
           <FrontChart
             war={war}
-            end={end}
+            end={model.end}
             rows={layout.rows}
             height={layout.height}
-            land={landCharted ? landBattles : []}
-            sea={seaCharted ? navalBattles : []}
+            land={layout.land}
+            sea={layout.sea}
           />
         )}
       </div>
@@ -421,11 +404,6 @@ function niceCeil(x: number) {
   const magnitude = 10 ** Math.floor(Math.log10(Math.max(1, x)));
   return [1, 2, 3, 4, 5, 6, 8, 10].map((f) => f * magnitude).find((v) => v >= x) ?? x;
 }
-
-const units = (x: BattleInfo["attacker"], naval: boolean) =>
-  naval
-    ? x.heavy_ship + x.light_ship + x.galley + x.transport
-    : x.infantry + x.cavalry + x.artillery;
 
 /**
  * Every mark of the front in one chart: the members' lanes and forts, the
@@ -452,7 +430,7 @@ function FrontChart({
   const onMap = useProvinceOnMap();
   const isDark = isDarkMode();
   const head = rows[0].h;
-  const front = rows.find((x) => x.kind === "front") ?? rows[0];
+  const front = check(rows.find((x) => x.kind === "front"));
 
   const marks = useMemo(() => {
     const y = (row: FrontRow) => row.y + row.h / 2 - front.y;
@@ -463,6 +441,12 @@ function FrontChart({
         : [],
     );
     const forts = rows.flatMap((row) => {
+      if (row.kind === "half" && row.camp.single) {
+        // A lone member's forts go on its name's line, by the axis
+        const { attacking, single } = row.camp;
+        const line = (attacking ? row.y + row.h - ROW / 2 : row.y + ROW / 2) - front.y;
+        return single.figures.forts.map((fall) => ({ fall, y: line, attacking }));
+      }
       if (row.kind !== "camp" || row.row.kind === "collapse") return [];
       const falls =
         row.row.kind === "member" ? row.row.member.figures.forts : row.row.figures.forts;
@@ -471,10 +455,10 @@ function FrontChart({
     return { lanes, forts, ongoing };
   }, [rows, front, war]);
 
-  // The chart's handlers outlive a render, so they read the latest marks through a ref
-  const latest = useRef({ marks, land, sea, onMap });
+  // The chart's handlers outlive a render, so they read the latest highlight through a ref
+  const latest = useRef(onMap);
   useEffect(() => {
-    latest.current = { marks, land, sea, onMap };
+    latest.current = onMap;
   });
 
   const option = useMemo((): EChartsOption => {
@@ -490,26 +474,20 @@ function FrontChart({
     const frontH = front.h;
 
     // A band's baseline is its edge nearest the axis; marks grow away from it
-    const band = (kind: "half" | "sea", attacking: boolean) => {
-      const row = rows.find(
-        (x) =>
-          (x.kind === "half" || x.kind === "sea") &&
-          x.kind === kind &&
-          x.camp.attacking === attacking,
-      );
-      if (!row) return null;
-      const reach = row.h - (kind === "sea" ? 10 : 14);
+    // The attacking camp's band comes first, as its rows do
+    const band = (row: Extract<FrontRow, { kind: "half" | "sea" }>) => {
+      const { attacking } = row.camp;
       return {
         base: toY(attacking ? row.y + row.h : row.y),
         dir: attacking ? -1 : 1,
-        reach,
+        reach: row.h - (row.kind === "sea" ? 10 : 14),
         top: toY(row.y),
         h: row.h,
       };
     };
     const bands = {
-      land: land.length > 0 ? [band("half", true), band("half", false)] : [],
-      sea: sea.length > 0 ? [band("sea", true), band("sea", false)] : [],
+      land: land.length > 0 ? rows.filter((x) => x.kind === "half").map(band) : [],
+      sea: rows.filter((x) => x.kind === "sea").map(band),
     };
     const landPeak = niceCeil(
       Math.max(1, ...land.flatMap((x) => [x.attacker.losses, x.defender.losses])),
@@ -521,7 +499,7 @@ function FrontChart({
     const tipSide = (side: BattleInfo["attacker"], color: string, naval: boolean) =>
       `<div style="display:flex;justify-content:space-between;gap:16px">` +
       `<span><span style="color:${color}">●</span> ${escapeEChartsHtml(side.country.name)}</span>` +
-      `<span>${side.losses ? "−" : ""}${formatInt(side.losses)} of ${formatInt(units(side, naval))}${naval ? " ships" : ""}</span></div>`;
+      `<span>${side.losses ? "−" : ""}${formatInt(side.losses)} of ${formatInt(forces(side, naval))}${naval ? " ships" : ""}</span></div>`;
     const battleTip = (x: BattleInfo, naval: boolean) => {
       const victor = (x.attackerWon ? x.attacker : x.defender).country.name;
       return (
@@ -618,7 +596,6 @@ function FrontChart({
               ["sea", bands.sea],
             ] as const) {
               for (const b of list) {
-                if (!b) continue;
                 if (kind === "sea") {
                   children.unshift(
                     {
@@ -649,12 +626,12 @@ function FrontChart({
         },
         {
           // Each member's time in the war: a span with caps, open while it still fights
-          id: "lanes",
           type: "custom",
+          silent: true,
           clip: false,
           data: marks.lanes.map((x) => [
             Date.parse(x.member.joined),
-            Date.parse(x.member.exited && x.member.exited < end ? x.member.exited : end),
+            Date.parse(x.member.exited ?? end),
             x.y,
           ]),
           encode: { x: [0, 1], y: 2 },
@@ -664,8 +641,7 @@ function FrontChart({
             const value = [0, 1, 2].map((i) => api.value(i) as number);
             const [x1, y] = coord([value[0], value[2]]);
             const [x2] = coord([value[1], value[2]]);
-            const left = !!lane.member.exited && lane.member.exited < end;
-            const stroke = color(lane.row.kind === "camp" && lane.row.camp.attacking);
+            const stroke = color(lane.row.camp.attacking);
             const cap = (x: number) => ({
               type: "line" as const,
               shape: { x1: x, y1: y - 5, x2: x, y2: y + 5 },
@@ -675,32 +651,18 @@ function FrontChart({
               type: "group",
               children: [
                 {
-                  type: "rect",
-                  shape: { x: x1 - 4, y: y - ROW / 2, width: x2 - x1 + 8, height: ROW },
-                  style: { fill: clear },
-                },
-                {
                   type: "line",
                   shape: { x1, y1: y, x2, y2: y },
                   style: { stroke, lineWidth: 1.5, opacity: 0.9 },
                 },
                 cap(x1),
-                ...(left || !marks.ongoing ? [cap(x2)] : []),
+                ...(lane.member.exited || !marks.ongoing ? [cap(x2)] : []),
               ],
             };
-          },
-          tooltip: {
-            formatter: (params) => {
-              const { member } = marks.lanes[(params as { dataIndex: number }).dataIndex];
-              const exit =
-                member.exited && member.exited < end ? member.exited : marks.ongoing ? "now" : end;
-              return `<b>${escapeEChartsHtml(member.country.name)}</b><div>${member.joined} – ${exit}</div>`;
-            },
           },
         },
         {
           // Forts on the lane of the member that took them
-          id: "forts",
           type: "scatter",
           clip: false,
           symbol: "diamond",
@@ -708,6 +670,7 @@ function FrontChart({
           z: 3,
           data: marks.forts.map((x) => ({
             value: [Date.parse(x.fall.date), x.y],
+            provinces: [x.fall.provinceId],
             itemStyle: { color: color(x.attacking), borderColor: surface, borderWidth: 1 },
           })),
           tooltip: {
@@ -722,16 +685,14 @@ function FrontChart({
         },
         {
           // Men lost in each land battle, away from the axis on each camp's side
-          id: "land",
           type: "custom",
           clip: false,
-          data: land.map((x) => [Date.parse(x.date)]),
+          data: land.map((x) => ({ value: [Date.parse(x.date)], provinces: [x.location] })),
           encode: { x: 0 },
           renderItem: (params, api) => {
             const coord = (x: number[]) => api.coord(x);
             const [ba, bd] = bands.land;
             const battle = land[params.dataIndex];
-            if (!ba || !bd) return { type: "group", children: [] };
             const x = coord([Date.parse(battle.date), 0])[0];
             const Y = (v: number) => coord([start, v])[1];
             const ha = (battle.attacker.losses / landPeak) * ba.reach;
@@ -765,20 +726,18 @@ function FrontChart({
         },
         {
           // Ships lost in each naval battle: a quieter mark for another unit, on its own scale
-          id: "sea",
           type: "custom",
           clip: false,
           z: 4,
-          data: sea.map((x) => [Date.parse(x.date)]),
+          data: sea.map((x) => ({ value: [Date.parse(x.date)], provinces: [x.location] })),
           encode: { x: 0 },
           renderItem: (params, api) => {
             const coord = (x: number[]) => api.coord(x);
             const [ba, bd] = bands.sea;
             const battle = sea[params.dataIndex];
-            if (!ba || !bd) return { type: "group", children: [] };
             const x = coord([Date.parse(battle.date), 0])[0];
             const Y = (v: number) => coord([start, v])[1];
-            const mark = (b: NonNullable<typeof ba>, ships: number, fill: string) => {
+            const mark = (b: typeof ba, ships: number, fill: string) => {
               if (!ships) return [];
               const y0 = Y(b.base);
               const y1 = y0 + b.dir * (ships / seaPeak) * b.reach;
@@ -822,26 +781,15 @@ function FrontChart({
     };
   }, [war, end, rows, height, head, front, land, sea, marks, isDark]);
 
+  // Forts and battles carry their provinces, to light and go to on the map
   const onInit = (chart: echarts.ECharts) => {
-    const provinces = (e: unknown) => {
-      const { seriesId, dataIndex } = e as { seriesId?: string; dataIndex: number };
-      const { marks, land, sea } = latest.current;
-      switch (seriesId) {
-        case "forts":
-          return [marks.forts[dataIndex].fall.provinceId];
-        case "land":
-          return [land[dataIndex].location];
-        case "sea":
-          return [sea[dataIndex].location];
-        default:
-          return null;
-      }
-    };
-    chart.on("mouseover", (e) => latest.current.onMap.hover(provinces(e)));
-    chart.on("mouseout", () => latest.current.onMap.hover(null));
+    const provinces = (e: unknown) =>
+      (e as { data?: { provinces?: number[] } }).data?.provinces ?? null;
+    chart.on("mouseover", (e) => latest.current.hover(provinces(e)));
+    chart.on("mouseout", () => latest.current.hover(null));
     chart.on("click", (e) => {
       const lit = provinces(e);
-      if (lit) latest.current.onMap.go(lit);
+      if (lit) latest.current.go(lit);
     });
   };
 

@@ -40,7 +40,7 @@ import { LeaderStats } from "../../components/LeaderStats";
 import { expandLosses } from "../../utils/losses";
 import { formatInt, sentenceCasing } from "@/lib/format";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useCountryWar, useEu4Actions, useEu4Meta, useSelectedDate } from "../../store";
+import { useEu4Actions, useEu4Meta, useSelectedDate } from "../../store";
 import MapIcon from "@heroicons/react/24/outline/MapIcon";
 import EyeSlashIcon from "@heroicons/react/24/outline/EyeSlashIcon";
 import FunnelIcon from "@heroicons/react/16/solid/FunnelIcon";
@@ -51,7 +51,7 @@ import { create } from "zustand";
 import { RulerName } from "./RulerName";
 import { ProvinceLink } from "../../components/ProvinceLink";
 import { Tooltip } from "@/components/Tooltip";
-import ChevronRightIcon from "@heroicons/react/24/outline/ChevronRightIcon";
+import { WarButton } from "./WarButton";
 import { mapLink, useProvinceOnMap } from "../../hooks/useProvinceOnMap";
 
 const CountryHistoryCard = ({
@@ -418,18 +418,8 @@ const CountryHistoryCard = ({
 
 /** The war's row on a card, which opens the war's report over the drawer */
 function WarRow({ war, icon, verdict }: { war: string; icon: ReactNode; verdict?: string | null }) {
-  const open = useCountryWar() === war;
-  const { setCountryWar } = useEu4Actions();
   return (
-    <button
-      type="button"
-      aria-current={open || undefined}
-      onClick={() => setCountryWar(war)}
-      className={cx(
-        "mx-2 flex w-[calc(100%-1rem)] items-center gap-4 rounded-md px-2 py-2 text-left hover:bg-gray-100 focus-visible:outline-2 focus-visible:outline-sky-600 dark:hover:bg-slate-700/50",
-        open && "bg-gray-100 dark:bg-slate-700/50",
-      )}
-    >
+    <WarButton war={war} className="mx-2 w-[calc(100%-1rem)] gap-4 py-2">
       <span className="flex self-start">{icon}</span>
       <span className="grow">
         {verdict && (
@@ -439,8 +429,7 @@ function WarRow({ war, icon, verdict }: { war: string; icon: ReactNode; verdict?
         )}
         {war}
       </span>
-      <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-gray-500 dark:text-slate-400" />
-    </button>
+    </WarButton>
   );
 }
 

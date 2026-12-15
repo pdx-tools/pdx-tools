@@ -12,8 +12,7 @@ import { LeaderStats } from "../../components/LeaderStats";
 import { LandForceStrengthTooltip } from "../../components/LandForceStrengthTooltip";
 import { NavalForceStrengthTooltip } from "../../components/NavalForceStrengthTooltip";
 import { budgetSelect } from "./budget";
-import ChevronRightIcon from "@heroicons/react/24/outline/ChevronRightIcon";
-import { useCountryWar, useEu4Actions } from "../../store";
+import { WarButton } from "./WarButton";
 
 type ActiveWar = CountryDetails["active_wars"][number];
 type Participant = ActiveWar["attackers" | "defenders"][number];
@@ -422,24 +421,12 @@ function SideLosses({ participants }: { participants: Participant[] }) {
 export const ActiveWarCard = ({ war }: { war: CountryDetails["active_wars"][number] }) => {
   const years = war.days / 365;
   const leftDays = war.days % 365;
-  const open = useCountryWar() === war.name;
-  const { setCountryWar } = useEu4Actions();
   return (
     <Card className="@container/card flex flex-col gap-4 p-6">
       <div className="flex flex-col items-center">
-        {/* Opens the war's report over the drawer, as the history's war rows do */}
-        <button
-          type="button"
-          aria-current={open || undefined}
-          onClick={() => setCountryWar(war.name)}
-          className={cx(
-            "flex items-center gap-2 rounded-md px-2 text-xl hover:bg-gray-100 focus-visible:outline-2 focus-visible:outline-sky-600 dark:hover:bg-slate-700/50",
-            open && "bg-gray-100 dark:bg-slate-700/50",
-          )}
-        >
+        <WarButton war={war.name} className="gap-2 text-xl">
           {war.name}
-          <ChevronRightIcon aria-hidden className="size-5 text-gray-500 dark:text-slate-400" />
-        </button>
+        </WarButton>
         <p>
           Started {years > 1 ? `${formatInt(years)} years and` : ``} {formatInt(leftDays)} days ago
           on {war.startDate}

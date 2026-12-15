@@ -1,6 +1,5 @@
-import { createContext, useContext, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { createPortal } from "react-dom";
 import { Sheet } from "@/components/Sheet";
 import { Button } from "@/components/Button";
 import { cx } from "class-variance-authority";
@@ -8,43 +7,44 @@ import { MenuUnfoldIcon } from "@/components/icons/MenuUnfoldIcon";
 import { MenuFoldIcon } from "@/components/icons/MenuFoldIcon";
 import ArrowLeftIcon from "@heroicons/react/24/outline/ArrowLeftIcon";
 
-const SubtitleSlot = createContext<HTMLElement | null>(null);
-
-/** A line under the title of the sheet that holds it, from the sheet's content */
-export function SheetSubtitle({ children }: { children: ReactNode }) {
-  const slot = useContext(SubtitleSlot);
-  return slot && createPortal(children, slot);
-}
-
 /** A drilldown sheet over the chart drawer. It's non-modal so the map stays
  * visible and interactive while it's open. */
 export const SheetExpansion = ({
   children,
   title,
+  subtitle,
   open,
   onOpenChange,
   onBack,
+  opener,
 }: {
   children: ReactNode;
   title: ReactNode;
+  /** A line under the title */
+  subtitle?: ReactNode;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onBack?: () => void;
+  /** What opened the sheet, or showed it something else, when not what had focus on open */
+  opener?: HTMLElement;
 }) => {
   const [expanded, setExpanded] = useState(false);
-  const [subtitle, setSubtitle] = useState<HTMLElement | null>(null);
-  const opener = useRef<Element | null>(null);
+  // Focus goes back to what opened the sheet, unless that has gone since
+  const returnTo = useRef<Element | null>(null);
+  useEffect(() => {
+    if (opener) returnTo.current = opener;
+  }, [opener]);
   return (
     <Sheet modal={false} open={open} onOpenChange={onOpenChange}>
       <Sheet.Content
         side="right"
         onInteractOutside={(e) => e.preventDefault()}
-        // Focus goes back to what opened the sheet, unless that has gone since
-        onOpenAutoFocus={() => (opener.current = document.activeElement)}
+        onOpenAutoFocus={() => (returnTo.current = opener ?? document.activeElement)}
         onCloseAutoFocus={(e) => {
-          if (opener.current instanceof HTMLElement && opener.current.isConnected) {
+          const target = returnTo.current;
+          if (target instanceof HTMLElement && target.isConnected) {
             e.preventDefault();
-            opener.current.focus();
+            target.focus();
           }
         }}
         className={cx(
@@ -70,12 +70,12 @@ export const SheetExpansion = ({
           )}
           <div className="flex min-w-0 flex-col">
             <Sheet.Title>{title}</Sheet.Title>
-            <div ref={setSubtitle} className="text-sm text-gray-600 dark:text-slate-400" />
+            {subtitle && (
+              <div className="text-sm text-gray-600 dark:text-slate-400">{subtitle}</div>
+            )}
           </div>
         </Sheet.Header>
-        <Sheet.Body className="px-4 pt-6">
-          <SubtitleSlot.Provider value={subtitle}>{children}</SubtitleSlot.Provider>
-        </Sheet.Body>
+        <Sheet.Body className="px-4 pt-6">{children}</Sheet.Body>
       </Sheet.Content>
     </Sheet>
   );

@@ -88,7 +88,7 @@ type Eu4State = Eu4StateProps & {
   selectedTag: string;
   countryDrawerVisible: boolean;
   /** The war whose report is open over the country drawer. A campaign step closes it. */
-  countryWar: string | null;
+  countryWar: CountryWar | null;
   /** The world charts drawer. A campaign step keeps it. */
   charts: ChartDrawer;
   /** The campaign sheet: watching and every save of the campaign. A campaign step keeps it. */
@@ -116,7 +116,7 @@ type Eu4State = Eu4StateProps & {
   expandInfrastructureCosts: ReadonlyMap<CountryTag, number>;
   actions: {
     setCountryDrawer: (open: boolean) => void;
-    setCountryWar: (war: string | null) => void;
+    setCountryWar: (war: CountryWar | null) => void;
     setCharts: (charts: Partial<ChartDrawer>) => void;
     setCampaignSheet: (sheet: Partial<CampaignSheet>) => void;
     panToTag: (tag: string, offset?: number) => Promise<void>;
@@ -159,6 +159,8 @@ type Eu4State = Eu4StateProps & {
 };
 
 export type ChartDrawer = { open: boolean; viz: VizModules; expanded: boolean };
+/** A war's report over the country drawer, and what was pressed for it, where focus goes back to */
+export type CountryWar = { name: string; opener: HTMLElement };
 export type CampaignSheet = {
   open: boolean;
   family: FamilyId;

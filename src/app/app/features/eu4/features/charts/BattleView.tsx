@@ -1,4 +1,5 @@
-import { useCallback } from "react";
+import { useCallback, useMemo } from "react";
+import type { ReactNode } from "react";
 import { formatInt } from "@/lib/format";
 import { Flag } from "@/features/eu4/components/avatars";
 import { useEu4Worker } from "@/features/eu4/worker";
@@ -11,12 +12,11 @@ import { DataTable } from "@/components/DataTable";
 import { Alert } from "@/components/Alert";
 import { LoadingState } from "@/components/LoadingState";
 import { GameIconSprite } from "../../components/icons";
-import { SheetSubtitle } from "../../components/SheetExpansion";
+import { SheetExpansion } from "../../components/SheetExpansion";
 import { mapLink, useProvinceOnMap } from "../../hooks/useProvinceOnMap";
-import { addDays, formatIsoDate, parseDate } from "@/features/timeline/date";
-import { check } from "@/lib/isPresent";
 import { WarFront } from "./WarFront";
-import { isNaval } from "./warFront";
+import { forces, warModel } from "./warFront";
+import type { WarModel } from "./warFront";
 
 function UnitCount({
   icon,
@@ -34,16 +34,14 @@ function UnitCount({
 }
 
 function BattleSideCell({ side, naval }: { side: BattleSide; naval: boolean }) {
-  const forces = naval
-    ? side.heavy_ship + side.light_ship + side.galley + side.transport
-    : side.infantry + side.cavalry + side.artillery;
+  const units = forces(side, naval);
   const stats = side.commander_stats;
   const force = (
     <Tooltip>
       <Tooltip.Trigger asChild>
         <span>
-          {formatInt(forces)}
-          {naval && (forces === 1 ? " ship" : " ships")}
+          {formatInt(units)}
+          {naval && (units === 1 ? " ship" : " ships")}
         </span>
       </Tooltip.Trigger>
       <Tooltip.Content>
@@ -69,7 +67,7 @@ function BattleSideCell({ side, naval }: { side: BattleSide; naval: boolean }) {
   return (
     <div className="flex flex-col items-end">
       <div className="no-break tabular-nums">
-        {forces > 0 && side.losses >= forces ? (
+        {units > 0 && side.losses >= units ? (
           <>{force} wiped</>
         ) : (
           <>
@@ -155,23 +153,22 @@ const landColumns = battleColumns(false);
 const navalColumns = battleColumns(true);
 
 /** The verdict, the winner's spoils on the map and the war's dates */
-function WarVerdict({ war }: { war: WarInfo }) {
+function WarVerdict({ war, model }: { war: WarInfo; model: WarModel }) {
   const onMap = useProvinceOnMap();
-  const winner =
+  const [side, camp] =
     war.outcome === "AttackerWon"
-      ? war.attackers
+      ? [war.attackers, model.attackers]
       : war.outcome === "DefenderWon"
-        ? war.defenders
-        : null;
-  const verdict = winner
-    ? `${winner.original.name} won`
+        ? [war.defenders, model.defenders]
+        : [null, null];
+  const verdict = side
+    ? `${side.original.name} won`
     : war.outcome === "WhitePeace"
       ? "White peace"
       : war.endDate
         ? null
         : "Ongoing";
-  const tags = new Set(winner?.members.map((x) => x.country.tag));
-  const spoils = war.provinceChanges.filter((x) => tags.has(x.to.tag)).map((x) => x.province_id);
+  const spoils = camp?.total.gained.map((x) => x.province_id) ?? [];
   return (
     <p className="tabular-nums">
       {verdict && (
@@ -215,30 +212,61 @@ function Battles({ battles, naval }: { battles: BattleInfo[]; naval: boolean }) 
   );
 }
 
-function WarReport({ war }: { war: WarInfo }) {
-  const end = war.endDate ?? formatIsoDate(addDays(check(parseDate(war.startDate)), war.days));
-  const land = war.battles.filter((x) => !isNaval(x));
-  const naval = war.battles.filter(isNaval);
+function WarReport({ war, model }: { war: WarInfo; model: WarModel }) {
   return (
     <div className="flex flex-col gap-8">
-      <SheetSubtitle>
-        <WarVerdict war={war} />
-      </SheetSubtitle>
-      <WarFront war={war} end={end} />
-      {land.length > 0 && <Battles battles={land} naval={false} />}
-      {naval.length > 0 && <Battles battles={naval} naval={true} />}
+      <WarFront war={war} model={model} />
+      {model.landBattles.length > 0 && <Battles battles={model.landBattles} naval={false} />}
+      {model.navalBattles.length > 0 && <Battles battles={model.navalBattles} naval={true} />}
     </div>
   );
 }
 
-export const BattleView = ({ warName }: { warName: string }) => {
+/**
+ * A war's report in a sheet over the drawer, open while a war is picked.
+ * Without a war, it shows the fallback, if any, and stays open for it.
+ */
+export function WarReportSheet({
+  war,
+  onClose,
+  onBack,
+  opener,
+  fallback,
+}: {
+  war: string | null;
+  onClose: () => void;
+  onBack?: () => void;
+  /** What pressed for the war, for focus to go back to on close */
+  opener?: HTMLElement;
+  fallback?: { title: ReactNode; body: ReactNode };
+}) {
   const { data, error } = useEu4Worker(
-    useCallback((worker) => worker.eu4GetWarInfo(warName), [warName]),
+    useCallback(
+      (worker) => (war === null ? Promise.resolve(null) : worker.eu4GetWarInfo(war)),
+      [war],
+    ),
   );
-
-  if (error) {
-    return <Alert.Error msg={error} />;
-  }
-
-  return data?.name === warName ? <WarReport key={warName} war={data} /> : <LoadingState />;
-};
+  const current = war !== null && data?.name === war ? data : null;
+  const model = useMemo(() => current && warModel(current), [current]);
+  const report = current && model && { war: current, model };
+  return (
+    <SheetExpansion
+      title={war ?? fallback?.title}
+      subtitle={report && <WarVerdict {...report} />}
+      open={war !== null || fallback !== undefined}
+      onOpenChange={(open) => !open && onClose()}
+      onBack={onBack}
+      opener={opener}
+    >
+      {war === null ? (
+        fallback?.body
+      ) : error ? (
+        <Alert.Error msg={error} />
+      ) : report ? (
+        <WarReport key={war} {...report} />
+      ) : (
+        <LoadingState />
+      )}
+    </SheetExpansion>
+  );
+}
