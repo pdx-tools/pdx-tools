@@ -35,11 +35,13 @@ export async function removeImport(id: string) {
 
 /** Keep an import for as long as this page lives, once the lock is granted. */
 export function holdImport(id: string) {
-  return new Promise<void>((granted) => {
-    void navigator.locks.request(`import ${id}`, () => {
-      granted();
-      return new Promise<never>(() => {});
-    });
+  return new Promise<void>((granted, refused) => {
+    navigator.locks
+      .request(`import ${id}`, () => {
+        granted();
+        return new Promise<never>(() => {});
+      })
+      .catch(refused);
   });
 }
 

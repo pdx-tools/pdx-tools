@@ -34,7 +34,7 @@ export function useStagedImport() {
       // A reload opens nothing: the registry of local saves does not outlive the page.
       const { pathname, search } = window.location;
       window.history.replaceState(window.history.state, "", pathname + search);
-      void holdImport(id);
+      holdImport(id).catch(captureException);
       openStaged(id).catch(captureException);
     }
     sweepImports().catch(captureException);
