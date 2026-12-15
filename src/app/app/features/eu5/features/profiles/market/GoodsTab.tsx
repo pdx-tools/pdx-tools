@@ -113,11 +113,7 @@ function SummaryTable({
         return (
           <div key={row.good.key} className="flex items-center gap-2 rounded px-2 py-1">
             <span className="w-[102px] shrink-0">
-              <GoodLink
-                good={row.good}
-                origin={origin}
-                backLabel={`${origin.name} · Overview`}
-              />
+              <GoodLink good={row.good} origin={origin} backLabel={`${origin.name} · Overview`} />
             </span>
             <div className="relative h-3 flex-1 overflow-hidden rounded-full bg-game-panel-hover">
               <div

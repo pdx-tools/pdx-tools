@@ -49,7 +49,7 @@ test("production by market, country, and good", async ({ page }) => {
   await expect(page.getByText("units made last month", { exact: true })).toBeVisible();
   const milan = page
     .getByRole("row")
-    .filter({ has: page.getByRole("button", { name: "Milan", exact: true }) });
+    .filter({ has: page.getByRole("button", { name: /\bMLO\b/ }) });
   await expect(milan).toHaveAttribute("data-in-filter", "true");
   await expect(milan).toContainText("495.8");
 
