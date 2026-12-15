@@ -3,22 +3,37 @@ import type { RefObject } from "react";
 
 interface SideBarContainerContext {
   containerRef: RefObject<HTMLDivElement | null>;
+  /** The side bar that this one opened over */
+  parent: SideBarContainerContext | undefined;
 }
 
 const SideBarContainerContext = React.createContext<SideBarContainerContext | undefined>(undefined);
 
 interface SideBarContainerProviderProps {
   children: React.ReactNode;
+  /** The side bar's element, when it already has a ref */
+  containerRef?: RefObject<HTMLDivElement | null>;
 }
 
-export const SideBarContainerProvider = ({ children }: SideBarContainerProviderProps) => {
-  const containerRef = useRef<HTMLDivElement>(null);
+export const SideBarContainerProvider = ({
+  children,
+  containerRef: given,
+}: SideBarContainerProviderProps) => {
+  const own = useRef<HTMLDivElement>(null);
+  const parent = React.useContext(SideBarContainerContext);
   return (
-    <SideBarContainerContext.Provider value={{ containerRef }}>
+    <SideBarContainerContext.Provider value={{ containerRef: given ?? own, parent }}>
       {children}
     </SideBarContainerContext.Provider>
   );
 };
+
+/** How much of the map's right side the side bar and those under it cover */
+export function coveredWidth(container: SideBarContainerContext | undefined): number {
+  if (!container) return 0;
+  const width = container.containerRef.current?.getBoundingClientRect().width ?? 0;
+  return Math.max(width, coveredWidth(container.parent));
+}
 
 export function useSideBarContainer() {
   const data = React.useContext(SideBarContainerContext);

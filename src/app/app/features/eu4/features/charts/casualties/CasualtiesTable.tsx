@@ -148,6 +148,7 @@ export const CasualtiesTable = () => {
           selected === null
             ? undefined
             : {
+                key: selected.tag,
                 title: <Flag tag={selected.tag} name={selected.name} />,
                 body: (
                   <CasualtiesWarTable

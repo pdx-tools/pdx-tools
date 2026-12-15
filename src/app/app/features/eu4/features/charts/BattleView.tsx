@@ -235,7 +235,8 @@ export function WarReportSheet({
   war: string | null;
   onClose: () => void;
   onBack?: () => void;
-  fallback?: { title: ReactNode; body: ReactNode };
+  /** What the sheet shows without a war, by a key that changes with it */
+  fallback?: { key: string; title: ReactNode; body: ReactNode };
 }) {
   const { data, error } = useEu4Worker(
     useCallback(
@@ -244,8 +245,7 @@ export function WarReportSheet({
     ),
   );
   const current = war !== null && data?.name === war ? data : null;
-  const model = useMemo(() => current && warModel(current), [current]);
-  const report = current && model && { war: current, model };
+  const report = useMemo(() => current && { war: current, model: warModel(current) }, [current]);
   return (
     <SheetExpansion
       title={war ?? fallback?.title}
@@ -253,7 +253,7 @@ export function WarReportSheet({
       open={war !== null || fallback !== undefined}
       onOpenChange={(open) => !open && onClose()}
       onBack={onBack}
-      shows={war}
+      shows={war ?? fallback?.key}
     >
       {war === null ? (
         fallback?.body

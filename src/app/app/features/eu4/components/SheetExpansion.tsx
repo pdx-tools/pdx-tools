@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Sheet } from "@/components/Sheet";
+import { SideBarContainerProvider } from "./SideBarContainer";
 import { Button } from "@/components/Button";
 import { cx } from "class-variance-authority";
 import { MenuUnfoldIcon } from "@/components/icons/MenuUnfoldIcon";
@@ -41,48 +42,55 @@ export const SheetExpansion = ({
     }
   }, [open, shows]);
   return (
-    <Sheet modal={false} open={open} onOpenChange={onOpenChange}>
-      <Sheet.Content
-        ref={content}
-        side="right"
-        onInteractOutside={(e) => e.preventDefault()}
-        onCloseAutoFocus={(e) => {
-          const target = returnTo.current;
-          if (target instanceof HTMLElement && target.isConnected) {
-            e.preventDefault();
-            target.focus();
-          }
-        }}
-        className={cx(
-          "flex flex-col bg-white pt-4 transition-[width] duration-200 dark:bg-slate-900",
-          expanded ? "w-full" : "w-[900px] max-w-full",
-        )}
-      >
-        <Sheet.Header className="z-1 flex items-center gap-2 px-4 pb-4 shadow-md">
-          <Sheet.Close />
-          <Button shape="square" onClick={() => setExpanded(!expanded)} className="hidden md:flex">
-            {expanded ? (
-              <MenuUnfoldIcon className="h-4 w-4" />
-            ) : (
-              <MenuFoldIcon className="h-4 w-4" />
-            )}
-            <span className="sr-only">{expanded ? "Fold" : "Expand"}</span>
-          </Button>
-          {onBack && (
-            <Button variant="ghost" shape="square" onClick={onBack}>
-              <ArrowLeftIcon className="h-4 w-4" />
-              <span className="sr-only">Back</span>
-            </Button>
+    // Pans from within keep what's shown clear of the sheet as well as the drawer under it
+    <SideBarContainerProvider containerRef={content}>
+      <Sheet modal={false} open={open} onOpenChange={onOpenChange}>
+        <Sheet.Content
+          ref={content}
+          side="right"
+          onInteractOutside={(e) => e.preventDefault()}
+          onCloseAutoFocus={(e) => {
+            const target = returnTo.current;
+            if (target instanceof HTMLElement && target.isConnected) {
+              e.preventDefault();
+              target.focus();
+            }
+          }}
+          className={cx(
+            "flex flex-col bg-white pt-4 transition-[width] duration-200 dark:bg-slate-900",
+            expanded ? "w-full" : "w-[900px] max-w-full",
           )}
-          <div className="flex min-w-0 flex-col">
-            <Sheet.Title>{title}</Sheet.Title>
-            {subtitle && (
-              <div className="text-sm text-gray-600 dark:text-slate-400">{subtitle}</div>
+        >
+          <Sheet.Header className="z-1 flex items-center gap-2 px-4 pb-4 shadow-md">
+            <Sheet.Close />
+            <Button
+              shape="square"
+              onClick={() => setExpanded(!expanded)}
+              className="hidden md:flex"
+            >
+              {expanded ? (
+                <MenuUnfoldIcon className="h-4 w-4" />
+              ) : (
+                <MenuFoldIcon className="h-4 w-4" />
+              )}
+              <span className="sr-only">{expanded ? "Fold" : "Expand"}</span>
+            </Button>
+            {onBack && (
+              <Button variant="ghost" shape="square" onClick={onBack}>
+                <ArrowLeftIcon className="h-4 w-4" />
+                <span className="sr-only">Back</span>
+              </Button>
             )}
-          </div>
-        </Sheet.Header>
-        <Sheet.Body className="px-4 pt-6">{children}</Sheet.Body>
-      </Sheet.Content>
-    </Sheet>
+            <div className="flex min-w-0 flex-col">
+              <Sheet.Title>{title}</Sheet.Title>
+              {subtitle && (
+                <div className="text-sm text-gray-600 dark:text-slate-400">{subtitle}</div>
+              )}
+            </div>
+          </Sheet.Header>
+          <Sheet.Body className="px-4 pt-6">{children}</Sheet.Body>
+        </Sheet.Content>
+      </Sheet>
+    </SideBarContainerProvider>
   );
 };

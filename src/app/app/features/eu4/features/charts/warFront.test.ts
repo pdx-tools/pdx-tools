@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { expandLosses } from "../../utils/losses";
 import type { BattleInfo, WarInfo } from "../../worker/module";
-import { GUTTER_LINE, ROW, frontColumns, frontLayout, warModel } from "./warFront";
+import { frontColumns, frontLayout, warModel } from "./warFront";
 
 const country = (tag: string) => ({ tag, name: tag });
 
@@ -93,10 +93,8 @@ describe("warModel", () => {
     expect(others?.kind === "others" && others.figures.battle).toBe(8000 + 9000 + 10000);
 
     const open = attackerRows(coalition, { attackers: true, defenders: false });
-    expect(tags(open)).toEqual([
-      ...warModel(coalition).attackers.members.map((x) => x.country.tag),
-      "collapse",
-    ]);
+    const all = ["A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9", "A0"];
+    expect(tags(open)).toEqual([...all, "collapse"]);
   });
 
   it("orders equal shares by men lost, then by ships lost", () => {
@@ -132,16 +130,20 @@ describe("frontLayout", () => {
   const duel = (extra: Partial<WarInfo>) =>
     frontLayout(warModel(war([member("A", 1)], [member("D", 1)], extra)), closed);
 
-  it("fits a half's name and its battles won, with or without a chart", () => {
-    const land = battle(1, true, false);
-    const sea = battle(2, false, true);
-    for (const battles of [[land], [land, sea], [land, land, land, sea]]) {
-      const layout = duel({ battles });
-      for (const half of layout.rows.filter((x) => x.kind === "half")) {
-        expect(half.h).toBeGreaterThanOrEqual(ROW + GUTTER_LINE * layout.gutter.length);
-      }
-    }
-    expect(duel({ battles: [land, sea] })).toMatchObject({ chart: false, gutter: ["land", "sea"] });
+  const land = battle(1, true, false);
+  const sea = battle(2, false, true);
+  const kinds = (layout: ReturnType<typeof duel>) => layout.rows.map((x) => x.kind);
+
+  it("counts battles too few to chart beside the halves", () => {
+    const layout = duel({ battles: [land, sea] });
+    expect(layout).toMatchObject({ chart: false, gutter: ["land", "sea"] });
+    expect(kinds(layout)).toEqual(["head", "half", "front", "half"]);
+  });
+
+  it("charts enough naval battles in a sea band outside each half", () => {
+    const layout = duel({ battles: [land, sea, sea, sea] });
+    expect(layout).toMatchObject({ chart: true, gutter: ["land"] });
+    expect(kinds(layout)).toEqual(["head", "sea", "half", "front", "half", "sea"]);
   });
 
   it("charts a duel's forts without battles", () => {

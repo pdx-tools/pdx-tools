@@ -170,8 +170,8 @@ function ColumnHeads({ columns }: { columns: Column[] }) {
   });
   return (
     <div
-      className="grid items-end gap-x-1.5 pb-1.5 text-xs whitespace-nowrap text-gray-500 dark:text-slate-400"
-      style={{ gridTemplateColumns: template(columns), gridTemplateRows: "auto auto", height: 40 }}
+      className="grid h-full items-end gap-x-1.5 pb-1.5 text-xs whitespace-nowrap text-gray-500 dark:text-slate-400"
+      style={{ gridTemplateColumns: template(columns), gridTemplateRows: "auto auto" }}
     >
       {spans.map((x) => (
         <span
@@ -408,7 +408,7 @@ function niceCeil(x: number) {
 /**
  * Every mark of the front in one chart: the members' lanes and forts, the
  * land battles' men lost and the naval battles' ships lost, and the years.
- * Its y axis is in pixels from the top of the front row, from the same row
+ * Its y axis is in pixels from the top of the front, from the same row
  * table as the names and figures beside it, so nothing is measured.
  */
 function FrontChart({
@@ -433,7 +433,7 @@ function FrontChart({
   const front = check(rows.find((x) => x.kind === "front"));
 
   const marks = useMemo(() => {
-    const y = (row: FrontRow) => row.y + row.h / 2 - front.y;
+    const y = (row: FrontRow) => row.y + row.h / 2;
     const ongoing = !war.endDate;
     const lanes = rows.flatMap((row) =>
       row.kind === "camp" && row.row.kind === "member"
@@ -444,7 +444,7 @@ function FrontChart({
       if (row.kind === "half" && row.camp.single) {
         // A lone member's forts go on its name's line, by the axis
         const { attacking, single } = row.camp;
-        const line = (attacking ? row.y + row.h - ROW / 2 : row.y + ROW / 2) - front.y;
+        const line = attacking ? row.y + row.h - ROW / 2 : row.y + ROW / 2;
         return single.figures.forts.map((fall) => ({ fall, y: line, attacking }));
       }
       if (row.kind !== "camp" || row.row.kind === "collapse") return [];
@@ -453,7 +453,7 @@ function FrontChart({
       return falls.map((fall) => ({ fall, y: y(row), attacking: row.camp.attacking }));
     });
     return { lanes, forts, ongoing };
-  }, [rows, front, war]);
+  }, [rows, war]);
 
   // The chart's handlers outlive a render, so they read the latest highlight through a ref
   const latest = useRef(onMap);
@@ -470,18 +470,16 @@ function FrontChart({
     const font = (size: number) => `${size}px "Public Sans", system-ui, sans-serif`;
     const start = Date.parse(war.startDate);
     const stop = Date.parse(end);
-    const toY = (py: number) => py - front.y;
-    const frontH = front.h;
 
     // A band's baseline is its edge nearest the axis; marks grow away from it
     // The attacking camp's band comes first, as its rows do
     const band = (row: Extract<FrontRow, { kind: "half" | "sea" }>) => {
       const { attacking } = row.camp;
       return {
-        base: toY(attacking ? row.y + row.h : row.y),
+        base: attacking ? row.y + row.h : row.y,
         dir: attacking ? -1 : 1,
         reach: row.h - (row.kind === "sea" ? 10 : 14),
-        top: toY(row.y),
+        top: row.y,
         h: row.h,
       };
     };
@@ -543,8 +541,8 @@ function FrontChart({
       yAxis: {
         type: "value",
         inverse: true,
-        min: toY(head),
-        max: toY(height),
+        min: head,
+        max: height,
         show: false,
       },
       series: [
@@ -553,13 +551,13 @@ function FrontChart({
           type: "custom",
           silent: true,
           clip: false,
-          data: [[start, 0]],
+          data: [[start, front.y]],
           renderItem: (_params, api) => {
             const coord = (x: number[]) => api.coord(x);
             const X = (t: number) => coord([t, 0])[0];
             const Y = (v: number) => coord([start, v])[1];
             const [x0, x1] = [X(start), X(stop)];
-            const [ya, yb] = [Y(0), Y(frontH)];
+            const [ya, yb] = [Y(front.y), Y(front.y + front.h)];
             const hline = (yy: number, stroke = line) => ({
               type: "line" as const,
               shape: { x1: x0, y1: yy, x2: x1, y2: yy },

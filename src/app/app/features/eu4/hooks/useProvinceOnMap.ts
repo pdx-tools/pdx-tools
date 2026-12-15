@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from "react";
 import type { MapController } from "@pdx.tools/map";
-import { useSideBarContainer } from "../components/SideBarContainer";
+import { coveredWidth, useSideBarContainer } from "../components/SideBarContainer";
 import { useEu4Actions, useEu4Map } from "../store";
 import { getEu4Worker } from "../worker";
 import { captureException } from "@/lib/captureException";
@@ -27,7 +27,7 @@ export function useProvinceOnMap() {
       hover: highlight.hover,
       focus: highlight.focus,
       go: (provinces: number | readonly number[]) =>
-        void panToProvince(provinces, sheet.containerRef.current?.getBoundingClientRect().width),
+        void panToProvince(provinces, coveredWidth(sheet)),
     }),
     [highlight, panToProvince, sheet],
   );
