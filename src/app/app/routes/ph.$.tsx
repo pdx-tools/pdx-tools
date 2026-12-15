@@ -6,7 +6,9 @@ const ASSET_HOST = "eu-assets.i.posthog.com";
 // https://posthog.com/docs/advanced/proxy/remix
 const posthogProxy = async (request: Request) => {
   const url = new URL(request.url);
-  const hostname = url.pathname.startsWith("/ph/static/") ? ASSET_HOST : API_HOST;
+  // The SDK fetches its remote config from /array/ on the asset host
+  const isAsset = url.pathname.startsWith("/ph/static/") || url.pathname.startsWith("/ph/array/");
+  const hostname = isAsset ? ASSET_HOST : API_HOST;
 
   const newUrl = new URL(url);
   newUrl.protocol = "https";
