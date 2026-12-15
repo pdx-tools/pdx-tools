@@ -73,9 +73,9 @@ export async function sweepImports() {
   let dir: FileSystemDirectoryHandle;
   try {
     dir = await importsDir(false);
-  } catch (error) {
-    if (notFound(error)) return;
-    throw error;
+  } catch {
+    // None yet, or a browser without private files, such as a private window.
+    return;
   }
   const names: string[] = [];
   for await (const [name] of entriesOf(dir)) names.push(name);

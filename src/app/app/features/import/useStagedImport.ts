@@ -19,9 +19,11 @@ export function useStagedImport() {
       });
       return;
     }
-    // The program sent them oldest first.
+    // Files rather than handles, so the viewer does not offer to watch a copy
+    // that never changes. The program sent them oldest first.
+    const files = await Promise.all(saves.map((save) => save.getFile()));
     openSave(
-      saves.map((file) => ({ kind: "handle", file })),
+      files.map((file) => ({ kind: "file", file })),
       "last",
     );
   });
