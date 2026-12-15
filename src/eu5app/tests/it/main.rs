@@ -800,6 +800,25 @@ fn players_scope(ws: &mut Eu5Workspace) -> serde_json::Value {
         assert_players_followed(ws, "focus");
         ws.clear_focus_or_selection();
         assert_players_followed(ws, "clear focus");
+
+        // An Alt-click on a market outside the players' land changes nothing.
+        let selection = ws.selection_state();
+        let market_of = |idx| ws.location_info(idx).market;
+        let held: BTreeSet<_> = selection
+            .selected_locations()
+            .iter()
+            .filter_map(|&idx| market_of(idx))
+            .collect();
+        let outside = ws
+            .gamestate()
+            .locations
+            .iter()
+            .filter_map(|entry| market_of(entry.idx()))
+            .find(|market| !held.contains(market));
+        if let Some(market) = outside {
+            ws.change_selection(SelectionOp::Remove, SelectionSet::Markets(vec![market]));
+            assert_players_followed(ws, "remove a market outside");
+        }
     }
     ws.set_map_mode(MapMode::Political);
     ws.clear_selection();
