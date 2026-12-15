@@ -1,12 +1,4 @@
-import {
-  Suspense,
-  useCallback,
-  useDeferredValue,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { useEu4SaveKey } from "@/features/eu4/store";
 import { provincePlacesQuery } from "./queries";
@@ -57,22 +49,13 @@ type TableProps = {
   csv: RefObject<() => string>;
 };
 
-const NO_PLACES: ReadonlyMap<number, ProvincePlace> = new Map();
-
 /**
- * The provinces of the followed country at the selected save, with the
- * provinces' IDs until the open save says where each one is.
+ * The provinces of the followed country at the selected save, and where the
+ * open save says each one is. The places take a few milliseconds, so a switch
+ * to Provinces waits for them; another save, such as a watched write, or other
+ * provinces keep the last places until theirs.
  */
 export function ProvinceTable(props: TableProps) {
-  return (
-    <Suspense fallback={<Table {...props} places={NO_PLACES} />}>
-      <PlacedTable {...props} />
-    </Suspense>
-  );
-}
-
-/** Another save, such as a watched write, or other provinces keep the last places until theirs. */
-function PlacedTable(props: TableProps) {
   const save = useEu4SaveKey();
   const ids = useMemo(() => props.provinces.map((x) => x.id), [props.provinces]);
   const asked = useDeferredValue(useMemo(() => ({ save, ids }), [save, ids]));

@@ -734,7 +734,7 @@ function LaneOfWars({ lane, color, ...props }: LaneOfWarsProps) {
   const wanted = useMemo(() => ({ save, tag: lane.tag, color }), [save, lane.tag, color]);
   // Empty at first, so even the first wars come in a deferred render, not after a fallback.
   const asked = useDeferredValue(wanted, null);
-  return asked && <WarsOf {...props} lane={lane} {...asked} />;
+  return asked && <WarsOf {...props} lane={lane} {...asked} stale={asked !== wanted} />;
 }
 
 function WarsOf({
@@ -743,7 +743,12 @@ function WarsOf({
   save,
   tag,
   ...drawn
-}: Omit<LaneOfWarsProps, "lane"> & { lane: LaneOfWarsProps["lane"]; save: number; tag: string }) {
+}: Omit<LaneOfWarsProps, "lane"> & {
+  lane: LaneOfWarsProps["lane"];
+  save: number;
+  tag: string;
+  stale: boolean;
+}) {
   const wars = useSuspenseQuery(countryWarsQuery(save, tag)).data;
   const { bars, rows } = useMemo(() => laneBars(wars, lane.end), [wars, lane.end]);
   // The lane keeps its height until the next country's rows come.

@@ -46,6 +46,7 @@ export function WarLane({
   dark,
   casualties,
   onOpen,
+  stale = false,
 }: {
   wars: readonly LaneWar[];
   /** The wars' bars and rows, and each war's row, from `laneBars`. */
@@ -62,6 +63,8 @@ export function WarLane({
   /** The figure is of casualties, so a war's card adds its own, from the open save. */
   casualties: boolean;
   onOpen: (war: LaneWar) => void;
+  /** Another country's or save's wars are coming: these dim if they take a moment. */
+  stale?: boolean;
 }) {
   const [hovered, setHovered] = useState<number[]>([]);
   const height = laneHeight(rows);
@@ -109,6 +112,8 @@ export function WarLane({
       <svg
         aria-hidden
         className="pointer-events-none absolute inset-0 overflow-visible"
+        // Dims only after a delay, so a switch of a few milliseconds never flickers.
+        style={{ opacity: stale ? 0.5 : 1, transition: stale ? "opacity 0.2s 0.2s" : undefined }}
         width={right}
         height={top + height}
       >
