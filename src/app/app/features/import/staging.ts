@@ -81,9 +81,10 @@ export async function sweepImports() {
   for await (const [name] of entriesOf(dir)) names.push(name);
   for (const name of names) {
     await navigator.locks.request(`import ${name}`, { ifAvailable: true }, async (lock) => {
+      if (!lock) return;
       const saves = await stagedSaves(name);
       // Another tab's sweep removed it already.
-      if (!lock || saves === null) return;
+      if (saves === null) return;
       // A copy holds its lock before it creates the import, so one without saves was abandoned.
       const files = await Promise.all(saves.map((save) => save.getFile()));
       const written = Math.max(0, ...files.map((file) => file.lastModified));
