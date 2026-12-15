@@ -54,6 +54,6 @@ resource "cloudflare_hyperdrive_config" "pdx_db_preview" {
 }
 
 output "pdx_db_preview_hyperdrive_id" {
-  description = "Hyperdrive ID for previews.hyperdrive in src/app/wrangler.toml."
+  description = "Hyperdrive ID for the preview PDX_DB binding in src/app/cloudflare.config.ts."
   value       = cloudflare_hyperdrive_config.pdx_db_preview.id
 }

@@ -28,6 +28,7 @@
     "e2e/**/*",
     "playwright.config.ts",
     "server.ts",
+    "write-preview-config.ts",
   ],
   "exclude": [
     "node_modules",

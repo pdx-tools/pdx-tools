@@ -147,12 +147,13 @@ jobs:
       - name: Build
         run: |
           mise run build:app
-          find src/app/build -iname "*.map" -delete
+          find src/app/.cloudflare/output -iname "*.map" -delete
 
       - uses: actions/upload-artifact@v7
         with:
           name: preview-build
-          path: src/app/build
+          path: src/app/.cloudflare/output
+          include-hidden-files: true
           retention-days: 1
 
   deploy:
@@ -182,16 +183,15 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: preview-build
-          path: src/app/build
+          path: src/app/.cloudflare/output
 
-      # Explicit --config prevents the build config from adding bindings.
+      # This checkout's config replaces the build's, so the build cannot add bindings.
       - name: Upload preview
         id: upload
         working-directory: src/app
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PREVIEW_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/wrangler-output.json
           GH_TOKEN: ${{ github.token }}
         run: |
           if [ -z "$PR_NUMBER" ]; then
@@ -203,13 +203,11 @@ jobs:
               exit 0
             fi
           fi
-          pnpm exec wrangler preview build/server/index.js \
-            --config wrangler.toml \
-            --name "$PREVIEW_NAME" \
-            --message "Preview of $PREVIEW_NAME at $HEAD_SHA"
-          url=$(jq -r 'select(.type == "preview") | (.preview_urls // []) | sort | first // empty' "$WRANGLER_OUTPUT_FILE_PATH")
+          node write-preview-config.ts
+          pnpm exec cf previews deploy --prebuilt --preview-name "$PREVIEW_NAME" > "$RUNNER_TEMP/preview.json"
+          url=$(jq -r '(.preview_urls // []) | sort | first // empty' "$RUNNER_TEMP/preview.json")
           if [ -z "$url" ]; then
-            echo "Wrangler did not report a Preview URL"
+            echo "cf did not report a Preview URL"
             exit 1
           fi
           echo "url=$url" >> "$GITHUB_OUTPUT"
@@ -270,7 +268,7 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PREVIEW_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: pnpm exec wrangler preview delete --config wrangler.toml --name "$PREVIEW_NAME"
+        run: pnpm exec cf previews delete "$PREVIEW_NAME" --worker pdx-tools-workers --force
 
       - name: Update the comment
         env:
