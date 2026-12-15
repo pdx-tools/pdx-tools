@@ -35,8 +35,5 @@ walkdir = { workspace = true }
 webp = { workspace = true }
 zstd = { workspace = true }
 
-[target.'cfg(target_env = "musl")'.dependencies]
-mimalloc = { workspace = true }
-
 [dev-dependencies]
 tempfile = { workspace = true }
