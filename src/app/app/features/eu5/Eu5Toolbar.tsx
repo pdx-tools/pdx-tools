@@ -1,5 +1,11 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
-import { useEu5SelectionState, useEu5Engine, useEu5Players } from "./store";
+import {
+  useEu5SelectionState,
+  useEu5Engine,
+  useEu5Players,
+  useSetEu5InsightPanelOpen,
+} from "./store";
+import { useFrameSelection } from "./useFrameSelection";
 import { useJumpToEntity } from "./useJumpToEntity";
 import MagnifyingGlassIcon from "@heroicons/react/24/outline/MagnifyingGlassIcon";
 import { Command as CommandPrimitive } from "cmdk";
@@ -92,9 +98,18 @@ export function Eu5Toolbar() {
     setResults([]);
   }, []);
 
+  const frameSelection = useFrameSelection();
+  const setInsightOpen = useSetEu5InsightPanelOpen();
   const handleSelectPlayers = useCallback(async () => {
+    const wasEmpty = engine.getState().selectionState?.isEmpty ?? true;
     await engine.commands.selectPlayers();
-  }, [engine]);
+    // A new selection opens the panel, but only after a render, so open it
+    // now for the frame to clear it.
+    if (wasEmpty && !(engine.getState().selectionState?.isEmpty ?? true)) {
+      setInsightOpen(true);
+    }
+    await frameSelection();
+  }, [engine, frameSelection, setInsightOpen]);
 
   const countryResults = useMemo(
     () => (searchQuery ? results.filter((r) => r.kind === "country") : []),
