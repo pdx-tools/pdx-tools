@@ -11,8 +11,8 @@ pub enum OpeningView {
         #[cfg_attr(feature = "tsify", tsify(type = "number"))]
         color_id: crate::ColorIdx,
     },
-    /// The whole world: an observer game, a multiplayer game, or a player
-    /// whose capital is not on the map.
+    /// The whole world: an observer game, a player whose capital is not on
+    /// the map, or a multiplayer game until the viewer frames its players.
     World,
 }
 
