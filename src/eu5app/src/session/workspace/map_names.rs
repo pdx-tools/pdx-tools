@@ -70,11 +70,14 @@ impl<'bump> Eu5Workspace<'bump> {
         let mut land = Vec::new();
         for entry in self.gamestate.locations.iter() {
             let idx = entry.idx();
-            if !selection.is_empty() && !selection.contains(idx) {
+            // Terrain that the map paints in the color around it is of that
+            // land, and selected with it.
+            let source = self.fill_source(idx);
+            if !selection.is_empty() && !selection.contains(source) {
                 continue;
             }
-            let (Some(key), Some(color)) =
-                (category_of(idx, entry.location()), self.center_at(idx))
+            let location = self.gamestate.locations.index(source).location();
+            let (Some(key), Some(color)) = (category_of(source, location), self.center_at(idx))
             else {
                 continue;
             };
@@ -106,10 +109,13 @@ impl<'bump> Eu5Workspace<'bump> {
         let mut land = Vec::new();
         for entry in self.gamestate.locations.iter() {
             let idx = entry.idx();
-            if !selection.is_empty() && !selection.contains(idx) {
+            // Terrain that the map paints in a realm's color is of its land,
+            // and selected with it.
+            let source = self.fill_source(idx);
+            if !selection.is_empty() && !selection.contains(source) {
                 continue;
             }
-            let owner = self.owner_at_timeline_date(idx);
+            let owner = self.owner_at_timeline_date(source);
             if let Some(color) = self.center_at(idx).filter(|_| !owner.is_dummy()) {
                 land.push((owner, color.value()));
             }

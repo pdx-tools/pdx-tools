@@ -198,7 +198,7 @@ const MAJOR_OFF_LAND = 0.5;
 /** A name that shows stays one of the first until this many come before it, so that it does not come and go */
 const MAJORS_KEPT = 25;
 /** The places on its land that a name tries */
-const SPOTS = 12;
+const SPOTS = 24;
 
 /** The places for a name on land with these points: the middle, then around it. */
 export function realmSpots(

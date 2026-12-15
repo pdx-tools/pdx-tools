@@ -1224,7 +1224,7 @@ fn foreign_owner_cells_hold_the_most_foreign_building(
 }
 
 /// A name on the map and the hover of its land say one thing, on the save date and on the
-/// first date of the timeline. A name stands on its own land only: one body of a realm's
+/// first date of the timeline. A name stands on the land that shows it only: one body of a realm's
 /// land, or of the land that has a religion or market. A selection names only its countries.
 fn map_names_are_those_of_the_date(
     ws: &mut Eu5Workspace,
@@ -1246,20 +1246,38 @@ fn map_names_are_those_of_the_date(
         let presenter = ws.presenter(localization);
         let names = presenter.map_names();
         assert!(!names.names().is_empty(), "no names on {date:?}");
+        let hover = |id: &u16| match presenter.hover_data(by_color[id]) {
+            HoverDisplayData::HistoricalCountry { name, .. } => Some(name),
+            HoverDisplayData::Country { country, .. } => Some(country.country.name),
+            _ => None,
+        };
         for (name, land) in names.lands() {
-            let first = by_color[&land[0]];
-            let hover = match presenter.hover_data(first) {
-                HoverDisplayData::HistoricalCountry { name, .. } => name,
-                HoverDisplayData::Country { country, .. } => country.country.name,
-                other => panic!("{} has a hover of {other:?}", name.text),
-            };
-            assert_eq!(name.text, hover, "{date:?}");
-            let owner = ws.owner_at_timeline_date(first);
+            // Also the terrain that the map paints in the realm's color
             let foreign = land
                 .iter()
-                .filter(|id| ws.owner_at_timeline_date(by_color[id]) != owner)
+                .filter(|id| hover(id).as_deref() != Some(name.text.as_str()))
                 .count();
             assert_eq!(foreign, 0, "{} on {date:?}", name.text);
+        }
+        if date == summary.end {
+            // Terrain that no one owns, in the color of the realm around it
+            let filled: Vec<u16> = ws
+                .gamestate()
+                .locations
+                .iter()
+                .map(|entry| entry.idx())
+                .filter(|&idx| {
+                    ws.owner_at_timeline_date(idx).real_id().is_none()
+                        && ws.location_info(idx).owner.is_some()
+                })
+                .filter_map(|idx| Some(ws.center_at(idx)?.value()))
+                .collect();
+            let named = names
+                .lands()
+                .flat_map(|(_, land)| land)
+                .filter(|id| filled.contains(id))
+                .count();
+            assert!(filled.is_empty() || named > 0, "no filled terrain is named");
         }
     }
     ws.set_timeline_date(summary.end);
@@ -1325,6 +1343,42 @@ fn map_names_are_those_of_the_date(
     assert_eq!(lands.len(), 1);
     assert_eq!(lands[0].0.text, country.country.name);
     assert_eq!(lands[0].1, [ws.center_at(location).unwrap().value()]);
+
+    // A selected country is named over the same land as without a selection,
+    // the terrain that the map paints in its color too.
+    let filled = ws
+        .gamestate()
+        .locations
+        .iter()
+        .map(|entry| entry.idx())
+        .find(|&idx| {
+            ws.owner_at_timeline_date(idx).real_id().is_none()
+                && ws.location_info(idx).owner.is_some()
+        });
+    if let Some(filled) = filled {
+        ws.clear_selection();
+        let HoverDisplayData::Country { country, .. } =
+            ws.presenter(localization).hover_data(filled)
+        else {
+            panic!("no country at {filled:?}");
+        };
+        let land_of = |ws: &mut Eu5Workspace| {
+            let names = ws.presenter(localization).map_names();
+            let land = names
+                .lands()
+                .find(|(name, _)| name.text == country.country.name);
+            land.map(|(_, land)| land.to_vec())
+        };
+        let whole = land_of(ws);
+        assert!(whole.is_some(), "{} has a name", country.country.name);
+        let owner = ws.location_info(filled).owner.unwrap();
+        let selected = ws.gamestate().countries.get(owner.country_id());
+        ws.change_selection(
+            SelectionOp::Replace,
+            SelectionSet::Countries(selected.into_iter().collect()),
+        );
+        assert_eq!(land_of(ws), whole, "{} selected", country.country.name);
+    }
     ws.clear_selection();
 
     serde_json::json!({ "political": political, "religion": religions, "markets": markets })
