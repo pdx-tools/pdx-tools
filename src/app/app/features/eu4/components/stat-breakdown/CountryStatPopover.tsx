@@ -6,6 +6,7 @@ import { StatPopover } from "./StatPopover";
 const stats = {
   landMorale: { label: "Land morale", digits: 2, percent: false },
   discipline: { label: "Discipline", digits: 1, percent: true },
+  landForceLimit: { label: "Land force limit", digits: 0, percent: false },
 } satisfies Record<CountryStat, { label: string; digits: number; percent: boolean }>;
 
 /** A stat of a country that shows what it is made of */

@@ -41,6 +41,7 @@ export const iconSpriteTitle = {
   infantry_skull: "Attrition",
   inflation: "Inflation",
   innovativeness: "Innovativeness",
+  land_force_limit: "Land Force Limit",
   land_morale: "Land Morale",
   legitimacy: "Legitimacy",
   light_ship: "Light Ships",
@@ -92,6 +93,7 @@ function iconSpriteDimension(x: keyof typeof data) {
     case "merchant":
       return 31;
     case "land_morale":
+    case "land_force_limit":
     case "discipline":
     case "capital":
     case "culture":
@@ -172,6 +174,7 @@ export const LandMoraleIcon = ({ alt }: { alt?: string }) => (
   <GameIcon src="land_morale" alt={alt} />
 );
 export const DisciplineIcon = () => <GameIcon src="discipline" />;
+export const LandForceLimitIcon = () => <GameIcon src="land_force_limit" />;
 export const NavalMoraleIcon = ({ alt }: { alt?: string }) => (
   <GameIcon src="naval_morale" alt={alt} />
 );
