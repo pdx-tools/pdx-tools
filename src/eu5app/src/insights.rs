@@ -790,8 +790,6 @@ pub mod production {
     pub struct GoodSelection {
         /// Markets or countries
         pub scope: ProductionScope,
-        /// The selected rows that made the good
-        pub count: u32,
         pub units: f64,
         pub rgo: f64,
         pub buildings: f64,
@@ -841,8 +839,6 @@ pub mod production {
             market_value: f64,
             world_base_value: f64,
             world_market_value: f64,
-            // The goods the world made.
-            world_good_count: u32,
             // The scope's rank by base value among the countries, or the
             // markets, that made something, and the others with its value.
             // Zero for a scope of several markets.
@@ -932,9 +928,6 @@ pub mod production {
             base_price: f64,
             // The average market price, weighted by each market's production.
             market_price: f64,
-            // The production that no country has: the base production of
-            // unowned land, and the records of land that changed hands.
-            unattributed_units: f64,
             markets: Vec<GoodMarketRow> => Vec<presentation::GoodMarketRow>,
             producers: Vec<GoodProducerRow> => Vec<presentation::GoodProducerRow>,
             // What the selection made, when its rows made any.

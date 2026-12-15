@@ -63,8 +63,6 @@ pub(crate) struct WorldGood {
     pub rgo: f64,
     pub buildings: f64,
     pub base: f64,
-    /// The production that no country has.
-    pub unattributed: f64,
     pub base_price: f64,
 }
 
@@ -174,10 +172,6 @@ impl ProductionTable {
         self.world.iter().map(|w| w.market_value).sum()
     }
 
-    fn world_good_count(&self) -> u32 {
-        self.world.iter().filter(|w| w.units > 0.0).count() as u32
-    }
-
     /// The goods with the most base value, at most three.
     fn top_goods(&self, base_values: impl Iterator<Item = f64>) -> (u32, Vec<GoodRefSource<'_>>) {
         let mut made: Vec<(usize, f64)> = base_values
@@ -244,7 +238,6 @@ impl ProductionTable {
             market_value: totals.iter().map(|t| t.market_value).sum(),
             world_base_value: self.world_base_value(),
             world_market_value: self.world_market_value(),
-            world_good_count: self.world_good_count(),
             rank: placing.rank,
             tied: placing.tied,
             producer_count: placing.count,
@@ -555,8 +548,6 @@ impl<'bump> Eu5Workspace<'bump> {
                 .game_data
                 .good(&goods[idx])
                 .map_or(0.0, |data| data.default_market_price);
-            let attributed: f64 = countries.values().map(|cells| cells[idx].units()).sum();
-            good.unattributed = (good.units - attributed).max(0.0);
         }
 
         for market in &mut markets {
@@ -774,9 +765,9 @@ impl<'bump> Eu5Workspace<'bump> {
             )
         });
 
+        let mut any_selected = false;
         let mut sum = GoodSelection {
             scope,
-            count: 0,
             units: 0.0,
             rgo: 0.0,
             buildings: 0.0,
@@ -785,7 +776,7 @@ impl<'bump> Eu5Workspace<'bump> {
         };
         let mut market_value = 0.0;
         for row in markets.iter().filter(|row| row.selected) {
-            sum.count += 1;
+            any_selected = true;
             sum.units += row.units;
             sum.rgo += row.rgo;
             sum.buildings += row.buildings;
@@ -793,7 +784,7 @@ impl<'bump> Eu5Workspace<'bump> {
             market_value += row.units * row.price;
         }
         for row in producers.iter().filter(|row| row.selected) {
-            sum.count += 1;
+            any_selected = true;
             sum.units += row.units;
             sum.rgo += row.rgo;
             sum.buildings += row.buildings;
@@ -802,7 +793,7 @@ impl<'bump> Eu5Workspace<'bump> {
         if scope == ProductionScope::Markets && sum.units > 0.0 {
             sum.market_price = Some(market_value / sum.units);
         }
-        let selection = (sum.count > 0).then_some(sum);
+        let selection = any_selected.then_some(sum);
 
         GoodProductionData {
             selection,
@@ -814,7 +805,6 @@ impl<'bump> Eu5Workspace<'bump> {
             base_units: world.base,
             base_price: world.base_price,
             market_price: world.world_price(),
-            unattributed_units: world.unattributed,
             markets,
             producers,
         }

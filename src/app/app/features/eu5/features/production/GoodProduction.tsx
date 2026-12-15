@@ -9,7 +9,7 @@ import { Eu5InsightEmptyState, Eu5InsightErrorState } from "../Eu5InsightState";
 import { CountryLink, MarketLink } from "../profiles/EntityLink";
 import { usePanelNav } from "../profiles/PanelNavContext";
 import type { GoodOrigin, GoodScope } from "../profiles/PanelNavContext";
-import { useEu5Trigger } from "../profiles/useEu5Trigger";
+import { useEu5SelectionTrigger } from "../profiles/useEu5Trigger";
 import {
   FixedCell,
   PercentCell,
@@ -31,7 +31,7 @@ import {
  * selection, and the world on request.
  */
 export function GoodProduction({ good, origin }: { good: GoodRef; origin?: GoodOrigin }) {
-  const { data, error, loading } = useEu5Trigger(
+  const { data, error, loading } = useEu5SelectionTrigger(
     (engine) => engine.queries.getGoodProduction(good.key),
     [good.key],
   );
