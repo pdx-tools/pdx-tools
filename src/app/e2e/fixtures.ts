@@ -70,5 +70,8 @@ export function campaignDate(page: Page) {
 
 /** Click the visible icon because closed side panel labels are clipped. */
 export async function clickSideBar(page: Page, name: string) {
-  await page.getByRole("button", { name, exact: true }).locator("svg").click();
+  const button = page.getByRole("button", { name, exact: true });
+  // The side bar appears once the save has opened, which can outlast a click's timeout.
+  await expect(button).toBeVisible();
+  await button.locator("svg").click();
 }
