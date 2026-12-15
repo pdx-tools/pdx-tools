@@ -52,5 +52,7 @@ export default Sentry.withSentry((env: CloudflareWorkerEnv) => {
     enabled: !!import.meta.env.VITE_SENTRY_DSN,
     tracesSampleRate: 0.0,
     release: versionId,
+    // Skip request bodies, so handlers don't wait for Sentry to buffer them
+    dataCollection: { httpBodies: [] },
   };
 }, app);
