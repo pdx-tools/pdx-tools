@@ -78,6 +78,50 @@ then an HTTP 400 response is returned.
 All API errors will return a JSON response that contains a user-friendly
 "msg" field.
 
+## Open saves from a desktop program
+
+A program on the player's computer, such as a save manager, can open saves
+in PDX Tools without uploading them. The saves stay on the player's
+computer: PDX Tools copies them into the browser and analyzes them there.
+
+The program serves a page on a loopback address (`localhost`, `127.0.0.1`
+or `[::1]`). When the player clicks a button on that page, it opens
+`https://pdx.tools/import` with `window.open` and talks to it with
+`postMessage`:
+
+1. PDX Tools sends `{ type: "pdx-tools:ready", version: 1 }`.
+2. The program offers its saves:
+   `{ type: "pdx-tools:offer", version: 1, saves: [{ name, size }] }`.
+   `name` is a file name with the game's extension (`.eu4`, `.eu5`, `.ck3`,
+   `.hoi4`, `.rome` or `.v3`), and `size` is its length in bytes. PDX
+   Tools shows the offer to the player, who opens or cancels it.
+3. For each save in turn, PDX Tools sends
+   `{ type: "pdx-tools:request", index }`, and the program replies with
+   `{ type: "pdx-tools:save", index, save }`, where `save` is a `Blob` (or
+   `File`) of exactly the offered size.
+4. PDX Tools ends with `pdx-tools:done`, `pdx-tools:cancelled`, or
+   `{ type: "pdx-tools:failed", reason }`. After `done`, the window shows
+   the save and no longer answers messages.
+
+Reply to `event.origin`, and check that messages come from the window you
+opened. Fetch a save only when it is requested, so a large offer is never
+held in memory at once.
+
+```js
+const pdxTools = window.open("https://pdx.tools/import");
+window.addEventListener("message", async (event) => {
+  if (event.source !== pdxTools) return;
+  const { type, index } = event.data;
+  if (type === "pdx-tools:ready") {
+    const saves = [{ name: "ita1.eu4", size: 2048000 }];
+    pdxTools.postMessage({ type: "pdx-tools:offer", version: 1, saves }, event.origin);
+  } else if (type === "pdx-tools:request") {
+    const save = await (await fetch(`/saves/${index}`)).blob();
+    pdxTools.postMessage({ type: "pdx-tools:save", index, save }, event.origin);
+  }
+});
+```
+
 ## Melt
 
 Melting is the process of converting a binary encoded (eg: an ironman

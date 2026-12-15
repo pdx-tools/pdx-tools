@@ -11,7 +11,7 @@ import type Hoi4Ui from "@/features/hoi4/Hoi4Ui";
 import type ImperatorUi from "@/features/imperator/ImperatorUi";
 import type Vic3Ui from "@/features/vic3/vic3Ui";
 import { timeAsync } from "@/lib/timeit";
-import { useWindowMessageDrop } from "./hooks/useWindowMessageDrop";
+import { useStagedImport } from "@/features/import/useStagedImport";
 
 function timeModule<T>(fn: () => Promise<T>, module: string): () => Promise<T> {
   return () => {
@@ -115,7 +115,7 @@ type GameViewProps = {
 export const GameView = ({ children }: GameViewProps) => {
   const savegame = useSaveFileInput();
   const game = useMemo(() => gameRenderer(savegame), [savegame]);
-  useWindowMessageDrop();
+  useStagedImport();
 
   return (
     <>
