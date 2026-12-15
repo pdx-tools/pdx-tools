@@ -57,7 +57,8 @@ export const ChartDrawerTitle = ({
       <Select
         value={selectedViz}
         onValueChange={(e: VizModules) => {
-          emitEvent({ kind: "World details selection", section: e });
+          // Analytics keeps the overview's old name until its events are settled
+          emitEvent({ kind: "World details selection", section: e === "overview" ? "health" : e });
           setSelectedViz(e);
         }}
       >
@@ -70,6 +71,7 @@ export const ChartDrawerTitle = ({
           </Button>
         </Select.Trigger>
         <Select.Content>
+          <Select.Item value="overview">Overview</Select.Item>
           <Select.Group>
             <Select.Label>Charts</Select.Label>
             <Select.Item value="monthly-income">Monthly Income</Select.Item>
@@ -100,7 +102,6 @@ export const ChartDrawerTitle = ({
           <Select.Group>
             <Select.Label>Other</Select.Label>
             <Select.Item value="idea-group">Idea Groups Picked</Select.Item>
-            <Select.Item value="health">Health Heatmap</Select.Item>
           </Select.Group>
         </Select.Content>
       </Select>

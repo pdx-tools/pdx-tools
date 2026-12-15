@@ -23,8 +23,8 @@ pub fn province_development(province: &Province) -> f32 {
     province.base_tax + province.base_production + province.base_manpower
 }
 
-/// The men in the land regiments of a country, in thousands, as the Health
-/// Heatmap totals its current force strength. Every regiment counts,
+/// The men in the land regiments of a country, in thousands, as the overview
+/// totals its current force strength. Every regiment counts,
 /// mercenaries too, whatever its unit type.
 pub fn army_size(country: &Country) -> f32 {
     country
@@ -36,7 +36,7 @@ pub fn army_size(country: &Country) -> f32 {
 }
 
 /// The ships in a country's navies, of every type, transports too: the
-/// Health Heatmap's warships and transports.
+/// overview's warships and transports.
 pub fn ships(country: &Country) -> f32 {
     country
         .navies
@@ -56,7 +56,7 @@ pub fn men_lost(country: &Country) -> f32 {
     (men as f64 / 1000.0) as f32
 }
 
-/// Last month's taxation, production, trade and gold, as the Health Heatmap
+/// Last month's taxation, production, trade and gold, as the overview
 /// counts the core income: loans and one-off gains are left out.
 pub fn core_income(query: &Query, country: &Country) -> f32 {
     let income = query.country_income_breakdown(country);

@@ -7,7 +7,7 @@ use eu4game::SaveGameQuery;
 use eu4save::models::Leader;
 
 impl Eu4Workspace<'_> {
-    /// The raw values of the Health Heatmap for every living country that
+    /// The raw values of the overview for every living country that
     /// the filter matches.
     pub fn health(&self, filter: &TagFilter) -> HealthData {
         let sgq = SaveGameQuery::new(&self.query, &self.game);

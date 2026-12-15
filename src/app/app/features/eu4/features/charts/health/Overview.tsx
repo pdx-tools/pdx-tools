@@ -69,7 +69,8 @@ const CSV_COLUMNS: (readonly [string, (x: CountryHealth) => CsvValue])[] = [
   ["wars", (x) => x.wars.length],
 ];
 
-export const HealthGrid = () => {
+/** The lobby's standouts at 800px, every facet when expanded */
+export const Overview = () => {
   const filter = useTagFilter();
   const { data, error } = useAnalysisWorker(
     useCallback((worker) => worker.eu4GetHealth(filter).then((x) => x.data), [filter]),

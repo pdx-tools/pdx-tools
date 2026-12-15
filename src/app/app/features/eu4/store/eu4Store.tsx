@@ -94,7 +94,7 @@ type Eu4State = Eu4StateProps & {
   charts: ChartDrawer;
   /** The campaign sheet: watching and every save of the campaign. A campaign step keeps it. */
   campaignSheet: CampaignSheet;
-  /** The Health Heatmap's lens and reference */
+  /** The overview's lens and reference */
   health: HealthView;
   /**
    * The political timeline is read with the save; the others are read on
@@ -237,7 +237,7 @@ export const createEu4Store = async ({
     showCountryBorders: true,
     showMapModeBorders: false,
     countryDrawerVisible: false,
-    charts: { open: false, viz: "monthly-income", expanded: false } as ChartDrawer,
+    charts: { open: false, viz: "overview", expanded: false } as ChartDrawer,
     campaignSheet: {
       open: false,
       family: "development",

@@ -74,7 +74,7 @@ export const Help = ({ module }: HelpProps) => {
         </>
       );
     }
-    case "health": {
+    case "overview": {
       return (
         <p>
           Each nation is measured against the median of the nations shown, or against the nation

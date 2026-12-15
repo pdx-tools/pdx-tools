@@ -513,7 +513,7 @@ pub enum Reparse {
     OtherCampaign,
 }
 
-/// A leader's pips, for the Health Heatmap. An admiral has no siege.
+/// A leader's pips, for the overview. An admiral has no siege.
 #[derive(Serialize, Clone, Debug)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 pub struct HealthLeader {
@@ -532,7 +532,7 @@ pub struct HealthTechnology {
     pub mil: u8,
 }
 
-/// A country's state of the Health Heatmap, as raw values. None is a value
+/// A country's health in the overview, as raw values. None is a value
 /// that the country lacks or that the save can't tell.
 #[derive(Serialize, Debug)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
