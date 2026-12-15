@@ -524,6 +524,13 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
         })
     }
 
+    /// The type of a subject, like "vassal"
+    fn subject_type_label(&self, tag: CountryTag) -> Option<String> {
+        let kind = self.world.subject_types.get(&tag)?;
+        let label = self.ws.game.localize(&format!("{kind}_title"));
+        Some(label.map_or_else(|| kind.replace('_', " "), str::to_lowercase))
+    }
+
     /// The English name of the row of a contribution, falling back to the
     /// script name of its source
     pub fn row_label(&self, row: ModifierRowId) -> String {

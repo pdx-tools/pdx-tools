@@ -141,6 +141,7 @@ test("a line tells when it ends, or else what it is from", () => {
         { name: "Cloth", value: -0.1, kind: "trade-good" },
         { name: "Center of Trade", value: -0.05, kind: "center-of-trade", until: "1508-12-01" },
         { name: "Free Cities", value: -0.1, kind: "idea", uncertain: true },
+        { name: "Verden", value: -0.1, subject_type: "vassal" },
       ],
     }),
   ]);
@@ -149,6 +150,7 @@ test("a line tells when it ends, or else what it is from", () => {
     ["Golden Era\u2002until May 1508", "−10%"],
     ["Cloth\u2002trade good", "−10%"],
     ["Center of Trade\u2002until Dec 1508", "−5%"],
+    ["Verden\u2002vassal", "−10%"],
     ["May apply: Free Cities\u2002idea", "−10%"],
   ]);
 });

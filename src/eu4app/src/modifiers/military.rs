@@ -105,8 +105,18 @@ impl ModifierResolver<'_, '_> {
     pub fn country_stat(&self, tag: CountryTag, stat: CountryStat) -> Option<Stat> {
         if let CountryStat::LandForceLimit = stat {
             let mut out = self.own_force_limit(tag)?;
-            let subjects = self.force_limit_of_subjects(tag);
-            out.groups[REGIMENTS].lines.extend(subjects);
+            // What subject types give their overlords is in the line of
+            // each subject
+            let lines = &mut out.groups[REGIMENTS].lines;
+            lines.retain(|x| match x.source {
+                LineSource::Row(row, _) => {
+                    let row = self.catalog().row_by_id(row);
+                    !(row.kind() == ModifierSourceKind::SubjectType
+                        && row.role() == ModifierRole::Overlord)
+                }
+                _ => true,
+            });
+            lines.extend(self.force_limit_of_subjects(tag));
             return Some(out);
         }
         let modifiers = self.country_modifiers(tag)?;
@@ -152,15 +162,31 @@ impl ModifierResolver<'_, '_> {
             .collect()
     }
 
-    /// The share of each subject's force limit that its type gives the
-    /// country, which `vassal_forcelimit_bonus` increases
+    /// What each subject gives the country: what its type gives every
+    /// overlord, like the regiment of a vassal, and the share of its force
+    /// limit, which `vassal_forcelimit_bonus` increases
     fn force_limit_of_subjects(&self, tag: CountryTag) -> Vec<Line> {
         let catalog = self.catalog();
+        let Some(key) = catalog.key("land_forcelimit") else {
+            return Vec::new();
+        };
         let bonus = catalog.key("vassal_forcelimit_bonus");
         let bonus = bonus.and_then(|key| Some(self.country_modifiers(tag)?.total(key)));
         let bonus = i64::from(ONE + bonus.unwrap_or_default());
         let mut lines = Vec::new();
         for (subject, kind) in self.world.subjects.get(&tag).into_iter().flatten() {
+            let mut line = Line {
+                source: LineSource::Subject(*subject),
+                value: 0,
+                certainty: Certainty::Certain,
+                until: None,
+            };
+            for x in self.collect_from_subject(*subject, kind) {
+                if x.key == key {
+                    line.value += x.value;
+                    line.certainty = line.certainty.max(x.certainty);
+                }
+            }
             let share = catalog
                 .source(ModifierSourceKind::SubjectType, kind)
                 .filter(|row| row.role() == ModifierRole::ToOverlord)
@@ -174,12 +200,10 @@ impl ModifierResolver<'_, '_> {
                 let value = i64::from(force_limit) * i64::from(share.value) / i64::from(ONE)
                     * bonus
                     / i64::from(ONE);
-                lines.push(Line {
-                    source: LineSource::Subject(*subject),
-                    value: value as i32,
-                    certainty: Certainty::Certain,
-                    until: None,
-                });
+                line.value += value as i32;
+            }
+            if line.value != 0 {
+                lines.push(line);
             }
         }
         lines

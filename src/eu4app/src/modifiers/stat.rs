@@ -358,7 +358,10 @@ impl Stat {
                         uncertain: line.certainty == Certainty::Uncertain,
                         kind: match line.source {
                             LineSource::Row(row, _) => line_kind(resolver.catalog().row_by_id(row)),
-                            LineSource::Subject(_) => Some(StatLineKind::Subject),
+                            _ => None,
+                        },
+                        subject_type: match line.source {
+                            LineSource::Subject(tag) => resolver.subject_type_label(tag),
                             _ => None,
                         },
                         until: line.until,

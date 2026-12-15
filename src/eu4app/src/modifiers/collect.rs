@@ -356,15 +356,7 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
             });
         }
         for (subject, kind) in self.world.subjects.get(&tag).into_iter().flatten() {
-            let Some((subject, country)) = self.country(*subject) else {
-                continue;
-            };
-            // The conditions are on the subject, like the cities of a colony
-            let scope = std::mem::replace(&mut sink.scope, Scope::Country(subject, country));
-            sink.source(Kind::SubjectType, kind, |row| {
-                row.role() == ModifierRole::Overlord
-            });
-            sink.scope = scope;
+            sink.out.extend(self.collect_from_subject(*subject, kind));
         }
 
         if let Some(rank) = [1, 2, 3]
@@ -373,6 +365,27 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
         {
             sink.source(Kind::GovernmentRank, &rank.to_string(), countrywide);
         }
+    }
+
+    /// What a subject's type gives its overlord. The conditions are on the
+    /// subject, like the cities of a colony.
+    pub(super) fn collect_from_subject(
+        &self,
+        subject: CountryTag,
+        kind: &str,
+    ) -> Vec<Contribution> {
+        let Some((subject, country)) = self.country(subject) else {
+            return Vec::new();
+        };
+        let mut sink = Sink {
+            resolver: self,
+            scope: Scope::Country(subject, country),
+            out: Vec::new(),
+        };
+        sink.source(Kind::SubjectType, kind, |row| {
+            row.role() == ModifierRole::Overlord
+        });
+        sink.out
     }
 
     /// Event and timed modifiers. Those that saves list can also be static

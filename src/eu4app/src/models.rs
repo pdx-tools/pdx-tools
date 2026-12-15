@@ -1612,6 +1612,10 @@ pub struct StatLine {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub kind: Option<StatLineKind>,
+    /// The type of the subject that gives the line, like "vassal"
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub subject_type: Option<String>,
     /// When the line ends
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
@@ -1647,7 +1651,6 @@ pub enum StatLineKind {
     Reform,
     Religion,
     School,
-    Subject,
     TradeCompany,
     TradeGood,
 }

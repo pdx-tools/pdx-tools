@@ -1183,7 +1183,7 @@ fn land_force_limit_holds_the_regiments_of_the_ai() {
 }
 
 /// The force limit of a country's provinces is what their autonomy leaves,
-/// and subjects give their overlord the share of theirs that their type says
+/// and each subject gives its overlord what its type gives, as one line
 #[test]
 fn land_force_limit_of_provinces_and_subjects() {
     let force_limit = |ws: &Eu4Workspace, tag: &str| {
@@ -1195,22 +1195,21 @@ fn land_force_limit_of_provinces_and_subjects() {
     };
     let line = |breakdown: &StatBreakdown, name: &str| {
         let mut lines = breakdown.groups[0].lines.iter();
-        lines.find(|x| x.name == name).map(|x| (x.value, x.kind))
-    };
-
-    // Hungary's march gives a fifth of its force limit
-    let ws = workspace("Lippe.eu4");
-    let moldavia = force_limit(&ws, "MOL");
-    let share = |ws: &Eu4Workspace| {
-        let share = line(&force_limit(ws, "HUN"), "Moldavia");
-        share
-            .inspect(|x| assert_eq!(x.1, Some(StatLineKind::Subject)))
-            .map(|x| x.0)
+        lines.find(|x| x.name == name).map(|x| x.value)
     };
     let close = |a: Option<f64>, b: f64| a.is_some_and(|a| (a - b).abs() < 0.001);
-    assert!(close(share(&ws), moldavia.total / 5.0));
 
-    // As a vassal, a tenth; as a personal union, nothing
+    // Hungary's march gives a regiment and a fifth of its force limit
+    let ws = workspace("Lippe.eu4");
+    let moldavia = force_limit(&ws, "MOL").total;
+    let hungary = force_limit(&ws, "HUN");
+    let lines = &hungary.groups[0].lines;
+    let march = lines.iter().find(|x| x.name == "Moldavia").unwrap();
+    assert_eq!(march.subject_type.as_deref(), Some("march"));
+    assert!(close(Some(march.value), 1.0 + moldavia / 5.0));
+    assert!(lines.iter().all(|x| x.name != "March"));
+
+    // As a vassal, a regiment and a tenth; as a personal union, nothing
     let as_type = |kind: &str| {
         edited("Lippe.eu4", |game| {
             let dependencies = game.diplomacy.dependencies.iter_mut();
@@ -1220,9 +1219,11 @@ fn land_force_limit_of_provinces_and_subjects() {
         })
     };
     let vassal = as_type("vassal");
-    let moldavia = force_limit(&vassal, "MOL");
-    assert!(close(share(&vassal), moldavia.total / 10.0));
-    assert_eq!(share(&as_type("personal_union")), None);
+    let moldavia = force_limit(&vassal, "MOL").total;
+    let share = line(&force_limit(&vassal, "HUN"), "Moldavia");
+    assert!(close(share, 1.0 + moldavia / 10.0));
+    let union = as_type("personal_union");
+    assert_eq!(line(&force_limit(&union, "HUN"), "Moldavia"), None);
 
     // Autonomy takes the force limit of development and buildings alike
     let autonomy = |value: f32| {
@@ -1236,8 +1237,8 @@ fn land_force_limit_of_provinces_and_subjects() {
     };
     let at = |value| {
         let breakdown = force_limit(&autonomy(value), "MOL");
-        let development = line(&breakdown, "Development").map(|x| x.0);
-        let camps = line(&breakdown, "Regimental Camp").map(|x| x.0);
+        let development = line(&breakdown, "Development");
+        let camps = line(&breakdown, "Regimental Camp");
         (development, camps)
     };
     let (development, camps) = at(0.0);
