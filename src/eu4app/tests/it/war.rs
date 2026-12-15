@@ -158,7 +158,10 @@ fn province_changes_at_each_peace() {
         attackers.collect::<Vec<_>>(),
         ["BOH", "BYZ", "NUM", "GEO", "SYR"]
     );
-    assert_eq!(end.war_end, Some(date));
+    assert_eq!(
+        (end.war_end, end.outcome),
+        (Some(date), Some(WarOutcome::AttackerWon))
+    );
     assert_eq!(changes(&end.province_gains), hun_to_boh);
 
     // Byzantium's separate peace came before the war's end
@@ -169,6 +172,10 @@ fn province_changes_at_each_peace() {
         changes(&separate.province_gains),
         [change(1826, "HUN", "BYZ")]
     );
+
+    // Lüneburg was still in the Vogtland war, whose peace ended it for all
+    let (_, (date, end)) = cards(b"LUN", "Bohemian Conquest of Vogtland");
+    assert_eq!(end.war_end, Some(date));
 
     // Shirvan left a war that goes on
     let (_, (_, end)) = cards(b"SRV", "2nd Iraqi Purge of Shirvani Heresy");

@@ -1824,6 +1824,13 @@ impl Eu4Workspace<'_> {
             return;
         }
 
+        // Most wars had none of the country's tags, so skip those before
+        // working out who fought when
+        let held = |tag: CountryTag| resolver.switches.iter().any(|x| x.tag == tag);
+        if !war.participants.iter().any(|x| held(x.tag)) {
+            return;
+        }
+
         let info = self.war_info(&war);
 
         let join_attackers = info
@@ -1857,7 +1864,8 @@ impl Eu4Workspace<'_> {
         };
         let is_war_leader = join_tag == war.original_attacker || join_tag == war.original_defender;
         let is_attacking = join_attackers.is_some();
-        let peaced_out = participant.exited;
+        // A war ends for everyone left in it at its peace
+        let peaced_out = participant.exited.or(info.end_date);
 
         events.push(CountryHistoryEvent {
             date: participant.joined,
