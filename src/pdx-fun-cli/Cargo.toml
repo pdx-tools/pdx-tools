@@ -25,6 +25,3 @@ rayon = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true, features = ["env-filter", "fmt"] }
 walkdir = { workspace = true }
-
-[target.'cfg(target_env = "musl")'.dependencies]
-mimalloc = { workspace = true }

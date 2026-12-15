@@ -75,7 +75,6 @@ imperator-save = { git = "https://github.com/rakaly/jomini.git" }
 insta = { version = "1.49", features = ["json"] }
 jomini = { version = "0.39.2", features = ["envelope"] }
 js-sys = "0.3.107"
-mimalloc = "0.1.52"
 nu-ansi-term = "0.50.3"
 opentelemetry = "0.33"
 opentelemetry-otlp = { version = "0.33", default-features = false, features = [
