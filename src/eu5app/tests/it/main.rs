@@ -770,7 +770,7 @@ fn mode_scope_matrix(ws: &mut Eu5Workspace, localization: &Localization) -> serd
             assert_eq!(ws.selected_land_groups().groups.len(), owners.len());
         }
 
-        let presenter = ws.localized(localization).presenter();
+        let presenter = ws.presenter(localization);
         let rows_in_scope = |what: &str, rows: BTreeSet<u32>| {
             assert_eq!(
                 rows, owners,
