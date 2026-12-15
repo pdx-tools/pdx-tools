@@ -117,6 +117,21 @@ describe("placeNames", () => {
     }
   });
 
+  it("sets leaning names on two long realms side by side at their full size", () => {
+    // Two parallel strips, whose leaning names are apart, but the upright bounds of them are not
+    const strip = (by: number) => (x: number, y: number) =>
+      x > 100 && x < 400 && Math.abs(y - (100 + 0.7 * (x - 100) + by)) < 15;
+    const lusatia = realm("Lusatiamark", strip(50));
+    const [alone] = place([lusatia]);
+    const [, beside] = place([realm("Sudetenland", strip(0)), lusatia]);
+    expect(beside.angle).not.toBe(0);
+    expect(beside.size).toBe(alone.size);
+    // Nearer, where the letters of the two would cross, it stands elsewhere or smaller.
+    const nearer = realm("Lusatiamark", strip(30));
+    const [, crossing] = place([realm("Sudetenland", strip(0)), nearer]);
+    expect(crossing).not.toEqual(place([nearer])[0]);
+  });
+
   it("keeps a name in its last place while it still fits there", () => {
     const pomerania = realm("Pomerania", box(100, 100, 300, 60));
     const [placed] = place([pomerania]);
