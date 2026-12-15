@@ -19,7 +19,12 @@ export default defineConfig(() => ({
   worker: {
     format: "es",
   },
-  plugins: [cloudflare(), tailwindcss(), reactRouter()].concat(
+  plugins: [
+    // Keep local R2 and other dev state where earlier versions stored it
+    cloudflare({ persistState: { path: ".wrangler/state" } }),
+    tailwindcss(),
+    reactRouter(),
+  ].concat(
     process.env.PDX_RELEASE
       ? [
           sentryVitePlugin({
