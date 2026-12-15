@@ -52,3 +52,8 @@ test("a program on this computer opens a save in the isolated viewer", async ({
   expect(await viewer.evaluate(() => window.crossOriginIsolated)).toBe(true);
   expect(new URL(viewer.url()).hash).toBe("");
 });
+
+test("the import page opened directly points to the viewer", async ({ page }) => {
+  await page.goto("/import");
+  await expect(page.getByText("receives saves from a program on your computer")).toBeVisible();
+});

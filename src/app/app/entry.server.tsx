@@ -39,13 +39,12 @@ export default async function handleRequest(
   responseHeaders.set("Content-Type", "text/html");
   responseHeaders.set("Content-Security-Policy", globalCsp.join("; "));
 
-  // For shared array buffer for the canvas courier. The import page instead
-  // keeps its opener, the program on this computer that sends it saves.
+  // For shared array buffer for the canvas courier, unless a route keeps
+  // its opener, as the import page does.
   responseHeaders.set("Cross-Origin-Embedder-Policy", "require-corp");
-  responseHeaders.set(
-    "Cross-Origin-Opener-Policy",
-    new URL(request.url).pathname === "/import" ? "unsafe-none" : "same-origin",
-  );
+  if (!responseHeaders.has("Cross-Origin-Opener-Policy")) {
+    responseHeaders.set("Cross-Origin-Opener-Policy", "same-origin");
+  }
   return new Response(body, {
     headers: responseHeaders,
     status: responseStatusCode,

@@ -165,8 +165,10 @@ export function ImportPage() {
   );
 
   useEffect(() => {
-    if (!hasSender) return;
-    return connect(window.opener as Window, setState);
+    // Hydration renders with the server's guess, so read the opener here.
+    const sender = window.opener as Window | null;
+    if (!hasSender || sender === null) return;
+    return connect(sender, setState);
   }, [hasSender]);
 
   return (
