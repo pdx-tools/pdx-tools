@@ -141,10 +141,10 @@ export const action = withCore(
       )
       SELECT
         (SELECT count(*) FROM updated)::int AS updated,
-        -- jsonb, as the driver does not parse arrays without fetch_types.
-        (
-          SELECT COALESCE(jsonb_agg(input.id ORDER BY input.id), '[]') FROM input
+        ARRAY(
+          SELECT input.id FROM input
           WHERE NOT EXISTS (SELECT 1 FROM ${saves} s WHERE s.id = input.id)
+          ORDER BY input.id
         ) AS not_found
     `)
       .catch((ex: unknown) => {

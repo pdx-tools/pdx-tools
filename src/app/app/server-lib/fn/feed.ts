@@ -144,9 +144,9 @@ function feedQuery(db: DbConnection, params: FeedParams) {
         // the entry shows. It is not always the newest upload: a player
         // catching up on an old campaign uploads its saves in any order.
         furthestId: sql<string>`(${furthestFirst})[1]`.as("furthest_id"),
-        saveIds: sql<
-          string[]
-        >`to_jsonb((${furthestFirst})[1:${sql.raw(String(CAMPAIGN_SAVE_LIMIT))}])`.as("save_ids"),
+        saveIds: sql<string[]>`(${furthestFirst})[1:${sql.raw(String(CAMPAIGN_SAVE_LIMIT))}]`.as(
+          "save_ids",
+        ),
         contributors:
           sql<unknown>`jsonb_agg(DISTINCT jsonb_build_object('user_id', ${table.users.userId}, 'user_name', ${userView.userName}))`.as(
             "contributors",
