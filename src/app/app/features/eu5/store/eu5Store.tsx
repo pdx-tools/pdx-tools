@@ -24,10 +24,8 @@ type Eu5State = {
   multiplayer: boolean;
   /** Human players in save order. Empty for observer games. */
   players: Eu5PlayerData[];
-  /** The save opened on the players, and the map has not framed them yet. */
-  frameOnOpen: boolean;
-  /** True one time when the map has to frame the players of the opening. */
-  takeFrameOnOpen: () => boolean;
+  /** The save opened on the players, so the map frames them. */
+  openedOnPlayers: boolean;
   /** The whole map: the scope of every insight when nothing is selected. */
   world: WorldSummary;
   insightPanelOpen: boolean;
@@ -70,7 +68,7 @@ export const createEu5Store = ({
 }): Eu5Store => {
   const { engine } = opened;
   const filename = saveInput.kind === "file" ? saveInput.file.name : saveInput.name;
-  const store = createStore<Eu5State>()((set, get) => ({
+  const store = createStore<Eu5State>()((set) => ({
     engine,
     input,
     saveInput,
@@ -81,12 +79,7 @@ export const createEu5Store = ({
     playthroughName: opened.playthroughName,
     multiplayer: opened.multiplayer,
     players: opened.players,
-    frameOnOpen: openedOnPlayers,
-    takeFrameOnOpen: () => {
-      const take = get().frameOnOpen;
-      if (take) set({ frameOnOpen: false });
-      return take;
-    },
+    openedOnPlayers,
     world: opened.world,
     insightPanelOpen: view?.insightPanelOpen ?? false,
     insightPanelWidth: view?.insightPanelWidth ?? 640,

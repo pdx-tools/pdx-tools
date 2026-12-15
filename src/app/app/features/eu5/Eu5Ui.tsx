@@ -32,7 +32,6 @@ import {
   useEu5MapMode,
   useSetEu5InsightPanelOpen,
 } from "./store";
-import { escapeToDefaultScope } from "./escapeToDefaultScope";
 import { useFrameSelection } from "./useFrameSelection";
 import type { Eu5SaveInput } from "./store/types";
 import { Eu5CursorTooltip } from "./Eu5CursorTooltip";
@@ -129,16 +128,6 @@ const InsightPanelTab = ({ onOpen }: { onOpen: () => void }) => {
   );
 };
 
-/** A save that opened on the players frames their land one time. */
-function useFramePlayersOnOpen() {
-  const store = useEu5Context();
-  const frame = useFrameSelection();
-  useEffect(() => {
-    if (!store.getState().takeFrameOnOpen()) return;
-    void frame();
-  }, [store, frame]);
-}
-
 function saveFilename(save: Eu5SaveInput): string {
   return save.kind === "file" ? save.file.name : save.name;
 }
@@ -165,14 +154,25 @@ const Eu5UiContent = ({
   const wasEmptyRef = useRef(true);
   const preview = useMapHistory()?.preview;
   const groupSave = useEu5GroupSave();
+  const store = useEu5Context();
+  const frameSelection = useFrameSelection();
+  const framedStoreRef = useRef<typeof store | null>(null);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) {
         return;
       }
-      if (event.key === "Escape" && !busy && !preview) {
-        void escapeToDefaultScope(engine, groupSave);
+      if (event.key !== "Escape" || busy || preview) return;
+      // Esc takes off a focus, then the selection. The players are the
+      // default scope of a group's save, so there Esc goes back to them.
+      // Esc does not move the map.
+      const selection = engine.getState().selectionState;
+      if (selection == null || selection.isEmpty) return;
+      if (!groupSave || selection.focusedLocation != null) {
+        void engine.commands.clearFocusOrSelection();
+      } else if (selection.preset !== "players") {
+        void engine.commands.selectPlayers();
       }
     };
 
@@ -192,8 +192,13 @@ const Eu5UiContent = ({
     wasEmptyRef.current = isEmpty;
   }, [selectionState, setInsightOpen, preview]);
 
-  // After the effect above, so that the frame clears the panel that it opens.
-  useFramePlayersOnOpen();
+  // A save that opened on the players frames them one time. After the effect
+  // above, so that the frame clears the panel that it opens.
+  useEffect(() => {
+    if (!store.getState().openedOnPlayers || framedStoreRef.current === store) return;
+    framedStoreRef.current = store;
+    void frameSelection();
+  }, [store, frameSelection]);
 
   return (
     <div
