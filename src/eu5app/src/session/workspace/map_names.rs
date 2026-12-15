@@ -1,8 +1,9 @@
 use super::*;
+use crate::ColorIdx;
 use crate::map_names::{MapNameSource, MapNameText, MapNamesSource};
 use crate::presentation::OwnedCountryName;
 use crate::selection::SelectionPreset;
-use pdx_map::TopologyIndex;
+use pdx_map::{R16, R16SecondaryMap, TopologyIndex};
 use std::cmp::Reverse;
 
 /// Great powers up to this rank are named before the other realms.
@@ -37,11 +38,11 @@ impl<'bump> Eu5Workspace<'bump> {
         // land overseas does not stretch it across land of another realm.
         // Land across a strait is of the body, as the name can cross it.
         let topology = &self.game_data.topology;
-        let mut water = vec![false; topology.len()];
+        let mut water = R16SecondaryMap::new(vec![false; topology.len()]);
         for entry in self.gamestate.locations.iter() {
-            let color = self.center_at(entry.idx());
-            if let Some(at) = color.and_then(|color| water.get_mut(color.value() as usize)) {
-                *at = self.location_terrain(entry.idx()).is_water();
+            let color = self.center_at(entry.idx()).map(R16::from);
+            if let Some(color) = color.filter(|color| usize::from(color.value()) < water.len()) {
+                water[color] = self.location_terrain(entry.idx()).is_water();
             }
         }
         let mut bodies = MainBody::new(topology, water);
@@ -65,7 +66,7 @@ impl<'bump> Eu5Workspace<'bump> {
         &self,
         category_of: impl Fn(LocationIdx, &eu5save::models::Location<'_>) -> Option<K>,
         text: impl Fn(K) -> MapNameText,
-    ) -> Vec<(MapNameText, Vec<u16>)> {
+    ) -> Vec<(MapNameText, Vec<ColorIdx>)> {
         let selection = &self.selection_state;
         let mut land = Vec::new();
         for entry in self.gamestate.locations.iter() {
@@ -81,7 +82,7 @@ impl<'bump> Eu5Workspace<'bump> {
             else {
                 continue;
             };
-            land.push((key, color.value()));
+            land.push((key, color));
         }
 
         let mut groups = group_land(land);
@@ -96,7 +97,7 @@ impl<'bump> Eu5Workspace<'bump> {
     /// The realms of the map date. The players come first, then the great
     /// powers, each by rank, then the realms with the most land. A past date
     /// has no ranks, because the save keeps only the ranks of the save date.
-    fn realm_names(&self) -> Vec<(MapNameText, Vec<u16>)> {
+    fn realm_names(&self) -> Vec<(MapNameText, Vec<ColorIdx>)> {
         let selection = &self.selection_state;
         let live = self.is_timeline_live();
         let players: FnvHashSet<CountryIdx> = self.players().map(|player| player.country).collect();
@@ -113,14 +114,14 @@ impl<'bump> Eu5Workspace<'bump> {
             }
             let owner = self.owner_at_timeline_date(source);
             if let Some(color) = self.center_at(idx).filter(|_| !owner.is_dummy()) {
-                land.push((owner, color.value()));
+                land.push((owner, color));
             }
         }
 
         struct Realm {
             owner: CountryId,
             live: Option<CountryIdx>,
-            locations: Vec<u16>,
+            locations: Vec<ColorIdx>,
         }
         let mut realms: Vec<Realm> = group_land(land)
             .into_iter()
@@ -143,7 +144,7 @@ impl<'bump> Eu5Workspace<'bump> {
         };
         let players_only = selection.preset() == Some(SelectionPreset::Players);
 
-        let mut names: Vec<(_, (MapNameText, Vec<u16>))> = realms
+        let mut names: Vec<(_, (MapNameText, Vec<ColorIdx>))> = realms
             .into_iter()
             .enumerate()
             .filter_map(|(by_land, realm)| {
@@ -181,7 +182,7 @@ impl<'bump> Eu5Workspace<'bump> {
 
 /// The locations of each key, in the order of the locations. A sort groups
 /// them in a fraction of the time that a map of lists takes.
-fn group_land<K: Copy + Ord>(mut land: Vec<(K, u16)>) -> Vec<(K, Vec<u16>)> {
+fn group_land<K: Copy + Ord>(mut land: Vec<(K, ColorIdx)>) -> Vec<(K, Vec<ColorIdx>)> {
     land.sort_by_key(|(key, _)| *key);
     land.chunk_by(|a, b| a.0 == b.0)
         .map(|group| (group[0].0, group.iter().map(|(_, color)| *color).collect()))
@@ -192,33 +193,34 @@ fn group_land<K: Copy + Ord>(mut land: Vec<(K, u16)>) -> Vec<(K, Vec<u16>)> {
 /// of one water location joins to it.
 struct MainBody<'a> {
     topology: &'a TopologyIndex,
-    /// Whether a location is sea or lake, by color id
-    water: Vec<bool>,
-    /// The number of the list that a location is in, by color id
-    member: Vec<u32>,
-    /// The number of the list in which a location was reached, by color id
-    reached: Vec<u32>,
-    /// The number of the list in which a water location was crossed, by color id
-    crossed: Vec<u32>,
+    /// Whether a location is sea or lake
+    water: R16SecondaryMap<bool>,
+    /// The number of the list that a location is in
+    member: R16SecondaryMap<u32>,
+    /// The number of the list in which a location was reached
+    reached: R16SecondaryMap<u32>,
+    /// The number of the list in which a water location was crossed
+    crossed: R16SecondaryMap<u32>,
     list: u32,
 }
 
 impl<'a> MainBody<'a> {
-    fn new(topology: &'a TopologyIndex, water: Vec<bool>) -> Self {
+    fn new(topology: &'a TopologyIndex, water: R16SecondaryMap<bool>) -> Self {
+        let lists = || R16SecondaryMap::new(vec![0; topology.len()]);
         Self {
             topology,
             water,
-            member: vec![0; topology.len()],
-            reached: vec![0; topology.len()],
-            crossed: vec![0; topology.len()],
+            member: lists(),
+            reached: lists(),
+            crossed: lists(),
             list: 0,
         }
     }
 
     /// The largest piece of `land`, then the land that straits join to it,
     /// each in the order of the color ids, and the size of the piece.
-    fn of(&mut self, land: &[u16]) -> (Vec<u16>, usize) {
-        let mut piece: Vec<u16> = Vec::new();
+    fn of(&mut self, land: &[ColorIdx]) -> (Vec<ColorIdx>, usize) {
+        let mut piece: Vec<R16> = Vec::new();
         for start in self.mark(land) {
             if self.reached[start] != self.list {
                 let found = self.flood(start, false);
@@ -229,26 +231,26 @@ impl<'a> MainBody<'a> {
         }
         piece.sort_unstable();
         let Some(&start) = piece.first() else {
-            return (piece, 0);
+            return (Vec::new(), 0);
         };
         // A new list, so that the search across straits goes over the piece again.
         self.mark(land);
-        let mut across: Vec<u16> = self.flood(usize::from(start), true);
+        let mut across = self.flood(start, true);
         across.retain(|id| piece.binary_search(id).is_err());
         across.sort_unstable();
         let count = piece.len();
         piece.extend(across);
-        (piece, count)
+        (piece.into_iter().map(ColorIdx::from).collect(), count)
     }
 
-    /// Start a new list of land, and give its color ids on the map.
-    fn mark(&mut self, land: &[u16]) -> Vec<usize> {
+    /// Start a new list of land, and give its locations on the map.
+    fn mark(&mut self, land: &[ColorIdx]) -> Vec<R16> {
         self.list += 1;
         let len = self.member.len();
-        let ids: Vec<usize> = land
+        let ids: Vec<R16> = land
             .iter()
-            .map(|&id| usize::from(id))
-            .filter(|&id| id < len)
+            .map(|&id| R16::from(id))
+            .filter(|id| usize::from(id.value()) < len)
             .collect();
         for &id in &ids {
             self.member[id] = self.list;
@@ -258,31 +260,27 @@ impl<'a> MainBody<'a> {
 
     /// The land of the list that touches `start`, and with `straits`, the
     /// land that straits join to it.
-    fn flood(&mut self, start: usize, straits: bool) -> Vec<u16> {
-        let list = self.list;
+    fn flood(&mut self, start: R16, straits: bool) -> Vec<R16> {
+        let (topology, list) = (self.topology, self.list);
         self.reached[start] = list;
-        let mut found = vec![start as u16];
-        let mut stack = vec![start as u16];
+        let mut found = vec![start];
+        let mut stack = vec![start];
         while let Some(at) = stack.pop() {
-            for next in self.topology.neighbors_of_index(at) {
-                let index = next.value() as usize;
-                if straits && self.water[index] && self.crossed[index] != list {
-                    self.crossed[index] = list;
+            for &next in topology.neighbors_of(at) {
+                if straits && self.water[next] && self.crossed[next] != list {
+                    self.crossed[next] = list;
                     // The land across the strait, which the search goes on from.
-                    let shores = self.topology.neighbors_of_index(next.value());
-                    for shore in shores {
-                        let shore = shore.value();
-                        let index = shore as usize;
-                        if self.member[index] == list && self.reached[index] != list {
-                            self.reached[index] = list;
+                    for &shore in topology.neighbors_of(next) {
+                        if self.member[shore] == list && self.reached[shore] != list {
+                            self.reached[shore] = list;
                             found.push(shore);
                             stack.push(shore);
                         }
                     }
-                } else if self.member[index] == list && self.reached[index] != list {
-                    self.reached[index] = list;
-                    found.push(next.value());
-                    stack.push(next.value());
+                } else if self.member[next] == list && self.reached[next] != list {
+                    self.reached[next] = list;
+                    found.push(next);
+                    stack.push(next);
                 }
             }
         }
@@ -293,7 +291,7 @@ impl<'a> MainBody<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pdx_map::{Hemisphere, HemisphereLength, R16, World};
+    use pdx_map::{Hemisphere, HemisphereLength, World};
 
     fn topology(rows: &[[u16; 8]]) -> TopologyIndex {
         let (mut west, mut east) = (Vec::new(), Vec::new());
@@ -309,10 +307,14 @@ mod tests {
         .build_topology_index()
     }
 
-    fn bodies<'a>(topology: &'a TopologyIndex, water: &[usize]) -> MainBody<'a> {
-        let mut flags = vec![false; topology.len()];
-        water.iter().for_each(|&id| flags[id] = true);
+    fn bodies<'a>(topology: &'a TopologyIndex, water: &[u16]) -> MainBody<'a> {
+        let mut flags = R16SecondaryMap::new(vec![false; topology.len()]);
+        water.iter().for_each(|&id| flags[R16::new(id)] = true);
         MainBody::new(topology, flags)
+    }
+
+    fn ids(ids: &[u16]) -> Vec<ColorIdx> {
+        ids.iter().map(|&id| ColorIdx::new(id)).collect()
     }
 
     #[test]
@@ -320,9 +322,9 @@ mod tests {
         // Location 0 is another realm. Location 1 is an enclave, apart from 2 and 4, which touch.
         let topology = topology(&[[0, 1, 0, 2, 4, 0, 3, 0], [0, 0, 0, 2, 4, 0, 0, 0]]);
         let mut bodies = bodies(&topology, &[]);
-        assert_eq!(bodies.of(&[1, 2, 3, 4]), (vec![2, 4], 2));
+        assert_eq!(bodies.of(&ids(&[1, 2, 3, 4])), (ids(&[2, 4]), 2));
         // The next list does not see the marks of the last one.
-        assert_eq!(bodies.of(&[3]), (vec![3], 1));
+        assert_eq!(bodies.of(&ids(&[3])), (ids(&[3]), 1));
     }
 
     #[test]
@@ -333,10 +335,10 @@ mod tests {
         let topology = topology(&[[1, 4, 2, 7, 5, 6, 3, 0]; 2]);
         let mut bodies = bodies(&topology, &[4, 5, 6]);
         // The larger piece comes first, as the name takes its shape.
-        assert_eq!(bodies.of(&[1, 2, 3, 7]), (vec![2, 7, 1], 2));
+        assert_eq!(bodies.of(&ids(&[1, 2, 3, 7])), (ids(&[2, 7, 1]), 2));
         // The next list crosses the strait again.
-        assert_eq!(bodies.of(&[1, 2]), (vec![1, 2], 1));
-        assert_eq!(bodies.of(&[1, 3]), (vec![1], 1));
+        assert_eq!(bodies.of(&ids(&[1, 2])), (ids(&[1, 2]), 1));
+        assert_eq!(bodies.of(&ids(&[1, 3])), (ids(&[1]), 1));
     }
 
     #[test]
@@ -345,6 +347,6 @@ mod tests {
         // than 5 and 6 together, but each is less.
         let topology = topology(&[[0, 5, 6, 0, 1, 4, 2, 0], [0, 5, 6, 0, 0, 0, 4, 3]]);
         let mut bodies = bodies(&topology, &[4]);
-        assert_eq!(bodies.of(&[1, 2, 3, 5, 6]), (vec![5, 6], 2));
+        assert_eq!(bodies.of(&ids(&[1, 2, 3, 5, 6])), (ids(&[5, 6]), 2));
     }
 }

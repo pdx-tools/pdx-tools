@@ -4,6 +4,7 @@ mod values;
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use eu5app::ColorIdx;
 use eu5app::entity_profile::EntityKind;
 use eu5app::game_data::Localization;
 use eu5app::hover::presentation::DisplayData as HoverDisplayData;
@@ -1225,7 +1226,7 @@ fn foreign_owner_cells_hold_the_most_foreign_building(
 }
 
 /// Each name with the map color ids of its land, which follow one another in the order of the names.
-fn lands(names: &MapNames) -> impl Iterator<Item = (&MapName, &[u16])> {
+fn lands(names: &MapNames) -> impl Iterator<Item = (&MapName, &[ColorIdx])> {
     let mut rest = names.locations();
     names.names().iter().map(move |name| {
         let (land, after) = rest.split_at(name.location_count as usize);
@@ -1241,11 +1242,11 @@ fn map_names_are_those_of_the_date(
     ws: &mut Eu5Workspace,
     localization: &Localization,
 ) -> serde_json::Value {
-    let by_color: BTreeMap<u16, LocationIdx> = ws
+    let by_color: BTreeMap<ColorIdx, LocationIdx> = ws
         .gamestate()
         .locations
         .iter()
-        .filter_map(|entry| Some((ws.center_at(entry.idx())?.value(), entry.idx())))
+        .filter_map(|entry| Some((ws.center_at(entry.idx())?, entry.idx())))
         .collect();
     let summary = ws.timeline_summary();
     let mut dates = vec![summary.end];
@@ -1257,7 +1258,7 @@ fn map_names_are_those_of_the_date(
         let presenter = ws.presenter(localization);
         let names = presenter.map_names();
         assert!(!names.names().is_empty(), "no names on {date:?}");
-        let hover = |id: &u16| match presenter.hover_data(by_color[id]) {
+        let hover = |id: &ColorIdx| match presenter.hover_data(by_color[id]) {
             HoverDisplayData::HistoricalCountry { name, .. } => Some(name),
             HoverDisplayData::Country { country, .. } => Some(country.country.name),
             _ => None,
@@ -1272,7 +1273,7 @@ fn map_names_are_those_of_the_date(
         }
         if date == summary.end {
             // Terrain that no one owns, in the color of the realm around it
-            let filled: Vec<u16> = ws
+            let filled: Vec<ColorIdx> = ws
                 .gamestate()
                 .locations
                 .iter()
@@ -1281,7 +1282,7 @@ fn map_names_are_those_of_the_date(
                     ws.owner_at_timeline_date(idx).real_id().is_none()
                         && ws.location_info(idx).owner.is_some()
                 })
-                .filter_map(|idx| Some(ws.center_at(idx)?.value()))
+                .filter_map(|idx| ws.center_at(idx))
                 .collect();
             let named = lands(&names)
                 .flat_map(|(_, land)| land)
@@ -1320,7 +1321,7 @@ fn map_names_are_those_of_the_date(
     assert!(named(ws) <= religious);
     // Terrain that the map paints in the color of the religion around it is named with it.
     let names = ws.presenter(localization).map_names();
-    let unreligious = |id: &&u16| {
+    let unreligious = |id: &&ColorIdx| {
         let location = ws.gamestate().locations.index(by_color[*id]).location();
         location.religion.is_none()
     };
@@ -1362,7 +1363,7 @@ fn map_names_are_those_of_the_date(
     let only: Vec<_> = lands(&names).collect();
     assert_eq!(only.len(), 1);
     assert_eq!(only[0].0.text, country.country.name);
-    assert_eq!(only[0].1, [ws.center_at(location).unwrap().value()]);
+    assert_eq!(only[0].1, [ws.center_at(location).unwrap()]);
 
     // A selected country is named over the same land as without a selection,
     // the terrain that the map paints in its color too.

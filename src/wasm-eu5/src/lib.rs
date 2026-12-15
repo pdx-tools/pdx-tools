@@ -1468,7 +1468,11 @@ impl Eu5MapNames {
     /// The map color ids of the land of each name, in the order of the names.
     #[wasm_bindgen]
     pub fn locations(&self) -> Vec<u16> {
-        self.0.locations().to_vec()
+        self.0
+            .locations()
+            .iter()
+            .map(|color| color.value())
+            .collect()
     }
 }
 
