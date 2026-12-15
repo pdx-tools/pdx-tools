@@ -350,6 +350,79 @@ it("changes the map for the names alone only every few frames", () => {
   expect(drawn[0].alpha).toBeCloseTo(40 / 180);
 });
 
+it("keeps a name in its place as its land changes a little, as over a step of the timeline", () => {
+  const { layer, drawn, names } = open();
+  layer.draw(view(0));
+  now += 1000;
+  layer.draw(view(0));
+  const [{ x }] = drawn;
+  // France takes the land to its east, which moves the best place for its name.
+  const east: number[] = [];
+  for (let y = 105; y < 200; y += CELL) {
+    for (let x = 605; x < 700; x += CELL) east.push(locationAt(x, y));
+  }
+  const count = names.names[0].locationCount + east.length;
+  layer.setNames({
+    names: [{ text: "France", locationCount: count, pieceCount: count }],
+    locations: Uint16Array.from([...names.locations, ...east]),
+  });
+  now += 1000;
+  layer.draw(view(0));
+  now += 1000;
+  layer.draw(view(0));
+  expect(drawn.map((name) => name.x)).toEqual([x]);
+});
+
+it("draws a name that keeps its place again in the color of its new land", () => {
+  const { layer, drawn, loads, names } = open();
+  const colors = new Uint32Array(0x10000).fill(0xffffff);
+  layer.setColors(colors);
+  layer.draw(view(0));
+  now += 1000;
+  layer.draw(view(0));
+  const [{ x }] = drawn;
+  const before = loads();
+  // A step of the timeline gives France dark land to its east.
+  const east: number[] = [];
+  for (let y = 105; y < 200; y += CELL) {
+    for (let x = 605; x < 700; x += CELL) east.push(locationAt(x, y));
+  }
+  const step = colors.slice();
+  for (const id of east) step[id] = 0x000000;
+  layer.setColors(step);
+  const count = names.names[0].locationCount + east.length;
+  layer.setNames({
+    names: [{ text: "France", locationCount: count, pieceCount: count }],
+    locations: Uint16Array.from([...names.locations, ...east]),
+  });
+  now += 1000;
+  layer.draw(view(0));
+  now += 1000;
+  layer.draw(view(0));
+  expect(drawn.map((name) => name.x)).toEqual([x]);
+  expect(loads()).toBe(before + 1);
+});
+
+it("draws again only the names whose colors change", () => {
+  const { layer, drawn, loads } = open(SMALL);
+  const colors = new Uint32Array(0x10000).fill(0x203040);
+  layer.setColors(colors);
+  layer.draw(view(0));
+  now += 1000;
+  layer.draw(view(0));
+  const before = loads();
+  // A step of the timeline that colors other land
+  layer.setColors(colors.slice().fill(0xffff00, 0, 10));
+  now += 1000;
+  layer.draw(view(0));
+  expect(loads()).toBe(before);
+  expect(drawn).toHaveLength(2);
+  layer.setColors(new Uint32Array(0x10000).fill(0xffff00));
+  now += 1000;
+  layer.draw(view(0));
+  expect(loads()).toBe(before + 2);
+});
+
 it("places names that come with every frame, as on a playing timeline", () => {
   // Each look at the clock takes a millisecond, so placing ten realms takes frames.
   vi.spyOn(performance, "now").mockImplementation(() => now++);

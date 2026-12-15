@@ -29,8 +29,14 @@ function realm(text: string, has: (x: number, y: number) => boolean): RealmName 
 const box = (x: number, y: number, width: number, height: number) => (px: number, py: number) =>
   px > x && px < x + width && py > y && py < y + height;
 
-function place(names: RealmName[], scale = 1, isWater: NamedMap["isWater"] = () => false) {
-  const placing = placeNames(names, scale, { worldWidth: WORLD, locationAt, isWater }, measure);
+function place(
+  names: RealmName[],
+  scale = 1,
+  isWater: NamedMap["isWater"] = () => false,
+  last?: Map<string, PlacedName>,
+) {
+  const map = { worldWidth: WORLD, locationAt, isWater };
+  const placing = placeNames(names, scale, map, measure, last);
   for (;;) {
     const { done, value } = placing.next();
     if (done) return value;
@@ -109,6 +115,58 @@ describe("placeNames", () => {
       const [x, y] = [Math.cos(placed.angle), Math.sin(placed.angle)].map((d) => end * width * d);
       expect(own.has(locationAt(placed.x + x, placed.y + y))).toBe(true);
     }
+  });
+
+  it("keeps a name in its last place while it still fits there", () => {
+    const pomerania = realm("Pomerania", box(100, 100, 300, 60));
+    const [placed] = place([pomerania]);
+    const was = { ...placed, x: placed.x - 20 };
+    expect(place([pomerania], 1, undefined, new Map([["Pomerania", was]]))).toEqual([was]);
+    // Off its land, it takes its best place again.
+    const off = { ...placed, x: placed.x + 400 };
+    expect(place([pomerania], 1, undefined, new Map([["Pomerania", off]]))).toEqual([placed]);
+  });
+
+  it("leaves a lean that its land no longer has", () => {
+    // Too compact to lean, so its name is upright.
+    const saxony = realm("Saxony", box(100, 100, 120, 100));
+    const [upright] = place([saxony]);
+    expect(upright.angle).toBe(0);
+    const leaning = new Map([["Saxony", { ...upright, angle: Math.PI / 5 }]]);
+    expect(place([saxony], 1, undefined, leaning)).toEqual([upright]);
+  });
+
+  it("leaves the last place of a later name to it, unless it would go itself", () => {
+    const meissen = realm("Meissen", box(600, 100, 60, 60));
+    const held = (on: PlacedName) => new Map([["Meissen", { ...place([meissen])[0], ...on }]]);
+    // Meissen's name was on land that Saxony has now, where Saxony's name would go.
+    const saxony = realm("Saxony", box(100, 100, 400, 60));
+    const [fresh] = place([saxony, meissen]);
+    const [aside] = place([saxony, meissen], 1, undefined, held(fresh));
+    expect(aside.realm).toBe(saxony);
+    expect(aside.x).not.toBe(fresh.x);
+    // A name that showed takes the place when it has no other.
+    const anhalt = realm("Anhalt", box(100, 100, 80, 30));
+    const [only] = place([anhalt]);
+    expect(place([anhalt, meissen], 1, undefined, held(only))[0].realm).not.toBe(anhalt);
+    const last = new Map([...held(only), ["Anhalt", only]]);
+    expect(place([anhalt, meissen], 1, undefined, last)[0]).toEqual(only);
+  });
+
+  it("keeps showing a major name that falls a few places", () => {
+    const others = Array.from({ length: 20 }, (_, i) =>
+      realm(`R${i}`, box(20 + (i % 10) * 90, 300 + Math.floor(i / 10) * 60, 60, 40)),
+    );
+    // A third of its land is another's, so that only a major name shows on it.
+    const poland = realm(
+      "Wielkopolska",
+      (x, y) => box(400, 100, 150, 20)(x, y) && Math.floor(x / CELL) % 3 !== 0,
+    );
+    const major = place([...others.slice(1), poland]).find((name) => name.realm === poland);
+    expect(major).toBeDefined();
+    expect(place([...others, poland]).map((name) => name.realm)).not.toContain(poland);
+    const last = new Map([["Wielkopolska", major!]]);
+    expect(place([...others, poland], 1, undefined, last)).toContainEqual(major);
   });
 
   it("lets the earlier name win where two do not fit", () => {

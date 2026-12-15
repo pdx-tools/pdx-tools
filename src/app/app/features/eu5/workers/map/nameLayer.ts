@@ -74,7 +74,16 @@ const HALO = 4;
 const LINE = 1.6;
 
 /** A part of the atlas with the picture of a name, and the size of its letters there */
-type Picture = { x: number; y: number; width: number; height: number; size: number };
+type Picture = {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  size: number;
+  ink: string;
+  /** In an ink from before the colors changed, until it is drawn again */
+  stale: boolean;
+};
 
 /** A name in the view: its middle in the world, and the size of its letters in device pixels */
 type Seen = {
@@ -175,8 +184,19 @@ export class MapNameLayer {
   /** Take the color of each location, by color id. The ink of a name comes from its land. */
   setColors(colors: Uint32Array): void {
     this.colors = colors;
-    this.clearAtlas();
+    // A step of the timeline changes the colors of few realms. The other
+    // names keep their pictures, and the rest show theirs until they are drawn again.
+    for (const [name, picture] of this.pictures) {
+      picture.stale = inkKey(this.inkOf(name)) !== picture.ink;
+    }
     this.dirty = true;
+  }
+
+  /** The ink of a name, from its land */
+  private inkOf(name: PlacedName) {
+    const land = this.colors ? meanColor(this.colors, name.realm.land) : GRAY;
+    // The size at the low end, so that the ink is the same wherever in the band the name shows.
+    return inkOn(land, name.size * this.band);
   }
 
   /** Give the names their shapes, only when they are about to show. */
@@ -258,7 +278,10 @@ export class MapNameLayer {
       this.due = false;
       // The low end of the band, so that a name in it has at least the room that it was given.
       const low = BAND ** Math.floor(Math.log(scale) / Math.log(BAND));
-      const names = placeNames(this.names, low, this.map, this.measure);
+      const last = new Map(
+        low === this.band ? [...this.shown].map(([k, { name }]) => [k, name]) : [],
+      );
+      const names = placeNames(this.names, low, this.map, this.measure, last);
       this.placing = { band: low, names };
     }
 
@@ -292,6 +315,11 @@ export class MapNameLayer {
     }
     this.band = band;
     this.leaving = [...before.values()].map(({ name }) => name);
+    // A name that keeps its picture can have new land, of another color.
+    for (const { name } of this.shown.values()) {
+      const picture = this.pictures.get(name);
+      if (picture) picture.stale ||= inkKey(this.inkOf(name)) !== picture.ink;
+    }
   }
 
   /** Give the map the names of this view for its next frame, when it or the names changed. */
@@ -390,7 +418,7 @@ export class MapNameLayer {
     const end = performance.now() + BUDGET;
     const inView = new Set(seen.map(({ name }) => name));
     for (const name of inView) {
-      if (this.pictures.has(name)) continue;
+      if (this.pictures.get(name)?.stale === false) continue;
       if (performance.now() > end) {
         this.dirty = true;
         break;
@@ -448,15 +476,13 @@ export class MapNameLayer {
     }
     if (width > atlas.width || pen.y + height > atlas.height) return null;
 
-    const land = this.colors ? meanColor(this.colors, name.realm.land) : GRAY;
-    // The size at the low end, so that the ink is the same wherever in the band the name shows.
-    const ink = inkOn(land, name.size * this.band);
+    const ink = this.inkOf(name);
     this.map.loadLabel(
       pen.x,
       pen.y,
       drawPicture(this.ctx, name, { width, height, size, halo }, ink),
     );
-    const picture = { x: pen.x, y: pen.y, width, height, size };
+    const picture = { x: pen.x, y: pen.y, width, height, size, ink: inkKey(ink), stale: false };
     this.pictures.set(name, picture);
     pen.x += width;
     pen.row = Math.max(pen.row, height);
@@ -510,6 +536,8 @@ export class MapNameLayer {
     );
   }
 }
+
+const inkKey = ({ letters, halo }: { letters: string; halo: string }) => `${letters} ${halo}`;
 
 const modulo = (value: number, by: number) => ((value % by) + by) % by;
 
