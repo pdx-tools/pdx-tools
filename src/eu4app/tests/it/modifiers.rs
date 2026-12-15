@@ -514,6 +514,7 @@ fn war(attackers: &[&str], defenders: &[&str]) -> ActiveWar {
         defenders: tags(defenders),
         original_attacker: CountryTag::NONE,
         original_defender: CountryTag::NONE,
+        outcome: None,
     }
 }
 

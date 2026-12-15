@@ -6,8 +6,9 @@ import { getEu4Worker } from "../worker";
 import { captureException } from "@/lib/captureException";
 
 /**
- * Provinces on the map: the one with the pointer, else the focused one, is
- * lit, and going to one pans the map to it, clear of the sheet.
+ * Provinces on the map: the ones with the pointer, else the ones with keyboard
+ * focus, else the province picked on the map, are lit, and going to one pans
+ * the map to it, clear of the sheet.
  */
 export function useProvinceOnMap() {
   const map = useEu4Map();
@@ -25,8 +26,8 @@ export function useProvinceOnMap() {
     () => ({
       hover: highlight.hover,
       focus: highlight.focus,
-      go: (provinceId: number) =>
-        void panToProvince(provinceId, sheet.containerRef.current?.getBoundingClientRect().width),
+      go: (provinces: number | readonly number[]) =>
+        void panToProvince(provinces, sheet.containerRef.current?.getBoundingClientRect().width),
     }),
     [highlight, panToProvince, sheet],
   );
@@ -35,42 +36,56 @@ export function useProvinceOnMap() {
 /**
  * A user of the highlight that every province list of the map shares. It
  * lets go of only what it holds, so one that unmounts, as a scrolled row
- * does, leaves the others' province lit.
+ * does, leaves the others' provinces lit.
  */
 export function provinceHighlight(map: MapController) {
   const s = highlightOf(map);
   const owner = {};
+  const held = (provinces: number | readonly number[]) => ({
+    ids: typeof provinces === "number" ? [provinces] : provinces,
+    owner,
+  });
   return {
-    hover: (provinceId: number | null) => {
-      if (provinceId === null && s.hovered?.owner !== owner) return;
-      s.hovered = provinceId === null ? null : { id: provinceId, owner };
+    hover: (provinces: Provinces) => {
+      if (provinces === null && s.hovered?.owner !== owner) return;
+      s.hovered = provinces === null ? null : held(provinces);
       applyHighlight(map, s);
     },
-    focus: (provinceId: number | null) => {
-      if (provinceId === null && s.focused?.owner !== owner) return;
-      s.focused = provinceId === null ? null : { id: provinceId, owner };
+    focus: (provinces: Provinces) => {
+      // A click focuses too, but only keyboard focus lights, so a clicked row lets go with the pointer
+      const keyboard = globalThis.document?.activeElement?.matches(":focus-visible") !== false;
+      if (provinces !== null && keyboard) {
+        s.focused = held(provinces);
+      } else if (s.focused?.owner === owner) {
+        s.focused = null;
+      } else {
+        return;
+      }
       applyHighlight(map, s);
     },
   };
 }
 
-type Held = { id: number; owner: object };
+/** Light the province picked on the map, by its color index, when no list holds the highlight. */
+export function selectProvince(map: MapController, colorIndex: number | null) {
+  const s = highlightOf(map);
+  s.selected = colorIndex;
+  applyHighlight(map, s);
+}
 
-/**
- * The map has one highlight, which province details sets too, so letting go
- * puts back what was lit before.
- */
+type Provinces = number | readonly number[] | null;
+type Held = { ids: readonly number[]; owner: object };
+
 type Highlight = {
   hovered: Held | null;
   focused: Held | null;
+  /** The color index of the province picked on the map */
+  selected: number | null;
   /** The map's color index of each province ID, once the worker answers. */
   colorIndex: Uint16Array | null;
-  /** What the map shows once the rows let go. */
-  rest: number | undefined;
-  /** The rows have taken the highlight since they last let go. */
-  engaged: boolean;
-  shown: number | undefined;
-  busy: boolean;
+  loading: boolean;
+  /** The color indices last sent to the map, joined */
+  sent: string;
 };
 
 const highlights = new WeakMap<MapController, Highlight>();
@@ -81,62 +96,42 @@ function highlightOf(map: MapController) {
     s = {
       hovered: null,
       focused: null,
+      selected: null,
       colorIndex: null,
-      rest: undefined,
-      engaged: false,
-      shown: undefined,
-      busy: false,
+      loading: false,
+      sent: "",
     };
     highlights.set(map, s);
   }
   return s;
 }
 
-/** Ask the map for the wanted highlight, one call at a time, so the latest wish wins. */
+/** Send the map what should be lit now. The map's calls run in order, so the last one wins. */
 function applyHighlight(map: MapController, s: Highlight) {
-  if (s.busy) return;
+  const held = (s.hovered ?? s.focused)?.ids;
   const colorIndex = s.colorIndex;
-  if (!colorIndex) {
-    s.busy = true;
-    // A failure is asked again at the next wish.
+  if (held && !colorIndex) {
+    if (s.loading) return;
+    s.loading = true;
+    // A failure is asked again at the next change.
     void getEu4Worker()
       .eu4GetProvinceIdToColorIndex()
-      .then(
-        (x) => {
-          s.colorIndex = x;
-          s.busy = false;
-          applyHighlight(map, s);
-        },
-        (error) => {
-          s.busy = false;
-          captureException(error);
-        },
-      );
+      .then((x) => {
+        s.colorIndex = x;
+        applyHighlight(map, s);
+      }, captureException)
+      .finally(() => (s.loading = false));
     return;
   }
-  const held = s.hovered ?? s.focused;
-  const lit = held === null ? null : (colorIndex[held.id] ?? null);
-  // What to put back: the map's highlight when the rows take it, or once
-  // another, such as a province picked on the map, changes it.
-  if (s.engaged ? map.highlighted !== s.shown : lit !== null) {
-    s.engaged = true;
-    s.rest = map.highlighted;
-    s.shown = map.highlighted;
-  }
-  if (!s.engaged) return;
-  const want = lit ?? s.rest;
-  if (want === s.shown) {
-    if (lit === null) s.engaged = false;
-    return;
-  }
-  s.busy = true;
+  const lit =
+    held && colorIndex
+      ? held.flatMap((id) => colorIndex[id] ?? [])
+      : s.selected === null
+        ? []
+        : [s.selected];
+  if (lit.join() === s.sent) return;
+  s.sent = lit.join();
   const done =
-    want === undefined ? map.unhighlightProvince() : map.highlightProvince({ colorIndex: want });
-  void Promise.resolve(done)
-    .catch(captureException)
-    .finally(() => {
-      s.shown = want;
-      s.busy = false;
-      applyHighlight(map, s);
-    });
+    lit.length === 0 ? map.unhighlightProvince() : map.highlightProvince({ colorIndices: lit });
+  void Promise.resolve(done).catch(captureException);
 }

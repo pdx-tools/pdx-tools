@@ -3,22 +3,31 @@ import type { ReactNode } from "react";
 import { Sheet } from "@/components/Sheet";
 import { Button } from "@/components/Button";
 import { cx } from "class-variance-authority";
-import PlusCircleIcon from "@heroicons/react/24/solid/PlusCircleIcon";
 import { MenuUnfoldIcon } from "@/components/icons/MenuUnfoldIcon";
 import { MenuFoldIcon } from "@/components/icons/MenuFoldIcon";
+import ArrowLeftIcon from "@heroicons/react/24/outline/ArrowLeftIcon";
 
-export const SheetExpansion = ({ children, title }: { children: ReactNode; title: string }) => {
+/** A drilldown sheet over the chart drawer. It's non-modal so the map stays
+ * visible and interactive while it's open. */
+export const SheetExpansion = ({
+  children,
+  title,
+  open,
+  onOpenChange,
+  onBack,
+}: {
+  children: ReactNode;
+  title: ReactNode;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onBack?: () => void;
+}) => {
   const [expanded, setExpanded] = useState(false);
   return (
-    <Sheet modal={true}>
-      <Sheet.Trigger asChild>
-        <Button variant="ghost" shape="none">
-          <span className="sr-only">{title}</span>
-          <PlusCircleIcon className="h-5 w-5 fill-sky-400/50" />
-        </Button>
-      </Sheet.Trigger>
+    <Sheet modal={false} open={open} onOpenChange={onOpenChange}>
       <Sheet.Content
         side="right"
+        onInteractOutside={(e) => e.preventDefault()}
         className={cx(
           "flex flex-col bg-white pt-4 transition-[width] duration-200 dark:bg-slate-900",
           expanded ? "w-full" : "w-[800px] max-w-full",
@@ -34,6 +43,12 @@ export const SheetExpansion = ({ children, title }: { children: ReactNode; title
             )}
             <span className="sr-only">{expanded ? "Fold" : "Expand"}</span>
           </Button>
+          {onBack && (
+            <Button variant="ghost" shape="square" onClick={onBack}>
+              <ArrowLeftIcon className="h-4 w-4" />
+              <span className="sr-only">Back</span>
+            </Button>
+          )}
           <Sheet.Title>{title}</Sheet.Title>
         </Sheet.Header>
         <Sheet.Body className="px-4 pt-6">{children}</Sheet.Body>

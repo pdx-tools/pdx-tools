@@ -1,4 +1,7 @@
+import { useState } from "react";
+import PlusCircleIcon from "@heroicons/react/24/solid/PlusCircleIcon";
 import type { FailedHeir, RunningMonarch } from "../../types/models";
+import { Button } from "@/components/Button";
 import { formatFloat, formatInt } from "@/lib/format";
 import { Flag, PersonalityAvatar } from "@/features/eu4/components/avatars";
 import { createColumnHelper } from "@/lib/tanstack-table";
@@ -6,6 +9,22 @@ import { DataTable } from "@/components/DataTable";
 import { HelpTooltip } from "@/components/HelpTooltip";
 import { SheetExpansion } from "../../components/SheetExpansion";
 import { RulerName } from "./RulerName";
+
+function FailedHeirs({ ruler }: { ruler: RunningMonarch }) {
+  const [open, setOpen] = useState(false);
+  const title = `Abdicated or deceased heirs before ${ruler.name}`;
+  return (
+    <>
+      <Button variant="ghost" shape="none" onClick={() => setOpen(true)}>
+        <span className="sr-only">{title}</span>
+        <PlusCircleIcon className="h-5 w-5 fill-sky-400/50" />
+      </Button>
+      <SheetExpansion title={title} open={open} onOpenChange={setOpen}>
+        <DataTable columns={heirColumns} data={ruler.failed_heirs} />
+      </SheetExpansion>
+    </>
+  );
+}
 
 interface CountryRulersTableProps {
   rulers: RunningMonarch[];
@@ -16,11 +35,7 @@ const columns = [
   columnHelper.display({
     id: "actions",
     cell: ({ row }) =>
-      row.original.failed_heirs.length == 0 ? null : (
-        <SheetExpansion title={`Abdicated or deceased heirs before ${row.original.name}`}>
-          <DataTable columns={heirColumns} data={row.original.failed_heirs} />
-        </SheetExpansion>
-      ),
+      row.original.failed_heirs.length == 0 ? null : <FailedHeirs ruler={row.original} />,
   }),
 
   columnHelper.accessor("name", {
