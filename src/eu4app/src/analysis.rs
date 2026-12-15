@@ -35,8 +35,8 @@ pub fn army_size(country: &Country) -> f32 {
         .sum()
 }
 
-/// The ships in a country's navies, of every type, transports too, as the
-/// Health Heatmap counts them.
+/// The ships in a country's navies, of every type, transports too: the
+/// Health Heatmap's warships and transports.
 pub fn ships(country: &Country) -> f32 {
     country
         .navies

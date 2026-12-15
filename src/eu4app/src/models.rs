@@ -513,36 +513,11 @@ pub enum Reparse {
     OtherCampaign,
 }
 
+/// A leader's pips, for the Health Heatmap. An admiral has no siege.
 #[derive(Serialize, Clone, Debug)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-pub struct HealthDatum {
-    pub color: u8,
-    pub value: f32,
-}
-
-#[derive(Serialize, Clone, Debug)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-pub struct HealthDatumOptional {
-    pub color: u8,
-    pub value: Option<f32>,
-}
-
-/// A stat of the health grid that has a breakdown
-#[derive(Serialize, Clone, Debug)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-pub struct HealthStat {
-    pub color: u8,
-    pub value: f64,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "tsify", tsify(optional))]
-    pub range: Option<(f64, f64)>,
-}
-
-#[derive(Serialize, Clone, Debug)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-pub struct LeaderDatum {
-    pub color: u8,
-    pub value: f32,
+pub struct HealthLeader {
+    pub name: String,
     pub fire: u16,
     pub shock: u16,
     pub maneuver: u16,
@@ -552,49 +527,66 @@ pub struct LeaderDatum {
 #[derive(Serialize, Clone, Debug)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 pub struct HealthTechnology {
-    pub color: u8,
-    pub value: f32,
     pub adm: u8,
     pub dip: u8,
     pub mil: u8,
 }
 
+/// A country's state of the Health Heatmap, as raw values. None is a value
+/// that the country lacks or that the save can't tell.
 #[derive(Serialize, Debug)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase")]
 pub struct CountryHealth {
     pub tag: CountryTag,
     pub name: String,
+    /// The composition behind the army and navy figures
     pub armed_forces: CountryArmedForces,
 
     // economy
-    pub core_income: HealthDatum,
-    pub treasury_balance: HealthDatum,
-    pub development: HealthDatum,
-    pub buildings: HealthDatum,
-    pub inflation: HealthDatum,
+    /// Last month's taxation, production, trade and gold
+    pub income: f32,
+    pub treasury: f32,
+    pub loans: f32,
+    /// Last month's recurring income less its recurring expenses: one-time
+    /// items, like loans, buildings and raising armies, are left out
+    pub monthly_balance: f32,
+    pub development: f32,
+    pub inflation: f32,
 
     // army
-    pub best_general: LeaderDatum,
-    pub land_morale: HealthStat,
-    pub discipline: HealthStat,
-    pub army_tradition: HealthDatum,
-    pub net_manpower: HealthDatum,
-    pub force_strength: HealthDatum,
-    pub professionalism: HealthDatum,
-    pub max_manpower: HealthDatum,
+    /// The men in every land regiment, mercenaries included, in thousands
+    pub army: f32,
+    /// The manpower pool, in thousands
+    pub manpower: f32,
+    /// The manpower pool once the regiments are reinforced, in thousands. A
+    /// deficit is negative.
+    pub net_manpower: f32,
+    pub max_manpower: f32,
+    pub land_morale: Option<StatSummary>,
+    pub discipline: Option<StatSummary>,
+    /// None in a save from before 1.30, which brought professionalism
+    pub professionalism: Option<f32>,
+    pub army_tradition: f32,
+    pub best_general: Option<HealthLeader>,
 
     // navy
-    pub best_admiral: LeaderDatum,
-    pub naval_morale: HealthDatumOptional,
-    pub navy_tradition: HealthDatum,
-    pub ships: HealthDatum,
+    /// Heavy ships, light ships and galleys: transports are left out
+    pub warships: usize,
+    pub naval_morale: Option<f32>,
+    pub navy_tradition: f32,
+    pub best_admiral: Option<HealthLeader>,
 
-    // other
-    pub stability: HealthDatum,
+    // state
     pub technology: HealthTechnology,
-    pub ideas: HealthDatum,
-    pub corruption: HealthDatum,
+    /// Every idea unlocked across the idea groups, national ideas included
+    pub ideas_unlocked: u32,
+    pub stability: f32,
+    pub war_exhaustion: f32,
+    /// A fraction: 1.0 is 100% overextension
+    pub overextension: f32,
+    /// The wars the country is in
+    pub wars: Vec<String>,
 }
 
 #[derive(Serialize, Debug)]

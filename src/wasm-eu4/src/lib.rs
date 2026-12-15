@@ -404,6 +404,11 @@ impl SaveFile {
         Ok(js_sys::Uint16Array::from(&[x, y][..]))
     }
 
+    pub fn owned_provinces(&self, tag: &str) -> Result<Vec<u16>, JsError> {
+        let provinces = self.ws.owned_provinces(parse_tag(tag)?);
+        Ok(provinces.into_iter().map(ProvinceId::as_u16).collect())
+    }
+
     pub fn province_id_to_color_index(&self) -> Vec<u16> {
         self.ws.color_index().to_vec()
     }

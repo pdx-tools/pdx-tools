@@ -28,6 +28,13 @@ impl Eu4Workspace<'_> {
             .unwrap_or((3000, 600))
     }
 
+    /// The provinces that a country owns in the save
+    pub fn owned_provinces(&self, tag: CountryTag) -> Vec<ProvinceId> {
+        let provinces = &self.query.save().game.provinces;
+        let owned = provinces.iter().filter(|(_, x)| x.owner == Some(tag));
+        owned.map(|(id, _)| *id).collect()
+    }
+
     pub fn map_quick_tip(
         &self,
         province_id: ProvinceId,
