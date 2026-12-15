@@ -410,7 +410,8 @@ impl MapViewport {
     /// Whether all of `rect` fits in the region that the insets do not cover,
     /// within the zoom limits. The margin can be less than a frame gives.
     pub fn can_frame(&self, rect: WorldRect<f32>, insets: ViewportInsets) -> bool {
-        self.frame_zoom(rect, insets, 0.0) >= self.min_zoom()
+        self.frame_zoom(rect, insets, 0.0)
+            >= Self::min_zoom_for_canvas(self.canvas_size, self.map_size)
     }
 
     /// The zoom that fits `rect` and a `margin` on each side in the region

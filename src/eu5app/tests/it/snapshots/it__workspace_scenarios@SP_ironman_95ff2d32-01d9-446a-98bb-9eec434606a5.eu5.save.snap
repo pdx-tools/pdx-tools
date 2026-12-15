@@ -35,6 +35,9 @@ input_file: src/eu5app/tests/it/saves.d/SP_ironman_95ff2d32-01d9-446a-98bb-9eec4
     "markets_of_a_country": 1,
     "markets_with_unowned": 58
   },
+  "mode_scope_matrix": {
+    "player_rows": 1
+  },
   "most_foreign_building": "banking_office 554",
   "players_outside_the_great_powers": 1,
   "projection": "0xfb5905a5bdef5d5d",
