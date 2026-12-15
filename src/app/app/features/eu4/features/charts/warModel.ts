@@ -113,6 +113,7 @@ export function warModel(war: WarInfo) {
   };
 
   return {
+    war,
     end,
     landBattles,
     navalBattles,
@@ -155,6 +156,8 @@ const HEAD = 40;
 const SEA = 32;
 const HALF = 84;
 
+type Placed<T> = T & { y: number };
+
 /**
  * The row table that the names, the chart and the numbers are all laid out
  * from, so they align without measuring. A camp's sea band, with charted
@@ -172,30 +175,100 @@ export function frontLayout(
     ...(landBattles.length > 0 ? (["land"] as const) : []),
     ...(navalBattles.length > 0 && sea.length === 0 ? (["sea"] as const) : []),
   ];
-  const campRow = (camp: Camp, expanded: boolean) =>
-    campRows(camp, expanded).map((row) => ({ kind: "camp" as const, camp, row, h: ROW }));
-  const above = campRow(attackers, expanded.attackers);
-  const below = campRow(defenders, expanded.defenders);
+  const rowsAbove = campRows(attackers, expanded.attackers);
+  const rowsBelow = campRows(defenders, expanded.defenders);
   const forts = attackers.total.forts.length + defenders.total.forts.length > 0;
-  const chart = land.length + sea.length + above.length + below.length > 0 || forts;
+  const chart = land.length + sea.length + rowsAbove.length + rowsBelow.length > 0 || forts;
   const lines = ROW + GUTTER_LINE * gutter.length;
-  const half = chart ? Math.max(land.length > 0 ? HALF : 56, lines + 6) : lines;
-  const seaBand = (camp: Camp) => (sea.length > 0 ? [{ kind: "sea" as const, camp, h: SEA }] : []);
-  const rows = [
-    { kind: "head" as const, h: HEAD },
+  const halfH = chart ? Math.max(land.length > 0 ? HALF : 56, lines + 6) : lines;
+
+  // Each row goes below the last, in the order they're placed
+  let y = 0;
+  const place = <T extends { h: number }>(row: T): Placed<T> => {
+    const placed = { ...row, y };
+    y += row.h;
+    return placed;
+  };
+  const camp = (camp: Camp, rows: CampRow[]) =>
+    rows.map((row) => place({ kind: "camp" as const, camp, row, h: ROW }));
+  const seaBand = (camp: Camp) =>
+    sea.length > 0 ? place({ kind: "sea" as const, camp, h: SEA }) : null;
+  const half = (camp: Camp) => place({ kind: "half" as const, camp, h: halfH });
+
+  const head = place({ kind: "head" as const, h: HEAD });
+  const above = camp(attackers, rowsAbove);
+  const seaAbove = seaBand(attackers);
+  const attacking = half(attackers);
+  const front = place({ kind: "front" as const, h: chart ? 24 : 1 });
+  const defending = half(defenders);
+  const seaBelow = seaBand(defenders);
+  const below = camp(defenders, rowsBelow);
+
+  const rows: FrontRow[] = [
+    head,
     ...above,
-    ...seaBand(attackers),
-    { kind: "half" as const, camp: attackers, h: half },
-    { kind: "front" as const, h: chart ? 24 : 1 },
-    { kind: "half" as const, camp: defenders, h: half },
-    ...seaBand(defenders),
+    ...(seaAbove ? [seaAbove] : []),
+    attacking,
+    front,
+    defending,
+    ...(seaBelow ? [seaBelow] : []),
     ...below,
   ];
-  let y = 0;
-  const placed = rows.map((x) => {
-    const row = { ...x, y } as FrontRow;
-    y += x.h;
-    return row;
+  return {
+    rows,
+    height: y,
+    head,
+    front,
+    halves: { attacking, defending },
+    seaBands: seaAbove && seaBelow && { attacking: seaAbove, defending: seaBelow },
+    chart,
+    land,
+    sea,
+    gutter,
+  };
+}
+
+export type FrontLayout = ReturnType<typeof frontLayout>;
+
+/** Items that share a date, in the order of their first */
+function byDate<T>(xs: T[], date: (x: T) => string) {
+  const groups = new Map<string, T[]>();
+  for (const x of xs) {
+    const group = groups.get(date(x));
+    if (group) group.push(x);
+    else groups.set(date(x), [x]);
+  }
+  return [...groups.values()];
+}
+
+/**
+ * The chart's marks, at the y of their rows: each member's lane, the forts
+ * that a row took on a day, and the battles of a day, so that marks which
+ * would cover each other are one.
+ */
+export function frontMarks({ rows, land, sea }: FrontLayout) {
+  const mid = (row: FrontRow) => row.y + row.h / 2;
+  const lanes = rows.flatMap((row) =>
+    row.kind === "camp" && row.row.kind === "member"
+      ? [{ member: row.row.member, attacking: row.camp.attacking, y: mid(row) }]
+      : [],
+  );
+  const forts = rows.flatMap((row) => {
+    const at = (attacking: boolean, falls: FortFall[], y: number) =>
+      byDate(falls, (x) => x.date).map((falls) => ({ date: falls[0].date, falls, y, attacking }));
+    if (row.kind === "half" && row.camp.single) {
+      // A lone member's forts go on its name's line, by the axis
+      const line = row.camp.attacking ? row.y + row.h - ROW / 2 : row.y + ROW / 2;
+      return at(row.camp.attacking, row.camp.single.figures.forts, line);
+    }
+    if (row.kind !== "camp" || row.row.kind === "collapse") return [];
+    const falls = row.row.kind === "member" ? row.row.member.figures.forts : row.row.figures.forts;
+    return at(row.camp.attacking, falls, mid(row));
   });
-  return { rows: placed, height: y, chart, land, sea, gutter };
+  return {
+    lanes,
+    forts,
+    land: byDate(land, (x) => x.date),
+    sea: byDate(sea, (x) => x.date),
+  };
 }

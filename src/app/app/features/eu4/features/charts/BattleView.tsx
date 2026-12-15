@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { formatInt } from "@/lib/format";
 import { Flag } from "@/features/eu4/components/avatars";
 import { useEu4Worker } from "@/features/eu4/worker";
-import type { BattleInfo, WarInfo } from "../../worker/module";
+import type { BattleInfo } from "../../worker/module";
 import type { BattleSide } from "@/wasm/wasm_eu4";
 import { Tooltip } from "@/components/Tooltip";
 import { createColumnHelper } from "@/lib/tanstack-table";
@@ -15,8 +15,8 @@ import { GameIconSprite } from "../../components/icons";
 import { SheetExpansion } from "../../components/SheetExpansion";
 import { mapLink, useProvinceOnMap } from "../../hooks/useProvinceOnMap";
 import { WarFront } from "./WarFront";
-import { forces, warModel } from "./warFront";
-import type { WarModel } from "./warFront";
+import { forces, warModel } from "./warModel";
+import type { WarModel } from "./warModel";
 
 function UnitCount({
   icon,
@@ -153,7 +153,8 @@ const landColumns = battleColumns(false);
 const navalColumns = battleColumns(true);
 
 /** The verdict, the winner's spoils on the map and the war's dates */
-function WarVerdict({ war, model }: { war: WarInfo; model: WarModel }) {
+function WarVerdict({ model }: { model: WarModel }) {
+  const { war } = model;
   const onMap = useProvinceOnMap();
   const [side, camp] =
     war.outcome === "AttackerWon"
@@ -212,10 +213,10 @@ function Battles({ battles, naval }: { battles: BattleInfo[]; naval: boolean }) 
   );
 }
 
-function WarReport({ war, model }: { war: WarInfo; model: WarModel }) {
+function WarReport({ model }: { model: WarModel }) {
   return (
     <div className="flex flex-col gap-8">
-      <WarFront war={war} model={model} />
+      <WarFront model={model} />
       {model.landBattles.length > 0 && <Battles battles={model.landBattles} naval={false} />}
       {model.navalBattles.length > 0 && <Battles battles={model.navalBattles} naval={true} />}
     </div>
@@ -245,11 +246,11 @@ export function WarReportSheet({
     ),
   );
   const current = war !== null && data?.name === war ? data : null;
-  const report = useMemo(() => current && { war: current, model: warModel(current) }, [current]);
+  const model = useMemo(() => current && warModel(current), [current]);
   return (
     <SheetExpansion
       title={war ?? fallback?.title}
-      subtitle={report && <WarVerdict {...report} />}
+      subtitle={model && <WarVerdict model={model} />}
       open={war !== null || fallback !== undefined}
       onOpenChange={(open) => !open && onClose()}
       onBack={onBack}
@@ -259,8 +260,8 @@ export function WarReportSheet({
         fallback?.body
       ) : error ? (
         <Alert.Error msg={error} />
-      ) : report ? (
-        <WarReport key={war} {...report} />
+      ) : model ? (
+        <WarReport key={war} model={model} />
       ) : (
         <LoadingState />
       )}

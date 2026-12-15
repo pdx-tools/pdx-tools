@@ -13,6 +13,9 @@ export function formatInt(x: number) {
   return intFormatter.format(x);
 }
 
+/** A share of a whole as a whole percent, where a sliver shows as <1%, not 0% */
+export const formatShare = (x: number) => (x > 0 && x < 0.005 ? "<1%" : `${formatInt(x * 100)}%`);
+
 export function abbreviateInt(x: number) {
   if (x < 1000) {
     return formatInt(x);

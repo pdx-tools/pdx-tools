@@ -36,7 +36,7 @@ import {
 import { AdvisorImage } from "../../components/AdvisorImage";
 import { LeaderStats } from "../../components/LeaderStats";
 import { expandLosses } from "../../utils/losses";
-import { formatInt, sentenceCasing } from "@/lib/format";
+import { formatInt, formatShare, sentenceCasing } from "@/lib/format";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useEu4Actions, useEu4Meta, useSelectedDate } from "../../store";
 import MapIcon from "@heroicons/react/24/outline/MapIcon";
@@ -506,7 +506,7 @@ function WarFigures({ event }: { event: CountryHistoryEvent["event"] & { kind: "
       `${formatInt(losses.navyTotal)} ${losses.navyTotal === 1 ? "ship" : "ships"}`,
   ].filter((x) => x !== false);
   const parts = [
-    <>Participation {formatInt(event.our_participation_percent * 100)}%</>,
+    <>Participation {formatShare(event.our_participation_percent)}</>,
     lost.length > 0 && <>Lost {listFormat.format(lost)}</>,
     event.province_gains.length > 0 && (
       <>

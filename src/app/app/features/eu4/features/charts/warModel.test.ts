@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { expandLosses } from "../../utils/losses";
 import type { BattleInfo, WarInfo } from "../../worker/module";
-import { frontColumns, frontLayout, warModel } from "./warFront";
+import { frontColumns, frontLayout, frontMarks, warModel } from "./warModel";
 
 const country = (tag: string) => ({ tag, name: tag });
 
@@ -126,10 +126,17 @@ describe("frontColumns", () => {
   });
 });
 
-describe("frontLayout", () => {
-  const duel = (extra: Partial<WarInfo>) =>
-    frontLayout(warModel(war([member("A", 1)], [member("D", 1)], extra)), closed);
+const duel = (extra: Partial<WarInfo>) =>
+  frontLayout(warModel(war([member("A", 1)], [member("D", 1)], extra)), closed);
+const fall = (provinceId: number, date = "1521-01-01") => ({
+  date,
+  provinceId,
+  name: "",
+  takenBy: country("A"),
+  takenFrom: country("D"),
+});
 
+describe("frontLayout", () => {
   const land = battle(1, true, false);
   const sea = battle(2, false, true);
   const kinds = (layout: ReturnType<typeof duel>) => layout.rows.map((x) => x.kind);
@@ -147,14 +154,21 @@ describe("frontLayout", () => {
   });
 
   it("charts a duel's forts without battles", () => {
-    const fall = {
-      date: "1521-01-01",
-      provinceId: 1,
-      name: "",
-      takenBy: country("A"),
-      takenFrom: country("D"),
-    };
     expect(duel({}).chart).toBe(false);
-    expect(duel({ fortFalls: [fall] }).chart).toBe(true);
+    expect(duel({ fortFalls: [fall(1)] }).chart).toBe(true);
+  });
+});
+
+describe("frontMarks", () => {
+  it("makes one mark of a row's forts taken on a day, and of a day's battles", () => {
+    const fought = (location: number, date: string) => ({ ...battle(location, true, false), date });
+    const marks = frontMarks(
+      duel({
+        fortFalls: [fall(1), fall(2), fall(3, "1522-01-01")],
+        battles: [fought(4, "1521-01-01"), fought(5, "1521-01-01"), fought(6, "1523-01-01")],
+      }),
+    );
+    expect(marks.forts.map((x) => x.falls.map((fall) => fall.provinceId))).toEqual([[1, 2], [3]]);
+    expect(marks.land.map((day) => day.map((x) => x.location))).toEqual([[4, 5], [6]]);
   });
 });
