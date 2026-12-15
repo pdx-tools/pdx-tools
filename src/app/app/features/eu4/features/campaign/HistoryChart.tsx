@@ -90,7 +90,7 @@ export type HistoryChartProps = {
   /** The standings row with keyboard focus. */
   onFocusRow: (key: string | null) => void;
   onZoom: (view: [number, number] | null) => void;
-  /** Every known save while the chart does not draw some. */
+  /** Every known save while some is not read, or not in the answers on screen. */
   pending?: readonly PendingSave[] | null;
   /** The days that the axis spans: every known save, read or not. */
   axis: readonly [number, number];

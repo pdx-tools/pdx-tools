@@ -294,7 +294,15 @@ function WorldFigure({ campaign, selection, figure }: FigureProps<"world">) {
     () => worldData(result.world, snapshotIds, campaign.saves),
     [result, snapshotIds, campaign.saves],
   );
-  return <CampaignView campaign={campaign} figure={figure} data={data} chart={null} />;
+  return (
+    <CampaignView
+      campaign={campaign}
+      selection={selection}
+      figure={figure}
+      data={data}
+      chart={null}
+    />
+  );
 }
 
 /** The world total as the one row of the chart. */
@@ -333,6 +341,7 @@ function ProvincesFigure({
   return (
     <CampaignView
       campaign={campaign}
+      selection={selection}
       figure={figure}
       data={data}
       chart={null}
@@ -437,7 +446,15 @@ function CountryFigure({
       unclear: unclearTags(result.series),
     };
   }, [result, snapshotIds, campaign.saves]);
-  return <CampaignView campaign={campaign} figure={figure} data={data} chart={chart} />;
+  return (
+    <CampaignView
+      campaign={campaign}
+      selection={selection}
+      figure={figure}
+      data={data}
+      chart={chart}
+    />
+  );
 }
 
 /** By use: the use view, with the sheet's foot of the chart's countries. */
@@ -506,6 +523,7 @@ function ManaCountryFigure({
   return (
     <CampaignView
       campaign={campaign}
+      selection={selection}
       figure={figure}
       data={data}
       chart={chart}
@@ -517,6 +535,7 @@ function ManaCountryFigure({
 
 function CampaignView({
   campaign,
+  selection,
   figure,
   data,
   chart,
@@ -526,6 +545,8 @@ function CampaignView({
   table,
 }: {
   campaign: Eu4Campaign;
+  /** The snapshots that `data` answers. */
+  selection: AnalysisSelection;
   figure: CampaignFigure;
   data: CampaignData;
   chart: ChartCountries | null;
@@ -637,14 +658,15 @@ function CampaignView({
     null;
   const laneEnd = openColumn >= 0 ? days[openColumn] : (days.at(-1) ?? 0);
 
-  // Until the chart draws every known save, the axis marks each save: filled once read. A read
-  // save is drawn only with the next answers, so its mark, and the axis it holds, stay until then.
+  // Until every known save is read and asked of, the axis marks each save: filled once read. A
+  // save read since the answers on screen were asked stays a mark, and holds the axis, until
+  // the next answers come.
   const pending = useMemo(() => {
-    const drawn = new Set(columns.map((x) => x.save.key));
-    return campaign.saves.every((x) => drawn.has(x.save.key))
-      ? null
-      : campaign.saves.map((x) => ({ day: dayNumber(x.date), status: x.status }));
-  }, [campaign.saves, columns]);
+    const asked = new Set(selection.ids);
+    return campaign.saves.some((x) => !x.snapshot || !asked.has(x.snapshot.id))
+      ? campaign.saves.map((x) => ({ day: dayNumber(x.date), status: x.status }))
+      : null;
+  }, [campaign.saves, selection]);
   // The filter's countries that have no mana figures.
   const filterTags = new Set(chart?.tags ?? []);
   const missing = (mana?.notCarried ?? []).filter(
