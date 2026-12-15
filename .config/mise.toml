@@ -99,9 +99,8 @@ hide = true
 depends = ["pnpm-install"]
 description = "Generate TypeScript types"
 dir = "./src/app"
-env.CLOUDFLARE_ENV = false
 run = [
-    "pnpm exec wrangler types",
+    "pnpm exec cf workers types",
     "pnpm exec react-router typegen",
 ]
 hide = true
@@ -129,7 +128,7 @@ env.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_PDX_DB = """
 {%- set connection = 'postgres://' ~ (get_env(name='DATABASE_USER', default=env.DATABASE_USER) | urlencode_strict) ~ ':' ~ (get_env(name='DATABASE_PASSWORD', default=env.DATABASE_PASSWORD) | urlencode_strict) ~ '@127.0.0.1:' ~ (env?.PDX_DEV_DATABASE_PORT or '5432') ~ '/postgres' -%}
 {{- get_env(name='CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_PDX_DB', default=connection) -}}
 """
-run = ["pnpm exec react-router dev --port {{ get_env(name='PDX_DEV_APP_PORT', default='3001') }} --strictPort"]
+run = ["pnpm exec react-router dev --port {{ get_env(name='PDX_DEV_APP_PORT', default='3001') }} --strictPort --mode {{ get_env(name='PDX_DEV_APP_MODE', default='development') }}"]
 
 [tasks."dev:map"]
 description = "Run the sample map demo without compiling Rust"
@@ -171,7 +170,7 @@ env.PDX_DEV_DOCS_PORT = "4421"
 env.PDX_DEV_API_PORT = "8182"
 env.PDX_DEV_DATABASE_PORT = "5532"
 env.PDX_DEV_DATABASE_NAME = "dev-2"
-env.CLOUDFLARE_ENV = "local-secondary"
+env.PDX_DEV_APP_MODE = "local-secondary"
 run = "mise run dev"
 
 [tasks."test:wasm"]

@@ -50,7 +50,7 @@ export const pdxSteam = ({ context }: { context: PdxRouteContext }) => {
     },
     getPlayerName: async (steamUid: string) => {
       const params = new URLSearchParams([
-        ["key", apiKey],
+        ["key", check(apiKey, "missing steam api key")],
         ["steamids", steamUid],
       ]);
       const body = await fetchOkJson(

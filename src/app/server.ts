@@ -5,9 +5,11 @@ import { log, requestLogFields } from "./app/server-lib/logging";
 
 export { PreviewSaves } from "./app/server-lib/preview-saves";
 
+// Other Vite modes, such as local-secondary, select a local development stack.
+const { MODE } = import.meta.env;
 const requestHandler = createRequestHandler(
   () => import("virtual:react-router/server-build"),
-  import.meta.env.MODE,
+  MODE === "production" || MODE === "test" ? MODE : "development",
 );
 
 export const app = {
