@@ -1,8 +1,23 @@
-// Rows of real saves' health() output (the design's datasets), as
-// [tag, name, income, treasury − loans, development, army (thousands of men), net manpower,
-//  max manpower, land morale, discipline, professionalism, general pips,
-//  warships, mil tech, ideas, stability]
-type Row = [string, string, ...(number | null)[]];
+/** A row of a real save's health() output: the design's datasets */
+type Row = [
+  tag: string,
+  name: string,
+  income: number,
+  treasury: number,
+  development: number,
+  /** Thousands of men */
+  army: number,
+  netManpower: number,
+  maxManpower: number,
+  morale: number,
+  discipline: number,
+  professionalism: number,
+  generalPips: number | null,
+  warships: number,
+  tech: number,
+  ideas: number,
+  stability: number,
+];
 
 export const typical9: Row[] = [
   [

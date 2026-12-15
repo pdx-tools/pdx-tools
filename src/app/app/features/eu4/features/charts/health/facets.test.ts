@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CountryHealth } from "@/wasm/wasm_eu4";
 import {
+  DASH,
   GRID_FACETS,
   cellText,
   classify,
@@ -17,55 +18,55 @@ import { duel2, large29, late16, typical9 } from "./fixture";
 type Fixture = typeof typical9;
 
 /** A country of a fixture row; what the fixture leaves out is unremarkable */
-function country([tag, name, ...v]: Fixture[number]): CountryHealth {
-  const n = (i: number) => v[i] as number;
-  const general = v[9];
-  const units = { count: 0, strength: 0 };
+function country(fixture: Fixture[number]): CountryHealth {
+  const [
+    tag,
+    name,
+    income,
+    treasury,
+    development,
+    army,
+    netManpower,
+    maxManpower,
+    morale,
+    discipline,
+    professionalism,
+    general,
+    warships,
+    tech,
+    ideas,
+    stability,
+  ] = fixture;
   return {
     tag,
     name,
-    income: n(0),
-    treasury: n(1),
+    income,
+    treasury,
     loans: 0,
     monthlyBalance: 0,
-    development: n(2),
+    development,
     inflation: 0,
-    army: n(3),
-    manpower: Math.max(0, n(4)),
-    netManpower: n(4),
-    maxManpower: n(5),
-    landMorale: { total: n(6) },
-    discipline: { total: n(7) },
-    professionalism: v[8] ?? undefined,
+    army,
+    manpower: Math.max(0, netManpower),
+    netManpower,
+    maxManpower,
+    landMorale: { total: morale },
+    discipline: { total: discipline },
+    professionalism,
     armyTradition: 50,
     bestGeneral:
       general == null ? undefined : { name: "", fire: general, shock: 0, maneuver: 0, siege: 0 },
-    warships: n(10),
+    regiments: { infantry: 0, cavalry: 0, artillery: 0, mercenary: 0 },
+    ships: { heavy: warships, light: 0, galley: 0, transport: 0 },
     navalMorale: undefined,
     navyTradition: 50,
     bestAdmiral: undefined,
-    technology: { adm: n(11), dip: n(11), mil: n(11) },
-    ideasUnlocked: n(12),
-    stability: n(13),
+    technology: { adm: tech, dip: tech, mil: tech },
+    ideasUnlocked: ideas,
+    stability,
     warExhaustion: 0,
     overextension: 0,
     wars: [],
-    armedForces: {
-      bestGeneral: undefined,
-      bestAdmiral: undefined,
-      infantryUnits: units,
-      cavalryUnits: units,
-      artilleryUnits: units,
-      mercenaryUnits: units,
-      armySize: n(3),
-      heavyShipUnits: n(10),
-      lightShipUnits: 0,
-      galleyUnits: 0,
-      transportUnits: 0,
-      maxManpower: n(5),
-      netManpower: n(4),
-      navalMorale: undefined,
-    },
   };
 }
 
@@ -87,10 +88,9 @@ describe("classify", () => {
 
   it("is the worst for no army and nothing for no value", () => {
     const rows = countries(typical9);
-    rows[0] = { ...rows[0], army: 0, professionalism: undefined, warships: 0 };
+    rows[0] = { ...rows[0], army: 0, ships: { heavy: 0, light: 0, galley: 0, transport: 3 } };
     const l = lobby(rows);
     expect(cls(l, "TUR", "army")).toBe(-3);
-    expect(cls(l, "TUR", "professionalism")).toBeNull();
     expect(cls(l, "TUR", "navy")).toBeNull();
     expect(cellText(row(l, "TUR"), facetOf("navy"), l)).toBe("–");
   });
@@ -147,7 +147,7 @@ describe("sort and rank", () => {
     }
   });
 
-  it("sorts every column by the number it prints", () => {
+  it("sorts and ranks every column by the number it prints, either way", () => {
     // "9.7k", "−765k", "92%", "+3": the cell's own number
     const printed = (text: string) => {
       const m = text.replace("−", "-").match(/^([-+]?[\d.]+)([kM%]?)/);
@@ -157,11 +157,18 @@ describe("sort and rank", () => {
     for (const fixture of [typical9, large29, late16, duel2]) {
       const l = lobby(countries(fixture));
       for (const f of GRID_FACETS) {
-        const values = sortRows(l, f, "best")
-          .map((x) => printed(cellText(x, f, l)))
-          .filter((x) => x !== null);
-        const best = (a: number, b: number) => (f.better === "higher" ? b - a : a - b);
-        expect(values, f.key).toEqual(values.toSorted(best));
+        const better = (a: number, b: number) => (f.better === "higher" ? b - a : a - b);
+        for (const dir of ["best", "trouble"] as const) {
+          const sorted = sortRows(l, f, dir).filter((x) => f.score(x, l) !== null);
+          const values = sorted.map((x) => printed(cellText(x, f, l))!);
+          const order = dir === "best" ? better : (a: number, b: number) => better(b, a);
+          expect(values, `${f.key} ${dir}`).toEqual(values.toSorted(order));
+        }
+        // Rows that print alike share a rank, and the next rank skips past them
+        const texts = sortRows(l, f, "best").map((x) => cellText(x, f, l));
+        const ranks = sortRows(l, f, "best").map((x) => rank(x, f, l)?.rank);
+        const expected = texts.map((t) => (t === DASH ? undefined : texts.indexOf(t) + 1));
+        expect(ranks, f.key).toEqual(expected);
       }
     }
   });
@@ -173,33 +180,6 @@ describe("sort and rank", () => {
     const order = sortRows(l, treasury, "best").map((x) => x.tag);
     expect(order.indexOf("POR")).toBeLessThan(order.indexOf("KOL"));
     expect(cls(l, "KOL", "treasury")!).toBeGreaterThan(cls(l, "POR", "treasury")!);
-  });
-
-  it("sorts manpower deficits by the men owed, as they print", () => {
-    // A small nation 10k short of 20k max reads as a larger share than 11k short of 100k
-    const deficits = { SCO: [-10, 20], NAP: [-11, 100] } as Record<string, [number, number]>;
-    const l = lobby(
-      countries(large29).map((c) =>
-        c.tag in deficits
-          ? { ...c, manpower: 0, netManpower: deficits[c.tag][0], maxManpower: deficits[c.tag][1] }
-          : c,
-      ),
-    );
-    const mp = facetOf("manpower");
-    const owed = sortRows(l, mp, "best")
-      .filter((x) => x.netManpower < 0)
-      .map((x) => cellText(x, mp, l));
-    expect(owed).toEqual(["−10k", "−11k"]);
-  });
-
-  it("shares a rank between ties", () => {
-    const l = lobby(countries(large29));
-    const tech = facetOf("tech");
-    const nineteen = l.rows.filter((x) => x.technology.mil === 19);
-    expect(nineteen.length).toBeGreaterThan(1);
-    expect(nineteen.map((x) => rank(x, tech, l))).toEqual(
-      nineteen.map(() => ({ rank: 1, of: 29, tied: true })),
-    );
   });
 });
 
@@ -246,17 +226,17 @@ describe("standouts", () => {
 });
 
 it("measures a facet the pinned nation lacks against the median", () => {
-  // The Ottomans, pinned, have no professionalism
+  // The Ottomans, pinned, have no general
   const rows = countries(typical9);
-  rows[0] = { ...rows[0], professionalism: undefined };
+  rows[0] = { ...rows[0], bestGeneral: undefined };
   const [median, pinned] = [lobby(rows), lobby(rows, "TUR")];
-  const prof = facetOf("professionalism");
-  expect(reference(pinned, prof)).toEqual({
-    value: median.medians.get("professionalism"),
+  const general = facetOf("general");
+  expect(reference(pinned, general)).toEqual({
+    value: median.medians.get("general"),
     pinned: false,
   });
-  expect(rows.map((x) => classify(x, prof, pinned))).toEqual(
-    rows.map((x) => classify(x, prof, median)),
+  expect(rows.map((x) => classify(x, general, pinned))).toEqual(
+    rows.map((x) => classify(x, general, median)),
   );
   expect(reference(pinned, facetOf("income")).pinned).toBe(true);
 });

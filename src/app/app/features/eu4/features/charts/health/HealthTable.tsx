@@ -8,7 +8,7 @@ import type { CountryHealth } from "@/wasm/wasm_eu4";
 import { Flag } from "../../../components/avatars";
 import { useEu4Actions } from "../../../store";
 import { GRID_FACETS, cellText, classify, reference, referenceText } from "./facets";
-import type { Facet, Lobby } from "./facets";
+import type { Class, Facet, Lobby } from "./facets";
 import { Breakdown, FacetIcon, Passive, TINT, rankText } from "./cells";
 import { Arrow, NameCell } from "./HealthList";
 import type { HealthViewProps } from "./HealthList";
@@ -19,8 +19,17 @@ const columnHelper = createColumnHelper<CountryHealth>();
 const startsGroup = (i: number) => i === 0 || GRID_FACETS[i - 1].group !== GRID_FACETS[i].group;
 
 /** A grid cell: every number printed, tinted at its class, neutral unfilled */
-function Cell({ row, f, lobby }: { row: CountryHealth; f: Facet; lobby: Lobby }) {
-  const cls = classify(row, f, lobby);
+function Cell({
+  row,
+  f,
+  lobby,
+  cls,
+}: {
+  row: CountryHealth;
+  f: Facet;
+  lobby: Lobby;
+  cls: Class | null;
+}) {
   if (cls === null) return <span className="text-gray-400 dark:text-slate-500">–</span>;
   // Stability is an alarm column: only a shortfall prints
   if (f.key === "stability" && cls === 0) return null;
@@ -90,7 +99,9 @@ export function HealthTable({ rows, lobby, lens, dir, onLens }: HealthViewProps)
               <Header f={f} lobby={lobby} lens={lens} dir={dir} onLens={onLens} />
             </>
           ),
-          cell: ({ row }) => <Cell row={row.original} f={f} lobby={lobby} />,
+          cell: ({ row, getValue }) => (
+            <Cell row={row.original} f={f} lobby={lobby} cls={getValue()} />
+          ),
         }),
       ),
     ],

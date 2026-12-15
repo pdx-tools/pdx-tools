@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import FireIcon from "@heroicons/react/24/outline/FireIcon";
 import { cx } from "class-variance-authority";
 import { Tooltip } from "@/components/Tooltip";
 import { formatInt } from "@/lib/format";
@@ -82,7 +83,7 @@ const Rule = () => <hr className="my-1 border-gray-200 dark:border-slate-700" />
 
 /** The lines behind a facet's value */
 function Details({ row, f, lobby }: { row: CountryHealth; f: Facet; lobby: Lobby }) {
-  const forces = row.armedForces;
+  const { regiments, ships } = row;
   const general = row.bestGeneral;
   const admiral = row.bestAdmiral;
   switch (f.key) {
@@ -112,10 +113,9 @@ function Details({ row, f, lobby }: { row: CountryHealth; f: Facet; lobby: Lobby
           <Line label="Men">{compact(row.army * 1000)}</Line>
           <Rule />
           <Line label="Infantry / cavalry / artillery regiments">
-            {forces.infantryUnits.count} / {forces.cavalryUnits.count} /{" "}
-            {forces.artilleryUnits.count}
+            {regiments.infantry} / {regiments.cavalry} / {regiments.artillery}
           </Line>
-          <Line label="Mercenary regiments">{forces.mercenaryUnits.count}</Line>
+          <Line label="Mercenary regiments">{regiments.mercenary}</Line>
         </>
       );
     case "manpower":
@@ -152,9 +152,9 @@ function Details({ row, f, lobby }: { row: CountryHealth; f: Facet; lobby: Lobby
       return (
         <>
           <Line label="Heavy / light / galley">
-            {forces.heavyShipUnits} / {forces.lightShipUnits} / {forces.galleyUnits}
+            {ships.heavy} / {ships.light} / {ships.galley}
           </Line>
-          <Line label="Transports">{forces.transportUnits}</Line>
+          <Line label="Transports">{ships.transport}</Line>
           <Rule />
           <Line label="Admiral">
             {admiral
@@ -282,7 +282,16 @@ export function ChipView({ row, chip, lobby }: { row: CountryHealth; chip: Chip;
           quiet && "border border-gray-300 text-gray-500 dark:border-slate-600 dark:text-slate-400",
         )}
       >
-        <span className={cx("text-[11px]", Math.abs(chip.cls) === 1 && "opacity-75")}>{label}</span>
+        {chip.facet.key === "atWar" ? (
+          <>
+            <FireIcon className="size-3.5" aria-hidden />
+            <span className="sr-only">{label}</span>
+          </>
+        ) : (
+          <span className={cx("text-[11px]", Math.abs(chip.cls) === 1 && "opacity-75")}>
+            {label}
+          </span>
+        )}
         {value}
       </span>
     </Passive>

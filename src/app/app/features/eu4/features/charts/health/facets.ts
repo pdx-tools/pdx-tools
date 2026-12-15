@@ -76,6 +76,9 @@ const signed = (x: number) => (x > 0 ? "+" : x < 0 ? MINUS : "") + Math.abs(x);
 const fixed = (digits: number) => (x: number) => x.toFixed(digits);
 const whole = (x: number) => String(Math.round(x));
 
+/** Heavy ships, light ships and galleys: transports are left out */
+export const warships = ({ ships }: CountryHealth) => ships.heavy + ships.light + ships.galley;
+
 /** Treasury less loans */
 export const netTreasury = (row: CountryHealth) => row.treasury - row.loans;
 
@@ -284,7 +287,7 @@ export const FACETS = [
     better: "higher",
     kind: "units",
     steps: [15, 30, 45],
-    score: (r) => (r.professionalism == null ? null : r.professionalism * 100),
+    score: (r) => r.professionalism * 100,
     format: (x) => `${Math.round(x)}%`,
   },
   {
@@ -329,7 +332,7 @@ export const FACETS = [
     steps: RATIO,
     // A small navy is a choice, not a trouble; none is no value at all
     oneSided: "up",
-    score: (r) => (r.warships > 0 ? r.warships : null),
+    score: (r) => warships(r) || null,
     format: compact,
   },
   {
@@ -356,7 +359,7 @@ export const FACETS = [
     kind: "ratio",
     steps: MORALE,
     detailOnly: true,
-    score: (r) => (r.warships > 0 ? (r.navalMorale ?? null) : null),
+    score: (r) => (warships(r) > 0 ? (r.navalMorale ?? null) : null),
     format: fixed(2),
   },
   {
@@ -597,31 +600,41 @@ export function referenceText(lobby: Lobby, f: Facet, dense?: boolean) {
 
 export type Direction = "best" | "trouble";
 
-/** What a row sorts and ranks by: the number its cell prints */
-function sortKey(row: CountryHealth, f: Facet, lobby: Lobby) {
+/**
+ * What a row sorts and ranks by: the number its cell prints, and the text,
+ * as rows that print alike are tied however their unrounded values differ
+ */
+function printed(row: CountryHealth, f: Facet, lobby: Lobby) {
   const s = f.score(row, lobby);
-  return s === null || !f.order ? s : f.order(row);
+  if (s === null) return null;
+  return { key: f.order ? f.order(row) : s, text: f.text ? f.text(row, s) : f.format(s) };
 }
+
+type Printed = NonNullable<ReturnType<typeof printed>>;
+
+/** Above 0 when `a` prints a better number than `b`; 0 when they print alike */
+const compare = (f: Facet, a: Printed, b: Printed) =>
+  a.text === b.text ? 0 : (f.better === "higher" ? 1 : -1) * (a.key - b.key);
 
 /** Orders rows by the number a facet prints: best-first or trouble-first, with no value last */
 export function sortRows(lobby: Lobby, f: Facet, direction: Direction) {
-  const sign = (f.better === "higher" ? -1 : 1) * (direction === "best" ? 1 : -1);
-  const scored = lobby.rows.map((row) => ({ row, s: sortKey(row, f, lobby) }));
-  scored.sort((a, b) => {
-    if (a.s === null || b.s === null) return a.s === null ? (b.s === null ? 0 : 1) : -1;
-    return sign * (a.s - b.s) || b.row.income - a.row.income;
+  const sign = direction === "best" ? 1 : -1;
+  const keyed = lobby.rows.map((row) => ({ row, p: printed(row, f, lobby) }));
+  keyed.sort((a, b) => {
+    if (a.p === null || b.p === null) return a.p === null ? (b.p === null ? 0 : 1) : -1;
+    return sign * compare(f, b.p, a.p) || b.row.income - a.row.income;
   });
-  return scored.map((x) => x.row);
+  return keyed.map((x) => x.row);
 }
 
-/** 1 + the nations strictly better; tied when another prints the same number */
+/** 1 + the nations that print a better number; tied when another prints the same */
 export function rank(row: CountryHealth, f: Facet, lobby: Lobby) {
-  const s = sortKey(row, f, lobby);
-  if (s === null) return null;
-  const scores = lobby.rows.map((r) => sortKey(r, f, lobby)).filter((x) => x !== null);
-  const better = scores.filter((x) => (f.better === "higher" ? x > s : x < s)).length;
-  const tied = scores.filter((x) => x === s).length > 1;
-  return { rank: better + 1, of: scores.length, tied };
+  const p = printed(row, f, lobby);
+  if (p === null) return null;
+  const all = lobby.rows.map((r) => printed(r, f, lobby)).filter((x) => x !== null);
+  const better = all.filter((x) => compare(f, x, p) > 0).length;
+  const tied = all.filter((x) => x.text === p.text).length > 1;
+  return { rank: better + 1, of: all.length, tied };
 }
 
 export type Chip = { facet: Facet; cls: Class };

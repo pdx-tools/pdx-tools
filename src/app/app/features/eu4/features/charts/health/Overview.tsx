@@ -18,7 +18,7 @@ import {
 } from "../../../store";
 import type { HealthView } from "../../../store";
 import { VizHeader } from "../ChartDrawerTitle";
-import { LENS_FACETS, facetOf, lobby, sortRows } from "./facets";
+import { LENS_FACETS, facetOf, lobby, sortRows, warships } from "./facets";
 import type { FacetKey } from "./facets";
 import { HealthList } from "./HealthList";
 import { HealthTable } from "./HealthTable";
@@ -54,8 +54,8 @@ const CSV_COLUMNS: (readonly [string, (x: CountryHealth) => CsvValue])[] = [
   ["professionalism", (x) => x.professionalism],
   ["army_tradition", (x) => x.armyTradition],
   ...leader("general", (x) => x.bestGeneral),
-  ["warships", (x) => x.warships],
-  ["transports", (x) => x.armedForces.transportUnits],
+  ["warships", warships],
+  ["transports", (x) => x.ships.transport],
   ["naval_morale", (x) => x.navalMorale],
   ["navy_tradition", (x) => x.navyTradition],
   ...leader("admiral", (x) => x.bestAdmiral),
@@ -89,12 +89,16 @@ export const Overview = () => {
     expanded || LENS_FACETS.some((f) => f.key === view.facet) ? view.facet : "income",
   );
   const sorted = useMemo(() => sortRows(l, lens, view.dir), [l, lens, view.dir]);
-  const onLens = (facet: FacetKey) =>
-    setHealth(
-      facet === lens.key
-        ? { facet, dir: view.dir === "best" ? "trouble" : "best" }
-        : { facet, dir: "best" },
-    );
+  // Stable, as the grid's columns are built from it
+  const onLens = useCallback(
+    (facet: FacetKey) =>
+      setHealth(
+        facet === lens.key
+          ? { facet, dir: view.dir === "best" ? "trouble" : "best" }
+          : { facet, dir: "best" },
+      ),
+    [setHealth, lens.key, view.dir],
+  );
 
   const visualizationDispatch = useVisualizationDispatch();
   useEffect(() => {

@@ -11,8 +11,8 @@ fn countries(tags: &[&str]) -> TagFilter {
     }
 }
 
-/// A 1.29 save, from before professionalism: Great Britain and France are
-/// at war, and Ragusa has neither a general nor an admiral.
+/// A 1.29 save: Great Britain and France are at war, and Ragusa has neither
+/// a general nor an admiral.
 #[test]
 fn health_is_raw_values_with_none_for_what_is_missing() {
     if crate::skip_without_assets() {
@@ -21,7 +21,6 @@ fn health_is_raw_values_with_none_for_what_is_missing() {
     let ws = crate::workspace("ita1.eu4");
     let health = ws.health(&countries(&["GBR", "FRA", "BOH", "RAG"])).data;
     assert_eq!(health.len(), 4);
-    assert!(health.iter().all(|x| x.professionalism.is_none()));
 
     let country = |tag: &str| health.iter().find(|x| x.tag == tag).unwrap();
     let gbr = country("GBR");
@@ -30,7 +29,10 @@ fn health_is_raw_values_with_none_for_what_is_missing() {
     assert!(country("BOH").wars.is_empty());
     assert_eq!(gbr.war_exhaustion, 6.82);
     assert_eq!((gbr.treasury, gbr.loans), (139.668, 1794.0));
-    assert_eq!(gbr.warships, 53);
+    // Professionalism predates 1.30: a 1.29 save has it
+    assert_eq!(country("FRA").professionalism, 0.54077);
+    let ships = &gbr.ships;
+    assert_eq!(ships.heavy + ships.light + ships.galley, 53);
     let general = gbr.best_general.as_ref().unwrap();
     assert_eq!(general.name, "Frederick Augustus Cromwell");
 
@@ -39,7 +41,9 @@ fn health_is_raw_values_with_none_for_what_is_missing() {
 
     // A country without warships has no naval morale to read
     let boh = country("BOH");
-    assert_eq!((boh.warships, boh.naval_morale), (0, None));
+    let ships = &boh.ships;
+    assert_eq!(ships.heavy + ships.light + ships.galley, 0);
+    assert_eq!(boh.naval_morale, None);
 }
 
 /// A filter of 40 countries keeps all 40: a lobby with its great powers is
@@ -65,7 +69,7 @@ fn health_keeps_every_country_of_the_filter() {
 /// Great Britain owes its regiments more men than its pool holds, so its
 /// manpower after reinforcing is a deficit.
 #[test]
-fn health_keeps_a_manpower_deficit_and_professionalism_from_130() {
+fn health_keeps_a_manpower_deficit() {
     if crate::skip_without_assets() {
         return;
     }
@@ -74,11 +78,10 @@ fn health_keeps_a_manpower_deficit_and_professionalism_from_130() {
     let gbr = &health[0];
     assert_eq!(gbr.manpower, 0.282);
     assert!(gbr.net_manpower < 0.0, "{}", gbr.net_manpower);
-    assert_eq!(gbr.professionalism, Some(0.04004));
 }
 
-/// The campaign's ships are the Health Heatmap's warships and transports,
-/// counted by kind from the game's unit data. The save has ships of every
+/// The campaign's ships are the overview's, counted by kind from the game's
+/// unit data. The save has ships of every
 /// kind.
 #[test]
 fn ships_are_the_health_heatmaps() {
@@ -99,19 +102,15 @@ fn ships_are_the_health_heatmaps() {
     let mut kinds = [0; 4];
     for country in &health {
         let row = payload.country_offset(&country.tag).unwrap();
-        let forces = &country.armed_forces;
+        let ships = &country.ships;
+        let counts = [ships.heavy, ships.light, ships.galley, ships.transport];
         assert_eq!(
             columns.ships.get(row),
-            Some(Some((country.warships + forces.transport_units) as f32)),
+            Some(Some(counts.iter().sum::<usize>() as f32)),
             "{}",
             country.tag
         );
-        for (kind, count) in kinds.iter_mut().zip([
-            forces.heavy_ship_units,
-            forces.light_ship_units,
-            forces.galley_units,
-            forces.transport_units,
-        ]) {
+        for (kind, count) in kinds.iter_mut().zip(counts) {
             *kind += count;
         }
     }

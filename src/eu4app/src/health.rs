@@ -1,5 +1,8 @@
 use crate::{
-    models::{CountryHealth, CountryStat, HealthData, HealthLeader, HealthTechnology},
+    models::{
+        CountryHealth, CountryStat, HealthData, HealthLeader, HealthRegiments, HealthShips,
+        HealthTechnology,
+    },
     tag_filter::TagFilter,
     workspace::Eu4Workspace,
 };
@@ -17,8 +20,6 @@ impl Eu4Workspace<'_> {
         // great powers of a single-player save, as the other charts do
         let tags = self.filter_stored_tags(filter, 100);
         let save = self.query.save();
-        // Professionalism came with 1.30; an older save has none to read
-        let has_professionalism = save.meta.savegame_version.second >= 30;
         let leader = |x: &Leader| HealthLeader {
             name: x.name.clone(),
             fire: x.fire,
@@ -98,12 +99,21 @@ impl Eu4Workspace<'_> {
                     max_manpower: forces.max_manpower,
                     land_morale: stat(CountryStat::LandMorale),
                     discipline: stat(CountryStat::Discipline),
-                    professionalism: has_professionalism.then_some(country.army_professionalism),
+                    professionalism: country.army_professionalism,
                     army_tradition: country.army_tradition,
                     best_general: forces.best_general.as_ref().map(leader),
-                    warships: forces.heavy_ship_units
-                        + forces.light_ship_units
-                        + forces.galley_units,
+                    regiments: HealthRegiments {
+                        infantry: forces.infantry_units.count,
+                        cavalry: forces.cavalry_units.count,
+                        artillery: forces.artillery_units.count,
+                        mercenary: forces.mercenary_units.count,
+                    },
+                    ships: HealthShips {
+                        heavy: forces.heavy_ship_units,
+                        light: forces.light_ship_units,
+                        galley: forces.galley_units,
+                        transport: forces.transport_units,
+                    },
                     naval_morale: forces.naval_morale,
                     navy_tradition: country.navy_tradition,
                     // The save may carry an admiral's siege, but it counts for nothing at sea
@@ -125,7 +135,6 @@ impl Eu4Workspace<'_> {
                     war_exhaustion: country.war_exhaustion,
                     overextension: country.overextension,
                     wars,
-                    armed_forces: forces,
                 }
             })
             .collect();

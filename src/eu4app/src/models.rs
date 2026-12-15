@@ -513,6 +513,26 @@ pub enum Reparse {
     OtherCampaign,
 }
 
+/// The regiments behind a country's army, mercenaries apart
+#[derive(Serialize, Clone, Debug)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+pub struct HealthRegiments {
+    pub infantry: usize,
+    pub cavalry: usize,
+    pub artillery: usize,
+    pub mercenary: usize,
+}
+
+/// A country's ships by kind
+#[derive(Serialize, Clone, Debug)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+pub struct HealthShips {
+    pub heavy: usize,
+    pub light: usize,
+    pub galley: usize,
+    pub transport: usize,
+}
+
 /// A leader's pips, for the overview. An admiral has no siege.
 #[derive(Serialize, Clone, Debug)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
@@ -540,8 +560,6 @@ pub struct HealthTechnology {
 pub struct CountryHealth {
     pub tag: CountryTag,
     pub name: String,
-    /// The composition behind the army and navy figures
-    pub armed_forces: CountryArmedForces,
 
     // economy
     /// Last month's taxation, production, trade and gold
@@ -565,14 +583,13 @@ pub struct CountryHealth {
     pub max_manpower: f32,
     pub land_morale: Option<StatSummary>,
     pub discipline: Option<StatSummary>,
-    /// None in a save from before 1.30, which brought professionalism
-    pub professionalism: Option<f32>,
+    pub professionalism: f32,
     pub army_tradition: f32,
     pub best_general: Option<HealthLeader>,
+    pub regiments: HealthRegiments,
 
     // navy
-    /// Heavy ships, light ships and galleys: transports are left out
-    pub warships: usize,
+    pub ships: HealthShips,
     pub naval_morale: Option<f32>,
     pub navy_tradition: f32,
     pub best_admiral: Option<HealthLeader>,
