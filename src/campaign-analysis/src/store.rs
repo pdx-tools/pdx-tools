@@ -222,6 +222,18 @@ impl<G: Game> Store<G> {
         observation: Observation<G>,
         limit_bytes: usize,
     ) -> Result<Appended<G::Detail>, AnalysisError> {
+        self.append_replacing(observation, limit_bytes, None)
+    }
+
+    /// Add a snapshot as `append` does. The snapshot `replaces`, when it
+    /// holds the new snapshot's date, is released in the same step: the
+    /// limit counts its release, and a failure keeps it.
+    pub fn append_replacing(
+        &mut self,
+        observation: Observation<G>,
+        limit_bytes: usize,
+        replaces: Option<&str>,
+    ) -> Result<Appended<G::Detail>, AnalysisError> {
         let Observation {
             descriptor,
             detail,
@@ -249,20 +261,21 @@ impl<G: Game> Store<G> {
         let at = self
             .snapshots
             .partition_point(|snapshot| snapshot.descriptor.date_sort < descriptor.date_sort);
-        if self
-            .snapshots
-            .get(at)
-            .is_some_and(|snapshot| snapshot.descriptor.date_sort == descriptor.date_sort)
-        {
-            return Err(AnalysisError::DateConflict { date });
-        }
+        let replaced = match self.snapshots.get(at) {
+            Some(snapshot) if snapshot.descriptor.date_sort == descriptor.date_sort => {
+                if replaces != Some(snapshot.descriptor.id().as_str()) {
+                    return Err(AnalysisError::DateConflict { date });
+                }
+                Some(snapshot.payload.heap_bytes())
+            }
+            _ => None,
+        };
         let prepared = G::prepare(&mut payload, &detail, &self.shared)?;
         let added = payload
             .heap_bytes()
             .checked_add(G::Shared::added_bytes(&prepared))
             .ok_or(AnalysisError::MemoryFull)?;
-        let total = self
-            .bytes
+        let total = (self.bytes - replaced.unwrap_or(0))
             .checked_add(added)
             .filter(|total| *total <= limit_bytes)
             .ok_or(AnalysisError::MemoryFull)?;
@@ -276,7 +289,11 @@ impl<G: Game> Store<G> {
             payload,
         };
         let described = snapshot.described();
-        self.snapshots.insert(at, snapshot);
+        if replaced.is_some() {
+            self.snapshots[at] = snapshot;
+        } else {
+            self.snapshots.insert(at, snapshot);
+        }
         Ok(Appended {
             descriptor: described,
             duplicate: false,

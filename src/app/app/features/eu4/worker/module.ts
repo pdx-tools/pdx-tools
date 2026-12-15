@@ -240,6 +240,11 @@ export function eu4GetProvinces(filter: CountryMatcher) {
   return wasm.save.get_provinces(filter);
 }
 
+/** The countries of a campaign chart for a filter, at most `limit` of them before pairing. */
+export function eu4ChartCountries(filter: CountryMatcher, limit: number) {
+  return wasm.save.chart_countries(filter, limit);
+}
+
 export function eu4GetHealth(filter: CountryMatcher): HealthData {
   return wasm.save.get_health(filter);
 }
@@ -288,6 +293,11 @@ export function eu4GetCountriesWarLosses(filter: CountryMatcher): CountryLosses[
       ...expandLosses(losses),
     };
   });
+}
+
+/** The wars of a country, by the tag it holds in the open save. */
+export function eu4CountryWars(tag: string) {
+  return wasm.save.country_wars(tag);
 }
 
 export type SingleCountryWarCasualties = ReturnType<typeof eu4GetSingleCountryCasualties>[number];
@@ -343,24 +353,17 @@ export function eu4GetWarInfo(war: string) {
   return { ...raw, attackers: side(raw.attackers), defenders: side(raw.defenders) };
 }
 
-export type MonitorData = ReturnType<typeof eu4MonitoringData>;
-export function eu4MonitoringData() {
-  const result = wasm.save.monitoring_data();
-  return {
-    ...result,
-    countries: result.countries.map(({ armed_forces, ...rest }) => ({
-      ...rest,
-      ...armed_forces,
-    })),
-  };
-}
-
 export function eu4DaysToDate(s: number) {
   return wasm.save.days_to_date(s);
 }
 
 export function eu4GetProvinceDeteails(id: number) {
   return wasm.save.get_province_details(id);
+}
+
+/** Each province's name, area and region, and where the map draws it. */
+export function eu4ProvincePlaces(ids: number[]) {
+  return wasm.save.province_places(new Uint16Array(ids));
 }
 
 export function eu4GetMapTooltip(

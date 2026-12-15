@@ -353,7 +353,6 @@ export const useLoadEu4 = (save: Eu4SaveInput) => {
 
     const controller = pdxAbortController();
     const settings = loadSettings();
-    // The watch of the save on screen ends, even when this load fails.
     loadEu4Save(
       save,
       mapCanvas.current,

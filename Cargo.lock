@@ -1074,7 +1074,6 @@ dependencies = [
  "pdx-fixtures",
  "pdx-save-codec",
  "pdx-tokens",
- "pdx-zstd",
  "serde",
  "serde_json",
  "tsify",

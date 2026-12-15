@@ -1,6 +1,5 @@
 import { fetchOk } from "@/lib/fetch";
 import { check } from "@/lib/isPresent";
-import { timeAsync } from "./timeit";
 
 type Allocated = {
   free(): void;
@@ -20,18 +19,8 @@ type StashOp =
   | {
       kind: "handle";
       file: FileSystemFileHandle;
-      lastModified: number;
     }
   | { kind: "remote"; url: string };
-
-/** A folder of saves, and whether a save in it is of the open campaign. */
-export type WatchedFolder = {
-  handle: FileSystemDirectoryHandle;
-  /** Such as ".eu4". */
-  extension: string;
-  /** Throws for a save that cannot be read yet. */
-  accept: (data: Uint8Array) => boolean;
-};
 
 export function createWasmGame<WasmModule extends Wasm<P>, SaveFile extends Allocated, P>(
   mod: WasmModule,
@@ -100,121 +89,25 @@ export function createWasmGame<WasmModule extends Wasm<P>, SaveFile extends Allo
       stashed = stashOp;
     }
 
-    supportsFileObserver() {
-      return stashed?.kind === "handle";
+    /** The open save is now this file, such as a newer autosave of its campaign. */
+    follow(handle: FileSystemFileHandle) {
+      stashed = { kind: "handle", file: handle };
     }
 
-    /**
-     * Call `callback` with each later write of the open save. With a folder,
-     * the write can be any save in it that `folder.accept` takes, such as an
-     * autosave of the same campaign. `moved` is then the file of the write,
-     * when it is not the open file. The callback tells whether the open save
-     * took the write, and so reads its file from now on.
-     */
-    async startFileObserver(
-      callback: (
-        data: Uint8Array,
-        file: File,
-        moved: FileSystemFileHandle | null,
-      ) => Promise<boolean> | boolean,
-      folder?: WatchedFolder,
+    /** True when the open save was read from this file or handle, as another thread sent it. */
+    async holds(
+      source: { kind: "file"; file: File } | { kind: "handle"; file: FileSystemFileHandle },
     ) {
-      const open = stashed;
-      if (open?.kind !== "handle" && (folder === undefined || open?.kind !== "file")) {
-        throw new Error("file observer not supported");
+      const op = stashed;
+      let same = false;
+      if (op?.kind === "handle" && source.kind === "handle") {
+        same = await op.file.isSameEntry(source.file);
+      } else if (op?.kind === "file" && source.kind === "file") {
+        const [a, b] = [op.file, source.file];
+        same = a.name === b.name && a.size === b.size && a.lastModified === b.lastModified;
       }
-
-      let current = open.kind === "handle" ? open.file : null;
-      let lastModified = open.kind === "handle" ? open.lastModified : open.file.lastModified;
-      // The saves of other campaigns, and files that are not saves, so they are read once.
-      const rejected = new Map<string, number>();
-      let timeoutHandle: ReturnType<typeof setTimeout>;
-      let stopped = false;
-
-      function intervalCheck() {
-        // The game may still be writing the save. Try again on the next tick.
-        poll()
-          .catch((error: unknown) => console.warn("Unable to check the save for changes", error))
-          .finally(() => {
-            if (!stopped) timeoutHandle = setTimeout(() => intervalCheck(), 5000);
-          });
-      }
-
-      async function nextWrite() {
-        if (folder === undefined) {
-          const handle = current!;
-          const file = await timeAsync("poll file", () => handle.getFile());
-          if (file.lastModified <= lastModified) return null;
-          const data = new Uint8Array(
-            await timeAsync("read polled file", () => file.arrayBuffer()),
-          );
-          return { handle, file, data };
-        }
-
-        // A rename keeps the time of a write, so a rotated autosave is not a write.
-        const written = (await listSaves(folder)).filter(
-          ({ handle, file }) =>
-            file.lastModified > lastModified && rejected.get(handle.name) !== file.lastModified,
-        );
-        written.sort((a, b) => b.file.lastModified - a.file.lastModified);
-        for (const { handle, file } of written) {
-          // A save that is still written cannot be read, so it is read on the next tick.
-          const data = await file.arrayBuffer().then(
-            (x) => new Uint8Array(x),
-            () => null,
-          );
-          if (data === null) continue;
-          let accepted = false;
-          try {
-            accepted = folder.accept(data);
-          } catch {
-            // Read whole, so it is not a save. A later write gives it another time.
-          }
-          if (accepted) return { handle, file, data };
-          rejected.set(handle.name, file.lastModified);
-        }
-        return null;
-      }
-
-      async function listSaves(folder: WatchedFolder) {
-        const handles: FileSystemFileHandle[] = [];
-        for await (const handle of folder.handle.values()) {
-          if (handle.kind === "file" && handle.name.toLowerCase().endsWith(folder.extension)) {
-            handles.push(handle);
-          }
-        }
-        // In parallel, a sweep of 1000 saves takes about a third of the time.
-        const files = await Promise.all(handles.map((x) => x.getFile().catch(() => null)));
-        return handles.flatMap((handle, i) => {
-          const file = files[i];
-          return file === null ? [] : [{ handle, file }];
-        });
-      }
-
-      async function poll() {
-        const write = await nextWrite();
-        if (write === null || stopped) return;
-        const { handle, file, data } = write;
-        lastModified = file.lastModified;
-        const isOpen =
-          current === handle || (current !== null && (await current.isSameEntry(handle)));
-        if (!(await callback(data, file, isOpen ? null : handle))) return;
-        if (!isOpen) current = handle;
-        stashed = { kind: "handle", file: current!, lastModified };
-      }
-
-      // The saves in the folder before the watch are not its writes.
-      for (const { file } of folder ? await listSaves(folder) : []) {
-        lastModified = Math.max(lastModified, file.lastModified);
-      }
-      intervalCheck();
-
-      return {
-        stopObserver() {
-          stopped = true;
-          clearTimeout(timeoutHandle);
-        },
-      };
+      // Another save can open while the entries are compared.
+      return same && stashed === op;
     }
 
     viewStash() {

@@ -15,7 +15,8 @@
 //!
 //! The `campaign` stages import every save given, which must be of one
 //! campaign, append their snapshots to a session, and answer each chart query
-//! over all of them for the countries that the viewer charts.
+//! over all of them for the countries that the viewer charts. `reparse` reads
+//! the last save again as a watched write, and takes its snapshot.
 //!
 //! Each stage prints its wall time, allocation count and bytes, and the peak
 //! of live heap bytes. A stage starts with a call to the `stage` function, so
@@ -39,8 +40,8 @@ use std::time::{Duration, Instant};
 use campaign_analysis::{Query, Selection, Session, View};
 use eu4app::analysis::{self, CountryMetric, Eu4Analysis, Eu4Query, ManaFigure, ManaType, ManaUse};
 use eu4app::{
-    AiTagsState, Eu4Workspace, FileObservationFrequency, MapPayload, MapPayloadKind, TagFilter,
-    TagsState, TimelineKind,
+    AiTagsState, Eu4Workspace, MapPayload, MapPayloadKind, Reparse, TagFilter, TagsState,
+    TimelineKind,
 };
 use eu4game::game::Game;
 use eu4game::shared::Eu4Parser;
@@ -204,7 +205,7 @@ fn campaign(paths: &[String], tokens: &FlatResolver, tags: &[CountryTag]) {
     let s = stage("append xN");
     let mut session = Session::<Eu4Analysis>::new();
     for snapshot in &snapshots {
-        session.append(0, snapshot, usize::MAX).unwrap();
+        session.append(0, snapshot, usize::MAX, None).unwrap();
     }
     s.end();
     eprintln!("  {:?}", session.memory());
@@ -236,7 +237,6 @@ fn campaign(paths: &[String], tokens: &FlatResolver, tags: &[CountryTag]) {
             "world autonomy development",
             Eu4Query::WorldAutonomyDevelopment,
         ),
-        ("played countries", Eu4Query::PlayedCountries),
         ("development", series(CountryMetric::ProvinceDevelopment)),
         (
             "autonomy development",
@@ -407,9 +407,10 @@ fn main() {
     }
 
     if on("reparse") {
+        let playthrough = eu4game::shared::playthrough_id(ws.query());
         let s = stage("reparse");
-        ws.reparse(FileObservationFrequency::EverySave, &data, tokens)
-            .unwrap();
+        let outcome = ws.reparse(&playthrough, &data, tokens).unwrap();
         s.end();
+        assert!(matches!(outcome, Reparse::Updated));
     }
 }

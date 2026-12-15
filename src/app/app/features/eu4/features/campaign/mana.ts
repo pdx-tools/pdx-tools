@@ -1,0 +1,179 @@
+import type { ManaFigure, ManaType, ManaUse } from "@/wasm/wasm_eu4";
+import { formatInt } from "@/lib/format";
+import { formatLongDate } from "@/features/timeline/date";
+import type { AnalysisSave } from "@/features/eu4/analysis/campaignSaves";
+import type { ManaOption } from "./figures";
+
+export const MANA_TYPES = ["adm", "dip", "mil"] as const satisfies readonly ManaType[];
+/** The uses in stack order, from the bottom, as the save groups are numbered. */
+export const MANA_USES = [
+  "tech",
+  "ideas",
+  "stability",
+  "develop",
+  "cores",
+  "peace",
+  "leaders",
+  "other",
+] as const satisfies readonly ManaUse[];
+
+export const typeName: Record<ManaType, string> = {
+  adm: "Admin",
+  dip: "Diplomatic",
+  mil: "Military",
+};
+/** Short labels, for legends and tables. */
+export const useName: Record<ManaUse, string> = {
+  tech: "Tech",
+  ideas: "Ideas",
+  stability: "Stability",
+  develop: "Develop",
+  cores: "Cores",
+  peace: "Peace & war exhaustion",
+  leaders: "Leaders & army",
+  other: "Other",
+};
+/** Full names, for the use menu, Help, hovers and the CSV. */
+export const useFullName: Record<ManaUse, string> = {
+  tech: "Technology",
+  ideas: "Ideas",
+  stability: "Stability",
+  develop: "Develop provinces",
+  cores: "Core provinces",
+  peace: "Peace terms and war exhaustion",
+  leaders: "Leaders, army and fleet actions",
+  other: "Other",
+};
+/**
+ * Seven hues and a grey for Other, where every pair, not only neighbors in
+ * the stack, stays apart for protanopia, deuteranopia and tritanopia, and
+ * passes 3:1 against the sheet. Dark mode holds two of them a step darker.
+ */
+const useColors: Record<"light" | "dark", Record<ManaUse, string>> = {
+  light: {
+    tech: "#205aec",
+    ideas: "#f9570e",
+    stability: "#983ab7",
+    develop: "#19a154",
+    cores: "#ab4607",
+    peace: "#d274a6",
+    leaders: "#9181fc",
+    other: "#636972",
+  },
+  dark: {
+    tech: "#205aec",
+    ideas: "#f9570e",
+    stability: "#983ab7",
+    develop: "#19a154",
+    cores: "#ab4607",
+    peace: "#cf71a3",
+    leaders: "#8a7af4",
+    other: "#636972",
+  },
+};
+
+/** The use colors for the sheet's theme. */
+export const manaUseColors = (dark: boolean) => useColors[dark ? "dark" : "light"];
+
+/** The view choices of the Mana family, kept while the reader moves between figures. */
+export type ManaView = {
+  /** Which types By use and By country add up. */
+  types: "all" | ManaType;
+  /** The use that By country plots. */
+  use: ManaUse;
+  /** The pool that Banked plots. */
+  pool: ManaType;
+};
+export const DEFAULT_MANA_VIEW: ManaView = { types: "all", use: "tech", pool: "adm" };
+
+export const chosenTypes = (view: ManaView): ManaType[] =>
+  view.types === "all" ? [...MANA_TYPES] : [view.types];
+
+/** The query figure of By country or Banked. */
+export function manaFigure(option: Exclude<ManaOption, "use">, view: ManaView): ManaFigure {
+  return option === "banked"
+    ? { kind: "pool", type: view.pool }
+    : {
+        kind: "spent",
+        types: chosenTypes(view),
+        uses: [view.use],
+      };
+}
+
+/** What was spent, in a sentence: "mana" for all types, or "admin mana". */
+const spentText = (view: Pick<ManaView, "types">) =>
+  view.types === "all" ? "mana" : `${typeName[view.types].toLowerCase()} mana`;
+
+/** The types in a table head: "all mana", or "admin". */
+export const typesText = (view: ManaView) =>
+  view.types === "all" ? "all mana" : typeName[view.types].toLowerCase();
+
+/**
+ * The save that "since" counts from: the first save of the watched session,
+ * if the selected save is after it, else the save before the selected one.
+ */
+export type Baseline = { column: number };
+
+export function baselineOf(selected: number, watchStart: number): Baseline | null {
+  if (selected <= 0) return null;
+  return { column: watchStart >= 0 && watchStart < selected ? watchStart : selected - 1 };
+}
+
+/** A since column's head, which names its baseline: "since watching", "since 1526 Mar 1". */
+export function sinceHead(
+  columns: readonly AnalysisSave[],
+  baseline: Baseline,
+  watchStart: number,
+): string {
+  return baseline.column === watchStart
+    ? "since watching"
+    : `since ${formatLongDate(columns[baseline.column].date)}`;
+}
+
+/** A change written with its sign, as the since columns show it: "+104", "0". */
+export const signed = (value: number) => (value > 0 ? `+${formatInt(value)}` : formatInt(value));
+
+/** The share of each use in a total, 0 when nothing was spent. */
+export function shares(uses: readonly number[]): number[] {
+  const total = uses.reduce((a, b) => a + b, 0);
+  return uses.map((x) => (total > 0 ? x / total : 0));
+}
+
+/** "34%": a share in whole percent. */
+export const percent = (share: number) => `${Math.round(share * 100)}%`;
+
+/** "A", "A and B", "A, B and C". */
+function listText(items: readonly string[]) {
+  return items.length <= 1
+    ? items.join("")
+    : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+}
+
+/** The chart's tags that no lineage of the answer holds: no save carries their mana. */
+export function notCarried(
+  answer: readonly { lineage: { tags: readonly { tag: string }[] } }[],
+  tags: readonly string[],
+): string[] {
+  const carried = new Set(answer.flatMap((x) => x.lineage.tags.map((held) => held.tag)));
+  return tags.filter((tag) => !carried.has(tag));
+}
+
+/** Why a country of the chart has no mana figures at all. */
+export const notCarriedText = (names: readonly string[]) => `${listText(names)}: no mana figures`;
+
+/**
+ * What a mana view says when it has no rows: every country of the chart
+ * spent nothing of the types, or none is carried.
+ */
+export function emptyText({
+  allSpentNothing = false,
+  view,
+}: {
+  /** Every country of the chart has figures, all of them zero. */
+  allSpentNothing?: boolean;
+  view: Pick<ManaView, "types">;
+}): string {
+  return allSpentNothing
+    ? `No country of the chart spent ${spentText(view)}.`
+    : "No mana figures for the chart's countries.";
+}

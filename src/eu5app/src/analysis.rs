@@ -502,7 +502,7 @@ mod tests {
                 error
             );
             let before = store.memory();
-            store.append(0, &bytes, usize::MAX).unwrap_err();
+            store.append(0, &bytes, usize::MAX, None).unwrap_err();
             assert_eq!(store.memory(), before);
         }
         let mut columns = original.payload().locations.columns().clone();
@@ -1021,7 +1021,7 @@ mod tests {
                 "expected '{expected_substr}' in '{error}'"
             );
             let before = session.memory();
-            session.append(0, &bytes, usize::MAX).unwrap_err();
+            session.append(0, &bytes, usize::MAX, None).unwrap_err();
             assert_eq!(session.memory(), before);
         }
     }

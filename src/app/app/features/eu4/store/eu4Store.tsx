@@ -14,14 +14,8 @@ import type {
   CountryTag,
 } from "../types/models";
 import { getEu4Worker } from "../worker/getEu4Worker";
-import type {
-  EnhancedMeta,
-  FileObservationFrequency,
-  MapTimelapseItem,
-  WatchedSave,
-} from "../worker/module";
+import type { EnhancedMeta, MapTimelapseItem } from "../worker/module";
 import type { TimelineData, TimelineKind } from "@/wasm/wasm_eu4";
-import { proxy } from "comlink";
 import { emitEvent } from "@/lib/events";
 import {
   addDays,
@@ -41,10 +35,14 @@ import type {
 } from "@/features/timeline/controller";
 import { log } from "@/lib/log";
 import type { Eu4Carry } from "../campaignCarry";
-import { registerLocalSaves } from "@/features/campaign/localSaves";
-import { localSaveName } from "@/features/campaign/types";
-import type { FileVersion, LocalSaveRef } from "@/features/campaign/types";
+import type { VizModules } from "../types/visualizations";
+import { figureOf } from "../features/campaign/figures";
+import type { FamilyId, FigureId } from "../features/campaign/figures";
+import { DEFAULT_MANA_VIEW } from "../features/campaign/mana";
+import type { ManaView } from "../features/campaign/mana";
 import { replaceInput } from "@/features/engine/engineStore";
+import { localSaveName } from "@/features/campaign/types";
+import type { FileVersion } from "@/features/campaign/types";
 import type { Eu4SaveInput } from "./useLoadEu4";
 
 export const emptyEu4CountryFilter: CountryMatcher = {
@@ -68,7 +66,7 @@ type Eu4StateProps = {
     countries: EnhancedCountryInfo[];
     defaultSelectedCountry: string;
     saveInfo: { kind: "sync"; data: string } | { kind: "async"; saveId: string };
-    /** Retain the original input for file watching. */
+    /** The file or upload that the save was read from. */
     input: Eu4SaveInput;
     fileVersion: FileVersion | null;
     initialPoliticalMapColors: Uint8Array;
@@ -77,6 +75,8 @@ type Eu4StateProps = {
 };
 
 type Eu4State = Eu4StateProps & {
+  /** Which save the save worker holds: each load and each update counts on from the last. */
+  saveSerial: number;
   mapMode: MapPayload["kind"];
   showSecondaryColor: boolean;
   paintSubjectInOverlordHue: boolean;
@@ -87,6 +87,10 @@ type Eu4State = Eu4StateProps & {
   showMapModeBorders: boolean;
   selectedTag: string;
   countryDrawerVisible: boolean;
+  /** The world charts drawer. A campaign step keeps it. */
+  charts: ChartDrawer;
+  /** The campaign sheet: watching and every save of the campaign. A campaign step keeps it. */
+  campaignSheet: CampaignSheet;
   /**
    * The political timeline is read with the save; the others are read on
    * the first switch to their map mode. All three span the same dates.
@@ -108,11 +112,10 @@ type Eu4State = Eu4StateProps & {
   };
   /** What the user typed that countries pay to expand infrastructure */
   expandInfrastructureCosts: ReadonlyMap<CountryTag, number>;
-  watcher: {
-    status: "idle" | "running" | "working";
-  };
   actions: {
     setCountryDrawer: (open: boolean) => void;
+    setCharts: (charts: Partial<ChartDrawer>) => void;
+    setCampaignSheet: (sheet: Partial<CampaignSheet>) => void;
     panToTag: (tag: string, offset?: number) => Promise<void>;
     /** Move the map to a province, `offset` pixels clear of the left. */
     panToProvince: (provinces: number | readonly number[], offset?: number) => Promise<void>;
@@ -137,12 +140,6 @@ type Eu4State = Eu4StateProps & {
     adjustCountryDevelopmentCost: (tag: CountryTag, value: number | undefined) => void;
     adjustProvinceDevelopmentCost: (provinceId: number, value: number | undefined) => void;
     setExpandInfrastructureCost: (tag: CountryTag, value: number | undefined) => void;
-    /** Watch the open file, or the saves of its campaign in a folder. */
-    startWatcher: (
-      frequency: FileObservationFrequency,
-      folder?: FileSystemDirectoryHandle,
-    ) => Promise<void>;
-    stopWatcher: () => void;
     updateProvinceColors: (options?: { countryColors?: Uint8Array }) => Promise<void>;
     updateMap: (frame: MapTimelapseItem) => void;
     updateTagFilter: (matcher: Partial<CountryMatcher>) => Promise<void>;
@@ -158,8 +155,25 @@ type Eu4State = Eu4StateProps & {
   };
 };
 
+export type ChartDrawer = { open: boolean; viz: VizModules; expanded: boolean };
+export type CampaignSheet = {
+  open: boolean;
+  family: FamilyId;
+  /** The figure last chosen in each family. */
+  figures: Partial<Record<FamilyId, FigureId>>;
+  /** The Mana family's types, use and pool. */
+  mana: ManaView;
+  expanded: boolean;
+};
+
 /** An input that names the save on screen, so the page input that changes to it is not a load. */
 let shownInput: Eu4SaveInput | null = null;
+
+/**
+ * Counts the saves given to the save worker. It outlives each store, as the
+ * query cache does, so a key of one save never names another.
+ */
+let saveCount = 0;
 
 /** Whether `input` is the save on screen. Any other input is a load, which ends the mark. */
 export function isShownInput(input: Eu4SaveInput): boolean {
@@ -189,8 +203,6 @@ export const createEu4Store = async ({
   const worker = getEu4Worker();
   const politicalTimeline = await worker.eu4GetTimeline("political");
   let playbackFrame: number | null = null;
-  /** The watched write that the view is showing. */
-  let following: Promise<unknown> = Promise.resolve();
   let rewindTimer: ReturnType<typeof setTimeout> | null = null;
   let timelapseStopped = false;
   const defaults = {
@@ -204,6 +216,14 @@ export const createEu4Store = async ({
     showCountryBorders: true,
     showMapModeBorders: false,
     countryDrawerVisible: false,
+    charts: { open: false, viz: "monthly-income", expanded: false } as ChartDrawer,
+    campaignSheet: {
+      open: false,
+      family: "development",
+      figures: {},
+      mana: DEFAULT_MANA_VIEW,
+      expanded: false,
+    } as CampaignSheet,
   } as const;
 
   /** Move the map to a point, `offset` pixels clear of the left, `zoom` times a province's view. */
@@ -272,12 +292,16 @@ export const createEu4Store = async ({
     ...defaults,
     ...prevStore?.getState(),
     save,
+    saveSerial: ++saveCount,
     map,
     ...settings,
     selectedTag: carriedTag ?? save.defaultSelectedCountry,
     ...(carry && {
       mapMode: carry.mapMode,
       countryDrawerVisible: carry.countryDrawerVisible && carriedTag !== null,
+      countryFilter: carry.countryFilter,
+      charts: carry.charts,
+      campaignSheet: carry.campaignSheet,
     }),
     timelines: { political: politicalTimeline },
     requestedDay: save.meta.total_days,
@@ -287,11 +311,10 @@ export const createEu4Store = async ({
     timelapse: { status: "idle", frame: 0, frames: 0 },
     developmentCostAdjustments: { countries: new Map(), provinces: new Map() },
     expandInfrastructureCosts: new Map(),
-    watcher: {
-      status: "idle",
-    },
     actions: {
       setCountryDrawer: (open: boolean) => set({ countryDrawerVisible: open }),
+      setCharts: (charts) => set({ charts: { ...get().charts, ...charts } }),
+      setCampaignSheet: (sheet) => set({ campaignSheet: { ...get().campaignSheet, ...sheet } }),
       panToTag: async (tag, offset?: number) => {
         panTo(await getEu4Worker().eu4MapPositionOf(tag), offset);
       },
@@ -543,46 +566,6 @@ export const createEu4Store = async ({
       },
       setExpandInfrastructureCost: (tag, value) =>
         set({ expandInfrastructureCosts: withEntry(get().expandInfrastructureCosts, tag, value) }),
-      startWatcher: async (frequency, folder) => {
-        emitEvent({ kind: "Save watching", frequency });
-        const follow = async ({ meta, achievements, fileVersion, moved }: WatchedSave) => {
-          emitEvent({ kind: "Save parsed", game: "eu4", source: "watched" });
-          const previous = get().save.input;
-          let input = previous;
-          if (moved) {
-            // Register the followed file, so the campaign has it.
-            const ref: LocalSaveRef = { kind: "handle", file: moved, name: moved.name };
-            [{ ref: input }] = await registerLocalSaves("eu4", [ref]);
-          }
-          await get().actions.updateSave({
-            meta,
-            achievements,
-            fileVersion,
-            input,
-            countries: await getEu4Worker().eu4GetCountries(),
-          });
-          if (input !== previous && replaceInput(previous, { kind: "eu4", data: input })) {
-            shownInput = input;
-          }
-          return true;
-        };
-
-        await getEu4Worker().startFileObserver(
-          frequency,
-          // The worker waits for each follow, so they come one at a time.
-          proxy((save: WatchedSave) => (following = follow(save))),
-          folder,
-        );
-        set({ watcher: { ...get().watcher, status: "running" } });
-      },
-
-      stopWatcher: async () => {
-        await getEu4Worker().stopFileObserver();
-        // Nothing changes the view once the watch is stopped.
-        await following.catch(() => {});
-        set({ watcher: { ...get().watcher, status: "idle" } });
-      },
-
       updateTagFilter: async (matcher: Partial<CountryMatcher>) => {
         const newFilter = { ...get().countryFilter, ...matcher };
         set({ countryFilter: newFilter });
@@ -609,6 +592,7 @@ export const createEu4Store = async ({
         });
       },
       async updateSave({ meta, achievements, countries, fileVersion, input }) {
+        const previous = get().save.input;
         // The worker dropped its cursor with the reparse. Re-read only the
         // timelines that have been read before; the rest load on demand.
         const kinds = Object.keys(get().timelines) as TimelineKind[];
@@ -616,6 +600,8 @@ export const createEu4Store = async ({
           kinds.map(async (kind) => [kind, await worker.eu4GetTimeline(kind)] as const),
         );
         const political = loaded.find(([kind]) => kind === "political")?.[1] ?? politicalTimeline;
+        // A player who looks back keeps their date; a live view moves to the new end.
+        const live = get().requestedDay >= selectTotalDays(get());
         set({
           save: {
             ...get().save,
@@ -629,13 +615,19 @@ export const createEu4Store = async ({
             achievements,
             countries,
           },
+          saveSerial: ++saveCount,
           timelines: { ...Object.fromEntries(loaded), political },
-          requestedDay: meta.total_days,
-          mapDayOffset: meta.total_days,
+          // An earlier write, such as after a reload, ends before the kept date.
+          requestedDay: live ? meta.total_days : Math.min(get().requestedDay, meta.total_days),
+          mapDayOffset: live ? meta.total_days : Math.min(get().mapDayOffset, meta.total_days),
         });
 
         await get().actions.updateProvinceColors();
         get().map.redrawMap();
+        // A newer save of the campaign in another file is on screen now, so its input is not a load.
+        if (input !== previous && replaceInput(previous, { kind: "eu4", data: input })) {
+          shownInput = input;
+        }
       },
       zoomIn: () => {
         get().map.zoomIn();
@@ -699,6 +691,8 @@ export const useShowMapModeBorders = () => useEu4Store((x) => x.showMapModeBorde
 export const usePaintSubjectInOverlordHue = () => useEu4Store((x) => x.paintSubjectInOverlordHue);
 export const useEu4Meta = () => useEu4Store((x) => x.save.meta);
 export const useEu4FileVersion = () => useEu4Store((x) => x.save.fileVersion);
+/** Which save the save worker holds, as a key for what is asked of it. */
+export const useEu4SaveKey = () => useEu4Store((x) => x.saveSerial);
 export const useEu4SaveInput = () => useEu4Store((x) => x.save.input);
 export const useAchievements = () => useEu4Store((x) => x.save.achievements);
 export const useSelectedTag = () => useEu4Store((x) => x.selectedTag);
@@ -708,7 +702,11 @@ export const useShowOnetimeLineItems = () => useEu4Store((x) => x.showOneTimeLin
 export const useCountryDrawerVisible = () => useEu4Store((x) => x.countryDrawerVisible);
 export const useDevelopmentCostAdjustments = () => useEu4Store((x) => x.developmentCostAdjustments);
 export const useExpandInfrastructureCosts = () => useEu4Store((x) => x.expandInfrastructureCosts);
-export const useWatcher = () => useEu4Store((x) => x.watcher);
+export const useChartDrawer = () => useEu4Store((x) => x.charts);
+export const useCampaignSheet = () => useEu4Store((x) => x.campaignSheet);
+/** The figure that the campaign chart shows. */
+export const useCampaignFigure = () =>
+  useEu4Store((x) => figureOf(x.campaignSheet.family, x.campaignSheet.figures));
 export const useEu4Timeline = () => useEu4Store(selectTimeline);
 export const useEu4TimelineRequestedDay = () => useEu4Store((x) => x.requestedDay);
 export const useEu4TimelineMapDay = () => useEu4Store((x) => x.mapDayOffset);

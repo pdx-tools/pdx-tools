@@ -302,7 +302,7 @@ fn observed_world_population(projection: &eu5app::map_projection::MapProjection)
 
 /// The history of Poland: the world population and Poland's religions are
 /// pinned, the map observations count the world's people, the world's
-/// religions are the sum of the countries', and its market prices are those
+/// religions count every person of the save, and its market prices are those
 /// of the save.
 #[test]
 fn world_country_and_market_history_agree_with_parsed_saves() {
@@ -320,6 +320,7 @@ fn world_country_and_market_history_agree_with_parsed_saves() {
     let mut layouts = Vec::new();
     let mut centers = BTreeSet::new();
     let mut prices = Vec::new();
+    let mut populations = Vec::new();
     for (save, date, population) in [
         ("Poland_1339-02-03.eu5", (1339, 2, 3), 355_459_580),
         ("Poland_1455-01-01.eu5", (1455, 1, 1), 358_275_487),
@@ -339,6 +340,7 @@ fn world_country_and_market_history_agree_with_parsed_saves() {
         );
         let extracted = eu5app::analysis::extract(&game).unwrap();
         assert_eq!(extracted.world.total_population, population, "{save}");
+        populations.push(population as f64);
         assert_eq!(
             observed_world_population(&extracted.projection),
             population,
@@ -376,7 +378,9 @@ fn world_country_and_market_history_agree_with_parsed_saves() {
         };
         let observed = extracted.observation(source).unwrap();
         // The store reads the binary form that JavaScript moves.
-        session.append(0, &observed.encode(), usize::MAX).unwrap();
+        session
+            .append(0, &observed.encode(), usize::MAX, None)
+            .unwrap();
     }
     assert_eq!(layouts[0], layouts[1]);
     let view = View::select(session.store(), "poland", &Selection::All);
@@ -431,34 +435,14 @@ fn world_country_and_market_history_agree_with_parsed_saves() {
         ]
     );
 
-    // The world is the sum of the countries' breakdowns, with a series for
-    // each religion that some country has.
-    let mut summed = BTreeMap::<String, Vec<Option<f64>>>::new();
-    for country in &catalog.countries {
-        let id = eu5save::models::CountryId::new(country.country_id);
-        for series in breakdown(Some(id)) {
-            let total = summed
-                .entry(series.key)
-                .or_insert_with(|| vec![Some(0.0); series.values.len()]);
-            for (total, value) in total.iter_mut().zip(series.values) {
-                *total = Some(total.unwrap_or(0.0) + value.unwrap_or(0.0));
-            }
-        }
+    // Each person of the world has one religion.
+    let world = breakdown(None);
+    for (i, population) in populations.iter().enumerate() {
+        let people: f64 = world.iter().map(|x| x.values[i].unwrap_or(0.0)).sum();
+        assert_eq!(people, *population);
     }
-    let world: BTreeMap<_, _> = breakdown(None)
-        .into_iter()
-        .map(|series| (series.key, series.values))
-        .collect();
-    assert!(world.keys().eq(summed.keys()));
-    for (key, values) in &world {
-        assert_eq!(values.len(), summed[key].len(), "{key}");
-        for (value, sum) in values.iter().zip(&summed[key]) {
-            let (value, sum) = (value.expect("a world value"), sum.unwrap());
-            // The save holds f32 values, which another order of summing rounds apart.
-            let tolerance = sum.abs() * f64::from(f32::EPSILON) * 16.0;
-            assert!((value - sum).abs() <= tolerance, "{key}: {value} != {sum}");
-        }
-    }
+    let catholic = world.iter().find(|x| x.key == "catholic").unwrap();
+    assert_eq!(catholic.values, [Some(61_282_799.0), Some(64_423_221.0)]);
 
     let Eu5Answer::CountryMarketCenters(actual) =
         (Eu5Query::CountryMarketCenters { country_id: poland }).answer(&view)

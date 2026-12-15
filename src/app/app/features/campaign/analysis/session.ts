@@ -7,6 +7,12 @@ export const STALE_GENERATION_ERROR = "AnalysisStaleGeneration" satisfies Analys
 /** The error name when a snapshot does not fit in the memory limit. */
 export const MEMORY_LIMIT_ERROR = "AnalysisMemoryLimit" satisfies AnalysisErrorName;
 
+/** The error name when a snapshot is of a version that this build does not read. */
+export const SNAPSHOT_VERSION_ERROR = "AnalysisSnapshotVersion" satisfies AnalysisErrorName;
+
+/** The error name when another snapshot holds the date of an append. */
+export const DATE_CONFLICT_ERROR = "AnalysisDateConflict" satisfies AnalysisErrorName;
+
 export function staleGenerationError() {
   const error = Error("Campaign analysis was cleared during the import");
   error.name = STALE_GENERATION_ERROR;
@@ -59,8 +65,14 @@ export type StoreAppendReply<T extends StoreTypes> = {
 /** The store class that `campaign_analysis::wasm_store!` declares for a game. */
 export type AnalysisStore<T extends StoreTypes = StoreTypes> = {
   open(generation: number): void;
-  append(generation: number, data: T["data"], limitBytes: number): StoreAppendReply<T>;
+  append(
+    generation: number,
+    data: T["data"],
+    limitBytes: number,
+    replaces?: string | null,
+  ): StoreAppendReply<T>;
   clear(generation: number): StoreMemory;
+  remove(generation: number, ids: string[]): StoreMemory;
   query(request: StoreQueryRequest<T>): StoreQueryReply<T>;
   snapshot(id: string): EncodedSnapshot<T>;
   memory(): StoreMemory;
@@ -110,16 +122,12 @@ export type QueryOutcome<T> =
   | { status: "stale" };
 
 export type QueryReply<T> = {
-  generation: number;
-  /** The query and its arguments, as the subscriber identifies them. */
-  identity: string;
-  sequence: number;
   /** The snapshots that the query read, in date order. */
   snapshotIds: string[];
   outcome: QueryOutcome<T>;
 };
 
-const METHODS = ["open", "append", "clear", "query", "snapshot", "memory"] as const;
+const METHODS = ["open", "append", "clear", "remove", "query", "snapshot", "memory"] as const;
 type Method = (typeof METHODS)[number];
 /** The methods of `S`, as a call through a worker gives them. */
 export type Async<S> = {

@@ -1,8 +1,8 @@
 use crate::{
     models::{
-        BattleInfo, BattleSide, CountryCasualties, FortFall, LeaderStats, ProvinceConquer,
-        RawWarInfo, SingleCountryWarCasualties, War, WarInfo, WarInfoSide, WarOutcome, WarOverview,
-        WarParticipant,
+        BattleInfo, BattleSide, CountryCasualties, CountryWar, FortFall, LeaderStats,
+        ProvinceConquer, RawWarInfo, SingleCountryWarCasualties, War, WarInfo, WarInfoSide,
+        WarOutcome, WarOverview, WarParticipant,
     },
     tag_filter::TagFilter,
     workspace::Eu4Workspace,
@@ -151,6 +151,36 @@ impl Eu4Workspace<'_> {
                     war: war.name,
                 })
             })
+            .collect()
+    }
+
+    /// The wars of a country since the game's start, past and running. A
+    /// participant is recorded under the tag it held then, so a country that
+    /// changed its tag keeps the wars of its former tags.
+    pub fn country_wars(&self, tag: CountryTag) -> Vec<CountryWar> {
+        let start = self.query.save().game.start_date;
+        self.listed_wars()
+            .filter_map(|war| {
+                let info = self.war_info(&war);
+                let attackers = info.attackers.members.iter().map(|x| (false, x));
+                let defenders = info.defenders.members.iter().map(|x| (true, x));
+                let (defender, member) = attackers.chain(defenders).find(|(_, member)| {
+                    let held = member.country.tag;
+                    let resolved = self.tag_resolver.resolve(held, member.joined);
+                    resolved.map_or(held, |x| x.current) == tag
+                })?;
+                Some(CountryWar {
+                    joined: member.joined,
+                    // A war ends for everyone left in it at its peace.
+                    exited: member.exited.or(info.end_date),
+                    defender,
+                    men_lost: LAND_LOSSES.map(|i| member.losses[i]).iter().sum(),
+                    name: info.name,
+                })
+            })
+            // The game closes the wars of the history before the start on the
+            // start day; a war declared that day ends later, so it stays.
+            .filter(|war| war.exited.is_none_or(|exit| exit > start))
             .collect()
     }
 

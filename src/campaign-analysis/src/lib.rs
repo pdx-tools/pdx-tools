@@ -449,7 +449,7 @@ mod tests {
             ("a", 14000101, &[42, 43][..]),
         ] {
             let bytes = observation(descriptor(hash, date), ids).encode();
-            session.append(0, &bytes, usize::MAX).unwrap();
+            session.append(0, &bytes, usize::MAX, None).unwrap();
         }
         session
     }
@@ -540,7 +540,7 @@ mod tests {
         let late = observation(descriptor("late", 15000101), &[1]).encode();
         session.clear(1);
         assert_eq!(
-            session.append(0, &late, usize::MAX).unwrap_err(),
+            session.append(0, &late, usize::MAX, None).unwrap_err(),
             AnalysisError::Stale
         );
         assert!(matches!(
@@ -554,7 +554,12 @@ mod tests {
             AnalysisError::Stale.name().as_str(),
             "AnalysisStaleGeneration"
         );
-        assert!(!session.append(4, &late, usize::MAX).unwrap().duplicate);
+        assert!(
+            !session
+                .append(4, &late, usize::MAX, None)
+                .unwrap()
+                .duplicate
+        );
     }
 
     #[test]
@@ -563,7 +568,7 @@ mod tests {
         let before = session.memory();
         let stale = snapshot_id("test", "b");
         let other = observation(descriptor("other", 14100101), &[42]).encode();
-        let conflict = session.append(0, &other, usize::MAX).unwrap_err();
+        let conflict = session.append(0, &other, usize::MAX, None).unwrap_err();
         assert!(matches!(conflict, AnalysisError::DateConflict { .. }));
         assert_eq!(conflict.name().as_str(), "AnalysisDateConflict");
         assert_eq!(
@@ -573,7 +578,32 @@ mod tests {
         session.remove(0, std::slice::from_ref(&stale)).unwrap();
         session.snapshot(&stale).unwrap_err();
         assert!(session.memory().buffer_bytes < before.buffer_bytes);
-        session.append(0, &other, usize::MAX).unwrap();
+        session.append(0, &other, usize::MAX, None).unwrap();
+        assert_eq!(session.memory(), before);
+    }
+
+    #[test]
+    fn a_replacing_append_swaps_the_snapshot_of_its_date_or_keeps_it() {
+        let mut session = session();
+        let held = snapshot_id("test", "b");
+        let other = observation(descriptor("other", 14100101), &[42]).encode();
+        // Only the named snapshot of the date gives way.
+        let wrong = session
+            .append(0, &other, usize::MAX, Some("test:x"))
+            .unwrap_err();
+        assert!(matches!(wrong, AnalysisError::DateConflict { .. }));
+        // A failure keeps the snapshot it would replace.
+        let before = session.memory();
+        session.append(0, &other, 0, Some(&held)).unwrap_err();
+        assert_eq!(session.memory(), before);
+        session.snapshot(&held).unwrap();
+
+        // The limit counts the release: the swap of alike snapshots fits a full store.
+        session
+            .append(0, &other, before.buffer_bytes, Some(&held))
+            .unwrap();
+        session.snapshot(&held).unwrap_err();
+        session.snapshot(&snapshot_id("test", "other")).unwrap();
         assert_eq!(session.memory(), before);
     }
 
@@ -597,7 +627,7 @@ mod tests {
         assert_eq!(session.store().campaign(), None);
         // Another save at the same date is accepted after a clear.
         let bytes = observation(descriptor("z", 14000101), &[7]).encode();
-        session.append(1, &bytes, usize::MAX).unwrap();
+        session.append(1, &bytes, usize::MAX, None).unwrap();
     }
     #[test]
     fn append_does_not_repeat_construction_validation_or_build_lookups() {
@@ -620,17 +650,18 @@ mod tests {
 
     #[test]
     fn a_snapshot_of_an_unknown_version_is_refused_by_name() {
-        let mut bytes = observation(descriptor("v", 15000101), &[42]).encode();
-        Observation::<TestGame>::decode(&bytes).unwrap();
-        bytes[5] = 9;
-        let error = Observation::<TestGame>::decode(&bytes).unwrap_err();
-        assert!(matches!(
-            error,
-            AnalysisError::Decode(DecodeError::Version {
-                format: 1,
-                version: 9
-            })
-        ));
-        assert_eq!(error.name().as_str(), "AnalysisSnapshotVersion");
+        let good = observation(descriptor("v", 15000101), &[42]).encode();
+        Observation::<TestGame>::decode(&good).unwrap();
+        // The format and payload version bytes follow the four magic bytes.
+        for (at, format, version) in [(4, 9, 1), (5, 1, 9)] {
+            let mut bytes = good.clone();
+            bytes[at] = 9;
+            let error = Observation::<TestGame>::decode(&bytes).unwrap_err();
+            assert_eq!(
+                error,
+                AnalysisError::Decode(DecodeError::Version { format, version })
+            );
+            assert_eq!(error.name().as_str(), "AnalysisSnapshotVersion");
+        }
     }
 }

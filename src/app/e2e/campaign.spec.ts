@@ -1,5 +1,5 @@
 import fs from "node:fs/promises";
-import type { Page, TestInfo } from "@playwright/test";
+import type { Download, Page, TestInfo } from "@playwright/test";
 import { test, expect, campaignDate, clickSideBar, logIn } from "./fixtures";
 import { readSaveFixture, saveFixture } from "../tests/support";
 
@@ -161,19 +161,28 @@ test("EU4 folder watch follows a later save of the campaign", async ({ page }) =
   await page.evaluate(() => {
     window.showDirectoryPicker = () => navigator.storage.getDirectory();
   });
-  await clickSideBar(page, "Watch save");
-  const sheet = page.getByRole("dialog");
-  await sheet.getByRole("radio", { name: "Save folder" }).click();
-  await sheet.getByRole("button", { name: "Start watching" }).click();
-  await expect(sheet.getByRole("button", { name: "Stop watching" })).toBeVisible();
+  await clickSideBar(page, "Campaign");
+  await page.getByRole("dialog").getByRole("button", { name: "Watch save folder" }).click();
+  const watching = (name: string) =>
+    expect(page.getByRole("button", { name: `Campaign, watching ${name}` })).toBeVisible();
+  await watching("ita2.eu4");
+  // Where each parse of a save came from, by the events that the app logs.
+  const parses: string[] = [];
+  page.on("console", async (message) => {
+    for (const arg of message.args()) {
+      const event = await arg.jsonValue().catch(() => null);
+      if (event?.kind === "Save parsed") parses.push(event.source);
+    }
+  });
 
   // The save of another campaign is newer, and is not followed.
   await writeToFolder(page, "ita2_later.eu4");
   await writeToFolder(page, "patch130.eu4");
   await expect(campaignDate(page)).toHaveAttribute("aria-valuetext", "1528 Aug 1");
   await expectSaveIndex(page, 2, 2);
-  // A load of the followed save would end the watch.
-  await expect(sheet.getByRole("button", { name: "Stop watching" })).toBeVisible();
+  await watching("ita2_later.eu4");
+  // The view follows the save without loading it again.
+  await expect.poll(() => parses).toEqual(["watched"]);
 });
 
 test("EU5 campaign steps keep the view and recover from an invalid save", async ({
@@ -373,4 +382,96 @@ test("EU5 analyzed dates update the export estimate and play", async ({ page }, 
   await page.getByRole("button", { name: "Play", exact: true }).click();
   await expect(date).toHaveAttribute("aria-valuetext", "1340 Sep 1");
   await expectEu5Date(page, "1340 Sep 1");
+});
+
+test("EU4 campaign figures stay on screen through a switch, and the CSV is of the one shown", async ({
+  page,
+}) => {
+  await page.addInitScript(() => localStorage.setItem("developer", "1"));
+  // The later save opens, whose wars the lane shows.
+  await openFiles(page, [
+    await saveFixture("eu4", "ita2_later13.eu4"),
+    await saveFixture("eu4", "ita2.eu4"),
+  ]);
+  await clickSideBar(page, "Campaign");
+  const standings = page.getByLabel(/Enter follows or compares the country of a row\.$/);
+  await expect(standings).toHaveAttribute("aria-label", /^Development, /, { timeout: 30_000 });
+
+  // Following another country goes straight to its wars: no empty lane in between.
+  const lane = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('[aria-label$=": show the war\'s saves"]')]
+        .map((x) => x.getAttribute("aria-label"))
+        .join("|"),
+    );
+  // The lane ends at the open save once it is read.
+  await expect.poll(lane, { timeout: 30_000 }).not.toBe("");
+  const followed = await lane();
+  await page.evaluate(() => {
+    const lanes: string[] = [];
+    Object.assign(window, { lanes });
+    new MutationObserver(() => {
+      const wars = document.querySelectorAll('[aria-label$=": show the war\'s saves"]');
+      lanes.push([...wars].map((x) => x.getAttribute("aria-label")).join("|"));
+    }).observe(document.body, { subtree: true, childList: true, attributes: true });
+  });
+  await page.getByRole("combobox", { name: "Country", exact: true }).click();
+  await page.getByRole("option", { name: /^Ottomans/ }).click();
+  await expect
+    .poll(async () => [followed, ""].includes(await lane()), { timeout: 10_000 })
+    .toBe(false);
+  const lanes = await page.evaluate(() => (window as unknown as { lanes: string[] }).lanes);
+  expect(lanes).not.toContain("");
+
+  // After each change of the page from the switch on, a chart shows: the last until the next.
+  await page.evaluate(() => {
+    const shown: (string | null)[] = [];
+    Object.assign(window, { chartsShown: shown });
+    new MutationObserver(() => {
+      const chart = document.querySelector(
+        '[aria-label$="Enter follows or compares the country of a row."]',
+      );
+      const visible = chart?.checkVisibility() ? chart.getAttribute("aria-label") : null;
+      shown.push(visible?.split(",")[0] ?? null);
+    }).observe(document.body, { subtree: true, childList: true, attributes: true });
+  });
+  const figure = page.getByRole("combobox", { name: "Figure" });
+  await figure.click();
+  await page.getByRole("option", { name: /^Military/ }).click();
+  await expect(standings).toHaveAttribute("aria-label", /^Army size, /);
+  const frames = await page.evaluate(
+    () => (window as unknown as { chartsShown: string[] }).chartsShown,
+  );
+  expect(new Set(frames)).toEqual(new Set(["Development", "Army size"]));
+
+  // A CSV taken during the switch is of the figure on screen, by its name and its rows; once
+  // Provinces draws, it is of Provinces.
+  const csvButton = /^Download (these provinces|every figure) as CSV$/;
+  const read = async (download: Download) => ({
+    provinces: download.suggestedFilename().endsWith("-campaign-provinces.csv"),
+    text: await fs.readFile(await download.path(), "utf8"),
+  });
+  await figure.click();
+  // Pick Provinces and press the CSV button in one task, before Provinces can draw.
+  const [during] = await Promise.all([
+    page.waitForEvent("download"),
+    page.evaluate(async (csvButton) => {
+      const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')];
+      option.find((x) => x.textContent?.startsWith("Provinces"))!.click();
+      await new Promise(queueMicrotask);
+      const buttons = [...document.querySelectorAll<HTMLElement>("button")];
+      buttons.find((x) => new RegExp(csvButton).test(x.getAttribute("aria-label") ?? ""))!.click();
+    }, csvButton.source),
+  ]);
+  // Provinces has not drawn yet, so the CSV is of every figure, as the one on screen.
+  const shown = await read(during);
+  expect(shown.provinces).toBe(false);
+  expect(shown.text).toMatch(/^figure,unit,/);
+  const [after] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Download these provinces as CSV" }).click(),
+  ]);
+  const provinces = await read(after);
+  expect(provinces.provinces).toBe(true);
+  expect(provinces.text).toMatch(/^province id/);
 });

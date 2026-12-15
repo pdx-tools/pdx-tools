@@ -22,7 +22,10 @@ export function failedInVersion(
   const version = entryVersion(entry);
   return (
     !!failure &&
-    (failure.version === null || (!!version && sameFileVersion(version, failure.version)))
+    // A failure before the version was known holds until the registry knows it.
+    (failure.version === null
+      ? version === null
+      : !!version && sameFileVersion(version, failure.version))
   );
 }
 

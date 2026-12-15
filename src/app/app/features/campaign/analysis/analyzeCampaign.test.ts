@@ -1,18 +1,246 @@
 import { expect, it, vi } from "vitest";
 import { create } from "zustand";
+import type { SnapshotDescriptor } from "./descriptor";
+import type { AnalysisSink, FileCompletion, ImportOptions } from "./importScheduler";
 
 const mocks = vi.hoisted(() => ({ importBatch: vi.fn() }));
 vi.mock("./importScheduler", () => ({
-  importBatch: (...args: unknown[]) => mocks.importBatch(...args),
+  importBatch: (files: File[], _parser: unknown, sink: unknown, options: unknown) =>
+    mocks.importBatch(files, options, sink),
 }));
 import { campaignAnalysisState } from "./analysisState";
-import type { CampaignAnalysisState } from "./analysisState";
+import type { AnalysisHistory, CampaignAnalysisState } from "./analysisState";
 import { campaignAnalyzer } from "./analyzeCampaign";
 import { localSaveRegistry } from "@/features/campaign/localSaves";
+import type { LocalSaveEntry } from "@/features/campaign/localSaves";
+
+const descriptor = (id: string, dateSort = 14441111) =>
+  ({ id, campaignId: "campaign", dateSort }) as SnapshotDescriptor;
+const done = {
+  files: [],
+  outcomes: { accepted: 0, duplicate: 0, failed: 0, refused: 0, unprocessed: 0, cancelled: 0 },
+  failures: [],
+  memoryFull: null,
+};
+
+it("downloads uploads a few at a time and tells a failed download from a failed read", async () => {
+  const history = create<CampaignAnalysisState>()((set) => campaignAnalysisState(set));
+  const download = vi.fn(async ({ saveId, name }: { saveId: string; name: string }) => {
+    if (saveId === "lost") throw Error("offline");
+    return new File([saveId], name);
+  });
+  const batches: string[][] = [];
+  mocks.importBatch.mockImplementation(
+    async (files: File[], options: ImportOptions<SnapshotDescriptor>) => {
+      if (files.length) batches.push(files.map((file) => file.name));
+      for (const file of files) {
+        const completion: FileCompletion<SnapshotDescriptor> =
+          file.name === "broken.eu4"
+            ? { status: "failed", file, error: "bad save" }
+            : { status: "accepted", file, descriptor: descriptor(`eu4:${file.name}`) };
+        options.onFileComplete(completion);
+      }
+      return done;
+    },
+  );
+  const analyze = campaignAnalyzer({
+    history,
+    analysis: {
+      claim: () => {},
+      generation: () => 1,
+      signal: () => new AbortController().signal,
+      append: vi.fn(),
+    },
+    parser: { refuse: () => null, start: vi.fn(), parse: vi.fn(), peakBytes: () => 0 },
+    download,
+  });
+  const names = ["a", "b", "lost", "broken", "e"];
+  await analyze(
+    [],
+    "campaign",
+    names.map((saveId) => ({ saveId, name: `${saveId}.eu4` })),
+  );
+
+  // Four uploads download at a time; a failed download does not reach the parser.
+  expect(batches).toEqual([["a.eu4", "b.eu4", "broken.eu4"], ["e.eu4"]]);
+  const { uploads, progress, analyzingUploadIds } = history.getState();
+  expect(uploads).toEqual({
+    a: { kind: "ready", snapshotId: "eu4:a.eu4" },
+    b: { kind: "ready", snapshotId: "eu4:b.eu4" },
+    lost: { kind: "failed", reason: "download", error: "Error: offline" },
+    broken: { kind: "failed", reason: "read", error: "bad save" },
+    e: { kind: "ready", snapshotId: "eu4:e.eu4" },
+  });
+  expect(progress).toBeNull();
+  expect(analyzingUploadIds).toEqual([]);
+});
+
+it("stops downloads when the player stops the analysis", async () => {
+  const history = create<CampaignAnalysisState>()((set) => campaignAnalysisState(set));
+  mocks.importBatch.mockReset().mockResolvedValue(done);
+  const download = vi.fn(
+    (_upload: unknown, signal: AbortSignal) =>
+      new Promise<File>((_, reject) =>
+        signal.addEventListener("abort", () => reject(new DOMException("Stopped", "AbortError"))),
+      ),
+  );
+  const analyze = campaignAnalyzer({
+    history,
+    analysis: {
+      claim: () => {},
+      generation: () => 1,
+      signal: () => new AbortController().signal,
+      append: vi.fn(),
+    },
+    parser: { refuse: () => null, start: vi.fn(), parse: vi.fn(), peakBytes: () => 0 },
+    download,
+  });
+  const running = analyze([], "campaign", [{ saveId: "a", name: "a.eu4" }]);
+  await vi.waitFor(() => expect(download).toHaveBeenCalledOnce(), { interval: 1 });
+  history.getState().cancel!();
+  await running;
+  expect(history.getState().uploads).toEqual({});
+  expect(Object.keys(history.getState().pausedCampaigns)).toEqual(["campaign"]);
+  expect(mocks.importBatch.mock.calls.every(([files]) => files.length === 0)).toBe(true);
+});
+
+it("stops downloads once another claim releases the session", async () => {
+  const history = create<CampaignAnalysisState>()((set) => campaignAnalysisState(set));
+  const session = new AbortController();
+  session.abort();
+  mocks.importBatch.mockReset().mockResolvedValue(done);
+  const download = vi.fn();
+  await campaignAnalyzer({
+    history,
+    analysis: {
+      claim: () => {},
+      generation: () => 1,
+      signal: () => session.signal,
+      append: vi.fn(),
+    },
+    parser: { refuse: () => null, start: vi.fn(), parse: vi.fn(), peakBytes: () => 0 },
+    download,
+  })([], "campaign", [{ saveId: "b", name: "b.eu4" }]);
+  expect(download).not.toHaveBeenCalled();
+});
+
+/**
+ * An analysis that keeps one snapshot for each date and refuses another of
+ * a date unless it replaces that one, as the store does. Each file parses
+ * to its snapshot of `dates`, and a full store refuses every append.
+ */
+function oneForEachDate(
+  dates: Record<string, number>,
+  held: SnapshotDescriptor[],
+  { full = false } = {},
+) {
+  const stored = new Map(held.map((x) => [x.dateSort, x.id]));
+  const replaced: string[] = [];
+  mocks.importBatch
+    .mockReset()
+    .mockImplementation(
+      async (
+        files: File[],
+        options: ImportOptions<SnapshotDescriptor>,
+        sink: AnalysisSink<{ descriptor: SnapshotDescriptor }, SnapshotDescriptor>,
+      ) => {
+        for (const file of files) {
+          const output = { descriptor: descriptor(`eu4:${file.name}`, dates[file.name]) };
+          try {
+            const { descriptor: added } = await sink.append(1, output, options.lease);
+            options.onFileComplete({ status: "accepted", file, descriptor: added });
+          } catch (error) {
+            options.onFileComplete({ status: "failed", file, error: String(error) });
+          }
+        }
+        return done;
+      },
+    );
+  const analysis = {
+    claim: () => {},
+    generation: () => 1,
+    signal: () => new AbortController().signal,
+    append: async (
+      _generation: number,
+      { descriptor }: { descriptor: SnapshotDescriptor },
+      _lease: unknown,
+      replaces?: string,
+    ) => {
+      if (full) throw Error("Campaign analysis is full");
+      const holder = stored.get(descriptor.dateSort);
+      if (holder && holder !== replaces) throw Error("Another save holds the date");
+      if (holder) replaced.push(holder);
+      stored.set(descriptor.dateSort, descriptor.id);
+      return { descriptor, duplicate: false };
+    },
+  };
+  const analyze = (history: AnalysisHistory, entries: LocalSaveEntry[]) =>
+    campaignAnalyzer({
+      history,
+      analysis,
+      parser: { refuse: () => null, start: vi.fn(), parse: vi.fn(), peakBytes: () => 0 },
+      replaceSameDate: true,
+    })(entries, "campaign");
+  return { analyze, replaced };
+}
+
+it("replaces the snapshot of its date that no file holds, such as a kept point's or an upload's", async () => {
+  const history = create<CampaignAnalysisState>()((set) => campaignAnalysisState(set));
+  // Kept by this browser, and an upload that the campaign list no longer shows.
+  const kept = descriptor("eu4:kept", 14441111);
+  const upload = descriptor("eu4:upload", 14451111);
+  history.getState().add([kept, upload], {}, { up: upload.id });
+  history.setState((x) => ({
+    points: { ...x.points, [kept.id]: { name: "", watch: null, kept: true } },
+  }));
+  const entries = await localSaveRegistry.register("eu4", [
+    { kind: "file", file: new File(["a"], "a.eu4") },
+    { kind: "file", file: new File(["b"], "b.eu4") },
+  ]);
+  const { analyze, replaced } = oneForEachDate({ "a.eu4": 14441111, "b.eu4": 14451111 }, [
+    kept,
+    upload,
+  ]);
+  await analyze(history, entries);
+  expect(replaced).toEqual(["eu4:kept", "eu4:upload"]);
+  const state = history.getState();
+  expect(state.snapshots.map((x) => x.id)).toEqual(["eu4:a.eu4", "eu4:b.eu4"]);
+  expect(state.uploads).toEqual({});
+});
+
+it("keeps the snapshot of its date when the store refuses the new one", async () => {
+  const history = create<CampaignAnalysisState>()((set) => campaignAnalysisState(set));
+  const kept = descriptor("eu4:kept", 14441111);
+  history.getState().add([kept]);
+  const entries = await localSaveRegistry.register("eu4", [
+    { kind: "file", file: new File(["a"], "a.eu4") },
+  ]);
+  const { analyze } = oneForEachDate({ "a.eu4": 14441111 }, [kept], { full: true });
+  await analyze(history, entries);
+  expect(history.getState().snapshots.map((x) => x.id)).toEqual(["eu4:kept"]);
+});
+
+it("keeps the snapshot of its date that another file holds", async () => {
+  const history = create<CampaignAnalysisState>()((set) => campaignAnalysisState(set));
+  const other = descriptor("eu4:other", 14441111);
+  history.getState().add([other], {
+    elsewhere: { snapshotId: other.id, version: { size: 1, lastModified: 1 } },
+  });
+  const [entry] = await localSaveRegistry.register("eu4", [
+    { kind: "file", file: new File(["a"], "a.eu4") },
+  ]);
+  const { analyze, replaced } = oneForEachDate({ "a.eu4": 14441111 }, [other]);
+  await analyze(history, [entry]);
+  expect(replaced).toEqual([]);
+  const state = history.getState();
+  expect(state.snapshots.map((x) => x.id)).toEqual(["eu4:other"]);
+  expect(state.failedSources[entry.id]).toBeDefined();
+});
 
 it("ends an import when another claim releases the session while files are read", async () => {
   const history = create<CampaignAnalysisState>()((set) => campaignAnalysisState(set));
   const session = new AbortController();
+  mocks.importBatch.mockReset().mockResolvedValue(done);
   const [entry] = await localSaveRegistry.register("eu4", [
     {
       kind: "handle",

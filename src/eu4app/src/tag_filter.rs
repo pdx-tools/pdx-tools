@@ -194,12 +194,18 @@ impl Eu4Workspace<'_> {
     /// limit, and the generated tags that the chart leaves out.
     pub fn chart_countries(&self, filter: &TagFilter, limit: usize) -> ChartCountries {
         // The generated tags that the other charts show for this filter.
-        let left_out = self
+        let mut left_out: Vec<_> = self
             .filter_stored_tags(filter, limit)
             .into_iter()
-            .filter(is_generated_tag);
+            .filter(is_generated_tag)
+            .collect();
         // The limit counts only the tags that the chart keeps.
-        let tags = self.filter_stored_tags_where(filter, limit, |tag| !is_generated_tag(tag));
-        crate::analysis::chart_countries(tags.into_iter().chain(left_out))
+        let mut tags: Vec<_> = self
+            .filter_stored_tags_where(filter, limit, |tag| !is_generated_tag(tag))
+            .into_iter()
+            .collect();
+        tags.sort_unstable();
+        left_out.sort_unstable();
+        ChartCountries { tags, left_out }
     }
 }
