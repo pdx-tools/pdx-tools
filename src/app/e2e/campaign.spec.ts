@@ -276,6 +276,8 @@ test("a visitor steps through uploaded EU4 saves and a local file takes preceden
   const uploads: string[] = [];
   for (const name of EU4_SAVES.slice(0, 2)) {
     const response = await page.request.post("/api/saves", {
+      // Parsing a save takes 8-20 s on macOS CI, like the uploads that wait on the page.
+      timeout: 30_000,
       multipart: {
         file: {
           name,
