@@ -38,7 +38,7 @@
     "drizzle-orm": "0.45.4",
     "echarts": "6.1.0",
     "nanoid": "6.0.2",
-    "postgres": "3.4.11",
+    "postgres": "4.3.0",
     "posthog-js": "1.458.10",
     "posthog-node": "6.9.0",
     "radix-ui": "1.8.4",
