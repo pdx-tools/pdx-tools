@@ -184,6 +184,8 @@ const CAPITALS_REALM = 100;
 /** A name leans only when its realm is clearly long, and never steeply */
 const MAX_LEAN = Math.PI / 5;
 const LONG_REALM = 1.5;
+/** A name keeps its place while its land leans less than this far from it, in radians */
+const KEPT_LEAN = 0.1;
 /** The space that each name keeps around it, so that two names never touch */
 const NAME_GAP = 4;
 /** The share of a name that can be off its land, as over a border */
@@ -193,6 +195,8 @@ const OVER_WATER = 1 / 3;
 /** This many of the first names, at their smallest, can be further off their land than not show */
 const MAJORS = 20;
 const MAJOR_OFF_LAND = 0.5;
+/** A name that shows stays one of the first until this many come before it, so that it does not come and go */
+const MAJORS_KEPT = 25;
 /** The places on its land that a name tries */
 const SPOTS = 12;
 
@@ -246,10 +250,10 @@ class Grid {
     });
   }
 
-  touches(box: Box): boolean {
+  touches(box: Box, counts: (other: Box) => boolean = () => true): boolean {
     let found = false;
     this.each(box, (key) => {
-      found ||= this.cells.get(key)?.some((other) => touches(box, other)) ?? false;
+      found ||= this.cells.get(key)?.some((other) => counts(other) && touches(box, other)) ?? false;
     });
     return found;
   }
@@ -294,15 +298,33 @@ export type NamedMap = {
  * A world of names takes longer than a frame, so this stops before each name.
  *
  * @param scale CSS pixels for each world unit
+ * @param last The names as they were placed last at this scale, by key
  */
 export function* placeNames(
   names: readonly RealmName[],
   scale: number,
   { worldWidth, locationAt, isWater }: NamedMap,
   measure: MeasureText,
+  last: ReadonlyMap<string, PlacedName> = new Map(),
 ): Generator<void, PlacedName[]> {
   const placed: PlacedName[] = [];
   const boxes = new Grid();
+  // The places of the names that are still to come, which an earlier name
+  // does not take, so that it does not push out a name whose land is the same.
+  const held = new Grid();
+  const holder = new Map<Box, number>();
+  for (const [n, { key, text }] of names.entries()) {
+    const was = last.get(key);
+    if (!was) continue;
+    const size = was.size * scale;
+    const width = measure(text, was.capitals) * size;
+    const box = textBox(was.x * scale, was.y * scale, width, size * 1.15, was.angle);
+    for (const shift of [-worldWidth * scale, 0, worldWidth * scale]) {
+      const shifted = { ...box, x0: box.x0 + shift, x1: box.x1 + shift };
+      held.add(shifted);
+      holder.set(shifted, n);
+    }
+  }
   const owners = new Int32Array(0x10000).fill(-1);
   names.forEach(({ land }, n) => land.forEach((id) => (owners[id] = n)));
 
@@ -361,37 +383,57 @@ export function* placeNames(
     const room = (shape.major * 1.2 + worldWidth / 400) * scale;
 
     const smaller = (size: number) => (size > MIN_SIZE ? Math.max(MIN_SIZE, size * SIZE_STEP) : 0);
-    for (let size = MAX_SIZE; size >= MIN_SIZE; size = smaller(size)) {
-      const capitals = size >= CAPITALS_FROM && major >= CAPITALS_REALM;
-      // Title case stays below the size of capitals, so that a larger name is never the lesser one.
-      if (!capitals) size = Math.min(size, CAPITALS_FROM - 1);
-      const width = measure(text, capitals) * size;
-      if (width > room) continue;
-      let best: { x: number; y: number; angle: number; box: Box } | null = null;
-      const most = n < MAJORS && size === MIN_SIZE ? MAJOR_OFF_LAND : OFF_LAND;
-      let least = Infinity;
-      search: for (const angle of angles) {
-        for (const { x, y } of spots) {
+    const was = last.get(realm.key);
+    // A name that showed stands back from the places of those to come only
+    // while it can, so that it does not go.
+    fit: for (const yields of was ? [true, false] : [true]) {
+      for (let size = MAX_SIZE; size >= MIN_SIZE; size = smaller(size)) {
+        const capitals = size >= CAPITALS_FROM && major >= CAPITALS_REALM;
+        // Title case stays below the size of capitals, so that a larger name is never the lesser one.
+        if (!capitals) size = Math.min(size, CAPITALS_FROM - 1);
+        const width = measure(text, capitals) * size;
+        if (width > room) continue;
+        // Set in `tryAt`, which the compiler does not follow
+        let best = null as { x: number; y: number; angle: number; box: Box } | null;
+        const leading = n < (was ? MAJORS_KEPT : MAJORS);
+        const most = leading && size === MIN_SIZE ? MAJOR_OFF_LAND : OFF_LAND;
+        let least = Infinity;
+        /** Take the spot if it is better than the best so far */
+        const tryAt = (x: number, y: number, angle: number): boolean => {
           const box = textBox(x * scale, y * scale, width, size * 1.15, angle);
-          if (boxes.touches(box)) continue;
+          if (boxes.touches(box)) return false;
+          if (yields && held.touches(box, (other) => holder.get(other)! > n)) return false;
           const [off, wet] = offLand(n, x, y, width, size, angle, Math.min(most, least));
           // Water lets a name fit, but a spot on the land is the better. Of
           // equal spots the first, because the best come first. Past its
           // share, water is as off the land.
-          if (off > most || (wet > OVER_WATER && off + wet > most) || off + wet >= least) continue;
+          if (off > most || (wet > OVER_WATER && off + wet > most) || off + wet >= least)
+            return false;
           [best, least] = [{ x, y, angle, box }, off + wet];
-          if (least === 0) break search;
+          return true;
+        };
+        // A name keeps its place while it still fits there, so that a step of
+        // the timeline moves only the names that must.
+        const keeps =
+          was?.capitals === capitals &&
+          Math.abs(was.size * scale - size) < 0.01 &&
+          angles.some((angle) => Math.abs(angle - was.angle) < KEPT_LEAN) &&
+          tryAt(was.x, was.y, was.angle);
+        search: for (const angle of keeps ? [] : angles) {
+          for (const { x, y } of spots) {
+            if (tryAt(x, y, angle) && least === 0) break search;
+          }
         }
-      }
-      if (best === null) continue;
+        if (best === null) continue;
 
-      const { box, ...place } = best;
-      // The world wraps, so a name takes its place on both sides of the edge.
-      for (const shift of [-worldWidth * scale, 0, worldWidth * scale]) {
-        boxes.add({ ...box, x0: box.x0 + shift, x1: box.x1 + shift });
+        const { box, ...place } = best;
+        // The world wraps, so a name takes its place on both sides of the edge.
+        for (const shift of [-worldWidth * scale, 0, worldWidth * scale]) {
+          boxes.add({ ...box, x0: box.x0 + shift, x1: box.x1 + shift });
+        }
+        placed.push({ realm, ...place, size: size / scale, capitals });
+        break fit;
       }
-      placed.push({ realm, ...place, size: size / scale, capitals });
-      break;
     }
   }
   return placed;
