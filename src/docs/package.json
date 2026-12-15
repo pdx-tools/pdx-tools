@@ -8,10 +8,10 @@
     "preview": "astro preview"
   },
   "devDependencies": {
-    "@astrojs/starlight": "0.41.7",
-    "astro": "7.4.7",
-    "sharp": "0.35.5",
-    "starlight-blog": "0.29.0",
+    "@astrojs/starlight": "0.43.3",
+    "astro": "7.5.1",
+    "sharp": "0.35.6",
+    "starlight-blog": "0.31.1",
     "typescript": "catalog:"
   }
 }

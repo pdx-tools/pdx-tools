@@ -53,6 +53,7 @@ export const loader = withCore(async ({ params, context }: Route.LoaderArgs) => 
       queryFn: () => getFeed(db, { user: userId(uid), pageSize: PAGE_SIZE, cursor: undefined }),
       retry: false,
       initialPageParam: undefined,
+      getNextPageParam: (page) => page.cursor,
     })
     .then(() => dehydrate(queryClient))
     .finally(() => close());

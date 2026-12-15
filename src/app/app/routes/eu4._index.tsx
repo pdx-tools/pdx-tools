@@ -33,6 +33,7 @@ export const loader = withCore(async ({ context }: Route.LoaderArgs) => {
       queryFn: () => getFeed(db, { ...HUB_FEED_QUERY, cursor: undefined }),
       retry: false,
       initialPageParam: undefined,
+      getNextPageParam: (page) => page.cursor,
     })
     .then(() => dehydrate(queryClient));
   // The hub stands without the podium, as it stands without the feed.
