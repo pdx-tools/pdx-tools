@@ -45,7 +45,7 @@ let shown: ReturnType<typeof fileVersion> | null;
 let shownInput: unknown;
 const store = {
   getState: () => ({
-    save: { fileVersion: shown },
+    save: { fileVersion: shown, input: shownInput },
     actions: {
       updateSave: async (x: { fileVersion: typeof shown; input: unknown }) => {
         shown = x.fileVersion;
@@ -62,6 +62,7 @@ async function watch() {
     { kind: "handle", name: "autosave.eu4", file: handle },
   ]);
   shown = fileVersion(opened);
+  shownInput = entry.ref;
   const open = {
     playthroughId: "c",
     source: { kind: "local", entryId: entry.id, ref: entry.ref, fileVersion: shown },
@@ -267,26 +268,42 @@ it("reads the figures of a dropped file that starts a folder watch", async () =>
   ]);
 });
 
-it("moves the watch to a newer save that the view fails on, and keeps its figures", async () => {
+it("moves the watch to a newer save that the view fails on, and the view takes its next write", async () => {
   const { write, watching, poll } = await watchFolder();
+  // The game still writes the autosave: its header reads, the full save does not.
   write("autosave.eu4", "c", 20);
-  mocks.worker.eu4Reparse.mockRejectedValueOnce(Error("oom"));
+  mocks.worker.eu4Reparse.mockRejectedValueOnce(Error("eof"));
   await poll();
-  expect(watching()).toMatchObject({ name: "autosave.eu4", writing: false });
+  await poll();
+  expect(watching()).toMatchObject({ name: "autosave.eu4" });
   expect(shownInput).toMatchObject({ name: "mp.eu4" });
   expect(mocks.importWrite.mock.lastCall?.[0]).toMatchObject({ name: "autosave.eu4" });
+  expect(mocks.worker.eu4Reparse).toHaveBeenCalledOnce();
+
+  write("autosave.eu4", "c", 21);
+  await poll();
+  expect(mocks.worker.eu4Reparse.mock.lastCall?.[0]).toMatchObject({ name: "mp.eu4" });
+  expect(mocks.worker.eu4Reparse.mock.lastCall?.slice(3)).toEqual(["c", true]);
+  expect(shownInput).toMatchObject({ name: "autosave.eu4" });
 });
 
-it("moves the watch alone when another save of the campaign is open", async () => {
+it("stops the view following once the player opens another save", async () => {
   const { write, watching, poll } = await watchFolder();
+  write("autosave.eu4", "c", 20);
+  await poll();
+  expect(shownInput).toMatchObject({ name: "autosave.eu4" });
+
   const [other] = await localSaveRegistry.register("eu4", [
     { kind: "file", file: new File(["c"], "old.eu4") },
   ]);
   shownInput = other.ref;
-  write("autosave.eu4", "c", 20);
+  write("autosave.eu4", "c", 25);
   await poll();
-  expect(watching().name).toBe("autosave.eu4");
-  expect(mocks.worker.eu4Reparse).not.toHaveBeenCalled();
+  write("mp.eu4", "c", 30);
+  await poll();
+  expect(watching().name).toBe("mp.eu4");
+  expect(mocks.importWrite).toHaveBeenCalledTimes(3);
+  expect(mocks.worker.eu4Reparse).toHaveBeenCalledOnce();
   expect(shownInput).toBe(other.ref);
 });
 

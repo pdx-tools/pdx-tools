@@ -51,6 +51,12 @@ type WatchRun = {
   since: number;
   /** The saves of other campaigns in the folder, by name, at their time. */
   rejected: Map<string, number>;
+  /**
+   * The save that the watch last put on screen: the open save when the watch
+   * began, until the view reads a newer save of the folder. The view follows
+   * the watch while the store shows it, so only a navigation ends that.
+   */
+  view: { ref: LocalSaveRef; entryId: string };
   /** The write that the view failed on, so a poll does not parse it again. */
   failedView: FileVersion | null;
   /** The write whose figures failed or need no reading. */
@@ -125,7 +131,14 @@ export async function startWatching(
   // A watched write has no file of its own, so ask the browser to keep the figures.
   if (keepFigures) void keepDurable();
   const watch = crypto.randomUUID();
-  run = { watch, since, rejected: new Map(), failedView: null, doneFigures: null };
+  run = {
+    watch,
+    since,
+    rejected: new Map(),
+    view: { ref, entryId },
+    failedView: null,
+    doneFigures: null,
+  };
   emitEvent({ kind: "Save watching" });
   useEu4Watch.setState({
     watching: {
@@ -259,9 +272,9 @@ export async function readWrite(context: () => WatchContext) {
         ? { watching: { ...state.watching, ...patch } }
         : state,
     );
-  // The save that the view shows when it follows the watch.
-  const watched = localSaveRegistry.get(watching.entryId);
-  let entry = watched;
+  // The save on screen, which the worker must still hold when the view reads a write.
+  const { view } = watchRun;
+  let entry = localSaveRegistry.get(watching.entryId);
   let file: File | null = null;
   if (entry && watching.folder) {
     const write = await nextFolderWrite(
@@ -298,20 +311,23 @@ export async function readWrite(context: () => WatchContext) {
     toast.info(otherCampaignText(watching.name));
   };
 
-  const { store, open, opening, keepFigures } = context();
+  const { store, opening, keepFigures } = context();
   // A paused campaign, such as after a failure or Stop, keeps no new figures until it resumes.
   const history = useEu4History.getState();
   const keep =
     keepFigures &&
     history.analysisEnabledCampaigns.includes(watching.playthroughId) &&
     !isAnalysisPaused(history, watching.playthroughId);
+  // Only a navigation to another save ends the view's following; a failed parse does not.
+  const viewFollows = store.getState().save.input === view.ref && opening === null;
+  // A write of another file than the view's, such as after the view failed on a newer save.
+  const viewMoves = entry.id !== view.entryId;
   const parsed = store.getState().save.fileVersion;
-  const viewFollows = isWatchedOpen(watching, open) && opening === null;
-  const viewBehind = moved || !parsed || !sameFileVersion(parsed, version);
+  const viewBehind = viewMoves || !parsed || !sameFileVersion(parsed, version);
   // A write that the view failed on is not parsed again, but its figures are still read.
-  if (watched && handle && viewFollows && viewBehind && !failedBefore(watchRun.failedView)) {
+  if (handle && viewFollows && viewBehind && !failedBefore(watchRun.failedView)) {
     const result = await getEu4Worker()
-      .eu4Reparse(watched.ref, handle, file, watching.playthroughId, moved)
+      .eu4Reparse(view.ref, handle, file, watching.playthroughId, viewMoves)
       .catch((error: unknown) => {
         // The game can still be writing the file. The next write is read again.
         watchRun.failedView = version;
@@ -326,14 +342,15 @@ export async function readWrite(context: () => WatchContext) {
       emitEvent({ kind: "Save parsed", game: "eu4", source: "watched" });
       const { meta, achievements, fileVersion } = result;
       const countries = await getEu4Worker().eu4GetCountries();
-      const input = moved ? entry.ref : store.getState().save.input;
+      const input = viewMoves ? entry.ref : view.ref;
       await store
         .getState()
         .actions.updateSave({ meta, achievements, fileVersion, countries, input });
+      watchRun.view = { ref: input, entryId: entry.id };
     }
   }
   // The watch moves to a newer save of the folder. A view that could not read
-  // it stays on its save, and no longer follows the watch.
+  // it stays on its save, and reads the next write of the watch.
   if (moved) {
     watchRun.since = file.lastModified;
     update({
