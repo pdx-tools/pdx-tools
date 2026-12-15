@@ -72,6 +72,8 @@ export function sentryInit() {
         tracesSampleRate: 0.0,
         debug: !import.meta.env.PROD,
         tunnel: "/api/tunnel",
+        // Do not infer the user's IP address
+        dataCollection: { userInfo: false },
         ignoreErrors,
         denyUrls,
         integrations: [eventFilterIntegration(), webWorker],
