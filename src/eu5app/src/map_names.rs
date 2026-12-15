@@ -1,6 +1,7 @@
 //! The names set on the map: of the realms, or of the religions or markets
 //! that the map mode colors.
 
+use crate::ColorIdx;
 use crate::presentation::{LocalizationContext, OwnedCountryName, Present};
 use eu5save::models::{CountryIdx, LocationIdx, ReligionId};
 use serde::{Deserialize, Serialize};
@@ -35,7 +36,7 @@ impl Present for MapNameText {
 pub(crate) struct MapNameSource {
     pub text: MapNameText,
     /// The land of the name, its main piece first
-    pub locations: Vec<u16>,
+    pub locations: Vec<ColorIdx>,
     /// The number of the first locations that are the main piece. The rest is across a strait.
     pub piece: usize,
 }
@@ -64,7 +65,7 @@ pub struct MapName {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct MapNames {
     names: Vec<MapName>,
-    locations: Vec<u16>,
+    locations: Vec<ColorIdx>,
 }
 
 impl MapNames {
@@ -73,7 +74,7 @@ impl MapNames {
     }
 
     /// The map color ids of the land of each name, in the order of the names.
-    pub fn locations(&self) -> &[u16] {
+    pub fn locations(&self) -> &[ColorIdx] {
         &self.locations
     }
 }
