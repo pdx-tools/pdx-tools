@@ -18,8 +18,10 @@ type FacetBase = {
   icon?: ComponentProps<typeof GameIconSprite>["src"];
   group: FacetGroup;
   better: "higher" | "lower";
-  /** What the facet classifies, sorts and ranks by; null is a value the country lacks */
+  /** What the facet classifies by, and sorts and ranks by unless `order` says otherwise; null is a value the country lacks */
   score: (row: CountryHealth, lobby: LobbyIncome) => number | null;
+  /** What the facet sorts and ranks by where its cell prints something other than its score */
+  order?: (row: CountryHealth) => number;
   /** A score as text; `dense` where space is short */
   format: (score: number, dense?: boolean) => string;
   /** The row's value as text, where it is not its score */
@@ -142,6 +144,7 @@ export const FACETS = [
     score: (r, lobby) => treasuryMonths(r, lobby.medianIncome),
     format: (months) => `${compact(months)} mo`,
     text: (r) => compact(netTreasury(r)),
+    order: netTreasury,
   },
   {
     key: "development",
@@ -195,6 +198,7 @@ export const FACETS = [
     score: (r) => r.monthlyBalance / Math.max(1, r.income),
     format: percent,
     text: (r) => compact(r.monthlyBalance),
+    order: (r) => r.monthlyBalance,
   },
   {
     key: "army",
@@ -593,10 +597,16 @@ export function referenceText(lobby: Lobby, f: Facet, dense?: boolean) {
 
 export type Direction = "best" | "trouble";
 
-/** Orders rows by a facet's score: best-first or trouble-first, with no value last */
+/** What a row sorts and ranks by: the number its cell prints */
+function sortKey(row: CountryHealth, f: Facet, lobby: Lobby) {
+  const s = f.score(row, lobby);
+  return s === null || !f.order ? s : f.order(row);
+}
+
+/** Orders rows by the number a facet prints: best-first or trouble-first, with no value last */
 export function sortRows(lobby: Lobby, f: Facet, direction: Direction) {
   const sign = (f.better === "higher" ? -1 : 1) * (direction === "best" ? 1 : -1);
-  const scored = lobby.rows.map((row) => ({ row, s: f.score(row, lobby) }));
+  const scored = lobby.rows.map((row) => ({ row, s: sortKey(row, f, lobby) }));
   scored.sort((a, b) => {
     if (a.s === null || b.s === null) return a.s === null ? (b.s === null ? 0 : 1) : -1;
     return sign * (a.s - b.s) || b.row.income - a.row.income;
@@ -604,11 +614,11 @@ export function sortRows(lobby: Lobby, f: Facet, direction: Direction) {
   return scored.map((x) => x.row);
 }
 
-/** 1 + the nations strictly better; tied when another has the same score */
+/** 1 + the nations strictly better; tied when another prints the same number */
 export function rank(row: CountryHealth, f: Facet, lobby: Lobby) {
-  const s = f.score(row, lobby);
+  const s = sortKey(row, f, lobby);
   if (s === null) return null;
-  const scores = lobby.rows.map((r) => f.score(r, lobby)).filter((x) => x !== null);
+  const scores = lobby.rows.map((r) => sortKey(r, f, lobby)).filter((x) => x !== null);
   const better = scores.filter((x) => (f.better === "higher" ? x > s : x < s)).length;
   const tied = scores.filter((x) => x === s).length > 1;
   return { rank: better + 1, of: scores.length, tied };

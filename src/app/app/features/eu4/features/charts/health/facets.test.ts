@@ -137,9 +137,9 @@ describe("classify", () => {
 });
 
 describe("sort and rank", () => {
-  it("agrees with the classes in every facet", () => {
+  it("agrees with the classes in every facet that prints its score", () => {
     const l = lobby(countries(large29));
-    for (const f of GRID_FACETS) {
+    for (const f of GRID_FACETS.filter((x) => !x.order)) {
       const classes = sortRows(l, f, "best")
         .map((x) => classify(x, f, l))
         .filter((x) => x !== null);
@@ -147,12 +147,32 @@ describe("sort and rank", () => {
     }
   });
 
-  it("sorts treasury by months of income, not ducats", () => {
+  it("sorts every column by the number it prints", () => {
+    // "9.7k", "−765k", "92%", "+3": the cell's own number
+    const printed = (text: string) => {
+      const m = text.replace("−", "-").match(/^([-+]?[\d.]+)([kM%]?)/);
+      if (!m) return null;
+      return Number(m[1]) * ({ k: 1e3, M: 1e6, "%": 0.01 }[m[2]] ?? 1);
+    };
+    for (const fixture of [typical9, large29, late16, duel2]) {
+      const l = lobby(countries(fixture));
+      for (const f of GRID_FACETS) {
+        const values = sortRows(l, f, "best")
+          .map((x) => printed(cellText(x, f, l)))
+          .filter((x) => x !== null);
+        const best = (a: number, b: number) => (f.better === "higher" ? b - a : a - b);
+        expect(values, f.key).toEqual(values.toSorted(best));
+      }
+    }
+  });
+
+  it("sorts treasury by ducats while months of income set its color", () => {
+    // Cologne holds about 67 months of income, Portugal about 19
     const l = lobby(countries(large29));
-    const months = sortRows(l, facetOf("treasury"), "best").map((x) =>
-      facetOf("treasury").score(x, l),
-    );
-    expect(months).toEqual(months.toSorted((a, b) => b! - a!));
+    const treasury = facetOf("treasury");
+    const order = sortRows(l, treasury, "best").map((x) => x.tag);
+    expect(order.indexOf("POR")).toBeLessThan(order.indexOf("KOL"));
+    expect(cls(l, "KOL", "treasury")!).toBeGreaterThan(cls(l, "POR", "treasury")!);
   });
 
   it("sorts manpower deficits by the men owed, as they print", () => {
