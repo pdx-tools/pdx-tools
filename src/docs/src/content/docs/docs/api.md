@@ -92,34 +92,45 @@ or `[::1]`). When the player clicks a button on that page, it opens
 1. PDX Tools sends `{ type: "pdx-tools:ready", version: 1 }`.
 2. The program offers its saves:
    `{ type: "pdx-tools:offer", version: 1, saves: [{ name, size }] }`.
-   `name` is a file name with the game's extension (`.eu4`, `.eu5`, `.ck3`,
-   `.hoi4`, `.rome` or `.v3`), and `size` is its length in bytes. All
-   saves of an offer are of one game, and only EU4 and EU5 offers may hold
-   more than one. Offer saves oldest first: PDX Tools opens the last one. It shows the offer to
-   the player, who opens or cancels it.
+   - `name` is a file name of at most 200 characters before the game's
+     extension (`.eu4`, `.eu5`, `.ck3`, `.hoi4`, `.rome` or `.v3`). The
+     player sees it, so give each save a distinct, readable name.
+   - `size` is the save's length in bytes.
+   - An offer holds 1 to 1000 saves of one game. Only EU4 and EU5 offers
+     may hold more than one.
+   - Offer saves oldest first: PDX Tools opens the last one.
+
+   PDX Tools shows the offer to the player, who opens or cancels it. An
+   offer it cannot accept, such as one of another version, ends in
+   `pdx-tools:failed`.
 3. For each save in turn, PDX Tools sends
-   `{ type: "pdx-tools:request", index }`, and the program replies with
+   `{ type: "pdx-tools:request", index }`, where `index` counts the offered
+   saves from 0. The program replies within 60 seconds with
    `{ type: "pdx-tools:save", index, save }`, where `save` is a `Blob` (or
    `File`) of exactly the offered size.
-4. PDX Tools ends with `pdx-tools:done`, `pdx-tools:cancelled`, or
-   `{ type: "pdx-tools:failed", reason }`. After `done`, the window shows
-   the save and no longer answers messages.
+4. PDX Tools ends with one of:
+   - `pdx-tools:done`: it holds every save and goes on to open them. The
+     window no longer answers messages.
+   - `pdx-tools:cancelled`: the player cancelled.
+   - `{ type: "pdx-tools:failed", reason }`: it did not accept the offer or
+     could not keep a save.
 
-Reply to `event.origin`, and check that messages come from the window you
-opened. Fetch a save only when it is requested, so a large offer is never
-held in memory at once.
+Send messages only to `https://pdx.tools`, and accept only messages from
+the window you opened on that origin. Fetch a save only when it is
+requested, so a large offer is never held in memory at once.
 
 ```js
-const pdxTools = window.open("https://pdx.tools/import");
+const PDX_TOOLS = "https://pdx.tools";
+const pdxTools = window.open(`${PDX_TOOLS}/import`);
 window.addEventListener("message", async (event) => {
-  if (event.source !== pdxTools) return;
+  if (event.source !== pdxTools || event.origin !== PDX_TOOLS) return;
   const { type, index } = event.data;
   if (type === "pdx-tools:ready") {
     const saves = [{ name: "ita1.eu4", size: 2048000 }];
-    pdxTools.postMessage({ type: "pdx-tools:offer", version: 1, saves }, event.origin);
+    pdxTools.postMessage({ type: "pdx-tools:offer", version: 1, saves }, PDX_TOOLS);
   } else if (type === "pdx-tools:request") {
     const save = await (await fetch(`/saves/${index}`)).blob();
-    pdxTools.postMessage({ type: "pdx-tools:save", index, save }, event.origin);
+    pdxTools.postMessage({ type: "pdx-tools:save", index, save }, PDX_TOOLS);
   }
 });
 ```

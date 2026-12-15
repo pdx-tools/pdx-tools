@@ -5,20 +5,21 @@ import { test, expect, campaignDate } from "./fixtures";
 /** A program on this computer, as the page it serves on a loopback address. */
 const SENDER = "http://127.0.0.1:41799";
 
-const senderPage = (importUrl: string, size: number) => `<!doctype html>
+const senderPage = (importUrl: URL, size: number) => `<!doctype html>
 <button>Analyze in PDX Tools</button>
 <script>
+  const PDX_TOOLS = ${JSON.stringify(importUrl.origin)};
   document.querySelector("button").onclick = () => {
-    const target = window.open(${JSON.stringify(importUrl)});
+    const target = window.open(${JSON.stringify(importUrl.href)});
     window.addEventListener("message", async (event) => {
-      if (event.source !== target) return;
+      if (event.source !== target || event.origin !== PDX_TOOLS) return;
       const { type, index } = event.data;
       if (type === "pdx-tools:ready") {
         const saves = [{ name: "ita1.eu4", size: ${size} }];
-        target.postMessage({ type: "pdx-tools:offer", version: 1, saves }, event.origin);
+        target.postMessage({ type: "pdx-tools:offer", version: 1, saves }, PDX_TOOLS);
       } else if (type === "pdx-tools:request") {
         const save = await (await fetch("/saves/" + index)).blob();
-        target.postMessage({ type: "pdx-tools:save", index, save }, event.origin);
+        target.postMessage({ type: "pdx-tools:save", index, save }, PDX_TOOLS);
       }
     });
   };
@@ -33,7 +34,7 @@ test("a program on this computer opens a save in the isolated viewer", async ({
     new URL(route.request().url()).pathname === "/"
       ? route.fulfill({
           contentType: "text/html",
-          body: senderPage(new URL("/import", baseURL).href, save.length),
+          body: senderPage(new URL("/import", baseURL), save.length),
         })
       : route.fulfill({ body: save }),
   );
@@ -43,9 +44,7 @@ test("a program on this computer opens a save in the isolated viewer", async ({
   await page.getByRole("button", { name: "Analyze in PDX Tools" }).click();
   const viewer = await popup;
 
-  await expect(viewer.getByRole("heading")).toHaveText(
-    "Open 1 save from a program on this computer?",
-  );
+  await expect(viewer.getByRole("heading")).toHaveText("Open 1 save?");
   await expect(viewer.getByText("ita1.eu4")).toBeVisible();
   await viewer.getByRole("button", { name: "Open", exact: true }).click();
   await expect(campaignDate(viewer)).toHaveAttribute("aria-valuetext", "1583 Dec 12");

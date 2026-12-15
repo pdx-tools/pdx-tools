@@ -48,9 +48,6 @@ export function holdImport(id: string) {
 const notFound = (error: unknown) =>
   error instanceof DOMException && error.name === "NotFoundError";
 
-const entriesOf = (dir: FileSystemDirectoryHandle) =>
-  (dir as unknown as { entries(): AsyncIterable<[string, FileSystemHandle]> }).entries();
-
 /** The saves of an import in the order they were sent, or null when it is gone. */
 export async function stagedSaves(id: string): Promise<FileSystemFileHandle[] | null> {
   let dir: FileSystemDirectoryHandle;
@@ -61,10 +58,10 @@ export async function stagedSaves(id: string): Promise<FileSystemFileHandle[] | 
     throw error;
   }
   const saves: [number, FileSystemFileHandle][] = [];
-  for await (const [index, slot] of entriesOf(dir)) {
+  for await (const [index, slot] of dir.entries()) {
     if (slot.kind !== "directory") continue;
-    for await (const [, file] of entriesOf(slot as FileSystemDirectoryHandle)) {
-      if (file.kind === "file") saves.push([Number(index), file as FileSystemFileHandle]);
+    for await (const file of slot.values()) {
+      if (file.kind === "file") saves.push([Number(index), file]);
     }
   }
   return saves.sort(([a], [b]) => a - b).map(([, file]) => file);
@@ -80,7 +77,7 @@ export async function sweepImports() {
     return;
   }
   const names: string[] = [];
-  for await (const [name] of entriesOf(dir)) names.push(name);
+  for await (const name of dir.keys()) names.push(name);
   for (const name of names) {
     await navigator.locks.request(`import ${name}`, { ifAvailable: true }, async (lock) => {
       if (!lock) return;

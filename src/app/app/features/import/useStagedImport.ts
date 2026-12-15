@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent } from "react";
 import { useSaveOpener } from "@/features/engine/hooks/useFilePublisher";
 import { captureException } from "@/lib/captureException";
+import { getErrorMessage } from "@/lib/getErrorMessage";
 import { toast } from "@/lib/toast";
 import { holdImport, isImportId, stagedSaves, sweepImports } from "./staging";
 
@@ -37,7 +38,13 @@ export function useStagedImport() {
       // Hold it before reading, so no sweep removes it meanwhile.
       holdImport(id)
         .then(() => openStaged(id))
-        .catch(captureException);
+        .catch((error: unknown) => {
+          captureException(error);
+          toast.error("Unable to open the saves", {
+            description: getErrorMessage(error),
+            duration: 5000,
+          });
+        });
     }
     sweepImports().catch(captureException);
   }, []);

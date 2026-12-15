@@ -47,10 +47,11 @@ const input = (name: string, lastModified: number): FileKind => ({
 it.each(["eu4", "eu5"])(
   "registers all %s files and opens the newest when nothing is loaded",
   async (game) => {
-    const older = input(`old.${game}`, 1),
-      newer = input(`new.${game}`, 2);
-    await publish([older, newer]);
-    expect(mocks.register).toHaveBeenCalledWith(game, [older, newer]);
+    // The newest first, so a choice of the last would open the older.
+    const newer = input(`new.${game}`, 2),
+      older = input(`old.${game}`, 1);
+    await publish([newer, older]);
+    expect(mocks.register).toHaveBeenCalledWith(game, [newer, older]);
     expect(mocks.input).toHaveBeenCalledExactlyOnceWith({ kind: game, data: newer });
   },
 );
