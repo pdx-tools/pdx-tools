@@ -664,9 +664,8 @@ export function HistoryChart(props: HistoryChartProps) {
         dateOf={props.dateOf}
       />
       {lane?.tag && lane.key && (
-        // The chart draws without waiting for the wars. Another country shows the
-        // empty lane until its own wars come, never the last one's.
-        <Suspense key={lane.tag}>
+        // The chart draws without waiting for the wars.
+        <Suspense>
           <LaneOfWars
             lane={{ ...lane, tag: lane.tag }}
             onRows={setLaneRows}
@@ -713,15 +712,7 @@ export function HistoryChart(props: HistoryChartProps) {
   );
 }
 
-/**
- * The followed country's wars, as the open save has them. A new save keeps
- * the old wars until its own come; another country empties the lane.
- */
-function LaneOfWars({
-  lane,
-  onRows,
-  ...drawn
-}: {
+type LaneOfWarsProps = {
   lane: NonNullable<HistoryChartProps["lane"]> & { tag: string };
   onRows: (rows: number) => void;
   map: PlotMap;
@@ -729,10 +720,31 @@ function LaneOfWars({
   color: string;
   palette: Palette;
   dark: boolean;
-}) {
-  // A new write of the save keeps the wars on screen until its own come.
-  const save = useDeferredValue(useEu4SaveKey());
-  const wars = useSuspenseQuery(countryWarsQuery(save, lane.tag)).data;
+};
+
+/**
+ * The followed country's wars, as the open save has them. The save, the
+ * country and its color are deferred together, so the lane shows one
+ * country's wars in its own color until the next one's come, a few
+ * milliseconds later. A fallback in between would hold the new wars back for
+ * React's 300 ms reveal throttle.
+ */
+function LaneOfWars({ lane, color, ...props }: LaneOfWarsProps) {
+  const save = useEu4SaveKey();
+  const wanted = useMemo(() => ({ save, tag: lane.tag, color }), [save, lane.tag, color]);
+  // Empty at first, so even the first wars come in a deferred render, not after a fallback.
+  const asked = useDeferredValue(wanted, null);
+  return asked && <WarsOf {...props} lane={lane} {...asked} />;
+}
+
+function WarsOf({
+  lane,
+  onRows,
+  save,
+  tag,
+  ...drawn
+}: Omit<LaneOfWarsProps, "lane"> & { lane: LaneOfWarsProps["lane"]; save: number; tag: string }) {
+  const wars = useSuspenseQuery(countryWarsQuery(save, tag)).data;
   const { bars, rows } = useMemo(() => laneBars(wars, lane.end), [wars, lane.end]);
   // The lane keeps its height until the next country's rows come.
   useLayoutEffect(() => onRows(rows), [onRows, rows]);

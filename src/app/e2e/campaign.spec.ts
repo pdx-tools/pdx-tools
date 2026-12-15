@@ -397,7 +397,7 @@ test("EU4 campaign figures stay on screen through a switch, and the CSV is of th
   const standings = page.getByLabel(/Enter follows or compares the country of a row\.$/);
   await expect(standings).toHaveAttribute("aria-label", /^Development, /, { timeout: 30_000 });
 
-  // Following another country empties the war lane until its own wars come.
+  // Following another country goes straight to its wars: no empty lane in between.
   const lane = () =>
     page.evaluate(() =>
       [...document.querySelectorAll('[aria-label$=": show the war\'s saves"]')]
@@ -421,7 +421,7 @@ test("EU4 campaign figures stay on screen through a switch, and the CSV is of th
     .poll(async () => [followed, ""].includes(await lane()), { timeout: 10_000 })
     .toBe(false);
   const lanes = await page.evaluate(() => (window as unknown as { lanes: string[] }).lanes);
-  expect(lanes.find((x) => x !== followed)).toBe("");
+  expect(lanes).not.toContain("");
 
   // After each change of the page from the switch on, a chart shows: the last until the next.
   await page.evaluate(() => {
