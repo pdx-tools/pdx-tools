@@ -63,10 +63,9 @@ function body(state: ImportState) {
             ))}
           </ul>
           <p className="text-sm text-gray-600 dark:text-gray-300">
-            {state.saves.length > 1
-              ? `${megabytes(total)} in all. A program on this computer sent them. PDX Tools copies them`
-              : "A program on this computer sent it. PDX Tools copies it"}{" "}
-            into this browser and removes the copy on a later visit.
+            {state.saves.length > 1 ? `${megabytes(total)} in all. ` : ""}PDX Tools keeps a
+            temporary copy in this browser while you analyze{" "}
+            {state.saves.length > 1 ? "them" : "it"}.
           </p>
           <div className="flex justify-end gap-2">
             <Button onClick={state.cancel}>Cancel</Button>

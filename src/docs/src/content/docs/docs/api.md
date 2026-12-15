@@ -78,46 +78,9 @@ then an HTTP 400 response is returned.
 All API errors will return a JSON response that contains a user-friendly
 "msg" field.
 
-## Open saves from a desktop program
+## Open saves from a local program
 
-A program on the player's computer, such as a save manager, can open saves
-in PDX Tools without uploading them. The saves stay on the player's
-computer: PDX Tools copies them into the browser and analyzes them there.
-
-The program serves a page on a loopback address (`localhost`, `127.0.0.1`
-or `[::1]`). When the player clicks a button on that page, it opens
-`https://pdx.tools/import` with `window.open` and talks to it with
-`postMessage`:
-
-1. PDX Tools sends `{ type: "pdx-tools:ready", version: 1 }`.
-2. The program offers its saves:
-   `{ type: "pdx-tools:offer", version: 1, saves: [{ name, size }] }`.
-   - `name` is a file name of at most 200 characters before the game's
-     extension (`.eu4`, `.eu5`, `.ck3`, `.hoi4`, `.rome` or `.v3`). The
-     player sees it, so give each save a distinct, readable name.
-   - `size` is the save's length in bytes.
-   - An offer holds 1 to 1000 saves of one game. Only EU4 and EU5 offers
-     may hold more than one.
-   - Offer saves oldest first: PDX Tools opens the last one.
-
-   PDX Tools shows the offer to the player, who opens or cancels it. An
-   offer it cannot accept, such as one of another version, ends in
-   `pdx-tools:failed`.
-3. For each save in turn, PDX Tools sends
-   `{ type: "pdx-tools:request", index }`, where `index` counts the offered
-   saves from 0. The program replies within 60 seconds with
-   `{ type: "pdx-tools:save", index, save }`, where `save` is a `Blob` (or
-   `File`) of exactly the offered size.
-4. PDX Tools ends with one of:
-   - `pdx-tools:done`: it holds every save and goes on to open them. The
-     window no longer answers messages.
-   - `pdx-tools:cancelled`: the player cancelled.
-   - `{ type: "pdx-tools:failed", reason }`: it did not accept the offer or
-     could not keep a save.
-
-Send messages only to `https://pdx.tools`, and accept only messages from
-the window you opened on that origin. Fetch a save only when it is
-requested, so a large offer is never held in memory at once.
+Local programs can send saves to pdx.tools and have them analyzed:
 
 ```js
 const PDX_TOOLS = "https://pdx.tools";
