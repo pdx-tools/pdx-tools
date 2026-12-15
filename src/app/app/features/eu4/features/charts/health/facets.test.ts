@@ -155,6 +155,23 @@ describe("sort and rank", () => {
     expect(months).toEqual(months.toSorted((a, b) => b! - a!));
   });
 
+  it("sorts manpower deficits by the men owed, as they print", () => {
+    // A small nation 10k short of 20k max reads as a larger share than 11k short of 100k
+    const deficits = { SCO: [-10, 20], NAP: [-11, 100] } as Record<string, [number, number]>;
+    const l = lobby(
+      countries(large29).map((c) =>
+        c.tag in deficits
+          ? { ...c, manpower: 0, netManpower: deficits[c.tag][0], maxManpower: deficits[c.tag][1] }
+          : c,
+      ),
+    );
+    const mp = facetOf("manpower");
+    const owed = sortRows(l, mp, "best")
+      .filter((x) => x.netManpower < 0)
+      .map((x) => cellText(x, mp, l));
+    expect(owed).toEqual(["−10k", "−11k"]);
+  });
+
   it("shares a rank between ties", () => {
     const l = lobby(countries(large29));
     const tech = facetOf("tech");

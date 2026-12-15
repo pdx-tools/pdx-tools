@@ -87,9 +87,15 @@ export function treasuryMonths(row: CountryHealth, medianIncome: number) {
   return net / Math.max(1, row.income, net < 0 ? 0 : medianIncome);
 }
 
-/** The share of max manpower left once the regiments reinforce; below 0 is a deficit */
-const manpowerShare = (row: CountryHealth) =>
-  row.maxManpower > 0 ? Math.min(1, row.netManpower / row.maxManpower) : null;
+/**
+ * The share of max manpower left once the regiments reinforce. A deficit is
+ * the men owed (in thousands, below 0), as its cell prints: every deficit is
+ * already the worst class, so only their order depends on it.
+ */
+const manpowerScore = (row: CountryHealth) => {
+  if (row.maxManpower <= 0) return null;
+  return row.netManpower < 0 ? row.netManpower : Math.min(1, row.netManpower / row.maxManpower);
+};
 
 const pips = (leader: CountryHealth["bestGeneral"]) =>
   leader ? leader.fire + leader.shock + leader.maneuver + leader.siege : null;
@@ -221,10 +227,10 @@ export const FACETS = [
       ],
     },
     reference: "≥50%",
-    score: manpowerShare,
+    score: manpowerScore,
     format: percent,
     // A deficit is men owed, never a negative share
-    text: (r, share) => (share < 0 ? compact(r.netManpower * 1000) : percent(share)),
+    text: (r, score) => (score < 0 ? compact(r.netManpower * 1000) : percent(score)),
   },
   {
     key: "maxManpower",
