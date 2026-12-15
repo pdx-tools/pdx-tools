@@ -10,7 +10,7 @@ min_version = "2026.9.17"
 "github:WebAssembly/wasi-sdk" = { version = "wasi-sdk-29", strip_components = 1, bin_path = "bin", os = ["macos", "windows"] }
 "github:pnpm/pnpm" = { version = "12.4.1" }
 "github:rclone/rclone" = { version = "1.70.3" }
-"github:rustwasm/wasm-bindgen" = { version = "0.2.129", extract_all = "true" }
+"github:rustwasm/wasm-bindgen" = { version = "0.2.130", extract_all = "true" }
 "github:WebAssembly/binaryen" = { version = "version_133", strip_components = 1, bin_path = "bin" }
 
 [settings]
