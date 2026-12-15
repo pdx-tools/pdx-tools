@@ -50,7 +50,5 @@ export default Sentry.withSentry((env: CloudflareWorkerEnv) => {
     enabled: !!import.meta.env.VITE_SENTRY_DSN,
     tracesSampleRate: 0.0,
     release: versionId,
-    // Keep headers, cookies, and user info, but not request bodies
-    dataCollection: { httpBodies: [] },
   };
 }, app);
