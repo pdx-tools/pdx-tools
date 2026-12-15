@@ -34,12 +34,7 @@ export function expandLosses(data: number[]) {
   const navyTotalAttrition =
     heavyShipAttrition + lightShipAttrition + galleyShipAttrition + transportShipAttrition;
   const navyTotal = navyTotalBattle + navyTotalCapture + navyTotalAttrition;
-  const total = navyTotal + landTotal;
-  const totalBattle = landTotalBattle + navyTotalBattle;
-  const totalAttrition = navyTotalAttrition + landTotalAttrition;
   return {
-    totalBattle,
-    totalAttrition,
     landTotalBattle,
     landTotalAttrition,
     landTotal,
@@ -65,6 +60,5 @@ export function expandLosses(data: number[]) {
     transportShipBattle,
     transportShipAttrition,
     transportShipCapture,
-    total,
   };
 }

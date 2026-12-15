@@ -75,8 +75,7 @@ export const ChartDrawerTitle = ({
 
           <Select.Group>
             <Select.Label>Tables</Select.Label>
-            <Select.Item value="army-casualties">Army Casualties</Select.Item>
-            <Select.Item value="navy-casualties">Navy Casualties</Select.Item>
+            <Select.Item value="casualties">Casualties</Select.Item>
             <Select.Item value="wars">Wars and Battles</Select.Item>
             <Select.Item value="income-table">Last Month's Income</Select.Item>
             <Select.Item value="expense-table">Last Month's Expenses</Select.Item>

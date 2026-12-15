@@ -4,6 +4,7 @@ import { SideBarContainerProvider } from "../../components/SideBarContainer";
 import { useEu4Map } from "../../store";
 import type { ProvinceDetails } from "../../types/models";
 import { getEu4Worker } from "../../worker";
+import { selectProvince } from "../../hooks/useProvinceOnMap";
 import { Sheet } from "@/components/Sheet";
 
 export const ProvinceSelectListener = () => {
@@ -15,11 +16,11 @@ export const ProvinceSelectListener = () => {
       async onProvinceSelect(province) {
         const details = await getEu4Worker().eu4GetProvinceDeteails(province.provinceId);
         if (details) {
-          map.highlightProvince(province);
+          selectProvince(map, province.colorIndex);
           setDrawerVisible(true);
           setData(details);
         } else {
-          map.unhighlightProvince();
+          selectProvince(map, null);
           setDrawerVisible(false);
         }
       },
