@@ -4,7 +4,7 @@ import { check } from "@/lib/isPresent";
 import type { BattleInfo, WarInfo, WarParticipant } from "../../worker/module";
 
 /** A battle that no regiment fought in on the attacking side was fought at sea */
-export const isNaval = (x: BattleInfo) =>
+const isNaval = (x: BattleInfo) =>
   x.attacker.infantry + x.attacker.cavalry + x.attacker.artillery === 0;
 
 /** A battle side's regiments, or its ships at sea */
@@ -45,7 +45,7 @@ export type Camp = {
 };
 
 /** A camp shows this many rows at most, the last of them the others */
-export const CAMP_ROWS = 8;
+const CAMP_ROWS = 8;
 
 const sumFigures = (xs: Figures[]): Figures => ({
   participation: xs.reduce((acc, x) => acc + x.participation, 0),

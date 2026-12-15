@@ -50,7 +50,9 @@ export const SheetExpansion = ({
           side="right"
           onInteractOutside={(e) => e.preventDefault()}
           onCloseAutoFocus={(e) => {
+            // Used once, so a later open records its own
             const target = returnTo.current;
+            returnTo.current = null;
             if (target instanceof HTMLElement && target.isConnected) {
               e.preventDefault();
               target.focus();
