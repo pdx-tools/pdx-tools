@@ -9,13 +9,13 @@
     "typecheck": "tsc --build"
   },
   "dependencies": {
-    "concurrently": "10.0.6",
+    "concurrently": "10.1.0",
     "wrangler": "catalog:"
   },
   "devDependencies": {
     "@types/node": "catalog:",
-    "oxfmt": "0.81.0",
-    "oxlint": "1.96.0",
+    "oxfmt": "0.82.0",
+    "oxlint": "1.97.0",
     "typescript": "catalog:"
   },
   "packageManager": "pnpm@12.4.1+sha512.LoHjmdc/6DkNqyXgaqeIq3pZCCSNL1o3D4K0gRR6ano2e/gEj5pv22Rg8hpm8FQt7bi5TKLIcjWWdBkgsWVtTA=="

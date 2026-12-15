@@ -1,6 +1,6 @@
 use jomini::binary::TokenResolver;
 use pdx_tokens::FlatResolver;
-use rand::{Rng, rng};
+use rand::{RngExt, rng};
 use std::path::PathBuf;
 #[cfg(not(target_family = "wasm"))]
 use std::sync::OnceLock;

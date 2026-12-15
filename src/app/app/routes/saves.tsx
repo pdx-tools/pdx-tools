@@ -32,6 +32,7 @@ export const loader = withCore(async ({ request, context }: Route.LoaderArgs) =>
       queryFn: () => getFeed(db, { game, pageSize: PAGE_SIZE, cursor: undefined }),
       retry: false,
       initialPageParam: undefined,
+      getNextPageParam: (page) => page.cursor,
     })
     .then(() => dehydrate(queryClient))
     .finally(() => close());

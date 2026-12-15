@@ -14,6 +14,12 @@ type AchievementAvatarProps = Omit<React.ComponentPropsWithoutRef<"a">, "id" | "
 };
 
 let dimensions: SpriteDimension | undefined;
+// Lazy so that dev doesn't fail for those without EU4 assets
+const achievementDimensions = () =>
+  (dimensions ??= spriteDimension({
+    data,
+    spriteCell: { width: 64, height: 64 },
+  }));
 
 /** True when the achievement has an icon, so AchievementAvatar renders it. */
 export const hasAchievementIcon = (id: number) => id === 10000 || id in data;
@@ -35,13 +41,6 @@ export const AchievementAvatar = React.forwardRef<HTMLAnchorElement, Achievement
       );
     }
 
-    // The imports in here are lazy so that they don't fail dev
-    // for those that don't have EU4 assets
-    dimensions ??= spriteDimension({
-      data,
-      spriteCell: { width: 64, height: 64 },
-    });
-
     if (!(id in data)) {
       return null;
     }
@@ -51,7 +50,7 @@ export const AchievementAvatar = React.forwardRef<HTMLAnchorElement, Achievement
       <Link ref={ref} {...props} href={`/eu4/achievements/${id}`}>
         <Sprite
           src={achievementImage}
-          dimensions={dimensions}
+          dimensions={achievementDimensions()}
           index={index}
           alt={alt}
           scale={size / 64}

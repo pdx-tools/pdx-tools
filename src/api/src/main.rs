@@ -19,12 +19,6 @@ use tracing_subscriber::{EnvFilter, fmt::format::FmtSpan, prelude::*};
 mod eu5;
 mod screenshot;
 
-// Avoid musl's default allocator due to lackluster performance
-// https://nickb.dev/blog/default-musl-allocator-considered-harmful-to-performance
-#[cfg(target_env = "musl")]
-#[global_allocator]
-static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
-
 #[tracing::instrument(name = "eu4.parse", skip(data), fields(request_bytes = data.len()))]
 async fn upload(data: Bytes) -> Result<Json<ParseResult>, StatusCode> {
     tracing::info!("received request (bytes: {})", data.len());
