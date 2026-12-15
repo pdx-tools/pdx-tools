@@ -637,14 +637,14 @@ function CampaignView({
     null;
   const laneEnd = openColumn >= 0 ? days[openColumn] : (days.at(-1) ?? 0);
 
-  // Until every known save is read, the axis marks each save: filled once read.
-  const pending = useMemo(
-    () =>
-      campaign.saves.some((x) => x.status !== "ready")
-        ? campaign.saves.map((x) => ({ day: dayNumber(x.date), status: x.status }))
-        : null,
-    [campaign.saves],
-  );
+  // Until the chart draws every known save, the axis marks each save: filled once read. A read
+  // save is drawn only with the next answers, so its mark, and the axis it holds, stay until then.
+  const pending = useMemo(() => {
+    const drawn = new Set(columns.map((x) => x.save.key));
+    return campaign.saves.every((x) => drawn.has(x.save.key))
+      ? null
+      : campaign.saves.map((x) => ({ day: dayNumber(x.date), status: x.status }));
+  }, [campaign.saves, columns]);
   // The filter's countries that have no mana figures.
   const filterTags = new Set(chart?.tags ?? []);
   const missing = (mana?.notCarried ?? []).filter(
