@@ -14,9 +14,6 @@ export default defineConfig(() => ({
       "Cross-Origin-Opener-Policy": "same-origin",
     },
   },
-  build: {
-    sourcemap: "hidden",
-  },
   // The default, iife, inlines a worker's dynamic imports, so the map workers
   // would load the timelapse encoder before the map shows.
   worker: {

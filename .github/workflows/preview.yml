@@ -145,9 +145,7 @@ jobs:
 
       # Use wasm-dev for faster builds and .env.production for public media.
       - name: Build
-        run: |
-          mise run build:app
-          find src/app/build -iname "*.map" -delete
+        run: mise run build:app
 
       - uses: actions/upload-artifact@v7
         with:
