@@ -7,7 +7,8 @@ import { Tooltip } from "@/components/Tooltip";
 import { createColumnHelper } from "@/lib/tanstack-table";
 import type { CountryHealth } from "@/wasm/wasm_eu4";
 import { Flag } from "../../../components/avatars";
-import { useCountryOnMap } from "../../../hooks/useCountryOnMap";
+import { useSideBarContainerRef } from "../../../components/SideBarContainer";
+import { useEu4Actions } from "../../../store";
 import { LENS_FACETS, cellText, classify, reference, referenceText, standouts } from "./facets";
 import type { Chip, Direction, Facet, FacetKey, Lobby } from "./facets";
 import { Breakdown, ChipView, FacetIcon, MoreView, Passive, TINT, rankText } from "./cells";
@@ -103,7 +104,8 @@ const columnHelper = createColumnHelper<CountryHealth>();
  * troubles from the left and its strengths from the right.
  */
 export function HealthList({ rows, lobby, lens, dir, onLens }: HealthViewProps) {
-  const onMap = useCountryOnMap();
+  const { panToTag } = useEu4Actions();
+  const sheet = useSideBarContainerRef();
   const chips = useStandouts(rows, lobby, lens);
   const columns = useMemo(
     () => [
@@ -176,9 +178,8 @@ export function HealthList({ rows, lobby, lens, dir, onLens }: HealthViewProps) 
           enableSorting={false}
           className="[&_tr]:h-(--row-h) [&_tr]:border-gray-200 dark:[&_tr]:border-slate-700"
           onRow={{
-            hover: (row) => onMap.hover(row?.tag ?? null),
-            focus: (row) => onMap.focus(row?.tag ?? null),
-            press: (row) => onMap.go(row.tag),
+            // Pan clear of the sheet
+            press: (row) => void panToTag(row.tag, sheet.current?.getBoundingClientRect().width),
             label: (row) => chips.get(row)?.label ?? row.name,
           }}
         />

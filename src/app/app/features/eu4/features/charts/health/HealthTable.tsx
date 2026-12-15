@@ -6,7 +6,6 @@ import { Tooltip } from "@/components/Tooltip";
 import { createColumnHelper } from "@/lib/tanstack-table";
 import type { CountryHealth } from "@/wasm/wasm_eu4";
 import { Flag } from "../../../components/avatars";
-import { useCountryOnMap } from "../../../hooks/useCountryOnMap";
 import { useEu4Actions } from "../../../store";
 import { GRID_FACETS, cellText, classify, reference, referenceText } from "./facets";
 import type { Facet, Lobby } from "./facets";
@@ -37,8 +36,7 @@ function Cell({ row, f, lobby }: { row: CountryHealth; f: Facet; lobby: Lobby })
  * The map is hidden, so a row press folds the sheet back and pans.
  */
 export function HealthTable({ rows, lobby, lens, dir, onLens }: HealthViewProps) {
-  const onMap = useCountryOnMap();
-  const { setCharts } = useEu4Actions();
+  const { setCharts, panToTag } = useEu4Actions();
   const columns = useMemo(
     () => [
       columnHelper.display({
@@ -118,7 +116,7 @@ export function HealthTable({ rows, lobby, lens, dir, onLens }: HealthViewProps)
             press: (row) => {
               setCharts({ expanded: false });
               // The folded sheet is 800px wide, the map clear of it
-              onMap.go(row.tag, Math.min(800, window.innerWidth));
+              void panToTag(row.tag, Math.min(800, window.innerWidth));
             },
             label: (row) => `${row.name}, ${lens.label} ${cellText(row, lens, lobby)}`,
           }}
