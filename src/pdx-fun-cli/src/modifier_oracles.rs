@@ -1,7 +1,7 @@
 use clap::Args;
 use eu4app::{
-    Assume, Eu4Workspace, GroupDef, LAND_MORALE, LineSource, Stat, StatBase, StatBetter, StatDef,
-    StatOp,
+    Assume, CountryStat, Eu4Workspace, GroupDef, LAND_MORALE, LineSource, Stat, StatBase,
+    StatBetter, StatDef, StatOp,
 };
 use eu4game::modifiers::MODIFIER_VALUE_SCALE;
 use eu4game::shared::{Eu4Parser, playthrough_id};
@@ -15,8 +15,9 @@ use std::{
 use walkdir::WalkDir;
 
 /// Checks resolved modifiers against what saves record of them: the morale
-/// of regiments, the number of each kind of envoy, and what countries paid
-/// to develop a province between two saves of a playthrough
+/// of regiments, the number of each kind of envoy, the regiments of
+/// countries of the AI against their force limit, and what countries paid to
+/// develop a province between two saves of a playthrough
 #[derive(Args)]
 pub struct ModifierOraclesArgs {
     /// Files and directories of EU4 saves
@@ -32,14 +33,26 @@ pub struct ModifierOraclesArgs {
     explain: bool,
 }
 
+/// What an oracle resolves
+enum OracleStat {
+    /// A stat of the modifiers of the country alone
+    Modifiers(StatDef),
+    /// A stat as the app shows it
+    Country(CountryStat),
+}
+
 struct Oracle {
-    stat: StatDef,
+    check: &'static str,
+    stat: OracleStat,
     tolerance: f64,
     /// What the save records of a country at peace, or not
     recorded: fn(&Country, bool) -> Option<f64>,
     /// The fraction of the value that the save records while it is reduced,
     /// like morale below full maintenance, which lasts for a while after
     reduced: Option<f64>,
+    /// The save records no more than the value, like the regiments of a
+    /// country below its force limit
+    ceiling: bool,
 }
 
 const fn group(op: StatOp, keys: &'static [&'static str]) -> GroupDef {
@@ -53,9 +66,9 @@ const fn group(op: StatOp, keys: &'static [&'static str]) -> GroupDef {
     }
 }
 
-const fn envoys(label: &'static str, groups: &'static [GroupDef]) -> StatDef {
+const fn envoys(groups: &'static [GroupDef]) -> StatDef {
     StatDef {
-        label,
+        label: "Envoys",
         better: StatBetter::Higher,
         digits: 0,
         base: StatBase::Constant(0),
@@ -67,42 +80,70 @@ const fn envoys(label: &'static str, groups: &'static [GroupDef]) -> StatDef {
     }
 }
 
-const ORACLES: [Oracle; 5] = [
+const ORACLES: [Oracle; 6] = [
     Oracle {
-        stat: StatDef {
-            label: "land_morale",
-            ..LAND_MORALE
-        },
+        check: "land_morale",
+        stat: OracleStat::Modifiers(LAND_MORALE),
         // The last of three decimals of the modifiers, times the base
         tolerance: 0.0065,
         recorded: full_morale,
         reduced: Some(0.75),
+        ceiling: false,
     },
     Oracle {
-        stat: envoys("diplomats", &[group(StatOp::Count, &["diplomats"])]),
+        check: "land_force_limit",
+        stat: OracleStat::Country(CountryStat::LandForceLimit),
+        tolerance: 0.0,
+        recorded: regiments_of_ai,
+        reduced: None,
+        ceiling: true,
+    },
+    Oracle {
+        check: "diplomats",
+        stat: OracleStat::Modifiers(envoys(&[group(StatOp::Count, &["diplomats"])])),
         tolerance: 0.0,
         recorded: |x, _| Some(x.diplomats.envoys.len() as f64),
         reduced: None,
+        ceiling: false,
     },
     Oracle {
-        stat: envoys("merchants", &[group(StatOp::Count, &["merchants"])]),
+        check: "merchants",
+        stat: OracleStat::Modifiers(envoys(&[group(StatOp::Count, &["merchants"])])),
         tolerance: 0.0,
         recorded: |x, _| Some(x.merchants.envoys.len() as f64),
         reduced: None,
+        ceiling: false,
     },
     Oracle {
-        stat: envoys("colonists", &[group(StatOp::Count, &["colonists"])]),
+        check: "colonists",
+        stat: OracleStat::Modifiers(envoys(&[group(StatOp::Count, &["colonists"])])),
         tolerance: 0.0,
         recorded: |x, _| Some(x.colonists.envoys.len() as f64),
         reduced: None,
+        ceiling: false,
     },
     Oracle {
-        stat: envoys("missionaries", &[group(StatOp::Count, &["missionaries"])]),
+        check: "missionaries",
+        stat: OracleStat::Modifiers(envoys(&[group(StatOp::Count, &["missionaries"])])),
         tolerance: 0.0,
         recorded: |x, _| Some(x.missionaries.envoys.len() as f64),
         reduced: None,
+        ceiling: false,
     },
 ];
+
+/// The regiments of a country of the AI at peace with its maintenance in
+/// full and no mercenaries, which recruits up to its force limit when it
+/// can afford to
+fn regiments_of_ai(country: &Country, at_peace: bool) -> Option<f64> {
+    let armies = &country.armies;
+    let mercenaries = armies.iter().any(|x| x.mercenary_company.is_some());
+    if country.human || !at_peace || country.land_maintenance < 1.0 || mercenaries {
+        return None;
+    }
+    let regiments = armies.iter().map(|x| x.regiments.len()).sum::<usize>();
+    (regiments > 0).then_some(regiments as f64)
+}
 
 /// The morale that the regiments of a country recover to: the highest,
 /// when regiments of several armies and most of all regiments have it.
@@ -499,11 +540,20 @@ impl ModifierOraclesArgs {
                 let Some(recorded) = (oracle.recorded)(country, !at_war.contains(tag)) else {
                     continue;
                 };
-                let check = oracle.stat.label;
-                let stat = Stat::new(oracle.stat, catalog, modifiers);
-                let [total, lo, hi] = [Assume::Certain, Assume::Lowest, Assume::Highest]
+                let check = oracle.check;
+                let stat = match oracle.stat {
+                    OracleStat::Modifiers(def) => Stat::new(def, catalog, modifiers),
+                    OracleStat::Country(stat) => match resolver.country_stat(*tag, stat) {
+                        Some(stat) => stat,
+                        None => continue,
+                    },
+                };
+                let [total, mut lo, hi] = [Assume::Certain, Assume::Lowest, Assume::Highest]
                     .map(|x| f64::from(stat.evaluate(x).total.value))
                     .map(|x| x / f64::from(MODIFIER_VALUE_SCALE));
+                if oracle.ceiling {
+                    lo = 0.0;
+                }
                 let tolerance = oracle.tolerance;
                 if oracle
                     .reduced
@@ -548,12 +598,12 @@ impl ModifierOraclesArgs {
                         "{}\t{tag}\t{check}\trecorded {recorded:.3}\tresolved {total:.3} ({lo:.3} to {hi:.3})",
                         path.display()
                     );
-                    for line in stat.breakdown(&resolver, tag.as_str()).groups[0]
-                        .lines
-                        .iter()
-                    {
-                        let uncertain = if line.uncertain { " (uncertain)" } else { "" };
-                        println!("  {:.4} {}{uncertain}", line.value, line.name);
+                    for group in stat.breakdown(&resolver, tag.as_str()).groups {
+                        println!("  {}", group.label);
+                        for line in &group.lines {
+                            let uncertain = if line.uncertain { " (uncertain)" } else { "" };
+                            println!("    {:.4} {}{uncertain}", line.value, line.name);
+                        }
                     }
                 }
             }

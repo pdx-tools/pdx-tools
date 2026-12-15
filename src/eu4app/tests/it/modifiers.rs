@@ -1141,3 +1141,132 @@ fn envoys_match_the_save() {
     }
     assert_eq!(mismatches, []);
 }
+
+/// Countries of the AI at peace recruit up to their force limit when they can
+/// afford to, and rarely beyond it
+#[test]
+fn land_force_limit_holds_the_regiments_of_the_ai() {
+    let (mut checked, mut at_limit) = (0, 0);
+    for save in ["Lippe.eu4", "kongo2.eu4", "tartartar.eu4", "ita2.eu4"] {
+        let ws = workspace(save);
+        let resolver = ws.modifiers();
+        let game = &ws.query().save().game;
+        let at_war: BTreeSet<_> = game
+            .active_wars
+            .iter()
+            .flat_map(|x| x.participants.iter().map(|x| x.tag))
+            .collect();
+        for (tag, country) in &game.countries {
+            let armies = &country.armies;
+            let regiments = armies.iter().map(|x| x.regiments.len()).sum::<usize>();
+            if country.num_of_cities == 0
+                || country.human
+                || at_war.contains(tag)
+                || country.land_maintenance < 1.0
+                || armies.iter().any(|x| x.mercenary_company.is_some())
+                || regiments == 0
+            {
+                continue;
+            }
+            let stat = resolver.country_stat(*tag, CountryStat::LandForceLimit);
+            let force_limit = stat.unwrap().evaluate(Assume::Certain).total.value;
+            let force_limit = (force_limit / MODIFIER_VALUE_SCALE) as usize;
+            assert!(
+                regiments <= force_limit,
+                "{save} {tag}: {regiments} regiments"
+            );
+            checked += 1;
+            at_limit += usize::from(regiments == force_limit);
+        }
+    }
+    assert_eq!((checked, at_limit), (47, 4));
+}
+
+/// The force limit of a country's provinces is what their autonomy leaves,
+/// and subjects give their overlord the share of theirs that their type says
+#[test]
+fn land_force_limit_of_provinces_and_subjects() {
+    let force_limit = |ws: &Eu4Workspace, tag: &str| {
+        let resolver = ws.modifiers();
+        let tag = tag.parse().unwrap();
+        resolver
+            .country_stat_breakdown(tag, CountryStat::LandForceLimit)
+            .unwrap()
+    };
+    let line = |breakdown: &StatBreakdown, name: &str| {
+        let mut lines = breakdown.groups[0].lines.iter();
+        lines.find(|x| x.name == name).map(|x| (x.value, x.kind))
+    };
+
+    // Hungary's march gives a fifth of its force limit
+    let ws = workspace("Lippe.eu4");
+    let moldavia = force_limit(&ws, "MOL");
+    let share = |ws: &Eu4Workspace| {
+        let share = line(&force_limit(ws, "HUN"), "Moldavia");
+        share
+            .inspect(|x| assert_eq!(x.1, Some(StatLineKind::Subject)))
+            .map(|x| x.0)
+    };
+    let close = |a: Option<f64>, b: f64| a.is_some_and(|a| (a - b).abs() < 0.001);
+    assert!(close(share(&ws), moldavia.total / 5.0));
+
+    // As a vassal, a tenth; as a personal union, nothing
+    let as_type = |kind: &str| {
+        edited("Lippe.eu4", |game| {
+            let dependencies = game.diplomacy.dependencies.iter_mut();
+            for x in dependencies.filter(|x| x.second.as_str() == "MOL") {
+                x.subject_type = kind.to_string();
+            }
+        })
+    };
+    let vassal = as_type("vassal");
+    let moldavia = force_limit(&vassal, "MOL");
+    assert!(close(share(&vassal), moldavia.total / 10.0));
+    assert_eq!(share(&as_type("personal_union")), None);
+
+    // Autonomy takes the force limit of development and buildings alike
+    let autonomy = |value: f32| {
+        edited("Lippe.eu4", |game| {
+            let provinces = game.provinces.values_mut();
+            for x in provinces.filter(|x| x.owner.is_some_and(|x| x.as_str() == "MOL")) {
+                x.local_autonomy = value;
+                x.buildings.insert("regimental_camp".to_string(), true);
+            }
+        })
+    };
+    let at = |value| {
+        let breakdown = force_limit(&autonomy(value), "MOL");
+        let development = line(&breakdown, "Development").map(|x| x.0);
+        let camps = line(&breakdown, "Regimental Camp").map(|x| x.0);
+        (development, camps)
+    };
+    let (development, camps) = at(0.0);
+    let half = at(50.0);
+    assert_eq!(half, (development.map(|x| x / 2.0), camps.map(|x| x / 2.0)));
+    assert_eq!(at(100.0), (None, None));
+}
+
+/// The emperor has half a regiment for each other member of the empire, by
+/// where its capital is
+#[test]
+fn land_force_limit_of_the_emperor() {
+    let members = |ws: &Eu4Workspace| {
+        let tag = "LPP".parse().unwrap();
+        let resolver = ws.modifiers();
+        let breakdown = resolver.country_stat_breakdown(tag, CountryStat::LandForceLimit);
+        let lines = breakdown.unwrap().groups[0].lines.clone();
+        let line = |name: &str| lines.iter().find(|x| x.name == name).map(|x| x.value);
+        (
+            line("States in the Holy Roman Empire"),
+            line("Free Cities in the Holy Roman Empire"),
+        )
+    };
+    assert_eq!(members(&workspace("Lippe.eu4")), (Some(24.5), Some(6.0)));
+    // Brandenburg moves its capital out of the empire
+    let ws = edited("Lippe.eu4", |game| {
+        let capital = game.countries.iter().find(|(tag, _)| tag.as_str() == "BRA");
+        let capital = capital.unwrap().1.capital;
+        game.provinces.get_mut(&capital).unwrap().hre = false;
+    });
+    assert_eq!(members(&ws), (Some(24.0), Some(6.0)));
+}

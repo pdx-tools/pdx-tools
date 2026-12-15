@@ -217,6 +217,7 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
     fn country_statics(&self, sink: &mut Sink<'_, 'w, 'g>, tag: CountryTag, country: &Country) {
         let save = self.ws.query.save();
         sink.scaled_static("base_values", ONE);
+        sink.scaled_static("all_nations", ONE);
         if !country.human {
             sink.scaled_static("ai_nation", ONE);
         }
@@ -263,6 +264,24 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
         }
         if save.game.empire.as_ref().and_then(|x| x.emperor) == Some(tag) {
             sink.scaled_static("emperor", ONE);
+            // Each other member, by the province of its capital
+            let provinces = &save.game.provinces;
+            let members = save.game.countries.iter().filter(|(member, x)| {
+                *member != tag
+                    && x.num_of_cities > 0
+                    && provinces.get(&x.capital).is_some_and(|p| p.hre)
+            });
+            let (mut free_cities, mut states) = (0, 0);
+            for (_, member) in members {
+                let reforms = member.government.as_ref().map(|x| &x.reform_stack.reforms);
+                if reforms.is_some_and(|x| x.iter().any(|x| x == "free_city")) {
+                    free_cities += 1;
+                } else {
+                    states += 1;
+                }
+            }
+            sink.scaled_static("free_cities_in_hre", free_cities * ONE);
+            sink.scaled_static("states_in_hre", states * ONE);
         }
         if save.game.revolution.as_ref().and_then(|x| x.target) == Some(tag) {
             sink.scaled_static("revolution_target", ONE);

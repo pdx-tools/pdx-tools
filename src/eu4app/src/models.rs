@@ -1479,6 +1479,7 @@ pub struct CountryInstitution {
 pub enum CountryStat {
     LandMorale,
     Discipline,
+    LandForceLimit,
 }
 
 /// What a stat adds up to, without its breakdown
@@ -1644,6 +1645,7 @@ pub enum StatLineKind {
     Reform,
     Religion,
     School,
+    Subject,
     TradeCompany,
     TradeGood,
 }

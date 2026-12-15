@@ -1,12 +1,16 @@
 //! The land morale and discipline of a country's regiments, before what
-//! their leaders, mercenary companies, and kinds of regiment add. The
-//! regiments of saves recover to the resolved morale (`pdx-fun
-//! modifier-oracles`).
+//! their leaders, mercenary companies, and kinds of regiment add, and its
+//! land force limit. The regiments of saves recover to the resolved morale,
+//! and countries of the AI at peace rarely have more regiments than the
+//! resolved force limit (`pdx-fun modifier-oracles`).
 
-use super::{GroupDef, stat::to_f64};
+use super::stat::{Line, LineSource};
+use super::{Assume, Certainty, GroupDef, fixed, stat::to_f64};
 use super::{MODIFIER_VALUE_SCALE, ModifierResolver, Stat, StatBase, StatDef};
 use crate::models::{CountryStat, StatBetter, StatBreakdown, StatOp, StatSummary};
-use eu4save::CountryTag;
+use eu4game::modifiers::{ModifierRole, ModifierSourceKind};
+use eu4save::{CountryTag, Eu4Date};
+use std::collections::BTreeMap;
 
 const ONE: i32 = MODIFIER_VALUE_SCALE;
 
@@ -43,11 +47,47 @@ pub const DISCIPLINE: StatDef = StatDef {
     ..LAND_MORALE
 };
 
+/// What a country has, what its provinces have, less their autonomy, and
+/// a share of what its subjects have, all multiplied by its modifiers. Only
+/// the whole regiments count.
+const LAND_FORCE_LIMIT: StatDef = StatDef {
+    label: "Land force limit",
+    better: StatBetter::Higher,
+    digits: 0,
+    base: StatBase::Constant(0),
+    groups: &[
+        GroupDef {
+            label: "Regiments",
+            op: StatOp::Count,
+            keys: &["land_forcelimit"],
+            negated: &[],
+            min: None,
+            max: None,
+        },
+        GroupDef {
+            label: "Modifiers",
+            op: StatOp::Mul,
+            keys: &["land_forcelimit_modifier"],
+            negated: &[],
+            min: None,
+            max: None,
+        },
+    ],
+    min: None,
+    max: None,
+    floor: true,
+    percent: false,
+};
+
+/// The group of [`LAND_FORCE_LIMIT`] that provinces and subjects add to
+const REGIMENTS: usize = 0;
+
 impl CountryStat {
     fn def(self) -> StatDef {
         match self {
             CountryStat::LandMorale => LAND_MORALE,
             CountryStat::Discipline => DISCIPLINE,
+            CountryStat::LandForceLimit => LAND_FORCE_LIMIT,
         }
     }
 }
@@ -55,7 +95,7 @@ impl CountryStat {
 impl Stat {
     pub(crate) fn summary(&self) -> StatSummary {
         StatSummary {
-            total: to_f64(self.evaluate(super::Assume::Certain).total.value),
+            total: to_f64(self.evaluate(Assume::Certain).total.value),
             range: self.range().map(|(lo, hi)| (to_f64(lo), to_f64(hi))),
         }
     }
@@ -63,8 +103,86 @@ impl Stat {
 
 impl ModifierResolver<'_, '_> {
     pub fn country_stat(&self, tag: CountryTag, stat: CountryStat) -> Option<Stat> {
+        if let CountryStat::LandForceLimit = stat {
+            let mut out = self.own_force_limit(tag)?;
+            let subjects = self.force_limit_of_subjects(tag);
+            out.groups[REGIMENTS].lines.extend(subjects);
+            return Some(out);
+        }
         let modifiers = self.country_modifiers(tag)?;
         Some(Stat::new(stat.def(), self.catalog(), modifiers))
+    }
+
+    /// The force limit of a country without what its subjects give
+    fn own_force_limit(&self, tag: CountryTag) -> Option<Stat> {
+        let modifiers = self.country_modifiers(tag)?;
+        let mut out = Stat::new(LAND_FORCE_LIMIT, self.catalog(), modifiers);
+        let provinces = self.force_limit_of_provinces(tag);
+        out.groups[REGIMENTS].lines.extend(provinces);
+        Some(out)
+    }
+
+    /// The force limit of the provinces of a country, which their autonomy
+    /// takes its share of, as a line for each source
+    fn force_limit_of_provinces(&self, tag: CountryTag) -> Vec<Line> {
+        let Some(key) = self.catalog().key("land_forcelimit") else {
+            return Vec::new();
+        };
+        let mut sums: BTreeMap<(LineSource, Certainty, Option<Eu4Date>), i64> = BTreeMap::new();
+        for (&id, province) in &self.ws.query.save().game.provinces {
+            if province.owner != Some(tag) {
+                continue;
+            }
+            let kept = i64::from(ONE - fixed(province.local_autonomy / 100.0).clamp(0, ONE));
+            for x in self.collect_province(id, province, tag) {
+                if x.key == key {
+                    let line = (LineSource::Row(x.row, x.key), x.certainty, x.until);
+                    *sums.entry(line).or_default() += i64::from(x.value) * kept;
+                }
+            }
+        }
+        sums.into_iter()
+            .map(|((source, certainty, until), value)| Line {
+                source,
+                value: (value / i64::from(ONE)) as i32,
+                certainty,
+                until,
+            })
+            .filter(|x| x.value != 0)
+            .collect()
+    }
+
+    /// The share of each subject's force limit that its type gives the
+    /// country, which `vassal_forcelimit_bonus` increases
+    fn force_limit_of_subjects(&self, tag: CountryTag) -> Vec<Line> {
+        let catalog = self.catalog();
+        let bonus = catalog.key("vassal_forcelimit_bonus");
+        let bonus = bonus.and_then(|key| Some(self.country_modifiers(tag)?.total(key)));
+        let bonus = i64::from(ONE + bonus.unwrap_or_default());
+        let mut lines = Vec::new();
+        for (subject, kind) in self.world.subjects.get(&tag).into_iter().flatten() {
+            let share = catalog
+                .source(ModifierSourceKind::SubjectType, kind)
+                .filter(|row| row.role() == ModifierRole::ToOverlord)
+                .flat_map(|row| row.entries())
+                .find(|x| catalog.key_name(x.key) == "forcelimit_to_overlord");
+            // Subjects do not have subjects of their own
+            let force_limit = share
+                .and_then(|_| self.own_force_limit(*subject))
+                .map(|x| x.evaluate(Assume::Certain).total.value);
+            if let (Some(share), Some(force_limit)) = (share, force_limit) {
+                let value = i64::from(force_limit) * i64::from(share.value) / i64::from(ONE)
+                    * bonus
+                    / i64::from(ONE);
+                lines.push(Line {
+                    source: LineSource::Subject(*subject),
+                    value: value as i32,
+                    certainty: Certainty::Certain,
+                    until: None,
+                });
+            }
+        }
+        lines
     }
 
     pub fn country_stat_breakdown(

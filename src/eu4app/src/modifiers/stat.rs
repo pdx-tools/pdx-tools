@@ -10,7 +10,7 @@ use crate::models::{
     StatAdjustment, StatBaseValue, StatBetter, StatBound, StatBounds, StatBreakdown, StatCap,
     StatGroup, StatLine, StatLineKind, StatOp,
 };
-use eu4save::Eu4Date;
+use eu4save::{CountryTag, Eu4Date};
 use std::cmp::Reverse;
 
 const ONE: i32 = MODIFIER_VALUE_SCALE;
@@ -62,6 +62,9 @@ pub enum LineSource {
     Engine(&'static str),
     /// What the user added
     User(StatAdjustment),
+    /// What a subject nation gives its overlord, like a share of its force
+    /// limit
+    Subject(CountryTag),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -334,6 +337,7 @@ impl Stat {
                     String::from("Country-wide adjustment")
                 }
                 LineSource::User(StatAdjustment::Province) => String::from("Your adjustment"),
+                LineSource::Subject(tag) => resolver.ws.localize_country(tag),
             };
             lines.sort_by_cached_key(|x| (x.certainty, Reverse(x.value.abs()), name(x)));
             StatGroup {
@@ -354,6 +358,7 @@ impl Stat {
                         uncertain: line.certainty == Certainty::Uncertain,
                         kind: match line.source {
                             LineSource::Row(row, _) => line_kind(resolver.catalog().row_by_id(row)),
+                            LineSource::Subject(_) => Some(StatLineKind::Subject),
                             _ => None,
                         },
                         until: line.until,
