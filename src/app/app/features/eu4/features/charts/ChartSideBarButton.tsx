@@ -10,7 +10,8 @@ import { Sheet } from "@/components/Sheet";
 import type { VizModules } from "../../types/visualizations";
 import { cx } from "class-variance-authority";
 import { VizRenderer } from "./VizRenderer";
-import { ChartDrawerTitle } from "./ChartDrawerTitle";
+import { ChartDrawerTitle, VizHeaderSlot } from "./ChartDrawerTitle";
+import { useState } from "react";
 
 export const ChartSideBarButton = ({ children, ...props }: SideBarButtonProps) => {
   const { open } = useChartDrawer();
@@ -36,6 +37,7 @@ export const ChartContent = () => {
   const setSelectedViz = (viz: VizModules) => setCharts({ viz });
   const setExpanded = (expanded: boolean) => setCharts({ expanded });
   const sideBarContainerRef = useSideBarContainerRef();
+  const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
 
   return (
     <Sheet.Content
@@ -53,11 +55,14 @@ export const ChartContent = () => {
           setSelectedViz={setSelectedViz}
           expanded={expanded}
           setExpanded={setExpanded}
+          slotRef={setHeaderSlot}
         />
       </Sheet.Header>
       <Sheet.Body className="flex flex-1 flex-col px-4 pt-6">
         <div className="flex-1 basis-0">
-          <VizRenderer module={selectedViz} />
+          <VizHeaderSlot.Provider value={headerSlot}>
+            <VizRenderer module={selectedViz} />
+          </VizHeaderSlot.Provider>
         </div>
       </Sheet.Body>
     </Sheet.Content>

@@ -152,6 +152,12 @@ export function StatPopover({
   );
 }
 
+/** What a stat is made of, to read in a passive tooltip: no adjustment, no pin */
+export function StatBreakdownCard(props: Omit<StatPopoverProps, "labelId" | "adjustment">) {
+  const titleId = useId();
+  return <Breakdown titleId={titleId} pinned={false} onRetry={() => {}} {...props} />;
+}
+
 function Breakdown({
   titleId,
   stat,

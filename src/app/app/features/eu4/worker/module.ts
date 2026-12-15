@@ -179,6 +179,11 @@ export function eu4MapPositionOf(tag: string): [number, number] {
   return [result[0], result[1]];
 }
 
+/** The IDs of the provinces a country owns */
+export function eu4OwnedProvinces(tag: string): number[] {
+  return Array.from(wasm.save.owned_provinces(tag));
+}
+
 export function eu4MapPositionOfProvince(id: number): [number, number] | null {
   const result = wasm.save.map_position_of_province(id);
   return result ? [result[0], result[1]] : null;

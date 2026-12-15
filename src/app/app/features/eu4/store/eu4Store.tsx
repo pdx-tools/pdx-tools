@@ -40,6 +40,7 @@ import { figureOf } from "../features/campaign/figures";
 import type { FamilyId, FigureId } from "../features/campaign/figures";
 import { DEFAULT_MANA_VIEW } from "../features/campaign/mana";
 import type { ManaView } from "../features/campaign/mana";
+import type { Direction, FacetKey } from "../features/charts/health/facets";
 import { replaceInput } from "@/features/engine/engineStore";
 import { localSaveName } from "@/features/campaign/types";
 import type { FileVersion } from "@/features/campaign/types";
@@ -93,6 +94,8 @@ type Eu4State = Eu4StateProps & {
   charts: ChartDrawer;
   /** The campaign sheet: watching and every save of the campaign. A campaign step keeps it. */
   campaignSheet: CampaignSheet;
+  /** The Health Heatmap's lens and reference */
+  health: HealthView;
   /**
    * The political timeline is read with the save; the others are read on
    * the first switch to their map mode. All three span the same dates.
@@ -119,6 +122,7 @@ type Eu4State = Eu4StateProps & {
     setCountryWar: (war: string | null) => void;
     setCharts: (charts: Partial<ChartDrawer>) => void;
     setCampaignSheet: (sheet: Partial<CampaignSheet>) => void;
+    setHealth: (view: Partial<HealthView>) => void;
     panToTag: (tag: string, offset?: number) => Promise<void>;
     /** Move the map to a province, `offset` pixels clear of the left. */
     panToProvince: (provinces: number | readonly number[], offset?: number) => Promise<void>;
@@ -164,6 +168,15 @@ type Eu4State = Eu4StateProps & {
 };
 
 export type ChartDrawer = { open: boolean; viz: VizModules; expanded: boolean };
+export type HealthView = {
+  /** The facet that orders the rows, best-first or trouble-first */
+  facet: FacetKey;
+  dir: Direction;
+  /** What the rows are measured against: the median, or the pinned nation */
+  ref: "median" | "pin";
+  /** The pinned nation of this save; none picked is the save's player */
+  pin?: string;
+};
 export type CampaignSheet = {
   open: boolean;
   family: FamilyId;
@@ -232,6 +245,7 @@ export const createEu4Store = async ({
       mana: DEFAULT_MANA_VIEW,
       expanded: false,
     } as CampaignSheet,
+    health: { facet: "income", dir: "best", ref: "pin" } as HealthView,
   } as const;
 
   /** Move the map to a point, `offset` pixels clear of the left, `zoom` times a province's view. */
@@ -306,6 +320,11 @@ export const createEu4Store = async ({
     save,
     saveSerial: ++saveCount,
     map,
+    // The lens and reference last the session; a pin is one save's, or one campaign's
+    health: carry?.health ?? {
+      ...(prevStore?.getState().health ?? defaults.health),
+      pin: undefined,
+    },
     ...settings,
     selectedTag: carriedTag ?? save.defaultSelectedCountry,
     countryWar: null,
@@ -332,6 +351,7 @@ export const createEu4Store = async ({
       setCountryWar: (war) => set({ countryWar: war }),
       setCharts: (charts) => set({ charts: { ...get().charts, ...charts } }),
       setCampaignSheet: (sheet) => set({ campaignSheet: { ...get().campaignSheet, ...sheet } }),
+      setHealth: (view) => set({ health: { ...get().health, ...view } }),
       panToTag: async (tag, offset?: number) => {
         panTo(await getEu4Worker().eu4MapPositionOf(tag), offset);
       },
@@ -743,6 +763,7 @@ export const useDevelopmentCostAdjustments = () => useEu4Store((x) => x.developm
 export const useExpandInfrastructureCosts = () => useEu4Store((x) => x.expandInfrastructureCosts);
 export const useChartDrawer = () => useEu4Store((x) => x.charts);
 export const useCampaignSheet = () => useEu4Store((x) => x.campaignSheet);
+export const useHealthView = () => useEu4Store((x) => x.health);
 /** The figure that the campaign chart shows. */
 export const useCampaignFigure = () =>
   useEu4Store((x) => figureOf(x.campaignSheet.family, x.campaignSheet.figures));

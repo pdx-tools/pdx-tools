@@ -124,10 +124,13 @@ export function GameIconSprite({
   src,
   alt = iconSpriteTitle[src],
   className,
+  size,
 }: {
   src: keyof typeof data;
   alt?: string;
   className?: string;
+  /** The width and height in pixels, where the icon's own is too large */
+  size?: number;
 }) {
   const dim = iconSpriteDimension(src);
   const sprite = { width: dim, height: dim };
@@ -139,6 +142,8 @@ export function GameIconSprite({
       sprite={sprite}
       dimensions={dimensions}
       className={className}
+      scale={size === undefined ? undefined : size / dim}
+      rendering={size === undefined ? undefined : "smooth"}
     />
   );
 }

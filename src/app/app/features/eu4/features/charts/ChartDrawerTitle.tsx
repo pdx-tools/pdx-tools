@@ -14,12 +14,26 @@ import { MenuUnfoldIcon } from "@/components/icons/MenuUnfoldIcon";
 import { MenuFoldIcon } from "@/components/icons/MenuFoldIcon";
 import PlayIcon from "@heroicons/react/20/solid/PlayIcon";
 import { emitEvent } from "@/lib/events";
+import { createContext, useContext } from "react";
+import type { ReactNode } from "react";
+import { createPortal } from "react-dom";
+
+/** Where a visualization puts controls of its own, at the end of the sheet's header */
+export const VizHeaderSlot = createContext<HTMLElement | null>(null);
+
+/** Controls of a visualization, shown in the sheet's header */
+export function VizHeader({ children }: { children: ReactNode }) {
+  const slot = useContext(VizHeaderSlot);
+  return slot ? createPortal(children, slot) : null;
+}
 
 interface ChartDrawerTitleProps {
   selectedViz: VizModules;
   setSelectedViz: (arg: VizModules) => void;
   expanded: boolean;
   setExpanded: (arg: boolean) => void;
+  /** Receives the element where VizHeader puts its controls */
+  slotRef: (slot: HTMLElement | null) => void;
 }
 
 export const ChartDrawerTitle = ({
@@ -27,12 +41,13 @@ export const ChartDrawerTitle = ({
   setSelectedViz,
   expanded,
   setExpanded,
+  slotRef,
 }: ChartDrawerTitleProps) => {
   const viz = useVisualization();
   const filename = useSaveFilenameWith(`-${selectedViz}.csv`);
 
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex w-full items-center gap-2">
       <Sheet.Close />
       <Button shape="square" onClick={() => setExpanded(!expanded)} className="hidden md:flex">
         {expanded ? <MenuUnfoldIcon className="h-4 w-4" /> : <MenuFoldIcon className="h-4 w-4" />}
@@ -116,6 +131,7 @@ export const ChartDrawerTitle = ({
           </Sheet.Body>
         </Sheet.Content>
       </Sheet>
+      <div ref={slotRef} className="ml-auto flex items-center gap-2 empty:hidden" />
     </div>
   );
 };

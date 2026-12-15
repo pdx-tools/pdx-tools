@@ -30,6 +30,7 @@ it("carries the chart drawer and the country filter to the next save", async () 
   const filter = { ...initialEu4CountryFilter, ai: "great" } as const;
   first.setState({ countryFilter: filter });
   first.getState().actions.setCharts({ open: true, viz: "score" });
+  first.getState().actions.setHealth({ facet: "army", ref: "pin", pin: "FRA" });
   first
     .getState()
     .actions.setCampaignSheet({ open: true, family: "mana", figures: { mana: "mana-banked" } });
@@ -38,6 +39,7 @@ it("carries the chart drawer and the country filter to the next save", async () 
   const carry = await captureEu4Carry(first);
   const next = await createEu4Store({ store: null, save, map, settings, carry });
   expect(next.getState().charts).toEqual({ open: true, viz: "score", expanded: false });
+  expect(next.getState().health).toEqual({ facet: "army", dir: "best", ref: "pin", pin: "FRA" });
   expect(next.getState().campaignSheet).toEqual({
     open: true,
     family: "mana",

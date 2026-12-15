@@ -1,7 +1,7 @@
 import { IdeaGroupsChart } from "./IdeaGroupsChart";
 import type { VizModules } from "../../types/visualizations";
 import { AnnualIncome, AnnualScore, AnnualNationSize, AnnualInflation } from "./annual-ledger";
-import { HealthGrid } from "./HealthGrid";
+import { HealthGrid } from "./health/HealthGrid";
 import { WarTable } from "./WarTable";
 import { CasualtiesTable } from "./casualties/CasualtiesTable";
 import { CountriesExpensesTable } from "./CountriesExpensesTable";

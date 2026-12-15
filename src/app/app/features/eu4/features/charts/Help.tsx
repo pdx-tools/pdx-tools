@@ -76,27 +76,13 @@ export const Help = ({ module }: HelpProps) => {
     }
     case "health": {
       return (
-        <>
-          <p>
-            The health grid depicts multiple facets of a nation in a single view. Since each facet
-            has a different range of values: (eg: income [0, inf) treasury: (-inf, inf), corruption:
-            [0, 100]) and different interpretation of the ranges: (eg: professionalism of 100 is
-            good while a corruption of 100 is horrible), this visualization abstracts away the
-            concrete values in favor of a color representing good (blue) or bad (red).
-          </p>
-          <p>
-            Several of the facets are relative to other nations in the health grid. This may cause
-            colors to be lopsided. For instance, in a multiplayer game, if all players are far
-            behind in tech compared to an AI great nation, the health grid will show them as blue
-            (good) when compared amongst themsevles but red when a nation with better technology is
-            added.
-          </p>
-          <p>
-            Similarly, if there is only one nation that is running a manpower deficit (even a small
-            one) then that is a major red flag. But if a major war breaks out plunging many nations
-            into a deficient, then a small deficient won't be colored so harshly.
-          </p>
-        </>
+        <p>
+          Each nation is measured against the median of the nations shown, or against the nation
+          picked after "vs". A chip marks a facet two steps from it, or one step for land morale,
+          discipline and military tech, and for any facet against a picked nation or among four
+          nations or fewer. Treasury, monthly balance, manpower, stability, inflation, overextension
+          and war exhaustion keep to fixed thresholds.
+        </p>
       );
     }
     case "income-table":
