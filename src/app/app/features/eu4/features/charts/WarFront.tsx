@@ -544,6 +544,8 @@ function FrontChart({ model, layout }: { model: WarModel; layout: FrontLayout })
       grid: { left: 8, right: 8, top: 0, bottom: 0 },
       tooltip: {
         trigger: "item",
+        // Above the sheet, so neither its header nor its scrolling body cuts it off
+        appendTo: "body",
         backgroundColor: isDark ? "#1e293b" : "#fff",
         borderColor: isDark ? "#334155" : "#e5e7eb",
         textStyle: { color: isDark ? "#e2e8f0" : "#111827", fontSize: 12 },
