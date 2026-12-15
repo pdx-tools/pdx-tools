@@ -2,7 +2,7 @@ name: CI
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, labeled]
   pull_request_target:
     types: [opened, synchronize, reopened, labeled]
   push:
@@ -19,7 +19,8 @@ jobs:
   build-devcontainer:
     runs-on: ${{ matrix.runner }}
     if: |
-      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'pull_request' && github.event.action != 'labeled' &&
+        github.event.pull_request.head.repo.full_name == github.repository) ||
       github.event_name == 'push' ||
       github.event_name == 'schedule' ||
       (github.event_name == 'pull_request_target' && contains(github.event.pull_request.labels.*.name, 'safe to test'))
@@ -73,7 +74,8 @@ jobs:
     runs-on: ${{ matrix.runner }}
     needs: build-devcontainer
     if: |
-      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'pull_request' && github.event.action != 'labeled' &&
+        github.event.pull_request.head.repo.full_name == github.repository) ||
       github.event_name == 'push' ||
       github.event_name == 'schedule' ||
       (github.event_name == 'pull_request_target' && contains(github.event.pull_request.labels.*.name, 'safe to test'))
@@ -194,7 +196,8 @@ jobs:
   build:
     runs-on: ${{ matrix.os }}
     if: |
-      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'pull_request' && github.event.action != 'labeled' &&
+        github.event.pull_request.head.repo.full_name == github.repository) ||
       github.event_name == 'push' ||
       github.event_name == 'schedule' ||
       (github.event_name == 'pull_request_target' && contains(github.event.pull_request.labels.*.name, 'safe to test'))
@@ -432,16 +435,16 @@ jobs:
 
   # Hosted macOS runners are often short of capacity, and a job that never
   # gets a runner fails CI, which holds back the master preview deploy. Thus
-  # macOS runs nightly, and on a pull request only with the "macos" label.
+  # macOS runs nightly, and on a same-repo pull request with the "macos"
+  # label.
   build-macos:
     runs-on: macos-15
     if: |
       github.event_name == 'schedule' ||
-      (github.event_name == 'pull_request_target' &&
+      (github.event_name == 'pull_request' &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
         contains(github.event.pull_request.labels.*.name, 'macos') &&
-        (github.event.action != 'labeled' || github.event.label.name == 'macos') &&
-        (github.event.pull_request.head.repo.full_name == github.repository ||
-          contains(github.event.pull_request.labels.*.name, 'safe to test')))
+        (github.event.action != 'labeled' || github.event.label.name == 'macos'))
     strategy:
       matrix:
         include:
