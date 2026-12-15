@@ -38,7 +38,7 @@ export default defineConfig({
         ...devices["Desktop Chrome"],
         launchOptions: {
           // Draw WebGL with Vulkan on Linux (lavapipe in CI) and Metal on macOS,
-          // where WebGPU draws too. SwiftShader takes seconds for an EU4 frame.
+          // where WebGPU draws too. SwiftShader is slow.
           args: [
             "--enable-unsafe-webgpu",
             "--enable-features=Vulkan",
