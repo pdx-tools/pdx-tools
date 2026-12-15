@@ -14,9 +14,6 @@ export default defineConfig(() => ({
       "Cross-Origin-Opener-Policy": "same-origin",
     },
   },
-  build: {
-    sourcemap: "hidden",
-  },
   // The default, iife, inlines a worker's dynamic imports, so the map workers
   // would load the timelapse encoder before the map shows.
   worker: {
@@ -30,6 +27,8 @@ export default defineConfig(() => ({
             authToken: process.env.SENTRY_AUTH_TOKEN,
             org: process.env.SENTRY_ORG,
             project: process.env.SENTRY_PROJECT,
+            // Also drop maps the plugin would keep, like those of web workers
+            sourcemaps: { delete: true },
           }),
         ]
       : [],
