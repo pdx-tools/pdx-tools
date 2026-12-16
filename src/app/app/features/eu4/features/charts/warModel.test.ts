@@ -202,5 +202,8 @@ describe("frontMarks", () => {
     );
     expect(marks.forts.map((x) => x.falls.map((fall) => fall.provinceId))).toEqual([[1, 2], [3]]);
     expect(marks.land.map((day) => day.map((x) => x.location))).toEqual([[4, 5], [6]]);
+    // A lone member's lane runs where its forts sit
+    expect(marks.lanes.map((x) => x.member.country.tag)).toEqual(["A", "D"]);
+    expect(marks.lanes[0].y).toBe(marks.forts[0].y);
   });
 });

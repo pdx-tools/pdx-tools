@@ -269,20 +269,24 @@ function byDate<T>(xs: T[], date: (x: T) => string) {
  */
 export function frontMarks({ rows, land, sea }: FrontLayout) {
   const mid = (row: FrontRow) => row.y + row.h / 2;
+  // A lone member's lane goes on its name's line, by the axis, or with land
+  // bars there, on the half's outer edge that the bars stop short of
+  const loneLine = (row: FrontRow & { kind: "half" }) => {
+    const edge = land.length > 0 ? HALF_EDGE / 2 : row.h - ROW / 2;
+    return row.camp.attacking ? row.y + edge : row.y + row.h - edge;
+  };
   const lanes = rows.flatMap((row) =>
     row.kind === "camp" && row.row.kind === "member"
       ? [{ member: row.row.member, attacking: row.camp.attacking, y: mid(row) }]
-      : [],
+      : row.kind === "half" && row.camp.single
+        ? [{ member: row.camp.single, attacking: row.camp.attacking, y: loneLine(row) }]
+        : [],
   );
   const forts = rows.flatMap((row) => {
     const at = (attacking: boolean, falls: FortFall[], y: number) =>
       byDate(falls, (x) => x.date).map((falls) => ({ date: falls[0].date, falls, y, attacking }));
     if (row.kind === "half" && row.camp.single) {
-      // A lone member's forts go on its name's line, by the axis, or with
-      // land bars there, on the half's outer edge that the bars stop short of
-      const edge = land.length > 0 ? HALF_EDGE / 2 : row.h - ROW / 2;
-      const line = row.camp.attacking ? row.y + edge : row.y + row.h - edge;
-      return at(row.camp.attacking, row.camp.single.figures.forts, line);
+      return at(row.camp.attacking, row.camp.single.figures.forts, loneLine(row));
     }
     if (row.kind !== "camp" || row.row.kind === "collapse") return [];
     const falls = row.row.kind === "member" ? row.row.member.figures.forts : row.row.figures.forts;
