@@ -1,4 +1,4 @@
-import { createContext, use, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, use, useCallback, useMemo, useState } from "react";
 import type { Dispatch, ReactNode, SetStateAction } from "react";
 import { formatInt } from "@/lib/format";
 import { Flag } from "@/features/eu4/components/avatars";
@@ -12,54 +12,11 @@ import { Table } from "@/components/Table";
 import { DataTable } from "@/components/DataTable";
 import { Alert } from "@/components/Alert";
 import { LoadingState } from "@/components/LoadingState";
-import { GameIconSprite } from "../../components/icons";
 import { SheetExpansion } from "../../components/SheetExpansion";
 import { useProvinceOnMap } from "../../hooks/useProvinceOnMap";
-import { PeaceProvinces, WarFront } from "./WarFront";
-import { forces, markBattles, shipsLost, warModel } from "./warModel";
+import { LandLosses, PeaceProvinces, WarFront } from "./WarFront";
+import { markBattles, shipsLost, warModel } from "./warModel";
 import type { FrontFocus, WarModel } from "./warModel";
-
-function UnitCount({
-  icon,
-  count,
-}: {
-  icon: Parameters<typeof GameIconSprite>[0]["src"];
-  count: number;
-}) {
-  return count > 0 ? (
-    <li className="flex items-center gap-2">
-      <GameIconSprite src={icon} />
-      {formatInt(count)}
-    </li>
-  ) : null;
-}
-
-/** A land battle side's men lost of its regiments, whose tooltip has their kinds */
-function LandLosses({ side }: { side: BattleSide }) {
-  const units = forces(side);
-  const force = (
-    <Tooltip>
-      <Tooltip.Trigger asChild>
-        <span>{formatInt(units)}</span>
-      </Tooltip.Trigger>
-      <Tooltip.Content>
-        <ul>
-          <UnitCount icon="infantry" count={side.infantry} />
-          <UnitCount icon="cavalry" count={side.cavalry} />
-          <UnitCount icon="artillery" count={side.artillery} />
-        </ul>
-      </Tooltip.Content>
-    </Tooltip>
-  );
-  return units > 0 && side.losses >= units ? (
-    <>{force} wiped</>
-  ) : (
-    <>
-      {side.losses > 0 && "−"}
-      {formatInt(side.losses)} of {force}
-    </>
-  );
-}
 
 function BattleSideCell({ side, naval }: { side: BattleSide; naval: boolean }) {
   const stats = side.commander_stats;
@@ -214,28 +171,17 @@ function Battles({
   naval,
   focus,
   onFocus,
-  revealed,
 }: {
   battles: BattleInfo[];
   naval: boolean;
   focus: FrontFocus | null;
   onFocus: Dispatch<SetStateAction<FrontFocus | null>>;
-  /** Battles pressed in the chart, whose row comes into view */
-  revealed: BattleInfo[] | null;
 }) {
   const onMap = useProvinceOnMap();
-  const section = useRef<HTMLElement>(null);
   const focused = useMemo(
     () => new Set(focus && "mark" in focus ? markBattles(focus.mark) : []),
     [focus],
   );
-  useEffect(() => {
-    if (!revealed?.some((x) => battles.includes(x))) return;
-    section.current
-      ?.querySelector("[data-focused]")
-      ?.closest("tr")
-      ?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  }, [revealed, battles]);
   // The table renders once for its battles, not for each focus, which only its dates follow
   const table = useMemo(() => {
     // A row in focus rings its mark in the chart
@@ -271,7 +217,7 @@ function Battles({
     );
   }, [battles, naval, onMap, onFocus]);
   return (
-    <section ref={section} className="flex flex-col gap-2">
+    <section className="flex flex-col gap-2">
       <h3 className="text-lg">
         {naval ? "Naval battles" : "Land battles"}{" "}
         <span className="text-sm text-gray-500 tabular-nums dark:text-slate-400">
@@ -285,11 +231,10 @@ function Battles({
 
 function WarReport({ model }: { model: WarModel }) {
   const [focus, setFocus] = useState<FrontFocus | null>(null);
-  const [revealed, setRevealed] = useState<BattleInfo[] | null>(null);
-  const tables = { focus, onFocus: setFocus, revealed };
+  const tables = { focus, onFocus: setFocus };
   return (
     <div className="flex flex-col gap-8">
-      <WarFront model={model} focus={focus} onFocus={setFocus} onPress={setRevealed} />
+      <WarFront model={model} focus={focus} onFocus={setFocus} />
       {model.landBattles.length > 0 && (
         <Battles battles={model.landBattles} naval={false} {...tables} />
       )}

@@ -10,6 +10,8 @@ import type { EChartsOption } from "@/components/viz";
 import { divergingPoles } from "@/components/viz/echartsTheme";
 import { Tooltip } from "@/components/Tooltip";
 import { Flag } from "@/features/eu4/components/avatars";
+import type { BattleSide } from "@/wasm/wasm_eu4";
+import { GameIconSprite } from "../../components/icons";
 import { abbreviateInt, formatInt, formatShare } from "@/lib/format";
 import { isDarkMode } from "@/lib/dark";
 import type { BattleInfo } from "../../worker/module";
@@ -314,6 +316,48 @@ function WonCount({
   );
 }
 
+function UnitCount({
+  icon,
+  count,
+}: {
+  icon: Parameters<typeof GameIconSprite>[0]["src"];
+  count: number;
+}) {
+  return count > 0 ? (
+    <li className="flex items-center gap-2">
+      <GameIconSprite src={icon} />
+      {formatInt(count)}
+    </li>
+  ) : null;
+}
+
+/** A land battle side's men lost of its regiments, whose tooltip has their kinds */
+export function LandLosses({ side }: { side: BattleSide }) {
+  const units = forces(side);
+  const force = (
+    <Tooltip>
+      <Tooltip.Trigger asChild>
+        <span>{formatInt(units)}</span>
+      </Tooltip.Trigger>
+      <Tooltip.Content>
+        <ul>
+          <UnitCount icon="infantry" count={side.infantry} />
+          <UnitCount icon="cavalry" count={side.cavalry} />
+          <UnitCount icon="artillery" count={side.artillery} />
+        </ul>
+      </Tooltip.Content>
+    </Tooltip>
+  );
+  return units > 0 && side.losses >= units ? (
+    <>{force} wiped</>
+  ) : (
+    <>
+      {side.losses > 0 && "−"}
+      {formatInt(side.losses)} of {force}
+    </>
+  );
+}
+
 const campColor = (attacking: boolean) => (attacking ? divergingPoles.warm : divergingPoles.cool);
 const campName = (attacking: boolean) => (attacking ? "Attackers" : "Defenders");
 const muted = "text-gray-500 dark:text-slate-400";
@@ -389,9 +433,7 @@ function TipSide({
           )}
         </span>
         <span className="ml-auto tabular-nums">
-          {naval
-            ? shipsLost(side.losses)
-            : `${side.losses > 0 ? "−" : ""}${formatInt(side.losses)} of ${formatInt(forces(side))}`}
+          {naval ? shipsLost(side.losses) : <LandLosses side={side} />}
         </span>
       </div>
       {!naval && side.commander && (
@@ -597,13 +639,10 @@ export function WarFront({
   model,
   focus,
   onFocus,
-  onPress,
 }: {
   model: WarModel;
   focus: FrontFocus | null;
   onFocus: Dispatch<SetStateAction<FrontFocus | null>>;
-  /** A press on battles in the chart, which goes to them on the map */
-  onPress?: (battles: BattleInfo[]) => void;
 }) {
   const [expanded, setExpanded] = useState({ attackers: false, defenders: false });
   const [width, setWidth] = useState(0);
@@ -658,10 +697,7 @@ export function WarFront({
       );
     }
   };
-  const press = (next: Mark) => {
-    onChartMap.go(markPlaces(next));
-    onPress?.(markBattles(next));
-  };
+  const press = (next: Mark) => onChartMap.go(markPlaces(next));
 
   // The keyboard steps through the land battles by date, and across to the other camp's
   const byDate = useMemo(
