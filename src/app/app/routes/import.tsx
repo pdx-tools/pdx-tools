@@ -7,7 +7,7 @@ export const meta = () =>
     description: "Open saves that a program on this computer sends to PDX Tools",
   });
 
-// The program on this computer that opened the page sends it saves.
+// The page keeps a handle on the window it opens to the program on this computer.
 export const headers = () => ({ "Cross-Origin-Opener-Policy": "unsafe-none" });
 
 export default ImportPage;

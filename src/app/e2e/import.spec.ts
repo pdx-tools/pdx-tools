@@ -3,26 +3,25 @@ import { saveFixture } from "../tests/support";
 import { test, expect, campaignDate } from "./fixtures";
 
 /** A program on this computer, as the page it serves on a loopback address. */
-const SENDER = "http://127.0.0.1:41799";
+const PORT = 41799;
+const TOKEN = "e2e-0123456789abcdef";
 
-const senderPage = (importUrl: URL, size: number) => `<!doctype html>
-<button>Analyze in PDX Tools</button>
+const senderPage = (pdxTools: string, size: number) => `<!doctype html>
 <script>
-  const PDX_TOOLS = ${JSON.stringify(importUrl.origin)};
-  document.querySelector("button").onclick = () => {
-    const target = window.open(${JSON.stringify(importUrl.href)});
-    window.addEventListener("message", async (event) => {
-      if (event.source !== target || event.origin !== PDX_TOOLS) return;
-      const { type, index } = event.data;
-      if (type === "pdx-tools:ready") {
-        const saves = [{ name: "ita1.eu4", size: ${size} }];
-        target.postMessage({ type: "pdx-tools:offer", version: 1, saves }, PDX_TOOLS);
-      } else if (type === "pdx-tools:request") {
-        const save = await (await fetch("/saves/" + index)).blob();
-        target.postMessage({ type: "pdx-tools:save", index, save }, PDX_TOOLS);
-      }
-    });
-  };
+  const PDX_TOOLS = ${JSON.stringify(pdxTools)};
+  const pdxTools = window.opener;
+  window.addEventListener("message", async (event) => {
+    if (event.source !== pdxTools || event.origin !== PDX_TOOLS) return;
+    const { type, index } = event.data;
+    if (type === "pdx-tools:request") {
+      const save = await (await fetch("saves/" + index)).blob();
+      pdxTools.postMessage({ type: "pdx-tools:save", index, save }, PDX_TOOLS);
+    } else if (type === "pdx-tools:done") {
+      window.close();
+    }
+  });
+  const saves = [{ name: "ita1.eu4", size: ${size} }];
+  pdxTools.postMessage({ type: "pdx-tools:offer", version: 1, saves }, PDX_TOOLS);
 </script>`;
 
 test("a program on this computer opens a save in the isolated viewer", async ({
@@ -30,29 +29,29 @@ test("a program on this computer opens a save in the isolated viewer", async ({
   baseURL,
 }) => {
   const save = await fs.readFile(await saveFixture("eu4", "ita1.eu4"));
-  await page.context().route(`${SENDER}/**`, (route) =>
-    new URL(route.request().url()).pathname === "/"
-      ? route.fulfill({
-          contentType: "text/html",
-          body: senderPage(new URL("/import", baseURL), save.length),
-        })
-      : route.fulfill({ body: save }),
-  );
+  const program = `http://127.0.0.1:${PORT}/${TOKEN}/`;
+  await page.context().route(`${program}**`, (route) => {
+    const path = route.request().url().slice(program.length);
+    if (path === "") {
+      const body = senderPage(new URL(baseURL!).origin, save.length);
+      return route.fulfill({ contentType: "text/html", body });
+    }
+    return path === "saves/0" ? route.fulfill({ body: save }) : route.fulfill({ status: 404 });
+  });
 
-  await page.goto(SENDER);
-  const popup = page.waitForEvent("popup");
-  await page.getByRole("button", { name: "Analyze in PDX Tools" }).click();
-  const viewer = await popup;
+  await page.goto(`/import#port=${PORT}&token=${TOKEN}`);
+  await expect(page.getByRole("heading")).toHaveText("Accept local saves");
+  expect(new URL(page.url()).hash).toBe("");
+  const sender = page.waitForEvent("popup");
+  await page.getByRole("button", { name: "Accept" }).click();
+  await (await sender).waitForEvent("close");
 
-  await expect(viewer.getByRole("heading")).toHaveText("Open 1 save?");
-  await expect(viewer.getByText("ita1.eu4")).toBeVisible();
-  await viewer.getByRole("button", { name: "Open", exact: true }).click();
-  await expect(campaignDate(viewer)).toHaveAttribute("aria-valuetext", "1583 Dec 12");
-  expect(await viewer.evaluate(() => window.crossOriginIsolated)).toBe(true);
-  expect(new URL(viewer.url()).hash).toBe("");
+  await expect(campaignDate(page)).toHaveAttribute("aria-valuetext", "1583 Dec 12");
+  expect(await page.evaluate(() => window.crossOriginIsolated)).toBe(true);
+  expect(new URL(page.url()).hash).toBe("");
 });
 
-test("the import page opened directly points to the viewer", async ({ page }) => {
+test("the import page opened without a program points to the viewer", async ({ page }) => {
   await page.goto("/import");
   await expect(page.getByText("receives saves from a program on your computer")).toBeVisible();
 });

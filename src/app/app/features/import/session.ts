@@ -1,46 +1,49 @@
 import { extensionType } from "@/features/engine/engineStore";
-import { captureException } from "@/lib/captureException";
 import { getErrorMessage } from "@/lib/getErrorMessage";
-import { holdImport, importDir, newImportId, removeImport, sweepImports } from "./staging";
+import { holdImport, importDir, newImportId, removeImport } from "./staging";
 
 /**
- * A program on this computer opens the import page, offers saves and sends
- * each one the page asks for. The docs' API page describes the protocol to
- * programs; keep the two in step.
+ * A program on this computer opens the import page with its port and a token.
+ * When the player accepts, the page opens the program's page in a small
+ * window, which offers saves and sends each one the import page asks for. The
+ * docs' API page describes the protocol to programs; keep the two in step.
  */
 const VERSION = 1;
 const MAX_SAVES = 1000;
+const OFFER_TIMEOUT_MS = 10_000;
 const SAVE_TIMEOUT_MS = 60_000;
 const SAVE_NAME = /^[^/\\]{1,200}\.(eu4|eu5|ck3|hoi4|rome|v3)$/i;
+const TOKEN = /^[\w-]{16,128}$/;
+
+export type Launch = { port: number; token: string };
 
 export type OfferedSave = { name: string; size: number };
 
 /** The messages this page sends to the program. */
 type ToSender =
-  | { type: "pdx-tools:ready"; version: number }
   | { type: "pdx-tools:request"; index: number }
   | { type: "pdx-tools:done" }
-  | { type: "pdx-tools:cancelled" }
   | { type: "pdx-tools:failed"; reason: string };
 
 export type ImportState =
-  | { kind: "waiting" }
-  | { kind: "offered"; saves: OfferedSave[]; open: () => void; cancel: () => void }
+  | { kind: "ready" }
+  | { kind: "blocked" }
+  | { kind: "connecting" }
   | { kind: "copying"; saves: OfferedSave[]; copied: number }
-  | { kind: "cancelled" }
   | { kind: "failed"; reason: string };
 
-/** Only programs on this computer may hand over saves. */
-function isLoopback(origin: string) {
-  try {
-    const url = new URL(origin);
-    return (
-      (url.protocol === "http:" || url.protocol === "https:") &&
-      ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
-    );
-  } catch {
-    return false;
-  }
+/**
+ * The program's port and token. Anyone can link here, so the fragment names
+ * nothing but a port on this computer and a path token.
+ */
+export function parseLaunch(hash: string): Launch | null {
+  const params = new URLSearchParams(hash.replace(/^#/, ""));
+  const port = params.get("port") ?? "";
+  const token = params.get("token") ?? "";
+  const number = Number(port);
+  // From 1024: origins leave out port 80, and system services use the ports below.
+  if (!/^\d{4,5}$/.test(port) || number < 1024 || number > 65535 || !TOKEN.test(token)) return null;
+  return { port: number, token };
 }
 
 /** The offered saves, or why the offer is refused. */
@@ -70,103 +73,138 @@ export function parseOffer(data: Record<string, unknown>): OfferedSave[] | strin
   return offer;
 }
 
-/** Talk to the program that opened this page. Returns how to stop listening. */
-export function connect(sender: Window, update: (state: ImportState) => void) {
-  let origin: string | null = null;
-  let saves: OfferedSave[] = [];
-  let pending: { index: number; resolve: (save: Blob) => void } | null = null;
-  const send = (message: ToSender) => sender.postMessage(message, origin!);
+/**
+ * Open the program's page and copy the saves it sends. Call it from a click:
+ * browsers open windows only for one. Returns how to stop the copy.
+ */
+export function start({ port, token }: Launch, update: (state: ImportState) => void) {
+  // Safari before 26 has private files but cannot stream into them.
+  if (!("createWritable" in (globalThis.FileSystemFileHandle?.prototype ?? {}))) {
+    update({
+      kind: "failed",
+      reason: "This browser cannot keep the saves. Update it, or drag the saves instead",
+    });
+    return () => {};
+  }
+  const origin = `http://127.0.0.1:${port}`;
+  const sender = window.open(`${origin}/${token}/`, "_blank", "popup,width=480,height=320");
+  if (sender === null) {
+    update({ kind: "blocked" });
+    return () => {};
+  }
+  update({ kind: "connecting" });
+  const controller = new AbortController();
+  void transfer(sender, origin, update, controller);
+  return () => controller.abort(new Error("The player left PDX Tools"));
+}
 
-  const fail = (reason: string) => {
-    send({ type: "pdx-tools:failed", reason });
-    update({ kind: "failed", reason });
-  };
+type Message = Record<string, unknown>;
+type OfferMessage = Message & { type: "pdx-tools:offer" };
+type SaveMessage = { type: "pdx-tools:save"; index: number; save: Blob };
 
-  function onMessage(event: MessageEvent) {
-    if (event.source !== sender || !isLoopback(event.origin)) return;
-    if (origin !== null && event.origin !== origin) return;
-    const data = (event.data ?? {}) as Record<string, unknown>;
-    if (data.type === "pdx-tools:offer" && origin === null) {
-      origin = event.origin;
-      const offer = parseOffer(data);
-      if (typeof offer === "string") return fail(offer);
-      // Safari before 26 has private files but cannot stream into them.
-      if (!("createWritable" in (globalThis.FileSystemFileHandle?.prototype ?? {}))) {
-        return fail("This browser cannot keep the saves. Update it, or drag the saves instead");
-      }
-      saves = offer;
-      update({ kind: "offered", saves, open: () => void accept(), cancel: decline });
-    } else if (
-      data.type === "pdx-tools:save" &&
-      pending !== null &&
-      data.index === pending.index &&
-      data.save instanceof Blob
-    ) {
-      pending.resolve(data.save);
-      pending = null;
-    }
+const isOffer = (data: Message): data is OfferMessage => data.type === "pdx-tools:offer";
+const isSave =
+  (index: number) =>
+  (data: Message): data is SaveMessage =>
+    data.type === "pdx-tools:save" && data.index === index && data.save instanceof Blob;
+
+/** Messages to and from the program's window, until `signal` aborts. */
+function channel(sender: Window, origin: string, signal: AbortSignal) {
+  /** The first message `accept` takes, or an error with `timeout` after `ms`. */
+  function next<T extends Message>(
+    accept: (data: Message) => data is T,
+    ms: number,
+    timeout: string,
+  ) {
+    return new Promise<T>((resolve, reject) => {
+      const settle = () => {
+        clearTimeout(timer);
+        window.removeEventListener("message", onMessage);
+        signal.removeEventListener("abort", onAbort);
+      };
+      const timer = setTimeout(() => {
+        settle();
+        reject(new Error(timeout));
+      }, ms);
+      const onAbort = () => {
+        settle();
+        reject(signal.reason);
+      };
+      const onMessage = (event: MessageEvent) => {
+        if (event.source !== sender || event.origin !== origin) return;
+        const data = (event.data ?? {}) as Message;
+        if (!accept(data)) return;
+        settle();
+        resolve(data);
+      };
+      if (signal.aborted) return onAbort();
+      window.addEventListener("message", onMessage);
+      signal.addEventListener("abort", onAbort);
+    });
   }
 
-  const receive = (index: number) =>
-    new Promise<Blob>((resolve, reject) => {
-      const timeout = setTimeout(
-        () => reject(new Error("The program stopped sending saves")),
-        SAVE_TIMEOUT_MS,
-      );
-      pending = {
-        index,
-        resolve: (save) => {
-          clearTimeout(timeout);
-          resolve(save);
-        },
-      };
-      send({ type: "pdx-tools:request", index });
-    });
+  return { next, send: (message: ToSender) => sender.postMessage(message, origin) };
+}
 
-  let accepted = false;
-  async function accept() {
-    // A second click before the page renders the copy must not copy again.
-    if (accepted) return;
-    accepted = true;
-    const id = newImportId();
-    update({ kind: "copying", saves, copied: 0 });
-    try {
-      // An estimate, so a large offer fails before it copies rather than midway.
-      const { quota = Infinity, usage = 0 } = await navigator.storage.estimate();
-      if (quota - usage < saves.reduce((sum, save) => sum + save.size, 0)) {
-        throw new Error("This browser does not have the space for them");
-      }
-      // Before the folder exists, so no sweep takes it for abandoned.
-      await holdImport(id);
-      const dir = await importDir(id, true);
-      for (const [index, { name, size }] of saves.entries()) {
-        const save = await receive(index);
-        if (save.size !== size) {
-          throw new Error(`${name} is ${save.size} bytes, not the ${size} offered`);
-        }
-        const slot = await dir.getDirectoryHandle(String(index), { create: true });
-        const file = await slot.getFileHandle(name, { create: true });
-        await save.stream().pipeTo(await file.createWritable());
-        update({ kind: "copying", saves, copied: index + 1 });
-      }
-    } catch (error) {
-      await removeImport(id).catch(() => {});
-      return fail(getErrorMessage(error));
+async function transfer(
+  sender: Window,
+  origin: string,
+  update: (state: ImportState) => void,
+  controller: AbortController,
+) {
+  const { signal } = controller;
+  const program = channel(sender, origin, signal);
+  const closed = setInterval(() => {
+    if (sender.closed) controller.abort(new Error("The window sending the saves closed"));
+  }, 500);
+  const id = newImportId();
+  try {
+    const offer = parseOffer(
+      await program.next(
+        isOffer,
+        OFFER_TIMEOUT_MS,
+        "The program did not answer. Open the saves from it again",
+      ),
+    );
+    if (typeof offer === "string") throw new Error(offer);
+    update({ kind: "copying", saves: offer, copied: 0 });
+    // An estimate, so a large offer fails before it copies rather than midway.
+    const { quota = Infinity, usage = 0 } = await navigator.storage.estimate();
+    if (quota - usage < offer.reduce((sum, save) => sum + save.size, 0)) {
+      throw new Error("This browser does not have the space for them");
     }
-    send({ type: "pdx-tools:done" });
+    // Before the folder exists, so no sweep takes it for abandoned.
+    await holdImport(id);
+    const dir = await importDir(id, true);
+    for (const [index, { name, size }] of offer.entries()) {
+      // Listen before asking, so no reply is missed.
+      const reply = program.next(
+        isSave(index),
+        SAVE_TIMEOUT_MS,
+        "The program stopped sending saves",
+      );
+      program.send({ type: "pdx-tools:request", index });
+      const { save } = await reply;
+      if (save.size !== size) {
+        throw new Error(`${name} is ${save.size} bytes, not the ${size} offered`);
+      }
+      const slot = await dir.getDirectoryHandle(String(index), { create: true });
+      const file = await slot.getFileHandle(name, { create: true });
+      signal.throwIfAborted();
+      await save.stream().pipeTo(await file.createWritable(), { signal });
+      update({ kind: "copying", saves: offer, copied: index + 1 });
+    }
+    signal.throwIfAborted();
+    clearInterval(closed);
+    program.send({ type: "pdx-tools:done" });
     // A full load, so the viewer is cross-origin isolated again.
     window.location.replace(`/#import=${id}`);
+  } catch (error) {
+    clearInterval(closed);
+    const reason = getErrorMessage(signal.aborted ? signal.reason : error);
+    await removeImport(id).catch(() => {});
+    program.send({ type: "pdx-tools:failed", reason });
+    sender.close();
+    update({ kind: "failed", reason });
   }
-
-  function decline() {
-    send({ type: "pdx-tools:cancelled" });
-    update({ kind: "cancelled" });
-    window.close();
-  }
-
-  window.addEventListener("message", onMessage);
-  // A player who only ever arrives here needs the space of earlier imports.
-  sweepImports().catch(captureException);
-  sender.postMessage({ type: "pdx-tools:ready", version: VERSION } satisfies ToSender, "*");
-  return () => window.removeEventListener("message", onMessage);
 }
