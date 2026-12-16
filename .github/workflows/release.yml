@@ -123,8 +123,9 @@ jobs:
           docker tag ghcr.io/pdx-tools/api:nightly "$API_IMAGE"
           docker push "$API_IMAGE"
 
-      # The version takes no traffic, but its preview URL uses production
-      # bindings, so the smoke test only reads.
+      # The version takes no traffic, but its preview URL serves it with
+      # production bindings, so the smoke test only reads. This log is public,
+      # so the version id and URL are masked before anything prints them.
       - name: Upload the frontend
         id: worker
         working-directory: src/app
@@ -133,10 +134,21 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/wrangler-upload.json
         run: |
-          pnpm exec wrangler versions upload --tag "${GITHUB_SHA::12}" \
-            --message "Release $(date -u +%F) $GITHUB_SHA"
-          jq -r 'select(.type == "version-upload") | "id=\(.version_id)\nurl=\(.preview_url // "")"' \
-            "$WRANGLER_OUTPUT_FILE_PATH" >> "$GITHUB_OUTPUT"
+          if ! pnpm exec wrangler versions upload --tag "${GITHUB_SHA::12}" \
+            --message "Release $(date -u +%F) $GITHUB_SHA" > "$RUNNER_TEMP/upload.log" 2>&1; then
+            cat "$RUNNER_TEMP/upload.log"
+            exit 1
+          fi
+          id=$(jq -r 'select(.type == "version-upload") | .version_id' "$WRANGLER_OUTPUT_FILE_PATH")
+          url=$(jq -r 'select(.type == "version-upload") | .preview_url // empty' "$WRANGLER_OUTPUT_FILE_PATH")
+          if [ -z "$url" ]; then
+            echo "Wrangler did not report a version preview URL"
+            exit 1
+          fi
+          echo "::add-mask::$id"
+          echo "::add-mask::${url#https://}"
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
 
       - name: Install a software GPU and Chromium
         run: |
@@ -149,9 +161,13 @@ jobs:
           SMOKE_URL: ${{ steps.worker.outputs.url }}
         run: pnpm exec playwright test --config playwright.smoke.config.ts
 
+      # The api URL is not public. Masking its host also masks the tag URL.
       - name: Deploy the api without traffic
         id: api
         run: |
+          url=$(gcloud run services describe api --project "$GCP_PROJECT" --region "$RUN_REGION" \
+            --format 'value(status.url)')
+          echo "::add-mask::${url#https://}"
           gcloud run deploy api --project "$GCP_PROJECT" --region "$RUN_REGION" \
             --image "$API_IMAGE" --no-traffic --tag candidate --quiet
           gcloud run services describe api --project "$GCP_PROJECT" --region "$RUN_REGION" --format json |

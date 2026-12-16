@@ -17,3 +17,5 @@ assets/game-bundles
 assets/steam
 dev/infra
 src/app/build
+# Credentials the google-github-actions/auth step writes into the workspace
+gha-creds-*.json
