@@ -2,6 +2,7 @@ import { useCallback, useMemo } from "react";
 import type { ReactNode } from "react";
 import { formatInt } from "@/lib/format";
 import { Flag } from "@/features/eu4/components/avatars";
+import { divergingPoles } from "@/components/viz/echartsTheme";
 import { useEu4Worker } from "@/features/eu4/worker";
 import type { BattleInfo } from "../../worker/module";
 import type { BattleSide } from "@/wasm/wasm_eu4";
@@ -122,9 +123,21 @@ const battleColumns = (naval: boolean) => [
     id: "victor",
     sortFn: "text",
     header: ({ column }) => <Table.ColumnHeader column={column} title="Victor" />,
+    // A dot in the chart's color of the victor's camp
     cell: ({ row }) => {
-      const { country } = row.original.attackerWon ? row.original.attacker : row.original.defender;
-      return <Flag size="xs" tag={country.tag} name={country.name} />;
+      const { attackerWon } = row.original;
+      const { country } = attackerWon ? row.original.attacker : row.original.defender;
+      return (
+        <span className="flex items-center gap-1.5">
+          <span
+            aria-hidden
+            className="size-2 shrink-0 rounded-full"
+            style={{ backgroundColor: attackerWon ? divergingPoles.warm : divergingPoles.cool }}
+          />
+          <span className="sr-only">{attackerWon ? "Attackers:" : "Defenders:"}</span>
+          <Flag size="xs" tag={country.tag} name={country.name} />
+        </span>
+      );
     },
   }),
 
