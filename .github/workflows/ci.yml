@@ -353,9 +353,11 @@ jobs:
           esac
 
       # Contributors start pdx.tools with `mise run dev`. Start it, and wait
-      # until each of its servers answers.
+      # until each of its servers answers. The feed reads the database, thus
+      # its answer shows that the database started and migrated.
       - name: Start the development stack
         if: runner.os == 'Windows' && matrix.suite == 'app-tests'
+        timeout-minutes: 15
         shell: bash
         env:
           PC_DISABLE_TUI: 1
@@ -363,8 +365,9 @@ jobs:
           mise run dev > dev.log 2>&1 &
           dev=$!
           status=0
-          for url in http://localhost:3001 http://localhost:4321/docs http://localhost:8082/healthz; do
-            until curl --silent --fail --output /dev/null "$url"; do
+          for url in http://localhost:3001 http://localhost:3001/api/feed \
+              http://localhost:4321/docs http://localhost:8082/healthz; do
+            until curl --silent --fail --max-time 10 --output /dev/null "$url"; do
               if ! kill -0 "$dev" 2> /dev/null || [ "$SECONDS" -gt 600 ]; then
                 echo "::error::$url did not answer"
                 status=1
