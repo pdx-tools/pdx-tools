@@ -164,47 +164,156 @@ export function frontColumns(camps: Camp[]): Column[] {
 export type FrontRow = { y: number; h: number } & (
   | { kind: "head" }
   | { kind: "camp"; camp: Camp; row: CampRow }
-  | { kind: "sea"; camp: Camp }
+  /** A camp's name and totals, on a lane of all its forts, or its lone member's */
+  | { kind: "total"; camp: Camp }
+  /** A camp's swarm of battles won on land, with their counts beside it */
   | { kind: "half"; camp: Camp }
   | { kind: "front" }
 );
 
 export const ROW = 28;
-/** The strip at a land half's outer edge that its bars stop short of */
-export const HALF_EDGE = 14;
-/** A line of battles won beside a camp's half */
-export const GUTTER_LINE = 22;
+/** The line of a camp's wins on land beside its half */
+export const LAND_LINE = 22;
+/** The quieter line of its wins at sea, nearer the axis */
+export const SEA_LINE = 16;
 const HEAD = 40;
-const SEA = 24;
-/** A land half with bars, so the bars past its edge strip still read */
-const HALF = 60;
+/** The room between a half's swarm, or its lines, and its camp's row */
+const PAD = 6;
+/** The plot's inset from the chart's edges, so marks at the war's ends aren't cut */
+const INSET = 8;
+/** The radius of a battle with few men lost, or with many in a dense swarm */
+export const RMIN = 2.5;
+/** Room between packed circles */
+const GAP = 0.5;
+
+/** Both sides' men lost in a land battle */
+export const menLost = (x: BattleInfo) => x.attacker.losses + x.defender.losses;
+
+/** A win in which the victor lost more men than the side that it beat */
+export const costly = (x: BattleInfo) =>
+  x.attackerWon ? x.attacker.losses > x.defender.losses : x.defender.losses > x.attacker.losses;
+
+/**
+ * Distances from an axis that pack circles outward from it without overlap,
+ * the largest placed first, each at the least distance clear of those before.
+ * No circle leaves its x.
+ */
+export function packSwarm(items: readonly { x: number; r: number }[]): number[] {
+  const d = Array<number>(items.length).fill(0);
+  const placed: number[] = [];
+  const order = items.map((_, i) => i).toSorted((a, b) => items[b].r - items[a].r);
+  for (const i of order) {
+    const { x, r } = items[i];
+    const reach = (j: number) => items[j].r + r + GAP;
+    const near = placed.filter((j) => Math.abs(items[j].x - x) < reach(j));
+    const clear = (at: number) =>
+      near.every((j) => (items[j].x - x) ** 2 + (d[j] - at) ** 2 >= reach(j) ** 2 - 0.01);
+    const floor = r + 1;
+    // On the axis, touching a placed circle on either side, or past them all
+    const candidates = [
+      floor,
+      ...near.flatMap((j) => {
+        const dy = Math.sqrt(reach(j) ** 2 - (items[j].x - x) ** 2);
+        return [d[j] - dy, d[j] + dy];
+      }),
+      Math.max(floor, ...near.map((j) => d[j] + reach(j))),
+    ];
+    d[i] = Math.min(...candidates.filter((at) => at >= floor && clear(at)));
+    placed.push(i);
+  }
+  return d;
+}
+
+/** A land battle's circle, beside the axis on its victor's side */
+export type Circle = {
+  battle: BattleInfo;
+  attacking: boolean;
+  x: number;
+  r: number;
+  /** Its center's distance from the axis */
+  d: number;
+};
+
+/**
+ * Each land battle's circle, its area the men lost on both sides, packed
+ * on its victor's side. The radius scale fits the halves, never the dates:
+ * a sparse swarm grows up to r 12 while both stay within 44px, and a dense
+ * one shrinks to r 6 to fit 60px, past which a half grows instead.
+ */
+export function swarm(battles: BattleInfo[], X: (date: string) => number) {
+  const peak = Math.max(1, ...battles.map(menLost));
+  const at = (rmax: number) => {
+    const radius = (men: number) => Math.max(RMIN, Math.sqrt(men / peak) * rmax);
+    const camp = (attacking: boolean) => {
+      const items = battles
+        .filter((x) => x.attackerWon === attacking)
+        .map((battle) => ({ battle, attacking, x: X(battle.date), r: radius(menLost(battle)) }));
+      const d = packSwarm(items);
+      return items.map((x, i): Circle => ({ ...x, d: d[i] }));
+    };
+    const [won, lost] = [camp(true), camp(false)];
+    const depth = (xs: Circle[]) => Math.max(0, ...xs.map((x) => x.d + x.r));
+    return {
+      rmax,
+      radius,
+      circles: [...won, ...lost],
+      depth: { attacking: depth(won), defending: depth(lost) },
+    };
+  };
+  const deepest = (x: ReturnType<typeof at>) => Math.max(x.depth.attacking, x.depth.defending);
+  let fit = at(9);
+  if (deepest(fit) <= 44) {
+    for (let rmax = 9.5; rmax <= 12; rmax += 0.5) {
+      const next = at(rmax);
+      if (deepest(next) > 44) break;
+      fit = next;
+    }
+  } else {
+    while (deepest(fit) > 59 && fit.rmax > 6) fit = at(fit.rmax - 0.5);
+  }
+  return { ...fit, peak };
+}
+
+/** The share of a camp's men lost in battle that the listed land battles hold, when under 60% */
+export function coverage({ landBattles }: WarModel, camp: Camp) {
+  const listed = landBattles.reduce(
+    (acc, x) => acc + (camp.attacking ? x.attacker : x.defender).losses,
+    0,
+  );
+  const share = camp.total.battle > 0 ? listed / camp.total.battle : 1;
+  return share < 0.6 ? share : null;
+}
 
 type Placed<T> = T & { y: number };
 
 /**
  * The row table that the names, the chart and the numbers are all laid out
- * from, so they align without measuring. A camp's sea band, with charted
- * naval battles, sits outside its land half; the halves meet at the axis.
- * Beside each half are the battles its camp won: on land, and at sea when
- * the naval battles are too few to chart.
+ * from, so they align without measuring. Each camp's row of totals sits
+ * between its members and its half of the swarm, and the halves meet at
+ * the axis, as deep as their swarms are in a chart this wide.
  */
 export function frontLayout(
-  { landBattles, navalBattles, attackers, defenders }: WarModel,
+  model: WarModel,
   expanded: { attackers: boolean; defenders: boolean },
+  width: number,
 ) {
-  const land = landBattles.length >= 3 ? landBattles : [];
-  const sea = navalBattles.length >= 3 ? navalBattles : [];
-  const gutter = [
+  const { war, end, landBattles, navalBattles, attackers, defenders } = model;
+  const start = Date.parse(war.startDate);
+  const span = Math.max(1, Date.parse(end) - start);
+  const plot = { x0: INSET, x1: Math.max(INSET + 1, width - INSET) };
+  const X = (date: string) => plot.x0 + ((Date.parse(date) - start) / span) * (plot.x1 - plot.x0);
+  const fit = swarm(landBattles, X);
+
+  // Beside a half, its wins on land, then at sea nearest the axis
+  const lines = (camp: Camp) => [
     ...(landBattles.length > 0 ? (["land"] as const) : []),
-    ...(navalBattles.length > 0 && sea.length === 0 ? (["sea"] as const) : []),
+    ...(camp.seaWon.length > 0 ? (["sea"] as const) : []),
   ];
+  const gutter = { attacking: lines(attackers), defending: lines(defenders).toReversed() };
   const rowsAbove = campRows(attackers, expanded.attackers);
   const rowsBelow = campRows(defenders, expanded.defenders);
   const forts = attackers.total.forts.length + defenders.total.forts.length > 0;
-  const chart = land.length + sea.length + rowsAbove.length + rowsBelow.length > 0 || forts;
-  // A half is as tall as its name and battles won, or its bars
-  const lines = ROW + GUTTER_LINE * gutter.length;
-  const halfH = land.length > 0 ? Math.max(HALF, lines) : lines;
+  const chart = war.battles.length + rowsAbove.length + rowsBelow.length > 0 || forts;
 
   // Each row goes below the last, in the order they're placed
   let y = 0;
@@ -215,90 +324,254 @@ export function frontLayout(
   };
   const camp = (camp: Camp, rows: CampRow[]) =>
     rows.map((row) => place({ kind: "camp" as const, camp, row, h: ROW }));
-  const seaBand = (camp: Camp) =>
-    sea.length > 0 ? place({ kind: "sea" as const, camp, h: SEA }) : null;
-  const half = (camp: Camp) => place({ kind: "half" as const, camp, h: halfH });
+  const total = (camp: Camp) => place({ kind: "total" as const, camp, h: ROW });
+  const half = (camp: Camp, kinds: ("land" | "sea")[], depth: number) => {
+    const text = kinds.reduce((acc, x) => acc + (x === "land" ? LAND_LINE : SEA_LINE), 0);
+    return place({ kind: "half" as const, camp, h: PAD + Math.max(text, Math.ceil(depth)) + 2 });
+  };
 
   const head = place({ kind: "head" as const, h: HEAD });
   const above = camp(attackers, rowsAbove);
-  const seaAbove = seaBand(attackers);
-  const attacking = half(attackers);
-  const front = place({ kind: "front" as const, h: chart ? 24 : 1 });
-  const defending = half(defenders);
-  const seaBelow = seaBand(defenders);
+  const attackersTotal = total(attackers);
+  const attacking = half(attackers, gutter.attacking, fit.depth.attacking);
+  const front = place({ kind: "front" as const, h: !chart ? 1 : navalBattles.length ? 26 : 22 });
+  const defending = half(defenders, gutter.defending, fit.depth.defending);
+  const defendersTotal = total(defenders);
   const below = camp(defenders, rowsBelow);
 
   const rows: FrontRow[] = [
     head,
     ...above,
-    ...(seaAbove ? [seaAbove] : []),
+    attackersTotal,
     attacking,
     front,
     defending,
-    ...(seaBelow ? [seaBelow] : []),
+    defendersTotal,
     ...below,
   ];
   return {
+    model,
     rows,
     height: y,
     head,
     front,
     halves: { attacking, defending },
-    seaBands: seaAbove && seaBelow && { attacking: seaAbove, defending: seaBelow },
+    totals: { attacking: attackersTotal, defending: defendersTotal },
     chart,
-    land,
-    sea,
     gutter,
+    plot,
+    X,
+    swarm: fit,
   };
 }
 
 export type FrontLayout = ReturnType<typeof frontLayout>;
 
-/** Items that share a date, in the order of their first */
-function byDate<T>(xs: T[], date: (x: T) => string) {
-  const groups = new Map<string, T[]>();
-  for (const x of xs) {
-    const group = groups.get(date(x));
-    if (group) group.push(x);
-    else groups.set(date(x), [x]);
+/** A member's time in the war, or, for a camp's row, the war's */
+export type Lane = { member: Member | null; attacking: boolean; y: number };
+
+/** Forts that a lane took close enough together to be one mark */
+export type FortGroup = {
+  row: FrontRow;
+  attacking: boolean;
+  /** Ticks on a camp's lane of all its members' forts, instead of diamonds */
+  rug: boolean;
+  falls: FortFall[];
+  xs: number[];
+  x: number;
+  y: number;
+};
+
+/** Naval battles that a camp won close enough together to be one tick, as long as their count */
+export type SeaGroup = {
+  attacking: boolean;
+  battles: BattleInfo[];
+  x: number;
+  /** The tick's ends, from the axis' rule on the victor's side */
+  y0: number;
+  y1: number;
+};
+
+/** Items in order, each joining the last group while it's within reach of it */
+function groupBy<T>(xs: T[], x: (x: T) => number, within: (group: T[], x: number) => boolean) {
+  const groups: T[][] = [];
+  for (const item of xs) {
+    const last = groups.at(-1);
+    if (last && within(last, x(item))) last.push(item);
+    else groups.push([item]);
   }
-  return [...groups.values()];
+  return groups;
 }
 
 /**
- * The chart's marks, at the y of their rows: each member's lane, the forts
- * that a row took on a day, and the battles of a day, so that marks which
- * would cover each other are one.
+ * The chart's marks, in the row table's pixels: each lane and its forts,
+ * the swarm's circles and the naval ticks on the axis.
  */
-export function frontMarks({ rows, land, sea }: FrontLayout) {
+export function frontMarks({ model, rows, front, halves, X, swarm }: FrontLayout) {
   const mid = (row: FrontRow) => row.y + row.h / 2;
-  // A lone member's lane goes on its name's line, by the axis, or with land
-  // bars there, on the half's outer edge that the bars stop short of
-  const loneLine = (row: FrontRow & { kind: "half" }) => {
-    const edge = land.length > 0 ? HALF_EDGE / 2 : row.h - ROW / 2;
-    return row.camp.attacking ? row.y + edge : row.y + row.h - edge;
-  };
-  const lanes = rows.flatMap((row) =>
-    row.kind === "camp" && row.row.kind === "member"
-      ? [{ member: row.row.member, attacking: row.camp.attacking, y: mid(row) }]
-      : row.kind === "half" && row.camp.single
-        ? [{ member: row.camp.single, attacking: row.camp.attacking, y: loneLine(row) }]
+  const lanes = rows.flatMap((row): Lane[] =>
+    row.kind === "total"
+      ? [{ member: row.camp.single, attacking: row.camp.attacking, y: mid(row) }]
+      : row.kind === "camp" && row.row.kind === "member"
+        ? [{ member: row.row.member, attacking: row.camp.attacking, y: mid(row) }]
         : [],
   );
-  const forts = rows.flatMap((row) => {
-    const at = (attacking: boolean, falls: FortFall[], y: number) =>
-      byDate(falls, (x) => x.date).map((falls) => ({ date: falls[0].date, falls, y, attacking }));
-    if (row.kind === "half" && row.camp.single) {
-      return at(row.camp.attacking, row.camp.single.figures.forts, loneLine(row));
-    }
-    if (row.kind !== "camp" || row.row.kind === "collapse") return [];
-    const falls = row.row.kind === "member" ? row.row.member.figures.forts : row.row.figures.forts;
-    return at(row.camp.attacking, falls, mid(row));
+
+  const forts = rows.flatMap((row): FortGroup[] => {
+    const falls =
+      row.kind === "total"
+        ? row.camp.total.forts
+        : row.kind !== "camp"
+          ? []
+          : row.row.kind === "member"
+            ? row.row.member.figures.forts
+            : row.row.kind === "others"
+              ? row.row.figures.forts
+              : [];
+    if (falls.length === 0 || (row.kind !== "camp" && row.kind !== "total")) return [];
+    const rug = row.kind === "total" && !row.camp.single;
+    const sorted = falls.toSorted((a, b) => a.date.localeCompare(b.date));
+    return groupBy(
+      sorted,
+      (x) => X(x.date),
+      (group, x) => x - X(group.at(-1)!.date) <= 6,
+    ).map((falls) => {
+      const xs = falls.map((x) => X(x.date));
+      const x = (xs[0] + xs.at(-1)!) / 2;
+      return { row, attacking: row.camp.attacking, rug, falls, xs, x, y: mid(row) };
+    });
   });
-  return {
-    lanes,
-    forts,
-    land: byDate(land, (x) => x.date),
-    sea: byDate(sea, (x) => x.date),
+
+  const circles = swarm.circles.map((x) => {
+    const half = x.attacking ? halves.attacking : halves.defending;
+    return { ...x, y: x.attacking ? half.y + half.h - x.d : half.y + x.d };
+  });
+
+  // A tick's length is its count's, so a camp's ink at sea is its wins
+  const groups = [true, false].flatMap((attacking) =>
+    groupBy(
+      model.navalBattles.filter((x) => x.attackerWon === attacking),
+      (x) => X(x.date),
+      (group, x) => x - X(group[0].date) <= 4,
+    ).map((battles) => ({ attacking, battles })),
+  );
+  const most = Math.max(1, ...groups.map((x) => x.battles.length));
+  const perBattle = Math.min(3.5, (front.h / 2 - 1) / most);
+  const sea = groups.map(({ attacking, battles }): SeaGroup => {
+    const y0 = attacking ? front.y : front.y + front.h;
+    const length = perBattle * battles.length;
+    return {
+      attacking,
+      battles,
+      x: battles.reduce((acc, x) => acc + X(x.date), 0) / battles.length,
+      y0,
+      y1: attacking ? y0 + length : y0 - length,
+    };
+  });
+
+  return { lanes, forts, circles, sea };
+}
+
+export type FrontMarks = ReturnType<typeof frontMarks>;
+
+/** A mark that the pointer or the keyboard is on */
+export type Mark =
+  | { kind: "land"; battle: BattleInfo }
+  /** Naval battles: a tick's, or a table's row */
+  | { kind: "sea"; battles: BattleInfo[] }
+  | { kind: "forts"; group: FortGroup };
+
+/**
+ * What the front and its battles tables share: the mark that the pointer or
+ * the keyboard is on, in the chart or a table, or the member whose battles
+ * stand out.
+ */
+export type FrontFocus = { mark: Mark; via: "pointer" | "keyboard" | "table" } | { member: string };
+
+/** The battles of a mark */
+export const markBattles = (mark: Mark) =>
+  mark.kind === "land" ? [mark.battle] : mark.kind === "sea" ? mark.battles : [];
+
+/**
+ * The mark nearest a point in the row table's pixels. In a half, it's the
+ * half's nearest battle, so moving between circles never drops one; on the
+ * axis, a naval tick in reach, else the nearest battle; on a lane, its
+ * nearest forts in reach.
+ */
+export function pickMark(
+  { rows, plot, front }: FrontLayout,
+  marks: FrontMarks,
+  x: number,
+  y: number,
+  reach = { sea: 12, forts: 8 },
+): Mark | null {
+  if (x < plot.x0 - 10 || x > plot.x1 + 10) return null;
+  const row = rows.find((row) => y >= row.y && y < row.y + row.h);
+  if (!row) return null;
+  const nearest = (attacking?: boolean): Mark | null => {
+    let best: Circle | null = null;
+    let edge = Infinity;
+    for (const circle of marks.circles) {
+      if (attacking !== undefined && circle.attacking !== attacking) continue;
+      const distance = Math.hypot(x - circle.x, y - circle.y) - circle.r;
+      if (distance < edge) [best, edge] = [circle, distance];
+    }
+    return best && { kind: "land", battle: best.battle };
   };
+  if (row.kind === "half") return nearest(row.camp.attacking);
+  if (row === front) {
+    let best: SeaGroup | null = null;
+    let distance = reach.sea;
+    for (const group of marks.sea) {
+      const [lo, hi] = [Math.min(group.y0, group.y1), Math.max(group.y0, group.y1)];
+      const d = Math.hypot(x - group.x, y - Math.min(Math.max(y, lo), hi));
+      if (d <= distance) [best, distance] = [group, d];
+    }
+    return best ? { kind: "sea", battles: best.battles } : nearest();
+  }
+  let best: FortGroup | null = null;
+  let distance = reach.forts;
+  for (const group of marks.forts) {
+    if (group.row !== row) continue;
+    const d = Math.max(0, group.xs[0] - x, x - group.xs.at(-1)!);
+    if (d <= distance) [best, distance] = [group, d];
+  }
+  return best && { kind: "forts", group: best };
+}
+
+/**
+ * The axis' years, placed by their width so none collides: the war's ends
+ * first, with "now" for one still going, then whole years at a step at
+ * least 44px apart, each 8px clear of the others.
+ */
+export function axisYears(
+  { war, end }: WarModel,
+  { x0, x1 }: FrontLayout["plot"],
+  measure: (text: string) => number,
+) {
+  const start = Date.parse(war.startDate);
+  const span = Math.max(1, Date.parse(end) - start);
+  const year = (t: number) => new Date(t).getUTCFullYear();
+  const boxes: [number, number][] = [];
+  const placed: { x: number; text: string; align: "left" | "center" | "right" }[] = [];
+  const place = (x: number, text: string, align: "left" | "center" | "right") => {
+    const w = measure(text);
+    const left = align === "left" ? x : align === "right" ? x - w : x - w / 2;
+    const taken = boxes.some(([l, r]) => left < r + 8 && left + w > l - 8);
+    if (left < x0 - 1 || left + w > x1 + 1 || taken) return;
+    boxes.push([left, left + w]);
+    placed.push({ x, text, align });
+  };
+  const first = String(year(start));
+  const last = war.endDate === undefined ? "now" : String(year(start + span));
+  place(x0, first, "left");
+  if (last !== first) place(x1, last, "right");
+  const perYear = (x1 - x0) / (span / 31_557_600_000);
+  const step = [1, 2, 5, 10, 20, 50].find((x) => x * perYear >= 44) ?? 100;
+  for (let at = Math.ceil((year(start) + 1) / step) * step; ; at += step) {
+    const t = new Date(0).setUTCFullYear(at, 0, 1);
+    if (t >= start + span) break;
+    place(x0 + ((t - start) / span) * (x1 - x0), String(at), "center");
+  }
+  return placed;
 }

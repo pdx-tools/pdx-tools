@@ -72,6 +72,8 @@ type DataTableProps<TData extends RowData> = {
     hover?: (row: TData | null) => void;
     focus?: (row: TData | null) => void;
     press: (row: TData) => void;
+    /** Rows that stand out as another view's focus */
+    selected?: (row: TData) => boolean;
   };
 } & Omit<Partial<AppTableOptions<TData>>, "columns" | "data"> &
   ComponentProps<typeof Table>;
@@ -294,7 +296,7 @@ export function DataTable<TData extends RowData & Partial<{ rowSpan: number }>>(
             rows.map((row) => (
               <Table.Row
                 key={row.id}
-                data-state={row.getIsSelected() && "selected"}
+                data-state={(row.getIsSelected() || onRow?.selected?.(row.original)) && "selected"}
                 {...(onRow && {
                   tabIndex: 0,
                   className:

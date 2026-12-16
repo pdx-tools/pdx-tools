@@ -1,7 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { expandLosses } from "../../utils/losses";
 import type { BattleInfo, WarInfo } from "../../worker/module";
-import { frontColumns, frontLayout, frontMarks, warModel } from "./warModel";
+import {
+  RMIN,
+  axisYears,
+  costly,
+  coverage,
+  frontColumns,
+  frontLayout,
+  frontMarks,
+  packSwarm,
+  pickMark,
+  swarm,
+  warModel,
+} from "./warModel";
 
 const country = (tag: string) => ({ tag, name: tag });
 
@@ -68,7 +80,7 @@ const closed = { attackers: false, defenders: false };
 
 /** The attacking camp's rows, by member tag or by kind */
 const attackerRows = (war: WarInfo, expanded = closed, from?: string) =>
-  frontLayout(warModel(war, from), expanded).rows.flatMap((x) =>
+  frontLayout(warModel(war, from), expanded, 500).rows.flatMap((x) =>
     x.kind === "camp" && x.camp.attacking ? [x.row] : [],
   );
 const tags = (rows: ReturnType<typeof attackerRows>) =>
@@ -171,52 +183,194 @@ describe("frontColumns", () => {
   });
 });
 
-const duel = (extra: Partial<WarInfo>) =>
-  frontLayout(warModel(war([member("A", 1)], [member("D", 1)], extra)), closed);
+/** A land battle on a day, with each side's men lost */
+const fought = (date: string, attackerWon: boolean, lost: [number, number] = [100, 100]) => {
+  const x = battle(0, attackerWon, false);
+  return {
+    ...x,
+    date,
+    attacker: { ...x.attacker, losses: lost[0] },
+    defender: { ...x.defender, losses: lost[1] },
+  };
+};
+
+const duel = (extra: Partial<WarInfo>, width = 500) =>
+  frontLayout(warModel(war([member("A", 1)], [member("D", 1)], extra)), closed, width);
 const fall = (provinceId: number, date = "1521-01-01") => ({
   date,
   provinceId,
   name: "",
   takenBy: country("A"),
   takenFrom: country("D"),
+  retaken: false,
+});
+
+describe("packSwarm", () => {
+  it("packs circles clear of each other without moving them along the axis", () => {
+    const items = Array.from({ length: 30 }, (_, i) => ({ x: i % 10, r: 2 + (i % 4) }));
+    const d = packSwarm(items);
+    for (const [i, a] of items.entries()) {
+      expect(d[i]).toBeGreaterThanOrEqual(a.r + 1);
+      for (const [j, b] of items.entries()) {
+        if (j <= i) continue;
+        expect(Math.hypot(a.x - b.x, d[i] - d[j])).toBeGreaterThanOrEqual(a.r + b.r);
+      }
+    }
+    // Circles far apart all sit by the axis
+    expect(
+      packSwarm([
+        { x: 0, r: 3 },
+        { x: 50, r: 5 },
+      ]),
+    ).toEqual([4, 6]);
+  });
+});
+
+describe("swarm", () => {
+  /** Pixels a day */
+  const scale = (px: number) => (date: string) => (Date.parse(date) / 86_400_000) * px;
+  const X = scale(1);
+
+  it("grows a sparse swarm's circles, and shrinks a dense one's to fit its half", () => {
+    const sparse = swarm([fought("1521-01-01", true), fought("1522-01-01", false)], X);
+    expect(sparse.rmax).toBe(12);
+
+    // A battle a day for four weeks, all as large
+    const month = Array.from({ length: 28 }, (_, i) =>
+      fought(`1521-02-${String(i + 1).padStart(2, "0")}`, true),
+    );
+    const fits = swarm(month, scale(4));
+    expect(fits.rmax).toBeGreaterThan(6);
+    expect(fits.rmax).toBeLessThan(9);
+    expect(fits.depth.attacking).toBeLessThanOrEqual(59);
+    expect(fits.depth.defending).toBe(0);
+    // Narrower, the circles stop shrinking and the half grows past 60px
+    const dense = swarm(month, scale(3));
+    expect(dense.rmax).toBe(6);
+    expect(dense.depth.attacking).toBeGreaterThan(60);
+  });
+
+  it("draws a battle's area as its men lost, down to a floor", () => {
+    const big = fought("1521-01-01", true, [3000, 1000]);
+    const small = fought("1522-01-01", true, [10, 10]);
+    const { circles, rmax } = swarm([big, small], X);
+    expect(circles.map((x) => x.r)).toEqual([rmax, RMIN]);
+  });
+});
+
+describe("costly", () => {
+  it("is a win that cost the victor more men than the side it beat", () => {
+    expect(costly(fought("1521-01-01", true, [500, 100]))).toBe(true);
+    expect(costly(fought("1521-01-01", false, [500, 100]))).toBe(false);
+    expect(costly(fought("1521-01-01", false, [100, 500]))).toBe(true);
+  });
 });
 
 describe("frontLayout", () => {
-  const land = battle(1, true, false);
-  const sea = battle(2, false, true);
   const kinds = (layout: ReturnType<typeof duel>) => layout.rows.map((x) => x.kind);
 
-  it("counts battles too few to chart beside the halves", () => {
-    const layout = duel({ battles: [land, sea] });
-    expect(layout).toMatchObject({ chart: false, gutter: ["land", "sea"] });
-    expect(kinds(layout)).toEqual(["head", "half", "front", "half"]);
+  it("puts each camp's totals between its members and its half", () => {
+    const layout = duel({ battles: [fought("1521-01-01", true)] });
+    expect(kinds(layout)).toEqual(["head", "total", "half", "front", "half", "total"]);
+    expect(layout.gutter).toEqual({ attacking: ["land"], defending: ["land"] });
   });
 
-  it("charts enough naval battles in a sea band outside each half", () => {
-    const layout = duel({ battles: [land, sea, sea, sea] });
-    expect(layout).toMatchObject({ chart: true, gutter: ["land"] });
-    expect(kinds(layout)).toEqual(["head", "sea", "half", "front", "half", "sea"]);
+  it("lines up wins at sea nearest the axis, for a camp that has any", () => {
+    const layout = duel({ battles: [fought("1521-01-01", true), battle(2, true, true)] });
+    expect(layout.gutter).toEqual({ attacking: ["land", "sea"], defending: ["land"] });
   });
 
   it("charts a duel's forts without battles", () => {
     expect(duel({}).chart).toBe(false);
     expect(duel({ fortFalls: [fall(1)] }).chart).toBe(true);
   });
+
+  it("captions a camp whose listed battles hold under 60% of its men lost in battle", () => {
+    const model = (lost: number) =>
+      warModel(
+        war([member("A", 1, 1000)], [member("D", 1)], {
+          battles: [fought("1521-01-01", true, [lost, 0])],
+        }),
+      );
+    const listed = (lost: number) => coverage(model(lost), model(lost).attackers);
+    expect(listed(300)).toBe(0.3);
+    expect(listed(700)).toBeNull();
+  });
 });
 
 describe("frontMarks", () => {
-  it("makes one mark of a row's forts taken on a day, and of a day's battles", () => {
-    const fought = (location: number, date: string) => ({ ...battle(location, true, false), date });
-    const marks = frontMarks(
-      duel({
-        fortFalls: [fall(1), fall(2), fall(3, "1522-01-01")],
-        battles: [fought(4, "1521-01-01"), fought(5, "1521-01-01"), fought(6, "1523-01-01")],
-      }),
-    );
+  it("makes one mark of a lane's forts that fall close together", () => {
+    // 500px over five years: a day is about a quarter of a pixel
+    const layout = duel({
+      fortFalls: [fall(1), fall(2, "1521-01-10"), fall(3, "1522-01-01")],
+    });
+    const marks = frontMarks(layout);
     expect(marks.forts.map((x) => x.falls.map((fall) => fall.provinceId))).toEqual([[1, 2], [3]]);
-    expect(marks.land.map((day) => day.map((x) => x.location))).toEqual([[4, 5], [6]]);
-    // A lone member's lane runs where its forts sit
-    expect(marks.lanes.map((x) => x.member.country.tag)).toEqual(["A", "D"]);
+    // A lone member's lane runs on its camp's row, where its forts sit
+    expect(marks.lanes.map((x) => x.member?.country.tag)).toEqual(["A", "D"]);
     expect(marks.lanes[0].y).toBe(marks.forts[0].y);
+    expect(marks.forts[0].rug).toBe(false);
+  });
+});
+
+describe("pickMark", () => {
+  const layout = duel({
+    battles: [
+      fought("1521-01-01", true),
+      fought("1524-01-01", true),
+      fought("1522-06-01", false),
+      { ...battle(9, false, true), date: "1523-01-01" },
+    ],
+    fortFalls: [fall(1, "1523-01-01")],
+  });
+  const marks = frontMarks(layout);
+  const [early, late] = marks.circles;
+  const { halves, front, totals } = layout;
+  const pick = (x: number, y: number) => {
+    const mark = pickMark(layout, marks, x, y);
+    return mark?.kind === "land" ? mark.battle.date : (mark?.kind ?? null);
+  };
+
+  it("picks a half's nearest battle anywhere in it", () => {
+    expect(pick(early.x + 1, early.y)).toBe("1521-01-01");
+    expect(pick(late.x - 30, halves.attacking.y + 1)).toBe("1524-01-01");
+    // Under the other camp's battle, its own nearest
+    expect(pick(early.x, halves.defending.y + 2)).toBe("1522-06-01");
+  });
+
+  it("picks a naval tick in reach on the axis, else the nearest battle", () => {
+    const tick = layout.X("1523-01-01");
+    expect(pick(tick + 5, front.y + front.h - 2)).toBe("sea");
+    expect(pick(early.x, front.y + 2)).toBe("1521-01-01");
+  });
+
+  it("picks forts in reach on their lane, and nothing far from them", () => {
+    const fort = layout.X("1523-01-01");
+    expect(pick(fort + 6, totals.attacking.y + 14)).toBe("forts");
+    expect(pick(fort + 30, totals.attacking.y + 14)).toBeNull();
+  });
+});
+
+describe("axisYears", () => {
+  const model = warModel(war([member("A", 1)], [member("D", 1)]));
+  const measure = (text: string) => text.length * 7;
+  const years = (x1: number, m = model) => axisYears(m, { x0: 8, x1 }, measure).map((x) => x.text);
+
+  it("labels the war's ends first, then the years between that fit", () => {
+    expect(years(508)).toEqual(["1520", "1525", "1521", "1522", "1523", "1524"]);
+    // Too narrow for the years between
+    expect(years(108)).toEqual(["1520", "1525"]);
+    const ongoing = warModel(war([member("A", 1)], [member("D", 1)], { endDate: undefined }));
+    expect(years(508, ongoing).slice(0, 2)).toEqual(["1520", "now"]);
+  });
+
+  it("keeps labels 8px clear of each other", () => {
+    const placed = axisYears(model, { x0: 8, x1: 208 }, measure);
+    const boxes = placed
+      .map((x) => (x.align === "left" ? x.x : x.align === "right" ? x.x - 28 : x.x - 14))
+      .toSorted((a, b) => a - b);
+    for (const [i, left] of boxes.entries()) {
+      if (i > 0) expect(left - (boxes[i - 1] + 28)).toBeGreaterThanOrEqual(8);
+    }
   });
 });

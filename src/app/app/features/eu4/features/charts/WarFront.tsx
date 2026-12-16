@@ -1,13 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { Dispatch, ReactNode, SetStateAction } from "react";
 import { cx } from "class-variance-authority";
 import type * as echarts from "echarts/core";
-import type { CustomSeriesOption, CustomSeriesRenderItemReturn } from "echarts";
+import type { CustomSeriesRenderItemReturn } from "echarts";
 import ChevronDownIcon from "@heroicons/react/20/solid/ChevronDownIcon";
 import ChevronUpIcon from "@heroicons/react/20/solid/ChevronUpIcon";
 import { EChart } from "@/components/viz";
 import type { EChartsOption } from "@/components/viz";
-import { escapeEChartsHtml } from "@/components/viz/EChart";
 import { divergingPoles } from "@/components/viz/echartsTheme";
 import { Tooltip } from "@/components/Tooltip";
 import { Flag } from "@/features/eu4/components/avatars";
@@ -16,16 +15,34 @@ import { isDarkMode } from "@/lib/dark";
 import type { BattleInfo } from "../../worker/module";
 import { mapLink, useProvinceOnMap } from "../../hooks/useProvinceOnMap";
 import {
-  GUTTER_LINE,
-  HALF_EDGE,
+  LAND_LINE,
+  RMIN,
   ROW,
+  SEA_LINE,
+  axisYears,
+  costly,
+  coverage,
   forces,
-  shipsLost,
   frontColumns,
   frontLayout,
   frontMarks,
+  markBattles,
+  menLost,
+  pickMark,
+  shipsLost,
 } from "./warModel";
-import type { Camp, Column, Figures, FrontLayout, FrontRow, Member, WarModel } from "./warModel";
+import type {
+  Camp,
+  Column,
+  Figures,
+  FrontFocus,
+  FrontLayout,
+  FrontMarks,
+  FrontRow,
+  Mark,
+  Member,
+  WarModel,
+} from "./warModel";
 
 type OnMap = ReturnType<typeof useProvinceOnMap>;
 /** An element that a custom series draws */
@@ -293,17 +310,422 @@ function WonCount({
   );
 }
 
+const campColor = (attacking: boolean) => (attacking ? divergingPoles.warm : divergingPoles.cool);
+const campName = (attacking: boolean) => (attacking ? "Attackers" : "Defenders");
+const muted = "text-gray-500 dark:text-slate-400";
+
+let measurer: CanvasRenderingContext2D | null | undefined;
+/** A text's width in a font, as the chart's canvas draws it */
+const textWidth = (font: string) => (text: string) => {
+  measurer ??= document.createElement("canvas").getContext("2d");
+  if (!measurer) return text.length * 7;
+  measurer.font = font;
+  return measurer.measureText(text).width;
+};
+
+/** The provinces of a mark that the map can light: a naval battle's sea zone isn't one */
+const markProvinces = (mark: Mark) =>
+  mark.kind === "land"
+    ? [mark.battle.location]
+    : mark.kind === "forts"
+      ? [...new Set(mark.group.falls.map((x) => x.provinceId))]
+      : null;
+
+/** The provinces that a press on a mark goes to on the map */
+const markPlaces = (mark: Mark) =>
+  markProvinces(mark) ?? [...new Set(markBattles(mark).map((x) => x.location))];
+
+const sameMark = (a: Mark | null, b: Mark | null) =>
+  a === b ||
+  (!!a &&
+    !!b &&
+    (a.kind === "land" && b.kind === "land"
+      ? a.battle === b.battle
+      : a.kind === "sea" && b.kind === "sea"
+        ? a.battles[0] === b.battles[0]
+        : a.kind === "forts" && b.kind === "forts" && a.group.falls[0] === b.group.falls[0]));
+
+/** Where a mark is drawn, for its ring and its tooltip */
+function markAt(marks: FrontMarks, mark: Mark) {
+  switch (mark.kind) {
+    case "land": {
+      const circle = marks.circles.find((x) => x.battle === mark.battle);
+      return circle && { x: circle.x, y: circle.y, r: circle.r };
+    }
+    case "sea": {
+      const group = marks.sea.find((x) => x.battles.includes(mark.battles[0]));
+      return group && { x: group.x, y: (group.y0 + group.y1) / 2, r: 3, group };
+    }
+    case "forts":
+      return { x: mark.group.x, y: mark.group.y, r: 6 };
+  }
+}
+
+/** One side of a battle: who led it, its losses and, on land, its general */
+function TipSide({
+  side,
+  attacking,
+  naval,
+  members,
+}: {
+  side: BattleInfo["attacker"];
+  attacking: boolean;
+  naval: boolean;
+  members: Set<string>;
+}) {
+  const stats = side.commander_stats;
+  return (
+    <div>
+      <div className="flex flex-wrap justify-between gap-x-4">
+        <span>
+          <span style={{ color: campColor(attacking) }}>●</span> {campName(attacking)}, led by{" "}
+          {side.country.name}
+          {!members.has(side.country.tag) && (
+            <span className={muted}> (not listed as a member)</span>
+          )}
+        </span>
+        <span className="ml-auto tabular-nums">
+          {naval
+            ? shipsLost(side.losses)
+            : `${side.losses > 0 ? "−" : ""}${formatInt(side.losses)} of ${formatInt(forces(side))}`}
+        </span>
+      </div>
+      {!naval && side.commander && (
+        <div className={cx("pl-3.5 tabular-nums", muted)}>
+          {side.commander}
+          {stats && ` · ${stats.fire}/${stats.shock}/${stats.maneuver}`}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function BattleTip({
+  battle,
+  naval,
+  members,
+}: {
+  battle: BattleInfo;
+  naval: boolean;
+  members: Set<string>;
+}) {
+  return (
+    <>
+      <div>
+        <b>{battle.name}</b> <span className={muted}>{battle.date}</span>
+      </div>
+      <div className={cx("mb-1", muted)}>
+        {naval && "Naval battle · "}
+        {campName(battle.attackerWon)} won
+        {!naval && costly(battle) && ", losing more"}
+        {!naval && ` · ${formatInt(menLost(battle))} men lost, both sides`}
+      </div>
+      <TipSide side={battle.attacker} attacking naval={naval} members={members} />
+      <TipSide side={battle.defender} attacking={false} naval={naval} members={members} />
+    </>
+  );
+}
+
+/** A mark's details: a battle's, a tick's naval battles or a lane's forts */
+function MarkTip({ mark, members }: { mark: Mark; members: Set<string> }) {
+  const shown = 12;
+  const more = (n: number) =>
+    n > shown && <div className={muted}>and {formatInt(n - shown)} more</div>;
+  switch (mark.kind) {
+    case "land":
+      return <BattleTip battle={mark.battle} naval={false} members={members} />;
+    case "sea": {
+      const { battles } = mark;
+      if (battles.length === 1) return <BattleTip battle={battles[0]} naval members={members} />;
+      const lost = (x: number) => `${x > 0 ? "−" : ""}${formatInt(x)}`;
+      return (
+        <>
+          <div className={cx("mb-1", muted)}>
+            {formatInt(battles.length)} naval battles · {campName(battles[0].attackerWon)} won all
+          </div>
+          <div className={cx("text-right", muted)}>ships lost: attackers · defenders</div>
+          {battles.slice(0, shown).map((x, i) => (
+            <div key={i} className="flex justify-between gap-x-4">
+              <span>
+                <b>{x.name}</b> <span className={muted}>{x.date}</span>
+              </span>
+              <span className="tabular-nums">
+                {lost(x.attacker.losses)} · {lost(x.defender.losses)}
+              </span>
+            </div>
+          ))}
+          {more(battles.length)}
+        </>
+      );
+    }
+    case "forts": {
+      const { falls } = mark.group;
+      return (
+        <>
+          {falls.slice(0, shown).map((x, i) => (
+            <div key={i} className="mb-1 last:mb-0">
+              <div>
+                <b>{x.name}</b> <span className={muted}>{x.date}</span>
+              </div>
+              <div className={muted}>
+                {x.retaken ? "Retaken" : "Taken"} by {x.takenBy.name} from {x.takenFrom.name}
+              </div>
+            </div>
+          ))}
+          {more(falls.length)}
+        </>
+      );
+    }
+  }
+}
+
+/** What a screen reader hears of the battle that the keyboard is on */
+function describe(battle: BattleInfo) {
+  const side = (x: BattleInfo["attacker"], attacking: boolean) =>
+    `${campName(attacking)}, led by ${x.country.name}, lost ${formatInt(x.losses)} of ${formatInt(forces(x))}`;
+  return (
+    `${battle.name}, ${battle.date}. ${campName(battle.attackerWon)} won` +
+    `${costly(battle) ? ", losing more" : ""}. ${formatInt(menLost(battle))} men lost, both sides. ` +
+    `${side(battle.attacker, true)}. ${side(battle.defender, false)}.`
+  );
+}
+
+/** A small number of men, to two figures */
+const roughly = (x: number) =>
+  x >= 1000 ? `${Number((x / 1000).toPrecision(2))}K` : formatInt(Number(x.toPrecision(2)));
+
+/**
+ * The swarm's key beside the axis: the floor that the smallest circles are
+ * drawn at, a quarter of the largest battle and the largest, and above, the
+ * hollow marks that this war has.
+ */
+function SwarmKey({
+  layout,
+  marks,
+  wide,
+}: {
+  layout: FrontLayout;
+  marks: FrontMarks;
+  wide: boolean;
+}) {
+  const { model, swarm, front } = layout;
+  const { peak, rmax, radius } = swarm;
+  const anyCostly = model.landBattles.some(costly);
+  const anyRetaken = marks.forts.some((x) => x.falls.some((fall) => fall.retaken));
+  const quarter = peak / 4;
+  const magnitude = 10 ** Math.floor(Math.log10(Math.max(1, quarter)));
+  const ref = Math.round(quarter / magnitude) * magnitude;
+  const ring = (r: number, fill = false) => (
+    <svg width={2 * r + 2} height={2 * r + 2} aria-hidden className="shrink-0">
+      <circle
+        cx={r + 1}
+        cy={r + 1}
+        r={r}
+        fill={fill ? "currentColor" : "none"}
+        stroke="currentColor"
+        strokeWidth={fill ? 0 : 1}
+      />
+    </svg>
+  );
+  const largest = model.landBattles.reduce(
+    (a, b) => (menLost(b) > menLost(a) ? b : a),
+    model.landBattles[0],
+  );
+  const legend = [
+    anyCostly && (
+      <span key="costly" className="inline-flex items-center gap-1">
+        {ring(4)}won, losing more
+      </span>
+    ),
+    anyRetaken && (
+      <span key="retaken" className="inline-flex items-center gap-1">
+        <svg width="10" height="10" aria-hidden>
+          <path d="M5 1 9 5 5 9 1 5Z" fill="none" stroke="currentColor" strokeWidth="1.1" />
+        </svg>
+        fort retaken
+      </span>
+    ),
+  ].filter(Boolean);
+  const caption = "men lost, both sides";
+  return (
+    <div className={cx("relative text-xs whitespace-nowrap", muted)}>
+      {legend.length > 0 && (
+        // Above the axis, or on it without a swarm's key there
+        <div
+          className={cx(
+            "flex w-full flex-wrap items-center gap-x-2.5 gap-y-0.5",
+            model.landBattles.length > 0 && "absolute bottom-full mb-0.5",
+          )}
+          style={model.landBattles.length > 0 ? undefined : { minHeight: front.h }}
+        >
+          {legend}
+        </div>
+      )}
+      {model.landBattles.length > 0 && (
+        <>
+          <div className="flex items-center gap-1" style={{ height: front.h }}>
+            {ring(RMIN, true)}
+            <span>≤{roughly(peak * (RMIN / rmax) ** 2)}</span>
+            {ref < peak && ring(radius(ref))}
+            {ref < peak && <span>{abbreviateInt(ref)}</span>}
+            {ring(rmax)}
+            <span>{abbreviateInt(peak)}</span>
+            {wide && <span className="ml-0.5">{caption}</span>}
+          </div>
+          {!wide && <div>{caption}</div>}
+          {model.landBattles.length > 1 && (
+            <div className="mt-0.5 whitespace-normal">
+              largest: {largest.name}, {largest.date.slice(0, 4)}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 /**
  * The war as two camps across a front: each camp's members, with their time
- * in the war on the shared time axis and their figures beside it, and the
- * battles at the front between the camps.
+ * in the war on the shared time axis and their figures beside it, and between
+ * the camps, a swarm of the land battles, each on its victor's side.
  */
-export function WarFront({ model }: { model: WarModel }) {
+export function WarFront({
+  model,
+  focus,
+  onFocus,
+  onPress,
+}: {
+  model: WarModel;
+  focus: FrontFocus | null;
+  onFocus: Dispatch<SetStateAction<FrontFocus | null>>;
+  /** A press on battles in the chart, which goes to them on the map */
+  onPress?: (battles: BattleInfo[]) => void;
+}) {
   const [expanded, setExpanded] = useState({ attackers: false, defenders: false });
-  const layout = useMemo(() => frontLayout(model, expanded), [model, expanded]);
+  const [width, setWidth] = useState(0);
+  const layout = useMemo(() => frontLayout(model, expanded, width), [model, expanded, width]);
+  const marks = useMemo(() => frontMarks(layout), [layout]);
   const columns = frontColumns([model.attackers, model.defenders]);
-  // The counts' own user of the highlight; the chart has another
+  const numbersWidth = columns.reduce((acc, x) => acc + widths[x], 0) + 6 * (columns.length - 1);
+  // The counts' own user of the highlight; the chart's marks have another
   const onMap = useProvinceOnMap();
+  const onChartMap = useProvinceOnMap();
+
+  // The swarm packs to the chart's width
+  const plotCell = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const cell = plotCell.current;
+    if (!cell) return;
+    setWidth(cell.clientWidth);
+    const observer = new ResizeObserver(() => setWidth(cell.clientWidth));
+    observer.observe(cell);
+    return () => observer.disconnect();
+  }, [layout.chart]);
+
+  const mark = focus && "mark" in focus ? focus : null;
+  const fromChart = mark && mark.via !== "table" ? mark : null;
+
+  // The chart's mark lights on the map, by pointer or keyboard; the map can't light a sea zone
+  useEffect(() => {
+    const provinces = fromChart && markProvinces(fromChart.mark);
+    onChartMap.hover(fromChart?.via === "pointer" ? provinces : null);
+    onChartMap.focus(fromChart?.via === "keyboard" ? provinces : null);
+  }, [fromChart, onChartMap]);
+
+  // Leaving a mark lets go of it after a moment, so the gaps between marks don't flicker
+  const grace = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(grace.current), []);
+  const point = (next: Mark | null) => {
+    clearTimeout(grace.current);
+    if (next) {
+      onFocus((x) =>
+        x && "mark" in x && x.via === "pointer" && sameMark(x.mark, next)
+          ? x
+          : { mark: next, via: "pointer" },
+      );
+    } else {
+      grace.current = setTimeout(
+        () => onFocus((x) => (x && "mark" in x && x.via === "pointer" ? null : x)),
+        120,
+      );
+    }
+  };
+  const press = (next: Mark) => {
+    onChartMap.go(markPlaces(next));
+    onPress?.(markBattles(next));
+  };
+
+  // The keyboard steps through the land battles by date, and across to the other camp's
+  const byDate = useMemo(
+    () => model.landBattles.toSorted((a, b) => a.date.localeCompare(b.date)),
+    [model],
+  );
+  const keyed = fromChart?.mark.kind === "land" ? fromChart.mark.battle : null;
+  const step = (battle: BattleInfo | undefined) =>
+    battle && onFocus({ mark: { kind: "land", battle }, via: "keyboard" });
+  const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const at = keyed ? byDate.indexOf(keyed) : -1;
+    switch (event.key) {
+      case "ArrowRight":
+        step(byDate[Math.min(at + 1, byDate.length - 1)]);
+        break;
+      case "ArrowLeft":
+        step(byDate[at < 0 ? byDate.length - 1 : Math.max(at - 1, 0)]);
+        break;
+      case "ArrowUp":
+      case "ArrowDown": {
+        const attacking = event.key === "ArrowUp";
+        if (keyed?.attackerWon === attacking) break;
+        const near = Date.parse(keyed?.date ?? model.war.startDate);
+        const distance = (x: BattleInfo) => Math.abs(Date.parse(x.date) - near);
+        const camp = byDate.filter((x) => x.attackerWon === attacking);
+        step(
+          camp.reduce<BattleInfo | undefined>(
+            (a, b) => (a && distance(a) <= distance(b) ? a : b),
+            undefined,
+          ),
+        );
+        break;
+      }
+      case "Enter":
+      case " ":
+        if (fromChart) press(fromChart.mark);
+        break;
+      case "Escape":
+        onFocus((x) => (x && "mark" in x && x.via !== "table" ? null : x));
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+  };
+
+  // Members that led the battles in focus
+  const leaders = new Set(
+    mark
+      ? markBattles(mark.mark).flatMap((x) => [x.attacker.country.tag, x.defender.country.tag])
+      : [],
+  );
+  const leads = (row: FrontRow) =>
+    row.kind === "total"
+      ? !!row.camp.single && leaders.has(row.camp.single.country.tag)
+      : row.kind === "camp" &&
+        (row.row.kind === "member"
+          ? leaders.has(row.row.member.country.tag)
+          : row.row.kind === "others" && row.row.members.some((x) => leaders.has(x.country.tag)));
+  const memberOf = (row: FrontRow) =>
+    row.kind === "camp" && row.row.kind === "member"
+      ? row.row.member
+      : row.kind === "total"
+        ? row.camp.single
+        : null;
+  const members = useMemo(
+    () =>
+      new Set(
+        [model.attackers, model.defenders].flatMap((x) => x.members.map((x) => x.country.tag)),
+      ),
+    [model],
+  );
 
   const landWon = ({ landWon: won }: Camp) => {
     const one = won.length === 1;
@@ -375,30 +797,44 @@ export function WarFront({ model }: { model: WarModel }) {
             return toggle(row.camp, true, "Collapse");
         }
         break;
-      case "sea":
-        return <div className="text-xs text-gray-500 dark:text-slate-400">{seaWon(row.camp)}</div>;
-      case "half": {
+      case "total": {
         const { camp } = row;
-        const label = (
-          <div className="flex min-w-0 items-center font-semibold" style={{ height: ROW }}>
-            {camp.single ? (
-              <MemberName member={camp.single} warEnd={model.war.endDate} />
-            ) : camp.attacking ? (
-              "Attackers"
-            ) : (
-              "Defenders"
-            )}
+        // A lone member is its camp, which keeps its name above it
+        return camp.single ? (
+          <div className="relative flex min-w-0 font-semibold">
+            <span className={cx("absolute bottom-full text-xs leading-none font-normal", muted)}>
+              {campName(camp.attacking)}
+            </span>
+            <MemberName member={camp.single} warEnd={model.war.endDate} />
           </div>
+        ) : (
+          <span className="font-semibold">{campName(camp.attacking)}</span>
         );
-        const won = layout.gutter.map((kind) => (
-          <div key={kind} className="flex items-center" style={{ height: GUTTER_LINE }}>
-            {kind === "land" ? landWon(camp) : seaWon(camp)}
-          </div>
-        ));
+      }
+      case "half": {
+        const kinds = row.camp.attacking ? layout.gutter.attacking : layout.gutter.defending;
         return (
-          <div className={cx("flex h-full flex-col text-sm", camp.attacking && "justify-end")}>
-            {camp.attacking ? won : label}
-            {camp.attacking ? label : won}
+          <div
+            className={cx(
+              "flex h-full w-full flex-col text-sm",
+              row.camp.attacking ? "justify-end" : "justify-start",
+            )}
+          >
+            {kinds.map((kind) =>
+              kind === "land" ? (
+                <div key={kind} className="flex items-center" style={{ height: LAND_LINE }}>
+                  {landWon(row.camp)}
+                </div>
+              ) : (
+                <div
+                  key={kind}
+                  className={cx("flex items-center text-xs", muted)}
+                  style={{ height: SEA_LINE }}
+                >
+                  {seaWon(row.camp)}
+                </div>
+              ),
+            )}
           </div>
         );
       }
@@ -416,24 +852,41 @@ export function WarFront({ model }: { model: WarModel }) {
               columns={columns}
               onMap={onMap}
               figures={row.row.kind === "member" ? row.row.member.figures : row.row.figures}
-              className={cx(row.row.kind === "others" && "text-gray-500 dark:text-slate-400")}
+              className={cx(row.row.kind === "others" && muted)}
             />
           )
         );
-      case "half":
+      case "total":
         return (
-          <div className={cx("flex h-full flex-col", row.camp.attacking && "justify-end")}>
-            <FigureRow
-              columns={columns}
-              onMap={onMap}
-              figures={row.camp.total}
-              total
-              className="font-semibold"
-            />
-          </div>
+          <FigureRow
+            columns={columns}
+            onMap={onMap}
+            figures={row.camp.total}
+            total
+            className="font-semibold"
+          />
         );
-      default:
-        return null;
+      case "half": {
+        // The listed battles leave out much of what the camp lost in battle
+        const share = coverage(model, row.camp);
+        return (
+          share !== null && (
+            <div
+              className={cx(
+                "flex h-full text-xs",
+                row.camp.attacking ? "items-start" : "items-end",
+                muted,
+              )}
+            >
+              listed battles account for {formatShare(share)}
+            </div>
+          )
+        );
+      }
+      case "front":
+        return (
+          layout.chart && <SwarmKey layout={layout} marks={marks} wide={numbersWidth >= 290} />
+        );
     }
   };
 
@@ -445,447 +898,380 @@ export function WarFront({ model }: { model: WarModel }) {
         : `toggle-${row.camp.attacking}`
       : `${row.kind}-${i}`;
 
+  // The tooltip goes in the numbers' empty column at the mark's height,
+  // between the camps' rows, or beside the mark when the column is narrow
+  const tip = useRef<HTMLDivElement>(null);
+  const at = fromChart && markAt(marks, fromChart.mark);
+  useLayoutEffect(() => {
+    const el = tip.current;
+    const cell = plotCell.current;
+    if (!el || !cell || !fromChart || !at) return;
+    const height = el.offsetHeight;
+    const top = layout.totals.attacking.y + ROW;
+    const bottom = layout.totals.defending.y;
+    const clamp = (y: number) => Math.min(Math.max(top, y), Math.max(top, bottom - height));
+    const x = cell.offsetLeft + at.x;
+    const inColumn = fromChart.mark.kind !== "forts" && numbersWidth >= 220;
+    Object.assign(el.style, { left: "", right: "", maxWidth: "" });
+    if (inColumn) {
+      Object.assign(el.style, { right: "-16px", maxWidth: `${numbersWidth + 16}px` });
+      el.style.top = `${height <= bottom - top ? clamp(at.y - height / 2) : layout.front.y + layout.front.h / 2 - height / 2}px`;
+    } else {
+      if (at.x < cell.clientWidth / 2) el.style.left = `${x + at.r + 14}px`;
+      else el.style.right = `${(front.current?.clientWidth ?? 0) - (x - at.r - 14)}px`;
+      el.style.top =
+        fromChart.mark.kind === "forts"
+          ? `${at.y + 12 + height > layout.height ? at.y - 12 - height : at.y + 12}px`
+          : `${clamp(at.y - height / 2)}px`;
+    }
+  });
+
   return (
     // The timeline keeps room on a narrow screen, where the sheet scrolls across
     <div
       ref={front}
       className={cx(
-        "grid gap-x-3",
+        "relative grid gap-x-3",
         layout.chart ? "grid-cols-[128px_minmax(240px,1fr)_auto]" : "grid-cols-[128px_auto]",
       )}
     >
       <div className="min-w-0 text-sm">
-        {layout.rows.map((row, i) => (
-          <div
-            key={key(row, i)}
-            className="flex min-w-0 items-center"
-            style={{ height: row.h }}
-            data-member={
-              row.kind === "camp" && row.row.kind === "member"
-                ? row.row.member.country.tag
-                : undefined
-            }
-          >
-            {name(row)}
-          </div>
-        ))}
+        {layout.rows.map((row, i) => {
+          const member = memberOf(row);
+          return (
+            <div
+              key={key(row, i)}
+              className={cx(
+                "flex min-w-0 items-center rounded-sm",
+                leads(row) && "bg-gray-200/70 dark:bg-slate-700/60",
+              )}
+              style={{ height: row.h }}
+              data-member={
+                row.kind === "camp" && row.row.kind === "member"
+                  ? row.row.member.country.tag
+                  : undefined
+              }
+              // A member's battles stand out in the chart while the pointer is on it
+              onMouseEnter={member ? () => onFocus({ member: member.country.tag }) : undefined}
+              onMouseLeave={
+                member ? () => onFocus((x) => (x && "member" in x ? null : x)) : undefined
+              }
+            >
+              {name(row)}
+            </div>
+          );
+        })}
       </div>
       {layout.chart && (
-        <div className="relative">
-          <FrontChart model={model} layout={layout} />
+        <div
+          ref={plotCell}
+          className="group relative outline-none"
+          tabIndex={byDate.length > 0 ? 0 : undefined}
+          role="group"
+          aria-roledescription="battle chart"
+          aria-label="Land battles: arrow keys step through them, Enter goes to one on the map"
+          onKeyDown={byDate.length > 0 ? onKeyDown : undefined}
+          onFocus={(event) => {
+            if (event.target !== event.currentTarget || !event.target.matches(":focus-visible"))
+              return;
+            if (!keyed) step(byDate[0]);
+          }}
+          onBlur={() => onFocus((x) => (x && "mark" in x && x.via === "keyboard" ? null : x))}
+        >
+          {width > 0 && (
+            <FrontChart
+              layout={layout}
+              marks={marks}
+              focus={focus}
+              onPoint={point}
+              onPress={press}
+            />
+          )}
+          {/* The keyboard's ring goes around the swarm, between the camps' rows */}
+          <div
+            aria-hidden
+            className="pointer-events-none absolute -inset-x-1 hidden rounded outline-2 outline-sky-600 group-focus-visible:block"
+            style={{
+              top: layout.totals.attacking.y + ROW,
+              height: layout.totals.defending.y - layout.totals.attacking.y - ROW,
+            }}
+          />
+          <div className="sr-only" aria-live="polite">
+            {fromChart?.via === "keyboard" && keyed ? describe(keyed) : ""}
+          </div>
         </div>
       )}
       <div>
         {layout.rows.map((row, i) => (
-          <div key={key(row, i)} style={{ height: row.h }}>
+          <div
+            key={key(row, i)}
+            style={{ height: row.h }}
+            className={cx(leads(row) && "rounded-sm bg-gray-200/70 dark:bg-slate-700/60")}
+          >
             {figures(row)}
           </div>
         ))}
       </div>
+      {fromChart && at && (
+        <div
+          ref={tip}
+          className="pointer-events-none absolute z-20 flex w-max flex-col rounded-md border border-gray-200 bg-white px-2.5 py-2 text-xs text-gray-900 shadow-lg dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+        >
+          <MarkTip mark={fromChart.mark} members={members} />
+        </div>
+      )}
     </div>
   );
 }
 
-/** The smallest 1, 2, 3, 4, 5, 6 or 8 × 10ⁿ at or above x */
-function niceCeil(x: number) {
-  const magnitude = 10 ** Math.floor(Math.log10(Math.max(1, x)));
-  return [1, 2, 3, 4, 5, 6, 8, 10].map((f) => f * magnitude).find((v) => v >= x) ?? x;
-}
-
 /**
- * Every mark of the front in one chart: the members' lanes and forts, the
- * land battles' men lost and the naval battles' ships lost, and the years.
- * Its y axis is in pixels from the top of the front, from the same row
- * table as the names and figures beside it, so nothing is measured.
+ * Every mark of the front in one chart: the lanes and their forts, the
+ * swarm of land battles, the naval ticks and the years. It draws in the
+ * row table's pixels, from the same layout as the names and figures beside
+ * it, and picks the mark nearest the pointer itself.
  */
-function FrontChart({ model, layout }: { model: WarModel; layout: FrontLayout }) {
-  // Its own user of the highlight, so it lets go of only the chart's provinces
-  const onMap = useProvinceOnMap();
+function FrontChart({
+  layout,
+  marks,
+  focus,
+  onPoint,
+  onPress,
+}: {
+  layout: FrontLayout;
+  marks: FrontMarks;
+  focus: FrontFocus | null;
+  onPoint: (mark: Mark | null) => void;
+  onPress: (mark: Mark) => void;
+}) {
   const isDark = isDarkMode();
   const top = layout.head.y + layout.head.h;
-  const marks = useMemo(() => frontMarks(layout), [layout]);
 
-  // The chart's handlers outlive a render, so they read the latest highlight through a ref
-  const latest = useRef(onMap);
+  // The chart's handlers outlive a render, so they read the latest through a ref
+  const latest = useRef({ layout, marks, onPoint, onPress });
   useEffect(() => {
-    latest.current = onMap;
+    latest.current = { layout, marks, onPoint, onPress };
   });
 
   const option = useMemo((): EChartsOption => {
-    const { war, end } = model;
-    const { height, front, halves, seaBands, land, sea } = layout;
+    const { model, front, plot, height } = layout;
+    const { war } = model;
     const ongoing = !war.endDate;
     const ink = isDark ? "#94a3b8" : "#6b7280";
     const line = isDark ? "#334155" : "#d1d5db";
-    const faint = isDark ? "rgba(148,163,184,0.25)" : "rgba(107,114,128,0.25)";
     const surface = isDark ? "#0f172a" : "#fff";
-    const seaFill = isDark ? "rgba(148,163,184,0.07)" : "rgba(100,116,139,0.07)";
-    const font = (size: number) => `${size}px "Public Sans", system-ui, sans-serif`;
-    const start = Date.parse(war.startDate);
-    const stop = Date.parse(end);
+    const fg = isDark ? "#e2e8f0" : "#111827";
+    const font = `12px "Public Sans", system-ui, sans-serif`;
+    const Y = (y: number) => y - top;
 
-    // A band's baseline is its edge nearest the axis; marks grow away from it
-    const band = (row: Extract<FrontRow, { kind: "half" | "sea" }>) => {
-      const { attacking } = row.camp;
-      return {
-        base: attacking ? row.y + row.h : row.y,
-        dir: attacking ? -1 : 1,
-        reach: row.h - (row.kind === "sea" ? 8 : HALF_EDGE),
-        top: row.y,
-        h: row.h,
-      };
-    };
-    type Band = ReturnType<typeof band>;
-    const landBands = { attacking: band(halves.attacking), defending: band(halves.defending) };
-    const seaPair = seaBands && {
-      attacking: band(seaBands.attacking),
-      defending: band(seaBands.defending),
-    };
-    const landPeak = niceCeil(
-      Math.max(1, ...land.flatMap((x) => [x.attacker.losses, x.defender.losses])),
-    );
-    const seaPeak = niceCeil(
-      Math.max(1, ...sea.flatMap((x) => [x.attacker.losses, x.defender.losses])),
-    );
-    const scales = [
-      ...(land.length > 0 ? [landBands.attacking, landBands.defending] : []).map((b) => ({
-        b,
-        label: abbreviateInt(landPeak),
-        tinted: false,
-      })),
-      ...(seaPair ? [seaPair.attacking, seaPair.defending] : []).map((b) => ({
-        b,
-        label: `${abbreviateInt(seaPeak)} ships`,
-        tinted: true,
-      })),
-    ];
+    const on = focus && "mark" in focus ? focus.mark : null;
+    const member = focus && "member" in focus ? focus.member : null;
+    const focused = new Set(on ? markBattles(on) : []);
+    const led = (x: BattleInfo) =>
+      x.attacker.country.tag === member || x.defender.country.tag === member;
+    const standsOut = (x: BattleInfo) => (member ? led(x) : focused.has(x));
+    // Battles in focus stand out and the rest dim, but not for a lane's forts
+    const dims = member !== null || on?.kind === "land" || on?.kind === "sea";
 
-    const tipSide = (side: BattleInfo["attacker"], color: string, naval: boolean) =>
-      `<div style="display:flex;justify-content:space-between;gap:16px">` +
-      `<span><span style="color:${color}">●</span> ${escapeEChartsHtml(side.country.name)}</span>` +
-      `<span>${naval ? shipsLost(side.losses) : `${side.losses ? "−" : ""}${formatInt(side.losses)} of ${formatInt(forces(side))}`}</span></div>`;
-    const battleTip = (x: BattleInfo, naval: boolean) => {
-      const victor = (x.attackerWon ? x.attacker : x.defender).country.name;
-      return (
-        `<div><b>${escapeEChartsHtml(x.name)}</b> ${x.date}</div>` +
-        `<div style="opacity:0.75;margin-bottom:4px">${naval ? "Naval battle · " : ""}${escapeEChartsHtml(victor)} won</div>` +
-        tipSide(x.attacker, divergingPoles.warm, naval) +
-        tipSide(x.defender, divergingPoles.cool, naval)
+    const hline = (y: number) => ({
+      type: "line" as const,
+      shape: { x1: plot.x0, y1: Y(y), x2: plot.x1, y2: Y(y) },
+      style: { stroke: line, lineWidth: 1 },
+    });
+    const children: Element[] = [hline(front.y), hline(front.y + front.h)];
+
+    for (const lane of marks.lanes) {
+      const color = campColor(lane.attacking);
+      const y = Y(lane.y);
+      const from = lane.member ? layout.X(lane.member.joined) : plot.x0;
+      const to = lane.member?.exited ? layout.X(lane.member.exited) : plot.x1;
+      // A camp's lane is the war's, faint under its members' forts
+      const faint = lane.member === null;
+      const opacity = lane.member?.left ? 0.4 : 1;
+      const cap = (x: number) => ({
+        type: "line" as const,
+        shape: { x1: x, y1: y - 5, x2: x, y2: y + 5 },
+        style: { stroke: color, lineWidth: 2, opacity: faint ? 0.5 : opacity },
+      });
+      children.push(
+        {
+          type: "line",
+          shape: { x1: from, y1: y, x2: to, y2: y },
+          style: {
+            stroke: color,
+            lineWidth: faint ? 1 : 1.5,
+            opacity: faint ? 0.45 : 0.9 * opacity,
+          },
+        },
+        cap(from),
+        ...(lane.member?.exited || !ongoing ? [cap(to)] : []),
       );
-    };
-    // A day's battles, one after another
-    const battlesTip = (battles: BattleInfo[], naval: boolean) =>
-      battles.map((x) => battleTip(x, naval)).join(`<div style="height:8px"></div>`);
-    const dayOf = (battles: BattleInfo[]) => ({
-      value: [Date.parse(battles[0].date)],
-      provinces: [...new Set(battles.map((x) => x.location))],
-    });
-    const most = (battles: BattleInfo[], side: "attacker" | "defender") =>
-      Math.max(...battles.map((x) => x[side].losses));
-    const dataIndex = (params: unknown) => (params as { dataIndex: number }).dataIndex;
-    const color = (attacking: boolean) => (attacking ? divergingPoles.warm : divergingPoles.cool);
-    const clear = "rgba(0,0,0,0)";
+    }
 
-    const seaSeries = (bands: { attacking: Band; defending: Band }): CustomSeriesOption => ({
-      // Ships lost in each day's naval battles: a quieter mark for another unit, on its own scale
-      type: "custom",
-      clip: false,
-      z: 4,
-      data: marks.sea.map(dayOf),
-      encode: { x: 0 },
-      renderItem: (params, api) => {
-        const coord = (x: number[]) => api.coord(x);
-        const { attacking: ba, defending: bd } = bands;
-        const battles = marks.sea[params.dataIndex];
-        const x = coord([Date.parse(battles[0].date), 0])[0];
-        const Y = (v: number) => coord([start, v])[1];
-        const mark = (b: Band, ships: number, fill: string) => {
-          if (!ships) return [];
-          const y0 = Y(b.base);
-          const y1 = y0 + b.dir * (ships / seaPeak) * b.reach;
-          return [
-            {
-              type: "line" as const,
-              shape: { x1: x, y1: y0, x2: x, y2: y1 },
-              style: { stroke: fill, lineWidth: 1, opacity: 0.7 },
+    for (const group of marks.forts) {
+      const color = campColor(group.attacking);
+      const y = Y(group.y);
+      const ringed = on?.kind === "forts" && on.group.falls[0] === group.falls[0];
+      group.falls.forEach((fall, i) => {
+        const x = group.xs[i];
+        if (group.rug) {
+          // A retaken fort is a shorter tick
+          const h = fall.retaken ? 2.5 : 6;
+          children.push({
+            type: "line",
+            z2: 2,
+            shape: { x1: x, y1: y - h, x2: x, y2: y + h },
+            style: { stroke: color, lineWidth: 1, opacity: on && !ringed ? 0.6 : 0.95 },
+          });
+        } else {
+          const s = 4.5;
+          children.push({
+            type: "polygon",
+            z2: 2,
+            shape: {
+              points: [
+                [x, y - s],
+                [x + s, y],
+                [x, y + s],
+                [x - s, y],
+              ],
             },
-            {
-              type: "circle" as const,
-              shape: { cx: x, cy: y1, r: 2 },
-              style: { fill, opacity: 0.85 },
+            style: fall.retaken
+              ? { fill: surface, stroke: color, lineWidth: 1.25 }
+              : { fill: color, stroke: surface, lineWidth: 1 },
+          });
+        }
+      });
+      if (ringed) {
+        children.push({
+          type: "rect",
+          z2: 3,
+          shape: {
+            x: group.xs[0] - 7,
+            y: y - 8,
+            width: group.xs.at(-1)! - group.xs[0] + 14,
+            height: 16,
+            r: 4,
+          },
+          style: { fill: "none", stroke: fg, lineWidth: 1.25 },
+        });
+      }
+    }
+
+    for (const circle of marks.circles) {
+      const color = campColor(circle.attacking);
+      const out = standsOut(circle.battle);
+      const opacity = !dims || out ? 1 : 0.3;
+      const [cx, cy] = [circle.x, Y(circle.y)];
+      children.push(
+        costly(circle.battle)
+          ? {
+              type: "circle",
+              z2: 5,
+              shape: { cx, cy, r: Math.max(1.5, circle.r - 0.75) },
+              style: { fill: surface, stroke: color, lineWidth: 1.5, opacity },
+            }
+          : {
+              type: "circle",
+              z2: 5,
+              shape: { cx, cy, r: circle.r },
+              // The camps' fills at a matched lightness
+              style: {
+                fill: color,
+                opacity: opacity * (circle.attacking ? 0.95 : 0.8),
+                stroke: surface,
+                lineWidth: 1,
+              },
             },
-          ];
-        };
-        return {
-          type: "group",
-          children: [
-            {
-              type: "rect",
-              shape: { x: x - 4, y: Y(ba.top), width: 8, height: ba.h },
-              style: { fill: clear },
-            },
-            {
-              type: "rect",
-              shape: { x: x - 4, y: Y(bd.top), width: 8, height: bd.h },
-              style: { fill: clear },
-            },
-            ...mark(ba, most(battles, "attacker"), divergingPoles.warm),
-            ...mark(bd, most(battles, "defender"), divergingPoles.cool),
-          ],
-        };
-      },
-      tooltip: { formatter: (params) => battlesTip(marks.sea[dataIndex(params)], true) },
-    });
+      );
+      if (dims && out) {
+        children.push({
+          type: "circle",
+          z2: 6,
+          shape: { cx, cy, r: circle.r + 2 },
+          style: { fill: "none", stroke: fg, lineWidth: 1.5 },
+        });
+      }
+    }
+
+    for (const group of marks.sea) {
+      const out = group.battles.some(standsOut);
+      children.push({
+        type: "line",
+        z2: 4,
+        shape: { x1: group.x, y1: Y(group.y0), x2: group.x, y2: Y(group.y1) },
+        style: {
+          stroke: out && on ? fg : campColor(group.attacking),
+          lineWidth: 2,
+          opacity: !dims || out ? 1 : 0.3,
+        },
+      });
+    }
+
+    // The date of the mark in focus, through every lane
+    const at = on && markAt(marks, on);
+    if (at) {
+      children.push({
+        type: "line",
+        z2: 1,
+        shape: { x1: at.x, y1: 0, x2: at.x, y2: height - top },
+        style: { stroke: ink, lineWidth: 1, lineDash: [3, 3] },
+      });
+    }
+
+    // The years, haloed over the naval ticks
+    for (const label of axisYears(model, plot, textWidth(font))) {
+      children.push({
+        type: "text",
+        z2: 10,
+        x: label.x,
+        y: Y(front.y + front.h / 2),
+        style: {
+          text: label.text,
+          fill: ink,
+          font,
+          align: label.align,
+          verticalAlign: "middle",
+          stroke: surface,
+          lineWidth: 3,
+        },
+      });
+    }
 
     return {
       animation: false,
-      useUTC: true,
-      // The bands' scales are labelled in the right margin, clear of every mark
-      grid: { left: 8, right: scales.length > 0 ? 66 : 8, top: 0, bottom: 0 },
-      tooltip: {
-        trigger: "item",
-        // Above the sheet, so neither its header nor its scrolling body cuts it off
-        appendTo: "body",
-        backgroundColor: isDark ? "#1e293b" : "#fff",
-        borderColor: isDark ? "#334155" : "#e5e7eb",
-        textStyle: { color: isDark ? "#e2e8f0" : "#111827", fontSize: 12 },
-      },
-      xAxis: {
-        type: "time",
-        min: start,
-        max: stop,
-        axisLine: { show: false },
-        axisTick: { show: false },
-        splitLine: { show: false },
-        axisLabel: { show: false },
-        // On the front's lower edge, so the cursor's date covers the years there
-        position: "top",
-        offset: -(front.y + front.h - top),
-        // A cursor through every lane: who was still in the war, and when?
-        axisPointer: {
-          show: true,
-          type: "line",
-          snap: false,
-          triggerTooltip: false,
-          label: {
-            show: true,
-            margin: 3,
-            padding: [3, 4],
-            fontSize: 11,
-            color: isDark ? "#e2e8f0" : "#111827",
-            backgroundColor: isDark ? "#1e293b" : "#f3f4f6",
-            formatter: ({ value }) => new Date(Number(value)).toISOString().slice(0, 10),
-          },
-          lineStyle: { color: ink, width: 1, type: [3, 3] },
-        },
-      },
-      yAxis: {
-        type: "value",
-        inverse: true,
-        min: top,
-        max: height,
-        show: false,
-      },
+      grid: { left: 0, right: 0, top: 0, bottom: 0 },
+      xAxis: { type: "value", min: 0, max: plot.x1 + plot.x0, show: false },
+      yAxis: { type: "value", inverse: true, min: 0, max: height - top, show: false },
       series: [
         {
-          // The axis and its years, the sea bands' tint and every band's scale
           type: "custom",
           silent: true,
           clip: false,
-          data: [[start, front.y]],
-          renderItem: (_params, api) => {
-            const coord = (x: number[]) => api.coord(x);
-            const X = (t: number) => coord([t, 0])[0];
-            const Y = (v: number) => coord([start, v])[1];
-            const [x0, x1] = [X(start), X(stop)];
-            const [ya, yb] = [Y(front.y), Y(front.y + front.h)];
-            const hline = (yy: number, stroke = line) => ({
-              type: "line" as const,
-              shape: { x1: x0, y1: yy, x2: x1, y2: yy },
-              style: { stroke, lineWidth: 1 },
-            });
-            const children: Element[] = [hline(ya), hline(yb)];
-            // Whole years at least 44px apart and clear of both edges, or
-            // in a short war, months, so the axis has two anchors
-            const perMonth = (x1 - x0) / ((stop - start) / 2629800000);
-            const ticks = (months: number) => {
-              const from = new Date(start);
-              const at: [number, string][] = [];
-              // Months since year 0, the first after the start that the step divides
-              let month = from.getUTCFullYear() * 12 + from.getUTCMonth() + 1;
-              for (month = Math.ceil(month / months) * months; ; month += months) {
-                const t = Date.UTC(Math.floor(month / 12), month % 12, 1);
-                if (t >= stop) break;
-                const x = X(t);
-                const label =
-                  month % 12 === 0
-                    ? String(Math.floor(month / 12))
-                    : new Date(t).toLocaleString("en-US", { month: "short", timeZone: "UTC" });
-                if (x > x0 + 16 && x < x1 - 16) at.push([x, label]);
-              }
-              return at;
-            };
-            const steps = [12, 24, 60, 120, 240, 600, 1200];
-            const years = ticks(steps.find((s) => s * perMonth >= 44) ?? 1200);
-            const months = [1, 2, 3, 6].find((s) => s * perMonth >= 44);
-            const labels = years.length >= 2 || !months ? years : ticks(months);
-            for (const [x, text] of labels) {
-              children.push({
-                type: "text",
-                x,
-                y: (ya + yb) / 2,
-                style: {
-                  text,
-                  fill: ink,
-                  font: font(12),
-                  align: "center",
-                  verticalAlign: "middle",
-                },
-              });
-            }
-            for (const { b, label, tinted } of scales) {
-              if (tinted) {
-                children.unshift(
-                  {
-                    type: "rect",
-                    shape: { x: x0, y: Y(b.top), width: x1 - x0, height: b.h },
-                    style: { fill: seaFill },
-                  },
-                  hline(Y(b.base)),
-                );
-              }
-              const yy = Y(b.base + b.dir * b.reach);
-              children.push(hline(yy, faint), {
-                type: "text",
-                x: x1 + 6,
-                y: yy,
-                style: {
-                  text: label,
-                  fill: ink,
-                  font: font(11),
-                  align: "left",
-                  verticalAlign: "middle",
-                },
-              });
-            }
-            return { type: "group", children };
-          },
+          data: [[0, 0]],
+          // Fresh children each draw, as reused ones kept stale transforms
+          renderItem: () => ({ type: "group", $mergeChildren: false, children }),
         },
-        {
-          // Each member's time in the war: a span with caps, open while it still
-          // fights, and faint once it has left a war that went on
-          type: "custom",
-          silent: true,
-          clip: false,
-          data: marks.lanes.map((x) => [
-            Date.parse(x.member.joined),
-            Date.parse(x.member.exited ?? end),
-            x.y,
-          ]),
-          encode: { x: [0, 1], y: 2 },
-          renderItem: (params, api) => {
-            const coord = (x: number[]) => api.coord(x);
-            const lane = marks.lanes[params.dataIndex];
-            const value = [0, 1, 2].map((i) => api.value(i) as number);
-            const [x1, y] = coord([value[0], value[2]]);
-            const [x2] = coord([value[1], value[2]]);
-            const stroke = color(lane.attacking);
-            const opacity = lane.member.left ? 0.4 : 1;
-            const cap = (x: number) => ({
-              type: "line" as const,
-              shape: { x1: x, y1: y - 5, x2: x, y2: y + 5 },
-              style: { stroke, lineWidth: 2, opacity },
-            });
-            return {
-              type: "group",
-              children: [
-                {
-                  type: "line",
-                  shape: { x1, y1: y, x2, y2: y },
-                  style: { stroke, lineWidth: 1.5, opacity: 0.9 * opacity },
-                },
-                cap(x1),
-                ...(lane.member.exited || !ongoing ? [cap(x2)] : []),
-              ],
-            };
-          },
-        },
-        {
-          // The forts that a row took on a day, on its lane
-          type: "scatter",
-          clip: false,
-          symbol: "diamond",
-          symbolSize: 10,
-          z: 3,
-          data: marks.forts.map((x) => ({
-            value: [Date.parse(x.date), x.y],
-            provinces: [...new Set(x.falls.map((fall) => fall.provinceId))],
-            itemStyle: { color: color(x.attacking), borderColor: surface, borderWidth: 1 },
-          })),
-          tooltip: {
-            formatter: (params) => {
-              const { date, falls } = marks.forts[dataIndex(params)];
-              const fallen = falls.map(
-                (fall) =>
-                  `<div><b>${escapeEChartsHtml(fall.name)}</b>: ` +
-                  `${escapeEChartsHtml(fall.takenFrom.name)} → ${escapeEChartsHtml(fall.takenBy.name)}</div>`,
-              );
-              return `<div style="margin-bottom:4px">${date}</div>${fallen.join("")}`;
-            },
-          },
-        },
-        {
-          // Men lost in each day's land battles, away from the axis on each camp's side
-          type: "custom",
-          clip: false,
-          data: marks.land.map(dayOf),
-          encode: { x: 0 },
-          renderItem: (params, api) => {
-            const coord = (x: number[]) => api.coord(x);
-            const { attacking: ba, defending: bd } = landBands;
-            const battles = marks.land[params.dataIndex];
-            const x = coord([Date.parse(battles[0].date), 0])[0];
-            const Y = (v: number) => coord([start, v])[1];
-            const ha = (most(battles, "attacker") / landPeak) * ba.reach;
-            const hd = (most(battles, "defender") / landPeak) * bd.reach;
-            const top = Y(ba.base - ba.reach);
-            return {
-              type: "group",
-              children: [
-                {
-                  type: "rect",
-                  shape: { x: x - 5, y: top, width: 10, height: Y(bd.base + bd.reach) - top },
-                  style: { fill: clear },
-                },
-                {
-                  type: "rect",
-                  shape: { x: x - 2, y: Y(ba.base) - ha, width: 4, height: ha, r: [2, 2, 0, 0] },
-                  style: { fill: divergingPoles.warm },
-                },
-                {
-                  type: "rect",
-                  shape: { x: x - 2, y: Y(bd.base), width: 4, height: hd, r: [0, 0, 2, 2] },
-                  style: { fill: divergingPoles.cool },
-                },
-              ],
-            };
-          },
-          tooltip: { formatter: (params) => battlesTip(marks.land[dataIndex(params)], false) },
-        },
-        ...(seaPair ? [seaSeries(seaPair)] : []),
       ],
     };
-  }, [model, layout, top, marks, isDark]);
+  }, [layout, marks, focus, top, isDark]);
 
-  // Forts and battles carry their provinces, to light and go to on the map
   const onInit = (chart: echarts.ECharts) => {
-    const provinces = (e: unknown) =>
-      (e as { data?: { provinces?: number[] } }).data?.provinces ?? null;
-    chart.on("mouseover", (e) => latest.current.hover(provinces(e)));
-    chart.on("mouseout", () => latest.current.hover(null));
-    chart.on("click", (e) => {
-      const lit = provinces(e);
-      if (lit) latest.current.go(lit);
+    const zr = chart.getZr();
+    const pick = (x: number, y: number) => {
+      const { layout, marks } = latest.current;
+      // A finger is less precise than a pointer
+      const coarse = matchMedia("(pointer: coarse)").matches;
+      return pickMark(layout, marks, x, y + top, coarse ? { sea: 22, forts: 22 } : undefined);
+    };
+    zr.on("mousemove", (e) => {
+      const mark = pick(e.offsetX, e.offsetY);
+      zr.setCursorStyle(mark ? "pointer" : "default");
+      latest.current.onPoint(mark);
+    });
+    zr.on("globalout", () => latest.current.onPoint(null));
+    zr.on("click", (e) => {
+      const mark = pick(e.offsetX, e.offsetY);
+      if (mark) latest.current.onPress(mark);
     });
   };
 

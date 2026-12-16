@@ -1,5 +1,5 @@
-import { useCallback, useMemo } from "react";
-import type { ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { Dispatch, ReactNode, SetStateAction } from "react";
 import { formatInt } from "@/lib/format";
 import { Flag } from "@/features/eu4/components/avatars";
 import { divergingPoles } from "@/components/viz/echartsTheme";
@@ -16,8 +16,8 @@ import { GameIconSprite } from "../../components/icons";
 import { SheetExpansion } from "../../components/SheetExpansion";
 import { useProvinceOnMap } from "../../hooks/useProvinceOnMap";
 import { PeaceProvinces, WarFront } from "./WarFront";
-import { forces, shipsLost, warModel } from "./warModel";
-import type { WarModel } from "./warModel";
+import { forces, markBattles, shipsLost, warModel } from "./warModel";
+import type { FrontFocus, WarModel } from "./warModel";
 
 function UnitCount({
   icon,
@@ -199,10 +199,43 @@ function WarVerdict({ model }: { model: WarModel }) {
   );
 }
 
-function Battles({ battles, naval }: { battles: BattleInfo[]; naval: boolean }) {
+function Battles({
+  battles,
+  naval,
+  focus,
+  onFocus,
+  revealed,
+}: {
+  battles: BattleInfo[];
+  naval: boolean;
+  focus: FrontFocus | null;
+  onFocus: Dispatch<SetStateAction<FrontFocus | null>>;
+  /** Battles pressed in the chart, whose row comes into view */
+  revealed: BattleInfo[] | null;
+}) {
   const onMap = useProvinceOnMap();
+  const section = useRef<HTMLElement>(null);
+  const focused = new Set(focus && "mark" in focus ? markBattles(focus.mark) : []);
+  useEffect(() => {
+    if (!revealed?.some((x) => battles.includes(x))) return;
+    section.current
+      ?.querySelector('tr[data-state="selected"]')
+      ?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [revealed, battles]);
+  // A row in focus rings its mark in the chart
+  const ring = (row: BattleInfo | null) =>
+    onFocus((x) =>
+      row
+        ? {
+            mark: naval ? { kind: "sea", battles: [row] } : { kind: "land", battle: row },
+            via: "table",
+          }
+        : x && "mark" in x && x.via === "table"
+          ? null
+          : x,
+    );
   return (
-    <section className="flex flex-col gap-2">
+    <section ref={section} className="flex flex-col gap-2">
       <h3 className="text-lg">
         {naval ? "Naval battles" : "Land battles"}{" "}
         <span className="text-sm text-gray-500 tabular-nums dark:text-slate-400">
@@ -215,9 +248,16 @@ function Battles({ battles, naval }: { battles: BattleInfo[]; naval: boolean }) 
         data={battles}
         initialSorting={[{ id: "date", desc: false }]}
         onRow={{
-          hover: (row) => onMap.hover(row?.location ?? null),
-          focus: (row) => onMap.focus(row?.location ?? null),
+          hover: (row) => {
+            onMap.hover(row?.location ?? null);
+            ring(row);
+          },
+          focus: (row) => {
+            onMap.focus(row?.location ?? null);
+            ring(row);
+          },
           press: (row) => onMap.go(row.location),
+          selected: (row) => focused.has(row),
         }}
       />
     </section>
@@ -225,11 +265,18 @@ function Battles({ battles, naval }: { battles: BattleInfo[]; naval: boolean }) 
 }
 
 function WarReport({ model }: { model: WarModel }) {
+  const [focus, setFocus] = useState<FrontFocus | null>(null);
+  const [revealed, setRevealed] = useState<BattleInfo[] | null>(null);
+  const tables = { focus, onFocus: setFocus, revealed };
   return (
     <div className="flex flex-col gap-8">
-      <WarFront model={model} />
-      {model.landBattles.length > 0 && <Battles battles={model.landBattles} naval={false} />}
-      {model.navalBattles.length > 0 && <Battles battles={model.navalBattles} naval={true} />}
+      <WarFront model={model} focus={focus} onFocus={setFocus} onPress={setRevealed} />
+      {model.landBattles.length > 0 && (
+        <Battles battles={model.landBattles} naval={false} {...tables} />
+      )}
+      {model.navalBattles.length > 0 && (
+        <Battles battles={model.navalBattles} naval={true} {...tables} />
+      )}
     </div>
   );
 }
