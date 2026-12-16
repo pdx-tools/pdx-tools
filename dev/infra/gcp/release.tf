@@ -34,8 +34,7 @@ resource "google_service_account" "release" {
   display_name = "GitHub Actions Release workflow"
 }
 
-# Lets the federated workflow act as the account, including minting the ID
-# token that calls the api revision under test.
+# Lets the federated workflow act as the account.
 resource "google_service_account_iam_member" "release_federation" {
   service_account_id = google_service_account.release.name
   role               = "roles/iam.workloadIdentityUser"
@@ -54,14 +53,6 @@ resource "google_cloud_run_v2_service_iam_member" "release_deploy" {
   name     = google_cloud_run_v2_service.api.name
   location = google_cloud_run_v2_service.api.location
   role     = "roles/run.developer"
-  member   = "serviceAccount:${google_service_account.release.email}"
-}
-
-# Call the revision under test.
-resource "google_cloud_run_v2_service_iam_member" "release_invoke" {
-  name     = google_cloud_run_v2_service.api.name
-  location = google_cloud_run_v2_service.api.location
-  role     = "roles/run.invoker"
   member   = "serviceAccount:${google_service_account.release.email}"
 }
 

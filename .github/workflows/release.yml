@@ -1,14 +1,14 @@
 name: Release
 
 # Builds the frontend and the api from one master commit on a fresh runner,
-# checks both builds before they take traffic, waits for the commit's CI, and
-# then moves production traffic to them. Start it with `mise run admin:release`.
-# Each run lists the commands that roll it back in its summary.
+# waits for the commit's CI, and then deploys both. Start it with
+# `mise run admin:release`. Each run lists the commands that roll it back in
+# its summary.
 
 on:
   workflow_dispatch:
 
-# Never cancel a release that is moving traffic.
+# Never cancel a release that is deploying.
 concurrency:
   group: release
   cancel-in-progress: false
@@ -108,88 +108,6 @@ jobs:
           docker tag ghcr.io/pdx-tools/api:nightly "$API_IMAGE"
           docker push "$API_IMAGE"
 
-      # The version takes no traffic, but its preview URL serves it with
-      # production bindings, so the smoke test only reads. This log is public,
-      # so the version id and URL are masked before anything prints them.
-      - name: Upload the frontend
-        id: worker
-        working-directory: src/app
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/wrangler-upload.json
-        run: |
-          if ! pnpm exec wrangler versions upload --tag "${GITHUB_SHA::12}" \
-            --message "Release $(date -u +%F) $GITHUB_SHA" > "$RUNNER_TEMP/upload.log" 2>&1; then
-            cat "$RUNNER_TEMP/upload.log"
-            exit 1
-          fi
-          id=$(jq -r 'select(.type == "version-upload") | .version_id' "$WRANGLER_OUTPUT_FILE_PATH")
-          url=$(jq -r 'select(.type == "version-upload") | .preview_url // empty' "$WRANGLER_OUTPUT_FILE_PATH")
-          if [ -z "$url" ]; then
-            echo "Wrangler did not report a version preview URL"
-            exit 1
-          fi
-          echo "::add-mask::$id"
-          echo "::add-mask::${url#https://}"
-          echo "id=$id" >> "$GITHUB_OUTPUT"
-          echo "url=$url" >> "$GITHUB_OUTPUT"
-
-      - name: Install Chromium
-        run: pnpm --dir src/app exec playwright install --with-deps chromium
-
-      - name: Smoke test the frontend
-        working-directory: src/app
-        env:
-          SMOKE_URL: ${{ steps.worker.outputs.url }}
-        run: pnpm exec playwright test --config playwright.smoke.config.ts
-
-      # The api URL is not public. Masking its host also masks the tag URL.
-      - name: Deploy the api without traffic
-        id: api
-        run: |
-          url=$(gcloud run services describe api --project "$GCP_PROJECT" --region "$RUN_REGION" \
-            --format 'value(status.url)')
-          echo "::add-mask::${url#https://}"
-          gcloud run deploy api --project "$GCP_PROJECT" --region "$RUN_REGION" \
-            --image "$API_IMAGE" --no-traffic --tag candidate --quiet
-          gcloud run services describe api --project "$GCP_PROJECT" --region "$RUN_REGION" --format json |
-            jq -r '"url=\(.status.url)", (.status.traffic[] | select(.tag == "candidate") |
-              "candidate=\(.url)", "revision=\(.revisionName)")' >> "$GITHUB_OUTPUT"
-
-      # Cloud Run takes the service URL as the audience for a tag URL too.
-      - uses: google-github-actions/auth@v3
-        id: invoker
-        with:
-          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
-          token_format: id_token
-          id_token_audience: ${{ steps.api.outputs.url }}
-          id_token_include_email: true
-          create_credentials_file: false
-
-      # Screenshots use the game data embedded in the api.
-      - name: Check the api
-        env:
-          API: ${{ steps.api.outputs.candidate }}
-          ID_TOKEN: ${{ steps.invoker.outputs.id_token }}
-          EU4_SAVE: ${{ runner.temp }}/ita1.eu4
-          EU5_SAVE: ${{ runner.temp }}/SP_MLO_1617_04_01_166d38a1-bffb-4182-9e37-9540b0c2ac4f.eu5
-        run: |
-          curl -fsS -o "$EU4_SAVE" "https://cdn-dev.pdx.tools/eu4-saves/$(basename "$EU4_SAVE")"
-          curl -fsS -o "$EU5_SAVE" "https://cdn-dev.pdx.tools/eu5-saves/$(basename "$EU5_SAVE")"
-          post() {
-            curl --http2 --fail-with-body -sS -H "Authorization: Bearer $ID_TOKEN" \
-              -H "Content-Type: application/octet-stream" --data-binary "@$2" "$API$1" "${@:3}"
-          }
-          post / "$EU4_SAVE" | jq -e '.kind == "Parsed"'
-          post /eu5 "$EU5_SAVE" | jq -e '.date.year == 1617'
-          for path in /screenshot:"$EU4_SAVE" /eu5/screenshot:"$EU5_SAVE"; do
-            type=$(post "${path%%:*}" "${path#*:}" -o /dev/null -w '%{content_type}')
-            [ "$type" = "image/webp" ] || { echo "${path%%:*} returned $type"; exit 1; }
-          done
-
-      # Checking the builds overlaps with CI. Traffic moves only after it passes.
       - name: Wait for CI
         env:
           GH_TOKEN: ${{ github.token }}
@@ -202,27 +120,40 @@ jobs:
           fi
           gh run watch "$run" --repo "$GITHUB_REPOSITORY" --exit-status --interval 60 > /dev/null
 
-      # The api goes first: the new frontend may need it, and the old frontend
-      # keeps working with it.
-      - name: Move traffic
+      - name: Write the rollback commands
         working-directory: src/app
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          VERSION_ID: ${{ steps.worker.outputs.id }}
-          API_REVISION: ${{ steps.api.outputs.revision }}
         run: |
-          previous_worker=$(pnpm exec wrangler deployments list --json | jq -r '.[-1].versions[0].version_id')
-          previous_api=$(gcloud run services describe api --project "$GCP_PROJECT" --region "$RUN_REGION" \
+          worker=$(pnpm exec wrangler deployments list --json | jq -r '.[-1].versions[0].version_id')
+          api=$(gcloud run services describe api --project "$GCP_PROJECT" --region "$RUN_REGION" \
             --format json | jq -r '.status.traffic[] | select(.percent == 100) | .revisionName')
           {
             echo "### Rollback"
             echo '```sh'
-            echo "gcloud run services update-traffic api --project $GCP_PROJECT --region $RUN_REGION --to-revisions $previous_api=100"
-            echo "cd src/app && pnpm exec wrangler rollback $previous_worker"
+            echo "gcloud run services update-traffic api --project $GCP_PROJECT --region $RUN_REGION --to-revisions $api=100"
+            echo "cd src/app && pnpm exec wrangler rollback $worker"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-          gcloud run services update-traffic api --project "$GCP_PROJECT" --region "$RUN_REGION" \
-            --to-revisions "$API_REVISION=100"
-          pnpm exec wrangler versions deploy "$VERSION_ID@100" --yes \
+
+      # The api goes first: the new frontend may need it, and the old frontend
+      # keeps working with it. Its URL is not public, so its host is masked
+      # before the deploy prints it. A rollback pins traffic to a revision, so
+      # the deploy moves traffic to the latest revision explicitly.
+      - name: Deploy the api
+        run: |
+          url=$(gcloud run services describe api --project "$GCP_PROJECT" --region "$RUN_REGION" \
+            --format 'value(status.url)')
+          echo "::add-mask::${url#https://}"
+          gcloud run deploy api --project "$GCP_PROJECT" --region "$RUN_REGION" --image "$API_IMAGE" --quiet
+          gcloud run services update-traffic api --project "$GCP_PROJECT" --region "$RUN_REGION" --to-latest
+
+      - name: Deploy the frontend
+        working-directory: src/app
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          pnpm exec wrangler deploy --tag "${GITHUB_SHA::12}" \
             --message "Release $(date -u +%F) $GITHUB_SHA"

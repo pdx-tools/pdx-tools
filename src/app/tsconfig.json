@@ -27,7 +27,6 @@
     "tests/**/*",
     "e2e/**/*",
     "playwright.config.ts",
-    "playwright.smoke.config.ts",
     "server.ts",
   ],
   "exclude": [
