@@ -15,7 +15,7 @@ import { GameIconSprite } from "../../components/icons";
 import { SheetExpansion } from "../../components/SheetExpansion";
 import { mapLink, useProvinceOnMap } from "../../hooks/useProvinceOnMap";
 import { WarFront } from "./WarFront";
-import { forces, warModel } from "./warModel";
+import { forces, shipsLost, warModel } from "./warModel";
 import type { WarModel } from "./warModel";
 
 function UnitCount({
@@ -34,32 +34,18 @@ function UnitCount({
 }
 
 function BattleSideCell({ side, naval }: { side: BattleSide; naval: boolean }) {
-  const units = forces(side, naval);
+  const units = forces(side);
   const stats = side.commander_stats;
   const force = (
     <Tooltip>
       <Tooltip.Trigger asChild>
-        <span>
-          {formatInt(units)}
-          {naval && (units === 1 ? " ship" : " ships")}
-        </span>
+        <span>{formatInt(units)}</span>
       </Tooltip.Trigger>
       <Tooltip.Content>
         <ul>
-          {naval ? (
-            <>
-              <UnitCount icon="heavy_ship" count={side.heavy_ship} />
-              <UnitCount icon="light_ship" count={side.light_ship} />
-              <UnitCount icon="galley" count={side.galley} />
-              <UnitCount icon="transport" count={side.transport} />
-            </>
-          ) : (
-            <>
-              <UnitCount icon="infantry" count={side.infantry} />
-              <UnitCount icon="cavalry" count={side.cavalry} />
-              <UnitCount icon="artillery" count={side.artillery} />
-            </>
-          )}
+          <UnitCount icon="infantry" count={side.infantry} />
+          <UnitCount icon="cavalry" count={side.cavalry} />
+          <UnitCount icon="artillery" count={side.artillery} />
         </ul>
       </Tooltip.Content>
     </Tooltip>
@@ -67,7 +53,9 @@ function BattleSideCell({ side, naval }: { side: BattleSide; naval: boolean }) {
   return (
     <div className="flex flex-col items-end">
       <div className="no-break tabular-nums">
-        {units > 0 && side.losses >= units ? (
+        {naval ? (
+          shipsLost(side.losses)
+        ) : units > 0 && side.losses >= units ? (
           <>{force} wiped</>
         ) : (
           <>
@@ -118,9 +106,13 @@ const battleColumns = (naval: boolean) => [
     header: ({ column }) => (
       <Table.ColumnHeader column={column} title={naval ? "Sea zone" : "Province"} />
     ),
-    cell: ({ row }) => (
-      <span className="underline decoration-dotted underline-offset-2">{row.original.name}</span>
-    ),
+    // The map can go to a sea zone but can't light one, so it isn't dotted
+    cell: ({ row }) =>
+      naval ? (
+        row.original.name
+      ) : (
+        <span className="underline decoration-dotted underline-offset-2">{row.original.name}</span>
+      ),
   }),
 
   battleHelper.accessor((x) => (x.attackerWon ? x.attacker : x.defender).country.name, {

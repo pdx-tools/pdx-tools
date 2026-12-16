@@ -1,17 +1,21 @@
 import type { FortFall, ProvinceConquer } from "@/wasm/wasm_eu4";
 import { addDays, formatIsoDate, parseDate } from "@/features/timeline/date";
+import { formatInt } from "@/lib/format";
 import { check } from "@/lib/isPresent";
 import type { BattleInfo, WarInfo, WarParticipant } from "../../worker/module";
 
-/** A battle that no regiment fought in on the attacking side was fought at sea */
-const isNaval = (x: BattleInfo) =>
-  x.attacker.infantry + x.attacker.cavalry + x.attacker.artillery === 0;
+/** A land battle side's men */
+export const forces = (x: BattleInfo["attacker"]) => x.infantry + x.cavalry + x.artillery;
 
-/** A battle side's regiments, or its ships at sea */
-export const forces = (x: BattleInfo["attacker"], naval: boolean) =>
-  naval
-    ? x.heavy_ship + x.light_ship + x.galley + x.transport
-    : x.infantry + x.cavalry + x.artillery;
+/** A battle that no regiment fought in on the attacking side was fought at sea */
+const isNaval = (x: BattleInfo) => forces(x.attacker) === 0;
+
+/**
+ * A naval battle side's ships lost. Its ships are left out: the game's
+ * count is often of what was left, so a side can lose more than it had.
+ */
+export const shipsLost = (losses: number) =>
+  losses > 0 ? `−${formatInt(losses)} ${losses === 1 ? "ship" : "ships"}` : "No ships lost";
 
 /** A member's part in the war, or the sum of several members' */
 export type Figures = {

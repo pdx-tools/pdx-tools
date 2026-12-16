@@ -20,6 +20,7 @@ import {
   HALF_EDGE,
   ROW,
   forces,
+  shipsLost,
   frontColumns,
   frontLayout,
   frontMarks,
@@ -221,7 +222,7 @@ function MemberName({ member, warEnd }: { member: Member; warEnd: string | undef
   );
 }
 
-/** How many battles a camp won, whose provinces light on the map */
+/** How many battles a camp won, whose provinces light on the map when it can light them */
 function WonCount({
   battles,
   label,
@@ -229,13 +230,15 @@ function WonCount({
 }: {
   battles: BattleInfo[];
   label: string;
-  onMap: OnMap;
+  onMap?: OnMap;
 }) {
   const provinces = [...new Set(battles.map((x) => x.location))];
   return (
     <span>
       {battles.length === 0 ? (
         "No"
+      ) : !onMap ? (
+        formatInt(battles.length)
       ) : (
         <button type="button" {...mapLink(onMap, provinces)}>
           {formatInt(battles.length)}
@@ -271,7 +274,8 @@ export function WarFront({ model }: { model: WarModel }) {
     return <WonCount battles={won} onMap={onMap} label={label} />;
   };
   const seaWon = ({ seaWon: won }: Camp) => (
-    <WonCount battles={won} onMap={onMap} label={won.length === 1 ? "win at sea" : "wins at sea"} />
+    // The map can't light a sea zone
+    <WonCount battles={won} label={won.length === 1 ? "win at sea" : "wins at sea"} />
   );
 
   const toggle = (camp: Camp, open: boolean, label: ReactNode) => (
@@ -472,7 +476,7 @@ function FrontChart({ model, layout }: { model: WarModel; layout: FrontLayout })
     const tipSide = (side: BattleInfo["attacker"], color: string, naval: boolean) =>
       `<div style="display:flex;justify-content:space-between;gap:16px">` +
       `<span><span style="color:${color}">●</span> ${escapeEChartsHtml(side.country.name)}</span>` +
-      `<span>${side.losses ? "−" : ""}${formatInt(side.losses)} of ${formatInt(forces(side, naval))}${naval ? " ships" : ""}</span></div>`;
+      `<span>${naval ? shipsLost(side.losses) : `${side.losses ? "−" : ""}${formatInt(side.losses)} of ${formatInt(forces(side))}`}</span></div>`;
     const battleTip = (x: BattleInfo, naval: boolean) => {
       const victor = (x.attackerWon ? x.attacker : x.defender).country.name;
       return (
