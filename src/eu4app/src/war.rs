@@ -471,6 +471,8 @@ impl Eu4Workspace<'_> {
                 .collect::<Vec<_>>();
             let mut owner = history.owner;
             let mut controller = None;
+            // The camp that held the province before its first fall in the war
+            let mut first_holder = None;
 
             // A day can list several controllers, as when an ally hands over
             // a siege it won. The day's last one holds the province.
@@ -522,12 +524,14 @@ impl Eu4Workspace<'_> {
                 if by_attackers != from_attackers
                     && (!forts.is_empty() || owner.is_some_and(|x| capital(x, date) == Some(id)))
                 {
+                    let first_holder = *first_holder.get_or_insert(from_attackers);
                     result.push(FortFall {
                         date,
                         province_id: id,
                         name: province.name.clone(),
                         taken_by: by.clone(),
                         taken_from: lost.clone(),
+                        retaken: first_holder == by_attackers,
                     });
                 }
             }

@@ -297,6 +297,8 @@ fn fort_fall_matches_a_member_by_a_later_tag() {
     let fall = fall.unwrap();
     let tags = (fall.taken_from.tag, fall.taken_by.tag);
     assert_eq!(tags, (CountryTag::new(*b"PAL"), CountryTag::new(*b"BYZ")));
+    // The Palatinate took Roma from Byzantium on 1557-05-08
+    assert!(fall.retaken);
 }
 
 /// A country's wars are the World › Wars table's, also those it fought
