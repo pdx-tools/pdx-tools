@@ -15,7 +15,7 @@ import { LoadingState } from "@/components/LoadingState";
 import { SheetExpansion } from "../../components/SheetExpansion";
 import { useProvinceOnMap } from "../../hooks/useProvinceOnMap";
 import { LandLosses, PeaceProvinces, WarFront } from "./WarFront";
-import { markBattles, noFocus, select, shipsLost, shown, warModel } from "./warModel";
+import { markBattles, noFocus, select, shipsLost, shown, sideName, warModel } from "./warModel";
 import type { Channel, FrontFocus, Selection, Source, WarModel } from "./warModel";
 
 function BattleSideCell({ side, naval }: { side: BattleSide; naval: boolean }) {
@@ -64,7 +64,7 @@ function BattleDate({ battle }: { battle: BattleInfo }) {
 }
 
 const battleHelper = createColumnHelper<BattleInfo>();
-const battleColumns = (naval: boolean) => [
+const battleColumns = (naval: boolean, sides: readonly [string, string]) => [
   battleHelper.accessor("date", {
     sortFn: "alphanumeric",
     header: ({ column }) => <Table.ColumnHeader column={column} title="Date" />,
@@ -101,7 +101,7 @@ const battleColumns = (naval: boolean) => [
             className="size-2 shrink-0 rounded-full"
             style={{ backgroundColor: attackerWon ? divergingPoles.warm : divergingPoles.cool }}
           />
-          <span className="sr-only">{attackerWon ? "Attackers:" : "Defenders:"}</span>
+          <span className="sr-only">{sides[attackerWon ? 0 : 1]}:</span>
           <Flag size="xs" tag={country.tag} name={country.name} />
         </span>
       );
@@ -111,7 +111,7 @@ const battleColumns = (naval: boolean) => [
   battleHelper.accessor("attacker.losses", {
     sortFn: "basic",
     header: ({ column }) => (
-      <Table.ColumnHeader column={column} className="justify-end" title="Attackers" />
+      <Table.ColumnHeader column={column} className="justify-end" title={sides[0]} />
     ),
     cell: ({ row }) => <BattleSideCell side={row.original.attacker} naval={naval} />,
   }),
@@ -119,13 +119,11 @@ const battleColumns = (naval: boolean) => [
   battleHelper.accessor("defender.losses", {
     sortFn: "basic",
     header: ({ column }) => (
-      <Table.ColumnHeader column={column} className="justify-end" title="Defenders" />
+      <Table.ColumnHeader column={column} className="justify-end" title={sides[1]} />
     ),
     cell: ({ row }) => <BattleSideCell side={row.original.defender} naval={naval} />,
   }),
 ];
-const landColumns = battleColumns(false);
-const navalColumns = battleColumns(true);
 
 /** The verdict, the winner's spoils on the map and the war's dates */
 function WarVerdict({ model }: { model: WarModel }) {
@@ -173,11 +171,13 @@ type OnSelect = (channel: Channel, source: Source, selection: Selection | null) 
 function Battles({
   battles,
   naval,
+  sides,
   focus,
   onSelect,
 }: {
   battles: BattleInfo[];
   naval: boolean;
+  sides: readonly [string, string];
   focus: FrontFocus;
   onSelect: OnSelect;
 }) {
@@ -190,6 +190,11 @@ function Battles({
     return mine.length > 0 ? new Set(mine) : unfocused;
   }, [mark, battles]);
   // The table renders once for its battles, not for each focus, which only its dates follow
+  const [attackers, defenders] = sides;
+  const columns = useMemo(
+    () => battleColumns(naval, [attackers, defenders]),
+    [naval, attackers, defenders],
+  );
   const table = useMemo(() => {
     // A row in focus rings its mark in the chart
     const ring = (channel: Channel, row: BattleInfo | null) =>
@@ -201,7 +206,7 @@ function Battles({
     return (
       <DataTable
         size="small"
-        columns={naval ? navalColumns : landColumns}
+        columns={columns}
         data={battles}
         initialSorting={[{ id: "date", desc: false }]}
         onRow={{
@@ -219,7 +224,7 @@ function Battles({
         }}
       />
     );
-  }, [battles, naval, onMap, onSelect]);
+  }, [battles, columns, naval, onMap, onSelect]);
   return (
     <section className="flex flex-col gap-2">
       <h3 className="text-lg">
@@ -245,7 +250,8 @@ function WarReport({ model }: { model: WarModel }) {
     dispatch("reset");
   }
   const onSelect = useCallback<OnSelect>((...action) => dispatch(action), []);
-  const tables = { focus, onSelect };
+  const sides = useMemo(() => [sideName(model, true), sideName(model, false)] as const, [model]);
+  const tables = { focus, onSelect, sides };
   return (
     <div className="flex flex-col gap-8">
       <WarFront model={model} {...tables} />

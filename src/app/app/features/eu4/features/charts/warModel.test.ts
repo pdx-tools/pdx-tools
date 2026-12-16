@@ -16,6 +16,7 @@ import {
   sameMark,
   select,
   shown,
+  sideName,
   swarm,
   warModel,
 } from "./warModel";
@@ -166,6 +167,14 @@ describe("warModel", () => {
     // Those still in the war at its end, or at the save, exit on that day
     expect(exits("1525-01-01")).toEqual(["C"]);
     expect(exits(undefined)).toEqual(["C"]);
+  });
+
+  it("names a side by its war leader, a plural name without another s", () => {
+    const model = warModel(war([member("Austria", 1)], [member("Marathas", 1)]));
+    expect([sideName(model, true), sideName(model, false)]).toEqual([
+      "Austria's side",
+      "Marathas' side",
+    ]);
   });
 
   it("counts battles won on land and at sea apart", () => {

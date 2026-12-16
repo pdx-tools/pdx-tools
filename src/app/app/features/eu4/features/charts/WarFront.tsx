@@ -23,6 +23,7 @@ import {
   SEA_LINE,
   axisLabels,
   battleLeaders,
+  sideName,
   costly,
   coverage,
   forces,
@@ -436,7 +437,9 @@ function TipSide({
   attacking,
   naval,
   leader,
+  name,
 }: {
+  name: string;
   side: BattleInfo["attacker"];
   attacking: boolean;
   naval: boolean;
@@ -447,8 +450,10 @@ function TipSide({
     <div>
       <div className="flex flex-wrap justify-between gap-x-4">
         <span>
-          <span style={{ color: campColor(attacking) }}>●</span> {campName(attacking)}, led by{" "}
-          {side.country.name}
+          {/* The dot's color and the order name the side, which the header names in full */}
+          <span style={{ color: campColor(attacking) }}>●</span>{" "}
+          <span className="sr-only">{name}, </span>
+          led by {side.country.name}
           {!leader && <span className={muted}> (not listed as a member)</span>}
         </span>
         <span className="ml-auto tabular-nums">
@@ -482,12 +487,24 @@ function BattleTip({
       </div>
       <div className={cx("mb-1", muted)}>
         {naval && "Naval battle · "}
-        {campName(battle.attackerWon)} won
+        {sideName(model, battle.attackerWon)} won
         {!naval && costly(battle) && " at a cost"}
-        {!naval && ` · ${formatInt(menLost(battle))} men lost, both sides`}
+        {!naval && ` · ${formatInt(menLost(battle))} men lost in all`}
       </div>
-      <TipSide side={battle.attacker} attacking naval={naval} leader={leaders.attacker} />
-      <TipSide side={battle.defender} attacking={false} naval={naval} leader={leaders.defender} />
+      <TipSide
+        side={battle.attacker}
+        attacking
+        naval={naval}
+        leader={leaders.attacker}
+        name={sideName(model, true)}
+      />
+      <TipSide
+        side={battle.defender}
+        attacking={false}
+        naval={naval}
+        leader={leaders.defender}
+        name={sideName(model, false)}
+      />
     </>
   );
 }
@@ -507,9 +524,12 @@ function MarkTip({ mark, model }: { mark: Mark; model: WarModel }) {
       return (
         <>
           <div className={cx("mb-1", muted)}>
-            {formatInt(battles.length)} naval battles · {campName(battles[0].attackerWon)} won all
+            {formatInt(battles.length)} naval battles · {sideName(model, battles[0].attackerWon)}{" "}
+            won all
           </div>
-          <div className={cx("text-right", muted)}>ships lost: attackers · defenders</div>
+          <div className={cx("text-right", muted)}>
+            ships lost: {model.war.attackers.original.name} · {model.war.defenders.original.name}
+          </div>
           {battles.slice(0, shown).map((x, i) => (
             <div key={i} className="flex justify-between gap-x-4">
               <span>
@@ -555,10 +575,10 @@ function describe(model: WarModel, battle: BattleInfo) {
         ? `${formatInt(units)} wiped`
         : `lost ${formatInt(x.losses)} of ${formatInt(units)}`;
     const unlisted = leader ? "" : " (not listed as a member)";
-    return `${campName(attacking)}, led by ${x.country.name}${unlisted}: ${lost}`;
+    return `${sideName(model, attacking)}, led by ${x.country.name}${unlisted}: ${lost}`;
   };
   return (
-    `${battle.name}, ${battle.date}. ${campName(battle.attackerWon)} won` +
+    `${battle.name}, ${battle.date}. ${sideName(model, battle.attackerWon)} won` +
     `${costly(battle) ? " at a cost" : ""}. ${formatInt(menLost(battle))} men lost, both sides. ` +
     `${side(battle.attacker, true, leaders.attacker)}. ${side(battle.defender, false, leaders.defender)}.`
   );

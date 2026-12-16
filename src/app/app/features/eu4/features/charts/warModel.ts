@@ -151,6 +151,12 @@ export function warModel(war: WarInfo, from?: string) {
   return { war, end, landBattles, navalBattles, attackers, defenders, leaders };
 }
 
+/** A war's side by its leader, which a battle names rather than its own attacker and defender */
+export const sideName = ({ war }: WarModel, attacking: boolean) => {
+  const { name } = (attacking ? war.attackers : war.defenders).original;
+  return `${name}${name.endsWith("s") ? "'" : "'s"} side`;
+};
+
 /** The members that led a battle's sides, where they're listed */
 export const battleLeaders = (model: WarModel, battle: BattleInfo) =>
   model.leaders.get(battle) ?? { attacker: undefined, defender: undefined };
