@@ -571,13 +571,24 @@ function FrontChart({ model, layout }: { model: WarModel; layout: FrontLayout })
         axisTick: { show: false },
         splitLine: { show: false },
         axisLabel: { show: false },
-        // A cursor through every lane: who was still in the war at this battle?
+        // On the front's lower edge, so the cursor's date covers the years there
+        position: "top",
+        offset: -(front.y + front.h - top),
+        // A cursor through every lane: who was still in the war, and when?
         axisPointer: {
           show: true,
           type: "line",
           snap: false,
           triggerTooltip: false,
-          label: { show: false },
+          label: {
+            show: true,
+            margin: 3,
+            padding: [3, 4],
+            fontSize: 11,
+            color: isDark ? "#e2e8f0" : "#111827",
+            backgroundColor: isDark ? "#1e293b" : "#f3f4f6",
+            formatter: ({ value }) => new Date(Number(value)).toISOString().slice(0, 10),
+          },
           lineStyle: { color: ink, width: 1, type: [3, 3] },
         },
       },
@@ -607,30 +618,43 @@ function FrontChart({ model, layout }: { model: WarModel; layout: FrontLayout })
               style: { stroke, lineWidth: 1 },
             });
             const children: Element[] = [hline(ya), hline(yb)];
-            // Whole years, at least 44px apart and clear of both edges
-            const perYear = (x1 - x0) / ((stop - start) / 31557600000);
-            const step = [1, 2, 5, 10, 20, 50, 100].find((s) => s * perYear >= 44) ?? 100;
-            const first = new Date(start).getUTCFullYear() + 1;
-            for (
-              let year = Math.ceil(first / step) * step;
-              Date.UTC(year, 0, 1) < stop;
-              year += step
-            ) {
-              const x = X(Date.UTC(year, 0, 1));
-              if (x > x0 + 16 && x < x1 - 16) {
-                children.push({
-                  type: "text",
-                  x,
-                  y: (ya + yb) / 2,
-                  style: {
-                    text: String(year),
-                    fill: ink,
-                    font: font(12),
-                    align: "center",
-                    verticalAlign: "middle",
-                  },
-                });
+            // Whole years at least 44px apart and clear of both edges, or
+            // in a short war, months, so the axis has two anchors
+            const perMonth = (x1 - x0) / ((stop - start) / 2629800000);
+            const ticks = (months: number) => {
+              const from = new Date(start);
+              const at: [number, string][] = [];
+              // Months since year 0, the first after the start that the step divides
+              let month = from.getUTCFullYear() * 12 + from.getUTCMonth() + 1;
+              for (month = Math.ceil(month / months) * months; ; month += months) {
+                const t = Date.UTC(Math.floor(month / 12), month % 12, 1);
+                if (t >= stop) break;
+                const x = X(t);
+                const label =
+                  month % 12 === 0
+                    ? String(Math.floor(month / 12))
+                    : new Date(t).toLocaleString("en-US", { month: "short", timeZone: "UTC" });
+                if (x > x0 + 16 && x < x1 - 16) at.push([x, label]);
               }
+              return at;
+            };
+            const steps = [12, 24, 60, 120, 240, 600, 1200];
+            const years = ticks(steps.find((s) => s * perMonth >= 44) ?? 1200);
+            const labels =
+              years.length >= 2 ? years : ticks([1, 2, 3, 6].find((s) => s * perMonth >= 44) ?? 12);
+            for (const [x, text] of labels) {
+              children.push({
+                type: "text",
+                x,
+                y: (ya + yb) / 2,
+                style: {
+                  text,
+                  fill: ink,
+                  font: font(12),
+                  align: "center",
+                  verticalAlign: "middle",
+                },
+              });
             }
             for (const { b, label, tinted } of scales) {
               if (tinted) {
