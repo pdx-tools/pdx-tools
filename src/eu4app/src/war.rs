@@ -196,12 +196,15 @@ impl Eu4Workspace<'_> {
 
         for (date, event) in &war.history.events {
             match event {
+                // A member that rejoins is back in the war, so its earlier exit goes
                 WarEvent::AddAttacker(x) => {
                     joined.insert(x, date);
+                    exited.remove(x);
                     attackers.insert(x);
                 }
                 WarEvent::AddDefender(x) => {
                     joined.insert(x, date);
+                    exited.remove(x);
                 }
                 WarEvent::RemoveAttacker(x) => {
                     exited.insert(x, date);
