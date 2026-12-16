@@ -5,6 +5,8 @@ interface SideBarContainerContext {
   containerRef: RefObject<HTMLDivElement | null>;
   /** The side bar that this one opened over */
   parent: SideBarContainerContext | undefined;
+  /** Fold the side bar back from covering the map, done once it has */
+  fold?: () => Promise<void>;
 }
 
 const SideBarContainerContext = React.createContext<SideBarContainerContext | undefined>(undefined);
@@ -13,16 +15,18 @@ interface SideBarContainerProviderProps {
   children: React.ReactNode;
   /** The side bar's element, when it already has a ref */
   containerRef?: RefObject<HTMLDivElement | null>;
+  fold?: () => Promise<void>;
 }
 
 export const SideBarContainerProvider = ({
   children,
   containerRef: given,
+  fold,
 }: SideBarContainerProviderProps) => {
   const own = useRef<HTMLDivElement>(null);
   const parent = React.useContext(SideBarContainerContext);
   return (
-    <SideBarContainerContext.Provider value={{ containerRef: given ?? own, parent }}>
+    <SideBarContainerContext.Provider value={{ containerRef: given ?? own, parent, fold }}>
       {children}
     </SideBarContainerContext.Provider>
   );

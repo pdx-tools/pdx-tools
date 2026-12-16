@@ -27,7 +27,10 @@ export function useProvinceOnMap() {
       hover: highlight.hover,
       focus: highlight.focus,
       go: (provinces: number | readonly number[]) =>
-        void panToProvince(provinces, coveredWidth(sheet)),
+        void (async () => {
+          await sheet.fold?.();
+          await panToProvince(provinces, coveredWidth(sheet));
+        })(),
     }),
     [highlight, panToProvince, sheet],
   );

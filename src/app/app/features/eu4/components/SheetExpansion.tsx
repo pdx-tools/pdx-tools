@@ -41,9 +41,15 @@ export const SheetExpansion = ({
       returnTo.current = focused;
     }
   }, [open, shows]);
+  // A pan from within folds an expanded sheet first, once its width has eased back
+  const fold = async () => {
+    if (!expanded) return;
+    setExpanded(false);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  };
   return (
     // Pans from within keep what's shown clear of the sheet as well as the drawer under it
-    <SideBarContainerProvider containerRef={content}>
+    <SideBarContainerProvider containerRef={content} fold={fold}>
       <Sheet modal={false} open={open} onOpenChange={onOpenChange}>
         <Sheet.Content
           ref={content}
