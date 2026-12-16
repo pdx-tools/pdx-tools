@@ -213,7 +213,14 @@ jobs:
           - os: windows-latest
             suite: app-tests
             with_tokens: true
-    name: build / ${{ matrix.os }} / ${{ matrix.suite }}
+            dev_drive: true
+          # TEMPORARY: the same job on NTFS, to time the Dev Drive.
+          - os: windows-latest
+            suite: app-tests
+            with_tokens: true
+            dev_drive: false
+            variant: ' / ntfs'
+    name: build / ${{ matrix.os }} / ${{ matrix.suite }}${{ matrix.variant }}
     env: &build-env
       ASSET_CACHE_PATHS: |
         assets/game-bundles
@@ -228,22 +235,24 @@ jobs:
           allow-unsafe-pr-checkout: true
           persist-credentials: false
       # The README tells Windows contributors to build on a Dev Drive, so CI
-      # does too. The drive holds the build output; the trust matches the
-      # default of a Dev Drive made in Windows Settings.
+      # does too. The trust matches the default of a Dev Drive made in
+      # Windows Settings. Node cannot list a folder where a volume is
+      # mounted, so the drive is outside the workspace and `target` links to
+      # a folder on it.
       - name: Set up a Dev Drive
-        if: runner.os == 'Windows'
+        if: matrix.dev_drive
         uses: samypr100/setup-dev-drive@v4
         with:
           drive-size: 40GB
-          mount-path: ${{ github.workspace }}/target
+          mount-path: ${{ github.workspace }}/../dev-drive
           trusted-dev-drive: true
-      # TEMPORARY: confirm the trust and the volume root contents.
-      - name: Inspect the Dev Drive
-        if: runner.os == 'Windows'
-        shell: bash
+      - name: Build on the Dev Drive
+        if: matrix.dev_drive
+        shell: pwsh
         run: |
-          ls -la target
-          fsutil devdrv query target || true
+          New-Item -ItemType Directory -Path "$env:DEV_DRIVE\target" | Out-Null
+          New-Item -ItemType Junction -Path target -Target "$env:DEV_DRIVE\target" | Out-Null
+          fsutil devdrv query "$env:DEV_DRIVE"
       # Releases are not built on Windows, so CI on Windows uses a release
       # profile that compiles faster.
       - name: Relax the release profile on Windows
@@ -307,7 +316,8 @@ jobs:
       # entries out of the repository cache limit. Runs from
       # pull_request_target have the master ref but pull request code.
       - name: Cache Rust dependencies
-        if: matrix.with_tokens
+        # TEMPORARY: Windows builds cold to compare the Dev Drive with NTFS.
+        if: matrix.with_tokens && runner.os != 'Windows'
         uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.suite }}
@@ -506,6 +516,7 @@ jobs:
           - os: windows-latest
             suite: rust-tests
             with_tokens: true
+            dev_drive: true
     name: build / ${{ matrix.os }} / ${{ matrix.suite }}
     env: *build-env
     steps: *build-steps
