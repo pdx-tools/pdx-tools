@@ -5,7 +5,7 @@ import type { BattleInfo, WarInfo } from "../../worker/module";
 import {
   RMIN,
   axisLabels,
-  costly,
+  pyrrhic,
   coverage,
   frontColumns,
   frontLayout,
@@ -273,11 +273,15 @@ describe("swarm", () => {
   });
 });
 
-describe("costly", () => {
-  it("is a win that cost the victor more men than the side it beat", () => {
-    expect(costly(fought("1521-01-01", true, [500, 100]))).toBe(true);
-    expect(costly(fought("1521-01-01", false, [500, 100]))).toBe(false);
-    expect(costly(fought("1521-01-01", false, [100, 500]))).toBe(true);
+describe("pyrrhic", () => {
+  // Each side fields 10,000 men
+  it("is a win that cost the victor far more than the side it beat, and much of its army", () => {
+    expect(pyrrhic(fought("1521-01-01", true, [3000, 1000]))).toBe(true);
+    expect(pyrrhic(fought("1521-01-01", false, [1000, 3000]))).toBe(true);
+    // A win that cost a little more
+    expect(pyrrhic(fought("1521-01-01", true, [3000, 2500]))).toBe(false);
+    // Twice the loser's dead, but a fifth of the victor's army
+    expect(pyrrhic(fought("1521-01-01", true, [2000, 1000]))).toBe(false);
   });
 });
 

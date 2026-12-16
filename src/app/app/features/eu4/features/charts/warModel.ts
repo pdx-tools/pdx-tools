@@ -208,9 +208,11 @@ const GAP = 0.5;
 /** Both sides' men lost in a land battle */
 export const menLost = (x: BattleInfo) => x.attacker.losses + x.defender.losses;
 
-/** A win in which the victor lost more men than the side that it beat */
-export const costly = (x: BattleInfo) =>
-  x.attackerWon ? x.attacker.losses > x.defender.losses : x.defender.losses > x.attacker.losses;
+/** A pyrrhic win: the victor lost half again the men of the side it beat, and a quarter of its army */
+export const pyrrhic = (x: BattleInfo) => {
+  const [won, beat] = x.attackerWon ? [x.attacker, x.defender] : [x.defender, x.attacker];
+  return won.losses >= 1.5 * beat.losses && won.losses >= 0.25 * forces(won);
+};
 
 /**
  * Distances from an axis that pack circles outward from it without overlap,

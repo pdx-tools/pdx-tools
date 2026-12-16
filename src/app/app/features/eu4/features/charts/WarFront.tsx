@@ -24,7 +24,7 @@ import {
   axisLabels,
   battleLeaders,
   sideName,
-  costly,
+  pyrrhic,
   coverage,
   forces,
   frontColumns,
@@ -487,8 +487,8 @@ function BattleTip({
       </div>
       <div className={cx("mb-1", muted)}>
         {naval && "Naval battle · "}
-        {sideName(model, battle.attackerWon)} won
-        {!naval && costly(battle) && " at a cost"}
+        {!naval && pyrrhic(battle) ? "Pyrrhic victory" : "Victory"} for{" "}
+        {(battle.attackerWon ? battle.attacker : battle.defender).country.name}
         {!naval && ` · ${formatInt(menLost(battle))} casualties`}
       </div>
       <TipSide
@@ -578,8 +578,9 @@ function describe(model: WarModel, battle: BattleInfo) {
     return `${sideName(model, attacking)}, led by ${x.country.name}${unlisted}: ${lost}`;
   };
   return (
-    `${battle.name}, ${battle.date}. ${sideName(model, battle.attackerWon)} won` +
-    `${costly(battle) ? " at a cost" : ""}. ${formatInt(menLost(battle))} casualties. ` +
+    `${battle.name}, ${battle.date}. ${pyrrhic(battle) ? "Pyrrhic victory" : "Victory"} for ` +
+    `${sideName(model, battle.attackerWon)}, led by ${(battle.attackerWon ? battle.attacker : battle.defender).country.name}. ` +
+    `${formatInt(menLost(battle))} casualties. ` +
     `${side(battle.attacker, true, leaders.attacker)}. ${side(battle.defender, false, leaders.defender)}.`
   );
 }
@@ -637,9 +638,9 @@ function SwarmKey({
         </span>,
       ]
     : [
-        model.landBattles.some(costly) && (
-          <span key="costly" className="inline-flex items-center gap-1">
-            {ring(4)}costly win
+        model.landBattles.some(pyrrhic) && (
+          <span key="pyrrhic" className="inline-flex items-center gap-1">
+            {ring(4)}pyrrhic victory
           </span>
         ),
         marks.forts.some((x) => x.falls.some((fall) => fall.retaken)) && (
@@ -1312,8 +1313,8 @@ function FrontChart({
       const color = campColor(circle.attacking);
       const [cx, cy] = [circle.x, Y(circle.y)];
       children.push(
-        // A win that cost more is hollow
-        costly(circle.battle)
+        // A pyrrhic win is hollow
+        pyrrhic(circle.battle)
           ? {
               type: "circle",
               z2: 5,
@@ -1493,7 +1494,7 @@ function FrontFocusLayer({
               const color = campColor(attacking);
               return (
                 <g key={i}>
-                  {costly(battle) ? (
+                  {pyrrhic(battle) ? (
                     <circle
                       cx={x}
                       cy={Y(y)}
