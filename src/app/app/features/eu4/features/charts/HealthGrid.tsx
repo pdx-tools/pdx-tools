@@ -204,29 +204,6 @@ const columns = [
     cell: (info) => <LandForceStrengthTooltip force={info.row.original.armedForces} />,
   }),
 
-  columnHelper.accessor("landForceLimit", {
-    sortFn: healthSort,
-    header: ({ column }) => (
-      <Table.ColumnHeader
-        column={column}
-        className="justify-end"
-        title={iconSpriteTitle.land_force_limit}
-        icon={<GameIconSprite src="land_force_limit" alt="" />}
-      />
-    ),
-    meta: {
-      className: (x: HealthStat) => cx("no-break text-right", colorToClass(x.color)),
-    },
-    cell: ({ row, getValue }) => (
-      <CountryStatPopover
-        tag={row.original.tag}
-        name={row.original.name}
-        stat="landForceLimit"
-        summary={{ total: getValue().value, range: getValue().range }}
-      />
-    ),
-  }),
-
   columnHelper.accessor("netManpower", {
     sortFn: healthSort,
     header: ({ column }) => (
@@ -474,7 +451,6 @@ export const HealthGrid = () => {
               ["army_tradition", x.armyTradition.value],
               ["manpower_balance", x.netManpower.value],
               ["force_strength", x.forceStrength.value],
-              ["land_force_limit", x.landForceLimit.value],
               ["professionalism", x.professionalism.value],
               ["admiral_fire", x.bestAdmiral.fire],
               ["admiral_shock", x.bestAdmiral.shock],

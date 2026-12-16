@@ -593,7 +593,6 @@ pub struct CountryHealth {
     pub army_tradition: HealthDatum,
     pub net_manpower: HealthDatum,
     pub force_strength: HealthDatum,
-    pub land_force_limit: HealthStat,
     pub professionalism: HealthDatum,
     pub max_manpower: HealthDatum,
 

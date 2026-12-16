@@ -35,7 +35,6 @@ impl Eu4Workspace<'_> {
             corruption: f32,
             land_morale: StatSummary,
             discipline: StatSummary,
-            land_force_limit: StatSummary,
         }
 
         impl CountryHealthDatum {
@@ -103,7 +102,6 @@ impl Eu4Workspace<'_> {
                     professionalism: country.army_professionalism,
                     land_morale: stat(CountryStat::LandMorale),
                     discipline: stat(CountryStat::Discipline),
-                    land_force_limit: stat(CountryStat::LandForceLimit),
                 }
             })
             .collect();
@@ -143,11 +141,6 @@ impl Eu4Workspace<'_> {
             .iter()
             .map(|x| x.armed_forces.army_size)
             .fold(0., f32::max);
-
-        let max_land_force_limit = countries
-            .iter()
-            .map(|x| x.land_force_limit.total)
-            .fold(1., f64::max);
 
         let max_max_manpower = countries
             .iter()
@@ -296,13 +289,6 @@ impl Eu4Workspace<'_> {
                     force_strength: HealthDatum {
                         value: standard_regiments,
                         color: (standard_regiments * blue_max / max_force_strength) as u8,
-                    },
-
-                    land_force_limit: HealthStat {
-                        value: country.land_force_limit.total,
-                        range: country.land_force_limit.range,
-                        color: (country.land_force_limit.total * f64::from(blue_max)
-                            / max_land_force_limit) as u8,
                     },
 
                     professionalism: HealthDatum {
