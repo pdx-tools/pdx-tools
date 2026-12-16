@@ -344,10 +344,15 @@ jobs:
           case "${{ matrix.suite }}" in
             no-tokens) mise run test:wasm; mise run build:app ;;
             rust-tests)
-              mise run test:cargo
-              # Render again on OpenGL ES, which shares WebGL2's shaders
               if [ "$RUNNER_OS" = "Linux" ]; then
+                mise run test:cargo
+                # Render again on OpenGL ES, which shares WebGL2's shaders
                 WGPU_BACKEND=gl mise exec -- cargo test -p pdx-map --test headless_render
+              else
+                # The wasm crates ship as wasm, so Linux tests them for every
+                # OS. Skipping them saves a build of 5 minutes on Windows.
+                mise run tokenize
+                mise exec -- cargo test --workspace --exclude 'wasm-*'
               fi
               ;;
             app-tests) mise run "$app_tests" ::: typecheck; mise run build:app ;;
