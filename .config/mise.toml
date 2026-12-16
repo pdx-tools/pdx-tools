@@ -374,8 +374,22 @@ run = "cargo build --package pdx-admin-cli --release"
 description = "Build the api container image. The api compiles inside the image so that it links against the runtime glibc."
 run = "docker build -t ghcr.io/pdx-tools/api:nightly -f ./dev/api.dockerfile ."
 
+[tasks."admin:release"]
+description = "Release master with the Release workflow on GitHub Actions"
+run = [
+    "gh workflow run release.yml --ref master",
+    "echo 'Follow it with: gh run watch'",
+]
+
+# The Release workflow builds the frontend and the api with this task. It
+# compiles the game data from the catalog bundles first, because the game data
+# in assets/game has no format version, and the frontend and api embed it.
 [tasks."release:build"]
-depends = ["build:app --release", "release:build:docker"]
+run = [
+    { task = "admin:assets:sync" },
+    { task = "admin:assets:compile:all" },
+    { tasks = ["build:app --release", "release:build:docker"] },
+]
 
 [tasks."bench:wasm"]
 description = "Run benchmarks in wasm"
