@@ -135,10 +135,8 @@ jobs:
           echo "id=$id" >> "$GITHUB_OUTPUT"
           echo "url=$url" >> "$GITHUB_OUTPUT"
 
-      - name: Install a software GPU and Chromium
-        run: |
-          sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers libegl1 libegl-mesa0 libgl1-mesa-dri
-          pnpm --dir src/app exec playwright install --with-deps chromium
+      - name: Install Chromium
+        run: pnpm --dir src/app exec playwright install --with-deps chromium
 
       - name: Smoke test the frontend
         working-directory: src/app
@@ -170,14 +168,16 @@ jobs:
           id_token_include_email: true
           create_credentials_file: false
 
-      # The smoke test cached these saves. Screenshots use the embedded game data.
+      # Screenshots use the game data embedded in the api.
       - name: Check the api
         env:
           API: ${{ steps.api.outputs.candidate }}
           ID_TOKEN: ${{ steps.invoker.outputs.id_token }}
-          EU4_SAVE: assets/saves/eu4/ita1.eu4
-          EU5_SAVE: assets/saves/eu5/SP_MLO_1617_04_01_166d38a1-bffb-4182-9e37-9540b0c2ac4f.eu5
+          EU4_SAVE: ${{ runner.temp }}/ita1.eu4
+          EU5_SAVE: ${{ runner.temp }}/SP_MLO_1617_04_01_166d38a1-bffb-4182-9e37-9540b0c2ac4f.eu5
         run: |
+          curl -fsS -o "$EU4_SAVE" "https://cdn-dev.pdx.tools/eu4-saves/$(basename "$EU4_SAVE")"
+          curl -fsS -o "$EU5_SAVE" "https://cdn-dev.pdx.tools/eu5-saves/$(basename "$EU5_SAVE")"
           post() {
             curl --http2 --fail-with-body -sS -H "Authorization: Bearer $ID_TOKEN" \
               -H "Content-Type: application/octet-stream" --data-binary "@$2" "$API$1" "${@:3}"
