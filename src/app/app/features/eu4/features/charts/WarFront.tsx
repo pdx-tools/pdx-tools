@@ -483,7 +483,7 @@ function BattleTip({
       <div className={cx("mb-1", muted)}>
         {naval && "Naval battle · "}
         {campName(battle.attackerWon)} won
-        {!naval && costly(battle) && ", losing more"}
+        {!naval && costly(battle) && " at a cost"}
         {!naval && ` · ${formatInt(menLost(battle))} men lost, both sides`}
       </div>
       <TipSide side={battle.attacker} attacking naval={naval} leader={leaders.attacker} />
@@ -559,7 +559,7 @@ function describe(model: WarModel, battle: BattleInfo) {
   };
   return (
     `${battle.name}, ${battle.date}. ${campName(battle.attackerWon)} won` +
-    `${costly(battle) ? ", losing more" : ""}. ${formatInt(menLost(battle))} men lost, both sides. ` +
+    `${costly(battle) ? " at a cost" : ""}. ${formatInt(menLost(battle))} men lost, both sides. ` +
     `${side(battle.attacker, true, leaders.attacker)}. ${side(battle.defender, false, leaders.defender)}.`
   );
 }
@@ -619,7 +619,7 @@ function SwarmKey({
     : [
         model.landBattles.some(costly) && (
           <span key="costly" className="inline-flex items-center gap-1">
-            {ring(4)}won, losing more
+            {ring(4)}costly win
           </span>
         ),
         marks.forts.some((x) => x.falls.some((fall) => fall.retaken)) && (
