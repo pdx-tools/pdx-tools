@@ -1,7 +1,7 @@
 use eu4save::{
     CountryTag, Eu4Date, ProvinceId, TagResolver, TagResolverDated,
     models::{ProvinceEvent, WarEvent},
-    query::{ProvinceOwners, Query},
+    query::{NationEventKind, NationEvents, ProvinceOwners, Query},
 };
 use std::collections::HashMap;
 
@@ -35,26 +35,27 @@ const REBELS: CountryTag = CountryTag::new(*b"REB");
 
 /// Replays the owner and controller history of all provinces up to a date.
 ///
-/// Saves do not record when an occupation ends at the end of a war. To find
-/// it, the replay keeps the occupations of each pair of nations at war, and
-/// gives the provinces back to their owners when a war between the pair ends.
+/// Saves do not record when an occupation ends at a peace. To find it, the
+/// replay keeps the occupations of each pair of nations at war, and gives the
+/// provinces back to their owners when the pair makes peace: when their war
+/// ends, or when either of them leaves it in a separate peace.
 #[derive(Debug)]
 pub struct ProvinceControl {
-    owners: Vec<Owner>,
-    controllers: Vec<DatedTag>,
+    owners: Vec<Holder>,
+    controllers: Vec<Holder>,
     conflicts: HashMap<(CountryTag, CountryTag), Vec<ProvinceId>>,
-    tracking: ProvinceTracking,
     events: Vec<ControlEvent>,
     event_index: usize,
 
     /// The state at the start date, kept so a rewind is a copy and not a
     /// second pass over the save.
-    initial_owners: Vec<Owner>,
-    initial_controllers: Vec<DatedTag>,
+    initial_owners: Vec<Holder>,
+    initial_controllers: Vec<Holder>,
 }
 
+/// The owner or controller of a province
 #[derive(Debug, Clone, Copy)]
-struct Owner {
+struct Holder {
     recorded: DatedTag,
     nation: CountryTag,
 }
@@ -69,16 +70,14 @@ struct ControlEvent {
 enum ControlEventKind {
     Owner {
         province: ProvinceId,
-        new_owner: CountryTag,
-        nation: CountryTag,
+        owner: Holder,
     },
     Controller {
         province: ProvinceId,
-        new_controller: CountryTag,
-        nation: CountryTag,
+        controller: Holder,
     },
-    WarEnded {
-        participants: Vec<(CountryTag, CountryTag)>,
+    Peace {
+        pairs: Vec<(CountryTag, CountryTag)>,
     },
 }
 
@@ -90,6 +89,13 @@ fn nation(tag_resolver: &TagResolver, tag: CountryTag, date: Eu4Date) -> Country
         .resolve(tag, date)
         .map(|x| x.stored)
         .unwrap_or(tag)
+}
+
+fn holder(tag_resolver: &TagResolver, tag: CountryTag, date: Eu4Date) -> Holder {
+    Holder {
+        recorded: DatedTag { date, tag },
+        nation: nation(tag_resolver, tag, date),
+    }
 }
 
 fn slot(province: ProvinceId) -> usize {
@@ -105,10 +111,142 @@ fn nation_pair(a: CountryTag, b: CountryTag) -> (CountryTag, CountryTag) {
     if a > b { (b, a) } else { (a, b) }
 }
 
+/// Return the controller at the end of each day of province history.
+///
+/// A day's entries are read in order: an owner takes control, as at a peace
+/// or an inheritance, even if it already owned the province, and a
+/// controller takes it from them. A day can list
+/// several controllers, as when a siege is handed to an ally, and the last
+/// one holds the province.
+///
+/// When a nation switches tags, the save lists its new tag as a controller of
+/// each province that it holds, dated on the day it took the province, after
+/// that day's capture. Such an entry is no change of hands, and is skipped:
+/// on that day the tag may belong to another country or to none.
+fn controller_changes(
+    query: &Query,
+    nation_events: &[NationEvents],
+    tag_resolver: &TagResolver,
+) -> Vec<ControlEvent> {
+    let mut adoptions: HashMap<CountryTag, Vec<(Eu4Date, CountryTag)>> = HashMap::new();
+    for nation in nation_events {
+        for event in &nation.events {
+            if let NationEventKind::TagSwitch(tag) = event.kind {
+                adoptions
+                    .entry(tag)
+                    .or_default()
+                    .push((event.date, nation.stored));
+            }
+        }
+    }
+
+    let renamed = |current, tag, date| {
+        let current = nation(tag_resolver, current, date);
+        adoptions.get(&tag).is_some_and(|switches| {
+            switches
+                .iter()
+                .any(|&(switched, by)| switched >= date && by == current)
+        })
+    };
+
+    let mut result = Vec::new();
+    for (&province, data) in &query.save().game.provinces {
+        let mut controller = data.history.owner;
+        for day in data.history.events.chunk_by(|(a, _), (b, _)| a == b) {
+            let date = day[0].0;
+            let mut day_controller = None;
+            for (_, event) in day {
+                day_controller = match event {
+                    ProvinceEvent::Owner(tag) => Some(*tag),
+                    ProvinceEvent::Controller(x)
+                        if x.tag != REBELS
+                            && !day_controller
+                                .or(controller)
+                                .is_some_and(|current| renamed(current, x.tag, date)) =>
+                    {
+                        Some(x.tag)
+                    }
+                    _ => continue,
+                };
+            }
+
+            if let Some(tag) = day_controller {
+                controller = Some(tag);
+                result.push(ControlEvent {
+                    date,
+                    kind: ControlEventKind::Controller {
+                        province,
+                        controller: holder(tag_resolver, tag, date),
+                    },
+                });
+            }
+        }
+    }
+
+    result
+}
+
+/// Return the peaces of each war: a member that leaves makes peace with the
+/// other side, and a war that ends makes peace between its sides.
+fn peaces(query: &Query, tag_resolver: &TagResolver) -> Vec<ControlEvent> {
+    let save = query.save();
+    let ended = save.game.previous_wars.iter().map(|x| (&x.history, true));
+    let ongoing = save.game.active_wars.iter().map(|x| (&x.history, false));
+
+    let mut result = Vec::new();
+    for (history, has_ended) in ended.chain(ongoing) {
+        // Use the nation and not the tag. A tag switch during the war gives
+        // the peace a different tag than the occupation, and the occupation
+        // then stays forever.
+        let mut attackers = Vec::new();
+        let mut defenders = Vec::new();
+        for (date, event) in &history.events {
+            let (member, enemies) = match event {
+                WarEvent::AddAttacker(x) => {
+                    attackers.push(nation(tag_resolver, *x, *date));
+                    continue;
+                }
+                WarEvent::AddDefender(x) => {
+                    defenders.push(nation(tag_resolver, *x, *date));
+                    continue;
+                }
+                WarEvent::RemoveAttacker(x) => (nation(tag_resolver, *x, *date), &defenders),
+                WarEvent::RemoveDefender(x) => (nation(tag_resolver, *x, *date), &attackers),
+                WarEvent::Battle(_) => continue,
+            };
+
+            result.push(ControlEvent {
+                date: *date,
+                kind: ControlEventKind::Peace {
+                    pairs: enemies.iter().map(|x| nation_pair(member, *x)).collect(),
+                },
+            });
+        }
+
+        if has_ended {
+            let date = history
+                .events
+                .last()
+                .map_or(save.meta.date, |(date, _)| *date);
+            let pairs = attackers
+                .iter()
+                .flat_map(|a| defenders.iter().map(|d| nation_pair(*a, *d)))
+                .collect();
+            result.push(ControlEvent {
+                date,
+                kind: ControlEventKind::Peace { pairs },
+            });
+        }
+    }
+
+    result
+}
+
 impl ProvinceControl {
     pub fn new(
         query: &Query,
         province_owners: &ProvinceOwners,
+        nation_events: &[NationEvents],
         tag_resolver: &TagResolver,
         tracking: ProvinceTracking,
     ) -> Self {
@@ -116,101 +254,31 @@ impl ProvinceControl {
         let owners: Vec<_> = province_owners
             .initial
             .iter()
-            .map(|tag| Owner {
-                recorded: DatedTag {
-                    date: start,
-                    tag: *tag,
+            .map(|tag| holder(tag_resolver, *tag, start))
+            .collect();
+
+        let mut events: Vec<_> = province_owners
+            .changes
+            .iter()
+            .map(|change| ControlEvent {
+                date: change.date,
+                kind: ControlEventKind::Owner {
+                    province: change.province,
+                    owner: holder(tag_resolver, change.to, change.date),
                 },
-                nation: nation(tag_resolver, *tag, start),
             })
             .collect();
 
         let controllers = if tracking == ProvinceTracking::OwnerAndController {
-            owners.iter().map(|x| x.recorded).collect()
+            events.extend(controller_changes(query, nation_events, tag_resolver));
+            events.extend(peaces(query, tag_resolver));
+            owners.clone()
         } else {
             Vec::new()
         };
 
-        let owner_changes = province_owners.changes.iter().map(|change| ControlEvent {
-            date: change.date,
-            kind: ControlEventKind::Owner {
-                province: change.province,
-                new_owner: change.to,
-                nation: nation(tag_resolver, change.to, change.date),
-            },
-        });
-
-        let mut events: Vec<_> = if tracking == ProvinceTracking::OwnerAndController {
-            let controller_changes = query
-                .save()
-                .game
-                .provinces
-                .iter()
-                .flat_map(|(id, p)| {
-                    p.history
-                        .events
-                        .iter()
-                        .map(move |(date, event)| (id, date, event))
-                })
-                .filter_map(|(id, date, event)| match event {
-                    ProvinceEvent::Controller(x) if x.tag != REBELS => Some((*id, *date, x.tag)),
-                    _ => None,
-                })
-                .map(|(id, date, tag)| ControlEvent {
-                    date,
-                    kind: ControlEventKind::Controller {
-                        province: id,
-                        new_controller: tag,
-                        nation: nation(tag_resolver, tag, date),
-                    },
-                });
-
-            let wars = query.save().game.previous_wars.iter().map(|war| {
-                let ended = war
-                    .history
-                    .events
-                    .last()
-                    .map(|(date, _)| *date)
-                    .unwrap_or(query.save().meta.date);
-
-                // Use the nation and not the tag. A tag switch during the
-                // war gives the war end a different tag than the
-                // occupation, and the occupation then stays forever.
-                let mut attackers = Vec::new();
-                let mut defenders = Vec::new();
-                for (date, event) in &war.history.events {
-                    match event {
-                        WarEvent::AddAttacker(x) => attackers.push(nation(tag_resolver, *x, *date)),
-                        WarEvent::AddDefender(x) => defenders.push(nation(tag_resolver, *x, *date)),
-                        _ => {}
-                    }
-                }
-
-                let participants: Vec<_> = attackers
-                    .iter()
-                    .flat_map(|attacker| {
-                        defenders
-                            .iter()
-                            .map(|defender| nation_pair(*attacker, *defender))
-                    })
-                    .collect();
-
-                ControlEvent {
-                    date: ended,
-                    kind: ControlEventKind::WarEnded { participants },
-                }
-            });
-
-            owner_changes
-                .chain(controller_changes)
-                .chain(wars)
-                .collect()
-        } else {
-            owner_changes.collect()
-        };
-
         // The sort must be stable: on the same date, an owner change must
-        // come before a controller change.
+        // come before the day's controller, and a capture before a peace.
         events.sort_by_key(|a| a.date);
 
         ProvinceControl {
@@ -219,7 +287,6 @@ impl ProvinceControl {
             owners,
             controllers,
             conflicts: HashMap::new(),
-            tracking,
             events,
             event_index: 0,
         }
@@ -233,7 +300,7 @@ impl ProvinceControl {
     /// Return the controller of the province. There is no controller when
     /// only the owner is tracked.
     pub fn controller(&self, province: ProvinceId) -> Option<DatedTag> {
-        self.controllers.get(slot(province)).copied()
+        self.controllers.get(slot(province)).map(|x| x.recorded)
     }
 
     /// Return the number of province slots, which is one more than the
@@ -261,94 +328,38 @@ impl ProvinceControl {
 
         for event in events {
             match &event.kind {
-                ControlEventKind::Owner {
-                    province,
-                    new_owner,
-                    nation,
-                } => {
-                    // Assume controllership changes on ownership change This is
-                    // backed up by two edge case scenarios. One is the
-                    // surrender of maine, where a common enemy loses control
-                    // ```
-                    // date 1445.1.1
-                    // tag FRA
-                    // declare_war BUR FRA no
-                    // tag ENG
-                    // declare_war ENG BUR no
-                    // control 177 BUR
-                    // event flavor_fra.6
-                    // ```
-                    // The other case is inheriting a PU while at war. The
-                    // province controller doesn't change, but the save
-                    // re-records controller change after the inheritance
-                    // happens.
-                    // ```
-                    // tag SAX
-                    // date 1544.1.1
-                    // declare_war SAX BRA no
-                    // control 63 BRA
-                    // date 1544.1.2
-                    // kill
-                    // ```
-                    let ind = slot(*province);
-                    self.owners[ind] = Owner {
-                        recorded: DatedTag {
-                            date: event.date,
-                            tag: *new_owner,
-                        },
-                        nation: *nation,
-                    };
-
-                    if self.tracking == ProvinceTracking::OwnerAndController {
-                        self.controllers[ind] = DatedTag {
-                            date: event.date,
-                            tag: *new_owner,
-                        };
-                    }
+                ControlEventKind::Owner { province, owner } => {
+                    self.owners[slot(*province)] = *owner;
                 }
                 ControlEventKind::Controller {
                     province,
-                    new_controller,
-                    nation,
+                    controller,
                 } => {
                     let ind = slot(*province);
-                    let controller = &mut self.controllers[ind];
-
-                    // Require at least one day of separation controllership as
-                    // the save records all the tag switches as controlling the
-                    // province even if the tag switch hadn't happened yet,
-                    // which plays havoc for saves where the player tag switches
-                    // into a previously AI run tag.
-                    if controller.date == event.date {
-                        continue;
-                    }
-
-                    *controller = DatedTag {
-                        date: event.date,
-                        tag: *new_controller,
-                    };
+                    self.controllers[ind] = *controller;
 
                     let owner = self.owners[ind].nation;
-                    if owner != *nation {
+                    if owner != controller.nation {
                         let provs = self
                             .conflicts
-                            .entry(nation_pair(owner, *nation))
+                            .entry(nation_pair(owner, controller.nation))
                             .or_default();
                         provs.push(*province);
                     }
                 }
-                ControlEventKind::WarEnded { participants } => {
-                    for combo in participants {
-                        if let Some(provinces) = self.conflicts.remove(combo) {
-                            for province in provinces {
-                                let ind = slot(province);
-                                let latest_owner = self.owners[ind].recorded.tag;
-                                if self.controllers[ind].tag != latest_owner {
-                                    self.controllers[ind] = DatedTag {
-                                        date: event.date,
-                                        tag: latest_owner,
-                                    };
-                                }
+                ControlEventKind::Peace { pairs } => {
+                    for pair in pairs {
+                        let Some(provinces) = self.conflicts.remove(pair) else {
+                            continue;
+                        };
+
+                        for province in provinces {
+                            // A province taken since by a third nation stays
+                            // with them
+                            let ind = slot(province);
+                            let controller = self.controllers[ind].nation;
+                            if controller == pair.0 || controller == pair.1 {
+                                self.controllers[ind] = self.owners[ind];
                             }
                         }
                     }

@@ -293,8 +293,13 @@ impl OwnerTimelapse {
         let mut color_events: Vec<_> = color_changes.collect();
         color_events.sort_by_key(|a| a.date);
 
-        let control =
-            ProvinceControl::new(&ws.query, &ws.province_owners, &ws.tag_resolver, tracking);
+        let control = ProvinceControl::new(
+            &ws.query,
+            &ws.province_owners,
+            &ws.nation_events,
+            &ws.tag_resolver,
+            tracking,
+        );
 
         OwnerTimelapse {
             control,

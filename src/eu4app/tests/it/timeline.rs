@@ -1,6 +1,7 @@
 use crate::{color_index, workspace};
 use eu4app::TimelineKind;
-use eu4save::CountryTag;
+use eu4save::{CountryTag, ProvinceId};
+use std::collections::{BTreeSet, HashMap};
 
 #[test]
 fn political_and_religion_timelapses_end_at_the_save_state() {
@@ -51,9 +52,7 @@ fn political_and_religion_timelapses_end_at_the_save_state() {
         let controller = saved.controller.filter(|x| *x != CountryTag::new(*b"REB"));
         let controller = country_color(controller.or(saved.owner));
         assert_eq!(pixel(&political, 0, id), owner, "{}", province.id);
-        if ![1112, 1113, 1116, 2237].contains(&id) {
-            assert_eq!(pixel(&political, 1, id), controller, "{}", province.id);
-        }
+        assert_eq!(pixel(&political, 1, id), controller, "{}", province.id);
 
         if let Some(tag) = saved.owner {
             let state_religion =
@@ -71,6 +70,64 @@ fn political_and_religion_timelapses_end_at_the_save_state() {
         checked += 1;
     }
     assert!(checked > 1000);
+}
+
+#[test]
+fn political_timelapse_matches_earlier_saves_of_the_campaign() {
+    if crate::skip_without_assets() {
+        return;
+    }
+
+    // Ragusa hands sieges to allies and has members leave wars in separate
+    // peaces. In Arda, nations switch tags, which the save records as
+    // controllers on the day of each capture, before the switch. Province
+    // 4653 is retaken from EJZ with no record of it.
+    let campaigns = [
+        ("ragusa.bin.eu4", "ragusa2.bin.eu4", &[][..]),
+        ("arda-shahansha.eu4", "arda-persia.eu4", &[4653]),
+    ];
+    for (early, late, unrecorded) in campaigns {
+        let early = workspace(early);
+        let late = workspace(late);
+        let index = color_index(&late);
+        let days = late.start_date().days_until(&early.meta().date);
+        let political = late
+            .timeline_cursor(TimelineKind::Political)
+            .advance_to(days)
+            .data;
+        let (fills, stripes) = political.split_at(political.len() / 2);
+        let pixel = |data: &[u8], id: ProvinceId| {
+            let offset = index[usize::from(id.as_u16())] * 4;
+            <[u8; 4]>::try_from(&data[offset..offset + 4]).unwrap()
+        };
+
+        // The earlier save's owners and controllers, minus rebels, whose
+        // occupations the timelapse does not draw
+        let saved = early.query().save().game.provinces.iter();
+        let saved = saved
+            .filter_map(|(id, x)| Some((*id, x.owner?, x.controller.unwrap_or(x.owner?))))
+            .filter(|(_, _, controller)| *controller != CountryTag::new(*b"REB"))
+            .filter(|(id, ..)| {
+                late.game()
+                    .get_province(id)
+                    .is_some_and(|x| x.is_habitable())
+            })
+            .collect::<Vec<_>>();
+
+        // A country's color on the date is the fill of the provinces it owns
+        let colors = saved
+            .iter()
+            .map(|(id, owner, _)| (*owner, pixel(fills, *id)))
+            .collect::<HashMap<_, _>>();
+
+        let wrong = saved
+            .iter()
+            .filter(|(id, _, controller)| colors.get(controller) != Some(&pixel(stripes, *id)))
+            .map(|(id, ..)| id.as_u16())
+            .collect::<BTreeSet<_>>();
+        assert_eq!(wrong, BTreeSet::from_iter(unrecorded.iter().copied()));
+        assert!(saved.len() > 2000);
+    }
 }
 
 #[test]
