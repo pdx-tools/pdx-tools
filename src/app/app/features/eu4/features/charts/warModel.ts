@@ -150,6 +150,8 @@ export type FrontRow = { y: number; h: number } & (
 );
 
 export const ROW = 28;
+/** The strip at a land half's outer edge that its bars stop short of */
+export const HALF_EDGE = 14;
 /** A line of battles won beside a camp's half */
 export const GUTTER_LINE = 22;
 const HEAD = 40;
@@ -258,8 +260,8 @@ export function frontMarks({ rows, land, sea }: FrontLayout) {
       byDate(falls, (x) => x.date).map((falls) => ({ date: falls[0].date, falls, y, attacking }));
     if (row.kind === "half" && row.camp.single) {
       // A lone member's forts go on the half's outer edge, clear of the
-      // land bars, which stop 14px short of it
-      const line = row.camp.attacking ? row.y + 7 : row.y + row.h - 7;
+      // land bars, which stop short of it
+      const line = row.camp.attacking ? row.y + HALF_EDGE / 2 : row.y + row.h - HALF_EDGE / 2;
       return at(row.camp.attacking, row.camp.single.figures.forts, line);
     }
     if (row.kind !== "camp" || row.row.kind === "collapse") return [];

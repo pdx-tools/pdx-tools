@@ -15,7 +15,15 @@ import { abbreviateInt, formatInt, formatShare } from "@/lib/format";
 import { isDarkMode } from "@/lib/dark";
 import type { BattleInfo } from "../../worker/module";
 import { mapLink, useProvinceOnMap } from "../../hooks/useProvinceOnMap";
-import { GUTTER_LINE, ROW, forces, frontColumns, frontLayout, frontMarks } from "./warModel";
+import {
+  GUTTER_LINE,
+  HALF_EDGE,
+  ROW,
+  forces,
+  frontColumns,
+  frontLayout,
+  frontMarks,
+} from "./warModel";
 import type { Camp, Column, Figures, FrontLayout, FrontRow, Member, WarModel } from "./warModel";
 
 type OnMap = ReturnType<typeof useProvinceOnMap>;
@@ -431,7 +439,7 @@ function FrontChart({ model, layout }: { model: WarModel; layout: FrontLayout })
       return {
         base: attacking ? row.y + row.h : row.y,
         dir: attacking ? -1 : 1,
-        reach: row.h - (row.kind === "sea" ? 10 : 14),
+        reach: row.h - (row.kind === "sea" ? 10 : HALF_EDGE),
         top: row.y,
         h: row.h,
       };
@@ -542,7 +550,7 @@ function FrontChart({ model, layout }: { model: WarModel; layout: FrontLayout })
       animation: false,
       useUTC: true,
       // The bands' scales are labelled in the right margin, clear of every mark
-      grid: { left: 8, right: 52, top: 0, bottom: 0 },
+      grid: { left: 8, right: scales.length > 0 ? 66 : 8, top: 0, bottom: 0 },
       tooltip: {
         trigger: "item",
         // Above the sheet, so neither its header nor its scrolling body cuts it off
