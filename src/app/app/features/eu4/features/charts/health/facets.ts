@@ -2,7 +2,7 @@ import type { ComponentProps } from "react";
 import type { CountryHealth } from "@/wasm/wasm_eu4";
 import type { GameIconSprite } from "../../../components/icons";
 
-export type FacetGroup = "Economy" | "Army" | "Navy" | "State";
+type FacetGroup = "Economy" | "Army" | "Navy" | "State";
 
 /** How far a value is from the reference: −3 (much worse) … +3 (much better), 0 is unremarkable */
 export type Class = -3 | -2 | -1 | 0 | 1 | 2 | 3;
@@ -80,7 +80,7 @@ const whole = (x: number) => String(Math.round(x));
 export const warships = ({ ships }: CountryHealth) => ships.heavy + ships.light + ships.galley;
 
 /** Treasury less loans */
-export const netTreasury = (row: CountryHealth) => row.treasury - row.loans;
+const netTreasury = (row: CountryHealth) => row.treasury - row.loans;
 
 /**
  * Months of income in the treasury. Debt is measured against the nation's
@@ -527,8 +527,6 @@ export function lobby(rows: readonly CountryHealth[], pinTag?: string | null): L
   }
   return { rows, medianIncome, medians, pin: rows.find((r) => r.tag === pinTag) };
 }
-
-export const score = (row: CountryHealth, f: Facet, lobby: LobbyIncome) => f.score(row, lobby);
 
 /**
  * What a facet is measured against: the pinned nation's score, or the median

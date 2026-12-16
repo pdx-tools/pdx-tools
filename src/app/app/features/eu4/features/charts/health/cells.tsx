@@ -263,7 +263,7 @@ export function Breakdown({ row, f, lobby }: { row: CountryHealth; f: Facet; lob
 }
 
 /** A chip's text: its short label, then its value */
-export function chipParts(row: CountryHealth, chip: Chip, lobby: Lobby) {
+function chipParts(row: CountryHealth, chip: Chip, lobby: Lobby) {
   if (chip.facet.kind === "state") return { label: chip.facet.label, value: "" };
   if (chip.facet.key === "general" && chip.cls === 0) return { label: "No general", value: "" };
   return { label: chip.facet.short, value: cellText(row, chip.facet, lobby, true) };
