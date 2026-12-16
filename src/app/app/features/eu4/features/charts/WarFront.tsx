@@ -456,7 +456,7 @@ function FrontChart({ model, layout }: { model: WarModel; layout: FrontLayout })
       })),
       ...(seaPair ? [seaPair.attacking, seaPair.defending] : []).map((b) => ({
         b,
-        label: `${formatInt(seaPeak)} ships`,
+        label: `${abbreviateInt(seaPeak)} ships`,
         tinted: true,
       })),
     ];
@@ -541,7 +541,8 @@ function FrontChart({ model, layout }: { model: WarModel; layout: FrontLayout })
     return {
       animation: false,
       useUTC: true,
-      grid: { left: 8, right: 8, top: 0, bottom: 0 },
+      // The bands' scales are labelled in the right margin, clear of every mark
+      grid: { left: 8, right: 52, top: 0, bottom: 0 },
       tooltip: {
         trigger: "item",
         // Above the sheet, so neither its header nor its scrolling body cuts it off
@@ -633,14 +634,14 @@ function FrontChart({ model, layout }: { model: WarModel; layout: FrontLayout })
               const yy = Y(b.base + b.dir * b.reach);
               children.push(hline(yy, faint), {
                 type: "text",
-                x: x1,
-                y: yy + (b.dir < 0 ? -3 : 3),
+                x: x1 + 6,
+                y: yy,
                 style: {
                   text: label,
                   fill: ink,
                   font: font(11),
-                  align: "right",
-                  verticalAlign: b.dir < 0 ? "bottom" : "top",
+                  align: "left",
+                  verticalAlign: "middle",
                 },
               });
             }

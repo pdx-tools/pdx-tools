@@ -257,8 +257,9 @@ export function frontMarks({ rows, land, sea }: FrontLayout) {
     const at = (attacking: boolean, falls: FortFall[], y: number) =>
       byDate(falls, (x) => x.date).map((falls) => ({ date: falls[0].date, falls, y, attacking }));
     if (row.kind === "half" && row.camp.single) {
-      // A lone member's forts go on its name's line, by the axis
-      const line = row.camp.attacking ? row.y + row.h - ROW / 2 : row.y + ROW / 2;
+      // A lone member's forts go on the half's outer edge, clear of the
+      // land bars, which stop 14px short of it
+      const line = row.camp.attacking ? row.y + 7 : row.y + row.h - 7;
       return at(row.camp.attacking, row.camp.single.figures.forts, line);
     }
     if (row.kind !== "camp" || row.row.kind === "collapse") return [];
