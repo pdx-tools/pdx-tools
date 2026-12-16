@@ -356,7 +356,9 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
             });
         }
         for (subject, kind) in self.world.subjects.get(&tag).into_iter().flatten() {
-            sink.out.extend(self.collect_from_subject(*subject, kind));
+            let overlord = ModifierRole::Overlord;
+            sink.out
+                .extend(self.collect_from_subject(*subject, kind, overlord));
         }
 
         if let Some(rank) = [1, 2, 3]
@@ -367,12 +369,14 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
         }
     }
 
-    /// What a subject's type gives its overlord. The conditions are on the
-    /// subject, like the cities of a colony.
+    /// What a subject's type gives its overlord in a role, like modifiers
+    /// or a share of its force limit. The conditions are on the subject,
+    /// like the cities of a colony.
     pub(super) fn collect_from_subject(
         &self,
         subject: CountryTag,
         kind: &str,
+        role: ModifierRole,
     ) -> Vec<Contribution> {
         let Some((subject, country)) = self.country(subject) else {
             return Vec::new();
@@ -382,9 +386,7 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
             scope: Scope::Country(subject, country),
             out: Vec::new(),
         };
-        sink.source(Kind::SubjectType, kind, |row| {
-            row.role() == ModifierRole::Overlord
-        });
+        sink.source(Kind::SubjectType, kind, |row| row.role() == role);
         sink.out
     }
 

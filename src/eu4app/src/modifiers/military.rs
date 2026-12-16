@@ -162,6 +162,7 @@ impl ModifierResolver<'_, '_> {
         let Some(key) = catalog.key("land_forcelimit") else {
             return Vec::new();
         };
+        let share_key = catalog.key("forcelimit_to_overlord");
         let bonus = catalog.key("vassal_forcelimit_bonus");
         let bonus = bonus.and_then(|key| Some(self.country_modifiers(tag)?.total(key)));
         let bonus = i64::from(ONE + bonus.unwrap_or_default());
@@ -173,27 +174,25 @@ impl ModifierResolver<'_, '_> {
                 certainty: Certainty::Certain,
                 until: None,
             };
-            for x in self.collect_from_subject(*subject, kind) {
-                if x.key != key {
-                    continue;
-                }
+            let overlord = self.collect_from_subject(*subject, kind, ModifierRole::Overlord);
+            for x in overlord.into_iter().filter(|x| x.key == key) {
                 match x.certainty {
                     Certainty::Certain => line.value += x.value,
                     Certainty::Uncertain => lines.push(Line::from(&x)),
                 }
             }
-            let share = catalog
-                .source(ModifierSourceKind::SubjectType, kind)
-                .filter(|row| row.role() == ModifierRole::ToOverlord)
-                .flat_map(|row| row.entries())
-                .find(|x| catalog.key_name(x.key) == "forcelimit_to_overlord");
+            let share: i32 = (self.collect_from_subject(*subject, kind, ModifierRole::ToOverlord))
+                .iter()
+                .filter(|x| Some(x.key) == share_key && x.certainty == Certainty::Certain)
+                .map(|x| x.value)
+                .sum();
             // Subject trees have no cycles
-            let force_limit = share
-                .and_then(|_| self.country_stat(*subject, CountryStat::LandForceLimit))
+            let force_limit = (share != 0)
+                .then(|| self.country_stat(*subject, CountryStat::LandForceLimit))
+                .flatten()
                 .map(|x| x.evaluate(Assume::Certain).total.value);
-            if let (Some(share), Some(force_limit)) = (share, force_limit) {
-                let value = i64::from(force_limit) * i64::from(share.value) / i64::from(ONE)
-                    * bonus
+            if let Some(force_limit) = force_limit {
+                let value = i64::from(force_limit) * i64::from(share) / i64::from(ONE) * bonus
                     / i64::from(ONE);
                 line.value += value as i32;
             }

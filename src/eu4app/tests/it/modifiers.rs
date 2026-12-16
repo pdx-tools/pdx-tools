@@ -1253,6 +1253,25 @@ fn land_force_limit_of_provinces_and_subjects() {
         .collect();
     assert_eq!(uncertain, [-5.0]);
 
+    // A crown colony gives its share of 30% once it has 10 cities
+    let colony = |cities: i32| {
+        let ws = edited("Lippe.eu4", |game| {
+            let dependencies = game.diplomacy.dependencies.iter_mut();
+            for x in dependencies.filter(|x| x.second.as_str() == "MOL") {
+                x.subject_type = String::from("crown_colony");
+            }
+            let countries = game.countries.iter_mut();
+            for (_, x) in countries.filter(|(tag, _)| tag.as_str() == "MOL") {
+                x.num_of_cities = cities;
+            }
+        });
+        let moldavia = force_limit(&ws, "MOL").total;
+        (line(&force_limit(&ws, "HUN"), "Moldavia"), moldavia)
+    };
+    assert_eq!(colony(9).0, None);
+    let (share, moldavia) = colony(10);
+    assert!(close(share, moldavia * 0.3));
+
     // Moldavia shares the force limit its own vassal gives it
     let ws = edited("Lippe.eu4", |game| {
         game.diplomacy.dependencies.push(DiplomacyDependency {
