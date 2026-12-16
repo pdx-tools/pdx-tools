@@ -16,7 +16,7 @@ function member(tag: string, participation: number, men = 0, ships = 0) {
     participationPercent: participation,
     losses: expandLosses(losses),
     joined: "1520-01-01",
-    exited: undefined,
+    exited: undefined as string | undefined,
   };
 }
 
@@ -136,6 +136,19 @@ describe("warModel", () => {
     );
     const { attackers } = warModel(tied);
     expect(attackers.members.map((x) => x.country.tag)).toEqual(["Q", "R", "P", "T", "U", "S"]);
+  });
+
+  it("has left a war those whose peace came before its end, or before the save if ongoing", () => {
+    const exits = (endDate: string | undefined) => {
+      const at = (tag: string, exited?: string) => ({ ...member(tag, 0), exited });
+      const members = [at("A", undefined), at("B", "1525-01-01"), at("C", "1523-03-01")];
+      // An ongoing war ends at the save, five years of the game's calendar on
+      const { attackers } = warModel(war(members, [member("D", 1)], { endDate, days: 1825 }));
+      return attackers.members.filter((x) => x.left).map((x) => x.country.tag);
+    };
+    // Those still in the war at its end, or at the save, exit on that day
+    expect(exits("1525-01-01")).toEqual(["C"]);
+    expect(exits(undefined)).toEqual(["C"]);
   });
 
   it("counts battles won on land and at sea apart", () => {

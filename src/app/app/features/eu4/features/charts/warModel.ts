@@ -34,6 +34,8 @@ export type Member = WarParticipant & {
   leader: boolean;
   /** The leader, or the country the report was opened from, which a camp keeps in sight */
   pinned: boolean;
+  /** Whether it made its peace before the war's end, or, in a war still going, before the save */
+  left: boolean;
   figures: Figures;
 };
 
@@ -108,7 +110,8 @@ export function warModel(war: WarInfo, from?: string) {
           ceded: war.provinceChanges.filter((change) => change.from.tag === tag),
         };
         const leader = tag === side.original.tag;
-        return { ...x, leader, pinned: leader || tag === from, figures };
+        const left = x.exited !== undefined && x.exited < end;
+        return { ...x, leader, pinned: leader || tag === from, left, figures };
       })
       .toSorted(
         (a, b) =>

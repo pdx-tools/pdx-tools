@@ -229,8 +229,19 @@ function ColumnHeads({ columns }: { columns: Column[] }) {
   );
 }
 
-/** A member's flag and name, which open its country; its tooltip has its time in the war */
-function MemberName({ member, warEnd }: { member: Member; warEnd: string | undefined }) {
+/**
+ * A member's flag and name, which open its country; its tooltip has its time
+ * in the war. A member's row mutes it once it has left the war.
+ */
+function MemberName({
+  member,
+  warEnd,
+  muted = false,
+}: {
+  member: Member;
+  warEnd: string | undefined;
+  muted?: boolean;
+}) {
   const { country, joined, exited } = member;
   return (
     <Flag tag={country.tag} name={country.name}>
@@ -238,7 +249,13 @@ function MemberName({ member, warEnd }: { member: Member; warEnd: string | undef
         <Tooltip.Trigger asChild>
           <Flag.DrawerTrigger className="max-w-full min-w-0 gap-x-1.5 pr-0.5">
             <Flag.Image size="xs" />
-            <Flag.CountryName className={cx("block truncate", member.leader && "font-semibold")} />
+            <Flag.CountryName
+              className={cx(
+                "block truncate",
+                member.leader && "font-semibold",
+                muted && "text-gray-500 dark:text-slate-400",
+              )}
+            />
           </Flag.DrawerTrigger>
         </Tooltip.Trigger>
         <Tooltip.Content className="tabular-nums">
@@ -340,7 +357,13 @@ export function WarFront({ model }: { model: WarModel }) {
       case "camp":
         switch (row.row.kind) {
           case "member":
-            return <MemberName member={row.row.member} warEnd={model.war.endDate} />;
+            return (
+              <MemberName
+                member={row.row.member}
+                warEnd={model.war.endDate}
+                muted={row.row.member.left}
+              />
+            );
           case "others":
             return toggle(
               row.camp,
@@ -749,7 +772,8 @@ function FrontChart({ model, layout }: { model: WarModel; layout: FrontLayout })
           },
         },
         {
-          // Each member's time in the war: a span with caps, open while it still fights
+          // Each member's time in the war: a span with caps, open while it still
+          // fights, and faint once it has left a war that went on
           type: "custom",
           silent: true,
           clip: false,
@@ -766,10 +790,11 @@ function FrontChart({ model, layout }: { model: WarModel; layout: FrontLayout })
             const [x1, y] = coord([value[0], value[2]]);
             const [x2] = coord([value[1], value[2]]);
             const stroke = color(lane.attacking);
+            const opacity = lane.member.left ? 0.4 : 1;
             const cap = (x: number) => ({
               type: "line" as const,
               shape: { x1: x, y1: y - 5, x2: x, y2: y + 5 },
-              style: { stroke, lineWidth: 2 },
+              style: { stroke, lineWidth: 2, opacity },
             });
             return {
               type: "group",
@@ -777,7 +802,7 @@ function FrontChart({ model, layout }: { model: WarModel; layout: FrontLayout })
                 {
                   type: "line",
                   shape: { x1, y1: y, x2, y2: y },
-                  style: { stroke, lineWidth: 1.5, opacity: 0.9 },
+                  style: { stroke, lineWidth: 1.5, opacity: 0.9 * opacity },
                 },
                 cap(x1),
                 ...(lane.member.exited || !ongoing ? [cap(x2)] : []),
