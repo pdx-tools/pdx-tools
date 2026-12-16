@@ -298,8 +298,10 @@ export function DataTable<TData extends RowData & Partial<{ rowSpan: number }>>(
                 data-state={row.getIsSelected() && "selected"}
                 {...(onRow && {
                   tabIndex: 0,
+                  // A row lights at once, as the map and charts that it links to do, and
+                  // repaints the page once for it rather than through a fade
                   className:
-                    "cursor-pointer hover:bg-gray-200/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-600 has-[[data-focused]]:bg-gray-200 dark:hover:bg-gray-600/50 dark:has-[[data-focused]]:bg-gray-600/50",
+                    "cursor-pointer duration-0 hover:bg-gray-200/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-600 has-[[data-focused]]:bg-gray-200 dark:hover:bg-gray-600/50 dark:has-[[data-focused]]:bg-gray-600/50",
                   onMouseEnter: () => onRow.hover?.(row.original),
                   onFocus: () => onRow.focus?.(row.original),
                   onClick: (event: React.MouseEvent<HTMLTableRowElement>) => {
