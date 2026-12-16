@@ -305,7 +305,7 @@ export function WarFront({ model }: { model: WarModel }) {
     <WonCount battles={won} label={won.length === 1 ? "win at sea" : "wins at sea"} />
   );
 
-  // Expanding reveals members far above the toggle, so focus goes to the first of them
+  // Expanding by keyboard reveals members far above the toggle, so focus goes to the first of them
   const front = useRef<HTMLDivElement>(null);
   const revealed = useRef<string | null>(null);
   useEffect(() => {
@@ -321,9 +321,10 @@ export function WarFront({ model }: { model: WarModel }) {
       type="button"
       aria-expanded={open}
       className="-mx-1.5 flex h-6 items-center gap-1.5 rounded px-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-2 focus-visible:outline-sky-600 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
-      onClick={() => {
+      onClick={(event) => {
         setExpanded((x) => ({ ...x, [camp.attacking ? "attackers" : "defenders"]: !open }));
-        revealed.current = reveals ?? null;
+        // A click by pointer has a count; the keyboard's has none
+        revealed.current = event.detail === 0 ? (reveals ?? null) : null;
       }}
     >
       {open ? <ChevronUpIcon className="size-3.5" /> : <ChevronDownIcon className="size-3.5" />}
@@ -703,8 +704,8 @@ function FrontChart({ model, layout }: { model: WarModel; layout: FrontLayout })
             };
             const steps = [12, 24, 60, 120, 240, 600, 1200];
             const years = ticks(steps.find((s) => s * perMonth >= 44) ?? 1200);
-            const labels =
-              years.length >= 2 ? years : ticks([1, 2, 3, 6].find((s) => s * perMonth >= 44) ?? 12);
+            const months = [1, 2, 3, 6].find((s) => s * perMonth >= 44);
+            const labels = years.length >= 2 || !months ? years : ticks(months);
             for (const [x, text] of labels) {
               children.push({
                 type: "text",

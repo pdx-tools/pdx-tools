@@ -33,9 +33,9 @@ function UnitCount({
   ) : null;
 }
 
-function BattleSideCell({ side, naval }: { side: BattleSide; naval: boolean }) {
+/** A land battle side's men lost of its regiments, whose tooltip has their kinds */
+function LandLosses({ side }: { side: BattleSide }) {
   const units = forces(side);
-  const stats = side.commander_stats;
   const force = (
     <Tooltip>
       <Tooltip.Trigger asChild>
@@ -50,19 +50,22 @@ function BattleSideCell({ side, naval }: { side: BattleSide; naval: boolean }) {
       </Tooltip.Content>
     </Tooltip>
   );
+  return units > 0 && side.losses >= units ? (
+    <>{force} wiped</>
+  ) : (
+    <>
+      {side.losses > 0 && "−"}
+      {formatInt(side.losses)} of {force}
+    </>
+  );
+}
+
+function BattleSideCell({ side, naval }: { side: BattleSide; naval: boolean }) {
+  const stats = side.commander_stats;
   return (
     <div className="flex flex-col items-end text-right">
       <div className="no-break tabular-nums">
-        {naval ? (
-          shipsLost(side.losses)
-        ) : units > 0 && side.losses >= units ? (
-          <>{force} wiped</>
-        ) : (
-          <>
-            {side.losses > 0 && "−"}
-            {formatInt(side.losses)} of {force}
-          </>
-        )}
+        {naval ? shipsLost(side.losses) : <LandLosses side={side} />}
       </div>
       {side.commander && !stats && (
         <span className="text-xs text-gray-500 dark:text-gray-400">{side.commander}</span>
