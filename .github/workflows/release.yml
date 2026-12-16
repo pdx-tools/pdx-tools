@@ -78,12 +78,6 @@ jobs:
           version: 2026.9.17
           cache: false
 
-      # Only this workflow, which runs master code, writes the release cache.
-      - name: Cache Rust dependencies
-        uses: Swatinem/rust-cache@v2
-        with:
-          key: release
-
       - name: Get pnpm store directory
         run: echo "STORE_PATH=$(pnpm store path --silent)" >> "$GITHUB_ENV"
 
