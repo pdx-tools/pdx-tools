@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { parseOffer } from "./session";
+import { parseLaunch, parseOffer } from "./session";
 
 const offer = (saves: unknown, version: unknown = 1) => parseOffer({ version, saves });
 
@@ -38,4 +38,23 @@ it.each([
   ],
 ])("refuses an offer of %s", (_, saves, version) => {
   expect(offer(saves, version)).toBeTypeOf("string");
+});
+
+it("takes a port and token from the fragment", () => {
+  expect(parseLaunch("#port=41799&token=AbCd_-0123456789xyz")).toEqual({
+    port: 41799,
+    token: "AbCd_-0123456789xyz",
+  });
+});
+
+it.each([
+  ["no fragment", ""],
+  ["no token", "#port=41799"],
+  ["a port out of range", "#port=70000&token=AbCd_-0123456789xyz"],
+  ["a well-known port", "#port=80&token=AbCd_-0123456789xyz"],
+  ["a port that is no number", "#port=0x10&token=AbCd_-0123456789xyz"],
+  ["a token that is a path", "#port=41799&token=../../../evil/path"],
+  ["a token too short to guess", "#port=41799&token=abc"],
+])("refuses a fragment with %s", (_, hash) => {
+  expect(parseLaunch(hash)).toBeNull();
 });

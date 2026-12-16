@@ -1,33 +1,52 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
-import { formatFloat, pluralize } from "@/lib/format";
-import { connect } from "./session";
-import type { ImportState } from "./session";
+import { captureException } from "@/lib/captureException";
+import { formatFloat } from "@/lib/format";
+import { parseLaunch, start } from "./session";
+import type { ImportState, Launch } from "./session";
+import { sweepImports } from "./staging";
 
 const megabytes = (bytes: number) => `${formatFloat(bytes / 1e6, 1)} MB`;
 
 const noSubscription = () => () => {};
 
+// Read once: the page clears the fragment so its token leaves the address bar.
+let launched: Launch | null | undefined;
+const readLaunch = () => {
+  if (launched === undefined) launched = parseLaunch(window.location.hash);
+  return launched;
+};
+
 export function ImportPage() {
-  const [state, setState] = useState<ImportState>({ kind: "waiting" });
-  const hasSender = useSyncExternalStore(
-    noSubscription,
-    () => window.opener !== null,
-    () => true,
-  );
+  const launch = useSyncExternalStore(noSubscription, readLaunch, () => undefined);
+  const [state, setState] = useState<ImportState>({ kind: "ready" });
+  const stop = useRef<() => void>(undefined);
 
   useEffect(() => {
-    // Hydration renders with the server's guess, so read the opener here.
-    const sender = window.opener as Window | null;
-    if (!hasSender || sender === null) return;
-    return connect(sender, setState);
-  }, [hasSender]);
+    if (window.location.hash) {
+      history.replaceState(null, "", window.location.pathname + window.location.search);
+    }
+    // Before the copy checks for space: a player who only ever arrives here needs
+    // the space of earlier imports.
+    sweepImports().catch(captureException);
+    return () => stop.current?.();
+  }, []);
+
+  const open = () => {
+    if (!launch) return;
+    stop.current?.();
+    stop.current = start(launch, setState);
+  };
 
   return (
     <main className="flex min-h-full items-center justify-center p-4">
       <Card className="flex w-full max-w-lg flex-col gap-4 p-6">
-        {hasSender ? body(state) : <NoSender />}
+        {launch === undefined ? null : launch === null ? (
+          <NoSender />
+        ) : (
+          <Body state={state} open={open} />
+        )}
       </Card>
     </main>
   );
@@ -44,16 +63,42 @@ const NoSender = () => (
   <p>This page receives saves from a program on your computer. To open a save, go to {home}.</p>
 );
 
-function body(state: ImportState) {
+function Body({ state, open }: { state: ImportState; open: () => void }) {
   switch (state.kind) {
-    case "waiting":
-      return <p>Waiting for the program…</p>;
-    case "offered": {
-      const total = state.saves.reduce((sum, save) => sum + save.size, 0);
-      const count = pluralize("save", state.saves.length);
+    case "ready":
       return (
         <>
-          <h1 className="text-xl font-semibold">Open {count}?</h1>
+          <h1 className="text-xl font-semibold">Accept local saves</h1>
+          <p>
+            A program on this computer wants to send saves. A small window opens briefly to send
+            them, and PDX Tools keeps a temporary copy in this browser while you analyze them.
+          </p>
+          <div className="flex justify-end">
+            <Button variant="primary" onClick={open}>
+              Accept
+            </Button>
+          </div>
+        </>
+      );
+    case "blocked":
+      return (
+        <>
+          <p role="alert">The browser blocked the window that sends the saves.</p>
+          <div className="flex justify-end">
+            <Button variant="primary" onClick={open}>
+              Try again
+            </Button>
+          </div>
+        </>
+      );
+    case "connecting":
+      return <p role="status">Waiting for the program…</p>;
+    case "copying":
+      return (
+        <>
+          <p role="status">
+            Copying {Math.min(state.copied + 1, state.saves.length)} of {state.saves.length}…
+          </p>
           <ul className="max-h-64 overflow-y-auto">
             {state.saves.map((save, index) => (
               <li key={index} className="flex justify-between gap-4">
@@ -62,32 +107,12 @@ function body(state: ImportState) {
               </li>
             ))}
           </ul>
-          <p className="text-sm text-gray-600 dark:text-gray-300">
-            {state.saves.length > 1 ? `${megabytes(total)} in all. ` : ""}PDX Tools keeps a
-            temporary copy in this browser while you analyze{" "}
-            {state.saves.length > 1 ? "them" : "it"}.
-          </p>
-          <div className="flex justify-end gap-2">
-            <Button onClick={state.cancel}>Cancel</Button>
-            <Button variant="primary" onClick={state.open}>
-              Open
-            </Button>
-          </div>
         </>
       );
-    }
-    case "copying":
-      return (
-        <p role="status">
-          Copying {Math.min(state.copied + 1, state.saves.length)} of {state.saves.length}…
-        </p>
-      );
-    case "cancelled":
-      return <p>Cancelled. You can close this tab.</p>;
     case "failed":
       return (
         <div role="alert">
-          <p>Unable to open the saves: {state.reason}</p>
+          <p>Unable to open the saves: {state.reason}.</p>
           <p>You can also drag saves onto {home}.</p>
         </div>
       );
