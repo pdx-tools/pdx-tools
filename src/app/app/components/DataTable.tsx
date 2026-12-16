@@ -66,14 +66,13 @@ type DataTableProps<TData extends RowData> = {
   /**
    * Rows that answer the pointer, the focus and a press, which is a click or
    * Enter that no control of the row takes. Hover and focus get null once the
-   * pointer or the focus leaves the rows.
+   * pointer or the focus leaves the rows. A row with a cell marked
+   * `data-focused` stands out, as another view's focus.
    */
   onRow?: {
     hover?: (row: TData | null) => void;
     focus?: (row: TData | null) => void;
     press: (row: TData) => void;
-    /** Rows that stand out as another view's focus */
-    selected?: (row: TData) => boolean;
   };
 } & Omit<Partial<AppTableOptions<TData>>, "columns" | "data"> &
   ComponentProps<typeof Table>;
@@ -296,11 +295,11 @@ export function DataTable<TData extends RowData & Partial<{ rowSpan: number }>>(
             rows.map((row) => (
               <Table.Row
                 key={row.id}
-                data-state={(row.getIsSelected() || onRow?.selected?.(row.original)) && "selected"}
+                data-state={row.getIsSelected() && "selected"}
                 {...(onRow && {
                   tabIndex: 0,
                   className:
-                    "cursor-pointer hover:bg-gray-200/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-600 dark:hover:bg-gray-600/50",
+                    "cursor-pointer hover:bg-gray-200/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-600 has-[[data-focused]]:bg-gray-200 dark:hover:bg-gray-600/50 dark:has-[[data-focused]]:bg-gray-600/50",
                   onMouseEnter: () => onRow.hover?.(row.original),
                   onFocus: () => onRow.focus?.(row.original),
                   onClick: (event: React.MouseEvent<HTMLTableRowElement>) => {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Dispatch, ReactNode, SetStateAction } from "react";
 import { formatInt } from "@/lib/format";
 import { Flag } from "@/features/eu4/components/avatars";
@@ -97,11 +97,21 @@ function BattleSideCell({ side, naval }: { side: BattleSide; naval: boolean }) {
   );
 }
 
+/** The battles in the front's focus, whose rows stand out */
+const FocusedBattles = createContext<ReadonlySet<BattleInfo>>(new Set());
+
+/** A battle's date, which marks its row while the battle is in focus */
+function BattleDate({ battle }: { battle: BattleInfo }) {
+  const focused = use(FocusedBattles).has(battle);
+  return <span data-focused={focused || undefined}>{battle.date}</span>;
+}
+
 const battleHelper = createColumnHelper<BattleInfo>();
 const battleColumns = (naval: boolean) => [
   battleHelper.accessor("date", {
     sortFn: "alphanumeric",
     header: ({ column }) => <Table.ColumnHeader column={column} title="Date" />,
+    cell: ({ row }) => <BattleDate battle={row.original} />,
     meta: { className: "no-break" },
   }),
 
@@ -215,33 +225,32 @@ function Battles({
 }) {
   const onMap = useProvinceOnMap();
   const section = useRef<HTMLElement>(null);
-  const focused = new Set(focus && "mark" in focus ? markBattles(focus.mark) : []);
+  const focused = useMemo(
+    () => new Set(focus && "mark" in focus ? markBattles(focus.mark) : []),
+    [focus],
+  );
   useEffect(() => {
     if (!revealed?.some((x) => battles.includes(x))) return;
     section.current
-      ?.querySelector('tr[data-state="selected"]')
+      ?.querySelector("[data-focused]")
+      ?.closest("tr")
       ?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }, [revealed, battles]);
-  // A row in focus rings its mark in the chart
-  const ring = (row: BattleInfo | null) =>
-    onFocus((x) =>
-      row
-        ? {
-            mark: naval ? { kind: "sea", battles: [row] } : { kind: "land", battle: row },
-            via: "table",
-          }
-        : x && "mark" in x && x.via === "table"
-          ? null
-          : x,
-    );
-  return (
-    <section ref={section} className="flex flex-col gap-2">
-      <h3 className="text-lg">
-        {naval ? "Naval battles" : "Land battles"}{" "}
-        <span className="text-sm text-gray-500 tabular-nums dark:text-slate-400">
-          {formatInt(battles.length)}
-        </span>
-      </h3>
+  // The table renders once for its battles, not for each focus, which only its dates follow
+  const table = useMemo(() => {
+    // A row in focus rings its mark in the chart
+    const ring = (row: BattleInfo | null) =>
+      onFocus((x) =>
+        row
+          ? {
+              mark: naval ? { kind: "sea", battles: [row] } : { kind: "land", battle: row },
+              via: "table",
+            }
+          : x && "mark" in x && x.via === "table"
+            ? null
+            : x,
+      );
+    return (
       <DataTable
         size="small"
         columns={naval ? navalColumns : landColumns}
@@ -257,9 +266,19 @@ function Battles({
             ring(row);
           },
           press: (row) => onMap.go(row.location),
-          selected: (row) => focused.has(row),
         }}
       />
+    );
+  }, [battles, naval, onMap, onFocus]);
+  return (
+    <section ref={section} className="flex flex-col gap-2">
+      <h3 className="text-lg">
+        {naval ? "Naval battles" : "Land battles"}{" "}
+        <span className="text-sm text-gray-500 tabular-nums dark:text-slate-400">
+          {formatInt(battles.length)}
+        </span>
+      </h3>
+      <FocusedBattles value={focused}>{table}</FocusedBattles>
     </section>
   );
 }
