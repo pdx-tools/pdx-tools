@@ -99,6 +99,7 @@ impl Eu4Workspace<'_> {
                     max_manpower: forces.max_manpower,
                     land_morale: stat(CountryStat::LandMorale),
                     discipline: stat(CountryStat::Discipline),
+                    land_force_limit: stat(CountryStat::LandForceLimit),
                     professionalism: country.army_professionalism,
                     army_tradition: country.army_tradition,
                     best_general: forces.best_general.as_ref().map(leader),

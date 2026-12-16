@@ -7,7 +7,7 @@ import type { CountryHealth } from "@/wasm/wasm_eu4";
 import { CountryStatBreakdown } from "../../../components/stat-breakdown/CountryStatPopover";
 import { Flag } from "../../../components/avatars";
 import { GameIconSprite } from "../../../components/icons";
-import { cellText, compact, facetOf, rank, reference, treasuryMonths } from "./facets";
+import { cellText, compact, facetOf, rank, reference, regiments, treasuryMonths } from "./facets";
 import type { Chip, Class, Facet, Lobby } from "./facets";
 
 /** The fill of each class: none at 0, red worse, blue better */
@@ -192,7 +192,8 @@ function Details({ row, f, lobby }: { row: CountryHealth; f: Facet; lobby: Lobby
 function Standing({ row, f, lobby }: { row: CountryHealth; f: Facet; lobby: Lobby }) {
   const { value, pinned } = reference(lobby, f);
   const away = distance(row, f, lobby);
-  const ranked = rankText(row, f, lobby, true);
+  // A state, like at war, is no standing to rank
+  const ranked = f.kind === "state" ? "" : rankText(row, f, lobby, true);
   if (!ranked && !away && value === null && f.kind !== "anchors") return null;
   return (
     <>
@@ -230,13 +231,23 @@ export function Passive({ children, content }: { children: ReactNode; content: R
 
 /** What is behind a row's value of a facet */
 export function Breakdown({ row, f, lobby }: { row: CountryHealth; f: Facet; lobby: Lobby }) {
-  const stat = f.key === "morale" ? "landMorale" : f.key === "discipline" ? "discipline" : null;
+  const stat =
+    f.key === "morale"
+      ? "landMorale"
+      : f.key === "discipline"
+        ? "discipline"
+        : f.key === "forceLimit"
+          ? "landForceLimit"
+          : null;
   const summary = stat && row[stat];
   if (stat && summary) {
     return (
       <>
         <CountryStatBreakdown tag={row.tag} name={row.name} stat={stat} summary={summary} />
         <div className="px-3 pb-2">
+          {f.key === "forceLimit" && (
+            <Line label="Regiments, mercenaries too">{regiments(row)}</Line>
+          )}
           <Standing row={row} f={f} lobby={lobby} />
         </div>
       </>
@@ -272,9 +283,21 @@ function chipParts(row: CountryHealth, chip: Chip, lobby: Lobby) {
 /** A notable facet of a row, tinted at its class, with its breakdown */
 export function ChipView({ row, chip, lobby }: { row: CountryHealth; chip: Chip; lobby: Lobby }) {
   const { label, value } = chipParts(row, chip, lobby);
+  const content = <Breakdown row={row} f={chip.facet} lobby={lobby} />;
+  // A mark, not a pill: a bordered box reads as a button
+  if (chip.facet.key === "atWar") {
+    return (
+      <Passive content={content}>
+        <span className="inline-flex h-(--chip-h) shrink-0 items-center px-0.5 text-orange-400 dark:text-orange-300">
+          <FireIcon className="size-4" aria-hidden />
+          <span className="sr-only">{label}</span>
+        </span>
+      </Passive>
+    );
+  }
   const quiet = chip.cls === 0;
   return (
-    <Passive content={<Breakdown row={row} f={chip.facet} lobby={lobby} />}>
+    <Passive content={content}>
       <span
         className={cx(
           "inline-flex h-(--chip-h) shrink-0 items-center gap-1 rounded-[3px] px-1.5 text-xs whitespace-nowrap tabular-nums",
@@ -282,16 +305,7 @@ export function ChipView({ row, chip, lobby }: { row: CountryHealth; chip: Chip;
           quiet && "border border-gray-300 text-gray-500 dark:border-slate-600 dark:text-slate-400",
         )}
       >
-        {chip.facet.key === "atWar" ? (
-          <>
-            <FireIcon className="size-3.5" aria-hidden />
-            <span className="sr-only">{label}</span>
-          </>
-        ) : (
-          <span className={cx("text-[11px]", Math.abs(chip.cls) === 1 && "opacity-75")}>
-            {label}
-          </span>
-        )}
+        <span className={cx("text-[11px]", Math.abs(chip.cls) === 1 && "opacity-75")}>{label}</span>
         {value}
       </span>
     </Passive>
@@ -323,7 +337,8 @@ export function MoreView({
         </div>
       }
     >
-      <span className="inline-flex h-(--chip-h) shrink-0 items-center rounded-[3px] border border-gray-300 px-1.5 text-xs whitespace-nowrap text-gray-500 dark:border-slate-600 dark:text-slate-400">
+      {/* Text, not a pill: a bordered box reads as a button */}
+      <span className="inline-flex h-(--chip-h) shrink-0 items-center px-1 text-xs whitespace-nowrap text-gray-500 dark:text-slate-400">
         +{chips.length}
       </span>
     </Passive>

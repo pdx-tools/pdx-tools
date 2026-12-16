@@ -583,6 +583,8 @@ pub struct CountryHealth {
     pub max_manpower: f32,
     pub land_morale: Option<StatSummary>,
     pub discipline: Option<StatSummary>,
+    /// In regiments, which every regiment counts against, mercenaries too
+    pub land_force_limit: Option<StatSummary>,
     pub professionalism: f32,
     pub army_tradition: f32,
     pub best_general: Option<HealthLeader>,

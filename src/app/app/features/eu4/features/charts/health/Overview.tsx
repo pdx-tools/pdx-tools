@@ -18,7 +18,7 @@ import {
 } from "../../../store";
 import type { HealthView } from "../../../store";
 import { VizHeader } from "../ChartDrawerTitle";
-import { LENS_FACETS, facetOf, lobby, sortRows, warships } from "./facets";
+import { LENS_FACETS, facetOf, lobby, regiments, sortRows, warships } from "./facets";
 import type { FacetKey } from "./facets";
 import { HealthList } from "./HealthList";
 import { HealthTable } from "./HealthTable";
@@ -51,6 +51,8 @@ const CSV_COLUMNS: (readonly [string, (x: CountryHealth) => CsvValue])[] = [
   ["max_manpower", (x) => x.maxManpower],
   ["land_morale", (x) => x.landMorale?.total],
   ["discipline", (x) => x.discipline?.total],
+  ["land_force_limit", (x) => x.landForceLimit?.total],
+  ["regiments", regiments],
   ["professionalism", (x) => x.professionalism],
   ["army_tradition", (x) => x.armyTradition],
   ...leader("general", (x) => x.bestGeneral),

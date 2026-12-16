@@ -79,6 +79,10 @@ const whole = (x: number) => String(Math.round(x));
 /** Heavy ships, light ships and galleys: transports are left out */
 export const warships = ({ ships }: CountryHealth) => ships.heavy + ships.light + ships.galley;
 
+/** Every regiment, as all count against the force limit, mercenaries too */
+export const regiments = ({ regiments: x }: CountryHealth) =>
+  x.infantry + x.cavalry + x.artillery + x.mercenary;
+
 /** Treasury less loans */
 const netTreasury = (row: CountryHealth) => row.treasury - row.loans;
 
@@ -107,6 +111,13 @@ const pips = (leader: CountryHealth["bestGeneral"]) =>
 
 const RATIO = [1.5, 2.5, 4] as const;
 const MORALE = [1.06, 1.12, 1.2] as const;
+/**
+ * Regiments of the force limit: an alarm, then a worse one. Players often go
+ * a little over at war: of the players in unmodded saves of the corpus, 17%
+ * are over at all, 6.5% by a quarter and 3.4% by half.
+ */
+const FL_OVER = 1.25;
+const FL_FAR_OVER = 1.5;
 
 // Grouped as the expanded grid shows them: detail facets sit beside their parents.
 export const FACETS = [
@@ -316,11 +327,29 @@ export const FACETS = [
     score: (r) => r.armyTradition,
     format: whole,
   },
-  // Over force limit: once health() reads the land force limit through
-  // country_stat(tag, CountryStat::…), it is one more chip, like
-  // { key: "forceLimit", short: "Force limit", group: "Army", better: "lower",
-  //   kind: "anchors", chipOnly: true, anchors: { bad: [[1, -2], [1.25, -3]] },
-  //   score: (r) => r.army / r.landForceLimit, format: percent }
+  {
+    key: "forceLimit",
+    label: "Regiments of the force limit",
+    short: "FL",
+    icon: "land_force_limit",
+    group: "Army",
+    better: "lower",
+    kind: "anchors",
+    chipOnly: true,
+    alarm: true,
+    anchors: {
+      bad: [
+        [FL_OVER, -2],
+        [FL_FAR_OVER, -3],
+      ],
+    },
+    reference: "≤100%",
+    score: (r) => {
+      const limit = r.landForceLimit?.total;
+      return limit && limit > 0 ? regiments(r) / limit : null;
+    },
+    format: percent,
+  },
   {
     key: "navy",
     label: "Warships",

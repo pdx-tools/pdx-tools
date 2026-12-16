@@ -52,6 +52,7 @@ function country(fixture: Fixture[number]): CountryHealth {
     maxManpower,
     landMorale: { total: morale },
     discipline: { total: discipline },
+    landForceLimit: undefined,
     professionalism,
     armyTradition: 50,
     bestGeneral:
