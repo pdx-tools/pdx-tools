@@ -50,7 +50,7 @@ type Element = Extract<CustomSeriesRenderItemReturn, { type: "group" }>["childre
 
 const widths: Record<Column, number> = {
   participation: 40,
-  // Seven figures in the totals' bold, with a gap
+  // Seven figures in the totals' bold, with a gap; more past a million
   battle: 84,
   attrition: 84,
   ships: 66,
@@ -210,7 +210,11 @@ function FigureRow({
   );
 }
 
-const template = (columns: Column[]) => columns.map((x) => `${widths[x]}px`).join(" ");
+/** Men lost columns are as wide as the front's `--men` says, for totals in the millions */
+const template = (columns: Column[]) =>
+  columns
+    .map((x) => (x === "battle" || x === "attrition" ? "var(--men)" : `${widths[x]}px`))
+    .join(" ");
 
 function ColumnHeads({ columns }: { columns: Column[] }) {
   const spans = columns.flatMap((column, i) => {
@@ -606,7 +610,11 @@ export function WarFront({
   const layout = useMemo(() => frontLayout(model, expanded, width), [model, expanded, width]);
   const marks = useMemo(() => frontMarks(layout), [layout]);
   const columns = frontColumns([model.attackers, model.defenders]);
-  const numbersWidth = columns.reduce((acc, x) => acc + widths[x], 0) + 6 * (columns.length - 1);
+  const totals = [model.attackers.total, model.defenders.total];
+  const men = totals.some((x) => Math.max(x.battle, x.attrition) >= 1_000_000) ? 92 : widths.battle;
+  const numbersWidth =
+    columns.reduce((acc, x) => acc + (x === "battle" || x === "attrition" ? men : widths[x]), 0) +
+    6 * (columns.length - 1);
   // The counts' own user of the highlight; the chart's marks have another
   const onMap = useProvinceOnMap();
   const onChartMap = useProvinceOnMap();
@@ -1003,7 +1011,7 @@ export function WarFront({
           </div>
         </div>
       )}
-      <div>
+      <div style={{ "--men": `${men}px` } as React.CSSProperties}>
         {layout.rows.map((row, i) => (
           <div
             key={key(row, i)}
