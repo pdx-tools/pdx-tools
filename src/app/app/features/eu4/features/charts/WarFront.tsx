@@ -716,10 +716,17 @@ export function WarFront({
       setRoom(numbersRoom(cell));
     };
     measure();
+    const box = scroller(cell);
     const observer = new ResizeObserver(measure);
     observer.observe(cell);
-    observer.observe(scroller(cell));
-    return () => observer.disconnect();
+    observer.observe(box);
+    // A narrow sheet scrolls sideways, showing more of the numbers
+    const target = box === document.documentElement ? window : box;
+    target.addEventListener("scroll", measure, { passive: true });
+    return () => {
+      observer.disconnect();
+      target.removeEventListener("scroll", measure);
+    };
   }, [layout.chart]);
 
   const current = shown(focus);
@@ -765,8 +772,14 @@ export function WarFront({
     () => model.landBattles.toSorted((a, b) => a.date.localeCompare(b.date)),
     [model],
   );
-  const step = (battle: BattleInfo | undefined) =>
-    battle && onSelect("focus", "chart", { mark: { kind: "land", battle } });
+  // A step lets go of the pointer's mark, which would otherwise show over it
+  const step = (battle: BattleInfo | undefined) => {
+    if (!battle) return;
+    clearTimeout(grace.current);
+    grace.current = undefined;
+    onSelect("hover", "chart", null);
+    onSelect("focus", "chart", { mark: { kind: "land", battle } });
+  };
   const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     const at = keyed ? byDate.indexOf(keyed) : -1;
     switch (event.key) {
@@ -1329,7 +1342,7 @@ function FrontChart({
           lineWidth: 3,
         },
       });
-      if (label.tick) {
+      if (label.align === "center") {
         const bottom = Y(front.y + front.h);
         children.push({
           type: "line",
@@ -1357,9 +1370,6 @@ function FrontChart({
     };
   }, [layout, marks, top, isDark]);
 
-  const on = selection && "mark" in selection ? selection.mark : null;
-  const at = on && resolveMark(marks, on);
-
   const onInit = (chart: echarts.ECharts) => {
     const zr = chart.getZr();
     const pick = (x: number, y: number) => {
@@ -1383,14 +1393,6 @@ function FrontChart({
   const style = { top, height: layout.height - top };
   return (
     <>
-      {/* The date of the mark in focus, through every lane, under the marks */}
-      {at && (
-        <div
-          aria-hidden
-          className="pointer-events-none absolute border-l border-dashed border-gray-500 dark:border-slate-400"
-          style={{ left: at.x, ...style }}
-        />
-      )}
       <EChart option={option} onInit={onInit} className="absolute inset-x-0" style={style} />
       <FrontFocusLayer layout={layout} marks={marks} selection={selection} style={style} />
     </>
@@ -1414,7 +1416,7 @@ function FrontFocusLayer({
 }) {
   const on = selection && "mark" in selection ? selection.mark : null;
   const member = selection && "member" in selection ? selection.member : null;
-  const { surface, fg } = chartColors(isDarkMode());
+  const { ink, surface, fg } = chartColors(isDarkMode());
   const Y = (y: number) => y - style.top;
   const width = layout.plot.x1 + layout.plot.x0;
   const focused = new Set(on ? markBattles(on) : []);
@@ -1425,9 +1427,9 @@ function FrontFocusLayer({
   };
   // Battles in focus stand out and the rest dim, but not for a lane's forts
   const dims = member !== null || on?.kind === "land" || on?.kind === "sea";
-  const ringed = on?.kind === "forts" ? resolveMark(marks, on) : undefined;
-  const group = ringed && "group" in ringed ? ringed.group : undefined;
-  if (!dims && !group) return null;
+  const at = on && resolveMark(marks, on);
+  const group = at && "group" in at ? at.group : undefined;
+  if (!dims && !at) return null;
   return (
     <svg
       aria-hidden
@@ -1449,6 +1451,22 @@ function FrontFocusLayer({
               opacity={0.7}
             />
           ))}
+        </>
+      )}
+      {/* The date of the mark in focus, through every lane, over the veil */}
+      {at && (
+        <line
+          x1={at.x}
+          y1={0}
+          x2={at.x}
+          y2={style.height}
+          stroke={ink}
+          strokeWidth={1}
+          strokeDasharray="3 3"
+        />
+      )}
+      {dims && (
+        <>
           {marks.circles
             .filter((x) => standsOut(x.battle))
             .map(({ battle, attacking, x, y, r }, i) => {

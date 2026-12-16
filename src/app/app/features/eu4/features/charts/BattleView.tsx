@@ -211,7 +211,9 @@ function Battles({
           },
           focus: (row) => {
             onMap.focus(row?.location ?? null);
-            ring("focus", row);
+            // A click focuses a row too, but only keyboard focus holds its mark
+            const keyboard = document.activeElement?.matches(":focus-visible") !== false;
+            ring("focus", keyboard ? row : null);
           },
           press: (row) => onMap.go(row.location),
         }}

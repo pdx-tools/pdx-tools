@@ -317,6 +317,18 @@ describe("frontMarks", () => {
     expect(marks.lanes[0].y).toBe(marks.forts[0].y);
     expect(marks.forts[0].rug).toBe(false);
   });
+
+  it("draws a naval tick as long as its wins, a lone one 4px", () => {
+    const at = (date: string) => ({ ...battle(2, true, true), date });
+    const ticks = (battles: BattleInfo[]) =>
+      frontMarks(duel({ battles })).sea.map((x) => Math.abs(x.y1 - x.y0));
+    expect(ticks([at("1521-01-01"), at("1522-01-01"), at("1522-01-02")])).toEqual([4, 8]);
+    // Twelve at once fill the attackers' half of the axis, and a lone one keeps its share
+    const twelve = Array.from({ length: 12 }, () => at("1522-01-01"));
+    const [lone, many] = ticks([at("1521-01-01"), ...twelve]);
+    expect(many).toBeLessThanOrEqual(13);
+    expect(many / lone).toBeCloseTo(12);
+  });
 });
 
 describe("pickMark", () => {
@@ -381,7 +393,7 @@ describe("axisLabels", () => {
     expect(short).toEqual(["Mar 1520", "Aug 1521", "Jul", "Sep", "Nov", "1521", "Mar", "May"]);
   });
 
-  it("keeps labels 8px clear of each other, and ticks those between the ends", () => {
+  it("keeps labels 8px clear of each other", () => {
     const placed = axisLabels(model, { x0: 8, x1: 208 }, measure);
     const boxes = placed
       .map((x) => (x.align === "left" ? x.x : x.align === "right" ? x.x - 28 : x.x - 14))
@@ -389,7 +401,6 @@ describe("axisLabels", () => {
     for (const [i, left] of boxes.entries()) {
       if (i > 0) expect(left - (boxes[i - 1] + 28)).toBeGreaterThanOrEqual(8);
     }
-    expect(placed.map((x) => x.tick)).toEqual(placed.map((x) => x.align === "center"));
   });
 });
 

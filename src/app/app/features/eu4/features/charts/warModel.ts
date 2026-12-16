@@ -476,12 +476,13 @@ export function frontMarks({ model, rows, front, halves, X, swarm }: FrontLayout
       (group, x) => x - X(group[0].date) <= 4,
     ).map((battles) => ({ attacking, battles })),
   );
+  // A lone battle's tick is 4px, shorter only as the longest tick needs to fit
+  // its half of the axis; pointing reaches past a short one
   const most = Math.max(1, ...groups.map((x) => x.battles.length));
-  const perBattle = Math.min(3.5, (front.h / 2 - 1) / most);
+  const perBattle = Math.min(4, (front.h / 2 - 1) / most);
   const sea = groups.map(({ attacking, battles }): SeaGroup => {
     const y0 = attacking ? front.y : front.y + front.h;
-    // Long enough to see and to point at
-    const length = Math.max(6, perBattle * battles.length);
+    const length = perBattle * battles.length;
     return {
       attacking,
       battles,
@@ -623,15 +624,14 @@ export function axisLabels(
     new Date(t).toLocaleString("en-US", { month: "short", timeZone: "UTC" });
   const short = span < 2 * YEAR;
   const boxes: [number, number][] = [];
-  const placed: { x: number; text: string; align: "left" | "center" | "right"; tick: boolean }[] =
-    [];
+  const placed: { x: number; text: string; align: "left" | "center" | "right" }[] = [];
   const place = (x: number, text: string, align: "left" | "center" | "right") => {
     const w = measure(text);
     const left = align === "left" ? x : align === "right" ? x - w : x - w / 2;
     const taken = boxes.some(([l, r]) => left < r + 8 && left + w > l - 8);
     if (left < x0 - 1 || left + w > x1 + 1 || taken) return;
     boxes.push([left, left + w]);
-    placed.push({ x, text, align, tick: align === "center" });
+    placed.push({ x, text, align });
   };
   const ends = (t: number) => (short ? `${month(t)} ${year(t)}` : String(year(t)));
   const first = ends(start);
