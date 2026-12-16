@@ -33,8 +33,9 @@ type Element = Extract<CustomSeriesRenderItemReturn, { type: "group" }>["childre
 
 const widths: Record<Column, number> = {
   participation: 40,
-  battle: 72,
-  attrition: 72,
+  // Seven figures in the totals' bold, with a gap
+  battle: 84,
+  attrition: 84,
   ships: 66,
   forts: 34,
   provinces: 56,
@@ -55,18 +56,53 @@ const groups: Partial<Record<Column, string>> = {
 
 const none = <span className="font-normal text-gray-400 dark:text-slate-500">—</span>;
 
+/** A tooltip's list, cut short past a dozen; the map still lights them all */
+function TipList({ items }: { items: string[] }) {
+  const shown = 12;
+  return (
+    <ul className="tabular-nums">
+      {items.slice(0, shown).map((x, i) => (
+        <li key={i}>{x}</li>
+      ))}
+      {items.length > shown && (
+        <li className="text-gray-500 dark:text-slate-400">
+          and {formatInt(items.length - shown)} more
+        </li>
+      )}
+    </ul>
+  );
+}
+
 function ProvinceList({ title, provinces }: { title: string; provinces: Figures["gained"] }) {
   return (
     provinces.length > 0 && (
       <div>
         <div className="font-semibold">{title}</div>
-        <ul>
-          {provinces.map((x) => (
-            <li key={`${x.province_id}-${x.from.tag}`}>{x.name}</li>
-          ))}
-        </ul>
+        <TipList items={provinces.map((x) => `${x.name}: ${x.from.name} → ${x.to.name}`)} />
       </div>
     )
+  );
+}
+
+/** Provinces that changed owner at a peace, which light on the map and are listed, with who, in its tooltip */
+export function PeaceProvinces({
+  figures: { gained, ceded },
+  onMap,
+  children,
+}: {
+  figures: Pick<Figures, "gained" | "ceded">;
+  onMap: OnMap;
+  children: ReactNode;
+}) {
+  const ids = [...gained, ...ceded].map((x) => x.province_id);
+  return (
+    <Tooltip>
+      <Tooltip.Trigger {...mapLink(onMap, [...new Set(ids)])}>{children}</Tooltip.Trigger>
+      <Tooltip.Content className="flex flex-col gap-2">
+        <ProvinceList title="Gained" provinces={gained} />
+        <ProvinceList title="Ceded" provinces={ceded} />
+      </Tooltip.Content>
+    </Tooltip>
   );
 }
 
@@ -81,7 +117,7 @@ function FigureCell({
 }) {
   switch (column) {
     case "participation":
-      return formatShare(figures.participation);
+      return figures.participation ? formatShare(figures.participation) : none;
     case "battle":
     case "attrition":
     case "ships":
@@ -95,13 +131,11 @@ function FigureCell({
             {formatInt(forts.length)}
           </Tooltip.Trigger>
           <Tooltip.Content>
-            <ul>
-              {forts.map((x, i) => (
-                <li key={i} className="tabular-nums">
-                  {x.date} {x.name}: {x.takenFrom.name} → {x.takenBy.name}
-                </li>
-              ))}
-            </ul>
+            <TipList
+              items={forts.map(
+                (x) => `${x.date} ${x.name}: ${x.takenFrom.name} → ${x.takenBy.name}`,
+              )}
+            />
           </Tooltip.Content>
         </Tooltip>
       );
@@ -110,18 +144,11 @@ function FigureCell({
       const { gained, ceded } = figures;
       if (gained.length + ceded.length === 0) return none;
       const net = gained.length - ceded.length;
-      const ids = [...gained, ...ceded].map((x) => x.province_id);
       return (
-        <Tooltip>
-          <Tooltip.Trigger {...mapLink(onMap, [...new Set(ids)])}>
-            {net > 0 ? "+" : net < 0 ? "−" : ""}
-            {formatInt(Math.abs(net))}
-          </Tooltip.Trigger>
-          <Tooltip.Content className="flex flex-col gap-2">
-            <ProvinceList title="Gained" provinces={gained} />
-            <ProvinceList title="Ceded" provinces={ceded} />
-          </Tooltip.Content>
-        </Tooltip>
+        <PeaceProvinces figures={figures} onMap={onMap}>
+          {net > 0 ? "+" : net < 0 ? "−" : ""}
+          {formatInt(Math.abs(net))}
+        </PeaceProvinces>
       );
     }
   }
@@ -278,14 +305,26 @@ export function WarFront({ model }: { model: WarModel }) {
     <WonCount battles={won} label={won.length === 1 ? "win at sea" : "wins at sea"} />
   );
 
-  const toggle = (camp: Camp, open: boolean, label: ReactNode) => (
+  // Expanding reveals members far above the toggle, so focus goes to the first of them
+  const front = useRef<HTMLDivElement>(null);
+  const revealed = useRef<string | null>(null);
+  useEffect(() => {
+    if (revealed.current === null) return;
+    front.current
+      ?.querySelector<HTMLElement>(`[data-member="${revealed.current}"] button`)
+      ?.focus();
+    revealed.current = null;
+  }, [expanded]);
+
+  const toggle = (camp: Camp, open: boolean, label: ReactNode, reveals?: string) => (
     <button
       type="button"
       aria-expanded={open}
       className="-mx-1.5 flex h-6 items-center gap-1.5 rounded px-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-2 focus-visible:outline-sky-600 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
-      onClick={() =>
-        setExpanded((x) => ({ ...x, [camp.attacking ? "attackers" : "defenders"]: !open }))
-      }
+      onClick={() => {
+        setExpanded((x) => ({ ...x, [camp.attacking ? "attackers" : "defenders"]: !open }));
+        revealed.current = reveals ?? null;
+      }}
     >
       {open ? <ChevronUpIcon className="size-3.5" /> : <ChevronDownIcon className="size-3.5" />}
       {label}
@@ -302,7 +341,12 @@ export function WarFront({ model }: { model: WarModel }) {
           case "member":
             return <MemberName member={row.row.member} warEnd={model.war.endDate} />;
           case "others":
-            return toggle(row.camp, false, `${formatInt(row.row.members.length)} others`);
+            return toggle(
+              row.camp,
+              false,
+              `${formatInt(row.row.members.length)} others`,
+              row.row.members[0].country.tag,
+            );
           case "collapse":
             return toggle(row.camp, true, "Collapse");
         }
@@ -379,15 +423,34 @@ export function WarFront({ model }: { model: WarModel }) {
 
   return (
     // The timeline keeps room on a narrow screen, where the sheet scrolls across
-    <div className="grid grid-cols-[128px_minmax(240px,1fr)_auto] gap-x-3">
+    <div
+      ref={front}
+      className={cx(
+        "grid gap-x-3",
+        layout.chart ? "grid-cols-[128px_minmax(240px,1fr)_auto]" : "grid-cols-[128px_auto]",
+      )}
+    >
       <div className="min-w-0 text-sm">
         {layout.rows.map((row, i) => (
-          <div key={key(row, i)} className="flex min-w-0 items-center" style={{ height: row.h }}>
+          <div
+            key={key(row, i)}
+            className="flex min-w-0 items-center"
+            style={{ height: row.h }}
+            data-member={
+              row.kind === "camp" && row.row.kind === "member"
+                ? row.row.member.country.tag
+                : undefined
+            }
+          >
             {name(row)}
           </div>
         ))}
       </div>
-      <div className="relative">{layout.chart && <FrontChart model={model} layout={layout} />}</div>
+      {layout.chart && (
+        <div className="relative">
+          <FrontChart model={model} layout={layout} />
+        </div>
+      )}
       <div>
         {layout.rows.map((row, i) => (
           <div key={key(row, i)} style={{ height: row.h }}>

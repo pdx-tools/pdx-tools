@@ -13,8 +13,8 @@ import { Alert } from "@/components/Alert";
 import { LoadingState } from "@/components/LoadingState";
 import { GameIconSprite } from "../../components/icons";
 import { SheetExpansion } from "../../components/SheetExpansion";
-import { mapLink, useProvinceOnMap } from "../../hooks/useProvinceOnMap";
-import { WarFront } from "./WarFront";
+import { useProvinceOnMap } from "../../hooks/useProvinceOnMap";
+import { PeaceProvinces, WarFront } from "./WarFront";
 import { forces, shipsLost, warModel } from "./warModel";
 import type { WarModel } from "./warModel";
 
@@ -51,7 +51,7 @@ function BattleSideCell({ side, naval }: { side: BattleSide; naval: boolean }) {
     </Tooltip>
   );
   return (
-    <div className="flex flex-col items-end">
+    <div className="flex flex-col items-end text-right">
       <div className="no-break tabular-nums">
         {naval ? (
           shipsLost(side.losses)
@@ -161,22 +161,24 @@ function WarVerdict({ model }: { model: WarModel }) {
       : war.endDate
         ? null
         : "Ongoing";
-  const spoils = camp?.total.gained.map((x) => x.province_id) ?? [];
+  // The winners' provinces, net of any that a member ceded at a separate peace
+  const spoils = camp ? camp.total.gained.length - camp.total.ceded.length : 0;
   return (
     <p className="tabular-nums">
       {verdict && (
         <span className="font-semibold text-gray-900 dark:text-slate-100">{verdict}</span>
       )}
       {verdict && " · "}
-      {spoils.length > 0 && (
+      {camp && spoils > 0 && (
         <>
-          <button type="button" {...mapLink(onMap, spoils)}>
-            {formatInt(spoils.length)} {spoils.length === 1 ? "province" : "provinces"}
-          </button>
+          <PeaceProvinces figures={camp.total} onMap={onMap}>
+            {formatInt(spoils)} {spoils === 1 ? "province" : "provinces"}
+          </PeaceProvinces>
           {" · "}
         </>
       )}
-      {war.startDate} – {war.endDate ?? "now"}
+      <span className="whitespace-nowrap">{war.startDate}</span> –{" "}
+      <span className="whitespace-nowrap">{war.endDate ?? "now"}</span>
     </p>
   );
 }
@@ -192,6 +194,7 @@ function Battles({ battles, naval }: { battles: BattleInfo[]; naval: boolean }) 
         </span>
       </h3>
       <DataTable
+        size="small"
         columns={naval ? navalColumns : landColumns}
         data={battles}
         initialSorting={[{ id: "date", desc: false }]}
