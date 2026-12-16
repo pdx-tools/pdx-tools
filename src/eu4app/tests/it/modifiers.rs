@@ -1209,10 +1209,12 @@ fn land_force_limit_of_provinces_and_subjects() {
         lines.find(|x| x.name == name).map(|x| x.value)
     };
     let close = |a: Option<f64>, b: f64| a.is_some_and(|a| (a - b).abs() < 0.001);
+    // Overlords take their share before the subject's whole regiments
+    let unrounded = |x: &StatBreakdown| x.groups[0].sum * x.groups[1].factor.unwrap();
 
     // Hungary's march gives a regiment and a fifth of its force limit
     let ws = edited("Lippe.eu4", |_| {});
-    let moldavia = force_limit(&ws, "MOL").total;
+    let moldavia = unrounded(&force_limit(&ws, "MOL"));
     let hungary = force_limit(&ws, "HUN");
     let lines = &hungary.groups[0].lines;
     let march = lines.iter().find(|x| x.name == "Moldavia").unwrap();
@@ -1230,7 +1232,7 @@ fn land_force_limit_of_provinces_and_subjects() {
         })
     };
     let vassal = as_type("vassal");
-    let moldavia = force_limit(&vassal, "MOL").total;
+    let moldavia = unrounded(&force_limit(&vassal, "MOL"));
     let share = line(&force_limit(&vassal, "HUN"), "Moldavia");
     assert!(close(share, 1.0 + moldavia / 10.0));
     let union = as_type("personal_union");
@@ -1265,7 +1267,7 @@ fn land_force_limit_of_provinces_and_subjects() {
                 x.num_of_cities = cities;
             }
         });
-        let moldavia = force_limit(&ws, "MOL").total;
+        let moldavia = unrounded(&force_limit(&ws, "MOL"));
         (line(&force_limit(&ws, "HUN"), "Moldavia"), moldavia)
     };
     assert_eq!(colony(9).0, None);
@@ -1285,7 +1287,19 @@ fn land_force_limit_of_provinces_and_subjects() {
     let moldavia = force_limit(&ws, "MOL");
     assert!(line(&moldavia, "Bosnia").is_some());
     let share = line(&force_limit(&ws, "HUN"), "Moldavia");
-    assert!(close(share, 1.0 + moldavia.total / 5.0));
+    assert!(close(share, 1.0 + unrounded(&moldavia) / 5.0));
+
+    // A save whose subjects loop still resolves
+    let ws = edited("Lippe.eu4", |game| {
+        game.diplomacy.dependencies.push(DiplomacyDependency {
+            first: "MOL".parse().unwrap(),
+            second: "HUN".parse().unwrap(),
+            start_date: None,
+            end_date: None,
+            subject_type: String::from("vassal"),
+        });
+    });
+    assert!(line(&force_limit(&ws, "HUN"), "Moldavia").is_some());
 
     // Autonomy takes the force limit of development and buildings alike
     let autonomy = |value: f32| {
@@ -1308,6 +1322,20 @@ fn land_force_limit_of_provinces_and_subjects() {
     let half = at(50.0);
     assert_eq!(half, (development.map(|x| x / 2.0), camps.map(|x| x / 2.0)));
     assert_eq!(at(100.0), (None, None));
+
+    // And that of a province's triggered modifier, like the castle of Riga
+    let castle = |autonomy: f32| {
+        let ws = edited("Lippe.eu4", |game| {
+            let provinces = game.provinces.values_mut();
+            let mut moldavian = provinces.filter(|x| x.owner.is_some_and(|x| x.as_str() == "MOL"));
+            let province = moldavian.next().unwrap();
+            province.local_autonomy = autonomy;
+            let modifiers = &mut province.applied_triggered_modifiers;
+            modifiers.push(String::from("fortification_of_riga"));
+        });
+        line(&force_limit(&ws, "MOL"), "Castle of Riga")
+    };
+    assert_eq!((castle(0.0), castle(50.0)), (Some(20.0), Some(10.0)));
 }
 
 /// The emperor has half a regiment for each other member of the empire, by

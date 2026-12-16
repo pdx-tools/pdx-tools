@@ -124,6 +124,8 @@ impl<'g> Sink<'_, '_, 'g> {
                 || key.starts_with("province_")
                 || [
                     "allowed_num_of_buildings",
+                    // Autonomy takes its share, like that of buildings
+                    "land_forcelimit",
                     // SUN_symposium_modifier gives it to every province of a
                     // country, so it can't add up for the owner
                     "development_cost",

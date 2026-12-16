@@ -82,6 +82,9 @@ const LAND_FORCE_LIMIT: StatDef = StatDef {
 /// The group of [`LAND_FORCE_LIMIT`] that provinces and subjects add to
 const REGIMENTS: usize = 0;
 
+/// Deeper than subjects of subjects go
+const MAX_SUBJECT_DEPTH: u8 = 4;
+
 impl CountryStat {
     fn def(self) -> StatDef {
         match self {
@@ -103,23 +106,31 @@ impl Stat {
 
 impl ModifierResolver<'_, '_> {
     pub fn country_stat(&self, tag: CountryTag, stat: CountryStat) -> Option<Stat> {
-        let modifiers = self.country_modifiers(tag)?;
-        let mut out = Stat::new(stat.def(), self.catalog(), modifiers);
         if let CountryStat::LandForceLimit = stat {
-            // What subject types give their overlords is in the line of
-            // each subject
-            let lines = &mut out.groups[REGIMENTS].lines;
-            lines.retain(|x| match x.source {
-                LineSource::Row(row, _) => {
-                    let row = self.catalog().row_by_id(row);
-                    !(row.kind() == ModifierSourceKind::SubjectType
-                        && row.role() == ModifierRole::Overlord)
-                }
-                _ => true,
-            });
-            lines.extend(self.force_limit_of_provinces(tag));
-            lines.extend(self.force_limit_of_subjects(tag));
+            return self.land_force_limit(tag, 0);
         }
+        let modifiers = self.country_modifiers(tag)?;
+        Some(Stat::new(stat.def(), self.catalog(), modifiers))
+    }
+
+    /// The land force limit of a country that is `depth` subjects below the
+    /// one asked for
+    fn land_force_limit(&self, tag: CountryTag, depth: u8) -> Option<Stat> {
+        let modifiers = self.country_modifiers(tag)?;
+        let mut out = Stat::new(LAND_FORCE_LIMIT, self.catalog(), modifiers);
+        // What subject types give their overlords is in the line of each
+        // subject
+        let lines = &mut out.groups[REGIMENTS].lines;
+        lines.retain(|x| match x.source {
+            LineSource::Row(row, _) => {
+                let row = self.catalog().row_by_id(row);
+                !(row.kind() == ModifierSourceKind::SubjectType
+                    && row.role() == ModifierRole::Overlord)
+            }
+            _ => true,
+        });
+        lines.extend(self.force_limit_of_provinces(tag));
+        lines.extend(self.force_limit_of_subjects(tag, depth));
         Some(out)
     }
 
@@ -157,7 +168,7 @@ impl ModifierResolver<'_, '_> {
     /// overlord, like the regiment of a vassal, and the share of its force
     /// limit, which `vassal_forcelimit_bonus` increases. What may not apply
     /// has lines of its own.
-    fn force_limit_of_subjects(&self, tag: CountryTag) -> Vec<Line> {
+    fn force_limit_of_subjects(&self, tag: CountryTag, depth: u8) -> Vec<Line> {
         let catalog = self.catalog();
         let Some(key) = catalog.key("land_forcelimit") else {
             return Vec::new();
@@ -186,11 +197,15 @@ impl ModifierResolver<'_, '_> {
                 .filter(|x| Some(x.key) == share_key && x.certainty == Certainty::Certain)
                 .map(|x| x.value)
                 .sum();
-            // Subject trees have no cycles
-            let force_limit = (share != 0)
-                .then(|| self.country_stat(*subject, CountryStat::LandForceLimit))
+            // Before its whole regiments, and as deep as subjects of
+            // subjects go, unless a save's subjects loop
+            let force_limit = (share != 0 && depth < MAX_SUBJECT_DEPTH)
+                .then(|| self.land_force_limit(*subject, depth + 1))
                 .flatten()
-                .map(|x| x.evaluate(Assume::Certain).total.value);
+                .map(|mut x| {
+                    x.def.floor = false;
+                    x.evaluate(Assume::Certain).total.value
+                });
             if let Some(force_limit) = force_limit {
                 let value = i64::from(force_limit) * i64::from(share) / i64::from(ONE) * bonus
                     / i64::from(ONE);
