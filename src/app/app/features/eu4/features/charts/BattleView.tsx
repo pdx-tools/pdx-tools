@@ -1,5 +1,5 @@
-import { createContext, use, useCallback, useMemo, useState } from "react";
-import type { Dispatch, ReactNode, SetStateAction } from "react";
+import { createContext, use, useCallback, useMemo, useReducer, useState } from "react";
+import type { ReactNode } from "react";
 import { formatInt } from "@/lib/format";
 import { Flag } from "@/features/eu4/components/avatars";
 import { divergingPoles } from "@/components/viz/echartsTheme";
@@ -15,8 +15,8 @@ import { LoadingState } from "@/components/LoadingState";
 import { SheetExpansion } from "../../components/SheetExpansion";
 import { useProvinceOnMap } from "../../hooks/useProvinceOnMap";
 import { LandLosses, PeaceProvinces, WarFront } from "./WarFront";
-import { markBattles, shipsLost, warModel } from "./warModel";
-import type { FrontFocus, WarModel } from "./warModel";
+import { markBattles, noFocus, select, shipsLost, shown, warModel } from "./warModel";
+import type { Channel, FrontFocus, Selection, Source, WarModel } from "./warModel";
 
 function BattleSideCell({ side, naval }: { side: BattleSide; naval: boolean }) {
   const stats = side.commander_stats;
@@ -166,35 +166,37 @@ function WarVerdict({ model }: { model: WarModel }) {
   );
 }
 
+const unfocused: ReadonlySet<BattleInfo> = new Set();
+
+type OnSelect = (channel: Channel, source: Source, selection: Selection | null) => void;
+
 function Battles({
   battles,
   naval,
   focus,
-  onFocus,
+  onSelect,
 }: {
   battles: BattleInfo[];
   naval: boolean;
-  focus: FrontFocus | null;
-  onFocus: Dispatch<SetStateAction<FrontFocus | null>>;
+  focus: FrontFocus;
+  onSelect: OnSelect;
 }) {
   const onMap = useProvinceOnMap();
-  const focused = useMemo(
-    () => new Set(focus && "mark" in focus ? markBattles(focus.mark) : []),
-    [focus],
-  );
+  const current = shown(focus);
+  const mark = current && "mark" in current.selection ? current.selection.mark : null;
+  // A table without the battles in focus keeps its dates as they are
+  const focused = useMemo(() => {
+    const mine = (mark ? markBattles(mark) : []).filter((x) => battles.includes(x));
+    return mine.length > 0 ? new Set(mine) : unfocused;
+  }, [mark, battles]);
   // The table renders once for its battles, not for each focus, which only its dates follow
   const table = useMemo(() => {
     // A row in focus rings its mark in the chart
-    const ring = (row: BattleInfo | null) =>
-      onFocus((x) =>
-        row
-          ? {
-              mark: naval ? { kind: "sea", battles: [row] } : { kind: "land", battle: row },
-              via: "table",
-            }
-          : x && "mark" in x && x.via === "table"
-            ? null
-            : x,
+    const ring = (channel: Channel, row: BattleInfo | null) =>
+      onSelect(
+        channel,
+        "table",
+        row && { mark: naval ? { kind: "sea", battles: [row] } : { kind: "land", battle: row } },
       );
     return (
       <DataTable
@@ -205,17 +207,17 @@ function Battles({
         onRow={{
           hover: (row) => {
             onMap.hover(row?.location ?? null);
-            ring(row);
+            ring("hover", row);
           },
           focus: (row) => {
             onMap.focus(row?.location ?? null);
-            ring(row);
+            ring("focus", row);
           },
           press: (row) => onMap.go(row.location),
         }}
       />
     );
-  }, [battles, naval, onMap, onFocus]);
+  }, [battles, naval, onMap, onSelect]);
   return (
     <section className="flex flex-col gap-2">
       <h3 className="text-lg">
@@ -229,12 +231,22 @@ function Battles({
   );
 }
 
+const focusing = (state: FrontFocus, action: Parameters<OnSelect> | "reset"): FrontFocus =>
+  action === "reset" ? noFocus : select(state, ...action);
+
 function WarReport({ model }: { model: WarModel }) {
-  const [focus, setFocus] = useState<FrontFocus | null>(null);
-  const tables = { focus, onFocus: setFocus };
+  const [focus, dispatch] = useReducer(focusing, noFocus);
+  // A war read again, as a watched save changes, lets go of the last one's marks
+  const [seen, setSeen] = useState(model);
+  if (seen !== model) {
+    setSeen(model);
+    dispatch("reset");
+  }
+  const onSelect = useCallback<OnSelect>((...action) => dispatch(action), []);
+  const tables = { focus, onSelect };
   return (
     <div className="flex flex-col gap-8">
-      <WarFront model={model} focus={focus} onFocus={setFocus} />
+      <WarFront model={model} {...tables} />
       {model.landBattles.length > 0 && (
         <Battles battles={model.landBattles} naval={false} {...tables} />
       )}

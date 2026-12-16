@@ -1,16 +1,21 @@
 import { describe, expect, it } from "vitest";
 import { expandLosses } from "../../utils/losses";
+import type { FrontFocus } from "./warModel";
 import type { BattleInfo, WarInfo } from "../../worker/module";
 import {
   RMIN,
-  axisYears,
+  axisLabels,
   costly,
   coverage,
   frontColumns,
   frontLayout,
   frontMarks,
   packSwarm,
+  noFocus,
   pickMark,
+  sameMark,
+  select,
+  shown,
   swarm,
   warModel,
 } from "./warModel";
@@ -252,9 +257,10 @@ describe("swarm", () => {
 
   it("draws a battle's area as its men lost, down to a floor", () => {
     const big = fought("1521-01-01", true, [3000, 1000]);
+    const quarter = fought("1521-07-01", true, [500, 500]);
     const small = fought("1522-01-01", true, [10, 10]);
-    const { circles, rmax } = swarm([big, small], X);
-    expect(circles.map((x) => x.r)).toEqual([rmax, RMIN]);
+    const { circles, rmax } = swarm([big, quarter, small], X);
+    expect(circles.map((x) => x.r)).toEqual([rmax, rmax / 2, RMIN]);
   });
 });
 
@@ -351,26 +357,74 @@ describe("pickMark", () => {
   });
 });
 
-describe("axisYears", () => {
+describe("axisLabels", () => {
   const model = warModel(war([member("A", 1)], [member("D", 1)]));
   const measure = (text: string) => text.length * 7;
-  const years = (x1: number, m = model) => axisYears(m, { x0: 8, x1 }, measure).map((x) => x.text);
+  const labels = (x1: number, m = model) =>
+    axisLabels(m, { x0: 8, x1 }, measure).map((x) => x.text);
+  const lasting = (startDate: string, endDate: string | undefined) =>
+    warModel(war([member("A", 1)], [member("D", 1)], { startDate, endDate }));
 
   it("labels the war's ends first, then the years between that fit", () => {
-    expect(years(508)).toEqual(["1520", "1525", "1521", "1522", "1523", "1524"]);
+    expect(labels(508)).toEqual(["1520", "1525", "1521", "1522", "1523", "1524"]);
     // Too narrow for the years between
-    expect(years(108)).toEqual(["1520", "1525"]);
-    const ongoing = warModel(war([member("A", 1)], [member("D", 1)], { endDate: undefined }));
-    expect(years(508, ongoing).slice(0, 2)).toEqual(["1520", "now"]);
+    expect(labels(108)).toEqual(["1520", "1525"]);
+    expect(labels(508, lasting("1520-01-01", undefined)).slice(0, 2)).toEqual(["1520", "now"]);
+    // The year of the war's end is its end's label alone
+    expect(
+      labels(508, lasting("1520-01-01", "1525-09-01")).filter((x) => x === "1525"),
+    ).toHaveLength(1);
   });
 
-  it("keeps labels 8px clear of each other", () => {
-    const placed = axisYears(model, { x0: 8, x1: 208 }, measure);
+  it("counts the months of a war under two years, January by its year", () => {
+    const short = labels(508, lasting("1520-03-01", "1521-08-01"));
+    expect(short).toEqual(["Mar 1520", "Aug 1521", "Jul", "Sep", "Nov", "1521", "Mar", "May"]);
+  });
+
+  it("keeps labels 8px clear of each other, and ticks those between the ends", () => {
+    const placed = axisLabels(model, { x0: 8, x1: 208 }, measure);
     const boxes = placed
       .map((x) => (x.align === "left" ? x.x : x.align === "right" ? x.x - 28 : x.x - 14))
       .toSorted((a, b) => a - b);
     for (const [i, left] of boxes.entries()) {
       if (i > 0) expect(left - (boxes[i - 1] + 28)).toBeGreaterThanOrEqual(8);
     }
+    expect(placed.map((x) => x.tick)).toEqual(placed.map((x) => x.align === "center"));
+  });
+});
+
+describe("select", () => {
+  const [a, b] = [fought("1521-01-01", true), fought("1522-01-01", true)];
+  const land = (battle: BattleInfo) => ({ mark: { kind: "land" as const, battle } });
+  const showing = (x: FrontFocus) => {
+    const held = shown(x)?.selection;
+    return held && "mark" in held && held.mark.kind === "land" ? held.mark.battle : null;
+  };
+
+  it("shows the pointer's selection over the keyboard's, which comes back after", () => {
+    const focused = select(noFocus, "focus", "table", land(a));
+    const hovered = select(focused, "hover", "table", land(b));
+    expect(showing(hovered)).toBe(b);
+    expect(showing(select(hovered, "hover", "table", null))).toBe(a);
+    // A view lets go of only what it holds: the chart's late let-go leaves the table's hover
+    expect(showing(select(hovered, "hover", "chart", null))).toBe(b);
+    // Selecting what's held changes nothing, so nothing renders again
+    expect(select(focused, "focus", "table", land(a))).toBe(focused);
+  });
+
+  it("tells a member's forts from the same forts on its camp's lane", () => {
+    const camp = war([member("A", 0.6), member("B", 0.4)], [member("D", 1)], {
+      fortFalls: [fall(1)],
+    });
+    const layout = frontLayout(warModel(camp), closed, 500);
+    const marks = frontMarks(layout);
+    expect(marks.forts.map((x) => [x.lane, x.rug])).toEqual([
+      ["A", false],
+      ["total:attackers", true],
+    ]);
+    const [diamond, rug] = marks.forts.map((x) => pickMark(layout, marks, x.x, x.y)!);
+    expect(sameMark(diamond, rug)).toBe(false);
+    const held = select(noFocus, "hover", "chart", { mark: diamond });
+    expect(select(held, "hover", "chart", { mark: rug })).not.toBe(held);
   });
 });

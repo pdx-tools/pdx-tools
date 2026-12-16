@@ -132,15 +132,28 @@ export function warModel(war: WarInfo, from?: string) {
     };
   };
 
-  return {
-    war,
-    end,
-    landBattles,
-    navalBattles,
-    attackers: camp(war.attackers, true),
-    defenders: camp(war.defenders, false),
-  };
+  const attackers = camp(war.attackers, true);
+  const defenders = camp(war.defenders, false);
+  // A battle's side names one country, which may not be listed as a member
+  const members = new Map(
+    [...attackers.members, ...defenders.members].map((x) => [x.country.tag, x]),
+  );
+  const leaders = new Map(
+    war.battles.map((x) => [
+      x,
+      {
+        attacker: members.get(x.attacker.country.tag),
+        defender: members.get(x.defender.country.tag),
+      },
+    ]),
+  );
+
+  return { war, end, landBattles, navalBattles, attackers, defenders, leaders };
 }
+
+/** The members that led a battle's sides, where they're listed */
+export const battleLeaders = (model: WarModel, battle: BattleInfo) =>
+  model.leaders.get(battle) ?? { attacker: undefined, defender: undefined };
 
 export type Column = "participation" | "battle" | "attrition" | "ships" | "forts" | "provinces";
 
@@ -302,7 +315,8 @@ export function frontLayout(
   const span = Math.max(1, Date.parse(end) - start);
   const plot = { x0: INSET, x1: Math.max(INSET + 1, width - INSET) };
   const X = (date: string) => plot.x0 + ((Date.parse(date) - start) / span) * (plot.x1 - plot.x0);
-  const fit = swarm(landBattles, X);
+  // Until the chart has a width, there's nothing to pack the swarm into
+  const fit = swarm(width > 0 ? landBattles : [], X);
 
   // Beside a half, its wins on land, then at sea nearest the axis
   const lines = (camp: Camp) => [
@@ -373,6 +387,8 @@ export type Lane = { member: Member | null; attacking: boolean; y: number };
 /** Forts that a lane took close enough together to be one mark */
 export type FortGroup = {
   row: FrontRow;
+  /** The lane's identity, which outlasts a new layout */
+  lane: string;
   attacking: boolean;
   /** Ticks on a camp's lane of all its members' forts, instead of diamonds */
   rug: boolean;
@@ -430,6 +446,11 @@ export function frontMarks({ model, rows, front, halves, X, swarm }: FrontLayout
               : [];
     if (falls.length === 0 || (row.kind !== "camp" && row.kind !== "total")) return [];
     const rug = row.kind === "total" && !row.camp.single;
+    const side = row.camp.attacking ? "attackers" : "defenders";
+    const lane =
+      row.kind === "camp" && row.row.kind === "member"
+        ? row.row.member.country.tag
+        : `${row.kind === "total" ? "total" : "others"}:${side}`;
     const sorted = falls.toSorted((a, b) => a.date.localeCompare(b.date));
     return groupBy(
       sorted,
@@ -438,7 +459,7 @@ export function frontMarks({ model, rows, front, halves, X, swarm }: FrontLayout
     ).map((falls) => {
       const xs = falls.map((x) => X(x.date));
       const x = (xs[0] + xs.at(-1)!) / 2;
-      return { row, attacking: row.camp.attacking, rug, falls, xs, x, y: mid(row) };
+      return { row, lane, attacking: row.camp.attacking, rug, falls, xs, x, y: mid(row) };
     });
   });
 
@@ -459,7 +480,8 @@ export function frontMarks({ model, rows, front, halves, X, swarm }: FrontLayout
   const perBattle = Math.min(3.5, (front.h / 2 - 1) / most);
   const sea = groups.map(({ attacking, battles }): SeaGroup => {
     const y0 = attacking ? front.y : front.y + front.h;
-    const length = perBattle * battles.length;
+    // Long enough to see and to point at
+    const length = Math.max(6, perBattle * battles.length);
     return {
       attacking,
       battles,
@@ -479,14 +501,55 @@ export type Mark =
   | { kind: "land"; battle: BattleInfo }
   /** Naval battles: a tick's, or a table's row */
   | { kind: "sea"; battles: BattleInfo[] }
-  | { kind: "forts"; group: FortGroup };
+  /** Forts on a lane, by the lane and the falls, which outlast a new layout */
+  | { kind: "forts"; lane: string; falls: FortFall[] };
+
+export const sameMark = (a: Mark, b: Mark) =>
+  a.kind === "land" && b.kind === "land"
+    ? a.battle === b.battle
+    : a.kind === "sea" && b.kind === "sea"
+      ? a.battles[0] === b.battles[0]
+      : a.kind === "forts" && b.kind === "forts" && a.lane === b.lane && a.falls[0] === b.falls[0];
+
+/** What a view of the front holds: a mark, or a member whose battles stand out */
+export type Selection = { mark: Mark } | { member: Member };
+/** Where a selection is from: the chart, a battles table or a member's row */
+export type Source = "chart" | "table" | "member";
+type Held = { selection: Selection; source: Source };
 
 /**
- * What the front and its battles tables share: the mark that the pointer or
- * the keyboard is on, in the chart or a table, or the member whose battles
- * stand out.
+ * What the front and its battles tables share: the pointer's selection and
+ * the keyboard's, apart, so that the pointer passing over leaves the
+ * keyboard's to come back to.
  */
-export type FrontFocus = { mark: Mark; via: "pointer" | "keyboard" | "table" } | { member: string };
+export type FrontFocus = { hover: Held | null; focus: Held | null };
+export type Channel = keyof FrontFocus;
+
+export const noFocus: FrontFocus = { hover: null, focus: null };
+
+/** A view selects on a channel, or lets go of what it holds there */
+export function select(
+  state: FrontFocus,
+  channel: Channel,
+  source: Source,
+  selection: Selection | null,
+): FrontFocus {
+  const held = state[channel];
+  if (selection === null) {
+    return held?.source === source ? { ...state, [channel]: null } : state;
+  }
+  const same =
+    held?.source === source &&
+    ("mark" in held.selection && "mark" in selection
+      ? sameMark(held.selection.mark, selection.mark)
+      : "member" in held.selection &&
+        "member" in selection &&
+        held.selection.member === selection.member);
+  return same ? state : { ...state, [channel]: { selection, source } };
+}
+
+/** The selection that shows: the pointer's over the keyboard's */
+export const shown = (x: FrontFocus) => x.hover ?? x.focus;
 
 /** The battles of a mark */
 export const markBattles = (mark: Mark) =>
@@ -536,42 +599,58 @@ export function pickMark(
     const d = Math.max(0, group.xs[0] - x, x - group.xs.at(-1)!);
     if (d <= distance) [best, distance] = [group, d];
   }
-  return best && { kind: "forts", group: best };
+  return best && { kind: "forts", lane: best.lane, falls: best.falls };
 }
 
+const YEAR = 31_557_600_000;
+
 /**
- * The axis' years, placed by their width so none collides: the war's ends
+ * The axis' labels, placed by their width so none collides: the war's ends
  * first, with "now" for one still going, then whole years at a step at
- * least 44px apart, each 8px clear of the others.
+ * least 44px apart, each 8px clear of the others and ticked. A war of under
+ * two years counts its months instead, January by its year.
  */
-export function axisYears(
+export function axisLabels(
   { war, end }: WarModel,
   { x0, x1 }: FrontLayout["plot"],
   measure: (text: string) => number,
 ) {
   const start = Date.parse(war.startDate);
   const span = Math.max(1, Date.parse(end) - start);
+  const X = (t: number) => x0 + ((t - start) / span) * (x1 - x0);
   const year = (t: number) => new Date(t).getUTCFullYear();
+  const month = (t: number) =>
+    new Date(t).toLocaleString("en-US", { month: "short", timeZone: "UTC" });
+  const short = span < 2 * YEAR;
   const boxes: [number, number][] = [];
-  const placed: { x: number; text: string; align: "left" | "center" | "right" }[] = [];
+  const placed: { x: number; text: string; align: "left" | "center" | "right"; tick: boolean }[] =
+    [];
   const place = (x: number, text: string, align: "left" | "center" | "right") => {
     const w = measure(text);
     const left = align === "left" ? x : align === "right" ? x - w : x - w / 2;
     const taken = boxes.some(([l, r]) => left < r + 8 && left + w > l - 8);
     if (left < x0 - 1 || left + w > x1 + 1 || taken) return;
     boxes.push([left, left + w]);
-    placed.push({ x, text, align });
+    placed.push({ x, text, align, tick: align === "center" });
   };
-  const first = String(year(start));
-  const last = war.endDate === undefined ? "now" : String(year(start + span));
+  const ends = (t: number) => (short ? `${month(t)} ${year(t)}` : String(year(t)));
+  const first = ends(start);
+  const last = war.endDate === undefined ? "now" : ends(start + span);
   place(x0, first, "left");
   if (last !== first) place(x1, last, "right");
-  const perYear = (x1 - x0) / (span / 31_557_600_000);
-  const step = [1, 2, 5, 10, 20, 50].find((x) => x * perYear >= 44) ?? 100;
-  for (let at = Math.ceil((year(start) + 1) / step) * step; ; at += step) {
-    const t = new Date(0).setUTCFullYear(at, 0, 1);
+
+  // Between the ends, a step's starts of years, or of months
+  const months = short
+    ? ([1, 2, 3, 6].find((x) => ((x * YEAR) / 12 / span) * (x1 - x0) >= 44) ?? 12)
+    : 12 * ([1, 2, 5, 10, 20, 50].find((x) => ((x * YEAR) / span) * (x1 - x0) >= 44) ?? 100);
+  const from = new Date(start);
+  const firstMonth = from.getUTCFullYear() * 12 + from.getUTCMonth() + 1;
+  for (let at = Math.ceil(firstMonth / months) * months; ; at += months) {
+    const t = new Date(0).setUTCFullYear(Math.floor(at / 12), at % 12, 1);
     if (t >= start + span) break;
-    place(x0 + ((t - start) / span) * (x1 - x0), String(at), "center");
+    const text = at % 12 === 0 ? String(at / 12) : month(t);
+    // A year that an end already names
+    if (text !== first && text !== last) place(X(t), text, "center");
   }
   return placed;
 }
