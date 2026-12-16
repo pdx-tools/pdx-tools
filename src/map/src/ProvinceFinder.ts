@@ -10,7 +10,9 @@ export class ProvinceFinder {
     provinceCanvas.width = provinces1.width * 2;
     provinceCanvas.height = provinces2.height;
 
-    this.ctx = provinceCanvas.getContext("2d")!;
+    // Hover and click read one pixel at a time, so keep the canvas in CPU
+    // memory instead of reading back from the GPU each time.
+    this.ctx = provinceCanvas.getContext("2d", { willReadFrequently: true })!;
 
     // turn off anti-aliasing else we will get color values that don't exist
     this.ctx.imageSmoothingEnabled = false;
