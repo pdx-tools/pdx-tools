@@ -489,7 +489,7 @@ function BattleTip({
         {naval && "Naval battle · "}
         {sideName(model, battle.attackerWon)} won
         {!naval && costly(battle) && " at a cost"}
-        {!naval && ` · ${formatInt(menLost(battle))} men lost in all`}
+        {!naval && ` · ${formatInt(menLost(battle))} casualties`}
       </div>
       <TipSide
         side={battle.attacker}
@@ -579,7 +579,7 @@ function describe(model: WarModel, battle: BattleInfo) {
   };
   return (
     `${battle.name}, ${battle.date}. ${sideName(model, battle.attackerWon)} won` +
-    `${costly(battle) ? " at a cost" : ""}. ${formatInt(menLost(battle))} men lost, both sides. ` +
+    `${costly(battle) ? " at a cost" : ""}. ${formatInt(menLost(battle))} casualties. ` +
     `${side(battle.attacker, true, leaders.attacker)}. ${side(battle.defender, false, leaders.defender)}.`
   );
 }
@@ -653,7 +653,7 @@ function SwarmKey({
       ].filter(Boolean);
   // A few battles read by their tooltips without a scale
   const sized = model.landBattles.length > 3;
-  const caption = "men lost, both sides";
+  const caption = "casualties";
   return (
     <div className={cx("relative text-xs", muted)}>
       {legend.length > 0 && (
