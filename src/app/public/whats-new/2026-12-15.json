@@ -1,24 +1,19 @@
 {
   "sections": {
     "improvements": [
-      "Desktop programs like Pdx-Unlimiter can open saves in PDX Tools without uploading them",
-      "EU4: each war gets a report with a side by side comparison, a battle timeline, commanders, and when each fort fell",
-      "EU4: army and navy casualties merge into one ledger, with each country's losses broken down by war",
+      "Desktop programs can send saves to PDX Tools without uploading them (see the API docs)",
+      "EU4: casualties merge into one ledger, and each war gets a report with a battle timeline, commanders, and fort falls",
       "EU4: watching a save can follow the save folder, picking up autosaves outside of ironman",
       "EU4: point at a province in tables, war reports, and history to light it on the map, and press to pan to it",
-      "EU4: land morale and discipline come from modifiers, with each source listed on hover",
-      "Table rows highlight on hover only when pressing them opens something"
+      "EU4: land morale and discipline come from modifiers, with each source listed on hover"
     ],
     "fixes": [
       "EU4: saves of one playthrough group together across game sessions",
-      "EU4: charts limited to the top countries pick the same ones regardless of save order",
       "EU5: melting large saves no longer runs out of memory",
       "Vic3: market prices no longer crash when a country has no buildings",
-      "Clear messages for files that aren't saves, incomplete zips, and saves over the size limit",
-      "Uploading a save that already exists links to that save",
+      "Files that aren't saves, incomplete zips, and oversized saves get a clear message, and re-uploading a save links to the existing one",
       "A tab left open across an update offers a reload instead of failing to load game data",
-      "Dropdowns no longer crash when Google Translate is on",
-      "The saves feed, user pages, and achievement leaderboard show an error instead of 'Unexpected Server Error'"
+      "Dropdowns no longer crash when Google Translate is on"
     ]
   }
 }
