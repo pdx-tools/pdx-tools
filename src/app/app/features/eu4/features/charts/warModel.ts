@@ -30,7 +30,12 @@ export type Figures = {
   ceded: ProvinceConquer[];
 };
 
-export type Member = WarParticipant & { leader: boolean; figures: Figures };
+export type Member = WarParticipant & {
+  leader: boolean;
+  /** The leader, or the country the report was opened from, which a camp keeps in sight */
+  pinned: boolean;
+  figures: Figures;
+};
 
 export type CampRow =
   | { kind: "member"; member: Member }
@@ -39,7 +44,7 @@ export type CampRow =
 
 export type Camp = {
   attacking: boolean;
-  /** Members by participation, then men lost, then ships lost */
+  /** Members by participation, men lost, ships lost, forts taken, then provinces won or lost */
   members: Member[];
   /** The member that is the camp, when it has no other */
   single: Member | null;
@@ -51,6 +56,9 @@ export type Camp = {
 /** A camp shows this many rows at most, the last of them the others */
 const CAMP_ROWS = 8;
 
+/** How many provinces changed hands at the member's peace, won or lost */
+const spoils = (x: Figures) => Math.abs(x.gained.length - x.ceded.length);
+
 const sumFigures = (xs: Figures[]): Figures => ({
   participation: xs.reduce((acc, x) => acc + x.participation, 0),
   battle: xs.reduce((acc, x) => acc + x.battle, 0),
@@ -61,15 +69,14 @@ const sumFigures = (xs: Figures[]): Figures => ({
   ceded: xs.flatMap((x) => x.ceded),
 });
 
-/** The camp's rows: past the cap, the top members with the leader among them, then the others */
+/** The camp's rows: past the cap, the top members with the pinned among them, then the others */
 function campRows({ members }: Camp, expanded: boolean): CampRow[] {
   if (members.length <= 1) return [];
   const rows = members.map((member) => ({ kind: "member" as const, member }));
   if (members.length <= CAMP_ROWS) return rows;
   if (expanded) return [...rows, { kind: "collapse" }];
-  let top = members.slice(0, CAMP_ROWS - 1);
-  const leader = members.find((x) => x.leader);
-  if (leader && !top.includes(leader)) top = [...members.slice(0, CAMP_ROWS - 2), leader];
+  const unseen = members.slice(CAMP_ROWS - 1).filter((x) => x.pinned);
+  const top = [...members.slice(0, CAMP_ROWS - 1 - unseen.length), ...unseen];
   const rest = members.filter((x) => !top.includes(x));
   return [
     ...rows.filter((x) => top.includes(x.member)),
@@ -79,8 +86,11 @@ function campRows({ members }: Camp, expanded: boolean): CampRow[] {
 
 export type WarModel = ReturnType<typeof warModel>;
 
-/** The war as two camps, its battles split by land and sea, and the end of its time axis */
-export function warModel(war: WarInfo) {
+/**
+ * The war as two camps, its battles split by land and sea, and the end of its
+ * time axis. A report opened from a country keeps that country in sight.
+ */
+export function warModel(war: WarInfo, from?: string) {
   const end = war.endDate ?? formatIsoDate(addDays(check(parseDate(war.startDate)), war.days));
   const landBattles = war.battles.filter((x) => !isNaval(x));
   const navalBattles = war.battles.filter(isNaval);
@@ -97,13 +107,16 @@ export function warModel(war: WarInfo) {
           gained: war.provinceChanges.filter((change) => change.to.tag === tag),
           ceded: war.provinceChanges.filter((change) => change.from.tag === tag),
         };
-        return { ...x, leader: tag === side.original.tag, figures };
+        const leader = tag === side.original.tag;
+        return { ...x, leader, pinned: leader || tag === from, figures };
       })
       .toSorted(
         (a, b) =>
           b.figures.participation - a.figures.participation ||
           b.figures.battle + b.figures.attrition - a.figures.battle - a.figures.attrition ||
-          b.figures.ships - a.figures.ships,
+          b.figures.ships - a.figures.ships ||
+          b.figures.forts.length - a.figures.forts.length ||
+          spoils(b.figures) - spoils(a.figures),
       );
     const won = (x: BattleInfo) => x.attackerWon === attacking;
     return {

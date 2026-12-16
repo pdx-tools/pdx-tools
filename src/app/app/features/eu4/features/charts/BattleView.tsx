@@ -221,11 +221,14 @@ function WarReport({ model }: { model: WarModel }) {
  */
 export function WarReportSheet({
   war,
+  from,
   onClose,
   onBack,
   fallback,
 }: {
   war: string | null;
+  /** The country the report was opened from, kept in sight in its camp */
+  from?: string;
   onClose: () => void;
   onBack?: () => void;
   /** What the sheet shows without a war, by a key that changes with it */
@@ -238,7 +241,7 @@ export function WarReportSheet({
     ),
   );
   const current = war !== null && data?.name === war ? data : null;
-  const model = useMemo(() => current && warModel(current), [current]);
+  const model = useMemo(() => current && warModel(current, from), [current, from]);
   return (
     <SheetExpansion
       title={war ?? fallback?.title}

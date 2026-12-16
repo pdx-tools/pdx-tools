@@ -67,8 +67,8 @@ function war(
 const closed = { attackers: false, defenders: false };
 
 /** The attacking camp's rows, by member tag or by kind */
-const attackerRows = (war: WarInfo, expanded = closed) =>
-  frontLayout(warModel(war), expanded).rows.flatMap((x) =>
+const attackerRows = (war: WarInfo, expanded = closed, from?: string) =>
+  frontLayout(warModel(war, from), expanded).rows.flatMap((x) =>
     x.kind === "camp" && x.camp.attacking ? [x.row] : [],
   );
 const tags = (rows: ReturnType<typeof attackerRows>) =>
@@ -79,6 +79,19 @@ describe("warModel", () => {
   const shares = [0.01, 0.2, 0.15, 0.14, 0.13, 0.12, 0.11, 0.1, 0.03, 0.01];
   const big = shares.map((x, i) => member(`A${i}`, x, 1000 * (i + 1), i));
   const coalition = war(big, [member("D", 1)]);
+
+  it("keeps the country a report was opened from in sight beside its leader", () => {
+    expect(tags(attackerRows(coalition, closed, "A8"))).toEqual([
+      "A1",
+      "A2",
+      "A3",
+      "A4",
+      "A5",
+      "A8",
+      "A0",
+      "others",
+    ]);
+  });
 
   it("caps a camp at the top members and its leader, then the others", () => {
     const rows = attackerRows(coalition);
@@ -97,13 +110,32 @@ describe("warModel", () => {
     expect(tags(open)).toEqual([...all, "collapse"]);
   });
 
-  it("orders equal shares by men lost, then by ships lost", () => {
+  it("orders equal shares by men lost, ships lost, forts taken, then provinces", () => {
+    const change = (to: string, from: string) => ({
+      province_id: 1,
+      name: "",
+      from: country(from),
+      to: country(to),
+      development: 0,
+    });
+    const fall = (by: string) => ({ takenBy: country(by) });
     const tied = war(
-      [member("P", 0, 100, 0), member("Q", 0, 500, 0), member("R", 0, 100, 3)],
+      [
+        member("P", 0, 100, 0),
+        member("Q", 0, 500, 0),
+        member("R", 0, 100, 3),
+        member("S", 0),
+        member("T", 0),
+        member("U", 0),
+      ],
       [member("D", 1)],
+      {
+        fortFalls: [fall("T")],
+        provinceChanges: [change("D", "U"), change("D", "U"), change("S", "D")],
+      } as Partial<WarInfo>,
     );
     const { attackers } = warModel(tied);
-    expect(attackers.members.map((x) => x.country.tag)).toEqual(["Q", "R", "P"]);
+    expect(attackers.members.map((x) => x.country.tag)).toEqual(["Q", "R", "P", "T", "U", "S"]);
   });
 
   it("counts battles won on land and at sea apart", () => {
