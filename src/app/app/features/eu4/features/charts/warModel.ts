@@ -159,8 +159,9 @@ export const HALF_EDGE = 14;
 /** A line of battles won beside a camp's half */
 export const GUTTER_LINE = 22;
 const HEAD = 40;
-const SEA = 32;
-const HALF = 84;
+const SEA = 24;
+/** A land half with bars, so the bars past its edge strip still read */
+const HALF = 60;
 
 type Placed<T> = T & { y: number };
 
@@ -185,8 +186,9 @@ export function frontLayout(
   const rowsBelow = campRows(defenders, expanded.defenders);
   const forts = attackers.total.forts.length + defenders.total.forts.length > 0;
   const chart = land.length + sea.length + rowsAbove.length + rowsBelow.length > 0 || forts;
+  // A half is as tall as its name and battles won, or its bars
   const lines = ROW + GUTTER_LINE * gutter.length;
-  const halfH = chart ? Math.max(land.length > 0 ? HALF : 56, lines + 6) : lines;
+  const halfH = land.length > 0 ? Math.max(HALF, lines) : lines;
 
   // Each row goes below the last, in the order they're placed
   let y = 0;

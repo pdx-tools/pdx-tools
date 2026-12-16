@@ -443,7 +443,7 @@ function FrontChart({ model, layout }: { model: WarModel; layout: FrontLayout })
       return {
         base: attacking ? row.y + row.h : row.y,
         dir: attacking ? -1 : 1,
-        reach: row.h - (row.kind === "sea" ? 10 : HALF_EDGE),
+        reach: row.h - (row.kind === "sea" ? 8 : HALF_EDGE),
         top: row.y,
         h: row.h,
       };
