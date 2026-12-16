@@ -1,0 +1,14 @@
+{
+  "sections": {
+    "improvements": [
+      "EU4: new iteration of casualties and wars table that includes timeline",
+      "EU4: watching a save can follow the save folder, picking up autosaves outside of ironman",
+      "EU4: provinces in tables now highlight on the map when hovered",
+      "EU4: calculate army morale, force limit, and discipline from modifier sources"
+    ],
+    "fixes": [
+      "EU5: melting large saves no longer runs out of memory",
+      "Vic3: market prices no longer crash when a country has no buildings"
+    ]
+  }
+}
