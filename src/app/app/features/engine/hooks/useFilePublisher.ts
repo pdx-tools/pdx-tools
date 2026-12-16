@@ -80,8 +80,17 @@ async function resolveFile(input: AnalyzeInput): Promise<ResolvedFile> {
   return { input, ref, lastModified: file.lastModified };
 }
 
-/** Register campaign files and return the newest candidate for an initial load. */
-async function publishFiles(inputs: AnalyzeInput[]): Promise<SaveGameInput | null> {
+/**
+ * Which save of several opens: the newest, or the last of an ordered
+ * selection, such as saves a program sent oldest first.
+ */
+export type OpenChoice = "newest" | "last";
+
+/** Register campaign files and return the candidate to open first. */
+async function publishFiles(
+  inputs: AnalyzeInput[],
+  open: OpenChoice,
+): Promise<SaveGameInput | null> {
   // One unreadable file must not block the other selected files.
   const results = await Promise.allSettled(inputs.map(resolveFile));
   const files = results.flatMap((x) => (x.status === "fulfilled" ? [x.value] : []));
@@ -89,10 +98,13 @@ async function publishFiles(inputs: AnalyzeInput[]): Promise<SaveGameInput | nul
     const failure = results.find((x) => x.status === "rejected");
     if (failure !== undefined) throw failure.reason;
   }
-  const latest = files.reduce<ResolvedFile | null>(
-    (best, file) => (best === null || file.lastModified > best.lastModified ? file : best),
-    null,
-  );
+  const latest =
+    open === "last"
+      ? (files.at(-1) ?? null)
+      : files.reduce<ResolvedFile | null>(
+          (best, file) => (best === null || file.lastModified > best.lastModified ? file : best),
+          null,
+        );
   if (latest === null) return null;
 
   const game = extensionType(localSaveName(latest.ref));
@@ -113,8 +125,8 @@ async function publishFiles(inputs: AnalyzeInput[]): Promise<SaveGameInput | nul
 /** Drops and home-page selections open a save; sidebar additions only extend the campaign. */
 export function useFilePublisher({ openSave = true }: { openSave?: boolean } = {}) {
   const { fileInput } = useEngineActions();
-  return async (input: AnalyzeInput | AnalyzeInput[]) => {
-    const save = await publishFiles(Array.isArray(input) ? input : [input]);
+  return async (input: AnalyzeInput | AnalyzeInput[], open: OpenChoice = "newest") => {
+    const save = await publishFiles(Array.isArray(input) ? input : [input], open);
     if (save === null || !openSave) return;
     fileInput(save);
   };
@@ -126,8 +138,8 @@ export function useFilePublisher({ openSave = true }: { openSave?: boolean } = {
  */
 export function useSaveOpener() {
   const publishFile = useFilePublisher();
-  return (input: AnalyzeInput | AnalyzeInput[]) => {
-    publishFile(input).catch((error: unknown) => {
+  return (input: AnalyzeInput | AnalyzeInput[], open?: OpenChoice) => {
+    publishFile(input, open).catch((error: unknown) => {
       captureException(error);
       toast.error("Unable to open save", { description: getErrorMessage(error), duration: 5000 });
     });

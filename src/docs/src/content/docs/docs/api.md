@@ -78,6 +78,26 @@ then an HTTP 400 response is returned.
 All API errors will return a JSON response that contains a user-friendly
 "msg" field.
 
+## Open saves from a local program
+
+Local programs can send saves to pdx.tools and have them analyzed:
+
+```js
+const PDX_TOOLS = "https://pdx.tools";
+const pdxTools = window.open(`${PDX_TOOLS}/import`);
+window.addEventListener("message", async (event) => {
+  if (event.source !== pdxTools || event.origin !== PDX_TOOLS) return;
+  const { type, index } = event.data;
+  if (type === "pdx-tools:ready") {
+    const saves = [{ name: "ita1.eu4", size: 2048000 }];
+    pdxTools.postMessage({ type: "pdx-tools:offer", version: 1, saves }, PDX_TOOLS);
+  } else if (type === "pdx-tools:request") {
+    const save = await (await fetch(`/saves/${index}`)).blob();
+    pdxTools.postMessage({ type: "pdx-tools:save", index, save }, PDX_TOOLS);
+  }
+});
+```
+
 ## Melt
 
 Melting is the process of converting a binary encoded (eg: an ironman
