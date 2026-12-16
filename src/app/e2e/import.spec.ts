@@ -16,7 +16,7 @@ const senderPage = (pdxTools: string, size: number) => `<!doctype html>
     if (type === "pdx-tools:request") {
       const save = await (await fetch("saves/" + index)).blob();
       pdxTools.postMessage({ type: "pdx-tools:save", index, save }, PDX_TOOLS);
-    } else {
+    } else if (type === "pdx-tools:done") {
       window.close();
     }
   });
@@ -29,14 +29,15 @@ test("a program on this computer opens a save in the isolated viewer", async ({
   baseURL,
 }) => {
   const save = await fs.readFile(await saveFixture("eu4", "ita1.eu4"));
-  await page.context().route(`http://127.0.0.1:${PORT}/${TOKEN}/**`, (route) =>
-    route.request().url().endsWith(`/${TOKEN}/`)
-      ? route.fulfill({
-          contentType: "text/html",
-          body: senderPage(new URL(baseURL!).origin, save.length),
-        })
-      : route.fulfill({ body: save }),
-  );
+  const program = `http://127.0.0.1:${PORT}/${TOKEN}/`;
+  await page.context().route(`${program}**`, (route) => {
+    const path = route.request().url().slice(program.length);
+    if (path === "") {
+      const body = senderPage(new URL(baseURL!).origin, save.length);
+      return route.fulfill({ contentType: "text/html", body });
+    }
+    return path === "saves/0" ? route.fulfill({ body: save }) : route.fulfill({ status: 404 });
+  });
 
   await page.goto(`/import#port=${PORT}&token=${TOKEN}`);
   await expect(page.getByRole("heading")).toHaveText("Accept local saves");

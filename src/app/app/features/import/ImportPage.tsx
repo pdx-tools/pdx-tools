@@ -1,55 +1,46 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
+import { useIsClient } from "@/hooks/useIsClient";
 import { captureException } from "@/lib/captureException";
 import { formatFloat } from "@/lib/format";
 import { parseLaunch, start } from "./session";
-import type { ImportState, Launch } from "./session";
+import type { ImportState, OfferedSave } from "./session";
 import { sweepImports } from "./staging";
 
 const megabytes = (bytes: number) => `${formatFloat(bytes / 1e6, 1)} MB`;
 
-const noSubscription = () => () => {};
-
-// Read once: the page clears the fragment so its token leaves the address bar.
-let launched: Launch | null | undefined;
-const readLaunch = () => {
-  if (launched === undefined) launched = parseLaunch(window.location.hash);
-  return launched;
-};
-
 export function ImportPage() {
-  const launch = useSyncExternalStore(noSubscription, readLaunch, () => undefined);
+  // The launch is in the fragment, which the server never sees.
+  const isClient = useIsClient();
+  return (
+    <main className="flex min-h-full items-center justify-center p-4">
+      <Card className="flex w-full max-w-lg flex-col gap-4 p-6">{isClient && <Import />}</Card>
+    </main>
+  );
+}
+
+function Import() {
+  const [launch] = useState(() => parseLaunch(window.location.hash));
   const [state, setState] = useState<ImportState>({ kind: "ready" });
   const stop = useRef<() => void>(undefined);
 
   useEffect(() => {
-    if (window.location.hash) {
-      history.replaceState(null, "", window.location.pathname + window.location.search);
-    }
+    // The token leaves the address bar and history.
+    const { pathname, search } = window.location;
+    window.history.replaceState(window.history.state, "", pathname + search);
     // Before the copy checks for space: a player who only ever arrives here needs
     // the space of earlier imports.
     sweepImports().catch(captureException);
     return () => stop.current?.();
   }, []);
 
+  if (launch === null) return <NoSender />;
   const open = () => {
-    if (!launch) return;
     stop.current?.();
     stop.current = start(launch, setState);
   };
-
-  return (
-    <main className="flex min-h-full items-center justify-center p-4">
-      <Card className="flex w-full max-w-lg flex-col gap-4 p-6">
-        {launch === undefined ? null : launch === null ? (
-          <NoSender />
-        ) : (
-          <Body state={state} open={open} />
-        )}
-      </Card>
-    </main>
-  );
+  return <Body state={state} open={open} />;
 }
 
 // Plain links: the viewer needs a full page load to be cross-origin isolated.
@@ -99,14 +90,7 @@ function Body({ state, open }: { state: ImportState; open: () => void }) {
           <p role="status">
             Copying {Math.min(state.copied + 1, state.saves.length)} of {state.saves.length}…
           </p>
-          <ul className="max-h-64 overflow-y-auto">
-            {state.saves.map((save, index) => (
-              <li key={index} className="flex justify-between gap-4">
-                <span className="truncate">{save.name}</span>
-                <span className="shrink-0 tabular-nums">{megabytes(save.size)}</span>
-              </li>
-            ))}
-          </ul>
+          <SaveList saves={state.saves} />
         </>
       );
     case "failed":
@@ -118,3 +102,17 @@ function Body({ state, open }: { state: ImportState; open: () => void }) {
       );
   }
 }
+
+// The offer stays the same while the copy counts up: render it once.
+const SaveList = memo(function SaveList({ saves }: { saves: OfferedSave[] }) {
+  return (
+    <ul className="max-h-64 overflow-y-auto">
+      {saves.map((save, index) => (
+        <li key={index} className="flex justify-between gap-4">
+          <span className="truncate">{save.name}</span>
+          <span className="shrink-0 tabular-nums">{megabytes(save.size)}</span>
+        </li>
+      ))}
+    </ul>
+  );
+});

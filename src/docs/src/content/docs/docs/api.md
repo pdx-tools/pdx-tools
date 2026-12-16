@@ -80,7 +80,7 @@ All API errors will return a JSON response that contains a user-friendly
 
 ## Open saves from a local program
 
-Local programs can send saves to pdx.tools and have them analyzed. Serve a page at `http://127.0.0.1:<port>/<token>/`, with a port from 1024 and a random token of at least 16 URL-safe characters, and open `https://pdx.tools/import#port=<port>&token=<token>` in the browser. When the player accepts, pdx.tools opens the page in a small window, where it sends the saves:
+Local programs can send saves to pdx.tools and have them analyzed. Serve a page at `http://127.0.0.1:<port>/<token>/`, with a port from 1024 to 65535 and a random token of 16 to 128 letters, digits, `_` or `-`, and open `https://pdx.tools/import#port=<port>&token=<token>` in the browser. When the player accepts, pdx.tools opens the page in a small window, where it sends the saves:
 
 ```js
 const PDX_TOOLS = "https://pdx.tools";
@@ -91,8 +91,8 @@ window.addEventListener("message", async (event) => {
   if (type === "pdx-tools:request") {
     const save = await (await fetch(`saves/${index}`)).blob();
     pdxTools.postMessage({ type: "pdx-tools:save", index, save }, PDX_TOOLS);
-  } else {
-    window.close(); // pdx-tools:done or pdx-tools:failed
+  } else if (type === "pdx-tools:done" || type === "pdx-tools:failed") {
+    window.close();
   }
 });
 const saves = [{ name: "ita1.eu4", size: 2048000 }];
