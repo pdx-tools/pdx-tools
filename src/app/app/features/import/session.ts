@@ -94,7 +94,7 @@ export function start({ port, token }: Launch, update: (state: ImportState) => v
   }
   update({ kind: "connecting" });
   const controller = new AbortController();
-  void transfer(channel(sender, origin, controller.signal), update, controller);
+  void transfer(sender, origin, update, controller);
   return () => controller.abort(new Error("The player left PDX Tools"));
 }
 
@@ -107,8 +107,6 @@ const isSave =
   (index: number) =>
   (data: Message): data is SaveMessage =>
     data.type === "pdx-tools:save" && data.index === index && data.save instanceof Blob;
-
-type Channel = ReturnType<typeof channel>;
 
 /** Messages to and from the program's window, until `signal` aborts. */
 function channel(sender: Window, origin: string, signal: AbortSignal) {
@@ -145,20 +143,17 @@ function channel(sender: Window, origin: string, signal: AbortSignal) {
     });
   }
 
-  return {
-    sender,
-    signal,
-    next,
-    send: (message: ToSender) => sender.postMessage(message, origin),
-  };
+  return { next, send: (message: ToSender) => sender.postMessage(message, origin) };
 }
 
 async function transfer(
-  program: Channel,
+  sender: Window,
+  origin: string,
   update: (state: ImportState) => void,
   controller: AbortController,
 ) {
-  const { sender, signal } = program;
+  const { signal } = controller;
+  const program = channel(sender, origin, signal);
   const closed = setInterval(() => {
     if (sender.closed) controller.abort(new Error("The window sending the saves closed"));
   }, 500);
