@@ -208,9 +208,8 @@ jobs:
           - os: ubuntu-latest
             suite: app-tests
             with_tokens: true
-          - os: windows-latest
-            suite: rust-tests
-            with_tokens: true
+          # The app tests cover the contributor flow on Windows: the asset
+          # compiler, the wasm and API builds, and the development stack.
           - os: windows-latest
             suite: app-tests
             with_tokens: true
@@ -228,6 +227,23 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           allow-unsafe-pr-checkout: true
           persist-credentials: false
+      # The README tells Windows contributors to build on a Dev Drive, so CI
+      # does too. The drive holds the build output; the trust matches the
+      # default of a Dev Drive made in Windows Settings.
+      - name: Set up a Dev Drive
+        if: runner.os == 'Windows'
+        uses: samypr100/setup-dev-drive@v4
+        with:
+          drive-size: 40GB
+          mount-path: ${{ github.workspace }}/target
+          trusted-dev-drive: true
+      # TEMPORARY: confirm the trust and the volume root contents.
+      - name: Inspect the Dev Drive
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          ls -la target
+          fsutil devdrv query target || true
       # Releases are not built on Windows, so CI on Windows uses a release
       # profile that compiles faster.
       - name: Relax the release profile on Windows
@@ -344,19 +360,42 @@ jobs:
           case "${{ matrix.suite }}" in
             no-tokens) mise run test:wasm; mise run build:app ;;
             rust-tests)
+              mise run test:cargo
+              # Render again on OpenGL ES, which shares WebGL2's shaders
               if [ "$RUNNER_OS" = "Linux" ]; then
-                mise run test:cargo
-                # Render again on OpenGL ES, which shares WebGL2's shaders
                 WGPU_BACKEND=gl mise exec -- cargo test -p pdx-map --test headless_render
-              else
-                # The wasm crates ship as wasm, so Linux tests them for every
-                # OS. Skipping them saves a build of 5 minutes on Windows.
-                mise run tokenize
-                mise exec -- cargo test --workspace --exclude 'wasm-*'
               fi
               ;;
             app-tests) mise run "$app_tests" ::: typecheck; mise run build:app ;;
           esac
+
+      # Contributors start pdx.tools with `mise run dev`. Start it, and wait
+      # until each of its servers answers.
+      - name: Start the development stack
+        if: runner.os == 'Windows' && matrix.suite == 'app-tests'
+        shell: bash
+        env:
+          PC_DISABLE_TUI: 1
+        run: |
+          mise run dev > dev.log 2>&1 &
+          dev=$!
+          status=0
+          for url in http://localhost:3001 http://localhost:4321 http://localhost:8082/healthz; do
+            until curl --silent --fail --output /dev/null "$url"; do
+              if ! kill -0 "$dev" 2> /dev/null || [ "$SECONDS" -gt 600 ]; then
+                echo "::error::$url did not answer"
+                status=1
+                break 2
+              fi
+              sleep 2
+            done
+            echo "$url answered after ${SECONDS}s"
+          done
+          taskkill //F //T //PID "$(cat "/proc/$dev/winpid")" > /dev/null || true
+          echo "::group::mise run dev output"
+          cat dev.log
+          echo "::endgroup::"
+          exit "$status"
 
       - name: Upload browser test report
         if: failure() && matrix.suite == 'app-tests'
@@ -445,6 +484,27 @@ jobs:
         include:
           - os: macos-15
             suite: app-tests
+            with_tokens: true
+    name: build / ${{ matrix.os }} / ${{ matrix.suite }}
+    env: *build-env
+    steps: *build-steps
+
+  # Windows pull requests run only the contributor flow in the app tests. The
+  # full Rust suite runs nightly, and on a same-repo pull request with the
+  # "windows" label.
+  build-windows:
+    runs-on: ${{ matrix.os }}
+    if: |
+      github.event_name == 'schedule' ||
+      (github.event_name == 'pull_request' &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        contains(github.event.pull_request.labels.*.name, 'windows') &&
+        (github.event.action != 'labeled' || github.event.label.name == 'windows'))
+    strategy:
+      matrix:
+        include:
+          - os: windows-latest
+            suite: rust-tests
             with_tokens: true
     name: build / ${{ matrix.os }} / ${{ matrix.suite }}
     env: *build-env
