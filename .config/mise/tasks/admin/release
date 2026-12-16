@@ -37,7 +37,18 @@ export VITE_BUILD_ID=$release_sha
 
 mise run release:build
 cd src/app
-pnpm exec wrangler versions upload --tag "$release_tag" --message "$release_message"
+upload_output=$(mktemp)
+WRANGLER_OUTPUT_FILE_PATH="$upload_output" \
+  pnpm exec wrangler versions upload --tag "$release_tag" --message "$release_message"
+preview_url=$(jq -r 'select(.type == "version-upload") | .preview_url // empty' "$upload_output")
+rm -f "$upload_output"
+if [ -z "$preview_url" ]; then
+  echo "Wrangler did not report a version preview URL"
+  exit 1
+fi
+
+# Open saves in the uploaded version before it takes traffic.
+SMOKE_URL="$preview_url" pnpm exec playwright test --config playwright.smoke.config.ts
 
 docker tag ghcr.io/pdx-tools/api:nightly us-west1-docker.pkg.dev/$GCLOUD_PROJECT/docker/api:nightly
 if [ "$usage_execute" = "true" ]; then

@@ -3,7 +3,7 @@ import type { Browser, Page } from "@playwright/test";
 import { resetDb, saveFixture } from "../tests/support";
 
 /** Use the file input because tests cannot operate the native file picker. */
-async function newPlayerPage(browser: Browser) {
+export async function newPlayerPage(browser: Browser) {
   const context = await browser.newContext();
   await context.addInitScript(() => {
     Reflect.deleteProperty(window, "showOpenFilePicker");

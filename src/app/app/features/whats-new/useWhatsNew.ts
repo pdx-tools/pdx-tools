@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { fetchOkJson } from "@/lib/fetch";
-import type { UpdateRelease, UpdateReleaseFile } from "./types";
+import { updateReleaseFileSchema } from "./types";
+import type { UpdateRelease } from "./types";
 import {
   rehydrateWhatsNewStore,
   useWhatsNewBannerDismissedOn,
@@ -19,7 +20,9 @@ async function fetchIndex(): Promise<string[]> {
 }
 
 async function fetchRelease(date: string): Promise<UpdateRelease> {
-  const release = await fetchOkJson<UpdateReleaseFile>(`/whats-new/${date}.json`);
+  // Parse, so a malformed release file is a query error and not a crash.
+  const raw = await fetchOkJson(`/whats-new/${date}.json`);
+  const release = updateReleaseFileSchema.parse(raw);
   return {
     ...release,
     release_date: date,

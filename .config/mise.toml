@@ -375,7 +375,14 @@ description = "Build the api container image. The api compiles inside the image 
 run = "docker build -t ghcr.io/pdx-tools/api:nightly -f ./dev/api.dockerfile ."
 
 [tasks."release:build"]
-depends = ["build:app --release", "release:build:docker"]
+# Compile the game data from the catalog bundles, as CI does. The game data
+# in assets/game has no format version, so data compiled by an older checkout
+# fails to decode in the new wasm.
+run = [
+    { task = "admin:assets:sync" },
+    { task = "admin:assets:compile:all" },
+    { tasks = ["build:app --release", "release:build:docker"] },
+]
 
 [tasks."bench:wasm"]
 description = "Run benchmarks in wasm"
