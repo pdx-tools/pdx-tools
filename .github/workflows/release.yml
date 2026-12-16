@@ -53,7 +53,9 @@ jobs:
             exit 1
           fi
 
-      # The sync step checks the bundles against their catalog checksums.
+      # CI jobs that run pull request code can write to the master cache scope,
+      # so the release restores no Rust or pnpm cache. It restores only the
+      # game bundles, which the sync step checks against catalog checksums.
       - name: Restore assets
         uses: actions/cache/restore@v6
         with:
@@ -77,17 +79,6 @@ jobs:
         with:
           version: 2026.9.17
           cache: false
-
-      - name: Get pnpm store directory
-        run: echo "STORE_PATH=$(pnpm store path --silent)" >> "$GITHUB_ENV"
-
-      - name: Restore pnpm cache
-        uses: actions/cache/restore@v6
-        with:
-          path: ${{ env.STORE_PATH }}
-          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
-          restore-keys: |
-            ${{ runner.os }}-pnpm-store
 
       - name: Build the frontend and the api
         env:
@@ -165,8 +156,8 @@ jobs:
           gcloud run deploy api --project "$GCP_PROJECT" --region "$RUN_REGION" \
             --image "$API_IMAGE" --no-traffic --tag candidate --quiet
           gcloud run services describe api --project "$GCP_PROJECT" --region "$RUN_REGION" --format json |
-            jq -r '"url=\(.status.url)", "candidate=\(.status.traffic[] | select(.tag == "candidate") | .url)"' \
-            >> "$GITHUB_OUTPUT"
+            jq -r '"url=\(.status.url)", (.status.traffic[] | select(.tag == "candidate") |
+              "candidate=\(.url)", "revision=\(.revisionName)")' >> "$GITHUB_OUTPUT"
 
       # Cloud Run takes the service URL as the audience for a tag URL too.
       - uses: google-github-actions/auth@v3
@@ -219,6 +210,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           VERSION_ID: ${{ steps.worker.outputs.id }}
+          API_REVISION: ${{ steps.api.outputs.revision }}
         run: |
           previous_worker=$(pnpm exec wrangler deployments list --json | jq -r '.[-1].versions[0].version_id')
           previous_api=$(gcloud run services describe api --project "$GCP_PROJECT" --region "$RUN_REGION" \
@@ -230,6 +222,7 @@ jobs:
             echo "cd src/app && pnpm exec wrangler rollback $previous_worker"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-          gcloud run services update-traffic api --project "$GCP_PROJECT" --region "$RUN_REGION" --to-latest
+          gcloud run services update-traffic api --project "$GCP_PROJECT" --region "$RUN_REGION" \
+            --to-revisions "$API_REVISION=100"
           pnpm exec wrangler versions deploy "$VERSION_ID@100" --yes \
             --message "Release $(date -u +%F) $GITHUB_SHA"
