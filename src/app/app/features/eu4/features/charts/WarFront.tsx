@@ -966,6 +966,8 @@ export function WarFront({
         <div
           ref={plotCell}
           className="group relative outline-none"
+          // Escape lets go of the mark before it closes the sheet
+          data-takes-escape={fromChart ? "" : undefined}
           tabIndex={byDate.length > 0 ? 0 : undefined}
           role="group"
           aria-roledescription="battle chart"

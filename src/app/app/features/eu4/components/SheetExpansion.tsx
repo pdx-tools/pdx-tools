@@ -55,6 +55,12 @@ export const SheetExpansion = ({
           ref={content}
           side="right"
           onInteractOutside={(e) => e.preventDefault()}
+          // Escape first clears what an element within holds, as a chart's focused mark
+          onEscapeKeyDown={(e) => {
+            if (e.target instanceof Element && e.target.closest("[data-takes-escape]")) {
+              e.preventDefault();
+            }
+          }}
           onCloseAutoFocus={(e) => {
             // Used once, so a later open records its own
             const target = returnTo.current;
