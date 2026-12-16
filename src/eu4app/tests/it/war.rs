@@ -290,15 +290,17 @@ fn fort_fall_matches_a_member_by_a_later_tag() {
     let ws = workspace("Basileus.eu4");
     let war = ws.war("War of the Protestant League").unwrap();
     let date = eu4save::Eu4Date::from_ymd(1557, 6, 14);
-    let fall = war
+    let roma = war
         .fort_falls
         .iter()
-        .find(|x| x.province_id.as_u16() == 118 && x.date == date);
-    let fall = fall.unwrap();
+        .filter(|x| x.province_id.as_u16() == 118);
+    let fall = roma.clone().find(|x| x.date == date).unwrap();
     let tags = (fall.taken_from.tag, fall.taken_by.tag);
     assert_eq!(tags, (CountryTag::new(*b"PAL"), CountryTag::new(*b"BYZ")));
-    // The Palatinate took Roma from Byzantium on 1557-05-08
-    assert!(fall.retaken);
+    // The Palatinate took Byzantium's Roma on 1557-05-08, which Byzantium retook
+    let taken = eu4save::Eu4Date::from_ymd(1557, 5, 8);
+    let retaken = roma.map(|x| (x.date, x.retaken)).collect::<Vec<_>>();
+    assert_eq!(retaken[..2], [(taken, false), (date, true)]);
 }
 
 /// A country's wars are the World › Wars table's, also those it fought

@@ -257,7 +257,7 @@ pub struct FortFall {
     pub name: String,
     pub taken_by: LocalizedTag,
     pub taken_from: LocalizedTag,
-    /// The taker's camp held the province before its first fall in the war
+    /// The taker's camp owns the province, so the fall undoes an earlier one
     pub retaken: bool,
 }
 
