@@ -1162,11 +1162,19 @@ export function WarFront({
   );
 }
 
+const chartColors = (isDark: boolean) => ({
+  ink: isDark ? "#94a3b8" : "#6b7280",
+  line: isDark ? "#334155" : "#d1d5db",
+  surface: isDark ? "#0f172a" : "#fff",
+  fg: isDark ? "#e2e8f0" : "#111827",
+});
+
 /**
  * Every mark of the front in one chart: the lanes and their forts, the
  * swarm of land battles, the naval ticks and the years. It draws in the
  * row table's pixels, from the same layout as the names and figures beside
- * it, and picks the mark nearest the pointer itself.
+ * it, and picks the mark nearest the pointer itself. What's in focus draws
+ * on a layer of its own over it, so a hover redraws only that.
  */
 function FrontChart({
   layout,
@@ -1191,27 +1199,11 @@ function FrontChart({
   });
 
   const option = useMemo((): EChartsOption => {
-    const { model, front, plot, height } = layout;
-    const { war } = model;
-    const ongoing = !war.endDate;
-    const ink = isDark ? "#94a3b8" : "#6b7280";
-    const line = isDark ? "#334155" : "#d1d5db";
-    const surface = isDark ? "#0f172a" : "#fff";
-    const fg = isDark ? "#e2e8f0" : "#111827";
-    const font = `12px "Public Sans", system-ui, sans-serif`;
+    const { model, front, plot } = layout;
+    const ongoing = !model.war.endDate;
+    const { ink, line, surface } = chartColors(isDark);
     const Y = (y: number) => y - top;
-
-    const on = selection && "mark" in selection ? selection.mark : null;
-    const member = selection && "member" in selection ? selection.member : null;
-    const at = on && resolveMark(marks, on);
-    const focused = new Set(on ? markBattles(on) : []);
-    const led = (x: BattleInfo) => {
-      const { attacker, defender } = battleLeaders(model, x);
-      return attacker === member || defender === member;
-    };
-    const standsOut = (x: BattleInfo) => (member ? led(x) : focused.has(x));
-    // Battles in focus stand out and the rest dim, but not for a lane's forts
-    const dims = member !== null || on?.kind === "land" || on?.kind === "sea";
+    const font = `12px "Public Sans", system-ui, sans-serif`;
 
     const hline = (y: number) => ({
       type: "line" as const,
@@ -1251,7 +1243,6 @@ function FrontChart({
     for (const group of marks.forts) {
       const color = campColor(group.attacking);
       const y = Y(group.y);
-      const ringed = at && "group" in at && at.group === group;
       group.falls.forEach((fall, i) => {
         const x = group.xs[i];
         if (group.rug) {
@@ -1261,7 +1252,7 @@ function FrontChart({
             type: "line",
             z2: 2,
             shape: { x1: x, y1: y - h, x2: x, y2: y + h },
-            style: { stroke: color, lineWidth: 1, opacity: on && !ringed ? 0.6 : 0.95 },
+            style: { stroke: color, lineWidth: 1, opacity: 0.95 },
           });
         } else {
           const s = 4.5;
@@ -1282,34 +1273,19 @@ function FrontChart({
           });
         }
       });
-      if (ringed) {
-        children.push({
-          type: "rect",
-          z2: 3,
-          shape: {
-            x: group.xs[0] - 7,
-            y: y - 8,
-            width: group.xs.at(-1)! - group.xs[0] + 14,
-            height: 16,
-            r: 4,
-          },
-          style: { fill: "none", stroke: fg, lineWidth: 1.25 },
-        });
-      }
     }
 
     for (const circle of marks.circles) {
       const color = campColor(circle.attacking);
-      const out = standsOut(circle.battle);
-      const opacity = !dims || out ? 1 : 0.3;
       const [cx, cy] = [circle.x, Y(circle.y)];
       children.push(
+        // A win that cost more is hollow
         costly(circle.battle)
           ? {
               type: "circle",
               z2: 5,
               shape: { cx, cy, r: Math.max(1.5, circle.r - 0.75) },
-              style: { fill: surface, stroke: color, lineWidth: 1.5, opacity },
+              style: { fill: surface, stroke: color, lineWidth: 1.5 },
             }
           : {
               type: "circle",
@@ -1318,43 +1294,20 @@ function FrontChart({
               // The camps' fills at a matched lightness
               style: {
                 fill: color,
-                opacity: opacity * (circle.attacking ? 0.95 : 0.8),
+                opacity: circle.attacking ? 0.95 : 0.8,
                 stroke: surface,
                 lineWidth: 1,
               },
             },
       );
-      if (dims && out) {
-        children.push({
-          type: "circle",
-          z2: 6,
-          shape: { cx, cy, r: circle.r + 2 },
-          style: { fill: "none", stroke: fg, lineWidth: 1.5 },
-        });
-      }
     }
 
     for (const group of marks.sea) {
-      const out = group.battles.some(standsOut);
       children.push({
         type: "line",
         z2: 4,
         shape: { x1: group.x, y1: Y(group.y0), x2: group.x, y2: Y(group.y1) },
-        style: {
-          stroke: out && dims ? fg : campColor(group.attacking),
-          lineWidth: 2,
-          opacity: !dims || out ? 1 : 0.3,
-        },
-      });
-    }
-
-    // The date of the mark in focus, through every lane
-    if (at) {
-      children.push({
-        type: "line",
-        z2: 1,
-        shape: { x1: at.x, y1: 0, x2: at.x, y2: height - top },
-        style: { stroke: ink, lineWidth: 1, lineDash: [3, 3] },
+        style: { stroke: campColor(group.attacking), lineWidth: 2 },
       });
     }
 
@@ -1386,12 +1339,11 @@ function FrontChart({
         });
       }
     }
-
     return {
       animation: false,
       grid: { left: 0, right: 0, top: 0, bottom: 0 },
       xAxis: { type: "value", min: 0, max: plot.x1 + plot.x0, show: false },
-      yAxis: { type: "value", inverse: true, min: 0, max: height - top, show: false },
+      yAxis: { type: "value", inverse: true, min: 0, max: layout.height - top, show: false },
       series: [
         {
           type: "custom",
@@ -1403,7 +1355,10 @@ function FrontChart({
         },
       ],
     };
-  }, [layout, marks, selection, top, isDark]);
+  }, [layout, marks, top, isDark]);
+
+  const on = selection && "mark" in selection ? selection.mark : null;
+  const at = on && resolveMark(marks, on);
 
   const onInit = (chart: echarts.ECharts) => {
     const zr = chart.getZr();
@@ -1425,12 +1380,134 @@ function FrontChart({
     });
   };
 
+  const style = { top, height: layout.height - top };
   return (
-    <EChart
-      option={option}
-      onInit={onInit}
-      className="absolute inset-x-0"
-      style={{ top, height: layout.height - top }}
-    />
+    <>
+      {/* The date of the mark in focus, through every lane, under the marks */}
+      {at && (
+        <div
+          aria-hidden
+          className="pointer-events-none absolute border-l border-dashed border-gray-500 dark:border-slate-400"
+          style={{ left: at.x, ...style }}
+        />
+      )}
+      <EChart option={option} onInit={onInit} className="absolute inset-x-0" style={style} />
+      <FrontFocusLayer layout={layout} marks={marks} selection={selection} style={style} />
+    </>
+  );
+}
+
+/**
+ * What's in focus over the chart, so a hover draws only this: the battles
+ * that stand out over a veil on the rest, and a lane's forts in a ring.
+ */
+function FrontFocusLayer({
+  layout,
+  marks,
+  selection,
+  style,
+}: {
+  layout: FrontLayout;
+  marks: FrontMarks;
+  selection: Selection | null;
+  style: { top: number; height: number };
+}) {
+  const on = selection && "mark" in selection ? selection.mark : null;
+  const member = selection && "member" in selection ? selection.member : null;
+  const { surface, fg } = chartColors(isDarkMode());
+  const Y = (y: number) => y - style.top;
+  const width = layout.plot.x1 + layout.plot.x0;
+  const focused = new Set(on ? markBattles(on) : []);
+  const standsOut = (x: BattleInfo) => {
+    if (!member) return focused.has(x);
+    const { attacker, defender } = battleLeaders(layout.model, x);
+    return attacker === member || defender === member;
+  };
+  // Battles in focus stand out and the rest dim, but not for a lane's forts
+  const dims = member !== null || on?.kind === "land" || on?.kind === "sea";
+  const ringed = on?.kind === "forts" ? resolveMark(marks, on) : undefined;
+  const group = ringed && "group" in ringed ? ringed.group : undefined;
+  if (!dims && !group) return null;
+  return (
+    <svg
+      aria-hidden
+      className="pointer-events-none absolute inset-x-0 overflow-visible"
+      width={width}
+      style={style}
+    >
+      {dims && (
+        <>
+          {/* A veil dims what's under it as a 0.3 opacity would over the surface */}
+          {[layout.halves.attacking, layout.halves.defending].map((half, i) => (
+            <rect
+              key={i}
+              x={0}
+              y={Y(half.y)}
+              width={width}
+              height={half.h}
+              fill={surface}
+              opacity={0.7}
+            />
+          ))}
+          {marks.circles
+            .filter((x) => standsOut(x.battle))
+            .map(({ battle, attacking, x, y, r }, i) => {
+              const color = campColor(attacking);
+              return (
+                <g key={i}>
+                  {costly(battle) ? (
+                    <circle
+                      cx={x}
+                      cy={Y(y)}
+                      r={Math.max(1.5, r - 0.75)}
+                      fill={surface}
+                      stroke={color}
+                      strokeWidth={1.5}
+                    />
+                  ) : (
+                    <circle
+                      cx={x}
+                      cy={Y(y)}
+                      r={r}
+                      fill={color}
+                      fillOpacity={attacking ? 0.95 : 0.8}
+                      stroke={surface}
+                      strokeWidth={1}
+                    />
+                  )}
+                  <circle cx={x} cy={Y(y)} r={r + 2} fill="none" stroke={fg} strokeWidth={1.5} />
+                </g>
+              );
+            })}
+          {marks.sea.map((x, i) => {
+            const out = x.battles.some(standsOut);
+            return (
+              <line
+                key={i}
+                x1={x.x}
+                y1={Y(x.y0)}
+                x2={x.x}
+                y2={Y(x.y1)}
+                stroke={out ? fg : surface}
+                strokeWidth={2}
+                opacity={out ? 1 : 0.7}
+              />
+            );
+          })}
+        </>
+      )}
+      {group && (
+        <rect
+          x={group.xs[0] - 7}
+          y={Y(group.y) - 8}
+          width={group.xs.at(-1)! - group.xs[0] + 14}
+          height={16}
+          rx={4}
+          fill="none"
+          stroke={fg}
+          strokeWidth={1.25}
+        />
+      )}
+    </svg>
   );
 }
