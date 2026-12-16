@@ -830,6 +830,7 @@ pub struct CountryDetails {
     pub armed_forces: CountryArmedForces,
     pub land_morale: StatSummary,
     pub discipline: StatSummary,
+    pub land_force_limit: StatSummary,
     pub manpower: f32,
     pub max_manpower: f32,
     pub professionalism: f32,
@@ -1479,6 +1480,7 @@ pub struct CountryInstitution {
 pub enum CountryStat {
     LandMorale,
     Discipline,
+    LandForceLimit,
 }
 
 /// What a stat adds up to, without its breakdown
@@ -1609,6 +1611,10 @@ pub struct StatLine {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub kind: Option<StatLineKind>,
+    /// The type of the subject that gives the line, like "vassal"
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub subject_type: Option<String>,
     /// When the line ends
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]

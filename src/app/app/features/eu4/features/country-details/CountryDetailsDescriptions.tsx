@@ -55,6 +55,7 @@ import {
   AdminManaFocusedIcon,
   MilitaryManaFocusedIcon,
   DiplomaticManaFocusedIcon,
+  LandForceLimitIcon,
   LandMoraleIcon,
   NavalMoraleIcon,
   NavyTraditionIcon,
@@ -393,6 +394,18 @@ export const CountryDetailsDescriptions = ({ details }: CountryDetailsProps) => 
             <div className="flex text-right">
               <MercenaryIcon />
               <span className="grow">{formatInt(details.mercenaryUnits.count)}</span>
+            </div>
+
+            <div className="mt-2 flex text-right">
+              <LandForceLimitIcon />
+              <span className="grow">
+                <CountryStatPopover
+                  tag={details.tag}
+                  name={details.name}
+                  stat="landForceLimit"
+                  summary={details.land_force_limit}
+                />
+              </span>
             </div>
           </div>
           <div>

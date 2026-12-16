@@ -395,6 +395,7 @@ impl Eu4Workspace<'_> {
             armed_forces: self.armed_forces(country),
             land_morale: stat(CountryStat::LandMorale),
             discipline: stat(CountryStat::Discipline),
+            land_force_limit: stat(CountryStat::LandForceLimit),
             manpower: country.manpower,
             max_manpower: country.max_manpower,
             professionalism: country.army_professionalism,

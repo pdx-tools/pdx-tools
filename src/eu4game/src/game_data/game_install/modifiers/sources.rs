@@ -1357,6 +1357,8 @@ fn subject_types<P: GameFileSource + ?Sized>(fs: &P, c: &mut Collector) -> anyho
     struct SubjectType<'t, 'a> {
         /// The cities that a subject needs for its overlord to get modifiers
         cities: i32,
+        /// The share of its land force limit that a subject gives its overlord
+        forcelimit_to_overlord: i32,
         /// Modifiers with their triggers
         modifiers: Vec<(Role, String, Option<Block<'t, 'a>>)>,
     }
@@ -1388,6 +1390,11 @@ fn subject_types<P: GameFileSource + ?Sized>(fs: &P, c: &mut Collector) -> anyho
                         number(block, b"cities_required_for_bonuses")?.unwrap_or_default();
                     continue;
                 }
+                b"forcelimit_to_overlord" => {
+                    subject_type.forcelimit_to_overlord =
+                        number(block, b"forcelimit_to_overlord")?.unwrap_or_default();
+                    continue;
+                }
                 b"modifier_subject" => Role::Subject,
                 b"modifier_overlord" => Role::Overlord,
                 _ => continue,
@@ -1407,18 +1414,34 @@ fn subject_types<P: GameFileSource + ?Sized>(fs: &P, c: &mut Collector) -> anyho
     }
 
     for (name, subject_type) in &types {
+        // What the subject gives its overlord needs enough cities
+        let mut cities = Vec::new();
+        if subject_type.cities > 0 {
+            cities.push(
+                c.conditions()
+                    .at_least(Op::NumOfCities, subject_type.cities)?,
+            );
+        }
         for (role, modifier, trigger) in &subject_type.modifiers {
-            let mut atoms = Vec::new();
-            if *role == Role::Overlord && subject_type.cities > 0 {
-                atoms.push(
-                    c.conditions()
-                        .at_least(Op::NumOfCities, subject_type.cities)?,
-                );
-            }
-            let condition = c.condition_with(Root::Country, &atoms, trigger.as_slice())?;
+            let atoms: &[_] = if *role == Role::Overlord {
+                &cities
+            } else {
+                &[]
+            };
+            let condition = c.condition_with(Root::Country, atoms, trigger.as_slice())?;
             copied(c, Kind::SubjectType, name, modifier)?
                 .role(*role)
                 .condition(condition);
+        }
+        if subject_type.forcelimit_to_overlord != 0 {
+            let condition = c.condition_with(Root::Country, &cities, &[])?;
+            c.row(Kind::SubjectType, name)
+                .role(Role::ToOverlord)
+                .condition(condition)
+                .kept(
+                    "forcelimit_to_overlord",
+                    subject_type.forcelimit_to_overlord,
+                );
         }
     }
     Ok(())

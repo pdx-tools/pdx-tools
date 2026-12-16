@@ -124,6 +124,8 @@ impl<'g> Sink<'_, '_, 'g> {
                 || key.starts_with("province_")
                 || [
                     "allowed_num_of_buildings",
+                    // Autonomy takes its share, like that of buildings
+                    "land_forcelimit",
                     // SUN_symposium_modifier gives it to every province of a
                     // country, so it can't add up for the owner
                     "development_cost",
@@ -217,6 +219,7 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
     fn country_statics(&self, sink: &mut Sink<'_, 'w, 'g>, tag: CountryTag, country: &Country) {
         let save = self.ws.query.save();
         sink.scaled_static("base_values", ONE);
+        sink.scaled_static("all_nations", ONE);
         if !country.human {
             sink.scaled_static("ai_nation", ONE);
         }
@@ -263,6 +266,35 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
         }
         if save.game.empire.as_ref().and_then(|x| x.emperor) == Some(tag) {
             sink.scaled_static("emperor", ONE);
+            // Each other member, by the province of its capital
+            let provinces = &save.game.provinces;
+            let members = save.game.countries.iter().filter(|(member, x)| {
+                *member != tag
+                    && x.num_of_cities > 0
+                    && provinces.get(&x.capital).is_some_and(|p| p.hre)
+            });
+            let (mut free_cities, mut states) = (0, 0);
+            for (_, member) in members {
+                let reforms = member.government.as_ref().map(|x| &x.reform_stack.reforms);
+                if reforms.is_some_and(|x| x.iter().any(|x| x == "free_city")) {
+                    free_cities += 1;
+                } else {
+                    states += 1;
+                }
+            }
+            sink.scaled_static("free_cities_in_hre", free_cities * ONE);
+            sink.scaled_static("states_in_hre", states * ONE);
+        }
+        // The leader of a league is its first member, and counts as one
+        for league in &save.game.trade_leagues {
+            match league.members.iter().position(|x| *x == tag) {
+                Some(0) => {
+                    let members = league.members.len() as i32;
+                    sink.scaled_static("scaled_trade_league_leader", members * ONE);
+                }
+                Some(_) => sink.scaled_static("in_trade_league", ONE),
+                None => {}
+            }
         }
         if save.game.revolution.as_ref().and_then(|x| x.target) == Some(tag) {
             sink.scaled_static("revolution_target", ONE);
@@ -326,15 +358,9 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
             });
         }
         for (subject, kind) in self.world.subjects.get(&tag).into_iter().flatten() {
-            let Some((subject, country)) = self.country(*subject) else {
-                continue;
-            };
-            // The conditions are on the subject, like the cities of a colony
-            let scope = std::mem::replace(&mut sink.scope, Scope::Country(subject, country));
-            sink.source(Kind::SubjectType, kind, |row| {
-                row.role() == ModifierRole::Overlord
-            });
-            sink.scope = scope;
+            let overlord = ModifierRole::Overlord;
+            sink.out
+                .extend(self.collect_from_subject(*subject, kind, overlord));
         }
 
         if let Some(rank) = [1, 2, 3]
@@ -343,6 +369,27 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
         {
             sink.source(Kind::GovernmentRank, &rank.to_string(), countrywide);
         }
+    }
+
+    /// What a subject's type gives its overlord in a role, like modifiers
+    /// or a share of its force limit. The conditions are on the subject,
+    /// like the cities of a colony.
+    pub(super) fn collect_from_subject(
+        &self,
+        subject: CountryTag,
+        kind: &str,
+        role: ModifierRole,
+    ) -> Vec<Contribution> {
+        let Some((subject, country)) = self.country(subject) else {
+            return Vec::new();
+        };
+        let mut sink = Sink {
+            resolver: self,
+            scope: Scope::Country(subject, country),
+            out: Vec::new(),
+        };
+        sink.source(Kind::SubjectType, kind, |row| row.role() == role);
+        sink.out
     }
 
     /// Event and timed modifiers. Those that saves list can also be static

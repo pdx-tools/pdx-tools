@@ -39,12 +39,12 @@ function formatTotal(x: number, digits: number, percent = false) {
 }
 
 /** When a line ends, or what it is from */
-function formatNote({ until, kind }: StatLine) {
+function formatNote({ until, kind, subject_type }: StatLine) {
   if (until) {
     const [year, month] = until.split("-");
     return `until ${MONTH_ABBR[Number(month)]} ${year}`;
   }
-  return kind?.replaceAll("-", " ");
+  return kind?.replaceAll("-", " ") ?? subject_type;
 }
 
 export type StatTotal = {
