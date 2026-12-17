@@ -5,7 +5,7 @@ use crate::{
 };
 use eu4game::province_control::{DatedTag, ProvinceControl, ProvinceTracking};
 use eu4save::{
-    CountryTag, Eu4Date, ProvinceId,
+    CountryTag, Eu4Date, ProvinceId, TagHistory,
     models::CountryEvent,
     query::{NationEventKind, ReligionIndex},
 };
@@ -197,8 +197,8 @@ struct OwnerTimelapse {
     country_colors: HashMap<CountryTag, [u8; 4]>,
     color_events: Vec<ColorEvent>,
     color_index: usize,
-    /// The colors at the start date, kept so a rewind is a copy and not a
-    /// second pass over the save.
+    /// The colors before any change, which are those of the save, kept so a
+    /// rewind is a copy and not a second pass over the save.
     initial_colors: HashMap<CountryTag, [u8; 4]>,
 }
 
@@ -208,90 +208,90 @@ struct ColorEvent {
     color: [u8; 4],
 }
 
+fn rgba(color: &[u8]) -> [u8; 4] {
+    [color[0], color[1], color[2], 255]
+}
+
+/// Return the changes of country map colors, by tag and in date order. A tag
+/// has its final color until its first change, and again on the date of the
+/// save, as some changes go unrecorded, such as the reset of a country's
+/// color when it dies.
+///
+/// Despite its name, a `changed_country_mapcolor_from` entry gives the color
+/// that a country has from that day on. A tag switch moves histories between
+/// the slots of the countries, so an entry belongs to the tag that the
+/// country in its slot held that day. The entries on the day of a switch come
+/// from the move, and are skipped, even though they lose the rare recolor
+/// that falls on that day.
+///
+/// A colonial nation is drawn in a shade of its overlord's color, which the
+/// save does not record: its entries hold the overlord's color. Its tag also
+/// passes from colony to colony. It keeps its final color.
+fn color_changes(save: &eu4save::models::Eu4Save) -> Vec<ColorEvent> {
+    let histories: Vec<_> = (save.game.countries.iter())
+        .map(|entry| {
+            let history = TagHistory::from(entry);
+            (
+                entry,
+                history.initial(),
+                history.switches().collect::<Vec<_>>(),
+            )
+        })
+        .collect();
+    let switch_days: HashSet<(CountryTag, Eu4Date)> = (histories.iter())
+        .flat_map(|(_, _, switches)| switches)
+        .flat_map(|x| [(x.from, x.date), (x.to, x.date)])
+        .collect();
+
+    let mut result = Vec::new();
+    for ((slot, country), initial, switches) in &histories {
+        for (date, event) in &country.history.events {
+            let CountryEvent::ChangedCountryMapColorFrom(color) = event else {
+                continue;
+            };
+            let tag = (switches.iter())
+                .take_while(|x| x.date <= *date)
+                .last()
+                .map_or(*initial, |x| x.to);
+            if switch_days.contains(&(*slot, *date))
+                || switch_days.contains(&(tag, *date))
+                || is_colonial_tag(tag)
+            {
+                continue;
+            }
+            result.push(ColorEvent {
+                date: *date,
+                tag,
+                color: rgba(color),
+            });
+        }
+    }
+
+    let changed: HashSet<_> = result.iter().map(|x| x.tag).collect();
+    let finals = (save.game.countries.iter())
+        .filter(|(tag, _)| changed.contains(tag))
+        .map(|(tag, country)| ColorEvent {
+            date: save.meta.date,
+            tag: *tag,
+            color: rgba(&country.colors.map_color),
+        });
+    result.extend(finals);
+    result.sort_by_key(|x| x.date);
+    result
+}
+
+fn is_colonial_tag(tag: CountryTag) -> bool {
+    matches!(tag.as_bytes(), [b'C', a, b] if a.is_ascii_digit() && b.is_ascii_digit())
+}
+
 impl OwnerTimelapse {
     pub fn new(ws: &Eu4Workspace<'_>, tracking: ProvinceTracking) -> Self {
-        let country_colors = {
-            let mut colors: HashMap<CountryTag, [u8; 4]> = ws
-                .query
-                .save()
-                .game
-                .countries
-                .iter()
-                .map(|(tag, country)| {
-                    let c = country
-                        .history
-                        .events
-                        .iter()
-                        .find_map(|(_, event)| match event {
-                            CountryEvent::ChangedCountryMapColorFrom(c) => Some(c),
-                            _ => None,
-                        })
-                        .unwrap_or(&country.colors.map_color);
-
-                    (*tag, [c[0], c[1], c[2], 255])
-                })
-                .collect();
-
-            colors.insert(CountryTag::NONE, [94, 94, 94, 128]);
-
-            colors
-        };
-
-        let color_changes = ws.query.save().game.countries.iter().flat_map(|(tag, c)| {
-            let colors: Vec<_> = c
-                .history
-                .events
-                .iter()
-                .filter_map(|(date, event)| match event {
-                    CountryEvent::ChangedCountryMapColorFrom(c) => Some((*date, c)),
-                    _ => None,
-                })
-                .collect();
-
-            let mut events = Vec::with_capacity(colors.len());
-
-            // There is a color bug where the map color changes day 1 of the campaign.
-            // And everything needs to shift down a slot.
-            // See: https://pdx.tools/eu4/saves/UJjFWjkNuOyeECXZRGqhI
-            let has_color_bug = colors
-                .last()
-                .is_some_and(|(_, col)| **col == c.colors.map_color);
-
-            if has_color_bug {
-                let event_iter = colors.iter().map(|(date, col)| ColorEvent {
-                    date: *date,
-                    tag: *tag,
-                    color: [col[0], col[1], col[2], 255],
-                });
-                events.extend(event_iter);
-            } else {
-                // Otherwise we need to overlap the color changes so that we
-                // can know what the color changes to on a given date.
-                let mut colors_iter = colors.into_iter();
-                if let Some((mut current_date, _)) = colors_iter.next() {
-                    for (date, to) in colors_iter {
-                        events.push(ColorEvent {
-                            date: current_date,
-                            tag: *tag,
-                            color: [to[0], to[1], to[2], 255],
-                        });
-                        current_date = date;
-                    }
-
-                    let col = c.colors.map_color;
-                    events.push(ColorEvent {
-                        date: current_date,
-                        tag: *tag,
-                        color: [col[0], col[1], col[2], 255],
-                    });
-                }
-            }
-
-            events.into_iter()
-        });
-
-        let mut color_events: Vec<_> = color_changes.collect();
-        color_events.sort_by_key(|a| a.date);
+        let save = ws.query.save();
+        let mut country_colors: HashMap<CountryTag, [u8; 4]> = (save.game.countries.iter())
+            .map(|(tag, country)| (*tag, rgba(&country.colors.map_color)))
+            .collect();
+        country_colors.insert(CountryTag::NONE, [94, 94, 94, 128]);
+        let color_events = color_changes(save);
 
         let control = ProvinceControl::new(
             &ws.query,

@@ -153,3 +153,42 @@ fn religion_timelapse_matches_an_earlier_save_of_the_campaign() {
     }
     assert!(checked > 2000);
 }
+
+#[test]
+fn political_timelapse_colors_match_an_earlier_save_of_the_campaign() {
+    if crate::skip_without_assets() {
+        return;
+    }
+
+    // Aden forms Yemen, and the save moves the color history of each tag
+    // into the slot of the other.
+    let early = parse("arda-shahansha.eu4").save;
+    let late = workspace("arda-persia.eu4");
+    let index = color_index(&late);
+    let days = late.start_date().days_until(&early.meta.date);
+    let political = late
+        .timeline_cursor(TimelineKind::Political)
+        .advance_to(days)
+        .data;
+
+    let mut checked = 0;
+    for province in late.game().provinces().filter(|x| x.is_habitable()) {
+        let saved = early.game.provinces.get(&province.id);
+        let Some(owner) = saved.and_then(|x| x.owner) else {
+            continue;
+        };
+        let (_, country) = (early.game.countries.iter())
+            .find(|(tag, _)| *tag == owner)
+            .unwrap();
+        let color = country.colors.map_color;
+        let offset = index[usize::from(province.id.as_u16())] * 4;
+        assert_eq!(
+            political[offset..offset + 4],
+            [color[0], color[1], color[2], 255],
+            "{}",
+            province.id
+        );
+        checked += 1;
+    }
+    assert!(checked > 2000);
+}
