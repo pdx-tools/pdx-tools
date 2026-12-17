@@ -6,9 +6,11 @@
 #
 # Restore: create the roles from db-prod-roles.sql with psql, then load
 # db-prod.dump with pg_restore. db-prod-saves.csv is the reference file for
-# `pdx-admin reprocess --reference`.
+# `pdx-admin reprocess --reference`. Uploaded saves live in R2 and need a
+# backup of their own.
 
 set -uo pipefail
+umask 077
 
 cd "$(dirname "$0")" || exit 1
 
@@ -33,8 +35,10 @@ backup db-prod.dump ssh "$host" "$compose pg_dump --format=custom --exclude-tabl
 # Roles are cluster objects, so pg_dump leaves them out.
 backup db-prod-roles.sql ssh "$host" "$compose pg_dumpall --roles-only"
 backup db-prod-saves.csv ssh "$host" "$compose psql --command '\\COPY eu4_saves TO STDOUT CSV HEADER'"
-backup config-prod.tar ssh "$host" 'tar -c -C pdx-tools .'
-chmod 600 db-prod-roles.sql config-prod.tar 2> /dev/null
+backup config-prod.tar ssh "$host" 'tar -c -f - -C pdx-tools .'
+# The roles and the config hold secrets and stay private. Tools outside this
+# account read the dump and the CSV.
+chmod 644 db-prod.dump db-prod-saves.csv 2> /dev/null
 
 if [ "$failed" -ne 0 ]; then
     echo "$(date): pdx-tools backup FAILED" >&2
