@@ -14,10 +14,11 @@ import type { Route } from "./+types/api.login.steam-callback";
 
 export const loader = withCore(
   withDb(async ({ request, context }: Route.LoaderArgs, { db }) => {
-    const searchParams = new URL(request.url).searchParams;
+    const url = new URL(request.url);
+    const searchParams = url.searchParams;
 
     const { steamUid, steamName, genUserId } = import.meta.env.PROD
-      ? await steamInfo(context, searchParams)
+      ? await steamInfo(context, url)
       : testInfo();
 
     const users = await db
@@ -74,9 +75,9 @@ export const loader = withCore(
   }),
 );
 
-async function steamInfo(context: PdxRouteContext, searchParams: URLSearchParams) {
+async function steamInfo(context: PdxRouteContext, url: URL) {
   const steam = pdxSteam({ context });
-  const steamUid = await steam.loginVerify(searchParams);
+  const steamUid = await steam.loginVerify(url);
   const steamName = await steam.getPlayerName(steamUid);
   const genUserId = userId(genId(12));
   return { steamUid, steamName, genUserId };
