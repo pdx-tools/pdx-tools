@@ -298,6 +298,13 @@ describe("frontLayout", () => {
     expect(layout.gutter).toEqual({ attacking: ["land", "sea"], defending: ["land"] });
   });
 
+  it("keeps room beside the defenders' half for a size key, which a few battles go without", () => {
+    const won = (n: number) =>
+      duel({ battles: Array.from({ length: n }, () => fought("1521-01-01", true)) }).halves
+        .defending.h;
+    expect([won(3), won(4)]).toEqual([30, 48]);
+  });
+
   it("places days by the game's calendar, which has no 29 February, as the map does", () => {
     // 455 game days across 1600's leap day, at a pixel each
     const leap = duel({ startDate: "1599-12-01", endDate: "1601-03-01" }, 471);

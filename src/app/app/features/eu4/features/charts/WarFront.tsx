@@ -590,29 +590,55 @@ const roughly = (x: number) =>
   x >= 1000 ? `${Number((x / 1000).toPrecision(2))}K` : formatInt(Number(x.toPrecision(2)));
 
 /**
- * The swarm's key beside the axis: the floor that the smallest circles are
- * drawn at, when some are, a quarter of the largest battle and the largest,
- * and above, the hollow marks that this war has, or while a member is
- * picked out, the battles that it led.
+ * The swarm's legend: the hollow marks that this war has, or while a member
+ * is picked out, the battles that it led
  */
-function SwarmKey({
-  layout,
+function SwarmLegend({
+  model,
   marks,
-  wide,
   member,
 }: {
-  layout: FrontLayout;
+  model: WarModel;
   marks: FrontMarks;
-  wide: boolean;
   member: Member | null;
 }) {
-  const { model, swarm, front } = layout;
-  const { peak, rmax, radius } = swarm;
-  const floor = peak * (RMIN / rmax) ** 2;
-  const quarter = peak / 4;
-  const magnitude = 10 ** Math.floor(Math.log10(Math.max(1, quarter)));
-  const ref = Math.round(quarter / magnitude) * magnitude;
-  const ring = (r: number, fill = false) => (
+  const led = member
+    ? model.war.battles.filter((x) => {
+        const leaders = battleLeaders(model, x);
+        return leaders.attacker === member || leaders.defender === member;
+      }).length
+    : 0;
+  return (
+    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+      {member ? (
+        <span>
+          {member.country.name} led {led === 0 ? "no" : formatInt(led)}{" "}
+          {led === 1 ? "battle" : "battles"}
+        </span>
+      ) : (
+        <>
+          {model.landBattles.some(pyrrhic) && (
+            <span className="inline-flex items-center gap-1">
+              <KeyCircle r={4} />
+              pyrrhic victory
+            </span>
+          )}
+          {marks.forts.some((x) => x.falls.some((fall) => fall.retaken)) && (
+            <span className="inline-flex items-center gap-1">
+              <svg width="10" height="10" aria-hidden>
+                <path d="M5 1 9 5 5 9 1 5Z" fill="none" stroke="currentColor" strokeWidth="1.1" />
+              </svg>
+              fort retaken
+            </span>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function KeyCircle({ r, fill = false }: { r: number; fill?: boolean }) {
+  return (
     <svg width={2 * r + 2} height={2 * r + 2} aria-hidden className="shrink-0">
       <circle
         cx={r + 1}
@@ -624,77 +650,41 @@ function SwarmKey({
       />
     </svg>
   );
-  const led = member
-    ? model.war.battles.filter((x) => {
-        const leaders = battleLeaders(model, x);
-        return leaders.attacker === member || leaders.defender === member;
-      }).length
-    : 0;
-  const legend = member
-    ? [
-        <span key="led">
-          {member.country.name} led {led === 0 ? "no" : formatInt(led)}{" "}
-          {led === 1 ? "battle" : "battles"}
-        </span>,
-      ]
-    : [
-        model.landBattles.some(pyrrhic) && (
-          <span key="pyrrhic" className="inline-flex items-center gap-1">
-            {ring(4)}pyrrhic victory
-          </span>
-        ),
-        marks.forts.some((x) => x.falls.some((fall) => fall.retaken)) && (
-          <span key="retaken" className="inline-flex items-center gap-1">
-            <svg width="10" height="10" aria-hidden>
-              <path d="M5 1 9 5 5 9 1 5Z" fill="none" stroke="currentColor" strokeWidth="1.1" />
-            </svg>
-            fort retaken
-          </span>
-        ),
-      ].filter(Boolean);
-  // A few battles read by their tooltips without a scale
-  const sized = model.landBattles.length > 3;
+}
+
+/**
+ * The swarm's sizes: the floor that the smallest circles are drawn at, when
+ * some are, a quarter of the largest battle and the largest
+ */
+function SizeKey({ layout, wide }: { layout: FrontLayout; wide: boolean }) {
+  const { model, swarm } = layout;
+  const { peak, rmax, radius } = swarm;
+  const floor = peak * (RMIN / rmax) ** 2;
+  const quarter = peak / 4;
+  const magnitude = 10 ** Math.floor(Math.log10(Math.max(1, quarter)));
+  const ref = Math.round(quarter / magnitude) * magnitude;
   const caption = "casualties";
   return (
-    <div className={cx("relative text-xs", muted)}>
-      {legend.length > 0 && (
-        // Above the axis, or on it without a key there
-        <div
-          className={cx(
-            "flex w-full flex-wrap items-center gap-x-2.5 gap-y-0.5",
-            sized && "absolute bottom-full mb-0.5",
-          )}
-          style={sized ? undefined : { minHeight: front.h }}
-        >
-          {legend}
-        </div>
-      )}
-      {sized && (
-        <>
-          <div
-            className="flex flex-wrap items-center gap-x-1 whitespace-nowrap"
-            style={{ minHeight: front.h }}
-          >
-            {model.landBattles.some((x) => menLost(x) <= floor) && (
-              <>
-                {ring(RMIN, true)}
-                <span>≤{roughly(floor)}</span>
-              </>
-            )}
-            {ref >= 2 * floor && ref < peak && (
-              <>
-                {ring(radius(ref))}
-                <span>{abbreviateInt(ref)}</span>
-              </>
-            )}
-            {ring(rmax)}
-            <span>{abbreviateInt(peak)}</span>
-            {wide && <span className="ml-0.5">{caption}</span>}
-          </div>
-          {!wide && <div>{caption}</div>}
-        </>
-      )}
-    </div>
+    <>
+      <div className="flex h-6 items-center gap-x-1 whitespace-nowrap">
+        {model.landBattles.some((x) => menLost(x) <= floor) && (
+          <>
+            <KeyCircle r={RMIN} fill />
+            <span>≤{roughly(floor)}</span>
+          </>
+        )}
+        {ref >= 2 * floor && ref < peak && (
+          <>
+            <KeyCircle r={radius(ref)} />
+            <span>{abbreviateInt(ref)}</span>
+          </>
+        )}
+        <KeyCircle r={rmax} />
+        <span>{abbreviateInt(peak)}</span>
+        {wide && <span className="ml-0.5">{caption}</span>}
+      </div>
+      {!wide && <div>{caption}</div>}
+    </>
   );
 }
 
@@ -1028,21 +1018,33 @@ export function WarFront({
             className="font-semibold"
           />
         );
+      // The swarm's key: its legend above the axis and its sizes below, or
+      // without sizes for a few battles, its legend on the axis's row
       case "half":
-        return null;
-      case "front":
+      case "front": {
+        if (!layout.chart || (row.kind === "front" ? layout.sized : !layout.sized)) return null;
+        const shows = Math.min(numbersWidth, room);
         return (
-          layout.chart && (
-            <div style={{ maxWidth: Math.min(numbersWidth, room) }}>
-              <SwarmKey
-                layout={layout}
-                marks={marks}
-                wide={Math.min(numbersWidth, room) >= 290}
-                member={member}
-              />
-            </div>
-          )
+          <div
+            className={cx(
+              "flex h-full flex-col text-xs",
+              muted,
+              row.kind === "front"
+                ? "justify-center"
+                : row.camp.attacking
+                  ? "justify-end pb-0.5"
+                  : "pt-0.5",
+            )}
+            style={{ maxWidth: shows }}
+          >
+            {row.kind === "half" && !row.camp.attacking ? (
+              <SizeKey layout={layout} wide={shows >= 290} />
+            ) : (
+              <SwarmLegend model={model} marks={marks} member={member} />
+            )}
+          </div>
         );
+      }
     }
   };
 

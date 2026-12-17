@@ -203,6 +203,8 @@ export const LAND_LINE = 22;
 /** The quieter line of its wins at sea, nearer the axis */
 export const SEA_LINE = 16;
 const HEAD = 40;
+/** The size key's two lines beside the defenders' half, clear of their totals */
+const KEY_FLOOR = 48;
 /** The room between a half's swarm, or its lines, and its camp's row */
 const PAD = 6;
 /** The plot's inset from the chart's edges, so marks at the war's ends aren't cut */
@@ -350,9 +352,17 @@ export function frontLayout(
   const camp = (camp: Camp, rows: CampRow[]) =>
     rows.map((row) => place({ kind: "camp" as const, camp, row, h: ROW }));
   const total = (camp: Camp) => place({ kind: "total" as const, camp, h: ROW });
+  // A few battles read by their tooltips without a key of their sizes
+  const sized = landBattles.length > 3;
   const half = (camp: Camp, kinds: ("land" | "sea")[], depth: number) => {
     const text = kinds.reduce((acc, x) => acc + (x === "land" ? LAND_LINE : SEA_LINE), 0);
-    return place({ kind: "half" as const, camp, h: PAD + Math.max(text, Math.ceil(depth)) + 2 });
+    const h = PAD + Math.max(text, Math.ceil(depth)) + 2;
+    // The defenders' half has the size key beside it
+    return place({
+      kind: "half" as const,
+      camp,
+      h: sized && !camp.attacking ? Math.max(h, KEY_FLOOR) : h,
+    });
   };
 
   const head = place({ kind: "head" as const, h: HEAD });
@@ -383,6 +393,7 @@ export function frontLayout(
     halves: { attacking, defending },
     totals: { attacking: attackersTotal, defending: defendersTotal },
     chart,
+    sized,
     gutter,
     plot,
     X,
