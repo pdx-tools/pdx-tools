@@ -1,7 +1,7 @@
-use crate::{color_index, workspace};
+use crate::{color_index, parse, workspace};
 use eu4app::TimelineKind;
-use eu4save::{CountryTag, ProvinceId};
-use std::collections::{BTreeSet, HashMap};
+use eu4game::province_control::{ProvinceControl, ProvinceTracking};
+use eu4save::{CountryTag, query::Query};
 
 #[test]
 fn political_and_religion_timelapses_end_at_the_save_state() {
@@ -73,7 +73,7 @@ fn political_and_religion_timelapses_end_at_the_save_state() {
 }
 
 #[test]
-fn political_timelapse_matches_earlier_saves_of_the_campaign() {
+fn controllers_match_earlier_saves_of_the_campaign() {
     if crate::skip_without_assets() {
         return;
     }
@@ -87,45 +87,35 @@ fn political_timelapse_matches_earlier_saves_of_the_campaign() {
         ("arda-shahansha.eu4", "arda-persia.eu4", &[4653]),
     ];
     for (early, late, unrecorded) in campaigns {
-        let early = workspace(early);
-        let late = workspace(late);
-        let index = color_index(&late);
-        let days = late.start_date().days_until(&early.meta().date);
-        let political = late
-            .timeline_cursor(TimelineKind::Political)
-            .advance_to(days)
-            .data;
-        let (fills, stripes) = political.split_at(political.len() / 2);
-        let pixel = |data: &[u8], id: ProvinceId| {
-            let offset = index[usize::from(id.as_u16())] * 4;
-            <[u8; 4]>::try_from(&data[offset..offset + 4]).unwrap()
-        };
+        let early = parse(early).save;
+        let late = Query::from_save(parse(late).save);
+        let owners = late.province_owners();
+        let nation_events = late.nation_events(&owners);
+        let tag_resolver = late.tag_resolver(&nation_events);
+        let mut control = ProvinceControl::new(
+            &late,
+            &owners,
+            &nation_events,
+            &tag_resolver,
+            ProvinceTracking::OwnerAndController,
+        );
+        let date = early.meta.date;
+        control.advance_to(date);
+        let resolver = tag_resolver.at(date);
 
-        // The earlier save's owners and controllers, minus rebels, whose
-        // occupations the timelapse does not draw
-        let saved = early.query().save().game.provinces.iter();
-        let saved = saved
-            .filter_map(|(id, x)| Some((*id, x.owner?, x.controller.unwrap_or(x.owner?))))
-            .filter(|(_, _, controller)| *controller != CountryTag::new(*b"REB"))
-            .filter(|(id, ..)| {
-                late.game()
-                    .get_province(id)
-                    .is_some_and(|x| x.is_habitable())
-            })
+        // Rebel occupations are not replayed, as saves do not record their end
+        let saved = (early.game.provinces.iter())
+            .filter_map(|(id, x)| Some((*id, x.controller.or(x.owner)?)))
+            .filter(|(_, controller)| *controller != CountryTag::new(*b"REB"))
             .collect::<Vec<_>>();
-
-        // A country's color on the date is the fill of the provinces it owns
-        let colors = saved
-            .iter()
-            .map(|(id, owner, _)| (*owner, pixel(fills, *id)))
-            .collect::<HashMap<_, _>>();
-
-        let wrong = saved
-            .iter()
-            .filter(|(id, _, controller)| colors.get(controller) != Some(&pixel(stripes, *id)))
-            .map(|(id, ..)| id.as_u16())
-            .collect::<BTreeSet<_>>();
-        assert_eq!(wrong, BTreeSet::from_iter(unrecorded.iter().copied()));
+        let mut wrong = (saved.iter())
+            .filter(|(id, controller)| {
+                control.controller(*id).unwrap().current(&resolver) != *controller
+            })
+            .map(|(id, _)| id.as_u16())
+            .collect::<Vec<_>>();
+        wrong.sort_unstable();
+        assert_eq!(wrong, unrecorded);
         assert!(saved.len() > 2000);
     }
 }

@@ -50,7 +50,6 @@ pub struct ProvinceControl {
     /// The state at the start date, kept so a rewind is a copy and not a
     /// second pass over the save.
     initial_owners: Vec<Holder>,
-    initial_controllers: Vec<Holder>,
 }
 
 /// The owner or controller of a province
@@ -141,8 +140,8 @@ fn controller_changes(
     }
 
     let renamed = |current, tag, date| {
-        let current = nation(tag_resolver, current, date);
         adoptions.get(&tag).is_some_and(|switches| {
+            let current = nation(tag_resolver, current, date);
             switches
                 .iter()
                 .any(|&(switched, by)| switched >= date && by == current)
@@ -292,7 +291,6 @@ impl ProvinceControl {
 
         ProvinceControl {
             initial_owners: owners.clone(),
-            initial_controllers: controllers.clone(),
             owners,
             controllers,
             conflicts: HashMap::new(),
@@ -322,7 +320,9 @@ impl ProvinceControl {
     /// state is restored.
     pub fn rewind(&mut self) {
         self.owners.clone_from(&self.initial_owners);
-        self.controllers.clone_from(&self.initial_controllers);
+        if !self.controllers.is_empty() {
+            self.controllers.clone_from(&self.initial_owners);
+        }
         self.conflicts.clear();
         self.event_index = 0;
     }
