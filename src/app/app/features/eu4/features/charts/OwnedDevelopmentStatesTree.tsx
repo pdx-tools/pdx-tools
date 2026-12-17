@@ -30,11 +30,11 @@ export const OwnedDevelopmentStatesTree = () => {
         const csv = data.map((row) => ({
           name: row.country.name,
           tag: row.country.tag,
-          full_cores: row.fullCores,
-          half_states: row.halfStates,
-          overextension: row.noCore,
-          tc: row.tc,
-          territories: row.territories,
+          full_cores: provinceDevelopmentTotal(row.fullCores),
+          half_states: provinceDevelopmentTotal(row.halfStates),
+          no_core: provinceDevelopmentTotal(row.noCore),
+          tc: provinceDevelopmentTotal(row.tc),
+          territories: provinceDevelopmentTotal(row.territories),
         }));
 
         const keys: (keyof (typeof csv)[number])[] = [
@@ -42,7 +42,7 @@ export const OwnedDevelopmentStatesTree = () => {
           "tag",
           "full_cores",
           "half_states",
-          "overextension",
+          "no_core",
           "tc",
           "territories",
         ];
