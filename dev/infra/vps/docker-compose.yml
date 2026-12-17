@@ -3,8 +3,6 @@ name: pdx-tools
 
 services:
   db:
-    # The version of conda:postgresql in .config/mise.toml. Bookworm keeps the
-    # glibc, and so the collation, that the data was indexed with.
     image: postgres:16.15-bookworm
     restart: unless-stopped
     environment:
