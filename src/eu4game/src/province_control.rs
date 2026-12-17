@@ -30,9 +30,10 @@ impl DatedTag {
     }
 }
 
-/// A nation that took control of a province from another, as in a siege. An
-/// owner that takes control, as at a peace or an inheritance, makes no
-/// capture, and neither does a peace that gives an occupation back.
+/// A nation that took control of a province from another, as in a siege or
+/// an owner's recapture. A new owner that takes control, as at a peace or an
+/// inheritance, makes no capture, and neither does a peace that gives an
+/// occupation back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Capture {
     pub date: Eu4Date,
