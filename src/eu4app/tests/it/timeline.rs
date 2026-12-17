@@ -1,7 +1,7 @@
 use crate::{color_index, parse, workspace};
-use eu4app::TimelineKind;
+use eu4app::{AiTagsState, TagFilter, TagsState, TimelineKind};
 use eu4game::province_control::{ProvinceControl, ProvinceTracking};
-use eu4save::{CountryTag, query::Query};
+use eu4save::{CountryTag, ProvinceId, query::Query};
 
 #[test]
 fn political_and_religion_timelapses_end_at_the_save_state() {
@@ -191,4 +191,42 @@ fn political_timelapse_colors_match_an_earlier_save_of_the_campaign() {
         checked += 1;
     }
     assert!(checked > 2000);
+}
+
+#[test]
+fn political_map_shows_each_fort_fall_on_its_day() {
+    if crate::skip_without_assets() {
+        return;
+    }
+    // The war report's chart axis seeks to a fort's fall, so the map's
+    // occupation stripe must change on that day and not the day before
+    let ws = workspace("gra.eu4");
+    let index = color_index(&ws);
+    let filter = TagFilter {
+        players: TagsState::All,
+        ai: AiTagsState::All,
+        include: Vec::new(),
+        exclude: Vec::new(),
+        include_subjects: false,
+    };
+    let mut falls = (ws.wars(&filter).iter())
+        .flat_map(|x| ws.war(&x.name).unwrap().fort_falls)
+        .collect::<Vec<_>>();
+    falls.sort_by_key(|x| x.date);
+    assert!(falls.len() > 300);
+
+    let stripe = |data: &[u8], id: ProvinceId| {
+        let offset = data.len() / 2 + index[usize::from(id.as_u16())] * 4;
+        <[u8; 4]>::try_from(&data[offset..offset + 4]).unwrap()
+    };
+    let mut cursor = ws.timeline_cursor(TimelineKind::Political);
+    for falls in falls.chunk_by(|a, b| a.date == b.date) {
+        let day = ws.start_date().days_until(&falls[0].date);
+        let before = cursor.advance_to(day - 1).data;
+        let on = cursor.advance_to(day).data;
+        for fall in falls {
+            let id = fall.province_id;
+            assert_ne!(stripe(&before, id), stripe(&on, id), "{}", fall.name);
+        }
+    }
 }
