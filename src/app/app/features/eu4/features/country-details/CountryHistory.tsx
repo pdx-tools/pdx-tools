@@ -38,7 +38,7 @@ import { LeaderStats } from "../../components/LeaderStats";
 import { expandLosses } from "../../utils/losses";
 import { formatInt, formatShare, sentenceCasing } from "@/lib/format";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useEu4Actions, useEu4Meta, useSelectedDate } from "../../store";
+import { useEu4Actions, useEu4Meta, useMapDay, useSelectedDate } from "../../store";
 import MapIcon from "@heroicons/react/24/outline/MapIcon";
 import EyeSlashIcon from "@heroicons/react/24/outline/EyeSlashIcon";
 import FunnelIcon from "@heroicons/react/16/solid/FunnelIcon";
@@ -617,6 +617,7 @@ const HistoryMapIcon = ({ evt }: { evt: CountryHistoryEvent }) => {
   const actions = useEu4Actions();
   const date = useSelectedDate();
   const meta = useEu4Meta();
+  const mapDay = useMapDay();
 
   return (
     <IconButton
@@ -625,9 +626,7 @@ const HistoryMapIcon = ({ evt }: { evt: CountryHistoryEvent }) => {
       variant="ghost"
       shape="none"
       onClick={() =>
-        date.text != evt.date
-          ? actions.setSelectedDateText(evt.date)
-          : actions.setSelectedDateText(meta.date)
+        date.text != evt.date ? actions.showMapDay(mapDay(evt.date)) : actions.returnToPresent()
       }
       tooltip={date.text != evt.date ? `Set map date to ${evt.date}` : `Reset date to ${meta.date}`}
       icon={

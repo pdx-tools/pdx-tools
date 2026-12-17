@@ -1,7 +1,7 @@
 import { check } from "@/lib/isPresent";
 import type { MapController } from "@pdx.tools/map";
 import { pdxApi } from "@/services/appApi";
-import { createContext, useContext, useMemo } from "react";
+import { createContext, useCallback, useContext, useMemo } from "react";
 import { createStore, useStore } from "zustand";
 import type { StoreApi } from "zustand";
 import { mapModes } from "../types/map";
@@ -134,7 +134,12 @@ type Eu4State = Eu4StateProps & {
     setShowOneTimeLineItems: (enabled: boolean) => void;
     setSelectedTag: (tag: string) => void;
     setSelectedDateDay: (days: number) => Promise<void>;
-    setSelectedDateText: (text: string) => Promise<void>;
+    /**
+     * Show the map on a day, as a pressed date does: playback pauses, and a
+     * mode without a date shows political.
+     */
+    showMapDay: (day: number) => Promise<void>;
+    returnToPresent: () => Promise<void>;
     pauseTimeline: () => void;
     stepTimeline: (unit: TimelineStepUnit, direction: 1 | -1) => void;
     toggleTimelinePlayback: () => void;
@@ -275,6 +280,10 @@ export const createEu4Store = async ({
           pendingDay = null;
           const kind = timelineKindForMode(store.getState().mapMode);
           const item = await worker.eu4TimelineAdvance(kind, next);
+          // A switch of mode meanwhile makes the frame stale, and the new
+          // mode has asked for its own colors
+          const mode = store.getState().mapMode;
+          if (!dateEnabledMapMode(mode) || timelineKindForMode(mode) !== kind) continue;
           store.getState().actions.updateMap(item);
           store.getState().map.redrawMap();
         }
@@ -365,6 +374,8 @@ export const createEu4Store = async ({
           !dateEnabledMapMode(mode) && dateEnabledMapMode(get().mapMode)
             ? new Uint8Array(get().save.initialPoliticalMapColors)
             : undefined;
+        // A mode without a date hides the timeline, so it can't play unseen
+        if (!dateEnabledMapMode(mode)) get().actions.pauseTimeline();
         set({ mapMode: mode });
         emitEvent({ kind: "Map mode switch", mode });
         syncMapSettings(get());
@@ -411,11 +422,22 @@ export const createEu4Store = async ({
         });
         await advanceMap(clamped);
       },
-      setSelectedDateText: async (text: string) => {
-        const date = parseDate(text);
-        if (date === null) return;
-        await get().actions.setSelectedDateDay(daysBetween(selectTimeline(get()).start, date));
+      showMapDay: async (day) => {
+        if (get().locked) return;
+        get().actions.pauseTimeline();
+        const requestedDay = Math.max(0, Math.min(day, selectTotalDays(get())));
+        // Religion and battles keep their own dates. Political, whose timeline
+        // is always read, comes in with the day, so the old date never shows.
+        if (dateEnabledMapMode(get().mapMode)) {
+          set({ requestedDay, playback: "paused" });
+        } else {
+          set({ mapMode: "political", requestedDay, playback: "paused" });
+          emitEvent({ kind: "Map mode switch", mode: "political" });
+          syncMapSettings(get());
+        }
+        await advanceMap(requestedDay);
       },
+      returnToPresent: () => get().actions.showMapDay(selectTotalDays(get())),
       pauseTimeline: () => {
         if (playbackFrame !== null) cancelAnimationFrame(playbackFrame);
         if (rewindTimer !== null) clearTimeout(rewindTimer);
@@ -583,8 +605,14 @@ export const createEu4Store = async ({
         get().map.redrawMap();
       },
       updateProvinceColors: async (options?: { countryColors?: Uint8Array }) => {
-        if (dateEnabledMapMode(get().mapMode) && get().mapDayOffset !== selectTotalDays(get())) {
-          await advanceMap(get().mapDayOffset);
+        // A mode with a date shows the day asked for, which the map may not have reached
+        const total = selectTotalDays(get());
+        const { requestedDay, mapDayOffset } = get();
+        if (
+          dateEnabledMapMode(get().mapMode) &&
+          (requestedDay !== total || mapDayOffset !== total)
+        ) {
+          await advanceMap(requestedDay);
           return;
         }
         const payload = selectMapPayload(get());
@@ -719,6 +747,11 @@ export const useCampaignSheet = () => useEu4Store((x) => x.campaignSheet);
 export const useCampaignFigure = () =>
   useEu4Store((x) => figureOf(x.campaignSheet.family, x.campaignSheet.figures));
 export const useEu4Timeline = () => useEu4Store(selectTimeline);
+/** The timeline's day of a date such as `1588-07-26` */
+export const useMapDay = () => {
+  const { start } = useEu4Timeline();
+  return useCallback((date: string) => daysBetween(start, check(parseDate(date))), [start]);
+};
 export const useEu4TimelineRequestedDay = () => useEu4Store((x) => x.requestedDay);
 export const useEu4TimelineMapDay = () => useEu4Store((x) => x.mapDayOffset);
 export const useEu4TimelinePlayback = () => useEu4Store((x) => x.playback);

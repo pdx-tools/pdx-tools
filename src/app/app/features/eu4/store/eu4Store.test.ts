@@ -3,16 +3,19 @@ const timeline = vi.hoisted(() => ({
   start: { year: 1444, month: 11, day: 11 },
   end: { year: 1444, month: 11, day: 21 },
 }));
+const worker = vi.hoisted(() => ({
+  eu4MapColors: vi.fn(async () => ({})),
+  eu4TimelineAdvance: vi.fn(async (kind: string, days: number) => ({ days, primary: kind })),
+}));
 vi.mock("../worker/getEu4Worker", () => ({
-  getEu4Worker: () => ({
-    eu4GetTimeline: async () => ({ ...timeline }),
-    eu4MapColors: async () => ({}),
-    eu4TimelineAdvance: async (_kind: string, days: number) => ({ days }),
-  }),
+  getEu4Worker: () => ({ eu4GetTimeline: async () => ({ ...timeline }), ...worker }),
 }));
 vi.mock("@/services/appApi", () => ({ pdxApi: {} }));
 vi.mock("../features/map/resources", () => ({ webgl2Capabilities: () => null }));
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
+// Playback's frames never come, so a test sees only what pauses it
+vi.stubGlobal("requestAnimationFrame", () => 1);
+vi.stubGlobal("cancelAnimationFrame", () => {});
 import { createEu4Store } from "./eu4Store";
 
 type Init = Parameters<typeof createEu4Store>[0];
@@ -83,4 +86,95 @@ it("closes the war over the country drawer when a country is picked, the drawer 
   actions.setCountryWar(war);
   const next = await createEu4Store({ store, save, map, settings });
   expect(next.getState().countryWar).toBeNull();
+});
+
+/** A store of a ten day save over a map that records the colors it's given */
+async function mapStore() {
+  timeline.end = { year: 1444, month: 11, day: 21 };
+  const save = {
+    meta: { total_days: 10 },
+    countries: [],
+    defaultSelectedCountry: "FRA",
+  } as unknown as Init["save"];
+  const painted: unknown[] = [];
+  const map = {
+    update: () => {},
+    updateProvinceColors: (primary: unknown) => painted.push(primary),
+    redrawMap: () => {},
+  } as unknown as Init["map"];
+  const store = await createEu4Store({ store: null, save, map, settings: {} as Init["settings"] });
+  worker.eu4MapColors.mockClear();
+  worker.eu4TimelineAdvance.mockClear();
+  painted.length = 0;
+  return { store, painted };
+}
+
+it("pauses playback for a seek, and for a mode without a date, which hides the timeline", async () => {
+  const { store } = await mapStore();
+  const { actions } = store.getState();
+  actions.toggleTimelinePlayback();
+  await actions.showMapDay(4);
+  expect(store.getState().playback).toBe("paused");
+
+  actions.toggleTimelinePlayback();
+  await actions.setMapMode("development");
+  expect(store.getState().playback).toBe("paused");
+});
+
+it("shows a day from a mode without a date in political, in one paint", async () => {
+  const { store, painted } = await mapStore();
+  await store.getState().actions.setMapMode("development");
+  worker.eu4MapColors.mockClear();
+  painted.length = 0;
+
+  await store.getState().actions.showMapDay(4);
+  expect(store.getState()).toMatchObject({
+    mapMode: "political",
+    requestedDay: 4,
+    mapDayOffset: 4,
+  });
+  expect(worker.eu4MapColors).not.toHaveBeenCalled();
+  expect(worker.eu4TimelineAdvance.mock.calls).toEqual([["political", 4]]);
+  expect(painted).toEqual(["political"]);
+});
+
+it("shows a day in battles mode in its own timeline", async () => {
+  const { store } = await mapStore();
+  await store.getState().actions.setMapMode("battles");
+  worker.eu4TimelineAdvance.mockClear();
+
+  await store.getState().actions.showMapDay(4);
+  expect(store.getState().mapMode).toBe("battles");
+  expect(worker.eu4TimelineAdvance.mock.calls).toEqual([["battles", 4]]);
+});
+
+it("drops a frame that a switch of mode made stale, and shows the asked day in the new mode", async () => {
+  const { store, painted } = await mapStore();
+  const { actions } = store.getState();
+  /** Seek, and switch to a mode while the worker is out */
+  const seekThen = async (mode: Parameters<typeof actions.setMapMode>[0]) => {
+    let answer = () => {};
+    worker.eu4TimelineAdvance.mockImplementationOnce(
+      (kind, days) => new Promise((resolve) => (answer = () => resolve({ days, primary: kind }))),
+    );
+    const seek = actions.showMapDay(4);
+    const switched = actions.setMapMode(mode);
+    answer();
+    await Promise.all([seek, switched]);
+  };
+
+  // Religion's timeline is read, so the switch to it comes before the worker answers
+  await actions.setMapMode("religion");
+  await actions.setMapMode("political");
+  painted.length = 0;
+  await seekThen("religion");
+  expect(painted).toEqual(["religion"]);
+  expect(store.getState().mapDayOffset).toBe(4);
+
+  await actions.setMapMode("political");
+  painted.length = 0;
+  await seekThen("development");
+  expect(painted).not.toContain("political");
+  await actions.setMapMode("political");
+  expect(store.getState().mapDayOffset).toBe(4);
 });
