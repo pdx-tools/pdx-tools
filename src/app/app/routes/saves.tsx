@@ -27,7 +27,7 @@ export const loader = withCore(async ({ request, context }: Route.LoaderArgs) =>
   const { db, close } = usingDb(context);
   const queryClient = new QueryClient();
   const prefetch = queryClient
-    .fetchInfiniteQuery({
+    .infiniteQuery({
       queryKey: pdxKeys.feed({ game }),
       queryFn: () => getFeed(db, { game, pageSize: PAGE_SIZE, cursor: undefined }),
       retry: false,

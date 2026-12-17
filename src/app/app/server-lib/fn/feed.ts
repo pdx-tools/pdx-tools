@@ -19,8 +19,7 @@ export const FeedSchema = z.object({
     .nullish()
     .transform((x) => x ?? 25),
   /** Latest upload of the last campaign on the previous page, as ISO 8601. */
-  cursor: z
-    .string()
+  cursor: z.iso
     .datetime({ offset: true })
     .nullish()
     .transform((x) => (x ? new Date(x) : undefined)),

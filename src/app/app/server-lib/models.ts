@@ -35,7 +35,7 @@ const contentType = () =>
     const deduced = deduceUploadType(val);
     if (deduced === null) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         message: "Unrecognized upload type",
       });
 
@@ -55,7 +55,7 @@ export const headerMetadata = z
     const filename = val["pdx-tools-filename"] ?? val["rakaly-filename"];
     if (!filename) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         message: "must provide filename",
       });
 
@@ -100,7 +100,7 @@ export const eu5HeaderMetadata = z
         try {
           return decodeURIComponent(value);
         } catch {
-          ctx.addIssue({ code: z.ZodIssueCode.custom, message: "invalid filename encoding" });
+          ctx.addIssue({ code: "custom", message: "invalid filename encoding" });
           return z.NEVER;
         }
       })

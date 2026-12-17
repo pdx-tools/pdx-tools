@@ -18,7 +18,7 @@ export const Aar = ({ defaultValue, editMode }: AarProps) => {
   const patchSave = pdxApi.save.useUpdate();
 
   const handleSubmit = useCallback(
-    (ev: React.FormEvent<HTMLFormElement>) => {
+    (ev: React.SubmitEvent<HTMLFormElement>) => {
       ev.preventDefault();
       const values = Object.fromEntries(new FormData(ev.currentTarget));
       setIsEditing(false);

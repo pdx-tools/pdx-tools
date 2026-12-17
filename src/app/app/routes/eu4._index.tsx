@@ -28,7 +28,7 @@ export const loader = withCore(async ({ context }: Route.LoaderArgs) => {
   // The two queries run side by side and stream in apart, so the page and
   // its achievement wall do not wait for them.
   const feed = queryClient
-    .fetchInfiniteQuery({
+    .infiniteQuery({
       queryKey: pdxKeys.feed(HUB_FEED_QUERY),
       queryFn: () => getFeed(db, { ...HUB_FEED_QUERY, cursor: undefined }),
       retry: false,
