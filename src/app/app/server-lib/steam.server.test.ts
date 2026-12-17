@@ -30,6 +30,12 @@ describe("steamIdFromAssertion", () => {
     expect(() => steamIdFromAssertion(assertion(overrides), callback)).toThrow();
   });
 
+  it("rejects an assertion with a repeated field", () => {
+    const data = assertion();
+    data.append("openid.return_to", "https://evil.example/api/login/steam-callback");
+    expect(() => steamIdFromAssertion(data, callback)).toThrow();
+  });
+
   it("rejects an assertion without a return_to", () => {
     const data = assertion();
     data.delete("openid.return_to");

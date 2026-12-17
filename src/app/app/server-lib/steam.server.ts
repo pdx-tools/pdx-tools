@@ -26,6 +26,14 @@ const STEAM_CLAIMED_ID = /^https:\/\/steamcommunity\.com\/openid\/id\/(\d+)$/;
  * site, which could then be replayed here.
  */
 export function steamIdFromAssertion(data: URLSearchParams, callback: URL): string {
+  // Steam might verify a different copy of a repeated field than the one
+  // checked here.
+  for (const key of data.keys()) {
+    if (key.startsWith("openid.") && data.getAll(key).length > 1) {
+      throw new ValidationError(`repeated OpenID field: ${key}`);
+    }
+  }
+
   if (data.get("openid.op_endpoint") !== STEAM_OPENID_ENDPOINT) {
     throw new ValidationError("unexpected OpenID provider");
   }
