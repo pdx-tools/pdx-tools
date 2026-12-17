@@ -6,6 +6,7 @@ use eu4game::{
     Eu4GameError, SaveGameQuery,
     achievements::AchievementHunter,
     game::Game,
+    province_control::ProvinceControl,
     shared::{Eu4Parser, playthrough_id},
 };
 use eu4save::{
@@ -15,6 +16,7 @@ use eu4save::{
 };
 use pdx_tokens::FlatResolver;
 use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
 
 #[derive(Debug)]
 pub struct Eu4Workspace<'g> {
@@ -28,6 +30,9 @@ pub struct Eu4Workspace<'g> {
     pub(crate) tag_resolver: TagResolver,
     pub(crate) religion_lookup: ReligionLookup,
     pub(crate) modifier_cache: crate::modifiers::ModifierCache,
+    /// The owner and controller replay that war reports read their fort falls
+    /// from, built on the first report's open
+    pub(crate) war_control: OnceLock<Mutex<ProvinceControl>>,
 }
 
 #[cfg(feature = "embedded")]
@@ -70,6 +75,7 @@ impl<'g> Eu4Workspace<'g> {
             tag_resolver,
             religion_lookup,
             modifier_cache,
+            war_control: OnceLock::new(),
         }
     }
 

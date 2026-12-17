@@ -303,6 +303,27 @@ fn fort_fall_matches_a_member_by_a_later_tag() {
     assert_eq!(retaken[..2], [(taken, false), (date, true)]);
 }
 
+#[test]
+fn fort_fall_follows_a_peace_that_gave_the_fort_back() {
+    // Quito occupied Chimu's Tucume in 1476 and 1506, and each peace gave it
+    // back without a record. Cusco then took it from Chimu, not Quito.
+    let ws = workspace("Basileus.eu4");
+    let war = ws.war("Cuscoan Conquest of Tucume").unwrap();
+    let falls = war
+        .fort_falls
+        .iter()
+        .filter(|x| x.province_id.as_u16() == 2822);
+    let falls = falls
+        .map(|x| (x.date, x.taken_from.tag, x.taken_by.tag))
+        .collect::<Vec<_>>();
+    let expected = (
+        Eu4Date::from_ymd(1585, 9, 22),
+        CountryTag::new(*b"CHM"),
+        CountryTag::new(*b"CSU"),
+    );
+    assert_eq!(falls, [expected]);
+}
+
 /// A country's wars are the World › Wars table's, also those it fought
 /// under its former tag: Milan's, before it formed Italy. The Ottomans'
 /// leave out the Crusade of Varna, a war of the history before 1444 that the
