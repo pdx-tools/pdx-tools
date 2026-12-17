@@ -25,7 +25,6 @@ import {
   battleLeaders,
   sideName,
   pyrrhic,
-  coverage,
   forces,
   frontColumns,
   frontLayout,
@@ -1021,23 +1020,8 @@ export function WarFront({
             className="font-semibold"
           />
         );
-      case "half": {
-        // The listed battles leave out much of what the camp lost in battle
-        const share = coverage(model, row.camp);
-        return (
-          share !== null && (
-            <div
-              className={cx(
-                "flex h-full text-xs",
-                row.camp.attacking ? "items-start" : "items-end",
-                muted,
-              )}
-            >
-              listed battles: {formatShare(share)} of battle losses
-            </div>
-          )
-        );
-      }
+      case "half":
+        return null;
       case "front":
         return (
           layout.chart && (

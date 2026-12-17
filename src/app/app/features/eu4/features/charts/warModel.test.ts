@@ -6,7 +6,6 @@ import {
   RMIN,
   axisLabels,
   pyrrhic,
-  coverage,
   frontColumns,
   frontLayout,
   frontMarks,
@@ -302,18 +301,6 @@ describe("frontLayout", () => {
   it("charts a duel's forts without battles", () => {
     expect(duel({}).chart).toBe(false);
     expect(duel({ fortFalls: [fall(1)] }).chart).toBe(true);
-  });
-
-  it("captions a camp whose listed battles hold under 60% of its men lost in battle", () => {
-    const model = (lost: number) =>
-      warModel(
-        war([member("A", 1, 1000)], [member("D", 1)], {
-          battles: [fought("1521-01-01", true, [lost, 0])],
-        }),
-      );
-    const listed = (lost: number) => coverage(model(lost), model(lost).attackers);
-    expect(listed(300)).toBe(0.3);
-    expect(listed(700)).toBeNull();
   });
 });
 

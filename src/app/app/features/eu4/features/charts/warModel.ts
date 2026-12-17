@@ -295,16 +295,6 @@ export function swarm(battles: BattleInfo[], X: (date: string) => number) {
   return { ...fit, peak };
 }
 
-/** The share of a camp's men lost in battle that the listed land battles hold, when under 60% */
-export function coverage({ landBattles }: WarModel, camp: Camp) {
-  const listed = landBattles.reduce(
-    (acc, x) => acc + (camp.attacking ? x.attacker : x.defender).losses,
-    0,
-  );
-  const share = camp.total.battle > 0 ? listed / camp.total.battle : 1;
-  return share < 0.6 ? share : null;
-}
-
 type Placed<T> = T & { y: number };
 
 /**
