@@ -210,8 +210,17 @@ fn peaces(query: &Query, tag_resolver: &TagResolver) -> Vec<ControlEvent> {
                     defenders.push(nation(tag_resolver, *x, *date));
                     continue;
                 }
-                WarEvent::RemoveAttacker(x) => (nation(tag_resolver, *x, *date), &defenders),
-                WarEvent::RemoveDefender(x) => (nation(tag_resolver, *x, *date), &attackers),
+                // A member that left makes no later peace in the war
+                WarEvent::RemoveAttacker(x) => {
+                    let member = nation(tag_resolver, *x, *date);
+                    attackers.retain(|x| *x != member);
+                    (member, &defenders)
+                }
+                WarEvent::RemoveDefender(x) => {
+                    let member = nation(tag_resolver, *x, *date);
+                    defenders.retain(|x| *x != member);
+                    (member, &attackers)
+                }
                 WarEvent::Battle(_) => continue,
             };
 
