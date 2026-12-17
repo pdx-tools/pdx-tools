@@ -1,7 +1,13 @@
 {
   "sections": {
+    "improvements": [
+      "Faster repeat visits with improved asset caching"
+    ],
     "fixes": [
-      "Update import flow for 3rd party programs to analyze saves"
+      "Update import flow for 3rd party programs to analyze saves",
+      "EU4: show overextension as the correct percent in country details",
+      "EU4: owned development CSV exports totals",
+      "EU4: more accurate political timelapses"
     ]
   }
 }
