@@ -26,8 +26,9 @@ resource "google_secret_manager_secret_iam_member" "api_otlp_auth" {
 
 # The EU4 parse / screenshot backend. The Cloudflare Worker reaches this service
 # via PARSE_API_ENDPOINT. tofu owns the service config (resources, probe, IAM);
-# `gcloud run deploy` (admin:release) owns the deployed image — hence the
-# ignore_changes on the image below, so nightly pushes don't show up as drift.
+# the Release workflow owns the deployed image and traffic — hence the
+# ignore_changes below, so releases don't show up as drift. The nightly image
+# is only the bootstrap image of a new service.
 resource "google_cloud_run_v2_service" "api" {
   name     = "api"
   location = var.run_region
@@ -104,7 +105,8 @@ resource "google_cloud_run_v2_service" "api" {
 
   lifecycle {
     ignore_changes = [
-      template[0].containers[0].image, # gcloud run deploy owns the deployed tag
+      template[0].containers[0].image, # the Release workflow owns the deployed image
+      traffic,                         # and the traffic split
       client,
       client_version,
     ]

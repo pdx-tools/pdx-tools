@@ -1,0 +1,159 @@
+name: Release
+
+# Builds the frontend and the api from one master commit on a fresh runner,
+# waits for the commit's CI, and then deploys both. Start it with
+# `mise run admin:release`. Each run lists the commands that roll it back in
+# its summary.
+
+on:
+  workflow_dispatch:
+
+# Never cancel a release that is deploying.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    environment: production
+    permissions:
+      contents: read
+      actions: read # wait for CI
+      id-token: write # GCP workload identity federation
+    env:
+      ASSET_CACHE_PATHS: |
+        assets/game-bundles
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_TERM_COLOR: always
+      GCP_PROJECT: i-hexagon-388212
+      RUN_REGION: us-west2
+      API_IMAGE: us-west1-docker.pkg.dev/i-hexagon-388212/docker/api:${{ github.sha }}
+    # An explicit bash adds pipefail, so a failed command in a pipe fails the step.
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check for a recent what's new entry
+        run: |
+          entries=(src/app/public/whats-new/*.json)
+          latest=$(basename "${entries[-1]}")
+          if [[ "${latest%.json}" < "$(date -u -d yesterday +%F)" ]]; then
+            echo "The newest what's new entry is $latest. Add one for this release."
+            exit 1
+          fi
+
+      # CI jobs that run pull request code can write to the master cache scope,
+      # so the release restores no Rust or pnpm cache. It restores only the
+      # game bundles, which the sync step checks against catalog checksums.
+      - name: Restore assets
+        uses: actions/cache/restore@v6
+        with:
+          key: game-bundles-v2-${{ hashFiles('assets/catalog.json') }}
+          restore-keys: game-bundles-v2-
+          enableCrossOsArchive: true
+          path: ${{ env.ASSET_CACHE_PATHS }}
+
+      - uses: actions/checkout@v7
+        name: Clone tokens
+        with:
+          path: assets/tokens
+          repository: pdx-tools/tokens
+          token: ${{ secrets.GH_PAT }}
+          persist-credentials: false
+
+      - name: Link tokens
+        run: cd assets/tokens && ln -s tokens/* .
+
+      - uses: jdx/mise-action@v5
+        with:
+          version: 2026.9.17
+          cache: false
+
+      - name: Build the frontend and the api
+        env:
+          PDX_RELEASE: 1
+          ASSETS_ACCESS_KEY: ${{ secrets.ASSETS_ACCESS_KEY }}
+          ASSETS_SECRET_KEY: ${{ secrets.ASSETS_SECRET_KEY }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+          SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT }}
+          VITE_BUILD_ID: ${{ github.sha }}
+          VITE_EXTERNAL_ADDRESS: ${{ vars.EXTERNAL_ADDRESS }}
+          VITE_POSTHOG_KEY: ${{ vars.POSTHOG_KEY }}
+          VITE_SENTRY_DSN: ${{ vars.SENTRY_DSN }}
+          VITE_SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+        run: mise run release:build
+
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      - uses: google-github-actions/setup-gcloud@v3
+
+      - name: Push the api image
+        run: |
+          gcloud auth configure-docker us-west1-docker.pkg.dev --quiet
+          docker tag ghcr.io/pdx-tools/api:nightly "$API_IMAGE"
+          docker push "$API_IMAGE"
+
+      - name: Wait for CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$GITHUB_SHA" \
+            --event push --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          if [ -z "$run" ]; then
+            echo "No CI run for $GITHUB_SHA"
+            exit 1
+          fi
+          gh run watch "$run" --repo "$GITHUB_REPOSITORY" --exit-status --interval 60 > /dev/null
+
+      - name: Write the rollback commands
+        working-directory: src/app
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          worker=$(pnpm exec wrangler deployments list --json | jq -r '.[-1].versions[0].version_id')
+          api=$(gcloud run services describe api --project "$GCP_PROJECT" --region "$RUN_REGION" \
+            --format json | jq -r '.status.traffic[] | select(.percent == 100) | .revisionName')
+          {
+            echo "### Rollback"
+            echo '```sh'
+            echo "gcloud run services update-traffic api --project $GCP_PROJECT --region $RUN_REGION --to-revisions $api=100"
+            echo "cd src/app && pnpm exec wrangler rollback $worker"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # The api goes first: the new frontend may need it, and the old frontend
+      # keeps working with it. Its URL is not public, so its host is masked
+      # before the deploy prints it. A rollback pins traffic to a revision, so
+      # the deploy moves traffic to the latest revision explicitly.
+      - name: Deploy the api
+        run: |
+          url=$(gcloud run services describe api --project "$GCP_PROJECT" --region "$RUN_REGION" \
+            --format 'value(status.url)')
+          echo "::add-mask::${url#https://}"
+          gcloud run deploy api --project "$GCP_PROJECT" --region "$RUN_REGION" --image "$API_IMAGE" --quiet
+          gcloud run services update-traffic api --project "$GCP_PROJECT" --region "$RUN_REGION" --to-latest
+
+      - name: Deploy the frontend
+        working-directory: src/app
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          pnpm exec wrangler deploy --tag "${GITHUB_SHA::12}" \
+            --message "Release $(date -u +%F) $GITHUB_SHA"
