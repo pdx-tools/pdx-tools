@@ -1,6 +1,7 @@
-use crate::{color_index, workspace};
+use crate::{color_index, parse, workspace};
 use eu4app::TimelineKind;
-use eu4save::CountryTag;
+use eu4game::province_control::{ProvinceControl, ProvinceTracking};
+use eu4save::{CountryTag, query::Query};
 
 #[test]
 fn political_and_religion_timelapses_end_at_the_save_state() {
@@ -51,9 +52,7 @@ fn political_and_religion_timelapses_end_at_the_save_state() {
         let controller = saved.controller.filter(|x| *x != CountryTag::new(*b"REB"));
         let controller = country_color(controller.or(saved.owner));
         assert_eq!(pixel(&political, 0, id), owner, "{}", province.id);
-        if ![1112, 1113, 1116, 2237].contains(&id) {
-            assert_eq!(pixel(&political, 1, id), controller, "{}", province.id);
-        }
+        assert_eq!(pixel(&political, 1, id), controller, "{}", province.id);
 
         if let Some(tag) = saved.owner {
             let state_religion =
@@ -71,6 +70,54 @@ fn political_and_religion_timelapses_end_at_the_save_state() {
         checked += 1;
     }
     assert!(checked > 1000);
+}
+
+#[test]
+fn controllers_match_earlier_saves_of_the_campaign() {
+    if crate::skip_without_assets() {
+        return;
+    }
+
+    // Ragusa hands sieges to allies and has members leave wars in separate
+    // peaces. In Arda, nations switch tags, which the save records as
+    // controllers on the day of each capture, before the switch. Province
+    // 4653 is retaken from EJZ with no record of it.
+    let campaigns = [
+        ("ragusa.bin.eu4", "ragusa2.bin.eu4", &[][..]),
+        ("arda-shahansha.eu4", "arda-persia.eu4", &[4653]),
+    ];
+    for (early, late, unrecorded) in campaigns {
+        let early = parse(early).save;
+        let late = Query::from_save(parse(late).save);
+        let owners = late.province_owners();
+        let nation_events = late.nation_events(&owners);
+        let tag_resolver = late.tag_resolver(&nation_events);
+        let mut control = ProvinceControl::new(
+            &late,
+            &owners,
+            &nation_events,
+            &tag_resolver,
+            ProvinceTracking::OwnerAndController,
+        );
+        let date = early.meta.date;
+        control.advance_to(date);
+        let resolver = tag_resolver.at(date);
+
+        // Rebel occupations are not replayed, as saves do not record their end
+        let saved = (early.game.provinces.iter())
+            .filter_map(|(id, x)| Some((*id, x.controller.or(x.owner)?)))
+            .filter(|(_, controller)| *controller != CountryTag::new(*b"REB"))
+            .collect::<Vec<_>>();
+        let mut wrong = (saved.iter())
+            .filter(|(id, controller)| {
+                control.controller(*id).unwrap().current(&resolver) != *controller
+            })
+            .map(|(id, _)| id.as_u16())
+            .collect::<Vec<_>>();
+        wrong.sort_unstable();
+        assert_eq!(wrong, unrecorded);
+        assert!(saved.len() > 2000);
+    }
 }
 
 #[test]
