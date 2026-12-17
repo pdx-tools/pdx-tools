@@ -327,6 +327,30 @@ fn fort_fall_follows_a_peace_that_gave_the_fort_back() {
     assert_eq!(falls, [expected]);
 }
 
+#[test]
+fn fort_fall_from_rebels_is_a_fall_from_their_nation() {
+    if crate::skip_without_assets() {
+        return;
+    }
+    // Rebels held Lithuania's Smolensk when Muscovy took it, so Lithuania
+    // lost it as the map shows
+    let ws = workspace("ita1.eu4");
+    let war = ws.war("Muscovite Conquest of Toropecas").unwrap();
+    let falls = war
+        .fort_falls
+        .iter()
+        .filter(|x| x.province_id.as_u16() == 293);
+    let falls = falls
+        .map(|x| (x.date, x.taken_from.tag, x.taken_by.tag))
+        .collect::<Vec<_>>();
+    let expected = (
+        Eu4Date::from_ymd(1497, 3, 30),
+        CountryTag::new(*b"LIT"),
+        CountryTag::new(*b"MOS"),
+    );
+    assert_eq!(falls, [expected]);
+}
+
 /// A country's wars are the World › Wars table's, also those it fought
 /// under its former tag: Milan's, before it formed Italy. The Ottomans'
 /// leave out the Crusade of Varna, a war of the history before 1444 that the
