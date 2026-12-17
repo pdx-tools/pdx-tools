@@ -810,6 +810,13 @@ export function WarFront({
       case "ArrowLeft":
         step(byDate[at < 0 ? byDate.length - 1 : Math.max(at - 1, 0)]);
         break;
+      // Claimed here, or the map's timeline would take them and jump its date
+      case "Home":
+        step(byDate[0]);
+        break;
+      case "End":
+        step(byDate.at(-1));
+        break;
       case "ArrowUp":
       case "ArrowDown": {
         const attacking = event.key === "ArrowUp";
@@ -1140,7 +1147,7 @@ export function WarFront({
           tabIndex={byDate.length > 0 ? 0 : undefined}
           role="group"
           aria-roledescription="battle chart"
-          aria-label="Land battles: left and right arrows step through them by date, up and down switch camp, Enter goes to one on the map, Escape lets go"
+          aria-label="Land battles: left and right arrows step through them by date, Home and End go to the first and last, up and down switch camp, Enter goes to one on the map, Escape lets go"
           onKeyDown={byDate.length > 0 ? onKeyDown : undefined}
           onFocus={(event) => {
             if (event.target !== event.currentTarget || !event.target.matches(":focus-visible"))
