@@ -221,8 +221,11 @@ function LensStrip({ lobby, lens, dir, onLens }: Omit<HealthViewProps, "rows">) 
                     on ? `${f.label}, ${dir === "best" ? "best" : "worst"} first` : f.label
                   }
                   className={cx(
-                    "flex min-w-9 flex-col items-center justify-center gap-0.5 rounded px-1.5 py-1 text-xs text-gray-600 transition hover:text-gray-900 dark:text-slate-400 dark:hover:text-slate-200",
-                    "data-[state=on]:bg-white data-[state=on]:text-gray-900 data-[state=on]:shadow-sm dark:data-[state=on]:bg-slate-700 dark:data-[state=on]:text-white",
+                    "flex min-w-9 flex-col items-center justify-center gap-0.5 rounded px-1.5 py-1 text-xs transition",
+                    // The tooltip's data-state replaces the toggle's: style from `on`
+                    on
+                      ? "bg-white text-gray-900 shadow-sm dark:bg-slate-700 dark:text-white"
+                      : "text-gray-600 hover:text-gray-900 dark:text-slate-400 dark:hover:text-slate-200",
                   )}
                 >
                   <span className="flex h-5 items-center gap-1 font-medium">
