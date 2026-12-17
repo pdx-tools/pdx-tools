@@ -480,14 +480,6 @@ export function GoodsPressureChart({
     };
   }, [sorted, isValueMetric, selectedGoodKey, atlas]);
 
-  if (!hasImbalance) {
-    return (
-      <p className="py-6 text-center text-sm text-game-ink-500">
-        No good imbalances in the selected scope
-      </p>
-    );
-  }
-
   const handlePressureClick = useEffectEvent((params: { dataIndex?: number }) => {
     if (!onGoodSelect) return;
     const dataIndex = params.dataIndex;
@@ -495,6 +487,14 @@ export function GoodsPressureChart({
     const good = sorted[dataIndex];
     if (good) onGoodSelect(good);
   });
+
+  if (!hasImbalance) {
+    return (
+      <p className="py-6 text-center text-sm text-game-ink-500">
+        No good imbalances in the selected scope
+      </p>
+    );
+  }
 
   const height = sorted.length * 20 + 60;
   return (
@@ -1135,10 +1135,6 @@ export function GoodsPriceVsBaseChart({
     };
   }, [filtered, selectedGoodKey, hoveredGoodKey]);
 
-  if (filtered.length === 0) {
-    return <EmptyNote>No goods with base price data in the selected scope.</EmptyNote>;
-  }
-
   const handlePriceMouseover = useEffectEvent((params: { dataIndex?: number }) => {
     const good = filtered[params.dataIndex ?? -1];
     if (good) setHoveredGoodKey(good.good.key);
@@ -1148,6 +1144,10 @@ export function GoodsPriceVsBaseChart({
     const good = filtered[params.dataIndex ?? -1];
     if (good) onGoodSelect?.(good);
   });
+
+  if (filtered.length === 0) {
+    return <EmptyNote>No goods with base price data in the selected scope.</EmptyNote>;
+  }
 
   return (
     <EChart
