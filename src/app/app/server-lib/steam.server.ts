@@ -19,13 +19,19 @@ const SteamSchema = z.object({
 
 const STEAM_OPENID_ENDPOINT = "https://steamcommunity.com/openid/login";
 const STEAM_CLAIMED_ID = /^https:\/\/steamcommunity\.com\/openid\/id\/(\d+)$/;
+const NONCE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z/;
+const MAX_ASSERTION_AGE_MS = 5 * 60 * 1000;
 
 /**
  * The Steam ID of a Steam OpenID assertion issued for `callback`. Steam's
  * signature check alone accepts an assertion that Steam issued for another
  * site, which could then be replayed here.
  */
-export function steamIdFromAssertion(data: URLSearchParams, callback: URL): string {
+export function steamIdFromAssertion(
+  data: URLSearchParams,
+  callback: URL,
+  now = Date.now(),
+): string {
   // Steam might verify a different copy of a repeated field than the one
   // checked here.
   for (const key of data.keys()) {
@@ -41,6 +47,12 @@ export function steamIdFromAssertion(data: URLSearchParams, callback: URL): stri
   const returnTo = URL.parse(data.get("openid.return_to") ?? "");
   if (returnTo?.origin !== callback.origin || returnTo.pathname !== callback.pathname) {
     throw new ValidationError("OpenID assertion is for another site");
+  }
+
+  // A leaked callback URL stays usable only briefly.
+  const issued = Date.parse(NONCE_TIME.exec(data.get("openid.response_nonce") ?? "")?.[0] ?? "");
+  if (!(Math.abs(now - issued) <= MAX_ASSERTION_AGE_MS)) {
+    throw new ValidationError("stale OpenID assertion");
   }
 
   const steamId = STEAM_CLAIMED_ID.exec(data.get("openid.claimed_id") ?? "")?.[1];
