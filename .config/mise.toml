@@ -2,7 +2,7 @@ min_version = "2026.9.17"
 
 [tools]
 "node" = { version = "26.12.0" }
-"conda:postgresql" = { version = "16.15" } # same major version as production
+"conda:postgresql" = { version = "16.15" } # same version as production: dev/infra/vps/docker-compose.yml
 "rust" = { version = "1.98.1" } # update in rust-toolchain.toml too!
 "github:cargo-bins/cargo-binstall" = { version = "1.12.5" }
 "github:F1bonacc1/process-compose" = { version = "1.122.0" }
