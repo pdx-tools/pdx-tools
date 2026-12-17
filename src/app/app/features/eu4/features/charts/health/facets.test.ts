@@ -45,6 +45,7 @@ function country(fixture: Fixture[number]): CountryHealth {
     income,
     treasury,
     loans: 0,
+    monthlyIncome: income,
     monthlyBalance: 0,
     development,
     inflation: 0,
@@ -225,6 +226,14 @@ describe("standouts", () => {
     const s = standouts(row(l, "CEB"), l, facetOf("income"));
     expect(chips([...s.bad, ...s.restBad])).toEqual(["Manpower", "Stab.", "Treasury"]);
     expect(s.good).toEqual([]);
+  });
+
+  it("weighs a deficit against all the income it is drawn from: an overlord's tribute counts", () => {
+    const l = lobby(countries(late16));
+    const overlord = { ...l.rows[0], income: 5, monthlyIncome: 25, monthlyBalance: -2 };
+    const balance = facetOf("balance");
+    expect(classify(overlord, balance, l)).toBe(0);
+    expect(classify({ ...overlord, monthlyIncome: 5 }, balance, l)).toBe(-2);
   });
 
   it("queues slow troubles behind the alarms: inflation and corruption share the cap", () => {

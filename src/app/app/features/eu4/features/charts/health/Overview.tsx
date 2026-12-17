@@ -43,6 +43,7 @@ const CSV_COLUMNS: (readonly [string, (x: CountryHealth) => CsvValue])[] = [
   ["income", (x) => x.income],
   ["treasury", (x) => x.treasury],
   ["loans", (x) => x.loans],
+  ["monthly_income", (x) => x.monthlyIncome],
   ["monthly_balance", (x) => x.monthlyBalance],
   ["development", (x) => x.development],
   ["inflation", (x) => x.inflation],

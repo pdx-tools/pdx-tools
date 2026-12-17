@@ -29,6 +29,8 @@ fn health_is_raw_values_with_none_for_what_is_missing() {
     assert!(country("BOH").wars.is_empty());
     assert_eq!(gbr.war_exhaustion, 6.82);
     assert_eq!((gbr.treasury, gbr.loans), (139.668, 1794.0));
+    let fra = country("FRA");
+    assert_eq!((fra.income, fra.monthly_income), (44.048, 45.605));
     assert_eq!(
         (gbr.great_power_score, country("FRA").great_power_score),
         (602.0, 619.0)

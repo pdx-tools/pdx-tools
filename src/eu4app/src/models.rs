@@ -569,6 +569,9 @@ pub struct CountryHealth {
     pub income: f32,
     pub treasury: f32,
     pub loans: f32,
+    /// Last month's recurring income: core income with subjects, tariffs,
+    /// subsidies and the like
+    pub monthly_income: f32,
     /// Last month's recurring income less its recurring expenses: one-time
     /// items, like loans, buildings and raising armies, are left out
     pub monthly_balance: f32,

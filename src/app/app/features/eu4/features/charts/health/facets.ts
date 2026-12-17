@@ -236,7 +236,7 @@ export const FACETS = [
     kind: "anchors",
     chipOnly: true,
     alarm: true,
-    // A deficit of a tenth of the income is past breakeven noise
+    // A deficit of a tenth of the income it is drawn from is past breakeven noise
     anchors: {
       bad: [
         [-0.1, -2],
@@ -244,7 +244,7 @@ export const FACETS = [
       ],
     },
     reference: "≥0",
-    score: (r) => r.monthlyBalance / Math.max(1, r.income),
+    score: (r) => r.monthlyBalance / Math.max(1, r.monthlyIncome),
     format: percent,
     text: (r) => compact(r.monthlyBalance),
     order: (r) => r.monthlyBalance,

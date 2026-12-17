@@ -91,6 +91,7 @@ impl Eu4Workspace<'_> {
                     income: crate::analysis::core_income(&self.query, country),
                     treasury: country.treasury,
                     loans: country.loans.iter().map(|x| x.amount).sum::<i32>() as f32,
+                    monthly_income: recurring_income,
                     monthly_balance: recurring_income - recurring_expenses,
                     development: country.development,
                     inflation: country.inflation,
