@@ -16,6 +16,7 @@ import {
   dehydrate,
   HydrationBoundary,
   MutationCache,
+  noop,
   QueryCache,
   QueryClient,
   QueryClientProvider,
@@ -76,10 +77,12 @@ export function Layout({ children }: { children: React.ReactNode }) {
 export async function loader({ request, context }: LoaderFunctionArgs) {
   const queryClient = new QueryClient();
 
-  await queryClient.prefetchQuery({
-    queryKey: pdxKeys.profile(),
-    queryFn: () => pdxSession({ request, context }).get(),
-  });
+  await queryClient
+    .query({
+      queryKey: pdxKeys.profile(),
+      queryFn: () => pdxSession({ request, context }).get(),
+    })
+    .catch(noop);
 
   return { dehydratedState: dehydrate(queryClient) };
 }

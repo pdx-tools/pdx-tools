@@ -18,7 +18,7 @@ export async function loader({ params, context }: Route.LoaderArgs) {
   const queryClient = new QueryClient();
 
   try {
-    const save = await queryClient.fetchQuery({
+    const save = await queryClient.query({
       queryKey: pdxKeys.save(saveId),
       queryFn: () => getSave(db, { saveId }),
       retry: false,

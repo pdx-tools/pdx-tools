@@ -1,6 +1,6 @@
 import { NotFoundError, ValidationError } from "./errors";
 import { log, requestLogFields } from "./logging";
-import { ZodError } from "zod";
+import { flattenError, ZodError } from "zod";
 import { flushEvents } from "./posthog";
 import { isRouteErrorResponse } from "react-router";
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
@@ -27,7 +27,7 @@ function toResponse(err: unknown): Response {
     return Response.json({ name: err.name, msg: `${err.message} not found` }, { status: 404 });
   } else if (err instanceof ZodError) {
     return Response.json(
-      { name: "ValidationError", msg: JSON.stringify(err.flatten().fieldErrors) },
+      { name: "ValidationError", msg: JSON.stringify(flattenError(err).fieldErrors) },
       { status: 400 },
     );
   } else {

@@ -48,7 +48,7 @@ export const loader = withCore(async ({ params, context }: Route.LoaderArgs) => 
   // The feed streams in after the page. The user row is one primary key
   // lookup, so the page waits for it, and an unknown user gets a 404.
   const prefetch = queryClient
-    .fetchInfiniteQuery({
+    .infiniteQuery({
       queryKey: pdxKeys.feed({ user: uid }),
       queryFn: () => getFeed(db, { user: userId(uid), pageSize: PAGE_SIZE, cursor: undefined }),
       retry: false,

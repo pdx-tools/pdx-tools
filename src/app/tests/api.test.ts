@@ -364,6 +364,9 @@ test("campaign feed folds, splits, and pages campaigns", async () => {
 
   const badCursor = await client.getReq("/api/feed?cursor=yesterday");
   expect(badCursor.status).toBe(400);
+  const { name, msg } = (await badCursor.json()) as { name: string; msg: string };
+  expect(name).toBe("ValidationError");
+  expect(Object.keys(JSON.parse(msg))).toEqual(["cursor"]);
 });
 
 test("same playthrough disjoint set", async () => {

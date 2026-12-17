@@ -191,7 +191,7 @@ function FigureView({ campaign, selection, figure }: FigureProps) {
     visualizationDispatch({
       type: "update-csv-data",
       getCsvData: async () => {
-        const chart = await queryClient.fetchQuery(
+        const chart = await queryClient.query(
           chartCountriesQuery(selection.campaignId, save, filter),
         );
         return everyFigureCsv(queryClient, selection, saves, chart.tags, names);
@@ -415,7 +415,7 @@ async function everyFigureCsv(
         },
       );
   }
-  const { result, snapshotIds } = await queryClient.fetchQuery(
+  const { result, snapshotIds } = await queryClient.query(
     analysisQuery(eu4Analysis, selection, queries),
   );
   const { columns, at } = alignColumns(snapshotIds, saves);
