@@ -36,9 +36,9 @@ backup db-prod.dump ssh "$host" "$compose pg_dump --format=custom --exclude-tabl
 backup db-prod-roles.sql ssh "$host" "$compose pg_dumpall --roles-only"
 backup db-prod-saves.csv ssh "$host" "$compose psql --command '\\COPY eu4_saves TO STDOUT CSV HEADER'"
 backup config-prod.tar ssh "$host" 'tar -c -f - -C pdx-tools .'
-# The roles and the config hold secrets and stay private. Tools outside this
-# account read the dump and the CSV.
-chmod 644 db-prod.dump db-prod-saves.csv 2> /dev/null
+# The dump, the roles and the config hold user data or secrets and stay
+# private. Tools outside this account read the CSV.
+chmod 644 db-prod-saves.csv 2> /dev/null
 
 if [ "$failed" -ne 0 ]; then
     echo "$(date): pdx-tools backup FAILED" >&2
