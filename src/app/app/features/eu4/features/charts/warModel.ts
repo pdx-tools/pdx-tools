@@ -327,7 +327,9 @@ export function frontLayout(
   const start = gameDay(war.startDate);
   const span = Math.max(1, gameDay(end) - start);
   const plot = { x0: INSET, x1: Math.max(INSET + 1, width - INSET) };
-  const X = (date: string) => plot.x0 + ((gameDay(date) - start) / span) * (plot.x1 - plot.x0);
+  /** A day of the war's x, from its first day to its end, the war's span */
+  const dayX = (day: number) => plot.x0 + (day / span) * (plot.x1 - plot.x0);
+  const X = (date: string) => dayX(gameDay(date) - start);
   // Until the chart has a width, there's nothing to pack the swarm into
   const fit = swarm(width > 0 ? landBattles : [], X);
 
@@ -396,6 +398,8 @@ export function frontLayout(
     sized,
     gutter,
     plot,
+    span,
+    dayX,
     X,
     swarm: fit,
   };
@@ -536,8 +540,8 @@ export const sameMark = (a: Mark, b: Mark) =>
 
 /** What a view of the front holds: a mark, or a member whose battles stand out */
 export type Selection = { mark: Mark } | { member: Member };
-/** Where a selection is from: the chart, a battles table or a member's row */
-export type Source = "chart" | "table" | "member";
+/** Where a selection is from: the chart, its axis, a battles table or a member's row */
+export type Source = "chart" | "axis" | "table" | "member";
 type Held = { selection: Selection; source: Source };
 
 /**
@@ -580,43 +584,31 @@ export const markBattles = (mark: Mark) =>
 
 /**
  * The mark nearest a point in the row table's pixels. In a half, it's the
- * half's nearest battle, so moving between circles never drops one; on the
- * axis, a naval tick in reach, else the nearest battle; on a lane, its
- * nearest forts in reach.
+ * half's nearest battle, so moving between circles never drops one; on a
+ * lane, its nearest forts in reach. The axis's row is the axis's own.
  */
 export function pickMark(
-  { rows, plot, front }: FrontLayout,
+  { rows, plot }: FrontLayout,
   marks: FrontMarks,
   x: number,
   y: number,
-  reach = { sea: 12, forts: 8 },
+  reach = 8,
 ): Mark | null {
   if (x < plot.x0 - 10 || x > plot.x1 + 10) return null;
   const row = rows.find((row) => y >= row.y && y < row.y + row.h);
   if (!row) return null;
-  const nearest = (attacking?: boolean): Mark | null => {
+  if (row.kind === "half") {
     let best: Circle | null = null;
     let edge = Infinity;
     for (const circle of marks.circles) {
-      if (attacking !== undefined && circle.attacking !== attacking) continue;
+      if (circle.attacking !== row.camp.attacking) continue;
       const distance = Math.hypot(x - circle.x, y - circle.y) - circle.r;
       if (distance < edge) [best, edge] = [circle, distance];
     }
     return best && { kind: "land", battle: best.battle };
-  };
-  if (row.kind === "half") return nearest(row.camp.attacking);
-  if (row === front) {
-    let best: SeaGroup | null = null;
-    let distance = reach.sea;
-    for (const group of marks.sea) {
-      const [lo, hi] = [Math.min(group.y0, group.y1), Math.max(group.y0, group.y1)];
-      const d = Math.hypot(x - group.x, y - Math.min(Math.max(y, lo), hi));
-      if (d <= distance) [best, distance] = [group, d];
-    }
-    return best ? { kind: "sea", battles: best.battles } : nearest();
   }
   let best: FortGroup | null = null;
-  let distance = reach.forts;
+  let distance = reach;
   for (const group of marks.forts) {
     if (group.row !== row) continue;
     const d = Math.max(0, group.xs[0] - x, x - group.xs.at(-1)!);
@@ -644,15 +636,21 @@ export function axisLabels(
   const year = (t: number) => dateFromDayNumber(t).year;
   const month = (t: number) => MONTH_ABBR[dateFromDayNumber(t).month];
   const short = span < 2 * YEAR;
-  const boxes: [number, number][] = [];
-  const placed: { x: number; text: string; align: "left" | "center" | "right" }[] = [];
+  const placed: {
+    x: number;
+    text: string;
+    align: "left" | "center" | "right";
+    left: number;
+    width: number;
+  }[] = [];
   const place = (x: number, text: string, align: "left" | "center" | "right") => {
-    const w = measure(text);
-    const left = align === "left" ? x : align === "right" ? x - w : x - w / 2;
-    const taken = boxes.some(([l, r]) => left < r + 8 && left + w > l - 8);
-    if (left < x0 - 1 || left + w > x1 + 1 || taken) return;
-    boxes.push([left, left + w]);
-    placed.push({ x, text, align });
+    const width = measure(text);
+    const left = align === "left" ? x : align === "right" ? x - width : x - width / 2;
+    const taken = placed.some(
+      (other) => left < other.left + other.width + 8 && left + width > other.left - 8,
+    );
+    if (left < x0 - 1 || left + width > x1 + 1 || taken) return;
+    placed.push({ x, text, align, left, width });
   };
   const ends = (t: number) => (short ? `${month(t)} ${year(t)}` : String(year(t)));
   const first = ends(start);
@@ -674,4 +672,101 @@ export function axisLabels(
     if (text !== first && text !== last) place(X(t), text, "center");
   }
   return placed;
+}
+
+/** A day of the war that the axis stops at: its battles, forts' falls and peace */
+export type WarEvent = {
+  /** Days after the war's start */
+  day: number;
+  battles: BattleInfo[];
+  falls: FortFall[];
+  peace: boolean;
+};
+
+/** The war's days with an event, in order */
+export function warEvents({ war }: WarModel): WarEvent[] {
+  const start = gameDay(war.startDate);
+  const days = new Map<string, WarEvent>();
+  const on = (date: string) => {
+    let event = days.get(date);
+    if (!event) {
+      event = { day: gameDay(date) - start, battles: [], falls: [], peace: false };
+      days.set(date, event);
+    }
+    return event;
+  };
+  for (const battle of war.battles) on(battle.date).battles.push(battle);
+  for (const fall of war.fortFalls) on(fall.date).falls.push(fall);
+  if (war.endDate) on(war.endDate).peace = true;
+  return [...days.values()].toSorted((a, b) => a.day - b.day);
+}
+
+/** The day at x on the axis: the nearest event's within 6px, else the day under it */
+export function snapDay(x: number, events: readonly WarEvent[], { plot, span, dayX }: FrontLayout) {
+  // Past the war's ends, the ends' days
+  const at = Math.min(Math.max(x, plot.x0), plot.x1);
+  let [best, distance] = [Math.round(((at - plot.x0) / (plot.x1 - plot.x0)) * span), 6];
+  for (const { day } of events) {
+    const d = Math.abs(dayX(day) - at);
+    if (d <= distance) [best, distance] = [day, d];
+  }
+  return best;
+}
+
+/**
+ * The day that a key on the axis goes to from a day, which may be outside
+ * the war, or null for a key that isn't the axis's: the arrows go to the
+ * events either side, and past the last one to the save's day, else stay;
+ * Shift a day; Home to the war's first day; and End to the day before its
+ * peace, its last front, or in a war still going, to its last day.
+ */
+export function axisStep(
+  key: string,
+  shift: boolean,
+  from: number,
+  events: readonly WarEvent[],
+  { span, save }: { span: number; save: number },
+): number | null {
+  switch (key) {
+    case "Home":
+      return 0;
+    // The map shows a peace's treaty on its day, so the day before is the last front
+    case "End":
+      return Math.max(0, events.at(-1)?.peace ? span - 1 : span);
+    case "ArrowRight":
+    case "ArrowUp":
+    case "ArrowLeft":
+    case "ArrowDown": {
+      const forward = key === "ArrowRight" || key === "ArrowUp";
+      if (shift) return Math.min(span, Math.max(0, Math.min(from, span) + (forward ? 1 : -1)));
+      return forward
+        ? (events.find((x) => x.day > from)?.day ?? Math.max(from, save))
+        : (events.findLast((x) => x.day < from)?.day ?? from);
+    }
+    default:
+      return null;
+  }
+}
+
+/**
+ * The mark of a day's event: its first land battle, else its naval
+ * battles' tick, else the lane of its forts, a member's over its camp's,
+ * with only that day's battles or falls.
+ */
+export function eventMark(
+  events: readonly WarEvent[],
+  marks: FrontMarks,
+  day: number,
+): Mark | null {
+  const event = events.find((x) => x.day === day);
+  if (!event) return null;
+  const circle = marks.circles.find((x) => event.battles.includes(x.battle));
+  if (circle) return { kind: "land", battle: circle.battle };
+  const tick = marks.sea.find((x) => x.battles.some((battle) => event.battles.includes(battle)));
+  if (tick) return { kind: "sea", battles: tick.battles.filter((x) => event.battles.includes(x)) };
+  const lanes = marks.forts.filter((x) => x.falls.some((fall) => event.falls.includes(fall)));
+  const lane = lanes.find((x) => !x.rug) ?? lanes[0];
+  return lane
+    ? { kind: "forts", lane: lane.lane, falls: lane.falls.filter((x) => event.falls.includes(x)) }
+    : null;
 }

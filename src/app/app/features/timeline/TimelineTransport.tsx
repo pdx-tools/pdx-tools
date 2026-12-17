@@ -56,7 +56,7 @@ function SkipStartIcon() {
   );
 }
 
-function SkipEndIcon() {
+export function SkipEndIcon() {
   return (
     <svg viewBox="0 0 24 24" className="h-4 w-4" fill="currentColor" aria-hidden>
       <rect x="16.5" y="5" width="2.5" height="14" rx="0.5" />

@@ -5,6 +5,8 @@ import type { BattleInfo, WarInfo } from "../../worker/module";
 import {
   RMIN,
   axisLabels,
+  axisStep,
+  eventMark,
   pyrrhic,
   frontColumns,
   frontLayout,
@@ -16,7 +18,9 @@ import {
   select,
   shown,
   sideName,
+  snapDay,
   swarm,
+  warEvents,
   warModel,
 } from "./warModel";
 
@@ -218,6 +222,92 @@ const fall = (provinceId: number, date = "1521-01-01") => ({
   retaken: false,
 });
 
+describe("axis", () => {
+  // 455 game days across 1600's leap day, at a pixel each: a battle, two
+  // forts that fall close together and the peace
+  const layout = duel(
+    {
+      startDate: "1599-12-01",
+      endDate: "1601-03-01",
+      battles: [fought("1600-03-01", true)],
+      fortFalls: [fall(1, "1600-06-19"), fall(2, "1600-06-22")],
+    },
+    471,
+  );
+  const events = warEvents(layout.model);
+  const marks = frontMarks(layout);
+
+  it("stops at the war's days with an event, counted in the game's calendar", () => {
+    expect(events.map((x) => x.day)).toEqual([90, 200, 203, 455]);
+    expect(events.map((x) => x.peace)).toEqual([false, false, false, true]);
+  });
+
+  it("snaps to an event within 6px, else to the day under the pointer, within the war", () => {
+    const x = layout.dayX(90);
+    const { x0, x1 } = layout.plot;
+    expect([x + 6, x + 7, x0 - 6, x1 + 9].map((x) => snapDay(x, events, layout))).toEqual([
+      90, 97, 0, 455,
+    ]);
+  });
+
+  it("steps through events and past the peace to the save's day, Shift a day", () => {
+    const save = 600;
+    const step = (key: string, from: number, shift = false) =>
+      axisStep(key, shift, from, events, { span: layout.span, save });
+    expect([step("ArrowRight", 0), step("ArrowRight", 90), step("ArrowLeft", 200)]).toEqual([
+      90, 200, 90,
+    ]);
+    // Past the ends, the arrows stay, and other keys aren't the axis's
+    expect([step("ArrowRight", 455), step("ArrowRight", save), step("ArrowLeft", save)]).toEqual([
+      save,
+      save,
+      455,
+    ]);
+    expect([step("ArrowRight", -30), step("ArrowLeft", -30), step("Tab", 0)]).toEqual([
+      90,
+      -30,
+      null,
+    ]);
+    expect([step("ArrowLeft", 200, true), step("ArrowRight", 455, true)]).toEqual([199, 455]);
+    expect(step("ArrowLeft", save, true)).toBe(454);
+    // End is the last front, the day before the peace
+    expect([step("Home", 200), step("End", 0)]).toEqual([0, 454]);
+    // A war still going ends at the save's day
+    const ongoing = duel({ endDate: undefined, days: 100 });
+    const still = warEvents(ongoing.model);
+    expect(axisStep("End", false, 0, still, { span: ongoing.span, save: 100 })).toBe(100);
+  });
+
+  it("marks a day's battle, or its forts alone on their lane, and nothing on other days", () => {
+    const mark = (day: number) => eventMark(events, marks, day);
+    expect(mark(90)).toEqual({ kind: "land", battle: layout.model.landBattles[0] });
+    // The forts are one mark on the chart
+    expect(marks.forts).toHaveLength(1);
+    const [, second] = layout.model.war.fortFalls;
+    expect(mark(203)).toEqual({ kind: "forts", lane: marks.forts[0].lane, falls: [second] });
+    expect([mark(455), mark(91), mark(-5)]).toEqual([null, null, null]);
+    // A day of naval battles alone is their tick's, with only that day's
+    const sea = duel({
+      battles: [battle(0, true, true), { ...battle(1, true, true), date: "1521-01-02" }],
+    });
+    expect(frontMarks(sea).sea).toHaveLength(1);
+    expect(eventMark(warEvents(sea.model), frontMarks(sea), 365)).toEqual({
+      kind: "sea",
+      battles: [sea.model.navalBattles[0]],
+    });
+    // A member's lane over its camp's, which has every member's forts
+    const coalition = frontLayout(
+      warModel(
+        war([member("A", 0.5), member("B", 0.5)], [member("D", 1)], { fortFalls: [fall(1)] }),
+      ),
+      closed,
+      500,
+    );
+    const lane = eventMark(warEvents(coalition.model), frontMarks(coalition), 365);
+    expect(lane?.kind === "forts" && lane.lane).toBe("A");
+  });
+});
+
 describe("packSwarm", () => {
   it("packs circles clear of each other without moving them along the axis", () => {
     const items = Array.from({ length: 30 }, (_, i) => ({ x: i % 10, r: 2 + (i % 4) }));
@@ -356,7 +446,7 @@ describe("pickMark", () => {
   });
   const marks = frontMarks(layout);
   const [early, late] = marks.circles;
-  const { halves, front, totals } = layout;
+  const { halves, totals } = layout;
   const pick = (x: number, y: number) => {
     const mark = pickMark(layout, marks, x, y);
     return mark?.kind === "land" ? mark.battle.date : (mark?.kind ?? null);
@@ -367,12 +457,6 @@ describe("pickMark", () => {
     expect(pick(late.x - 30, halves.attacking.y + 1)).toBe("1524-01-01");
     // Under the other camp's battle, its own nearest
     expect(pick(early.x, halves.defending.y + 2)).toBe("1522-06-01");
-  });
-
-  it("picks a naval tick in reach on the axis, else the nearest battle", () => {
-    const tick = layout.X("1523-01-01");
-    expect(pick(tick + 5, front.y + front.h - 2)).toBe("sea");
-    expect(pick(early.x, front.y + 2)).toBe("1521-01-01");
   });
 
   it("picks forts in reach on their lane, and nothing far from them", () => {
