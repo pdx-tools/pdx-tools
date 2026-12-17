@@ -305,6 +305,9 @@ fn fort_fall_matches_a_member_by_a_later_tag() {
 
 #[test]
 fn fort_fall_follows_a_peace_that_gave_the_fort_back() {
+    if crate::skip_without_assets() {
+        return;
+    }
     // Quito occupied Chimu's Tucume in 1476 and 1506, and each peace gave it
     // back without a record. Cusco then took it from Chimu, not Quito.
     let ws = workspace("Basileus.eu4");
