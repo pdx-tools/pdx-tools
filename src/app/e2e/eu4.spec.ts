@@ -307,9 +307,27 @@ test("a war report shows the map on a day of the war, and back", async ({ page }
     .click({ modifiers: ["Shift"] });
   await expect(axis).toHaveAttribute("aria-valuetext", new RegExp(`^${fought}`));
 
+  // The header names the map's date while the axis is scrolled away
+  const named = report.getByText(`Map ${fought}`);
+  await report.getByRole("row").last().scrollIntoViewIfNeeded();
+  await expect(named).toBeVisible();
+  await axis.scrollIntoViewIfNeeded();
+  await expect(named).toBeHidden();
+
   // The axis's end returns the map to the save's date, and keeps the axis's focus
   await back.click();
   await expect(campaignDate(page)).toHaveAttribute("aria-valuenow", present);
   await expect(back).toBeDisabled();
+  await expect(axis).toBeFocused();
+
+  // So does the header's, focusing the axis
+  await row
+    .getByRole("cell")
+    .first()
+    .click({ modifiers: ["Shift"] });
+  await report.getByRole("row").last().scrollIntoViewIfNeeded();
+  await expect(named).toBeVisible();
+  await report.getByRole("button", { name: "Return to the save date" }).first().click();
+  await expect(campaignDate(page)).toHaveAttribute("aria-valuenow", present);
   await expect(axis).toBeFocused();
 });

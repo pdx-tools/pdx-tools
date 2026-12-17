@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 import { cx } from "class-variance-authority";
 import type * as echarts from "echarts/core";
 import type { CustomSeriesRenderItemReturn } from "echarts";
@@ -730,10 +730,16 @@ export function WarFront({
   model,
   focus,
   onSelect,
+  axis,
+  onAxisInView,
 }: {
   model: WarModel;
   focus: FrontFocus;
   onSelect: (channel: Channel, source: Source, selection: Selection | null) => void;
+  /** The axis's slider, which the header's button focuses */
+  axis: RefObject<HTMLDivElement | null>;
+  /** Whether the axis, which names the map's date, shows in the sheet */
+  onAxisInView: (inView: boolean) => void;
 }) {
   const [expanded, setExpanded] = useState({ attackers: false, defenders: false });
   const [width, setWidth] = useState(0);
@@ -1261,6 +1267,8 @@ export function WarFront({
               scrub={scrub}
               onScrub={setScrub}
               onSelect={onSelect}
+              slider={axis}
+              onInView={onAxisInView}
             />
           )}
         </div>
@@ -1308,6 +1316,8 @@ function MapAxis({
   scrub,
   onScrub,
   onSelect,
+  slider,
+  onInView,
 }: {
   layout: FrontLayout;
   marks: FrontMarks;
@@ -1323,15 +1333,26 @@ function MapAxis({
   scrub: number | null;
   onScrub: (day: number | null) => void;
   onSelect: (channel: Channel, source: Source, selection: Selection | null) => void;
+  slider: RefObject<HTMLDivElement | null>;
+  onInView: (inView: boolean) => void;
 }) {
   const { model, head, front, plot, span, dayX } = layout;
   const { showMapDay, returnToPresent } = useEu4Actions();
   const store = useEu4Context();
   const locked = useEu4TimelineLocked();
   const saveDate = useEu4Meta().date;
-  const slider = useRef<HTMLDivElement>(null);
   // Where a touch pressed, until it moves across: it may yet be a scroll
   const touched = useRef<number | null>(null);
+  // Whether the field shows in the sheet, whose header is pinned above what scrolls
+  const frame = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const observer = new IntersectionObserver(([entry]) => onInView(entry.isIntersecting));
+    observer.observe(frame.current!);
+    return () => {
+      observer.disconnect();
+      onInView(true);
+    };
+  }, [onInView]);
   const { ink, faint, surface, fg, cursor, edge } = chartColors(isDarkMode());
 
   const present = day === save;
@@ -1496,6 +1517,7 @@ function MapAxis({
       />
       {/* The field's frame, darker under the pointer and ringed for the keyboard */}
       <div
+        ref={frame}
         aria-hidden
         className="pointer-events-none absolute rounded-md border border-slate-300 peer-hover:border-gray-500 peer-focus-visible:border-gray-500 peer-focus-visible:outline-2 peer-focus-visible:outline-sky-600 dark:border-slate-700 dark:peer-hover:border-slate-400 dark:peer-focus-visible:border-slate-400"
         style={{ left: field, width: end - field, top: front.y, height: front.h }}
