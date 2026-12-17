@@ -1,6 +1,4 @@
 # The pdx-tools database on the production server, behind Traefik.
-# Deploy: copy this file, a filled-in .env and dev/sql/init-db.sql to
-# ~/pdx-tools on the server, then run `docker compose up -d`.
 name: pdx-tools
 
 services:
