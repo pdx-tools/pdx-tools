@@ -166,7 +166,7 @@ export function HealthList({ rows, lobby, lens, dir, onLens }: HealthViewProps) 
   return (
     <div className="[container-type:size] h-full">
       <div style={density} className="text-[13px] leading-none">
-        <div className="sticky top-0 z-10 bg-white pb-2 dark:bg-slate-900">
+        <div className="sticky top-0 z-10 overflow-x-auto bg-white pb-2 dark:bg-slate-900">
           <LensStrip lobby={lobby} lens={lens} dir={dir} onLens={onLens} />
         </div>
         <DataTable

@@ -46,6 +46,7 @@ const CSV_COLUMNS: (readonly [string, (x: CountryHealth) => CsvValue])[] = [
   ["monthly_balance", (x) => x.monthlyBalance],
   ["development", (x) => x.development],
   ["inflation", (x) => x.inflation],
+  ["corruption", (x) => x.corruption],
   ["army_thousands", (x) => x.army],
   ["manpower", (x) => x.manpower],
   ["net_manpower", (x) => x.netManpower],
@@ -87,7 +88,7 @@ export const Overview = () => {
   const pin = rows.find((x) => x.tag === view.pin) ?? rows.find((x) => x.tag === player);
   const pinned = view.ref === "pin" && pin !== undefined;
   const l = useMemo(() => lobby(rows, pinned ? pin.tag : null), [rows, pinned, pin]);
-  // A detail facet orders the grid only: folded, the list falls back to income
+  // A detail facet orders the grid only: folded, the list falls back to great power score
   const lens = facetOf(
     expanded || LENS_FACETS.some((f) => f.key === view.facet) ? view.facet : "greatPower",
   );

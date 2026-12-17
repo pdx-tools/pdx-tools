@@ -48,6 +48,7 @@ function country(fixture: Fixture[number]): CountryHealth {
     monthlyBalance: 0,
     development,
     inflation: 0,
+    corruption: 0,
     army,
     manpower: Math.max(0, netManpower),
     netManpower,
@@ -124,11 +125,12 @@ describe("classify", () => {
     expect(l.rows.every((x) => classify(x, mp, l)! <= 0)).toBe(true);
   });
 
-  it("reads inflation on the game's anchors: none is unremarkable", () => {
+  it("reads inflation and corruption on fixed anchors: none is unremarkable", () => {
     const l = lobby(countries(large29));
-    const infl = facetOf("inflation");
-    const at = (inflation: number) => classify({ ...l.rows[0], inflation }, infl, l);
-    expect([0, 5, 12, 25].map(at)).toEqual([0, -1, -2, -3]);
+    const at = (key: "inflation" | "corruption") => (x: number) =>
+      classify({ ...l.rows[0], [key]: x }, facetOf(key), l);
+    expect([0, 5, 12, 25].map(at("inflation"))).toEqual([0, -1, -2, -3]);
+    expect([0, 2, 3, 10].map(at("corruption"))).toEqual([0, -1, -2, -3]);
   });
 
   it("measures savings against at least the median income: Hungary's hoard is not +3", () => {
@@ -223,6 +225,16 @@ describe("standouts", () => {
     const s = standouts(row(l, "CEB"), l, facetOf("income"));
     expect(chips([...s.bad, ...s.restBad])).toEqual(["Manpower", "Stab.", "Treasury"]);
     expect(s.good).toEqual([]);
+  });
+
+  it("queues slow troubles behind the alarms: inflation and corruption share the cap", () => {
+    // Pinned, Cebu's relative facets go quiet: only the anchored ones speak
+    const l = lobby(countries(late16), "CEB");
+    const cebu = { ...row(l, "CEB"), inflation: 12.4, corruption: 4 };
+    const s = standouts(cebu, l, facetOf("greatPower"));
+    expect(chips(s.bad)).toEqual(["Manpower", "Stab.", "Treasury", "Infl."]);
+    expect(chips(s.restBad)).toEqual(["Corr."]);
+    expect(cellText(cebu, facetOf("inflation"), l, true)).toBe("12%");
   });
 });
 

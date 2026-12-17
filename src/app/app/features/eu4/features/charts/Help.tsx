@@ -81,7 +81,8 @@ export const Help = ({ module }: HelpProps) => {
           median of the nations shown, or against the nation picked after "vs". A chip marks a facet
           two steps from it, or one step for land morale, discipline and military tech, and for any
           facet among four nations or fewer. Treasury, monthly balance, manpower, force limit,
-          stability, inflation, overextension and war exhaustion keep to fixed thresholds.
+          stability, inflation, corruption, overextension and war exhaustion keep to fixed
+          thresholds.
         </p>
       );
     }

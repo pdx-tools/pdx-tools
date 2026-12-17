@@ -196,7 +196,6 @@ export const FACETS = [
     group: "Economy",
     better: "lower",
     kind: "anchors",
-    detailOnly: true,
     anchors: {
       bad: [
         [5, -1],
@@ -206,7 +205,27 @@ export const FACETS = [
     },
     reference: "<5%",
     score: (r) => r.inflation,
-    format: (x) => `${x.toFixed(1)}%`,
+    format: (x, dense) => `${dense ? Math.round(x) : x.toFixed(1)}%`,
+  },
+  {
+    key: "corruption",
+    label: "Corruption",
+    short: "Corr.",
+    icon: "corruption",
+    group: "Economy",
+    better: "lower",
+    kind: "anchors",
+    // As rare per step as inflation's: AI great powers often sit at 1
+    anchors: {
+      bad: [
+        [2, -1],
+        [3, -2],
+        [10, -3],
+      ],
+    },
+    reference: "<2",
+    score: (r) => r.corruption,
+    format: (x, dense) => (dense ? whole(x) : x.toFixed(1)),
   },
   {
     key: "balance",

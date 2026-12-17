@@ -574,6 +574,7 @@ pub struct CountryHealth {
     pub monthly_balance: f32,
     pub development: f32,
     pub inflation: f32,
+    pub corruption: f32,
 
     // army
     /// The men in every land regiment, mercenaries included, in thousands

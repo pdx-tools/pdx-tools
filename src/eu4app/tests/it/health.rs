@@ -33,6 +33,7 @@ fn health_is_raw_values_with_none_for_what_is_missing() {
         (gbr.great_power_score, country("FRA").great_power_score),
         (602.0, 619.0)
     );
+    assert_eq!((gbr.corruption, country("FRA").corruption), (3.342, 1.294));
     // Professionalism predates 1.30: a 1.29 save has it
     assert_eq!(country("FRA").professionalism, 0.54077);
     let ships = &gbr.ships;

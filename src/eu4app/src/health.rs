@@ -94,6 +94,7 @@ impl Eu4Workspace<'_> {
                     monthly_balance: recurring_income - recurring_expenses,
                     development: country.development,
                     inflation: country.inflation,
+                    corruption: country.corruption,
                     army: forces.army_size,
                     manpower: country.manpower,
                     net_manpower: forces.net_manpower,
