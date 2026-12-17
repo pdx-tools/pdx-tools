@@ -21,7 +21,6 @@ const SteamSchema = z.object({
 export const pdxSteam = ({ context }: { context: PdxRouteContext }) => {
   const { env } = getCloudflare(context);
   const apiKey = env.STEAM_API_KEY;
-  const loginAddress = env.STEAM_LOGIN_ADDRESS;
 
   return {
     loginVerify: async (data: URLSearchParams) => {
@@ -30,8 +29,8 @@ export const pdxSteam = ({ context }: { context: PdxRouteContext }) => {
       const url = new URL(getSingleInstance(claimId));
       const uid = url.pathname.substring(url.pathname.lastIndexOf("/") + 1);
 
-      log.info({ msg: "Steam verification request", uid, loginAddress });
-      const response = await fetchOk(`${loginAddress}/openid/login`, {
+      log.info({ msg: "Steam verification request", uid });
+      const response = await fetchOk("https://steamcommunity.com/openid/login", {
         method: "POST",
         body: data,
         headers: {

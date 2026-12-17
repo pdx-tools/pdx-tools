@@ -34,15 +34,6 @@ resource "cloudflare_dns_record" "db" {
   ttl     = 1
 }
 
-resource "cloudflare_dns_record" "maets" {
-  zone_id = var.cf_zone_id
-  name    = "maets.pdx.tools"
-  type    = "A"
-  content = var.vps_origin_ip
-  proxied = false
-  ttl     = 1
-}
-
 # B2 CDN origin.
 resource "cloudflare_dns_record" "cdn_dev" {
   zone_id = var.cf_zone_id

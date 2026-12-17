@@ -9,7 +9,7 @@ variable "cf_zone_id" {
 }
 
 variable "vps_origin_ip" {
-  description = "Origin server IP for the app/db/maets DNS records (set in terraform.tfvars)."
+  description = "Origin server IP for the app/db DNS records (set in terraform.tfvars)."
   type        = string
 }
 
