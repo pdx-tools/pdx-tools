@@ -1,4 +1,4 @@
-import { useEffectEvent, useMemo, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useState } from "react";
 import type * as echarts from "echarts/core";
 import type { EChartsOption } from "@/components/viz";
 import { chartInk, neutralFill } from "@/components/viz/echartsTheme";
@@ -221,13 +221,17 @@ export function applyBoxZoom(option: ScatterOption, zoom: BoxZoomState | null): 
 }
 
 /**
- * Drag a box over a scatter to zoom each axis to the box: the chart draws
+ * Drag a box over the scatter `chart` to zoom each axis to the box: it draws
  * again with its option and new ends on the axes. `option` is the option of
  * the chart, with one x axis and one y axis. When `resetKey` is given, the
  * zoom stays across option updates (such as playback ticks) until `resetKey`
  * changes; otherwise a new option clears the zoom.
  */
-export function useBoxZoom(option: ScatterOption, resetKey?: string | number | boolean) {
+export function useBoxZoom(
+  chart: echarts.ECharts | null,
+  option: ScatterOption,
+  resetKey?: string | number | boolean,
+) {
   // The option or key that the zoom is for, and its visible window.
   const [zoom, setZoom] = useState<BoxZoomState | null>(null);
   const zoomed = activeBoxZoom(zoom, option, resetKey);
@@ -241,9 +245,8 @@ export function useBoxZoom(option: ScatterOption, resetKey?: string | number | b
     setZoom({ option, resetKey, range, window: axes.window });
   });
 
-  const attach = (chart: echarts.ECharts) => {
-    // A new chart starts with no zoom, such as after a change of theme.
-    setZoom(null);
+  useEffect(() => {
+    if (!chart) return;
     const zr = chart.getZr();
     const dom = chart.getDom();
     let drag: { pointerId: number; start: Pixel; end: Pixel | null } | null = null;
@@ -380,10 +383,9 @@ export function useBoxZoom(option: ScatterOption, resetKey?: string | number | b
       stop();
       listeners.abort();
     };
-  };
+  }, [chart]);
 
   return {
-    attach,
     option: zoomOption,
     zoomed: zoomed != null,
     window: zoomed ? zoomed.window : null,

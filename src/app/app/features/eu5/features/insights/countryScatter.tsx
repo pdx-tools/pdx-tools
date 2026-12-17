@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import type * as echarts from "echarts/core";
-import { EChart } from "@/components/viz";
+import { EChart, useEChartInstance } from "@/components/viz";
 import type { EChartsOption } from "@/components/viz";
 import {
   chartInk,
@@ -16,7 +16,7 @@ import type { CountryRef, SelectionTargetData } from "@/wasm/wasm_eu5";
 import { formatTick } from "../../numberFormatting";
 import { useEu5HomeCountry, useEu5UserSelectionRevision } from "../../store";
 import { useEu5SelectionTrigger } from "../profiles/useEu5Trigger";
-import { useEu5EntityChartClick } from "./useEntityChartClick";
+import { useEu5EntityChartEvents } from "./useEntityChartEvents";
 import { logName, ResetZoom, SCATTER_GRID, useBoxZoom } from "./scatterZoom";
 
 /** Room after the largest value, so that its dot stays in the plot */
@@ -632,8 +632,9 @@ export function CountryScatter<T>({
   }, [log, extent, sameY, dots, below, seriesIndex, xName, yName, yAxis, tooltip]);
 
   const userSelectionRevision = useEu5UserSelectionRevision();
-  const zoom = useBoxZoom(option, `${logX}-${sameY}-${userSelectionRevision}`);
-  const handleClick = useEu5EntityChartClick({
+  const [chart, onInit] = useEChartInstance();
+  const zoom = useBoxZoom(chart, option, `${logX}-${sameY}-${userSelectionRevision}`);
+  const events = useEu5EntityChartEvents({
     kind: "country",
     getTarget: (params) => {
       const dot = params.seriesIndex === seriesIndex ? dots[params.dataIndex] : undefined;
@@ -656,10 +657,8 @@ export function CountryScatter<T>({
         <EChart
           option={zoom.option}
           style={{ height: "420px", width: "100%" }}
-          onInit={(chart) => {
-            handleClick(chart);
-            return zoom.attach(chart);
-          }}
+          onInit={onInit}
+          onEvents={events}
         />
         <ResetZoom zoom={zoom} />
       </div>

@@ -1,5 +1,5 @@
-import { useEffectEvent } from "react";
 import type * as echarts from "echarts/core";
+import type { ChartEvents } from "@/components/viz";
 import { entityProfileEntry, usePanelNav } from "../profiles/PanelNavContext";
 import { useEu5Engine } from "../../store";
 import { useJumpToEntity } from "../../useJumpToEntity";
@@ -14,10 +14,12 @@ type EntityChartTarget = {
 type GetTarget = (params: echarts.ECElementEvent) => EntityChartTarget | null | undefined;
 
 /**
- * A click on a country selects it, as the map does: Shift, Ctrl or Cmd adds
- * it, and Alt removes it. A click on a market opens its profile.
+ * The events of a chart of countries or markets, for its `onEvents`. A click
+ * on a country selects it, as the map does: Shift, Ctrl or Cmd adds it, and
+ * Alt removes it. A click on a market opens its profile. Hovering one lights
+ * it on the map.
  */
-export function useEu5EntityChartClick(
+export function useEu5EntityChartEvents(
   opts:
     | { kind: "country"; getTarget: GetTarget }
     | {
@@ -27,13 +29,13 @@ export function useEu5EntityChartClick(
         /** False for a chart whose hover the view lights on the map */
         mapHover?: boolean;
       },
-) {
+): ChartEvents {
   const nav = usePanelNav();
   const engine = useEu5Engine();
   const jumpToEntity = useJumpToEntity();
   const hoverSource = useEu5MapHoverSource();
 
-  const handleClick = useEffectEvent((params: echarts.ECElementEvent) => {
+  const click = (params: echarts.ECElementEvent) => {
     const target = opts.getTarget(params);
     if (target == null) return;
     const ev = params.event?.event as MouseEvent | undefined;
@@ -56,9 +58,9 @@ export function useEu5EntityChartClick(
 
     nav.pushMany([entityProfileEntry(opts.kind, target.id, target.label)], opts.backLabel);
     jumpToEntity(target.anchorLocationIdx);
-  });
+  };
 
-  const handleMouseover = useEffectEvent((params: echarts.ECElementEvent) => {
+  const mouseover = (params: echarts.ECElementEvent) => {
     const target = opts.getTarget(params);
     if (target == null) {
       hoverSource.clear();
@@ -70,16 +72,8 @@ export function useEu5EntityChartClick(
         ? { kind: "country", countryIdx: target.id }
         : { kind: "market", marketId: target.id },
     );
-  });
-
-  const handleMouseout = useEffectEvent(() => {
-    hoverSource.clear();
-  });
-
-  return (chart: echarts.ECharts) => {
-    chart.on("click", handleClick);
-    if (opts.kind === "market" && opts.mapHover === false) return;
-    chart.on("mouseover", handleMouseover);
-    chart.on("mouseout", handleMouseout);
   };
+
+  if (opts.kind === "market" && opts.mapHover === false) return { click };
+  return { click, mouseover, mouseout: () => hoverSource.clear() };
 }

@@ -1,5 +1,5 @@
-import { useMemo, useState, useEffectEvent } from "react";
-import { EChart } from "@/components/viz";
+import { useMemo, useState } from "react";
+import { EChart, useEChartInstance } from "@/components/viz";
 import type { EChartsOption } from "@/components/viz";
 import type {
   MarketInsightData,
@@ -52,7 +52,7 @@ import {
   Eu5InsightErrorState,
   Eu5InsightLoadingState,
 } from "../Eu5InsightState";
-import { useEu5EntityChartClick } from "./useEntityChartClick";
+import { useEu5EntityChartEvents } from "./useEntityChartEvents";
 import { logAxis, logDomain, logPosition } from "./countryScatter";
 import { logName, ResetZoom, SCATTER_GRID, useBoxZoom } from "./scatterZoom";
 import { useEu5SaveDate, useEu5UserSelectionRevision } from "../../store/eu5Store";
@@ -488,14 +488,6 @@ export function GoodsPressureChart({
     );
   }
 
-  const handlePressureClick = useEffectEvent((params: { dataIndex?: number }) => {
-    if (!onGoodSelect) return;
-    const dataIndex = params.dataIndex;
-    if (dataIndex == null) return;
-    const good = sorted[dataIndex];
-    if (good) onGoodSelect(good);
-  });
-
   const height = sorted.length * 20 + 60;
   return (
     <div className="flex flex-col gap-2">
@@ -514,13 +506,12 @@ export function GoodsPressureChart({
       <EChart
         option={option}
         style={{ height: `${height}px`, width: "100%" }}
-        onInit={
-          onGoodSelect
-            ? (chart) => {
-                chart.on("click", handlePressureClick);
-              }
-            : undefined
-        }
+        onEvents={{
+          click: (params) => {
+            const good = sorted[params.dataIndex];
+            if (good) onGoodSelect?.(good);
+          },
+        }}
       />
     </div>
   );
@@ -1139,26 +1130,20 @@ export function GoodsPriceVsBaseChart({
     return <EmptyNote>No goods with base price data in the selected scope.</EmptyNote>;
   }
 
-  const handlePriceMouseover = useEffectEvent((params: { dataIndex?: number }) => {
-    const good = filtered[params.dataIndex ?? -1];
-    if (good) setHoveredGoodKey(good.good.key);
-  });
-
-  const handlePriceClick = useEffectEvent((params: { dataIndex?: number }) => {
-    const good = filtered[params.dataIndex ?? -1];
-    if (good) onGoodSelect?.(good);
-  });
-
   return (
     <EChart
       option={option}
       style={{ height: "320px", width: "100%" }}
-      onInit={(chart) => {
-        chart.on("mouseover", handlePriceMouseover);
-        chart.on("mouseout", () => setHoveredGoodKey(undefined));
-        if (onGoodSelect) {
-          chart.on("click", handlePriceClick);
-        }
+      onEvents={{
+        mouseover: (params) => {
+          const good = filtered[params.dataIndex];
+          if (good) setHoveredGoodKey(good.good.key);
+        },
+        mouseout: () => setHoveredGoodKey(undefined),
+        click: (params) => {
+          const good = filtered[params.dataIndex];
+          if (good) onGoodSelect?.(good);
+        },
       }}
     />
   );
@@ -1263,8 +1248,9 @@ function MarketsStressChart({ markets }: { markets: ScopedMarketSummary[] }) {
   }, [markets, topMarkets, maxTaken, domain]);
 
   const userSelectionRevision = useEu5UserSelectionRevision();
-  const zoom = useBoxZoom(option, `markets-stress-${userSelectionRevision}`);
-  const handleClick = useEu5EntityChartClick({
+  const [chart, onInit] = useEChartInstance();
+  const zoom = useBoxZoom(chart, option, `markets-stress-${userSelectionRevision}`);
+  const events = useEu5EntityChartEvents({
     kind: "market",
     backLabel: "Markets",
     getTarget: (params) => {
@@ -1286,10 +1272,8 @@ function MarketsStressChart({ markets }: { markets: ScopedMarketSummary[] }) {
         <EChart
           option={zoom.option}
           style={{ height: "420px", width: "100%" }}
-          onInit={(chart) => {
-            handleClick(chart);
-            return zoom.attach(chart);
-          }}
+          onInit={onInit}
+          onEvents={events}
         />
         <ResetZoom zoom={zoom} />
       </div>

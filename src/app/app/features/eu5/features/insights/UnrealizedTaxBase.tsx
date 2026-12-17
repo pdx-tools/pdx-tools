@@ -23,7 +23,7 @@ import {
   Eu5InsightErrorState,
   Eu5InsightLoadingState,
 } from "../Eu5InsightState";
-import { useEu5EntityChartClick } from "./useEntityChartClick";
+import { useEu5EntityChartEvents } from "./useEntityChartEvents";
 import { CountryScatter } from "./countryScatter";
 import type { AxisExtent, CountryPoint, SeriesOption } from "./countryScatter";
 import { SectionTitle } from "../../components";
@@ -213,7 +213,7 @@ function UnrealizedTaxBaseBarChart({ countries }: { countries: CountryUnrealized
     };
   }, [sorted]);
 
-  const handleInit = useEu5EntityChartClick({
+  const events = useEu5EntityChartEvents({
     kind: "country",
     getTarget: (params) => {
       const dataIndex = params.dataIndex;
@@ -239,7 +239,7 @@ function UnrealizedTaxBaseBarChart({ countries }: { countries: CountryUnrealized
   const height = Math.min(sorted.length, BAR_CAP) * 18 + 68;
 
   return (
-    <EChart option={option} style={{ height: `${height}px`, width: "100%" }} onInit={handleInit} />
+    <EChart option={option} style={{ height: `${height}px`, width: "100%" }} onEvents={events} />
   );
 }
 

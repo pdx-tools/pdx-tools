@@ -6,7 +6,7 @@ import { chartTooltip, yAxisName } from "@/components/viz/echartsTheme";
 import type { CountryRef, PopulationHistory } from "@/wasm/wasm_eu5";
 import { SectionTitle } from "../../components";
 import { useEu5SaveDate } from "../../store";
-import { useEu5EntityChartClick } from "./useEntityChartClick";
+import { useEu5EntityChartEvents } from "./useEntityChartEvents";
 import { formatInt } from "@/lib/format";
 import { firstYear, pointLabel, pointsToSave, yearAxis, yearOfDate } from "./yearlySeries";
 
@@ -104,7 +104,7 @@ export function PopulationHistoryChart({
     };
   }, [filtered, saveDate]);
 
-  const handleInit = useEu5EntityChartClick({
+  const events = useEu5EntityChartEvents({
     kind: "country",
     getTarget: (params) => {
       const c = params.seriesIndex != null ? filtered[params.seriesIndex] : null;
@@ -125,7 +125,7 @@ export function PopulationHistoryChart({
       <SectionTitle>
         {scopeIsEmpty ? "Great power population over time" : "Population over time"}
       </SectionTitle>
-      <EChart option={option} style={{ height: "260px", width: "100%" }} onInit={handleInit} />
+      <EChart option={option} style={{ height: "260px", width: "100%" }} onEvents={events} />
     </section>
   );
 }

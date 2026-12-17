@@ -15,7 +15,7 @@ import {
   goodsAxisLabel,
   useGoodsAtlas,
 } from "../../components/icons/goodsAxisLabel";
-import { useEu5EntityChartClick } from "./useEntityChartClick";
+import { useEu5EntityChartEvents } from "./useEntityChartEvents";
 
 const MARKETS_COLS = 20;
 
@@ -147,7 +147,7 @@ export function GoodsMarketsHeatmap({ goods, markets, cells }: Props) {
     };
   }, [marketLabels, topGoods, filteredCells, seriesData, maxAbs, atlas]);
 
-  const handleInit = useEu5EntityChartClick({
+  const events = useEu5EntityChartEvents({
     kind: "market",
     backLabel: "Markets",
     getTarget: (params) => {
@@ -174,6 +174,6 @@ export function GoodsMarketsHeatmap({ goods, markets, cells }: Props) {
   const height = topGoods.length * 22 + 200;
 
   return (
-    <EChart option={option} style={{ height: `${height}px`, width: "100%" }} onInit={handleInit} />
+    <EChart option={option} style={{ height: `${height}px`, width: "100%" }} onEvents={events} />
   );
 }

@@ -5,6 +5,7 @@
     "typescript/consistent-type-imports": "error",
     "import/consistent-type-specifier-style": "error",
     "import/no-cycle": "error",
+    "react/rules-of-hooks": "error",
     "no-restricted-imports": [
       "error",
       {
@@ -20,14 +21,5 @@
   "categories": {
     "correctness": "error"
   },
-  "plugins": [
-    "eslint",
-    "import",
-    "oxc",
-    "promise",
-    "react-perf",
-    "react",
-    "typescript",
-    "unicorn"
-  ]
+  "plugins": ["eslint", "import", "oxc", "promise", "react-perf", "react", "typescript", "unicorn"]
 }

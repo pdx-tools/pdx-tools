@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useEffectEvent, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type * as echarts from "echarts/core";
 import type { MarketPeopleRow } from "@/wasm/wasm_eu5";
-import { EChart } from "@/components/viz";
+import { EChart, useEChartInstance } from "@/components/viz";
 import type { EChartsOption } from "@/components/viz";
 import { escapeEChartsHtml } from "@/components/viz/EChart";
 import {
@@ -29,8 +29,8 @@ import {
   zeroCount,
 } from "./marketPeople";
 import type { MarketColumnMedians, PopTypeIndex, SelectionMode, StripScale } from "./marketPeople";
-import { useEu5EntityChartClick } from "./useEntityChartClick";
-import { followChartHover } from "./marketHover";
+import { useEu5EntityChartEvents } from "./useEntityChartEvents";
+import { useChartHover } from "./marketHover";
 import type { MarketHoverSetter } from "./marketHover";
 import type { SeriesOption } from "./countryScatter";
 
@@ -87,7 +87,7 @@ export function PopTypeStrips({
   hovered: number | null;
   onHover: MarketHoverSetter;
 }) {
-  const chartRef = useRef<echarts.ECharts | null>(null);
+  const [chart, onInit] = useEChartInstance();
   // Where each market's dot is on each strip, from the last draw.
   const placesRef = useRef<Map<number, [number, number]>[]>([]);
   const strips = useMemo(
@@ -311,17 +311,17 @@ export function PopTypeStrips({
   }, [strips, layers, dotAt, ringSeries, rows.length, mode.kind, medians, width]);
 
   useEffect(() => {
-    const chart = chartRef.current;
     if (!chart || chart.isDisposed()) return;
     chart.setOption({ series: ringSeries(hovered) });
-  }, [hovered, ringSeries, option]);
+  }, [chart, hovered, ringSeries, option]);
 
-  const marketAt = useEffectEvent(
-    (params: echarts.ECElementEvent) =>
-      dotAt(params.seriesIndex ?? -1, params.dataIndex)?.row.market.market.key ?? null,
+  useChartHover(
+    chart,
+    (params) => dotAt(params.seriesIndex ?? -1, params.dataIndex)?.row.market.market.key ?? null,
+    onHover,
   );
 
-  const handleClick = useEu5EntityChartClick({
+  const events = useEu5EntityChartEvents({
     kind: "market",
     backLabel: "Markets",
     mapHover: false,
@@ -377,11 +377,8 @@ export function PopTypeStrips({
           <EChart
             option={option}
             style={{ height: ROW_HEIGHT * strips.length, width: "100%" }}
-            onInit={(chart) => {
-              chartRef.current = chart;
-              handleClick(chart);
-              followChartHover(chart, marketAt, onHover);
-            }}
+            onInit={onInit}
+            onEvents={events}
           />
         </div>
         <div className="flex flex-col">

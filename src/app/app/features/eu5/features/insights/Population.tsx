@@ -31,7 +31,7 @@ import {
   Eu5InsightErrorState,
   Eu5InsightLoadingState,
 } from "../Eu5InsightState";
-import { useEu5EntityChartClick } from "./useEntityChartClick";
+import { useEu5EntityChartEvents } from "./useEntityChartEvents";
 import { ConcentrationCurve } from "./ConcentrationCurve";
 import { PopulationReadout, PopulationReadoutSkeleton } from "./PopulationReadout";
 import { MOST_POPULOUS_CAP, POP_TYPE_LABELS } from "./populationConstants";
@@ -238,7 +238,7 @@ function CountryPopulationSpine({ countries }: { countries: ScopedCountryPopulat
     };
   }, [rows]);
 
-  const handleInit = useEu5EntityChartClick({
+  const events = useEu5EntityChartEvents({
     kind: "country",
     getTarget: (params) => {
       const idx = params.dataIndex;
@@ -251,7 +251,7 @@ function CountryPopulationSpine({ countries }: { countries: ScopedCountryPopulat
 
   const height = rows.length * 24 + 54;
   return (
-    <EChart option={option} style={{ height: `${height}px`, width: "100%" }} onInit={handleInit} />
+    <EChart option={option} style={{ height: `${height}px`, width: "100%" }} onEvents={events} />
   );
 }
 

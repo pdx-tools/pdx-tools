@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useEffectEvent } from "react";
+import { useEffect, useMemo } from "react";
 import type * as echarts from "echarts/core";
 import type { MarketPeopleRow } from "@/wasm/wasm_eu5";
-import { EChart } from "@/components/viz";
+import { EChart, useEChartInstance } from "@/components/viz";
 import type { EChartsOption } from "@/components/viz";
 import { escapeEChartsHtml } from "@/components/viz/EChart";
 import {
@@ -33,8 +33,8 @@ import type { FloorMarker, LabelDot } from "./countryScatter";
 import { useEu5UserSelectionRevision } from "../../store/eu5Store";
 import { inWindow, logName, ResetZoom, SCATTER_GRID, useBoxZoom } from "./scatterZoom";
 import type { ZoomView } from "./scatterZoom";
-import { useEu5EntityChartClick } from "./useEntityChartClick";
-import { followChartHover } from "./marketHover";
+import { useEu5EntityChartEvents } from "./useEntityChartEvents";
+import { useChartHover } from "./marketHover";
 import type { MarketHoverSetter } from "./marketHover";
 import { notedUnownedShare, rankAmong, shortMarketName } from "./marketPeople";
 import type { SelectionMode } from "./marketPeople";
@@ -107,7 +107,7 @@ export function MarketPeopleScatter({
   hovered: number | null;
   onHover: MarketHoverSetter;
 }) {
-  const chartRef = useRef<echarts.ECharts | null>(null);
+  const [chart, onInit] = useEChartInstance();
   const domain = useMemo(
     () => ({
       x: logDomain(rows.map((r) => r.people.total)),
@@ -234,15 +234,14 @@ export function MarketPeopleScatter({
   }, [domain, dots, medianPerMillion, rows.length]);
 
   const userSelectionRevision = useEu5UserSelectionRevision();
-  const zoom = useBoxZoom(option, `market-people-${userSelectionRevision}`);
+  const zoom = useBoxZoom(chart, option, `market-people-${userSelectionRevision}`);
 
   useEffect(() => {
-    const chart = chartRef.current;
     if (!chart || chart.isDisposed()) return;
     const dot =
       hovered === null ? undefined : dots.find((d) => d.row.market.market.key === hovered);
     chart.setOption({ series: [ringSeries(dot ?? null)] });
-  }, [hovered, dots, zoom.option]);
+  }, [chart, hovered, dots, zoom.option]);
   const zoomWindow = zoom.window;
   useEffect(() => {
     onZoomChange(
@@ -254,11 +253,14 @@ export function MarketPeopleScatter({
     );
   }, [zoomWindow, dots, onZoomChange]);
 
-  const marketAt = useEffectEvent((params: echarts.ECElementEvent) =>
-    params.seriesIndex === 1 ? (dots[params.dataIndex]?.row.market.market.key ?? null) : null,
+  useChartHover(
+    chart,
+    (params) =>
+      params.seriesIndex === 1 ? (dots[params.dataIndex]?.row.market.market.key ?? null) : null,
+    onHover,
   );
 
-  const handleClick = useEu5EntityChartClick({
+  const events = useEu5EntityChartEvents({
     kind: "market",
     backLabel: "Markets",
     mapHover: false,
@@ -280,12 +282,8 @@ export function MarketPeopleScatter({
         <EChart
           option={zoom.option}
           style={{ height: "420px", width: "100%" }}
-          onInit={(chart) => {
-            chartRef.current = chart;
-            handleClick(chart);
-            followChartHover(chart, marketAt, onHover);
-            return zoom.attach(chart);
-          }}
+          onInit={onInit}
+          onEvents={events}
         />
         <ResetZoom zoom={zoom} />
       </div>

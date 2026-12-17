@@ -29,7 +29,7 @@ import {
   Eu5InsightErrorState,
   Eu5InsightLoadingState,
 } from "../Eu5InsightState";
-import { useEu5EntityChartClick } from "./useEntityChartClick";
+import { useEu5EntityChartEvents } from "./useEntityChartEvents";
 import { CountryScatter } from "./countryScatter";
 import type { CountryPoint } from "./countryScatter";
 
@@ -229,7 +229,7 @@ function ControlLossBars({ countries }: { countries: CountryControlBarSummary[] 
     };
   }, [rows]);
 
-  const handleInit = useEu5EntityChartClick({
+  const events = useEu5EntityChartEvents({
     kind: "country",
     getTarget: (params) => {
       const country = params.data as (typeof rows)[number] | undefined;
@@ -241,7 +241,7 @@ function ControlLossBars({ countries }: { countries: CountryControlBarSummary[] 
 
   const height = rows.length * 24 + 54;
   return (
-    <EChart option={option} style={{ height: `${height}px`, width: "100%" }} onInit={handleInit} />
+    <EChart option={option} style={{ height: `${height}px`, width: "100%" }} onEvents={events} />
   );
 }
 

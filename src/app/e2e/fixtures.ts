@@ -30,17 +30,17 @@ type Fixtures = {
 };
 
 export const test = base.extend<Fixtures>({
-  page: async ({ browser }, use) => {
+  page: async ({ browser }, provide) => {
     await resetDb();
     const { context, page, errors } = await newPlayerPage(browser);
-    await use(page);
+    await provide(page);
     await context.close();
     expect(errors, "uncaught errors in the page or its workers").toEqual([]);
   },
 
-  visitor: async ({ browser }, use) => {
+  visitor: async ({ browser }, provide) => {
     const { context, page, errors } = await newPlayerPage(browser);
-    await use(page);
+    await provide(page);
     await context.close();
     expect(errors, "uncaught errors in the visitor's page or its workers").toEqual([]);
   },
