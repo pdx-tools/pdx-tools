@@ -4,6 +4,7 @@ import { formatInt } from "@/lib/format";
 import { Flag } from "@/features/eu4/components/avatars";
 import { divergingPoles } from "@/components/viz/echartsTheme";
 import { useEu4Worker } from "@/features/eu4/worker";
+import { useEu4Actions, useMapDay } from "@/features/eu4/store";
 import type { BattleInfo } from "../../worker/module";
 import type { BattleSide } from "@/wasm/wasm_eu4";
 import { Tooltip } from "@/components/Tooltip";
@@ -182,6 +183,8 @@ function Battles({
   onSelect: OnSelect;
 }) {
   const onMap = useProvinceOnMap();
+  const { showMapDay } = useEu4Actions();
+  const mapDay = useMapDay();
   const current = shown(focus);
   const mark = current && "mark" in current.selection ? current.selection.mark : null;
   // A table without the battles in focus keeps its dates as they are
@@ -220,11 +223,13 @@ function Battles({
             const keyboard = document.activeElement?.matches(":focus-visible") !== false;
             ring("focus", keyboard ? row : null);
           },
-          press: (row) => onMap.go(row.location),
+          // Shift shows the map on the battle's day instead
+          press: (row, event) =>
+            event.shiftKey ? void showMapDay(mapDay(row.date)) : onMap.go(row.location),
         }}
       />
     );
-  }, [battles, columns, naval, onMap, onSelect]);
+  }, [battles, columns, naval, onMap, onSelect, showMapDay, mapDay]);
   return (
     <section className="flex flex-col gap-2">
       <h3 className="text-lg">

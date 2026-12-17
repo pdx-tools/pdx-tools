@@ -16,6 +16,7 @@ import { abbreviateInt, formatInt, formatShare } from "@/lib/format";
 import { isDarkMode } from "@/lib/dark";
 import type { BattleInfo } from "../../worker/module";
 import { mapLink, useProvinceOnMap } from "../../hooks/useProvinceOnMap";
+import { useEu4Actions, useMapDay } from "../../store";
 import {
   LAND_LINE,
   RMIN,
@@ -785,7 +786,14 @@ export function WarFront({
       }, 120);
     }
   };
-  const press = (next: Mark) => onChartMap.go(markPlaces(next));
+  // A press goes to the mark's place, and with Shift, to its day: a group's last
+  const { showMapDay } = useEu4Actions();
+  const mapDay = useMapDay();
+  const press = (next: Mark, shift: boolean) => {
+    if (!shift) return onChartMap.go(markPlaces(next));
+    const dates = (next.kind === "forts" ? next.falls : markBattles(next)).map((x) => x.date);
+    void showMapDay(mapDay(dates.reduce((a, b) => (a > b ? a : b))));
+  };
 
   // The keyboard steps through the land battles by date, and across to the other camp's
   const byDate = useMemo(
@@ -833,7 +841,7 @@ export function WarFront({
       }
       case "Enter":
       case " ":
-        if (keyboard) press(keyboard);
+        if (keyboard) press(keyboard, event.shiftKey);
         break;
       case "Escape":
         onSelect("focus", "chart", null);
@@ -1131,7 +1139,7 @@ export function WarFront({
           tabIndex={byDate.length > 0 ? 0 : undefined}
           role="group"
           aria-roledescription="battle chart"
-          aria-label="Land battles: left and right arrows step through them by date, Home and End go to the first and last, up and down switch camp, Enter goes to one on the map, Escape lets go"
+          aria-label="Land battles: left and right arrows step through them by date, Home and End go to the first and last, up and down switch camp, Enter goes to one on the map and Shift+Enter shows the map on its day, Escape lets go"
           onKeyDown={byDate.length > 0 ? onKeyDown : undefined}
           onFocus={(event) => {
             if (event.target !== event.currentTarget || !event.target.matches(":focus-visible"))
@@ -1212,7 +1220,8 @@ function FrontChart({
   marks: FrontMarks;
   selection: Selection | null;
   onPoint: (mark: Mark | null) => void;
-  onPress: (mark: Mark) => void;
+  /** A press on a mark, with Shift or not */
+  onPress: (mark: Mark, shift: boolean) => void;
 }) {
   const isDark = isDarkMode();
   const top = layout.head.y + layout.head.h;
@@ -1398,7 +1407,7 @@ function FrontChart({
     zr.on("globalout", () => latest.current.onPoint(null));
     zr.on("click", (e) => {
       const mark = pick(e.offsetX, e.offsetY);
-      if (mark) latest.current.onPress(mark);
+      if (mark) latest.current.onPress(mark, (e.event as MouseEvent).shiftKey);
     });
   };
 
