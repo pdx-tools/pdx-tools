@@ -15,7 +15,12 @@ services:
       - POSTGRES_PASSWORD=${DATABASE_ADMIN_PASSWORD}
       - DATABASE_BACKUP_PASSWORD=${DATABASE_BACKUP_PASSWORD}
     volumes:
-      - ./init-db.sql:/docker-entrypoint-initdb.d/init-db.sql:ro
+      # Without the file, compose would mount an empty directory and skip the roles.
+      - type: bind
+        source: ./init-db.sql
+        target: /docker-entrypoint-initdb.d/init-db.sql
+        read_only: true
+        bind: { create_host_path: false }
       - pgdata:/var/lib/postgresql/data
     networks: [web]
     labels:
