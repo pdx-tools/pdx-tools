@@ -225,7 +225,7 @@ export const CountryDetailsDescriptions = ({ details }: CountryDetailsProps) => 
             </div>
             <div className="flex text-right">
               <OverextensionIcon />
-              <span className="grow">{formatInt(details.overextension)}%</span>
+              <span className="grow">{formatInt(details.overextension * 100)}%</span>
             </div>
             <div className="flex text-right">
               <MercantilismIcon />

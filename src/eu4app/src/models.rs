@@ -804,6 +804,7 @@ pub struct CountryDetails {
     pub treasury: f32,
     pub inflation: f32,
     pub corruption: f32,
+    /// A fraction, as the save stores it: 1.0 is 100% overextension.
     pub overextension: f32,
     pub innovativeness: f32,
     pub religion: String,
