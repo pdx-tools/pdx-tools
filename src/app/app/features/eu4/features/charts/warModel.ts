@@ -1,5 +1,12 @@
 import type { FortFall, ProvinceConquer } from "@/wasm/wasm_eu4";
-import { addDays, formatIsoDate, parseDate } from "@/features/timeline/date";
+import {
+  addDays,
+  dateFromDayNumber,
+  dayNumber,
+  formatIsoDate,
+  MONTH_ABBR,
+  parseDate,
+} from "@/features/timeline/date";
 import { formatInt } from "@/lib/format";
 import { check } from "@/lib/isPresent";
 import type { BattleInfo, WarInfo, WarParticipant } from "../../worker/module";
@@ -298,6 +305,12 @@ export function swarm(battles: BattleInfo[], X: (date: string) => number) {
 type Placed<T> = T & { y: number };
 
 /**
+ * A date's day in the game's calendar, which has no 29 February, as the map
+ * counts them: the chart and its axis place days by it.
+ */
+const gameDay = (date: string) => dayNumber(check(parseDate(date)));
+
+/**
  * The row table that the names, the chart and the numbers are all laid out
  * from, so they align without measuring. Each camp's row of totals sits
  * between its members and its half of the swarm, and the halves meet at
@@ -309,10 +322,10 @@ export function frontLayout(
   width: number,
 ) {
   const { war, end, landBattles, navalBattles, attackers, defenders } = model;
-  const start = Date.parse(war.startDate);
-  const span = Math.max(1, Date.parse(end) - start);
+  const start = gameDay(war.startDate);
+  const span = Math.max(1, gameDay(end) - start);
   const plot = { x0: INSET, x1: Math.max(INSET + 1, width - INSET) };
-  const X = (date: string) => plot.x0 + ((Date.parse(date) - start) / span) * (plot.x1 - plot.x0);
+  const X = (date: string) => plot.x0 + ((gameDay(date) - start) / span) * (plot.x1 - plot.x0);
   // Until the chart has a width, there's nothing to pack the swarm into
   const fit = swarm(width > 0 ? landBattles : [], X);
 
@@ -601,7 +614,7 @@ export function pickMark(
   return best && { kind: "forts", lane: best.lane, falls: best.falls };
 }
 
-const YEAR = 31_557_600_000;
+const YEAR = 365;
 
 /**
  * The axis' labels, placed by their width so none collides: the war's ends
@@ -614,12 +627,11 @@ export function axisLabels(
   { x0, x1 }: FrontLayout["plot"],
   measure: (text: string) => number,
 ) {
-  const start = Date.parse(war.startDate);
-  const span = Math.max(1, Date.parse(end) - start);
+  const start = gameDay(war.startDate);
+  const span = Math.max(1, gameDay(end) - start);
   const X = (t: number) => x0 + ((t - start) / span) * (x1 - x0);
-  const year = (t: number) => new Date(t).getUTCFullYear();
-  const month = (t: number) =>
-    new Date(t).toLocaleString("en-US", { month: "short", timeZone: "UTC" });
+  const year = (t: number) => dateFromDayNumber(t).year;
+  const month = (t: number) => MONTH_ABBR[dateFromDayNumber(t).month];
   const short = span < 2 * YEAR;
   const boxes: [number, number][] = [];
   const placed: { x: number; text: string; align: "left" | "center" | "right" }[] = [];
@@ -641,10 +653,10 @@ export function axisLabels(
   const months = short
     ? ([1, 2, 3, 6].find((x) => ((x * YEAR) / 12 / span) * (x1 - x0) >= 44) ?? 12)
     : 12 * ([1, 2, 5, 10, 20, 50].find((x) => ((x * YEAR) / span) * (x1 - x0) >= 44) ?? 100);
-  const from = new Date(start);
-  const firstMonth = from.getUTCFullYear() * 12 + from.getUTCMonth() + 1;
+  const from = dateFromDayNumber(start);
+  const firstMonth = from.year * 12 + from.month;
   for (let at = Math.ceil(firstMonth / months) * months; ; at += months) {
-    const t = new Date(0).setUTCFullYear(Math.floor(at / 12), at % 12, 1);
+    const t = dayNumber({ year: Math.floor(at / 12), month: (at % 12) + 1, day: 1 });
     if (t >= start + span) break;
     const text = at % 12 === 0 ? String(at / 12) : month(t);
     // A year that an end already names

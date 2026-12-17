@@ -298,6 +298,12 @@ describe("frontLayout", () => {
     expect(layout.gutter).toEqual({ attacking: ["land", "sea"], defending: ["land"] });
   });
 
+  it("places days by the game's calendar, which has no 29 February, as the map does", () => {
+    // 455 game days across 1600's leap day, at a pixel each
+    const leap = duel({ startDate: "1599-12-01", endDate: "1601-03-01" }, 471);
+    expect(["1600-02-28", "1600-03-01", "1601-03-01"].map(leap.X)).toEqual([97, 98, 463]);
+  });
+
   it("charts a duel's forts without battles", () => {
     expect(duel({}).chart).toBe(false);
     expect(duel({ fortFalls: [fall(1)] }).chart).toBe(true);
