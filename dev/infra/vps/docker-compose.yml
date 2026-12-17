@@ -10,10 +10,10 @@ services:
     image: postgres:16.15-bookworm
     restart: unless-stopped
     environment:
-      - DATABASE_APP_USER=${DATABASE_USER}
-      - DATABASE_APP_USER_PASSWORD=${DATABASE_PASSWORD}
-      - POSTGRES_PASSWORD=${DATABASE_ADMIN_PASSWORD}
-      - DATABASE_BACKUP_PASSWORD=${DATABASE_BACKUP_PASSWORD}
+      - DATABASE_APP_USER=${DATABASE_USER:?}
+      - DATABASE_APP_USER_PASSWORD=${DATABASE_PASSWORD:?}
+      - POSTGRES_PASSWORD=${DATABASE_ADMIN_PASSWORD:?}
+      - DATABASE_BACKUP_PASSWORD=${DATABASE_BACKUP_PASSWORD:?}
     volumes:
       # Without the file, compose would mount an empty directory and skip the roles.
       - type: bind
@@ -28,7 +28,7 @@ services:
       - traefik.tcp.routers.db.entrypoints=postgres
       - traefik.tcp.routers.db.tls=true
       - traefik.tcp.routers.db.tls.certresolver=myresolver
-      - traefik.tcp.routers.db.rule=HostSNI(`${DB_PUBLIC_HOST}`)
+      - traefik.tcp.routers.db.rule=HostSNI(`${DB_PUBLIC_HOST:?}`)
 
     # pg tune:
     # DB Version: 16
