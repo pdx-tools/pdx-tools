@@ -14,8 +14,13 @@ import { chartCountriesQuery } from "./queries";
 
 it("reads the chart's countries again from a newer save", async () => {
   const client = new QueryClient();
-  const greatPowers = { players: "none", ai: "great", subcontinents: [], include: [] };
-  const filter = greatPowers as unknown as CountryMatcher;
+  const filter = {
+    players: "none",
+    ai: "great",
+    include: [],
+    exclude: [],
+    includeSubjects: false,
+  } satisfies CountryMatcher;
   const first = await client.query(chartCountriesQuery("c", 1, filter));
   expect(first.tags).toEqual(["FRA"]);
   // The watch reached a later year, where others rank as great powers.
