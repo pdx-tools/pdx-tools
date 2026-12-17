@@ -36,6 +36,8 @@ type FacetBase = {
   detailOnly?: true;
   /** A chip only: not a column nor a lens */
   chipOnly?: true;
+  /** A lens and a column only: as a chip, it would repeat another */
+  noChip?: true;
   /** At −2 or worse, a chip that sorts first and is never hidden behind "n more" */
   alarm?: true;
 };
@@ -121,6 +123,20 @@ const FL_FAR_OVER = 1.5;
 
 // Grouped as the expanded grid shows them: detail facets sit beside their parents.
 export const FACETS = [
+  {
+    key: "greatPower",
+    label: "Great power score",
+    short: "GP score",
+    icon: "power_projection",
+    group: "Economy",
+    better: "higher",
+    kind: "ratio",
+    steps: RATIO,
+    // Mostly development, which has its own chip
+    noChip: true,
+    score: (r) => r.greatPowerScore,
+    format: compact,
+  },
   {
     key: "income",
     label: "Income",
@@ -528,7 +544,7 @@ export const LENS_FACETS = ALL.filter((f) => !f.detailOnly && !f.chipOnly);
 /** The columns of the expanded grid */
 export const GRID_FACETS = ALL.filter((f) => !f.chipOnly);
 /** What may show as a chip */
-const CHIP_FACETS = ALL.filter((f) => !f.detailOnly);
+const CHIP_FACETS = ALL.filter((f) => !f.detailOnly && !f.noChip);
 
 export type Lobby = LobbyIncome & {
   rows: readonly CountryHealth[];
@@ -676,7 +692,7 @@ const CAP_GOOD = 3;
  * has one.
  */
 export function standouts(row: CountryHealth, lobby: Lobby, lens: Facet) {
-  // A pinned nation or a lobby of a few: every step from it counts
+  // In a lobby of a few, every step counts
   const few = lobby.rows.length <= 4;
   const chips: Chip[] = [];
   for (const facet of CHIP_FACETS) {
@@ -684,7 +700,7 @@ export function standouts(row: CountryHealth, lobby: Lobby, lens: Facet) {
     const cls = classify(row, facet, lobby);
     if (cls === null) continue;
     const relative = facet.kind === "ratio" || facet.kind === "units";
-    const cut = facet.cut ?? (relative && (few || reference(lobby, facet).pinned) ? 1 : 2);
+    const cut = facet.cut ?? (relative && few ? 1 : 2);
     if (Math.abs(cls) >= cut) chips.push({ facet, cls });
   }
 

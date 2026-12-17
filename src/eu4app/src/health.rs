@@ -87,6 +87,7 @@ impl Eu4Workspace<'_> {
                 CountryHealth {
                     tag: *tag,
                     name: sgq.localize_country(tag),
+                    great_power_score: country.great_power_score,
                     income: crate::analysis::core_income(&self.query, country),
                     treasury: country.treasury,
                     loans: country.loans.iter().map(|x| x.amount).sum::<i32>() as f32,

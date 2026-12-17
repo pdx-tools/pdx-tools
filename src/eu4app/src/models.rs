@@ -561,6 +561,9 @@ pub struct CountryHealth {
     pub tag: CountryTag,
     pub name: String,
 
+    /// The score that the game ranks the great powers by
+    pub great_power_score: f32,
+
     // economy
     /// Last month's taxation, production, trade and gold
     pub income: f32,

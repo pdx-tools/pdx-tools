@@ -77,11 +77,11 @@ export const Help = ({ module }: HelpProps) => {
     case "overview": {
       return (
         <p>
-          Each nation is measured against the median of the nations shown, or against the nation
-          picked after "vs". A chip marks a facet two steps from it, or one step for land morale,
-          discipline and military tech, and for any facet against a picked nation or among four
-          nations or fewer. Treasury, monthly balance, manpower, stability, inflation, overextension
-          and war exhaustion keep to fixed thresholds.
+          Nations are ordered by the game's great power score, and each is measured against the
+          median of the nations shown, or against the nation picked after "vs". A chip marks a facet
+          two steps from it, or one step for land morale, discipline and military tech, and for any
+          facet among four nations or fewer. Treasury, monthly balance, manpower, force limit,
+          stability, inflation, overextension and war exhaustion keep to fixed thresholds.
         </p>
       );
     }

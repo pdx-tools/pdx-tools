@@ -245,7 +245,7 @@ export const createEu4Store = async ({
       mana: DEFAULT_MANA_VIEW,
       expanded: false,
     } as CampaignSheet,
-    health: { facet: "income", dir: "best", ref: "pin" } as HealthView,
+    health: { facet: "greatPower", dir: "best", ref: "median" } as HealthView,
   } as const;
 
   /** Move the map to a point, `offset` pixels clear of the left, `zoom` times a province's view. */

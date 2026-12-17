@@ -39,6 +39,7 @@ const leader = (prefix: string, of: (x: CountryHealth) => CountryHealth["bestGen
 const CSV_COLUMNS: (readonly [string, (x: CountryHealth) => CsvValue])[] = [
   ["tag", (x) => x.tag],
   ["name", (x) => quoted(x.name)],
+  ["great_power_score", (x) => x.greatPowerScore],
   ["income", (x) => x.income],
   ["treasury", (x) => x.treasury],
   ["loans", (x) => x.loans],
@@ -88,7 +89,7 @@ export const Overview = () => {
   const l = useMemo(() => lobby(rows, pinned ? pin.tag : null), [rows, pinned, pin]);
   // A detail facet orders the grid only: folded, the list falls back to income
   const lens = facetOf(
-    expanded || LENS_FACETS.some((f) => f.key === view.facet) ? view.facet : "income",
+    expanded || LENS_FACETS.some((f) => f.key === view.facet) ? view.facet : "greatPower",
   );
   const sorted = useMemo(() => sortRows(l, lens, view.dir), [l, lens, view.dir]);
   // Stable, as the grid's columns are built from it

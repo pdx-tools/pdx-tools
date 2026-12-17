@@ -40,6 +40,8 @@ function country(fixture: Fixture[number]): CountryHealth {
   return {
     tag,
     name,
+    // The fixture predates the score: development stands in
+    greatPowerScore: development,
     income,
     treasury,
     loans: 0,
@@ -202,20 +204,18 @@ describe("standouts", () => {
     expect(chips(s.good)).toEqual(["Navy"]);
   });
 
-  it("reads every step from a pinned nation: the Papal State's army against Austria", () => {
+  it("measures from a pinned nation, needing the same steps as from the median", () => {
+    // The Papal State's army is half Austria's: one step, no chip, as against the median
     const l = lobby(countries(duel2), "HAB");
-    const s = standouts(row(l, "PAP"), l, facetOf("income"));
-    expect(chips(s.bad)).toEqual(["Disc.", "Army"]);
-    expect(chips(s.good)).toEqual(["General", "Navy"]);
-    // Against the median of eight, an army ×0.5 is one step: no chip
-    const median = lobby(countries(duel2));
-    expect(chips(standouts(row(median, "PAP"), median, facetOf("income")).bad)).not.toContain(
-      "Army",
-    );
+    expect(cls(l, "PAP", "army")).toBe(-1);
+    const pap = standouts(row(l, "PAP"), l, facetOf("greatPower"));
+    expect(chips(pap.bad)).not.toContain("Army");
+    // Discipline counts at one step, whatever the reference
+    expect(chips(pap.bad)).toContain("Disc.");
     // In a lobby of three, one step is a chip too
     const few = lobby(countries(duel2).filter((x) => ["HAB", "PAP", "POR"].includes(x.tag)));
     expect(cls(few, "HAB", "army")).toBe(1);
-    expect(chips(standouts(row(few, "HAB"), few, facetOf("income")).good)).toContain("Army");
+    expect(chips(standouts(row(few, "HAB"), few, facetOf("greatPower")).good)).toContain("Army");
   });
 
   it("keeps a pinned nation's own alarms, and its relative facets go quiet", () => {
