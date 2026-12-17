@@ -1,6 +1,5 @@
 import { ValidationError } from "./errors";
 import { fetchOk, fetchOkJson } from "@/lib/fetch";
-import { check } from "@/lib/isPresent";
 import { log } from "./logging";
 import { z } from "zod";
 import { getCloudflare } from "./cloudflare-context";
@@ -18,17 +17,43 @@ const SteamSchema = z.object({
   }),
 });
 
+const STEAM_OPENID_ENDPOINT = "https://steamcommunity.com/openid/login";
+const STEAM_CLAIMED_ID = /^https:\/\/steamcommunity\.com\/openid\/id\/(\d+)$/;
+
+/**
+ * The Steam ID of a Steam OpenID assertion issued for `callback`. Steam's
+ * signature check alone accepts an assertion that Steam issued for another
+ * site, which could then be replayed here.
+ */
+export function steamIdFromAssertion(data: URLSearchParams, callback: URL): string {
+  if (data.get("openid.op_endpoint") !== STEAM_OPENID_ENDPOINT) {
+    throw new ValidationError("unexpected OpenID provider");
+  }
+
+  const returnTo = URL.parse(data.get("openid.return_to") ?? "");
+  if (returnTo?.origin !== callback.origin || returnTo.pathname !== callback.pathname) {
+    throw new ValidationError("OpenID assertion is for another site");
+  }
+
+  const steamId = STEAM_CLAIMED_ID.exec(data.get("openid.claimed_id") ?? "")?.[1];
+  if (steamId === undefined) {
+    throw new ValidationError("unexpected OpenID claimed_id");
+  }
+
+  return steamId;
+}
+
 export const pdxSteam = ({ context }: { context: PdxRouteContext }) => {
   const { env } = getCloudflare(context);
   const apiKey = env.STEAM_API_KEY;
   const loginAddress = env.STEAM_LOGIN_ADDRESS;
 
   return {
-    loginVerify: async (data: URLSearchParams) => {
+    /** Verify the Steam OpenID assertion that `callback`, the request URL, carries. */
+    loginVerify: async (callback: URL) => {
+      const data = new URLSearchParams(callback.searchParams);
+      const uid = steamIdFromAssertion(data, callback);
       data.set("openid.mode", "check_authentication");
-      const claimId = check(data.get("openid.claimed_id"), "missing claimed_id");
-      const url = new URL(getSingleInstance(claimId));
-      const uid = url.pathname.substring(url.pathname.lastIndexOf("/") + 1);
 
       log.info({ msg: "Steam verification request", uid, loginAddress });
       const response = await fetchOk(`${loginAddress}/openid/login`, {
@@ -65,11 +90,3 @@ export const pdxSteam = ({ context }: { context: PdxRouteContext }) => {
     },
   };
 };
-
-function getSingleInstance(data: string | string[]): string {
-  if (Array.isArray(data)) {
-    throw new ValidationError("expected single instance");
-  } else {
-    return data;
-  }
-}
