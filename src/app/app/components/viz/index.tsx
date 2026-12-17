@@ -1,4 +1,4 @@
-export { EChart, type EChartsOption } from "./EChart";
+export { EChart, useEChartInstance, type ChartEvents, type EChartsOption } from "./EChart";
 
 export { PieTable, type DataPoint } from "./PieTable";
 

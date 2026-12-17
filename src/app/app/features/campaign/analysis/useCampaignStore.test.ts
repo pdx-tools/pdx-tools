@@ -1,28 +1,19 @@
 import { afterEach, expect, it, vi } from "vitest";
-import type * as React from "react";
-
-/** The cleanups of the effects that ran. */
-const cleanups = vi.hoisted(() => [] as (() => void)[]);
-// Run the hook as a function: the effect runs at once.
-vi.mock("react", async (original) => ({
-  ...(await original<typeof React>()),
-  useEffect: (effect: () => (() => void) | void) => {
-    const cleanup = effect();
-    if (cleanup) cleanups.push(cleanup);
-  },
-}));
 import { create } from "zustand";
 import { campaignAnalysisState } from "./analysisState";
 import type { CampaignAnalysisState } from "./analysisState";
 import { campaignStoreApi } from "./campaignStoreWorker";
 import type { SnapshotDescriptor } from "./descriptor";
 import { Dir, fakeLocks } from "./fakePrivateFiles";
-import { forgetCampaign, useCampaignStore } from "./useCampaignStore";
+import { forgetCampaign, keepCampaignPoints } from "./useCampaignStore";
 import type { StoringAnalysisWorkerClient } from "./workerClient";
 import { analysisAdmission } from "./admission";
 import { MEMORY_LIMIT_ERROR } from "./session";
 import type { AnalysisStore } from "./session";
 import type { CampaignSave } from "@/features/campaign/types";
+
+/** The stops of the campaigns that the tests keep. */
+const cleanups: (() => void)[] = [];
 
 let root = new Dir();
 let quota = 1e9;
@@ -85,12 +76,14 @@ function tab(limit = 100) {
     history.getState().add([descriptor(id)], {}, upload ? { [upload]: id } : {});
   };
   const open = (game = "eu4") =>
-    useCampaignStore({
-      history,
-      analysis: analysis as unknown as StoringAnalysisWorkerClient<AnalysisStore>,
-      game,
-      playthroughId: "c",
-    });
+    cleanups.push(
+      keepCampaignPoints({
+        history,
+        analysis: analysis as unknown as StoringAnalysisWorkerClient<AnalysisStore>,
+        game,
+        campaignId: "c",
+      }),
+    );
   /** Delete, while the campaign lists these uploads. */
   const forget = (listed: string[] = []) =>
     forgetCampaign(

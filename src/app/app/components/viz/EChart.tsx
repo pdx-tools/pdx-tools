@@ -1,5 +1,5 @@
 import { adaptiveDuration, withUpdateMotion } from "./chartMotion";
-import { memo, useEffectEvent, useLayoutEffect, useRef } from "react";
+import { memo, useCallback, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import type * as echarts from "echarts/core";
 import type * as EChartsCore from "./echartsCore";
 import type { ComposeOption } from "echarts/core";
@@ -52,8 +52,15 @@ export interface EChartProps {
   style?: React.CSSProperties;
   /** Called for each new chart. A function that it gives back runs before the chart goes. */
   onInit?: (chart: echarts.ECharts) => void | (() => void);
+  /** Handlers for the chart's events. Each event calls the latest handler. */
+  onEvents?: ChartEvents;
   className?: string;
 }
+
+const chartEventNames = ["click", "mouseover", "mouseout"] as const;
+export type ChartEvents = Partial<
+  Record<(typeof chartEventNames)[number], (params: echarts.ECElementEvent) => void>
+>;
 
 const entities: Record<string, string> = {
   "&": "&amp;",
@@ -67,14 +74,37 @@ const entities: Record<string, string> = {
 export const escapeEChartsHtml = (value: unknown) =>
   value == null ? "" : String(value).replace(/[&<>"']/g, (c) => entities[c]);
 
+/**
+ * The chart that an `EChart` shows, for effects that listen to it. Give
+ * `onInit` to the `EChart`. The chart is null until it loads, and a new chart
+ * replaces it after a change of theme.
+ */
+export function useEChartInstance() {
+  const [chart, setChart] = useState<echarts.ECharts | null>(null);
+  const onInit = useCallback((next: echarts.ECharts) => {
+    setChart(next);
+    return () => setChart(null);
+  }, []);
+  return [chart, onInit] as const;
+}
+
 /** ECharts, once the first chart that showed has loaded it. */
 let loaded: typeof EChartsCore | undefined;
 
-export const EChart = memo(function EChart({ option, style, onInit, className }: EChartProps) {
+export const EChart = memo(function EChart({
+  option,
+  style,
+  onInit,
+  onEvents,
+  className,
+}: EChartProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<echarts.ECharts | null>(null);
   const theme = chartTheme(useGameTheme()?.theme);
   const onInitEvent = useEffectEvent((chart: echarts.ECharts) => onInit?.(chart));
+  const onChartEvent = useEffectEvent((name: keyof ChartEvents, params: echarts.ECElementEvent) =>
+    onEvents?.[name]?.(params),
+  );
 
   const visibleRef = useRef(false);
   const appliedRef = useRef<EChartProps["option"] | null>(null);
@@ -118,6 +148,8 @@ export const EChart = memo(function EChart({ option, style, onInit, className }:
       if (!chartRef.current) {
         const chart = core.init(container, theme);
         chartRef.current = chart;
+        for (const name of chartEventNames)
+          chart.on(name, (params: echarts.ECElementEvent) => onChartEvent(name, params));
         cleanup = onInitEvent(chart);
       } else {
         fit();

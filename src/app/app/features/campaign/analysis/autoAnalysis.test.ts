@@ -25,6 +25,11 @@ vi.mock("react", async (original) => {
     },
   };
 });
+/** Render the hook: its hooks keep the slots of the last render. */
+const renderHook = (hook: () => void) => {
+  hooks.at = 0;
+  hook();
+};
 vi.mock("zustand", async (original) => ({
   ...(await original<typeof Zustand>()),
   useStore: (store: { getState: () => unknown }, select: (state: unknown) => unknown) =>
@@ -50,17 +55,17 @@ it("tries saves again when another import held the lease", async () => {
   });
   const analyze = vi.fn().mockRejectedValueOnce(busy).mockResolvedValue(undefined);
   const pending = () => [entry];
-  const run = () => {
-    hooks.at = 0;
-    useCampaignAutoAnalysis({
-      history,
-      claim: () => {},
-      playthroughId: "campaign",
-      featureEnabled: true,
-      pending,
-      analyze,
-    });
-  };
+  const run = () =>
+    renderHook(() =>
+      useCampaignAutoAnalysis({
+        history,
+        claim: () => {},
+        playthroughId: "campaign",
+        featureEnabled: true,
+        pending,
+        analyze,
+      }),
+    );
 
   // A watched write holds the lease, so the first analysis is busy.
   const lease = analysisAdmission().acquireImport();
@@ -85,17 +90,17 @@ it("reads a stopped save again once the campaign resumes", async () => {
   const analyze = vi.fn(async () => {});
   const claim = () => {};
   const pending = () => [entry];
-  const run = () => {
-    hooks.at = 0;
-    useCampaignAutoAnalysis({
-      history,
-      claim,
-      playthroughId: "campaign",
-      featureEnabled: true,
-      pending,
-      analyze,
-    });
-  };
+  const run = () =>
+    renderHook(() =>
+      useCampaignAutoAnalysis({
+        history,
+        claim,
+        playthroughId: "campaign",
+        featureEnabled: true,
+        pending,
+        analyze,
+      }),
+    );
   run();
   await vi.waitFor(() => expect(analyze).toHaveBeenCalledTimes(1));
   // The player stops the read before the save is read, then resumes.
@@ -136,15 +141,16 @@ it("lets failed saves take no place in an import, until their version is known",
     },
   });
   const analyze = vi.fn(async () => {});
-  hooks.at = 0;
-  useCampaignAutoAnalysis({
-    history,
-    claim: () => {},
-    playthroughId: "campaign",
-    featureEnabled: true,
-    pending: () => entries,
-    analyze,
-  });
+  renderHook(() =>
+    useCampaignAutoAnalysis({
+      history,
+      claim: () => {},
+      playthroughId: "campaign",
+      featureEnabled: true,
+      pending: () => entries,
+      analyze,
+    }),
+  );
   const batch = (analyze.mock.calls as unknown as [LocalSaveEntry[]][])[0][0];
   expect(batch).toHaveLength(1000);
   expect(batch[0].id).toBe("local-1");
