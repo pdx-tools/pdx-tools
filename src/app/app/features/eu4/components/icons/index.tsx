@@ -51,6 +51,7 @@ export const iconSpriteTitle = {
   mercenary: "Mercenary Regiments",
   merchant: "Merchant",
   meritocracy: "Meritocracy",
+  military_tactics: "Military Tactics",
   missionary: "Missionary",
   modifier: "Modifier",
   naval_morale: "Naval Morale",
@@ -95,6 +96,7 @@ function iconSpriteDimension(x: keyof typeof data) {
     case "land_morale":
     case "land_force_limit":
     case "discipline":
+    case "military_tactics":
     case "capital":
     case "culture":
     case "religion":
@@ -167,13 +169,16 @@ export const DebtIcon = () => <GameIcon src={"debt"} />;
 export const InnovativenessIcon = () => <GameIcon src={"innovativeness"} />;
 export const InflationIcon = () => <GameIcon src={"inflation"} />;
 export const InfantryIcon = ({ alt }: { alt?: string }) => <GameIcon src={"infantry"} alt={alt} />;
-export const CavalryIcon = () => <GameIcon src={"cavalry"} />;
-export const ArtilleryIcon = () => <GameIcon src={"artillery"} />;
+export const CavalryIcon = ({ alt }: { alt?: string }) => <GameIcon src={"cavalry"} alt={alt} />;
+export const ArtilleryIcon = ({ alt }: { alt?: string }) => (
+  <GameIcon src={"artillery"} alt={alt} />
+);
 export const ManpowerIcon = ({ alt }: { alt?: string }) => <GameIcon src={"manpower"} alt={alt} />;
 export const LandMoraleIcon = ({ alt }: { alt?: string }) => (
   <GameIcon src="land_morale" alt={alt} />
 );
 export const DisciplineIcon = () => <GameIcon src="discipline" />;
+export const MilitaryTacticsIcon = () => <GameIcon src="military_tactics" />;
 export const LandForceLimitIcon = () => <GameIcon src="land_force_limit" />;
 export const NavalMoraleIcon = ({ alt }: { alt?: string }) => (
   <GameIcon src="naval_morale" alt={alt} />

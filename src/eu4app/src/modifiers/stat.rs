@@ -12,6 +12,7 @@ use crate::models::{
 };
 use eu4save::{CountryTag, Eu4Date};
 use std::cmp::Reverse;
+use std::collections::BTreeMap;
 
 const ONE: i32 = MODIFIER_VALUE_SCALE;
 
@@ -28,7 +29,8 @@ pub struct StatDef {
     pub max: Option<i32>,
     /// Round the value down to a whole number
     pub floor: bool,
-    /// Shown as a percentage, like discipline
+    /// A fraction shown as a percentage, like discipline: its total, base,
+    /// and range are hundredfold, but its lines stay fractions
     pub percent: bool,
 }
 
@@ -186,10 +188,10 @@ impl Clamped {
         self.value != self.uncapped
     }
 
-    fn cap(&self) -> Option<StatCap> {
+    fn cap(&self, shown: impl Fn(i32) -> f64) -> Option<StatCap> {
         self.is_capped().then(|| StatCap {
-            limit: to_f64(self.value),
-            uncapped: to_f64(self.uncapped),
+            limit: shown(self.value),
+            uncapped: shown(self.uncapped),
         })
     }
 }
@@ -268,9 +270,16 @@ impl StatDef {
         }
     }
 
-    /// A value as displayed, at the digits of the stat
+    /// A total, base, or bound as shown
+    pub(crate) fn shown(&self, value: i32) -> f64 {
+        to_f64(value) * if self.percent { 100.0 } else { 1.0 }
+    }
+
+    /// A value as displayed, at the digits of the stat, which a percentage
+    /// has of its hundredfold value
     fn displayed(&self, value: i32) -> i32 {
-        let unit = ONE / 10_i32.pow(u32::from(self.digits));
+        let digits = self.digits + if self.percent { 2 } else { 0 };
+        let unit = ONE / 10_i32.pow(u32::from(digits));
         (value + unit / 2).div_euclid(unit)
     }
 }
@@ -288,7 +297,7 @@ impl Stat {
             .map(|group| {
                 let keys = group.keys.iter().map(|key| (key, 1));
                 let negated = group.negated.iter().map(|key| (key, -1));
-                let lines = keys
+                let mut lines: Vec<Line> = keys
                     .chain(negated)
                     .filter_map(|(key, sign)| Some((catalog.key(key)?, sign)))
                     .flat_map(|(key, sign)| {
@@ -298,6 +307,30 @@ impl Stat {
                         })
                     })
                     .collect();
+
+                // The levels of a technology are one line, named after the
+                // latest of them
+                let mut levels: BTreeMap<_, (u8, Line)> = BTreeMap::new();
+                lines.retain(|line| {
+                    let LineSource::Row(id, key) = line.source else {
+                        return true;
+                    };
+                    let row = catalog.row_by_id(id);
+                    if row.kind() != ModifierSourceKind::Technology
+                        || row.role() != ModifierRole::Base
+                    {
+                        return true;
+                    }
+                    let (part, sum) = levels
+                        .entry((row.name(), key, line.certainty))
+                        .or_insert((row.part(), Line { value: 0, ..*line }));
+                    if row.part() >= *part {
+                        (*part, sum.source) = (row.part(), line.source);
+                    }
+                    sum.value += line.value;
+                    false
+                });
+                lines.extend(levels.into_values().map(|(_, line)| line));
                 Group { def: *group, lines }
             })
             .collect();
@@ -345,7 +378,7 @@ impl Stat {
                 op: group.def.op,
                 sum: to_f64(sum.value),
                 factor: (group.def.op == StatOp::Mul).then(|| to_f64(ONE + sum.value)),
-                cap: sum.cap(),
+                cap: sum.cap(to_f64),
                 bounds: group.is_uncertain().then(|| StatBounds {
                     lo: bound(lo.sums[i]),
                     hi: bound(hi.sums[i]),
@@ -379,12 +412,12 @@ impl Stat {
             better: self.def.better,
             digits: self.def.digits,
             percent: self.def.percent,
-            total: to_f64(value.total.value),
-            range: self.range().map(|(lo, hi)| (to_f64(lo), to_f64(hi))),
-            cap: value.total.cap(),
+            total: self.def.shown(value.total.value),
+            range: (self.range()).map(|(lo, hi)| (self.def.shown(lo), self.def.shown(hi))),
+            cap: value.total.cap(|x| self.def.shown(x)),
             base: (self.base != 0).then(|| StatBaseValue {
                 label: String::from("Base"),
-                value: to_f64(self.base),
+                value: self.def.shown(self.base),
             }),
             groups: groups.collect(),
         }
@@ -394,6 +427,7 @@ impl Stat {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::modifiers::DISCIPLINE;
     use crate::modifiers::development::DEVELOPMENT_COST;
 
     fn development_cost(lines: &[(i32, Certainty)]) -> Stat {
@@ -461,5 +495,26 @@ mod tests {
             development_cost(&[(-9500, Certain), (-2000, Uncertain)]).range(),
             None
         );
+    }
+
+    #[test]
+    fn a_percentage_is_uncertain_at_the_digits_of_its_percent() {
+        let line = Line {
+            source: LineSource::Engine("Line"),
+            value: 50,
+            certainty: Certainty::Uncertain,
+            until: None,
+        };
+        let group = Group {
+            def: DISCIPLINE.groups[0],
+            lines: vec![line],
+        };
+        let discipline = Stat {
+            def: DISCIPLINE,
+            base: ONE,
+            groups: vec![group],
+        };
+        // 100.0% to 100.5%
+        assert_eq!(discipline.range(), Some((ONE, ONE + 50)));
     }
 }

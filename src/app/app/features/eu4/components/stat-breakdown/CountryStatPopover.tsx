@@ -6,6 +6,10 @@ import { StatPopover } from "./StatPopover";
 const stats = {
   landMorale: { label: "Land morale", digits: 2, percent: false },
   discipline: { label: "Discipline", digits: 1, percent: true },
+  militaryTactics: { label: "Military tactics", digits: 2, percent: false },
+  infantryCombatAbility: { label: "Infantry combat ability", digits: 1, percent: true },
+  cavalryCombatAbility: { label: "Cavalry combat ability", digits: 1, percent: true },
+  artilleryCombatAbility: { label: "Artillery combat ability", digits: 1, percent: true },
   landForceLimit: { label: "Land force limit", digits: 0, percent: false },
 } satisfies Record<CountryStat, { label: string; digits: number; percent: boolean }>;
 

@@ -9,6 +9,7 @@ import {
   CavalryIcon,
   CorruptionIcon,
   DisciplineIcon,
+  MilitaryTacticsIcon,
   DebtIcon,
   GalleyIcon,
   GoldIcon,
@@ -356,6 +357,17 @@ export const CountryDetailsDescriptions = ({ details }: CountryDetailsProps) => 
               </span>
             </div>
             <div className="flex text-right">
+              <MilitaryTacticsIcon />
+              <span className="grow">
+                <CountryStatPopover
+                  tag={details.tag}
+                  name={details.name}
+                  stat="militaryTactics"
+                  summary={details.military_tactics}
+                />
+              </span>
+            </div>
+            <div className="flex text-right">
               <NavalMoraleIcon alt="Naval morale (estimate)" />
               <span className="grow">
                 <MoraleText value={details.armed_forces.navalMorale} />
@@ -429,6 +441,31 @@ export const CountryDetailsDescriptions = ({ details }: CountryDetailsProps) => 
               <span className="grow">{formatInt(details.transportUnits)}</span>
             </div>
           </div>
+        </div>
+
+        <div className="flex justify-around">
+          {(
+            [
+              ["infantryCombatAbility", details.infantry_combat_ability, "Infantry", InfantryIcon],
+              ["cavalryCombatAbility", details.cavalry_combat_ability, "Cavalry", CavalryIcon],
+              [
+                "artilleryCombatAbility",
+                details.artillery_combat_ability,
+                "Artillery",
+                ArtilleryIcon,
+              ],
+            ] as const
+          ).map(([stat, summary, kind, Icon]) => (
+            <div key={stat} className="flex items-center gap-1">
+              <Icon alt={`${kind} combat ability`} />
+              <CountryStatPopover
+                tag={details.tag}
+                name={details.name}
+                stat={stat}
+                summary={summary}
+              />
+            </div>
+          ))}
         </div>
 
         {details.bestGeneral || details.bestAdmiral ? (

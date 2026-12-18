@@ -690,6 +690,31 @@ fn land_morale_is_what_regiments_recover_to() {
     }
 }
 
+/// Military tactics is half, and what each level of military technology up to
+/// the country's gives (levels 4, 6, and 7 of the game's table, as one line),
+/// times discipline. Discipline and combat ability are percentages, as the
+/// game shows them.
+#[test]
+fn military_tactics_is_technology_times_discipline() {
+    let ws = edited("Lippe.eu4", |_| {});
+    let tag = "LPP".parse::<CountryTag>().unwrap();
+    let resolver = ws.modifiers();
+    let stat = |stat| resolver.country_stat_breakdown(tag, stat).unwrap();
+    let tactics = stat(CountryStat::MilitaryTactics);
+    let technology = tactics.groups[0].lines.iter();
+    let technology = technology.map(|x| (x.name.as_str(), x.value));
+    assert_eq!(technology.collect::<Vec<_>>(), [("MIL technology 7", 0.75)]);
+    assert_eq!(tactics.groups[1].factor, Some(1.1));
+    assert!((tactics.total - 1.375).abs() < 1e-9);
+
+    let discipline = stat(CountryStat::Discipline);
+    assert_eq!(discipline.base.map(|x| x.value), Some(100.0));
+    assert!((discipline.total - 110.0).abs() < 1e-9);
+    let infantry = stat(CountryStat::InfantryCombatAbility);
+    assert_eq!(infantry.groups[0].lines[0].value, 0.1);
+    assert!((infantry.total - 10.0).abs() < 1e-9);
+}
+
 /// Sources of discipline and morale that the game gives by its own rules or
 /// by what a save records of them
 #[test]
