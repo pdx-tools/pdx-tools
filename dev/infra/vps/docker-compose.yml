@@ -48,6 +48,14 @@ services:
       -c min_wal_size=1GB
       -c max_wal_size=4GB
 
+  cloudflared:
+    image: cloudflare/cloudflared:2026.12.2
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      - TUNNEL_TOKEN=${TUNNEL_TOKEN:?}
+    networks: [web]
+
 volumes:
   pgdata:
     name: pdx-tools_pgdata

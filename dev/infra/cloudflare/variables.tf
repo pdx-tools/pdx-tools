@@ -14,17 +14,15 @@ variable "vps_origin_ip" {
 }
 
 variable "hyperdrive_password" {
-  description = "Placeholder for the Hyperdrive origin password; ignored by tofu (managed out of band)."
+  description = "Password of the app_user role (TF_VAR_hyperdrive_password in cf.local.env)."
   type        = string
   sensitive   = true
-  default     = "managed-out-of-band"
 }
 
 variable "hyperdrive_preview_password" {
-  description = "Password of the app_preview role. Set it in terraform.tfvars for the first apply. Then tofu ignores it."
+  description = "Password of the app_preview role (TF_VAR_hyperdrive_preview_password in cf.local.env)."
   type        = string
   sensitive   = true
-  default     = "managed-out-of-band"
 }
 
 variable "email_forward_to" {
