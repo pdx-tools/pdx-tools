@@ -15,7 +15,7 @@ import { formatExact, formatFixed } from "../../numberFormatting";
 import { Figure } from "../../components/Figure";
 import { escapeEChartsHtml } from "@/components/viz/EChart";
 import { buildingOwnershipColors } from "../../gameColors";
-import { chartTooltip, markGap } from "@/components/viz/echartsTheme";
+import { useChartChrome } from "@/components/viz/echartsTheme";
 import { InsightReadout, InsightReadoutSkeleton, ReadoutFigure } from "../InsightReadout";
 import { useEu5SelectionTrigger } from "../profiles/useEu5Trigger";
 import { LocationLink } from "../profiles/LocationLink";
@@ -25,8 +25,6 @@ import {
   Eu5InsightErrorState,
   Eu5InsightLoadingState,
 } from "../Eu5InsightState";
-
-const BACK_LABEL = "Building Levels";
 
 function BuildingLevelsScopeHeader({ data }: { data?: BuildingLevelsScopeSummary }) {
   if (!data) return <InsightReadoutSkeleton />;
@@ -49,6 +47,7 @@ function BuildingLevelsScopeHeader({ data }: { data?: BuildingLevelsScopeSummary
 }
 
 function BuildingTypesChart({ types }: { types: BuildingTypeSummary[] }) {
+  const chrome = useChartChrome();
   const rows = useMemo(
     () =>
       types.slice(0, 30).map((t) => ({
@@ -84,19 +83,19 @@ function BuildingTypesChart({ types }: { types: BuildingTypeSummary[] }) {
           type: "bar",
           name: "Domestic",
           stack: "levels",
-          itemStyle: { color: buildingOwnershipColors.domestic, ...markGap },
+          itemStyle: { color: buildingOwnershipColors.domestic, ...chrome.gap },
           encode: { x: "domestic", y: "name", itemId: "id" },
         },
         {
           type: "bar",
           name: "Foreign",
           stack: "levels",
-          itemStyle: { color: buildingOwnershipColors.foreign, ...markGap },
+          itemStyle: { color: buildingOwnershipColors.foreign, ...chrome.gap },
           encode: { x: "foreignLevels", y: "name", itemId: "id" },
         },
       ],
       tooltip: {
-        ...chartTooltip,
+        ...chrome.tooltip,
         trigger: "axis",
         formatter: (params) => {
           const arr = Array.isArray(params) ? params : [params];
@@ -121,7 +120,7 @@ function BuildingTypesChart({ types }: { types: BuildingTypeSummary[] }) {
         top: "bottom",
       },
     };
-  }, [rows]);
+  }, [chrome, rows]);
 
   const height = Math.max(120, rows.length * 28 + 40);
   return <EChart option={option} style={{ height: `${height}px`, width: "100%" }} />;
@@ -135,7 +134,7 @@ function ForeignShareCallout({ scope }: { scope: BuildingLevelsScopeSummary }) {
       <div className="flex items-baseline justify-between text-sm">
         <span className="text-game-ink-300">
           Foreign-owned:{" "}
-          <span className="font-semibold text-white">
+          <span className="font-semibold text-ink">
             <Figure value={scope.foreignLevels} form="level" />
           </span>{" "}
           / <Figure value={scope.totalLevels} form="level" /> levels
@@ -184,7 +183,7 @@ function DomesticTopLocationsTable({ locations }: { locations: BuildingLevelsTop
         meta: Eu5DataTable.meta({ headerLabel: "Location", variant: "pin" }),
         cell: ({ row }) => {
           const loc = row.original;
-          return <LocationLink location={loc.location} backLabel={BACK_LABEL} />;
+          return <LocationLink location={loc.location} />;
         },
       }),
       topLocColHelper.accessor("owner", {
@@ -192,9 +191,7 @@ function DomesticTopLocationsTable({ locations }: { locations: BuildingLevelsTop
         sortFn: (a, b) =>
           a.original.owner.country.name.localeCompare(b.original.owner.country.name),
         meta: Eu5DataTable.meta({ headerLabel: "Owner" }),
-        cell: ({ row }) => (
-          <CountryLink country={row.original.owner} aligned backLabel={BACK_LABEL} />
-        ),
+        cell: ({ row }) => <CountryLink country={row.original.owner} aligned />,
       }),
       topLocColHelper.accessor("levels", {
         sortFn: "basic",
@@ -230,7 +227,7 @@ function ForeignBuildingLocationTable({ rows }: { rows: ForeignBuildingLocationR
         meta: Eu5DataTable.meta({ headerLabel: "Location", variant: "pin" }),
         cell: ({ row }) => {
           const r = row.original;
-          return <LocationLink location={r.location} backLabel={BACK_LABEL} />;
+          return <LocationLink location={r.location} />;
         },
       }),
       foreignLocColHelper.accessor("locationOwner", {
@@ -239,19 +236,15 @@ function ForeignBuildingLocationTable({ rows }: { rows: ForeignBuildingLocationR
           a.original.locationOwner.country.name.localeCompare(
             b.original.locationOwner.country.name,
           ),
-        meta: Eu5DataTable.meta({ headerLabel: "Loc Owner" }),
-        cell: ({ row }) => (
-          <CountryLink country={row.original.locationOwner} aligned backLabel={BACK_LABEL} />
-        ),
+        meta: Eu5DataTable.meta({ secondary: true, headerLabel: "Loc Owner" }),
+        cell: ({ row }) => <CountryLink country={row.original.locationOwner} aligned />,
       }),
       foreignLocColHelper.accessor("foreignOwner", {
         id: "foreignOwner",
         sortFn: (a, b) =>
           a.original.foreignOwner.country.name.localeCompare(b.original.foreignOwner.country.name),
         meta: Eu5DataTable.meta({ headerLabel: "Building Owner" }),
-        cell: ({ row }) => (
-          <CountryLink country={row.original.foreignOwner} aligned backLabel={BACK_LABEL} />
-        ),
+        cell: ({ row }) => <CountryLink country={row.original.foreignOwner} aligned />,
       }),
       foreignLocColHelper.accessor((row) => row.building.name, {
         id: "building",
@@ -292,9 +285,7 @@ function ForeignOwnerCellsTable({ cells }: { cells: BuildingTypeForeignOwnerCell
         sortFn: (a, b) =>
           a.original.owner.country.name.localeCompare(b.original.owner.country.name),
         meta: Eu5DataTable.meta({ headerLabel: "Owner", variant: "pin" }),
-        cell: ({ row }) => (
-          <CountryLink country={row.original.owner} aligned backLabel={BACK_LABEL} />
-        ),
+        cell: ({ row }) => <CountryLink country={row.original.owner} aligned />,
       }),
       foreignOwnerCellColHelper.accessor((row) => row.building.name, {
         id: "building",

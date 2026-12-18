@@ -31,11 +31,11 @@ describe("densityLevel", () => {
 });
 
 describe("buildDensity", () => {
-  it("buckets changes and records the first day of each bar", () => {
+  it("buckets changes into bars scaled by how much changed", () => {
     const bars = buildDensity([0, 1, 50, 99], [1, 1, 4, 2], 100, 100, 50);
     expect(bars).toEqual([
-      { x: 0, w: 50, level: 0, firstDay: 0 },
-      { x: 50, w: 50, level: 1, firstDay: 50 },
+      { x: 0, w: 50, level: 0 },
+      { x: 50, w: 50, level: 1 },
     ]);
   });
 

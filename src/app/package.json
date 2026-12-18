@@ -18,6 +18,8 @@
   "dependencies": {
     "@fontsource/ibm-plex-mono": "5.3.2",
     "@fontsource/public-sans": "5.3.1",
+    "@fontsource/sofia-sans": "5.3.1",
+    "@fontsource/sofia-sans-semi-condensed": "5.3.1",
     "@heroicons/react": "2.2.0",
     "@pdx.tools/map": "workspace:*",
     "@pdx.tools/timelapse": "workspace:*",

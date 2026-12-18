@@ -138,7 +138,6 @@ function StateEfficacyScatterChart({ countries }: { countries: CountryStateEffic
   );
 }
 
-const BACK_LABEL = "Effective Development";
 const columnHelper = createColumnHelper<StateEfficacyTopLocation>();
 
 function StateEfficacyTopLocations({ locations }: { locations: StateEfficacyTopLocation[] }) {
@@ -150,7 +149,7 @@ function StateEfficacyTopLocations({ locations }: { locations: StateEfficacyTopL
         meta: Eu5DataTable.meta({ headerLabel: "Location", variant: "pin" }),
         cell: ({ row }) => {
           const loc = row.original;
-          return <LocationLink location={loc.location} backLabel={BACK_LABEL} />;
+          return <LocationLink location={loc.location} />;
         },
       }),
       columnHelper.accessor("stateEfficacy", {
@@ -166,7 +165,7 @@ function StateEfficacyTopLocations({ locations }: { locations: StateEfficacyTopL
       }),
       columnHelper.accessor("development", {
         sortFn: "basic",
-        meta: Eu5DataTable.meta({ headerLabel: "Development", variant: "num" }),
+        meta: Eu5DataTable.meta({ secondary: true, headerLabel: "Development", variant: "num" }),
         cell: (info) => (
           <Eu5DataTable.NumericCell>{formatFixed(info.getValue(), 1)}</Eu5DataTable.NumericCell>
         ),
@@ -174,6 +173,7 @@ function StateEfficacyTopLocations({ locations }: { locations: StateEfficacyTopL
       columnHelper.accessor("control", {
         sortFn: "basic",
         meta: Eu5DataTable.meta({
+          secondary: true,
           headerLabel: "Control",
           variant: "num",
           exact: formatExactPercent,
@@ -187,13 +187,11 @@ function StateEfficacyTopLocations({ locations }: { locations: StateEfficacyTopL
         sortFn: (a, b) =>
           a.original.owner.country.name.localeCompare(b.original.owner.country.name),
         meta: Eu5DataTable.meta({ headerLabel: "Owner" }),
-        cell: ({ row }) => (
-          <CountryLink country={row.original.owner} aligned backLabel={BACK_LABEL} />
-        ),
+        cell: ({ row }) => <CountryLink country={row.original.owner} aligned />,
       }),
       columnHelper.accessor("population", {
         sortFn: "basic",
-        meta: Eu5DataTable.meta({ headerLabel: "Population", variant: "num" }),
+        meta: Eu5DataTable.meta({ secondary: true, headerLabel: "Population", variant: "num" }),
         cell: (info) => (
           <Eu5DataTable.NumericCell>{formatFixed(info.getValue(), 0)}</Eu5DataTable.NumericCell>
         ),

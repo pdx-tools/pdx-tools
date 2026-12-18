@@ -183,7 +183,7 @@ function SaveMark({ nav, cluster, top }: { nav: CampaignNav; cluster: Cluster; t
           title={analysisLabel}
           data-analysis={cluster.analysis?.status}
           className={cx(
-            "group absolute z-10 grid -translate-x-1/2 cursor-pointer place-items-start justify-center rounded-[var(--radius-plate)]",
+            "group absolute z-10 grid -translate-x-1/2 cursor-pointer place-items-start justify-center rounded-plate",
             focusRing,
           )}
           style={{ left: cluster.x, top, width: MARK_WIDTH, height: 14 }}

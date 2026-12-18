@@ -102,7 +102,7 @@ export function mapTheme(): MapTheme {
   return { paper: token("paper"), sea: token("sea"), ink: token("ink") };
 }
 
-/** The scheme the page shows. Renders that depend on it are client-only. */
+/** The scheme the page shows. */
 export function useColorScheme(): ColorScheme {
   return useSyncExternalStore(subscribe, currentColorScheme, () => "dark");
 }

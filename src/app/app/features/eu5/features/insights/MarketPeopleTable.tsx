@@ -24,7 +24,6 @@ import { POP_TYPE_LABELS } from "./populationConstants";
 import { POP_TYPE_INDEXES, shortMarketName, typeShare } from "./marketPeople";
 import type { MarketColumnMedians, PopTypeIndex } from "./marketPeople";
 
-const BACK_LABEL = "Markets";
 /** A market with the share of the picked pop type. New rows for each pick, because the table keeps the values of a row. */
 type ListRow = MarketPeopleRow & { share: number };
 
@@ -139,7 +138,7 @@ export function MarketPeopleTable({
         sortFn: "name",
         meta: Eu5DataTable.meta({ headerLabel: "Market", variant: "pin" }),
         cell: (info) => (
-          <MarketLink market={info.row.original.market} backLabel={BACK_LABEL}>
+          <MarketLink market={info.row.original.market}>
             <EntityName className="min-w-0 overflow-hidden text-[12px] font-medium text-ellipsis whitespace-nowrap">
               {info.getValue()}
             </EntityName>

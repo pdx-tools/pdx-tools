@@ -1,6 +1,6 @@
 import { cx } from "class-variance-authority";
 import { focusRing } from "@/components/game/focusRing";
-import { chartInk } from "@/components/viz/echartsTheme";
+import { useChartChrome } from "@/components/viz/echartsTheme";
 import { useMemo, useState } from "react";
 import {
   GoodsPressureChart,
@@ -11,7 +11,7 @@ import type { GoodsPressureMetric } from "../../insights/Markets";
 import { useEu5Trigger } from "../useEu5Trigger";
 import { Figure } from "../../../components/Figure";
 import { GoodLink } from "../../production/ProductionParts";
-import { goodProfileEntry, usePanelNav } from "../PanelNavContext";
+import { usePanelNav } from "../PanelNavContext";
 import type { GoodOrigin } from "../PanelNavContext";
 import type { GoodRef, ScopedGoodSummary } from "@/wasm/wasm_eu5";
 import { GameSegmented, SectionTitle, Skeleton } from "../../../components";
@@ -87,6 +87,7 @@ function SummaryTable({
   metric: GoodsPressureMetric;
   origin: GoodOrigin;
 }) {
+  const chrome = useChartChrome();
   const sorted = useMemo(
     () =>
       [...rows].sort((a, b) =>
@@ -113,12 +114,12 @@ function SummaryTable({
         return (
           <div key={row.good.key} className="flex items-center gap-2 rounded px-2 py-1">
             <span className="w-[102px] shrink-0">
-              <GoodLink good={row.good} origin={origin} backLabel={`${origin.name} · Overview`} />
+              <GoodLink good={row.good} origin={origin} />
             </span>
             <div className="relative h-3 flex-1 overflow-hidden rounded-full bg-game-panel-hover">
               <div
                 className="absolute inset-y-0 left-0 rounded-full bg-current opacity-70"
-                style={{ width: `${barPct}%`, color: row.good.colorHex || chartInk.muted }}
+                style={{ width: `${barPct}%`, color: row.good.colorHex || chrome.ink.muted }}
               />
             </div>
             <span className="w-11 shrink-0 text-right text-xs font-semibold text-game-ink-100">
@@ -261,12 +262,7 @@ export function MarketGoodsTabContent({
         goods={goods}
         selectedGoodKey={selectedGood?.good.key}
         onGoodSelect={(good) => setSelectedGoodKey(good.good.key)}
-        onGoodOpen={(good) =>
-          nav.pushMany(
-            [goodProfileEntry(good.good, origin)],
-            nav.stack.length === 0 ? `${marketName} · Overview` : undefined,
-          )
-        }
+        onGoodOpen={(good) => nav.pushGood(good.good, origin)}
         metric={metric}
         onMetricChange={setMetric}
       />
@@ -297,11 +293,7 @@ export function MarketGoodsTabContent({
           </div>
           <p className="flex flex-wrap items-center gap-1 text-xs text-game-ink-500">
             Who made
-            <GoodLink
-              good={selectedGood.good}
-              origin={origin}
-              backLabel={`${marketName} · Overview`}
-            />
+            <GoodLink good={selectedGood.good} origin={origin} />
             last month, worldwide
           </p>
           <MarketGoodDetail good={selectedGood} />

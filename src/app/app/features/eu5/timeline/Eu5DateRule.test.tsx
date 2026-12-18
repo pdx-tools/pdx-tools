@@ -17,6 +17,9 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/features/campaign/CampaignProvider", () => ({
   useCampaign: () => ({ pending: mocks.pending, saves: mocks.saves }),
 }));
+vi.mock("@/features/campaign/CampaignStepper", () => ({
+  CampaignStepper: () => <span>Stepper</span>,
+}));
 vi.mock("../history/context", () => ({ useMapHistory: () => mocks.history }));
 vi.mock("../history/store", async (original) => {
   const actual = await original<typeof HistoryStore>();
@@ -41,22 +44,28 @@ vi.mock("@/features/campaign/SaveMarks", () => ({
 vi.mock("../store", () => ({
   useEu5Input: () => ({ kind: mocks.inputKind }),
   useEu5MapMode: () => mocks.mode,
-  useSetEu5TimelineBarHeight: () => vi.fn(),
+  useEu5SaveDate: () => ({ year: 1444, month: 11, day: 11 }),
 }));
 vi.mock("./useTimelineController", () => ({
-  useTimelineController: () => ({ timeline: { start: { year: 1337, month: 1, day: 1 } } }),
+  useTimelineController: () => ({
+    timeline: { start: { year: 1337, month: 1, day: 1 } },
+    date: { year: 1337, month: 1, day: 1 },
+    mapDayOffset: 0,
+  }),
 }));
 vi.mock("@/features/timeline/controller", () => ({ useTimelineKeyboard: vi.fn() }));
 vi.mock("@/features/timeline/TimelineTransport", () => ({
   TimelineTransport: () => <span>Transport</span>,
 }));
-vi.mock("@/features/timeline/TimelineReadout", () => ({ TimelineReadout: () => null }));
 vi.mock("@/features/timeline/TimelineScrubber", () => ({ TimelineScrubber: () => null }));
 vi.mock("./TimelapseExport", () => ({ TimelapseExport: () => <span>Timelapse export</span> }));
-vi.mock("../useViewportInsets", () => ({ useViewportInsets: () => ({ left: 0, right: 0 }) }));
 
-import { TimelineBar } from "./TimelineBar";
+import { Eu5DateRule } from "./Eu5DateRule";
+import { SaveAnalysisKey } from "../plate/SaveAnalysisKey";
+import type { AddEu5Saves } from "../plate/AddCampaignSaves";
 import { useHistory } from "../history/store";
+
+const addSaves = {} as AddEu5Saves;
 
 beforeEach(() => {
   mocks.mode = "political";
@@ -70,16 +79,18 @@ beforeEach(() => {
 });
 
 it("preserves political playback and exports without analysis", () => {
-  const html = renderToStaticMarkup(<TimelineBar />);
+  const html = renderToStaticMarkup(<Eu5DateRule addSaves={addSaves} />);
   expect(html).toContain("Transport");
   expect(html).toContain("Timelapse export");
-  expect(html).not.toContain("Save analysis status");
+  expect(renderToStaticMarkup(<SaveAnalysisKey />)).not.toContain("Save analysis status");
   expect(mocks.status).toBeUndefined();
 });
 
 it("does not expose a saved-date controller before activation", () => {
   mocks.mode = "control";
-  expect(renderToStaticMarkup(<TimelineBar />)).toBe("");
+  const html = renderToStaticMarkup(<Eu5DateRule addSaves={addSaves} />);
+  expect(html).not.toContain("Saved-date playback speed");
+  expect(html).not.toContain("Timelapse export");
 });
 
 it("shows the timeline while analysis has no completed frames", () => {
@@ -89,9 +100,9 @@ it("shows the timeline while analysis has no completed frames", () => {
     readyIds: new Set(),
     controller: { timeline: { start: { year: 1337, month: 1, day: 1 } }, locked: true },
   } as unknown as MapHistoryValue;
-  const html = renderToStaticMarkup(<TimelineBar />);
+  const html = renderToStaticMarkup(<Eu5DateRule addSaves={addSaves} />);
   expect(html).toContain("Saved-date playback speed");
-  expect(html).toContain("Save analysis status");
+  expect(renderToStaticMarkup(<SaveAnalysisKey />)).toContain("Save analysis status");
   expect(html).not.toContain("Timelapse export");
 });
 
@@ -101,12 +112,12 @@ it("marks only matching file versions with resident map frames as ready", () => 
   useHistory.setState({
     sources: { entry: { snapshotId: "hash", version: { size: 10, lastModified: 1 } } },
   });
-  renderToStaticMarkup(<TimelineBar />);
+  renderToStaticMarkup(<Eu5DateRule addSaves={addSaves} />);
   expect(mocks.status?.(save)).toBe("ready");
   mocks.entry!.ref.file.lastModified = 2;
   expect(mocks.status?.(save)).toBe("pending");
   useHistory.setState({ analyzingEntryIds: ["entry"] });
-  renderToStaticMarkup(<TimelineBar />);
+  renderToStaticMarkup(<Eu5DateRule addSaves={addSaves} />);
   expect(mocks.status?.(save)).toBe("analyzing");
   expect(
     mocks.status?.({
@@ -122,13 +133,13 @@ it("gives a save of another campaign no analysis status", () => {
     source: { kind: "local", entryId: "entry" },
     membership: "different",
   } as CampaignSave;
-  renderToStaticMarkup(<TimelineBar />);
+  renderToStaticMarkup(<Eu5DateRule addSaves={addSaves} />);
   expect(mocks.status?.(save)).toBeUndefined();
 });
 
 it("shows a reading indicator while new timeline dates are withheld", () => {
   mocks.pending = 12;
-  expect(renderToStaticMarkup(<TimelineBar />)).toContain("12 remaining");
+  expect(renderToStaticMarkup(<Eu5DateRule addSaves={addSaves} />)).toContain("Reading 12 dates…");
 });
 it("uses red for a failed file until it succeeds or its version changes", () => {
   mocks.history = { enabled: true, readyIds: new Set() } as MapHistoryValue;
@@ -136,13 +147,13 @@ it("uses red for a failed file until it succeeds or its version changes", () => 
   useHistory.setState({
     failedSources: { entry: { version: { size: 10, lastModified: 1 }, error: "parse error" } },
   });
-  renderToStaticMarkup(<TimelineBar />);
+  renderToStaticMarkup(<Eu5DateRule addSaves={addSaves} />);
   expect(mocks.status?.(save)).toBe("failed");
   mocks.entry!.ref.file.lastModified = 2;
   expect(mocks.status?.(save)).toBe("pending");
   mocks.entry!.ref.file.lastModified = 1;
   useHistory.setState({ analyzingEntryIds: ["entry"] });
-  renderToStaticMarkup(<TimelineBar />);
+  renderToStaticMarkup(<Eu5DateRule addSaves={addSaves} />);
   expect(mocks.status?.(save)).toBe("analyzing");
 });
 
@@ -153,8 +164,8 @@ it("keeps uploaded-only timelines out of analysis status and its pulsing legend"
     source: { kind: "upload", saveId: "uploaded", uploaderId: null, userName: "" },
   } as CampaignSave;
   mocks.saves = [upload, { ...upload, key: "other" }];
-  const html = renderToStaticMarkup(<TimelineBar />);
-  expect(html).not.toContain("Save analysis status");
+  expect(renderToStaticMarkup(<SaveAnalysisKey />)).not.toContain("Save analysis status");
+  renderToStaticMarkup(<Eu5DateRule addSaves={addSaves} />);
   expect(mocks.status?.(upload)).toBeUndefined();
 });
 it("shows local analysis status alongside uploaded campaign saves", () => {
@@ -162,6 +173,7 @@ it("shows local analysis status alongside uploaded campaign saves", () => {
   mocks.history = { enabled: true, readyIds: new Set() } as MapHistoryValue;
   const local = { source: { kind: "local", entryId: "local", uploadedBy: null } } as CampaignSave;
   mocks.saves = [local];
-  expect(renderToStaticMarkup(<TimelineBar />)).toContain("Save analysis status");
+  expect(renderToStaticMarkup(<SaveAnalysisKey />)).toContain("Save analysis status");
+  renderToStaticMarkup(<Eu5DateRule addSaves={addSaves} />);
   expect(mocks.status?.(local)).toBe("pending");
 });

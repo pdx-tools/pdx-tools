@@ -3,7 +3,7 @@ import type { AppEngine, AppState, OpenedSave } from "../ui-engine";
 import { createEu5Store } from "./eu5Store";
 import type { Eu5SaveInput } from "./types";
 
-it("opens the insight panel for a first selection, and not for the next one", () => {
+it("opens the inset for a first selection, and not for the next one", () => {
   const appState = (isEmpty: boolean) => ({ selectionState: { isEmpty } }) as AppState;
   let select: (state: AppState) => void = () => {};
   const engine = {
@@ -20,13 +20,13 @@ it("opens the insight panel for a first selection, and not for the next one", ()
     saveInput: input,
     openedOnPlayers: false,
   });
-  expect(store.getState().insightPanelOpen).toBe(false);
+  expect(store.getState().insetOpen).toBe(false);
 
   select(appState(false));
-  expect(store.getState().insightPanelOpen).toBe(true);
+  expect(store.getState().insetOpen).toBe(true);
 
-  // The viewer closed the panel, so it stays closed while something is selected.
-  store.getState().setInsightPanelOpen(false);
+  // The viewer closed the inset, so it stays closed while something is selected.
+  store.getState().setInsetOpen(false);
   select(appState(false));
-  expect(store.getState().insightPanelOpen).toBe(false);
+  expect(store.getState().insetOpen).toBe(false);
 });

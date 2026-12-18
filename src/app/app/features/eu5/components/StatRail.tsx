@@ -1,44 +1,36 @@
 import { useEffect, useRef } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { cx } from "class-variance-authority";
-import { Tooltip } from "@/components/Tooltip";
+import { focusRing } from "@/components/game/focusRing";
 import { sectionLabel } from "@/components/game/SectionTitle";
 import { formatInt } from "@/lib/format";
 import { formatRank } from "../numberFormatting";
+import { DefinedTerm, glossaryTerm } from "./EntityName";
+import type { DefinedTermKey } from "./EntityName";
 import { RailFigureName } from "./ExactValue";
 
 /**
  * StatRail — the EU5 "dense rail" stat display (Design Spec §10).
  *
  * A single dense, sectioned rail of metrics for entity profiles. Each row
- * carries only the pieces it has: a fixed icon slot, a label, an optional mark
- * of its place in the cohort, the value, an optional rank, and an optional
- * delta. The rail is narrow by default (one column) and reflows into 2 then 3
+ * carries only the pieces it has: a label, an optional mark of its place in
+ * the cohort, the value and an optional rank. The rail is narrow by default (one column) and reflows into 2 then 3
  * columns in wide containers via a container query — section headers always
  * span the full width and rows flow into as many columns as the container
  * affords, leaving ragged (never blank) tails.
  */
 
-/** An empty 16px slot that keeps the column for a row icon. Rows have no icons yet. */
-function IconSlot() {
-  return <span aria-hidden="true" className="size-4 shrink-0" />;
-}
-
 export interface StatRailRowProps {
   label: string;
   value: ReactNode;
-  /** Dimmed denominator rendered after the value, e.g. `88 / 112`. */
-  denom?: ReactNode;
   /** Bounded ratio in [0, 1]. Omit for raw counts — the track stays empty. */
   bar?: number;
   /** 1-based rank within the rail's cohort, as "#293". */
   rank?: number;
   /** How many countries share this rank, with this one */
   tied?: number;
-  /** Reserved for future use; not rendered today. */
-  delta?: { value: string; dir: "up" | "down" | "flat" };
-  icon?: ReactNode;
-  tooltip?: ReactNode;
+  /** The tool's own term that the label names, defined on hover and focus. */
+  term?: DefinedTermKey;
 }
 
 function Rank({ rank, tied }: { rank: number | undefined; tied: number }) {
@@ -52,38 +44,26 @@ function Rank({ rank, tied }: { rank: number | undefined; tied: number }) {
   );
 }
 
-function Row({ label, value, denom, bar, rank, tied = 1, icon, tooltip }: StatRailRowProps) {
-  const labelNode = (
-    <span
-      className={cx(
-        "truncate font-game-ui text-[12px] text-game-ink-100",
-        tooltip &&
-          "cursor-help underline decoration-game-ink-rule decoration-dotted underline-offset-2 hover:decoration-game-ink-100",
-      )}
-    >
-      {label}
-    </span>
-  );
-
+function Row({ label, value, bar, rank, tied = 1, term }: StatRailRowProps) {
   return (
     <div
       className={cx(
-        "grid h-[30px] grid-cols-[16px_1fr_60px_76px_64px] items-center gap-x-1.5 border-b border-game-line bg-game-panel px-3",
-        "last:border-b-0 hover:bg-game-panel-hover",
+        "grid h-[30px] grid-cols-[1fr_52px_76px_72px] items-center gap-x-1.5 border-b border-game-line bg-game-panel px-3",
+        "last:border-b-0",
       )}
     >
-      {icon ?? <IconSlot />}
-
-      {tooltip ? (
-        <Tooltip>
-          <Tooltip.Trigger asChild>{labelNode}</Tooltip.Trigger>
-          <Tooltip.Content side="top" className="max-w-72 text-xs">
-            {tooltip}
-          </Tooltip.Content>
-        </Tooltip>
-      ) : (
-        labelNode
-      )}
+      <DefinedTerm term={term}>
+        {/* The term's mark trails the label outside its truncation, so a cut label keeps it. */}
+        <span
+          tabIndex={term ? 0 : undefined}
+          className={cx(
+            "flex min-w-0 items-center font-game-ui text-[12px] text-game-ink-100",
+            term && cx(glossaryTerm, focusRing),
+          )}
+        >
+          <span className="truncate">{label}</span>
+        </span>
+      </DefinedTerm>
 
       {/* Bar track — only painted for bounded ratios. */}
       <span className="flex items-center">
@@ -99,7 +79,6 @@ function Row({ label, value, denom, bar, rank, tied = 1, icon, tooltip }: StatRa
 
       <span className="text-right font-game-num text-[12px] text-game-ink-100 tabular-nums">
         <RailFigureName.Provider value={label}>{value}</RailFigureName.Provider>
-        {denom !== undefined && <span className="text-game-ink-500"> / {denom}</span>}
       </span>
 
       {/* Rank — this country's standing for the metric among all countries. */}
@@ -108,20 +87,28 @@ function Row({ label, value, denom, bar, rank, tied = 1, icon, tooltip }: StatRa
   );
 }
 
-/** The band's label, and the names of the columns under it. */
-function ColumnHeads({ label, className }: { label?: string; className?: string }) {
+/** The band's label, and the names of the columns under it. Rank names its cohort. */
+function ColumnHeads({
+  label,
+  cohort,
+  className,
+}: {
+  label?: string;
+  cohort: number;
+  className?: string;
+}) {
   return (
     <div
       aria-hidden={label === undefined || undefined}
       className={cx(
-        "grid-cols-[16px_1fr_60px_76px_64px] items-center gap-x-1.5 px-3 pt-2 pb-1",
+        "grid-cols-[1fr_52px_76px_72px] items-center gap-x-1.5 px-3 pt-2 pb-1",
         className,
       )}
     >
-      <span className="col-span-2">{label}</span>
+      <span>{label}</span>
       <span />
       <span className="text-right">Value</span>
-      <span className="text-right">Rank</span>
+      <span className="justify-self-end whitespace-nowrap">Rank of {formatInt(cohort)}</span>
     </div>
   );
 }
@@ -130,9 +117,12 @@ const sectionBand =
   "col-span-full border-t border-b border-game-line bg-game-panel-2 first:border-t-0 " +
   sectionLabel;
 
-/** A band over a group of rows. With `heads`, it names the columns of the rows under it. */
-function Section({ label, heads }: { label: string; heads?: boolean }) {
-  if (!heads) return <div className={cx(sectionBand, "px-3 pt-2 pb-1")}>{label}</div>;
+/**
+ * A band over a group of rows. With the cohort that the ranks are out of, it
+ * names the columns of the rows under it.
+ */
+function Section({ label, cohort }: { label: string; cohort?: number }) {
+  if (cohort === undefined) return <div className={cx(sectionBand, "px-3 pt-2 pb-1")}>{label}</div>;
   return (
     <div
       className={cx(
@@ -140,35 +130,15 @@ function Section({ label, heads }: { label: string; heads?: boolean }) {
         "@[720px]/sg:grid @[720px]/sg:grid-cols-2 @[720px]/sg:gap-x-px @[1040px]/sg:grid-cols-3",
       )}
     >
-      <ColumnHeads label={label} className="grid" />
+      <ColumnHeads label={label} cohort={cohort} className="grid" />
       {/* A wide rail has more than one column of rows, so each column gets its names. */}
-      <ColumnHeads className="hidden @[720px]/sg:grid" />
-      <ColumnHeads className="hidden @[1040px]/sg:grid" />
+      <ColumnHeads cohort={cohort} className="hidden @[720px]/sg:grid" />
+      <ColumnHeads cohort={cohort} className="hidden @[1040px]/sg:grid" />
     </div>
   );
 }
 
-export interface StatRailProps {
-  title: ReactNode;
-  /** Right-aligned header note, e.g. the save date. */
-  meta?: ReactNode;
-  /** Size of the ranking cohort; surfaced once in the header (not per row). */
-  cohort?: number;
-  /** Keep the rail compact even in a wide layout. */
-  narrow?: boolean;
-  expand?: { label: string; onClick: () => void };
-  children: ReactNode;
-}
-
-export function StatRail({ title, meta, cohort, narrow, expand, children }: StatRailProps) {
-  const metaText = [meta, cohort !== undefined ? `${formatInt(cohort)} countries` : undefined]
-    .filter((part) => part !== undefined && part !== null && part !== "")
-    .reduce<ReactNode[]>((acc, part, i) => {
-      if (i > 0) acc.push(" · ");
-      acc.push(part);
-      return acc;
-    }, []);
-
+export function StatRail({ children }: { children: ReactNode }) {
   // The figures are one stop for Tab, and the arrow keys go from figure to figure.
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -193,18 +163,8 @@ export function StatRail({ title, meta, cohort, narrow, expand, children }: Stat
     <div
       ref={ref}
       onKeyDown={onKeyDown}
-      className={cx(
-        "@container/sg @container overflow-hidden rounded-(--radius-panel) border border-game-line-strong bg-game-panel",
-        narrow && "max-w-[480px]",
-      )}
+      className="@container/sg @container overflow-hidden rounded-panel border border-game-line-strong bg-game-panel"
     >
-      <div className="flex items-center justify-between border-b border-game-line px-3 py-2">
-        <span className={sectionLabel}>{title}</span>
-        {metaText.length > 0 && (
-          <span className="font-game-num text-[12px] text-game-ink-500">{metaText}</span>
-        )}
-      </div>
-
       {/* Single column by default; wraps to 2 then 3 columns only in genuinely
           wide containers (above the profile panel's max width, so the rail
           stays a single readable column there). The line-colored grid
@@ -213,17 +173,6 @@ export function StatRail({ title, meta, cohort, narrow, expand, children }: Stat
       <div className="flex flex-col @[720px]/sg:grid @[720px]/sg:grid-cols-2 @[720px]/sg:gap-x-px @[720px]/sg:bg-game-line @[1040px]/sg:grid-cols-3">
         {children}
       </div>
-
-      {expand && (
-        <button
-          type="button"
-          onClick={expand.onClick}
-          className="flex w-full items-center justify-between border-t border-game-line bg-game-panel-2 px-3 py-2 font-game-ui text-[12px] text-game-ink-300 hover:bg-game-panel-hover hover:text-game-ink-100"
-        >
-          <span>{expand.label}</span>
-          <span className="font-game-num text-game-ink-500">↓</span>
-        </button>
-      )}
     </div>
   );
 }

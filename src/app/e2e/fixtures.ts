@@ -63,6 +63,18 @@ export async function openSave(page: Page, game: "eu4" | "eu5", name: string) {
   await page.locator("#analyze-box-file-input").setInputFiles(file);
 }
 
+/** Paint an EU5 map mode from the lens menu. */
+export async function selectMapMode(page: Page, mode: string) {
+  await mapModeButton(page).click();
+  await page.getByRole("menuitemradio", { name: mode, exact: true }).click();
+  await expect(mapModeButton(page)).toHaveAccessibleName(`Map mode: ${mode}`);
+}
+
+/** The lens button, named for the mode it paints. */
+export function mapModeButton(page: Page) {
+  return page.getByRole("button", { name: /^Map mode: / });
+}
+
 /** The timeline scrubber, which EU4 and EU5 share. */
 export function campaignDate(page: Page) {
   return page.getByRole("slider", { name: "Campaign date" });

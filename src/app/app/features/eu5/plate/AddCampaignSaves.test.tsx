@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import type * as HistoryStore from "../history/store";
 
 const mocks = vi.hoisted(() => ({
@@ -31,8 +31,9 @@ const file = (name: string) => ({
   ref: { kind: "file", file: new File(["save"], `${name}.eu5`, { lastModified: 1 }) },
 });
 vi.mock("../history/analyzeCampaign", () => ({ analyzeCampaign: mocks.analyze }));
-vi.mock("@/components/game/Button", () => ({
-  GameButton: ({ onClick, ...props }: ComponentProps<"button">) => {
+vi.mock("@/components/atlas/SaveMenu", () => ({
+  MenuGroup: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  MenuAction: ({ onClick, ...props }: ComponentProps<"button">) => {
     mocks.actions.push(() => onClick?.({} as never));
     return <button {...props} />;
   },
@@ -49,8 +50,19 @@ vi.mock("../history/store", async (original) => {
   };
 });
 
-import { AddCampaignSaves } from "./AddCampaignSaves";
+import { AddCampaignSaves, AddSavesInputs, useAddEu5Saves } from "./AddCampaignSaves";
 import { useHistory } from "../history/store";
+
+/** The save menu's section, with the inputs the plate keeps mounted. */
+function Menu() {
+  const saves = useAddEu5Saves();
+  return (
+    <>
+      <AddCampaignSaves saves={saves} />
+      <AddSavesInputs saves={saves} />
+    </>
+  );
+}
 
 beforeEach(() => {
   mocks.developer = true;
@@ -67,13 +79,15 @@ beforeEach(() => {
   });
 });
 
-it("hides save selection without campaign analysis access", () => {
+it("offers adding saves to everyone but analysis only with access", () => {
   mocks.developer = false;
-  expect(renderToStaticMarkup(<AddCampaignSaves />)).toBe("");
+  const html = renderToStaticMarkup(<Menu />);
+  expect(html).toContain("Add saves");
+  expect(html).not.toContain("Analyze campaign");
 });
 
 it("offers multiple-file and folder selection without activating analysis", () => {
-  const html = renderToStaticMarkup(<AddCampaignSaves />);
+  const html = renderToStaticMarkup(<Menu />);
   expect(html).toContain("Add saves");
   expect(html).toContain('accept=".eu5" multiple=""');
   expect(html).toContain('webkitdirectory=""');
@@ -82,7 +96,7 @@ it("offers multiple-file and folder selection without activating analysis", () =
 });
 
 it("activates analysis only after the developer clicks Analyze campaign", () => {
-  expect(renderToStaticMarkup(<AddCampaignSaves />)).toContain("Analyze campaign");
+  expect(renderToStaticMarkup(<Menu />)).toContain("Analyze campaign");
   expect(useHistory.getState().analysisEnabledCampaigns).toEqual([]);
   mocks.actions[2]();
   expect(useHistory.getState().analysisEnabledCampaigns).toEqual(["campaign"]);
@@ -95,7 +109,7 @@ it("resumes a paused campaign through the existing importer", () => {
     analysisEnabledCampaigns: ["campaign"],
     pausedCampaigns: { campaign: "stopped" },
   });
-  expect(renderToStaticMarkup(<AddCampaignSaves />)).toContain("Resume import");
+  expect(renderToStaticMarkup(<Menu />)).toContain("Resume import");
   mocks.actions[2]();
   expect(Object.keys(useHistory.getState().pausedCampaigns)).toEqual([]);
   expect(mocks.analyze).toHaveBeenCalledWith(expect.any(Array), "campaign");
@@ -108,7 +122,7 @@ it("retries only the saves that have no analysis", () => {
     snapshots: [{ id: "snapshot", campaignId: "campaign" } as never],
     sources: { done: { snapshotId: "snapshot", version: { size: 4, lastModified: 1 } } },
   });
-  expect(renderToStaticMarkup(<AddCampaignSaves />)).toContain("Retry import");
+  expect(renderToStaticMarkup(<Menu />)).toContain("Retry import");
   mocks.actions[2]();
   expect(mocks.analyze).toHaveBeenCalledWith([expect.objectContaining({ id: "new" })], "campaign");
 });
@@ -118,7 +132,7 @@ it("passes native file handles to the registry", async () => {
   const handle = { kind: "file", name: "save.eu5" };
   const picker = vi.fn(async () => [handle]);
   vi.stubGlobal("window", { showOpenFilePicker: picker });
-  renderToStaticMarkup(<AddCampaignSaves />);
+  renderToStaticMarkup(<Menu />);
   await mocks.actions[0]();
   expect(picker).toHaveBeenCalledWith(expect.objectContaining({ multiple: true }));
   expect(mocks.register).toHaveBeenCalledWith("eu5", [
@@ -142,7 +156,7 @@ it("keeps handles from nested folders and ignores non-save files", async () => {
     },
   };
   vi.stubGlobal("window", { showDirectoryPicker: vi.fn(async () => directory) });
-  renderToStaticMarkup(<AddCampaignSaves />);
+  renderToStaticMarkup(<Menu />);
   await mocks.actions[1]();
   expect(mocks.register).toHaveBeenCalledWith("eu5", [
     { kind: "handle", name: "first.eu5", file: first },
@@ -155,7 +169,7 @@ it("does not report a cancelled native picker as an import failure", async () =>
       throw new DOMException("Cancelled", "AbortError");
     }),
   });
-  renderToStaticMarkup(<AddCampaignSaves />);
+  renderToStaticMarkup(<Menu />);
   await mocks.actions[0]();
   expect(mocks.register).not.toHaveBeenCalled();
   expect(useHistory.getState().issues).toEqual([]);

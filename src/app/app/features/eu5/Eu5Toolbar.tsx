@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useEu5SelectionState, useEu5Engine, useEu5Players } from "./store";
-import { useFrameSelection } from "./useFrameSelection";
+import { useFrameSubject } from "./useJumpToEntity";
 import MagnifyingGlassIcon from "@heroicons/react/24/outline/MagnifyingGlassIcon";
 import { Command as CommandPrimitive } from "cmdk";
 import { cx } from "class-variance-authority";
@@ -9,13 +9,24 @@ import styles from "./Eu5Toolbar.module.css";
 import { Eu5ShortcutPanel } from "./Eu5ShortcutPanel";
 import { focusRing } from "@/components/game/focusRing";
 import { Kbd } from "@/components/game/Kbd";
+import { isPlateKey } from "@/components/atlas/plateKey";
+import { usePlateLayout } from "@/components/atlas/plateLayout";
 
+/**
+ * The search box at the top of the plate, with the Players preset and the
+ * shortcuts beside it. `/` opens the search. Below 1280px the box is a
+ * button until it opens; on a phone it opens over the top line.
+ */
 export function Eu5Toolbar() {
+  const layout = usePlateLayout();
+  const compact = layout !== "wide";
+  const phone = layout === "phone";
   const [searchActive, setSearchActive] = useState(false);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const searchButton = useRef<HTMLButtonElement>(null);
   const engine = useEu5Engine();
   const selectionState = useEu5SelectionState();
   const searchQuery = query.trim();
@@ -29,12 +40,7 @@ export function Eu5Toolbar() {
   // Global "/" shortcut to open search
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (
-        e.key === "/" &&
-        !searchActive &&
-        !(document.activeElement instanceof HTMLInputElement) &&
-        !(document.activeElement instanceof HTMLTextAreaElement)
-      ) {
+      if (e.key === "/" && !searchActive && isPlateKey(e, searchButton.current)) {
         e.preventDefault();
         openSearch();
       }
@@ -67,7 +73,7 @@ export function Eu5Toolbar() {
     return () => clearTimeout(timer);
   }, [engine, searchQuery]);
 
-  const frameSelection = useFrameSelection();
+  const frameSubject = useFrameSubject();
 
   const handleSelect = useCallback(
     async (result: SearchResult) => {
@@ -76,12 +82,13 @@ export function Eu5Toolbar() {
       } else {
         await engine.commands.setFocusedLocation(result.id);
       }
-      void frameSelection();
+      // Show the pick, then frame it beside the inset.
+      frameSubject({ pick: true });
       setSearchActive(false);
       setQuery("");
       setResults([]);
     },
-    [engine, frameSelection],
+    [engine, frameSubject],
   );
 
   const handleDismiss = useCallback(() => {
@@ -91,9 +98,10 @@ export function Eu5Toolbar() {
   }, []);
 
   const handleSelectPlayers = useCallback(async () => {
+    handleDismiss();
     await engine.commands.selectPlayers();
-    await frameSelection();
-  }, [engine, frameSelection]);
+    frameSubject({ pick: true });
+  }, [engine, frameSubject, handleDismiss]);
 
   const countryResults = useMemo(
     () => (searchQuery ? results.filter((r) => r.kind === "country") : []),
@@ -108,58 +116,62 @@ export function Eu5Toolbar() {
 
   return (
     <div
+      data-state={searchActive ? "open" : "closed"}
+      onKeyDown={(e) => {
+        // Esc clears the text, then closes and hands focus back.
+        if (e.key !== "Escape" || !searchActive) return;
+        e.preventDefault();
+        if (query) {
+          setQuery("");
+          setResults([]);
+        } else {
+          handleDismiss();
+          searchButton.current?.focus();
+        }
+      }}
       className={cx(
-        "absolute top-4 left-1/2 z-20 -translate-x-1/2",
-        searchActive ? "pointer-events-auto" : "pointer-events-none",
+        "pointer-events-auto",
+        !compact
+          ? "relative w-[320px] max-w-full"
+          : !searchActive
+            ? "relative"
+            : phone
+              ? "absolute inset-0 z-10"
+              : "relative w-full max-w-[320px]",
       )}
     >
-      {/* Click-away backdrop for search dropdown */}
-      {showDropdown && (
+      {/* A press anywhere else closes the search, which touch has no Esc for. */}
+      {searchActive && (
         <div className="pointer-events-auto fixed inset-0 z-[-1]" onClick={handleDismiss} />
       )}
 
       <div
         className={cx(
-          "relative flex items-center gap-1 rounded-panel border border-game-line-strong bg-game-overlay px-1.5 py-1.5 font-game-ui shadow-xl backdrop-blur-md",
-          "transition-all duration-200",
-          searchActive && "w-[24rem]",
+          "relative flex items-center gap-1 border-[1.5px] border-ink bg-paper-2 px-1 font-game-ui",
+          // A phone's search covers the whole top line.
+          phone && searchActive ? "h-full" : "h-[34px]",
         )}
       >
         {/* Search trigger — icon + kbd hint share one hit target */}
         <button
+          ref={searchButton}
           type="button"
           onClick={openSearch}
           className={cx(
-            "pointer-events-auto flex h-7 shrink-0 items-center gap-1.5 rounded-control px-1.5 text-game-ink-500 transition-colors hover:bg-game-panel-hover hover:text-game-ink-100",
+            "flex h-7 min-w-0 items-center gap-2 px-1.5 text-ink-2 hover:bg-hover hover:text-ink",
+            !searchActive && !compact && "flex-1",
             focusRing,
           )}
           aria-label="Search countries or locations"
         >
-          <MagnifyingGlassIcon className="h-4 w-4" />
-          {!searchActive && <Kbd>/</Kbd>}
+          <MagnifyingGlassIcon className="h-4 w-4 shrink-0" />
+          {!searchActive && !compact && (
+            <>
+              <span className="truncate text-sm">Search countries or locations</span>
+              <Kbd className="ml-auto">/</Kbd>
+            </>
+          )}
         </button>
-
-        {/* Preset buttons + surrounding separators — hidden while search is open
-            and on saves with nothing for the preset to select */}
-        {!searchActive && hasPlayers && (
-          <>
-            <span className="h-4 w-px shrink-0 bg-game-line-strong" aria-hidden="true" />
-            <button
-              type="button"
-              onClick={() => void handleSelectPlayers()}
-              className={cx(
-                "pointer-events-auto h-7 shrink-0 rounded-control px-3 font-game-ui text-[12.5px] font-medium whitespace-nowrap transition-colors",
-                focusRing,
-                selectionState?.preset === "players"
-                  ? "bg-game-accent-soft text-game-accent-100 shadow-[inset_0_-1px_0_var(--game-accent-300)]"
-                  : "text-game-ink-300 hover:bg-game-panel-hover hover:text-game-ink-100",
-              )}
-            >
-              Players
-            </button>
-            <span className="h-4 w-px shrink-0 bg-game-line-strong" aria-hidden="true" />
-          </>
-        )}
 
         {/* Search input */}
         {searchActive && (
@@ -168,21 +180,15 @@ export function Eu5Toolbar() {
               ref={inputRef}
               value={query}
               onValueChange={setQuery}
-              onKeyDown={(e) => {
-                if (e.key === "Escape") {
-                  e.preventDefault();
-                  handleDismiss();
-                }
-              }}
               placeholder="Search countries or locations..."
-              className="h-7 w-full border-0 bg-transparent px-0 text-[12.5px] text-game-ink-100 outline-none placeholder:text-game-ink-500"
+              className="h-7 w-full border-0 bg-transparent px-0 text-sm text-ink outline-none placeholder:text-ink-2"
             />
 
             {showDropdown && (
-              <div className="absolute top-full right-0 left-0 mt-2">
-                <div className="rounded-panel border border-game-line-strong bg-game-panel/95 shadow-2xl backdrop-blur-md">
+              <div className="absolute top-full right-0 left-0 mt-1">
+                <div className="border-[1.5px] border-ink bg-paper-2">
                   <CommandPrimitive.List className="max-h-80 overflow-y-auto p-1.5">
-                    <CommandPrimitive.Empty className="py-4 text-center text-xs text-game-ink-500">
+                    <CommandPrimitive.Empty className="py-4 text-center text-[13px] text-ink-2">
                       No results found
                     </CommandPrimitive.Empty>
 
@@ -195,9 +201,9 @@ export function Eu5Toolbar() {
                           <CommandPrimitive.Item
                             key={`country-${result.id}`}
                             onSelect={() => void handleSelect(result)}
-                            className="flex cursor-default items-center gap-2 rounded-plate px-2.5 py-2 text-[12.5px] text-game-ink-300 outline-none select-none aria-selected:bg-game-panel-hover aria-selected:text-game-ink-100"
+                            className="flex cursor-default items-center gap-2 px-2.5 py-1.5 text-sm text-ink outline-none select-none aria-selected:bg-hover"
                           >
-                            <span className="shrink-0 font-game-num text-[12px] text-game-ink-500">
+                            <span className="shrink-0 font-game-num text-xs text-ink-2">
                               {result.tag}
                             </span>
                             <span className="truncate">{result.name}</span>
@@ -215,7 +221,7 @@ export function Eu5Toolbar() {
                           <CommandPrimitive.Item
                             key={`location-${result.id}`}
                             onSelect={() => void handleSelect(result)}
-                            className="flex cursor-default items-center rounded-plate px-2.5 py-2 text-[12.5px] text-game-ink-300 outline-none select-none aria-selected:bg-game-panel-hover aria-selected:text-game-ink-100"
+                            className="flex cursor-default items-center px-2.5 py-1.5 text-sm text-ink outline-none select-none aria-selected:bg-hover"
                           >
                             <span className="truncate">{result.name}</span>
                           </CommandPrimitive.Item>
@@ -229,8 +235,28 @@ export function Eu5Toolbar() {
           </CommandPrimitive>
         )}
 
+        {/* The Players preset, hidden on saves with nothing for it to select. It
+            gives way to an open search, but a phone only has room for it there. */}
+        {searchActive === phone && hasPlayers && (
+          <>
+            <span className="h-4 w-px shrink-0 bg-rule" aria-hidden="true" />
+            <button
+              type="button"
+              aria-pressed={selectionState?.preset === "players"}
+              onClick={() => void handleSelectPlayers()}
+              className={cx(
+                "h-7 shrink-0 px-2 text-[13px] font-medium whitespace-nowrap text-ink",
+                "hover:bg-hover aria-pressed:bg-ink aria-pressed:text-paper-2",
+                focusRing,
+              )}
+            >
+              Players
+            </button>
+          </>
+        )}
+
         {/* Shortcuts toggle — always at right edge */}
-        {!searchActive && <Eu5ShortcutPanel />}
+        {!searchActive && !phone && <Eu5ShortcutPanel />}
       </div>
     </div>
   );

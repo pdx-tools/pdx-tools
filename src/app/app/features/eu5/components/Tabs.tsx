@@ -21,7 +21,7 @@ const GameTabsList = React.forwardRef<
   return (
     <TabsPrimitive.List
       ref={ref}
-      className={cx("flex border-b border-game-line-strong", className)}
+      className={cx("flex overflow-x-auto border-b border-game-line-strong", className)}
       {...props}
     />
   );
@@ -42,7 +42,8 @@ const GameTabsTrigger = React.forwardRef<
     <TabsPrimitive.Trigger
       ref={ref}
       className={cx(
-        "relative flex h-8 items-center gap-1 px-3",
+        // A country's six tabs fit the docked inset, and scroll on a phone.
+        "relative flex h-8 items-center gap-1 px-2 sm:px-2.5",
         "font-game-ui text-[12.5px] whitespace-nowrap text-game-ink-500",
         "transition-colors hover:text-game-ink-300",
         "data-[state=active]:text-game-ink-100",

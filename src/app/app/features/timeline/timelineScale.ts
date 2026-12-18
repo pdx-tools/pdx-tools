@@ -55,8 +55,6 @@ export type DensityBar = {
    * quiet year still registers next to a civil war whatever the unit.
    */
   level: number;
-  /** Days after the campaign start of the first change in the bar. */
-  firstDay: number;
 };
 
 /**
@@ -73,12 +71,10 @@ export function buildDensity(
   if (totalDays <= 0 || width <= 0) return [];
   const buckets = Math.max(1, Math.floor(width / bucketPx));
   const counts = new Float64Array(buckets);
-  const firstDays = new Int32Array(buckets).fill(-1);
   for (let i = 0; i < changeDays.length; i++) {
     const day = changeDays[i];
     const bucket = Math.min(buckets - 1, Math.floor((day / totalDays) * buckets));
     counts[bucket] += changeCounts[i] ?? 1;
-    if (firstDays[bucket] < 0) firstDays[bucket] = day;
   }
 
   const level = densityLevel(counts);
@@ -86,7 +82,7 @@ export function buildDensity(
   const w = width / buckets;
   for (let i = 0; i < buckets; i++) {
     if (counts[i] === 0) continue;
-    bars.push({ x: i * w, w, level: level(counts[i]), firstDay: firstDays[i] });
+    bars.push({ x: i * w, w, level: level(counts[i]) });
   }
   return bars;
 }

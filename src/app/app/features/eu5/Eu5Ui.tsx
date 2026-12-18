@@ -1,9 +1,22 @@
 import { CampaignAnalysisProvider } from "./history/CampaignAnalysisProvider";
 import { useMapHistory } from "./history/context";
-import "@fontsource/public-sans/latin-400.css";
-import "@fontsource/public-sans/latin-500.css";
-import "@fontsource/public-sans/latin-600.css";
-import "@fontsource/public-sans/latin-700.css";
+import "@fontsource/sofia-sans/latin-400.css";
+import "@fontsource/sofia-sans/latin-500.css";
+import "@fontsource/sofia-sans/latin-600.css";
+import "@fontsource/sofia-sans/latin-700.css";
+import "@fontsource/sofia-sans/latin-ext-400.css";
+import "@fontsource/sofia-sans/latin-ext-500.css";
+import "@fontsource/sofia-sans/latin-ext-600.css";
+import "@fontsource/sofia-sans/latin-ext-700.css";
+import "@fontsource/sofia-sans-semi-condensed/latin-400.css";
+import "@fontsource/sofia-sans-semi-condensed/latin-500.css";
+import "@fontsource/sofia-sans-semi-condensed/latin-600.css";
+import "@fontsource/sofia-sans-semi-condensed/latin-700.css";
+import "@fontsource/sofia-sans-semi-condensed/latin-ext-400.css";
+import "@fontsource/sofia-sans-semi-condensed/latin-ext-500.css";
+import "@fontsource/sofia-sans-semi-condensed/latin-ext-600.css";
+import "@fontsource/sofia-sans-semi-condensed/latin-ext-700.css";
+// The letters that Sofia Sans lacks, such as those of "Đại Việt".
 import "@fontsource/public-sans/latin-ext-400.css";
 import "@fontsource/public-sans/latin-ext-500.css";
 import "@fontsource/public-sans/latin-ext-600.css";
@@ -12,11 +25,11 @@ import "@fontsource/public-sans/vietnamese-400.css";
 import "@fontsource/public-sans/vietnamese-500.css";
 import "@fontsource/public-sans/vietnamese-600.css";
 import "@fontsource/public-sans/vietnamese-700.css";
-import { memo, useEffect } from "react";
-import { cx } from "class-variance-authority";
-import { focusRing } from "@/components/game/focusRing";
-import { Eu5ControlPanel } from "./control-panel/Eu5ControlPanel";
-import { Eu5InsightPanel, MAP_MODE_TITLES } from "./Eu5InsightPanel";
+import { memo, useCallback, useEffect, useRef } from "react";
+import { Plate } from "@/components/atlas/Plate";
+import { PlateTopLine, TitleBlock } from "@/components/atlas/TitleBlock";
+import { mapTheme, useColorScheme } from "@/components/atlas/colorScheme";
+import { Eu5Inset } from "./Eu5Inset";
 import { Eu5Loading, Eu5StepProgress } from "./Eu5Loading";
 import { developerLog } from "@/lib/log";
 import { ogImageUrl } from "@/lib/media";
@@ -27,24 +40,24 @@ import {
   useEu5CursorHint,
   useEu5Context,
   useEu5Engine,
-  useEu5GroupSave,
-  useEu5InsightPanelOpen,
-  useEu5MapMode,
-  useSetEu5InsightPanelOpen,
+  useEu5SelectionPress,
+  useSetEu5PlateCover,
 } from "./store";
-import { useFrameSelection } from "./useFrameSelection";
+import { useClearArea, useFrameSubject } from "./useJumpToEntity";
 import type { Eu5SaveInput } from "./store/types";
 import { Eu5CursorTooltip } from "./Eu5CursorTooltip";
 import { useCursorPosition } from "@/hooks/useCursorPosition";
 import { Eu5ErrorDisplay } from "./Eu5ErrorDisplay";
 import { Eu5Toolbar } from "./Eu5Toolbar";
-import { Eu5SelectionPill } from "./Eu5SelectionPill";
 import { BoxSelectOverlay } from "./BoxSelectOverlay";
-import { useMapNamesKey } from "./useMapNamesKey";
-import { TimelineBar } from "./timeline/TimelineBar";
+import { Eu5DateRule } from "./timeline/Eu5DateRule";
+import { Eu5MapTools } from "./plate/Eu5MapTools";
+import { Eu5SaveMenu } from "./plate/Eu5SaveMenu";
+import { AddSavesInputs, useAddEu5Saves } from "./plate/AddCampaignSaves";
+import { ModeMenu } from "./plate/ModeMenu";
+import { Legend } from "./plate/Legend";
 import { useCanvasCourierSurface } from "@/lib/canvas_courier";
 import type { CanvasCourierHost } from "@/lib/canvas_courier";
-import ChevronLeftIcon from "@heroicons/react/24/solid/ChevronLeftIcon";
 import type { CursorPosition } from "@/components/CursorTooltip";
 import { GameThemeProvider } from "@/components/GameThemeProvider";
 import { Eu5CampaignProvider } from "./campaign";
@@ -73,7 +86,7 @@ export const Eu5Ui = ({ save }: Eu5UiProps) => {
 
   return (
     <GameThemeProvider theme="eu5">
-      <div className="absolute inset-0 bg-game-page" />
+      <div className="absolute inset-0 bg-paper" />
 
       <div className="absolute inset-0 overflow-hidden" ref={surfaceRef} />
 
@@ -102,33 +115,6 @@ export const Eu5Ui = ({ save }: Eu5UiProps) => {
   );
 };
 
-const InsightPanelTab = ({ onOpen }: { onOpen: () => void }) => {
-  const mapMode = useEu5MapMode();
-  const selectionState = useEu5SelectionState();
-  const preview = useMapHistory()?.preview;
-  const label =
-    (!preview && selectionState?.isEmpty === false ? selectionState.scopeDisplayName : null) ??
-    MAP_MODE_TITLES[mapMode] ??
-    "Insights";
-
-  return (
-    <div className="pointer-events-auto absolute top-4 right-4 z-20 rounded-panel border border-game-line-strong bg-game-overlay p-1.5 font-game-ui shadow-xl backdrop-blur-md">
-      <button
-        type="button"
-        onClick={onOpen}
-        aria-label={`Open ${label} panel`}
-        className={cx(
-          "flex h-7 max-w-56 items-center gap-2 rounded-control px-2 text-game-ink-500 transition-colors duration-150 hover:bg-game-panel-hover hover:text-game-ink-100",
-          focusRing,
-        )}
-      >
-        <ChevronLeftIcon className="h-3.5 w-3.5 shrink-0" />
-        <span className="truncate font-game-num text-game-label uppercase">{label}</span>
-      </button>
-    </div>
-  );
-};
-
 function saveFilename(save: Eu5SaveInput): string {
   return save.kind === "file" ? save.file.name : save.name;
 }
@@ -144,48 +130,40 @@ const Eu5UiContent = ({
   /** The next save of the campaign loads, and this save no longer takes input. */
   busy: boolean;
 }) => {
-  const insightOpen = useEu5InsightPanelOpen();
-  const setInsightOpen = useSetEu5InsightPanelOpen();
+  const clearArea = useClearArea();
+  const frameSubject = useFrameSubject();
+  const setPlateCover = useSetEu5PlateCover();
+  const setTopCover = useCallback((px: number) => setPlateCover("top", px), [setPlateCover]);
+  const scheme = useColorScheme();
+  const isEmpty = useEu5SelectionState()?.isEmpty ?? true;
+  const selectionPress = useEu5SelectionPress();
+  const store = useEu5Context();
   const cursorHint = useEu5CursorHint();
   const engine = useEu5Engine();
   const preview = useMapHistory()?.preview;
-  const groupSave = useEu5GroupSave();
-  const store = useEu5Context();
-  const frameSelection = useFrameSelection();
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) {
-        return;
-      }
-      if (event.key !== "Escape" || busy || preview) return;
-      // Esc takes off a focus, then the selection. The players are the
-      // default scope of a group's save, so there Esc goes back to them.
-      // With nothing selected ("All"), Esc does nothing. Esc does not move
-      // the map.
-      const selection = engine.getState().selectionState;
-      if (selection == null || selection.isEmpty) return;
-      if (!groupSave || selection.focusedLocation != null) {
-        void engine.commands.clearFocusOrSelection();
-      } else if (selection.preset !== "players") {
-        void engine.commands.selectPlayers();
-      }
-    };
-
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [engine, busy, preview, groupSave]);
-
-  useMapNamesKey(busy);
+  const addSaves = useAddEu5Saves();
 
   useEffect(() => {
     host.setCursor(cursorHint);
   }, [cursorHint, host]);
 
-  // Wait for the first layout, because the frame stays clear of the timeline bar.
   useEffect(() => {
-    if (store.getState().openedOnPlayers) void frameSelection();
-  }, [store, frameSelection]);
+    engine.trigger.setMapTheme(mapTheme());
+  }, [engine, scheme]);
+
+  // A first press opens the inset, which can cover the place that was pressed.
+  const wasEmptyRef = useRef(isEmpty);
+  useEffect(() => {
+    if (!isEmpty && wasEmptyRef.current && selectionPress) {
+      void engine.trigger.revealPress(selectionPress, clearArea());
+    }
+    wasEmptyRef.current = isEmpty;
+  }, [isEmpty, selectionPress, clearArea, engine]);
+
+  // Wait for the first layout, because the frame stays clear of the inset.
+  useEffect(() => {
+    if (store.getState().openedOnPlayers) frameSubject();
+  }, [store, frameSubject]);
 
   return (
     <div
@@ -195,20 +173,26 @@ const Eu5UiContent = ({
       inert={busy && !preview}
       aria-busy={busy || undefined}
     >
-      {/* Left sidebar — always visible */}
-      <Eu5ControlPanel />
-
-      {/* Right panel — slides off right edge when closed */}
-      <Eu5InsightPanel open={insightOpen} onClose={() => setInsightOpen(false)} />
-
-      {!insightOpen ? <InsightPanelTab onOpen={() => setInsightOpen(true)} /> : null}
-
       {/* Canvas overlays */}
       <BoxSelectOverlay />
       {!preview ? <Eu5CursorTooltip cursorRef={cursorRef} /> : null}
-      {!preview ? <Eu5SelectionPill /> : null}
-      <TimelineBar />
-      {!preview ? <Eu5Toolbar /> : null}
+
+      <AddSavesInputs saves={addSaves} />
+      <Plate margin={<Eu5DateRule addSaves={addSaves} />}>
+        <PlateTopLine
+          title={
+            <TitleBlock
+              save={<Eu5SaveMenu addSaves={addSaves} />}
+              lens={<ModeMenu />}
+              legend={<Legend />}
+            />
+          }
+          search={!preview ? <Eu5Toolbar /> : null}
+          tools={<Eu5MapTools />}
+          onHeight={setTopCover}
+        />
+        <Eu5Inset />
+      </Plate>
     </div>
   );
 };

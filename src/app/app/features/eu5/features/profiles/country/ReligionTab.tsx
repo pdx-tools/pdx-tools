@@ -5,7 +5,7 @@ import type { CountryReligionSection, ReligionShare } from "@/wasm/wasm_eu5";
 import { EChart } from "@/components/viz";
 import type { EChartsOption } from "@/components/viz";
 import { escapeEChartsHtml } from "@/components/viz/EChart";
-import { chartTooltip } from "@/components/viz/echartsTheme";
+import { useChartChrome } from "@/components/viz/echartsTheme";
 import { SectionTitle } from "../../../components";
 
 export function ReligionTabContent({ data }: { data: CountryReligionSection }) {
@@ -26,6 +26,7 @@ export function ReligionTabContent({ data }: { data: CountryReligionSection }) {
 }
 
 function ReligionStackedBars({ breakdown }: { breakdown: ReligionShare[] }) {
+  const chrome = useChartChrome();
   const totalLocations = breakdown.reduce((s, r) => s + r.locationCount, 0);
   const totalPopulation = breakdown.reduce((s, r) => s + r.population, 0);
 
@@ -54,7 +55,7 @@ function ReligionStackedBars({ breakdown }: { breakdown: ReligionShare[] }) {
         axisTick: { show: false },
       },
       tooltip: {
-        ...chartTooltip,
+        ...chrome.tooltip,
         trigger: "axis",
         appendToBody: true,
         axisPointer: { type: "shadow" },
@@ -86,7 +87,7 @@ function ReligionStackedBars({ breakdown }: { breakdown: ReligionShare[] }) {
         itemStyle: { color: r.colorHex },
       })),
     };
-  }, [breakdown, totalLocations, totalPopulation]);
+  }, [chrome, breakdown, totalLocations, totalPopulation]);
 
   return <EChart option={option} style={{ height: "86px", width: "100%" }} />;
 }

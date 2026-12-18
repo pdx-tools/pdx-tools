@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { EChart } from "@/components/viz";
 import type { EChartsOption } from "@/components/viz";
-import { chartTooltip, neutralMark } from "@/components/viz/echartsTheme";
+import { neutralMark, useChartChrome } from "@/components/viz/echartsTheme";
 import type { CountryUnrealizedTaxBase } from "@/wasm/wasm_eu5";
 import { formatInt } from "@/lib/format";
 import { formatPercentTick } from "../../numberFormatting";
@@ -11,6 +11,7 @@ const BUCKET_WIDTH = 5;
 const MAX_BUCKET = 100;
 
 export function RealizationHistogram({ countries }: { countries: CountryUnrealizedTaxBase[] }) {
+  const chrome = useChartChrome();
   const { buckets, zeroWealthCount } = useMemo(() => {
     const ratios = countries
       .filter((c) => c.totalWealth > 0)
@@ -44,7 +45,7 @@ export function RealizationHistogram({ countries }: { countries: CountryUnrealiz
         minInterval: 1,
       },
       tooltip: {
-        ...chartTooltip,
+        ...chrome.tooltip,
         trigger: "item",
         formatter: (params) => {
           if (Array.isArray(params)) return "";
@@ -63,7 +64,7 @@ export function RealizationHistogram({ countries }: { countries: CountryUnrealiz
         },
       ],
     };
-  }, [buckets]);
+  }, [chrome, buckets]);
 
   return (
     <div>

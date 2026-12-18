@@ -19,7 +19,7 @@ import {
 } from "../../numberFormatting";
 import { Figure } from "../../components/Figure";
 import { escapeEChartsHtml } from "@/components/viz/EChart";
-import { chartTooltip, markGap, ordinalRamp } from "@/components/viz/echartsTheme";
+import { useChartChrome } from "@/components/viz/echartsTheme";
 import { InsightReadout, InsightReadoutSkeleton, ReadoutFigure } from "../InsightReadout";
 import { useEu5SelectionTrigger } from "../profiles/useEu5Trigger";
 import { LocationLink } from "../profiles/LocationLink";
@@ -32,17 +32,6 @@ import {
 import { useEu5EntityChartEvents } from "./useEntityChartEvents";
 import { CountryScatter } from "./countryScatter";
 import type { CountryPoint } from "./countryScatter";
-
-const BACK_LABEL = "Control";
-
-// The chart omits the engine's `perfect` band, so use four steps for four bars.
-const BAND_COLORS = ordinalRamp(4);
-const CONTROL_BANDS = [
-  { id: "superficial", label: "<25%", color: BAND_COLORS[0] },
-  { id: "functional", label: "25-50%", color: BAND_COLORS[1] },
-  { id: "effective", label: "50-75%", color: BAND_COLORS[2] },
-  { id: "great", label: "75-90%", color: BAND_COLORS[3] },
-] as const;
 
 function ControlScopeHeader({ data }: { data?: ControlScopeSummary }) {
   if (!data) return <InsightReadoutSkeleton />;
@@ -134,6 +123,7 @@ function countryBarTooltip(country: BarRow): string {
 }
 
 function ControlLossBars({ countries }: { countries: CountryControlBarSummary[] }) {
+  const chrome = useChartChrome();
   const rows = useMemo(
     () =>
       countries.map((c) => {
@@ -161,6 +151,8 @@ function ControlLossBars({ countries }: { countries: CountryControlBarSummary[] 
   );
 
   const option = useMemo((): EChartsOption => {
+    // The chart omits the engine's `perfect` band: four steps for four bars.
+    const band = chrome.ordinal;
     return {
       dataset: {
         source: rows,
@@ -169,10 +161,10 @@ function ControlLossBars({ countries }: { countries: CountryControlBarSummary[] 
       legend: {
         bottom: 0,
         data: [
-          { name: "Superficial (<25%)", itemStyle: { color: CONTROL_BANDS[0].color } },
-          { name: "Functional (25-50%)", itemStyle: { color: CONTROL_BANDS[1].color } },
-          { name: "Effective (50-75%)", itemStyle: { color: CONTROL_BANDS[2].color } },
-          { name: "Great (75-90%)", itemStyle: { color: CONTROL_BANDS[3].color } },
+          { name: "Superficial (<25%)", itemStyle: { color: band[0] } },
+          { name: "Functional (25-50%)", itemStyle: { color: band[1] } },
+          { name: "Effective (50-75%)", itemStyle: { color: band[2] } },
+          { name: "Great (75-90%)", itemStyle: { color: band[3] } },
         ],
       },
       grid: { left: 110, right: 24, top: 10, bottom: 48 },
@@ -185,7 +177,7 @@ function ControlLossBars({ countries }: { countries: CountryControlBarSummary[] 
         axisLabel: { width: 100 },
       },
       tooltip: {
-        ...chartTooltip,
+        ...chrome.tooltip,
         trigger: "axis",
         axisPointer: { type: "shadow" },
         formatter: (params) => {
@@ -202,32 +194,32 @@ function ControlLossBars({ countries }: { countries: CountryControlBarSummary[] 
           type: "bar",
           stack: "loss",
           encode: { x: "superficial", y: "name", itemId: "id" },
-          itemStyle: { color: CONTROL_BANDS[0].color, ...markGap },
+          itemStyle: { color: band[0], ...chrome.gap },
         },
         {
           name: "Functional (25-50%)",
           type: "bar",
           stack: "loss",
           encode: { x: "functional", y: "name", itemId: "id" },
-          itemStyle: { color: CONTROL_BANDS[1].color, ...markGap },
+          itemStyle: { color: band[1], ...chrome.gap },
         },
         {
           name: "Effective (50-75%)",
           type: "bar",
           stack: "loss",
           encode: { x: "effective", y: "name", itemId: "id" },
-          itemStyle: { color: CONTROL_BANDS[2].color, ...markGap },
+          itemStyle: { color: band[2], ...chrome.gap },
         },
         {
           name: "Great (75-90%)",
           type: "bar",
           stack: "loss",
           encode: { x: "great", y: "name", itemId: "id" },
-          itemStyle: { color: CONTROL_BANDS[3].color, ...markGap },
+          itemStyle: { color: band[3], ...chrome.gap },
         },
       ],
     };
-  }, [rows]);
+  }, [chrome, rows]);
 
   const events = useEu5EntityChartEvents({
     kind: "country",
@@ -293,7 +285,7 @@ function ControlTopLocations({ locations }: { locations: ControlTopLocation[] })
         meta: Eu5DataTable.meta({ headerLabel: "Location", variant: "pin" }),
         cell: ({ row }) => {
           const loc = row.original;
-          return <LocationLink location={loc.location} backLabel={BACK_LABEL} />;
+          return <LocationLink location={loc.location} />;
         },
       }),
       columnHelper.accessor("owner", {
@@ -301,9 +293,7 @@ function ControlTopLocations({ locations }: { locations: ControlTopLocation[] })
         sortFn: (a, b) =>
           a.original.owner.country.name.localeCompare(b.original.owner.country.name),
         meta: Eu5DataTable.meta({ headerLabel: "Owner" }),
-        cell: ({ row }) => (
-          <CountryLink country={row.original.owner} aligned backLabel={BACK_LABEL} />
-        ),
+        cell: ({ row }) => <CountryLink country={row.original.owner} aligned />,
       }),
       columnHelper.accessor("control", {
         sortFn: "basic",
@@ -318,7 +308,7 @@ function ControlTopLocations({ locations }: { locations: ControlTopLocation[] })
       }),
       columnHelper.accessor("development", {
         sortFn: "basic",
-        meta: Eu5DataTable.meta({ headerLabel: "Development", variant: "num" }),
+        meta: Eu5DataTable.meta({ secondary: true, headerLabel: "Development", variant: "num" }),
         cell: (info) => (
           <Eu5DataTable.NumericCell>{formatFixed(info.getValue(), 1)}</Eu5DataTable.NumericCell>
         ),
@@ -332,7 +322,7 @@ function ControlTopLocations({ locations }: { locations: ControlTopLocation[] })
       }),
       columnHelper.accessor("population", {
         sortFn: "basic",
-        meta: Eu5DataTable.meta({ headerLabel: "Population", variant: "num" }),
+        meta: Eu5DataTable.meta({ secondary: true, headerLabel: "Population", variant: "num" }),
         cell: (info) => (
           <Eu5DataTable.NumericCell>{formatFixed(info.getValue(), 0)}</Eu5DataTable.NumericCell>
         ),

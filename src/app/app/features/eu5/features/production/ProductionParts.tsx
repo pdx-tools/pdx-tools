@@ -5,7 +5,7 @@ import { cx } from "class-variance-authority";
 import { createColumnHelper } from "@/lib/tanstack-table";
 import type { AppColumnDef, AppTable } from "@/lib/tanstack-table";
 import { Tooltip } from "@/components/Tooltip";
-import { divergingPoles } from "@/components/viz/echartsTheme";
+import { divergingPoles, seriesColor } from "@/components/viz/echartsTheme";
 import type { GoodRef, ProductionGoodRow } from "@/wasm/wasm_eu5";
 import { Eu5DataTable, Eu5MapDataTable, GameSegmented } from "../../components";
 import { limitRows } from "../../components/Eu5DataTable";
@@ -16,7 +16,7 @@ import { Eu5InsightEmptyState } from "../Eu5InsightState";
 import { Eu5Icon } from "../../components/icons/Eu5Icon";
 import type { Eu5MapHoverTarget } from "../../useEu5MapHoverTarget";
 import { formatExactPercent, formatFixed, formatPercent, formatRank } from "../../numberFormatting";
-import { goodProfileEntry, usePanelNav, useTableExpanded } from "../profiles/PanelNavContext";
+import { usePanelNav, useTableExpanded } from "../profiles/PanelNavContext";
 import type { GoodOrigin, ProductionBasis } from "../profiles/PanelNavContext";
 
 /** The rows a ranked table shows before "Show all" */
@@ -32,11 +32,11 @@ export function share(part: number, whole: number) {
 
 export type Sources = { rgo: number; buildings: number; base: number };
 
-const SOURCES: { key: keyof Sources; label: string; swatch: string }[] = [
+const SOURCES: { key: keyof Sources; label: string; color: string }[] = [
   // Fixed slots by key, so a source keeps its color whichever sources a good has.
-  { key: "rgo", label: "RGOs", swatch: "bg-game-chart-1" },
-  { key: "buildings", label: "Buildings", swatch: "bg-game-chart-2" },
-  { key: "base", label: "Base production", swatch: "bg-game-chart-3" },
+  { key: "rgo", label: "RGOs", color: seriesColor(0) },
+  { key: "buildings", label: "Buildings", color: seriesColor(1) },
+  { key: "base", label: "Base production", color: seriesColor(2) },
 ];
 
 /** Where output came from, as a legend of shares: for a readout. */
@@ -59,7 +59,8 @@ export function SourceSplit({ sources }: { sources: Sources }) {
           {i > 0 && <span className="text-game-ink-500">·</span>}
           <span
             aria-hidden="true"
-            className={cx("inline-block size-2 self-center rounded-[1px]", source.swatch)}
+            className="inline-block size-2 self-center rounded-[1px]"
+            style={{ backgroundColor: source.color }}
           />
           <span className="font-game-ui text-[12px] text-game-ink-300">{source.label}</span>
           <span className="font-game-num text-[12px] font-medium text-game-ink-100 tabular-nums">
@@ -101,26 +102,13 @@ export function BasisToggle() {
 }
 
 /** A good that opens who made it, marking where it was opened from */
-export function GoodLink({
-  good,
-  origin,
-  backLabel,
-}: {
-  good: GoodRef;
-  origin?: GoodOrigin;
-  /** The label of Back, when the panel's root has none yet */
-  backLabel?: string;
-}) {
+export function GoodLink({ good, origin }: { good: GoodRef; origin?: GoodOrigin }) {
   const nav = usePanelNav();
   return (
     <button
       type="button"
-      onClick={() =>
-        nav.pushMany(
-          [goodProfileEntry(good, origin)],
-          nav.stack.length === 0 ? backLabel : undefined,
-        )
-      }
+      data-row-name=""
+      onClick={() => nav.pushGood(good, origin)}
       className={cx(
         entityLinkControl,
         "inline-flex max-w-full min-w-0 cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-left align-middle",
@@ -239,7 +227,10 @@ export function supplyBalance(supply: number, demand: number) {
   return demand > 0 ? supply / demand - 1 : Infinity;
 }
 
-/** A balance: a surplus in the cool pole, a shortage in the warm, as on Supply & demand */
+/**
+ * A balance, keyed by a mark: a surplus in the cool pole, a shortage in the
+ * warm, as on Supply & demand. The poles are too light for text.
+ */
 export function BalanceCell({ balance }: { balance: number }) {
   if (!Number.isFinite(balance)) {
     return <span className="font-game-ui text-[12px] text-game-ink-500">no demand</span>;
@@ -252,12 +243,18 @@ export function BalanceCell({ balance }: { balance: number }) {
         ? divergingPoles.warm
         : undefined;
   return (
-    <Eu5DataTable.NumericCell
-      className={color ? undefined : "text-game-ink-500"}
-      style={color ? { color } : undefined}
-    >
-      {signedPercent(balance)}
-    </Eu5DataTable.NumericCell>
+    <span className="inline-flex items-center justify-end gap-1.5">
+      {color && (
+        <span
+          aria-hidden="true"
+          className="size-2 rounded-[1px]"
+          style={{ backgroundColor: color }}
+        />
+      )}
+      <Eu5DataTable.NumericCell className={color ? undefined : "text-game-ink-500"}>
+        {signedPercent(balance)}
+      </Eu5DataTable.NumericCell>
+    </span>
   );
 }
 
@@ -359,6 +356,7 @@ export function TopRowsTable<T extends object>({
           <Eu5DataTable.SummaryRow>
             {columns.map((column) => {
               const id = column.id ?? "";
+              const secondary = column.meta?.eu5?.secondary;
               if (id === labelColumn) {
                 return (
                   <Eu5DataTable.SummaryCell key={id}>
@@ -375,7 +373,11 @@ export function TopRowsTable<T extends object>({
               }
               const figure = figures?.[id];
               return (
-                <Eu5DataTable.SummaryCell key={id} variant={figure ? "num" : undefined}>
+                <Eu5DataTable.SummaryCell
+                  key={id}
+                  variant={figure ? "num" : undefined}
+                  secondary={secondary}
+                >
                   {figure ? (
                     <span className="whitespace-nowrap text-game-ink-500">{figure}</span>
                   ) : null}
@@ -435,7 +437,6 @@ export function ProductionGoodsTable({
   goods,
   basis,
   origin,
-  backLabel,
   ranked,
   worldShare = true,
   localPrice,
@@ -444,7 +445,6 @@ export function ProductionGoodsTable({
   goods: ProductionGoodRow[];
   basis: ProductionBasis;
   origin?: GoodOrigin;
-  backLabel?: string;
   /** After each good's share of the world, its rank among the countries or markets that made it */
   ranked?: boolean;
   /** Show each good's share of the world's units; not for the world itself */
@@ -475,9 +475,7 @@ export function ProductionGoodsTable({
         id: "good",
         sortFn: "name",
         meta: Eu5DataTable.meta({ headerLabel: "Good" }),
-        cell: ({ row }) => (
-          <GoodLink good={row.original.good} origin={origin} backLabel={backLabel} />
-        ),
+        cell: ({ row }) => <GoodLink good={row.original.good} origin={origin} />,
       }),
       goodColumns.accessor("value", {
         id: "value",
@@ -539,6 +537,8 @@ export function ProductionGoodsTable({
               meta: Eu5DataTable.meta({
                 headerLabel: "% of world",
                 variant: "num",
+                // A market's price and balance take its place in the docked inset
+                secondary: localPrice,
                 exact: formatExactPercent,
                 width: 100,
               }),
@@ -559,7 +559,7 @@ export function ProductionGoodsTable({
           ]
         : []),
     ],
-    [origin, backLabel, ranked, worldShare, localPrice, estimate, basis, digits],
+    [origin, ranked, worldShare, localPrice, estimate, basis, digits],
   );
 
   return (
@@ -568,7 +568,7 @@ export function ProductionGoodsTable({
       columns={columns}
       initialSort="value"
       getRowId={(row) => row.good.key}
-      noun="goods made"
+      noun="goods"
       labelColumn="good"
       other={(rest) => ({
         value: `${estimate && basis === "market" ? "\u2248" : ""}${money(

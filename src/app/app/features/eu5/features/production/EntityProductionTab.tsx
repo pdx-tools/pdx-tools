@@ -24,7 +24,7 @@ export function EntityProductionTab({
   data: ProductionGoodsData | null | undefined;
   error: Error | undefined;
   loading: boolean;
-  /** The country or market, whose name is the label of Back from a good */
+  /** The country or market, which the page of a good opened from here marks */
   origin: GoodOrigin;
 }) {
   const name = origin.name;
@@ -88,7 +88,6 @@ export function EntityProductionTab({
           goods={data.goods}
           basis={basis}
           origin={origin}
-          backLabel={`${name} · Production`}
           ranked
           localPrice={!country}
           estimate={country}

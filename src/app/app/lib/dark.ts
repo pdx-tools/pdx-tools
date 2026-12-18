@@ -1,3 +1,6 @@
+import { currentColorScheme } from "@/components/atlas/colorScheme";
+
+/** True when the page is dark. */
 export function isDarkMode() {
-  return !!window.matchMedia?.("(prefers-color-scheme: dark)").matches;
+  return currentColorScheme() === "dark";
 }

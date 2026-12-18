@@ -34,6 +34,7 @@ import appleIconUrl from "./components/head/apple-touch-icon.png";
 import faviconSvgUrl from "./components/head/favicon.svg?no-inline";
 import social from "./components/landing/social.png";
 import { ErrorDisplay } from "@/features/errors";
+import { colorSchemeScript, useColorScheme } from "@/components/atlas/colorScheme";
 
 export const links: LinksFunction = () => [
   { rel: "stylesheet", href: tailwind },
@@ -52,12 +53,18 @@ export const meta: MetaFunction = () =>
   });
 
 export function Layout({ children }: { children: React.ReactNode }) {
+  // The script shows the scheme before React hydrates, and React keeps it when
+  // it builds the document again, as for an error page.
+  const scheme = useColorScheme();
   return (
-    <html lang="en" className="h-full">
+    <html lang="en" className="h-full" data-theme={scheme} suppressHydrationWarning>
       <head>
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta name="color-scheme" content="light dark" />
+        {/* The server and client bundles compile the script's source
+            differently, and it has run by the time React hydrates. */}
+        <script suppressHydrationWarning dangerouslySetInnerHTML={{ __html: colorSchemeScript }} />
         <Meta />
         <Links />
       </head>

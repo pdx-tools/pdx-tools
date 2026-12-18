@@ -1,5 +1,6 @@
 import { formatFloat, formatInt } from "@/lib/format";
 import type { GradientConfig, MapMode } from "@/wasm/wasm_eu5";
+import { RampLegend } from "@/components/atlas/TitleBlock";
 import { useEu5PaletteGradients } from "../../store";
 
 function formatValue(mode: MapMode, value: number): string {
@@ -29,18 +30,14 @@ type Props = {
 
 export function GradientLegend({ mode, gradient }: Props) {
   const paletteGradients = useEu5PaletteGradients();
-
   return (
-    <div className="flex flex-col gap-1 px-3.5 pb-2">
-      <div
-        className="h-1.5 w-full rounded-full"
-        style={{ background: paletteGradients[gradient.palette] }}
-      />
-      <div className="flex justify-between font-game-num text-[12px] text-game-ink-500">
-        <span>{formatValue(mode, gradient.minValue)}</span>
-        <span>{formatValue(mode, gradient.midValue)}</span>
-        <span>{formatValue(mode, gradient.maxValue)}</span>
-      </div>
-    </div>
+    <RampLegend
+      background={paletteGradients[gradient.palette]}
+      labels={[
+        formatValue(mode, gradient.minValue),
+        formatValue(mode, gradient.midValue),
+        formatValue(mode, gradient.maxValue),
+      ]}
+    />
   );
 }

@@ -1,20 +1,28 @@
 import { useMapHistory } from "./history/context";
+import { Fragment, useCallback } from "react";
 import type React from "react";
-import { useCallback } from "react";
-import { ResizablePanel } from "./components/ResizablePanel";
-import type { ActiveProfileIdentity, EntityHeader, GoodRef } from "@/wasm/wasm_eu5";
+import { cx } from "class-variance-authority";
+import { Inset } from "@/components/atlas/Inset";
+import { atlasTextButton } from "@/components/atlas/buttons";
+import { MAP_MODES } from "./plate/modeConfig";
+import type { ActiveProfileIdentity, EntityHeader, GoodRef, MapMode } from "@/wasm/wasm_eu5";
 import { formatInt } from "@/lib/format";
 import { Figure } from "./components/Figure";
 import { Eu5Flag } from "./components/flags/Eu5Flag";
 import { Eu5Icon } from "./components/icons/Eu5Icon";
-import { formatLongDate } from "@/features/timeline/date";
+import { formatPlateDate } from "@/features/timeline/date";
 import {
+  useEu5Engine,
+  useEu5GroupSave,
+  useEu5InsetOpen,
   useEu5MapMode,
   useEu5SaveDate,
   useEu5SelectionState,
   useEu5TimelineLive,
   useEu5World,
-  useSetEu5InsightPanelWidth,
+  useSetEu5InsetOpen,
+  useEu5InsetPicks,
+  useSetEu5PlateCover,
 } from "./store";
 import { StateEfficacyInsight } from "./features/insights/StateEfficacy";
 import { ControlInsight } from "./features/insights/Control";
@@ -30,141 +38,184 @@ import { RgoInsight } from "./features/insights/Rgo";
 import { PoliticalInsight } from "./features/insights/Political";
 import { GoodProduction } from "./features/production/GoodProduction";
 import { EntityProfileRoot } from "./features/profiles";
-import { PanelNavProvider, usePanelNav } from "./features/profiles/PanelNavContext";
-import { Breadcrumb } from "./features/profiles/Breadcrumb";
+import { PanelNavProvider, entryName, usePanelNav } from "./features/profiles/PanelNavContext";
 import { useEu5Trigger } from "./features/profiles/useEu5Trigger";
 
-type Eu5InsightPanelProps = {
-  open: boolean;
-  onClose: () => void;
-};
-
-export function Eu5InsightPanel({ open, onClose }: Eu5InsightPanelProps) {
-  const preview = useMapHistory()?.preview;
-  const setInsightPanelWidth = useSetEu5InsightPanelWidth();
-  const handleWidthChange = useCallback(
-    (width: number) => setInsightPanelWidth(width),
-    [setInsightPanelWidth],
-  );
-
-  // The ring comes from ResizablePanel's own controls; this only styles the plate.
-  const btnCx =
-    "border border-game-line bg-game-panel-2 text-game-ink-500 hover:bg-game-panel-hover hover:text-game-ink-100";
-
+/**
+ * The inset: today's insight and profile content in the plate's framed
+ * box. The head holds the path above the subject, whose name heads the
+ * body; off the save date, the one stamp sits under that name.
+ */
+export function Eu5Inset() {
   return (
     <PanelNavProvider>
-      <ResizablePanel.Root
-        open={open}
-        onClose={onClose}
-        side="right"
-        defaultWidth={640}
-        collapseThreshold={256}
-        maxWidth={1920}
-        onWidthChange={handleWidthChange}
-        className="border-l border-game-line-strong bg-game-panel"
-      >
-        <ResizablePanel.Header className="border-b border-game-line">
-          <ResizablePanel.CloseButton className={btnCx} />
-          <div className="min-w-0 flex-1">
-            {preview ? "Campaign overview" : <InsightPanelTitle />}
-          </div>
-          <ResizablePanel.MaximizeButton className={btnCx} />
-        </ResizablePanel.Header>
-        {/* Don't render panel content until open as panels can be very expensive to render with large charts */}
-        <ResizablePanel.Content>{open ? <PanelContentInner /> : null}</ResizablePanel.Content>
-      </ResizablePanel.Root>
+      <Eu5InsetFrame />
     </PanelNavProvider>
   );
 }
 
-function PanelContentInner() {
+type PathLevel = { label: string; pop: () => void };
+
+function Eu5InsetFrame() {
+  const open = useEu5InsetOpen();
+  const setOpen = useSetEu5InsetOpen();
+  const picks = useEu5InsetPicks();
+  const setPlateCover = useSetEu5PlateCover();
+  const setSheetHeight = useCallback((px: number) => setPlateCover("sheet", px), [setPlateCover]);
+  const engine = useEu5Engine();
+  const groupSave = useEu5GroupSave();
   const nav = usePanelNav();
-  const { top, stack } = nav;
-  const selectionState = useEu5SelectionState();
-  const currentMapMode = useEu5MapMode();
+  const selection = useEu5SelectionState();
+  const mapMode = useEu5MapMode();
+  const preview = useMapHistory()?.preview;
+  const lens = MAP_MODES[mapMode].label;
+  const subject = preview ? null : selectionName(selection);
+
+  const focus = preview ? undefined : selection?.focusedLocationDisplayName;
+
+  // The path: the root, the selection, the location focused in it, then each
+  // level a row pushed. A level's descendants go with it, so leaving it pops
+  // them too.
+  const path: PathLevel[] = [
+    {
+      label: preview ? "Campaign overview" : "World",
+      pop: () => (subject ? void engine.commands.clearSelection() : nav.popTo(0)),
+    },
+    ...(subject
+      ? [
+          {
+            label: subject,
+            pop: () => {
+              nav.popTo(0);
+              if (focus != null) void engine.commands.clearFocus();
+            },
+          },
+        ]
+      : []),
+    ...(focus != null ? [{ label: focus, pop: () => nav.popTo(0) }] : []),
+    ...nav.stack.map((entry, i) => ({ label: entryName(entry), pop: () => nav.popTo(i + 1) })),
+  ];
+  const above = path.slice(0, -1);
+  const atRoot = above.length === 0;
+  // The players are the default scope of a group's save, so a step back from
+  // another selection goes to them, and from them there is none.
+  const toPlayers = groupSave && subject !== null && focus == null && nav.stack.length === 0;
+  const onPlayers = toPlayers && selection?.preset === "players";
+  const back = () => {
+    if (nav.stack.length > 0) nav.popTo(nav.stack.length - 1);
+    else if (toPlayers) void engine.commands.selectPlayers();
+    else void engine.commands.clearFocusOrSelection();
+  };
+
+  return (
+    <Inset
+      open={open}
+      onOpenChange={setOpen}
+      picks={picks}
+      label={`${path[path.length - 1].label} \u00b7 ${lens}`}
+      crumbs={above.map((level, i) => (
+        <Fragment key={`${i}:${level.label}`}>
+          {i > 0 && (
+            <span aria-hidden className="text-ink-2">
+              /
+            </span>
+          )}
+          <button type="button" className={cx(atlasTextButton, "truncate")} onClick={level.pop}>
+            {level.label}
+          </button>
+        </Fragment>
+      ))}
+      onBack={atRoot || onPlayers ? undefined : back}
+      toRoot={atRoot ? undefined : { label: path[0].label, go: path[0].pop }}
+      onSheetHeight={setSheetHeight}
+    >
+      {open ? <InsetBody subject={subject} /> : null}
+    </Inset>
+  );
+}
+
+/** The name of a selection, or null when nothing is selected. */
+function selectionName(selection: ReturnType<typeof useEu5SelectionState>): string | null {
+  if (!selection || selection.isEmpty) return null;
+  return selection.preset === "players" ? "Players" : (selection.scopeDisplayName ?? "Selection");
+}
+
+function InsetBody({ subject }: { subject: string | null }) {
+  const preview = useMapHistory()?.preview;
   const timelineLive = useEu5TimelineLive();
   const saveDate = useEu5SaveDate();
+  // Every readout is the save's, so off its date the inset says so.
+  const stale = !timelineLive && !preview;
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="px-3.5 pt-1 pb-2">
+        {!preview && <InsightPanelTitle subject={subject} />}
+        {/* One wrapper on every date, so a step across the save date keeps the
+            inset; the status stays mounted, so the stamp is announced. */}
+        <div role="status">
+          {stale && (
+            <p className="mt-1 text-[13px] text-ink-2">
+              at <span className="font-game-num tabular-nums">{formatPlateDate(saveDate)}</span>
+            </p>
+          )}
+        </div>
+      </div>
+      <div
+        className={cx("min-h-0 flex-1 overflow-y-auto border-t border-rule", stale && "grayscale")}
+        data-ink={stale ? "stale" : undefined}
+      >
+        <PanelContentInner />
+      </div>
+    </div>
+  );
+}
+
+/** The insight of each map mode, when nothing is selected. */
+const INSIGHTS: Record<MapMode, React.ComponentType> = {
+  political: PoliticalInsight,
+  control: ControlInsight,
+  religion: ReligionInsight,
+  markets: MarketsInsight,
+  development: DevelopmentInsight,
+  wealth: WealthInsight,
+  unrealizedTaxBase: UnrealizedTaxBaseInsight,
+  rgoLevel: RgoInsight,
+  buildingLevels: BuildingLevelsInsight,
+  population: PopulationInsight,
+  populationGrowth: PopulationGrowthInsight,
+  stateEfficacy: StateEfficacyInsight,
+};
+
+function PanelContentInner() {
+  const { top } = usePanelNav();
+  const selectionState = useEu5SelectionState();
+  const currentMapMode = useEu5MapMode();
   const preview = useMapHistory()?.preview;
   const activeProfile = preview ? null : selectionState?.activeProfile;
 
   if (preview)
     return (
-      <p className="p-4 text-sm text-game-ink-500">
+      <p className="p-4 text-sm text-ink-2">
         Charts become available when playback pauses and this save has loaded.
       </p>
     );
   let content: React.ReactNode;
 
-  if (!preview && top?.kind === "focus") {
-    content = <EntityProfileRoot identity={top.profile} />;
-  } else if (!preview && top?.kind === "profile") {
-    content = <EntityProfileRoot identity={top.profile} />;
-  } else if (!preview && top?.kind === "good") {
+  if (top?.kind === "good") {
     content = <GoodProduction key={top.good.key} good={top.good} origin={top.origin} />;
+  } else if (top) {
+    content = <EntityProfileRoot identity={top.profile} />;
   } else if (activeProfile != null) {
     content = (
       <EntityProfileRoot key={profileIdentityKey(activeProfile)} identity={activeProfile} />
     );
-  } else if (currentMapMode === "political") {
-    content = <PoliticalInsight />;
-  } else if (currentMapMode === "control") {
-    content = <ControlInsight />;
-  } else if (currentMapMode === "development") {
-    content = <DevelopmentInsight />;
-  } else if (currentMapMode === "stateEfficacy") {
-    content = <StateEfficacyInsight />;
-  } else if (currentMapMode === "wealth") {
-    content = <WealthInsight />;
-  } else if (currentMapMode === "unrealizedTaxBase") {
-    content = <UnrealizedTaxBaseInsight />;
-  } else if (currentMapMode === "markets") {
-    content = <MarketsInsight />;
-  } else if (currentMapMode === "population") {
-    content = <PopulationInsight />;
-  } else if (currentMapMode === "populationGrowth") {
-    content = <PopulationGrowthInsight />;
-  } else if (currentMapMode === "buildingLevels") {
-    content = <BuildingLevelsInsight />;
-  } else if (currentMapMode === "religion") {
-    content = <ReligionInsight />;
-  } else if (currentMapMode === "rgoLevel") {
-    content = <RgoInsight />;
+  } else {
+    const Insight = INSIGHTS[currentMapMode];
+    content = <Insight />;
   }
 
-  if (content == null) {
-    content = <EmptyInsightState />;
-  }
-
-  const body =
-    !preview && stack.length > 0 ? (
-      <div className="flex h-full flex-col">
-        <Breadcrumb />
-        <div className="min-h-0 flex-1 overflow-y-auto">{content}</div>
-      </div>
-    ) : (
-      content
-    );
-
-  // One wrapper on every date, so a step across the save date keeps the panel.
-  // The status stays mounted, so it is announced when the note appears.
-  return (
-    <div className="flex h-full flex-col">
-      <div role="status">
-        {!timelineLive && (
-          // Only borders have a history in the save.
-          <p className="flex min-h-7 items-center border-b border-game-line px-4 font-game-ui text-[12px] leading-[1.4] text-game-ink-500">
-            <span>
-              Values are from the save date,{" "}
-              <span className="font-game-num text-game-ink-300 tabular-nums">
-                {formatLongDate(saveDate)}
-              </span>
-            </span>
-          </p>
-        )}
-      </div>
-      <div className="flex min-h-0 flex-1 flex-col">{body}</div>
-    </div>
-  );
+  return <div className="flex h-full flex-col">{content}</div>;
 }
 
 function profileIdentityKey(profile: ActiveProfileIdentity) {
@@ -173,46 +224,22 @@ function profileIdentityKey(profile: ActiveProfileIdentity) {
   return `market:${profile.market.key}`;
 }
 
-function EmptyInsightState() {
-  return (
-    <div className="flex h-full items-center justify-center p-4 text-sm text-game-ink-500">
-      No insight available for this view.
-    </div>
-  );
-}
-
-export const MAP_MODE_TITLES = {
-  political: "Great powers",
-  control: "Control",
-  development: "Development",
-  stateEfficacy: "Effective Development",
-  wealth: "Wealth",
-  unrealizedTaxBase: "Tax Base Gap",
-  markets: "Markets",
-  population: "Population",
-  buildingLevels: "Building Levels",
-  religion: "Religion",
-  rgoLevel: "RGO Level",
-  populationGrowth: "Population Growth",
-} as const;
-
-function InsightPanelTitle() {
+function InsightPanelTitle({ subject }: { subject: string | null }) {
   const nav = usePanelNav();
   const selectionState = useEu5SelectionState();
   const currentMapMode = useEu5MapMode();
-  const topProfile =
-    nav.top?.kind === "profile" || nav.top?.kind === "focus" ? nav.top.profile : null;
+  const mode = MAP_MODES[currentMapMode];
   if (nav.top?.kind === "good") return <GoodPanelTitle good={nav.top.good} />;
-  const identity = topProfile ?? selectionState?.activeProfile;
+  const identity = nav.top?.profile ?? selectionState?.activeProfile;
 
   if (identity) return <ProfilePanelTitle identity={identity} />;
 
   return (
     <span className="flex min-w-0 flex-col gap-1">
       <span className="truncate font-game-ui text-sm font-semibold text-game-ink-300">
-        {MAP_MODE_TITLES[currentMapMode] ?? "Insights"}
+        {mode.title ?? mode.label}
       </span>
-      <InsightScopeLine />
+      <InsightScopeLine subject={subject} />
     </span>
   );
 }
@@ -220,21 +247,18 @@ function InsightPanelTitle() {
 /**
  * What every insight in this panel is a view of: the whole map, or the
  * current selection. This is the panel's line, not the map mode's, so it
- * holds still as the mode changes. It says the same thing the selection pill
- * on the map does.
+ * holds still as the mode changes.
  */
-function InsightScopeLine() {
+function InsightScopeLine({ subject }: { subject: string | null }) {
   const selection = useEu5SelectionState();
   const world = useEu5World();
 
   const parts: string[] = [];
-  if (selection == null || selection.isEmpty) {
+  if (subject == null || selection == null) {
     parts.push("World", countOf(world.locationCount, "location"));
     parts.push(countOf(world.countryCount, "country", "countries"));
   } else {
-    const name =
-      selection.preset === "players" ? "Players" : (selection.scopeDisplayName ?? "Selection");
-    parts.push(name, countOf(selection.locationCount, "location"));
+    parts.push(subject, countOf(selection.locationCount, "location"));
     if (selection.entityCount > 1) {
       parts.push(countOf(selection.entityCount, "country", "countries"));
     }
@@ -310,6 +334,8 @@ function EntityPanelTitle({
 }
 
 function EntityTitleContent({ header }: { header: EntityHeader }) {
+  // Off the save date the figures are the save's, as the stamp under them says.
+  const stale = !useEu5TimelineLive();
   // Countries get a rich header: the coat of arms at its native atlas size
   // (72px) alongside the tag, name, and headline stats. Non-country entities
   // (markets) have no flag, so they stay a compact color-swatch + name label.
@@ -338,14 +364,17 @@ function EntityTitleContent({ header }: { header: EntityHeader }) {
       />
       <span className="flex min-w-0 flex-col gap-1">
         <span className="flex min-w-0 items-center gap-2">
-          <span className="shrink-0 rounded-[1px] border border-game-line-strong px-1 font-game-num text-[12px] tracking-[0.04em] text-game-ink-500">
+          <span className="shrink-0 font-game-num text-[12px] tracking-[0.04em] text-ink-2">
             {header.tag}
           </span>
           <span className="truncate font-game-ui text-base font-semibold text-game-ink-100">
             {header.name}
           </span>
         </span>
-        <span className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+        <span
+          className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5"
+          data-ink={stale ? "stale" : undefined}
+        >
           <HeadlineStat
             label="Locations"
             value={<Figure value={header.headline.locationCount} form="count" />}

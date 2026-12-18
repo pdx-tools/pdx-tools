@@ -195,6 +195,7 @@ function MarketsTable({ data, origin, selectedOnly }: GoodTableProps) {
         meta: Eu5DataTable.meta({
           headerLabel: "% of world",
           variant: "num",
+          secondary: true,
           exact: formatExactPercent,
           width: 100,
         }),
@@ -271,6 +272,8 @@ function CountriesTable({ data, origin, selectedOnly }: GoodTableProps) {
         meta: Eu5DataTable.meta({
           headerLabel: "% of world",
           variant: "num",
+          // The yield takes its place in the docked inset
+          secondary: showYield,
           exact: formatExactPercent,
           width: 100,
         }),

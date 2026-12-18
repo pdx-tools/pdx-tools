@@ -10,6 +10,7 @@ import {
 } from "../store";
 import type { TimelineStepUnit } from "../ui-engine";
 import { addDays, daysBetween } from "@/features/timeline/date";
+import { useScrub } from "@/features/timeline/controller";
 import type { TimelineController } from "@/features/timeline/controller";
 import type { Eu5DateComponents } from "@/wasm/wasm_eu5";
 
@@ -43,6 +44,7 @@ export function useTimelineController(): TimelineController | null {
     [engine],
   );
   const togglePlayback = useCallback(() => engine.trigger.toggleTimelinePlayback(), [engine]);
+  const { scrubbing, beginScrub, commitDayOffset } = useScrub(setDayOffset);
 
   return useMemo(() => {
     if (!timeline.available) return null;
@@ -56,6 +58,9 @@ export function useTimelineController(): TimelineController | null {
       totalDays: daysBetween(timeline.start, timeline.end),
       dayOffset: daysBetween(timeline.start, date),
       mapDayOffset: daysBetween(timeline.start, mapDate),
+      scrubbing,
+      beginScrub,
+      commitDayOffset,
       setDayOffset,
       setDate,
       step,
@@ -70,6 +75,9 @@ export function useTimelineController(): TimelineController | null {
     live,
     playback,
     timelapse.status,
+    scrubbing,
+    beginScrub,
+    commitDayOffset,
     setDayOffset,
     setDate,
     step,

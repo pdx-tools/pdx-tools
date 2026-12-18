@@ -17,6 +17,7 @@ const DEFINED_TERMS = {
   taxGap:
     "Tax Base Gap: wealth less tax base. It is the tax base that low control does not realize.",
   effectiveDevelopment: "Effective Development: control × development.",
+  activeStateCapacity: "Active State Capacity: population × control × development, in millions.",
   valuePerMillion: "Per 1M: market value per 1,000,000 people in the market, owned land or not.",
   rgoOutputPerWorkers:
     "RGO / 1K workers: units of the raw material that the country's RGOs made, per 1,000 people working them. Output is last month's; workers are counted at the save date.",

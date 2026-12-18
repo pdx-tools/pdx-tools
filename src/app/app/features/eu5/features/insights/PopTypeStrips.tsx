@@ -4,15 +4,7 @@ import type { MarketPeopleRow } from "@/wasm/wasm_eu5";
 import { EChart, useEChartInstance } from "@/components/viz";
 import type { EChartsOption } from "@/components/viz";
 import { escapeEChartsHtml } from "@/components/viz/EChart";
-import {
-  chartInk,
-  chartText,
-  chartTooltip,
-  dotRim,
-  labelHalo,
-  neutralMark,
-  selectionColor,
-} from "@/components/viz/echartsTheme";
+import { neutralMark, useChartChrome } from "@/components/viz/echartsTheme";
 import { formatCount, formatPercentTick, formatShare } from "../../numberFormatting";
 import { MarketLink } from "../profiles/EntityLink";
 import { EntityName } from "../../components/EntityName";
@@ -38,7 +30,6 @@ const ROW_HEIGHT = 30;
 /** Room at each end of a strip, so that a dot on an end stays whole */
 const STRIP_PAD = 7;
 const FIELD_DOT = 5;
-const TRACK = "rgba(255,255,255,0.1)";
 const MARKED_DOT = 9;
 /** Field dots spread over this middle part of a row */
 const SPREAD = 0.6;
@@ -87,6 +78,7 @@ export function PopTypeStrips({
   hovered: number | null;
   onHover: MarketHoverSetter;
 }) {
+  const chrome = useChartChrome();
   const [chart, onInit] = useEChartInstance();
   // Where each market's dot is on each strip, from the last draw.
   const placesRef = useRef<Map<number, [number, number]>[]>([]);
@@ -150,20 +142,20 @@ export function PopTypeStrips({
           z: 4,
           silent: true,
           symbolSize: MARKED_DOT + 5,
-          itemStyle: { color: "transparent", borderColor: chartInk.primary, borderWidth: 1.5 },
+          itemStyle: { color: "transparent", borderColor: chrome.ink.primary, borderWidth: 1.5 },
           label: {
             show: share !== undefined,
             position,
             distance: 2,
-            ...chartText,
-            ...labelHalo,
+            ...chrome.text,
+            ...chrome.halo,
             formatter: () => (share === undefined ? "" : formatShare(share)),
           },
           data: row ? [at] : [],
         };
       });
     },
-    [rows, strips],
+    [chrome, rows, strips],
   );
 
   // Selected dots stack by their distance in px, so the chart lays out again at a new width.
@@ -244,7 +236,11 @@ export function PopTypeStrips({
             symbol: "rect",
             // A 1px edge is drawn half inside, so the light core stays 2 by 16 px.
             symbolSize: [3, 17],
-            itemStyle: { color: chartInk.secondary, borderColor: chartInk.surface, borderWidth: 1 },
+            itemStyle: {
+              color: chrome.ink.secondary,
+              borderColor: chrome.ink.surface,
+              borderWidth: 1,
+            },
             // A median past the end sits on it; its tooltip has the value.
             data: [[Math.min(medians.shares[type], scale.end), 0.5]],
             // The row's track, from 0 to its end, which has a short tick like an axis end.
@@ -254,11 +250,11 @@ export function PopTypeStrips({
               silent: true,
               symbol: "none",
               label: { show: false },
-              lineStyle: { color: TRACK, width: 1, type: "solid" },
+              lineStyle: { color: chrome.lines.axis, width: 1, type: "solid" },
               data: [
                 [{ coord: [0, 0.5] }, { coord: [scale.end, 0.5] }],
                 [
-                  { coord: [scale.end, 0.5 - END_TICK], lineStyle: { color: chartInk.muted } },
+                  { coord: [scale.end, 0.5 - END_TICK], lineStyle: { color: chrome.ink.muted } },
                   { coord: [scale.end, 0.5 + END_TICK] },
                 ],
               ],
@@ -267,7 +263,7 @@ export function PopTypeStrips({
           dots(
             selected,
             (_, n) => 0.5 + (offsets[n] ?? 0),
-            (d) => ({ ...dotRim, color: few ? d.row.market.colorHex : selectionColor }),
+            (d) => ({ ...chrome.rim, color: few ? d.row.market.colorHex : chrome.ink.selection }),
             selectedDot,
             2,
           ),
@@ -287,7 +283,7 @@ export function PopTypeStrips({
         xAxis: strips.map(({ scale }, i) => axis(i, scale.end)),
         yAxis: strips.map((_, i) => axis(i, 1)),
         tooltip: {
-          ...chartTooltip,
+          ...chrome.tooltip,
           trigger: "item",
           confine: true,
           formatter: (params) => {
@@ -308,7 +304,7 @@ export function PopTypeStrips({
         series,
       };
     };
-  }, [strips, layers, dotAt, ringSeries, rows.length, mode.kind, medians, width]);
+  }, [chrome, strips, layers, dotAt, ringSeries, rows.length, mode.kind, medians, width]);
 
   useEffect(() => {
     if (!chart || chart.isDisposed()) return;
@@ -323,7 +319,6 @@ export function PopTypeStrips({
 
   const events = useEu5EntityChartEvents({
     kind: "market",
-    backLabel: "Markets",
     mapHover: false,
     getTarget: (params) => {
       const dot = dotAt(params.seriesIndex ?? -1, params.dataIndex ?? -1);
@@ -347,7 +342,7 @@ export function PopTypeStrips({
               onMouseEnter={() => onHover(r.market.market.key)}
               onMouseLeave={() => onHover(null)}
             >
-              <MarketLink market={r.market} backLabel="Markets">
+              <MarketLink market={r.market}>
                 <EntityName className="text-[12px] font-medium">
                   {shortMarketName(r.market.market.name)}
                 </EntityName>

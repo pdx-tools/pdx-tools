@@ -3,14 +3,10 @@ import type * as echarts from "echarts/core";
 import { EChart, useEChartInstance } from "@/components/viz";
 import type { EChartsOption } from "@/components/viz";
 import {
-  chartInk,
-  chartText,
   chartTextWidth,
-  chartTooltip,
-  dotRim,
-  labelHalo,
   neutralMark,
   yAxisName,
+  useChartChrome,
 } from "@/components/viz/echartsTheme";
 import type { CountryRef, SelectionTargetData } from "@/wasm/wasm_eu5";
 import { formatTick } from "../../numberFormatting";
@@ -544,6 +540,7 @@ export function CountryScatter<T>({
   under,
   legend,
 }: CountryScatterProps<T>) {
+  const chrome = useChartChrome();
   const marks = useScatterMarks();
   const sameY = yAxis === "x";
   const logX = marks?.target == null;
@@ -594,7 +591,7 @@ export function CountryScatter<T>({
             ...yAxisName(yName),
           },
       tooltip: {
-        ...chartTooltip,
+        ...chrome.tooltip,
         trigger: "item",
         formatter: (params) => {
           if (Array.isArray(params) || params.seriesIndex !== seriesIndex) return "";
@@ -615,21 +612,21 @@ export function CountryScatter<T>({
             label: { show: dot.labeled },
             ...dot.floor,
             itemStyle: dot.colored
-              ? { ...dotRim, color: dot.point.country.colorHex || neutralMark, opacity: 1 }
+              ? { ...chrome.rim, color: dot.point.country.colorHex || neutralMark, opacity: 1 }
               : undefined,
           })),
           itemStyle: { color: neutralMark, opacity: 0.4, borderWidth: 0 },
           label: {
-            ...chartText,
-            ...labelHalo,
+            ...chrome.text,
+            ...chrome.halo,
             formatter: (params) => dots[params.dataIndex]?.name ?? "",
           },
-          labelLine: { show: true, lineStyle: { color: chartInk.muted, width: 1 } },
+          labelLine: { show: true, lineStyle: { color: chrome.ink.muted, width: 1 } },
           labelLayout: dotLabelLayout(dots, chart, seriesIndex),
         },
       ],
     });
-  }, [log, extent, sameY, dots, below, seriesIndex, xName, yName, yAxis, tooltip]);
+  }, [chrome, log, extent, sameY, dots, below, seriesIndex, xName, yName, yAxis, tooltip]);
 
   const userSelectionRevision = useEu5UserSelectionRevision();
   const [chart, onInit] = useEChartInstance();

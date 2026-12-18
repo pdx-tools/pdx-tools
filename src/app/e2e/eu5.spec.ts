@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { devices } from "@playwright/test";
-import { test, expect, logIn, openSave, campaignDate } from "./fixtures";
+import type { Page } from "@playwright/test";
+import { test, expect, logIn, openSave, campaignDate, selectMapMode } from "./fixtures";
 
 // An EU5 1.4 save with a campaign history. The compiled 1.4 game bundle must
 // be present.
@@ -18,17 +19,18 @@ test("share a save, open its permalink, and delete it", async ({ page, visitor }
   await page.getByRole("button", { name: "Save date", exact: true }).click();
   await expect(saveDate).toHaveAttribute("aria-valuetext", "1617 Apr 1");
 
-  // "N" hides the names on the map, and the view toggle shows them again.
-  const names = page.getByRole("button", { name: "Names", exact: true });
-  await expect(names).toHaveAttribute("aria-pressed", "true");
+  // "N" hides the names on the map, and the Layers menu shows them again.
   await page.keyboard.press("n");
-  await expect(names).toHaveAttribute("aria-pressed", "false");
+  await page.getByRole("button", { name: "Layers" }).click();
+  const names = page.getByRole("menuitemcheckbox", { name: "Names" });
+  await expect(names).not.toBeChecked();
   await names.click();
-  await expect(names).toHaveAttribute("aria-pressed", "true");
+  await expect(names).toBeChecked();
+  await page.keyboard.press("Escape");
 
   // A compact figure keeps its exact value on keyboard focus and on hover.
-  await page.getByRole("button", { name: "Wealth", exact: true }).click();
-  await page.getByRole("button", { name: /^Open .* panel$/ }).click();
+  await selectMapMode(page, "Wealth");
+  await page.getByRole("button", { name: "Open the inset" }).click();
   const totalWealth = page.getByText("285.2K", { exact: true });
   const exactValue = page.getByRole("tooltip");
   await totalWealth.focus();
@@ -88,12 +90,18 @@ test("share a save, open its permalink, and delete it", async ({ page, visitor }
   await expect(locationsTab).toBeVisible();
 
   // A header that names a defined term explains it, and the sort button keeps its one stop.
-  await page.getByRole("button", { name: "Tax Base Gap", exact: true }).click();
+  await selectMapMode(page, "Tax Base Gap");
   await page.getByRole("button", { name: "Sort by Tax Gap" }).focus();
   await expect(page.getByRole("tooltip", { name: /^Tax Base Gap:/ })).toBeVisible();
 
-  // The browser compresses the save before the upload.
-  await page.getByRole("button", { name: "Share save" }).click();
+  // The browser compresses the save before the upload, which goes on while the menu is closed.
+  const openShare = (on: Page) => on.getByRole("button", { name: /, save menu$/ }).click();
+  await openShare(page);
+  const share = page.getByRole("button", { name: "Share save" });
+  await share.click();
+  await page.keyboard.press("Escape");
+  await expect(share).toBeHidden();
+  await openShare(page);
   const permalink = page.getByRole("link", { name: "Open permalink" });
   await expect(permalink).toBeVisible({ timeout: 90_000 });
   const path = await permalink.getAttribute("href");
@@ -109,6 +117,7 @@ test("share a save, open its permalink, and delete it", async ({ page, visitor }
   await expect(campaignDate(visitor)).toHaveAttribute("aria-valuetext", "1617 Apr 1", {
     timeout: 60_000,
   });
+  await openShare(visitor);
   await expect(visitor.getByRole("button", { name: "Copy link" })).toBeVisible();
   await visitor.close();
 
@@ -132,6 +141,7 @@ test.describe("in Firefox", () => {
     await expect(campaignDate(page)).toHaveAttribute("aria-valuetext", "1617 Apr 1");
 
     const download = page.waitForEvent("download", { timeout: 60_000 });
+    await page.getByRole("button", { name: /, save menu$/ }).click();
     await page.getByRole("button", { name: "Screenshot", exact: true }).click();
     const png = await readFile(await (await download).path());
     const colors = await page.evaluate(async (base64) => {

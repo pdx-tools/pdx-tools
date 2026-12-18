@@ -735,7 +735,7 @@ export class Eu5UIEngine implements AppEngine {
       await this.gameInstance.beginTimelapseRecording({
         framing: options.framing,
         output,
-        colors: readDatePlateColors(),
+        colors: readDatePlateColors("--game-line-strong"),
         fonts: readDatePlateFonts(),
       });
 

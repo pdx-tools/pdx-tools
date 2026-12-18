@@ -269,9 +269,7 @@ class Eu5Session {
       return;
     }
 
-    const view = carry
-      ? { insightPanelOpen: carry.insightPanel.open, insightPanelWidth: carry.insightPanel.width }
-      : undefined;
+    const view = carry ? { insetOpen: carry.insetOpen } : undefined;
     const { save: saveInput } = await source;
     this.show(createEu5Store({ opened, input: save, saveInput, view, openedOnPlayers }), {
       reload,

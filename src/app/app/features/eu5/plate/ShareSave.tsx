@@ -6,8 +6,7 @@ import LinkIcon from "@heroicons/react/24/outline/LinkIcon";
 import { useCopyLink } from "@/features/saves/useCopyLink";
 import { Link } from "@/components/Link";
 import { Tooltip } from "@/components/Tooltip";
-import { GameButton } from "@/components/game/Button";
-import { EntityName, entityLinkControl } from "../components/EntityName";
+import { atlasButton, atlasCommitButton } from "@/components/atlas/buttons";
 import { useSession } from "@/features/account";
 import { steamLoginHref } from "@/components/layout/auth/SteamButton";
 import { hasFeature } from "@/lib/auth";
@@ -24,21 +23,29 @@ import {
   useSaveFilename,
   useSetEu5UploadedSaveId,
 } from "../store";
-import { footLabel, footRow } from "./footRow";
 import styles from "./ShareSave.module.css";
 
 /**
  * What the share row can be, in the order a player meets them: a guest who
  * must sign in, a player outside the closed beta, a player who can share
- * this file, an upload in flight, and a save that has its permalink.
+ * this file, an upload in flight, and a save that has its permalink. A
+ * permalink's visitor can download the file.
  */
 export type ShareState =
   | { kind: "guest" }
   | { kind: "closed-beta" }
   | { kind: "ready"; share: () => void }
   | { kind: "uploading"; progress: number; stage: "compressing" | "uploading" }
-  | { kind: "shared"; saveId: string; origin: "session" | "permalink" };
+  | { kind: "shared"; saveId: string; origin: "session" }
+  | { kind: "shared"; saveId: string; origin: "permalink"; download: SaveDownload };
 
+/** A download of the shared file: its percent while it runs. */
+type SaveDownload = { start: () => void; percent: number | null };
+
+/**
+ * The share row's state. The save menu holds it, outside the menu's content,
+ * so an upload or a download that runs while the menu is closed still lands.
+ */
 export function useShareState(): ShareState {
   const session = useSession();
   const save = useEu5SaveInput();
@@ -47,11 +54,12 @@ export function useShareState(): ShareState {
   const setUploadedSaveId = useSetEu5UploadedSaveId();
   const upload = pdxApi.eu5Saves.useAdd();
   const [progress, setProgress] = useState(0);
+  const download = useSaveDownload(save.kind === "server" ? save.saveId : null, filename);
 
   // A save opened from its permalink is shared, but the visitor did not
   // share it.
   if (save.kind === "server") {
-    return { kind: "shared", saveId: save.saveId, origin: "permalink" };
+    return { kind: "shared", saveId: save.saveId, origin: "permalink", download };
   } else if (uploadedSaveId !== null) {
     return { kind: "shared", saveId: uploadedSaveId, origin: "session" };
   } else if (upload.isPending) {
@@ -90,7 +98,7 @@ export function useShareState(): ShareState {
 }
 
 /**
- * The Share row at the foot of the control panel.
+ * The Share row of the save menu.
  *
  * Sharing has no settings, so it takes no dialog: the row states the one
  * consequence ("public permalink") beside the one control that commits to
@@ -98,24 +106,21 @@ export function useShareState(): ShareState {
  * when it lands the permalink and its Copy button take the same row, so the
  * eye that watched the track fill is already where the link appears.
  */
-export function ShareRow({ unavailable = false }: { unavailable?: boolean }) {
-  const state = useShareState();
-
+export function ShareRow({ state, unavailable }: { state: ShareState; unavailable: boolean }) {
   return (
     <div
       inert={unavailable}
       aria-disabled={unavailable || undefined}
       title={unavailable ? "Available when the selected save has loaded" : undefined}
       className={cx(
-        footRow,
+        "relative flex min-h-10 items-center gap-2 px-3 py-1.5",
         unavailable && "opacity-50",
-        "relative",
         state.kind === "shared" && state.origin === "session" && styles.landed,
       )}
     >
-      <span className={footLabel}>Share</span>
+      <span className="w-12 shrink-0 text-sm text-ink">Share</span>
       {state.kind === "shared" ? (
-        <Shared saveId={state.saveId} origin={state.origin} />
+        <Shared state={state} />
       ) : state.kind === "uploading" ? (
         <Uploading state={state} />
       ) : state.kind === "ready" ? (
@@ -129,13 +134,16 @@ export function ShareRow({ unavailable = false }: { unavailable?: boolean }) {
   );
 }
 
-const status = "min-w-0 flex-1 truncate font-game-ui text-[12px] text-game-ink-500";
+const status = "min-w-0 flex-1 truncate text-[13px] text-ink-2";
 
 function Ready({ onShare }: { onShare: () => void }) {
   return (
-    <GameButton variant="commit" onClick={onShare}>
-      Share save
-    </GameButton>
+    <>
+      <span className={status}>Public permalink</span>
+      <button type="button" className={atlasCommitButton} onClick={onShare}>
+        Share save
+      </button>
+    </>
   );
 }
 
@@ -151,23 +159,23 @@ function Uploading({ state }: { state: Extract<ShareState, { kind: "uploading" }
             : "Uploading"}
       </span>
       <span
-        className="font-game-num text-[12px] text-game-ink-300 tabular-nums"
+        className="font-game-num text-[13px] text-ink tabular-nums"
         aria-label={`${percent} percent done`}
       >
         {percent}%
       </span>
-      {/* The row's hairline is the track: it fills left to right in brass. */}
+      {/* The row's hairline is the track: it fills left to right in ink. */}
       <span
         aria-hidden
-        className={cx("absolute -top-px left-0 h-px w-full bg-game-accent-300", styles.track)}
+        className={cx("absolute bottom-0 left-0 h-0.5 w-full bg-ink", styles.track)}
         style={{ transform: `scaleX(${Math.max(0.02, state.progress / 100)})` }}
       />
     </>
   );
 }
 
-function Shared({ saveId, origin }: { saveId: string; origin: "session" | "permalink" }) {
-  const path = `/eu5/saves/${saveId}`;
+function Shared({ state }: { state: Extract<ShareState, { kind: "shared" }> }) {
+  const path = `/eu5/saves/${state.saveId}`;
   // The row only renders in the game UI, which is always on the client.
   const url = new URL(path, window.location.origin).toString();
   const { copied, copy } = useCopyLink(path);
@@ -183,14 +191,14 @@ function Shared({ saveId, origin }: { saveId: string; origin: "session" | "perma
   // On the permalink page the visitor is already on the link and did not
   // share the save, so the row offers a quiet copy and no commit. The
   // visitor does not have the file, so the row also offers it.
-  if (origin === "permalink") {
+  if (state.origin === "permalink") {
     return (
       <>
-        <GameButton variant="ghost" className="px-2" onClick={copy} aria-live="polite">
+        <button type="button" className={atlasButton} onClick={copy} aria-live="polite">
           {copied ? <CheckIcon className="h-4 w-4" /> : <LinkIcon className="h-4 w-4" />}
           {copied ? "Copied" : "Copy link"}
-        </GameButton>
-        <DownloadSave saveId={saveId} />
+        </button>
+        <DownloadSave download={state.download} />
       </>
     );
   }
@@ -202,35 +210,32 @@ function Shared({ saveId, origin }: { saveId: string; origin: "session" | "perma
         target="_blank"
         variant="ghost"
         title={url}
-        className={cx(entityLinkControl, "min-w-0 flex-1 truncate font-game-ui text-[12px]")}
+        className="min-w-0 flex-1 truncate text-[13px] text-ink underline decoration-edge underline-offset-2 hover:decoration-ink"
       >
-        <EntityName>Open permalink</EntityName>
+        Open permalink
       </Link>
-      <GameButton
-        variant={copied ? "default" : "commit"}
-        className="w-24 shrink-0"
+      <button
+        type="button"
+        className={cx(copied ? atlasButton : atlasCommitButton, "w-24 shrink-0 justify-center")}
         onClick={copy}
         aria-live="polite"
       >
         {copyLabel}
-      </GameButton>
+      </button>
     </>
   );
 }
 
 /**
- * Download the shared save. While the file downloads and the original format
- * is restored, the row's hairline is the track, as it is for an upload. The
- * button shows the percent in place of its label.
+ * Download the shared save: the file, then restoring its original format.
+ * The state lives with the share row's, outside the menu's content.
  */
-function DownloadSave({ saveId }: { saveId: string }) {
-  const filename = useSaveFilename();
+function useSaveDownload(saveId: string | null, filename: string): SaveDownload {
   const download = pdxApi.eu5Saves.useDownload();
   const [progress, setProgress] = useState(0);
-  const percent = Math.round(progress);
 
   const start = () => {
-    if (download.isPending) return;
+    if (download.isPending || saveId === null) return;
     setProgress(0);
     download.mutate(
       // Round the progress, so that React renders only when the percent changes.
@@ -250,32 +255,39 @@ function DownloadSave({ saveId }: { saveId: string }) {
     );
   };
 
+  return { start, percent: download.isPending ? Math.round(progress) : null };
+}
+
+/**
+ * While the file downloads, the row's hairline is the track, as it is for
+ * an upload. The button shows the percent in place of its label.
+ */
+function DownloadSave({ download: { start, percent } }: { download: SaveDownload }) {
+  const pending = percent !== null;
   return (
     <>
       <span className="sr-only" aria-live="polite" aria-atomic="true">
-        {!download.isPending ? "" : progress < 50 ? "Downloading" : "Preparing the save"}
+        {!pending ? "" : percent < 50 ? "Downloading" : "Preparing the save"}
       </span>
-      <GameButton
-        variant="ghost"
-        className="min-w-[6.5rem] justify-start px-2"
+      <button
+        type="button"
+        className={cx(atlasButton, "min-w-[6.5rem]")}
         onClick={start}
-        aria-disabled={download.isPending}
-        aria-label={download.isPending ? `Downloading, ${percent} percent done` : undefined}
+        aria-disabled={pending}
+        aria-label={pending ? `Downloading, ${percent} percent done` : undefined}
       >
         <ArrowDownTrayIcon className="h-4 w-4" />
-        {download.isPending ? (
-          <span className="font-game-num text-[12px] text-game-ink-100 tabular-nums">
-            {percent}%
-          </span>
+        {pending ? (
+          <span className="font-game-num text-[13px] tabular-nums">{percent}%</span>
         ) : (
           "Download"
         )}
-      </GameButton>
-      {download.isPending && (
+      </button>
+      {pending && (
         <span
           aria-hidden
-          className={cx("absolute -top-px left-0 h-px w-full bg-game-accent-300", styles.track)}
-          style={{ transform: `scaleX(${Math.max(0.02, progress / 100)})` }}
+          className={cx("absolute bottom-0 left-0 h-0.5 w-full bg-ink", styles.track)}
+          style={{ transform: `scaleX(${Math.max(0.02, percent / 100)})` }}
         />
       )}
     </>
@@ -288,9 +300,7 @@ function ClosedBetaStatus() {
     <span className={status}>
       <Tooltip>
         <Tooltip.Trigger asChild>
-          <span className="cursor-help underline decoration-game-ink-rule decoration-dotted underline-offset-2 hover:decoration-game-ink-100">
-            Closed beta
-          </span>
+          <span className="cursor-help">Closed beta</span>
         </Tooltip.Trigger>
         <Tooltip.Content side="top" className="max-w-64 text-xs">
           EU5 sharing is switched on per Steam account during the beta. Sign in, then ask on Discord
@@ -305,11 +315,9 @@ function ClosedBeta() {
   return (
     <>
       <ClosedBetaStatus />
-      <GameButton variant="default" asChild>
-        <a href={DISCORD_INVITE_URL} target="_blank" rel="noreferrer">
-          Ask on Discord
-        </a>
-      </GameButton>
+      <a href={DISCORD_INVITE_URL} target="_blank" rel="noreferrer" className={atlasButton}>
+        Ask on Discord
+      </a>
     </>
   );
 }
@@ -319,9 +327,9 @@ function Guest() {
   return (
     <>
       <ClosedBetaStatus />
-      <GameButton variant="default" asChild>
-        <a href={steamLoginHref(returnTo)}>Sign in</a>
-      </GameButton>
+      <a href={steamLoginHref(returnTo)} className={atlasButton}>
+        Sign in
+      </a>
     </>
   );
 }

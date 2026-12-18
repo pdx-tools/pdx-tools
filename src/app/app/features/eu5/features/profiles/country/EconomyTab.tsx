@@ -12,12 +12,11 @@ import { EChart } from "@/components/viz";
 import type { EChartsOption } from "@/components/viz";
 import { escapeEChartsHtml } from "@/components/viz/EChart";
 import {
-  chartInk,
-  chartTooltip,
   neutralFill,
   neutralMark,
   seriesColor,
   yAxisName,
+  useChartChrome,
 } from "@/components/viz/echartsTheme";
 import { useEu5SaveDate } from "../../../store/eu5Store";
 import { SectionTitle, StatRail } from "../../../components";
@@ -58,8 +57,8 @@ export function CountryOverviewTabContent({
   });
   return (
     <div className="flex flex-col gap-4">
-      <StatRail title="Overview" cohort={ranks.cohort}>
-        <StatRail.Section label="Economy" heads />
+      <StatRail>
+        <StatRail.Section label="Economy" cohort={ranks.cohort} />
         <StatRail.Row
           label="Net Gold"
           value={<Figure value={data.netGold} />}
@@ -94,11 +93,8 @@ export function CountryOverviewTabContent({
           {...standing("buildingLevels")}
         />
 
+        {/* The head above carries population, locations and development. */}
         <StatRail.Section label="Society" />
-        <StatRail.Row
-          label="Population"
-          value={<Figure value={data.totalPopulation} form="count" />}
-        />
         <StatRail.Row
           label="Manpower"
           value={<Figure value={data.manpower * 1000} form="count" />}
@@ -109,7 +105,7 @@ export function CountryOverviewTabContent({
         <StatRail.Section label="State" />
         <StatRail.Row
           label="Effective Development"
-          tooltip="Effective Development: sum of control × development across owned locations."
+          term="effectiveDevelopment"
           value={<Figure value={data.effectiveDevelopment} />}
           bar={
             data.effectiveDevelopmentMax > 0
@@ -120,7 +116,7 @@ export function CountryOverviewTabContent({
         />
         <StatRail.Row
           label="Active State Capacity"
-          tooltip="Active State Capacity: sum of population × control × development across owned locations."
+          term="activeStateCapacity"
           value={<Figure value={data.activeStateCapacity} />}
           bar={
             data.activeStateCapacityMax > 0
@@ -173,6 +169,7 @@ function HistoryChart({
   yLabel: string;
   isYearly?: boolean;
 }) {
+  const chrome = useChartChrome();
   const saveDate = useEu5SaveDate();
 
   const data = useMemo(
@@ -207,7 +204,7 @@ function HistoryChart({
         ...yAxisName(yLabel),
       },
       tooltip: {
-        ...chartTooltip,
+        ...chrome.tooltip,
         trigger: "axis",
         formatter: (params) => {
           const arr = Array.isArray(params) ? params : [params];
@@ -229,7 +226,7 @@ function HistoryChart({
         },
       ],
     };
-  }, [data, isYearly, saveDate, yLabel]);
+  }, [chrome, data, isYearly, saveDate, yLabel]);
 
   if (series.length < 2) return null;
 
@@ -242,6 +239,7 @@ function HistoryChart({
 }
 
 function RevenueMarginChart({ revenue, balance }: { revenue: number[]; balance: number[] }) {
+  const chrome = useChartChrome();
   const saveDate = useEu5SaveDate();
   const n = Math.min(revenue.length, balance.length);
 
@@ -314,7 +312,7 @@ function RevenueMarginChart({ revenue, balance }: { revenue: number[]; balance: 
         },
       ],
       tooltip: {
-        ...chartTooltip,
+        ...chrome.tooltip,
         trigger: "axis",
         formatter: (params) => {
           const arr = Array.isArray(params) ? params : [params];
@@ -351,13 +349,13 @@ function RevenueMarginChart({ revenue, balance }: { revenue: number[]; balance: 
             symbol: "none",
             animation: false,
             data: [{ yAxis: 0 }],
-            lineStyle: { type: "dashed", color: chartInk.muted, width: 1 },
+            lineStyle: { type: "dashed", color: chrome.ink.muted, width: 1 },
             label: { show: false },
           },
         },
       ],
     };
-  }, [categories, barData, lineData, leftMin, leftMax, rightMin, rightMax]);
+  }, [chrome, categories, barData, lineData, leftMin, leftMax, rightMin, rightMax]);
 
   if (n < 2) return null;
 
@@ -370,6 +368,7 @@ function RevenueMarginChart({ revenue, balance }: { revenue: number[]; balance: 
 }
 
 function UnrealizedTaxBaseScatter({ locations }: { locations: LocationRow[] }) {
+  const chrome = useChartChrome();
   const eligible = useMemo(() => locations.filter((r) => r.wealth > 0), [locations]);
 
   const scatterData = useMemo(
@@ -403,7 +402,7 @@ function UnrealizedTaxBaseScatter({ locations }: { locations: LocationRow[] }) {
         min: 0,
       },
       tooltip: {
-        ...chartTooltip,
+        ...chrome.tooltip,
         trigger: "item",
         formatter: (params) => {
           if (Array.isArray(params)) return "";
@@ -427,7 +426,7 @@ function UnrealizedTaxBaseScatter({ locations }: { locations: LocationRow[] }) {
             [0, 0],
             [diagonalMax, diagonalMax],
           ],
-          lineStyle: { type: "dashed", color: chartInk.muted, width: 1 },
+          lineStyle: { type: "dashed", color: chrome.ink.muted, width: 1 },
           symbol: "none",
           silent: true,
           tooltip: { show: false },
@@ -441,7 +440,7 @@ function UnrealizedTaxBaseScatter({ locations }: { locations: LocationRow[] }) {
         },
       ],
     };
-  }, [scatterData, diagonalMax, eligible]);
+  }, [chrome, scatterData, diagonalMax, eligible]);
 
   if (eligible.length < 2) return null;
 

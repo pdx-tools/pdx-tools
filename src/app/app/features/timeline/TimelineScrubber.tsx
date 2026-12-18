@@ -1,8 +1,18 @@
-import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { cx } from "class-variance-authority";
 import { Tooltip } from "@/components/Tooltip";
 import { focusRing } from "@/components/game/focusRing";
 import { daysBetween, formatLongDate } from "./date";
+import { ActivityTrack } from "./ActivityTrack";
 import { buildDensity, buildYearTicks } from "./timelineScale";
 import { handleTimelineKey } from "./controller";
 import type { DateComponents, TimelineController, TimelineNote } from "./controller";
@@ -11,12 +21,12 @@ import styles from "./TimelineScrubber.module.css";
 
 /** Vertical budget of each layer, in px. */
 const STRIP = 16;
+/** The activity strip of a compact track, which fits a plate's bottom margin. */
+const COMPACT_STRIP = 8;
 const TRACK = 18;
 /** Optional lane for campaign save marks. */
 const SAVE_LANE = 16;
 const LABELS = 14;
-/** The y of the track line. */
-const TRACK_Y = STRIP + TRACK / 2;
 
 const DENSITY_BUCKET_PX = 2;
 
@@ -62,10 +72,16 @@ export type TimelineCampaign = {
 export function TimelineScrubber({
   controller,
   campaign,
+  compact = false,
 }: {
   controller: TimelineController;
   campaign?: TimelineCampaign;
+  /** A shorter activity strip, for a track in a plate's bottom margin. */
+  compact?: boolean;
 }) {
+  const strip = compact ? COMPACT_STRIP : STRIP;
+  /** The y of the track line. */
+  const trackY = strip + TRACK / 2;
   const {
     timeline,
     totalDays,
@@ -74,18 +90,18 @@ export function TimelineScrubber({
     date,
     playback,
     locked,
+    scrubbing: dragging,
     setDayOffset,
     setDate,
   } = controller;
 
   const ref = useRef<HTMLDivElement>(null);
   const width = useElementWidth(ref);
-  const [dragging, setDragging] = useState(false);
 
   const campaignDays = campaign ? daysBetween(timeline.start, campaign.end) : 0;
   const domainDays = Math.max(totalDays, campaignDays);
   const domainEnd = domainDays > totalDays && campaign ? campaign.end : timeline.end;
-  const height = STRIP + TRACK + (campaign ? SAVE_LANE : 0) + LABELS;
+  const height = strip + TRACK + (campaign ? SAVE_LANE : 0) + LABELS;
 
   const px = useCallback(
     (day: number) => (domainDays === 0 ? 0 : (Math.max(0, day) / domainDays) * width),
@@ -130,6 +146,18 @@ export function TimelineScrubber({
     [totalDays, domainDays, width],
   );
 
+  // A drag is the press that took the playhead, until it ends: at a
+  // pointerup it commits where it was let go. A cancel, a lost capture or an
+  // unmount ends it where the map is, so the scrub never outlives the track.
+  const drag = useRef(false);
+  const endDrag = (day: number) => {
+    if (!drag.current) return;
+    drag.current = false;
+    controller.commitDayOffset(day);
+  };
+  const onUnmount = useEffectEvent(() => endDrag(mapDayOffset));
+  useEffect(() => () => onUnmount(), []);
+
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 || locked) return;
     // Ignore events from portal content outside the track.
@@ -137,23 +165,14 @@ export function TimelineScrubber({
     if (event.target.closest("button")) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     event.currentTarget.focus({ preventScroll: true });
-    controller.beginScrub?.();
-    setDragging(true);
+    drag.current = true;
+    controller.beginScrub();
     setDayOffset(dayAtClientX(event.clientX));
   };
+  // The pointer's capture is the drag: only the press that took the playhead moves it.
   const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragging) return;
+    if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
     setDayOffset(dayAtClientX(event.clientX));
-  };
-  const endDrag = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragging) return;
-    setDragging(false);
-    controller.commitDayOffset?.(
-      event.type === "pointercancel" ? mapDayOffset : dayAtClientX(event.clientX),
-    );
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
   };
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -184,12 +203,13 @@ export function TimelineScrubber({
       data-playback={playback}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
-      onPointerUp={endDrag}
-      onPointerCancel={endDrag}
+      onPointerUp={(event) => endDrag(dayAtClientX(event.clientX))}
+      onPointerCancel={() => endDrag(mapDayOffset)}
+      onLostPointerCapture={() => endDrag(mapDayOffset)}
       onKeyDown={onKeyDown}
       className={cx(
         styles.scrubber,
-        "relative w-full touch-none rounded-[var(--radius-plate)] select-none",
+        "relative w-full touch-none rounded-plate select-none",
         // A recording drives the track, so it reads as a readout, not a control.
         locked ? "cursor-default" : dragging ? "cursor-grabbing" : "cursor-pointer",
         focusRing,
@@ -203,22 +223,22 @@ export function TimelineScrubber({
           height={height}
           className="absolute inset-0 overflow-visible"
         >
-          {/* Activity strip: where borders moved. Elapsed history in brass. */}
-          {density.map((bar) => (
-            <rect
-              key={bar.x}
-              x={bar.x}
-              y={STRIP - Math.max(1, bar.level * STRIP)}
-              width={Math.max(1, bar.w - 0.5)}
-              height={Math.max(1, bar.level * STRIP)}
-              className={cx(
-                styles.bar,
-                bar.firstDay <= dayOffset ? "fill-game-accent-500" : "fill-game-ink-700",
-              )}
-            />
-          ))}
+          <ActivityTrack
+            density={density}
+            strip={strip}
+            width={width}
+            playheadX={playheadX}
+            compact={compact}
+          />
 
-          <ScaleLayer ticks={ticks} width={width} height={height} historyX={historyX} px={px} />
+          <ScaleLayer
+            ticks={ticks}
+            width={width}
+            height={height}
+            historyX={historyX}
+            px={px}
+            strip={strip}
+          />
 
           {/* Where the map has caught up to, when it trails the playhead. */}
           {showMapMark && (
@@ -226,7 +246,7 @@ export function TimelineScrubber({
               x1={mapX}
               x2={mapX}
               y1={0}
-              y2={STRIP + TRACK}
+              y2={strip + TRACK}
               className="stroke-game-accent-300/50"
               strokeWidth={1}
               strokeDasharray="2 2"
@@ -235,14 +255,16 @@ export function TimelineScrubber({
         </svg>
       )}
 
-      {width > 0 && <NoteMarkers notes={notes} px={px} setDate={setDate} locked={locked} />}
+      {width > 0 && (
+        <NoteMarkers notes={notes} px={px} setDate={setDate} locked={locked} trackY={trackY} />
+      )}
 
       {width > 0 &&
         campaign?.lane({
           px,
           width,
-          trackY: TRACK_Y,
-          top: STRIP + TRACK,
+          trackY: trackY,
+          top: strip + TRACK,
           height: SAVE_LANE,
         })}
 
@@ -255,7 +277,7 @@ export function TimelineScrubber({
             "pointer-events-none absolute left-0 origin-left bg-game-accent-500",
           )}
           style={{
-            top: TRACK_Y - 0.75,
+            top: trackY - 0.75,
             width,
             height: 1.5,
             transform: `scaleX(${domainDays === 0 ? 0 : dayOffset / domainDays})`,
@@ -266,15 +288,15 @@ export function TimelineScrubber({
         <div
           aria-hidden
           className={cx(styles.playhead, "pointer-events-none absolute top-0 left-0 z-20")}
-          style={{ transform: `translateX(${playheadX}px)`, height: STRIP + TRACK }}
+          style={{ transform: `translateX(${playheadX}px)`, height: strip + TRACK }}
         >
           <div className="absolute top-0 bottom-0 -left-px w-0.5 bg-game-accent-300" />
           <div
             className={cx(
-              "absolute -left-[5px] h-[11px] w-[11px] rounded-full border-2 border-game-panel bg-game-accent-300",
-              "shadow-[0_1px_3px_rgba(0,0,0,0.6)]",
+              "absolute -left-[5px] h-[11px] w-[11px] border-2 border-game-panel bg-game-accent-300",
+              "rounded-[var(--game-radius-knob,9999px)] shadow-[var(--game-knob-shadow,0_1px_3px_rgba(0,0,0,0.6))]",
             )}
-            style={{ top: TRACK_Y - 5.5 }}
+            style={{ top: trackY - 5.5 }}
           />
         </div>
       )}
@@ -293,6 +315,7 @@ const ScaleLayer = memo(function ScaleLayer({
   height,
   historyX,
   px,
+  strip,
 }: {
   ticks: YearTick[];
   width: number;
@@ -300,7 +323,9 @@ const ScaleLayer = memo(function ScaleLayer({
   /** The x of the save date. A campaign's later saves are past it. */
   historyX: number;
   px: (day: number) => number;
+  strip: number;
 }) {
+  const trackY = strip + TRACK / 2;
   return (
     <>
       {ticks.map((tick) => {
@@ -310,8 +335,8 @@ const ScaleLayer = memo(function ScaleLayer({
             <line
               x1={x}
               x2={x}
-              y1={STRIP + TRACK - (tick.labeled ? 6 : 3)}
-              y2={STRIP + TRACK}
+              y1={strip + TRACK - (tick.labeled ? 6 : 3)}
+              y2={strip + TRACK}
               className={tick.labeled ? "stroke-game-ink-500" : "stroke-game-ink-700"}
               strokeWidth={1}
             />
@@ -333,8 +358,8 @@ const ScaleLayer = memo(function ScaleLayer({
       <line
         x1={0}
         x2={historyX}
-        y1={TRACK_Y}
-        y2={TRACK_Y}
+        y1={trackY}
+        y2={trackY}
         className="stroke-game-ink-700"
         strokeWidth={1}
       />
@@ -344,8 +369,8 @@ const ScaleLayer = memo(function ScaleLayer({
         <line
           x1={historyX}
           x2={width}
-          y1={TRACK_Y}
-          y2={TRACK_Y}
+          y1={trackY}
+          y2={trackY}
           className="stroke-game-ink-700"
           strokeWidth={1}
           strokeDasharray="3 3"
@@ -357,8 +382,8 @@ const ScaleLayer = memo(function ScaleLayer({
       <line
         x1={Math.min(historyX, width - 0.5)}
         x2={Math.min(historyX, width - 0.5)}
-        y1={STRIP - 2}
-        y2={STRIP + TRACK}
+        y1={strip - 2}
+        y2={strip + TRACK}
         className={cx(styles.terminal, "stroke-game-ink-500")}
         strokeWidth={1.5}
       />
@@ -372,11 +397,13 @@ const NoteMarkers = memo(function NoteMarkers({
   px,
   setDate,
   locked,
+  trackY,
 }: {
   notes: (TimelineNote & { day: number })[];
   px: (day: number) => number;
   setDate: (date: DateComponents) => void;
   locked: boolean;
+  trackY: number;
 }) {
   return notes.map((note) => (
     <Tooltip key={note.key + note.day}>
@@ -387,12 +414,12 @@ const NoteMarkers = memo(function NoteMarkers({
           disabled={locked}
           aria-label={`${note.label}, ${formatLongDate(note.date)}`}
           className={cx(
-            "absolute z-10 grid h-4 w-4 -translate-x-1/2 place-items-center rounded-[var(--radius-plate)]",
+            "absolute z-10 grid h-4 w-4 -translate-x-1/2 place-items-center rounded-plate",
             "text-game-ink-300 transition-colors duration-100 enabled:hover:text-game-accent-100",
             "disabled:cursor-default",
             focusRing,
           )}
-          style={{ left: px(note.day), top: TRACK_Y - 8 }}
+          style={{ left: px(note.day), top: trackY - 8 }}
         >
           <svg viewBox="0 0 10 10" className="h-2.5 w-2.5" aria-hidden>
             <path d="M5 0.5 L9.5 5 L5 9.5 L0.5 5 Z" fill="currentColor" />
@@ -401,7 +428,7 @@ const NoteMarkers = memo(function NoteMarkers({
       </Tooltip.Trigger>
       <Tooltip.Content side="top" className="font-game-ui text-xs">
         <span className="font-medium">{note.label}</span>
-        <span className="ml-2 font-game-num text-game-ink-300">{formatLongDate(note.date)}</span>
+        <span className="ml-2 font-game-num opacity-70">{formatLongDate(note.date)}</span>
       </Tooltip.Content>
     </Tooltip>
   ));

@@ -1,10 +1,8 @@
 @import "tailwindcss" reference;
 
 .searchGroup [cmdk-group-heading] {
-  @apply font-medium uppercase;
-  font-family: var(--font-game-num);
-  font-size: var(--game-label-size);
-  letter-spacing: var(--game-label-tracking);
-  color: var(--game-ink-500);
+  @apply font-semibold;
+  font-size: 12px;
+  color: var(--ink-2);
   padding: theme(spacing.1) theme(spacing[2.5]);
 }

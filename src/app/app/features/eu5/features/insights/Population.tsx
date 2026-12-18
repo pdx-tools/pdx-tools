@@ -15,14 +15,8 @@ import { formatInt } from "@/lib/format";
 import { formatFixed, formatPercent, formatPercentTick } from "../../numberFormatting";
 import { escapeEChartsHtml } from "@/components/viz/EChart";
 import { popRankColors } from "../../gameColors";
-import {
-  chartInk,
-  chartText,
-  chartTooltip,
-  divergingPoles,
-  markGap,
-  neutralMark,
-} from "@/components/viz/echartsTheme";
+import { divergingPoles, neutralMark, useChartChrome } from "@/components/viz/echartsTheme";
+import type { ChartChrome } from "@/components/viz/echartsTheme";
 import { useEu5SelectionTrigger } from "../profiles/useEu5Trigger";
 import { LocationLink } from "../profiles/LocationLink";
 import { CountryLink } from "../profiles/EntityLink";
@@ -37,7 +31,6 @@ import { PopulationReadout, PopulationReadoutSkeleton } from "./PopulationReadou
 import { MOST_POPULOUS_CAP, POP_TYPE_LABELS } from "./populationConstants";
 import { countryGrowthLines } from "./populationFormatting";
 
-const BACK_LABEL = "Population";
 // Settlement ranks keep the game's own colours: this is an ordered set, but
 // player recognition outranks the ordinal ramp. See gameColors.ts.
 const RANK_COLORS = popRankColors;
@@ -163,6 +156,7 @@ function countryTooltip(country: ScopedCountryPopulation): string {
 }
 
 function CountryPopulationSpine({ countries }: { countries: ScopedCountryPopulation[] }) {
+  const chrome = useChartChrome();
   const rows = useMemo<CountrySpineDatum[]>(
     () =>
       countries.slice(0, MOST_POPULOUS_CAP).map((country) => ({
@@ -194,7 +188,7 @@ function CountryPopulationSpine({ countries }: { countries: ScopedCountryPopulat
         axisLabel: { width: 100 },
       },
       tooltip: {
-        ...chartTooltip,
+        ...chrome.tooltip,
         trigger: "axis",
         axisPointer: { type: "shadow" },
         formatter: (params) => {
@@ -211,32 +205,32 @@ function CountryPopulationSpine({ countries }: { countries: ScopedCountryPopulat
           type: "bar",
           stack: "population",
           encode: { x: "rural", y: "name", itemId: "id" },
-          itemStyle: { color: RANK_COLORS.rural, ...markGap },
+          itemStyle: { color: RANK_COLORS.rural, ...chrome.gap },
         },
         {
           name: "Town",
           type: "bar",
           stack: "population",
           encode: { x: "town", y: "name", itemId: "id" },
-          itemStyle: { color: RANK_COLORS.town, ...markGap },
+          itemStyle: { color: RANK_COLORS.town, ...chrome.gap },
         },
         {
           name: "City",
           type: "bar",
           stack: "population",
           encode: { x: "city", y: "name", itemId: "id" },
-          itemStyle: { color: RANK_COLORS.city, ...markGap },
+          itemStyle: { color: RANK_COLORS.city, ...chrome.gap },
         },
         {
           name: "Megalopolis",
           type: "bar",
           stack: "population",
           encode: { x: "megalopolis", y: "name", itemId: "id" },
-          itemStyle: { color: RANK_COLORS.megalopolis, ...markGap },
+          itemStyle: { color: RANK_COLORS.megalopolis, ...chrome.gap },
         },
       ],
     };
-  }, [rows]);
+  }, [chrome, rows]);
 
   const events = useEu5EntityChartEvents({
     kind: "country",
@@ -256,6 +250,7 @@ function CountryPopulationSpine({ countries }: { countries: ScopedCountryPopulat
 }
 
 export function UrbanizationMix({ ranks }: { ranks: PopulationRankSegment[] }) {
+  const chrome = useChartChrome();
   const row = useMemo(
     () => ({
       scope: "Scope",
@@ -295,7 +290,7 @@ export function UrbanizationMix({ ranks }: { ranks: PopulationRankSegment[] }) {
         axisLine: { show: false },
       },
       tooltip: {
-        ...chartTooltip,
+        ...chrome.tooltip,
         trigger: "axis",
         axisPointer: { type: "shadow" },
         formatter: (params) => {
@@ -315,32 +310,32 @@ export function UrbanizationMix({ ranks }: { ranks: PopulationRankSegment[] }) {
           type: "bar",
           stack: "population",
           encode: { x: "rural", y: "scope" },
-          itemStyle: { color: RANK_COLORS.rural, ...markGap },
+          itemStyle: { color: RANK_COLORS.rural, ...chrome.gap },
         },
         {
           name: "Town",
           type: "bar",
           stack: "population",
           encode: { x: "town", y: "scope" },
-          itemStyle: { color: RANK_COLORS.town, ...markGap },
+          itemStyle: { color: RANK_COLORS.town, ...chrome.gap },
         },
         {
           name: "City",
           type: "bar",
           stack: "population",
           encode: { x: "city", y: "scope" },
-          itemStyle: { color: RANK_COLORS.city, ...markGap },
+          itemStyle: { color: RANK_COLORS.city, ...chrome.gap },
         },
         {
           name: "Megalopolis",
           type: "bar",
           stack: "population",
           encode: { x: "megalopolis", y: "scope" },
-          itemStyle: { color: RANK_COLORS.megalopolis, ...markGap },
+          itemStyle: { color: RANK_COLORS.megalopolis, ...chrome.gap },
         },
       ],
     };
-  }, [row, total]);
+  }, [chrome, row, total]);
 
   return <EChart option={option} style={{ height: "86px", width: "100%" }} />;
 }
@@ -356,7 +351,7 @@ function PopulationTopLocations({ locations }: { locations: PopulationTopLocatio
         meta: Eu5DataTable.meta({ headerLabel: "Location", variant: "pin" }),
         cell: ({ row }) => {
           const loc = row.original;
-          return <LocationLink location={loc.location} backLabel={BACK_LABEL} />;
+          return <LocationLink location={loc.location} />;
         },
       }),
       columnHelper.accessor("owner", {
@@ -364,9 +359,7 @@ function PopulationTopLocations({ locations }: { locations: PopulationTopLocatio
         sortFn: (a, b) =>
           a.original.owner.country.name.localeCompare(b.original.owner.country.name),
         meta: Eu5DataTable.meta({ headerLabel: "Owner" }),
-        cell: ({ row }) => (
-          <CountryLink country={row.original.owner} aligned backLabel={BACK_LABEL} />
-        ),
+        cell: ({ row }) => <CountryLink country={row.original.owner} aligned />,
       }),
       columnHelper.accessor("population", {
         sortFn: "basic",
@@ -418,6 +411,7 @@ export function PopulationTypeProfile({
   rows: PopulationTypeProfileRow[];
   isEmpty: boolean;
 }) {
+  const chrome = useChartChrome();
   const data = useMemo(
     () =>
       rows.map((r) => ({
@@ -446,7 +440,7 @@ export function PopulationTypeProfile({
           axisLabel: { width: 66 },
         },
         tooltip: {
-          ...chartTooltip,
+          ...chrome.tooltip,
           trigger: "axis",
           axisPointer: { type: "shadow" },
           formatter: (params) => {
@@ -495,7 +489,7 @@ export function PopulationTypeProfile({
         axisLabel: { width: 66 },
       },
       tooltip: {
-        ...chartTooltip,
+        ...chrome.tooltip,
         trigger: "axis",
         axisPointer: { type: "shadow" },
         formatter: (params) => {
@@ -520,31 +514,30 @@ export function PopulationTypeProfile({
           type: "bar",
           stack: "delta",
           encode: { x: "posBar", y: "label", itemId: "label" },
-          itemStyle: { color: divergingPoles.cool, ...markGap },
+          itemStyle: { color: divergingPoles.cool, ...chrome.gap },
         },
         {
           name: "Under",
           type: "bar",
           stack: "delta",
           encode: { x: "negBar", y: "label", itemId: "label" },
-          itemStyle: { color: divergingPoles.warm, ...markGap },
+          itemStyle: { color: divergingPoles.warm, ...chrome.gap },
         },
       ],
     };
-  }, [data, isEmpty]);
+  }, [chrome, data, isEmpty]);
 
   const height = data.length * 22 + 52;
   return <EChart option={option} style={{ height: `${height}px`, width: "100%" }} />;
 }
 
-const OTHER_COLOR = chartInk.muted;
 const NO_CULTURE_LABEL = "No culture";
 
 function getCultureName(row: LocationPopRow) {
   return row.culture?.name ?? NO_CULTURE_LABEL;
 }
 
-function buildSankeyOption(rows: LocationPopRow[]): EChartsOption {
+function buildSankeyOption(rows: LocationPopRow[], chrome: ChartChrome): EChartsOption {
   const totalSize = rows.reduce((s, r) => s + r.size, 0);
   if (totalSize === 0) return {};
   const threshold = totalSize * 0.02;
@@ -567,9 +560,9 @@ function buildSankeyOption(rows: LocationPopRow[]): EChartsOption {
       religionColorHex:
         (religionTotals.get(row.religion.name) ?? 0) >= threshold
           ? row.religionColorHex
-          : OTHER_COLOR,
+          : chrome.ink.muted,
       cultureName: cultureTotal >= threshold ? cultureName : "Others",
-      cultureColorHex: cultureTotal >= threshold ? row.cultureColorHex : OTHER_COLOR,
+      cultureColorHex: cultureTotal >= threshold ? row.cultureColorHex : chrome.ink.muted,
     };
   });
 
@@ -618,7 +611,7 @@ function buildSankeyOption(rows: LocationPopRow[]): EChartsOption {
 
   return {
     tooltip: {
-      ...chartTooltip,
+      ...chrome.tooltip,
       trigger: "item",
       triggerOn: "mousemove",
       formatter: (params: unknown) => {
@@ -641,8 +634,8 @@ function buildSankeyOption(rows: LocationPopRow[]): EChartsOption {
         nodeAlign: "left",
         label: {
           formatter: (params: unknown) => (params as { name: string }).name.replace(/^[rc]:/, ""),
-          ...chartText,
-          backgroundColor: chartTooltip.backgroundColor,
+          ...chrome.text,
+          backgroundColor: chrome.tooltip.backgroundColor,
           padding: [2, 5],
           borderRadius: 3,
         },
@@ -654,7 +647,8 @@ function buildSankeyOption(rows: LocationPopRow[]): EChartsOption {
 }
 
 export function PopulationSankey({ rows }: { rows: LocationPopRow[] }) {
-  const option = useMemo(() => buildSankeyOption(rows), [rows]);
+  const chrome = useChartChrome();
+  const option = useMemo(() => buildSankeyOption(rows, chrome), [rows, chrome]);
   if (rows.length === 0) return null;
   return <EChart option={option} style={{ height: "320px", width: "100%" }} />;
 }
