@@ -17,3 +17,7 @@ backups/
 
 # Local secret env files sourced into the shell (provider token, etc.)
 *.local.env
+
+# Output of backup.sh
+/db-prod*
+/config-prod.tar*
