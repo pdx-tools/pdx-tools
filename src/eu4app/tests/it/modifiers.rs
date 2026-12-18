@@ -892,6 +892,26 @@ fn discipline_and_morale_by_the_rules_of_the_game() {
     }
 }
 
+/// The Lenape lead the Wampanoag and the Mikmaq. The Blackfoot lead a
+/// federation without the advancement.
+#[test]
+fn federation_advancements_are_for_every_member() {
+    let ws = edited("Lippe.eu4", |_| {});
+    let resolver = ws.modifiers();
+    let catalog = resolver.catalog();
+    let key = catalog.key("global_trade_goods_size_modifier").unwrap();
+    let goods = |tag: &str| {
+        let modifiers = resolver.country_modifiers(tag.parse().unwrap()).unwrap();
+        let lines = modifiers.contributions().of(key).iter();
+        lines
+            .filter(|x| catalog.row_by_id(x.row).name() == "pax_americana")
+            .map(|x| x.value)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(["LEN", "WAM", "MIK"].map(goods), [[1000], [1000], [1000]]);
+    assert!(goods("BLA").is_empty());
+}
+
 /// The Aztecs, who have not reformed their religion, the native Cherokee,
 /// the Ojibwe whom diseases struck 15 years ago instead of 38, but who lack
 /// feudalism, and the Iroquois, who have it, with a reformed government. The

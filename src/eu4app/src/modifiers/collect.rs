@@ -205,6 +205,15 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
         for disaster in &country.active_disasters {
             sink.source(Kind::Disaster, disaster, countrywide);
         }
+        // Only the leader of a federation lists it, but its advancements are
+        // for every member
+        let countries = self.ws.query.save().game.countries.iter();
+        let federations = countries.filter_map(|(_, x)| x.native.as_ref()?.federation.as_ref());
+        for federation in federations.filter(|x| x.members.contains(&tag)) {
+            for advancement in &federation.advancements {
+                sink.source(Kind::FederationAdvancement, advancement, countrywide);
+            }
+        }
         if let Some(doctrine) = &country.naval_doctrine {
             sink.source(Kind::NavalDoctrine, doctrine, countrywide);
         }
