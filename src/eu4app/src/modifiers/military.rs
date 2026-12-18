@@ -198,15 +198,47 @@ impl ModifierResolver<'_, '_> {
     /// The force limit of the provinces of a country, which their autonomy
     /// takes its share of, as a line for each source
     fn force_limit_of_provinces(&self, tag: CountryTag) -> Vec<Line> {
-        let Some(key) = self.catalog().key("land_forcelimit") else {
+        let catalog = self.catalog();
+        let Some(key) = catalog.key("land_forcelimit") else {
             return Vec::new();
         };
+
+        // Saves record autonomy before its minimum: what the country has
+        // everywhere, and in territories, the provinces outside its states,
+        // what the game's territory modifiers have, which the country can
+        // lower
+        let total = |name| {
+            let key = catalog.key(name)?;
+            Some(self.country_modifiers(tag)?.total(key))
+        };
+        let least = |name| {
+            let key = catalog.key("min_local_autonomy")?;
+            let rows = catalog.source(ModifierSourceKind::StaticModifier, name);
+            let entries = rows.flat_map(|row| row.entries()).filter(|x| x.key == key);
+            entries.map(|x| x.value / 100).max()
+        };
+        let everywhere = total("min_autonomy").unwrap_or_default() / 100;
+        let lowered = total("min_autonomy_in_territories").unwrap_or_default();
+        let territory = |core| {
+            let least = least(if core {
+                "territory_core"
+            } else {
+                "territory_non_core"
+            });
+            least.map_or(0, |x| x + lowered)
+        };
+
         let mut sums: BTreeMap<(LineSource, Certainty, Option<Eu4Date>), i64> = BTreeMap::new();
         for (&id, province) in &self.ws.query.save().game.provinces {
             if province.owner != Some(tag) {
                 continue;
             }
-            let kept = i64::from(ONE - fixed(province.local_autonomy / 100.0).clamp(0, ONE));
+            let mut least = everywhere;
+            if self.world.state(id, tag).is_none() {
+                least = least.max(territory(province.cores.contains(&tag)));
+            }
+            let autonomy = fixed(province.local_autonomy / 100.0).max(least);
+            let kept = i64::from(ONE - autonomy.clamp(0, ONE));
             for x in self.collect_province(id, province, tag) {
                 if x.key == key {
                     let line = (LineSource::Row(x.row, x.key), x.certainty, x.until);
@@ -258,15 +290,12 @@ impl ModifierResolver<'_, '_> {
                 .filter(|x| Some(x.key) == share_key && x.certainty == Certainty::Certain)
                 .map(|x| x.value)
                 .sum();
-            // Before its whole regiments, and as deep as subjects of
-            // subjects go, unless a save's subjects loop
+            // Its whole regiments, as the game's tooltip has them, and as
+            // deep as subjects of subjects go, unless a save's subjects loop
             let force_limit = (share != 0 && depth < MAX_SUBJECT_DEPTH)
                 .then(|| self.land_force_limit(*subject, depth + 1))
                 .flatten()
-                .map(|mut x| {
-                    x.def.floor = false;
-                    x.evaluate(Assume::Certain).total.value
-                });
+                .map(|x| x.evaluate(Assume::Certain).total.value);
             if let Some(force_limit) = force_limit {
                 let value = i64::from(force_limit) * i64::from(share) / i64::from(ONE) * bonus
                     / i64::from(ONE);

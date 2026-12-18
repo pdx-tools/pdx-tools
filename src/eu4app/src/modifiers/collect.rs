@@ -408,6 +408,25 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
             }
             sink.end(start, modifier.date);
         }
+        if let Some(issue) = self.enacted_issue(country) {
+            sink.source(Kind::ParliamentIssue, issue, countrywide);
+        }
+    }
+
+    /// The issue a parliament last passed. Since 1.36 it lasts until the
+    /// next one passes, and saves list it apart from the country's
+    /// modifiers, where one passed before 1.36 may still be.
+    fn enacted_issue<'c>(&self, country: &'c Country) -> Option<&'c str> {
+        if self.ws.query.save().meta.savegame_version.second < 36 {
+            return None;
+        }
+        let issue = country
+            .parliament
+            .as_ref()?
+            .enacted_parliament_issue
+            .as_deref()?;
+        let listed = country.modifiers.iter().any(|x| x.modifier == issue);
+        (!listed).then_some(issue)
     }
 
     /// Triggered modifiers apply while their trigger holds
@@ -652,11 +671,13 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
             }
         }
 
-        for modifier in &country.modifiers {
-            for row in self
-                .catalog()
-                .source(Kind::ParliamentIssue, &modifier.modifier)
-            {
+        let issues = country
+            .modifiers
+            .iter()
+            .map(|x| (x.modifier.as_str(), x.date));
+        let enacted = self.enacted_issue(country).map(|x| (x, None));
+        for (issue, date) in issues.chain(enacted) {
+            for row in self.catalog().source(Kind::ParliamentIssue, issue) {
                 if row.scale() != ModifierScale::EstateInfluence {
                     continue;
                 }
@@ -666,7 +687,7 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
                 if let Some(&(_, influence)) = influence {
                     let start = sink.out.len();
                     sink.add(row, influence);
-                    sink.end(start, modifier.date);
+                    sink.end(start, date);
                 }
             }
         }
@@ -836,7 +857,10 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
                 sink.source(kind, name, countrywide);
             }
         }
-        for aspect in country.church.iter().flat_map(|x| &x.aspects) {
+        // The blessings of Coptic and Zoroastrian countries are church
+        // aspects too, which the save lists apart
+        let aspects = country.church.iter().flat_map(|x| &x.aspects);
+        for aspect in aspects.chain(&country.blessings) {
             sink.source(Kind::ChurchAspect, aspect, countrywide);
         }
         for active in country.fervor.iter().flat_map(|x| &x.actives) {

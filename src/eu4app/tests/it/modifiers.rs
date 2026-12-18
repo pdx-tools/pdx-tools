@@ -9,7 +9,7 @@ use eu4game::modifiers::{
 use eu4game::shared::Eu4SaveOutput;
 use eu4save::models::{
     ActiveWar, Ancestor, CustomNationalIdea, DiplomacyDependency, Eu4Save, Faction, GameState,
-    Papacy, Relation, Revolution, StateEdict, TradeLeague, WarHistory,
+    Modifier, Papacy, Parliament, Relation, Revolution, StateEdict, TradeLeague, WarHistory,
 };
 use eu4save::{CountryTag, Eu4Date, ProvinceId};
 use std::collections::{BTreeSet, HashMap};
@@ -721,7 +721,7 @@ fn military_tactics_is_technology_times_discipline() {
 fn discipline_and_morale_by_the_rules_of_the_game() {
     // The rows of each country: the row's name, its key, and its value
     type Rows = &'static [(&'static str, &'static str, i32)];
-    let cases: [(&str, Rows); 21] = [
+    let cases: [(&str, Rows); 24] = [
         // Only the faction in power, in full
         ("POL", &[]),
         ("LIT", &[("mr_aristocrats", "land_morale", 500)]),
@@ -751,6 +751,12 @@ fn discipline_and_morale_by_the_rules_of_the_game() {
         // The side of the states general in power
         ("MLO", &[("feuillant_reform", "land_morale", 1000)]),
         ("GEN", &[]),
+        // The blessings of Coptic and Zoroastrian countries
+        ("MAM", &[("will_of_the_martyrs", "discipline", 250)]),
+        // The issue a parliament last passed, which saves since 1.36 keep
+        // apart from the country's modifiers, and once if it is among them
+        ("NAP", &[("landsknechte_act", "discipline", 500)]),
+        ("SIE", &[("landsknechte_act", "discipline", 500)]),
     ];
     let tag = |x: &str| x.parse::<CountryTag>().unwrap();
     let ws = edited_save("Lippe.eu4", |save| {
@@ -835,6 +841,20 @@ fn discipline_and_morale_by_the_rules_of_the_game() {
                     let government = country.government.as_mut().unwrap();
                     let reforms = &mut government.reform_stack.reforms;
                     reforms.push("feuillant_reform".to_string());
+                }
+                "MAM" => country.blessings = vec!["will_of_the_martyrs".to_string()],
+                "NAP" | "SIE" => {
+                    let issue = "landsknechte_act".to_string();
+                    if country_tag.as_str() == "SIE" {
+                        country.modifiers.push(Modifier {
+                            modifier: issue.clone(),
+                            date: Some(date.add_days(365)),
+                        });
+                    }
+                    country.parliament = Some(Parliament {
+                        active_parliament_issue: None,
+                        enacted_parliament_issue: Some(issue),
+                    });
                 }
                 _ => {}
             }
@@ -1215,7 +1235,7 @@ fn land_force_limit_holds_the_regiments_of_the_ai() {
             at_limit += usize::from(regiments == force_limit);
         }
     }
-    assert_eq!((checked, at_limit), (47, 4));
+    assert_eq!((checked, at_limit), (47, 5));
 }
 
 /// The force limit of a country's provinces is what their autonomy leaves,
@@ -1234,12 +1254,12 @@ fn land_force_limit_of_provinces_and_subjects() {
         lines.find(|x| x.name == name).map(|x| x.value)
     };
     let close = |a: Option<f64>, b: f64| a.is_some_and(|a| (a - b).abs() < 0.001);
-    // Overlords take their share before the subject's whole regiments
-    let unrounded = |x: &StatBreakdown| x.groups[0].sum * x.groups[1].factor.unwrap();
+    // Overlords take their share of the subject's whole regiments
+    let whole = |x: &StatBreakdown| x.total;
 
     // Hungary's march gives a regiment and a fifth of its force limit
     let ws = edited("Lippe.eu4", |_| {});
-    let moldavia = unrounded(&force_limit(&ws, "MOL"));
+    let moldavia = whole(&force_limit(&ws, "MOL"));
     let hungary = force_limit(&ws, "HUN");
     let lines = &hungary.groups[0].lines;
     let march = lines.iter().find(|x| x.name == "Moldavia").unwrap();
@@ -1257,7 +1277,7 @@ fn land_force_limit_of_provinces_and_subjects() {
         })
     };
     let vassal = as_type("vassal");
-    let moldavia = unrounded(&force_limit(&vassal, "MOL"));
+    let moldavia = whole(&force_limit(&vassal, "MOL"));
     let share = line(&force_limit(&vassal, "HUN"), "Moldavia");
     assert!(close(share, 1.0 + moldavia / 10.0));
     let union = as_type("personal_union");
@@ -1292,7 +1312,7 @@ fn land_force_limit_of_provinces_and_subjects() {
                 x.num_of_cities = cities;
             }
         });
-        let moldavia = unrounded(&force_limit(&ws, "MOL"));
+        let moldavia = whole(&force_limit(&ws, "MOL"));
         (line(&force_limit(&ws, "HUN"), "Moldavia"), moldavia)
     };
     assert_eq!(colony(9).0, None);
@@ -1312,7 +1332,7 @@ fn land_force_limit_of_provinces_and_subjects() {
     let moldavia = force_limit(&ws, "MOL");
     assert!(line(&moldavia, "Bosnia").is_some());
     let share = line(&force_limit(&ws, "HUN"), "Moldavia");
-    assert!(close(share, 1.0 + unrounded(&moldavia) / 5.0));
+    assert!(close(share, 1.0 + whole(&moldavia) / 5.0));
 
     // A save whose subjects loop still resolves
     let ws = edited("Lippe.eu4", |game| {
@@ -1326,13 +1346,18 @@ fn land_force_limit_of_provinces_and_subjects() {
     });
     assert!(line(&force_limit(&ws, "HUN"), "Moldavia").is_some());
 
-    // Autonomy takes the force limit of development and buildings alike
+    // Autonomy takes the force limit of development and buildings alike,
+    // without corruption, whose minimum autonomy would hold it up
     let autonomy = |value: f32| {
         edited("Lippe.eu4", |game| {
             let provinces = game.provinces.values_mut();
             for x in provinces.filter(|x| x.owner.is_some_and(|x| x.as_str() == "MOL")) {
                 x.local_autonomy = value;
                 x.buildings.insert("regimental_camp".to_string(), true);
+            }
+            let countries = game.countries.iter_mut();
+            for (_, x) in countries.filter(|(tag, _)| tag.as_str() == "MOL") {
+                x.corruption = 0.0;
             }
         })
     };
@@ -1348,6 +1373,33 @@ fn land_force_limit_of_provinces_and_subjects() {
     assert_eq!(half, (development.map(|x| x / 2.0), camps.map(|x| x / 2.0)));
     assert_eq!(at(100.0), (None, None));
 
+    // Territories, the provinces outside the country's states, have 90%
+    // autonomy at least, though saves record it before that floor, and
+    // Moldavia's decentralization lowers that to 85%
+    let ws = edited("Lippe.eu4", |game| {
+        let provinces = game.provinces.values_mut();
+        for x in provinces.filter(|x| x.owner.is_some_and(|x| x.as_str() == "MOL")) {
+            x.local_autonomy = 0.0;
+            x.buildings.insert("regimental_camp".to_string(), true);
+        }
+        let states = game
+            .map_area_data
+            .values_mut()
+            .filter_map(|x| x.state.as_mut());
+        for state in states {
+            state.country_states.retain(|x| x.country.as_str() != "MOL");
+        }
+    });
+    let territories = force_limit(&ws, "MOL");
+    assert!(close(
+        line(&territories, "Development"),
+        development.unwrap() * 0.15
+    ));
+    assert!(close(
+        line(&territories, "Regimental Camp"),
+        camps.unwrap() * 0.15
+    ));
+
     // And that of a province's triggered modifier, like the castle of Riga
     let castle = |autonomy: f32| {
         let ws = edited("Lippe.eu4", |game| {
@@ -1360,7 +1412,7 @@ fn land_force_limit_of_provinces_and_subjects() {
         });
         line(&force_limit(&ws, "MOL"), "Castle of Riga")
     };
-    assert_eq!((castle(0.0), castle(50.0)), (Some(20.0), Some(10.0)));
+    assert_eq!((castle(10.0), castle(50.0)), (Some(18.0), Some(10.0)));
 }
 
 /// The emperor has half a regiment for each other member of the empire, by
