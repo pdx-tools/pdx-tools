@@ -205,11 +205,11 @@ const HeaderMenu = () => {
                       My campaigns
                     </Link>
                   </NavigationMenu.Link>
-                  <NavigationMenu.Link variant="button" asChild>
-                    <Form action="/logout" method="post">
+                  <Form action="/logout" method="post">
+                    <NavigationMenu.Link variant="button" asChild>
                       <button type="submit">Logout</button>
-                    </Form>
-                  </NavigationMenu.Link>
+                    </NavigationMenu.Link>
+                  </Form>
                 </NavigationMenu.Content>
               </NavigationMenu.Item>
             </NavigationMenu.List>
