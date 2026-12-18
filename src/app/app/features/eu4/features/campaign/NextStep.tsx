@@ -88,29 +88,6 @@ export function NextStep({
   );
 }
 
-/** Without campaign figures, the sheet only watches the open file. */
-export function WatchStep() {
-  const watching = useEu4Watch((state) => state.watching);
-  const watchable = useWatchable();
-  if (watching) return <p className="text-sm">The map follows each save the game writes.</p>;
-  if (!watchable)
-    return (
-      <p className="text-sm">
-        {canWatchFiles()
-          ? "This browser can't watch this file; open it with the file picker to watch it."
-          : "This browser can't watch a file for changes. Chrome and other Chromium browsers can."}
-      </p>
-    );
-  return (
-    <Step title={null}>
-      <p>{watchable.label}, and the map follows each save the game writes.</p>
-      <Button variant="primary" className="self-start" onClick={watchable.start}>
-        {watchable.label}
-      </Button>
-    </Step>
-  );
-}
-
 function Step({ title, children }: { title: string | null; children: React.ReactNode }) {
   return (
     <div className="flex flex-col items-start gap-3 text-sm text-gray-700 dark:text-gray-200">

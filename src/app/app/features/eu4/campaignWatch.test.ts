@@ -19,9 +19,6 @@ vi.mock("./analysis/analyzeCampaign", () => ({
 }));
 vi.mock("./store", () => ({ useEu4Context: () => null }));
 vi.mock("@/features/campaign/CampaignProvider", () => ({ useCampaignNavigation: () => null }));
-vi.mock("@/features/campaign/analysis/useIsCampaignAnalysisEnabled", () => ({
-  useIsCampaignAnalysisEnabled: () => true,
-}));
 vi.mock("@/features/campaign/analysis/useCampaignStore", () => ({ keepDurable: async () => true }));
 vi.mock("@/lib/toast", () => ({ toast: { info: vi.fn() } }));
 vi.mock("@/lib/events", () => ({ emitEvent: () => {} }));
@@ -67,8 +64,8 @@ async function watch() {
     playthroughId: "c",
     source: { kind: "local", entryId: entry.id, ref: entry.ref, fileVersion: shown },
   } as unknown as OpenSave;
-  await startWatching(open, true);
-  const context = { store, open, opening: null, keepFigures: true };
+  await startWatching(open);
+  const context = { store, open, opening: null };
   return { entry, poll: () => readWrite(() => context) };
 }
 
@@ -182,13 +179,13 @@ async function watchFolder() {
       playthroughId: "c",
       source: localSaveRegistry.sourceFor("eu4", shownInput as LocalSaveRef, shown),
     }) as unknown as OpenSave;
-  await startWatching(open(), true, folder);
+  await startWatching(open(), folder);
   mocks.worker.eu4Reparse.mockImplementation(async (_held, _handle, file: File) => ({
     kind: "updated",
     fileVersion: fileVersion(file),
   }));
   mocks.importWrite.mockResolvedValue({ kind: "kept" });
-  const poll = () => readWrite(() => ({ store, open: open(), opening: null, keepFigures: true }));
+  const poll = () => readWrite(() => ({ store, open: open(), opening: null }));
   return { write, watching, poll };
 }
 
@@ -255,9 +252,9 @@ it("reads the figures of a dropped file that starts a folder watch", async () =>
     source: { kind: "local", entryId: entry.id, ref: entry.ref, fileVersion: shown },
   } as unknown as OpenSave;
   const folder = { async *values() {} } as unknown as FileSystemDirectoryHandle;
-  await startWatching(open, true, folder);
+  await startWatching(open, folder);
   mocks.importWrite.mockResolvedValue({ kind: "kept" });
-  await readWrite(() => ({ store, open, opening: null, keepFigures: true }));
+  await readWrite(() => ({ store, open, opening: null }));
   expect(mocks.worker.eu4Reparse).not.toHaveBeenCalled();
   expect(mocks.importWrite.mock.calls[0].slice(0, 5)).toEqual([
     entry,

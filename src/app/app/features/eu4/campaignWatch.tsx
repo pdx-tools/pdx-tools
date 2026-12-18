@@ -5,7 +5,6 @@ import { localSaveRegistry, registerLocalSaves } from "@/features/campaign/local
 import { readSaveIdentity } from "@/features/campaign/reader";
 import { fileVersion, localSaveName, sameFileVersion } from "@/features/campaign/types";
 import type { FileVersion, LocalSaveRef, OpenSave, PlaythroughId } from "@/features/campaign/types";
-import { useIsCampaignAnalysisEnabled } from "@/features/campaign/analysis/useIsCampaignAnalysisEnabled";
 import { isAnalysisPaused } from "@/features/campaign/analysis/analysisState";
 import { keepDurable } from "@/features/campaign/analysis/useCampaignStore";
 import { captureException } from "@/lib/captureException";
@@ -115,7 +114,6 @@ async function nextFolderWrite(
  */
 export async function startWatching(
   open: OpenSave,
-  keepFigures: boolean,
   folder: FileSystemDirectoryHandle | null = null,
 ) {
   if (open.source.kind !== "local") return;
@@ -129,7 +127,7 @@ export async function startWatching(
     since = Math.max(since, file.lastModified);
   }
   // A watched write has no file of its own, so ask the browser to keep the figures.
-  if (keepFigures) void keepDurable();
+  void keepDurable();
   const watch = crypto.randomUUID();
   run = {
     watch,
@@ -157,7 +155,7 @@ export async function startWatching(
   // Watching charts each write, so the campaign's other files are read too.
   // A paused campaign stays paused, such as after the player stopped an import.
   const history = useEu4History.getState();
-  if (keepFigures && !history.analysisEnabledCampaigns.includes(playthroughId))
+  if (!history.analysisEnabledCampaigns.includes(playthroughId))
     history.enableAnalysis(playthroughId);
 }
 
@@ -201,11 +199,10 @@ let reading: Promise<void> | null = null;
 export function Eu4CampaignWatch({ open }: { open: OpenSave | null }) {
   const store = useEu4Context();
   const nav = useCampaignNavigation();
-  const keepFigures = useIsCampaignAnalysisEnabled();
   const watching = useEu4Watch((state) => state.watching);
-  const latest = useRef({ store, open, opening: nav?.opening ?? null, keepFigures });
+  const latest = useRef({ store, open, opening: nav?.opening ?? null });
   useLayoutEffect(() => {
-    latest.current = { store, open, opening: nav?.opening ?? null, keepFigures };
+    latest.current = { store, open, opening: nav?.opening ?? null };
   });
 
   // Opening a save of another campaign ends the watch.
@@ -216,7 +213,7 @@ export function Eu4CampaignWatch({ open }: { open: OpenSave | null }) {
   useEffect(() => {
     if (!otherCampaign) return;
     stopWatching();
-    // Without campaign analysis, a write is not read in full until the file opens.
+    // While the campaign is paused, a write is not read in full until the file opens.
     if (watchedOpen && name) toast.info(otherCampaignText(name));
   }, [otherCampaign, watchedOpen, name]);
 
@@ -250,7 +247,6 @@ type WatchContext = {
   open: OpenSave | null;
   /** The key of the save that campaign navigation opens now. */
   opening: string | null;
-  keepFigures: boolean;
 };
 
 /**
@@ -311,11 +307,10 @@ export async function readWrite(context: () => WatchContext) {
     toast.info(otherCampaignText(watching.name));
   };
 
-  const { store, opening, keepFigures } = context();
+  const { store, opening } = context();
   // A paused campaign, such as after a failure or Stop, keeps no new figures until it resumes.
   const history = useEu4History.getState();
   const keep =
-    keepFigures &&
     history.analysisEnabledCampaigns.includes(watching.playthroughId) &&
     !isAnalysisPaused(history, watching.playthroughId);
   // Only a navigation to another save ends the view's following; a failed parse does not.

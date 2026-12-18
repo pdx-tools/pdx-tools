@@ -11,10 +11,9 @@ export async function gameDir(game: string, create: boolean) {
 
 /**
  * The folder of what this browser keeps of one campaign: for each point,
- * `<id>.gz` with its snapshot and then `<id>.json` with its record. While
- * campaign analysis is behind the developer flag, all of it is disposable:
- * a restore deletes what it cannot read, such as a snapshot of another
- * version or an earlier layout.
+ * `<id>.gz` with its snapshot and then `<id>.json` with its record. A restore
+ * deletes what it cannot read, such as a snapshot of another version or an
+ * earlier layout.
  */
 export async function campaignDir(game: string, campaignId: string, create: boolean) {
   const dir = await gameDir(game, create);

@@ -15,7 +15,7 @@ vi.mock("@/features/engine", () => ({
     return mocks.publish;
   },
 }));
-vi.mock("@/features/campaign/analysis/useIsCampaignAnalysisEnabled", () => ({
+vi.mock("@/features/eu5/history/useIsCampaignAnalysisEnabled", () => ({
   useIsCampaignAnalysisEnabled: () => mocks.developer,
 }));
 vi.mock("../store", () => ({

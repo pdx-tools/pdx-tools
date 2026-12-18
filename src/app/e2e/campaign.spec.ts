@@ -389,7 +389,6 @@ test("EU5 analyzed dates update the export estimate and play", async ({ page }, 
 test("EU4 campaign figures stay on screen through a switch, and the CSV is of the one shown", async ({
   page,
 }) => {
-  await page.addInitScript(() => localStorage.setItem("developer", "1"));
   // The later save opens, whose wars the lane shows.
   await openFiles(page, [
     await saveFixture("eu4", "ita2_later13.eu4"),

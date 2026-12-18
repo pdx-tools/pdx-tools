@@ -9,7 +9,8 @@ const MAGIC: [u8; 4] = *b"PDXA";
 /// The layout of the header and columns. Raise it when either changes. A
 /// snapshot of another format, or of another [`Game::PAYLOAD_VERSION`], is
 /// refused as `AnalysisSnapshotVersion`, and a browser that kept it discards
-/// it. Readers of earlier formats are needed only once kept snapshots ship.
+/// it. Players keep EU4 snapshots, some of saves the game has since overwritten,
+/// so a new version needs a reader of the earlier one to not lose them.
 const FORMAT: u8 = 1;
 
 /// The parser output for one save.

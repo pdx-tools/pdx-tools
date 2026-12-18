@@ -1,6 +1,5 @@
 import { cx } from "class-variance-authority";
 import { Button } from "@/components/Button";
-import { useIsCampaignAnalysisEnabled } from "@/features/campaign/analysis/useIsCampaignAnalysisEnabled";
 import { useEu4History } from "@/features/eu4/analysis/store";
 import { isAbortError } from "@/lib/abortController";
 import { toast } from "@/lib/toast";
@@ -20,7 +19,6 @@ export const STORAGE_FULL = "Storage full: new saves won't be here next visit";
 export function useWatchable() {
   const open = useEu4OpenSave();
   const ironman = useEu4Meta().is_ironman;
-  const keepFigures = useIsCampaignAnalysisEnabled();
   if (open?.source.kind !== "local" || open.source.entryId === null) return null;
   const { ref } = open.source;
   if ((!ironman || ref.kind !== "handle") && "showDirectoryPicker" in window) {
@@ -30,7 +28,7 @@ export function useWatchable() {
         mode: "read",
         startIn: ref.kind === "handle" ? ref.file : undefined,
       });
-      await startWatching(open, keepFigures, folder);
+      await startWatching(open, folder);
     };
     return {
       label: "Watch save folder",
@@ -44,7 +42,7 @@ export function useWatchable() {
   if (ref.kind !== "handle") return null;
   return {
     label: `Watch ${ref.name}`,
-    start: () => startWatching(open, keepFigures),
+    start: () => startWatching(open),
   };
 }
 
