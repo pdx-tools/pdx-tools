@@ -1,0 +1,7 @@
+{
+  "sections": {
+    "fixes": [
+      "Fixed logout button not registering all clicks"
+    ]
+  }
+}
