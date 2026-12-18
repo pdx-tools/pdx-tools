@@ -41,10 +41,6 @@ resource "cloudflare_hyperdrive_config" "pdx_db" {
   }
 
   mtls = {}
-
-  lifecycle {
-    ignore_changes = [origin.password]
-  }
 }
 
 # Database grants restrict app_preview to reads.
@@ -68,10 +64,6 @@ resource "cloudflare_hyperdrive_config" "pdx_db_preview" {
   }
 
   mtls = {}
-
-  lifecycle {
-    ignore_changes = [origin.password]
-  }
 }
 
 output "pdx_db_preview_hyperdrive_id" {
