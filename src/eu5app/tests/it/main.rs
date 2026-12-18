@@ -178,9 +178,9 @@ fn workspace_scenarios() {
         );
         run_workspace_scenario(
             save_name,
-            "legend follows the selection",
+            "legend follows a filter, not a pick",
             ws,
-            values::legend_follows_the_selection,
+            values::legend_follows_a_filter_not_a_pick,
         );
         run_workspace_scenario(save_name, "hover stats", ws, |ws| {
             values::hover_stats_follow_the_save(ws, &localization)
@@ -1158,7 +1158,7 @@ fn a_box_on_filled_terrain_adds_its_country(
     let flags = ws.location_arrays().buffers().state_flags();
     assert!(
         area.iter()
-            .all(|&gpu| !flags[gpu].contains(pdx_map::LocationFlags::DIMMED)),
+            .all(|&gpu| flags[gpu].contains(pdx_map::LocationFlags::PICKED)),
         "{save_name}: the selection shows all of the area that the box covered"
     );
     true.into()
@@ -1680,54 +1680,11 @@ fn map_names_are_those_of_the_date(
     );
     ws.set_map_mode(MapMode::Political);
 
+    // A pick keeps the name of every realm.
     let location = find_owned_location(ws).expect("an owned location");
-    let HoverDisplayData::Country { country, .. } = ws.presenter(localization).hover_data(location)
-    else {
-        panic!("no country at {location:?}");
-    };
     let all = ws.presenter(localization).map_names();
     ws.change_selection(SelectionOp::Replace, countries_at(ws, location));
-    assert!(ws.presenter(localization).unselected_map_names() == all);
-    let names = ws.presenter(localization).map_names();
-    let names = names.names();
-    assert_eq!(names.len(), 1, "a selected country names only itself");
-    assert_eq!(names[0].text, country.country.name);
-
-    // A selection of part of a realm names it over that part only.
-    ws.change_selection(
-        SelectionOp::Replace,
-        SelectionSet::Locations(vec![location]),
-    );
-    let names = ws.presenter(localization).map_names();
-    let only: Vec<_> = lands(&names).collect();
-    assert_eq!(only.len(), 1);
-    assert_eq!(only[0].0.text, country.country.name);
-    assert_eq!(only[0].1, [ws.center_at(location).unwrap()]);
-
-    // A selected country is named over the same land as without a selection,
-    // the terrain that the map paints in its color too.
-    if let Some(&filled) = filled.first() {
-        ws.clear_selection();
-        let HoverDisplayData::Country { country, .. } =
-            ws.presenter(localization).hover_data(filled)
-        else {
-            panic!("no country at {filled:?}");
-        };
-        let land_of = |ws: &mut Eu5Workspace| {
-            let names = ws.presenter(localization).map_names();
-            let land = lands(&names).find(|(name, _)| name.text == country.country.name);
-            land.map(|(_, land)| land.to_vec())
-        };
-        let whole = land_of(ws);
-        assert!(whole.is_some(), "{} has a name", country.country.name);
-        let owner = ws.location_info(filled).owner.unwrap();
-        let selected = ws.gamestate().countries.get(owner.country_id());
-        ws.change_selection(
-            SelectionOp::Replace,
-            SelectionSet::Countries(selected.into_iter().collect()),
-        );
-        assert_eq!(land_of(ws), whole, "{} selected", country.country.name);
-    }
+    assert!(ws.presenter(localization).map_names() == all);
     ws.clear_selection();
 
     // The players preset names the players only.
@@ -1740,6 +1697,7 @@ fn map_names_are_those_of_the_date(
             "{} names for {players} players",
             names.names().len()
         );
+        assert!(ws.presenter(localization).unselected_map_names() == all);
     }
     ws.clear_selection();
 

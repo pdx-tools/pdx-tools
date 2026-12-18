@@ -51,9 +51,28 @@ struct ShadeUniforms {
     // texture, per axis
     guard_band_x: u32,
     guard_band_y: u32,
-    // How far in physical pixels the enabled borders reach from an edge, at
-    // most `NO_EDGE`
+    // How far in physical pixels the enabled borders and the pick's stroke
+    // reach from an edge, at most `NO_EDGE`
     edge_reach: u32,
+
+    // The theme sea as packed 0xAARRGGBB, or 0 to keep each water
+    // location's own color
+    sea_color: u32,
+    // The packed color that painters give water no other color fills.
+    // Only water in this color takes the theme sea, so a lake filled with
+    // the country around it keeps that country's color.
+    water_color: u32,
+    // The paper, packed, or 0 to dim into the dark band and stroke in black
+    paper_color: u32,
+    // The ink, packed, or 0 for white
+    ink_color: u32,
+
+    // Width in physical pixels of the ink stroke on the edge of the pick
+    pick_ink_radius: u32,
+    // Width in physical pixels of the paper stroke inside the ink
+    pick_paper_radius: u32,
+    _pad0: u32,
+    _pad1: u32,
 }
 
 @group(0) @binding(0) var resolved_texture: texture_2d<u32>;
@@ -81,14 +100,14 @@ fn location_at(i: u32) -> Location {
 
 const STATE_NO_LOCATION_BORDERS = 1u; // Bit 0: opt out of location border drawing
 const STATE_HIGHLIGHTED = 2u; // Bit 1: location is highlighted (hover effect)
-const STATE_FOCUSED = 4u; // Bit 2: location is the focused single tile
-const STATE_DIMMED = 8u; // Bit 3: location is outside the active selection
+const STATE_FOCUSED = 4u; // Bit 2: location has the pick's stroke all round
+const STATE_DIMMED = 8u; // Bit 3: location is washed out
 const STATE_PREVIEW = 16u; // Bit 4: location is inside a box-select drag
 const STATE_WATER = 32u; // Bit 5: location is water, so its edge with land is a coast
 const STATE_IMPASSABLE = 64u; // Bit 6: location is impassable terrain, which no one owns
 const STATE_UNOWNED = 128u; // Bit 7: location is land that no country owns
 const STATE_LAKE = 256u; // Bit 8: location is a lake, which has no coast
-const STATE_SOFTENED = 512u; // Bit 9: location is selected, but another location has the focus
+const STATE_PICKED = 512u; // Bit 9: location is in the pick, which a double stroke outlines
 
 // Lightness offsets in Oklab. Oklab lightness is perceptual, so the same
 // offset reads the same on a navy fill and on a cream fill.
@@ -110,12 +129,14 @@ const DIMMED_WATER_SCALE = 0.53;
 // A bright sea, such as a market color, stops below the land band, with
 // room for the shallows
 const DIMMED_WATER_CEILING = 0.24;
+// On a paper the dimmed map fades toward it instead, by day or by night:
+// one paper step that keeps a trace of each color, never a hue of its own.
+// The sea fades less, so the coast still reads, and never past the paper.
+const PAPER_DIM_LAND = 0.78;
+const PAPER_DIM_WATER = 0.5;
 // Edges out of the selection are weaker, so the quiet land does not have
 // the strongest lines on the map
 const DIMMED_EDGE_SCALE = 0.5;
-// Around a focused location, the selection moves this part of the way to
-// the dimmed color
-const SOFTENED_SHARE = 0.5;
 
 const TAU = acos(-1.0) * 2.0;
 
@@ -199,19 +220,15 @@ fn edge_tone(color: vec3<f32>, delta: f32, kind: u32) -> vec3<f32> {
 
 // The dimmed form of a color in Oklab
 fn dim_lab(lab: vec3<f32>, is_water: bool) -> vec3<f32> {
+    if (uniforms.paper_color != 0u) {
+        let paper = srgb_to_oklab(unpack_color(uniforms.paper_color));
+        return mix(lab, paper, select(PAPER_DIM_LAND, PAPER_DIM_WATER, is_water));
+    }
     if (is_water) {
         let water = lab * DIMMED_WATER_SCALE;
         return vec3<f32>(min(water.x, DIMMED_WATER_CEILING), water.yz);
     }
     return vec3<f32>(DIMMED_LAND_FLOOR + lab.x * DIMMED_LAND_RANGE, lab.yz * DIMMED_CHROMA);
-}
-
-// Show the selection on an Oklab color of a location that is dimmed or
-// softened: dim it out of the selection, or soften it around a focused
-// location
-fn selection_lab(lab: vec3<f32>, is_dimmed: bool, is_water: bool) -> vec3<f32> {
-    let dimmed = dim_lab(lab, is_water);
-    return select(mix(lab, dimmed, SOFTENED_SHARE), dimmed, is_dimmed);
 }
 
 // Hover brightens a color
@@ -329,7 +346,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let location = location_at(location_idx);
     let state_flags = location.state_flags;
     let is_dimmed = is_interaction_enabled(state_flags, STATE_DIMMED);
-    let is_softened = is_interaction_enabled(state_flags, STATE_SOFTENED);
+    let is_picked = is_interaction_enabled(state_flags, STATE_PICKED);
     let is_highlighted = is_interaction_enabled(state_flags, STATE_HIGHLIGHTED)
         || is_interaction_enabled(state_flags, STATE_PREVIEW);
     let is_focused = is_interaction_enabled(state_flags, STATE_FOCUSED);
@@ -346,10 +363,8 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let glow_r = uniforms.owner_glow_radius;
     // Unowned land draws no owner, coast or terrain edge of its own
     let draws_edges = uniforms.enable_owner_borders != 0u && center_terrain != TERRAIN_UNOWNED;
-    // Water shows its location borders only as the focused outline
     let draws_location_borders = uniforms.enable_location_borders != 0u
-        && (state_flags & STATE_NO_LOCATION_BORDERS) == 0u
-        && (is_focused || center_terrain != TERRAIN_WATER);
+        && (state_flags & STATE_NO_LOCATION_BORDERS) == 0u;
     let guard_band = vec2<u32>(uniforms.guard_band_x, uniforms.guard_band_y);
     let draws_owner = draws_edges && center_terrain == TERRAIN_LAND;
     let edges = edges_around(vec2<i32>(safe + guard_band), draws_owner);
@@ -360,10 +375,20 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let location_border = draws_location_borders
         && edges.location <= location_r
         && (!in_secondary_zone || other_stripe_near(screen, secondary_color, i32(location_r)));
+    // The stroke follows the edge of the pick, or goes all round a focused
+    // location
+    let pick_ink_r = uniforms.pick_ink_radius;
+    let pick_r = pick_ink_r + uniforms.pick_paper_radius;
+    let pick_edge = select(select(FAR, edges.pick, is_picked), edges.location, is_focused);
 
     var fill_rgb = unpack_color(primary_color);
     if (has_stripes) {
         fill_rgb = create_stripe_pattern(primary_color, secondary_color, stripe_blend).rgb;
+    }
+    let is_sea_or_lake = center_terrain == TERRAIN_WATER || center_terrain == TERRAIN_LAKE;
+    let is_plain_water = is_sea_or_lake && primary_color == uniforms.water_color;
+    if (is_plain_water && uniforms.sea_color != 0u) {
+        fill_rgb = unpack_color(uniforms.sea_color);
     }
 
     // Edge treatment, outermost first. An owner border is a dark line on
@@ -380,9 +405,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // The branches only pick the edge. The color work comes after them, one
     // trip through Oklab for each step that applies.
     let is_water = center_terrain == TERRAIN_WATER;
-    // Focused border: bright white outline to distinguish the focused tile
-    let outline = is_focused && location_border;
-    let owner_line = !outline && edges.owner <= owner_r;
+    let owner_line = edges.owner <= owner_r;
     let edge_scale = select(1.0, DIMMED_EDGE_SCALE, is_dimmed);
     let edge_strength = uniforms.edge_strength * edge_scale;
     let location_edge = LOCATION_BORDER_DARKEN * uniforms.location_edge_strength * edge_scale;
@@ -433,15 +456,11 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // political map that is the owner color, and on a map of values it is
     // the value.
     var rgb = select(fill_rgb, unpack_color(primary_color), owner_line);
-    let selected = is_dimmed || is_softened;
-    let hovered = is_highlighted && !owner_line;
-    rgb = select(rgb, highlight(rgb), hovered && !selected);
-
-    if (selected) {
-        rgb = oklab_to_srgb(selection_lab(srgb_to_oklab(rgb), is_dimmed, is_water));
-        if (hovered) {
-            rgb = highlight(rgb);
-        }
+    if (is_dimmed) {
+        rgb = oklab_to_srgb(dim_lab(srgb_to_oklab(rgb), is_water));
+    }
+    if (is_highlighted && !owner_line) {
+        rgb = highlight(rgb);
     }
     if (toned) {
         rgb = oklab_to_srgb(edge_tone(srgb_to_oklab(rgb), delta, tone));
@@ -449,6 +468,14 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     if (rim_border) {
         rgb = oklab_to_srgb(edge_tone(srgb_to_oklab(rgb), -location_edge, TONE_SHIFT));
     }
-    rgb = select(rgb, vec3<f32>(1.0), outline);
+    // The pick keeps its colors, and so does the map around it. A double
+    // stroke inside its edge marks it on any fill and against any
+    // neighbor: the ink on the edge, the paper inside the ink.
+    let ink = select(vec3<f32>(1.0), unpack_color(uniforms.ink_color), uniforms.ink_color != 0u);
+    if (pick_edge <= pick_ink_r) {
+        rgb = ink;
+    } else if (pick_edge <= pick_r) {
+        rgb = unpack_color(uniforms.paper_color);
+    }
     return vec4<f32>(rgb, 1.0);
 }

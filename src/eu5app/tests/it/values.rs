@@ -425,26 +425,39 @@ pub fn map_modes_paint_their_save_field(ws: &mut Eu5Workspace) {
     }
 }
 
-/// With a country selected, the legend runs to the largest value of its land,
-/// and its land paints on that scale.
-pub fn legend_follows_the_selection(ws: &mut Eu5Workspace) {
-    let land = land_by_owner(ws.gamestate());
-    let country = largest_country(&land);
-    let idx = ws.gamestate().countries.get(country).unwrap();
-    ws.change_selection(SelectionOp::Replace, SelectionSet::Countries(vec![idx]));
-    for mode in [MapMode::Development, MapMode::Population] {
-        let legend = ws.set_map_mode(mode).legend;
-        let selected: Vec<_> = land_values(ws, mode)
-            .into_iter()
-            .filter(|(idx, _)| ws.gamestate().locations.index(*idx).location().owner == country)
-            .collect();
-        let max = selected.iter().map(|(_, value)| *value).fold(0.0, f64::max);
-        let MapLegend::Quantitative(config) = legend else {
-            panic!("{mode:?}: a qualitative legend");
-        };
-        assert_close(config.max_value, max, format!("{mode:?} selected max"));
-        assert_gradient_follows(ws, legend, &selected, &format!("{mode:?} selected"));
+/// A filter, the players, narrows the legend to its land. A picked country leaves it at
+/// the scale of the world, on which all land paints.
+pub fn legend_follows_a_filter_not_a_pick(ws: &mut Eu5Workspace) {
+    ws.set_map_mode(MapMode::Development);
+    let world = land_values(ws, MapMode::Development);
+    let legend = ws.select_players().legend;
+    let filter = ws.selection_state().selected_locations();
+    if !filter.is_empty() {
+        let mut land = world.clone();
+        land.retain(|(idx, _)| filter.contains(idx));
+        assert_legend_spans(ws, legend, &land, "players");
     }
+
+    let country = largest_country(&land_by_owner(ws.gamestate()));
+    let country = ws.gamestate().countries.get(country).unwrap();
+    let picked = SelectionSet::Countries(vec![country]);
+    let legend = ws.change_selection(SelectionOp::Replace, picked).legend;
+    assert_legend_spans(ws, legend, &world, "pick");
+}
+
+/// The legend runs to the largest of `spanned`, which paints on its scale.
+fn assert_legend_spans(
+    ws: &Eu5Workspace,
+    legend: MapLegend,
+    spanned: &[(LocationIdx, f64)],
+    what: &str,
+) {
+    let MapLegend::Quantitative(config) = legend else {
+        panic!("{what}: a qualitative legend");
+    };
+    let max = spanned.iter().map(|(_, value)| *value).fold(0.0, f64::max);
+    assert_close(config.max_value, max, format!("{what} max"));
+    assert_gradient_follows(ws, legend, spanned, what);
 }
 
 /// The great powers are the ten countries with land of the best great power

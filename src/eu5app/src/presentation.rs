@@ -158,14 +158,17 @@ impl<'a, 'bump> Eu5Presenter<'a, 'bump> {
             .present(&self.ctx)
     }
 
-    /// The names to set on the map, those of the selection when there is one.
+    /// The names to set on the map, those of the filter when there is one. A
+    /// pick keeps all names, as the map keeps the colors around it.
     pub fn map_names(&self) -> crate::map_names::MapNames {
+        let no_filter = SelectionState::default();
+        let filter = self.workspace.selection_state().filter();
         self.workspace
-            .map_names(self.workspace.selection_state())
+            .map_names(filter.unwrap_or(&no_filter))
             .present(&self.ctx)
     }
 
-    /// The names to set on a map that does not show the selection.
+    /// The names to set on a map that does not show the filter.
     pub fn unselected_map_names(&self) -> crate::map_names::MapNames {
         self.workspace
             .map_names(&SelectionState::default())

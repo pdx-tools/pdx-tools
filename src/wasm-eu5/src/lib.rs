@@ -1251,7 +1251,7 @@ impl Eu5App {
     }
 
     /// The names to set on the map, the most important first: those of the
-    /// selection when there is one, or all of them.
+    /// filter when there is one, or all of them.
     #[wasm_bindgen]
     pub fn map_names(&self, all: bool) -> Eu5MapNames {
         let presenter = self.presenter();

@@ -143,22 +143,24 @@ impl InteractionController {
             return;
         }
 
-        self.animation = None;
-
-        // Clamp scroll to prevent extreme zoom changes
-        let clamped = scroll_lines.clamp(-6.0, 6.0);
-
-        // Convert to zoom delta (exponential scaling)
-        let zoom_delta = 1.1_f32.powf(clamped);
-
-        // Apply zoom at cursor
-        self.viewport
-            .zoom_at_point(self.cursor_position(), zoom_delta);
+        self.zoom_about(self.cursor_position(), scroll_lines);
 
         // Update drag anchor if currently dragging
         if self.is_dragging {
             self.drag_anchor_world = Some(self.viewport.canvas_to_world(self.cursor_position()));
         }
+    }
+
+    /// Zoom by `steps` scroll lines about a canvas point, which stays where
+    /// it is on the screen. Each step zooms by a factor of 1.1, and a call
+    /// takes six at most. The zoom buttons use the middle of the region the
+    /// panels leave clear.
+    pub fn zoom_about(&mut self, point: LogicalPoint<f32>, steps: f32) {
+        self.animation = None;
+
+        // Clamp to prevent extreme zoom changes, then scale exponentially
+        let zoom_delta = 1.1_f32.powf(steps.clamp(-6.0, 6.0));
+        self.viewport.zoom_at_point(point, zoom_delta);
     }
 
     /// Track keyboard state for directional movement.
@@ -385,6 +387,39 @@ impl InteractionController {
         } else {
             self.pan_to_visible_region(PanTarget::Point(target), insets);
         }
+    }
+
+    /// Bring the canvas `point` into the region that the insets do not
+    /// cover, as a press under a panel that it opens needs. On each axis where
+    /// the point is outside the region, the camera brings it to the region's
+    /// middle; on the other it stays. The zoom stays too, unless the map's top
+    /// or bottom edge would stop the pan short, as at the farthest zoom of a
+    /// tall canvas: then it zooms in only as far as the point needs.
+    pub fn reveal(&mut self, point: LogicalPoint<f32>, insets: ViewportInsets) {
+        let region = self.viewport.visible_region(insets);
+        let middle = region.center();
+        let axis = |at: f32, start: f32, length: f32, middle: f32| {
+            if (start..=start + length).contains(&at) {
+                at
+            } else {
+                middle
+            }
+        };
+        let to = LogicalPoint::new(
+            axis(point.x, region.origin.x, region.size.width, middle.x),
+            axis(point.y, region.origin.y, region.size.height, middle.y),
+        );
+        if to == point {
+            return;
+        }
+        let world = self.viewport.canvas_to_world(point);
+        let canvas_height = self.viewport.canvas_size().height as f32;
+        let map_height = self.viewport.map_size().height as f32;
+        let edge_zoom =
+            (to.y / world.y.max(1.0)).max((canvas_height - to.y) / (map_height - world.y).max(1.0));
+        let mut end = self.viewport.clone();
+        end.set_zoom_with_point_at(self.zoom_level().max(edge_zoom), world, to);
+        self.move_to(end, insets);
     }
 
     /// Show all of `rect` in the region that the insets do not cover. The

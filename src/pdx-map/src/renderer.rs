@@ -7,7 +7,8 @@ use wgpu::SurfaceTarget;
 use crate::error::{RenderError, SurfaceError};
 use crate::frame_tracker::FrameTracker;
 use crate::{
-    HemisphereSize, LocationArrays, LocationFlags, PhysicalSize, ViewportBounds, WorldTiles,
+    GpuColor, HemisphereSize, LocationArrays, LocationFlags, PhysicalSize, ViewportBounds,
+    WorldTiles,
 };
 
 #[cfg(not(target_family = "wasm"))]
@@ -148,6 +149,23 @@ pub(crate) struct RenderConfig {
     pub enable_location_borders: bool,
     pub enable_owner_borders: bool,
     pub interaction_mask: LocationFlags,
+    pub theme: Option<MapTheme>,
+}
+
+/// The colors of the page around the map. Without a theme, water keeps each
+/// location's own color, dimmed colors go into a dark band, and the stroke of
+/// the pick is white, then black.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MapTheme {
+    /// The page the map is printed on. Dimmed colors fade toward it, by day
+    /// or by night, and it is the inner stroke of the pick.
+    pub paper: GpuColor,
+    /// The outer stroke of the pick
+    pub ink: GpuColor,
+    /// One color in place of [`GpuColor::WATER`], the color of water that
+    /// nothing else fills. A lake painted in the color of the country
+    /// around it keeps that color.
+    pub sea: GpuColor,
 }
 
 impl RenderConfig {
@@ -158,6 +176,7 @@ impl RenderConfig {
             enable_location_borders: true,
             enable_owner_borders: true,
             interaction_mask: LocationFlags::INTERACTION,
+            theme: None,
         }
     }
 
@@ -200,11 +219,12 @@ struct ResolveUniforms {
 /// Physical pixels the resolved target extends past the output on each
 /// side. The shade pass reads neighbors of edge pixels from this band, so
 /// borders continue across the seams of tiled renders and do not pop at
-/// the screen edge while panning. Covers an owner border on a 4x display.
+/// the screen edge while panning. It holds the furthest edge that the shader
+/// looks for, or a seam would cut the band or the stroke along that edge.
 ///
 /// This is the upper limit. [`GuardBand`] shrinks it on an axis where the
 /// output is near the largest texture of the GPU, down to zero at the limit.
-pub(crate) const GUARD_BAND: u32 = 8;
+pub(crate) const GUARD_BAND: u32 = MAX_EDGE_REACH;
 
 /// Uniforms for the shade pass: the appearance
 #[repr(C)]
@@ -230,9 +250,25 @@ struct ShadeUniforms {
     location_edge_strength: f32,
     guard_band_x: u32,
     guard_band_y: u32,
-    // How far the enabled borders reach from an edge, 0 without borders and
-    // at most `MAX_EDGE_REACH`
+    // How far the enabled borders and the pick's stroke reach from an edge,
+    // 0 without either and at most `MAX_EDGE_REACH`
     edge_reach: u32,
+
+    // The theme sea, packed, or 0 to keep each water location's color
+    sea_color: u32,
+    // The water color the theme sea replaces
+    water_color: u32,
+    // The paper, packed, or 0 to dim into the dark band and stroke in black
+    paper_color: u32,
+    // The ink, packed, or 0 for white
+    ink_color: u32,
+
+    // Width in physical pixels of the ink stroke on the edge of the pick
+    pick_ink_radius: u32,
+    // Width in physical pixels of the paper stroke inside the ink
+    pick_paper_radius: u32,
+    _pad0: u32,
+    _pad1: u32,
 }
 
 /// Border widths in logical pixels at zoom 1. The owner border is a thin
@@ -246,6 +282,10 @@ const OWNER_GLOW_WIDTH: f32 = 2.0;
 /// cut there. The edge passes in edges.wgsl store a distance in 4 bits, and
 /// the last value means no edge.
 const MAX_EDGE_REACH: u32 = 15;
+/// Logical widths of the pick's double stroke: ink on its edge, then paper
+/// inside it, so the pick reads on any fill and any neighbor
+const PICK_INK_WIDTH: f32 = 1.5;
+const PICK_PAPER_WIDTH: f32 = 1.5;
 /// Logical width of a stripe and its gap, at zoom 1 and below
 const STRIPE_WIDTH: f32 = 8.0;
 
@@ -302,13 +342,25 @@ impl ShadeUniforms {
         let location_border_radius = radius(LOCATION_BORDER_WIDTH);
         let owner_border_radius = radius(OWNER_BORDER_WIDTH);
         let owner_glow_radius = radius(OWNER_GLOW_WIDTH);
+        let pick_ink_radius = radius(PICK_INK_WIDTH);
+        let pick_paper_radius = radius(PICK_PAPER_WIDTH);
         let reach = |enabled, radius| if enabled { radius } else { 0 };
+        let stroked = LocationFlags::PICKED.union(LocationFlags::FOCUSED);
         let edge_reach = reach(config.enable_location_borders, location_border_radius)
             .max(reach(
                 config.enable_owner_borders,
                 owner_border_radius + owner_glow_radius,
             ))
+            .max(reach(
+                config.interaction_mask.intersection(stroked) != LocationFlags::empty(),
+                pick_ink_radius + pick_paper_radius,
+            ))
             .min(MAX_EDGE_REACH);
+        // A packed color has its alpha byte set, so zero is free to mean no
+        // theme
+        let [paper_color, ink_color, sea_color] = config.theme.map_or([0; 3], |theme| {
+            [theme.paper, theme.ink, theme.sea].map(GpuColor::packed)
+        });
 
         Self {
             surface_width: size.width,
@@ -330,6 +382,14 @@ impl ShadeUniforms {
             guard_band_x: band.x,
             guard_band_y: band.y,
             edge_reach,
+            sea_color,
+            water_color: GpuColor::WATER.packed(),
+            paper_color,
+            ink_color,
+            pick_ink_radius,
+            pick_paper_radius,
+            _pad0: 0,
+            _pad1: 0,
         }
     }
 }
@@ -570,16 +630,17 @@ pub(crate) struct MapResources {
     generation: u64,
 }
 
-/// The border color and terrain flags of each location: all that `fs_edges`
-/// reads of a location. The rest of the location data only changes the shade
-/// pass.
+/// The border color of each location, and its flags for terrain and the pick:
+/// all that `fs_edges` reads of a location. The rest of the location data only
+/// changes the shade pass.
 type EdgeColumns = Arc<Vec<(crate::GpuColor, LocationFlags)>>;
 
 fn edge_columns(arrays: &LocationArrays) -> EdgeColumns {
     let buffers = arrays.buffers();
     let flags = buffers.state_flags().iter();
-    let terrain = flags.map(|flags| flags.intersection(LocationFlags::TERRAIN));
-    Arc::new(iter::zip(buffers.border_colors().iter().copied(), terrain).collect())
+    let read = LocationFlags::TERRAIN.union(LocationFlags::PICKED);
+    let edge_flags = flags.map(|flags| flags.intersection(read));
+    Arc::new(iter::zip(buffers.border_colors().iter().copied(), edge_flags).collect())
 }
 
 impl MapResources {
@@ -903,7 +964,8 @@ struct OffscreenPass {
 /// GPU handles a frame needs to record its passes
 pub(crate) struct MapFrame {
     /// The resolve pass, then the passes that mark edges and measure along
-    /// rows if any borders are on. Empty when their targets are up to date.
+    /// rows if a border or a pick can need them. Empty when their targets are
+    /// up to date.
     offscreen: Vec<OffscreenPass>,
     shade_bind_group: wgpu::BindGroup,
     shade_pipeline: wgpu::RenderPipeline,
@@ -1532,6 +1594,12 @@ impl SurfaceMapRenderer {
         self.change_config(|config| config.set_interaction_mask(mask));
     }
 
+    /// Print the map on another ground. Only uniforms change, so the
+    /// location data and the tiles stay on the GPU.
+    pub fn set_theme(&mut self, theme: MapTheme) {
+        self.change_config(|config| config.theme = Some(theme));
+    }
+
     /// Change the render settings, and make a frame due if they differ
     fn change_config(&mut self, change: impl FnOnce(&mut RenderConfig)) {
         let mut config = *self.scene.config();
@@ -1701,8 +1769,12 @@ mod tests {
         map.update_locations(queue, &arrays);
         assert_eq!((passes(&mut map), passes(&mut export)), (3, 3));
 
-        // A hover, a selection and a map mode
-        let shade_only = LocationFlags::INTERACTION.union(LocationFlags::NO_LOCATION_BORDERS);
+        // A hover, a filter, a focused location and a map mode
+        let shade_only = LocationFlags::HIGHLIGHTED
+            .union(LocationFlags::PREVIEW)
+            .union(LocationFlags::DIMMED)
+            .union(LocationFlags::FOCUSED)
+            .union(LocationFlags::NO_LOCATION_BORDERS);
         arrays.set_flags(&[shade_only, LocationFlags::empty()]);
         arrays.set_primary_colors(&[GpuColor::from_rgb(1, 2, 3); 2]);
         arrays.set_secondary_colors(&[GpuColor::from_rgb(4, 5, 6); 2]);
@@ -1713,18 +1785,20 @@ mod tests {
         map.update_locations(queue, &arrays);
         assert_eq!((passes(&mut map), passes(&mut export)), (3, 3));
 
-        // Each flag that `terrain_class` in shade.wgsl reads, added to the last
-        for terrain in [
+        // The pick, then each flag that `terrain_class` in shade.wgsl reads,
+        // added to the last
+        for flag in [
+            LocationFlags::PICKED,
             LocationFlags::WATER,
             LocationFlags::IMPASSABLE,
             LocationFlags::UNOWNED,
             LocationFlags::LAKE,
         ] {
             let mut location = arrays.get_mut(GpuLocationIdx::new(0));
-            location.flags_mut().set(terrain);
+            location.flags_mut().set(flag);
             map.update_locations(queue, &arrays);
             let passes = (passes(&mut map), passes(&mut export));
-            assert_eq!(passes, (3, 3), "{terrain:?}");
+            assert_eq!(passes, (3, 3), "{flag:?}");
         }
     }
 
@@ -1769,7 +1843,7 @@ mod tests {
             (band.x, band.y)
         };
         assert_eq!(band(1024, 1024), (GUARD_BAND, GUARD_BAND));
-        assert_eq!(band(4096 - 8, 1024), (4, GUARD_BAND));
+        assert_eq!(band(4096 - GUARD_BAND, 1024), (GUARD_BAND / 2, GUARD_BAND));
 
         // A full-height strip keeps its band at the left and right
         assert_eq!(band(4096 - 2 * GUARD_BAND, 4096), (GUARD_BAND, 0));
