@@ -12,7 +12,7 @@ export function useFrameSelection() {
   return useCallback(async () => {
     const state = store.getState();
     try {
-      await state.engine.trigger.frameSelection(viewportInsets(state));
+      await state.engine.trigger.frameSubject(viewportInsets(state));
     } catch (error) {
       console.warn("Failed to frame the selection", error);
     }

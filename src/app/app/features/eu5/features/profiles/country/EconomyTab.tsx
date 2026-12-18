@@ -98,10 +98,6 @@ export function CountryOverviewTabContent({
         <StatRail.Row
           label="Population"
           value={<Figure value={data.totalPopulation} form="count" />}
-          bar={
-            data.totalPopulationMax > 0 ? data.totalPopulation / data.totalPopulationMax : undefined
-          }
-          {...standing("totalPopulation")}
         />
         <StatRail.Row
           label="Manpower"

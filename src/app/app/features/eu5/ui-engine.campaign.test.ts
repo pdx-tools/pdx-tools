@@ -9,7 +9,6 @@ it("publishes the restored map mode, date, selection and gradient together", asy
   const restore = vi.fn(async () => ({
     change: { mapMode: "development", date, gradient: undefined },
     selection,
-    profiles: [{ kind: "country", country: { key: 77, name: "France" } }],
   }));
   const game = {
     queries: {},

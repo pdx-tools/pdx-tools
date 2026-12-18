@@ -41,7 +41,7 @@ pub(crate) struct MapNameSource {
     pub piece: usize,
 }
 
-/// The names for the map date, mode and selection, the most important first.
+/// The names for the map date, mode and filter, the most important first.
 #[derive(Debug, Clone)]
 pub(crate) struct MapNamesSource {
     pub names: Vec<MapNameSource>,
@@ -60,7 +60,7 @@ pub struct MapName {
     pub piece_count: u32,
 }
 
-/// The names for the map date, mode and selection, the most important first.
+/// The names for the map date, mode and filter, the most important first.
 /// The land of all names is in one list, so that it goes to the map as one buffer.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct MapNames {

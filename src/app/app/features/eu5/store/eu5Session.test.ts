@@ -40,6 +40,9 @@ vi.mock("@/lib/canvas_courier", () => ({
   },
 }));
 vi.mock("@/lib/captureException", () => ({ captureException: vi.fn() }));
+vi.mock("@/components/atlas/colorScheme", () => ({
+  mapTheme: () => ({ paper: 0, sea: 0, ink: 0 }),
+}));
 vi.mock("@/lib/events", () => ({ emitEvent: mocks.emit }));
 vi.mock("../campaignCarry", () => ({ applyEu5Carry: mocks.applyCarry }));
 vi.mock("../game-adapter", () => ({

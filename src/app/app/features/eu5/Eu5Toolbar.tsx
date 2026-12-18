@@ -1,7 +1,6 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useEu5SelectionState, useEu5Engine, useEu5Players } from "./store";
 import { useFrameSelection } from "./useFrameSelection";
-import { useJumpToEntity } from "./useJumpToEntity";
 import MagnifyingGlassIcon from "@heroicons/react/24/outline/MagnifyingGlassIcon";
 import { Command as CommandPrimitive } from "cmdk";
 import { cx } from "class-variance-authority";
@@ -10,7 +9,6 @@ import styles from "./Eu5Toolbar.module.css";
 import { Eu5ShortcutPanel } from "./Eu5ShortcutPanel";
 import { focusRing } from "@/components/game/focusRing";
 import { Kbd } from "@/components/game/Kbd";
-import { resolveSearchSelection } from "./searchSelection";
 
 export function Eu5Toolbar() {
   const [searchActive, setSearchActive] = useState(false);
@@ -69,22 +67,21 @@ export function Eu5Toolbar() {
     return () => clearTimeout(timer);
   }, [engine, searchQuery]);
 
-  const jumpToEntity = useJumpToEntity();
+  const frameSelection = useFrameSelection();
 
   const handleSelect = useCallback(
     async (result: SearchResult) => {
-      const selection = resolveSearchSelection(result);
-      if (selection.kind === "country") {
-        await engine.commands.changeSelection("replace", "countries", [selection.countryIdx]);
+      if (result.kind === "country") {
+        await engine.commands.changeSelection("replace", "countries", [result.id]);
       } else {
-        await engine.commands.setFocusedLocation(selection.locationIdx);
+        await engine.commands.setFocusedLocation(result.id);
       }
-      jumpToEntity(selection.jumpTo);
+      void frameSelection();
       setSearchActive(false);
       setQuery("");
       setResults([]);
     },
-    [engine, jumpToEntity],
+    [engine, frameSelection],
   );
 
   const handleDismiss = useCallback(() => {
@@ -93,7 +90,6 @@ export function Eu5Toolbar() {
     setResults([]);
   }, []);
 
-  const frameSelection = useFrameSelection();
   const handleSelectPlayers = useCallback(async () => {
     await engine.commands.selectPlayers();
     await frameSelection();

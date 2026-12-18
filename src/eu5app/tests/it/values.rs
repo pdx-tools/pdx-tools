@@ -675,9 +675,6 @@ pub fn country_profiles_follow_the_save(
         assert_eq!((ranks.stability, ranks.ties.stability), stability, "{tag}");
         let wealth = rank(&|_, l| l.possible_tax);
         assert_eq!((ranks.wealth, ranks.ties.wealth), wealth, "{tag}");
-        let population = rank(&|_, l| l.population);
-        let actual = (ranks.total_population, ranks.ties.total_population);
-        assert_eq!(actual, population, "{tag}");
         largest_tie = largest_tie.max(ranks.ties.stability - outside);
     }
     serde_json::json!({

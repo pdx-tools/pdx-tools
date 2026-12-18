@@ -902,7 +902,7 @@ fn selection_targets_select_the_same_land(
         .flat_map(|&id| land_on_timeline_date(ws, id))
         .collect();
     assert_eq!(ws.selection_state().selected_locations(), &land);
-    let groups = ws.selected_land_groups().groups;
+    let groups = ws.subject_land_groups().groups;
     assert_eq!(groups.len(), owners.len(), "each country is framed alone");
     assert_eq!(
         replace_restores(ws, "countries"),
@@ -1597,7 +1597,7 @@ fn lands(names: &MapNames) -> impl Iterator<Item = (&MapName, &[ColorIdx])> {
 
 /// A name on the map and the hover of its land say one thing, on the save date and on the
 /// first date of the timeline. A name stands on the land that shows it only: one body of a realm's
-/// land, or of the land that has a religion or market. A selection names only its countries.
+/// land, or of the land that has a religion or market. A filter names only its countries.
 fn map_names_are_those_of_the_date(
     ws: &mut Eu5Workspace,
     localization: &Localization,

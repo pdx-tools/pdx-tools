@@ -1,4 +1,6 @@
-use crate::{CanvasDisplay, PdxScreenshotRenderer, WasmViewportInsets, WorldScreenshotPlan};
+use crate::{
+    CanvasDisplay, PdxScreenshotRenderer, WasmMapTheme, WasmViewportInsets, WorldScreenshotPlan,
+};
 use crate::{create_screenshot_renderer, get_surface_target};
 use pdx_map::layers::{Label, LabelLayer};
 use pdx_map::{
@@ -643,10 +645,27 @@ impl PdxMapRenderer {
         Ok(())
     }
 
+    /// Bring the point of the canvas at `x`, `y` (logical pixels), where a
+    /// press was, into the region that the insets do not cover. A point there
+    /// already leaves the view as it is.
+    #[wasm_bindgen]
+    pub fn reveal_press(
+        &mut self,
+        x: f32,
+        y: f32,
+        insets: Ts<WasmViewportInsets>,
+    ) -> Result<(), JsError> {
+        let insets: ViewportInsets = insets.to_rust()?.into();
+        self.input.reveal(LogicalPoint::new(x, y), insets);
+        self.apply_viewport();
+        Ok(())
+    }
+
     /// Show the main land of each group in the region that the insets do not
     /// cover. When the land of all groups does not fit, show the group with
     /// the most land, and not the gap between groups. A frame zooms in no
-    /// closer than a jump. Land that is not on the map leaves the view as it is.
+    /// closer than a jump, and one location alone is shown as a jump shows it.
+    /// Land that is not on the map leaves the view as it is.
     #[wasm_bindgen]
     pub fn frame_land(
         &mut self,
@@ -654,6 +673,11 @@ impl PdxMapRenderer {
         insets: Ts<WasmViewportInsets>,
     ) -> Result<(), JsError> {
         let mut groups = land.to_rust()?.groups;
+        if let [group] = groups.as_slice()
+            && let [color] = group.as_slice()
+        {
+            return self.jump_to_color_id(*color, insets);
+        }
         let insets: ViewportInsets = insets.to_rust()?.into();
         let world_width = self.map.hemisphere_size().world().width as f32;
 
@@ -691,6 +715,31 @@ impl PdxMapRenderer {
     #[wasm_bindgen]
     pub fn set_owner_borders(&mut self, enabled: bool) {
         self.map.set_owner_borders(enabled);
+    }
+
+    /// Print the map on the page's paper, sea and ink from the atlas
+    /// tokens: water takes the sea, a wash fades toward the paper, and the
+    /// pick is stroked in ink and paper. Game colors do not change.
+    #[wasm_bindgen]
+    pub fn set_theme(&mut self, theme: Ts<WasmMapTheme>) -> Result<(), JsError> {
+        self.map.set_theme(theme.to_rust()?.into());
+        Ok(())
+    }
+
+    /// Zoom in (positive steps) or out about a point of the canvas, in
+    /// logical pixels, which stays where it is. Each step zooms by a factor of
+    /// 1.1, and a call takes six at most.
+    #[wasm_bindgen]
+    pub fn zoom_about(&mut self, x: f32, y: f32, steps: f32) {
+        self.input.zoom_about(LogicalPoint::new(x, y), steps);
+        self.apply_viewport();
+    }
+
+    /// Show the whole map.
+    #[wasm_bindgen]
+    pub fn fit_map(&mut self) {
+        self.input.fit_map();
+        self.apply_viewport();
     }
 }
 

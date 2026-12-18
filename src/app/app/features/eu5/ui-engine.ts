@@ -1,6 +1,7 @@
+import type { MapTheme } from "@/components/atlas/colorScheme";
 import type { CarriedSelection, Eu5Carry } from "./campaignCarry";
 import type { OverlayReply } from "./workers/game/game-module";
-import type { LocationClickChangeEvent } from "@/features/map/map-module";
+import type { LocationClickChangeEvent, CanvasPoint } from "@/features/map/map-module";
 import type {
   BoxSelectOverlayRect,
   CursorHint,
@@ -136,6 +137,8 @@ export interface AppState {
   selectionRevision: number;
   /** Bumps when the user changes the selection, not when the timeline moves it. */
   userSelectionRevision: number;
+  /** Where on the canvas a press on the map made the selection. Null when anything else made it. */
+  selectionPress: CanvasPoint | null;
   boxSelectRect: BoxSelectOverlayRect | null;
   cursorHint: CursorHint;
   timeline: TimelineData;
@@ -167,13 +170,11 @@ export type SearchResult =
       id: number;
       name: string;
       tag: string;
-      locationIdx: number;
     }
   | {
       kind: "location";
       id: number;
       name: string;
-      locationIdx: number;
     };
 
 export interface AppTriggers {
@@ -221,9 +222,17 @@ export interface AppTriggers {
   generateScreenshot(fullResolution: boolean): Promise<Blob>;
   toggleOwnerBorders(): Promise<void>;
   setMapNamesVisible(visible: boolean): void;
+  /** Print the map on the page's paper, sea and ink. Game colors do not change. */
+  setMapTheme(theme: MapTheme): void;
+  /** Zoom in (positive steps) or out about a point of the canvas, in CSS pixels. */
+  zoomMap(point: { x: number; y: number }, steps: number): void;
+  /** Show the whole map. */
+  fitWholeMap(): void;
   jumpToLocation(locationIdx: number, insets: WasmViewportInsets): Promise<void>;
-  /** Show all of the selected land in the region that the insets leave. */
-  frameSelection(insets: WasmViewportInsets): Promise<void>;
+  /** Frame the focused location, else the main land of the selection. */
+  frameSubject(insets: WasmViewportInsets): Promise<void>;
+  /** Bring the point of the canvas a press was at into the clear area, unless it is there already. */
+  revealPress(at: CanvasPoint, insets: WasmViewportInsets): Promise<void>;
 
   fitWorldRect(rect: MapViewport["viewport"]): Promise<void>;
 }
@@ -286,6 +295,7 @@ export class Eu5UIEngine implements AppEngine {
       selectionState: null,
       selectionRevision: 0,
       userSelectionRevision: 0,
+      selectionPress: null,
       boxSelectRect: null,
       cursorHint: "default",
       timeline,
@@ -307,12 +317,13 @@ export class Eu5UIEngine implements AppEngine {
       }));
     });
 
-    this.gameInstance.onSelectionUpdate((data, gradient, fromTimeline) => {
+    this.gameInstance.onSelectionUpdate((data, gradient, cause) => {
       this.updateState((state) => ({
         selectionState: data,
         selectionRevision: state.selectionRevision + 1,
         // The timeline keeps the selected entity, so the panel keeps its place.
-        userSelectionRevision: state.userSelectionRevision + (fromTimeline ? 0 : 1),
+        userSelectionRevision: state.userSelectionRevision + (cause?.kind === "timeline" ? 0 : 1),
+        selectionPress: cause?.kind === "press" ? cause.at : null,
         mapModeGradient: gradient ?? null,
       }));
     });
@@ -353,6 +364,9 @@ export class Eu5UIEngine implements AppEngine {
         mapModeGradient: restored.change.gradient ?? null,
         selectionState: restored.selection,
         selectionRevision: state.selectionRevision + 1,
+        // A click on a snapshot is the reader's pick; a carried view is not.
+        userSelectionRevision: state.userSelectionRevision + (carry.inspection?.click ? 1 : 0),
+        selectionPress: null,
       }));
     },
     selectMapMode: (mode) => this.handleSelectMapMode(mode),
@@ -372,8 +386,12 @@ export class Eu5UIEngine implements AppEngine {
       this.gameInstance.showMapNames(visible);
       this.updateState(() => ({ mapNamesVisible: visible }));
     },
+    setMapTheme: (theme) => this.gameInstance.setMapTheme(theme),
+    zoomMap: (point, steps) => this.gameInstance.zoomAbout(point.x, point.y, steps),
+    fitWholeMap: () => this.gameInstance.fitMap(),
     jumpToLocation: (locationIdx, insets) => this.gameInstance.jumpToLocation(locationIdx, insets),
-    frameSelection: (insets) => this.gameInstance.frameSelection(insets),
+    frameSubject: (insets) => this.gameInstance.frameSubject(insets),
+    revealPress: (at, insets) => this.gameInstance.revealPress(at, insets),
     fitWorldRect: (rect) => this.gameInstance.fitWorldRect(rect),
   };
 

@@ -1,4 +1,5 @@
 import { CanvasCourierHost } from "@/lib/canvas_courier";
+import { mapTheme } from "@/components/atlas/colorScheme";
 import type { CanvasCourierSurface, CanvasCourierTransport } from "@/lib/canvas_courier";
 import { captureException } from "@/lib/captureException";
 import { emitEvent } from "@/lib/events";
@@ -245,6 +246,7 @@ class Eu5Session {
         namesVisible: this.mapNamesVisible,
         display: transport.currentSize(),
         inputConfig: transport.inputConfig,
+        theme: mapTheme(),
         save: source,
       },
       (increment, stage) => {

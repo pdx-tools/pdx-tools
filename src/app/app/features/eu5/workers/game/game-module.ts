@@ -11,6 +11,7 @@ import type {
   LocationHoverChangeEvent,
   MapDataSync,
   MapNames,
+  CanvasPoint,
 } from "@/features/map/map-module";
 import type { BoxSelectCommitEvent } from "@/features/map/boxSelect";
 import { drawScreenshotCaption } from "./screenshotCaption";
@@ -124,9 +125,18 @@ function openBundles(source: GameBundleSource): OpenedBundles {
   return opened;
 }
 
+/** What changed the selection, when a command did not: the timeline's date, or a press on the map. */
+export type SelectionCause = { kind: "timeline" } | { kind: "press"; at: CanvasPoint };
+
+export type SelectionListener = (
+  data: SelectionSummaryData,
+  gradient?: GradientConfig,
+  cause?: SelectionCause,
+) => void | Promise<void>;
+
 type MapEvents = {
   hover: (event: LocationHoverChangeEvent) => void;
-  click: (event: LocationClickChangeEvent) => void;
+  click: (event: LocationClickChangeEvent, at: CanvasPoint) => void;
   boxSelect: (event: BoxSelectCommitEvent) => Promise<void>;
 };
 
@@ -345,25 +355,31 @@ const loadSaveInner = async (
     );
     return map.syncMapData(transfer(data, buffers));
   };
-  /** A film does not show the selection, so its names are not only of that. */
+  /** A film does not show the filter, so its names are not only of that. */
   let recording = false;
+  /** Whether the names that the map has are those of a filter. */
+  let namesFiltered = false;
+  const currentNames = () => {
+    namesFiltered = app.is_filtered();
+    return mapNames(app, recording);
+  };
   // The first sync had no names, because the save's text was not loaded yet.
   // A held save gets its names when it shows.
-  if (!held) void syncMapData({ names: mapNames(app, recording) });
+  if (!held) void syncMapData({ names: currentNames() });
 
   const syncFlagData = () => syncMapData({ flags: cloneBuffer(app.location_flag_data()) });
 
-  const syncChangedData = (change: MapChangeData) => {
+  const syncChangedData = (change: MapChangeData, { names = true } = {}) => {
     // A held save shows nothing yet, and `show` sends all of it.
     if (held || (!change.colorsChanged && !change.flagsChanged)) {
       return Promise.resolve();
     }
-    // New colors or flags come with a new date, mode or selection, which
-    // can change the names. They go together, so that they show on one frame.
+    // A new date, mode or filter can change the names. They go with the
+    // colors and flags, so that they show on one frame.
     return syncMapData({
       colors: change.colorsChanged ? cloneBuffer(app.location_color_data()) : undefined,
       flags: change.flagsChanged ? cloneBuffer(app.location_flag_data()) : undefined,
-      names: mapNames(app, recording),
+      names: names ? currentNames() : undefined,
     });
   };
 
@@ -382,14 +398,18 @@ const loadSaveInner = async (
   // Push selection state and the gradient produced by the most recent mutation
   // back to the UI. `gradient` is undefined when the mode produces no gradient
   // (e.g. political, markets, religion).
-  const pushSelection = (gradient?: GradientConfig, fromTimeline?: boolean) =>
-    selectionCallback?.(app.get_selection_summary(), gradient, fromTimeline);
+  const pushSelection = (gradient?: GradientConfig, cause?: SelectionCause) =>
+    selectionCallback?.(app.get_selection_summary(), gradient, cause);
 
   // Run a selection mutation, sync GPU buffers, and push the new state. The
   // push has its own channel, so wait for it: a caller that awaits a command
   // then reads the new selection.
-  const afterMutation = async (change: MapChangeData) => {
-    await Promise.all([syncChangedData(change), pushSelection(change.gradient ?? undefined)]);
+  const afterMutation = async (change: MapChangeData, cause?: SelectionCause) => {
+    await Promise.all([
+      // A pick leaves the names as they are, and to place them again has a cost.
+      syncChangedData(change, { names: app.is_filtered() !== namesFiltered }),
+      pushSelection(change.gradient ?? undefined, cause),
+    ]);
   };
 
   const events: MapEvents = {
@@ -408,8 +428,8 @@ const loadSaveInner = async (
       syncFlagData();
     },
 
-    click: (event) => {
-      afterMutation(clickChange(app, event));
+    click: (event, at) => {
+      afterMutation(clickChange(app, event), { kind: "press", at });
     },
 
     boxSelect: (event) => {
@@ -456,7 +476,7 @@ const loadSaveInner = async (
     show: async (): Promise<void> => {
       if (!held || openSave !== opened) return;
       held = false;
-      await syncSave(app, mapNames(app, recording));
+      await syncSave(app, currentNames());
       if (openSave === opened) opened.events = events;
     },
     getMapLayoutKey: () => {
@@ -478,10 +498,10 @@ const loadSaveInner = async (
       pushSelection(change.gradient ?? undefined);
       return change;
     },
-    /** The names of the whole map come, also with a selection, until the recording ends. */
+    /** The names of the whole map come, also with a filter, until the recording ends. */
     setRecording: (next: boolean) => {
       recording = next;
-      return syncMapData({ names: mapNames(app, recording) });
+      return syncMapData({ names: currentNames() });
     },
     getTimeline: (): TimelineData => {
       return app.get_timeline();
@@ -493,10 +513,12 @@ const loadSaveInner = async (
       // other; a move inside one mode repaints locations only.
       if (change.mapMode !== before) {
         await syncAll(change);
-        pushSelection(change.gradient ?? undefined);
+        pushSelection(change.gradient ?? undefined, { kind: "timeline" });
       } else {
         // Push before the await, in order with the pushes of later clicks.
-        if (change.selectionChanged) pushSelection(change.gradient ?? undefined, true);
+        if (change.selectionChanged) {
+          pushSelection(change.gradient ?? undefined, { kind: "timeline" });
+        }
         // New owners regroup the locations for box selection.
         await (change.colorsChanged ? syncAll(change) : syncChangedData(change));
       }
@@ -531,13 +553,7 @@ const loadSaveInner = async (
     onHoverDisplayUpdate: (callback: (data: DisplayData) => void) => {
       hoverDisplayCallback = callback;
     },
-    onSelectionUpdate: (
-      callback: (
-        data: SelectionSummaryData,
-        gradient?: GradientConfig,
-        fromTimeline?: boolean,
-      ) => void,
-    ) => {
+    onSelectionUpdate: (callback: SelectionListener) => {
       selectionCallback = callback;
     },
     changeSelection: (op: SelectionOp, kind: SelectionKind, ids: number[]) =>
@@ -651,6 +667,7 @@ const loadSaveInner = async (
 
     searchEntities: (query: string) => {
       const lower = query.toLowerCase();
+      // A country with no capital has no land to show.
       const countries = countryIndex
         .filter(
           (c) =>
@@ -663,7 +680,6 @@ const loadSaveInner = async (
           id: c.country.key,
           name: c.country.name,
           tag: c.tag,
-          locationIdx: c.capital!,
         }));
 
       const locations = locationIndex
@@ -672,7 +688,6 @@ const loadSaveInner = async (
           kind: "location" as const,
           id: entry.location.key,
           name: entry.location.name,
-          locationIdx: entry.location.key,
         }));
 
       return [...countries, ...locations].slice(0, 20);
@@ -691,7 +706,7 @@ const loadSaveInner = async (
       return app.center_at(locationIdx) ?? null;
     },
 
-    getSelectedLandGroups: () => app.selected_land_groups(),
+    getSubjectLandGroups: () => app.subject_land_groups(),
 
     getPoliticalDefaultCountryAnchor: (): number | null => {
       return app.political_default_country_anchor() ?? null;
@@ -701,13 +716,7 @@ const loadSaveInner = async (
 
 let mapEndpoint: MapEndpoint | null = null;
 let hoverDisplayCallback: ((data: DisplayData) => void) | null = null;
-let selectionCallback:
-  | ((
-      data: SelectionSummaryData,
-      gradient?: GradientConfig,
-      fromTimeline?: boolean,
-    ) => void | Promise<void>)
-  | null = null;
+let selectionCallback: SelectionListener | null = null;
 
 export async function initialize(port: MessagePort, level: wasm_eu5.LogLevel) {
   const map = wrap<MapEndpoint>(port);
@@ -720,7 +729,7 @@ export async function initialize(port: MessagePort, level: wasm_eu5.LogLevel) {
     }),
   );
   map.onLocationClickUpdate(
-    proxy((event) => (previewClick ? previewClick(event) : openSave?.events?.click(event))),
+    proxy((event, at) => (previewClick ? previewClick(event) : openSave?.events?.click(event, at))),
   );
   map.onBoxSelectCommit(
     proxy((event) => (previewClick ? undefined : openSave?.events?.boxSelect(event))),
