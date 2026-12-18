@@ -818,17 +818,19 @@ fn impassable_fill_matches_the_game(ws: &mut Eu5Workspace) {
             .unwrap_or_else(|| panic!("{name} is in the save"));
         game.locations.get(id).unwrap()
     };
-    let shown = |name: &str| ws.location_info(location(name)).owner;
-    let owner = |name: &str| ws.owner_at_timeline_date(location(name)).real_id();
+    let colors = painted_colors(ws);
+    let painted = |name: &str| colors[&location(name)];
+    let (r, g, b) = pdx_map::GpuColor::IMPASSABLE.rgb();
+    let grey = [r, g, b];
 
     // The Western Desert borders only Mamluk land and corridors.
-    assert_eq!(shown("north_western_desert"), owner("cairo"));
+    assert_eq!(painted("north_western_desert"), painted("cairo"));
     // A corridor between two Fezzan oases.
-    assert_eq!(shown("connector_libya3"), owner("murzuk"));
+    assert_eq!(painted("connector_libya3"), painted("murzuk"));
     // Makuria, Daju, and the Mamluks all border Erg Selima.
-    assert_eq!(shown("erg_selima"), None);
+    assert_eq!(painted("erg_selima"), grey);
     // Fezzan holds the owned side of Rabyanah, and unowned land the rest.
-    assert_eq!(shown("rabyanah"), None);
+    assert_eq!(painted("rabyanah"), grey);
 }
 
 /// Replace with the selection's target and check that the land is the same.

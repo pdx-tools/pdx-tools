@@ -90,6 +90,7 @@ impl FillComponents {
             }
 
             let component = ComponentIdx(result.components.len() as u32);
+            let lake = location_terrain[start] == Terrain::Lake;
             let members_start = result.members.len();
             let boundary_start = result.boundary.len();
             let mut fillable = true;
@@ -116,17 +117,18 @@ impl FillComponents {
                         continue;
                     };
 
-                    let nb_terrain = location_terrain[nb_loc];
-                    if nb_terrain.is_surround_fillable() {
-                        let joins =
-                            nb_terrain == Terrain::Lake && location_terrain[loc] == Terrain::Lake;
-                        if joins && !visited[nb_loc] {
+                    // Lakes join lakes; only passable land borders a
+                    // component.
+                    match location_terrain[nb_loc] {
+                        Terrain::Lake if lake && !visited[nb_loc] => {
                             visited[nb_loc] = true;
                             queue.push_back(nb_loc);
                         }
-                    } else if !nb_terrain.is_sea() && boundary_mark[nb_loc] != Some(component) {
-                        boundary_mark[nb_loc] = Some(component);
-                        result.boundary.push(nb_loc);
+                        Terrain::Other if boundary_mark[nb_loc] != Some(component) => {
+                            boundary_mark[nb_loc] = Some(component);
+                            result.boundary.push(nb_loc);
+                        }
+                        _ => {}
                     }
                 }
             }
@@ -145,7 +147,7 @@ impl FillComponents {
             result.components.push(Component {
                 members: members_start..result.members.len(),
                 boundary: boundary_start..result.boundary.len(),
-                impassable: location_terrain[start] == Terrain::Impassable,
+                impassable: !lake,
             });
         }
 
@@ -179,8 +181,7 @@ impl FillComponents {
         key_of: impl Fn(LocationIdx) -> Option<K>,
     ) -> Option<LocationIdx> {
         let component = &self.components[component.0 as usize];
-        let mut donor = None;
-        let mut uniform = None;
+        let mut donor: Option<(LocationIdx, K)> = None;
         for &loc in &self.boundary[component.boundary.clone()] {
             let Some(key) = key_of(loc) else {
                 if component.impassable {
@@ -188,16 +189,13 @@ impl FillComponents {
                 }
                 continue;
             };
-            match &uniform {
-                None => {
-                    uniform = Some(key);
-                    donor = Some(loc);
-                }
-                Some(prev) if *prev == key => {}
+            match &donor {
+                None => donor = Some((loc, key)),
+                Some((_, prev)) if *prev == key => {}
                 Some(_) => return None,
             }
         }
-        donor
+        donor.map(|(loc, _)| loc)
     }
 
     /// Resolve every component into a per-location donor lookup.
@@ -365,15 +363,11 @@ mod tests {
         terrains[6] = Terrain::Impassable;
         let owners = [A, A, B, B, A, None, None, B, A, A, B, B];
 
-        let components = build(&terrains, &grid, 8, 3);
-        assert_ne!(
-            components.component_of_color(R16::new(5)),
-            components.component_of_color(R16::new(6))
-        );
-        let donors = donors(&components, &owners);
-        let owner_of = |i: u32| donors[LocationIdx::new(i)].map(|d| owners[d.value() as usize]);
-        assert_eq!(owner_of(5), Some(A));
-        assert_eq!(owner_of(6), Some(B));
+        let donors = donors(&build(&terrains, &grid, 8, 3), &owners);
+        let owner_of =
+            |i: u32| donors[LocationIdx::new(i)].and_then(|d| owners[d.value() as usize]);
+        assert_eq!(owner_of(5), A);
+        assert_eq!(owner_of(6), B);
     }
 
     #[test]
