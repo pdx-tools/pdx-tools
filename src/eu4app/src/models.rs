@@ -831,6 +831,10 @@ pub struct CountryDetails {
     pub armed_forces: CountryArmedForces,
     pub land_morale: StatSummary,
     pub discipline: StatSummary,
+    pub military_tactics: StatSummary,
+    pub infantry_combat_ability: StatSummary,
+    pub cavalry_combat_ability: StatSummary,
+    pub artillery_combat_ability: StatSummary,
     pub land_force_limit: StatSummary,
     pub manpower: f32,
     pub max_manpower: f32,
@@ -1481,6 +1485,10 @@ pub struct CountryInstitution {
 pub enum CountryStat {
     LandMorale,
     Discipline,
+    MilitaryTactics,
+    InfantryCombatAbility,
+    CavalryCombatAbility,
+    ArtilleryCombatAbility,
     LandForceLimit,
 }
 
@@ -1505,7 +1513,8 @@ pub struct StatBreakdown {
     pub subject: String,
     pub better: StatBetter,
     pub digits: u8,
-    /// Shown as a percentage, like discipline
+    /// Whether the total, base, range, and cap are percentages, like
+    /// discipline. Lines and sums stay fractions.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub percent: bool,
@@ -1548,7 +1557,7 @@ pub struct StatBaseValue {
 pub enum StatOp {
     /// Multiply by `1 + sum`
     Mul,
-    /// Add whole things, like envoys
+    /// Add to the value, like envoys or military tactics
     Count,
 }
 

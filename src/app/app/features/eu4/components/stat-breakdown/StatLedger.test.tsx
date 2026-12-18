@@ -220,3 +220,17 @@ test("a percentage shows its sign on the total and the base", () => {
     ["Absolutism", "+8.4%"],
   ]);
 });
+
+test("the lines that add up to a percentage are percentages", () => {
+  const lines = [{ name: "Hungarian ideas", value: 0.2 }];
+  const breakdown = stat([group({ op: "count", sum: 0.2, lines })], {
+    stat: "Cavalry combat ability",
+    digits: 1,
+    percent: true,
+    base: undefined,
+  });
+  expect(rows(<StatLedger breakdown={breakdown} />)).toEqual([
+    ["Modifiers +20%"],
+    ["Hungarian ideas", "+20%"],
+  ]);
+});

@@ -1,11 +1,12 @@
-//! The land morale and discipline of a country's regiments, before what
-//! their leaders, mercenary companies, and kinds of regiment add, and its
-//! land force limit. The regiments of saves recover to the resolved morale,
-//! and countries of the AI at peace rarely have more regiments than the
-//! resolved force limit (`pdx-fun modifier-oracles`).
+//! The land morale, discipline, military tactics, and combat ability of a
+//! country's regiments, before what their leaders, mercenary companies, and
+//! kinds of regiment add, and its land force limit. The regiments of saves
+//! recover to the resolved morale, and countries of the AI at peace rarely
+//! have more regiments than the resolved force limit
+//! (`pdx-fun modifier-oracles`).
 
 use super::stat::{Line, LineSource};
-use super::{Assume, Certainty, GroupDef, fixed, stat::to_f64};
+use super::{Assume, Certainty, GroupDef, fixed};
 use super::{MODIFIER_VALUE_SCALE, ModifierResolver, Stat, StatBase, StatDef};
 use crate::models::{CountryStat, StatBetter, StatBreakdown, StatOp, StatSummary};
 use eu4game::modifiers::{ModifierRole, ModifierSourceKind};
@@ -34,10 +35,9 @@ pub const LAND_MORALE: StatDef = StatDef {
     percent: false,
 };
 
-/// As a percentage, like the game shows it
 pub const DISCIPLINE: StatDef = StatDef {
     label: "Discipline",
-    base: StatBase::Constant(100 * ONE),
+    base: StatBase::Constant(ONE),
     digits: 1,
     percent: true,
     groups: &[GroupDef {
@@ -45,6 +45,63 @@ pub const DISCIPLINE: StatDef = StatDef {
         ..LAND_MORALE.groups[0]
     }],
     ..LAND_MORALE
+};
+
+/// What divides the damage regiments take, and which their discipline
+/// multiplies (the game's hints: damage is "divided by Military Tactics and
+/// then multiplied by Discipline", and discipline "also reduces damage
+/// taken"). Every country has half before its technology. A battle's
+/// cavalry ratio can take from that of cavalry.
+const MILITARY_TACTICS: StatDef = StatDef {
+    label: "Military tactics",
+    better: StatBetter::Higher,
+    digits: 2,
+    base: StatBase::Constant(ONE / 2),
+    groups: &[
+        GroupDef {
+            op: StatOp::Count,
+            keys: &["military_tactics"],
+            ..LAND_MORALE.groups[0]
+        },
+        GroupDef {
+            label: "Discipline",
+            ..DISCIPLINE.groups[0]
+        },
+    ],
+    min: None,
+    max: None,
+    floor: false,
+    percent: false,
+};
+
+/// What adds to the damage of a kind of regiment
+const INFANTRY_COMBAT_ABILITY: StatDef = StatDef {
+    label: "Infantry combat ability",
+    base: StatBase::Constant(0),
+    groups: &[GroupDef {
+        op: StatOp::Count,
+        keys: &["infantry_power"],
+        ..LAND_MORALE.groups[0]
+    }],
+    ..DISCIPLINE
+};
+
+const CAVALRY_COMBAT_ABILITY: StatDef = StatDef {
+    label: "Cavalry combat ability",
+    groups: &[GroupDef {
+        keys: &["cavalry_power"],
+        ..INFANTRY_COMBAT_ABILITY.groups[0]
+    }],
+    ..INFANTRY_COMBAT_ABILITY
+};
+
+const ARTILLERY_COMBAT_ABILITY: StatDef = StatDef {
+    label: "Artillery combat ability",
+    groups: &[GroupDef {
+        keys: &["artillery_power"],
+        ..INFANTRY_COMBAT_ABILITY.groups[0]
+    }],
+    ..INFANTRY_COMBAT_ABILITY
 };
 
 /// What a country has, what its provinces have, less their autonomy, and
@@ -90,6 +147,10 @@ impl CountryStat {
         match self {
             CountryStat::LandMorale => LAND_MORALE,
             CountryStat::Discipline => DISCIPLINE,
+            CountryStat::MilitaryTactics => MILITARY_TACTICS,
+            CountryStat::InfantryCombatAbility => INFANTRY_COMBAT_ABILITY,
+            CountryStat::CavalryCombatAbility => CAVALRY_COMBAT_ABILITY,
+            CountryStat::ArtilleryCombatAbility => ARTILLERY_COMBAT_ABILITY,
             CountryStat::LandForceLimit => LAND_FORCE_LIMIT,
         }
     }
@@ -98,8 +159,8 @@ impl CountryStat {
 impl Stat {
     pub(crate) fn summary(&self) -> StatSummary {
         StatSummary {
-            total: to_f64(self.evaluate(Assume::Certain).total.value),
-            range: self.range().map(|(lo, hi)| (to_f64(lo), to_f64(hi))),
+            total: self.def.shown(self.evaluate(Assume::Certain).total.value),
+            range: (self.range()).map(|(lo, hi)| (self.def.shown(lo), self.def.shown(hi))),
         }
     }
 }
@@ -137,15 +198,47 @@ impl ModifierResolver<'_, '_> {
     /// The force limit of the provinces of a country, which their autonomy
     /// takes its share of, as a line for each source
     fn force_limit_of_provinces(&self, tag: CountryTag) -> Vec<Line> {
-        let Some(key) = self.catalog().key("land_forcelimit") else {
+        let catalog = self.catalog();
+        let Some(key) = catalog.key("land_forcelimit") else {
             return Vec::new();
         };
+
+        // Saves record autonomy before its minimum: what the country has
+        // everywhere, and in territories, the provinces outside its states,
+        // what the game's territory modifiers have, which the country can
+        // lower
+        let total = |name| {
+            let key = catalog.key(name)?;
+            Some(self.country_modifiers(tag)?.total(key))
+        };
+        let least = |name| {
+            let key = catalog.key("min_local_autonomy")?;
+            let rows = catalog.source(ModifierSourceKind::StaticModifier, name);
+            let entries = rows.flat_map(|row| row.entries()).filter(|x| x.key == key);
+            entries.map(|x| x.value / 100).max()
+        };
+        let everywhere = total("min_autonomy").unwrap_or_default() / 100;
+        let lowered = total("min_autonomy_in_territories").unwrap_or_default();
+        let territory = |core| {
+            let least = least(if core {
+                "territory_core"
+            } else {
+                "territory_non_core"
+            });
+            least.map_or(0, |x| x + lowered)
+        };
+
         let mut sums: BTreeMap<(LineSource, Certainty, Option<Eu4Date>), i64> = BTreeMap::new();
         for (&id, province) in &self.ws.query.save().game.provinces {
             if province.owner != Some(tag) {
                 continue;
             }
-            let kept = i64::from(ONE - fixed(province.local_autonomy / 100.0).clamp(0, ONE));
+            let mut least = everywhere;
+            if self.world.state(id, tag).is_none() {
+                least = least.max(territory(province.cores.contains(&tag)));
+            }
+            let autonomy = fixed(province.local_autonomy / 100.0).max(least);
+            let kept = i64::from(ONE - autonomy.clamp(0, ONE));
             for x in self.collect_province(id, province, tag) {
                 if x.key == key {
                     let line = (LineSource::Row(x.row, x.key), x.certainty, x.until);
@@ -197,15 +290,12 @@ impl ModifierResolver<'_, '_> {
                 .filter(|x| Some(x.key) == share_key && x.certainty == Certainty::Certain)
                 .map(|x| x.value)
                 .sum();
-            // Before its whole regiments, and as deep as subjects of
-            // subjects go, unless a save's subjects loop
+            // Its whole regiments, as the game's tooltip has them, and as
+            // deep as subjects of subjects go, unless a save's subjects loop
             let force_limit = (share != 0 && depth < MAX_SUBJECT_DEPTH)
                 .then(|| self.land_force_limit(*subject, depth + 1))
                 .flatten()
-                .map(|mut x| {
-                    x.def.floor = false;
-                    x.evaluate(Assume::Certain).total.value
-                });
+                .map(|x| x.evaluate(Assume::Certain).total.value);
             if let Some(force_limit) = force_limit {
                 let value = i64::from(force_limit) * i64::from(share) / i64::from(ONE) * bonus
                     / i64::from(ONE);

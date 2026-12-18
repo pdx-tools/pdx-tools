@@ -52,7 +52,7 @@ export type StatTotal = {
   /** The least and greatest value, when it is uncertain */
   range?: readonly [number, number];
   digits?: number;
-  /** Shown as a percentage, like discipline */
+  /** A percentage, like discipline */
   percent?: boolean;
 };
 
@@ -169,6 +169,7 @@ export function StatLedger({
           group={group}
           titled={groups.length > 1 || group.label !== breakdown.stat}
           compounds={group.op === "mul" && groups.length > 1}
+          percent={breakdown.percent}
           toneOf={(x) =>
             x === 0 ? "neutral" : x < 0 === (breakdown.better === "lower") ? "good" : "bad"
           }
@@ -203,6 +204,7 @@ function Group({
   group,
   titled,
   compounds,
+  percent,
   toneOf,
   adjustment,
 }: {
@@ -210,10 +212,12 @@ function Group({
   titled: boolean;
   /** Whether the sum multiplies those of other groups */
   compounds: boolean;
+  /** Whether the stat is a percentage, which its lines add to */
+  percent?: boolean;
   toneOf: (x: number) => "neutral" | "good" | "bad";
   adjustment?: ReactNode;
 }) {
-  const formatLine = group.op === "mul" ? formatPercent : formatAmount;
+  const formatLine = group.op === "mul" || percent ? formatPercent : formatAmount;
   // Percentages of two groups would look like they add up. A cap is a
   // percentage like the lines that exceed it.
   const formatSum = compounds && !group.cap ? formatFactor : formatLine;
