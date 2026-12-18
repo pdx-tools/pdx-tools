@@ -179,6 +179,12 @@ fn workspace_scenarios() {
                 ws,
                 values::past_owners_match_an_earlier_save,
             );
+            run_workspace_scenario(
+                save_name,
+                "impassable fill",
+                ws,
+                impassable_fill_matches_the_game,
+            );
         }
     });
 }
@@ -791,6 +797,38 @@ fn a_box_on_filled_terrain_adds_its_country(
         "{save_name}: the selection shows all of the area that the box covered"
     );
     true.into()
+}
+
+/// The political map on the start date, read off an in-game screenshot of
+/// 1337-04-01: a desert or a desert corridor shows the one country around it,
+/// and stays grey where several countries, or unowned land, border it.
+fn impassable_fill_matches_the_game(ws: &mut Eu5Workspace) {
+    ws.set_map_mode(MapMode::Political);
+    let start = ws.timeline_summary().start;
+    ws.set_timeline_date(start);
+    assert_eq!((start.year(), start.month(), start.day()), (1337, 4, 1));
+
+    let game = ws.gamestate();
+    let location = |name: &str| {
+        let (id, _) = game
+            .metadata()
+            .compatibility
+            .locations_iter()
+            .find(|(_, n)| *n == name)
+            .unwrap_or_else(|| panic!("{name} is in the save"));
+        game.locations.get(id).unwrap()
+    };
+    let shown = |name: &str| ws.location_info(location(name)).owner;
+    let owner = |name: &str| ws.owner_at_timeline_date(location(name)).real_id();
+
+    // The Western Desert borders only Mamluk land and corridors.
+    assert_eq!(shown("north_western_desert"), owner("cairo"));
+    // A corridor between two Fezzan oases.
+    assert_eq!(shown("connector_libya3"), owner("murzuk"));
+    // Makuria, Daju, and the Mamluks all border Erg Selima.
+    assert_eq!(shown("erg_selima"), None);
+    // Fezzan holds the owned side of Rabyanah, and unowned land the rest.
+    assert_eq!(shown("rabyanah"), None);
 }
 
 /// Replace with the selection's target and check that the land is the same.
