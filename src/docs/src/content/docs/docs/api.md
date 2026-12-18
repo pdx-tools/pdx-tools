@@ -99,6 +99,8 @@ const saves = [{ name: "ita1.eu4", size: 2048000 }];
 pdxTools.postMessage({ type: "pdx-tools:offer", version: 1, saves }, PDX_TOOLS);
 ```
 
+pdx.tools opens the first save in `saves`. The others may come in any order, as campaigns sort by the dates in the saves.
+
 ## Melt
 
 Melting is the process of converting a binary encoded (eg: an ironman
