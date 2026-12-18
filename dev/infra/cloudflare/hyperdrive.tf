@@ -39,8 +39,6 @@ resource "cloudflare_hyperdrive_config" "pdx_db" {
   caching = {
     disabled = false
   }
-
-  mtls = {}
 }
 
 # Database grants restrict app_preview to reads.
@@ -62,8 +60,6 @@ resource "cloudflare_hyperdrive_config" "pdx_db_preview" {
     # Read current database values in previews.
     disabled = true
   }
-
-  mtls = {}
 }
 
 output "pdx_db_preview_hyperdrive_id" {
