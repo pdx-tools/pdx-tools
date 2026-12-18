@@ -71,7 +71,7 @@ import { analysisBands, pauseNote } from "./analysisBand";
 import type { Band } from "./analysisBand";
 import { PendingMark, byStatus } from "./HistoryOverlay";
 import type { PendingSave } from "./HistoryOverlay";
-import { NextStep, canWatchFiles } from "@/features/eu4/features/campaign/NextStep";
+import { NextStep, useDropsSaves } from "@/features/eu4/features/campaign/NextStep";
 import { useHistoryModel } from "./useHistoryModel";
 import { selectSave, setZoom, useCampaignView, useCountryNames, useFocus, useZoom } from "./view";
 import { isGeneratedTag } from "./history";
@@ -1025,6 +1025,7 @@ function Foot({
   unclear: readonly string[];
 }) {
   const { saves, issues, nav } = campaign;
+  const dropsSaves = useDropsSaves();
   const unreadable = saves.filter((x) => x.status === "failed" && !x.retry);
   // Saves of a date that the chart already shows: in multiplayer, often each player's copy.
   const sameDate = new Map<string, { kept: string; others: string[] }>();
@@ -1067,8 +1068,7 @@ function Foot({
       <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
         <span className="flex items-center">
           <AddSaves quiet />
-          {/* Without file handles, a save the game writes comes in only by a drop. */}
-          {!canWatchFiles() && <span>, or drop them on the page.</span>}
+          {dropsSaves && <span>, or drop them on the page.</span>}
         </span>
         <LiveStatus />
         <StoreTrouble campaignId={campaign.playthroughId} />

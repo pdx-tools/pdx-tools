@@ -2,11 +2,18 @@ import { Button } from "@/components/Button";
 import { formatLongDate } from "@/features/timeline/date";
 import type { DateComponents } from "@/features/timeline/date";
 import { useEu4Watch } from "../../campaignWatch";
+import { useEu4SaveInput } from "../../store";
 import { AddSaves } from "./AddSaves";
 import { useWatchable } from "./LiveStatus";
 
-/** True where the browser can read a file again, so the game's next save can be watched. */
-export const canWatchFiles = () => typeof window !== "undefined" && "showOpenFilePicker" in window;
+/**
+ * True where a save that the game writes comes in only by a drop: the browser
+ * can't read a file again to watch it. The page of an upload takes no drops.
+ */
+export function useDropsSaves() {
+  const input = useEu4SaveInput();
+  return input.kind !== "server" && !("showOpenFilePicker" in window);
+}
 
 /**
  * Before a chart: one sentence and the action that leads to the next save.
@@ -24,6 +31,7 @@ export function NextStep({
 }) {
   const watching = useEu4Watch((state) => state.watching);
   const watchable = useWatchable();
+  const dropsSaves = useDropsSaves();
   const so = date ? `One save of this campaign so far: ${formatLongDate(date)}.` : null;
   const resume = !!pause?.resume;
   const note = pause && (
@@ -79,9 +87,9 @@ export function NextStep({
     <Step title={so}>
       {note}
       <p>
-        {canWatchFiles()
-          ? "Add saves you already have, and each adds a point."
-          : "Drop each new save on the page, or add saves you already have, and each adds a point."}
+        {dropsSaves
+          ? "Drop each new save on the page, or add saves you already have, and each adds a point."
+          : "Add saves you already have, and each adds a point."}
       </p>
       <AddSaves primary={!resume} />
     </Step>
