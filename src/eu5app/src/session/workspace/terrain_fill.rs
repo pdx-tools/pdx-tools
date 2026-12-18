@@ -4,7 +4,8 @@ use pdx_map::{GpuLocationIdx, R16, TopologyIndex};
 use std::collections::VecDeque;
 use std::ops::Range;
 
-/// A connected group of fillable terrain (lakes and impassable land).
+/// A fillable unit of terrain: a connected group of lakes, or one
+/// impassable location.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct ComponentIdx(u32);
 
@@ -14,7 +15,14 @@ struct Component {
     boundary: Range<usize>,
 }
 
-/// The fillable terrain of the map, grouped into connected components.
+/// The fillable terrain of the map: lakes grouped into connected components,
+/// and each impassable location on its own.
+///
+/// Impassable land fills location by location, as the game does: a desert
+/// that borders one country takes its color, while the wasteland next to it
+/// that borders several stays unfilled. Grouping impassable land would chain
+/// a whole desert, through its corridors, into one component that never
+/// fills.
 ///
 /// A component and its boundary (the land that touches it) come from the
 /// map topology alone, so they are computed once. Which color a component
@@ -107,7 +115,9 @@ impl FillComponents {
 
                     let nb_terrain = location_terrain[nb_loc];
                     if nb_terrain.is_surround_fillable() {
-                        if !visited[nb_loc] {
+                        let joins =
+                            nb_terrain == Terrain::Lake && location_terrain[loc] == Terrain::Lake;
+                        if joins && !visited[nb_loc] {
                             visited[nb_loc] = true;
                             queue.push_back(nb_loc);
                         }
@@ -155,13 +165,14 @@ impl FillComponents {
     }
 
     /// The boundary location whose color the component adopts, when every
-    /// boundary location with a key shares the same one.
+    /// boundary location has a key and all share the same one.
     ///
     /// `key_of` identifies what a boundary location shows, such as its owner
     /// or its religion. Keys, not colors, decide uniformity, so a country
     /// whose color equals a placeholder such as `GpuColor::UNOWNED` still
-    /// counts, and two countries with one color stay apart. `None` is a
-    /// location with nothing to show, which does not take part.
+    /// counts, and two countries with one color stay apart. `None` is land
+    /// with nothing to show, such as unowned land, which leaves the
+    /// component unfilled.
     pub(crate) fn resolve<K: PartialEq>(
         &self,
         component: ComponentIdx,
@@ -170,9 +181,7 @@ impl FillComponents {
         let mut donor = None;
         let mut uniform = None;
         for &loc in self.boundary(component) {
-            let Some(key) = key_of(loc) else {
-                continue;
-            };
+            let key = key_of(loc)?;
             match &uniform {
                 None => {
                     uniform = Some(key);
@@ -310,17 +319,41 @@ mod tests {
     }
 
     #[test]
-    fn lake_adjacent_to_unowned_no_override() {
+    fn unowned_land_leaves_terrain_unfilled() {
+        // In the game a desert that touches unclaimed land stays grey even
+        // when one country holds the rest of its border.
         let mut terrains = [Terrain::Other; 9];
-        terrains[4] = Terrain::Lake;
+        terrains[4] = Terrain::Impassable;
         let mut owners = [A; 9];
         owners[1] = None;
 
         let donors = donors(&build(&terrains, &GRID_3X3, 6, 3), &owners);
-        // An unowned boundary is ignored. Remaining boundaries are all A,
-        // so the lake should still be surrounded.
-        let donor = donors[LocationIdx::new(4)].expect("lake should have donor");
-        assert_eq!(owners[donor.value() as usize], A);
+        assert!(donors[LocationIdx::new(4)].is_none());
+    }
+
+    #[test]
+    fn adjacent_impassable_locations_fill_apart() {
+        // Two neighboring wastelands, 5 bordered by A and 6 by B. Each takes
+        // its own neighbor's color rather than the pair staying unfilled.
+        let grid = [
+            0, 1, 2, 3, 0, 1, 2, 3, //
+            4, 5, 6, 7, 4, 5, 6, 7, //
+            8, 9, 10, 11, 8, 9, 10, 11,
+        ];
+        let mut terrains = [Terrain::Other; 12];
+        terrains[5] = Terrain::Impassable;
+        terrains[6] = Terrain::Impassable;
+        let owners = [A, A, B, B, A, None, None, B, A, A, B, B];
+
+        let components = build(&terrains, &grid, 8, 3);
+        assert_ne!(
+            components.component_of_color(R16::new(5)),
+            components.component_of_color(R16::new(6))
+        );
+        let donors = donors(&components, &owners);
+        let owner_of = |i: u32| donors[LocationIdx::new(i)].map(|d| owners[d.value() as usize]);
+        assert_eq!(owner_of(5), Some(A));
+        assert_eq!(owner_of(6), Some(B));
     }
 
     #[test]
