@@ -81,10 +81,10 @@ async function resolveFile(input: AnalyzeInput): Promise<ResolvedFile> {
 }
 
 /**
- * Which save of several opens: the newest, or the last of an ordered
- * selection, such as saves a program sent oldest first.
+ * Which save of several opens: the newest, or the first of an ordered
+ * selection, such as the save a program sent first.
  */
-export type OpenChoice = "newest" | "last";
+export type OpenChoice = "newest" | "first";
 
 /** Register campaign files and return the candidate to open first. */
 async function publishFiles(
@@ -99,8 +99,8 @@ async function publishFiles(
     if (failure !== undefined) throw failure.reason;
   }
   const latest =
-    open === "last"
-      ? (files.at(-1) ?? null)
+    open === "first"
+      ? (files[0] ?? null)
       : files.reduce<ResolvedFile | null>(
           (best, file) => (best === null || file.lastModified > best.lastModified ? file : best),
           null,

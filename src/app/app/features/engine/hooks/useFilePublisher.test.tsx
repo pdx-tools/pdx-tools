@@ -47,19 +47,19 @@ const input = (name: string, lastModified: number): FileKind => ({
 it.each(["eu4", "eu5"])(
   "registers all %s files and opens the newest when nothing is loaded",
   async (game) => {
-    // The newest first, so a choice of the last would open the older.
+    // The newest last, so a choice of the first would open the older.
     const newer = input(`new.${game}`, 2),
       older = input(`old.${game}`, 1);
-    await publish([newer, older]);
-    expect(mocks.register).toHaveBeenCalledWith(game, [newer, older]);
+    await publish([older, newer]);
+    expect(mocks.register).toHaveBeenCalledWith(game, [older, newer]);
     expect(mocks.input).toHaveBeenCalledExactlyOnceWith({ kind: game, data: newer });
   },
 );
-it("opens the last of an ordered selection even when an earlier one is newer", async () => {
-  const newer = input("new.eu4", 2),
-    last = input("last.eu4", 1);
-  await publish([newer, last], "last");
-  expect(mocks.input).toHaveBeenCalledExactlyOnceWith({ kind: "eu4", data: last });
+it("opens the first of an ordered selection even when a later one is newer", async () => {
+  const first = input("first.eu4", 1),
+    newer = input("new.eu4", 2);
+  await publish([first, newer], "first");
+  expect(mocks.input).toHaveBeenCalledExactlyOnceWith({ kind: "eu4", data: first });
 });
 it.each(["eu4", "eu5"])(
   "registers added %s saves without replacing the current save",
