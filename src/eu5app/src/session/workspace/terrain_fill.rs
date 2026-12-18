@@ -13,6 +13,9 @@ pub(crate) struct ComponentIdx(u32);
 struct Component {
     members: Range<usize>,
     boundary: Range<usize>,
+    /// Impassable land stays unfilled next to land with nothing to show;
+    /// a lake ignores that land.
+    impassable: bool,
 }
 
 /// The fillable terrain of the map: lakes grouped into connected components,
@@ -142,6 +145,7 @@ impl FillComponents {
             result.components.push(Component {
                 members: members_start..result.members.len(),
                 boundary: boundary_start..result.boundary.len(),
+                impassable: location_terrain[start] == Terrain::Impassable,
             });
         }
 
@@ -160,28 +164,30 @@ impl FillComponents {
         &self.members[self.components[component.0 as usize].members.clone()]
     }
 
-    fn boundary(&self, component: ComponentIdx) -> &[LocationIdx] {
-        &self.boundary[self.components[component.0 as usize].boundary.clone()]
-    }
-
     /// The boundary location whose color the component adopts, when every
-    /// boundary location has a key and all share the same one.
+    /// boundary location with a key shares the same one.
     ///
     /// `key_of` identifies what a boundary location shows, such as its owner
     /// or its religion. Keys, not colors, decide uniformity, so a country
     /// whose color equals a placeholder such as `GpuColor::UNOWNED` still
     /// counts, and two countries with one color stay apart. `None` is land
-    /// with nothing to show, such as unowned land, which leaves the
-    /// component unfilled.
+    /// with nothing to show, such as unowned land. A lake ignores it, while
+    /// impassable land next to it stays unfilled, as in the game.
     pub(crate) fn resolve<K: PartialEq>(
         &self,
         component: ComponentIdx,
         key_of: impl Fn(LocationIdx) -> Option<K>,
     ) -> Option<LocationIdx> {
+        let component = &self.components[component.0 as usize];
         let mut donor = None;
         let mut uniform = None;
-        for &loc in self.boundary(component) {
-            let key = key_of(loc)?;
+        for &loc in &self.boundary[component.boundary.clone()] {
+            let Some(key) = key_of(loc) else {
+                if component.impassable {
+                    return None;
+                }
+                continue;
+            };
             match &uniform {
                 None => {
                     uniform = Some(key);
@@ -319,7 +325,21 @@ mod tests {
     }
 
     #[test]
-    fn unowned_land_leaves_terrain_unfilled() {
+    fn lake_adjacent_to_unowned_no_override() {
+        let mut terrains = [Terrain::Other; 9];
+        terrains[4] = Terrain::Lake;
+        let mut owners = [A; 9];
+        owners[1] = None;
+
+        let donors = donors(&build(&terrains, &GRID_3X3, 6, 3), &owners);
+        // An unowned boundary is ignored. Remaining boundaries are all A,
+        // so the lake should still be surrounded.
+        let donor = donors[LocationIdx::new(4)].expect("lake should have donor");
+        assert_eq!(owners[donor.value() as usize], A);
+    }
+
+    #[test]
+    fn impassable_adjacent_to_unowned_stays_unfilled() {
         // In the game a desert that touches unclaimed land stays grey even
         // when one country holds the rest of its border.
         let mut terrains = [Terrain::Other; 9];
