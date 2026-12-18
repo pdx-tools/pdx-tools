@@ -179,6 +179,12 @@ fn workspace_scenarios() {
                 ws,
                 values::past_owners_match_an_earlier_save,
             );
+            run_workspace_scenario(
+                save_name,
+                "impassable fill",
+                ws,
+                impassable_fill_matches_the_game,
+            );
         }
     });
 }
@@ -791,6 +797,40 @@ fn a_box_on_filled_terrain_adds_its_country(
         "{save_name}: the selection shows all of the area that the box covered"
     );
     true.into()
+}
+
+/// The political map on the start date, read off an in-game screenshot of
+/// 1337-04-01: a desert or a desert corridor shows the one country around it,
+/// and stays grey where several countries, or unowned land, border it.
+fn impassable_fill_matches_the_game(ws: &mut Eu5Workspace) {
+    ws.set_map_mode(MapMode::Political);
+    let start = ws.timeline_summary().start;
+    ws.set_timeline_date(start);
+    assert_eq!((start.year(), start.month(), start.day()), (1337, 4, 1));
+
+    let game = ws.gamestate();
+    let location = |name: &str| {
+        let (id, _) = game
+            .metadata()
+            .compatibility
+            .locations_iter()
+            .find(|(_, n)| *n == name)
+            .unwrap_or_else(|| panic!("{name} is in the save"));
+        game.locations.get(id).unwrap()
+    };
+    let colors = painted_colors(ws);
+    let painted = |name: &str| colors[&location(name)];
+    let (r, g, b) = pdx_map::GpuColor::IMPASSABLE.rgb();
+    let grey = [r, g, b];
+
+    // The Western Desert borders only Mamluk land and corridors.
+    assert_eq!(painted("north_western_desert"), painted("cairo"));
+    // A corridor between two Fezzan oases.
+    assert_eq!(painted("connector_libya3"), painted("murzuk"));
+    // Makuria, Daju, and the Mamluks all border Erg Selima.
+    assert_eq!(painted("erg_selima"), grey);
+    // Fezzan holds the owned side of Rabyanah, and unowned land the rest.
+    assert_eq!(painted("rabyanah"), grey);
 }
 
 /// Replace with the selection's target and check that the land is the same.
