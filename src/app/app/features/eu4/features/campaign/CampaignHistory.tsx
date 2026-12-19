@@ -80,8 +80,6 @@ import { useCampaignSelection } from "./useEu4Campaign";
 import type { Eu4Campaign } from "./useEu4Campaign";
 import { chartCountriesQuery, useCampaignQuery } from "./queries";
 import type { AnalysisSelection } from "@/features/campaign/analysis/selection";
-import { warWindow } from "./wars";
-import type { LaneWar } from "./wars";
 
 /**
  * A chart of the campaign's saves that are read, with the rest marked on its
@@ -590,18 +588,12 @@ function CampaignView({
       ? [zoom.view[0] + shift, zoom.view[1] + shift]
       : (zoom?.view ?? null);
   }, [zoom, last]);
-  const fitted = !!zoom?.fitted && view !== null;
   // A selection that leaves the view, such as a step to another open save, shows every save again.
   const outOfView =
     !!view && selected >= 0 && (days[selected] < view[0] || days[selected] > view[1]);
   useEffect(() => {
-    if (outOfView && playthroughId) setZoom(playthroughId, null, false);
+    if (outOfView && playthroughId) setZoom(playthroughId, null);
   }, [outOfView, playthroughId]);
-  /** The player's zoom, which every figure shares, and the war it shows. */
-  const setPlayerZoom = (next: [number, number] | null, fit: boolean, war?: string) => {
-    if (playthroughId)
-      setZoom(playthroughId, next, fit, war, next && !war && next[1] >= last ? last : undefined);
-  };
   const select = (column: number) => {
     const save = columns[column];
     if (!save || !playthroughId) return;
@@ -626,7 +618,6 @@ function CampaignView({
   // The drawer closes on Escape from the document, so this listens on the window first,
   // while focus is in the chart.
   const scope = useRef<HTMLDivElement>(null);
-  const group = useRef<HTMLDivElement>(null);
   const escape = model.escape;
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -652,6 +643,7 @@ function CampaignView({
     laneRow?.cells.findLast(Boolean)?.tag ??
     null;
   const laneEnd = openColumn >= 0 ? days[openColumn] : (days.at(-1) ?? 0);
+  const { setCampaignWar } = useEu4Actions();
 
   // Until every known save is read and asked of, the axis marks each save: filled once read. A
   // save read since the answers on screen were asked stays a mark, and holds the axis, until
@@ -686,24 +678,13 @@ function CampaignView({
   const standingRows = mana
     ? manaStandingRows(model.standingRows, rows, selected, baseline, mana)
     : model.standingRows;
-  // A war's window: its saves, with the first after the peace selected, as Provinces counts
-  // what was acquired up to the selected save. A window of one save is only selected.
-  const openWar = (war: LaneWar) => {
-    const { from, to } = warWindow(days, war, openColumn);
-    select(to);
-    if (to > from) {
-      const next: [number, number] = [days[from], days[to]];
-      const whole = next[0] <= axis[0] && next[1] >= axis[1];
-      setPlayerZoom(whole ? null : next, fitted, whole ? undefined : war.name);
-    }
-    group.current?.focus();
-  };
   // The axis spans every known save, read or not: "whole" and the clamps follow it.
   const axis = axisBounds(days, pending);
-  const zoomTo = (wanted: [number, number] | null, fit = fitted) => {
+  /** The player's zoom, which every figure shares. */
+  const zoomTo = (wanted: [number, number] | null) => {
     if (!playthroughId) return;
     const next = fitView(wanted, days, axis, spacing.median);
-    setPlayerZoom(next, fit);
+    setZoom(playthroughId, next, next && next[1] >= axis[1] ? axis[1] : undefined);
     // The selection stays in view.
     if (next && (days[selected] < next[0] || days[selected] > next[1])) {
       let best = -1;
@@ -715,28 +696,16 @@ function CampaignView({
       if (best >= 0) select(best);
     }
   };
-  const onZoom = (next: [number, number] | null) => zoomTo(next);
-  // A war's window is named for its war, as the cursor now stands past it.
-  const zoomWar = zoom?.war;
-  const chips = view && (
-    <span className="flex items-center gap-2 text-sm">
-      <Button
-        className="h-8 gap-1 px-2 py-0"
-        aria-label={`Show the whole campaign; now ${yearOfDay(axis[0])} to ${yearOfDay(axis[1])} is cut to ${zoomWar ?? `${yearOfDay(view[0])} to ${yearOfDay(view[1])}`}`}
-        onClick={() => zoomTo(null, false)}
-      >
-        {zoomWar ?? `${yearOfDay(view[0])}–${yearOfDay(view[1])}`}
-        <XMarkIcon className="size-4" aria-hidden />
-      </Button>
-      <Button
-        className="h-8 px-2 py-0"
-        aria-pressed={fitted}
-        title="Fitted scales the value axis to the saves in view; full keeps the scale of the whole campaign."
-        onClick={() => setPlayerZoom(view, !fitted, zoomWar)}
-      >
-        Scale: {fitted ? "fitted" : "full"}
-      </Button>
-    </span>
+  const years = view && `${yearOfDay(view[0])}–${yearOfDay(view[1])}`;
+  const chips = years && (
+    <Button
+      className="h-8 gap-1 px-2 py-0 text-sm"
+      aria-label={`Show the whole campaign, ${yearOfDay(axis[0])} to ${yearOfDay(axis[1])}; now ${years}`}
+      onClick={() => zoomTo(null)}
+    >
+      {years}
+      <XMarkIcon className="size-4" aria-hidden />
+    </Button>
   );
   const inView = (column: number) => !view || (days[column] >= view[0] && days[column] <= view[1]);
   const step = (by: number) => {
@@ -772,7 +741,6 @@ function CampaignView({
       selected={selected}
       open={openColumn}
       view={view}
-      fitted={fitted}
       sparse={spacing.sparse}
       long={spacing.long}
       subject={subject}
@@ -790,7 +758,7 @@ function CampaignView({
       onPick={model.pick}
       onPoint={model.setPointerKey}
       onFocusRow={model.setFocusKey}
-      onZoom={onZoom}
+      onZoom={zoomTo}
       pending={pending}
       axis={axis}
       fill={!!table}
@@ -802,7 +770,7 @@ function CampaignView({
               key: laneKey,
               // On Casualties, a war's card adds its own count.
               casualties: figure.kind === "country" && figure.metric === "menLost",
-              onOpen: openWar,
+              onOpen: setCampaignWar,
             }
           : null
       }
@@ -839,7 +807,6 @@ function CampaignView({
   );
   const chartGroup = (
     <div
-      ref={group}
       role="group"
       tabIndex={0}
       aria-label="Campaign chart. Left and right arrows select an earlier or a later save; plus and minus zoom; Escape lets go of pinned countries."
@@ -861,7 +828,7 @@ function CampaignView({
           const from = Math.max(axis[0], days[selected] - half);
           const to = Math.min(axis[1], days[selected] + half);
           zoomTo(from <= axis[0] && to >= axis[1] ? null : [from, to]);
-        } else if (key === "0") zoomTo(null, false);
+        } else if (key === "0") zoomTo(null);
         else return;
         event.preventDefault();
       }}

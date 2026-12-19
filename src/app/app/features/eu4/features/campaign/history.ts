@@ -24,10 +24,10 @@ export function valueOf(cell: LineageCell | null | undefined): number | null {
 export type ValueScale = { lo: number; hi: number; ticks: number[] };
 
 /**
- * Round ticks at most about five steps apart over the values. A full scale
- * always shows zero: it starts at zero, or under a negative smallest value,
- * and ends at zero when every value is negative. A fitted scale starts at a
- * round step under the smallest value. Each end leaves 3% room past the
+ * Round ticks at most about five steps apart over the values. With `zero`,
+ * the scale always shows zero: it starts at zero, or under a negative
+ * smallest value, and ends at zero when every value is negative. Without, it
+ * starts at a round step under the smallest value. Each end leaves 3% room past the
  * values, so no mark touches the plot's edge.
  */
 export function valueScale(min: number, max: number, zero: boolean): ValueScale {

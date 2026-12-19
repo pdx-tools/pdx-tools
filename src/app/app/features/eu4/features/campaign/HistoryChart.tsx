@@ -63,8 +63,6 @@ export type HistoryChartProps = {
   open: number;
   /** The days in view, or null for all. */
   view: [number, number] | null;
-  /** Fit the scale to what is in view. */
-  fitted: boolean;
   sparse: boolean;
   long: (gap: number) => boolean;
   /** The followed country, if any. */
@@ -162,7 +160,7 @@ export function HistoryChart(props: HistoryChartProps) {
       ),
     [lines, palette],
   );
-  const { fitted, sparse, long, open, tick } = props;
+  const { sparse, long, open, tick } = props;
   const narrow = width < 600;
   const n = days.length;
   const pending = props.pending;
@@ -232,19 +230,20 @@ export function HistoryChart(props: HistoryChartProps) {
         ? base
         : Math.max(base, grown, many && !scroll ? ROW * liveCount - 20 : 0);
 
+  // The scale follows what is in view, as late values would flatten a view of early saves.
   const scale = useMemo((): ValueScale => {
     let min = Infinity;
     let max = -Infinity;
     for (const line of lines) {
       line.values.forEach((value, i) => {
         if (value === null) return;
-        if (fitted && (days[i] < from || days[i] > to)) return;
+        if (days[i] < from || days[i] > to) return;
         min = Math.min(min, value);
         max = Math.max(max, value);
       });
     }
-    return valueScale(min, max, !world && !fitted);
-  }, [lines, days, from, to, fitted, world]);
+    return valueScale(min, max, !world);
+  }, [lines, days, from, to, world]);
   const grid = useMemo(
     () => ({ left, top: TOP, width: plotWidth, height: plotHeight }),
     [left, plotWidth, plotHeight],

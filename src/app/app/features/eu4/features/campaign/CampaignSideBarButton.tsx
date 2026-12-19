@@ -12,7 +12,8 @@ import {
   SideBarContainerProvider,
   useSideBarContainerRef,
 } from "../../components/SideBarContainer";
-import { useCampaignFigure, useCampaignSheet, useEu4Actions } from "../../store";
+import { useCampaignFigure, useCampaignSheet, useCampaignWar, useEu4Actions } from "../../store";
+import { WarReportSheet } from "../charts/BattleView";
 import { useEu4Watch } from "../../campaignWatch";
 import { CampaignHelp } from "./CampaignHelp";
 import { CampaignHistory } from "./CampaignHistory";
@@ -74,7 +75,8 @@ function CampaignSheetContent() {
 /** The sheet with the campaign's figures. */
 function FiguresSheet() {
   const { expanded } = useCampaignSheet();
-  const { setCampaignSheet } = useEu4Actions();
+  const { setCampaignSheet, setCampaignWar } = useEu4Actions();
+  const war = useCampaignWar();
   // The figure on screen follows a switch once it has its answers; its tools and CSV follow it.
   const requested = useCampaignFigure();
   const figure = useDeferredValue(requested);
@@ -106,6 +108,12 @@ function FiguresSheet() {
           <CampaignHistory figure={figure} busy={figure !== requested} campaign={campaign} />
         </div>
       </Sheet.Body>
+      {/* Outside the figure, so a switch of figure leaves the report open */}
+      <WarReportSheet
+        war={war?.name ?? null}
+        from={war?.tag}
+        onClose={() => setCampaignWar(null)}
+      />
     </div>
   );
 }

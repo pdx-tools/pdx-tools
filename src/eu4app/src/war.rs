@@ -178,6 +178,7 @@ impl Eu4Workspace<'_> {
                     resolved.map_or(held, |x| x.current) == tag
                 })?;
                 Some(CountryWar {
+                    tag: member.country.tag,
                     joined: member.joined,
                     // A war ends for everyone left in it at its peace.
                     exited: member.exited.or(info.end_date),

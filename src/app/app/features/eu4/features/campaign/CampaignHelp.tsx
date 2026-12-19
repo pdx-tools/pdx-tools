@@ -116,9 +116,8 @@ export function CampaignHelp({ figure }: { figure: FigureId }) {
       {!figure.startsWith("world-") && figure !== "mana-use" && (
         <p>
           The bars under the time axis are the followed country&apos;s wars, from the open save.
-          Point at or tab to one for its dates, and on Casualties its own casualties; click it to
-          show its saves. Provinces then lists what was acquired between them, from any country, and
-          its Distribution compares the provinces before and after.
+          Point at or tab to one for its dates, and on Casualties its own casualties; click it for
+          its report.
         </p>
       )}
       <p>

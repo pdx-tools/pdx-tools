@@ -21,15 +21,13 @@ export const useCampaignView = create<{
   /** The subject and pins, by lineage key. */
   focus: { campaignId: string; focus: Focus } | null;
   /**
-   * The days in view, or null for the whole campaign, a scale fitted to them,
-   * and the war whose window they are. A view that reached the latest save
-   * keeps that save's day in `latest`, so it moves along with newer saves.
+   * The days in view, or null for the whole campaign. A view that reached the
+   * latest save keeps that save's day in `latest`, so it moves along with
+   * newer saves.
    */
   zoom: {
     campaignId: string;
     view: [number, number] | null;
-    fitted: boolean;
-    war?: string;
     latest?: number;
   } | null;
 }>()(() => ({
@@ -59,14 +57,8 @@ export function useZoom(campaignId: string | null) {
   );
 }
 
-export function setZoom(
-  campaignId: string,
-  view: [number, number] | null,
-  fitted: boolean,
-  war?: string,
-  latest?: number,
-) {
-  useCampaignView.setState({ zoom: { campaignId, view, fitted, war, latest } });
+export function setZoom(campaignId: string, view: [number, number] | null, latest?: number) {
+  useCampaignView.setState({ zoom: { campaignId, view, latest } });
 }
 
 /** The open save's countries by tag, for their names and colors. */

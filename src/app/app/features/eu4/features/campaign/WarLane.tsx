@@ -32,7 +32,7 @@ const menText = (men: number) =>
  * The followed country's wars as bars under the time axis, in its line's
  * color. Pointing at a bar, or tabbing to it, shades the war on the plot and
  * opens a card at the plot's foot with its name, dates and side; a click or
- * Enter opens the war's window.
+ * Enter opens the war's report.
  */
 export function WarLane({
   wars,
@@ -175,9 +175,11 @@ export function WarLane({
         if (x1 <= left || x0 >= right) return null;
         return (
           <button
-            key={i}
+            // Another country's wars are other buttons, so a closed report gives focus to none of them.
+            key={`${war.name} ${war.from}`}
             type="button"
-            aria-label={`${war.name}, ${warDates(war)}: show the war's saves`}
+            aria-label={`${war.name}, ${warDates(war)}: open its report`}
+            aria-haspopup="dialog"
             className="pointer-events-none absolute rounded-xs focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-600"
             style={{ left: x0, width: Math.max(1.5, x1 - x0), top, height }}
             onFocus={() => setHovered([i])}

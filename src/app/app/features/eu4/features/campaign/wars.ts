@@ -4,6 +4,8 @@ import { dayNumber, parseDate } from "@/features/timeline/date";
 /** A war of the followed country on the time axis, from its join to its exit. */
 export type LaneWar = {
   name: string;
+  /** The tag that the country held when it joined. */
+  tag: string;
   from: number;
   /** Null while it is still at war in the open save. */
   to: number | null;
@@ -20,7 +22,9 @@ export function laneWars(wars: readonly CountryWar[]): LaneWar[] {
     const from = day(war.joined);
     if (from === null) return [];
     const to = war.exited ? day(war.exited) : null;
-    return [{ name: war.name, from, to, defender: war.defender, casualties: war.menLost }];
+    return [
+      { name: war.name, tag: war.tag, from, to, defender: war.defender, casualties: war.menLost },
+    ];
   });
 }
 
@@ -77,24 +81,4 @@ export function laneWarAt(
     (best, i) => (best === undefined || wars[i].from > wars[best].from ? i : best),
     undefined,
   );
-}
-
-/**
- * The saves that open a war's window: the last at or before the join, else
- * the first, and the first at or after the exit, else the open save while
- * the war runs. The window always holds the save that records what came at
- * the peace.
- */
-export function warWindow(
-  days: readonly number[],
-  war: Pick<LaneWar, "from" | "to">,
-  open: number,
-): { from: number; to: number } {
-  const from = Math.max(
-    0,
-    days.findLastIndex((day) => day <= war.from),
-  );
-  const last = open >= 0 ? open : days.length - 1;
-  const after = war.to === null ? -1 : days.findIndex((day) => day >= war.to!);
-  return { from, to: after >= 0 ? after : last };
 }

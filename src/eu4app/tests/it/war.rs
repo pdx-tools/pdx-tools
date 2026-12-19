@@ -399,6 +399,7 @@ fn a_countrys_wars_follow_it_through_its_tags() {
         defended,
         [&CountryWar {
             name: String::from("Augsburgian-Milanese Punitive War"),
+            tag: "MLO".parse().unwrap(),
             joined: Eu4Date::from_ymd(1495, 7, 10),
             exited: Some(Eu4Date::from_ymd(1499, 3, 20)),
             defender: true,

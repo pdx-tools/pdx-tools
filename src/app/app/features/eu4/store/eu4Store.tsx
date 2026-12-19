@@ -97,6 +97,11 @@ type Eu4State = Eu4StateProps & {
   /** The overview's lens and reference */
   health: HealthView;
   /**
+   * The war whose report is open over the campaign sheet, with the tag that the
+   * followed country held in it. A campaign step closes it.
+   */
+  campaignWar: { name: string; tag: string } | null;
+  /**
    * The political timeline is read with the save; the others are read on
    * the first switch to their map mode. All three span the same dates.
    */
@@ -123,6 +128,7 @@ type Eu4State = Eu4StateProps & {
     setCharts: (charts: Partial<ChartDrawer>) => void;
     setCampaignSheet: (sheet: Partial<CampaignSheet>) => void;
     setHealth: (view: Partial<HealthView>) => void;
+    setCampaignWar: (war: Eu4State["campaignWar"]) => void;
     panToTag: (tag: string, offset?: number) => Promise<void>;
     /** Move the map to a province, `offset` pixels clear of the left. */
     panToProvince: (provinces: number | readonly number[], offset?: number) => Promise<void>;
@@ -328,6 +334,7 @@ export const createEu4Store = async ({
     ...settings,
     selectedTag: carriedTag ?? save.defaultSelectedCountry,
     countryWar: null,
+    campaignWar: null,
     ...(carry && {
       mapMode: carry.mapMode,
       countryDrawerVisible: carry.countryDrawerVisible && carriedTag !== null,
@@ -350,8 +357,13 @@ export const createEu4Store = async ({
         ),
       setCountryWar: (war) => set({ countryWar: war }),
       setCharts: (charts) => set({ charts: { ...get().charts, ...charts } }),
-      setCampaignSheet: (sheet) => set({ campaignSheet: { ...get().campaignSheet, ...sheet } }),
       setHealth: (view) => set({ health: { ...get().health, ...view } }),
+      setCampaignSheet: (sheet) =>
+        set({
+          campaignSheet: { ...get().campaignSheet, ...sheet },
+          ...(sheet.open === false && { campaignWar: null }),
+        }),
+      setCampaignWar: (war) => set({ campaignWar: war }),
       panToTag: async (tag, offset?: number) => {
         panTo(await getEu4Worker().eu4MapPositionOf(tag), offset);
       },
@@ -764,6 +776,7 @@ export const useExpandInfrastructureCosts = () => useEu4Store((x) => x.expandInf
 export const useChartDrawer = () => useEu4Store((x) => x.charts);
 export const useCampaignSheet = () => useEu4Store((x) => x.campaignSheet);
 export const useHealthView = () => useEu4Store((x) => x.health);
+export const useCampaignWar = () => useEu4Store((x) => x.campaignWar);
 /** The figure that the campaign chart shows. */
 export const useCampaignFigure = () =>
   useEu4Store((x) => figureOf(x.campaignSheet.family, x.campaignSheet.figures));
