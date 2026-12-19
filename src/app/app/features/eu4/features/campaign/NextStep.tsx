@@ -31,7 +31,6 @@ export function NextStep() {
         <AddSaves primary={!watchable} />
       </span>
       {dropsSaves && <p>Or drop saves on the page.</p>}
-      <p>The chart lasts until you close or reload this tab, or open another campaign.</p>
     </div>
   );
 }
