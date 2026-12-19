@@ -37,7 +37,7 @@ export type StandingRow = {
   split?: { shares: readonly number[]; colors: readonly string[]; labels: readonly string[] };
 };
 
-/** The widths of the columns after the figure, when the rows have them. */
+/** The widths of the columns after the figure, when the table has them. */
 const SINCE_WIDTH = 96;
 export const SPLIT_WIDTH = 76;
 
@@ -56,13 +56,13 @@ export const sinceWidthFor = (head: string | undefined) =>
 
 /** The columns a table shows in a width: uses go first, then since. */
 export function tableColumns(
-  rows: readonly StandingRow[],
+  heads: StandingHeads,
   room: number,
   splitWidth: number,
   sinceWidth = SINCE_WIDTH,
 ) {
-  const since = rows.some((row) => row.since !== undefined);
-  const split = rows.some((row) => row.split);
+  const since = heads.since !== undefined;
+  const split = heads.split !== undefined;
   const base = TABLE_FIXED + FIGURE_WIDTH;
   const withSince = base + (since ? sinceWidth : 0);
   const showSplit = split && withSince + splitWidth <= room;

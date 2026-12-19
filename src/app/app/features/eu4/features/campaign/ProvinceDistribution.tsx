@@ -28,7 +28,7 @@ export function ProvinceDistribution({
   csvRef,
 }: {
   provinces: readonly HeldProvince[];
-  /** The reply's snapshot of each column. */
+  /** The reply's snapshot of each column, or -1 for the save that waits for its figures. */
   at: readonly number[];
   /** The date of each column. */
   dates: readonly DateComponents[];
@@ -95,9 +95,11 @@ export function ProvinceDistribution({
               return (
                 <th key={column} scope="col" className="px-2 py-1.5 text-left font-semibold">
                   {formatLongDate(dates[column])}{" "}
-                  <span className="font-normal whitespace-nowrap text-gray-600 dark:text-gray-300">
-                    {formatInt(count)} {count === 1 ? "province" : "provinces"}
-                  </span>
+                  {at[column] >= 0 && (
+                    <span className="font-normal whitespace-nowrap text-gray-600 dark:text-gray-300">
+                      {formatInt(count)} {count === 1 ? "province" : "provinces"}
+                    </span>
+                  )}
                 </th>
               );
             })}
@@ -110,6 +112,7 @@ export function ProvinceDistribution({
                 {group}
               </th>
               {columns.map((column) => {
+                if (at[column] < 0) return <td key={column} />;
                 const count = distributions[column][i];
                 const share = count / Math.max(total(distributions[column]), 1);
                 return (

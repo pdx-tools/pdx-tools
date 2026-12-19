@@ -18,6 +18,7 @@ import { useEu4Watch } from "../../campaignWatch";
 import { CampaignHelp } from "./CampaignHelp";
 import { CampaignHistory } from "./CampaignHistory";
 import { ChartRow } from "./ChartRow";
+import { campaignFigures } from "./figures";
 import type { FigureId } from "./figures";
 import { useEu4Campaign } from "./useEu4Campaign";
 import { CAMPAIGN_SHEET_NAME } from "./name";
@@ -98,7 +99,13 @@ function FiguresSheet() {
           {expanded ? <MenuUnfoldIcon className="h-4 w-4" /> : <MenuFoldIcon className="h-4 w-4" />}
           <span className="sr-only">{expanded ? "Fold" : "Expand"}</span>
         </Button>
-        <ChartRow shown={figure} />
+        <ChartRow
+          shown={figure}
+          // Provinces' CSV is of the selected save, the other figures' of every read one.
+          empty={
+            campaignFigures[figure].kind === "provinces" ? !!campaign.waiting : !campaign.selection
+          }
+        />
         <Sheet.Title className="sr-only">{CAMPAIGN_SHEET_NAME}</Sheet.Title>
         <CampaignHelpSheet figure={figure} />
       </Sheet.Header>

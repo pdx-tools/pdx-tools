@@ -3,6 +3,7 @@ import {
   startTransition,
   useDeferredValue,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -42,15 +43,15 @@ import {
   notCarriedText,
 } from "./mana";
 import type { Baseline, ManaView } from "./mana";
-import { ManaUseView } from "./ManaUse";
+import { ManaUse, ManaUseView } from "./ManaUse";
 import { ManaViewRow } from "./ManaControls";
-import { formatInt } from "@/lib/format";
+import { formatInt, pluralize } from "@/lib/format";
 import { isDarkMode } from "@/lib/dark";
 import { Collapsible } from "@/components/Collapsible";
 import XMarkIcon from "@heroicons/react/16/solid/XMarkIcon";
 import { builtFigures, campaignFigures } from "./figures";
 import type { CampaignFigure, FigureId, ManaOption } from "./figures";
-import { axisBounds, fitView, saveSpacing, valueOf } from "./history";
+import { fitView, knownSpan, saveSpacing, valueOf } from "./history";
 import { HistoryChart } from "./HistoryChart";
 import { HistoryHeader } from "./HistoryHeader";
 import {
@@ -59,31 +60,26 @@ import {
   campaignCsv,
   lineageRows,
   nameOf,
-  sourceText,
   tagNote,
   unclearTags,
 } from "./model";
 import type { CampaignData, CampaignRow, CountryInfo } from "./model";
 import { AddSaves } from "./AddSaves";
 import { LiveStatus } from "./LiveStatus";
-import { analysisBands } from "./analysisBand";
-import type { Band } from "./analysisBand";
-import { PendingMark, byStatus } from "./HistoryOverlay";
-import type { PendingSave } from "./HistoryOverlay";
 import { NextStep, useDropsSaves } from "@/features/eu4/features/campaign/NextStep";
 import { useEu4Watch } from "../../campaignWatch";
 import { useHistoryModel } from "./useHistoryModel";
 import { selectSave, setZoom, useCampaignView, useCountryNames, useFocus, useZoom } from "./view";
 import { isGeneratedTag } from "./history";
 import { getErrorMessage } from "@/lib/getErrorMessage";
-import { useCampaignSelection } from "./useEu4Campaign";
 import type { Eu4Campaign } from "./useEu4Campaign";
 import { chartCountriesQuery, useCampaignQuery } from "./queries";
 import type { AnalysisSelection } from "@/features/campaign/analysis/selection";
 
 /**
- * A chart of the campaign's saves that are read, with the rest marked on its
- * axis. One save has its standings, and the plot offers the next step.
+ * A chart of the campaign's saves that are read, with those on their way
+ * marked on its axis. One save has its standings, and the plot offers the
+ * next step.
  */
 export function CampaignHistory({
   figure,
@@ -96,8 +92,8 @@ export function CampaignHistory({
   busy: boolean;
   campaign: Eu4Campaign;
 }) {
-  const { enabled, paused, playthroughId } = campaign;
-  // Local saves are read without a press; a stopped campaign waits for Resume.
+  const { enabled, paused, playthroughId, selection } = campaign;
+  // Saves are read without a press, but a paused campaign stays paused.
   useEffect(() => {
     if (playthroughId && !enabled && !paused)
       useEu4History.getState().enableAnalysis(playthroughId);
@@ -120,23 +116,29 @@ export function CampaignHistory({
     });
   }, [playthroughId, openKey, openDay]);
 
-  // The snapshots are deferred: new ones keep the figure on screen until it has their
-  // answers, so the chart never shows empty or half drawn.
-  const selection = useDeferredValue(useCampaignSelection(campaign));
+  const { kind } = campaignFigures[figure];
+  const firstMoment = (
+    <FirstMoment key={figure} campaign={campaign} figure={campaignFigures[figure]} />
+  );
   return (
-    // Provinces' table fills the sheet and scrolls in place.
+    // At least as tall as the sheet, so the foot keeps to its bottom edge. Provinces' table
+    // fills the sheet and scrolls in place.
     <div
       aria-busy={busy}
+      data-campaign-history
+      tabIndex={-1}
       className={cx(
-        "relative flex flex-col gap-3",
-        campaignFigures[figure].kind === "provinces" && "h-full",
+        "relative flex min-h-full flex-col outline-none *:grow",
+        kind === "provinces" && "h-full",
       )}
     >
-      <AnalysisBand campaign={campaign} />
+      <p role="status" className="sr-only">
+        {campaign.status}
+      </p>
       {/* Only the first answers show the fallback: later ones come in deferred renders. */}
-      <Suspense>
+      <Suspense fallback={firstMoment}>
         {!selection ? (
-          <Unread campaign={campaign} />
+          firstMoment
         ) : (
           <FigureView
             // The views of Provinces share a mount, so a switch leaves the map where it is.
@@ -151,14 +153,54 @@ export function CampaignHistory({
   );
 }
 
-/** Known saves, none of them read yet: the axis marks each one. */
-function Unread({ campaign }: { campaign: Eu4Campaign }) {
-  const pending = campaign.saves.map((x) => ({ day: dayNumber(x.date), status: x.status }));
+/** Focus the chart, or the sheet's body without one. */
+const focusChart = (body: HTMLElement) =>
+  (body.querySelector<HTMLElement>("[data-campaign-chart]") ?? body).focus({ preventScroll: true });
+
+/**
+ * Before the first figures: the chart of the selected save with no rows, so
+ * its date, axis and marks are where the figures will have them.
+ */
+function FirstMoment({ campaign, figure }: { campaign: Eu4Campaign; figure: CampaignFigure }) {
+  const view = useCampaignSheet().mana;
+  const columns = campaign.selected ? [campaign.selected] : [];
+  // The chart with the figures takes this one's place, and its focus once it stands.
+  useLayoutEffect(
+    () => () => {
+      const chart = document.activeElement?.closest("[data-campaign-chart]");
+      const body = chart?.closest<HTMLElement>("[data-campaign-history]");
+      if (body) queueMicrotask(() => focusChart(body));
+    },
+    [],
+  );
+  if (figure.kind === "mana" && figure.view === "use")
+    return (
+      <ManaUse
+        campaign={campaign}
+        figure={figure}
+        view={view}
+        columns={columns}
+        lines={[]}
+        foot={<Foot campaign={campaign} chart={null} unclear={[]} />}
+      />
+    );
   return (
-    <div className="flex flex-col gap-3">
-      {pending.length > 0 && <PendingAxis pending={pending} />}
-      <Foot campaign={campaign} chart={null} unclear={[]} />
-    </div>
+    <CampaignView
+      campaign={campaign}
+      figure={figure}
+      data={{ columns, rows: [] }}
+      chart={null}
+      viewRow={figure.kind === "mana" && <ManaViewRow option={figure.view} />}
+      // The country menu's room.
+      country={() => figure.kind !== "world" && <div className="h-8 w-32" />}
+      table={figure.kind === "provinces" ? () => null : undefined}
+      mana={
+        // The table's columns set the width and height of the plot.
+        figure.kind === "mana" && figure.view === "country"
+          ? { option: "country", view, spent: null, uses: new Map(), notCarried: [] }
+          : undefined
+      }
+    />
   );
 }
 
@@ -273,8 +315,6 @@ function FigureFailed({
   );
 }
 
-const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
-
 const WORLD_DEVELOPMENT = { kind: "worldDevelopment" } as const;
 const WORLD_AUTONOMY_DEVELOPMENT = { kind: "worldAutonomyDevelopment" } as const;
 const worldQuery = (figure: Extract<CampaignFigure, { kind: "world" }>) =>
@@ -283,27 +323,17 @@ const worldQuery = (figure: Extract<CampaignFigure, { kind: "world" }>) =>
 function WorldFigure({ campaign, selection, figure }: FigureProps<"world">) {
   const { result, snapshotIds } = useCampaignQuery(selection, { world: worldQuery(figure) });
   const data = useMemo(
-    () => worldData(result.world, snapshotIds, campaign.saves),
-    [result, snapshotIds, campaign.saves],
+    () => worldData(result.world, alignColumns(snapshotIds, campaign.saves, campaign.waiting)),
+    [result, snapshotIds, campaign.saves, campaign.waiting],
   );
-  return (
-    <CampaignView
-      campaign={campaign}
-      selection={selection}
-      figure={figure}
-      data={data}
-      chart={null}
-    />
-  );
+  return <CampaignView campaign={campaign} figure={figure} data={data} chart={null} />;
 }
 
 /** The world total as the one row of the chart. */
 function worldData(
   values: readonly (number | undefined)[],
-  snapshotIds: readonly string[],
-  saves: readonly AnalysisSave[],
+  { columns, at }: ReturnType<typeof alignColumns>,
 ): CampaignData {
-  const { columns, at } = alignColumns(snapshotIds, saves);
   return {
     columns,
     rows: [
@@ -333,7 +363,6 @@ function ProvincesFigure({
   return (
     <CampaignView
       campaign={campaign}
-      selection={selection}
       figure={figure}
       data={data}
       chart={null}
@@ -410,11 +439,11 @@ async function everyFigureCsv(
   const { result, snapshotIds } = await queryClient.query(
     analysisQuery(eu4Analysis, selection, queries),
   );
-  const { columns, at } = alignColumns(snapshotIds, saves);
+  const aligned = alignColumns(snapshotIds, saves);
   const data = (table: Table): CampaignData =>
     "world" in table
-      ? worldData(result[table.world], snapshotIds, saves)
-      : { columns, rows: lineageRows(result[table.series], at) };
+      ? worldData(result[table.world], aligned)
+      : { columns: aligned.columns, rows: lineageRows(result[table.series], aligned.at) };
   return campaignCsv(
     tables.map((table) => ({ figure: table.figure, data: data(table) })),
     names,
@@ -431,22 +460,14 @@ function CountryFigure({
     series: { kind: "countrySeries", tags: chart.tags, metric: figure.metric },
   });
   const data = useMemo((): CampaignData => {
-    const { columns, at } = alignColumns(snapshotIds, campaign.saves);
+    const { columns, at } = alignColumns(snapshotIds, campaign.saves, campaign.waiting);
     return {
       columns,
       rows: lineageRows(result.series, at),
       unclear: unclearTags(result.series),
     };
-  }, [result, snapshotIds, campaign.saves]);
-  return (
-    <CampaignView
-      campaign={campaign}
-      selection={selection}
-      figure={figure}
-      data={data}
-      chart={chart}
-    />
-  );
+  }, [result, snapshotIds, campaign.saves, campaign.waiting]);
+  return <CampaignView campaign={campaign} figure={figure} data={data} chart={chart} />;
 }
 
 /** By use: the use view, with the sheet's foot of the chart's countries. */
@@ -493,13 +514,13 @@ function ManaCountryFigure({
     uses: option === "country" ? { kind: "manaUses", tags, types: [...MANA_TYPES] } : null,
   });
   const data = useMemo((): CampaignData => {
-    const { columns, at } = alignColumns(snapshotIds, campaign.saves);
+    const { columns, at } = alignColumns(snapshotIds, campaign.saves, campaign.waiting);
     return {
       columns,
       rows: lineageRows(result.figure, at),
       unclear: unclearTags(result.figure),
     };
-  }, [result, snapshotIds, campaign.saves]);
+  }, [result, snapshotIds, campaign.saves, campaign.waiting]);
   // What Mana draws beside the rows, aligned to the same columns.
   const extras = useMemo(
     () => ({
@@ -515,11 +536,11 @@ function ManaCountryFigure({
   return (
     <CampaignView
       campaign={campaign}
-      selection={selection}
       figure={figure}
       data={data}
       chart={chart}
       viewRow={<ManaViewRow option={option} />}
+      empty={emptyText({ view })}
       mana={{ option, view, ...extras, notCarried: notCarried(result.figure, tags) }}
     />
   );
@@ -527,23 +548,23 @@ function ManaCountryFigure({
 
 function CampaignView({
   campaign,
-  selection,
   figure,
   data,
   chart,
   viewRow,
+  empty,
   mana,
   country,
   table,
 }: {
   campaign: Eu4Campaign;
-  /** The snapshots that `data` answers. */
-  selection: AnalysisSelection;
   figure: CampaignFigure;
   data: CampaignData;
   chart: ChartCountries | null;
   /** The controls of the figure's view, first in the body. */
   viewRow?: React.ReactNode;
+  /** What stands in the chart's place when the selected save is read and no save gives a row. */
+  empty?: string;
   /** The picker of the one country that the figure follows, first in the body. */
   country?: (selected: number) => React.ReactNode;
   /**
@@ -563,17 +584,14 @@ function CampaignView({
 }) {
   const { playthroughId } = campaign;
   const { columns } = data;
-  const world = !chart;
+  // A chart of one line, with no standings.
+  const world = figure.kind === "world" || figure.kind === "provinces";
   const watching = useEu4Watch((state) => state.watching !== null);
   const names = useCountryNames();
   const unclear = (data.unclear ?? []).map((tag) => tagNote(names, tag));
 
-  // Only saves with values can be selected. The latest one is selected at first.
-  const selectedKey = useCampaignView((state) =>
-    state.selected?.campaignId === playthroughId ? state.selected.saveKey : null,
-  );
-  const found = columns.findIndex((x) => x.save.key === selectedKey);
-  const selected = found >= 0 ? found : columns.length - 1;
+  const selected = campaign.selected ? columns.indexOf(campaign.selected) : -1;
+  const waiting = campaign.waiting ? selected : -1;
   const days = useMemo(() => columns.map((x) => dayNumber(x.date)), [columns]);
   const watchStart = useWatchStart(columns);
   const baseline = mana ? baselineOf(selected, watchStart) : null;
@@ -610,6 +628,7 @@ function CampaignView({
     names,
     world,
     selected,
+    waiting,
     multiplayer,
     format: figure.format,
     fine: figure.fine,
@@ -627,10 +646,29 @@ function CampaignView({
     window.addEventListener("keydown", onKeyDown, { capture: true });
     return () => window.removeEventListener("keydown", onKeyDown, { capture: true });
   }, [escape]);
+  // The rows go with the selected save's figures. A removed row sends no event, so its
+  // highlight is let go here, and its focus moves to the chart.
+  const chartFocus = useRef<HTMLDivElement>(null);
+  const rowFocused = useRef(false);
+  const { setPointerKey, setFocusKey } = model;
+  const rowless = waiting >= 0;
+  useLayoutEffect(() => {
+    if (!rowless) return;
+    setPointerKey(null);
+    setFocusKey(null);
+    if (rowFocused.current) chartFocus.current?.focus({ preventScroll: true });
+  }, [rowless, setPointerKey, setFocusKey]);
+  const trackRow = {
+    onFocus: (event: React.FocusEvent) => {
+      rowFocused.current = !!event.target.closest("[role=row], tbody tr");
+    },
+    onBlur: () => {
+      rowFocused.current = false;
+    },
+  };
 
-  const openColumn = campaign.open
-    ? columns.findIndex((x) => x.save.key === campaign.open!.save.key)
-    : -1;
+  const openSave = campaign.saves.find((x) => x.save.isOpen);
+  const openColumn = columns.findIndex((x) => x === openSave);
   const selectedSave = columns[selected];
 
   // The lane of the followed country's wars, under every figure of countries, from the open
@@ -642,18 +680,9 @@ function CampaignView({
     (openColumn >= 0 ? laneRow?.cells[openColumn]?.tag : undefined) ??
     laneRow?.cells.findLast(Boolean)?.tag ??
     null;
-  const laneEnd = openColumn >= 0 ? days[openColumn] : (days.at(-1) ?? 0);
+  const laneEnd = openSave ? dayNumber(openSave.date) : (days.at(-1) ?? 0);
   const { setCampaignWar } = useEu4Actions();
 
-  // Until every known save is read and asked of, the axis marks each save: filled once read. A
-  // save read since the answers on screen were asked stays a mark, and holds the axis, until
-  // the next answers come.
-  const pending = useMemo(() => {
-    const asked = new Set(selection.ids);
-    return campaign.saves.some((x) => !x.snapshot || !asked.has(x.snapshot.id))
-      ? campaign.saves.map((x) => ({ day: dayNumber(x.date), status: x.status }))
-      : null;
-  }, [campaign.saves, selection]);
   // The filter's countries that have no mana figures.
   const filterTags = new Set(chart?.tags ?? []);
   const missing = (mana?.notCarried ?? []).filter(
@@ -663,13 +692,11 @@ function CampaignView({
     mana && missing.length
       ? [{ text: notCarriedText(missing.map((tag) => nameOf(names, tag))), count: missing.length }]
       : [];
-  if (!columns.length || selected < 0 || (mana && !rows.length)) {
-    const empty = mana && emptyText({ view: mana.view });
+  if (!columns.length || selected < 0 || (empty && !rows.length && !rowless)) {
     return (
       <div className="flex flex-col gap-3">
-        {viewRow ?? country?.(selected)}
+        {viewRow || country?.(selected)}
         {empty && <p className="text-sm text-gray-700 dark:text-gray-200">{empty}</p>}
-        {pending && <PendingAxis pending={pending} />}
         <Foot campaign={campaign} chart={chart} unclear={unclear} notes={notes} />
       </div>
     );
@@ -679,7 +706,7 @@ function CampaignView({
     ? manaStandingRows(model.standingRows, rows, selected, baseline, mana)
     : model.standingRows;
   // The axis spans every known save, read or not: "whole" and the clamps follow it.
-  const axis = axisBounds(days, pending);
+  const axis = knownSpan(campaign.saves);
   /** The player's zoom, which every figure shares. */
   const zoomTo = (wanted: [number, number] | null) => {
     if (!playthroughId) return;
@@ -739,6 +766,7 @@ function CampaignView({
       values={model.standingValues}
       world={world}
       selected={selected}
+      waiting={waiting}
       open={openColumn}
       view={view}
       sparse={spacing.sparse}
@@ -759,8 +787,9 @@ function CampaignView({
       onPoint={model.setPointerKey}
       onFocusRow={model.setFocusKey}
       onZoom={zoomTo}
-      pending={pending}
+      marks={campaign.marks}
       axis={axis}
+      known={campaign.saves.length}
       fill={!!table}
       lane={
         laneShown
@@ -802,12 +831,16 @@ function CampaignView({
       ) : (
         menu
       )}
-      {chart && <ChartCountriesNote chart={chart} count={rows.length} />}
+      {chart && !(rowless && !rows.length) && (
+        <ChartCountriesNote chart={chart} count={rows.length} />
+      )}
     </>
   );
   const chartGroup = (
     <div
+      ref={chartFocus}
       role="group"
+      data-campaign-chart
       tabIndex={0}
       aria-label="Campaign chart. Left and right arrows select an earlier or a later save; plus and minus zoom; Escape lets go of pinned countries."
       className={cx(
@@ -833,10 +866,7 @@ function CampaignView({
         event.preventDefault();
       }}
     >
-      <HistoryHeader
-        date={selectedSave.date}
-        title={`${selectedSave.save.name} · ${sourceText(selectedSave.save)}`}
-      />
+      <HistoryHeader save={selectedSave} waiting={rowless} />
       {table ? (
         // Beside the table, the chart fills the left column.
         <div className="h-40 @[1168px]/sheet:h-auto @[1168px]/sheet:min-h-0 @[1168px]/sheet:flex-1">
@@ -849,10 +879,7 @@ function CampaignView({
   );
   const after = (
     <>
-      {mana?.option === "country" && mana.uses && <UseLegend />}
-      <p aria-live="polite" aria-atomic className="sr-only">
-        Selected {formatLongDate(selectedSave.date)}, {selectedSave.save.name}
-      </p>
+      {mana?.option === "country" && mana.uses && standingRows.length > 0 && <UseLegend />}
       <Foot
         campaign={campaign}
         chart={chart}
@@ -868,7 +895,7 @@ function CampaignView({
     const from = firstSaveIn(days, view);
     const to = view ? days.findLastIndex((day) => day <= view[1]) : days.length - 1;
     return (
-      <div ref={scope} className="@container/sheet flex min-h-0 flex-1 flex-col">
+      <div ref={scope} {...trackRow} className="@container/sheet flex min-h-0 flex-1 flex-col">
         <div className="grid min-h-0 flex-1 grid-rows-[auto_auto_minmax(16rem,1fr)_auto] gap-3 @[1168px]/sheet:grid-cols-[minmax(0,1fr)_720px] @[1168px]/sheet:grid-rows-[auto_minmax(0,1fr)_auto] @[1168px]/sheet:gap-x-6">
           <div className="flex flex-col gap-3 @[1168px]/sheet:col-span-2">{top}</div>
           {chartGroup}
@@ -881,7 +908,7 @@ function CampaignView({
     );
   }
   return (
-    <div ref={scope} className="flex flex-col gap-3">
+    <div ref={scope} {...trackRow} className="flex flex-col gap-3">
       {top}
       {chartGroup}
       {after}
@@ -921,66 +948,9 @@ function ChartCountriesNote({ chart, count }: { chart: ChartCountries; count: nu
 }
 
 /**
- * One band while reading runs, stopped or can't go on: a count and one
- * action. Local saves and the open upload are read without a press; other
- * uploads wait for one.
+ * Add saves, the saves that the chart lacks and the buttons that get them,
+ * and what it leaves out, folded into one line.
  */
-function AnalysisBand({ campaign }: { campaign: Eu4Campaign }) {
-  const { saves, progress, pause, waitingUploads, nav } = campaign;
-  const bands = analysisBands({
-    saves,
-    identifying: nav?.pending ?? 0,
-    reading: progress ? { downloading: !!progress.downloading } : null,
-    pause,
-    waitingUploads,
-  });
-  const actions: Record<Band["kind"], React.ReactNode> = {
-    reading: <Button onClick={campaign.stop}>Stop reading</Button>,
-    stopped: (
-      <Button variant="primary" onClick={campaign.resume}>
-        Resume
-      </Button>
-    ),
-    lost: <Button onClick={campaign.retryUploads}>Retry</Button>,
-    uploads: (
-      <Button variant="primary" onClick={campaign.readUploads}>
-        Read uploads
-      </Button>
-    ),
-  };
-  return bands.map(({ kind, text }) => (
-    <div
-      key={kind}
-      className="-mx-4 -mt-4 mb-1 flex min-h-12 items-center gap-3 border-b border-gray-200 px-4 py-2 text-sm dark:border-slate-700"
-    >
-      <span role="status" className="grow">
-        {text}
-      </span>
-      {actions[kind]}
-    </div>
-  ));
-}
-
-/** The saves on the axis before any is read: hollow until read, red when a read failed. */
-function PendingAxis({ pending }: { pending: readonly PendingSave[] }) {
-  const first = Math.min(...pending.map((x) => x.day));
-  const last = Math.max(...pending.map((x) => x.day), first + 1);
-  return (
-    <div className="relative mx-6 mt-6 h-10 border-t border-gray-300 dark:border-slate-600">
-      {byStatus(pending).map((x, i) => (
-        <span
-          key={i}
-          className="absolute top-0 -translate-x-1/2 -translate-y-1/2"
-          style={{ left: `${((x.day - first) / (last - first)) * 100}%` }}
-        >
-          <PendingMark status={x.status} />
-        </span>
-      ))}
-    </div>
-  );
-}
-
-/** Add saves, and what the chart leaves out, folded into one line. */
 function Foot({
   campaign,
   chart,
@@ -1000,7 +970,7 @@ function Foot({
   /** False where the plot has Add saves and Watch. */
   adds?: boolean;
 }) {
-  const { saves, issues, pause, nav } = campaign;
+  const { saves, issues, paused, missing, nav } = campaign;
   const dropsSaves = useDropsSaves();
   const unreadable = saves.filter((x) => x.status === "failed" && !x.retry);
   // Saves of a date that the chart already shows: in multiplayer, often each player's copy.
@@ -1018,8 +988,8 @@ function Foot({
   const saveEntries = [
     ...unreadable.map((x) => `${x.save.name}: can't be read`),
     // A notice names a save that analysis left out, such as one of another campaign.
-    // After a failure it is the worker's error, which the band reports.
-    ...(pause === "failed"
+    // In a paused campaign it can be why the reading stopped, which the foot's line says.
+    ...(paused
       ? []
       : issues.filter((issue) => !unreadable.some((x) => issue.startsWith(`${x.save.name}:`)))),
   ];
@@ -1037,14 +1007,21 @@ function Foot({
   ];
   const countryCount = tags.length + unclear.length + notes.reduce((n, x) => n + x.count, 0);
   const parts = [
-    saveEntries.length > 0 && plural(saveEntries.length, "save", "saves"),
-    sameDateCount > 0 && `${plural(sameDateCount, "more save", "more saves")} of shown dates`,
-    countryCount > 0 && plural(countryCount, "country", "countries"),
+    saveEntries.length > 0 && pluralize("save", saveEntries.length),
+    sameDateCount > 0 && pluralize("same-date save", sameDateCount),
+    countryCount > 0 && (countryCount === 1 ? "1 country" : `${countryCount} countries`),
   ].filter(Boolean);
-  if (!adds && !chips && !entries.length) return null;
+  if (!adds && !chips && !missing && !entries.length) return null;
+  // The pressed button goes, so focus moves to the chart.
+  const press = (action: () => void) => (event: React.MouseEvent<HTMLElement>) => {
+    const body = event.currentTarget.closest<HTMLElement>("[data-campaign-history]");
+    if (body) focusChart(body);
+    action();
+  };
   return (
-    // Pinned to the sheet's bottom edge, so the watch never scrolls away.
-    <Collapsible className="sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-gray-200 bg-white px-4 py-2 text-sm dark:border-slate-700 dark:bg-slate-900">
+    // Pinned to the sheet's bottom edge, where it grows upward, so the chart never moves and
+    // the watch never scrolls away.
+    <Collapsible className="sticky bottom-0 z-10 -mx-4 mt-auto flex min-h-[49px] flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-gray-200 bg-white px-4 py-2 text-sm dark:border-slate-700 dark:bg-slate-900">
       <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
         {adds && (
           <>
@@ -1057,19 +1034,44 @@ function Foot({
         )}
         {chips}
       </span>
+      {(missing || entries.length > 0) && (
+        <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          {missing && (
+            <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              {missing.text}
+              {missing.tryAgain && (
+                <Button
+                  className="h-8 px-3 py-0 text-sm font-normal"
+                  onClick={press(campaign.tryAgain)}
+                >
+                  Try again
+                </Button>
+              )}
+              {missing.more > 0 && (
+                <Button
+                  className="h-8 px-3 py-0 text-sm font-normal"
+                  onClick={press(campaign.readMore)}
+                >
+                  Read {missing.more} more
+                </Button>
+              )}
+            </span>
+          )}
+          {entries.length > 0 && (
+            <Collapsible.Trigger className="w-auto! gap-1.5 font-normal text-gray-600 dark:text-gray-300">
+              Not shown{parts.length ? `: ${parts.join(", ")}` : ""}
+            </Collapsible.Trigger>
+          )}
+        </span>
+      )}
       {entries.length > 0 && (
-        <>
-          <Collapsible.Trigger className="w-auto! gap-1.5 font-normal text-gray-600 dark:text-gray-300">
-            Not shown{parts.length ? `: ${parts.join(", ")}` : ""}
-          </Collapsible.Trigger>
-          <Collapsible.Content className="basis-full">
-            <ul className="mt-1 list-disc pl-5 text-gray-600 dark:text-gray-300">
-              {entries.map((entry, i) => (
-                <li key={i}>{entry}</li>
-              ))}
-            </ul>
-          </Collapsible.Content>
-        </>
+        <Collapsible.Content className="basis-full">
+          <ul className="mt-1 list-disc pl-5 text-gray-600 dark:text-gray-300">
+            {entries.map((entry, i) => (
+              <li key={i}>{entry}</li>
+            ))}
+          </ul>
+        </Collapsible.Content>
       )}
     </Collapsible>
   );

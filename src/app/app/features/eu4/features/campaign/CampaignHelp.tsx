@@ -48,7 +48,7 @@ export function CampaignHelp({ figure }: { figure: FigureId }) {
   const provinces = campaignFigures[figure].kind === "provinces";
   return (
     <>
-      <p>Like the game&apos;s Ledger, across every save of your campaign.</p>
+      <p>Like the game&apos;s Ledger, across the saves of your campaign.</p>
       <p>Each dot is one save: {definitions[figure]}</p>
       {figure.startsWith("mana-") && (
         <>
@@ -77,8 +77,7 @@ export function CampaignHelp({ figure }: { figure: FigureId }) {
       )}
       <p>
         Type a figure&apos;s first letter to pick it
-        {figure !== "mana-use" &&
-          "; plus and minus zoom around the selected save, and 0 shows every save"}
+        {figure !== "mana-use" && "; plus and minus zoom around the selected save, and 0 zooms out"}
         . A dashed line marks the open save.
       </p>
       {/* By use is a stack for one country, with no lines, zoom or follow. */}

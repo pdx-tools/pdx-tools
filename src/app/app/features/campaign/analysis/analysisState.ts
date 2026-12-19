@@ -10,7 +10,9 @@ import type { AnalysisWorkerOptions } from "./workerClient";
 export type UploadAnalysis =
   | { kind: "ready"; snapshotId: string }
   /** A download can work on a retry. A save that could not be read fails again. */
-  | { kind: "failed"; reason: "download" | "read"; error: string };
+  | { kind: "failed"; reason: "download" | "read"; error: string }
+  /** The player asked for a failed download again. */
+  | { kind: "again" };
 
 /** A snapshot's place in the campaign: where it came from. */
 export type CampaignPoint = {
@@ -52,8 +54,8 @@ export type CampaignAnalysisState<D extends SnapshotDescriptor = SnapshotDescrip
   forget: (ids: readonly string[]) => void;
 };
 
-/** Why a campaign's reading stopped: the player or the memory limit stopped it, or the worker failed. */
-export type PauseReason = "stopped" | "failed";
+/** Why a campaign's reading stopped: the player stopped it, no memory is left, or an import failed. */
+export type PauseReason = "stopped" | "memory" | "failed";
 
 export const withoutKey = <T>(record: Record<string, T>, key: string) => {
   const { [key]: _gone, ...rest } = record;

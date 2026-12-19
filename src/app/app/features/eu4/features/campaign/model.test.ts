@@ -18,6 +18,12 @@ it("keeps only the snapshots of the campaign saves, in reply order", () => {
   const { columns, at } = alignColumns(["a", "b", "c"], saves);
   expect(columns.map((x) => x.snapshot!.id)).toEqual(["a", "c"]);
   expect(at).toEqual([0, 2]);
+  // The save that waits for its figures has its column, without a place in the reply.
+  const waiting = { ...save("d", 1500), snapshot: null };
+  expect(alignColumns(["a", "c"], [saves[0], waiting, saves[1]], waiting)).toEqual({
+    columns: [saves[0], waiting, saves[1]],
+    at: [0, -1, 1],
+  });
 });
 
 it("gives each country one row by its lineage, and none to a country without a value", () => {

@@ -38,7 +38,7 @@ const headerId = (key: string) => `provinces-${key.replaceAll(" ", "-")}`;
 
 type TableProps = {
   provinces: readonly HeldProvince[];
-  /** The reply's snapshot of each column. */
+  /** The reply's snapshot of each column, or -1 for the save that waits for its figures. */
   at: readonly number[];
   /** The date of each column. */
   dates: readonly DateComponents[];
@@ -131,6 +131,13 @@ function Table({
   });
 
   const map = useProvinceOnMap();
+  // The selected save has no figures yet. A row that goes sends no event, so its province is let go here.
+  const waiting = at[selected] < 0;
+  useEffect(() => {
+    if (!waiting) return;
+    map.hover(null);
+    map.focus(null);
+  }, [waiting, map]);
   const [picked, setPicked] = useState<number | null>(null);
   const focusNext = useRef<number | null>(null);
   const choose = (index: number) => {
@@ -416,32 +423,34 @@ function Table({
             );
           })}
         </tbody>
-        <tfoot className="sticky bottom-0 grid bg-white font-medium dark:bg-slate-900">
-          <tr
-            aria-rowindex={items.length + 3}
-            className={cx(
-              columns,
-              "h-9 border-t border-gray-300 tabular-nums dark:border-gray-600",
-            )}
-          >
-            <td className="px-2">
-              {`${totals.count} ${totals.count === 1 ? "province" : "provinces"}`}
-            </td>
-            {/* The split ends under Acquired and may reach under Area, which the foot leaves empty. */}
-            <td className="col-span-2 px-2 text-right font-normal whitespace-nowrap text-gray-600 dark:text-gray-300">
-              <b className="font-medium text-gray-900 dark:text-white">
-                {formatInt(totals.atStart)}
-              </b>{" "}
-              {zoomed ? `dev held ≤${year(from)}` : "dev at start"} ·{" "}
-              <b className="font-medium text-gray-900 dark:text-white">
-                {formatInt(totals.acquired)}
-              </b>{" "}
-              dev acquired
-            </td>
-            <td className="px-2 text-right">{formatInt(totals.development)}</td>
-            <td className="px-2 text-right">{signed(totals.change)}</td>
-          </tr>
-        </tfoot>
+        {!waiting && (
+          <tfoot className="sticky bottom-0 grid bg-white font-medium dark:bg-slate-900">
+            <tr
+              aria-rowindex={items.length + 3}
+              className={cx(
+                columns,
+                "h-9 border-t border-gray-300 tabular-nums dark:border-gray-600",
+              )}
+            >
+              <td className="px-2">
+                {`${totals.count} ${totals.count === 1 ? "province" : "provinces"}`}
+              </td>
+              {/* The split ends under Acquired and may reach under Area, which the foot leaves empty. */}
+              <td className="col-span-2 px-2 text-right font-normal whitespace-nowrap text-gray-600 dark:text-gray-300">
+                <b className="font-medium text-gray-900 dark:text-white">
+                  {formatInt(totals.atStart)}
+                </b>{" "}
+                {zoomed ? `dev held ≤${year(from)}` : "dev at start"} ·{" "}
+                <b className="font-medium text-gray-900 dark:text-white">
+                  {formatInt(totals.acquired)}
+                </b>{" "}
+                dev acquired
+              </td>
+              <td className="px-2 text-right">{formatInt(totals.development)}</td>
+              <td className="px-2 text-right">{signed(totals.change)}</td>
+            </tr>
+          </tfoot>
+        )}
       </table>
     </div>
   );

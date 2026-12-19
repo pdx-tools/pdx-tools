@@ -145,7 +145,8 @@ test("EU4 local campaign saves keep the country and map mode, and each timeline 
 });
 
 /** Write a save to the folder that the folder picker of the page gives. */
-async function writeToFolder(page: Page, name: string) {
+/** Write a save to the watched folder, as the file `as`. */
+async function writeToFolder(page: Page, name: string, as = name) {
   const data = (await readSaveFixture("eu4", name)).toString("base64");
   await page.evaluate(
     async ([name, data]) => {
@@ -156,7 +157,7 @@ async function writeToFolder(page: Page, name: string) {
       await writable.write(bytes);
       await writable.close();
     },
-    [name, data] as const,
+    [as, data] as const,
   );
 }
 
@@ -189,6 +190,29 @@ test("EU4 folder watch follows a later save of the campaign", async ({ page }) =
   await watching("ita2_later.eu4");
   // The view follows the save without loading it again.
   await expect.poll(() => parses).toEqual(["watched"]);
+
+  // The last write keeps its date and figures until the next one of the file has its own.
+  await expect(standingsOf(page)).toHaveAttribute("aria-label", /, 1528 Aug 1/);
+  const shown = await page.evaluateHandle(() => {
+    const seen = new Set<string>();
+    const frame = () => {
+      const chart = document.querySelector("[data-campaign-chart]");
+      const date = chart?.querySelector("[aria-live]")?.textContent;
+      const standings = chart?.querySelector("[role=table]")?.getAttribute("aria-label");
+      seen.add(`${date} | ${standings?.split(".")[0]}`);
+      requestAnimationFrame(frame);
+    };
+    frame();
+    return seen;
+  });
+  await writeToFolder(page, "ita2_later13.eu4", "ita2_later.eu4");
+  await expect(standingsOf(page)).toHaveAttribute("aria-label", /, 1547 Mar 5/, {
+    timeout: 20_000,
+  });
+  expect(await shown.evaluate((x) => [...x])).toEqual([
+    "Selected 1528 Aug 1, ita2_later.eu4 | Development, 1528 Aug 1",
+    "Selected 1547 Mar 5, ita2_later.eu4 | Development, 1547 Mar 5",
+  ]);
 });
 
 test("EU5 campaign steps keep the view and recover from an invalid save", async ({
@@ -274,28 +298,31 @@ test("EU5 warns about another campaign, resets its view, and steps back across p
   await expect(canvas).toBeFocused();
 });
 
+/** Upload a save as the logged in player, and return its ID. */
+async function uploadEu4(page: Page, name: string): Promise<string> {
+  const response = await page.request.post("/api/saves", {
+    // Parsing a save takes 8-20 s on macOS CI, like the uploads that wait on the page.
+    timeout: 30_000,
+    multipart: {
+      file: {
+        name,
+        mimeType: "application/octet-stream",
+        buffer: await readSaveFixture("eu4", name),
+      },
+      metadata: JSON.stringify({ aar: "", filename: name, content_type: "application/zip" }),
+    },
+  });
+  expect(response.ok(), await response.text()).toBe(true);
+  return (await response.json()).save_id;
+}
+
 test("a visitor steps through uploaded EU4 saves and a local file takes precedence", async ({
   page,
   visitor,
 }) => {
   await logIn(page);
   const uploads: string[] = [];
-  for (const name of EU4_SAVES.slice(0, 2)) {
-    const response = await page.request.post("/api/saves", {
-      // Parsing a save takes 8-20 s on macOS CI, like the uploads that wait on the page.
-      timeout: 30_000,
-      multipart: {
-        file: {
-          name,
-          mimeType: "application/octet-stream",
-          buffer: await readSaveFixture("eu4", name),
-        },
-        metadata: JSON.stringify({ aar: "", filename: name, content_type: "application/zip" }),
-      },
-    });
-    expect(response.ok(), await response.text()).toBe(true);
-    uploads.push((await response.json()).save_id);
-  }
+  for (const name of EU4_SAVES.slice(0, 2)) uploads.push(await uploadEu4(page, name));
   await visitor.goto(`/eu4/saves/${uploads[0]}`);
   await expectSaveIndex(visitor, 1, 2);
   await visitor.keyboard.press("]");
@@ -305,10 +332,38 @@ test("a visitor steps through uploaded EU4 saves and a local file takes preceden
   await visitor.keyboard.press("[");
   await expect(visitor).toHaveURL(`/eu4/saves/${uploads[0]}`);
   await expectSaveIndex(visitor, 1, 2);
-  // The open upload is read without a press, and the other waits for one.
+  // Both uploads are read without a press, the open one first. Each read waits here.
+  const reads: (() => void)[] = [];
+  await visitor.route("**/api/saves/*/file", async (route) => {
+    if (reads.length < 2) await new Promise<void>((read) => reads.push(read));
+    await route.continue();
+  });
   await clickSideBar(visitor, "Campaign");
-  await expect(standingsOf(visitor)).toBeAttached();
-  await expect(visitor.getByText("1 upload not read.")).toBeVisible();
+  await expect.poll(() => reads.length).toBe(1);
+  // The chart stands with the open save's date before any figures.
+  const chart = visitor.getByRole("group", { name: /^Campaign chart/ });
+  const standings = standingsOf(visitor);
+  await expect(chart.locator("canvas")).toBeVisible();
+  await expect(chart.getByTitle(`${EU4_SAVES[0]} · `)).toBeVisible();
+  await expect(standings).toHaveCount(0);
+  // Once the sheet stands still.
+  await chart.click({ trial: true });
+  const before = await chart.boundingBox();
+  // The chart with the figures takes the focus of the first one.
+  await chart.focus();
+  reads[0]();
+  await expect(standings).toHaveAttribute("aria-label", /, 1528 Jul 1/);
+  expect(await chart.boundingBox()).toEqual(before);
+  // A step to a save that is not read yet has its date, and no other save's figures.
+  await expect.poll(() => reads.length).toBe(2);
+  await visitor.keyboard.press("]");
+  await expect(chart.getByTitle(`${EU4_SAVES[1]} · `)).toBeVisible();
+  await expect(standings).toHaveCount(0);
+  reads[1]();
+  await expect(standings).toHaveAttribute("aria-label", /, 1528 Aug 1/);
+  await expect(visitor.getByText("2 saves read.")).toBeAttached();
+  await visitor.keyboard.press("ArrowLeft");
+  await expect(standings).toHaveAttribute("aria-label", /, 1528 Jul 1/);
   // The visitor's map shares the GPU with the next page.
   await visitor.close();
 
@@ -326,6 +381,53 @@ test("a visitor steps through uploaded EU4 saves and a local file takes preceden
   await expect(page).toHaveURL("/");
   await expectSaveIndex(page, 1, 2);
   await stepTimeline(page);
+});
+
+test("EU4 campaign reads 24 uploads, then those that the player asks for", async ({
+  page,
+  visitor,
+}) => {
+  await logIn(page);
+  const open = await uploadEu4(page, EU4_SAVES[0]);
+  // 29 more uploads are listed, one a year. The first can't be downloaded at first, and none reads.
+  const years = Array.from({ length: 29 }, (_, i) => String(1450 + i));
+  await visitor.route("**/api/campaign?*", async (route) => {
+    const response = await route.fetch();
+    const campaign = await response.json();
+    const [save] = campaign.saves;
+    campaign.saves.push(...years.map((id) => ({ ...save, id, date: `${id}-01-01` })));
+    await route.fulfill({ response, json: campaign });
+  });
+  const asked: string[] = [];
+  await visitor.route(/\/api\/saves\/14\d\d\/file/, (route) => {
+    const id = new URL(route.request().url()).pathname.split("/")[3];
+    asked.push(id);
+    return id === "1450" && asked.filter((x) => x === id).length === 1
+      ? route.abort()
+      : route.fulfill({ body: "not a save" });
+  });
+  await visitor.goto(`/eu4/saves/${open}`);
+  await expectSaveIndex(visitor, 30, 30);
+  await clickSideBar(visitor, "Campaign");
+
+  const again = visitor.getByRole("button", { name: "Try again" });
+  const chart = visitor.getByRole("group", { name: /^Campaign chart/ });
+  await expect(again).toBeVisible();
+  await expect(visitor.getByRole("status").getByText("1450 Jan 1 couldn't")).toBeAttached();
+  // The open save is the 24th.
+  expect(new Set(asked).size).toBe(23);
+  expect(asked).toHaveLength(23);
+
+  await again.press("Enter");
+  await expect(chart).toBeFocused();
+  await expect(visitor.getByRole("status").getByText("1 of 30 saves")).toBeAttached();
+  expect(asked.slice(23)).toEqual(["1450"]);
+
+  await visitor.getByRole("button", { name: "Read 6 more" }).press("Enter");
+  await expect(chart).toBeFocused();
+  await expect(visitor.getByText("Not shown: 29 saves")).toBeVisible();
+  expect(asked).toHaveLength(30);
+  expect(new Set(asked)).toEqual(new Set(years));
 });
 
 test("EU5 keeps the selection when it steps between an upload and a local save", async ({

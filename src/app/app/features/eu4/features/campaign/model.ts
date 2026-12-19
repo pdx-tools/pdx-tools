@@ -38,24 +38,25 @@ export function sourceText(save: ChartedSave): string {
 }
 
 /**
- * Keep the snapshots that are bound to a save of the campaign list, in the
- * order of the reply. A snapshot of a replaced file or of a save that the
- * list left out has no dot.
+ * The saves of the campaign list that have a snapshot in the reply, by date,
+ * with where the reply has it. A snapshot of a replaced file or of a save
+ * that the list left out has no dot. The `waiting` save has its column
+ * already, at -1 in the reply, where nothing has a value.
  */
 export function alignColumns(
   snapshotIds: readonly string[],
   saves: readonly AnalysisSave[],
+  waiting: AnalysisSave | null = null,
 ): { columns: AnalysisSave[]; at: number[] } {
-  const bySnapshot = new Map(saves.flatMap((x) => (x.snapshot ? [[x.snapshot.id, x]] : [])));
+  const index = new Map(snapshotIds.map((id, i) => [id, i]));
   const columns: AnalysisSave[] = [];
   const at: number[] = [];
-  snapshotIds.forEach((id, i) => {
-    const save = bySnapshot.get(id);
-    if (save) {
-      columns.push(save);
-      at.push(i);
-    }
-  });
+  for (const save of saves) {
+    const i = save === waiting ? -1 : index.get(save.snapshot?.id ?? "");
+    if (i === undefined) continue;
+    columns.push(save);
+    at.push(i);
+  }
   return { columns, at };
 }
 

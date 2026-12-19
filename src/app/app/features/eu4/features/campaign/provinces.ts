@@ -15,13 +15,14 @@ export function provincesData(
   answers: { series: readonly LineageValues[]; runs: readonly LineageProvinces[] },
   snapshotIds: readonly string[],
   saves: readonly AnalysisSave[],
+  waiting: AnalysisSave | null,
 ) {
-  const { columns, at } = alignColumns(snapshotIds, saves);
+  const { columns, at } = alignColumns(snapshotIds, saves, waiting);
   return {
     columns,
     rows: lineageRows(answers.series, at),
     provinces: new Map(answers.runs.map((x) => [lineageKey(x.lineage), x.provinces])),
-    /** The reply's snapshot of each column. */
+    /** The reply's snapshot of each column, or -1 for the save that waits for its figures. */
     at,
   };
 }
@@ -110,7 +111,7 @@ export const DEVELOPMENT_GROUPS = [
   "40+",
 ] as const;
 
-/** How many of the provinces held at each column are in each development group. */
+/** How many of the provinces held at each column are in each development group; none at the column of -1. */
 export function developmentDistributions(
   provinces: readonly HeldProvince[],
   at: readonly number[],
@@ -120,6 +121,7 @@ export function developmentDistributions(
     // Columns and runs are both in order of their snapshots, so one walk covers them.
     let current = -1;
     at.forEach((snapshot, column) => {
+      if (snapshot < 0) return;
       while (runs[current + 1]?.from <= snapshot) current++;
       const run = runs[current];
       if (run?.held && run.development !== undefined)

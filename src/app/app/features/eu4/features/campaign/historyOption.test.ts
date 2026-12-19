@@ -43,6 +43,7 @@ const input = (
   lines,
   world: false,
   selected: days.length - 1,
+  waiting: -1,
   open: -1,
   map,
   slider: false,
@@ -158,6 +159,24 @@ describe("historyOption", () => {
       [days[i + 1], null],
     ];
     expect(points(series.find((x) => x.id === "d:ENG>GBR")!)).toEqual([0, 1, 2, 3].flatMap(join));
+  });
+
+  it("keeps a line whole past the selected save that waits for its figures", () => {
+    const drawn = (waiting: number) =>
+      seriesOf(
+        historyOption(
+          input([line("FRA", [820, 878, null, 1361, 1648])], {
+            selected: 2,
+            waiting,
+            long: () => false,
+          }),
+        ),
+      );
+    const ends = (id: string) => points(drawn(2).find((x) => x.id === id)!).map((p) => p[0]);
+    expect(ends("a:FRA")).toEqual([days[0], days[1]]);
+    expect(ends("f:FRA")).toEqual([days[1], days[3], days[4]]);
+    // A save that is read, without the country, breaks the line.
+    expect(points(drawn(-1).find((x) => x.id === "f:FRA")!)[0]).toEqual([days[2], null]);
   });
 });
 

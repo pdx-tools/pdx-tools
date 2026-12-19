@@ -9,7 +9,6 @@ import {
   localSaveSnapshotId,
 } from "@/features/campaign/analysis/saveStatus";
 import type { SaveAnalysisStatus } from "@/features/campaign/saveAnalysisPresentation";
-import { saveProblemText } from "@/features/campaign/saveText";
 import type { CampaignSave } from "@/features/campaign/types";
 import { descriptorDate } from "@/features/campaign/analysis/descriptor";
 import { dayNumber } from "@/features/timeline/date";
@@ -48,11 +47,10 @@ export type AnalysisSave = {
   save: ChartedSave;
   /** The date that the parse read, or the date of the campaign list before a parse. */
   date: DateComponents;
+  /** Of its current version, also while a watched file has the snapshot of an earlier write. */
   status: SaveAnalysisStatus;
   snapshot: Eu4SnapshotDescriptor | null;
-  /** Why the save has no snapshot, when it failed. */
-  error: string | null;
-  /** True when a retry can work, such as after a failed download. */
+  /** True after a failed download, which can work on a retry, until that ends too. */
   retry: boolean;
 };
 
@@ -116,32 +114,17 @@ export function pendingEntries(
   });
 }
 
-/** The uploads of the candidates without a snapshot, except those that could not be read. */
-export function pendingUploads(
-  saves: readonly ChartedSave[],
-  state: Pick<CampaignAnalysisState, "uploads" | "snapshots">,
-): CampaignUpload[] {
-  const stored = new Set(state.snapshots.map((snapshot) => snapshot.id));
-  return analysisCandidates(saves).flatMap((save) => {
-    if (save.source.kind !== "upload") return [];
-    const upload = state.uploads[save.source.saveId];
-    const done =
-      (upload?.kind === "ready" && stored.has(upload.snapshotId)) ||
-      (upload?.kind === "failed" && upload.reason === "read");
-    return done ? [] : [{ saveId: save.source.saveId, name: save.name }];
-  });
-}
-
 /**
  * Each candidate with its analysis status and the snapshot of its current
- * version. The entries are those of the registry now.
+ * version. The version is the registry's now, and each change of the registry
+ * gives a new campaign list. The `watched` entry keeps its last write that was
+ * read until the next one is, and for good when that one fails.
  */
 export function analysisSaves(
   saves: readonly ChartedSave[],
   state: AnalysisState,
-  entries: readonly LocalSaveEntry[],
+  watched?: string,
 ): AnalysisSave[] {
-  const entryById = new Map(entries.map((entry) => [entry.id, entry]));
   const byId = new Map(state.snapshots.map((snapshot) => [snapshot.id, snapshot]));
   const ready = new Set(byId.keys());
   return (
@@ -154,7 +137,6 @@ export function analysisSaves(
             date: snapshot ? descriptorDate(snapshot) : save.date,
             status: snapshot ? "ready" : "failed",
             snapshot,
-            error: null,
             retry: false,
           };
         }
@@ -174,31 +156,100 @@ export function analysisSaves(
                   ? "failed"
                   : "pending",
             snapshot,
-            error: failed && !snapshot ? failed.error : null,
-            retry: failed?.reason === "download",
+            retry: failed?.reason === "download" || upload?.kind === "again",
           };
         }
         const status = localSaveAnalysisStatus(save, state, ready) ?? "pending";
-        const id = localSaveSnapshotId(save, state.sources);
-        const entryId = save.source.entryId;
-        const failure = entryId ? state.failedSources[entryId] : undefined;
-        const problem = entryId ? entryById.get(entryId)?.problem : null;
-        const snapshot = status === "ready" && id ? (byId.get(id) ?? null) : null;
+        const { entryId } = save.source;
+        const id =
+          entryId !== null && entryId === watched
+            ? state.sources[entryId]?.snapshotId
+            : localSaveSnapshotId(save, state.sources);
+        const snapshot = byId.get(id ?? "") ?? null;
         return {
           save,
           date: snapshot ? descriptorDate(snapshot) : save.date,
-          status,
+          status: snapshot && status === "failed" ? "ready" : status,
           snapshot,
-          error:
-            status !== "failed"
-              ? null
-              : problem && problem.kind !== "moved"
-                ? saveProblemText(problem)
-                : (failure?.error ?? null),
           retry: false,
         };
       })
       // Dots sit at the parsed date, so stepping through the saves follows them.
-      .sort((a, b) => dayNumber(a.date) - dayNumber(b.date))
+      .sort(byDate)
   );
+}
+
+const byDate = (a: AnalysisSave, b: AnalysisSave) => dayNumber(a.date) - dayNumber(b.date);
+
+/**
+ * The saves with the watched one as of its last write that is drawn, while
+ * the figures of the next are read but not drawn. The last write is a save
+ * with figures only by then, which the watched one stands for.
+ */
+export function withLastWrite(
+  saves: readonly AnalysisSave[],
+  watched: AnalysisSave,
+  last: Eu4SnapshotDescriptor,
+): AnalysisSave[] {
+  return saves
+    .filter((x) => x.snapshot?.id !== last.id)
+    .map((x) => (x === watched ? { ...x, snapshot: last, date: descriptorDate(last) } : x))
+    .sort(byDate);
+}
+
+/** How many uploads are read without a press, and the most that each press adds. */
+export const UPLOAD_BUDGET = 24;
+/** The uploads that download at a time. */
+const UPLOAD_BATCH = 4;
+
+/**
+ * The campaign's uploads in the order that they are read: the first, the
+ * last, then always the one farthest in time from those before it, so that
+ * the first few already span the campaign. What is read changes nothing.
+ */
+export function uploadOrder(saves: readonly AnalysisSave[]): AnalysisSave[] {
+  const left = saves
+    .filter((x) => x.save.source.kind === "upload")
+    .map((x) => ({ x, day: dayNumber(x.save.date), gap: Infinity }));
+  const order: AnalysisSave[] = [];
+  while (left.length) {
+    // The saves are in date order, so the earlier of two equally far ones is next.
+    const next = left.reduce((a, b) => (b.gap > a.gap ? b : a));
+    left.splice(left.indexOf(next), 1);
+    for (const other of left) other.gap = Math.min(other.gap, Math.abs(other.day - next.day));
+    order.push(next.x);
+  }
+  return order;
+}
+
+/** True while a save has neither figures nor a failure. */
+export const isUnread = ({ status }: AnalysisSave) =>
+  status === "pending" || status === "analyzing";
+
+/**
+ * The unread uploads that are read without a press, in the order that they are
+ * read: the open one, those that are read now or that the player asked for
+ * again, then as many as the budget leaves after these and those already read
+ * or failed. So a save that joins the list starts no other downloads.
+ */
+export function dueUploads(saves: readonly AnalysisSave[], budget: number): AnalysisSave[] {
+  const order = uploadOrder(saves);
+  const unread = order.filter(isUnread);
+  const first = [
+    ...unread.filter((x) => x.save.isOpen),
+    ...unread.filter((x) => (x.status === "analyzing" || x.retry) && !x.save.isOpen),
+  ];
+  const left = budget - (order.length - unread.length) - first.length;
+  const others = unread.filter((x) => !first.includes(x));
+  return [...first, ...others.slice(0, Math.max(0, left))];
+}
+
+/** The uploads to download next: the open one alone, then a few at a time. */
+export function nextUploads(saves: readonly AnalysisSave[], budget: number): CampaignUpload[] {
+  const due = dueUploads(saves, budget);
+  return due
+    .slice(0, due[0]?.save.isOpen ? 1 : UPLOAD_BATCH)
+    .flatMap(({ save: { source, name } }) =>
+      source.kind === "upload" ? [{ saveId: source.saveId, name }] : [],
+    );
 }

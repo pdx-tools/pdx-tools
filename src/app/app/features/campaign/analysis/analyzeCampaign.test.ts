@@ -23,16 +23,16 @@ const done = {
   memoryFull: null,
 };
 
-it("downloads uploads a few at a time and tells a failed download from a failed read", async () => {
+it("keeps each upload's failure with it, and a local save's notice through the uploads", async () => {
   const history = create<CampaignAnalysisState>()((set) => campaignAnalysisState(set));
   const download = vi.fn(async ({ saveId, name }: { saveId: string; name: string }) => {
     if (saveId === "lost") throw Error("offline");
     return new File([saveId], name);
   });
-  const batches: string[][] = [];
+  const parsed: string[] = [];
   mocks.importBatch.mockImplementation(
     async (files: File[], options: ImportOptions<SnapshotDescriptor>) => {
-      if (files.length) batches.push(files.map((file) => file.name));
+      parsed.push(...files.map((file) => file.name));
       for (const file of files) {
         const completion: FileCompletion<SnapshotDescriptor> =
           file.name === "broken.eu4"
@@ -54,23 +54,23 @@ it("downloads uploads a few at a time and tells a failed download from a failed 
     parser: { refuse: () => null, start: vi.fn(), parse: vi.fn(), peakBytes: () => 0 },
     download,
   });
-  const names = ["a", "b", "lost", "broken", "e"];
+  history.setState({ issues: ["other.eu4: belongs to another campaign"] });
+  const names = ["a", "lost", "broken"];
   await analyze(
     [],
     "campaign",
     names.map((saveId) => ({ saveId, name: `${saveId}.eu4` })),
   );
 
-  // Four uploads download at a time; a failed download does not reach the parser.
-  expect(batches).toEqual([["a.eu4", "b.eu4", "broken.eu4"], ["e.eu4"]]);
-  const { uploads, progress, analyzingUploadIds } = history.getState();
+  // A failed download does not reach the parser.
+  expect(parsed).toEqual(["a.eu4", "broken.eu4"]);
+  const { uploads, issues, progress, analyzingUploadIds } = history.getState();
   expect(uploads).toEqual({
     a: { kind: "ready", snapshotId: "eu4:a.eu4" },
-    b: { kind: "ready", snapshotId: "eu4:b.eu4" },
     lost: { kind: "failed", reason: "download", error: "Error: offline" },
     broken: { kind: "failed", reason: "read", error: "bad save" },
-    e: { kind: "ready", snapshotId: "eu4:e.eu4" },
   });
+  expect(issues).toEqual(["other.eu4: belongs to another campaign"]);
   expect(progress).toBeNull();
   expect(analyzingUploadIds).toEqual([]);
 });
@@ -104,12 +104,57 @@ it("stops downloads when the player stops the analysis", async () => {
   expect(mocks.importBatch.mock.calls.every(([files]) => files.length === 0)).toBe(true);
 });
 
-it("stops downloads once another claim releases the session", async () => {
+it("pauses the campaign when the import of its uploads throws, so they are not read again", async () => {
+  const history = create<CampaignAnalysisState>()((set) => campaignAnalysisState(set));
+  mocks.importBatch.mockReset().mockRejectedValue(Error("worker"));
+  await campaignAnalyzer({
+    history,
+    analysis: {
+      claim: () => {},
+      generation: () => 1,
+      signal: () => new AbortController().signal,
+      append: vi.fn(),
+    },
+    parser: { refuse: () => null, start: vi.fn(), parse: vi.fn(), peakBytes: () => 0 },
+    download: async () => new File([""], "a.eu4"),
+  })([], "campaign", [{ saveId: "a", name: "a.eu4" }]);
+  expect(history.getState().pausedCampaigns).toEqual({ campaign: "failed" });
+});
+
+it("pauses for memory, unless the session ended and took the memory with it", async () => {
+  const pausedAfter = async (end: (history: AnalysisHistory, session: AbortController) => void) => {
+    const history = create<CampaignAnalysisState>()((set) => campaignAnalysisState(set));
+    const session = new AbortController();
+    mocks.importBatch.mockReset().mockImplementation(async () => {
+      end(history, session);
+      return { ...done, memoryFull: "Campaign analysis is full." };
+    });
+    await campaignAnalyzer({
+      history,
+      analysis: {
+        claim: () => {},
+        generation: () => 1,
+        signal: () => session.signal,
+        append: vi.fn(),
+      },
+      parser: { refuse: () => null, start: vi.fn(), parse: vi.fn(), peakBytes: () => 0 },
+      download: async () => new File([""], "a.eu4"),
+    })([], "campaign", [{ saveId: "a", name: "a.eu4" }]);
+    return history.getState().pausedCampaigns;
+  };
+  expect(await pausedAfter(() => {})).toEqual({ campaign: "memory" });
+  expect(await pausedAfter((_history, session) => session.abort())).toEqual({});
+  const crash = (history: AnalysisHistory, session: AbortController) => {
+    session.abort();
+    analysisSessionHandlers(history).onFailure(Error("worker"), "campaign");
+  };
+  expect(await pausedAfter(crash)).toEqual({ campaign: "failed" });
+});
+
+it("blames no upload for a download that another claim of the session ended", async () => {
   const history = create<CampaignAnalysisState>()((set) => campaignAnalysisState(set));
   const session = new AbortController();
-  session.abort();
   mocks.importBatch.mockReset().mockResolvedValue(done);
-  const download = vi.fn();
   await campaignAnalyzer({
     history,
     analysis: {
@@ -119,9 +164,13 @@ it("stops downloads once another claim releases the session", async () => {
       append: vi.fn(),
     },
     parser: { refuse: () => null, start: vi.fn(), parse: vi.fn(), peakBytes: () => 0 },
-    download,
+    download: async () => {
+      session.abort();
+      throw Error("aborted");
+    },
   })([], "campaign", [{ saveId: "b", name: "b.eu4" }]);
-  expect(download).not.toHaveBeenCalled();
+  expect(history.getState().uploads).toEqual({});
+  expect(mocks.importBatch).not.toHaveBeenCalled();
 });
 
 /**

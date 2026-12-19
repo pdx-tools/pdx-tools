@@ -1,23 +1,30 @@
 import type { ReactNode } from "react";
-import { MONTH_ABBR } from "@/features/timeline/date";
-import type { DateComponents } from "@/features/timeline/date";
+import { MONTH_ABBR, formatLongDate } from "@/features/timeline/date";
 import { MONTH_DAY_SIZERS } from "@/features/timeline/TimelineReadout";
+import type { AnalysisSave } from "@/features/eu4/analysis/campaignSaves";
+import { sourceText } from "./model";
 
-/** The heading of a chart: the selected date, large, over one sentence where the figure has one. */
+/**
+ * The heading of a chart: the selected save's date, large, with its file and
+ * source on hover, over one sentence where the figure has one.
+ */
 export function HistoryHeader({
-  date,
-  title,
+  save: { date, save },
+  waiting,
   sentence,
 }: {
-  date: DateComponents;
-  /** The save's file and source, on hover. */
-  title: string;
+  save: AnalysisSave;
+  /** The save has no figures yet, which a screen reader is told. */
+  waiting: boolean;
   /** A line under the date, kept when empty, so the chart never moves; none without. */
   sentence?: ReactNode;
 }) {
   return (
     <div className="flex flex-col pt-1">
-      <span className="flex items-baseline gap-2.5 self-start whitespace-nowrap" title={title}>
+      <span
+        className="flex items-baseline gap-2.5 self-start whitespace-nowrap"
+        title={`${save.name} · ${sourceText(save)}`}
+      >
         <span className="text-[44px] leading-[44px] font-semibold tracking-tight tabular-nums">
           {date.year}
         </span>
@@ -28,6 +35,10 @@ export function HistoryHeader({
           </span>
         </span>
       </span>
+      <p aria-live="polite" aria-atomic className="sr-only">
+        Selected {formatLongDate(date)}, {save.name}
+        {waiting && ", not read yet"}
+      </p>
       {sentence !== undefined && (
         <p
           aria-live="polite"
