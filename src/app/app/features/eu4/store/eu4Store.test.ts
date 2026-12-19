@@ -88,6 +88,29 @@ it("closes the war over the country drawer when a country is picked, the drawer 
   expect(next.getState().countryWar).toBeNull();
 });
 
+it("closes the war over the campaign sheet when the sheet closes or the save changes", async () => {
+  const save = {
+    meta: { total_days: 10 },
+    countries: [],
+    defaultSelectedCountry: "FRA",
+  } as unknown as Init["save"];
+  const map = { update: () => {}, updateProvinceColors: () => {} } as unknown as Init["map"];
+  const settings = {} as Init["settings"];
+  const store = await createEu4Store({ store: null, save, map, settings });
+  const { actions } = store.getState();
+  const war = { name: "French Conquest of Provence", tag: "FRA" };
+
+  actions.setCampaignSheet({ open: true });
+  actions.setCampaignWar(war);
+  actions.setCampaignSheet({ family: "military", expanded: true });
+  expect(store.getState().campaignWar).toEqual(war);
+  const next = await createEu4Store({ store, save, map, settings });
+  expect(next.getState().campaignWar).toBeNull();
+
+  actions.setCampaignSheet({ open: false });
+  expect(store.getState().campaignWar).toBeNull();
+});
+
 /** A store of a ten day save over a map that records the colors it's given */
 async function mapStore() {
   timeline.end = { year: 1444, month: 11, day: 21 };

@@ -81,7 +81,7 @@ export const Marks = memo(function Marks(p: MarkProps) {
     return { isP, isE, grey, back: emphasis && !isP && !isE };
   };
   const clip = (x: number) => x >= map.left - 1 && x <= plotR + 1;
-  // A point drawn over the chart must lie in the plot on both axes, as a fitted scale may cut it.
+  // A point drawn over the chart must lie in the plot on both axes, as the scale is of the saves in view.
   const inside = (x: number, y: number) =>
     clip(x) && y >= map.top - 2 && y <= map.top + map.height + 2;
 
@@ -126,6 +126,7 @@ export const Marks = memo(function Marks(p: MarkProps) {
   const comparison = p.comparison;
   if (comparison) {
     const every = Math.max(1, Math.ceil((sel + 1) / 110));
+    const inPlot = (y: number) => Math.max(map.top, Math.min(map.top + map.height, y));
     for (let i = 0; i <= sel; i += every) {
       const a = comparison.subject.values[i];
       const b = comparison.rival.values[i];
@@ -133,7 +134,7 @@ export const Marks = memo(function Marks(p: MarkProps) {
       if (a === null || b === null || a === b || !clip(x)) continue;
       const color =
         (a > b ? comparison.subject.colors[i] : comparison.rival.colors[i]) ?? palette.ink;
-      sticks.push({ x, y1: map.y(a), y2: map.y(b), color });
+      sticks.push({ x, y1: inPlot(map.y(a)), y2: inPlot(map.y(b)), color });
     }
   }
   const since = comparison && comparison.since !== null ? comparison.since : null;

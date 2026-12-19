@@ -412,7 +412,7 @@ test("EU4 campaign figures stay on screen through a switch, and the CSV is of th
   // Following another country goes straight to its wars: no empty lane in between.
   const lane = () =>
     page.evaluate(() =>
-      [...document.querySelectorAll('[aria-label$=": show the war\'s saves"]')]
+      [...document.querySelectorAll('[aria-label$=": open its report"]')]
         .map((x) => x.getAttribute("aria-label"))
         .join("|"),
     );
@@ -423,7 +423,7 @@ test("EU4 campaign figures stay on screen through a switch, and the CSV is of th
     const lanes: string[] = [];
     Object.assign(window, { lanes });
     new MutationObserver(() => {
-      const wars = document.querySelectorAll('[aria-label$=": show the war\'s saves"]');
+      const wars = document.querySelectorAll('[aria-label$=": open its report"]');
       lanes.push([...wars].map((x) => x.getAttribute("aria-label")).join("|"));
     }).observe(document.body, { subtree: true, childList: true, attributes: true });
   });
@@ -434,6 +434,16 @@ test("EU4 campaign figures stay on screen through a switch, and the CSV is of th
     .toBe(false);
   const lanes = await page.evaluate(() => (window as unknown as { lanes: string[] }).lanes);
   expect(lanes).not.toContain("");
+
+  // A war opens its report over the sheet, and closing it goes back to the war.
+  const war = page.getByRole("button", { name: /: open its report$/ }).last();
+  const warName = (await war.getAttribute("aria-label"))!.split(", ")[0];
+  await war.press("Enter");
+  const report = page.getByRole("dialog", { name: warName });
+  await expect(report.getByRole("heading", { name: /^Land battles/ })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(report).toHaveCount(0);
+  await expect(war).toBeFocused();
 
   // After each change of the page from the switch on, a chart shows: the last until the next.
   await page.evaluate(() => {

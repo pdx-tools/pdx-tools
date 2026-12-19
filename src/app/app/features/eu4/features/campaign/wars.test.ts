@@ -1,11 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { LANE_ROWS, laneBars, laneWarAt, warWindow } from "./wars";
-
-const war = (from: number, to: number | null) => ({ from, to });
+import { LANE_ROWS, laneBars, laneWarAt } from "./wars";
 
 describe("laneBars", () => {
   const lane = (spans: [number, number][]) =>
-    spans.map(([from, to], i) => ({ from, to, name: `${i}`, defender: false, casualties: 0 }));
+    spans.map(([from, to], i) => ({
+      from,
+      to,
+      name: `${i}`,
+      tag: "FRA",
+      defender: false,
+      casualties: 0,
+    }));
 
   it("splits the lane only while two wars run at once", () => {
     // A war that runs inside a longer one, then one that starts as the longer one ends.
@@ -71,17 +76,5 @@ describe("laneBars", () => {
     const { bars } = laneBars(wars, 200);
     expect(laneWarAt(wars, bars, [0, 1], 0)).toBe(0);
     expect(laneWarAt(wars, bars, [0, 1], 1)).toBe(1);
-  });
-});
-
-describe("warWindow", () => {
-  const days = [0, 365, 730, 1095];
-  it("opens at the last save before the join and selects the first after the exit", () => {
-    expect(warWindow(days, war(400, 800), 3)).toEqual({ from: 1, to: 3 });
-    // A join or exit on a save's day keeps that save.
-    expect(warWindow(days, war(365, 730), 3)).toEqual({ from: 1, to: 2 });
-  });
-  it("selects the open save while the war runs, and starts at the first save before any", () => {
-    expect(warWindow(days, war(-50, null), 2)).toEqual({ from: 0, to: 2 });
   });
 });

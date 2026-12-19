@@ -409,6 +409,8 @@ pub struct CountryArmedForces {
 #[serde(rename_all = "camelCase")]
 pub struct CountryWar {
     pub name: String,
+    /// The tag that the country held when it joined.
+    pub tag: CountryTag,
     pub joined: Eu4Date,
     /// None while the country is still at war in the save.
     pub exited: Option<Eu4Date>,
