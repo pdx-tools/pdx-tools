@@ -125,13 +125,14 @@ export function useProvincesFigure(
           format={(value) => `${formatInt(value)} dev`}
         />
       ),
-    table: ({ selected, from }: { selected: number; from: number }) => {
+    table: ({ selected, from, to }: { selected: number; from: number; to: number }) => {
       const shown = { provinces: held, at, dates, selected, from, csvRef };
       return view === "table" ? (
         <ProvinceTable {...shown} names={names} />
       ) : (
         <ProvinceDistribution
           {...shown}
+          to={to}
           color={names.get(followed?.cells[selected]?.tag ?? "")?.color ?? "#808080"}
         />
       );

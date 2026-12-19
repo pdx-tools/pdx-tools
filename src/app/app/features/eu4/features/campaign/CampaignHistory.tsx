@@ -550,9 +550,9 @@ function CampaignView({
   country?: (selected: number) => React.ReactNode;
   /**
    * A table of the selected save, which the chart shrinks to sit above, or
-   * beside when there is room. `from` is the first column in view.
+   * beside when there is room. `from` and `to` are the first and last columns in view.
    */
-  table?: (scope: { selected: number; from: number }) => React.ReactNode;
+  table?: (scope: { selected: number; from: number; to: number }) => React.ReactNode;
   /** By country and Banked: the view, and the spend and split of each row by key. */
   mana?: {
     option: Exclude<ManaOption, "use">;
@@ -899,13 +899,14 @@ function CampaignView({
   if (table) {
     // Zoomed, the table counts from the first save in view.
     const from = firstSaveIn(days, view);
+    const to = view ? days.findLastIndex((day) => day <= view[1]) : days.length - 1;
     return (
       <div ref={scope} className="@container/sheet flex min-h-0 flex-1 flex-col">
         <div className="grid min-h-0 flex-1 grid-rows-[auto_auto_minmax(16rem,1fr)_auto] gap-3 @[1168px]/sheet:grid-cols-[minmax(0,1fr)_720px] @[1168px]/sheet:grid-rows-[auto_minmax(0,1fr)_auto] @[1168px]/sheet:gap-x-6">
           <div className="flex flex-col gap-3 @[1168px]/sheet:col-span-2">{top}</div>
           {chartGroup}
           <div className="flex min-h-0 flex-col @[1168px]/sheet:row-span-2">
-            {table({ selected, from })}
+            {table({ selected, from, to })}
           </div>
           <div className="flex flex-col gap-3">{after}</div>
         </div>

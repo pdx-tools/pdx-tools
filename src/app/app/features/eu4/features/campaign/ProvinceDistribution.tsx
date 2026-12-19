@@ -8,7 +8,7 @@ import type { HeldProvince } from "@/wasm/wasm_eu4";
 import { edgeFor, palettes } from "./historyOption";
 import { percent } from "./mana";
 import { csvLine } from "./model";
-import { DEVELOPMENT_GROUPS, developmentDistribution } from "./provinces";
+import { DEVELOPMENT_GROUPS, developmentDistributions } from "./provinces";
 
 const total = (counts: readonly number[]) => counts.reduce((sum, x) => sum + x, 0);
 
@@ -23,6 +23,7 @@ export function ProvinceDistribution({
   dates,
   selected,
   from,
+  to,
   color,
   csvRef,
 }: {
@@ -34,19 +35,21 @@ export function ProvinceDistribution({
   selected: number;
   /** The first column in view. */
   from: number;
+  /** The last column in view. */
+  to: number;
   /** The followed country's color at the selected save. */
   color: string;
   /** Where the figure's CSV reads the distribution. */
   csvRef: RefObject<() => string>;
 }) {
-  const distributions = useMemo(
-    () => at.map((_, column) => developmentDistribution(provinces, at, column)),
-    [provinces, at],
-  );
-  // One scale from the first save in view on, so the bars compare as the selected save moves.
+  const distributions = useMemo(() => developmentDistributions(provinces, at), [provinces, at]);
+  // One scale for the saves in view, so the bars compare as the selected save moves.
   const longest = useMemo(
-    () => Math.max(...distributions.slice(from).map((x) => Math.max(...x) / Math.max(total(x), 1))),
-    [distributions, from],
+    () =>
+      Math.max(
+        ...distributions.slice(from, to + 1).map((x) => Math.max(...x) / Math.max(total(x), 1)),
+      ),
+    [distributions, from, to],
   );
   const columns = useMemo(
     () => (selected === from ? [selected] : [from, selected]),

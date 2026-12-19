@@ -110,19 +110,23 @@ export const DEVELOPMENT_GROUPS = [
   "40+",
 ] as const;
 
-/** How many of the provinces held at a column are in each development group. */
-export function developmentDistribution(
+/** How many of the provinces held at each column are in each development group. */
+export function developmentDistributions(
   provinces: readonly HeldProvince[],
   at: readonly number[],
-  column: number,
-): number[] {
-  const counts = DEVELOPMENT_GROUPS.map(() => 0);
+): number[][] {
+  const columns = at.map(() => DEVELOPMENT_GROUPS.map(() => 0));
   for (const { runs } of provinces) {
-    const run = runs.findLast((x) => x.from <= at[column]);
-    if (run?.held && run.development !== undefined)
-      counts[Math.min(Math.floor(run.development / 5), counts.length - 1)]++;
+    // Columns and runs are both in order of their snapshots, so one walk covers them.
+    let current = -1;
+    at.forEach((snapshot, column) => {
+      while (runs[current + 1]?.from <= snapshot) current++;
+      const run = runs[current];
+      if (run?.held && run.development !== undefined)
+        columns[column][Math.min(Math.floor(run.development / 5), DEVELOPMENT_GROUPS.length - 1)]++;
+    });
   }
-  return counts;
+  return columns;
 }
 
 export type SortKey = "name" | "area" | "acquired" | "development" | "change";

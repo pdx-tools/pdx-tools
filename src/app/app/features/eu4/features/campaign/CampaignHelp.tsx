@@ -1,4 +1,5 @@
 import type { ManaUse } from "@/wasm/wasm_eu4";
+import { campaignFigures } from "./figures";
 import type { FigureId } from "./figures";
 import { MANA_USES, useFullName } from "./mana";
 
@@ -44,6 +45,7 @@ const useActions: Record<ManaUse, string> = {
 };
 
 export function CampaignHelp({ figure }: { figure: FigureId }) {
+  const provinces = campaignFigures[figure].kind === "provinces";
   return (
     <>
       <p>Like the game&apos;s Ledger, across every save of your campaign.</p>
@@ -121,7 +123,10 @@ export function CampaignHelp({ figure }: { figure: FigureId }) {
       )}
       <p>
         The campaign list keeps one save for each date; &ldquo;Not shown&rdquo; lists the other
-        saves of a shown date. The CSV has every figure of the chart&apos;s countries and the world.
+        saves of a shown date.{" "}
+        {provinces
+          ? "The CSV has what is shown below the chart."
+          : "The CSV has every figure of the chart's countries and the world."}
       </p>
       <p>The chart lasts until you close or reload this tab, or open another campaign.</p>
       <p>

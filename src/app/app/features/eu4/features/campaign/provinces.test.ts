@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import type { AnalysisSave } from "@/features/eu4/analysis/campaignSaves";
 import type { HeldProvince, Lineage, ProvincePlace } from "@/wasm/wasm_eu4";
 import {
-  developmentDistribution,
+  developmentDistributions,
   firstSaveIn,
   provinceRows,
   provinceTotals,
@@ -130,12 +130,13 @@ it("splits the total into the start, what was acquired and the change", () => {
 });
 
 it("counts the provinces held at a save by their development", () => {
+  const distributions = developmentDistributions(provinces, at);
   // Soba at 7 and Gezira at 4; Cairo is the Mamluks'.
-  expect(developmentDistribution(provinces, at, 0)).toEqual([1, 1, 0, 0, 0, 0, 0, 0, 0]);
+  expect(distributions[0]).toEqual([1, 1, 0, 0, 0, 0, 0, 0, 0]);
   // Soba alone, at 30: the Mamluks hold Cairo and Funj holds Gezira.
-  expect(developmentDistribution(provinces, at, 2)).toEqual([0, 0, 0, 0, 0, 0, 1, 0, 0]);
+  expect(distributions[2]).toEqual([0, 0, 0, 0, 0, 0, 1, 0, 0]);
   // Gezira at 6, Cairo at 33 and Soba at 41.
-  expect(developmentDistribution(provinces, at, 4)).toEqual([0, 1, 0, 0, 0, 0, 1, 0, 1]);
+  expect(distributions[4]).toEqual([0, 1, 0, 0, 0, 0, 1, 0, 1]);
 });
 
 it("sees no change of owner in a save that the list leaves out", () => {

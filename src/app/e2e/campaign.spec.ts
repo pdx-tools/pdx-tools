@@ -493,7 +493,9 @@ test("EU4 campaign figures stay on screen through a switch, and the CSV is of th
     page.waitForEvent("download"),
     page.getByRole("button", { name: "Download this distribution as CSV" }).click(),
   ]);
-  const groups = (await read(distribution)).text.trim().split("\n").slice(1);
+  expect(distribution.suggestedFilename()).toMatch(/-campaign-provinces-distribution\.csv$/);
+  const [head, ...groups] = (await read(distribution)).text.trim().split("\n");
+  expect(head).toMatch(/^development,provinces \d{4}-\d\d-\d\d,provinces \d{4}-\d\d-\d\d$/);
   const counted = groups.reduce((sum, line) => sum + Number(line.split(",").at(-1)), 0);
   expect(counted).toBe(provinces.text.trim().split("\n").length - 1);
 });
