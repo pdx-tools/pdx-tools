@@ -684,7 +684,7 @@ function CampaignView({
   const zoomTo = (wanted: [number, number] | null) => {
     if (!playthroughId) return;
     const next = fitView(wanted, days, axis, spacing.median);
-    setZoom(playthroughId, next, next && next[1] >= last ? last : undefined);
+    setZoom(playthroughId, next, next && next[1] >= axis[1] ? axis[1] : undefined);
     // The selection stays in view.
     if (next && (days[selected] < next[0] || days[selected] > next[1])) {
       let best = -1;
