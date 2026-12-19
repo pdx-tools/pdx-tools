@@ -187,7 +187,7 @@ export function campaignAnalyzer<
             issues.push(
               `${result.memoryFull} ${refused === 1 ? "1 upload was" : `${refused} uploads were`} not analyzed.`,
             );
-            history.getState().pauseAnalysis(playthroughId, "full");
+            history.getState().pauseAnalysis(playthroughId);
             break;
           }
         }
@@ -278,11 +278,9 @@ export function campaignAnalyzer<
         if (result.memoryFull) {
           const refused = result.outcomes.refused + result.outcomes.unprocessed;
           const saves = refused === 1 ? "1 save was" : `${refused} saves were`;
-          issues.push(
-            `${result.memoryFull} ${saves} not analyzed. Clear the campaign analysis to analyze other saves.`,
-          );
+          issues.push(`${result.memoryFull} ${saves} not analyzed.`);
           // Do not parse more saves that cannot fit.
-          history.getState().pauseAnalysis(playthroughId, "full");
+          history.getState().pauseAnalysis(playthroughId);
         }
       }
     } catch (error) {

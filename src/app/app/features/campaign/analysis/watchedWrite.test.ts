@@ -143,7 +143,7 @@ it("supersedes the later watched points when the game goes back, not the opened 
   expect(opened.getState().points.d.watch).toBe("s");
 });
 
-it("stops at another campaign, waits for another import, and says when the store is full", async () => {
+it("stops at another campaign, and waits for another import or after an interrupted one", async () => {
   const state = history();
   const { importWrite } = importer(state);
   parses({ ...descriptor("x", 15100101), campaignId: "other" });
@@ -152,11 +152,8 @@ it("stops at another campaign, waits for another import, and says when the store
   const lease = analysisAdmission().acquireImport();
   expect(await importWrite(entry, file, "c", "s", false)).toEqual({ kind: "busy" });
   lease.release();
-
-  mocks.importBatch.mockResolvedValue({ failures: [], memoryFull: "Memory is full." });
-  expect(await importWrite(entry, file, "c", "s", false)).toEqual({
-    kind: "full",
-    error: "Memory is full.",
-  });
+  // The worker stopped during the read, which says nothing about the file.
+  mocks.importBatch.mockResolvedValue({ failures: [], memoryFull: null });
+  expect(await importWrite(entry, file, "c", "s", false)).toEqual({ kind: "busy" });
   expect(state.getState().snapshots).toEqual([]);
 });

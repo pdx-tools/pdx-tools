@@ -79,12 +79,10 @@ function Watching({ watching }: { watching: WatchedFile }) {
     ? "can't be read"
     : watching.writing
       ? "being written, trying again when it changes"
-      : watching.figuresError
-        ? "new saves aren't charted"
-        : watching.lastWrite !== (watching.startVersion?.lastModified ?? 0)
-          ? `last write ${lastWrite}`
-          : "waiting for the game to save";
-  const trouble = watching.unreadable || watching.writing || !!watching.figuresError;
+      : watching.lastWrite !== (watching.startVersion?.lastModified ?? 0)
+        ? `last write ${lastWrite}`
+        : "waiting for the game to save";
+  const trouble = watching.unreadable || watching.writing;
   // Stop takes Watch's place and never moves; the name and status wrap beside it.
   return (
     <span className="flex min-w-0 items-center gap-2">
@@ -103,7 +101,6 @@ function Watching({ watching }: { watching: WatchedFile }) {
         </span>
         <span
           role="status"
-          title={watching.figuresError ?? undefined}
           className={
             trouble ? "text-amber-700 dark:text-amber-400" : "text-gray-600 dark:text-gray-300"
           }

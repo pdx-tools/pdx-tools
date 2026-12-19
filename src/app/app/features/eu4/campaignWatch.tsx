@@ -30,8 +30,6 @@ export type WatchedFile = Readonly<{
   unreadable: boolean;
   /** The last write did not parse, such as while the game writes it. */
   writing: boolean;
-  /** Why the figures of the last write were not kept. */
-  figuresError: string | null;
   /**
    * The game's save folder, outside of ironman, where autosaves go to other
    * files. The watch moves to each newer save of the campaign in it.
@@ -145,7 +143,6 @@ export async function startWatching(
       lastWrite: fileVersion?.lastModified ?? 0,
       unreadable: false,
       writing: false,
-      figuresError: null,
       folder,
     },
   });
@@ -366,10 +363,10 @@ export async function readWrite(context: () => WatchContext) {
   if (!keep) return readDate();
   const read = useEu4History.getState().sources[entry.id];
   if (read && sameFileVersion(read.version, version) && current()) {
-    // Analysis read the file before the watch began: that point starts the run.
+    // Analysis read the file before the watch began, also in an earlier run: that point starts this run.
     const { points } = useEu4History.getState();
     const point = points[read.snapshotId];
-    if (point?.watch === null)
+    if (point && point.watch !== watching.watch)
       useEu4History.setState({
         points: { ...points, [read.snapshotId]: { ...point, watch: watching.watch } },
       });
@@ -384,10 +381,6 @@ export async function readWrite(context: () => WatchContext) {
   switch (outcome.kind) {
     case "otherCampaign":
       return stop();
-    case "full":
-      watchRun.doneFigures = version;
-      update({ figuresError: outcome.error });
-      return readDate();
     case "failed":
       watchRun.doneFigures = version;
       update({ writing: true });
@@ -395,7 +388,7 @@ export async function readWrite(context: () => WatchContext) {
     case "busy":
       return readDate();
     case "kept":
-      update({ figuresError: null, writing: false });
+      update({ writing: false });
       return;
   }
 }

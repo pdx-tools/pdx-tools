@@ -26,22 +26,19 @@ export function NextStep({
 }: {
   date: DateComponents | null;
   /** Why reading stopped: Resume is then the one primary action. */
-  pause: { text: string; resume: boolean } | null;
+  pause: string | null;
   onResume: () => void;
 }) {
   const watching = useEu4Watch((state) => state.watching);
   const watchable = useWatchable();
   const dropsSaves = useDropsSaves();
   const so = date ? `One save of this campaign so far: ${formatLongDate(date)}.` : null;
-  const resume = !!pause?.resume;
   const note = pause && (
     <p role="status" className="flex items-center gap-3 text-amber-700 dark:text-amber-400">
-      {pause.text}
-      {resume && (
-        <Button variant="primary" onClick={onResume}>
-          Resume
-        </Button>
-      )}
+      {pause}
+      <Button variant="primary" onClick={onResume}>
+        Resume
+      </Button>
     </p>
   );
   if (watching) {
@@ -72,10 +69,10 @@ export function NextStep({
         {note}
         <p>
           {watchable.label} and each save the game writes adds a point. Or add saves you already
-          have. The chart lasts until you close this tab or open another campaign.
+          have.
         </p>
         <span className="flex gap-3">
-          <Button variant={resume ? "default" : "primary"} onClick={watchable.start}>
+          <Button variant={pause ? "default" : "primary"} onClick={watchable.start}>
             {watchable.label}
           </Button>
           <AddSaves />
@@ -91,7 +88,7 @@ export function NextStep({
           ? "Drop each new save on the page, or add saves you already have, and each adds a point."
           : "Add saves you already have, and each adds a point."}
       </p>
-      <AddSaves primary={!resume} />
+      <AddSaves primary={!pause} />
     </Step>
   );
 }
@@ -103,6 +100,9 @@ function Step({ title, children }: { title: string | null; children: React.React
         <h3 className="m-0 text-lg font-semibold text-gray-900 dark:text-white">{title}</h3>
       )}
       {children}
+      <p className="text-gray-600 dark:text-gray-300">
+        The chart lasts until you close or reload this tab, or open another campaign.
+      </p>
     </div>
   );
 }

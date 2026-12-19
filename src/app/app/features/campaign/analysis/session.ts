@@ -68,7 +68,6 @@ export type AnalysisStore<T extends StoreTypes = StoreTypes> = {
   clear(generation: number): StoreMemory;
   remove(generation: number, ids: string[]): StoreMemory;
   query(request: StoreQueryRequest<T>): StoreQueryReply<T>;
-  snapshot(id: string): EncodedSnapshot<T>;
   memory(): StoreMemory;
 };
 
@@ -88,7 +87,6 @@ export type TypesOf<S> = S extends {
   ? { descriptor: D; data: B; query: Q; answer: A }
   : never;
 
-export type DescriptorOf<S> = TypesOf<S>["descriptor"];
 /** A parsed save of the game of `S`: its descriptor and its opaque binary form. */
 export type SnapshotOf<S> = EncodedSnapshot<TypesOf<S>>;
 export type QueryOf<S> = TypesOf<S>["query"];
@@ -121,7 +119,7 @@ export type QueryReply<T> = {
   outcome: QueryOutcome<T>;
 };
 
-const METHODS = ["open", "append", "clear", "remove", "query", "snapshot", "memory"] as const;
+const METHODS = ["open", "append", "clear", "remove", "query", "memory"] as const;
 type Method = (typeof METHODS)[number];
 /** The methods of `S`, as a call through a worker gives them. */
 export type Async<S> = {

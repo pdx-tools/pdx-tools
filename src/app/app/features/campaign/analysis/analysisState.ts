@@ -52,8 +52,8 @@ export type CampaignAnalysisState<D extends SnapshotDescriptor = SnapshotDescrip
   forget: (ids: readonly string[]) => void;
 };
 
-/** Why a campaign's reading stopped: the player stopped it, memory is full, or the worker failed. */
-export type PauseReason = "stopped" | "full" | "failed";
+/** Why a campaign's reading stopped: the player or the memory limit stopped it, or the worker failed. */
+export type PauseReason = "stopped" | "failed";
 
 export const withoutKey = <T>(record: Record<string, T>, key: string) => {
   const { [key]: _gone, ...rest } = record;

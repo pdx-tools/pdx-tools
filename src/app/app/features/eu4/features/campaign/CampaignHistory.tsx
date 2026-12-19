@@ -972,7 +972,6 @@ function AnalysisBand({ campaign }: { campaign: Eu4Campaign }) {
         Read uploads
       </Button>
     ),
-    full: null,
   };
   return bands.map(({ kind, text }) => (
     <div

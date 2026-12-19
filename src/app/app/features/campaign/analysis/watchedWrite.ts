@@ -14,10 +14,8 @@ export type WriteOutcome =
   | { kind: "otherCampaign" }
   /** A read or parse failed, such as while the game writes the file. */
   | { kind: "failed"; error: string }
-  /** Another analysis runs. Try again later. */
-  | { kind: "busy" }
-  /** The campaign analysis is full. */
-  | { kind: "full"; error: string };
+  /** Another analysis runs, or this one was interrupted. Try again later. */
+  | { kind: "busy" };
 
 /** True when a save other than this entry holds the snapshot. */
 function heldElsewhere(
@@ -131,8 +129,9 @@ export function watchedWriteImporter<
         },
       });
       if (outcome) return outcome;
-      if (result.memoryFull) return { kind: "full", error: result.memoryFull };
-      return { kind: "failed", error: result.failures[0]?.error ?? "The save could not be read." };
+      const error = result.memoryFull ?? result.failures[0]?.error;
+      // Without a failure, the session ended during the read, such as when its worker stopped.
+      return error ? { kind: "failed", error } : { kind: "busy" };
     } finally {
       lease.release();
     }

@@ -89,7 +89,16 @@ it("starts a watch run at the point that analysis read before the watch", async 
     [entry.id]: { snapshotId: "a", version: { size: 1, lastModified: 2 } },
   });
   await poll();
-  expect(useEu4History.getState().points.a.watch).toBe(useEu4Watch.getState().watching?.watch);
+  const first = useEu4Watch.getState().watching!.watch;
+  expect(useEu4History.getState().points.a.watch).toBe(first);
+
+  // A second run on the same file starts at that point too.
+  stopWatching();
+  const again = await watch();
+  await again.poll();
+  const second = useEu4Watch.getState().watching!.watch;
+  expect(second).not.toBe(first);
+  expect(useEu4History.getState().points.a.watch).toBe(second);
   expect(mocks.importWrite).not.toHaveBeenCalled();
 });
 

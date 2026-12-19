@@ -11,14 +11,14 @@ export type BandInput = {
   waitingUploads: number;
 };
 
-export type Band = { kind: "reading" | "stopped" | "lost" | "uploads" | "full"; text: string };
+export type Band = { kind: "reading" | "stopped" | "lost" | "uploads"; text: string };
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /**
  * The bands above the chart, in their fixed order: reading or stopped, then
- * downloads, then full. The counts come from each save's status, as the axis
- * marks and the points do.
+ * downloads. The counts come from each save's status, as the axis marks and
+ * the points do.
  */
 export function analysisBands({ saves, identifying, reading, pause, waitingUploads }: BandInput) {
   const read = saves.filter((x) => x.status === "ready").length;
@@ -32,7 +32,7 @@ export function analysisBands({ saves, identifying, reading, pause, waitingUploa
       kind: "reading",
       text: `${reading.downloading ? "Downloading" : "Reading"} ${read} of ${count(known, "save", "saves")}`,
     });
-  else if (pause && pause !== "full")
+  else if (pause)
     bands.push({
       kind: "stopped",
       text: `Stopped: ${read} of ${count(known, "save", "saves")} read.`,
@@ -44,27 +44,17 @@ export function analysisBands({ saves, identifying, reading, pause, waitingUploa
       kind: "uploads",
       text: `${count(waitingUploads, "upload", "uploads")} not read.`,
     });
-  if (pause === "full")
-    bands.push({
-      kind: "full",
-      text: `Analysis is full. ${count(known - read, "save isn't", "saves aren't")} charted.`,
-    });
   return bands;
 }
 
-/** Why reading stopped, for the next step before a chart, and whether Resume can help. */
-export function pauseNote(
-  pause: PauseReason | null,
-  issues: readonly string[],
-): { text: string; resume: boolean } | null {
+/** Why reading stopped, for the next step before a chart, which offers Resume. */
+export function pauseNote(pause: PauseReason | null, issues: readonly string[]): string | null {
   switch (pause) {
     case null:
       return null;
     case "stopped":
-      return { text: "Reading stopped.", resume: true };
+      return "Reading stopped.";
     case "failed":
-      return { text: issues[0] ?? "Reading stopped unexpectedly.", resume: true };
-    case "full":
-      return { text: "Analysis is full. New figures aren't kept.", resume: false };
+      return issues[0] ?? "Reading stopped unexpectedly.";
   }
 }

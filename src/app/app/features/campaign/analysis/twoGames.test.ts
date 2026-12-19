@@ -92,9 +92,6 @@ function fakeStore(): AnalysisStore {
     },
     remove: () => memory(),
     query: () => ({ generation: 0, snapshotIds: [], outcome: { status: "stale" } }),
-    snapshot: () => {
-      throw Error("No snapshot");
-    },
     memory,
   };
 }
