@@ -1,7 +1,7 @@
 import { IdeaGroupsChart } from "./IdeaGroupsChart";
 import type { VizModules } from "../../types/visualizations";
 import { AnnualIncome, AnnualScore, AnnualNationSize, AnnualInflation } from "./annual-ledger";
-import { HealthGrid } from "./HealthGrid";
+import { Overview } from "./health/Overview";
 import { WarTable } from "./WarTable";
 import { CasualtiesTable } from "./casualties/CasualtiesTable";
 import { CountriesExpensesTable } from "./CountriesExpensesTable";
@@ -31,8 +31,8 @@ export const VizRenderer = ({ module }: VizRendererProps) => {
       return <AnnualNationSize />;
     case "inflation":
       return <AnnualInflation />;
-    case "health":
-      return <HealthGrid />;
+    case "overview":
+      return <Overview />;
     case "income-table":
       return <CountriesIncomeTable />;
     case "expense-table":

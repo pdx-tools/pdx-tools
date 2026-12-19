@@ -2,7 +2,6 @@ use campaign_analysis::{Observation, Query, Selection, Session, View};
 use eu4app::analysis::{
     self, CountryMetric, Eu4Analysis, Eu4Answer, Eu4Query, LineageCell, ManaType,
 };
-use eu4app::{AiTagsState, TagFilter, TagsState};
 use eu4game::shared::Eu4Parser;
 use eu4save::models::Eu4Save;
 use eu4save::query::Query as SaveQuery;
@@ -454,48 +453,6 @@ fn province_runs_agree_with_the_parsed_saves() {
         runs(118),
         [(0, "ITA".into(), true, 28.0), (2, "ITA".into(), true, 30.0)]
     );
-}
-
-/// Ships are the Health Heatmap's, which counts each kind of ship from the
-/// game's unit data. The save has ships of every kind.
-#[test]
-fn ships_are_the_health_heatmaps() {
-    if crate::skip_without_assets() {
-        return;
-    }
-    let ws = crate::premade2_workspace();
-    let observed = analysis::extract(ws.query(), String::from("PREMADE2.eu4")).unwrap();
-    let payload = observed.payload();
-    let columns = payload.countries.columns();
-    let filter = TagFilter {
-        players: TagsState::All,
-        ai: AiTagsState::Great,
-        include: Vec::new(),
-        exclude: Vec::new(),
-        include_subjects: false,
-    };
-    let health = ws.health(&filter).data;
-    assert!(health.len() > 10, "{}", health.len());
-    let mut kinds = [0; 4];
-    for country in &health {
-        let row = payload.country_offset(&country.tag).unwrap();
-        assert_eq!(
-            columns.ships.get(row),
-            Some(Some(country.ships.value)),
-            "{}",
-            country.tag
-        );
-        let forces = &country.armed_forces;
-        for (kind, count) in kinds.iter_mut().zip([
-            forces.heavy_ship_units,
-            forces.light_ship_units,
-            forces.galley_units,
-            forces.transport_units,
-        ]) {
-            *kind += count;
-        }
-    }
-    assert!(kinds.iter().all(|&count| count > 0), "{kinds:?}");
 }
 
 /// The men a country lost never go down from one save to a later one, and

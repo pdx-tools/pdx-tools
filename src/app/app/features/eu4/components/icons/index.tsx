@@ -18,6 +18,7 @@ export const iconSpriteTitle = {
   autonomy_development: "Autonomy Adjusted Development",
   capital: "Capital",
   cavalry: "Cavalry",
+  cavalry_power: "Cavalry Combat Ability",
   colonist: "Colonist",
   conquistador: "Conquistador",
   corruption: "Corruption",
@@ -38,6 +39,7 @@ export const iconSpriteTitle = {
   horde_unity: "Horde Unity",
   idea_groups: "Ideas",
   infantry: "Infantry",
+  infantry_power: "Infantry Combat Ability",
   infantry_skull: "Attrition",
   inflation: "Inflation",
   innovativeness: "Innovativeness",
@@ -97,6 +99,8 @@ function iconSpriteDimension(x: keyof typeof data) {
     case "land_force_limit":
     case "discipline":
     case "military_tactics":
+    case "infantry_power":
+    case "cavalry_power":
     case "capital":
     case "culture":
     case "religion":
@@ -124,10 +128,13 @@ export function GameIconSprite({
   src,
   alt = iconSpriteTitle[src],
   className,
+  size,
 }: {
   src: keyof typeof data;
   alt?: string;
   className?: string;
+  /** The width and height in pixels, where the icon's own is too large */
+  size?: number;
 }) {
   const dim = iconSpriteDimension(src);
   const sprite = { width: dim, height: dim };
@@ -139,6 +146,8 @@ export function GameIconSprite({
       sprite={sprite}
       dimensions={dimensions}
       className={className}
+      scale={size === undefined ? undefined : size / dim}
+      rendering={size === undefined ? undefined : "smooth"}
     />
   );
 }

@@ -1,10 +1,10 @@
 export type VizModules =
+  | "overview"
   | "idea-group"
   | "monthly-income"
   | "nation-size"
   | "inflation"
   | "score"
-  | "health"
   | "income-table"
   | "expense-table"
   | "total-expense-table"

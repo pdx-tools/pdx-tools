@@ -12,6 +12,8 @@ export type Eu4Carry = {
   countryFilter: Eu4State["countryFilter"];
   charts: Eu4State["charts"];
   campaignSheet: Eu4State["campaignSheet"];
+  /** The overview's lens and reference, its pinned nation too */
+  health: Eu4State["health"];
   camera: MapCamera | null;
 };
 
@@ -24,6 +26,7 @@ export async function captureEu4Carry(store: Eu4Store): Promise<Eu4Carry> {
     countryFilter: state.countryFilter,
     charts: state.charts,
     campaignSheet: state.campaignSheet,
+    health: state.health,
     camera: await state.map.getCamera(),
   };
 }
