@@ -31,6 +31,7 @@ it("counts from each save's status, as the axis does", () => {
     "Couldn't download 1 upload.",
   ]);
   expect(texts({ waitingUploads: 2 })).toEqual(["2 uploads not read."]);
+  expect(texts({ pause: "failed" })).toEqual(["Stopped unexpectedly: 1 of 3 saves read."]);
 });
 
 it("shows no band before a chart, where the next step has the one action", () => {

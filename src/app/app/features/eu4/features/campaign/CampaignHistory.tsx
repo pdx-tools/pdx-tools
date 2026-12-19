@@ -1022,7 +1022,7 @@ function Foot({
   /** The names of the tags whose holders cannot be told apart. */
   unclear: readonly string[];
 }) {
-  const { saves, issues, nav } = campaign;
+  const { saves, issues, pause, nav } = campaign;
   const dropsSaves = useDropsSaves();
   const unreadable = saves.filter((x) => x.status === "failed" && !x.retry);
   // Saves of a date that the chart already shows: in multiplayer, often each player's copy.
@@ -1040,7 +1040,10 @@ function Foot({
   const saveEntries = [
     ...unreadable.map((x) => `${x.save.name}: can't be read`),
     // A notice names a save that analysis left out, such as one of another campaign.
-    ...issues.filter((issue) => !unreadable.some((x) => issue.startsWith(`${x.save.name}:`))),
+    // After a failure it is the worker's error, which the band reports.
+    ...(pause === "failed"
+      ? []
+      : issues.filter((issue) => !unreadable.some((x) => issue.startsWith(`${x.save.name}:`)))),
   ];
   const dateEntries = [...sameDate].map(
     ([date, { kept, others }]) => `${date}: ${others.join(", ")} (shows ${kept})`,

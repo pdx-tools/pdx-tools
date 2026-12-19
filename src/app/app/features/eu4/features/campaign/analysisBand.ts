@@ -35,7 +35,7 @@ export function analysisBands({ saves, identifying, reading, pause, waitingUploa
   else if (pause)
     bands.push({
       kind: "stopped",
-      text: `Stopped: ${read} of ${count(known, "save", "saves")} read.`,
+      text: `${pause === "failed" ? "Stopped unexpectedly" : "Stopped"}: ${read} of ${count(known, "save", "saves")} read.`,
     });
   if (!reading && !pause && lost > 0)
     bands.push({ kind: "lost", text: `Couldn't download ${count(lost, "upload", "uploads")}.` });
