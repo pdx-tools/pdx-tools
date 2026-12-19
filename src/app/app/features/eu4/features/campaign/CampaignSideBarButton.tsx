@@ -110,7 +110,7 @@ function FiguresSheet() {
           </>
         )}
         <Sheet.Title className={cx(chart ? "sr-only" : "grow")}>{CAMPAIGN_SHEET_NAME}</Sheet.Title>
-        <CampaignHelpSheet figure={figure} campaignId={campaign.playthroughId} />
+        <CampaignHelpSheet figure={figure} />
       </Sheet.Header>
       <Sheet.Body className="flex flex-1 flex-col px-4 pt-4">
         {/* No taller than the body, so a figure can fill it; a longer one scrolls the body. */}
@@ -124,13 +124,7 @@ function FiguresSheet() {
   );
 }
 
-function CampaignHelpSheet({
-  figure,
-  campaignId,
-}: {
-  figure: FigureId;
-  campaignId: string | null;
-}) {
+function CampaignHelpSheet({ figure }: { figure: FigureId }) {
   return (
     <Sheet modal={true}>
       <Sheet.Trigger asChild>
@@ -145,7 +139,7 @@ function CampaignHelpSheet({
           <Sheet.Title>Help</Sheet.Title>
         </Sheet.Header>
         <Sheet.Body className="flex flex-col gap-2 px-4 pt-6">
-          <CampaignHelp figure={figure} campaignId={campaignId} />
+          <CampaignHelp figure={figure} />
         </Sheet.Body>
       </Sheet.Content>
     </Sheet>

@@ -4,12 +4,9 @@ import { isWorkerFailure } from "@/lib/workerQueue";
 import { analysisAdmission } from "./admission";
 import type { AnalysisAdmission, ImportLease } from "./admission";
 import { MEMORY_LIMIT_ERROR, staleGenerationError } from "./session";
-import type { PersistReply, PersistRequest, RestoreReply } from "./campaignStore";
-import type { CampaignStoreApi } from "./campaignStoreWorker";
 import type {
   AnalysisStore,
   Answers,
-  DescriptorOf,
   Async,
   Batch,
   QueryOutcome,
@@ -95,25 +92,6 @@ export type AnalysisWorkerClient<S extends AnalysisStore> = {
   ) => Promise<QueryReply<Answers<TypesOf<S>, B>>>;
 };
 
-/** A client of a worker that keeps the campaign's points between visits, as `campaignStoreApi` gives them. */
-export type StoringAnalysisWorkerClient<S extends AnalysisStore> = AnalysisWorkerClient<S> & {
-  /**
-   * Add the points that this browser kept of the campaign. Hold the import
-   * lease, which gives the resident limit.
-   */
-  restore: (
-    campaignId: string,
-    lease: ImportLease,
-  ) => Promise<{ generation: number; reply: RestoreReply<DescriptorOf<S>> }>;
-  /**
-   * Keep these points in this browser. A release lets the writes in flight
-   * finish before the worker stops.
-   */
-  persist: (campaignId: string, request: PersistRequest) => Promise<PersistReply>;
-  /** Remove what this browser keeps of the campaign. */
-  forget: (campaignId: string) => Promise<void>;
-};
-
 /** A client of a worker that also serves frames, as `frameServer` gives them. */
 export type FrameAnalysisWorkerClient<S extends AnalysisStore> = AnalysisWorkerClient<S> & {
   /** Connect a game worker to the frames of this worker. Return the disconnect. */
@@ -128,10 +106,10 @@ const FAILURE_MESSAGE =
 /** The sessions of this tab. A claim releases the others. */
 const sessions = new Set<{ release: () => void }>();
 
-/** An analysis worker that also keeps the campaign's points in this browser. */
-export function createStoringAnalysisWorker<S extends AnalysisStore>(
+/** Start one analysis worker when it is first used, and start a new one after a failure. */
+export function createAnalysisWorker<S extends AnalysisStore>(
   options: AnalysisWorkerOptions,
-): StoringAnalysisWorkerClient<S> {
+): AnalysisWorkerClient<S> {
   const { connectFrames: _, ...client } = createSession<S>(options);
   return client;
 }
@@ -140,8 +118,7 @@ export function createStoringAnalysisWorker<S extends AnalysisStore>(
 export function createFrameAnalysisWorker<S extends AnalysisStore>(
   options: AnalysisWorkerOptions,
 ): FrameAnalysisWorkerClient<S> {
-  const { restore: _r, persist: _p, forget: _f, ...client } = createSession<S>(options);
-  return client;
+  return createSession<S>(options);
 }
 
 function createSession<S extends AnalysisStore>({
@@ -151,8 +128,8 @@ function createSession<S extends AnalysisStore>({
   onFailure,
   onRelease = () => {},
   appendTimeoutMs = 60_000,
-}: AnalysisWorkerOptions): FrameAnalysisWorkerClient<S> & StoringAnalysisWorkerClient<S> {
-  type Api = StoreApi<TypesOf<S>> & Async<FrameServer> & CampaignStoreApi<S>;
+}: AnalysisWorkerOptions): FrameAnalysisWorkerClient<S> {
+  type Api = StoreApi<TypesOf<S>> & Async<FrameServer>;
   // The shared admission reads the device memory, so get it when first used.
   const admission = () => custom ?? analysisAdmission();
   /** One started worker. A call keeps the instance that it started on. */
@@ -162,8 +139,6 @@ function createSession<S extends AnalysisStore>({
     ready: Promise<void>;
     /** The frame connections to this worker, by ID, with their disconnect. */
     frames: Map<string, () => void>;
-    /** The persists in flight, which a release lets finish. */
-    writes: Set<Promise<unknown>>;
     /** Stop the worker, as failed when an error is given. Later calls do nothing. */
     stop: (failure?: Error) => void;
   };
@@ -219,30 +194,20 @@ function createSession<S extends AnalysisStore>({
       },
     });
     let opened = false;
-    let ended = false;
-    const end = (error: Error) => {
-      if (ended) return;
-      ended = true;
-      failure = error;
+    const stopped = (lost?: Error) => {
+      if (current !== self) return;
+      current = undefined;
+      failure = lost ?? new DOMException("Campaign analysis was released", "AbortError");
       for (const reject of pending) reject(failure);
       pending.clear();
+      for (const disconnect of self.frames.values()) disconnect();
       worker.removeEventListener("error", onError);
       worker.removeEventListener("messageerror", failed);
       worker.terminate();
       untrack();
-    };
-    const stopped = (lost?: Error) => {
-      if (current === self) {
-        current = undefined;
-        for (const disconnect of self.frames.values()) disconnect();
-        advance(lost ?? new DOMException("Campaign analysis was released", "AbortError"));
-        admission().setResident(session, 0);
-        if (lost) onFailure(lost, claimed);
-      }
-      // A release, such as a switch to another campaign, lets the last writes finish.
-      const released = new DOMException("Campaign analysis was released", "AbortError");
-      if (lost || !self.writes.size) end(lost ?? released);
-      else void Promise.allSettled(self.writes).then(() => end(released));
+      advance(failure);
+      admission().setResident(session, 0);
+      if (lost) onFailure(lost, claimed);
     };
     const failed = () => stopped(new Error(FAILURE_MESSAGE));
     // An uncaught exception before the open reply can mean that the worker
@@ -264,7 +229,7 @@ function createSession<S extends AnalysisStore>({
       },
     );
     ready.catch(() => {});
-    const self: Instance = { client, ready, frames: new Map(), writes: new Set(), stop: stopped };
+    const self: Instance = { client, ready, frames: new Map(), stop: stopped };
     current = self;
     return self;
   };
@@ -348,29 +313,6 @@ function createSession<S extends AnalysisStore>({
     return { snapshotIds: reply.snapshotIds, outcome };
   };
 
-  const restore: StoringAnalysisWorkerClient<S>["restore"] = async (campaignId, lease) => {
-    if (!lease.active()) throw Error("Restoring kept points needs the import lease");
-    const worker = instance();
-    await worker.ready;
-    const requested = generation;
-    const { memory, ...reply } = await worker.client.restore(
-      requested,
-      campaignId,
-      lease.residentLimit(),
-    );
-    admission().setResident(session, memory.bufferBytes);
-    return { generation: requested, reply };
-  };
-  const persist: StoringAnalysisWorkerClient<S>["persist"] = (campaignId, request) => {
-    const { client, writes } = instance();
-    const write = client.persist(campaignId, request);
-    writes.add(write);
-    void write.catch(() => {}).finally(() => writes.delete(write));
-    return write;
-  };
-  const forget: StoringAnalysisWorkerClient<S>["forget"] = (campaignId) =>
-    instance().client.forget(campaignId);
-
   let sequence = 0;
   const connectFrames: FrameAnalysisWorkerClient<S>["connectFrames"] = async (connect) => {
     const id = `frame:${++sequence}`;
@@ -396,7 +338,7 @@ function createSession<S extends AnalysisStore>({
     }
   };
 
-  const self: FrameAnalysisWorkerClient<S> & StoringAnalysisWorkerClient<S> = {
+  const self: FrameAnalysisWorkerClient<S> = {
     remote: () => instance().client,
     generation: () => generation,
     signal: () => stop.signal,
@@ -406,9 +348,6 @@ function createSession<S extends AnalysisStore>({
     claim,
     release,
     query,
-    restore,
-    persist,
-    forget,
     connectFrames,
   };
   sessions.add(self);

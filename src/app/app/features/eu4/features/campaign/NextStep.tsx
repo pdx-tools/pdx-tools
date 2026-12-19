@@ -72,7 +72,7 @@ export function NextStep({
         {note}
         <p>
           {watchable.label} and each save the game writes adds a point. Or add saves you already
-          have.
+          have. The chart lasts until you close this tab or open another campaign.
         </p>
         <span className="flex gap-3">
           <Button variant={resume ? "default" : "primary"} onClick={watchable.start}>

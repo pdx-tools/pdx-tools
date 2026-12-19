@@ -1,15 +1,11 @@
 import { cx } from "class-variance-authority";
 import { Button } from "@/components/Button";
-import { useEu4History } from "@/features/eu4/analysis/store";
 import { isAbortError } from "@/lib/abortController";
 import { toast } from "@/lib/toast";
 import { useEu4OpenSave } from "../../campaign";
 import { useEu4Meta } from "../../store";
 import { startWatching, stopWatching, useEu4Watch } from "../../campaignWatch";
 import type { WatchedFile } from "../../campaignWatch";
-
-/** What a full store means for the player: the figures of new saves are not kept. */
-export const STORAGE_FULL = "Storage full: new saves won't be here next visit";
 
 /**
  * How the open save can be watched. Ironman saves to one file, so the watch
@@ -75,9 +71,6 @@ export function WatchFoot() {
 }
 
 function Watching({ watching }: { watching: WatchedFile }) {
-  const full = useEu4History(
-    (state) => state.stored?.campaignId === watching.playthroughId && state.stored.state === "full",
-  );
   const lastWrite = new Date(watching.lastWrite).toLocaleTimeString([], {
     hour: "numeric",
     minute: "2-digit",
@@ -87,13 +80,11 @@ function Watching({ watching }: { watching: WatchedFile }) {
     : watching.writing
       ? "being written, trying again when it changes"
       : watching.figuresError
-        ? "new figures aren't saved"
-        : full
-          ? STORAGE_FULL
-          : watching.lastWrite !== (watching.startVersion?.lastModified ?? 0)
-            ? `last write ${lastWrite}`
-            : "waiting for the game to save";
-  const trouble = watching.unreadable || watching.writing || !!watching.figuresError || full;
+        ? "new saves aren't charted"
+        : watching.lastWrite !== (watching.startVersion?.lastModified ?? 0)
+          ? `last write ${lastWrite}`
+          : "waiting for the game to save";
+  const trouble = watching.unreadable || watching.writing || !!watching.figuresError;
   // Stop takes Watch's place and never moves; the name and status wrap beside it.
   return (
     <span className="flex min-w-0 items-center gap-2">

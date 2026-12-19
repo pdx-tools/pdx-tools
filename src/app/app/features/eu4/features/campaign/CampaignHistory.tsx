@@ -65,8 +65,7 @@ import {
 } from "./model";
 import type { CampaignData, CampaignRow, CountryInfo } from "./model";
 import { AddSaves } from "./AddSaves";
-import { LiveStatus, STORAGE_FULL } from "./LiveStatus";
-import { useEu4Watch } from "../../campaignWatch";
+import { LiveStatus } from "./LiveStatus";
 import { analysisBands, pauseNote } from "./analysisBand";
 import type { Band } from "./analysisBand";
 import { PendingMark, byStatus } from "./HistoryOverlay";
@@ -1071,7 +1070,6 @@ function Foot({
           {dropsSaves && <span>, or drop them on the page.</span>}
         </span>
         <LiveStatus />
-        <StoreTrouble campaignId={campaign.playthroughId} />
         {chips}
       </span>
       {entries.length > 0 && (
@@ -1090,24 +1088,6 @@ function Foot({
       )}
     </Collapsible>
   );
-}
-
-/**
- * The kept figures, only when they fail: full, not all loaded, or a browser
- * that keeps nothing. While watching, the watch line says full.
- */
-function StoreTrouble({ campaignId }: { campaignId: string | null }) {
-  const state = useEu4History((x) => (x.stored?.campaignId === campaignId ? x.stored.state : null));
-  const watching = useEu4Watch((x) => !!x.watching);
-  const amber = "text-amber-700 dark:text-amber-400";
-  if (state === "unavailable")
-    return <span className={amber}>This browser doesn&apos;t keep figures between visits</span>;
-  if (state === "full" && !watching) return <span className={amber}>{STORAGE_FULL}</span>;
-  if (state === "partial")
-    return (
-      <span className={amber}>Analysis is full: the earliest kept saves didn&apos;t load</span>
-    );
-  return null;
 }
 
 /** What the split bars' colors mean, in stack order. */

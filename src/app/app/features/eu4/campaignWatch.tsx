@@ -6,7 +6,6 @@ import { readSaveIdentity } from "@/features/campaign/reader";
 import { fileVersion, localSaveName, sameFileVersion } from "@/features/campaign/types";
 import type { FileVersion, LocalSaveRef, OpenSave, PlaythroughId } from "@/features/campaign/types";
 import { isAnalysisPaused } from "@/features/campaign/analysis/analysisState";
-import { keepDurable } from "@/features/campaign/analysis/useCampaignStore";
 import { captureException } from "@/lib/captureException";
 import { emitEvent } from "@/lib/events";
 import { toast } from "@/lib/toast";
@@ -126,8 +125,6 @@ export async function startWatching(
   for (const { file } of folder ? await listSaves(folder) : []) {
     since = Math.max(since, file.lastModified);
   }
-  // A watched write has no file of its own, so ask the browser to keep the figures.
-  void keepDurable();
   const watch = crypto.randomUUID();
   run = {
     watch,

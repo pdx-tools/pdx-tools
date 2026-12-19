@@ -184,14 +184,14 @@ function oneForEachDate(
   return { analyze, replaced };
 }
 
-it("replaces the snapshot of its date that no file holds, such as a kept point's or an upload's", async () => {
+it("replaces the snapshot of its date that no file holds, such as a watched point's or an upload's", async () => {
   const history = create<CampaignAnalysisState>()((set) => campaignAnalysisState(set));
-  // Kept by this browser, and an upload that the campaign list no longer shows.
+  // A write that the game wrote over, and an upload that the campaign list no longer shows.
   const kept = descriptor("eu4:kept", 14441111);
   const upload = descriptor("eu4:upload", 14451111);
   history.getState().add([kept, upload], {}, { up: upload.id });
   history.setState((x) => ({
-    points: { ...x.points, [kept.id]: { name: "", watch: null, kept: true } },
+    points: { ...x.points, [kept.id]: { name: "autosave.eu4", watch: "run" } },
   }));
   const entries = await localSaveRegistry.register("eu4", [
     { kind: "file", file: new File(["a"], "a.eu4") },

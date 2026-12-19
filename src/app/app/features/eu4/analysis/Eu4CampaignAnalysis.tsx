@@ -7,7 +7,6 @@ import { analyzeEu4Campaign } from "./analyzeCampaign";
 import { pendingEntries } from "./campaignSaves";
 import { useEu4Watch } from "../campaignWatch";
 import { useEu4History } from "./store";
-import { useCampaignStore } from "@/features/campaign/analysis/useCampaignStore";
 
 /**
  * Keep the analysis session on the open campaign, and analyze local saves
@@ -31,12 +30,6 @@ export function Eu4CampaignAnalysis() {
     featureEnabled: true,
     pending,
     analyze: analyzeEu4Campaign,
-  });
-  useCampaignStore({
-    history: useEu4History,
-    analysis: eu4Analysis,
-    game: "eu4",
-    playthroughId,
   });
   return null;
 }

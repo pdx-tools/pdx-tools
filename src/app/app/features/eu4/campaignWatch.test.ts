@@ -19,7 +19,6 @@ vi.mock("./analysis/analyzeCampaign", () => ({
 }));
 vi.mock("./store", () => ({ useEu4Context: () => null }));
 vi.mock("@/features/campaign/CampaignProvider", () => ({ useCampaignNavigation: () => null }));
-vi.mock("@/features/campaign/analysis/useCampaignStore", () => ({ keepDurable: async () => true }));
 vi.mock("@/lib/toast", () => ({ toast: { info: vi.fn() } }));
 vi.mock("@/lib/events", () => ({ emitEvent: () => {} }));
 vi.mock("@/lib/captureException", () => ({ captureException: () => {} }));
