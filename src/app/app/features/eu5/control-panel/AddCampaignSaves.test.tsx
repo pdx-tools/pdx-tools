@@ -6,14 +6,8 @@ import type * as HistoryStore from "../history/store";
 const mocks = vi.hoisted(() => ({
   developer: false,
   actions: [] as Array<() => unknown>,
-  publish: vi.fn(async () => {}),
+  register: vi.fn(async () => []),
   analyze: vi.fn(async () => {}),
-}));
-vi.mock("@/features/engine", () => ({
-  useFilePublisher: (options: { openSave?: boolean }) => {
-    expect(options).toEqual({ openSave: false });
-    return mocks.publish;
-  },
 }));
 vi.mock("@/features/eu5/history/useIsCampaignAnalysisEnabled", () => ({
   useIsCampaignAnalysisEnabled: () => mocks.developer,
@@ -29,7 +23,7 @@ vi.mock("@/features/campaign/localSaves", () => ({
       { id: "new", game: "eu5", identity: { playthroughId: "campaign" }, ...file("new") },
     ],
   },
-  registerLocalSaves: vi.fn(),
+  registerLocalSaves: mocks.register,
   holdsRef: () => false,
 }));
 const file = (name: string) => ({
@@ -62,7 +56,7 @@ beforeEach(() => {
   mocks.developer = true;
   mocks.actions = [];
   mocks.analyze.mockClear();
-  mocks.publish.mockClear();
+  mocks.register.mockClear();
   useHistory.setState({
     analysisEnabledCampaigns: [],
     pausedCampaigns: {},
@@ -120,14 +114,16 @@ it("retries only the saves that have no analysis", () => {
 });
 
 afterEach(() => vi.unstubAllGlobals());
-it("passes native file handles to the shared publisher", async () => {
+it("passes native file handles to the registry", async () => {
   const handle = { kind: "file", name: "save.eu5" };
   const picker = vi.fn(async () => [handle]);
   vi.stubGlobal("window", { showOpenFilePicker: picker });
   renderToStaticMarkup(<AddCampaignSaves />);
   await mocks.actions[0]();
   expect(picker).toHaveBeenCalledWith(expect.objectContaining({ multiple: true }));
-  expect(mocks.publish).toHaveBeenCalledWith([{ kind: "handle", file: handle }]);
+  expect(mocks.register).toHaveBeenCalledWith("eu5", [
+    { kind: "handle", name: "save.eu5", file: handle },
+  ]);
 });
 it("keeps handles from nested folders and ignores non-save files", async () => {
   const first = { kind: "file", name: "first.eu5" },
@@ -148,9 +144,9 @@ it("keeps handles from nested folders and ignores non-save files", async () => {
   vi.stubGlobal("window", { showDirectoryPicker: vi.fn(async () => directory) });
   renderToStaticMarkup(<AddCampaignSaves />);
   await mocks.actions[1]();
-  expect(mocks.publish).toHaveBeenCalledWith([
-    { kind: "handle", file: first },
-    { kind: "handle", file: second },
+  expect(mocks.register).toHaveBeenCalledWith("eu5", [
+    { kind: "handle", name: "first.eu5", file: first },
+    { kind: "handle", name: "second.EU5", file: second },
   ]);
 });
 it("does not report a cancelled native picker as an import failure", async () => {
@@ -161,6 +157,6 @@ it("does not report a cancelled native picker as an import failure", async () =>
   });
   renderToStaticMarkup(<AddCampaignSaves />);
   await mocks.actions[0]();
-  expect(mocks.publish).not.toHaveBeenCalled();
+  expect(mocks.register).not.toHaveBeenCalled();
   expect(useHistory.getState().issues).toEqual([]);
 });

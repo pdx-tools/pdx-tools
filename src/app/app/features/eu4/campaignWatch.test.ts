@@ -166,8 +166,10 @@ async function watchFolder() {
       getFile: async () => files.get(name)!,
       isSameEntry: async (other: FileSystemFileHandle) => other.name === name,
     }) as unknown as FileSystemFileHandle;
+  const access = { lost: false };
   const folder = {
     async *values() {
+      if (access.lost) throw new DOMException("Denied", "NotAllowedError");
       for (const name of files.keys()) yield handleOf(name);
     },
   } as unknown as FileSystemDirectoryHandle;
@@ -194,8 +196,20 @@ async function watchFolder() {
   }));
   mocks.importWrite.mockResolvedValue({ kind: "kept" });
   const poll = () => readWrite(() => ({ store, open: open(), opening: null }));
-  return { write, watching, poll };
+  return { write, watching, poll, access };
 }
+
+it("says that a folder can't be read, and follows it again once it can", async () => {
+  const { write, watching, poll, access } = await watchFolder();
+  access.lost = true;
+  await poll();
+  expect(watching().unreadable).toBe(true);
+
+  access.lost = false;
+  write("autosave.eu4", "c", 20);
+  await poll();
+  expect(watching()).toMatchObject({ unreadable: false, name: "autosave.eu4" });
+});
 
 it("moves the open save to the newest save of the campaign in its folder", async () => {
   const { write, watching, poll } = await watchFolder();

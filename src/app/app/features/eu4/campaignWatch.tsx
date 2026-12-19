@@ -26,7 +26,7 @@ export type WatchedFile = Readonly<{
   startVersion: FileVersion | null;
   /** When the game last wrote the file, in ms since the epoch. */
   lastWrite: number;
-  /** The file could not be found or opened. Each poll tries again. */
+  /** The file or its folder could not be found or opened. Each poll tries again. */
   unreadable: boolean;
   /** The last write did not parse, such as while the game writes it. */
   writing: boolean;
@@ -272,7 +272,9 @@ export async function readWrite(context: () => WatchContext) {
       watching.folder,
       entry.ref,
       watching.playthroughId,
-    );
+    ).catch(() => undefined);
+    // The folder is gone, or the browser lost its permission to read it. Each poll tries again.
+    if (write === undefined) return update({ unreadable: true });
     if (write) {
       [entry] = await registerLocalSaves("eu4", [
         { kind: "handle", file: write.handle, name: write.handle.name },

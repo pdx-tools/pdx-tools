@@ -1,10 +1,13 @@
 import { useRef, useState } from "react";
-import { useFilePublisher } from "@/features/engine";
+import { registerLocalSaves } from "./localSaves";
+import type { LocalSaveEntry } from "./localSaves";
+import type { CampaignGame, LocalSaveRef } from "./types";
 import type { FileKind } from "@/hooks/useFileDrop";
 import { isAbortError } from "@/lib/abortController";
 
 /** The saves that a game adds to its campaign, by file name. */
 export type CampaignSaveFiles = {
+  game: CampaignGame;
   pattern: RegExp;
   /** The `accept` list of a file input. */
   accept: string;
@@ -15,8 +18,17 @@ export type CampaignSaveFiles = {
  * Pick save files or a folder and add them to the campaign without opening
  * one. The browser picker keeps file handles when it has one.
  */
-export function useAddCampaignSaves(files: CampaignSaveFiles, onError: (error: string) => void) {
-  const publishFile = useFilePublisher({ openSave: false });
+export function useAddCampaignSaves(
+  files: CampaignSaveFiles,
+  {
+    onError,
+    onAdded,
+  }: {
+    onError: (error: string) => void;
+    /** The added saves, whose identity can still be unread. */
+    onAdded?: (entries: LocalSaveEntry[]) => void;
+  },
+) {
   const input = useRef<HTMLInputElement>(null);
   const folder = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -25,7 +37,11 @@ export function useAddCampaignSaves(files: CampaignSaveFiles, onError: (error: s
     if (!saves.length) return;
     setBusy(true);
     try {
-      await publishFile(saves);
+      const refs = saves.map((input): LocalSaveRef =>
+        input.kind === "handle" ? { ...input, name: input.file.name } : input,
+      );
+      const entries = await registerLocalSaves(files.game, refs);
+      onAdded?.(entries);
     } catch (error) {
       onError(String(error));
     } finally {

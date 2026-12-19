@@ -292,7 +292,10 @@ export function campaignAnalyzer<
         analyzingEntryIds: [],
         ...(uploads.length && { analyzingUploadIds: [] }),
         cancel: null,
-        issues: signal.aborted ? [...new Set([...state.issues, ...issues])] : issues,
+        // What ended the session, such as another campaign, owns the notices now.
+        ...(!session.aborted && {
+          issues: signal.aborted ? [...new Set([...state.issues, ...issues])] : issues,
+        }),
       }));
     }
   };

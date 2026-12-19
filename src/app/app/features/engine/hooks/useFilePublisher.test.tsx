@@ -21,8 +21,8 @@ vi.mock("@/features/campaign/localSaves", () => ({
 vi.mock("@/lib/toast", () => ({ toast: { error: mocks.toastError } }));
 vi.mock("@/lib/captureException", () => ({ captureException: mocks.capture }));
 import { useFilePublisher, useSaveOpener } from "./useFilePublisher";
-function Publisher({ openSave = true }: { openSave?: boolean }) {
-  mocks.receive(useFilePublisher({ openSave }));
+function Publisher() {
+  mocks.receive(useFilePublisher());
   return null;
 }
 function publish(...args: Parameters<ReturnType<typeof useFilePublisher>>) {
@@ -61,16 +61,6 @@ it("opens the first of an ordered selection even when a later one is newer", asy
   await publish([first, newer], "first");
   expect(mocks.input).toHaveBeenCalledExactlyOnceWith({ kind: "eu4", data: first });
 });
-it.each(["eu4", "eu5"])(
-  "registers added %s saves without replacing the current save",
-  async (game) => {
-    renderToStaticMarkup(<Publisher openSave={false} />);
-    const file = input(`new.${game}`, 2);
-    await publish(file);
-    expect(mocks.register).toHaveBeenCalledWith(game, [file]);
-    expect(mocks.input).not.toHaveBeenCalled();
-  },
-);
 it("preserves handles and continues when another handle is unreadable", async () => {
   const file = new File(["save"], "save.EU5", { lastModified: 2 });
   const good = {
@@ -106,12 +96,6 @@ it.each(["eu4", "eu5"])(
     expect(mocks.input).toHaveBeenLastCalledWith({ kind: game, data: next });
   },
 );
-it("preserves explicit add-only intent across asynchronous registration", async () => {
-  renderToStaticMarkup(<Publisher openSave={false} />);
-  await Promise.all([publish(input("first.eu5", 1)), publish(input("second.eu5", 2))]);
-  expect(mocks.register).toHaveBeenCalledTimes(2);
-  expect(mocks.input).not.toHaveBeenCalled();
-});
 it("reports an entirely unreadable selection without changing the active save", async () => {
   await expect(
     publish({

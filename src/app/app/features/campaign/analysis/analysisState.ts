@@ -89,6 +89,7 @@ export function campaignAnalysisState<D extends SnapshotDescriptor>(
       set((state) => ({
         analysisEnabledCampaigns: [...new Set([...state.analysisEnabledCampaigns, campaignId])],
         pausedCampaigns: withoutKey(state.pausedCampaigns, campaignId),
+        issues: [],
       })),
     pausedCampaigns: {},
     pauseAnalysis: (campaignId, reason = "stopped") =>
@@ -183,6 +184,9 @@ export function analysisSessionHandlers<D extends SnapshotDescriptor>(
       history.setState({ issues: [error.message] });
     },
     // Another campaign or game took the session. Its imports stop by themselves.
-    onRelease: () => history.getState().removeSnapshots(),
+    onRelease: () => {
+      history.getState().removeSnapshots();
+      history.setState({ issues: [] });
+    },
   };
 }
