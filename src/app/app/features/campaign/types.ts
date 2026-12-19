@@ -44,7 +44,10 @@ export type SaveIdentity = Readonly<{
 /** Keep unknown membership distinct from a confirmed campaign mismatch. */
 export type Membership = "same" | "different" | "unknown";
 
-export function campaignMembership(save: SaveIdentity, open: SaveIdentity): Membership {
+export function campaignMembership(
+  save: Pick<SaveIdentity, "playthroughId">,
+  open: Pick<SaveIdentity, "playthroughId">,
+): Membership {
   if (save.playthroughId !== null && open.playthroughId !== null) {
     return save.playthroughId === open.playthroughId ? "same" : "different";
   }

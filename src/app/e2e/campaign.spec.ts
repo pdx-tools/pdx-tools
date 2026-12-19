@@ -107,6 +107,10 @@ test.afterEach(async () => {
   );
 });
 
+/** The standings beside a campaign chart, whose name starts with the figure. */
+const standingsOf = (page: Page) =>
+  page.getByLabel(/Enter follows or compares the country of a row\.$/);
+
 test("EU4 local campaign saves keep the country and map mode, and each timeline works", async ({
   page,
 }) => {
@@ -162,6 +166,8 @@ test("EU4 folder watch follows a later save of the campaign", async ({ page }) =
     window.showDirectoryPicker = () => navigator.storage.getDirectory();
   });
   await clickSideBar(page, "Campaign");
+  // One save already has its standings.
+  await expect(standingsOf(page)).toBeAttached();
   await page.getByRole("dialog").getByRole("button", { name: "Watch save folder" }).click();
   const watching = (name: string) =>
     expect(page.getByRole("button", { name: `Campaign, watching ${name}` })).toBeVisible();
@@ -298,6 +304,11 @@ test("a visitor steps through uploaded EU4 saves and a local file takes preceden
   await stepTimeline(visitor);
   await visitor.keyboard.press("[");
   await expect(visitor).toHaveURL(`/eu4/saves/${uploads[0]}`);
+  await expectSaveIndex(visitor, 1, 2);
+  // The open upload is read without a press, and the other waits for one.
+  await clickSideBar(visitor, "Campaign");
+  await expect(standingsOf(visitor)).toBeAttached();
+  await expect(visitor.getByText("1 upload not read.")).toBeVisible();
   // The visitor's map shares the GPU with the next page.
   await visitor.close();
 
@@ -389,14 +400,13 @@ test("EU5 analyzed dates update the export estimate and play", async ({ page }, 
 test("EU4 campaign figures stay on screen through a switch, and the CSV is of the one shown", async ({
   page,
 }) => {
-  await page.addInitScript(() => localStorage.setItem("developer", "1"));
   // The later save opens, whose wars the lane shows.
   await openFiles(page, [
     await saveFixture("eu4", "ita2_later13.eu4"),
     await saveFixture("eu4", "ita2.eu4"),
   ]);
   await clickSideBar(page, "Campaign");
-  const standings = page.getByLabel(/Enter follows or compares the country of a row\.$/);
+  const standings = standingsOf(page);
   await expect(standings).toHaveAttribute("aria-label", /^Development, /, { timeout: 30_000 });
 
   // Following another country goes straight to its wars: no empty lane in between.

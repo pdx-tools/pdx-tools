@@ -103,10 +103,8 @@ export type StandingsLayout =
       tops: readonly number[];
       heights: readonly number[];
       tight: boolean;
-      /** The rows stand in rank order, away from their values. */
+      /** The rows stand away from their values, so a bracket holds them together. */
       listed: boolean;
-      /** How many rows have a figure. */
-      rows: number;
     }
   | { kind: "flow"; height: number; rowHeight: number };
 
@@ -186,23 +184,8 @@ export function Standings({
   const table = !!heads;
   const showSince = table ? columns.since : !narrow;
   const showSplit = table ? columns.split : !narrow;
-  const bracket =
-    !table && layout.kind === "placed" && layout.listed && layout.rows > 1
-      ? {
-          top: layout.tops[0],
-          bottom: layout.tops[layout.rows - 1] + layout.heights[layout.rows - 1],
-        }
-      : null;
   return (
     <>
-      {bracket && (
-        <div
-          className="absolute left-0.5 text-xs leading-3.5 text-gray-600 dark:text-gray-300"
-          style={{ top: bracket.top - 16 }}
-        >
-          in rank order
-        </div>
-      )}
       {heads && (
         <div
           role="row"

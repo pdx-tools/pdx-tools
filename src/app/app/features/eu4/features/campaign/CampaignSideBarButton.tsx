@@ -6,7 +6,6 @@ import { MenuFoldIcon } from "@/components/icons/MenuFoldIcon";
 import { MenuUnfoldIcon } from "@/components/icons/MenuUnfoldIcon";
 import { Sheet } from "@/components/Sheet";
 import { VisualizationProvider } from "@/components/viz";
-import { useIsCampaignAnalysisEnabled } from "@/features/campaign/analysis/useIsCampaignAnalysisEnabled";
 import { SideBarButton } from "../../components/SideBarButton";
 import type { SideBarButtonProps } from "../../components/SideBarButton";
 import {
@@ -20,8 +19,6 @@ import { CampaignHistory } from "./CampaignHistory";
 import { ChartRow } from "./ChartRow";
 import type { FigureId } from "./figures";
 import { useEu4Campaign } from "./useEu4Campaign";
-import { WatchFoot } from "./LiveStatus";
-import { WatchStep } from "./NextStep";
 import { CAMPAIGN_SHEET_NAME } from "./name";
 
 /** The sidebar entry of the campaign sheet. Its icon has a dot while a file is watched. */
@@ -61,7 +58,6 @@ export const CampaignSideBarButton = ({ children, ...props }: SideBarButtonProps
 
 function CampaignSheetContent() {
   const sideBarContainerRef = useSideBarContainerRef();
-  const figures = useIsCampaignAnalysisEnabled();
   // Inside the content, so a closed sheet does no campaign work.
   return (
     <Sheet.Content
@@ -70,12 +66,12 @@ function CampaignSheetContent() {
       onInteractOutside={(e) => e.preventDefault()}
       className="bg-white dark:bg-slate-900"
     >
-      {figures ? <FiguresSheet /> : <WatchSheet />}
+      <FiguresSheet />
     </Sheet.Content>
   );
 }
 
-/** The sheet with the campaign's figures: 480 px until two known saves make a chart. */
+/** The sheet with the campaign's figures. */
 function FiguresSheet() {
   const { expanded } = useCampaignSheet();
   const { setCampaignSheet } = useEu4Actions();
@@ -83,90 +79,38 @@ function FiguresSheet() {
   const requested = useCampaignFigure();
   const figure = useDeferredValue(requested);
   const campaign = useEu4Campaign();
-  // Known saves, read or not, so the width changes only when a save is added.
-  const chart = campaign.saves.length >= 2;
-  return (
-    <SheetFrame
-      className={!chart ? "w-[480px]" : expanded ? "w-screen" : "w-[800px]"}
-      // Without a chart the sheet is the narrow watch panel, titled, which does not expand.
-      tools={
-        chart && (
-          <>
-            <Button
-              shape="square"
-              onClick={() => setCampaignSheet({ expanded: !expanded })}
-              className="hidden md:flex"
-            >
-              {expanded ? (
-                <MenuUnfoldIcon className="h-4 w-4" />
-              ) : (
-                <MenuFoldIcon className="h-4 w-4" />
-              )}
-              <span className="sr-only">{expanded ? "Fold" : "Expand"}</span>
-            </Button>
-            <ChartRow shown={figure} />
-          </>
-        )
-      }
-      help={<CampaignHelpSheet figure={figure} campaignId={campaign.playthroughId} />}
-    >
-      <CampaignHistory figure={figure} busy={figure !== requested} campaign={campaign} />
-      {/* With a chart, the figure's foot holds the watch. */}
-      {!chart && <WatchFoot />}
-    </SheetFrame>
-  );
-}
-
-/** Without the campaign's figures, the sheet only watches the open file. */
-function WatchSheet() {
-  return (
-    <SheetFrame className="w-[480px]">
-      <WatchStep />
-      <WatchFoot />
-    </SheetFrame>
-  );
-}
-
-function SheetFrame({
-  className,
-  tools,
-  help,
-  children,
-}: {
-  className: string;
-  /** The figure's tools, which take the title's place. */
-  tools?: React.ReactNode;
-  help?: React.ReactNode;
-  children: React.ReactNode;
-}) {
   return (
     <div
       className={cx(
         "flex h-full max-w-[100vw] flex-col pt-4 transition-[width] duration-200",
-        className,
+        expanded ? "w-screen" : "w-[800px]",
       )}
     >
       <Sheet.Header className="z-10 items-center gap-2 px-4 pb-3 shadow-md">
         <Sheet.Close />
-        {tools}
-        <Sheet.Title className={cx(tools ? "sr-only" : "grow")}>{CAMPAIGN_SHEET_NAME}</Sheet.Title>
-        {help}
+        <Button
+          shape="square"
+          onClick={() => setCampaignSheet({ expanded: !expanded })}
+          className="hidden md:flex"
+        >
+          {expanded ? <MenuUnfoldIcon className="h-4 w-4" /> : <MenuFoldIcon className="h-4 w-4" />}
+          <span className="sr-only">{expanded ? "Fold" : "Expand"}</span>
+        </Button>
+        <ChartRow shown={figure} />
+        <Sheet.Title className="sr-only">{CAMPAIGN_SHEET_NAME}</Sheet.Title>
+        <CampaignHelpSheet figure={figure} />
       </Sheet.Header>
       <Sheet.Body className="flex flex-1 flex-col px-4 pt-4">
         {/* No taller than the body, so a figure can fill it; a longer one scrolls the body. */}
-        <div className="min-h-0 flex-1 basis-0">{children}</div>
+        <div className="min-h-0 flex-1 basis-0">
+          <CampaignHistory figure={figure} busy={figure !== requested} campaign={campaign} />
+        </div>
       </Sheet.Body>
     </div>
   );
 }
 
-function CampaignHelpSheet({
-  figure,
-  campaignId,
-}: {
-  figure: FigureId;
-  campaignId: string | null;
-}) {
+function CampaignHelpSheet({ figure }: { figure: FigureId }) {
   return (
     <Sheet modal={true}>
       <Sheet.Trigger asChild>
@@ -181,7 +125,7 @@ function CampaignHelpSheet({
           <Sheet.Title>Help</Sheet.Title>
         </Sheet.Header>
         <Sheet.Body className="flex flex-col gap-2 px-4 pt-6">
-          <CampaignHelp figure={figure} campaignId={campaignId} />
+          <CampaignHelp figure={figure} />
         </Sheet.Body>
       </Sheet.Content>
     </Sheet>

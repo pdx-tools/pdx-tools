@@ -43,7 +43,7 @@ const SLIDER = 22;
 const MOST_PUSH = 40;
 /** Above this many rows, the standings scroll. */
 const MOST_PLACED = 20;
-/** With more saves than this, the zoom strip shows at rest (D5). */
+/** With more saves than this, the zoom strip shows at rest. */
 const STRIP_SAVES = 40;
 /** The least plot that a chart filling its parent keeps. */
 const FILL_LEAST = 48;
@@ -92,6 +92,8 @@ export type HistoryChartProps = {
   onZoom: (view: [number, number] | null) => void;
   /** Every known save while some is not read, or not in the answers on screen. */
   pending?: readonly PendingSave[] | null;
+  /** What stands in the plot of one save, where the next ones come. */
+  next?: React.ReactNode;
   /** The days that the axis spans: every known save, read or not. */
   axis: readonly [number, number];
   /** The plot takes the height that the parent gives, as a chart beside a table does. */
@@ -216,7 +218,7 @@ export function HistoryChart(props: HistoryChartProps) {
   // The lane grows a row for each war that runs at once, from three on, once the wars come.
   const [laneRows, setLaneRows] = useState(1);
   const laneRoom = lane ? laneRoomFor(laneRows) : 0;
-  // D5's 384 px (330 narrow), grown to at most 520 px where the drawer has the room.
+  // 384 px (330 narrow), grown to at most 520 px where the drawer has the room.
   const base = narrow ? 330 : 384;
   const grown = Math.min(520, size.room - AXIS - (slider ? SLIDER : 0) - 96);
   const plotHeight = fill
@@ -273,7 +275,6 @@ export function HistoryChart(props: HistoryChartProps) {
           heights: rows.map(() => ROW),
           tight: true,
           listed: false,
-          rows: rows.filter((row) => !row.gone).length,
         },
         centers: [],
       };
@@ -316,7 +317,6 @@ export function HistoryChart(props: HistoryChartProps) {
           heights,
           tight: true,
           listed: false,
-          rows: live.length,
         },
         centers: live.map((_, i) => tops[i] + ROW / 2),
       };
@@ -340,14 +340,13 @@ export function HistoryChart(props: HistoryChartProps) {
     });
     return {
       // Tight rows that stand away from their values, or are seen from far off, are a list:
-      // a bracket and a caption say so (D5).
+      // a bracket says so.
       layout: {
         kind: "placed",
         tops,
         heights: allHeights,
         tight,
         listed: tight && (far || placed.push > MOST_PUSH),
-        rows: live.length,
       },
       centers: placed.tops.map((t, i) => t + heights[i] / 2),
     };
@@ -663,6 +662,15 @@ export function HistoryChart(props: HistoryChartProps) {
         fine={props.fine}
         dateOf={props.dateOf}
       />
+      {props.next && (
+        // Right of the only save, where the next ones come.
+        <div
+          className="pointer-events-none absolute flex items-end justify-center pb-6 *:pointer-events-auto"
+          style={{ left: map.left + 12, width: plotWidth - 12, top: TOP, height: plotHeight }}
+        >
+          {props.next}
+        </div>
+      )}
       {lane?.tag && lane.key && (
         // The chart draws without waiting for the wars.
         <Suspense>

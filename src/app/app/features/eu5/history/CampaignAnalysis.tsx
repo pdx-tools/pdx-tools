@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import { useIsCampaignAnalysisEnabled } from "@/features/campaign/analysis/useIsCampaignAnalysisEnabled";
+import { useIsCampaignAnalysisEnabled } from "@/features/eu5/history/useIsCampaignAnalysisEnabled";
 import { localSaveRegistry } from "@/features/campaign/localSaves";
 import type { LocalSaveEntry } from "@/features/campaign/localSaves";
 import {

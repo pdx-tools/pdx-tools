@@ -7,12 +7,6 @@ export const STALE_GENERATION_ERROR = "AnalysisStaleGeneration" satisfies Analys
 /** The error name when a snapshot does not fit in the memory limit. */
 export const MEMORY_LIMIT_ERROR = "AnalysisMemoryLimit" satisfies AnalysisErrorName;
 
-/** The error name when a snapshot is of a version that this build does not read. */
-export const SNAPSHOT_VERSION_ERROR = "AnalysisSnapshotVersion" satisfies AnalysisErrorName;
-
-/** The error name when another snapshot holds the date of an append. */
-export const DATE_CONFLICT_ERROR = "AnalysisDateConflict" satisfies AnalysisErrorName;
-
 export function staleGenerationError() {
   const error = Error("Campaign analysis was cleared during the import");
   error.name = STALE_GENERATION_ERROR;
@@ -74,7 +68,6 @@ export type AnalysisStore<T extends StoreTypes = StoreTypes> = {
   clear(generation: number): StoreMemory;
   remove(generation: number, ids: string[]): StoreMemory;
   query(request: StoreQueryRequest<T>): StoreQueryReply<T>;
-  snapshot(id: string): EncodedSnapshot<T>;
   memory(): StoreMemory;
 };
 
@@ -94,7 +87,6 @@ export type TypesOf<S> = S extends {
   ? { descriptor: D; data: B; query: Q; answer: A }
   : never;
 
-export type DescriptorOf<S> = TypesOf<S>["descriptor"];
 /** A parsed save of the game of `S`: its descriptor and its opaque binary form. */
 export type SnapshotOf<S> = EncodedSnapshot<TypesOf<S>>;
 export type QueryOf<S> = TypesOf<S>["query"];
@@ -127,7 +119,7 @@ export type QueryReply<T> = {
   outcome: QueryOutcome<T>;
 };
 
-const METHODS = ["open", "append", "clear", "remove", "query", "snapshot", "memory"] as const;
+const METHODS = ["open", "append", "clear", "remove", "query", "memory"] as const;
 type Method = (typeof METHODS)[number];
 /** The methods of `S`, as a call through a worker gives them. */
 export type Async<S> = {

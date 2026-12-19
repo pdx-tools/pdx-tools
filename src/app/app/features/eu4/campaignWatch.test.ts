@@ -19,10 +19,6 @@ vi.mock("./analysis/analyzeCampaign", () => ({
 }));
 vi.mock("./store", () => ({ useEu4Context: () => null }));
 vi.mock("@/features/campaign/CampaignProvider", () => ({ useCampaignNavigation: () => null }));
-vi.mock("@/features/campaign/analysis/useIsCampaignAnalysisEnabled", () => ({
-  useIsCampaignAnalysisEnabled: () => true,
-}));
-vi.mock("@/features/campaign/analysis/useCampaignStore", () => ({ keepDurable: async () => true }));
 vi.mock("@/lib/toast", () => ({ toast: { info: vi.fn() } }));
 vi.mock("@/lib/events", () => ({ emitEvent: () => {} }));
 vi.mock("@/lib/captureException", () => ({ captureException: () => {} }));
@@ -67,8 +63,8 @@ async function watch() {
     playthroughId: "c",
     source: { kind: "local", entryId: entry.id, ref: entry.ref, fileVersion: shown },
   } as unknown as OpenSave;
-  await startWatching(open, true);
-  const context = { store, open, opening: null, keepFigures: true };
+  await startWatching(open);
+  const context = { store, open, opening: null };
   return { entry, poll: () => readWrite(() => context) };
 }
 
@@ -93,7 +89,16 @@ it("starts a watch run at the point that analysis read before the watch", async 
     [entry.id]: { snapshotId: "a", version: { size: 1, lastModified: 2 } },
   });
   await poll();
-  expect(useEu4History.getState().points.a.watch).toBe(useEu4Watch.getState().watching?.watch);
+  const first = useEu4Watch.getState().watching!.watch;
+  expect(useEu4History.getState().points.a.watch).toBe(first);
+
+  // A second run on the same file starts at that point too.
+  stopWatching();
+  const again = await watch();
+  await again.poll();
+  const second = useEu4Watch.getState().watching!.watch;
+  expect(second).not.toBe(first);
+  expect(useEu4History.getState().points.a.watch).toBe(second);
   expect(mocks.importWrite).not.toHaveBeenCalled();
 });
 
@@ -161,8 +166,10 @@ async function watchFolder() {
       getFile: async () => files.get(name)!,
       isSameEntry: async (other: FileSystemFileHandle) => other.name === name,
     }) as unknown as FileSystemFileHandle;
+  const access = { lost: false };
   const folder = {
     async *values() {
+      if (access.lost) throw new DOMException("Denied", "NotAllowedError");
       for (const name of files.keys()) yield handleOf(name);
     },
   } as unknown as FileSystemDirectoryHandle;
@@ -182,15 +189,27 @@ async function watchFolder() {
       playthroughId: "c",
       source: localSaveRegistry.sourceFor("eu4", shownInput as LocalSaveRef, shown),
     }) as unknown as OpenSave;
-  await startWatching(open(), true, folder);
+  await startWatching(open(), folder);
   mocks.worker.eu4Reparse.mockImplementation(async (_held, _handle, file: File) => ({
     kind: "updated",
     fileVersion: fileVersion(file),
   }));
   mocks.importWrite.mockResolvedValue({ kind: "kept" });
-  const poll = () => readWrite(() => ({ store, open: open(), opening: null, keepFigures: true }));
-  return { write, watching, poll };
+  const poll = () => readWrite(() => ({ store, open: open(), opening: null }));
+  return { write, watching, poll, access };
 }
+
+it("says that a folder can't be read, and follows it again once it can", async () => {
+  const { write, watching, poll, access } = await watchFolder();
+  access.lost = true;
+  await poll();
+  expect(watching().unreadable).toBe(true);
+
+  access.lost = false;
+  write("autosave.eu4", "c", 20);
+  await poll();
+  expect(watching()).toMatchObject({ unreadable: false, name: "autosave.eu4" });
+});
 
 it("moves the open save to the newest save of the campaign in its folder", async () => {
   const { write, watching, poll } = await watchFolder();
@@ -255,9 +274,9 @@ it("reads the figures of a dropped file that starts a folder watch", async () =>
     source: { kind: "local", entryId: entry.id, ref: entry.ref, fileVersion: shown },
   } as unknown as OpenSave;
   const folder = { async *values() {} } as unknown as FileSystemDirectoryHandle;
-  await startWatching(open, true, folder);
+  await startWatching(open, folder);
   mocks.importWrite.mockResolvedValue({ kind: "kept" });
-  await readWrite(() => ({ store, open, opening: null, keepFigures: true }));
+  await readWrite(() => ({ store, open, opening: null }));
   expect(mocks.worker.eu4Reparse).not.toHaveBeenCalled();
   expect(mocks.importWrite.mock.calls[0].slice(0, 5)).toEqual([
     entry,

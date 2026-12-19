@@ -15,7 +15,7 @@ import type { CampaignAnalysisState } from "./analysisState";
 import { campaignAnalyzer } from "./analyzeCampaign";
 import { sessionApi } from "./session";
 import type { AnalysisStore } from "./session";
-import { createStoringAnalysisWorker } from "./workerClient";
+import { createAnalysisWorker } from "./workerClient";
 import type { AnalysisWorkerClient } from "./workerClient";
 
 // Replace worker transport and the Rust stores. Keep the scheduler, the
@@ -92,9 +92,6 @@ function fakeStore(): AnalysisStore {
     },
     remove: () => memory(),
     query: () => ({ generation: 0, snapshotIds: [], outcome: { status: "stale" } }),
-    snapshot: () => {
-      throw Error("No snapshot");
-    },
     memory,
   };
 }
@@ -108,8 +105,8 @@ function clients() {
     onFailure: () => {},
   });
   const result = {
-    eu4: createStoringAnalysisWorker<Eu4AnalysisStore>(options("eu4")),
-    eu5: createStoringAnalysisWorker<Eu5AnalysisStore>(options("eu5")),
+    eu4: createAnalysisWorker<Eu4AnalysisStore>(options("eu4")),
+    eu5: createAnalysisWorker<Eu5AnalysisStore>(options("eu5")),
   };
   mocks.eu4 = result.eu4;
   return result;

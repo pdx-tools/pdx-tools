@@ -19,7 +19,6 @@ import { MapModeButtonGroup } from "./components/map-modes";
 import ArrowUpTrayIcon from "@heroicons/react/24/outline/ArrowUpTrayIcon";
 import FlagIcon from "@heroicons/react/24/outline/FlagIcon";
 import BookOpenIcon from "@heroicons/react/24/outline/BookOpenIcon";
-import { useIsCampaignAnalysisEnabled } from "@/features/campaign/analysis/useIsCampaignAnalysisEnabled";
 import { CampaignSideBarButton } from "./features/campaign/CampaignSideBarButton";
 import { CAMPAIGN_SHEET_NAME } from "./features/campaign/name";
 import HomeIcon from "@heroicons/react/24/outline/HomeIcon";
@@ -36,7 +35,6 @@ export const Eu4CanvasOverlay = () => {
   const mapMode = useEu4MapMode();
   const eu4Actions = useEu4Actions();
   const location = useLocation();
-  const campaignSheet = useIsCampaignAnalysisEnabled();
   useDocumentTitle(
     `${filename.replace(".eu4", "")} (${meta.date}) - EU4 (${
       meta.savegame_version.first
@@ -99,15 +97,12 @@ export const Eu4CanvasOverlay = () => {
           </CountrySideBarButton>
         </div>
 
-        {/* Watching needs a local file; the campaign's figures are behind the developer flag. */}
-        {campaignSheet || !serverFile ? (
-          <div className="flex justify-end overflow-hidden whitespace-nowrap">
-            <CampaignSideBarButton key="campaign">
-              <span className="text-base">{CAMPAIGN_SHEET_NAME}</span>
-              <BookOpenIcon className="h-8 w-8 stroke-2" />
-            </CampaignSideBarButton>
-          </div>
-        ) : null}
+        <div className="flex justify-end overflow-hidden whitespace-nowrap">
+          <CampaignSideBarButton key="campaign">
+            <span className="text-base">{CAMPAIGN_SHEET_NAME}</span>
+            <BookOpenIcon className="h-8 w-8 stroke-2" />
+          </CampaignSideBarButton>
+        </div>
 
         <div className="grow"></div>
         <MapZoomSideBar />

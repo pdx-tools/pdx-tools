@@ -122,12 +122,12 @@ async function publishFiles(
   return localSaveInput(game, opened.ref);
 }
 
-/** Drops and home-page selections open a save; sidebar additions only extend the campaign. */
-export function useFilePublisher({ openSave = true }: { openSave?: boolean } = {}) {
+/** Register dropped or selected saves, and open one of them. */
+export function useFilePublisher() {
   const { fileInput } = useEngineActions();
   return async (input: AnalyzeInput | AnalyzeInput[], open: OpenChoice = "newest") => {
     const save = await publishFiles(Array.isArray(input) ? input : [input], open);
-    if (save === null || !openSave) return;
+    if (save === null) return;
     fileInput(save);
   };
 }

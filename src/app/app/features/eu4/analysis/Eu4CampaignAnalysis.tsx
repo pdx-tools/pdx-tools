@@ -7,12 +7,11 @@ import { analyzeEu4Campaign } from "./analyzeCampaign";
 import { pendingEntries } from "./campaignSaves";
 import { useEu4Watch } from "../campaignWatch";
 import { useEu4History } from "./store";
-import { useCampaignStore } from "@/features/campaign/analysis/useCampaignStore";
 
 /**
  * Keep the analysis session on the open campaign, and analyze local saves
- * that arrive after the player chose to analyze it. Uploads download only on
- * request, and a failed file waits until it changes.
+ * that arrive after the player chose to analyze it. The campaign sheet reads
+ * uploads, and a failed file waits until it changes.
  */
 export function Eu4CampaignAnalysis() {
   const nav = useCampaignNavigation();
@@ -31,12 +30,6 @@ export function Eu4CampaignAnalysis() {
     featureEnabled: true,
     pending,
     analyze: analyzeEu4Campaign,
-  });
-  useCampaignStore({
-    history: useEu4History,
-    analysis: eu4Analysis,
-    game: "eu4",
-    playthroughId,
   });
   return null;
 }

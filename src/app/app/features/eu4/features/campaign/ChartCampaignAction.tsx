@@ -3,13 +3,7 @@ import { CampaignListActionProvider } from "@/features/campaign/CampaignListActi
 import { useEu4Actions } from "@/features/eu4/store";
 
 /** The campaign save list opens the campaign sheet. */
-export function ChartCampaignAction({
-  enabled,
-  children,
-}: {
-  enabled: boolean;
-  children: React.ReactNode;
-}) {
+export function ChartCampaignAction({ children }: { children: React.ReactNode }) {
   const { setCampaignSheet } = useEu4Actions();
   const action = useMemo(
     () => ({
@@ -18,9 +12,5 @@ export function ChartCampaignAction({
     }),
     [setCampaignSheet],
   );
-  return (
-    <CampaignListActionProvider value={enabled ? action : null}>
-      {children}
-    </CampaignListActionProvider>
-  );
+  return <CampaignListActionProvider value={action}>{children}</CampaignListActionProvider>;
 }

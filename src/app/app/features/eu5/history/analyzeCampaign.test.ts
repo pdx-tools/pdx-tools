@@ -82,9 +82,7 @@ describe("campaign analysis", () => {
     });
     await analyzeCampaign(entries, "campaign");
     const state = useHistory.getState();
-    expect(state.issues).toContain(
-      "Campaign analysis is full. 2 saves were not analyzed. Clear the campaign analysis to analyze other saves.",
-    );
+    expect(state.issues).toContain("Campaign analysis is full. 2 saves were not analyzed.");
     expect(isAnalysisPaused(state, "campaign")).toBe(true);
   });
 

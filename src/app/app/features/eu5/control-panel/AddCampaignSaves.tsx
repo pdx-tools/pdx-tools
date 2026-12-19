@@ -1,6 +1,6 @@
 import PlusIcon from "@heroicons/react/16/solid/PlusIcon";
 import { IMPORT_LIMIT } from "@/features/campaign/analysis/analyzeCampaign";
-import { useIsCampaignAnalysisEnabled } from "@/features/campaign/analysis/useIsCampaignAnalysisEnabled";
+import { useIsCampaignAnalysisEnabled } from "@/features/eu5/history/useIsCampaignAnalysisEnabled";
 import { saveProblemText } from "@/features/campaign/saveText";
 import { useAddCampaignSaves } from "@/features/campaign/useAddCampaignSaves";
 import type { CampaignSaveFiles } from "@/features/campaign/useAddCampaignSaves";
@@ -14,6 +14,7 @@ import { analyzeCampaign } from "../history/analyzeCampaign";
 import { pendingCampaignAnalysis } from "../history/CampaignAnalysis";
 
 const EU5_SAVES: CampaignSaveFiles = {
+  game: "eu5",
   pattern: /\.eu5$/i,
   accept: ".eu5",
   picker: { description: "EU5 saves", accept: { "application/pdx": [".eu5"] } },
@@ -22,7 +23,7 @@ const EU5_SAVES: CampaignSaveFiles = {
 export function AddCampaignSaves() {
   const { busy, chooseFiles, chooseFolder, fileInput, folderInput } = useAddCampaignSaves(
     EU5_SAVES,
-    (issue) => useHistory.setState({ issues: [issue] }),
+    { onError: (issue) => useHistory.setState({ issues: [issue] }) },
   );
   const featureEnabled = useIsCampaignAnalysisEnabled();
   const playthroughId = useEu5PlaythroughId();

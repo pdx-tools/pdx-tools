@@ -12,31 +12,12 @@ export type UploadAnalysis =
   /** A download can work on a retry. A save that could not be read fails again. */
   | { kind: "failed"; reason: "download" | "read"; error: string };
 
-/** What this browser keeps of the campaign between visits. */
-export type CampaignStoreStatus = {
-  campaignId: string;
-  /** The analysis generation that the kept points were restored into. */
-  generation: number;
-  state:
-    | "ready"
-    /** New points do not fit in the browser's quota. */
-    | "full"
-    /** The analysis bound stopped the restore: the earliest kept points wait on disk. */
-    | "partial"
-    /** This browser gives no private files to the site. */
-    | "unavailable";
-};
-
 /** A snapshot's place in the campaign: where it came from. */
 export type CampaignPoint = {
   /** The file name of the save, or "" for an upload. */
   name: string;
   /** The watch run that wrote it, or null for a dropped file or an upload. */
   watch: string | null;
-  /** The upload of the point, by save ID. */
-  upload?: string;
-  /** Written to this browser's store, which keeps it until this tab removes it or Forget. */
-  kept?: true;
 };
 
 /** The analysis of the claimed campaign. Campaign navigation owns files and the active save. */
@@ -51,8 +32,6 @@ export type CampaignAnalysisState<D extends SnapshotDescriptor = SnapshotDescrip
   analyzingUploadIds: readonly string[];
   /** Every snapshot's place in the campaign, by snapshot ID. */
   points: Record<string, CampaignPoint>;
-  /** What this browser keeps of the claimed campaign, once restored. */
-  stored: CampaignStoreStatus | null;
   analysisEnabledCampaigns: readonly string[];
   enableAnalysis: (campaignId: string) => void;
   /** The campaigns that do not start imports until the player resumes them. */
@@ -73,8 +52,8 @@ export type CampaignAnalysisState<D extends SnapshotDescriptor = SnapshotDescrip
   forget: (ids: readonly string[]) => void;
 };
 
-/** Why a campaign's reading stopped: the player stopped it, memory is full, or the worker failed. */
-export type PauseReason = "stopped" | "full" | "failed";
+/** Why a campaign's reading stopped: the player or the memory limit stopped it, or the worker failed. */
+export type PauseReason = "stopped" | "failed";
 
 export const withoutKey = <T>(record: Record<string, T>, key: string) => {
   const { [key]: _gone, ...rest } = record;
@@ -105,12 +84,12 @@ export function campaignAnalysisState<D extends SnapshotDescriptor>(
     uploads: {},
     analyzingUploadIds: [],
     points: {},
-    stored: null,
     analysisEnabledCampaigns: [],
     enableAnalysis: (campaignId) =>
       set((state) => ({
         analysisEnabledCampaigns: [...new Set([...state.analysisEnabledCampaigns, campaignId])],
         pausedCampaigns: withoutKey(state.pausedCampaigns, campaignId),
+        issues: [],
       })),
     pausedCampaigns: {},
     pauseAnalysis: (campaignId, reason = "stopped") =>
@@ -137,9 +116,6 @@ export function campaignAnalysisState<D extends SnapshotDescriptor>(
           if (points[snapshotId] && name && !points[snapshotId].name)
             points[snapshotId] = { ...points[snapshotId], name };
         }
-        for (const [saveId, snapshotId] of Object.entries(uploads))
-          if (points[snapshotId] && !points[snapshotId].upload)
-            points[snapshotId] = { ...points[snapshotId], upload: saveId };
         return {
           points,
           failedSources,
@@ -148,15 +124,14 @@ export function campaignAnalysisState<D extends SnapshotDescriptor>(
           uploads: { ...state.uploads, ...Object.fromEntries(ready) },
         };
       }),
-    removeSnapshots: () =>
-      set({ snapshots: [], sources: {}, uploads: {}, points: {}, stored: null }),
+    removeSnapshots: () => set({ snapshots: [], sources: {}, uploads: {}, points: {} }),
     forget: (ids) => set((state) => withoutSnapshots(state, ids)),
   };
 }
 
 /**
  * The snapshots of the open files and of the uploads among the campaign's
- * saves. Any other point of the campaign has figures only, also a kept
+ * saves. Any other point of the campaign has figures only, also an
  * upload that the campaign no longer lists.
  */
 export function heldSnapshots(
@@ -203,12 +178,15 @@ export function analysisSessionHandlers<D extends SnapshotDescriptor>(
     onFailure: (error, campaignId) => {
       const state = history.getState();
       state.cancel?.();
-      // Paused first, so the kept points are not read again before a resume.
+      // Paused first, so the saves are not read again before a resume.
       if (campaignId) state.pauseAnalysis(campaignId, "failed");
       state.removeSnapshots();
       history.setState({ issues: [error.message] });
     },
     // Another campaign or game took the session. Its imports stop by themselves.
-    onRelease: () => history.getState().removeSnapshots(),
+    onRelease: () => {
+      history.getState().removeSnapshots();
+      history.setState({ issues: [] });
+    },
   };
 }

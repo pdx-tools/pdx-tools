@@ -38,7 +38,7 @@ import {
   usePreviewSession,
 } from "./previewSession";
 import { useHistory } from "./store";
-import { useIsCampaignAnalysisEnabled } from "@/features/campaign/analysis/useIsCampaignAnalysisEnabled";
+import { useIsCampaignAnalysisEnabled } from "@/features/eu5/history/useIsCampaignAnalysisEnabled";
 
 const EMPTY_FRAMES: Eu5SnapshotDescriptor[] = [];
 

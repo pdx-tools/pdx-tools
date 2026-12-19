@@ -8,7 +8,7 @@ vi.mock("./importScheduler", () => ({
   importBatch: (files: File[], _parser: unknown, sink: unknown, options: unknown) =>
     mocks.importBatch(files, options, sink),
 }));
-import { campaignAnalysisState } from "./analysisState";
+import { analysisSessionHandlers, campaignAnalysisState } from "./analysisState";
 import type { AnalysisHistory, CampaignAnalysisState } from "./analysisState";
 import { campaignAnalyzer } from "./analyzeCampaign";
 import { localSaveRegistry } from "@/features/campaign/localSaves";
@@ -184,14 +184,14 @@ function oneForEachDate(
   return { analyze, replaced };
 }
 
-it("replaces the snapshot of its date that no file holds, such as a kept point's or an upload's", async () => {
+it("replaces the snapshot of its date that no file holds, such as a watched point's or an upload's", async () => {
   const history = create<CampaignAnalysisState>()((set) => campaignAnalysisState(set));
-  // Kept by this browser, and an upload that the campaign list no longer shows.
+  // A write that the game wrote over, and an upload that the campaign list no longer shows.
   const kept = descriptor("eu4:kept", 14441111);
   const upload = descriptor("eu4:upload", 14451111);
   history.getState().add([kept, upload], {}, { up: upload.id });
   history.setState((x) => ({
-    points: { ...x.points, [kept.id]: { name: "", watch: null, kept: true } },
+    points: { ...x.points, [kept.id]: { name: "autosave.eu4", watch: "run" } },
   }));
   const entries = await localSaveRegistry.register("eu4", [
     { kind: "file", file: new File(["a"], "a.eu4") },
@@ -267,4 +267,30 @@ it("ends an import when another claim releases the session while files are read"
   await analyze([entry], "campaign");
   expect(mocks.importBatch).not.toHaveBeenCalled();
   expect(history.getState().progress).toBeNull();
+});
+
+it("keeps the notices of a campaign out of the next one", async () => {
+  const history = create<CampaignAnalysisState>()((set) => campaignAnalysisState(set));
+  const session = new AbortController();
+  mocks.importBatch.mockReset().mockImplementation(async () => {
+    // Another save opens after one of these failed.
+    session.abort();
+    analysisSessionHandlers(history).onRelease?.();
+    return { ...done, failures: [{ fileName: "a.eu4", error: "bad save" }] };
+  });
+  const [entry] = await localSaveRegistry.register("eu4", [
+    { kind: "file", file: new File(["a"], "a.eu4") },
+  ]);
+  await campaignAnalyzer({
+    history,
+    analysis: {
+      claim: () => {},
+      generation: () => 1,
+      signal: () => session.signal,
+      append: vi.fn(),
+    },
+    parser: { refuse: () => null, start: vi.fn(), parse: vi.fn(), peakBytes: () => 0 },
+  })([entry], "campaign");
+  expect(mocks.importBatch).toHaveBeenCalledOnce();
+  expect(history.getState().issues).toEqual([]);
 });

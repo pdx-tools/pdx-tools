@@ -8,8 +8,8 @@ use crate::{AnalysisError, Game, SnapshotDescriptor};
 const MAGIC: [u8; 4] = *b"PDXA";
 /// The layout of the header and columns. Raise it when either changes. A
 /// snapshot of another format, or of another [`Game::PAYLOAD_VERSION`], is
-/// refused as `AnalysisSnapshotVersion`, and a browser that kept it discards
-/// it. Readers of earlier formats are needed only once kept snapshots ship.
+/// refused as `AnalysisSnapshotVersion`. Snapshots live only as long as the
+/// page, so no reader of an earlier format is needed.
 const FORMAT: u8 = 1;
 
 /// The parser output for one save.

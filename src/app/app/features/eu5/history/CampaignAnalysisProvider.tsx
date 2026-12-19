@@ -1,5 +1,5 @@
 import { lazy, Suspense } from "react";
-import { useIsCampaignAnalysisEnabled } from "@/features/campaign/analysis/useIsCampaignAnalysisEnabled";
+import { useIsCampaignAnalysisEnabled } from "@/features/eu5/history/useIsCampaignAnalysisEnabled";
 
 const MapHistoryProvider = lazy(() =>
   import("./MapHistory").then((module) => ({ default: module.MapHistoryProvider })),

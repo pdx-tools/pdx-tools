@@ -7,7 +7,6 @@ const mocks = vi.hoisted(() => ({ entries: new Map<string, LocalSaveEntry>() }))
 vi.mock("@/features/campaign/localSaves", () => ({
   localSaveRegistry: { get: (id: string) => mocks.entries.get(id) },
 }));
-import { withRestored } from "@/features/campaign/analysis/campaignStore";
 import { analysisSaves, campaignPoints, pendingEntries, pendingUploads } from "./campaignSaves";
 
 const entry = (id: string, lastModified = 1): LocalSaveEntry => ({
@@ -114,7 +113,7 @@ it("names why each point that no file or listed upload holds has figures only", 
     points: {
       drop: { name: "drop.eu4", watch: null },
       watched: { name: "autosave.eu4", watch: "s" },
-      upload: { name: "", watch: null, upload: "gone" },
+      upload: { name: "", watch: null },
       open: { name: "a.eu4", watch: null },
     },
   };
@@ -127,17 +126,4 @@ it("names why each point that no file or listed upload holds has figures only", 
     // The upload is no longer listed.
     ["upload", "Upload", "notOpen"],
   ]);
-});
-
-it("shows a kept upload once after a reload, and does not download it again", () => {
-  const restored = withRestored(empty, {
-    points: [{ id: "eu4:u", name: "", watch: null, upload: "u" }],
-    descriptors: [snapshot("eu4:u")],
-  });
-  const state = { ...empty, ...restored };
-  const saves = campaignPoints([upload("u")], state, "campaign");
-  expect(analysisSaves(saves, state, []).map((x) => [x.save.key, x.status])).toEqual([
-    ["upload:u", "ready"],
-  ]);
-  expect(pendingUploads(saves, state)).toEqual([]);
 });

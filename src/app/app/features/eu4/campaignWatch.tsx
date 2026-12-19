@@ -5,9 +5,7 @@ import { localSaveRegistry, registerLocalSaves } from "@/features/campaign/local
 import { readSaveIdentity } from "@/features/campaign/reader";
 import { fileVersion, localSaveName, sameFileVersion } from "@/features/campaign/types";
 import type { FileVersion, LocalSaveRef, OpenSave, PlaythroughId } from "@/features/campaign/types";
-import { useIsCampaignAnalysisEnabled } from "@/features/campaign/analysis/useIsCampaignAnalysisEnabled";
 import { isAnalysisPaused } from "@/features/campaign/analysis/analysisState";
-import { keepDurable } from "@/features/campaign/analysis/useCampaignStore";
 import { captureException } from "@/lib/captureException";
 import { emitEvent } from "@/lib/events";
 import { toast } from "@/lib/toast";
@@ -28,12 +26,10 @@ export type WatchedFile = Readonly<{
   startVersion: FileVersion | null;
   /** When the game last wrote the file, in ms since the epoch. */
   lastWrite: number;
-  /** The file could not be found or opened. Each poll tries again. */
+  /** The file or its folder could not be found or opened. Each poll tries again. */
   unreadable: boolean;
   /** The last write did not parse, such as while the game writes it. */
   writing: boolean;
-  /** Why the figures of the last write were not kept. */
-  figuresError: string | null;
   /**
    * The game's save folder, outside of ironman, where autosaves go to other
    * files. The watch moves to each newer save of the campaign in it.
@@ -115,7 +111,6 @@ async function nextFolderWrite(
  */
 export async function startWatching(
   open: OpenSave,
-  keepFigures: boolean,
   folder: FileSystemDirectoryHandle | null = null,
 ) {
   if (open.source.kind !== "local") return;
@@ -128,8 +123,6 @@ export async function startWatching(
   for (const { file } of folder ? await listSaves(folder) : []) {
     since = Math.max(since, file.lastModified);
   }
-  // A watched write has no file of its own, so ask the browser to keep the figures.
-  if (keepFigures) void keepDurable();
   const watch = crypto.randomUUID();
   run = {
     watch,
@@ -150,14 +143,13 @@ export async function startWatching(
       lastWrite: fileVersion?.lastModified ?? 0,
       unreadable: false,
       writing: false,
-      figuresError: null,
       folder,
     },
   });
   // Watching charts each write, so the campaign's other files are read too.
   // A paused campaign stays paused, such as after the player stopped an import.
   const history = useEu4History.getState();
-  if (keepFigures && !history.analysisEnabledCampaigns.includes(playthroughId))
+  if (!history.analysisEnabledCampaigns.includes(playthroughId))
     history.enableAnalysis(playthroughId);
 }
 
@@ -201,11 +193,10 @@ let reading: Promise<void> | null = null;
 export function Eu4CampaignWatch({ open }: { open: OpenSave | null }) {
   const store = useEu4Context();
   const nav = useCampaignNavigation();
-  const keepFigures = useIsCampaignAnalysisEnabled();
   const watching = useEu4Watch((state) => state.watching);
-  const latest = useRef({ store, open, opening: nav?.opening ?? null, keepFigures });
+  const latest = useRef({ store, open, opening: nav?.opening ?? null });
   useLayoutEffect(() => {
-    latest.current = { store, open, opening: nav?.opening ?? null, keepFigures };
+    latest.current = { store, open, opening: nav?.opening ?? null };
   });
 
   // Opening a save of another campaign ends the watch.
@@ -216,7 +207,7 @@ export function Eu4CampaignWatch({ open }: { open: OpenSave | null }) {
   useEffect(() => {
     if (!otherCampaign) return;
     stopWatching();
-    // Without campaign analysis, a write is not read in full until the file opens.
+    // While the campaign is paused, a write is not read in full until the file opens.
     if (watchedOpen && name) toast.info(otherCampaignText(name));
   }, [otherCampaign, watchedOpen, name]);
 
@@ -250,7 +241,6 @@ type WatchContext = {
   open: OpenSave | null;
   /** The key of the save that campaign navigation opens now. */
   opening: string | null;
-  keepFigures: boolean;
 };
 
 /**
@@ -282,7 +272,9 @@ export async function readWrite(context: () => WatchContext) {
       watching.folder,
       entry.ref,
       watching.playthroughId,
-    );
+    ).catch(() => undefined);
+    // The folder is gone, or the browser lost its permission to read it. Each poll tries again.
+    if (write === undefined) return update({ unreadable: true });
     if (write) {
       [entry] = await registerLocalSaves("eu4", [
         { kind: "handle", file: write.handle, name: write.handle.name },
@@ -311,11 +303,10 @@ export async function readWrite(context: () => WatchContext) {
     toast.info(otherCampaignText(watching.name));
   };
 
-  const { store, opening, keepFigures } = context();
+  const { store, opening } = context();
   // A paused campaign, such as after a failure or Stop, keeps no new figures until it resumes.
   const history = useEu4History.getState();
   const keep =
-    keepFigures &&
     history.analysisEnabledCampaigns.includes(watching.playthroughId) &&
     !isAnalysisPaused(history, watching.playthroughId);
   // Only a navigation to another save ends the view's following; a failed parse does not.
@@ -374,10 +365,10 @@ export async function readWrite(context: () => WatchContext) {
   if (!keep) return readDate();
   const read = useEu4History.getState().sources[entry.id];
   if (read && sameFileVersion(read.version, version) && current()) {
-    // Analysis read the file before the watch began: that point starts the run.
+    // Analysis read the file before the watch began, also in an earlier run: that point starts this run.
     const { points } = useEu4History.getState();
     const point = points[read.snapshotId];
-    if (point?.watch === null)
+    if (point && point.watch !== watching.watch)
       useEu4History.setState({
         points: { ...points, [read.snapshotId]: { ...point, watch: watching.watch } },
       });
@@ -392,10 +383,6 @@ export async function readWrite(context: () => WatchContext) {
   switch (outcome.kind) {
     case "otherCampaign":
       return stop();
-    case "full":
-      watchRun.doneFigures = version;
-      update({ figuresError: outcome.error });
-      return readDate();
     case "failed":
       watchRun.doneFigures = version;
       update({ writing: true });
@@ -403,7 +390,7 @@ export async function readWrite(context: () => WatchContext) {
     case "busy":
       return readDate();
     case "kept":
-      update({ figuresError: null, writing: false });
+      update({ writing: false });
       return;
   }
 }
