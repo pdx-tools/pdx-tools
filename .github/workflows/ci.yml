@@ -208,9 +208,8 @@ jobs:
           - os: ubuntu-latest
             suite: app-tests
             with_tokens: true
-          - os: windows-latest
-            suite: rust-tests
-            with_tokens: true
+          # The app tests cover the contributor flow on Windows: the asset
+          # compiler, the wasm and API builds, and the development stack.
           - os: windows-latest
             suite: app-tests
             with_tokens: true
@@ -353,6 +352,37 @@ jobs:
             app-tests) mise run "$app_tests" ::: typecheck; mise run build:app ;;
           esac
 
+      # Contributors start pdx.tools with `mise run dev`. Start it, and wait
+      # until each of its servers answers. The feed reads the database, thus
+      # its answer shows that the database started and migrated.
+      - name: Start the development stack
+        if: runner.os == 'Windows' && matrix.suite == 'app-tests'
+        timeout-minutes: 15
+        shell: bash
+        env:
+          PC_DISABLE_TUI: 1
+        run: |
+          mise run dev > dev.log 2>&1 &
+          dev=$!
+          status=0
+          for url in http://localhost:3001 http://localhost:3001/api/feed \
+              http://localhost:4321/docs http://localhost:8082/healthz; do
+            until curl --silent --fail --max-time 10 --output /dev/null "$url"; do
+              if ! kill -0 "$dev" 2> /dev/null || [ "$SECONDS" -gt 600 ]; then
+                echo "::error::$url did not answer"
+                status=1
+                break 2
+              fi
+              sleep 2
+            done
+            echo "$url answered after ${SECONDS}s"
+          done
+          taskkill //F //T //PID "$(cat "/proc/$dev/winpid")" > /dev/null || true
+          echo "::group::mise run dev output"
+          cat dev.log
+          echo "::endgroup::"
+          exit "$status"
+
       - name: Upload browser test report
         if: failure() && matrix.suite == 'app-tests'
         uses: actions/upload-artifact@v7
@@ -440,6 +470,27 @@ jobs:
         include:
           - os: macos-15
             suite: app-tests
+            with_tokens: true
+    name: build / ${{ matrix.os }} / ${{ matrix.suite }}
+    env: *build-env
+    steps: *build-steps
+
+  # Windows pull requests run only the contributor flow in the app tests. The
+  # full Rust suite runs nightly, and on a same-repo pull request with the
+  # "windows" label.
+  build-windows:
+    runs-on: ${{ matrix.os }}
+    if: |
+      github.event_name == 'schedule' ||
+      (github.event_name == 'pull_request' &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        contains(github.event.pull_request.labels.*.name, 'windows') &&
+        (github.event.action != 'labeled' || github.event.label.name == 'windows'))
+    strategy:
+      matrix:
+        include:
+          - os: windows-latest
+            suite: rust-tests
             with_tokens: true
     name: build / ${{ matrix.os }} / ${{ matrix.suite }}
     env: *build-env
