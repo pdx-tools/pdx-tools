@@ -101,7 +101,8 @@ const columnHelper = createColumnHelper<CountryHealth>();
 
 /**
  * The lobby at 800px: one line per nation, ordered by the lens, with its
- * troubles from the left and its strengths from the right.
+ * troubles from the left and its strengths from the right. On a phone the chips
+ * wrap under the name, as a trouble must not run off the row.
  */
 export function HealthList({ rows, lobby, lens, dir, onLens }: HealthViewProps) {
   const { panToTag } = useEu4Actions();
@@ -116,7 +117,7 @@ export function HealthList({ rows, lobby, lens, dir, onLens }: HealthViewProps) 
       }),
       columnHelper.display({
         id: "name",
-        meta: { className: "w-[9.5rem] max-w-[9.5rem]" },
+        meta: { className: "w-[9.5rem] max-w-[9.5rem] @max-2xl:w-auto @max-2xl:max-w-none" },
         cell: ({ row }) => <NameCell row={row.original} rowId={row.id} lobby={lobby} />,
       }),
       columnHelper.display({
@@ -127,13 +128,15 @@ export function HealthList({ rows, lobby, lens, dir, onLens }: HealthViewProps) 
       columnHelper.display({
         id: "chips",
         // The chips take what width is left, never widening the table
-        meta: { className: "w-full max-w-0" },
+        meta: {
+          className: "w-full max-w-0 @max-2xl:col-start-2 @max-2xl:col-end-4 @max-2xl:max-w-none",
+        },
         cell: ({ row }) => {
           const x = row.original;
           const s = chips.get(x);
           if (!s) return null;
           return (
-            <div className="flex items-center gap-[3px]">
+            <div className="flex items-center gap-[3px] empty:hidden @max-2xl:flex-wrap @max-2xl:pt-1">
               {s.bad.map((chip) => (
                 <ChipView key={chip.facet.key} row={x} chip={chip} lobby={lobby} />
               ))}
@@ -141,14 +144,17 @@ export function HealthList({ rows, lobby, lens, dir, onLens }: HealthViewProps) 
               {s.quiet.map((chip) => (
                 <ChipView key={chip.facet.key} row={x} chip={chip} lobby={lobby} />
               ))}
-              <span className="min-w-1.5 flex-1" />
-              <MoreView row={x} chips={s.restGood} lobby={lobby} />
-              {/* Strongest at the edge: where the row is short of room, the weakest wrap out of sight */}
-              <div className="flex h-(--chip-h) min-w-0 shrink flex-row-reverse flex-wrap gap-[3px] overflow-hidden">
-                {s.good.toReversed().map((chip) => (
-                  <ChipView key={chip.facet.key} row={x} chip={chip} lobby={lobby} />
-                ))}
-              </div>
+              {s.good.length > 0 && (
+                <div className="ml-auto flex min-w-0 items-center gap-[3px] pl-1.5">
+                  <MoreView row={x} chips={s.restGood} lobby={lobby} />
+                  {/* Strongest at the edge: where the row is short of room, the weakest wrap out of sight */}
+                  <div className="flex h-(--chip-h) min-w-0 flex-row-reverse flex-wrap gap-[3px] overflow-hidden @max-2xl:h-auto">
+                    {s.good.toReversed().map((chip) => (
+                      <ChipView key={chip.facet.key} row={x} chip={chip} lobby={lobby} />
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           );
         },
@@ -164,7 +170,7 @@ export function HealthList({ rows, lobby, lens, dir, onLens }: HealthViewProps) 
   } as CSSProperties;
 
   return (
-    <div className="[container-type:size] h-full">
+    <div className="@container-size h-full">
       <div style={density} className="text-[13px] leading-none">
         <div className="sticky top-0 z-10 overflow-x-auto bg-white pb-2 dark:bg-slate-900">
           <LensStrip lobby={lobby} lens={lens} dir={dir} onLens={onLens} />
@@ -176,7 +182,7 @@ export function HealthList({ rows, lobby, lens, dir, onLens }: HealthViewProps) 
           showHeader={false}
           getRowId={(row) => row.tag}
           enableSorting={false}
-          className="[&_tr]:h-(--row-h) [&_tr]:border-gray-200 dark:[&_tr]:border-slate-700"
+          className="[&_tr]:h-(--row-h) [&_tr]:border-gray-200 @max-2xl:[&_tr]:grid @max-2xl:[&_tr]:h-auto @max-2xl:[&_tr]:grid-cols-[1.75rem_minmax(0,1fr)_4.25rem] @max-2xl:[&_tr]:items-center @max-2xl:[&_tr]:py-1 dark:[&_tr]:border-slate-700"
           onRow={{
             // Pan clear of the sheet
             press: (row) => void panToTag(row.tag, sheet.current?.getBoundingClientRect().width),
