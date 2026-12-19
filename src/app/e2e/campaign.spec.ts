@@ -460,7 +460,7 @@ test("EU4 campaign figures stay on screen through a switch, and the CSV is of th
   // Provinces draws, it is of Provinces.
   const csvButton = /^Download (these provinces|every figure) as CSV$/;
   const read = async (download: Download) => ({
-    provinces: download.suggestedFilename().endsWith("-campaign-provinces.csv"),
+    provinces: download.suggestedFilename().endsWith("-campaign-provinces-table.csv"),
     text: await fs.readFile(await download.path(), "utf8"),
   });
   await figure.click();
@@ -486,4 +486,14 @@ test("EU4 campaign figures stay on screen through a switch, and the CSV is of th
   const provinces = await read(after);
   expect(provinces.provinces).toBe(true);
   expect(provinces.text).toMatch(/^province id/);
+
+  // The distribution at the selected save counts every province of the table.
+  await page.getByRole("radio", { name: "Distribution" }).click();
+  const [distribution] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Download this distribution as CSV" }).click(),
+  ]);
+  const groups = (await read(distribution)).text.trim().split("\n").slice(1);
+  const counted = groups.reduce((sum, line) => sum + Number(line.split(",").at(-1)), 0);
+  expect(counted).toBe(provinces.text.trim().split("\n").length - 1);
 });

@@ -97,6 +97,34 @@ export function provinceTotals(rows: readonly ProvinceRow[]) {
   return totals;
 }
 
+/** The development of a province in each group of a distribution. */
+export const DEVELOPMENT_GROUPS = [
+  "0–4",
+  "5–9",
+  "10–14",
+  "15–19",
+  "20–24",
+  "25–29",
+  "30–34",
+  "35–39",
+  "40+",
+] as const;
+
+/** How many of the provinces held at a column are in each development group. */
+export function developmentDistribution(
+  provinces: readonly HeldProvince[],
+  at: readonly number[],
+  column: number,
+): number[] {
+  const counts = DEVELOPMENT_GROUPS.map(() => 0);
+  for (const { runs } of provinces) {
+    const run = runs.findLast((x) => x.from <= at[column]);
+    if (run?.held && run.development !== undefined)
+      counts[Math.min(Math.floor(run.development / 5), counts.length - 1)]++;
+  }
+  return counts;
+}
+
 export type SortKey = "name" | "area" | "acquired" | "development" | "change";
 export type ProvinceSort = { key: SortKey; descending: boolean };
 

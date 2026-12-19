@@ -27,11 +27,15 @@ export function ChartRow({ shown }: { shown: FigureId }) {
   const { setCampaignSheet } = useEu4Actions();
   const viz = useVisualization();
   const filename = useSaveFilenameWith(csvSuffix(shown));
-  const kind = campaignFigures[shown].kind;
+  const figureShown = campaignFigures[shown];
   // The world total has no countries; Provinces lists the filter's in its country menu.
-  const filtered = kind !== "world";
+  const filtered = figureShown.kind !== "world";
   const csvLabel =
-    kind === "provinces" ? "Download these provinces as CSV" : "Download every figure as CSV";
+    figureShown.kind !== "provinces"
+      ? "Download every figure as CSV"
+      : figureShown.view === "table"
+        ? "Download these provinces as CSV"
+        : "Download this distribution as CSV";
   return (
     <div className="flex flex-wrap items-center gap-2">
       <Select value={family} onValueChange={(x: FamilyId) => setCampaignSheet({ family: x })}>

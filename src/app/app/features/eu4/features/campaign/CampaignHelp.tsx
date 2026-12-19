@@ -22,6 +22,8 @@ const definitions: Record<FigureId, string> = {
     "a country's unspent mana of one type on the save's date. What the pool did between two saves is not known.",
   provinces:
     "the development of the provinces that the followed country owns. The table lists them at the selected save; a province's change counts only while the country held it.",
+  "province-distribution":
+    "the development of the provinces that the followed country owns. Below, its provinces are counted by their development at the first save in view and at the selected one; each bar is a share of that save's provinces.",
   "world-development": "the development of all owned provinces, as the Provinces table totals it.",
   "world-autonomy-development":
     "the Autonomy Adjusted Development of every country that owns a province, each the save's own figure, as Country Details shows it.",
@@ -113,7 +115,8 @@ export function CampaignHelp({ figure }: { figure: FigureId }) {
         <p>
           The bars under the time axis are the followed country&apos;s wars, from the open save.
           Point at or tab to one for its dates, and on Casualties its own casualties; click it to
-          show its saves. Provinces then lists what was acquired between them, from any country.
+          show its saves. Provinces then lists what was acquired between them, from any country, and
+          its Distribution compares the provinces before and after.
         </p>
       )}
       <p>

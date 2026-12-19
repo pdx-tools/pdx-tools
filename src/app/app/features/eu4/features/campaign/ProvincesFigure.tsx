@@ -16,6 +16,7 @@ import type { Focus } from "./history";
 import { nameNear, nameOf } from "./model";
 import type { CampaignData, CampaignRow, CountryInfo } from "./model";
 import { ProvinceTable } from "./ProvinceTable";
+import { ProvinceDistribution } from "./ProvinceDistribution";
 import { provincesData } from "./provinces";
 import { useCampaignQuery } from "./queries";
 import type { Eu4Campaign } from "./useEu4Campaign";
@@ -23,14 +24,16 @@ import { setFocus, useCountryNames, useFocus } from "./view";
 
 /**
  * The followed country's development, as a chart of its one line over a
- * table of its provinces at the selected save. A menu of the filter's
- * countries, and of the provinces' former owners, picks the country. The
- * sheet draws the chart from `data`, with the menu and the table.
+ * table of its provinces at the selected save, or over how many it has of each
+ * development. A menu of the filter's countries, and of the provinces' former
+ * owners, picks the country. The sheet draws the chart from `data`, with the
+ * menu and the table.
  */
 export function useProvincesFigure(
   campaign: Eu4Campaign,
   selection: AnalysisSelection,
   chart: ChartCountries,
+  view: "table" | "distribution",
 ) {
   const { playthroughId, saves } = campaign;
   // A pick of a former owner keeps the figure on screen until its lineage answers.
@@ -99,11 +102,11 @@ export function useProvincesFigure(
     [columns, followed],
   );
   const dates = useMemo(() => columns.map((x) => x.date), [columns]);
-  // The table gives the CSV, as sorted; there is none until it shows.
-  const csv = useRef(() => "");
+  // The view gives the CSV, the table as sorted; there is none until it shows.
+  const csvRef = useRef(() => "");
   const visualizationDispatch = useVisualizationDispatch();
   useEffect(() => {
-    visualizationDispatch({ type: "update-csv-data", getCsvData: async () => csv.current() });
+    visualizationDispatch({ type: "update-csv-data", getCsvData: async () => csvRef.current() });
   }, [visualizationDispatch]);
   return {
     data,
@@ -122,17 +125,17 @@ export function useProvincesFigure(
           format={(value) => `${formatInt(value)} dev`}
         />
       ),
-    table: ({ selected, from }: { selected: number; from: number }) => (
-      <ProvinceTable
-        provinces={held}
-        at={at}
-        dates={dates}
-        selected={selected}
-        from={from}
-        names={names}
-        csv={csv}
-      />
-    ),
+    table: ({ selected, from }: { selected: number; from: number }) => {
+      const shown = { provinces: held, at, dates, selected, from, csvRef };
+      return view === "table" ? (
+        <ProvinceTable {...shown} names={names} />
+      ) : (
+        <ProvinceDistribution
+          {...shown}
+          color={names.get(followed?.cells[selected]?.tag ?? "")?.color ?? "#808080"}
+        />
+      );
+    },
   };
 }
 

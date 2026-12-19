@@ -141,7 +141,8 @@ export function CampaignHistory({
           <Unread campaign={campaign} />
         ) : (
           <FigureView
-            key={figure}
+            // The views of Provinces share a mount, so a switch leaves the map where it is.
+            key={campaignFigures[figure].kind === "provinces" ? "provinces" : figure}
             campaign={campaign}
             selection={selection}
             figure={campaignFigures[figure]}
@@ -193,8 +194,8 @@ function FigureView({ campaign, selection, figure }: FigureProps) {
     // Another figure or none: no CSV of a selection that may have ended.
     return () => visualizationDispatch({ type: "update-csv-data", getCsvData: async () => "" });
   }, [ownCsv, queryClient, selection, save, filter, saves, names, visualizationDispatch]);
-  // What the figure asks by, besides the figure itself, which mounts anew on a switch.
-  const asked = [selection, filter, useFocus(selection.campaignId)];
+  // What the figure asks by, and the figure, as the views of Provinces share this mount.
+  const asked = [selection, filter, useFocus(selection.campaignId), figure];
   return (
     <ErrorCatcher
       fallback={({ error, resetError }) => (
@@ -330,7 +331,7 @@ function ProvincesFigure({
   figure,
   chart,
 }: FigureProps<"provinces"> & { chart: ChartCountries }) {
-  const { data, country, table } = useProvincesFigure(campaign, selection, chart);
+  const { data, country, table } = useProvincesFigure(campaign, selection, chart, figure.view);
   return (
     <CampaignView
       campaign={campaign}
