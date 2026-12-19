@@ -1,9 +1,10 @@
-import { createContext, use, useCallback, useMemo, useReducer, useState } from "react";
-import type { ReactNode } from "react";
+import { createContext, use, useCallback, useMemo, useReducer, useRef, useState } from "react";
+import type { ReactNode, RefObject } from "react";
 import { formatInt } from "@/lib/format";
 import { Flag } from "@/features/eu4/components/avatars";
 import { divergingPoles } from "@/components/viz/echartsTheme";
 import { useEu4Worker } from "@/features/eu4/worker";
+import { useEu4Actions, useMapDay, useSelectedDate } from "@/features/eu4/store";
 import type { BattleInfo } from "../../worker/module";
 import type { BattleSide } from "@/wasm/wasm_eu4";
 import { Tooltip } from "@/components/Tooltip";
@@ -125,10 +126,23 @@ const battleColumns = (naval: boolean, sides: readonly [string, string]) => [
   }),
 ];
 
-/** The verdict, the winner's spoils on the map and the war's dates */
-function WarVerdict({ model }: { model: WarModel }) {
+/**
+ * The verdict, the winner's spoils on the map and the war's dates, and
+ * while the chart's axis is out of view, the map's date if it's in the past
+ */
+function WarVerdict({
+  model,
+  axis,
+  axisInView,
+}: {
+  model: WarModel;
+  axis: RefObject<HTMLDivElement | null>;
+  axisInView: boolean;
+}) {
   const { war } = model;
   const onMap = useProvinceOnMap();
+  const date = useSelectedDate();
+  const { returnToPresent } = useEu4Actions();
   const [side, camp] =
     war.outcome === "AttackerWon"
       ? [war.attackers, model.attackers]
@@ -160,6 +174,26 @@ function WarVerdict({ model }: { model: WarModel }) {
       )}
       <span className="whitespace-nowrap">{war.startDate}</span> –{" "}
       <span className="whitespace-nowrap">{war.endDate ?? "now"}</span>
+      {!axisInView && date.kind === "custom" && (
+        <>
+          {" · "}
+          <span className="whitespace-nowrap">
+            Map <span className="font-semibold text-gray-900 dark:text-slate-100">{date.text}</span>
+          </span>
+          {" · "}
+          <button
+            type="button"
+            className="whitespace-nowrap hover:text-gray-900 hover:underline focus-visible:outline-2 focus-visible:outline-sky-600 dark:hover:text-slate-100"
+            // Focus goes to the axis, as its own button keeps it there
+            onClick={() => {
+              void returnToPresent();
+              axis.current?.focus();
+            }}
+          >
+            Return to the save date
+          </button>
+        </>
+      )}
     </p>
   );
 }
@@ -182,6 +216,8 @@ function Battles({
   onSelect: OnSelect;
 }) {
   const onMap = useProvinceOnMap();
+  const { showMapDay } = useEu4Actions();
+  const mapDay = useMapDay();
   const current = shown(focus);
   const mark = current && "mark" in current.selection ? current.selection.mark : null;
   // A table without the battles in focus keeps its dates as they are
@@ -220,11 +256,13 @@ function Battles({
             const keyboard = document.activeElement?.matches(":focus-visible") !== false;
             ring("focus", keyboard ? row : null);
           },
-          press: (row) => onMap.go(row.location),
+          // Shift shows the map on the battle's day instead
+          press: (row, event) =>
+            event.shiftKey ? void showMapDay(mapDay(row.date)) : onMap.go(row.location),
         }}
       />
     );
-  }, [battles, columns, naval, onMap, onSelect]);
+  }, [battles, columns, naval, onMap, onSelect, showMapDay, mapDay]);
   return (
     <section className="flex flex-col gap-2">
       <h3 className="text-lg">
@@ -241,7 +279,15 @@ function Battles({
 const focusing = (state: FrontFocus, action: Parameters<OnSelect> | "reset"): FrontFocus =>
   action === "reset" ? noFocus : select(state, ...action);
 
-function WarReport({ model }: { model: WarModel }) {
+function WarReport({
+  model,
+  axis,
+  onAxisInView,
+}: {
+  model: WarModel;
+  axis: RefObject<HTMLDivElement | null>;
+  onAxisInView: (inView: boolean) => void;
+}) {
   const [focus, dispatch] = useReducer(focusing, noFocus);
   // A war read again, as a watched save changes, lets go of the last one's marks
   const [seen, setSeen] = useState(model);
@@ -254,7 +300,7 @@ function WarReport({ model }: { model: WarModel }) {
   const tables = { focus, onSelect, sides };
   return (
     <div className="flex flex-col gap-8">
-      <WarFront model={model} {...tables} />
+      <WarFront model={model} axis={axis} onAxisInView={onAxisInView} {...tables} />
       {model.landBattles.length > 0 && (
         <Battles battles={model.landBattles} naval={false} {...tables} />
       )}
@@ -292,10 +338,13 @@ export function WarReportSheet({
   );
   const current = war !== null && data?.name === war ? data : null;
   const model = useMemo(() => current && warModel(current, from), [current, from]);
+  // The header names the map's date while the chart's axis, which does, is scrolled away
+  const axis = useRef<HTMLDivElement>(null);
+  const [axisInView, setAxisInView] = useState(true);
   return (
     <SheetExpansion
       title={war ?? fallback?.title}
-      subtitle={model && <WarVerdict model={model} />}
+      subtitle={model && <WarVerdict model={model} axis={axis} axisInView={axisInView} />}
       open={war !== null || fallback !== undefined}
       onOpenChange={(open) => !open && onClose()}
       onBack={onBack}
@@ -306,7 +355,7 @@ export function WarReportSheet({
       ) : error ? (
         <Alert.Error msg={error} />
       ) : model ? (
-        <WarReport key={war} model={model} />
+        <WarReport key={war} model={model} axis={axis} onAxisInView={setAxisInView} />
       ) : (
         <LoadingState />
       )}

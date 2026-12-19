@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 import { cx } from "class-variance-authority";
 import type * as echarts from "echarts/core";
 import type { CustomSeriesRenderItemReturn } from "echarts";
@@ -17,12 +17,27 @@ import { isDarkMode } from "@/lib/dark";
 import type { BattleInfo } from "../../worker/module";
 import { mapLink, useProvinceOnMap } from "../../hooks/useProvinceOnMap";
 import {
+  useEu4Actions,
+  useEu4Meta,
+  useEu4TimelineLocked,
+  useEu4TimelineRequestedDay,
+  useMapDay,
+  useEu4MapMode,
+  useEu4Context,
+  dateEnabledMapMode,
+} from "../../store";
+import { addDays, formatIsoDate, parseDate } from "@/features/timeline/date";
+import { SkipEndIcon } from "@/features/timeline/TimelineTransport";
+import { check } from "@/lib/isPresent";
+import {
   LAND_LINE,
   RMIN,
   ROW,
   SEA_LINE,
   axisLabels,
+  axisStep,
   battleLeaders,
+  eventMark,
   sideName,
   pyrrhic,
   forces,
@@ -34,12 +49,15 @@ import {
   pickMark,
   shipsLost,
   shown,
+  snapDay,
+  warEvents,
 } from "./warModel";
 import type {
   Camp,
   Channel,
   Column,
   Figures,
+  FortGroup,
   FrontFocus,
   FrontLayout,
   FrontMarks,
@@ -48,6 +66,7 @@ import type {
   Member,
   Selection,
   Source,
+  WarEvent,
   WarModel,
 } from "./warModel";
 
@@ -77,6 +96,17 @@ const groups: Partial<Record<Column, string>> = {
   attrition: "Men lost",
   provinces: "Peace",
 };
+
+/** The front's names column, and the gap between its columns, which the axis's field spans */
+const NAMES = 128;
+const GAP = 12;
+/**
+ * How far the axis's field runs past the chart's cell: a divider in the gap,
+ * then the save date's button
+ */
+const AXIS_END = 1 + 24 + 3;
+/** Where the numbers' column is clear of the axis's field, from its start */
+const PAST_AXIS = AXIS_END - GAP + 8;
 
 const none = <span className="font-normal text-gray-400 dark:text-slate-500">—</span>;
 
@@ -367,6 +397,10 @@ const campColor = (attacking: boolean) => (attacking ? divergingPoles.warm : div
 const campName = (attacking: boolean) => (attacking ? "Attackers" : "Defenders");
 const muted = "text-gray-500 dark:text-slate-400";
 
+/** The axis's years' font */
+const FONT = `12px "Public Sans", system-ui, sans-serif`;
+type Years = ReturnType<typeof axisLabels>;
+
 let measurer: CanvasRenderingContext2D | null | undefined;
 /** A text's width in a font, as the chart's canvas draws it */
 const textWidth = (font: string) => (text: string) => {
@@ -393,7 +427,7 @@ function shownEdges(cell: HTMLElement) {
 }
 
 /** How much of the numbers' column beside a chart's cell shows */
-const numbersRoom = (cell: HTMLElement) => shownEdges(cell).right - cell.offsetWidth - 12;
+const numbersRoom = (cell: HTMLElement) => shownEdges(cell).right - cell.offsetWidth - GAP;
 
 /** The provinces of a mark that the map can light: a naval battle's sea zone isn't one */
 const markProvinces = (mark: Mark) =>
@@ -589,29 +623,55 @@ const roughly = (x: number) =>
   x >= 1000 ? `${Number((x / 1000).toPrecision(2))}K` : formatInt(Number(x.toPrecision(2)));
 
 /**
- * The swarm's key beside the axis: the floor that the smallest circles are
- * drawn at, when some are, a quarter of the largest battle and the largest,
- * and above, the hollow marks that this war has, or while a member is
- * picked out, the battles that it led.
+ * The swarm's legend: the hollow marks that this war has, or while a member
+ * is picked out, the battles that it led
  */
-function SwarmKey({
-  layout,
+function SwarmLegend({
+  model,
   marks,
-  wide,
   member,
 }: {
-  layout: FrontLayout;
+  model: WarModel;
   marks: FrontMarks;
-  wide: boolean;
   member: Member | null;
 }) {
-  const { model, swarm, front } = layout;
-  const { peak, rmax, radius } = swarm;
-  const floor = peak * (RMIN / rmax) ** 2;
-  const quarter = peak / 4;
-  const magnitude = 10 ** Math.floor(Math.log10(Math.max(1, quarter)));
-  const ref = Math.round(quarter / magnitude) * magnitude;
-  const ring = (r: number, fill = false) => (
+  const led = member
+    ? model.war.battles.filter((x) => {
+        const leaders = battleLeaders(model, x);
+        return leaders.attacker === member || leaders.defender === member;
+      }).length
+    : 0;
+  return (
+    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+      {member ? (
+        <span>
+          {member.country.name} led {led === 0 ? "no" : formatInt(led)}{" "}
+          {led === 1 ? "battle" : "battles"}
+        </span>
+      ) : (
+        <>
+          {model.landBattles.some(pyrrhic) && (
+            <span className="inline-flex items-center gap-1">
+              <KeyCircle r={4} />
+              pyrrhic victory
+            </span>
+          )}
+          {marks.forts.some((x) => x.falls.some((fall) => fall.retaken)) && (
+            <span className="inline-flex items-center gap-1">
+              <svg width="10" height="10" aria-hidden>
+                <path d="M5 1 9 5 5 9 1 5Z" fill="none" stroke="currentColor" strokeWidth="1.1" />
+              </svg>
+              fort retaken
+            </span>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function KeyCircle({ r, fill = false }: { r: number; fill?: boolean }) {
+  return (
     <svg width={2 * r + 2} height={2 * r + 2} aria-hidden className="shrink-0">
       <circle
         cx={r + 1}
@@ -623,77 +683,41 @@ function SwarmKey({
       />
     </svg>
   );
-  const led = member
-    ? model.war.battles.filter((x) => {
-        const leaders = battleLeaders(model, x);
-        return leaders.attacker === member || leaders.defender === member;
-      }).length
-    : 0;
-  const legend = member
-    ? [
-        <span key="led">
-          {member.country.name} led {led === 0 ? "no" : formatInt(led)}{" "}
-          {led === 1 ? "battle" : "battles"}
-        </span>,
-      ]
-    : [
-        model.landBattles.some(pyrrhic) && (
-          <span key="pyrrhic" className="inline-flex items-center gap-1">
-            {ring(4)}pyrrhic victory
-          </span>
-        ),
-        marks.forts.some((x) => x.falls.some((fall) => fall.retaken)) && (
-          <span key="retaken" className="inline-flex items-center gap-1">
-            <svg width="10" height="10" aria-hidden>
-              <path d="M5 1 9 5 5 9 1 5Z" fill="none" stroke="currentColor" strokeWidth="1.1" />
-            </svg>
-            fort retaken
-          </span>
-        ),
-      ].filter(Boolean);
-  // A few battles read by their tooltips without a scale
-  const sized = model.landBattles.length > 3;
+}
+
+/**
+ * The swarm's sizes: the floor that the smallest circles are drawn at, when
+ * some are, a quarter of the largest battle and the largest
+ */
+function SizeKey({ layout, wide }: { layout: FrontLayout; wide: boolean }) {
+  const { model, swarm } = layout;
+  const { peak, rmax, radius } = swarm;
+  const floor = peak * (RMIN / rmax) ** 2;
+  const quarter = peak / 4;
+  const magnitude = 10 ** Math.floor(Math.log10(Math.max(1, quarter)));
+  const ref = Math.round(quarter / magnitude) * magnitude;
   const caption = "casualties";
   return (
-    <div className={cx("relative text-xs", muted)}>
-      {legend.length > 0 && (
-        // Above the axis, or on it without a key there
-        <div
-          className={cx(
-            "flex w-full flex-wrap items-center gap-x-2.5 gap-y-0.5",
-            sized && "absolute bottom-full mb-0.5",
-          )}
-          style={sized ? undefined : { minHeight: front.h }}
-        >
-          {legend}
-        </div>
-      )}
-      {sized && (
-        <>
-          <div
-            className="flex flex-wrap items-center gap-x-1 whitespace-nowrap"
-            style={{ minHeight: front.h }}
-          >
-            {model.landBattles.some((x) => menLost(x) <= floor) && (
-              <>
-                {ring(RMIN, true)}
-                <span>≤{roughly(floor)}</span>
-              </>
-            )}
-            {ref >= 2 * floor && ref < peak && (
-              <>
-                {ring(radius(ref))}
-                <span>{abbreviateInt(ref)}</span>
-              </>
-            )}
-            {ring(rmax)}
-            <span>{abbreviateInt(peak)}</span>
-            {wide && <span className="ml-0.5">{caption}</span>}
-          </div>
-          {!wide && <div>{caption}</div>}
-        </>
-      )}
-    </div>
+    <>
+      <div className="flex h-6 items-center gap-x-1 whitespace-nowrap">
+        {model.landBattles.some((x) => menLost(x) <= floor) && (
+          <>
+            <KeyCircle r={RMIN} fill />
+            <span>≤{roughly(floor)}</span>
+          </>
+        )}
+        {ref >= 2 * floor && ref < peak && (
+          <>
+            <KeyCircle r={radius(ref)} />
+            <span>{abbreviateInt(ref)}</span>
+          </>
+        )}
+        <KeyCircle r={rmax} />
+        <span>{abbreviateInt(peak)}</span>
+        {wide && <span className="ml-0.5">{caption}</span>}
+      </div>
+      {!wide && <div>{caption}</div>}
+    </>
   );
 }
 
@@ -706,10 +730,16 @@ export function WarFront({
   model,
   focus,
   onSelect,
+  axis,
+  onAxisInView,
 }: {
   model: WarModel;
   focus: FrontFocus;
   onSelect: (channel: Channel, source: Source, selection: Selection | null) => void;
+  /** The axis's slider, which the header's button focuses */
+  axis: RefObject<HTMLDivElement | null>;
+  /** Whether the axis, which names the map's date, shows in the sheet */
+  onAxisInView: (inView: boolean) => void;
 }) {
   const [expanded, setExpanded] = useState({ attackers: false, defenders: false });
   const [width, setWidth] = useState(0);
@@ -752,23 +782,27 @@ export function WarFront({
   const current = shown(focus);
   const selected = current && "mark" in current.selection ? current.selection.mark : null;
   const member = current && "member" in current.selection ? current.selection.member : null;
-  // The chart's own marks: the tooltip's, and the keyboard's
-  const fromChart = current?.source === "chart" ? selected : null;
+  // The chart's and the axis's marks have a tooltip, which the axis's keeps clear of its field
+  const fromAxis = current?.source === "axis";
+  const tipped = current?.source === "chart" || fromAxis ? selected : null;
+  const at = tipped && resolveMark(marks, tipped);
   const keyboard =
     focus.focus?.source === "chart" && "mark" in focus.focus.selection
       ? focus.focus.selection.mark
       : null;
   const keyed = keyboard?.kind === "land" ? keyboard.battle : null;
 
-  // The chart's mark lights on the map, by pointer or keyboard; the map can't light a sea zone
-  const pointed =
-    focus.hover?.source === "chart" && "mark" in focus.hover.selection
-      ? focus.hover.selection.mark
+  // The chart's or the axis's mark lights on the map, by pointer or keyboard; the map can't light a sea zone
+  const ours = (held: FrontFocus["hover"]) =>
+    (held?.source === "chart" || held?.source === "axis") && "mark" in held.selection
+      ? held.selection.mark
       : null;
+  const pointed = ours(focus.hover);
+  const stepped = ours(focus.focus);
   useEffect(() => {
     onChartMap.hover(pointed && markProvinces(pointed));
-    onChartMap.focus(keyboard && markProvinces(keyboard));
-  }, [pointed, keyboard, onChartMap]);
+    onChartMap.focus(stepped && markProvinces(stepped));
+  }, [pointed, stepped, onChartMap]);
 
   // Leaving the marks lets go after a moment, so the gaps between them don't flicker
   const grace = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -785,7 +819,32 @@ export function WarFront({
       }, 120);
     }
   };
-  const press = (next: Mark) => onChartMap.go(markPlaces(next));
+  // A press goes to the mark's place, and with Shift, to its day: a group's last
+  const { showMapDay } = useEu4Actions();
+  const mapDay = useMapDay();
+  const press = (next: Mark, shift: boolean) => {
+    if (!shift) return onChartMap.go(markPlaces(next));
+    const dates = (next.kind === "forts" ? next.falls : markBattles(next)).map((x) => x.date);
+    void showMapDay(mapDay(dates.reduce((a, b) => (a > b ? a : b))));
+  };
+
+  // The map's day as a day of the war, which the keys step from: the save's
+  // in a map mode without a date
+  const events = useMemo(() => warEvents(model), [model]);
+  const start = mapDay(model.war.startDate);
+  const save = useEu4Meta().total_days - start;
+  // The requested day, not the painted one, so playback's frames don't render the chart
+  const requested = useEu4TimelineRequestedDay();
+  const mode = useEu4MapMode();
+  const day = dateEnabledMapMode(mode) ? requested - start : save;
+  // The day under the pointer on the axis
+  const [scrub, setScrub] = useState<number | null>(null);
+  // At rest, the mark on the map's day is boxed
+  const resting = scrub === null && !current && day !== save ? eventMark(events, marks, day) : null;
+  const years = useMemo(
+    () => axisLabels(model, layout.plot, textWidth(FONT)),
+    [model, layout.plot],
+  );
 
   // The keyboard steps through the land battles by date, and across to the other camp's
   const byDate = useMemo(
@@ -833,7 +892,7 @@ export function WarFront({
       }
       case "Enter":
       case " ":
-        if (keyboard) press(keyboard);
+        if (keyboard) press(keyboard, event.shiftKey);
         break;
       case "Escape":
         onSelect("focus", "chart", null);
@@ -844,20 +903,22 @@ export function WarFront({
     event.preventDefault();
   };
 
-  // Members that led the battles in focus
+  // The rows in focus: the members that led its battles, or its forts' lane
   const leaders = new Set(
     (selected ? markBattles(selected) : []).flatMap((x) => {
       const { attacker, defender } = battleLeaders(model, x);
       return [attacker, defender];
     }),
   );
+  const lane = at && "group" in at && at.group?.row;
   const leads = (row: FrontRow) =>
-    row.kind === "total"
+    row === lane ||
+    (row.kind === "total"
       ? !!row.camp.single && leaders.has(row.camp.single)
       : row.kind === "camp" &&
         (row.row.kind === "member"
           ? leaders.has(row.row.member)
-          : row.row.kind === "others" && row.row.members.some((x) => leaders.has(x)));
+          : row.row.kind === "others" && row.row.members.some((x) => leaders.has(x))));
   const memberOf = (row: FrontRow) =>
     row.kind === "camp" && row.row.kind === "member"
       ? row.row.member
@@ -970,8 +1031,9 @@ export function WarFront({
         return (
           <div
             className={cx(
+              // Clear of the axis's field
               "flex h-full w-full flex-col text-sm",
-              row.camp.attacking ? "justify-end" : "justify-start",
+              row.camp.attacking ? "justify-end pb-1" : "justify-start pt-1",
             )}
           >
             {kinds.map((kind) =>
@@ -1020,21 +1082,36 @@ export function WarFront({
             className="font-semibold"
           />
         );
+      // The swarm's key: its legend above the axis and its sizes below, or
+      // without sizes for a few battles, its legend on the axis's row
       case "half":
-        return null;
-      case "front":
+      case "front": {
+        if (!layout.chart || (row.kind === "front" ? layout.sized : !layout.sized)) return null;
+        const shows = Math.min(numbersWidth, room);
         return (
-          layout.chart && (
-            <div style={{ maxWidth: Math.min(numbersWidth, room) }}>
-              <SwarmKey
-                layout={layout}
-                marks={marks}
-                wide={Math.min(numbersWidth, room) >= 290}
-                member={member}
-              />
-            </div>
-          )
+          <div
+            className={cx(
+              "flex h-full flex-col text-xs",
+              muted,
+              // The axis's tooltip covers it
+              fromAxis && at && "invisible",
+              row.kind === "front"
+                ? "justify-center"
+                : row.camp.attacking
+                  ? "justify-end pb-0.5"
+                  : "pt-0.5",
+            )}
+            // On the axis's row, past the end of its field
+            style={{ maxWidth: shows, paddingLeft: row.kind === "front" ? PAST_AXIS : undefined }}
+          >
+            {row.kind === "half" && !row.camp.attacking ? (
+              <SizeKey layout={layout} wide={shows >= 290} />
+            ) : (
+              <SwarmLegend model={model} marks={marks} member={member} />
+            )}
+          </div>
         );
+      }
     }
   };
 
@@ -1049,22 +1126,23 @@ export function WarFront({
   // The tooltip goes in the numbers' column at the mark's height, between
   // the camps' rows, where enough of the column shows, else beside the mark
   const tip = useRef<HTMLDivElement>(null);
-  const at = fromChart && resolveMark(marks, fromChart);
   useLayoutEffect(() => {
     const el = tip.current;
     const cell = plotCell.current;
     if (!el || !cell || !at) return;
     const visible = numbersRoom(cell);
-    const numbers = cell.offsetLeft + cell.offsetWidth + 12;
-    const inColumn = at.mark.kind !== "forts" && visible >= 300;
-    el.style.maxWidth = inColumn ? `${Math.min(numbersWidth + 16, visible)}px` : "";
+    const numbers = cell.offsetLeft + cell.offsetWidth + GAP;
+    // The axis's tooltips, its forts' too, start past its field
+    const clear = fromAxis ? PAST_AXIS : -4;
+    const inColumn = (fromAxis || at.mark.kind !== "forts") && visible >= 300;
+    el.style.maxWidth = inColumn ? `${Math.min(numbersWidth + 16, visible) - clear - 4}px` : "";
     const { offsetWidth: w, offsetHeight: h } = el;
     // Clear of the camps' totals: between them, or past them on the mark's side
     const top = layout.totals.attacking.y + ROW;
     const bottom = layout.totals.defending.y;
     const upper = at.y < layout.front.y + layout.front.h / 2;
     const y =
-      at.mark.kind === "forts"
+      at.mark.kind === "forts" && !inColumn
         ? at.y + 12 + h > layout.height
           ? at.y - 12 - h
           : at.y + 12
@@ -1076,7 +1154,8 @@ export function WarFront({
     const edges = shownEdges(cell);
     const [left, right] = [cell.offsetLeft + edges.left + 4, cell.offsetLeft + edges.right - 4];
     const x = cell.offsetLeft + at.x;
-    // Beside the mark, on whichever side it fits, else clear of it above or below
+    // Beside the mark, on whichever side it fits and on the mark's side of the
+    // axis's row, clear of its field and button; else clear of it above or below
     const beside =
       x + at.r + 14 + w <= right
         ? x + at.r + 14
@@ -1084,11 +1163,21 @@ export function WarFront({
           ? x - at.r - 14 - w
           : null;
     el.style.top = `${
-      inColumn || beside !== null ? y : upper ? at.y + at.r + 10 : at.y - at.r - 10 - h
+      inColumn
+        ? y
+        : beside !== null
+          ? upper
+            ? layout.front.y - 4 - h >= 0
+              ? Math.min(y, layout.front.y - 4 - h)
+              : y
+            : Math.max(y, layout.front.y + layout.front.h + 4)
+          : upper
+            ? at.y + at.r + 10
+            : at.y - at.r - 10 - h
     }px`;
     el.style.left = `${
       inColumn
-        ? Math.max(numbers - 4, Math.min(numbers + numbersWidth + 16, right) - w)
+        ? Math.max(numbers + clear, Math.min(numbers + numbersWidth + 16, right) - w)
         : (beside ?? Math.max(left, Math.min(x - w / 2, right - w)))
     }px`;
   });
@@ -1097,10 +1186,11 @@ export function WarFront({
     // The timeline keeps room on a narrow screen, where the sheet scrolls across
     <div
       ref={front}
-      className={cx(
-        "relative grid gap-x-3",
-        layout.chart ? "grid-cols-[128px_minmax(240px,1fr)_auto]" : "grid-cols-[128px_auto]",
-      )}
+      className="relative grid"
+      style={{
+        gridTemplateColumns: `${NAMES}px ${layout.chart ? "minmax(240px,1fr) " : ""}auto`,
+        columnGap: GAP,
+      }}
     >
       <div className="min-w-0 text-sm">
         {layout.rows.map((row, i) => (
@@ -1123,44 +1213,64 @@ export function WarFront({
         ))}
       </div>
       {layout.chart && (
-        <div
-          ref={plotCell}
-          className="group relative outline-none"
-          // Escape lets go of the mark before it closes the sheet
-          data-takes-escape={keyboard ? "" : undefined}
-          tabIndex={byDate.length > 0 ? 0 : undefined}
-          role="group"
-          aria-roledescription="battle chart"
-          aria-label="Land battles: left and right arrows step through them by date, Home and End go to the first and last, up and down switch camp, Enter goes to one on the map, Escape lets go"
-          onKeyDown={byDate.length > 0 ? onKeyDown : undefined}
-          onFocus={(event) => {
-            if (event.target !== event.currentTarget || !event.target.matches(":focus-visible"))
-              return;
-            if (!keyed) step(byDate[0]);
-          }}
-          onBlur={() => onSelect("focus", "chart", null)}
-        >
+        <div ref={plotCell} className="relative">
+          <div
+            className="group absolute inset-0 outline-none"
+            // Escape lets go of the mark before it closes the sheet
+            data-takes-escape={keyboard ? "" : undefined}
+            tabIndex={byDate.length > 0 ? 0 : undefined}
+            role="group"
+            aria-roledescription="battle chart"
+            aria-label="Land battles: left and right arrows step through them by date, Home and End go to the first and last, up and down switch camp, Enter goes to one on the map and Shift+Enter shows the map on its day, Escape lets go"
+            onKeyDown={byDate.length > 0 ? onKeyDown : undefined}
+            onFocus={(event) => {
+              if (event.target !== event.currentTarget || !event.target.matches(":focus-visible"))
+                return;
+              if (!keyed) step(byDate[0]);
+            }}
+            onBlur={() => onSelect("focus", "chart", null)}
+          >
+            {width > 0 && (
+              <FrontChart
+                layout={layout}
+                marks={marks}
+                years={years}
+                selection={current?.selection ?? null}
+                fromAxis={fromAxis}
+                resting={resting}
+                onPoint={point}
+                onPress={press}
+              />
+            )}
+            {/* The keyboard's ring goes around the swarm, between the camps' rows */}
+            <div
+              aria-hidden
+              className="pointer-events-none absolute -inset-x-1 hidden rounded outline-2 outline-sky-600 group-focus-visible:block"
+              style={{
+                top: layout.totals.attacking.y + ROW,
+                height: layout.totals.defending.y - layout.totals.attacking.y - ROW,
+              }}
+            />
+            <div className="sr-only" aria-live="polite">
+              {keyed ? describe(model, keyed) : ""}
+            </div>
+          </div>
           {width > 0 && (
-            <FrontChart
+            <MapAxis
               layout={layout}
               marks={marks}
-              selection={current?.selection ?? null}
-              onPoint={point}
-              onPress={press}
+              years={years}
+              events={events}
+              day={day}
+              save={save}
+              start={start}
+              scrub={scrub}
+              onScrub={setScrub}
+              onSelect={onSelect}
+              slider={axis}
+              onInView={onAxisInView}
             />
           )}
-          {/* The keyboard's ring goes around the swarm, between the camps' rows */}
-          <div
-            aria-hidden
-            className="pointer-events-none absolute -inset-x-1 hidden rounded outline-2 outline-sky-600 group-focus-visible:block"
-            style={{
-              top: layout.totals.attacking.y + ROW,
-              height: layout.totals.defending.y - layout.totals.attacking.y - ROW,
-            }}
-          />
-          <div className="sr-only" aria-live="polite">
-            {keyed ? describe(model, keyed) : ""}
-          </div>
         </div>
       )}
       <div style={{ "--men": `${men}px` } as React.CSSProperties}>
@@ -1180,18 +1290,320 @@ export function WarFront({
           ref={tip}
           className="pointer-events-none absolute z-20 flex w-max flex-col rounded-md border border-gray-200 bg-white px-2.5 py-2 text-xs text-gray-900 shadow-lg dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
         >
-          <MarkTip mark={at.mark} model={model} />
+          {/* The axis's mark is a day's, the chart's its whole group */}
+          <MarkTip mark={fromAxis ? tipped! : at.mark} model={model} />
         </div>
       )}
     </div>
   );
 }
 
+/**
+ * The axis's row as the map's date: a field named "Map" with the date it
+ * shows, over the war's days. A press or a drag shows the map on the day
+ * under the pointer, snapped to an event near it, and the keys step through
+ * the events. While the map is in the past, a knob and a line mark its day,
+ * and the field's end returns it to the save's date.
+ */
+function MapAxis({
+  layout,
+  marks,
+  years,
+  events,
+  day,
+  save,
+  start,
+  scrub,
+  onScrub,
+  onSelect,
+  slider,
+  onInView,
+}: {
+  layout: FrontLayout;
+  marks: FrontMarks;
+  years: Years;
+  events: WarEvent[];
+  /** The map's day of the war, which may be outside it */
+  day: number;
+  /** The save's day of the war */
+  save: number;
+  /** The map's day of the war's start */
+  start: number;
+  /** The day under the pointer */
+  scrub: number | null;
+  onScrub: (day: number | null) => void;
+  onSelect: (channel: Channel, source: Source, selection: Selection | null) => void;
+  slider: RefObject<HTMLDivElement | null>;
+  onInView: (inView: boolean) => void;
+}) {
+  const { model, head, front, plot, span, dayX } = layout;
+  const { showMapDay, returnToPresent } = useEu4Actions();
+  const store = useEu4Context();
+  const locked = useEu4TimelineLocked();
+  const saveDate = useEu4Meta().date;
+  // Where a touch pressed, until it moves across: it may yet be a scroll
+  const touched = useRef<number | null>(null);
+  // Whether the field shows in the sheet, whose header is pinned above what scrolls
+  const frame = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const observer = new IntersectionObserver(([entry]) => onInView(entry.isIntersecting));
+    observer.observe(frame.current!);
+    return () => {
+      observer.disconnect();
+      onInView(true);
+    };
+  }, [onInView]);
+  const { ink, faint, surface, fg, cursor, edge } = chartColors(isDarkMode());
+
+  const present = day === save;
+  const outside = day < 0 || day > span;
+  const knobX = dayX(Math.min(span, Math.max(0, day)));
+  const preview = scrub !== null && scrub !== day;
+  const mid = front.y + front.h / 2;
+  // The field runs from the names' column to past the chart's cell, where the save date's button is
+  const field = -(NAMES + GAP);
+  const divider = plot.x0 + plot.x1 + 1;
+  const end = plot.x0 + plot.x1 + AXIS_END;
+
+  const dateOf = (x: number) => formatIsoDate(addDays(check(parseDate(model.war.startDate)), x));
+  const valueText = (x: number) => {
+    if (x === save) return `Save date, ${saveDate}`;
+    const event = events.find((e) => e.day === x);
+    const names = [
+      ...(event?.battles ?? []).map((b) => `Battle of ${b.name}`),
+      ...(event?.falls ?? []).map((f) => `${f.name} ${f.retaken ? "retaken" : "taken"}`),
+      ...(event?.peace ? ["Peace"] : []),
+    ];
+    if (names.length === 0) return dateOf(x);
+    return `${dateOf(x)} · ${names[0]}${names.length > 1 ? ` and ${names.length - 1} more` : ""}`;
+  };
+  const markOn = (x: number) => {
+    const mark = eventMark(events, marks, x);
+    return mark && { mark };
+  };
+
+  const point = (x: number | null) => {
+    onScrub(x);
+    onSelect("hover", "axis", x === null ? null : markOn(x));
+  };
+  const at = (event: React.PointerEvent<HTMLDivElement>) =>
+    snapDay(
+      event.clientX - event.currentTarget.getBoundingClientRect().left + plot.x0 - 6,
+      events,
+      layout,
+    );
+  const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    // Nor do the keys that scroll the sheet take the axis away
+    if ([" ", "PageUp", "PageDown"].includes(event.key)) event.preventDefault();
+    const next = axisStep(event.key, event.shiftKey, day, events, { span, save });
+    if (locked || next === null) return;
+    event.preventDefault();
+    // The keys' day shows over the pointer's
+    point(null);
+    onSelect("focus", "axis", markOn(next));
+    if (next !== day) void showMapDay(start + next);
+  };
+
+  // A knob hides the years under it whole
+  const knobs = [
+    ...(present ? [] : [{ x: knobX, r: outside ? 3.5 : 5.5 }]),
+    ...(preview ? [{ x: dayX(scrub), r: 5.5 }] : []),
+  ];
+  const covered = years.filter((year) =>
+    knobs.some(({ x, r }) => x > year.left - r - 3 && x < year.left + year.width + r + 3),
+  );
+  const line = (x: number, solid: boolean) => (
+    <div
+      aria-hidden
+      className="pointer-events-none absolute left-0 w-0"
+      style={{
+        top: head.y + head.h,
+        height: layout.height - head.y - head.h,
+        borderLeft: `1px ${solid ? "solid" : "dashed"} ${solid ? cursor : ink}`,
+        transform: `translateX(${x - 0.5}px)`,
+      }}
+    />
+  );
+  const knob = (x: number, style: React.CSSProperties) => (
+    <div
+      aria-hidden
+      className="pointer-events-none absolute top-0 left-0 rounded-full"
+      style={{ ...style, transform: `translate(${x}px, ${mid}px) translate(-50%, -50%)` }}
+    />
+  );
+  return (
+    <>
+      {covered.map((year) => (
+        <div
+          key={year.text}
+          aria-hidden
+          className="pointer-events-none absolute"
+          style={{
+            left: year.left - 2,
+            width: year.width + 4,
+            top: mid - 8,
+            height: 16,
+            background: surface,
+          }}
+        />
+      ))}
+      {/* The map's day through every lane while it's in the war, and the pointer's */}
+      {!present && !outside && line(knobX, true)}
+      {preview && line(dayX(scrub), false)}
+      <div
+        ref={slider}
+        role="slider"
+        tabIndex={0}
+        aria-label="Map date: left and right arrows step through the war's battles, forts and peace, and right arrow after the peace returns to the save date; Shift+arrows step a day; Home goes to the war's first day and End to its last front"
+        aria-valuemin={0}
+        aria-valuemax={span}
+        aria-valuenow={Math.min(span, Math.max(0, day))}
+        aria-valuetext={valueText(day)}
+        aria-disabled={locked || undefined}
+        // A vertical swipe scrolls the sheet, and a horizontal one scrubs
+        className="peer absolute touch-pan-y outline-none select-none"
+        style={{
+          left: plot.x0 - 6,
+          width: divider - plot.x0 + 6,
+          top: front.y,
+          height: front.h,
+          cursor: locked ? "default" : "ew-resize",
+        }}
+        onPointerDown={(event) => {
+          if (event.button !== 0 || locked) return;
+          event.currentTarget.setPointerCapture(event.pointerId);
+          event.currentTarget.focus({ preventScroll: true });
+          const next = at(event);
+          point(next);
+          touched.current = event.pointerType === "touch" ? event.clientX : null;
+          if (touched.current === null) void showMapDay(start + next);
+        }}
+        onPointerMove={(event) => {
+          if (locked) return;
+          const next = at(event);
+          point(next);
+          // A drag shows the map on each new day it passes, a touch's once it moves across
+          if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+          if (touched.current !== null && Math.abs(event.clientX - touched.current) < 8) return;
+          touched.current = null;
+          if (next !== day) void showMapDay(start + next);
+        }}
+        // A tap shows the map on its day as it lifts
+        onPointerUp={(event) => {
+          if (touched.current !== null) void showMapDay(start + at(event));
+          touched.current = null;
+        }}
+        // The sheet took the touch to scroll
+        onPointerCancel={() => {
+          touched.current = null;
+          point(null);
+        }}
+        onPointerLeave={(event) =>
+          !event.currentTarget.hasPointerCapture(event.pointerId) && point(null)
+        }
+        onKeyDown={onKeyDown}
+        // The keyboard's focus shows the event on the map's day, read from the
+        // store as a return to the save date moves focus here before it renders
+        onFocus={(event) => {
+          if (!event.currentTarget.matches(":focus-visible")) return;
+          const { mapMode, requestedDay } = store.getState();
+          onSelect(
+            "focus",
+            "axis",
+            markOn(dateEnabledMapMode(mapMode) ? requestedDay - start : save),
+          );
+        }}
+        onBlur={() => onSelect("focus", "axis", null)}
+      />
+      {/* The field's frame, darker under the pointer and ringed for the keyboard */}
+      <div
+        ref={frame}
+        aria-hidden
+        className="pointer-events-none absolute rounded-md border border-slate-300 peer-hover:border-gray-500 peer-focus-visible:border-gray-500 peer-focus-visible:outline-2 peer-focus-visible:outline-sky-600 dark:border-slate-700 dark:peer-hover:border-slate-400 dark:peer-focus-visible:border-slate-400"
+        style={{ left: field, width: end - field, top: front.y, height: front.h }}
+      />
+      {[-1, divider].map((x) => (
+        <div
+          key={x}
+          aria-hidden
+          className="pointer-events-none absolute w-px bg-slate-300 dark:bg-slate-700"
+          style={{ left: x, top: front.y + 1, height: front.h - 2 }}
+        />
+      ))}
+      {!present &&
+        knob(
+          knobX,
+          outside
+            ? { width: 7, height: 7, background: faint }
+            : {
+                width: 11,
+                height: 11,
+                background: cursor,
+                border: `2px solid ${surface}`,
+                boxShadow: `0 0 0 1px ${edge}`,
+              },
+        )}
+      {preview &&
+        knob(dayX(scrub), {
+          width: 11,
+          height: 11,
+          background: surface,
+          border: `1.5px solid ${fg}`,
+        })}
+      {/* "Map" and its date, which a press focuses the axis from */}
+      <div
+        className="absolute flex items-baseline gap-1.5 overflow-hidden pr-1.5 pl-2 whitespace-nowrap tabular-nums select-none"
+        style={{ left: field, width: NAMES + GAP - 1, top: front.y, height: front.h }}
+        onPointerDown={(event) => {
+          event.preventDefault();
+          slider.current?.focus();
+        }}
+      >
+        <span
+          className="text-xs text-gray-600 dark:text-slate-400"
+          style={{ lineHeight: `${front.h}px` }}
+        >
+          Map
+        </span>
+        <span
+          className={cx(
+            "text-[13px]",
+            preview ? muted : !present && "font-bold text-gray-900 dark:text-slate-100",
+          )}
+          style={{ lineHeight: `${front.h}px` }}
+        >
+          {preview ? dateOf(scrub) : present ? "" : dateOf(day)}
+        </span>
+      </div>
+      <button
+        type="button"
+        disabled={present || locked}
+        title={present ? undefined : `Save date (${saveDate})`}
+        aria-label="Return to the save date"
+        className="absolute grid size-6 place-items-center rounded text-gray-500 focus-visible:outline-2 focus-visible:outline-sky-600 enabled:cursor-pointer enabled:hover:bg-gray-100 enabled:hover:text-gray-900 disabled:opacity-40 dark:text-slate-400 dark:enabled:hover:bg-slate-800 dark:enabled:hover:text-slate-100"
+        style={{ left: divider + 2, top: mid - 12 }}
+        // Focus stays on the axis
+        onPointerDown={(event) => event.preventDefault()}
+        onClick={() => {
+          onSelect("focus", "axis", null);
+          void returnToPresent();
+          slider.current?.focus({ preventScroll: true });
+        }}
+      >
+        <SkipEndIcon />
+      </button>
+    </>
+  );
+}
+
 const chartColors = (isDark: boolean) => ({
   ink: isDark ? "#94a3b8" : "#6b7280",
-  line: isDark ? "#334155" : "#d1d5db",
   surface: isDark ? "#0f172a" : "#fff",
   fg: isDark ? "#e2e8f0" : "#111827",
+  faint: isDark ? "#64748b" : "#9ca3af",
+  /** The map's day: its knob, edged as the timeline's, and its line through the chart */
+  cursor: isDark ? "#cbd5e1" : "#374151",
+  edge: isDark ? "rgba(0,0,0,.9)" : "rgba(15,23,42,.55)",
 });
 
 /**
@@ -1204,15 +1616,24 @@ const chartColors = (isDark: boolean) => ({
 function FrontChart({
   layout,
   marks,
+  years,
   selection,
+  fromAxis,
+  resting,
   onPoint,
   onPress,
 }: {
   layout: FrontLayout;
   marks: FrontMarks;
+  years: Years;
   selection: Selection | null;
+  /** Whether the selection is the axis's, which marks its day itself */
+  fromAxis: boolean;
+  /** The mark on the map's day, boxed while nothing is in focus */
+  resting: Mark | null;
   onPoint: (mark: Mark | null) => void;
-  onPress: (mark: Mark) => void;
+  /** A press on a mark, with Shift or not */
+  onPress: (mark: Mark, shift: boolean) => void;
 }) {
   const isDark = isDarkMode();
   const top = layout.head.y + layout.head.h;
@@ -1226,16 +1647,9 @@ function FrontChart({
   const option = useMemo((): EChartsOption => {
     const { model, front, plot } = layout;
     const ongoing = !model.war.endDate;
-    const { ink, line, surface } = chartColors(isDark);
+    const { ink, surface } = chartColors(isDark);
     const Y = (y: number) => y - top;
-    const font = `12px "Public Sans", system-ui, sans-serif`;
-
-    const hline = (y: number) => ({
-      type: "line" as const,
-      shape: { x1: plot.x0, y1: Y(y), x2: plot.x1, y2: Y(y) },
-      style: { stroke: line, lineWidth: 1 },
-    });
-    const children: Element[] = [hline(front.y), hline(front.y + front.h)];
+    const children: Element[] = [];
 
     for (const lane of marks.lanes) {
       const color = campColor(lane.attacking);
@@ -1338,7 +1752,7 @@ function FrontChart({
 
     // The years, haloed over the naval ticks, with a small tick under those between the ends
     const middle = Y(front.y + front.h / 2);
-    for (const label of axisLabels(model, plot, textWidth(font))) {
+    for (const label of years) {
       children.push({
         type: "text",
         z2: 10,
@@ -1347,7 +1761,7 @@ function FrontChart({
         style: {
           text: label.text,
           fill: ink,
-          font,
+          font: FONT,
           align: label.align,
           verticalAlign: "middle",
           stroke: surface,
@@ -1380,7 +1794,7 @@ function FrontChart({
         },
       ],
     };
-  }, [layout, marks, top, isDark]);
+  }, [layout, marks, years, top, isDark]);
 
   const onInit = (chart: echarts.ECharts) => {
     const zr = chart.getZr();
@@ -1388,7 +1802,7 @@ function FrontChart({
       const { layout, marks } = latest.current;
       // A finger is less precise than a pointer
       const coarse = matchMedia("(pointer: coarse)").matches;
-      return pickMark(layout, marks, x, y + top, coarse ? { sea: 22, forts: 22 } : undefined);
+      return pickMark(layout, marks, x, y + top, coarse ? 22 : undefined);
     };
     zr.on("mousemove", (e) => {
       const mark = pick(e.offsetX, e.offsetY);
@@ -1398,7 +1812,7 @@ function FrontChart({
     zr.on("globalout", () => latest.current.onPoint(null));
     zr.on("click", (e) => {
       const mark = pick(e.offsetX, e.offsetY);
-      if (mark) latest.current.onPress(mark);
+      if (mark) latest.current.onPress(mark, (e.event as MouseEvent).shiftKey);
     });
   };
 
@@ -1406,24 +1820,36 @@ function FrontChart({
   return (
     <>
       <EChart option={option} onInit={onInit} className="absolute inset-x-0" style={style} />
-      <FrontFocusLayer layout={layout} marks={marks} selection={selection} style={style} />
+      <FrontFocusLayer
+        layout={layout}
+        marks={marks}
+        selection={selection}
+        fromAxis={fromAxis}
+        resting={resting}
+        style={style}
+      />
     </>
   );
 }
 
 /**
  * What's in focus over the chart, so a hover draws only this: the battles
- * that stand out over a veil on the rest, and a lane's forts in a ring.
+ * that stand out over a veil on the rest, and a lane's forts in a ring. At
+ * rest, the mark on the map's day is ringed alone, without a veil.
  */
 function FrontFocusLayer({
   layout,
   marks,
   selection,
+  fromAxis,
+  resting,
   style,
 }: {
   layout: FrontLayout;
   marks: FrontMarks;
   selection: Selection | null;
+  fromAxis: boolean;
+  resting: Mark | null;
   style: { top: number; height: number };
 }) {
   const on = selection && "mark" in selection ? selection.mark : null;
@@ -1441,7 +1867,66 @@ function FrontFocusLayer({
   const dims = member !== null || on?.kind === "land" || on?.kind === "sea";
   const at = on && resolveMark(marks, on);
   const group = at && "group" in at ? at.group : undefined;
-  if (!dims && !at) return null;
+  const box = (lane: FortGroup, xs: number[]) => (
+    <rect
+      x={xs[0] - 7}
+      y={Y(lane.y) - 8}
+      width={xs.at(-1)! - xs[0] + 14}
+      height={16}
+      rx={4}
+      fill="none"
+      stroke={fg}
+      strokeWidth={1.25}
+    />
+  );
+  const rest = (() => {
+    switch (resting?.kind) {
+      case "land": {
+        const circle = marks.circles.find((x) => x.battle === resting.battle);
+        return (
+          circle && (
+            <circle
+              cx={circle.x}
+              cy={Y(circle.y)}
+              r={circle.r + 2}
+              fill="none"
+              stroke={fg}
+              strokeWidth={1.5}
+            />
+          )
+        );
+      }
+      case "sea": {
+        const tick = marks.sea.find((x) => x.battles.includes(resting.battles[0]));
+        return (
+          tick && (
+            <line
+              x1={tick.x}
+              y1={Y(tick.y0)}
+              x2={tick.x}
+              y2={Y(tick.y1)}
+              stroke={fg}
+              strokeWidth={2}
+            />
+          )
+        );
+      }
+      // Only the day's forts of their mark
+      case "forts": {
+        const lane = marks.forts.find(
+          (x) => x.lane === resting.lane && x.falls.includes(resting.falls[0]),
+        );
+        return (
+          lane &&
+          box(
+            lane,
+            lane.xs.filter((_, i) => resting.falls.includes(lane.falls[i])),
+          )
+        );
+      }
+    }
+  })();
+  if (!dims && !at && !rest) return null;
   return (
     <svg
       aria-hidden
@@ -1465,8 +1950,8 @@ function FrontFocusLayer({
           ))}
         </>
       )}
-      {/* The date of the mark in focus, through every lane, over the veil */}
-      {at && (
+      {/* The date of the mark in focus, through every lane, over the veil; the axis marks its own day */}
+      {at && !fromAxis && (
         <line
           x1={at.x}
           y1={0}
@@ -1526,18 +2011,8 @@ function FrontFocusLayer({
           })}
         </>
       )}
-      {group && (
-        <rect
-          x={group.xs[0] - 7}
-          y={Y(group.y) - 8}
-          width={group.xs.at(-1)! - group.xs[0] + 14}
-          height={16}
-          rx={4}
-          fill="none"
-          stroke={fg}
-          strokeWidth={1.25}
-        />
-      )}
+      {group && box(group, group.xs)}
+      {rest}
     </svg>
   );
 }

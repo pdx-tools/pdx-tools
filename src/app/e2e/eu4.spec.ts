@@ -246,3 +246,88 @@ test("replace what it costs to expand infrastructure", async ({ page }) => {
   await expect(cost).toHaveText(calculatedCost);
   await expect(manaCosts).toHaveText(calculated);
 });
+
+test("a war report shows the map on a day of the war, and back", async ({ page }) => {
+  await openSave(page, "eu4", "ita1.eu4");
+  const present = (await campaignDate(page).getAttribute("aria-valuenow"))!;
+  await clickSideBar(page, "World charts");
+  await page.getByRole("dialog").getByRole("combobox").first().click();
+  await page.getByRole("option", { name: "Wars and Battles" }).click();
+  const war = "Bohemian Conquest of Ostmark";
+  await page.getByRole("row").filter({ hasText: war }).getByRole("cell").first().click();
+  const report = page.getByRole("dialog", { name: war });
+  const chart = report.getByRole("group", { name: /^Land battles/ });
+  const axis = report.getByRole("slider", { name: /^Map date/ });
+  const back = report.getByRole("button", { name: "Return to the save date" });
+  await expect(axis).toHaveAttribute("aria-valuetext", /^Save date, /);
+  await expect(back).toBeDisabled();
+
+  // The chart's keys step through its battles and go to them on the map, and leave the date
+  await chart.focus();
+  for (const key of ["ArrowRight", "Home", "ArrowUp", "End", "Enter"]) {
+    await page.keyboard.press(key);
+  }
+  await expect(campaignDate(page)).toHaveAttribute("aria-valuenow", present);
+
+  // Shift+Enter shows the map on the last battle's day, which the axis reads
+  await page.keyboard.press("Shift+Enter");
+  await expect(axis).toHaveAttribute("aria-valuetext", /^\d{4}-\d{2}-\d{2} · Battle of /);
+
+  // The axis's keys step from the war's first day through its events, past the peace to the
+  // save's date, and the map's timeline leaves them be
+  const [start, end] = (await report.getByText(/^\d{4}-\d{2}-\d{2}$/).allInnerTexts()).slice(0, 2);
+  await axis.focus();
+  await page.keyboard.press("Home");
+  await expect(axis).toHaveAttribute("aria-valuetext", start);
+  await page.keyboard.press("ArrowRight");
+  await expect(axis).toHaveAttribute(
+    "aria-valuetext",
+    /^\d{4}-\d{2}-\d{2} · (Battle of .+|.+ (re)?taken)/,
+  );
+  await page.keyboard.press("End");
+  await page.keyboard.press("ArrowRight");
+  await expect(axis).toHaveAttribute("aria-valuetext", `${end} · Peace`);
+  await page.keyboard.press("ArrowRight");
+  await expect(axis).toHaveAttribute("aria-valuetext", /^Save date, /);
+  await expect(campaignDate(page)).toHaveAttribute("aria-valuenow", present);
+
+  // A press on the axis shows the map on an event near it, here the peace at its end, and
+  // Shift+click on a battle's row on its day
+  const { width } = (await axis.boundingBox())!;
+  await axis.click({ position: { x: width - 2, y: 7 } });
+  await expect(axis).toHaveAttribute("aria-valuetext", `${end} · Peace`);
+  const row = report
+    .getByRole("row")
+    .filter({ hasText: /^\d{4}-\d{2}-\d{2}/ })
+    .nth(1);
+  const fought = (await row.getByRole("cell").first().innerText()).slice(0, 10);
+  await row
+    .getByRole("cell")
+    .first()
+    .click({ modifiers: ["Shift"] });
+  await expect(axis).toHaveAttribute("aria-valuetext", new RegExp(`^${fought}`));
+
+  // The header names the map's date while the axis is scrolled away
+  const named = report.getByText(`Map ${fought}`);
+  await report.getByRole("row").last().scrollIntoViewIfNeeded();
+  await expect(named).toBeVisible();
+  await axis.scrollIntoViewIfNeeded();
+  await expect(named).toBeHidden();
+
+  // The axis's end returns the map to the save's date, and keeps the axis's focus
+  await back.click();
+  await expect(campaignDate(page)).toHaveAttribute("aria-valuenow", present);
+  await expect(back).toBeDisabled();
+  await expect(axis).toBeFocused();
+
+  // So does the header's, focusing the axis
+  await row
+    .getByRole("cell")
+    .first()
+    .click({ modifiers: ["Shift"] });
+  await report.getByRole("row").last().scrollIntoViewIfNeeded();
+  await expect(named).toBeVisible();
+  await report.getByRole("button", { name: "Return to the save date" }).first().click();
+  await expect(campaignDate(page)).toHaveAttribute("aria-valuenow", present);
+  await expect(axis).toBeFocused();
+});

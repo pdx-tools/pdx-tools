@@ -72,7 +72,7 @@ type DataTableProps<TData extends RowData> = {
   onRow?: {
     hover?: (row: TData | null) => void;
     focus?: (row: TData | null) => void;
-    press: (row: TData) => void;
+    press: (row: TData, event: { shiftKey: boolean }) => void;
   };
 } & Omit<Partial<AppTableOptions<TData>>, "columns" | "data"> &
   ComponentProps<typeof Table>;
@@ -304,14 +304,21 @@ export function DataTable<TData extends RowData & Partial<{ rowSpan: number }>>(
                     "cursor-pointer duration-0 hover:bg-gray-200/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-600 has-[[data-focused]]:bg-gray-200 dark:hover:bg-gray-600/50 dark:has-[[data-focused]]:bg-gray-600/50",
                   onMouseEnter: () => onRow.hover?.(row.original),
                   onFocus: () => onRow.focus?.(row.original),
+                  // Shift+click is a press of its own, so it doesn't extend the text
+                  // selection, but the row still takes focus as a click would
+                  onMouseDown: (event: React.MouseEvent<HTMLTableRowElement>) => {
+                    if (!event.shiftKey) return;
+                    event.preventDefault();
+                    event.currentTarget.focus({ preventScroll: true });
+                  },
                   onClick: (event: React.MouseEvent<HTMLTableRowElement>) => {
-                    if (pressesRow(event)) onRow.press(row.original);
+                    if (pressesRow(event)) onRow.press(row.original, event);
                   },
                   onKeyDown: (event: React.KeyboardEvent<HTMLTableRowElement>) => {
                     if (event.target !== event.currentTarget) return;
                     if (event.key !== "Enter" && event.key !== " ") return;
                     event.preventDefault();
-                    onRow.press(row.original);
+                    onRow.press(row.original, event);
                   },
                 })}
               >
