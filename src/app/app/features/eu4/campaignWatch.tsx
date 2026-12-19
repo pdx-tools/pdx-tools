@@ -5,6 +5,7 @@ import { localSaveRegistry, registerLocalSaves } from "@/features/campaign/local
 import { readSaveIdentity } from "@/features/campaign/reader";
 import { fileVersion, localSaveName, sameFileVersion } from "@/features/campaign/types";
 import type { FileVersion, LocalSaveRef, OpenSave, PlaythroughId } from "@/features/campaign/types";
+import { analysisAdmission } from "@/features/campaign/analysis/admission";
 import { isAnalysisPaused } from "@/features/campaign/analysis/analysisState";
 import { captureException } from "@/lib/captureException";
 import { emitEvent } from "@/lib/events";
@@ -147,7 +148,7 @@ export async function startWatching(
     },
   });
   // Watching charts each write, so the campaign's other files are read too.
-  // A paused campaign stays paused, such as after the player stopped an import.
+  // A paused campaign stays paused, such as after its memory ran out.
   const history = useEu4History.getState();
   if (!history.analysisEnabledCampaigns.includes(playthroughId))
     history.enableAnalysis(playthroughId);
@@ -217,13 +218,14 @@ export function Eu4CampaignWatch({ open }: { open: OpenSave | null }) {
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const poll = async () => {
+      const started = Date.now();
       try {
         // A read of an earlier loop can still run, such as after a quick stop and start.
         await (reading ??= readWrite(() => latest.current).finally(() => (reading = null)));
       } catch (error) {
         captureException(error, { tags: { msg: "file-watcher" } });
       } finally {
-        if (!stopped) timer = setTimeout(poll, POLL_MS);
+        if (!stopped) timer = setTimeout(poll, Math.max(0, started + POLL_MS - Date.now()));
       }
     };
     void poll();
@@ -304,11 +306,14 @@ export async function readWrite(context: () => WatchContext) {
   };
 
   const { store, opening } = context();
-  // A paused campaign, such as after a failure or Stop, keeps no new figures until it resumes.
-  const history = useEu4History.getState();
-  const keep =
-    history.analysisEnabledCampaigns.includes(watching.playthroughId) &&
-    !isAnalysisPaused(history, watching.playthroughId);
+  // A paused campaign, such as after a failure, keeps no new figures until it resumes.
+  const keeps = () => {
+    const history = useEu4History.getState();
+    return (
+      history.analysisEnabledCampaigns.includes(watching.playthroughId) &&
+      !isAnalysisPaused(history, watching.playthroughId)
+    );
+  };
   // Only a navigation to another save ends the view's following; a failed parse does not.
   const viewFollows = store.getState().save.input === view.ref && opening === null;
   // A write of another file than the view's, such as after the view failed on a newer save.
@@ -362,7 +367,7 @@ export async function readWrite(context: () => WatchContext) {
     if (isWatchedOpen(now, context().open) || !registered?.version) return;
     if (!sameFileVersion(registered.version, file)) await localSaveRegistry.verify(entry.id);
   };
-  if (!keep) return readDate();
+  if (!keeps()) return readDate();
   const read = useEu4History.getState().sources[entry.id];
   if (read && sameFileVersion(read.version, version) && current()) {
     // Analysis read the file before the watch began, also in an earlier run: that point starts this run.
@@ -375,7 +380,14 @@ export async function readWrite(context: () => WatchContext) {
   }
   if ((read && sameFileVersion(read.version, version)) || failedBefore(watchRun.doneFigures))
     return readDate();
+  // The write goes next after the import that runs now, such as a batch of uploads. During a
+  // longer one, each poll lets the view follow the next write, then waits again.
+  await Promise.race([
+    analysisAdmission().idle(),
+    new Promise((resolve) => setTimeout(resolve, POLL_MS)),
+  ]);
   if (!current()) return;
+  if (!keeps()) return readDate();
   // The file as the player opened it starts the run; the game did not go back.
   const start =
     !moved && !!watching.startVersion && sameFileVersion(watching.startVersion, version);

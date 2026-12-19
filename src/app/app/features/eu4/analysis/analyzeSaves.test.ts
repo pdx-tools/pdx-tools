@@ -1,47 +1,61 @@
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   analyze: vi.fn(),
-  session: new AbortController(),
   state: { pausedCampaigns: {} as Record<string, string> },
-  uploads: [{ saveId: "u", name: "u.eu4" }],
 }));
 vi.mock("./analyzeCampaign", () => ({ analyzeEu4Campaign: mocks.analyze }));
-vi.mock("./analysisClient", () => ({ eu4Analysis: { signal: () => mocks.session.signal } }));
-vi.mock("./campaignSaves", () => ({ pendingUploads: () => mocks.uploads }));
 vi.mock("./store", () => ({ useEu4History: { getState: () => mocks.state } }));
 import { IMPORT_BUSY_ERROR, analysisAdmission } from "@/features/campaign/analysis/admission";
 import { readEu4Uploads } from "./analyzeSaves";
 
-const busy = Object.assign(Error("busy"), { name: IMPORT_BUSY_ERROR });
+const a = { saveId: "a", name: "a.eu4" };
+const b = { saveId: "b", name: "b.eu4" };
 
-/**
- * Press Read uploads while the local saves are read, run `during` in the
- * wait, then end that read. Returns how many times analysis ran.
- */
-async function readAfterBusy(during: () => void) {
-  mocks.analyze.mockReset();
-  mocks.session = new AbortController();
+beforeEach(() => {
+  mocks.analyze.mockReset().mockResolvedValue(undefined);
   mocks.state.pausedCampaigns = {};
-  mocks.uploads = [{ saveId: "u", name: "u.eu4" }];
-  mocks.analyze.mockRejectedValueOnce(busy).mockResolvedValue(undefined);
-  const lease = analysisAdmission().acquireImport();
-  const reading = readEu4Uploads([], "campaign");
-  await vi.waitFor(() => expect(mocks.analyze).toHaveBeenCalledTimes(1));
-  during();
-  lease.release();
-  await reading;
-  return mocks.analyze.mock.calls.length;
-}
-
-it("reads the uploads after another import ends", async () => {
-  expect(await readAfterBusy(() => {})).toBe(2);
-  expect(mocks.analyze).toHaveBeenLastCalledWith([], "campaign", [{ saveId: "u", name: "u.eu4" }]);
 });
 
-it("does not read after a pause, a campaign change or a read of the same uploads", async () => {
-  expect(await readAfterBusy(() => (mocks.state.pausedCampaigns = { campaign: "stopped" }))).toBe(
-    1,
+it("reads batch after batch, and again the one that another import was faster than", async () => {
+  mocks.analyze.mockRejectedValueOnce(Object.assign(Error("busy"), { name: IMPORT_BUSY_ERROR }));
+  const batches = [[a], [a], [b], []];
+  await readEu4Uploads("campaign", () => batches.shift()!, new AbortController().signal);
+  expect(mocks.analyze.mock.calls).toEqual([
+    [[], "campaign", [a]],
+    [[], "campaign", [a]],
+    [[], "campaign", [b]],
+  ]);
+});
+
+it("chooses the uploads once another import ends, unless reading ended or paused meanwhile", async () => {
+  /** Ask to read during another import, run `during`, then end that import. */
+  const readAfterImport = async (during: (reading: AbortController) => void) => {
+    const lease = analysisAdmission().acquireImport();
+    const reading = new AbortController();
+    const next = vi.fn(() => []);
+    const done = readEu4Uploads("campaign", next, reading.signal);
+    during(reading);
+    expect(next).not.toHaveBeenCalled();
+    lease.release();
+    await done;
+    return next.mock.calls.length;
+  };
+  expect(await readAfterImport(() => {})).toBe(1);
+  expect(await readAfterImport((reading) => reading.abort())).toBe(0);
+  expect(await readAfterImport(() => (mocks.state.pausedCampaigns = { campaign: "stopped" }))).toBe(
+    0,
   );
-  expect(await readAfterBusy(() => mocks.session.abort())).toBe(1);
-  expect(await readAfterBusy(() => (mocks.uploads = []))).toBe(1);
+});
+
+it("lets another that waited for the same import go first", async () => {
+  const lease = analysisAdmission().acquireImport();
+  const order: string[] = [];
+  const next = () => (order.push("uploads"), []);
+  const done = readEu4Uploads("campaign", next, new AbortController().signal);
+  void analysisAdmission()
+    .idle()
+    .then(() => order.push("write"));
+  lease.release();
+  await done;
+  expect(order).toEqual(["write", "uploads"]);
 });

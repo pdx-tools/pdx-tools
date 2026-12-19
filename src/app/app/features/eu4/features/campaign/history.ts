@@ -1,4 +1,6 @@
 import type { LineageCell } from "@/wasm/wasm_eu4";
+import { dayNumber } from "@/features/timeline/date";
+import type { DateComponents } from "@/features/timeline/date";
 import { DAY_LABELS, MONTH_LABELS, YEAR_LABELS } from "./timeTicks";
 
 /**
@@ -388,13 +390,9 @@ export function distinctTexts(
   return texts;
 }
 
-/** The days that the chart's axis spans: the read saves and those not read yet. */
-export function axisBounds(
-  days: readonly number[],
-  pending: readonly { day: number }[] | null,
-): [number, number] {
-  const unread = (pending ?? []).map((x) => x.day);
-  return [Math.min(days[0], ...unread), Math.max(days[days.length - 1], ...unread)];
+/** The days that the time axis spans: the first and the last known save's, read or not. */
+export function knownSpan(saves: readonly { date: DateComponents }[]): [number, number] {
+  return [dayNumber(saves[0].date), dayNumber(saves[saves.length - 1].date)];
 }
 
 /**

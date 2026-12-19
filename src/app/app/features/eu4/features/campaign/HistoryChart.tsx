@@ -19,9 +19,8 @@ import { placeRows, saveLabels, valueScale } from "./history";
 import type { ValueScale } from "./history";
 import { historyOption, lineSeriesIds, nearestColumn, palettes, plotMap } from "./historyOption";
 import type { ChartLine, Comparison, Palette, PlotMap } from "./historyOption";
-import { Hover, Marks, PendingMark, ROW, TOP } from "./HistoryOverlay";
-import { byStatus } from "./HistoryOverlay";
-import type { PendingSave } from "./HistoryOverlay";
+import { Hover, Marks, PendingMarks, ROW, TOP } from "./HistoryOverlay";
+import type { AxisMarks } from "./HistoryOverlay";
 import {
   HEAD_HEIGHT,
   SPLIT_WIDTH,
@@ -37,7 +36,8 @@ import { laneBars } from "./wars";
 import type { LaneWar } from "./wars";
 
 const AXIS = 34;
-const MARKS = 14;
+/** What the marks of the saves not drawn add under the axis, with or without a mark. */
+const MARKS = 4;
 const SLIDER = 22;
 /** Rows that would move further than this from their values stand as a list. */
 const MOST_PUSH = 40;
@@ -88,12 +88,13 @@ export type HistoryChartProps = {
   /** The standings row with keyboard focus. */
   onFocusRow: (key: string | null) => void;
   onZoom: (view: [number, number] | null) => void;
-  /** Every known save while some is not read, or not in the answers on screen. */
-  pending?: readonly PendingSave[] | null;
+  marks: AxisMarks;
   /** What stands in the plot of one save, where the next ones come. */
   next?: React.ReactNode;
   /** The days that the axis spans: every known save, read or not. */
   axis: readonly [number, number];
+  /** How many saves are known, read or not. */
+  known: number;
   /** The plot takes the height that the parent gives, as a chart beside a table does. */
   fill?: boolean;
   /**
@@ -162,13 +163,9 @@ export function HistoryChart(props: HistoryChartProps) {
   );
   const { sparse, long, open, tick } = props;
   const narrow = width < 600;
-  const n = days.length;
-  const pending = props.pending;
   // The axis spans every known save; the option follows these two numbers only.
   const [first, last] = props.axis;
   const extent = useMemo((): [number, number] => [first, last], [first, last]);
-  // Saves not read yet are drawn last, so a read save of a near date never hides one.
-  const marks = useMemo(() => pending && byStatus(pending), [pending]);
   const from = props.view?.[0] ?? extent[0];
   // One save alone still has a span, as ECharts gives one to an axis whose bounds are equal.
   const to = Math.max(props.view?.[1] ?? extent[1], from + 1);
@@ -209,18 +206,16 @@ export function HistoryChart(props: HistoryChartProps) {
   const plotWidth = Math.max(40, width - left - tableWidth - fan);
   const liveCount = rows.filter((row) => !row.gone).length;
   const zoomed = props.view !== null;
-  const slider = n > STRIP_SAVES || zoomed;
-  // The marks of the saves not read yet sit between the axis and its labels, then the lane.
-  const markRoom = pending ? MARKS : 0;
+  const slider = props.known > STRIP_SAVES || zoomed;
   const lane = props.lane ?? null;
   // The lane grows a row for each war that runs at once, from three on, once the wars come.
   const [laneRows, setLaneRows] = useState(1);
   const laneRoom = lane ? laneRoomFor(laneRows) : 0;
   // 384 px (330 narrow), grown to at most 520 px where the drawer has the room.
   const base = narrow ? 330 : 384;
-  const grown = Math.min(520, size.room - AXIS - (slider ? SLIDER : 0) - 96);
+  const grown = Math.min(520, size.room - AXIS - (slider ? SLIDER : 0) - 104);
   const plotHeight = fill
-    ? Math.max(FILL_LEAST, size.height - TOP - AXIS - markRoom - laneRoom - (slider ? SLIDER : 0))
+    ? Math.max(FILL_LEAST, size.height - TOP - AXIS - MARKS - laneRoom - (slider ? SLIDER : 0))
     : world
       ? narrow
         ? 220
@@ -371,7 +366,7 @@ export function HistoryChart(props: HistoryChartProps) {
       typeof window === "undefined" ? "sans-serif" : getComputedStyle(document.body).fontFamily,
     [],
   );
-  const chartHeight = TOP + plotHeight + AXIS + markRoom + laneRoom + (slider ? SLIDER : 0);
+  const chartHeight = TOP + plotHeight + AXIS + MARKS + laneRoom + (slider ? SLIDER : 0);
   const option = useMemo(
     () =>
       historyOption({
@@ -392,7 +387,7 @@ export function HistoryChart(props: HistoryChartProps) {
         font,
         height: chartHeight,
         extent,
-        labelMargin: 10 + markRoom + laneRoom,
+        labelMargin: 10 + MARKS + laneRoom,
         session: props.session,
       }),
     [
@@ -414,7 +409,6 @@ export function HistoryChart(props: HistoryChartProps) {
       font,
       chartHeight,
       extent,
-      markRoom,
       laneRoom,
     ],
   );
@@ -635,17 +629,7 @@ export function HistoryChart(props: HistoryChartProps) {
         dark={dark}
         format={props.format}
       />
-      {marks?.map((x, i) =>
-        x.day < live.from || x.day > live.to ? null : (
-          <span
-            key={i}
-            className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2"
-            style={{ left: live.x(x.day), top: TOP + plotHeight + 10 }}
-          >
-            <PendingMark status={x.status} />
-          </span>
-        ),
-      )}
+      <PendingMarks marks={props.marks} map={live} />
       <Hover
         column={hover}
         map={live}
@@ -677,7 +661,7 @@ export function HistoryChart(props: HistoryChartProps) {
             lane={{ ...lane, tag: lane.tag }}
             onRows={setLaneRows}
             map={live}
-            top={TOP + plotHeight + markRoom + LANE_GAP}
+            top={TOP + plotHeight + MARKS + LANE_GAP}
             color={
               drawn.find((line) => line.key === lane.key)?.colors.findLast(Boolean) ??
               palette.accent

@@ -3,6 +3,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   worker: { eu4Reparse: vi.fn(), eu4GetCountries: vi.fn(async () => []) },
   importWrite: vi.fn(),
+  readUploads: vi.fn(),
   /** The campaign of a file's contents; a save that the game still writes throws. */
   readIdentity: vi.fn(async (_game: string, file: File) => {
     const text = await file.text();
@@ -15,6 +16,7 @@ vi.mock("@/features/campaign/reader", () => ({
 }));
 vi.mock("./worker/getEu4Worker", () => ({ getEu4Worker: () => mocks.worker }));
 vi.mock("./analysis/analyzeCampaign", () => ({
+  analyzeEu4Campaign: (...args: unknown[]) => mocks.readUploads(...args),
   importEu4Write: (...args: unknown[]) => mocks.importWrite(...args),
 }));
 vi.mock("./store", () => ({ useEu4Context: () => null }));
@@ -22,10 +24,12 @@ vi.mock("@/features/campaign/CampaignProvider", () => ({ useCampaignNavigation: 
 vi.mock("@/lib/toast", () => ({ toast: { info: vi.fn() } }));
 vi.mock("@/lib/events", () => ({ emitEvent: () => {} }));
 vi.mock("@/lib/captureException", () => ({ captureException: () => {} }));
+import { analysisAdmission } from "@/features/campaign/analysis/admission";
 import { localSaveRegistry } from "@/features/campaign/localSaves";
 import type { LocalSaveRef, OpenSave } from "@/features/campaign/types";
 import { fileVersion } from "@/features/campaign/types";
 import type { Eu4SnapshotDescriptor } from "./analysis/analysisTypes";
+import { readEu4Uploads } from "./analysis/analyzeSaves";
 import { useEu4History } from "./analysis/store";
 import { readWrite, startWatching, stopWatching, useEu4Watch } from "./campaignWatch";
 import type { Eu4Store } from "./store";
@@ -263,6 +267,73 @@ it("keeps reading the figures of a write that the view failed on", async () => {
   await poll();
   expect(mocks.worker.eu4Reparse).toHaveBeenCalledOnce();
   expect(mocks.importWrite).toHaveBeenCalledTimes(2);
+});
+
+it("reads the figures of a write between two batches of uploads, unless the first paused", async () => {
+  const { poll } = await watch();
+  mocks.worker.eu4Reparse.mockResolvedValue({ kind: "replaced" });
+  const imports: string[] = [];
+  /** As each import does, hold the lease, which throws while another import has it. */
+  const importing = async (name: string, during = async () => {}) => {
+    const lease = analysisAdmission().acquireImport();
+    imports.push(name);
+    await during();
+    lease.release();
+  };
+  mocks.importWrite.mockImplementation(async () => {
+    await importing("write");
+    return { kind: "kept" };
+  });
+  /** The game writes the file during the first of two batches. */
+  const read = async (lastModified: number, endBatch = () => {}) => {
+    imports.length = 0;
+    let polled: Promise<void> | undefined;
+    const batches = [
+      async () => {
+        writes(lastModified);
+        polled = poll();
+        // Until the write waits for the batch.
+        await new Promise((resolve) => setTimeout(resolve));
+        endBatch();
+      },
+      async () => {},
+    ];
+    mocks.readUploads.mockImplementation(() => importing("uploads", batches.shift()));
+    const next = () => (batches.length ? [{ saveId: "u", name: "u.eu4" }] : []);
+    await readEu4Uploads("c", next, new AbortController().signal);
+    await polled;
+    return imports;
+  };
+  expect(await read(2)).toEqual(["uploads", "write", "uploads"]);
+  expect(await read(3, () => useEu4History.getState().pauseAnalysis("c"))).toEqual(["uploads"]);
+});
+
+it("follows the game during a long import, and then reads the figures of the last write", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout"] });
+  const { poll } = await watch();
+  mocks.worker.eu4Reparse.mockImplementation(async (_held, _handle, file: File) => ({
+    kind: "updated",
+    fileVersion: fileVersion(file),
+  }));
+  mocks.importWrite.mockImplementation(async () => {
+    if (lease.active()) return { kind: "busy" };
+    return { kind: "kept" };
+  });
+  const lease = analysisAdmission().acquireImport();
+  for (const lastModified of [2, 3]) {
+    writes(lastModified);
+    const polled = poll();
+    await vi.advanceTimersByTimeAsync(5000);
+    await polled;
+    expect(shown?.lastModified).toBe(lastModified);
+  }
+  mocks.importWrite.mockClear();
+  const polled = poll();
+  lease.release();
+  await polled;
+  vi.useRealTimers();
+  expect(mocks.importWrite).toHaveBeenCalledOnce();
+  expect(mocks.importWrite.mock.calls[0][1]).toMatchObject({ lastModified: 3 });
 });
 
 it("reads the figures of a dropped file that starts a folder watch", async () => {

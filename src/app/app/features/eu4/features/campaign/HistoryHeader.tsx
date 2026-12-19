@@ -1,23 +1,27 @@
 import type { ReactNode } from "react";
 import { MONTH_ABBR } from "@/features/timeline/date";
-import type { DateComponents } from "@/features/timeline/date";
 import { MONTH_DAY_SIZERS } from "@/features/timeline/TimelineReadout";
+import type { AnalysisSave } from "@/features/eu4/analysis/campaignSaves";
+import { sourceText } from "./model";
 
-/** The heading of a chart: the selected date, large, over one sentence where the figure has one. */
+/**
+ * The heading of a chart: the selected save's date, large, with its file and
+ * source on hover, over one sentence where the figure has one.
+ */
 export function HistoryHeader({
-  date,
-  title,
+  save: { date, save },
   sentence,
 }: {
-  date: DateComponents;
-  /** The save's file and source, on hover. */
-  title: string;
+  save: AnalysisSave;
   /** A line under the date, kept when empty, so the chart never moves; none without. */
   sentence?: ReactNode;
 }) {
   return (
     <div className="flex flex-col pt-1">
-      <span className="flex items-baseline gap-2.5 self-start whitespace-nowrap" title={title}>
+      <span
+        className="flex items-baseline gap-2.5 self-start whitespace-nowrap"
+        title={`${save.name} · ${sourceText(save)}`}
+      >
         <span className="text-[44px] leading-[44px] font-semibold tracking-tight tabular-nums">
           {date.year}
         </span>

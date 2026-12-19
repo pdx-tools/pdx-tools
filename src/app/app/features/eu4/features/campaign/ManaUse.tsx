@@ -28,12 +28,12 @@ import {
   useName,
 } from "./mana";
 import { ManaViewRow } from "./ManaControls";
-import { alignColumns, lineageKey, nameOf, sourceText, unclearTags } from "./model";
-import { findKey } from "./history";
+import { alignColumns, lineageKey, nameOf, unclearTags } from "./model";
+import { findKey, knownSpan } from "./history";
 import { useCampaignQuery } from "./queries";
 import type { Eu4Campaign } from "./useEu4Campaign";
 import { useWatchStart } from "./useWatchStart";
-import { selectSave, useCampaignView, useCountryNames, useFocus } from "./view";
+import { selectSave, useCountryNames, useFocus, useSelectedColumn } from "./view";
 import type { AnalysisSelection } from "@/features/campaign/analysis/selection";
 
 /** One country's spend by use at each read save. */
@@ -125,11 +125,7 @@ export function ManaUseView({
       }
     : null;
 
-  const selectedKey = useCampaignView((state) =>
-    state.selected?.campaignId === playthroughId ? state.selected.saveKey : null,
-  );
-  const found = columns.findIndex((x) => x.save.key === selectedKey);
-  const selected = found >= 0 ? found : columns.length - 1;
+  const selected = useSelectedColumn(playthroughId, columns);
   const watchStart = useWatchStart(columns);
   const days = useMemo(() => columns.map((x) => dayNumber(x.date)), [columns]);
   const select = useCallback(
@@ -140,7 +136,8 @@ export function ManaUseView({
     [columns, playthroughId],
   );
   const selectedSave = columns[selected];
-  const [hovered, setHovered] = useState<number | null>(null);
+  const [hoveredDay, setHoveredDay] = useState<number | null>(null);
+  const hovered = days.findIndex((day) => day === hoveredDay);
 
   const viewRow = (
     <ManaViewRow
@@ -163,7 +160,7 @@ export function ManaUseView({
     );
   }
   // Pointing at a save shows it in the table, as the stack's values there.
-  const at = hovered !== null && subject.values[hovered] ? hovered : selected;
+  const at = subject.values[hovered] ? hovered : selected;
   const baseline = baselineOf(at, watchStart);
   const now = subject.values[at];
   const before = baseline ? subject.values[baseline.column] : null;
@@ -197,6 +194,7 @@ export function ManaUseView({
       {viewRow}
       <div
         role="group"
+        data-campaign-chart
         tabIndex={0}
         aria-label="Mana by use. Left and right arrows select an earlier or a later save; Home and End the first and the last."
         className="flex flex-col gap-3 rounded-md focus-visible:ring-2 focus-visible:ring-sky-600 focus-visible:outline-none"
@@ -211,20 +209,17 @@ export function ManaUseView({
           event.preventDefault();
         }}
       >
-        <HistoryHeader
-          date={selectedSave.date}
-          title={`${selectedSave.save.name} · ${sourceText(selectedSave.save)}`}
-          sentence={sentence}
-        />
+        <HistoryHeader save={selectedSave} sentence={sentence} />
         <div className="flex flex-wrap gap-4">
           <UseChart
             line={subject}
             days={days}
+            axis={knownSpan(campaign.saves)}
             selected={selected}
             session={watchStart >= 0 ? days[watchStart] : null}
             label={`${figure.title}, ${subject.name}, ${formatLongDate(selectedSave.date)}`}
             onSelect={select}
-            onHover={setHovered}
+            onHover={setHoveredDay}
           />
           <table className="min-w-64 grow self-start text-sm tabular-nums">
             <caption className="sr-only">
@@ -289,6 +284,7 @@ const HEIGHT = 400;
 function UseChart({
   line,
   days,
+  axis,
   selected,
   session,
   label,
@@ -297,26 +293,30 @@ function UseChart({
 }: {
   line: UseLine;
   days: readonly number[];
+  /** The days that the axis spans: every known save, read or not. */
+  axis: readonly [number, number];
   selected: number;
   /** The day the watched session began, shaded to the last save. */
   session: number | null;
   label: string;
   onSelect: (column: number) => void;
-  onHover: (column: number | null) => void;
+  /** The day of the save under the pointer, as a save that comes in moves the columns. */
+  onHover: (day: number | null) => void;
 }) {
   const dark = isDarkMode();
   const palette = palettes[dark ? "dark" : "light"];
+  const [first, last] = axis;
   const option = useMemo((): EChartsOption => {
     // The plot is at least 320 px wide.
     const band =
       session === null
         ? null
         : sessionBand(session, days[days.length - 1], palette, {
-            perPixel: Math.max(1, days[days.length - 1] - days[0]) / 320,
-            left: days[0],
+            perPixel: Math.max(1, last - first) / 320,
+            left: first,
           });
     // Round years, as the other figures' axes have, as many as fit the narrowest plot.
-    const { ticks, label, room } = timeTicks(days[0], days[days.length - 1]);
+    const { ticks, label, room } = timeTicks(first, last);
     const every = Math.max(1, Math.ceil((room * ticks.length) / 320));
     const labels = ticks.filter((_, i) => i % every === 0);
     return {
@@ -324,9 +324,9 @@ function UseChart({
       grid: GRID,
       xAxis: {
         type: "value",
-        min: days[0],
+        min: first,
         // One save alone still has a span, so it stands at the left, as in the other figures.
-        max: Math.max(days[days.length - 1], days[0] + 1),
+        max: Math.max(last, first + 1),
         axisTick: { customValues: labels },
         axisLabel: { customValues: labels, formatter: label, color: palette.faint },
         splitLine: { show: false },
@@ -373,13 +373,13 @@ function UseChart({
         },
       ],
     };
-  }, [line, days, selected, session, palette, dark]);
+  }, [line, days, first, last, selected, session, palette, dark]);
   // The chart lives across renders, so a click reads the latest saves.
   const latest = useRef({ days, line, onSelect, onHover });
   useLayoutEffect(() => {
     latest.current = { days, line, onSelect, onHover };
   });
-  const [rule, setRule] = useState<{ column: number; x: number; y: number; width: number } | null>(
+  const [rule, setRule] = useState<{ day: number; x: number; y: number; width: number } | null>(
     null,
   );
   const onInit = useCallback((chart: echarts.ECharts) => {
@@ -403,37 +403,45 @@ function UseChart({
     };
     zr.on("click", click);
     // Pointing at a save marks it, and the table shows it.
-    let shown = -1;
+    let shown: number | null = null;
+    const place = () => {
+      const { days, line } = latest.current;
+      const uses = line.values[days.findIndex((day) => day === shown)];
+      setRule(
+        shown !== null && uses
+          ? {
+              day: shown,
+              x: chart.convertToPixel({ xAxisIndex: 0 }, shown),
+              y: chart.convertToPixel(
+                { yAxisIndex: 0 },
+                uses.reduce((a, b) => a + b, 0),
+              ),
+              width: chart.getWidth(),
+            }
+          : null,
+      );
+    };
     const move = (event: { offsetX: number }) => {
-      const { days, line, onHover } = latest.current;
-      const best = nearest(event.offsetX);
-      if (best === shown) return;
-      shown = best;
-      if (best < 0) {
-        setRule(null);
-        onHover(null);
-        return;
-      }
-      const total = line.values[best]!.reduce((a, b) => a + b, 0);
-      setRule({
-        column: best,
-        x: chart.convertToPixel({ xAxisIndex: 0 }, days[best]),
-        y: chart.convertToPixel({ yAxisIndex: 0 }, total),
-        width: chart.getWidth(),
-      });
-      onHover(best);
+      const day = latest.current.days[nearest(event.offsetX)] ?? null;
+      if (day === shown) return;
+      shown = day;
+      place();
+      latest.current.onHover(day);
     };
     const out = () => {
-      shown = -1;
+      shown = null;
       setRule(null);
       latest.current.onHover(null);
     };
     zr.on("mousemove", move);
     zr.on("globalout", out);
+    // A save that comes in can move the scale.
+    chart.on("finished", place);
     return () => {
       zr.off("click", click);
       zr.off("mousemove", move);
       zr.off("globalout", out);
+      chart.off("finished", place);
     };
   }, []);
   return (
@@ -441,7 +449,7 @@ function UseChart({
     <div role="img" aria-label={label} className="relative min-w-80 grow basis-[32rem]">
       <EChart option={option} onInit={onInit} style={{ height: HEIGHT, width: "100%" }} />
       {/* The hovered save, as the other figures mark it: a rule, the date over it, a dot on the total. */}
-      {rule && rule.column !== selected && (
+      {rule && rule.day !== days[selected] && (
         <>
           <svg
             aria-hidden
@@ -471,7 +479,7 @@ function UseChart({
               textShadow: `0 0 2px ${palette.ground}, 0 0 2px ${palette.ground}, 0 0 3px ${palette.ground}`,
             }}
           >
-            {formatLongDate(dateFromDayNumber(days[rule.column]))}
+            {formatLongDate(dateFromDayNumber(rule.day))}
           </div>
         </>
       )}

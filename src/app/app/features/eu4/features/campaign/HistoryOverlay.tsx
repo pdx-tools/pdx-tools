@@ -1,6 +1,4 @@
 import { memo, useLayoutEffect, useRef, useState } from "react";
-import { cx } from "class-variance-authority";
-import type { SaveAnalysisStatus } from "@/features/campaign/saveAnalysisPresentation";
 import { Flag } from "@/features/eu4/components/avatars";
 import { distinctTexts, placeRows } from "./history";
 import { edgeFor } from "./historyOption";
@@ -462,32 +460,36 @@ export const Hover = memo(function Hover(p: HoverProps) {
   );
 });
 
-/** Read saves first, so the marks of saves not read yet are drawn over them. */
-export function byStatus(pending: readonly PendingSave[]): PendingSave[] {
-  return [...pending].sort((a, b) => Number(a.status !== "ready") - Number(b.status !== "ready"));
-}
+/** The days of the known saves to mark: on their way to the chart, or failed. */
+export type AxisMarks = { onTheirWay: readonly number[]; failed: readonly number[] };
 
-/** A known save on the axis and how far its read has come. */
-export type PendingSave = { day: number; status: SaveAnalysisStatus };
-
-/** Filled once read, hollow until then (pulsing while read), red when the read failed. */
-export function PendingMark({ status }: { status: SaveAnalysisStatus }) {
+/**
+ * The saves that are not drawn, hung from the axis where a drawn save has its
+ * tick: a ring while a save is on its way, a cross once it failed.
+ */
+export function PendingMarks({ marks, map }: { marks: AxisMarks; map: PlotMap }) {
+  const y = map.top + map.height + 5;
+  const inView = (day: number) => day >= map.from && day <= map.to;
   return (
-    <svg viewBox="0 0 10 10" className="block size-2.5 overflow-visible" aria-hidden>
-      <circle
-        cx={5}
-        cy={5}
-        r={4}
-        strokeWidth={1.5}
-        className={cx(
-          status === "ready"
-            ? "fill-gray-700 stroke-gray-700 dark:fill-gray-200 dark:stroke-gray-200"
-            : status === "failed"
-              ? "fill-white stroke-rose-600 dark:fill-slate-900"
-              : "fill-white stroke-gray-500 dark:fill-slate-900",
-          status === "analyzing" && "motion-safe:animate-analysis-pulse",
-        )}
-      />
+    <svg
+      aria-hidden
+      className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
+    >
+      {/* One group, so the rings pulse together. */}
+      <g className="fill-white stroke-gray-500 motion-safe:animate-pulse dark:fill-slate-900 dark:stroke-slate-400">
+        {marks.onTheirWay.filter(inView).map((day) => (
+          <circle key={day} cx={map.x(day)} cy={y} r={3.5} strokeWidth={1.5} />
+        ))}
+      </g>
+      {marks.failed.filter(inView).map((day) => (
+        <path
+          key={day}
+          d={`M${map.x(day) - 3} ${y - 3}l6 6m0 -6l-6 6`}
+          strokeWidth={1.75}
+          strokeLinecap="round"
+          className="stroke-rose-600 dark:stroke-rose-400"
+        />
+      ))}
     </svg>
   );
 }
