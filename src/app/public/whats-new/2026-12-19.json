@@ -1,0 +1,13 @@
+{
+  "sections": {
+    "improvements": [
+      "EU4: multi-save campaign analysis! Drag and drop your backups to chart development, income, armies, mana, provinces, and wars over time. Previously uploaded saves from the campaign are included automatically",
+      "EU4: a new overview identifies outliers. See who is weak and strong without hunting through 30 columns, with discipline, morale, and combat ability included",
+      "EU4: reworked war breakdown. Step through the major battles and sieges and see the map on those dates"
+    ],
+    "fixes": [
+      "EU4: more accurate discipline and land force limit calculations",
+      "EU5: impassable terrain is colored much closer to how the game does it"
+    ]
+  }
+}
