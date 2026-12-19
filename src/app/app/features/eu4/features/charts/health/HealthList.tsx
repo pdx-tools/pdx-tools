@@ -182,7 +182,7 @@ export function HealthList({ rows, lobby, lens, dir, onLens }: HealthViewProps) 
           showHeader={false}
           getRowId={(row) => row.tag}
           enableSorting={false}
-          className="[&_tr]:h-(--row-h) [&_tr]:border-gray-200 @max-2xl:[&_tr]:grid @max-2xl:[&_tr]:h-auto @max-2xl:[&_tr]:grid-cols-[1.75rem_minmax(0,1fr)_4.25rem] @max-2xl:[&_tr]:items-center @max-2xl:[&_tr]:py-1 dark:[&_tr]:border-slate-700"
+          className="@max-2xl:[&_td[colspan]]:col-span-full [&_tr]:h-(--row-h) [&_tr]:border-gray-200 @max-2xl:[&_tr]:grid @max-2xl:[&_tr]:h-auto @max-2xl:[&_tr]:grid-cols-[1.75rem_minmax(0,1fr)_4.25rem] @max-2xl:[&_tr]:items-center @max-2xl:[&_tr]:py-1 dark:[&_tr]:border-slate-700"
           onRow={{
             // Pan clear of the sheet
             press: (row) => void panToTag(row.tag, sheet.current?.getBoundingClientRect().width),
