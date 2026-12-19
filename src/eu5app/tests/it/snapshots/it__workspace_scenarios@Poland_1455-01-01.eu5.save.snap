@@ -10,6 +10,25 @@ input_file: src/eu5app/tests/it/saves.d/Poland_1455-01-01.eu5.save
     "largest_stability_tie": 13,
     "lender": true
   },
+  "map_names": {
+    "markets": [
+      "Hatunqulla",
+      "Iałopháybo",
+      "Canajoharie"
+    ],
+    "political": [
+      "France",
+      "England",
+      "Poland",
+      "Pinya",
+      "Bohemia"
+    ],
+    "religion": [
+      "Catholicism",
+      "Sunnism",
+      "Orthodoxy"
+    ]
+  },
   "market_people": {
     "largest_share_tie": 43,
     "markets": 139,

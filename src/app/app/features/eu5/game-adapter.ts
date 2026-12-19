@@ -99,6 +99,7 @@ export class Eu5GameAdapter {
   async start(
     config: {
       canvas: OffscreenCanvas;
+      namesVisible: boolean;
       display: {
         width: number;
         height: number;
@@ -161,6 +162,7 @@ export class Eu5GameAdapter {
         transfer(
           {
             canvas: config.canvas,
+            namesVisible: config.namesVisible,
             display: config.display,
             inputConfig: config.inputConfig,
           },
@@ -402,6 +404,9 @@ function saveWorker(saveEngine: SaveEngine, mapEngine: MapEngine, gameWorker: Eu
     },
     setOwnerBorders: (enabled: boolean) => {
       mapEngine.execCommands([{ kind: "setOwnerBorders", enabled }]);
+    },
+    showMapNames: (visible: boolean) => {
+      void mapEngine.execCommands([{ kind: "showNames", visible }]);
     },
 
     startHoverTracking: () => mapEngine.startHoverTracking(),

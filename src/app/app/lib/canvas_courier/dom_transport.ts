@@ -201,8 +201,8 @@ export class CanvasCourierTransport {
       this.resizeObserver.observe(surface.canvas, { box: "device-pixel-content-box" });
     } else {
       this.resizeObserver.observe(surface.canvas);
-      this.observeDevicePixelRatio(surface);
     }
+    this.observeDevicePixelRatio(surface);
 
     if (document.activeElement === surface.canvas) {
       this.inputQueue.writer.enqueueFocus(performance.now());
@@ -242,8 +242,10 @@ export class CanvasCourierTransport {
     this.resizeObserver = undefined;
   }
 
-  // Safari doesn't support devicePixelContentBoxSize, so DPR changes don't fire
-  // the ResizeObserver. We use a matchMedia query to detect DPR changes instead.
+  // Safari has no devicePixelContentBoxSize, so a DPR change does not fire the
+  // ResizeObserver, and a matchMedia query reports it. Elsewhere the observer
+  // fires in the frame of a change to the size in device pixels, but not for a
+  // change that keeps that size, as a browser zoom can.
   private observeDevicePixelRatio(surface: CanvasCourierDomSurface): void {
     const mediaQuery = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
     mediaQuery.addEventListener(
@@ -253,8 +255,24 @@ export class CanvasCourierTransport {
           return;
         }
 
-        this.syncSurfaceSize(surface);
         this.observeDevicePixelRatio(surface);
+        if (!SUPPORTS_DEVICE_PIXEL_CONTENT_BOX) {
+          this.syncSurfaceSize(surface);
+          return;
+        }
+
+        // A size the observer has not reported by the next frame is the same.
+        // A later zoom leaves the size at its ratio to its own frames.
+        const scaleFactor = window.devicePixelRatio;
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            const last = this.canvasSize;
+            if (this.activeSurface?.canvas !== surface.canvas || last === undefined) return;
+            if (window.devicePixelRatio !== scaleFactor || last.scaleFactor === scaleFactor) return;
+            this.canvasSize = { ...last, scaleFactor };
+            this.inputQueue.writer.enqueueResize(this.canvasSize);
+          }),
+        );
       },
       { once: true, signal: this.attachmentAbortController?.signal },
     );
