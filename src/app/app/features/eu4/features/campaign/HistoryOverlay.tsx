@@ -45,7 +45,7 @@ export type MarkProps = {
   format: (value: number) => string;
 };
 
-/** In-color marks at a column, largest first, close ones ringed outward in their own colors (D5). */
+/** In-color marks at a column, largest first, close ones ringed outward in their own colors. */
 function ringed(
   entries: readonly { key: string; y: number; color: string; subject: boolean; back: boolean }[],
   palette: Palette,
@@ -121,7 +121,7 @@ export const Marks = memo(function Marks(p: MarkProps) {
     );
   }
 
-  // The gap to the compared country at each save, in the color of whoever is ahead there (D5).
+  // The gap to the compared country at each save, in the color of whoever is ahead there.
   const sticks: { x: number; y1: number; y2: number; color: string }[] = [];
   const comparison = p.comparison;
   if (comparison) {
@@ -140,7 +140,7 @@ export const Marks = memo(function Marks(p: MarkProps) {
   const sinceValue = since !== null ? comparison!.subject.values[since] : null;
 
   // Leaders: level from the mark on the rule, then bent to the row; from far off only for
-  // the followed and compared rows (D5).
+  // the followed and compared rows.
   const live = p.rows.filter((row) => !row.gone);
   // The scrolling rows start here, under a table's head too.
   const listTop = TOP - 12;
@@ -196,7 +196,7 @@ export const Marks = memo(function Marks(p: MarkProps) {
     p.sparse,
   );
 
-  // A line that ended before the selected save keeps its flag at its last value (D5).
+  // A line that ended before the selected save keeps its flag at its last value.
   const ended = lines.flatMap((line) => {
     const last = line.values.findLastIndex((v) => v !== null);
     if (last < 0 || last >= sel) return [];
@@ -326,7 +326,7 @@ export type HoverProps = {
 
 /**
  * A hovered save other than the selected one: its rule and date, ringed
- * marks, and each colored line's flag and figure on a halo (D5). The
+ * marks, and each colored line's flag and figure on a halo. The
  * standings and the heading stay on the selected save.
  */
 export const Hover = memo(function Hover(p: HoverProps) {

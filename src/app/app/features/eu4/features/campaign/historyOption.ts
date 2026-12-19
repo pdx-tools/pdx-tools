@@ -11,8 +11,7 @@ import type { ValueScale } from "./history";
  *
  * The series keep one order and one count whatever is selected or pinned,
  * and pointing at a country only highlights and blurs series, so the option
- * is rebuilt only when the selection, the pins or the data change. The
- * strengths follow the prototype (`candidates/D5/app.js`, `D7/app.js`).
+ * is rebuilt only when the selection, the pins or the data change.
  */
 
 export type Palette = {
@@ -152,7 +151,7 @@ export type StrengthContext = {
 
 /**
  * Line width, join and dot opacity, dot radius and the opacity after the
- * selected save, from the prototypes: D5 for dense saves, D7 for sparse.
+ * selected save, by the line's role and by how dense the saves are.
  */
 export function strength(role: LineRole, back: boolean, c: StrengthContext): Strength {
   const lead = role === "subject" || role === "compared" || c.world;
@@ -333,8 +332,9 @@ function luminance(hex: string): number {
 
 /**
  * A game color too close to the ground gets an edge a step darker (or
- * lighter on the dark ground); the fill is never changed. D5's thresholds
- * for lines; a mark that stands alone, such as a war's bar, asks for 3:1.
+ * lighter on the dark ground); the fill is never changed. The default
+ * thresholds are for lines; a mark that stands alone, such as a war's bar,
+ * asks for 3:1.
  */
 export function edgeFor(
   hex: string,
@@ -475,7 +475,7 @@ export function historyOption(input: HistoryOptionInput): EChartsOption {
       type: "line",
       z,
       silent: true,
-      // After the selected save, lines are faded and without dots, as in D5; a lone value
+      // After the selected save, lines are faded and without dots; a lone value
       // there keeps a faded dot, so a "from" in the standings has a point to refer to.
       data: future.solid.map((p) => {
         const i = days.indexOf(p[0]);
@@ -577,7 +577,7 @@ export function historyOption(input: HistoryOptionInput): EChartsOption {
       animation: false,
     };
     if (!input.sparse && !grey && !input.world && line.changes.length) {
-      // A tick where the tag changes between dense saves, as in D5.
+      // A tick where the tag changes between dense saves.
       const marks: MarkPoints = [];
       for (const change of line.changes) {
         if (change.day > selDay) continue;
@@ -749,7 +749,7 @@ export function historyOption(input: HistoryOptionInput): EChartsOption {
       axisTick: {
         show: true,
         length: 5,
-        // A tick at each save, every other one where they would run together (D5).
+        // A tick at each save, every other one where they would run together.
         customValues: days.filter((_, i) => pitch >= 2 || i % 2 === 0),
         lineStyle: { color: palette.faint },
       },
@@ -792,7 +792,7 @@ export function historyOption(input: HistoryOptionInput): EChartsOption {
         filterMode: "none",
         startValue: map.from,
         endValue: map.to,
-        // A thin strip with small grips, as in D5; at rest a faint track that says time can be cut.
+        // A thin strip with small grips; at rest a faint track that says time can be cut.
         top: map.top + map.height + 28 + (input.labelMargin ?? 10),
         left: map.left,
         width: map.width,

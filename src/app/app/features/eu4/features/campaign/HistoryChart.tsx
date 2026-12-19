@@ -43,7 +43,7 @@ const SLIDER = 22;
 const MOST_PUSH = 40;
 /** Above this many rows, the standings scroll. */
 const MOST_PLACED = 20;
-/** With more saves than this, the zoom strip shows at rest (D5). */
+/** With more saves than this, the zoom strip shows at rest. */
 const STRIP_SAVES = 40;
 /** The least plot that a chart filling its parent keeps. */
 const FILL_LEAST = 48;
@@ -216,7 +216,7 @@ export function HistoryChart(props: HistoryChartProps) {
   // The lane grows a row for each war that runs at once, from three on, once the wars come.
   const [laneRows, setLaneRows] = useState(1);
   const laneRoom = lane ? laneRoomFor(laneRows) : 0;
-  // D5's 384 px (330 narrow), grown to at most 520 px where the drawer has the room.
+  // 384 px (330 narrow), grown to at most 520 px where the drawer has the room.
   const base = narrow ? 330 : 384;
   const grown = Math.min(520, size.room - AXIS - (slider ? SLIDER : 0) - 96);
   const plotHeight = fill
@@ -338,7 +338,7 @@ export function HistoryChart(props: HistoryChartProps) {
     });
     return {
       // Tight rows that stand away from their values, or are seen from far off, are a list:
-      // a bracket says so (D5).
+      // a bracket says so.
       layout: {
         kind: "placed",
         tops,
