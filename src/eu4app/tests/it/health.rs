@@ -19,8 +19,10 @@ fn health_is_raw_values_with_none_for_what_is_missing() {
         return;
     }
     let ws = crate::workspace("ita1.eu4");
-    let health = ws.health(&countries(&["GBR", "FRA", "BOH", "RAG"])).data;
-    assert_eq!(health.len(), 4);
+    let health = ws
+        .health(&countries(&["GBR", "FRA", "BOH", "RAG", "ITA"]))
+        .data;
+    assert_eq!(health.len(), 5);
 
     let country = |tag: &str| health.iter().find(|x| x.tag == tag).unwrap();
     let gbr = country("GBR");
@@ -36,6 +38,14 @@ fn health_is_raw_values_with_none_for_what_is_missing() {
         (602.0, 619.0)
     );
     assert_eq!((gbr.corruption, country("FRA").corruption), (3.342, 1.294));
+    let ita = country("ITA");
+    let abilities = [
+        &ita.infantry_combat_ability,
+        &ita.cavalry_combat_ability,
+        &ita.artillery_combat_ability,
+    ];
+    let abilities = abilities.map(|x| x.as_ref().unwrap().total);
+    assert_eq!(abilities, [25.0, 10.0, 0.0]);
     // Professionalism predates 1.30: a 1.29 save has it
     assert_eq!(country("FRA").professionalism, 0.54077);
     let ships = &gbr.ships;

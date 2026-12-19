@@ -3,11 +3,21 @@ import FireIcon from "@heroicons/react/24/outline/FireIcon";
 import { cx } from "class-variance-authority";
 import { Tooltip } from "@/components/Tooltip";
 import { formatInt } from "@/lib/format";
-import type { CountryHealth } from "@/wasm/wasm_eu4";
+import type { CountryHealth, CountryStat } from "@/wasm/wasm_eu4";
 import { CountryStatBreakdown } from "../../../components/stat-breakdown/CountryStatPopover";
 import { Flag } from "../../../components/avatars";
 import { GameIconSprite } from "../../../components/icons";
-import { cellText, compact, facetOf, rank, reference, regiments, treasuryMonths } from "./facets";
+import {
+  cellText,
+  compact,
+  DASH,
+  facetOf,
+  oneDecimalPercent,
+  rank,
+  reference,
+  regiments,
+  treasuryMonths,
+} from "./facets";
 import type { Chip, Class, Facet, Lobby } from "./facets";
 
 /** The fill of each class: none at 0, red worse, blue better */
@@ -229,16 +239,18 @@ export function Passive({ children, content }: { children: ReactNode; content: R
   );
 }
 
+/** The facets that the game adds up from modifiers */
+const FACET_STATS: Partial<Record<string, CountryStat & keyof CountryHealth>> = {
+  morale: "landMorale",
+  discipline: "discipline",
+  infantryCombatAbility: "infantryCombatAbility",
+  cavalryCombatAbility: "cavalryCombatAbility",
+  forceLimit: "landForceLimit",
+};
+
 /** What is behind a row's value of a facet */
 export function Breakdown({ row, f, lobby }: { row: CountryHealth; f: Facet; lobby: Lobby }) {
-  const stat =
-    f.key === "morale"
-      ? "landMorale"
-      : f.key === "discipline"
-        ? "discipline"
-        : f.key === "forceLimit"
-          ? "landForceLimit"
-          : null;
+  const stat = FACET_STATS[f.key];
   const summary = stat && row[stat];
   if (stat && summary) {
     return (
@@ -247,6 +259,13 @@ export function Breakdown({ row, f, lobby }: { row: CountryHealth; f: Facet; lob
         <div className="px-3 pb-2">
           {f.key === "forceLimit" && (
             <Line label="Regiments, mercenaries too">{regiments(row)}</Line>
+          )}
+          {(f.key === "infantryCombatAbility" || f.key === "cavalryCombatAbility") && (
+            <Line label="Inf. / cav. / art.">
+              {[row.infantryCombatAbility, row.cavalryCombatAbility, row.artilleryCombatAbility]
+                .map((x) => (x ? oneDecimalPercent(x.total, true) : DASH))
+                .join(" / ")}
+            </Line>
           )}
           <Standing row={row} f={f} lobby={lobby} />
         </div>

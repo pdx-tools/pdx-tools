@@ -56,6 +56,9 @@ function country(fixture: Fixture[number]): CountryHealth {
     maxManpower,
     landMorale: { total: morale },
     discipline: { total: discipline },
+    infantryCombatAbility: { total: 0 },
+    cavalryCombatAbility: { total: 0 },
+    artilleryCombatAbility: { total: 0 },
     landForceLimit: undefined,
     professionalism,
     armyTradition: 50,
@@ -234,6 +237,20 @@ describe("standouts", () => {
     const balance = facetOf("balance");
     expect(classify(overlord, balance, l)).toBe(0);
     expect(classify({ ...overlord, monthlyIncome: 5 }, balance, l)).toBe(-2);
+  });
+
+  it("chips infantry 20 points of combat ability off, and leaves cavalry to the grid", () => {
+    const rows = countries(typical9);
+    const ability = { total: 20 };
+    rows[0] = { ...rows[0], infantryCombatAbility: ability, cavalryCombatAbility: ability };
+    const l = lobby(rows);
+    const tag = rows[0].tag;
+    expect(cls(l, tag, "infantryCombatAbility")).toBe(2);
+    expect(cls(l, tag, "cavalryCombatAbility")).toBe(2);
+    const { good, restGood } = standouts(row(l, tag), l, facetOf("greatPower"));
+    const strengths = chips([...good, ...restGood]);
+    expect(strengths).toContain("Inf. CA");
+    expect(strengths).not.toContain("Cav. CA");
   });
 
   it("queues slow troubles behind the alarms: inflation and corruption share the cap", () => {

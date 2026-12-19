@@ -77,6 +77,8 @@ const percent = (x: number) => `${Math.round(x * 100)}%`;
 const signed = (x: number) => (x > 0 ? "+" : x < 0 ? MINUS : "") + Math.abs(x);
 const fixed = (digits: number) => (x: number) => x.toFixed(digits);
 const whole = (x: number) => String(Math.round(x));
+export const oneDecimalPercent = (x: number, dense?: boolean) =>
+  `${dense ? Math.round(x) : x.toFixed(1)}%`;
 
 /** Heavy ships, light ships and galleys: transports are left out */
 export const warships = ({ ships }: CountryHealth) => ships.heavy + ships.light + ships.galley;
@@ -115,8 +117,8 @@ const RATIO = [1.5, 2.5, 4] as const;
 const MORALE = [1.06, 1.12, 1.2] as const;
 /**
  * Regiments of the force limit: an alarm, then a worse one. Players often go
- * a little over at war: of the players in unmodded saves of the corpus, 17%
- * are over at all, 6.5% by a quarter and 3.4% by half.
+ * a little over at war: of the players in unmodded saves of the corpus, 16%
+ * are over at all, 5.3% by a quarter and 2.4% by half.
  */
 const FL_OVER = 1.25;
 const FL_FAR_OVER = 1.5;
@@ -205,7 +207,7 @@ export const FACETS = [
     },
     reference: "<5%",
     score: (r) => r.inflation,
-    format: (x, dense) => `${dense ? Math.round(x) : x.toFixed(1)}%`,
+    format: oneDecimalPercent,
   },
   {
     key: "corruption",
@@ -322,7 +324,33 @@ export const FACETS = [
     steps: [5, 10, 15],
     cut: 1,
     score: (r) => r.discipline?.total ?? null,
-    format: (x, dense) => `${dense ? Math.round(x) : x.toFixed(1)}%`,
+    format: oneDecimalPercent,
+  },
+  {
+    key: "infantryCombatAbility",
+    label: "Infantry combat ability",
+    short: "Inf. CA",
+    icon: "infantry_power",
+    group: "Army",
+    better: "higher",
+    kind: "units",
+    steps: [10, 20, 30],
+    score: (r) => r.infantryCombatAbility?.total ?? null,
+    format: oneDecimalPercent,
+  },
+  {
+    key: "cavalryCombatAbility",
+    label: "Cavalry combat ability",
+    short: "Cav. CA",
+    icon: "cavalry_power",
+    group: "Army",
+    better: "higher",
+    kind: "units",
+    steps: [10, 20, 30],
+    // Few regiments are cavalry: a chip would speak for an arm that hardly fights
+    detailOnly: true,
+    score: (r) => r.cavalryCombatAbility?.total ?? null,
+    format: oneDecimalPercent,
   },
   {
     key: "professionalism",
