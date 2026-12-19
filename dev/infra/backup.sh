@@ -15,7 +15,7 @@ umask 077
 cd "$(dirname "$0")" || exit 1
 
 host=${PDX_BACKUP_HOST:-ubuntu@app.pdx.tools}
-compose='pdx-tools/docker-compose.sh exec -T --user postgres db'
+db='docker exec --user postgres pdx-tools-db-1'
 failed=0
 
 backup() {
@@ -31,10 +31,10 @@ backup() {
 }
 
 echo "$(date): starting db backup"
-backup db-prod.dump ssh "$host" "$compose pg_dump --format=custom --exclude-table='*prisma*'"
+backup db-prod.dump ssh "$host" "$db pg_dump --format=custom --exclude-table='*prisma*'"
 # Roles are cluster objects, so pg_dump leaves them out.
-backup db-prod-roles.sql ssh "$host" "$compose pg_dumpall --roles-only"
-backup db-prod-saves.csv ssh "$host" "$compose psql --command '\\COPY eu4_saves TO STDOUT CSV HEADER'"
+backup db-prod-roles.sql ssh "$host" "$db pg_dumpall --roles-only"
+backup db-prod-saves.csv ssh "$host" "$db psql --command '\\COPY eu4_saves TO STDOUT CSV HEADER'"
 backup config-prod.tar ssh "$host" 'tar -c -f - -C pdx-tools .'
 # The dump, the roles and the config hold user data or secrets and stay
 # private. Tools outside this account read the CSV.
