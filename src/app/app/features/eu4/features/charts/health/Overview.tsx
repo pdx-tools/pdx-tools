@@ -93,19 +93,17 @@ export const Overview = () => {
   const pinned = view.ref === "pin" && pin !== undefined;
   const l = useMemo(() => lobby(rows, pinned ? pin.tag : null), [rows, pinned, pin]);
   // A detail facet orders the grid only: folded, the list falls back to great power score
-  const lens = facetOf(
-    expanded || LENS_FACETS.some((f) => f.key === view.facet) ? view.facet : "greatPower",
-  );
-  const sorted = useMemo(() => sortRows(l, lens, view.dir), [l, lens, view.dir]);
+  const { facet, dir }: Pick<HealthView, "facet" | "dir"> =
+    expanded || LENS_FACETS.some((f) => f.key === view.facet)
+      ? view
+      : { facet: "greatPower", dir: "best" };
+  const lens = facetOf(facet);
+  const sorted = useMemo(() => sortRows(l, lens, dir), [l, lens, dir]);
   // Stable, as the grid's columns are built from it
   const onLens = useCallback(
-    (facet: FacetKey) =>
-      setHealth(
-        facet === lens.key
-          ? { facet, dir: view.dir === "best" ? "trouble" : "best" }
-          : { facet, dir: "best" },
-      ),
-    [setHealth, lens.key, view.dir],
+    (key: FacetKey) =>
+      setHealth({ facet: key, dir: key === facet && dir === "best" ? "trouble" : "best" }),
+    [setHealth, facet, dir],
   );
 
   const visualizationDispatch = useVisualizationDispatch();
@@ -131,9 +129,9 @@ export const Overview = () => {
         <Reference rows={rows} pin={pin} pinned={pinned} setHealth={setHealth} />
       </VizHeader>
       {expanded ? (
-        <HealthTable rows={sorted} lobby={l} lens={lens} dir={view.dir} onLens={onLens} />
+        <HealthTable rows={sorted} lobby={l} lens={lens} dir={dir} onLens={onLens} />
       ) : (
-        <HealthList rows={sorted} lobby={l} lens={lens} dir={view.dir} onLens={onLens} />
+        <HealthList rows={sorted} lobby={l} lens={lens} dir={dir} onLens={onLens} />
       )}
     </Tooltip.Provider>
   );

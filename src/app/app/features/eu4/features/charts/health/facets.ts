@@ -180,9 +180,9 @@ export const FACETS = [
   },
   {
     key: "development",
-    label: "Development",
+    label: "Autonomy adjusted development",
     short: "Dev",
-    icon: "development",
+    icon: "autonomy_development",
     group: "Economy",
     better: "higher",
     kind: "ratio",
@@ -408,7 +408,8 @@ export const FACETS = [
     },
     reference: "≤100%",
     score: (r) => {
-      const limit = r.landForceLimit?.total;
+      // Where the save leaves the limit uncertain, the most it can be: no false alarm
+      const limit = r.landForceLimit?.range?.[1] ?? r.landForceLimit?.total;
       return limit && limit > 0 ? regiments(r) / limit : null;
     },
     format: percent,

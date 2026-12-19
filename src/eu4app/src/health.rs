@@ -36,14 +36,14 @@ impl Eu4Workspace<'_> {
             .map(|(tag, country)| {
                 let income = self.query.country_income_breakdown(country);
                 let expenses = self.query.country_expense_breakdown(country);
-                // The recurring lines of the budget (see budget.ts)
+                // The recurring lines of the budget (see budget.ts), but a treasure
+                // fleet, whose arrival would hide a deficit that month
                 let recurring_income = income.taxation
                     + income.production
                     + income.trade
                     + income.gold
                     + income.siphoning_income
                     + income.tariffs
-                    + income.treasure_fleet
                     + income.vassals
                     + income.condottieri
                     + income.harbor_fees

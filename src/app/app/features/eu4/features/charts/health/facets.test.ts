@@ -253,6 +253,17 @@ describe("standouts", () => {
     expect(strengths).not.toContain("Cav. CA");
   });
 
+  it("alarms over the force limit only where every possible limit is exceeded", () => {
+    const l = lobby(countries(typical9));
+    const at = (landForceLimit: CountryHealth["landForceLimit"]) => {
+      const regiments = { infantry: 80, cavalry: 10, artillery: 30, mercenary: 10 };
+      return classify({ ...l.rows[0], regiments, landForceLimit }, facetOf("forceLimit"), l);
+    };
+    expect(at({ total: 130 })).toBe(0);
+    expect(at({ total: 100 })).toBe(-2);
+    expect(at({ total: 100, range: [100, 130] })).toBe(0);
+  });
+
   it("queues slow troubles behind the alarms: inflation and corruption share the cap", () => {
     // Pinned, Cebu's relative facets go quiet: only the anchored ones speak
     const l = lobby(countries(late16), "CEB");

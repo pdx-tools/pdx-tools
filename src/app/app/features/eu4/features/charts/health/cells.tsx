@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { useState } from "react";
+import type { MouseEvent, ReactNode } from "react";
 import FireIcon from "@heroicons/react/24/outline/FireIcon";
 import { cx } from "class-variance-authority";
 import { Tooltip } from "@/components/Tooltip";
@@ -221,17 +222,29 @@ function Standing({ row, f, lobby }: { row: CountryHealth; f: Facet; lobby: Lobb
   );
 }
 
+// A long ledger gives way, so that the total and the standing always show
 const cardClass =
-  "pointer-events-none max-w-80 min-w-56 border-gray-400/50 bg-white p-0 text-left text-sm text-gray-900 shadow-lg dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:shadow-black/50";
+  "pointer-events-none flex max-h-(--radix-tooltip-content-available-height) max-w-80 flex-col min-w-56 border-gray-400/50 bg-white p-0 text-left text-sm text-gray-900 shadow-lg dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:shadow-black/50";
 
 /**
  * A passive tooltip beside a value of a row: it opens after a dwell, lets
- * the pointer through, and leaves a press to the row.
+ * the pointer through, and leaves a press to the row. Touch has no dwell, so
+ * a tap opens it instead.
  */
 export function Passive({ children, content }: { children: ReactNode; content: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const onClick = (e: MouseEvent) => {
+    if ((e.nativeEvent as globalThis.PointerEvent).pointerType !== "touch") return;
+    // Neither the tooltip's close on a click nor the row's press
+    e.preventDefault();
+    e.stopPropagation();
+    setOpen(true);
+  };
   return (
-    <Tooltip>
-      <Tooltip.Trigger asChild>{children}</Tooltip.Trigger>
+    <Tooltip open={open} onOpenChange={setOpen}>
+      <Tooltip.Trigger asChild onClick={onClick}>
+        {children}
+      </Tooltip.Trigger>
       <Tooltip.Content side="bottom" align="start" collisionPadding={8} className={cardClass}>
         {content}
       </Tooltip.Content>
@@ -256,7 +269,7 @@ export function Breakdown({ row, f, lobby }: { row: CountryHealth; f: Facet; lob
     return (
       <>
         <CountryStatBreakdown tag={row.tag} name={row.name} stat={stat} summary={summary} />
-        <div className="px-3 pb-2">
+        <div className="shrink-0 px-3 pb-2">
           {f.key === "forceLimit" && (
             <Line label="Regiments, mercenaries too">{regiments(row)}</Line>
           )}
