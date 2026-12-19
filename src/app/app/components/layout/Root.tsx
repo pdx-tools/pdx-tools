@@ -1,7 +1,6 @@
 import React from "react";
 import { ErrorCatcher, ErrorDisplay } from "@/features/errors";
 import { Tooltip } from "@/components/Tooltip";
-import { Toaster } from "@/components/Toaster";
 
 type RootProps = {
   children: React.ReactNode;
@@ -16,7 +15,6 @@ export const Root = ({ children }: RootProps) => {
         )}
       >
         {children}
-        <Toaster />
       </ErrorCatcher>
     </Tooltip.Provider>
   );
