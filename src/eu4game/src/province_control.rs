@@ -30,6 +30,19 @@ impl DatedTag {
     }
 }
 
+/// A nation that took control of a province from another, as in a siege or
+/// an owner's recapture. A new owner that takes control, as at a peace or an
+/// inheritance, makes no capture, and neither does a peace that gives an
+/// occupation back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Capture {
+    pub date: Eu4Date,
+    pub province: ProvinceId,
+    pub from: DatedTag,
+    pub by: DatedTag,
+    pub owner: DatedTag,
+}
+
 /// Saves do not record when a rebel occupation ends
 const REBELS: CountryTag = CountryTag::new(*b"REB");
 
@@ -74,6 +87,8 @@ enum ControlEventKind {
     Controller {
         province: ProvinceId,
         controller: Holder,
+        /// No owner was recorded on the day, so a new controller took it
+        captured: bool,
     },
     Peace {
         pairs: Vec<(CountryTag, CountryTag)>,
@@ -154,9 +169,13 @@ fn controller_changes(
         for day in data.history.events.chunk_by(|(a, _), (b, _)| a == b) {
             let date = day[0].0;
             let mut day_controller = None;
+            let mut captured = true;
             for (_, event) in day {
                 day_controller = match event {
-                    ProvinceEvent::Owner(tag) => Some(*tag),
+                    ProvinceEvent::Owner(tag) => {
+                        captured = false;
+                        Some(*tag)
+                    }
                     ProvinceEvent::Controller(x)
                         if x.tag != REBELS
                             && !day_controller
@@ -176,6 +195,7 @@ fn controller_changes(
                     kind: ControlEventKind::Controller {
                         province,
                         controller: holder(tag_resolver, tag, date),
+                        captured,
                     },
                 });
             }
@@ -330,6 +350,13 @@ impl ProvinceControl {
     /// Apply all events up to and including the date. The date must not be
     /// before the date of the last call, unless there was a rewind.
     pub fn advance_to(&mut self, date: Eu4Date) {
+        self.advance_observing(date, |_| {});
+    }
+
+    /// Apply all events up to and including the date, as
+    /// [advance_to](Self::advance_to) does, and pass each capture on the way
+    /// to the observer in date order.
+    pub fn advance_observing(&mut self, date: Eu4Date, mut observe: impl FnMut(Capture)) {
         let remaining_events = &self.events[self.event_index..];
         let pos = events_until(remaining_events, date);
         let events = &remaining_events[..pos];
@@ -343,9 +370,19 @@ impl ProvinceControl {
                 ControlEventKind::Controller {
                     province,
                     controller,
+                    captured,
                 } => {
                     let ind = slot(*province);
-                    self.controllers[ind] = *controller;
+                    let from = std::mem::replace(&mut self.controllers[ind], *controller);
+                    if *captured && from.nation != controller.nation {
+                        observe(Capture {
+                            date: event.date,
+                            province: *province,
+                            from: from.recorded,
+                            by: controller.recorded,
+                            owner: self.owners[ind].recorded,
+                        });
+                    }
 
                     let owner = self.owners[ind].nation;
                     if owner != controller.nation {

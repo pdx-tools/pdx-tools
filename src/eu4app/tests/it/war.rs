@@ -62,6 +62,9 @@ fn participation_shares_per_side() {
 
 #[test]
 fn country_casualties_follow_tag_switches_and_active_wars() {
+    if crate::skip_without_assets() {
+        return;
+    }
     let ws = workspace("Basileus.eu4");
     let filter = TagFilter {
         players: TagsState::All,
@@ -95,6 +98,9 @@ fn country_casualties_follow_tag_switches_and_active_wars() {
 
 #[test]
 fn province_changes_at_each_peace() {
+    if crate::skip_without_assets() {
+        return;
+    }
     let ws = workspace("Basileus.eu4");
     let war = "Bohemian Conquest of Pozsony";
     let changes = |x: &[ProvinceConquer]| {
@@ -124,21 +130,56 @@ fn province_changes_at_each_peace() {
     assert_eq!(info.attackers.original.tag.to_string(), "BOH");
     assert_eq!(info.outcome, Some(WarOutcome::AttackerWon));
 
-    let gains = |tag: &[u8; 3]| {
+    // A country's history cards for a war: where it joined, and its peace
+    let cards = |tag: &[u8; 3], war: &str| {
         let country = ws.query().save_country(&CountryTag::new(*tag)).unwrap();
         let history = ws.country_history(country).unwrap();
-        let end = history
-            .data
-            .iter()
-            .flat_map(|year| &year.events)
-            .find_map(|x| match &x.event {
-                CountryHistoryEventKind::WarEnd(end) if end.war == war => Some(end),
-                _ => None,
-            });
-        changes(&end.unwrap().province_gains)
+        let mut start = None;
+        let mut end = None;
+        for event in history.data.into_iter().flat_map(|year| year.events) {
+            match event.event {
+                CountryHistoryEventKind::WarStart(x) if x.war == war => start = Some(x),
+                CountryHistoryEventKind::WarEnd(x) if x.war == war => end = Some((event.date, x)),
+                _ => {}
+            }
+        }
+        (start, end.unwrap())
     };
-    assert_eq!(gains(b"BOH"), hun_to_boh);
-    assert_eq!(gains(b"ROM"), [change(1826, "HUN", "BYZ")]);
+
+    // Bohemia's peace ended the war. Its side leads with it, then its allies
+    // by their part in the war.
+    let (start, (date, end)) = cards(b"BOH", war);
+    let attackers = start
+        .unwrap()
+        .attackers
+        .into_iter()
+        .map(|x| x.tag.to_string());
+    assert_eq!(
+        attackers.collect::<Vec<_>>(),
+        ["BOH", "BYZ", "NUM", "GEO", "SYR"]
+    );
+    assert_eq!(
+        (end.war_end, end.outcome),
+        (Some(date), Some(WarOutcome::AttackerWon))
+    );
+    assert_eq!(changes(&end.province_gains), hun_to_boh);
+
+    // Byzantium's separate peace came before the war's end
+    let (_, (date, separate)) = cards(b"ROM", war);
+    assert_eq!(date, Eu4Date::from_ymd(1549, 4, 22));
+    assert!(separate.war_end.is_some_and(|x| x > date));
+    assert_eq!(
+        changes(&separate.province_gains),
+        [change(1826, "HUN", "BYZ")]
+    );
+
+    // Lüneburg was still in the Vogtland war, whose peace ended it for all
+    let (_, (date, end)) = cards(b"LUN", "Bohemian Conquest of Vogtland");
+    assert_eq!(end.war_end, Some(date));
+
+    // Shirvan left a war that goes on
+    let (_, (_, end)) = cards(b"SRV", "2nd Iraqi Purge of Shirvani Heresy");
+    assert_eq!(end.war_end, None);
 }
 
 #[test]
@@ -249,13 +290,65 @@ fn fort_fall_matches_a_member_by_a_later_tag() {
     let ws = workspace("Basileus.eu4");
     let war = ws.war("War of the Protestant League").unwrap();
     let date = eu4save::Eu4Date::from_ymd(1557, 6, 14);
-    let fall = war
+    let roma = war
         .fort_falls
         .iter()
-        .find(|x| x.province_id.as_u16() == 118 && x.date == date);
-    let fall = fall.unwrap();
+        .filter(|x| x.province_id.as_u16() == 118);
+    let fall = roma.clone().find(|x| x.date == date).unwrap();
     let tags = (fall.taken_from.tag, fall.taken_by.tag);
     assert_eq!(tags, (CountryTag::new(*b"PAL"), CountryTag::new(*b"BYZ")));
+    // The Palatinate took Byzantium's Roma on 1557-05-08, which Byzantium retook
+    let taken = eu4save::Eu4Date::from_ymd(1557, 5, 8);
+    let retaken = roma.map(|x| (x.date, x.retaken)).collect::<Vec<_>>();
+    assert_eq!(retaken[..2], [(taken, false), (date, true)]);
+}
+
+#[test]
+fn fort_fall_follows_a_peace_that_gave_the_fort_back() {
+    if crate::skip_without_assets() {
+        return;
+    }
+    // Quito occupied Chimu's Tucume in 1476 and 1506, and each peace gave it
+    // back without a record. Cusco then took it from Chimu, not Quito.
+    let ws = workspace("Basileus.eu4");
+    let war = ws.war("Cuscoan Conquest of Tucume").unwrap();
+    let falls = war
+        .fort_falls
+        .iter()
+        .filter(|x| x.province_id.as_u16() == 2822);
+    let falls = falls
+        .map(|x| (x.date, x.taken_from.tag, x.taken_by.tag))
+        .collect::<Vec<_>>();
+    let expected = (
+        Eu4Date::from_ymd(1585, 9, 22),
+        CountryTag::new(*b"CHM"),
+        CountryTag::new(*b"CSU"),
+    );
+    assert_eq!(falls, [expected]);
+}
+
+#[test]
+fn fort_fall_from_rebels_is_a_fall_from_their_nation() {
+    if crate::skip_without_assets() {
+        return;
+    }
+    // Rebels held Lithuania's Smolensk when Muscovy took it, so Lithuania
+    // lost it as the map shows
+    let ws = workspace("ita1.eu4");
+    let war = ws.war("Muscovite Conquest of Toropecas").unwrap();
+    let falls = war
+        .fort_falls
+        .iter()
+        .filter(|x| x.province_id.as_u16() == 293);
+    let falls = falls
+        .map(|x| (x.date, x.taken_from.tag, x.taken_by.tag))
+        .collect::<Vec<_>>();
+    let expected = (
+        Eu4Date::from_ymd(1497, 3, 30),
+        CountryTag::new(*b"LIT"),
+        CountryTag::new(*b"MOS"),
+    );
+    assert_eq!(falls, [expected]);
 }
 
 /// A country's wars are the World › Wars table's, also those it fought

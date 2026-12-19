@@ -7,12 +7,20 @@ use crate::{
     tag_filter::TagFilter,
     workspace::Eu4Workspace,
 };
-use eu4game::SaveGameQuery;
+use eu4game::{
+    SaveGameQuery,
+    province_control::{DatedTag, ProvinceControl, ProvinceTracking},
+};
 use eu4save::{
     CountryTag, Eu4Date,
-    models::{CountryEvent, ProvinceEvent, ProvinceEventValue, WarEvent, WarHistory},
+    models::{
+        CountryEvent, ProvinceEvent, ProvinceEventValue, ProvinceHistory, WarEvent, WarHistory,
+    },
 };
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::{Mutex, PoisonError},
+};
 
 /// The members of a losses record that count men lost on land: infantry,
 /// cavalry and artillery, each in battle and to attrition.
@@ -52,7 +60,7 @@ impl Eu4Workspace<'_> {
     }
 
     /// Previous and active wars that can open a war report
-    fn listed_wars(&self) -> impl Iterator<Item = WarOverview<'_>> {
+    pub(crate) fn listed_wars(&self) -> impl Iterator<Item = WarOverview<'_>> {
         let game = &self.query.save().game;
         let prev = game.previous_wars.iter().map(WarOverview::from);
         let act = game.active_wars.iter().map(WarOverview::from);
@@ -196,12 +204,15 @@ impl Eu4Workspace<'_> {
 
         for (date, event) in &war.history.events {
             match event {
+                // A member that rejoins is back in the war, so its earlier exit goes
                 WarEvent::AddAttacker(x) => {
                     joined.insert(x, date);
+                    exited.remove(x);
                     attackers.insert(x);
                 }
                 WarEvent::AddDefender(x) => {
                     joined.insert(x, date);
+                    exited.remove(x);
                 }
                 WarEvent::RemoveAttacker(x) => {
                     exited.insert(x, date);
@@ -343,11 +354,7 @@ impl Eu4Workspace<'_> {
                         name: b.name.clone(),
                         date: *date,
                         location: b.location.as_u16(),
-                        loser_alliance: b.loser_alliance,
-                        winner_alliance: b.winner_alliance,
                         attacker_won: b.attacker_won,
-                        forces: attacker.forces() + defender.forces(),
-                        losses: attacker.losses + defender.losses,
                         attacker,
                         defender,
                     };
@@ -423,9 +430,12 @@ impl Eu4Workspace<'_> {
         self.province_conquered(changes)
     }
 
-    /// Forts and capitals whose control passed from a member of one side to a
-    /// member of the other while both fought. Changes on the day a member made
-    /// peace are that peace's returns and transfers.
+    /// Forts and capitals captured by a member of one side from a member of
+    /// the other while both fought. Changes on the day a member made peace
+    /// are that peace's returns and transfers.
+    ///
+    /// The captures come from the replay that the political map shows, so the
+    /// two agree on who took a province.
     pub(crate) fn war_fort_falls(&self, info: &RawWarInfo) -> Vec<FortFall> {
         let save = self.query.save();
         let end = info.end_date.unwrap_or(save.meta.date);
@@ -441,8 +451,8 @@ impl Eu4Workspace<'_> {
         let members = (attackers.chain(info.defenders.members.iter().map(|x| (false, x))))
             .map(|(attacking, x)| (country(x.country.tag, x.joined), attacking, x))
             .collect::<Vec<_>>();
-        let fighting = |tag, date| {
-            let country = country(tag, date);
+        let fighting = |held: DatedTag, date| {
+            let country = country(held.tag, held.date);
             let mut fighting = members.iter().filter(|(c, _, x)| {
                 *c == country && x.joined <= date && x.exited.is_none_or(|e| date < e)
             });
@@ -459,80 +469,67 @@ impl Eu4Workspace<'_> {
             });
             moves.last().or(history.capital)
         };
-        let is_fort = |key: &str, value| {
-            key.starts_with("fort_") && !matches!(value, &ProvinceEventValue::Bool(false))
-        };
-
-        let mut result = Vec::new();
-        for (&id, province) in &save.game.provinces {
-            let history = &province.history;
+        fn is_fort(key: &str, value: &ProvinceEventValue) -> bool {
+            key.starts_with("fort_") && !matches!(value, ProvinceEventValue::Bool(false))
+        }
+        let has_fort = |history: &ProvinceHistory, date| {
             let mut forts = (history.other.iter())
                 .filter(|(key, value)| is_fort(key, value))
                 .map(|(key, _)| key.as_str())
                 .collect::<Vec<_>>();
-            let mut owner = history.owner;
-            let mut controller = None;
-
-            // A day can list several controllers, as when an ally hands over
-            // a siege it won. The day's last one holds the province.
-            let days = history.events.chunk_by(|(a, _), (b, _)| a == b);
-            for day in days.take_while(|x| x[0].0 <= end) {
-                let date = day[0].0;
-                let from = controller.or(owner);
-                let (mut transferred, mut seized) = (false, false);
-                for (_, event) in day {
-                    match event {
-                        ProvinceEvent::Owner(tag) => {
-                            owner = Some(*tag);
-                            transferred = true;
-                        }
-                        ProvinceEvent::Controller(x) => {
-                            controller = Some(x.tag);
-                            seized = true;
-                        }
-                        ProvinceEvent::KV((key, value)) if key.starts_with("fort_") => {
-                            forts.retain(|x| x != key);
-                            if is_fort(key, value) {
-                                forts.push(key);
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-
-                // A new owner, as at a peace, takes control unless the day says
-                // otherwise, and the handover is no siege
-                if transferred {
-                    if !seized {
-                        controller = owner;
-                    }
-                    continue;
-                }
-
-                let (Some(from), Some(to)) = (from, controller) else {
-                    continue;
-                };
-                if from == to {
-                    continue;
-                }
-                let (Some((by_attackers, by)), Some((from_attackers, lost))) =
-                    (fighting(to, date), fighting(from, date))
-                else {
-                    continue;
-                };
-                if by_attackers != from_attackers
-                    && (!forts.is_empty() || owner.is_some_and(|x| capital(x, date) == Some(id)))
+            for (_, event) in history.events.iter().take_while(|(d, _)| *d <= date) {
+                if let ProvinceEvent::KV((key, value)) = event
+                    && key.starts_with("fort_")
                 {
-                    result.push(FortFall {
-                        date,
-                        province_id: id,
-                        name: province.name.clone(),
-                        taken_by: by.clone(),
-                        taken_from: lost.clone(),
-                    });
+                    forts.retain(|x| x != key);
+                    if is_fort(key, value) {
+                        forts.push(key);
+                    }
                 }
             }
-        }
+            !forts.is_empty()
+        };
+
+        let control = self.war_control.get_or_init(|| {
+            Mutex::new(ProvinceControl::new(
+                &self.query,
+                &self.province_owners,
+                &self.nation_events,
+                &self.tag_resolver,
+                ProvinceTracking::OwnerAndController,
+            ))
+        });
+        // The rewind undoes whatever a replay that panicked left
+        let mut control = control.lock().unwrap_or_else(PoisonError::into_inner);
+        control.rewind();
+
+        let mut result = Vec::new();
+        control.advance_observing(end, |capture| {
+            let date = capture.date;
+            let (Some((by_attackers, by)), Some((from_attackers, lost))) =
+                (fighting(capture.by, date), fighting(capture.from, date))
+            else {
+                return;
+            };
+            let Some(province) = save.game.provinces.get(&capture.province) else {
+                return;
+            };
+            if by_attackers != from_attackers
+                && (capital(capture.owner.tag, date) == Some(capture.province)
+                    || has_fort(&province.history, date))
+            {
+                // A fall back into its owner's camp undoes an earlier one
+                let owners = fighting(capture.owner, date);
+                result.push(FortFall {
+                    date,
+                    province_id: capture.province,
+                    name: province.name.clone(),
+                    taken_by: by.clone(),
+                    taken_from: lost.clone(),
+                    retaken: owners.is_some_and(|(attacking, _)| attacking == by_attackers),
+                });
+            }
+        });
 
         result.sort_by_key(|x| (x.date, x.province_id));
         result

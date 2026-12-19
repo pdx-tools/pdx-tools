@@ -56,3 +56,31 @@ it("keeps the date on a new write of the save, unless the view is at the end", a
   await write(10);
   expect(store.getState().requestedDay).toBe(10);
 });
+
+it("closes the war over the country drawer when a country is picked, the drawer closes or the save changes", async () => {
+  const save = {
+    meta: { total_days: 10 },
+    countries: [],
+    defaultSelectedCountry: "FRA",
+  } as unknown as Init["save"];
+  const map = { update: () => {}, updateProvinceColors: () => {} } as unknown as Init["map"];
+  const settings = {} as Init["settings"];
+  const store = await createEu4Store({ store: null, save, map, settings });
+  const { actions } = store.getState();
+  const war = "French Conquest of Lëtzebuerg";
+
+  // A flag in the report, even the drawer's own country, shows the drawer
+  actions.setSelectedTag("FRA");
+  actions.setCountryWar(war);
+  actions.setSelectedTag("FRA");
+  expect(store.getState().countryWar).toBeNull();
+
+  actions.setCountryWar(war);
+  actions.setCountryDrawer(false);
+  expect(store.getState().countryWar).toBeNull();
+
+  actions.setCountryDrawer(true);
+  actions.setCountryWar(war);
+  const next = await createEu4Store({ store, save, map, settings });
+  expect(next.getState().countryWar).toBeNull();
+});

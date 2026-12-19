@@ -12,8 +12,7 @@ import { createColumnHelper } from "@/lib/tanstack-table";
 import { Table } from "@/components/Table";
 import { DataTable, drilldownColumn } from "@/components/DataTable";
 import { ToggleGroup } from "@/components/ToggleGroup";
-import { SheetExpansion } from "../../../components/SheetExpansion";
-import { BattleView } from "../BattleView";
+import { WarReportSheet } from "../BattleView";
 import { CasualtiesWarTable, lossColumns, totals } from "./CasualtiesWarTable";
 import type { Domain } from "./CasualtiesWarTable";
 
@@ -138,30 +137,30 @@ export const CasualtiesTable = () => {
           }}
         />
       )}
-      <SheetExpansion
-        title={war ?? (selected && <Flag tag={selected.tag} name={selected.name} />)}
-        open={selected !== null}
-        onOpenChange={(open) => {
-          if (!open) {
-            setSelected(null);
-            setWar(null);
-          }
+      <WarReportSheet
+        war={war}
+        onClose={() => {
+          setSelected(null);
+          setWar(null);
         }}
         onBack={war === null ? undefined : () => setWar(null)}
-      >
-        {war !== null ? (
-          <BattleView warName={war} />
-        ) : (
-          selected && (
-            <CasualtiesWarTable
-              key={selected.tag}
-              record={selected}
-              domain={domain}
-              onWar={setWar}
-            />
-          )
-        )}
-      </SheetExpansion>
+        fallback={
+          selected === null
+            ? undefined
+            : {
+                key: selected.tag,
+                title: <Flag tag={selected.tag} name={selected.name} />,
+                body: (
+                  <CasualtiesWarTable
+                    key={selected.tag}
+                    record={selected}
+                    domain={domain}
+                    onWar={setWar}
+                  />
+                ),
+              }
+        }
+      />
     </div>
   );
 };

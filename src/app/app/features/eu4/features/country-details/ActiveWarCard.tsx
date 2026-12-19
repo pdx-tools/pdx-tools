@@ -12,6 +12,7 @@ import { LeaderStats } from "../../components/LeaderStats";
 import { LandForceStrengthTooltip } from "../../components/LandForceStrengthTooltip";
 import { NavalForceStrengthTooltip } from "../../components/NavalForceStrengthTooltip";
 import { budgetSelect } from "./budget";
+import { WarButton } from "./WarButton";
 
 type ActiveWar = CountryDetails["active_wars"][number];
 type Participant = ActiveWar["attackers" | "defenders"][number];
@@ -423,7 +424,9 @@ export const ActiveWarCard = ({ war }: { war: CountryDetails["active_wars"][numb
   return (
     <Card className="@container/card flex flex-col gap-4 p-6">
       <div className="flex flex-col items-center">
-        <p className="text-xl">{war.name}</p>
+        <WarButton war={war.name} className="gap-2 text-xl">
+          {war.name}
+        </WarButton>
         <p>
           Started {years > 1 ? `${formatInt(years)} years and` : ``} {formatInt(leftDays)} days ago
           on {war.startDate}

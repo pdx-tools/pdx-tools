@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from "react";
 import type { MapController } from "@pdx.tools/map";
-import { useSideBarContainer } from "../components/SideBarContainer";
+import { coveredWidth, useSideBarContainer } from "../components/SideBarContainer";
 import { useEu4Actions, useEu4Map } from "../store";
 import { getEu4Worker } from "../worker";
 import { captureException } from "@/lib/captureException";
@@ -27,11 +27,25 @@ export function useProvinceOnMap() {
       hover: highlight.hover,
       focus: highlight.focus,
       go: (provinces: number | readonly number[]) =>
-        void panToProvince(provinces, sheet.containerRef.current?.getBoundingClientRect().width),
+        void (async () => {
+          await sheet.fold?.();
+          await panToProvince(provinces, coveredWidth(sheet));
+        })(),
     }),
     [highlight, panToProvince, sheet],
   );
 }
+
+/** A button's props that light provinces on the map and go to them when pressed. */
+export const mapLink = (onMap: ReturnType<typeof useProvinceOnMap>, provinces: number[]) => ({
+  className:
+    "cursor-pointer underline decoration-dotted underline-offset-2 hover:decoration-solid focus-visible:outline-2 focus-visible:outline-sky-600",
+  onMouseEnter: () => onMap.hover(provinces),
+  onMouseLeave: () => onMap.hover(null),
+  onFocus: () => onMap.focus(provinces),
+  onBlur: () => onMap.focus(null),
+  onClick: () => onMap.go(provinces),
+});
 
 /**
  * A user of the highlight that every province list of the map shares. It

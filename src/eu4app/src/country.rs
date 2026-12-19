@@ -1,14 +1,13 @@
 use crate::{
     models::{
-        ActiveWarParticipant, BattleGroundProvince, CountryActiveWar, CountryAdvisors,
-        CountryArmedForces, CountryCulture, CountryDetails, CountryHistory, CountryHistoryEvent,
+        ActiveWarParticipant, CountryActiveWar, CountryAdvisors, CountryArmedForces,
+        CountryCulture, CountryDetails, CountryHistory, CountryHistoryEvent,
         CountryHistoryEventKind, CountryHistoryLeader, CountryHistoryMonarch, CountryHistoryYear,
         CountryLeader, CountryMana, CountryMonarch, CountryReligion, CountryReligions, CountryStat,
         CountryStateDetails, CultureTolerance, DecisionCount, DiplomacyEntry, DiplomacyKind,
         Estate, FailedHeir, GovernmentStrength, GreatAdvisor, InfluenceModifier, LandUnitStrength,
         LocalizedObj, MonarchKind, MonarchStats, ProgressDate, ProvinceConquer, ProvinceGc,
-        RebelReligion, RulerRegency, RunningMonarch, WarBattles, WarEnd, WarOverview,
-        WarParticipant, WarStart,
+        RebelReligion, RulerRegency, RunningMonarch, WarEnd, WarOverview, WarParticipant, WarStart,
     },
     workspace::{Eu4Workspace, hex_color},
 };
@@ -1624,12 +1623,9 @@ impl Eu4Workspace<'_> {
             })
         }
 
-        for war in &game.previous_wars {
-            self.country_history_war(&resolver, &mut events, WarOverview::from(war))
-        }
-
-        for war in &game.active_wars {
-            self.country_history_war(&resolver, &mut events, WarOverview::from(war))
+        // The wars that open a report, as a card's war does
+        for war in self.listed_wars() {
+            self.country_history_war(&resolver, &mut events, war)
         }
 
         events.sort_by_key(|a| a.date);
@@ -1832,6 +1828,13 @@ impl Eu4Workspace<'_> {
             return;
         }
 
+        // Most wars had none of the country's tags, so skip those before
+        // working out who fought when
+        let held = |tag: CountryTag| resolver.switches.iter().any(|x| x.tag == tag);
+        if !war.participants.iter().any(|x| held(x.tag)) {
+            return;
+        }
+
         let info = self.war_info(&war);
 
         let join_attackers = info
@@ -1852,63 +1855,32 @@ impl Eu4Workspace<'_> {
         };
         let join_tag = participant.country.tag;
 
-        let attacker_tags = info
-            .attackers
-            .members
-            .iter()
-            .map(|x| x.country.clone())
-            .collect::<Vec<_>>();
-        let defender_tags = info
-            .defenders
-            .members
-            .iter()
-            .map(|x| x.country.clone())
-            .collect::<Vec<_>>();
+        // Each side's leader, then its other members by participation
+        let side = |members: &[WarParticipant], leader: CountryTag| {
+            let mut members = members.iter().collect::<Vec<_>>();
+            members.sort_by(|a, b| {
+                let leading = |x: &WarParticipant| x.country.tag != leader;
+                leading(a)
+                    .cmp(&leading(b))
+                    .then(b.participation.total_cmp(&a.participation))
+            });
+            members.into_iter().map(|x| x.country.clone()).collect()
+        };
         let is_war_leader = join_tag == war.original_attacker || join_tag == war.original_defender;
         let is_attacking = join_attackers.is_some();
-
-        let our_losses = participant.losses;
-
-        let mut attacker_losses = [0u32; 21];
-        for losses in info.attackers.members.iter().map(|x| &x.losses) {
-            for (&x, y) in losses.iter().zip(attacker_losses.iter_mut()) {
-                *y += x;
-            }
-        }
-
-        let mut defender_losses = [0u32; 21];
-        for losses in info.defenders.members.iter().map(|x| &x.losses) {
-            for (&x, y) in losses.iter().zip(defender_losses.iter_mut()) {
-                *y += x;
-            }
-        }
-
-        let mut land_battles = self.country_history_battle(&war, true);
-
-        let mut naval_battles = self.country_history_battle(&war, false);
-
-        if !is_attacking {
-            land_battles.won = land_battles.count - land_battles.won;
-            naval_battles.won = naval_battles.count - naval_battles.won;
-        }
-
-        let peaced_out = participant.exited;
+        // A war ends for everyone left in it at its peace
+        let peaced_out = participant.exited.or(info.end_date);
 
         events.push(CountryHistoryEvent {
             date: participant.joined,
             event: CountryHistoryEventKind::WarStart(WarStart {
                 war: String::from(war.name),
                 war_start: *start,
-                attackers: attacker_tags,
-                defenders: defender_tags,
+                attackers: side(&info.attackers.members, war.original_attacker),
+                defenders: side(&info.defenders.members, war.original_defender),
                 is_war_leader,
                 is_attacking,
                 is_active: peaced_out.is_none(),
-                attacker_losses,
-                defender_losses,
-                our_losses,
-                our_participation: participant.participation,
-                our_participation_percent: participant.participation_percent,
             }),
         });
 
@@ -1930,14 +1902,8 @@ impl Eu4Workspace<'_> {
                 war: String::from(war.name),
                 war_end: (!war.is_active).then_some(end),
                 is_attacking,
-                war_duration_days: info.days,
-                our_duration_days: participant.joined.days_until(&peaced_out),
-                land_battles,
-                naval_battles,
-                attacker_losses,
-                defender_losses,
-                our_losses,
-                our_participation: participant.participation,
+                outcome: info.outcome,
+                our_losses: participant.losses,
                 our_participation_percent: participant.participation_percent,
                 province_gains,
                 province_losses,
@@ -1968,78 +1934,6 @@ impl Eu4Workspace<'_> {
 
         result.sort_by(|a: &ProvinceConquer, b| a.development.total_cmp(&b.development).reverse());
         result
-    }
-
-    fn country_history_battle(&self, war: &WarOverview, land_battle: bool) -> WarBattles {
-        #[derive(Debug, Default)]
-        struct BattleInfo {
-            count: usize,
-            attackers_won: usize,
-            attacker_losses: i32,
-            defender_losses: i32,
-        }
-
-        let battles = war
-            .history
-            .events
-            .iter()
-            .filter_map(|(_, evt)| match evt {
-                eu4save::models::WarEvent::Battle(b) => Some(b),
-                _ => None,
-            })
-            .filter(|x| {
-                let is_land_battle =
-                    x.attacker.artillery + x.attacker.infantry + x.attacker.cavalry != 0;
-                is_land_battle == land_battle
-            });
-
-        let mut battle_prov: HashMap<ProvinceId, BattleInfo> = HashMap::new();
-        for battle in battles {
-            let elem = battle_prov.entry(battle.location).or_default();
-            elem.count += 1;
-            elem.attackers_won += battle.attacker_won as usize;
-            elem.attacker_losses += battle.attacker.losses;
-            elem.defender_losses += battle.defender.losses;
-        }
-
-        let mut battle_infos = battle_prov.into_iter().collect::<Vec<_>>();
-        battle_infos.sort_by(|(_, a), (_, b)| {
-            (b.attacker_losses + b.defender_losses).cmp(&(a.attacker_losses + a.defender_losses))
-        });
-
-        let losses_threshold = if land_battle { 10_000 } else { 0 };
-        let battle_ground = match battle_infos.first() {
-            Some((id, battles))
-                if battles.count > 1
-                    && battles.attacker_losses > losses_threshold
-                    && battles.defender_losses > losses_threshold =>
-            {
-                self.query
-                    .save()
-                    .game
-                    .provinces
-                    .get(id)
-                    .map(|prov| BattleGroundProvince {
-                        id: *id,
-                        name: prov.name.clone(),
-                        battles: battles.count,
-                        total_casualties: battles.attacker_losses + battles.defender_losses,
-                    })
-            }
-            _ => None,
-        };
-
-        let count = battle_infos.iter().map(|(_, info)| info.count).sum();
-        let attackers_won = battle_infos
-            .iter()
-            .map(|(_, info)| info.attackers_won)
-            .sum();
-
-        WarBattles {
-            count,
-            won: attackers_won,
-            battle_ground,
-        }
     }
 
     pub fn country_mana(&self, save_country: SaveCountry<'_>) -> CountryMana {
