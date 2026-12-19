@@ -264,6 +264,12 @@ describe("standouts", () => {
     expect(at({ total: 100, range: [100, 130] })).toBe(0);
   });
 
+  it("counts a step that the save's 32-bit floats fall just short of", () => {
+    const l = lobby(countries(typical9).map((x) => ({ ...x, professionalism: Math.fround(0.4) })));
+    const prof = { ...l.rows[0], professionalism: Math.fround(0.7) };
+    expect(classify(prof, facetOf("professionalism"), l)).toBe(2);
+  });
+
   it("queues slow troubles behind the alarms: inflation and corruption share the cap", () => {
     // Pinned, Cebu's relative facets go quiet: only the anchored ones speak
     const l = lobby(countries(late16), "CEB");

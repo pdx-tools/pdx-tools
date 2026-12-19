@@ -634,7 +634,8 @@ export function reference(lobby: Lobby, f: Facet): { value: number | null; pinne
   return { value: lobby.medians.get(f.key) ?? null, pinned: false };
 }
 
-const EPSILON = 1e-9;
+/** Covers the rounding of the save's 32-bit floats: 70% − 40% is a step of 30 */
+const EPSILON = 1e-4;
 const passed = (x: number, steps: readonly number[]) =>
   steps.filter((t) => x >= t - EPSILON).length;
 

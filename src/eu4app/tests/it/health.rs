@@ -1,5 +1,7 @@
 use eu4app::analysis;
 use eu4app::{AiTagsState, TagFilter, TagsState};
+use eu4save::CountryTag;
+use std::collections::BTreeSet;
 
 fn countries(tags: &[&str]) -> TagFilter {
     TagFilter {
@@ -95,6 +97,37 @@ fn health_keeps_a_manpower_deficit() {
     let gbr = &health[0];
     assert_eq!(gbr.manpower, 0.282);
     assert!(gbr.net_manpower < 0.0, "{}", gbr.net_manpower);
+}
+
+/// Every living country is too broad for a lobby: 18 players among 40 of the
+/// AI are the 18 players.
+#[test]
+fn health_of_every_living_country_is_the_players() {
+    if crate::skip_without_assets() {
+        return;
+    }
+    let ws = crate::premade2_workspace();
+    let players = TagFilter {
+        players: TagsState::All,
+        ..countries(&[])
+    };
+    let tags = |filter: &TagFilter| -> BTreeSet<CountryTag> {
+        ws.health(filter).data.iter().map(|x| x.tag).collect()
+    };
+    let players_only = tags(&players);
+    assert_eq!(players_only.len(), 18);
+
+    let living = ws
+        .query()
+        .countries()
+        .filter(|x| x.country.num_of_cities > 0);
+    let ai = living.map(|x| x.tag).filter(|x| !players_only.contains(x));
+    let alive = TagFilter {
+        ai: AiTagsState::Alive,
+        exclude: ai.skip(40).collect(),
+        ..players
+    };
+    assert_eq!(tags(&alive), players_only);
 }
 
 /// The campaign's ships are the overview's, counted by kind from the game's

@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { createContext, useContext, useMemo } from "react";
 import type { CSSProperties } from "react";
 import { cx } from "class-variance-authority";
 import { DataTable } from "@/components/DataTable";
@@ -14,6 +14,21 @@ import { Arrow, NameCell } from "./HealthList";
 import type { HealthViewProps } from "./HealthList";
 
 const columnHelper = createColumnHelper<CountryHealth>();
+
+/**
+ * The lens, for the headers to read: as a dependency of the columns, it would
+ * remount the header that a press focused
+ */
+const LensContext = createContext<Pick<HealthViewProps, "lens" | "dir" | "onLens"> | null>(null);
+const useLens = () => {
+  const lens = useContext(LensContext);
+  if (!lens) throw new Error("Missing LensContext.Provider in the tree");
+  return lens;
+};
+
+function Rank({ row, lobby }: { row: CountryHealth; lobby: Lobby }) {
+  return rankText(row, useLens().lens, lobby);
+}
 
 /** The first column of a group gets the group's rule */
 const startsGroup = (i: number) => i === 0 || GRID_FACETS[i - 1].group !== GRID_FACETS[i].group;
@@ -54,7 +69,7 @@ export function HealthTable({ rows, lobby, lens, dir, onLens }: HealthViewProps)
           className: "w-8 pr-0 text-right text-xs text-gray-500 dark:text-slate-400",
           headClassName: "w-8",
         },
-        cell: ({ row }) => rankText(row.original, lens, lobby),
+        cell: ({ row }) => <Rank row={row.original} lobby={lobby} />,
       }),
       columnHelper.display({
         id: "name",
@@ -96,7 +111,7 @@ export function HealthTable({ rows, lobby, lens, dir, onLens }: HealthViewProps)
               <div className="h-4 px-1.5 text-xs font-normal whitespace-nowrap text-gray-500 dark:text-slate-400">
                 {startsGroup(i) && f.group}
               </div>
-              <Header f={f} lobby={lobby} lens={lens} dir={dir} onLens={onLens} />
+              <Header f={f} lobby={lobby} />
             </>
           ),
           cell: ({ row, getValue }) => (
@@ -105,8 +120,9 @@ export function HealthTable({ rows, lobby, lens, dir, onLens }: HealthViewProps)
         }),
       ),
     ],
-    [lens, lobby, dir, onLens],
+    [lobby],
   );
+  const lensContext = useMemo(() => ({ lens, dir, onLens }), [lens, dir, onLens]);
 
   const density = {
     "--row-h": `clamp(19px, calc((100cqh - 120px) / ${Math.max(rows.length, 1)}), 28px)`,
@@ -115,36 +131,33 @@ export function HealthTable({ rows, lobby, lens, dir, onLens }: HealthViewProps)
   return (
     <div className="[container-type:size] h-full">
       <div style={density} className="text-[13px] leading-none">
-        <DataTable
-          columns={columns}
-          data={rows}
-          size="small"
-          stickyHeader
-          getRowId={(row) => row.tag}
-          enableSorting={false}
-          className="[&_tbody_tr]:h-(--row-h) [&_tr]:border-gray-200 dark:[&_tr]:border-slate-700"
-          onRow={{
-            press: (row) => {
-              setCharts({ expanded: false });
-              // The folded sheet is 800px wide, the map clear of it
-              void panToTag(row.tag, Math.min(800, window.innerWidth));
-            },
-            label: (row) => `${row.name}, ${lens.label} ${cellText(row, lens, lobby)}`,
-          }}
-        />
+        <LensContext.Provider value={lensContext}>
+          <DataTable
+            columns={columns}
+            data={rows}
+            size="small"
+            stickyHeader
+            getRowId={(row) => row.tag}
+            enableSorting={false}
+            className="[&_tbody_tr]:h-(--row-h) [&_tr]:border-gray-200 dark:[&_tr]:border-slate-700"
+            onRow={{
+              press: (row) => {
+                setCharts({ expanded: false });
+                // The folded sheet is 800px wide, the map clear of it
+                void panToTag(row.tag, Math.min(800, window.innerWidth));
+              },
+              label: (row) => `${row.name}, ${lens.label} ${cellText(row, lens, lobby)}`,
+            }}
+          />
+        </LensContext.Provider>
       </div>
     </div>
   );
 }
 
 /** A column header: the lens when pressed, with the reference under it */
-function Header({
-  f,
-  lobby,
-  lens,
-  dir,
-  onLens,
-}: { f: Facet; lobby: Lobby } & Omit<HealthViewProps, "rows" | "lobby">) {
+function Header({ f, lobby }: { f: Facet; lobby: Lobby }) {
+  const { lens, dir, onLens } = useLens();
   const on = f === lens;
   const fallback = lobby.pin && !reference(lobby, f).pinned && f.kind !== "anchors";
   return (

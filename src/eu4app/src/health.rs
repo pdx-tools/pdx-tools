@@ -3,7 +3,7 @@ use crate::{
         CountryHealth, CountryStat, HealthData, HealthLeader, HealthRegiments, HealthShips,
         HealthTechnology,
     },
-    tag_filter::TagFilter,
+    tag_filter::{AiTagsState, TagFilter},
     workspace::Eu4Workspace,
 };
 use eu4game::SaveGameQuery;
@@ -15,10 +15,14 @@ impl Eu4Workspace<'_> {
     pub fn health(&self, filter: &TagFilter) -> HealthData {
         let sgq = SaveGameQuery::new(&self.query, &self.game);
         let resolver = self.modifiers();
-        // Every country of a lobby, its great powers too: only a filter as
-        // broad as every living country falls back to the players, or to the
-        // great powers of a single-player save, as the other charts do
-        let tags = self.filter_stored_tags(filter, 100);
+        // Every country of a lobby, its great powers too. Every living country
+        // is too broad: it falls back to the players, or to the great powers
+        // of a single-player save, at the limit of the other charts.
+        let limit = match filter.ai {
+            AiTagsState::Alive | AiTagsState::All => 30,
+            AiTagsState::Great | AiTagsState::Dead | AiTagsState::None => 100,
+        };
+        let tags = self.filter_stored_tags(filter, limit);
         let save = self.query.save();
         let leader = |x: &Leader| HealthLeader {
             name: x.name.clone(),

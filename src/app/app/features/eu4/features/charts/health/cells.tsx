@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { MouseEvent, ReactNode } from "react";
 import FireIcon from "@heroicons/react/24/outline/FireIcon";
 import { cx } from "class-variance-authority";
@@ -233,8 +233,10 @@ const cardClass =
  */
 export function Passive({ children, content }: { children: ReactNode; content: ReactNode }) {
   const [open, setOpen] = useState(false);
+  // Safari's clicks don't tell a tap from a mouse
+  const touch = useRef(false);
   const onClick = (e: MouseEvent) => {
-    if ((e.nativeEvent as globalThis.PointerEvent).pointerType !== "touch") return;
+    if (!touch.current) return;
     // Neither the tooltip's close on a click nor the row's press
     e.preventDefault();
     e.stopPropagation();
@@ -242,7 +244,13 @@ export function Passive({ children, content }: { children: ReactNode; content: R
   };
   return (
     <Tooltip open={open} onOpenChange={setOpen}>
-      <Tooltip.Trigger asChild onClick={onClick}>
+      <Tooltip.Trigger
+        asChild
+        onPointerDown={(e) => {
+          touch.current = e.pointerType === "touch";
+        }}
+        onClick={onClick}
+      >
         {children}
       </Tooltip.Trigger>
       <Tooltip.Content side="bottom" align="start" collisionPadding={8} className={cardClass}>

@@ -58,8 +58,9 @@ export const ChartContent = () => {
           slotRef={setHeaderSlot}
         />
       </Sheet.Header>
-      <Sheet.Body className="flex flex-1 flex-col px-4 pt-6">
-        <div className="flex-1 basis-0">
+      <Sheet.Body className="flex flex-1 flex-col px-4">
+        {/* Padding on the body would hold sticky headers off its top */}
+        <div className="flex-1 basis-0 pt-6">
           <VizHeaderSlot.Provider value={headerSlot}>
             <VizRenderer module={selectedViz} />
           </VizHeaderSlot.Provider>
