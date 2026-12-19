@@ -46,7 +46,7 @@ type TableProps = {
   from: number;
   names: ReadonlyMap<string, CountryInfo>;
   /** Where the figure's CSV reads the table, as sorted. */
-  csv: RefObject<() => string>;
+  csvRef: RefObject<() => string>;
 };
 
 /**
@@ -77,7 +77,7 @@ function Table({
   selected,
   from,
   names,
-  csv,
+  csvRef,
 }: TableProps & { places: ReadonlyMap<number, ProvincePlace> }) {
   const rows = useMemo(
     () => provinceRows(provinces, at, selected, from),
@@ -88,11 +88,11 @@ function Table({
   const countryName = useCallback((tag: string) => nameOf(names, tag), [names]);
 
   useEffect(() => {
-    csv.current = () => provincesCsv({ items, dates, selected, from, countryName });
+    csvRef.current = () => provincesCsv({ items, dates, selected, from, countryName });
     return () => {
-      csv.current = () => "";
+      csvRef.current = () => "";
     };
-  }, [csv, items, dates, selected, from, countryName]);
+  }, [csvRef, items, dates, selected, from, countryName]);
 
   // The one row in the tab order; arrows move it, past the group rows.
   const [active, setActive] = useState(0);
