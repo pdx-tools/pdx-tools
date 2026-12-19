@@ -35,7 +35,7 @@ export function useProvincesFigure(
   chart: ChartCountries,
   view: "table" | "distribution",
 ) {
-  const { playthroughId, saves } = campaign;
+  const { playthroughId, saves, waiting } = campaign;
   // A pick of a former owner keeps the figure on screen until its lineage answers.
   const focus = useDeferredValue(useFocus(playthroughId));
   // A former owner from the menu is followed by its tag, from outside the filter.
@@ -51,8 +51,8 @@ export function useProvincesFigure(
     runs: { kind: "provinceRuns", tags },
   });
   const { columns, rows, provinces, at } = useMemo(
-    () => provincesData(result, snapshotIds, saves),
-    [result, snapshotIds, saves],
+    () => provincesData(result, snapshotIds, saves, waiting),
+    [result, snapshotIds, saves, waiting],
   );
 
   const multiplayer = useEu4Meta().multiplayer;
@@ -172,6 +172,7 @@ export function CountryMenu({
   const hint = (row: CampaignRow) => {
     const value = valueAt(row);
     if (value !== null) return format(value);
+    if (!columns[selected]?.snapshot) return "";
     const last = row.cells.findLastIndex((x) => x);
     return last >= 0 && last < selected ? `until ${columns[last].date.year}` : "";
   };

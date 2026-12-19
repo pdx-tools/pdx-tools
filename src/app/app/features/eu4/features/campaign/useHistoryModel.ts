@@ -50,6 +50,8 @@ export type HistoryModelInput = {
   names: ReadonlyMap<string, CountryInfo>;
   world: boolean;
   selected: number;
+  /** The selected save's column until its figures come, else -1. */
+  waiting: number;
   multiplayer: boolean;
   format: (value: number) => string;
   fine: (value: number, digits: number) => string;
@@ -69,6 +71,7 @@ export function useHistoryModel({
   names,
   world,
   selected,
+  waiting,
   multiplayer,
   format,
   fine,
@@ -109,18 +112,24 @@ export function useHistoryModel({
         : rows,
     [rows, subject],
   );
+  // Until the selected save has figures, the colors keep to the read save before it, else after.
+  const rankedAt = selected !== waiting ? selected : selected > 0 ? selected - 1 : 1;
+  const ranking = useMemo(
+    () => (selected >= 0 && !world ? standingsAt(ranked, rankedAt) : []),
+    [ranked, selected, rankedAt, world],
+  );
   const standings = useMemo(
-    () => (selected >= 0 && !world ? standingsAt(ranked, selected) : []),
-    [ranked, selected, world],
+    () => (selected === waiting ? [] : ranking),
+    [ranking, selected, waiting],
   );
   const absent = useMemo(
-    () => (selected >= 0 && !world ? absentAt(rows, selected) : []),
-    [rows, selected, world],
+    () => (selected >= 0 && selected !== waiting && !world ? absentAt(rows, selected) : []),
+    [rows, selected, waiting, world],
   );
   // The countries in color; a pointed grey line is lit by the chart.
   const inColor = useMemo(
-    () => colorRule(rows, standings, subject, pins),
-    [rows, standings, subject, pins],
+    () => colorRule(rows, ranking, subject, pins),
+    [rows, ranking, subject, pins],
   );
 
   // How each line and row stands: followed, pinned, plain or grey, and whether it steps back.

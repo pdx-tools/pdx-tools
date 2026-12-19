@@ -1,7 +1,6 @@
 import { useMemo } from "react";
 import { create } from "zustand";
 import { useEu4Countries } from "@/features/eu4/store";
-import type { AnalysisSave } from "@/features/eu4/analysis/campaignSaves";
 import { UPLOAD_BUDGET } from "@/features/eu4/analysis/campaignSaves";
 import type { CountryInfo } from "./model";
 import { NO_FOCUS } from "./history";
@@ -46,15 +45,11 @@ export function selectSave(campaignId: string, saveKey: string) {
   useCampaignView.setState({ selected: { campaignId, saveKey } });
 }
 
-/** The selected save's column: the reader's choice, else the open save, else the latest. */
-export function useSelectedColumn(campaignId: string | null, columns: readonly AnalysisSave[]) {
-  const selectedKey = useCampaignView((state) =>
+/** The key of the save that the reader chose, or null. */
+export function useSelectedKey(campaignId: string | null) {
+  return useCampaignView((state) =>
     state.selected?.campaignId === campaignId ? state.selected.saveKey : null,
   );
-  const chosen = columns.findIndex((x) => x.save.key === selectedKey);
-  if (chosen >= 0) return chosen;
-  const open = columns.findIndex((x) => x.save.isOpen);
-  return open >= 0 ? open : columns.length - 1;
 }
 
 export function useFocus(campaignId: string | null): Focus {

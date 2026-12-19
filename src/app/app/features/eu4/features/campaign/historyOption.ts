@@ -266,6 +266,8 @@ export type HistoryOptionInput = {
   /** One line, alone: the world total, or the one country of a figure. */
   world: boolean;
   selected: number;
+  /** The selected save's column until its figures come, when the lines pass it by; else -1. */
+  waiting: number;
   /** The open save's column, or -1. */
   open: number;
   map: PlotMap;
@@ -376,6 +378,11 @@ export function historyOption(input: HistoryOptionInput): EChartsOption {
     many: lines.length > 12,
   };
 
+  const read = days.flatMap((_, i) => (i === input.waiting ? [] : [i]));
+  const until = read.filter((i) => i <= selected);
+  // From the last of those on, so the two parts of a line meet.
+  const after = read.slice(Math.max(0, until.length - 1));
+
   const series: (LineSeriesOption | ScatterSeriesOption)[] = [];
   const visualMap: VisualMapComponentOption[] = [];
 
@@ -393,18 +400,19 @@ export function historyOption(input: HistoryOptionInput): EChartsOption {
     const litColor = colorAt(selected);
 
     // A join between saves far apart is dashed: it is not a measured trend.
-    const joins = (from: number, to: number) => {
+    const joins = (columns: readonly number[]) => {
       const solid: Point[] = [];
       const dotted: Point[] = [];
-      for (let i = from; i <= to; i++) {
+      columns.forEach((i, k) => {
         solid.push(point(i));
-        if (i === to || !has(i) || !has(i + 1)) continue;
-        if (input.long(days[i + 1] - days[i])) {
+        const next = columns[k + 1];
+        if (next === undefined || !has(i) || !has(next)) return;
+        if (input.long(days[next] - days[i])) {
           // A null at the earlier save's day ends the solid line without a point of its own.
           solid.push([days[i], null]);
-          dotted.push(point(i), point(i + 1), [days[i + 1], null]);
+          dotted.push(point(i), point(next), [days[next], null]);
         }
-      }
+      });
       return { solid, dotted };
     };
 
@@ -469,7 +477,7 @@ export function historyOption(input: HistoryOptionInput): EChartsOption {
 
     // A lone value has no join, so it keeps a dot even where the line has none.
     const lone = (i: number) => has(i) && !has(i - 1) && !has(i + 1);
-    const future = joins(selected, n - 1);
+    const future = joins(after);
     series.push({
       id: `f:${line.key}`,
       type: "line",
@@ -507,7 +515,7 @@ export function historyOption(input: HistoryOptionInput): EChartsOption {
       animation: false,
     });
 
-    const past = joins(0, selected);
+    const past = joins(until);
     series.push({
       id: `h:${line.key}`,
       type: "line",
@@ -769,6 +777,8 @@ export function historyOption(input: HistoryOptionInput): EChartsOption {
       axisPointer: { show: false },
     },
     yAxis: {
+      // Without a line, the values have no scale yet.
+      show: lines.length > 0,
       type: "value",
       min: map.lo,
       max: map.hi,

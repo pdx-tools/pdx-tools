@@ -1,7 +1,9 @@
 import { useCallback, useDeferredValue, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type * as echarts from "echarts/core";
+import { cx } from "class-variance-authority";
 import { EChart } from "@/components/viz/EChart";
 import type { EChartsOption } from "@/components/viz/EChart";
+import type { AnalysisSave } from "@/features/eu4/analysis/campaignSaves";
 import { useCampaignSheet } from "@/features/eu4/store";
 import { dateFromDayNumber, dayNumber, formatLongDate } from "@/features/timeline/date";
 import { formatInt } from "@/lib/format";
@@ -9,7 +11,9 @@ import { isDarkMode } from "@/lib/dark";
 import type { CountryTag } from "@/wasm/wasm_eu4";
 import type { CampaignFigure } from "./figures";
 import { HistoryHeader } from "./HistoryHeader";
-import { palettes, sessionBand } from "./historyOption";
+import { PendingMarks } from "./HistoryOverlay";
+import type { AxisMarks } from "./HistoryOverlay";
+import { palettes, plotMap, sessionBand } from "./historyOption";
 import { timeTicks } from "./timeTicks";
 import {
   MANA_USES,
@@ -27,13 +31,14 @@ import {
   useFullName,
   useName,
 } from "./mana";
+import type { ManaView } from "./mana";
 import { ManaViewRow } from "./ManaControls";
 import { alignColumns, lineageKey, nameOf, unclearTags } from "./model";
-import { findKey, knownSpan } from "./history";
+import { findKey, knownSpan, valueScale } from "./history";
 import { useCampaignQuery } from "./queries";
 import type { Eu4Campaign } from "./useEu4Campaign";
 import { useWatchStart } from "./useWatchStart";
-import { selectSave, useCountryNames, useFocus, useSelectedColumn } from "./view";
+import { selectSave, useCountryNames, useFocus } from "./view";
 import type { AnalysisSelection } from "@/features/campaign/analysis/selection";
 
 /** One country's spend by use at each read save. */
@@ -45,10 +50,7 @@ type UseLine = {
   values: (number[] | null)[];
 };
 
-/**
- * By use: where one country's mana went. Its spend since 1444, stacked by
- * use, with a table that gives each use its figures.
- */
+/** By use, with the figures of the chart's countries. */
 export function ManaUseView({
   campaign,
   selection,
@@ -67,7 +69,6 @@ export function ManaUseView({
     unclear: readonly string[],
   ) => React.ReactNode;
 }) {
-  const { playthroughId } = campaign;
   const names = useCountryNames();
   // A toggle keeps the figure on screen until the answers of the new view.
   const view = useDeferredValue(useCampaignSheet().mana);
@@ -78,7 +79,7 @@ export function ManaUseView({
     uses: { kind: "manaUses", tags: [...tags], types: chosenTypes(view) },
   });
   const { columns, lines, missing, unclear, spentNothing } = useMemo(() => {
-    const { columns, at } = alignColumns(snapshotIds, campaign.saves);
+    const { columns, at } = alignColumns(snapshotIds, campaign.saves, campaign.waiting);
     const lines: UseLine[] = result.flatMap((x) => {
       const values = at.map((i) => x.values[i] ?? null);
       if (!values.some((uses) => uses && uses.some((v) => v > 0))) return [];
@@ -99,7 +100,55 @@ export function ManaUseView({
     // Carried, with nothing spent on the types.
     const spentNothing = !!result.length && !lines.length && !unclear.length;
     return { columns, lines, missing, unclear, spentNothing };
-  }, [result, snapshotIds, campaign.saves, names, tags]);
+  }, [result, snapshotIds, campaign.saves, campaign.waiting, names, tags]);
+  const notes = missing.length
+    ? {
+        text: notCarriedText(missing.map((tag) => nameOf(names, tag))),
+        count: missing.length,
+      }
+    : null;
+  return (
+    <ManaUse
+      campaign={campaign}
+      figure={figure}
+      view={view}
+      columns={columns}
+      lines={lines}
+      missing={missing}
+      empty={emptyText({ allSpentNothing: spentNothing, view })}
+      foot={foot(notes, unclear)}
+    />
+  );
+}
+
+/**
+ * By use: where one country's mana went. Its spend since 1444, stacked by
+ * use, with a table that gives each use its figures. Without lines, the
+ * plot and the table keep their room.
+ */
+export function ManaUse({
+  campaign,
+  figure,
+  view,
+  columns,
+  lines,
+  missing = [],
+  empty,
+  foot,
+}: {
+  campaign: Eu4Campaign;
+  figure: CampaignFigure;
+  view: ManaView;
+  columns: readonly AnalysisSave[];
+  lines: readonly UseLine[];
+  /** The chart's countries that no save carries mana for. */
+  missing?: readonly string[];
+  /** What stands in the chart's place when the selected save is read and no save gives a line. */
+  empty?: string;
+  foot: React.ReactNode;
+}) {
+  const { playthroughId } = campaign;
+  const names = useCountryNames();
 
   // The subject: the one chosen here, else the followed country, else a played one.
   const focus = useFocus(playthroughId);
@@ -118,14 +167,9 @@ export function ManaUseView({
     ? (missing.find((tag) => findKey([{ key: subjectKey }], tag)) ?? null)
     : null;
   const missingFollowed = !chosen && !followed && followedTag ? nameOf(names, followedTag) : null;
-  const notes = missing.length
-    ? {
-        text: notCarriedText(missing.map((tag) => nameOf(names, tag))),
-        count: missing.length,
-      }
-    : null;
 
-  const selected = useSelectedColumn(playthroughId, columns);
+  const selected = campaign.selected ? columns.indexOf(campaign.selected) : -1;
+  const waiting = !!campaign.waiting;
   const watchStart = useWatchStart(columns);
   const days = useMemo(() => columns.map((x) => dayNumber(x.date)), [columns]);
   const select = useCallback(
@@ -142,39 +186,43 @@ export function ManaUseView({
   const viewRow = (
     <ManaViewRow
       option="use"
-      subject={{
-        options: lines.map((x) => ({ key: x.key, name: x.name })),
-        value: subject?.key ?? null,
-        onChange: setChosen,
-      }}
+      subject={
+        subject || waiting
+          ? {
+              options: lines.map((x) => ({ key: x.key, name: x.name })),
+              value: subject?.key ?? null,
+              onChange: setChosen,
+            }
+          : undefined
+      }
     />
   );
-  if (!subject || selected < 0 || !columns.length) {
-    const empty = emptyText({ allSpentNothing: spentNothing, view });
+  if (selected < 0 || (!subject && !waiting)) {
     return (
       <div className="flex flex-col gap-3">
         {viewRow}
-        <p className="text-sm text-gray-700 dark:text-gray-200">{empty}</p>
-        {foot(notes, unclear)}
+        {empty && <p className="text-sm text-gray-700 dark:text-gray-200">{empty}</p>}
+        {foot}
       </div>
     );
   }
   // Pointing at a save shows it in the table, as the stack's values there.
-  const at = subject.values[hovered] ? hovered : selected;
+  const values = subject?.values ?? NO_VALUES;
+  const at = values[hovered] ? hovered : selected;
   const baseline = baselineOf(at, watchStart);
-  const now = subject.values[at];
-  const before = baseline ? subject.values[baseline.column] : null;
+  const now = values[at];
+  const before = baseline ? values[baseline.column] : null;
   const since = now && before ? now.map((x, i) => x - before[i]) : null;
   const total = now ? now.reduce((a, b) => a + b, 0) : null;
   const sinceTotal = since ? since.reduce((a, b) => a + b, 0) : null;
   const b = (text: string) => <strong className="font-semibold">{text}</strong>;
   // Only why another country is shown, or why none is: the table and chart say the rest.
-  const instead = missingFollowed && (
+  const instead = missingFollowed && subject && (
     <>
       No mana figures for {b(missingFollowed)}; showing {subject.name}.{" "}
     </>
   );
-  const said = !subject.values[selected] && (
+  const said = subject && !values[selected] && !waiting && (
     <>No mana figures for {b(subject.name)} in this save.</>
   );
   const sentence = (instead || said) && (
@@ -209,21 +257,25 @@ export function ManaUseView({
           event.preventDefault();
         }}
       >
-        <HistoryHeader save={selectedSave} sentence={sentence} />
+        <HistoryHeader save={selectedSave} waiting={waiting} sentence={sentence} />
         <div className="flex flex-wrap gap-4">
           <UseChart
-            line={subject}
+            values={values}
             days={days}
             axis={knownSpan(campaign.saves)}
             selected={selected}
+            waiting={waiting}
+            marks={campaign.marks}
             session={watchStart >= 0 ? days[watchStart] : null}
-            label={`${figure.title}, ${subject.name}, ${formatLongDate(selectedSave.date)}`}
+            label={`${[figure.title, subject?.name, formatLongDate(selectedSave.date)].filter(Boolean).join(", ")}`}
             onSelect={select}
             onHover={setHoveredDay}
           />
-          <table className="min-w-64 grow self-start text-sm tabular-nums">
+          <table
+            className={cx("min-w-64 grow self-start text-sm tabular-nums", !subject && "invisible")}
+          >
             <caption className="sr-only">
-              {subject.name}, {typesText(view)} by use, {formatLongDate(columns[at].date)}
+              {subject?.name}, {typesText(view)} by use, {formatLongDate(columns[at].date)}
             </caption>
             <thead>
               <tr className="text-xs text-gray-600 dark:text-gray-300">
@@ -271,10 +323,12 @@ export function ManaUseView({
           </table>
         </div>
       </div>
-      {foot(notes, unclear)}
+      {foot}
     </div>
   );
 }
+
+const NO_VALUES: UseLine["values"] = [];
 
 /** The plot's margins: the top leaves room for the hovered date. */
 const GRID = { left: 52, right: 12, top: 22, bottom: 28 };
@@ -282,20 +336,25 @@ const HEIGHT = 400;
 
 /** The subject's spend since 1444 stacked by use, a dot per save on its total. */
 function UseChart({
-  line,
+  values,
   days,
   axis,
   selected,
+  waiting,
+  marks,
   session,
   label,
   onSelect,
   onHover,
 }: {
-  line: UseLine;
+  values: UseLine["values"];
   days: readonly number[];
   /** The days that the axis spans: every known save, read or not. */
   axis: readonly [number, number];
   selected: number;
+  /** The selected save waits for its figures, and the bands pass it by. */
+  waiting: boolean;
+  marks: AxisMarks;
   /** The day the watched session began, shaded to the last save. */
   session: number | null;
   label: string;
@@ -319,19 +378,22 @@ function UseChart({
     const { ticks, label, room } = timeTicks(first, last);
     const every = Math.max(1, Math.ceil((room * ticks.length) / 320));
     const labels = ticks.filter((_, i) => i % every === 0);
+    const read = days.flatMap((day, i) => (waiting && i === selected ? [] : [{ day, i }]));
     return {
       animation: false,
-      grid: GRID,
+      grid: { ...GRID, outerBoundsMode: "none" },
       xAxis: {
         type: "value",
         min: first,
         // One save alone still has a span, so it stands at the left, as in the other figures.
         max: Math.max(last, first + 1),
         axisTick: { customValues: labels },
-        axisLabel: { customValues: labels, formatter: label, color: palette.faint },
+        axisLabel: { customValues: labels, formatter: label, color: palette.faint, margin: 12 },
         splitLine: { show: false },
       },
       yAxis: {
+        // Without a value, there is no scale yet.
+        show: values.some(Boolean),
         type: "value",
         min: 0,
         axisLabel: { formatter: (value: number) => formatInt(value), color: palette.faint },
@@ -349,7 +411,7 @@ function UseChart({
           lineStyle: { width: 2, color: palette.ground },
           areaStyle: { color: manaUseColors(dark)[use], opacity: 0.9 },
           emphasis: { disabled: true },
-          data: days.map((day, i) => [day, line.values[i]?.[k] ?? null]),
+          data: read.map(({ day, i }) => [day, values[i]?.[k] ?? null]),
           ...(k === 0 && {
             markLine: {
               silent: true,
@@ -365,35 +427,37 @@ function UseChart({
           type: "scatter" as const,
           name: "All uses",
           symbolSize: 5,
+          // Over the bands.
+          z: 3,
           itemStyle: { color: palette.ink },
-          data: days.map((day, i) => {
-            const uses = line.values[i];
+          data: read.map(({ day, i }) => {
+            const uses = values[i];
             return [day, uses ? uses.reduce((a, b) => a + b, 0) : null];
           }),
         },
       ],
     };
-  }, [line, days, first, last, selected, session, palette, dark]);
+  }, [values, days, first, last, selected, waiting, session, palette, dark]);
   // The chart lives across renders, so a click reads the latest saves.
-  const latest = useRef({ days, line, onSelect, onHover });
+  const latest = useRef({ days, values, onSelect, onHover });
   useLayoutEffect(() => {
-    latest.current = { days, line, onSelect, onHover };
+    latest.current = { days, values, onSelect, onHover };
   });
   const [rule, setRule] = useState<{ day: number; x: number; y: number; width: number } | null>(
     null,
   );
+  const [width, setWidth] = useState(0);
   const onInit = useCallback((chart: echarts.ECharts) => {
     const zr = chart.getZr();
     // The save with figures nearest the pointer, or -1 off the plot.
     const nearest = (offsetX: number) => {
-      const { days, line } = latest.current;
+      const { days, values } = latest.current;
       if (offsetX < GRID.left - 6 || offsetX > chart.getWidth() - GRID.right + 6) return -1;
       // An axis alone converts one coordinate, not a point.
       const day = chart.convertFromPixel({ xAxisIndex: 0 }, offsetX);
       let best = -1;
       days.forEach((x, i) => {
-        if (line.values[i] && (best < 0 || Math.abs(x - day) < Math.abs(days[best] - day)))
-          best = i;
+        if (values[i] && (best < 0 || Math.abs(x - day) < Math.abs(days[best] - day))) best = i;
       });
       return best;
     };
@@ -405,8 +469,9 @@ function UseChart({
     // Pointing at a save marks it, and the table shows it.
     let shown: number | null = null;
     const place = () => {
-      const { days, line } = latest.current;
-      const uses = line.values[days.findIndex((day) => day === shown)];
+      setWidth(chart.getWidth());
+      const { days, values } = latest.current;
+      const uses = values[days.findIndex((day) => day === shown)];
       setRule(
         shown !== null && uses
           ? {
@@ -448,6 +513,21 @@ function UseChart({
     // On a narrow sheet the plot takes the width and the table stands under it.
     <div role="img" aria-label={label} className="relative min-w-80 grow basis-[32rem]">
       <EChart option={option} onInit={onInit} style={{ height: HEIGHT, width: "100%" }} />
+      {width > 0 && (
+        <PendingMarks
+          marks={marks}
+          map={plotMap(
+            {
+              left: GRID.left,
+              top: GRID.top,
+              width: width - GRID.left - GRID.right,
+              height: HEIGHT - GRID.top - GRID.bottom,
+            },
+            [first, last],
+            valueScale(0, 1, true),
+          )}
+        />
+      )}
       {/* The hovered save, as the other figures mark it: a rule, the date over it, a dot on the total. */}
       {rule && rule.day !== days[selected] && (
         <>

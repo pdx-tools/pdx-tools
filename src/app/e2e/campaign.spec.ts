@@ -145,7 +145,8 @@ test("EU4 local campaign saves keep the country and map mode, and each timeline 
 });
 
 /** Write a save to the folder that the folder picker of the page gives. */
-async function writeToFolder(page: Page, name: string) {
+/** Write a save to the watched folder, as the file `as`. */
+async function writeToFolder(page: Page, name: string, as = name) {
   const data = (await readSaveFixture("eu4", name)).toString("base64");
   await page.evaluate(
     async ([name, data]) => {
@@ -156,7 +157,7 @@ async function writeToFolder(page: Page, name: string) {
       await writable.write(bytes);
       await writable.close();
     },
-    [name, data] as const,
+    [as, data] as const,
   );
 }
 
@@ -189,6 +190,29 @@ test("EU4 folder watch follows a later save of the campaign", async ({ page }) =
   await watching("ita2_later.eu4");
   // The view follows the save without loading it again.
   await expect.poll(() => parses).toEqual(["watched"]);
+
+  // The last write keeps its date and figures until the next one of the file has its own.
+  await expect(standingsOf(page)).toHaveAttribute("aria-label", /, 1528 Aug 1/);
+  const shown = await page.evaluateHandle(() => {
+    const seen = new Set<string>();
+    const frame = () => {
+      const chart = document.querySelector("[data-campaign-chart]");
+      const date = chart?.querySelector("[aria-live]")?.textContent;
+      const standings = chart?.querySelector("[role=table]")?.getAttribute("aria-label");
+      seen.add(`${date} | ${standings?.split(".")[0]}`);
+      requestAnimationFrame(frame);
+    };
+    frame();
+    return seen;
+  });
+  await writeToFolder(page, "ita2_later13.eu4", "ita2_later.eu4");
+  await expect(standingsOf(page)).toHaveAttribute("aria-label", /, 1547 Mar 5/, {
+    timeout: 20_000,
+  });
+  expect(await shown.evaluate((x) => [...x])).toEqual([
+    "Selected 1528 Aug 1, ita2_later.eu4 | Development, 1528 Aug 1",
+    "Selected 1547 Mar 5, ita2_later.eu4 | Development, 1547 Mar 5",
+  ]);
 });
 
 test("EU5 campaign steps keep the view and recover from an invalid save", async ({
@@ -308,12 +332,38 @@ test("a visitor steps through uploaded EU4 saves and a local file takes preceden
   await visitor.keyboard.press("[");
   await expect(visitor).toHaveURL(`/eu4/saves/${uploads[0]}`);
   await expectSaveIndex(visitor, 1, 2);
-  // Both uploads are drawn without a press, from the open one on.
+  // Both uploads are read without a press, the open one first. Each read waits here.
+  const reads: (() => void)[] = [];
+  await visitor.route("**/api/saves/*/file", async (route) => {
+    if (reads.length < 2) await new Promise<void>((read) => reads.push(read));
+    await route.continue();
+  });
   await clickSideBar(visitor, "Campaign");
+  await expect.poll(() => reads.length).toBe(1);
+  // The chart stands with the open save's date before any figures.
+  const chart = visitor.getByRole("group", { name: /^Campaign chart/ });
+  const standings = standingsOf(visitor);
+  await expect(chart.locator("canvas")).toBeVisible();
+  await expect(chart.getByTitle(`${EU4_SAVES[0]} · `)).toBeVisible();
+  await expect(standings).toHaveCount(0);
+  // Once the sheet stands still.
+  await chart.click({ trial: true });
+  const before = await chart.boundingBox();
+  // The chart with the figures takes the focus of the first one.
+  await chart.focus();
+  reads[0]();
+  await expect(standings).toHaveAttribute("aria-label", /, 1528 Jul 1/);
+  expect(await chart.boundingBox()).toEqual(before);
+  // A step to a save that is not read yet has its date, and no other save's figures.
+  await expect.poll(() => reads.length).toBe(2);
+  await visitor.keyboard.press("]");
+  await expect(chart.getByTitle(`${EU4_SAVES[1]} · `)).toBeVisible();
+  await expect(standings).toHaveCount(0);
+  reads[1]();
+  await expect(standings).toHaveAttribute("aria-label", /, 1528 Aug 1/);
   await expect(visitor.getByText("2 saves read.")).toBeAttached();
-  await expect(standingsOf(visitor)).toHaveAttribute("aria-label", /, 1528 Jul 1/);
-  await visitor.getByRole("group", { name: /^Campaign chart/ }).press("ArrowRight");
-  await expect(standingsOf(visitor)).toHaveAttribute("aria-label", /, 1528 Aug 1/);
+  await visitor.keyboard.press("ArrowLeft");
+  await expect(standings).toHaveAttribute("aria-label", /, 1528 Jul 1/);
   // The visitor's map shares the GPU with the next page.
   await visitor.close();
 

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { MONTH_ABBR } from "@/features/timeline/date";
+import { MONTH_ABBR, formatLongDate } from "@/features/timeline/date";
 import { MONTH_DAY_SIZERS } from "@/features/timeline/TimelineReadout";
 import type { AnalysisSave } from "@/features/eu4/analysis/campaignSaves";
 import { sourceText } from "./model";
@@ -10,9 +10,12 @@ import { sourceText } from "./model";
  */
 export function HistoryHeader({
   save: { date, save },
+  waiting,
   sentence,
 }: {
   save: AnalysisSave;
+  /** The save has no figures yet, which a screen reader is told. */
+  waiting: boolean;
   /** A line under the date, kept when empty, so the chart never moves; none without. */
   sentence?: ReactNode;
 }) {
@@ -32,6 +35,10 @@ export function HistoryHeader({
           </span>
         </span>
       </span>
+      <p aria-live="polite" aria-atomic className="sr-only">
+        Selected {formatLongDate(date)}, {save.name}
+        {waiting && ", not read yet"}
+      </p>
       {sentence !== undefined && (
         <p
           aria-live="polite"

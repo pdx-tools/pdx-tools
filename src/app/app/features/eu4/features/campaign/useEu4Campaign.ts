@@ -2,8 +2,7 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useCampaignNavigation } from "@/features/campaign/CampaignProvider";
 import type { PauseReason } from "@/features/campaign/analysis/analysisState";
 import { useEu4Watch } from "@/features/eu4/campaignWatch";
-import { useCampaignSheet, useEu4FileVersion, useEu4Meta } from "@/features/eu4/store";
-import { sameFileVersion } from "@/features/campaign/types";
+import { useCampaignSheet, useEu4Meta } from "@/features/eu4/store";
 import { readEu4Uploads } from "@/features/eu4/analysis/analyzeSaves";
 import {
   UPLOAD_BUDGET,
@@ -12,6 +11,7 @@ import {
   dueUploads,
   isUnread,
   nextUploads,
+  withLastWrite,
 } from "@/features/eu4/analysis/campaignSaves";
 import type { AnalysisSave } from "@/features/eu4/analysis/campaignSaves";
 import { useEu4History } from "@/features/eu4/analysis/store";
@@ -20,7 +20,7 @@ import { nextSelection } from "@/features/campaign/analysis/selection";
 import type { AnalysisSelection } from "@/features/campaign/analysis/selection";
 import { dayNumber, formatLongDate } from "@/features/timeline/date";
 import { pluralize } from "@/lib/format";
-import { setUploadBudget, useUploadBudget } from "./view";
+import { setUploadBudget, useSelectedKey, useUploadBudget } from "./view";
 
 /**
  * The open campaign, the saves that analysis reads and what analysis has of
@@ -54,17 +54,23 @@ export function useEu4Campaign() {
       ),
     [nav?.saves, snapshots, campaignPointMap, sources, uploads, playthroughId],
   );
-  const saves = useMemo(
+  const watched = useEu4Watch((state) => state.watching?.entryId);
+  const read = useMemo(
     () =>
-      analysisSaves(points, {
-        snapshots: snapshots.filter((snapshot) => snapshot.campaignId === playthroughId),
-        sources,
-        failedSources,
-        analyzingEntryIds,
-        uploads,
-        analyzingUploadIds,
-      }),
+      analysisSaves(
+        points,
+        {
+          snapshots: snapshots.filter((snapshot) => snapshot.campaignId === playthroughId),
+          sources,
+          failedSources,
+          analyzingEntryIds,
+          uploads,
+          analyzingUploadIds,
+        },
+        watched,
+      ),
     [
+      watched,
       points,
       snapshots,
       sources,
@@ -74,6 +80,27 @@ export function useEu4Campaign() {
       analyzingUploadIds,
       playthroughId,
     ],
+  );
+  // The snapshots are deferred: new ones keep the figure on screen until it has their
+  // answers, so the chart never shows empty or half drawn.
+  const selection = useDeferredValue(useCampaignSelection(playthroughId, read));
+  const selected = useMemo(() => new Set(selection?.ids), [selection]);
+  // The watched save's last write that is drawn, until the next one is too.
+  const write = read.find(
+    (x) => x.save.source.kind === "local" && x.save.source.entryId === watched,
+  );
+  const [last, setLast] = useState(write);
+  const writeDrawn = !!write?.snapshot && selected.has(write.snapshot.id);
+  if (writeDrawn && write.snapshot !== last?.snapshot) setLast(write);
+  const lastStands =
+    !writeDrawn &&
+    write?.save.key === last?.save.key &&
+    !!last?.snapshot &&
+    selected.has(last.snapshot.id);
+  const saves = useMemo(
+    () =>
+      lastStands && write && last?.snapshot ? withLastWrite(read, write, last.snapshot) : read,
+    [read, write, last, lastStands],
   );
   const budget = useUploadBudget(playthroughId);
   const due = dueUploads(saves, budget);
@@ -92,34 +119,21 @@ export function useEu4Campaign() {
     return () => reading.abort();
   }, [uploadsDue, playthroughId, listed, budget]);
 
-  // The snapshots are deferred: new ones keep the figure on screen until it has their
-  // answers, so the chart never shows empty or half drawn.
-  const selection = useDeferredValue(useCampaignSelection(playthroughId, saves));
-  const selected = new Set(selection?.ids);
   const drawn = saves.filter((x) => x.snapshot && selected.has(x.snapshot.id));
+  const selectedKey = useSelectedKey(playthroughId);
+  const selectedSave =
+    saves.find((x) => x.save.key === selectedKey) ?? saves.find((x) => x.save.isOpen) ?? null;
   const unreadFiles = saves.filter(
     (x) => x.save.source.kind === "local" && x.save.source.entryId !== null && isUnread(x),
   );
   // A save is on its way until its points are drawn; an unread file only while an import runs,
   // as one that an import could not finish waits for a change. The watched file never is:
   // each write of the game would mark it again.
-  const watched = useEu4Watch((state) => state.watching?.entryId);
   const onTheirWay = [
     ...saves.filter((x) => x.snapshot && !selected.has(x.snapshot.id)),
     ...(paused ? [] : due),
     ...(importing && !paused ? unreadFiles : []),
   ].filter(({ save: { source } }) => source.kind !== "local" || source.entryId !== watched);
-  // The marker needs the snapshot of the bytes that the viewer parsed.
-  const fileVersion = useEu4FileVersion();
-  const openSave = saves.find((x) => x.save.isOpen && x.snapshot) ?? null;
-  const source =
-    openSave?.save.source.kind === "local" && openSave.save.source.entryId
-      ? sources[openSave.save.source.entryId]
-      : null;
-  const sameBytes =
-    openSave?.save.source.kind === "upload" ||
-    (!!source && !!fileVersion && sameFileVersion(source.version, fileVersion));
-  const open = openSave && sameBytes ? openSave : null;
   const listedUploads = saves.filter((x) => x.save.source.kind === "upload");
   const unreadUploads = listedUploads.filter(isUnread).length;
   const uploadsComing = onTheirWay.some((x) => x.save.source.kind === "upload");
@@ -128,7 +142,8 @@ export function useEu4Campaign() {
     unread: due.length + unreadFiles.length,
     uploadsComing,
     lost: saves.filter((x) => x.status === "failed" && x.retry),
-    more: Math.min(UPLOAD_BUDGET, unreadUploads),
+    // With nothing drawn, what failed comes first.
+    more: drawn.length ? Math.min(UPLOAD_BUDGET, unreadUploads) : 0,
     drawn: drawn.length,
     known: saves.length,
   });
@@ -136,13 +151,15 @@ export function useEu4Campaign() {
     nav,
     playthroughId,
     saves,
-    /** The open save, when its snapshot is of the bytes that the viewer parsed. */
-    open,
     enabled,
     paused,
     issues,
     /** The snapshots that the figures on screen are of. */
     selection,
+    /** The save whose figures show: the reader's choice, else the open save. */
+    selected: selectedSave,
+    /** The selected save while it has no figures, whatever the reason, else null. */
+    waiting: selectedSave && !drawn.includes(selectedSave) ? selectedSave : null,
     /** The days to mark on the axis. A drawn save has its points, and one that waits for a press has no mark. */
     marks: {
       onTheirWay: onTheirWay.map((x) => dayNumber(x.date)),

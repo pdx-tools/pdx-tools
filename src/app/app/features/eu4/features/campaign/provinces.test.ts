@@ -137,6 +137,9 @@ it("counts the provinces held at a save by their development", () => {
   expect(distributions[2]).toEqual([0, 0, 0, 0, 0, 0, 1, 0, 0]);
   // Gezira at 6, Cairo at 33 and Soba at 41.
   expect(distributions[4]).toEqual([0, 1, 0, 0, 0, 0, 1, 0, 1]);
+  // A save that waits for its figures has none, and not those of the save before it.
+  const waiting = developmentDistributions(provinces, [0, -1, 2]);
+  expect(waiting).toEqual([distributions[0], Array(9).fill(0), distributions[2]]);
 });
 
 it("sees no change of owner in a save that the list leaves out", () => {
@@ -144,7 +147,7 @@ it("sees no change of owner in a save that the list leaves out", () => {
   const saves = ["s0", "s1", "s3", "s4"].map(
     (id) => ({ save: { key: id }, snapshot: { id } }) as AnalysisSave,
   );
-  const data = provincesData(reply(snapshots), snapshots, saves);
+  const data = provincesData(reply(snapshots), snapshots, saves, null);
   const held = data.provinces.get(data.rows[0].key)!;
   const gezira = provinceRows(held, data.at, 2, 0).find((x) => x.id === 1240);
   expect(gezira).toMatchObject({ base: 4, change: 2, acquired: null });

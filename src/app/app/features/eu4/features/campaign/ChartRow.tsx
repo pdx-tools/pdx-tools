@@ -21,7 +21,14 @@ import type { FamilyId, FigureId } from "./figures";
  * The chart's tools in the sheet's header: the figure, its countries and CSV.
  * The CSV is of the figure on screen, which follows a switch once it draws.
  */
-export function ChartRow({ shown }: { shown: FigureId }) {
+export function ChartRow({
+  shown,
+  empty,
+}: {
+  shown: FigureId;
+  /** The figure on screen has nothing for a CSV yet. */
+  empty: boolean;
+}) {
   const { family } = useCampaignSheet();
   const figure = useCampaignFigure();
   const { setCampaignSheet } = useEu4Actions();
@@ -62,6 +69,7 @@ export function ChartRow({ shown }: { shown: FigureId }) {
         icon={<TableCellsIcon className="h-4 w-4" />}
         tooltip={csvLabel}
         aria-label={csvLabel}
+        disabled={empty}
         onClick={async () => {
           try {
             const csvData = await viz.getCsvData();

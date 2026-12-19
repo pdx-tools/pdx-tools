@@ -28,6 +28,8 @@ export type MarkProps = {
   rows: readonly StandingRow[];
   values: readonly (number | null)[];
   selected: number;
+  /** The selected save's column until its figures come, else -1. */
+  waiting: number;
   world: boolean;
   subject: string | null;
   pointed: string | null;
@@ -198,7 +200,8 @@ export const Marks = memo(function Marks(p: MarkProps) {
   // A line that ended before the selected save keeps its flag at its last value.
   const ended = lines.flatMap((line) => {
     const last = line.values.findLastIndex((v) => v !== null);
-    if (last < 0 || last >= sel) return [];
+    // No line has a value yet at a save that waits for its figures.
+    if (last < 0 || last >= (sel === p.waiting ? sel - 1 : sel)) return [];
     const x = map.x(days[last]);
     if (!inside(x, map.y(line.values[last]!))) return [];
     const back =

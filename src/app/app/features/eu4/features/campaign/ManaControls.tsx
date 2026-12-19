@@ -14,7 +14,7 @@ export function ManaViewRow({
   subject,
 }: {
   option: ManaOption;
-  /** By use: the countries to choose from, and the chosen one. */
+  /** By use: the countries to choose from, and the chosen one. Their menu keeps its room until they come. */
   subject?: {
     options: readonly { key: string; name: string }[];
     value: string | null;
@@ -27,6 +27,7 @@ export function ManaViewRow({
   const set = (patch: Partial<ManaView>) => setCampaignSheet({ mana: { ...view, ...patch } });
   return (
     <div className="flex flex-wrap items-center gap-2">
+      {subject && !subject.options.length && <div className="h-8 w-32" />}
       {subject && subject.options.length > 0 && (
         <MenuSelect
           label="Country"

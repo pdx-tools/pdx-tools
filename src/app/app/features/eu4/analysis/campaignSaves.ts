@@ -47,6 +47,7 @@ export type AnalysisSave = {
   save: ChartedSave;
   /** The date that the parse read, or the date of the campaign list before a parse. */
   date: DateComponents;
+  /** Of its current version, also while a watched file has the snapshot of an earlier write. */
   status: SaveAnalysisStatus;
   snapshot: Eu4SnapshotDescriptor | null;
   /** True after a failed download, which can work on a retry, until that ends too. */
@@ -116,9 +117,14 @@ export function pendingEntries(
 /**
  * Each candidate with its analysis status and the snapshot of its current
  * version. The version is the registry's now, and each change of the registry
- * gives a new campaign list.
+ * gives a new campaign list. The `watched` entry keeps its last write that was
+ * read until the next one is, and for good when that one fails.
  */
-export function analysisSaves(saves: readonly ChartedSave[], state: AnalysisState): AnalysisSave[] {
+export function analysisSaves(
+  saves: readonly ChartedSave[],
+  state: AnalysisState,
+  watched?: string,
+): AnalysisSave[] {
   const byId = new Map(state.snapshots.map((snapshot) => [snapshot.id, snapshot]));
   const ready = new Set(byId.keys());
   return (
@@ -154,19 +160,41 @@ export function analysisSaves(saves: readonly ChartedSave[], state: AnalysisStat
           };
         }
         const status = localSaveAnalysisStatus(save, state, ready) ?? "pending";
-        const id = localSaveSnapshotId(save, state.sources);
-        const snapshot = status === "ready" && id ? (byId.get(id) ?? null) : null;
+        const { entryId } = save.source;
+        const id =
+          entryId !== null && entryId === watched
+            ? state.sources[entryId]?.snapshotId
+            : localSaveSnapshotId(save, state.sources);
+        const snapshot = byId.get(id ?? "") ?? null;
         return {
           save,
           date: snapshot ? descriptorDate(snapshot) : save.date,
-          status,
+          status: snapshot && status === "failed" ? "ready" : status,
           snapshot,
           retry: false,
         };
       })
       // Dots sit at the parsed date, so stepping through the saves follows them.
-      .sort((a, b) => dayNumber(a.date) - dayNumber(b.date))
+      .sort(byDate)
   );
+}
+
+const byDate = (a: AnalysisSave, b: AnalysisSave) => dayNumber(a.date) - dayNumber(b.date);
+
+/**
+ * The saves with the watched one as of its last write that is drawn, while
+ * the figures of the next are read but not drawn. The last write is a save
+ * with figures only by then, which the watched one stands for.
+ */
+export function withLastWrite(
+  saves: readonly AnalysisSave[],
+  watched: AnalysisSave,
+  last: Eu4SnapshotDescriptor,
+): AnalysisSave[] {
+  return saves
+    .filter((x) => x.snapshot?.id !== last.id)
+    .map((x) => (x === watched ? { ...x, snapshot: last, date: descriptorDate(last) } : x))
+    .sort(byDate);
 }
 
 /** How many uploads are read without a press, and the most that each press adds. */
