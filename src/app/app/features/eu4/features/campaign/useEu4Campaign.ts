@@ -88,11 +88,12 @@ export function useEu4Campaign() {
   useEffect(() => {
     latestUpload.current = openUpload;
   }, [openUpload]);
-  const openUploadKey = enabled && !paused ? openUpload?.key : undefined;
+  const openUploadId =
+    enabled && !paused && openUpload?.source.kind === "upload" ? openUpload.source.saveId : null;
   useEffect(() => {
-    if (openUploadKey && playthroughId && latestUpload.current)
+    if (openUploadId && playthroughId && latestUpload.current)
       readUploads([latestUpload.current], playthroughId);
-  }, [openUploadKey, playthroughId]);
+  }, [openUploadId, playthroughId]);
   // The marker needs the snapshot of the bytes that the viewer parsed.
   const fileVersion = useEu4FileVersion();
   const openSave = saves.find((x) => x.save.isOpen && x.snapshot) ?? null;

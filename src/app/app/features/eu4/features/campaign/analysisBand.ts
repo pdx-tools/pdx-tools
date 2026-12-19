@@ -39,7 +39,7 @@ export function analysisBands({ saves, identifying, reading, pause, waitingUploa
     });
   if (!reading && !pause && lost > 0)
     bands.push({ kind: "lost", text: `Couldn't download ${count(lost, "upload", "uploads")}.` });
-  else if (!reading && !pause && waitingUploads > 0)
+  if (!reading && !pause && waitingUploads > 0)
     bands.push({
       kind: "uploads",
       text: `${count(waitingUploads, "upload", "uploads")} not read.`,

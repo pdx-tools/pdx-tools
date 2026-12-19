@@ -47,6 +47,8 @@ it("keeps one band per kind in a fixed order", () => {
   expect(kinds({ pause: "stopped", waitingUploads: 2 })).toEqual(["stopped"]);
   const lost = [...base.saves, save("failed", true)];
   expect(kinds({ saves: lost })).toEqual(["lost"]);
+  // An upload that keeps failing does not hold back the others.
+  expect(kinds({ saves: lost, waitingUploads: 2 })).toEqual(["lost", "uploads"]);
   // Retry would resume reading, so a paused campaign offers Resume alone.
   expect(kinds({ pause: "failed", saves: lost })).toEqual(["stopped"]);
 });
