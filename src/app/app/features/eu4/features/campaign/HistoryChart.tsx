@@ -273,7 +273,6 @@ export function HistoryChart(props: HistoryChartProps) {
           heights: rows.map(() => ROW),
           tight: true,
           listed: false,
-          rows: rows.filter((row) => !row.gone).length,
         },
         centers: [],
       };
@@ -316,7 +315,6 @@ export function HistoryChart(props: HistoryChartProps) {
           heights,
           tight: true,
           listed: false,
-          rows: live.length,
         },
         centers: live.map((_, i) => tops[i] + ROW / 2),
       };
@@ -340,14 +338,13 @@ export function HistoryChart(props: HistoryChartProps) {
     });
     return {
       // Tight rows that stand away from their values, or are seen from far off, are a list:
-      // a bracket and a caption say so (D5).
+      // a bracket says so (D5).
       layout: {
         kind: "placed",
         tops,
         heights: allHeights,
         tight,
         listed: tight && (far || placed.push > MOST_PUSH),
-        rows: live.length,
       },
       centers: placed.tops.map((t, i) => t + heights[i] / 2),
     };
