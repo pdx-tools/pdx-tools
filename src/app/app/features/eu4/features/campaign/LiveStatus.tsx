@@ -44,8 +44,7 @@ export function useWatchable() {
 
 /**
  * What the watched file is doing, in the figure's foot. It describes the
- * file, never the selected save. Watch is offered here only beside a chart;
- * without one, the next step offers it.
+ * file, never the selected save. With one save, the plot offers Watch instead.
  */
 export function LiveStatus() {
   const watching = useEu4Watch((state) => state.watching);
@@ -56,17 +55,6 @@ export function LiveStatus() {
     <Button className="h-8 px-3 py-0 text-sm font-normal" onClick={watchable.start}>
       {watchable.label}
     </Button>
-  );
-}
-
-/** The watched file under the narrow sheet's step, which has no foot of its own. */
-export function WatchFoot() {
-  const watching = useEu4Watch((state) => state.watching);
-  if (!watching) return null;
-  return (
-    <div className="sticky bottom-0 -mx-4 mt-4 border-t border-gray-200 bg-white px-4 py-2 text-sm dark:border-slate-700 dark:bg-slate-900">
-      <Watching watching={watching} />
-    </div>
   );
 }
 

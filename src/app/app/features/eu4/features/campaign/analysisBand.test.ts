@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { analysisBands, pauseNote } from "./analysisBand";
+import { analysisBands } from "./analysisBand";
 import type { BandInput } from "./analysisBand";
 
 const save = (status: BandInput["saves"][number]["status"], retry = false) => ({ status, retry });
@@ -34,11 +34,11 @@ it("counts from each save's status, as the axis does", () => {
   expect(texts({ pause: "failed" })).toEqual(["Stopped unexpectedly: 1 of 3 saves read."]);
 });
 
-it("shows no band before a chart, where the next step has the one action", () => {
-  expect(kinds({ saves: [save("pending")], waitingUploads: 1 })).toEqual([]);
-  expect(kinds({ saves: [save("pending")], pause: "stopped" })).toEqual([]);
-  // A save still being identified does not make a chart.
-  expect(kinds({ saves: [save("pending")], identifying: 1, waitingUploads: 1 })).toEqual([]);
+it("shows no band while the only save is read, but says when that stopped", () => {
+  const one = { saves: [save("pending")] };
+  expect(kinds({ ...one, reading: { downloading: false } })).toEqual([]);
+  expect(kinds({ ...one, reading: { downloading: false }, identifying: 1 })).toEqual(["reading"]);
+  expect(kinds({ ...one, pause: "stopped" })).toEqual(["stopped"]);
 });
 
 it("keeps one band per kind in a fixed order", () => {
@@ -49,12 +49,4 @@ it("keeps one band per kind in a fixed order", () => {
   expect(kinds({ saves: lost })).toEqual(["lost"]);
   // Retry would resume reading, so a paused campaign offers Resume alone.
   expect(kinds({ pause: "failed", saves: lost })).toEqual(["stopped"]);
-});
-
-it("gives a paused campaign before a chart its reason", () => {
-  expect(pauseNote(null, [])).toBeNull();
-  expect(pauseNote("stopped", [])).toBe("Reading stopped.");
-  expect(pauseNote("failed", ["Campaign analysis stopped unexpectedly."])).toBe(
-    "Campaign analysis stopped unexpectedly.",
-  );
 });

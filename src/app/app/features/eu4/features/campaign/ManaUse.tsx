@@ -325,7 +325,8 @@ function UseChart({
       xAxis: {
         type: "value",
         min: days[0],
-        max: days[days.length - 1],
+        // One save alone still has a span, so it stands at the left, as in the other figures.
+        max: Math.max(days[days.length - 1], days[0] + 1),
         axisTick: { customValues: labels },
         axisLabel: { customValues: labels, formatter: label, color: palette.faint },
         splitLine: { show: false },

@@ -92,6 +92,8 @@ export type HistoryChartProps = {
   onZoom: (view: [number, number] | null) => void;
   /** Every known save while some is not read, or not in the answers on screen. */
   pending?: readonly PendingSave[] | null;
+  /** What stands in the plot of one save, where the next ones come. */
+  next?: React.ReactNode;
   /** The days that the axis spans: every known save, read or not. */
   axis: readonly [number, number];
   /** The plot takes the height that the parent gives, as a chart beside a table does. */
@@ -660,6 +662,15 @@ export function HistoryChart(props: HistoryChartProps) {
         fine={props.fine}
         dateOf={props.dateOf}
       />
+      {props.next && (
+        // Right of the only save, where the next ones come.
+        <div
+          className="pointer-events-none absolute flex items-end justify-center pb-6 *:pointer-events-auto"
+          style={{ left: map.left + 12, width: plotWidth - 12, top: TOP, height: plotHeight }}
+        >
+          {props.next}
+        </div>
+      )}
       {lane?.tag && lane.key && (
         // The chart draws without waiting for the wars.
         <Suspense>

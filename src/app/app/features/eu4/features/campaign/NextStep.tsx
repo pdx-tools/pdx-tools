@@ -1,7 +1,4 @@
 import { Button } from "@/components/Button";
-import { formatLongDate } from "@/features/timeline/date";
-import type { DateComponents } from "@/features/timeline/date";
-import { useEu4Watch } from "../../campaignWatch";
 import { useEu4SaveInput } from "../../store";
 import { AddSaves } from "./AddSaves";
 import { useWatchable } from "./LiveStatus";
@@ -16,93 +13,25 @@ export function useDropsSaves() {
 }
 
 /**
- * Before a chart: one sentence and the action that leads to the next save.
- * Watch is the primary action where the open file can be read again.
+ * How a campaign of one save gets its next point, in the part of the plot
+ * that other saves will fill. Watch is the primary action where the open file
+ * can be read again.
  */
-export function NextStep({
-  date,
-  pause,
-  onResume,
-}: {
-  date: DateComponents | null;
-  /** Why reading stopped: Resume is then the one primary action. */
-  pause: string | null;
-  onResume: () => void;
-}) {
-  const watching = useEu4Watch((state) => state.watching);
+export function NextStep() {
   const watchable = useWatchable();
   const dropsSaves = useDropsSaves();
-  const so = date ? `One save of this campaign so far: ${formatLongDate(date)}.` : null;
-  const note = pause && (
-    <p role="status" className="flex items-center gap-3 text-amber-700 dark:text-amber-400">
-      {pause}
-      <Button variant="primary" onClick={onResume}>
-        Resume
-      </Button>
-    </p>
-  );
-  if (watching) {
-    return (
-      <Step title={so}>
-        {note}
-        {/* While paused, no write is kept, so the chart does not start: the pause line says why. */}
-        {!pause && date && (
-          <p className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-200">
-            <span aria-hidden className="size-2 rounded-full bg-gray-700 dark:bg-gray-200" />
-            {formatLongDate(date)}
-            <span aria-hidden className="w-24 border-t border-dashed border-gray-400" />
-            <span
-              aria-hidden
-              className="size-2 rounded-full border border-dashed border-gray-500"
-            />
-            Next save
-          </p>
-        )}
-        {!pause && <p>The chart starts at the game&apos;s next save.</p>}
-        <AddSaves quiet>Add earlier saves</AddSaves>
-      </Step>
-    );
-  }
-  if (watchable) {
-    return (
-      <Step title={so}>
-        {note}
-        <p>
-          {watchable.label} and each save the game writes adds a point. Or add saves you already
-          have.
-        </p>
-        <span className="flex gap-3">
-          <Button variant={pause ? "default" : "primary"} onClick={watchable.start}>
+  return (
+    <div className="flex max-w-80 flex-col items-center gap-3 rounded-md bg-white p-4 text-center text-sm text-gray-600 dark:bg-slate-900 dark:text-gray-300">
+      <span className="flex flex-wrap justify-center gap-3">
+        {watchable && (
+          <Button variant="primary" onClick={watchable.start}>
             {watchable.label}
           </Button>
-          <AddSaves />
-        </span>
-      </Step>
-    );
-  }
-  return (
-    <Step title={so}>
-      {note}
-      <p>
-        {dropsSaves
-          ? "Drop each new save on the page, or add saves you already have, and each adds a point."
-          : "Add saves you already have, and each adds a point."}
-      </p>
-      <AddSaves primary={!pause} />
-    </Step>
-  );
-}
-
-function Step({ title, children }: { title: string | null; children: React.ReactNode }) {
-  return (
-    <div className="flex flex-col items-start gap-3 text-sm text-gray-700 dark:text-gray-200">
-      {title && (
-        <h3 className="m-0 text-lg font-semibold text-gray-900 dark:text-white">{title}</h3>
-      )}
-      {children}
-      <p className="text-gray-600 dark:text-gray-300">
-        The chart lasts until you close or reload this tab, or open another campaign.
-      </p>
+        )}
+        <AddSaves primary={!watchable} />
+      </span>
+      {dropsSaves && <p>Or drop saves on the page.</p>}
+      <p>The chart lasts until you close or reload this tab, or open another campaign.</p>
     </div>
   );
 }

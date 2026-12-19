@@ -22,17 +22,17 @@ const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : 
  */
 export function analysisBands({ saves, identifying, reading, pause, waitingUploads }: BandInput) {
   const read = saves.filter((x) => x.status === "ready").length;
-  // Before a chart, the next step carries the one action.
-  if (saves.length < 2) return [];
   const known = saves.length + identifying;
   const lost = saves.filter((x) => x.status === "failed" && x.retry).length;
   const bands: Band[] = [];
-  if (reading)
-    bands.push({
-      kind: "reading",
-      text: `${reading.downloading ? "Downloading" : "Reading"} ${read} of ${count(known, "save", "saves")}`,
-    });
-  else if (pause)
+  if (reading) {
+    // One save is read in a moment: a band for it would only flash.
+    if (known > 1)
+      bands.push({
+        kind: "reading",
+        text: `${reading.downloading ? "Downloading" : "Reading"} ${read} of ${known} saves`,
+      });
+  } else if (pause)
     bands.push({
       kind: "stopped",
       text: `${pause === "failed" ? "Stopped unexpectedly" : "Stopped"}: ${read} of ${count(known, "save", "saves")} read.`,
@@ -45,16 +45,4 @@ export function analysisBands({ saves, identifying, reading, pause, waitingUploa
       text: `${count(waitingUploads, "upload", "uploads")} not read.`,
     });
   return bands;
-}
-
-/** Why reading stopped, for the next step before a chart, which offers Resume. */
-export function pauseNote(pause: PauseReason | null, issues: readonly string[]): string | null {
-  switch (pause) {
-    case null:
-      return null;
-    case "stopped":
-      return "Reading stopped.";
-    case "failed":
-      return issues[0] ?? "Reading stopped unexpectedly.";
-  }
 }

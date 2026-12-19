@@ -10,8 +10,8 @@ import { useEu4History } from "./store";
 
 /**
  * Keep the analysis session on the open campaign, and analyze local saves
- * that arrive after the player chose to analyze it. Uploads download only on
- * request, and a failed file waits until it changes.
+ * that arrive after the player chose to analyze it. The campaign sheet reads
+ * uploads, and a failed file waits until it changes.
  */
 export function Eu4CampaignAnalysis() {
   const nav = useCampaignNavigation();

@@ -66,11 +66,12 @@ import {
 import type { CampaignData, CampaignRow, CountryInfo } from "./model";
 import { AddSaves } from "./AddSaves";
 import { LiveStatus } from "./LiveStatus";
-import { analysisBands, pauseNote } from "./analysisBand";
+import { analysisBands } from "./analysisBand";
 import type { Band } from "./analysisBand";
 import { PendingMark, byStatus } from "./HistoryOverlay";
 import type { PendingSave } from "./HistoryOverlay";
 import { NextStep, useDropsSaves } from "@/features/eu4/features/campaign/NextStep";
+import { useEu4Watch } from "../../campaignWatch";
 import { useHistoryModel } from "./useHistoryModel";
 import { selectSave, setZoom, useCampaignView, useCountryNames, useFocus, useZoom } from "./view";
 import { isGeneratedTag } from "./history";
@@ -83,8 +84,8 @@ import { warWindow } from "./wars";
 import type { LaneWar } from "./wars";
 
 /**
- * Every save of the campaign: the next step until there are two, then a
- * chart of the saves that are read, with the rest marked on its axis.
+ * A chart of the campaign's saves that are read, with the rest marked on its
+ * axis. One save has its standings, and the plot offers the next step.
  */
 export function CampaignHistory({
   figure,
@@ -124,7 +125,6 @@ export function CampaignHistory({
   // The snapshots are deferred: new ones keep the figure on screen until it has their
   // answers, so the chart never shows empty or half drawn.
   const selection = useDeferredValue(useCampaignSelection(campaign));
-  const chart = useDeferredValue(campaign.saves.length >= 2);
   return (
     // Provinces' table fills the sheet and scrolls in place.
     <div
@@ -137,13 +137,7 @@ export function CampaignHistory({
       <AnalysisBand campaign={campaign} />
       {/* Only the first answers show the fallback: later ones come in deferred renders. */}
       <Suspense>
-        {!chart ? (
-          <NextStep
-            date={campaign.saves[0]?.date ?? null}
-            pause={pauseNote(campaign.pause, campaign.issues)}
-            onResume={campaign.resume}
-          />
-        ) : !selection ? (
+        {!selection ? (
           <Unread campaign={campaign} />
         ) : (
           <FigureView
@@ -163,7 +157,7 @@ function Unread({ campaign }: { campaign: Eu4Campaign }) {
   const pending = campaign.saves.map((x) => ({ day: dayNumber(x.date), status: x.status }));
   return (
     <div className="flex flex-col gap-3">
-      <PendingAxis pending={pending} />
+      {pending.length > 0 && <PendingAxis pending={pending} />}
       <Foot campaign={campaign} chart={null} unclear={[]} />
     </div>
   );
@@ -571,6 +565,7 @@ function CampaignView({
   const { playthroughId } = campaign;
   const { columns } = data;
   const world = !chart;
+  const watching = useEu4Watch((state) => state.watching !== null);
   const names = useCountryNames();
   const unclear = (data.unclear ?? []).map((tag) => tagNote(names, tag));
 
@@ -762,8 +757,11 @@ function CampaignView({
           ...(mana.option === "country" && mana.uses && { split: "uses" }),
         }
       : null;
+  // The plot of one save has room for the actions that add more; a table leaves it too little.
+  const starts = campaign.saves.length === 1 && !watching && !table;
   const historyChart = (
     <HistoryChart
+      next={starts && <NextStep />}
       days={days}
       session={mana && watchStart >= 0 ? days[watchStart] : null}
       lines={model.lines}
@@ -887,7 +885,14 @@ function CampaignView({
       <p aria-live="polite" aria-atomic className="sr-only">
         Selected {formatLongDate(selectedSave.date)}, {selectedSave.save.name}
       </p>
-      <Foot campaign={campaign} chart={chart} unclear={unclear} chips={chips} notes={notes} />
+      <Foot
+        campaign={campaign}
+        chart={chart}
+        unclear={unclear}
+        chips={chips}
+        notes={notes}
+        adds={!starts}
+      />
     </>
   );
   if (table) {
@@ -948,7 +953,8 @@ function ChartCountriesNote({ chart, count }: { chart: ChartCountries; count: nu
 
 /**
  * One band while reading runs, stopped or can't go on: a count and one
- * action. Local saves are read without a press; only uploads wait for one.
+ * action. Local saves and the open upload are read without a press; other
+ * uploads wait for one.
  */
 function AnalysisBand({ campaign }: { campaign: Eu4Campaign }) {
   const { saves, progress, pause, waitingUploads, nav } = campaign;
@@ -966,7 +972,7 @@ function AnalysisBand({ campaign }: { campaign: Eu4Campaign }) {
         Resume
       </Button>
     ),
-    lost: <Button onClick={campaign.readUploads}>Retry</Button>,
+    lost: <Button onClick={campaign.retryUploads}>Retry</Button>,
     uploads: (
       <Button variant="primary" onClick={campaign.readUploads}>
         Read uploads
@@ -1012,6 +1018,7 @@ function Foot({
   unclear,
   chips,
   notes = [],
+  adds = true,
 }: {
   campaign: Eu4Campaign;
   /** Countries that the chart leaves out, and why, with how many. */
@@ -1021,6 +1028,8 @@ function Foot({
   chips?: React.ReactNode;
   /** The names of the tags whose holders cannot be told apart. */
   unclear: readonly string[];
+  /** False where the plot has Add saves and Watch. */
+  adds?: boolean;
 }) {
   const { saves, issues, pause, nav } = campaign;
   const dropsSaves = useDropsSaves();
@@ -1063,15 +1072,20 @@ function Foot({
     sameDateCount > 0 && `${plural(sameDateCount, "more save", "more saves")} of shown dates`,
     countryCount > 0 && plural(countryCount, "country", "countries"),
   ].filter(Boolean);
+  if (!adds && !chips && !entries.length) return null;
   return (
     // Pinned to the sheet's bottom edge, so the watch never scrolls away.
     <Collapsible className="sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-gray-200 bg-white px-4 py-2 text-sm dark:border-slate-700 dark:bg-slate-900">
       <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
-        <span className="flex items-center">
-          <AddSaves quiet />
-          {dropsSaves && <span>, or drop them on the page.</span>}
-        </span>
-        <LiveStatus />
+        {adds && (
+          <>
+            <span className="flex items-center">
+              <AddSaves quiet />
+              {dropsSaves && <span>, or drop them on the page.</span>}
+            </span>
+            <LiveStatus />
+          </>
+        )}
         {chips}
       </span>
       {entries.length > 0 && (

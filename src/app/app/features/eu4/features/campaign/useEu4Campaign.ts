@@ -6,6 +6,7 @@ import { useEu4FileVersion, useEu4Meta } from "@/features/eu4/store";
 import { sameFileVersion } from "@/features/campaign/types";
 import { readEu4Uploads } from "@/features/eu4/analysis/analyzeSaves";
 import { analysisSaves, campaignPoints } from "@/features/eu4/analysis/campaignSaves";
+import type { AnalysisSave, ChartedSave } from "@/features/eu4/analysis/campaignSaves";
 import { useEu4History } from "@/features/eu4/analysis/store";
 import { eu4Analysis } from "@/features/eu4/analysis/analysisClient";
 import { nextSelection } from "@/features/campaign/analysis/selection";
@@ -70,14 +71,28 @@ export function useEu4Campaign() {
       entries,
     ],
   );
-  /** Download and read the uploads; local saves are read without a press. */
-  const readUploads = () => {
+  /** Download and read these saves that are uploads. */
+  const read = (wanted: (save: AnalysisSave) => boolean) => {
     if (!playthroughId) return;
     useEu4History.getState().enableAnalysis(playthroughId);
-    void readEu4Uploads(points, playthroughId).catch((error) =>
-      useEu4History.setState({ issues: [String(error)] }),
+    readUploads(
+      saves.filter(wanted).map((x) => x.save),
+      playthroughId,
     );
   };
+  // The viewer has just downloaded the open upload, so it is read without a press, as local saves are.
+  const openUpload = saves.find(
+    (x) => x.save.isOpen && x.save.source.kind === "upload" && x.status === "pending",
+  )?.save;
+  const latestUpload = useRef(openUpload);
+  useEffect(() => {
+    latestUpload.current = openUpload;
+  }, [openUpload]);
+  const openUploadKey = enabled && !paused ? openUpload?.key : undefined;
+  useEffect(() => {
+    if (openUploadKey && playthroughId && latestUpload.current)
+      readUploads([latestUpload.current], playthroughId);
+  }, [openUploadKey, playthroughId]);
   // The marker needs the snapshot of the bytes that the viewer parsed.
   const fileVersion = useEu4FileVersion();
   const openSave = saves.find((x) => x.save.isOpen && x.snapshot) ?? null;
@@ -90,7 +105,7 @@ export function useEu4Campaign() {
     (!!source && !!fileVersion && sameFileVersion(source.version, fileVersion));
   const open = openSave && sameBytes ? openSave : null;
   const waitingUploads = saves.filter(
-    (x) => x.save.source.kind === "upload" && x.status === "pending",
+    (x) => !x.save.isOpen && x.save.source.kind === "upload" && x.status === "pending",
   ).length;
   return {
     nav,
@@ -106,10 +121,18 @@ export function useEu4Campaign() {
     issues,
     waitingUploads,
     stop: () => cancel?.(),
-    /** Read the local saves again after a stop; uploads still wait for their press. */
+    /** Read the local saves and the open upload again after a stop; other uploads wait for their press. */
     resume: () => playthroughId && useEu4History.getState().enableAnalysis(playthroughId),
-    readUploads,
+    readUploads: () => read((x) => x.status === "pending"),
+    /** Download again only the uploads that failed to. */
+    retryUploads: () => read((x) => x.status === "failed" && x.retry),
   };
+}
+
+function readUploads(saves: readonly ChartedSave[], playthroughId: string) {
+  void readEu4Uploads(saves, playthroughId).catch((error) =>
+    useEu4History.setState({ issues: [String(error)] }),
+  );
 }
 
 export type Eu4Campaign = ReturnType<typeof useEu4Campaign>;

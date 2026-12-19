@@ -38,12 +38,10 @@ async function reportLeftOut(added: LocalSaveEntry[], playthroughId: Playthrough
 export function AddSaves({
   quiet = false,
   primary = false,
-  children = "Add saves",
 }: {
   quiet?: boolean;
   /** The one action of its state. */
   primary?: boolean;
-  children?: React.ReactNode;
 }) {
   const { playthroughId } = useEu4Meta();
   const { busy, chooseFiles, fileInput } = useAddCampaignSaves(EU4_SAVES, {
@@ -59,7 +57,7 @@ export function AddSaves({
         disabled={busy}
         onClick={() => void chooseFiles()}
       >
-        {children}
+        Add saves
       </Button>
       <input {...fileInput} tabIndex={-1} aria-label="Add campaign saves" className="sr-only" />
     </>
