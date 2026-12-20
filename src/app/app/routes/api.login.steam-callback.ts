@@ -46,7 +46,7 @@ export const loader = withCore(
       event: user.inserted ? "User created" : "User updated",
     });
 
-    const dest = new URL(safeRedirect(searchParams.get("returnTo")), request.url);
+    const dest = safeRedirect(searchParams.get("returnTo"), url.origin);
 
     const cookie = await pdxSession({ context, request }).issue(
       sessionPayload({ ...user, steamId: steamUid }),
