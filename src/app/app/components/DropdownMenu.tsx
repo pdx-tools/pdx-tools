@@ -3,7 +3,11 @@ import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui";
 import { cx } from "class-variance-authority";
 import { useGameThemeContainer } from "@/components/GameThemeProvider";
 
-export const DropdownMenu = DropdownMenuPrimitive.Root as typeof DropdownMenuPrimitive.Root & {
+const DropdownMenuRoot = (props: React.ComponentProps<typeof DropdownMenuPrimitive.Root>) => (
+  <DropdownMenuPrimitive.Root {...props} />
+);
+
+export const DropdownMenu = DropdownMenuRoot as typeof DropdownMenuRoot & {
   Trigger: typeof DropdownMenuPrimitive.Trigger;
   Group: typeof DropdownMenuPrimitive.Group;
   Portal: typeof DropdownMenuPrimitive.Portal;

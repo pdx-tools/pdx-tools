@@ -3,7 +3,12 @@ import { Tabs as TabsPrimitive } from "radix-ui";
 import { cx } from "class-variance-authority";
 import { focusRing } from "@/components/game/focusRing";
 
-export const GameTabs = TabsPrimitive.Root as typeof TabsPrimitive.Root & {
+// A component of its own: parts set on Radix's root would replace those of `Tabs`.
+const GameTabsRoot = (props: React.ComponentProps<typeof TabsPrimitive.Root>) => (
+  <TabsPrimitive.Root {...props} />
+);
+
+export const GameTabs = GameTabsRoot as typeof GameTabsRoot & {
   List: typeof GameTabsList;
   Trigger: typeof GameTabsTrigger;
   Content: typeof GameTabsContent;

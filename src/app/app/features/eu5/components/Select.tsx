@@ -7,7 +7,12 @@ import CheckIcon from "@heroicons/react/24/outline/CheckIcon";
 import ChevronDownIcon from "@heroicons/react/24/outline/ChevronDownIcon";
 import { useGameThemeContainer } from "@/components/GameThemeProvider";
 
-export const GameSelect = SelectPrimitive.Root as typeof SelectPrimitive.Root & {
+// A component of its own: parts set on Radix's root would replace those of `Select`.
+const GameSelectRoot = (props: React.ComponentProps<typeof SelectPrimitive.Root>) => (
+  <SelectPrimitive.Root {...props} />
+);
+
+export const GameSelect = GameSelectRoot as typeof GameSelectRoot & {
   Group: typeof SelectPrimitive.Group;
   Value: typeof SelectPrimitive.Value;
   Trigger: typeof GameSelectTrigger;
