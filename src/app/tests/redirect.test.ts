@@ -1,28 +1,36 @@
 import { safeRedirect } from "@/server-lib/auth/redirect";
 import { describe, expect, it } from "vitest";
 
+const origin = "https://pdx.tools";
+
 describe("safeRedirect", () => {
-  it("keeps same-origin relative paths", () => {
-    expect(safeRedirect("/account")).toBe("/account");
-    expect(safeRedirect("/users/123?tab=saves")).toBe("/users/123?tab=saves");
+  it.each(["/account", "/users/123?tab=saves#top"])("keeps same-origin path %j", (to) => {
+    expect(safeRedirect(to, origin).href).toBe(`${origin}${to}`);
   });
 
-  it("falls back when missing", () => {
-    expect(safeRedirect(null)).toBe("/");
-    expect(safeRedirect(undefined)).toBe("/");
-    expect(safeRedirect("")).toBe("/");
+  it.each([null, undefined, ""])("goes home when given %j", (to) => {
+    expect(safeRedirect(to, origin).href).toBe(`${origin}/`);
   });
 
-  it("rejects open redirects", () => {
-    expect(safeRedirect("//evil.com")).toBe("/");
-    expect(safeRedirect("/\\evil.com")).toBe("/");
-    expect(safeRedirect("https://evil.com")).toBe("/");
-    expect(safeRedirect("mailto:foo@bar.com")).toBe("/");
-    expect(safeRedirect("account")).toBe("/");
+  it.each([
+    "//evil.example",
+    "/\\evil.example",
+    "/\t/evil.example",
+    "/\n/evil.example",
+    "/\r/evil.example",
+    "/\t\\evil.example",
+    "https://evil.example",
+    "https://pdx.tools@evil.example",
+    "https://pdx.tools.evil.example",
+    "//evil.example'@pdx.tools/",
+    "http://pdx.tools/account",
+    "javascript:alert(1)",
+    'blob:https://pdx.tools/"><script>alert(1)</script>',
+  ])("goes home instead of following %j", (to) => {
+    expect(safeRedirect(to, origin).href).toBe(`${origin}/`);
   });
 
-  it("honors a custom fallback", () => {
-    expect(safeRedirect(null, "/home")).toBe("/home");
-    expect(safeRedirect("//evil.com", "/home")).toBe("/home");
+  it("stays on the origin when the path itself starts with two slashes", () => {
+    expect(safeRedirect("/.//evil.example", origin).origin).toBe(origin);
   });
 });
