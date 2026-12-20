@@ -23,7 +23,8 @@ describe("safeRedirect", () => {
     "https://pdx.tools@evil.example",
     "http://pdx.tools/account",
     "javascript:alert(1)",
-    "https://",
+    'blob:https://pdx.tools/"><script>alert(1)</script>',
+    "account",
   ])("goes home instead of following %j", (to) => {
     expect(safeRedirect(to, origin).href).toBe(`${origin}/`);
   });
