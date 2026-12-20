@@ -463,22 +463,42 @@ test("delete save", async () => {
   expect(kandy2.save_id).not.toBe(kandy.save_id);
 });
 
-test("set aar", async () => {
+test("edit save details", async () => {
   const client = await HttpClient.create();
-  const ita1Path = "ita1.eu4";
-  const initAar = "hello world";
-  const uploadResponse = await client.uploadSave(ita1Path, { aar: initAar });
-  const uploadedSave = await client.get<SaveResponse>(`/api/saves/${uploadResponse.save_id}`);
-  expect(uploadedSave.aar).toBe(initAar);
+  const { save_id } = await client.uploadSave("ita1.eu4", { aar: "hello world" });
+  const path = `/api/saves/${save_id}`;
+  const details = async () => {
+    const { aar, filename } = await client.get<SaveResponse>(path);
+    return { aar, filename };
+  };
+  expect(await details()).toEqual({ aar: "hello world", filename: "myfile.eu4" });
 
-  await client.patch(`/api/saves/${uploadResponse.save_id}`, {
-    aar: "goodbye",
-    filename: "hello world.eu4",
-  });
+  // A patch changes only the fields it has.
+  await client.patch(path, { filename: "renamed.eu4" });
+  expect(await details()).toEqual({ aar: "hello world", filename: "renamed.eu4" });
+  const longest = "a".repeat(5000);
+  await client.patch(path, { aar: longest });
+  expect(await details()).toEqual({ aar: longest, filename: "renamed.eu4" });
+  await client.patch(path, { aar: null });
+  expect(await details()).toEqual({ aar: null, filename: "renamed.eu4" });
 
-  const updatedSave = await client.get<SaveResponse>(`/api/saves/${uploadResponse.save_id}`);
-  expect(updatedSave.aar).toBe("goodbye");
-  expect(updatedSave.filename).toBe("hello world.eu4");
+  const rejected = [
+    JSON.stringify({ aar: "a".repeat(5001) }),
+    JSON.stringify({ aar: "valid", filename: "a/b.eu4" }),
+    JSON.stringify({ filename: null }),
+    JSON.stringify({ filename: "a".repeat(256) }),
+    "{}",
+    "{",
+  ];
+  for (const body of rejected) {
+    const resp = await fetch(pdxUrl(path), {
+      method: "PATCH",
+      body,
+      headers: { "Content-Type": "application/json", Cookie: client.cookieHeader },
+    });
+    expect(resp.status, body.slice(0, 50)).toBe(400);
+  }
+  expect(await details()).toEqual({ aar: null, filename: "renamed.eu4" });
 });
 
 test("chinese supplementary", async () => {
