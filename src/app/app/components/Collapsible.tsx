@@ -3,7 +3,11 @@ import { Collapsible as CollapsiblePrimitive } from "radix-ui";
 import { cx } from "class-variance-authority";
 import ChevronDownIcon from "@heroicons/react/24/solid/ChevronDownIcon";
 
-export const Collapsible = CollapsiblePrimitive.Root as typeof CollapsiblePrimitive.Root & {
+const CollapsibleRoot = (props: React.ComponentProps<typeof CollapsiblePrimitive.Root>) => (
+  <CollapsiblePrimitive.Root {...props} />
+);
+
+export const Collapsible = CollapsibleRoot as typeof CollapsibleRoot & {
   Trigger: typeof CollapsibleTrigger;
   Content: typeof CollapsibleContent;
 };

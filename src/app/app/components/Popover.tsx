@@ -3,7 +3,11 @@ import { Popover as PopoverPrimitive } from "radix-ui";
 import { cx } from "class-variance-authority";
 import { useGameThemeContainer } from "@/components/GameThemeProvider";
 
-export const Popover = PopoverPrimitive.Root as typeof PopoverPrimitive.Root & {
+const PopoverRoot = (props: React.ComponentProps<typeof PopoverPrimitive.Root>) => (
+  <PopoverPrimitive.Root {...props} />
+);
+
+export const Popover = PopoverRoot as typeof PopoverRoot & {
   Trigger: typeof PopoverPrimitive.Trigger;
   Content: typeof PopoverContent;
   Arrow: typeof PopoverPrimitive.Arrow;

@@ -4,7 +4,11 @@ import { cx } from "class-variance-authority";
 import CheckIcon from "@heroicons/react/24/outline/CheckIcon";
 import { useGameThemeContainer } from "@/components/GameThemeProvider";
 
-export const Select = SelectPrimitive.Root as typeof SelectPrimitive.Root & {
+const SelectRoot = (props: React.ComponentProps<typeof SelectPrimitive.Root>) => (
+  <SelectPrimitive.Root {...props} />
+);
+
+export const Select = SelectRoot as typeof SelectRoot & {
   Group: typeof SelectPrimitive.Group;
   Value: typeof SelectPrimitive.Value;
   Icon: typeof SelectPrimitive.Icon;

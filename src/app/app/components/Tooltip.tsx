@@ -4,7 +4,11 @@ import { cx } from "class-variance-authority";
 import { createPortal } from "react-dom";
 import { useGameThemeContainer } from "@/components/GameThemeProvider";
 
-export const Tooltip = TooltipPrimitive.Root as typeof TooltipPrimitive.Root & {
+const TooltipRoot = (props: React.ComponentProps<typeof TooltipPrimitive.Root>) => (
+  <TooltipPrimitive.Root {...props} />
+);
+
+export const Tooltip = TooltipRoot as typeof TooltipRoot & {
   Provider: typeof TooltipPrimitive.Provider;
   Trigger: typeof TooltipTrigger;
   Content: typeof TooltipContent;

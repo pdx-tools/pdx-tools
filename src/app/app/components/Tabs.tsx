@@ -2,7 +2,11 @@ import React from "react";
 import { Tabs as TabsPrimitive } from "radix-ui";
 import { cx } from "class-variance-authority";
 
-export const Tabs = TabsPrimitive.Root as typeof TabsPrimitive.Root & {
+const TabsRoot = (props: React.ComponentProps<typeof TabsPrimitive.Root>) => (
+  <TabsPrimitive.Root {...props} />
+);
+
+export const Tabs = TabsRoot as typeof TabsRoot & {
   List: typeof TabsList;
   Trigger: typeof TabsTrigger;
   Content: typeof TabsContent;

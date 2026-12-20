@@ -4,7 +4,11 @@ import { cx } from "class-variance-authority";
 import XMarkIcon from "@heroicons/react/24/outline/XMarkIcon";
 import { useGameThemeContainer } from "@/components/GameThemeProvider";
 
-export const Dialog = DialogPrimitive.Root as typeof DialogPrimitive.Root & {
+const DialogRoot = (props: React.ComponentProps<typeof DialogPrimitive.Root>) => (
+  <DialogPrimitive.Root {...props} />
+);
+
+export const Dialog = DialogRoot as typeof DialogRoot & {
   Close: typeof DialogPrimitive.Close;
   Trigger: typeof DialogPrimitive.Trigger;
   Portal: typeof DialogPrimitive.Portal;
