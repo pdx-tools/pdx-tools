@@ -73,7 +73,7 @@ image_dds = { version = "0.7", default-features = false, features = [
 ] }
 imperator-save = { git = "https://github.com/rakaly/jomini.git" }
 insta = { version = "1.49", features = ["json"] }
-jomini = { version = "0.39.2", features = ["envelope"] }
+jomini = { version = "0.39.3", features = ["envelope"] }
 js-sys = "0.3.107"
 nu-ansi-term = "0.50.3"
 opentelemetry = "0.33"
