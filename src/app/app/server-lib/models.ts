@@ -94,7 +94,7 @@ export const savePatch = saveDetails.partial().extend({
   leaderboard_qualified: z.boolean().optional(),
 });
 
-export type SavePatch = z.infer<typeof savePatch>;
+export type SavePatchInput = z.input<typeof savePatch>;
 
 /**
  * Metadata for an EU5 upload, carried in request headers so that the body is

@@ -12,7 +12,7 @@ import { getEu4Worker } from "@/features/eu4/worker/getEu4Worker";
 import type {
   ReprocessResponse,
   SaveExistsResponse,
-  SavePatch,
+  SavePatchInput,
   SavePostResponse,
   UploadMetadaInput,
 } from "@/server-lib/models";
@@ -158,7 +158,7 @@ export type NewKeyResponse = {
   api_key: string;
 };
 
-export type SavePatchProps = { id: string } & SavePatch;
+export type SavePatchProps = { id: string } & SavePatchInput;
 
 export type FeedQuery = { game?: FeedGame; user?: string; pageSize?: number };
 
