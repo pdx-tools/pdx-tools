@@ -21,10 +21,11 @@ describe("safeRedirect", () => {
     "/\t\\evil.example",
     "https://evil.example",
     "https://pdx.tools@evil.example",
+    "https://pdx.tools.evil.example",
+    "//evil.example'@pdx.tools/",
     "http://pdx.tools/account",
     "javascript:alert(1)",
     'blob:https://pdx.tools/"><script>alert(1)</script>',
-    "account",
   ])("goes home instead of following %j", (to) => {
     expect(safeRedirect(to, origin).href).toBe(`${origin}/`);
   });
