@@ -177,7 +177,7 @@ dependencies = [
 [[package]]
 name = "arena-serde"
 version = "0.1.0"
-source = "git+https://github.com/rakaly/jomini.git#e48e7d9ae9ee9f48b22208b745099b6712c08251"
+source = "git+https://github.com/rakaly/jomini.git#c94a04f4ec345b09f667edcec07d0076eb768d56"
 dependencies = [
  "arena-serde-derive",
  "bumpalo",
@@ -187,7 +187,7 @@ dependencies = [
 [[package]]
 name = "arena-serde-derive"
 version = "0.1.0"
-source = "git+https://github.com/rakaly/jomini.git#e48e7d9ae9ee9f48b22208b745099b6712c08251"
+source = "git+https://github.com/rakaly/jomini.git#c94a04f4ec345b09f667edcec07d0076eb768d56"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -616,7 +616,7 @@ dependencies = [
 [[package]]
 name = "ck3save"
 version = "0.4.3"
-source = "git+https://github.com/rakaly/jomini.git#e48e7d9ae9ee9f48b22208b745099b6712c08251"
+source = "git+https://github.com/rakaly/jomini.git#c94a04f4ec345b09f667edcec07d0076eb768d56"
 dependencies = [
  "jomini",
  "serde",
@@ -1136,7 +1136,7 @@ version = "0.1.0"
 [[package]]
 name = "eu4save"
 version = "0.8.2"
-source = "git+https://github.com/rakaly/jomini.git#e48e7d9ae9ee9f48b22208b745099b6712c08251"
+source = "git+https://github.com/rakaly/jomini.git#c94a04f4ec345b09f667edcec07d0076eb768d56"
 dependencies = [
  "flate2",
  "jomini",
@@ -1203,7 +1203,7 @@ dependencies = [
 [[package]]
 name = "eu5save"
 version = "0.1.0"
-source = "git+https://github.com/rakaly/jomini.git#e48e7d9ae9ee9f48b22208b745099b6712c08251"
+source = "git+https://github.com/rakaly/jomini.git#c94a04f4ec345b09f667edcec07d0076eb768d56"
 dependencies = [
  "arena-serde",
  "bumpalo",
@@ -1655,7 +1655,7 @@ checksum = "9040319a6910b901d5d49cbada4a99db52836a1b63228a05f7e2b7f8feef89b1"
 [[package]]
 name = "hoi4save"
 version = "0.4.0"
-source = "git+https://github.com/rakaly/jomini.git#e48e7d9ae9ee9f48b22208b745099b6712c08251"
+source = "git+https://github.com/rakaly/jomini.git#c94a04f4ec345b09f667edcec07d0076eb768d56"
 dependencies = [
  "jomini",
  "serde",
@@ -1917,7 +1917,7 @@ dependencies = [
 [[package]]
 name = "imperator-save"
 version = "0.4.2"
-source = "git+https://github.com/rakaly/jomini.git#e48e7d9ae9ee9f48b22208b745099b6712c08251"
+source = "git+https://github.com/rakaly/jomini.git#c94a04f4ec345b09f667edcec07d0076eb768d56"
 dependencies = [
  "jomini",
  "serde",
@@ -2073,9 +2073,9 @@ dependencies = [
 
 [[package]]
 name = "jomini"
-version = "0.39.2"
+version = "0.39.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9e6bef28ab5468587e3c2a0a2dae38fb2fe8b7f5aa86ea1398f95bbd761fba5d"
+checksum = "42a691a2471d16fe67e1cb0bd84783bf83b9a1a6dbe3c5ec775277c698d8686f"
 dependencies = [
  "fearless_simd",
  "flate2",
@@ -4818,7 +4818,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 [[package]]
 name = "vic3save"
 version = "0.1.0"
-source = "git+https://github.com/rakaly/jomini.git#e48e7d9ae9ee9f48b22208b745099b6712c08251"
+source = "git+https://github.com/rakaly/jomini.git#c94a04f4ec345b09f667edcec07d0076eb768d56"
 dependencies = [
  "getrandom 0.3.4",
  "jomini",
