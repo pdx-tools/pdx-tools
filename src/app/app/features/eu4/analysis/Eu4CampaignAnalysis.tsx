@@ -24,8 +24,8 @@ export function Eu4CampaignAnalysis() {
   const pending = useCallback(() => {
     const { sources, snapshots } = useEu4History.getState();
     const stored = new Set(snapshots.map((snapshot) => snapshot.id));
-    // One save has nothing to follow from.
-    if (!wanted && saves.length < 2) return [];
+    // One save has nothing to follow from, and the tree waits until every file is read and copied.
+    if (!wanted && (saves.length < 2 || localSaveRegistry.entries().some(isUnread))) return [];
     return saves.filter(
       (x) =>
         (wanted || x.history === null) &&
