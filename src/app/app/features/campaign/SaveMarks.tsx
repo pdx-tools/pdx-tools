@@ -4,6 +4,7 @@ import { Popover } from "@/components/Popover";
 import { focusRing } from "@/components/game/focusRing";
 import { daysBetween, formatLongDate } from "@/features/timeline/date";
 import type { DateComponents } from "@/features/timeline/date";
+import { SAVE_ROW } from "@/features/timeline/TimelineScrubber";
 import type { SaveLaneGeometry, TimelineCampaign } from "@/features/timeline/TimelineScrubber";
 import { useCampaignTimeline } from "./CampaignProvider";
 import type { CampaignNav } from "./useCampaignNav";
@@ -96,6 +97,7 @@ export function useTimelineCampaign(
   const latest = nav.saves[nav.saves.length - 1];
   return {
     end: latest.date,
+    rows: nav.lines?.others.length ? 2 : 1,
     lane: (geometry) => (
       <SaveMarks nav={nav} start={start} geometry={geometry} analysisStatus={analysisStatus} />
     ),
@@ -104,7 +106,8 @@ export function useTimelineCampaign(
 
 /**
  * Save marks navigate between files: the mark of one save opens it, and that of several lists
- * them. The playhead stays within the open save.
+ * them. The playhead stays within the open save. The saves of the other line that the game wrote
+ * last are in a second row, which begins at the save that the line left.
  */
 function SaveMarks({
   nav,
@@ -117,18 +120,27 @@ function SaveMarks({
   geometry: SaveLaneGeometry;
   analysisStatus?: AnalysisStatus;
 }) {
-  const clusters = clusterSaves(nav.saves, start, geometry.px).map((cluster) => ({
-    ...cluster,
-    analysis: analysisStatus && summarizeAnalysis(cluster.saves, analysisStatus),
-  }));
+  const clustersOf = (saves: readonly CampaignSave[]) =>
+    clusterSaves(saves, start, geometry.px).map((cluster) => ({
+      ...cluster,
+      analysis: analysisStatus && summarizeAnalysis(cluster.saves, analysisStatus),
+    }));
+  const clusters = clustersOf(nav.line);
   const ribbonTop = geometry.top + 2;
+  const other = nav.lines?.others[0];
+  const otherClusters = other ? clustersOf(other.saves) : [];
+  const otherTop = ribbonTop + SAVE_ROW;
+  // The line begins under the mark that it left.
+  const otherStart = other?.from
+    ? `M${geometry.px(daysBetween(start, other.from.date))} ${ribbonTop + 13}V`
+    : `M${otherClusters[0]?.x} `;
 
   return (
     <>
       <svg
         aria-hidden
         width={geometry.width}
-        height={ribbonTop}
+        height={geometry.top + geometry.height}
         className="pointer-events-none absolute inset-x-0 top-0 overflow-visible"
       >
         {clusters.map((cluster) => (
@@ -146,16 +158,37 @@ function SaveMarks({
             }
           />
         ))}
+        {other && (
+          <path
+            d={`${otherStart}${otherTop + 6}H${otherClusters[otherClusters.length - 1].x}`}
+            strokeWidth={1}
+            className="fill-none stroke-game-ink-500"
+          />
+        )}
       </svg>
 
       {clusters.map((cluster) => (
         <SaveMark key={cluster.saves[0].key} nav={nav} cluster={cluster} top={ribbonTop} />
       ))}
+      {otherClusters.map((cluster) => (
+        <SaveMark key={cluster.saves[0].key} nav={nav} cluster={cluster} top={otherTop} aside />
+      ))}
     </>
   );
 }
 
-function SaveMark({ nav, cluster, top }: { nav: CampaignNav; cluster: Cluster; top: number }) {
+function SaveMark({
+  nav,
+  cluster,
+  top,
+  aside = false,
+}: {
+  nav: CampaignNav;
+  cluster: Cluster;
+  top: number;
+  /** The mark is of another line than the open one. */
+  aside?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const { saves } = cluster;
   const isOpen = saves.some((x) => x.isOpen);
@@ -184,6 +217,7 @@ function SaveMark({ nav, cluster, top }: { nav: CampaignNav; cluster: Cluster; t
       data-analysis={cluster.analysis?.status}
       className={cx(
         "group absolute z-10 grid -translate-x-1/2 cursor-pointer place-items-start justify-center rounded-[var(--radius-plate)]",
+        aside && "opacity-50 hover:opacity-100 focus-visible:opacity-100",
         focusRing,
       )}
       style={{ left: cluster.x, top, width: MARK_WIDTH, height: 14 }}
@@ -234,7 +268,7 @@ function SaveMark({ nav, cluster, top }: { nav: CampaignNav; cluster: Cluster; t
         className="w-72 max-w-[calc(100vw-32px)] rounded-panel border border-game-line-strong bg-game-panel-2 font-game-ui shadow-xl"
       >
         {analysisLabel && <p className="px-3 pt-3 text-xs text-game-ink-300">{analysisLabel}</p>}
-        <SaveList nav={nav} saves={saves} onOpen={() => setOpen(false)} />
+        <SaveList nav={nav} lines={[saves]} onOpen={() => setOpen(false)} />
       </Popover.Content>
     </Popover>
   );

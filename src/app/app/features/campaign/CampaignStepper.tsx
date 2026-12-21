@@ -251,7 +251,11 @@ function CampaignListButton({
         collisionPadding={16}
         className="w-72 max-w-[calc(100vw-32px)] rounded-panel border border-game-line-strong bg-game-panel-2 font-game-ui shadow-xl"
       >
-        <SaveList nav={nav} saves={nav.saves} onOpen={() => setOpen(false)} />
+        <SaveList
+          nav={nav}
+          lines={[nav.line, ...(nav.lines?.others.map((x) => x.saves) ?? [])]}
+          onOpen={() => setOpen(false)}
+        />
       </Popover.Content>
     </Popover>
   );

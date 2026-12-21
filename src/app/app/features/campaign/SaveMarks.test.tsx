@@ -2,9 +2,14 @@ import { renderToString } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { CampaignSave } from "./types";
 
-const mocks = vi.hoisted(() => ({ saves: [] as CampaignSave[] }));
+const mocks = vi.hoisted(() => ({ saves: [] as CampaignSave[], other: [] as CampaignSave[] }));
 vi.mock("./CampaignProvider", () => ({
-  useCampaignTimeline: () => ({ saves: mocks.saves, opening: null }),
+  useCampaignTimeline: () => ({
+    saves: [...mocks.saves, ...mocks.other],
+    line: mocks.saves,
+    lines: { others: mocks.other.length ? [{ from: mocks.saves[0], saves: mocks.other }] : [] },
+    opening: null,
+  }),
 }));
 vi.mock("./SaveList", () => ({ SaveList: () => "the list" }));
 vi.mock("@/components/Popover", () => ({
@@ -53,6 +58,15 @@ function Track({
 }
 beforeEach(() => {
   mocks.saves = [save("first")];
+  mocks.other = [];
+});
+
+it("never puts saves of two lines in one mark", () => {
+  mocks.saves = [save("first"), save("open", 100)];
+  mocks.other = [save("other", 101)];
+  const track = renderToString(<Track />);
+  expect(track).not.toContain("the list");
+  expect(track.match(/<button/g)).toHaveLength(3);
 });
 
 it("shows a single pending save before analysis and changes its bookmark when ready", () => {

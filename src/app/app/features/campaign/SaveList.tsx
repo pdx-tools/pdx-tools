@@ -9,18 +9,21 @@ import type { CampaignNav } from "./useCampaignNav";
 import { otherCampaignText, saveProblemText } from "./saveText";
 import type { CampaignSave } from "./types";
 
-/** Select a campaign save and report successful navigation. The arrow keys move between rows. */
+/**
+ * Select a campaign save and report successful navigation. A rule divides the
+ * lines. The arrow keys move between rows.
+ */
 export function SaveList({
   nav,
-  saves,
+  lines,
   onOpen,
 }: {
   nav: CampaignNav;
-  saves: readonly CampaignSave[];
+  lines: readonly (readonly CampaignSave[])[];
   onOpen: () => void;
 }) {
   // Keep the initial scroll position stable as file metadata arrives.
-  const listRef = useRef<HTMLUListElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     listRef.current?.querySelector("[aria-current]")?.scrollIntoView({ block: "center" });
   }, []);
@@ -34,26 +37,30 @@ export function SaveList({
     rows[to]?.focus();
   };
 
-  const dates = saves.map((save) => formatLongDate(save.date));
-  const tabStop = Math.max(
-    0,
-    saves.findIndex((save) => save.isOpen),
-  );
+  const saves = lines.flat();
+  const tabStop = saves.find((save) => save.isOpen) ?? saves[0];
   return (
     <>
-      <ul ref={listRef} onKeyDown={moveFocus} className="max-h-72 overflow-y-auto py-1">
-        {saves.map((save, i) => (
-          <SaveRow
-            key={save.key}
-            nav={nav}
-            save={save}
-            date={dates[i]}
-            sharesDate={dates[i] === dates[i - 1] || dates[i] === dates[i + 1]}
-            tabIndex={i === tabStop ? 0 : -1}
-            onOpen={onOpen}
-          />
-        ))}
-      </ul>
+      <div ref={listRef} onKeyDown={moveFocus} className="max-h-72 overflow-y-auto">
+        {lines.map((line) => {
+          const dates = line.map((save) => formatLongDate(save.date));
+          return (
+            <ul key={line[0].key} className="border-game-line py-1 not-first:border-t">
+              {line.map((save, i) => (
+                <SaveRow
+                  key={save.key}
+                  nav={nav}
+                  save={save}
+                  date={dates[i]}
+                  sharesDate={dates[i] === dates[i - 1] || dates[i] === dates[i + 1]}
+                  tabIndex={save === tabStop ? 0 : -1}
+                  onOpen={onOpen}
+                />
+              ))}
+            </ul>
+          );
+        })}
+      </div>
       {saves.some((save) => save.source.kind === "local" && save.source.kept) && (
         <p className="border-t border-game-line px-3 py-2 text-xs text-game-ink-300">
           <InThisBrowser />
