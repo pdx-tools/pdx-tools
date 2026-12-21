@@ -1,7 +1,8 @@
 import { emitEvent } from "@/lib/events";
 import { downloadData } from "@/lib/downloadData";
 import { getEu4Worker } from "../../worker";
-import { useSaveFilename } from "../../store";
+import { useEu4Meta, useSaveFilename } from "../../store";
+import { useOpenLocalSave } from "../upload/hooks";
 import { createCompressionWorker } from "@/features/compress";
 import { Button } from "@/components/Button";
 import { Tooltip } from "@/components/Tooltip";
@@ -10,8 +11,16 @@ import { useTriggeredAction } from "@/hooks/useTriggeredAction";
 
 export const DownloadButton = () => {
   const filename = useSaveFilename();
+  const { displayed_country_name: country, date } = useEu4Meta();
+  const local = useOpenLocalSave();
   const { isLoading: loading, run: download } = useTriggeredAction({
     action: async () => {
+      if (local !== null) {
+        // A name of its own: the game reuses those of its autosaves.
+        emitEvent({ kind: "Save downloaded", game: "eu4" });
+        downloadData(local, `${country} ${date}.eu4`);
+        return;
+      }
       const raw = await getEu4Worker().getRawData();
       const compression = createCompressionWorker();
       const data = await compression.download(raw).finally(() => compression.release());

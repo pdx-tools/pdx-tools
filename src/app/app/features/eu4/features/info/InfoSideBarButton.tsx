@@ -4,13 +4,12 @@ import { SideBarButton } from "../../components/SideBarButton";
 import type { SideBarButtonProps } from "../../components/SideBarButton";
 import { SideBarContainerProvider } from "../../components/SideBarContainer";
 import { DownloadButton } from "./DownloadButton";
-import { useEu4Meta, useServerSaveFile } from "../../store";
+import { useEu4Meta } from "../../store";
 import { Sheet } from "@/components/Sheet";
 import { Eu4MeltButton } from "./Eu4MeltButton";
 
 const InfoSideBarTitle = () => {
   const meta = useEu4Meta();
-  const remoteFile = useServerSaveFile();
   return (
     <div className="flex grow items-center gap-2">
       <SaveMode mode={meta.mode} />
@@ -18,7 +17,7 @@ const InfoSideBarTitle = () => {
         {meta.save_game || "EU4 Save Game"}
       </Sheet.Title>
       <div className="drawer-extras mr-4 flex grow items-center justify-end gap-2">
-        {remoteFile && <DownloadButton />}
+        <DownloadButton />
         <Eu4MeltButton />
       </div>
     </div>
