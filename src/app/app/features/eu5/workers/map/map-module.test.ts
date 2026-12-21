@@ -11,7 +11,10 @@ const mocks = vi.hoisted(() => {
   return {
     frame,
     expose: vi.fn(),
+    addFrame: vi.fn(async () => 0),
     names: {
+      visible: true,
+      drawImage: vi.fn(() => new Map()),
       setNames: vi.fn(),
       setColors: vi.fn(),
       setVisible: vi.fn(),
@@ -19,6 +22,12 @@ const mocks = vi.hoisted(() => {
       draw: vi.fn(),
     },
     app: {
+      create_screenshot_renderer: vi.fn(() => ({
+        set_location_borders() {},
+        render_world_rect() {},
+        free() {},
+      })),
+      sync_screenshot_renderer: vi.fn(),
       get_zoom: vi.fn(() => 1),
       world_size: vi.fn(() => [1000, 500]),
       location_points: vi.fn(() => [0, 0, 10, 10]),
@@ -54,6 +63,7 @@ vi.mock("./map-wasm", () => ({
     memory: { buffer: new ArrayBuffer(0) },
     module: {
       Eu5CanvasSurface: { init: vi.fn(async () => ({})) },
+      Eu5ExportSurface: { init: vi.fn(async () => ({})) },
       Eu5WasmMapRenderer: { load: () => mocks.app, label_atlas_size: () => [4096, 2048] },
       setup_eu5_map_wasm: vi.fn(),
       location_borders_at_zoom: vi.fn(),
@@ -64,6 +74,9 @@ vi.mock("./nameLayer", () => ({
   MapNameLayer: vi.fn(function () {
     return mocks.names;
   }),
+}));
+vi.mock("@pdx.tools/timelapse/encoder", () => ({
+  TimelapseEncoder: { create: async () => ({ addFrame: mocks.addFrame, abort: async () => {} }) },
 }));
 vi.mock("@/lib/log", () => ({ log: vi.fn() }));
 vi.mock("comlink", () => ({ proxy: (value: unknown) => value, expose: mocks.expose }));
@@ -419,5 +432,55 @@ describe("EU5 map box selection", () => {
     expect(click).toHaveBeenLastCalledWith(
       expect.objectContaining({ kind: "update", locationIdx: 10 }),
     );
+  });
+
+  it("records a film with the names setting and the selection that it began with", async () => {
+    vi.stubGlobal(
+      "OffscreenCanvas",
+      class {
+        constructor(
+          readonly width: number,
+          readonly height: number,
+        ) {}
+        getContext = (kind: string) => (kind === "2d" ? { canvas: this, clearRect() {} } : null);
+      },
+    );
+    const { writer, engine, endpoint } = await openMap();
+    const click = vi.fn();
+    const boxSelect = vi.fn(async () => {});
+    endpoint.onLocationClickUpdate(click);
+    endpoint.onBoxSelectCommit(boxSelect);
+    const select = async () => {
+      writer.enqueuePointer(pointer(false, 10), SharedCanvasEventAction.Down);
+      writer.enqueuePointer(pointer(false, 10), SharedCanvasEventAction.Up);
+      await shiftClick(writer, 30);
+    };
+    const begin = () =>
+      engine.beginTimelapseRecording({
+        framing: "world",
+        output: { width: 1280, height: 720 },
+        colors: {} as never,
+        fonts: {} as never,
+      });
+    const date = { year: 1337, month: 4, day: 1 };
+
+    await begin();
+    mocks.names.visible = false;
+    await engine.recordTimelapseFrame(date);
+    const names = expect.objectContaining({ width: 1280, height: 640 });
+    expect(mocks.addFrame).toHaveBeenLastCalledWith(expect.anything(), date, 1, names);
+    await select();
+    expect(click).not.toHaveBeenCalled();
+    expect(boxSelect).not.toHaveBeenCalled();
+    await engine.endTimelapseRecording();
+    await select();
+    expect(click).toHaveBeenCalledOnce();
+    expect(boxSelect).toHaveBeenCalledOnce();
+
+    // The names are hidden now, so the next film has none.
+    await begin();
+    mocks.names.visible = true;
+    await engine.recordTimelapseFrame(date);
+    expect(mocks.addFrame).toHaveBeenLastCalledWith(expect.anything(), date, 1, undefined);
   });
 });
