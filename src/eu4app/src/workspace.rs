@@ -79,13 +79,16 @@ impl<'g> Eu4Workspace<'g> {
         }
     }
 
-    /// Replace the save with a newer save of its campaign.
-    pub fn reparse(&mut self, data: &[u8], tokens: &FlatResolver) -> Result<(), Eu4GameError> {
+    /// Parse a newer save of the campaign, with the game data of this one.
+    pub fn parse_next(&self, data: &[u8], tokens: &FlatResolver) -> Result<Self, Eu4GameError> {
         let parsed = Eu4Parser::new().parse_with(data, tokens)?;
-        let query = Query::from_save(parsed.save);
-        let color_index = std::mem::take(&mut self.color_index);
-        *self = Self::from_query(query, parsed.encoding, self.game, color_index);
-        Ok(())
+        let color_index = self.color_index.clone();
+        Ok(Self::new(
+            parsed.save,
+            parsed.encoding,
+            self.game,
+            color_index,
+        ))
     }
 
     pub fn query(&self) -> &Query {

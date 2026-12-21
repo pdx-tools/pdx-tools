@@ -86,10 +86,11 @@ pub struct SaveFile {
 
 #[wasm_bindgen]
 impl SaveFile {
-    /// Replace the save with a newer save of its campaign.
-    pub fn reparse(&mut self, save_data: Vec<u8>) -> Result<(), JsError> {
+    /// Parse a newer save of the campaign.
+    pub fn parse_next(&self, save_data: Vec<u8>) -> Result<SaveFile, JsError> {
         self.ws
-            .reparse(&save_data, tokens::get_tokens())
+            .parse_next(&save_data, tokens::get_tokens())
+            .map(|ws| SaveFile { ws })
             .map_err(|e| parse_error(e, &save_data))
     }
 

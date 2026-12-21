@@ -13,6 +13,7 @@ vi.mock("@/features/campaign/reader", () => ({
 vi.mock("./worker/getEu4Worker", () => ({ getEu4Worker: () => mocks.worker }));
 vi.mock("./watchFolder", () => ({
   writeWatchFolder: async (folder: WatchFolder) => (mocks.stored = folder),
+  advanceWatchFolder: async (folder: WatchFolder) => (mocks.stored = folder),
   forgetWatchFolder: async () => (mocks.stored = null),
 }));
 vi.mock("./store", () => ({ useEu4Context: () => null }));
@@ -20,9 +21,9 @@ vi.mock("@/features/campaign/CampaignProvider", () => ({ useCampaignNavigation: 
 vi.mock("@/lib/events", () => ({ emitEvent: () => {} }));
 vi.mock("@/lib/captureException", () => ({ captureException: () => {} }));
 import { SaveParseError } from "@/features/campaign/reader";
-import { localSaveRegistry } from "@/features/campaign/localSaves";
+import { campaignEntries, localSaveRegistry } from "@/features/campaign/localSaves";
 import type { OpenSave, PlaythroughId } from "@/features/campaign/types";
-import { look, startWatching, useEu4Watch } from "./campaignWatch";
+import { holdMap, look, saveShown, startWatching, useEu4Watch } from "./campaignWatch";
 import type { Eu4Store } from "./store";
 
 const C = "c" as PlaythroughId;
@@ -33,9 +34,11 @@ const copies = new Map<number, File>();
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: BEGUN });
   vi.stubGlobal("navigator", { storage: { persist: async () => true } });
-  localSaveRegistry.remove("eu4", C);
+  for (const id of [C, "x" as PlaythroughId]) localSaveRegistry.remove("eu4", id);
   copies.clear();
-  mocks.worker.eu4Follow.mockReset().mockResolvedValue({});
+  mocks.worker.eu4Follow
+    .mockReset()
+    .mockImplementation(async (_held, _file, proceed) => ((await proceed()) ? {} : null));
   // A file has its campaign as its contents. The game still writes a partial one.
   mocks.readSave.mockReset().mockImplementation(async (_game, file: File, wanted) => {
     const playthroughId = await file.text();
@@ -56,22 +59,28 @@ async function watchFolder() {
     files.set(name, file);
     return file;
   };
+  let listings = 0;
   const folder = {
     name: "save games",
     async *values() {
+      listings++;
       for (const [name, file] of files) yield { kind: "file", name, getFile: async () => file };
     },
   } as unknown as FileSystemDirectoryHandle;
 
   /** The save on screen. */
   const screen = { file: new File(["c"], "open.eu4", { lastModified: 10 }) };
+  const show = (file: File) => {
+    screen.file = file;
+    saveShown(context().open);
+  };
   const date = { year: 1499, month: 1, day: 1 };
   localSaveRegistry.add("eu4", [
     { file: screen.file, identity: { playthroughId: C, date }, kept: "10" },
   ]);
   const store = {
     getState: () => ({
-      actions: { updateSave: async ({ file }: { file: File }) => void (screen.file = file) },
+      actions: { updateSave: async ({ file }: { file: File }) => show(file) },
     }),
   } as unknown as Eu4Store;
   const context = () => ({
@@ -79,8 +88,8 @@ async function watchFolder() {
     open: { playthroughId: C, source: localSaveRegistry.sourceFor(screen.file) } as OpenSave,
     openKey: "local:open",
     opening: null as string | null,
-    listed: true,
   });
+  show(screen.file);
   await startWatching(folder, C);
   /** Look twice, as a file is read once it stays as it is. */
   const looks = async () => {
@@ -88,15 +97,12 @@ async function watchFolder() {
     vi.setSystemTime(Date.now() + 1000);
     await look(context);
   };
-  return { write, looks, screen, context };
+  return { write, looks, screen, show, context, listings: () => listings };
 }
 
 /** When the game wrote each listed save of the campaign. */
 const listed = () =>
-  localSaveRegistry
-    .entries()
-    .map((x) => x.file.lastModified)
-    .sort((a, b) => a - b);
+  campaignEntries(localSaveRegistry.entries(), "eu4", C).map((x) => x.file.lastModified);
 
 it("lists each write of one file as its own save, which stays as it was", async () => {
   const { write, looks, screen } = await watchFolder();
@@ -114,7 +120,7 @@ it("lists each write of one file as its own save, which stays as it was", async 
 });
 
 it("reads the newest save first, and of older ones only those of the campaign", async () => {
-  const { write, looks, screen } = await watchFolder();
+  const { write, looks, screen, listings } = await watchFolder();
   write("a.eu4", "c", 1);
   write("b.eu4", "c", 20);
   write("other.eu4", "x", 5);
@@ -124,6 +130,8 @@ it("reads the newest save first, and of older ones only those of the campaign", 
   // The game did not write these since the watch began, so the map stays.
   expect(screen.file.lastModified).toBe(10);
   expect(mocks.stored?.since).toBe(20);
+  // One for each look, however many saves there are to read.
+  expect(listings()).toBe(2);
 });
 
 it("keeps the save of another campaign, and leaves the map where it is", async () => {
@@ -179,29 +187,53 @@ it("starts at the same place on the next page load until every save is kept", as
   expect(mocks.stored?.since).toBe(BEGUN + 1);
 });
 
-it("follows the game only from its latest save, and not while a save opens", async () => {
+it("follows the game, but not while a save opens or the Upload sheet is open", async () => {
   const { write, looks, screen, context } = await watchFolder();
   write("autosave.eu4", "c", BEGUN + 1);
   const opening = () => ({ ...context(), opening: "local:other" });
   await look(opening);
   vi.setSystemTime(Date.now() + 1000);
   await look(opening);
-  expect(screen.file.lastModified).toBe(10);
-  // The step failed, so the map catches up.
+  let release = () => {};
+  // The step failed, so the map would catch up, but the player opens the sheet during the parse.
+  mocks.worker.eu4Follow.mockImplementationOnce(async (_held, _file, proceed) => {
+    release = holdMap();
+    return (await proceed()) ? {} : null;
+  });
   await looks();
-  const followed = screen.file;
-  expect(followed.lastModified).toBe(BEGUN + 1);
+  expect(screen.file.lastModified).toBe(10);
+  release();
+  await looks();
+  expect(screen.file.lastModified).toBe(BEGUN + 1);
   expect(useEu4Watch.getState().watching?.followed).toBe(
-    localSaveRegistry.sourceFor(followed).entryId,
+    localSaveRegistry.sourceFor(screen.file).entryId,
   );
+});
 
+it("follows only from a save that was the latest when it was put on screen", async () => {
+  const { write, looks, screen, show } = await watchFolder();
+  const [earlier] = localSaveRegistry.entries();
+  write("autosave.eu4", "c", BEGUN + 1);
+  await looks();
   // The player opens the earlier save, and later the latest one again.
-  screen.file = localSaveRegistry.entries().find((x) => x.file.lastModified === 10)!.file;
+  show(earlier.file);
   write("autosave.eu4", "c", BEGUN + 2);
   await looks();
   expect(screen.file.lastModified).toBe(10);
-  screen.file = copies.get(BEGUN + 2)!;
+  show(copies.get(BEGUN + 2)!);
   write("autosave.eu4", "c", BEGUN + 3);
   await looks();
   expect(screen.file.lastModified).toBe(BEGUN + 3);
+});
+
+it("follows past a save that the parser fails on", async () => {
+  const { write, looks, screen } = await watchFolder();
+  mocks.worker.eu4Follow.mockRejectedValueOnce(new Error("bad gamestate"));
+  write("autosave.eu4", "c", BEGUN + 1);
+  await looks();
+  await looks();
+  expect(mocks.worker.eu4Follow).toHaveBeenCalledOnce();
+  write("autosave.eu4", "c", BEGUN + 2);
+  await looks();
+  expect(screen.file.lastModified).toBe(BEGUN + 2);
 });

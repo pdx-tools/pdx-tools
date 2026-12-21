@@ -8,8 +8,8 @@ export type WatchFolder = Readonly<{
   /** When the player chose the folder, in ms since the epoch. */
   begun: number;
   /**
-   * When the game wrote the last save of the folder that was read, in ms since
-   * the epoch: every save until then is kept. Null until the first look ends.
+   * When the game wrote the last save of a folder listing whose saves are all
+   * kept, in ms since the epoch. Null until there is one.
    */
   since: number | null;
 }>;
@@ -42,5 +42,15 @@ export const readWatchFolder = () =>
 
 export const writeWatchFolder = (folder: WatchFolder) =>
   withStore("readwrite", (store) => store.put(folder, KEY));
+
+/** Store what a watch has come to, unless the player stopped it since, also in another tab. */
+export const advanceWatchFolder = (watch: WatchFolder) =>
+  withStore<WatchFolder | undefined>("readwrite", (store) => {
+    const stored = store.get(KEY);
+    stored.addEventListener("success", () => {
+      if (stored.result?.begun === watch.begun) store.put(watch, KEY);
+    });
+    return stored;
+  });
 
 export const forgetWatchFolder = () => withStore("readwrite", (store) => store.delete(KEY));

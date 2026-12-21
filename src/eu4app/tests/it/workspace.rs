@@ -3,15 +3,13 @@ use eu4app::ProvinceGroup;
 use eu4save::{Eu4Date, ProvinceId};
 
 #[test]
-fn reparse_shows_a_later_save_of_the_campaign() {
+fn a_later_save_of_the_campaign_is_parsed_with_its_game_data() {
     if crate::skip_without_assets() {
         return;
     }
     let tokens = pdx_tokens::Eu4FlatTokens::new();
-    let mut ws = workspace("ita2.eu4");
-    ws.reparse(&read("ita2_later.eu4"), tokens.resolver())
-        .unwrap();
-    assert_eq!(ws.meta().date, Eu4Date::from_ymd(1528, 8, 1));
+    let next = workspace("ita2.eu4").parse_next(&read("ita2_later.eu4"), tokens.resolver());
+    assert_eq!(next.unwrap().meta().date, Eu4Date::from_ymd(1528, 8, 1));
 }
 
 /// An area and a region count their land provinces, which the Campaign

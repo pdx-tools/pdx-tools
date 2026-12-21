@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useSideBarContainerRef } from "../../components/SideBarContainer";
 import { Alert } from "@/components/Alert";
@@ -16,7 +16,7 @@ import { formatLongDate } from "@/features/timeline/date";
 import { formatMegabytes, pluralize } from "@/lib/format";
 import { hasPermission } from "@/lib/auth";
 import { getErrorMessage } from "@/lib/getErrorMessage";
-import { useHoldMap } from "../../campaignWatch";
+import { holdMap } from "../../campaignWatch";
 
 /** The AAR that the player typed for each save, by its registry entry. It outlives the sheet. */
 const aars = new Map<string, string>();
@@ -33,7 +33,7 @@ export const UploadDrawerContent = () => {
   const open = saves.at(-1) ?? null;
   const run = useUploads((state) => state.run);
   // Another save would clear the choice.
-  useHoldMap();
+  useEffect(holdMap, []);
   const ofOpen = run !== null && run.openId === open?.id;
   const report = ofOpen && !isUploading(run) ? run : null;
   return (

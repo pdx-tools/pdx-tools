@@ -7,7 +7,7 @@
 //! ```
 //!
 //! `--stages` takes a comma separated list of `paint`, `timeline`, `modes`,
-//! `campaign`, and `reparse`, or `all` (the default). The viewer stages run
+//! `campaign`, and `next`, or `all` (the default). The viewer stages run
 //! on the last save. Its file is always read and parsed, and the game data of
 //! its version, `assets/game/eu4/<major>.<minor>`, is always decoded from its
 //! zstd form, as the browser does. The binary tokens are compiled in from
@@ -15,7 +15,7 @@
 //!
 //! The `campaign` stages import every save given, which must be of one
 //! campaign, append their snapshots to a session, and answer each chart query
-//! over all of them for the countries that the viewer charts. `reparse` reads
+//! over all of them for the countries that the viewer charts. `next` reads
 //! the last save again as a watched write, and takes its snapshot.
 //!
 //! Each stage prints its wall time, allocation count and bytes, and the peak
@@ -300,7 +300,7 @@ fn main() {
         .unwrap_or_else(|e| panic!("{path}: {e}"));
     s.end();
 
-    if !["paint", "timeline", "modes", "campaign", "reparse"]
+    if !["paint", "timeline", "modes", "campaign", "next"]
         .into_iter()
         .any(on)
     {
@@ -324,7 +324,7 @@ fn main() {
     eprintln!("  game data {name} compressed bytes={}", game_zst.len());
 
     let s = stage("workspace new");
-    let mut ws = Eu4Workspace::new(parsed.save, parsed.encoding, game, color_index);
+    let ws = Eu4Workspace::new(parsed.save, parsed.encoding, game, color_index);
     s.end();
 
     let filter = TagFilter {
@@ -405,9 +405,9 @@ fn main() {
         campaign(&paths, tokens, &chart.tags);
     }
 
-    if on("reparse") {
-        let s = stage("reparse");
-        ws.reparse(&data, tokens).unwrap();
+    if on("next") {
+        let s = stage("next");
+        ws.parse_next(&data, tokens).unwrap();
         s.end();
     }
 }

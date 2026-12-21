@@ -5,7 +5,6 @@ import { wasm } from "./common";
 import type * as mod from "@/wasm/wasm_eu4";
 import { fetchOk } from "@/lib/fetch";
 import type { Eu4SaveInput } from "../store";
-import { resetTimelineCursor } from "./timeline";
 import type { GameVersion } from "@/lib/game_gen";
 
 export const initializeWasm = wasm.initializeModule;
@@ -106,19 +105,22 @@ export function eu4UseCopy(file: File, copy: File) {
 
 /**
  * Replace the open save, read from `held`, with a newer save of its campaign.
- * Null when another load replaced the open save before or during the read.
+ * Null when another save opened before or during the parse, or the page, asked
+ * after the parse, wants to stay on the open one.
  */
 export async function eu4Follow(
   held: File,
   file: File,
+  proceed: () => Promise<boolean>,
 ): Promise<{ meta: EnhancedMeta; achievements: AchievementsScore } | null> {
   const data = new Uint8Array(await file.arrayBuffer());
-  // A load before the call or during the read wins; nothing awaits from here on.
   if (!wasm.holds(held)) return null;
-  timeSync("reparsed save", () => wasm.save.reparse(data));
+  const next = timeSync("parsed next save", () => wasm.save.parse_next(data));
+  if (!(await proceed()) || !wasm.holds(held)) {
+    next.free();
+    return null;
+  }
+  wasm.save = next;
   wasm.follow(file);
-
-  // The old cursor points into the save that was just replaced.
-  resetTimelineCursor();
-  return { meta: getMeta(wasm.save), achievements: wasm.save.get_achievements() };
+  return { meta: getMeta(next), achievements: next.get_achievements() };
 }
