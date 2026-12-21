@@ -352,6 +352,14 @@ function saveWorker(saveEngine: SaveEngine, mapEngine: MapEngine, gameWorker: Eu
     }),
   );
 
+  // Nothing waits for this, because a save that is released in the middle of a
+  // call never answers it. The date of the first frame comes after it anyway.
+  const setRecording = (recording: boolean) => {
+    save.setRecording(recording).catch((error) => {
+      if (!isAbortError(error)) throw error;
+    });
+  };
+
   return {
     queries,
     commands,
@@ -382,13 +390,13 @@ function saveWorker(saveEngine: SaveEngine, mapEngine: MapEngine, gameWorker: Eu
       save.setTimelineDate(date),
     getCarriedSelection: () => save.getCarriedSelection(),
     restoreCampaignView: (carry: Eu5Carry) => save.restoreCampaignView(carry),
-    beginTimelapseRecording: async (options: {
+    beginTimelapseRecording: (options: {
       framing: TimelapseFraming;
       output: { width: number; height: number };
       colors: DatePlateColors;
       fonts: DatePlateFonts;
     }): Promise<TimelapseFrameLayout> => {
-      await save.setRecording(true);
+      setRecording(true);
       return mapEngine.beginTimelapseRecording(options);
     },
     recordTimelapseFrame: (date: Eu5DateComponents, repeat = 1): Promise<TimelapseFrameTiming> => {
@@ -397,12 +405,9 @@ function saveWorker(saveEngine: SaveEngine, mapEngine: MapEngine, gameWorker: Eu
     finishTimelapseRecording: (): Promise<TimelapseFile> => {
       return mapEngine.finishTimelapseRecording();
     },
-    endTimelapseRecording: async (): Promise<void> => {
-      await mapEngine.endTimelapseRecording();
-      // A new save can release this one during a recording, and its names go with it.
-      await save.setRecording(false).catch((error) => {
-        if (!isAbortError(error)) throw error;
-      });
+    endTimelapseRecording: (): Promise<void> => {
+      setRecording(false);
+      return mapEngine.endTimelapseRecording();
     },
     generateWorldScreenshot: async (fullResolution: boolean): Promise<Blob> => {
       const overlayData = await save.getOverlayData();
