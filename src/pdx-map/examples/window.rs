@@ -200,12 +200,14 @@ impl MapView {
 
     fn on_input(&mut self, event: WindowEvent) {
         match event {
-            // A change of scale factor also sends a resize. A minimized
-            // window can have no size, which a surface can't have.
-            WindowEvent::Resized(size) if size.width > 0 && size.height > 0 => {
-                let (logical, physical) = surface_size(size, self.window.scale_factor());
-                self.input.on_resize(logical);
-                self.map.resize(physical);
+            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
+                let size = self.window.inner_size();
+                // A minimized window can have no size, which a surface can't have
+                if size.width > 0 && size.height > 0 {
+                    let (logical, physical) = surface_size(size, self.window.scale_factor());
+                    self.input.on_resize(logical);
+                    self.map.resize(physical);
+                }
             }
             WindowEvent::CursorMoved { position, .. } => {
                 let position = position.to_logical(self.window.scale_factor());
@@ -237,8 +239,10 @@ impl MapView {
                     }
                 }
             }
-            // The release of a held key can go to another window
+            // The release of a held button or key can go to another window
             WindowEvent::Focused(false) => {
+                self.input.on_mouse_button(MouseButton::Left, false);
+                self.pressed_at = None;
                 for key in [
                     KeyboardKey::KeyW,
                     KeyboardKey::KeyA,
