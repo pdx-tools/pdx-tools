@@ -20,7 +20,7 @@ binding = "CF_VERSION_METADATA"
 
 [[previews.hyperdrive]]
 binding = "PDX_DB"
-id = "f14dd112a27640509aa5e711f63104c0"
+id = "495e079084624b14a1ad389befc4793e"
 localConnectionString = "postgres://app_user:mercantilismbaby2@localhost:5432/postgres"
 
 [observability]
