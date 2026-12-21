@@ -7,7 +7,7 @@ use crate::game_data::game_install::GameFileSource;
 use anyhow::Context as _;
 use jomini::text::syntax::Block;
 
-/// The technology groups, like `western`, whose countries are primitive
+/// The technology groups whose countries are primitive, like `andean`
 pub fn primitive_groups<P: GameFileSource + ?Sized>(fs: &P) -> anyhow::Result<Vec<String>> {
     let path = "common/technology.txt";
     let data = fs

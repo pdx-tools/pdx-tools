@@ -45,7 +45,7 @@ pub trait GameFileSource {
         files.retain(|path| {
             let name = path.rsplit('/').next().unwrap_or(path).to_ascii_lowercase();
             let stem = name.trim_end_matches(".txt");
-            !(stem.ends_with("readme") || stem.ends_with("_documentation"))
+            !(stem == "readme" || stem.ends_with("_readme") || stem == "_documentation")
         });
         Ok(files)
     }

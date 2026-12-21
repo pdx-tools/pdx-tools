@@ -1008,8 +1008,9 @@ mod tests {
                 }",
             ),
             (
-                "common/technologies/mil.txt",
+                "common/technologies/military.txt",
                 "monarch_power = MIL
+                ahead_of_time = { land_morale = 0.1 }
                 technology = { year = 1444 land_morale = 2 combat_width = 15 enable = cavalry }
                 technology = { year = 1453 military_tactics = 0.25 }",
             ),
@@ -1063,17 +1064,19 @@ mod tests {
 
         // A technology's morale is the base that other morale modifiers scale,
         // and its values are not evidence of modifiers elsewhere: the policy's
-        // `combat_width` is dropped, while its localized modifier is kept.
+        // `combat_width` is dropped, while its localized modifier is kept. The
+        // category is the monarch power, whatever the file's name.
         let levels = rows(&catalog, Kind::Technology, "mil");
         let levels = levels
             .iter()
-            .map(|x| (x.row().part, x.entries.as_str()))
+            .map(|x| (x.row().role, x.row().part, x.entries.as_str()))
             .collect::<Vec<_>>();
         assert_eq!(
             levels,
             vec![
-                (0, "base_land_morale=20000 combat_width=150000"),
-                (1, "military_tactics=2500")
+                (Role::Base, 0, "base_land_morale=20000 combat_width=150000"),
+                (Role::AheadOfTime, 0, "land_morale=1000"),
+                (Role::Base, 1, "military_tactics=2500")
             ]
         );
         assert_eq!(
