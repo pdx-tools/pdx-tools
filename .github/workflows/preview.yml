@@ -2,7 +2,9 @@ name: Preview
 
 # Keep the Cloudflare token out of the build job, which runs pull request code.
 # Previews deploy to a separate Cloudflare account that holds no production
-# resources. Its secrets must contain only values safe for pull request code.
+# resources. Their secrets must contain only values safe for pull request code.
+# SESSION_SECRET comes from the Preview base config, which reaches only
+# Previews created after it changes.
 
 # Use pull_request to test workflow changes before merge. Forks require the
 # "safe to test" label and use the default branch workflow.
