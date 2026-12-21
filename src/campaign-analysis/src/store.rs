@@ -1,7 +1,6 @@
 use crate::columns::{Columns, DecodeError, Encoder};
 use crate::snapshot::encode;
 use crate::{Descriptor, Game, Observation, Registry, SnapshotDescriptor};
-use jomini::common::PdsDate;
 use serde::Serialize;
 use std::fmt;
 
@@ -55,9 +54,6 @@ pub enum AnalysisError {
     Table(crate::TableError),
     InvalidDescriptor,
     OtherCampaign,
-    DateConflict {
-        date: jomini::common::Date,
-    },
     Payload(crate::PayloadError),
     IncompatibleLayout,
     MemoryFull,
@@ -72,8 +68,6 @@ pub enum AnalysisErrorName {
     AnalysisMemoryLimit,
     /// A snapshot of a format or payload version that this build does not read.
     AnalysisSnapshotVersion,
-    /// Another snapshot holds the date.
-    AnalysisDateConflict,
     Error,
 }
 
@@ -83,7 +77,6 @@ impl AnalysisErrorName {
             AnalysisErrorName::AnalysisStaleGeneration => "AnalysisStaleGeneration",
             AnalysisErrorName::AnalysisMemoryLimit => "AnalysisMemoryLimit",
             AnalysisErrorName::AnalysisSnapshotVersion => "AnalysisSnapshotVersion",
-            AnalysisErrorName::AnalysisDateConflict => "AnalysisDateConflict",
             AnalysisErrorName::Error => "Error",
         }
     }
@@ -97,7 +90,6 @@ impl AnalysisError {
             AnalysisError::Decode(DecodeError::Version { .. }) => {
                 AnalysisErrorName::AnalysisSnapshotVersion
             }
-            AnalysisError::DateConflict { .. } => AnalysisErrorName::AnalysisDateConflict,
             _ => AnalysisErrorName::Error,
         }
     }
@@ -124,9 +116,6 @@ impl fmt::Display for AnalysisError {
             AnalysisError::Table(error) => error.fmt(f),
             AnalysisError::InvalidDescriptor => write!(f, "Invalid snapshot descriptor"),
             AnalysisError::OtherCampaign => write!(f, "This analysis keeps another campaign"),
-            AnalysisError::DateConflict { date } => {
-                write!(f, "A different save already occupies {}.", date.iso_8601())
-            }
             AnalysisError::Payload(message) => write!(f, "Invalid payload: {message}"),
             AnalysisError::IncompatibleLayout => write!(f, "Incompatible analytical map layout"),
             AnalysisError::MemoryFull => write!(
@@ -183,7 +172,8 @@ pub struct StoreMemory {
     pub wasm_bytes: usize,
 }
 
-/// Immutable snapshots of one campaign, in date order. An append never
+/// Immutable snapshots of one campaign, in date order, and those of one date
+/// in the order that they were added. An append never
 /// copies earlier snapshots, and an append that fails changes nothing.
 #[derive(Debug)]
 pub struct Store<G: Game> {
@@ -222,18 +212,6 @@ impl<G: Game> Store<G> {
         observation: Observation<G>,
         limit_bytes: usize,
     ) -> Result<Appended<G::Detail>, AnalysisError> {
-        self.append_replacing(observation, limit_bytes, None)
-    }
-
-    /// Add a snapshot as `append` does. The snapshot `replaces`, when it
-    /// holds the new snapshot's date, is released in the same step: the
-    /// limit counts its release, and a failure keeps it.
-    pub fn append_replacing(
-        &mut self,
-        observation: Observation<G>,
-        limit_bytes: usize,
-        replaces: Option<&str>,
-    ) -> Result<Appended<G::Detail>, AnalysisError> {
         let Observation {
             descriptor,
             detail,
@@ -242,7 +220,7 @@ impl<G: Game> Store<G> {
         if descriptor.game != G::GAME {
             return Err(AnalysisError::WrongGame { game: G::GAME });
         }
-        let date = descriptor
+        descriptor
             .save_date()
             .filter(|_| !descriptor.content_hash.is_empty() && !descriptor.campaign_id.is_empty())
             .ok_or(AnalysisError::InvalidDescriptor)?;
@@ -258,24 +236,13 @@ impl<G: Game> Store<G> {
                 duplicate: true,
             });
         }
-        let at = self
-            .snapshots
-            .partition_point(|snapshot| snapshot.descriptor.date_sort < descriptor.date_sort);
-        let replaced = match self.snapshots.get(at) {
-            Some(snapshot) if snapshot.descriptor.date_sort == descriptor.date_sort => {
-                if replaces != Some(snapshot.descriptor.id().as_str()) {
-                    return Err(AnalysisError::DateConflict { date });
-                }
-                Some(snapshot.payload.heap_bytes())
-            }
-            _ => None,
-        };
         let prepared = G::prepare(&mut payload, &detail, &self.shared)?;
         let added = payload
             .heap_bytes()
             .checked_add(G::Shared::added_bytes(&prepared))
             .ok_or(AnalysisError::MemoryFull)?;
-        let total = (self.bytes - replaced.unwrap_or(0))
+        let total = self
+            .bytes
             .checked_add(added)
             .filter(|total| *total <= limit_bytes)
             .ok_or(AnalysisError::MemoryFull)?;
@@ -289,11 +256,10 @@ impl<G: Game> Store<G> {
             payload,
         };
         let described = snapshot.described();
-        if replaced.is_some() {
-            self.snapshots[at] = snapshot;
-        } else {
-            self.snapshots.insert(at, snapshot);
-        }
+        let at = self
+            .snapshots
+            .partition_point(|held| held.descriptor.date_sort <= snapshot.descriptor.date_sort);
+        self.snapshots.insert(at, snapshot);
         Ok(Appended {
             descriptor: described,
             duplicate: false,
@@ -318,19 +284,6 @@ impl<G: Game> Store<G> {
 
     pub fn clear(&mut self) {
         *self = Self::default();
-    }
-
-    /// Release the snapshots with these IDs, such as a save that the
-    /// campaign replaced with another save of its date. Shared key data
-    /// stays. Unknown IDs are ignored.
-    pub fn remove(&mut self, ids: &[String]) {
-        self.snapshots.retain(|snapshot| {
-            let keep = !ids.contains(&snapshot.descriptor.id());
-            if !keep {
-                self.bytes -= snapshot.payload.heap_bytes();
-            }
-            keep
-        });
     }
 
     pub fn memory(&self) -> StoreMemory {

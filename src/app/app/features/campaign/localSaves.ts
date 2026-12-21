@@ -27,6 +27,8 @@ export type LocalSaveEntry = Readonly<{
    */
   kept: boolean | null;
   problem: LocalSaveProblem | null;
+  /** The hash of its content, as an upload has it. Null until analysis reads the save. */
+  hash: string | null;
   /** Files selected together remain associated while their campaign identity is unknown. */
   batch: number;
 }>;
@@ -75,6 +77,7 @@ export function createLocalSaveRegistry(
         identity: identity ?? known?.identity ?? null,
         kept,
         problem: null,
+        hash: known?.hash ?? null,
         // A selection makes a batch; a save that was read before is in none.
         batch: identity === null ? batch : (known?.batch ?? batch),
       });
@@ -145,12 +148,16 @@ export function createLocalSaveRegistry(
     return problem;
   }
 
-  /** Record what a full parse read of a save. */
-  function recordIdentity(id: string, identity: SaveIdentity): void {
-    const known = getLocalSave(id)?.identity;
-    if (known?.playthroughId === identity.playthroughId && sameDate(known.date, identity.date))
+  /** Record what a full parse read of a save. Only analysis reads the hash. */
+  function recordIdentity(id: string, identity: SaveIdentity, hash: string | null = null): void {
+    const known = getLocalSave(id);
+    if (
+      known?.identity?.playthroughId === identity.playthroughId &&
+      sameDate(known.identity.date, identity.date) &&
+      (hash === null || known.hash === hash)
+    )
       return;
-    updateEntry(id, { identity, problem: null });
+    updateEntry(id, { identity, problem: null, hash: hash ?? known?.hash ?? null });
   }
 
   return {

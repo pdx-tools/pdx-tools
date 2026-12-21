@@ -204,7 +204,7 @@ fn campaign(paths: &[String], tokens: &FlatResolver, tags: &[CountryTag]) {
     let s = stage("append xN");
     let mut session = Session::<Eu4Analysis>::new();
     for snapshot in &snapshots {
-        session.append(0, snapshot, usize::MAX, None).unwrap();
+        session.append(0, snapshot, usize::MAX).unwrap();
     }
     s.end();
     eprintln!("  {:?}", session.memory());

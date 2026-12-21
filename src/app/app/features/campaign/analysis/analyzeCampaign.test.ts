@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { create } from "zustand";
 import type { SnapshotDescriptor } from "./descriptor";
-import type { AnalysisSink, FileCompletion, ImportOptions } from "./importScheduler";
+import type { FileCompletion, ImportOptions } from "./importScheduler";
 
 const mocks = vi.hoisted(() => ({ importBatch: vi.fn() }));
 vi.mock("./importScheduler", () => ({
@@ -12,7 +12,6 @@ import { analysisSessionHandlers, campaignAnalysisState } from "./analysisState"
 import type { AnalysisHistory, CampaignAnalysisState } from "./analysisState";
 import { campaignAnalyzer } from "./analyzeCampaign";
 import { localSaveRegistry } from "@/features/campaign/localSaves";
-import type { LocalSaveEntry } from "@/features/campaign/localSaves";
 
 const descriptor = (id: string, dateSort = 14441111) =>
   ({ id, campaignId: "campaign", dateSort }) as SnapshotDescriptor;
@@ -171,111 +170,6 @@ it("blames no upload for a download that another claim of the session ended", as
   })([], "campaign", [{ saveId: "b", name: "b.eu4" }]);
   expect(history.getState().uploads).toEqual({});
   expect(mocks.importBatch).not.toHaveBeenCalled();
-});
-
-/**
- * An analysis that keeps one snapshot for each date and refuses another of
- * a date unless it replaces that one, as the store does. Each file parses
- * to its snapshot of `dates`, and a full store refuses every append.
- */
-function oneForEachDate(
-  dates: Record<string, number>,
-  held: SnapshotDescriptor[],
-  { full = false } = {},
-) {
-  const stored = new Map(held.map((x) => [x.dateSort, x.id]));
-  const replaced: string[] = [];
-  mocks.importBatch
-    .mockReset()
-    .mockImplementation(
-      async (
-        files: File[],
-        options: ImportOptions<SnapshotDescriptor>,
-        sink: AnalysisSink<{ descriptor: SnapshotDescriptor }, SnapshotDescriptor>,
-      ) => {
-        for (const file of files) {
-          const output = { descriptor: descriptor(`eu4:${file.name}`, dates[file.name]) };
-          try {
-            const { descriptor: added } = await sink.append(1, output, options.lease);
-            options.onFileComplete({ status: "accepted", file, descriptor: added });
-          } catch (error) {
-            options.onFileComplete({ status: "failed", file, error: String(error) });
-          }
-        }
-        return done;
-      },
-    );
-  const analysis = {
-    claim: () => {},
-    generation: () => 1,
-    signal: () => new AbortController().signal,
-    append: async (
-      _generation: number,
-      { descriptor }: { descriptor: SnapshotDescriptor },
-      _lease: unknown,
-      replaces?: string,
-    ) => {
-      if (full) throw Error("Campaign analysis is full");
-      const holder = stored.get(descriptor.dateSort);
-      if (holder && holder !== replaces) throw Error("Another save holds the date");
-      if (holder) replaced.push(holder);
-      stored.set(descriptor.dateSort, descriptor.id);
-      return { descriptor, duplicate: false };
-    },
-  };
-  const analyze = (history: AnalysisHistory, entries: LocalSaveEntry[]) =>
-    campaignAnalyzer({
-      history,
-      analysis,
-      parser: { refuse: () => null, start: vi.fn(), parse: vi.fn(), peakBytes: () => 0 },
-      replaceSameDate: true,
-    })(entries, "campaign");
-  return { analyze, replaced };
-}
-
-it("replaces the snapshot of its date that no file holds, such as an upload's", async () => {
-  const history = create<CampaignAnalysisState>()((set) => campaignAnalysisState(set));
-  const kept = descriptor("eu4:kept", 14441111);
-  const upload = descriptor("eu4:upload", 14451111);
-  history.getState().add([kept, upload], {}, { up: upload.id });
-  const entries = localSaveRegistry.register("eu4", [
-    new File(["a"], "a.eu4"),
-    new File(["bb"], "b.eu4"),
-  ]);
-  const { analyze, replaced } = oneForEachDate({ "a.eu4": 14441111, "b.eu4": 14451111 }, [
-    kept,
-    upload,
-  ]);
-  await analyze(history, entries);
-  expect(replaced).toEqual(["eu4:kept", "eu4:upload"]);
-  const state = history.getState();
-  expect(state.snapshots.map((x) => x.id)).toEqual(["eu4:a.eu4", "eu4:b.eu4"]);
-  expect(state.uploads).toEqual({});
-});
-
-it("keeps the snapshot of its date when the store refuses the new one", async () => {
-  const history = create<CampaignAnalysisState>()((set) => campaignAnalysisState(set));
-  const kept = descriptor("eu4:kept", 14441111);
-  history.getState().add([kept]);
-  const entries = localSaveRegistry.register("eu4", [new File(["a"], "a.eu4")]);
-  const { analyze } = oneForEachDate({ "a.eu4": 14441111 }, [kept], { full: true });
-  await analyze(history, entries);
-  expect(history.getState().snapshots.map((x) => x.id)).toEqual(["eu4:kept"]);
-});
-
-it("keeps the snapshot of its date that another file holds", async () => {
-  const history = create<CampaignAnalysisState>()((set) => campaignAnalysisState(set));
-  const other = descriptor("eu4:other", 14441111);
-  history.getState().add([other], {
-    elsewhere: other.id,
-  });
-  const [entry] = localSaveRegistry.register("eu4", [new File(["a"], "a.eu4")]);
-  const { analyze, replaced } = oneForEachDate({ "a.eu4": 14441111 }, [other]);
-  await analyze(history, [entry]);
-  expect(replaced).toEqual([]);
-  const state = history.getState();
-  expect(state.snapshots.map((x) => x.id)).toEqual(["eu4:other"]);
-  expect(state.failedSources[entry.id]).toBeDefined();
 });
 
 it("keeps the notices of a campaign out of the next one", async () => {

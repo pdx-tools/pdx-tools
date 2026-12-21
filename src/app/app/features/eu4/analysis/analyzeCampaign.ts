@@ -12,8 +12,6 @@ export const analyzeEu4Campaign = campaignAnalyzer({
   history: useEu4History,
   analysis: eu4Analysis,
   parser: eu4ParserAdapter,
-  // One save for each date, the latest read.
-  replaceSameDate: true,
   download: async ({ saveId, name }, signal) => {
     const response = await fetchOk(`/api/saves/${encodeURIComponent(saveId)}/file`, {
       signal: AbortSignal.any([signal, AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS)]),

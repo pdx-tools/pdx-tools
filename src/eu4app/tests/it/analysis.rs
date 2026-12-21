@@ -68,9 +68,7 @@ fn session<'a>(
     let mut session = Session::<Eu4Analysis>::new();
     let mut campaign = String::new();
     for observed in snapshots {
-        session
-            .append(0, &observed.encode(), usize::MAX, None)
-            .unwrap();
+        session.append(0, &observed.encode(), usize::MAX).unwrap();
         let id = &observed.descriptor.campaign_id;
         assert!(campaign.is_empty() || &campaign == id, "{campaign} {id}");
         campaign.clone_from(id);

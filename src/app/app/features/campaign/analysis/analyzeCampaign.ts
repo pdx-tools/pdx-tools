@@ -20,12 +20,6 @@ export type CampaignAnalyzer<Api, R, D extends SnapshotDescriptor> = {
    * file that the parser accepts.
    */
   download?: (upload: CampaignUpload, signal: AbortSignal) => Promise<File>;
-  /**
-   * A new snapshot replaces the snapshot of its date that no save holds,
-   * such as of an earlier version of a file. A game that shows every
-   * snapshot keeps them.
-   */
-  replaceSameDate?: boolean;
 };
 
 /** The most saves that one import reads. */
@@ -43,7 +37,7 @@ export function campaignAnalyzer<
   Api,
   R extends { descriptor: SnapshotDescriptor },
   D extends SnapshotDescriptor,
->({ history, analysis, parser, download, replaceSameDate = false }: CampaignAnalyzer<Api, R, D>) {
+>({ history, analysis, parser, download }: CampaignAnalyzer<Api, R, D>) {
   return async function analyzeCampaign(
     entries: LocalSaveEntry[],
     playthroughId: string,
@@ -75,48 +69,18 @@ export function campaignAnalyzer<
     }));
     const signal = AbortSignal.any([controller.signal, session]);
     const recordIdentity = (entry: LocalSaveEntry, descriptor: SnapshotDescriptor) =>
-      localSaveRegistry.recordIdentity(entry.id, {
-        playthroughId: toPlaythroughId(descriptor.campaignId),
-        date: descriptorDate(descriptor),
-      });
+      localSaveRegistry.recordIdentity(
+        entry.id,
+        {
+          playthroughId: toPlaythroughId(descriptor.campaignId),
+          date: descriptorDate(descriptor),
+        },
+        descriptor.contentHash,
+      );
     const recordUpload = (saveId: string, reason: "download" | "read", error: string) =>
       history.setState((state) => ({
         uploads: { ...state.uploads, [saveId]: { kind: "failed", reason, error } },
       }));
-
-    // The store keeps one snapshot for each date. The files of this import
-    // hold their earlier versions no longer, but what it added stays. An
-    // upload holds nothing: the campaign list keeps a file over an upload of
-    // its date, and one upload for each date.
-    const reading = new Set(entries.map((x) => x.id));
-    const added = new Set<string>();
-    const sink: AnalysisSink<R, D> = {
-      generation: analysis.generation,
-      signal: analysis.signal,
-      append: async (generation, output, lease) => {
-        const { id, dateSort, campaignId } = output.descriptor;
-        const state = history.getState();
-        const held = new Set([
-          ...added,
-          ...Object.entries(state.sources).flatMap(([entryId, x]) =>
-            reading.has(entryId) ? [] : [x],
-          ),
-        ]);
-        const replaced = state.snapshots.find(
-          (x) =>
-            x.dateSort === dateSort &&
-            x.campaignId === campaignId &&
-            x.id !== id &&
-            !held.has(x.id),
-        );
-        const replaces = replaceSameDate ? replaced?.id : undefined;
-        // The store swaps them in one step, so a failure keeps the replaced snapshot.
-        const stored = await analysis.append(generation, output, lease, replaces);
-        if (replaces) history.getState().forget([replaces]);
-        added.add(stored.descriptor.id);
-        return stored;
-      },
-    };
 
     try {
       if (uploads.length && download) {
@@ -132,7 +96,7 @@ export function campaignAnalyzer<
           }),
         );
         if (signal.aborted) return;
-        const result = await importBatch([...uploadOf.keys()], parser, sink, {
+        const result = await importBatch([...uploadOf.keys()], parser, analysis, {
           signal,
           lease,
           onFileComplete: (completion) => {
@@ -163,7 +127,7 @@ export function campaignAnalyzer<
           total: entries.length,
           startedAt,
         };
-        const result = await importBatch([...entryOf.keys()], parser, sink, {
+        const result = await importBatch([...entryOf.keys()], parser, analysis, {
           signal,
           lease,
           onFileComplete: (completion) => {

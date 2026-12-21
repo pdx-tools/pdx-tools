@@ -7,7 +7,6 @@ import { isAbortError } from "@/lib/abortController";
 import { pdxApi } from "@/services/appApi";
 import { campaignKeyFor } from "./campaignKey";
 import { canOpen, mergeCampaign } from "./campaignSaves";
-import type { LeftOutSave } from "./campaignSaves";
 import { campaignTransitions } from "./transitions";
 import type { CampaignCarry, CampaignTransition, CampaignTransitions } from "./transitions";
 import { isUnread, localSaveRegistry, localSaveInput } from "./localSaves";
@@ -44,8 +43,6 @@ export type CampaignAdapter = {
 export type CampaignNav = Readonly<{
   game: CampaignGame;
   saves: readonly CampaignSave[];
-  /** Saves of the campaign that `saves` leaves out, because another save has their date. */
-  leftOut: readonly LeftOutSave[];
   /** The index of the open save in `saves`. */
   openIndex: number;
   previous: CampaignSave | null;
@@ -157,10 +154,10 @@ export function useCampaignNav(
     }
   }, [entries, game, openEntry, registry]);
 
-  const { saves, leftOut } = useMemo(
+  const saves = useMemo(
     () =>
       open === null
-        ? { saves: [], leftOut: [] }
+        ? []
         : mergeCampaign({
             open,
             uploads: uploads.data?.saves ?? [],
@@ -271,7 +268,6 @@ export function useCampaignNav(
     return {
       game,
       saves,
-      leftOut,
       openIndex,
       previous: openIndex < 0 ? null : (saves.slice(0, openIndex).findLast(canOpen) ?? null),
       next: openIndex < 0 ? null : (saves.slice(openIndex + 1).find(canOpen) ?? null),
@@ -281,5 +277,5 @@ export function useCampaignNav(
       opening,
       open: stableOpenSave,
     };
-  }, [game, saves, leftOut, pending, otherCampaign, truncated, opening, stableOpenSave]);
+  }, [game, saves, pending, otherCampaign, truncated, opening, stableOpenSave]);
 }

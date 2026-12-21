@@ -20,6 +20,8 @@ export type AnalysisSave = {
   snapshot: Eu4SnapshotDescriptor | null;
   /** True after a failed download, which can work on a retry, until that ends too. */
   retry: boolean;
+  /** The other saves of its date, which the chart has no room for. */
+  sameDate: readonly CampaignSave[];
 };
 
 type AnalysisState = Pick<
@@ -27,11 +29,7 @@ type AnalysisState = Pick<
   "sources" | "snapshots" | "failedSources" | "analyzingEntryIds" | "uploads" | "analyzingUploadIds"
 >;
 
-/**
- * The saves that analysis reads: the campaign list keeps one save per date,
- * and a save known to be of another campaign is left out. Where a date has
- * a local file and an upload, the list keeps the file, so nothing downloads.
- */
+/** The saves that analysis reads: all but those known to be of another campaign. */
 export function analysisCandidates(saves: readonly CampaignSave[]): CampaignSave[] {
   return saves.filter((save) => save.membership !== "different");
 }
@@ -49,48 +47,72 @@ export function pendingEntries(
   });
 }
 
-/** Each candidate with its analysis status and its snapshot. */
+/**
+ * One candidate for each date, with its analysis status and its snapshot: the
+ * open save, else the last written one that was not refused.
+ */
 export function analysisSaves(
   saves: readonly CampaignSave[],
   state: AnalysisState,
 ): AnalysisSave[] {
   const byId = new Map(state.snapshots.map((snapshot) => [snapshot.id, snapshot]));
   const ready = new Set(byId.keys());
+  const byDay = new Map<number, Omit<AnalysisSave, "sameDate">[]>();
+  for (const save of analysisCandidates(saves)) {
+    const read = withAnalysis(save, state, byId, ready);
+    const day = dayNumber(read.date);
+    byDay.set(day, [...(byDay.get(day) ?? []), read]);
+  }
   return (
-    analysisCandidates(saves)
-      .map((save): AnalysisSave => {
-        if (save.source.kind === "upload") {
-          const { saveId } = save.source;
-          const upload = state.uploads[saveId];
-          const snapshot = upload?.kind === "ready" ? (byId.get(upload.snapshotId) ?? null) : null;
-          const failed = upload?.kind === "failed" ? upload : null;
-          return {
-            save,
-            date: snapshot ? descriptorDate(snapshot) : save.date,
-            status: snapshot
-              ? "ready"
-              : state.analyzingUploadIds.includes(saveId)
-                ? "analyzing"
-                : failed
-                  ? "failed"
-                  : "pending",
-            snapshot,
-            retry: failed?.reason === "download" || upload?.kind === "again",
-          };
-        }
-        const { entryId } = save.source;
-        const snapshot = byId.get(state.sources[entryId ?? ""]) ?? null;
+    [...byDay.values()]
+      .map((ofDate): AnalysisSave => {
+        const shown =
+          ofDate.find((x) => x.save.isOpen) ??
+          ofDate.findLast((x) => x.status !== "failed") ??
+          ofDate.at(-1)!;
         return {
-          save,
-          date: snapshot ? descriptorDate(snapshot) : save.date,
-          status: localSaveAnalysisStatus(save, state, ready) ?? "pending",
-          snapshot,
-          retry: false,
+          ...shown,
+          sameDate: ofDate.flatMap((x) => (x === shown ? [] : [x.save])),
         };
       })
       // Dots sit at the parsed date, so stepping through the saves follows them.
       .sort((a, b) => dayNumber(a.date) - dayNumber(b.date))
   );
+}
+
+function withAnalysis(
+  save: CampaignSave,
+  state: AnalysisState,
+  byId: ReadonlyMap<string, Eu4SnapshotDescriptor>,
+  ready: ReadonlySet<string>,
+): Omit<AnalysisSave, "sameDate"> {
+  if (save.source.kind === "upload") {
+    const { saveId } = save.source;
+    const upload = state.uploads[saveId];
+    const snapshot = upload?.kind === "ready" ? (byId.get(upload.snapshotId) ?? null) : null;
+    const failed = upload?.kind === "failed" ? upload : null;
+    return {
+      save,
+      date: snapshot ? descriptorDate(snapshot) : save.date,
+      status: snapshot
+        ? "ready"
+        : state.analyzingUploadIds.includes(saveId)
+          ? "analyzing"
+          : failed
+            ? "failed"
+            : "pending",
+      snapshot,
+      retry: failed?.reason === "download" || upload?.kind === "again",
+    };
+  }
+  const snapshot = byId.get(state.sources[save.source.entryId ?? ""]) ?? null;
+  return {
+    save,
+    date: snapshot ? descriptorDate(snapshot) : save.date,
+    status: localSaveAnalysisStatus(save, state, ready) ?? "pending",
+    snapshot,
+    retry: false,
+  };
 }
 
 /** How many uploads are read without a press, and the most that each press adds. */

@@ -59,14 +59,8 @@ export type StoreAppendReply<T extends StoreTypes> = {
 /** The store class that `campaign_analysis::wasm_store!` declares for a game. */
 export type AnalysisStore<T extends StoreTypes = StoreTypes> = {
   open(generation: number): void;
-  append(
-    generation: number,
-    data: T["data"],
-    limitBytes: number,
-    replaces?: string | null,
-  ): StoreAppendReply<T>;
+  append(generation: number, data: T["data"], limitBytes: number): StoreAppendReply<T>;
   clear(generation: number): StoreMemory;
-  remove(generation: number, ids: string[]): StoreMemory;
   query(request: StoreQueryRequest<T>): StoreQueryReply<T>;
   memory(): StoreMemory;
 };
@@ -119,7 +113,7 @@ export type QueryReply<T> = {
   outcome: QueryOutcome<T>;
 };
 
-const METHODS = ["open", "append", "clear", "remove", "query", "memory"] as const;
+const METHODS = ["open", "append", "clear", "query", "memory"] as const;
 type Method = (typeof METHODS)[number];
 /** The methods of `S`, as a call through a worker gives them. */
 export type Async<S> = {

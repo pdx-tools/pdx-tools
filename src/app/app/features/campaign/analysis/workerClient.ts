@@ -61,24 +61,16 @@ export type AnalysisWorkerClient<S extends AnalysisStore> = {
   /** Aborts when the current generation ends. */
   signal: () => AbortSignal;
   /**
-   * Store parser output from an import that started in `generation`, in
-   * place of the snapshot `replaces` of its date. The import must hold the
-   * lease, which gives the resident limit.
+   * Store parser output from an import that started in `generation`. The
+   * import must hold the lease, which gives the resident limit.
    */
   append: (
     generation: number,
     output: SnapshotOf<S>,
     lease: ImportLease,
-    replaces?: string,
   ) => Promise<StoreAppendReply<TypesOf<S>>>;
   /** Release all snapshots of the campaign and stop imports. */
   clear: () => Promise<void>;
-  /**
-   * Release these snapshots, such as a save that the campaign replaced with
-   * another of its date. Hold the import lease. Frame connections are not
-   * told, so EU5, which serves frames, does not call this.
-   */
-  remove: (ids: string[]) => Promise<void>;
   /**
    * Keep only this campaign in the tab. Stop the workers of other games, and
    * this worker when it was for another campaign, so their memory is released.
@@ -234,7 +226,7 @@ function createSession<S extends AnalysisStore>({
     return self;
   };
 
-  const append: AnalysisWorkerClient<S>["append"] = async (requested, output, lease, replaces) => {
+  const append: AnalysisWorkerClient<S>["append"] = async (requested, output, lease) => {
     if (!lease.active()) throw Error("Campaign analysis can only store snapshots of an import");
     if (requested !== generation) throw staleGenerationError();
     const worker = instance();
@@ -244,12 +236,7 @@ function createSession<S extends AnalysisStore>({
     // worker stores appends one at a time, so the time includes earlier appends.
     const timer = setTimeout(() => worker.stop(new Error(FAILURE_MESSAGE)), appendTimeoutMs);
     const reply = await worker.client
-      .append(
-        requested,
-        transfer(output.data, [output.data.buffer]),
-        lease.residentLimit(),
-        replaces ?? null,
-      )
+      .append(requested, transfer(output.data, [output.data.buffer]), lease.residentLimit())
       .catch((error: unknown) => {
         if (error instanceof Error && error.name === MEMORY_LIMIT_ERROR)
           error.message = `Campaign analysis is full. It keeps at most ${mib(admission().limits.residentBytes)} of snapshots in memory.`;
@@ -265,12 +252,6 @@ function createSession<S extends AnalysisStore>({
   const clear = async () => {
     advance(new DOMException("Campaign analysis was cleared", "AbortError"));
     const memory = await instance().client.clear(generation);
-    admission().setResident(session, memory.bufferBytes);
-  };
-
-  const remove = async (ids: string[]) => {
-    if (!ids.length) return;
-    const memory = await instance().client.remove(generation, ids);
     admission().setResident(session, memory.bufferBytes);
   };
 
@@ -344,7 +325,6 @@ function createSession<S extends AnalysisStore>({
     signal: () => stop.signal,
     append,
     clear,
-    remove,
     claim,
     release,
     query,

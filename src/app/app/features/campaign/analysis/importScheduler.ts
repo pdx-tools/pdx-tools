@@ -26,13 +26,7 @@ export type AnalysisSink<R, D> = {
   generation: () => number;
   /** Aborts when the session clears or its worker stops. */
   signal: () => AbortSignal;
-  /** Store the output, in place of the snapshot `replaces` of its date. */
-  append: (
-    generation: number,
-    output: R,
-    lease: ImportLease,
-    replaces?: string,
-  ) => Promise<AppendResult<D>>;
+  append: (generation: number, output: R, lease: ImportLease) => Promise<AppendResult<D>>;
 };
 
 /** What happened to an input file. Each file has one outcome. */

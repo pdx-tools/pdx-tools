@@ -31,12 +31,14 @@ const entry = (id: string, save = file): LocalSaveEntry => ({
   identity: null,
   kept: null,
   problem: null,
+  hash: null,
   batch: 1,
 });
 const observation = (id = "eu5:abc", campaignId = "campaign") =>
   ({
     id,
     campaignId,
+    contentHash: "abc",
     gameVersion: "1.0.0",
     date: "1360-01-01",
     dateSort: 13600101,
@@ -86,10 +88,11 @@ describe("campaign analysis", () => {
     await analyzeCampaign(entries, "campaign");
     expect(useHistory.getState().sources.first).toBe("eu5:abc");
     expect(useHistory.getState().snapshots).toHaveLength(1);
-    expect(mocks.setLocalSaveIdentity).toHaveBeenCalledWith("first", {
-      playthroughId: "campaign",
-      date: { year: 1360, month: 1, day: 1 },
-    });
+    expect(mocks.setLocalSaveIdentity).toHaveBeenCalledWith(
+      "first",
+      { playthroughId: "campaign", date: { year: 1360, month: 1, day: 1 } },
+      "abc",
+    );
     expect(useHistory.getState()).not.toHaveProperty("selectedHash");
     expect(useHistory.getState()).not.toHaveProperty("files");
   });

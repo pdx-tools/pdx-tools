@@ -23,11 +23,12 @@ const entry = (id: string): LocalSaveEntry => ({
   identity: null,
   kept: null,
   problem: null,
+  hash: null,
   batch: 0,
 });
 const local = (id: string, membership: CampaignSave["membership"] = "unknown"): CampaignSave => ({
   key: `local:${id}`,
-  date: { year: 1444, month: 11, day: 11 },
+  date: { year: 1444, month: 11, day: id.charCodeAt(0) % 28 },
   name: `${id}.eu4`,
   isOpen: false,
   source: { kind: "local", entryId: id, uploadedBy: null },
@@ -77,6 +78,19 @@ it("gives each save that was read its snapshot, or its failure", () => {
     { status: "ready", snapshot: { id: "eu4:a" } },
     { status: "failed", snapshot: null },
   ]);
+});
+
+it("shows one save for each date: the open one, else the last one that could be read", () => {
+  const date = { year: 1444, month: 11, day: 11 };
+  const twins = [local("a"), local("b")].map((x) => ({ ...x, date }));
+  const shown = (saves: CampaignSave[], failedSources = {}) =>
+    analysisSaves(saves, { ...empty, failedSources }).map((x) => [
+      x.save.name,
+      x.sameDate.map((other) => other.name),
+    ]);
+  expect(shown(twins)).toEqual([["b.eu4", ["a.eu4"]]]);
+  expect(shown(twins, { b: "bad save" })).toEqual([["a.eu4", ["b.eu4"]]]);
+  expect(shown([{ ...twins[0], isOpen: true }, twins[1]])).toEqual([["a.eu4", ["b.eu4"]]]);
 });
 
 /** The uploads of one save for each year, named by it. */

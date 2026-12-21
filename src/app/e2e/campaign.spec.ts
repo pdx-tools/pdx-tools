@@ -205,10 +205,12 @@ test("EU4 folder watch follows a later save of the campaign", async ({ page }) =
   await expect(standingsOf(page)).toHaveAttribute("aria-label", /, 1547 Mar 5/, {
     timeout: 20_000,
   });
-  expect(await shown.evaluate((x) => [...x])).toEqual([
-    "Selected 1528 Aug 1, ita2_later.eu4 | Development, 1528 Aug 1",
-    "Selected 1547 Mar 5, ita2_later.eu4 | Development, 1547 Mar 5",
-  ]);
+  await expect
+    .poll(() => shown.evaluate((x) => [...x]))
+    .toEqual([
+      "Selected 1528 Aug 1, ita2_later.eu4 | Development, 1528 Aug 1",
+      "Selected 1547 Mar 5, ita2_later.eu4 | Development, 1547 Mar 5",
+    ]);
 });
 
 test("EU5 campaign steps keep the view and recover from an invalid save", async ({
