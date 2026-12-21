@@ -126,7 +126,7 @@ function CampaignSectionContent({ nav, className }: { nav: CampaignNav; classNam
                 key={direction}
                 aria-label={stepLabel(direction, save)}
                 aria-busy={busy || undefined}
-                disabled={save === null || nav.opening !== null}
+                disabled={save === null}
                 onClick={() => void step(direction)}
                 className={cx(
                   "w-full min-w-0 px-2",
@@ -186,7 +186,7 @@ function CampaignStepperContent({ nav }: { nav: CampaignNav }) {
           <GameButton
             variant="icon"
             aria-label={stepLabel(direction, save)}
-            disabled={save === null || nav.opening !== null}
+            disabled={save === null}
             onClick={() => void step(direction)}
           >
             {direction === "previous" ? (

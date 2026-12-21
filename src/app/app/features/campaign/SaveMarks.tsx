@@ -167,11 +167,14 @@ function SaveMarks({
         )}
       </svg>
 
-      {clusters.map((cluster) => (
-        <SaveMark key={cluster.saves[0].key} nav={nav} cluster={cluster} top={ribbonTop} />
-      ))}
-      {otherClusters.map((cluster) => (
-        <SaveMark key={cluster.saves[0].key} nav={nav} cluster={cluster} top={otherTop} aside />
+      {/* In one list, a mark keeps the focus when its line changes rows. */}
+      {[...clusters, ...otherClusters].map((cluster, i) => (
+        <SaveMark
+          key={cluster.saves[0].key}
+          nav={nav}
+          cluster={cluster}
+          {...(i < clusters.length ? { top: ribbonTop } : { top: otherTop, aside: true })}
+        />
       ))}
     </>
   );
