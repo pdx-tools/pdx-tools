@@ -110,15 +110,22 @@ export class TimelapseEncoder {
    * Compose and encode one frame from `surface`, the recording surface as
    * rendered for `date`. The film holds it for `repeat` frames: a still is
    * encoded again for each of them, so the film keeps one frame rate from
-   * start to end. Returns how long that took, for the timing summary.
+   * start to end. `over` is a picture to draw over the map, of the size of the
+   * surface. Returns how long that took, for the timing summary.
    */
-  async addFrame(surface: OffscreenCanvas, date: DateComponents, repeat = 1): Promise<number> {
+  async addFrame(
+    surface: OffscreenCanvas,
+    date: DateComponents,
+    repeat = 1,
+    over?: OffscreenCanvas,
+  ): Promise<number> {
     this.throwIfFailed();
 
     const start = performance.now();
     const { offset, band } = this.layout;
     const ctx = this.ctx2d;
     ctx.drawImage(surface, offset.x, offset.y, band.width, band.height);
+    if (over) ctx.drawImage(over, offset.x, offset.y, band.width, band.height);
 
     drawDatePlate({
       ctx,

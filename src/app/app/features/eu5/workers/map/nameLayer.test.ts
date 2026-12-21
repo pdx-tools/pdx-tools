@@ -115,6 +115,21 @@ function open(
   return { layer, drawn, loads, names };
 }
 
+/** The land to the east of France */
+const EAST: number[] = [];
+for (let y = 105; y < 200; y += CELL) {
+  for (let x = 605; x < 700; x += CELL) EAST.push(locationAt(x, y));
+}
+
+/** The names once France has the land to its east, which moves the best place for its name */
+function withEast(names: ReturnType<typeof open>["names"]): typeof names {
+  const count = names.names[0].locationCount + EAST.length;
+  return {
+    names: [{ text: "France", locationCount: count, pieceCount: count }],
+    locations: Uint16Array.from([...names.locations, ...EAST]),
+  };
+}
+
 let now = 0;
 /** How long a picture takes to draw, in milliseconds */
 let cost = 0;
@@ -176,6 +191,56 @@ it("keeps the names of a full atlas from one frame to the next", () => {
     expect(drawn.map((label) => label.text)).toEqual(["UR"]);
   }
   expect(loads()).toBe(1);
+});
+
+it("draws the names of a full atlas in each new color, with all of them in view", () => {
+  const west = (x: number, y: number) => x > 100 && x < 400 && y > 100 && y < 200;
+  const east = (x: number, y: number) => x > 600 && x < 900 && y > 100 && y < 200;
+  // Room for the two names, and for one or no other
+  for (const width of [330, 220]) {
+    const { layer, drawn, loads } = open({ Ur: west, Fu: east }, { width, height: 110 });
+    layer.draw(view(0, WORLD));
+    for (const color of [0xffff00, 0x203040, 0xffff00]) {
+      const before = loads();
+      layer.setColors(new Uint32Array(0x10000).fill(color));
+      for (let frame = 0; frame < 3; frame++) {
+        now += 100;
+        layer.draw(view(0, WORLD));
+      }
+      expect(loads()).toBeGreaterThanOrEqual(before + 2);
+      expect(drawn.map((label) => label.text)).toEqual(["UR", "FU"]);
+      const settled = loads();
+      now += 100;
+      layer.draw(view(0, WORLD));
+      expect(loads()).toBe(settled);
+    }
+  }
+});
+
+it("makes room in an atlas of replaced pictures for a name that comes", () => {
+  const strip = (from: number) => (x: number, y: number) =>
+    x > from && x < from + 300 && y > 100 && y < 200;
+  // Room for three names
+  const { layer, drawn, names } = open(
+    { Ur: strip(0), Fu: strip(330), Ox: strip(660) },
+    { width: 330, height: 110 },
+  );
+  const frames = () => {
+    for (let frame = 0; frame < 4; frame++) {
+      now += 200;
+      layer.draw(view(0, WORLD));
+    }
+    return drawn.map((label) => label.text);
+  };
+  layer.setNames({ ...names, names: names.names.slice(0, 2) });
+  expect(frames()).toEqual(["UR", "FU"]);
+  // Only Ur, in the west, changes color.
+  const colors = new Uint32Array(0x10000).fill(0x808080);
+  for (let id = 0; id < colors.length; id++) if (id % 100 < 31) colors[id] = 0xffff00;
+  layer.setColors(colors);
+  expect(frames()).toEqual(["UR", "FU"]);
+  layer.setNames(names);
+  expect(frames()).toEqual(["UR", "FU", "OX"]);
 });
 
 it("never makes a name smaller as the map zooms in", () => {
@@ -291,30 +356,59 @@ it("never shows a name in the letters of a picture drawn over its last one", asy
   ]);
 });
 
+/** An image for the names, and the text on it with its place and ink */
+function image() {
+  const at = { x: 0, y: 0 };
+  const written: { text: string; x: number; y: number; ink: string }[] = [];
+  const ctx = Object.assign(new FakeCanvas(), {
+    fillStyle: "",
+    save() {},
+    restore: () => Object.assign(at, { x: 0, y: 0 }),
+    translate: (x: number, y: number) => Object.assign(at, { x, y }),
+    rotate() {},
+    fillText: (text: string) => written.push({ text, ...at, ink: ctx.fillStyle }),
+  });
+  return { ctx: ctx as unknown as OffscreenCanvasRenderingContext2D, written };
+}
+
 it("draws the names on an image of the world, on both sides of its edge", () => {
   const { layer } = open({
     France: (x, y) => x > 300 && x < 600 && y > 100 && y < 200,
     Aleut: (x, y) => (x < 100 || x > 900) && y > 300 && y < 400,
   });
-  const at = { x: 0, y: 0 };
-  const written: [string, number, number][] = [];
-  const image = Object.assign(new FakeCanvas(), {
-    save() {},
-    restore: () => Object.assign(at, { x: 0, y: 0 }),
-    translate: (x: number, y: number) => Object.assign(at, { x, y }),
-    rotate() {},
-    fillText: (text: string) => written.push([text, at.x, at.y]),
-  });
-  layer.drawWorld(image as unknown as OffscreenCanvasRenderingContext2D, 0.5);
+  // France is blue, and the Aleut land, in the south, is red.
+  layer.setColors(new Uint32Array(0x10000).fill(0x0000ff).fill(0xff0000, 3000));
+  const { ctx, written } = image();
+  // Each ink has the hue of its land, one paler and one darker.
+  const [BLUE, RED] = [/^rgba\((\d+), \1, 255, 1\)$/, /^rgba\(\d+, 0, 0, 1\)$/].map((ink) =>
+    expect.stringMatching(ink),
+  );
+  layer.drawImage(ctx, view(0, WORLD), 0.5);
   expect(written).toEqual([
-    ["FRANCE", expect.closeTo(225, -1), expect.closeTo(75, -1)],
-    ["Aleut", expect.closeTo(0, -1), expect.closeTo(175, -1)],
-    ["Aleut", expect.closeTo(500, -1), expect.closeTo(175, -1)],
+    { text: "FRANCE", x: expect.closeTo(225, -1), y: expect.closeTo(75, -1), ink: BLUE },
+    { text: "Aleut", x: expect.closeTo(0, -1), y: expect.closeTo(175, -1), ink: RED },
+    { text: "Aleut", x: expect.closeTo(500, -1), y: expect.closeTo(175, -1), ink: RED },
   ]);
   layer.setVisible(false);
   written.length = 0;
-  layer.drawWorld(image as unknown as OffscreenCanvasRenderingContext2D, 0.5);
+  layer.drawImage(ctx, view(0, WORLD), 0.5);
   expect(written).toEqual([]);
+});
+
+it("keeps a name in its place in a film as its land changes a little", () => {
+  const { layer, names } = open();
+  const { ctx, written } = image();
+  // The film shows a part of the world.
+  const frame = { x: 200, y: 50, width: 500, height: 250 };
+  const last = layer.drawImage(ctx, frame, 1);
+  const [{ x, y }] = written;
+  expect([x, y]).toEqual([expect.closeTo(245), expect.closeTo(95)]);
+  layer.setNames(withEast(names));
+  layer.drawImage(ctx, frame, 1, last);
+  expect([written[1].x, written[1].y]).toEqual([x, y]);
+  // Without its last place, the name moves with the middle of its land.
+  layer.drawImage(ctx, frame, 1);
+  expect(written[2].x).toBeGreaterThan(x);
 });
 
 it("draws nothing while the names are hidden", () => {
@@ -448,16 +542,7 @@ it("keeps a name in its place as its land changes a little, as over a step of th
   now += 1000;
   layer.draw(view(0));
   const [{ x }] = drawn;
-  // France takes the land to its east, which moves the best place for its name.
-  const east: number[] = [];
-  for (let y = 105; y < 200; y += CELL) {
-    for (let x = 605; x < 700; x += CELL) east.push(locationAt(x, y));
-  }
-  const count = names.names[0].locationCount + east.length;
-  layer.setNames({
-    names: [{ text: "France", locationCount: count, pieceCount: count }],
-    locations: Uint16Array.from([...names.locations, ...east]),
-  });
+  layer.setNames(withEast(names));
   now += 1000;
   layer.draw(view(0));
   now += 1000;
@@ -475,18 +560,10 @@ it("draws a name that keeps its place again in the color of its new land", () =>
   const [{ x }] = drawn;
   const before = loads();
   // A step of the timeline gives France dark land to its east.
-  const east: number[] = [];
-  for (let y = 105; y < 200; y += CELL) {
-    for (let x = 605; x < 700; x += CELL) east.push(locationAt(x, y));
-  }
   const step = colors.slice();
-  for (const id of east) step[id] = 0x000000;
+  for (const id of EAST) step[id] = 0x000000;
   layer.setColors(step);
-  const count = names.names[0].locationCount + east.length;
-  layer.setNames({
-    names: [{ text: "France", locationCount: count, pieceCount: count }],
-    locations: Uint16Array.from([...names.locations, ...east]),
-  });
+  layer.setNames(withEast(names));
   now += 1000;
   layer.draw(view(0));
   now += 1000;

@@ -52,6 +52,9 @@ type Frame = { width: number; height: number; scaleFactor: number };
 /** The point of a location that is not on the map */
 const NOT_ON_MAP = 0xffffffff;
 
+/** Names in their places, by key */
+export type PlacedNames = ReadonlyMap<string, PlacedName>;
+
 /** A realm's land and its shape */
 type Shaped = { land: Uint16Array; shape: RealmShape | null; spots: WorldPoint[] };
 
@@ -145,6 +148,8 @@ export class MapNameLayer {
   private cleared = new Map<PlacedName, Picture>();
   /** Where the next picture goes in the atlas, and the height of its row */
   private pen = { x: 0, y: 0, row: 0 };
+  /** The atlas has pictures that later ones replaced, whose room a clear gives back */
+  private replaced = false;
   private names: RealmName[] = [];
   /** The shapes of the last names, by a key of their land */
   private shapes = new Map<string, Shaped>();
@@ -236,7 +241,8 @@ export class MapNameLayer {
         const shape = realmShape(on, worldWidth);
         known = { land, shape, spots: shape ? realmSpots(shape, on, worldWidth) : [] };
       }
-      shapes.set(key, known);
+      // The new land, because the last is a part of the buffer of all the names of its date.
+      shapes.set(key, { ...known, land });
       // Two realms can share a name.
       const count = keys.get(text) ?? 0;
       keys.set(text, count + 1);
@@ -367,13 +373,10 @@ export class MapNameLayer {
     ) => {
       // Letters grow with their land up to the largest size, and then hold it.
       const size = Math.min(worldSize * scale.x, largest(name) * scaleFactor);
-      const reach = (this.measure(name.realm.text, name.capitals) * size) / 2 + size;
-      const span = worldWidth * scale.x;
+      const reach = this.reach(name, size);
       const y = (name.y - view.y) * scale.y;
       if (y + reach < 0 || y - reach > height) return;
-      // Each copy of the world that the view shows
-      const first = modulo((name.x - view.x) * scale.x + reach, span) - reach;
-      for (let x = first; x - reach <= width; x += span) {
+      for (const x of copies((name.x - view.x) * scale.x, reach, width, worldWidth * scale.x)) {
         seen.push({ name, standIn, x: view.x + x / scale.x, y: name.y, size, alpha });
       }
     };
@@ -394,26 +397,43 @@ export class MapNameLayer {
     }
   }
 
-  /** Draw the names on an image of the whole world, at this many pixels to a world unit */
-  drawWorld(ctx: OffscreenCanvasRenderingContext2D, scale: number): void {
-    if (!this.visible) return;
+  /**
+   * Draw the names on an image of this view, at this many pixels to a world
+   * unit. In a film, each frame takes the names that the last one gave, so
+   * that they keep their places.
+   */
+  drawImage(
+    ctx: OffscreenCanvasRenderingContext2D,
+    view: Rect,
+    scale: number,
+    last?: PlacedNames,
+  ): PlacedNames {
+    if (!this.visible) return new Map();
     this.shapeNames();
-    const span = this.map.worldWidth * scale;
-    for (const name of placeNamesNow(this.names, scale, this.map, this.measure)) {
+    const [width, height] = [view.width * scale, view.height * scale];
+    const placed = placeNamesNow(this.names, scale, this.map, this.measure, last);
+    for (const name of placed) {
+      const size = Math.min(name.size * scale, largest(name));
+      const reach = this.reach(name, size);
+      const y = (name.y - view.y) * scale;
+      if (y + reach < 0 || y - reach > height) continue;
       const land = this.colors ? meanColor(this.colors, name.realm.land) : GRAY;
       const ink = inkOn(land, name.size * scale);
-      const size = Math.min(name.size * scale, largest(name));
-      const reach = (this.measure(name.realm.text, name.capitals) * size) / 2 + size;
-      // A name across the edge of the world shows on both sides of the image.
-      for (const x of [name.x * scale - span, name.x * scale, name.x * scale + span]) {
-        if (x + reach < 0 || x - reach > span) continue;
+      const span = this.map.worldWidth * scale;
+      for (const x of copies((name.x - view.x) * scale, reach, width, span)) {
         ctx.save();
-        ctx.translate(x, name.y * scale);
+        ctx.translate(x, y);
         ctx.rotate(name.angle);
         drawName(ctx, name, { x: 0, y: 0, size, halo: HALO }, ink);
         ctx.restore();
       }
     }
+    return new Map(placed.map((name) => [name.realm.key, name]));
+  }
+
+  /** How far a name of this size reaches from its middle, whatever its turn */
+  private reach(name: PlacedName, size: number): number {
+    return (this.measure(name.realm.text, name.capitals) * size) / 2 + size;
   }
 
   /** The labels of these names, as the map takes them */
@@ -427,9 +447,10 @@ export class MapNameLayer {
         break;
       }
       if (this.picture(name) !== null) continue;
-      // A full atlas makes room by dropping the names that are out of view. If
-      // it has none, the names that do not fit do not show.
-      if ([...this.pictures.keys()].every((other) => inView.has(other))) continue;
+      // A full atlas makes room by dropping old pictures and the names that are
+      // out of view. If it has none, the names that do not fit do not show.
+      const needed = [...this.pictures].every(([other, { stale }]) => !stale && inView.has(other));
+      if (needed && !this.replaced) continue;
       this.clearAtlas();
       this.dirty = true;
       this.picture(name);
@@ -486,6 +507,7 @@ export class MapNameLayer {
       drawPicture(this.ctx, name, { width, height, size, halo }, ink),
     );
     const picture = { x: pen.x, y: pen.y, width, height, size, ink: inkKey(ink), stale: false };
+    this.replaced ||= this.pictures.has(name);
     this.pictures.set(name, picture);
     pen.x += width;
     pen.row = Math.max(pen.row, height);
@@ -496,6 +518,7 @@ export class MapNameLayer {
     const kept = [...this.cleared].filter(([, picture]) => this.intact(picture));
     this.cleared = new Map([...kept, ...this.pictures]);
     this.pictures = new Map();
+    this.replaced = false;
     this.pen = { x: 0, y: 0, row: 0 };
   }
 
@@ -543,6 +566,16 @@ export class MapNameLayer {
 const inkKey = ({ letters, halo }: { letters: string; halo: string }) => `${letters} ${halo}`;
 
 const modulo = (value: number, by: number) => ((value % by) + by) % by;
+
+/**
+ * Where a name shows in a view this wide: once for each copy of the world,
+ * which is `span` wide, that the name reaches into the view from
+ */
+function copies(x: number, reach: number, width: number, span: number): number[] {
+  const found = [];
+  for (let at = modulo(x + reach, span) - reach; at - reach <= width; at += span) found.push(at);
+  return found;
+}
 
 /** True for one name in one place. Another case is another name, because its letters differ. */
 const samePlace = (a: PlacedName, b: PlacedName) =>

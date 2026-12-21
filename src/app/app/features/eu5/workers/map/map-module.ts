@@ -33,6 +33,7 @@ import type {
 } from "@pdx.tools/timelapse";
 import type { Eu5DateComponents } from "@/wasm/wasm_eu5";
 import { MapNameLayer } from "./nameLayer";
+import type { PlacedNames } from "./nameLayer";
 
 // Reverse lookup: numeric WebKeyCode value → string key code name
 const webKeyCodeToString = Object.fromEntries(
@@ -130,6 +131,13 @@ type Recording = {
   encoder: TimelapseEncoder;
   /** The world rectangle every frame shows, in world units. */
   rect: { x: number; y: number; width: number; height: number };
+  /**
+   * The names over the map. They are drawn without the GPU, which takes
+   * several times as long for outlined letters.
+   */
+  lettering: OffscreenCanvasRenderingContext2D;
+  /** The names of the last frame, whose places the next one keeps. */
+  placed?: PlacedNames;
 };
 
 export type { TimelapseFile, TimelapseFrameTiming };
@@ -835,10 +843,10 @@ export const createMapEngine = async (
         }
 
         // Full resolution has the names of the half, at twice the detail.
-        const [worldWidth] = app.world_size();
-        const detail = output.width / (worldWidth / 2);
+        const [width, height] = app.world_size();
+        const detail = output.width / (width / 2);
         ctx.setTransform(detail, 0, 0, detail, 0, 0);
-        names.drawWorld(ctx, 0.5);
+        names.drawImage(ctx, { x: 0, y: 0, width, height }, 0.5);
         ctx.resetTransform();
 
         // Composite the small overlay canvas on top if provided
@@ -895,8 +903,13 @@ export const createMapEngine = async (
       try {
         // Loaded on demand: the muxer is large, and most sessions never record.
         const { TimelapseEncoder } = await import("@pdx.tools/timelapse/encoder");
+        const lettering = new OffscreenCanvas(layout.band.width, layout.band.height).getContext(
+          "2d",
+          { willReadFrequently: true },
+        );
+        if (!lettering) throw new Error("Failed to get a 2D context for the film's names");
         const encoder = await TimelapseEncoder.create({ layout, output, colors, fonts, log });
-        recording = { target, encoder, rect: layout.rect };
+        recording = { target, encoder, rect: layout.rect, lettering };
       } catch (e) {
         closeExport(target);
         throw e;
@@ -923,11 +936,15 @@ export const createMapEngine = async (
       }
       const renderStart = performance.now();
       applyPendingSync();
-      const { rect, target, encoder } = recording;
+      const film = recording;
+      const { rect, target, encoder } = film;
       app.sync_screenshot_renderer(target.renderer);
       target.renderer.render_world_rect(rect.x, rect.y, rect.width, rect.height);
+      const { width, height } = target.canvas;
+      film.lettering.clearRect(0, 0, width, height);
+      film.placed = names.drawImage(film.lettering, rect, width / rect.width, film.placed);
       const renderMs = performance.now() - renderStart;
-      const encodeMs = await encoder.addFrame(target.canvas, date, repeat);
+      const encodeMs = await encoder.addFrame(target.canvas, date, repeat, film.lettering.canvas);
       return { renderMs, encodeMs };
     },
 

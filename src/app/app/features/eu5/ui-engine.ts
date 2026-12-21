@@ -296,10 +296,10 @@ export class Eu5UIEngine implements AppEngine {
       ...initialState,
     };
 
-    // Set up hover display data callback
     // The map worker outlives a save, so it takes the names setting of each new one.
     this.gameInstance.showMapNames(this._state.mapNamesVisible);
 
+    // Set up hover display data callback
     this.gameInstance.onHoverDisplayUpdate((data) => {
       this.updateState(() => ({
         hoverDisplayData: data,
