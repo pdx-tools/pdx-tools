@@ -13,58 +13,45 @@ function contextFor(value: Partial<CloudflareContext>) {
 afterEach(() => vi.restoreAllMocks());
 
 describe("saveFileResponse", () => {
-  it.each(["eu4", "eu5"] as const)(
-    "reads public %s saves through the production binding",
-    async (game) => {
-      const response = new Response("save data");
-      const worker = { getSave: vi.fn().mockResolvedValue(response) };
-      const path = `${game === "eu5" ? "/api/eu5" : "/api"}/saves/save-id/file`;
-      const request = new Request(`https://preview.example${path}`, {
-        headers: {
-          "If-None-Match": '"save-etag"',
-          "If-Modified-Since": "Sat, 17 Oct 2026 12:00:00 GMT",
-        },
-      });
-      const result = await saveFileResponse({
-        request,
-        url: new URL(request.url),
-        context: contextFor({ env: { PREVIEW_SAVES: worker } as unknown as CloudflareWorkerEnv }),
-        saveId: "save-id",
-        game,
-      });
+  it("reads public saves from production in previews", async () => {
+    const response = new Response("save data");
+    const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(response);
+    const request = new Request("https://preview.example/api/eu5/saves/save-id/file", {
+      method: "HEAD",
+      headers: {
+        Cookie: "sid=preview-session",
+        "If-None-Match": '"save-etag"',
+        "If-Modified-Since": "Sat, 17 Oct 2026 12:00:00 GMT",
+      },
+    });
+    const result = await saveFileResponse({
+      request,
+      url: new URL(request.url),
+      context: contextFor({ env: {} as CloudflareWorkerEnv }),
+      saveId: "save-id",
+      game: "eu5",
+    });
 
-      expect(result).toBe(response);
-      expect(worker.getSave).toHaveBeenCalledExactlyOnceWith(game, "save-id", {
-        ifNoneMatch: '"save-etag"',
-        ifModifiedSince: "Sat, 17 Oct 2026 12:00:00 GMT",
-      });
-    },
-  );
-
-  it("reports a missing preview binding", async () => {
-    const request = new Request("https://preview.example/api/saves/save-id/file");
-
-    await expect(
-      saveFileResponse({
-        request,
-        url: new URL(request.url),
-        context: contextFor({ env: {} as CloudflareWorkerEnv }),
-        saveId: "save-id",
-        game: "eu4",
-      }),
-    ).rejects.toThrow("PREVIEW_SAVES is not available in this environment");
+    expect(result).toBe(response);
+    const [url, init] = fetch.mock.calls[0];
+    expect(String(url)).toBe("https://pdx.tools/api/eu5/saves/save-id/file");
+    expect(init?.method).toBe("HEAD");
+    expect(Object.fromEntries(new Headers(init?.headers))).toEqual({
+      "if-none-match": '"save-etag"',
+      "if-modified-since": "Sat, 17 Oct 2026 12:00:00 GMT",
+    });
   });
 
   it("uses the production cache when the save bucket is bound", async () => {
     vi.spyOn(console, "info").mockImplementation(() => {});
+    const fetch = vi.spyOn(globalThis, "fetch");
     const response = new Response("cached save");
-    const worker = { getSave: vi.fn() };
     const request = new Request("https://pdx.tools/api/saves/save-id/file");
     const result = await saveFileResponse({
       request,
       url: new URL(request.url),
       context: contextFor({
-        env: { SAVE_BUCKET: {}, PREVIEW_SAVES: worker } as unknown as CloudflareWorkerEnv,
+        env: { SAVE_BUCKET: {} } as unknown as CloudflareWorkerEnv,
         caches: {
           default: { match: vi.fn().mockResolvedValue(response) },
         } as unknown as CacheStorage,
@@ -74,6 +61,6 @@ describe("saveFileResponse", () => {
     });
 
     expect(result).toBe(response);
-    expect(worker.getSave).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
   });
 });

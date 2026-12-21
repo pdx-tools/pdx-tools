@@ -1,7 +1,6 @@
 import { log } from "./logging";
 import { pdxMetrics } from "./metrics";
 import { saveObjectResponse } from "./save-object-response";
-import { required } from "./storage";
 import { getCloudflare } from "./cloudflare-context";
 import type { PdxRouteContext } from "./cloudflare-context";
 
@@ -26,13 +25,18 @@ export async function saveFileResponse({
   saveId: string;
   game: "eu4" | "eu5";
 }) {
-  // Previews have no bucket binding, so read public saves through production.
+  // Previews run in a separate Cloudflare account without the save bucket, so
+  // they read the same public save path from production.
   const { env, caches, ctx } = getCloudflare(context);
   if (!env.SAVE_BUCKET) {
-    return required(env.PREVIEW_SAVES, "PREVIEW_SAVES").getSave(game, saveId, {
-      ifNoneMatch: request.headers.get("if-none-match") ?? undefined,
-      ifModifiedSince: request.headers.get("if-modified-since") ?? undefined,
-    });
+    const headers = new Headers();
+    for (const name of ["if-none-match", "if-modified-since"]) {
+      const value = request.headers.get(name);
+      if (value !== null) {
+        headers.set(name, value);
+      }
+    }
+    return fetch(new URL(url.pathname, "https://pdx.tools"), { method: request.method, headers });
   }
 
   const startedAt = performance.now();

@@ -56,6 +56,15 @@ services:
       - TUNNEL_TOKEN=${TUNNEL_TOKEN:?}
     networks: [web]
 
+  # The tunnel of the preview account. See dev/infra/cloudflare/previews.tf.
+  cloudflared-preview:
+    image: cloudflare/cloudflared:2026.12.2
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      - TUNNEL_TOKEN=${PREVIEW_TUNNEL_TOKEN:?}
+    networks: [web]
+
 volumes:
   pgdata:
     name: pdx-tools_pgdata

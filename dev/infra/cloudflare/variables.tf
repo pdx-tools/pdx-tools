@@ -3,6 +3,11 @@ variable "cf_account_id" {
   type        = string
 }
 
+variable "cf_preview_account_id" {
+  description = "Cloudflare account ID for pull request previews, which holds no production resources (set in terraform.tfvars)."
+  type        = string
+}
+
 variable "cf_zone_id" {
   description = "Cloudflare zone ID for pdx.tools, hosts the CORP transform rule (set in terraform.tfvars)."
   type        = string
