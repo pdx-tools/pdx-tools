@@ -680,7 +680,7 @@ fn read_dir<P: GameFileSource + ?Sized>(
     fs: &P,
     dir: &str,
 ) -> anyhow::Result<Vec<(String, Vec<u8>)>> {
-    fs.walk_directory(dir, &[".txt"])?
+    fs.scripts(dir)?
         .into_iter()
         .map(|path| {
             let data = fs.read_file(&path)?;
