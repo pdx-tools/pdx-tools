@@ -22,7 +22,9 @@ tracing = { workspace = true, optional = true }
 wgpu = { workspace = true, optional = true }
 
 [dev-dependencies]
+image = { workspace = true, features = ["bmp", "png"] }
 tokio = { workspace = true, features = ["rt", "sync"] }
+winit = { workspace = true }
 
 [target.'cfg(target_family = "wasm")'.dependencies]
 wasm-bindgen = { workspace = true, default-features = false }

@@ -1178,26 +1178,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tracing",
  "tsify",
- "walkdir 3.1.1",
  "wasm-bindgen",
-]
-
-[[package]]
-name = "eu5native"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "bumpalo",
- "clap",
- "eu5app",
- "eu5save",
- "image",
- "nu-ansi-term",
- "pdx-map",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "winit",
 ]
 
 [[package]]
@@ -3099,11 +3080,13 @@ dependencies = [
  "bitcode",
  "bytemuck",
  "futures-channel",
+ "image",
  "serde",
  "tokio",
  "tracing",
  "wasm-bindgen",
  "wgpu",
+ "winit",
 ]
 
 [[package]]

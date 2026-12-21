@@ -10,7 +10,6 @@ members = [
   "src/eu4game",
   "src/eu4game-data",
   "src/eu5app",
-  "src/eu5native",
   "src/pdx-admin-cli",
   "src/pdx-assets",
   "src/pdx-fixtures",
@@ -75,7 +74,6 @@ imperator-save = { git = "https://github.com/rakaly/jomini.git" }
 insta = { version = "1.49", features = ["json"] }
 jomini = { version = "0.39.3", features = ["envelope"] }
 js-sys = "0.3.107"
-nu-ansi-term = "0.50.3"
 opentelemetry = "0.33"
 opentelemetry-otlp = { version = "0.33", default-features = false, features = [
   "http-proto",
