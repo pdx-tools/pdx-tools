@@ -6,7 +6,10 @@ const mocks = vi.hoisted(() => ({
   readSave: vi.fn(),
   stored: null as WatchFolder | null,
 }));
-vi.mock("@/features/campaign/reader", () => ({ readSave: mocks.readSave }));
+vi.mock("@/features/campaign/reader", () => ({
+  readSave: mocks.readSave,
+  SaveParseError: class extends Error {},
+}));
 vi.mock("./worker/getEu4Worker", () => ({ getEu4Worker: () => mocks.worker }));
 vi.mock("./watchFolder", () => ({
   writeWatchFolder: async (folder: WatchFolder) => (mocks.stored = folder),
@@ -16,6 +19,7 @@ vi.mock("./store", () => ({ useEu4Context: () => null }));
 vi.mock("@/features/campaign/CampaignProvider", () => ({ useCampaignNavigation: () => null }));
 vi.mock("@/lib/events", () => ({ emitEvent: () => {} }));
 vi.mock("@/lib/captureException", () => ({ captureException: () => {} }));
+import { SaveParseError } from "@/features/campaign/reader";
 import { localSaveRegistry } from "@/features/campaign/localSaves";
 import type { OpenSave, PlaythroughId } from "@/features/campaign/types";
 import { look, startWatching, useEu4Watch } from "./campaignWatch";
@@ -35,7 +39,7 @@ beforeEach(() => {
   // A file has its campaign as its contents. The game still writes a partial one.
   mocks.readSave.mockReset().mockImplementation(async (_game, file: File, wanted) => {
     const playthroughId = await file.text();
-    if (playthroughId === "partial") throw new Error("eof");
+    if (playthroughId === "partial") throw new SaveParseError("eof");
     const identity = { playthroughId, date: { year: 1500, month: 1, day: 1 } };
     if (wanted && playthroughId !== wanted) return { identity, kept: null };
     const kept = new File([file], file.name, { lastModified: file.lastModified });
@@ -75,6 +79,7 @@ async function watchFolder() {
     open: { playthroughId: C, source: localSaveRegistry.sourceFor(screen.file) } as OpenSave,
     openKey: "local:open",
     opening: null as string | null,
+    listed: true,
   });
   await startWatching(folder, C);
   /** Look twice, as a file is read once it stays as it is. */
@@ -145,7 +150,7 @@ it("waits for the rest of a save, and passes over a file that stays broken", asy
 });
 
 it("starts at the same place on the next page load until every save is kept", async () => {
-  const { write, looks } = await watchFolder();
+  const { write, looks, context } = await watchFolder();
   // The file is locked, or the game writes over it while it is read.
   const file = write("autosave.eu4", "c", BEGUN + 1);
   const slice = vi.spyOn(file, "slice").mockImplementation(() => {
@@ -155,6 +160,10 @@ it("starts at the same place on the next page load until every save is kept", as
   await looks();
   expect(mocks.stored?.since).toBeNull();
   slice.mockRestore();
+  // The file is fine, but the reader fails.
+  mocks.readSave.mockRejectedValueOnce(new Error("no answer"));
+  await look(context);
+  expect(mocks.stored?.since).toBeNull();
   await looks();
   expect(mocks.stored?.since).toBe(BEGUN + 1);
 

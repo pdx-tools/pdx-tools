@@ -1,9 +1,9 @@
 import { keptSaves } from "@/features/campaign/keptSaves";
 import { localSaveRegistry } from "@/features/campaign/localSaves";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { CampaignProvider } from "@/features/campaign/CampaignProvider";
 import type { CampaignAdapter } from "@/features/campaign/useCampaignNav";
-import type { OpenSave } from "@/features/campaign/types";
+import type { OpenSave, PlaythroughId } from "@/features/campaign/types";
 import { parseDate } from "@/features/timeline/date";
 import { captureEu4Carry } from "./campaignCarry";
 import { Eu4CampaignWatch } from "./campaignWatch";
@@ -45,12 +45,16 @@ export function useEu4OpenSave(): OpenSave | null {
   }, [meta, name, input, uploaderId, entryId]);
 }
 
-/** List what the browser keeps of the open campaign, and read the open save from its copy. */
-function useKeptCampaign(open: OpenSave | null) {
+/**
+ * List what the browser keeps of the open campaign, and read the open save
+ * from its copy. True once the campaign is listed.
+ */
+function useKeptCampaign(open: OpenSave | null): boolean {
   const playthroughId = open?.playthroughId ?? null;
+  const [listed, setListed] = useState<PlaythroughId | null>(null);
   useEffect(() => {
     if (playthroughId === null) return;
-    void keptSaves(playthroughId).then((saves) =>
+    void keptSaves(playthroughId).then((saves) => {
       localSaveRegistry.add(
         "eu4",
         saves.map(({ identity, file, past }) => ({
@@ -59,8 +63,9 @@ function useKeptCampaign(open: OpenSave | null) {
           kept: true,
           ...past,
         })),
-      ),
-    );
+      );
+      setListed(playthroughId);
+    });
   }, [playthroughId]);
 
   const entryId = open?.source.kind === "local" ? open.source.entryId : null;
@@ -70,6 +75,7 @@ function useKeptCampaign(open: OpenSave | null) {
     // The game can write over the file that the save was read from.
     if (copy !== null) void getEu4Worker().eu4UseCopy(copy);
   }, [copy]);
+  return playthroughId !== null && listed === playthroughId;
 }
 
 export function Eu4CampaignProvider({
@@ -82,7 +88,7 @@ export function Eu4CampaignProvider({
 }) {
   const store = useEu4Context();
   const open = useEu4OpenSave();
-  useKeptCampaign(open);
+  const listed = useKeptCampaign(open);
   const parents = useSaveParents(open);
   const adapter = useMemo(
     (): CampaignAdapter => ({
@@ -94,7 +100,7 @@ export function Eu4CampaignProvider({
 
   return (
     <CampaignProvider open={open} adapter={adapter} loadError={loadError} parents={parents}>
-      <Eu4CampaignWatch open={open} />
+      <Eu4CampaignWatch open={open} listed={listed} />
       {children}
     </CampaignProvider>
   );

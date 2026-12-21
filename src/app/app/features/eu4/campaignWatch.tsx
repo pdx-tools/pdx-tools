@@ -3,7 +3,7 @@ import { create } from "zustand";
 import { useCampaignNavigation } from "@/features/campaign/CampaignProvider";
 import { isReadable, localSaveRegistry } from "@/features/campaign/localSaves";
 import type { LocalSaveEntry } from "@/features/campaign/localSaves";
-import { readSave } from "@/features/campaign/reader";
+import { SaveParseError, readSave } from "@/features/campaign/reader";
 import type { OpenSave, PlaythroughId } from "@/features/campaign/types";
 import { captureException } from "@/lib/captureException";
 import { emitEvent } from "@/lib/events";
@@ -40,6 +40,8 @@ type Watch = {
   seen: Map<string, { stamp: string; at: number }>;
   /** The saves since `folder.since` that this page has dealt with. */
   done: Set<string>;
+  /** The files that a report says could not be read. */
+  reported: Set<string>;
   /** A save could not be copied, so the next page load reads it again. */
   notKept: boolean;
   /** The save that was on screen while it was the latest of its campaign: only that one follows. */
@@ -56,6 +58,7 @@ function begin(folder: WatchFolder) {
     folder,
     seen: new Map(),
     done: new Set(),
+    reported: new Set(),
     notKept: false,
     view: null,
     latest: null,
@@ -134,12 +137,14 @@ type WatchContext = {
   openKey: string | null;
   /** The key of the save that campaign navigation opens now. */
   opening: string | null;
+  /** The browser's kept saves of the open campaign are in the registry. */
+  listed: boolean;
 };
 
 let looking: Promise<boolean> | null = null;
 
 /** Look at the watched folder while a save is open. */
-export function Eu4CampaignWatch({ open }: { open: OpenSave | null }) {
+export function Eu4CampaignWatch({ open, listed }: Pick<WatchContext, "open" | "listed">) {
   const store = useEu4Context();
   const nav = useCampaignNavigation();
   const watched = useEu4Watch((state) => state.watching !== null);
@@ -148,6 +153,7 @@ export function Eu4CampaignWatch({ open }: { open: OpenSave | null }) {
     open,
     openKey: nav?.line[nav.openIndex]?.key ?? null,
     opening: nav?.opening ?? null,
+    listed,
   };
   const latest = useRef<WatchContext>(context);
   useLayoutEffect(() => {
@@ -202,9 +208,10 @@ async function listSaves(folder: FileSystemDirectoryHandle): Promise<File[]> {
 export async function look(context: () => WatchContext): Promise<boolean> {
   const current = watch;
   if (current === null) return false;
-  const { openKey } = context();
+  const { open, openKey, listed } = context();
   if (useEu4Watch.getState().watching?.start === "" && openKey !== null) update({ start: openKey });
-  noteView(current, context().open);
+  // A kept save can be later than the open one.
+  if (listed) noteView(current, open);
 
   const failed = new Set<string>();
   while (watch === current) {
@@ -255,7 +262,8 @@ async function advance(current: Watch, files: readonly File[]) {
 
 /**
  * Keep a save, and list it if its campaign is open. False when the file could
- * not be read, such as after the game wrote over it: the next look tries again.
+ * not be read, as after the game wrote over it, or when the reader failed: the
+ * next look tries again.
  */
 async function keep(current: Watch, file: File, context: () => WatchContext): Promise<boolean> {
   const { campaign, begun } = current.folder;
@@ -264,15 +272,24 @@ async function keep(current: Watch, file: File, context: () => WatchContext): Pr
   let read;
   try {
     read = await readSave("eu4", file, wanted);
-  } catch {
+  } catch (error) {
+    if (!(await isReadable(file))) return false;
     // A file that can be read, but not parsed, is no save. It gets another time when it changes.
-    return isReadable(file);
+    if (error instanceof SaveParseError) return true;
+    if (!current.reported.has(stampOf(file))) {
+      current.reported.add(stampOf(file));
+      captureException(error, { tags: { msg: "file-watcher" } });
+    }
+    return false;
   }
   const { identity, kept } = read;
   if (identity.playthroughId === null || (wanted && identity.playthroughId !== wanted)) return true;
   if (kept === null) current.notKept = true;
   if (watch !== current) return true;
-  if (file.lastModified >= begun) update({ lastWrite: file.lastModified });
+  // The newest file is read first.
+  const { lastWrite } = useEu4Watch.getState().watching!;
+  if (file.lastModified >= Math.max(begun, lastWrite ?? 0))
+    update({ lastWrite: file.lastModified });
   if (identity.playthroughId !== context().open?.playthroughId) return true;
   const [entry] = localSaveRegistry.add("eu4", [
     { file: kept ?? file, identity, kept: kept !== null },

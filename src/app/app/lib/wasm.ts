@@ -33,7 +33,12 @@ export function createWasmGame<WasmModule extends Wasm<P>, SaveFile extends Allo
     initialized = true;
   };
 
-  const initializeModule = () => (initTask = initTask ?? loadModule());
+  /** Load the module once. A failed load is tried again on the next call. */
+  const initializeModule = () =>
+    (initTask ??= loadModule().catch((error: unknown) => {
+      initTask = undefined;
+      throw error;
+    }));
 
   return new (class {
     get module() {

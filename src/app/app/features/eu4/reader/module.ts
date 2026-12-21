@@ -2,6 +2,7 @@ import { parseDate } from "@/features/timeline/date";
 import { toPlaythroughId } from "@/features/campaign/types";
 import type { PlaythroughId, SaveIdentity } from "@/features/campaign/types";
 import { keepCopy } from "@/features/campaign/keptSaves";
+import { getErrorMessage } from "@/lib/getErrorMessage";
 import { wasm } from "../worker/common";
 
 /** The campaign and date of a save, and the copy that this browser keeps of it. */
@@ -13,15 +14,27 @@ export type KeptRead = {
   full: boolean;
 };
 
+/** Why a file is no save, or not all of one. */
+export type ParseError = { parseError: string };
+
 /** Read a save and keep a copy of it, or only of a save of the `wanted` campaign. */
-export async function readAndKeep(file: File, wanted?: PlaythroughId): Promise<KeptRead> {
+export async function readAndKeep(
+  file: File,
+  wanted?: PlaythroughId,
+): Promise<KeptRead | ParseError> {
   const [data] = await Promise.all([
     file.arrayBuffer().then((x) => new Uint8Array(x)),
     wasm.initializeModule(),
   ]);
-  const { tag, country, ...read } = wasm.module.read_save_identity(data);
+  let save;
+  try {
+    save = wasm.module.read_save_identity(data);
+  } catch (error) {
+    return { parseError: getErrorMessage(error) };
+  }
+  const { tag, country, ...read } = save;
   const date = parseDate(read.date);
-  if (date === null) throw new Error(`save date is not valid: ${read.date}`);
+  if (date === null) return { parseError: `save date is not valid: ${read.date}` };
   const playthroughId = toPlaythroughId(read.playthroughId);
   const identity = { playthroughId, date };
   if (playthroughId === null || (wanted && playthroughId !== wanted))

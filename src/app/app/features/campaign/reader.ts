@@ -2,6 +2,7 @@ import { toast } from "@/lib/toast";
 import { createWorkerQueue } from "@/lib/workerQueue";
 import type { WorkerQueueOptions } from "@/lib/workerQueue";
 import type * as Eu4Reader from "@/features/eu4/reader/module";
+import type { KeptRead, ParseError } from "@/features/eu4/reader/module";
 import type * as Eu5Reader from "@/features/eu5/workers/reader/module";
 import type { CampaignGame, PlaythroughId, SaveIdentity } from "./types";
 
@@ -23,6 +24,9 @@ const readers = {
 /** What a save says of its campaign, and the browser's own copy of it, if it keeps one. */
 export type SaveRead = { identity: SaveIdentity; kept: File | null };
 
+/** The file is no save, or not all of one. Any other failure to read can pass. */
+export class SaveParseError extends Error {}
+
 let saidFull = false;
 
 /** Read a save. An EU4 save is kept too, or only one of the `wanted` campaign. */
@@ -36,7 +40,11 @@ export async function readSave(
     const identity = await readers.eu5.run((api) => api.readIdentity(file), { label });
     return { identity, kept: null };
   }
-  const read = await readers.eu4.run((api) => api.readAndKeep(file, wanted), { label });
+  const read = await readers.eu4.run<KeptRead | ParseError>(
+    (api) => api.readAndKeep(file, wanted),
+    { label },
+  );
+  if ("parseError" in read) throw new SaveParseError(read.parseError);
   // The front page then expects to list it.
   if (read.kept) localStorage.kept = "1";
   if (read.full && !saidFull) {
