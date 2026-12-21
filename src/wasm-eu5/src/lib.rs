@@ -1242,10 +1242,16 @@ impl Eu5App {
             .map(|idx| idx.value())
     }
 
-    /// The names to set on the map, the most important first.
+    /// The names to set on the map, the most important first: those of the
+    /// selection when there is one, or all of them.
     #[wasm_bindgen]
-    pub fn map_names(&self) -> Eu5MapNames {
-        Eu5MapNames(self.presenter().map_names())
+    pub fn map_names(&self, all: bool) -> Eu5MapNames {
+        let presenter = self.presenter();
+        Eu5MapNames(if all {
+            presenter.unselected_map_names()
+        } else {
+            presenter.map_names()
+        })
     }
 
     /// Political world scoreboard: top great powers in scope plus player

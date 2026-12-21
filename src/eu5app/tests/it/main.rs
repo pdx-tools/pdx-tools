@@ -1348,7 +1348,9 @@ fn map_names_are_those_of_the_date(
     else {
         panic!("no country at {location:?}");
     };
+    let all = ws.presenter(localization).map_names();
     ws.change_selection(SelectionOp::Replace, countries_at(ws, location));
+    assert!(ws.presenter(localization).unselected_map_names() == all);
     let names = ws.presenter(localization).map_names();
     let names = names.names();
     assert_eq!(names.len(), 1, "a selected country names only itself");

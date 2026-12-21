@@ -12,6 +12,7 @@ import type {
   TimelineData,
 } from "@/wasm/wasm_eu5";
 import type { Eu5SaveData } from "./store/types";
+import { isAbortError } from "@/lib/abortController";
 import { fetchOk } from "@/lib/fetch";
 import { check } from "@/lib/isPresent";
 import { getLogLevel } from "@/lib/isDeveloper";
@@ -381,12 +382,13 @@ function saveWorker(saveEngine: SaveEngine, mapEngine: MapEngine, gameWorker: Eu
       save.setTimelineDate(date),
     getCarriedSelection: () => save.getCarriedSelection(),
     restoreCampaignView: (carry: Eu5Carry) => save.restoreCampaignView(carry),
-    beginTimelapseRecording: (options: {
+    beginTimelapseRecording: async (options: {
       framing: TimelapseFraming;
       output: { width: number; height: number };
       colors: DatePlateColors;
       fonts: DatePlateFonts;
     }): Promise<TimelapseFrameLayout> => {
+      await save.setRecording(true);
       return mapEngine.beginTimelapseRecording(options);
     },
     recordTimelapseFrame: (date: Eu5DateComponents, repeat = 1): Promise<TimelapseFrameTiming> => {
@@ -395,8 +397,12 @@ function saveWorker(saveEngine: SaveEngine, mapEngine: MapEngine, gameWorker: Eu
     finishTimelapseRecording: (): Promise<TimelapseFile> => {
       return mapEngine.finishTimelapseRecording();
     },
-    endTimelapseRecording: (): Promise<void> => {
-      return mapEngine.endTimelapseRecording();
+    endTimelapseRecording: async (): Promise<void> => {
+      await mapEngine.endTimelapseRecording();
+      // A new save can release this one during a recording, and its names go with it.
+      await save.setRecording(false).catch((error) => {
+        if (!isAbortError(error)) throw error;
+      });
     },
     generateWorldScreenshot: async (fullResolution: boolean): Promise<Blob> => {
       const overlayData = await save.getOverlayData();

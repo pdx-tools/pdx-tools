@@ -12,13 +12,16 @@ const FIRST_GREAT_POWERS: i32 = 10;
 impl<'bump> Eu5Workspace<'bump> {
     /// The names to set on the map, the most important first. A map of
     /// religions or markets names those. Other maps name the realms of the
-    /// map date. With a selection, only the names of the selection show.
-    pub(crate) fn map_names(&self) -> MapNamesSource {
+    /// map date. A selection that is not empty limits the names to its land.
+    pub(crate) fn map_names(&self, selection: &SelectionState) -> MapNamesSource {
         let names = match self.current_map_mode {
-            MapMode::Religion => {
-                self.category_names(|_, location| location.religion, MapNameText::Religion)
-            }
+            MapMode::Religion => self.category_names(
+                selection,
+                |_, location| location.religion,
+                MapNameText::Religion,
+            ),
             MapMode::Markets => self.category_names(
+                selection,
                 |idx, location| {
                     if self.location_terrain(idx).is_water() {
                         return None;
@@ -27,12 +30,11 @@ impl<'bump> Eu5Workspace<'bump> {
                     let center = self.gamestate.market_manager.get(market)?.center;
                     let center = self.gamestate.locations.get(center)?;
                     // A market is in scope by its center, as in the list of markets.
-                    let scope = &self.selection_state;
-                    (scope.is_empty() || scope.contains(center)).then_some(center)
+                    (selection.is_empty() || selection.contains(center)).then_some(center)
                 },
                 MapNameText::Market,
             ),
-            _ => self.realm_names(),
+            _ => self.realm_names(selection),
         };
         // A name stands on the main body of its land, so that an enclave or
         // land overseas does not stretch it across land of another realm.
@@ -64,10 +66,10 @@ impl<'bump> Eu5Workspace<'bump> {
     /// that the selection only touches is named for that land only.
     fn category_names<K: Copy + Ord>(
         &self,
+        selection: &SelectionState,
         category_of: impl Fn(LocationIdx, &eu5save::models::Location<'_>) -> Option<K>,
         text: impl Fn(K) -> MapNameText,
     ) -> Vec<(MapNameText, Vec<ColorIdx>)> {
-        let selection = &self.selection_state;
         let mut land = Vec::new();
         for entry in self.gamestate.locations.iter() {
             let idx = entry.idx();
@@ -97,8 +99,7 @@ impl<'bump> Eu5Workspace<'bump> {
     /// The realms of the map date. The players come first, then the great
     /// powers, each by rank, then the realms with the most land. A past date
     /// has no ranks, because the save keeps only the ranks of the save date.
-    fn realm_names(&self) -> Vec<(MapNameText, Vec<ColorIdx>)> {
-        let selection = &self.selection_state;
+    fn realm_names(&self, selection: &SelectionState) -> Vec<(MapNameText, Vec<ColorIdx>)> {
         let live = self.is_timeline_live();
         let players: FnvHashSet<CountryIdx> = self.players().map(|player| player.country).collect();
 

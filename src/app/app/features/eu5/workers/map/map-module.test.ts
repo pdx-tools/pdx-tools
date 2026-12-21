@@ -434,7 +434,7 @@ describe("EU5 map box selection", () => {
     );
   });
 
-  it("records a film with the names setting and the selection that it began with", async () => {
+  it("records a film with the names setting that it began with", async () => {
     vi.stubGlobal(
       "OffscreenCanvas",
       class {
@@ -445,16 +445,7 @@ describe("EU5 map box selection", () => {
         getContext = (kind: string) => (kind === "2d" ? { canvas: this, clearRect() {} } : null);
       },
     );
-    const { writer, engine, endpoint } = await openMap();
-    const click = vi.fn();
-    const boxSelect = vi.fn(async () => {});
-    endpoint.onLocationClickUpdate(click);
-    endpoint.onBoxSelectCommit(boxSelect);
-    const select = async () => {
-      writer.enqueuePointer(pointer(false, 10), SharedCanvasEventAction.Down);
-      writer.enqueuePointer(pointer(false, 10), SharedCanvasEventAction.Up);
-      await shiftClick(writer, 30);
-    };
+    const { engine } = await openMap();
     const begin = () =>
       engine.beginTimelapseRecording({
         framing: "world",
@@ -469,13 +460,7 @@ describe("EU5 map box selection", () => {
     await engine.recordTimelapseFrame(date);
     const names = expect.objectContaining({ width: 1280, height: 640 });
     expect(mocks.addFrame).toHaveBeenLastCalledWith(expect.anything(), date, 1, names);
-    await select();
-    expect(click).not.toHaveBeenCalled();
-    expect(boxSelect).not.toHaveBeenCalled();
     await engine.endTimelapseRecording();
-    await select();
-    expect(click).toHaveBeenCalledOnce();
-    expect(boxSelect).toHaveBeenCalledOnce();
 
     // The names are hidden now, so the next film has none.
     await begin();

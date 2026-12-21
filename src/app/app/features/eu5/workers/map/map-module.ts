@@ -564,13 +564,11 @@ export const createMapEngine = async (
             lastKnownLocationId = hoverLocationIdx;
             const commitId = ++latestBoxCommitId;
             void Promise.resolve(
-              recording === null
-                ? boxSelectCommitCallback?.({
-                    locationIdxs,
-                    operation: boxDrag.operation,
-                    hoverLocationIdx,
-                  })
-                : undefined,
+              boxSelectCommitCallback?.({
+                locationIdxs,
+                operation: boxDrag.operation,
+                hoverLocationIdx,
+              }),
             ).finally(() => {
               if (commitId !== latestBoxCommitId) return;
               // The selection shows at the next frame. Clear the highlight in
@@ -582,8 +580,7 @@ export const createMapEngine = async (
             boxSelectRectCallback?.(null);
           } else if (btn === 0 && mouseDownPos !== null) {
             const dist = Math.hypot(x - mouseDownPos.x, y - mouseDownPos.y);
-            // A recording shows the names of the selection, so no click changes it.
-            if (dist < 5 && recording === null) {
+            if (dist < 5) {
               if (lastKnownLocationId !== null) {
                 clickEventCallback?.({
                   kind: "update",

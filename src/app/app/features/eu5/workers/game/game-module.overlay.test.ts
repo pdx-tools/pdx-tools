@@ -80,7 +80,11 @@ beforeEach(() => {
     location_color_data: buffer,
     location_flag_data: buffer,
     grouping_table: () => new Uint32Array(),
-    map_names: () => ({ names: () => [], locations: () => new Uint16Array(), free: vi.fn() }),
+    map_names: vi.fn((all: boolean) => ({
+      names: () => [{ text: all ? "all" : "selected", locationCount: 0, pieceCount: 0 }],
+      locations: () => new Uint16Array(),
+      free: vi.fn(),
+    })),
     paint_map_projection: vi.fn(() => ({
       colors: new Uint32Array([1]),
       flags: new Uint32Array([2]),
@@ -186,4 +190,17 @@ it("keeps hover, click and box select away from the save during a preview", asyn
   input.click(click);
   expect(mocks.app.click).toHaveBeenCalledExactlyOnceWith("replace", 5);
   expect(onClick).toHaveBeenCalledOnce();
+});
+
+it("names the whole map for a recording, whatever the player selects meanwhile", async () => {
+  const { save, input } = await open();
+  const shown = () => mocks.map.syncMapData.mock.lastCall?.[0].names.names[0].text;
+  input.click({ kind: "update", locationIdx: 1, modifiers: 0 });
+  expect(shown()).toBe("selected");
+  await save.setRecording(true);
+  expect(shown()).toBe("all");
+  await save.clearFocusOrSelection();
+  expect(shown()).toBe("all");
+  await save.setRecording(false);
+  expect(shown()).toBe("selected");
 });

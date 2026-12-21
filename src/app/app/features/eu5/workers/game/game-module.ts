@@ -168,9 +168,9 @@ type SearchIndexes = {
 // Indexes follow their parsed save without preventing eviction.
 const indexes = new WeakMap<wasm_eu5.Eu5App, SearchIndexes>();
 
-/** The names on the map, read out of wasm memory */
-function mapNames(app: wasm_eu5.Eu5App): MapNames {
-  const found = app.map_names();
+/** The names on the map, read out of wasm memory. A recording names `all`. */
+function mapNames(app: wasm_eu5.Eu5App, all: boolean): MapNames {
+  const found = app.map_names(all);
   try {
     return { names: found.names(), locations: found.locations() };
   } finally {
@@ -341,9 +341,11 @@ const loadSaveInner = async (
     );
     return map.syncMapData(transfer(data, buffers));
   };
+  /** A film does not show the selection, so its names are not only of that. */
+  let recording = false;
   // The first sync had no names, because the save's text was not loaded yet.
   // A held save gets its names when it shows.
-  if (!held) void syncMapData({ names: mapNames(app) });
+  if (!held) void syncMapData({ names: mapNames(app, recording) });
 
   const syncFlagData = () => syncMapData({ flags: cloneBuffer(app.location_flag_data()) });
 
@@ -357,7 +359,7 @@ const loadSaveInner = async (
     return syncMapData({
       colors: change.colorsChanged ? cloneBuffer(app.location_color_data()) : undefined,
       flags: change.flagsChanged ? cloneBuffer(app.location_flag_data()) : undefined,
-      names: mapNames(app),
+      names: mapNames(app, recording),
     });
   };
 
@@ -451,7 +453,7 @@ const loadSaveInner = async (
     show: async (): Promise<void> => {
       if (!held || openSave !== opened) return;
       held = false;
-      await syncSave(app, mapNames(app));
+      await syncSave(app, mapNames(app, recording));
       if (openSave === opened) opened.events = events;
     },
     getMapLayoutKey: () => {
@@ -472,6 +474,11 @@ const loadSaveInner = async (
       if (openSave !== opened) throw new DOMException("Save changed", "AbortError");
       pushSelection(change.gradient ?? undefined);
       return change;
+    },
+    /** The names of the whole map come, also with a selection, until the recording ends. */
+    setRecording: (next: boolean) => {
+      recording = next;
+      return syncMapData({ names: mapNames(app, recording) });
     },
     getTimeline: (): TimelineData => {
       return app.get_timeline();
