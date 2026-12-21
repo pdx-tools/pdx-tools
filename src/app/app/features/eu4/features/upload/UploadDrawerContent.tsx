@@ -7,7 +7,7 @@ import { Link } from "@/components/Link";
 import { ProgressBar } from "@/components/ProgressBar";
 import { steamLoginHref } from "@/components/layout/auth/SteamButton";
 import { UploadFaq } from "./UploadFaq";
-import { useUploadableSaves } from "./hooks";
+import { chooseUploads, useUploadableSaves } from "./hooks";
 import type { UploadableSave } from "./hooks";
 import { clearUploads, isUploading, startUploads, stopUploads, useUploads } from "./uploadQueue";
 import type { UploadRun } from "./uploadQueue";
@@ -113,11 +113,9 @@ function UploadForm({
   const queryClient = useQueryClient();
   const uploading = useUploads((state) => isUploading(state.run));
   const [earlier, setEarlier] = useState(0);
-  const chosen = saves.slice(Math.max(0, saves.length - 1 - earlier));
-  const open = chosen[chosen.length - 1];
-  // The list of uploads can lack those of the last run.
   const sent = report?.items.slice(0, report.uploaded).map((x) => x.id) ?? [];
-  const unsent = chosen.filter((x) => x.uploadId === null && !sent.includes(x.id));
+  const { chosen, unsent } = chooseUploads(saves, earlier, sent);
+  const open = chosen[chosen.length - 1];
   const openIsSent = !unsent.includes(open);
   const sentCount = chosen.length - unsent.length;
 

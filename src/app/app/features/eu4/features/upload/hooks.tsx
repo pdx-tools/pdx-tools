@@ -2,6 +2,7 @@ import { canOpen } from "@/features/campaign/campaignSaves";
 import { useCampaignNavigation } from "@/features/campaign/CampaignProvider";
 import { localSaveRegistry } from "@/features/campaign/localSaves";
 import type { LocalSaveEntry } from "@/features/campaign/localSaves";
+import type { CampaignNav } from "@/features/campaign/useCampaignNav";
 import type { DateComponents } from "@/features/timeline/date";
 import { useEu4SaveInput } from "../../store";
 
@@ -22,16 +23,23 @@ export type UploadableSave = Readonly<{
   uploadId: string | null;
 }>;
 
-/**
- * The kept saves that the open save was played on from, by date, then the
- * open save. Only that one while the lines of the campaign are unknown, and
- * none for an uploaded save.
- */
+/** The saves that the Upload sheet offers for the save on screen, that one last. */
 export function useUploadableSaves(): readonly UploadableSave[] {
   const local = useOpenLocalSave();
   const nav = useCampaignNavigation();
   const entries = localSaveRegistry.useEntries();
-  if (local === null) return [];
+  return local === null ? [] : uploadableSaves(local, nav, entries);
+}
+
+/**
+ * The kept saves that the open save was played on from, by date, then the
+ * open save. Only that one while the lines of the campaign are unknown.
+ */
+export function uploadableSaves(
+  { id, file }: LocalSaveEntry,
+  nav: Pick<CampaignNav, "line" | "lines" | "openIndex"> | null,
+  entries: readonly LocalSaveEntry[],
+): readonly UploadableSave[] {
   const open = nav?.line[nav.openIndex];
   const past = nav?.lines?.past.length ? nav.lines.past : open ? [open] : [];
   const saves = past.flatMap((save): UploadableSave[] => {
@@ -39,10 +47,21 @@ export function useUploadableSaves(): readonly UploadableSave[] {
     const entry = entries.find((x) => x.id === source.entryId);
     if (source.kind !== "local" || entry === undefined) return [];
     if (save !== open && !(source.kept && canOpen(save))) return [];
-    // Without a hash, the upload is only of the same date.
-    const uploadId = entry.hash === null ? null : (source.upload?.saveId ?? null);
-    return [{ id: entry.id, file: entry.file, date, uploadId }];
+    return [{ id: entry.id, file: entry.file, date, uploadId: source.upload?.saveId ?? null }];
   });
-  const { id, file } = local;
   return saves.length > 0 ? saves : [{ id, file, date: open?.date ?? null, uploadId: null }];
+}
+
+/**
+ * The open save and as many of those before it as the player chose, and those
+ * of them to send, oldest first: what the server does not have.
+ */
+export function chooseUploads(
+  saves: readonly UploadableSave[],
+  earlier: number,
+  /** The saves that the last run sent, which the list of uploads can lack. */
+  sent: readonly string[],
+) {
+  const chosen = saves.slice(Math.max(0, saves.length - 1 - earlier));
+  return { chosen, unsent: chosen.filter((x) => x.uploadId === null && !sent.includes(x.id)) };
 }
