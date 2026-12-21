@@ -3,83 +3,20 @@ use super::parsing::{
     parse_named_locations, resolve_goods,
 };
 use crate::game_data::game_install::parsing::LocationTerrain;
-use crate::game_data::{GameData, GameDataError, GoodData, Localization, TextureProvider};
+use crate::game_data::{GameData, GameDataError, GoodData, Localization};
 use crate::{ColorIdx, GameLocation, hemisphere_size};
 use eu5save::hash::{FnvHashMap, FxHashMap, FxHashSet};
-use pdx_map::{Hemisphere, HemisphereLength, R16, R16Palette, Rgb, World, WorldLength, WorldSize};
+use pdx_map::{R16Palette, Rgb, World, WorldLength, WorldSize};
 use rawzip::{CompressionMethod, ReaderAt, ZipArchive, ZipArchiveEntryWayfinder};
 use std::collections::HashMap;
-use std::fs::File;
 use std::io::Read;
-use std::sync::Arc;
 use tracing::instrument;
 
-/// Basic texture storage for game map data.
-///
-/// Wraps a [`World`] containing west and east hemisphere textures.
-#[derive(Debug)]
-pub struct GameTextures {
-    world: Arc<World>,
-}
-
-impl GameTextures {
-    /// Create from pre-split hemisphere data (for optimized bundles)
-    pub fn new(west_data: Vec<R16>, east_data: Vec<R16>, max_location_index: Option<R16>) -> Self {
-        let hemisphere_width = hemisphere_size().width;
-        let west = Hemisphere::new(west_data, HemisphereLength::new(hemisphere_width));
-        let east = Hemisphere::new(east_data, HemisphereLength::new(hemisphere_width));
-
-        let mut builder = World::builder(west, east);
-        if let Some(max) = max_location_index {
-            // SAFETY: Max location index is sourced from trusted internal
-            // bundle metadata produced by the asset compiler.
-            builder = unsafe { builder.with_max_location_index_unchecked(max) };
-        }
-
-        Self {
-            world: Arc::new(builder.build()),
-        }
-    }
-
-    /// Create directly from a World (for raw data processing)
-    pub fn from_world(world: World) -> Self {
-        Self {
-            world: Arc::new(world),
-        }
-    }
-
-    /// Returns a cheap clone of the world
-    pub fn world(&self) -> Arc<World> {
-        Arc::clone(&self.world)
-    }
-}
-
-impl TextureProvider for GameTextures {
-    fn west_texture(&self) -> &[R16] {
-        self.world.west().as_slice()
-    }
-
-    fn east_texture(&self) -> &[R16] {
-        self.world.east().as_slice()
-    }
-
-    fn west_texture_size(&self) -> usize {
-        self.world.west().as_slice().len()
-    }
-
-    fn east_texture_size(&self) -> usize {
-        self.world.east().as_slice().len()
-    }
-}
-
-/// Palette-aware textures for raw game data processing.
-///
-/// Contains both textures and the RGB-to-R16 color mapping palette.
 /// This type is used during game data compilation to map location
 /// colors to texture indices.
 #[derive(Debug)]
 pub struct PalettedTextures {
-    textures: GameTextures,
+    world: World,
     palette: R16Palette,
 }
 
@@ -106,10 +43,7 @@ impl PalettedTextures {
             "Processed locations.png texture"
         );
 
-        Ok(Self {
-            textures: GameTextures::from_world(world),
-            palette,
-        })
+        Ok(Self { world, palette })
     }
 
     /// Process location data with palette awareness
@@ -144,14 +78,8 @@ impl PalettedTextures {
             .collect()
     }
 
-    /// Access underlying textures (for bundle writing)
-    pub fn textures(&self) -> &GameTextures {
-        &self.textures
-    }
-
-    /// Consume and extract the underlying textures (for runtime use after compilation)
-    pub fn into_textures(self) -> GameTextures {
-        self.textures
+    pub fn world(&self) -> &World {
+        &self.world
     }
 }
 
@@ -362,63 +290,6 @@ fn referenced_keys(text: &str) -> impl Iterator<Item = &str> {
         .filter_map(|rest| rest.split_once(']'))
         .filter_map(|(script, _)| crate::game_data::script_name_key(script));
     tokens.chain(scripts)
-}
-
-#[derive(Debug)]
-pub struct GameInstallationDirectory {
-    base_dir: std::path::PathBuf,
-}
-
-impl GameInstallationDirectory {
-    pub fn open(base_dir: impl Into<std::path::PathBuf>) -> Self {
-        Self {
-            base_dir: base_dir.into(),
-        }
-    }
-}
-
-impl GameFileSource for GameInstallationDirectory {
-    fn open_file(&self, path: &str) -> Result<Box<dyn Read>, GameDataError> {
-        let full_path = self.base_dir.join(path);
-        let file = File::open(&full_path)
-            .map_err(|e| GameDataError::Io(e, format!("unable to read {}", full_path.display())))?;
-        Ok(Box::new(file))
-    }
-
-    fn read_to_string(&self, path: &str) -> Result<String, GameDataError> {
-        let full_path = self.base_dir.join(path);
-        std::fs::read_to_string(&full_path)
-            .map_err(|e| GameDataError::Io(e, format!("unable to read {}", full_path.display())))
-    }
-
-    fn walk_directory(&self, path: &str, ends_with: &[&str]) -> Result<Vec<String>, GameDataError> {
-        let full_path = self.base_dir.join(path);
-        let mut files = Vec::new();
-        for entry in walkdir::WalkDir::new(&full_path) {
-            let entry = entry.map_err(|e| {
-                GameDataError::Io(std::io::Error::other(e), full_path.display().to_string())
-            })?;
-            if !entry.file_type().is_file() {
-                continue;
-            }
-            let relative_path = entry
-                .path()
-                .strip_prefix(&self.base_dir)
-                .map_err(|e| {
-                    GameDataError::Io(std::io::Error::other(e), full_path.display().to_string())
-                })?
-                .to_string_lossy()
-                .replace('\\', "/");
-            if ends_with
-                .iter()
-                .any(|suffix| relative_path.ends_with(suffix))
-            {
-                files.push(relative_path);
-            }
-        }
-        files.sort();
-        Ok(files)
-    }
 }
 
 #[derive(Debug)]
@@ -645,7 +516,7 @@ impl RawGameData {
     pub fn materialize(self, textures: &PalettedTextures) -> (GameData, Localization) {
         let locations = textures.location_aware(self.locations);
         let localization = Localization::new(self.localizations);
-        let topology = textures.textures().world().build_topology_index();
+        let topology = textures.world().build_topology_index();
         (
             GameData {
                 locations,
