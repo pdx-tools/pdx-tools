@@ -26,7 +26,7 @@ export async function saveFileResponse({
   game: "eu4" | "eu5";
 }) {
   // Previews run in a separate Cloudflare account without the save bucket, so
-  // they read the same public save path from production.
+  // they read public saves from production.
   const { env, caches, ctx } = getCloudflare(context);
   if (!env.SAVE_BUCKET) {
     const headers = new Headers();
@@ -36,7 +36,8 @@ export async function saveFileResponse({
         headers.set(name, value);
       }
     }
-    return fetch(new URL(url.pathname, "https://pdx.tools"), { method: request.method, headers });
+    const path = `${game === "eu5" ? "/api/eu5" : "/api"}/saves/${encodeURIComponent(saveId)}/file`;
+    return fetch(new URL(path, "https://pdx.tools"), { method: request.method, headers });
   }
 
   const startedAt = performance.now();

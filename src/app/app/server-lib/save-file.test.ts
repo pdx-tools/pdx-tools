@@ -13,10 +13,13 @@ function contextFor(value: Partial<CloudflareContext>) {
 afterEach(() => vi.restoreAllMocks());
 
 describe("saveFileResponse", () => {
-  it("reads public saves from production in previews", async () => {
+  it.each([
+    ["eu4", "https://pdx.tools/api/saves/save%2Fid/file"],
+    ["eu5", "https://pdx.tools/api/eu5/saves/save%2Fid/file"],
+  ] as const)("reads public %s saves from production in previews", async (game, expected) => {
     const response = new Response("save data");
     const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(response);
-    const request = new Request("https://preview.example/api/eu5/saves/save-id/file", {
+    const request = new Request("https://preview.example/any/path", {
       method: "HEAD",
       headers: {
         Cookie: "sid=preview-session",
@@ -28,13 +31,13 @@ describe("saveFileResponse", () => {
       request,
       url: new URL(request.url),
       context: contextFor({ env: {} as CloudflareWorkerEnv }),
-      saveId: "save-id",
-      game: "eu5",
+      saveId: "save/id",
+      game,
     });
 
     expect(result).toBe(response);
     const [url, init] = fetch.mock.calls[0];
-    expect(String(url)).toBe("https://pdx.tools/api/eu5/saves/save-id/file");
+    expect(String(url)).toBe(expected);
     expect(init?.method).toBe("HEAD");
     expect(Object.fromEntries(new Headers(init?.headers))).toEqual({
       "if-none-match": '"save-etag"',
