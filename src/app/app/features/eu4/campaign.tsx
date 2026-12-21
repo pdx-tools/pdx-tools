@@ -24,6 +24,7 @@ export function useEu4OpenSave(): OpenSave | null {
   const name = useSaveFilename();
   const upload = useServerSaveFile();
   const uploaderId = upload?.user_id ?? null;
+  const entryId = localSaveRegistry.useEntryId(input.kind === "server" ? null : input.file);
 
   return useMemo((): OpenSave | null => {
     const date = parseDate(meta.date);
@@ -39,9 +40,9 @@ export function useEu4OpenSave(): OpenSave | null {
       source:
         input.kind === "server"
           ? { kind: "upload", saveId: input.saveId, uploaderId }
-          : localSaveRegistry.sourceFor(input.file),
+          : { kind: "local", file: input.file, entryId },
     };
-  }, [meta, name, input, uploaderId]);
+  }, [meta, name, input, uploaderId, entryId]);
 }
 
 /** List what the browser keeps of the open campaign, and read the open save from its copy. */

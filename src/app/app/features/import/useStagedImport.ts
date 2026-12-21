@@ -38,12 +38,12 @@ export function useStagedImport() {
     }
 
     // The viewer gets the browser's own copy, so the staged saves can go once all have one.
-    const ids = localSaveRegistry.register("eu4", files).map((entry) => entry.id);
-    const reads = ids.map((x) => localSaveRegistry.read(x));
-    await reads[0];
-    fileInput(localSaveInput("eu4", localSaveRegistry.get(ids[0])?.file ?? files[0]));
-    await Promise.all(reads);
-    if (ids.every((x) => localSaveRegistry.get(x)?.kept)) await removeImport(id);
+    const reads = localSaveRegistry
+      .register("eu4", files)
+      .map((entry) => localSaveRegistry.read(entry.id));
+    fileInput(localSaveInput("eu4", (await reads[0])?.file ?? files[0]));
+    const read = await Promise.all(reads);
+    if (read.every((entry) => entry?.kept)) await removeImport(id);
   });
 
   useEffect(() => {

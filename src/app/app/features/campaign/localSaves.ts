@@ -114,10 +114,14 @@ export function createLocalSaveRegistry(
   }
 
   /** Share pending reads for each entry. */
-  const reads = new Map<string, Promise<void>>();
+  const reads = new Map<string, Promise<LocalSaveEntry | undefined>>();
 
-  /** Read the campaign and date of an entry, and keep a copy of a save that gets one. */
-  function read(id: string): Promise<void> {
+  /**
+   * Read the campaign and date of an entry, and keep a copy of a save that
+   * gets one. The result is the entry that has the save then: another one,
+   * if the browser had a copy of it from another time.
+   */
+  function read(id: string): Promise<LocalSaveEntry | undefined> {
     const pending = reads.get(id);
     if (pending) return pending;
     const result = readEntry(id).finally(() => reads.delete(id));
@@ -125,35 +129,39 @@ export function createLocalSaveRegistry(
     return result;
   }
 
-  async function readEntry(id: string): Promise<void> {
+  async function readEntry(id: string): Promise<LocalSaveEntry | undefined> {
     const entry = getLocalSave(id);
-    if (entry === undefined || !isUnread(entry)) return;
+    if (entry === undefined || !isUnread(entry)) return entry;
     const { game, file } = entry;
     // A file that was selected again since is read instead.
     const isCurrent = () => getLocalSave(id)?.file === file;
     try {
       const { identity, kept } = await readSave(game, file);
       if (!isCurrent()) return readEntry(id);
-      if (kept) {
-        ids.set(kept, id);
-        // The copy can be listed already, as of a save that the browser kept under another time.
-        store.setState((state) => ({
-          entries: state.entries.filter(
-            (x) => x.id === id || x.game !== game || fileKey(x.file) !== fileKey(kept),
-          ),
-        }));
-      }
-      updateEntry(id, {
+      const listed = store
+        .getState()
+        .entries.find(
+          (x) => kept && x.id !== id && x.game === game && fileKey(x.file) === fileKey(kept),
+        );
+      const into = listed?.id ?? id;
+      ids.set(file, into);
+      if (kept) ids.set(kept, into);
+      if (listed)
+        store.setState((state) => ({ entries: state.entries.filter((x) => x.id !== id) }));
+      updateEntry(into, {
         // A completed load provides a more precise identity than a metadata read.
-        identity: getLocalSave(id)?.identity ?? identity,
+        identity: getLocalSave(into)?.identity ?? identity,
         file: kept ?? file,
         kept: game === "eu4" ? kept !== null : null,
+        problem: null,
       });
+      return getLocalSave(into);
     } catch (error) {
       if (!isCurrent()) return readEntry(id);
       const missing = !(await isReadable(file));
       updateEntry(id, { problem: missing ? "missing" : "unreadable" });
       if (!missing) captureException(error, { tags: { msg: "campaign-identity" } });
+      return getLocalSave(id);
     }
   }
 
@@ -208,6 +216,8 @@ export function createLocalSaveRegistry(
     read,
     verify,
     useEntries: () => useStore(store, (state) => state.entries),
+    /** The entry of a file. Another entry can take over its save. */
+    useEntryId: (file: File | null) => useStore(store, () => (file && ids.get(file)) ?? null),
   };
 }
 

@@ -1,5 +1,6 @@
-import { expect, it } from "vitest";
-import { copyName, parseCopyName } from "./keptSaves";
+import { expect, it, vi } from "vitest";
+import { copyName, keepCopy, parseCopyName } from "./keptSaves";
+import type { PlaythroughId } from "./types";
 
 const copy = {
   written: 1766000000123,
@@ -24,4 +25,32 @@ it("keeps the parts apart when the save's text has separators", () => {
 
 it("takes a file that was cut short for no copy", () => {
   expect(parseCopyName(copyName(copy), copy.size - 1)).toBeNull();
+});
+
+it("leaves nothing of a copy that the browser wrote only in part", async () => {
+  // The private files of Firefox, which has space for 3 more bytes.
+  const files = new Map<string, Uint8Array>();
+  const directory = {
+    getDirectoryHandle: async () => directory,
+    async *values() {},
+    getFileHandle: async (name: string) => ({
+      createSyncAccessHandle: async () => ({
+        truncate: () => files.set(name, new Uint8Array()),
+        write(bytes: Uint8Array) {
+          files.set(name, bytes.slice(0, 3));
+          return files.get(name)!.length;
+        },
+        flush: () => {},
+        close: () => {},
+      }),
+    }),
+    removeEntry: async (name: string) => files.delete(name),
+  };
+  vi.stubGlobal("navigator", {
+    storage: { getDirectory: async () => directory },
+    locks: { request: (_name: string, run: () => unknown) => run() },
+  });
+  const keeping = keepCopy("campaign" as PlaythroughId, copy, new Uint8Array(4));
+  await expect(keeping).rejects.toMatchObject({ name: "QuotaExceededError" });
+  expect(files.size).toBe(0);
 });

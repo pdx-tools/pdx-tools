@@ -96,7 +96,9 @@ async function writeFile(
   const access = await handle.createSyncAccessHandle();
   try {
     access.truncate(0);
-    access.write(bytes, { at: 0 });
+    // Firefox writes what still fits, and says how much that was.
+    if (access.write(bytes, { at: 0 }) < bytes.length)
+      throw new DOMException("the storage is full", "QuotaExceededError");
     access.flush();
   } catch (error) {
     access.close();
@@ -175,8 +177,9 @@ async function copiesOf(
   const saves = await Promise.all(
     [...files].map(async ([copyName, handle]): Promise<KeptSave[]> => {
       if (copyName.endsWith(PAST)) return [];
-      const file = await handle.getFile();
-      const copy = parseCopyName(copyName, file.size);
+      // One that did not fit is removed again.
+      const file = await handle.getFile().catch(() => null);
+      const copy = file && parseCopyName(copyName, file.size);
       const date = copy && parseDate(copy.date);
       if (!date) return [];
       const { tag, country } = copy;

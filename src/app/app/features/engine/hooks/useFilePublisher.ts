@@ -1,6 +1,7 @@
 import type { FileKind } from "@/hooks/useFileDrop";
 import { extensionType, useEngineActions } from "../engineStore";
 import type { SaveGameInput } from "../engineStore";
+import { compareWritten } from "@/features/campaign/keptSaves";
 import { localSaveInput, localSaveRegistry } from "@/features/campaign/localSaves";
 import { captureException } from "@/lib/captureException";
 import { getErrorMessage } from "@/lib/getErrorMessage";
@@ -31,18 +32,27 @@ export type OpenChoice = "newest" | "first";
 async function publishFiles(inputs: FileKind[], open: OpenChoice): Promise<SaveGameInput | null> {
   const files = await selectedFiles(inputs);
   if (files.length === 0) return null;
-  const opened =
-    open === "first"
-      ? files[0]
-      : files.reduce((best, file) => (file.lastModified > best.lastModified ? file : best));
+  const written = Math.max(...files.map((file) => file.lastModified));
+  const newest = files.filter((file) => file.lastModified === written);
+  const opened = open === "first" ? files[0] : newest[0];
 
   const game = extensionType(opened.name);
   if (game === "vic3") return { kind: game, data: { kind: "file", file: opened } };
   if (game !== "eu4" && game !== "eu5") return { kind: game, file: opened };
-  localSaveRegistry.register(
+  const entries = localSaveRegistry.register(
     game,
     files.filter((file) => extensionType(file.name) === game),
   );
+  if (open === "newest" && newest.length > 1) {
+    // A copy can give all saves one time. Then the date in the save tells which is the newest.
+    const tied = entries.filter((entry) => entry.file.lastModified === written);
+    const read = await Promise.all(tied.map((entry) => localSaveRegistry.read(entry.id)));
+    const latest = read
+      .flatMap((entry) => (entry?.identity ? [{ ...entry, identity: entry.identity }] : []))
+      .sort(compareWritten)
+      .at(-1);
+    if (latest) return localSaveInput(game, latest.file);
+  }
   return localSaveInput(game, opened);
 }
 

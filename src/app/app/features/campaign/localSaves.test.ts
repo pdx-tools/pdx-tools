@@ -57,6 +57,18 @@ it("reads an EU4 save from its copy, and keeps it again when it is selected agai
   expect(registry.get(id)).toMatchObject({ file: second, kept: true });
 });
 
+it("lists a save once when it is selected again under another time", async () => {
+  const copy = save("a.eu4", 1);
+  const registry = createLocalSaveRegistry(async () => ({ identity: identity(), kept: copy }));
+  const [first] = registry.add("eu4", [{ file: copy, identity: identity(), kept: true }]);
+  const again = save("copy of a.eu4", 2);
+  const [added] = registry.register("eu4", [again]);
+  expect(await registry.read(added.id)).toMatchObject({ id: first.id, kept: true });
+  expect(registry.entries()).toHaveLength(1);
+  // A view that opened the later file finds the same entry.
+  expect(registry.sourceFor(again).entryId).toBe(first.id);
+});
+
 it("lists a save that could not be kept", async () => {
   const registry = createLocalSaveRegistry(async () => read());
   const file = save("a.eu4", 1);
