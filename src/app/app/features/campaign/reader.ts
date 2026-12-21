@@ -37,6 +37,8 @@ export async function readSave(
     return { identity, kept: null };
   }
   const read = await readers.eu4.run((api) => api.readAndKeep(file, wanted), { label });
+  // The front page then expects to list it.
+  if (read.kept) localStorage.kept = "1";
   if (read.full && !saidFull) {
     saidFull = true;
     toast.error("Not kept: browser storage is full");

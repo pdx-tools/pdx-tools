@@ -51,15 +51,19 @@ export const meta: MetaFunction = () =>
     image: social,
   });
 
+/** Say before the first paint that this browser keeps saves, whose rows replace the headline. */
+const markKept = "try{localStorage.kept&&(document.documentElement.dataset.kept='')}catch{}";
+
 export function Layout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className="h-full">
+    <html lang="en" className="h-full" suppressHydrationWarning>
       <head>
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta name="color-scheme" content="light dark" />
         <Meta />
         <Links />
+        <script dangerouslySetInnerHTML={{ __html: markKept }} />
       </head>
       {/* h-full needed for firefox when selecting map country filter */}
       <body className="h-full">
