@@ -2,6 +2,7 @@
 //! analysis.
 
 pub mod lineage;
+pub mod save_tree;
 
 use crate::war::{LAND_LOSSES, create_losses};
 use campaign_analysis::{
@@ -16,6 +17,7 @@ use eu4save::{
     query::Query,
 };
 use lineage::{HeldTag, Lineage, LineageKind, TagSwitch, lineages, tag_switches};
+use save_tree::HistorySignature;
 use std::collections::BTreeSet;
 
 /// The development of a province, as the province list of the viewer shows it.
@@ -524,16 +526,14 @@ impl Eu4Payload {
     }
 }
 
-/// The EU4 descriptor fields. EU4 has none yet.
-#[allow(
-    clippy::empty_structs_with_brackets,
-    reason = "TypeScript reads a struct with fields as an object; a unit struct is null"
-)]
+/// The EU4 fields of a snapshot descriptor.
 #[derive(
     Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, bitcode::Encode, bitcode::Decode,
 )]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-pub struct Eu4Detail {}
+pub struct Eu4Detail {
+    pub history: HistorySignature,
+}
 
 /// The countries a save marks as played, now or before, on their own
 /// records. The save's player list is left out: it can keep a tag that a
@@ -631,7 +631,9 @@ pub fn extract(
     });
     Observation::new(
         descriptor,
-        Eu4Detail {},
+        Eu4Detail {
+            history: HistorySignature::from_save(save),
+        },
         Eu4Payload {
             provinces: Table::sorted(ids, ProvinceColumns { development, owner })?,
             countries: Table::sorted(tags, countries)?,
@@ -705,7 +707,8 @@ impl Game for Eu4Analysis {
     /// 3: countries have ships, men lost and core income.
     /// 4: tag switches keep their dates as `YYYYMMDD` and no longer say
     ///    whether they join tags.
-    const PAYLOAD_VERSION: u8 = 4;
+    /// 5: the descriptor has the history signature.
+    const PAYLOAD_VERSION: u8 = 5;
     type Detail = Eu4Detail;
     type Payload = Eu4Payload;
     type Shared = Eu4Shared;
@@ -1147,6 +1150,12 @@ mod tests {
     use super::*;
     use campaign_analysis::{Query, Selection, Session, Store};
 
+    fn detail() -> Eu4Detail {
+        Eu4Detail {
+            history: HistorySignature(vec![]),
+        }
+    }
+
     /// A province: its ID, development and owner.
     type Spec = (u16, f32, Option<&'static str>);
 
@@ -1234,12 +1243,7 @@ mod tests {
         provinces: &[Spec],
         alive: &[&str],
     ) -> Observation<Eu4Analysis> {
-        Observation::new(
-            descriptor(hash, date),
-            Eu4Detail {},
-            payload(provinces, alive),
-        )
-        .unwrap()
+        Observation::new(descriptor(hash, date), detail(), payload(provinces, alive)).unwrap()
     }
 
     fn saves() -> [Observation<Eu4Analysis>; 3] {
@@ -1353,7 +1357,7 @@ mod tests {
         let observation = observation(hash, (year, 1, 1), provinces);
         let mut payload = observation.payload().clone();
         payload.switches = switches;
-        Observation::new(observation.descriptor.clone(), Eu4Detail {}, payload).unwrap()
+        Observation::new(observation.descriptor.clone(), detail(), payload).unwrap()
     }
 
     #[test]
@@ -1368,7 +1372,7 @@ mod tests {
     fn world_autonomy_development_counts_only_countries_with_provinces() {
         // ENG, FRA and SCO carry 0.5, 1 and 1.5; SCO owns no province.
         let payload = payload(&[(1, 5.0, Some("ENG")), (2, 7.0, Some("FRA"))], &["SCO"]);
-        let observation = Observation::new(descriptor("a", (1444, 11, 11)), Eu4Detail {}, payload);
+        let observation = Observation::new(descriptor("a", (1444, 11, 11)), detail(), payload);
         let mut store = Store::new();
         store.append(observation.unwrap(), usize::MAX).unwrap();
         assert_eq!(
@@ -1475,8 +1479,7 @@ mod tests {
             },
         )
         .unwrap();
-        let saved =
-            |payload| Observation::new(descriptor("a", (1444, 11, 11)), Eu4Detail {}, payload);
+        let saved = |payload| Observation::new(descriptor("a", (1444, 11, 11)), detail(), payload);
         let mut store = Store::new();
         store
             .append(saved(payload.clone()).unwrap(), usize::MAX)
@@ -1704,8 +1707,7 @@ mod tests {
         let mut payload = saved.payload().clone();
         payload.played = vec![tag("NBI")];
         let observation =
-            Observation::<Eu4Analysis>::new(saved.descriptor.clone(), Eu4Detail {}, payload)
-                .unwrap();
+            Observation::<Eu4Analysis>::new(saved.descriptor.clone(), detail(), payload).unwrap();
         let decoded = Observation::<Eu4Analysis>::decode(&observation.encode()).unwrap();
         assert_eq!(decoded.payload(), observation.payload());
     }
@@ -1822,7 +1824,7 @@ mod tests {
         let played_in = |saved: Observation<Eu4Analysis>, played: &str| {
             let mut payload = saved.payload().clone();
             payload.played = vec![tag(played)];
-            Observation::new(saved.descriptor.clone(), Eu4Detail {}, payload).unwrap()
+            Observation::new(saved.descriptor.clone(), detail(), payload).unwrap()
         };
         // ALO, played in 1445, forms NBI. FRA is played in 1460, when it owns nothing.
         let mut store = Store::new();
