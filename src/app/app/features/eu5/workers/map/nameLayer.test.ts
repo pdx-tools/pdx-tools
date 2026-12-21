@@ -217,6 +217,28 @@ it("draws the names of a full atlas in each new color, with all of them in view"
   }
 });
 
+it("gives the room of a full atlas to the first names after a new color", () => {
+  const strip = (from: number) => (x: number, y: number) =>
+    x > from && x < from + 300 && y > 100 && y < 200;
+  // Room for two of the three names
+  const { layer, drawn } = open(
+    { Ur: strip(0), Fu: strip(330), Ox: strip(660) },
+    { width: 220, height: 110 },
+  );
+  const colors = new Uint32Array(0x10000).fill(0x808080);
+  // Only Fu, in the middle, changes color.
+  for (let id = 0; id < colors.length; id++)
+    if (id % 100 > 32 && id % 100 < 64) colors[id] = 0xffff00;
+  for (const step of [null, colors]) {
+    if (step) layer.setColors(step);
+    for (let frame = 0; frame < 4; frame++) {
+      now += 200;
+      layer.draw(view(0, WORLD));
+      expect(drawn.map((label) => label.text)).toEqual(["UR", "FU"]);
+    }
+  }
+});
+
 it("makes room in an atlas of replaced pictures for a name that comes", () => {
   const strip = (from: number) => (x: number, y: number) =>
     x > from && x < from + 300 && y > 100 && y < 200;
@@ -389,10 +411,6 @@ it("draws the names on an image of the world, on both sides of its edge", () => 
     { text: "Aleut", x: expect.closeTo(0, -1), y: expect.closeTo(175, -1), ink: RED },
     { text: "Aleut", x: expect.closeTo(500, -1), y: expect.closeTo(175, -1), ink: RED },
   ]);
-  layer.setVisible(false);
-  written.length = 0;
-  layer.drawImage(ctx, view(0, WORLD), 0.5);
-  expect(written).toEqual([]);
 });
 
 it("keeps a name in its place in a film as its land changes a little", () => {
@@ -401,6 +419,9 @@ it("keeps a name in its place in a film as its land changes a little", () => {
   // The film shows a part of the world.
   const frame = { x: 200, y: 50, width: 500, height: 250 };
   const last = layer.drawImage(ctx, frame, 1);
+  // The names go from the map, but not from the film.
+  layer.setVisible(false);
+  layer.draw(view(0));
   const [{ x, y }] = written;
   expect([x, y]).toEqual([expect.closeTo(245), expect.closeTo(95)]);
   layer.setNames(withEast(names));

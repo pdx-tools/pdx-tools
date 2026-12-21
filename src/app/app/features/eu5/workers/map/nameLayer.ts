@@ -166,7 +166,8 @@ export class MapNameLayer {
   /** When the names were placed last */
   private placedAt = -Infinity;
   private colors: Uint32Array | null = null;
-  private visible = true;
+  /** The names show on the map */
+  visible = true;
   /** The names, their colors or the frame changed since the last draw, or a name is in a change */
   private dirty = true;
   private lastView: Rect | null = null;
@@ -399,8 +400,8 @@ export class MapNameLayer {
 
   /**
    * Draw the names on an image of this view, at this many pixels to a world
-   * unit. In a film, each frame takes the names that the last one gave, so
-   * that they keep their places.
+   * unit, also while they are hidden on the map. In a film, each frame takes
+   * the names that the last one gave, so that they keep their places.
    */
   drawImage(
     ctx: OffscreenCanvasRenderingContext2D,
@@ -408,7 +409,6 @@ export class MapNameLayer {
     scale: number,
     last?: PlacedNames,
   ): PlacedNames {
-    if (!this.visible) return new Map();
     this.shapeNames();
     const [width, height] = [view.width * scale, view.height * scale];
     const placed = placeNamesNow(this.names, scale, this.map, this.measure, last);
@@ -452,8 +452,8 @@ export class MapNameLayer {
       const needed = [...this.pictures].every(([other, { stale }]) => !stale && inView.has(other));
       if (needed && !this.replaced) continue;
       this.clearAtlas();
-      this.dirty = true;
-      this.picture(name);
+      // From the first name again, as the first ones get the room.
+      return this.labels(seen, end);
     }
     return Float32Array.from(
       seen.flatMap(({ name, standIn, x, y, size, alpha }) => {
