@@ -22,6 +22,8 @@ pub struct CompilationOutput {
 pub struct PackageOptions {
     pub minimal: bool,
     pub dry_run: bool,
+    /// Write the EU5 goods icons, which are checked in with the frontend.
+    pub goods_icons: bool,
     pub game_version: Option<String>,
 }
 
@@ -30,6 +32,7 @@ impl PackageOptions {
         Self {
             dry_run: true,
             minimal: true,
+            goods_icons: false,
             game_version: None,
         }
     }

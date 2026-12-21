@@ -3,6 +3,7 @@ mod bundle;
 mod compile;
 mod fetch_game;
 mod images;
+mod installed;
 mod pack;
 pub(crate) mod steam_builds;
 
@@ -11,5 +12,6 @@ pub use bundle::*;
 pub use compile::*;
 pub use fetch_game::*;
 pub use images::*;
+pub use installed::*;
 pub use pack::*;
 pub use steam_builds::*;

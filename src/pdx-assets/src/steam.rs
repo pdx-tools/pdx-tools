@@ -10,14 +10,21 @@ pub fn detect_steam_game_path(game: Game) -> Result<PathBuf> {
     })
 }
 
-/// Find installed games that have an asset compiler.
-pub fn detect_all_installed_games() -> Result<Vec<(Game, PathBuf)>> {
+/// Find installed games that have an asset compiler. The list is empty if none
+/// are installed.
+pub fn installed_games() -> Result<Vec<(Game, PathBuf)>> {
     let steam_path = detect_steam_path().context("Failed to find Steam")?;
     let libraries = library_paths(&steam_path)?;
-    let games: Vec<_> = [Game::Eu4, Game::Eu5]
+    Ok([Game::Eu4, Game::Eu5]
         .into_iter()
         .filter_map(|game| find_game(&libraries, game).map(|path| (game, path)))
-        .collect();
+        .collect())
+}
+
+/// Find installed games that have an asset compiler. It is an error if none
+/// are installed.
+pub fn detect_all_installed_games() -> Result<Vec<(Game, PathBuf)>> {
+    let games = installed_games()?;
     anyhow::ensure!(
         !games.is_empty(),
         "No EU4 or EU5 installation was found. Supply a game directory or an asset bundle"

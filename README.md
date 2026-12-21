@@ -31,19 +31,23 @@ If you'd like to contribute, you've come to the right place! This README should 
    winget install jdx.mise --version 2026.9.17
    ```
 
-2. For EU4 or EU5 development, compile browser assets from your installed game files. Skip this step when developing support for other games.
-   ```bash
-   mise run assets:compile
-   ```
-3. Start the full development environment:
+2. Start the full development environment:
    ```bash
    mise run dev
    ```
    Open [http://localhost:3001](http://localhost:3001).
 
+No game is required. If EU4 or EU5 is installed through Steam, `mise run dev` compiles the game files that their save pages need, and compiles them again after a game update. Saves from the other games work without game files.
+
+For a game that is not in a Steam library, supply its directory:
+
+```bash
+mise run assets:compile "/path/to/Europa Universalis V"
+```
+
 ### Dev Container
 
-Those comfortable with Docker: PDX Tools repo contains a [Dev Container](https://code.visualstudio.com/docs/devcontainers/containers), which will automate setting up a complete development environment. EU4 and EU5 contributors may need to mount the respective games as read-only docker volumes so pdx.tools can read game files.
+Those comfortable with Docker: PDX Tools repo contains a [Dev Container](https://code.visualstudio.com/docs/devcontainers/containers), which will automate setting up a complete development environment. EU4 and EU5 contributors may need to mount the respective games as read-only docker volumes and compile them with `mise run assets:compile <path>`.
 
 ### Windows Dev Drive
 

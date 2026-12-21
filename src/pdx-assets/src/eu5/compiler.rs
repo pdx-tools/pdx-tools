@@ -201,7 +201,7 @@ where
         "EU5 optimized bundle parts created"
     );
 
-    if let (Some(goods_images), Some(flag_renderer)) = (goods_images, &flag_renderer) {
+    if let Some(goods_images) = goods_images.filter(|_| options.goods_icons) {
         let frontend_goods_dir = Path::new(FRONTEND_GOODS_ICONS_DIR);
         std::fs::create_dir_all(frontend_goods_dir)?;
 
@@ -224,7 +224,9 @@ where
             output_dir = %frontend_goods_dir.display(),
             "EU5 goods icon atlas generated"
         );
+    }
 
+    if let Some(flag_renderer) = &flag_renderer {
         translate_flags(imaging, &version_dir, flag_renderer)?;
     }
 

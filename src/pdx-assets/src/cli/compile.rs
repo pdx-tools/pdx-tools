@@ -2,10 +2,12 @@ use crate::asset_compilers::{
     Eu4AssetCompliler, Eu5AssetCompiler, GameAssetCompiler, PackageOptions,
 };
 use crate::images::RustImageProcessor;
-use crate::{Game, create_provider, steam};
+use crate::{FileProvider, Game, create_provider, steam};
 use anyhow::{Context, Result};
 use clap::Args;
-use std::path::PathBuf;
+use serde::{Deserialize, Serialize};
+use std::hash::{DefaultHasher, Hasher};
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 /// Process assets from directory or zip file
@@ -32,6 +34,12 @@ pub struct CompileArgs {
     /// Version of the source game files. Use only if detection is not possible.
     #[clap(long = "game-version", alias = "version")]
     version: Option<String>,
+
+    /// Only compile installed games that changed since their last compilation.
+    /// Output from a different source is not replaced, and a game that fails
+    /// to compile is a warning.
+    #[clap(long, conflicts_with_all = ["source_path", "game", "version", "minimal"])]
+    refresh: bool,
 }
 
 impl CompileArgs {
@@ -79,15 +87,18 @@ impl CompileArgs {
 
         let imaging = RustImageProcessor::create()?;
 
-        // Process each game
         for (game, source_path) in games_to_process {
-            println!("\n=== Compiling {} ===\n", game);
+            if self.refresh {
+                // One game must not prevent the use of the others.
+                if let Err(err) = refresh_game(&imaging, game, &source_path, &base_output) {
+                    tracing::warn!("{game} was not compiled: {err:#}");
+                }
+                continue;
+            }
 
-            // Auto-detect source type and create appropriate provider
             let provider = create_provider(&source_path).with_context(|| {
                 format!("Failed to create provider for: {}", source_path.display())
             })?;
-
             let version = match crate::asset_source::detect_version(
                 &provider,
                 &source_path,
@@ -102,31 +113,29 @@ impl CompileArgs {
                     version
                 }
             };
+
+            // A minimal compilation has no shared images, so the installed game
+            // is not up to date after it.
+            let stamp = if self.source_path.is_none() && !self.minimal {
+                InstalledStamp::current(&provider, game, &source_path)?
+            } else {
+                None
+            };
             let options = PackageOptions {
                 dry_run: false,
                 minimal: self.minimal,
-                game_version: Some(version),
+                goods_icons: true,
+                game_version: Some(version.clone()),
             };
-
-            let result = match game {
-                Game::Eu4 => {
-                    let asset_compiler = Eu4AssetCompliler;
-                    asset_compiler.compile_assets(&provider, &imaging, &base_output, &options)?
-                }
-                Game::Eu5 => {
-                    let asset_compiler = Eu5AssetCompiler;
-                    asset_compiler.compile_assets(&provider, &imaging, &base_output, &options)?
-                }
-                game => anyhow::bail!(
-                    "Asset compilation is not supported for {}. Use fetch-game to download it",
-                    game
-                ),
-            };
-
-            println!(
-                "Asset processing completed successfully for {} ({})!",
-                game, result.game_version
-            );
+            compile_game(
+                &provider,
+                &imaging,
+                game,
+                &version,
+                &options,
+                stamp.as_ref(),
+                &base_output,
+            )?;
         }
 
         Ok(ExitCode::SUCCESS)
@@ -141,4 +150,127 @@ impl CompileArgs {
             Game::detect(provider)
         }
     }
+}
+
+/// The inputs of a compilation from an installed game. `--refresh` compiles the
+/// game again when they change.
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct InstalledStamp {
+    steam_build_id: u64,
+    compiler_hash: u64,
+}
+
+impl InstalledStamp {
+    const FILE_NAME: &str = "installed.json";
+
+    /// Return `None` if Steam has no manifest for the game.
+    fn current(
+        provider: &impl FileProvider,
+        game: Game,
+        source_path: &Path,
+    ) -> Result<Option<Self>> {
+        let Some(build) = crate::asset_source::steam_build(provider, source_path, game) else {
+            return Ok(None);
+        };
+        let mut hasher = DefaultHasher::new();
+        hasher.write(&std::fs::read(std::env::current_exe()?)?);
+        Ok(Some(Self {
+            steam_build_id: build.build_id,
+            compiler_hash: hasher.finish(),
+        }))
+    }
+}
+
+/// Compile an installed game if its output is missing or out of date.
+fn refresh_game(
+    imaging: &RustImageProcessor,
+    game: Game,
+    source_path: &Path,
+    base_output: &Path,
+) -> Result<()> {
+    let provider = create_provider(source_path)?;
+    let version = crate::asset_source::detect_version(&provider, source_path, game, None)?
+        .context("The game version is unknown. Compile it with --game-version")?;
+    let stamp = InstalledStamp::current(&provider, game, source_path)?
+        .context("Steam has no manifest for the game")?;
+
+    let output = base_output.join(game.to_string()).join(&version);
+    if output.exists() {
+        let Ok(previous) = std::fs::read(output.join(InstalledStamp::FILE_NAME)) else {
+            println!(
+                "{game} {version}: keeping {}, which is not a full compilation of the installed game. Delete it to use the installed game",
+                output.display()
+            );
+            return Ok(());
+        };
+        if serde_json::from_slice(&previous).ok().as_ref() == Some(&stamp) {
+            println!("{game} {version}: up to date");
+            return Ok(());
+        }
+    }
+
+    let options = PackageOptions {
+        dry_run: false,
+        minimal: false,
+        goods_icons: false,
+        game_version: Some(version.clone()),
+    };
+    compile_game(
+        &provider,
+        imaging,
+        game,
+        &version,
+        &options,
+        Some(&stamp),
+        base_output,
+    )
+}
+
+/// Compile a game into its output directory.
+///
+/// The Wasm build embeds that directory, so an incomplete one breaks it.
+/// Replace the directory only after the compilation is successful.
+fn compile_game(
+    provider: &impl FileProvider,
+    imaging: &RustImageProcessor,
+    game: Game,
+    version: &str,
+    options: &PackageOptions,
+    stamp: Option<&InstalledStamp>,
+    base_output: &Path,
+) -> Result<()> {
+    println!("\n=== Compiling {game} {version} ===\n");
+    let staging = tempfile::Builder::new()
+        .prefix(".staging-")
+        .tempdir_in(base_output)?;
+    match game {
+        Game::Eu4 => {
+            Eu4AssetCompliler.compile_assets(provider, imaging, staging.path(), options)?;
+        }
+        Game::Eu5 => {
+            Eu5AssetCompiler.compile_assets(provider, imaging, staging.path(), options)?;
+        }
+        game => anyhow::bail!(
+            "Asset compilation is not supported for {game}. Use fetch-game to download it"
+        ),
+    }
+
+    let compiled = staging.path().join(game.to_string()).join(version);
+    if let Some(stamp) = stamp {
+        std::fs::write(
+            compiled.join(InstalledStamp::FILE_NAME),
+            serde_json::to_vec(stamp)?,
+        )?;
+    }
+    let game_output = base_output.join(game.to_string());
+    let output = game_output.join(version);
+    if output.exists() {
+        std::fs::remove_dir_all(&output)?;
+    }
+    std::fs::create_dir_all(&game_output)?;
+    std::fs::rename(&compiled, &output)
+        .with_context(|| format!("Failed to replace {}", output.display()))?;
+
+    println!("Asset processing completed successfully for {game} ({version})!");
+    Ok(())
 }

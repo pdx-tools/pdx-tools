@@ -1,6 +1,7 @@
 use clap::{Parser, Subcommand};
 use pdx_assets::{
-    BuildInfoArgs, BundleArgs, CompileArgs, FetchGameArgs, ImagesArgs, PackArgs, SteamBuildsArgs,
+    BuildInfoArgs, BundleArgs, CompileArgs, FetchGameArgs, ImagesArgs, InstalledArgs, PackArgs,
+    SteamBuildsArgs,
 };
 use std::{io::IsTerminal, process::ExitCode};
 use tracing_subscriber::{EnvFilter, filter::LevelFilter, fmt::format::FmtSpan};
@@ -19,6 +20,7 @@ enum Commands {
     Compile(CompileArgs),
     FetchGame(FetchGameArgs),
     Images(ImagesArgs),
+    Installed(InstalledArgs),
     Pack(PackArgs),
     SteamBuilds(SteamBuildsArgs),
 }
@@ -42,6 +44,7 @@ fn main() -> ExitCode {
         Commands::Compile(args) => args.run(),
         Commands::FetchGame(args) => args.run(),
         Commands::Images(args) => args.run(),
+        Commands::Installed(args) => args.run(),
         Commands::Pack(args) => args.run(),
         Commands::SteamBuilds(args) => args.run(),
     };

@@ -1,5 +1,6 @@
-use crate::{FileProvider, Game, parse_app_manifest};
+use crate::{FileProvider, Game, SteamBuildInfo, create_provider, parse_app_manifest};
 use anyhow::{Context, Result};
+use regex::bytes::Regex;
 use serde::Deserialize;
 use std::{collections::HashMap, path::Path};
 
@@ -57,8 +58,9 @@ pub fn latest_catalog_version(game: Game) -> Result<String> {
 }
 
 /// Find the asset version of a game source. Use, in sequence, the launcher
-/// settings, the declared version, the Steam beta branch, and a bundle file
-/// name such as `eu5-1.3.zip`. Return `None` if the version is unknown.
+/// settings, the declared version, the Steam beta branch, a bundle file name
+/// such as `eu5-1.3.zip`, and the EU5 executable. Return `None` if the version
+/// is unknown.
 pub fn detect_version<P: FileProvider + ?Sized>(
     provider: &P,
     source: &Path,
@@ -80,8 +82,8 @@ pub fn detect_version<P: FileProvider + ?Sized>(
         return Ok(declared);
     }
 
-    if let Some(branch) = steam_branch(provider, source, game)
-        && let Some(version) = branch.split('-').next()
+    if let Some(build) = steam_build(provider, source, game)
+        && let Some(version) = build.branch.split('-').next()
         && let Ok(version) = asset_version(version)
     {
         return Ok(Some(version));
@@ -97,17 +99,44 @@ pub fn detect_version<P: FileProvider + ?Sized>(
         })
         .flatten()
         .and_then(|version| asset_version(version).ok());
-    Ok(file_version)
+    if file_version.is_some() || game != Game::Eu5 {
+        return Ok(file_version);
+    }
+
+    // Do not read through `provider`: `bundle` packs each file that it reads.
+    let executable = create_provider(source)
+        .and_then(|provider| provider.read_file("binaries/eu5.exe"))
+        .ok();
+    executable
+        .and_then(|data| eu5_executable_version(&data))
+        .map(|version| asset_version(&version))
+        .transpose()
 }
 
-/// Read the Steam branch from the app manifest. The manifest is in the source
+/// Find the game version in the EU5 executable. An installation has no text
+/// file with the version, and Steam calls the newest release `public`.
+///
+/// The executable also contains the versions of its libraries. The game
+/// version is the one stored near the text that logs the version at startup.
+fn eu5_executable_version(executable: &[u8]) -> Option<String> {
+    const DISTANCE: usize = 1024;
+    let log_message = Regex::new("Exe Git Version").ok()?.find(executable)?;
+    let start = log_message.start().saturating_sub(DISTANCE);
+    let end = (log_message.end() + DISTANCE).min(executable.len());
+    let version = Regex::new(r"\x00(\d+\.\d+\.\d+)\x00")
+        .ok()?
+        .captures(&executable[start..end])?;
+    String::from_utf8(version[1].to_vec()).ok()
+}
+
+/// Read the Steam build from the app manifest. The manifest is in the source
 /// if fetch-game created it, otherwise it is in the Steam library that
 /// contains the game directory. A missing or invalid manifest gives `None`.
-fn steam_branch<P: FileProvider + ?Sized>(
+pub fn steam_build<P: FileProvider + ?Sized>(
     provider: &P,
     source: &Path,
     game: Game,
-) -> Option<String> {
+) -> Option<SteamBuildInfo> {
     let name = format!("appmanifest_{}.acf", game.steam_app_id());
     let manifest = provider
         .read_to_string(&format!("steamapps/{name}"))
@@ -116,7 +145,7 @@ fn steam_branch<P: FileProvider + ?Sized>(
             let steamapps = source.parent()?.parent()?;
             std::fs::read_to_string(steamapps.join(&name)).ok()
         })?;
-    parse_app_manifest(&manifest).ok().map(|info| info.branch)
+    parse_app_manifest(&manifest).ok()
 }
 
 #[cfg(test)]
@@ -158,6 +187,21 @@ mod tests {
         let provider = DirectoryProvider::new(&source);
         let version = detect_version(&provider, &source, Game::Eu5, None).unwrap();
         assert_eq!(version.as_deref(), Some("1.3"));
+    }
+
+    #[test]
+    fn reads_public_eu5_version_from_the_executable() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("binaries")).unwrap();
+        let mut executable = b"deflate\x001.2.13\x00".to_vec();
+        executable.extend([0xff; 2048]);
+        executable.extend(b"\x001.5.2\x00R\xc3\xado Salado\x00Exe Git Version: {} : {}\x00");
+        executable.extend([0xff; 2048]);
+        executable.extend(b"\x001.0.0\x00");
+        std::fs::write(dir.path().join("binaries/eu5.exe"), executable).unwrap();
+        let provider = DirectoryProvider::new(dir.path());
+        let version = detect_version(&provider, dir.path(), Game::Eu5, None).unwrap();
+        assert_eq!(version.as_deref(), Some("1.5"));
     }
 
     #[test]
