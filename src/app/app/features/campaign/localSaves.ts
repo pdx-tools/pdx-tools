@@ -34,7 +34,8 @@ export type LocalSaveEntry = Readonly<{
 }>;
 
 /** A save that was read before, such as a kept one. */
-export type KnownSave = Pick<LocalSaveEntry, "file" | "identity" | "kept">;
+export type KnownSave = Pick<LocalSaveEntry, "file" | "identity" | "kept"> &
+  Partial<Pick<LocalSaveEntry, "hash">>;
 
 /** The same write of the game under another name, such as a rotated autosave, is one save. */
 const fileKey = ({ size, lastModified }: File) => `${size}~${lastModified}`;
@@ -64,7 +65,7 @@ export function createLocalSaveRegistry(
     const byKey = new Map(
       state.entries.flatMap((x) => (x.game === game ? [[fileKey(x.file), x.id] as const] : [])),
     );
-    const selected = saves.map(({ file, identity, kept }) => {
+    const selected = saves.map(({ file, identity, kept, hash }) => {
       const id = byKey.get(fileKey(file)) ?? `local-${nextId++}`;
       byKey.set(fileKey(file), id);
       ids.set(file, id);
@@ -77,7 +78,7 @@ export function createLocalSaveRegistry(
         identity: identity ?? known?.identity ?? null,
         kept,
         problem: null,
-        hash: known?.hash ?? null,
+        hash: hash ?? known?.hash ?? null,
         // A selection makes a batch; a save that was read before is in none.
         batch: identity === null ? batch : (known?.batch ?? batch),
       });

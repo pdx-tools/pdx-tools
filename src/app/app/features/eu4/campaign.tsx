@@ -51,7 +51,12 @@ function useKeptCampaign(open: OpenSave | null) {
     void keptSaves(playthroughId).then((saves) =>
       localSaveRegistry.add(
         "eu4",
-        saves.map(({ identity, file }) => ({ identity, file, kept: true })),
+        saves.map(({ identity, file, past }) => ({
+          identity,
+          file,
+          kept: true,
+          hash: past?.hash,
+        })),
       ),
     );
   }, [playthroughId]);

@@ -1,4 +1,5 @@
 import { dayNumber, parseDate } from "@/features/timeline/date";
+import type { HistorySignature } from "@/wasm/wasm_eu4";
 import { toPlaythroughId } from "./types";
 import type { PlaythroughId, SaveIdentity } from "./types";
 
@@ -10,14 +11,24 @@ import type { PlaythroughId, SaveIdentity } from "./types";
  *
  * A copy never changes, and its name has all that a row, a mark or a list
  * needs. One whose size differs from its name was cut short, and is no copy.
+ * What the analysis of a save found is beside its copy, in `<copy>.past`.
  */
 export type KeptSave = Readonly<{
+  /** The name of the copy in the campaign's directory. */
+  copyName: string;
   identity: SaveIdentity & { playthroughId: PlaythroughId };
   /** The player's country in the save. */
   tag: string;
   country: string;
   /** The copy, with the file name of the save and the time that the game wrote it. */
   file: File;
+}>;
+
+/** What the analysis of a save found that says where the save stands in its campaign. */
+export type SavePast = Readonly<{
+  /** The hash of the save's content, as an upload has it. */
+  hash: string;
+  history: HistorySignature;
 }>;
 
 /** What the name of a copy says. */
@@ -30,6 +41,8 @@ export type CopyName = Readonly<{
   country: string;
   name: string;
 }>;
+
+const PAST = ".past";
 
 /** Text without what separates paths and the parts of a copy's name. */
 const plain = (text: string) => text.replace(/[/\\~]/g, "_");
@@ -73,8 +86,30 @@ async function isCopyOf(handle: FileSystemFileHandle, bytes: Uint8Array): Promis
 const asSave = (copy: File, { name, written }: CopyName) =>
   new File([copy], name, { lastModified: written });
 
+/** Write a file in full, or leave none. Only a worker can. */
+async function writeFile(
+  directory: FileSystemDirectoryHandle,
+  fileName: string,
+  bytes: Uint8Array<ArrayBuffer>,
+) {
+  const handle = await directory.getFileHandle(fileName, { create: true });
+  const access = await handle.createSyncAccessHandle();
+  try {
+    access.truncate(0);
+    access.write(bytes, { at: 0 });
+    access.flush();
+  } catch (error) {
+    access.close();
+    await directory.removeEntry(fileName);
+    throw error;
+  }
+  access.close();
+  return handle.getFile();
+}
+
 /**
- * Copy a save, unless this browser has a copy of it, and return the copy. Only a worker can call this. It throws a `QuotaExceededError` when the
+ * Copy a save, unless this browser has a copy of it, and return the copy.
+ * Only a worker can call this. It throws a `QuotaExceededError` when the
  * storage is full.
  */
 export async function keepCopy(
@@ -93,49 +128,79 @@ export async function keepCopy(
         return asSave(file, parseCopyName(entry.name, file.size) ?? copy);
       }
     }
-    const fileName = copyName(copy);
-    const handle = await directory.getFileHandle(fileName, { create: true });
-    const access = await handle.createSyncAccessHandle();
-    try {
-      access.truncate(0);
-      access.write(bytes, { at: 0 });
-      access.flush();
-    } catch (error) {
-      access.close();
-      await directory.removeEntry(fileName);
-      throw error;
-    }
-    access.close();
-    return asSave(await handle.getFile(), copy);
+    return asSave(await writeFile(directory, copyName(copy), bytes), copy);
   });
 }
 
-async function directoryCopies(
-  id: PlaythroughId,
-  directory: FileSystemDirectoryHandle,
-): Promise<KeptSave[]> {
-  const handles: FileSystemFileHandle[] = [];
+/**
+ * Keep what the analysis of `file` found beside its copy, if there is one.
+ * Only a worker can call this.
+ */
+export async function keepPast(id: PlaythroughId, file: File, { hash, history }: SavePast) {
+  await withCampaign(id, async () => {
+    const campaigns = await campaignsDirectory(false);
+    const directory = await campaigns.getDirectoryHandle(directoryName(id));
+    for await (const name of directory.keys()) {
+      if (name.endsWith(PAST)) continue;
+      if (parseCopyName(name, file.size)?.written !== file.lastModified) continue;
+      const record = new Blob([`${hash}\n`, history]);
+      await writeFile(directory, name + PAST, new Uint8Array(await record.arrayBuffer()));
+      return;
+    }
+  });
+}
+
+async function readPast(handle: FileSystemFileHandle | undefined): Promise<SavePast | null> {
+  if (handle === undefined) return null;
+  const bytes = new Uint8Array(await (await handle.getFile()).arrayBuffer());
+  const end = bytes.indexOf("\n".charCodeAt(0));
+  if (end < 0) return null;
+  const hash = new TextDecoder().decode(bytes.subarray(0, end));
+  return { hash, history: bytes.slice(end + 1) as HistorySignature };
+}
+
+/** The files of a campaign's directory, by name. */
+async function filesOf(directory: FileSystemDirectoryHandle) {
+  const files = new Map<string, FileSystemFileHandle>();
   for await (const handle of directory.values()) {
-    if (handle.kind === "file") handles.push(handle);
+    if (handle.kind === "file") files.set(handle.name, handle);
   }
+  return files;
+}
+
+async function copiesOf(
+  id: PlaythroughId,
+  files: ReadonlyMap<string, FileSystemFileHandle>,
+): Promise<KeptSave[]> {
   const saves = await Promise.all(
-    handles.map(async (handle): Promise<KeptSave[]> => {
+    [...files].map(async ([copyName, handle]): Promise<KeptSave[]> => {
+      if (copyName.endsWith(PAST)) return [];
       const file = await handle.getFile();
-      const copy = parseCopyName(handle.name, file.size);
+      const copy = parseCopyName(copyName, file.size);
       const date = copy && parseDate(copy.date);
       if (!date) return [];
       const { tag, country } = copy;
-      return [{ identity: { playthroughId: id, date }, tag, country, file: asSave(file, copy) }];
+      const identity = { playthroughId: id, date };
+      return [{ copyName, identity, tag, country, file: asSave(file, copy) }];
     }),
   );
   return saves.flat();
 }
 
-/** The kept saves of a campaign, in no order. */
-export async function keptSaves(id: PlaythroughId): Promise<KeptSave[]> {
+/** The kept saves of a campaign, in no order, each with its past if analysis read it. */
+export async function keptSaves(
+  id: PlaythroughId,
+): Promise<(KeptSave & { past: SavePast | null })[]> {
   try {
     const campaigns = await campaignsDirectory(false);
-    return await directoryCopies(id, await campaigns.getDirectoryHandle(directoryName(id)));
+    const files = await filesOf(await campaigns.getDirectoryHandle(directoryName(id)));
+    const saves = await copiesOf(id, files);
+    return await Promise.all(
+      saves.map(async (save) => ({
+        ...save,
+        past: await readPast(files.get(save.copyName + PAST)),
+      })),
+    );
   } catch {
     // Nothing of it was kept, or a browser without private files, such as a private window.
     return [];
@@ -163,7 +228,7 @@ export async function keptCampaigns(): Promise<KeptCampaign[]> {
   for await (const [name, directory] of campaigns.entries()) {
     const playthroughId = playthroughOf(name);
     if (directory.kind !== "directory" || playthroughId === null) continue;
-    const saves = await directoryCopies(playthroughId, directory);
+    const saves = await copiesOf(playthroughId, await filesOf(directory));
     if (saves.length === 0) continue;
     const latest = saves.reduce((a, b) => (compareWritten(a, b) < 0 ? b : a));
     const size = saves.reduce((sum, { file }) => sum + file.size, 0);

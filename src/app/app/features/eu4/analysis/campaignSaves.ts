@@ -1,4 +1,4 @@
-import { localSaveRegistry } from "@/features/campaign/localSaves";
+import { isUnread as isUnreadEntry, localSaveRegistry } from "@/features/campaign/localSaves";
 import type { LocalSaveEntry } from "@/features/campaign/localSaves";
 import type { CampaignAnalysisState } from "@/features/campaign/analysis/analysisState";
 import type { CampaignUpload } from "@/features/campaign/analysis/analyzeCampaign";
@@ -34,7 +34,7 @@ export function analysisCandidates(saves: readonly CampaignSave[]): CampaignSave
   return saves.filter((save) => save.membership !== "different");
 }
 
-/** The registry entries of the candidates that analysis has not read. */
+/** The registry entries of the candidates that analysis has not read, once their copies are made. */
 export function pendingEntries(
   saves: readonly CampaignSave[],
   state: Pick<CampaignAnalysisState, "sources" | "snapshots">,
@@ -43,7 +43,9 @@ export function pendingEntries(
   return analysisCandidates(saves).flatMap((save) => {
     const entry = save.source.kind === "local" && save.source.entryId;
     const current = entry ? localSaveRegistry.get(entry) : undefined;
-    return current && !isEntryAnalyzed(current, state.sources, stored) ? [current] : [];
+    return current && !isUnreadEntry(current) && !isEntryAnalyzed(current, state.sources, stored)
+      ? [current]
+      : [];
   });
 }
 

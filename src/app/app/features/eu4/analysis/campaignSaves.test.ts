@@ -1,10 +1,12 @@
 import { beforeEach, expect, it, vi } from "vitest";
+import type * as LocalSaves from "@/features/campaign/localSaves";
 import type { LocalSaveEntry } from "@/features/campaign/localSaves";
 import type { CampaignSave } from "@/features/campaign/types";
 import type { Eu4SnapshotDescriptor } from "./analysisTypes";
 
 const mocks = vi.hoisted(() => ({ entries: new Map<string, LocalSaveEntry>() }));
-vi.mock("@/features/campaign/localSaves", () => ({
+vi.mock("@/features/campaign/localSaves", async (importOriginal) => ({
+  ...(await importOriginal<typeof LocalSaves>()),
   localSaveRegistry: { get: (id: string) => mocks.entries.get(id) },
 }));
 import type { CampaignAnalysisState } from "@/features/campaign/analysis/analysisState";
@@ -20,8 +22,8 @@ const entry = (id: string): LocalSaveEntry => ({
   id,
   game: "eu4",
   file: new File(["save"], `${id}.eu4`),
-  identity: null,
-  kept: null,
+  identity: { playthroughId: null, date: { year: 1444, month: 11, day: 11 } },
+  kept: true,
   problem: null,
   hash: null,
   batch: 0,
