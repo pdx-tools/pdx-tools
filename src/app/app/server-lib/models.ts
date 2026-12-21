@@ -69,14 +69,15 @@ export const headerMetadata = z
     };
   });
 
-export const uploadMetadata = z
-  .object({
-    aar: z
-      .string()
-      .max(5000)
-      .nullish()
-      .transform((x) => x ?? ""),
-    filename: filename(),
+/** The details of a save that its owner writes, at upload or in a later edit */
+const saveDetails = z.object({
+  aar: z.string().max(5000),
+  filename: filename(),
+});
+
+export const uploadMetadata = saveDetails
+  .extend({
+    aar: saveDetails.shape.aar.nullish().transform((x) => x ?? ""),
     content_type: contentType(),
   })
   .transform(({ content_type, ...rest }) => ({
@@ -86,6 +87,14 @@ export const uploadMetadata = z
 
 export type UploadMetadaInput = z.input<typeof uploadMetadata>;
 export type UploadMetadata = z.infer<typeof uploadMetadata>;
+
+/** An edit to an uploaded save. An absent field keeps its value, and a null AAR removes it. */
+export const savePatch = saveDetails.partial().extend({
+  aar: saveDetails.shape.aar.nullish(),
+  leaderboard_qualified: z.boolean().optional(),
+});
+
+export type SavePatchInput = z.input<typeof savePatch>;
 
 /**
  * Metadata for an EU5 upload, carried in request headers so that the body is

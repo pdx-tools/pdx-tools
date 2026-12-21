@@ -6,6 +6,7 @@ import { ValidationError } from "@/server-lib/errors";
 import { getSave } from "@/server-lib/fn/save";
 import { captureEvent } from "@/server-lib/posthog";
 import { withCore } from "@/server-lib/middleware";
+import { savePatch } from "@/server-lib/models";
 import { pdxStorage } from "@/server-lib/storage";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
@@ -13,18 +14,6 @@ import type { Route } from "./+types/api.saves.$saveId";
 
 const SaveParam = z.object({
   saveId: z.string(),
-});
-
-const PatchBody = z.object({
-  aar: z
-    .string()
-    .nullish()
-    .transform((x) => x ?? undefined),
-  filename: z
-    .string()
-    .nullish()
-    .transform((x) => x ?? undefined),
-  leaderboard_qualified: z.boolean().optional(),
 });
 
 export const loader = withCore(
@@ -40,21 +29,17 @@ export const action = withCore(
     const session = await getAuth({ request, context });
     switch (request.method) {
       case "PATCH": {
-        const body = await request.json();
-        const data = PatchBody.safeParse(body);
-        if (!data.success) {
-          throw new ValidationError("unable to parse patch props");
+        const body: unknown = await request.json().catch(() => {
+          throw new ValidationError("request body is not valid JSON");
+        });
+        const { leaderboard_qualified: leaderboardQualified, ...details } = savePatch.parse(body);
+        const updates = { ...details, leaderboardQualified };
+        if (Object.values(updates).every((x) => x === undefined)) {
+          throw new ValidationError("no changes to the save were given");
         }
 
-        const updates = {
-          ...data.data,
-          leaderboardQualified: data.data.leaderboard_qualified,
-        };
-
         // Leaderboard changes should be restricted to very privileged users.
-        const wantsLeaderboardChange = data.data.leaderboard_qualified !== undefined;
-
-        if (wantsLeaderboardChange) {
+        if (leaderboardQualified !== undefined) {
           ensurePermissions(session, "savefile:leaderboard-qualification");
         }
 
@@ -69,8 +54,8 @@ export const action = withCore(
         });
 
         const eventProps: Record<string, string> = { key: params.saveId };
-        if (data.data.leaderboard_qualified !== undefined) {
-          eventProps.leaderboard_qualified = String(data.data.leaderboard_qualified);
+        if (leaderboardQualified !== undefined) {
+          eventProps.leaderboard_qualified = String(leaderboardQualified);
         }
         captureEvent({
           userId: session.id,
