@@ -55,6 +55,8 @@ type CampaignSaveSource = Readonly<
       entryId: string | null;
       /** An uploader associated with this timeline date. */
       uploadedBy: string | null;
+      /** As `LocalSaveEntry.kept`. */
+      kept: boolean | null;
     }
   | { kind: "upload"; saveId: string; uploaderId: string | null; userName: string }
 >;

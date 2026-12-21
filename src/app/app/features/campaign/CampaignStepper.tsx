@@ -8,11 +8,9 @@ import { sectionLabel } from "@/components/game/SectionTitle";
 import { Tooltip } from "@/components/Tooltip";
 import { isTypingTarget } from "@/features/timeline/controller";
 import { formatLongDate } from "@/features/timeline/date";
-import { toast } from "@/lib/toast";
 import { useCampaign } from "./CampaignProvider";
-import { useCampaignListAction } from "./CampaignListAction";
 import { SaveList } from "./SaveList";
-import { openCampaignSave } from "./openSave";
+import { openCampaignSave, toastOpenFailure } from "./openSave";
 import type { CampaignNav } from "./useCampaignNav";
 import { openFailureText, saveProblemText, saveSourceText } from "./saveText";
 import type { CampaignSave, OpenFailure } from "./types";
@@ -170,22 +168,19 @@ function CampaignSectionContent({ nav, className }: { nav: CampaignNav; classNam
 /** Compact campaign navigation with access to the save list. */
 export function CampaignStepper() {
   const nav = useCampaign();
-  if (nav === null || nav.saves.length < 2) return null;
+  if (nav === null) return null;
   return <CampaignStepperContent nav={nav} />;
 }
 
 function CampaignStepperContent({ nav }: { nav: CampaignNav }) {
   const step = useStep(nav, (save, failure) => {
-    if (failure !== null && failure.kind !== "load") {
-      toast.error(`Could not open the save of ${formatLongDate(save.date)}`, {
-        description: openFailureText(failure),
-      });
-    }
+    if (failure !== null) toastOpenFailure(save, failure);
   });
 
+  const steps: Direction[] = nav.saves.length > 1 ? ["previous", "next"] : [];
   return (
     <div role="group" aria-label="Campaign saves" className="flex items-center">
-      {(["previous", "next"] as const).map((direction) => {
+      {steps.map((direction) => {
         const save = direction === "previous" ? nav.previous : nav.next;
         const button = (
           <GameButton
@@ -234,7 +229,6 @@ function CampaignListButton({
   children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
-  const action = useCampaignListAction();
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <Popover.Trigger asChild>
@@ -251,27 +245,13 @@ function CampaignListButton({
         </button>
       </Popover.Trigger>
       <Popover.Content
+        aria-label="Saves"
         side="top"
         sideOffset={10}
         collisionPadding={16}
         className="w-72 max-w-[calc(100vw-32px)] rounded-panel border border-game-line-strong bg-game-panel-2 font-game-ui shadow-xl"
       >
-        <p className={cx("px-3 pt-3", sectionLabel)}>Campaign</p>
         <SaveList nav={nav} saves={nav.saves} onOpen={() => setOpen(false)} />
-        {action && (
-          <div className="border-t border-game-line px-3 py-2">
-            <GameButton
-              variant="ghost"
-              className="w-full"
-              onClick={() => {
-                setOpen(false);
-                action.run();
-              }}
-            >
-              {action.label}
-            </GameButton>
-          </div>
-        )}
       </Popover.Content>
     </Popover>
   );

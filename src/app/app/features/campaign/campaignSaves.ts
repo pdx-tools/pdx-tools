@@ -95,7 +95,12 @@ export function mergeCampaign({
         date,
         name: entry.file.name,
         isOpen: entry === openEntry,
-        source: { kind: "local", entryId: entry.id, uploadedBy: uploadedBy.get(entry) ?? null },
+        source: {
+          kind: "local",
+          entryId: entry.id,
+          uploadedBy: uploadedBy.get(entry) ?? null,
+          kept: entry.kept,
+        },
         membership,
         problem: entry.problem,
       },
@@ -119,7 +124,7 @@ export function mergeCampaign({
                 uploaderId: open.source.uploaderId,
                 userName: "",
               }
-            : { kind: "local", entryId: null, uploadedBy: null },
+            : { kind: "local", entryId: null, uploadedBy: null, kept: null },
         membership: "same",
         problem: null,
       },

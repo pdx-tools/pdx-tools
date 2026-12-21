@@ -41,11 +41,17 @@ export function CampaignProvider({ open, adapter, loadError, children }: Campaig
   );
 }
 
-/** Hide campaign controls until another save is available or pending. */
+/**
+ * Whether a campaign has controls: with several saves, while files are read,
+ * and for a local EU4 save, which the browser keeps.
+ */
+const hasControls = ({ game, saves, pending }: CampaignNav) =>
+  saves.length > 1 || pending > 0 || (game === "eu4" && saves[0]?.source.kind === "local");
+
+/** Hide campaign controls until there is something to go to, or to come back to. */
 export function useCampaign(): CampaignNav | null {
   const nav = useContext(CampaignContext);
-  if (nav === null) return null;
-  return nav.saves.length > 1 || nav.pending > 0 ? nav : null;
+  return nav && hasControls(nav) ? nav : null;
 }
 
 /** Campaign navigation, also when the open save is the only save of its campaign. */
@@ -56,6 +62,5 @@ export function useCampaignNavigation(): CampaignNav | null {
 /** Timeline dates stay stable until the newly selected files have been identified. */
 export function useCampaignTimeline(): CampaignNav | null {
   const nav = useContext(CampaignTimelineContext);
-  if (nav === null) return null;
-  return nav.saves.length > 1 || nav.pending > 0 ? nav : null;
+  return nav && hasControls(nav) ? nav : null;
 }

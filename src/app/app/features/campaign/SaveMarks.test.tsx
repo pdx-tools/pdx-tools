@@ -6,7 +6,7 @@ const mocks = vi.hoisted(() => ({ saves: [] as CampaignSave[] }));
 vi.mock("./CampaignProvider", () => ({
   useCampaignTimeline: () => ({ saves: mocks.saves, opening: null }),
 }));
-vi.mock("./SaveList", () => ({ SaveList: () => null }));
+vi.mock("./SaveList", () => ({ SaveList: () => "the list" }));
 vi.mock("@/components/Popover", () => ({
   Popover: Object.assign(({ children }: { children: React.ReactNode }) => children, {
     Trigger: ({ children }: { children: React.ReactNode }) => children,
@@ -21,7 +21,7 @@ const save = (key: string, day = 1): CampaignSave => ({
   name: `${key}.eu5`,
   date: { ...start, day },
   isOpen: false,
-  source: { kind: "local", entryId: key, uploadedBy: null },
+  source: { kind: "local", entryId: key, uploadedBy: null, kept: null },
   membership: "same",
   problem: null,
 });
@@ -63,6 +63,13 @@ it("shows a single pending save before analysis and changes its bookmark when re
   expect(ready).toContain("fill-game-ink-300");
 });
 
+it("lists the saves of a mark only when it has several", () => {
+  mocks.saves = [save("first"), save("apart", 50)];
+  expect(renderToString(<Track />)).not.toContain("the list");
+  mocks.saves = [save("first"), save("second")];
+  expect(renderToString(<Track />)).toContain("the list");
+});
+
 it("reports every status in a grouped bookmark", () => {
   mocks.saves = [save("first"), save("second", 2), save("third", 3)];
   const partial = renderToString(
@@ -74,7 +81,6 @@ it("reports every status in a grouped bookmark", () => {
 });
 
 it("preserves ordinary campaign bookmarks when analytical status is not requested", () => {
-  expect(renderToString(<Track />)).toBe("");
   mocks.saves.push(save("second", 2));
   const normal = renderToString(<Track />);
   expect(normal).not.toContain("data-analysis");

@@ -31,7 +31,7 @@ const local = (id: string, membership: CampaignSave["membership"] = "unknown"): 
   date: { year: 1444, month: 11, day: id.charCodeAt(0) % 28 },
   name: `${id}.eu4`,
   isOpen: false,
-  source: { kind: "local", entryId: id, uploadedBy: null },
+  source: { kind: "local", entryId: id, uploadedBy: null, kept: null },
   membership,
   problem: null,
 });
