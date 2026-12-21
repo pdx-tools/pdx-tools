@@ -3,24 +3,21 @@ use eu4game::Eu4GameError;
 use eu4game::shared::Eu4Parser;
 use eu4save::Eu4Date;
 use pdx_tokens::FlatResolver;
+use rstest::rstest;
 
-#[test]
-fn content_hash_is_stable() {
-    let hash = |name| {
-        Eu4Parser::new()
-            .with_hash(true)
-            .parse(&request(name))
-            .unwrap()
-            .hash
-    };
-    assert_eq!(
-        hash("kandy2.bin.eu4").as_deref(),
-        Some("DnGiLWsUVfqeib5qNqeiJzJlO84vUmYtdIwvJy0zj1o=")
-    );
-    assert_eq!(
-        hash("PREMADE1.eu4.zst").as_deref(),
-        Some("j/HkF1HFvJWMfAEwRPnj2naBh7Y+QoBx6RTj07nn1ck=")
-    );
+/// The browser hashes a save as the game wrote it, and the server hashes the
+/// save as [`pdx_save_codec`] encoded it for upload.
+#[rstest]
+#[case::ironman("kandy2.bin.eu4", "DnGiLWsUVfqeib5qNqeiJzJlO84vUmYtdIwvJy0zj1o=")]
+#[case::zipped_text("PREMADE2.eu4", "EtxUdRTtSjyrN1RD/K7JFccFhdA9VxUFmzVvkrksP/4=")]
+#[case::text("PREMADE1.eu4.zst", "j/HkF1HFvJWMfAEwRPnj2naBh7Y+QoBx6RTj07nn1ck=")]
+fn content_hash_is_stable(#[case] name: &str, #[case] expected: &str) {
+    let hash = |data: &[u8]| Eu4Parser::new().with_hash(true).parse(data).unwrap().hash;
+    let local = pdx_save_codec::download(request(name)).unwrap();
+    assert_eq!(hash(&local).as_deref(), Some(expected));
+    let upload = pdx_save_codec::compress(local.clone()).unwrap();
+    assert_ne!(upload, local);
+    assert_eq!(hash(&upload).as_deref(), Some(expected));
 }
 
 #[test]

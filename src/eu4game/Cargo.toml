@@ -44,4 +44,5 @@ wasm-bindgen = { workspace = true, optional = true }
 
 [dev-dependencies]
 pdx-fixtures = { workspace = true }
+pdx-save-codec = { workspace = true }
 rstest = { workspace = true }

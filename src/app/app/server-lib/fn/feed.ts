@@ -374,6 +374,8 @@ export async function getFeed(db: DbConnection, params: FeedParams) {
 /**
  * The newest uploads of one campaign, newest first, up to
  * `CAMPAIGN_SAVE_LIMIT`. `truncated` is true when the campaign has more.
+ * `hash` is of the save's uncompressed content, so it equals the content hash
+ * that the browser computes for a local copy of the save.
  */
 export async function getCampaignSaves(
   db: DbConnection,
@@ -386,7 +388,7 @@ export async function getCampaignSaves(
   const userName = userView.userName;
   const join = eq(table.users.userId, s.userId);
 
-  const saves: FeedSave[] =
+  const saves: (FeedSave & { hash: string })[] =
     game === "eu4"
       ? (
           await db
@@ -396,7 +398,7 @@ export async function getCampaignSaves(
             .where(where)
             .orderBy(order)
             .limit(CAMPAIGN_SAVE_LIMIT + 1)
-        ).map((row) => toEu4Save(row.save, row.userName))
+        ).map((row) => ({ ...toEu4Save(row.save, row.userName), hash: row.save.hash }))
       : (
           await db
             .select({ save: table.eu5Saves, userName })
@@ -405,7 +407,7 @@ export async function getCampaignSaves(
             .where(where)
             .orderBy(order)
             .limit(CAMPAIGN_SAVE_LIMIT + 1)
-        ).map((row) => toEu5Save(row.save, row.userName));
+        ).map((row) => ({ ...toEu5Save(row.save, row.userName), hash: row.save.hash }));
   return {
     saves: saves.slice(0, CAMPAIGN_SAVE_LIMIT),
     truncated: saves.length > CAMPAIGN_SAVE_LIMIT,
