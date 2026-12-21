@@ -12,7 +12,7 @@
 use pdx_map::{
     Clock, GpuColor, GpuLocationIdx, GpuSurfaceContext, InteractionController, KeyboardKey,
     LocationArrays, LocationFlags, LogicalPoint, LogicalSize, MouseButton, PhysicalSize, R16,
-    SpatialIndex, SurfaceMapRenderer, World, WorldLength, WorldTiles, default_clock,
+    RenderError, SpatialIndex, SurfaceMapRenderer, World, WorldLength, WorldTiles, default_clock,
 };
 use std::{error::Error, path::Path, sync::Arc, time::Duration};
 use winit::{
@@ -101,6 +101,14 @@ struct App {
     view: Option<MapView>,
 }
 
+impl App {
+    /// Close the window while the event loop that it belongs to still runs.
+    fn close(&mut self, event_loop: &ActiveEventLoop) {
+        self.view = None;
+        event_loop.exit();
+    }
+}
+
 impl ApplicationHandler for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.view.is_none() {
@@ -113,8 +121,13 @@ impl ApplicationHandler for App {
             return;
         };
         match event {
-            WindowEvent::CloseRequested => event_loop.exit(),
-            WindowEvent::RedrawRequested => view.draw(),
+            WindowEvent::CloseRequested => self.close(event_loop),
+            WindowEvent::RedrawRequested => {
+                if let Err(error) = view.draw() {
+                    eprintln!("failed to draw the map: {error}");
+                    self.close(event_loop);
+                }
+            }
             event => view.on_input(event),
         }
     }
@@ -129,7 +142,7 @@ struct MapView {
     owners: Vec<usize>,
     index: SpatialIndex,
     hovered: Option<R16>,
-    /// Where the left button went down
+    /// Where the left button went down, until the cursor drags the map
     pressed_at: Option<LogicalPoint<f32>>,
     clock: Box<dyn Clock>,
     last_frame: Duration,
@@ -198,6 +211,10 @@ impl MapView {
                 let position = position.to_logical(self.window.scale_factor());
                 self.input
                     .on_cursor_move(LogicalPoint::new(position.x, position.y));
+                let cursor = self.input.cursor_position();
+                self.pressed_at = self.pressed_at.filter(|start| {
+                    (cursor.x - start.x).hypot(cursor.y - start.y) < CLICK_DISTANCE
+                });
                 self.hover(Some(self.location_under_cursor()));
             }
             WindowEvent::CursorLeft { .. } => self.hover(None),
@@ -220,6 +237,17 @@ impl MapView {
                     }
                 }
             }
+            // The release of a held key can go to another window
+            WindowEvent::Focused(false) => {
+                for key in [
+                    KeyboardKey::KeyW,
+                    KeyboardKey::KeyA,
+                    KeyboardKey::KeyS,
+                    KeyboardKey::KeyD,
+                ] {
+                    self.input.on_key_up(key);
+                }
+            }
             _ => {}
         }
 
@@ -230,12 +258,9 @@ impl MapView {
 
     fn on_left_button(&mut self, pressed: bool) {
         self.input.on_mouse_button(MouseButton::Left, pressed);
-        let cursor = self.input.cursor_position();
         if pressed {
-            self.pressed_at = Some(cursor);
-        } else if let Some(start) = self.pressed_at.take()
-            && (cursor.x - start.x).hypot(cursor.y - start.y) < CLICK_DISTANCE
-        {
+            self.pressed_at = Some(self.input.cursor_position());
+        } else if self.pressed_at.take().is_some() {
             self.change_owner(self.location_under_cursor());
         }
     }
@@ -288,7 +313,7 @@ impl MapView {
         self.map.update_locations(&self.locations);
     }
 
-    fn draw(&mut self) {
+    fn draw(&mut self) -> Result<(), RenderError> {
         let now = self.clock.now();
         self.input.tick(now.saturating_sub(self.last_frame));
         self.last_frame = now;
@@ -301,14 +326,13 @@ impl MapView {
         // Zoomed far out, the borders of locations would hide their colors
         self.map
             .set_location_borders(self.input.zoom_level() > 0.75);
-        self.map
-            .render(self.input.viewport_bounds())
-            .expect("draw the map");
+        self.map.render(self.input.viewport_bounds())?;
 
         // A held key moves the map until its release
         if self.input.keyboard_active() {
             self.window.request_redraw();
         }
+        Ok(())
     }
 }
 
