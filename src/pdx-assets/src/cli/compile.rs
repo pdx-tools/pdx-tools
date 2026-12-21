@@ -273,8 +273,12 @@ fn compile_game(
         std::fs::rename(&output, &previous)
             .with_context(|| format!("Failed to replace {}", output.display()))?;
     }
-    std::fs::rename(&compiled, &output)
-        .with_context(|| format!("Failed to replace {}", output.display()))?;
+    if let Err(err) = std::fs::rename(&compiled, &output) {
+        if previous.exists() {
+            std::fs::rename(&previous, &output)?;
+        }
+        return Err(err).with_context(|| format!("Failed to replace {}", output.display()));
+    }
 
     // A minimal compilation keeps the shared images of a previous full one.
     let shared = previous.join("common");
