@@ -1,4 +1,5 @@
 import { fetchOk, fetchOkJson } from "@/lib/fetch";
+import { check } from "@/lib/isPresent";
 import { googleIdToken } from "./google-auth";
 import type { ParseResult } from "./save-parsing-types";
 export type * from "./save-parsing-types";
@@ -36,7 +37,7 @@ export type Eu5ParsedMetadata = {
 export const parseApiFromEnv = (
   env: Pick<CloudflareWorkerEnv, "PARSE_API_ENDPOINT" | "PARSE_API_SA_KEY">,
 ): ParseApiConfig => ({
-  endpoint: env.PARSE_API_ENDPOINT,
+  endpoint: check(env.PARSE_API_ENDPOINT, "missing parse api endpoint"),
   serviceAccountKey: env.PARSE_API_SA_KEY || undefined,
 });
 

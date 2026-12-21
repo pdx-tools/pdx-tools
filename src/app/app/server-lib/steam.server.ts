@@ -1,5 +1,6 @@
 import { ValidationError } from "./errors";
 import { fetchOk, fetchOkJson } from "@/lib/fetch";
+import { check } from "@/lib/isPresent";
 import { log } from "./logging";
 import { z } from "zod";
 import { getCloudflare } from "./cloudflare-context";
@@ -94,7 +95,7 @@ export const pdxSteam = ({ context }: { context: PdxRouteContext }) => {
     },
     getPlayerName: async (steamUid: string) => {
       const params = new URLSearchParams([
-        ["key", apiKey],
+        ["key", check(apiKey, "missing steam api key")],
         ["steamids", steamUid],
       ]);
       const body = await fetchOkJson(
