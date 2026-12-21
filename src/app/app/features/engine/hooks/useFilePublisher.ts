@@ -1,83 +1,24 @@
 import type { FileKind } from "@/hooks/useFileDrop";
 import { extensionType, useEngineActions } from "../engineStore";
 import type { SaveGameInput } from "../engineStore";
-import { localSaveInput, registerLocalSaves } from "@/features/campaign/localSaves";
-import { localSaveName } from "@/features/campaign/types";
-import type { LocalSaveRef } from "@/features/campaign/types";
+import { localSaveInput, localSaveRegistry } from "@/features/campaign/localSaves";
 import { captureException } from "@/lib/captureException";
 import { getErrorMessage } from "@/lib/getErrorMessage";
 import { toast } from "@/lib/toast";
 
-type AnalyzeInput = FileKind;
-
-async function inputSaveGame(input: AnalyzeInput): Promise<SaveGameInput> {
-  const game = extensionType(input.file.name);
-  switch (game) {
-    case "vic3":
-    case "eu4": {
-      if (input.kind === "handle") {
-        const name = (await input.file.getFile()).name;
-        return {
-          kind: game,
-          data: {
-            kind: "handle",
-            file: input.file,
-            name,
-          },
-        };
-      } else {
-        return {
-          kind: game,
-          data: input,
-        };
-      }
-    }
-    case "eu5": {
-      if (input.kind === "handle") {
-        const name = (await input.file.getFile()).name;
-        return {
-          kind: "eu5",
-          data: {
-            kind: "handle",
-            file: input.file,
-            name,
-          },
-        };
-      } else {
-        return {
-          kind: "eu5",
-          data: input,
-        };
-      }
-    }
-    case "ck3":
-    case "hoi4":
-    case "imperator": {
-      const file = input.kind === "handle" ? await input.file.getFile() : input.file;
-      return {
-        kind: game,
-        file,
-      };
-    }
-    default: {
-      const file = input.kind === "handle" ? await input.file.getFile() : input.file;
-      return {
-        kind: game,
-        file,
-      };
-    }
-  }
-}
-
-type ResolvedFile = { input: AnalyzeInput; ref: LocalSaveRef; lastModified: number };
-
-async function resolveFile(input: AnalyzeInput): Promise<ResolvedFile> {
-  if (input.kind === "file") {
-    return { input, ref: input, lastModified: input.file.lastModified };
-  }
-  const file = await input.file.getFile();
-  const ref: LocalSaveRef = { kind: "handle", file: input.file, name: file.name };
-  return { input, ref, lastModified: file.lastModified };
+/**
+ * The files of a selection, without those that can't be read, unless that is
+ * all of them. A `File` keeps to what the game wrote by now: a later write
+ * makes it unreadable.
+ */
+export async function selectedFiles(inputs: readonly FileKind[]): Promise<File[]> {
+  const results = await Promise.allSettled(
+    inputs.map(async (x) => (x.kind === "handle" ? x.file.getFile() : x.file)),
+  );
+  const files = results.flatMap((x) => (x.status === "fulfilled" ? [x.value] : []));
+  const failure = results.find((x) => x.status === "rejected");
+  if (files.length === 0 && failure !== undefined) throw failure.reason;
+  return files;
 }
 
 /**
@@ -87,45 +28,28 @@ async function resolveFile(input: AnalyzeInput): Promise<ResolvedFile> {
 export type OpenChoice = "newest" | "first";
 
 /** Register campaign files and return the candidate to open first. */
-async function publishFiles(
-  inputs: AnalyzeInput[],
-  open: OpenChoice,
-): Promise<SaveGameInput | null> {
-  // One unreadable file must not block the other selected files.
-  const results = await Promise.allSettled(inputs.map(resolveFile));
-  const files = results.flatMap((x) => (x.status === "fulfilled" ? [x.value] : []));
-  if (files.length === 0) {
-    const failure = results.find((x) => x.status === "rejected");
-    if (failure !== undefined) throw failure.reason;
-  }
-  const latest =
+async function publishFiles(inputs: FileKind[], open: OpenChoice): Promise<SaveGameInput | null> {
+  const files = await selectedFiles(inputs);
+  if (files.length === 0) return null;
+  const opened =
     open === "first"
-      ? (files[0] ?? null)
-      : files.reduce<ResolvedFile | null>(
-          (best, file) => (best === null || file.lastModified > best.lastModified ? file : best),
-          null,
-        );
-  if (latest === null) return null;
+      ? files[0]
+      : files.reduce((best, file) => (file.lastModified > best.lastModified ? file : best));
 
-  const game = extensionType(localSaveName(latest.ref));
-  if (game !== "eu4" && game !== "eu5") {
-    return inputSaveGame(latest.input);
-  }
-
-  const ofGame = files.filter((file) => extensionType(localSaveName(file.ref)) === game);
-  const entries = await registerLocalSaves(
+  const game = extensionType(opened.name);
+  if (game === "vic3") return { kind: game, data: { kind: "file", file: opened } };
+  if (game !== "eu4" && game !== "eu5") return { kind: game, file: opened };
+  localSaveRegistry.register(
     game,
-    ofGame.map((file) => file.ref),
+    files.filter((file) => extensionType(file.name) === game),
   );
-  // Use the registered reference to preserve the local entry ID.
-  const opened = entries[ofGame.indexOf(latest)];
-  return localSaveInput(game, opened.ref);
+  return localSaveInput(game, opened);
 }
 
 /** Register dropped or selected saves, and open one of them. */
 export function useFilePublisher() {
   const { fileInput } = useEngineActions();
-  return async (input: AnalyzeInput | AnalyzeInput[], open: OpenChoice = "newest") => {
+  return async (input: FileKind | FileKind[], open: OpenChoice = "newest") => {
     const save = await publishFiles(Array.isArray(input) ? input : [input], open);
     if (save === null) return;
     fileInput(save);
@@ -138,7 +62,7 @@ export function useFilePublisher() {
  */
 export function useSaveOpener() {
   const publishFile = useFilePublisher();
-  return (input: AnalyzeInput | AnalyzeInput[], open?: OpenChoice) => {
+  return (input: FileKind | FileKind[], open?: OpenChoice) => {
     publishFile(input, open).catch((error: unknown) => {
       captureException(error);
       toast.error("Unable to open save", { description: getErrorMessage(error), duration: 5000 });

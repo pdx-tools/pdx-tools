@@ -1,6 +1,6 @@
 use crate::models::{
     AchievementCompatibility, AchievementsScore, CompletedAchievement, CountryInfo, GameVersion,
-    GreatPower, LocalizedTag, PlayerHistory, Reparse, SaveInfo, SaveMode, TagTransition,
+    GreatPower, LocalizedTag, PlayerHistory, SaveInfo, SaveMode, TagTransition,
 };
 use eu4game::{
     Eu4GameError, SaveGameQuery,
@@ -79,23 +79,13 @@ impl<'g> Eu4Workspace<'g> {
         }
     }
 
-    /// Replace the save with a new write of its file, unless the write
-    /// holds another campaign.
-    pub fn reparse(
-        &mut self,
-        playthrough: &str,
-        data: &[u8],
-        tokens: &FlatResolver,
-    ) -> Result<Reparse, Eu4GameError> {
+    /// Replace the save with a newer save of its campaign.
+    pub fn reparse(&mut self, data: &[u8], tokens: &FlatResolver) -> Result<(), Eu4GameError> {
         let parsed = Eu4Parser::new().parse_with(data, tokens)?;
         let query = Query::from_save(parsed.save);
-        if playthrough_id(&query) != playthrough {
-            return Ok(Reparse::OtherCampaign);
-        }
-
         let color_index = std::mem::take(&mut self.color_index);
         *self = Self::from_query(query, parsed.encoding, self.game, color_index);
-        Ok(Reparse::Updated)
+        Ok(())
     }
 
     pub fn query(&self) -> &Query {

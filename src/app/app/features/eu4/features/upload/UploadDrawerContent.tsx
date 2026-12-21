@@ -1,18 +1,18 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useSideBarContainerRef } from "../../components/SideBarContainer";
 import { Alert } from "@/components/Alert";
 import { Button } from "@/components/Button";
 import { Link } from "@/components/Link";
 import { steamLoginHref } from "@/components/layout/auth/SteamButton";
 import { UploadFaq } from "./UploadFaq";
-import { useOpenLocalSave, useUploadSaves } from "./hooks";
-import type { UploadSource } from "./hooks";
-import { isUploading, stopUploads, useUploads } from "./uploadQueue";
+import { useOpenLocalSave } from "./hooks";
+import { isUploading, startUploads, stopUploads, useUploads } from "./uploadQueue";
 import type { UploadRun } from "./uploadQueue";
 import { useSession } from "@/features/account";
-import { sameFileVersion } from "@/features/campaign/types";
 import { hasPermission } from "@/lib/auth";
 import { getErrorMessage } from "@/lib/getErrorMessage";
-import { useEu4SaveKey, useSaveFilename } from "../../store";
+import { useHoldMap } from "../../campaignWatch";
+import { useEu4SaveKey } from "../../store";
 
 export const UploadDrawerContent = () => {
   const sideBarContainerRef = useSideBarContainerRef();
@@ -20,12 +20,15 @@ export const UploadDrawerContent = () => {
   const save = useOpenLocalSave();
   const saveKey = useEu4SaveKey();
   const run = useUploads((state) => state.run);
-  if (save === null) return null;
+  // Another save would clear the AAR.
+  useHoldMap();
   return (
     <div className="flex flex-col gap-3" ref={sideBarContainerRef}>
       {run?.status === "ended" ? <UploadReport run={run} open={save} /> : null}
 
-      {hasPermission(session, "savefile:create") ? (
+      {save === null ? (
+        run && isUploading(run) && <UploadProgress run={run} open={save} />
+      ) : hasPermission(session, "savefile:create") ? (
         <UploadForm key={saveKey} saves={[save]} />
       ) : (
         <Button asChild variant="primary" className="w-48 justify-center self-center">
@@ -41,17 +44,11 @@ export const UploadDrawerContent = () => {
   );
 };
 
-/** Whether an uploaded file is the save on screen. */
-function useIsOpen(file: File, { version }: UploadSource) {
-  const filename = useSaveFilename();
-  return file.name === filename && version !== null && sameFileVersion(file, version);
-}
-
 /** How the last run ended. It names its save, unless that is the open one. */
-function UploadReport({ run, open }: { run: UploadRun; open: UploadSource }) {
+function UploadReport({ run, open }: { run: UploadRun; open: File | null }) {
   const { items, uploaded, latest, error } = run;
   const { file } = items[items.length - 1];
-  const isOpen = useIsOpen(file, open);
+  const isOpen = file === open;
   const single = items.length === 1;
 
   if (error !== null) {
@@ -89,17 +86,19 @@ function UploadReport({ run, open }: { run: UploadRun; open: UploadSource }) {
  * Upload saves of one campaign, oldest first. The last is the open save, which
  * gets the AAR. The form is locked while any run is going.
  */
-function UploadForm({ saves }: { saves: readonly UploadSource[] }) {
-  const upload = useUploadSaves(saves);
+function UploadForm({ saves }: { saves: readonly File[] }) {
+  const queryClient = useQueryClient();
   const run = useUploads((state) => state.run);
   return (
     <form
       onSubmit={(ev) => {
         ev.preventDefault();
-        upload.mutate(new FormData(ev.currentTarget).get("aar") as string);
+        const aar = new FormData(ev.currentTarget).get("aar") as string;
+        const last = saves.length - 1;
+        const items = saves.map((file, i) => (i === last ? { file, aar } : { file }));
+        void startUploads(items, queryClient);
       }}
     >
-      <Alert.Error className="mb-3 px-4 py-2" msg={upload.error} />
       <fieldset disabled={isUploading(run)} className="flex flex-col gap-3">
         <label>
           <div>AAR (optional):</div>
@@ -120,10 +119,10 @@ function UploadForm({ saves }: { saves: readonly UploadSource[] }) {
 }
 
 /** The place in a run of several saves, or the name of a save that is not the open one. */
-function UploadProgress({ run, open }: { run: UploadRun; open: UploadSource }) {
+function UploadProgress({ run, open }: { run: UploadRun; open: File | null }) {
   const { items, uploaded, status } = run;
   const { file } = items[uploaded] ?? items[items.length - 1];
-  const isOpen = useIsOpen(file, open);
+  const isOpen = file === open;
   if (items.length === 1) {
     return isOpen ? null : <p className="mt-3 text-center">{`Uploading ${file.name}`}</p>;
   }

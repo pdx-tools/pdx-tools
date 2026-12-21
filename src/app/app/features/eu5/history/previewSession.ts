@@ -1,7 +1,6 @@
 import { create } from "zustand";
 import type { CampaignNav } from "@/features/campaign/useCampaignNav";
 import { localSaveRegistry } from "@/features/campaign/localSaves";
-import { sameFileVersion } from "@/features/campaign/types";
 import { isAbortError } from "@/lib/abortController";
 import type { Eu5DateComponents, GradientConfig, MapMode, WorldSummary } from "@/wasm/wasm_eu5";
 import type { LocationClickChangeEvent } from "../workers/map/map-module";
@@ -167,11 +166,10 @@ export function cancelPreview() {
 
 /** The snapshot of the loaded save, if the campaign analysis has it. */
 export function loadedSnapshotId(store: Eu5Store): string | undefined {
-  const { input, saveInput } = store.getState();
-  if (input.kind === "server" || saveInput.kind !== "file") return undefined;
-  const { entryId } = localSaveRegistry.sourceFor("eu5", input, saveInput.file);
-  const source = entryId === null ? undefined : useHistory.getState().sources[entryId];
-  return source && sameFileVersion(saveInput.file, source.version) ? source.snapshotId : undefined;
+  const { input } = store.getState();
+  if (input.kind === "server") return undefined;
+  const { entryId } = localSaveRegistry.sourceFor(input.file);
+  return entryId === null ? undefined : useHistory.getState().sources[entryId];
 }
 
 type OpenRequest = {
@@ -195,16 +193,9 @@ async function openSnapshotSave(
         save.membership === "same" &&
         save.source.kind === "local" &&
         save.source.entryId !== null &&
-        sources[save.source.entryId]?.snapshotId === snapshotId,
+        sources[save.source.entryId] === snapshotId,
     );
-    if (!target || target.source.kind !== "local" || target.source.entryId === null)
-      throw Error("Reselect the original save to inspect this date.");
-    const entry = localSaveRegistry.get(target.source.entryId);
-    const source = sources[target.source.entryId];
-    if (!entry || !source) throw Error("This save is no longer available.");
-    const file = entry.ref.kind === "handle" ? await entry.ref.file.getFile() : entry.ref.file;
-    if (!sameFileVersion(file, source.version))
-      throw Error("This save changed. Reselect it so analysis can update this date.");
+    if (!target) throw Error("Reselect the original save to inspect this date.");
     if (!current()) throw changed();
     const carry = await captureEu5Carry(loaded);
     if (!current()) throw changed();

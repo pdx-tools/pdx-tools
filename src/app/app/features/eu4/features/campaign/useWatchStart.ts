@@ -1,17 +1,9 @@
 import { useMemo } from "react";
 import { useEu4Watch } from "@/features/eu4/campaignWatch";
-import { useEu4History } from "@/features/eu4/analysis/store";
 import type { AnalysisSave } from "@/features/eu4/analysis/campaignSaves";
 
-/** The first column of the watch run, or -1 when no column is of it. */
+/** The column of the save that was open when the watch began, or -1 when none is. */
 export function useWatchStart(columns: readonly AnalysisSave[]) {
-  const watch = useEu4Watch((state) => state.watching?.watch ?? null);
-  const points = useEu4History((state) => state.points);
-  return useMemo(
-    () =>
-      watch === null
-        ? -1
-        : columns.findIndex((x) => !!x.snapshot && points[x.snapshot.id]?.watch === watch),
-    [watch, points, columns],
-  );
+  const start = useEu4Watch((state) => state.watching?.start);
+  return useMemo(() => columns.findIndex((x) => x.save.key === start), [start, columns]);
 }

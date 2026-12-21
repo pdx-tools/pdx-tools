@@ -21,7 +21,7 @@ const count = (n: number, one: string, many: string) =>
 
 /** Say which of the added saves the campaign does not show, once each is read. */
 async function reportLeftOut(added: LocalSaveEntry[], playthroughId: PlaythroughId | null) {
-  await Promise.all(added.map((entry) => localSaveRegistry.readIdentity(entry.id)));
+  await Promise.all(added.map((entry) => localSaveRegistry.read(entry.id)));
   const entries = added.flatMap((entry) => localSaveRegistry.get(entry.id) ?? []);
   const unreadable = entries.filter((x) => x.identity === null && x.problem !== null);
   const other = entries.filter(

@@ -4,6 +4,7 @@ import { ChartSideBarButton } from "@/features/eu4/features/charts";
 import { CountrySideBarButton } from "@/features/eu4/features/country-details";
 import { ProvinceSelectListener } from "./features/map/ProvinceSelectListener";
 import { UploadSideBarButton } from "@/features/eu4/features/upload";
+import { useUploads } from "./features/upload/uploadQueue";
 import { MapZoomSideBar } from "./components/zoom";
 import {
   useEu4Actions,
@@ -29,6 +30,7 @@ import { Link as UnstyledLink, useLocation } from "react-router";
 
 export const Eu4CanvasOverlay = () => {
   const serverFile = useIsServerSaveFile();
+  const uploads = useUploads((state) => state.run !== null);
   const meta = useEu4Meta();
   const filename = useSaveFilename();
   const actions = useEngineActions();
@@ -74,7 +76,8 @@ export const Eu4CanvasOverlay = () => {
           </InfoSideBarButton>
         </div>
 
-        {!serverFile ? (
+        {/* A run of uploads goes on while an uploaded save is open. */}
+        {!serverFile || uploads ? (
           <div className="flex justify-end overflow-hidden whitespace-nowrap">
             <UploadSideBarButton key="upload">
               <span className="text-base">Upload save</span>

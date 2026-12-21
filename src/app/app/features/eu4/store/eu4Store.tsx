@@ -42,8 +42,6 @@ import { DEFAULT_MANA_VIEW } from "../features/campaign/mana";
 import type { ManaView } from "../features/campaign/mana";
 import type { Direction, FacetKey } from "../features/charts/health/facets";
 import { replaceInput } from "@/features/engine/engineStore";
-import { localSaveName } from "@/features/campaign/types";
-import type { FileVersion } from "@/features/campaign/types";
 import type { Eu4SaveInput } from "./useLoadEu4";
 
 export const emptyEu4CountryFilter: CountryMatcher = {
@@ -69,7 +67,6 @@ type Eu4StateProps = {
     saveInfo: { kind: "sync"; data: string } | { kind: "async"; saveId: string };
     /** The file or upload that the save was read from. */
     input: Eu4SaveInput;
-    fileVersion: FileVersion | null;
     initialPoliticalMapColors: Uint8Array;
   };
   map: MapController;
@@ -165,8 +162,7 @@ type Eu4State = Eu4StateProps & {
       meta: EnhancedMeta;
       achievements: AchievementsScore;
       countries: EnhancedCountryInfo[];
-      fileVersion: FileVersion | null;
-      input: Eu4SaveInput;
+      file: File;
     }) => Promise<void>;
     zoomIn: () => void;
     zoomOut: () => void;
@@ -661,8 +657,9 @@ export const createEu4Store = async ({
           country: frame.country,
         });
       },
-      async updateSave({ meta, achievements, countries, fileVersion, input }) {
+      async updateSave({ meta, achievements, countries, file }) {
         const previous = get().save.input;
+        const input: Eu4SaveInput = { kind: "file", file };
         // The worker dropped its cursor with the reparse. Re-read only the
         // timelines that have been read before; the rest load on demand.
         const kinds = Object.keys(get().timelines) as TimelineKind[];
@@ -676,11 +673,7 @@ export const createEu4Store = async ({
           save: {
             ...get().save,
             input,
-            saveInfo:
-              input.kind === "server"
-                ? get().save.saveInfo
-                : { kind: "sync", data: localSaveName(input) },
-            fileVersion,
+            saveInfo: { kind: "sync", data: file.name },
             meta,
             achievements,
             countries,
@@ -694,8 +687,8 @@ export const createEu4Store = async ({
 
         await get().actions.updateProvinceColors();
         get().map.redrawMap();
-        // A newer save of the campaign in another file is on screen now, so its input is not a load.
-        if (input !== previous && replaceInput(previous, { kind: "eu4", data: input })) {
+        // The newer save is on screen now, so its input is not a load.
+        if (replaceInput(previous, { kind: "eu4", data: input })) {
           shownInput = input;
         }
       },
@@ -760,7 +753,6 @@ export const selectShowCountryBorders = (x: Eu4State) =>
 export const useShowMapModeBorders = () => useEu4Store((x) => x.showMapModeBorders);
 export const usePaintSubjectInOverlordHue = () => useEu4Store((x) => x.paintSubjectInOverlordHue);
 export const useEu4Meta = () => useEu4Store((x) => x.save.meta);
-export const useEu4FileVersion = () => useEu4Store((x) => x.save.fileVersion);
 /** Which save the save worker holds, as a key for what is asked of it. */
 export const useEu4SaveKey = () => useEu4Store((x) => x.saveSerial);
 export const useEu4SaveInput = () => useEu4Store((x) => x.save.input);

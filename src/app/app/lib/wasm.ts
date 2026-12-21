@@ -11,16 +11,7 @@ type Wasm<P> = {
   set_tokens(tokens: Uint8Array): void;
 };
 
-type StashOp =
-  | {
-      kind: "file";
-      file: File;
-    }
-  | {
-      kind: "handle";
-      file: FileSystemFileHandle;
-    }
-  | { kind: "remote"; url: string };
+type StashOp = { kind: "file"; file: File } | { kind: "remote"; url: string };
 
 export function createWasmGame<WasmModule extends Wasm<P>, SaveFile extends Allocated, P>(
   mod: WasmModule,
@@ -67,11 +58,6 @@ export function createWasmGame<WasmModule extends Wasm<P>, SaveFile extends Allo
           throw new Error("expected raw data to exist");
         case "file":
           return stashed.file.arrayBuffer().then((x) => new Uint8Array(x));
-        case "handle":
-          return stashed.file
-            .getFile()
-            .then((x) => x.arrayBuffer())
-            .then((x) => new Uint8Array(x));
         case "remote":
           return fetchOk(stashed.url, { cache: "force-cache" })
             .then((x) => x.arrayBuffer())
@@ -89,25 +75,18 @@ export function createWasmGame<WasmModule extends Wasm<P>, SaveFile extends Allo
       stashed = stashOp;
     }
 
-    /** The open save is now this file, such as a newer autosave of its campaign. */
-    follow(handle: FileSystemFileHandle) {
-      stashed = { kind: "handle", file: handle };
+    /** The open save is now this file, such as a newer save of its campaign. */
+    follow(file: File) {
+      stashed = { kind: "file", file };
     }
 
-    /** True when the open save was read from this file or handle, as another thread sent it. */
-    async holds(
-      source: { kind: "file"; file: File } | { kind: "handle"; file: FileSystemFileHandle },
-    ) {
-      const op = stashed;
-      let same = false;
-      if (op?.kind === "handle" && source.kind === "handle") {
-        same = await op.file.isSameEntry(source.file);
-      } else if (op?.kind === "file" && source.kind === "file") {
-        const [a, b] = [op.file, source.file];
-        same = a.name === b.name && a.size === b.size && a.lastModified === b.lastModified;
-      }
-      // Another save can open while the entries are compared.
-      return same && stashed === op;
+    /** True when the open save was read from this file, as another thread sent it, or a copy of it. */
+    holds(file: File) {
+      return (
+        stashed?.kind === "file" &&
+        stashed.file.size === file.size &&
+        stashed.file.lastModified === file.lastModified
+      );
     }
 
     viewStash() {

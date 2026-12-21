@@ -19,7 +19,7 @@ import { emitEvent } from "@/lib/events";
 import { toast } from "@/lib/toast";
 import { pdxApi } from "@/services/appApi";
 import {
-  useEu5SaveInput,
+  useEu5Input,
   useEu5UploadedSaveId,
   useSaveFilename,
   useSetEu5UploadedSaveId,
@@ -41,7 +41,7 @@ export type ShareState =
 
 export function useShareState(): ShareState {
   const session = useSession();
-  const save = useEu5SaveInput();
+  const save = useEu5Input();
   const filename = useSaveFilename();
   const uploadedSaveId = useEu5UploadedSaveId();
   const setUploadedSaveId = useSetEu5UploadedSaveId();

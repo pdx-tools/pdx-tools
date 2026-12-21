@@ -506,15 +506,6 @@ pub struct LocalizedLedger {
     pub localization: Vec<LocalizedTag>,
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub enum Reparse {
-    Updated,
-    /// The file now holds another campaign, so the save was kept.
-    OtherCampaign,
-}
-
 /// The regiments behind a country's army, mercenaries apart
 #[derive(Serialize, Clone, Debug)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]

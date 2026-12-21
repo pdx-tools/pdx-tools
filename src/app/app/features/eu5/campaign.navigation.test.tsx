@@ -46,7 +46,7 @@ vi.mock("@/lib/captureException", () => ({ captureException: vi.fn() }));
 vi.mock("@/services/appApi", () => ({
   pdxApi: { saves: { useCampaign: () => ({ data: { saves: [] } }) } },
 }));
-vi.mock("@/features/campaign/reader", () => ({ readSaveIdentity: vi.fn() }));
+vi.mock("@/features/campaign/reader", () => ({ readSave: vi.fn() }));
 vi.mock("@/features/campaign/localSaves", async (original) => {
   const actual = await original<typeof LocalSaves>();
   return {
@@ -72,7 +72,6 @@ vi.mock("./store", () => ({
   useEu5Context: () => store,
   activeEu5Store: () => store,
   useEu5Input: () => state.input,
-  useEu5SaveInput: () => state.saveInput,
   useEu5Multiplayer: () => false,
   useEu5PlaythroughId: () => "campaign",
   useEu5SaveDate: () => ({ year: 1363, month: 1, day: 1 }),
@@ -113,7 +112,6 @@ const engine: PreviewEngine & { trigger: Pick<AppTriggers, "restoreCampaignView"
 };
 let state: {
   input: { kind: "file"; file: File };
-  saveInput: { kind: "file"; file: File };
   playthroughId: string;
   appState: { currentMapMode: "control"; mapViewport: null };
   engine: typeof engine;
@@ -151,23 +149,15 @@ beforeEach(async () => {
   mocks.registry = createLocalSaveRegistry(async () => {
     throw Error("Identity is already known");
   });
-  const entries = await mocks.registry.register(
-    "eu5",
-    files.map((file) => ({ kind: "file", file })),
-  );
+  const entries = mocks.registry.register("eu5", files);
   entries.forEach((entry, index) =>
-    mocks.registry!.recordIdentity(
-      entry.id,
-      {
-        playthroughId: toPlaythroughId("campaign"),
-        date: { year: 1360 + index, month: 1, day: 1 },
-      },
-      files[index],
-    ),
+    mocks.registry!.recordIdentity(entry.id, {
+      playthroughId: toPlaythroughId("campaign"),
+      date: { year: 1360 + index, month: 1, day: 1 },
+    }),
   );
   state = {
     input: { kind: "file", file: files[3] },
-    saveInput: { kind: "file", file: files[3] },
     playthroughId: "campaign",
     appState: { currentMapMode: "control", mapViewport: null },
     engine,
@@ -178,15 +168,10 @@ beforeEach(async () => {
   mocks.present.mockImplementation(async (snapshotId) => reply(snapshotId));
   mocks.step.mockImplementation(async (input) => {
     if (input.kind !== "file") throw Error("Expected a local save");
-    state = { ...state, input, saveInput: input };
+    state = { ...state, input };
   });
   useHistory.setState({
-    sources: Object.fromEntries(
-      entries.map((entry, index) => [
-        entry.id,
-        { snapshotId: snapshotIds[index], version: files[index] },
-      ]),
-    ),
+    sources: Object.fromEntries(entries.map((entry, index) => [entry.id, snapshotIds[index]])),
   });
 });
 
@@ -219,7 +204,7 @@ it("opens only the newest target and keeps it on the map while an older save loa
   const loading = Promise.withResolvers<void>();
   mocks.step.mockImplementationOnce(async (input) => {
     await loading.promise;
-    if (input.kind === "file") state = { ...state, input, saveInput: input };
+    if (input.kind === "file") state = { ...state, input };
   });
 
   preview("a");

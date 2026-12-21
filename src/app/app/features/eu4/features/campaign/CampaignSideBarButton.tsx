@@ -23,7 +23,7 @@ import type { FigureId } from "./figures";
 import { useEu4Campaign } from "./useEu4Campaign";
 import { CAMPAIGN_SHEET_NAME } from "./name";
 
-/** The sidebar entry of the campaign sheet. Its icon has a dot while a file is watched. */
+/** The sidebar entry of the campaign sheet. Its icon has a dot while a folder is watched. */
 export const CampaignSideBarButton = ({ children, ...props }: SideBarButtonProps) => {
   const { open } = useCampaignSheet();
   const { setCampaignSheet } = useEu4Actions();

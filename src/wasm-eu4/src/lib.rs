@@ -8,8 +8,8 @@ use crate::models::{
 use eu4app::{
     AchievementsScore, CountryAdvisors, CountryDetails, CountryHistory, CountryInstitution,
     CountryMana, CountryReligions, CountryStat, Eu4Workspace, HealthData, LocalizedLedger,
-    MapPayload, MapPayloadKind, MapQuickTipPayload, ProvinceDetails, ProvinceDevDensity, Reparse,
-    RootTree, SaveInfo, StatBreakdown, TagFilter, TimelineData, TimelineKind, WarInfo,
+    MapPayload, MapPayloadKind, MapQuickTipPayload, ProvinceDetails, ProvinceDevDensity, RootTree,
+    SaveInfo, StatBreakdown, TagFilter, TimelineData, TimelineKind, WarInfo,
 };
 use eu4game::{Eu4GameError, game::Game, shared::Eu4Parser};
 use eu4save::{
@@ -86,16 +86,11 @@ pub struct SaveFile {
 
 #[wasm_bindgen]
 impl SaveFile {
-    pub fn reparse(
-        &mut self,
-        playthrough: &str,
-        save_data: Vec<u8>,
-    ) -> Result<Ts<Reparse>, JsError> {
-        into_ts(
-            self.ws
-                .reparse(playthrough, &save_data, tokens::get_tokens())
-                .map_err(|e| parse_error(e, &save_data))?,
-        )
+    /// Replace the save with a newer save of its campaign.
+    pub fn reparse(&mut self, save_data: Vec<u8>) -> Result<(), JsError> {
+        self.ws
+            .reparse(&save_data, tokens::get_tokens())
+            .map_err(|e| parse_error(e, &save_data))
     }
 
     pub fn get_meta_raw(&self) -> Result<Ts<Meta>, JsError> {

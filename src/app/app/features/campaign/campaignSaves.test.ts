@@ -30,10 +30,9 @@ const entry = (
   return {
     id,
     game: "eu5",
-    ref: { kind: "file", file: new File([], `${id}.eu5`) },
-    name: `${id}.eu5`,
+    file: new File([], `${id}.eu5`),
     identity: date === null ? null : { playthroughId, date: { year, month, day } },
-    version: null,
+    kept: null,
     problem: null,
     batch,
   };
@@ -53,12 +52,7 @@ const openUpload = (saveId: string, date: string): OpenSave => {
 
 const openLocal = (date: string): OpenSave => ({
   ...openUpload("", date),
-  source: {
-    kind: "local",
-    entryId: null,
-    fileVersion: null,
-    ref: { kind: "file", file: new File([], "local.eu5") },
-  },
+  source: { kind: "local", entryId: null, file: new File([], "local.eu5") },
 });
 
 describe("mergeCampaign", () => {
@@ -115,7 +109,7 @@ describe("mergeCampaign", () => {
     const { saves } = mergeCampaign({
       open: openUpload("a", "1350-06-02"),
       uploads: [upload("b", "1400-01-01", "Bob"), upload("a", "1350-06-02")],
-      entries: [{ ...entry("l1", "1400-01-01"), problem: { kind: "missing" } }],
+      entries: [{ ...entry("l1", "1400-01-01"), problem: "missing" }],
       openEntry: undefined,
     });
     expect(saves.map((x) => x.key)).toEqual(["upload:a", "upload:b"]);

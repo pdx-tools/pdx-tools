@@ -18,9 +18,8 @@ import { check } from "@/lib/isPresent";
 import { captureException } from "@/lib/captureException";
 import { UnsupportedEnvironmentError } from "@/lib/unsupportedEnvironment";
 import { campaignTransitions } from "@/features/campaign/transitions";
-import type { LocalSaveRef } from "@/features/campaign/types";
 
-export type Eu4SaveInput = LocalSaveRef | { kind: "server"; saveId: string };
+export type Eu4SaveInput = { kind: "file"; file: File } | { kind: "server"; saveId: string };
 
 type Eu4LoadState = {
   loading: {
@@ -98,8 +97,6 @@ function getSaveInfo(
       return { kind: "async", saveId: save.saveId };
     case "file":
       return { kind: "sync", data: save.file.name };
-    case "handle":
-      return { kind: "sync", data: save.name };
   }
 }
 
@@ -177,7 +174,7 @@ async function loadEu4Save(
     }),
   ]);
 
-  const [, fileVersion] = await initTasks;
+  await initTasks;
   const { version } = await run({
     fn: () => worker.parseMeta(),
     name: "parsed eu4 metadata",
@@ -317,7 +314,6 @@ async function loadEu4Save(
     defaultSelectedCountry: defaultSelectedTag,
     saveInfo,
     input: save,
-    fileVersion,
     carry,
   };
 }

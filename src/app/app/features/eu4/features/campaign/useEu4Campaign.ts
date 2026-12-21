@@ -7,11 +7,9 @@ import { readEu4Uploads } from "@/features/eu4/analysis/analyzeSaves";
 import {
   UPLOAD_BUDGET,
   analysisSaves,
-  campaignPoints,
   dueUploads,
   isUnread,
   nextUploads,
-  withLastWrite,
 } from "@/features/eu4/analysis/campaignSaves";
 import type { AnalysisSave } from "@/features/eu4/analysis/campaignSaves";
 import { useEu4History } from "@/features/eu4/analysis/store";
@@ -44,34 +42,18 @@ export function useEu4Campaign() {
   const enabled = useEu4History(
     (state) => !!playthroughId && state.analysisEnabledCampaigns.includes(playthroughId),
   );
-  const campaignPointMap = useEu4History((state) => state.points);
-  const points = useMemo(
+  const saves = useMemo(
     () =>
-      campaignPoints(
-        nav?.saves ?? [],
-        { snapshots, points: campaignPointMap, sources, uploads },
-        playthroughId,
-      ),
-    [nav?.saves, snapshots, campaignPointMap, sources, uploads, playthroughId],
-  );
-  const watched = useEu4Watch((state) => state.watching?.entryId);
-  const read = useMemo(
-    () =>
-      analysisSaves(
-        points,
-        {
-          snapshots: snapshots.filter((snapshot) => snapshot.campaignId === playthroughId),
-          sources,
-          failedSources,
-          analyzingEntryIds,
-          uploads,
-          analyzingUploadIds,
-        },
-        watched,
-      ),
+      analysisSaves(nav?.saves ?? [], {
+        snapshots: snapshots.filter((snapshot) => snapshot.campaignId === playthroughId),
+        sources,
+        failedSources,
+        analyzingEntryIds,
+        uploads,
+        analyzingUploadIds,
+      }),
     [
-      watched,
-      points,
+      nav?.saves,
       snapshots,
       sources,
       failedSources,
@@ -83,25 +65,8 @@ export function useEu4Campaign() {
   );
   // The snapshots are deferred: new ones keep the figure on screen until it has their
   // answers, so the chart never shows empty or half drawn.
-  const selection = useDeferredValue(useCampaignSelection(playthroughId, read));
+  const selection = useDeferredValue(useCampaignSelection(playthroughId, saves));
   const selected = useMemo(() => new Set(selection?.ids), [selection]);
-  // The watched save's last write that is drawn, until the next one is too.
-  const write = read.find(
-    (x) => x.save.source.kind === "local" && x.save.source.entryId === watched,
-  );
-  const [last, setLast] = useState(write);
-  const writeDrawn = !!write?.snapshot && selected.has(write.snapshot.id);
-  if (writeDrawn && write.snapshot !== last?.snapshot) setLast(write);
-  const lastStands =
-    !writeDrawn &&
-    write?.save.key === last?.save.key &&
-    !!last?.snapshot &&
-    selected.has(last.snapshot.id);
-  const saves = useMemo(
-    () =>
-      lastStands && write && last?.snapshot ? withLastWrite(read, write, last.snapshot) : read,
-    [read, write, last, lastStands],
-  );
   const budget = useUploadBudget(playthroughId);
   const due = dueUploads(saves, budget);
   const { open: sheetOpen } = useCampaignSheet();
@@ -121,19 +86,29 @@ export function useEu4Campaign() {
 
   const drawn = saves.filter((x) => x.snapshot && selected.has(x.snapshot.id));
   const selectedKey = useSelectedKey(playthroughId);
-  const selectedSave =
+  const chosen =
     saves.find((x) => x.save.key === selectedKey) ?? saves.find((x) => x.save.isOpen) ?? null;
+  // The save that the map followed the game to shows once it is drawn, and the one before it
+  // until then.
+  const followed = useEu4Watch((state) => state.watching?.followed);
+  const coming =
+    !!followed &&
+    !paused &&
+    chosen?.save.source.kind === "local" &&
+    chosen.save.source.entryId === followed &&
+    chosen.status !== "failed" &&
+    !drawn.includes(chosen);
+  const selectedSave = coming ? (drawn.at(-1) ?? chosen) : chosen;
   const unreadFiles = saves.filter(
     (x) => x.save.source.kind === "local" && x.save.source.entryId !== null && isUnread(x),
   );
   // A save is on its way until its points are drawn; an unread file only while an import runs,
-  // as one that an import could not finish waits for a change. The watched file never is:
-  // each write of the game would mark it again.
+  // as one that an import could not finish waits for a retry.
   const onTheirWay = [
     ...saves.filter((x) => x.snapshot && !selected.has(x.snapshot.id)),
     ...(paused ? [] : due),
     ...(importing && !paused ? unreadFiles : []),
-  ].filter(({ save: { source } }) => source.kind !== "local" || source.entryId !== watched);
+  ];
   const listedUploads = saves.filter((x) => x.save.source.kind === "upload");
   const unreadUploads = listedUploads.filter(isUnread).length;
   const uploadsComing = onTheirWay.some((x) => x.save.source.kind === "upload");

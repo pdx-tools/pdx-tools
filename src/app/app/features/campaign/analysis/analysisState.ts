@@ -1,8 +1,6 @@
 import type { StoreApi } from "zustand";
-import { localSaveRegistry } from "@/features/campaign/localSaves";
-import type { CampaignSave, FileVersion } from "@/features/campaign/types";
 import { compareDescriptors } from "./descriptor";
-import type { SnapshotDescriptor, SourceAssociation } from "./descriptor";
+import type { SnapshotDescriptor } from "./descriptor";
 import type { ImportProgressState } from "./importTiming";
 import type { AnalysisWorkerOptions } from "./workerClient";
 
@@ -14,26 +12,17 @@ export type UploadAnalysis =
   /** The player asked for a failed download again. */
   | { kind: "again" };
 
-/** A snapshot's place in the campaign: where it came from. */
-export type CampaignPoint = {
-  /** The file name of the save, or "" for an upload. */
-  name: string;
-  /** The watch run that wrote it, or null for a dropped file or an upload. */
-  watch: string | null;
-};
-
 /** The analysis of the claimed campaign. Campaign navigation owns files and the active save. */
 export type CampaignAnalysisState<D extends SnapshotDescriptor = SnapshotDescriptor> = {
   snapshots: D[];
-  /** The snapshot of each local save entry, by entry ID. */
-  sources: Record<string, SourceAssociation>;
+  /** The snapshot ID of each local save entry that was read, by entry ID. */
+  sources: Record<string, string>;
   analyzingEntryIds: readonly string[];
-  failedSources: Record<string, { version: FileVersion | null; error: string }>;
+  /** Why a local save entry could not be read, by entry ID. */
+  failedSources: Record<string, string>;
   /** What analysis has of each upload, by save ID. */
   uploads: Record<string, UploadAnalysis>;
   analyzingUploadIds: readonly string[];
-  /** Every snapshot's place in the campaign, by snapshot ID. */
-  points: Record<string, CampaignPoint>;
   analysisEnabledCampaigns: readonly string[];
   enableAnalysis: (campaignId: string) => void;
   /** The campaigns that do not start imports until the player resumes them. */
@@ -44,7 +33,7 @@ export type CampaignAnalysisState<D extends SnapshotDescriptor = SnapshotDescrip
   cancel: (() => void) | null;
   add: (
     snapshots: D[],
-    sources?: Record<string, SourceAssociation>,
+    sources?: Record<string, string>,
     /** The snapshot of each upload, by save ID. */
     uploads?: Record<string, string>,
   ) => void;
@@ -85,7 +74,6 @@ export function campaignAnalysisState<D extends SnapshotDescriptor>(
     failedSources: {},
     uploads: {},
     analyzingUploadIds: [],
-    points: {},
     analysisEnabledCampaigns: [],
     enableAnalysis: (campaignId) =>
       set((state) => ({
@@ -111,63 +99,32 @@ export function campaignAnalysisState<D extends SnapshotDescriptor>(
           id,
           { kind: "ready", snapshotId } satisfies UploadAnalysis,
         ]);
-        const points = { ...state.points };
-        for (const { id } of snapshots) points[id] ??= { name: "", watch: null };
-        for (const [entryId, { snapshotId }] of Object.entries(sources)) {
-          const name = localSaveRegistry.get(entryId)?.name;
-          if (points[snapshotId] && name && !points[snapshotId].name)
-            points[snapshotId] = { ...points[snapshotId], name };
-        }
         return {
-          points,
           failedSources,
           snapshots: [...byId.values()].sort(compareDescriptors),
           sources: { ...state.sources, ...sources },
           uploads: { ...state.uploads, ...Object.fromEntries(ready) },
         };
       }),
-    removeSnapshots: () => set({ snapshots: [], sources: {}, uploads: {}, points: {} }),
+    removeSnapshots: () => set({ snapshots: [], sources: {}, uploads: {} }),
     forget: (ids) => set((state) => withoutSnapshots(state, ids)),
   };
 }
 
-/**
- * The snapshots of the open files and of the uploads among the campaign's
- * saves. Any other point of the campaign has figures only, also an
- * upload that the campaign no longer lists.
- */
-export function heldSnapshots(
-  state: Pick<CampaignAnalysisState, "sources" | "uploads">,
-  saves: readonly CampaignSave[],
-): Set<string> {
-  const listedUploads = new Set(
-    saves.flatMap((x) => (x.source.kind === "upload" ? [x.source.saveId] : [])),
-  );
-  return new Set([
-    ...Object.values(state.sources).map((x) => x.snapshotId),
-    ...Object.entries(state.uploads).flatMap(([saveId, x]) =>
-      x.kind === "ready" && listedUploads.has(saveId) ? [x.snapshotId] : [],
-    ),
-  ]);
-}
-
 /** The state without these snapshots and the source associations to them. */
 export function withoutSnapshots<D extends SnapshotDescriptor>(
-  state: Pick<CampaignAnalysisState<D>, "snapshots" | "sources" | "uploads" | "points">,
+  state: Pick<CampaignAnalysisState<D>, "snapshots" | "sources" | "uploads">,
   ids: readonly string[],
 ) {
   const gone = new Set(ids);
   return {
     snapshots: state.snapshots.filter((snapshot) => !gone.has(snapshot.id)),
-    sources: Object.fromEntries(
-      Object.entries(state.sources).filter(([, x]) => !gone.has(x.snapshotId)),
-    ),
+    sources: Object.fromEntries(Object.entries(state.sources).filter(([, id]) => !gone.has(id))),
     uploads: Object.fromEntries(
       Object.entries(state.uploads).filter(
         ([, x]) => x.kind !== "ready" || !gone.has(x.snapshotId),
       ),
     ),
-    points: Object.fromEntries(Object.entries(state.points).filter(([id]) => !gone.has(id))),
   };
 }
 

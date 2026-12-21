@@ -1,6 +1,6 @@
 import type { Lineage, LineageCell, LineageValues } from "@/wasm/wasm_eu4";
 import type { AnalysisSave } from "@/features/eu4/analysis/campaignSaves";
-import type { ChartedSave } from "@/features/eu4/analysis/campaignSaves";
+import type { CampaignSave } from "@/features/campaign/types";
 import { formatIsoDate } from "@/features/timeline/date";
 import { valueOf } from "./history";
 
@@ -27,20 +27,17 @@ export type CountryInfo = { name: string; color: string };
 
 /**
  * Where a save comes from. A local file is not called uploaded: an upload of
- * the same date can hold another save. A save with figures only says why it
- * does not open.
+ * the same date can hold another save.
  */
-export function sourceText(save: ChartedSave): string {
-  if (save.source.kind === "figures")
-    return `Figures only: ${save.source.reason === "writtenOver" ? "the game wrote over this save" : "this file isn't open in this tab"}`;
+export function sourceText(save: CampaignSave): string {
   if (save.source.kind === "local") return "Local file";
   return save.source.userName ? `Upload by ${save.source.userName}` : "Upload";
 }
 
 /**
  * The saves of the campaign list that have a snapshot in the reply, by date,
- * with where the reply has it. A snapshot of a replaced file or of a save
- * that the list left out has no dot. The `waiting` save has its column
+ * with where the reply has it. A snapshot of a save that the list left out
+ * has no dot. The `waiting` save has its column
  * already, at -1 in the reply, where nothing has a value.
  */
 export function alignColumns(

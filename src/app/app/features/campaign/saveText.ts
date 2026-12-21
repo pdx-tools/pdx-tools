@@ -13,13 +13,11 @@ export function saveSourceText(save: CampaignSave): string {
 }
 
 export function saveProblemText(problem: LocalSaveProblem): string {
-  switch (problem.kind) {
+  switch (problem) {
     case "missing":
       return "This file is no longer available. Drop or pick it again to open it.";
     case "unreadable":
       return "This file could not be read as a save.";
-    case "moved":
-      return `The game wrote a later save over this file, so its mark moved here from ${formatLongDate(problem.from)}.`;
   }
 }
 

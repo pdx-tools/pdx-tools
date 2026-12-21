@@ -1,16 +1,12 @@
 import { analysisAdmission } from "@/features/campaign/analysis/admission";
 import { importBatch } from "@/features/campaign/analysis/importScheduler";
 import type { AnalysisSink, ParserAdapter } from "@/features/campaign/analysis/importScheduler";
-import {
-  associateSources,
-  currentEntry,
-  readSources,
-  sourcesByFile,
-} from "@/features/campaign/analysis/sources";
+import { localSaveRegistry } from "@/features/campaign/localSaves";
 import type { LocalSaveEntry } from "@/features/campaign/localSaves";
-import { fileVersion } from "@/features/campaign/types";
+import { toPlaythroughId } from "@/features/campaign/types";
 import { withoutKey } from "./analysisState";
 import type { AnalysisHistory } from "./analysisState";
+import { descriptorDate } from "./descriptor";
 import type { SnapshotDescriptor } from "./descriptor";
 import type { ImportPhaseState } from "./importTiming";
 
@@ -78,13 +74,11 @@ export function campaignAnalyzer<
       },
     }));
     const signal = AbortSignal.any([controller.signal, session]);
-    const recordFailure = (entry: LocalSaveEntry, error: string, file?: File) => {
-      if (!currentEntry(entry, file)) return;
-      const version = file ? fileVersion(file) : entry.version;
-      history.setState((state) => ({
-        failedSources: { ...state.failedSources, [entry.id]: { version, error } },
-      }));
-    };
+    const recordIdentity = (entry: LocalSaveEntry, descriptor: SnapshotDescriptor) =>
+      localSaveRegistry.recordIdentity(entry.id, {
+        playthroughId: toPlaythroughId(descriptor.campaignId),
+        date: descriptorDate(descriptor),
+      });
     const recordUpload = (saveId: string, reason: "download" | "read", error: string) =>
       history.setState((state) => ({
         uploads: { ...state.uploads, [saveId]: { kind: "failed", reason, error } },
@@ -105,7 +99,7 @@ export function campaignAnalyzer<
         const held = new Set([
           ...added,
           ...Object.entries(state.sources).flatMap(([entryId, x]) =>
-            reading.has(entryId) ? [] : [x.snapshotId],
+            reading.has(entryId) ? [] : [x],
           ),
         ]);
         const replaced = state.snapshots.find(
@@ -159,88 +153,72 @@ export function campaignAnalyzer<
         if (result.memoryFull && !signal.aborted)
           history.getState().pauseAnalysis(playthroughId, "memory");
       } else {
-        const { sources, failures } = await readSources(entries, signal).catch((error) => {
-          if (signal.aborted) return { sources: [], failures: [] };
-          throw error;
-        });
-        if (signal.aborted) return;
-        for (const { entry, error } of failures) {
-          issues.push(`${entry.name}: ${error}`);
-          recordFailure(entry, error);
-        }
-        const unavailable = entries.length - sources.length;
-        const byFile = sourcesByFile(sources);
-        const sourcesOf = (file: File) => byFile.get(file) ?? [];
+        const entryOf = new Map(entries.map((entry) => [entry.file, entry]));
         // These saves are not failures. Their identity moves them to another campaign.
         const otherCampaign = new Set<File>();
         let lastProgress = 0;
         let phase: ImportPhaseState = {
           phase: "import",
           completed: 0,
-          total: sources.length,
+          total: entries.length,
           startedAt,
         };
-        const result = await importBatch(
-          sources.map((source) => source.file),
-          parser,
-          sink,
-          {
-            signal,
-            lease,
-            onFileComplete: (completion) => {
-              const { file } = completion;
-              if ("descriptor" in completion) {
-                const { descriptor } = completion;
-                const associations = associateSources(sourcesOf(file), file, descriptor);
-                history.getState().add([descriptor], associations);
-              } else if (completion.status === "failed" && !otherCampaign.has(file)) {
-                for (const { entry } of sourcesOf(file))
-                  recordFailure(entry, completion.error, file);
-              }
-            },
-            onActiveFiles: (active) => {
-              if (signal.aborted) return;
-              history.setState({
-                analyzingEntryIds: active.flatMap((file) =>
-                  sourcesOf(file).flatMap(({ entry }) => (currentEntry(entry) ? [entry.id] : [])),
-                ),
-              });
-            },
-            onProgress: ({ completed, total, fileName, active }) => {
-              phase = {
-                ...phase,
-                completed,
-                concurrency: Math.max(phase.concurrency ?? 1, active),
-              };
-              const now = performance.now();
-              if (completed === total || now - lastProgress > 150) {
-                lastProgress = now;
-                history.setState({
-                  progress: {
-                    completed: completed + unavailable,
-                    total: total + unavailable,
-                    startedAt,
-                    fileName,
-                    phase,
-                  },
-                });
-              }
-            },
-            // A save of another campaign does not use the memory of this analysis.
-            refuseOutput: ({ descriptor }, file) => {
-              if (descriptor.campaignId === playthroughId) return null;
-              // The local save remembers its campaign, so navigation does not show it here.
-              otherCampaign.add(file);
-              const ids = Object.keys(associateSources(sourcesOf(file), file, descriptor));
+        const result = await importBatch([...entryOf.keys()], parser, sink, {
+          signal,
+          lease,
+          onFileComplete: (completion) => {
+            const { file } = completion;
+            const entry = entryOf.get(file)!;
+            if ("descriptor" in completion) {
+              const { descriptor } = completion;
+              recordIdentity(entry, descriptor);
+              history.getState().add([descriptor], { [entry.id]: descriptor.id });
+            } else if (completion.status === "failed" && !otherCampaign.has(file)) {
+              const { error } = completion;
               history.setState((state) => ({
-                failedSources: Object.fromEntries(
-                  Object.entries(state.failedSources).filter(([id]) => !ids.includes(id)),
-                ),
+                failedSources: { ...state.failedSources, [entry.id]: error },
               }));
-              return "belongs to another campaign; not analyzed with this campaign.";
-            },
+            }
           },
-        );
+          onActiveFiles: (active) => {
+            if (signal.aborted) return;
+            history.setState({
+              analyzingEntryIds: active.map((file) => entryOf.get(file)!.id),
+            });
+          },
+          onProgress: ({ completed, total, fileName, active }) => {
+            phase = {
+              ...phase,
+              completed,
+              concurrency: Math.max(phase.concurrency ?? 1, active),
+            };
+            const now = performance.now();
+            if (completed === total || now - lastProgress > 150) {
+              lastProgress = now;
+              history.setState({
+                progress: {
+                  completed,
+                  total,
+                  startedAt,
+                  fileName,
+                  phase,
+                },
+              });
+            }
+          },
+          // A save of another campaign does not use the memory of this analysis.
+          refuseOutput: ({ descriptor }, file) => {
+            if (descriptor.campaignId === playthroughId) return null;
+            // The local save remembers its campaign, so navigation does not show it here.
+            otherCampaign.add(file);
+            const entry = entryOf.get(file)!;
+            recordIdentity(entry, descriptor);
+            history.setState((state) => ({
+              failedSources: withoutKey(state.failedSources, entry.id),
+            }));
+            return "belongs to another campaign; not analyzed with this campaign.";
+          },
+        });
         issues.push(...result.failures.map(({ fileName, error }) => `${fileName}: ${error}`));
         if (result.memoryFull) {
           const refused = result.outcomes.refused + result.outcomes.unprocessed;

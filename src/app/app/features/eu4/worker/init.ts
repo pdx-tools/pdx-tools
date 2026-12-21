@@ -1,5 +1,4 @@
-import { fileVersion, toPlaythroughId } from "@/features/campaign/types";
-import type { FileVersion, LocalSaveRef, PlaythroughId } from "@/features/campaign/types";
+import { toPlaythroughId } from "@/features/campaign/types";
 import { timeSync } from "@/lib/timeit";
 import type { AchievementsScore } from "../types/models";
 import { wasm } from "./common";
@@ -12,22 +11,16 @@ import type { GameVersion } from "@/lib/game_gen";
 export const initializeWasm = wasm.initializeModule;
 export async function fetchData(save: Eu4SaveInput) {
   switch (save.kind) {
-    case "handle": {
-      const file = await save.file.getFile();
-      const data = await file.arrayBuffer();
-      wasm.stash(new Uint8Array(data), { kind: "handle", file: save.file });
-      return fileVersion(file);
-    }
     case "file": {
       const data = await save.file.arrayBuffer();
       wasm.stash(new Uint8Array(data), { kind: "file", file: save.file });
-      return fileVersion(save.file);
+      return;
     }
     case "server": {
       const url = `/api/saves/${save.saveId}/file`;
       const data = await fetchOk(url).then((x) => x.arrayBuffer());
       wasm.stash(new Uint8Array(data), { kind: "remote", url });
-      return null;
+      return;
     }
   }
 }
@@ -103,40 +96,26 @@ function eu4DefaultSelectedTag(meta: EnhancedMeta): string {
   throw new Error("unable to determine default selected country");
 }
 
+/** Read the open save from its copy from now on. */
+export function eu4UseCopy(copy: File) {
+  if (wasm.holds(copy)) wasm.follow(copy);
+}
+
 /**
- * Replace the open save, read from `held`, with a new write of its file, or
- * with a save that `moved` it to, such as a newer autosave in its folder. A
- * write of another campaign, or a save that another load replaced before or
- * during the read, is not read.
+ * Replace the open save, read from `held`, with a newer save of its campaign.
+ * Null when another load replaced the open save before or during the read.
  */
-export async function eu4Reparse(
-  held: LocalSaveRef,
-  handle: FileSystemFileHandle,
+export async function eu4Follow(
+  held: File,
   file: File,
-  playthroughId: PlaythroughId,
-  moved: boolean,
-): Promise<
-  | {
-      kind: "updated";
-      meta: EnhancedMeta;
-      achievements: AchievementsScore;
-      fileVersion: FileVersion;
-    }
-  | { kind: "otherCampaign" | "replaced" }
-> {
+): Promise<{ meta: EnhancedMeta; achievements: AchievementsScore } | null> {
   const data = new Uint8Array(await file.arrayBuffer());
   // A load before the call or during the read wins; nothing awaits from here on.
-  if (!(await wasm.holds(held))) return { kind: "replaced" };
-  const reparse = timeSync("reparsed save", () => wasm.save.reparse(playthroughId, data));
-  if (reparse.kind === "otherCampaign") return reparse;
-  if (moved) wasm.follow(handle);
+  if (!wasm.holds(held)) return null;
+  timeSync("reparsed save", () => wasm.save.reparse(data));
+  wasm.follow(file);
 
   // The old cursor points into the save that was just replaced.
   resetTimelineCursor();
-  return {
-    kind: "updated",
-    meta: getMeta(wasm.save),
-    achievements: wasm.save.get_achievements(),
-    fileVersion: fileVersion(file),
-  };
+  return { meta: getMeta(wasm.save), achievements: wasm.save.get_achievements() };
 }

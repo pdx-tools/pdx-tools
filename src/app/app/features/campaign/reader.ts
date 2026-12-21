@@ -1,8 +1,9 @@
+import { toast } from "@/lib/toast";
 import { createWorkerQueue } from "@/lib/workerQueue";
 import type { WorkerQueueOptions } from "@/lib/workerQueue";
 import type * as Eu4Reader from "@/features/eu4/reader/module";
 import type * as Eu5Reader from "@/features/eu5/workers/reader/module";
-import type { CampaignGame, SaveIdentity } from "./types";
+import type { CampaignGame, PlaythroughId, SaveIdentity } from "./types";
 
 const options: WorkerQueueOptions = { idleMs: 10_000, timeoutMs: 60_000 };
 
@@ -19,13 +20,26 @@ const readers = {
   ),
 };
 
-/** Read which save of which campaign a file is. An EU4 save is kept too. */
-export async function readSaveIdentity(game: CampaignGame, file: File): Promise<SaveIdentity> {
+/** What a save says of its campaign, and the browser's own copy of it, if it keeps one. */
+export type SaveRead = { identity: SaveIdentity; kept: File | null };
+
+let saidFull = false;
+
+/** Read a save. An EU4 save is kept too, or only one of the `wanted` campaign. */
+export async function readSave(
+  game: CampaignGame,
+  file: File,
+  wanted?: PlaythroughId,
+): Promise<SaveRead> {
   const label = `the identity of ${file.name}`;
-  switch (game) {
-    case "eu4":
-      return (await readers.eu4.run((api) => api.readAndKeep(file), { label })).identity;
-    case "eu5":
-      return readers.eu5.run((api) => api.readIdentity(file), { label });
+  if (game === "eu5") {
+    const identity = await readers.eu5.run((api) => api.readIdentity(file), { label });
+    return { identity, kept: null };
   }
+  const read = await readers.eu4.run((api) => api.readAndKeep(file, wanted), { label });
+  if (read.full && !saidFull) {
+    saidFull = true;
+    toast.error("Not kept: browser storage is full");
+  }
+  return read;
 }

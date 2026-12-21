@@ -40,8 +40,7 @@ it("keeps the date on a new write of the save, unless the view is at the end", a
       meta: { ...save.meta, total_days: days },
       achievements: save.achievements,
       countries: [],
-      fileVersion: null,
-      input: store.getState().save.input,
+      file: new File([], "later.eu4"),
     });
   };
 

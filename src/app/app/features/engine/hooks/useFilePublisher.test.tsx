@@ -1,6 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vitest";
-import type { LocalSaveRef } from "@/features/campaign/types";
 import type { FileKind } from "@/hooks/useFileDrop";
 
 const mocks = vi.hoisted(() => ({
@@ -15,8 +14,8 @@ vi.mock("../engineStore", async (original) => ({
   useEngineActions: () => ({ fileInput: mocks.input }),
 }));
 vi.mock("@/features/campaign/localSaves", () => ({
-  registerLocalSaves: mocks.register,
-  localSaveInput: (game: string, ref: LocalSaveRef) => ({ kind: game, data: ref }),
+  localSaveRegistry: { register: mocks.register },
+  localSaveInput: (game: string, file: File) => ({ kind: game, data: file }),
 }));
 vi.mock("@/lib/toast", () => ({ toast: { error: mocks.toastError } }));
 vi.mock("@/lib/captureException", () => ({ captureException: mocks.capture }));
@@ -33,15 +32,11 @@ beforeEach(() => {
   mocks.input.mockReset();
   mocks.toastError.mockReset();
   mocks.capture.mockReset();
-  mocks.register
-    .mockReset()
-    .mockImplementation(async (_game: unknown, refs: LocalSaveRef[]) =>
-      refs.map((ref) => ({ ref })),
-    );
+  mocks.register.mockReset();
   renderToStaticMarkup(<Publisher />);
 });
-const input = (name: string, lastModified: number): FileKind => ({
-  kind: "file",
+const input = (name: string, lastModified: number) => ({
+  kind: "file" as const,
   file: new File(["save"], name, { lastModified }),
 });
 it.each(["eu4", "eu5"])(
@@ -51,17 +46,17 @@ it.each(["eu4", "eu5"])(
     const newer = input(`new.${game}`, 2),
       older = input(`old.${game}`, 1);
     await publish([older, newer]);
-    expect(mocks.register).toHaveBeenCalledWith(game, [older, newer]);
-    expect(mocks.input).toHaveBeenCalledExactlyOnceWith({ kind: game, data: newer });
+    expect(mocks.register).toHaveBeenCalledWith(game, [older.file, newer.file]);
+    expect(mocks.input).toHaveBeenCalledExactlyOnceWith({ kind: game, data: newer.file });
   },
 );
 it("opens the first of an ordered selection even when a later one is newer", async () => {
   const first = input("first.eu4", 1),
     newer = input("new.eu4", 2);
   await publish([first, newer], "first");
-  expect(mocks.input).toHaveBeenCalledExactlyOnceWith({ kind: "eu4", data: first });
+  expect(mocks.input).toHaveBeenCalledExactlyOnceWith({ kind: "eu4", data: first.file });
 });
-it("preserves handles and continues when another handle is unreadable", async () => {
+it("reads handles once and continues when another handle is unreadable", async () => {
   const file = new File(["save"], "save.EU5", { lastModified: 2 });
   const good = {
     kind: "handle",
@@ -77,13 +72,8 @@ it("preserves handles and continues when another handle is unreadable", async ()
     },
   } as unknown as FileKind;
   await publish([good, bad]);
-  expect(mocks.register).toHaveBeenCalledWith("eu5", [
-    { kind: "handle", file: good.file, name: file.name },
-  ]);
-  expect(mocks.input).toHaveBeenCalledWith({
-    kind: "eu5",
-    data: { kind: "handle", file: good.file, name: file.name },
-  });
+  expect(mocks.register).toHaveBeenCalledWith("eu5", [file]);
+  expect(mocks.input).toHaveBeenCalledWith({ kind: "eu5", data: file });
 });
 it.each(["eu4", "eu5"])(
   "opens a newly dropped %s save even when another save is open",
@@ -93,7 +83,7 @@ it.each(["eu4", "eu5"])(
     await publish(first);
     await publish(next);
     expect(mocks.input).toHaveBeenCalledTimes(2);
-    expect(mocks.input).toHaveBeenLastCalledWith({ kind: game, data: next });
+    expect(mocks.input).toHaveBeenLastCalledWith({ kind: game, data: next.file });
   },
 );
 it("reports an entirely unreadable selection without changing the active save", async () => {

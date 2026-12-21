@@ -118,10 +118,9 @@ async function analyzeEu4(names: string[], campaignId = "eu4-campaign") {
   const entries = names.map((name, i): LocalSaveEntry => ({
     id: `${i}`,
     game: "eu4",
-    name,
-    ref: { kind: "file", file: new File([name], name) },
+    file: new File([name], name),
     identity: null,
-    version: null,
+    kept: null,
     problem: null,
     batch: 0,
   }));

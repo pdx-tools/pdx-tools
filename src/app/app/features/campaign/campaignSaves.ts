@@ -11,7 +11,7 @@ export type CampaignUpload = Pick<
 
 /** Keep unavailable files visible, but exclude them from step navigation. */
 export function canOpen(save: { problem: LocalSaveProblem | null }): boolean {
-  return save.problem === null || save.problem.kind === "moved";
+  return save.problem === null;
 }
 
 type CampaignSaveInputs = {
@@ -88,7 +88,7 @@ export function mergeCampaign({ open, uploads, entries, openEntry }: CampaignSav
     const local: CampaignSave = {
       key: `local:${entry.id}`,
       date,
-      name: entry.name,
+      name: entry.file.name,
       isOpen,
       source: {
         kind: "local",

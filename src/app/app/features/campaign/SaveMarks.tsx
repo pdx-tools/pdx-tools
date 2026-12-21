@@ -163,7 +163,7 @@ function SaveMark({ nav, cluster, top }: { nav: CampaignNav; cluster: Cluster; t
   const { saves } = cluster;
   const isOpen = saves.some((x) => x.isOpen);
   const opening = saves.some((x) => x.key === nav.opening);
-  const problem = saves.every((x) => x.problem !== null && x.problem.kind !== "moved");
+  const problem = saves.every((x) => x.problem !== null);
   const analysisLabel = cluster.analysis?.label;
   const label =
     saves.length === 1

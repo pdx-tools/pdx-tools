@@ -9,7 +9,6 @@ import {
   stepEu5Session,
   useEu5Context,
   useEu5Input,
-  useEu5SaveInput,
   useEu5Multiplayer,
   useEu5PlaythroughId,
   useEu5SaveDate,
@@ -27,7 +26,7 @@ function stepInput(target: CampaignStepTarget): Eu5SaveInput {
     };
   }
 
-  return target.ref;
+  return { kind: "file", file: target.file };
 }
 
 /** Saves on the same route can reuse the current map. */
@@ -40,7 +39,6 @@ function useEu5OpenSave(input: Eu5SaveInput): OpenSave | null {
   const multiplayer = useEu5Multiplayer();
   const date = useEu5SaveDate();
   const name = useSaveFilename();
-  const parsed = useEu5SaveInput();
 
   return useMemo((): OpenSave | null => {
     if (playthroughId === null) return null;
@@ -53,9 +51,9 @@ function useEu5OpenSave(input: Eu5SaveInput): OpenSave | null {
       source:
         input.kind === "server"
           ? { kind: "upload", saveId: input.saveId, uploaderId: input.uploaderId }
-          : localSaveRegistry.sourceFor("eu5", input, parsed.kind === "file" ? parsed.file : null),
+          : localSaveRegistry.sourceFor(input.file),
     };
-  }, [playthroughId, multiplayer, date, name, input, parsed]);
+  }, [playthroughId, multiplayer, date, name, input]);
 }
 
 export function Eu5CampaignProvider({ children }: { children: React.ReactNode }) {

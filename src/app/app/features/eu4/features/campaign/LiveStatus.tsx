@@ -2,49 +2,34 @@ import { cx } from "class-variance-authority";
 import { Button } from "@/components/Button";
 import { isAbortError } from "@/lib/abortController";
 import { toast } from "@/lib/toast";
+import { useEu4History } from "../../analysis/store";
 import { useEu4OpenSave } from "../../campaign";
-import { useEu4Meta } from "../../store";
 import { startWatching, stopWatching, useEu4Watch } from "../../campaignWatch";
-import type { WatchedFile } from "../../campaignWatch";
+import type { Watching as WatchState } from "../../campaignWatch";
 
-/**
- * How the open save can be watched. Ironman saves to one file, so the watch
- * reads it again. Outside of ironman, autosaves go to other files, so the
- * watch follows the save folder, as it does for a file the page can't read again.
- */
+/** How the campaign's save folder can be watched, or null where the browser can't, or for an upload. */
 export function useWatchable() {
   const open = useEu4OpenSave();
-  const ironman = useEu4Meta().is_ironman;
-  if (open?.source.kind !== "local" || open.source.entryId === null) return null;
-  const { ref } = open.source;
-  if ((!ironman || ref.kind !== "handle") && "showDirectoryPicker" in window) {
-    const start = async () => {
-      const folder = await window.showDirectoryPicker({
-        id: "eu4-saves",
-        mode: "read",
-        startIn: ref.kind === "handle" ? ref.file : undefined,
-      });
-      await startWatching(open, folder);
-    };
-    return {
-      label: "Watch save folder",
-      start: () =>
-        start().catch((error: unknown) => {
-          if (!isAbortError(error))
-            toast.error("Can't watch the folder", { description: String(error) });
-        }),
-    };
-  }
-  if (ref.kind !== "handle") return null;
-  return {
-    label: `Watch ${ref.name}`,
-    start: () => startWatching(open),
+  if (open?.source.kind !== "local" || !("showDirectoryPicker" in window)) return null;
+  const { playthroughId } = open;
+  if (playthroughId === null) return null;
+  const start = async () => {
+    try {
+      const folder = await window.showDirectoryPicker({ id: "eu4-saves", mode: "read" });
+      // The status in the campaign sheet is of figures, so the campaign gets them.
+      useEu4History.getState().enableAnalysis(playthroughId);
+      await startWatching(folder, playthroughId);
+    } catch (error) {
+      if (!isAbortError(error))
+        toast.error("Can't watch the folder", { description: String(error) });
+    }
   };
+  return { label: "Watch save folder", start };
 }
 
 /**
- * What the watched file is doing, in the figure's foot. It describes the
- * file, never the selected save. With one save, the plot offers Watch instead.
+ * What the watched folder is doing, in the figure's foot. It describes the
+ * folder, never the selected save. With one save, the plot offers Watch instead.
  */
 export function LiveStatus() {
   const watching = useEu4Watch((state) => state.watching);
@@ -58,19 +43,15 @@ export function LiveStatus() {
   );
 }
 
-function Watching({ watching }: { watching: WatchedFile }) {
-  const lastWrite = new Date(watching.lastWrite).toLocaleTimeString([], {
-    hour: "numeric",
-    minute: "2-digit",
-  });
-  const status = watching.unreadable
+function Watching({ watching }: { watching: WatchState }) {
+  const { lastWrite, unreadable } = watching;
+  const time =
+    lastWrite && new Date(lastWrite).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const status = unreadable
     ? "can't be read"
-    : watching.writing
-      ? "being written, trying again when it changes"
-      : watching.lastWrite !== (watching.startVersion?.lastModified ?? 0)
-        ? `last write ${lastWrite}`
-        : "waiting for the game to save";
-  const trouble = watching.unreadable || watching.writing;
+    : time
+      ? `last write ${time}`
+      : "waiting for the game to save";
   // Stop takes Watch's place and never moves; the name and status wrap beside it.
   return (
     <span className="flex min-w-0 items-center gap-2">
@@ -79,10 +60,10 @@ function Watching({ watching }: { watching: WatchedFile }) {
       </Button>
       <span
         aria-hidden
-        className={cx("size-2 shrink-0 rounded-full", trouble ? "bg-amber-500" : "bg-sky-500")}
+        className={cx("size-2 shrink-0 rounded-full", unreadable ? "bg-amber-500" : "bg-sky-500")}
       />
       <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-        {/* The dot says watching; the file name is never cut. */}
+        {/* The dot says watching; the folder name is never cut. */}
         <span className="font-semibold break-all">
           <span className="sr-only">Watching </span>
           {watching.name}
@@ -90,7 +71,7 @@ function Watching({ watching }: { watching: WatchedFile }) {
         <span
           role="status"
           className={
-            trouble ? "text-amber-700 dark:text-amber-400" : "text-gray-600 dark:text-gray-300"
+            unreadable ? "text-amber-700 dark:text-amber-400" : "text-gray-600 dark:text-gray-300"
           }
         >
           {status}

@@ -10,7 +10,7 @@ import { canOpen, mergeCampaign } from "./campaignSaves";
 import type { LeftOutSave } from "./campaignSaves";
 import { campaignTransitions } from "./transitions";
 import type { CampaignCarry, CampaignTransition, CampaignTransitions } from "./transitions";
-import { localSaveRegistry, localSaveInput } from "./localSaves";
+import { isUnread, localSaveRegistry, localSaveInput } from "./localSaves";
 import type { LocalSaveRegistry } from "./localSaves";
 import type {
   CampaignGame,
@@ -62,12 +62,12 @@ export type CampaignNav = Readonly<{
   open: (save: CampaignSave, carry?: CampaignCarry) => Promise<OpenResult>;
 }>;
 
-/** Identify the open save across changes to local file references. */
-function openSaveKey(open: OpenSave | null): string | File | FileSystemFileHandle | null {
+/** Identify the open save also when its file becomes the browser's own copy. */
+function openSaveKey(open: OpenSave | null): string | File | null {
   if (open === null) return null;
   return open.source.kind === "upload"
     ? open.source.saveId
-    : (open.source.entryId ?? open.source.ref.file);
+    : (open.source.entryId ?? open.source.file);
 }
 
 /** Combine uploaded and local saves for the current campaign. */
@@ -121,9 +121,10 @@ export function useCampaignNav(
   const openPlaythroughId = open?.playthroughId ?? null;
   const openDate = open?.date ?? null;
 
-  // Restore the exact identity from the parsed save after entry updates.
+  // The full parse is exact, so it replaces a metadata read.
   useEffect(() => {
-    if (open !== null) registry.observeOpen(open);
+    if (open === null || openEntry === undefined) return;
+    registry.recordIdentity(openEntry.id, { playthroughId: open.playthroughId, date: open.date });
   }, [open, openEntry, registry]);
 
   const openKey = openSaveKey(open);
@@ -149,8 +150,12 @@ export function useCampaignNav(
     [entries, game, openEntry],
   );
   useEffect(() => {
-    for (const entry of pendingEntries) void registry.readIdentity(entry.id);
-  }, [pendingEntries, registry]);
+    // The open save goes first, once what its parse read is recorded.
+    if (openEntry?.identity === null) return;
+    for (const entry of openEntry ? [openEntry, ...entries] : entries) {
+      if (entry.game === game && isUnread(entry)) void registry.read(entry.id);
+    }
+  }, [entries, game, openEntry, registry]);
 
   const { saves, leftOut } = useMemo(
     () =>
@@ -221,16 +226,16 @@ export function useCampaignNav(
       });
       const { entryId } = save.source;
       let entry = entryId === null ? undefined : registry.get(entryId);
-      if (entry === undefined) return refuse({ kind: "missing" });
+      if (entry === undefined) return refuse("missing");
       const problem = await registry.verify(entry.id);
       if (problem !== null) return refuse(problem);
       entry = registry.get(entry.id);
-      if (entry === undefined) return refuse({ kind: "missing" });
+      if (entry === undefined) return refuse("missing");
 
-      const failure = await leaveFor({ kind: "local", ref: entry.ref }, transition, carry);
+      const failure = await leaveFor({ kind: "local", file: entry.file }, transition, carry);
       if (failure !== null) return { kind: "failed", failure };
       if (left()) return { kind: "cancelled" };
-      fileInput(localSaveInput(from.game, entry.ref));
+      fileInput(localSaveInput(from.game, entry.file));
       // Use the local route so the address no longer identifies the previous upload.
       if (location.pathname !== "/") {
         await navigate("/", { replace: true });

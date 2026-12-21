@@ -5,7 +5,7 @@ import type { StoreApi } from "zustand";
 import { isTimelineLive } from "../ui-engine";
 import type { AppEngine, AppState } from "../ui-engine";
 import type { Eu5DateComponents, Eu5PlayerData, WorldSummary } from "@/wasm/wasm_eu5";
-import type { Eu5ParsedSave, Eu5SaveInput } from "./types";
+import type { Eu5SaveInput } from "./types";
 import type { OpenedSave } from "../ui-engine";
 import type { PlaythroughId } from "@/features/campaign/types";
 
@@ -13,9 +13,8 @@ type Eu5State = {
   engine: AppEngine;
   appState: AppState;
   filename: string;
-  /** Retain the original input for future file reads. */
+  /** The save on screen, for later reads of its file. */
   input: Eu5SaveInput;
-  saveInput: Eu5ParsedSave;
   saveDate: Eu5DateComponents;
 
   playthroughId: PlaythroughId | null;
@@ -37,7 +36,7 @@ type Eu5State = {
    * The permalink id of a local save that this session uploaded. It is in
    * the store and not in the share row, so the row keeps offering the link
    * if it remounts. A save opened from its permalink has its id in
-   * `saveInput`.
+   * `input`.
    */
   uploadedSaveId: string | null;
   setUploadedSaveId: (id: string) => void;
@@ -53,21 +52,17 @@ type Eu5ViewState = Pick<Eu5State, "insightPanelOpen" | "insightPanelWidth" | "t
 export const createEu5Store = ({
   opened,
   input,
-  saveInput,
   view,
 }: {
   opened: OpenedSave;
   input: Eu5SaveInput;
-  saveInput: Eu5ParsedSave;
-
   view?: Partial<Eu5ViewState>;
 }): Eu5Store => {
   const { engine } = opened;
-  const filename = saveInput.kind === "file" ? saveInput.file.name : saveInput.name;
+  const filename = input.kind === "file" ? input.file.name : input.name;
   const store = createStore<Eu5State>()((set) => ({
     engine,
     input,
-    saveInput,
     appState: engine.getState(),
     filename,
     saveDate: opened.saveDate,
@@ -120,7 +115,6 @@ export const useEu5PaletteGradients = () => useEu5Store((x) => x.appState.palett
 export const useEu5BoxSelectRect = () => useEu5Store((x) => x.appState.boxSelectRect);
 export const useEu5CursorHint = () => useEu5Store((x) => x.appState.cursorHint);
 export const useSaveFilename = () => useEu5Store((x) => x.filename);
-export const useEu5SaveInput = () => useEu5Store((x) => x.saveInput);
 export const useEu5Input = () => useEu5Store((x) => x.input);
 export const useEu5SaveDate = () => useEu5Store((x) => x.saveDate);
 export const useEu5World = () => useEu5Store((x) => x.world);

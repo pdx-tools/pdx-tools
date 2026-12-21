@@ -1,7 +1,8 @@
 import { useRef, useState } from "react";
-import { registerLocalSaves } from "./localSaves";
+import { localSaveRegistry } from "./localSaves";
 import type { LocalSaveEntry } from "./localSaves";
-import type { CampaignGame, LocalSaveRef } from "./types";
+import type { CampaignGame } from "./types";
+import { selectedFiles } from "@/features/engine/hooks/useFilePublisher";
 import type { FileKind } from "@/hooks/useFileDrop";
 import { isAbortError } from "@/lib/abortController";
 
@@ -16,7 +17,7 @@ export type CampaignSaveFiles = {
 
 /**
  * Pick save files or a folder and add them to the campaign without opening
- * one. The browser picker keeps file handles when it has one.
+ * one.
  */
 export function useAddCampaignSaves(
   files: CampaignSaveFiles,
@@ -37,10 +38,7 @@ export function useAddCampaignSaves(
     if (!saves.length) return;
     setBusy(true);
     try {
-      const refs = saves.map((input): LocalSaveRef =>
-        input.kind === "handle" ? { ...input, name: input.file.name } : input,
-      );
-      const entries = await registerLocalSaves(files.game, refs);
+      const entries = localSaveRegistry.register(files.game, await selectedFiles(saves));
       onAdded?.(entries);
     } catch (error) {
       onError(String(error));
@@ -101,7 +99,7 @@ export function useAddCampaignSaves(
   } as const;
 }
 
-/** Keep file handles when selecting a folder, including nested save directories. */
+/** The saves of a folder, including nested save directories. */
 async function folderSaves(
   directory: FileSystemDirectoryHandle,
   pattern: RegExp,

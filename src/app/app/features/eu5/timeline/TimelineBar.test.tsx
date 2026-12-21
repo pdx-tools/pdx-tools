@@ -12,7 +12,6 @@ const mocks = vi.hoisted(() => ({
   saves: [] as CampaignSave[],
   history: null as MapHistoryValue | null,
   status: undefined as ((save: CampaignSave) => SaveAnalysisStatus) | undefined,
-  entry: null as { ref: { kind: "file"; file: { size: number; lastModified: number } } } | null,
 }));
 vi.mock("@/features/campaign/CampaignProvider", () => ({
   useCampaign: () => ({ pending: mocks.pending, saves: mocks.saves }),
@@ -29,9 +28,6 @@ vi.mock("../history/store", async (original) => {
     ),
   };
 });
-vi.mock("@/features/campaign/localSaves", () => ({
-  localSaveRegistry: { get: () => mocks.entry },
-}));
 vi.mock("@/features/campaign/SaveMarks", () => ({
   useTimelineCampaign: (_start: unknown, status: typeof mocks.status) => {
     mocks.status = status;
@@ -65,7 +61,6 @@ beforeEach(() => {
   mocks.saves = [];
   mocks.history = null;
   mocks.status = undefined;
-  mocks.entry = { ref: { kind: "file", file: { size: 10, lastModified: 1 } } };
   useHistory.setState({ sources: {}, analyzingEntryIds: [], failedSources: {} });
 });
 
@@ -95,15 +90,14 @@ it("shows the timeline while analysis has no completed frames", () => {
   expect(html).not.toContain("Timelapse export");
 });
 
-it("marks only matching file versions with resident map frames as ready", () => {
+it("marks only saves with resident map frames as ready", () => {
   mocks.history = { enabled: true, readyIds: new Set(["hash"]) } as MapHistoryValue;
-  const save = { source: { kind: "local", entryId: "entry" } } as CampaignSave;
-  useHistory.setState({
-    sources: { entry: { snapshotId: "hash", version: { size: 10, lastModified: 1 } } },
-  });
+  const save = { source: { kind: "local", entryId: "entry" }, problem: null } as CampaignSave;
+  useHistory.setState({ sources: { entry: "hash" } });
   renderToStaticMarkup(<TimelineBar />);
   expect(mocks.status?.(save)).toBe("ready");
-  mocks.entry!.ref.file.lastModified = 2;
+  useHistory.setState({ sources: { entry: "gone" } });
+  renderToStaticMarkup(<TimelineBar />);
   expect(mocks.status?.(save)).toBe("pending");
   useHistory.setState({ analyzingEntryIds: ["entry"] });
   renderToStaticMarkup(<TimelineBar />);
@@ -130,17 +124,12 @@ it("shows a reading indicator while new timeline dates are withheld", () => {
   mocks.pending = 12;
   expect(renderToStaticMarkup(<TimelineBar />)).toContain("12 remaining");
 });
-it("uses red for a failed file until it succeeds or its version changes", () => {
+it("uses red for a failed file until it is read again", () => {
   mocks.history = { enabled: true, readyIds: new Set() } as MapHistoryValue;
-  const save = { source: { kind: "local", entryId: "entry" } } as CampaignSave;
-  useHistory.setState({
-    failedSources: { entry: { version: { size: 10, lastModified: 1 }, error: "parse error" } },
-  });
+  const save = { source: { kind: "local", entryId: "entry" }, problem: null } as CampaignSave;
+  useHistory.setState({ failedSources: { entry: "parse error" } });
   renderToStaticMarkup(<TimelineBar />);
   expect(mocks.status?.(save)).toBe("failed");
-  mocks.entry!.ref.file.lastModified = 2;
-  expect(mocks.status?.(save)).toBe("pending");
-  mocks.entry!.ref.file.lastModified = 1;
   useHistory.setState({ analyzingEntryIds: ["entry"] });
   renderToStaticMarkup(<TimelineBar />);
   expect(mocks.status?.(save)).toBe("analyzing");
@@ -160,7 +149,10 @@ it("keeps uploaded-only timelines out of analysis status and its pulsing legend"
 it("shows local analysis status alongside uploaded campaign saves", () => {
   mocks.inputKind = "server";
   mocks.history = { enabled: true, readyIds: new Set() } as MapHistoryValue;
-  const local = { source: { kind: "local", entryId: "local", uploadedBy: null } } as CampaignSave;
+  const local = {
+    source: { kind: "local", entryId: "local", uploadedBy: null },
+    problem: null,
+  } as CampaignSave;
   mocks.saves = [local];
   expect(renderToStaticMarkup(<TimelineBar />)).toContain("Save analysis status");
   expect(mocks.status?.(local)).toBe("pending");

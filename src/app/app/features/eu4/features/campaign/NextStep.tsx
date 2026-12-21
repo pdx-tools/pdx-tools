@@ -5,7 +5,7 @@ import { useWatchable } from "./LiveStatus";
 
 /**
  * True where a save that the game writes comes in only by a drop: the browser
- * can't read a file again to watch it. The page of an upload takes no drops.
+ * can't read a folder to watch it. The page of an upload takes no drops.
  */
 export function useDropsSaves() {
   const input = useEu4SaveInput();
@@ -14,8 +14,8 @@ export function useDropsSaves() {
 
 /**
  * How a campaign of one save gets its next point, in the part of the plot
- * that other saves will fill. Watch is the primary action where the open file
- * can be read again.
+ * that other saves will fill. Watch is the primary action where the browser
+ * can read a folder.
  */
 export function NextStep() {
   const watchable = useWatchable();

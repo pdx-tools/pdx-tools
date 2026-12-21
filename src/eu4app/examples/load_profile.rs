@@ -40,8 +40,7 @@ use std::time::{Duration, Instant};
 use campaign_analysis::{Query, Selection, Session, View};
 use eu4app::analysis::{self, CountryMetric, Eu4Analysis, Eu4Query, ManaFigure, ManaType, ManaUse};
 use eu4app::{
-    AiTagsState, Eu4Workspace, MapPayload, MapPayloadKind, Reparse, TagFilter, TagsState,
-    TimelineKind,
+    AiTagsState, Eu4Workspace, MapPayload, MapPayloadKind, TagFilter, TagsState, TimelineKind,
 };
 use eu4game::game::Game;
 use eu4game::shared::Eu4Parser;
@@ -407,10 +406,8 @@ fn main() {
     }
 
     if on("reparse") {
-        let playthrough = eu4game::shared::playthrough_id(ws.query());
         let s = stage("reparse");
-        let outcome = ws.reparse(&playthrough, &data, tokens).unwrap();
+        ws.reparse(&data, tokens).unwrap();
         s.end();
-        assert!(matches!(outcome, Reparse::Updated));
     }
 }

@@ -239,8 +239,7 @@ class Eu5Session {
     const view = carry
       ? { insightPanelOpen: carry.insightPanel.open, insightPanelWidth: carry.insightPanel.width }
       : undefined;
-    const { save: saveInput } = await source;
-    this.show(createEu5Store({ opened, input: save, saveInput, view }), {
+    this.show(createEu5Store({ opened, input: save, view }), {
       reload,
     });
   }
@@ -269,10 +268,10 @@ class Eu5Session {
     } catch (error) {
       if (!this.isCurrent(generation)) return;
       // Recover the current save if loading its replacement fails.
-      const { input, saveInput } = previous.getState();
+      const { input } = previous.getState();
       this.save = input;
       this.pageSaves = [input];
-      const data = await readSaveData(saveInput);
+      const data = await readSaveData(input);
       await this.showInPlace(workers, input, data, previous, generation, { reload: true });
       if (this.isCurrent(generation)) this.rejectStep(error);
     }
@@ -322,7 +321,6 @@ class Eu5Session {
     const store = createEu5Store({
       opened,
       input: save,
-      saveInput: source.save,
       view: eu5ViewState(previous),
     });
     this.show(store, { reload });

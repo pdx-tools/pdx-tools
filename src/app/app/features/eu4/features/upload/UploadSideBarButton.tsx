@@ -5,7 +5,7 @@ import { SideBarContainerProvider } from "../../components/SideBarContainer";
 import { HelpTooltip } from "@/components/HelpTooltip";
 import { ProgressBar } from "@/components/ProgressBar";
 import { SaveMode } from "../../components/save-mode";
-import { useEu4Meta, useSaveFilename } from "../../store";
+import { useEu4Meta, useIsServerSaveFile, useSaveFilename } from "../../store";
 import { UploadDrawerContent } from "./UploadDrawerContent";
 import { isUploading, useUploads } from "./uploadQueue";
 import { Sheet } from "@/components/Sheet";
@@ -53,11 +53,12 @@ export const UploadSideBarButton = ({ children, ...props }: SideBarButtonProps) 
 const UploadDrawerTitle = () => {
   const meta = useEu4Meta();
   const filename = useSaveFilename();
+  const uploaded = useIsServerSaveFile();
   const run = useUploads((state) => state.run);
   return (
     <div className="flex w-full items-center gap-2">
       <SaveMode mode={meta.mode} />
-      <Sheet.Title>Upload {filename}</Sheet.Title>
+      <Sheet.Title>{uploaded ? "Upload" : `Upload ${filename}`}</Sheet.Title>
       <HelpTooltip help="Upload the save to PDX Tools servers so you can share a link with the world" />
       <span className="grow">
         {run && isUploading(run) ? (

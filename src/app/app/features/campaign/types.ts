@@ -3,30 +3,9 @@ import type { FeedGame } from "@/server-lib/fn/feed";
 
 export type CampaignGame = FeedGame;
 
-/** Retain a file reference so navigation can check whether it is still available. */
-export type LocalSaveRef =
-  | Readonly<{ kind: "file"; file: File }>
-  | Readonly<{ kind: "handle"; file: FileSystemFileHandle; name: string }>;
-
-export function localSaveName(ref: LocalSaveRef): string {
-  return ref.kind === "handle" ? ref.name : ref.file.name;
-}
-
-/** The size and modification time of a file, to detect a change since a read. */
-export type FileVersion = Readonly<{ size: number; lastModified: number }>;
-
-/** Copy only the version fields, such as from a `File`. */
-export function fileVersion(file: FileVersion): FileVersion {
-  return { size: file.size, lastModified: file.lastModified };
-}
-
-export function sameFileVersion(a: FileVersion, b: FileVersion): boolean {
-  return a.size === b.size && a.lastModified === b.lastModified;
-}
-
 export type CampaignStepTarget =
   | { kind: "upload"; saveId: string; name: string; uploaderId: string | null }
-  | { kind: "local"; ref: LocalSaveRef };
+  | { kind: "local"; file: File };
 
 /** Exact campaign identity. Use `toPlaythroughId` to reject empty values. */
 export type PlaythroughId = string & { readonly __brand: "PlaythroughId" };
@@ -65,9 +44,7 @@ export type OpenSave = SaveIdentity & {
     | {
         kind: "local";
         entryId: string | null;
-        ref: LocalSaveRef;
-        /** The version of the file snapshot used by the full parse. */
-        fileVersion: FileVersion | null;
+        file: File;
       };
 };
 
@@ -82,15 +59,14 @@ type CampaignSaveSource = Readonly<
   | { kind: "upload"; saveId: string; uploaderId: string | null; userName: string }
 >;
 
-export type LocalSaveProblem = Readonly<
-  | { kind: "missing" }
-  | { kind: "unreadable" }
-  /** The file now represents another date. */
-  | { kind: "moved"; from: DateComponents }
->;
+export type LocalSaveProblem =
+  /** The file is gone, or the game wrote over it. */
+  | "missing"
+  /** The file is not a save that the parser reads. */
+  | "unreadable";
 
 export type OpenFailure =
-  /** A local file that no longer holds the save of its mark. */
+  /** A local file that can't be read. */
   | { kind: "local"; problem: LocalSaveProblem }
   /** The game could not load the save. */
   | { kind: "load"; error: unknown }

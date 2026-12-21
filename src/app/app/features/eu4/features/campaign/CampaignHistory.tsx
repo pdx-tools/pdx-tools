@@ -98,23 +98,16 @@ export function CampaignHistory({
     if (playthroughId && !enabled && !paused)
       useEu4History.getState().enableAnalysis(playthroughId);
   }, [playthroughId, enabled, paused]);
-  // The selection follows a step to another save, as the open marker does, and a
-  // watched write dated before the last, as when the player loaded an older save.
+  // The selection follows the open save to another one, as the open marker does.
   const open = campaign.saves.find((x) => x.save.isOpen);
   const openKey = open?.save.key ?? null;
-  const openDay = open ? dayNumber(open.date) : null;
   useEffect(() => {
-    if (!playthroughId || !openKey || openDay === null) return;
+    if (!playthroughId || !openKey) return;
     const { lastOpen } = useCampaignView.getState();
-    if (
-      lastOpen?.campaignId === playthroughId &&
-      (lastOpen.saveKey !== openKey || openDay < lastOpen.day)
-    )
+    if (lastOpen?.campaignId === playthroughId && lastOpen.saveKey !== openKey)
       selectSave(playthroughId, openKey);
-    useCampaignView.setState({
-      lastOpen: { campaignId: playthroughId, saveKey: openKey, day: openDay },
-    });
-  }, [playthroughId, openKey, openDay]);
+    useCampaignView.setState({ lastOpen: { campaignId: playthroughId, saveKey: openKey } });
+  }, [playthroughId, openKey]);
 
   const { kind } = campaignFigures[figure];
   const firstMoment = (
