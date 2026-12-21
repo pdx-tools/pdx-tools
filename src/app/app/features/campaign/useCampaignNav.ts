@@ -7,6 +7,8 @@ import { isAbortError } from "@/lib/abortController";
 import { pdxApi } from "@/services/appApi";
 import { campaignKeyFor } from "./campaignKey";
 import { canOpen, mergeCampaign } from "./campaignSaves";
+import { linesOf } from "./lines";
+import type { CampaignLines, SaveParents } from "./lines";
 import { campaignTransitions } from "./transitions";
 import type { CampaignCarry, CampaignTransition, CampaignTransitions } from "./transitions";
 import { isUnread, localSaveRegistry, localSaveInput } from "./localSaves";
@@ -42,8 +44,13 @@ export type CampaignAdapter = {
 /** Campaign navigation state and operations. */
 export type CampaignNav = Readonly<{
   game: CampaignGame;
+  /** All saves of the campaign, by date. */
   saves: readonly CampaignSave[];
-  /** The index of the open save in `saves`. */
+  /** Null while it is not known how the saves follow from each other. */
+  lines: CampaignLines | null;
+  /** The saves of the open line, or all while the lines are unknown. Steps stay on it. */
+  line: readonly CampaignSave[];
+  /** The index of the open save in `line`. */
   openIndex: number;
   previous: CampaignSave | null;
   next: CampaignSave | null;
@@ -73,6 +80,8 @@ export function useCampaignNav(
   adapter: CampaignAdapter,
   /** The latest load failure, including a failed campaign step. */
   loadError: unknown,
+  /** Null while unknown, and for a game without lines. */
+  parents: SaveParents | null,
   services: {
     registry: LocalSaveRegistry;
     transitions: CampaignTransitions;
@@ -88,6 +97,7 @@ export function useCampaignNav(
   const session = useSession();
   const entries = registry.useEntries();
   const opening = transitions.useOpening();
+  const lineKey = transitions.useLine();
   const navigate = useNavigate();
   const location = useLocation();
   const { fileInput } = useEngineActions();
@@ -166,6 +176,15 @@ export function useCampaignNav(
           }),
     [uploads.data, entries, open, openEntry],
   );
+
+  const lines = useMemo(
+    () => parents && linesOf(saves, parents, lineKey),
+    [saves, parents, lineKey],
+  );
+  const openLineKey = lines?.key ?? null;
+  useEffect(() => {
+    if (openLineKey !== null) transitions.setLine(openLineKey);
+  }, [openLineKey, transitions]);
 
   const leaveFor = async (
     target: CampaignStepTarget,
@@ -264,18 +283,21 @@ export function useCampaignNav(
   const truncated = uploads.data?.truncated ?? false;
   return useMemo(() => {
     if (game === null) return null;
-    const openIndex = saves.findIndex((x) => x.isOpen);
+    const line = lines?.open ?? saves;
+    const openIndex = line.findIndex((x) => x.isOpen);
     return {
       game,
       saves,
+      lines,
+      line,
       openIndex,
-      previous: openIndex < 0 ? null : (saves.slice(0, openIndex).findLast(canOpen) ?? null),
-      next: openIndex < 0 ? null : (saves.slice(openIndex + 1).find(canOpen) ?? null),
+      previous: openIndex < 0 ? null : (line.slice(0, openIndex).findLast(canOpen) ?? null),
+      next: openIndex < 0 ? null : (line.slice(openIndex + 1).find(canOpen) ?? null),
       pending,
       otherCampaign,
       truncated,
       opening,
       open: stableOpenSave,
     };
-  }, [game, saves, pending, otherCampaign, truncated, opening, stableOpenSave]);
+  }, [game, saves, lines, pending, otherCampaign, truncated, opening, stableOpenSave]);
 }

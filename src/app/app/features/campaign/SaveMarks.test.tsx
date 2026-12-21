@@ -20,6 +20,7 @@ const save = (key: string, day = 1): CampaignSave => ({
   key,
   name: `${key}.eu5`,
   date: { ...start, day },
+  written: 0,
   isOpen: false,
   source: { kind: "local", entryId: key, uploadedBy: null, kept: null },
   membership: "same",
@@ -147,7 +148,7 @@ it.each(["ready", "pending", "analyzing", "failed"] as const)(
 it("keeps uploaded saves as ordinary navigation bookmarks when analysis is enabled", () => {
   mocks.saves = [save("upload"), save("another", 20)].map((s) => ({
     ...s,
-    source: { kind: "upload", saveId: s.key, uploaderId: null, userName: "" },
+    source: { kind: "upload", saveId: s.key, uploaderId: null, userName: "", entryId: null },
   }));
   const html = renderToString(<Track ready={new Set()} />);
   expect(html).not.toContain("data-analysis");
@@ -158,7 +159,7 @@ it("keeps uploaded saves as ordinary navigation bookmarks when analysis is enabl
 it("does not count uploaded saves as unfinished members of a local analysis cluster", () => {
   const uploaded: CampaignSave = {
     ...save("upload", 2),
-    source: { kind: "upload", saveId: "upload", uploaderId: null, userName: "" },
+    source: { kind: "upload", saveId: "upload", uploaderId: null, userName: "", entryId: null },
   };
   mocks.saves = [save("local"), uploaded];
   const html = renderToString(<Track ready={new Set(["local"])} />);

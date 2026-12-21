@@ -58,7 +58,14 @@ type CampaignSaveSource = Readonly<
       /** As `LocalSaveEntry.kept`. */
       kept: boolean | null;
     }
-  | { kind: "upload"; saveId: string; uploaderId: string | null; userName: string }
+  | {
+      kind: "upload";
+      saveId: string;
+      uploaderId: string | null;
+      userName: string;
+      /** The local save that shows as this upload. */
+      entryId: string | null;
+    }
 >;
 
 export type LocalSaveProblem =
@@ -89,6 +96,8 @@ export type CampaignSave = Readonly<{
   key: string;
   date: DateComponents;
   name: string;
+  /** When the game wrote a local save, or when an upload was made, in ms since the epoch. */
+  written: number;
   isOpen: boolean;
   source: CampaignSaveSource;
   /** Files from other campaigns remain visible with a warning. */

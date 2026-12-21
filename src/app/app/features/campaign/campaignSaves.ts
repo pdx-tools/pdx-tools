@@ -46,7 +46,7 @@ export function mergeCampaign({
     return [{ entry, date: entry.identity.date, membership }];
   });
   const batches = new Set(locals.flatMap((x) => (x.membership === "same" ? [x.entry.batch] : [])));
-  const saves: { save: CampaignSave; written: number }[] = [];
+  const saves: CampaignSave[] = [];
 
   // Who uploaded a local save, or null where its upload shows in its place.
   const uploadedBy = new Map<LocalSaveEntry, string | null>();
@@ -68,21 +68,20 @@ export function mergeCampaign({
       if (showsLocal) continue;
     }
     saves.push({
-      save: {
-        key: `upload:${upload.id}`,
-        date,
-        name: upload.filename,
-        isOpen,
-        source: {
-          kind: "upload",
-          saveId: upload.id,
-          uploaderId: upload.user_id,
-          userName: upload.user_name,
-        },
-        membership: "same",
-        problem: null,
+      key: `upload:${upload.id}`,
+      date,
+      name: upload.filename,
+      written: local ? local.entry.file.lastModified : Date.parse(upload.upload_time),
+      isOpen,
+      source: {
+        kind: "upload",
+        saveId: upload.id,
+        uploaderId: upload.user_id,
+        userName: upload.user_name,
+        entryId: local?.entry.id ?? null,
       },
-      written: Date.parse(upload.upload_time),
+      membership: "same",
+      problem: null,
     });
   }
 
@@ -90,49 +89,44 @@ export function mergeCampaign({
     if (uploadedBy.get(entry) === null) continue;
     if (membership !== "same" && !batches.has(entry.batch)) continue;
     saves.push({
-      save: {
-        key: `local:${entry.id}`,
-        date,
-        name: entry.file.name,
-        isOpen: entry === openEntry,
-        source: {
-          kind: "local",
-          entryId: entry.id,
-          uploadedBy: uploadedBy.get(entry) ?? null,
-          kept: entry.kept,
-        },
-        membership,
-        problem: entry.problem,
-      },
+      key: `local:${entry.id}`,
+      date,
+      name: entry.file.name,
       written: entry.file.lastModified,
+      isOpen: entry === openEntry,
+      source: {
+        kind: "local",
+        entryId: entry.id,
+        uploadedBy: uploadedBy.get(entry) ?? null,
+        kept: entry.kept,
+      },
+      membership,
+      problem: entry.problem,
     });
   }
 
   // Include the open save even when the server omits it from the returned uploads.
-  if (!saves.some((x) => x.save.isOpen)) {
+  if (!saves.some((x) => x.isOpen)) {
     saves.push({
-      save: {
-        key: "open",
-        date: open.date,
-        name: open.name,
-        isOpen: true,
-        source:
-          open.source.kind === "upload"
-            ? {
-                kind: "upload",
-                saveId: open.source.saveId,
-                uploaderId: open.source.uploaderId,
-                userName: "",
-              }
-            : { kind: "local", entryId: null, uploadedBy: null, kept: null },
-        membership: "same",
-        problem: null,
-      },
+      key: "open",
+      date: open.date,
+      name: open.name,
       written: Infinity,
+      isOpen: true,
+      source:
+        open.source.kind === "upload"
+          ? {
+              kind: "upload",
+              saveId: open.source.saveId,
+              uploaderId: open.source.uploaderId,
+              userName: "",
+              entryId: null,
+            }
+          : { kind: "local", entryId: null, uploadedBy: null, kept: null },
+      membership: "same",
+      problem: null,
     });
   }
 
-  return saves
-    .sort((a, b) => dayNumber(a.save.date) - dayNumber(b.save.date) || a.written - b.written)
-    .map((x) => x.save);
+  return saves.sort((a, b) => dayNumber(a.date) - dayNumber(b.date) || a.written - b.written);
 }

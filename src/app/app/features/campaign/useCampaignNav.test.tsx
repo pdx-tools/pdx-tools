@@ -50,10 +50,11 @@ const target: CampaignSave = {
   key: "upload:next",
   date: { year: 1401, month: 1, day: 1 },
   name: "next.eu5",
+  written: 0,
   isOpen: false,
   membership: "same",
   problem: null,
-  source: { kind: "upload", saveId: "next", uploaderId: null, userName: "" },
+  source: { kind: "upload", saveId: "next", uploaderId: null, userName: "", entryId: null },
 };
 const carry: CampaignCarry = {
   game: "eu5",
@@ -83,7 +84,7 @@ function renderNav(
   const receive = vi.fn<(nav: CampaignNav | null) => void>();
   function Page() {
     receive(
-      useCampaignNav(current, adapter, loadError, {
+      useCampaignNav(current, adapter, loadError, null, {
         registry,
         transitions,
         address: mocks.address,

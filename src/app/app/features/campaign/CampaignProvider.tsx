@@ -3,6 +3,7 @@ import { useCampaignNav } from "./useCampaignNav";
 import type { CampaignAdapter, CampaignNav } from "./useCampaignNav";
 import { publishCampaignTimeline } from "./campaignTimeline";
 import type { PublishedCampaignTimeline } from "./campaignTimeline";
+import type { SaveParents } from "./lines";
 import type { OpenSave } from "./types";
 
 const CampaignContext = createContext<CampaignNav | null>(null);
@@ -14,27 +15,44 @@ type CampaignProviderProps = {
   adapter: CampaignAdapter;
   /** A load failure releases the pending step. */
   loadError?: unknown;
+  /** Null while unknown. A game without lines has none. */
+  parents?: SaveParents | null;
   children: React.ReactNode;
 };
 
 /** Keep campaign controls available across save changes without replacing the page. */
-export function CampaignProvider({ open, adapter, loadError, children }: CampaignProviderProps) {
-  const nav = useCampaignNav(open, adapter, loadError);
+export function CampaignProvider({
+  open,
+  adapter,
+  loadError,
+  parents = null,
+  children,
+}: CampaignProviderProps) {
+  const nav = useCampaignNav(open, adapter, loadError, parents);
   const key = open && JSON.stringify([open.game, open.playthroughId]);
   const [published, setPublished] = useState<PublishedCampaignTimeline>({
     key: null,
     saves: EMPTY_SAVES,
+    lines: null,
   });
   const timeline = publishCampaignTimeline(
     published,
     key,
-    nav?.saves ?? EMPTY_SAVES,
-    nav?.pending ?? 0,
+    nav ?? { saves: EMPTY_SAVES, lines: null, pending: 0 },
   );
   if (timeline !== published) setPublished(timeline);
   return (
     <CampaignContext.Provider value={nav}>
-      <CampaignTimelineContext.Provider value={nav && { ...nav, saves: timeline.saves }}>
+      <CampaignTimelineContext.Provider
+        value={
+          nav && {
+            ...nav,
+            saves: timeline.saves,
+            lines: timeline.lines,
+            line: timeline.lines?.open ?? timeline.saves,
+          }
+        }
+      >
         {children}
       </CampaignTimelineContext.Provider>
     </CampaignContext.Provider>

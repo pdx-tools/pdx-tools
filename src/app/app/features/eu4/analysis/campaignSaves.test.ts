@@ -26,12 +26,14 @@ const entry = (id: string): LocalSaveEntry => ({
   kept: true,
   problem: null,
   hash: null,
+  history: null,
   batch: 0,
 });
 const local = (id: string, membership: CampaignSave["membership"] = "unknown"): CampaignSave => ({
   key: `local:${id}`,
   date: { year: 1444, month: 11, day: id.charCodeAt(0) % 28 },
   name: `${id}.eu4`,
+  written: 0,
   isOpen: false,
   source: { kind: "local", entryId: id, uploadedBy: null, kept: null },
   membership,
@@ -50,7 +52,7 @@ const empty = {
 const upload = (id: string): CampaignSave => ({
   ...local(id),
   key: `upload:${id}`,
-  source: { kind: "upload", saveId: id, uploaderId: null, userName: "nick" },
+  source: { kind: "upload", saveId: id, uploaderId: null, userName: "nick", entryId: null },
   membership: "same",
 });
 

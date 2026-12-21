@@ -126,6 +126,7 @@ async function analyzeEu4(names: string[], campaignId = "eu4-campaign") {
     kept: null,
     problem: null,
     hash: null,
+    history: null,
     batch: 0,
   }));
   const analyze = campaignAnalyzer({ history, analysis: mocks.eu4!, parser: eu4ParserAdapter });

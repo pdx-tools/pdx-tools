@@ -21,7 +21,7 @@ import { pluralize } from "@/lib/format";
 import { setUploadBudget, useSelectedKey, useUploadBudget } from "./view";
 
 /**
- * The open campaign, the saves that analysis reads and what analysis has of
+ * The open campaign, the saves of its open line that analysis reads and what analysis has of
  * them. While the sheet is open, this reads the uploads that are due.
  */
 export function useEu4Campaign() {
@@ -44,7 +44,7 @@ export function useEu4Campaign() {
   );
   const saves = useMemo(
     () =>
-      analysisSaves(nav?.saves ?? [], {
+      analysisSaves(nav?.line ?? [], {
         snapshots: snapshots.filter((snapshot) => snapshot.campaignId === playthroughId),
         sources,
         failedSources,
@@ -53,7 +53,7 @@ export function useEu4Campaign() {
         analyzingUploadIds,
       }),
     [
-      nav?.saves,
+      nav?.line,
       snapshots,
       sources,
       failedSources,
@@ -71,7 +71,7 @@ export function useEu4Campaign() {
   const due = dueUploads(saves, budget);
   const { open: sheetOpen } = useCampaignSheet();
   const uploadsDue = sheetOpen && enabled && !paused && due.length > 0;
-  const listed = nav?.saves;
+  const listed = nav?.line;
   useEffect(() => {
     if (!uploadsDue || !playthroughId || !listed) return;
     const reading = new AbortController();

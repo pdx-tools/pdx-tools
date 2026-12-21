@@ -3,6 +3,7 @@ import { importBatch } from "@/features/campaign/analysis/importScheduler";
 import type { AnalysisSink, ParserAdapter } from "@/features/campaign/analysis/importScheduler";
 import { localSaveRegistry } from "@/features/campaign/localSaves";
 import type { LocalSaveEntry } from "@/features/campaign/localSaves";
+import type { SavePast } from "@/features/campaign/keptSaves";
 import { toPlaythroughId } from "@/features/campaign/types";
 import { withoutKey } from "./analysisState";
 import type { AnalysisHistory } from "./analysisState";
@@ -20,6 +21,8 @@ export type CampaignAnalyzer<Api, R, D extends SnapshotDescriptor> = {
    * file that the parser accepts.
    */
   download?: (upload: CampaignUpload, signal: AbortSignal) => Promise<File>;
+  /** What tells the line of a save from others. */
+  historyOf?: (descriptor: D) => SavePast["history"];
 };
 
 /** The most saves that one import reads. */
@@ -33,11 +36,13 @@ export type CampaignUpload = { saveId: string; name: string };
  * controlling navigation. The uploads of one call are all in memory at once.
  * Each upload keeps its own failure, so only local entries change the notices.
  */
-export function campaignAnalyzer<
-  Api,
-  R extends { descriptor: SnapshotDescriptor },
-  D extends SnapshotDescriptor,
->({ history, analysis, parser, download }: CampaignAnalyzer<Api, R, D>) {
+export function campaignAnalyzer<Api, R extends { descriptor: D }, D extends SnapshotDescriptor>({
+  history,
+  analysis,
+  parser,
+  download,
+  historyOf,
+}: CampaignAnalyzer<Api, R, D>) {
   return async function analyzeCampaign(
     entries: LocalSaveEntry[],
     playthroughId: string,
@@ -68,14 +73,14 @@ export function campaignAnalyzer<
       },
     }));
     const signal = AbortSignal.any([controller.signal, session]);
-    const recordIdentity = (entry: LocalSaveEntry, descriptor: SnapshotDescriptor) =>
+    const recordIdentity = (entry: LocalSaveEntry, descriptor: D) =>
       localSaveRegistry.recordIdentity(
         entry.id,
         {
           playthroughId: toPlaythroughId(descriptor.campaignId),
           date: descriptorDate(descriptor),
         },
-        descriptor.contentHash,
+        { hash: descriptor.contentHash, history: historyOf?.(descriptor) ?? null },
       );
     const recordUpload = (saveId: string, reason: "download" | "read", error: string) =>
       history.setState((state) => ({

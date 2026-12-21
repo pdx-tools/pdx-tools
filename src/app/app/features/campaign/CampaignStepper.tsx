@@ -109,14 +109,14 @@ function CampaignSectionContent({ nav, className }: { nav: CampaignNav; classNam
         <h2 id={titleId} className={sectionLabel}>
           Campaign
         </h2>
-        {nav.openIndex >= 0 && nav.saves.length > 1 && (
+        {nav.openIndex >= 0 && nav.line.length > 1 && (
           <CampaignListButton nav={nav} className="-mr-1 px-1 text-game-small text-game-ink-500">
-            Save {nav.openIndex + 1} of {nav.saves.length}
+            Save {nav.openIndex + 1} of {nav.line.length}
           </CampaignListButton>
         )}
       </div>
 
-      {nav.saves.length > 1 && (
+      {nav.line.length > 1 && (
         <div className="grid grid-cols-2 gap-2">
           {(["previous", "next"] as const).map((direction) => {
             const save = direction === "previous" ? nav.previous : nav.next;
@@ -177,7 +177,7 @@ function CampaignStepperContent({ nav }: { nav: CampaignNav }) {
     if (failure !== null) toastOpenFailure(save, failure);
   });
 
-  const steps: Direction[] = nav.saves.length > 1 ? ["previous", "next"] : [];
+  const steps: Direction[] = nav.line.length > 1 ? ["previous", "next"] : [];
   return (
     <div role="group" aria-label="Campaign saves" className="flex items-center">
       {steps.map((direction) => {
@@ -213,7 +213,7 @@ function CampaignStepperContent({ nav }: { nav: CampaignNav }) {
         );
       })}
       <CampaignListButton nav={nav} className="px-1 text-game-small text-game-ink-300">
-        {nav.openIndex + 1}/{nav.saves.length}
+        {nav.openIndex + 1}/{nav.line.length}
       </CampaignListButton>
     </div>
   );
@@ -234,7 +234,7 @@ function CampaignListButton({
       <Popover.Trigger asChild>
         <button
           type="button"
-          aria-label={`Save ${nav.openIndex + 1} of ${nav.saves.length}, show all saves`}
+          aria-label={`Save ${nav.openIndex + 1} of ${nav.line.length}, show all saves`}
           className={cx(
             "rounded-control font-game-num tabular-nums transition-colors hover:bg-game-panel-hover hover:text-game-ink-100",
             focusRing,

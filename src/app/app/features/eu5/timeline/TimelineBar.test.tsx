@@ -105,7 +105,7 @@ it("marks only saves with resident map frames as ready", () => {
   expect(
     mocks.status?.({
       ...save,
-      source: { kind: "upload", saveId: "upload", uploaderId: null, userName: "" },
+      source: { kind: "upload", saveId: "upload", uploaderId: null, userName: "", entryId: null },
     }),
   ).toBeUndefined();
 });
@@ -139,7 +139,7 @@ it("keeps uploaded-only timelines out of analysis status and its pulsing legend"
   mocks.inputKind = "server";
   mocks.history = { enabled: true, readyIds: new Set() } as MapHistoryValue;
   const upload = {
-    source: { kind: "upload", saveId: "uploaded", uploaderId: null, userName: "" },
+    source: { kind: "upload", saveId: "uploaded", uploaderId: null, userName: "", entryId: null },
   } as CampaignSave;
   mocks.saves = [upload, { ...upload, key: "other" }];
   const html = renderToStaticMarkup(<TimelineBar />);

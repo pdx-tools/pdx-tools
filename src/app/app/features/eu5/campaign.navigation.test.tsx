@@ -58,7 +58,7 @@ vi.mock("@/features/campaign/localSaves", async (original) => {
 });
 vi.mock("@/features/campaign/CampaignProvider", () => ({
   CampaignProvider: ({ open, adapter }: { open: OpenSave; adapter: CampaignAdapter }) => {
-    mocks.receive(useCampaignNav(open, adapter, null));
+    mocks.receive(useCampaignNav(open, adapter, null, null));
     return null;
   },
 }));

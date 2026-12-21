@@ -32,6 +32,7 @@ const entry = (id: string, save = file): LocalSaveEntry => ({
   kept: null,
   problem: null,
   hash: null,
+  history: null,
   batch: 1,
 });
 const observation = (id = "eu5:abc", campaignId = "campaign") =>
@@ -91,7 +92,7 @@ describe("campaign analysis", () => {
     expect(mocks.setLocalSaveIdentity).toHaveBeenCalledWith(
       "first",
       { playthroughId: "campaign", date: { year: 1360, month: 1, day: 1 } },
-      "abc",
+      { hash: "abc", history: null },
     );
     expect(useHistory.getState()).not.toHaveProperty("selectedHash");
     expect(useHistory.getState()).not.toHaveProperty("files");

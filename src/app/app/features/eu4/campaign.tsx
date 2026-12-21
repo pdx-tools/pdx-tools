@@ -7,6 +7,7 @@ import type { OpenSave } from "@/features/campaign/types";
 import { parseDate } from "@/features/timeline/date";
 import { captureEu4Carry } from "./campaignCarry";
 import { Eu4CampaignWatch } from "./campaignWatch";
+import { useSaveParents } from "./saveTree";
 import { getEu4Worker } from "./worker/getEu4Worker";
 import {
   useEu4Context,
@@ -55,7 +56,7 @@ function useKeptCampaign(open: OpenSave | null) {
           identity,
           file,
           kept: true,
-          hash: past?.hash,
+          ...past,
         })),
       ),
     );
@@ -81,6 +82,7 @@ export function Eu4CampaignProvider({
   const store = useEu4Context();
   const open = useEu4OpenSave();
   useKeptCampaign(open);
+  const parents = useSaveParents(open);
   const adapter = useMemo(
     (): CampaignAdapter => ({
       completion: "after-navigation",
@@ -90,7 +92,7 @@ export function Eu4CampaignProvider({
   );
 
   return (
-    <CampaignProvider open={open} adapter={adapter} loadError={loadError}>
+    <CampaignProvider open={open} adapter={adapter} loadError={loadError} parents={parents}>
       <Eu4CampaignWatch open={open} />
       {children}
     </CampaignProvider>

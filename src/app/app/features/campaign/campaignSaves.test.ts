@@ -44,6 +44,7 @@ const entry = (
     kept: null,
     problem: null,
     hash,
+    history: null,
     batch,
   };
 };

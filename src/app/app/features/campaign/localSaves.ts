@@ -4,6 +4,7 @@ import { sameDate } from "@/features/timeline/date";
 import { captureException } from "@/lib/captureException";
 import { readSave } from "./reader";
 import type { SaveRead } from "./reader";
+import type { SavePast } from "./keptSaves";
 import type { SaveGameInput } from "@/features/engine/engineStore";
 import type {
   CampaignGame,
@@ -29,13 +30,15 @@ export type LocalSaveEntry = Readonly<{
   problem: LocalSaveProblem | null;
   /** The hash of its content, as an upload has it. Null until analysis reads the save. */
   hash: string | null;
+  /** What tells its line from others. Null until analysis reads the save, and for a game without lines. */
+  history: SavePast["history"] | null;
   /** Files selected together remain associated while their campaign identity is unknown. */
   batch: number;
 }>;
 
 /** A save that was read before, such as a kept one. */
 export type KnownSave = Pick<LocalSaveEntry, "file" | "identity" | "kept"> &
-  Partial<Pick<LocalSaveEntry, "hash">>;
+  Partial<Pick<LocalSaveEntry, "hash" | "history">>;
 
 /** The same write of the game under another name, such as a rotated autosave, is one save. */
 const fileKey = ({ size, lastModified }: File) => `${size}~${lastModified}`;
@@ -65,12 +68,17 @@ export function createLocalSaveRegistry(
     const byKey = new Map(
       state.entries.flatMap((x) => (x.game === game ? [[fileKey(x.file), x.id] as const] : [])),
     );
-    const selected = saves.map(({ file, identity, kept, hash }) => {
+    const selected = saves.map(({ file, identity, kept, ...read }) => {
       const id = byKey.get(fileKey(file)) ?? `local-${nextId++}`;
       byKey.set(fileKey(file), id);
       ids.set(file, id);
       const known = entries.get(id);
-      if (kept && known?.kept && known.problem === null) return id;
+      const hash = read.hash ?? known?.hash ?? null;
+      const history = read.history ?? known?.history ?? null;
+      if (kept && known?.kept && known.problem === null) {
+        entries.set(id, { ...known, hash, history });
+        return id;
+      }
       entries.set(id, {
         id,
         game,
@@ -78,7 +86,8 @@ export function createLocalSaveRegistry(
         identity: identity ?? known?.identity ?? null,
         kept,
         problem: null,
-        hash: hash ?? known?.hash ?? null,
+        hash,
+        history,
         // A selection makes a batch; a save that was read before is in none.
         batch: identity === null ? batch : (known?.batch ?? batch),
       });
@@ -157,16 +166,20 @@ export function createLocalSaveRegistry(
     return problem;
   }
 
-  /** Record what a full parse read of a save. Only analysis reads the hash. */
-  function recordIdentity(id: string, identity: SaveIdentity, hash: string | null = null): void {
+  /** Record what a full parse read of a save. Only analysis reads the hash and the history. */
+  function recordIdentity(
+    id: string,
+    identity: SaveIdentity,
+    read: Partial<Pick<LocalSaveEntry, "hash" | "history">> = {},
+  ): void {
     const known = getLocalSave(id);
     if (
       known?.identity?.playthroughId === identity.playthroughId &&
       sameDate(known.identity.date, identity.date) &&
-      (hash === null || known.hash === hash)
+      Object.keys(read).length === 0
     )
       return;
-    updateEntry(id, { identity, problem: null, hash: hash ?? known?.hash ?? null });
+    updateEntry(id, { identity, problem: null, ...read });
   }
 
   return {
@@ -187,6 +200,11 @@ export function createLocalSaveRegistry(
     get: getLocalSave,
     entries: () => store.getState().entries,
     recordIdentity,
+    /** Drop histories that this version of the app does not read, so analysis reads the saves. */
+    dropHistory: (ids: readonly string[]) =>
+      store.setState((state) => ({
+        entries: state.entries.map((x) => (ids.includes(x.id) ? { ...x, history: null } : x)),
+      })),
     read,
     verify,
     useEntries: () => useStore(store, (state) => state.entries),

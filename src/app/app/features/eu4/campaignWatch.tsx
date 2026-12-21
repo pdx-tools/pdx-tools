@@ -146,7 +146,7 @@ export function Eu4CampaignWatch({ open }: { open: OpenSave | null }) {
   const context = {
     store,
     open,
-    openKey: nav?.saves[nav.openIndex]?.key ?? null,
+    openKey: nav?.line[nav.openIndex]?.key ?? null,
     opening: nav?.opening ?? null,
   };
   const latest = useRef<WatchContext>(context);

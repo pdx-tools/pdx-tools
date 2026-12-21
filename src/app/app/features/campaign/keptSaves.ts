@@ -247,8 +247,8 @@ export async function forgetCampaign(id: PlaythroughId): Promise<void> {
 
 /** The order in which the game wrote saves. Of two writes at one time, the later date is last. */
 export function compareWritten(
-  a: Pick<KeptSave, "identity" | "file">,
-  b: Pick<KeptSave, "identity" | "file">,
+  a: { identity: Pick<SaveIdentity, "date">; file: File },
+  b: { identity: Pick<SaveIdentity, "date">; file: File },
 ): number {
   return (
     a.file.lastModified - b.file.lastModified ||

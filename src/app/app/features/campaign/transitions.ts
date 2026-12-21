@@ -21,11 +21,16 @@ export const VIEW_RESTORE_TTL_MS = 5 * 60 * 1000;
 type ViewPayload<Game extends CampaignGame> = Extract<CampaignCarry, { game: Game }>["payload"];
 type PendingView = CampaignCarry & { playthroughId: PlaythroughId; at: number; token: symbol };
 
-/** Own the opening reservation and view state for save transitions. */
+/** Own the opening reservation, the open line and the view state for save transitions. */
 export function createCampaignTransitions() {
-  const store = createStore<{ opening: string | null; token: symbol | null }>()(() => ({
+  const store = createStore<{
+    opening: string | null;
+    token: symbol | null;
+    line: string | null;
+  }>()(() => ({
     opening: null,
     token: null,
+    line: null,
   }));
   let pendingView: PendingView | null = null;
 
@@ -89,6 +94,9 @@ export function createCampaignTransitions() {
     /** The key of the save that a campaign step is opening. */
     opening: () => store.getState().opening,
     useOpening: () => useStore(store, (state) => state.opening),
+    /** Name the open line by the registry entry of one of its saves. */
+    setLine: (line: string) => store.setState({ line }),
+    useLine: () => useStore(store, (state) => state.line),
   };
 }
 

@@ -12,6 +12,7 @@ const entry = (id: string): LocalSaveEntry => ({
   kept: null,
   problem: null,
   hash: null,
+  history: null,
   batch: 0,
 });
 it("does not mix games or known campaigns", () => {
