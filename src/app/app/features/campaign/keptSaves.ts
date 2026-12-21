@@ -34,13 +34,10 @@ export type CopyName = Readonly<{
 /** Text without what separates paths and the parts of a copy's name. */
 const plain = (text: string) => text.replace(/[/\\~]/g, "_");
 
-/** The save that a copy is of: the same write has these, whatever its file was called. */
-const writeKey = ({ written, date, size }: CopyName) => `${written}~${date}~${size}~`;
-
 export function copyName(copy: CopyName): string {
   // The end of a long file name has its extension.
   const rest = [copy.tag, plain(copy.country).slice(0, 50), plain(copy.name).slice(-120)];
-  return writeKey(copy) + rest.join("~");
+  return [copy.written, copy.date, copy.size, ...rest].join("~");
 }
 
 /** What a file in a campaign's directory is a copy of, or null for one that was cut short. */
@@ -66,12 +63,18 @@ async function campaignsDirectory(create: boolean) {
 const withCampaign = <T>(id: PlaythroughId, run: () => Promise<T>) =>
   navigator.locks.request(`kept ${id}`, run) as Promise<T>;
 
+async function isCopyOf(handle: FileSystemFileHandle, bytes: Uint8Array): Promise<boolean> {
+  const file = await handle.getFile();
+  if (file.size !== bytes.length) return false;
+  const kept = new Uint8Array(await file.arrayBuffer());
+  return kept.every((byte, i) => byte === bytes[i]);
+}
+
 const asSave = (copy: File, { name, written }: CopyName) =>
   new File([copy], name, { lastModified: written });
 
 /**
- * Copy a save, unless this browser has a copy of the write, and return the
- * copy. Only a worker can call this. It throws a `QuotaExceededError` when the
+ * Copy a save, unless this browser has a copy of it, and return the copy. Only a worker can call this. It throws a `QuotaExceededError` when the
  * storage is full.
  */
 export async function keepCopy(
@@ -82,24 +85,27 @@ export async function keepCopy(
   return withCampaign(id, async () => {
     const campaigns = await campaignsDirectory(true);
     const directory = await campaigns.getDirectoryHandle(directoryName(id), { create: true });
-    let fileName = copyName(copy);
-    for await (const name of directory.keys()) {
-      if (name.startsWith(writeKey(copy))) fileName = name;
-    }
-    const handle = await directory.getFileHandle(fileName, { create: true });
-    if ((await handle.getFile()).size !== copy.size) {
-      const access = await handle.createSyncAccessHandle();
-      try {
-        access.truncate(0);
-        access.write(bytes, { at: 0 });
-        access.flush();
-      } catch (error) {
-        access.close();
-        await directory.removeEntry(fileName);
-        throw error;
+    // A file can have another name or time by now, as a rotated autosave or one that a program sent.
+    for await (const entry of directory.values()) {
+      if (entry.kind !== "file" || !entry.name.includes(`~${copy.date}~${copy.size}~`)) continue;
+      if (await isCopyOf(entry, bytes)) {
+        const file = await entry.getFile();
+        return asSave(file, parseCopyName(entry.name, file.size) ?? copy);
       }
-      access.close();
     }
+    const fileName = copyName(copy);
+    const handle = await directory.getFileHandle(fileName, { create: true });
+    const access = await handle.createSyncAccessHandle();
+    try {
+      access.truncate(0);
+      access.write(bytes, { at: 0 });
+      access.flush();
+    } catch (error) {
+      access.close();
+      await directory.removeEntry(fileName);
+      throw error;
+    }
+    access.close();
     return asSave(await handle.getFile(), copy);
   });
 }

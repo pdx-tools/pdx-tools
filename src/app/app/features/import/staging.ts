@@ -1,6 +1,6 @@
 /**
  * Saves that a program on this computer handed to the import page wait in
- * this browser's private files until the viewer opens them. The page that
+ * this browser's private files until the viewer opens them, or keeps them. The page that
  * receives them cannot be cross-origin isolated, so the saves cross to the
  * viewer through storage rather than memory.
  *

@@ -124,7 +124,15 @@ export function createLocalSaveRegistry(
     try {
       const { identity, kept } = await readSave(game, file);
       if (!isCurrent()) return readEntry(id);
-      if (kept) ids.set(kept, id);
+      if (kept) {
+        ids.set(kept, id);
+        // The copy can be listed already, as of a save that the browser kept under another time.
+        store.setState((state) => ({
+          entries: state.entries.filter(
+            (x) => x.id === id || x.game !== game || fileKey(x.file) !== fileKey(kept),
+          ),
+        }));
+      }
       updateEntry(id, {
         // A completed load provides a more precise identity than a metadata read.
         identity: getLocalSave(id)?.identity ?? identity,
