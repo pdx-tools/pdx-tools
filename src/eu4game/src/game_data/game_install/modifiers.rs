@@ -11,6 +11,7 @@
 
 mod conditions;
 mod sources;
+mod technology;
 
 use crate::game_data::{
     ConditionScope, ModifierRole as Role, ModifierScale as Scale, ModifierScope as Scope,

@@ -883,7 +883,10 @@ mod tests {
     #[test]
     fn units_skip_documentation() {
         let fs = TestFiles::new(&[
-            ("common/units/western_medieval_infantry.txt", "type = infantry"),
+            (
+                "common/units/western_medieval_infantry.txt",
+                "type = infantry",
+            ),
             ("common/units/readme.txt", "# type = <unit type>"),
             ("common/units/_documentation.txt", "# maneuver = <int>"),
         ]);
