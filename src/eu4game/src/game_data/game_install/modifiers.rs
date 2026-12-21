@@ -788,7 +788,7 @@ mod tests {
         ),
         (
             "common/technologies/core.txt",
-            "technology = { land_morale = 1 }",
+            "monarch_power = DIP technology = { land_morale = 1 }",
         ),
         (
             "common/technology.txt",
@@ -852,6 +852,22 @@ mod tests {
             let dir = path.trim_end_matches("/core.txt");
             assert!(error.contains(dir) && error.contains(INCOMPLETE), "{error}");
         }
+    }
+
+    /// A technology category is its monarch power, which every table names
+    #[test]
+    fn test_technology_without_monarch_power() {
+        let path = "common/technologies/adm.txt";
+        let files = [
+            &CORE_FILES[..],
+            &[(path, "technology = { land_morale = 1 }")],
+        ]
+        .concat();
+        let error = try_catalog(&files).unwrap_err().to_string();
+        assert!(
+            error.contains(path) && error.contains("monarch_power"),
+            "{error}"
+        );
     }
 
     #[test]

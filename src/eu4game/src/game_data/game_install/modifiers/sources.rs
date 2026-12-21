@@ -134,9 +134,6 @@ const TECHNOLOGY_BASE_KEYS: &[(&[u8], &str)] = &[
     (b"range", "base_range"),
 ];
 
-/// Fields of a technology level that are not modifiers.
-const TECHNOLOGY_OTHER_KEYS: &[&[u8]] = &[b"year", b"sprite_level"];
-
 /// The condition that a country has any of the operands of an atom
 fn any_of(c: &mut Collector, op: Op, operands: &[String]) -> anyhow::Result<u32> {
     let mut words = operands
@@ -148,7 +145,11 @@ fn any_of(c: &mut Collector, op: Op, operands: &[String]) -> anyhow::Result<u32>
 }
 
 pub fn collect<P: GameFileSource + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::Result<()> {
-    let primitive = technology::primitive_groups(fs)?;
+    let groups = technology::groups(fs)?;
+    let primitive = (groups.into_iter())
+        .filter(|group| group.primitive)
+        .map(|group| group.name)
+        .collect::<Vec<_>>();
     let primitive = any_of(c, Op::TechnologyGroup, &primitive)?;
 
     // The religions and reforms that use karma, ancestors, horde unity, or
@@ -1220,7 +1221,7 @@ pub fn collect<P: GameFileSource + ?Sized>(fs: &P, c: &mut Collector) -> anyhow:
 /// values, where the same key elsewhere is a percentage, get their own keys.
 fn technologies<P: GameFileSource + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::Result<()> {
     technology::tables(fs, |table| {
-        let category = &table.category;
+        let category = table.power.key();
         if !c.define(Kind::Technology, category) {
             return Ok(());
         }
@@ -1232,23 +1233,16 @@ fn technologies<P: GameFileSource + ?Sized>(fs: &P, c: &mut Collector) -> anyhow
                 .modifiers(ahead)?;
         }
 
-        for (level, block) in table.levels.into_iter().enumerate() {
-            let level = u8::try_from(level)?;
+        for (part, level) in table.levels.iter().enumerate() {
+            let part = u8::try_from(part)?;
             let row = c
                 .row(Kind::Technology, category)
-                .part(level)
-                .label(format!("{category}_tech_cs_{level}_name"));
-            for field in block.fields() {
-                let key = field.key().as_bytes();
-                let Some(token) = field.value().and_then(|v| v.as_scalar_token()) else {
-                    continue;
-                };
-                if TECHNOLOGY_OTHER_KEYS.contains(&key) {
-                    continue;
-                }
+                .part(part)
+                .label(format!("{category}_tech_cs_{part}_name"));
+            for (key, value) in level.values() {
                 // Booleans of a technology enable buildings, governments,
                 // and actions rather than modify.
-                let Some(value) = fixed_point(&decode(token.as_bytes()))? else {
+                let Some(value) = fixed_point(&decode(value))? else {
                     continue;
                 };
                 let key = TECHNOLOGY_BASE_KEYS
