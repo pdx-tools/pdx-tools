@@ -75,7 +75,7 @@ test("a range of the open line is uploaded, also while an uploaded save is open"
     await route.continue();
   });
   await sheet.getByRole("button", { name: "Upload 2 saves" }).click();
-  await expect(sheet.getByRole("status")).toHaveText("1 of 2");
+  await expect(sheet.getByRole("progressbar")).toHaveAttribute("aria-valuetext", "1 of 2");
   await sheet.getByRole("button", { name: "Close" }).click();
   await expect(sheet).toBeHidden();
   await savesOf(page).click();
@@ -86,14 +86,16 @@ test("a range of the open line is uploaded, also while an uploaded save is open"
   await expect(page).toHaveURL(/\/eu4\/saves\//);
   await clickSideBar(page, "Upload save, uploading");
   const running = page.getByRole("dialog", { name: "Upload", exact: true });
-  await expect(running.getByRole("status")).toHaveText("1 of 2");
+  await expect(running.getByRole("progressbar")).toHaveAttribute("aria-valuetext", "1 of 2");
   finish();
-  await expect(running.getByText("Uploaded 2 saves.")).toBeVisible();
+  await expect(running.getByRole("progressbar")).toBeHidden();
   await page.keyboard.press("Escape");
   await expect(running).toBeHidden();
 
   await page.getByRole("button", { name: /^Save, 1547 Mar 5/ }).click();
   await clickSideBar(page, "Upload save");
-  await expect(sheet.getByText("Already uploaded")).toBeVisible();
+  await expect(sheet.getByText("Uploaded 2 saves.")).toBeVisible();
   await expect(sheet.getByRole("button", { name: /^Upload/ })).toBeHidden();
+  await sheet.getByRole("alert").getByRole("button", { name: "Close" }).click();
+  await expect(sheet.getByText("Already uploaded")).toBeVisible();
 });

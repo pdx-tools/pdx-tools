@@ -1,23 +1,21 @@
 import { canOpen } from "@/features/campaign/campaignSaves";
 import { useCampaignNavigation } from "@/features/campaign/CampaignProvider";
 import { localSaveRegistry } from "@/features/campaign/localSaves";
+import type { LocalSaveEntry } from "@/features/campaign/localSaves";
 import type { DateComponents } from "@/features/timeline/date";
 import { useEu4SaveInput } from "../../store";
 
-/**
- * The file of the save on screen, which is the browser's own copy once there
- * is one, or null for an uploaded save.
- */
-export function useOpenLocalSave(): File | null {
+/** The local save on screen, or null for an uploaded one. */
+export function useOpenLocalSave(): LocalSaveEntry | null {
   const input = useEu4SaveInput();
-  const entries = localSaveRegistry.useEntries();
-  if (input.kind === "server") return null;
-  const { entryId } = localSaveRegistry.sourceFor(input.file);
-  return entries.find((x) => x.id === entryId)?.file ?? input.file;
+  const entryId = localSaveRegistry.useEntryId(input.kind === "server" ? null : input.file);
+  return localSaveRegistry.useEntries().find((x) => x.id === entryId) ?? null;
 }
 
 /** A local save that can be sent. */
 export type UploadableSave = Readonly<{
+  /** Its registry entry. */
+  id: string;
   file: File;
   date: DateComponents | null;
   /** The upload that has its content, if there is one. */
@@ -30,10 +28,10 @@ export type UploadableSave = Readonly<{
  * none for an uploaded save.
  */
 export function useUploadableSaves(): readonly UploadableSave[] {
-  const file = useOpenLocalSave();
+  const local = useOpenLocalSave();
   const nav = useCampaignNavigation();
   const entries = localSaveRegistry.useEntries();
-  if (file === null) return [];
+  if (local === null) return [];
   const open = nav?.line[nav.openIndex];
   const past = nav?.lines?.past.length ? nav.lines.past : open ? [open] : [];
   const saves = past.flatMap((save): UploadableSave[] => {
@@ -43,7 +41,8 @@ export function useUploadableSaves(): readonly UploadableSave[] {
     if (save !== open && !(source.kept && canOpen(save))) return [];
     // Without a hash, the upload is only of the same date.
     const uploadId = entry.hash === null ? null : (source.upload?.saveId ?? null);
-    return [{ file: entry.file, date, uploadId }];
+    return [{ id: entry.id, file: entry.file, date, uploadId }];
   });
-  return saves.length > 0 ? saves : [{ file, date: open?.date ?? null, uploadId: null }];
+  const { id, file } = local;
+  return saves.length > 0 ? saves : [{ id, file, date: open?.date ?? null, uploadId: null }];
 }

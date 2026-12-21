@@ -4,10 +4,17 @@ import { captureException } from "@/lib/captureException";
 import { SaveExistsError } from "@/lib/saveExistsError";
 import { invalidateSaves, uploadEu4Save } from "@/services/appApi";
 
-export type UploadItem = Readonly<{ file: File; aar?: string }>;
+export type UploadItem = Readonly<{
+  /** The registry entry of the save. */
+  id: string;
+  file: File;
+  aar?: string;
+}>;
 
 /** The saves that one press of Upload sends. */
 export type UploadRun = Readonly<{
+  /** The registry entry of the save that was open at the press. It can be uploaded already. */
+  openId: string;
   /** The saves in the order they are sent. */
   items: readonly UploadItem[];
   /** How many of the items, from the first, the server has. */
@@ -40,11 +47,15 @@ const confirmLeave = (event: BeforeUnloadEvent) => event.preventDefault();
  * Send the saves one at a time, unless a run is going. The first failure ends
  * the run. A save that the server already has counts as uploaded.
  */
-export async function startUploads(items: readonly UploadItem[], queryClient: QueryClient) {
+export async function startUploads(
+  openId: string,
+  items: readonly UploadItem[],
+  queryClient: QueryClient,
+) {
   if (isUploading(useUploads.getState().run)) return;
   let uploaded = 0;
   useUploads.setState({
-    run: { items, uploaded, percent: 0, status: "sending", latest: null, error: null },
+    run: { openId, items, uploaded, percent: 0, status: "sending", latest: null, error: null },
   });
   window.addEventListener("beforeunload", confirmLeave);
 
@@ -71,6 +82,9 @@ export async function startUploads(items: readonly UploadItem[], queryClient: Qu
   update({ status: "ended" });
   if (uploaded > 0) invalidateSaves(queryClient)();
 }
+
+/** Forget how the last run ended. */
+export const clearUploads = () => useUploads.setState({ run: null });
 
 export function stopUploads() {
   if (isUploading(useUploads.getState().run)) update({ status: "stopping" });

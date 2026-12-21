@@ -4,11 +4,12 @@ import { useSideBarContainerRef } from "../../components/SideBarContainer";
 import { Alert } from "@/components/Alert";
 import { Button } from "@/components/Button";
 import { Link } from "@/components/Link";
+import { ProgressBar } from "@/components/ProgressBar";
 import { steamLoginHref } from "@/components/layout/auth/SteamButton";
 import { UploadFaq } from "./UploadFaq";
 import { useUploadableSaves } from "./hooks";
 import type { UploadableSave } from "./hooks";
-import { isUploading, startUploads, stopUploads, useUploads } from "./uploadQueue";
+import { clearUploads, isUploading, startUploads, stopUploads, useUploads } from "./uploadQueue";
 import type { UploadRun } from "./uploadQueue";
 import { useSession } from "@/features/account";
 import { formatLongDate } from "@/features/timeline/date";
@@ -16,30 +17,38 @@ import { formatMegabytes, pluralize } from "@/lib/format";
 import { hasPermission } from "@/lib/auth";
 import { getErrorMessage } from "@/lib/getErrorMessage";
 import { useHoldMap } from "../../campaignWatch";
-import { useEu4SaveKey } from "../../store";
+
+/** The AAR that the player typed for each save, by its registry entry. It outlives the sheet. */
+const aars = new Map<string, string>();
+
+/** Focus what takes the place of a focused element, which leaves the focus nowhere. */
+const takeLostFocus = (element: HTMLElement | null) => {
+  if (document.activeElement === document.body) element?.focus();
+};
 
 export const UploadDrawerContent = () => {
   const sideBarContainerRef = useSideBarContainerRef();
   const session = useSession();
   const saves = useUploadableSaves();
-  const save = saves.at(-1)?.file ?? null;
-  const saveKey = useEu4SaveKey();
+  const open = saves.at(-1) ?? null;
   const run = useUploads((state) => state.run);
-  // Another save would clear the AAR and the choice.
+  // Another save would clear the choice.
   useHoldMap();
+  const ofOpen = run !== null && run.openId === open?.id;
+  const report = ofOpen && !isUploading(run) ? run : null;
   return (
     <div className="flex flex-col gap-3" ref={sideBarContainerRef}>
-      {run?.status === "ended" ? <UploadReport run={run} open={save} /> : null}
+      {report && <UploadReport run={report} />}
 
-      {save === null ? (
-        run && isUploading(run) && <UploadProgress run={run} open={save} />
-      ) : hasPermission(session, "savefile:create") ? (
-        <UploadForm key={saveKey} saves={saves} />
-      ) : (
-        <Button asChild variant="primary" className="w-48 justify-center self-center">
-          <a href={steamLoginHref()}>Log in to upload</a>
-        </Button>
-      )}
+      {open !== null &&
+        (hasPermission(session, "savefile:create") ? (
+          <UploadForm key={open.id} saves={saves} report={report} />
+        ) : (
+          <Button asChild variant="primary" className="w-48 justify-center self-center">
+            <a href={steamLoginHref()}>Log in to upload</a>
+          </Button>
+        ))}
+      {run !== null && isUploading(run) && <UploadProgress run={run} named={!ofOpen} />}
 
       <details>
         <summary>FAQ</summary>
@@ -49,39 +58,40 @@ export const UploadDrawerContent = () => {
   );
 };
 
-/** How the last run ended. It names its save, unless that is the open one. */
-function UploadReport({ run, open }: { run: UploadRun; open: File | null }) {
+/** The upload of the save that the run was for, if the run sent it. */
+const uploadOf = ({ items, uploaded, openId, latest }: UploadRun) =>
+  items[uploaded - 1]?.id === openId ? (latest?.saveId ?? null) : null;
+
+/** How the last run ended. */
+function UploadReport({ run }: { run: UploadRun }) {
   const { items, uploaded, latest, error } = run;
-  const { file } = items[items.length - 1];
-  const isOpen = file === open;
+  const uploadId = uploadOf(run);
   const single = items.length === 1;
-
-  if (error !== null) {
-    const where = single ? file.name : `Upload stopped at ${uploaded + 1} of ${items.length}`;
-    const reason = getErrorMessage(error);
-    return (
-      <Alert.Error className="px-4 py-2" msg={single && isOpen ? reason : `${where}: ${reason}`} />
-    );
-  }
-
+  const variant = error !== null ? "error" : single && latest?.existed ? "info" : "success";
   let text;
-  if (!single) {
-    const count = uploaded === items.length ? uploaded : `${uploaded} of ${items.length}`;
-    text = `Uploaded ${count} saves.`;
-  } else if (latest?.existed) {
-    text = `${isOpen ? "This save" : file.name} is already uploaded.`;
+  if (error !== null) {
+    const where = single ? "" : `Upload stopped at ${uploaded + 1} of ${items.length}: `;
+    text = where + getErrorMessage(error);
+  } else if (!single) {
+    text = `Uploaded ${uploaded === items.length ? uploaded : `${uploaded} of ${items.length}`} saves.`;
   } else {
-    text = isOpen ? "Save successfully uploaded!" : `Uploaded ${file.name}.`;
+    text = latest?.existed ? "This save is already uploaded." : "Save successfully uploaded!";
   }
   return (
-    <Alert className="px-4 py-2" variant={single && latest?.existed ? "info" : "success"}>
+    <Alert
+      ref={takeLostFocus}
+      tabIndex={-1}
+      className="px-4 py-2"
+      variant={variant}
+      onClose={clearUploads}
+    >
       <Alert.Description>
         {`${text} `}
-        {latest ? (
-          <Link className="font-bold" href={`/eu4/saves/${latest.saveId}`}>
+        {uploadId && (
+          <Link className="font-bold" href={`/eu4/saves/${uploadId}`}>
             Permalink
           </Link>
-        ) : null}
+        )}
       </Alert.Description>
     </Alert>
   );
@@ -92,13 +102,23 @@ function UploadReport({ run, open }: { run: UploadRun; open: File | null }) {
  * many of those before it as the player chooses, oldest first. What the server
  * has is left out. The form is locked while any run is going.
  */
-function UploadForm({ saves }: { saves: readonly UploadableSave[] }) {
+function UploadForm({
+  saves,
+  report,
+}: {
+  saves: readonly UploadableSave[];
+  /** The last run, if it was for the open save. */
+  report: UploadRun | null;
+}) {
   const queryClient = useQueryClient();
-  const run = useUploads((state) => state.run);
+  const uploading = useUploads((state) => isUploading(state.run));
   const [earlier, setEarlier] = useState(0);
   const chosen = saves.slice(Math.max(0, saves.length - 1 - earlier));
   const open = chosen[chosen.length - 1];
-  const unsent = chosen.filter((x) => x.uploadId === null);
+  // The list of uploads can lack those of the last run.
+  const sent = report?.items.slice(0, report.uploaded).map((x) => x.id) ?? [];
+  const unsent = chosen.filter((x) => x.uploadId === null && !sent.includes(x.id));
+  const openIsSent = !unsent.includes(open);
   const sentCount = chosen.length - unsent.length;
 
   const dates = [...new Set([chosen[0], open].map((x) => x.date && formatLongDate(x.date)))];
@@ -108,80 +128,100 @@ function UploadForm({ saves }: { saves: readonly UploadableSave[] }) {
   ].filter(Boolean);
   return (
     <form
+      className="flex flex-col gap-3"
       onSubmit={(ev) => {
         ev.preventDefault();
-        const aar = new FormData(ev.currentTarget).get("aar") as string;
-        const items = unsent.map((x) => (x === open ? { file: x.file, aar } : { file: x.file }));
-        void startUploads(items, queryClient);
+        const items = unsent.map(({ id, file }) =>
+          id === open.id ? { id, file, aar: aars.get(id) ?? "" } : { id, file },
+        );
+        void startUploads(open.id, items, queryClient);
       }}
     >
-      <fieldset disabled={isUploading(run)} className="flex flex-col gap-3">
-        {saves.length > 1 && (
-          <label>
-            <span className="sr-only">Saves to upload</span>
-            {/* The open save is at the right end, and the filled part is what is chosen. */}
-            <input
-              type="range"
-              dir="rtl"
-              min={0}
-              max={saves.length - 1}
-              value={chosen.length - 1}
-              onChange={(ev) => setEarlier(ev.currentTarget.valueAsNumber)}
-              aria-valuetext={`${pluralize("save", chosen.length)}, ${dates.join(" to ")}`}
-              className="block h-10 w-full cursor-pointer accent-sky-600"
-            />
-            <span className="flex justify-between gap-4 tabular-nums">
-              <span>{dates.join(" to ")}</span>
-              <span>{pluralize("save", chosen.length)}</span>
-            </span>
-          </label>
-        )}
-        {open.uploadId === null && (
-          <label>
-            <div>
-              {chosen.length > 1
-                ? `AAR of ${dates[dates.length - 1]} (optional):`
-                : "AAR (optional):"}
-            </div>
-            <textarea
-              maxLength={5000}
-              name="aar"
-              rows={8}
-              className="w-full border px-2 py-1 dark:border-gray-600"
-            />
-          </label>
-        )}
+      {saves.length > 1 && (
+        <label>
+          <span className="sr-only">Saves to upload</span>
+          {/* The open save is at the right end, and the filled part is what is chosen. */}
+          <input
+            type="range"
+            dir="rtl"
+            min={0}
+            max={saves.length - 1}
+            value={chosen.length - 1}
+            disabled={uploading}
+            onChange={(ev) => setEarlier(ev.currentTarget.valueAsNumber)}
+            aria-valuetext={`${pluralize("save", chosen.length)}, ${dates.join(" to ")}`}
+            className="block h-10 w-full cursor-pointer accent-sky-600"
+          />
+          <span className="block min-h-6 tabular-nums">
+            {chosen.length > 1 && dates.join(" to ")}
+          </span>
+        </label>
+      )}
+      {!openIsSent && (
+        <label>
+          <div>
+            {chosen.length > 1
+              ? `AAR of ${dates[dates.length - 1]} (optional):`
+              : "AAR (optional):"}
+          </div>
+          <textarea
+            maxLength={5000}
+            rows={8}
+            defaultValue={aars.get(open.id)}
+            onChange={(ev) => aars.set(open.id, ev.currentTarget.value)}
+            readOnly={uploading}
+            className="w-full border px-2 py-1 read-only:opacity-60 dark:border-gray-600"
+          />
+        </label>
+      )}
+      {!uploading && (
         <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
           {unsent.length > 0 && (
             <Button type="submit" variant="primary" className="w-48 justify-center">
               {chosen.length === 1 ? "Upload" : `Upload ${pluralize("save", unsent.length)}`}
             </Button>
           )}
-          {(chosen.length > 1 || sentCount > 0) && <span>{note.join(", ")}</span>}
-          {open.uploadId !== null && open.uploadId !== run?.latest?.saveId && (
+          {(chosen.length > 1 || sentCount > 0) && !(sent.length > 0 && unsent.length === 0) && (
+            <span>{note.join(", ")}</span>
+          )}
+          {chosen.length === 1 && open.uploadId !== null && !(report && uploadOf(report)) && (
             <Link href={`/eu4/saves/${open.uploadId}`}>Open</Link>
           )}
         </div>
-      </fieldset>
-      {run && isUploading(run) ? <UploadProgress run={run} open={open.file} /> : null}
+      )}
     </form>
   );
 }
 
-/** The place in a run of several saves, or the name of a save that is not the open one. */
-function UploadProgress({ run, open }: { run: UploadRun; open: File | null }) {
-  const { items, uploaded, status } = run;
-  const { file } = items[uploaded] ?? items[items.length - 1];
-  const isOpen = file === open;
-  if (items.length === 1) {
-    return isOpen ? null : <p className="mt-3 text-center">{`Uploading ${file.name}`}</p>;
-  }
+/** How much of a run is sent. A run of another save than the open one is `named`. */
+function UploadProgress({ run, named }: { run: UploadRun; named: boolean }) {
+  const { items, uploaded, percent, status } = run;
+  const { file } = items[items.length - 1];
+  const single = items.length === 1;
   return (
-    <div className="mt-3 flex items-center justify-center gap-3">
-      <span role="status">{`${Math.min(uploaded + 1, items.length)} of ${items.length}`}</span>
-      <Button disabled={status === "stopping"} onClick={stopUploads}>
-        Stop
-      </Button>
+    <div>
+      {named && <p className="mb-1">{`Uploading ${file.name}`}</p>}
+      <div className="flex items-center gap-3">
+        <div
+          ref={single ? takeLostFocus : undefined}
+          tabIndex={-1}
+          role="progressbar"
+          aria-label="Upload"
+          aria-valuenow={Math.round((uploaded * 100 + percent) / items.length)}
+          aria-valuetext={
+            single ? undefined : `${Math.min(uploaded + 1, items.length)} of ${items.length}`
+          }
+          className="grow bg-slate-200 outline-offset-2 dark:bg-slate-700"
+        >
+          <ProgressBar height={30} value={(uploaded * 100 + percent) / items.length} />
+        </div>
+        {!single && (
+          // It keeps the focus while the last save is sent.
+          <Button ref={takeLostFocus} onClick={stopUploads}>
+            {status === "stopping" ? "Stopping" : "Stop"}
+          </Button>
+        )}
+      </div>
     </div>
   );
 }

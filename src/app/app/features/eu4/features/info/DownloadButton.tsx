@@ -18,7 +18,7 @@ export const DownloadButton = () => {
       if (local !== null) {
         // A name of its own: the game reuses those of its autosaves.
         emitEvent({ kind: "Save downloaded", game: "eu4" });
-        downloadData(local, `${country} ${date}.eu4`);
+        downloadData(local.file, `${country} ${date}.eu4`);
         return;
       }
       const raw = await getEu4Worker().getRawData();
