@@ -9,4 +9,15 @@ declare global {
   interface CacheStorage {
     readonly default: Cache;
   }
+
+  // The DOM lib omits the file access that only workers have.
+  interface FileSystemFileHandle {
+    createSyncAccessHandle(): Promise<FileSystemSyncAccessHandle>;
+  }
+  interface FileSystemSyncAccessHandle {
+    write(data: Uint8Array<ArrayBuffer>, options?: { at?: number }): number;
+    truncate(size: number): void;
+    flush(): void;
+    close(): void;
+  }
 }

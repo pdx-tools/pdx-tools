@@ -19,11 +19,12 @@ const readers = {
   ),
 };
 
-export function readSaveIdentity(game: CampaignGame, file: File): Promise<SaveIdentity> {
+/** Read which save of which campaign a file is. An EU4 save is kept too. */
+export async function readSaveIdentity(game: CampaignGame, file: File): Promise<SaveIdentity> {
   const label = `the identity of ${file.name}`;
   switch (game) {
     case "eu4":
-      return readers.eu4.run((api) => api.readIdentity(file), { label });
+      return (await readers.eu4.run((api) => api.readAndKeep(file), { label })).identity;
     case "eu5":
       return readers.eu5.run((api) => api.readIdentity(file), { label });
   }

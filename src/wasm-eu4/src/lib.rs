@@ -484,12 +484,16 @@ pub fn parse_meta(data: &[u8]) -> Result<Ts<eu4save::models::Meta>, JsError> {
     into_ts(meta)
 }
 
-/// The campaign and date of a save, for the campaign timeline.
+/// The campaign, date and player of a save, for the campaign timeline.
 #[derive(Debug, serde::Serialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub struct SaveIdentity {
     playthrough_id: String,
     date: eu4save::Eu4Date,
+    /// The tag of the player's country
+    tag: String,
+    /// The name of the player's country, in the language of the game
+    country: String,
 }
 
 /// Read the exact campaign of a save without a full parse.
@@ -501,6 +505,8 @@ pub fn read_save_identity(data: &[u8]) -> Result<Ts<SaveIdentity>, JsError> {
     into_ts(SaveIdentity {
         playthrough_id: eu4game::shared::read_playthrough_id(data, tokens)?,
         date: meta.date,
+        tag: meta.player.to_string(),
+        country: meta.displayed_country_name,
     })
 }
 
