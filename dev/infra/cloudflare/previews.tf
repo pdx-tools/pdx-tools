@@ -3,7 +3,9 @@
 # through a tunnel of their own, as a role whose grants allow only reads.
 # See src/app/migrations/0009_preview_grants.sql.
 
-# cloudflared-preview in dev/infra/vps/docker-compose.yml runs this tunnel.
+# cloudflared-preview in dev/infra/vps/docker-compose.yml runs this tunnel. It
+# can reach the server's shared network, so only tofu may add services to it:
+# the preview deploy token gets Workers permissions alone.
 resource "cloudflare_zero_trust_tunnel_cloudflared" "pdx_db_preview" {
   account_id = var.cf_preview_account_id
   name       = "pdx-db-preview"
