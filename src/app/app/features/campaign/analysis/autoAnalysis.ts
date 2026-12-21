@@ -18,7 +18,7 @@ export const isEntryAnalyzed = (
 ) => stored.has(sources[entry.id]);
 
 /**
- * Analyze new saves of an enabled campaign in the background while campaign
+ * Analyze saves of the open campaign in the background while campaign
  * navigation stays available. The session keeps one campaign, so a change
  * of campaign claims it, and each visit starts again.
  */
@@ -26,24 +26,20 @@ export function useCampaignAutoAnalysis<D extends SnapshotDescriptor>({
   history,
   claim,
   playthroughId,
-  featureEnabled,
+  enabled,
   pending,
   analyze,
 }: {
   history: AnalysisHistory<D>;
   claim: (campaignId: string) => void;
   playthroughId: string | null;
-  featureEnabled: boolean;
-  /** The unread local saves of the campaign. Changes run it again. */
+  enabled: boolean;
+  /** The local saves of the campaign to analyze. Changes run it again. */
   pending: () => LocalSaveEntry[];
   analyze: (entries: LocalSaveEntry[], playthroughId: string) => Promise<void>;
 }) {
   const paused = useStore(history, (state) => isAnalysisPaused(state, playthroughId));
   const progress = useStore(history, (state) => state.progress);
-  const enabled = useStore(
-    history,
-    (state) => !!playthroughId && state.analysisEnabledCampaigns.includes(playthroughId),
-  );
   // The entries that this visit tried to analyze.
   const attempted = useRef(new Set<string>());
   // Counts the waits for another import, such as of uploads, to end.
@@ -60,7 +56,7 @@ export function useCampaignAutoAnalysis<D extends SnapshotDescriptor>({
     wasPaused.current = paused;
   }, [paused]);
   useEffect(() => {
-    if (!featureEnabled || !enabled || !playthroughId || progress || paused) return;
+    if (!enabled || !playthroughId || progress || paused) return;
     // A file that failed waits for a manual retry.
     const { failedSources } = history.getState();
     const entries = pending()
@@ -80,5 +76,5 @@ export function useCampaignAutoAnalysis<D extends SnapshotDescriptor>({
       }
       history.setState({ issues: [String(error)] });
     });
-  }, [pending, playthroughId, progress, paused, featureEnabled, enabled, analyze, history, waits]);
+  }, [pending, playthroughId, progress, paused, enabled, analyze, history, waits]);
 }

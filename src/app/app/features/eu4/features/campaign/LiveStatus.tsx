@@ -2,7 +2,6 @@ import { cx } from "class-variance-authority";
 import { Button } from "@/components/Button";
 import { isAbortError } from "@/lib/abortController";
 import { toast } from "@/lib/toast";
-import { useEu4History } from "../../analysis/store";
 import { useEu4OpenSave } from "../../campaign";
 import { startWatching, stopWatching, useEu4Watch } from "../../campaignWatch";
 import type { Watching as WatchState } from "../../campaignWatch";
@@ -16,8 +15,6 @@ export function useWatchable() {
   const start = async () => {
     try {
       const folder = await window.showDirectoryPicker({ id: "eu4-saves", mode: "read" });
-      // The status in the campaign sheet is of figures, so the campaign gets them.
-      useEu4History.getState().enableAnalysis(playthroughId);
       await startWatching(folder, playthroughId);
     } catch (error) {
       if (!isAbortError(error))

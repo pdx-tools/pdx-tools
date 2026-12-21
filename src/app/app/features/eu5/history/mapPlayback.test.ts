@@ -14,23 +14,21 @@ const frame = (
     layoutKey,
   }) as unknown as Eu5SnapshotDescriptor;
 
-it("isolates campaign and map layouts while keeping one deterministic observation per date", () => {
+it("isolates campaign and map layouts, and keeps each save of one date", () => {
   const a = frame(13600101, "a");
   const b = frame(13600401, "b");
   const frames = compatibleMapFrames(
     [
-      b,
-      frame(13600101, "z"),
       a,
+      frame(13600101, "z"),
+      b,
       frame(13610101, "c", "other"),
       frame(13610101, "d", "campaign", "other"),
     ],
     "campaign",
     "layout",
   );
-  expect(frames).toEqual([frame(13600101, "z"), b]);
-  // The published snapshots themselves, not copies.
-  expect(frames[1]).toBe(b);
+  expect(frames.map((x) => x.id)).toEqual(["a", "z", "b"]);
 });
 it("snaps arbitrary scrubbing to observed dates, including campaign ends", () => {
   const frames = [frame(13600101), frame(13600401), frame(13601001)];

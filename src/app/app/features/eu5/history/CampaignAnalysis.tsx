@@ -27,6 +27,10 @@ export function CampaignAnalysis() {
   const entries = localSaveRegistry.useEntries();
   const featureEnabled = useIsCampaignAnalysisEnabled();
   const playthroughId = useEu5PlaythroughId();
+  const enabled = useHistory(
+    (state) =>
+      featureEnabled && !!playthroughId && state.analysisEnabledCampaigns.includes(playthroughId),
+  );
   const pending = useCallback(
     () => (playthroughId ? pendingCampaignAnalysis(entries, playthroughId) : []),
     [entries, playthroughId],
@@ -35,7 +39,7 @@ export function CampaignAnalysis() {
     history: useHistory,
     claim: eu5Analysis.claim,
     playthroughId,
-    featureEnabled,
+    enabled,
     pending,
     analyze: analyzeCampaign,
   });
