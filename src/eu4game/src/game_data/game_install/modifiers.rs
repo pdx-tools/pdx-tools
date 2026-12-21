@@ -1186,7 +1186,7 @@ mod tests {
                 expected(
                     Role::Subject,
                     "defensiveness=2000",
-                    "Unsupported:development_of_overlord_fraction Not(1)"
+                    "DevelopmentOfOverlordFraction>=2500 Not(1)"
                 ),
             ]
         );

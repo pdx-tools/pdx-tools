@@ -2,7 +2,7 @@
 //! that the save cannot answer is unknown, and so is a conjunction or
 //! disjunction that depends on it.
 
-use super::{ModifierResolver, fixed};
+use super::{MODIFIER_VALUE_SCALE, ModifierResolver, fixed};
 use eu4game::modifiers::{
     ConditionInstruction, ConditionOp, ConditionOperand, ConditionProgram, ConditionScope,
     ModifierSourceKind as Kind,
@@ -118,7 +118,13 @@ impl<'g> ModifierResolver<'_, 'g> {
                     };
                     continue;
                 }
-                ConditionOp::AnyCountry | ConditionOp::AnyProvince | ConditionOp::CrusadeTarget => {
+                ConditionOp::AnyCountry
+                | ConditionOp::AnyProvince
+                | ConditionOp::CrusadeTarget
+                | ConditionOp::Overlord
+                | ConditionOp::AnySubject
+                | ConditionOp::AnyAlly
+                | ConditionOp::AnyOwnedProvince => {
                     let body = match ins.operand {
                         ConditionOperand::Count(n) => program.split_at_checked(n as usize),
                         _ => None,
@@ -127,7 +133,7 @@ impl<'g> ModifierResolver<'_, 'g> {
                         return Truth::Unknown;
                     };
                     program = rest;
-                    self.quantify(ins.op, body, root)
+                    self.quantify(ins.op, body, scope, root)
                 }
                 _ => self.atom(ins, scope, arg.take(), root),
             };
@@ -146,34 +152,57 @@ impl<'g> ModifierResolver<'_, 'g> {
         &self,
         op: ConditionOp,
         body: &[ConditionInstruction<'g>],
+        scope: Scope<'_>,
         root: Root<'_>,
     ) -> Truth {
-        // The program of a province or an advisor has no ROOT country
-        let Some((tag, country)) = root else {
-            return Truth::Unknown;
-        };
         let game = &self.ws.query.save().game;
-        let scopes: &mut dyn Iterator<Item = Scope> = match op {
-            ConditionOp::CrusadeTarget => {
+        let dependencies = &game.diplomacy.dependencies;
+        let country = |tag| self.country(tag).map(|(tag, c)| Scope::Country(tag, c));
+        // The program of a province or an advisor has no ROOT country
+        let scopes: &mut dyn Iterator<Item = Scope> = match (op, scope, &root) {
+            (ConditionOp::CrusadeTarget, _, Some((_, root))) => {
                 let religions = &game.religion_instance_data;
-                let religion = country.religion.as_ref().and_then(|x| religions.get(x));
+                let religion = root.religion.as_ref().and_then(|x| religions.get(x));
                 let papacy = religion.and_then(|x| x.papacy.as_ref());
-                let target = papacy.and_then(|x| self.country(x.crusade_target?));
-                &mut target.map(|(tag, c)| Scope::Country(tag, c)).into_iter()
+                let target = papacy.and_then(|x| country(x.crusade_target?));
+                &mut target.into_iter()
             }
-            ConditionOp::AnyProvince => {
+            (ConditionOp::AnyProvince, _, Some(_)) => {
                 let provinces = game.provinces.iter();
                 &mut provinces.map(|(id, p)| Scope::Province(*id, p))
             }
-            ConditionOp::AnyCountry => {
+            (ConditionOp::AnyCountry, _, Some((tag, _))) => {
                 // ROOT surely knows those that it is at war or in a truce with
                 let known = [&self.world.enemies, &self.world.truces];
-                let tags = known.into_iter().filter_map(|x| x.get(&tag)).flatten();
+                let tags = known.into_iter().filter_map(|x| x.get(tag)).flatten();
                 &mut tags
                     .filter_map(|tag| self.country(*tag))
                     .filter(|(_, c)| c.num_of_cities > 0)
                     .map(|(tag, c)| Scope::Country(tag, c))
                     .chain([Scope::Stranger])
+            }
+            (ConditionOp::Overlord, Scope::Country(tag, _), _) => {
+                let overlords = dependencies.iter().filter(move |x| x.second == tag);
+                &mut overlords.filter_map(|x| country(x.first))
+            }
+            (ConditionOp::AnySubject, Scope::Country(tag, _), _) => {
+                let subjects = dependencies.iter().filter(move |x| x.first == tag);
+                &mut subjects.filter_map(|x| country(x.second))
+            }
+            (ConditionOp::AnyAlly, Scope::Country(tag, _), _) => {
+                let allies = game.diplomacy.alliances.iter().filter_map(move |x| {
+                    if x.first == tag {
+                        Some(x.second)
+                    } else {
+                        (x.second == tag).then_some(x.first)
+                    }
+                });
+                &mut allies.filter_map(country)
+            }
+            (ConditionOp::AnyOwnedProvince, Scope::Country(tag, _), _) => {
+                let provinces = game.provinces.iter();
+                let owned = provinces.filter(move |(_, p)| p.owner == Some(tag));
+                &mut owned.map(|(id, p)| Scope::Province(*id, p))
             }
             _ => return Truth::Unknown,
         };
@@ -482,6 +511,21 @@ impl<'g> ModifierResolver<'_, 'g> {
                     Op::Meritocracy => at_least(country.meritocracy),
                     Op::PowerProjection => at_least(country.current_power_projection),
                     Op::TotalDevelopment => at_least(country.raw_development),
+                    Op::DevelopmentOfOverlordFraction => {
+                        let dependencies = &save.game.diplomacy.dependencies;
+                        let dependency = dependencies.iter().find(|x| x.second == tag);
+                        match dependency.and_then(|x| self.country(x.first)) {
+                            // Without a division, which could round up to the number
+                            Some((_, overlord)) => {
+                                let least = f64::from(overlord.raw_development) * f64::from(number);
+                                (f64::from(country.raw_development)
+                                    * f64::from(MODIFIER_VALUE_SCALE)
+                                    >= least)
+                                    .into()
+                            }
+                            None => Truth::Unknown,
+                        }
+                    }
                     Op::NumOfCities => at_least(country.num_of_cities as f32),
                     Op::NumOfPorts => at_least(country.num_of_total_ports as f32),
                     Op::LandMaintenance => at_least(country.land_maintenance),
@@ -623,7 +667,7 @@ mod tests {
     use super::*;
     use crate::Eu4Workspace;
     use eu4game::shared::Eu4Parser;
-    use eu4save::models::Relation;
+    use eu4save::models::{DiplomacyDependency, DiplomacyRelationship, Relation};
 
     #[test]
     fn connectives_are_three_valued() {
@@ -665,7 +709,7 @@ mod tests {
 
         let any_country = |root, body: &[_]| {
             let root = resolver.country(root);
-            resolver.quantify(ConditionOp::AnyCountry, body, root)
+            resolver.quantify(ConditionOp::AnyCountry, body, Scope::Invalid, root)
         };
         let atom = |op, country| ConditionInstruction {
             op,
@@ -702,7 +746,93 @@ mod tests {
         assert_eq!(any_country(austria, &[in_truce]), Truth::True);
         let other_truce = atom(ConditionOp::TruceWith, "FRA");
         assert_eq!(any_country(luneburg, &[other_truce]), Truth::Unknown);
-        let no_root = resolver.quantify(ConditionOp::AnyCountry, &[at_war], None);
+        let no_root = resolver.quantify(ConditionOp::AnyCountry, &[at_war], Scope::Invalid, None);
         assert_eq!(no_root, Truth::Unknown);
+    }
+
+    /// Conditions on other countries follow the relations of the country in
+    /// scope, also those within each other
+    #[test]
+    fn conditions_follow_relations() {
+        let data = std::fs::read(pdx_fixtures::request("eu4", "Lippe.eu4")).unwrap();
+        let mut out = Eu4Parser::new().parse(&data).unwrap();
+        let [austria, luneburg, bohemia] = ["HAB", "LUN", "BOH"].map(|x| x.parse().unwrap());
+        let diplomacy = &mut out.save.game.diplomacy;
+        diplomacy.dependencies = vec![DiplomacyDependency {
+            first: austria,
+            second: luneburg,
+            start_date: None,
+            end_date: None,
+            subject_type: String::from("march"),
+        }];
+        diplomacy.alliances = vec![DiplomacyRelationship {
+            first: bohemia,
+            second: austria,
+            start_date: None,
+            end_date: None,
+            is_enforced: false,
+        }];
+        for (tag, country) in &mut out.save.game.countries {
+            if *tag == austria {
+                country.raw_development = 6_001.0;
+                country.religion = Some(String::from("catholic"));
+            } else if *tag == luneburg {
+                country.raw_development = 1_500.0;
+                country.religion = Some(String::from("protestant"));
+            }
+        }
+        let ws = Eu4Workspace::embedded(out.save, out.encoding);
+        let resolver = ws.modifiers();
+        let run = |tag, program: &[_]| {
+            let (tag, country) = resolver.country(tag).unwrap();
+            resolver.run(program, Scope::Country(tag, country), Some((tag, country)))
+        };
+
+        let op = |op, operand| ConditionInstruction { op, operand };
+        let count = ConditionOperand::Count;
+        let is_austria = op(ConditionOp::Tag, ConditionOperand::String("HAB"));
+        let owns_vienna = op(ConditionOp::ProvinceId, {
+            ConditionOperand::Province(ProvinceId::from(134))
+        });
+        let overlord = [op(ConditionOp::Overlord, count(1)), is_austria];
+        let subject = [
+            op(ConditionOp::AnySubject, count(2)),
+            overlord[0],
+            overlord[1],
+        ];
+        let religion_of_root = op(ConditionOp::Religion, ConditionOperand::String("ROOT"));
+        let same_religion = [overlord[0], religion_of_root];
+        let allied = |tag| {
+            let tag = op(ConditionOp::Tag, ConditionOperand::String(tag));
+            [op(ConditionOp::AnyAlly, count(1)), tag]
+        };
+        let ally = [
+            op(ConditionOp::AnyAlly, count(2)),
+            op(ConditionOp::AnyOwnedProvince, count(1)),
+            owns_vienna,
+        ];
+        let fraction = |x| {
+            let number = ConditionOperand::Number(x);
+            [op(ConditionOp::DevelopmentOfOverlordFraction, number)]
+        };
+        let cases = [
+            (luneburg, &overlord[..], Truth::True),
+            (luneburg, &same_religion, Truth::False),
+            // Those without an overlord
+            (austria, &overlord, Truth::False),
+            (austria, &subject, Truth::True),
+            (luneburg, &subject, Truth::False),
+            // An alliance is of both sides
+            (bohemia, &allied("HAB"), Truth::True),
+            (austria, &allied("BOH"), Truth::True),
+            (bohemia, &ally, Truth::True),
+            (austria, &ally, Truth::False),
+            (luneburg, &fraction(2_499), Truth::True),
+            (luneburg, &fraction(2_500), Truth::False),
+            (austria, &fraction(2_500), Truth::Unknown),
+        ];
+        for (tag, program, expected) in cases {
+            assert_eq!(run(tag, program), expected, "{tag} {program:?}");
+        }
     }
 }

@@ -319,6 +319,14 @@ model_enum! {
         AnyProvince,
         /// The crusade target, if any, of the religion of the program's country
         CrusadeTarget,
+        /// The overlord, if any, of the country in scope
+        Overlord,
+        /// The subjects of the country in scope
+        AnySubject,
+        /// The allies of the country in scope
+        AnyAlly,
+        /// The provinces that the country in scope owns
+        AnyOwnedProvince,
         // Start of string atoms. The operand indexes condition strings. The string
         // ROOT is the country of the program, or its religion for Religion
         HasDlc,
@@ -438,6 +446,8 @@ model_enum! {
         EstateLoyalty,
         /// Preceded by the estate as a StringArg
         EstateInfluence,
+        /// The development of a subject as a fraction of its overlord's
+        DevelopmentOfOverlordFraction,
         /// From 0 to 1
         LandMaintenance,
     }

@@ -153,6 +153,10 @@ const ATOMS: &[(&[u8], Atom)] = &[
     (b"adm", Atom::Num(Op::Adm)),
     (b"dip", Atom::Num(Op::Dip)),
     (b"mil", Atom::Num(Op::Mil)),
+    (
+        b"development_of_overlord_fraction",
+        Atom::Num(Op::DevelopmentOfOverlordFraction),
+    ),
     (b"land_maintenance", Atom::Num(Op::LandMaintenance)),
     (b"estate_loyalty", Atom::Estate(Op::EstateLoyalty)),
     (b"estate_influence", Atom::Estate(Op::EstateInfluence)),
@@ -651,7 +655,14 @@ impl<'t, 'a> Compiler<'_, '_, 't, 'a> {
                 self.conjunction(block)?;
                 self.push(Op::ExitScope, 0);
             }
-            b"any_country" | b"any_known_country" | b"any_province" | b"crusade_target" => {
+            b"any_country"
+            | b"any_known_country"
+            | b"any_province"
+            | b"crusade_target"
+            | b"overlord"
+            | b"any_subject_country"
+            | b"any_ally"
+            | b"any_owned_province" => {
                 let Some(block) = block else {
                     self.unsupported(key)?;
                     return Ok(true);
@@ -659,6 +670,10 @@ impl<'t, 'a> Compiler<'_, '_, 't, 'a> {
                 let op = match lower.as_slice() {
                     b"any_province" => Op::AnyProvince,
                     b"crusade_target" => Op::CrusadeTarget,
+                    b"overlord" => Op::Overlord,
+                    b"any_subject_country" => Op::AnySubject,
+                    b"any_ally" => Op::AnyAlly,
+                    b"any_owned_province" => Op::AnyOwnedProvince,
                     _ => Op::AnyCountry,
                 };
                 let start = self.words.len();
@@ -953,6 +968,16 @@ pub(super) mod tests {
                 "owner = { culture_group = x ai = yes }",
                 "EnterOwner CultureGroup:x Ai And(2) ExitScope",
             ),
+            // Quantifiers, with the length of their body
+            (
+                "overlord = { ai = yes is_at_war = yes }",
+                "Overlord(3) Ai IsAtWar And(2)",
+            ),
+            (
+                "any_ally = { any_owned_province = { has_port = yes } }",
+                "AnyAlly(2) AnyOwnedProvince(1) HasPort",
+            ),
+            ("overlord = FRA", "Unsupported:overlord"),
             (
                 "estate_loyalty = { estate = estate_nobles loyalty = 50 }",
                 "StringArg:estate_nobles EstateLoyalty>=500000",

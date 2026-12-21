@@ -26,7 +26,7 @@ impl ConditionOp {
             | ConditionOp::EnterCapital
             | ConditionOp::ExitScope => ConditionOperandKind::None,
             ConditionOp::And | ConditionOp::Or | ConditionOp::Not => ConditionOperandKind::Count,
-            op if (ConditionOp::AnyCountry..=ConditionOp::CrusadeTarget).contains(&op) => {
+            op if (ConditionOp::AnyCountry..=ConditionOp::AnyOwnedProvince).contains(&op) => {
                 ConditionOperandKind::Count
             }
             ConditionOp::Unsupported | ConditionOp::StringArg => ConditionOperandKind::String,
