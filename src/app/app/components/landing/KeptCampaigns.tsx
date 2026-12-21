@@ -5,7 +5,7 @@ import { cx } from "class-variance-authority";
 import { InThisBrowser } from "@/features/campaign/InThisBrowser";
 import { forgetCampaign, keptCampaigns } from "@/features/campaign/keptSaves";
 import type { KeptCampaign } from "@/features/campaign/keptSaves";
-import { localSaveInput, localSaveRegistry } from "@/features/campaign/localSaves";
+import { isUnread, localSaveInput, localSaveRegistry } from "@/features/campaign/localSaves";
 import { useEngineActions, useSaveFileInput } from "@/features/engine";
 import { Flag } from "@/features/eu4/components/avatars";
 import { formatLongDate } from "@/features/timeline/date";
@@ -22,6 +22,8 @@ const focusRing =
  */
 export function KeptCampaigns() {
   const [campaigns, setCampaigns] = useState<readonly KeptCampaign[]>([]);
+  // The sizes still grow.
+  const [copying, setCopying] = useState(false);
   const viewing = useSaveFileInput() !== null;
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -29,11 +31,19 @@ export function KeptCampaigns() {
   useEffect(() => {
     if (viewing) return;
     let left = false;
-    void keptCampaigns().then((kept) => {
-      if (!left) setCampaigns(kept);
+    const list = async (copying: boolean) => {
+      const kept = await keptCampaigns();
+      if (left) return;
+      setCampaigns(kept);
+      setCopying(copying);
       document.documentElement.toggleAttribute("data-kept", kept.length > 0);
       if (kept.length === 0) localStorage.removeItem("kept");
-    });
+    };
+    // Saves of the viewer that it still copies, or that it closed before it could.
+    const unread = localSaveRegistry.entries().filter((x) => x.game === "eu4" && isUnread(x));
+    void list(unread.length > 0);
+    if (unread.length > 0)
+      void Promise.all(unread.map((x) => localSaveRegistry.read(x.id))).then(() => list(false));
     return () => {
       left = true;
     };
@@ -44,44 +54,51 @@ export function KeptCampaigns() {
     localSaveRegistry.remove("eu4", playthroughId);
     const kept = campaigns.filter((x) => x.playthroughId !== playthroughId);
     setCampaigns(kept);
-    if (kept.length > 0) {
-      listRef.current?.focus();
-    } else {
+    listRef.current?.focus();
+    if (kept.length === 0) {
       document.documentElement.removeAttribute("data-kept");
       localStorage.removeItem("kept");
     }
   };
 
-  if (campaigns.length === 0) return null;
   return (
-    <div
-      ref={listRef}
-      tabIndex={-1}
-      className="absolute inset-0 flex flex-col justify-center outline-none"
-    >
-      <h1 className="sr-only">Saves in this browser</h1>
-      <ul className="-mx-2 flex min-h-0 flex-col overflow-y-auto">
-        {campaigns.map((campaign) => (
-          <CampaignRow key={campaign.playthroughId} campaign={campaign} onForget={forget} />
-        ))}
-      </ul>
-      <p className="mt-2 shrink-0 text-sm text-gray-300">
-        <InThisBrowser />
-      </p>
+    <div ref={listRef} tabIndex={-1} className="outline-none">
+      {campaigns.length > 0 && (
+        <div className="absolute inset-0 flex flex-col justify-center">
+          <h1 className="sr-only">Saves in this browser</h1>
+          {/* A list that is cut ends in the middle of a row, so it shows that it goes on. */}
+          <ul className="-mx-2 flex max-h-[calc(round(down,100%-3.25rem,3rem)+1.5rem)] min-h-0 flex-col overflow-y-auto scheme-dark">
+            {campaigns.map((campaign) => (
+              <CampaignRow
+                key={campaign.playthroughId}
+                campaign={campaign}
+                copying={copying}
+                onForget={forget}
+              />
+            ))}
+          </ul>
+          <p className="mt-2 shrink-0 text-sm text-gray-300">
+            <InThisBrowser />
+          </p>
+        </div>
+      )}
     </div>
   );
 }
 
 function CampaignRow({
   campaign,
+  copying,
   onForget,
 }: {
   campaign: KeptCampaign;
+  copying: boolean;
   onForget: (campaign: KeptCampaign) => Promise<void>;
 }) {
   const { fileInput } = useEngineActions();
   const { identity, tag, country, file } = campaign.latest;
   const [forgetting, setForgetting] = useState<"no" | "armed" | "now">("no");
+  const armedAt = useRef(0);
   const size = formatMegabytes(campaign.size);
 
   const open = () => {
@@ -92,13 +109,16 @@ function CampaignRow({
     void import("@/features/eu4/campaignWatch").then((x) => x.resumeWatching({ ask: true }));
   };
 
-  const pressForget = async (button: HTMLButtonElement) => {
+  const pressForget = async (event: React.MouseEvent<HTMLButtonElement>) => {
     if (forgetting === "no") {
       // Safari does not focus a pressed button, and the blur turns it back.
-      button.focus();
+      event.currentTarget.focus();
+      armedAt.current = event.timeStamp;
       setForgetting("armed");
       return;
     }
+    // The second press of a double-click or a double tap confirms nothing.
+    if (event.detail > 1 || event.timeStamp - armedAt.current < 500) return;
     setForgetting("now");
     try {
       await onForget(campaign);
@@ -133,32 +153,39 @@ function CampaignRow({
         />
       </button>
       <span className="w-11 shrink-0 sm:w-36">
-        <button
-          type="button"
-          aria-label={
-            forgetting === "no" ? `Forget ${country}, ${size}` : `Forget ${size} of ${country}`
-          }
-          disabled={forgetting === "now"}
-          onClick={(event) => void pressForget(event.currentTarget)}
-          onBlur={() => forgetting === "armed" && setForgetting("no")}
-          onKeyDown={(event) => event.key === "Escape" && setForgetting("no")}
-          className={cx(
-            "ml-auto flex h-11 cursor-pointer items-center justify-end gap-2 rounded-md px-3 text-sm whitespace-nowrap tabular-nums",
-            forgetting === "no"
-              ? "text-gray-300 hover:bg-white/10 hover:text-white"
-              : "absolute top-0.5 right-0 bg-rose-700 font-medium text-white hover:bg-rose-600 disabled:opacity-60",
-            focusRing,
-          )}
-        >
-          {forgetting === "no" ? (
-            <>
-              <span className="max-sm:hidden">{size}</span>
-              <TrashIcon aria-hidden className="size-5" />
-            </>
-          ) : (
-            `Forget ${size}`
-          )}
-        </button>
+        {!copying && (
+          <button
+            type="button"
+            aria-label={
+              forgetting === "no" ? `Forget ${country}, ${size}` : `Forget ${size} of ${country}`
+            }
+            disabled={forgetting === "now"}
+            onClick={(event) => void pressForget(event)}
+            onBlur={() => forgetting === "armed" && setForgetting("no")}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") setForgetting("no");
+              // A held Enter presses again and again.
+              if (event.repeat) event.preventDefault();
+            }}
+            className={cx(
+              // The target is as tall as the row, and the button is not.
+              "ml-auto flex h-9 cursor-pointer items-center justify-end gap-2 rounded-md px-3 text-sm whitespace-nowrap tabular-nums after:absolute after:-inset-y-1 after:right-0 after:w-11",
+              forgetting === "no"
+                ? "relative text-gray-300 hover:bg-white/10 hover:text-white"
+                : "absolute top-1.5 right-0 bg-rose-700 font-medium text-white hover:bg-rose-600 disabled:opacity-60",
+              focusRing,
+            )}
+          >
+            {forgetting === "no" ? (
+              <>
+                <span className="max-sm:hidden">{size}</span>
+                <TrashIcon aria-hidden className="size-5" />
+              </>
+            ) : (
+              `Forget ${size}`
+            )}
+          </button>
+        )}
       </span>
     </li>
   );

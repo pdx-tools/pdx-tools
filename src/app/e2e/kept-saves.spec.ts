@@ -36,8 +36,10 @@ test("the browser keeps EU4 saves until it is told to forget them", async ({ pag
   await expect(forget).toHaveText(/^Forget \d+(\.\d)? MB$/);
   await visit.keyboard.press("Escape");
   await expect(forget).not.toContainText("Forget");
-  await forget.click();
-  await forget.click();
+  await forget.dblclick();
+  await expect(forget).toContainText("Forget");
+  // The press that forgets is another one than those of the double-click.
+  await forget.click({ delay: 500 });
   await expect(visit.getByRole("heading", { name: "Explore the world" })).toBeVisible();
 
   // A forgotten save that is dropped again is kept again.
