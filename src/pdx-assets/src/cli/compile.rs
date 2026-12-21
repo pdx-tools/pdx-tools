@@ -264,12 +264,23 @@ fn compile_game(
     }
     let game_output = base_output.join(game.to_string());
     let output = game_output.join(version);
-    if output.exists() {
-        std::fs::remove_dir_all(&output)?;
-    }
     std::fs::create_dir_all(&game_output)?;
+
+    // Move the previous output instead of deleting it in place, which stops
+    // halfway if a file is in use. It is deleted with the staging directory.
+    let previous = staging.path().join("previous");
+    if output.exists() {
+        std::fs::rename(&output, &previous)
+            .with_context(|| format!("Failed to replace {}", output.display()))?;
+    }
     std::fs::rename(&compiled, &output)
         .with_context(|| format!("Failed to replace {}", output.display()))?;
+
+    // A minimal compilation keeps the shared images of a previous full one.
+    let shared = previous.join("common");
+    if options.minimal && shared.exists() {
+        std::fs::rename(shared, output.join("common"))?;
+    }
 
     println!("Asset processing completed successfully for {game} ({version})!");
     Ok(())

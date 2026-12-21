@@ -17,7 +17,7 @@ impl InstalledArgs {
                     println!("{game} {}", path.display());
                 }
             }
-            Err(err) => tracing::debug!("{err:#}"),
+            Err(err) => eprintln!("{err:#}"),
         }
         Ok(ExitCode::SUCCESS)
     }
