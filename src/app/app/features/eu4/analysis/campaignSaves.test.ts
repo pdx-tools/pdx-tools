@@ -35,7 +35,7 @@ const local = (id: string, membership: CampaignSave["membership"] = "unknown"): 
   name: `${id}.eu4`,
   written: 0,
   isOpen: false,
-  source: { kind: "local", entryId: id, uploadedBy: null, kept: null },
+  source: { kind: "local", entryId: id, upload: null, kept: null },
   membership,
   problem: null,
 });

@@ -27,7 +27,7 @@ const saves = (open: string, without = ""): CampaignSave[] =>
       date: { year, month: 1, day: 1 },
       written: id === "up" ? 1000 : id.charCodeAt(0),
       isOpen: id === open,
-      source: { kind: "local", entryId: id === "up" ? null : id, uploadedBy: null, kept: true },
+      source: { kind: "local", entryId: id === "up" ? null : id, upload: null, kept: true },
       membership: "same",
       problem: null,
     }));

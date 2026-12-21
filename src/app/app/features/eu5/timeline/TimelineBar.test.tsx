@@ -150,7 +150,7 @@ it("shows local analysis status alongside uploaded campaign saves", () => {
   mocks.inputKind = "server";
   mocks.history = { enabled: true, readyIds: new Set() } as MapHistoryValue;
   const local = {
-    source: { kind: "local", entryId: "local", uploadedBy: null, kept: null },
+    source: { kind: "local", entryId: "local", upload: null, kept: null },
     problem: null,
   } as CampaignSave;
   mocks.saves = [local];

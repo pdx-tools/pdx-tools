@@ -86,8 +86,8 @@ function SaveRow({
   onOpen: () => void;
 }) {
   const { source } = save;
-  const uploader = source.kind === "upload" ? source.userName : source.uploadedBy;
-  const uploaded = source.kind === "upload" || source.uploadedBy !== null;
+  const uploader = source.kind === "upload" ? source.userName : source.upload?.userName;
+  const uploaded = source.kind === "upload" || source.upload !== null;
   const uploadedText = uploader ? `Uploaded by ${uploader}` : "Uploaded";
   return (
     <li>

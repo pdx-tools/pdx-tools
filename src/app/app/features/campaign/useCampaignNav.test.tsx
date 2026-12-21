@@ -201,7 +201,7 @@ describe("campaign navigation", () => {
     const local: CampaignSave = {
       ...target,
       key: `local:${entry.id}`,
-      source: { kind: "local", entryId: entry.id, uploadedBy: null, kept: null },
+      source: { kind: "local", entryId: entry.id, upload: null, kept: null },
     };
     const result = nav.open(local);
     await vi.waitFor(() => expect(prepare).toHaveBeenCalledTimes(1));
@@ -223,7 +223,7 @@ describe("campaign navigation", () => {
     const local: CampaignSave = {
       ...target,
       key: `local:${entry.id}`,
-      source: { kind: "local", entryId: entry.id, uploadedBy: null, kept: null },
+      source: { kind: "local", entryId: entry.id, upload: null, kept: null },
     };
     const requestedCarry: CampaignCarry = {
       game: "eu5",

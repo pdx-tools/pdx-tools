@@ -53,8 +53,11 @@ type CampaignSaveSource = Readonly<
       kind: "local";
       /** Null for an open file that is not in the registry. */
       entryId: string | null;
-      /** An uploader associated with this timeline date. */
-      uploadedBy: string | null;
+      /**
+       * The upload of its content, or one of its date while the hash of the
+       * local save is not known.
+       */
+      upload: Readonly<{ saveId: string; userName: string }> | null;
       /** As `LocalSaveEntry.kept`. */
       kept: boolean | null;
     }

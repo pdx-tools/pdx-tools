@@ -10,9 +10,7 @@ import { useEngineActions, useSaveFileInput } from "@/features/engine";
 import { Flag } from "@/features/eu4/components/avatars";
 import { formatLongDate } from "@/features/timeline/date";
 import { captureException } from "@/lib/captureException";
-import { formatFloat } from "@/lib/format";
-
-const megabytes = (bytes: number) => `${formatFloat(bytes / 1e6, bytes < 1e7 ? 1 : 0)} MB`;
+import { formatMegabytes } from "@/lib/format";
 
 const focusRing =
   "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white";
@@ -84,7 +82,7 @@ function CampaignRow({
   const { fileInput } = useEngineActions();
   const { identity, tag, country, file } = campaign.latest;
   const [forgetting, setForgetting] = useState<"no" | "armed" | "now">("no");
-  const size = megabytes(campaign.size);
+  const size = formatMegabytes(campaign.size);
 
   const open = () => {
     const [entry] = localSaveRegistry.add("eu4", [{ identity, file, kept: true }]);

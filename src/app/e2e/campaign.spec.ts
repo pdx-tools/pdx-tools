@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import type { Download, Page, TestInfo } from "@playwright/test";
-import { test, expect, campaignDate, clickSideBar, logIn } from "./fixtures";
+import { test, expect, campaignDate, clickSideBar, logIn, uploadEu4 } from "./fixtures";
 import { readSaveFixture, saveFixture } from "../tests/support";
 
 const EU4_SAVES = ["ita2.eu4", "ita2_later.eu4", "ita2_later13.eu4"];
@@ -292,24 +292,6 @@ test("EU5 warns about another campaign, resets its view, and steps back across p
   await expectSaveIndex(page, 1, 2);
   await expect(canvas).toBeFocused();
 });
-
-/** Upload a save as the logged in player, and return its ID. */
-async function uploadEu4(page: Page, name: string): Promise<string> {
-  const response = await page.request.post("/api/saves", {
-    // Parsing a save takes 8-20 s on macOS CI, like the uploads that wait on the page.
-    timeout: 30_000,
-    multipart: {
-      file: {
-        name,
-        mimeType: "application/octet-stream",
-        buffer: await readSaveFixture("eu4", name),
-      },
-      metadata: JSON.stringify({ aar: "", filename: name, content_type: "application/zip" }),
-    },
-  });
-  expect(response.ok(), await response.text()).toBe(true);
-  return (await response.json()).save_id;
-}
 
 test("a visitor steps through uploaded EU4 saves and a local file takes precedence", async ({
   page,

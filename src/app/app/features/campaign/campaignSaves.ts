@@ -48,8 +48,8 @@ export function mergeCampaign({
   const batches = new Set(locals.flatMap((x) => (x.membership === "same" ? [x.entry.batch] : [])));
   const saves: CampaignSave[] = [];
 
-  // Who uploaded a local save, or null where its upload shows in its place.
-  const uploadedBy = new Map<LocalSaveEntry, string | null>();
+  // The upload of a local save, or null where it shows in the save's place.
+  const uploadOf = new Map<LocalSaveEntry, { saveId: string; userName: string } | null>();
   const latestFirst = locals
     .filter((x) => x.membership === "same")
     .sort((a, b) => b.entry.file.lastModified - a.entry.file.lastModified);
@@ -58,13 +58,16 @@ export function mergeCampaign({
     if (upload.game !== game || date === null) continue;
     const isOpen = open.source.kind === "upload" && open.source.saveId === upload.id;
     const ofDate = latestFirst.filter(
-      (x) => !uploadedBy.has(x.entry) && dayNumber(x.date) === dayNumber(date),
+      (x) => !uploadOf.has(x.entry) && dayNumber(x.date) === dayNumber(date),
     );
     const local =
       ofDate.find((x) => x.entry.hash === upload.hash) ?? ofDate.find((x) => x.entry.hash === null);
     if (local) {
       const showsLocal = local.entry === openEntry || (!isOpen && canOpen(local.entry));
-      uploadedBy.set(local.entry, showsLocal ? upload.user_name : null);
+      uploadOf.set(
+        local.entry,
+        showsLocal ? { saveId: upload.id, userName: upload.user_name } : null,
+      );
       if (showsLocal) continue;
     }
     saves.push({
@@ -86,7 +89,7 @@ export function mergeCampaign({
   }
 
   for (const { entry, date, membership } of locals) {
-    if (uploadedBy.get(entry) === null) continue;
+    if (uploadOf.get(entry) === null) continue;
     if (membership !== "same" && !batches.has(entry.batch)) continue;
     saves.push({
       key: `local:${entry.id}`,
@@ -97,7 +100,7 @@ export function mergeCampaign({
       source: {
         kind: "local",
         entryId: entry.id,
-        uploadedBy: uploadedBy.get(entry) ?? null,
+        upload: uploadOf.get(entry) ?? null,
         kept: entry.kept,
       },
       membership,
@@ -122,7 +125,7 @@ export function mergeCampaign({
               userName: "",
               entryId: null,
             }
-          : { kind: "local", entryId: null, uploadedBy: null, kept: null },
+          : { kind: "local", entryId: null, upload: null, kept: null },
       membership: "same",
       problem: null,
     });

@@ -87,7 +87,7 @@ describe("mergeCampaign", () => {
         uploads: [upload("b", "1400-01-01", "Bob"), upload("a", "1350-06-02")],
         entries: [entry("l1", "1400-01-01", { hash })],
         openEntry: undefined,
-      }).map((x) => [x.key, x.source.kind === "local" && x.source.uploadedBy]);
+      }).map((x) => [x.key, x.source.kind === "local" && (x.source.upload?.userName ?? null)]);
     const one = [
       ["upload:a", false],
       ["local:l1", "Bob"],
@@ -112,11 +112,9 @@ describe("mergeCampaign", () => {
       ],
       openEntry: undefined,
     });
-    expect(saves.map((x) => x.source.kind === "local" && [x.name, x.source.uploadedBy])).toEqual([
-      false,
-      ["l1.eu5", "Bob"],
-      ["l2.eu5", null],
-    ]);
+    expect(
+      saves.map((x) => x.source.kind === "local" && [x.name, x.source.upload?.userName ?? null]),
+    ).toEqual([false, ["l1.eu5", "Bob"], ["l2.eu5", null]]);
   });
 
   it("orders saves by date and marks the open upload", () => {

@@ -1,6 +1,6 @@
 import { test as base, expect } from "@playwright/test";
 import type { Browser, Page } from "@playwright/test";
-import { resetDb, saveFixture } from "../tests/support";
+import { readSaveFixture, resetDb, saveFixture } from "../tests/support";
 
 /** Use the file input because tests cannot operate the native file picker. */
 async function newPlayerPage(browser: Browser) {
@@ -52,6 +52,24 @@ export { expect };
 export async function logIn(page: Page) {
   await page.goto("/api/login/steam-callback");
   await page.waitForURL("/");
+}
+
+/** Upload a save as the logged in player, and return its ID. */
+export async function uploadEu4(page: Page, name: string): Promise<string> {
+  const response = await page.request.post("/api/saves", {
+    // Parsing a save takes 8-20 s on macOS CI, like the uploads that wait on the page.
+    timeout: 30_000,
+    multipart: {
+      file: {
+        name,
+        mimeType: "application/octet-stream",
+        buffer: await readSaveFixture("eu4", name),
+      },
+      metadata: JSON.stringify({ aar: "", filename: name, content_type: "application/zip" }),
+    },
+  });
+  expect(response.ok(), await response.text()).toBe(true);
+  return (await response.json()).save_id;
 }
 
 /** Drop a save on the landing page. */

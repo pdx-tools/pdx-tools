@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { saveFixture } from "../tests/support";
-import { test, expect, campaignDate, openSave } from "./fixtures";
+import { test, expect, campaignDate, clickSideBar, logIn, openSave, uploadEu4 } from "./fixtures";
 
 const savesOf = (page: Page) =>
   page.getByRole("button", { name: /^Save \d of \d, show all saves$/ });
@@ -47,4 +47,51 @@ test("the browser keeps EU4 saves until it is told to forget them", async ({ pag
   await expect(visit.getByRole("dialog", { name: "Saves" })).toContainText("In this browser");
   await visit.goto("/");
   await expect(visit.getByRole("button", { name: /^Italy/ })).toContainText("1528 Jul 1");
+});
+
+test("a range of the open line is uploaded, also while an uploaded save is open", async ({
+  page,
+}) => {
+  await logIn(page);
+  await uploadEu4(page, "ita2_later.eu4");
+  const local = ["ita2.eu4", "ita2_later13.eu4"].map((name) => saveFixture("eu4", name));
+  await page.locator("#analyze-box-file-input").setInputFiles(await Promise.all(local));
+  await expect(savesOf(page)).toHaveAccessibleName(/^Save \d of 3/);
+  await page.getByRole("button", { name: /^Save, 1547 Mar 5/ }).click();
+  await expect(savesOf(page)).toHaveAccessibleName(/^Save 3 of 3/);
+
+  await clickSideBar(page, "Upload save");
+  const sheet = page.getByRole("dialog", { name: "Upload 1547 Mar 5" });
+  await expect(sheet.getByRole("button", { name: "Upload", exact: true })).toBeVisible();
+  await sheet.getByRole("slider", { name: "Saves to upload" }).press("ArrowLeft");
+  await expect(sheet.getByText("1528 Jul 1 to 1547 Mar 5")).toBeVisible();
+
+  let finish = () => {};
+  const held = new Promise<void>((resolve) => (finish = resolve));
+  await page.route("**/api/saves", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await sheet.getByRole("button", { name: "Upload 2 saves" }).click();
+  await expect(sheet.getByRole("status")).toHaveText("1 of 2");
+  await sheet.getByRole("button", { name: "Close" }).click();
+  await expect(sheet).toBeHidden();
+  await savesOf(page).click();
+  await page
+    .getByRole("dialog", { name: "Saves" })
+    .getByRole("button", { name: "1528 Aug 1" })
+    .click();
+  await expect(page).toHaveURL(/\/eu4\/saves\//);
+  await clickSideBar(page, "Upload save, uploading");
+  const running = page.getByRole("dialog", { name: "Upload", exact: true });
+  await expect(running.getByRole("status")).toHaveText("1 of 2");
+  finish();
+  await expect(running.getByText("Uploaded 2 saves.")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(running).toBeHidden();
+
+  await page.getByRole("button", { name: /^Save, 1547 Mar 5/ }).click();
+  await clickSideBar(page, "Upload save");
+  await expect(sheet.getByText("Already uploaded")).toBeVisible();
+  await expect(sheet.getByRole("button", { name: /^Upload/ })).toBeHidden();
 });

@@ -7,8 +7,8 @@ export function saveSourceText(save: CampaignSave): string {
   if (save.source.kind === "upload") {
     return save.source.userName ? `Upload by ${save.source.userName}` : "Upload";
   }
-  return save.source.uploadedBy
-    ? `Local file, also uploaded by ${save.source.uploadedBy}`
+  return save.source.upload
+    ? `Local file, also uploaded by ${save.source.upload.userName}`
     : "Local file";
 }
 
