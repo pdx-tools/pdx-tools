@@ -17,6 +17,7 @@ import { pdxAbortController } from "@/lib/abortController";
 import { check } from "@/lib/isPresent";
 import { captureException } from "@/lib/captureException";
 import { UnsupportedEnvironmentError } from "@/lib/unsupportedEnvironment";
+import { localSaveRegistry } from "@/features/campaign/localSaves";
 import { campaignTransitions } from "@/features/campaign/transitions";
 
 export type Eu4SaveInput = { kind: "file"; file: File } | { kind: "server"; saveId: string };
@@ -128,6 +129,14 @@ async function loadEu4Save(
     return result;
   };
 
+  /** Note a save that the parser fails on, so that the front page opens another one. */
+  const parsed = <T,>(result: Promise<T>) =>
+    result.catch((error: unknown) => {
+      const entryId = save.kind === "file" && localSaveRegistry.sourceFor(save.file).entryId;
+      if (entryId) localSaveRegistry.parseFailed(entryId);
+      throw error;
+    });
+
   dispatch({ kind: "start" });
 
   // The map draws in a worker, so without OffscreenCanvas it cannot start.
@@ -176,7 +185,7 @@ async function loadEu4Save(
 
   await initTasks;
   const { version } = await run({
-    fn: () => worker.parseMeta(),
+    fn: () => parsed(worker.parseMeta()),
     name: "parsed eu4 metadata",
     progress: 5,
   });
@@ -260,7 +269,7 @@ async function loadEu4Save(
   ]);
 
   const { meta, achievements, defaultSelectedTag } = await run({
-    fn: () => worker.eu4GameParse(dataVersion, gameData, provincesUniqueIndex),
+    fn: () => parsed(worker.eu4GameParse(dataVersion, gameData, provincesUniqueIndex)),
     name: "save deserialized",
     progress: 40,
   });

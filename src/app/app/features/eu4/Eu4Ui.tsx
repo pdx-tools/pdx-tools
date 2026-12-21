@@ -8,6 +8,7 @@ import { developerLog } from "@/lib/log";
 import { useLoadEu4, Eu4StoreProvider } from "./store";
 import type { Eu4SaveInput } from "./store";
 import { Alert } from "@/components/Alert";
+import { useEngineActions } from "@/features/engine";
 import { getErrorMessage } from "@/lib/getErrorMessage";
 import { isUnsupportedEnvironment } from "@/lib/unsupportedEnvironment";
 import { ogImageUrl } from "@/lib/media";
@@ -37,6 +38,7 @@ const TrackingCanvas = memo(
 
 export const Eu4Ui = ({ save }: Eu4UiProps) => {
   const { loading, data, error, mapCanvas, mapContainer } = useLoadEu4(save);
+  const { resetSaveAnalysis } = useEngineActions();
   // The sidebar keeps its zoom and map modes above the timeline bar.
   const [timelineClearance, setTimelineClearance] = useState<number | null>(null);
 
@@ -106,7 +108,12 @@ export const Eu4Ui = ({ save }: Eu4UiProps) => {
             </Alert.Description>
           </Alert>
         ) : error !== null ? (
-          <Alert className="px-2 py-4" variant="error">
+          // Without a save on screen, this leads back to the front page.
+          <Alert
+            className="px-2 py-4"
+            variant="error"
+            onClose={data === null ? resetSaveAnalysis : undefined}
+          >
             <Alert.Description>{getErrorMessage(error)}</Alert.Description>
           </Alert>
         ) : null}
