@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { localSaveRegistry } from "./localSaves";
-import type { LocalSaveEntry } from "./localSaves";
+import type { Registered } from "./localSaves";
 import type { CampaignGame } from "./types";
 import { selectedFiles } from "@/features/engine/hooks/useFilePublisher";
 import type { FileKind } from "@/hooks/useFileDrop";
@@ -26,8 +26,7 @@ export function useAddCampaignSaves(
     onAdded,
   }: {
     onError: (error: string) => void;
-    /** The added saves, whose identity can still be unread. */
-    onAdded?: (entries: LocalSaveEntry[]) => void;
+    onAdded?: (saves: Registered[]) => void;
   },
 ) {
   const input = useRef<HTMLInputElement>(null);
@@ -38,8 +37,8 @@ export function useAddCampaignSaves(
     if (!saves.length) return;
     setBusy(true);
     try {
-      const entries = localSaveRegistry.register(files.game, await selectedFiles(saves));
-      onAdded?.(entries);
+      const added = localSaveRegistry.register(files.game, await selectedFiles(saves));
+      onAdded?.(added);
     } catch (error) {
       onError(String(error));
     } finally {

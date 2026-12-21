@@ -146,16 +146,15 @@ beforeEach(async () => {
   vi.clearAllMocks();
   vi.stubGlobal("window", { location: { href: "http://localhost/" } });
   campaignTransitions.failed();
-  mocks.registry = createLocalSaveRegistry(async () => {
-    throw Error("Identity is already known");
-  });
-  const entries = mocks.registry.register("eu5", files);
-  entries.forEach((entry, index) =>
-    mocks.registry!.recordIdentity(entry.id, {
+  mocks.registry = createLocalSaveRegistry(async (_, file) => ({
+    identity: {
       playthroughId: toPlaythroughId("campaign"),
-      date: { year: 1360 + index, month: 1, day: 1 },
-    }),
-  );
+      date: { year: 1360 + files.indexOf(file), month: 1, day: 1 },
+    },
+    kept: null,
+  }));
+  const saves = mocks.registry.register("eu5", files);
+  await Promise.all(saves.map((x) => x.read));
   state = {
     input: { kind: "file", file: files[3] },
     playthroughId: "campaign",
@@ -171,7 +170,7 @@ beforeEach(async () => {
     state = { ...state, input };
   });
   useHistory.setState({
-    sources: Object.fromEntries(entries.map((entry, index) => [entry.id, snapshotIds[index]])),
+    sources: Object.fromEntries(saves.map(({ entry }, index) => [entry.id, snapshotIds[index]])),
   });
 });
 

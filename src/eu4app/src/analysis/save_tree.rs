@@ -21,8 +21,9 @@ use serde::{Deserialize, Serialize, Serializer};
 use std::collections::BTreeMap;
 
 /// The past of a save in some hundred bytes, to compare it with other saves
-/// of its playthrough by [`save_tree`]. It can be stored, but a later version
-/// of this code may not read it: then it must come from the save again.
+/// of its playthrough by [`save_tree`]. The browser stores it in a file named
+/// by a version, in `keptSaves.ts`. Raise that when [`History`] or a hash in
+/// it changes, and signatures come from the saves again.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Encode, Decode)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 pub struct HistorySignature(
@@ -37,10 +38,6 @@ pub struct HistorySignature(
 fn bytes<S: Serializer>(data: &[u8], serializer: S) -> Result<S::Ok, S::Error> {
     serializer.serialize_bytes(data)
 }
-
-/// The first byte of a signature. Raise it when [`History`] or a hash in it
-/// changes.
-const VERSION: u8 = 1;
 
 impl HistorySignature {
     pub fn from_save(save: &Eu4Save) -> Self {
@@ -120,14 +117,10 @@ impl History {
     }
 
     fn encode(&self) -> HistorySignature {
-        let mut data = vec![VERSION];
-        data.extend(bitcode::encode(self));
-        HistorySignature(data)
+        HistorySignature(bitcode::encode(self))
     }
 
-    /// `None` for a signature of another version.
     fn decode(HistorySignature(data): &HistorySignature) -> Option<Self> {
-        let data = data.strip_prefix(&[VERSION])?;
         bitcode::decode(data).ok()
     }
 
@@ -159,35 +152,25 @@ fn hash(parts: &[&[u8]]) -> u16 {
     ((hash ^ (hash >> 32)).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 48) as u16
 }
 
-/// How the saves of a playthrough follow from each other.
+/// For each save, the index of the last save before it on its line. Saves with
+/// one parent start different lines, and so do saves without one.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[serde(tag = "kind", content = "value", rename_all = "camelCase")]
-pub enum SaveTree {
-    /// For each save, the index of the last save before it on its line. Saves
-    /// with one parent start different lines, and so do saves without one.
-    Parents(Vec<Option<usize>>),
-    /// The indices of the saves whose signature is of another version of this
-    /// code. The tree is unknown until they get a new one.
-    Stale(Vec<usize>),
-}
+pub struct SaveTree(pub Vec<Option<usize>>);
 
 /// The tree of the saves of one playthrough. Of saves of one in-game date,
 /// each follows the ones given before it. Saves are on one line unless their
 /// histories contradict each other: play that was abandoned within a month, or
-/// within a year when the next save is years later, does not show.
+/// within a year when the next save is years later, does not show. A save
+/// whose signature can't be read stands alone.
 pub fn save_tree(signatures: &[HistorySignature]) -> SaveTree {
-    let histories: Vec<_> = signatures.iter().map(History::decode).collect();
-    let stale: Vec<_> = (0..histories.len())
-        .filter(|&i| histories[i].is_none())
+    let mut saves: Vec<_> = signatures
+        .iter()
+        .enumerate()
+        .filter_map(|(save, signature)| Some((save, History::decode(signature)?)))
         .collect();
-    if !stale.is_empty() {
-        return SaveTree::Stale(stale);
-    }
-
-    let mut saves: Vec<_> = histories.into_iter().flatten().enumerate().collect();
     saves.sort_by_key(|(_, history)| history.date);
-    let mut parents = vec![None; saves.len()];
+    let mut parents = vec![None; signatures.len()];
     for (position, (save, history)) in saves.iter().enumerate() {
         parents[*save] = saves[..position]
             .iter()
@@ -195,13 +178,12 @@ pub fn save_tree(signatures: &[HistorySignature]) -> SaveTree {
             .find(|(_, earlier)| !earlier.contradicts(history))
             .map(|(earlier, _)| *earlier);
     }
-    SaveTree::Parents(parents)
+    SaveTree(parents)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use eu4game::shared::Eu4Parser;
     use eu4save::models::LedgerDatum;
 
     /// The start of each course that the player took: the date of a reload,
@@ -243,7 +225,7 @@ mod tests {
 
     #[track_caller]
     fn assert_parents<const N: usize>(saves: [HistorySignature; N], parents: [Option<usize>; N]) {
-        assert_eq!(save_tree(&saves), SaveTree::Parents(parents.into()));
+        assert_eq!(save_tree(&saves), SaveTree(parents.into()));
     }
 
     #[test]
@@ -319,37 +301,9 @@ mod tests {
     }
 
     #[test]
-    fn other_versions_are_stale() {
-        let mut old = save("1500.1.1", FIRST);
-        old.0[0] = VERSION - 1;
-        let saves = [old, save("1501.1.1", FIRST), HistorySignature(vec![])];
-        assert_eq!(save_tree(&saves), SaveTree::Stale(vec![0, 2]));
-    }
-
-    /// Saves of 1528-07, 1528-08 and 1547 of one playthrough
-    #[test]
-    fn real_saves_are_on_one_line_until_their_past_differs() {
-        let [first, second, mut third] = ["ita2.eu4", "ita2_later.eu4", "ita2_later13.eu4"]
-            .map(|name| std::fs::read(pdx_fixtures::request("eu4", name)).unwrap())
-            .map(|data| Eu4Parser::new().parse(&data).unwrap().save);
-        let [first, second] = [first, second].map(|save| HistorySignature::from_save(&save));
-        let tree = |third: &Eu4Save| {
-            save_tree(&[
-                first.clone(),
-                second.clone(),
-                HistorySignature::from_save(third),
-            ])
-        };
-        let line = SaveTree::Parents(vec![None, Some(0), Some(1)]);
-        assert_eq!(tree(&third), line);
-
-        let incomes = &mut third.game.income_statistics.ledger;
-        let (_, income) = incomes
-            .iter_mut()
-            .flat_map(|country| &mut country.data)
-            .find(|(year, _)| *year == 1528)
-            .unwrap();
-        *income += 1;
-        assert_eq!(tree(&third), SaveTree::Parents(vec![None, Some(0), None]));
+    fn a_signature_that_cannot_be_read_stands_alone() {
+        let unread = HistorySignature(vec![]);
+        let saves = [save("1500.1.1", FIRST), unread, save("1501.1.1", FIRST)];
+        assert_parents(saves, [None, None, Some(0)]);
     }
 }

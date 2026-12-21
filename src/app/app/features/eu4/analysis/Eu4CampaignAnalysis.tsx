@@ -1,10 +1,12 @@
-import { useCallback, useMemo } from "react";
-import { useCampaignNavigation } from "@/features/campaign/CampaignProvider";
-import { useCampaignAutoAnalysis } from "@/features/campaign/analysis/autoAnalysis";
+import { useCallback } from "react";
+import {
+  isEntryAnalyzed,
+  useCampaignAutoAnalysis,
+} from "@/features/campaign/analysis/autoAnalysis";
+import { isUnread, localSaveRegistry } from "@/features/campaign/localSaves";
 import { useEu4Meta } from "../store";
 import { eu4Analysis } from "./analysisClient";
 import { analyzeEu4Campaign } from "./analyzeCampaign";
-import { pendingEntries } from "./campaignSaves";
 import { useEu4History } from "./store";
 
 /**
@@ -14,18 +16,23 @@ import { useEu4History } from "./store";
  * waits until it changes.
  */
 export function Eu4CampaignAnalysis() {
-  const nav = useCampaignNavigation();
   const playthroughId = useEu4Meta().playthroughId;
-  const saves = useMemo(() => nav?.saves ?? [], [nav?.saves]);
+  const saves = localSaveRegistry.useCampaign("eu4", playthroughId);
   const wanted = useEu4History(
     (state) => !!playthroughId && state.analysisEnabledCampaigns.includes(playthroughId),
   );
   const pending = useCallback(() => {
-    const unread = pendingEntries(saves, useEu4History.getState());
-    if (wanted) return unread;
+    const { sources, snapshots } = useEu4History.getState();
+    const stored = new Set(snapshots.map((snapshot) => snapshot.id));
     // One save has nothing to follow from.
-    const several = saves.filter((x) => x.source.kind === "local").length > 1;
-    return several ? unread.filter((x) => x.history === null) : [];
+    if (!wanted && saves.length < 2) return [];
+    return saves.filter(
+      (x) =>
+        (wanted || x.history === null) &&
+        x.problem === null &&
+        !isUnread(x) &&
+        !isEntryAnalyzed(x, sources, stored),
+    );
   }, [saves, wanted]);
   useCampaignAutoAnalysis({
     history: useEu4History,

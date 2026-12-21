@@ -48,40 +48,40 @@ export function mergeCampaign({
   const batches = new Set(locals.flatMap((x) => (x.membership === "same" ? [x.entry.batch] : [])));
   const saves: CampaignSave[] = [];
 
-  // The upload of a local save, or null where it shows in the save's place.
+  // The upload that a local save shows, or null where the upload shows in its place.
   const uploadOf = new Map<LocalSaveEntry, { saveId: string; userName: string } | null>();
-  const latestFirst = locals
+  const byHash = new Map<string, LocalSaveEntry>();
+  const unhashed = new Map<number, LocalSaveEntry[]>();
+  for (const { entry, date } of locals
     .filter((x) => x.membership === "same")
-    .sort((a, b) => b.entry.file.lastModified - a.entry.file.lastModified);
+    .sort((a, b) => a.entry.file.lastModified - b.entry.file.lastModified)) {
+    const day = dayNumber(date);
+    if (entry.hash !== null) byHash.set(entry.hash, entry);
+    else unhashed.set(day, [...(unhashed.get(day) ?? []), entry]);
+  }
   for (const upload of uploads) {
     const date = parseDate(upload.date);
     if (upload.game !== game || date === null) continue;
     const isOpen = open.source.kind === "upload" && open.source.saveId === upload.id;
-    const ofDate = latestFirst.filter(
-      (x) => !uploadOf.has(x.entry) && dayNumber(x.date) === dayNumber(date),
-    );
-    const local =
-      ofDate.find((x) => x.entry.hash === upload.hash) ?? ofDate.find((x) => x.entry.hash === null);
+    const content = byHash.get(upload.hash);
+    const local = content ?? unhashed.get(dayNumber(date))?.pop();
     if (local) {
-      const showsLocal = local.entry === openEntry || (!isOpen && canOpen(local.entry));
-      uploadOf.set(
-        local.entry,
-        showsLocal ? { saveId: upload.id, userName: upload.user_name } : null,
-      );
+      const showsLocal = local === openEntry || (!isOpen && canOpen(local));
+      uploadOf.set(local, showsLocal ? { saveId: upload.id, userName: upload.user_name } : null);
       if (showsLocal) continue;
     }
     saves.push({
       key: `upload:${upload.id}`,
       date,
       name: upload.filename,
-      written: local ? local.entry.file.lastModified : Date.parse(upload.upload_time),
+      written: content?.file.lastModified ?? Date.parse(upload.upload_time),
       isOpen,
       source: {
         kind: "upload",
         saveId: upload.id,
         uploaderId: upload.user_id,
         userName: upload.user_name,
-        entryId: local?.entry.id ?? null,
+        entryId: content?.id ?? null,
       },
       membership: "same",
       problem: null,
@@ -89,7 +89,8 @@ export function mergeCampaign({
   }
 
   for (const { entry, date, membership } of locals) {
-    if (uploadOf.get(entry) === null) continue;
+    const upload = uploadOf.get(entry);
+    if (upload === null) continue;
     if (membership !== "same" && !batches.has(entry.batch)) continue;
     saves.push({
       key: `local:${entry.id}`,
@@ -100,7 +101,8 @@ export function mergeCampaign({
       source: {
         kind: "local",
         entryId: entry.id,
-        upload: uploadOf.get(entry) ?? null,
+        upload: (entry.hash !== null && upload) || null,
+        sameDate: (entry.hash === null && upload) || null,
         kept: entry.kept,
       },
       membership,
@@ -125,7 +127,7 @@ export function mergeCampaign({
               userName: "",
               entryId: null,
             }
-          : { kind: "local", entryId: null, upload: null, kept: null },
+          : { kind: "local", entryId: null, upload: null, sameDate: null, kept: null },
       membership: "same",
       problem: null,
     });

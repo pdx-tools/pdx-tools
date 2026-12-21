@@ -2,6 +2,7 @@ import { analysisAdmission } from "@/features/campaign/analysis/admission";
 import { importBatch } from "@/features/campaign/analysis/importScheduler";
 import type { AnalysisSink, ParserAdapter } from "@/features/campaign/analysis/importScheduler";
 import { localSaveRegistry } from "@/features/campaign/localSaves";
+import { keepPast } from "@/features/campaign/reader";
 import type { LocalSaveEntry } from "@/features/campaign/localSaves";
 import type { SavePast } from "@/features/campaign/keptSaves";
 import { toPlaythroughId } from "@/features/campaign/types";
@@ -73,15 +74,14 @@ export function campaignAnalyzer<Api, R extends { descriptor: D }, D extends Sna
       },
     }));
     const signal = AbortSignal.any([controller.signal, session]);
-    const recordIdentity = (entry: LocalSaveEntry, descriptor: D) =>
-      localSaveRegistry.recordIdentity(
-        entry.id,
-        {
-          playthroughId: toPlaythroughId(descriptor.campaignId),
-          date: descriptorDate(descriptor),
-        },
-        { hash: descriptor.contentHash, history: historyOf?.(descriptor) ?? null },
-      );
+    const recordIdentity = ({ id, kept }: LocalSaveEntry, descriptor: D) => {
+      const playthroughId = toPlaythroughId(descriptor.campaignId);
+      const date = descriptorDate(descriptor);
+      const hash = descriptor.contentHash;
+      const history = historyOf?.(descriptor) ?? null;
+      localSaveRegistry.recordIdentity(id, { playthroughId, date }, { hash, history });
+      if (playthroughId && kept && history) keepPast(playthroughId, kept, { hash, history });
+    };
     const recordUpload = (saveId: string, reason: "download" | "read", error: string) =>
       history.setState((state) => ({
         uploads: { ...state.uploads, [saveId]: { kind: "failed", reason, error } },

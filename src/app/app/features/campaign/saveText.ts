@@ -7,9 +7,8 @@ export function saveSourceText(save: CampaignSave): string {
   if (save.source.kind === "upload") {
     return save.source.userName ? `Upload by ${save.source.userName}` : "Upload";
   }
-  return save.source.upload
-    ? `Local file, also uploaded by ${save.source.upload.userName}`
-    : "Local file";
+  const upload = save.source.upload ?? save.source.sameDate;
+  return upload ? `Local file, also uploaded by ${upload.userName}` : "Local file";
 }
 
 export function saveProblemText(problem: LocalSaveProblem): string {

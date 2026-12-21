@@ -4,7 +4,7 @@ import TrashIcon from "@heroicons/react/24/outline/TrashIcon";
 import { cx } from "class-variance-authority";
 import { InThisBrowser } from "@/features/campaign/InThisBrowser";
 import { forgetCampaign, keptCampaigns } from "@/features/campaign/keptSaves";
-import type { KeptCampaign } from "@/features/campaign/keptSaves";
+import type { KeptCampaign, KeptSave } from "@/features/campaign/keptSaves";
 import { isUnread, localSaveInput, localSaveRegistry } from "@/features/campaign/localSaves";
 import { useEngineActions, useSaveFileInput } from "@/features/engine";
 import { Flag } from "@/features/eu4/components/avatars";
@@ -21,49 +21,41 @@ const focusRing =
  * it goes with the last campaign.
  */
 export function KeptCampaigns() {
-  const [campaigns, setCampaigns] = useState<readonly KeptCampaign[]>([]);
-  // The sizes still grow.
-  const [copying, setCopying] = useState(false);
+  // Null until they are listed.
+  const [campaigns, setCampaigns] = useState<readonly KeptCampaign[] | null>(null);
+  // Saves of the viewer that it still copies, or that it closed before it could.
+  const copying = localSaveRegistry.useEntries().some((x) => x.game === "eu4" && isUnread(x));
   const viewing = useSaveFileInput() !== null;
   const listRef = useRef<HTMLDivElement>(null);
 
-  // What the viewer kept shows once it closes.
+  // What the viewer kept shows once it closes, and the sizes once they no longer grow.
   useEffect(() => {
     if (viewing) return;
     let left = false;
-    const list = async (copying: boolean) => {
-      const kept = await keptCampaigns();
-      if (left) return;
-      setCampaigns(kept);
-      setCopying(copying);
-      document.documentElement.toggleAttribute("data-kept", kept.length > 0);
-      if (kept.length === 0) localStorage.removeItem("kept");
-    };
-    // Saves of the viewer that it still copies, or that it closed before it could.
-    const unread = localSaveRegistry.entries().filter((x) => x.game === "eu4" && isUnread(x));
-    void list(unread.length > 0);
-    if (unread.length > 0)
-      void Promise.all(unread.map((x) => localSaveRegistry.read(x.id))).then(() => list(false));
+    void keptCampaigns().then((kept) => {
+      if (!left) setCampaigns(kept);
+    });
     return () => {
       left = true;
     };
-  }, [viewing]);
+  }, [viewing, copying]);
+
+  useEffect(() => {
+    if (campaigns === null) return;
+    document.documentElement.toggleAttribute("data-kept", campaigns.length > 0);
+    if (campaigns.length === 0) localStorage.removeItem("kept");
+  }, [campaigns]);
 
   const forget = async ({ playthroughId }: KeptCampaign) => {
     await forgetCampaign(playthroughId);
     localSaveRegistry.remove("eu4", playthroughId);
-    const kept = campaigns.filter((x) => x.playthroughId !== playthroughId);
-    setCampaigns(kept);
+    setCampaigns((list) => list && list.filter((x) => x.playthroughId !== playthroughId));
     listRef.current?.focus();
-    if (kept.length === 0) {
-      document.documentElement.removeAttribute("data-kept");
-      localStorage.removeItem("kept");
-    }
   };
 
   return (
     <div ref={listRef} tabIndex={-1} className="outline-none">
-      {campaigns.length > 0 && (
+      {campaigns !== null && campaigns.length > 0 && (
         <div className="absolute inset-0 flex flex-col justify-center">
           <h1 className="sr-only">Saves in this browser</h1>
           {/* A list that is cut ends in the middle of a row, so it shows that it goes on. */}
@@ -96,13 +88,18 @@ function CampaignRow({
   onForget: (campaign: KeptCampaign) => Promise<void>;
 }) {
   const { fileInput } = useEngineActions();
-  const { identity, tag, country, file } = campaign.latest;
+  const entries = localSaveRegistry.useEntries();
+  // A save that did not load gives way to the one before it.
+  const failed = (save: KeptSave) =>
+    entries.some((x) => x.kept === save.copyName && x.problem === "unreadable");
+  const save = campaign.saves.find((x) => !failed(x)) ?? campaign.saves[0];
+  const { identity, tag, country, file, copyName } = save;
   const [forgetting, setForgetting] = useState<"no" | "armed" | "now">("no");
   const armedAt = useRef(0);
   const size = formatMegabytes(campaign.size);
 
   const open = () => {
-    const [entry] = localSaveRegistry.add("eu4", [{ identity, file, kept: true }]);
+    const [entry] = localSaveRegistry.add("eu4", [{ identity, file, kept: copyName }]);
     fileInput(localSaveInput("eu4", entry.file));
     void navigator.storage.persist();
     // The browser asks for the folder only on a press.
@@ -111,7 +108,6 @@ function CampaignRow({
 
   const pressForget = async (event: React.MouseEvent<HTMLButtonElement>) => {
     if (forgetting === "no") {
-      // Safari does not focus a pressed button, and the blur turns it back.
       event.currentTarget.focus();
       armedAt.current = event.timeStamp;
       setForgetting("armed");
@@ -160,6 +156,8 @@ function CampaignRow({
               forgetting === "no" ? `Forget ${country}, ${size}` : `Forget ${size} of ${country}`
             }
             disabled={forgetting === "now"}
+            // Safari takes the focus from a button that is pressed, and the blur turns it back.
+            onMouseDown={(event) => event.preventDefault()}
             onClick={(event) => void pressForget(event)}
             onBlur={() => forgetting === "armed" && setForgetting("no")}
             onKeyDown={(event) => {

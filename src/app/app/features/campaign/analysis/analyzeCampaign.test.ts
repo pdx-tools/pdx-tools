@@ -181,7 +181,7 @@ it("keeps the notices of a campaign out of the next one", async () => {
     analysisSessionHandlers(history).onRelease?.();
     return { ...done, failures: [{ fileName: "a.eu4", error: "bad save" }] };
   });
-  const [entry] = localSaveRegistry.register("eu4", [new File(["a"], "a.eu4")]);
+  const [{ entry }] = localSaveRegistry.register("eu4", [new File(["a"], "a.eu4")]);
   await campaignAnalyzer({
     history,
     analysis: {

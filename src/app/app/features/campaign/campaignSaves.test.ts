@@ -87,19 +87,17 @@ describe("mergeCampaign", () => {
         uploads: [upload("b", "1400-01-01", "Bob"), upload("a", "1350-06-02")],
         entries: [entry("l1", "1400-01-01", { hash })],
         openEntry: undefined,
-      }).map((x) => [x.key, x.source.kind === "local" && (x.source.upload?.userName ?? null)]);
-    const one = [
-      ["upload:a", false],
-      ["local:l1", "Bob"],
-    ];
-    expect(keys(null)).toEqual(one);
-    expect(keys("b")).toEqual(one);
+      }).map(({ key, source }) =>
+        source.kind === "local"
+          ? { key, upload: source.upload?.userName, sameDate: source.sameDate?.userName }
+          : key,
+      );
+    const local = { key: "local:l1", upload: undefined, sameDate: undefined };
+    // The hash confirms the upload. The date alone only makes them one in the list.
+    expect(keys("b")).toEqual(["upload:a", { ...local, upload: "Bob" }]);
+    expect(keys(null)).toEqual(["upload:a", { ...local, sameDate: "Bob" }]);
     // Written after every local save, as its upload time says.
-    expect(keys("other")).toEqual([
-      ["upload:a", false],
-      ["local:l1", null],
-      ["upload:b", false],
-    ]);
+    expect(keys("other")).toEqual(["upload:a", local, "upload:b"]);
   });
 
   it("finds the local save of an upload by its hash", () => {
@@ -138,14 +136,16 @@ describe("mergeCampaign", () => {
     expect(saves.map((x) => x.key)).toEqual(["upload:a", "upload:b"]);
   });
 
-  it("keeps the open upload over a local file of the same date", () => {
-    const saves = mergeCampaign({
-      open: openUpload("a", "1350-06-02"),
-      uploads: [upload("a", "1350-06-02")],
-      entries: [entry("l1", "1350-06-02")],
-      openEntry: undefined,
-    });
-    expect(saves.map((x) => x.key)).toEqual(["upload:a"]);
+  it("keeps the open upload over a local file of its date, and names the one of its content", () => {
+    const entryOf = (hash: string | null) =>
+      mergeCampaign({
+        open: openUpload("a", "1350-06-02"),
+        uploads: [upload("a", "1350-06-02")],
+        entries: [entry("l1", "1350-06-02", { hash })],
+        openEntry: undefined,
+      }).map((x) => [x.key, x.source.entryId]);
+    expect(entryOf("a")).toEqual([["upload:a", "l1"]]);
+    expect(entryOf(null)).toEqual([["upload:a", null]]);
   });
 
   it("shows a file of another campaign from the drop of the open save, with a warning", () => {

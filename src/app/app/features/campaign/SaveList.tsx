@@ -86,9 +86,8 @@ function SaveRow({
   onOpen: () => void;
 }) {
   const { source } = save;
-  const uploader = source.kind === "upload" ? source.userName : source.upload?.userName;
-  const uploaded = source.kind === "upload" || source.upload !== null;
-  const uploadedText = uploader ? `Uploaded by ${uploader}` : "Uploaded";
+  const upload = source.kind === "upload" ? source : (source.upload ?? source.sameDate);
+  const uploadedText = upload?.userName ? `Uploaded by ${upload.userName}` : "Uploaded";
   return (
     <li>
       <button
@@ -113,7 +112,7 @@ function SaveRow({
             {source.kind === "local" && source.kept === false && (
               <span className="shrink-0">Not kept</span>
             )}
-            {uploaded && (
+            {upload && (
               <span title={uploadedText} className="shrink-0">
                 <ArrowUpTrayIcon aria-hidden className="size-3.5" />
                 <span className="sr-only">{uploadedText}</span>

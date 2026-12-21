@@ -1,5 +1,6 @@
 import type { DateComponents } from "@/features/timeline/date";
 import type { FeedGame } from "@/server-lib/fn/feed";
+import type { LocalSaveEntry } from "./localSaves";
 
 export type CampaignGame = FeedGame;
 
@@ -48,25 +49,30 @@ export type OpenSave = SaveIdentity & {
       };
 };
 
+type SaveUpload = Readonly<{ saveId: string; userName: string }>;
+
 type CampaignSaveSource = Readonly<
   | {
       kind: "local";
       /** Null for an open file that is not in the registry. */
       entryId: string | null;
+      /** The upload that has its content. */
+      upload: SaveUpload | null;
       /**
-       * The upload of its content, or one of its date while the hash of the
-       * local save is not known.
+       * An upload of its date, while the content of the local save has no
+       * hash. The list shows the two as one save, and nothing else may
+       * take them for one.
        */
-      upload: Readonly<{ saveId: string; userName: string }> | null;
+      sameDate: SaveUpload | null;
       /** As `LocalSaveEntry.kept`. */
-      kept: boolean | null;
+      kept: LocalSaveEntry["kept"];
     }
   | {
       kind: "upload";
       saveId: string;
       uploaderId: string | null;
       userName: string;
-      /** The local save that shows as this upload. */
+      /** The local save that has its content. */
       entryId: string | null;
     }
 >;

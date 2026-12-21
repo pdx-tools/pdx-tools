@@ -450,7 +450,6 @@ test("EU5 analyzed dates update the export estimate and play", async ({ page }, 
   await page.addInitScript(() => localStorage.setItem("developer", "1"));
   const files = await eu5Files(info);
   await openFiles(page, [files.first, files.later]);
-  await openListedSave(page, "1339 Sep 1");
   await page.getByRole("button", { name: "Analyze campaign", exact: true }).click();
   await page
     .getByRole("navigation", { name: "Map modes" })

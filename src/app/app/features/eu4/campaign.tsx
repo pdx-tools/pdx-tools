@@ -57,10 +57,10 @@ function useKeptCampaign(open: OpenSave | null): boolean {
     void keptSaves(playthroughId).then((saves) => {
       localSaveRegistry.add(
         "eu4",
-        saves.map(({ identity, file, past }) => ({
+        saves.map(({ identity, file, copyName, past }) => ({
           identity,
           file,
-          kept: true,
+          kept: copyName,
           ...past,
         })),
       );
@@ -68,13 +68,14 @@ function useKeptCampaign(open: OpenSave | null): boolean {
     });
   }, [playthroughId]);
 
-  const entryId = open?.source.kind === "local" ? open.source.entryId : null;
-  const entry = localSaveRegistry.useEntries().find((x) => x.id === entryId);
+  const local = open?.source.kind === "local" ? open.source : null;
+  const entry = localSaveRegistry.useEntries().find((x) => x.id === local?.entryId);
+  const file = local?.file ?? null;
   const copy = entry?.kept ? entry.file : null;
   useEffect(() => {
     // The game can write over the file that the save was read from.
-    if (copy !== null) void getEu4Worker().eu4UseCopy(copy);
-  }, [copy]);
+    if (file && copy && file !== copy) void getEu4Worker().eu4UseCopy(file, copy);
+  }, [file, copy]);
   return playthroughId !== null && listed === playthroughId;
 }
 

@@ -99,9 +99,9 @@ function eu4DefaultSelectedTag(meta: EnhancedMeta): string {
 /** How saves follow from each other, from their histories in the order that the game wrote them. */
 export const eu4SaveTree = (histories: mod.HistorySignature[]) => wasm.module.save_tree(histories);
 
-/** Read the open save from its copy from now on. */
-export function eu4UseCopy(copy: File) {
-  if (wasm.holds(copy)) wasm.follow(copy);
+/** Read the bytes of the open save, which came from `file`, from its copy from now on. */
+export function eu4UseCopy(file: File, copy: File) {
+  if (wasm.holds(file)) wasm.follow(file, copy);
 }
 
 /**

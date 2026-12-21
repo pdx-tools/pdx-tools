@@ -2,14 +2,17 @@ import { parseDate } from "@/features/timeline/date";
 import { toPlaythroughId } from "@/features/campaign/types";
 import type { PlaythroughId, SaveIdentity } from "@/features/campaign/types";
 import { keepCopy } from "@/features/campaign/keptSaves";
+import type { KeptSave } from "@/features/campaign/keptSaves";
 import { getErrorMessage } from "@/lib/getErrorMessage";
 import { wasm } from "../worker/common";
+
+export { keepPast } from "@/features/campaign/keptSaves";
 
 /** The campaign and date of a save, and the copy that this browser keeps of it. */
 export type KeptRead = {
   identity: SaveIdentity;
   /** Null for a save that is not of the wanted campaign, or that could not be copied. */
-  kept: File | null;
+  kept: Pick<KeptSave, "file" | "copyName"> | null;
   /** The browser has no space for the copy. */
   full: boolean;
 };

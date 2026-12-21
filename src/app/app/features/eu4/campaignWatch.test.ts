@@ -42,9 +42,9 @@ beforeEach(() => {
     if (playthroughId === "partial") throw new SaveParseError("eof");
     const identity = { playthroughId, date: { year: 1500, month: 1, day: 1 } };
     if (wanted && playthroughId !== wanted) return { identity, kept: null };
-    const kept = new File([file], file.name, { lastModified: file.lastModified });
-    copies.set(file.lastModified, kept);
-    return { identity, kept };
+    const copy = new File([file], file.name, { lastModified: file.lastModified });
+    copies.set(file.lastModified, copy);
+    return { identity, kept: { file: copy, copyName: `${file.lastModified}` } };
   });
 });
 
@@ -67,7 +67,7 @@ async function watchFolder() {
   const screen = { file: new File(["c"], "open.eu4", { lastModified: 10 }) };
   const date = { year: 1499, month: 1, day: 1 };
   localSaveRegistry.add("eu4", [
-    { file: screen.file, identity: { playthroughId: C, date }, kept: true },
+    { file: screen.file, identity: { playthroughId: C, date }, kept: "10" },
   ]);
   const store = {
     getState: () => ({

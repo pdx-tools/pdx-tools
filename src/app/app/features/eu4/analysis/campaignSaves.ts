@@ -1,8 +1,5 @@
-import { isUnread as isUnreadEntry, localSaveRegistry } from "@/features/campaign/localSaves";
-import type { LocalSaveEntry } from "@/features/campaign/localSaves";
 import type { CampaignAnalysisState } from "@/features/campaign/analysis/analysisState";
 import type { CampaignUpload } from "@/features/campaign/analysis/analyzeCampaign";
-import { isEntryAnalyzed } from "@/features/campaign/analysis/autoAnalysis";
 import { localSaveAnalysisStatus } from "@/features/campaign/analysis/saveStatus";
 import type { SaveAnalysisStatus } from "@/features/campaign/saveAnalysisPresentation";
 import type { CampaignSave } from "@/features/campaign/types";
@@ -29,29 +26,10 @@ type AnalysisState = Pick<
   "sources" | "snapshots" | "failedSources" | "analyzingEntryIds" | "uploads" | "analyzingUploadIds"
 >;
 
-/** The saves that analysis reads: all but those known to be of another campaign. */
-export function analysisCandidates(saves: readonly CampaignSave[]): CampaignSave[] {
-  return saves.filter((save) => save.membership !== "different");
-}
-
-/** The registry entries of the candidates that analysis has not read, once their copies are made. */
-export function pendingEntries(
-  saves: readonly CampaignSave[],
-  state: Pick<CampaignAnalysisState, "sources" | "snapshots">,
-): LocalSaveEntry[] {
-  const stored = new Set(state.snapshots.map((snapshot) => snapshot.id));
-  return analysisCandidates(saves).flatMap((save) => {
-    const entry = save.source.kind === "local" && save.source.entryId;
-    const current = entry ? localSaveRegistry.get(entry) : undefined;
-    return current && !isUnreadEntry(current) && !isEntryAnalyzed(current, state.sources, stored)
-      ? [current]
-      : [];
-  });
-}
-
 /**
- * One candidate for each date, with its analysis status and its snapshot: the
- * open save, else the last written one that was not refused.
+ * One save of the campaign for each date, with its analysis status and its
+ * snapshot: the open save, else the last written one of those that are read,
+ * then of those that are not refused.
  */
 export function analysisSaves(
   saves: readonly CampaignSave[],
@@ -60,7 +38,8 @@ export function analysisSaves(
   const byId = new Map(state.snapshots.map((snapshot) => [snapshot.id, snapshot]));
   const ready = new Set(byId.keys());
   const byDay = new Map<number, Omit<AnalysisSave, "sameDate">[]>();
-  for (const save of analysisCandidates(saves)) {
+  for (const save of saves) {
+    if (save.membership !== "same") continue;
     const read = withAnalysis(save, state, byId, ready);
     const day = dayNumber(read.date);
     byDay.set(day, [...(byDay.get(day) ?? []), read]);
@@ -70,6 +49,7 @@ export function analysisSaves(
       .map((ofDate): AnalysisSave => {
         const shown =
           ofDate.find((x) => x.save.isOpen) ??
+          ofDate.findLast((x) => x.status === "ready") ??
           ofDate.findLast((x) => x.status !== "failed") ??
           ofDate.at(-1)!;
         return {
@@ -89,9 +69,10 @@ function withAnalysis(
   ready: ReadonlySet<string>,
 ): Omit<AnalysisSave, "sameDate"> {
   if (save.source.kind === "upload") {
-    const { saveId } = save.source;
+    const { saveId, entryId } = save.source;
     const upload = state.uploads[saveId];
-    const snapshot = upload?.kind === "ready" ? (byId.get(upload.snapshotId) ?? null) : null;
+    const id = upload?.kind === "ready" ? upload.snapshotId : state.sources[entryId ?? ""];
+    const snapshot = byId.get(id) ?? null;
     const failed = upload?.kind === "failed" ? upload : null;
     return {
       save,

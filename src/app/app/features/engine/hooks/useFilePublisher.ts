@@ -32,22 +32,20 @@ export type OpenChoice = "newest" | "first";
 async function publishFiles(inputs: FileKind[], open: OpenChoice): Promise<SaveGameInput | null> {
   const files = await selectedFiles(inputs);
   if (files.length === 0) return null;
-  const written = Math.max(...files.map((file) => file.lastModified));
-  const newest = files.filter((file) => file.lastModified === written);
-  const opened = open === "first" ? files[0] : newest[0];
+  if (open === "newest") files.sort((a, b) => b.lastModified - a.lastModified);
+  const [opened] = files;
 
   const game = extensionType(opened.name);
   if (game === "vic3") return { kind: game, data: { kind: "file", file: opened } };
   if (game !== "eu4" && game !== "eu5") return { kind: game, file: opened };
-  const entries = localSaveRegistry.register(
+  const saves = localSaveRegistry.register(
     game,
     files.filter((file) => extensionType(file.name) === game),
   );
-  if (open === "newest" && newest.length > 1) {
+  const tied = saves.filter(({ entry }) => entry.file.lastModified === opened.lastModified);
+  if (open === "newest" && tied.length > 1) {
     // A copy can give all saves one time. Then the date in the save tells which is the newest.
-    const tied = entries.filter((entry) => entry.file.lastModified === written);
-    const read = await Promise.all(tied.map((entry) => localSaveRegistry.read(entry.id)));
-    const latest = read
+    const latest = (await Promise.all(tied.map((x) => x.read)))
       .flatMap((entry) => (entry?.identity ? [{ ...entry, identity: entry.identity }] : []))
       .sort(compareWritten)
       .at(-1);

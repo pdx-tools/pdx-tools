@@ -11,7 +11,7 @@ import type { PlaythroughId, SaveIdentity } from "./types";
  *
  * A copy never changes, and its name has all that a row, a mark or a list
  * needs. One whose size differs from its name was cut short, and is no copy.
- * What the analysis of a save found is beside its copy, in `<copy>.past`.
+ * What the analysis of a save found is beside its copy, in `<copy>.past-v1`.
  */
 export type KeptSave = Readonly<{
   /** The name of the copy in the campaign's directory. */
@@ -42,7 +42,8 @@ export type CopyName = Readonly<{
   name: string;
 }>;
 
-const PAST = ".past";
+/** A `HistorySignature` of another version is in files of another name, and nothing reads those. */
+const PAST = ".past-v1";
 
 /** Text without what separates paths and the parts of a copy's name. */
 const plain = (text: string) => text.replace(/[/\\~]/g, "_");
@@ -110,15 +111,15 @@ async function writeFile(
 }
 
 /**
- * Copy a save, unless this browser has a copy of it, and return the copy.
- * Only a worker can call this. It throws a `QuotaExceededError` when the
+ * Copy a save, unless this browser has a copy of it, and return the copy and
+ * its name. Only a worker can call this. It throws a `QuotaExceededError` when the
  * storage is full.
  */
 export async function keepCopy(
   id: PlaythroughId,
   copy: CopyName,
   bytes: Uint8Array<ArrayBuffer>,
-): Promise<File> {
+): Promise<Pick<KeptSave, "file" | "copyName">> {
   return withCampaign(id, async () => {
     const campaigns = await campaignsDirectory(true);
     const directory = await campaigns.getDirectoryHandle(directoryName(id), { create: true });
@@ -127,28 +128,22 @@ export async function keepCopy(
       if (entry.kind !== "file" || !entry.name.includes(`~${copy.date}~${copy.size}~`)) continue;
       if (await isCopyOf(entry, bytes)) {
         const file = await entry.getFile();
-        return asSave(file, parseCopyName(entry.name, file.size) ?? copy);
+        const kept = parseCopyName(entry.name, file.size) ?? copy;
+        return { file: asSave(file, kept), copyName: entry.name };
       }
     }
-    return asSave(await writeFile(directory, copyName(copy), bytes), copy);
+    const name = copyName(copy);
+    return { file: asSave(await writeFile(directory, name, bytes), copy), copyName: name };
   });
 }
 
-/**
- * Keep what the analysis of `file` found beside its copy, if there is one.
- * Only a worker can call this.
- */
-export async function keepPast(id: PlaythroughId, file: File, { hash, history }: SavePast) {
+/** Keep what the analysis of a save found beside its copy. Only a worker can call this. */
+export async function keepPast(id: PlaythroughId, copyName: string, { hash, history }: SavePast) {
   await withCampaign(id, async () => {
     const campaigns = await campaignsDirectory(false);
     const directory = await campaigns.getDirectoryHandle(directoryName(id));
-    for await (const name of directory.keys()) {
-      if (name.endsWith(PAST)) continue;
-      if (parseCopyName(name, file.size)?.written !== file.lastModified) continue;
-      const record = new Blob([`${hash}\n`, history]);
-      await writeFile(directory, name + PAST, new Uint8Array(await record.arrayBuffer()));
-      return;
-    }
+    const record = new Blob([`${hash}\n`, history]);
+    await writeFile(directory, copyName + PAST, new Uint8Array(await record.arrayBuffer()));
   });
 }
 
@@ -213,8 +208,8 @@ export async function keptSaves(
 /** A campaign with at least one kept save. */
 export type KeptCampaign = Readonly<{
   playthroughId: PlaythroughId;
-  /** The save that the game wrote last. */
-  latest: KeptSave;
+  /** At least one, the save that the game wrote last first. */
+  saves: readonly KeptSave[];
   /** The size of its copies, in bytes. */
   size: number;
 }>;
@@ -231,13 +226,16 @@ export async function keptCampaigns(): Promise<KeptCampaign[]> {
   for await (const [name, directory] of campaigns.entries()) {
     const playthroughId = playthroughOf(name);
     if (directory.kind !== "directory" || playthroughId === null) continue;
-    const saves = await copiesOf(playthroughId, await filesOf(directory));
+    // A campaign that is being forgotten in another tab does not hide the others.
+    const saves = await filesOf(directory)
+      .then((files) => copiesOf(playthroughId, files))
+      .catch(() => []);
     if (saves.length === 0) continue;
-    const latest = saves.reduce((a, b) => (compareWritten(a, b) < 0 ? b : a));
+    saves.sort((a, b) => compareWritten(b, a));
     const size = saves.reduce((sum, { file }) => sum + file.size, 0);
-    kept.push({ playthroughId, latest, size });
+    kept.push({ playthroughId, saves, size });
   }
-  return kept.sort((a, b) => compareWritten(b.latest, a.latest));
+  return kept.sort((a, b) => compareWritten(b.saves[0], a.saves[0]));
 }
 
 /** Delete the copies of a campaign. A copy that is being written ends first. */

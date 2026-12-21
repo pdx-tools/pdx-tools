@@ -1,46 +1,21 @@
-import { beforeEach, expect, it, vi } from "vitest";
-import type * as LocalSaves from "@/features/campaign/localSaves";
-import type { LocalSaveEntry } from "@/features/campaign/localSaves";
+import { expect, it } from "vitest";
+import type { CampaignAnalysisState } from "@/features/campaign/analysis/analysisState";
 import type { CampaignSave } from "@/features/campaign/types";
 import type { Eu4SnapshotDescriptor } from "./analysisTypes";
+import { analysisSaves, dueUploads, nextUploads, uploadOrder } from "./campaignSaves";
 
-const mocks = vi.hoisted(() => ({ entries: new Map<string, LocalSaveEntry>() }));
-vi.mock("@/features/campaign/localSaves", async (importOriginal) => ({
-  ...(await importOriginal<typeof LocalSaves>()),
-  localSaveRegistry: { get: (id: string) => mocks.entries.get(id) },
-}));
-import type { CampaignAnalysisState } from "@/features/campaign/analysis/analysisState";
-import {
-  analysisSaves,
-  dueUploads,
-  nextUploads,
-  pendingEntries,
-  uploadOrder,
-} from "./campaignSaves";
-
-const entry = (id: string): LocalSaveEntry => ({
-  id,
-  game: "eu4",
-  file: new File(["save"], `${id}.eu4`),
-  identity: { playthroughId: null, date: { year: 1444, month: 11, day: 11 } },
-  kept: true,
-  problem: null,
-  hash: null,
-  history: null,
-  batch: 0,
-});
-const local = (id: string, membership: CampaignSave["membership"] = "unknown"): CampaignSave => ({
+const local = (id: string, membership: CampaignSave["membership"] = "same"): CampaignSave => ({
   key: `local:${id}`,
   date: { year: 1444, month: 11, day: id.charCodeAt(0) % 28 },
   name: `${id}.eu4`,
   written: 0,
   isOpen: false,
-  source: { kind: "local", entryId: id, upload: null, kept: null },
+  source: { kind: "local", entryId: id, upload: null, sameDate: null, kept: null },
   membership,
   problem: null,
 });
-const snapshot = (id: string) =>
-  ({ id, campaignId: "campaign", dateSort: 14441111 }) as Eu4SnapshotDescriptor;
+const snapshot = (id: string, dateSort = 14441111) =>
+  ({ id, campaignId: "campaign", dateSort }) as Eu4SnapshotDescriptor;
 const empty = {
   snapshots: [],
   sources: {},
@@ -56,45 +31,44 @@ const upload = (id: string): CampaignSave => ({
   membership: "same",
 });
 
-beforeEach(() => {
-  mocks.entries = new Map(["a", "b", "other"].map((id) => [id, entry(id)]));
-});
-
-it("reads the saves of the campaign list and leaves out those of another campaign", () => {
-  const saves = [local("a", "same"), local("b"), local("other", "different")];
-  expect(pendingEntries(saves, empty).map((x) => x.id)).toEqual(["a", "b"]);
-  expect(analysisSaves(saves, empty).map((x) => [x.save.key, x.status])).toEqual([
-    ["local:a", "pending"],
-    ["local:b", "pending"],
-  ]);
-});
-
-it("gives each save that was read its snapshot, or its failure", () => {
+it("gives each save of the campaign its snapshot, or its failure", () => {
   const state = {
     ...empty,
-    snapshots: [snapshot("eu4:a")],
-    sources: { a: "eu4:a" },
+    snapshots: [snapshot("eu4:a"), snapshot("eu4:c", 14501111)],
+    sources: { a: "eu4:a", c: "eu4:c" },
     failedSources: { b: "bad save" },
   };
-  const saves = [local("a"), local("b")];
-  expect(pendingEntries(saves, state).map((x) => x.id)).toEqual(["b"]);
-  expect(analysisSaves(saves, state)).toMatchObject([
-    { status: "ready", snapshot: { id: "eu4:a" } },
-    { status: "failed", snapshot: null },
-  ]);
+  // The browser has the content of the upload, so the analysis of that is the upload's.
+  const kept = upload("c");
+  const saves = [
+    local("a"),
+    local("b"),
+    { ...kept, source: { ...kept.source, entryId: "c" } } as CampaignSave,
+    local("other", "different"),
+  ];
+  const read = analysisSaves(saves, state).map((x) => [x.save.name, x.status, x.snapshot?.id]);
+  expect(Object.fromEntries(read.map(([name, ...rest]) => [name, rest]))).toEqual({
+    "a.eu4": ["ready", "eu4:a"],
+    "b.eu4": ["failed", undefined],
+    "c.eu4": ["ready", "eu4:c"],
+  });
 });
 
-it("shows one save for each date: the open one, else the last one that could be read", () => {
+it("shows one save for each date: the open one, else the last one whose figures are ready", () => {
   const date = { year: 1444, month: 11, day: 11 };
   const twins = [local("a"), local("b")].map((x) => ({ ...x, date }));
-  const shown = (saves: CampaignSave[], failedSources = {}) =>
-    analysisSaves(saves, { ...empty, failedSources }).map((x) => [
+  const shown = (saves: CampaignSave[], state = {}) =>
+    analysisSaves(saves, { ...empty, ...state }).map((x) => [
       x.save.name,
       x.sameDate.map((other) => other.name),
     ]);
-  expect(shown(twins)).toEqual([["b.eu4", ["a.eu4"]]]);
-  expect(shown(twins, { b: "bad save" })).toEqual([["a.eu4", ["b.eu4"]]]);
-  expect(shown([{ ...twins[0], isOpen: true }, twins[1]])).toEqual([["a.eu4", ["b.eu4"]]]);
+  const [a, b] = [[["a.eu4", ["b.eu4"]]], [["b.eu4", ["a.eu4"]]]];
+  expect(shown(twins)).toEqual(b);
+  expect(shown(twins, { failedSources: { b: "bad save" } })).toEqual(a);
+  expect(shown([{ ...twins[0], isOpen: true }, twins[1]])).toEqual(a);
+  const snapshots = [snapshot("eu4:a"), snapshot("eu4:b")];
+  expect(shown(twins, { snapshots, sources: { a: "eu4:a" } })).toEqual(a);
+  expect(shown(twins, { snapshots, sources: { a: "eu4:a", b: "eu4:b" } })).toEqual(b);
 });
 
 /** The uploads of one save for each year, named by it. */

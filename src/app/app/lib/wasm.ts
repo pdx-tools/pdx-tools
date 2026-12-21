@@ -11,7 +11,9 @@ type Wasm<P> = {
   set_tokens(tokens: Uint8Array): void;
 };
 
-type StashOp = { kind: "file"; file: File } | { kind: "remote"; url: string };
+type StashOp =
+  /** `copy` has the same content, and the game does not write over it. */
+  { kind: "file"; file: File; copy?: File } | { kind: "remote"; url: string };
 
 export function createWasmGame<WasmModule extends Wasm<P>, SaveFile extends Allocated, P>(
   mod: WasmModule,
@@ -62,7 +64,7 @@ export function createWasmGame<WasmModule extends Wasm<P>, SaveFile extends Allo
         case undefined:
           throw new Error("expected raw data to exist");
         case "file":
-          return stashed.file.arrayBuffer().then((x) => new Uint8Array(x));
+          return (stashed.copy ?? stashed.file).arrayBuffer().then((x) => new Uint8Array(x));
         case "remote":
           return fetchOk(stashed.url, { cache: "force-cache" })
             .then((x) => x.arrayBuffer())
@@ -80,12 +82,12 @@ export function createWasmGame<WasmModule extends Wasm<P>, SaveFile extends Allo
       stashed = stashOp;
     }
 
-    /** The open save is now this file, such as a newer save of its campaign. */
-    follow(file: File) {
-      stashed = { kind: "file", file };
+    /** The open save, whose bytes are not kept in memory, is now one that was read from this file. */
+    follow(file: File, copy?: File) {
+      stashed = { kind: "file", file, copy };
     }
 
-    /** True when the open save was read from this file, as another thread sent it, or a copy of it. */
+    /** True when the open save was read from this file, as another thread sent it. */
     holds(file: File) {
       return (
         stashed?.kind === "file" &&

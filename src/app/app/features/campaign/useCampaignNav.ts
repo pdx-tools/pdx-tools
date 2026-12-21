@@ -11,7 +11,7 @@ import { linesOf } from "./lines";
 import type { CampaignLines, SaveParents } from "./lines";
 import { campaignTransitions } from "./transitions";
 import type { CampaignCarry, CampaignTransition, CampaignTransitions } from "./transitions";
-import { isUnread, localSaveRegistry, localSaveInput } from "./localSaves";
+import { localSaveRegistry, localSaveInput } from "./localSaves";
 import type { LocalSaveRegistry } from "./localSaves";
 import type {
   CampaignGame,
@@ -156,13 +156,6 @@ export function useCampaignNav(
       ),
     [entries, game, openEntry],
   );
-  useEffect(() => {
-    // The open save goes first, once what its parse read is recorded.
-    if (openEntry?.identity === null) return;
-    for (const entry of openEntry ? [openEntry, ...entries] : entries) {
-      if (entry.game === game && isUnread(entry)) void registry.read(entry.id);
-    }
-  }, [entries, game, openEntry, registry]);
 
   const saves = useMemo(
     () =>

@@ -194,14 +194,14 @@ describe("campaign navigation", () => {
 
   it("keeps the page input until a local save is ready", async () => {
     const file = new File(["save"], "next.eu5");
-    const [entry] = registry.register("eu5", [file]);
+    const [{ entry }] = registry.register("eu5", [file]);
     const ready = Promise.withResolvers<void>();
     const prepare = vi.fn(() => ready.promise);
     const nav = renderNav(beforeNavigation(prepare));
     const local: CampaignSave = {
       ...target,
       key: `local:${entry.id}`,
-      source: { kind: "local", entryId: entry.id, upload: null, kept: null },
+      source: { kind: "local", entryId: entry.id, upload: null, sameDate: null, kept: null },
     };
     const result = nav.open(local);
     await vi.waitFor(() => expect(prepare).toHaveBeenCalledTimes(1));
@@ -215,7 +215,7 @@ describe("campaign navigation", () => {
 
   it("preserves a caller-provided inspection carry when opening a local save", async () => {
     const file = new File(["save"], "next.eu5");
-    const [entry] = registry.register("eu5", [file]);
+    const [{ entry }] = registry.register("eu5", [file]);
     const prepare = vi.fn(async () => {});
     const adapter = beforeNavigation(prepare);
     adapter.captureCarry = vi.fn(captureCarry);
@@ -223,7 +223,7 @@ describe("campaign navigation", () => {
     const local: CampaignSave = {
       ...target,
       key: `local:${entry.id}`,
-      source: { kind: "local", entryId: entry.id, upload: null, kept: null },
+      source: { kind: "local", entryId: entry.id, upload: null, sameDate: null, kept: null },
     };
     const requestedCarry: CampaignCarry = {
       game: "eu5",
@@ -254,7 +254,8 @@ describe("campaign navigation", () => {
 
 it("keeps the open local entry after another selection replaces its reference and fails to load", async () => {
   const oldFile = new File(["save"], "current.eu5", { lastModified: 1 });
-  const [entry] = registry.register("eu5", [oldFile]);
+  const [{ entry, read }] = registry.register("eu5", [oldFile]);
+  await read;
   const current: OpenSave = {
     ...open,
     name: "current.eu5",
@@ -262,11 +263,11 @@ it("keeps the open local entry after another selection replaces its reference an
   };
   registry.recordIdentity(entry.id, open);
   const newFile = new File(["save"], "current.eu5", { lastModified: 1 });
-  const [, newest] = registry.register("eu5", [
+  const [, { entry: newest, read: readNewest }] = registry.register("eu5", [
     newFile,
     new File(["next"], "newest.eu5", { lastModified: 2 }),
   ]);
-  await registry.read(newest.id);
+  await readNewest;
   const error = new Error("The newest save cannot load");
   const adapter = beforeNavigation(async () => {
     throw error;
@@ -296,18 +297,18 @@ it("distinguishes open local saves that have the same file name", async () => {
     new File(["1400"], "autosave.eu5", { lastModified: 1 }),
     new File(["1450"], "autosave.eu5", { lastModified: 2 }),
   ];
-  const entries = registry.register("eu5", files);
-  await Promise.all(entries.map((entry) => registry.read(entry.id)));
+  const reads = registry.register("eu5", files).map((x) => x.read);
+  const entries = await Promise.all(reads);
   const adapter = beforeNavigation(async () => {});
   for (let i = 0; i < entries.length; i++) {
     const current: OpenSave = {
       ...open,
-      date: registry.get(entries[i].id)!.identity!.date,
+      date: entries[i]!.identity!.date,
       name: "autosave.eu5",
       source: registry.sourceFor(files[i]),
     };
     const nav = renderNav(adapter, current);
-    expect(nav.saves[nav.openIndex].key).toBe(`local:${entries[i].id}`);
+    expect(nav.saves[nav.openIndex].key).toBe(`local:${entries[i]!.id}`);
     expect(nav.saves.filter((save) => save.isOpen)).toHaveLength(1);
   }
 });

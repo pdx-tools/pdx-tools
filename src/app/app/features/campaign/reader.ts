@@ -4,7 +4,8 @@ import type { WorkerQueueOptions } from "@/lib/workerQueue";
 import type * as Eu4Reader from "@/features/eu4/reader/module";
 import type { KeptRead, ParseError } from "@/features/eu4/reader/module";
 import type * as Eu5Reader from "@/features/eu5/workers/reader/module";
-import type { CampaignGame, PlaythroughId, SaveIdentity } from "./types";
+import type { SavePast } from "./keptSaves";
+import type { CampaignGame, PlaythroughId } from "./types";
 
 const options: WorkerQueueOptions = { idleMs: 10_000, timeoutMs: 60_000 };
 
@@ -22,7 +23,7 @@ const readers = {
 };
 
 /** What a save says of its campaign, and the browser's own copy of it, if it keeps one. */
-export type SaveRead = { identity: SaveIdentity; kept: File | null };
+export type SaveRead = Pick<KeptRead, "identity" | "kept">;
 
 /** The file is no save, or not all of one. Any other failure to read can pass. */
 export class SaveParseError extends Error {}
@@ -52,4 +53,11 @@ export async function readSave(
     toast.error("Not kept: browser storage is full");
   }
   return read;
+}
+
+/** Keep what the analysis of a save found beside its copy. Without it, the save is read again. */
+export function keepPast(id: PlaythroughId, copyName: string, past: SavePast): void {
+  readers.eu4
+    .run((api) => api.keepPast(id, copyName, past), { label: `the past of ${copyName}` })
+    .catch(() => {});
 }

@@ -1,9 +1,11 @@
 import { createStore } from "zustand/vanilla";
+import { useMemo } from "react";
 import { useStore } from "zustand";
 import { sameDate } from "@/features/timeline/date";
 import { captureException } from "@/lib/captureException";
 import { readSave } from "./reader";
 import type { SaveRead } from "./reader";
+import { compareWritten } from "./keptSaves";
 import type { SavePast } from "./keptSaves";
 import type { SaveGameInput } from "@/features/engine/engineStore";
 import type {
@@ -23,10 +25,11 @@ export type LocalSaveEntry = Readonly<{
   /** Null until the metadata is read. */
   identity: SaveIdentity | null;
   /**
-   * Whether `file` is the browser's own copy. False when it could not be
-   * copied. Null until that is tried, and for a game without copies.
+   * The name of the browser's own copy, which `file` then is. False when the
+   * save could not be copied. Null until that is tried, and for a game
+   * without copies.
    */
-  kept: boolean | null;
+  kept: string | false | null;
   problem: LocalSaveProblem | null;
   /** The hash of its content, as an upload has it. Null until analysis reads the save. */
   hash: string | null;
@@ -40,6 +43,20 @@ export type LocalSaveEntry = Readonly<{
 export type KnownSave = Pick<LocalSaveEntry, "file" | "identity" | "kept"> &
   Partial<Pick<LocalSaveEntry, "hash" | "history">>;
 
+/** A local save whose campaign is known. */
+export type CampaignEntry = LocalSaveEntry & { identity: SaveIdentity };
+
+/** A selected file. */
+export type Registered = Readonly<{
+  entry: LocalSaveEntry;
+  /**
+   * The entry that has the save once it is read: another one, if the browser
+   * had a copy of it from another time. Undefined if its campaign was
+   * forgotten meanwhile. It never rejects.
+   */
+  read: Promise<LocalSaveEntry | undefined>;
+}>;
+
 /** The same write of the game under another name, such as a rotated autosave, is one save. */
 const fileKey = ({ size, lastModified }: File) => `${size}~${lastModified}`;
 
@@ -48,7 +65,7 @@ export function isUnread({ game, identity, kept, problem }: LocalSaveEntry): boo
   return problem === null && (identity === null || (game === "eu4" && kept === null));
 }
 
-/** Keep local files and their metadata in one registry. */
+/** Keep local files and their metadata in one registry, which reads each file that is selected. */
 export function createLocalSaveRegistry(
   readSave: (game: CampaignGame, file: File) => Promise<SaveRead>,
 ) {
@@ -59,8 +76,10 @@ export function createLocalSaveRegistry(
   let nextId = 0;
   /** The entry of each file that was ever its file, by which an open save finds it. */
   const ids = new WeakMap<File, string>();
+  /** The reads that did not end yet, by entry. */
+  const reads = new Map<string, Registered["read"]>();
 
-  /** Add saves, or renew the entries that hold them, and return the entries in selection order. */
+  /** Add saves that were read, or renew the entries that hold them. */
   function add(game: CampaignGame, saves: readonly KnownSave[]): LocalSaveEntry[] {
     const state = store.getState();
     const batch = state.batch + 1;
@@ -75,7 +94,7 @@ export function createLocalSaveRegistry(
       const known = entries.get(id);
       const hash = read.hash ?? known?.hash ?? null;
       const history = read.history ?? known?.history ?? null;
-      if (kept && known?.kept && known.problem === null) {
+      if (known && (reads.has(id) || (kept && known.kept && known.problem !== "missing"))) {
         entries.set(id, { ...known, hash, history });
         return id;
       }
@@ -97,11 +116,18 @@ export function createLocalSaveRegistry(
     return selected.map((id) => entries.get(id)!);
   }
 
-  const register = (game: CampaignGame, files: readonly File[]): LocalSaveEntry[] =>
-    add(
+  /** Add files and read them in this order, each once. */
+  function register(game: CampaignGame, files: readonly File[]): Registered[] {
+    const selected = add(
       game,
       files.map((file) => ({ file, identity: null, kept: null })),
     );
+    return selected.map((entry) => {
+      const read = reads.get(entry.id) ?? readEntry(entry);
+      reads.set(entry.id, read);
+      return { entry, read };
+    });
+  }
 
   function updateEntry(id: string, update: Partial<LocalSaveEntry>) {
     store.setState((state) => ({
@@ -113,56 +139,35 @@ export function createLocalSaveRegistry(
     return store.getState().entries.find((x) => x.id === id);
   }
 
-  /** Share pending reads for each entry. */
-  const reads = new Map<string, Promise<LocalSaveEntry | undefined>>();
-
-  /**
-   * Read the campaign and date of an entry, and keep a copy of a save that
-   * gets one. The result is the entry that has the save then: another one,
-   * if the browser had a copy of it from another time.
-   */
-  function read(id: string): Promise<LocalSaveEntry | undefined> {
-    const pending = reads.get(id);
-    if (pending) return pending;
-    const result = readEntry(id).finally(() => reads.delete(id));
-    reads.set(id, result);
-    return result;
-  }
-
-  async function readEntry(id: string): Promise<LocalSaveEntry | undefined> {
-    const entry = getLocalSave(id);
-    if (entry === undefined || !isUnread(entry)) return entry;
-    const { game, file } = entry;
-    // A file that was selected again since is read instead.
-    const isCurrent = () => getLocalSave(id)?.file === file;
+  /** Read the campaign and date of an entry, and keep a copy of a save that gets one. */
+  async function readEntry({ id, game, file }: LocalSaveEntry): Registered["read"] {
+    let into = id;
+    let update: Partial<LocalSaveEntry>;
     try {
       const { identity, kept } = await readSave(game, file);
-      if (!isCurrent()) return readEntry(id);
-      const listed = store
-        .getState()
-        .entries.find(
-          (x) => kept && x.id !== id && x.game === game && fileKey(x.file) === fileKey(kept),
-        );
-      const into = listed?.id ?? id;
-      ids.set(file, into);
-      if (kept) ids.set(kept, into);
-      if (listed)
-        store.setState((state) => ({ entries: state.entries.filter((x) => x.id !== id) }));
-      updateEntry(into, {
+      const { entries } = store.getState();
+      const listed = kept && entries.find((x) => x.id !== id && x.kept === kept.copyName);
+      if (listed) {
+        into = listed.id;
+        ids.set(file, into);
+        store.setState({ entries: entries.filter((x) => x.id !== id) });
+      }
+      if (kept) ids.set(kept.file, into);
+      update = {
         // A completed load provides a more precise identity than a metadata read.
         identity: getLocalSave(into)?.identity ?? identity,
-        file: kept ?? file,
-        kept: game === "eu4" ? kept !== null : null,
+        file: kept?.file ?? file,
+        kept: kept?.copyName ?? (game === "eu4" ? false : null),
         problem: null,
-      });
-      return getLocalSave(into);
+      };
     } catch (error) {
-      if (!isCurrent()) return readEntry(id);
       const missing = !(await isReadable(file));
-      updateEntry(id, { problem: missing ? "missing" : "unreadable" });
+      update = { problem: missing ? "missing" : "unreadable" };
       if (!missing) captureException(error, { tags: { msg: "campaign-identity" } });
-      return getLocalSave(id);
     }
+    reads.delete(id);
+    updateEntry(into, update);
+    return getLocalSave(into);
   }
 
   /** Check that the browser can still read a save before leaving the current one. */
@@ -174,7 +179,10 @@ export function createLocalSaveRegistry(
     return problem;
   }
 
-  /** Record what a full parse read of a save. Only analysis reads the hash and the history. */
+  /** A full parse failed on the save. Opening it tries again. */
+  const parseFailed = (id: string) => updateEntry(id, { problem: "unreadable" });
+
+  /** Record what a full parse read of a save. The hash and the history come from analysis. */
   function recordIdentity(
     id: string,
     identity: SaveIdentity,
@@ -208,17 +216,38 @@ export function createLocalSaveRegistry(
     get: getLocalSave,
     entries: () => store.getState().entries,
     recordIdentity,
-    /** Drop histories that this version of the app does not read, so analysis reads the saves. */
-    dropHistory: (ids: readonly string[]) =>
-      store.setState((state) => ({
-        entries: state.entries.map((x) => (ids.includes(x.id) ? { ...x, history: null } : x)),
-      })),
-    read,
+    parseFailed,
     verify,
     useEntries: () => useStore(store, (state) => state.entries),
+    /**
+     * The local saves of a campaign as the game wrote them, the last one last,
+     * also those that the campaign list shows as their upload. A file whose
+     * campaign is not read yet is not one of them.
+     */
+    useCampaign: (game: CampaignGame, playthroughId: PlaythroughId | null) => {
+      const entries = useStore(store, (state) => state.entries);
+      return useMemo(
+        () => campaignEntries(entries, game, playthroughId),
+        [entries, game, playthroughId],
+      );
+    },
     /** The entry of a file. Another entry can take over its save. */
     useEntryId: (file: File | null) => useStore(store, () => (file && ids.get(file)) ?? null),
   };
+}
+
+export function campaignEntries(
+  entries: readonly LocalSaveEntry[],
+  game: CampaignGame,
+  playthroughId: PlaythroughId | null,
+): CampaignEntry[] {
+  return entries
+    .flatMap(({ identity, ...x }) =>
+      x.game === game && identity !== null && identity.playthroughId === playthroughId
+        ? [{ ...x, identity }]
+        : [],
+    )
+    .sort(compareWritten);
 }
 
 /** False for a file that is gone, locked, or written over since the browser got it. */

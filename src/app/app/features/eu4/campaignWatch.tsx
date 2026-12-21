@@ -292,7 +292,7 @@ async function keep(current: Watch, file: File, context: () => WatchContext): Pr
     update({ lastWrite: file.lastModified });
   if (identity.playthroughId !== context().open?.playthroughId) return true;
   const [entry] = localSaveRegistry.add("eu4", [
-    { file: kept ?? file, identity, kept: kept !== null },
+    { file: kept?.file ?? file, identity, kept: kept?.copyName ?? false },
   ]);
   const { latest } = current;
   if (

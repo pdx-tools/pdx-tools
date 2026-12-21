@@ -38,9 +38,7 @@ export function useStagedImport() {
     }
 
     // The viewer gets the browser's own copy, so the staged saves can go once all have one.
-    const reads = localSaveRegistry
-      .register("eu4", files)
-      .map((entry) => localSaveRegistry.read(entry.id));
+    const reads = localSaveRegistry.register("eu4", files).map((x) => x.read);
     fileInput(localSaveInput("eu4", (await reads[0])?.file ?? files[0]));
     const read = await Promise.all(reads);
     if (read.every((entry) => entry?.kept)) await removeImport(id);

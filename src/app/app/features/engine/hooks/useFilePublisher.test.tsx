@@ -32,7 +32,7 @@ beforeEach(() => {
   mocks.input.mockReset();
   mocks.toastError.mockReset();
   mocks.capture.mockReset();
-  mocks.register.mockReset();
+  mocks.register.mockReset().mockReturnValue([]);
   renderToStaticMarkup(<Publisher />);
 });
 const input = (name: string, lastModified: number) => ({
@@ -46,7 +46,8 @@ it.each(["eu4", "eu5"])(
     const newer = input(`new.${game}`, 2),
       older = input(`old.${game}`, 1);
     await publish([older, newer]);
-    expect(mocks.register).toHaveBeenCalledWith(game, [older.file, newer.file]);
+    // The registry reads them in this order.
+    expect(mocks.register).toHaveBeenCalledWith(game, [newer.file, older.file]);
     expect(mocks.input).toHaveBeenCalledExactlyOnceWith({ kind: game, data: newer.file });
   },
 );
