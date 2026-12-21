@@ -12,7 +12,6 @@ import type {
   TimelineData,
 } from "@/wasm/wasm_eu5";
 import type { Eu5SaveData } from "./store/types";
-import { isAbortError } from "@/lib/abortController";
 import { fetchOk } from "@/lib/fetch";
 import { check } from "@/lib/isPresent";
 import { getLogLevel } from "@/lib/isDeveloper";
@@ -355,9 +354,7 @@ function saveWorker(saveEngine: SaveEngine, mapEngine: MapEngine, gameWorker: Eu
   // Nothing waits for this, because a save that is released in the middle of a
   // call never answers it. The date of the first frame comes after it anyway.
   const setRecording = (recording: boolean) => {
-    save.setRecording(recording).catch((error) => {
-      if (!isAbortError(error)) throw error;
-    });
+    if (!isReleased) void save.setRecording(recording);
   };
 
   return {

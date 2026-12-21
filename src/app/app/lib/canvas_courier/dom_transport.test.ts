@@ -43,25 +43,29 @@ describe("CanvasCourierTransport", () => {
 
   it("sizes the canvas in the device pixels the browser reports after a zoom", async () => {
     let css = { width: 1536, height: 860 };
-    let observe!: (width: number, height: number) => void;
+    let [inlineSize, blockSize] = [1920, 1075];
     let zoom!: () => void;
-    let frames: (() => void)[] = [];
-    const frame = () => {
-      const due = frames;
-      frames = [];
-      due.forEach((callback) => callback());
-    };
+    /** Give the observer its turn in a frame. It reports a new observation or a new size. */
+    let frame!: () => void;
     const devicePixels = function () {};
     devicePixels.prototype.devicePixelContentBoxSize = [];
     vi.stubGlobal("ResizeObserverEntry", devicePixels);
     vi.stubGlobal(
       "ResizeObserver",
       class {
+        private last: string | null = null;
         constructor(report: (entries: unknown[]) => void) {
-          observe = (inlineSize, blockSize) =>
+          frame = () => {
+            const size = `${inlineSize}x${blockSize}`;
+            if (this.last === size) return;
+            this.last = size;
             report([{ contentRect: css, devicePixelContentBoxSize: [{ inlineSize, blockSize }] }]);
+          };
         }
         observe() {}
+        unobserve() {
+          this.last = null;
+        }
         disconnect() {}
       },
     );
@@ -71,7 +75,6 @@ describe("CanvasCourierTransport", () => {
         addEventListener: (_: string, listener: () => void) => (zoom = listener),
       }),
     });
-    vi.stubGlobal("requestAnimationFrame", (callback: () => void) => frames.push(callback));
     vi.stubGlobal("document", { addEventListener() {}, hidden: false });
     vi.stubGlobal("crossOriginIsolated", true);
     // The support for device pixels is found when the module loads.
@@ -90,42 +93,22 @@ describe("CanvasCourierTransport", () => {
     };
     const canvas = { style: {}, addEventListener() {}, getBoundingClientRect: () => css };
     transport.attachSurface({ canvas } as never);
-    observe(1920, 1075);
+    frame();
     resizes();
 
-    // A zoom that takes a device pixel off the height: the observer reports it
-    // in the frame of the zoom, one short of the product of 716 and 1.5.
+    // A zoom that takes a device pixel off the height, one short of the product of 716 and 1.5
     window.devicePixelRatio = 1.5;
     css = { width: 1280, height: 716 };
+    [inlineSize, blockSize] = [1920, 1074];
     zoom();
-    frame();
-    observe(1920, 1074);
-    frame();
     frame();
     expect(resizes()).toEqual([[1920, 1074, 1.5]]);
 
-    // A zoom that keeps the size in device pixels, which the observer does not report.
+    // A zoom that keeps the size in device pixels
     window.devicePixelRatio = 3;
     css = { width: 640, height: 358 };
     zoom();
     frame();
-    expect(resizes()).toEqual([]);
-    frame();
     expect(resizes()).toEqual([[1920, 1074, 3]]);
-
-    // Zooms in two frames in a row: only the second, which widens the canvas by
-    // a device pixel, sizes it.
-    window.devicePixelRatio = 2;
-    css = { width: 960, height: 537 };
-    zoom();
-    frame();
-    window.devicePixelRatio = 1.5;
-    css = { width: 1280.5, height: 716 };
-    zoom();
-    frame();
-    observe(1921, 1074);
-    frame();
-    frame();
-    expect(resizes()).toEqual([[1921, 1074, 1.5]]);
   });
 });

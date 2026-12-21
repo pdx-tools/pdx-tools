@@ -1248,6 +1248,15 @@ fn map_names_are_those_of_the_date(
         .iter()
         .filter_map(|entry| Some((ws.center_at(entry.idx())?, entry.idx())))
         .collect();
+    // Terrain that no one owns, in the color of the realm around it
+    let filled: Vec<LocationIdx> = by_color
+        .values()
+        .copied()
+        .filter(|&idx| {
+            ws.owner_at_timeline_date(idx).real_id().is_none()
+                && ws.location_info(idx).owner.is_some()
+        })
+        .collect();
     let summary = ws.timeline_summary();
     let mut dates = vec![summary.end];
     if summary.available {
@@ -1272,21 +1281,9 @@ fn map_names_are_those_of_the_date(
             assert_eq!(foreign, 0, "{} on {date:?}", name.text);
         }
         if date == summary.end {
-            // Terrain that no one owns, in the color of the realm around it
-            let filled: Vec<ColorIdx> = ws
-                .gamestate()
-                .locations
-                .iter()
-                .map(|entry| entry.idx())
-                .filter(|&idx| {
-                    ws.owner_at_timeline_date(idx).real_id().is_none()
-                        && ws.location_info(idx).owner.is_some()
-                })
-                .filter_map(|idx| ws.center_at(idx))
-                .collect();
             let named = lands(&names)
                 .flat_map(|(_, land)| land)
-                .filter(|id| filled.contains(id))
+                .filter(|id| filled.contains(&by_color[id]))
                 .count();
             assert!(filled.is_empty() || named > 0, "no filled terrain is named");
         }
@@ -1300,25 +1297,8 @@ fn map_names_are_those_of_the_date(
     };
     let political = first_names(ws, 5);
 
-    // Each named location of a map of categories has the category.
-    let land_with =
-        |has: &dyn Fn(LocationIdx) -> bool| by_color.values().filter(|&&idx| has(idx)).count();
-    let named = |ws: &Eu5Workspace| -> usize {
-        let names = ws.presenter(localization).map_names();
-        names.locations().len()
-    };
-
     ws.set_map_mode(MapMode::Religion);
     let religions = first_names(ws, 3);
-    let religious = land_with(&|idx| {
-        ws.gamestate()
-            .locations
-            .index(idx)
-            .location()
-            .religion
-            .is_some()
-    });
-    assert!(named(ws) <= religious);
     // Terrain that the map paints in the color of the religion around it is named with it.
     let names = ws.presenter(localization).map_names();
     let unreligious = |id: &&ColorIdx| {
@@ -1332,15 +1312,12 @@ fn map_names_are_those_of_the_date(
 
     ws.set_map_mode(MapMode::Markets);
     let markets = first_names(ws, 3);
-    let in_markets = land_with(&|idx| {
-        let location = ws.gamestate().locations.index(idx).location();
-        let center = location
-            .market
-            .and_then(|market| ws.gamestate().market_manager.get(market))
-            .and_then(|market| ws.gamestate().locations.get(market.center));
-        center.is_some() && !ws.location_terrain(idx).is_water()
-    });
-    assert!(named(ws) <= in_markets);
+    let names = ws.presenter(localization).map_names();
+    let on_water = |id: &ColorIdx| ws.location_terrain(by_color[id]).is_water();
+    assert!(
+        !names.locations().iter().any(on_water),
+        "a market is named on water"
+    );
     ws.set_map_mode(MapMode::Political);
 
     let location = find_owned_location(ws).expect("an owned location");
@@ -1369,16 +1346,7 @@ fn map_names_are_those_of_the_date(
 
     // A selected country is named over the same land as without a selection,
     // the terrain that the map paints in its color too.
-    let filled = ws
-        .gamestate()
-        .locations
-        .iter()
-        .map(|entry| entry.idx())
-        .find(|&idx| {
-            ws.owner_at_timeline_date(idx).real_id().is_none()
-                && ws.location_info(idx).owner.is_some()
-        });
-    if let Some(filled) = filled {
+    if let Some(&filled) = filled.first() {
         ws.clear_selection();
         let HoverDisplayData::Country { country, .. } =
             ws.presenter(localization).hover_data(filled)

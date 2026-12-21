@@ -26,6 +26,10 @@ class FakeCanvas {
   };
 }
 
+/** Land with room for a short name in the largest letters */
+const strip = (from: number) => (x: number, y: number) =>
+  x > from && x < from + 300 && y > 100 && y < 200;
+
 /** An atlas with room for one short name */
 const ROOM_FOR_ONE = { width: 110, height: 110 };
 
@@ -172,20 +176,8 @@ it("shows both copies of a name that the edges of a view of the whole world cut"
   expect(drawn.map((label) => label.x)).toEqual([expect.closeTo(x), expect.closeTo(x + WORLD)]);
 });
 
-it("draws a name again in the new color of its land", () => {
-  const { layer, loads } = open();
-  layer.draw(view(0));
-  layer.draw(view(50));
-  expect(loads()).toBe(1);
-  layer.setColors(new Uint32Array(0x10000).fill(0xff0000));
-  layer.draw(view(50));
-  expect(loads()).toBe(2);
-});
-
 it("keeps the names of a full atlas from one frame to the next", () => {
-  const west = (x: number, y: number) => x > 100 && x < 400 && y > 100 && y < 200;
-  const east = (x: number, y: number) => x > 600 && x < 900 && y > 100 && y < 200;
-  const { layer, drawn, loads } = open({ Ur: west, Fu: east }, ROOM_FOR_ONE);
+  const { layer, drawn, loads } = open({ Ur: strip(100), Fu: strip(600) }, ROOM_FOR_ONE);
   for (let x = 0; x < 50; x += 10) {
     layer.draw(view(x, WORLD));
     expect(drawn.map((label) => label.text)).toEqual(["UR"]);
@@ -194,11 +186,12 @@ it("keeps the names of a full atlas from one frame to the next", () => {
 });
 
 it("draws the names of a full atlas in each new color, with all of them in view", () => {
-  const west = (x: number, y: number) => x > 100 && x < 400 && y > 100 && y < 200;
-  const east = (x: number, y: number) => x > 600 && x < 900 && y > 100 && y < 200;
   // Room for the two names, and for one or no other
   for (const width of [330, 220]) {
-    const { layer, drawn, loads } = open({ Ur: west, Fu: east }, { width, height: 110 });
+    const { layer, drawn, loads } = open(
+      { Ur: strip(100), Fu: strip(600) },
+      { width, height: 110 },
+    );
     layer.draw(view(0, WORLD));
     for (const color of [0xffff00, 0x203040, 0xffff00]) {
       const before = loads();
@@ -218,8 +211,6 @@ it("draws the names of a full atlas in each new color, with all of them in view"
 });
 
 it("gives the room of a full atlas to the first names after a new color", () => {
-  const strip = (from: number) => (x: number, y: number) =>
-    x > from && x < from + 300 && y > 100 && y < 200;
   // Room for two of the three names
   const { layer, drawn } = open(
     { Ur: strip(0), Fu: strip(330), Ox: strip(660) },
@@ -240,8 +231,6 @@ it("gives the room of a full atlas to the first names after a new color", () => 
 });
 
 it("makes room in an atlas of replaced pictures for a name that comes", () => {
-  const strip = (from: number) => (x: number, y: number) =>
-    x > from && x < from + 300 && y > 100 && y < 200;
   // Room for three names
   const { layer, drawn, names } = open(
     { Ur: strip(0), Fu: strip(330), Ox: strip(660) },
@@ -442,9 +431,7 @@ it("draws nothing while the names are hidden", () => {
 });
 
 it("makes room in a full atlas for the names that come into view", () => {
-  const west = (x: number, y: number) => x > 100 && x < 400 && y > 100 && y < 200;
-  const east = (x: number, y: number) => x > 600 && x < 900 && y > 100 && y < 200;
-  const { layer, drawn } = open({ Ur: west, Fu: east }, ROOM_FOR_ONE);
+  const { layer, drawn } = open({ Ur: strip(100), Fu: strip(600) }, ROOM_FOR_ONE);
   for (const [x, text] of [
     [0, "UR"],
     [500, "FU"],
@@ -557,21 +544,7 @@ it("changes the map for the names alone only every few frames", () => {
   expect(drawn[0].alpha).toBeCloseTo(40 / 180);
 });
 
-it("keeps a name in its place as its land changes a little, as over a step of the timeline", () => {
-  const { layer, drawn, names } = open();
-  layer.draw(view(0));
-  now += 1000;
-  layer.draw(view(0));
-  const [{ x }] = drawn;
-  layer.setNames(withEast(names));
-  now += 1000;
-  layer.draw(view(0));
-  now += 1000;
-  layer.draw(view(0));
-  expect(drawn.map((name) => name.x)).toEqual([x]);
-});
-
-it("draws a name that keeps its place again in the color of its new land", () => {
+it("keeps a name in its place as its land changes a little, in the color of the new land", () => {
   const { layer, drawn, loads, names } = open();
   const colors = new Uint32Array(0x10000).fill(0xffffff);
   layer.setColors(colors);

@@ -1,26 +1,21 @@
 import latin from "@fontsource/public-sans/files/public-sans-latin-600-normal.woff2?url";
 import latinExt from "@fontsource/public-sans/files/public-sans-latin-ext-600-normal.woff2?url";
 import vietnamese from "@fontsource/public-sans/files/public-sans-vietnamese-600-normal.woff2?url";
+import type { CanvasSize } from "@/lib/canvas_courier";
+import type { WorldRect } from "@pdx.tools/timelapse";
 import type { MapNames } from "./map-module";
 import {
   CAPITAL_SPACING,
   CAPITALS_FROM,
   MAX_SIZE,
   SIZE_STEP,
+  modulo,
   placeNames,
   placeNamesNow,
   realmShape,
   realmSpots,
 } from "./atlas";
-import type {
-  MeasureText,
-  NamedMap,
-  PlacedName,
-  RealmName,
-  RealmShape,
-  Rect,
-  WorldPoint,
-} from "./atlas";
+import type { MeasureText, NamedMap, PlacedName, RealmName, RealmShape, WorldPoint } from "./atlas";
 import { inkOn, meanColor } from "./ink";
 
 /** The face of the page's game text, with the ranges that each file holds */
@@ -46,8 +41,6 @@ const font = (size: number) => `600 ${size}px "Public Sans", system-ui, sans-ser
 
 /** The size that a text is measured at. Widths scale with the size. */
 const MEASURE_SIZE = 100;
-
-type Frame = { width: number; height: number; scaleFactor: number };
 
 /** The point of a location that is not on the map */
 const NOT_ON_MAP = 0xffffffff;
@@ -128,13 +121,6 @@ function sameLand(a: Uint16Array, b: Uint16Array): boolean {
   return true;
 }
 
-/** A key for a list of locations: its length and a hash of its ids */
-function landKey(locations: Uint16Array): string {
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < locations.length; i++) hash = Math.imul(hash ^ locations[i], 0x01000193);
-  return `${locations.length}:${hash >>> 0}`;
-}
-
 /**
  * The names on the map. Each becomes a picture that the map draws in its own
  * frame, and they are placed in the world, so a pan moves them only with
@@ -151,7 +137,7 @@ export class MapNameLayer {
   /** The atlas has pictures that later ones replaced, whose room a clear gives back */
   private replaced = false;
   private names: RealmName[] = [];
-  /** The shapes of the last names, by a key of their land */
+  /** The shapes of the last names, by the key of the name */
   private shapes = new Map<string, Shaped>();
   /** Names that have come but have no shapes yet */
   private pending: MapNames | null = null;
@@ -170,13 +156,13 @@ export class MapNameLayer {
   visible = true;
   /** The names, their colors or the frame changed since the last draw, or a name is in a change */
   private dirty = true;
-  private lastView: Rect | null = null;
+  private lastView: WorldRect | null = null;
   /** When the names last gave the map their labels */
   private shownAt = -Infinity;
   private readonly widths = new Map<string, number>();
 
   constructor(
-    private frame: Frame,
+    private frame: CanvasSize,
     private readonly map: MapUnder,
   ) {
     const ctx = new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true });
@@ -197,16 +183,18 @@ export class MapNameLayer {
     // A step of the timeline changes the colors of few realms. The other
     // names keep their pictures, and the rest show theirs until they are drawn again.
     for (const [name, picture] of this.pictures) {
-      picture.stale = inkKey(this.inkOf(name)) !== picture.ink;
+      picture.stale = inkKey(this.inkOf(name, this.band)) !== picture.ink;
     }
     this.dirty = true;
   }
 
-  /** The ink of a name, from its land */
-  private inkOf(name: PlacedName) {
+  /**
+   * The ink of a name at a scale, from its land. The map gives its band, which
+   * is the low end, so that the ink is the same wherever in the band the name shows.
+   */
+  private inkOf(name: PlacedName, scale: number) {
     const land = this.colors ? meanColor(this.colors, name.realm.land) : GRAY;
-    // The size at the low end, so that the ink is the same wherever in the band the name shows.
-    return inkOn(land, name.size * this.band);
+    return inkOn(land, name.size * scale);
   }
 
   /** Give the names their shapes, only when they are about to show. */
@@ -217,15 +205,17 @@ export class MapNameLayer {
     this.pending = null;
     this.due = true;
     const shapes = new Map<string, Shaped>();
-    const keys = new Map<string, number>();
+    const counts = new Map<string, number>();
     let start = 0;
     this.names = names.flatMap(({ text, locationCount, pieceCount }) => {
       const land = locations.subarray(start, start + locationCount);
       start += locationCount;
+      // Two realms can share a name.
+      const count = counts.get(text) ?? 0;
+      counts.set(text, count + 1);
+      const key = `${text}#${count}`;
       // A step on the timeline changes the land of few realms. The others keep their shape.
-      const key = landKey(land);
-      let known = shapes.get(key) ?? this.shapes.get(key);
-      // Two lists of land can have one key, so the land must also be the same.
+      let known = this.shapes.get(key);
       if (!known || !sameLand(known.land, land)) {
         // The name stands on its main piece, in its shape. The land across a
         // strait is the realm's too, so the name can reach over to it.
@@ -244,11 +234,8 @@ export class MapNameLayer {
       }
       // The new land, because the last is a part of the buffer of all the names of its date.
       shapes.set(key, { ...known, land });
-      // Two realms can share a name.
-      const count = keys.get(text) ?? 0;
-      keys.set(text, count + 1);
       const { shape, spots } = known;
-      return shape ? [{ key: `${text}#${count}`, text, land, shape, spots }] : [];
+      return shape ? [{ key, text, land, shape, spots }] : [];
     });
     // No names, as over a snapshot, keep the shapes for when the names come
     // back. The names of the save go at once, because the land under them is
@@ -266,8 +253,8 @@ export class MapNameLayer {
     this.dirty = true;
   }
 
-  /** Match the size of the map, in device pixels */
-  resize(frame: Frame): void {
+  /** Match the size of the map */
+  resize(frame: CanvasSize): void {
     if (frame.scaleFactor !== this.frame.scaleFactor) this.clearAtlas();
     this.frame = frame;
     this.dirty = true;
@@ -328,12 +315,12 @@ export class MapNameLayer {
     // A name that keeps its picture can have new land, of another color.
     for (const { name } of this.shown.values()) {
       const picture = this.pictures.get(name);
-      if (picture) picture.stale ||= inkKey(this.inkOf(name)) !== picture.ink;
+      if (picture) picture.stale ||= inkKey(this.inkOf(name, this.band)) !== picture.ink;
     }
   }
 
   /** Give the map the names of this view for its next frame, when it or the names changed. */
-  draw(view: Rect): void {
+  draw(view: WorldRect): void {
     const last = this.lastView;
     const moved =
       !last ||
@@ -405,7 +392,7 @@ export class MapNameLayer {
    */
   drawImage(
     ctx: OffscreenCanvasRenderingContext2D,
-    view: Rect,
+    view: WorldRect,
     scale: number,
     last?: PlacedNames,
   ): PlacedNames {
@@ -417,8 +404,7 @@ export class MapNameLayer {
       const reach = this.reach(name, size);
       const y = (name.y - view.y) * scale;
       if (y + reach < 0 || y - reach > height) continue;
-      const land = this.colors ? meanColor(this.colors, name.realm.land) : GRAY;
-      const ink = inkOn(land, name.size * scale);
+      const ink = this.inkOf(name, scale);
       const span = this.map.worldWidth * scale;
       for (const x of copies((name.x - view.x) * scale, reach, width, span)) {
         ctx.save();
@@ -500,7 +486,7 @@ export class MapNameLayer {
     }
     if (width > atlas.width || pen.y + height > atlas.height) return null;
 
-    const ink = this.inkOf(name);
+    const ink = this.inkOf(name, this.band);
     this.map.loadLabel(
       pen.x,
       pen.y,
@@ -564,8 +550,6 @@ export class MapNameLayer {
 }
 
 const inkKey = ({ letters, halo }: { letters: string; halo: string }) => `${letters} ${halo}`;
-
-const modulo = (value: number, by: number) => ((value % by) + by) % by;
 
 /**
  * Where a name shows in a view this wide: once for each copy of the world,

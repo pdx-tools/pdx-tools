@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { placeNames, realmShape, realmSpots } from "./atlas";
+import { placeNamesNow, realmShape, realmSpots } from "./atlas";
 import type { NamedMap, PlacedName, RealmName } from "./atlas";
 
 const WORLD = 1000;
@@ -29,18 +29,19 @@ function realm(text: string, has: (x: number, y: number) => boolean): RealmName 
 const box = (x: number, y: number, width: number, height: number) => (px: number, py: number) =>
   px > x && px < x + width && py > y && py < y + height;
 
+/** Water on each location whose middle is not on this land */
+const seaAround = (land: (x: number, y: number) => boolean) => (id: number) => {
+  const columns = WORLD / CELL;
+  return !land((id % columns) * CELL + CELL / 2, Math.floor(id / columns) * CELL + CELL / 2);
+};
+
 function place(
   names: RealmName[],
   scale = 1,
   isWater: NamedMap["isWater"] = () => false,
   last?: Map<string, PlacedName>,
 ) {
-  const map = { worldWidth: WORLD, locationAt, isWater };
-  const placing = placeNames(names, scale, map, measure, last);
-  for (;;) {
-    const { done, value } = placing.next();
-    if (done) return value;
-  }
+  return placeNamesNow(names, scale, { worldWidth: WORLD, locationAt, isWater }, measure, last);
 }
 
 /** The share of the letters of a name that are on its land */
@@ -209,11 +210,7 @@ describe("placeNames", () => {
   it("crosses water between two ends on its land, as over a strait", () => {
     const shores = (x: number, y: number) =>
       box(100, 100, 100, 100)(x, y) || box(250, 100, 100, 100)(x, y);
-    // All else is sea, by the middle of each location
-    const isWater = (id: number) => {
-      const columns = WORLD / CELL;
-      return !shores((id % columns) * CELL + CELL / 2, Math.floor(id / columns) * CELL + CELL / 2);
-    };
+    const isWater = seaAround(shores);
     const denmark = realm("Denmark", shores);
     const [wet] = place([denmark], 1, isWater);
     expect(wet.size).toBeGreaterThan(place([denmark])[0].size);
@@ -226,10 +223,7 @@ describe("placeNames", () => {
     // A coast around a bay, which a name of the coast can span
     const coast = (x: number, y: number) =>
       box(100, 100, 400, 20)(x, y) || box(100, 120, 40, 200)(x, y) || box(460, 120, 40, 200)(x, y);
-    const isWater = (id: number) => {
-      const columns = WORLD / CELL;
-      return !coast((id % columns) * CELL + CELL / 2, Math.floor(id / columns) * CELL + CELL / 2);
-    };
+    const isWater = seaAround(coast);
     // Over the bay, the line of letters below would be all water.
     const trebizond = realm("Trebizondopolis", coast);
     expect(place([trebizond], 1, isWater)).toEqual(place([trebizond]));
@@ -238,10 +232,7 @@ describe("placeNames", () => {
   it("shows a major name over a wide strait as it would off its land", () => {
     const shores = (x: number, y: number) =>
       box(100, 100, 20, 20)(x, y) || box(170, 100, 20, 20)(x, y);
-    const isWater = (id: number) => {
-      const columns = WORLD / CELL;
-      return !shores((id % columns) * CELL + CELL / 2, Math.floor(id / columns) * CELL + CELL / 2);
-    };
+    const isWater = seaAround(shores);
     // Its one spot is over the strait, where it fits only at its smallest, half on the water.
     const middle = { x: 145, y: 110 };
     const schleswig = {
@@ -258,10 +249,7 @@ describe("placeNames", () => {
     // Two shores alike, whose middle is the strait
     const shores = (x: number, y: number) =>
       box(100, 100, 300, 60)(x, y) || box(440, 100, 300, 60)(x, y);
-    const isWater = (id: number) => {
-      const columns = WORLD / CELL;
-      return !shores((id % columns) * CELL + CELL / 2, Math.floor(id / columns) * CELL + CELL / 2);
-    };
+    const isWater = seaAround(shores);
     const [placed] = place([realm("Denmark", shores)], 1, isWater);
     expect(onLand(placed)).toBe(1);
   });

@@ -15,8 +15,8 @@ export type RealmShape = {
   angle: number;
 };
 
-/** A rectangle of the world in world units */
-export type Rect = { x: number; y: number; width: number; height: number };
+/** The remainder of a division, which is never negative */
+export const modulo = (value: number, by: number) => ((value % by) + by) % by;
 
 /**
  * The value at `q` of the way up the values, which this reorders. A partial
@@ -108,7 +108,7 @@ export function realmShape(points: Float64Array, worldWidth: number): RealmShape
   }
   return {
     center: {
-      x: (((xs[nearest] + middle) % worldWidth) + worldWidth) % worldWidth,
+      x: modulo(xs[nearest] + middle, worldWidth),
       y: ys[nearest],
     },
     // One location has no extent, so it gets the room of one location.
@@ -130,7 +130,7 @@ function landMiddle(points: Float64Array, worldWidth: number): number {
   const cell = worldWidth / COLUMNS;
   const filled = new Uint8Array(COLUMNS);
   for (let i = 0; i < points.length; i += 2) {
-    filled[((Math.floor(points[i] / cell) % COLUMNS) + COLUMNS) % COLUMNS] = 1;
+    filled[modulo(Math.floor(points[i] / cell), COLUMNS)] = 1;
   }
   let [gapStart, gapLength, run] = [-1, 0, 0];
   // Two passes over the columns find a gap that wraps past the last column.

@@ -316,7 +316,7 @@ export const createMapEngine = async (
   const [worldWidth] = app.world_size();
   const [atlasWidth, atlasHeight] = wasm.Eu5WasmMapRenderer.label_atlas_size();
   const names = new MapNameLayer(display, {
-    points: new Uint32Array(app.location_points()),
+    points: app.location_points(),
     worldWidth,
     locationAt: (x, y) => app.location_at(x, y),
     isWater: (id) => app.is_water(id),
@@ -936,14 +936,13 @@ export const createMapEngine = async (
       }
       const renderStart = performance.now();
       applyPendingSync();
-      const film = recording;
-      const { rect, target, encoder, lettering } = film;
+      const { rect, target, encoder, lettering } = recording;
       app.sync_screenshot_renderer(target.renderer);
       target.renderer.render_world_rect(rect.x, rect.y, rect.width, rect.height);
       if (lettering) {
         const { width, height } = target.canvas;
         lettering.clearRect(0, 0, width, height);
-        film.placed = names.drawImage(lettering, rect, width / rect.width, film.placed);
+        recording.placed = names.drawImage(lettering, rect, width / rect.width, recording.placed);
       }
       const renderMs = performance.now() - renderStart;
       const encodeMs = await encoder.addFrame(target.canvas, date, repeat, lettering?.canvas);

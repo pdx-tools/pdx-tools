@@ -3,7 +3,7 @@ use crate::ColorIdx;
 use crate::map_names::{MapNameSource, MapNameText, MapNamesSource};
 use crate::presentation::OwnedCountryName;
 use crate::selection::SelectionPreset;
-use pdx_map::{R16, R16SecondaryMap, TopologyIndex};
+use pdx_map::{LocationBitset, R16, R16SecondaryMap, TopologyIndex};
 use std::cmp::Reverse;
 
 /// Great powers up to this rank are named before the other realms.
@@ -39,15 +39,15 @@ impl<'bump> Eu5Workspace<'bump> {
         // A name stands on the main body of its land, so that an enclave or
         // land overseas does not stretch it across land of another realm.
         // Land across a strait is of the body, as the name can cross it.
-        let topology = &self.game_data.topology;
-        let mut water = R16SecondaryMap::new(vec![false; topology.len()]);
+        let mut water = LocationBitset::new();
         for entry in self.gamestate.locations.iter() {
-            let color = self.center_at(entry.idx()).map(R16::from);
-            if let Some(color) = color.filter(|color| usize::from(color.value()) < water.len()) {
-                water[color] = self.location_terrain(entry.idx()).is_water();
+            if self.location_terrain(entry.idx()).is_water()
+                && let Some(color) = self.center_at(entry.idx())
+            {
+                water.set(R16::from(color));
             }
         }
-        let mut bodies = MainBody::new(topology, water);
+        let mut bodies = MainBody::new(&self.game_data.topology, water);
         let names = names
             .into_iter()
             .map(|(text, land)| {
@@ -70,24 +70,7 @@ impl<'bump> Eu5Workspace<'bump> {
         category_of: impl Fn(LocationIdx, &eu5save::models::Location<'_>) -> Option<K>,
         text: impl Fn(K) -> MapNameText,
     ) -> Vec<(MapNameText, Vec<ColorIdx>)> {
-        let mut land = Vec::new();
-        for entry in self.gamestate.locations.iter() {
-            let idx = entry.idx();
-            // Terrain that the map paints in the color around it is of that
-            // land, and selected with it.
-            let source = self.fill_source(idx);
-            if !selection.is_empty() && !selection.contains(source) {
-                continue;
-            }
-            let location = self.gamestate.locations.index(source).location();
-            let (Some(key), Some(color)) = (category_of(source, location), self.center_at(idx))
-            else {
-                continue;
-            };
-            land.push((key, color));
-        }
-
-        let mut groups = group_land(land);
+        let mut groups = self.land_by(selection, category_of);
         // Locations come in order, so the first one breaks a tie the same way each time.
         groups.sort_by_key(|(_, locations)| (Reverse(locations.len()), locations[0]));
         groups
@@ -100,67 +83,30 @@ impl<'bump> Eu5Workspace<'bump> {
     /// powers, each by rank, then the realms with the most land. A past date
     /// has no ranks, because the save keeps only the ranks of the save date.
     fn realm_names(&self, selection: &SelectionState) -> Vec<(MapNameText, Vec<ColorIdx>)> {
-        let live = self.is_timeline_live();
+        let on_save_date = self.is_timeline_live();
         let players: FnvHashSet<CountryIdx> = self.players().map(|player| player.country).collect();
-
-        // With a selection, a realm is named for its land in the selection.
-        let mut land = Vec::new();
-        for entry in self.gamestate.locations.iter() {
-            let idx = entry.idx();
-            // Terrain that the map paints in a realm's color is of its land,
-            // and selected with it.
-            let source = self.fill_source(idx);
-            if !selection.is_empty() && !selection.contains(source) {
-                continue;
-            }
-            let owner = self.owner_at_timeline_date(source);
-            if let Some(color) = self.center_at(idx).filter(|_| !owner.is_dummy()) {
-                land.push((owner, color));
-            }
-        }
-
-        struct Realm {
-            owner: CountryId,
-            live: Option<CountryIdx>,
-            locations: Vec<ColorIdx>,
-        }
-        let mut realms: Vec<Realm> = group_land(land)
-            .into_iter()
-            .map(|(owner, locations)| Realm {
-                owner,
-                live: self.live_country_of(owner),
-                locations,
-            })
-            .collect();
-        realms.sort_by_key(|realm| (Reverse(realm.locations.len()), realm.owner.value()));
-
-        let is_player = |realm: &Realm| realm.live.is_some_and(|idx| players.contains(&idx));
-        let great_power_rank = |realm: &Realm| {
-            let rank = realm
-                .live
-                .filter(|_| live)
-                .and_then(|idx| self.gamestate.countries.index(idx).data())
-                .map_or(0, |data| data.great_power_rank);
-            (rank > 0).then_some(rank)
-        };
         let players_only = selection.preset() == Some(SelectionPreset::Players);
 
-        let mut names: Vec<(_, (MapNameText, Vec<ColorIdx>))> = realms
+        // With a selection, a realm is named for its land in the selection.
+        let land = self.land_by(selection, |idx, _| {
+            let owner = self.owner_at_timeline_date(idx);
+            (!owner.is_dummy()).then_some(owner)
+        });
+        let mut names: Vec<_> = land
             .into_iter()
-            .enumerate()
-            .filter_map(|(by_land, realm)| {
-                let player = is_player(&realm);
-                let rank = great_power_rank(&realm);
-                let great_power = rank.is_some_and(|rank| rank <= FIRST_GREAT_POWERS);
-                // Each realm has a name, and it shows where its land has room for it.
+            .filter_map(|(owner, locations)| {
+                let country = self.live_country_of(owner);
+                let player = country.is_some_and(|idx| players.contains(&idx));
+                // The preset also selects the subjects of the players.
                 if players_only && !player {
                     return None;
                 }
 
-                let text = match realm.live.filter(|_| live) {
+                let current = country.filter(|_| on_save_date);
+                let text = match current {
                     Some(idx) => MapNameText::Country(idx),
                     None => {
-                        let identity = self.country_identity_at_timeline_date(realm.owner)?;
+                        let identity = self.country_identity_at_timeline_date(owner)?;
                         MapNameText::DatedCountry(OwnedCountryName::new(
                             identity.name,
                             identity.tag,
@@ -168,26 +114,49 @@ impl<'bump> Eu5Workspace<'bump> {
                         ))
                     }
                 };
-                let tier = match () {
+                let rank = current
+                    .and_then(|idx| self.gamestate.countries.index(idx).data())
+                    .map(|data| data.great_power_rank)
+                    .filter(|&rank| rank > 0);
+                let tier = match rank {
                     _ if player => (0, rank.unwrap_or(i32::MAX)),
-                    _ if great_power => (1, rank.unwrap_or_default()),
+                    Some(rank) if rank <= FIRST_GREAT_POWERS => (1, rank),
                     _ => (2, 0),
                 };
-                Some(((tier, by_land), (text, realm.locations)))
+                let order = (tier, Reverse(locations.len()), owner.value());
+                Some((order, (text, locations)))
             })
             .collect();
         names.sort_by_key(|(order, _)| *order);
         names.into_iter().map(|(_, name)| name).collect()
     }
-}
 
-/// The locations of each key, in the order of the locations. A sort groups
-/// them in a fraction of the time that a map of lists takes.
-fn group_land<K: Copy + Ord>(mut land: Vec<(K, ColorIdx)>) -> Vec<(K, Vec<ColorIdx>)> {
-    land.sort_by_key(|(key, _)| *key);
-    land.chunk_by(|a, b| a.0 == b.0)
-        .map(|group| (group[0].0, group.iter().map(|(_, color)| *color).collect()))
-        .collect()
+    /// The land in scope of each key, in the order of the locations.
+    fn land_by<K: Copy + Ord>(
+        &self,
+        selection: &SelectionState,
+        key_of: impl Fn(LocationIdx, &eu5save::models::Location<'_>) -> Option<K>,
+    ) -> Vec<(K, Vec<ColorIdx>)> {
+        let mut land = Vec::new();
+        for entry in self.gamestate.locations.iter() {
+            let idx = entry.idx();
+            // Terrain that the map paints in the color around it is of that
+            // land, and selected with it.
+            let source = self.fill_source(idx);
+            if !selection.is_empty() && !selection.contains(source) {
+                continue;
+            }
+            let location = self.gamestate.locations.index(source).location();
+            if let (Some(key), Some(color)) = (key_of(source, location), self.center_at(idx)) {
+                land.push((key, color));
+            }
+        }
+        // A sort groups them in a fraction of the time that a map of lists takes.
+        land.sort_by_key(|(key, _)| *key);
+        land.chunk_by(|a, b| a.0 == b.0)
+            .map(|group| (group[0].0, group.iter().map(|(_, color)| *color).collect()))
+            .collect()
+    }
 }
 
 /// Finds the largest piece of a list of land, and the pieces that a strait
@@ -195,7 +164,7 @@ fn group_land<K: Copy + Ord>(mut land: Vec<(K, ColorIdx)>) -> Vec<(K, Vec<ColorI
 struct MainBody<'a> {
     topology: &'a TopologyIndex,
     /// Whether a location is sea or lake
-    water: R16SecondaryMap<bool>,
+    water: LocationBitset,
     /// The number of the list that a location is in
     member: R16SecondaryMap<u32>,
     /// The number of the list in which a location was reached
@@ -206,7 +175,7 @@ struct MainBody<'a> {
 }
 
 impl<'a> MainBody<'a> {
-    fn new(topology: &'a TopologyIndex, water: R16SecondaryMap<bool>) -> Self {
+    fn new(topology: &'a TopologyIndex, water: LocationBitset) -> Self {
         let lists = || R16SecondaryMap::new(vec![0; topology.len()]);
         Self {
             topology,
@@ -268,7 +237,7 @@ impl<'a> MainBody<'a> {
         let mut stack = vec![start];
         while let Some(at) = stack.pop() {
             for &next in topology.neighbors_of(at) {
-                if straits && self.water[next] && self.crossed[next] != list {
+                if straits && self.water.contains(next) && self.crossed[next] != list {
                     self.crossed[next] = list;
                     // The land across the strait, which the search goes on from.
                     for &shore in topology.neighbors_of(next) {
@@ -309,9 +278,9 @@ mod tests {
     }
 
     fn bodies<'a>(topology: &'a TopologyIndex, water: &[u16]) -> MainBody<'a> {
-        let mut flags = R16SecondaryMap::new(vec![false; topology.len()]);
-        water.iter().for_each(|&id| flags[R16::new(id)] = true);
-        MainBody::new(topology, flags)
+        let mut sea = LocationBitset::new();
+        water.iter().for_each(|&id| sea.set(R16::new(id)));
+        MainBody::new(topology, sea)
     }
 
     fn ids(ids: &[u16]) -> Vec<ColorIdx> {
