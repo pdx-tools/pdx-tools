@@ -267,7 +267,8 @@ run = "cargo run --release --package pdx-assets -- bundle"
 
 [tasks."assets:compile"]
 description = "Compile installed game files or a source bundle"
-run = "cargo run --release --package pdx-assets -- compile"
+# The profile of dev:installed-games, so that it does not compile the games again
+run = "cargo run --profile wasm-dev --package pdx-assets -- compile"
 
 [tasks."start:services:test"]
 description = "Start a new test database in the background"

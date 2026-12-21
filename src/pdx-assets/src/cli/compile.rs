@@ -116,8 +116,8 @@ impl CompileArgs {
             // A minimal compilation has no shared images, so the installed game
             // is not up to date after it.
             let stamp = (self.source_path.is_none() && !self.minimal)
-                .then(|| InstalledStamp::current(&provider, game, &source_path))
-                .transpose()?;
+                .then(|| InstalledStamp::current(&provider, game, &source_path).ok())
+                .flatten();
             let options = PackageOptions {
                 dry_run: false,
                 minimal: self.minimal,
@@ -174,14 +174,9 @@ impl InstalledStamp {
                 let executable = game
                     .executables()
                     .iter()
-                    .flat_map(|exe| {
-                        [
-                            source_path.join(exe),
-                            source_path.join(format!("{exe}.exe")),
-                        ]
-                    })
-                    .find_map(|path| path.metadata().ok())
-                    .context("The game has no Steam manifest and no executable")?;
+                    .flat_map(|exe| ["", ".exe", ".app"].map(|ext| format!("{exe}{ext}")))
+                    .find_map(|exe| source_path.join(exe).metadata().ok())
+                    .context("The game has no Steam manifest and no executable. Use `mise run assets:compile <path>`")?;
                 GameBuild::ExecutableModified(executable.modified()?)
             }
         };
