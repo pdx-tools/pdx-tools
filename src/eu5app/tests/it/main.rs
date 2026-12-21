@@ -574,7 +574,15 @@ fn production_matches_the_markets(
     for good in &profile.goods {
         let places = &country_places[&good.good.key];
         let place = places.iter().position(|&key| key == idx.value());
-        assert_eq!(Some(good.rank as usize - 1), place, "{}", good.good.key);
+        // Tied makers, itself among them, share a rank in any order.
+        let first = good.rank as usize - 1;
+        assert!(
+            place.is_some_and(|place| (first..first + good.tied as usize).contains(&place)),
+            "{}: rank {} with {} tied, at {place:?}",
+            good.good.key,
+            good.rank,
+            good.tied
+        );
         assert_eq!(good.producer_count as usize, places.len());
     }
     let top_market = &insight.markets[0];
@@ -588,7 +596,14 @@ fn production_matches_the_markets(
         let place = places
             .iter()
             .position(|&key| key == top_market.market.market.key.value());
-        assert_eq!(Some(good.rank as usize - 1), place, "{}", good.good.key);
+        let first = good.rank as usize - 1;
+        assert!(
+            place.is_some_and(|place| (first..first + good.tied as usize).contains(&place)),
+            "{}: rank {} with {} tied, at {place:?}",
+            good.good.key,
+            good.rank,
+            good.tied
+        );
     }
 
     // A country is its own production, and the makers of its top good mark

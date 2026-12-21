@@ -569,7 +569,7 @@ export function ProductionGoodsTable({
       columns={columns}
       initialSort="value"
       getRowId={(row) => row.good.key}
-      noun="goods"
+      noun="goods made"
       labelColumn="good"
       other={(rest) => ({
         value: `${estimate && basis === "market" ? "\u2248" : ""}${money(

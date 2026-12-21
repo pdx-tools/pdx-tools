@@ -565,16 +565,21 @@ impl<'bump> Eu5Workspace<'bump> {
         }
     }
 
-    /// The countries selected whole, or the players.
-    fn production_selected_countries(&self) -> FxHashSet<CountryIdx> {
+    /// What the selection covers: a selection of countries, or the players,
+    /// is the countries' own production, wherever it was made; any other
+    /// selection is the markets whose center is in it, as in the Markets
+    /// insight. The countries are empty unless the scope is countries.
+    fn production_selection(&self) -> (ProductionScope, FxHashSet<CountryIdx>) {
         match self.selection_target() {
-            Some(SelectionTarget::Players) => self.players().map(|p| p.country).collect(),
-            Some(_) => self
-                .whole_countries()
-                .unwrap_or_default()
-                .into_iter()
-                .collect(),
-            None => FxHashSet::default(),
+            None => (ProductionScope::World, FxHashSet::default()),
+            Some(SelectionTarget::Players) => (
+                ProductionScope::Countries,
+                self.players().map(|p| p.country).collect(),
+            ),
+            Some(SelectionTarget::Set(SelectionSet::Countries(countries))) => {
+                (ProductionScope::Countries, countries.into_iter().collect())
+            }
+            Some(_) => (ProductionScope::Markets, FxHashSet::default()),
         }
     }
 
@@ -586,23 +591,10 @@ impl<'bump> Eu5Workspace<'bump> {
         })
     }
 
-    /// A selection of countries is the countries' own production, wherever it
-    /// was made; any other selection is the markets whose center is in it, as
-    /// in the Markets insight.
-    fn production_scope(&self) -> ProductionScope {
-        match self.selection_target() {
-            None => ProductionScope::World,
-            Some(SelectionTarget::Players | SelectionTarget::Set(SelectionSet::Countries(_))) => {
-                ProductionScope::Countries
-            }
-            Some(_) => ProductionScope::Markets,
-        }
-    }
-
     /// Markets › Production: what the scope made last month.
     pub(crate) fn calculate_production_insight(&self) -> ProductionInsightData<'_> {
         let table = self.production_table();
-        let scope = self.production_scope();
+        let (scope, selected) = self.production_selection();
 
         let mut totals = vec![GoodTotals::default(); table.goods.len()];
         let mut markets: Vec<ProductionMarketRow<'_>> = Vec::new();
@@ -642,7 +634,6 @@ impl<'bump> Eu5Workspace<'bump> {
 
         let mut countries: Vec<ProductionCountryRow<'_>> = Vec::new();
         if scope != ProductionScope::Markets {
-            let selected = self.production_selected_countries();
             for (&country_idx, cells) in &table.countries {
                 if scope == ProductionScope::Countries && !selected.contains(&country_idx) {
                     continue;
@@ -705,11 +696,7 @@ impl<'bump> Eu5Workspace<'bump> {
         let table = self.production_table();
         let ProductionGood(idx) = good;
         let world = table.world[idx];
-        let scope = self.production_scope();
-        let selected = match scope {
-            ProductionScope::Countries => self.production_selected_countries(),
-            _ => FxHashSet::default(),
-        };
+        let (scope, selected) = self.production_selection();
 
         let mut markets: Vec<GoodMarketRow> = table
             .markets

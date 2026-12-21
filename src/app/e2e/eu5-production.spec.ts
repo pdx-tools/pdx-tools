@@ -20,7 +20,7 @@ test("production by market, country, and good", async ({ page }) => {
 
   // A good opens who made it, over the insight.
   const goods = page.locator("table").first();
-  await page.getByRole("button", { name: "Show all 74 goods" }).click();
+  await page.getByRole("button", { name: "Show all 74 goods made" }).click();
   await goods.getByRole("button", { name: "Cloth", exact: true }).click();
   await expect(page.getByText("units made last month", { exact: true })).toBeVisible();
   await expect(page.getByText("Other · 320 countries")).toBeVisible();

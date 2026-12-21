@@ -214,8 +214,13 @@ function MarketsPopulationHeader({ data }: { data?: MarketScopeSummary }) {
 const TAB_CONTENT = "flex min-h-0 flex-1 basis-0 flex-col gap-4 overflow-y-auto px-4 py-4";
 
 export function MarketsInsight() {
-  const insightQuery = useEu5SelectionTrigger((engine) => engine.queries.getMarketInsight());
   const { marketsView, setMarketsView } = usePanelNav();
+  // Production has its own query, so only the other views fetch the markets.
+  const needsMarkets = marketsView !== "production";
+  const insightQuery = useEu5SelectionTrigger(
+    (engine) => (needsMarkets ? engine.queries.getMarketInsight() : Promise.resolve(undefined)),
+    [needsMarkets],
+  );
   const data = insightQuery.data;
   const state = insightQuery.error ? (
     <Eu5InsightErrorState error={insightQuery.error} />
