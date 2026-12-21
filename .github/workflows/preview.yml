@@ -1,7 +1,10 @@
 name: Preview
 
 # Keep the Cloudflare token out of the build job, which runs pull request code.
-# Preview base secrets must contain only values safe for pull request code.
+# Previews deploy to a separate Cloudflare account that holds no production
+# resources. Their secrets must contain only values safe for pull request code.
+# SESSION_SECRET comes from the Preview base config, which reaches only
+# Previews created after it changes.
 
 # Use pull_request to test workflow changes before merge. Forks require the
 # "safe to test" label and use the default branch workflow.
@@ -33,6 +36,9 @@ permissions:
   contents: read
 
 env:
+  # The preview account's Worker. Its short name keeps Preview URLs short:
+  # https://<preview>-pdx.<subdomain>.workers.dev
+  PREVIEW_WORKER: pdx
   PREVIEW_NAME: ${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || 'preview' }}
   PR_NUMBER: ${{ github.event.pull_request.number }}
 
@@ -188,7 +194,7 @@ jobs:
         working-directory: src/app
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PREVIEW_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_PREVIEW_ACCOUNT_ID }}
           WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/wrangler-output.json
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -203,6 +209,7 @@ jobs:
           fi
           pnpm exec wrangler preview build/server/index.js \
             --config wrangler.toml \
+            --worker-name "$PREVIEW_WORKER" \
             --name "$PREVIEW_NAME" \
             --message "Preview of $PREVIEW_NAME at $HEAD_SHA"
           url=$(jq -r 'select(.type == "preview") | (.preview_urls // []) | sort | first // empty' "$WRANGLER_OUTPUT_FILE_PATH")
@@ -267,8 +274,8 @@ jobs:
         working-directory: src/app
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PREVIEW_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: pnpm exec wrangler preview delete --config wrangler.toml --name "$PREVIEW_NAME"
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_PREVIEW_ACCOUNT_ID }}
+        run: pnpm exec wrangler preview delete --config wrangler.toml --worker-name "$PREVIEW_WORKER" --name "$PREVIEW_NAME"
 
       - name: Update the comment
         env:
