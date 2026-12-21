@@ -1,4 +1,4 @@
-use crate::{FileProvider, images::ImageProcessor};
+use crate::{FileProvider, Game, images::ImageProcessor};
 use anyhow::{Context, Result};
 use image::RgbaImage;
 use std::path::Path;
@@ -62,9 +62,7 @@ pub(crate) fn load_images<P: FileProvider + ?Sized>(
         .map(Some)
 }
 
-pub struct Eu4AssetCompliler;
-
-impl GameAssetCompiler for Eu4AssetCompliler {
+impl GameAssetCompiler for Game {
     fn compile_assets<P: FileProvider, I: ImageProcessor>(
         &self,
         provider: &P,
@@ -72,41 +70,29 @@ impl GameAssetCompiler for Eu4AssetCompliler {
         out_dir: &Path,
         options: &PackageOptions,
     ) -> Result<CompilationOutput> {
-        let game_version = match &options.game_version {
-            Some(version) => version.clone(),
-            None => crate::eu4::game_version::extract_game_version(provider)
+        let game_version = match (self, &options.game_version) {
+            (_, Some(version)) => version.clone(),
+            (Game::Eu4, None) => crate::eu4::game_version::extract_game_version(provider)
                 .context("Unable to extract EU4 game version")?,
+            (game, None) => anyhow::bail!("{game} asset version was not resolved"),
         };
-        let minor = crate::eu4::game_version::parse_minor(&game_version)?;
-        let out_dir = out_dir.join("eu4").join(&game_version);
-        crate::eu4::compiler::parse_game_assets(provider, imaging, &out_dir, minor, options)?;
-        Ok(CompilationOutput { game_version })
-    }
-}
-
-pub struct Eu5AssetCompiler;
-
-impl GameAssetCompiler for Eu5AssetCompiler {
-    fn compile_assets<P: FileProvider, I: ImageProcessor>(
-        &self,
-        provider: &P,
-        imaging: &I,
-        out_dir: &Path,
-        options: &PackageOptions,
-    ) -> Result<CompilationOutput> {
-        let game_version = options
-            .game_version
-            .clone()
-            .context("EU5 asset version was not resolved")?;
-
-        crate::eu5::compiler::compile_game_bundle(
-            provider,
-            imaging,
-            out_dir,
-            &game_version,
-            options,
-        )?;
-
+        match self {
+            Game::Eu4 => {
+                let minor = crate::eu4::game_version::parse_minor(&game_version)?;
+                let out_dir = out_dir.join("eu4").join(&game_version);
+                crate::eu4::compiler::parse_game_assets(
+                    provider, imaging, &out_dir, minor, options,
+                )?;
+            }
+            Game::Eu5 => crate::eu5::compiler::compile_game_bundle(
+                provider,
+                imaging,
+                out_dir,
+                &game_version,
+                options,
+            )?,
+            game => anyhow::bail!("{game} has no asset pipeline. Use fetch-game to download it"),
+        }
         Ok(CompilationOutput { game_version })
     }
 }

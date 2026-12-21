@@ -1,6 +1,4 @@
-use crate::asset_compilers::{
-    Eu4AssetCompliler, Eu5AssetCompiler, GameAssetCompiler, PackageOptions,
-};
+use crate::asset_compilers::{GameAssetCompiler, PackageOptions};
 use crate::bundler::{AssetBundler, AssetManifest};
 use crate::images::RustImageProcessor;
 use crate::{FileAccessTracker, FileProvider, Game, create_provider, steam};
@@ -70,10 +68,8 @@ impl BundleArgs {
             println!("\n=== Bundling {} ===\n", game);
 
             let provider = create_provider(&game_directory)?;
-            let tracking_provider = FileAccessTracker::new(provider);
-
             let version = crate::asset_source::detect_version(
-                &tracking_provider,
+                &provider,
                 &game_directory,
                 game,
                 self.version.as_deref(),
@@ -83,30 +79,12 @@ impl BundleArgs {
                 game_version: Some(version),
                 ..PackageOptions::dry_run()
             };
-            let compilation_output = match game {
-                Game::Eu4 => {
-                    let game_compiler = Eu4AssetCompliler;
-                    game_compiler.compile_assets(
-                        &tracking_provider,
-                        &imaging,
-                        &out_dir,
-                        &options,
-                    )?
-                }
-                Game::Eu5 => {
-                    let game_compiler = Eu5AssetCompiler;
-                    game_compiler.compile_assets(
-                        &tracking_provider,
-                        &imaging,
-                        &out_dir,
-                        &options,
-                    )?
-                }
-                game => anyhow::bail!(
-                    "Asset bundling is not supported for {}. Use fetch-game to download it",
-                    game
-                ),
-            };
+
+            let tracking_provider = FileAccessTracker::new(provider);
+            // Pack the launcher settings: they give the version of the bundle.
+            crate::launcher::raw_version(&tracking_provider)?;
+            let compilation_output =
+                game.compile_assets(&tracking_provider, &imaging, &out_dir, &options)?;
 
             let zip_filename = format!("{}-{}.zip", game, compilation_output.game_version);
 

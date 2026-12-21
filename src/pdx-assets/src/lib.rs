@@ -67,7 +67,7 @@ impl Game {
 
     /// Executable paths of an installation, relative to the game directory and
     /// without a file extension.
-    fn executables(self) -> &'static [&'static str] {
+    pub(crate) fn executables(self) -> &'static [&'static str] {
         match self {
             Game::Eu4 => &["eu4"],
             Game::Eu5 => &["binaries/eu5"],

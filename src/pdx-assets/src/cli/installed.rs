@@ -3,9 +3,10 @@ use anyhow::Result;
 use clap::Args;
 use std::process::ExitCode;
 
-/// List the EU4 and EU5 installations in the Steam libraries, one per line
+/// List the EU4 and EU5 installations, one per line
 ///
-/// The list is empty if Steam or the games are not installed.
+/// Looks in PDX_GAMES_DIR if it is set, otherwise in the Steam libraries. The
+/// list is empty if there are no installations.
 #[derive(Args, Debug)]
 pub struct InstalledArgs;
 

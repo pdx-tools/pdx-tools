@@ -39,7 +39,14 @@ If you'd like to contribute, you've come to the right place! This README should 
 
 No game is required. If EU4 or EU5 is installed through Steam, `mise run dev` compiles the game files that their save pages need, and compiles them again after a game update. Saves from the other games work without game files.
 
-For a game that is not in a Steam library, supply its directory:
+To use games from a different location, set `PDX_GAMES_DIR` to a directory that contains `eu4`, `eu5`, or both. Git worktrees in the repository can share the setting through `.config/mise.local.toml`:
+
+```toml
+[env]
+PDX_GAMES_DIR = "/path/to/games"
+```
+
+To compile a single directory or bundle, supply its path:
 
 ```bash
 mise run assets:compile "/path/to/Europa Universalis V"
@@ -47,7 +54,7 @@ mise run assets:compile "/path/to/Europa Universalis V"
 
 ### Dev Container
 
-Those comfortable with Docker: PDX Tools repo contains a [Dev Container](https://code.visualstudio.com/docs/devcontainers/containers), which will automate setting up a complete development environment. EU4 and EU5 contributors may need to mount the respective games as read-only docker volumes and compile them with `mise run assets:compile <path>`.
+Those comfortable with Docker: PDX Tools repo contains a [Dev Container](https://code.visualstudio.com/docs/devcontainers/containers), which will automate setting up a complete development environment. EU4 and EU5 contributors may need to mount the respective games as read-only docker volumes and set `PDX_GAMES_DIR` to the directory that contains them.
 
 ### Windows Dev Drive
 

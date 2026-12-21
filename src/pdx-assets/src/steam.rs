@@ -1,24 +1,43 @@
 use crate::Game;
 use anyhow::{Context, Result};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-/// Find a game in the Steam libraries.
+/// Find a game in `PDX_GAMES_DIR` or the Steam libraries.
 pub fn detect_steam_game_path(game: Game) -> Result<PathBuf> {
-    let steam_path = detect_steam_path().context("Failed to find Steam")?;
-    find_game(&library_paths(&steam_path)?, game).with_context(|| {
-        format!("{game} was not found in the Steam libraries. Supply its source path")
-    })
+    find_installed(&[game])?
+        .pop()
+        .map(|(_, path)| path)
+        .with_context(|| format!("{game} was not found. Supply its source path"))
 }
 
 /// Find installed games that have an asset compiler. The list is empty if none
 /// are installed.
 pub fn installed_games() -> Result<Vec<(Game, PathBuf)>> {
+    find_installed(&[Game::Eu4, Game::Eu5])
+}
+
+fn find_installed(games: &[Game]) -> Result<Vec<(Game, PathBuf)>> {
+    if let Some(dir) = std::env::var_os("PDX_GAMES_DIR").filter(|dir| !dir.is_empty()) {
+        return Ok(find_in_directory(Path::new(&dir), games));
+    }
+
     let steam_path = detect_steam_path().context("Failed to find Steam")?;
     let libraries = library_paths(&steam_path)?;
-    Ok([Game::Eu4, Game::Eu5]
-        .into_iter()
-        .filter_map(|game| find_game(&libraries, game).map(|path| (game, path)))
+    Ok(games
+        .iter()
+        .filter_map(|&game| find_game(&libraries, game).map(|path| (game, path)))
         .collect())
+}
+
+/// Find games in a directory with a subdirectory for each game, such as `eu5`.
+fn find_in_directory(dir: &Path, games: &[Game]) -> Vec<(Game, PathBuf)> {
+    games
+        .iter()
+        .map(|&game| (game, dir.join(game.to_string())))
+        .filter(|(game, path)| {
+            Game::detect(&crate::DirectoryProvider::new(path)).ok() == Some(*game)
+        })
+        .collect()
 }
 
 /// Find installed games that have an asset compiler. It is an error if none
@@ -32,7 +51,7 @@ pub fn detect_all_installed_games() -> Result<Vec<(Game, PathBuf)>> {
     Ok(games)
 }
 
-fn library_paths(steam_path: &std::path::Path) -> Result<Vec<PathBuf>> {
+fn library_paths(steam_path: &Path) -> Result<Vec<PathBuf>> {
     let mut libraries = vec![steam_path.to_path_buf()];
     let folders = steam_path.join("steamapps/libraryfolders.vdf");
     if folders.is_file() {
@@ -138,6 +157,18 @@ fn detect_steam_path_linux() -> Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finds_only_the_games_that_a_games_directory_has() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("eu4")).unwrap();
+        std::fs::create_dir_all(dir.path().join("eu5/binaries")).unwrap();
+        std::fs::write(dir.path().join("eu5/binaries/eu5.exe"), b"").unwrap();
+        assert_eq!(
+            find_in_directory(dir.path(), &[Game::Eu4, Game::Eu5]),
+            [(Game::Eu5, dir.path().join("eu5"))]
+        );
+    }
 
     #[test]
     fn finds_a_game_in_an_additional_library_using_its_manifest() {

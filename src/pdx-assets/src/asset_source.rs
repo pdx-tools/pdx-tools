@@ -1,4 +1,4 @@
-use crate::{FileProvider, Game, SteamBuildInfo, create_provider, parse_app_manifest};
+use crate::{FileProvider, Game, SteamBuildInfo, parse_app_manifest};
 use anyhow::{Context, Result};
 use regex::bytes::Regex;
 use serde::Deserialize;
@@ -103,11 +103,9 @@ pub fn detect_version<P: FileProvider + ?Sized>(
         return Ok(file_version);
     }
 
-    // Do not read through `provider`: `bundle` packs each file that it reads.
-    let executable = create_provider(source)
-        .and_then(|provider| provider.read_file("binaries/eu5.exe"))
-        .ok();
-    executable
+    provider
+        .read_file("binaries/eu5.exe")
+        .ok()
         .and_then(|data| eu5_executable_version(&data))
         .map(|version| asset_version(&version))
         .transpose()
