@@ -8,7 +8,6 @@ import {
   useSuspenseQuery,
 } from "@tanstack/react-query";
 import type { Achievement, Difficulty } from "@/wasm/wasm_app";
-import { getEu4Worker } from "@/features/eu4/worker/getEu4Worker";
 import type {
   ReprocessResponse,
   SaveExistsResponse,
@@ -46,6 +45,22 @@ async function readParsedFile(file: File) {
       throw new Error("The save file changed on disk after it was opened. Open the save again.");
     }
     throw error;
+  }
+}
+
+/**
+ * Compress a save for its upload. `onProgress` receives percents of the whole
+ * upload, of which this is the first half.
+ */
+async function compressFile(file: File, onProgress: (percent: number) => void) {
+  const compression = createCompressionWorker();
+  try {
+    onProgress(5);
+    const source = new Uint8Array(await readParsedFile(file));
+    onProgress(10);
+    return await compression.compress(source, (portion) => onProgress(10 + portion * 40));
+  } finally {
+    compression.release();
   }
 }
 
@@ -145,6 +160,35 @@ function xhrUpload({
     }
     signal?.addEventListener("abort", () => request.abort(), { once: true });
     request.send(body);
+  });
+}
+
+/** Upload an EU4 save. `onProgress` receives percents, from 0 to 100. */
+export async function uploadEu4Save({
+  file,
+  aar,
+  onProgress,
+}: {
+  file: File;
+  aar: string | undefined;
+  onProgress: (percent: number) => void;
+}) {
+  const compressed = await compressFile(file, onProgress);
+  const body = new FormData();
+  body.append("file", new Blob([compressed.data], { type: compressed.contentType }));
+  body.append(
+    "metadata",
+    JSON.stringify({
+      aar,
+      filename: file.name,
+      content_type: compressed.contentType,
+    } satisfies UploadMetadaInput),
+  );
+
+  return xhrUpload({
+    url: "/api/saves",
+    body,
+    onProgress: (portion) => onProgress(50 + portion * 50),
   });
 }
 
@@ -254,65 +298,6 @@ export const pdxApi = {
         onSuccess: invalidateSaves(queryClient),
       });
     },
-    useAdd: () => {
-      const queryClient = useQueryClient();
-      return useMutation({
-        onSuccess: invalidateSaves(queryClient),
-        mutationFn: async ({
-          dispatch,
-          values,
-          signal,
-        }: {
-          dispatch: (arg: { kind: "progress"; progress: number }) => void;
-          values: { aar?: string; filename: string };
-          signal?: AbortSignal;
-        }) => {
-          const compression = createCompressionWorker();
-
-          try {
-            const data = new FormData();
-            dispatch({ kind: "progress", progress: 5 });
-
-            const worker = getEu4Worker();
-            const rawFileData = await worker.getRawData();
-            dispatch({ kind: "progress", progress: 10 });
-
-            const compressProgress = (portion: number) => {
-              const progress = 10 + (portion * 100) / (100 / (50 - 10));
-              dispatch({ kind: "progress", progress });
-            };
-
-            const fileData = await compression.compress(
-              new Uint8Array(rawFileData),
-              compressProgress,
-            );
-            dispatch({ kind: "progress", progress: 50 });
-
-            const blob = new Blob([fileData.data], {
-              type: fileData.contentType,
-            });
-
-            const metadata = JSON.stringify({
-              aar: values.aar,
-              filename: values.filename,
-              content_type: fileData.contentType,
-            } satisfies UploadMetadaInput);
-
-            data.append("file", blob);
-            data.append("metadata", metadata);
-
-            return await xhrUpload({
-              url: "/api/saves",
-              body: data,
-              signal,
-              onProgress: (portion) => dispatch({ kind: "progress", progress: 50 + portion * 50 }),
-            });
-          } finally {
-            compression.release();
-          }
-        },
-      });
-    },
   },
 
   eu5Saves: {
@@ -331,35 +316,25 @@ export const pdxApi = {
           dispatch: (progress: number) => void;
           signal?: AbortSignal;
         }) => {
-          const compression = createCompressionWorker();
-          try {
-            dispatch(5);
-            const source = new Uint8Array(await readParsedFile(save.file));
-            dispatch(10);
-            const compressed = await compression.compress(source, (portion) =>
-              dispatch(10 + portion * 40),
-            );
-            if (compressed.data.byteLength > 90 * 1024 * 1024) {
-              throw new Error("Compressed save exceeds the 90 MiB upload limit");
-            }
-
-            // The save is the bare request body so that the server can stream
-            // it into storage. The metadata travels in headers.
-            const body = new Blob([compressed.data], { type: compressed.contentType });
-
-            return await xhrUpload({
-              url: "/api/eu5/saves",
-              body,
-              headers: {
-                "Content-Type": compressed.contentType,
-                "pdx-tools-filename": encodeURIComponent(filename),
-              },
-              signal,
-              onProgress: (portion) => dispatch(50 + portion * 50),
-            });
-          } finally {
-            compression.release();
+          const compressed = await compressFile(save.file, dispatch);
+          if (compressed.data.byteLength > 90 * 1024 * 1024) {
+            throw new Error("Compressed save exceeds the 90 MiB upload limit");
           }
+
+          // The save is the bare request body so that the server can stream
+          // it into storage. The metadata travels in headers.
+          const body = new Blob([compressed.data], { type: compressed.contentType });
+
+          return await xhrUpload({
+            url: "/api/eu5/saves",
+            body,
+            headers: {
+              "Content-Type": compressed.contentType,
+              "pdx-tools-filename": encodeURIComponent(filename),
+            },
+            signal,
+            onProgress: (portion) => dispatch(50 + portion * 50),
+          });
         },
       });
     },
