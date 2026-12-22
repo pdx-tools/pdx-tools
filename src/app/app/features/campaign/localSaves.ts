@@ -60,17 +60,19 @@ export type Registered = Readonly<{
 type SaveContent = Pick<LocalSaveEntry, "file" | "identity" | "hash">;
 
 /**
- * True for two files of one save. The read of an EU4 save gives its hash. An
- * EU5 save has none until analysis, so it is a file that was selected twice, or
+ * True for two files of one save. The read of an EU4 save gives its hash, and
+ * one whose read failed is read again when its file is selected again. An EU5
+ * save has no hash until analysis, so it is a file that was selected twice, or
  * one of a campaign that the game renamed.
  */
-function isSameSave(game: CampaignGame, a: SaveContent, b: SaveContent): boolean {
-  if (game === "eu4") return a.hash !== null && a.hash === b.hash;
-  if (a.file.size !== b.file.size || a.file.lastModified !== b.file.lastModified) return false;
-  const campaign = a.identity?.playthroughId ?? null;
-  return (
-    a.file.name === b.file.name || (campaign !== null && campaign === b.identity?.playthroughId)
-  );
+function isSameSave(known: LocalSaveEntry, { file, identity, hash }: SaveContent): boolean {
+  const isEu4 = known.game === "eu4";
+  if (isEu4 && hash !== null) return known.hash === hash;
+  if (known.file.size !== file.size || known.file.lastModified !== file.lastModified) return false;
+  const isSameName = known.file.name === file.name;
+  if (isEu4) return isSameName && known.hash === null && known.kept !== null;
+  const campaign = identity?.playthroughId ?? null;
+  return isSameName || (campaign !== null && campaign === known.identity?.playthroughId);
 }
 
 /** True while a file has no identity, or no copy was tried of a save that gets one. */
@@ -101,7 +103,7 @@ export function createLocalSaveRegistry(
       const known = [...entries.values()].find(
         (x) =>
           x.id === ids.get(file) ||
-          (x.game === game && isSameSave(game, x, { file, identity, hash: read.hash ?? null })),
+          (x.game === game && isSameSave(x, { file, identity, hash: read.hash ?? null })),
       );
       const id = known?.id ?? `local-${nextId++}`;
       ids.set(file, id);
@@ -169,9 +171,7 @@ export function createLocalSaveRegistry(
       };
       const { entries } = store.getState();
       const content = { ...save, hash: read.hash ?? null };
-      const listed = entries.find(
-        (x) => x.id !== id && x.game === game && isSameSave(game, x, content),
-      );
+      const listed = entries.find((x) => x.id !== id && x.game === game && isSameSave(x, content));
       if (listed) {
         into = listed.id;
         ids.set(file, into);

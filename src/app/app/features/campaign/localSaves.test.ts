@@ -82,6 +82,24 @@ it("knows an EU4 save by its content, also when it is selected again", async () 
   expect(registry.entries()).toHaveLength(2);
 });
 
+it("renews an EU4 save whose read failed when its file is selected again", async () => {
+  let fails = true;
+  const registry = createLocalSaveRegistry(async (_game, file) => {
+    if (fails) throw new Error("no memory");
+    return { ...read(), hash: await file.text() };
+  });
+  const select = (text: string) => registry.register("eu4", [save("a.eu4", 1, text)])[0];
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const first = select("aaa");
+  expect((await first.read)?.problem).toBe("unreadable");
+  fails = false;
+  // The second one is another file, as the first is not read yet.
+  const [again, other] = [select("aaa"), select("bbb")];
+  expect(await again.read).toMatchObject({ id: first.entry.id, problem: null, hash: "aaa" });
+  expect((await other.read)?.id).not.toBe(first.entry.id);
+  expect(registry.entries()).toHaveLength(2);
+});
+
 it("lists a save that could not be kept", async () => {
   const registry = createLocalSaveRegistry(async () => read());
   const file = save("a.eu4", 1);
