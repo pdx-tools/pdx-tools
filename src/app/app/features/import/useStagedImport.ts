@@ -23,12 +23,10 @@ export function useStagedImport() {
       });
       return;
     }
-    // The program sent the save to open first. The time of a file is when it was staged, so
-    // each counts as written before the one sent ahead of it.
+    // The program sent the save to open first. The time of a file is when it was staged, and
+    // not when the game wrote it, which is not known.
     const staged = await Promise.all(saves.map((save) => save.getFile()));
-    const files = staged.map(
-      (file, i) => new File([file], file.name, { lastModified: staged[0].lastModified - i }),
-    );
+    const files = staged.map((file) => new File([file], file.name, { lastModified: 0 }));
     if (extensionType(files[0].name) !== "eu4") {
       openSave(
         files.map((file) => ({ kind: "file", file })),

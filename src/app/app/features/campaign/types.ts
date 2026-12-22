@@ -105,7 +105,10 @@ export type CampaignSave = Readonly<{
   key: string;
   date: DateComponents;
   name: string;
-  /** When the game wrote a local save, or when an upload was made, in ms since the epoch. */
+  /**
+   * When the game wrote a local save, or when an upload was made, in ms since
+   * the epoch. 0 for a save from a program, which does not send the time.
+   */
   written: number;
   isOpen: boolean;
   source: CampaignSaveSource;
