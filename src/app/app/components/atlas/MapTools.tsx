@@ -4,32 +4,24 @@ import { cx } from "class-variance-authority";
 import { Kbd } from "@/components/game/Kbd";
 import { Tooltip } from "@/components/Tooltip";
 import { atlasIconButton } from "./buttons";
-import { Menu, MenuCheckboxItem, MenuContent, MenuSeparator, MenuTrigger } from "./Menu";
+import { Menu, MenuCheckboxItem, MenuContent, MenuTrigger } from "./Menu";
 import { usePlateLayout } from "./plateLayout";
 
-/**
- * The map tools: one framed row of icon buttons at the top right of the clear
- * area. A phone sets them two by two, which leaves the title block its width.
- */
+/** The map tools: icon buttons in the top line, which hairlines divide on a phone's strip. */
 export function MapTools({ children }: { children: ReactNode }) {
   const phone = usePlateLayout() === "phone";
   return (
     <div
       role="toolbar"
       aria-label="Map tools"
-      className={cx(
-        "pointer-events-auto border-[1.5px] border-ink bg-paper-2 [&>*]:border-rule",
-        phone
-          ? "grid grid-cols-2 [&>*:nth-child(even)]:border-l [&>*:nth-child(n+3)]:border-t"
-          : "flex [&>*+*]:border-l",
-      )}
+      className={cx("flex shrink-0", phone && "[&>*]:border-l [&>*]:border-rule")}
     >
       {children}
     </div>
   );
 }
 
-const toolButton = cx(atlasIconButton, "size-8");
+const toolButton = cx(atlasIconButton, "size-8 pointer-coarse:size-11");
 
 export const ToolButton = React.forwardRef<
   HTMLButtonElement,
@@ -64,24 +56,12 @@ export type Layer = {
   onCheckedChange: (checked: boolean) => void;
 };
 
-/**
- * What the map draws over its paint. Where the map tools collapse, the menu
- * takes in the tools that do not fit, under the layers, and its label names
- * them too.
- */
-export function LayersMenu({
-  label = "Layers",
-  layers,
-  collapsed,
-}: {
-  label?: string;
-  layers: Layer[];
-  collapsed?: ReactNode;
-}) {
+/** What the map draws over its paint. */
+export function LayersMenu({ layers }: { layers: Layer[] }) {
   return (
     <Menu modal={false}>
       <MenuTrigger asChild>
-        <ToolButton label={label}>
+        <ToolButton label="Layers">
           <svg
             viewBox="0 0 16 16"
             className="size-4"
@@ -113,12 +93,6 @@ export function LayersMenu({
             )}
           </MenuCheckboxItem>
         ))}
-        {collapsed && (
-          <>
-            <MenuSeparator />
-            {collapsed}
-          </>
-        )}
       </MenuContent>
     </Menu>
   );

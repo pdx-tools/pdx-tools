@@ -35,7 +35,7 @@ type Eu5State = {
   insetPicks: number;
   /** Show a new pick: open the inset, and bring a phone's full sheet to half. */
   showPick: () => void;
-  /** What a phone's top line and sheet cover of the plate, so the camera frames between them. */
+  /** What a phone's map tools and sheet cover of the plate, so the camera frames between them. */
   plateCover: PlateCover;
   setPlateCover: (part: keyof PlateCover, px: number) => void;
   /**

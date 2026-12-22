@@ -1,8 +1,0 @@
-@import "tailwindcss" reference;
-
-.searchGroup [cmdk-group-heading] {
-  @apply font-semibold;
-  font-size: 12px;
-  color: var(--ink-2);
-  padding: theme(spacing.1) theme(spacing[2.5]);
-}

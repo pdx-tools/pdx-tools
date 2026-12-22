@@ -177,8 +177,14 @@ function closeSave() {
 
 type SearchIndexes = {
   countries: ReturnType<wasm_eu5.Eu5App["get_countries"]>["countries"];
-  locations: ReturnType<wasm_eu5.Eu5App["get_locations"]>["locations"];
+  /** What a query finds, by its texts in lower case: the countries with land, and all locations */
+  entries: { country: SearchEntry[]; location: SearchEntry[] };
 };
+type SearchEntry = { result: SearchResult; name: string; tag?: string };
+export type SearchResult =
+  | { kind: "country"; id: number; name: string; tag: string }
+  | { kind: "location"; id: number; name: string };
+
 // Indexes follow their parsed save without preventing eviction.
 const indexes = new WeakMap<wasm_eu5.Eu5App, SearchIndexes>();
 
@@ -195,13 +201,41 @@ function mapNames(app: wasm_eu5.Eu5App, all: boolean): MapNames {
 function searchIndexes(app: wasm_eu5.Eu5App) {
   let index = indexes.get(app);
   if (!index) {
+    const { countries } = timeSync("Build country index", () => app.get_countries());
+    const { locations } = timeSync("Build location index", () => app.get_locations());
     index = {
-      countries: timeSync("Build country index", () => app.get_countries().countries),
-      locations: timeSync("Build location index", () => app.get_locations().locations),
+      countries,
+      entries: {
+        // A country without land has nothing to select on the map.
+        country: countries
+          .filter(({ landed }) => landed)
+          .map(({ country: { key: id, name }, tag }) => ({
+            result: { kind: "country", id, name, tag },
+            name: name.toLowerCase(),
+            tag: tag.toLowerCase(),
+          })),
+        location: locations.map(({ location: { key: id, name } }) => ({
+          result: { kind: "location", id, name },
+          name: name.toLowerCase(),
+        })),
+      },
     };
     indexes.set(app, index);
   }
   return index;
+}
+
+/** An exact tag or name comes first, then the names that start with the query. */
+function find(entries: readonly SearchEntry[], wanted: string): SearchResult[] {
+  const exact: SearchResult[] = [];
+  const starts: SearchResult[] = [];
+  const contains: SearchResult[] = [];
+  for (const { result, name, tag } of entries) {
+    if (name === wanted || tag === wanted) exact.push(result);
+    else if (name.startsWith(wanted)) starts.push(result);
+    else if (name.includes(wanted) || tag?.includes(wanted)) contains.push(result);
+  }
+  return [...exact, ...starts, ...contains];
 }
 
 let workQueue: Promise<unknown> = Promise.resolve();
@@ -333,7 +367,7 @@ const loadSaveInner = async (
   let held = hold;
 
   // Search indexes belong only to the currently open save.
-  const { countries: countryIndex, locations: locationIndex } = searchIndexes(app);
+  const { countries: countryIndex, entries } = searchIndexes(app);
 
   // Render each palette into a CSS gradient string once. The palette stops
   // come from Rust (single source of truth with the shader); the FE only ever
@@ -665,32 +699,9 @@ const loadSaveInner = async (
       return app.get_political_world_scoreboard();
     },
 
-    searchEntities: (query: string) => {
-      const lower = query.toLowerCase();
-      // A country with no capital has no land to show.
-      const countries = countryIndex
-        .filter(
-          (c) =>
-            c.capital !== null &&
-            c.capital !== undefined &&
-            (c.country.name.toLowerCase().includes(lower) || c.tag.toLowerCase().includes(lower)),
-        )
-        .map((c) => ({
-          kind: "country" as const,
-          id: c.country.key,
-          name: c.country.name,
-          tag: c.tag,
-        }));
-
-      const locations = locationIndex
-        .filter((entry) => entry.location.name.toLowerCase().includes(lower))
-        .map((entry) => ({
-          kind: "location" as const,
-          id: entry.location.key,
-          name: entry.location.name,
-        }));
-
-      return [...countries, ...locations].slice(0, 20);
+    searchEntities: (query: string): SearchResult[] => {
+      const wanted = query.toLowerCase();
+      return [...find(entries.country, wanted), ...find(entries.location, wanted)].slice(0, 20);
     },
 
     getCountryIdentity: (countryIdx: number): CountryIdentity | null => {

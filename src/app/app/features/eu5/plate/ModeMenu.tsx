@@ -1,6 +1,5 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { cx } from "class-variance-authority";
-import { atlasButton } from "@/components/atlas/buttons";
+import { useRef, useState } from "react";
+import { atlasLineButton } from "@/components/atlas/buttons";
 import {
   Chevron,
   Menu,
@@ -11,9 +10,16 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from "@/components/atlas/Menu";
-import { isPlateKey } from "@/components/atlas/plateKey";
+import { usePlateKey } from "@/components/atlas/plateKey";
 import { useMapHistory } from "../history/context";
-import { useEu5Engine, useEu5MapMode, useEu5Timelapse, useEu5TimelineLive } from "../store";
+import {
+  useEu5Context,
+  useEu5Engine,
+  useEu5MapMode,
+  useEu5Timelapse,
+  useEu5TimelineLive,
+} from "../store";
+import type { MapMode } from "@/wasm/wasm_eu5";
 import { MAP_MODE_ORDER, MAP_MODES } from "./modeConfig";
 
 /**
@@ -30,19 +36,21 @@ export function ModeMenu() {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const { label } = MAP_MODES[mode];
+  const store = useEu5Context();
+  const select = (value: MapMode) => {
+    void engine.trigger.selectMapMode(value);
+    // A phone's full sheet hides the map that this paints. A collapsed inset stays so.
+    const { insetOpen, showPick } = store.getState();
+    if (insetOpen) showPick();
+  };
 
   // `M` presses the button, so it stands down when the button does: in a
   // recording, and while the plate waits on the next save.
-  const onKey = useEffectEvent((event: KeyboardEvent) => {
-    if (event.key !== "m" && event.key !== "M") return;
-    if (locked || !isPlateKey(event, trigger.current)) return;
+  usePlateKey(trigger, (event) => {
+    if (locked || event.key.toLowerCase() !== "m") return;
     event.preventDefault();
     setOpen(true);
   });
-  useEffect(() => {
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
 
   return (
     <Menu open={open} onOpenChange={setOpen} modal={false}>
@@ -52,7 +60,7 @@ export function ModeMenu() {
           type="button"
           disabled={locked}
           aria-label={`Map mode: ${label}`}
-          className={cx(atlasButton, "min-w-[132px] justify-between")}
+          className={atlasLineButton}
         >
           {label}
           <Chevron />
@@ -64,7 +72,7 @@ export function ModeMenu() {
             <MenuRadioItem
               key={value}
               value={value}
-              onSelect={() => value !== mode && engine.trigger.selectMapMode(value)}
+              onSelect={() => value !== mode && select(value)}
             >
               {MAP_MODES[value].label}
             </MenuRadioItem>

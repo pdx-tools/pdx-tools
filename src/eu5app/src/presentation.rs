@@ -306,11 +306,13 @@ impl<'a, 'bump> Eu5Presenter<'a, 'bump> {
         CountriesData { countries }
     }
 
+    /// The locations that a country owns on the date of the save.
     pub fn location_search_entries(&self) -> LocationsData {
         let gamestate = self.workspace.gamestate();
         let locations = gamestate
             .locations
             .iter()
+            .filter(|entry| entry.location().owner.real_id().is_some())
             .map(|entry| LocationSearchEntry {
                 location: entry.idx().present(&self.ctx),
             })

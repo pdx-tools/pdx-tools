@@ -26,13 +26,15 @@ import "@fontsource/public-sans/vietnamese-500.css";
 import "@fontsource/public-sans/vietnamese-600.css";
 import "@fontsource/public-sans/vietnamese-700.css";
 import { memo, useCallback, useEffect, useRef } from "react";
+import { cx } from "class-variance-authority";
 import { Plate } from "@/components/atlas/Plate";
-import { PlateTopLine, TitleBlock } from "@/components/atlas/TitleBlock";
+import { TopLine } from "@/components/atlas/TopLine";
 import { mapTheme, useColorScheme } from "@/components/atlas/colorScheme";
 import { Eu5Inset } from "./Eu5Inset";
 import { Eu5Loading, Eu5StepProgress } from "./Eu5Loading";
 import { developerLog } from "@/lib/log";
 import { ogImageUrl } from "@/lib/media";
+import { useToastSurface } from "@/lib/toast";
 import {
   useLoadEu5,
   Eu5StoreProvider,
@@ -52,6 +54,8 @@ import { Eu5Toolbar } from "./Eu5Toolbar";
 import { BoxSelectOverlay } from "./BoxSelectOverlay";
 import { Eu5DateRule } from "./timeline/Eu5DateRule";
 import { Eu5MapTools } from "./plate/Eu5MapTools";
+import { ScreenshotButton } from "./plate/ExportActions";
+import { ShareSave } from "./plate/ShareSave";
 import { Eu5SaveMenu } from "./plate/Eu5SaveMenu";
 import { AddSavesInputs, useAddEu5Saves } from "./plate/AddCampaignSaves";
 import { ModeMenu } from "./plate/ModeMenu";
@@ -77,6 +81,11 @@ export const Eu5Ui = ({ save }: Eu5UiProps) => {
   useEffect(() => {
     focus();
   }, [focus]);
+
+  useEffect(() => {
+    useToastSurface.setState("plate");
+    return () => useToastSurface.setState("page");
+  }, []);
 
   useEffect(() => {
     if (error !== null) {
@@ -133,7 +142,7 @@ const Eu5UiContent = ({
   const clearArea = useClearArea();
   const frameSubject = useFrameSubject();
   const setPlateCover = useSetEu5PlateCover();
-  const setTopCover = useCallback((px: number) => setPlateCover("top", px), [setPlateCover]);
+  const setStripHeight = useCallback((px: number) => setPlateCover("top", px), [setPlateCover]);
   const scheme = useColorScheme();
   const isEmpty = useEu5SelectionState()?.isEmpty ?? true;
   const selectionPress = useEu5SelectionPress();
@@ -178,19 +187,30 @@ const Eu5UiContent = ({
       {!preview ? <Eu5CursorTooltip cursorRef={cursorRef} /> : null}
 
       <AddSavesInputs saves={addSaves} />
-      <Plate margin={<Eu5DateRule addSaves={addSaves} />}>
-        <PlateTopLine
-          title={
-            <TitleBlock
-              save={<Eu5SaveMenu addSaves={addSaves} />}
-              lens={<ModeMenu />}
-              legend={<Legend />}
-            />
-          }
-          search={!preview ? <Eu5Toolbar /> : null}
-          tools={<Eu5MapTools />}
-          onHeight={setTopCover}
-        />
+      <Plate
+        top={
+          <TopLine
+            save={<Eu5SaveMenu addSaves={addSaves} />}
+            search={
+              // A preview takes no search, and the line keeps its place.
+              <div inert={!!preview} className={cx("flex shrink-0", preview && "opacity-50")}>
+                <Eu5Toolbar />
+              </div>
+            }
+            lens={<ModeMenu />}
+            legend={<Legend />}
+            tools={<Eu5MapTools />}
+            actions={
+              <>
+                <ScreenshotButton />
+                <ShareSave />
+              </>
+            }
+            onStripHeight={setStripHeight}
+          />
+        }
+        bottom={<Eu5DateRule addSaves={addSaves} />}
+      >
         <Eu5Inset />
       </Plate>
     </div>

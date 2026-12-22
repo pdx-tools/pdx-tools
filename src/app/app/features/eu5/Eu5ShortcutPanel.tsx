@@ -1,10 +1,9 @@
-import { Fragment, useEffect, useRef, useState } from "react";
-import QuestionMarkCircleIcon from "@heroicons/react/24/outline/QuestionMarkCircleIcon";
+import { Fragment, useRef } from "react";
+import type React from "react";
 import { cx } from "class-variance-authority";
 import { Popover } from "@/components/Popover";
-import { focusRing } from "@/components/game/focusRing";
+import { menuPanel } from "@/components/atlas/Menu";
 import { Kbd } from "@/components/game/Kbd";
-import { isPlateKey } from "@/components/atlas/plateKey";
 
 interface Shortcut {
   action: string;
@@ -80,45 +79,40 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
   },
 ];
 
-export function Eu5ShortcutPanel() {
-  const [open, setOpen] = useState(false);
+/** The keys and gestures, under the save menu's button. */
+export function Eu5ShortcutPanel({
+  open,
+  onOpenChange,
+  returnFocus,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  returnFocus: React.RefObject<HTMLButtonElement | null>;
+}) {
   // The list renders only when open, so it does not render on the server.
   const isMac = open && navigator.userAgent.includes("Mac");
-
-  const triggerRef = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "?" && isPlateKey(e, triggerRef.current)) {
-        e.preventDefault();
-        setOpen((prev) => !prev);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  // A press elsewhere closes the panel, and keeps the focus it took.
+  const pressedOutside = useRef(false);
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <Popover.Trigger asChild>
-        <button
-          ref={triggerRef}
-          type="button"
-          className={cx(
-            "flex h-7 w-7 shrink-0 items-center justify-center text-ink-2 hover:bg-hover hover:text-ink",
-            focusRing,
-          )}
-          aria-label="Keyboard shortcuts"
-        >
-          <QuestionMarkCircleIcon className="h-4 w-4" />
-        </button>
-      </Popover.Trigger>
+    <Popover open={open} onOpenChange={onOpenChange}>
+      <Popover.Anchor className="pointer-events-none absolute inset-0" />
       <Popover.Content
         side="bottom"
-        align="center"
+        align="start"
         sideOffset={6}
+        aria-label="Keyboard shortcuts"
+        onInteractOutside={() => (pressedOutside.current = true)}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          if (!pressedOutside.current) returnFocus.current?.focus();
+          pressedOutside.current = false;
+        }}
         collisionPadding={8}
-        className="max-h-(--radix-popover-content-available-height) w-104 max-w-[calc(100vw-16px)] overflow-y-auto border-[1.5px] border-ink bg-paper-2 p-0 font-game-ui"
+        className={cx(
+          menuPanel,
+          "max-h-(--radix-popover-content-available-height) w-104 max-w-[calc(100vw-16px)] overflow-y-auto",
+        )}
       >
         <div className="px-5 pt-4 pb-5">
           {SHORTCUT_GROUPS.map((group, groupIdx) => (

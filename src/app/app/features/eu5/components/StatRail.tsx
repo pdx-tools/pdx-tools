@@ -14,10 +14,9 @@ import { RailFigureName } from "./ExactValue";
  *
  * A single dense, sectioned rail of metrics for entity profiles. Each row
  * carries only the pieces it has: a label, an optional mark of its place in
- * the cohort, the value and an optional rank. The rail is narrow by default (one column) and reflows into 2 then 3
- * columns in wide containers via a container query — section headers always
- * span the full width and rows flow into as many columns as the container
- * affords, leaving ragged (never blank) tails.
+ * the cohort, the value and an optional rank. The rail is one column, and two
+ * in a wide container, where whole sections flow into them, so it reads down
+ * each column. In a narrow container the rows drop their marks.
  */
 
 export interface StatRailRowProps {
@@ -32,6 +31,12 @@ export interface StatRailRowProps {
   /** The tool's own term that the label names, defined on hover and focus. */
   term?: DefinedTermKey;
 }
+
+/** The label, the mark, the value and the rank. */
+const columns =
+  "grid-cols-[1fr_52px_76px_72px] gap-x-1.5 @max-[360px]/sg:grid-cols-[1fr_52px_44px]";
+/** Hidden in a narrow rail, which has room for the names and the figures. */
+const wideOnly = "@max-[360px]/sg:hidden";
 
 function Rank({ rank, tied }: { rank: number | undefined; tied: number }) {
   return (
@@ -48,7 +53,8 @@ function Row({ label, value, bar, rank, tied = 1, term }: StatRailRowProps) {
   return (
     <div
       className={cx(
-        "grid h-[30px] grid-cols-[1fr_52px_76px_72px] items-center gap-x-1.5 border-b border-game-line bg-game-panel px-3",
+        "grid h-[30px] items-center border-b border-game-line bg-game-panel px-3",
+        columns,
         "last:border-b-0",
       )}
     >
@@ -66,7 +72,7 @@ function Row({ label, value, bar, rank, tied = 1, term }: StatRailRowProps) {
       </DefinedTerm>
 
       {/* Bar track — only painted for bounded ratios. */}
-      <span className="flex items-center">
+      <span className={cx("flex items-center", wideOnly)}>
         {bar !== undefined && (
           <span className="relative h-1 w-full rounded-[1px] bg-game-track">
             <span
@@ -87,53 +93,40 @@ function Row({ label, value, bar, rank, tied = 1, term }: StatRailRowProps) {
   );
 }
 
-/** The band's label, and the names of the columns under it. Rank names its cohort. */
-function ColumnHeads({
-  label,
-  cohort,
-  className,
-}: {
-  label?: string;
-  cohort: number;
-  className?: string;
-}) {
-  return (
-    <div
-      aria-hidden={label === undefined || undefined}
-      className={cx(
-        "grid-cols-[1fr_52px_76px_72px] items-center gap-x-1.5 px-3 pt-2 pb-1",
-        className,
-      )}
-    >
-      <span>{label}</span>
-      <span />
-      <span className="text-right">Value</span>
-      <span className="justify-self-end whitespace-nowrap">Rank of {formatInt(cohort)}</span>
-    </div>
-  );
-}
-
-const sectionBand =
-  "col-span-full border-t border-b border-game-line bg-game-panel-2 first:border-t-0 " +
-  sectionLabel;
-
 /**
  * A band over a group of rows. With the cohort that the ranks are out of, it
  * names the columns of the rows under it.
  */
-function Section({ label, cohort }: { label: string; cohort?: number }) {
-  if (cohort === undefined) return <div className={cx(sectionBand, "px-3 pt-2 pb-1")}>{label}</div>;
+function Section({
+  label,
+  cohort,
+  children,
+}: {
+  label: string;
+  cohort?: number;
+  children: ReactNode;
+}) {
   return (
-    <div
-      className={cx(
-        sectionBand,
-        "@[720px]/sg:grid @[720px]/sg:grid-cols-2 @[720px]/sg:gap-x-px @[1040px]/sg:grid-cols-3",
-      )}
-    >
-      <ColumnHeads label={label} cohort={cohort} className="grid" />
-      {/* A wide rail has more than one column of rows, so each column gets its names. */}
-      <ColumnHeads cohort={cohort} className="hidden @[720px]/sg:grid" />
-      <ColumnHeads cohort={cohort} className="hidden @[1040px]/sg:grid" />
+    <div className="break-inside-avoid border-b border-game-line last:border-b-0">
+      <div
+        className={cx(
+          "grid border-b border-game-line bg-game-panel-2 px-3 pt-2 pb-1",
+          columns,
+          sectionLabel,
+        )}
+      >
+        <span>{label}</span>
+        {cohort !== undefined && (
+          <>
+            <span className={wideOnly} />
+            <span className="text-right">Value</span>
+            <span className="justify-self-end whitespace-nowrap">
+              Rank<span className={wideOnly}> of {formatInt(cohort)}</span>
+            </span>
+          </>
+        )}
+      </div>
+      {children}
     </div>
   );
 }
@@ -165,12 +158,7 @@ export function StatRail({ children }: { children: ReactNode }) {
       onKeyDown={onKeyDown}
       className="@container/sg @container overflow-hidden rounded-panel border border-game-line-strong bg-game-panel"
     >
-      {/* Single column by default; wraps to 2 then 3 columns only in genuinely
-          wide containers (above the profile panel's max width, so the rail
-          stays a single readable column there). The line-colored grid
-          background + 1px column gap draws the vertical rules, so ragged
-          (orphan) cells simply read as empty. */}
-      <div className="flex flex-col @[720px]/sg:grid @[720px]/sg:grid-cols-2 @[720px]/sg:gap-x-px @[720px]/sg:bg-game-line @[1040px]/sg:grid-cols-3">
+      <div className="@[720px]/sg:columns-2 @[720px]/sg:gap-px @[720px]/sg:[column-rule:1px_solid_var(--game-line-strong)]">
         {children}
       </div>
     </div>

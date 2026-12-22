@@ -87,3 +87,29 @@ export async function clickSideBar(page: Page, name: string) {
   await expect(button).toBeVisible();
   await button.locator("svg").click();
 }
+
+/** Pick a search result. */
+export async function search(page: Page, query: string, option: string | RegExp) {
+  await page.getByRole("button", { name: "Search countries or locations", exact: true }).click();
+  await page.getByPlaceholder("Search countries or locations...").fill(query);
+  await page.getByRole("option", { name: option, exact: true }).first().click();
+  // Until the pick lands, the open search covers the page.
+  await expect(page.getByPlaceholder("Search countries or locations...")).toBeHidden();
+}
+
+/** A clip of the page, once the map in it has stopped changing. */
+export async function settledImage(
+  page: Page,
+  clip: { x: number; y: number; width: number; height: number },
+) {
+  let image = await page.screenshot({ clip });
+  await expect
+    .poll(async () => {
+      const next = await page.screenshot({ clip });
+      const settled = next.equals(image);
+      image = next;
+      return settled;
+    })
+    .toBe(true);
+  return image;
+}

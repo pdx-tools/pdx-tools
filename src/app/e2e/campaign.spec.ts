@@ -446,7 +446,7 @@ test("EU5 keeps the selection when it steps between an upload and a local save",
   const files = await eu5Files(info);
   await logIn(page);
   await openFiles(page, [files.first]);
-  await page.getByRole("button", { name: /, save menu$/ }).click();
+  await page.getByRole("button", { name: "Share", exact: true }).click();
   await page.getByRole("button", { name: "Share save", exact: true }).click();
   const permalink = page.getByRole("link", { name: "Open permalink" });
   await expect(permalink).toBeVisible({ timeout: 90_000 });

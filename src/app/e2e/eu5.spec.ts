@@ -1,7 +1,16 @@
 import { readFile } from "node:fs/promises";
 import { devices } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { test, expect, logIn, openSave, campaignDate, selectMapMode } from "./fixtures";
+import {
+  test,
+  expect,
+  logIn,
+  openSave,
+  campaignDate,
+  selectMapMode,
+  search,
+  settledImage,
+} from "./fixtures";
 
 // An EU5 1.4 save with a campaign history. The compiled 1.4 game bundle must
 // be present.
@@ -94,8 +103,8 @@ test("share a save, open its permalink, and delete it", async ({ page, visitor }
   await page.getByRole("button", { name: "Sort by Tax Gap" }).focus();
   await expect(page.getByRole("tooltip", { name: /^Tax Base Gap:/ })).toBeVisible();
 
-  // The browser compresses the save before the upload, which goes on while the menu is closed.
-  const openShare = (on: Page) => on.getByRole("button", { name: /, save menu$/ }).click();
+  // The browser compresses the save before the upload, which goes on while its box is closed.
+  const openShare = (on: Page) => on.getByRole("button", { name: "Share", exact: true }).click();
   await openShare(page);
   const share = page.getByRole("button", { name: "Share save" });
   await share.click();
@@ -141,7 +150,6 @@ test.describe("in Firefox", () => {
     await expect(campaignDate(page)).toHaveAttribute("aria-valuetext", "1617 Apr 1");
 
     const download = page.waitForEvent("download", { timeout: 60_000 });
-    await page.getByRole("button", { name: /, save menu$/ }).click();
     await page.getByRole("button", { name: "Screenshot", exact: true }).click();
     const png = await readFile(await (await download).path());
     const colors = await page.evaluate(async (base64) => {
@@ -157,3 +165,51 @@ test.describe("in Firefox", () => {
     expect(colors).toBeGreaterThan(200);
   });
 });
+
+for (const viewport of [
+  { width: 1440, height: 900 },
+  { width: 390, height: 844 },
+]) {
+  test.describe(`at ${viewport.width}x${viewport.height}`, () => {
+    // CI draws the map only with WebGL2.
+    test.use({ viewport, userAgent: devices["Desktop Firefox"].userAgent });
+
+    test("a pick lands in the map that the inset leaves", async ({ page }) => {
+      await openSave(page, "eu5", SAVE);
+      await expect(campaignDate(page)).toBeVisible();
+      await search(page, "Paris", "Paris");
+      const inset = page.getByRole("region", { name: "Inset" });
+      const world = inset.getByRole("button", { name: "World", exact: true });
+      await expect(world).toBeVisible();
+
+      // The camera brings Paris to the middle of the clear map.
+      const [x, y] = await clearMiddle(page);
+      const around = { x: x - 80, y: y - 60, width: 160, height: 120 };
+      await settledImage(page, around);
+      await page.mouse.move(x, y);
+      const tooltip = page
+        .getByText("Paris", { exact: true })
+        .and(page.locator(':not(section[aria-label="Inset"] *)'));
+      await expect(tooltip).toHaveCount(1);
+
+      await world.click();
+      await settledImage(page, around);
+      await page.mouse.click(x, y);
+      await expect(world).toBeVisible();
+      await expect(inset.getByRole("img", { name: / flag$/ }).first()).toHaveAccessibleName(
+        "France flag",
+      );
+    });
+  });
+}
+
+/** The middle of the map beside the open inset, or on a phone between the map tools and the sheet */
+async function clearMiddle(page: Page) {
+  const { width, height } = page.viewportSize()!;
+  const inset = (await page.getByRole("region", { name: "Inset" }).boundingBox())!;
+  // The margins are 12px, 48px and 56px.
+  if (width > 840) return [(12 + inset.x) / 2, (48 + height - 56) / 2];
+  const tools = page.getByRole("toolbar", { name: "Map tools" }).locator("xpath=..");
+  const strip = (await tools.boundingBox())!;
+  return [width / 2, (strip.y + strip.height + inset.y) / 2];
+}

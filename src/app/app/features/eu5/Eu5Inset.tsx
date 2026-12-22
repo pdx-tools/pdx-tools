@@ -1,9 +1,8 @@
 import { useMapHistory } from "./history/context";
-import { Fragment, useCallback } from "react";
+import { useCallback } from "react";
 import type React from "react";
 import { cx } from "class-variance-authority";
 import { Inset } from "@/components/atlas/Inset";
-import { atlasTextButton } from "@/components/atlas/buttons";
 import { MAP_MODES } from "./plate/modeConfig";
 import type { ActiveProfileIdentity, EntityHeader, GoodRef, MapMode } from "@/wasm/wasm_eu5";
 import { formatInt } from "@/lib/format";
@@ -42,8 +41,8 @@ import { PanelNavProvider, entryName, usePanelNav } from "./features/profiles/Pa
 import { useEu5Trigger } from "./features/profiles/useEu5Trigger";
 
 /**
- * The inset: today's insight and profile content in the plate's framed
- * box. The head holds the path above the subject, whose name heads the
+ * The inset: today's insight and profile content in the plate's docked
+ * panel. The head holds the path above the subject, whose name heads the
  * body; off the save date, the one stamp sits under that name.
  */
 export function Eu5Inset() {
@@ -53,8 +52,6 @@ export function Eu5Inset() {
     </PanelNavProvider>
   );
 }
-
-type PathLevel = { label: string; pop: () => void };
 
 function Eu5InsetFrame() {
   const open = useEu5InsetOpen();
@@ -76,24 +73,24 @@ function Eu5InsetFrame() {
   // The path: the root, the selection, the location focused in it, then each
   // level a row pushed. A level's descendants go with it, so leaving it pops
   // them too.
-  const path: PathLevel[] = [
+  const path: React.ComponentProps<typeof Inset>["path"] = [
     {
       label: preview ? "Campaign overview" : "World",
-      pop: () => (subject ? void engine.commands.clearSelection() : nav.popTo(0)),
+      onOpen: () => (subject ? void engine.commands.clearSelection() : nav.popTo(0)),
     },
     ...(subject
       ? [
           {
             label: subject,
-            pop: () => {
+            onOpen: () => {
               nav.popTo(0);
               if (focus != null) void engine.commands.clearFocus();
             },
           },
         ]
       : []),
-    ...(focus != null ? [{ label: focus, pop: () => nav.popTo(0) }] : []),
-    ...nav.stack.map((entry, i) => ({ label: entryName(entry), pop: () => nav.popTo(i + 1) })),
+    ...(focus != null ? [{ label: focus, onOpen: () => nav.popTo(0) }] : []),
+    ...nav.stack.map((entry, i) => ({ label: entryName(entry), onOpen: () => nav.popTo(i + 1) })),
   ];
   const above = path.slice(0, -1);
   const atRoot = above.length === 0;
@@ -113,20 +110,8 @@ function Eu5InsetFrame() {
       onOpenChange={setOpen}
       picks={picks}
       label={`${path[path.length - 1].label} \u00b7 ${lens}`}
-      crumbs={above.map((level, i) => (
-        <Fragment key={`${i}:${level.label}`}>
-          {i > 0 && (
-            <span aria-hidden className="text-ink-2">
-              /
-            </span>
-          )}
-          <button type="button" className={cx(atlasTextButton, "truncate")} onClick={level.pop}>
-            {level.label}
-          </button>
-        </Fragment>
-      ))}
+      path={above}
       onBack={atRoot || onPlayers ? undefined : back}
-      toRoot={atRoot ? undefined : { label: path[0].label, go: path[0].pop }}
       onSheetHeight={setSheetHeight}
     >
       {open ? <InsetBody subject={subject} /> : null}
@@ -149,7 +134,7 @@ function InsetBody({ subject }: { subject: string | null }) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="px-3.5 pt-1 pb-2">
+      <div className="px-4 pt-1 pb-2">
         {!preview && <InsightPanelTitle subject={subject} />}
         {/* One wrapper on every date, so a step across the save date keeps the
             inset; the status stays mounted, so the stamp is announced. */}

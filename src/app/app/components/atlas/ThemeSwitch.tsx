@@ -4,7 +4,6 @@ import { cx } from "class-variance-authority";
 import { Tooltip } from "@/components/Tooltip";
 import { setColorSchemeChoice, useColorSchemeChoice } from "./colorScheme";
 import type { ColorSchemeChoice } from "./colorScheme";
-import { MenuLabel, MenuRadioGroup, MenuRadioItem } from "./Menu";
 
 const CHOICES: { value: ColorSchemeChoice; label: string; icon: React.ReactNode }[] = [
   {
@@ -39,7 +38,7 @@ const CHOICES: { value: ColorSchemeChoice; label: string; icon: React.ReactNode 
  * an ink icon, the others are ink-2: ink fill stays the pressed tool's cue.
  */
 const optionClass = cx(
-  "inline-grid size-8 shrink-0 place-items-center text-ink-2 hover:bg-hover active:bg-press",
+  "inline-grid h-8 min-w-8 shrink-0 place-items-center text-ink-2 hover:bg-hover active:bg-press",
   "aria-checked:text-ink aria-checked:shadow-[inset_0_-2px_0_var(--ink)]",
   "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ink",
 );
@@ -50,9 +49,10 @@ function isChoice(value: string): value is ColorSchemeChoice {
 
 /**
  * The site's theme as one three-way switch: Light, System, Dark. It is one
- * stop for Tab, and the arrow keys choose as they move.
+ * stop for Tab, and the arrow keys choose as they move. The options are icons,
+ * or words where there is room for them.
  */
-export function ThemeSwitch({ className }: { className?: string }) {
+export function ThemeSwitch({ words, className }: { words?: boolean; className?: string }) {
   const choice = useColorSchemeChoice();
   return (
     <RadioGroup.Root
@@ -62,51 +62,41 @@ export function ThemeSwitch({ className }: { className?: string }) {
       onValueChange={(next) => isChoice(next) && setColorSchemeChoice(next)}
       className={cx("flex [&>*+*]:border-l [&>*+*]:border-rule", className)}
     >
-      {CHOICES.map((option) => (
-        <Tooltip key={option.value}>
-          <Tooltip.Trigger asChild>
-            <RadioGroup.Item value={option.value} aria-label={option.label} className={optionClass}>
-              <svg
-                viewBox="0 0 16 16"
-                className="size-4"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.4"
-                aria-hidden
-              >
-                {option.icon}
-              </svg>
-            </RadioGroup.Item>
-          </Tooltip.Trigger>
-          <Tooltip.Content side="bottom" className="text-xs">
-            {option.label}
-          </Tooltip.Content>
-        </Tooltip>
-      ))}
-    </RadioGroup.Root>
-  );
-}
-
-/** The theme as menu radios, where the map tools collapse into a menu. */
-export function ThemeMenuItems() {
-  const choice = useColorSchemeChoice();
-  return (
-    <>
-      <MenuLabel>Theme</MenuLabel>
-      <MenuRadioGroup
-        value={choice}
-        onValueChange={(next) => isChoice(next) && setColorSchemeChoice(next)}
-      >
-        {CHOICES.map((option) => (
-          <MenuRadioItem
+      {CHOICES.map((option) =>
+        words ? (
+          <RadioGroup.Item
             key={option.value}
             value={option.value}
-            onSelect={(event) => event.preventDefault()}
+            className={cx(optionClass, "px-2.5 text-[13px] pointer-coarse:h-11")}
           >
             {option.label}
-          </MenuRadioItem>
-        ))}
-      </MenuRadioGroup>
-    </>
+          </RadioGroup.Item>
+        ) : (
+          <Tooltip key={option.value}>
+            <Tooltip.Trigger asChild>
+              <RadioGroup.Item
+                value={option.value}
+                aria-label={option.label}
+                className={optionClass}
+              >
+                <svg
+                  viewBox="0 0 16 16"
+                  className="size-4"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.4"
+                  aria-hidden
+                >
+                  {option.icon}
+                </svg>
+              </RadioGroup.Item>
+            </Tooltip.Trigger>
+            <Tooltip.Content side="bottom" className="text-xs">
+              {option.label}
+            </Tooltip.Content>
+          </Tooltip>
+        ),
+      )}
+    </RadioGroup.Root>
   );
 }

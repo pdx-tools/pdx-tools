@@ -128,7 +128,7 @@ function chrome(scheme: ColorScheme) {
       borderColor: `${atlas.ink2}b3`,
       borderWidth: 1,
     },
-    /** Tooltips: a framed paper box, as every box on the plate. */
+    /** Tooltips: a framed paper box, as the menus are. */
     tooltip: {
       backgroundColor: atlas.paper2,
       borderColor: atlas.ink,

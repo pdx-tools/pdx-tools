@@ -8,11 +8,13 @@ const PopoverRoot = (props: React.ComponentProps<typeof PopoverPrimitive.Root>) 
 );
 
 export const Popover = PopoverRoot as typeof PopoverRoot & {
+  Anchor: typeof PopoverPrimitive.Anchor;
   Trigger: typeof PopoverPrimitive.Trigger;
   Content: typeof PopoverContent;
   Arrow: typeof PopoverPrimitive.Arrow;
 };
 
+Popover.Anchor = PopoverPrimitive.Anchor;
 Popover.Arrow = PopoverPrimitive.Arrow;
 Popover.Trigger = PopoverPrimitive.Trigger;
 const PopoverContent = React.forwardRef<

@@ -1,6 +1,6 @@
 import { formatFloat, formatInt } from "@/lib/format";
 import type { GradientConfig, MapMode } from "@/wasm/wasm_eu5";
-import { RampLegend } from "@/components/atlas/TitleBlock";
+import { RampLegend } from "@/components/atlas/TopLine";
 import { useEu5PaletteGradients } from "../../store";
 
 function formatValue(mode: MapMode, value: number): string {

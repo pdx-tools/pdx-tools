@@ -50,9 +50,17 @@ export const atlasIconButton = cx(
   "aria-pressed:bg-ink aria-pressed:text-paper-2",
 );
 
-/** A quiet text button: the save menu's label, a crumb, the stage toggle. */
+/** A control on the top margin's line: bare on the paper, and a finger's size under one. */
+export const atlasLineButton = cx(
+  "inline-flex h-8 shrink-0 items-center justify-center gap-1.5 px-2 text-sm font-medium whitespace-nowrap text-ink",
+  "hover:bg-hover active:bg-press disabled:bg-transparent disabled:text-edge aria-expanded:bg-hover",
+  "pointer-coarse:h-11 pointer-coarse:min-w-11",
+  focusRing,
+);
+
+/** A quiet text button, such as a crumb. */
 export const atlasTextButton = cx(
-  "inline-flex h-6 min-w-0 items-center gap-1 px-0.5 text-[13px] text-ink-2",
+  "inline-flex h-6 items-center gap-1 px-0.5 text-[13px] text-ink-2",
   "hover:bg-hover hover:text-ink aria-expanded:text-ink",
   focusRing,
 );

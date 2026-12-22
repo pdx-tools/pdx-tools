@@ -164,19 +164,6 @@ export interface AppState {
 export type AppStateListener = (state: AppState) => void;
 export type AppStateSelector<T> = (state: AppState) => T;
 
-export type SearchResult =
-  | {
-      kind: "country";
-      id: number;
-      name: string;
-      tag: string;
-    }
-  | {
-      kind: "location";
-      id: number;
-      name: string;
-    };
-
 export interface AppTriggers {
   connectMapFrames(id: string, port: MessagePort | null): Promise<void>;
   getMapLayoutKey(): Promise<string>;
@@ -220,7 +207,7 @@ export interface AppTriggers {
   /** Stop a recording in progress and discard what it had encoded. */
   stopTimelapse(): void;
   generateScreenshot(fullResolution: boolean): Promise<Blob>;
-  toggleOwnerBorders(): Promise<void>;
+  setOwnerBorders(visible: boolean): void;
   setMapNamesVisible(visible: boolean): void;
   /** Print the map on the page's paper, sea and ink. Game colors do not change. */
   setMapTheme(theme: MapTheme): void;
@@ -379,7 +366,10 @@ export class Eu5UIEngine implements AppEngine {
     recordSavedDates: (options, recording) => this.handleRecordSavedDates(options, recording),
     stopTimelapse: () => this.handleStopTimelapse(),
     generateScreenshot: (fullResolution) => this.handleGenerateScreenshot(fullResolution),
-    toggleOwnerBorders: () => this.handleToggleOwnerBorders(),
+    setOwnerBorders: (visible) => {
+      this.gameInstance.setOwnerBorders(visible);
+      this.updateState(() => ({ ownerBordersEnabled: visible }));
+    },
     setMapNamesVisible: (visible) => {
       // The map worker can outlive this engine, and then it follows the next one.
       if (this.destroyed) return;
@@ -792,12 +782,6 @@ export class Eu5UIEngine implements AppEngine {
       await this.gameInstance.endTimelapseRecording();
       this.updateState(() => ({ timelapse: TIMELAPSE_IDLE }));
     }
-  }
-
-  private async handleToggleOwnerBorders(): Promise<void> {
-    const newEnabled = !this._state.ownerBordersEnabled;
-    this.gameInstance.setOwnerBorders(newEnabled);
-    this.updateState(() => ({ ownerBordersEnabled: newEnabled }));
   }
 
   private async handleGenerateScreenshot(fullResolution: boolean): Promise<Blob> {

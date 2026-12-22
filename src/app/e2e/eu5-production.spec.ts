@@ -66,5 +66,5 @@ test("production by market, country, and good", async ({ page }) => {
   await expect(milan).toHaveAttribute("data-in-filter", "true");
   await crumb("Milan").click();
   await expect(page.getByText("of 583", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Back to World" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "World", exact: true })).toBeVisible();
 });
