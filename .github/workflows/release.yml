@@ -121,19 +121,18 @@ jobs:
           gh run watch "$run" --repo "$GITHUB_REPOSITORY" --exit-status --interval 60 > /dev/null
 
       - name: Write the rollback commands
-        working-directory: src/app
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          worker=$(pnpm exec wrangler deployments list --json | jq -r '.[-1].versions[0].version_id')
+          worker=$(pnpm exec cf workers deployments list --worker pdx-tools-workers | jq -c '.deployments[0].versions')
           api=$(gcloud run services describe api --project "$GCP_PROJECT" --region "$RUN_REGION" \
             --format json | jq -r '.status.traffic[] | select(.percent == 100) | .revisionName')
           {
             echo "### Rollback"
             echo '```sh'
             echo "gcloud run services update-traffic api --project $GCP_PROJECT --region $RUN_REGION --to-revisions $api=100"
-            echo "cd src/app && pnpm exec wrangler rollback $worker"
+            echo "pnpm exec cf workers deployments create --worker pdx-tools-workers --strategy percentage --versions '$worker'"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -155,5 +154,5 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          pnpm exec wrangler deploy --tag "${GITHUB_SHA::12}" \
+          pnpm exec cf deploy --prebuilt --tag "${GITHUB_SHA::12}" \
             --message "Release $(date -u +%F) $GITHUB_SHA"

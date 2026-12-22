@@ -68,15 +68,17 @@ description = "Show the media.pdx.tools R2 custom domain"
 depends = ["pnpm-install"]
 dir = "dev/infra/cloudflare"
 env.CLOUDFLARE_API_TOKEN = { required = "Set CLOUDFLARE_API_TOKEN in dev/infra/cloudflare/cf.local.env" }
-run = "wrangler r2 bucket domain get pdx-media --domain media.pdx.tools"
+env.CLOUDFLARE_ACCOUNT_ID = { required = "Set CLOUDFLARE_ACCOUNT_ID in dev/infra/cloudflare/cf.local.env" }
+run = "cf r2 buckets domains custom get media.pdx.tools --bucket-name pdx-media"
 
 [tasks."infra:cf:media-domain:attach"]
 description = "Attach media.pdx.tools to the pdx-media R2 bucket"
 depends = ["pnpm-install"]
 dir = "dev/infra/cloudflare"
 env.CLOUDFLARE_API_TOKEN = { required = "Set CLOUDFLARE_API_TOKEN in dev/infra/cloudflare/cf.local.env" }
+env.CLOUDFLARE_ACCOUNT_ID = { required = "Set CLOUDFLARE_ACCOUNT_ID in dev/infra/cloudflare/cf.local.env" }
 env.ZONE_ID = { required = "Set ZONE_ID in dev/infra/cloudflare/cf.local.env" }
-run = 'wrangler r2 bucket domain add pdx-media --domain media.pdx.tools --zone-id "$ZONE_ID" --min-tls 1.2'
+run = 'cf r2 buckets domains custom create pdx-media --domain media.pdx.tools --zone-id "$ZONE_ID" --enabled --min-tls 1.2'
 
 [tasks."infra:gcp:init"]
 description = "Initialize the GCP OpenTofu backend and provider"

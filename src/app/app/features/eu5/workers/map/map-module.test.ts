@@ -11,9 +11,26 @@ const mocks = vi.hoisted(() => {
   return {
     frame,
     expose: vi.fn(),
+    addFrame: vi.fn(async () => 0),
+    names: {
+      visible: true,
+      drawImage: vi.fn(() => new Map()),
+      setNames: vi.fn(),
+      setColors: vi.fn(),
+      setVisible: vi.fn(),
+      resize: vi.fn(),
+      draw: vi.fn(),
+    },
     app: {
+      create_screenshot_renderer: vi.fn(() => ({
+        set_location_borders() {},
+        render_world_rect() {},
+        free() {},
+      })),
+      sync_screenshot_renderer: vi.fn(),
       get_zoom: vi.fn(() => 1),
       world_size: vi.fn(() => [1000, 500]),
+      location_points: vi.fn(() => [0, 0, 10, 10]),
       viewport_world_rect: vi.fn(() => [0, 0, 800, 400]),
       canvas_to_world: vi.fn(() => [100, 100]),
       pick_location: vi.fn(() => 1),
@@ -46,11 +63,20 @@ vi.mock("./map-wasm", () => ({
     memory: { buffer: new ArrayBuffer(0) },
     module: {
       Eu5CanvasSurface: { init: vi.fn(async () => ({})) },
-      Eu5WasmMapRenderer: { load: () => mocks.app },
+      Eu5ExportSurface: { init: vi.fn(async () => ({})) },
+      Eu5WasmMapRenderer: { load: () => mocks.app, label_atlas_size: () => [4096, 2048] },
       setup_eu5_map_wasm: vi.fn(),
       location_borders_at_zoom: vi.fn(),
     },
   }),
+}));
+vi.mock("./nameLayer", () => ({
+  MapNameLayer: vi.fn(function () {
+    return mocks.names;
+  }),
+}));
+vi.mock("@pdx.tools/timelapse/encoder", () => ({
+  TimelapseEncoder: { create: async () => ({ addFrame: mocks.addFrame, abort: async () => {} }) },
 }));
 vi.mock("@/lib/log", () => ({ log: vi.fn() }));
 vi.mock("comlink", () => ({ proxy: (value: unknown) => value, expose: mocks.expose }));
@@ -98,6 +124,7 @@ async function openMap() {
   const engine = await module.createMapEngine(
     {
       canvas: {} as OffscreenCanvas,
+      namesVisible: true,
       display: { width: 960, height: 640, scaleFactor: 2 },
       inputConfig: config,
     },
@@ -201,6 +228,7 @@ describe("EU5 map frame loop", () => {
     writer.enqueueResize({ width: 1280, height: 720, scaleFactor: 2 }, 1);
     await nextFrame();
     await nextFrame();
+    expect(mocks.names.resize).toHaveBeenCalledWith({ width: 1280, height: 720, scaleFactor: 2 });
     expect(mocks.app.render).toHaveBeenCalledTimes(3);
 
     // A hidden map draws nothing, and draws again once it shows.
@@ -210,6 +238,28 @@ describe("EU5 map frame loop", () => {
     await nextFrame();
     await nextFrame();
     expect(mocks.app.render).toHaveBeenCalledTimes(4);
+  });
+
+  it("gives the names of a new view to the frame that draws it", async () => {
+    const { endpoint } = await openMap();
+    const names = {
+      names: [{ text: "France", locationCount: 1, pieceCount: 1 }],
+      locations: new Uint16Array([1]),
+    };
+    await endpoint.syncMapData({ colors: new Uint32Array([7]), names });
+    mocks.app.viewport_world_rect.mockImplementation(() => [50, 0, 800, 400]);
+    mocks.names.draw.mockClear();
+    const renders = mocks.app.render.mock.calls.length;
+    await nextFrame();
+
+    expect(mocks.names.setNames).toHaveBeenLastCalledWith(names);
+    expect(mocks.names.setColors).toHaveBeenLastCalledWith(new Uint32Array([7]));
+    expect(mocks.app.render).toHaveBeenCalledTimes(renders + 1);
+    expect(mocks.names.draw).toHaveBeenCalledOnce();
+    expect(mocks.names.draw).toHaveBeenCalledWith({ x: 50, y: 0, width: 800, height: 400 });
+    expect(mocks.names.draw.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.app.render.mock.invocationCallOrder.at(-1)!,
+    );
   });
 
   it("keeps drawing after failed frames and logs the failure once", async () => {
@@ -259,10 +309,17 @@ describe("EU5 map overlay", () => {
 
   it("keeps the save under the overlay and shows it again when the overlay clears", async () => {
     const { engine, endpoint } = await openMap();
+    const names = {
+      names: [{ text: "France", locationCount: 1, pieceCount: 1 }],
+      locations: new Uint16Array([1]),
+    };
+    await endpoint.syncMapData({ names });
     mocks.app.sync_location_array.mockClear();
     mocks.app.sync_grouping_table.mockClear();
     await endpoint.presentOverlay(overlay(1));
     await nextFrame();
+    // The names are of the loaded save, so the snapshot has none.
+    expect(mocks.names.setNames).toHaveBeenLastCalledWith(expect.objectContaining({ names: [] }));
     expect(mocks.app.sync_color_array).toHaveBeenLastCalledWith(overlay(1).colors);
     expect(mocks.app.sync_flag_array).toHaveBeenLastCalledWith(overlay(1).flags);
     expect(mocks.app.sync_grouping_table).toHaveBeenLastCalledWith(overlay(1).groups);
@@ -276,7 +333,11 @@ describe("EU5 map overlay", () => {
 
     // A new save under the overlay gets its locations, and the overlay stays on top.
     const locations = new Uint32Array([9]);
-    await endpoint.syncSave({ locations, groupingTable: new Uint32Array([6]) });
+    const later = {
+      names: [{ text: "Burgundy", locationCount: 1, pieceCount: 1 }],
+      locations: new Uint16Array([1]),
+    };
+    await endpoint.syncSave({ locations, groupingTable: new Uint32Array([6]), names: later });
     await nextFrame();
     expect(mocks.app.sync_location_array).toHaveBeenLastCalledWith(locations);
     expect(mocks.app.sync_color_array).toHaveBeenLastCalledWith(overlay(1).colors);
@@ -288,6 +349,7 @@ describe("EU5 map overlay", () => {
     expect(mocks.app.sync_grouping_table).toHaveBeenLastCalledWith(new Uint32Array([6]));
     expect(mocks.app.sync_color_array).toHaveBeenLastCalledWith(overlay(1).colors);
     expect(mocks.app.sync_color_array).toHaveBeenCalledTimes(2);
+    expect(mocks.names.setNames).toHaveBeenLastCalledWith(later);
   });
 });
 
@@ -370,5 +432,40 @@ describe("EU5 map box selection", () => {
     expect(click).toHaveBeenLastCalledWith(
       expect.objectContaining({ kind: "update", locationIdx: 10 }),
     );
+  });
+
+  it("records a film with the names setting that it began with", async () => {
+    vi.stubGlobal(
+      "OffscreenCanvas",
+      class {
+        constructor(
+          readonly width: number,
+          readonly height: number,
+        ) {}
+        getContext = (kind: string) => (kind === "2d" ? { canvas: this, clearRect() {} } : null);
+      },
+    );
+    const { engine } = await openMap();
+    const begin = () =>
+      engine.beginTimelapseRecording({
+        framing: "world",
+        output: { width: 1280, height: 720 },
+        colors: {} as never,
+        fonts: {} as never,
+      });
+    const date = { year: 1337, month: 4, day: 1 };
+
+    await begin();
+    mocks.names.visible = false;
+    await engine.recordTimelapseFrame(date);
+    const names = expect.objectContaining({ width: 1280, height: 640 });
+    expect(mocks.addFrame).toHaveBeenLastCalledWith(expect.anything(), date, 1, names);
+    await engine.endTimelapseRecording();
+
+    // The names are hidden now, so the next film has none.
+    await begin();
+    mocks.names.visible = true;
+    await engine.recordTimelapseFrame(date);
+    expect(mocks.addFrame).toHaveBeenLastCalledWith(expect.anything(), date, 1, undefined);
   });
 });

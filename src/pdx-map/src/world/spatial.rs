@@ -85,6 +85,10 @@ pub struct SpatialIndex {
     tile_ranges: Vec<(R16, R16)>,
     span_offsets: Vec<u32>,
     spans: Vec<Span>,
+    /// The bounds of each location's runs, `[x_min, y_min, x_max, y_max]`,
+    /// which rule out most of the locations in a tile before a search of
+    /// their runs
+    bounds: Vec<[StoredCoord; 4]>,
 }
 
 impl SpatialIndex {
@@ -177,7 +181,12 @@ impl SpatialIndex {
             .iter()
             .flat_map(|(start, end)| start.value()..=end.value())
             .map(R16::new)
-            .find(|&loc| spans_contain(self.spans_of(loc), x, y))
+            .find(|&loc| {
+                let [x_min, y_min, x_max, y_max] = self.bounds[usize::from(loc.value())];
+                (x_min..=x_max).contains(&x)
+                    && (y_min..=y_max).contains(&y)
+                    && spans_contain(self.spans_of(loc), x, y)
+            })
             .expect("every pixel belongs to a location in its tile")
     }
 
@@ -439,6 +448,22 @@ impl SpatialIndexBuilder {
                 *slot += 1;
             }
         }
+        let bounds = span_offsets
+            .windows(2)
+            .map(|pair| {
+                spans[pair[0] as usize..pair[1] as usize].iter().fold(
+                    [StoredCoord::MAX, StoredCoord::MAX, 0, 0],
+                    |[x0, y0, x1, y1], span| {
+                        [
+                            x0.min(span.x_start),
+                            y0.min(span.y),
+                            x1.max(span.x_end),
+                            y1.max(span.y),
+                        ]
+                    },
+                )
+            })
+            .collect();
 
         SpatialIndex {
             size: self.size,
@@ -448,6 +473,7 @@ impl SpatialIndexBuilder {
             tile_ranges: self.tile_ranges,
             span_offsets,
             spans,
+            bounds,
         }
     }
 
@@ -515,7 +541,9 @@ impl SpatialIndexBuilder {
 
 /// Whether one of `spans`, sorted by `(y, x_start)`, covers pixel `(x, y)`.
 fn spans_contain(spans: &[Span], x: StoredCoord, y: StoredCoord) -> bool {
-    let idx = spans.partition_point(|span| (span.y, span.x_end) < (y, x));
+    // One number for the row and the column, so that each step of the search is one comparison
+    let key = |y: StoredCoord, x: StoredCoord| u32::from(y) << 16 | u32::from(x);
+    let idx = spans.partition_point(|span| key(span.y, span.x_end) < key(y, x));
     spans
         .get(idx)
         .is_some_and(|span| span.y == y && span.x_start <= x)
@@ -751,6 +779,11 @@ mod tests {
         vec![
             world_from_grid(grid, width as u16),
             world_from_halves(vec![0, 1, 2, 3], vec![4, 5, 6, 7], 2),
+            // Wider than a byte, as real maps are
+            world_from_grid(
+                (0..2 * 600).map(|i| (i % 600 / 3 % 5) as u16).collect(),
+                600,
+            ),
         ]
     }
 
