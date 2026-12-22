@@ -163,7 +163,7 @@ fn world_viewport() -> WorldRect<u32> {
 
 #[tracing::instrument(name = "eu5.screenshot.render", skip_all)]
 fn draw(gpu: &GpuContext, save: PreparedSave) -> Result<Vec<u8>, ScreenshotError> {
-    let mut renderer = HeadlessMapRenderer::new(gpu.clone(), save.tiles)?;
+    let mut renderer = HeadlessMapRenderer::new(gpu.clone(), save.tiles);
     renderer.update_locations(&save.locations);
     renderer.add_layer(DateLayer::new(save.date, 2));
 
@@ -180,7 +180,6 @@ fn draw(gpu: &GpuContext, save: PreparedSave) -> Result<Vec<u8>, ScreenshotError
     for (source, destination) in capture.rows().zip(rgba.chunks_exact_mut(stride)) {
         destination.copy_from_slice(source);
     }
-    capture.finish();
 
     Ok(crate::encode::encode_webp(rgba, OUTPUT_SIZE)?)
 }

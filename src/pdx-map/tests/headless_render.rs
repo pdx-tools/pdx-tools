@@ -212,14 +212,7 @@ fn soft_edge(fill: [u8; 3]) -> [u8; 3] {
 /// tests make one device and share it.
 fn shared_gpu() -> Option<GpuContext> {
     static GPU: OnceLock<Option<GpuContext>> = OnceLock::new();
-    GPU.get_or_init(|| {
-        tokio::runtime::Builder::new_current_thread()
-            .build()
-            .unwrap()
-            .block_on(GpuContext::new())
-            .ok()
-    })
-    .clone()
+    GPU.get_or_init(|| GpuContext::new().ok()).clone()
 }
 
 fn render(
@@ -265,7 +258,6 @@ fn render_flagged(
     let bounds = ViewportBounds::new(rect);
     let buffer = renderer.capture_viewport(bounds, surface).unwrap();
     let rgba: Vec<u8> = buffer.rows().flat_map(|r| r.iter().copied()).collect();
-    buffer.finish();
     Some(Frame {
         width: surface.width,
         rgba,
@@ -278,7 +270,7 @@ fn headless(west: &[R16], east: &[R16], arrays: &LocationArrays) -> Option<Headl
     let tiles = gpu.upload_world_tiles(&WorldTiles::from_rows(WorldRows::new(
         0, west, east, HEMI_WIDTH,
     )));
-    let mut renderer = HeadlessMapRenderer::new(gpu, tiles).unwrap();
+    let mut renderer = HeadlessMapRenderer::new(gpu, tiles);
     renderer.update_locations(arrays);
     Some(renderer)
 }
@@ -592,7 +584,6 @@ fn focused_outline_looks_past_the_owner_edge() {
             let surface = PhysicalSize::new(HEMI_W * 4, HEMI_H * 2);
             let buffer = renderer.capture_viewport(bounds, surface).unwrap();
             let rgba: Vec<u8> = buffer.rows().flat_map(|r| r.iter().copied()).collect();
-            buffer.finish();
             Frame {
                 width: surface.width,
                 rgba,
@@ -633,7 +624,6 @@ fn selection_dims_softens_and_shades_owner_borders() {
             let surface = PhysicalSize::new(HEMI_W * 2, HEMI_H);
             let buffer = renderer.capture_viewport(bounds, surface).unwrap();
             let rgba: Vec<u8> = buffer.rows().flat_map(|r| r.iter().copied()).collect();
-            buffer.finish();
             Frame {
                 width: surface.width,
                 rgba,
@@ -672,7 +662,6 @@ fn dimmed_sea_stays_below_dimmed_land() {
         let surface = PhysicalSize::new(HEMI_W * 2, HEMI_H);
         let buffer = renderer.capture_viewport(bounds, surface).unwrap();
         let rgba: Vec<u8> = buffer.rows().flat_map(|r| r.iter().copied()).collect();
-        buffer.finish();
         Frame {
             width: surface.width,
             rgba,
@@ -719,8 +708,7 @@ fn locations_past_the_first_texture_row_keep_their_colors() {
 
     let frame = {
         let gpu = or_skip!(shared_gpu());
-        let mut renderer =
-            HeadlessMapRenderer::new(gpu.clone(), gpu.upload_world_tiles(&tiles)).unwrap();
+        let mut renderer = HeadlessMapRenderer::new(gpu.clone(), gpu.upload_world_tiles(&tiles));
         renderer.update_locations(&arrays);
         renderer.set_location_borders(false);
         renderer.set_owner_borders(false);
@@ -763,7 +751,6 @@ fn upscaled(id: fn(u32, u32) -> u16, x: f32, y: f32, scale: u32) -> Option<Frame
     let surface = PhysicalSize::new(VIEW * scale, VIEW * scale);
     let buffer = renderer.capture_viewport(bounds, surface).unwrap();
     let rgba: Vec<u8> = buffer.rows().flat_map(|r| r.iter().copied()).collect();
-    buffer.finish();
     Some(Frame {
         width: surface.width,
         rgba,
@@ -942,7 +929,6 @@ fn labels_stand_in_the_world() {
         let surface = PhysicalSize::new(80, 32);
         let buffer = renderer.capture_viewport(bounds, surface).unwrap();
         let rgba: Vec<u8> = buffer.rows().flat_map(|r| r.iter().copied()).collect();
-        buffer.finish();
         Frame {
             width: surface.width,
             rgba,

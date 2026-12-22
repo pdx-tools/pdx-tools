@@ -8,7 +8,6 @@ anyhow = { workspace = true }
 clap = { workspace = true, features = ["derive"] }
 image = { workspace = true, features = ["png", "bmp"] }
 pdx-map = { workspace = true, features = ["render"] }
-tokio = { workspace = true, features = ["rt"] }
 
 [dev-dependencies]
 rstest = { workspace = true }

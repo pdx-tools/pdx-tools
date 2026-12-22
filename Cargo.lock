@@ -3005,7 +3005,6 @@ dependencies = [
  "rayon",
  "serde",
  "serde_json",
- "tokio",
  "tracing",
  "tracing-subscriber",
  "walkdir 3.1.1",
@@ -3082,8 +3081,8 @@ dependencies = [
  "bytemuck",
  "futures-channel",
  "image",
+ "pollster",
  "serde",
- "tokio",
  "tracing",
  "wasm-bindgen",
  "wgpu",
@@ -3099,7 +3098,6 @@ dependencies = [
  "image",
  "pdx-map",
  "rstest",
- "tokio",
 ]
 
 [[package]]
@@ -3277,6 +3275,12 @@ dependencies = [
  "rustix 1.1.4",
  "windows-sys 0.61.2",
 ]
+
+[[package]]
+name = "pollster"
+version = "1.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7e9b9cf600136f5b976fbc5727d58c26e1ecab8ee23088d44ef1c7af793550ab"
 
 [[package]]
 name = "portable-atomic"

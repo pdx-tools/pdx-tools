@@ -89,6 +89,7 @@ pdx-save-codec = { path = "src/pdx-save-codec", default-features = false }
 pdx-screenshot = { path = "src/pdx-screenshot" }
 pdx-tokens = { path = "src/pdx-tokens" }
 pdx-zstd = { path = "src/pdx-zstd", default-features = false }
+pollster = "1.0"
 rand = "0.10"
 rawbmp = { path = "src/rawbmp" }
 rawzip = "0.5.3"

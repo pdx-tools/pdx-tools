@@ -53,19 +53,19 @@ impl HeadlessMapRenderer {
         feature = "tracing",
         tracing::instrument(name = "pdx-map.headless.new", skip(gpu, world), level = "info")
     )]
-    pub fn new(gpu: GpuContext, world: GpuWorldTiles) -> Result<HeadlessMapRenderer, RenderError> {
+    pub fn new(gpu: GpuContext, world: GpuWorldTiles) -> Self {
         let renderer = MapRenderer::new(&gpu, world.hemisphere_size());
         let resources = MapResources::new(&gpu, world);
         let mut scene = MapScene::new(renderer, resources);
         scene.config_mut().disable_interactions();
-        Ok(HeadlessMapRenderer {
+        Self {
             gpu,
             scene,
             target: None,
             staging_buffer: None,
             target_config: offscreen_surface_config(1, 1, HEADLESS_FORMAT),
             scale_factor: 1.0,
-        })
+        }
     }
 
     /// Set the scale factor of the display to simulate.
@@ -114,7 +114,6 @@ impl HeadlessMapRenderer {
             let view = self.render(bounds, false)?;
             let strip_bytes = strip.width as usize * 4;
             image.write_strip(strip, view.rows().map(|row| &row[..strip_bytes]));
-            view.finish();
         }
         Ok(image.into_inner())
     }
@@ -275,7 +274,7 @@ impl HeadlessMapRenderer {
             },
         );
 
-        queue.submit(Some(encoder.finish()));
+        let submission = queue.submit(Some(encoder.finish()));
 
         // Read back results
         let buffer_slice = staging_buffer.slice(..buffer_size);
@@ -284,9 +283,10 @@ impl HeadlessMapRenderer {
             let _ = sender.send(result);
         });
 
-        self.scene
-            .device()
-            .poll(wgpu::PollType::wait_indefinitely())?;
+        self.scene.device().poll(wgpu::PollType::Wait {
+            submission_index: submission,
+            timeout: None,
+        })?;
         // Renders on other threads share the device, and one of their polls can
         // still be running the callback of this buffer
         receiver.recv()??;
@@ -329,16 +329,18 @@ impl HeadlessMapRenderer {
     }
 }
 
+/// The RGBA rows of a capture, read straight from the mapped GPU buffer.
 #[derive(Debug)]
 pub struct PdxBufferView<'a> {
     buffer: &'a wgpu::Buffer,
+    // An option so that the drop can release it before the unmap
     view: Option<wgpu::BufferView>,
     width: u32,
     stride: u32,
 }
 
 impl<'a> PdxBufferView<'a> {
-    pub fn new(buffer: &'a wgpu::Buffer, view: wgpu::BufferView, width: u32, stride: u32) -> Self {
+    fn new(buffer: &'a wgpu::Buffer, view: wgpu::BufferView, width: u32, stride: u32) -> Self {
         Self {
             buffer,
             view: Some(view),
@@ -351,26 +353,16 @@ impl<'a> PdxBufferView<'a> {
         let unpadded_bytes = (self.width * 4) as usize;
         self.view
             .as_ref()
-            .expect("buffer is not finished")
+            .expect("the view to be mapped until the drop")
             .chunks_exact(self.stride as usize)
             .map(move |row| &row[..unpadded_bytes])
-    }
-
-    pub fn finish(mut self) {
-        self.finish_internal();
-    }
-
-    fn finish_internal(&mut self) {
-        if let Some(view) = self.view.take() {
-            drop(view);
-            self.buffer.unmap();
-        }
     }
 }
 
 impl Drop for PdxBufferView<'_> {
     fn drop(&mut self) {
-        self.finish_internal();
+        self.view = None;
+        self.buffer.unmap();
     }
 }
 

@@ -218,11 +218,7 @@ fn main() -> Result<()> {
     );
 
     let start = Instant::now();
-    let gpu = tokio::runtime::Builder::new_current_thread()
-        .build()
-        .context("Failed to build single-threaded Tokio runtime")?
-        .block_on(pdx_map::GpuContext::new())
-        .context("Failed to initialize GPU context")?;
+    let gpu = pdx_map::GpuContext::new().context("Failed to initialize GPU context")?;
     println!(
         "Initialized GPU context ({:.2}s)",
         start.elapsed().as_secs_f64()
@@ -236,7 +232,7 @@ fn main() -> Result<()> {
         start.elapsed().as_secs_f64()
     );
     let start = Instant::now();
-    let mut renderer = pdx_map::HeadlessMapRenderer::new(gpu, tiles)?;
+    let mut renderer = pdx_map::HeadlessMapRenderer::new(gpu, tiles);
     renderer.update_locations(&location_arrays);
     renderer.set_location_borders(!args.no_location_borders);
     renderer.set_owner_borders(!args.no_owner_borders);

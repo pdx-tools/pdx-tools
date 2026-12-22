@@ -337,15 +337,21 @@ pub struct GpuContext {
 }
 
 impl GpuContext {
-    /// Create a new headless GPU context for map rendering
+    /// Open the GPU for headless rendering. Blocks while the driver starts.
+    ///
+    /// Browsers open their GPU with [`GpuSurfaceContext::new`], as they cannot
+    /// block.
+    #[cfg(not(target_family = "wasm"))]
     #[cfg_attr(
         feature = "tracing",
         tracing::instrument(name = "pdx-map.gpu.acquire", skip_all, level = "info")
     )]
-    pub async fn new() -> Result<Self, RenderError> {
+    pub fn new() -> Result<Self, RenderError> {
         let instance = Self::create_instance();
-        let adapter = Self::request_adapter(&instance, None).await?;
-        Self::from_instance_and_adapter(instance, adapter).await
+        pollster::block_on(async {
+            let adapter = Self::request_adapter(&instance, None).await?;
+            Self::from_instance_and_adapter(instance, adapter).await
+        })
     }
 
     /// Upload the tiles of a world

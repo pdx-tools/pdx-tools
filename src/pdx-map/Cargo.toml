@@ -6,7 +6,7 @@ edition = "2024"
 [features]
 default = ["render", "interaction"]
 interaction = []
-render = ["dep:wgpu", "dep:futures-channel"]
+render = ["dep:wgpu", "dep:futures-channel", "dep:pollster"]
 tracing = ["dep:tracing"]
 date-layer = ["render"]
 # In browsers, draw with WebGL2 instead of WebGPU. This makes the wasm much
@@ -23,8 +23,10 @@ wgpu = { workspace = true, optional = true }
 
 [dev-dependencies]
 image = { workspace = true, features = ["bmp", "png"] }
-tokio = { workspace = true, features = ["rt"] }
 winit = { workspace = true }
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+pollster = { workspace = true, optional = true }
 
 [target.'cfg(target_family = "wasm")'.dependencies]
 wasm-bindgen = { workspace = true, default-features = false }

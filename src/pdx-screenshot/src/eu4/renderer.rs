@@ -125,8 +125,7 @@ pub fn render_screenshot(
     } else {
         output_size
     };
-    let mut renderer = HeadlessMapRenderer::new(gpu.clone(), patch_assets.tiles.clone())
-        .map_err(ScreenshotError::CreateRenderer)?;
+    let mut renderer = HeadlessMapRenderer::new(gpu.clone(), patch_assets.tiles.clone());
 
     let date_scale = ((map_image_size.height / 400).max(1)) * 2;
 
@@ -148,7 +147,6 @@ pub fn render_screenshot(
     {
         dst.copy_from_slice(src);
     }
-    viewport_data.finish();
 
     // The band below the map continues the ocean, so the seam is invisible.
     let ocean_row = super::colors::OCEAN.repeat(output_size.width as usize);

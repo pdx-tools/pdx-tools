@@ -4,16 +4,13 @@ use axum::{
     response::IntoResponse,
 };
 use pdx_screenshot::{GpuContext, RenderError, eu4::ScreenshotError};
-use tokio::{runtime::Handle, sync::OnceCell, task::block_in_place};
+use tokio::{sync::OnceCell, task::block_in_place};
 
 /// The GPU that all screenshots share, opened by the first one.
 async fn gpu() -> Result<&'static GpuContext, RenderError> {
     static GPU: OnceCell<GpuContext> = OnceCell::const_new();
-    // Native drivers open the device inside the first poll of the future
-    GPU.get_or_try_init(|| async {
-        block_in_place(|| Handle::current().block_on(GpuContext::new()))
-    })
-    .await
+    GPU.get_or_try_init(|| async { block_in_place(GpuContext::new) })
+        .await
 }
 
 fn error_response(err: ScreenshotError) -> (StatusCode, String) {
@@ -27,13 +24,6 @@ fn error_response(err: ScreenshotError) -> (StatusCode, String) {
             (
                 StatusCode::BAD_REQUEST,
                 format!("Unsupported EU4 minor version: {v}"),
-            )
-        }
-        ScreenshotError::CreateRenderer(e) => {
-            tracing::error!(error = %e, "screenshot renderer creation failed");
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Failed to render screenshot".to_string(),
             )
         }
         ScreenshotError::CaptureViewport(e) => {

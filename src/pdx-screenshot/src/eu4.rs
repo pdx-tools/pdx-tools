@@ -14,8 +14,6 @@ pub enum ScreenshotError {
     Parse(#[from] eu4game::Eu4GameError),
     #[error("unsupported EU4 minor version: {0}")]
     UnsupportedVersion(u16),
-    #[error("failed to create headless renderer")]
-    CreateRenderer(#[source] pdx_map::RenderError),
     #[error("failed to capture viewport")]
     CaptureViewport(#[source] pdx_map::RenderError),
     #[error(transparent)]
