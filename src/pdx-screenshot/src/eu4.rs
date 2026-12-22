@@ -3,6 +3,8 @@ mod renderer;
 mod save;
 mod viewport;
 
+use eu4game::game::{Game, LATEST_MINOR, Release, save_release};
+use eu4game_data::RELEASES;
 pub use pdx_map::GpuContext;
 use pdx_map::{GpuWorldTiles, WorldTiles};
 use std::sync::OnceLock;
@@ -31,11 +33,13 @@ struct PatchScreenshotAssets {
 /// Render an EU4 save file to a WebP image. Returns the WebP-encoded bytes.
 pub async fn render(gpu: &GpuContext, data: &[u8]) -> Result<Vec<u8>, ScreenshotError> {
     let parsed = save::ParsedSave::parse(data)?;
-    let minor_version = parsed.minor_version();
+    let minor_version = parsed.meta().savegame_version.second;
+    let release = save_release(parsed.meta())
+        .filter(|_| minor_version <= LATEST_MINOR)
+        .ok_or(ScreenshotError::UnsupportedVersion(minor_version))?;
 
-    let patch_assets = load_patch_assets(gpu, minor_version)?;
-
-    let game = eu4game::game::Game::embedded(minor_version);
+    let patch_assets = load_patch_assets(gpu, release);
+    let game = Game::embedded(release);
     let image_buffer = renderer::render_screenshot(parsed, gpu, patch_assets, &game).await?;
 
     Ok(crate::encode::encode_webp(
@@ -44,25 +48,16 @@ pub async fn render(gpu: &GpuContext, data: &[u8]) -> Result<Vec<u8>, Screenshot
     )?)
 }
 
-/// The assets of a patch, built on first use. The map stays on the GPU of
+/// The assets of a release, built on first use. The map stays on the GPU of
 /// the first call, so every call must pass the same `gpu`.
-fn load_patch_assets(
-    gpu: &GpuContext,
-    minor_version: u16,
-) -> Result<&'static PatchScreenshotAssets, ScreenshotError> {
-    static PATCH_SLOTS: [OnceLock<PatchScreenshotAssets>; eu4game_data::LATEST_MINOR as usize + 1] =
-        [const { OnceLock::new() }; eu4game_data::LATEST_MINOR as usize + 1];
-
-    let slot = PATCH_SLOTS
-        .get(minor_version as usize)
-        .ok_or(ScreenshotError::UnsupportedVersion(minor_version))?;
-
-    Ok(slot.get_or_init(|| build_patch_assets(gpu, minor_version)))
+fn load_patch_assets(gpu: &GpuContext, release: &Release) -> &'static PatchScreenshotAssets {
+    static SLOTS: [OnceLock<PatchScreenshotAssets>; RELEASES.len()] =
+        [const { OnceLock::new() }; RELEASES.len()];
+    SLOTS[release.index()].get_or_init(|| build_patch_assets(gpu, release))
 }
 
-fn build_patch_assets(gpu: &GpuContext, minor_version: u16) -> PatchScreenshotAssets {
-    let raw = eu4game_data::screenshot_assets(minor_version);
-    let color_index = bytes_to_u16(raw.color_index);
+fn build_patch_assets(gpu: &GpuContext, release: &Release) -> PatchScreenshotAssets {
+    let color_index = bytes_to_u16(release.color_index);
     let color_count = color_index
         .iter()
         .copied()
@@ -70,7 +65,7 @@ fn build_patch_assets(gpu: &GpuContext, minor_version: u16) -> PatchScreenshotAs
         .map(|x| x as usize + 1)
         .unwrap_or(0);
 
-    let bytes = pdx_zstd::decode_all(raw.tiles_zst)
+    let bytes = pdx_zstd::decode_all(release.tiles_zst)
         .unwrap_or_else(|e| panic!("failed to decode embedded EU4 map tiles: {e}"));
     let tiles = WorldTiles::from_le_bytes(viewport::EU4_HEMISPHERE_SIZE, &bytes)
         .unwrap_or_else(|e| panic!("embedded EU4 map tiles are invalid: {e}"));

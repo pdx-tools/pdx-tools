@@ -1,5 +1,5 @@
 use eu4game::shared::{Eu4Parser, Eu4SaveOutput};
-use eu4save::{PdsDate, query::Query};
+use eu4save::{PdsDate, models::Meta, query::Query};
 
 use super::ScreenshotError;
 
@@ -21,8 +21,8 @@ impl ParsedSave {
         Ok(Self { query })
     }
 
-    pub fn minor_version(&self) -> u16 {
-        self.query.save().meta.savegame_version.second
+    pub fn meta(&self) -> &Meta {
+        &self.query.save().meta
     }
 
     pub fn is_multiplayer(&self) -> bool {

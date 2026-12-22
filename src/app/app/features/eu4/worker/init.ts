@@ -7,7 +7,6 @@ import type * as mod from "@/wasm/wasm_eu4";
 import { fetchOk } from "@/lib/fetch";
 import type { Eu4SaveInput } from "../store";
 import { resetTimelineCursor } from "./timeline";
-import type { GameVersion } from "@/lib/game_gen";
 
 export const initializeWasm = wasm.initializeModule;
 export async function fetchData(save: Eu4SaveInput) {
@@ -32,23 +31,17 @@ export async function fetchData(save: Eu4SaveInput) {
   }
 }
 
-export function eu4GameParse(
-  gameVersion: GameVersion,
-  gameData: Uint8Array,
-  provinceIdToColorIndex: Uint16Array,
-) {
+export function eu4GameParse(gameData: Uint8Array, provinceIdToColorIndex: Uint16Array) {
   const data = wasm.takeStash();
-  wasm.save = wasm.module.parse_save(data, gameVersion, gameData, provinceIdToColorIndex);
+  wasm.save = wasm.module.parse_save(data, gameData, provinceIdToColorIndex);
   const meta = getMeta(wasm.save);
   const achievements = wasm.save.get_achievements();
   const defaultSelectedTag = eu4DefaultSelectedTag(meta);
   return { meta, achievements, defaultSelectedTag };
 }
 
-export function parseMeta() {
-  const meta = wasm.module.parse_meta(wasm.viewStash());
-  const version = `${meta.savegame_version.first}.${meta.savegame_version.second}`;
-  return { meta, version };
+export function saveRelease() {
+  return wasm.module.save_release(wasm.viewStash());
 }
 
 export type EnhancedMeta = ReturnType<typeof getMeta>;

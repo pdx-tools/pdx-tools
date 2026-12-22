@@ -62,8 +62,8 @@ fn workspace(name: &str) -> Eu4Workspace<'static> {
 }
 
 fn color_index(ws: &Eu4Workspace) -> Vec<usize> {
-    let minor = ws.meta().savegame_version.second;
-    eu4game_data::screenshot_assets(minor)
+    eu4game::game::save_release(ws.meta())
+        .unwrap()
         .color_index
         .as_chunks::<2>()
         .0

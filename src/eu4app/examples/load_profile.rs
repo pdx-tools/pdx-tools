@@ -33,7 +33,7 @@
 //! after every step, not only the last one. Outputs that come from a std
 //! `HashMap` or `HashSet` change order between runs and are not digested.
 use std::alloc::{GlobalAlloc, Layout, System};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
@@ -43,7 +43,7 @@ use eu4app::{
     AiTagsState, Eu4Workspace, MapPayload, MapPayloadKind, Reparse, TagFilter, TagsState,
     TimelineKind,
 };
-use eu4game::game::Game;
+use eu4game::game::{Game, save_release};
 use eu4game::shared::Eu4Parser;
 use eu4save::CountryTag;
 use highway::{HighwayHash, HighwayHasher, Key};
@@ -132,34 +132,6 @@ fn json_digest(value: &impl serde::Serialize) -> u64 {
 
 fn read(path: &Path, hint: &str) -> Vec<u8> {
     std::fs::read(path).unwrap_or_else(|e| panic!("{}: {e}{hint}", path.display()))
-}
-
-/// The game data directory of a minor version, or of the latest version when
-/// the assets do not have it, as the web app picks.
-fn game_dir(minor: u16) -> PathBuf {
-    let root = Path::new(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../assets/game/eu4"
-    ));
-    let exact = root.join(format!("1.{minor}"));
-    if exact.join("data.bin").exists() {
-        return exact;
-    }
-    std::fs::read_dir(root)
-        .into_iter()
-        .flatten()
-        .filter_map(|entry| entry.ok().map(|x| x.path()))
-        .filter(|path| path.join("data.bin").exists())
-        .max_by_key(|path| {
-            let name = path.file_name().unwrap().to_string_lossy();
-            name.strip_prefix("1.").and_then(|x| x.parse::<u16>().ok())
-        })
-        .unwrap_or_else(|| {
-            panic!(
-                "{}: no game data; compile it with `mise run assets:compile`",
-                root.display()
-            )
-        })
 }
 
 /// Import the saves as the analysis worker does, append their snapshots as
@@ -308,7 +280,10 @@ fn main() {
         return;
     }
 
-    let dir = game_dir(meta.savegame_version.second);
+    let release =
+        save_release(&meta).expect("game data; compile it with `mise run assets:compile`");
+    let assets = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/game/eu4");
+    let dir = Path::new(assets).join(release.name);
     let game_zst = read(&dir.join("data.bin"), "");
     let color_index: Vec<u16> = read(&dir.join("map/color-index.bin"), "")
         .as_chunks::<2>()
@@ -317,12 +292,14 @@ fn main() {
         .map(|&x| u16::from_le_bytes(x))
         .collect();
 
-    let name = dir.file_name().unwrap().to_str().unwrap();
-    let minor: u16 = name.split_once('.').unwrap().1.parse().unwrap();
     let s = stage("game data decode");
-    let game = Game::from_compressed(minor, &game_zst).unwrap().unwrap();
+    let game = Game::from_compressed(release, &game_zst).unwrap();
     s.end();
-    eprintln!("  game data {name} compressed bytes={}", game_zst.len());
+    eprintln!(
+        "  game data {} compressed bytes={}",
+        release.name,
+        game_zst.len()
+    );
 
     let s = stage("workspace new");
     let mut ws = Eu4Workspace::new(parsed.save, parsed.encoding, game, color_index);
