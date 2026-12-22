@@ -257,9 +257,10 @@ export async function look(context: () => WatchContext | null): Promise<boolean>
   // The game renames its autosaves. Read again, those of a forgotten campaign would come back.
   const gone = new Map<string, boolean>();
   for (const [stamp, kept] of done) {
-    if (current.listed.has(stamp) || locked.some((name) => stamp.endsWith(`~${name}`))) continue;
+    if (current.listed.has(stamp)) continue;
     gone.set(writeOf(stamp), kept);
-    done.delete(stamp);
+    // A locked file can still be the one that was read.
+    if (!locked.some((name) => stamp.endsWith(`~${name}`))) done.delete(stamp);
   }
   for (const stamp of current.listed.keys()) {
     const kept = gone.get(writeOf(stamp));

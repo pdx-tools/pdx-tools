@@ -56,7 +56,7 @@ it("uses the newly selected file to recover from an unreadable reference", async
 });
 
 it("reads an EU4 save from its copy, and keeps it again when it is selected again", async () => {
-  const copies = [1, 2].map((i) => ({ file: save("a.eu4", 1), copyName: `copy ${i}` }));
+  const copies = [1, 2, 3].map((i) => ({ file: save("a.eu4", 1), copyName: `copy ${i}` }));
   const reader = vi.fn(async () => ({
     identity: identity(),
     kept: copies[reader.mock.calls.length - 1],
@@ -75,6 +75,9 @@ it("reads an EU4 save from its copy, and keeps it again when it is selected agai
   // Its campaign was forgotten since, so it needs a new copy.
   const [{ read: second }] = registry.register("eu4", [save("a.eu4", 1)]);
   expect(await second).toMatchObject({ id: entry.id, file: copies[1].file, kept: "copy 2" });
+  // Also when the game renamed it.
+  const [{ read: third }] = registry.register("eu4", [save("old_a.eu4", 1)]);
+  expect(await third).toMatchObject({ id: entry.id, file: copies[2].file, kept: "copy 3" });
 });
 
 it("lists a save once when it is selected again under another time", async () => {

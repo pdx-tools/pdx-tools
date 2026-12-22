@@ -260,6 +260,10 @@ it("does not read a file again that was locked for a while", async () => {
   await looks();
   files.set("a.eu4", file);
   await looks();
+  // The game renames it, and has the next one locked while it writes.
+  write("old_a.eu4", "c", 1);
+  files.set("a.eu4", null);
+  await looks();
   expect(read()).toEqual(["a.eu4"]);
 });
 

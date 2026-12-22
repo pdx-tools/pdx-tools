@@ -172,7 +172,8 @@ export function createLocalSaveRegistry(
         store.setState({ entries: entries.filter((x) => x.id !== id) });
       }
       if (kept) ids.set(kept.file, into);
-      update = listed?.kept && listed.problem === null ? {} : save;
+      // A new copy can replace one that another tab forgot.
+      update = !kept && listed?.kept && listed.problem === null ? {} : save;
     } catch (error) {
       const missing = !(await isReadable(file));
       update = { kept: notKept, problem: missing ? "missing" : "unreadable" };

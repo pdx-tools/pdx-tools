@@ -39,6 +39,7 @@ function useEu5OpenSave(input: Eu5SaveInput): OpenSave | null {
   const multiplayer = useEu5Multiplayer();
   const date = useEu5SaveDate();
   const name = useSaveFilename();
+  const entryId = localSaveRegistry.useEntryId(input.kind === "server" ? null : input.file);
 
   return useMemo((): OpenSave | null => {
     if (playthroughId === null) return null;
@@ -51,9 +52,9 @@ function useEu5OpenSave(input: Eu5SaveInput): OpenSave | null {
       source:
         input.kind === "server"
           ? { kind: "upload", saveId: input.saveId, uploaderId: input.uploaderId }
-          : localSaveRegistry.sourceFor(input.file),
+          : { kind: "local", file: input.file, entryId },
     };
-  }, [playthroughId, multiplayer, date, name, input]);
+  }, [playthroughId, multiplayer, date, name, input, entryId]);
 }
 
 export function Eu5CampaignProvider({ children }: { children: React.ReactNode }) {
