@@ -15,7 +15,9 @@ export const DownloadButton = () => {
   const local = useOpenLocalSave();
   const { isLoading: loading, run: download } = useTriggeredAction({
     action: async () => {
-      const raw = await getEu4Worker().getRawData();
+      const raw = local
+        ? new Uint8Array(await local.file.arrayBuffer())
+        : await getEu4Worker().getRawData();
       const compression = createCompressionWorker();
       const data = await compression.download(raw).finally(() => compression.release());
       emitEvent({ kind: "Save downloaded", game: "eu4" });

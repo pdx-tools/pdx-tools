@@ -4,30 +4,32 @@ import type { AchievementsScore } from "../types/models";
 import { wasm } from "./common";
 import type * as mod from "@/wasm/wasm_eu4";
 import { fetchOk } from "@/lib/fetch";
+import { check } from "@/lib/isPresent";
 import type { Eu4SaveInput } from "../store";
 import type { GameVersion } from "@/lib/game_gen";
 
 export const initializeWasm = wasm.initializeModule;
 
-/** The save that opens. The parser reads it a part at a time when it is text. */
-let opening = new Blob();
+type Opening = { data: Blob; from: Parameters<typeof wasm.follow>[0] };
 
-export async function fetchData(save: Eu4SaveInput) {
-  switch (save.kind) {
-    case "file": {
-      // It fails when the file is gone.
-      await save.file.slice(0, 1).arrayBuffer();
-      opening = save.file;
-      wasm.follow({ kind: "file", file: save.file });
-      return;
-    }
-    case "server": {
-      const url = `/api/saves/${save.saveId}/file`;
-      opening = await fetchOk(url).then((x) => x.blob());
-      wasm.follow({ kind: "remote", url });
-      return;
-    }
+/** The save that opens. The one before it stays the open save until this one is parsed. */
+let opening: Opening | undefined;
+
+/** `copy` is of a file that the game wrote over since. */
+export async function fetchData(save: Eu4SaveInput, copy?: File) {
+  opening = await openSave(save, copy);
+}
+
+async function openSave(save: Eu4SaveInput, copy?: File): Promise<Opening> {
+  if (save.kind === "server") {
+    const url = `/api/saves/${save.saveId}/file`;
+    return { data: await fetchOk(url).then((x) => x.blob()), from: { kind: "remote", url } };
   }
+  const file = copy ?? save.file;
+  // A plain save can have 500 MB, so the parser reads it a part at a time.
+  const isPlain = /^EU4(txt|bin)/.test(await file.slice(0, 6).text());
+  const data = isPlain ? file : new Blob([await file.arrayBuffer()]);
+  return { data, from: { kind: "file", file: save.file, copy } };
 }
 
 export function eu4GameParse(
@@ -35,8 +37,10 @@ export function eu4GameParse(
   gameData: Uint8Array,
   provinceIdToColorIndex: Uint16Array,
 ) {
-  wasm.save = wasm.module.parse_save(opening, gameVersion, gameData, provinceIdToColorIndex);
-  opening = new Blob();
+  const { data, from } = check(opening);
+  wasm.save = wasm.module.parse_save(data, gameVersion, gameData, provinceIdToColorIndex);
+  wasm.follow(from);
+  opening = undefined;
   const meta = getMeta(wasm.save);
   const achievements = wasm.save.get_achievements();
   const defaultSelectedTag = eu4DefaultSelectedTag(meta);
@@ -44,7 +48,7 @@ export function eu4GameParse(
 }
 
 export function parseMeta() {
-  const meta = wasm.module.parse_meta(opening);
+  const meta = wasm.module.parse_meta(check(opening).data);
   const version = `${meta.savegame_version.first}.${meta.savegame_version.second}`;
   return { meta, version };
 }
