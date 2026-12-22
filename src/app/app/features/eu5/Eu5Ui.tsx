@@ -37,6 +37,7 @@ import { Eu5ErrorDisplay } from "./Eu5ErrorDisplay";
 import { Eu5Toolbar } from "./Eu5Toolbar";
 import { Eu5SelectionPill } from "./Eu5SelectionPill";
 import { BoxSelectOverlay } from "./BoxSelectOverlay";
+import { useMapNamesKey } from "./useMapNamesKey";
 import { TimelineBar } from "./timeline/TimelineBar";
 import { useCanvasCourierSurface } from "@/lib/canvas_courier";
 import type { CanvasCourierHost } from "@/lib/canvas_courier";
@@ -164,6 +165,8 @@ const Eu5UiContent = ({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [engine, busy, preview]);
+
+  useMapNamesKey(busy);
 
   useEffect(() => {
     host.setCursor(cursorHint);

@@ -9,7 +9,7 @@ import type {
 import { loadMapWasm } from "./map-wasm";
 import { proxy, expose } from "comlink";
 import { formatInt } from "@/lib/format";
-import type { ScreenshotOverlayData, SelectionOp, TableCell } from "@/wasm/wasm_eu5";
+import type { MapName, ScreenshotOverlayData, SelectionOp, TableCell } from "@/wasm/wasm_eu5";
 import {
   SharedCanvasInputReader,
   SharedCanvasEventType,
@@ -32,6 +32,8 @@ import type {
   TimelapseFrameTiming,
 } from "@pdx.tools/timelapse";
 import type { Eu5DateComponents } from "@/wasm/wasm_eu5";
+import { MapNameLayer } from "./nameLayer";
+import type { PlacedNames } from "./nameLayer";
 
 // Reverse lookup: numeric WebKeyCode value → string key code name
 const webKeyCodeToString = Object.fromEntries(
@@ -85,6 +87,15 @@ let lastViewport: MapViewport | null = null;
 let newGroupingTable: Uint32Array | null = null;
 let newMapData: MapDataSync | null = null;
 
+/** The names on the map, with the land of all of them in one buffer */
+export type MapNames = {
+  names: MapName[];
+  /** The map color ids of the land of each name, in the order of the names */
+  locations: Uint16Array;
+};
+
+const NO_NAMES: MapNames = { names: [], locations: new Uint16Array() };
+
 /**
  * The last buffers of the loaded save. The map shows them again when the
  * overlay clears.
@@ -94,7 +105,11 @@ const live: {
   colors?: Uint32Array;
   flags?: Uint32Array;
   groups: Uint32Array | null;
-} = { locations: null, groups: null };
+  names: MapNames;
+} = { locations: null, groups: null, names: NO_NAMES };
+
+/** The names to show changed: new names came, or an overlay came or went. */
+let namesDirty = false;
 
 /** A snapshot that shows over the loaded save, which does not change. */
 let overlay: { colors: Uint32Array; flags: Uint32Array; groups: Uint32Array } | null = null;
@@ -116,6 +131,14 @@ type Recording = {
   encoder: TimelapseEncoder;
   /** The world rectangle every frame shows, in world units. */
   rect: { x: number; y: number; width: number; height: number };
+  /**
+   * The names over the map, or null for a film that began with the names
+   * hidden. They are drawn without the GPU, which takes several times as long
+   * for outlined letters.
+   */
+  lettering: OffscreenCanvasRenderingContext2D | null;
+  /** The names of the last frame, whose places the next one keeps. */
+  placed?: PlacedNames;
 };
 
 export type { TimelapseFile, TimelapseFrameTiming };
@@ -140,6 +163,8 @@ async function presentOverlay(frame: OverlayFrame): Promise<boolean> {
   presentationToken = frame.token;
   overlay = { colors: frame.colors, flags: frame.flags, groups: frame.groups };
   overlayDirty = true;
+  // The names are those of the loaded save, so they do not show over a snapshot.
+  namesDirty = true;
   // The live buffers are kept, and go to the GPU when the overlay clears.
   newMapData = null;
   newGroupingTable = null;
@@ -153,6 +178,7 @@ async function clearOverlay(token: number) {
   if (!overlay) return;
   overlay = null;
   overlayDirty = false;
+  namesDirty = true;
   newLocations = live.locations;
   newMapData = { colors: live.colors, flags: live.flags };
   newGroupingTable = live.groups;
@@ -164,14 +190,19 @@ const mapGameEndpoint = () => {
     async syncSave({
       locations,
       groupingTable,
+      names,
     }: {
       locations: Uint32Array;
       groupingTable: Uint32Array;
+      /** None while the save is still loading its text */
+      names?: MapNames;
     }) {
       live.locations = locations;
       live.groups = groupingTable;
       live.colors = undefined;
       live.flags = undefined;
+      live.names = names ?? NO_NAMES;
+      namesDirty = true;
       newLocations = locations;
       newGroupingTable = overlay ? null : groupingTable;
       newMapData = null;
@@ -185,6 +216,10 @@ const mapGameEndpoint = () => {
     async syncMapData(data: MapDataSync) {
       live.colors = data.colors ?? live.colors;
       live.flags = data.flags ?? live.flags;
+      if (data.names) {
+        live.names = data.names;
+        namesDirty = true;
+      }
       if (overlay) return;
       // A later buffer replaces an earlier pending one of the same kind.
       newMapData = {
@@ -234,10 +269,12 @@ const emitCursor = (hint: CursorHint) => {
 export const createMapEngine = async (
   {
     canvas,
+    namesVisible,
     display,
     inputConfig,
   }: {
     canvas: OffscreenCanvas;
+    namesVisible: boolean;
     display: CanvasDisplay;
     inputConfig: SharedCanvasInputConfig;
   },
@@ -276,6 +313,18 @@ export const createMapEngine = async (
   }
 
   const app = await appTask;
+  const [worldWidth] = app.world_size();
+  const [atlasWidth, atlasHeight] = wasm.Eu5WasmMapRenderer.label_atlas_size();
+  const names = new MapNameLayer(display, {
+    points: app.location_points(),
+    worldWidth,
+    locationAt: (x, y) => app.location_at(x, y),
+    isWater: (id) => app.is_water(id),
+    atlas: { width: atlasWidth, height: atlasHeight },
+    loadLabel: (x, y, { width, data }) => app.load_label(x, y, width, new Uint8Array(data.buffer)),
+    showLabels: (labels) => app.show_labels(labels),
+  });
+  names.setVisible(namesVisible);
 
   // Send initial zoom level to game worker
   const initialZoom = app.get_zoom();
@@ -616,6 +665,8 @@ export const createMapEngine = async (
     if (newLocations) {
       hasLocationInformation = true;
       app.sync_location_array(newLocations);
+      // The primary colors come first in both buffers.
+      names.setColors(newLocations);
       newLocations = null;
       // The location array has colors too, so the overlay goes over it again.
       overlayDirty = overlay !== null;
@@ -627,6 +678,7 @@ export const createMapEngine = async (
     if (newMapData) {
       if (newMapData.colors) {
         app.sync_color_array(newMapData.colors);
+        names.setColors(newMapData.colors);
       }
       if (newMapData.flags) {
         app.sync_flag_array(newMapData.flags);
@@ -646,6 +698,10 @@ export const createMapEngine = async (
       app.sync_flag_array(overlay.flags);
       app.sync_grouping_table(overlay.groups);
       overlayDirty = false;
+    }
+    if (namesDirty) {
+      names.setNames(overlay ? NO_NAMES : live.names);
+      namesDirty = false;
     }
   };
 
@@ -686,9 +742,11 @@ export const createMapEngine = async (
         Math.abs(newDimensions.height - prevDimensions.height) +
         Math.abs(newDimensions.scaleFactor - prevDimensions.scaleFactor);
 
-      if (diff >= 4) {
+      // A new pixel ratio changes the size in CSS pixels, also when the canvas keeps its size.
+      if (diff >= 4 || newDimensions.scaleFactor !== prevDimensions.scaleFactor) {
         prevDimensions = { ...newDimensions };
         app.resize(newDimensions.width, newDimensions.height, newDimensions.scaleFactor);
+        names.resize(newDimensions);
       }
 
       newDimensions = null;
@@ -699,6 +757,8 @@ export const createMapEngine = async (
       updateCursorWorldPosition(lastCursorPosition.x, lastCursorPosition.y);
     }
     publishViewport();
+
+    if (lastViewport !== null) names.draw(lastViewport.viewport);
 
     // A frame is costly on a large canvas or without a GPU, so the map draws
     // only when a change to its view, data or canvas has made one due.
@@ -783,6 +843,13 @@ export const createMapEngine = async (
           );
         }
 
+        // Full resolution has the names of the half, at twice the detail.
+        const [width, height] = app.world_size();
+        const detail = output.width / (width / 2);
+        ctx.setTransform(detail, 0, 0, detail, 0, 0);
+        if (names.visible) names.drawImage(ctx, { x: 0, y: 0, width, height }, 0.5);
+        ctx.resetTransform();
+
         // Composite the small overlay canvas on top if provided
         if (overlayInfo) {
           ctx.drawImage(overlayInfo.canvas, overlayInfo.x, overlayInfo.y);
@@ -837,8 +904,12 @@ export const createMapEngine = async (
       try {
         // Loaded on demand: the muxer is large, and most sessions never record.
         const { TimelapseEncoder } = await import("@pdx.tools/timelapse/encoder");
+        const { width, height } = layout.band;
+        const lettering = names.visible
+          ? new OffscreenCanvas(width, height).getContext("2d", { willReadFrequently: true })
+          : null;
         const encoder = await TimelapseEncoder.create({ layout, output, colors, fonts, log });
-        recording = { target, encoder, rect: layout.rect };
+        recording = { target, encoder, rect: layout.rect, lettering };
       } catch (e) {
         closeExport(target);
         throw e;
@@ -865,11 +936,16 @@ export const createMapEngine = async (
       }
       const renderStart = performance.now();
       applyPendingSync();
-      const { rect, target, encoder } = recording;
+      const { rect, target, encoder, lettering } = recording;
       app.sync_screenshot_renderer(target.renderer);
       target.renderer.render_world_rect(rect.x, rect.y, rect.width, rect.height);
+      if (lettering) {
+        const { width, height } = target.canvas;
+        lettering.clearRect(0, 0, width, height);
+        recording.placed = names.drawImage(lettering, rect, width / rect.width, recording.placed);
+      }
       const renderMs = performance.now() - renderStart;
-      const encodeMs = await encoder.addFrame(target.canvas, date, repeat);
+      const encodeMs = await encoder.addFrame(target.canvas, date, repeat, lettering?.canvas);
       return { renderMs, encodeMs };
     },
 
@@ -893,6 +969,10 @@ export const createMapEngine = async (
         switch (command.kind) {
           case "setOwnerBorders": {
             app.set_owner_borders(command.enabled);
+            break;
+          }
+          case "showNames": {
+            names.setVisible(command.visible);
             break;
           }
         }
@@ -951,7 +1031,9 @@ function closeExport({ canvas, renderer }: MapExport) {
   canvas.getContext("webgl2")?.getExtension("WEBGL_lose_context")?.loseContext();
 }
 
-export type MapCommand = { kind: "setOwnerBorders"; enabled: boolean };
+export type MapCommand =
+  | { kind: "setOwnerBorders"; enabled: boolean }
+  | { kind: "showNames"; visible: boolean };
 
 /** A snapshot for the overlay, in the format of the live buffers. */
 export type OverlayFrame = {
@@ -967,6 +1049,8 @@ export type MapDataSync = {
   colors?: Uint32Array;
   /** Interaction flags. */
   flags?: Uint32Array;
+  /** The names on the map, when they changed with the colors. */
+  names?: MapNames;
 };
 
 type BoxSelectDrag = {
