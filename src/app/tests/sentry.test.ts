@@ -5,7 +5,7 @@ import { log } from "@/server-lib/logging";
 import { withCore } from "@/server-lib/middleware";
 
 const loader = vi.hoisted(() => vi.fn());
-const responded = Promise.withResolvers<void>();
+let responded: PromiseWithResolvers<void>;
 
 vi.mock("virtual:react-router/server-build", () => ({
   entry: { module: {} },
@@ -46,6 +46,7 @@ it.each([
     },
   ],
 ])("sends one Sentry event when %s", async (_name, status, message, run) => {
+  responded = Promise.withResolvers();
   vi.stubEnv("VITE_SENTRY_DSN", "https://key@sentry.example/42");
   vi.spyOn(console, "error").mockImplementation(() => {});
   const send = vi.fn(async (_url: string, _init: RequestInit) => new Response());
