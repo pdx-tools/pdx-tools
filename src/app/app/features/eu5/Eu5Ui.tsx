@@ -12,7 +12,7 @@ import "@fontsource/public-sans/vietnamese-400.css";
 import "@fontsource/public-sans/vietnamese-500.css";
 import "@fontsource/public-sans/vietnamese-600.css";
 import "@fontsource/public-sans/vietnamese-700.css";
-import { memo, useEffect, useRef } from "react";
+import { memo, useEffect } from "react";
 import { cx } from "class-variance-authority";
 import { focusRing } from "@/components/game/focusRing";
 import { Eu5ControlPanel } from "./control-panel/Eu5ControlPanel";
@@ -133,10 +133,7 @@ function saveFilename(save: Eu5SaveInput): string {
   return save.kind === "file" ? save.file.name : save.name;
 }
 
-/**
- * Inner component rendered inside Eu5StoreProvider so it can access the store.
- * Manages insight panel open state and auto-opens when selection becomes non-empty.
- */
+/** Inner component rendered inside Eu5StoreProvider so it can access the store. */
 const Eu5UiContent = ({
   cursorRef,
   host,
@@ -149,15 +146,12 @@ const Eu5UiContent = ({
 }) => {
   const insightOpen = useEu5InsightPanelOpen();
   const setInsightOpen = useSetEu5InsightPanelOpen();
-  const selectionState = useEu5SelectionState();
   const cursorHint = useEu5CursorHint();
   const engine = useEu5Engine();
-  const wasEmptyRef = useRef(true);
   const preview = useMapHistory()?.preview;
   const groupSave = useEu5GroupSave();
   const store = useEu5Context();
   const frameSelection = useFrameSelection();
-  const framedStoreRef = useRef<typeof store | null>(null);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -188,20 +182,9 @@ const Eu5UiContent = ({
     host.setCursor(cursorHint);
   }, [cursorHint, host]);
 
+  // Wait for the first layout, because the frame stays clear of the timeline bar.
   useEffect(() => {
-    const isEmpty = selectionState?.isEmpty ?? true;
-    if (!preview && !isEmpty && wasEmptyRef.current) {
-      setInsightOpen(true);
-    }
-    wasEmptyRef.current = isEmpty;
-  }, [selectionState, setInsightOpen, preview]);
-
-  // A save that opened on the players frames them one time. After the effect
-  // above, so that the frame clears the panel that it opens.
-  useEffect(() => {
-    if (!store.getState().openedOnPlayers || framedStoreRef.current === store) return;
-    framedStoreRef.current = store;
-    void frameSelection();
+    if (store.getState().openedOnPlayers) void frameSelection();
   }, [store, frameSelection]);
 
   return (

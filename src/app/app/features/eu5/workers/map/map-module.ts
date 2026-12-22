@@ -6,6 +6,7 @@ import type {
   LandGroups,
   LogLevel,
   OpeningView,
+  WasmViewportInsets,
 } from "../../../../wasm/wasm_eu5_map";
 import { loadMapWasm } from "./map-wasm";
 import { proxy, expose } from "comlink";
@@ -984,17 +985,11 @@ export const createMapEngine = async (
       app.fit_world_rect(rect.x, rect.y, rect.width, rect.height);
     },
 
-    jumpToColorId: (
-      colorId: number,
-      insets: { left: number; right: number; top: number; bottom: number },
-    ) => {
+    jumpToColorId: (colorId: number, insets: WasmViewportInsets) => {
       return app.jump_to_color_id(colorId, insets);
     },
 
-    frameLand: (
-      land: LandGroups,
-      insets: { left: number; right: number; top: number; bottom: number },
-    ) => {
+    frameLand: (land: LandGroups, insets: WasmViewportInsets) => {
       return app.frame_land(land, insets);
     },
 

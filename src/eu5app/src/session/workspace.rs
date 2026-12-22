@@ -42,7 +42,8 @@ use crate::insights::{
 use crate::overlay::{OverlayBodyConfigSource, OverlayTableSource, TableCellSource};
 use crate::presentation::{CountryRefSource, Eu5Presenter, MarketRefSource};
 use crate::selection::{
-    GroupId, GroupingTable, LocationData, SelectionAdapter, SelectionState, single_entity_scope,
+    GroupId, GroupingTable, LocationData, SelectionAdapter, SelectionPreset, SelectionState,
+    single_entity_scope,
 };
 use crate::{MapMode, models::Terrain, subject_color};
 use eu5save::hash::{FnvHashSet, FxHashMap, FxHashSet};
@@ -360,7 +361,7 @@ impl<'bump> Eu5Workspace<'bump> {
     fn recompute_derived_scope_for_kind(&mut self, kind: EntityKind) {
         // The players are countries in each map mode.
         let kind = match self.selection_state.preset() {
-            Some(crate::selection::SelectionPreset::Players) => EntityKind::Country,
+            Some(SelectionPreset::Players) => EntityKind::Country,
             None => kind,
         };
         self.refresh_followed_countries(kind);

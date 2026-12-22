@@ -1,5 +1,5 @@
 use super::*;
-use crate::selection::{SelectionOp, SelectionPreset, SelectionSet, SelectionTarget};
+use crate::selection::{SelectionOp, SelectionSet, SelectionTarget};
 use eu5save::models::{MarketId, RealCountryId};
 
 impl<'bump> Eu5Workspace<'bump> {

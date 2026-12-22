@@ -2,7 +2,6 @@ use super::*;
 use crate::ColorIdx;
 use crate::map_names::{MapNameSource, MapNameText, MapNamesSource};
 use crate::presentation::OwnedCountryName;
-use crate::selection::SelectionPreset;
 use pdx_map::{LocationBitset, R16, R16SecondaryMap, TopologyIndex};
 use std::cmp::Reverse;
 
@@ -85,7 +84,6 @@ impl<'bump> Eu5Workspace<'bump> {
     fn realm_names(&self, selection: &SelectionState) -> Vec<(MapNameText, Vec<ColorIdx>)> {
         let on_save_date = self.is_timeline_live();
         let players: FnvHashSet<CountryIdx> = self.players().map(|player| player.country).collect();
-        let players_only = selection.preset() == Some(SelectionPreset::Players);
 
         // With a selection, a realm is named for its land in the selection.
         let land = self.land_by(selection, |idx, _| {
@@ -97,11 +95,6 @@ impl<'bump> Eu5Workspace<'bump> {
             .filter_map(|(owner, locations)| {
                 let country = self.live_country_of(owner);
                 let player = country.is_some_and(|idx| players.contains(&idx));
-                // The preset also selects the subjects of the players.
-                if players_only && !player {
-                    return None;
-                }
-
                 let current = country.filter(|_| on_save_date);
                 let text = match current {
                     Some(idx) => MapNameText::Country(idx),
@@ -132,7 +125,7 @@ impl<'bump> Eu5Workspace<'bump> {
     }
 
     /// The land in scope of each key, in the order of the locations.
-    fn land_by<K: Copy + Ord>(
+    pub(super) fn land_by<K: Copy + Ord>(
         &self,
         selection: &SelectionState,
         key_of: impl Fn(LocationIdx, &eu5save::models::Location<'_>) -> Option<K>,

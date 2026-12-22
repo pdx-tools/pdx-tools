@@ -9,9 +9,10 @@ use pdx_map::{
     Aabb, CanvasDimensions, Clock, GpuLocationIdx, GpuSurfaceContext, InteractionController,
     KeyboardKey, LocationArrays, LocationBitset, LocationFlags, LogicalPoint, LogicalSize,
     MouseButton, PhysicalSize, R16, SpatialIndex, SurfaceMapRenderer, ViewportBounds,
-    ViewportInsets, WorldPoint, WorldRect, WorldSize, WorldTiles, default_clock, land_extent,
+    ViewportInsets, WorldPoint, WorldRect, WorldSize, WorldTiles, default_clock, enclosing_extent,
+    main_land_extent,
 };
-use std::time::Duration;
+use std::{cmp::Reverse, time::Duration};
 use tsify::{Ts, Tsify};
 use wasm_bindgen::prelude::*;
 use web_sys::OffscreenCanvas;
@@ -593,30 +594,27 @@ impl Eu5WasmMapRenderer {
         land: Ts<LandGroups>,
         insets: Ts<WasmViewportInsets>,
     ) -> Result<(), JsError> {
-        let land = land.to_rust()?;
+        let mut groups = land.to_rust()?.groups;
         let insets: ViewportInsets = insets.to_rust()?.into();
-        let groups: Vec<Vec<WorldPoint<f32>>> = land
-            .groups
+        let world_width = self.map.hemisphere_size().world().width as f32;
+
+        groups.sort_by_key(|group| Reverse(group.len()));
+        let areas: Vec<_> = groups
             .iter()
-            .map(|group| {
-                group
+            .filter_map(|group| {
+                let points = group
                     .iter()
-                    .filter_map(|color| self.location_point(color.value()))
-                    .collect()
+                    .filter_map(|color| self.location_point(color.value()));
+                main_land_extent(points.collect(), world_width)
             })
             .collect();
-        let world_width = self.map.hemisphere_size().world().width as f32;
-        let Some(mut rect) = land_extent(groups.iter().map(Vec::as_slice), world_width) else {
-            return Ok(());
-        };
-        if !self.input.can_frame(rect, insets) {
-            let largest = groups.iter().max_by_key(|group| group.len());
-            if let Some(largest) = largest.and_then(|g| land_extent([g.as_slice()], world_width)) {
-                rect = largest;
-            }
+        let area = enclosing_extent(&areas, world_width)
+            .filter(|&all| self.input.can_frame(all, insets))
+            .or(areas.first().copied());
+        if let Some(area) = area {
+            self.input.frame(area, insets, JUMP_ZOOM.to());
+            self.apply_viewport();
         }
-        self.input.frame(rect, insets, JUMP_ZOOM.to());
-        self.apply_viewport();
         Ok(())
     }
 

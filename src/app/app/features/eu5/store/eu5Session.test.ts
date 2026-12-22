@@ -153,7 +153,7 @@ describe("EU5 campaign transitions", () => {
       const snapshot = session.getSnapshot();
       return snapshot.status === "success" ? snapshot.data.getState() : null;
     };
-    expect(shown()?.openedOnPlayers).toBe(true);
+    expect(shown()).toMatchObject({ openedOnPlayers: true, insightPanelOpen: true });
 
     // Nothing was selected before the step, and nothing is after it.
     const transition = campaignTransitions.begin("local-save")!;
@@ -164,6 +164,7 @@ describe("EU5 campaign transitions", () => {
         viewport: null,
         selection: null,
         insightPanel: { open: false, width: 640 },
+        mapNames: true,
       },
     });
     await stepEu5Session(save("local-save"));

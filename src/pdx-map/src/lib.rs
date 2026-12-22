@@ -21,7 +21,7 @@ pub mod layers;
 mod renderer;
 
 pub use color::GpuColor;
-pub use land_extent::land_extent;
+pub use land_extent::{enclosing_extent, main_land_extent};
 pub use loc_arrays::*;
 pub use pixel::{R16, R16Palette, R16SecondaryMap, Rgb};
 pub use units::*;

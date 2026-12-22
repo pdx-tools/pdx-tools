@@ -1467,7 +1467,7 @@ fn map_names_are_those_of_the_date(
     }
     ws.clear_selection();
 
-    // The players preset also selects their subjects, but names the players only.
+    // The players preset names the players only.
     ws.select_players();
     if !ws.selection_state().is_empty() {
         let players = ws.players().count();

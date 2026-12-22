@@ -24,7 +24,7 @@ type Eu5State = {
   multiplayer: boolean;
   /** Human players in save order. Empty for observer games. */
   players: Eu5PlayerData[];
-  /** The save opened on the players, so the map frames them. */
+  /** The save opened on the players: their panel is open and the map frames them. */
   openedOnPlayers: boolean;
   /** The whole map: the scope of every insight when nothing is selected. */
   world: WorldSummary;
@@ -50,20 +50,24 @@ export type Eu5Store = StoreApi<Eu5State>;
 export const Eu5Context = createContext<Eu5Store | null>(null);
 
 /** View state preserved across save changes. */
-type Eu5ViewState = Pick<Eu5State, "insightPanelOpen" | "insightPanelWidth" | "timelineBarHeight">;
+export type Eu5ViewState = Pick<
+  Eu5State,
+  "insightPanelOpen" | "insightPanelWidth" | "timelineBarHeight"
+>;
+
+const hasSelection = ({ selectionState }: AppState) => selectionState?.isEmpty === false;
 
 export const createEu5Store = ({
   opened,
   input,
   saveInput,
   view,
-  openedOnPlayers = false,
+  openedOnPlayers,
 }: {
   opened: OpenedSave;
   input: Eu5SaveInput;
   saveInput: Eu5ParsedSave;
-  openedOnPlayers?: boolean;
-
+  openedOnPlayers: boolean;
   view?: Partial<Eu5ViewState>;
 }): Eu5Store => {
   const { engine } = opened;
@@ -81,7 +85,7 @@ export const createEu5Store = ({
     players: opened.players,
     openedOnPlayers,
     world: opened.world,
-    insightPanelOpen: view?.insightPanelOpen ?? false,
+    insightPanelOpen: openedOnPlayers || (view?.insightPanelOpen ?? false),
     insightPanelWidth: view?.insightPanelWidth ?? 640,
     timelineBarHeight: view?.timelineBarHeight ?? 0,
     setInsightPanelOpen: (open) => set({ insightPanelOpen: open }),
@@ -92,7 +96,10 @@ export const createEu5Store = ({
   }));
 
   engine.subscribe((appState) => {
-    store.setState({ appState });
+    // The panel opens when something is selected and nothing was before. It is
+    // in the same update, so a frame of the new selection stays clear of it.
+    const opens = hasSelection(appState) && !hasSelection(store.getState().appState);
+    store.setState(opens ? { appState, insightPanelOpen: true } : { appState });
   });
 
   return store;
