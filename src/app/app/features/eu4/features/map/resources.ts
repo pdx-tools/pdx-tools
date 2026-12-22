@@ -1,6 +1,4 @@
-import { gameVersion, resources } from "@/lib/game_gen";
 import { glContextOptions } from "@pdx.tools/map";
-import { fetchOk } from "@/lib/fetch";
 import mapVertex from "@pdx.tools/map/map.vert?url";
 import mapFragment from "@pdx.tools/map/map.frag?url";
 import xbrVertex from "@pdx.tools/map/xbr.vert?url";
@@ -17,16 +15,46 @@ export const shaderUrls = () => ({
   },
 });
 
-export async function fetchProvinceUniqueIndex(version: string): Promise<Uint16Array> {
-  const url = resources(gameVersion(version));
+const ASSETS = "../../../../../../../assets/game/eu4";
+const releaseFiles = import.meta.glob<true, string, string>(
+  [
+    "../../../../../../../assets/game/eu4/1.*/data.bin",
+    "../../../../../../../assets/game/eu4/1.*/map/*.webp",
+    "../../../../../../../assets/game/eu4/1.*/map/color-*.bin",
+    // The map loads only their rock and green tiles
+    "!**/map/{atlas0,atlas_normal0}.webp",
+  ],
+  { query: "?url", eager: true, import: "default" },
+);
 
-  return fetchOk(url.provincesUniqueIndex)
-    .then((x) => x.arrayBuffer())
-    .then((x) => new Uint16Array(x));
-}
-
-export function resourceUrls(version: string) {
-  return resources(gameVersion(version));
+/** The URLs of the assets that show a save, by the release that wasm finds for it. */
+export function releaseUrls(release: string) {
+  const file = (path: string) => {
+    const url = releaseFiles[`${ASSETS}/${release}/${path}`];
+    if (!url) throw new Error(`The compiled EU4 ${release} assets lack ${path}`);
+    return url;
+  };
+  return {
+    data: file("data.bin"),
+    provinces1: file("map/provinces-1.webp"),
+    provinces2: file("map/provinces-2.webp"),
+    terrain1: file("map/terrain-1.webp"),
+    terrain2: file("map/terrain-2.webp"),
+    colorMap: file("map/colormap_summer.webp"),
+    sea: file("map/colormap_water.webp"),
+    normal: file("map/world_normal.webp"),
+    rivers1: file("map/rivers-1.webp"),
+    rivers2: file("map/rivers-2.webp"),
+    stripes: file("map/occupation.webp"),
+    water: file("map/noise-2d.webp"),
+    surfaceRock: file("map/atlas0_rock.webp"),
+    surfaceGreen: file("map/atlas0_green.webp"),
+    surfaceNormalRock: file("map/atlas_normal0_rock.webp"),
+    surfaceNormalGreen: file("map/atlas_normal0_green.webp"),
+    heightmap: file("map/heightmap.webp"),
+    provincesUniqueColor: file("map/color-order.bin"),
+    provincesUniqueIndex: file("map/color-index.bin"),
+  };
 }
 
 export function glContext(

@@ -3081,6 +3081,7 @@ dependencies = [
  "clap",
  "eu4app",
  "eu4game",
+ "eu4game-data",
  "eu4save",
  "image",
  "pdx-assets",

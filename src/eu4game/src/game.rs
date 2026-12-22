@@ -3,10 +3,10 @@ use crate::{GameProvince, modifiers::ModifierCatalog};
 use eu4save::{CountryTag, ProvinceId};
 use std::collections::HashMap;
 #[cfg(feature = "versions")]
-use {crate::GameDataError, std::sync::OnceLock};
+use {crate::GameDataError, eu4game_data::RELEASES, eu4save::models::Meta, std::sync::OnceLock};
 
 #[cfg(feature = "versions")]
-pub use eu4game_data::LATEST_MINOR;
+pub use eu4game_data::{LATEST_MINOR, Release};
 
 #[derive(Debug)]
 pub struct LocalizedCountry {
@@ -48,56 +48,51 @@ pub struct Game<'a> {
     data: &'a crate::game_data::Game<'a>,
 }
 
+/// The release whose assets show a save. None if no assets are compiled.
+#[cfg(feature = "versions")]
+pub fn save_release(meta: &Meta) -> Option<&'static Release> {
+    eu4game_data::release(meta.savegame_version.second)
+}
+
 #[cfg(feature = "versions")]
 impl Game<'static> {
+    /// The embedded game data for a save
     #[cfg(feature = "embedded")]
-    pub fn new(version: &eu4save::models::SavegameVersion) -> Self {
-        Self::embedded(version.second)
+    pub fn new(meta: &Meta) -> Self {
+        Self::embedded(save_release(meta).expect("compiled EU4 assets"))
     }
 
-    /// The embedded game data of a minor version, which is that of the
-    /// latest version for a minor version without game data of its own
     #[cfg(feature = "embedded")]
-    pub fn embedded(minor: u16) -> Self {
-        let minor = if eu4game_data::MINORS.contains(&minor) {
-            minor
-        } else {
-            LATEST_MINOR
-        };
-        Self::cached(minor, || Ok(eu4game_data::game_data(minor)))
-            .expect("a minor version with game data")
-            .expect("embedded game data to be valid")
+    pub fn embedded(release: &'static Release) -> Self {
+        Self::cached(release, || Ok(release.game_data)).expect("embedded game data to be valid")
     }
 
-    /// The game data of a minor version from its zstd compressed data.bin,
-    /// or None for a minor version without game data. Like the embedded game
-    /// data, it is decoded once and kept, so later calls skip `data`.
-    pub fn from_compressed(minor: u16, data: &[u8]) -> Option<Result<Self, GameDataError>> {
-        Self::cached(minor, || {
+    /// The game data of a release from its zstd compressed data.bin. Like the
+    /// embedded game data, it is decoded once and kept, so later calls skip
+    /// `data`.
+    pub fn from_compressed(release: &Release, data: &[u8]) -> Result<Self, GameDataError> {
+        Self::cached(release, || {
             Ok(Box::leak(pdx_zstd::decode_all(data)?.into_boxed_slice()))
         })
     }
 
-    /// The game data of a minor version, decoded on first use and kept for
-    /// the life of the process, or None for a minor version without game
-    /// data. There is one slot for each minor version with game data, so the
-    /// cache stays as small as the versions are few.
+    /// The game data of a release, decoded on first use and kept for the life
+    /// of the process
     fn cached(
-        minor: u16,
+        release: &Release,
         data: impl FnOnce() -> Result<&'static [u8], GameDataError>,
-    ) -> Option<Result<Self, GameDataError>> {
-        static SLOTS: [OnceLock<crate::game_data::Game<'static>>; eu4game_data::MINORS.len()] =
-            [const { OnceLock::new() }; eu4game_data::MINORS.len()];
-        let index = eu4game_data::MINORS.iter().position(|&x| x == minor)?;
-        let slot = &SLOTS[index];
+    ) -> Result<Self, GameDataError> {
+        static SLOTS: [OnceLock<crate::game_data::Game<'static>>; RELEASES.len()] =
+            [const { OnceLock::new() }; RELEASES.len()];
+        let slot = &SLOTS[release.index()];
         let data = match slot.get() {
             Some(data) => data,
-            None => match data().and_then(|x| Ok(crate::game_data::Game::decode(x)?)) {
-                Ok(data) => slot.get_or_init(|| data),
-                Err(e) => return Some(Err(e)),
-            },
+            None => {
+                let data = crate::game_data::Game::decode(data()?)?;
+                slot.get_or_init(|| data)
+            }
         };
-        Some(Ok(Self { data }))
+        Ok(Self { data })
     }
 }
 
@@ -361,8 +356,8 @@ mod tests {
     /// The game data of a minor version, or None to skip a test without it,
     /// unless `PDX_REQUIRE_TEST_ASSETS=1`. Not the latest's in its place.
     fn game(minor: u16) -> Option<Game<'static>> {
-        if eu4game_data::MINORS.contains(&minor) {
-            return Some(Game::embedded(minor));
+        if let Some(release) = RELEASES.iter().find(|x| x.minor == minor) {
+            return Some(Game::embedded(release));
         }
         if std::env::var("PDX_REQUIRE_TEST_ASSETS").as_deref() == Ok("1") {
             panic!("no EU4 1.{minor} game data");
@@ -386,19 +381,17 @@ mod tests {
     }
 
     #[test]
-    fn minor_versions_without_game_data_share_the_latest() {
-        let Some(latest) = game(LATEST_MINOR) else {
+    fn minor_versions_without_a_release_share_the_latest() {
+        let Some(latest) = RELEASES.last() else {
             return;
         };
         for minor in [0, LATEST_MINOR + 1, u16::MAX] {
-            assert!(
-                std::ptr::eq(Game::embedded(minor).data, latest.data),
-                "1.{minor}"
-            );
+            let release = eu4game_data::release(minor).unwrap();
+            assert_eq!(release.name, latest.name, "1.{minor}");
         }
-        let first = eu4game_data::MINORS[0];
-        if first != LATEST_MINOR {
-            assert!(!std::ptr::eq(Game::embedded(first).data, latest.data));
+        for release in RELEASES {
+            let found = eu4game_data::release(release.minor).unwrap();
+            assert_eq!(found.name, release.name);
         }
     }
 

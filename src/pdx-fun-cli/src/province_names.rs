@@ -15,7 +15,7 @@ impl ProvinceNamesArgs {
         let save_data = std::fs::read(&self.file)
             .with_context(|| format!("unable to read: {}", self.file.display()))?;
         let save = Eu4Parser::new().parse(&save_data)?.save;
-        let game = eu4game::game::Game::new(&save.meta.savegame_version);
+        let game = eu4game::game::Game::new(&save.meta);
 
         let mut characters: HashMap<_, usize> = HashMap::new();
         for (id, prov) in save.game.provinces.iter() {

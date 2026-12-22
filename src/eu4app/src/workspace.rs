@@ -38,9 +38,9 @@ pub struct Eu4Workspace<'g> {
 #[cfg(feature = "embedded")]
 impl Eu4Workspace<'static> {
     pub fn embedded(save: Eu4Save, encoding: Encoding) -> Self {
-        let version = &save.meta.savegame_version;
-        let game = Game::new(version);
-        let color_index = eu4game_data::screenshot_assets(version.second)
+        let release = eu4game::game::save_release(&save.meta).expect("compiled EU4 assets");
+        let game = Game::embedded(release);
+        let color_index = release
             .color_index
             .as_chunks::<2>()
             .0

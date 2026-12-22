@@ -339,8 +339,8 @@ mod tests {
     /// The catalog of 1.37, or None to skip a test without 1.37 game data,
     /// unless `PDX_REQUIRE_TEST_ASSETS=1`
     fn catalog() -> Option<ModifierCatalog<'static>> {
-        // Game data falls back to the latest version, so check for 1.37
-        let catalog = (eu4game_data::LATEST_MINOR >= 37).then(|| Game::embedded(37).modifiers());
+        let release = eu4game_data::RELEASES.iter().find(|x| x.minor == 37);
+        let catalog = release.map(|x| Game::embedded(x).modifiers());
         if catalog.is_none() && std::env::var("PDX_REQUIRE_TEST_ASSETS").as_deref() == Ok("1") {
             panic!("no EU4 1.37 game data");
         } else if catalog.is_none() {
@@ -563,7 +563,7 @@ mod tests {
         if catalog().is_none() {
             return;
         }
-        let game = Game::embedded(37);
+        let game = Game::embedded(eu4game_data::release(37).unwrap());
         let climate = |id| game.get_province(&ProvinceId::new(id)).unwrap().climate;
         assert_eq!(climate(1), crate::game_data::Climate::Temperate);
         assert_eq!(climate(1164), crate::game_data::Climate::Tropical);

@@ -1,3 +1,4 @@
+use anyhow::Context;
 use clap::Args;
 use eu4game::ProvinceKind;
 use eu4game::game_data::game_install::map;
@@ -16,7 +17,9 @@ pub struct ProvinceBordersArgs {
 
 impl ProvinceBordersArgs {
     pub fn run(&self) -> anyhow::Result<ExitCode> {
-        let game = eu4game::game::Game::embedded(30);
+        let game = eu4game::game::Game::embedded(
+            eu4game_data::release(30).context("compiled EU4 assets")?,
+        );
         let mut province_terrains: HashSet<u16> = HashSet::new();
         let mut ocean_provs: HashSet<u16> = HashSet::new();
         for province in game.provinces() {
