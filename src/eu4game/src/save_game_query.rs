@@ -60,7 +60,7 @@ impl<'a> SaveGameQuery<'a> {
     }
 
     /// The religious reforms that a country has passed, like
-    /// `nahuatl_reform_1`
+    /// `nahuatl_reform_1`, of those that give modifiers
     pub fn passed_religious_reforms(
         &self,
         country: &'a Country,

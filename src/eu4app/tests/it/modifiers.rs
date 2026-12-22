@@ -1058,6 +1058,8 @@ fn late_institutions() {
     let country = ws.country_institutions(lithuania, 0.0, None, false, &HashMap::new());
     assert_eq!(country.institutions_embraced, 7);
     assert_eq!(country.institutions_available, 9);
+    let institutions = ws.game().institutions(&ws.query().save().game);
+    assert_eq!(institutions.last().unwrap().name(), None);
     let push = country.dev_push.iter();
     let push: Vec<_> = push
         .map(|x| (x.province_id, x.current_institution_progress))

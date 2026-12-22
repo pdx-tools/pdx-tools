@@ -11,7 +11,7 @@ pub struct Institution<'a> {
 }
 
 impl<'a> Institution<'a> {
-    /// None for one that a mod adds
+    /// None for one beyond those of the game version, which a mod adds
     pub fn name(&self) -> Option<&'a str> {
         self.name
     }
@@ -34,7 +34,8 @@ impl<'a> Institution<'a> {
 
 impl<'a> Game<'a> {
     /// The institutions of a save: those of the game version in the order of
-    /// the game files, then any that a mod adds
+    /// the game files, then any that a mod adds. Saves do not name them, so
+    /// one that a mod puts among the others is taken for the one it displaces.
     pub fn institutions(
         &self,
         save: &GameState,
