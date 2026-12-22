@@ -378,15 +378,14 @@ const loadSaveInner = async (
   // Push selection state and the gradient produced by the most recent mutation
   // back to the UI. `gradient` is undefined when the mode produces no gradient
   // (e.g. political, markets, religion).
-  const pushSelection = (gradient?: GradientConfig, fromTimeline?: boolean) => {
+  const pushSelection = (gradient?: GradientConfig, fromTimeline?: boolean) =>
     selectionCallback?.(app.get_selection_summary(), gradient, fromTimeline);
-  };
 
-  // Run a selection mutation, sync GPU buffers, and push the new state.
-  const afterMutation = (change: MapChangeData) => {
-    const p = syncChangedData(change);
-    pushSelection(change.gradient ?? undefined);
-    return p;
+  // Run a selection mutation, sync GPU buffers, and push the new state. The
+  // push has its own channel, so wait for it: a caller that awaits a command
+  // then reads the new selection.
+  const afterMutation = async (change: MapChangeData) => {
+    await Promise.all([syncChangedData(change), pushSelection(change.gradient ?? undefined)]);
   };
 
   const events: MapEvents = {
@@ -685,7 +684,11 @@ const loadSaveInner = async (
 let mapEndpoint: Eu5MapEndpoint | null = null;
 let hoverDisplayCallback: ((data: DisplayData) => void) | null = null;
 let selectionCallback:
-  | ((data: SelectionSummaryData, gradient?: GradientConfig, fromTimeline?: boolean) => void)
+  | ((
+      data: SelectionSummaryData,
+      gradient?: GradientConfig,
+      fromTimeline?: boolean,
+    ) => void | Promise<void>)
   | null = null;
 
 export async function initialize(port: MessagePort, level: wasm_eu5.LogLevel) {

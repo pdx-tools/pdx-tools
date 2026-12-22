@@ -157,7 +157,6 @@ export const useEu5SelectionRevision = () => useEu5Store((x) => x.appState.selec
 export const useEu5UserSelectionRevision = () =>
   useEu5Store((x) => x.appState.userSelectionRevision);
 export const useEu5InsightPanelOpen = () => useEu5Store((x) => x.insightPanelOpen);
-export const useEu5InsightPanelWidth = () => useEu5Store((x) => x.insightPanelWidth);
 export const useSetEu5InsightPanelOpen = () => useEu5Store((x) => x.setInsightPanelOpen);
 export const useSetEu5InsightPanelWidth = () => useEu5Store((x) => x.setInsightPanelWidth);
 export const useEu5Timeline = () => useEu5Store((x) => x.appState.timeline);
