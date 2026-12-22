@@ -166,12 +166,6 @@ export function useTableExpanded(key: string) {
   return [nav.expandedTables.get(depth)?.has(key) ?? false, setExpanded] as const;
 }
 
-/** The tables kept in full, of the panels at a depth of the stack and above */
-function keepTables(tables: ReadonlyMap<number, ReadonlySet<string>>, depth: number) {
-  const kept = [...tables].filter(([at]) => at <= depth);
-  return kept.length === tables.size ? tables : new Map(kept);
-}
-
 export function PanelNavProvider({ children }: { children: React.ReactNode }) {
   const [stack, setStack] = useState<PanelNavEntry[]>([]);
   const [rootLabel, setRootLabel] = useState<string | undefined>(undefined);
@@ -207,7 +201,7 @@ export function PanelNavProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const popTo = useCallback((length: number) => {
-    setExpandedTables((tables) => keepTables(tables, length));
+    setExpandedTables((tables) => new Map([...tables].filter(([depth]) => depth <= length)));
     setStack((s) => s.slice(0, length));
   }, []);
 

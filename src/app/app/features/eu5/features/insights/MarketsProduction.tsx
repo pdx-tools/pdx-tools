@@ -42,7 +42,7 @@ export function MarketsProduction() {
 
   if (query.error) return <Eu5InsightErrorState error={query.error} />;
   if (!data) return <InsightReadoutSkeleton />;
-  if (!data.goods.records.recorded) {
+  if (!data.goods.recorded) {
     return <ProductionUnrecorded />;
   }
   if (data.goods.goods.length === 0) {

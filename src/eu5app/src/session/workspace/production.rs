@@ -20,55 +20,32 @@ use crate::insights::production::workspace::{
     GoodMarketRow, GoodProducerRow, GoodProductionData, ProductionCountryRow, ProductionGoodRow,
     ProductionGoodsData, ProductionInsightData, ProductionMarketRow,
 };
-use crate::insights::production::{
-    GoodSelection, ProductionGood, ProductionRecords, ProductionScope,
-};
+use crate::insights::production::{GoodSelection, ProductionGood, ProductionScope};
 use crate::presentation::{CountryRefSource, GoodRefSource, MarketRefSource};
 use crate::selection::{SelectionSet, SelectionTarget};
 use eu5save::hash::{FxHashMap, FxHashSet};
-use eu5save::models::{BStr, CountryIdx, GoodName, LocationIdx, MarketGood, MarketId};
+use eu5save::models::{BStr, CountryIdx, GoodName, LocationIdx, MarketId};
 
-/// The production of a market's good that its records give, from all
-/// sources.
-fn recorded_production(good: &MarketGood) -> f64 {
-    good.supplied
-        .iter()
-        .find(|(category, _)| category.to_str() == "Production")
-        .map_or(0.0, |(_, amount)| *amount)
-}
-
-/// One country's production of one good.
+/// What a country, a market, or a scope of them made of one good.
 #[derive(Debug, Default, Clone, Copy)]
-pub(crate) struct ProductionCell {
-    pub rgo: f64,
-    pub buildings: f64,
-    pub base: f64,
-    /// The workers of the country's raw material of this good, in thousands.
-    pub rgo_workers: f64,
+struct GoodCell {
+    units: f64,
+    rgo: f64,
+    buildings: f64,
+    base: f64,
+    base_value: f64,
+    /// At the prices of the markets that made the units. A country's units
+    /// are at the average price of the world's markets.
+    market_value: f64,
+    /// What the markets had of the good, and what they wanted, a month. Zero
+    /// for countries, whose goods cross markets.
+    supply: f64,
+    demand: f64,
 }
 
-impl ProductionCell {
-    pub fn units(&self) -> f64 {
-        self.rgo + self.buildings + self.base
-    }
-}
-
-/// The production of one good in the world.
-#[derive(Debug, Default, Clone, Copy)]
-pub(crate) struct WorldGood {
-    /// The production that the markets record, from all sources.
-    pub units: f64,
-    /// The production of each market times its price.
-    pub market_value: f64,
-    pub rgo: f64,
-    pub buildings: f64,
-    pub base: f64,
-    pub base_price: f64,
-}
-
-impl WorldGood {
-    /// The average market price, weighted by the production of each market.
-    pub fn world_price(&self) -> f64 {
+impl GoodCell {
+    /// The average market price, weighted by the units that each market made.
+    fn market_price(&self) -> f64 {
         if self.units > 0.0 {
             self.market_value / self.units
         } else {
@@ -77,104 +54,77 @@ impl WorldGood {
     }
 }
 
-/// One market's production of one good.
-#[derive(Debug, Default, Clone, Copy)]
-pub(crate) struct MarketCell {
-    /// The production that the market records, from all sources.
-    pub units: f64,
-    pub rgo: f64,
-    pub buildings: f64,
-    pub base: f64,
-    pub price: f64,
-    /// What the market had of the good, and what it wanted, a month.
-    pub supply: f64,
-    pub demand: f64,
+impl std::ops::AddAssign for GoodCell {
+    fn add_assign(&mut self, rhs: Self) {
+        self.units += rhs.units;
+        self.rgo += rhs.rgo;
+        self.buildings += rhs.buildings;
+        self.base += rhs.base;
+        self.base_value += rhs.base_value;
+        self.market_value += rhs.market_value;
+        self.supply += rhs.supply;
+        self.demand += rhs.demand;
+    }
 }
 
-/// What one market made, in the order of the table's goods.
+/// The cell of a good, in cells that grow as goods are found.
+fn cell_mut(cells: &mut Vec<GoodCell>, good: usize) -> &mut GoodCell {
+    if cells.len() <= good {
+        cells.resize(good + 1, GoodCell::default());
+    }
+    &mut cells[good]
+}
+
+fn add_cells(total: &mut [GoodCell], cells: &[GoodCell]) {
+    for (total, cell) in total.iter_mut().zip(cells) {
+        *total += *cell;
+    }
+}
+
+fn base_value(cells: &[GoodCell]) -> f64 {
+    cells.iter().map(|cell| cell.base_value).sum()
+}
+
+fn market_value(cells: &[GoodCell]) -> f64 {
+    cells.iter().map(|cell| cell.market_value).sum()
+}
+
 #[derive(Debug)]
-pub(crate) struct MarketProduction {
-    pub id: MarketId,
-    pub center: Option<LocationIdx>,
-    pub cells: Vec<MarketCell>,
+struct MarketProduction {
+    id: MarketId,
+    center: Option<LocationIdx>,
+    cells: Vec<GoodCell>,
 }
 
-/// Units by source and value, summed over a scope.
-#[derive(Debug, Default, Clone, Copy)]
-struct GoodTotals {
-    units: f64,
-    rgo: f64,
-    buildings: f64,
-    base: f64,
-    base_value: f64,
-    market_value: f64,
-    /// The supply and demand of the markets in scope; zero for countries.
-    supply: f64,
-    demand: f64,
-}
-
+/// Production by good. Each list of cells is in the order of `goods`.
 #[derive(Debug)]
-pub(crate) struct ProductionTable {
-    pub records: ProductionRecords,
-    pub goods: Vec<String>,
-    pub world: Vec<WorldGood>,
-    pub markets: Vec<MarketProduction>,
-    /// The production of each country, in the order of `goods`. Only the
-    /// countries that made something are here.
-    pub countries: FxHashMap<CountryIdx, Vec<ProductionCell>>,
+pub(super) struct ProductionTable {
+    recorded: bool,
+    goods: Vec<String>,
+    base_prices: Vec<f64>,
+    /// The sum of the markets, which can be more than that of the countries:
+    /// no country has the base production of unowned land.
+    world: Vec<GoodCell>,
+    markets: Vec<MarketProduction>,
+    /// The countries with a record that still own a location or a building.
+    countries: FxHashMap<CountryIdx, Vec<GoodCell>>,
+    /// The workers of the raw material of each country's locations, in
+    /// thousands.
+    rgo_workers: FxHashMap<(CountryIdx, usize), f64>,
     /// The countries in `countries` that own no land, only buildings.
-    pub landless: usize,
+    landless: usize,
 }
 
 impl ProductionTable {
-    pub fn good_index(&self, good: &str) -> Option<usize> {
-        self.goods.iter().position(|name| name == good)
-    }
-
-    /// The good of an index, as a borrowed name.
     fn good_ref(&self, idx: usize) -> GoodRefSource<'_> {
         GoodRefSource(GoodName::new(BStr::new(self.goods[idx].as_bytes())))
     }
 
-    /// The value of a country's production at base prices and at market
-    /// prices, each good at the average price of the markets that made it.
-    fn values(&self, cells: &[ProductionCell]) -> (f64, f64) {
-        cells
+    /// The number of goods made, and the three with the most base value.
+    fn top_goods(&self, cells: &[GoodCell]) -> (u32, Vec<GoodRefSource<'_>>) {
+        let mut made: Vec<(usize, f64)> = cells
             .iter()
-            .zip(&self.world)
-            .fold((0.0, 0.0), |(base, market), (cell, good)| {
-                let units = cell.units();
-                (
-                    base + units * good.base_price,
-                    market + units * good.world_price(),
-                )
-            })
-    }
-
-    /// The value of a market's production at base prices and at its prices.
-    fn market_values(&self, cells: &[MarketCell]) -> (f64, f64) {
-        cells
-            .iter()
-            .zip(&self.world)
-            .fold((0.0, 0.0), |(base, market), (cell, good)| {
-                (
-                    base + cell.units * good.base_price,
-                    market + cell.units * cell.price,
-                )
-            })
-    }
-
-    fn world_base_value(&self) -> f64 {
-        self.world.iter().map(|w| w.units * w.base_price).sum()
-    }
-
-    fn world_market_value(&self) -> f64 {
-        self.world.iter().map(|w| w.market_value).sum()
-    }
-
-    /// The goods with the most base value, at most three.
-    fn top_goods(&self, base_values: impl Iterator<Item = f64>) -> (u32, Vec<GoodRefSource<'_>>) {
-        let mut made: Vec<(usize, f64)> = base_values
+            .map(|cell| cell.base_value)
             .enumerate()
             .filter(|(_, value)| *value > 0.0)
             .collect();
@@ -187,120 +137,70 @@ impl ProductionTable {
         (made.len() as u32, top)
     }
 
-    /// The rows of the goods a scope made, the most base value first.
-    fn good_rows(
+    fn goods_data(
         &self,
-        totals: &[GoodTotals],
-        rank: impl Fn(usize) -> Placing,
-    ) -> Vec<ProductionGoodRow<'_>> {
-        let mut rows: Vec<(usize, ProductionGoodRow<'_>)> = totals
+        cells: &[GoodCell],
+        placing: Placing,
+        good_placing: impl Fn(usize) -> Placing,
+    ) -> ProductionGoodsData<'_> {
+        let mut made: Vec<(usize, &GoodCell)> = cells
             .iter()
             .enumerate()
-            .filter(|(_, total)| total.units > 0.0)
-            .map(|(idx, total)| {
-                let placing = rank(idx);
-                let row = ProductionGoodRow {
-                    good: self.good_ref(idx),
-                    units: total.units,
-                    rgo: total.rgo,
-                    buildings: total.buildings,
-                    base: total.base,
-                    base_value: total.base_value,
-                    market_value: total.market_value,
-                    supply: total.supply,
-                    demand: total.demand,
-                    world_units: self.world[idx].units,
-                    rank: placing.rank,
-                    tied: placing.tied,
-                    producer_count: placing.count,
-                };
-                (idx, row)
-            })
+            .filter(|(_, cell)| cell.units > 0.0)
             .collect();
-        rows.sort_by(|(a_idx, a), (b_idx, b)| {
+        made.sort_by(|(a_idx, a), (b_idx, b)| {
             b.base_value
                 .total_cmp(&a.base_value)
                 .then(self.goods[*a_idx].cmp(&self.goods[*b_idx]))
         });
-        rows.into_iter().map(|(_, row)| row).collect()
-    }
-
-    /// The goods data of a scope with these totals.
-    fn goods_data(
-        &self,
-        totals: &[GoodTotals],
-        placing: Placing,
-        good_rank: impl Fn(usize) -> Placing,
-    ) -> ProductionGoodsData<'_> {
+        let goods = made
+            .into_iter()
+            .map(|(idx, cell)| {
+                let placing = good_placing(idx);
+                ProductionGoodRow {
+                    good: self.good_ref(idx),
+                    units: cell.units,
+                    base_value: cell.base_value,
+                    market_value: cell.market_value,
+                    supply: cell.supply,
+                    demand: cell.demand,
+                    world_units: self.world[idx].units,
+                    rank: placing.rank,
+                    tied: placing.tied,
+                    producer_count: placing.count,
+                }
+            })
+            .collect();
         ProductionGoodsData {
-            records: self.records.clone(),
-            base_value: totals.iter().map(|t| t.base_value).sum(),
-            market_value: totals.iter().map(|t| t.market_value).sum(),
-            world_base_value: self.world_base_value(),
-            world_market_value: self.world_market_value(),
+            recorded: self.recorded,
+            base_value: base_value(cells),
+            market_value: market_value(cells),
+            world_base_value: base_value(&self.world),
+            world_market_value: market_value(&self.world),
             rank: placing.rank,
             tied: placing.tied,
             producer_count: placing.count,
             landless_producer_count: self.landless as u32,
-            goods: self.good_rows(totals, good_rank),
+            goods,
         }
     }
 
-    fn country_totals(&self, cells: &[ProductionCell]) -> Vec<GoodTotals> {
-        cells
-            .iter()
-            .zip(&self.world)
-            .map(|(cell, world)| GoodTotals {
-                units: cell.units(),
-                rgo: cell.rgo,
-                buildings: cell.buildings,
-                base: cell.base,
-                base_value: cell.units() * world.base_price,
-                market_value: cell.units() * world.world_price(),
-                ..GoodTotals::default()
-            })
-            .collect()
-    }
-
-    fn add_market_totals(&self, totals: &mut [GoodTotals], cells: &[MarketCell]) {
-        for ((total, cell), world) in totals.iter_mut().zip(cells).zip(&self.world) {
-            total.units += cell.units;
-            total.rgo += cell.rgo;
-            total.buildings += cell.buildings;
-            total.base += cell.base;
-            total.base_value += cell.units * world.base_price;
-            total.market_value += cell.units * cell.price;
-            total.supply += cell.supply;
-            total.demand += cell.demand;
-        }
+    /// The goods data of one country or market, ranked among its `peers`,
+    /// itself included.
+    fn ranked_goods_data<'a>(
+        &self,
+        cells: &[GoodCell],
+        peers: impl Iterator<Item = &'a [GoodCell]> + Clone,
+    ) -> ProductionGoodsData<'_> {
+        let placing = Placing::among(base_value(cells), peers.clone().map(base_value));
+        self.goods_data(cells, placing, |idx| {
+            Placing::among(cells[idx].units, peers.clone().map(|peer| peer[idx].units))
+        })
     }
 }
 
-/// The rank of `value` among the positive `values`, and their count. Zero
-/// rank when `value` is not positive.
-fn rank_among(value: f64, values: impl Iterator<Item = f64>) -> Placing {
-    let mut rank = RankCount::default();
-    let mut count = 0;
-    for other in values.filter(|&v| v > 0.0) {
-        count += 1;
-        rank.see(other, value);
-    }
-    if value > 0.0 {
-        Placing {
-            rank: rank.rank(),
-            tied: rank.tied,
-            count,
-        }
-    } else {
-        Placing {
-            count,
-            ..Placing::default()
-        }
-    }
-}
-
-/// A scope's rank among the countries, or the markets, that made something,
-/// and how many there are. A rank of zero is no rank.
+/// A rank among the countries, or the markets, that made something, and how
+/// many there are. A rank of zero is no rank.
 #[derive(Debug, Clone, Copy, Default)]
 struct Placing {
     rank: u32,
@@ -308,8 +208,24 @@ struct Placing {
     count: u32,
 }
 
+impl Placing {
+    fn among(value: f64, values: impl Iterator<Item = f64>) -> Self {
+        let mut rank = RankCount::default();
+        let mut count = 0;
+        for other in values.filter(|&v| v > 0.0) {
+            count += 1;
+            rank.see(other, value);
+        }
+        Placing {
+            rank: if value > 0.0 { rank.rank() } else { 0 },
+            tied: rank.tied,
+            count,
+        }
+    }
+}
+
 impl<'bump> Eu5Workspace<'bump> {
-    pub(crate) fn production_table(&self) -> &ProductionTable {
+    fn production_table(&self) -> &ProductionTable {
         self.production_table
             .get_or_init(|| self.compute_production_table())
     }
@@ -351,23 +267,21 @@ impl<'bump> Eu5Workspace<'bump> {
             .any(|good| !good.production_supplied.is_empty());
         let recorded =
             countries_recorded && provinces_recorded && pops_recorded && by_source_recorded;
-        let records = ProductionRecords { recorded };
 
-        // The world production of each good, from the markets.
-        let mut world_by_good: FxHashMap<usize, WorldGood> = FxHashMap::default();
         let mut markets: Vec<MarketProduction> = Vec::new();
         for (market_id, market) in gamestate.market_manager.database.iter_with_id() {
-            let mut cells: Vec<MarketCell> = Vec::new();
+            let mut cells: Vec<GoodCell> = Vec::new();
             for market_good in market.goods {
-                let units = recorded_production(market_good);
-                let idx = intern(market_good.good);
-                let mut cell = MarketCell {
-                    units,
-                    price: market_good.price,
-                    supply: market_good.supply,
-                    demand: market_good.demand,
-                    ..MarketCell::default()
-                };
+                let units = market_good
+                    .supplied
+                    .iter()
+                    .find(|(category, _)| category.to_str() == "Production")
+                    .map_or(0.0, |(_, amount)| *amount);
+                let cell = cell_mut(&mut cells, intern(market_good.good));
+                cell.units = units;
+                cell.market_value = units * market_good.price;
+                cell.supply = market_good.supply;
+                cell.demand = market_good.demand;
                 for (source, amount) in market_good.production_supplied {
                     match source.to_str() {
                         "RawMaterials" => cell.rgo += amount,
@@ -376,16 +290,6 @@ impl<'bump> Eu5Workspace<'bump> {
                         _ => {}
                     }
                 }
-                let world = world_by_good.entry(idx).or_default();
-                world.units += units;
-                world.market_value += units * market_good.price;
-                world.rgo += cell.rgo;
-                world.buildings += cell.buildings;
-                world.base += cell.base;
-                if cells.len() <= idx {
-                    cells.resize(idx + 1, MarketCell::default());
-                }
-                cells[idx] = cell;
             }
             markets.push(MarketProduction {
                 id: market_id,
@@ -394,7 +298,8 @@ impl<'bump> Eu5Workspace<'bump> {
             });
         }
 
-        let mut countries: FxHashMap<CountryIdx, Vec<ProductionCell>> = FxHashMap::default();
+        let mut countries: FxHashMap<CountryIdx, Vec<GoodCell>> = FxHashMap::default();
+        let mut rgo_workers: FxHashMap<(CountryIdx, usize), f64> = FxHashMap::default();
         let mut landed: FxHashSet<CountryIdx> = FxHashSet::default();
         if recorded {
             // A country that owns no location and no building keeps the
@@ -413,19 +318,17 @@ impl<'bump> Eu5Workspace<'bump> {
                 }
             }
 
-            // Every good a country made.
-            let mut totals: FxHashMap<(CountryIdx, usize), f64> = FxHashMap::default();
+            // A country's record is its raw materials and the output of its
+            // buildings, so the buildings are what its provinces leave of it.
             for entry in gamestate.countries.iter() {
                 let (Some(country), true) = (entry.data(), live.contains(&entry.idx())) else {
                     continue;
                 };
                 for &(good, units) in country.last_month_produced.unwrap_or_default() {
-                    *totals.entry((entry.idx(), intern(good))).or_default() += units;
+                    let cells = countries.entry(entry.idx()).or_default();
+                    cell_mut(cells, intern(good)).buildings += units;
                 }
             }
-
-            // The raw materials of each country, from its provinces.
-            let mut rgo: FxHashMap<(CountryIdx, usize), f64> = FxHashMap::default();
             for (_, province) in gamestate.provinces.database.iter() {
                 let Some(province) = province else {
                     continue;
@@ -437,13 +340,16 @@ impl<'bump> Eu5Workspace<'bump> {
                     continue;
                 }
                 for &(good, units) in province.last_month_produced.unwrap_or_default() {
-                    *rgo.entry((idx, intern(good))).or_default() += units;
+                    let cells = countries.entry(idx).or_default();
+                    cell_mut(cells, intern(good)).rgo += units;
                 }
             }
+            for cell in countries.values_mut().flatten() {
+                // A province that changed hands during the month can give a
+                // country more raw materials than its record.
+                cell.buildings = (cell.buildings - cell.rgo).max(0.0);
+            }
 
-            // The workers of the raw material of each country's locations,
-            // and the unemployed peasants of each market's locations.
-            let mut rgo_workers: FxHashMap<(CountryIdx, usize), f64> = FxHashMap::default();
             let mut market_peasants: FxHashMap<MarketId, Vec<(Option<CountryIdx>, f64)>> =
                 FxHashMap::default();
             for entry in gamestate.locations.iter() {
@@ -454,15 +360,12 @@ impl<'bump> Eu5Workspace<'bump> {
                 let owner = location
                     .owner
                     .real_id()
-                    .and_then(|owner| gamestate.countries.get(owner.country_id()))
-                    .filter(|idx| live.contains(idx));
+                    .and_then(|owner| gamestate.countries.get(owner.country_id()));
                 if let (Some(owner), Some(good)) = (owner, location.raw_material) {
                     let workers = stats.laborers.employed_in_rgo
                         + stats.slaves.employed_in_rgo
                         + stats.peasants.employed_in_rgo;
-                    if workers > 0.0 {
-                        *rgo_workers.entry((owner, intern(good))).or_default() += workers;
-                    }
+                    *rgo_workers.entry((owner, intern(good))).or_default() += workers;
                 }
                 if let Some(market) = location.market
                     && stats.peasants.unemployed > 0.0
@@ -476,91 +379,59 @@ impl<'bump> Eu5Workspace<'bump> {
 
             // The base production of each market goes to the owners of its
             // locations, in proportion to their unemployed peasants.
-            let mut base: FxHashMap<(CountryIdx, usize), f64> = FxHashMap::default();
-            for (market_id, market) in gamestate.market_manager.database.iter_with_id() {
-                let Some(peasants) = market_peasants.get(&market_id) else {
+            for market in &markets {
+                let Some(peasants) = market_peasants.get(&market.id) else {
                     continue;
                 };
                 let total: f64 = peasants.iter().map(|(_, unemployed)| unemployed).sum();
-                for market_good in market.goods {
-                    let amount = market_good
-                        .production_supplied
-                        .iter()
-                        .find(|(source, _)| source.to_str() == "Base")
-                        .map_or(0.0, |(_, amount)| *amount);
-                    if amount <= 0.0 || total <= 0.0 {
+                for (good, made) in market.cells.iter().enumerate() {
+                    if made.base <= 0.0 {
                         continue;
                     }
-                    let good = intern(market_good.good);
                     for &(owner, unemployed) in peasants {
                         if let Some(owner) = owner {
-                            *base.entry((owner, good)).or_default() += amount * unemployed / total;
+                            let cells = countries.entry(owner).or_default();
+                            cell_mut(cells, good).base += made.base * unemployed / total;
                         }
                     }
                 }
             }
-
-            let good_count = goods.len();
-            fn cell(
-                countries: &mut FxHashMap<CountryIdx, Vec<ProductionCell>>,
-                good_count: usize,
-                idx: CountryIdx,
-                good: usize,
-            ) -> &mut ProductionCell {
-                &mut countries
-                    .entry(idx)
-                    .or_insert_with(|| vec![ProductionCell::default(); good_count])[good]
-            }
-            for (&(idx, good), &total) in &totals {
-                let rgo = rgo.get(&(idx, good)).copied().unwrap_or(0.0);
-                let entry = cell(&mut countries, good_count, idx, good);
-                entry.rgo = rgo;
-                // A province that changed hands during the month can give a
-                // country more raw materials than its record.
-                entry.buildings = (total - rgo).max(0.0);
-            }
-            for (&(idx, good), &units) in &rgo {
-                if !totals.contains_key(&(idx, good)) {
-                    cell(&mut countries, good_count, idx, good).rgo = units;
-                }
-            }
-            for (&(idx, good), &units) in &base {
-                cell(&mut countries, good_count, idx, good).base = units;
-            }
-            for (&(idx, good), &workers) in &rgo_workers {
-                if let Some(cells) = countries.get_mut(&idx)
-                    && cells[good].rgo > 0.0
-                {
-                    cells[good].rgo_workers = workers;
-                }
-            }
         }
 
-        let good_count = goods.len();
-        for cells in countries.values_mut() {
-            cells.resize(good_count, ProductionCell::default());
-        }
-        let mut world: Vec<WorldGood> = (0..good_count)
-            .map(|idx| world_by_good.get(&idx).copied().unwrap_or_default())
+        let base_prices: Vec<f64> = goods
+            .iter()
+            .map(|good| {
+                self.game_data
+                    .good(good)
+                    .map_or(0.0, |data| data.default_market_price)
+            })
             .collect();
-        for (idx, good) in world.iter_mut().enumerate() {
-            good.base_price = self
-                .game_data
-                .good(&goods[idx])
-                .map_or(0.0, |data| data.default_market_price);
-        }
-
+        let mut world = vec![GoodCell::default(); goods.len()];
         for market in &mut markets {
-            market.cells.resize(good_count, MarketCell::default());
+            market.cells.resize(goods.len(), GoodCell::default());
+            for (cell, base_price) in market.cells.iter_mut().zip(&base_prices) {
+                cell.base_value = cell.units * base_price;
+            }
+            add_cells(&mut world, &market.cells);
+        }
+        for cells in countries.values_mut() {
+            cells.resize(goods.len(), GoodCell::default());
+            for ((cell, base_price), world) in cells.iter_mut().zip(&base_prices).zip(&world) {
+                cell.units = cell.rgo + cell.buildings + cell.base;
+                cell.base_value = cell.units * base_price;
+                cell.market_value = cell.units * world.market_price();
+            }
         }
 
         let landless = countries.keys().filter(|idx| !landed.contains(idx)).count();
         ProductionTable {
-            records,
+            recorded,
             goods,
+            base_prices,
             world,
             markets,
             countries,
+            rgo_workers,
             landless,
         }
     }
@@ -596,31 +467,24 @@ impl<'bump> Eu5Workspace<'bump> {
         let table = self.production_table();
         let (scope, selected) = self.production_selection();
 
-        let mut totals = vec![GoodTotals::default(); table.goods.len()];
+        let mut total = vec![GoodCell::default(); table.goods.len()];
         let mut markets: Vec<ProductionMarketRow<'_>> = Vec::new();
         if scope != ProductionScope::Countries {
             for market in &table.markets {
                 if !self.production_market_in_scope(market) {
                     continue;
                 }
-                table.add_market_totals(&mut totals, &market.cells);
-                let (base_value, market_value) = table.market_values(&market.cells);
-                if base_value <= 0.0 {
+                add_cells(&mut total, &market.cells);
+                let (good_count, top_goods) = table.top_goods(&market.cells);
+                if good_count == 0 {
                     continue;
                 }
-                let (good_count, top_goods) = table.top_goods(
-                    market
-                        .cells
-                        .iter()
-                        .zip(&table.world)
-                        .map(|(cell, world)| cell.units * world.base_price),
-                );
                 markets.push(ProductionMarketRow {
                     market: MarketRefSource {
                         market_id: market.id,
                     },
-                    base_value,
-                    market_value,
+                    base_value: base_value(&market.cells),
+                    market_value: market_value(&market.cells),
                     good_count,
                     top_goods,
                 });
@@ -635,33 +499,20 @@ impl<'bump> Eu5Workspace<'bump> {
         let mut countries: Vec<ProductionCountryRow<'_>> = Vec::new();
         if scope != ProductionScope::Markets {
             for (&country_idx, cells) in &table.countries {
-                if scope == ProductionScope::Countries && !selected.contains(&country_idx) {
-                    continue;
-                }
                 if scope == ProductionScope::Countries {
-                    for (total, good) in totals.iter_mut().zip(table.country_totals(cells)) {
-                        total.units += good.units;
-                        total.rgo += good.rgo;
-                        total.buildings += good.buildings;
-                        total.base += good.base;
-                        total.base_value += good.base_value;
-                        total.market_value += good.market_value;
+                    if !selected.contains(&country_idx) {
+                        continue;
                     }
+                    add_cells(&mut total, cells);
                 }
-                let (base_value, market_value) = table.values(cells);
-                if base_value <= 0.0 {
+                let (good_count, top_goods) = table.top_goods(cells);
+                if good_count == 0 {
                     continue;
                 }
-                let (good_count, top_goods) = table.top_goods(
-                    cells
-                        .iter()
-                        .zip(&table.world)
-                        .map(|(cell, world)| cell.units() * world.base_price),
-                );
                 countries.push(ProductionCountryRow {
                     country: CountryRefSource { country_idx },
-                    base_value,
-                    market_value,
+                    base_value: base_value(cells),
+                    market_value: market_value(cells),
                     good_count,
                     top_goods,
                 });
@@ -678,15 +529,19 @@ impl<'bump> Eu5Workspace<'bump> {
 
         ProductionInsightData {
             scope,
-            goods: table.goods_data(&totals, Placing::default(), |_| Placing::default()),
+            goods: table.goods_data(&total, Placing::default(), |_| Placing::default()),
             markets,
             countries,
         }
     }
 
-    /// The good of a name, if the save's markets made it.
+    /// The good of a name, if the save's markets have it.
     pub(crate) fn production_good(&self, name: &str) -> Option<ProductionGood> {
-        self.production_table().good_index(name).map(ProductionGood)
+        self.production_table()
+            .goods
+            .iter()
+            .position(|good| good == name)
+            .map(ProductionGood)
     }
 
     /// Who made one good in the world last month. The rows of the
@@ -696,53 +551,63 @@ impl<'bump> Eu5Workspace<'bump> {
         let table = self.production_table();
         let ProductionGood(idx) = good;
         let world = table.world[idx];
-        let (scope, selected) = self.production_selection();
+        let (scope, selected_countries) = self.production_selection();
+        let mut selection = GoodCell::default();
 
-        let mut markets: Vec<GoodMarketRow> = table
-            .markets
-            .iter()
-            .filter(|market| market.cells[idx].units > 0.0)
-            .map(|market| {
-                let cell = market.cells[idx];
-                GoodMarketRow {
-                    market: MarketRefSource {
-                        market_id: market.id,
-                    },
-                    units: cell.units,
-                    rgo: cell.rgo,
-                    buildings: cell.buildings,
-                    base: cell.base,
-                    price: cell.price,
-                    supply: cell.supply,
-                    demand: cell.demand,
-                    selected: scope == ProductionScope::Markets
-                        && self.production_market_in_scope(market),
-                }
-            })
-            .collect();
+        let mut markets: Vec<GoodMarketRow> = Vec::new();
+        for market in &table.markets {
+            let cell = market.cells[idx];
+            if cell.units <= 0.0 {
+                continue;
+            }
+            let selected =
+                scope == ProductionScope::Markets && self.production_market_in_scope(market);
+            if selected {
+                selection += cell;
+            }
+            markets.push(GoodMarketRow {
+                market: MarketRefSource {
+                    market_id: market.id,
+                },
+                units: cell.units,
+                price: cell.market_price(),
+                supply: cell.supply,
+                demand: cell.demand,
+                selected,
+            });
+        }
         markets.sort_by(|a, b| {
             b.units
                 .total_cmp(&a.units)
                 .then(a.market.market_id.value().cmp(&b.market.market_id.value()))
         });
 
-        let mut producers: Vec<GoodProducerRow> = table
-            .countries
-            .iter()
-            .filter(|(_, cells)| cells[idx].units() > 0.0)
-            .map(|(&country_idx, cells)| {
-                let cell = cells[idx];
-                GoodProducerRow {
-                    country: CountryRefSource { country_idx },
-                    units: cell.units(),
-                    rgo: cell.rgo,
-                    buildings: cell.buildings,
-                    base: cell.base,
-                    rgo_workers: cell.rgo_workers,
-                    selected: selected.contains(&country_idx),
-                }
-            })
-            .collect();
+        let mut producers: Vec<GoodProducerRow> = Vec::new();
+        for (&country_idx, cells) in &table.countries {
+            let cell = cells[idx];
+            if cell.units <= 0.0 {
+                continue;
+            }
+            let selected = selected_countries.contains(&country_idx);
+            if selected {
+                selection += cell;
+            }
+            producers.push(GoodProducerRow {
+                country: CountryRefSource { country_idx },
+                units: cell.units,
+                rgo: cell.rgo,
+                buildings: cell.buildings,
+                base: cell.base,
+                rgo_workers: table
+                    .rgo_workers
+                    .get(&(country_idx, idx))
+                    .copied()
+                    // Without output, the workers have no yield to show.
+                    .filter(|_| cell.rgo > 0.0)
+                    .unwrap_or_default(),
+                selected,
+            });
+        }
         producers.sort_by(|a, b| {
             b.units.total_cmp(&a.units).then(
                 a.country
@@ -752,48 +617,25 @@ impl<'bump> Eu5Workspace<'bump> {
             )
         });
 
-        let mut any_selected = false;
-        let mut sum = GoodSelection {
-            scope,
-            units: 0.0,
-            rgo: 0.0,
-            buildings: 0.0,
-            base: 0.0,
-            market_price: None,
-        };
-        let mut market_value = 0.0;
-        for row in markets.iter().filter(|row| row.selected) {
-            any_selected = true;
-            sum.units += row.units;
-            sum.rgo += row.rgo;
-            sum.buildings += row.buildings;
-            sum.base += row.base;
-            market_value += row.units * row.price;
-        }
-        for row in producers.iter().filter(|row| row.selected) {
-            any_selected = true;
-            sum.units += row.units;
-            sum.rgo += row.rgo;
-            sum.buildings += row.buildings;
-            sum.base += row.base;
-        }
-        if scope == ProductionScope::Markets && sum.units > 0.0 {
-            sum.market_price = Some(market_value / sum.units);
-        }
-        let selection = any_selected.then_some(sum);
-
         GoodProductionData {
-            selection,
-            records: table.records.clone(),
+            recorded: table.recorded,
             good: table.good_ref(idx),
             world_units: world.units,
             rgo_units: world.rgo,
             building_units: world.buildings,
             base_units: world.base,
-            base_price: world.base_price,
-            market_price: world.world_price(),
+            base_price: table.base_prices[idx],
+            market_price: world.market_price(),
             markets,
             producers,
+            selection: (selection.units > 0.0).then(|| GoodSelection {
+                scope,
+                units: selection.units,
+                rgo: selection.rgo,
+                buildings: selection.buildings,
+                base: selection.base,
+                market_price: (scope == ProductionScope::Markets).then(|| selection.market_price()),
+            }),
         }
     }
 
@@ -804,20 +646,11 @@ impl<'bump> Eu5Workspace<'bump> {
         country_idx: CountryIdx,
     ) -> ProductionGoodsData<'_> {
         let table = self.production_table();
-        let empty = vec![ProductionCell::default(); table.goods.len()];
-        let cells = table.countries.get(&country_idx).unwrap_or(&empty);
-        let totals = table.country_totals(cells);
-        let base_value: f64 = totals.iter().map(|t| t.base_value).sum();
-        let rank = rank_among(
-            base_value,
-            table.countries.values().map(|cells| table.values(cells).0),
-        );
-        table.goods_data(&totals, rank, |idx| {
-            rank_among(
-                cells[idx].units(),
-                table.countries.values().map(|other| other[idx].units()),
-            )
-        })
+        let cells = table
+            .countries
+            .get(&country_idx)
+            .map_or(&[][..], Vec::as_slice);
+        table.ranked_goods_data(cells, table.countries.values().map(Vec::as_slice))
     }
 
     /// One market's production last month, good by good, with its ranks
@@ -828,21 +661,13 @@ impl<'bump> Eu5Workspace<'bump> {
     ) -> Option<ProductionGoodsData<'_>> {
         let table = self.production_table();
         let market = table.markets.iter().find(|market| market.id == market_id)?;
-        let mut totals = vec![GoodTotals::default(); table.goods.len()];
-        table.add_market_totals(&mut totals, &market.cells);
-        let base_value: f64 = totals.iter().map(|t| t.base_value).sum();
         // Ranked among the markets that Markets › Production lists: those
         // with a known center.
-        let listed = || table.markets.iter().filter(|other| other.center.is_some());
-        let rank = rank_among(
-            base_value,
-            listed().map(|other| table.market_values(&other.cells).0),
-        );
-        Some(table.goods_data(&totals, rank, |idx| {
-            rank_among(
-                market.cells[idx].units,
-                listed().map(|other| other.cells[idx].units),
-            )
-        }))
+        let listed = table
+            .markets
+            .iter()
+            .filter(|other| other.center.is_some())
+            .map(|other| other.cells.as_slice());
+        Some(table.ranked_goods_data(&market.cells, listed))
     }
 }

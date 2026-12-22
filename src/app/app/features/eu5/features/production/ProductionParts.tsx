@@ -39,17 +39,10 @@ const SOURCES: { key: keyof Sources; label: string; swatch: string }[] = [
   { key: "base", label: "Base production", swatch: "bg-game-chart-3" },
 ];
 
-function presentSources(sources: Sources) {
-  const total = sources.rgo + sources.buildings + sources.base;
-  return {
-    total,
-    present: SOURCES.filter((source) => sources[source.key] > 0),
-  };
-}
-
 /** Where output came from, as a legend of shares: for a readout. */
 export function SourceSplit({ sources }: { sources: Sources }) {
-  const { total, present } = presentSources(sources);
+  const total = sources.rgo + sources.buildings + sources.base;
+  const present = SOURCES.filter((source) => sources[source.key] > 0);
   if (present.length === 0 || total <= 0) return null;
   if (present.length === 1) {
     return (

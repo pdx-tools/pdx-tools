@@ -9,8 +9,8 @@ use eu5app::entity_profile::EntityKind;
 use eu5app::game_data::Localization;
 use eu5app::hover::presentation::DisplayData as HoverDisplayData;
 use eu5app::insights::markets::presentation::MarketPeopleRow;
-use eu5app::map_names::{MapName, MapNames};
 use eu5app::insights::production::ProductionScope;
+use eu5app::map_names::{MapName, MapNames};
 use eu5app::population::PopulationHistory;
 use eu5app::{
     Eu5SaveLoader, Eu5Workspace, LocationData, MapMode, SelectionOp, SelectionPreset, SelectionSet,
@@ -430,11 +430,11 @@ fn production_matches_the_markets(
     let insight = ws.presenter(localization).calculate_production_insight();
     let patch = &ws.gamestate().metadata.version;
     assert_eq!(
-        insight.goods.records.recorded,
+        insight.goods.recorded,
         (patch.major, patch.minor) >= (1, 3),
         "patches from 1.3 record production by country and by source"
     );
-    if !insight.goods.records.recorded {
+    if !insight.goods.recorded {
         return serde_json::json!({ "recorded": false });
     }
     assert_eq!(insight.scope, ProductionScope::World);

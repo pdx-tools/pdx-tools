@@ -28,7 +28,7 @@ export function EntityProductionTab({
   const name = origin.name;
   const { productionBasis: basis } = usePanelNav();
   if (!data) return loading ? <ProfileSkeleton /> : null;
-  if (!data.records.recorded) {
+  if (!data.recorded) {
     return <ProductionUnrecorded />;
   }
   if (data.goods.length === 0) {

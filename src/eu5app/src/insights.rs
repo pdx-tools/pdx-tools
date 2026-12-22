@@ -754,19 +754,6 @@ pub mod rgo {
 pub mod production {
     use super::*;
 
-    /// What the save records about production. Saves of patches before 1.3
-    /// do not split the production of a market by source, and their country
-    /// records do not add up to the production of the markets, so they do
-    /// not count as recorded.
-    #[derive(Debug, Clone, Serialize, Deserialize)]
-    #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-    #[serde(rename_all = "camelCase")]
-    pub struct ProductionRecords {
-        /// The save records the goods that each country made, and the
-        /// production of each market by source.
-        pub recorded: bool,
-    }
-
     /// A good that the save's markets made, resolved from its name once.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub struct ProductionGood(pub(crate) usize);
@@ -808,11 +795,6 @@ pub mod production {
         pub ProductionGoodRow<'a> {
             good: crate::presentation::GoodRefSource<'a> => crate::presentation::GoodRef,
             units: f64,
-            // Raw materials of the land (RGOs).
-            rgo: f64,
-            buildings: f64,
-            // Base production of unemployed peasants.
-            base: f64,
             // The units at the good's base price.
             base_value: f64,
             // The units at market prices: the price of the market that made
@@ -834,7 +816,10 @@ pub mod production {
 
         /// What a scope made last month, good by good.
         pub ProductionGoodsData<'a> {
-            records: ProductionRecords,
+            // Saves of patches before 1.3 do not split the production of a
+            // market by source, and their country records do not add up to
+            // the production of the markets, so they do not count as recorded.
+            recorded: bool,
             base_value: f64,
             market_value: f64,
             world_base_value: f64,
@@ -888,9 +873,6 @@ pub mod production {
         pub GoodMarketRow {
             market: crate::presentation::MarketRefSource => MarketRef,
             units: f64,
-            rgo: f64,
-            buildings: f64,
-            base: f64,
             price: f64,
             // What the market had of the good, and what it wanted, a month.
             supply: f64,
@@ -918,7 +900,7 @@ pub mod production {
         /// Who made one good in the world last month: the markets, and the
         /// countries.
         pub GoodProductionData<'a> {
-            records: ProductionRecords,
+            recorded: bool,
             good: crate::presentation::GoodRefSource<'a> => crate::presentation::GoodRef,
             // The production that the markets record, from all sources.
             world_units: f64,

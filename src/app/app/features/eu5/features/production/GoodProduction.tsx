@@ -42,7 +42,7 @@ export function GoodProduction({ good, origin }: { good: GoodRef; origin?: GoodO
         <Eu5InsightErrorState error={error} />
       ) : loading && !data ? (
         <InsightReadoutSkeleton />
-      ) : data && !data.records.recorded ? (
+      ) : data && !data.recorded ? (
         <ProductionUnrecorded />
       ) : !data ? (
         <Eu5InsightEmptyState title={`No one made ${good.name} last month.`} body={null} />
@@ -109,39 +109,14 @@ function GoodProductionContent({
       {(!inSelection || selectionKind === "markets") && (
         <section className="flex flex-col gap-2">
           <SectionTitle>Markets</SectionTitle>
-          <MarketsTable
-            data={
-              // Every row is the selection, so none is marked
-              inSelection
-                ? {
-                    ...data,
-                    markets: data.markets.flatMap((row) =>
-                      row.selected ? [{ ...row, selected: false }] : [],
-                    ),
-                  }
-                : data
-            }
-            origin={origin}
-          />
+          <MarketsTable data={data} origin={origin} selectedOnly={inSelection} />
         </section>
       )}
 
       {(!inSelection || selectionKind === "countries") && (
         <section className="flex flex-col gap-2">
           <SectionTitle>Countries</SectionTitle>
-          <CountriesTable
-            data={
-              inSelection
-                ? {
-                    ...data,
-                    producers: data.producers.flatMap((row) =>
-                      row.selected ? [{ ...row, selected: false }] : [],
-                    ),
-                  }
-                : data
-            }
-            origin={origin}
-          />
+          <CountriesTable data={data} origin={origin} selectedOnly={inSelection} />
         </section>
       )}
     </>
@@ -155,16 +130,20 @@ function isOrigin(origin: GoodOrigin | undefined, kind: GoodOrigin["kind"], id: 
 type MarketRow = GoodMarketRow & { share: number; vsBase: number; balance: number };
 const marketColumns = createColumnHelper<MarketRow>();
 
-function MarketsTable({ data, origin }: { data: GoodProductionData; origin?: GoodOrigin }) {
+type GoodTableProps = { data: GoodProductionData; origin?: GoodOrigin; selectedOnly: boolean };
+
+function MarketsTable({ data, origin, selectedOnly }: GoodTableProps) {
   const rows = useMemo<MarketRow[]>(
     () =>
-      data.markets.map((row) => ({
-        ...row,
-        share: share(row.units, data.worldUnits),
-        vsBase: data.basePrice > 0 ? row.price / data.basePrice - 1 : 0,
-        balance: supplyBalance(row.supply, row.demand),
-      })),
-    [data],
+      data.markets
+        .filter((row) => row.selected || !selectedOnly)
+        .map((row) => ({
+          ...row,
+          share: share(row.units, data.worldUnits),
+          vsBase: data.basePrice > 0 ? row.price / data.basePrice - 1 : 0,
+          balance: supplyBalance(row.supply, row.demand),
+        })),
+    [data, selectedOnly],
   );
   const digits = unitDigits(rows.map((row) => row.units));
   const columns = useMemo(
@@ -234,7 +213,8 @@ function MarketsTable({ data, origin }: { data: GoodProductionData; origin?: Goo
       columns={columns}
       initialSort="units"
       getRowId={(row) => String(row.market.market.key)}
-      isMarked={marked}
+      // Marking every row would keep them all above "Show all"
+      isMarked={selectedOnly ? undefined : marked}
       getHoverTarget={(row) => ({ kind: "market", marketId: row.market.market.key })}
       noun="markets"
       labelColumn="market"
@@ -253,15 +233,17 @@ type CountryRow = GoodProducerRow & {
 };
 const countryColumns = createColumnHelper<CountryRow>();
 
-function CountriesTable({ data, origin }: { data: GoodProductionData; origin?: GoodOrigin }) {
+function CountriesTable({ data, origin, selectedOnly }: GoodTableProps) {
   const rows = useMemo<CountryRow[]>(
     () =>
-      data.producers.map((row) => ({
-        ...row,
-        share: share(row.units, data.worldUnits),
-        rgoYield: row.rgoWorkers > 0 ? row.rgo / row.rgoWorkers : undefined,
-      })),
-    [data],
+      data.producers
+        .filter((row) => row.selected || !selectedOnly)
+        .map((row) => ({
+          ...row,
+          share: share(row.units, data.worldUnits),
+          rgoYield: row.rgoWorkers > 0 ? row.rgo / row.rgoWorkers : undefined,
+        })),
+    [data, selectedOnly],
   );
   const showYield = data.rgoUnits > 0;
 
@@ -327,7 +309,8 @@ function CountriesTable({ data, origin }: { data: GoodProductionData; origin?: G
       columns={columns}
       initialSort="units"
       getRowId={(row) => String(row.country.country.key)}
-      isMarked={marked}
+      // Marking every row would keep them all above "Show all"
+      isMarked={selectedOnly ? undefined : marked}
       getHoverTarget={(row) => ({ kind: "country", countryIdx: row.country.country.key })}
       noun="countries"
       labelColumn="country"
