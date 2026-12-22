@@ -7,10 +7,7 @@ use crate::{
     tag_filter::TagFilter,
     workspace::Eu4Workspace,
 };
-use eu4game::{
-    SaveGameQuery,
-    province_control::{DatedTag, ProvinceControl, ProvinceTracking},
-};
+use eu4game::province_control::{DatedTag, ProvinceControl, ProvinceTracking};
 use eu4save::{
     CountryTag, Eu4Date,
     models::{
@@ -43,7 +40,7 @@ pub(crate) fn create_losses(data: &[i32]) -> [u32; 21] {
 impl Eu4Workspace<'_> {
     pub fn war_losses(&self, filter: &TagFilter) -> Vec<CountryCasualties> {
         let countries = self.matching_tags(filter);
-        let save_game_query = SaveGameQuery::new(&self.query, &self.game);
+        let save_game_query = self.save_game();
 
         self.query
             .save()

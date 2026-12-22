@@ -1,7 +1,7 @@
 use anyhow::Context;
 use clap::Args;
 use eu4game::game_data::game_install::map;
-use pdx_assets::{FileProvider, create_provider, eu4::game_version};
+use pdx_assets::{FileProvider, create_provider, eu4::game_version, launcher};
 use std::{fs, path::PathBuf, process::ExitCode};
 
 #[derive(Args)]
@@ -29,10 +29,7 @@ impl TerrainMapperArgs {
         };
         let game_version = match &self.game_version {
             Some(version) => Some(version.clone()),
-            None if provider.file_exists("launcher-settings.json") => {
-                Some(game_version::extract_game_version(&*provider)?)
-            }
-            None => None,
+            None => launcher::raw_version(&*provider)?,
         };
         let override_precedence = match game_version {
             Some(version) => {

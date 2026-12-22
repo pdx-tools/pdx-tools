@@ -11,7 +11,7 @@ use crate::{
     },
     workspace::{Eu4Workspace, hex_color},
 };
-use eu4game::{ProvinceExt, SaveGameQuery};
+use eu4game::ProvinceExt;
 use eu4save::{
     CountryTag, Eu4Date, PdsDate, ProvinceId,
     models::{Country, CountryEvent, Leader, LeaderKind, Monarch, Province},
@@ -350,7 +350,7 @@ impl Eu4Workspace<'_> {
             _ => GovernmentStrength::Native,
         };
 
-        let save_game_query = SaveGameQuery::new(&self.query, &self.game);
+        let save_game_query = self.save_game();
         let resolver = self.modifiers();
         let stat = |stat| {
             let stat = resolver.country_stat(country_tag, stat);

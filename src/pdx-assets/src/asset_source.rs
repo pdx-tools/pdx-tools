@@ -1,21 +1,28 @@
-use crate::{FileProvider, Game, parse_app_manifest};
+use crate::{FileProvider, Game, create_provider, steam};
 use anyhow::{Context, Result};
-use serde::Deserialize;
-use std::{collections::HashMap, path::Path};
+use regex::bytes::Regex;
+use std::path::{Path, PathBuf};
 
-#[derive(Debug, Deserialize)]
-struct Catalog {
-    games: HashMap<String, CatalogGame>,
-}
+/// The game sources of a command: the supplied path, or else the installed
+/// games. `game` skips the detection for a path, and selects one installation.
+pub fn find_sources(path: Option<&Path>, game: Option<Game>) -> Result<Vec<(Game, PathBuf)>> {
+    if let Some(path) = path {
+        let game = match game {
+            Some(game) => game,
+            None => Game::detect(&create_provider(path)?)?,
+        };
+        return Ok(vec![(game, path.to_owned())]);
+    }
 
-#[derive(Debug, Deserialize)]
-struct CatalogGame {
-    releases: Vec<Release>,
-}
-
-#[derive(Debug, Deserialize)]
-struct Release {
-    game_version: String,
+    let games = match game {
+        Some(game) => steam::installed_games(&[game])?,
+        None => steam::installed_games(&Game::WITH_ASSET_PIPELINE)?,
+    };
+    anyhow::ensure!(
+        !games.is_empty(),
+        "No installation was found. Supply a game directory or an asset bundle"
+    );
+    Ok(games)
 }
 
 /// Convert a game version (for example `v1.37.5.0`) to the asset version
@@ -33,40 +40,55 @@ pub fn asset_version(version: &str) -> Result<String> {
     Ok(format!("{}.{}", parts[0], parts[1]))
 }
 
-/// The newest asset version that `assets/catalog.json` lists for the game.
-pub fn latest_catalog_version(game: Game) -> Result<String> {
-    let catalog: Catalog = serde_json::from_str(include_str!("../../../assets/catalog.json"))?;
-    let releases = &catalog
-        .games
-        .get(&game.to_string())
-        .with_context(|| format!("{game} has no releases in the asset catalog"))?
-        .releases;
-    let mut versions = releases
-        .iter()
-        .map(|release| asset_version(&release.game_version))
-        .collect::<Result<Vec<_>>>()?;
-    versions.sort_by_key(|version| {
-        version
-            .split('.')
-            .map(|x| x.parse::<u32>().unwrap_or(0))
-            .collect::<Vec<_>>()
-    });
-    versions
-        .pop()
-        .with_context(|| format!("{game} has no releases in the asset catalog"))
+/// The full version that the game files record, such as `1.37.5.0`.
+///
+/// EU5 has it only in the executable, which a bundle does not contain. Other
+/// games have it in the launcher settings.
+pub fn recorded_version<P: FileProvider + ?Sized>(
+    provider: &P,
+    game: Game,
+) -> Result<Option<String>> {
+    if game != Game::Eu5 {
+        return crate::launcher::raw_version(provider);
+    }
+    match game.find_executable(provider) {
+        Some(executable) => Ok(eu5_executable_version(&provider.read_file(&executable)?)),
+        None => Ok(None),
+    }
 }
 
-/// Find the asset version of a game source. Use, in sequence, the launcher
-/// settings, the declared version, the Steam beta branch, and a bundle file
-/// name such as `eu5-1.3.zip`. Return `None` if the version is unknown.
+/// The executable also contains the versions of its libraries. The game version
+/// is the one stored near the text that logs the version at startup.
+fn eu5_executable_version(executable: &[u8]) -> Option<String> {
+    const DISTANCE: usize = 512;
+    let log_message = Regex::new("Exe Git Version").ok()?.find(executable)?;
+    let start = log_message.start().saturating_sub(DISTANCE);
+    let end = (log_message.end() + DISTANCE).min(executable.len());
+
+    // The window can cut off its first and last string.
+    let strings: Vec<_> = executable[start..end].split(|x| *x == 0).collect();
+    let [_, strings @ .., _] = strings.as_slice() else {
+        return None;
+    };
+    let version = Regex::new(r"^\d+\.\d+\.\d+$").ok()?;
+    let mut versions = strings.iter().filter(|x| version.is_match(x));
+    let (Some(version), None) = (versions.next(), versions.next()) else {
+        return None;
+    };
+    String::from_utf8(version.to_vec()).ok()
+}
+
+/// Find the asset version of a game source. The version that the game files
+/// record must agree with a declared version. Without a recorded version, use
+/// the declared version or a bundle file name such as `eu5-1.3.zip`.
 pub fn detect_version<P: FileProvider + ?Sized>(
     provider: &P,
     source: &Path,
     game: Game,
     declared: Option<&str>,
-) -> Result<Option<String>> {
+) -> Result<String> {
     let declared = declared.map(asset_version).transpose()?;
-    if let Some(version) = crate::launcher::raw_version(provider)? {
+    if let Some(version) = recorded_version(provider, game)? {
         let version = asset_version(&version)?;
         if let Some(declared) = declared {
             anyhow::ensure!(
@@ -74,49 +96,16 @@ pub fn detect_version<P: FileProvider + ?Sized>(
                 "Declared game version {declared} does not match source version {version}"
             );
         }
-        return Ok(Some(version));
-    }
-    if declared.is_some() {
-        return Ok(declared);
+        return Ok(version);
     }
 
-    if let Some(branch) = steam_branch(provider, source, game)
-        && let Some(version) = branch.split('-').next()
-        && let Ok(version) = asset_version(version)
-    {
-        return Ok(Some(version));
-    }
-
-    let file_version = source
-        .is_file()
-        .then(|| {
-            source
-                .file_stem()?
-                .to_str()?
-                .strip_prefix(&format!("{game}-"))
-        })
-        .flatten()
-        .and_then(|version| asset_version(version).ok());
-    Ok(file_version)
-}
-
-/// Read the Steam branch from the app manifest. The manifest is in the source
-/// if fetch-game created it, otherwise it is in the Steam library that
-/// contains the game directory. A missing or invalid manifest gives `None`.
-fn steam_branch<P: FileProvider + ?Sized>(
-    provider: &P,
-    source: &Path,
-    game: Game,
-) -> Option<String> {
-    let name = format!("appmanifest_{}.acf", game.steam_app_id());
-    let manifest = provider
-        .read_to_string(&format!("steamapps/{name}"))
-        .ok()
-        .or_else(|| {
-            let steamapps = source.parent()?.parent()?;
-            std::fs::read_to_string(steamapps.join(&name)).ok()
-        })?;
-    parse_app_manifest(&manifest).ok().map(|info| info.branch)
+    let file_version = || {
+        let name = source.file_stem()?.to_str()?;
+        asset_version(name.strip_prefix(&format!("{game}-"))?).ok()
+    };
+    declared
+        .or_else(file_version)
+        .context("The game version is unknown. Compile or bundle the game with --game-version")
 }
 
 #[cfg(test)]
@@ -124,57 +113,52 @@ mod tests {
     use super::*;
     use crate::DirectoryProvider;
 
+    fn eu5_source(executable: &[u8]) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("binaries")).unwrap();
+        std::fs::write(dir.path().join("binaries/eu5.exe"), executable).unwrap();
+        dir
+    }
+
+    fn detect(dir: &Path, game: Game, declared: Option<&str>) -> Result<String> {
+        detect_version(&DirectoryProvider::new(dir), dir, game, declared)
+    }
+
     #[test]
-    fn unknown_source_has_no_version() {
+    fn eu5_version_comes_from_the_executable() {
+        let mut executable = b"deflate\x001.2.13\x00".to_vec();
+        executable.extend([0xff; 600]);
+        executable.extend(b"\x001.5.2\x00R\xc3\xado Salado\x00Exe Git Version: {} : {}\x00");
+        let dir = eu5_source(&executable);
+        assert_eq!(detect(dir.path(), Game::Eu5, None).unwrap(), "1.5");
+        assert_eq!(detect(dir.path(), Game::Eu5, Some("1.5.2")).unwrap(), "1.5");
+        detect(dir.path(), Game::Eu5, Some("1.4")).unwrap_err();
+    }
+
+    #[test]
+    fn ambiguous_executable_needs_a_declared_version() {
+        let dir = eu5_source(b"\x001.2.13\x001.5.2\x00Exe Git Version: {}\x00");
+        detect(dir.path(), Game::Eu5, None).unwrap_err();
+        assert_eq!(detect(dir.path(), Game::Eu5, Some("1.5")).unwrap(), "1.5");
+    }
+
+    #[test]
+    fn eu4_version_comes_from_the_launcher_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let settings = br#"{"rawVersion":"v1.37.5.0"}"#;
+        std::fs::write(dir.path().join("launcher-settings.json"), settings).unwrap();
+        assert_eq!(detect(dir.path(), Game::Eu4, None).unwrap(), "1.37");
+        detect(dir.path(), Game::Eu4, Some("1.36")).unwrap_err();
+    }
+
+    #[test]
+    fn eu5_bundle_uses_the_declared_version_or_its_name() {
         let dir = tempfile::tempdir().unwrap();
         let provider = DirectoryProvider::new(dir.path());
-        let version = detect_version(&provider, dir.path(), Game::Eu5, None).unwrap();
-        assert_eq!(version, None);
-        let version = detect_version(&provider, dir.path(), Game::Eu5, Some("1.2.5")).unwrap();
-        assert_eq!(version.as_deref(), Some("1.2"));
-    }
-
-    #[test]
-    fn declared_version_and_launcher_version_must_agree() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(
-            dir.path().join("launcher-settings.json"),
-            br#"{"rawVersion":"v1.37.5.0"}"#,
-        )
-        .unwrap();
-        let provider = DirectoryProvider::new(dir.path());
-        detect_version(&provider, dir.path(), Game::Eu4, Some("1.36")).unwrap_err();
-        let version = detect_version(&provider, dir.path(), Game::Eu4, Some("1.37")).unwrap();
-        assert_eq!(version.as_deref(), Some("1.37"));
-    }
-
-    #[test]
-    fn reads_steam_branch_outside_the_game_directory() {
-        let dir = tempfile::tempdir().unwrap();
-        let source = dir.path().join("steamapps/common/Europa Universalis V");
-        std::fs::create_dir_all(&source).unwrap();
-        std::fs::write(dir.path().join("steamapps/appmanifest_3450310.acf"),
-            "\"AppState\"\n{\n\"appid\" \"3450310\"\n\"buildid\" \"123\"\n\"MountedConfig\"\n{\n\"BetaKey\" \"1.3.11\"\n}\n}").unwrap();
-        let provider = DirectoryProvider::new(&source);
-        let version = detect_version(&provider, &source, Game::Eu5, None).unwrap();
-        assert_eq!(version.as_deref(), Some("1.3"));
-    }
-
-    #[test]
-    fn reads_version_from_bundle_file_name() {
-        let dir = tempfile::tempdir().unwrap();
-        let archive = dir.path().join("eu5-1.2.zip");
-        std::fs::write(&archive, b"").unwrap();
-        let provider = DirectoryProvider::new(dir.path());
-        let version = detect_version(&provider, &archive, Game::Eu5, None).unwrap();
-        assert_eq!(version.as_deref(), Some("1.2"));
-    }
-
-    #[test]
-    fn catalog_has_a_latest_version_for_each_game() {
-        for game in [Game::Eu4, Game::Eu5] {
-            asset_version(&latest_catalog_version(game).unwrap()).unwrap();
-        }
+        let bundle = Path::new("eu5-1.2.zip");
+        let detect = |declared| detect_version(&provider, bundle, Game::Eu5, declared).unwrap();
+        assert_eq!(detect(None), "1.2");
+        assert_eq!(detect(Some("1.3.11")), "1.3");
     }
 
     #[test]

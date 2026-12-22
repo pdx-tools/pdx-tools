@@ -728,7 +728,7 @@ mod tests {
                 "owner = { culture_group = x ai = yes }",
                 "Owner(All(CultureGroup:x, Ai))",
             ),
-            // Quantifiers, with the length of their body
+            // Relations, some within others
             (
                 "overlord = { ai = yes is_at_war = yes }",
                 "Overlord(All(Ai, IsAtWar))",
@@ -760,7 +760,7 @@ mod tests {
                 "if = { limit = { ai = yes } stability = 2 }",
                 "Any(All(Ai, Stability>=20000), None(Ai))",
             ),
-            // Quantifiers hold the length of their body
+            // Relations around groups
             (
                 "any_known_country = {
                     NOT = { religion = root }

@@ -176,7 +176,13 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
         self.advisors(&mut sink, country);
         self.ruler_personalities(&mut sink, country);
         self.religion(&mut sink, tag, country);
-        self.institutions(&mut sink, country);
+        for institution in self.ws.game.institutions(&self.ws.query.save().game) {
+            if let Some(name) = institution.name()
+                && institution.is_embraced(country)
+            {
+                sink.source(Kind::Institution, name, countrywide);
+            }
+        }
         self.hegemonies(&mut sink, tag);
         self.empires(&mut sink, tag, country);
         self.country_monuments(&mut sink, tag);
@@ -192,15 +198,10 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
         for ability in &country.active_age_abilities {
             sink.source(Kind::AgeAbility, ability, countrywide);
         }
-        for &goods in &country.traded_bonus {
-            // 0 is no goods
-            if let Some(i) = usize::from(goods).checked_sub(1)
-                && let Some(goods) = self.catalog().numbered(Kind::TradeGood).nth(i)
-            {
-                sink.source(Kind::TradeGood, goods, |row| {
-                    row.role() == ModifierRole::TradingIn
-                });
-            }
+        for goods in self.ws.save_game().traded_goods(country) {
+            sink.source(Kind::TradeGood, goods, |row| {
+                row.role() == ModifierRole::TradingIn
+            });
         }
         for disaster in &country.active_disasters {
             sink.source(Kind::Disaster, disaster, countrywide);
@@ -339,17 +340,15 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
         // Countries of a primitive technology group are primitive until they
         // reform their religion, which takes all of its reforms first. With
         // them, or with a native government, what paid prices show is unclear.
-        let reforms = || country.active_religious_reform.iter().flat_map(|x| &x.1);
+        let reformed = self.ws.save_game().passed_every_religious_reform(country);
         let native = country
             .government
             .as_ref()
             .is_some_and(|x| x.government == "native");
-        let certainty = if reforms().any(|&x| x == 0) {
-            Some(Certainty::Certain)
-        } else if native || reforms().next().is_some() {
-            Some(Certainty::Uncertain)
-        } else {
-            None
+        let certainty = match reformed {
+            Some(false) => Some(Certainty::Certain),
+            Some(true) => Some(Certainty::Uncertain),
+            None => native.then_some(Certainty::Uncertain),
         };
         if let Some(certainty) = certainty {
             for row in self
@@ -501,10 +500,7 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
                 _ => 21,
             };
             if unlocked >= needed
-                && let Some(name) = self
-                    .catalog()
-                    .numbered(Kind::CustomIdea)
-                    .nth(usize::from(idea.index))
+                && let Some(name) = self.ws.save_game().custom_idea(idea)
             {
                 for row in self.catalog().source(Kind::CustomIdea, name) {
                     sink.add(row, i32::from(idea.level) * ONE);
@@ -600,11 +596,8 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
             })
             .map(|p| p.owner == Some(tag));
         if save.meta.savegame_version.second >= 31 {
-            // Numbered from 1
-            let mut groups = self.catalog().numbered(Kind::CultureGroup).zip(1..);
-            let number = groups.find(|(x, _)| Some(*x) == row.subject());
-            let assimilated =
-                number.is_some_and(|(_, x)| country.assimilated_culture_groups.contains(&x));
+            let mut groups = self.ws.save_game().assimilated_culture_groups(country);
+            let assimilated = groups.any(|x| Some(x) == row.subject());
             return (assimilated && owned.any(|x| x)).then_some(Certainty::Certain);
         }
         // Earlier saves do not list the groups
@@ -846,10 +839,8 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
                 sink.source(Kind::GoldenBull, bull, countrywide);
             }
         }
-        for &harmonized in &country.harmonized_religions {
-            if let Some((religion, _)) = save.game.religions.get(usize::from(harmonized)) {
-                sink.source(Kind::HarmonizedReligion, religion, countrywide);
-            }
+        for religion in self.ws.save_game().harmonized_religions(country) {
+            sink.source(Kind::HarmonizedReligion, religion, countrywide);
         }
         if let Some(secondary) = &country.secondary_religion {
             sink.source(Kind::Religion, secondary, |row| {
@@ -874,13 +865,8 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
         for active in country.fervor.iter().flat_map(|x| &x.actives) {
             sink.source(Kind::Fervor, active, countrywide);
         }
-        for (group, passed) in &country.active_religious_reform {
-            for row in self.catalog().sources(Kind::ReligiousReform) {
-                let position = usize::from(row.part());
-                if row.subject() == Some(group) && passed.get(position) == Some(&1) {
-                    sink.add(row, ONE);
-                }
-            }
+        for reform in self.ws.save_game().passed_religious_reforms(country) {
+            sink.source(Kind::ReligiousReform, reform, |_| true);
         }
         for ancestor in &country.ancestors {
             if let Some(personality) = &ancestor.personality {
@@ -900,10 +886,7 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
         sink.scaled_static("positive_piety", piety.max(0));
         sink.scaled_static("negative_piety", (-piety).max(0));
         if country.religion.as_deref() == Some("orthodox")
-            && let Some(icon) = country
-                .current_icon
-                .and_then(|x| usize::try_from(x).ok())
-                .and_then(|x| self.catalog().numbered(Kind::OrthodoxIcon).nth(x))
+            && let Some(icon) = self.ws.save_game().orthodox_icon(country)
         {
             sink.source(Kind::OrthodoxIcon, icon, countrywide);
         }
@@ -924,20 +907,9 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
             sink.scaled_static("low_harmony", (-harmony).max(0));
         }
         if country.religion.as_deref() == Some("shinto")
-            && let Some(level) = usize::try_from(country.isolationism)
-                .ok()
-                .and_then(|x| self.catalog().numbered(Kind::Isolationism).nth(x))
+            && let Some(level) = self.ws.save_game().isolationism(country)
         {
             sink.source(Kind::Isolationism, level, countrywide);
-        }
-    }
-
-    fn institutions(&self, sink: &mut Sink<'_, 'w, 'g>, country: &Country) {
-        let names = self.catalog().numbered(Kind::Institution);
-        for (name, embraced) in names.zip(&country.institutions) {
-            if *embraced > 0 {
-                sink.source(Kind::Institution, name, countrywide);
-            }
         }
     }
 

@@ -111,6 +111,11 @@ impl<'g> Eu4Workspace<'g> {
         &self.game
     }
 
+    /// The save read with its game data
+    pub(crate) fn save_game(&self) -> SaveGameQuery<'_> {
+        SaveGameQuery::new(&self.query, self.game)
+    }
+
     pub fn encoding(&self) -> Encoding {
         self.encoding
     }
@@ -211,7 +216,7 @@ impl<'g> Eu4Workspace<'g> {
     }
 
     pub fn player_histories(&self) -> Vec<PlayerHistory> {
-        let save_game_query = SaveGameQuery::new(&self.query, &self.game);
+        let save_game_query = self.save_game();
         let mut data = self
             .player_histories
             .iter()
@@ -310,11 +315,11 @@ impl<'g> Eu4Workspace<'g> {
     }
 
     pub fn localize_country(&self, tag: CountryTag) -> String {
-        SaveGameQuery::new(&self.query, &self.game).localize_country(&tag)
+        self.save_game().localize_country(&tag)
     }
 
     pub(crate) fn localize_tag(&self, tag: CountryTag) -> LocalizedTag {
-        let save_game_query = SaveGameQuery::new(&self.query, &self.game);
+        let save_game_query = self.save_game();
         let name = save_game_query.localize_country(&tag);
         LocalizedTag { tag, name }
     }

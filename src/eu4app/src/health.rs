@@ -6,14 +6,13 @@ use crate::{
     tag_filter::{AiTagsState, TagFilter},
     workspace::Eu4Workspace,
 };
-use eu4game::SaveGameQuery;
 use eu4save::models::Leader;
 
 impl Eu4Workspace<'_> {
     /// The raw values of the overview for every living country that
     /// the filter matches.
     pub fn health(&self, filter: &TagFilter) -> HealthData {
-        let sgq = SaveGameQuery::new(&self.query, &self.game);
+        let sgq = self.save_game();
         let resolver = self.modifiers();
         // Every country of a lobby, its great powers too. Every living country
         // is too broad: it falls back to the players, or to the great powers

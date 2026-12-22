@@ -11,7 +11,6 @@ use crate::{
     tag_filter::TagFilter,
     workspace::{Eu4Workspace, country_hex_color},
 };
-use eu4game::SaveGameQuery;
 use eu4save::{
     CountryTag, PdsDate, ProvinceId,
     models::{Country, CountryEvent, ProvinceEvent, ProvinceEventValue},
@@ -244,7 +243,7 @@ impl Eu4Workspace<'_> {
 
     pub fn countries_mana(&self, filter: &TagFilter) -> Vec<CountryManaExpenditure> {
         let tags = self.matching_tags(filter);
-        let save_game_query = SaveGameQuery::new(&self.query, &self.game);
+        let save_game_query = self.save_game();
 
         self.query
             .countries()

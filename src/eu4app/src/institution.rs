@@ -236,18 +236,10 @@ impl Eu4Workspace<'_> {
     ) -> CountryInstitution {
         let SaveCountry { tag, country, .. } = save_country;
 
-        let institutions = &self.query.save().game.institutions;
-        let institutions_spawned = institutions
-            .iter()
-            .position(|&x| x == 0)
-            .unwrap_or(institutions.len() - 1);
-        let institutions_embraced = country
-            .institutions
-            .iter()
-            .position(|&x| x == 0)
-            .unwrap_or(country.institutions.len() - 1);
-
-        let max_institution_index = institutions_spawned.saturating_sub(1);
+        let state = &self.query.save().game;
+        let institutions = || self.game.institutions(state);
+        let spawned: Vec<_> = institutions().filter(|x| x.has_spawned(state)).collect();
+        let embraced = institutions().filter(|x| x.is_embraced(country));
 
         let mut costs = Vec::new();
         let provinces = self
@@ -262,15 +254,13 @@ impl Eu4Workspace<'_> {
         let meta = &self.query.save().meta;
         let edict_available = meta.dlc_enabled.iter().any(|x| x == "Mandate of Heaven");
         let calculated_expand_cost = resolver.expand_infrastructure_cost(tag);
-        if let Some(calculated) = &calculated_expand_cost {
+        if let Some(calculated) = &calculated_expand_cost
+            && let Some(latest) = spawned.last()
+        {
             let expand_infrastructure_cost =
                 expand_infrastructure_cost.unwrap_or(calculated.total as i32);
             for (id, save) in provinces {
-                let current_institution_progress = save
-                    .institutions
-                    .get(max_institution_index)
-                    .copied()
-                    .unwrap_or_default();
+                let current_institution_progress = latest.progress(save);
 
                 if current_institution_progress >= 100.0 {
                     continue;
@@ -339,8 +329,8 @@ impl Eu4Workspace<'_> {
             .collect();
 
         CountryInstitution {
-            institutions_available: institutions_spawned as i32,
-            institutions_embraced: institutions_embraced as i32,
+            institutions_available: spawned.len() as i32,
+            institutions_embraced: embraced.count() as i32,
             edict_available,
             expand_infrastructure_cost: calculated_expand_cost,
             dev_push,

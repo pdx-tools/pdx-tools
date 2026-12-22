@@ -2,9 +2,9 @@
 //! adds a row for each part of a source that carries modifiers.
 
 use super::{
-    Collector, INCOMPLETE, RawRow, VALUE_SCALE, all,
+    Collector, RawRow, VALUE_SCALE, all,
     conditions::{any_name, at_least, none},
-    fixed_point, parse, read_dir,
+    fixed_point, parse, read_dir, technology,
 };
 use crate::game_data::game_install::GameFileSource;
 use crate::game_data::{
@@ -52,7 +52,7 @@ pub fn subs<'t, 'a>(block: Block<'t, 'a>, key: &[u8]) -> impl Iterator<Item = Bl
 }
 
 /// The named blocks of a block, like the ideas of an idea group.
-fn named<'t, 'a>(block: Block<'t, 'a>) -> impl Iterator<Item = (String, Block<'t, 'a>)> {
+pub(super) fn named<'t, 'a>(block: Block<'t, 'a>) -> impl Iterator<Item = (String, Block<'t, 'a>)> {
     block.fields().filter_map(|field| {
         let value = field.value()?.as_block()?;
         Some((decode(field.key().as_bytes()), value))
@@ -66,7 +66,7 @@ fn number(block: Block<'_, '_>, key: &[u8]) -> anyhow::Result<Option<i32>> {
     fixed_point(&decode(token.as_bytes()))
 }
 
-fn scalar(block: Block<'_, '_>, key: &[u8]) -> Option<String> {
+pub(super) fn scalar(block: Block<'_, '_>, key: &[u8]) -> Option<String> {
     let token = block.get(key)?.value()?.as_scalar_token()?;
     Some(decode(token.as_bytes()))
 }
@@ -137,23 +137,11 @@ const TECHNOLOGY_BASE_KEYS: &[(&[u8], &str)] = &[
     (b"range", "base_range"),
 ];
 
-/// Fields of a technology level that are not modifiers.
-const TECHNOLOGY_OTHER_KEYS: &[&[u8]] = &[b"year", b"sprite_level"];
-
 pub fn collect<P: GameFileSource + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::Result<()> {
-    let path = "common/technology.txt";
-    let data = fs
-        .read_file(path)
-        .with_context(|| format!("no {path}: {INCOMPLETE}"))?;
-    let technology = parse(path, &data)?;
-    let groups = technology
-        .ast()
-        .get(b"groups")
-        .and_then(|f| f.value()?.as_block())
-        .context("no technology groups")?;
-    let primitive = named(groups)
-        .filter(|(_, block)| scalar(*block, b"is_primitive").as_deref() == Some("yes"))
-        .map(|(group, _)| group)
+    let groups = technology::groups(fs)?;
+    let primitive = (groups.into_iter())
+        .filter(|group| group.primitive)
+        .map(|group| group.name)
         .collect::<Vec<_>>();
     let primitive = c.add_condition(Root::Country, any_name(Name::TechnologyGroup, primitive));
 
@@ -1216,52 +1204,29 @@ pub fn collect<P: GameFileSource + ?Sized>(fs: &P, c: &mut Collector) -> anyhow:
 /// evidence that their keys are modifiers elsewhere. Values that are base
 /// values, where the same key elsewhere is a percentage, get their own keys.
 fn technologies<P: GameFileSource + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::Result<()> {
-    for (path, data) in read_dir(fs, "common/technologies")? {
-        let parse = parse(&path, &data)?;
-        let root = parse.ast();
-        let category = root
-            .get(b"monarch_power")
-            .and_then(|f| f.value()?.as_scalar_token())
-            .map(|x| decode(x.as_bytes()).to_lowercase())
-            .unwrap_or_else(|| {
-                let stem = path.rsplit('/').next().unwrap_or(&path);
-                stem.trim_end_matches(".txt").to_string()
-            });
-        if !c.define(Kind::Technology, &category) {
-            continue;
+    technology::tables(fs, |table| {
+        let category = table.power.key();
+        if !c.define(Kind::Technology, category) {
+            return Ok(());
         }
 
-        if let Some(ahead) = root
-            .get(b"ahead_of_time")
-            .and_then(|f| f.value()?.as_block())
-        {
-            c.row(Kind::Technology, &category)
+        if let Some(ahead) = table.ahead_of_time {
+            c.row(Kind::Technology, category)
                 .role(Role::AheadOfTime)
                 .label(format!("ahead_of_time_{category}_tech"))
                 .modifiers(ahead)?;
         }
 
-        let levels = root
-            .fields()
-            .filter(|field| field.key_is(b"technology"))
-            .filter_map(|field| field.value()?.as_block());
-        for (level, block) in levels.enumerate() {
-            let level = u8::try_from(level)?;
+        for (part, level) in table.levels.iter().enumerate() {
+            let part = u8::try_from(part)?;
             let row = c
-                .row(Kind::Technology, &category)
-                .part(level)
-                .label(format!("{category}_tech_cs_{level}_name"));
-            for field in block.fields() {
-                let key = field.key().as_bytes();
-                let Some(token) = field.value().and_then(|v| v.as_scalar_token()) else {
-                    continue;
-                };
-                if TECHNOLOGY_OTHER_KEYS.contains(&key) {
-                    continue;
-                }
+                .row(Kind::Technology, category)
+                .part(part)
+                .label(format!("{category}_tech_cs_{part}_name"));
+            for (key, value) in level.values() {
                 // Booleans of a technology enable buildings, governments,
                 // and actions rather than modify.
-                let Some(value) = fixed_point(&decode(token.as_bytes()))? else {
+                let Some(value) = fixed_point(&decode(value))? else {
                     continue;
                 };
                 let key = TECHNOLOGY_BASE_KEYS
@@ -1271,8 +1236,8 @@ fn technologies<P: GameFileSource + ?Sized>(fs: &P, c: &mut Collector) -> anyhow
                 row.kept(&key, value);
             }
         }
-    }
-    Ok(())
+        Ok(())
+    })
 }
 
 /// The terrain categories of map/terrain.txt

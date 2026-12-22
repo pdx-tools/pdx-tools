@@ -3,8 +3,8 @@
 
 use super::{ModifierResolver, fixed};
 use eu4game::modifiers::{
-    Condition, ConditionNode, ConditionScope, FlagTrigger as Flag, ModifierSourceKind as Kind,
-    NameTrigger as Name, NumberTrigger as Number, ProvinceTrigger, Relation, condition_trees,
+    Condition, ConditionNode, ConditionScope, FlagTrigger as Flag, NameTrigger as Name,
+    NumberTrigger as Number, ProvinceTrigger, Relation, condition_trees,
 };
 use eu4save::{
     CountryTag, PdsDate, ProvinceId,
@@ -322,8 +322,8 @@ impl<'g> ModifierResolver<'_, 'g> {
     fn name(&self, trigger: Name, name: &str, scope: Scope<'_>, root: Root<'_>) -> Option<bool> {
         let save = self.ws.query.save();
         let institution = || {
-            let mut names = self.catalog.numbered(Kind::Institution);
-            names.position(|x| x == name)
+            let mut institutions = self.ws.game.institutions(&save.game);
+            institutions.find(|x| x.name() == Some(name))
         };
         match trigger {
             Name::HasDlc => return Some(save.meta.dlc_enabled.iter().any(|x| x == name)),
@@ -333,8 +333,7 @@ impl<'g> ModifierResolver<'_, 'g> {
                 return Some(empire.is_some_and(|x| x.passed_reforms.iter().any(|x| x == name)));
             }
             Name::IsInstitutionEnabled => {
-                let enabled = save.game.institutions.get(institution()?);
-                return Some(enabled.is_some_and(|&x| x > 0));
+                return Some(institution()?.has_spawned(&save.game));
             }
             _ => {}
         }
@@ -407,10 +406,7 @@ impl<'g> ModifierResolver<'_, 'g> {
                     Some(aspects.any(|x| x == name))
                 }
                 Name::HasPersonalDeity => is(country.personal_deity.as_deref()),
-                Name::HasInstitution => {
-                    let embraced = country.institutions.get(institution()?);
-                    Some(embraced.is_some_and(|&x| x > 0))
-                }
+                Name::HasInstitution => Some(institution()?.is_embraced(country)),
                 Name::NationalFocus => {
                     use eu4save::models::NationalFocus as F;
                     is(Some(match country.national_focus {
