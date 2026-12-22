@@ -1,7 +1,7 @@
 import { spriteDimension } from "@/components/Sprite";
-import data from "./goods.json";
-import url32 from "./goods_x32.webp";
-import url128 from "./goods_x128.webp";
+import data from "@/images/eu5/goods/goods.json";
+import url32 from "@/images/eu5/goods/goods_x32.webp";
+import url128 from "@/images/eu5/goods/goods_x128.webp";
 
 export const goodsAtlasData: Record<string, number> = data;
 export const goodsAtlasUrl32: string = url32;

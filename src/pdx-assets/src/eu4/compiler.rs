@@ -260,7 +260,7 @@ where
     I: crate::images::ImageProcessor,
 {
     let base_path = Path::new(&out_dir).join("common/images/buildings");
-    if mode.writes_images() {
+    if mode == CompileMode::Full {
         std::fs::create_dir_all(&base_path)
             .with_context(|| format!("unable to create: {}", base_path.display()))?;
     }

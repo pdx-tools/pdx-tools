@@ -463,7 +463,7 @@ async function setupAssetEu5() {
     for (const name of bundleFiles) await touchFile(join(versionDir, name));
   }
 
-  // Sync compiled images (e.g. the flag atlas) from the latest versioned bundle
+  // Sync compiled images (the flag and goods atlases) from the latest versioned bundle
   // into the unversioned `common/images` dir the frontend imports from.
   await updateCommonImages("eu5");
 
@@ -476,6 +476,13 @@ async function setupAssetEu5() {
     await touchFile(join(flagsDir, webp));
   }
   await createFileIfEmpty(join(flagsDir, "flags-00.json"), "{}");
+
+  const goodsDir = join(projectRoot, "assets", "game", "eu5", "common", "images", "goods");
+  await mkdir(goodsDir, { recursive: true });
+  for (const webp of ["goods_x32.webp", "goods_x128.webp"]) {
+    await touchFile(join(goodsDir, webp));
+  }
+  await createFileIfEmpty(join(goodsDir, "goods.json"), "{}");
 }
 
 await setupAssets();

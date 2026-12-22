@@ -42,7 +42,7 @@ impl RefreshArgs {
             || detect_version(&provider, &self.source, game, None),
             |version, dir| {
                 println!("{game} {version}: compiling");
-                game.compile_assets(&provider, &imaging, version, dir, CompileMode::Dev)
+                game.compile_assets(&provider, &imaging, version, dir, CompileMode::Full)
             },
         )?;
         match outcome {

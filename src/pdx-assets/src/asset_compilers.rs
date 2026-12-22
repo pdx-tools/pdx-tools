@@ -10,20 +10,11 @@ pub enum CompileMode {
     /// Write only the data of the game version, without the images that the
     /// versions share.
     Minimal,
-    /// Write all output, including the EU5 goods icons, which are checked in
-    /// with the frontend.
+    /// Write all output.
     Full,
-    /// Write the output of `Full` that is not checked in.
-    Dev,
 }
 
-impl CompileMode {
-    pub(crate) fn writes_images(self) -> bool {
-        matches!(self, CompileMode::Full | CompileMode::Dev)
-    }
-}
-
-/// Decode each keyed image if the mode writes images. Tracing only reads them.
+/// Decode each keyed image for a full compilation. Tracing only reads them.
 pub(crate) fn load_images<P: FileProvider + ?Sized>(
     fs: &P,
     images: Vec<(String, String)>,
@@ -34,7 +25,7 @@ pub(crate) fn load_images<P: FileProvider + ?Sized>(
             fs.read_file(path)?;
         }
     }
-    if !mode.writes_images() {
+    if mode != CompileMode::Full {
         return Ok(None);
     }
 

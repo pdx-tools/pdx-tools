@@ -14,11 +14,6 @@ use rayon::prelude::*;
 use std::io::Write;
 use std::path::Path;
 
-const FRONTEND_GOODS_ICONS_DIR: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../app/app/features/eu5/components/icons/goods"
-);
-
 const TRADE_GOODS_ICON_PATH: &str = "game/main_menu/gfx/interface/icons/trade_goods";
 const FLAGS_PER_ATLAS: usize = 128;
 /// Atlases montaged at once. Larger batches gain little speed for the memory of
@@ -102,10 +97,7 @@ where
         )))
         .collect::<Vec<_>>();
     goods_icon_names.sort();
-    let goods_images = match mode {
-        CompileMode::Dev => None,
-        _ => load_images(fs, goods_icon_names, mode)?,
-    };
+    let goods_images = load_images(fs, goods_icon_names, mode)?;
 
     // Bundle tracing must visit the coat of arms assets so they are included in
     // newly created source bundles. Full compiles also need them to generate
@@ -202,12 +194,12 @@ where
     );
 
     if let Some(goods_images) = goods_images {
-        let frontend_goods_dir = Path::new(FRONTEND_GOODS_ICONS_DIR);
-        std::fs::create_dir_all(frontend_goods_dir)?;
+        let goods_dir = out_dir.join("common/images/goods");
+        std::fs::create_dir_all(&goods_dir)?;
 
         imaging.montage(MontageRequest {
             images: goods_images,
-            output_path: frontend_goods_dir.join("goods.webp"),
+            output_path: goods_dir.join("goods.webp"),
             format: OutputFormat::Webp {
                 quality: WebpQuality::Lossless,
             },
@@ -221,7 +213,7 @@ where
 
         tracing::info!(
             name: "eu5.goods.icons.complete",
-            output_dir = %frontend_goods_dir.display(),
+            output_dir = %goods_dir.display(),
             "EU5 goods icon atlas generated"
         );
     }
