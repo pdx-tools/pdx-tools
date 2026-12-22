@@ -242,6 +242,16 @@ export async function forgetCampaign(id: PlaythroughId): Promise<void> {
   }
 }
 
+/** Delete some of the copies of a campaign. */
+export async function forgetCopies(id: PlaythroughId, copyNames: readonly string[]) {
+  await withCampaign(id, async () => {
+    const campaigns = await campaignsDirectory(false);
+    const directory = await campaigns.getDirectoryHandle(toBase64Url(id));
+    // Another tab can have deleted one.
+    await Promise.allSettled(copyNames.map((name) => directory.removeEntry(name)));
+  });
+}
+
 /** The order in which the game wrote saves. Of two writes at one time, the later date is last. */
 export function compareWritten(
   a: { identity: Pick<SaveIdentity, "date">; file: File },

@@ -5,7 +5,10 @@ const mocks = vi.hoisted(() => ({
   worker: {
     eu4Follow: vi.fn(),
     eu4GetCountries: vi.fn(async () => []),
+    // The saves are on one line.
+    eu4SaveTree: async (histories: unknown[]) => histories.map((_, i) => (i > 0 ? i - 1 : null)),
   },
+  forgetCopies: vi.fn(async (_id: string, _copyNames: readonly string[]) => {}),
   collectSave: vi.fn(),
   write: vi.fn(async (folder: WatchFolder) => void (mocks.stored = folder)),
   stored: null as WatchFolder | null,
@@ -14,6 +17,10 @@ vi.mock("@/features/campaign/reader", () => ({
   readSave: () => {},
   collectSave: mocks.collectSave,
   SaveParseError: class extends Error {},
+}));
+vi.mock("@/features/campaign/keptSaves", async (original) => ({
+  ...(await original<object>()),
+  forgetCopies: mocks.forgetCopies,
 }));
 vi.mock("./worker/getEu4Worker", () => ({ getEu4Worker: () => mocks.worker }));
 vi.mock("./watchFolder", () => ({
@@ -294,6 +301,25 @@ it("follows the game, but not while a save opens or the Upload sheet is open", a
   expect(useEu4Watch.getState().watching?.followed).toBe(
     localSaveRegistry.sourceFor(screen.file).entryId,
   );
+});
+
+it("deletes older copies of its own, but not under the Upload sheet", async () => {
+  const { write, looks, screen } = await watchFolder();
+  const times = Array.from({ length: 16 }, (_, i) => BEGUN + 1 + i);
+  const release = holdMap();
+  for (const time of times) {
+    write("autosave.eu4", "c", time);
+    await looks();
+  }
+  expect(mocks.forgetCopies).not.toHaveBeenCalled();
+  release();
+  await looks();
+  // The one that the player gave, the first of the next year, and the last 12.
+  expect(listed()).toEqual([10, times[0], ...times.slice(4)]);
+  expect(mocks.forgetCopies.mock.calls).toEqual([
+    [C, times.slice(1, 4).map((time) => `~~~~~watch~${time}`)],
+  ]);
+  expect(screen.file.lastModified).toBe(times[15]);
 });
 
 it("follows only from a save that was the latest when it was put on screen", async () => {

@@ -21,7 +21,11 @@ export function useWatchable() {
         toast.error("Can't watch the folder", { description: String(error) });
     }
   };
-  return { label: "Watch save folder", start };
+  return {
+    label: "Watch save folder",
+    note: "Keeps the last saves, and the first of each year.",
+    start,
+  };
 }
 
 /**
@@ -34,9 +38,12 @@ export function LiveStatus() {
   if (watching) return <Watching watching={watching} />;
   if (!watchable) return null;
   return (
-    <Button className="h-8 px-3 py-0 text-sm font-normal" onClick={watchable.start}>
-      {watchable.label}
-    </Button>
+    <span className="flex min-w-0 items-center gap-2">
+      <Button className="h-8 shrink-0 px-3 py-0 text-sm font-normal" onClick={watchable.start}>
+        {watchable.label}
+      </Button>
+      <span className="text-gray-600 dark:text-gray-300">{watchable.note}</span>
+    </span>
   );
 }
 

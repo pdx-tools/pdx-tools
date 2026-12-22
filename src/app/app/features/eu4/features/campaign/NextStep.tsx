@@ -30,6 +30,7 @@ export function NextStep() {
         )}
         <AddSaves primary={!watchable} />
       </span>
+      {watchable && <p>{watchable.note}</p>}
       {dropsSaves && <p>Or drop saves on the page.</p>}
     </div>
   );

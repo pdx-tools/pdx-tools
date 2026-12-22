@@ -3,6 +3,7 @@ import type { HistorySignature } from "@/wasm/wasm_eu4";
 import {
   copyName,
   forgetCampaign,
+  forgetCopies,
   isByWatch,
   keepCopy,
   keptSaves,
@@ -108,6 +109,10 @@ it("keeps a save once, which the watch no longer has as its own once the player 
   expect(kept).toMatchObject({ copyName: given.copyName, history, country: copy.country });
   expect(kept.file).toMatchObject({ name: copy.name, lastModified: copy.written });
   expect(await kept.file.text()).toBe("save");
+
+  // Another tab deleted one of them.
+  await forgetCopies(C, ["gone", given.copyName]);
+  expect((await keptSaves(C)).map((x) => x.hash)).toEqual([hash.replace("3", "4")]);
 });
 
 it("forgets a campaign that another tab forgot, but reports one that stays", async () => {

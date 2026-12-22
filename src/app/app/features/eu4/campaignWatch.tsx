@@ -2,13 +2,23 @@ import { proxy } from "comlink";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { create } from "zustand";
 import { useCampaignNavigation } from "@/features/campaign/CampaignProvider";
-import { campaignEntries, isReadable, localSaveRegistry } from "@/features/campaign/localSaves";
+import { forgetCopies, isByWatch } from "@/features/campaign/keptSaves";
+import {
+  campaignEntries,
+  isReadable,
+  isUnread,
+  localSaveRegistry,
+} from "@/features/campaign/localSaves";
 import { SaveParseError, collectSave } from "@/features/campaign/reader";
 import type { OpenSave, PlaythroughId } from "@/features/campaign/types";
 import { captureException } from "@/lib/captureException";
 import { emitEvent } from "@/lib/events";
+import { useEu4History } from "./analysis/store";
 import { useEu4Context } from "./store";
 import type { Eu4Store } from "./store";
+import { saveParents } from "./saveTree";
+import { savesToThin } from "./thinning";
+import { useUploads } from "./features/upload/uploadQueue";
 import {
   advanceWatchFolder,
   forgetWatchFolder,
@@ -48,12 +58,14 @@ type Watch = {
    * for a save that could not be copied, which the next page load reads again.
    */
   done: Map<string, boolean>;
+  /** It kept a save since it last deleted older ones. */
+  grown: boolean;
 };
 let watch: Watch | null = null;
 
 function begin(folder: WatchFolder) {
   const done = new Map([...folder.seen].map((stamp) => [stamp, true]));
-  watch = { folder, listed: new Map(), done };
+  watch = { folder, listed: new Map(), done, grown: false };
   useEu4Watch.setState({
     watching: {
       name: folder.folder.name,
@@ -278,6 +290,7 @@ export async function look(context: () => WatchContext | null): Promise<boolean>
   }
   // Such as to a save that came while the Upload sheet was open.
   if (settled.length === 0) await follow(current, context);
+  if (current.grown && (await thin(context))) current.grown = false;
   if (watch !== current) return false;
   await store(current);
   return unread.length > settled.length;
@@ -298,7 +311,8 @@ async function store(current: Watch) {
  * when the file could not be read, as after the game wrote over it, or when
  * the reader failed.
  */
-async function keep({ folder, done }: Watch, file: File) {
+async function keep(current: Watch, file: File) {
+  const { folder, done } = current;
   const wanted = file.lastModified < folder.begun ? folder.campaign : undefined;
   let read;
   try {
@@ -315,9 +329,46 @@ async function keep({ folder, done }: Watch, file: File) {
   const { kept, ...save } = read;
   const lastWrite = useEu4Watch.getState().watching?.lastWrite ?? folder.begun;
   if (file.lastModified >= lastWrite) update({ lastWrite: file.lastModified });
+  current.grown ||= kept !== null;
   localSaveRegistry.add("eu4", [
     { ...save, file: kept?.file ?? file, kept: kept?.copyName ?? false },
   ]);
+}
+
+/**
+ * Delete the older saves that the watch kept of the open campaign. False when
+ * it has to wait, as saves are read or analyzed, or the Upload sheet can offer them.
+ */
+async function thin(context: () => WatchContext | null): Promise<boolean> {
+  const campaign = context()?.open.playthroughId ?? null;
+  const busy = () => holds > 0 || useEu4History.getState().progress !== null;
+  if (campaign === null || busy()) return false;
+  const entries = localSaveRegistry.entries().filter((x) => x.game === "eu4");
+  if (entries.some(isUnread)) return false;
+  const saves = campaignEntries(entries, "eu4", campaign);
+  const parents = await saveParents(saves);
+  const view = context();
+  if (view?.open.playthroughId !== campaign || view.opening !== null || busy()) return false;
+  const run = useUploads.getState().run?.items ?? [];
+  const { source } = view.open;
+  const stay = new Set(run.map((x) => x.id));
+  if (source.kind === "local" && source.entryId !== null) stay.add(source.entryId);
+  const old = new Set(
+    savesToThin(
+      saves.flatMap(({ id, kept, identity }) =>
+        kept ? [{ id, year: identity.date.year, byWatch: isByWatch(kept) }] : [],
+      ),
+      parents,
+      stay,
+    ),
+  );
+  if (old.size === 0) return true;
+  localSaveRegistry.remove("eu4", campaign, old);
+  await forgetCopies(
+    campaign,
+    saves.flatMap(({ id, kept }) => (kept && old.has(id) ? [kept] : [])),
+  );
+  return true;
 }
 
 /** Show the latest save that the game wrote in place of the one before it. */
