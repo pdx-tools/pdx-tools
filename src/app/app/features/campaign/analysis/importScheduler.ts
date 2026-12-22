@@ -88,8 +88,7 @@ export type ImportResult = {
   memoryFull: string | null;
 };
 
-/** The parse of a save that takes longer has stalled. */
-export const PARSE_TIMEOUT_MS = 300_000;
+const TIMEOUT_MS = 300_000;
 
 /**
  * Parse saves in background workers and append each result to a session.
@@ -181,20 +180,19 @@ export async function importBatch<Api, R, D extends SnapshotDescriptor>(
 
   // Each parser has the largest peak of the batch, so it does not grow between files.
   const peakBytes = Math.max(0, ...jobs.map((index) => parser.peakBytes(files[index])));
+  const fits = (parsers: number) => parsers <= 1 || lease.parsersFit(parsers, peakBytes);
   let lanes = 0;
   let next = 0;
   const lane = async () => {
-    const release = await lease.parser(peakBytes);
-    lanes++;
     const queue = createWorkerQueue<Api>(parser.start, {
       // The lane terminates the worker. It does not stop while idle.
-      idleMs: PARSE_TIMEOUT_MS,
-      timeoutMs: PARSE_TIMEOUT_MS,
+      idleMs: TIMEOUT_MS,
+      timeoutMs: TIMEOUT_MS,
     });
     try {
       while (!stop.signal.aborted && next < jobs.length) {
         // The resident data can grow, so a parser that no longer fits stops.
-        if (lanes > 1 && !lease.fits(0)) return;
+        if (!fits(lanes)) return;
         const index = jobs[next++];
         const file = files[index];
         setActive(file, true);
@@ -245,13 +243,14 @@ export async function importBatch<Api, R, D extends SnapshotDescriptor>(
     } finally {
       lanes--;
       queue.terminate();
-      release();
     }
   };
 
   try {
-    const most = Math.min(jobs.length, options.concurrency ?? 8);
-    await Promise.all(Array.from({ length: most }, lane));
+    let start = Math.min(jobs.length, options.concurrency ?? 8);
+    while (start > 1 && !fits(start)) start--;
+    lanes = start;
+    await Promise.all(Array.from({ length: start }, lane));
   } finally {
     signal.removeEventListener("abort", onAbort);
   }

@@ -17,14 +17,13 @@ export type ImportLease = {
   active: () => boolean;
   /** The resident limit of the session that this import adds to. */
   residentLimit: () => number;
-  fits: AnalysisAdmission["fits"];
-  parser: AnalysisAdmission["parser"];
+  /** True when `parsers` parsers of `peakBytes` each fit next to the resident data. */
+  parsersFit: (parsers: number, peakBytes: number) => boolean;
   release: () => void;
 };
 
 /**
- * The memory admission for all campaign analysis in the tab, for all games, and
- * for the first read of EU4 saves.
+ * The memory admission for all campaign analysis in the tab, for all games.
  *
  * Only one import runs at a time. That import gets a lease, and its session
  * checks the resident limit of the lease when it appends. The tab keeps one
@@ -36,9 +35,6 @@ export class AnalysisAdmission {
   private resident: { session: string; bytes: number } | null = null;
   private lease: ImportLease | undefined;
   private waiting: (() => void)[] = [];
-  /** The memory of the parsers that run, in bytes. */
-  private parsing = 0;
-  private parsersWaiting: { bytes: number; start: (release: () => void) => void }[] = [];
 
   constructor(readonly limits: AdmissionLimits) {}
 
@@ -49,40 +45,10 @@ export class AnalysisAdmission {
   setResident(session: string, bufferBytes: number) {
     if (bufferBytes > 0) this.resident = { session, bytes: bufferBytes };
     else if (this.resident?.session === session) this.resident = null;
-    this.startParsers();
   }
 
   residentBytes() {
     return this.resident?.bytes ?? 0;
-  }
-
-  /** True when another parser fits next to those that run and the resident data. */
-  fits(bytes: number): boolean {
-    return this.parsing + bytes + this.residentBytes() <= this.limits.parserBytes;
-  }
-
-  /**
-   * Take memory for a parser, after the calls before this one. One parser can
-   * always run. Call the result when the parser ended.
-   */
-  parser(bytes: number): Promise<() => void> {
-    return new Promise((start) => {
-      this.parsersWaiting.push({ bytes, start });
-      this.startParsers();
-    });
-  }
-
-  private startParsers() {
-    for (let next = this.parsersWaiting[0]; next; next = this.parsersWaiting[0]) {
-      const { bytes, start } = next;
-      if (this.parsing > 0 && !this.fits(bytes)) return;
-      this.parsersWaiting.shift();
-      this.parsing += bytes;
-      start(() => {
-        this.parsing -= bytes;
-        this.startParsers();
-      });
-    }
   }
 
   /** Start an import. Throws if another import runs. */
@@ -96,8 +62,8 @@ export class AnalysisAdmission {
     const lease: ImportLease = {
       active: () => active,
       residentLimit: () => this.limits.residentBytes,
-      fits: (bytes) => this.fits(bytes),
-      parser: (bytes) => this.parser(bytes),
+      parsersFit: (parsers, peakBytes) =>
+        parsers * peakBytes + this.residentBytes() <= this.limits.parserBytes,
       release: () => {
         if (!active) return;
         active = false;

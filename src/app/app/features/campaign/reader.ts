@@ -6,10 +6,9 @@ import type * as Eu4Reader from "@/features/eu4/reader/module";
 import type { KeptRead, ParseError, ReadOptions } from "@/features/eu4/reader/module";
 import type * as Eu5Reader from "@/features/eu5/workers/reader/module";
 import { analysisAdmission } from "./analysis/admission";
-import { PARSE_TIMEOUT_MS } from "./analysis/importScheduler";
 import type { CampaignGame, PlaythroughId } from "./types";
 
-/** Reads campaign metadata independently of the analysis on screen. */
+/** Read campaign metadata independently of the analysis on screen. */
 const eu5Reader = createWorkerQueue<typeof Eu5Reader>(
   () => new Worker(new URL("../eu5/workers/reader/worker.ts", import.meta.url), { type: "module" }),
   { idleMs: 10_000, timeoutMs: 60_000 },
@@ -17,24 +16,32 @@ const eu5Reader = createWorkerQueue<typeof Eu5Reader>(
 
 /** More of them read a campaign little faster, and slow the save that opens. */
 const EU4_READERS = 4;
-type Reader = WorkerQueue<typeof Eu4Reader>;
 /** Those that read nothing now. */
-const idle: Reader[] = Array.from({ length: EU4_READERS }, () =>
+const idle: WorkerQueue<typeof Eu4Reader>[] = Array.from({ length: EU4_READERS }, () =>
   createWorkerQueue(
     () => new Worker(new URL("../eu4/reader/worker.ts", import.meta.url), { type: "module" }),
-    { idleMs: 10_000, timeoutMs: PARSE_TIMEOUT_MS },
+    // It parses the save in full, as analysis does.
+    { idleMs: 10_000, timeoutMs: 300_000 },
   ),
 );
-const waiting: { file: File; read: (reader: Reader) => Promise<void> }[] = [];
+const waiting: { bytes: number; run: (reader: (typeof idle)[number]) => Promise<void> }[] = [];
+/** The memory of the reads that run, in bytes. */
+let reading = 0;
 
-/** Read the files that wait, in order, each once it fits in memory. */
-async function readWaiting(reader: Reader) {
-  for (let next = waiting.shift(); next; next = waiting.shift()) {
-    const release = await analysisAdmission().parser(readBytes(next.file));
-    await next.read(reader);
-    release();
+/** Start the reads that fit in memory, in order. One can always run. */
+function startReads() {
+  while (waiting.length > 0 && idle.length > 0) {
+    const { bytes, run } = waiting[0];
+    if (reading > 0 && reading + bytes > analysisAdmission().limits.parserBytes) return;
+    waiting.shift();
+    const reader = idle.pop()!;
+    reading += bytes;
+    void run(reader).finally(() => {
+      reading -= bytes;
+      idle.push(reader);
+      startReads();
+    });
   }
-  idle.push(reader);
 }
 
 /**
@@ -55,8 +62,8 @@ let saidFull = false;
 async function readEu4(file: File, options: ReadOptions): Promise<KeptRead | null> {
   const read = await new Promise<KeptRead | ParseError | null>((resolve, reject) => {
     waiting.push({
-      file,
-      read: (reader) =>
+      bytes: readBytes(file),
+      run: (reader) =>
         reader
           .run<KeptRead | ParseError | null>((api) => api.readAndKeep(file, options), {
             label: `the read of ${file.name}`,
@@ -67,8 +74,7 @@ async function readEu4(file: File, options: ReadOptions): Promise<KeptRead | nul
             reject(error);
           }),
     });
-    const reader = idle.pop();
-    if (reader) void readWaiting(reader);
+    startReads();
   });
   if (read === null) return null;
   if ("parseError" in read) throw new SaveParseError(read.parseError);
