@@ -40,6 +40,7 @@ import { eu5SaveFileUrl } from "./store/types";
 import type { Eu5ParsedSave, Eu5SaveData, Eu5SaveInput } from "./store/types";
 import { fetchOk } from "@/lib/fetch";
 import type { MapMode, WorldSummary, Eu5DateComponents, Eu5PlayerData } from "@/wasm/wasm_eu5";
+import type { WasmViewportInsets } from "@/wasm/wasm_eu5_map";
 import { log } from "@/lib/log";
 import { toPlaythroughId } from "@/features/campaign/types";
 import type { PlaythroughId } from "@/features/campaign/types";
@@ -219,10 +220,9 @@ export interface AppTriggers {
   generateScreenshot(fullResolution: boolean): Promise<Blob>;
   toggleOwnerBorders(): Promise<void>;
   setMapNamesVisible(visible: boolean): void;
-  jumpToLocation(
-    locationIdx: number,
-    insets: { left: number; right: number; top: number; bottom: number },
-  ): Promise<void>;
+  jumpToLocation(locationIdx: number, insets: WasmViewportInsets): Promise<void>;
+  /** Show all of the selected land in the region that the insets leave. */
+  frameSelection(insets: WasmViewportInsets): Promise<void>;
 
   fitWorldRect(rect: MapViewport["viewport"]): Promise<void>;
 }
@@ -372,6 +372,7 @@ export class Eu5UIEngine implements AppEngine {
       this.updateState(() => ({ mapNamesVisible: visible }));
     },
     jumpToLocation: (locationIdx, insets) => this.gameInstance.jumpToLocation(locationIdx, insets),
+    frameSelection: (insets) => this.gameInstance.frameSelection(insets),
     fitWorldRect: (rect) => this.gameInstance.fitWorldRect(rect),
   };
 

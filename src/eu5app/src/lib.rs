@@ -32,8 +32,8 @@ pub use selection::{
 };
 pub use session::{
     Eu5AnySaveLoader, Eu5DateComponents, Eu5DebugSaveLoader, Eu5LoadError, Eu5LoadedSave,
-    Eu5SaveKind, Eu5SaveLoader, Eu5SaveMetadata, Eu5Workspace, MapChange, MapDirty, OpeningView,
-    Player, SAVE_HEADER_MAX_LEN, TimelineNote, TimelineSummary, humanize_note_key,
+    Eu5SaveKind, Eu5SaveLoader, Eu5SaveMetadata, Eu5Workspace, LandGroups, MapChange, MapDirty,
+    OpeningView, Player, SAVE_HEADER_MAX_LEN, TimelineNote, TimelineSummary, humanize_note_key,
     read_metadata_at,
 };
 

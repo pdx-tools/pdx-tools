@@ -1,5 +1,5 @@
 use eu5app::{
-    GroupId, GroupingTable, JUMP_ZOOM, OpeningView,
+    GroupId, GroupingTable, JUMP_ZOOM, LandGroups, OpeningView,
     game_data::{BundleMap, OptimizedMapBundle},
     should_highlight_individual_locations,
 };
@@ -9,9 +9,10 @@ use pdx_map::{
     Aabb, CanvasDimensions, Clock, GpuLocationIdx, GpuSurfaceContext, InteractionController,
     KeyboardKey, LocationArrays, LocationBitset, LocationFlags, LogicalPoint, LogicalSize,
     MouseButton, PhysicalSize, R16, SpatialIndex, SurfaceMapRenderer, ViewportBounds,
-    ViewportInsets, WorldPoint, WorldRect, WorldSize, WorldTiles, default_clock,
+    ViewportInsets, WorldPoint, WorldRect, WorldSize, WorldTiles, default_clock, enclosing_extent,
+    main_land_extent,
 };
-use std::time::Duration;
+use std::{cmp::Reverse, time::Duration};
 use tsify::{Ts, Tsify};
 use wasm_bindgen::prelude::*;
 use web_sys::OffscreenCanvas;
@@ -580,6 +581,40 @@ impl Eu5WasmMapRenderer {
         };
         self.input.jump_to(target, insets, JUMP_ZOOM);
         self.apply_viewport();
+        Ok(())
+    }
+
+    /// Show the main land of each group in the region that the insets do not
+    /// cover. When the land of all groups does not fit, show the group with
+    /// the most land, and not the gap between groups. A frame zooms in no
+    /// closer than a jump. Land that is not on the map leaves the view as it is.
+    #[wasm_bindgen]
+    pub fn frame_land(
+        &mut self,
+        land: Ts<LandGroups>,
+        insets: Ts<WasmViewportInsets>,
+    ) -> Result<(), JsError> {
+        let mut groups = land.to_rust()?.groups;
+        let insets: ViewportInsets = insets.to_rust()?.into();
+        let world_width = self.map.hemisphere_size().world().width as f32;
+
+        groups.sort_by_key(|group| Reverse(group.len()));
+        let areas: Vec<_> = groups
+            .iter()
+            .filter_map(|group| {
+                let points = group
+                    .iter()
+                    .filter_map(|color| self.location_point(color.value()));
+                main_land_extent(points.collect(), world_width)
+            })
+            .collect();
+        let area = enclosing_extent(&areas, world_width)
+            .filter(|&all| self.input.can_frame(all, insets))
+            .or(areas.first().copied());
+        if let Some(area) = area {
+            self.input.frame(area, insets, JUMP_ZOOM.to());
+            self.apply_viewport();
+        }
         Ok(())
     }
 

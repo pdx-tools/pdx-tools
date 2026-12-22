@@ -35,6 +35,8 @@ node_modules
 *.tsbuildinfo
 
 .react-router/
+.cloudflare/
+# Left in older checkouts by `wrangler types`
 worker-configuration.d.ts
 
 # Generated docs content

@@ -24,6 +24,8 @@ type Eu5State = {
   multiplayer: boolean;
   /** Human players in save order. Empty for observer games. */
   players: Eu5PlayerData[];
+  /** The save opened on the players: their panel is open and the map frames them. */
+  openedOnPlayers: boolean;
   /** The whole map: the scope of every insight when nothing is selected. */
   world: WorldSummary;
   insightPanelOpen: boolean;
@@ -48,18 +50,24 @@ export type Eu5Store = StoreApi<Eu5State>;
 export const Eu5Context = createContext<Eu5Store | null>(null);
 
 /** View state preserved across save changes. */
-type Eu5ViewState = Pick<Eu5State, "insightPanelOpen" | "insightPanelWidth" | "timelineBarHeight">;
+export type Eu5ViewState = Pick<
+  Eu5State,
+  "insightPanelOpen" | "insightPanelWidth" | "timelineBarHeight"
+>;
+
+const hasSelection = ({ selectionState }: AppState) => selectionState?.isEmpty === false;
 
 export const createEu5Store = ({
   opened,
   input,
   saveInput,
   view,
+  openedOnPlayers,
 }: {
   opened: OpenedSave;
   input: Eu5SaveInput;
   saveInput: Eu5ParsedSave;
-
+  openedOnPlayers: boolean;
   view?: Partial<Eu5ViewState>;
 }): Eu5Store => {
   const { engine } = opened;
@@ -75,8 +83,9 @@ export const createEu5Store = ({
     playthroughName: opened.playthroughName,
     multiplayer: opened.multiplayer,
     players: opened.players,
+    openedOnPlayers,
     world: opened.world,
-    insightPanelOpen: view?.insightPanelOpen ?? false,
+    insightPanelOpen: openedOnPlayers || (view?.insightPanelOpen ?? false),
     insightPanelWidth: view?.insightPanelWidth ?? 640,
     timelineBarHeight: view?.timelineBarHeight ?? 0,
     setInsightPanelOpen: (open) => set({ insightPanelOpen: open }),
@@ -87,7 +96,10 @@ export const createEu5Store = ({
   }));
 
   engine.subscribe((appState) => {
-    store.setState({ appState });
+    // The panel opens when something is selected and nothing was before. It is
+    // in the same update, so a frame of the new selection stays clear of it.
+    const opens = hasSelection(appState) && !hasSelection(store.getState().appState);
+    store.setState(opens ? { appState, insightPanelOpen: true } : { appState });
   });
 
   return store;
@@ -129,6 +141,12 @@ export const useEu5PlaythroughId = () => useEu5Store((x) => x.playthroughId);
 export const useEu5PlaythroughName = () => useEu5Store((x) => x.playthroughName);
 export const useEu5Players = () => useEu5Store((x) => x.players);
 export const useEu5Multiplayer = () => useEu5Store((x) => x.multiplayer);
+
+/** A save with two or more players is a group's save. Its default scope is the players. */
+export function isGroupSave(players: readonly Eu5PlayerData[]): boolean {
+  return players.length > 1;
+}
+export const useEu5GroupSave = () => useEu5Store((x) => isGroupSave(x.players));
 /** The player's country in a save with one player. Other saves have none. */
 export function useEu5HomeCountry(): number | null {
   const players = useEu5Players();
@@ -139,7 +157,6 @@ export const useEu5SelectionRevision = () => useEu5Store((x) => x.appState.selec
 export const useEu5UserSelectionRevision = () =>
   useEu5Store((x) => x.appState.userSelectionRevision);
 export const useEu5InsightPanelOpen = () => useEu5Store((x) => x.insightPanelOpen);
-export const useEu5InsightPanelWidth = () => useEu5Store((x) => x.insightPanelWidth);
 export const useSetEu5InsightPanelOpen = () => useEu5Store((x) => x.setInsightPanelOpen);
 export const useSetEu5InsightPanelWidth = () => useEu5Store((x) => x.setInsightPanelWidth);
 export const useEu5Timeline = () => useEu5Store((x) => x.appState.timeline);

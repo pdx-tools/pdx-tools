@@ -12,7 +12,8 @@ use eu5app::insights::markets::presentation::MarketPeopleRow;
 use eu5app::map_names::{MapName, MapNames};
 use eu5app::population::PopulationHistory;
 use eu5app::{
-    Eu5SaveLoader, Eu5Workspace, LocationData, MapMode, SelectionOp, SelectionSet, SelectionTarget,
+    Eu5SaveLoader, Eu5Workspace, LocationData, MapMode, SelectionOp, SelectionPreset, SelectionSet,
+    SelectionTarget,
 };
 use eu5save::Eu5File;
 use eu5save::hash::FnvHashSet;
@@ -112,6 +113,8 @@ fn workspace_scenarios() {
                 foreign_owner_cells_hold_the_most_foreign_building(ws, &localization)
             })
             .into();
+        snapshot["players_scope"] =
+            run_workspace_scenario(save_name, "players scope", ws, players_scope);
         snapshot["swatches"] =
             run_workspace_scenario(save_name, "swatches match the map", ws, |ws| {
                 swatches_match_the_map(ws, &localization)
@@ -635,6 +638,8 @@ fn selection_targets_select_the_same_land(
         .flat_map(|&id| land_on_timeline_date(ws, id))
         .collect();
     assert_eq!(ws.selection_state().selected_locations(), &land);
+    let groups = ws.selected_land_groups().groups;
+    assert_eq!(groups.len(), owners.len(), "each country is framed alone");
     assert_eq!(
         replace_restores(ws, "countries"),
         SelectionTarget::Set(set.clone())
@@ -744,6 +749,99 @@ fn selection_targets_select_the_same_land(
         "focus_on_unowned_land": focus_on_unowned_land,
         "remove_with_a_landless_country": landless.is_some(),
     })
+}
+
+/// Players is the land of the countries that people play, without the land
+/// of their subjects. In the markets mode, Players stays those countries
+/// through a focus and Esc.
+fn players_scope(ws: &mut Eu5Workspace) -> serde_json::Value {
+    let owner = |ws: &Eu5Workspace, idx: LocationIdx| {
+        let id = ws.owner_at_timeline_date(idx).real_id()?;
+        ws.gamestate().countries.get(id.country_id())
+    };
+    ws.clear_selection();
+    ws.select_players();
+    let played: BTreeSet<_> = ws.players().map(|p| p.country).collect();
+    let owners: BTreeSet<_> = ws
+        .selection_state()
+        .selected_locations()
+        .iter()
+        .filter_map(|&idx| owner(ws, idx))
+        .collect();
+    assert_eq!(owners, played, "the scope is the players' land");
+
+    // The save's dependencies, so the snapshot shows that subjects with land
+    // were left out.
+    let countries = &ws.gamestate().countries;
+    let subjects: BTreeSet<_> = ws
+        .gamestate()
+        .diplomacy_manager
+        .dependencies()
+        .filter(|dep| {
+            countries
+                .get(dep.first)
+                .is_some_and(|c| played.contains(&c))
+        })
+        .filter_map(|dep| countries.get(dep.second))
+        .filter(|c| !played.contains(c))
+        .collect();
+    let landed_subjects: BTreeSet<_> = ws
+        .gamestate()
+        .locations
+        .iter()
+        .filter_map(|entry| owner(ws, entry.idx()))
+        .filter(|c| subjects.contains(c))
+        .collect();
+
+    ws.set_map_mode(MapMode::Markets);
+    ws.select_players();
+    let first = ws.selection_state().selected_locations().iter().next();
+    if let Some(&location) = first {
+        ws.focus_in_selection(location);
+        assert_players_followed(ws, "focus");
+        ws.clear_focus_or_selection();
+        assert_players_followed(ws, "clear focus");
+
+        // An Alt-click on a market outside the players' land changes nothing.
+        let selection = ws.selection_state();
+        let market_of = |idx| ws.location_info(idx).market;
+        let held: BTreeSet<_> = selection
+            .selected_locations()
+            .iter()
+            .filter_map(|&idx| market_of(idx))
+            .collect();
+        let outside = ws
+            .gamestate()
+            .locations
+            .iter()
+            .filter_map(|entry| market_of(entry.idx()))
+            .find(|market| !held.contains(market));
+        if let Some(market) = outside {
+            ws.change_selection(SelectionOp::Remove, SelectionSet::Markets(vec![market]));
+            assert_players_followed(ws, "remove a market outside");
+        }
+    }
+    ws.set_map_mode(MapMode::Political);
+    ws.clear_selection();
+    serde_json::json!({
+        "players": played.len(),
+        "landed_subjects": landed_subjects.len(),
+    })
+}
+
+fn assert_players_followed(ws: &Eu5Workspace, step: &str) {
+    let selection = ws.selection_state();
+    assert_eq!(selection.preset(), Some(SelectionPreset::Players), "{step}");
+    for player in ws.players() {
+        let id = ws
+            .gamestate()
+            .countries
+            .index(player.country)
+            .id()
+            .real_id();
+        let followed = id.is_some_and(|id| selection.followed().contains(&id));
+        assert!(followed, "{step}: a player is followed");
+    }
 }
 
 /// A box on filled terrain, as from a Shift-click, covers the country it
@@ -1370,7 +1468,7 @@ fn map_names_are_those_of_the_date(
     }
     ws.clear_selection();
 
-    // The players preset also selects their subjects, but names the players only.
+    // The players preset names the players only.
     ws.select_players();
     if !ws.selection_state().is_empty() {
         let players = ws.players().count();

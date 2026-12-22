@@ -38,7 +38,7 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { action: "Clear focused location", keys: ["Click"] },
       { action: "Replace selection", keys: ["Click"] },
       { action: "Clear focus or selection", keys: ["Empty", "+", "Click"] },
-      { action: "Clear focus or selection", keys: ["Esc"] },
+      { action: "Clear focus, then reset selection", keys: ["Esc"] },
     ],
   },
   {

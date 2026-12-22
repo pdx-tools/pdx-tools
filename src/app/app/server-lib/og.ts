@@ -15,9 +15,10 @@ export const pdxOg = ({
   context: PdxRouteContext;
   game?: "eu4" | "eu5";
 }) => {
-  const parseApi = parseApiFromEnv(getCloudflare(context).env);
+  const { env } = getCloudflare(context);
   return {
-    enabled: !!parseApi.endpoint,
+    // Previews have no parse api, so they skip OG images.
+    enabled: !!env.PARSE_API_ENDPOINT,
     // Without `saveData`, the save is streamed out of storage so that the
     // Worker does not hold it in memory.
     generateOgIntoStorage: async (saveId: string, saveData?: ArrayBuffer) => {
@@ -33,7 +34,7 @@ export const pdxOg = ({
         data = object.body;
       }
 
-      const renderer = pdxFns(parseApi);
+      const renderer = pdxFns(parseApiFromEnv(env));
       const result = await timeit(() =>
         game === "eu5" ? renderer.renderEu5Screenshot(data) : renderer.renderScreenshot(data),
       ).catch((err) => {

@@ -79,6 +79,7 @@ function historyStore() {
   return createEu5Store({
     input,
     saveInput: input,
+    openedOnPlayers: false,
     opened: {
       engine,
       saveDate: date,
