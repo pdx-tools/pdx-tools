@@ -39,9 +39,11 @@ pub use image::{Strip, StripPlan};
 pub use interaction::{Clock, InteractionController, KeyboardKey, MouseButton, default_clock};
 #[cfg(feature = "render")]
 pub use renderer::{
-    GpuContext, GpuSurfaceContext, GpuWorldTiles, HeadlessMapRenderer, LayerId, QueuedWorkFuture,
-    RenderLayer, ScreenshotRenderer, SurfaceMapRenderer,
+    GpuContext, GpuSurfaceContext, GpuWorldTiles, LayerId, QueuedWorkFuture, RenderLayer,
+    ScreenshotRenderer, SurfaceMapRenderer,
 };
+#[cfg(all(feature = "render", not(target_family = "wasm")))]
+pub use renderer::{HeadlessMapRenderer, PdxBufferView};
 #[cfg(feature = "render")]
 pub use wgpu;
 

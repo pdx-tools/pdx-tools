@@ -3,10 +3,18 @@ use axum::{
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::IntoResponse,
 };
-use pdx_screenshot::eu4::{GpuContext, ScreenshotError};
-use tokio::sync::OnceCell;
+use pdx_screenshot::{GpuContext, RenderError, eu4::ScreenshotError};
+use tokio::{runtime::Handle, sync::OnceCell, task::block_in_place};
 
-static GPU: OnceCell<GpuContext> = OnceCell::const_new();
+/// The GPU that all screenshots share, opened by the first one.
+async fn gpu() -> Result<&'static GpuContext, RenderError> {
+    static GPU: OnceCell<GpuContext> = OnceCell::const_new();
+    // Native drivers open the device inside the first poll of the future
+    GPU.get_or_try_init(|| async {
+        block_in_place(|| Handle::current().block_on(GpuContext::new()))
+    })
+    .await
+}
 
 fn error_response(err: ScreenshotError) -> (StatusCode, String) {
     match err {
@@ -52,7 +60,7 @@ fn error_response(err: ScreenshotError) -> (StatusCode, String) {
     fields(request_bytes = body.len())
 )]
 pub async fn endpoint(body: Bytes) -> impl IntoResponse {
-    let gpu = match GPU.get_or_try_init(GpuContext::new).await {
+    let gpu = match gpu().await {
         Ok(gpu) => gpu,
         Err(e) => {
             tracing::error!(error = %e, "screenshot rendering unavailable");
@@ -64,7 +72,7 @@ pub async fn endpoint(body: Bytes) -> impl IntoResponse {
         }
     };
 
-    match pdx_screenshot::eu4::render(gpu, &body).await {
+    match block_in_place(|| pdx_screenshot::eu4::render(gpu, &body)) {
         Ok(webp) => {
             let mut headers = HeaderMap::new();
             headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("image/webp"));
@@ -84,7 +92,7 @@ pub async fn endpoint(body: Bytes) -> impl IntoResponse {
     fields(request_bytes = body.len())
 )]
 pub async fn eu5_endpoint(body: Bytes) -> impl IntoResponse {
-    let gpu = match GPU.get_or_try_init(GpuContext::new).await {
+    let gpu = match gpu().await {
         Ok(gpu) => gpu,
         Err(error) => {
             tracing::error!(%error, "screenshot rendering unavailable");
@@ -96,14 +104,7 @@ pub async fn eu5_endpoint(body: Bytes) -> impl IntoResponse {
         }
     };
 
-    // The parse takes seconds, and the map load can wait for another
-    // request. Run both off the async worker so that they do not block
-    // health checks and other requests.
-    let result = match tokio::task::block_in_place(|| pdx_screenshot::eu5::prepare(gpu, &body)) {
-        Ok(save) => pdx_screenshot::eu5::render(gpu, save).await,
-        Err(error) => Err(error),
-    };
-    match result {
+    match block_in_place(|| pdx_screenshot::eu5::render(gpu, &body)) {
         Ok(webp) => {
             let mut headers = HeaderMap::new();
             headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("image/webp"));

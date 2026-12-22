@@ -21,7 +21,7 @@ flate2 = { workspace = true, default-features = false, features = ["zlib-rs"] }
 pdx-screenshot = { workspace = true, features = ["eu4"] }
 pdx-zstd = { workspace = true }
 rawzip = { workspace = true }
-tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros"] }
+tokio = { workspace = true, features = ["rt"] }
 rayon = { workspace = true }
 serde = { features = ["derive"], workspace = true }
 serde_json = { workspace = true }

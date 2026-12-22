@@ -19,7 +19,7 @@ use pdx_map::layers::DateLayer;
         provinces = patch_assets.color_index.len(),
     )
 )]
-pub async fn render_screenshot(
+pub fn render_screenshot(
     parsed: ParsedSave,
     gpu: &GpuContext,
     patch_assets: &PatchScreenshotAssets,
@@ -137,7 +137,6 @@ pub async fn render_screenshot(
 
     let viewport_data = renderer
         .capture_viewport(ViewportBounds::new(viewport), map_image_size)
-        .await
         .map_err(ScreenshotError::CaptureViewport)?;
 
     let image_stride = output_size.width as usize * 4;
