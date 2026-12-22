@@ -112,11 +112,14 @@ export const EChart = memo(function EChart({
   const appliedRef = useRef<EChartProps["option"] | null>(null);
   const lastUpdateRef = useRef<{ option: EChartProps["option"]; at: number } | null>(null);
 
-  /** Fit the chart to its box, which a new layout may have changed. */
+  /**
+   * Fit the chart to its box, which a new layout may have changed. One that is
+   * scrolled out of view fits too, since its canvas would widen what scrolls.
+   */
   const fit = useEffectEvent(() => {
     const chart = chartRef.current;
     const container = containerRef.current;
-    if (!chart || !container || !visibleRef.current) return;
+    if (!chart || !container) return;
     const { clientWidth: width, clientHeight: height } = container;
     if (width && height && (width !== chart.getWidth() || height !== chart.getHeight()))
       chart.resize();
