@@ -257,6 +257,18 @@ it("tries a file that it could not read again, and stores what it did with the o
   expect(mocks.collectSave).toHaveBeenCalledTimes(4);
 });
 
+it("reads a save on which the reader fails twice only", async () => {
+  const { write, looks } = await watchFolder();
+  mocks.collectSave.mockRejectedValue(new Error("out of memory"));
+  write("huge.eu4", "c", BEGUN + 1);
+  await looks();
+  await looks();
+  await looks();
+  expect(read()).toEqual(["huge.eu4", "huge.eu4"]);
+  // The next page load tries again.
+  expect(seen()).toEqual([]);
+});
+
 it("ends a look when the view closes, and goes on for the watched campaign in another view", async () => {
   const { write, looks, context } = await watchFolder();
   write("a.eu4", "c", 1);

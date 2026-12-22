@@ -57,6 +57,8 @@ type Watch = {
    * for a save that could not be copied, which the next page load reads again.
    */
   done: Map<string, boolean>;
+  /** The stamps of files on which the reader failed once, such as for lack of memory. */
+  failed: Set<string>;
   /** It kept a save since it last deleted older ones. */
   grown: boolean;
 };
@@ -64,7 +66,7 @@ let watch: Watch | null = null;
 
 function begin(folder: WatchFolder) {
   const done = new Map([...folder.seen].map((stamp) => [stamp, true]));
-  watch = { folder, listed: new Map(), done, grown: false };
+  watch = { folder, listed: new Map(), done, failed: new Set(), grown: false };
   useEu4Watch.setState({
     watching: {
       name: folder.folder.name,
@@ -307,11 +309,12 @@ async function store(current: Watch) {
 /**
  * Keep a save and list it, but one from before the watch only if it is of the
  * campaign that the player watches the folder for. The next look tries again
- * when the file could not be read, as after the game wrote over it, or when
- * the reader failed.
+ * when the file could not be read, as after the game wrote over it. When the
+ * reader failed, it tries once more, and then the next page load does.
  */
 async function keep(current: Watch, file: File) {
-  const { folder, done } = current;
+  const { folder, done, failed } = current;
+  const stamp = stampOf(file);
   const wanted = file.lastModified < folder.begun ? folder.campaign : undefined;
   let read;
   try {
@@ -319,11 +322,15 @@ async function keep(current: Watch, file: File) {
   } catch (error) {
     if (!(await isReadable(file))) return;
     // A file that can be read, but not parsed, is no save. It gets another time when it changes.
-    if (error instanceof SaveParseError) done.set(stampOf(file), true);
-    else captureException(error, { tags: { msg: "file-watcher" } });
+    if (error instanceof SaveParseError) done.set(stamp, true);
+    else {
+      captureException(error, { tags: { msg: "file-watcher" } });
+      if (failed.has(stamp)) done.set(stamp, false);
+      failed.add(stamp);
+    }
     return;
   }
-  done.set(stampOf(file), read === null || read.kept !== null);
+  done.set(stamp, read === null || read.kept !== null);
   if (read === null) return;
   const { kept, ...save } = read;
   const lastWrite = useEu4Watch.getState().watching?.lastWrite ?? folder.begun;
