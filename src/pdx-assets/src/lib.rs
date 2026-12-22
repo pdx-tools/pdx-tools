@@ -93,7 +93,14 @@ impl Game {
     pub fn find_executable<P: FileProvider + ?Sized>(self, provider: &P) -> Option<String> {
         self.executables()
             .iter()
-            .flat_map(|exe| ["", ".exe", ".app"].map(|ext| format!("{exe}{ext}")))
+            .flat_map(|exe| {
+                let name = exe.rsplit('/').next().unwrap_or(exe);
+                [
+                    exe.to_string(),
+                    format!("{exe}.exe"),
+                    format!("{exe}.app/Contents/MacOS/{name}"),
+                ]
+            })
             .find(|exe| provider.file_exists(exe))
     }
 

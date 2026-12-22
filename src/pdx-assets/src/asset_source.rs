@@ -64,12 +64,18 @@ fn eu5_executable_version(executable: &[u8]) -> Option<String> {
     let log_message = Regex::new("Exe Git Version").ok()?.find(executable)?;
     let start = log_message.start().saturating_sub(DISTANCE);
     let end = (log_message.end() + DISTANCE).min(executable.len());
-    let version = Regex::new(r"\x00(\d+\.\d+\.\d+)\x00").ok()?;
-    let mut versions = version.captures_iter(&executable[start..end]);
+
+    // The window can cut off its first and last string.
+    let strings: Vec<_> = executable[start..end].split(|x| *x == 0).collect();
+    let [_, strings @ .., _] = strings.as_slice() else {
+        return None;
+    };
+    let version = Regex::new(r"^\d+\.\d+\.\d+$").ok()?;
+    let mut versions = strings.iter().filter(|x| version.is_match(x));
     let (Some(version), None) = (versions.next(), versions.next()) else {
         return None;
     };
-    String::from_utf8(version[1].to_vec()).ok()
+    String::from_utf8(version.to_vec()).ok()
 }
 
 /// Find the asset version of a game source. The version that the game files
@@ -99,7 +105,7 @@ pub fn detect_version<P: FileProvider + ?Sized>(
     };
     declared
         .or_else(file_version)
-        .context("The game version is unknown. Use --game-version")
+        .context("The game version is unknown. Compile or bundle the game with --game-version")
 }
 
 #[cfg(test)]
@@ -131,7 +137,7 @@ mod tests {
 
     #[test]
     fn ambiguous_executable_needs_a_declared_version() {
-        let dir = eu5_source(b"\x001.5.2\x00Exe Git Version: {}\x001.2.13\x00");
+        let dir = eu5_source(b"\x001.2.13\x001.5.2\x00Exe Git Version: {}\x00");
         detect(dir.path(), Game::Eu5, None).unwrap_err();
         assert_eq!(detect(dir.path(), Game::Eu5, Some("1.5")).unwrap(), "1.5");
     }

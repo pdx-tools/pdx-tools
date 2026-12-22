@@ -84,7 +84,7 @@ impl GameBuild {
 }
 
 /// A hash of this executable. It also changes with code that does not affect the
-/// output, which costs a compilation but never leaves old output.
+/// output, which costs a compilation of the installed version.
 fn compiler_hash() -> Result<u64> {
     let mut hasher = DefaultHasher::new();
     hasher.write(&std::fs::read(std::env::current_exe()?)?);

@@ -4,7 +4,7 @@ use crate::images::RustImageProcessor;
 use crate::{Game, create_provider};
 use anyhow::{Context, Result};
 use clap::Args;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 /// Process assets from directory or zip file
@@ -67,7 +67,7 @@ impl CompileArgs {
                 // A minimal compilation has no images, so keep the current ones.
                 let images = output.join("common");
                 if self.minimal && images.exists() {
-                    std::fs::rename(images, dir.join("common"))?;
+                    copy_directory(&images, &dir.join("common"))?;
                 }
                 Ok(())
             })?;
@@ -76,4 +76,18 @@ impl CompileArgs {
 
         Ok(ExitCode::SUCCESS)
     }
+}
+
+fn copy_directory(from: &Path, to: &Path) -> Result<()> {
+    std::fs::create_dir(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let to = to.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_directory(&entry.path(), &to)?;
+        } else {
+            std::fs::copy(entry.path(), to)?;
+        }
+    }
+    Ok(())
 }

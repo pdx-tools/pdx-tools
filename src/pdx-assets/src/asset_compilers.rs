@@ -83,7 +83,7 @@ pub(crate) fn replace_directory(
 
 impl Game {
     /// Compile the game files into `out_dir`, the directory of this version.
-    pub fn compile_assets<P: FileProvider, I: ImageProcessor>(
+    pub(crate) fn compile_assets<P: FileProvider, I: ImageProcessor>(
         self,
         provider: &P,
         imaging: &I,
