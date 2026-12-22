@@ -17,9 +17,12 @@ it("returns one entry for each write of the game, in selection order", () => {
   const files = [save("autosave.eu5", 1), save("autosave.eu5", 2)];
   const ids = registry.register("eu5", files).map((x) => x.entry.id);
   expect(new Set(ids).size).toBe(2);
-  // The game renamed the first one.
-  const again = registry.register("eu5", [files[1], save("older_autosave.eu5", 1)]);
+  const again = registry.register("eu5", [files[1], save("autosave.eu5", 1)]);
   expect(again.map((x) => x.entry.id)).toEqual(ids.toReversed());
+  // One of another name can be another save, also with the same size and time.
+  const [other] = registry.register("eu5", [save("other.eu5", 1, "evas")]);
+  expect(ids).not.toContain(other.entry.id);
+  expect(registry.entries()).toHaveLength(3);
 });
 
 it("uses the newly selected file to recover from an unreadable reference", async () => {

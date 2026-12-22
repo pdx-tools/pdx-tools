@@ -57,8 +57,8 @@ export type Registered = Readonly<{
   read: Promise<LocalSaveEntry | undefined>;
 }>;
 
-/** The same write of the game under another name, such as a rotated autosave, is one save. */
-const fileKey = ({ size, lastModified }: File) => `${size}~${lastModified}`;
+/** Two saves can have one size and time, so files of other names are other saves until they are read. */
+const fileKey = ({ name, size, lastModified }: File) => `${size}~${lastModified}~${name}`;
 
 /** True while a file has no identity, or no copy was tried of a save that gets one. */
 export function isUnread({ game, identity, kept, problem }: LocalSaveEntry): boolean {
