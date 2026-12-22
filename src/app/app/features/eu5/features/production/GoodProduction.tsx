@@ -44,7 +44,7 @@ export function GoodProduction({ good, origin }: { good: GoodRef; origin?: GoodO
         <InsightReadoutSkeleton />
       ) : data && !data.recorded ? (
         <ProductionUnrecorded />
-      ) : !data || data.worldUnits === 0 ? (
+      ) : !data || (data.worldUnits === 0 && data.producers.length === 0) ? (
         <Eu5InsightEmptyState title={`No one made ${good.name} last month.`} body={null} />
       ) : (
         <GoodProductionContent data={data} origin={origin} />
@@ -203,10 +203,11 @@ function MarketsTable({ data, origin, selectedOnly }: GoodTableProps) {
     ],
     [digits],
   );
-  const marked = useCallback(
-    (row: MarketRow) => row.selected || isOrigin(origin, "market", row.market.market.key),
+  const pinned = useCallback(
+    (row: MarketRow) => isOrigin(origin, "market", row.market.market.key),
     [origin],
   );
+  const marked = useCallback((row: MarketRow) => row.selected || pinned(row), [pinned]);
 
   return (
     <TopRowsTable
@@ -214,8 +215,9 @@ function MarketsTable({ data, origin, selectedOnly }: GoodTableProps) {
       columns={columns}
       initialSort="units"
       getRowId={(row) => String(row.market.market.key)}
-      // Marking every row would keep them all above "Show all"
+      // Every row is the selection, so a mark would tell none apart
       isMarked={selectedOnly ? undefined : marked}
+      isPinned={pinned}
       getHoverTarget={(row) => ({ kind: "market", marketId: row.market.market.key })}
       noun="markets"
       labelColumn="market"
@@ -300,10 +302,11 @@ function CountriesTable({ data, origin, selectedOnly }: GoodTableProps) {
     ],
     [showYield, digits],
   );
-  const marked = useCallback(
-    (row: CountryRow) => row.selected || isOrigin(origin, "country", row.country.country.key),
+  const pinned = useCallback(
+    (row: CountryRow) => isOrigin(origin, "country", row.country.country.key),
     [origin],
   );
+  const marked = useCallback((row: CountryRow) => row.selected || pinned(row), [pinned]);
 
   return (
     <TopRowsTable
@@ -311,8 +314,9 @@ function CountriesTable({ data, origin, selectedOnly }: GoodTableProps) {
       columns={columns}
       initialSort="units"
       getRowId={(row) => String(row.country.country.key)}
-      // Marking every row would keep them all above "Show all"
+      // Every row is the selection, so a mark would tell none apart
       isMarked={selectedOnly ? undefined : marked}
+      isPinned={pinned}
       getHoverTarget={(row) => ({ kind: "country", countryIdx: row.country.country.key })}
       noun="countries"
       labelColumn="country"

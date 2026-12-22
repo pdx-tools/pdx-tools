@@ -90,11 +90,15 @@ export type MarketsView = "goods" | "population" | "production";
  * one, or widening it, keeps what the user was looking at.
  */
 const PROFILE_TAB_OF_VIEW: Record<MarketsView, Partial<Record<ProfileTabKind, string>>> = {
-  // No country tab shows supply and demand, so a country opens on its first
-  goods: { market: "overview", country: "overview" },
+  goods: { market: "overview" },
   production: { market: "production", country: "production" },
   population: { market: "population", country: "population" },
 };
+
+/** No country tab shows supply and demand, so there a country opens on its first */
+function tabsOfView(tabs: ProfileTabs, view: MarketsView): ProfileTabs {
+  return { ...tabs, country: DEFAULT_PROFILE_TABS.country, ...PROFILE_TAB_OF_VIEW[view] };
+}
 
 /** The prices that production is valued at */
 export type ProductionBasis = "base" | "market";
@@ -233,7 +237,7 @@ export function PanelNavProvider({ children }: { children: React.ReactNode }) {
       );
       if (view) setMarketsViewState(view);
       setMarketsProfileTabs((tabs) =>
-        setProfileTabValue(view ? { ...tabs, ...PROFILE_TAB_OF_VIEW[view] } : tabs, kind, value),
+        setProfileTabValue(view ? tabsOfView(tabs, view) : tabs, kind, value),
       );
     } else {
       setProfileTabs((tabs) => setProfileTabValue(tabs, kind, value));
@@ -247,7 +251,7 @@ export function PanelNavProvider({ children }: { children: React.ReactNode }) {
 
   const setMarketsView = useCallback((view: MarketsView) => {
     setMarketsViewState(view);
-    setMarketsProfileTabs((tabs) => ({ ...tabs, ...PROFILE_TAB_OF_VIEW[view] }));
+    setMarketsProfileTabs((tabs) => tabsOfView(tabs, view));
   }, []);
 
   const setGoodScope = useCallback((scope: GoodScope) => {

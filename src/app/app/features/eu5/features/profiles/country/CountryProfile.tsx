@@ -86,7 +86,7 @@ export function CountryProfile({ countryIdx }: { countryIdx: number }) {
 }
 
 function CountryProductionTab({ countryIdx, name }: { countryIdx: number; name: string }) {
-  const { data, loading } = useEu5Trigger(
+  const { data, error, loading } = useEu5Trigger(
     (engine) => engine.queries.getCountryProduction(countryIdx),
     [countryIdx],
   );
@@ -94,5 +94,5 @@ function CountryProductionTab({ countryIdx, name }: { countryIdx: number; name: 
     () => ({ kind: "country" as const, id: countryIdx, name }),
     [countryIdx, name],
   );
-  return <EntityProductionTab data={data} loading={loading} origin={origin} />;
+  return <EntityProductionTab data={data} error={error} loading={loading} origin={origin} />;
 }

@@ -4,7 +4,7 @@ import { Tooltip } from "@/components/Tooltip";
 import { SectionTitle } from "../../components";
 import { Figure } from "../../components/Figure";
 import { formatRank } from "../../numberFormatting";
-import { Eu5InsightEmptyState } from "../Eu5InsightState";
+import { Eu5InsightEmptyState, Eu5InsightErrorState } from "../Eu5InsightState";
 import { InsightReadout, ReadoutFigure } from "../InsightReadout";
 import { usePanelNav } from "../profiles/PanelNavContext";
 import type { GoodOrigin } from "../profiles/PanelNavContext";
@@ -17,16 +17,19 @@ import { BasisToggle, ProductionGoodsTable, ProductionUnrecorded, share } from "
  */
 export function EntityProductionTab({
   data,
+  error,
   loading,
   origin,
 }: {
   data: ProductionGoodsData | null | undefined;
+  error: Error | undefined;
   loading: boolean;
   /** The country or market, whose name is the label of Back from a good */
   origin: GoodOrigin;
 }) {
   const name = origin.name;
   const { productionBasis: basis } = usePanelNav();
+  if (error) return <Eu5InsightErrorState error={error} />;
   if (!data) return loading ? <ProfileSkeleton /> : null;
   if (!data.recorded) {
     return <ProductionUnrecorded />;

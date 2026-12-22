@@ -315,6 +315,7 @@ export function TopRowsTable<T extends object>({
   initialSort,
   getRowId,
   isMarked,
+  isPinned,
   getHoverTarget,
   noun,
   labelColumn,
@@ -326,6 +327,8 @@ export function TopRowsTable<T extends object>({
   initialSort: string;
   getRowId: (row: T) => string;
   isMarked?: (row: T) => boolean;
+  /** A marked row that stays in view however many others are marked */
+  isPinned?: (row: T) => boolean;
   getHoverTarget?: (row: T) => Eu5MapHoverTarget;
   /** The plural noun of a row, as "countries" */
   noun: string;
@@ -338,11 +341,13 @@ export function TopRowsTable<T extends object>({
 }) {
   const [expanded, setExpanded] = useTableExpanded(noun);
   const collapsible = rows.length > TOP_ROWS;
-  // The top rows in the current sort; a marked row below them stays in view.
-  const limit = useMemo<RowLimit<T> | undefined>(
-    () => (collapsible && !expanded ? { count: TOP_ROWS, keep: isMarked } : undefined),
-    [collapsible, expanded, isMarked],
-  );
+  // The top rows in the current sort. A marked row below them stays in view,
+  // but of more marked rows than the top holds, only the pinned ones do.
+  const limit = useMemo<RowLimit<T> | undefined>(() => {
+    if (!collapsible || expanded) return undefined;
+    const few = isMarked && rows.filter(isMarked).length <= TOP_ROWS;
+    return { count: TOP_ROWS, keep: few ? isMarked : isPinned };
+  }, [collapsible, expanded, isMarked, isPinned, rows]);
 
   const summary = collapsible
     ? (table: AppTable<T>) => {

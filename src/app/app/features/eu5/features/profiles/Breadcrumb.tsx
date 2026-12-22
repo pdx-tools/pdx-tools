@@ -10,9 +10,9 @@ export function getBreadcrumbItems(
   stack: { label: string }[],
   rootLabel: string | undefined,
 ): BreadcrumbItem[] {
-  if (stack.length === 0 || rootLabel == null) return [];
+  if (stack.length === 0) return [];
   return [
-    { label: rootLabel, depth: 0 },
+    { label: rootLabel ?? "Start", depth: 0 },
     ...stack.slice(0, -1).map((entry, i) => ({ label: entry.label, depth: i + 1 })),
   ];
 }

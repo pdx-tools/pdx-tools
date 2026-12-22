@@ -245,10 +245,10 @@ function MarketMembers({
 }
 
 function MarketProductionTab({ marketId, name }: { marketId: number; name: string }) {
-  const { data, loading } = useEu5Trigger(
+  const { data, error, loading } = useEu5Trigger(
     (engine) => engine.queries.getMarketProduction(marketId),
     [marketId],
   );
   const origin = useMemo(() => ({ kind: "market" as const, id: marketId, name }), [marketId, name]);
-  return <EntityProductionTab data={data} loading={loading} origin={origin} />;
+  return <EntityProductionTab data={data} error={error} loading={loading} origin={origin} />;
 }

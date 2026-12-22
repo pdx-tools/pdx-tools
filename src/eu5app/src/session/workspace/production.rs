@@ -111,7 +111,7 @@ pub(super) struct ProductionTable {
     /// The workers of the raw material of each country's locations, in
     /// thousands.
     rgo_workers: FxHashMap<(CountryIdx, usize), f64>,
-    /// The countries in `countries` that own no land, only buildings.
+    /// The countries that made something and own no land, only buildings.
     landless: usize,
 }
 
@@ -313,7 +313,9 @@ impl<'bump> Eu5Workspace<'bump> {
             }
             let mut live = landed.clone();
             for building in gamestate.building_manager.database.iter() {
-                if let Some(idx) = gamestate.countries.get(building.owner) {
+                if let Some(owner) = building.owner.real_id()
+                    && let Some(idx) = gamestate.countries.get(owner.country_id())
+                {
                     live.insert(idx);
                 }
             }
@@ -423,7 +425,10 @@ impl<'bump> Eu5Workspace<'bump> {
             }
         }
 
-        let landless = countries.keys().filter(|idx| !landed.contains(idx)).count();
+        let landless = countries
+            .iter()
+            .filter(|(idx, cells)| !landed.contains(idx) && base_value(cells) > 0.0)
+            .count();
         ProductionTable {
             recorded,
             goods,
