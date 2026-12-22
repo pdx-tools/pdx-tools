@@ -1,4 +1,4 @@
-use pdx_save_codec::{Compression, ContentType, compress, download};
+use pdx_save_codec::{ArchiveCopy, Compression, ContentType, compress, download};
 use rawzip::CompressionMethod;
 use std::io::{Read, Write};
 
@@ -68,6 +68,7 @@ fn test_recompression_plaintext() {
     let compressed = compression.compress().unwrap();
     assert!(pdx_zstd::is_zstd_compressed(&compressed));
     assert_eq!(unzstd(&compressed), data);
+    assert_eq!(compress(compressed.clone()).unwrap(), compressed);
     assert_eq!(download(compressed).unwrap(), data);
 }
 
@@ -82,6 +83,7 @@ fn test_recompression_zip() {
         entries,
         [("test.txt".to_string(), b"aaaaaaaaaa\n".to_vec())]
     );
+    assert_eq!(compress(compressed.clone()).unwrap(), compressed);
 
     let original = download(compressed).unwrap();
     let entries = read_zip(&original, CompressionMethod::DEFLATE, inflate);
@@ -116,6 +118,29 @@ fn test_zip_prelude_survives_round_trip() {
             ("gamestate".to_string(), b"state".to_vec()),
             ("meta".to_string(), b"meta".to_vec()),
         ]
+    );
+}
+
+#[test]
+fn test_archive_copy_has_every_entry_in_full() {
+    let entries: [(&str, &[u8]); 3] = [
+        ("gamestate", b"state"),
+        ("meta", b"meta"),
+        ("rnw.zip", b"map"),
+    ];
+    let mut copy = ArchiveCopy::new(deflate_zip(b"", &entries), 3).unwrap();
+    let mut start = [0; 2];
+    copy.read("meta", |x| x.read_exact(&mut start))
+        .unwrap()
+        .unwrap();
+    assert_eq!(&start, b"me");
+    assert!(copy.read("ai", |_| ()).is_err());
+
+    let mut copied = read_zip(&copy.finish().unwrap(), CompressionMethod::ZSTD, unzstd);
+    copied.sort();
+    assert_eq!(
+        copied,
+        entries.map(|(name, x)| (name.to_string(), x.to_vec()))
     );
 }
 
@@ -159,8 +184,8 @@ fn test_progress_reports_end_at_one() {
         assert_progress(&reports);
 
         let mut reports = Vec::new();
-        let restored =
-            pdx_save_codec::download_with_progress(compressed, |p| reports.push(p)).unwrap();
+        let mut restored = Vec::new();
+        pdx_save_codec::download_into(compressed, |p| reports.push(p), &mut restored).unwrap();
         assert_progress(&reports);
         assert_eq!(restored.len(), data.len());
     }

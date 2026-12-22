@@ -40,10 +40,8 @@ export const obj = {
   },
 
   /** Restore the compression used before upload. */
-  download(data: Uint8Array<ArrayBuffer>, cb?: ProgressCb): Uint8Array<ArrayBuffer> {
-    // wasm-bindgen ensures that the returned Uint8Array is not a SharedArrayBuffer
-    const out = wasmModule.download_save(data, cb) as Uint8Array<ArrayBuffer>;
-    return transfer(out, [out.buffer]);
+  download(data: Uint8Array<ArrayBuffer>, cb?: ProgressCb): Blob {
+    return wasmModule.download_save(data, cb);
   },
 };
 

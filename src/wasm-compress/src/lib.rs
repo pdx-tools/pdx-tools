@@ -57,13 +57,12 @@ impl Serialize for ContentType {
 
 /// Restore the compression used before upload.
 /// `f` is called with the progress from 0 to 1. See
-/// [`pdx_save_codec::download`].
+/// [`pdx_save_codec::download_into`].
 #[wasm_bindgen]
-pub fn download_save(data: Vec<u8>, f: Option<js_sys::Function>) -> Result<Vec<u8>, JsError> {
-    Ok(pdx_save_codec::download_with_progress(
-        data,
-        progress_fn(f),
-    )?)
+pub fn download_save(data: Vec<u8>, f: Option<js_sys::Function>) -> Result<web_sys::Blob, JsError> {
+    let mut out = wasm_pdx_core::blob::BlobWriter::new();
+    pdx_save_codec::download_into(data, progress_fn(f), &mut out)?;
+    Ok(out.finish()?)
 }
 
 /// Turn an optional JavaScript callback into a progress function.
