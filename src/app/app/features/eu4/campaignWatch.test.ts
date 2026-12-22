@@ -4,6 +4,7 @@ import type { WatchFolder } from "./watchFolder";
 const mocks = vi.hoisted(() => ({
   worker: { eu4Follow: vi.fn(), eu4GetCountries: vi.fn(async () => []) },
   readSave: vi.fn(),
+  write: vi.fn(async (folder: WatchFolder) => void (mocks.stored = folder)),
   stored: null as WatchFolder | null,
 }));
 vi.mock("@/features/campaign/reader", () => ({
@@ -12,7 +13,7 @@ vi.mock("@/features/campaign/reader", () => ({
 }));
 vi.mock("./worker/getEu4Worker", () => ({ getEu4Worker: () => mocks.worker }));
 vi.mock("./watchFolder", () => ({
-  writeWatchFolder: async (folder: WatchFolder) => (mocks.stored = folder),
+  writeWatchFolder: mocks.write,
   advanceWatchFolder: async (folder: WatchFolder) => (mocks.stored = folder),
   forgetWatchFolder: async () => (mocks.stored = null),
 }));
@@ -23,7 +24,14 @@ vi.mock("@/lib/captureException", () => ({ captureException: () => {} }));
 import { SaveParseError } from "@/features/campaign/reader";
 import { campaignEntries, localSaveRegistry } from "@/features/campaign/localSaves";
 import type { OpenSave, PlaythroughId } from "@/features/campaign/types";
-import { holdMap, look, saveShown, startWatching, useEu4Watch } from "./campaignWatch";
+import {
+  holdMap,
+  look,
+  saveShown,
+  startWatching,
+  stopWatching,
+  useEu4Watch,
+} from "./campaignWatch";
 import type { Eu4Store } from "./store";
 
 const C = "c" as PlaythroughId;
@@ -108,6 +116,13 @@ const read = () => mocks.readSave.mock.calls.map(([, file]) => file.name);
 /** When the game wrote each listed save of the campaign. */
 const listed = () =>
   campaignEntries(localSaveRegistry.entries(), "eu4", C).map((x) => x.file.lastModified);
+
+it("does not watch a folder that it cannot store", async () => {
+  stopWatching();
+  mocks.write.mockRejectedValueOnce(new DOMException("", "QuotaExceededError"));
+  await expect(watchFolder()).rejects.toThrow();
+  expect(useEu4Watch.getState().watching).toBeNull();
+});
 
 it("lists each write of one file as its own save, which stays as it was", async () => {
   const { write, looks, screen } = await watchFolder();

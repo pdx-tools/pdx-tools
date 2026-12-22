@@ -71,10 +71,10 @@ function begin(folder: WatchFolder) {
  */
 export async function startWatching(folder: FileSystemDirectoryHandle) {
   const chosen = { folder, begun: Date.now(), seen: null };
+  await writeWatchFolder(chosen);
   begin(chosen);
   emitEvent({ kind: "Save watching" });
   void navigator.storage.persist();
-  await writeWatchFolder(chosen);
 }
 
 /**
