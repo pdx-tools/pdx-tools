@@ -137,18 +137,12 @@ fn observations_agree_with_the_parsed_save() {
 
         let mut provinces_total = 0.0;
         for id in ITALY {
-            let row = observed
-                .payload()
-                .provinces
-                .row(&ProvinceId::new(id))
+            let provinces = &observed.payload().provinces;
+            let row = provinces
+                .keys()
+                .binary_search(&ProvinceId::new(id))
                 .unwrap();
-            provinces_total += f64::from(
-                *observed
-                    .payload()
-                    .provinces
-                    .value(row, |c| &c.development)
-                    .unwrap(),
-            );
+            provinces_total += f64::from(provinces.columns().development[row]);
         }
         assert_eq!(provinces_total, italy_provinces, "{name}");
     }

@@ -92,10 +92,6 @@ impl Encoder {
         self.pad();
     }
 
-    pub(crate) fn raw(&mut self, bytes: &[u8]) {
-        self.bytes.extend_from_slice(bytes);
-    }
-
     fn pad(&mut self) {
         let len = self.bytes.len().next_multiple_of(ALIGN);
         self.bytes.resize(len, 0);
@@ -133,10 +129,6 @@ impl<'a> Decoder<'a> {
         Ok(values)
     }
 
-    pub(crate) fn raw(&mut self, len: usize) -> Result<&'a [u8], DecodeError> {
-        self.take(len)
-    }
-
     fn take(&mut self, len: usize) -> Result<&'a [u8], DecodeError> {
         let end = self.at.checked_add(len).ok_or(DecodeError::Truncated)?;
         let bytes = self.bytes.get(self.at..end).ok_or(DecodeError::Truncated)?;
@@ -167,12 +159,6 @@ impl<'a> Decoder<'a> {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DecodeError {
-    NotASnapshot,
-    /// A snapshot of a format or payload version that this build does not read.
-    Version {
-        format: u8,
-        version: u8,
-    },
     Table(crate::TableError),
     Column(ColumnError),
     Reference(ReferenceError),
@@ -194,11 +180,6 @@ impl fmt::Display for DecodeError {
         match self {
             DecodeError::InColumn { column, source } => write!(f, "Column {column}: {source}"),
             DecodeError::InTable { table, source } => write!(f, "Table {table}: {source}"),
-            DecodeError::NotASnapshot => write!(f, "The data is not a campaign snapshot"),
-            DecodeError::Version { format, version } => write!(
-                f,
-                "The campaign snapshot has format {format}, version {version}, which this version does not read"
-            ),
             DecodeError::Table(error) => write!(f, "Invalid table: {error}"),
             DecodeError::Column(error) => write!(f, "Invalid column: {error}"),
             DecodeError::Reference(error) => write!(f, "Invalid reference: {error}"),
@@ -298,7 +279,6 @@ pub enum PayloadError {
 /// Columns that have one value slot for each table row.
 /// Check each aligned field and delegate to nested aligned structs.
 /// Keep dictionaries and tables of other lengths in the payload.
-/// See `examples/market_goods.rs` for nullable and numeric fields.
 pub trait RowColumns: Columns {
     fn table_name() -> &'static str {
         std::any::type_name::<Self>()
@@ -321,8 +301,7 @@ pub fn check_length(actual: usize, expected: usize) -> Result<(), ColumnError> {
 /// A numeric column with one low-order validity bit for each value.
 /// The bitmap must contain exactly `len.div_ceil(8)` bytes. Unused high bits
 /// must be zero. A zero bit marks an absent measurement. Construction writes
-/// a zero placeholder in that slot. See the nullable price in
-/// `examples/market_goods.rs` for table, range, and validation use.
+/// a zero placeholder in that slot.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NullableColumn<T> {
     values: Vec<T>,

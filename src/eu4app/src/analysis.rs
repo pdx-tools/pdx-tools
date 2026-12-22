@@ -701,11 +701,6 @@ pub struct Eu4Analysis;
 
 impl Game for Eu4Analysis {
     const GAME: &'static str = "eu4";
-    /// 2: the rivals table and the connected countries are gone.
-    /// 3: countries have ships, men lost and core income.
-    /// 4: tag switches keep their dates as `YYYYMMDD` and no longer say
-    ///    whether they join tags.
-    const PAYLOAD_VERSION: u8 = 4;
     type Detail = Eu4Detail;
     type Payload = Eu4Payload;
     type Shared = Eu4Shared;

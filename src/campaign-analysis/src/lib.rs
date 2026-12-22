@@ -46,8 +46,8 @@ pub use session::Session;
 pub use snapshot::Observation;
 pub use store::{AnalysisError, AnalysisErrorName, Appended, Snapshot, Store, StoreMemory};
 pub use table::{
-    Column, IndexId, IndexRegistry, KeyError, KeyOrder, MapOrder, PrefixKey, Prefixed,
-    PreparedIndex, RangeOrder, RegistryMemory, Row, RowError, RowRange, Sorted, Table, TableError,
+    Column, IndexRegistry, KeyError, KeyOrder, MapOrder, PrefixKey, Prefixed, PreparedIndex,
+    RegistryMemory, RowRange, Sorted, Table, TableError,
 };
 pub use text::{PreparedTexts, TextId, TextRegistry, TextRow, Texts};
 
@@ -57,11 +57,6 @@ use std::fmt;
 /// The snapshot rules of one game.
 pub trait Game: Sized + 'static {
     const GAME: &'static str;
-    /// The version of the game's part of the binary form: the descriptor
-    /// fields of [`Game::Detail`] and the columns of [`Game::Payload`].
-    /// Raise it when either changes. A snapshot of another version is
-    /// refused as `AnalysisSnapshotVersion`.
-    const PAYLOAD_VERSION: u8 = 1;
     /// The descriptor fields of this game: a struct with named fields, as
     /// JavaScript reads them next to the common fields. A game without
     /// fields uses an empty struct.
@@ -143,9 +138,8 @@ mod tests {
                 }
                 ids.iter()
                     .map(|id| {
-                        table
-                            .row(id)
-                            .map(|row| *table.value(row, |values| values).unwrap())
+                        let row = table.keys().iter().position(|key| key == id)?;
+                        Some(table.columns()[row])
                     })
                     .sum()
             })
@@ -317,7 +311,7 @@ mod tests {
         );
         assert_eq!(
             Observation::<TestGame>::decode(b"nope").unwrap_err(),
-            AnalysisError::Decode(DecodeError::NotASnapshot)
+            AnalysisError::Decode(DecodeError::Truncated)
         );
         for len in 0..bytes.len() {
             Observation::<TestGame>::decode(&bytes[..len]).unwrap_err();
@@ -485,24 +479,6 @@ mod tests {
         // In date order: a, b, c.
         assert_eq!(sum(vec![42, 43]), [Some(850.0), None, Some(850.0)]);
         assert_eq!(sum(vec![]), [None, None, None]);
-        // Sorted IDs need no index.
-        assert_eq!(session.memory().index_bytes, 0);
-    }
-
-    #[test]
-    fn finds_the_rows_of_unsorted_ids() {
-        let mut store = Store::<TestGame>::new();
-        append(
-            &mut store,
-            descriptor("a", 14000101),
-            &[43, 7, 42],
-            usize::MAX,
-        )
-        .unwrap();
-        let table = &store.snapshots()[0].payload().table;
-        assert_eq!(*table.value(table.row(&42).unwrap(), |x| x).unwrap(), 420.0);
-        assert!(table.row(&1).is_none());
-        assert!(store.memory().index_bytes > 0);
     }
 
     #[test]
@@ -630,7 +606,7 @@ mod tests {
         session.append(1, &bytes, usize::MAX, None).unwrap();
     }
     #[test]
-    fn append_does_not_repeat_construction_validation_or_build_lookups() {
+    fn append_does_not_repeat_construction_validation() {
         let original = observation(descriptor("a", 15000101), &[43, 42]);
         let bytes = original.encode();
         let decoded = Observation::<TestGame>::decode(&bytes).unwrap();
@@ -638,7 +614,6 @@ mod tests {
         let mut store = Store::new();
         store.append(decoded, usize::MAX).unwrap();
         assert_eq!(VALIDATIONS.with(std::cell::Cell::get), count);
-        assert_eq!(store.memory().index_bytes, 0);
         let mut next = Observation::<TestGame>::decode(&bytes).unwrap();
         next.descriptor = descriptor("b", 15000102);
         let count = VALIDATIONS.with(std::cell::Cell::get);
@@ -646,22 +621,5 @@ mod tests {
         store.append(next, 0).unwrap_err();
         assert_eq!(store.memory(), before);
         assert_eq!(VALIDATIONS.with(std::cell::Cell::get), count);
-    }
-
-    #[test]
-    fn a_snapshot_of_an_unknown_version_is_refused_by_name() {
-        let good = observation(descriptor("v", 15000101), &[42]).encode();
-        Observation::<TestGame>::decode(&good).unwrap();
-        // The format and payload version bytes follow the four magic bytes.
-        for (at, format, version) in [(4, 9, 1), (5, 1, 9)] {
-            let mut bytes = good.clone();
-            bytes[at] = 9;
-            let error = Observation::<TestGame>::decode(&bytes).unwrap_err();
-            assert_eq!(
-                error,
-                AnalysisError::Decode(DecodeError::Version { format, version })
-            );
-            assert_eq!(error.name().as_str(), "AnalysisSnapshotVersion");
-        }
     }
 }

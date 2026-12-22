@@ -38,7 +38,7 @@ impl<G: Game> Snapshot<G> {
 
     /// Encode a narrower payload for a consumer that only needs part of it.
     pub fn encode_with(&self, payload: impl FnOnce(&G::Payload, &mut Encoder)) -> Vec<u8> {
-        encode(&self.descriptor, &self.detail, G::PAYLOAD_VERSION, |out| {
+        encode(&self.descriptor, &self.detail, |out| {
             payload(&self.payload, out)
         })
     }
@@ -70,8 +70,6 @@ pub enum AnalysisError {
 pub enum AnalysisErrorName {
     AnalysisStaleGeneration,
     AnalysisMemoryLimit,
-    /// A snapshot of a format or payload version that this build does not read.
-    AnalysisSnapshotVersion,
     /// Another snapshot holds the date.
     AnalysisDateConflict,
     Error,
@@ -82,7 +80,6 @@ impl AnalysisErrorName {
         match self {
             AnalysisErrorName::AnalysisStaleGeneration => "AnalysisStaleGeneration",
             AnalysisErrorName::AnalysisMemoryLimit => "AnalysisMemoryLimit",
-            AnalysisErrorName::AnalysisSnapshotVersion => "AnalysisSnapshotVersion",
             AnalysisErrorName::AnalysisDateConflict => "AnalysisDateConflict",
             AnalysisErrorName::Error => "Error",
         }
@@ -94,9 +91,6 @@ impl AnalysisError {
         match self {
             AnalysisError::Stale => AnalysisErrorName::AnalysisStaleGeneration,
             AnalysisError::MemoryFull => AnalysisErrorName::AnalysisMemoryLimit,
-            AnalysisError::Decode(DecodeError::Version { .. }) => {
-                AnalysisErrorName::AnalysisSnapshotVersion
-            }
             AnalysisError::DateConflict { .. } => AnalysisErrorName::AnalysisDateConflict,
             _ => AnalysisErrorName::Error,
         }
@@ -175,8 +169,8 @@ pub struct StoreMemory {
     pub snapshots: usize,
     /// The number of shared key indexes, including analytical tables.
     pub layouts: usize,
-    /// An estimate of lookup storage: the row indexes of the layouts and the
-    /// lookups of the text dictionaries. It is not part of the limit.
+    /// An estimate of the lookups of the text dictionaries. It is not part of
+    /// the limit.
     pub index_bytes: usize,
     /// The WASM memory of the worker. It does not shrink until the worker
     /// stops. Zero outside WASM.

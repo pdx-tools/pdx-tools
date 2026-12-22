@@ -1,10 +1,8 @@
 //! Typed keys and immutable, aligned table columns.
 use crate::{ColumnError, Columns, DecodeError, Decoder, Encoder, RowColumns};
-use std::cell::{Cell, OnceCell};
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::marker::PhantomData;
-use std::ops::{Bound, RangeBounds};
 use std::rc::Rc;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -22,41 +20,6 @@ pub enum TableError {
         table: &'static str,
         source: Box<Self>,
     },
-}
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RowError {
-    ForeignIndex,
-    OutOfBounds,
-    ReversedRange,
-}
-
-/// An opaque identity. A clear does not permit identity reuse.
-/// Identities and row handles stay in the thread that owns their indexes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct IndexId(u64, std::marker::PhantomData<Rc<()>>);
-thread_local! { static NEXT_INDEX: Cell<u64> = const { Cell::new(0) }; }
-fn next_index() -> IndexId {
-    NEXT_INDEX.with(|next| {
-        let value = next
-            .get()
-            .checked_add(1)
-            .expect("index identity must not wrap");
-        next.set(value);
-        IndexId(value, std::marker::PhantomData)
-    })
-}
-#[derive(Debug)]
-struct KeyIndex<K> {
-    id: IndexId,
-    keys: Vec<K>,
-    sorted: bool,
-    rows: OnceCell<HashMap<K, u32>>,
-}
-/// A row can be used only with its original shared index.
-#[derive(Debug, Clone, Copy)]
-pub struct Row {
-    index: IndexId,
-    offset: u32,
 }
 
 /// A column with checked access. Nullable columns return `Some(None)` for
@@ -91,10 +54,8 @@ mod sealed {
     }
 }
 /// How a table orders its keys. The order is part of the table type, so a
-/// table reaches a range query only if its constructor checked the order.
+/// table reaches a prefix query only if its constructor checked the order.
 pub trait KeyOrder: sealed::Sealed {}
-/// An order that supports key ranges.
-pub trait RangeOrder: KeyOrder {}
 /// Keys strictly increase.
 #[derive(Debug, Clone, Copy)]
 pub struct Sorted;
@@ -116,19 +77,18 @@ impl sealed::Sealed for MapOrder {
 impl KeyOrder for Sorted {}
 impl KeyOrder for Prefixed {}
 impl KeyOrder for MapOrder {}
-impl RangeOrder for Sorted {}
-impl RangeOrder for Prefixed {}
 
 /// A table with fixed-size keys. Use domain IDs or composite IDs for keys.
 #[derive(Debug, Clone)]
 pub struct Table<K, C, O = Sorted> {
-    index: Rc<KeyIndex<K>>,
+    /// Tables with equal keys share them once a registry prepares them.
+    keys: Rc<Vec<K>>,
     columns: C,
     order: PhantomData<O>,
 }
 impl<K: PartialEq, C: PartialEq, O> PartialEq for Table<K, C, O> {
     fn eq(&self, other: &Self) -> bool {
-        self.index.keys == other.index.keys && self.columns == other.columns
+        self.keys == other.keys && self.columns == other.columns
     }
 }
 impl<K: Copy + Ord, C: RowColumns> Table<K, C, Sorted> {
@@ -145,7 +105,7 @@ impl<K: Copy + Ord, C: RowColumns> Table<K, C, Sorted> {
     }
 }
 impl<K: Copy + Ord, C: RowColumns> Table<K, C, MapOrder> {
-    /// Preserve map order. Only this policy permits a lazy hash lookup.
+    /// Preserve map order.
     pub fn map_order(keys: Vec<K>, columns: C) -> Result<Self, TableError> {
         Self::new(keys, columns)
     }
@@ -203,38 +163,9 @@ impl<K: Copy + Ord, C: RowColumns, O: KeyOrder> Table<K, C, O> {
         }
         columns.check_rows(keys.len()).map_err(TableError::Column)?;
         Ok(Self {
-            index: Rc::new(KeyIndex {
-                id: next_index(),
-                keys,
-                sorted,
-                rows: OnceCell::new(),
-            }),
+            keys: Rc::new(keys),
             columns,
             order: PhantomData,
-        })
-    }
-}
-impl<K: Copy + Ord + Hash, C, O> Table<K, C, O> {
-    pub fn row(&self, key: &K) -> Option<Row> {
-        let offset = if self.index.sorted {
-            self.index.keys.binary_search(key).ok().map(|x| x as u32)
-        } else {
-            self.index
-                .rows
-                .get_or_init(|| {
-                    self.keys()
-                        .iter()
-                        .copied()
-                        .enumerate()
-                        .map(|(i, k)| (k, i as u32))
-                        .collect()
-                })
-                .get(key)
-                .copied()
-        }?;
-        Some(Row {
-            index: self.index.id,
-            offset,
         })
     }
 }
@@ -247,7 +178,7 @@ impl<K, C: Columns, O> Table<K, C, O> {
 }
 impl<K, C, O> Table<K, C, O> {
     pub fn keys(&self) -> &[K] {
-        &self.index.keys
+        &self.keys
     }
     pub fn columns(&self) -> &C {
         &self.columns
@@ -258,97 +189,22 @@ impl<K, C, O> Table<K, C, O> {
     pub fn is_empty(&self) -> bool {
         self.keys().is_empty()
     }
-    pub fn index_id(&self) -> IndexId {
-        self.index.id
-    }
-    pub fn rows(&self) -> impl ExactSizeIterator<Item = Row> + '_ {
-        (0..self.len() as u32).map(|offset| Row {
-            index: self.index.id,
-            offset,
-        })
-    }
-    fn offset(&self, row: Row) -> Result<usize, RowError> {
-        if row.index != self.index.id {
-            return Err(RowError::ForeignIndex);
-        }
-        let offset = row.offset as usize;
-        if offset >= self.len() {
-            return Err(RowError::OutOfBounds);
-        }
-        Ok(offset)
-    }
-    pub fn key(&self, row: Row) -> Result<&K, RowError> {
-        self.keys()
-            .get(self.offset(row)?)
-            .ok_or(RowError::OutOfBounds)
-    }
-    pub fn value<A: Column>(
-        &self,
-        row: Row,
-        column: impl FnOnce(&C) -> &A,
-    ) -> Result<A::Value<'_>, RowError> {
-        let offset = self.offset(row)?;
-        column(&self.columns)
-            .get_value(offset)
-            .ok_or(RowError::OutOfBounds)
-    }
-}
-impl<K: Ord, C, O: RangeOrder> Table<K, C, O> {
-    /// Borrow a key interval without allocating offsets.
-    pub fn range(&self, bounds: impl RangeBounds<K>) -> Result<RowRange<'_, K, C>, RowError> {
-        match (bounds.start_bound(), bounds.end_bound()) {
-            (
-                Bound::Included(start) | Bound::Excluded(start),
-                Bound::Included(end) | Bound::Excluded(end),
-            ) if start > end
-                || (start == end
-                    && matches!(
-                        (bounds.start_bound(), bounds.end_bound()),
-                        (Bound::Excluded(_), Bound::Excluded(_))
-                    )) =>
-            {
-                return Err(RowError::ReversedRange);
-            }
-            _ => (),
-        }
-        let start = match bounds.start_bound() {
-            Bound::Unbounded => 0,
-            Bound::Included(k) => self.keys().partition_point(|v| v < k),
-            Bound::Excluded(k) => self.keys().partition_point(|v| v <= k),
-        };
-        let end = match bounds.end_bound() {
-            Bound::Unbounded => self.len(),
-            Bound::Included(k) => self.keys().partition_point(|v| v <= k),
-            Bound::Excluded(k) => self.keys().partition_point(|v| v < k),
-        };
-        if start > end {
-            return Err(RowError::ReversedRange);
-        }
-        Ok(self.row_range(start, end))
-    }
 }
 impl<K: PrefixKey, C> Table<K, C, Prefixed> {
     /// The rows of one prefix. An absent prefix gives an empty interval.
     pub fn prefix_range(&self, prefix: &K::Prefix) -> RowRange<'_, K, C> {
         let start = self.keys().partition_point(|k| k.prefix() < prefix);
         let end = self.keys().partition_point(|k| k.prefix() <= prefix);
-        self.row_range(start, end)
-    }
-}
-impl<K, C, O> Table<K, C, O> {
-    fn row_range(&self, start: usize, end: usize) -> RowRange<'_, K, C> {
         RowRange {
-            index: self.index.id,
             keys: &self.keys()[start..end],
             columns: &self.columns,
             start,
         }
     }
 }
-/// A borrowed interval bound to a shared key index.
+/// A borrowed interval of table rows.
 #[derive(Debug)]
 pub struct RowRange<'a, K, C> {
-    index: IndexId,
     keys: &'a [K],
     columns: &'a C,
     start: usize,
@@ -362,16 +218,6 @@ impl<'a, K, C> RowRange<'a, K, C> {
     }
     pub fn keys(&self) -> &'a [K] {
         self.keys
-    }
-    /// The same rows of another table with the same shared index.
-    pub fn bind<'t, D, O>(
-        &self,
-        table: &'t Table<K, D, O>,
-    ) -> Result<RowRange<'t, K, D>, RowError> {
-        if self.index != table.index.id {
-            return Err(RowError::ForeignIndex);
-        }
-        Ok(table.row_range(self.start, self.start + self.len()))
     }
     pub fn values<'b, A: Column + 'b>(
         &'b self,
@@ -389,8 +235,8 @@ impl<'a, K, C> RowRange<'a, K, C> {
 /// Declare one registry for each table schema. Keys must implement `Copy`.
 #[derive(Debug)]
 pub struct IndexRegistry<K> {
-    buckets: HashMap<u64, Vec<Rc<KeyIndex<K>>>>,
-    layouts: HashMap<String, Rc<KeyIndex<K>>>,
+    buckets: HashMap<u64, Vec<Rc<Vec<K>>>>,
+    layouts: HashMap<String, Rc<Vec<K>>>,
 }
 impl<K> Default for IndexRegistry<K> {
     fn default() -> Self {
@@ -403,7 +249,7 @@ impl<K> Default for IndexRegistry<K> {
 #[derive(Debug)]
 pub struct PreparedIndex<K> {
     hash: u64,
-    index: Rc<KeyIndex<K>>,
+    keys: Rc<Vec<K>>,
     new: bool,
     layout: Option<String>,
     bytes: usize,
@@ -434,20 +280,20 @@ impl std::ops::Add for RegistryMemory {
     }
 }
 impl<K: Copy + Eq + Hash> IndexRegistry<K> {
-    /// Prepare sharing without changing the registry or an existing lookup.
+    /// Prepare sharing without changing the registry.
     pub fn prepare<C, O>(
         &self,
         table: &mut Table<K, C, O>,
         layout: Option<&str>,
     ) -> Result<PreparedIndex<K>, crate::AnalysisError> {
-        if let Some(index) = layout.and_then(|name| self.layouts.get(name)) {
-            if index.keys != table.index.keys {
+        if let Some(keys) = layout.and_then(|name| self.layouts.get(name)) {
+            if *keys != table.keys {
                 return Err(crate::AnalysisError::IncompatibleLayout);
             }
-            table.index = Rc::clone(index);
+            table.keys = Rc::clone(keys);
             return Ok(PreparedIndex {
                 hash: 0,
-                index: Rc::clone(&table.index),
+                keys: Rc::clone(&table.keys),
                 new: false,
                 layout: None,
                 bytes: 0,
@@ -465,16 +311,16 @@ impl<K: Copy + Eq + Hash> IndexRegistry<K> {
     ) -> Result<PreparedIndex<K>, crate::AnalysisError> {
         if layout
             .and_then(|key| self.layouts.get(key))
-            .is_some_and(|index| index.keys != table.index.keys)
+            .is_some_and(|keys| *keys != table.keys)
         {
             return Err(crate::AnalysisError::IncompatibleLayout);
         }
         let existing = self
             .buckets
             .get(&hash)
-            .and_then(|bucket| bucket.iter().find(|index| index.keys == table.index.keys));
-        if let Some(index) = existing {
-            table.index = Rc::clone(index);
+            .and_then(|bucket| bucket.iter().find(|keys| **keys == table.keys));
+        if let Some(keys) = existing {
+            table.keys = Rc::clone(keys);
         }
         let bytes = if existing.is_none() {
             std::mem::size_of_val(table.keys())
@@ -483,7 +329,7 @@ impl<K: Copy + Eq + Hash> IndexRegistry<K> {
         };
         Ok(PreparedIndex {
             hash,
-            index: Rc::clone(&table.index),
+            keys: Rc::clone(&table.keys),
             new: existing.is_none(),
             layout: layout.map(str::to_owned),
             bytes,
@@ -497,22 +343,18 @@ impl<K> IndexRegistry<K> {
             self.buckets
                 .entry(plan.hash)
                 .or_default()
-                .push(Rc::clone(&plan.index));
+                .push(Rc::clone(&plan.keys));
         }
         if let Some(layout) = plan.layout {
-            self.layouts.insert(layout, plan.index);
+            self.layouts.insert(layout, plan.keys);
         }
     }
     pub fn memory(&self) -> RegistryMemory {
         let mut result = RegistryMemory::default();
-        for index in self.buckets.values().flatten() {
+        for keys in self.buckets.values().flatten() {
             result.indexes += 1;
-            result.data_bytes += std::mem::size_of_val(index.keys.as_slice());
-            result.allocated_bytes += index.keys.capacity() * size_of::<K>();
-            result.lookup_bytes += index
-                .rows
-                .get()
-                .map_or(0, |rows| rows.capacity() * (size_of::<(K, u32)>() + 1));
+            result.data_bytes += std::mem::size_of_val(keys.as_slice());
+            result.allocated_bytes += keys.capacity() * size_of::<K>();
         }
         result
     }
@@ -555,16 +397,6 @@ impl std::error::Error for TableError {
         }
     }
 }
-impl std::fmt::Display for RowError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            Self::ForeignIndex => "Row or range belongs to another key index",
-            Self::OutOfBounds => "Row is outside the column",
-            Self::ReversedRange => "Range bounds are reversed",
-        })
-    }
-}
-impl std::error::Error for RowError {}
 
 #[cfg(test)]
 mod tests {
@@ -623,7 +455,7 @@ mod tests {
         let plan = registry.prepare(&mut equal, None).unwrap();
         assert_eq!(plan.added_bytes(), 0);
         registry.commit(plan);
-        assert_eq!(first.index_id(), equal.index_id());
+        assert!(Rc::ptr_eq(&first.keys, &equal.keys));
         assert_eq!(
             registry.memory().allocated_bytes,
             key_capacity * size_of::<Key>()
@@ -631,24 +463,12 @@ mod tests {
     }
 
     #[test]
-    fn analytical_keys_are_strict_and_map_lookup_is_lazy() {
+    fn analytical_keys_are_strict_and_map_keys_are_distinct() {
         for keys in [vec![2u32, 1], vec![1, 1]] {
             Table::sorted(keys, vec![1u8, 2]).unwrap_err();
         }
         Table::map_order(vec![1u32, 1], vec![1u8, 2]).unwrap_err();
         Table::sorted(vec![1u32], vec![1u8, 2]).unwrap_err();
-        let sorted = Table::sorted(vec![1u32, 2], vec![10u8, 20]).unwrap();
-        assert!(sorted.row(&2).is_some());
-        assert!(sorted.index.rows.get().is_none());
-        let mut table = Table::map_order(vec![2u32, 1], vec![20u8, 10]).unwrap();
-        assert!(table.index.rows.get().is_none());
-        let mut registry = IndexRegistry::<u32>::default();
-        let prepared = registry.prepare(&mut table, Some("map")).unwrap();
-        assert_eq!(registry.memory().indexes, 0);
-        registry.commit(prepared);
-        assert_eq!(registry.memory().lookup_bytes, 0);
-        assert_eq!(*table.value(table.row(&1).unwrap(), |v| v).unwrap(), 10);
-        assert!(registry.memory().lookup_bytes > 0);
     }
 
     #[test]
@@ -684,35 +504,6 @@ mod tests {
     }
 
     #[test]
-    fn foreign_rows_fail_in_every_build() {
-        let a = Table::sorted(vec![1u32, 2], vec![10u32, 20]).unwrap();
-        let b = Table::sorted(vec![1u32, 2], vec![30u32, 40]).unwrap();
-        let row = a.row(&1).unwrap();
-        assert_eq!(b.value(row, |v| v).unwrap_err(), RowError::ForeignIndex);
-        assert_eq!(b.key(row).unwrap_err(), RowError::ForeignIndex);
-        let touched = Cell::new(false);
-        assert_eq!(
-            b.value(row, |v| {
-                touched.set(true);
-                v
-            })
-            .unwrap_err(),
-            RowError::ForeignIndex
-        );
-        assert!(!touched.get());
-        assert_eq!(
-            a.range((Bound::Included(9), Bound::Excluded(8)))
-                .unwrap_err(),
-            RowError::ReversedRange
-        );
-        let out = Row {
-            index: a.index_id(),
-            offset: u32::MAX,
-        };
-        assert_eq!(a.value(out, |v| v).unwrap_err(), RowError::OutOfBounds);
-    }
-
-    #[test]
     fn equal_keys_share_across_geographic_layout_names() {
         let mut registry = IndexRegistry::<u32>::default();
         let mut a = Table::map_order(vec![2u32, 1], vec![20u8, 10]).unwrap();
@@ -722,7 +513,7 @@ mod tests {
         let plan = registry.prepare(&mut b, Some("second-map")).unwrap();
         assert_eq!(plan.added_bytes(), 0);
         registry.commit(plan);
-        assert_eq!(a.index_id(), b.index_id());
+        assert!(Rc::ptr_eq(&a.keys, &b.keys));
         assert_eq!(registry.memory().indexes, 1);
         let mut changed = Table::map_order(vec![1u32, 2], vec![40u8, 30]).unwrap();
         assert_eq!(
@@ -753,16 +544,14 @@ mod tests {
             let mut prefixed = Table::sorted_prefix(keys.clone(), vec![11u8, 21, 31]).unwrap();
             let plan = registry.prepare(&mut prefixed, Some(layout)).unwrap();
             registry.commit(plan);
-            assert_eq!(sorted.index_id(), prefixed.index_id());
+            assert!(Rc::ptr_eq(&sorted.keys, &prefixed.keys));
             let rows = prefixed.prefix_range(&2);
             assert_eq!(rows.values(|v| v).copied().collect::<Vec<_>>(), [31]);
-            let rows = rows.bind(&sorted).unwrap();
-            assert_eq!(rows.values(|v| v).copied().collect::<Vec<_>>(), [30]);
         }
     }
 
     #[test]
-    fn collisions_require_equal_ordered_keys_and_clear_never_reuses_identity() {
+    fn collisions_require_equal_ordered_keys() {
         let mut registry = IndexRegistry::<u32>::default();
         let mut a = Table::sorted(vec![1u32, 2], vec![10u8, 20]).unwrap();
         let mut b = Table::sorted(vec![1u32, 3], vec![10u8, 30]).unwrap();
@@ -773,14 +562,8 @@ mod tests {
         registry.commit(plan);
         let plan = registry.prepare_hash(&mut equal, None, 7).unwrap();
         registry.commit(plan);
-        assert_ne!(a.index_id(), b.index_id());
-        assert_eq!(a.index_id(), equal.index_id());
+        assert!(!Rc::ptr_eq(&a.keys, &b.keys));
+        assert!(Rc::ptr_eq(&a.keys, &equal.keys));
         assert_eq!(registry.memory().indexes, 2);
-        let id = a.index_id();
-        drop(registry);
-        drop(a);
-        drop(equal);
-        let next = Table::sorted(vec![1u32, 2], vec![10u8, 20]).unwrap();
-        assert_ne!(id, next.index_id());
     }
 }
