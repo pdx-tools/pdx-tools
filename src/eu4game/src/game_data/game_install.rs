@@ -887,7 +887,7 @@ mod tests {
                 "common/units/western_medieval_infantry.txt",
                 "type = infantry",
             ),
-            ("common/units/readme.txt", "# type = <unit type>"),
+            ("common/units/00_README.txt", "# type = <unit type>"),
             ("common/units/_documentation.txt", "# maneuver = <int>"),
         ]);
         let units = extract_units(&fs).unwrap();

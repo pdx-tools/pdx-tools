@@ -13,7 +13,7 @@ use anyhow::Context as _;
 use jomini::{Encoding, Windows1252Encoding, text::syntax::Block};
 use std::collections::BTreeMap;
 
-pub(super) fn decode(data: &[u8]) -> String {
+fn decode(data: &[u8]) -> String {
     Windows1252Encoding::new().decode(data).into_owned()
 }
 
