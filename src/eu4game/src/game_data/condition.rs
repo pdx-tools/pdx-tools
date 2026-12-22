@@ -1,60 +1,235 @@
-use super::ConditionOp;
+//! Conditions: the trigger blocks of the game's script as trees.
 
-/// What the 24 bit operand of a condition word is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ConditionOperandKind {
-    /// No operand: a constant, a scope change, or a boolean atom
-    None,
-    /// The number of values that a logic op pops, or of words in the body of a
-    /// quantifier
-    Count,
-    /// An index into condition strings
-    String,
-    /// An index into condition numbers
-    Number,
-    /// A province id
+use bitcode::{Decode, Encode};
+
+/// A node of a condition. A condition is a tree in reading order: a group is
+/// followed by the nodes of its children, and holds how many those are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Encode, Decode)]
+pub enum ConditionNode<S> {
+    Always(bool),
+    /// A trigger that is not modeled, by name
+    Unsupported(S),
+    /// True when every child is
+    All(u32),
+    /// True when a child is
+    Any(u32),
+    /// True when no child is, like the script's `NOT`
+    None(u32),
+    /// True when the child is in a scope that is related to the current one
+    In(Relation, u32),
+    Flag(FlagTrigger),
+    Name(NameTrigger, S),
+    /// `Name` with that of ROOT, the country that the condition starts at, like
+    /// its religion for `religion = ROOT`
+    NameOfRoot(NameTrigger),
+    Province(ProvinceTrigger, u16),
+    /// True when the number is at least this, in ten-thousandths
+    AtLeast(NumberTrigger, i32),
+    /// True when the loyalty of an estate is at least this, in ten-thousandths
+    EstateLoyalty(S, i32),
+}
+
+impl<S> ConditionNode<S> {
+    /// How many of the nodes that follow are of its children
+    fn descendants(&self) -> usize {
+        match *self {
+            Self::All(n) | Self::Any(n) | Self::None(n) | Self::In(_, n) => n as usize,
+            _ => 0,
+        }
+    }
+
+    pub fn as_deref(&self) -> ConditionNode<&S::Target>
+    where
+        S: std::ops::Deref,
+    {
+        match self {
+            Self::Always(x) => ConditionNode::Always(*x),
+            Self::Unsupported(name) => ConditionNode::Unsupported(name),
+            Self::All(n) => ConditionNode::All(*n),
+            Self::Any(n) => ConditionNode::Any(*n),
+            Self::None(n) => ConditionNode::None(*n),
+            Self::In(relation, n) => ConditionNode::In(*relation, *n),
+            Self::Flag(x) => ConditionNode::Flag(*x),
+            Self::Name(x, name) => ConditionNode::Name(*x, name),
+            Self::NameOfRoot(x) => ConditionNode::NameOfRoot(*x),
+            Self::Province(x, id) => ConditionNode::Province(*x, *id),
+            Self::AtLeast(x, number) => ConditionNode::AtLeast(*x, *number),
+            Self::EstateLoyalty(estate, number) => ConditionNode::EstateLoyalty(estate, *number),
+        }
+    }
+}
+
+/// The trees that nodes consist of
+pub fn condition_trees<S>(
+    mut nodes: &[ConditionNode<S>],
+) -> impl Iterator<Item = &[ConditionNode<S>]> {
+    std::iter::from_fn(move || {
+        let (tree, rest) = nodes.split_at(1 + nodes.first()?.descendants());
+        nodes = rest;
+        Some(tree)
+    })
+}
+
+/// The scopes that a scope leads to
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Encode, Decode)]
+pub enum Relation {
+    /// The owner of a province, or the employer of an advisor
+    Owner,
+    /// The capital of a country
+    Capital,
+    /// The overlord of a country, if any
+    Overlord,
+    Subject,
+    Ally,
+    OwnedProvince,
+    /// The target, if any, of the crusade of the religion of a country
+    CrusadeTarget,
+    /// The countries that exist, or that a country knows
+    Country,
+    /// The provinces of the world
     Province,
 }
 
-impl ConditionOp {
-    /// The operand kind of an op. Each range is a group of atoms in game_data.rs.
-    pub fn operand_kind(self) -> ConditionOperandKind {
-        match self {
-            ConditionOp::True
-            | ConditionOp::False
-            | ConditionOp::EnterOwner
-            | ConditionOp::EnterCapital
-            | ConditionOp::ExitScope => ConditionOperandKind::None,
-            ConditionOp::And | ConditionOp::Or | ConditionOp::Not => ConditionOperandKind::Count,
-            op if (ConditionOp::AnyCountry..=ConditionOp::AnyOwnedProvince).contains(&op) => {
-                ConditionOperandKind::Count
-            }
-            ConditionOp::Unsupported | ConditionOp::StringArg => ConditionOperandKind::String,
-            op if (ConditionOp::HasDlc..=ConditionOp::WarDefender).contains(&op) => {
-                ConditionOperandKind::String
-            }
-            op if (ConditionOp::ProvinceId..=ConditionOp::Capital).contains(&op) => {
-                ConditionOperandKind::Province
-            }
-            op if (ConditionOp::Ai..=ConditionOp::Exists).contains(&op) => {
-                ConditionOperandKind::None
-            }
-            op if (ConditionOp::Stability..=ConditionOp::LandMaintenance).contains(&op) => {
-                ConditionOperandKind::Number
-            }
-            op => unreachable!("{op:?} is in no group of operands"),
-        }
-    }
+/// What is true or false of a scope
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Encode, Decode)]
+pub enum FlagTrigger {
+    Ai,
+    IsAtWar,
+    IsCapital,
+    IsEmperor,
+    IsEmperorOfChina,
+    IsElector,
+    IsPartOfHre,
+    IsSubject,
+    IsExcommunicated,
+    IsGreatPower,
+    IsMonarchLeader,
+    HasOwnerReligion,
+    HasOwnerCulture,
+    HasOwnerAcceptedCulture,
+    HasPort,
+    IsCity,
+    IsState,
+    IsIsland,
+    RevolutionTargetExists,
+    Exists,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+/// What is compared with a name
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Encode, Decode)]
+pub enum NameTrigger {
+    HasDlc,
+    Tag,
+    WasTag,
+    HasCountryFlag,
+    HasProvinceFlag,
+    HasGovernmentMechanic,
+    HasReform,
+    Government,
+    Religion,
+    ReligionGroup,
+    SecondaryReligion,
+    SecondaryReligionGroup,
+    DominantReligion,
+    PrimaryCulture,
+    AcceptedCulture,
+    Culture,
+    CultureGroup,
+    TechnologyGroup,
+    HasIdeaGroup,
+    FullIdeaGroup,
+    HasEstate,
+    HasEstatePrivilege,
+    HasCountryModifier,
+    HasProvinceModifier,
+    MissionCompleted,
+    CurrentAge,
+    Continent,
+    Region,
+    Superregion,
+    Area,
+    TradeGoods,
+    HasBuilding,
+    HasChurchAspect,
+    HasPersonalDeity,
+    HasInstitution,
+    IsInstitutionEnabled,
+    HreReformPassed,
+    ControlledBy,
+    OwnedBy,
+    NationalFocus,
+    HasClimate,
+    IsSubjectOfType,
+    /// At war with a country
+    WarWith,
+    /// In a truce with a country
+    TruceWith,
+    /// In a war in which a country is on the side of the defenders
+    WarDefender,
+}
 
-    #[test]
-    fn every_condition_op_is_in_a_group_of_operands() {
-        for &op in ConditionOp::ENUM_VALUES {
-            op.operand_kind();
+/// What is asked of a province by its id
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Encode, Decode)]
+pub enum ProvinceTrigger {
+    ProvinceId,
+    Owns,
+    OwnsCoreProvince,
+    Controls,
+    Capital,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Encode, Decode)]
+pub enum NumberTrigger {
+    Stability,
+    Prestige,
+    Legitimacy,
+    ArmyTradition,
+    NavyTradition,
+    ArmyProfessionalism,
+    Mercantilism,
+    Piety,
+    PatriarchAuthority,
+    Absolutism,
+    Development,
+    TotalDevelopment,
+    /// The development of a subject as a fraction of its overlord's
+    DevelopmentOfOverlordFraction,
+    NumOfCities,
+    NumOfPorts,
+    Devastation,
+    IsYear,
+    Meritocracy,
+    PowerProjection,
+    AdmTech,
+    DipTech,
+    MilTech,
+    /// The skills of the ruler
+    Adm,
+    Dip,
+    Mil,
+    /// From 0 to 1
+    LandMaintenance,
+}
+
+/// Nodes as text, like `All(Tag:FRA, None(Stability>=10000))`
+#[cfg(test)]
+pub(crate) fn condition_text<S: std::fmt::Display>(nodes: &[ConditionNode<S>]) -> String {
+    let trees = condition_trees(nodes).map(|tree| {
+        let children = condition_text(&tree[1..]);
+        match &tree[0] {
+            ConditionNode::Always(x) => x.to_string(),
+            ConditionNode::Unsupported(x) => format!("Unsupported:{x}"),
+            ConditionNode::All(_) => format!("All({children})"),
+            ConditionNode::Any(_) => format!("Any({children})"),
+            ConditionNode::None(_) => format!("None({children})"),
+            ConditionNode::In(relation, _) => format!("{relation:?}({children})"),
+            ConditionNode::Flag(x) => format!("{x:?}"),
+            ConditionNode::Name(x, name) => format!("{x:?}:{name}"),
+            ConditionNode::NameOfRoot(x) => format!("{x:?}:ROOT"),
+            ConditionNode::Province(x, id) => format!("{x:?}#{id}"),
+            ConditionNode::AtLeast(x, number) => format!("{x:?}>={number}"),
+            ConditionNode::EstateLoyalty(x, number) => format!("EstateLoyalty:{x}>={number}"),
         }
-    }
+    });
+    trees.collect::<Vec<_>>().join(", ")
 }

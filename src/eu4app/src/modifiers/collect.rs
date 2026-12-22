@@ -58,8 +58,8 @@ impl<'g> Sink<'_, '_, 'g> {
         let certainty = match row.condition() {
             None => certainty,
             Some(condition) => {
-                let program = self.resolver.catalog().condition(condition);
-                match self.resolver.evaluate(program, self.scope) {
+                let condition = self.resolver.catalog().condition(condition);
+                match self.resolver.evaluate(condition, self.scope) {
                     Truth::False => return,
                     Truth::True => certainty,
                     Truth::Unknown => Certainty::Uncertain,
@@ -245,7 +245,7 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
             subjects.iter().any(|(x, _)| *x == tag)
                 && self.country(*overlord).is_some_and(|(_, c)| c.human)
         });
-        let kind = self.world.subject_types.get(&tag).map(|x| x.as_str());
+        let kind = self.world.overlords.get(&tag).map(|(_, x)| x.as_str());
         let tributary = matches!(kind, Some("tributary_state" | "nahuatl_tributary"));
         let (player, certainty) = match (country.human || of_player, tributary) {
             (false, _) => ("ai", Certainty::Certain),
@@ -361,7 +361,7 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
             }
         }
 
-        if let Some(kind) = self.world.subject_types.get(&tag) {
+        if let Some((_, kind)) = self.world.overlords.get(&tag) {
             sink.source(Kind::SubjectType, kind, |row| {
                 row.role() == ModifierRole::Subject
             });
@@ -452,8 +452,8 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
                     && date.days_until(&self.ws.query.save().meta.date) < 25 * 365
             });
             let applies = row.condition().is_none_or(|x| {
-                let program = self.catalog().condition(x);
-                self.evaluate(program, sink.scope) != Truth::False
+                let condition = self.catalog().condition(x);
+                self.evaluate(condition, sink.scope) != Truth::False
             });
             if recent && applies {
                 sink.add_unconditionally(row, ONE, Certainty::Certain);

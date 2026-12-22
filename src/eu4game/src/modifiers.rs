@@ -3,10 +3,9 @@
 //! See [`crate::game_data::ModifierCatalog`] for the layout.
 
 pub use crate::game_data::{
-    ConditionOp, ConditionOperandKind, ConditionScope, ModifierRole, ModifierScale, ModifierScope,
-    ModifierSourceKind,
+    ConditionNode, ConditionScope, FlagTrigger, ModifierRole, ModifierScale, ModifierScope,
+    ModifierSourceKind, NameTrigger, NumberTrigger, ProvinceTrigger, Relation, condition_trees,
 };
-use eu4save::ProvinceId;
 
 /// Modifier values and condition numbers are fixed point in ten-thousandths.
 pub const MODIFIER_VALUE_SCALE: i32 = 10_000;
@@ -26,7 +25,7 @@ impl ModifierKeyId {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ModifierRowId(u32);
 
-/// A condition program of the catalog it came from.
+/// A condition of the catalog it came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ConditionId(u16);
 
@@ -152,19 +151,16 @@ impl<'a> ModifierCatalog<'a> {
             .flat_map(|numbering| numbering.names.iter().copied())
     }
 
-    pub fn condition(&self, id: ConditionId) -> ConditionProgram<'a> {
+    pub fn condition(&self, id: ConditionId) -> Condition<'a> {
         let index = usize::from(id.0);
         let starts = &self.data.condition_starts;
         let start = starts[index] as usize;
         let end = starts
             .get(index + 1)
-            .map_or(self.data.condition_ops.len(), |&x| x as usize);
-        let scope = self.data.condition_scopes[index];
-        ConditionProgram {
-            catalog: *self,
-            scope,
-            start,
-            end,
+            .map_or(self.data.condition_nodes.len(), |&x| x as usize);
+        Condition {
+            scope: self.data.condition_scopes[index],
+            nodes: &self.data.condition_nodes[start..end],
         }
     }
 }
@@ -269,69 +265,21 @@ pub struct ScaleArg {
     pub end: i32,
 }
 
-/// The operand of a condition instruction, decoded by its op.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ConditionOperand<'a> {
-    None,
-    /// The number of values that a logic op pops, or of instructions in the body
-    /// of a quantifier
-    Count(u32),
-    String(&'a str),
-    /// In ten-thousandths
-    Number(i32),
-    Province(ProvinceId),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ConditionInstruction<'a> {
-    pub op: ConditionOp,
-    pub operand: ConditionOperand<'a>,
-}
-
-/// A postfix program for a stack of true, false, and unknown.
+/// The condition of a row
 #[derive(Debug, Clone, Copy)]
-pub struct ConditionProgram<'a> {
-    catalog: ModifierCatalog<'a>,
-    scope: ConditionScope,
-    start: usize,
-    end: usize,
-}
-
-impl<'a> ConditionProgram<'a> {
-    pub fn is_empty(&self) -> bool {
-        self.start == self.end
-    }
-
-    /// The scope that the program starts in
-    pub fn scope(&self) -> ConditionScope {
-        self.scope
-    }
-
-    /// The instructions of the program
-    pub fn instructions(&self) -> impl Iterator<Item = ConditionInstruction<'a>> + use<'a> {
-        let data = self.catalog.data;
-        let (strings, numbers) = (&data.condition_strings, &data.condition_numbers);
-        let ops = &data.condition_ops[self.start..self.end];
-        let operands = &data.condition_operands[self.start..self.end];
-        ops.iter().zip(operands).map(move |(&op, &operand)| {
-            let operand = match op.operand_kind() {
-                ConditionOperandKind::None => ConditionOperand::None,
-                ConditionOperandKind::Count => ConditionOperand::Count(operand),
-                ConditionOperandKind::String => ConditionOperand::String(strings[operand as usize]),
-                ConditionOperandKind::Number => ConditionOperand::Number(numbers[operand as usize]),
-                ConditionOperandKind::Province => {
-                    ConditionOperand::Province(ProvinceId::new(operand as u16))
-                }
-            };
-            ConditionInstruction { op, operand }
-        })
-    }
+pub struct Condition<'a> {
+    /// The scope that it starts in
+    pub scope: ConditionScope,
+    /// One tree
+    pub nodes: &'a [ConditionNode<&'a str>],
 }
 
 #[cfg(all(test, feature = "embedded"))]
 mod tests {
     use super::*;
     use crate::game::Game;
+    use crate::game_data::condition_text;
+    use eu4save::ProvinceId;
 
     /// The catalog of 1.37, or None to skip a test without 1.37 game data,
     /// unless `PDX_REQUIRE_TEST_ASSETS=1`
@@ -350,23 +298,6 @@ mod tests {
         row.entries()
             .map(|entry| (catalog.key_name(entry.key), entry.value))
             .collect()
-    }
-
-    fn program(program: ConditionProgram) -> String {
-        program
-            .instructions()
-            .map(|x| {
-                let name = x.op.variant_name();
-                match x.operand {
-                    ConditionOperand::None => name.to_string(),
-                    ConditionOperand::Count(n) => format!("{name}({n})"),
-                    ConditionOperand::String(s) => format!("{name}:{s}"),
-                    ConditionOperand::Number(n) => format!("{name}>={n}"),
-                    ConditionOperand::Province(id) => format!("{name}#{}", id.as_u16()),
-                }
-            })
-            .collect::<Vec<_>>()
-            .join(" ")
     }
 
     #[test]
@@ -388,7 +319,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            program(catalog.condition(serfdom.condition().unwrap())),
+            condition_text(catalog.condition(serfdom.condition().unwrap()).nodes),
             "Unsupported:has_government_attribute"
         );
         assert_eq!(rows[7].role(), ModifierRole::Bonus);
@@ -431,9 +362,9 @@ mod tests {
             .find(|row| entries(&catalog, row) == vec![("max_absolutism", 10_000)])
             .unwrap();
         assert_eq!(
-            program(catalog.condition(halved.condition().unwrap())),
-            "HasIdea:respected_authority HasCountryFlag:has_halved_absolutism_reduction \
-             Unsupported:has_government_attribute Or(3)"
+            condition_text(catalog.condition(halved.condition().unwrap()).nodes),
+            "Any(Unsupported:has_idea, HasCountryFlag:has_halved_absolutism_reduction, \
+             Unsupported:has_government_attribute)"
         );
     }
 
@@ -475,18 +406,17 @@ mod tests {
         // The conjunction of the potential and trigger, with the province
         // scopes like `1361 = { has_merchant = ROOT }` unsupported
         let condition = catalog.condition(row.condition().unwrap());
-        assert_eq!(condition.scope(), ConditionScope::Country);
-        let program = program(condition);
-        for atom in [
+        assert_eq!(condition.scope, ConditionScope::Country);
+        let text = condition_text(condition.nodes);
+        for part in [
             "NumOfPorts>=10000",
-            "EnterCapital Continent:asia ExitScope Not(1)",
-            "HasDiscovered#1460",
-            "HasIdea:quest_for_the_new_world",
+            "None(Capital(Continent:asia))",
+            "Unsupported:has_discovered",
             "Unsupported:1361",
         ] {
-            assert!(program.contains(atom), "{atom} in {program}");
+            assert!(text.contains(part), "{part} in {text}");
         }
-        assert!(program.ends_with("And(7)"), "{program}");
+        assert!(text.starts_with("All("), "{text}");
     }
 
     #[test]
@@ -530,7 +460,7 @@ mod tests {
         // Trigger keys in any case
         let air = first(ModifierSourceKind::Idea, "AIR_ideas");
         assert_eq!(
-            program(catalog.condition(air.condition().unwrap())),
+            condition_text(catalog.condition(air.condition().unwrap()).nodes),
             "Tag:AIR"
         );
 
@@ -546,7 +476,7 @@ mod tests {
             "refill_garrison_modifier",
         );
         assert_eq!(
-            program(catalog.condition(garrison.condition().unwrap())),
+            condition_text(catalog.condition(garrison.condition().unwrap()).nodes),
             "ArmyProfessionalism>=4000"
         );
         assert_eq!(

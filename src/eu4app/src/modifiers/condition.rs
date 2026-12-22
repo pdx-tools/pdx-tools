@@ -1,11 +1,10 @@
-//! A three-valued evaluator of the catalog's condition programs. An atom
-//! that the save cannot answer is unknown, and so is a conjunction or
-//! disjunction that depends on it.
+//! A three-valued evaluator of the catalog's conditions. A trigger that the
+//! save cannot answer is unknown, and so is a group that depends on it.
 
-use super::{MODIFIER_VALUE_SCALE, ModifierResolver, fixed};
+use super::{ModifierResolver, fixed};
 use eu4game::modifiers::{
-    ConditionInstruction, ConditionOp, ConditionOperand, ConditionProgram, ConditionScope,
-    ModifierSourceKind as Kind,
+    Condition, ConditionNode, ConditionScope, FlagTrigger as Flag, ModifierSourceKind as Kind,
+    NameTrigger as Name, NumberTrigger as Number, ProvinceTrigger, Relation, condition_trees,
 };
 use eu4save::{
     CountryTag, PdsDate, ProvinceId,
@@ -19,23 +18,45 @@ pub(crate) enum Truth {
     Unknown,
 }
 
-impl From<bool> for Truth {
-    fn from(value: bool) -> Self {
-        if value { Truth::True } else { Truth::False }
+impl From<Option<bool>> for Truth {
+    fn from(value: Option<bool>) -> Self {
+        match value {
+            Some(true) => Truth::True,
+            Some(false) => Truth::False,
+            None => Truth::Unknown,
+        }
     }
 }
 
-/// Combine the values of a connective in Kleene's logic: a known value
-/// that decides the result wins over an unknown one. `Not` is a NOR.
-fn combine(op: ConditionOp, values: &[Truth]) -> Truth {
-    let any = |t| values.contains(&t);
-    match op {
-        ConditionOp::And if any(Truth::False) => Truth::False,
-        ConditionOp::Or if any(Truth::True) => Truth::True,
-        ConditionOp::Not if any(Truth::True) => Truth::False,
-        _ if any(Truth::Unknown) => Truth::Unknown,
-        ConditionOp::Or => Truth::False,
-        _ => Truth::True,
+impl std::ops::Not for Truth {
+    type Output = Truth;
+
+    fn not(self) -> Truth {
+        match self {
+            Truth::True => Truth::False,
+            Truth::False => Truth::True,
+            Truth::Unknown => Truth::Unknown,
+        }
+    }
+}
+
+impl Truth {
+    /// True when a value is, or else unknown when a value is
+    fn any(values: impl IntoIterator<Item = Truth>) -> Truth {
+        let mut result = Truth::False;
+        for value in values {
+            match value {
+                Truth::True => return Truth::True,
+                Truth::Unknown => result = Truth::Unknown,
+                Truth::False => {}
+            }
+        }
+        result
+    }
+
+    /// False when a value is, or else unknown when a value is
+    fn all(values: impl IntoIterator<Item = Truth>) -> Truth {
+        !Self::any(values.into_iter().map(|x| !x))
     }
 }
 
@@ -44,189 +65,160 @@ fn combine(op: ConditionOp, values: &[Truth]) -> Truth {
 pub(crate) enum Scope<'w> {
     Country(CountryTag, &'w Country),
     Province(ProvinceId, &'w Province),
-    /// An advisor of a country. Every atom in it is unknown.
+    /// An advisor of a country, of which nothing is known
     Advisor(CountryTag, &'w Country),
-    /// Any of the countries that the country of the program has no war or
-    /// truce with. The save does not tell which of them it knows, so every
-    /// other atom is unknown.
+    /// Any of the countries that ROOT has no war or truce with. The save does
+    /// not tell which of them it knows, so nothing else is known of them.
     Stranger,
-    /// A scope the program cannot enter, like the owner of an unowned
-    /// province. Every atom in it is unknown.
-    Invalid,
 }
 
 /// The country that ROOT refers to, if any
 type Root<'w> = Option<(CountryTag, &'w Country)>;
 
+type Nodes<'g> = &'g [ConditionNode<&'g str>];
+
 impl<'g> ModifierResolver<'_, 'g> {
-    pub(crate) fn evaluate(&self, program: ConditionProgram<'g>, scope: Scope<'_>) -> Truth {
-        let root = match (program.scope(), scope) {
+    pub(crate) fn evaluate(&self, condition: Condition<'g>, scope: Scope<'_>) -> Truth {
+        let root = match (condition.scope, scope) {
             (ConditionScope::Country, Scope::Country(tag, c)) => Some((tag, c)),
             _ => None,
         };
         // A country's advisors, and the owner of a province's source
-        let scope = match (program.scope(), scope) {
+        let scope = match (condition.scope, scope) {
             (ConditionScope::Advisor, Scope::Country(tag, c)) => Scope::Advisor(tag, c),
-            (ConditionScope::Country, Scope::Province(..)) => self.owner(scope),
-            (ConditionScope::Province, Scope::Country(..)) => Scope::Invalid,
+            (ConditionScope::Country, Scope::Province(_, province)) => {
+                match province.owner.and_then(|tag| self.country(tag)) {
+                    Some((tag, c)) => Scope::Country(tag, c),
+                    None => return Truth::Unknown,
+                }
+            }
+            (ConditionScope::Province, Scope::Country(..)) => return Truth::Unknown,
             _ => scope,
         };
-        let instructions: Vec<_> = program.instructions().collect();
-        self.run(&instructions, scope, root)
+        self.holds(condition.nodes, scope, root)
     }
 
-    fn run(
-        &self,
-        mut program: &[ConditionInstruction<'g>],
-        scope: Scope<'_>,
-        root: Root<'_>,
-    ) -> Truth {
-        let mut stack: Vec<Truth> = Vec::new();
-        let mut scopes = vec![scope];
-        let mut arg = None;
-        while let Some((ins, rest)) = program.split_first() {
-            program = rest;
-            let scope = *scopes.last().unwrap_or(&Scope::Invalid);
-            let value = match ins.op {
-                ConditionOp::And | ConditionOp::Or | ConditionOp::Not => {
-                    let ConditionOperand::Count(n) = ins.operand else {
-                        return Truth::Unknown;
-                    };
-                    let at = stack.len().saturating_sub(n as usize);
-                    combine(ins.op, &stack.split_off(at))
+    /// Whether a tree of nodes is true in a scope
+    fn holds(&self, tree: Nodes<'_>, scope: Scope<'_>, root: Root<'_>) -> Truth {
+        let Some((node, children)) = tree.split_first() else {
+            return Truth::True;
+        };
+        let values = || condition_trees(children).map(|x| self.holds(x, scope, root));
+        let at_least = |value: f32, number| fixed(value) >= number;
+        let known = match *node {
+            ConditionNode::All(_) => return Truth::all(values()),
+            ConditionNode::Any(_) => return Truth::any(values()),
+            ConditionNode::None(_) => return !Truth::any(values()),
+            ConditionNode::In(relation, _) => return self.related(relation, children, scope, root),
+            ConditionNode::Always(x) => Some(x),
+            ConditionNode::Unsupported(_) => None,
+            ConditionNode::Flag(flag) => self.flag(flag, scope),
+            ConditionNode::Name(trigger, name) => self.name(trigger, name, scope, root),
+            ConditionNode::NameOfRoot(trigger) => root.and_then(|(tag, country)| {
+                let name = match trigger {
+                    Name::ControlledBy | Name::WarWith | Name::TruceWith | Name::WarDefender => {
+                        tag.as_str()
+                    }
+                    Name::Religion => country.religion.as_deref()?,
+                    _ => return None,
+                };
+                self.name(trigger, name, scope, root)
+            }),
+            ConditionNode::Province(trigger, id) => {
+                self.province_trigger(trigger, ProvinceId::new(id), scope)
+            }
+            ConditionNode::AtLeast(trigger, number) => {
+                self.number(trigger, scope).map(|x| at_least(x, number))
+            }
+            ConditionNode::EstateLoyalty(estate, number) => match scope {
+                Scope::Country(_, country) => {
+                    let estate = country.estates.iter().find(|x| x._type == estate);
+                    estate.map(|x| at_least(x.loyalty, number))
                 }
-                ConditionOp::EnterOwner => {
-                    scopes.push(self.owner(scope));
-                    continue;
-                }
-                ConditionOp::EnterCapital => {
-                    let capital = match scope {
-                        Scope::Country(_, country) => self.province_scope(country.capital),
-                        _ => Scope::Invalid,
-                    };
-                    scopes.push(capital);
-                    continue;
-                }
-                ConditionOp::ExitScope => {
-                    scopes.pop();
-                    continue;
-                }
-                ConditionOp::StringArg => {
-                    arg = match ins.operand {
-                        ConditionOperand::String(s) => Some(s),
-                        _ => None,
-                    };
-                    continue;
-                }
-                ConditionOp::AnyCountry
-                | ConditionOp::AnyProvince
-                | ConditionOp::CrusadeTarget
-                | ConditionOp::Overlord
-                | ConditionOp::AnySubject
-                | ConditionOp::AnyAlly
-                | ConditionOp::AnyOwnedProvince => {
-                    let body = match ins.operand {
-                        ConditionOperand::Count(n) => program.split_at_checked(n as usize),
-                        _ => None,
-                    };
-                    let Some((body, rest)) = body else {
-                        return Truth::Unknown;
-                    };
-                    program = rest;
-                    self.quantify(ins.op, body, scope, root)
-                }
-                _ => self.atom(ins, scope, arg.take(), root),
-            };
-            stack.push(value);
-        }
-
-        match stack.as_slice() {
-            [] => Truth::True,
-            [value] => *value,
-            _ => Truth::Unknown,
-        }
+                _ => None,
+            },
+        };
+        known.into()
     }
 
-    /// Whether the body of a quantifier is true in any of its scopes
-    fn quantify(
+    /// Whether a tree is true in any of the scopes that a scope leads to. It is
+    /// false when there are none, like the overlord of an independent country.
+    fn related(
         &self,
-        op: ConditionOp,
-        body: &[ConditionInstruction<'g>],
+        relation: Relation,
+        tree: Nodes<'_>,
         scope: Scope<'_>,
         root: Root<'_>,
     ) -> Truth {
         let game = &self.ws.query.save().game;
-        let dependencies = &game.diplomacy.dependencies;
-        let country = |tag| self.country(tag).map(|(tag, c)| Scope::Country(tag, c));
-        // The program of a province or an advisor has no ROOT country
-        let scopes: &mut dyn Iterator<Item = Scope> = match (op, scope, &root) {
-            (ConditionOp::CrusadeTarget, _, Some((_, root))) => {
-                let religions = &game.religion_instance_data;
-                let religion = root.religion.as_ref().and_then(|x| religions.get(x));
-                let papacy = religion.and_then(|x| x.papacy.as_ref());
-                let target = papacy.and_then(|x| country(x.crusade_target?));
-                &mut target.into_iter()
+        let holds = |scope| self.holds(tree, scope, root);
+        let country = |tag| match self.country(tag) {
+            Some((tag, country)) => holds(Scope::Country(tag, country)),
+            None => Truth::Unknown,
+        };
+        match (relation, scope) {
+            (Relation::Owner, Scope::Province(_, province)) => {
+                Truth::any(province.owner.map(country))
             }
-            (ConditionOp::AnyProvince, _, Some(_)) => {
-                let provinces = game.provinces.iter();
-                &mut provinces.map(|(id, p)| Scope::Province(*id, p))
+            (Relation::Owner, Scope::Advisor(tag, employer)) => {
+                holds(Scope::Country(tag, employer))
             }
-            (ConditionOp::AnyCountry, _, Some((tag, _))) => {
-                // ROOT surely knows those that it is at war or in a truce with
-                let known = [&self.world.enemies, &self.world.truces];
-                let tags = known.into_iter().filter_map(|x| x.get(tag)).flatten();
-                &mut tags
-                    .filter_map(|tag| self.country(*tag))
-                    .filter(|(_, c)| c.num_of_cities > 0)
-                    .map(|(tag, c)| Scope::Country(tag, c))
-                    .chain([Scope::Stranger])
+            (Relation::Capital, Scope::Country(_, country)) => {
+                let capital = game.provinces.get(&country.capital);
+                capital.map_or(Truth::Unknown, |x| {
+                    holds(Scope::Province(country.capital, x))
+                })
             }
-            (ConditionOp::Overlord, Scope::Country(tag, _), _) => {
-                let overlords = dependencies.iter().filter(move |x| x.second == tag);
-                &mut overlords.filter_map(|x| country(x.first))
+            (Relation::Overlord, Scope::Country(tag, _)) => {
+                let overlord = self.world.overlords.get(&tag);
+                Truth::any(overlord.map(|(tag, _)| country(*tag)))
             }
-            (ConditionOp::AnySubject, Scope::Country(tag, _), _) => {
+            (Relation::Subject, Scope::Country(tag, _)) => {
                 let subjects = self.world.subjects.get(&tag).into_iter().flatten();
-                &mut subjects.filter_map(|(tag, _)| country(*tag))
+                Truth::any(subjects.map(|(tag, _)| country(*tag)))
             }
-            (ConditionOp::AnyAlly, Scope::Country(tag, _), _) => {
-                let allies = game.diplomacy.alliances.iter().filter_map(move |x| {
+            (Relation::Ally, Scope::Country(tag, _)) => {
+                let allies = game.diplomacy.alliances.iter().filter_map(|x| {
                     if x.first == tag {
                         Some(x.second)
                     } else {
                         (x.second == tag).then_some(x.first)
                     }
                 });
-                &mut allies.filter_map(country)
+                Truth::any(allies.map(country))
             }
-            (ConditionOp::AnyOwnedProvince, Scope::Country(tag, _), _) => {
+            (Relation::OwnedProvince, Scope::Country(tag, _)) => {
                 let provinces = game.provinces.iter();
-                let owned = provinces.filter(move |(_, p)| p.owner == Some(tag));
-                &mut owned.map(|(id, p)| Scope::Province(*id, p))
+                let owned = provinces.filter(|(_, x)| x.owner == Some(tag));
+                Truth::any(owned.map(|(id, x)| holds(Scope::Province(*id, x))))
             }
-            _ => return Truth::Unknown,
-        };
-
-        let mut truth = Truth::False;
-        for scope in scopes {
-            match self.run(body, scope, root) {
-                Truth::False => {}
-                // ROOT may know none of the strangers
-                Truth::True if !matches!(scope, Scope::Stranger) => return Truth::True,
-                _ => truth = Truth::Unknown,
+            (Relation::CrusadeTarget, Scope::Country(_, crusader)) => {
+                let religions = &game.religion_instance_data;
+                let religion = crusader.religion.as_ref().and_then(|x| religions.get(x));
+                let papacy = religion.and_then(|x| x.papacy.as_ref());
+                Truth::any(papacy.and_then(|x| x.crusade_target).map(country))
             }
-        }
-        truth
-    }
-
-    fn owner<'s>(&'s self, scope: Scope<'s>) -> Scope<'s> {
-        match scope {
-            Scope::Province(_, province) => province
-                .owner
-                .and_then(|tag| self.country(tag))
-                .map_or(Scope::Invalid, |(tag, c)| Scope::Country(tag, c)),
-            Scope::Advisor(tag, country) => Scope::Country(tag, country),
-            Scope::Country(..) | Scope::Stranger | Scope::Invalid => Scope::Invalid,
+            // Strangers are those of ROOT
+            (Relation::Country, Scope::Country(tag, _)) if root.is_some_and(|x| x.0 == tag) => {
+                // A country surely knows those that it is at war or in a truce with
+                let known = [&self.world.enemies, &self.world.truces];
+                let known = known.into_iter().filter_map(|x| x.get(&tag)).flatten();
+                let known = known
+                    .filter_map(|tag| self.country(*tag))
+                    .filter(|(_, x)| x.num_of_cities > 0)
+                    .map(|(tag, x)| holds(Scope::Country(tag, x)));
+                // It may know none of the strangers
+                let strangers = std::iter::once_with(|| match holds(Scope::Stranger) {
+                    Truth::True => Truth::Unknown,
+                    x => x,
+                });
+                Truth::any(known.chain(strangers))
+            }
+            (Relation::Province, _) => {
+                let provinces = game.provinces.iter();
+                Truth::any(provinces.map(|(id, x)| holds(Scope::Province(*id, x))))
+            }
+            _ => Truth::Unknown,
         }
     }
 
@@ -243,449 +235,366 @@ impl<'g> ModifierResolver<'_, 'g> {
             .find(|m| m.id.id == id)
     }
 
-    pub(crate) fn province_scope(&self, id: ProvinceId) -> Scope<'_> {
-        self.ws
-            .query
-            .save()
-            .game
-            .provinces
-            .get(&id)
-            .map_or(Scope::Invalid, |p| Scope::Province(id, p))
+    /// The capital, which answers the geographic triggers of a country
+    fn capital(&self, country: &Country) -> Option<Scope<'_>> {
+        let provinces = &self.ws.query.save().game.provinces;
+        let capital = provinces.get(&country.capital)?;
+        Some(Scope::Province(country.capital, capital))
     }
 
-    fn atom(
-        &self,
-        ins: &ConditionInstruction<'g>,
-        scope: Scope<'_>,
-        arg: Option<&str>,
-        root: Root<'_>,
-    ) -> Truth {
-        use ConditionOp as Op;
+    /// Whether a flag is set, or None when the save does not tell
+    fn flag(&self, flag: Flag, scope: Scope<'_>) -> Option<bool> {
         let save = self.ws.query.save();
-        let string = match ins.operand {
-            ConditionOperand::String("ROOT") => {
-                let root = root.as_ref();
-                let value = match ins.op {
-                    Op::ControlledBy | Op::WarWith | Op::TruceWith | Op::WarDefender => {
-                        root.map(|(tag, _)| tag.as_str())
+        let empire = save.game.empire.as_ref();
+        if flag == Flag::RevolutionTargetExists {
+            let target = save.game.revolution.as_ref().and_then(|x| x.target);
+            return Some(target.is_some_and(|x| !x.is_none()));
+        }
+        match scope {
+            Scope::Stranger | Scope::Advisor(..) => None,
+            Scope::Country(tag, country) => match flag {
+                Flag::Ai => Some(!country.human),
+                Flag::IsAtWar => Some(self.world.enemies.contains_key(&tag)),
+                Flag::Exists => Some(country.num_of_cities > 0),
+                Flag::IsEmperor => Some(empire.and_then(|x| x.emperor) == Some(tag)),
+                Flag::IsEmperorOfChina => {
+                    let empire = save.game.celestial_empire.as_ref();
+                    Some(empire.and_then(|x| x.emperor) == Some(tag))
+                }
+                Flag::IsElector => Some(empire.is_some_and(|x| x.electors.contains(&tag))),
+                Flag::IsSubject => Some(self.world.overlords.contains_key(&tag)),
+                Flag::IsExcommunicated => Some(country.excommunicated),
+                Flag::IsGreatPower => Some(country.is_great_power),
+                Flag::IsMonarchLeader => {
+                    Some(self.ruler(country).is_some_and(|x| x.leader.is_some()))
+                }
+                Flag::IsPartOfHre => self.flag(flag, self.capital(country)?),
+                _ => None,
+            },
+            Scope::Province(id, province) => {
+                let owner = province.owner.and_then(|tag| self.country(tag));
+                let owner = owner.map(|(_, country)| country);
+                match flag {
+                    Flag::IsCapital => Some(owner.is_some_and(|x| x.capital == id)),
+                    Flag::IsCity => Some(province.is_city),
+                    Flag::IsIsland => {
+                        let province = self.ws.game.get_province(&id)?;
+                        Some(province.province_is_on_an_island)
                     }
-                    Op::Religion => root.and_then(|(_, c)| c.religion.as_deref()),
+                    Flag::IsPartOfHre => Some(province.hre),
+                    Flag::IsState => {
+                        let state = province.owner.and_then(|tag| self.world.state(id, tag));
+                        Some(state.is_some())
+                    }
+                    Flag::HasPort => {
+                        // Game data only has the historical New World
+                        let old_world = ["europe", "asia", "africa", "oceania"];
+                        let continent = self.world.name(self.world.geo(id).continent);
+                        if save.meta.is_random_new_world
+                            && !continent.is_some_and(|x| old_world.contains(&x))
+                        {
+                            return None;
+                        }
+                        Some(self.ws.game.get_province(&id)?.has_port)
+                    }
+                    Flag::HasOwnerReligion => {
+                        Some(owner.is_some_and(|x| {
+                            x.religion.is_some() && x.religion == province.religion
+                        }))
+                    }
+                    Flag::HasOwnerCulture => Some(owner.is_some_and(|x| {
+                        x.primary_culture.is_some() && x.primary_culture == province.culture
+                    })),
+                    Flag::HasOwnerAcceptedCulture => {
+                        let culture = owner.zip(province.culture.as_deref());
+                        Some(culture.is_some_and(|(x, culture)| accepts(x, culture)))
+                    }
                     _ => None,
-                };
-                let Some(value) = value else {
-                    return Truth::Unknown;
-                };
-                value
+                }
             }
-            ConditionOperand::String(s) => s,
-            _ => "",
-        };
-        let number = match ins.operand {
-            ConditionOperand::Number(n) => n,
-            _ => 0,
-        };
-        let province_operand = match ins.operand {
-            ConditionOperand::Province(id) => Some(id),
-            _ => None,
-        };
+        }
+    }
+
+    /// Whether a scope has a name, or None when the save does not tell
+    fn name(&self, trigger: Name, name: &str, scope: Scope<'_>, root: Root<'_>) -> Option<bool> {
+        let save = self.ws.query.save();
         let institution = || {
             let mut names = self.catalog.numbered(Kind::Institution);
-            names.position(|x| x == string)
+            names.position(|x| x == name)
         };
-        let at_least = |value: f32| Truth::from(fixed(value) >= number);
-
-        // Scope independent atoms
-        match ins.op {
-            Op::True => return Truth::True,
-            Op::False => return Truth::False,
-            Op::HasDlc => return save.meta.dlc_enabled.iter().any(|x| x == string).into(),
-            Op::CurrentAge => return (save.game.current_age == string).into(),
-            Op::IsYear => {
-                return Truth::from(i32::from(save.meta.date.year()) * 10_000 >= number);
+        match trigger {
+            Name::HasDlc => return Some(save.meta.dlc_enabled.iter().any(|x| x == name)),
+            Name::CurrentAge => return Some(save.game.current_age == name),
+            Name::HreReformPassed => {
+                let empire = save.game.empire.as_ref();
+                return Some(empire.is_some_and(|x| x.passed_reforms.iter().any(|x| x == name)));
             }
-            Op::HreReformPassed => {
-                let passed = save.game.empire.as_ref().map(|x| &x.passed_reforms);
-                return passed.is_some_and(|x| x.iter().any(|r| r == string)).into();
-            }
-            Op::RevolutionTargetExists => {
-                let target = save.game.revolution.as_ref().and_then(|x| x.target);
-                return target.is_some_and(|x| !x.is_none()).into();
-            }
-            Op::IsInstitutionEnabled => {
-                return match institution() {
-                    Some(i) => save.game.institutions.get(i).is_some_and(|&x| x > 0).into(),
-                    None => Truth::Unknown,
-                };
+            Name::IsInstitutionEnabled => {
+                let enabled = save.game.institutions.get(institution()?);
+                return Some(enabled.is_some_and(|&x| x > 0));
             }
             _ => {}
         }
 
+        let is = |x: Option<&str>| Some(x == Some(name));
+        let is_tag = |x: Option<CountryTag>| Some(x.is_some_and(|x| x.as_str() == name));
+        let has_tag = |tags: Option<&Vec<CountryTag>>| {
+            Some(tags.is_some_and(|x| x.iter().any(|x| x.as_str() == name)))
+        };
         match scope {
-            Scope::Stranger => match ins.op {
-                Op::WarWith | Op::TruceWith
-                    if root.is_some_and(|(tag, _)| tag.as_str() == string) =>
-                {
-                    Truth::False
-                }
-                _ => Truth::Unknown,
-            },
-            Scope::Invalid | Scope::Advisor(..) => Truth::Unknown,
-            Scope::Country(tag, country) => {
-                let in_capital = |f: &dyn Fn(ProvinceId) -> Truth| f(country.capital);
-                match ins.op {
-                    Op::Tag => (tag.as_str() == string).into(),
-                    Op::WasTag => (tag.as_str() == string
-                        || country
-                            .previous_country_tags
-                            .iter()
-                            .any(|x| x.as_str() == string))
-                    .into(),
-                    Op::HasCountryFlag => (country.flags.iter().any(|(f, _)| f == string)
-                        || country.hidden_flags.iter().any(|(f, _)| f == string))
-                    .into(),
-                    Op::HasGovernmentMechanic => {
-                        let mechanics = country.government.as_ref().map(|x| &x.mechanics);
-                        if mechanics.is_some_and(|x| x.iter().any(|m| m.mechanic_type == string)) {
-                            Truth::True
-                        } else {
-                            // Mechanics without powers are not in the save
-                            Truth::Unknown
-                        }
-                    }
-                    Op::HasReform => country
-                        .government
-                        .as_ref()
-                        .is_some_and(|g| g.reform_stack.reforms.iter().any(|r| r == string))
-                        .into(),
-                    Op::Government => country
-                        .government
-                        .as_ref()
-                        .is_some_and(|g| g.government == string)
-                        .into(),
-                    Op::Religion => (country.religion.as_deref() == Some(string)).into(),
-                    Op::ReligionGroup => {
-                        self.religion_group_is(country.religion.as_deref(), string)
-                    }
-                    Op::SecondaryReligion => {
-                        (country.secondary_religion.as_deref() == Some(string)).into()
-                    }
-                    Op::SecondaryReligionGroup => {
-                        self.religion_group_is(country.secondary_religion.as_deref(), string)
-                    }
-                    Op::DominantReligion => {
-                        (country.dominant_religion.as_deref() == Some(string)).into()
-                    }
-                    Op::PrimaryCulture => {
-                        (country.primary_culture.as_deref() == Some(string)).into()
-                    }
-                    Op::CultureGroup => {
-                        self.culture_group_is(country.primary_culture.as_deref(), string)
-                    }
-                    Op::AcceptedCulture => (country.primary_culture.as_deref() == Some(string)
-                        || country.accepted_cultures.iter().any(|x| x == string))
-                    .into(),
-                    Op::TechnologyGroup => {
-                        (country.technology_group.as_deref() == Some(string)).into()
-                    }
-                    Op::HasIdeaGroup => country
-                        .active_idea_groups
-                        .iter()
-                        .any(|(g, _)| g == string)
-                        .into(),
-                    Op::FullIdeaGroup => country
-                        .active_idea_groups
-                        .iter()
-                        .any(|(g, n)| g == string && *n >= 7)
-                        .into(),
-                    Op::HasEstate => country.estates.iter().any(|e| e._type == string).into(),
-                    Op::HasEstatePrivilege => country
-                        .estates
-                        .iter()
-                        .flat_map(|e| &e.granted_privileges)
-                        .any(|(p, _)| p == string)
-                        .into(),
-                    Op::HasCountryModifier => country
-                        .modifiers
-                        .iter()
-                        .any(|m| m.modifier == string)
-                        .into(),
-                    Op::MissionCompleted => country
-                        .completed_missions
-                        .iter()
-                        .any(|m| m == string)
-                        .into(),
-                    Op::HasChurchAspect => country
-                        .church
-                        .as_ref()
-                        .is_some_and(|c| c.aspects.iter().any(|a| a == string))
-                        .into(),
-                    Op::HasPersonalDeity => {
-                        (country.personal_deity.as_deref() == Some(string)).into()
-                    }
-                    Op::HasInstitution => match institution() {
-                        Some(i) => country.institutions.get(i).is_some_and(|&x| x > 0).into(),
-                        None => Truth::Unknown,
-                    },
-                    Op::NationalFocus => {
-                        use eu4save::models::NationalFocus as F;
-                        let focus = match country.national_focus {
-                            F::Adm => "ADM",
-                            F::Dip => "DIP",
-                            F::Mil => "MIL",
-                            _ => "none",
-                        };
-                        (focus == string).into()
-                    }
-                    Op::IsSubjectOfType => self
-                        .world
-                        .subject_types
-                        .get(&tag)
-                        .is_some_and(|x| x == string)
-                        .into(),
-                    Op::Owns => province_operand
-                        .and_then(|id| save.game.provinces.get(&id))
-                        .is_some_and(|p| p.owner == Some(tag))
-                        .into(),
-                    Op::OwnsCoreProvince => province_operand
-                        .and_then(|id| save.game.provinces.get(&id))
-                        .is_some_and(|p| p.owner == Some(tag) && p.cores.contains(&tag))
-                        .into(),
-                    Op::Controls => province_operand
-                        .and_then(|id| save.game.provinces.get(&id))
-                        .is_some_and(|p| p.controller == Some(tag))
-                        .into(),
-                    Op::Capital => (Some(country.capital) == province_operand).into(),
-                    Op::Ai => (!country.human).into(),
-                    Op::IsAtWar => self.world.enemies.contains_key(&tag).into(),
-                    Op::WarWith => {
-                        let mut enemies = self.world.enemies.get(&tag).into_iter().flatten();
-                        enemies.any(|x| x.as_str() == string).into()
-                    }
-                    Op::TruceWith => {
-                        let mut truces = self.world.truces.get(&tag).into_iter().flatten();
-                        truces.any(|x| x.as_str() == string).into()
-                    }
-                    // Only for the country itself. Another defender needs a war that
-                    // both are in, which is not modeled
-                    Op::WarDefender if tag.as_str() == string => {
-                        self.world.defenders.contains(&tag).into()
-                    }
-                    Op::Exists => (country.num_of_cities > 0).into(),
-                    Op::IsEmperor => {
-                        (save.game.empire.as_ref().and_then(|x| x.emperor) == Some(tag)).into()
-                    }
-                    Op::IsEmperorOfChina => {
-                        let emperor = save.game.celestial_empire.as_ref().and_then(|x| x.emperor);
-                        (emperor == Some(tag)).into()
-                    }
-                    Op::IsElector => save
-                        .game
-                        .empire
-                        .as_ref()
-                        .is_some_and(|x| x.electors.contains(&tag))
-                        .into(),
-                    Op::IsSubject => self.world.subject_types.contains_key(&tag).into(),
-                    Op::IsExcommunicated => country.excommunicated.into(),
-                    Op::IsGreatPower => country.is_great_power.into(),
-                    Op::IsMonarchLeader => match self.ruler(country) {
-                        Some(ruler) => ruler.leader.is_some().into(),
-                        None => Truth::False,
-                    },
-                    Op::Continent | Op::Region | Op::Superregion | Op::Area | Op::IsPartOfHre => {
-                        // The capital answers geographic triggers of a country
-                        in_capital(&|id| match self.province_scope(id) {
-                            scope @ Scope::Province(..) => self.atom(ins, scope, arg, root),
-                            _ => Truth::Unknown,
-                        })
-                    }
-                    Op::Stability => at_least(country.stability),
-                    Op::Prestige => at_least(country.prestige),
-                    Op::Legitimacy => at_least(country.legitimacy),
-                    Op::ArmyTradition => at_least(country.army_tradition),
-                    Op::NavyTradition => at_least(country.navy_tradition),
-                    Op::ArmyProfessionalism => at_least(country.army_professionalism),
-                    Op::Mercantilism => at_least(country.mercantilism),
-                    Op::Piety => at_least(country.piety),
-                    Op::PatriarchAuthority => at_least(country.patriarch_authority),
-                    Op::Absolutism => at_least(country.absolutism),
-                    Op::Meritocracy => at_least(country.meritocracy),
-                    Op::PowerProjection => at_least(country.current_power_projection),
-                    Op::TotalDevelopment => at_least(country.raw_development),
-                    Op::DevelopmentOfOverlordFraction => {
-                        let dependencies = &save.game.diplomacy.dependencies;
-                        let dependency = dependencies.iter().find(|x| x.second == tag);
-                        match dependency.and_then(|x| self.country(x.first)) {
-                            // Compare before the ratio is rounded to ten-thousandths
-                            Some((_, overlord)) => {
-                                let least = f64::from(overlord.raw_development) * f64::from(number);
-                                (f64::from(country.raw_development)
-                                    * f64::from(MODIFIER_VALUE_SCALE)
-                                    >= least)
-                                    .into()
-                            }
-                            None => Truth::Unknown,
-                        }
-                    }
-                    Op::NumOfCities => at_least(country.num_of_cities as f32),
-                    Op::NumOfPorts => at_least(country.num_of_total_ports as f32),
-                    Op::LandMaintenance => at_least(country.land_maintenance),
-                    Op::AdmTech => at_least(f32::from(country.technology.adm_tech)),
-                    Op::DipTech => at_least(f32::from(country.technology.dip_tech)),
-                    Op::MilTech => at_least(f32::from(country.technology.mil_tech)),
-                    Op::Adm | Op::Dip | Op::Mil => match self.ruler(country) {
-                        Some(ruler) => {
-                            let skill = match ins.op {
-                                Op::Adm => ruler.adm,
-                                Op::Dip => ruler.dip,
-                                _ => ruler.mil,
-                            };
-                            at_least(f32::from(skill))
-                        }
-                        None => Truth::Unknown,
-                    },
-                    Op::EstateLoyalty => {
-                        let estate =
-                            arg.and_then(|a| country.estates.iter().find(|e| e._type == a));
-                        match estate {
-                            Some(estate) => at_least(estate.loyalty),
-                            None => Truth::Unknown,
-                        }
-                    }
-                    _ => Truth::Unknown,
-                }
+            Scope::Advisor(..) => None,
+            Scope::Stranger => {
+                let relation = matches!(trigger, Name::WarWith | Name::TruceWith);
+                (relation && root?.0.as_str() == name).then_some(false)
             }
+            Scope::Country(tag, country) => match trigger {
+                Name::Tag => is_tag(Some(tag)),
+                Name::WasTag => {
+                    let mut tags = country.previous_country_tags.iter();
+                    Some(tag.as_str() == name || tags.any(|x| x.as_str() == name))
+                }
+                Name::HasCountryFlag => {
+                    let mut flags = country.flags.iter().chain(&country.hidden_flags);
+                    Some(flags.any(|(x, _)| x == name))
+                }
+                Name::HasGovernmentMechanic => {
+                    // Mechanics without powers are not in the save
+                    let mut mechanics = country.government.iter().flat_map(|x| &x.mechanics);
+                    mechanics.any(|x| x.mechanic_type == name).then_some(true)
+                }
+                Name::HasReform => {
+                    let government = country.government.iter();
+                    let mut reforms = government.flat_map(|x| &x.reform_stack.reforms);
+                    Some(reforms.any(|x| x == name))
+                }
+                Name::Government => is(country.government.as_ref().map(|x| x.government.as_str())),
+                Name::Religion => is(country.religion.as_deref()),
+                Name::ReligionGroup => self.religion_group_is(country.religion.as_deref(), name),
+                Name::SecondaryReligion => is(country.secondary_religion.as_deref()),
+                Name::SecondaryReligionGroup => {
+                    self.religion_group_is(country.secondary_religion.as_deref(), name)
+                }
+                Name::DominantReligion => is(country.dominant_religion.as_deref()),
+                Name::PrimaryCulture => is(country.primary_culture.as_deref()),
+                Name::CultureGroup => {
+                    self.culture_group_is(country.primary_culture.as_deref(), name)
+                }
+                Name::AcceptedCulture => Some(accepts(country, name)),
+                Name::TechnologyGroup => is(country.technology_group.as_deref()),
+                Name::HasIdeaGroup => {
+                    Some(country.active_idea_groups.iter().any(|(x, _)| x == name))
+                }
+                Name::FullIdeaGroup => {
+                    let mut groups = country.active_idea_groups.iter();
+                    Some(groups.any(|(x, ideas)| x == name && *ideas >= 7))
+                }
+                Name::HasEstate => Some(country.estates.iter().any(|x| x._type == name)),
+                Name::HasEstatePrivilege => {
+                    let mut privileges = country.estates.iter().flat_map(|x| &x.granted_privileges);
+                    Some(privileges.any(|(x, _)| x == name))
+                }
+                Name::HasCountryModifier => {
+                    Some(country.modifiers.iter().any(|x| x.modifier == name))
+                }
+                Name::MissionCompleted => {
+                    Some(country.completed_missions.iter().any(|x| x == name))
+                }
+                Name::HasChurchAspect => {
+                    let mut aspects = country.church.iter().flat_map(|x| &x.aspects);
+                    Some(aspects.any(|x| x == name))
+                }
+                Name::HasPersonalDeity => is(country.personal_deity.as_deref()),
+                Name::HasInstitution => {
+                    let embraced = country.institutions.get(institution()?);
+                    Some(embraced.is_some_and(|&x| x > 0))
+                }
+                Name::NationalFocus => {
+                    use eu4save::models::NationalFocus as F;
+                    is(Some(match country.national_focus {
+                        F::Adm => "ADM",
+                        F::Dip => "DIP",
+                        F::Mil => "MIL",
+                        _ => "none",
+                    }))
+                }
+                Name::IsSubjectOfType => {
+                    is(self.world.overlords.get(&tag).map(|(_, x)| x.as_str()))
+                }
+                Name::WarWith => has_tag(self.world.enemies.get(&tag)),
+                Name::TruceWith => has_tag(self.world.truces.get(&tag)),
+                // Only for the country itself. Another defender needs a war that
+                // both are in, which is not modeled
+                Name::WarDefender => {
+                    (tag.as_str() == name).then(|| self.world.defenders.contains(&tag))
+                }
+                Name::Continent | Name::Region | Name::Superregion | Name::Area => {
+                    self.name(trigger, name, self.capital(country)?, root)
+                }
+                _ => None,
+            },
             Scope::Province(id, province) => {
                 let geo = self.world.geo(id);
-                let owner = province.owner.and_then(|tag| self.country(tag));
-                match ins.op {
-                    Op::ProvinceId => (Some(id) == province_operand).into(),
-                    Op::HasProvinceFlag => province.flags.iter().any(|(f, _)| f == string).into(),
-                    Op::HasProvinceModifier => province
-                        .modifiers
-                        .iter()
-                        .any(|m| m.modifier == string)
-                        .into(),
-                    Op::Religion => (province.religion.as_deref() == Some(string)).into(),
-                    Op::ReligionGroup => {
-                        self.religion_group_is(province.religion.as_deref(), string)
+                match trigger {
+                    Name::HasProvinceFlag => Some(province.flags.iter().any(|(x, _)| x == name)),
+                    Name::HasProvinceModifier => {
+                        Some(province.modifiers.iter().any(|x| x.modifier == name))
                     }
-                    Op::Culture => (province.culture.as_deref() == Some(string)).into(),
-                    Op::CultureGroup => self.culture_group_is(province.culture.as_deref(), string),
-                    Op::Continent => (self.world.name(geo.continent) == Some(string)).into(),
-                    Op::Region => (self.world.name(geo.region) == Some(string)).into(),
-                    Op::Superregion => (self.world.name(geo.superregion) == Some(string)).into(),
-                    Op::Area => (self.world.area_name(id) == Some(string)).into(),
-                    Op::TradeGoods => (province.trade_goods.as_deref() == Some(string)).into(),
-                    Op::HasBuilding => province.buildings.contains_key(string).into(),
-                    Op::OwnedBy => (province.owner.is_some_and(|x| x.as_str() == string)).into(),
-                    Op::ControlledBy => {
-                        (province.controller.is_some_and(|x| x.as_str() == string)).into()
+                    Name::Religion => is(province.religion.as_deref()),
+                    Name::ReligionGroup => {
+                        self.religion_group_is(province.religion.as_deref(), name)
                     }
-                    Op::HasClimate => match (self.ws.game.get_province(&id), string) {
-                        (Some(game), "tropical" | "arid" | "arctic" | "temperate") => {
-                            (super::climate_name(game.climate) == string).into()
-                        }
+                    Name::Culture => is(province.culture.as_deref()),
+                    Name::CultureGroup => self.culture_group_is(province.culture.as_deref(), name),
+                    Name::Continent => is(self.world.name(geo.continent)),
+                    Name::Region => is(self.world.name(geo.region)),
+                    Name::Superregion => is(self.world.name(geo.superregion)),
+                    Name::Area => is(self.world.area_name(id)),
+                    Name::TradeGoods => is(province.trade_goods.as_deref()),
+                    Name::HasBuilding => Some(province.buildings.contains_key(name)),
+                    Name::OwnedBy => is_tag(province.owner),
+                    Name::ControlledBy => is_tag(province.controller),
+                    Name::HasClimate => {
                         // Winters and monsoons are not in the game data
-                        _ => Truth::Unknown,
-                    },
-                    Op::IsCapital => owner.is_some_and(|(_, c)| c.capital == id).into(),
-                    Op::IsCity => province.is_city.into(),
-                    Op::IsIsland => match self.ws.game.get_province(&id) {
-                        Some(game) => game.province_is_on_an_island.into(),
-                        None => Truth::Unknown,
-                    },
-                    Op::IsPartOfHre => province.hre.into(),
-                    Op::IsState => match province.owner {
-                        Some(tag) => self.world.state(id, tag).is_some().into(),
-                        None => Truth::False,
-                    },
-                    // Game data only has the historical New World
-                    Op::HasPort
-                        if save.meta.is_random_new_world
-                            && !matches!(
-                                self.world.name(geo.continent),
-                                Some("europe" | "asia" | "africa" | "oceania")
-                            ) =>
-                    {
-                        Truth::Unknown
+                        let climate = super::climate_name(self.ws.game.get_province(&id)?.climate);
+                        let climates = ["tropical", "arid", "arctic", "temperate"];
+                        climates.contains(&name).then_some(climate == name)
                     }
-                    Op::HasPort => match self.ws.game.get_province(&id) {
-                        Some(province) => province.has_port.into(),
-                        None => Truth::Unknown,
-                    },
-                    Op::HasOwnerReligion => match owner {
-                        Some((_, c)) => {
-                            (c.religion.is_some() && c.religion == province.religion).into()
-                        }
-                        None => Truth::False,
-                    },
-                    Op::HasOwnerCulture => match owner {
-                        Some((_, c)) => (c.primary_culture.is_some()
-                            && c.primary_culture == province.culture)
-                            .into(),
-                        None => Truth::False,
-                    },
-                    Op::HasOwnerAcceptedCulture => match (owner, province.culture.as_deref()) {
-                        (Some((_, c)), Some(culture)) => (c.primary_culture.as_deref()
-                            == Some(culture)
-                            || c.accepted_cultures.iter().any(|x| x == culture))
-                        .into(),
-                        _ => Truth::False,
-                    },
-                    Op::Development => at_least(
-                        (province.base_tax + province.base_production + province.base_manpower)
-                            .floor(),
-                    ),
-                    Op::Devastation => at_least(province.devastation),
-                    _ => Truth::Unknown,
+                    _ => None,
                 }
             }
         }
     }
 
-    fn religion_group_is(&self, religion: Option<&str>, group: &str) -> Truth {
-        match religion.map(|r| self.ws.game.religion_group(r)) {
-            Some(Some(x)) => (x == group).into(),
-            Some(None) => Truth::Unknown,
-            None => Truth::False,
+    fn province_trigger(
+        &self,
+        trigger: ProvinceTrigger,
+        id: ProvinceId,
+        scope: Scope<'_>,
+    ) -> Option<bool> {
+        let province = || self.ws.query.save().game.provinces.get(&id);
+        match (trigger, scope) {
+            (ProvinceTrigger::ProvinceId, Scope::Province(x, _)) => Some(x == id),
+            (ProvinceTrigger::Capital, Scope::Country(_, x)) => Some(x.capital == id),
+            (ProvinceTrigger::Owns, Scope::Country(tag, _)) => {
+                Some(province().is_some_and(|x| x.owner == Some(tag)))
+            }
+            (ProvinceTrigger::OwnsCoreProvince, Scope::Country(tag, _)) => {
+                Some(province().is_some_and(|x| x.owner == Some(tag) && x.cores.contains(&tag)))
+            }
+            (ProvinceTrigger::Controls, Scope::Country(tag, _)) => {
+                Some(province().is_some_and(|x| x.controller == Some(tag)))
+            }
+            _ => None,
         }
     }
 
-    fn culture_group_is(&self, culture: Option<&str>, group: &str) -> Truth {
-        match culture {
-            Some(culture) => match self.world.culture_group(culture) {
-                Some(x) => (x == group).into(),
-                None => Truth::Unknown,
+    /// The number of a scope, or None when the save does not tell
+    fn number(&self, trigger: Number, scope: Scope<'_>) -> Option<f32> {
+        match (trigger, scope) {
+            (Number::IsYear, _) => Some(f32::from(self.ws.query.save().meta.date.year())),
+            (Number::Development, Scope::Province(_, x)) => {
+                Some((x.base_tax + x.base_production + x.base_manpower).floor())
+            }
+            (Number::Devastation, Scope::Province(_, x)) => Some(x.devastation),
+            (_, Scope::Country(tag, country)) => match trigger {
+                Number::Stability => Some(country.stability),
+                Number::Prestige => Some(country.prestige),
+                Number::Legitimacy => Some(country.legitimacy),
+                Number::ArmyTradition => Some(country.army_tradition),
+                Number::NavyTradition => Some(country.navy_tradition),
+                Number::ArmyProfessionalism => Some(country.army_professionalism),
+                Number::Mercantilism => Some(country.mercantilism),
+                Number::Piety => Some(country.piety),
+                Number::PatriarchAuthority => Some(country.patriarch_authority),
+                Number::Absolutism => Some(country.absolutism),
+                Number::Meritocracy => Some(country.meritocracy),
+                Number::PowerProjection => Some(country.current_power_projection),
+                Number::TotalDevelopment => Some(country.raw_development),
+                Number::DevelopmentOfOverlordFraction => {
+                    let (overlord, _) = self.world.overlords.get(&tag)?;
+                    let (_, overlord) = self.country(*overlord)?;
+                    Some(country.raw_development / overlord.raw_development)
+                }
+                Number::NumOfCities => Some(country.num_of_cities as f32),
+                Number::NumOfPorts => Some(country.num_of_total_ports as f32),
+                Number::LandMaintenance => Some(country.land_maintenance),
+                Number::AdmTech => Some(f32::from(country.technology.adm_tech)),
+                Number::DipTech => Some(f32::from(country.technology.dip_tech)),
+                Number::MilTech => Some(f32::from(country.technology.mil_tech)),
+                Number::Adm => Some(f32::from(self.ruler(country)?.adm)),
+                Number::Dip => Some(f32::from(self.ruler(country)?.dip)),
+                Number::Mil => Some(f32::from(self.ruler(country)?.mil)),
+                Number::Development | Number::Devastation | Number::IsYear => None,
             },
-            None => Truth::False,
+            _ => None,
         }
     }
+
+    fn religion_group_is(&self, religion: Option<&str>, group: &str) -> Option<bool> {
+        match religion {
+            Some(religion) => Some(self.ws.game.religion_group(religion)? == group),
+            None => Some(false),
+        }
+    }
+
+    fn culture_group_is(&self, culture: Option<&str>, group: &str) -> Option<bool> {
+        match culture {
+            Some(culture) => Some(self.world.culture_group(culture)? == group),
+            None => Some(false),
+        }
+    }
+}
+
+fn accepts(country: &Country, culture: &str) -> bool {
+    country.primary_culture.as_deref() == Some(culture)
+        || country.accepted_cultures.iter().any(|x| x == culture)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::Eu4Workspace;
+    use ConditionNode::{All, Always, AtLeast, In, NameOfRoot, Unsupported};
     use eu4game::shared::Eu4Parser;
-    use eu4save::models::{DiplomacyDependency, DiplomacyRelationship, Relation};
+    use eu4save::models::{DiplomacyDependency, DiplomacyRelationship, GameState, Relation as War};
+
+    const UNKNOWN: ConditionNode<&str> = Unsupported("x");
+
+    fn edited(edit: impl FnOnce(&mut GameState)) -> Eu4Workspace<'static> {
+        let data = std::fs::read(pdx_fixtures::request("eu4", "Lippe.eu4")).unwrap();
+        let mut out = Eu4Parser::new().parse(&data).unwrap();
+        edit(&mut out.save.game);
+        Eu4Workspace::embedded(out.save, out.encoding)
+    }
+
+    /// Evaluate a condition that starts at a country
+    fn evaluate(ws: &Eu4Workspace, tag: &str, nodes: &[ConditionNode<&str>]) -> Truth {
+        let resolver = ws.modifiers();
+        let (tag, country) = resolver.country(tag.parse().unwrap()).unwrap();
+        resolver.holds(nodes, Scope::Country(tag, country), Some((tag, country)))
+    }
+
+    fn name(trigger: Name, name: &str) -> ConditionNode<&str> {
+        ConditionNode::Name(trigger, name)
+    }
 
     #[test]
-    fn connectives_are_three_valued() {
+    fn groups_are_three_valued() {
         use Truth::{False as F, True as T, Unknown as U};
+        // The values, whether all of them are true, and whether any is
         let cases = [
-            (ConditionOp::And, &[T, U][..], U),
-            (ConditionOp::And, &[F, U], F),
-            (ConditionOp::And, &[T, T], T),
-            (ConditionOp::Or, &[F, U], U),
-            (ConditionOp::Or, &[T, U], T),
-            (ConditionOp::Or, &[F, F], F),
-            (ConditionOp::Not, &[F, U], U),
-            (ConditionOp::Not, &[T, U], F),
-            (ConditionOp::Not, &[F, F], T),
+            (&[T, U][..], U, T),
+            (&[U, F], F, U),
+            (&[T, T], T, T),
+            (&[F, F], F, F),
+            (&[T, F], F, T),
+            (&[], T, F),
         ];
-        for (op, values, expected) in cases {
-            assert_eq!(combine(op, values), expected, "{op:?} {values:?}");
+        for (values, all, any) in cases {
+            assert_eq!(Truth::all(values.to_vec()), all, "all of {values:?}");
+            assert_eq!(Truth::any(values.to_vec()), any, "any of {values:?}");
         }
+        assert_eq!([!T, !F, !U], [F, T, U]);
     }
 
     /// The world is at peace, and only Austria lists its truce with Lüneburg.
@@ -693,152 +602,109 @@ mod tests {
     /// wars and truces depends on which ones are known.
     #[test]
     fn strangers_are_unknown() {
-        let data = std::fs::read(pdx_fixtures::request("eu4", "Lippe.eu4")).unwrap();
-        let mut out = Eu4Parser::new().parse(&data).unwrap();
-        let [austria, luneburg, bohemia] = ["HAB", "LUN", "BOH"].map(|x| x.parse().unwrap());
-        out.save.game.active_wars.clear();
-        for (tag, country) in &mut out.save.game.countries {
-            country.active_relations.clear();
-            if *tag == austria {
-                let truce = (luneburg, Relation { truce: true });
-                country.active_relations.push(truce);
+        let ws = edited(|game| {
+            game.active_wars.clear();
+            for (tag, country) in &mut game.countries {
+                country.active_relations.clear();
+                if tag.as_str() == "HAB" {
+                    let truce = ("LUN".parse().unwrap(), War { truce: true });
+                    country.active_relations.push(truce);
+                }
             }
-        }
-        let ws = Eu4Workspace::embedded(out.save, out.encoding);
-        let resolver = ws.modifiers();
-
-        let any_country = |root, body: &[_]| {
-            let root = resolver.country(root);
-            resolver.quantify(ConditionOp::AnyCountry, body, Scope::Invalid, root)
+        });
+        let any_country = |tag, body: &[_]| {
+            let country = In(Relation::Country, body.len() as u32);
+            evaluate(&ws, tag, &[&[country], body].concat())
         };
-        let atom = |op, country| ConditionInstruction {
-            op,
-            operand: ConditionOperand::String(country),
-        };
-        let connective = |op, n| ConditionInstruction {
-            op,
-            operand: ConditionOperand::Count(n),
-        };
-        let at_war = atom(ConditionOp::WarWith, "ROOT");
-        let religion = atom(ConditionOp::Religion, "ROOT");
-        let in_truce = atom(ConditionOp::TruceWith, "ROOT");
+        let at_war = NameOfRoot(Name::WarWith);
+        let in_truce = NameOfRoot(Name::TruceWith);
+        let religion = NameOfRoot(Name::Religion);
         let cases = [
-            (vec![at_war], Truth::False),
-            (vec![in_truce], Truth::False),
-            (vec![atom(ConditionOp::WarWith, "FRA")], Truth::Unknown),
-            (vec![religion], Truth::Unknown),
-            (
-                vec![religion, at_war, connective(ConditionOp::And, 2)],
-                Truth::False,
-            ),
+            (&[at_war][..], Truth::False),
+            (&[in_truce], Truth::False),
+            (&[name(Name::WarWith, "FRA")], Truth::Unknown),
+            (&[religion], Truth::Unknown),
+            (&[All(2), religion, at_war], Truth::False),
             // Not even whether any country is at peace with ROOT, which may know
             // none of them
-            (
-                vec![at_war, connective(ConditionOp::Not, 1)],
-                Truth::Unknown,
-            ),
+            (&[ConditionNode::None(1), at_war], Truth::Unknown),
         ];
         for (body, expected) in cases {
-            assert_eq!(any_country(bohemia, &body), expected, "{body:?}");
+            assert_eq!(any_country("BOH", body), expected, "{body:?}");
         }
         // A truce is on both sides, though only one side lists it
-        assert_eq!(any_country(luneburg, &[in_truce]), Truth::True);
-        assert_eq!(any_country(austria, &[in_truce]), Truth::True);
-        let other_truce = atom(ConditionOp::TruceWith, "FRA");
-        assert_eq!(any_country(luneburg, &[other_truce]), Truth::Unknown);
-        let no_root = resolver.quantify(ConditionOp::AnyCountry, &[at_war], Scope::Invalid, None);
-        assert_eq!(no_root, Truth::Unknown);
+        assert_eq!(any_country("LUN", &[in_truce]), Truth::True);
+        assert_eq!(any_country("HAB", &[in_truce]), Truth::True);
+        let other_truce = name(Name::TruceWith, "FRA");
+        assert_eq!(any_country("LUN", &[other_truce]), Truth::Unknown);
     }
 
-    /// Conditions on other countries follow the relations of the country in
-    /// scope, also those within each other
+    /// A relation leads from the scope that it is in, also within another, and
+    /// ROOT stays the country that the condition starts at
     #[test]
-    fn conditions_follow_relations() {
-        let data = std::fs::read(pdx_fixtures::request("eu4", "Lippe.eu4")).unwrap();
-        let mut out = Eu4Parser::new().parse(&data).unwrap();
-        let [austria, luneburg, bohemia] = ["HAB", "LUN", "BOH"].map(|x| x.parse().unwrap());
-        let diplomacy = &mut out.save.game.diplomacy;
-        let march = |second| DiplomacyDependency {
-            first: austria,
-            second,
-            start_date: None,
-            end_date: None,
-            subject_type: String::from("march"),
-        };
-        diplomacy.dependencies = vec![march(luneburg), march(bohemia)];
-        diplomacy.alliances = vec![DiplomacyRelationship {
-            first: bohemia,
-            second: austria,
-            start_date: None,
-            end_date: None,
-            is_enforced: false,
-        }];
-        for (tag, country) in &mut out.save.game.countries {
-            if *tag == austria {
-                country.raw_development = 6_001.0;
-                country.religion = Some(String::from("catholic"));
-            } else if *tag == luneburg {
-                country.raw_development = 1_500.0;
-                country.religion = Some(String::from("protestant"));
-            } else if *tag == bohemia {
-                country.raw_development = 1_500.25;
+    fn relations_lead_to_scopes() {
+        let ws = edited(|game| {
+            let [austria, luneburg, bohemia] = ["HAB", "LUN", "BOH"].map(|x| x.parse().unwrap());
+            let march = |second| DiplomacyDependency {
+                first: austria,
+                second,
+                start_date: None,
+                end_date: None,
+                subject_type: String::from("march"),
+            };
+            game.diplomacy.dependencies = vec![march(luneburg), march(bohemia)];
+            game.diplomacy.alliances = vec![DiplomacyRelationship {
+                first: bohemia,
+                second: austria,
+                start_date: None,
+                end_date: None,
+                is_enforced: false,
+            }];
+            for (tag, country) in &mut game.countries {
+                let (development, religion) = match tag.as_str() {
+                    "HAB" => (6_000.0, "catholic"),
+                    "LUN" => (1_499.0, "protestant"),
+                    "BOH" => (1_500.0, "catholic"),
+                    _ => continue,
+                };
+                country.raw_development = development;
+                country.religion = Some(religion.to_string());
             }
-        }
-        let ws = Eu4Workspace::embedded(out.save, out.encoding);
-        let resolver = ws.modifiers();
-        let run = |tag, program: &[_]| {
-            let (tag, country) = resolver.country(tag).unwrap();
-            resolver.run(program, Scope::Country(tag, country), Some((tag, country)))
-        };
-
-        let op = |op, operand| ConditionInstruction { op, operand };
-        let count = ConditionOperand::Count;
-        let is_austria = op(ConditionOp::Tag, ConditionOperand::String("HAB"));
-        let owns_vienna = op(ConditionOp::ProvinceId, {
-            ConditionOperand::Province(ProvinceId::from(134))
         });
-        let overlord = [op(ConditionOp::Overlord, count(1)), is_austria];
-        let subject = [
-            op(ConditionOp::AnySubject, count(2)),
-            overlord[0],
-            overlord[1],
-        ];
-        let religion_of_root = op(ConditionOp::Religion, ConditionOperand::String("ROOT"));
-        let same_religion = [overlord[0], religion_of_root];
-        let allied = |tag| {
-            let tag = op(ConditionOp::Tag, ConditionOperand::String(tag));
-            [op(ConditionOp::AnyAlly, count(1)), tag]
-        };
-        let ally = [
-            op(ConditionOp::AnyAlly, count(2)),
-            op(ConditionOp::AnyOwnedProvince, count(1)),
-            owns_vienna,
-        ];
-        let fraction = |x| {
-            let number = ConditionOperand::Number(x);
-            [op(ConditionOp::DevelopmentOfOverlordFraction, number)]
-        };
+
+        use Relation::{Ally, Capital, Overlord, OwnedProvince, Owner, Subject};
+        use Truth::{False, True, Unknown};
+        let is_austria = name(Name::Tag, "HAB");
+        let is_vienna = ConditionNode::Province(ProvinceTrigger::ProvinceId, 134);
+        let quarter = AtLeast(Number::DevelopmentOfOverlordFraction, 2_500);
         let cases = [
-            (luneburg, &overlord[..], Truth::True),
-            (luneburg, &same_religion, Truth::False),
-            // Those without an overlord
-            (austria, &overlord, Truth::False),
-            (austria, &subject, Truth::True),
-            (luneburg, &subject, Truth::False),
+            ("LUN", &[In(Overlord, 1), is_austria][..], True),
+            ("LUN", &[In(Overlord, 1), NameOfRoot(Name::Religion)], False),
+            ("BOH", &[In(Overlord, 1), NameOfRoot(Name::Religion)], True),
+            ("HAB", &[In(Subject, 2), In(Overlord, 1), is_austria], True),
             // An alliance is of both sides
-            (bohemia, &allied("HAB"), Truth::True),
-            (austria, &allied("BOH"), Truth::True),
-            (bohemia, &ally, Truth::True),
-            (austria, &ally, Truth::False),
-            // 1500 of 6001 is just under a quarter
-            (luneburg, &fraction(2_499), Truth::True),
-            (luneburg, &fraction(2_500), Truth::False),
-            (austria, &fraction(2_500), Truth::Unknown),
-            // Bohemia has exactly a quarter of Austria's
-            (bohemia, &fraction(2_500), Truth::True),
+            ("BOH", &[In(Ally, 1), is_austria], True),
+            ("HAB", &[In(Ally, 1), name(Name::Tag, "BOH")], True),
+            ("BOH", &[In(Ally, 2), In(OwnedProvince, 1), is_vienna], True),
+            (
+                "HAB",
+                &[In(Ally, 2), In(OwnedProvince, 1), is_vienna],
+                False,
+            ),
+            ("BOH", &[In(Capital, 2), In(Owner, 1), is_austria], False),
+            ("HAB", &[In(Capital, 2), In(Owner, 1), is_austria], True),
+            // Nothing is true of an overlord that a country does not have
+            ("HAB", &[In(Overlord, 1), Always(true)], False),
+            ("HAB", &[In(Overlord, 1), UNKNOWN], False),
+            ("LUN", &[In(Overlord, 1), UNKNOWN], Unknown),
+            // A country is in no province
+            ("HAB", &[In(Owner, 1), Always(true)], Unknown),
+            ("BOH", &[quarter], True),
+            ("LUN", &[quarter], False),
+            ("HAB", &[quarter], Unknown),
         ];
-        for (tag, program, expected) in cases {
-            assert_eq!(run(tag, program), expected, "{tag} {program:?}");
+        for (tag, nodes, expected) in cases {
+            assert_eq!(evaluate(&ws, tag, nodes), expected, "{tag} {nodes:?}");
         }
     }
 }

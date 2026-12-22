@@ -3,9 +3,7 @@ use eu4app::{
     Assume, Certainty, CountryStat, EdictChange, Eu4Workspace, InstitutionCost, StatAdjustment,
     StatBreakdown, StatLineKind,
 };
-use eu4game::modifiers::{
-    ConditionOp, ConditionOperand, MODIFIER_VALUE_SCALE, ModifierRole, ModifierSourceKind,
-};
+use eu4game::modifiers::{ConditionNode, MODIFIER_VALUE_SCALE, ModifierRole, ModifierSourceKind};
 use eu4game::shared::Eu4SaveOutput;
 use eu4save::models::{
     ActiveWar, Ancestor, CustomNationalIdea, DiplomacyDependency, Eu4Save, Faction, GameState,
@@ -950,11 +948,8 @@ fn primitive_nations() {
         "rapid_collapse_of_society",
     );
     let condition = catalog.condition(rows.next().unwrap().condition().unwrap());
-    let unsupported = condition.instructions().any(|x| {
-        x.op == ConditionOp::Unsupported
-            && x.operand == ConditionOperand::String("had_country_flag")
-    });
-    assert!(unsupported);
+    let unsupported = ConditionNode::Unsupported("had_country_flag");
+    assert!(condition.nodes.contains(&unsupported));
 }
 
 #[test]

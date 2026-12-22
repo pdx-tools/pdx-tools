@@ -7,7 +7,12 @@ mod condition;
 #[cfg(feature = "game-install")]
 pub mod game_install;
 
-pub use condition::ConditionOperandKind;
+#[cfg(test)]
+pub(crate) use condition::condition_text;
+pub use condition::{
+    ConditionNode, FlagTrigger, NameTrigger, NumberTrigger, ProvinceTrigger, Relation,
+    condition_trees,
+};
 
 use bitcode::{Decode, Encode};
 
@@ -275,181 +280,12 @@ model_enum! {
 }
 
 model_enum! {
-    /// The scope that a condition program starts in.
+    /// The scope that a condition starts in.
     ConditionScope {
         Country,
         Province,
         /// An advisor, whose owner is the country that employs it
         Advisor,
-    }
-}
-
-model_enum! {
-    /// A condition program is a sequence of instructions for a stack machine:
-    /// an op and a 24 bit operand. An atom pushes true, false, or unknown.
-    /// ConditionOp::operand_kind in game_data/condition.rs lists the first and last
-    /// atom of each kind of operand.
-    ConditionOp {
-        // Start of control ops
-        True,
-        False,
-        /// Pop operand values and push their conjunction
-        And,
-        /// Pop operand values and push their disjunction
-        Or,
-        /// Pop operand values and push true when none of them is true
-        Not,
-        /// A trigger that is not modeled. The operand is its name. Push unknown
-        Unsupported,
-        /// Evaluate the following atoms in the scope of the owner of the current
-        /// scope: the owner of a province, or the employer of an advisor
-        EnterOwner,
-        /// Evaluate the following atoms in the capital of the country
-        EnterCapital,
-        /// Return to the scope before the last Enter
-        ExitScope,
-        /// A string operand for the next op, as the estate of EstateLoyalty
-        StringArg,
-        // Start of quantifiers. The operand is how many of the words that follow
-        // are the body. Evaluate the body in each of a set of scopes, and push
-        // whether it is true in any
-        /// The countries that exist, or that the country of the program knows
-        AnyCountry,
-        /// The provinces of the world
-        AnyProvince,
-        /// The crusade target, if any, of the religion of the program's country
-        CrusadeTarget,
-        /// The overlord, if any, of the country in scope
-        Overlord,
-        /// The subjects of the country in scope
-        AnySubject,
-        /// The allies of the country in scope
-        AnyAlly,
-        /// The provinces that the country in scope owns
-        AnyOwnedProvince,
-        // Start of string atoms. The operand indexes condition strings. The string
-        // ROOT is the country of the program, or its religion for Religion
-        HasDlc,
-        Tag,
-        WasTag,
-        HasCountryFlag,
-        HasGlobalFlag,
-        HasProvinceFlag,
-        HasGovernmentMechanic,
-        HasReform,
-        Government,
-        Religion,
-        ReligionGroup,
-        SecondaryReligion,
-        DominantReligion,
-        PrimaryCulture,
-        Culture,
-        CultureGroup,
-        TechnologyGroup,
-        HasIdea,
-        HasIdeaGroup,
-        FullIdeaGroup,
-        HasEstate,
-        HasEstatePrivilege,
-        HasCountryModifier,
-        HasProvinceModifier,
-        MissionCompleted,
-        CurrentAge,
-        Continent,
-        Region,
-        Superregion,
-        Area,
-        TradeGoods,
-        HasBuilding,
-        HasChurchAspect,
-        HasPersonalDeity,
-        HasInstitution,
-        IsInstitutionEnabled,
-        IsReligionEnabled,
-        HreReligion,
-        HreReformPassed,
-        HasHarmonizedWith,
-        ControlledBy,
-        OwnedBy,
-        NationalFocus,
-        HasClimate,
-        AcceptedCulture,
-        SecondaryReligionGroup,
-        IsSubjectOfType,
-        /// At war with a country
-        WarWith,
-        /// In a truce with a country
-        TruceWith,
-        /// In a war in which a country is on the side of the defenders
-        WarDefender,
-        // Start of province atoms. The operand is a province id
-        ProvinceId,
-        Owns,
-        OwnsCoreProvince,
-        Controls,
-        HasDiscovered,
-        Capital,
-        // Start of boolean atoms, which have no operand
-        Ai,
-        IsAtWar,
-        IsCapital,
-        IsEmperor,
-        IsEmperorOfChina,
-        IsElector,
-        IsPartOfHre,
-        IsSubject,
-        IsRevolutionary,
-        IsReligionReformed,
-        IsExcommunicated,
-        IsGreatPower,
-        IsMonarchLeader,
-        HasOwnerReligion,
-        HasOwnerCulture,
-        HasOwnerAcceptedCulture,
-        HasPort,
-        IsCity,
-        IsState,
-        IsIsland,
-        HreReligionLocked,
-        NormalOrHistoricalNations,
-        IsFederationNation,
-        RevolutionTargetExists,
-        Exists,
-        // Start of numeric atoms. The operand indexes condition numbers, and the
-        // atom is true when the value is at least the number
-        Stability,
-        Prestige,
-        Legitimacy,
-        ArmyTradition,
-        NavyTradition,
-        ArmyProfessionalism,
-        Mercantilism,
-        Piety,
-        PatriarchAuthority,
-        Absolutism,
-        Development,
-        TotalDevelopment,
-        NumOfCities,
-        NumOfPorts,
-        Devastation,
-        IsYear,
-        Meritocracy,
-        PowerProjection,
-        AdmTech,
-        DipTech,
-        MilTech,
-        /// The skills of the ruler
-        Adm,
-        Dip,
-        Mil,
-        /// Preceded by the estate as a StringArg
-        EstateLoyalty,
-        /// Preceded by the estate as a StringArg
-        EstateInfluence,
-        /// The development of a subject as a fraction of its overlord's
-        DevelopmentOfOverlordFraction,
-        /// From 0 to 1
-        LandMaintenance,
     }
 }
 
@@ -595,9 +431,6 @@ pub struct ModifierCatalog<'a> {
     pub scale_args: Vec<ModifierScaleArg>,
     pub condition_starts: Vec<u32>,
     pub condition_scopes: Vec<ConditionScope>,
-    pub condition_ops: Vec<ConditionOp>,
-    pub condition_operands: Vec<u32>,
-    pub condition_strings: Vec<&'a str>,
-    pub condition_numbers: Vec<i32>,
+    pub condition_nodes: Vec<ConditionNode<&'a str>>,
     pub numberings: Vec<ModifierNumbering<'a>>,
 }
