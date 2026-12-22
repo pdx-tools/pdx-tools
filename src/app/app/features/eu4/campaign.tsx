@@ -54,7 +54,9 @@ function useKeptCampaign(open: OpenSave | null): boolean {
   const [listed, setListed] = useState<PlaythroughId | null>(null);
   useEffect(() => {
     if (playthroughId === null) return;
+    let left = false;
     void keptSaves(playthroughId).then((saves) => {
+      if (left) return;
       localSaveRegistry.add(
         "eu4",
         saves.map(({ identity, file, copyName, past }) => ({
@@ -66,6 +68,9 @@ function useKeptCampaign(open: OpenSave | null): boolean {
       );
       setListed(playthroughId);
     });
+    return () => {
+      left = true;
+    };
   }, [playthroughId]);
 
   const local = open?.source.kind === "local" ? open.source : null;
