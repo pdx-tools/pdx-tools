@@ -12,15 +12,8 @@ type Wasm<P> = {
 };
 
 type StashOp =
-  | {
-      kind: "file";
-      file: File;
-    }
-  | {
-      kind: "handle";
-      file: FileSystemFileHandle;
-    }
-  | { kind: "remote"; url: string };
+  /** `copy` has the same content, and the game does not write over it. */
+  { kind: "file"; file: File; copy?: File } | { kind: "remote"; url: string };
 
 export function createWasmGame<WasmModule extends Wasm<P>, SaveFile extends Allocated, P>(
   mod: WasmModule,
@@ -42,7 +35,12 @@ export function createWasmGame<WasmModule extends Wasm<P>, SaveFile extends Allo
     initialized = true;
   };
 
-  const initializeModule = () => (initTask = initTask ?? loadModule());
+  /** Load the module once. A failed load is tried again on the next call. */
+  const initializeModule = () =>
+    (initTask ??= loadModule().catch((error: unknown) => {
+      initTask = undefined;
+      throw error;
+    }));
 
   return new (class {
     get module() {
@@ -66,12 +64,7 @@ export function createWasmGame<WasmModule extends Wasm<P>, SaveFile extends Allo
         case undefined:
           throw new Error("expected raw data to exist");
         case "file":
-          return stashed.file.arrayBuffer().then((x) => new Uint8Array(x));
-        case "handle":
-          return stashed.file
-            .getFile()
-            .then((x) => x.arrayBuffer())
-            .then((x) => new Uint8Array(x));
+          return (stashed.copy ?? stashed.file).arrayBuffer().then((x) => new Uint8Array(x));
         case "remote":
           return fetchOk(stashed.url, { cache: "force-cache" })
             .then((x) => x.arrayBuffer())
@@ -89,29 +82,18 @@ export function createWasmGame<WasmModule extends Wasm<P>, SaveFile extends Allo
       stashed = stashOp;
     }
 
-    /** The open save is now this file, such as a newer autosave of its campaign. */
-    follow(handle: FileSystemFileHandle) {
-      stashed = { kind: "handle", file: handle };
+    /** The open save, whose bytes are not kept in memory, is now one that was read from here. */
+    follow(stashOp: StashOp) {
+      stashed = stashOp;
     }
 
-    /** True when the open save was read from this file or handle, as another thread sent it. */
-    async holds(
-      source: { kind: "file"; file: File } | { kind: "handle"; file: FileSystemFileHandle },
-    ) {
-      const op = stashed;
-      let same = false;
-      if (op?.kind === "handle" && source.kind === "handle") {
-        same = await op.file.isSameEntry(source.file);
-      } else if (op?.kind === "file" && source.kind === "file") {
-        const [a, b] = [op.file, source.file];
-        same = a.name === b.name && a.size === b.size && a.lastModified === b.lastModified;
-      }
-      // Another save can open while the entries are compared.
-      return same && stashed === op;
-    }
-
-    viewStash() {
-      return bytes;
+    /** True when the open save was read from this file, as another thread sent it. */
+    holds(file: File) {
+      return (
+        stashed?.kind === "file" &&
+        stashed.file.size === file.size &&
+        stashed.file.lastModified === file.lastModified
+      );
     }
 
     takeStash() {

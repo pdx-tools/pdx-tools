@@ -8,6 +8,7 @@ import { developerLog } from "@/lib/log";
 import { useLoadEu4, Eu4StoreProvider } from "./store";
 import type { Eu4SaveInput } from "./store";
 import { Alert } from "@/components/Alert";
+import { useEngineActions } from "@/features/engine";
 import { getErrorMessage } from "@/lib/getErrorMessage";
 import { isUnsupportedEnvironment } from "@/lib/unsupportedEnvironment";
 import { ogImageUrl } from "@/lib/media";
@@ -16,8 +17,6 @@ import { TimelineBar } from "./features/timeline/TimelineBar";
 import { GameThemeProvider } from "@/components/GameThemeProvider";
 import { Eu4CampaignProvider } from "./campaign";
 import { Eu4CampaignAnalysis } from "./analysis/Eu4CampaignAnalysis";
-import { useWatchLifetime } from "./campaignWatch";
-import { ChartCampaignAction } from "./features/campaign/ChartCampaignAction";
 
 type Eu4UiProps = {
   save: Eu4SaveInput;
@@ -39,7 +38,7 @@ const TrackingCanvas = memo(
 
 export const Eu4Ui = ({ save }: Eu4UiProps) => {
   const { loading, data, error, mapCanvas, mapContainer } = useLoadEu4(save);
-  useWatchLifetime();
+  const { resetSaveAnalysis } = useEngineActions();
   // The sidebar keeps its zoom and map modes above the timeline bar.
   const [timelineClearance, setTimelineClearance] = useState<number | null>(null);
 
@@ -76,22 +75,20 @@ export const Eu4Ui = ({ save }: Eu4UiProps) => {
         <Eu4StoreProvider store={data}>
           <Eu4CampaignProvider loadError={error}>
             <Eu4CampaignAnalysis />
-            <ChartCampaignAction>
-              <GameThemeProvider theme="eu4">
-                <TimelineBar onClearance={setTimelineClearance} />
-                <div
-                  className="group absolute top-0 right-0 bottom-0 w-14 bg-slate-900 transition-[width] duration-150 hover:w-64 hover:shadow-lg hover:shadow-slate-500"
-                  style={
-                    timelineClearance === null
-                      ? undefined
-                      : ({ "--timeline-clearance": `${timelineClearance}px` } as CSSProperties)
-                  }
-                >
-                  <Eu4CanvasOverlay />
-                </div>
-                <Eu4CursorTooltip />
-              </GameThemeProvider>
-            </ChartCampaignAction>
+            <GameThemeProvider theme="eu4">
+              <TimelineBar onClearance={setTimelineClearance} />
+              <div
+                className="group absolute top-0 right-0 bottom-0 w-14 bg-slate-900 transition-[width] duration-150 hover:w-64 hover:shadow-lg hover:shadow-slate-500"
+                style={
+                  timelineClearance === null
+                    ? undefined
+                    : ({ "--timeline-clearance": `${timelineClearance}px` } as CSSProperties)
+                }
+              >
+                <Eu4CanvasOverlay />
+              </div>
+              <Eu4CursorTooltip />
+            </GameThemeProvider>
           </Eu4CampaignProvider>
         </Eu4StoreProvider>
       ) : null}
@@ -111,7 +108,12 @@ export const Eu4Ui = ({ save }: Eu4UiProps) => {
             </Alert.Description>
           </Alert>
         ) : error !== null ? (
-          <Alert className="px-2 py-4" variant="error">
+          // Without a save on screen, this leads back to the front page.
+          <Alert
+            className="px-2 py-4"
+            variant="error"
+            onClose={data === null ? resetSaveAnalysis : undefined}
+          >
             <Alert.Description>{getErrorMessage(error)}</Alert.Description>
           </Alert>
         ) : null}

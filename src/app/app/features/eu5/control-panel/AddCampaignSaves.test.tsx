@@ -6,7 +6,7 @@ import type * as HistoryStore from "../history/store";
 const mocks = vi.hoisted(() => ({
   developer: false,
   actions: [] as Array<() => unknown>,
-  register: vi.fn(async () => []),
+  register: vi.fn(() => []),
   analyze: vi.fn(async () => {}),
 }));
 vi.mock("@/features/eu5/history/useIsCampaignAnalysisEnabled", () => ({
@@ -14,21 +14,18 @@ vi.mock("@/features/eu5/history/useIsCampaignAnalysisEnabled", () => ({
 }));
 vi.mock("../store", () => ({
   useEu5PlaythroughId: () => "campaign",
-  useEu5Input: () => ({ kind: "server" }),
 }));
 vi.mock("@/features/campaign/localSaves", () => ({
   localSaveRegistry: {
+    register: mocks.register,
     useEntries: () => [
       { id: "done", game: "eu5", identity: { playthroughId: "campaign" }, ...file("done") },
       { id: "new", game: "eu5", identity: { playthroughId: "campaign" }, ...file("new") },
     ],
   },
-  registerLocalSaves: mocks.register,
-  holdsRef: () => false,
 }));
 const file = (name: string) => ({
-  version: { size: 4, lastModified: 1 },
-  ref: { kind: "file", file: new File(["save"], `${name}.eu5`, { lastModified: 1 }) },
+  file: new File(["save"], `${name}.eu5`),
 });
 vi.mock("../history/analyzeCampaign", () => ({ analyzeCampaign: mocks.analyze }));
 vi.mock("@/components/game/Button", () => ({
@@ -106,7 +103,7 @@ it("retries only the saves that have no analysis", () => {
     analysisEnabledCampaigns: ["campaign"],
     issues: ["new.eu5: invalid save"],
     snapshots: [{ id: "snapshot", campaignId: "campaign" } as never],
-    sources: { done: { snapshotId: "snapshot", version: { size: 4, lastModified: 1 } } },
+    sources: { done: "snapshot" },
   });
   expect(renderToStaticMarkup(<AddCampaignSaves />)).toContain("Retry import");
   mocks.actions[2]();
@@ -114,20 +111,26 @@ it("retries only the saves that have no analysis", () => {
 });
 
 afterEach(() => vi.unstubAllGlobals());
-it("passes native file handles to the registry", async () => {
-  const handle = { kind: "file", name: "save.eu5" };
+/** A handle of a file of the player's disk. */
+const handleOf = (name: string) => ({
+  kind: "file",
+  name,
+  getFile: async () => new File([], name),
+});
+it("registers the picked files", async () => {
+  const handle = handleOf("save.eu5");
   const picker = vi.fn(async () => [handle]);
   vi.stubGlobal("window", { showOpenFilePicker: picker });
   renderToStaticMarkup(<AddCampaignSaves />);
   await mocks.actions[0]();
   expect(picker).toHaveBeenCalledWith(expect.objectContaining({ multiple: true }));
   expect(mocks.register).toHaveBeenCalledWith("eu5", [
-    { kind: "handle", name: "save.eu5", file: handle },
+    expect.objectContaining({ name: "save.eu5" }),
   ]);
 });
-it("keeps handles from nested folders and ignores non-save files", async () => {
-  const first = { kind: "file", name: "first.eu5" },
-    second = { kind: "file", name: "second.EU5" };
+it("registers the saves of nested folders and ignores non-save files", async () => {
+  const first = handleOf("first.eu5"),
+    second = handleOf("second.EU5");
   const nested = {
     kind: "directory",
     async *values() {
@@ -145,8 +148,8 @@ it("keeps handles from nested folders and ignores non-save files", async () => {
   renderToStaticMarkup(<AddCampaignSaves />);
   await mocks.actions[1]();
   expect(mocks.register).toHaveBeenCalledWith("eu5", [
-    { kind: "handle", name: "first.eu5", file: first },
-    { kind: "handle", name: "second.EU5", file: second },
+    expect.objectContaining({ name: "first.eu5" }),
+    expect.objectContaining({ name: "second.EU5" }),
   ]);
 });
 it("does not report a cancelled native picker as an import failure", async () => {

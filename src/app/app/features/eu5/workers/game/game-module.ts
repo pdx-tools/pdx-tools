@@ -14,7 +14,7 @@ import type {
 } from "../map/map-module";
 import type { BoxSelectCommitEvent } from "../../types/box-select";
 import { eu5SaveFileUrl } from "../../store/types";
-import type { Eu5ParsedSave } from "../../store/types";
+import type { Eu5SaveInput } from "../../store/types";
 import { timeAsync, timeSync } from "@/lib/timeit";
 import { streamGamestate } from "@/lib/gamestate_stream";
 import { findCarriedCountry } from "../../carriedCountry";
@@ -263,7 +263,7 @@ const loadSaveInner = async (
     data: saveData,
     hold,
   }: {
-    save: Eu5ParsedSave;
+    save: Eu5SaveInput;
     data: Blob;
     hold: boolean;
   },

@@ -16,8 +16,8 @@ const alert = cva("relative w-full border-2 border-solid flex", {
 
 const AlertRoot = React.forwardRef<
   HTMLDivElement,
-  React.HTMLAttributes<HTMLDivElement> & VariantProps<typeof alert>
->(function Alert({ className, variant, children, ...props }, ref) {
+  React.HTMLAttributes<HTMLDivElement> & VariantProps<typeof alert> & { onClose?: () => void }
+>(function Alert({ className, variant, children, onClose, ...props }, ref) {
   const [hasClosed, setHasClosed] = React.useState(false);
   if (hasClosed) {
     return null;
@@ -29,7 +29,10 @@ const AlertRoot = React.forwardRef<
         type="button"
         className="flex cursor-pointer border-none bg-transparent"
         aria-label="Close"
-        onClick={() => setHasClosed(true)}
+        onClick={() => {
+          setHasClosed(true);
+          onClose?.();
+        }}
       >
         X
       </button>

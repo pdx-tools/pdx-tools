@@ -1,32 +1,12 @@
 import type { DateComponents } from "@/features/timeline/date";
 import type { FeedGame } from "@/server-lib/fn/feed";
+import type { LocalSaveEntry } from "./localSaves";
 
 export type CampaignGame = FeedGame;
 
-/** Retain a file reference so navigation can check whether it is still available. */
-export type LocalSaveRef =
-  | Readonly<{ kind: "file"; file: File }>
-  | Readonly<{ kind: "handle"; file: FileSystemFileHandle; name: string }>;
-
-export function localSaveName(ref: LocalSaveRef): string {
-  return ref.kind === "handle" ? ref.name : ref.file.name;
-}
-
-/** The size and modification time of a file, to detect a change since a read. */
-export type FileVersion = Readonly<{ size: number; lastModified: number }>;
-
-/** Copy only the version fields, such as from a `File`. */
-export function fileVersion(file: FileVersion): FileVersion {
-  return { size: file.size, lastModified: file.lastModified };
-}
-
-export function sameFileVersion(a: FileVersion, b: FileVersion): boolean {
-  return a.size === b.size && a.lastModified === b.lastModified;
-}
-
 export type CampaignStepTarget =
   | { kind: "upload"; saveId: string; name: string; uploaderId: string | null }
-  | { kind: "local"; ref: LocalSaveRef };
+  | { kind: "local"; file: File };
 
 /** Exact campaign identity. Use `toPlaythroughId` to reject empty values. */
 export type PlaythroughId = string & { readonly __brand: "PlaythroughId" };
@@ -65,32 +45,40 @@ export type OpenSave = SaveIdentity & {
     | {
         kind: "local";
         entryId: string | null;
-        ref: LocalSaveRef;
-        /** The version of the file snapshot used by the full parse. */
-        fileVersion: FileVersion | null;
+        file: File;
       };
 };
+
+type SaveUpload = Readonly<{ saveId: string; userName: string }>;
 
 type CampaignSaveSource = Readonly<
   | {
       kind: "local";
       /** Null for an open file that is not in the registry. */
       entryId: string | null;
-      /** An uploader associated with this timeline date. */
-      uploadedBy: string | null;
+      /** The upload that has its content, or its date while an EU5 save has no hash. */
+      upload: SaveUpload | null;
+      /** As `LocalSaveEntry.kept`. */
+      kept: LocalSaveEntry["kept"];
     }
-  | { kind: "upload"; saveId: string; uploaderId: string | null; userName: string }
+  | {
+      kind: "upload";
+      saveId: string;
+      uploaderId: string | null;
+      userName: string;
+      /** The local save that has its content. */
+      entryId: string | null;
+    }
 >;
 
-export type LocalSaveProblem = Readonly<
-  | { kind: "missing" }
-  | { kind: "unreadable" }
-  /** The file now represents another date. */
-  | { kind: "moved"; from: DateComponents }
->;
+export type LocalSaveProblem =
+  /** The file is gone, or the game wrote over it. */
+  | "missing"
+  /** The file is not a save that the parser reads. */
+  | "unreadable";
 
 export type OpenFailure =
-  /** A local file that no longer holds the save of its mark. */
+  /** A local file that can't be read. */
   | { kind: "local"; problem: LocalSaveProblem }
   /** The game could not load the save. */
   | { kind: "load"; error: unknown }
@@ -111,6 +99,8 @@ export type CampaignSave = Readonly<{
   key: string;
   date: DateComponents;
   name: string;
+  /** When the game wrote a local save, or when an upload was made, in ms since the epoch. */
+  written: number;
   isOpen: boolean;
   source: CampaignSaveSource;
   /** Files from other campaigns remain visible with a warning. */

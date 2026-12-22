@@ -1,23 +1,36 @@
+import { cx } from "class-variance-authority";
 import { SideBarButton } from "@/features/eu4/components/SideBarButton";
 import type { SideBarButtonProps } from "@/features/eu4/components/SideBarButton";
-import { useFileUpload } from "./hooks";
 import { SideBarContainerProvider } from "../../components/SideBarContainer";
-import { Alert } from "@/components/Alert";
 import { HelpTooltip } from "@/components/HelpTooltip";
-import { ProgressBar } from "@/components/ProgressBar";
 import { SaveMode } from "../../components/save-mode";
-import { useEu4Meta, useSaveFilename } from "../../store";
+import { useEu4Meta, useIsServerSaveFile, useSaveFilename } from "../../store";
+import { useCampaignNavigation } from "@/features/campaign/CampaignProvider";
+import { formatLongDate } from "@/features/timeline/date";
 import { UploadDrawerContent } from "./UploadDrawerContent";
+import { isUploading, useUploads } from "./uploadQueue";
 import { Sheet } from "@/components/Sheet";
-import { Link } from "@/components/Link";
-import type { SavePostResponse } from "@/server-lib/models";
 
+/** The sidebar entry of the upload sheet. Its icon has a dot while saves are uploaded. */
 export const UploadSideBarButton = ({ children, ...props }: SideBarButtonProps) => {
-  const fileUpload = useFileUpload();
+  const uploading = useUploads((state) => isUploading(state.run));
   return (
     <Sheet modal={false}>
       <Sheet.Trigger asChild>
-        <SideBarButton {...props}>{children}</SideBarButton>
+        <SideBarButton
+          {...props}
+          className={cx(props.className, "relative")}
+          aria-label={uploading ? "Upload save, uploading" : undefined}
+        >
+          {children}
+          <span
+            aria-hidden
+            className={cx(
+              "absolute top-1.5 right-2.5 size-2 rounded-full bg-sky-400",
+              !uploading && "hidden",
+            )}
+          />
+        </SideBarButton>
       </Sheet.Trigger>
       <Sheet.Content
         side="right"
@@ -27,10 +40,10 @@ export const UploadSideBarButton = ({ children, ...props }: SideBarButtonProps) 
         <SideBarContainerProvider>
           <Sheet.Header className="z-10 items-center px-4 pb-4 shadow-md">
             <Sheet.Close />
-            <UploadDrawerTitle progress={fileUpload.progress} response={fileUpload.data} />
+            <UploadDrawerTitle />
           </Sheet.Header>
           <Sheet.Body className="px-4 py-6">
-            <UploadDrawerContent fileUpload={fileUpload} />
+            <UploadDrawerContent />
           </Sheet.Body>
         </SideBarContainerProvider>
       </Sheet.Content>
@@ -38,33 +51,19 @@ export const UploadSideBarButton = ({ children, ...props }: SideBarButtonProps) 
   );
 };
 
-export const UploadDrawerTitle = ({
-  progress,
-  response,
-}: {
-  progress?: number;
-  response?: SavePostResponse;
-}) => {
+const UploadDrawerTitle = () => {
   const meta = useEu4Meta();
+  const nav = useCampaignNavigation();
+  const open = nav?.line[nav.openIndex];
   const filename = useSaveFilename();
+  const uploaded = useIsServerSaveFile();
   return (
     <div className="flex w-full items-center gap-2">
       <SaveMode mode={meta.mode} />
-      <Sheet.Title>Upload {filename}</Sheet.Title>
+      <Sheet.Title>
+        {uploaded ? "Upload" : `Upload ${open ? formatLongDate(open.date) : filename}`}
+      </Sheet.Title>
       <HelpTooltip help="Upload the save to PDX Tools servers so you can share a link with the world" />
-      <span className="grow">
-        {progress !== undefined && <ProgressBar height={30} value={progress} />}
-        {response ? (
-          <Alert key={response.save_id} className="px-2 py-1" variant="success">
-            <Alert.Description>
-              {`Save successfully uploaded! `}
-              <Link className="font-bold" href={`/eu4/saves/${response.save_id}`}>
-                Permalink
-              </Link>
-            </Alert.Description>
-          </Alert>
-        ) : null}
-      </span>
     </div>
   );
 };

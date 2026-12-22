@@ -1,9 +1,11 @@
 import { useEffect, useEffectEvent } from "react";
+import { localSaveInput, localSaveRegistry } from "@/features/campaign/localSaves";
+import { extensionType, useEngineActions } from "@/features/engine/engineStore";
 import { useSaveOpener } from "@/features/engine/hooks/useFilePublisher";
 import { captureException } from "@/lib/captureException";
 import { getErrorMessage } from "@/lib/getErrorMessage";
 import { toast } from "@/lib/toast";
-import { holdImport, isImportId, stagedSaves, sweepImports } from "./staging";
+import { holdImport, isImportId, removeImport, stagedSaves, sweepImports } from "./staging";
 
 /**
  * Open the saves the import page staged, named by `#import=<id>`, and remove
@@ -11,6 +13,7 @@ import { holdImport, isImportId, stagedSaves, sweepImports } from "./staging";
  */
 export function useStagedImport() {
   const openSave = useSaveOpener();
+  const { fileInput } = useEngineActions();
   const openStaged = useEffectEvent(async (id: string) => {
     const saves = await stagedSaves(id);
     if (saves === null || saves.length === 0) {
@@ -20,13 +23,25 @@ export function useStagedImport() {
       });
       return;
     }
-    // Files rather than handles, so the viewer does not offer to watch a copy
-    // that never changes. The program sent the save to open first.
-    const files = await Promise.all(saves.map((save) => save.getFile()));
-    openSave(
-      files.map((file) => ({ kind: "file", file })),
-      "first",
+    // The program sent the save to open first. The time of a file is when it was staged, so
+    // each counts as written before the one sent ahead of it.
+    const staged = await Promise.all(saves.map((save) => save.getFile()));
+    const files = staged.map(
+      (file, i) => new File([file], file.name, { lastModified: staged[0].lastModified - i }),
     );
+    if (extensionType(files[0].name) !== "eu4") {
+      openSave(
+        files.map((file) => ({ kind: "file", file })),
+        "first",
+      );
+      return;
+    }
+
+    // The viewer gets the browser's own copy, so the staged saves can go once all have one.
+    const reads = localSaveRegistry.register("eu4", files).map((x) => x.read);
+    fileInput(localSaveInput("eu4", (await reads[0])?.file ?? files[0]));
+    const read = await Promise.all(reads);
+    if (read.every((entry) => entry?.kept)) await removeImport(id);
   });
 
   useEffect(() => {

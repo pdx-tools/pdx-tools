@@ -1,408 +1,370 @@
 import { beforeEach, expect, it, vi } from "vitest";
+import type { WatchFolder } from "./watchFolder";
 
 const mocks = vi.hoisted(() => ({
-  worker: { eu4Reparse: vi.fn(), eu4GetCountries: vi.fn(async () => []) },
-  importWrite: vi.fn(),
-  readUploads: vi.fn(),
-  /** The campaign of a file's contents; a save that the game still writes throws. */
-  readIdentity: vi.fn(async (_game: string, file: File) => {
-    const text = await file.text();
-    if (text === "partial") throw new Error("eof");
-    return { playthroughId: text, date: { year: 1500, month: 1, day: 1 } };
-  }),
+  worker: {
+    eu4Follow: vi.fn(),
+    eu4GetCountries: vi.fn(async () => []),
+    // The saves are on one line.
+    eu4SaveTree: async (histories: unknown[]) => histories.map((_, i) => (i > 0 ? i - 1 : null)),
+  },
+  thinCopies: vi.fn(),
+  /** Names of the copies that the watch kept. */
+  watched: new Set<string>(),
+  collectSave: vi.fn(),
+  write: vi.fn(async (folder: WatchFolder) => void (mocks.stored = folder)),
+  stored: null as WatchFolder | null,
 }));
 vi.mock("@/features/campaign/reader", () => ({
-  readSaveIdentity: (game: string, file: File) => mocks.readIdentity(game, file),
+  readSave: () => {},
+  collectSave: mocks.collectSave,
+  SaveParseError: class extends Error {},
+}));
+vi.mock("@/features/campaign/keptSaves", async (original) => ({
+  ...(await original<object>()),
+  thinCopies: mocks.thinCopies,
 }));
 vi.mock("./worker/getEu4Worker", () => ({ getEu4Worker: () => mocks.worker }));
-vi.mock("./analysis/analyzeCampaign", () => ({
-  analyzeEu4Campaign: (...args: unknown[]) => mocks.readUploads(...args),
-  importEu4Write: (...args: unknown[]) => mocks.importWrite(...args),
+vi.mock("./watchFolder", () => ({
+  writeWatchFolder: mocks.write,
+  advanceWatchFolder: async (folder: WatchFolder) => (mocks.stored = folder),
+  forgetWatchFolder: async () => (mocks.stored = null),
 }));
 vi.mock("./store", () => ({ useEu4Context: () => null }));
 vi.mock("@/features/campaign/CampaignProvider", () => ({ useCampaignNavigation: () => null }));
-vi.mock("@/lib/toast", () => ({ toast: { info: vi.fn() } }));
 vi.mock("@/lib/events", () => ({ emitEvent: () => {} }));
 vi.mock("@/lib/captureException", () => ({ captureException: () => {} }));
-import { analysisAdmission } from "@/features/campaign/analysis/admission";
-import { localSaveRegistry } from "@/features/campaign/localSaves";
-import type { LocalSaveRef, OpenSave } from "@/features/campaign/types";
-import { fileVersion } from "@/features/campaign/types";
-import type { Eu4SnapshotDescriptor } from "./analysis/analysisTypes";
-import { readEu4Uploads } from "./analysis/analyzeSaves";
-import { useEu4History } from "./analysis/store";
-import { readWrite, startWatching, stopWatching, useEu4Watch } from "./campaignWatch";
+import { SaveParseError } from "@/features/campaign/reader";
+import { campaignEntries, localSaveRegistry } from "@/features/campaign/localSaves";
+import type { OpenSave, PlaythroughId } from "@/features/campaign/types";
+import {
+  holdMap,
+  look,
+  saveShown,
+  startWatching,
+  stopWatching,
+  useEu4Watch,
+} from "./campaignWatch";
 import type { Eu4Store } from "./store";
 
-const descriptor = (id: string, dateSort: number) =>
-  ({ id, campaignId: "c", dateSort }) as Eu4SnapshotDescriptor;
+const C = "c" as PlaythroughId;
+const BEGUN = 1_000_000;
 
-/** The game's file: what the next read gets, or a failure. */
-let file: () => Promise<File>;
-const handle = { getFile: () => file() } as unknown as FileSystemFileHandle;
-/** The file version that the viewer shows, and its input. */
-let shown: ReturnType<typeof fileVersion> | null;
-let shownInput: unknown;
-const store = {
-  getState: () => ({
-    save: { fileVersion: shown, input: shownInput },
-    actions: {
-      updateSave: async (x: { fileVersion: typeof shown; input: unknown }) => {
-        shown = x.fileVersion;
-        shownInput = x.input;
-      },
-    },
-  }),
-} as unknown as Eu4Store;
-
-/** Watch the file as the player opened it, and return a poll of it. */
-async function watch() {
-  const opened = new File(["1500"], "autosave.eu4", { lastModified: 1 });
-  const [entry] = await localSaveRegistry.register("eu4", [
-    { kind: "handle", name: "autosave.eu4", file: handle },
-  ]);
-  shown = fileVersion(opened);
-  shownInput = entry.ref;
-  const open = {
-    playthroughId: "c",
-    source: { kind: "local", entryId: entry.id, ref: entry.ref, fileVersion: shown },
-  } as unknown as OpenSave;
-  await startWatching(open);
-  const context = { store, open, opening: null };
-  return { entry, poll: () => readWrite(() => context) };
-}
-
-/** The game wrote the file again, at this time. */
-const writes = (lastModified: number) => {
-  file = async () => new File([String(lastModified)], "autosave.eu4", { lastModified });
-};
-
+/** The browser's copy of each write that was read, by its time. */
+const copies = new Map<number, File>();
 beforeEach(() => {
-  useEu4History.getState().removeSnapshots();
-  useEu4History.setState({ pausedCampaigns: {} });
-  mocks.worker.eu4Reparse.mockReset();
-  mocks.importWrite.mockReset();
-  mocks.readIdentity.mockClear();
-});
-
-it("starts a watch run at the point that analysis read before the watch", async () => {
-  const { entry, poll } = await watch();
-  writes(2);
-  mocks.worker.eu4Reparse.mockResolvedValue({ kind: "replaced" });
-  useEu4History.getState().add([descriptor("a", 15100101)], {
-    [entry.id]: { snapshotId: "a", version: { size: 1, lastModified: 2 } },
+  vi.useFakeTimers({ toFake: ["Date"], now: BEGUN });
+  vi.stubGlobal("navigator", { storage: { persist: async () => true } });
+  for (const id of [C, "x" as PlaythroughId]) localSaveRegistry.remove("eu4", id);
+  copies.clear();
+  mocks.watched.clear();
+  mocks.thinCopies.mockReset().mockImplementation(async (_id, choose) => {
+    const chosen = choose(mocks.watched);
+    for (const name of chosen ?? []) mocks.watched.delete(name);
+    return chosen !== null;
   });
-  await poll();
-  const first = useEu4Watch.getState().watching!.watch;
-  expect(useEu4History.getState().points.a.watch).toBe(first);
-
-  // A second run on the same file starts at that point too.
-  stopWatching();
-  const again = await watch();
-  await again.poll();
-  const second = useEu4Watch.getState().watching!.watch;
-  expect(second).not.toBe(first);
-  expect(useEu4History.getState().points.a.watch).toBe(second);
-  expect(mocks.importWrite).not.toHaveBeenCalled();
-});
-
-it("keeps no figures while the campaign is paused", async () => {
-  const { poll } = await watch();
-  useEu4History.getState().pauseAnalysis("c");
-  writes(2);
-  mocks.worker.eu4Reparse.mockResolvedValue({
-    kind: "updated",
-    fileVersion: { size: 1, lastModified: 2 },
+  mocks.worker.eu4Follow
+    .mockReset()
+    .mockImplementation(async (_held, _file, proceed) => ((await proceed()) ? {} : null));
+  // A file has its campaign as its contents. The game still writes a partial one.
+  mocks.collectSave.mockReset().mockImplementation(async (file: File, wanted) => {
+    const playthroughId = await file.text();
+    if (playthroughId === "partial") throw new SaveParseError("eof");
+    const identity = { playthroughId, date: { year: 1500, month: 1, day: 1 } };
+    if (wanted && playthroughId !== wanted) return null;
+    const copy = new File([file], file.name, { lastModified: file.lastModified });
+    copies.set(file.lastModified, copy);
+    const kept = { file: copy, copyName: `${file.lastModified}` };
+    mocks.watched.add(kept.copyName);
+    return { identity, hash: `${file.lastModified}`, history: new Uint8Array(), kept };
   });
-  await poll();
-  expect(mocks.worker.eu4Reparse).toHaveBeenCalledOnce();
-  expect(mocks.importWrite).not.toHaveBeenCalled();
 });
 
-it("stops watching when the file holds another campaign", async () => {
-  const { poll } = await watch();
-  writes(2);
-  mocks.worker.eu4Reparse.mockResolvedValue({ kind: "otherCampaign" });
-  await poll();
-  expect(useEu4Watch.getState().watching).toBeNull();
-  expect(mocks.importWrite).not.toHaveBeenCalled();
-});
-
-it("waits for a file that can't be read or is being written, and reads its next write", async () => {
-  const { poll } = await watch();
-  const watching = () => useEu4Watch.getState().watching!;
-
-  file = () => Promise.reject(new DOMException("gone", "NotFoundError"));
-  await poll();
-  expect(watching().unreadable).toBe(true);
-
-  // The game writes the file: the view and analysis fail on it, and are not asked again.
-  writes(2);
-  mocks.worker.eu4Reparse.mockRejectedValue(Error("eof"));
-  mocks.importWrite.mockResolvedValue({ kind: "failed", error: "eof" });
-  await poll();
-  await poll();
-  expect(watching()).toMatchObject({ unreadable: false, writing: true, lastWrite: 2 });
-  expect(mocks.worker.eu4Reparse).toHaveBeenCalledOnce();
-  expect(mocks.importWrite).toHaveBeenCalledOnce();
-
-  // Its next write reads.
-  writes(3);
-  mocks.worker.eu4Reparse.mockResolvedValue({
-    kind: "updated",
-    fileVersion: { size: 1, lastModified: 3 },
-  });
-  mocks.importWrite.mockResolvedValue({ kind: "kept" });
-  await poll();
-  expect(watching()).toMatchObject({ writing: false, lastWrite: 3 });
-  expect(mocks.importWrite).toHaveBeenCalledTimes(2);
-});
-
-/** A save folder whose files hold the campaign that they name, written at a time. */
+/** Watch a folder while a save of the campaign from before the watch is open. */
 async function watchFolder() {
-  const files = new Map<string, File>();
-  const write = (name: string, campaign: string, lastModified: number) =>
-    files.set(name, new File([campaign], name, { lastModified }));
-  const handleOf = (name: string) =>
-    ({
-      kind: "file",
-      name,
-      getFile: async () => files.get(name)!,
-      isSameEntry: async (other: FileSystemFileHandle) => other.name === name,
-    }) as unknown as FileSystemFileHandle;
-  const access = { lost: false };
+  /** The files by name, and null for one that the game has locked. */
+  const files = new Map<string, File | null>();
+  const write = (name: string, campaign: string, lastModified: number) => {
+    const file = new File([campaign], name, { lastModified });
+    files.set(name, file);
+    return file;
+  };
+  let listings = 0;
   const folder = {
+    name: "save games",
     async *values() {
-      if (access.lost) throw new DOMException("Denied", "NotAllowedError");
-      for (const name of files.keys()) yield handleOf(name);
+      listings++;
+      for (const [name, file] of files) {
+        const getFile = async () =>
+          file ?? Promise.reject(new DOMException("", "NotReadableError"));
+        yield { kind: "file", name, getFile };
+      }
     },
   } as unknown as FileSystemDirectoryHandle;
 
-  write("mp.eu4", "c", 10);
-  // A save from before the watch is not followed.
-  write("autosave.eu4", "c", 12);
-  const [entry] = await localSaveRegistry.register("eu4", [
-    { kind: "handle", name: "mp.eu4", file: handleOf("mp.eu4") },
+  /** The save on screen. */
+  const screen = { file: new File(["c"], "open.eu4", { lastModified: 10 }) };
+  const show = (file: File) => {
+    screen.file = file;
+    saveShown(context().open);
+  };
+  const date = { year: 1499, month: 1, day: 1 };
+  localSaveRegistry.add("eu4", [
+    { file: screen.file, identity: { playthroughId: C, date }, kept: "10" },
   ]);
-  shown = fileVersion(files.get("mp.eu4")!);
-  const watching = () => useEu4Watch.getState().watching!;
-  // The open save is the store's input, as in the app.
-  shownInput = entry.ref;
-  const open = () =>
-    ({
-      playthroughId: "c",
-      source: localSaveRegistry.sourceFor("eu4", shownInput as LocalSaveRef, shown),
-    }) as unknown as OpenSave;
-  await startWatching(open(), folder);
-  mocks.worker.eu4Reparse.mockImplementation(async (_held, _handle, file: File) => ({
-    kind: "updated",
-    fileVersion: fileVersion(file),
-  }));
-  mocks.importWrite.mockResolvedValue({ kind: "kept" });
-  const poll = () => readWrite(() => ({ store, open: open(), opening: null }));
-  return { write, watching, poll, access };
+  const store = {
+    getState: () => ({
+      actions: { updateSave: async ({ file }: { file: File }) => show(file) },
+    }),
+  } as unknown as Eu4Store;
+  const context = () => ({
+    store,
+    open: { playthroughId: C, source: localSaveRegistry.sourceFor(screen.file) } as OpenSave,
+    openKey: "local:open",
+    opening: null as string | null,
+  });
+  show(screen.file);
+  await startWatching(folder, C);
+  /** Look twice, as a file is read once it stays as it is. */
+  const looks = async (view = context) => {
+    await look(view);
+    vi.setSystemTime(Date.now() + 1000);
+    await look(view);
+  };
+  return { files, write, looks, screen, show, context, listings: () => listings };
 }
 
-it("says that a folder can't be read, and follows it again once it can", async () => {
-  const { write, watching, poll, access } = await watchFolder();
-  access.lost = true;
-  await poll();
-  expect(watching().unreadable).toBe(true);
+/** The names of the files that the next page load does not read again. */
+const seen = () => [...mocks.stored!.seen].map((x) => x.split("~")[2]);
+/** The names of the files that were read, in order. */
+const read = () => mocks.collectSave.mock.calls.map(([file]) => file.name);
 
-  access.lost = false;
-  write("autosave.eu4", "c", 20);
-  await poll();
-  expect(watching()).toMatchObject({ unreadable: false, name: "autosave.eu4" });
+/** When the game wrote each listed save of the campaign. */
+const listed = () =>
+  campaignEntries(localSaveRegistry.entries(), "eu4", C).map((x) => x.file.lastModified);
+
+it("does not watch a folder that it cannot store", async () => {
+  stopWatching();
+  mocks.write.mockRejectedValueOnce(new DOMException("", "QuotaExceededError"));
+  await expect(watchFolder()).rejects.toThrow();
+  expect(useEu4Watch.getState().watching).toBeNull();
 });
 
-it("moves the open save to the newest save of the campaign in its folder", async () => {
-  const { write, watching, poll } = await watchFolder();
-  await poll();
-  expect(mocks.worker.eu4Reparse).not.toHaveBeenCalled();
-
-  // The newest save of the campaign wins, and a save of another game is read once.
-  write("mp.eu4", "c", 15);
-  write("autosave.eu4", "c", 20);
-  write("other.eu4", "x", 30);
-  await poll();
-  // The move keeps its figures in the same poll.
-  expect(mocks.importWrite.mock.lastCall?.[0]).toMatchObject({ name: "autosave.eu4" });
-  await poll();
-  expect(mocks.worker.eu4Reparse).toHaveBeenCalledOnce();
-  expect(mocks.worker.eu4Reparse.mock.calls[0][0]).toMatchObject({ name: "mp.eu4" });
-  expect(mocks.worker.eu4Reparse.mock.calls[0].slice(3)).toEqual(["c", true]);
-  expect(watching().name).toBe("autosave.eu4");
-  expect(shownInput).toMatchObject({ kind: "handle", name: "autosave.eu4" });
-  expect(mocks.readIdentity.mock.calls.filter(([, f]) => f.name === "other.eu4")).toHaveLength(1);
-});
-
-it("reads a save of the folder again when the game writes the rest of it", async () => {
-  const { write, watching, poll } = await watchFolder();
-  write("autosave.eu4", "partial", 20);
-  await poll();
-  await poll();
-  expect(mocks.worker.eu4Reparse).not.toHaveBeenCalled();
-  write("autosave.eu4", "c", 21);
-  await poll();
-  expect(watching().name).toBe("autosave.eu4");
-});
-
-it("does not move the open save once the player stops the watch", async () => {
-  const { write, poll } = await watchFolder();
-  write("autosave.eu4", "c", 20);
-  mocks.readIdentity.mockImplementationOnce(async () => {
-    stopWatching();
-    return { playthroughId: "c", date: { year: 1500, month: 1, day: 1 } };
-  });
-  await poll();
-  expect(mocks.worker.eu4Reparse).not.toHaveBeenCalled();
-});
-
-it("keeps reading the figures of a write that the view failed on", async () => {
-  const { poll } = await watch();
-  writes(2);
-  mocks.worker.eu4Reparse.mockRejectedValue(Error("oom"));
-  mocks.importWrite.mockResolvedValueOnce({ kind: "busy" }).mockResolvedValueOnce({ kind: "kept" });
-  await poll();
-  await poll();
-  expect(mocks.worker.eu4Reparse).toHaveBeenCalledOnce();
-  expect(mocks.importWrite).toHaveBeenCalledTimes(2);
-});
-
-it("reads the figures of a write between two batches of uploads, unless the first paused", async () => {
-  const { poll } = await watch();
-  mocks.worker.eu4Reparse.mockResolvedValue({ kind: "replaced" });
-  const imports: string[] = [];
-  /** As each import does, hold the lease, which throws while another import has it. */
-  const importing = async (name: string, during = async () => {}) => {
-    const lease = analysisAdmission().acquireImport();
-    imports.push(name);
-    await during();
-    lease.release();
-  };
-  mocks.importWrite.mockImplementation(async () => {
-    await importing("write");
-    return { kind: "kept" };
-  });
-  /** The game writes the file during the first of two batches. */
-  const read = async (lastModified: number, endBatch = () => {}) => {
-    imports.length = 0;
-    let polled: Promise<void> | undefined;
-    const batches = [
-      async () => {
-        writes(lastModified);
-        polled = poll();
-        // Until the write waits for the batch.
-        await new Promise((resolve) => setTimeout(resolve));
-        endBatch();
-      },
-      async () => {},
-    ];
-    mocks.readUploads.mockImplementation(() => importing("uploads", batches.shift()));
-    const next = () => (batches.length ? [{ saveId: "u", name: "u.eu4" }] : []);
-    await readEu4Uploads("c", next, new AbortController().signal);
-    await polled;
-    return imports;
-  };
-  expect(await read(2)).toEqual(["uploads", "write", "uploads"]);
-  expect(await read(3, () => useEu4History.getState().pauseAnalysis("c"))).toEqual(["uploads"]);
-});
-
-it("follows the game during a long import, and then reads the figures of the last write", async () => {
-  vi.useFakeTimers({ toFake: ["setTimeout"] });
-  const { poll } = await watch();
-  mocks.worker.eu4Reparse.mockImplementation(async (_held, _handle, file: File) => ({
-    kind: "updated",
-    fileVersion: fileVersion(file),
-  }));
-  mocks.importWrite.mockImplementation(async () => {
-    if (lease.active()) return { kind: "busy" };
-    return { kind: "kept" };
-  });
-  const lease = analysisAdmission().acquireImport();
-  for (const lastModified of [2, 3]) {
-    writes(lastModified);
-    const polled = poll();
-    await vi.advanceTimersByTimeAsync(5000);
-    await polled;
-    expect(shown?.lastModified).toBe(lastModified);
+it("lists each write of one file as its own save, which stays as it was", async () => {
+  const { write, looks, screen } = await watchFolder();
+  await looks();
+  for (const time of [BEGUN + 1, BEGUN + 2]) {
+    write("ironman.eu4", "c", time);
+    await looks();
+    expect(screen.file).toBe(copies.get(time));
   }
-  mocks.importWrite.mockClear();
-  const polled = poll();
-  lease.release();
-  await polled;
-  vi.useRealTimers();
-  expect(mocks.importWrite).toHaveBeenCalledOnce();
-  expect(mocks.importWrite.mock.calls[0][1]).toMatchObject({ lastModified: 3 });
+  expect(listed()).toEqual([10, BEGUN + 1, BEGUN + 2]);
+  expect(localSaveRegistry.sourceFor(copies.get(BEGUN + 1)!).entryId).not.toBeNull();
 });
 
-it("reads the figures of a dropped file that starts a folder watch", async () => {
-  const dropped = new File(["c"], "ita2.eu4", { lastModified: 5 });
-  const [entry] = await localSaveRegistry.register("eu4", [{ kind: "file", file: dropped }]);
-  shown = fileVersion(dropped);
-  const open = {
-    playthroughId: "c",
-    source: { kind: "local", entryId: entry.id, ref: entry.ref, fileVersion: shown },
-  } as unknown as OpenSave;
-  const folder = { async *values() {} } as unknown as FileSystemDirectoryHandle;
-  await startWatching(open, folder);
-  mocks.importWrite.mockResolvedValue({ kind: "kept" });
-  await readWrite(() => ({ store, open, opening: null }));
-  expect(mocks.worker.eu4Reparse).not.toHaveBeenCalled();
-  expect(mocks.importWrite.mock.calls[0].slice(0, 5)).toEqual([
-    entry,
-    dropped,
-    "c",
-    useEu4Watch.getState().watching!.watch,
-    true,
-  ]);
+it("reads the newest save first, and of older ones only those of the campaign", async () => {
+  const { write, looks, screen, listings } = await watchFolder();
+  write("a.eu4", "c", 1);
+  write("b.eu4", "c", 20);
+  write("other.eu4", "x", 5);
+  await looks();
+  expect(mocks.collectSave.mock.calls.map(([file]) => file.lastModified)).toEqual([20, 5, 1]);
+  expect([...copies.keys()]).toEqual([20, 1]);
+  // The game did not write these since the watch began, so the map stays.
+  expect(screen.file.lastModified).toBe(10);
+  expect(seen()).toEqual(["b.eu4", "other.eu4", "a.eu4"]);
+  // One for each look, however many saves there are to read.
+  expect(listings()).toBe(2);
 });
 
-it("moves the watch to a newer save that the view fails on, and the view takes its next write", async () => {
-  const { write, watching, poll } = await watchFolder();
-  // The game still writes the autosave: its header reads, the full save does not.
-  write("autosave.eu4", "c", 20);
-  mocks.worker.eu4Reparse.mockRejectedValueOnce(Error("eof"));
-  await poll();
-  await poll();
-  expect(watching()).toMatchObject({ name: "autosave.eu4" });
-  expect(shownInput).toMatchObject({ name: "mp.eu4" });
-  expect(mocks.importWrite.mock.lastCall?.[0]).toMatchObject({ name: "autosave.eu4" });
-  expect(mocks.worker.eu4Reparse).toHaveBeenCalledOnce();
-
-  write("autosave.eu4", "c", 21);
-  await poll();
-  expect(mocks.worker.eu4Reparse.mock.lastCall?.[0]).toMatchObject({ name: "mp.eu4" });
-  expect(mocks.worker.eu4Reparse.mock.lastCall?.slice(3)).toEqual(["c", true]);
-  expect(shownInput).toMatchObject({ name: "autosave.eu4" });
+it("reads each file that is new to the folder, whatever its time", async () => {
+  const { write, looks, screen } = await watchFolder();
+  // The clock of the PC was ahead.
+  write("future.eu4", "x", BEGUN * 9);
+  await looks();
+  write("autosave.eu4", "x", BEGUN + 1);
+  write("copied in.eu4", "c", 5);
+  await looks();
+  expect(read()).toEqual(["future.eu4", "autosave.eu4", "copied in.eu4"]);
+  expect([...copies.keys()]).toEqual([BEGUN * 9, BEGUN + 1, 5]);
+  expect(listed()).toEqual([5, 10]);
+  expect(screen.file.lastModified).toBe(10);
 });
 
-it("stops the view following once the player opens another save", async () => {
-  const { write, watching, poll } = await watchFolder();
-  write("autosave.eu4", "c", 20);
-  await poll();
-  expect(shownInput).toMatchObject({ name: "autosave.eu4" });
-
-  const [other] = await localSaveRegistry.register("eu4", [
-    { kind: "file", file: new File(["c"], "old.eu4") },
-  ]);
-  shownInput = other.ref;
-  write("autosave.eu4", "c", 25);
-  await poll();
-  write("mp.eu4", "c", 30);
-  await poll();
-  expect(watching().name).toBe("mp.eu4");
-  expect(mocks.importWrite).toHaveBeenCalledTimes(3);
-  expect(mocks.worker.eu4Reparse).toHaveBeenCalledOnce();
-  expect(shownInput).toBe(other.ref);
+it("does not read an autosave again that the game renames", async () => {
+  const { files, write, looks } = await watchFolder();
+  await looks();
+  const rotate = () => {
+    for (const [from, to] of [
+      ["old_autosave.eu4", "older_autosave.eu4"],
+      ["autosave.eu4", "old_autosave.eu4"],
+    ]) {
+      const file = files.get(from);
+      if (file) write(to, "c", file.lastModified);
+    }
+  };
+  for (const time of [1, 2, 3, 4]) {
+    rotate();
+    write("autosave.eu4", "c", BEGUN + time);
+    await looks();
+  }
+  expect(read()).toEqual(Array(4).fill("autosave.eu4"));
+  expect(seen().toSorted()).toEqual(["autosave.eu4", "old_autosave.eu4", "older_autosave.eu4"]);
 });
 
-it("moves the watch to a newer save that a step to another save kept the view from", async () => {
-  const { write, watching, poll } = await watchFolder();
-  write("autosave.eu4", "c", 20);
-  // The player steps to another save while the worker reads the autosave.
-  mocks.worker.eu4Reparse.mockResolvedValueOnce({ kind: "replaced" });
-  await poll();
-  expect(watching().name).toBe("autosave.eu4");
-  expect(shownInput).toMatchObject({ name: "mp.eu4" });
+it("waits for the rest of a save, and passes over a file that stays broken", async () => {
+  const { write, looks, context } = await watchFolder();
+  write("autosave.eu4", "partial", BEGUN + 1);
+  expect(await look(context)).toBe(true);
+  expect(mocks.collectSave).not.toHaveBeenCalled();
+  write("autosave.eu4", "c", BEGUN + 2);
+  await looks();
+  expect(listed()).toEqual([10, BEGUN + 2]);
+
+  write("autosave.eu4", "partial", BEGUN + 3);
+  await looks();
+  await looks();
+  expect(mocks.collectSave).toHaveBeenCalledTimes(2);
+  expect(seen()).toEqual(["autosave.eu4"]);
+});
+
+it("tries a file that it could not read again, and stores what it did with the others", async () => {
+  const { write, looks, context } = await watchFolder();
+  // The game has it locked.
+  const locked = write("locked.eu4", "c", BEGUN + 1);
+  const slice = vi.spyOn(locked, "slice").mockImplementation(() => {
+    throw new DOMException("locked", "NotReadableError");
+  });
+  mocks.collectSave.mockRejectedValueOnce(new DOMException("locked", "NotReadableError"));
+  write("a.eu4", "c", 2);
+  await looks();
+  expect(seen()).toEqual(["a.eu4"]);
+  slice.mockRestore();
+  // The file is fine, but the reader fails. Only a file that the game still writes is urgent.
+  mocks.collectSave.mockRejectedValueOnce(new Error("no answer"));
+  expect(await look(context)).toBe(false);
+  expect(seen()).toEqual(["a.eu4"]);
+
+  // The storage is full: the save is listed, and only the next page load tries again.
+  mocks.collectSave.mockResolvedValueOnce({
+    identity: { playthroughId: C, date: { year: 1501, month: 1, day: 1 } },
+    kept: null,
+  });
+  await looks();
+  const { entryId } = localSaveRegistry.sourceFor(locked);
+  expect(localSaveRegistry.get(entryId!)).toMatchObject({ kept: false });
+  expect(seen()).toEqual(["a.eu4"]);
+  expect(mocks.collectSave).toHaveBeenCalledTimes(4);
+});
+
+it("reads a save on which the reader fails twice only", async () => {
+  const { write, looks } = await watchFolder();
+  mocks.collectSave.mockRejectedValue(new Error("out of memory"));
+  write("huge.eu4", "c", BEGUN + 1);
+  await looks();
+  await looks();
+  await looks();
+  expect(read()).toEqual(["huge.eu4", "huge.eu4"]);
+  // The next page load tries again.
+  expect(seen()).toEqual([]);
+});
+
+it("ends a look when the view closes, and goes on for the watched campaign in another view", async () => {
+  const { write, looks, context } = await watchFolder();
+  write("a.eu4", "c", 1);
+  write("b.eu4", "c", 3);
+  write("other.eu4", "x", 2);
+  await look(context);
+  vi.setSystemTime(Date.now() + 1000);
+  await look(() => (mocks.collectSave.mock.calls.length > 0 ? null : context()));
+  expect(read()).toEqual(["b.eu4"]);
+  const other = { ...context().open, playthroughId: "x" as PlaythroughId };
+  await looks(() => ({ ...context(), open: other }));
+  expect(read()).toEqual(["b.eu4", "other.eu4", "a.eu4"]);
+  expect([...copies.keys()]).toEqual([3, 1]);
+  expect(seen()).toHaveLength(3);
+});
+
+it("does not read a file again that was locked for a while", async () => {
+  const { files, write, looks } = await watchFolder();
+  const file = write("a.eu4", "c", 1);
+  await looks();
+  files.set("a.eu4", null);
+  await looks();
+  files.set("a.eu4", file);
+  await looks();
+  // The game renames it, and has the next one locked while it writes.
+  write("old_a.eu4", "c", 1);
+  files.set("a.eu4", null);
+  await looks();
+  expect(read()).toEqual(["a.eu4"]);
+});
+
+it("follows the game, but not while a save opens or the Upload sheet is open", async () => {
+  const { write, looks, screen, context } = await watchFolder();
+  write("autosave.eu4", "c", BEGUN + 1);
+  const opening = () => ({ ...context(), opening: "local:other" });
+  await look(opening);
+  vi.setSystemTime(Date.now() + 1000);
+  await look(opening);
+  let release = () => {};
+  // The step failed, so the map would catch up, but the player opens the sheet during the parse.
+  mocks.worker.eu4Follow.mockImplementationOnce(async (_held, _file, proceed) => {
+    release = holdMap();
+    return (await proceed()) ? {} : null;
+  });
+  await looks();
+  expect(screen.file.lastModified).toBe(10);
+  release();
+  await looks();
+  expect(screen.file.lastModified).toBe(BEGUN + 1);
+  expect(useEu4Watch.getState().watching?.followed).toBe(
+    localSaveRegistry.sourceFor(screen.file).entryId,
+  );
+});
+
+it("deletes older copies of its own, but not under the Upload sheet", async () => {
+  const { write, looks, screen } = await watchFolder();
+  const times = Array.from({ length: 16 }, (_, i) => BEGUN + 1 + i);
+  const release = holdMap();
+  for (const time of times) {
+    write("autosave.eu4", "c", time);
+    await looks();
+  }
+  expect(listed()).toEqual([10, ...times]);
+  release();
+  await looks();
+  // The one that the player gave, the first of the next year, and the last 12.
+  const left = [times[0], ...times.slice(4)];
+  expect(listed()).toEqual([10, ...left]);
+  expect([...mocks.watched]).toEqual(left.map(String));
+  expect(screen.file.lastModified).toBe(times[15]);
+});
+
+it("follows only from a save that was the latest when it was put on screen", async () => {
+  const { write, looks, screen, show } = await watchFolder();
+  const [earlier] = localSaveRegistry.entries();
+  write("autosave.eu4", "c", BEGUN + 1);
+  await looks();
+  // The player opens the earlier save, and later the latest one again.
+  show(earlier.file);
+  write("autosave.eu4", "c", BEGUN + 2);
+  await looks();
+  expect(screen.file.lastModified).toBe(10);
+  show(copies.get(BEGUN + 2)!);
+  write("autosave.eu4", "c", BEGUN + 3);
+  await looks();
+  expect(screen.file.lastModified).toBe(BEGUN + 3);
+});
+
+it("follows past a save that the parser fails on", async () => {
+  const { write, looks, screen } = await watchFolder();
+  mocks.worker.eu4Follow.mockRejectedValueOnce(new Error("bad gamestate"));
+  write("autosave.eu4", "c", BEGUN + 1);
+  await looks();
+  await looks();
+  expect(mocks.worker.eu4Follow).toHaveBeenCalledOnce();
+  write("autosave.eu4", "c", BEGUN + 2);
+  await looks();
+  expect(screen.file.lastModified).toBe(BEGUN + 2);
 });

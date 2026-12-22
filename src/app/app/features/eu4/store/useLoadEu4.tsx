@@ -17,10 +17,10 @@ import { pdxAbortController } from "@/lib/abortController";
 import { check } from "@/lib/isPresent";
 import { captureException } from "@/lib/captureException";
 import { UnsupportedEnvironmentError } from "@/lib/unsupportedEnvironment";
+import { localSaveRegistry } from "@/features/campaign/localSaves";
 import { campaignTransitions } from "@/features/campaign/transitions";
-import type { LocalSaveRef } from "@/features/campaign/types";
 
-export type Eu4SaveInput = LocalSaveRef | { kind: "server"; saveId: string };
+export type Eu4SaveInput = { kind: "file"; file: File } | { kind: "server"; saveId: string };
 
 type Eu4LoadState = {
   loading: {
@@ -98,8 +98,6 @@ function getSaveInfo(
       return { kind: "async", saveId: save.saveId };
     case "file":
       return { kind: "sync", data: save.file.name };
-    case "handle":
-      return { kind: "sync", data: save.name };
   }
 }
 
@@ -130,6 +128,31 @@ async function loadEu4Save(
     signal.throwIfAborted();
     return result;
   };
+
+  const entryOf = () => {
+    const entryId = save.kind === "file" ? localSaveRegistry.sourceFor(save.file).entryId : null;
+    return entryId === null ? undefined : localSaveRegistry.get(entryId);
+  };
+  /**
+   * Parse the save, or else the browser's copy, as the game can write over the
+   * file. Note one that fails, so that the front page opens another one.
+   */
+  const parsed = <T,>(parse: () => Promise<T>) =>
+    parse()
+      .catch(async (error: unknown) => {
+        const entry = entryOf();
+        if (save.kind !== "file" || !entry?.kept || entry.file === save.file) throw error;
+        // The worker can be at the save that the player opened since.
+        signal.throwIfAborted();
+        await worker.fetchData(save, entry.file);
+        signal.throwIfAborted();
+        return parse();
+      })
+      .catch((error: unknown) => {
+        const entry = entryOf();
+        if (entry && !signal.aborted) localSaveRegistry.parseFailed(entry.id);
+        throw error;
+      });
 
   dispatch({ kind: "start" });
 
@@ -177,9 +200,9 @@ async function loadEu4Save(
     }),
   ]);
 
-  const [, fileVersion] = await initTasks;
+  await initTasks;
   const { version } = await run({
-    fn: () => worker.parseMeta(),
+    fn: () => parsed(() => worker.parseMeta()),
     name: "parsed eu4 metadata",
     progress: 5,
   });
@@ -263,7 +286,7 @@ async function loadEu4Save(
   ]);
 
   const { meta, achievements, defaultSelectedTag } = await run({
-    fn: () => worker.eu4GameParse(dataVersion, gameData, provincesUniqueIndex),
+    fn: () => parsed(() => worker.eu4GameParse(dataVersion, gameData, provincesUniqueIndex)),
     name: "save deserialized",
     progress: 40,
   });
@@ -317,7 +340,6 @@ async function loadEu4Save(
     defaultSelectedCountry: defaultSelectedTag,
     saveInfo,
     input: save,
-    fileVersion,
     carry,
   };
 }

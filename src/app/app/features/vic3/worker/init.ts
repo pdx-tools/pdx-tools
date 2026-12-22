@@ -3,19 +3,8 @@ import { wasm } from "./common";
 
 export const initializeWasm = wasm.initializeModule;
 export async function fetchData(save: Vic3SaveInput) {
-  switch (save.kind) {
-    case "handle": {
-      const file = await save.file.getFile();
-      const data = await file.arrayBuffer();
-      wasm.stash(new Uint8Array(data), { kind: "handle", file: save.file });
-      return;
-    }
-    case "file": {
-      const data = await save.file.arrayBuffer();
-      wasm.stash(new Uint8Array(data), { kind: "file", file: save.file });
-      return;
-    }
-  }
+  const data = await save.file.arrayBuffer();
+  wasm.stash(new Uint8Array(data), save);
 }
 
 export function parseVic3() {

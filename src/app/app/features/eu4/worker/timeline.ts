@@ -18,9 +18,7 @@ export type MapTimelapseItem = {
  * The cursor that steps a timelapse through the save, kept between calls
  * so a forward step replays only the events since the last date. It holds
  * a reference into the save it was built from, so it is only stepped while
- * `save` is still the current one. A new save gets a new cursor; a reparse
- * keeps the same save object, so it drops the cursor explicitly (see
- * `resetTimelineCursor`).
+ * `save` is still the current one. A new save gets a new cursor.
  */
 let cursor:
   | { save: SaveFile; kind: TimelineKind; cursor: TimelineCursor; parts: number }
@@ -47,14 +45,4 @@ export function eu4TimelineAdvance(kind: TimelineKind, day: number): MapTimelaps
   // Political colors double as the country colors, so they come in two parts.
   const country = cursor.parts === 3 ? arr.subarray(part * 2) : primary;
   return transfer({ days, primary, secondary, country }, [arr.buffer]);
-}
-
-/**
- * Drop the cursor. Called in the worker right after a watched save is
- * reparsed in place, so no step can run against a cursor built from the
- * old contents of the same save object.
- */
-export function resetTimelineCursor() {
-  cursor?.cursor.free();
-  cursor = undefined;
 }

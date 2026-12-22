@@ -1,13 +1,6 @@
-import { localSaveRegistry } from "@/features/campaign/localSaves";
-import type { LocalSaveEntry } from "@/features/campaign/localSaves";
-import { heldSnapshots } from "@/features/campaign/analysis/analysisState";
 import type { CampaignAnalysisState } from "@/features/campaign/analysis/analysisState";
 import type { CampaignUpload } from "@/features/campaign/analysis/analyzeCampaign";
-import { isEntryAnalyzed } from "@/features/campaign/analysis/autoAnalysis";
-import {
-  localSaveAnalysisStatus,
-  localSaveSnapshotId,
-} from "@/features/campaign/analysis/saveStatus";
+import { localSaveAnalysisStatus } from "@/features/campaign/analysis/saveStatus";
 import type { SaveAnalysisStatus } from "@/features/campaign/saveAnalysisPresentation";
 import type { CampaignSave } from "@/features/campaign/types";
 import { descriptorDate } from "@/features/campaign/analysis/descriptor";
@@ -15,43 +8,17 @@ import { dayNumber } from "@/features/timeline/date";
 import type { DateComponents } from "@/features/timeline/date";
 import type { Eu4SnapshotDescriptor } from "./analysisTypes";
 
-/** Why the browser has the figures of a save but no file to open. */
-export type FiguresOnlyReason =
-  /** A watched state, which the game wrote over. */
-  | "writtenOver"
-  /** A save whose file this tab does not have. */
-  | "notOpen";
-
-/**
- * A save whose figures the campaign analysis kept, but whose file this tab
- * cannot open, such as a watched state that the game wrote over. It is
- * never a `CampaignSave`, so navigation cannot open it.
- */
-export type FiguresOnlySave = Readonly<{
-  key: string;
-  date: DateComponents;
-  name: string;
-  isOpen: false;
-  source: Readonly<{ kind: "figures"; snapshotId: string; reason: FiguresOnlyReason }>;
-}>;
-
-/** A save of the campaign chart: one that opens, or one with figures only. */
-export type ChartedSave = CampaignSave | FiguresOnlySave;
-
-export function isFiguresOnly(save: ChartedSave): save is FiguresOnlySave {
-  return save.source.kind === "figures";
-}
-
 /** A campaign save that analysis reads, and its snapshot when analysis has it. */
 export type AnalysisSave = {
-  save: ChartedSave;
+  save: CampaignSave;
   /** The date that the parse read, or the date of the campaign list before a parse. */
   date: DateComponents;
-  /** Of its current version, also while a watched file has the snapshot of an earlier write. */
   status: SaveAnalysisStatus;
   snapshot: Eu4SnapshotDescriptor | null;
   /** True after a failed download, which can work on a retry, until that ends too. */
   retry: boolean;
+  /** The other saves of its date, which the chart has no room for. */
+  sameDate: readonly CampaignSave[];
 };
 
 type AnalysisState = Pick<
@@ -60,141 +27,75 @@ type AnalysisState = Pick<
 >;
 
 /**
- * The saves that analysis reads: the campaign list keeps one save per date,
- * and a save known to be of another campaign is left out. Where a date has
- * a local file and an upload, the list keeps the file, so nothing downloads.
- * A save with figures only has its snapshot already.
- */
-export function analysisCandidates(saves: readonly ChartedSave[]): ChartedSave[] {
-  return saves.filter((save) => isFiguresOnly(save) || save.membership !== "different");
-}
-
-type PointState = Pick<CampaignAnalysisState, "snapshots" | "points" | "sources" | "uploads">;
-
-/**
- * The saves that open, and the points of the campaign that no file or
- * listed upload holds now, as saves with figures only.
- */
-export function campaignPoints(
-  saves: readonly CampaignSave[],
-  state: PointState,
-  playthroughId: string | null,
-): ChartedSave[] {
-  const held = heldSnapshots(state, saves);
-  const figures = state.snapshots.flatMap((snapshot): FiguresOnlySave[] => {
-    const point = state.points[snapshot.id];
-    if (!point || held.has(snapshot.id) || snapshot.campaignId !== playthroughId) return [];
-    return [
-      {
-        key: `figures:${snapshot.id}`,
-        date: descriptorDate(snapshot),
-        name: point.name || "Upload",
-        isOpen: false,
-        source: {
-          kind: "figures",
-          snapshotId: snapshot.id,
-          reason: point.watch !== null ? "writtenOver" : "notOpen",
-        },
-      },
-    ];
-  });
-  return [...saves, ...figures];
-}
-
-/** The registry entries of the candidates that analysis has not read in their current version. */
-export function pendingEntries(
-  saves: readonly ChartedSave[],
-  state: Pick<CampaignAnalysisState, "sources" | "snapshots">,
-): LocalSaveEntry[] {
-  const stored = new Set(state.snapshots.map((snapshot) => snapshot.id));
-  return analysisCandidates(saves).flatMap((save) => {
-    const entry = save.source.kind === "local" && save.source.entryId;
-    const current = entry ? localSaveRegistry.get(entry) : undefined;
-    return current && !isEntryAnalyzed(current, state.sources, stored) ? [current] : [];
-  });
-}
-
-/**
- * Each candidate with its analysis status and the snapshot of its current
- * version. The version is the registry's now, and each change of the registry
- * gives a new campaign list. The `watched` entry keeps its last write that was
- * read until the next one is, and for good when that one fails.
+ * One save of the campaign for each date, with its analysis status and its
+ * snapshot: the open save, else the last written one of those that are read,
+ * then of those that are not refused.
  */
 export function analysisSaves(
-  saves: readonly ChartedSave[],
+  saves: readonly CampaignSave[],
   state: AnalysisState,
-  watched?: string,
 ): AnalysisSave[] {
   const byId = new Map(state.snapshots.map((snapshot) => [snapshot.id, snapshot]));
   const ready = new Set(byId.keys());
+  const byDay = new Map<number, Omit<AnalysisSave, "sameDate">[]>();
+  for (const save of saves) {
+    if (save.membership !== "same") continue;
+    const read = withAnalysis(save, state, byId, ready);
+    const day = dayNumber(read.date);
+    byDay.set(day, [...(byDay.get(day) ?? []), read]);
+  }
   return (
-    analysisCandidates(saves)
-      .map((save): AnalysisSave => {
-        if (isFiguresOnly(save)) {
-          const snapshot = byId.get(save.source.snapshotId) ?? null;
-          return {
-            save,
-            date: snapshot ? descriptorDate(snapshot) : save.date,
-            status: snapshot ? "ready" : "failed",
-            snapshot,
-            retry: false,
-          };
-        }
-        if (save.source.kind === "upload") {
-          const { saveId } = save.source;
-          const upload = state.uploads[saveId];
-          const snapshot = upload?.kind === "ready" ? (byId.get(upload.snapshotId) ?? null) : null;
-          const failed = upload?.kind === "failed" ? upload : null;
-          return {
-            save,
-            date: snapshot ? descriptorDate(snapshot) : save.date,
-            status: snapshot
-              ? "ready"
-              : state.analyzingUploadIds.includes(saveId)
-                ? "analyzing"
-                : failed
-                  ? "failed"
-                  : "pending",
-            snapshot,
-            retry: failed?.reason === "download" || upload?.kind === "again",
-          };
-        }
-        const status = localSaveAnalysisStatus(save, state, ready) ?? "pending";
-        const { entryId } = save.source;
-        const id =
-          entryId !== null && entryId === watched
-            ? state.sources[entryId]?.snapshotId
-            : localSaveSnapshotId(save, state.sources);
-        const snapshot = byId.get(id ?? "") ?? null;
+    [...byDay.values()]
+      .map((ofDate): AnalysisSave => {
+        const shown =
+          ofDate.find((x) => x.save.isOpen) ??
+          ofDate.findLast((x) => x.status === "ready") ??
+          ofDate.findLast((x) => x.status !== "failed") ??
+          ofDate.at(-1)!;
         return {
-          save,
-          date: snapshot ? descriptorDate(snapshot) : save.date,
-          status: snapshot && status === "failed" ? "ready" : status,
-          snapshot,
-          retry: false,
+          ...shown,
+          sameDate: ofDate.flatMap((x) => (x === shown ? [] : [x.save])),
         };
       })
       // Dots sit at the parsed date, so stepping through the saves follows them.
-      .sort(byDate)
+      .sort((a, b) => dayNumber(a.date) - dayNumber(b.date))
   );
 }
 
-const byDate = (a: AnalysisSave, b: AnalysisSave) => dayNumber(a.date) - dayNumber(b.date);
-
-/**
- * The saves with the watched one as of its last write that is drawn, while
- * the figures of the next are read but not drawn. The last write is a save
- * with figures only by then, which the watched one stands for.
- */
-export function withLastWrite(
-  saves: readonly AnalysisSave[],
-  watched: AnalysisSave,
-  last: Eu4SnapshotDescriptor,
-): AnalysisSave[] {
-  return saves
-    .filter((x) => x.snapshot?.id !== last.id)
-    .map((x) => (x === watched ? { ...x, snapshot: last, date: descriptorDate(last) } : x))
-    .sort(byDate);
+function withAnalysis(
+  save: CampaignSave,
+  state: AnalysisState,
+  byId: ReadonlyMap<string, Eu4SnapshotDescriptor>,
+  ready: ReadonlySet<string>,
+): Omit<AnalysisSave, "sameDate"> {
+  if (save.source.kind === "upload") {
+    const { saveId, entryId } = save.source;
+    const upload = state.uploads[saveId];
+    const id = upload?.kind === "ready" ? upload.snapshotId : state.sources[entryId ?? ""];
+    const snapshot = byId.get(id) ?? null;
+    const failed = upload?.kind === "failed" ? upload : null;
+    return {
+      save,
+      date: snapshot ? descriptorDate(snapshot) : save.date,
+      status: snapshot
+        ? "ready"
+        : state.analyzingUploadIds.includes(saveId)
+          ? "analyzing"
+          : failed
+            ? "failed"
+            : "pending",
+      snapshot,
+      retry: failed?.reason === "download" || upload?.kind === "again",
+    };
+  }
+  const snapshot = byId.get(state.sources[save.source.entryId ?? ""]) ?? null;
+  return {
+    save,
+    date: snapshot ? descriptorDate(snapshot) : save.date,
+    status: localSaveAnalysisStatus(save, state, ready) ?? "pending",
+    snapshot,
+    retry: false,
+  };
 }
 
 /** How many uploads are read without a press, and the most that each press adds. */

@@ -13,6 +13,7 @@ import {
 import classes from "./Home.module.css";
 import { ImageGallery } from "./ImageGallery";
 import { CreatorReel } from "./CreatorReel";
+import { KeptCampaigns } from "./KeptCampaigns";
 import { HomeLeaderboard } from "./HomeLeaderboard";
 import { AchievementMarquee } from "./AchievementMarquee";
 import { cx } from "class-variance-authority";
@@ -66,27 +67,32 @@ export const Home = ({ subtitle }: HomeProps) => {
     <div className={`w-full ${classes.main}`}>
       <div className={cx("bg-teal-900 px-5 py-12 text-lg text-white md:px-9", classes.row)}>
         <div className="mx-auto grid max-w-7xl justify-center gap-8 lg:grid-cols-2 xl:gap-16 2xl:gap-24">
-          <div className="flex flex-col gap-y-4 justify-self-end lg:max-w-lg">
-            <h1 className="text-4xl font-extrabold tracking-tight text-balance text-white sm:mt-0 lg:mt-6 lg:text-5xl xl:text-6xl">
-              Explore the world{" "}
-              <span className="block italic supports-[text-wrap:balance]:inline">you created</span>
-            </h1>
-            <p className="mt-8 grid max-w-prose gap-4 text-base text-gray-300 sm:text-xl lg:text-lg xl:text-xl">
-              Save files contain a treasure trove of information. PDX Tools is a modern save file
-              analyzer that will unlock hidden EU4 insights without the save leaving your browser.
-            </p>
-            <p className="grid max-w-prose gap-4 text-base text-gray-300 sm:text-xl lg:text-lg xl:text-xl">
-              Ready to explore maps, timelapses, and charts?
-            </p>
+          <div className="relative justify-self-end lg:max-w-lg">
+            <div className={cx("flex flex-col gap-y-4", classes.headline)}>
+              <h1 className="text-4xl font-extrabold tracking-tight text-balance text-white sm:mt-0 lg:mt-6 lg:text-5xl xl:text-6xl">
+                Explore the world{" "}
+                <span className="block italic supports-[text-wrap:balance]:inline">
+                  you created
+                </span>
+              </h1>
+              <p className="mt-8 grid max-w-prose gap-4 text-base text-gray-300 sm:text-xl lg:text-lg xl:text-xl">
+                Save files contain a treasure trove of information. PDX Tools is a modern save file
+                analyzer that will unlock hidden EU4 insights without the save leaving your browser.
+              </p>
+              <p className="grid max-w-prose gap-4 text-base text-gray-300 sm:text-xl lg:text-lg xl:text-xl">
+                Ready to explore maps, timelapses, and charts?
+              </p>
 
-            <div className="flex flex-col items-center justify-center gap-2 lg:justify-start">
-              <div className="text-base text-gray-300">
-                No save?{" "}
-                <Link href="/eu4/saves/l3mDIfueYIB-gjB0gOliK" variant="light">
-                  Checkout a sample
-                </Link>
+              <div className="flex flex-col items-center justify-center gap-2 lg:justify-start">
+                <div className="text-base text-gray-300">
+                  No save?{" "}
+                  <Link href="/eu4/saves/l3mDIfueYIB-gjB0gOliK" variant="light">
+                    Checkout a sample
+                  </Link>
+                </div>
               </div>
             </div>
+            <KeptCampaigns />
           </div>
           <section className="flex w-full flex-col items-center justify-center">
             <div className="flex">

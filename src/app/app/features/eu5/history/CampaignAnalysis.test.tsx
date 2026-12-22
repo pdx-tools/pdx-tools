@@ -3,17 +3,17 @@ import type { LocalSaveEntry } from "@/features/campaign/localSaves";
 vi.mock("../store", () => ({ useEu5PlaythroughId: vi.fn() }));
 vi.mock("@/features/account", () => ({ useIsDeveloper: () => false }));
 vi.mock("./analyzeCampaign", () => ({ analyzeCampaign: vi.fn() }));
-import { campaignAnalysisSourceKey } from "@/features/campaign/analysis/autoAnalysis";
 import { pendingCampaignAnalysis } from "./CampaignAnalysis";
 const entry = (id: string): LocalSaveEntry => ({
   id,
   game: "eu5",
-  name: `${id}.eu5`,
+  file: new File(["save"], `${id}.eu5`),
   identity: null,
-  version: null,
+  kept: null,
   problem: null,
+  hash: null,
+  history: null,
   batch: 0,
-  ref: { kind: "file", file: new File(["save"], `${id}.eu5`, { lastModified: 1 }) },
 });
 it("does not mix games or known campaigns", () => {
   const a = entry("one");
@@ -34,15 +34,6 @@ it("does not mix games or known campaigns", () => {
     ),
   ).toEqual([a]);
 });
-it("re-analyzes modified saves but not a metadata read of the same file version", () => {
-  const a = entry("one");
-  const same = { ...a, version: { size: 4, lastModified: 1 } };
-  const changed = { ...a, version: { size: 5, lastModified: 2 } };
-  // An attempt is keyed by the file version read, as the held file gives it before a read.
-  expect(campaignAnalysisSourceKey(same)).toBe(campaignAnalysisSourceKey(a));
-  expect(campaignAnalysisSourceKey(changed)).not.toBe(campaignAnalysisSourceKey(a));
-});
-
 it("enables analysis per campaign and resumes only the requested campaign", async () => {
   const { useHistory } = await import("./store");
   useHistory.setState({
@@ -57,16 +48,14 @@ it("enables analysis per campaign and resumes only the requested campaign", asyn
   useHistory.setState({ analysisEnabledCampaigns: [], pausedCampaigns: {} });
 });
 
-it("keeps completed file versions analyzed across UI remounts", async () => {
+it("keeps saves analyzed across UI remounts", async () => {
   const { useHistory } = await import("./store");
   const a = entry("finished");
   useHistory.setState({
-    sources: { finished: { snapshotId: "done", version: { size: 4, lastModified: 1 } } },
+    sources: { finished: "done" },
     snapshots: [{ id: "done", campaignId: "campaign" } as never],
   });
-  expect(pendingCampaignAnalysis([a], "campaign")).toEqual([]);
-  expect(
-    pendingCampaignAnalysis([{ ...a, version: { size: 5, lastModified: 2 } }], "campaign"),
-  ).toHaveLength(1);
+  const b = entry("new");
+  expect(pendingCampaignAnalysis([a, b], "campaign")).toEqual([b]);
   useHistory.setState({ sources: {}, snapshots: [] });
 });

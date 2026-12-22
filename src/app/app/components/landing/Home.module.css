@@ -8,6 +8,11 @@
   @apply flex-grow basis-0;
 }
 
+/* The rows of the kept campaigns take its place, and its size keeps the page as it is. */
+:global(html[data-kept]) .headline {
+  visibility: hidden;
+}
+
 .reverse > section {
   @apply lg:flex-row-reverse;
 }

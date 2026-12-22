@@ -14,6 +14,8 @@ const STRIP = 16;
 const TRACK = 18;
 /** Optional lane for campaign save marks. */
 const SAVE_LANE = 16;
+/** Each further row of marks in the lane. */
+export const SAVE_ROW = 15;
 const LABELS = 14;
 /** The y of the track line. */
 const TRACK_Y = STRIP + TRACK / 2;
@@ -50,6 +52,8 @@ export type SaveLaneGeometry = {
 export type TimelineCampaign = {
   /** The date of the latest save of the campaign. */
   end: DateComponents;
+  /** The rows of marks in the lane. */
+  rows: number;
   lane: (geometry: SaveLaneGeometry) => React.ReactNode;
 };
 
@@ -85,7 +89,8 @@ export function TimelineScrubber({
   const campaignDays = campaign ? daysBetween(timeline.start, campaign.end) : 0;
   const domainDays = Math.max(totalDays, campaignDays);
   const domainEnd = domainDays > totalDays && campaign ? campaign.end : timeline.end;
-  const height = STRIP + TRACK + (campaign ? SAVE_LANE : 0) + LABELS;
+  const lane = campaign ? SAVE_LANE + (campaign.rows - 1) * SAVE_ROW : 0;
+  const height = STRIP + TRACK + lane + LABELS;
 
   const px = useCallback(
     (day: number) => (domainDays === 0 ? 0 : (Math.max(0, day) / domainDays) * width),
@@ -243,7 +248,7 @@ export function TimelineScrubber({
           width,
           trackY: TRACK_Y,
           top: STRIP + TRACK,
-          height: SAVE_LANE,
+          height: lane,
         })}
 
       {/* Elapsed track and playhead: both move on `transform` with one glide. */}

@@ -7,19 +7,16 @@ export function saveSourceText(save: CampaignSave): string {
   if (save.source.kind === "upload") {
     return save.source.userName ? `Upload by ${save.source.userName}` : "Upload";
   }
-  return save.source.uploadedBy
-    ? `Local file, also uploaded by ${save.source.uploadedBy}`
-    : "Local file";
+  const upload = save.source.upload;
+  return upload ? `Local file, also uploaded by ${upload.userName}` : "Local file";
 }
 
 export function saveProblemText(problem: LocalSaveProblem): string {
-  switch (problem.kind) {
+  switch (problem) {
     case "missing":
       return "This file is no longer available. Drop or pick it again to open it.";
     case "unreadable":
       return "This file could not be read as a save.";
-    case "moved":
-      return `The game wrote a later save over this file, so its mark moved here from ${formatLongDate(problem.from)}.`;
   }
 }
 

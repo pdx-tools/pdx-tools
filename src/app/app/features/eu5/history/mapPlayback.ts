@@ -23,19 +23,14 @@ export function mapTimelineBounds(
 /**
  * Never paint another campaign or an incompatible terrain/location mapping.
  * Frame discovery uses published metadata, not another copy of all campaign
- * descriptors.
+ * descriptors, and keeps their order.
  */
 export function compatibleMapFrames(
   frames: readonly Eu5SnapshotDescriptor[],
   campaign: string,
   layout: string,
 ) {
-  const dates = new Map<number, Eu5SnapshotDescriptor>();
-  for (const frame of [...frames].sort((a, b) => a.id.localeCompare(b.id))) {
-    if (frame.campaignId === campaign && frame.layoutKey === layout)
-      dates.set(frame.dateSort, frame);
-  }
-  return [...dates.values()].sort((a, b) => a.dateSort - b.dateSort);
+  return frames.filter((frame) => frame.campaignId === campaign && frame.layoutKey === layout);
 }
 
 /** Snap to an actual observation; the importer does not simulate missing dates. */

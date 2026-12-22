@@ -5,8 +5,8 @@ import { saveProblemText } from "@/features/campaign/saveText";
 import { useAddCampaignSaves } from "@/features/campaign/useAddCampaignSaves";
 import type { CampaignSaveFiles } from "@/features/campaign/useAddCampaignSaves";
 import { GameButton } from "@/components/game/Button";
-import { holdsRef, localSaveRegistry } from "@/features/campaign/localSaves";
-import { useEu5Input, useEu5PlaythroughId } from "../store";
+import { localSaveRegistry } from "@/features/campaign/localSaves";
+import { useEu5PlaythroughId } from "../store";
 import { isAnalysisPaused } from "@/features/campaign/analysis/analysisState";
 import { useHistory } from "../history/store";
 import { ImportProgress } from "../history/ImportProgress";
@@ -27,7 +27,6 @@ export function AddCampaignSaves() {
   );
   const featureEnabled = useIsCampaignAnalysisEnabled();
   const playthroughId = useEu5PlaythroughId();
-  const currentInput = useEu5Input();
   const localSaves = localSaveRegistry.useEntries();
   const progress = useHistory((state) => state.progress);
   const cancel = useHistory((state) => state.cancel);
@@ -39,9 +38,7 @@ export function AddCampaignSaves() {
   const entries = localSaves.filter(
     (entry) =>
       entry.game === "eu5" &&
-      (entry.identity === null ||
-        entry.identity.playthroughId === playthroughId ||
-        (currentInput.kind !== "server" && holdsRef(entry, currentInput))),
+      (entry.identity === null || entry.identity.playthroughId === playthroughId),
   );
   const undatedFailures = localSaves.filter(
     (entry) => entry.game === "eu5" && entry.identity === null && entry.problem !== null,
@@ -99,7 +96,7 @@ export function AddCampaignSaves() {
           <ul className="mt-2 space-y-2 break-words">
             {undatedFailures.map((entry) => (
               <li key={entry.id}>
-                {entry.name}: {saveProblemText(entry.problem!)}
+                {entry.file.name}: {saveProblemText(entry.problem!)}
               </li>
             ))}
           </ul>

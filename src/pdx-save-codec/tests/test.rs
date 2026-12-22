@@ -1,9 +1,9 @@
-use pdx_save_codec::{Compression, ContentType, compress, download};
+use pdx_save_codec::{ArchiveCopy, Compression, ContentType, compress, download};
 use rawzip::CompressionMethod;
 use std::io::{Read, Write};
 
 /// A zip archive of deflate entries, as the game writes, with `prelude`
-/// before the first entry.
+/// before the first entry. A zip archive in it is stored as it is.
 fn deflate_zip(prelude: &[u8], entries: &[(&str, &[u8])]) -> Vec<u8> {
     let mut out = prelude.to_vec();
     let mut zip = rawzip::ZipArchiveWriter::builder()
@@ -12,6 +12,15 @@ fn deflate_zip(prelude: &[u8], entries: &[(&str, &[u8])]) -> Vec<u8> {
     for (name, data) in entries {
         if name.ends_with('/') {
             zip.new_dir(name).create().unwrap();
+            continue;
+        }
+
+        if name.ends_with(".zip") {
+            let (mut file, config) = zip.new_file(name).start().unwrap();
+            let mut writer = config.wrap(&mut file);
+            writer.write_all(data).unwrap();
+            let (_, output) = writer.finish().unwrap();
+            file.finish(output).unwrap();
             continue;
         }
 
@@ -68,6 +77,7 @@ fn test_recompression_plaintext() {
     let compressed = compression.compress().unwrap();
     assert!(pdx_zstd::is_zstd_compressed(&compressed));
     assert_eq!(unzstd(&compressed), data);
+    let compressed = compress(compressed).unwrap();
     assert_eq!(download(compressed).unwrap(), data);
 }
 
@@ -82,6 +92,7 @@ fn test_recompression_zip() {
         entries,
         [("test.txt".to_string(), b"aaaaaaaaaa\n".to_vec())]
     );
+    let compressed = compress(compressed).unwrap();
 
     let original = download(compressed).unwrap();
     let entries = read_zip(&original, CompressionMethod::DEFLATE, inflate);
@@ -116,6 +127,29 @@ fn test_zip_prelude_survives_round_trip() {
             ("gamestate".to_string(), b"state".to_vec()),
             ("meta".to_string(), b"meta".to_vec()),
         ]
+    );
+}
+
+#[test]
+fn test_archive_copy_has_every_entry_in_full() {
+    let entries: [(&str, &[u8]); 3] = [
+        ("gamestate", b"state"),
+        ("meta", b"meta"),
+        ("rnw.zip", b"map"),
+    ];
+    let mut copy = ArchiveCopy::new(deflate_zip(b"", &entries), 3).unwrap();
+    let mut start = [0; 2];
+    copy.read("meta", |x| x.read_exact(&mut start))
+        .unwrap()
+        .unwrap();
+    assert_eq!(&start, b"me");
+    assert!(copy.read("ai", |_| ()).is_err());
+
+    let mut copied = read_zip(&copy.finish().unwrap(), CompressionMethod::ZSTD, unzstd);
+    copied.sort();
+    assert_eq!(
+        copied,
+        entries.map(|(name, x)| (name.to_string(), x.to_vec()))
     );
 }
 
@@ -159,8 +193,8 @@ fn test_progress_reports_end_at_one() {
         assert_progress(&reports);
 
         let mut reports = Vec::new();
-        let restored =
-            pdx_save_codec::download_with_progress(compressed, |p| reports.push(p)).unwrap();
+        let mut restored = Vec::new();
+        pdx_save_codec::download_into(compressed, |p| reports.push(p), &mut restored).unwrap();
         assert_progress(&reports);
         assert_eq!(restored.len(), data.len());
     }

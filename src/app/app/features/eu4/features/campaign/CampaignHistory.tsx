@@ -98,23 +98,16 @@ export function CampaignHistory({
     if (playthroughId && !enabled && !paused)
       useEu4History.getState().enableAnalysis(playthroughId);
   }, [playthroughId, enabled, paused]);
-  // The selection follows a step to another save, as the open marker does, and a
-  // watched write dated before the last, as when the player loaded an older save.
+  // The selection follows the open save to another one, as the open marker does.
   const open = campaign.saves.find((x) => x.save.isOpen);
   const openKey = open?.save.key ?? null;
-  const openDay = open ? dayNumber(open.date) : null;
   useEffect(() => {
-    if (!playthroughId || !openKey || openDay === null) return;
+    if (!playthroughId || !openKey) return;
     const { lastOpen } = useCampaignView.getState();
-    if (
-      lastOpen?.campaignId === playthroughId &&
-      (lastOpen.saveKey !== openKey || openDay < lastOpen.day)
-    )
+    if (lastOpen?.campaignId === playthroughId && lastOpen.saveKey !== openKey)
       selectSave(playthroughId, openKey);
-    useCampaignView.setState({
-      lastOpen: { campaignId: playthroughId, saveKey: openKey, day: openDay },
-    });
-  }, [playthroughId, openKey, openDay]);
+    useCampaignView.setState({ lastOpen: { campaignId: playthroughId, saveKey: openKey } });
+  }, [playthroughId, openKey]);
 
   const { kind } = campaignFigures[figure];
   const firstMoment = (
@@ -973,18 +966,9 @@ function Foot({
   const { saves, issues, paused, missing, nav } = campaign;
   const dropsSaves = useDropsSaves();
   const unreadable = saves.filter((x) => x.status === "failed" && !x.retry);
-  // Saves of a date that the chart already shows: in multiplayer, often each player's copy.
-  const sameDate = new Map<string, { kept: string; others: string[] }>();
-  const leftOut = [...(nav?.leftOut ?? [])].sort(
-    (a, b) => dayNumber(a.save.date) - dayNumber(b.save.date),
-  );
-  for (const { save, kept } of leftOut) {
-    const date = formatLongDate(save.date);
-    const entry = sameDate.get(date) ?? { kept: kept.name, others: [] };
-    entry.others.push(save.name);
-    sameDate.set(date, entry);
-  }
-  const sameDateCount = nav?.leftOut.length ?? 0;
+  // In multiplayer, often each player's copy of one save.
+  const sameDate = saves.filter((x) => x.sameDate.length > 0);
+  const sameDateCount = sameDate.reduce((count, x) => count + x.sameDate.length, 0);
   const saveEntries = [
     ...unreadable.map((x) => `${x.save.name}: can't be read`),
     // A notice names a save that analysis left out, such as one of another campaign.
@@ -993,8 +977,9 @@ function Foot({
       ? []
       : issues.filter((issue) => !unreadable.some((x) => issue.startsWith(`${x.save.name}:`)))),
   ];
-  const dateEntries = [...sameDate].map(
-    ([date, { kept, others }]) => `${date}: ${others.join(", ")} (shows ${kept})`,
+  const dateEntries = sameDate.map(
+    (x) =>
+      `${formatLongDate(x.date)}: ${x.sameDate.map((other) => other.name).join(", ")} (shows ${x.save.name})`,
   );
   const tags = chart?.leftOut ?? [];
   const entries = [

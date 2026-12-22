@@ -17,7 +17,6 @@ it("opens the insight panel for a first selection, and not for the next one", ()
   const store = createEu5Store({
     opened: { engine } as OpenedSave,
     input,
-    saveInput: input,
     openedOnPlayers: false,
   });
   expect(store.getState().insightPanelOpen).toBe(false);

@@ -1,44 +1,21 @@
-import { beforeEach, expect, it, vi } from "vitest";
-import type { LocalSaveEntry } from "@/features/campaign/localSaves";
+import { expect, it } from "vitest";
+import type { CampaignAnalysisState } from "@/features/campaign/analysis/analysisState";
 import type { CampaignSave } from "@/features/campaign/types";
 import type { Eu4SnapshotDescriptor } from "./analysisTypes";
+import { analysisSaves, dueUploads, nextUploads, uploadOrder } from "./campaignSaves";
 
-const mocks = vi.hoisted(() => ({ entries: new Map<string, LocalSaveEntry>() }));
-vi.mock("@/features/campaign/localSaves", () => ({
-  localSaveRegistry: { get: (id: string) => mocks.entries.get(id) },
-}));
-import type { CampaignAnalysisState } from "@/features/campaign/analysis/analysisState";
-import {
-  analysisSaves,
-  campaignPoints,
-  dueUploads,
-  nextUploads,
-  pendingEntries,
-  uploadOrder,
-  withLastWrite,
-} from "./campaignSaves";
-
-const entry = (id: string, lastModified = 1): LocalSaveEntry => ({
-  id,
-  game: "eu4",
-  name: `${id}.eu4`,
-  identity: null,
-  version: { size: 4, lastModified },
-  problem: null,
-  batch: 0,
-  ref: { kind: "file", file: new File(["save"], `${id}.eu4`, { lastModified }) },
-});
-const local = (id: string, membership: CampaignSave["membership"] = "unknown"): CampaignSave => ({
+const local = (id: string, membership: CampaignSave["membership"] = "same"): CampaignSave => ({
   key: `local:${id}`,
-  date: { year: 1444, month: 11, day: 11 },
+  date: { year: 1444, month: 11, day: id.charCodeAt(0) % 28 },
   name: `${id}.eu4`,
+  written: 0,
   isOpen: false,
-  source: { kind: "local", entryId: id, uploadedBy: null },
+  source: { kind: "local", entryId: id, upload: null, kept: null },
   membership,
   problem: null,
 });
-const snapshot = (id: string) =>
-  ({ id, campaignId: "campaign", dateSort: 14441111 }) as Eu4SnapshotDescriptor;
+const snapshot = (id: string, dateSort = 14441111) =>
+  ({ id, campaignId: "campaign", dateSort }) as Eu4SnapshotDescriptor;
 const empty = {
   snapshots: [],
   sources: {},
@@ -46,81 +23,52 @@ const empty = {
   analyzingEntryIds: [],
   uploads: {},
   analyzingUploadIds: [],
-  points: {},
 };
 const upload = (id: string): CampaignSave => ({
   ...local(id),
   key: `upload:${id}`,
-  source: { kind: "upload", saveId: id, uploaderId: null, userName: "nick" },
+  source: { kind: "upload", saveId: id, uploaderId: null, userName: "nick", entryId: null },
   membership: "same",
 });
 
-beforeEach(() => {
-  mocks.entries = new Map(["a", "b", "other"].map((id) => [id, entry(id)]));
-});
-
-it("reads the saves of the campaign list and leaves out those of another campaign", () => {
-  const saves = [local("a", "same"), local("b"), local("other", "different")];
-  expect(pendingEntries(saves, empty).map((x) => x.id)).toEqual(["a", "b"]);
-  expect(analysisSaves(saves, empty).map((x) => [x.save.key, x.status])).toEqual([
-    ["local:a", "pending"],
-    ["local:b", "pending"],
-  ]);
-});
-
-it("binds a snapshot only to the file version that analysis read", () => {
+it("gives each save of the campaign its snapshot, or its failure", () => {
   const state = {
     ...empty,
-    snapshots: [snapshot("eu4:a")],
-    sources: { a: { snapshotId: "eu4:a", version: { size: 4, lastModified: 1 } } },
-    failedSources: { b: { version: { size: 4, lastModified: 1 }, error: "bad save" } },
+    snapshots: [snapshot("eu4:a"), snapshot("eu4:c", 14501111)],
+    sources: { a: "eu4:a", c: "eu4:c" },
+    failedSources: { b: "bad save" },
   };
-  const saves = [local("a"), local("b")];
-  expect(pendingEntries(saves, state).map((x) => x.id)).toEqual(["b"]);
-  expect(analysisSaves(saves, state)).toMatchObject([
-    { status: "ready", snapshot: { id: "eu4:a" } },
-    { status: "failed", snapshot: null },
-  ]);
-
-  // A changed file drops its dot and waits for analysis again.
-  mocks.entries.set("a", entry("a", 2));
-  expect(analysisSaves(saves, state)[0]).toMatchObject({
-    status: "pending",
-    snapshot: null,
+  // The browser has the content of the upload, so the analysis of that is the upload's.
+  const kept = upload("c");
+  const saves = [
+    local("a"),
+    local("b"),
+    { ...kept, source: { ...kept.source, entryId: "c" } } as CampaignSave,
+    local("other", "different"),
+  ];
+  const read = analysisSaves(saves, state).map((x) => [x.save.name, x.status, x.snapshot?.id]);
+  expect(Object.fromEntries(read.map(([name, ...rest]) => [name, rest]))).toEqual({
+    "a.eu4": ["ready", "eu4:a"],
+    "b.eu4": ["failed", undefined],
+    "c.eu4": ["ready", "eu4:c"],
   });
-  expect(pendingEntries(saves, state).map((x) => x.id)).toEqual(["a", "b"]);
 });
 
-it("shows the watched file's last write until the next one is drawn, and for good when that fails", () => {
-  const old = snapshot("old");
-  const state = {
-    ...empty,
-    snapshots: [old],
-    sources: { a: { snapshotId: "old", version: { size: 4, lastModified: 1 } } },
-  };
-  // The game wrote the file again, at a later date.
-  mocks.entries.set("a", entry("a", 2));
-  const saves = [{ ...local("a", "same"), isOpen: true, date: { year: 1500, month: 1, day: 1 } }];
-  const lastWrite = { save: { key: "local:a" }, date: { year: 1444 }, snapshot: old };
-  // Still unread, so a paused campaign counts it.
-  expect(analysisSaves(saves, state, "a")).toMatchObject([{ ...lastWrite, status: "pending" }]);
-  const failedSources = { a: { version: { size: 4, lastModified: 2 }, error: "cut off" } };
-  expect(analysisSaves(saves, { ...state, failedSources }, "a")).toMatchObject([
-    { ...lastWrite, status: "ready" },
-  ]);
-
-  // Read, but not drawn: the last write is a save with figures only by now.
-  const next = { ...snapshot("next"), dateSort: 15000101 };
-  const points = { old: { name: "a.eu4", watch: "w" }, next: { name: "a.eu4", watch: "w" } };
-  const after = {
-    ...state,
-    points,
-    snapshots: [old, next],
-    sources: { a: { snapshotId: "next", version: { size: 4, lastModified: 2 } } },
-  };
-  const read = analysisSaves(campaignPoints(saves, after, "campaign"), after, "a");
-  expect(read.map((x) => x.save.key)).toEqual(["figures:old", "local:a"]);
-  expect(withLastWrite(read, read[1], old)).toMatchObject([lastWrite]);
+it("shows one save for each date: the open one, else the last one whose figures are ready", () => {
+  const date = { year: 1444, month: 11, day: 11 };
+  const twins = [local("a"), local("b")].map((x) => ({ ...x, date }));
+  const shown = (saves: CampaignSave[], state = {}) =>
+    analysisSaves(saves, { ...empty, ...state }).map((x) => [
+      x.save.name,
+      x.sameDate.map((other) => other.name),
+    ]);
+  const [a, b] = [[["a.eu4", ["b.eu4"]]], [["b.eu4", ["a.eu4"]]]];
+  expect(shown(twins)).toEqual(b);
+  expect(shown(twins, { failedSources: { b: "bad save" } })).toEqual(a);
+  expect(shown([{ ...twins[0], isOpen: true }, twins[1]])).toEqual(a);
+  const snapshots = [snapshot("eu4:a"), snapshot("eu4:b")];
+  expect(shown(twins, { snapshots, sources: { a: "eu4:a" } })).toEqual(a);
+  expect(shown(twins, { snapshots, sources: { a: "eu4:a", b: "eu4:b" } })).toEqual(b);
 });
 
 /** The uploads of one save for each year, named by it. */
@@ -178,28 +126,4 @@ it("starts no downloads for a save that joins the list or a step, only for what 
   expect(dueUploads(back, 3).map((x) => x.save.name)).toEqual(["1460.eu4"]);
   const again = { ...stepped, "1450": { kind: "again" } as const };
   expect(next(yearly([1440, 1450, 1460, 1470, 1500]), again, 3)).toEqual(["1450"]);
-});
-
-it("names why each point that no file or listed upload holds has figures only", () => {
-  const state = {
-    ...empty,
-    snapshots: ["drop", "watched", "upload", "open"].map(snapshot),
-    sources: { a: { snapshotId: "open", version: { size: 4, lastModified: 1 } } },
-    uploads: { gone: { kind: "ready" as const, snapshotId: "upload" } },
-    points: {
-      drop: { name: "drop.eu4", watch: null },
-      watched: { name: "autosave.eu4", watch: "s" },
-      upload: { name: "", watch: null },
-      open: { name: "a.eu4", watch: null },
-    },
-  };
-  const figures = campaignPoints([], state, "campaign").map((x) =>
-    x.source.kind === "figures" ? [x.source.snapshotId, x.name, x.source.reason] : [],
-  );
-  expect(figures).toEqual([
-    ["drop", "drop.eu4", "notOpen"],
-    ["watched", "autosave.eu4", "writtenOver"],
-    // The upload is no longer listed.
-    ["upload", "Upload", "notOpen"],
-  ]);
 });

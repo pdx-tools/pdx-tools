@@ -2,11 +2,16 @@ import { renderToString } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { CampaignSave } from "./types";
 
-const mocks = vi.hoisted(() => ({ saves: [] as CampaignSave[] }));
+const mocks = vi.hoisted(() => ({ saves: [] as CampaignSave[], other: [] as CampaignSave[] }));
 vi.mock("./CampaignProvider", () => ({
-  useCampaignTimeline: () => ({ saves: mocks.saves, opening: null }),
+  useCampaignTimeline: () => ({
+    saves: [...mocks.saves, ...mocks.other],
+    line: mocks.saves,
+    lines: { others: mocks.other.length ? [{ from: mocks.saves[0], saves: mocks.other }] : [] },
+    opening: null,
+  }),
 }));
-vi.mock("./SaveList", () => ({ SaveList: () => null }));
+vi.mock("./SaveList", () => ({ SaveList: () => "the list" }));
 vi.mock("@/components/Popover", () => ({
   Popover: Object.assign(({ children }: { children: React.ReactNode }) => children, {
     Trigger: ({ children }: { children: React.ReactNode }) => children,
@@ -20,8 +25,9 @@ const save = (key: string, day = 1): CampaignSave => ({
   key,
   name: `${key}.eu5`,
   date: { ...start, day },
+  written: 0,
   isOpen: false,
-  source: { kind: "local", entryId: key, uploadedBy: null },
+  source: { kind: "local", entryId: key, upload: null, kept: null },
   membership: "same",
   problem: null,
 });
@@ -52,6 +58,15 @@ function Track({
 }
 beforeEach(() => {
   mocks.saves = [save("first")];
+  mocks.other = [];
+});
+
+it("never puts saves of two lines in one mark", () => {
+  mocks.saves = [save("first"), save("open", 100)];
+  mocks.other = [save("other", 101)];
+  const track = renderToString(<Track />);
+  expect(track).not.toContain("the list");
+  expect(track.match(/<button/g)).toHaveLength(3);
 });
 
 it("shows a single pending save before analysis and changes its bookmark when ready", () => {
@@ -61,6 +76,13 @@ it("shows a single pending save before analysis and changes its bookmark when re
   expect(pending).toContain("Waiting for analysis");
   expect(ready).toContain('data-analysis="ready"');
   expect(ready).toContain("fill-game-ink-300");
+});
+
+it("lists the saves of a mark only when it has several", () => {
+  mocks.saves = [save("first"), save("apart", 50)];
+  expect(renderToString(<Track />)).not.toContain("the list");
+  mocks.saves = [save("first"), save("second")];
+  expect(renderToString(<Track />)).toContain("the list");
 });
 
 it("reports every status in a grouped bookmark", () => {
@@ -74,7 +96,6 @@ it("reports every status in a grouped bookmark", () => {
 });
 
 it("preserves ordinary campaign bookmarks when analytical status is not requested", () => {
-  expect(renderToString(<Track />)).toBe("");
   mocks.saves.push(save("second", 2));
   const normal = renderToString(<Track />);
   expect(normal).not.toContain("data-analysis");
@@ -141,7 +162,7 @@ it.each(["ready", "pending", "analyzing", "failed"] as const)(
 it("keeps uploaded saves as ordinary navigation bookmarks when analysis is enabled", () => {
   mocks.saves = [save("upload"), save("another", 20)].map((s) => ({
     ...s,
-    source: { kind: "upload", saveId: s.key, uploaderId: null, userName: "" },
+    source: { kind: "upload", saveId: s.key, uploaderId: null, userName: "", entryId: null },
   }));
   const html = renderToString(<Track ready={new Set()} />);
   expect(html).not.toContain("data-analysis");
@@ -152,7 +173,7 @@ it("keeps uploaded saves as ordinary navigation bookmarks when analysis is enabl
 it("does not count uploaded saves as unfinished members of a local analysis cluster", () => {
   const uploaded: CampaignSave = {
     ...save("upload", 2),
-    source: { kind: "upload", saveId: "upload", uploaderId: null, userName: "" },
+    source: { kind: "upload", saveId: "upload", uploaderId: null, userName: "", entryId: null },
   };
   mocks.saves = [save("local"), uploaded];
   const html = renderToString(<Track ready={new Set(["local"])} />);

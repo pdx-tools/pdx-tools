@@ -5,14 +5,16 @@ import { mergeCampaign } from "./campaignSaves";
 import type { CampaignUpload } from "./campaignSaves";
 import type { LocalSaveEntry } from "./localSaves";
 import { toPlaythroughId } from "./types";
-import type { PlaythroughId, OpenSave } from "./types";
+import type { CampaignGame, PlaythroughId, OpenSave } from "./types";
 
 const CAMPAIGN = "camp" as PlaythroughId;
 
-const upload = (id: string, date: string, user = "Alice"): CampaignUpload => ({
+const upload = (id: string, date: string, user = "Alice", hash = id): CampaignUpload => ({
   game: "eu5",
   id,
   date,
+  upload_time: "2026-12-01T00:00:00Z",
+  hash,
   filename: `${id}.eu5`,
   user_id: userId("u1"),
   user_name: user,
@@ -24,17 +26,25 @@ const entry = (
   {
     playthroughId = CAMPAIGN,
     batch = 1,
-  }: { playthroughId?: PlaythroughId | null; batch?: number } = {},
+    written = 0,
+    hash = null,
+  }: {
+    playthroughId?: PlaythroughId | null;
+    batch?: number;
+    written?: number;
+    hash?: string | null;
+  } = {},
 ): LocalSaveEntry => {
   const [year, month, day] = (date ?? "1-1-1").split("-").map(Number);
   return {
     id,
     game: "eu5",
-    ref: { kind: "file", file: new File([], `${id}.eu5`) },
-    name: `${id}.eu5`,
+    file: new File([], `${id}.eu5`, { lastModified: written }),
     identity: date === null ? null : { playthroughId, date: { year, month, day } },
-    version: null,
+    kept: null,
     problem: null,
+    hash,
+    history: null,
     batch,
   };
 };
@@ -53,33 +63,62 @@ const openUpload = (saveId: string, date: string): OpenSave => {
 
 const openLocal = (date: string): OpenSave => ({
   ...openUpload("", date),
-  source: {
-    kind: "local",
-    entryId: null,
-    fileVersion: null,
-    ref: { kind: "file", file: new File([], "local.eu5") },
-  },
+  source: { kind: "local", entryId: null, file: new File([], "local.eu5") },
 });
 
 describe("mergeCampaign", () => {
-  it("names the saves that share a date with a save of the list", () => {
-    const { saves, leftOut } = mergeCampaign({
+  it("keeps both local saves of one date, in the order they were written", () => {
+    const saves = mergeCampaign({
       open: openUpload("c", "1450-01-01"),
-      uploads: [upload("c", "1450-01-01"), upload("b", "1400-01-01"), upload("old", "1400-01-01")],
+      uploads: [upload("c", "1450-01-01")],
       entries: [
-        entry("auto", "1400-01-01"),
-        entry("manual", "1400-01-01"),
-        entry("x", "1500-01-01"),
+        entry("manual", "1400-01-01", { written: 2 }),
+        entry("auto", "1400-01-01", { written: 1 }),
       ],
       openEntry: undefined,
     });
-    expect(saves.map((x) => x.key)).toEqual(["local:manual", "upload:c", "local:x"]);
-    // An upload beside a local file of its date is not named.
-    expect(leftOut.map((x) => [x.save.key, x.kept.key])).toEqual([["local:auto", "local:manual"]]);
+    expect(saves.map((x) => x.key)).toEqual(["local:auto", "local:manual", "upload:c"]);
+  });
+
+  it("shows a local save and its upload as one, unless their hashes differ", () => {
+    const keys = (hash: string | null, game: CampaignGame = "eu5") =>
+      mergeCampaign({
+        open: { ...openUpload("a", "1350-06-02"), game },
+        uploads: [upload("b", "1400-01-01", "Bob"), upload("a", "1350-06-02")].map((x) => ({
+          ...x,
+          game,
+        })),
+        entries: [{ ...entry("l1", "1400-01-01", { hash }), game }],
+        openEntry: undefined,
+      }).map(({ key, source }) =>
+        source.kind === "local" ? { key, upload: source.upload?.userName } : key,
+      );
+    const local = { key: "local:l1", upload: undefined };
+    expect(keys("b")).toEqual(["upload:a", { ...local, upload: "Bob" }]);
+    // Only analysis hashes an EU5 save. Each EU4 save has a hash once it is read.
+    expect(keys(null)).toEqual(["upload:a", { ...local, upload: "Bob" }]);
+    expect(keys(null, "eu4")).toEqual(["upload:a", local, "upload:b"]);
+    // Written after every local save, as its upload time says.
+    expect(keys("other")).toEqual(["upload:a", local, "upload:b"]);
+  });
+
+  it("finds the local save of an upload by its hash", () => {
+    const saves = mergeCampaign({
+      open: openUpload("a", "1350-06-02"),
+      uploads: [upload("b", "1400-01-01", "Bob"), upload("a", "1350-06-02")],
+      entries: [
+        entry("l1", "1400-01-01", { hash: "b", written: 1 }),
+        entry("l2", "1400-01-01", { written: 2 }),
+      ],
+      openEntry: undefined,
+    });
+    expect(
+      saves.map((x) => x.source.kind === "local" && [x.name, x.source.upload?.userName ?? null]),
+    ).toEqual([false, ["l1.eu5", "Bob"], ["l2.eu5", null]]);
   });
 
   it("orders saves by date and marks the open upload", () => {
-    const { saves } = mergeCampaign({
+    const saves = mergeCampaign({
       open: openUpload("b", "1400-01-01"),
       uploads: [upload("c", "1450-01-01"), upload("b", "1400-01-01"), upload("a", "1350-06-02")],
       entries: [],
@@ -89,51 +128,31 @@ describe("mergeCampaign", () => {
     expect(saves.map((x) => x.isOpen)).toEqual([false, true, false]);
   });
 
-  it("keeps a local file over an upload of the same date", () => {
-    const { saves } = mergeCampaign({
-      open: openUpload("a", "1350-06-02"),
-      uploads: [upload("b", "1400-01-01", "Bob"), upload("a", "1350-06-02")],
-      entries: [entry("l1", "1400-01-01")],
-      openEntry: undefined,
-    });
-    expect(saves.map((x) => x.key)).toEqual(["upload:a", "local:l1"]);
-    expect(saves[1].source).toEqual({ kind: "local", entryId: "l1", uploadedBy: "Bob" });
-  });
-
-  it("keeps the uploader name when a local file replaces another at the same date", () => {
-    const { saves } = mergeCampaign({
-      open: openUpload("a", "1350-06-02"),
-      uploads: [upload("b", "1400-01-01", "Bob"), upload("a", "1350-06-02")],
-      entries: [entry("l1", "1400-01-01"), entry("l2", "1400-01-01")],
-      openEntry: undefined,
-    });
-    expect(saves.map((x) => x.key)).toEqual(["upload:a", "local:l2"]);
-    expect(saves[1].source).toEqual({ kind: "local", entryId: "l2", uploadedBy: "Bob" });
-  });
-
   it("keeps an upload over a local file that cannot open", () => {
-    const { saves } = mergeCampaign({
+    const saves = mergeCampaign({
       open: openUpload("a", "1350-06-02"),
       uploads: [upload("b", "1400-01-01", "Bob"), upload("a", "1350-06-02")],
-      entries: [{ ...entry("l1", "1400-01-01"), problem: { kind: "missing" } }],
+      entries: [{ ...entry("l1", "1400-01-01"), problem: "missing" }],
       openEntry: undefined,
     });
     expect(saves.map((x) => x.key)).toEqual(["upload:a", "upload:b"]);
   });
 
-  it("keeps the open upload over a local file of the same date", () => {
-    const { saves } = mergeCampaign({
-      open: openUpload("a", "1350-06-02"),
-      uploads: [upload("a", "1350-06-02")],
-      entries: [entry("l1", "1350-06-02")],
-      openEntry: undefined,
-    });
-    expect(saves.map((x) => x.key)).toEqual(["upload:a"]);
+  it("keeps the open upload over a local file of its date, and names the one of its content", () => {
+    const entryOf = (hash: string | null) =>
+      mergeCampaign({
+        open: openUpload("a", "1350-06-02"),
+        uploads: [upload("a", "1350-06-02")],
+        entries: [entry("l1", "1350-06-02", { hash })],
+        openEntry: undefined,
+      }).map((x) => [x.key, x.source.entryId]);
+    expect(entryOf("a")).toEqual([["upload:a", "l1"]]);
+    expect(entryOf(null)).toEqual([["upload:a", null]]);
   });
 
   it("shows a file of another campaign from the drop of the open save, with a warning", () => {
     const local = entry("open", "1400-01-01");
-    const { saves } = mergeCampaign({
+    const saves = mergeCampaign({
       open: openLocal("1400-01-01"),
       uploads: [],
       entries: [local, entry("other", "1410-01-01", { playthroughId: "else" as PlaythroughId })],
@@ -147,7 +166,7 @@ describe("mergeCampaign", () => {
 
   it("leaves out files not read yet and files of another drop that are not of the campaign", () => {
     const local = entry("open", "1400-01-01");
-    const { saves } = mergeCampaign({
+    const saves = mergeCampaign({
       open: openLocal("1400-01-01"),
       uploads: [],
       entries: [
@@ -162,7 +181,7 @@ describe("mergeCampaign", () => {
   });
 
   it("shows a drop that has a file of the campaign, also when the open save is an upload", () => {
-    const { saves } = mergeCampaign({
+    const saves = mergeCampaign({
       open: openUpload("a", "1350-06-02"),
       uploads: [upload("a", "1350-06-02")],
       entries: [
@@ -179,19 +198,19 @@ describe("mergeCampaign", () => {
     ]);
   });
 
-  it("does not let a file of another campaign hide a save of the campaign", () => {
+  it("keeps a save of another campaign apart from an upload of its date", () => {
     const local = entry("open", "1400-01-01");
-    const { saves } = mergeCampaign({
+    const saves = mergeCampaign({
       open: openLocal("1400-01-01"),
       uploads: [upload("b", "1410-01-01")],
       entries: [local, entry("other", "1410-01-01", { playthroughId: "else" as PlaythroughId })],
       openEntry: local,
     });
-    expect(saves.map((x) => x.key)).toEqual(["local:open", "upload:b"]);
+    expect(saves.map((x) => x.key)).toEqual(["local:open", "local:other", "upload:b"]);
   });
 
   it("adds the open save when no list has it", () => {
-    const { saves } = mergeCampaign({
+    const saves = mergeCampaign({
       open: openUpload("z", "1500-01-01"),
       uploads: [upload("a", "1350-06-02")],
       entries: [],
@@ -223,7 +242,7 @@ describe("campaignKeyFor", () => {
 
 it("shows one open point at the parsed date before the local metadata is updated", () => {
   const local = entry("open", "1400-01-01");
-  const { saves } = mergeCampaign({
+  const saves = mergeCampaign({
     open: openLocal("1450-01-01"),
     uploads: [upload("later", "1450-01-01")],
     entries: [local],

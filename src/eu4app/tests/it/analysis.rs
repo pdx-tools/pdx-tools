@@ -1,6 +1,7 @@
 use campaign_analysis::{Observation, Query, Selection, Session, View};
 use eu4app::analysis::{
     self, CountryMetric, Eu4Analysis, Eu4Answer, Eu4Query, LineageCell, ManaType,
+    save_tree::{HistorySignature, SaveTree, save_tree},
 };
 use eu4game::shared::Eu4Parser;
 use eu4save::models::Eu4Save;
@@ -68,14 +69,30 @@ fn session<'a>(
     let mut session = Session::<Eu4Analysis>::new();
     let mut campaign = String::new();
     for observed in snapshots {
-        session
-            .append(0, &observed.encode(), usize::MAX, None)
-            .unwrap();
+        session.append(0, &observed.encode(), usize::MAX).unwrap();
         let id = &observed.descriptor.campaign_id;
         assert!(campaign.is_empty() || &campaign == id, "{campaign} {id}");
         campaign.clone_from(id);
     }
     (session, campaign)
+}
+
+#[test]
+fn saves_are_on_one_line_until_their_past_differs() {
+    if crate::skip_without_assets() {
+        return;
+    }
+    let mut signatures: Vec<_> = ITA2.iter().map(HistorySignature::from_save).collect();
+    let line = SaveTree(vec![None, Some(0), Some(1)]);
+    assert_eq!(save_tree(&signatures), line);
+
+    let mut reloaded = ITA2[2].clone();
+    let incomes = &mut reloaded.game.income_statistics.ledger;
+    let mut incomes = incomes.iter_mut().flat_map(|country| &mut country.data);
+    let (_, income) = incomes.find(|(year, _)| *year == 1528).unwrap();
+    *income += 1;
+    signatures[2] = HistorySignature::from_save(&reloaded);
+    assert_eq!(save_tree(&signatures), SaveTree(vec![None, Some(0), None]));
 }
 
 #[test]

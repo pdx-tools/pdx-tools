@@ -2,6 +2,7 @@
 //! analysis.
 
 pub mod lineage;
+pub mod save_tree;
 
 use crate::war::{LAND_LOSSES, create_losses};
 use campaign_analysis::{
@@ -1689,7 +1690,7 @@ mod tests {
             assert!(error.to_string().contains(message), "{error}");
             let before = session.memory();
             session
-                .append(0, &splice(&payload), usize::MAX, None)
+                .append(0, &splice(&payload), usize::MAX)
                 .unwrap_err();
             assert_eq!(session.memory(), before);
         }

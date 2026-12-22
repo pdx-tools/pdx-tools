@@ -1,7 +1,11 @@
 use campaign_analysis::wasm_store;
-use eu4app::analysis::{Eu4Analysis, Eu4Answer, Eu4Detail, Eu4Query};
+use eu4app::analysis::{
+    Eu4Analysis, Eu4Answer, Eu4Detail, Eu4Query,
+    save_tree::{HistorySignature, SaveTree},
+};
 use eu4game::shared::Eu4Parser;
 use eu4save::query::Query;
+use js_sys::Uint8Array;
 use tsify::Ts;
 use wasm_bindgen::prelude::*;
 
@@ -11,7 +15,7 @@ use wasm_bindgen::prelude::*;
 pub fn parse_analysis(data: Vec<u8>) -> Result<Ts<AnalysisSnapshot>, JsError> {
     let tokens = crate::tokens::get_tokens();
     let mut parser = Eu4Parser::new();
-    parser.with_hash(true);
+    parser.with_hash(true).with_any_size(true);
     let out = parser
         .parse_with(&data, tokens)
         .or_else(|_| parser.with_debug(true).parse_with(&data, tokens))
@@ -23,6 +27,20 @@ pub fn parse_analysis(data: Vec<u8>) -> Result<Ts<AnalysisSnapshot>, JsError> {
     let observation = eu4app::analysis::extract(&Query::from_save(out.save), content_hash)
         .map_err(campaign_analysis::wasm::error)?;
     AnalysisSnapshot::observation(&observation)
+}
+
+/// The tree of the saves of one playthrough, from the history of each. Give
+/// the saves in the order they were written, which decides between saves of
+/// one in-game date. It needs no tokens.
+#[wasm_bindgen]
+pub fn save_tree(
+    #[wasm_bindgen(unchecked_param_type = "HistorySignature[]")] signatures: Vec<Uint8Array>,
+) -> Result<Ts<SaveTree>, JsError> {
+    let signatures: Vec<_> = signatures
+        .iter()
+        .map(|data| HistorySignature(data.to_vec()))
+        .collect();
+    campaign_analysis::wasm::ts(eu4app::analysis::save_tree::save_tree(&signatures))
 }
 
 wasm_store! {

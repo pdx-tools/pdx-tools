@@ -90,7 +90,6 @@ function fakeStore(): AnalysisStore {
       rows.splice(0);
       return memory();
     },
-    remove: () => memory(),
     query: () => ({ generation: 0, snapshotIds: [], outcome: { status: "stale" } }),
     memory,
   };
@@ -118,11 +117,12 @@ async function analyzeEu4(names: string[], campaignId = "eu4-campaign") {
   const entries = names.map((name, i): LocalSaveEntry => ({
     id: `${i}`,
     game: "eu4",
-    name,
-    ref: { kind: "file", file: new File([name], name) },
+    file: new File([name], name),
     identity: null,
-    version: null,
+    kept: null,
     problem: null,
+    hash: null,
+    history: null,
     batch: 0,
   }));
   const analyze = campaignAnalyzer({ history, analysis: mocks.eu4!, parser: eu4ParserAdapter });

@@ -6,12 +6,15 @@ import type { CampaignSave, LocalSaveProblem, OpenSave } from "./types";
 
 export type CampaignUpload = Pick<
   FeedSave,
-  "game" | "id" | "date" | "filename" | "user_id" | "user_name"
->;
+  "game" | "id" | "date" | "upload_time" | "filename" | "user_id" | "user_name"
+> & {
+  /** The hash of the save's uncompressed content. */
+  hash: string;
+};
 
 /** Keep unavailable files visible, but exclude them from step navigation. */
 export function canOpen(save: { problem: LocalSaveProblem | null }): boolean {
-  return save.problem === null || save.problem.kind === "moved";
+  return save.problem === null;
 }
 
 type CampaignSaveInputs = {
@@ -23,108 +26,96 @@ type CampaignSaveInputs = {
   openEntry: LocalSaveEntry | undefined;
 };
 
-/** A save of the campaign that the list left out, because another save has its date. */
-export type LeftOutSave = Readonly<{ save: CampaignSave; kept: CampaignSave }>;
-
 /**
- * Build one timeline point per date. Prefer the open save, then usable local files.
- * Keep files selected with a campaign save visible while their membership is unknown.
- * The saves of the campaign that share a date with a point are left out.
+ * The saves of the open campaign, by date, and those of one date by when they were written.
+ * A local save and its upload are one: the open one, else the local one while it can open.
+ * Only analysis hashes an EU5 save. Until then, it and an upload of its date count as the same save.
+ * Files selected with a campaign save show while their campaign is unknown.
  */
-export function mergeCampaign({ open, uploads, entries, openEntry }: CampaignSaveInputs): {
-  saves: CampaignSave[];
-  leftOut: LeftOutSave[];
-} {
+export function mergeCampaign({
+  open,
+  uploads,
+  entries,
+  openEntry,
+}: CampaignSaveInputs): CampaignSave[] {
   const { game } = open;
-  const byDay = new Map<number, CampaignSave>();
-  const dropped: CampaignSave[] = [];
-  const isOpenUpload = (saveId: string) =>
-    open.source.kind === "upload" && open.source.saveId === saveId;
+  const locals = entries.flatMap((entry) => {
+    if (entry === openEntry) return [{ entry, date: open.date, membership: "same" as const }];
+    if (entry.game !== game || entry.identity === null) return [];
+    const membership = campaignMembership(entry.identity, open);
+    return [{ entry, date: entry.identity.date, membership }];
+  });
+  const batches = new Set(locals.flatMap((x) => (x.membership === "same" ? [x.entry.batch] : [])));
+  const saves: CampaignSave[] = [];
 
-  for (const save of uploads) {
-    if (save.game !== game) continue;
-    const date = parseDate(save.date);
-    if (date === null) continue;
+  // The upload that a local save shows, or null where the upload shows in its place.
+  const uploadOf = new Map<LocalSaveEntry, { saveId: string; userName: string } | null>();
+  const byHash = new Map<string, LocalSaveEntry>();
+  const unhashed = new Map<number, LocalSaveEntry[]>();
+  for (const { entry, date } of locals
+    .filter((x) => x.membership === "same")
+    .sort((a, b) => a.entry.file.lastModified - b.entry.file.lastModified)) {
     const day = dayNumber(date);
-    const upload: CampaignSave = {
-      key: `upload:${save.id}`,
+    if (entry.hash !== null) byHash.set(entry.hash, entry);
+    else if (game === "eu5") unhashed.set(day, [...(unhashed.get(day) ?? []), entry]);
+  }
+  for (const upload of uploads) {
+    const date = parseDate(upload.date);
+    if (upload.game !== game || date === null) continue;
+    const isOpen = open.source.kind === "upload" && open.source.saveId === upload.id;
+    const content = byHash.get(upload.hash);
+    const local = content ?? unhashed.get(dayNumber(date))?.pop();
+    if (local) {
+      const showsLocal = local === openEntry || (!isOpen && canOpen(local));
+      uploadOf.set(local, showsLocal ? { saveId: upload.id, userName: upload.user_name } : null);
+      if (showsLocal) continue;
+    }
+    saves.push({
+      key: `upload:${upload.id}`,
       date,
-      name: save.filename,
-      isOpen: isOpenUpload(save.id),
+      name: upload.filename,
+      written: content?.file.lastModified ?? Date.parse(upload.upload_time),
+      isOpen,
       source: {
         kind: "upload",
-        saveId: save.id,
-        uploaderId: save.user_id,
-        userName: save.user_name,
+        saveId: upload.id,
+        uploaderId: upload.user_id,
+        userName: upload.user_name,
+        entryId: content?.id ?? null,
       },
       membership: "same",
       problem: null,
-    };
-    const current = byDay.get(day);
-    if (current && !isOpenUpload(save.id)) {
-      dropped.push(upload);
-      continue;
-    }
-    if (current) dropped.push(current);
-    byDay.set(day, upload);
+    });
   }
 
-  const ofGame = entries.flatMap((entry) => {
-    const { identity } = entry;
-    if (entry.game !== game || identity === null) return [];
-    const membership = entry === openEntry ? "same" : campaignMembership(identity, open);
-    return [{ entry, identity, membership }];
-  });
-  const campaignBatches = new Set(
-    ofGame.filter((x) => x.membership === "same").map((x) => x.entry.batch),
-  );
-  if (openEntry !== undefined) campaignBatches.add(openEntry.batch);
-  for (const { entry, identity, membership } of ofGame) {
-    if (membership !== "same" && !campaignBatches.has(entry.batch)) continue;
-    const isOpen = entry === openEntry;
-    const date = isOpen ? open.date : identity.date;
-    const day = dayNumber(date);
-    const current = byDay.get(day);
-    const local: CampaignSave = {
+  for (const { entry, date, membership } of locals) {
+    const upload = uploadOf.get(entry);
+    if (upload === null) continue;
+    if (membership !== "same" && !batches.has(entry.batch)) continue;
+    saves.push({
       key: `local:${entry.id}`,
       date,
-      name: entry.name,
-      isOpen,
+      name: entry.file.name,
+      written: entry.file.lastModified,
+      isOpen: entry === openEntry,
       source: {
         kind: "local",
         entryId: entry.id,
-        uploadedBy:
-          current?.source.kind === "upload"
-            ? current.source.userName
-            : (current?.source.uploadedBy ?? null),
+        upload: upload ?? null,
+        kept: entry.kept,
       },
       membership,
       problem: entry.problem,
-    };
-    if (current !== undefined && !isOpen) {
-      // Preserve a usable campaign save when a conflicting file has less reliable membership.
-      if (
-        current.isOpen ||
-        (!canOpen(entry) && canOpen(current)) ||
-        (membership === "different" && current.membership !== "different")
-      ) {
-        dropped.push(local);
-        continue;
-      }
-    }
-    if (current) dropped.push(current);
-    byDay.set(day, local);
+    });
   }
 
   // Include the open save even when the server omits it from the returned uploads.
-  const openDay = dayNumber(open.date);
-  if (!byDay.get(openDay)?.isOpen) {
-    const current = byDay.get(openDay);
-    if (current) dropped.push(current);
-    byDay.set(openDay, {
+  if (!saves.some((x) => x.isOpen)) {
+    saves.push({
       key: "open",
       date: open.date,
       name: open.name,
+      written: Infinity,
       isOpen: true,
       source:
         open.source.kind === "upload"
@@ -133,21 +124,13 @@ export function mergeCampaign({ open, uploads, entries, openEntry }: CampaignSav
               saveId: open.source.saveId,
               uploaderId: open.source.uploaderId,
               userName: "",
+              entryId: null,
             }
-          : { kind: "local", entryId: openEntry?.id ?? null, uploadedBy: null },
+          : { kind: "local", entryId: null, upload: null, kept: null },
       membership: "same",
       problem: null,
     });
   }
 
-  const saves = [...byDay.entries()].sort(([a], [b]) => a - b).map(([, save]) => save);
-  // An upload beside a local file of its date is usually the same save, so
-  // only saves of one kind that share a date are left out by name.
-  const leftOut = dropped.flatMap((save) => {
-    const keptSave = byDay.get(dayNumber(save.date))!;
-    return save.membership === "different" || save.source.kind !== keptSave.source.kind
-      ? []
-      : [{ save, kept: keptSave }];
-  });
-  return { saves, leftOut };
+  return saves.sort((a, b) => dayNumber(a.date) - dayNumber(b.date) || a.written - b.written);
 }

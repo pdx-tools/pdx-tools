@@ -15,10 +15,9 @@ export const useCampaignView = create<{
   /** The key of the selected campaign save. */
   selected: { campaignId: string; saveKey: string } | null;
   /**
-   * The open save and its day when the chart last showed, to follow a step to
-   * another save or a watched write back in time.
+   * The open save when the chart last showed, to follow a step to another save.
    */
-  lastOpen: { campaignId: string; saveKey: string; day: number } | null;
+  lastOpen: { campaignId: string; saveKey: string } | null;
   /** The subject and pins, by lineage key. */
   focus: { campaignId: string; focus: Focus } | null;
   /**

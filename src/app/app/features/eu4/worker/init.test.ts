@@ -4,54 +4,51 @@ vi.mock("./common", async () => {
   const { createWasmGame } = await import("@/lib/wasm");
   return { wasm: createWasmGame({} as never, "", "") };
 });
-vi.mock("./timeline", () => ({ resetTimelineCursor: () => {} }));
 import { wasm } from "./common";
-import { eu4Reparse } from "./init";
-import type { LocalSaveRef, PlaythroughId } from "@/features/campaign/types";
+import { eu4Follow, eu4UseCopy } from "./init";
 
-const handleOf = (name: string) =>
-  ({
-    kind: "file",
-    name,
-    isSameEntry: async (other: FileSystemFileHandle) => other.name === name,
-  }) as unknown as FileSystemFileHandle;
-/** The save that the player opened and the watch follows. */
-const watched: LocalSaveRef = { kind: "handle", file: handleOf("mp.eu4"), name: "mp.eu4" };
-const autosave = handleOf("autosave.eu4");
-const next = { kind: "remote", url: "/api/saves/next/file" } as const;
-const reparse = vi.fn(() => ({ kind: "otherCampaign" }));
+/** The save on screen, as this thread got it, and as the page sends it. */
+const file = () => new File(["1500"], "autosave.eu4", { lastModified: 1 });
+const other = { kind: "remote", url: "/api/saves/next/file" } as const;
+const free = vi.fn();
+const open = { parse_next: vi.fn(() => ({ free })), free: () => {} };
 
 beforeEach(() => {
-  reparse.mockClear();
-  wasm.save = { reparse, free: () => {} } as never;
-  wasm.stash(new Uint8Array(), { kind: "handle", file: watched.file });
+  vi.clearAllMocks();
+  wasm.save = open as never;
+  wasm.stash(new Uint8Array(), { kind: "file", file: file() });
 });
 
-/** The autosave, whose read runs `during`. */
-const written = (during = () => {}) =>
-  ({
-    arrayBuffer: async () => {
-      during();
-      return new ArrayBuffer(0);
-    },
-  }) as unknown as File;
+/** A newer autosave. */
+const written = () => new File(["1501"], "autosave.eu4", { lastModified: 2 });
+const step = () => wasm.stash(new Uint8Array(), other);
 
-it("reads a newer autosave of the campaign while the watched save is open", async () => {
-  const result = await eu4Reparse(watched, autosave, written(), "c" as PlaythroughId, true);
-  expect(result).toEqual({ kind: "otherCampaign" });
-  expect(reparse).toHaveBeenCalledOnce();
-});
-
-it("keeps a save that opened before the call or while the autosave is read", async () => {
+it("keeps a save that opened before the call", async () => {
   // The player stepped to an upload before a stale watch asked.
-  wasm.stash(new Uint8Array(), next);
-  const before = await eu4Reparse(watched, autosave, written(), "c" as PlaythroughId, true);
-  expect(before).toEqual({ kind: "replaced" });
+  step();
+  expect(await eu4Follow(file(), written(), async () => true)).toBeNull();
+  expect(open.parse_next).not.toHaveBeenCalled();
+});
 
-  wasm.stash(new Uint8Array(), { kind: "handle", file: watched.file });
-  const during = written(() => wasm.stash(new Uint8Array(), next));
-  expect(await eu4Reparse(watched, autosave, during, "c" as PlaythroughId, true)).toEqual({
-    kind: "replaced",
-  });
-  expect(reparse).not.toHaveBeenCalled();
+it("asks after the parse whether the open save still gives way", async () => {
+  const refusals = [
+    // The Upload sheet opened.
+    async () => false,
+    async () => {
+      step();
+      return true;
+    },
+  ];
+  for (const refuse of refusals) {
+    expect(await eu4Follow(file(), written(), refuse)).toBeNull();
+    expect(wasm.save).toBe(open);
+  }
+  expect(free).toHaveBeenCalledTimes(refusals.length);
+});
+
+it("reads the open save from its copy, whatever the time of that is", async () => {
+  eu4UseCopy(file(), new File(["copy"], "a.eu4", { lastModified: 2 }));
+  expect(new TextDecoder().decode(await wasm.viewData())).toBe("copy");
+  // The page still names the save by the file that it opened.
+  expect(wasm.holds(file())).toBe(true);
 });

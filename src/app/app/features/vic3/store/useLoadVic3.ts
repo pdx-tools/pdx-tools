@@ -7,9 +7,7 @@ import { createVic3Store } from "./vic3Store";
 import type { Vic3Store } from "./vic3Store";
 import { captureException } from "@/lib/captureException";
 
-export type Vic3SaveInput =
-  | { kind: "file"; file: File }
-  | { kind: "handle"; file: FileSystemFileHandle; name: string };
+export type Vic3SaveInput = { kind: "file"; file: File };
 
 type Task<T> = {
   fn: () => T | Promise<T>;

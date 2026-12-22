@@ -85,7 +85,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   campaignTransitions.failed();
   mocks.read.mockImplementation(async (input: Eu5SaveInput) => ({
-    save: input.kind === "handle" ? { kind: "file", file: await input.file.getFile() } : input,
+    save: input,
     data: new Blob(),
   }));
   mocks.start.mockImplementation(async ({ save }: { save: Promise<{ save: Eu5SaveInput }> }) =>

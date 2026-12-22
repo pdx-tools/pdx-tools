@@ -30,6 +30,10 @@ export function formatFloat(x: number, precision?: number) {
   return floatFormatters[precision ?? 3].format(x);
 }
 
+/** A size in bytes as megabytes, such as 4.7 MB or 451 MB. */
+export const formatMegabytes = (bytes: number) =>
+  `${formatFloat(bytes / 1e6, bytes < 1e7 ? 1 : 0)} MB`;
+
 export function sentenceCasing(x: string): string {
   return x.charAt(0).toUpperCase() + x.slice(1).toLowerCase();
 }

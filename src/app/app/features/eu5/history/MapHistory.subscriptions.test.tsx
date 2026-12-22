@@ -78,7 +78,6 @@ function historyStore() {
   const input = { kind: "file", file: new File(["save"], "save.eu5") } as const;
   return createEu5Store({
     input,
-    saveInput: input,
     openedOnPlayers: false,
     opened: {
       engine,

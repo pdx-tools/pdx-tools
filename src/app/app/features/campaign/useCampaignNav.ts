@@ -7,7 +7,8 @@ import { isAbortError } from "@/lib/abortController";
 import { pdxApi } from "@/services/appApi";
 import { campaignKeyFor } from "./campaignKey";
 import { canOpen, mergeCampaign } from "./campaignSaves";
-import type { LeftOutSave } from "./campaignSaves";
+import { linesOf } from "./lines";
+import type { CampaignLines, SaveParents } from "./lines";
 import { campaignTransitions } from "./transitions";
 import type { CampaignCarry, CampaignTransition, CampaignTransitions } from "./transitions";
 import { localSaveRegistry, localSaveInput } from "./localSaves";
@@ -43,10 +44,13 @@ export type CampaignAdapter = {
 /** Campaign navigation state and operations. */
 export type CampaignNav = Readonly<{
   game: CampaignGame;
+  /** All saves of the campaign, by date. */
   saves: readonly CampaignSave[];
-  /** Saves of the campaign that `saves` leaves out, because another save has their date. */
-  leftOut: readonly LeftOutSave[];
-  /** The index of the open save in `saves`. */
+  /** Null while it is not known how the saves follow from each other. */
+  lines: CampaignLines | null;
+  /** The saves of the open line, or all while the lines are unknown. Steps stay on it. */
+  line: readonly CampaignSave[];
+  /** The index of the open save in `line`. */
   openIndex: number;
   previous: CampaignSave | null;
   next: CampaignSave | null;
@@ -62,12 +66,12 @@ export type CampaignNav = Readonly<{
   open: (save: CampaignSave, carry?: CampaignCarry) => Promise<OpenResult>;
 }>;
 
-/** Identify the open save across changes to local file references. */
-function openSaveKey(open: OpenSave | null): string | File | FileSystemFileHandle | null {
+/** Identify the open save also when its file becomes the browser's own copy. */
+function openSaveKey(open: OpenSave | null): string | File | null {
   if (open === null) return null;
   return open.source.kind === "upload"
     ? open.source.saveId
-    : (open.source.entryId ?? open.source.ref.file);
+    : (open.source.entryId ?? open.source.file);
 }
 
 /** Combine uploaded and local saves for the current campaign. */
@@ -76,6 +80,8 @@ export function useCampaignNav(
   adapter: CampaignAdapter,
   /** The latest load failure, including a failed campaign step. */
   loadError: unknown,
+  /** Null while unknown, and for a game without lines. */
+  parents: SaveParents | null,
   services: {
     registry: LocalSaveRegistry;
     transitions: CampaignTransitions;
@@ -91,6 +97,7 @@ export function useCampaignNav(
   const session = useSession();
   const entries = registry.useEntries();
   const opening = transitions.useOpening();
+  const lineKey = transitions.useLine();
   const navigate = useNavigate();
   const location = useLocation();
   const { fileInput } = useEngineActions();
@@ -121,9 +128,10 @@ export function useCampaignNav(
   const openPlaythroughId = open?.playthroughId ?? null;
   const openDate = open?.date ?? null;
 
-  // Restore the exact identity from the parsed save after entry updates.
+  // The full parse is exact, so it replaces a metadata read.
   useEffect(() => {
-    if (open !== null) registry.observeOpen(open);
+    if (open === null || openEntry === undefined) return;
+    registry.recordIdentity(openEntry.id, { playthroughId: open.playthroughId, date: open.date });
   }, [open, openEntry, registry]);
 
   const openKey = openSaveKey(open);
@@ -148,14 +156,11 @@ export function useCampaignNav(
       ),
     [entries, game, openEntry],
   );
-  useEffect(() => {
-    for (const entry of pendingEntries) void registry.readIdentity(entry.id);
-  }, [pendingEntries, registry]);
 
-  const { saves, leftOut } = useMemo(
+  const saves = useMemo(
     () =>
       open === null
-        ? { saves: [], leftOut: [] }
+        ? []
         : mergeCampaign({
             open,
             uploads: uploads.data?.saves ?? [],
@@ -164,6 +169,15 @@ export function useCampaignNav(
           }),
     [uploads.data, entries, open, openEntry],
   );
+
+  const lines = useMemo(
+    () => parents && linesOf(saves, parents, lineKey),
+    [saves, parents, lineKey],
+  );
+  const openLineKey = lines?.key ?? null;
+  useEffect(() => {
+    if (openLineKey !== null) transitions.setLine(openLineKey);
+  }, [openLineKey, transitions]);
 
   const leaveFor = async (
     target: CampaignStepTarget,
@@ -221,16 +235,16 @@ export function useCampaignNav(
       });
       const { entryId } = save.source;
       let entry = entryId === null ? undefined : registry.get(entryId);
-      if (entry === undefined) return refuse({ kind: "missing" });
+      if (entry === undefined) return refuse("missing");
       const problem = await registry.verify(entry.id);
       if (problem !== null) return refuse(problem);
       entry = registry.get(entry.id);
-      if (entry === undefined) return refuse({ kind: "missing" });
+      if (entry === undefined) return refuse("missing");
 
-      const failure = await leaveFor({ kind: "local", ref: entry.ref }, transition, carry);
+      const failure = await leaveFor({ kind: "local", file: entry.file }, transition, carry);
       if (failure !== null) return { kind: "failed", failure };
       if (left()) return { kind: "cancelled" };
-      fileInput(localSaveInput(from.game, entry.ref));
+      fileInput(localSaveInput(from.game, entry.file));
       // Use the local route so the address no longer identifies the previous upload.
       if (location.pathname !== "/") {
         await navigate("/", { replace: true });
@@ -262,19 +276,21 @@ export function useCampaignNav(
   const truncated = uploads.data?.truncated ?? false;
   return useMemo(() => {
     if (game === null) return null;
-    const openIndex = saves.findIndex((x) => x.isOpen);
+    const line = lines?.open ?? saves;
+    const openIndex = line.findIndex((x) => x.isOpen);
     return {
       game,
       saves,
-      leftOut,
+      lines,
+      line,
       openIndex,
-      previous: openIndex < 0 ? null : (saves.slice(0, openIndex).findLast(canOpen) ?? null),
-      next: openIndex < 0 ? null : (saves.slice(openIndex + 1).find(canOpen) ?? null),
+      previous: openIndex < 0 ? null : (line.slice(0, openIndex).findLast(canOpen) ?? null),
+      next: openIndex < 0 ? null : (line.slice(openIndex + 1).find(canOpen) ?? null),
       pending,
       otherCampaign,
       truncated,
       opening,
       open: stableOpenSave,
     };
-  }, [game, saves, leftOut, pending, otherCampaign, truncated, opening, stableOpenSave]);
+  }, [game, saves, lines, pending, otherCampaign, truncated, opening, stableOpenSave]);
 }

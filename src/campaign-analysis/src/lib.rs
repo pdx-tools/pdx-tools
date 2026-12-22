@@ -386,10 +386,6 @@ mod tests {
         let next = || descriptor("x", 13600401);
         let refusals = [
             (
-                observation(descriptor("alternate", 13600101), &[42, 43]),
-                "already occupies",
-            ),
-            (
                 observation(
                     SnapshotDescriptor {
                         game: String::from("other"),
@@ -449,7 +445,7 @@ mod tests {
             ("a", 14000101, &[42, 43][..]),
         ] {
             let bytes = observation(descriptor(hash, date), ids).encode();
-            session.append(0, &bytes, usize::MAX, None).unwrap();
+            session.append(0, &bytes, usize::MAX).unwrap();
         }
         session
     }
@@ -540,7 +536,7 @@ mod tests {
         let late = observation(descriptor("late", 15000101), &[1]).encode();
         session.clear(1);
         assert_eq!(
-            session.append(0, &late, usize::MAX, None).unwrap_err(),
+            session.append(0, &late, usize::MAX).unwrap_err(),
             AnalysisError::Stale
         );
         assert!(matches!(
@@ -554,57 +550,19 @@ mod tests {
             AnalysisError::Stale.name().as_str(),
             "AnalysisStaleGeneration"
         );
-        assert!(
-            !session
-                .append(4, &late, usize::MAX, None)
-                .unwrap()
-                .duplicate
-        );
+        assert!(!session.append(4, &late, usize::MAX).unwrap().duplicate);
     }
 
     #[test]
-    fn a_removed_snapshot_frees_its_date_and_its_columns() {
+    fn snapshots_of_one_date_stay_apart_in_the_order_added() {
         let mut session = session();
-        let before = session.memory();
-        let stale = snapshot_id("test", "b");
-        let other = observation(descriptor("other", 14100101), &[42]).encode();
-        let conflict = session.append(0, &other, usize::MAX, None).unwrap_err();
-        assert!(matches!(conflict, AnalysisError::DateConflict { .. }));
-        assert_eq!(conflict.name().as_str(), "AnalysisDateConflict");
-        assert_eq!(
-            session.remove(1, std::slice::from_ref(&stale)).unwrap_err(),
-            AnalysisError::Stale
-        );
-        session.remove(0, std::slice::from_ref(&stale)).unwrap();
-        session.snapshot(&stale).unwrap_err();
-        assert!(session.memory().buffer_bytes < before.buffer_bytes);
-        session.append(0, &other, usize::MAX, None).unwrap();
-        assert_eq!(session.memory(), before);
-    }
-
-    #[test]
-    fn a_replacing_append_swaps_the_snapshot_of_its_date_or_keeps_it() {
-        let mut session = session();
-        let held = snapshot_id("test", "b");
-        let other = observation(descriptor("other", 14100101), &[42]).encode();
-        // Only the named snapshot of the date gives way.
-        let wrong = session
-            .append(0, &other, usize::MAX, Some("test:x"))
-            .unwrap_err();
-        assert!(matches!(wrong, AnalysisError::DateConflict { .. }));
-        // A failure keeps the snapshot it would replace.
-        let before = session.memory();
-        session.append(0, &other, 0, Some(&held)).unwrap_err();
-        assert_eq!(session.memory(), before);
-        session.snapshot(&held).unwrap();
-
-        // The limit counts the release: the swap of alike snapshots fits a full store.
-        session
-            .append(0, &other, before.buffer_bytes, Some(&held))
-            .unwrap();
-        session.snapshot(&held).unwrap_err();
-        session.snapshot(&snapshot_id("test", "other")).unwrap();
-        assert_eq!(session.memory(), before);
+        let twin = observation(descriptor("twin", 14100101), &[42]).encode();
+        session.append(0, &twin, usize::MAX).unwrap();
+        let ids = |selection| session.query(request(Vec::new(), selection)).snapshot_ids;
+        let [a, b, c, twin] = ["a", "b", "c", "twin"].map(|hash| snapshot_id("test", hash));
+        assert_eq!(ids(Selection::All), [a, b, twin.clone(), c]);
+        let only = vec![twin];
+        assert_eq!(ids(Selection::Ids { ids: only.clone() }), only);
     }
 
     #[test]
@@ -625,9 +583,8 @@ mod tests {
             }
         );
         assert_eq!(session.store().campaign(), None);
-        // Another save at the same date is accepted after a clear.
         let bytes = observation(descriptor("z", 14000101), &[7]).encode();
-        session.append(1, &bytes, usize::MAX, None).unwrap();
+        session.append(1, &bytes, usize::MAX).unwrap();
     }
     #[test]
     fn append_does_not_repeat_construction_validation_or_build_lookups() {

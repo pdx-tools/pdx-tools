@@ -5,22 +5,32 @@ use crate::models::{
     Players, ProvinceList, ProvincePlaces, RunningMonarchs, SingleCountryWarCasualtiesList,
     StringList, Wars,
 };
+use eu4app::analysis::save_tree::HistorySignature;
 use eu4app::{
     AchievementsScore, CountryAdvisors, CountryDetails, CountryHistory, CountryInstitution,
     CountryMana, CountryReligions, CountryStat, Eu4Workspace, HealthData, LocalizedLedger,
-    MapPayload, MapPayloadKind, MapQuickTipPayload, ProvinceDetails, ProvinceDevDensity, Reparse,
-    RootTree, SaveInfo, StatBreakdown, TagFilter, TimelineData, TimelineKind, WarInfo,
+    MapPayload, MapPayloadKind, MapQuickTipPayload, ProvinceDetails, ProvinceDevDensity, RootTree,
+    SaveInfo, StatBreakdown, TagFilter, TimelineData, TimelineKind, WarInfo,
 };
-use eu4game::{Eu4GameError, game::Game, shared::Eu4Parser};
+use eu4game::{
+    Eu4GameError,
+    game::Game,
+    shared::{Eu4Parser, Eu4SaveOutput},
+};
 use eu4save::{
     CountryTag, Eu4Error, Eu4File, FailedResolveStrategy, MeltOptions, PdsDate, ProvinceId,
-    models::Meta, query::SaveCountry,
+    models::Meta,
+    query::{Query, SaveCountry},
 };
 use models::{CountriesManaExpenditure, CountryDevEfficiencies};
-use std::{collections::HashMap, io::Write};
+use std::{
+    collections::HashMap,
+    io::{Read, Write},
+};
 use tsify::{Ts, Tsify};
 use wasm_bindgen::prelude::*;
-use wasm_pdx_core::blob::BlobWriter;
+use wasm_pdx_core::blob::{BlobReader, BlobWriter, read_blob_start};
+use web_sys::Blob;
 
 /// A country tag from the UI. A tag that names no country in the save, like
 /// the player of a save without the player's country, is an error rather
@@ -44,10 +54,14 @@ fn parse_error(error: Eu4GameError, data: &[u8]) -> JsError {
         return JsError::from(error);
     };
 
-    let js = JsError::new(&fault.to_string());
+    named_error(&fault.to_string(), fault.name())
+}
+
+fn named_error(message: &str, name: &str) -> JsError {
+    let js = JsError::new(message);
     JsValue::from(js.clone())
         .unchecked_ref::<js_sys::Error>()
-        .set_name(fault.name());
+        .set_name(name);
     js
 }
 
@@ -86,16 +100,12 @@ pub struct SaveFile {
 
 #[wasm_bindgen]
 impl SaveFile {
-    pub fn reparse(
-        &mut self,
-        playthrough: &str,
-        save_data: Vec<u8>,
-    ) -> Result<Ts<Reparse>, JsError> {
-        into_ts(
-            self.ws
-                .reparse(playthrough, &save_data, tokens::get_tokens())
-                .map_err(|e| parse_error(e, &save_data))?,
-        )
+    /// Parse a newer save of the campaign.
+    pub fn parse_next(&self, save: &Blob) -> Result<SaveFile, JsError> {
+        let parsed = parse(save, Eu4Parser::new().with_any_size(true))?;
+        Ok(SaveFile {
+            ws: self.ws.next(parsed),
+        })
     }
 
     pub fn get_meta_raw(&self) -> Result<Ts<Meta>, JsError> {
@@ -476,47 +486,148 @@ impl TimelapseItem {
     }
 }
 
+/// Where the parser gets the bytes of a save that JavaScript has as a `Blob`.
+enum Source {
+    /// All of it, as the entries of a ZIP are listed at its end
+    Zip(Vec<u8>),
+    /// A part at a time, as a save that is not a ZIP can have 500 MB
+    Stream(Box<dyn Read>),
+}
+
+fn open(save: &Blob) -> Result<Source, Eu4GameError> {
+    let start = read_blob_start(save, 6)?;
+    let is_zstd = pdx_zstd::is_zstd_compressed(&start);
+    if !is_zstd && start != b"EU4txt" && start != b"EU4bin" {
+        return Ok(Source::Zip(read_blob_start(save, u64::MAX)?));
+    }
+    let reader = BlobReader::streaming(save.clone())?;
+    let size = reader.size();
+    let reader = rawzip::RangeReader::new(reader, 0..size);
+    Ok(Source::Stream(if is_zstd {
+        Box::new(pdx_zstd::Decoder::new(reader)?)
+    } else {
+        Box::new(reader)
+    }))
+}
+
 #[wasm_bindgen]
-pub fn parse_meta(data: &[u8]) -> Result<Ts<eu4save::models::Meta>, JsError> {
+pub fn parse_meta(save: &Blob) -> Result<Ts<eu4save::models::Meta>, JsError> {
     wasm_pdx_core::console_error_panic_hook::set_once();
     let tokens = tokens::get_tokens();
-    let meta = eu4game::shared::parse_meta(data, tokens).map_err(|e| parse_error(e, data))?;
+    let meta = match open(save)? {
+        Source::Zip(data) => {
+            eu4game::shared::parse_meta(&data, tokens).map_err(|e| parse_error(e, &data))?
+        }
+        Source::Stream(mut reader) => eu4game::shared::stream_meta(&mut reader, tokens)?,
+    };
     into_ts(meta)
 }
 
-/// The campaign and date of a save, for the campaign timeline.
+/// What one read of a local save finds, and a copy of the save.
 #[derive(Debug, serde::Serialize, Tsify)]
 #[serde(rename_all = "camelCase")]
-pub struct SaveIdentity {
+pub struct LocalSave {
     playthrough_id: String,
     date: eu4save::Eu4Date,
+    /// The tag of the player's country
+    tag: String,
+    /// The name of the player's country, in the language of the game
+    country: String,
+    /// The hash of the content, as an upload of the save has it
+    hash: String,
+    history: HistorySignature,
+    /// The save with Zstd compression, as a ZIP or as a stream
+    #[serde(serialize_with = "bytes")]
+    #[tsify(type = "Uint8Array<ArrayBuffer>")]
+    copy: Vec<u8>,
 }
 
-/// Read the exact campaign of a save without a full parse.
+fn bytes<S: serde::Serializer>(data: &[u8], serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.serialize_bytes(data)
+}
+
+/// The Zstd level of the browser's copies. Level 7 takes twice as long, and its
+/// copies are a sixth smaller.
+const COPY_LEVEL: i32 = 3;
+
+fn not_a_save(error: Eu4GameError) -> JsError {
+    named_error(&error.to_string(), "SaveParseError")
+}
+
+/// Read a save, or give nothing when it is not of the `wanted` playthrough,
+/// which a small part of a save tells. The error of a file that is no save, or
+/// not all of one, is named `SaveParseError`. Others tell nothing of the save.
 #[wasm_bindgen]
-pub fn read_save_identity(data: &[u8]) -> Result<Ts<SaveIdentity>, JsError> {
+pub fn read_local_save(
+    save: &Blob,
+    wanted: Option<String>,
+) -> Result<Option<Ts<LocalSave>>, JsError> {
     wasm_pdx_core::console_error_panic_hook::set_once();
     let tokens = tokens::get_tokens();
-    let meta = eu4game::shared::parse_meta(data, tokens)?;
-    into_ts(SaveIdentity {
-        playthrough_id: eu4game::shared::read_playthrough_id(data, tokens)?,
+    let mut source = open(save)?;
+    if let Some(wanted) = wanted {
+        let playthrough_id = match &mut source {
+            Source::Zip(data) => eu4game::shared::read_playthrough_id(data, tokens),
+            Source::Stream(reader) => {
+                let id = eu4game::shared::stream_playthrough_id(reader, tokens);
+                source = open(save)?;
+                id
+            }
+        };
+        // The full read below tells why one can't be read.
+        if playthrough_id.is_ok_and(|x| x != wanted) {
+            return Ok(None);
+        }
+    }
+
+    let mut parser = Eu4Parser::new();
+    parser.with_hash(true);
+    let (parsed, copy) = match source {
+        Source::Zip(data) => parser
+            .parse_and_copy(data, COPY_LEVEL, tokens)
+            .map_err(not_a_save)?,
+        Source::Stream(reader) => {
+            let parse = |reader: &mut dyn Read| parser.parse_stream(reader, tokens);
+            // It reads the file to its end, so it fails when that can't be read.
+            let (parsed, copy) = pdx_save_codec::copy_stream(reader, COPY_LEVEL, parse)?;
+            (parsed.map_err(not_a_save)?, copy)
+        }
+    };
+    let history = HistorySignature::from_save(&parsed.save);
+    let query = Query::from_save(parsed.save);
+    let meta = &query.save().meta;
+    let local = LocalSave {
+        playthrough_id: eu4game::shared::playthrough_id(&query),
         date: meta.date,
-    })
+        tag: meta.player.to_string(),
+        country: meta.displayed_country_name.clone(),
+        hash: parsed.hash.ok_or_else(|| JsError::new("missing hash"))?,
+        history,
+        copy,
+    };
+    option_into_ts(Some(local))
+}
+
+fn parse(save: &Blob, parser: &Eu4Parser) -> Result<Eu4SaveOutput, JsError> {
+    let tokens = tokens::get_tokens();
+    match open(save)? {
+        Source::Zip(data) => parser
+            .parse_with(&data, tokens)
+            .map_err(|e| parse_error(e, &data)),
+        Source::Stream(mut reader) => Ok(parser.parse_stream(&mut reader, tokens)?),
+    }
 }
 
 #[wasm_bindgen]
 pub fn parse_save(
-    save_data: Vec<u8>,
+    save: &Blob,
     game_version: &str,
     game_data: Vec<u8>,
     province_id_to_color_index: Vec<u16>,
 ) -> Result<SaveFile, JsError> {
-    let tokens = tokens::get_tokens();
     let mut parser = Eu4Parser::new();
-    let out = parser
-        .parse_with(&save_data, tokens)
-        .or_else(|_| parser.with_debug(true).parse_with(&save_data, tokens))
-        .map_err(|e| parse_error(e, &save_data))?;
+    parser.with_any_size(true);
+    let out = parse(save, &parser).or_else(|_| parse(save, parser.with_debug(true)))?;
 
     // The version of the game data, like 1.37, which for a save of a version
     // without game data of its own is another
@@ -532,7 +643,7 @@ pub fn parse_save(
 }
 
 #[wasm_bindgen]
-pub fn melt(data: &[u8]) -> Result<web_sys::Blob, JsError> {
+pub fn melt(data: &[u8]) -> Result<Blob, JsError> {
     let mut out = BlobWriter::new();
     _melt(data, &mut out)?;
     Ok(out.finish()?)

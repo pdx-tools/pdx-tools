@@ -45,11 +45,7 @@ import { useCampaignAutoAnalysis } from "./autoAnalysis";
 it("tries saves again when another import held the lease", async () => {
   const history = create<CampaignAnalysisState>()((set) => campaignAnalysisState(set));
   history.getState().enableAnalysis("campaign");
-  const entry = {
-    id: "local-1",
-    version: { size: 1, lastModified: 1 },
-    ref: { kind: "handle" },
-  } as unknown as LocalSaveEntry;
+  const entry = { id: "local-1" } as LocalSaveEntry;
   const busy = Object.assign(Error("An analysis is already running."), {
     name: "AnalysisImportBusy",
   });
@@ -61,13 +57,13 @@ it("tries saves again when another import held the lease", async () => {
         history,
         claim: () => {},
         playthroughId: "campaign",
-        featureEnabled: true,
+        enabled: true,
         pending,
         analyze,
       }),
     );
 
-  // A watched write holds the lease, so the first analysis is busy.
+  // Another import holds the lease, so the first analysis is busy.
   const lease = analysisAdmission().acquireImport();
   run();
   await vi.waitFor(() => expect(analyze).toHaveBeenCalledTimes(1));
@@ -82,11 +78,7 @@ it("reads a stopped save again once the campaign resumes", async () => {
   hooks.slots = [];
   const history = create<CampaignAnalysisState>()((set) => campaignAnalysisState(set));
   history.getState().enableAnalysis("campaign");
-  const entry = {
-    id: "local-2",
-    version: { size: 1, lastModified: 1 },
-    ref: { kind: "handle" },
-  } as unknown as LocalSaveEntry;
+  const entry = { id: "local-2" } as LocalSaveEntry;
   const analyze = vi.fn(async () => {});
   const claim = () => {};
   const pending = () => [entry];
@@ -96,7 +88,7 @@ it("reads a stopped save again once the campaign resumes", async () => {
         history,
         claim,
         playthroughId: "campaign",
-        featureEnabled: true,
+        enabled: true,
         pending,
         analyze,
       }),
@@ -111,10 +103,8 @@ it("reads a stopped save again once the campaign resumes", async () => {
   expect(analyze).toHaveBeenCalledTimes(2);
   await vi.waitFor(() => expect(history.getState().progress).toBeNull());
 
-  // A save that failed in its version waits after a resume.
-  history.setState({
-    failedSources: { [entry.id]: { version: entry.version, error: "bad save" } },
-  });
+  // A save that failed waits after a resume.
+  history.setState({ failedSources: { [entry.id]: "bad save" } });
   history.getState().pauseAnalysis("campaign");
   run();
   history.getState().enableAnalysis("campaign");
@@ -122,31 +112,19 @@ it("reads a stopped save again once the campaign resumes", async () => {
   expect(analyze).toHaveBeenCalledTimes(2);
 });
 
-it("lets failed saves take no place in an import, until their version is known", () => {
+it("lets failed saves take no place in an import", () => {
   hooks.slots = [];
   const history = create<CampaignAnalysisState>()((set) => campaignAnalysisState(set));
   history.getState().enableAnalysis("campaign");
-  const entry = (id: string, version: { size: number; lastModified: number } | null) =>
-    ({ id, version, ref: { kind: "handle" } }) as unknown as LocalSaveEntry;
-  const entries = [
-    entry("unknown", null),
-    ...Array.from({ length: 1002 }, (_, i) => entry(`local-${i}`, { size: 1, lastModified: 1 })),
-  ];
-  history.setState({
-    failedSources: {
-      "local-0": { version: { size: 1, lastModified: 1 }, error: "bad save" },
-      // Saves that failed before their version was known: one is known now.
-      "local-1": { version: null, error: "NotFoundError" },
-      unknown: { version: null, error: "NotFoundError" },
-    },
-  });
+  const entries = Array.from({ length: 1002 }, (_, i) => ({ id: `local-${i}` }) as LocalSaveEntry);
+  history.setState({ failedSources: { "local-0": "bad save" } });
   const analyze = vi.fn(async () => {});
   renderHook(() =>
     useCampaignAutoAnalysis({
       history,
       claim: () => {},
       playthroughId: "campaign",
-      featureEnabled: true,
+      enabled: true,
       pending: () => entries,
       analyze,
     }),

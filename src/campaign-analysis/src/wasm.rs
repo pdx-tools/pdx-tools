@@ -101,11 +101,10 @@ pub fn append<G: Game>(
     generation: u32,
     data: &[u8],
     limit_bytes: f64,
-    replaces: Option<&str>,
 ) -> Result<AppendReply<G::Detail>, JsError> {
     // A limit above the largest size, such as Infinity, saturates.
     let appended = session
-        .append(generation, data, limit_bytes as usize, replaces)
+        .append(generation, data, limit_bytes as usize)
         .map_err(error)?;
     Ok(AppendReply {
         descriptor: appended.descriptor,
@@ -249,14 +248,12 @@ macro_rules! wasm_store {
             }
 
             /// Store the binary form of a snapshot from an import that
-            /// started in `generation`, in place of the snapshot `replaces`
-            /// of its date. The error names are `AnalysisErrorName` values.
+            /// started in `generation`. The error names are `AnalysisErrorName` values.
             pub fn append(
                 &mut self,
                 generation: u32,
                 #[wasm_bindgen(unchecked_param_type = "AnalysisSnapshotData")] data: &[u8],
                 limit_bytes: f64,
-                replaces: Option<String>,
             ) -> Result<
                 $crate::wasm::__private::tsify::Ts<AnalysisAppendReply>,
                 $crate::wasm::__private::wasm_bindgen::JsError,
@@ -266,7 +263,6 @@ macro_rules! wasm_store {
                     generation,
                     data,
                     limit_bytes,
-                    replaces.as_deref(),
                 )?;
                 $crate::wasm::ts(AnalysisAppendReply(reply))
             }
@@ -280,20 +276,6 @@ macro_rules! wasm_store {
                 $crate::wasm::__private::wasm_bindgen::JsError,
             > {
                 self.session.clear(generation);
-                $crate::wasm::ts($crate::wasm::memory(&self.session))
-            }
-
-            /// Release these snapshots of `generation`, such as a save that
-            /// the campaign replaced with another save of its date.
-            pub fn remove(
-                &mut self,
-                generation: u32,
-                ids: Vec<String>,
-            ) -> Result<
-                $crate::wasm::__private::tsify::Ts<$crate::StoreMemory>,
-                $crate::wasm::__private::wasm_bindgen::JsError,
-            > {
-                self.session.remove(generation, &ids).map_err($crate::wasm::error)?;
                 $crate::wasm::ts($crate::wasm::memory(&self.session))
             }
 

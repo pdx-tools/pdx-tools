@@ -38,20 +38,18 @@ impl<G: Game> Session<G> {
     }
 
     /// Store the binary form of a snapshot from an import that started in
-    /// `generation`, in place of the snapshot `replaces` of its date.
+    /// `generation`.
     pub fn append(
         &mut self,
         generation: u32,
         data: &[u8],
         limit_bytes: usize,
-        replaces: Option<&str>,
     ) -> Result<Appended<G::Detail>, AnalysisError> {
         if generation != self.generation {
             return Err(AnalysisError::Stale);
         }
         let observation = Observation::<G>::decode(data)?;
-        self.store
-            .append_replacing(observation, limit_bytes, replaces)
+        self.store.append(observation, limit_bytes)
     }
 
     /// Start `generation`, and release all snapshots. The store keeps one
@@ -59,15 +57,6 @@ impl<G: Game> Session<G> {
     pub fn clear(&mut self, generation: u32) {
         self.generation = generation;
         self.store.clear();
-    }
-
-    /// Release these snapshots of `generation`.
-    pub fn remove(&mut self, generation: u32, ids: &[String]) -> Result<(), AnalysisError> {
-        if generation != self.generation {
-            return Err(AnalysisError::Stale);
-        }
-        self.store.remove(ids);
-        Ok(())
     }
 
     pub fn query(

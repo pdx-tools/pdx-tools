@@ -1,6 +1,5 @@
 import type { DateComponents } from "@/features/timeline/date";
 import type { Descriptor } from "@/wasm/wasm_eu5";
-import type { FileVersion } from "../types";
 
 /**
  * The common fields of a snapshot of any game, as JavaScript reads them. Each
@@ -21,9 +20,3 @@ export function descriptorDate(descriptor: Pick<SnapshotDescriptor, "dateSort">)
 export function compareDescriptors(a: SnapshotDescriptor, b: SnapshotDescriptor) {
   return a.dateSort - b.dateSort || a.id.localeCompare(b.id);
 }
-
-/**
- * Connects a local save entry to a snapshot. Several entries can refer to one
- * snapshot, so a renamed or duplicate file does not add an observation.
- */
-export type SourceAssociation = { snapshotId: string; version: FileVersion };

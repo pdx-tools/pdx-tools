@@ -378,9 +378,7 @@ fn world_country_and_market_history_agree_with_parsed_saves() {
         };
         let observed = extracted.observation(source).unwrap();
         // The store reads the binary form that JavaScript moves.
-        session
-            .append(0, &observed.encode(), usize::MAX, None)
-            .unwrap();
+        session.append(0, &observed.encode(), usize::MAX).unwrap();
     }
     assert_eq!(layouts[0], layouts[1]);
     let view = View::select(session.store(), "poland", &Selection::All);

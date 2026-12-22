@@ -2,8 +2,7 @@ import { cx } from "class-variance-authority";
 import { Button } from "@/components/Button";
 import { useAddCampaignSaves } from "@/features/campaign/useAddCampaignSaves";
 import type { CampaignSaveFiles } from "@/features/campaign/useAddCampaignSaves";
-import { localSaveRegistry } from "@/features/campaign/localSaves";
-import type { LocalSaveEntry } from "@/features/campaign/localSaves";
+import type { Registered } from "@/features/campaign/localSaves";
 import { campaignMembership } from "@/features/campaign/types";
 import type { PlaythroughId } from "@/features/campaign/types";
 import { toast } from "@/lib/toast";
@@ -20,9 +19,9 @@ const count = (n: number, one: string, many: string) =>
   n === 0 ? [] : [n === 1 ? one : `${n} ${many}`];
 
 /** Say which of the added saves the campaign does not show, once each is read. */
-async function reportLeftOut(added: LocalSaveEntry[], playthroughId: PlaythroughId | null) {
-  await Promise.all(added.map((entry) => localSaveRegistry.readIdentity(entry.id)));
-  const entries = added.flatMap((entry) => localSaveRegistry.get(entry.id) ?? []);
+async function reportLeftOut(added: Registered[], playthroughId: PlaythroughId | null) {
+  const read = await Promise.all(added.map((x) => x.read));
+  const entries = read.filter((entry) => entry !== undefined);
   const unreadable = entries.filter((x) => x.identity === null && x.problem !== null);
   const other = entries.filter(
     ({ identity }) => identity && campaignMembership(identity, { playthroughId }) === "different",
@@ -46,7 +45,7 @@ export function AddSaves({
   const { playthroughId } = useEu4Meta();
   const { busy, chooseFiles, fileInput } = useAddCampaignSaves(EU4_SAVES, {
     onError: (error) => toast.error("Can't add the saves", { description: error }),
-    onAdded: (entries) => void reportLeftOut(entries, playthroughId),
+    onAdded: (saves) => void reportLeftOut(saves, playthroughId),
   });
   return (
     <>
