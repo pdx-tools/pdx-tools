@@ -1,6 +1,6 @@
 import { findCarriedCountry } from "../../campaignCarry";
 import type { CarriedSelection, CountryIdentity, Eu5Carry } from "../../campaignCarry";
-import type { LocationClickChangeEvent } from "../map/map-module";
+import type { LocationClickChangeEvent } from "@/features/map/map-module";
 import { SharedCanvasModifierBits } from "@/lib/canvas_courier";
 import type { Eu5App, MapChangeData } from "@/wasm/wasm_eu5";
 

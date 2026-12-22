@@ -5072,22 +5072,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "wasm-eu5-map"
-version = "0.1.0"
-dependencies = [
- "eu5app",
- "eu5save",
- "js-sys",
- "pdx-map",
- "tsify",
- "wasm-bindgen",
- "wasm-bindgen-futures",
- "wasm-pdx-core",
- "wasm-pdx-map",
- "web-sys",
-]
-
-[[package]]
 name = "wasm-hoi4"
 version = "0.1.0"
 dependencies = [
@@ -5152,6 +5136,7 @@ dependencies = [
  "tsify",
  "wasm-bindgen",
  "wasm-bindgen-futures",
+ "wasm-pdx-core",
  "web-sys",
 ]
 

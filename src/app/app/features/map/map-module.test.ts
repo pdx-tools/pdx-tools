@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SharedCanvasEventAction, SharedCanvasInputWriter } from "@/lib/canvas_courier/ring_buffer";
-import type { Eu5MapEndpoint } from "./map-module";
+import type { MapEndpoint } from "./map-module";
 
 const mocks = vi.hoisted(() => {
   // The map draws only when a frame is due, which a change to its picture makes.
@@ -21,6 +21,8 @@ const mocks = vi.hoisted(() => {
       resize: vi.fn(),
       draw: vi.fn(),
     },
+    fromBundle: vi.fn((..._args: unknown[]) => ({})),
+    createRenderer: vi.fn(),
     app: {
       create_screenshot_renderer: vi.fn(() => ({
         set_location_borders() {},
@@ -29,6 +31,7 @@ const mocks = vi.hoisted(() => {
       })),
       sync_screenshot_renderer: vi.fn(),
       get_zoom: vi.fn(() => 1),
+      location_borders_at_zoom: vi.fn(),
       world_size: vi.fn(() => [1000, 500]),
       location_points: vi.fn(() => [0, 0, 10, 10]),
       viewport_world_rect: vi.fn(() => [0, 0, 800, 400]),
@@ -62,11 +65,17 @@ vi.mock("./map-wasm", () => ({
   loadMapWasm: async () => ({
     memory: { buffer: new ArrayBuffer(0) },
     module: {
-      Eu5CanvasSurface: { init: vi.fn(async () => ({})) },
-      Eu5ExportSurface: { init: vi.fn(async () => ({})) },
-      Eu5WasmMapRenderer: { load: () => mocks.app, label_atlas_size: () => [4096, 2048] },
-      setup_eu5_map_wasm: vi.fn(),
-      location_borders_at_zoom: vi.fn(),
+      PdxCanvasSurface: { init: vi.fn(async () => ({})) },
+      PdxExportSurface: { init: vi.fn(async () => ({})) },
+      PdxMapWorld: { from_bundle: mocks.fromBundle },
+      PdxMapRenderer: {
+        create: (...args: unknown[]) => {
+          mocks.createRenderer(...args);
+          return mocks.app;
+        },
+        label_atlas_size: () => [4096, 2048],
+      },
+      setup_pdx_map_wasm: vi.fn(),
     },
   }),
 }));
@@ -117,10 +126,15 @@ async function nextFrame() {
   await frame!(0);
 }
 
+const WORLD = { width: 1000, height: 500, zooms: { borders: 0.8, jumpBelow: 0.4, jump: 1 } };
+
 async function openMap() {
   const module = await import("./map-module");
   const config = { buffer: new SharedArrayBuffer(64 + 32 * 32), capacity: 32 };
   const writer = new SharedCanvasInputWriter(config);
+  await module.initialize({} as MessagePort, "info");
+  const endpoint = mocks.expose.mock.calls[0][0] as MapEndpoint;
+  await endpoint.describeWorld(WORLD);
   const engine = await module.createMapEngine(
     {
       canvas: {} as OffscreenCanvas,
@@ -130,8 +144,6 @@ async function openMap() {
     },
     { mapBundle: { fetch: async () => new Uint8Array() } },
   );
-  await module.initialize({} as MessagePort, "info");
-  const endpoint = mocks.expose.mock.calls[0][0] as Eu5MapEndpoint;
   await endpoint.syncSave({ locations: new Uint32Array([1]), groupingTable: new Uint32Array([1]) });
   await nextFrame();
   return { writer, engine, endpoint };
@@ -153,7 +165,28 @@ function pointer(shiftKey = false, offsetX = 10): PointerEvent {
   } as PointerEvent;
 }
 
-describe("EU5 map input lifecycle", () => {
+it("draws the world that the game describes, even after the map starts to load", async () => {
+  const module = await import("./map-module");
+  await module.initialize({} as MessagePort, "info");
+  const endpoint = mocks.expose.mock.calls[0][0] as MapEndpoint;
+  const bundle = new Uint8Array([1]);
+  const engine = module.createMapEngine(
+    {
+      canvas: {} as OffscreenCanvas,
+      namesVisible: true,
+      display: { width: 960, height: 640, scaleFactor: 2 },
+      inputConfig: { buffer: new SharedArrayBuffer(64 + 32 * 32), capacity: 32 },
+    },
+    { mapBundle: { fetch: async () => bundle } },
+  );
+  const zooms = { borders: 1.5, jumpBelow: 0.7, jump: 2 };
+  await endpoint.describeWorld({ width: 5632, height: 2048, zooms });
+  await engine;
+  expect(mocks.fromBundle).toHaveBeenCalledWith(bundle, 5632, 2048);
+  expect(mocks.createRenderer.mock.lastCall?.[2]).toEqual(zooms);
+});
+
+describe("map input lifecycle", () => {
   it("releases held keys and cancels a box selection on blur", async () => {
     const { writer, engine } = await openMap();
     const overlay = vi.fn();
@@ -211,7 +244,7 @@ describe("EU5 map input lifecycle", () => {
   });
 });
 
-describe("EU5 map frame loop", () => {
+describe("map frame loop", () => {
   it("draws a resting map once, then once for each change", async () => {
     const { writer, endpoint } = await openMap();
     expect(mocks.app.render).toHaveBeenCalledOnce();
@@ -287,7 +320,7 @@ describe("EU5 map frame loop", () => {
   });
 });
 
-describe("EU5 map overlay", () => {
+describe("map overlay", () => {
   const overlay = (token: number) => ({
     token,
     colors: new Uint32Array([10 + token]),
@@ -353,7 +386,7 @@ describe("EU5 map overlay", () => {
   });
 });
 
-describe("EU5 map box selection", () => {
+describe("map box selection", () => {
   // Let the commit promises settle.
   const settle = () => new Promise((resolve) => setTimeout(resolve));
 

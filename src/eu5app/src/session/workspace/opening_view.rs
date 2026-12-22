@@ -1,16 +1,10 @@
 use super::*;
-use serde::{Deserialize, Serialize};
 
 /// Where the map opens for a save.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[serde(tag = "type", content = "value", rename_all = "camelCase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OpeningView {
     /// The one human player's capital.
-    Capital {
-        #[cfg_attr(feature = "tsify", tsify(type = "number"))]
-        color_id: crate::ColorIdx,
-    },
+    Capital { color_id: crate::ColorIdx },
     /// The whole world: an observer game, a player whose capital is not on
     /// the map, or a multiplayer game until the viewer frames its players.
     World,

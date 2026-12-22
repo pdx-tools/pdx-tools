@@ -1,4 +1,4 @@
-use pdx_map::{HemisphereSize, JumpZoom};
+use pdx_map::HemisphereSize;
 use serde::{Deserialize, Serialize};
 
 /// Get EU5 hemisphere size in pixels
@@ -6,16 +6,20 @@ pub const fn hemisphere_size() -> HemisphereSize<u32> {
     HemisphereSize::new(8192, 8192)
 }
 
+/// The zoom from which the map shows the borders between locations
+pub const LOCATION_BORDER_ZOOM: f32 = 0.85;
+
 /// Determine if the user is zoomed in close enough to show individual locations
 pub const fn should_highlight_individual_locations(zoom: f32) -> bool {
-    zoom >= 0.85
+    zoom >= LOCATION_BORDER_ZOOM
 }
 
 /// Below a zoom of 0.4, a location is too small to see, so a jump zooms in.
-pub const JUMP_ZOOM: JumpZoom = JumpZoom::new(0.4, 1.0);
+pub const JUMP_BELOW_ZOOM: f32 = 0.4;
+pub const JUMP_ZOOM: f32 = 1.0;
 
 // A jump shows location borders.
-const _: () = assert!(should_highlight_individual_locations(JUMP_ZOOM.to()));
+const _: () = assert!(should_highlight_individual_locations(JUMP_ZOOM));
 
 #[derive(Copy, Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]

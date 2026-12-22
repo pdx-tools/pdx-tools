@@ -8,7 +8,7 @@ import type { Eu5SaveInput } from "./store/types";
 import type { LocalSaveRegistry } from "@/features/campaign/localSaves";
 import type * as LocalSaves from "@/features/campaign/localSaves";
 import type { OverlayReply } from "./workers/game/game-module";
-import type { LocationClickChangeEvent } from "./workers/map/map-module";
+import type { LocationClickChangeEvent } from "@/features/map/map-module";
 import type { MapMode } from "@/wasm/wasm_eu5";
 import type { Eu5Carry } from "./campaignCarry";
 

@@ -1,55 +1,115 @@
-use eu5app::{
-    GroupId, GroupingTable, JUMP_ZOOM, LandGroups, OpeningView,
-    game_data::{BundleMap, OptimizedMapBundle},
-    should_highlight_individual_locations,
-};
-use eu5save::hash::FnvHashSet;
+use crate::{CanvasDisplay, PdxScreenshotRenderer, WasmViewportInsets, WorldScreenshotPlan};
+use crate::{create_screenshot_renderer, get_surface_target};
 use pdx_map::layers::{Label, LabelLayer};
 use pdx_map::{
-    Aabb, CanvasDimensions, Clock, GpuLocationIdx, GpuSurfaceContext, InteractionController,
-    KeyboardKey, LocationArrays, LocationBitset, LocationFlags, LogicalPoint, LogicalSize,
-    MouseButton, PhysicalSize, R16, SpatialIndex, SurfaceMapRenderer, ViewportBounds,
-    ViewportInsets, WorldPoint, WorldRect, WorldSize, WorldTiles, default_clock, enclosing_extent,
+    Aabb, BundleMap, CanvasDimensions, Clock, GpuColor, GpuLocationIdx, GpuSurfaceContext,
+    HemisphereSize, InteractionController, JumpZoom, KeyboardKey, LocationArrays, LocationBitset,
+    LocationFlags, LogicalPoint, LogicalSize, MapBundle, MouseButton, PhysicalSize, R16,
+    SpatialIndex, SurfaceMapRenderer, ViewportBounds, ViewportInsets, World, WorldLength,
+    WorldPoint, WorldRect, WorldSize, WorldTiles, default_clock, enclosing_extent,
     main_land_extent,
 };
+use serde::{Deserialize, Serialize};
 use std::{cmp::Reverse, time::Duration};
 use tsify::{Ts, Tsify};
 use wasm_bindgen::prelude::*;
 use web_sys::OffscreenCanvas;
 
-// Re-export common types from wasm-pdxmap
-use wasm_pdx_map::create_screenshot_renderer;
-pub use wasm_pdx_map::{
-    CanvasDisplay, PdxScreenshotRenderer as WasmScreenshotRenderer, WasmViewportInsets,
-    WorldScreenshotPlan, get_surface_target,
-};
+/// The group of a location that is in none, as unowned land is
+const NO_GROUP: u32 = u32::MAX;
 
-#[wasm_bindgen]
-pub struct Eu5CanvasSurface {
-    pipeline_components: GpuSurfaceContext,
-    display: CanvasDisplay,
+/// The zoom levels that suit the size of a game's locations
+#[derive(Copy, Clone, Debug, Deserialize, Serialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+pub struct MapZooms {
+    /// The map shows the borders between locations from this zoom on.
+    pub borders: f32,
+    /// Below this zoom, a location is too small to see, so a jump zooms in.
+    pub jump_below: f32,
+    /// The zoom of a jump that zooms in
+    pub jump: f32,
 }
 
-impl std::fmt::Debug for Eu5CanvasSurface {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Eu5CanvasSurface").finish()
+/// Land for the map to frame, in groups of map color ids
+#[derive(Clone, Debug, Deserialize, Serialize, Tsify)]
+pub struct LandGroups {
+    pub groups: Vec<Vec<u16>>,
+}
+
+/// The locations of a world, before the map draws them
+#[wasm_bindgen]
+#[derive(Debug)]
+pub struct PdxMapWorld {
+    map: BundleMap,
+    /// The first colors, if the world came with any
+    locations: LocationArrays,
+}
+
+#[wasm_bindgen]
+impl PdxMapWorld {
+    /// The world in a game's map bundle, whose size is that of both
+    /// hemispheres together.
+    #[wasm_bindgen]
+    pub fn from_bundle(map_bundle: &[u8], width: u32, height: u32) -> Result<PdxMapWorld, JsError> {
+        let map = MapBundle::open(map_bundle, HemisphereSize::new(width / 2, height))
+            .and_then(|bundle| bundle.load())
+            .map_err(|e| JsError::new(&format!("Failed to load map: {e}")))?;
+        Ok(PdxMapWorld {
+            map,
+            locations: LocationArrays::new(),
+        })
+    }
+
+    /// The world in an image that has one color per location. The map shows
+    /// those colors.
+    #[wasm_bindgen]
+    pub fn from_rgba(data: &[u8], width: u32, height: u32) -> Result<PdxMapWorld, JsError> {
+        let (world, palette) = World::from_rgba8(data, WorldLength::new(width));
+        if world.size().height != height {
+            return Err(JsError::new("The image height does not match its data"));
+        }
+
+        let colors = palette.map(|_, color| GpuColor::from(color.as_rgb()));
+        let mut locations = LocationArrays::allocate(palette.len());
+        locations.set_primary_colors(colors.as_slice());
+        locations.set_secondary_colors(colors.as_slice());
+        locations.set_border_colors(colors.as_slice());
+        Ok(PdxMapWorld {
+            map: BundleMap {
+                tiles: WorldTiles::from_rows(world.as_rows()),
+                index: world.build_spatial_index(),
+            },
+            locations,
+        })
     }
 }
 
 #[wasm_bindgen]
-impl Eu5CanvasSurface {
+pub struct PdxCanvasSurface {
+    pipeline_components: GpuSurfaceContext,
+    display: CanvasDisplay,
+}
+
+impl std::fmt::Debug for PdxCanvasSurface {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PdxCanvasSurface").finish()
+    }
+}
+
+#[wasm_bindgen]
+impl PdxCanvasSurface {
     #[wasm_bindgen]
     pub async fn init(
         canvas: OffscreenCanvas,
         display: Ts<CanvasDisplay>,
-    ) -> Result<Eu5CanvasSurface, JsError> {
+    ) -> Result<PdxCanvasSurface, JsError> {
         let display = display.to_rust()?;
         let surface = get_surface_target(canvas);
-        let pipeline_components = pdx_map::GpuSurfaceContext::new(surface)
+        let pipeline_components = GpuSurfaceContext::new(surface)
             .await
             .map_err(|e| JsError::new(&format!("Failed to initialize GPU and pipelines: {e}")))?;
 
-        Ok(Eu5CanvasSurface {
+        Ok(PdxCanvasSurface {
             pipeline_components,
             display,
         })
@@ -58,42 +118,34 @@ impl Eu5CanvasSurface {
 
 /// A canvas to draw the map on for a screenshot or a recording
 #[wasm_bindgen]
-pub struct Eu5ExportSurface {
+pub struct PdxExportSurface {
     canvas: OffscreenCanvas,
     /// With WebGL2, a device draws on one canvas, so each export has its own.
     own_gpu: Option<GpuSurfaceContext>,
 }
 
-impl std::fmt::Debug for Eu5ExportSurface {
+impl std::fmt::Debug for PdxExportSurface {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Eu5ExportSurface").finish()
+        f.debug_struct("PdxExportSurface").finish()
     }
 }
 
 #[wasm_bindgen]
-impl Eu5ExportSurface {
+impl PdxExportSurface {
     #[wasm_bindgen]
-    pub async fn init(canvas: OffscreenCanvas) -> Result<Eu5ExportSurface, JsError> {
+    pub async fn init(canvas: OffscreenCanvas) -> Result<PdxExportSurface, JsError> {
         let own_gpu = if cfg!(feature = "webgl") {
             let gpu = GpuSurfaceContext::new(get_surface_target(canvas.clone())).await;
             Some(gpu.map_err(|e| JsError::new(&format!("Failed to start an export: {e}")))?)
         } else {
             None
         };
-        Ok(Eu5ExportSurface { canvas, own_gpu })
+        Ok(PdxExportSurface { canvas, own_gpu })
     }
 }
 
-/// Whether the map at `zoom` draws the borders between locations. The same
-/// rule the live map applies as the player zooms, for a surface that renders
-/// at a zoom of its own.
 #[wasm_bindgen]
-pub fn location_borders_at_zoom(zoom: f32) -> bool {
-    should_highlight_individual_locations(zoom)
-}
-
-#[wasm_bindgen]
-pub struct Eu5WasmMapRenderer {
+pub struct PdxMapRenderer {
     map: SurfaceMapRenderer,
     input: InteractionController,
     /// The view the map draws, written only by `apply_viewport`.
@@ -110,31 +162,35 @@ pub struct Eu5WasmMapRenderer {
     preview_locations: LocationBitset,
     /// The areas of committed drags that the game worker has not applied.
     committed_locations: LocationBitset,
-    grouping_table: GroupingTable,
+    /// The group of each location, by color id
+    groups: Vec<u32>,
+    /// Location borders show from this zoom on.
+    border_zoom: f32,
+    jump_zoom: JumpZoom,
     clock: Box<dyn Clock>,
     last_tick: Option<Duration>,
 }
 
-impl std::fmt::Debug for Eu5WasmMapRenderer {
+impl std::fmt::Debug for PdxMapRenderer {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Eu5WasmMapRenderer").finish()
+        f.debug_struct("PdxMapRenderer").finish()
     }
 }
 
 #[wasm_bindgen]
-impl Eu5WasmMapRenderer {
-    /// Start the map from a map bundle: its tiles go to the GPU, and the
-    /// location index is built from them.
+impl PdxMapRenderer {
+    /// Start the map: the tiles of the world go to the GPU.
     #[wasm_bindgen]
-    pub fn load(surface: Eu5CanvasSurface, map_bundle: &[u8]) -> Result<Self, JsError> {
-        let bundle = OptimizedMapBundle::open(map_bundle)
-            .map_err(|e| JsError::new(&format!("Failed to open map bundle: {e}")))?;
+    pub fn create(
+        surface: PdxCanvasSurface,
+        world: PdxMapWorld,
+        zooms: Ts<MapZooms>,
+    ) -> Result<Self, JsError> {
+        let zooms = zooms.to_rust()?;
         let BundleMap {
             tiles,
             index: spatial_index,
-        } = bundle
-            .load()
-            .map_err(|e| JsError::new(&format!("Failed to load map: {e}")))?;
+        } = world.map;
         let gpu_tiles = surface.pipeline_components.upload_world_tiles(&tiles);
 
         let display: CanvasDimensions = surface.display.into();
@@ -150,7 +206,7 @@ impl Eu5WasmMapRenderer {
         // Initialize input controller with map size
         let input = InteractionController::new(display.logical_size(), map_size);
 
-        let mut app = Eu5WasmMapRenderer {
+        let mut app = PdxMapRenderer {
             map: renderer,
             labels,
             view: input.viewport_bounds(),
@@ -158,15 +214,28 @@ impl Eu5WasmMapRenderer {
             tiles: cfg!(feature = "webgl").then_some(tiles),
             spatial_index,
             spatial_scratch: LocationBitset::new(),
-            location_arrays: LocationArrays::new(),
+            location_arrays: world.locations,
             preview_locations: LocationBitset::new(),
             committed_locations: LocationBitset::new(),
-            grouping_table: GroupingTable::empty(),
+            groups: Vec::new(),
+            border_zoom: zooms.borders,
+            jump_zoom: JumpZoom::new(zooms.jump_below, zooms.jump),
             clock: default_clock(),
             last_tick: None,
         };
+        if !app.location_arrays.is_empty() {
+            app.map.update_locations(&app.location_arrays);
+        }
         app.apply_viewport();
         Ok(app)
+    }
+
+    /// Whether the map at `zoom` shows the borders between locations. The
+    /// same rule the live map applies as the player zooms, for a surface that
+    /// renders at a zoom of its own.
+    #[wasm_bindgen]
+    pub fn location_borders_at_zoom(&self, zoom: f32) -> bool {
+        zoom >= self.border_zoom
     }
 
     /// Get current raw zoom value
@@ -234,12 +303,11 @@ impl Eu5WasmMapRenderer {
         vec![size.width, size.height]
     }
 
-    /// Update the grouping table used for box-select preview highlighting.
-    /// `raw` is the flat array returned by the game worker's `grouping_table()` method.
+    /// Take the group of each location, by color id, for box selection:
+    /// `u32::MAX` for a location that is in no group.
     #[wasm_bindgen]
-    pub fn sync_grouping_table(&mut self, raw: js_sys::Uint32Array) {
-        let groups: Vec<GroupId> = raw.to_vec().into_iter().map(GroupId::from_raw).collect();
-        self.grouping_table = GroupingTable::new(groups);
+    pub fn sync_grouping_table(&mut self, groups: js_sys::Uint32Array) {
+        self.groups = groups.to_vec();
     }
 
     /// Highlight all GPU locations that share a group with any location inside the canvas rect.
@@ -413,8 +481,8 @@ impl Eu5WasmMapRenderer {
     #[wasm_bindgen]
     pub fn create_screenshot_renderer(
         &self,
-        surface: Eu5ExportSurface,
-    ) -> Result<WasmScreenshotRenderer, JsError> {
+        surface: PdxExportSurface,
+    ) -> Result<PdxScreenshotRenderer, JsError> {
         let (Some(gpu), Some(tiles)) = (surface.own_gpu, &self.tiles) else {
             return create_screenshot_renderer(&self.map, surface.canvas)
                 .map_err(|e| JsError::new(&format!("Failed to create screenshot renderer: {e}")));
@@ -424,14 +492,14 @@ impl Eu5WasmMapRenderer {
         let renderer = self
             .map
             .create_detached_screenshot_renderer(gpu, tiles, size);
-        let mut renderer = WasmScreenshotRenderer::new(renderer, size);
+        let mut renderer = PdxScreenshotRenderer::new(renderer, size);
         self.sync_screenshot_renderer(&mut renderer);
         Ok(renderer)
     }
 
     /// Bring an export up to date with the locations of this map.
     #[wasm_bindgen]
-    pub fn sync_screenshot_renderer(&self, renderer: &mut WasmScreenshotRenderer) {
+    pub fn sync_screenshot_renderer(&self, renderer: &mut PdxScreenshotRenderer) {
         // Without its own GPU device, an export shares the locations.
         if self.tiles.is_some() {
             renderer.update_locations(&self.location_arrays);
@@ -549,19 +617,14 @@ impl Eu5WasmMapRenderer {
         self.apply_viewport();
     }
 
-    /// Open the map on the view the save calls for.
+    /// Open the map on a location, or on the whole world without one.
     #[wasm_bindgen]
-    pub fn open_view(&mut self, view: Ts<OpeningView>) -> Result<(), JsError> {
-        let capital = match view.to_rust()? {
-            OpeningView::Capital { color_id } => self.location_point(color_id.value()),
-            OpeningView::World => None,
-        };
-        match capital {
+    pub fn open_view(&mut self, color_id: Option<u16>) {
+        match color_id.and_then(|color_id| self.location_point(color_id)) {
             Some(point) => self.input.center_on(point),
             None => self.input.fit_map(),
         }
         self.apply_viewport();
-        Ok(())
     }
 
     /// Show the location with `color_id` (R16 texture index) in the region that
@@ -579,7 +642,7 @@ impl Eu5WasmMapRenderer {
         let Some(target) = self.location_point(color_id) else {
             return Ok(());
         };
-        self.input.jump_to(target, insets, JUMP_ZOOM);
+        self.input.jump_to(target, insets, self.jump_zoom);
         self.apply_viewport();
         Ok(())
     }
@@ -602,9 +665,7 @@ impl Eu5WasmMapRenderer {
         let areas: Vec<_> = groups
             .iter()
             .filter_map(|group| {
-                let points = group
-                    .iter()
-                    .filter_map(|color| self.location_point(color.value()));
+                let points = group.iter().filter_map(|&color| self.location_point(color));
                 main_land_extent(points.collect(), world_width)
             })
             .collect();
@@ -612,10 +673,22 @@ impl Eu5WasmMapRenderer {
             .filter(|&all| self.input.can_frame(all, insets))
             .or(areas.first().copied());
         if let Some(area) = area {
-            self.input.frame(area, insets, JUMP_ZOOM.to());
+            self.input.frame(area, insets, self.jump_zoom.to());
             self.apply_viewport();
         }
         Ok(())
+    }
+
+    /// Highlight each location that has this app-level id.
+    #[wasm_bindgen]
+    pub fn highlight_app_location(&mut self, id: u32) {
+        let mut locations = self.location_arrays.iter_mut();
+        while let Some(mut location) = locations.next_location() {
+            if location.location_id().value() == id {
+                location.flags_mut().set(LocationFlags::HIGHLIGHTED);
+            }
+        }
+        self.map.update_locations(&self.location_arrays);
     }
 
     /// Enable or disable owner border rendering
@@ -625,7 +698,7 @@ impl Eu5WasmMapRenderer {
     }
 }
 
-impl Eu5WasmMapRenderer {
+impl PdxMapRenderer {
     /// The middle of the location with `color_id`, where the map opens on it
     /// or jumps to it.
     fn location_point(&self, color_id: u16) -> Option<WorldPoint<f32>> {
@@ -638,8 +711,8 @@ impl Eu5WasmMapRenderer {
     /// any change to the input viewport.
     fn apply_viewport(&mut self) {
         self.view = self.input.viewport_bounds();
-        self.map
-            .set_location_borders(should_highlight_individual_locations(self.view.zoom_level));
+        let borders = self.location_borders_at_zoom(self.view.zoom_level);
+        self.map.set_location_borders(borders);
     }
 
     fn fill_locations_in_rect(&mut self, start: LogicalPoint<f32>, end: LogicalPoint<f32>) {
@@ -655,17 +728,18 @@ impl Eu5WasmMapRenderer {
     /// Mark every location that shares a group with a location in the rect.
     fn fill_preview_groups(&mut self, start: LogicalPoint<f32>, end: LogicalPoint<f32>) {
         self.fill_locations_in_rect(start, end);
-        let groups: FnvHashSet<GroupId> = self
+        let mut hit: Vec<u32> = self
             .spatial_scratch
             .drain()
-            .map(|r16| self.grouping_table.get(GpuLocationIdx::from(r16)))
-            .filter(|group| !group.is_none())
+            .filter_map(|location| group_of(&self.groups, location))
             .collect();
+        hit.sort_unstable();
+        hit.dedup();
 
         self.preview_locations.clear();
-        for (gpu, group) in self.grouping_table.iter() {
-            if groups.contains(&group) {
-                self.preview_locations.set(R16::new(gpu.value()));
+        for (location, group) in self.groups.iter().enumerate() {
+            if hit.binary_search(group).is_ok() {
+                self.preview_locations.set(R16::new(location as u16));
             }
         }
     }
@@ -674,9 +748,9 @@ impl Eu5WasmMapRenderer {
     fn fill_preview_locations(&mut self, start: LogicalPoint<f32>, end: LogicalPoint<f32>) {
         self.fill_locations_in_rect(start, end);
         self.preview_locations.clear();
-        for r16 in self.spatial_scratch.drain() {
-            if !self.grouping_table.get(GpuLocationIdx::from(r16)).is_none() {
-                self.preview_locations.set(r16);
+        for location in self.spatial_scratch.drain() {
+            if group_of(&self.groups, location).is_some() {
+                self.preview_locations.set(location);
             }
         }
     }
@@ -719,8 +793,14 @@ impl Eu5WasmMapRenderer {
     }
 }
 
+/// The group of a location. None for every location of a game without groups.
+fn group_of(groups: &[u32], location: R16) -> Option<u32> {
+    let group = *groups.get(usize::from(location.value()))?;
+    (group != NO_GROUP).then_some(group)
+}
+
 #[wasm_bindgen]
-pub fn setup_eu5_map_wasm(level: Ts<wasm_pdx_core::log_level::LogLevel>) -> Result<(), JsError> {
+pub fn setup_pdx_map_wasm(level: Ts<wasm_pdx_core::log_level::LogLevel>) -> Result<(), JsError> {
     let level = level.to_rust()?;
     wasm_pdx_core::console_error_panic_hook::set_once();
     wasm_pdx_core::console_writer::init_with_level(level.into());

@@ -525,14 +525,9 @@ impl GroupId {
         Self(id.value())
     }
 
-    /// Reconstitute from a raw u32 received across the WASM boundary.
-    /// Preserves the sentinel: `u32::MAX` maps to `GroupId::NONE`.
+    /// `u32::MAX` is `GroupId::NONE`.
     pub fn from_raw(raw: u32) -> Self {
         Self(raw)
-    }
-
-    pub fn is_none(self) -> bool {
-        self == Self::NONE
     }
 
     pub fn raw(self) -> u32 {
@@ -541,7 +536,7 @@ impl GroupId {
 }
 
 /// Flat lookup table mapping GPU location index → group ID.
-/// Built once per map mode switch; read on every box-select preview frame.
+/// Built once per map mode switch, for the map to select areas with.
 #[derive(Debug)]
 pub struct GroupingTable {
     groups: Vec<GroupId>,
@@ -552,27 +547,11 @@ impl GroupingTable {
         Self { groups }
     }
 
-    pub fn empty() -> Self {
-        Self { groups: Vec::new() }
-    }
-
-    pub fn get(&self, idx: GpuLocationIdx) -> GroupId {
-        self.groups[idx.value() as usize]
-    }
-
     pub fn iter(&self) -> impl Iterator<Item = (GpuLocationIdx, GroupId)> + '_ {
         self.groups
             .iter()
             .enumerate()
             .map(|(i, &g)| (GpuLocationIdx::new(i as u16), g))
-    }
-
-    pub fn len(&self) -> usize {
-        self.groups.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.groups.is_empty()
     }
 }
 

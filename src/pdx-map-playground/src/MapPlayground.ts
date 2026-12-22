@@ -324,11 +324,7 @@ export class MapPlayground {
     await this.mapEngine.onCursorMove(canvasX, canvasY);
     await this.mapEngine.onMouseButton(0, true);
 
-    // Update CSS class based on drag state
-    const isDragging = await this.mapEngine.isDragging();
-    if (isDragging) {
-      this.canvas.classList.add("dragging");
-    }
+    this.canvas.classList.add("dragging");
     this.canvas.setPointerCapture(e.pointerId);
   }
 
@@ -349,11 +345,7 @@ export class MapPlayground {
     // End drag with left button (button 0)
     await this.mapEngine.onMouseButton(0, false);
 
-    // Update CSS class based on drag state
-    const isDragging = await this.mapEngine.isDragging();
-    if (!isDragging) {
-      this.canvas.classList.remove("dragging");
-    }
+    this.canvas.classList.remove("dragging");
     this.canvas.releasePointerCapture(e.pointerId);
   }
 

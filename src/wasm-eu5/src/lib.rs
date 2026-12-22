@@ -753,10 +753,14 @@ impl Eu5WasmWorkspace {
         js_sys::Uint32Array::from(raw.as_slice())
     }
 
-    /// Where the map opens for this save.
+    /// The map color id of the capital that the map opens on for this save.
+    /// None opens it on the whole world.
     #[wasm_bindgen]
-    pub fn opening_view(&self) -> Result<Ts<OpeningView>, JsError> {
-        into_ts(self.app.opening_view())
+    pub fn opening_location(&self) -> Option<u16> {
+        match self.app.opening_view() {
+            OpeningView::Capital { color_id } => Some(color_id.value()),
+            OpeningView::World => None,
+        }
     }
 
     /// Join a localization bundle to produce the final localized [`Eu5App`].
@@ -1467,6 +1471,37 @@ impl Eu5App {
         let id = eu5save::models::MarketId::new(market_id);
         vec_into_ts(self.presenter().market_locations_profile(id))
     }
+}
+
+/// What the map needs to know of EU5 to draw it
+#[derive(Debug, Clone, Copy, Serialize, tsify::Tsify)]
+#[serde(rename_all = "camelCase")]
+pub struct Eu5MapSettings {
+    pub width: u32,
+    pub height: u32,
+    pub zooms: Eu5MapZooms,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, tsify::Tsify)]
+#[serde(rename_all = "camelCase")]
+pub struct Eu5MapZooms {
+    pub borders: f32,
+    pub jump_below: f32,
+    pub jump: f32,
+}
+
+#[wasm_bindgen]
+pub fn map_settings() -> Result<Ts<Eu5MapSettings>, JsError> {
+    let world = eu5app::hemisphere_size().world();
+    into_ts(Eu5MapSettings {
+        width: world.width,
+        height: world.height,
+        zooms: Eu5MapZooms {
+            borders: eu5app::LOCATION_BORDER_ZOOM,
+            jump_below: eu5app::JUMP_BELOW_ZOOM,
+            jump: eu5app::JUMP_ZOOM,
+        },
+    })
 }
 
 #[wasm_bindgen]
