@@ -1,51 +1,36 @@
 use crate::{FileProvider, Game, images::ImageProcessor};
-use anyhow::{Context, Result};
+use anyhow::Result;
 use image::RgbaImage;
 use std::path::Path;
 
-pub trait GameAssetCompiler {
-    fn compile_assets<P: FileProvider, I: ImageProcessor>(
-        &self,
-        provider: &P,
-        imaging: &I,
-        out_dir: &Path,
-        options: &PackageOptions,
-    ) -> Result<CompilationOutput>;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CompileMode {
+    /// Read all inputs, so that `bundle` can record them, but write nothing.
+    Trace,
+    /// Write only the data of the game version, without the images that the
+    /// versions share.
+    Minimal,
+    /// Write all output, including the EU5 goods icons, which are checked in
+    /// with the frontend.
+    Full,
+    /// Write the output of `Full` that is not checked in.
+    Dev,
 }
 
-#[derive(Debug, Clone)]
-pub struct CompilationOutput {
-    pub game_version: String, // major.minor
-}
-
-#[derive(Debug, Clone)]
-pub struct PackageOptions {
-    pub minimal: bool,
-    pub dry_run: bool,
-    /// Write the EU5 goods icons, which are checked in with the frontend.
-    pub goods_icons: bool,
-    pub game_version: Option<String>,
-}
-
-impl PackageOptions {
-    pub fn dry_run() -> Self {
-        Self {
-            dry_run: true,
-            minimal: true,
-            goods_icons: false,
-            game_version: None,
-        }
+impl CompileMode {
+    pub(crate) fn writes_images(self) -> bool {
+        matches!(self, CompileMode::Full | CompileMode::Dev)
     }
 }
 
-/// Read each keyed image so bundle tracing records it. Only a compile that
-/// writes images, one neither minimal nor a dry run, decodes them.
+/// Read each keyed image so bundle tracing records it. Only a mode that writes
+/// images decodes them.
 pub(crate) fn load_images<P: FileProvider + ?Sized>(
     fs: &P,
     images: Vec<(String, String)>,
-    options: &PackageOptions,
+    mode: CompileMode,
 ) -> Result<Option<Vec<(String, RgbaImage)>>> {
-    if options.dry_run || options.minimal {
+    if !mode.writes_images() {
         for (_, path) in &images {
             fs.read_file(path)?;
         }
@@ -62,37 +47,25 @@ pub(crate) fn load_images<P: FileProvider + ?Sized>(
         .map(Some)
 }
 
-impl GameAssetCompiler for Game {
-    fn compile_assets<P: FileProvider, I: ImageProcessor>(
-        &self,
+impl Game {
+    /// Compile the game files into `out_dir`, the directory of this version.
+    pub fn compile_assets<P: FileProvider, I: ImageProcessor>(
+        self,
         provider: &P,
         imaging: &I,
+        version: &str,
         out_dir: &Path,
-        options: &PackageOptions,
-    ) -> Result<CompilationOutput> {
-        let game_version = match (self, &options.game_version) {
-            (_, Some(version)) => version.clone(),
-            (Game::Eu4, None) => crate::eu4::game_version::extract_game_version(provider)
-                .context("Unable to extract EU4 game version")?,
-            (game, None) => anyhow::bail!("{game} asset version was not resolved"),
-        };
+        mode: CompileMode,
+    ) -> Result<()> {
         match self {
             Game::Eu4 => {
-                let minor = crate::eu4::game_version::parse_minor(&game_version)?;
-                let out_dir = out_dir.join("eu4").join(&game_version);
-                crate::eu4::compiler::parse_game_assets(
-                    provider, imaging, &out_dir, minor, options,
-                )?;
+                let minor = crate::eu4::game_version::parse_minor(version)?;
+                crate::eu4::compiler::parse_game_assets(provider, imaging, out_dir, minor, mode)
             }
-            Game::Eu5 => crate::eu5::compiler::compile_game_bundle(
-                provider,
-                imaging,
-                out_dir,
-                &game_version,
-                options,
-            )?,
+            Game::Eu5 => {
+                crate::eu5::compiler::compile_game_bundle(provider, imaging, out_dir, mode)
+            }
             game => anyhow::bail!("{game} has no asset pipeline. Use fetch-game to download it"),
         }
-        Ok(CompilationOutput { game_version })
     }
 }

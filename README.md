@@ -46,7 +46,7 @@ To use games from a different location, set `PDX_GAMES_DIR` to a directory that 
 PDX_GAMES_DIR = "/path/to/games"
 ```
 
-To compile a single directory or bundle, supply its path:
+To compile a single directory or bundle, supply its path. `mise run dev` does not replace these assets:
 
 ```bash
 mise run assets:compile "/path/to/Europa Universalis V"

@@ -4,8 +4,8 @@ dist/
 assets/saves
 assets/game-bundles
 assets/steam/
-assets/game/.staging-*
 assets/game/eu4/1.*
+assets/game/eu4/.staging-*
 assets/game/eu4/common/images/advisors
 assets/game/eu4/common/images/buildings
 assets/game/eu4/common/images/flags

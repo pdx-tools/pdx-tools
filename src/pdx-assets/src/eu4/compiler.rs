@@ -1,5 +1,5 @@
 use crate::FileProvider;
-use crate::asset_compilers::{PackageOptions, load_images};
+use crate::asset_compilers::{CompileMode, load_images};
 use crate::eu4::achievements;
 use anyhow::Context;
 use eu4game::game_data::game_install::{GameFileSource, RawGameData, sprites};
@@ -37,7 +37,7 @@ pub fn parse_game_assets<P, I>(
     imaging: &I,
     out_dir: &Path,
     minor: u16,
-    options: &PackageOptions,
+    mode: CompileMode,
 ) -> anyhow::Result<()>
 where
     P: FileProvider + ?Sized,
@@ -45,15 +45,15 @@ where
 {
     let raw = RawGameData::from_source(&FileProviderAdapter(fs), minor)?;
 
-    translate_ui_images(fs, imaging, &raw, out_dir, options)?;
-    translate_map(fs, imaging, out_dir, options)?;
-    translate_flags(fs, imaging, out_dir, options).context("country flag error")?;
-    translate_achievements_images(fs, imaging, out_dir, options)
+    translate_ui_images(fs, imaging, &raw, out_dir, mode)?;
+    translate_map(fs, imaging, out_dir, mode)?;
+    translate_flags(fs, imaging, out_dir, mode).context("country flag error")?;
+    translate_achievements_images(fs, imaging, out_dir, mode)
         .context("achievement images error")?;
-    translate_building_images(fs, imaging, out_dir, options).context("building images error")?;
+    translate_building_images(fs, imaging, out_dir, mode).context("building images error")?;
 
     // Skip output generation in trace mode
-    if !options.dry_run {
+    if mode != CompileMode::Trace {
         generate_province_definition_binaries(fs, raw.province_colors(), out_dir)?;
 
         let raw = raw.game().encode();
@@ -74,7 +74,7 @@ fn translate_ui_images<P, I>(
     imaging: &I,
     raw: &RawGameData,
     out_dir: &Path,
-    options: &PackageOptions,
+    mode: CompileMode,
 ) -> anyhow::Result<()>
 where
     P: FileProvider + ?Sized,
@@ -115,7 +115,7 @@ where
 
     for (images, output, sizing, background) in atlases {
         let images = images.iter().map(|x| (x.key.clone(), x.path.clone()));
-        let Some(images) = load_images(fs, images.collect(), options)? else {
+        let Some(images) = load_images(fs, images.collect(), mode)? else {
             continue;
         };
         let output_path = out_dir.join("common/images").join(output);
@@ -137,7 +137,7 @@ fn translate_flags<P, I>(
     fs: &P,
     imaging: &I,
     out_dir: &Path,
-    options: &PackageOptions,
+    mode: CompileMode,
 ) -> anyhow::Result<()>
 where
     P: FileProvider + ?Sized,
@@ -160,7 +160,7 @@ where
     // Sort by tag name for consistent output
     flags_with_paths.sort_by(|a, b| a.0.cmp(&b.0));
 
-    let Some(flags) = load_images(fs, flags_with_paths, options)? else {
+    let Some(flags) = load_images(fs, flags_with_paths, mode)? else {
         return Ok(());
     };
 
@@ -197,7 +197,7 @@ fn translate_achievements_images<P, I>(
     fs: &P,
     imaging: &I,
     out_dir: &Path,
-    options: &PackageOptions,
+    mode: CompileMode,
 ) -> anyhow::Result<()>
 where
     P: FileProvider + ?Sized,
@@ -219,7 +219,7 @@ where
 
     achieves.sort_unstable_by(|a, b| a.0.cmp(&b.0));
 
-    let Some(achieves) = load_images(fs, achieves, options)? else {
+    let Some(achieves) = load_images(fs, achieves, mode)? else {
         return Ok(());
     };
 
@@ -253,14 +253,14 @@ fn translate_building_images<P, I>(
     fs: &P,
     imaging: &I,
     out_dir: &Path,
-    options: &PackageOptions,
+    mode: CompileMode,
 ) -> anyhow::Result<()>
 where
     P: FileProvider + ?Sized,
     I: crate::images::ImageProcessor,
 {
     let base_path = Path::new(&out_dir).join("common/images/buildings");
-    if !options.dry_run && !options.minimal {
+    if mode.writes_images() {
         std::fs::create_dir_all(&base_path)
             .with_context(|| format!("unable to create: {}", base_path.display()))?;
     }
@@ -313,8 +313,8 @@ where
         }
     }
 
-    let western_buildings = load_images(fs, western_buildings, options)?;
-    let global_buildings = load_images(fs, global_buildings, options)?;
+    let western_buildings = load_images(fs, western_buildings, mode)?;
+    let global_buildings = load_images(fs, global_buildings, mode)?;
     let (Some(western_buildings), Some(global_buildings)) = (western_buildings, global_buildings)
     else {
         return Ok(());
@@ -357,14 +357,14 @@ fn translate_map<P, I>(
     fs: &P,
     imaging: &I,
     out_game_dir: &Path,
-    options: &PackageOptions,
+    mode: CompileMode,
 ) -> anyhow::Result<()>
 where
     P: FileProvider + ?Sized,
     I: crate::images::ImageProcessor,
 {
     let base_image_dir = out_game_dir.join("map");
-    if !options.dry_run {
+    if mode != CompileMode::Trace {
         std::fs::create_dir_all(&base_image_dir)
             .with_context(|| format!("unable to create: {}", base_image_dir.display()))?;
     }
@@ -421,7 +421,7 @@ where
         .try_for_each(|(source, outputs)| -> anyhow::Result<()> {
             let image_path = format!("map/{source}");
             let data = fs.read_file(&image_path)?;
-            if options.dry_run {
+            if mode == CompileMode::Trace {
                 return Ok(());
             }
             let texture = crate::images::decode(&data, &image_path)?;

@@ -1,4 +1,4 @@
-use crate::Game;
+use crate::{FileProvider, Game, SteamBuildInfo, parse_app_manifest};
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 
@@ -49,6 +49,25 @@ pub fn detect_all_installed_games() -> Result<Vec<(Game, PathBuf)>> {
         "No EU4 or EU5 installation was found. Supply a game directory or an asset bundle"
     );
     Ok(games)
+}
+
+/// Read the Steam build from the app manifest. The manifest is in the source
+/// if fetch-game created it, otherwise it is in the Steam library that
+/// contains the game directory. A missing or invalid manifest gives `None`.
+pub fn steam_build<P: FileProvider + ?Sized>(
+    provider: &P,
+    source: &Path,
+    game: Game,
+) -> Option<SteamBuildInfo> {
+    let name = format!("appmanifest_{}.acf", game.steam_app_id());
+    let manifest = provider
+        .read_to_string(&format!("steamapps/{name}"))
+        .ok()
+        .or_else(|| {
+            let steamapps = source.parent()?.parent()?;
+            std::fs::read_to_string(steamapps.join(&name)).ok()
+        })?;
+    parse_app_manifest(&manifest).ok()
 }
 
 fn library_paths(steam_path: &Path) -> Result<Vec<PathBuf>> {

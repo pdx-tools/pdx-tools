@@ -1,4 +1,4 @@
-use crate::asset_compilers::{GameAssetCompiler, PackageOptions};
+use crate::asset_compilers::CompileMode;
 use crate::bundler::{AssetBundler, AssetManifest};
 use crate::images::RustImageProcessor;
 use crate::{FileAccessTracker, FileProvider, Game, create_provider, steam};
@@ -73,29 +73,25 @@ impl BundleArgs {
                 &game_directory,
                 game,
                 self.version.as_deref(),
-            )?
-            .context("Unable to detect the source game version. Use --game-version")?;
-            let options = PackageOptions {
-                game_version: Some(version),
-                ..PackageOptions::dry_run()
-            };
+            )?;
 
             let tracking_provider = FileAccessTracker::new(provider);
             // Pack the launcher settings: they give the version of the bundle.
             crate::launcher::raw_version(&tracking_provider)?;
-            let compilation_output =
-                game.compile_assets(&tracking_provider, &imaging, &out_dir, &options)?;
+            game.compile_assets(
+                &tracking_provider,
+                &imaging,
+                &version,
+                &out_dir,
+                CompileMode::Trace,
+            )?;
 
-            let zip_filename = format!("{}-{}.zip", game, compilation_output.game_version);
+            let zip_filename = format!("{game}-{version}.zip");
 
             // Extract tracked file access
             let accessed_files = tracking_provider.get_accessed_files();
 
-            let manifest = AssetManifest::new(
-                compilation_output.game_version,
-                game_directory.clone(),
-                accessed_files,
-            );
+            let manifest = AssetManifest::new(version, game_directory.clone(), accessed_files);
 
             {
                 let out = stdout().lock();

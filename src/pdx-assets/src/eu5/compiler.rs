@@ -1,4 +1,4 @@
-use crate::asset_compilers::{PackageOptions, load_images};
+use crate::asset_compilers::{CompileMode, load_images};
 use crate::images::{
     Color, Geometry, MontageRequest, MontageSizing, OutputFormat, ScaleFilter, WebpQuality,
 };
@@ -76,8 +76,7 @@ pub fn compile_game_bundle<P, I>(
     fs: &P,
     imaging: &I,
     out_dir: &Path,
-    game_version: &str,
-    options: &PackageOptions,
+    mode: CompileMode,
 ) -> Result<()>
 where
     P: FileProvider,
@@ -86,8 +85,8 @@ where
     let provider = FileProviderAdapter(fs);
     let (raw_game_data, texture_builder) = RawGameData::from_source(&provider)?;
 
-    // Collect goods icon paths now (before dry_run check) so DDS files are
-    // accessed during bundle tracing even when skipping image processing.
+    // Collect goods icon paths before the trace check so DDS files are accessed
+    // during bundle tracing even when skipping image processing.
     let mut goods_icon_names = raw_game_data
         .goods
         .keys()
@@ -103,13 +102,16 @@ where
         )))
         .collect::<Vec<_>>();
     goods_icon_names.sort();
-    let goods_images = load_images(fs, goods_icon_names, options)?;
+    let goods_images = match mode {
+        CompileMode::Dev => None,
+        _ => load_images(fs, goods_icon_names, mode)?,
+    };
 
     // Bundle tracing must visit the coat of arms assets so they are included in
     // newly created source bundles. Full compiles also need them to generate
     // the frontend atlases. Minimal compiles only produce versioned game data,
     // so do not require shared flag assets that older bundles may not contain.
-    let flag_renderer = if options.dry_run || !options.minimal {
+    let flag_renderer = if mode != CompileMode::Minimal {
         let renderer = crate::eu5::coat_of_arms::Eu5FlagRenderer::load(fs)?;
         renderer.trace();
         Some(renderer)
@@ -118,7 +120,7 @@ where
     };
 
     // If we are bundle tracing no need to do expensive image processing or create bundle
-    if options.dry_run {
+    if mode == CompileMode::Trace {
         return Ok(());
     }
 
@@ -129,12 +131,10 @@ where
     // Create location data with color awareness
     let locations = textures.location_aware(raw_game_data.locations);
 
-    // Create per-version output directory: assets/game/eu5/{version}/
-    let version_dir = out_dir.join("eu5").join(game_version);
-    std::fs::create_dir_all(&version_dir)?;
+    std::fs::create_dir_all(out_dir)?;
 
     // Game part: language-agnostic gameplay/lookup data consumed by the game worker.
-    let game_path = version_dir.join("game.zip");
+    let game_path = out_dir.join("game.zip");
     {
         let output = std::fs::File::create(&game_path)?;
         let writer = std::io::BufWriter::new(output);
@@ -157,7 +157,7 @@ where
     };
 
     // English localization part: split out so map workers can ignore it.
-    let loc_path = version_dir.join("loc-en.zip");
+    let loc_path = out_dir.join("loc-en.zip");
     {
         let output = std::fs::File::create(&loc_path)?;
         let writer = std::io::BufWriter::new(output);
@@ -174,7 +174,7 @@ where
 
     // Map part: the world's location tiles and metadata, consumed by the map
     // worker.
-    let map_path = version_dir.join("map.zip");
+    let map_path = out_dir.join("map.zip");
     {
         let output = std::fs::File::create(&map_path)?;
         let writer = std::io::BufWriter::new(output);
@@ -201,7 +201,7 @@ where
         "EU5 optimized bundle parts created"
     );
 
-    if let Some(goods_images) = goods_images.filter(|_| options.goods_icons) {
+    if let Some(goods_images) = goods_images {
         let frontend_goods_dir = Path::new(FRONTEND_GOODS_ICONS_DIR);
         std::fs::create_dir_all(frontend_goods_dir)?;
 
@@ -227,7 +227,7 @@ where
     }
 
     if let Some(flag_renderer) = &flag_renderer {
-        translate_flags(imaging, &version_dir, flag_renderer)?;
+        translate_flags(imaging, out_dir, flag_renderer)?;
     }
 
     Ok(())
