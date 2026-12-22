@@ -638,6 +638,8 @@ fn selection_targets_select_the_same_land(
         .flat_map(|&id| land_on_timeline_date(ws, id))
         .collect();
     assert_eq!(ws.selection_state().selected_locations(), &land);
+    let groups = ws.selected_land_groups().groups;
+    assert_eq!(groups.len(), owners.len(), "each country is framed alone");
     assert_eq!(
         replace_restores(ws, "countries"),
         SelectionTarget::Set(set.clone())
@@ -750,8 +752,8 @@ fn selection_targets_select_the_same_land(
 }
 
 /// Players is the land of the countries that people play, without the land
-/// of their subjects, and the map frames each player on its own. In the
-/// markets mode, Players stays those countries through a focus and Esc.
+/// of their subjects. In the markets mode, Players stays those countries
+/// through a focus and Esc.
 fn players_scope(ws: &mut Eu5Workspace) -> serde_json::Value {
     let owner = |ws: &Eu5Workspace, idx: LocationIdx| {
         let id = ws.owner_at_timeline_date(idx).real_id()?;
@@ -767,7 +769,6 @@ fn players_scope(ws: &mut Eu5Workspace) -> serde_json::Value {
         .filter_map(|&idx| owner(ws, idx))
         .collect();
     assert_eq!(owners, played, "the scope is the players' land");
-    assert_eq!(ws.selected_land_groups().groups.len(), played.len());
 
     // The save's dependencies, so the snapshot shows that subjects with land
     // were left out.

@@ -175,10 +175,14 @@ describe("EU5 campaign transitions", () => {
 
   it("opens a single player save with nothing selected", async () => {
     const opened = mocks.open.getMockImplementation()!;
-    mocks.open.mockImplementation(async () => ({ ...(await opened()), players: [{ name: "a" }] }));
-    const session = await openSession();
-    const snapshot = session.getSnapshot();
-    expect(snapshot.status === "success" && snapshot.data.getState().openedOnPlayers).toBe(false);
+    const selectPlayers = vi.fn(async () => {});
+    mocks.open.mockImplementation(async () => {
+      const save = await opened();
+      const engine = { ...save.engine, commands: { selectPlayers } };
+      return { ...save, players: [{ name: "a" }], engine };
+    });
+    await openSession();
+    expect(selectPlayers).not.toHaveBeenCalled();
   });
 
   it("starts with the same snapshot as a page without a session", () => {
