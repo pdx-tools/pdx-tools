@@ -24,6 +24,7 @@ _.path = ['{{config_root}}/.config/bin', '{{config_root}}/node_modules/.bin']
 description = "Build wasm (--release for deployment)"
 usage = 'flag "--release" help="Use the release profile and wasm-opt"'
 depends = ["setup:wasm", "tokenize"]
+wait_for = ["dev:installed-games"]
 run = [
     { task = "build:wasm:cargo{% if usage.release %} --release{% endif %}" },
     { tasks = [
@@ -92,6 +93,7 @@ run = ["pnpm run build"]
 [tasks."dev:app:setup:types:cargo"]
 description = "Generate TypeScript types"
 depends = ["tokenize"]
+wait_for = ["dev:installed-games"]
 run = "cargo run -p applib --bin types"
 hide = true
 
@@ -99,15 +101,12 @@ hide = true
 depends = ["pnpm-install"]
 description = "Generate TypeScript types"
 dir = "./src/app"
-env.CLOUDFLARE_ENV = false
-run = [
-    "pnpm exec wrangler types",
-    "pnpm exec react-router typegen",
-]
+run = "pnpm exec react-router typegen"
 hide = true
 
 [tasks."dev:app:setup:assets"]
 depends = ["tokenize"]
+wait_for = ["dev:installed-games"]
 run = "node ./dev/scripts/setup-assets.mts"
 hide = true
 
@@ -122,14 +121,14 @@ hide = true
 
 [tasks."dev:app"]
 description = "Run pdx.tools frontend development"
-depends = ["pnpm-install", "dev:app:setup:**", "tokenize", "build:wasm"]
+depends = ["dev:installed-games", "pnpm-install", "dev:app:setup:**", "tokenize", "build:wasm"]
 dir = "./src/app"
 env._.file = { path = "src/app/.env.development" }
 env.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_PDX_DB = """
 {%- set connection = 'postgres://' ~ (get_env(name='DATABASE_USER', default=env.DATABASE_USER) | urlencode_strict) ~ ':' ~ (get_env(name='DATABASE_PASSWORD', default=env.DATABASE_PASSWORD) | urlencode_strict) ~ '@127.0.0.1:' ~ (env?.PDX_DEV_DATABASE_PORT or '5432') ~ '/postgres' -%}
 {{- get_env(name='CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_PDX_DB', default=connection) -}}
 """
-run = ["pnpm exec react-router dev --port {{ get_env(name='PDX_DEV_APP_PORT', default='3001') }} --strictPort"]
+run = ["pnpm exec react-router dev --port {{ get_env(name='PDX_DEV_APP_PORT', default='3001') }} --strictPort --mode {{ get_env(name='PDX_DEV_APP_MODE', default='development') }}"]
 
 [tasks."dev:map"]
 description = "Run the sample map demo without compiling Rust"
@@ -156,9 +155,17 @@ description = "Make sure that the dev server ports are available"
 run = "node ./dev/scripts/check-ports.mts"
 hide = true
 
+# The Wasm build and the frontend setup read the compiled assets, so they wait
+# for this task when it is a part of the run.
+[tasks."dev:installed-games"]
+description = "Compile the installed EU4 and EU5 games that changed"
+depends = ["tokenize"]
+run = "node ./dev/scripts/compile-installed-games.mts"
+hide = true
+
 [tasks.dev]
 description = "Run complete development setup (backend and frontend)"
-depends = ["dev:preflight", "pnpm-install", "build:wasm", "dev:app:setup:**", "docs:setup:changelog", "tokenize"]
+depends = ["dev:preflight", "dev:installed-games", "pnpm-install", "build:wasm", "dev:app:setup:**", "docs:setup:changelog", "tokenize"]
 raw = true
 # The process-compose TUI needs a terminal. Without a terminal, for example in
 # CI or when an AI agent runs the stack, set PC_DISABLE_TUI=1.
@@ -171,7 +178,7 @@ env.PDX_DEV_DOCS_PORT = "4421"
 env.PDX_DEV_API_PORT = "8182"
 env.PDX_DEV_DATABASE_PORT = "5532"
 env.PDX_DEV_DATABASE_NAME = "dev-2"
-env.CLOUDFLARE_ENV = "local-secondary"
+env.PDX_DEV_APP_MODE = "local-secondary"
 run = "mise run dev"
 
 [tasks."test:wasm"]

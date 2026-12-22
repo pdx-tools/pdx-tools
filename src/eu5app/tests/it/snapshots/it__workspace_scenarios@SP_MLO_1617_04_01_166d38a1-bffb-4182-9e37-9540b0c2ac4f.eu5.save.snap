@@ -10,6 +10,25 @@ input_file: src/eu5app/tests/it/saves.d/SP_MLO_1617_04_01_166d38a1-bffb-4182-9e3
     "largest_stability_tie": 4,
     "lender": true
   },
+  "map_names": {
+    "markets": [
+      "Iałopháybo",
+      "Hatunqulla",
+      "Cahokia"
+    ],
+    "political": [
+      "Great Britain",
+      "Ujjainiya",
+      "Goryeo",
+      "Khmer",
+      "Castile"
+    ],
+    "religion": [
+      "Sunnism",
+      "Catholicism",
+      "Lutheranism"
+    ]
+  },
   "market_people": {
     "largest_share_tie": 56,
     "markets": 148,
@@ -18,6 +37,10 @@ input_file: src/eu5app/tests/it/saves.d/SP_MLO_1617_04_01_166d38a1-bffb-4182-9e3
   },
   "most_foreign_building": "banking_office 2035",
   "players_outside_the_great_powers": 0,
+  "players_scope": {
+    "landed_subjects": 0,
+    "players": 0
+  },
   "projection": "0x90b1ec84d2cf2d2b",
   "returning_countries": {
     "countries": [

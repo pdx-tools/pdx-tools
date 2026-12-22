@@ -179,6 +179,24 @@ impl<Unit> Rect<Unit, u32> {
 }
 
 impl<Unit> Rect<Unit, f32> {
+    /// The smallest rectangle that holds all of `points`. None when there are
+    /// no points.
+    pub fn bounding(points: impl IntoIterator<Item = Point<Unit, f32>>) -> Option<Self> {
+        let (min, max) = points
+            .into_iter()
+            .map(|p| ((p.x, p.y), (p.x, p.y)))
+            .reduce(|(min, max), (p, _)| {
+                (
+                    (min.0.min(p.0), min.1.min(p.1)),
+                    (max.0.max(p.0), max.1.max(p.1)),
+                )
+            })?;
+        Some(Self::new(
+            Point::new(min.0, min.1),
+            Size::new(max.0 - min.0, max.1 - min.1),
+        ))
+    }
+
     pub fn center(&self) -> Point<Unit, f32> {
         Point::new(
             self.origin.x + self.size.width / 2.0,

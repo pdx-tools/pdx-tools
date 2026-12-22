@@ -77,7 +77,7 @@ pub fn parse_save_data(data: &[u8]) -> Result<ParseResult, ParseFileError> {
     let query = eu4save::query::Query::from_save(save);
     let playthrough_id = eu4game::shared::playthrough_id(&query);
     let game = eu4game::game::Game::new(&query.save().meta.savegame_version);
-    let save_game_query = eu4game::SaveGameQuery::new(&query, &game);
+    let save_game_query = eu4game::SaveGameQuery::new(&query, game);
 
     let province_owners = query.province_owners();
     let nation_events = query.nation_events(&province_owners);

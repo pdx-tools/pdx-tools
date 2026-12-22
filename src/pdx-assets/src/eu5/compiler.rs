@@ -1,4 +1,4 @@
-use crate::asset_compilers::{PackageOptions, load_images};
+use crate::asset_compilers::{CompileMode, load_images};
 use crate::images::{
     Color, Geometry, MontageRequest, MontageSizing, OutputFormat, ScaleFilter, WebpQuality,
 };
@@ -13,11 +13,6 @@ use rawzip::CompressionMethod;
 use rayon::prelude::*;
 use std::io::Write;
 use std::path::Path;
-
-const FRONTEND_GOODS_ICONS_DIR: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../app/app/features/eu5/components/icons/goods"
-);
 
 const TRADE_GOODS_ICON_PATH: &str = "game/main_menu/gfx/interface/icons/trade_goods";
 const FLAGS_PER_ATLAS: usize = 128;
@@ -76,8 +71,7 @@ pub fn compile_game_bundle<P, I>(
     fs: &P,
     imaging: &I,
     out_dir: &Path,
-    game_version: &str,
-    options: &PackageOptions,
+    mode: CompileMode,
 ) -> Result<()>
 where
     P: FileProvider,
@@ -86,8 +80,8 @@ where
     let provider = FileProviderAdapter(fs);
     let (raw_game_data, texture_builder) = RawGameData::from_source(&provider)?;
 
-    // Collect goods icon paths now (before dry_run check) so DDS files are
-    // accessed during bundle tracing even when skipping image processing.
+    // Collect goods icon paths before the trace check so DDS files are accessed
+    // during bundle tracing even when skipping image processing.
     let mut goods_icon_names = raw_game_data
         .goods
         .keys()
@@ -103,13 +97,13 @@ where
         )))
         .collect::<Vec<_>>();
     goods_icon_names.sort();
-    let goods_images = load_images(fs, goods_icon_names, options)?;
+    let goods_images = load_images(fs, goods_icon_names, mode)?;
 
     // Bundle tracing must visit the coat of arms assets so they are included in
     // newly created source bundles. Full compiles also need them to generate
     // the frontend atlases. Minimal compiles only produce versioned game data,
     // so do not require shared flag assets that older bundles may not contain.
-    let flag_renderer = if options.dry_run || !options.minimal {
+    let flag_renderer = if mode != CompileMode::Minimal {
         let renderer = crate::eu5::coat_of_arms::Eu5FlagRenderer::load(fs)?;
         renderer.trace();
         Some(renderer)
@@ -118,7 +112,7 @@ where
     };
 
     // If we are bundle tracing no need to do expensive image processing or create bundle
-    if options.dry_run {
+    if mode == CompileMode::Trace {
         return Ok(());
     }
 
@@ -129,12 +123,10 @@ where
     // Create location data with color awareness
     let locations = textures.location_aware(raw_game_data.locations);
 
-    // Create per-version output directory: assets/game/eu5/{version}/
-    let version_dir = out_dir.join("eu5").join(game_version);
-    std::fs::create_dir_all(&version_dir)?;
+    std::fs::create_dir_all(out_dir)?;
 
     // Game part: language-agnostic gameplay/lookup data consumed by the game worker.
-    let game_path = version_dir.join("game.zip");
+    let game_path = out_dir.join("game.zip");
     {
         let output = std::fs::File::create(&game_path)?;
         let writer = std::io::BufWriter::new(output);
@@ -157,7 +149,7 @@ where
     };
 
     // English localization part: split out so map workers can ignore it.
-    let loc_path = version_dir.join("loc-en.zip");
+    let loc_path = out_dir.join("loc-en.zip");
     {
         let output = std::fs::File::create(&loc_path)?;
         let writer = std::io::BufWriter::new(output);
@@ -174,7 +166,7 @@ where
 
     // Map part: the world's location tiles and metadata, consumed by the map
     // worker.
-    let map_path = version_dir.join("map.zip");
+    let map_path = out_dir.join("map.zip");
     {
         let output = std::fs::File::create(&map_path)?;
         let writer = std::io::BufWriter::new(output);
@@ -201,13 +193,13 @@ where
         "EU5 optimized bundle parts created"
     );
 
-    if let (Some(goods_images), Some(flag_renderer)) = (goods_images, &flag_renderer) {
-        let frontend_goods_dir = Path::new(FRONTEND_GOODS_ICONS_DIR);
-        std::fs::create_dir_all(frontend_goods_dir)?;
+    if let Some(goods_images) = goods_images {
+        let goods_dir = out_dir.join("common/images/goods");
+        std::fs::create_dir_all(&goods_dir)?;
 
         imaging.montage(MontageRequest {
             images: goods_images,
-            output_path: frontend_goods_dir.join("goods.webp"),
+            output_path: goods_dir.join("goods.webp"),
             format: OutputFormat::Webp {
                 quality: WebpQuality::Lossless,
             },
@@ -221,11 +213,13 @@ where
 
         tracing::info!(
             name: "eu5.goods.icons.complete",
-            output_dir = %frontend_goods_dir.display(),
+            output_dir = %goods_dir.display(),
             "EU5 goods icon atlas generated"
         );
+    }
 
-        translate_flags(imaging, &version_dir, flag_renderer)?;
+    if let Some(flag_renderer) = &flag_renderer {
+        translate_flags(imaging, out_dir, flag_renderer)?;
     }
 
     Ok(())

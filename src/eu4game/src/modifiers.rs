@@ -144,7 +144,10 @@ impl<'a> ModifierCatalog<'a> {
     /// The names of the sources of a kind in the order that saves number
     /// them, from 1 for trade goods and culture groups and from 0 for the
     /// other kinds. Empty when saves refer to the kind by name.
-    pub fn numbered(&self, kind: ModifierSourceKind) -> impl Iterator<Item = &'a str> + use<'a> {
+    pub(crate) fn numbered(
+        &self,
+        kind: ModifierSourceKind,
+    ) -> impl Iterator<Item = &'a str> + use<'a> {
         self.data
             .numberings
             .iter()
