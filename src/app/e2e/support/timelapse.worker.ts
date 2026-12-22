@@ -24,7 +24,12 @@ self.addEventListener("message", async () => {
     await encoder.addFrame(surface, { year: 1337, month: 4, day: 1 }, 30);
     ctx.fillStyle = "blue";
     ctx.fillRect(0, 0, surface.width, surface.height);
-    await encoder.addFrame(surface, { year: 1338, month: 4, day: 1 }, 30);
+    // A picture over the map, with something in its top left corner
+    const over = new OffscreenCanvas(layout.band.width, layout.band.height);
+    const overCtx = over.getContext("2d")!;
+    overCtx.fillStyle = "lime";
+    overCtx.fillRect(0, 0, 100, 100);
+    await encoder.addFrame(surface, { year: 1338, month: 4, day: 1 }, 30, over);
     const blob = await encoder.finish();
     self.postMessage({ blob });
   } catch (error) {
