@@ -868,6 +868,10 @@ mod tests {
             error.contains(path) && error.contains("monarch_power"),
             "{error}"
         );
+
+        // A blank file is no table
+        let files = [&CORE_FILES[..], &[(path, "# technology = {}")]].concat();
+        try_catalog(&files).unwrap();
     }
 
     #[test]

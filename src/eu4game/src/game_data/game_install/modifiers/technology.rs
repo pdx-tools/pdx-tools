@@ -93,6 +93,10 @@ pub fn tables<P: GameFileSource + ?Sized>(
     for (path, data) in read_dir(fs, "common/technologies")? {
         let parse = parse(&path, &data)?;
         let root = parse.ast();
+        // A blank file, or one that is all comments
+        if root.fields().next().is_none() {
+            continue;
+        }
         let power = root
             .get(b"monarch_power")
             .and_then(|f| f.value()?.as_scalar_token())
