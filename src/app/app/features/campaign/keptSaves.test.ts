@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { copyName, keepCopy, keptSaves, parseCopyName } from "./keptSaves";
+import { copyName, forgetCampaign, keepCopy, keptSaves, parseCopyName } from "./keptSaves";
 import type { PlaythroughId } from "./types";
 
 const copy = {
@@ -76,4 +76,19 @@ it("lists a campaign with a past that it cannot read, which is analyzed again", 
     [names[0], undefined],
     [names[1], "hash"],
   ]);
+});
+
+it("forgets a campaign that another tab forgot, but reports one that stays", async () => {
+  let name = "NotFoundError";
+  const directory = {
+    getDirectoryHandle: async () => directory,
+    removeEntry: async () => Promise.reject(new DOMException("", name)),
+  };
+  vi.stubGlobal("navigator", {
+    storage: { getDirectory: async () => directory },
+    locks: { request: (_name: string, run: () => unknown) => run() },
+  });
+  await forgetCampaign("campaign" as PlaythroughId);
+  name = "NoModificationAllowedError";
+  await expect(forgetCampaign("campaign" as PlaythroughId)).rejects.toMatchObject({ name });
 });

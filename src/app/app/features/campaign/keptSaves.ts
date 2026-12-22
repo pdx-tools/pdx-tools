@@ -33,7 +33,7 @@ export type SavePast = Readonly<{
 
 /** What the name of a copy says. */
 export type CopyName = Readonly<{
-  /** When the game wrote the save, in ms since the epoch. */
+  /** When the game wrote the save, in ms since the epoch, or 0 when that is not known. */
   written: number;
   date: string;
   size: number;
@@ -239,12 +239,17 @@ export async function keptCampaigns(): Promise<KeptCampaign[]> {
   return kept.sort((a, b) => compareWritten(b.saves[0], a.saves[0]));
 }
 
-/** Delete the copies of a campaign. A copy that is being written ends first. */
+/** Delete the copies of a campaign, if it has any. A copy that is being written ends first. */
 export async function forgetCampaign(id: PlaythroughId): Promise<void> {
-  await withCampaign(id, async () => {
-    const campaigns = await campaignsDirectory(false);
-    await campaigns.removeEntry(directoryName(id), { recursive: true });
-  });
+  try {
+    await withCampaign(id, async () => {
+      const campaigns = await campaignsDirectory(false);
+      await campaigns.removeEntry(directoryName(id), { recursive: true });
+    });
+  } catch (error) {
+    // Another tab forgot it already.
+    if (!(error instanceof DOMException && error.name === "NotFoundError")) throw error;
+  }
 }
 
 /** The order in which the game wrote saves. Of two writes at one time, the later date is last. */
