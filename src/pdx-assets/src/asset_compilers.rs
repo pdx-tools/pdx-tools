@@ -1,5 +1,5 @@
 use crate::{FileProvider, Game, images::ImageProcessor};
-use anyhow::Result;
+use anyhow::{Context, Result};
 use image::RgbaImage;
 use std::path::Path;
 
@@ -23,17 +23,18 @@ impl CompileMode {
     }
 }
 
-/// Read each keyed image so bundle tracing records it. Only a mode that writes
-/// images decodes them.
+/// Decode each keyed image if the mode writes images. Tracing only reads them.
 pub(crate) fn load_images<P: FileProvider + ?Sized>(
     fs: &P,
     images: Vec<(String, String)>,
     mode: CompileMode,
 ) -> Result<Option<Vec<(String, RgbaImage)>>> {
-    if !mode.writes_images() {
+    if mode == CompileMode::Trace {
         for (_, path) in &images {
             fs.read_file(path)?;
         }
+    }
+    if !mode.writes_images() {
         return Ok(None);
     }
 
@@ -45,6 +46,39 @@ pub(crate) fn load_images<P: FileProvider + ?Sized>(
         })
         .collect::<Result<_>>()
         .map(Some)
+}
+
+/// Replace a directory with what `write` puts in an empty one.
+///
+/// The Wasm build embeds the compiled assets, so incomplete output breaks it.
+/// If `write` fails, the directory stays as it was.
+pub(crate) fn replace_directory(
+    output: &Path,
+    write: impl FnOnce(&Path) -> Result<()>,
+) -> Result<()> {
+    let parent = output.parent().context("The output has no parent")?;
+    std::fs::create_dir_all(parent)?;
+    let staging = tempfile::Builder::new()
+        .prefix(".staging-")
+        .tempdir_in(parent)?;
+    let new = staging.path().join("new");
+    std::fs::create_dir(&new)?;
+    write(&new)?;
+
+    // Move the old directory instead of deleting it in place, which stops
+    // halfway if a file is in use.
+    let old = staging.path().join("old");
+    let in_use = || format!("Failed to replace {}", output.display());
+    if output.exists() {
+        std::fs::rename(output, &old).with_context(in_use)?;
+    }
+    if let Err(err) = std::fs::rename(&new, output) {
+        if old.exists() {
+            std::fs::rename(&old, output)?;
+        }
+        return Err(err).with_context(in_use);
+    }
+    Ok(())
 }
 
 impl Game {

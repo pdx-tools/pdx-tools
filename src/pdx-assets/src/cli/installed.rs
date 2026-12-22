@@ -1,4 +1,4 @@
-use crate::steam;
+use crate::{Game, steam};
 use anyhow::Result;
 use clap::Args;
 use std::process::ExitCode;
@@ -12,7 +12,7 @@ pub struct InstalledArgs;
 
 impl InstalledArgs {
     pub fn run(&self) -> Result<ExitCode> {
-        match steam::installed_games() {
+        match steam::installed_games(&Game::WITH_ASSET_PIPELINE) {
             Ok(games) => {
                 for (_, path) in games {
                     println!("{}", path.display());

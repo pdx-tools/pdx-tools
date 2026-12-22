@@ -1,7 +1,29 @@
-use crate::{FileProvider, Game};
+use crate::{FileProvider, Game, create_provider, steam};
 use anyhow::{Context, Result};
 use regex::bytes::Regex;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+/// The game sources of a command: the supplied path, or else the installed
+/// games. `game` skips the detection for a path, and selects one installation.
+pub fn find_sources(path: Option<&Path>, game: Option<Game>) -> Result<Vec<(Game, PathBuf)>> {
+    if let Some(path) = path {
+        let game = match game {
+            Some(game) => game,
+            None => Game::detect(&create_provider(path)?)?,
+        };
+        return Ok(vec![(game, path.to_owned())]);
+    }
+
+    let games = match game {
+        Some(game) => steam::installed_games(&[game])?,
+        None => steam::installed_games(&Game::WITH_ASSET_PIPELINE)?,
+    };
+    anyhow::ensure!(
+        !games.is_empty(),
+        "No installation was found. Supply a game directory or an asset bundle"
+    );
+    Ok(games)
+}
 
 /// Convert a game version (for example `v1.37.5.0`) to the asset version
 /// (`1.37`). The asset version is also an output directory name, thus reject
@@ -26,13 +48,12 @@ pub fn recorded_version<P: FileProvider + ?Sized>(
     provider: &P,
     game: Game,
 ) -> Result<Option<String>> {
-    const EU5_EXECUTABLE: &str = "binaries/eu5.exe";
-    match game {
-        Game::Eu5 if provider.file_exists(EU5_EXECUTABLE) => {
-            Ok(eu5_executable_version(&provider.read_file(EU5_EXECUTABLE)?))
-        }
-        Game::Eu5 => Ok(None),
-        _ => crate::launcher::raw_version(provider),
+    if game != Game::Eu5 {
+        return crate::launcher::raw_version(provider);
+    }
+    match game.find_executable(provider) {
+        Some(executable) => Ok(eu5_executable_version(&provider.read_file(&executable)?)),
+        None => Ok(None),
     }
 }
 

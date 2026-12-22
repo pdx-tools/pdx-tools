@@ -2,21 +2,9 @@ use crate::{FileProvider, Game, SteamBuildInfo, parse_app_manifest};
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 
-/// Find a game in `PDX_GAMES_DIR` or the Steam libraries.
-pub fn detect_steam_game_path(game: Game) -> Result<PathBuf> {
-    find_installed(&[game])?
-        .pop()
-        .map(|(_, path)| path)
-        .with_context(|| format!("{game} was not found. Supply its source path"))
-}
-
-/// Find installed games that have an asset compiler. The list is empty if none
-/// are installed.
-pub fn installed_games() -> Result<Vec<(Game, PathBuf)>> {
-    find_installed(&[Game::Eu4, Game::Eu5])
-}
-
-fn find_installed(games: &[Game]) -> Result<Vec<(Game, PathBuf)>> {
+/// Find which of the games are installed, in `PDX_GAMES_DIR` if it is set or
+/// else in the Steam libraries.
+pub fn installed_games(games: &[Game]) -> Result<Vec<(Game, PathBuf)>> {
     if let Some(dir) = std::env::var_os("PDX_GAMES_DIR").filter(|dir| !dir.is_empty()) {
         return Ok(find_in_directory(Path::new(&dir), games));
     }
@@ -40,17 +28,6 @@ fn find_in_directory(dir: &Path, games: &[Game]) -> Vec<(Game, PathBuf)> {
         .collect()
 }
 
-/// Find installed games that have an asset compiler. It is an error if none
-/// are installed.
-pub fn detect_all_installed_games() -> Result<Vec<(Game, PathBuf)>> {
-    let games = installed_games()?;
-    anyhow::ensure!(
-        !games.is_empty(),
-        "No EU4 or EU5 installation was found. Supply a game directory or an asset bundle"
-    );
-    Ok(games)
-}
-
 /// Read the Steam build from the app manifest. The manifest is in the source
 /// if fetch-game created it, otherwise it is in the Steam library that
 /// contains the game directory. A missing or invalid manifest gives `None`.
@@ -64,6 +41,8 @@ pub fn steam_build<P: FileProvider + ?Sized>(
         .read_to_string(&format!("steamapps/{name}"))
         .ok()
         .or_else(|| {
+            // The source can be a link into the library.
+            let source = source.canonicalize().ok()?;
             let steamapps = source.parent()?.parent()?;
             std::fs::read_to_string(steamapps.join(&name)).ok()
         })?;
@@ -114,8 +93,7 @@ fn find_game(libraries: &[PathBuf], game: Game) -> Option<PathBuf> {
         // On macOS, the game executable is inside the app bundle.
         // Detect the game by its data files in this directory.
         let provider = crate::DirectoryProvider::new(&path);
-        (game.is_installation(&provider) || Game::detect(&provider).ok() == Some(game))
-            .then_some(path)
+        (Game::detect(&provider).ok() == Some(game)).then_some(path)
     })
 }
 

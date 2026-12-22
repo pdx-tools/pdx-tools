@@ -1,4 +1,5 @@
-use crate::asset_compilers::CompileMode;
+use crate::asset_compilers::{CompileMode, replace_directory};
+use crate::asset_source::detect_version;
 use crate::images::RustImageProcessor;
 use crate::{FileProvider, Game, create_provider, steam};
 use anyhow::{Context, Result};
@@ -11,7 +12,7 @@ use std::time::SystemTime;
 
 /// Name of the stamp in each output directory that `refresh` made. It replaces
 /// only those directories.
-pub(super) const STAMP_FILE: &str = "installed.json";
+const STAMP_FILE: &str = "installed.json";
 
 /// Compile an installed game if the game or the compiler changed
 ///
@@ -38,7 +39,7 @@ impl RefreshArgs {
         let outcome = refresh(
             &self.output.join(game.to_string()),
             &stamp,
-            || crate::asset_source::detect_version(&provider, &self.source, game, None),
+            || detect_version(&provider, &self.source, game, None),
             |version, dir| {
                 println!("{game} {version}: compiling");
                 game.compile_assets(&provider, &imaging, version, dir, CompileMode::Dev)
@@ -75,11 +76,9 @@ impl GameBuild {
             return Ok(GameBuild::Steam(build.build_id));
         }
         let executable = game
-            .executables()
-            .iter()
-            .flat_map(|exe| ["", ".exe", ".app"].map(|ext| format!("{exe}{ext}")))
-            .find_map(|exe| source.join(exe).metadata().ok())
+            .find_executable(provider)
             .context("The game has no Steam manifest and no executable")?;
+        let executable = source.join(executable).metadata()?;
         Ok(GameBuild::ExecutableModified(executable.modified()?))
     }
 }
@@ -127,29 +126,13 @@ fn refresh(
         return Ok(Outcome::Kept(output));
     }
 
-    // The Wasm build embeds the output directory, so an incomplete one breaks
-    // it. Replace the directory only after the compilation is successful.
-    let staging = tempfile::Builder::new()
-        .prefix(".staging-")
-        .tempdir_in(game_output)?;
-    let new = staging.path().join("new");
-    std::fs::create_dir(&new)?;
-    compile(&version, &new)?;
-    std::fs::write(new.join(STAMP_FILE), serde_json::to_vec(stamp)?)?;
-
-    // Move the old directory instead of deleting it in place, which stops
-    // halfway if a file is in use.
-    let old = staging.path().join("old");
-    let in_use = || format!("Failed to replace {}", output.display());
-    if output.exists() {
-        std::fs::rename(&output, &old).with_context(in_use)?;
-    }
-    if let Err(err) = std::fs::rename(&new, &output) {
-        if old.exists() {
-            std::fs::rename(&old, &output)?;
-        }
-        return Err(err).with_context(in_use);
-    }
+    replace_directory(&output, |dir| {
+        compile(&version, dir)?;
+        Ok(std::fs::write(
+            dir.join(STAMP_FILE),
+            serde_json::to_vec(stamp)?,
+        )?)
+    })?;
     Ok(Outcome::Compiled)
 }
 
@@ -177,14 +160,18 @@ mod tests {
     #[test]
     fn compiles_when_the_game_or_the_compiler_changes() {
         let dir = tempfile::tempdir().unwrap();
-        for (stamp, outcome) in [
-            (stamp(1, 1), Outcome::Compiled),
-            (stamp(1, 1), Outcome::UpToDate),
-            (stamp(2, 1), Outcome::Compiled),
-            (stamp(2, 2), Outcome::Compiled),
+        for (stamp, content) in [
+            (stamp(1, 1), "first"),
+            (stamp(2, 1), "new game"),
+            (stamp(2, 2), "new compiler"),
         ] {
-            assert_eq!(refresh_data(dir.path(), &stamp, "1.4", "x"), outcome);
+            refresh_data(dir.path(), &stamp, "1.4", content);
+            assert_eq!(data(dir.path(), "1.4"), content);
         }
+
+        let unused = |_: &str, _: &Path| panic!("compiled again");
+        let outcome = refresh(dir.path(), &stamp(2, 2), || panic!("read again"), unused);
+        assert_eq!(outcome.unwrap(), Outcome::UpToDate);
     }
 
     #[test]

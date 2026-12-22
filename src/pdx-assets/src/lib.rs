@@ -42,6 +42,8 @@ impl Game {
         Game::Vic3,
     ];
 
+    pub const WITH_ASSET_PIPELINE: [Game; 2] = [Game::Eu4, Game::Eu5];
+
     pub fn steam_app_id(self) -> u32 {
         match self {
             Game::Eu4 => 236_850,
@@ -67,7 +69,7 @@ impl Game {
 
     /// Executable paths of an installation, relative to the game directory and
     /// without a file extension.
-    pub(crate) fn executables(self) -> &'static [&'static str] {
+    fn executables(self) -> &'static [&'static str] {
         match self {
             Game::Eu4 => &["eu4"],
             Game::Eu5 => &["binaries/eu5"],
@@ -80,24 +82,27 @@ impl Game {
 
     /// Is the game a part of the asset pipeline (bundle and compile)?
     pub fn has_asset_pipeline(self) -> bool {
-        matches!(self, Game::Eu4 | Game::Eu5)
+        Game::WITH_ASSET_PIPELINE.contains(&self)
     }
 
-    /// Is the provider an installation of this game?
+    /// Path of the game executable, if the provider is an installation.
     ///
-    /// An installation always contains the game executable, thus this test
-    /// applies to games that the asset pipeline does not know. Windows and
-    /// Linux builds are both accepted, as the platform of a download is a
-    /// SteamCMD option.
-    pub fn is_installation<P: FileProvider + ?Sized>(self, provider: &P) -> bool {
+    /// An installation always contains it, also for games that the asset
+    /// pipeline does not know. The platform of a download is a SteamCMD option,
+    /// so accept the executables of all platforms.
+    pub fn find_executable<P: FileProvider + ?Sized>(self, provider: &P) -> Option<String> {
         self.executables()
             .iter()
-            .any(|exe| provider.file_exists(exe) || provider.file_exists(&format!("{}.exe", exe)))
+            .flat_map(|exe| ["", ".exe", ".app"].map(|ext| format!("{exe}{ext}")))
+            .find(|exe| provider.file_exists(exe))
     }
 
     /// Auto-detect game type from file provider
     pub fn detect<P: FileProvider + ?Sized>(provider: &P) -> Result<Self> {
-        if let Some(game) = Game::ALL.iter().find(|game| game.is_installation(provider)) {
+        if let Some(game) = Game::ALL
+            .iter()
+            .find(|game| game.find_executable(provider).is_some())
+        {
             return Ok(*game);
         }
 
