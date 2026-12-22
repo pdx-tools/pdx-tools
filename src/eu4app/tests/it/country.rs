@@ -105,3 +105,22 @@ fn countries_named_empty_in_the_save_show_their_tag() {
     let listed = ws.countries().into_iter().find(|c| c.tag == "D00").unwrap();
     assert_eq!(listed.name, "D00");
 }
+
+/// The country began as KSI, became CRE, was F03 for a time and is CRE
+/// again.
+#[test]
+fn development_clicks_count_once_under_the_tag_that_made_them() {
+    if crate::skip_without_assets() {
+        return;
+    }
+    let ws = workspace("kongo2.eu4");
+    let country = ws.query().save_country(&CountryTag::new(*b"CRE")).unwrap();
+    let clicks: Vec<_> = ws
+        .country_mana(country)
+        .development
+        .into_iter()
+        .map(|x| (x.country.tag.to_string(), x.sum))
+        .collect();
+    let expected = [("KSI", 5), ("CRE", 13), ("F03", 0)];
+    assert_eq!(clicks, expected.map(|(tag, sum)| (tag.to_string(), sum)));
+}
