@@ -74,8 +74,8 @@
         },
         {
           "branch": "public",
-          "game_version": "1.4.7",
-          "sha256": "3983dc8b3c4e1c5b6cc054a7614f89b8a87a78cfd78fac79ad805e5979dd17ca"
+          "game_version": "1.4.10",
+          "sha256": "28f3ab873168eda7792ab6a58ce5d2efbaf6d9272c1ae4de82a7563f953bd0da"
         }
       ]
     }

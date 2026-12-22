@@ -11,6 +11,7 @@ import type {
   TimelineChange,
   TimelineData,
 } from "@/wasm/wasm_eu5";
+import type { WasmViewportInsets } from "@/wasm/wasm_eu5_map";
 import type { Eu5SaveData } from "./store/types";
 import { fetchOk } from "@/lib/fetch";
 import { check } from "@/lib/isPresent";
@@ -99,6 +100,7 @@ export class Eu5GameAdapter {
   async start(
     config: {
       canvas: OffscreenCanvas;
+      namesVisible: boolean;
       display: {
         width: number;
         height: number;
@@ -161,6 +163,7 @@ export class Eu5GameAdapter {
         transfer(
           {
             canvas: config.canvas,
+            namesVisible: config.namesVisible,
             display: config.display,
             inputConfig: config.inputConfig,
           },
@@ -349,6 +352,12 @@ function saveWorker(saveEngine: SaveEngine, mapEngine: MapEngine, gameWorker: Eu
     }),
   );
 
+  // Nothing waits for this, because a save that is released in the middle of a
+  // call never answers it. The date of the first frame comes after it anyway.
+  const setRecording = (recording: boolean) => {
+    if (!isReleased) void save.setRecording(recording);
+  };
+
   return {
     queries,
     commands,
@@ -385,6 +394,7 @@ function saveWorker(saveEngine: SaveEngine, mapEngine: MapEngine, gameWorker: Eu
       colors: DatePlateColors;
       fonts: DatePlateFonts;
     }): Promise<TimelapseFrameLayout> => {
+      setRecording(true);
       return mapEngine.beginTimelapseRecording(options);
     },
     recordTimelapseFrame: (date: Eu5DateComponents, repeat = 1): Promise<TimelapseFrameTiming> => {
@@ -394,6 +404,7 @@ function saveWorker(saveEngine: SaveEngine, mapEngine: MapEngine, gameWorker: Eu
       return mapEngine.finishTimelapseRecording();
     },
     endTimelapseRecording: (): Promise<void> => {
+      setRecording(false);
       return mapEngine.endTimelapseRecording();
     },
     generateWorldScreenshot: async (fullResolution: boolean): Promise<Blob> => {
@@ -402,6 +413,9 @@ function saveWorker(saveEngine: SaveEngine, mapEngine: MapEngine, gameWorker: Eu
     },
     setOwnerBorders: (enabled: boolean) => {
       mapEngine.execCommands([{ kind: "setOwnerBorders", enabled }]);
+    },
+    showMapNames: (visible: boolean) => {
+      void mapEngine.execCommands([{ kind: "showNames", visible }]);
     },
 
     startHoverTracking: () => mapEngine.startHoverTracking(),
@@ -435,16 +449,19 @@ function saveWorker(saveEngine: SaveEngine, mapEngine: MapEngine, gameWorker: Eu
       if (lastViewport !== null) callback(lastViewport);
     },
 
-    jumpToLocation: async (
-      locationIdx: number,
-      insets: { left: number; right: number; top: number; bottom: number },
-    ) => {
+    jumpToLocation: async (locationIdx: number, insets: WasmViewportInsets) => {
       // Like a command, a jump on a released save does nothing.
       if (isReleased) return;
       const colorId = await save.getLocationColorId(locationIdx);
       if (colorId != null) {
         await mapEngine.jumpToColorId(colorId, insets);
       }
+    },
+
+    frameSelection: async (insets: WasmViewportInsets) => {
+      if (isReleased) return;
+      const land = await save.getSelectedLandGroups();
+      await mapEngine.frameLand(land, insets);
     },
   };
 }

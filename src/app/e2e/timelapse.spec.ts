@@ -73,18 +73,22 @@ test("a worker encodes held frames into a video with the correct duration and pi
       canvas.height = video.videoHeight;
       const ctx = canvas.getContext("2d")!;
       const pixels: number[][] = [];
+      const pixel = (x: number, y: number) => Array.from(ctx.getImageData(x, y, 1, 1).data);
       for (const time of [1 / 60, 59 / 60, 61 / 60, 119 / 60]) {
         const sought = waitFor("seeked");
         video.currentTime = time;
         await sought;
         ctx.drawImage(video, 0, 0);
-        pixels.push(Array.from(ctx.getImageData(canvas.width / 2, canvas.height / 2, 1, 1).data));
+        pixels.push(pixel(canvas.width / 2, canvas.height / 2));
       }
       return {
         duration: video.duration,
         width: video.videoWidth,
         height: video.videoHeight,
         pixels,
+        // The map starts 40 pixels down.
+        matte: pixel(50, 20),
+        drawnOver: pixel(50, 90),
       };
     } finally {
       video.removeAttribute("src");
@@ -100,6 +104,8 @@ test("a worker encodes held frames into a video with the correct duration and pi
     expect(red[0]).toBeGreaterThan(200);
     expect(red[2]).toBeLessThan(50);
   }
+  expect(Math.max(...result.matte.slice(0, 3))).toBeLessThan(50);
+  expect(result.drawnOver[1]).toBeGreaterThan(200);
   for (const blue of result.pixels.slice(2)) {
     expect(blue[2]).toBeGreaterThan(200);
     expect(blue[0]).toBeLessThan(50);

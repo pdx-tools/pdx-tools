@@ -201,8 +201,8 @@ export class CanvasCourierTransport {
       this.resizeObserver.observe(surface.canvas, { box: "device-pixel-content-box" });
     } else {
       this.resizeObserver.observe(surface.canvas);
-      this.observeDevicePixelRatio(surface);
     }
+    this.observeDevicePixelRatio(surface);
 
     if (document.activeElement === surface.canvas) {
       this.inputQueue.writer.enqueueFocus(performance.now());
@@ -242,8 +242,10 @@ export class CanvasCourierTransport {
     this.resizeObserver = undefined;
   }
 
-  // Safari doesn't support devicePixelContentBoxSize, so DPR changes don't fire
-  // the ResizeObserver. We use a matchMedia query to detect DPR changes instead.
+  // Safari has no devicePixelContentBoxSize, so a DPR change does not fire the
+  // ResizeObserver, and a matchMedia query reports it. Elsewhere the observer
+  // does not fire for a change that keeps the size in device pixels, as a
+  // browser zoom can.
   private observeDevicePixelRatio(surface: CanvasCourierDomSurface): void {
     const mediaQuery = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
     mediaQuery.addEventListener(
@@ -253,8 +255,15 @@ export class CanvasCourierTransport {
           return;
         }
 
-        this.syncSurfaceSize(surface);
         this.observeDevicePixelRatio(surface);
+        if (!SUPPORTS_DEVICE_PIXEL_CONTENT_BOX) {
+          this.syncSurfaceSize(surface);
+          return;
+        }
+
+        // A new observation always reports the size once, also when it is the same.
+        this.resizeObserver?.unobserve(surface.canvas);
+        this.resizeObserver?.observe(surface.canvas, { box: "device-pixel-content-box" });
       },
       { once: true, signal: this.attachmentAbortController?.signal },
     );

@@ -9,8 +9,7 @@
     },
     "types": [
       "vite/client",
-      "@types/wicg-file-system-access",
-      "./worker-configuration.d.ts"
+      "@types/wicg-file-system-access"
     ],
     "moduleResolution": "bundler",
 
@@ -21,7 +20,8 @@
   },
   "include": [
     ".react-router/types/**/*",
-    "worker-configuration.d.ts",
+    ".cloudflare/types",
+    "cloudflare.config.ts",
     "env.d.ts",
     "app/**/*",
     "tests/**/*",

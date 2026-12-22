@@ -4,13 +4,16 @@ mod values;
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use eu5app::ColorIdx;
 use eu5app::entity_profile::EntityKind;
 use eu5app::game_data::Localization;
 use eu5app::hover::presentation::DisplayData as HoverDisplayData;
 use eu5app::insights::markets::presentation::MarketPeopleRow;
+use eu5app::map_names::{MapName, MapNames};
 use eu5app::population::PopulationHistory;
 use eu5app::{
-    Eu5SaveLoader, Eu5Workspace, LocationData, MapMode, SelectionOp, SelectionSet, SelectionTarget,
+    Eu5SaveLoader, Eu5Workspace, LocationData, MapMode, SelectionOp, SelectionPreset, SelectionSet,
+    SelectionTarget,
 };
 use eu5save::Eu5File;
 use eu5save::hash::FnvHashSet;
@@ -110,6 +113,8 @@ fn workspace_scenarios() {
                 foreign_owner_cells_hold_the_most_foreign_building(ws, &localization)
             })
             .into();
+        snapshot["players_scope"] =
+            run_workspace_scenario(save_name, "players scope", ws, players_scope);
         snapshot["swatches"] =
             run_workspace_scenario(save_name, "swatches match the map", ws, |ws| {
                 swatches_match_the_map(ws, &localization)
@@ -122,6 +127,9 @@ fn workspace_scenarios() {
             run_workspace_scenario(save_name, "great powers", ws, |ws| {
                 values::great_powers_follow_the_save(ws, &localization)
             });
+        snapshot["map_names"] = run_workspace_scenario(save_name, "map names", ws, |ws| {
+            map_names_are_those_of_the_date(ws, &localization)
+        });
         insta::assert_json_snapshot!(snapshot);
 
         run_workspace_scenario(save_name, "profile identity", ws, |ws| {
@@ -630,6 +638,8 @@ fn selection_targets_select_the_same_land(
         .flat_map(|&id| land_on_timeline_date(ws, id))
         .collect();
     assert_eq!(ws.selection_state().selected_locations(), &land);
+    let groups = ws.selected_land_groups().groups;
+    assert_eq!(groups.len(), owners.len(), "each country is framed alone");
     assert_eq!(
         replace_restores(ws, "countries"),
         SelectionTarget::Set(set.clone())
@@ -739,6 +749,99 @@ fn selection_targets_select_the_same_land(
         "focus_on_unowned_land": focus_on_unowned_land,
         "remove_with_a_landless_country": landless.is_some(),
     })
+}
+
+/// Players is the land of the countries that people play, without the land
+/// of their subjects. In the markets mode, Players stays those countries
+/// through a focus and Esc.
+fn players_scope(ws: &mut Eu5Workspace) -> serde_json::Value {
+    let owner = |ws: &Eu5Workspace, idx: LocationIdx| {
+        let id = ws.owner_at_timeline_date(idx).real_id()?;
+        ws.gamestate().countries.get(id.country_id())
+    };
+    ws.clear_selection();
+    ws.select_players();
+    let played: BTreeSet<_> = ws.players().map(|p| p.country).collect();
+    let owners: BTreeSet<_> = ws
+        .selection_state()
+        .selected_locations()
+        .iter()
+        .filter_map(|&idx| owner(ws, idx))
+        .collect();
+    assert_eq!(owners, played, "the scope is the players' land");
+
+    // The save's dependencies, so the snapshot shows that subjects with land
+    // were left out.
+    let countries = &ws.gamestate().countries;
+    let subjects: BTreeSet<_> = ws
+        .gamestate()
+        .diplomacy_manager
+        .dependencies()
+        .filter(|dep| {
+            countries
+                .get(dep.first)
+                .is_some_and(|c| played.contains(&c))
+        })
+        .filter_map(|dep| countries.get(dep.second))
+        .filter(|c| !played.contains(c))
+        .collect();
+    let landed_subjects: BTreeSet<_> = ws
+        .gamestate()
+        .locations
+        .iter()
+        .filter_map(|entry| owner(ws, entry.idx()))
+        .filter(|c| subjects.contains(c))
+        .collect();
+
+    ws.set_map_mode(MapMode::Markets);
+    ws.select_players();
+    let first = ws.selection_state().selected_locations().iter().next();
+    if let Some(&location) = first {
+        ws.focus_in_selection(location);
+        assert_players_followed(ws, "focus");
+        ws.clear_focus_or_selection();
+        assert_players_followed(ws, "clear focus");
+
+        // An Alt-click on a market outside the players' land changes nothing.
+        let selection = ws.selection_state();
+        let market_of = |idx| ws.location_info(idx).market;
+        let held: BTreeSet<_> = selection
+            .selected_locations()
+            .iter()
+            .filter_map(|&idx| market_of(idx))
+            .collect();
+        let outside = ws
+            .gamestate()
+            .locations
+            .iter()
+            .filter_map(|entry| market_of(entry.idx()))
+            .find(|market| !held.contains(market));
+        if let Some(market) = outside {
+            ws.change_selection(SelectionOp::Remove, SelectionSet::Markets(vec![market]));
+            assert_players_followed(ws, "remove a market outside");
+        }
+    }
+    ws.set_map_mode(MapMode::Political);
+    ws.clear_selection();
+    serde_json::json!({
+        "players": played.len(),
+        "landed_subjects": landed_subjects.len(),
+    })
+}
+
+fn assert_players_followed(ws: &Eu5Workspace, step: &str) {
+    let selection = ws.selection_state();
+    assert_eq!(selection.preset(), Some(SelectionPreset::Players), "{step}");
+    for player in ws.players() {
+        let id = ws
+            .gamestate()
+            .countries
+            .index(player.country)
+            .id()
+            .real_id();
+        let followed = id.is_some_and(|id| selection.followed().contains(&id));
+        assert!(followed, "{step}: a player is followed");
+    }
 }
 
 /// A box on filled terrain, as from a Shift-click, covers the country it
@@ -1220,6 +1323,167 @@ fn foreign_owner_cells_hold_the_most_foreign_building(
     ))
 }
 
+/// Each name with the map color ids of its land, which follow one another in the order of the names.
+fn lands(names: &MapNames) -> impl Iterator<Item = (&MapName, &[ColorIdx])> {
+    let mut rest = names.locations();
+    names.names().iter().map(move |name| {
+        let (land, after) = rest.split_at(name.location_count as usize);
+        rest = after;
+        (name, land)
+    })
+}
+
+/// A name on the map and the hover of its land say one thing, on the save date and on the
+/// first date of the timeline. A name stands on the land that shows it only: one body of a realm's
+/// land, or of the land that has a religion or market. A selection names only its countries.
+fn map_names_are_those_of_the_date(
+    ws: &mut Eu5Workspace,
+    localization: &Localization,
+) -> serde_json::Value {
+    let by_color: BTreeMap<ColorIdx, LocationIdx> = ws
+        .gamestate()
+        .locations
+        .iter()
+        .filter_map(|entry| Some((ws.center_at(entry.idx())?, entry.idx())))
+        .collect();
+    // Terrain that no one owns, in the color of the realm around it
+    let filled: Vec<LocationIdx> = by_color
+        .values()
+        .copied()
+        .filter(|&idx| {
+            ws.owner_at_timeline_date(idx).real_id().is_none()
+                && ws.location_info(idx).owner.is_some()
+        })
+        .collect();
+    let summary = ws.timeline_summary();
+    let mut dates = vec![summary.end];
+    if summary.available {
+        dates.push(summary.start);
+    }
+    for date in dates {
+        ws.set_timeline_date(date);
+        let presenter = ws.presenter(localization);
+        let names = presenter.map_names();
+        assert!(!names.names().is_empty(), "no names on {date:?}");
+        let hover = |id: &ColorIdx| match presenter.hover_data(by_color[id]) {
+            HoverDisplayData::HistoricalCountry { name, .. } => Some(name),
+            HoverDisplayData::Country { country, .. } => Some(country.country.name),
+            _ => None,
+        };
+        for (name, land) in lands(&names) {
+            // Also the terrain that the map paints in the realm's color
+            let foreign = land
+                .iter()
+                .filter(|id| hover(id).as_deref() != Some(name.text.as_str()))
+                .count();
+            assert_eq!(foreign, 0, "{} on {date:?}", name.text);
+        }
+        if date == summary.end {
+            let named = lands(&names)
+                .flat_map(|(_, land)| land)
+                .filter(|id| filled.contains(&by_color[id]))
+                .count();
+            assert!(filled.is_empty() || named > 0, "no filled terrain is named");
+        }
+    }
+    ws.set_timeline_date(summary.end);
+
+    let first_names = |ws: &Eu5Workspace, count: usize| -> Vec<String> {
+        let names = ws.presenter(localization).map_names();
+        let first = names.names().iter().take(count);
+        first.map(|name| name.text.clone()).collect()
+    };
+    let political = first_names(ws, 5);
+
+    ws.set_map_mode(MapMode::Religion);
+    let religions = first_names(ws, 3);
+    // Terrain that the map paints in the color of the religion around it is named with it.
+    let names = ws.presenter(localization).map_names();
+    let unreligious = |id: &&ColorIdx| {
+        let location = ws.gamestate().locations.index(by_color[*id]).location();
+        location.religion.is_none()
+    };
+    assert!(
+        names.locations().iter().any(|id| unreligious(&id)),
+        "no filled terrain is named with its religion"
+    );
+
+    ws.set_map_mode(MapMode::Markets);
+    let markets = first_names(ws, 3);
+    let names = ws.presenter(localization).map_names();
+    let on_water = |id: &ColorIdx| ws.location_terrain(by_color[id]).is_water();
+    assert!(
+        !names.locations().iter().any(on_water),
+        "a market is named on water"
+    );
+    ws.set_map_mode(MapMode::Political);
+
+    let location = find_owned_location(ws).expect("an owned location");
+    let HoverDisplayData::Country { country, .. } = ws.presenter(localization).hover_data(location)
+    else {
+        panic!("no country at {location:?}");
+    };
+    let all = ws.presenter(localization).map_names();
+    ws.change_selection(SelectionOp::Replace, countries_at(ws, location));
+    assert!(ws.presenter(localization).unselected_map_names() == all);
+    let names = ws.presenter(localization).map_names();
+    let names = names.names();
+    assert_eq!(names.len(), 1, "a selected country names only itself");
+    assert_eq!(names[0].text, country.country.name);
+
+    // A selection of part of a realm names it over that part only.
+    ws.change_selection(
+        SelectionOp::Replace,
+        SelectionSet::Locations(vec![location]),
+    );
+    let names = ws.presenter(localization).map_names();
+    let only: Vec<_> = lands(&names).collect();
+    assert_eq!(only.len(), 1);
+    assert_eq!(only[0].0.text, country.country.name);
+    assert_eq!(only[0].1, [ws.center_at(location).unwrap()]);
+
+    // A selected country is named over the same land as without a selection,
+    // the terrain that the map paints in its color too.
+    if let Some(&filled) = filled.first() {
+        ws.clear_selection();
+        let HoverDisplayData::Country { country, .. } =
+            ws.presenter(localization).hover_data(filled)
+        else {
+            panic!("no country at {filled:?}");
+        };
+        let land_of = |ws: &mut Eu5Workspace| {
+            let names = ws.presenter(localization).map_names();
+            let land = lands(&names).find(|(name, _)| name.text == country.country.name);
+            land.map(|(_, land)| land.to_vec())
+        };
+        let whole = land_of(ws);
+        assert!(whole.is_some(), "{} has a name", country.country.name);
+        let owner = ws.location_info(filled).owner.unwrap();
+        let selected = ws.gamestate().countries.get(owner.country_id());
+        ws.change_selection(
+            SelectionOp::Replace,
+            SelectionSet::Countries(selected.into_iter().collect()),
+        );
+        assert_eq!(land_of(ws), whole, "{} selected", country.country.name);
+    }
+    ws.clear_selection();
+
+    // The players preset names the players only.
+    ws.select_players();
+    if !ws.selection_state().is_empty() {
+        let players = ws.players().count();
+        let names = ws.presenter(localization).map_names();
+        assert!(
+            (1..=players).contains(&names.names().len()),
+            "{} names for {players} players",
+            names.names().len()
+        );
+    }
+    ws.clear_selection();
+
+    serde_json::json!({ "political": political, "religion": religions, "markets": markets })
+}
+
 /// The search list has the live countries. Only the hover of a past date has the dead
 /// countries, and the names that they had before a rename.
 fn no_name_shows_a_token(ws: &mut Eu5Workspace, localization: &Localization) {
@@ -1240,6 +1504,8 @@ fn no_name_shows_a_token(ws: &mut Eu5Workspace, localization: &Localization) {
             continue;
         }
         let presenter = ws.presenter(localization);
+        let map_names = presenter.map_names();
+        names.extend(map_names.names().iter().map(|name| name.text.clone()));
         names.extend(ws.gamestate().locations.iter().filter_map(|entry| {
             match presenter.hover_data(entry.idx()) {
                 HoverDisplayData::HistoricalCountry { name, .. } => Some(name),

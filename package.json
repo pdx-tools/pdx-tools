@@ -9,8 +9,8 @@
     "typecheck": "tsc --build"
   },
   "dependencies": {
-    "concurrently": "10.1.0",
-    "wrangler": "catalog:"
+    "cf": "catalog:",
+    "concurrently": "10.1.0"
   },
   "devDependencies": {
     "@types/node": "catalog:",
