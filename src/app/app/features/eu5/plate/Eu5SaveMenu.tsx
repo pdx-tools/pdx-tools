@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { Link } from "react-router";
+import HomeIcon from "@heroicons/react/24/outline/HomeIcon";
 import { Kbd } from "@/components/game/Kbd";
 import { usePlateKey } from "@/components/atlas/plateKey";
 import { usePlateLayout } from "@/components/atlas/plateLayout";
@@ -68,8 +69,13 @@ export function Eu5SaveMenu({ addSaves }: { addSaves: AddEu5Saves }) {
             Keyboard shortcuts
           </MenuAction>
         )}
+        {/* Leaving closes the save for good, so it is no neighbor of the menu button. */}
+        <MenuRule />
         <Link to="/" onClick={resetSaveAnalysis} className={menuRowLink}>
-          Return to home
+          <span className="flex items-center gap-2">
+            <HomeIcon className="size-4" />
+            Return to home
+          </span>
         </Link>
       </SaveMenu>
       <Eu5ShortcutPanel open={shortcuts} onOpenChange={setShortcuts} returnFocus={button} />
