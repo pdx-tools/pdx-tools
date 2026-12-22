@@ -1262,16 +1262,8 @@ impl SurfaceMapRenderer {
         tracing::instrument(name = "pdx-map.render", skip(self), level = "trace", fields(%bounds))
     )]
     pub fn render(&mut self, bounds: ViewportBounds) -> Result<(), RenderError> {
-        if self.draw_frame(bounds)? {
-            self.frame.drawn(bounds);
-        }
-        Ok(())
-    }
-
-    /// Returns whether the frame reached the surface
-    fn draw_frame(&mut self, bounds: ViewportBounds) -> Result<bool, RenderError> {
         let Some(output) = self.acquire_texture()? else {
-            return Ok(false);
+            return Ok(());
         };
         let format = output.texture.format();
         let size = PhysicalSize::new(output.texture.width(), output.texture.height());
@@ -1315,7 +1307,8 @@ impl SurfaceMapRenderer {
         queue.submit(Some(encoder.finish()));
         queue.present(output);
 
-        Ok(true)
+        self.frame.drawn(bounds);
+        Ok(())
     }
 
     /// The texture of the next frame, or `None` when the surface has none to
