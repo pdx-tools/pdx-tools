@@ -196,7 +196,8 @@ export async function keptSaves(
     return await Promise.all(
       saves.map(async (save) => ({
         ...save,
-        past: await readPast(files.get(save.copyName + PAST)),
+        // Without its past, the save is analyzed again.
+        past: await readPast(files.get(save.copyName + PAST)).catch(() => null),
       })),
     );
   } catch {
