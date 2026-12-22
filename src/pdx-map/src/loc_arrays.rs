@@ -1,4 +1,5 @@
 use super::color::GpuColor;
+use crate::R16;
 use bytemuck::{Pod, Zeroable};
 
 /// An application specific unique identifier for a location. It is not used for
@@ -239,6 +240,12 @@ impl GpuLocationIdx {
 
     pub fn value(&self) -> u16 {
         self.0
+    }
+}
+
+impl From<R16> for GpuLocationIdx {
+    fn from(location: R16) -> Self {
+        GpuLocationIdx(location.value())
     }
 }
 

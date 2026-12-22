@@ -1,9 +1,8 @@
 mod parsing;
 mod raw;
 
-pub use raw::{
-    Eu5GameFileSourceExt, GameFileSource, PalettedTextures, RawGameData, ZipArchiveData,
-};
+use raw::ZipArchiveData;
+pub use raw::{GameFileSource, PalettedTextures, RawGameData};
 
 use crate::game_data::{GameData, GameDataError, Localization};
 

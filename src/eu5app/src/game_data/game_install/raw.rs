@@ -12,8 +12,8 @@ use std::collections::HashMap;
 use std::io::Read;
 use tracing::instrument;
 
-/// This type is used during game data compilation to map location
-/// colors to texture indices.
+/// The map, and the palette that finds the texture index of a location from its
+/// color in the game files
 #[derive(Debug)]
 pub struct PalettedTextures {
     world: World,
@@ -106,7 +106,7 @@ where
     }
 }
 
-pub trait Eu5GameFileSourceExt: GameFileSource {
+trait Eu5GameFileSourceExt: GameFileSource {
     fn parse_goods(&self) -> Result<FxHashMap<String, GoodData>, GameDataError>;
     fn parse_building_keys(&self) -> Result<FxHashSet<String>, GameDataError>;
     fn parse_religion_keys(&self) -> Result<FxHashSet<String>, GameDataError>;
@@ -293,7 +293,7 @@ fn referenced_keys(text: &str) -> impl Iterator<Item = &str> {
 }
 
 #[derive(Debug)]
-pub struct ZipArchiveData<R> {
+pub(super) struct ZipArchiveData<R> {
     zip: ZipArchive<R>,
     entries: HashMap<Vec<u8>, ZipEntryMetadata>,
 }

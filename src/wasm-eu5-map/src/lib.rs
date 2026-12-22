@@ -658,7 +658,7 @@ impl Eu5WasmMapRenderer {
         let groups: FnvHashSet<GroupId> = self
             .spatial_scratch
             .drain()
-            .map(|r16| self.grouping_table.get(GpuLocationIdx::new(r16.value())))
+            .map(|r16| self.grouping_table.get(GpuLocationIdx::from(r16)))
             .filter(|group| !group.is_none())
             .collect();
 
@@ -675,11 +675,7 @@ impl Eu5WasmMapRenderer {
         self.fill_locations_in_rect(start, end);
         self.preview_locations.clear();
         for r16 in self.spatial_scratch.drain() {
-            if !self
-                .grouping_table
-                .get(GpuLocationIdx::new(r16.value()))
-                .is_none()
-            {
+            if !self.grouping_table.get(GpuLocationIdx::from(r16)).is_none() {
                 self.preview_locations.set(r16);
             }
         }
@@ -691,7 +687,7 @@ impl Eu5WasmMapRenderer {
         let mut app_ids = Vec::new();
         for r16 in self.preview_locations.drain() {
             self.committed_locations.set(r16);
-            let gpu = GpuLocationIdx::new(r16.value());
+            let gpu = GpuLocationIdx::from(r16);
             app_ids.push(self.location_arrays.get_location_id(gpu).value());
         }
         // The last pointer move can come in the same frame as the release,

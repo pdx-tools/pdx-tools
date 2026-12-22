@@ -10,11 +10,11 @@
 //! another owner.
 
 use pdx_map::{
-    Clock, GpuColor, GpuLocationIdx, GpuSurfaceContext, InteractionController, KeyboardKey,
-    LocationArrays, LocationFlags, LogicalPoint, LogicalSize, MouseButton, PhysicalSize, R16,
-    RenderError, SpatialIndex, SurfaceMapRenderer, World, WorldLength, WorldTiles, default_clock,
+    GpuColor, GpuSurfaceContext, InteractionController, KeyboardKey, LocationArrays, LocationFlags,
+    LogicalPoint, LogicalSize, MouseButton, PhysicalSize, R16, R16SecondaryMap, RenderError,
+    SpatialIndex, SurfaceMapRenderer, World, WorldLength, WorldTiles,
 };
-use std::{error::Error, path::Path, sync::Arc, time::Duration};
+use std::{error::Error, path::Path, sync::Arc, time::Instant};
 use winit::{
     application::ApplicationHandler,
     dpi,
@@ -45,7 +45,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         Some(path) => open_world(Path::new(&path))?,
         None => generate_world(),
     };
-    let mut app = App { world, view: None };
+    let mut app = App {
+        world: Some(world),
+        view: None,
+    };
     EventLoop::new()?.run_app(&mut app)?;
     Ok(())
 }
@@ -97,7 +100,8 @@ fn generate_world() -> World {
 }
 
 struct App {
-    world: World,
+    /// The map until its window opens, which then has it on the GPU
+    world: Option<World>,
     view: Option<MapView>,
 }
 
@@ -111,8 +115,8 @@ impl App {
 
 impl ApplicationHandler for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        if self.view.is_none() {
-            self.view = Some(MapView::open(event_loop, &self.world).expect("open a map window"));
+        if let Some(world) = self.world.take() {
+            self.view = Some(MapView::open(event_loop, world).expect("open a map window"));
         }
     }
 
@@ -139,17 +143,16 @@ struct MapView {
     input: InteractionController,
     locations: LocationArrays,
     /// The owner of each location
-    owners: Vec<usize>,
+    owners: R16SecondaryMap<usize>,
     index: SpatialIndex,
     hovered: Option<R16>,
     /// Where the left button went down, until the cursor drags the map
     pressed_at: Option<LogicalPoint<f32>>,
-    clock: Box<dyn Clock>,
-    last_frame: Duration,
+    last_frame: Instant,
 }
 
 impl MapView {
-    fn open(event_loop: &ActiveEventLoop, world: &World) -> Result<Self, Box<dyn Error>> {
+    fn open(event_loop: &ActiveEventLoop, world: World) -> Result<Self, Box<dyn Error>> {
         let attributes = Window::default_attributes()
             .with_title("pdx-map")
             .with_inner_size(dpi::LogicalSize::new(1280, 720));
@@ -166,7 +169,7 @@ impl MapView {
         let index = world.build_spatial_index();
         let size = world.size();
         let columns = OWNERS.len() as u32 / 2;
-        let owners: Vec<usize> = index
+        let owners = index
             .points()
             .map(|point| {
                 let point = point.expect("each location is on the map");
@@ -176,14 +179,15 @@ impl MapView {
             })
             .collect();
 
-        let colors: Vec<_> = owners.iter().map(|&owner| OWNERS[owner]).collect();
+        let owners = R16SecondaryMap::new(owners);
+
+        let colors: Vec<_> = owners.iter().map(|(&owner, _)| OWNERS[owner]).collect();
         let mut locations = LocationArrays::allocate(owners.len());
         locations.set_primary_colors(&colors);
         locations.set_secondary_colors(&colors);
         locations.set_border_colors(&colors);
         map.update_locations(&locations);
 
-        let mut clock = default_clock();
         Ok(Self {
             window,
             map,
@@ -193,8 +197,7 @@ impl MapView {
             index,
             hovered: None,
             pressed_at: None,
-            last_frame: clock.now(),
-            clock,
+            last_frame: Instant::now(),
         })
     }
 
@@ -283,13 +286,13 @@ impl MapView {
         }
         if let Some(previous) = self.hovered {
             self.locations
-                .get_mut(GpuLocationIdx::new(previous.value()))
+                .get_mut(previous.into())
                 .flags_mut()
                 .clear(LocationFlags::HIGHLIGHTED);
         }
         if let Some(location) = location {
             self.locations
-                .get_mut(GpuLocationIdx::new(location.value()))
+                .get_mut(location.into())
                 .flags_mut()
                 .set(LocationFlags::HIGHLIGHTED);
         }
@@ -304,13 +307,11 @@ impl MapView {
 
     /// Give a location to the next owner.
     fn change_owner(&mut self, location: R16) {
-        let owner = &mut self.owners[location.value() as usize];
+        let owner = &mut self.owners[location];
         *owner = (*owner + 1) % OWNERS.len();
         let color = OWNERS[*owner];
 
-        let mut state = self
-            .locations
-            .get_mut(GpuLocationIdx::new(location.value()));
+        let mut state = self.locations.get_mut(location.into());
         state.set_primary_color(color);
         state.set_secondary_color(color);
         state.set_border_color(color);
@@ -318,8 +319,8 @@ impl MapView {
     }
 
     fn draw(&mut self) -> Result<(), RenderError> {
-        let now = self.clock.now();
-        self.input.tick(now.saturating_sub(self.last_frame));
+        let now = Instant::now();
+        self.input.tick(now - self.last_frame);
         self.last_frame = now;
 
         // The map can move under a cursor that stays still
