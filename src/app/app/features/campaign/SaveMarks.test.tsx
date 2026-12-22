@@ -27,7 +27,7 @@ const save = (key: string, day = 1): CampaignSave => ({
   date: { ...start, day },
   written: 0,
   isOpen: false,
-  source: { kind: "local", entryId: key, upload: null, sameDate: null, kept: null },
+  source: { kind: "local", entryId: key, upload: null, kept: null },
   membership: "same",
   problem: null,
 });

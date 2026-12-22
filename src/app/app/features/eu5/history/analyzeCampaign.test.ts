@@ -92,7 +92,7 @@ describe("campaign analysis", () => {
     expect(mocks.setLocalSaveIdentity).toHaveBeenCalledWith(
       "first",
       { playthroughId: "campaign", date: { year: 1360, month: 1, day: 1 } },
-      { hash: "abc", history: null },
+      "abc",
     );
     expect(useHistory.getState()).not.toHaveProperty("selectedHash");
     expect(useHistory.getState()).not.toHaveProperty("files");

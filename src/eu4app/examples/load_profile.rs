@@ -407,7 +407,7 @@ fn main() {
 
     if on("next") {
         let s = stage("next");
-        ws.parse_next(&data, tokens).unwrap();
+        ws.next(Eu4Parser::new().parse_with(&data, tokens).unwrap());
         s.end();
     }
 }

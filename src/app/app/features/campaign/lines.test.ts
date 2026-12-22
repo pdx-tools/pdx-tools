@@ -30,7 +30,7 @@ const saves = (open: string, without = ""): CampaignSave[] =>
       source:
         id === "up"
           ? { kind: "upload", saveId: id, uploaderId: null, userName: "", entryId: null }
-          : { kind: "local", entryId: id, upload: null, sameDate: null, kept: id },
+          : { kind: "local", entryId: id, upload: null, kept: id },
       membership: "same",
       problem: null,
     }));

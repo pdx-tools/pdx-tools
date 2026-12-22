@@ -1,16 +1,6 @@
-use crate::{read, workspace};
+use crate::workspace;
 use eu4app::ProvinceGroup;
-use eu4save::{Eu4Date, ProvinceId};
-
-#[test]
-fn a_later_save_of_the_campaign_is_parsed_with_its_game_data() {
-    if crate::skip_without_assets() {
-        return;
-    }
-    let tokens = pdx_tokens::Eu4FlatTokens::new();
-    let next = workspace("ita2.eu4").parse_next(&read("ita2_later.eu4"), tokens.resolver());
-    assert_eq!(next.unwrap().meta().date, Eu4Date::from_ymd(1528, 8, 1));
-}
+use eu4save::ProvinceId;
 
 /// An area and a region count their land provinces, which the Campaign
 /// sheet's provinces read as "2 of 4".

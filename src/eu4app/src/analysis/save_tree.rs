@@ -21,9 +21,9 @@ use serde::{Deserialize, Serialize, Serializer};
 use std::collections::BTreeMap;
 
 /// The past of a save in some hundred bytes, to compare it with other saves
-/// of its playthrough by [`save_tree`]. The browser stores it in a file named
-/// by a version, in `keptSaves.ts`. Raise that when [`History`] or a hash in
-/// it changes, and signatures come from the saves again.
+/// of its playthrough by [`save_tree`]. The browser stores it with its copy of
+/// the save, so a change of [`History`] or of a hash in it needs a new read of
+/// the copies, in `keptSaves.ts`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Encode, Decode)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 pub struct HistorySignature(

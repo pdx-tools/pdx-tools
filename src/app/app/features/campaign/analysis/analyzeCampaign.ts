@@ -2,9 +2,7 @@ import { analysisAdmission } from "@/features/campaign/analysis/admission";
 import { importBatch } from "@/features/campaign/analysis/importScheduler";
 import type { AnalysisSink, ParserAdapter } from "@/features/campaign/analysis/importScheduler";
 import { localSaveRegistry } from "@/features/campaign/localSaves";
-import { keepPast } from "@/features/campaign/reader";
 import type { LocalSaveEntry } from "@/features/campaign/localSaves";
-import type { SavePast } from "@/features/campaign/keptSaves";
 import { toPlaythroughId } from "@/features/campaign/types";
 import { withoutKey } from "./analysisState";
 import type { AnalysisHistory } from "./analysisState";
@@ -22,8 +20,6 @@ export type CampaignAnalyzer<Api, R, D extends SnapshotDescriptor> = {
    * file that the parser accepts.
    */
   download?: (upload: CampaignUpload, signal: AbortSignal) => Promise<File>;
-  /** What tells the line of a save from others. */
-  historyOf?: (descriptor: D) => SavePast["history"];
 };
 
 /** The most saves that one import reads. */
@@ -42,7 +38,6 @@ export function campaignAnalyzer<Api, R extends { descriptor: D }, D extends Sna
   analysis,
   parser,
   download,
-  historyOf,
 }: CampaignAnalyzer<Api, R, D>) {
   return async function analyzeCampaign(
     entries: LocalSaveEntry[],
@@ -74,13 +69,10 @@ export function campaignAnalyzer<Api, R extends { descriptor: D }, D extends Sna
       },
     }));
     const signal = AbortSignal.any([controller.signal, session]);
-    const recordIdentity = ({ id, kept }: LocalSaveEntry, descriptor: D) => {
+    const recordIdentity = ({ id }: LocalSaveEntry, descriptor: D) => {
       const playthroughId = toPlaythroughId(descriptor.campaignId);
       const date = descriptorDate(descriptor);
-      const hash = descriptor.contentHash;
-      const history = historyOf?.(descriptor) ?? null;
-      localSaveRegistry.recordIdentity(id, { playthroughId, date }, { hash, history });
-      if (playthroughId && kept && history) keepPast(playthroughId, kept, { hash, history });
+      localSaveRegistry.recordIdentity(id, { playthroughId, date }, descriptor.contentHash);
     };
     const recordUpload = (saveId: string, reason: "download" | "read", error: string) =>
       history.setState((state) => ({

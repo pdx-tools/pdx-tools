@@ -2,11 +2,11 @@ import { createStore } from "zustand/vanilla";
 import { useMemo } from "react";
 import { useStore } from "zustand";
 import { sameDate } from "@/features/timeline/date";
+import type { HistorySignature } from "@/wasm/wasm_eu4";
 import { captureException } from "@/lib/captureException";
 import { readSave } from "./reader";
 import type { SaveRead } from "./reader";
 import { compareWritten } from "./keptSaves";
-import type { SavePast } from "./keptSaves";
 import type { SaveGameInput } from "@/features/engine/engineStore";
 import type {
   CampaignGame,
@@ -31,10 +31,10 @@ export type LocalSaveEntry = Readonly<{
    */
   kept: string | false | null;
   problem: LocalSaveProblem | null;
-  /** The hash of its content, as an upload has it. Null until analysis reads the save. */
+  /** The hash of its content, as an upload has it. Null until the save is read in full. */
   hash: string | null;
-  /** What tells its line from others. Null until analysis reads the save, and for a game without lines. */
-  history: SavePast["history"] | null;
+  /** What tells its line from others. Null until the save is read, and for a game without lines. */
+  history: HistorySignature | null;
   /** Files selected together remain associated while their campaign identity is unknown. */
   batch: number;
 }>;
@@ -57,19 +57,18 @@ export type Registered = Readonly<{
   read: Promise<LocalSaveEntry | undefined>;
 }>;
 
+type SaveContent = Pick<LocalSaveEntry, "file" | "identity" | "hash">;
+
 /**
- * True for two files of one write of the game. It renames its autosaves, so
- * the name counts only while the campaign and date of either are not known.
+ * True for two files of one save, by their hashes. Until both have one, it is
+ * a file that was selected twice, or one of a campaign that the game renamed.
  */
-function isSameSave(
-  a: Pick<LocalSaveEntry, "file" | "identity">,
-  b: Pick<LocalSaveEntry, "file" | "identity">,
-): boolean {
+function isSameSave(a: SaveContent, b: SaveContent): boolean {
+  if (a.hash !== null && b.hash !== null) return a.hash === b.hash;
   if (a.file.size !== b.file.size || a.file.lastModified !== b.file.lastModified) return false;
-  if (a.identity === null || b.identity === null) return a.file.name === b.file.name;
+  const campaign = a.identity?.playthroughId ?? null;
   return (
-    a.identity.playthroughId === b.identity.playthroughId &&
-    sameDate(a.identity.date, b.identity.date)
+    a.file.name === b.file.name || (campaign !== null && campaign === b.identity?.playthroughId)
   );
 }
 
@@ -99,7 +98,7 @@ export function createLocalSaveRegistry(
     const entries = new Map(state.entries.map((entry) => [entry.id, entry]));
     const selected = saves.map(({ file, identity, kept, ...read }) => {
       const known = [...entries.values()].find(
-        (x) => x.game === game && isSameSave(x, { file, identity }),
+        (x) => x.game === game && isSameSave(x, { file, identity, hash: read.hash ?? null }),
       );
       const id = known?.id ?? `local-${nextId++}`;
       ids.set(file, id);
@@ -156,10 +155,12 @@ export function createLocalSaveRegistry(
     let into = id;
     let update: Partial<LocalSaveEntry>;
     try {
-      const { identity, kept } = await readSave(game, file);
+      const { identity, kept, hash = null, history = null } = await readSave(game, file);
       const save = {
         // A completed load provides a more precise identity than a metadata read.
         identity: getLocalSave(id)?.identity ?? identity,
+        hash,
+        history,
         file: kept?.file ?? file,
         kept: kept?.copyName ?? notKept,
         problem: null,
@@ -196,31 +197,30 @@ export function createLocalSaveRegistry(
   /** A full parse failed on the save. Opening it tries again. */
   const parseFailed = (id: string) => updateEntry(id, { problem: "unreadable" });
 
-  /** Record what a full parse read of a save, which has no problem then. The hash and the history come from analysis. */
-  function recordIdentity(
-    id: string,
-    identity: SaveIdentity,
-    read: Partial<Pick<LocalSaveEntry, "hash" | "history">> = {},
-  ): void {
+  /** Record what a full parse read of a save, which has no problem then. The hash comes from analysis. */
+  function recordIdentity(id: string, identity: SaveIdentity, hash?: string): void {
     const known = getLocalSave(id);
     if (
       known?.problem === null &&
       known.identity?.playthroughId === identity.playthroughId &&
       sameDate(known.identity.date, identity.date) &&
-      Object.keys(read).length === 0
+      (hash === undefined || hash === known.hash)
     )
       return;
-    updateEntry(id, { identity, problem: null, ...read });
+    updateEntry(id, { identity, problem: null, ...(hash !== undefined && { hash }) });
   }
 
   return {
     register,
     add,
-    /** Forget the entries of a campaign. */
-    remove: (game: CampaignGame, playthroughId: PlaythroughId) =>
+    /** Forget the entries of a campaign, or some of them. */
+    remove: (game: CampaignGame, playthroughId: PlaythroughId, ids?: ReadonlySet<string>) =>
       store.setState((state) => ({
         entries: state.entries.filter(
-          (x) => x.game !== game || x.identity?.playthroughId !== playthroughId,
+          (x) =>
+            x.game !== game ||
+            x.identity?.playthroughId !== playthroughId ||
+            (ids && !ids.has(x.id)),
         ),
       })),
     sourceFor: (file: File): Extract<OpenSave["source"], { kind: "local" }> => ({

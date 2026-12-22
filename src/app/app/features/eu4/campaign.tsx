@@ -59,12 +59,7 @@ function useKeptCampaign(open: OpenSave | null): boolean {
       if (left) return;
       localSaveRegistry.add(
         "eu4",
-        saves.map(({ identity, file, copyName, past }) => ({
-          identity,
-          file,
-          kept: copyName,
-          ...past,
-        })),
+        saves.map(({ copyName, ...save }) => ({ ...save, kept: copyName })),
       );
       setListed(playthroughId);
     });

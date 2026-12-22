@@ -3,7 +3,7 @@ use base64::Engine;
 use eu4save::{
     CountryTag, Encoding, Eu4Date, Eu4Error, Eu4ErrorKind, Eu4File,
     file::{Eu4FileEntryName, Eu4Modeller, Eu4SliceFileKind},
-    models::{Eu4Save, GameState, Meta},
+    models::{Eu4Save, Meta},
     query::Query,
 };
 use highway::{HighwayHash, HighwayHasher, Key};
@@ -15,7 +15,8 @@ use std::io::Read;
 // This file contains code that is shared between the server and wasm, but not strictly relevant to
 // the save file.
 
-/// The largest save, uncompressed, that the parser reads
+/// The largest save, uncompressed, that the parser reads, unless it is told
+/// to read one of [any size](Eu4Parser::with_any_size)
 pub const MAX_SAVE_SIZE: usize = 300 * 1024 * 1024;
 
 fn new_key() -> Key {
@@ -54,6 +55,15 @@ impl SaveCheckSummer {
         }
     }
 
+    fn append_all(&mut self, reader: &mut dyn Read) -> std::io::Result<()> {
+        let mut reader = SaveCheckSummerReader {
+            reader,
+            hasher: self,
+        };
+        std::io::copy(&mut reader, &mut std::io::sink())?;
+        Ok(())
+    }
+
     pub fn finish(self) -> Option<String> {
         if let Some(hasher) = self.hasher {
             let hash = hasher.finalize256();
@@ -65,26 +75,17 @@ impl SaveCheckSummer {
     }
 }
 
-pub struct SaveCheckSummerReader<'a> {
-    reader: Box<dyn Read + 'a>,
+/// Hashes what is read.
+struct SaveCheckSummerReader<'a, R> {
+    reader: R,
     hasher: &'a mut SaveCheckSummer,
 }
 
-impl<'a> std::fmt::Debug for SaveCheckSummerReader<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("SaveCheckSummerReader").finish()
-    }
-}
-
-impl Read for SaveCheckSummerReader<'_> {
+impl<R: Read> Read for SaveCheckSummerReader<'_, R> {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        match self.reader.read(buf) {
-            Ok(x) => {
-                self.hasher.append(&buf[..x]);
-                Ok(x)
-            }
-            Err(e) => Err(e),
-        }
+        let read = self.reader.read(buf)?;
+        self.hasher.append(&buf[..read]);
+        Ok(read)
     }
 }
 
@@ -126,37 +127,32 @@ fn hash_playthrough(seeds: [i32; 3], start_date: Eu4Date) -> String {
 /// `countries`. So the read stops there and skips the blocks before them,
 /// such as `provinces`, without building their values.
 pub fn read_playthrough_id(data: &[u8], resolver: &FlatResolver) -> Result<String, Eu4GameError> {
-    let fields = if pdx_zstd::is_zstd_compressed(data) {
-        scan_reader(pdx_zstd::Decoder::from_slice(data)?, resolver)?
-    } else {
-        let file = Eu4File::from_slice(data)?;
-        match file.kind() {
-            Eu4SliceFileKind::Text(x) => scan_text(ParserSource::from_slice(x.get_ref()))?,
-            Eu4SliceFileKind::Binary(x) => {
-                scan_binary(ParserSource::from_slice(x.get_ref()), resolver)?
-            }
-            Eu4SliceFileKind::Zip(zip) => {
-                scan_reader(zip.get(Eu4FileEntryName::Gamestate)?, resolver)?
-            }
+    if pdx_zstd::is_zstd_compressed(data) {
+        return stream_playthrough_id(pdx_zstd::Decoder::from_slice(data)?, resolver);
+    }
+    match Eu4File::from_slice(data)?.kind() {
+        Eu4SliceFileKind::Zip(zip) => {
+            stream_playthrough_id(zip.get(Eu4FileEntryName::Gamestate)?, resolver)
         }
-    };
-    let start_date = fields.start_date.ok_or(Eu4GameError::NoStartDate)?;
-    Ok(hash_playthrough(fields.seeds, start_date))
+        _ => stream_playthrough_id(data, resolver),
+    }
 }
 
-/// Read a save or gamestate that starts with its header.
-fn scan_reader(
+/// [`read_playthrough_id`] of a save that is not a ZIP, or of a gamestate.
+pub fn stream_playthrough_id(
     mut reader: impl Read,
     resolver: &FlatResolver,
-) -> Result<PlaythroughFields, Eu4GameError> {
+) -> Result<String, Eu4GameError> {
     let mut header = [0u8; 6];
     reader.read_exact(&mut header)?;
     let source = ParserSource::from_reader(reader);
-    match &header {
-        b"EU4txt" => scan_text(source),
-        b"EU4bin" => scan_binary(source, resolver),
-        _ => Err(Eu4Error::from(Eu4ErrorKind::UnknownHeader).into()),
-    }
+    let fields = match &header {
+        b"EU4txt" => scan_text(source)?,
+        b"EU4bin" => scan_binary(source, resolver)?,
+        _ => return Err(Eu4Error::from(Eu4ErrorKind::UnknownHeader).into()),
+    };
+    let start_date = fields.start_date.ok_or(Eu4GameError::NoStartDate)?;
+    Ok(hash_playthrough(fields.seeds, start_date))
 }
 
 fn scan_text(source: ParserSource<'_>) -> Result<PlaythroughFields, Eu4GameError> {
@@ -407,6 +403,7 @@ pub struct Eu4SaveOutput {
 pub struct Eu4Parser {
     debug: bool,
     hash: bool,
+    any_size: bool,
 }
 
 impl Eu4Parser {
@@ -421,6 +418,12 @@ impl Eu4Parser {
 
     pub fn with_hash(&mut self, hash: bool) -> &mut Self {
         self.hash = hash;
+        self
+    }
+
+    /// Read a save of any size that fits in memory.
+    pub fn with_any_size(&mut self, any_size: bool) -> &mut Self {
+        self.any_size = any_size;
         self
     }
 
@@ -448,134 +451,112 @@ impl Eu4Parser {
         }
     }
 
+    /// Read a save, or a part of one that starts with its header.
+    // One copy of the model's code for all sources: inlined, it adds 2 MB to the Wasm.
+    #[inline(never)]
+    fn read<T: DeserializeOwned>(
+        &self,
+        reader: &mut dyn Read,
+        hasher: &mut SaveCheckSummer,
+        resolver: &FlatResolver,
+    ) -> Result<(T, Encoding), Eu4GameError> {
+        let reader = SaveCheckSummerReader { reader, hasher };
+        let mut modeller = Eu4Modeller::from_reader(reader, resolver);
+        let value = self.deserialize(&mut modeller);
+        let encoding = modeller.encoding();
+        if encoding.is_binary() && resolver.is_empty() {
+            return Err(Eu4GameError::MissingTokens);
+        }
+        Ok((value?, encoding))
+    }
+
     pub fn parse_with(
         &self,
         data: &[u8],
         resolver: &FlatResolver,
     ) -> Result<Eu4SaveOutput, Eu4GameError> {
-        let mut hasher = SaveCheckSummer::new(self.hash);
         if pdx_zstd::is_zstd_compressed(data) {
-            let reader = pdx_zstd::Decoder::from_slice(data)?;
-            let (save, encoding) = {
-                let mut reader = SaveCheckSummerReader {
-                    reader: Box::new(reader),
-                    hasher: &mut hasher,
-                };
-                let mut modeller = Eu4Modeller::from_reader(&mut reader, resolver);
-                let save: Eu4Save = self.deserialize(&mut modeller)?;
-                let encoding = modeller.encoding();
-                (save, encoding)
-            };
-            Ok(Eu4SaveOutput {
-                save,
-                encoding,
-                hash: hasher.finish(),
-            })
-        } else {
-            let mut file = Eu4File::from_slice(data)?;
-            let file_size = file.size();
-            if file_size > MAX_SAVE_SIZE {
-                return Err(Eu4GameError::TooLarge(file_size));
-            }
-
-            let encoding = file.encoding();
-            if encoding.is_binary() && resolver.is_empty() {
-                return Err(Eu4GameError::MissingTokens);
-            }
-
-            match file.kind_mut() {
-                Eu4SliceFileKind::Text(x) => {
-                    hasher.append(data);
-                    // Eu4Modeller shares one text model with the zip and zstd paths
-                    let mut modeller = Eu4Modeller::from_reader(x.get_ref(), resolver)
-                        .with_encoding(Encoding::Text);
-                    let save: Eu4Save = self.deserialize(&mut modeller)?;
-                    Ok(Eu4SaveOutput {
-                        save,
-                        encoding,
-                        hash: hasher.finish(),
-                    })
-                }
-                Eu4SliceFileKind::Binary(x) => {
-                    hasher.append(data);
-                    let mut modeller = x.deserializer(resolver);
-                    let save: Eu4Save = self.deserialize(&mut modeller)?;
-                    Ok(Eu4SaveOutput {
-                        save,
-                        encoding,
-                        hash: hasher.finish(),
-                    })
-                }
-                Eu4SliceFileKind::Zip(zip) => {
-                    let meta = zip.get(eu4save::file::Eu4FileEntryName::Meta)?;
-                    let meta: Meta = {
-                        let reader = SaveCheckSummerReader {
-                            reader: Box::new(meta),
-                            hasher: &mut hasher,
-                        };
-                        let mut modeller = Eu4Modeller::from_reader(reader, resolver);
-                        self.deserialize(&mut modeller)?
-                    };
-
-                    let gamestate = zip.get(eu4save::file::Eu4FileEntryName::Gamestate)?;
-                    let gamestate: GameState = {
-                        let reader = SaveCheckSummerReader {
-                            reader: Box::new(gamestate),
-                            hasher: &mut hasher,
-                        };
-                        let mut modeller = Eu4Modeller::from_reader(reader, resolver);
-                        self.deserialize(&mut modeller)?
-                    };
-
-                    let ai = zip.get(eu4save::file::Eu4FileEntryName::Ai)?;
-                    {
-                        let mut reader = SaveCheckSummerReader {
-                            reader: Box::new(ai),
-                            hasher: &mut hasher,
-                        };
-                        std::io::copy(&mut reader, &mut std::io::sink())?;
-                    };
-
-                    let save = Eu4Save {
-                        meta,
-                        game: gamestate,
-                    };
-                    Ok(Eu4SaveOutput {
-                        save,
-                        encoding,
-                        hash: hasher.finish(),
-                    })
-                }
-            }
+            return self.parse_stream(&mut pdx_zstd::Decoder::from_slice(data)?, resolver);
         }
+
+        let file = Eu4File::from_slice(data)?;
+        let file_size = file.size();
+        if file_size > MAX_SAVE_SIZE && !self.any_size {
+            return Err(Eu4GameError::TooLarge(file_size));
+        }
+
+        let Eu4SliceFileKind::Zip(zip) = file.kind() else {
+            return self.parse_stream(&mut { data }, resolver);
+        };
+        let mut hasher = SaveCheckSummer::new(self.hash);
+        let mut meta = zip.get(Eu4FileEntryName::Meta)?;
+        let (meta, _) = self.read(&mut meta, &mut hasher, resolver)?;
+        let mut game = zip.get(Eu4FileEntryName::Gamestate)?;
+        let (game, _) = self.read(&mut game, &mut hasher, resolver)?;
+        hasher.append_all(&mut zip.get(Eu4FileEntryName::Ai)?)?;
+        Ok(Eu4SaveOutput {
+            save: Eu4Save { meta, game },
+            encoding: file.encoding(),
+            hash: hasher.finish(),
+        })
+    }
+
+    /// Parse a save that is not a ZIP, of any size.
+    pub fn parse_stream(
+        &self,
+        reader: &mut dyn Read,
+        resolver: &FlatResolver,
+    ) -> Result<Eu4SaveOutput, Eu4GameError> {
+        let mut hasher = SaveCheckSummer::new(self.hash);
+        let (save, encoding) = self.read(reader, &mut hasher, resolver)?;
+        Ok(Eu4SaveOutput {
+            save,
+            encoding,
+            hash: hasher.finish(),
+        })
+    }
+
+    /// Parse a ZIP of any size, and give the same save with Zstd entries.
+    pub fn parse_and_copy(
+        &self,
+        data: Vec<u8>,
+        level: i32,
+        resolver: &FlatResolver,
+    ) -> Result<(Eu4SaveOutput, Vec<u8>), Eu4GameError> {
+        let mut hasher = SaveCheckSummer::new(self.hash);
+        let mut copy = pdx_save_codec::ArchiveCopy::new(data, level)?;
+        let (meta, encoding) = copy.read("meta", |x| self.read(x, &mut hasher, resolver))??;
+        let (game, _) = copy.read("gamestate", |x| self.read(x, &mut hasher, resolver))??;
+        copy.read("ai", |x| hasher.append_all(x))??;
+        let output = Eu4SaveOutput {
+            save: Eu4Save { meta, game },
+            encoding: if encoding.is_binary() {
+                Encoding::BinaryZip
+            } else {
+                Encoding::TextZip
+            },
+            hash: hasher.finish(),
+        };
+        Ok((output, copy.finish()?))
     }
 }
 
+/// The metadata of a save.
 pub fn parse_meta(data: &[u8], resolver: &FlatResolver) -> Result<Meta, Eu4GameError> {
     if pdx_zstd::is_zstd_compressed(data) {
-        let mut decoder = pdx_zstd::Decoder::from_slice(data)?;
-        let mut modeller = Eu4Modeller::from_reader(&mut decoder, resolver);
-        return Ok(modeller.deserialize()?);
+        return stream_meta(&mut pdx_zstd::Decoder::from_slice(data)?, resolver);
     }
+    match Eu4File::from_slice(data)?.kind() {
+        Eu4SliceFileKind::Zip(zip) => stream_meta(&mut zip.get(Eu4FileEntryName::Meta)?, resolver),
+        _ => stream_meta(&mut { data }, resolver),
+    }
+}
 
-    {
-        let file = Eu4File::from_slice(data)?;
-        match file.kind() {
-            Eu4SliceFileKind::Zip(zip) => {
-                let meta = zip.get(eu4save::file::Eu4FileEntryName::Meta)?;
-                let mut modeller = Eu4Modeller::from_reader(meta, resolver);
-                let res = serde_path_to_error::deserialize(&mut modeller)
-                    .map_err(|e| Eu4GameError::DeserializeDebug(e.to_string()))?;
-                Ok(res)
-            }
-            _ => {
-                let mut modeller = Eu4Modeller::from_reader(data, resolver);
-                let res = serde_path_to_error::deserialize(&mut modeller)
-                    .map_err(|e| Eu4GameError::DeserializeDebug(e.to_string()))?;
-                Ok(res)
-            }
-        }
-    }
+/// The metadata of a save that is not a ZIP.
+pub fn stream_meta(reader: &mut dyn Read, resolver: &FlatResolver) -> Result<Meta, Eu4GameError> {
+    let mut modeller = Eu4Modeller::from_reader(reader, resolver);
+    serde_path_to_error::deserialize(&mut modeller)
+        .map_err(|e| Eu4GameError::DeserializeDebug(e.to_string()))
 }
 
 #[cfg(test)]

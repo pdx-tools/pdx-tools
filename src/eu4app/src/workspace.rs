@@ -3,18 +3,17 @@ use crate::models::{
     GreatPower, LocalizedTag, PlayerHistory, SaveInfo, SaveMode, TagTransition,
 };
 use eu4game::{
-    Eu4GameError, SaveGameQuery,
+    SaveGameQuery,
     achievements::AchievementHunter,
     game::Game,
     province_control::ProvinceControl,
-    shared::{Eu4Parser, playthrough_id},
+    shared::{Eu4SaveOutput, playthrough_id},
 };
 use eu4save::{
     CountryTag, Encoding, Eu4Date, TagResolver, eu4_start_date,
     models::{Country, Eu4Save, Meta},
     query::{NationEventKind, NationEvents, ProvinceOwners, Query, ReligionLookup},
 };
-use pdx_tokens::FlatResolver;
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
@@ -79,16 +78,10 @@ impl<'g> Eu4Workspace<'g> {
         }
     }
 
-    /// Parse a newer save of the campaign, with the game data of this one.
-    pub fn parse_next(&self, data: &[u8], tokens: &FlatResolver) -> Result<Self, Eu4GameError> {
-        let parsed = Eu4Parser::new().parse_with(data, tokens)?;
+    /// A newer save of the campaign, with the game data of this one.
+    pub fn next(&self, parsed: Eu4SaveOutput) -> Self {
         let color_index = self.color_index.clone();
-        Ok(Self::new(
-            parsed.save,
-            parsed.encoding,
-            self.game,
-            color_index,
-        ))
+        Self::new(parsed.save, parsed.encoding, self.game, color_index)
     }
 
     pub fn query(&self) -> &Query {

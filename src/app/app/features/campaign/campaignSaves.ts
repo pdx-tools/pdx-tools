@@ -29,7 +29,7 @@ type CampaignSaveInputs = {
 /**
  * The saves of the open campaign, by date, and those of one date by when they were written.
  * A local save and its upload are one: the open one, else the local one while it can open.
- * Without both hashes, a local save and an upload of one date count as the same save.
+ * Only analysis hashes an EU5 save. Until then, it and an upload of its date count as the same save.
  * Files selected with a campaign save show while their campaign is unknown.
  */
 export function mergeCampaign({
@@ -57,7 +57,7 @@ export function mergeCampaign({
     .sort((a, b) => a.entry.file.lastModified - b.entry.file.lastModified)) {
     const day = dayNumber(date);
     if (entry.hash !== null) byHash.set(entry.hash, entry);
-    else unhashed.set(day, [...(unhashed.get(day) ?? []), entry]);
+    else if (game === "eu5") unhashed.set(day, [...(unhashed.get(day) ?? []), entry]);
   }
   for (const upload of uploads) {
     const date = parseDate(upload.date);
@@ -101,8 +101,7 @@ export function mergeCampaign({
       source: {
         kind: "local",
         entryId: entry.id,
-        upload: (entry.hash !== null && upload) || null,
-        sameDate: (entry.hash === null && upload) || null,
+        upload: upload ?? null,
         kept: entry.kept,
       },
       membership,
@@ -127,7 +126,7 @@ export function mergeCampaign({
               userName: "",
               entryId: null,
             }
-          : { kind: "local", entryId: null, upload: null, sameDate: null, kept: null },
+          : { kind: "local", entryId: null, upload: null, kept: null },
       membership: "same",
       problem: null,
     });

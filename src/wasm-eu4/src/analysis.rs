@@ -15,7 +15,7 @@ use wasm_bindgen::prelude::*;
 pub fn parse_analysis(data: Vec<u8>) -> Result<Ts<AnalysisSnapshot>, JsError> {
     let tokens = crate::tokens::get_tokens();
     let mut parser = Eu4Parser::new();
-    parser.with_hash(true);
+    parser.with_hash(true).with_any_size(true);
     let out = parser
         .parse_with(&data, tokens)
         .or_else(|_| parser.with_debug(true).parse_with(&data, tokens))
@@ -29,9 +29,9 @@ pub fn parse_analysis(data: Vec<u8>) -> Result<Ts<AnalysisSnapshot>, JsError> {
     AnalysisSnapshot::observation(&observation)
 }
 
-/// The tree of the saves of one playthrough, from the `history` of each
-/// snapshot descriptor. Give the saves in the order they were written, which
-/// decides between saves of one in-game date. It needs no tokens.
+/// The tree of the saves of one playthrough, from the history of each. Give
+/// the saves in the order they were written, which decides between saves of
+/// one in-game date. It needs no tokens.
 #[wasm_bindgen]
 pub fn save_tree(
     #[wasm_bindgen(unchecked_param_type = "HistorySignature[]")] signatures: Vec<Uint8Array>,

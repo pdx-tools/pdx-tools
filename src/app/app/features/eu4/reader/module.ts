@@ -4,14 +4,16 @@ import type { PlaythroughId, SaveIdentity } from "@/features/campaign/types";
 import { keepCopy } from "@/features/campaign/keptSaves";
 import type { KeptSave } from "@/features/campaign/keptSaves";
 import { getErrorMessage } from "@/lib/getErrorMessage";
+import type { HistorySignature } from "@/wasm/wasm_eu4";
 import { wasm } from "../worker/common";
 
-export { keepPast } from "@/features/campaign/keptSaves";
-
-/** The campaign and date of a save, and the copy that this browser keeps of it. */
+/** What a save says of its place in a campaign, and the copy that this browser keeps of it. */
 export type KeptRead = {
   identity: SaveIdentity;
-  /** Null for a save that is not of the wanted campaign, or that could not be copied. */
+  /** The hash of its content, as an upload has it. */
+  hash: string;
+  history: HistorySignature;
+  /** Null for a save that could not be copied. */
   kept: Pick<KeptSave, "file" | "copyName"> | null;
   /** The browser has no space for the copy. */
   full: boolean;
@@ -20,36 +22,46 @@ export type KeptRead = {
 /** Why a file is no save, or not all of one. */
 export type ParseError = { parseError: string };
 
-/** Read a save and keep a copy of it, or only of a save of the `wanted` campaign. */
+export type ReadOptions = {
+  /** The watch keeps the save, not the player. */
+  byWatch: boolean;
+  /** Read and keep only a save of this campaign. */
+  wanted?: PlaythroughId;
+};
+
+/** Read a save once and keep a copy of it. Null for a save that is not wanted. */
 export async function readAndKeep(
   file: File,
-  wanted?: PlaythroughId,
-): Promise<KeptRead | ParseError> {
-  const [data] = await Promise.all([
-    file.arrayBuffer().then((x) => new Uint8Array(x)),
-    wasm.initializeModule(),
-  ]);
+  { byWatch, wanted }: ReadOptions,
+): Promise<KeptRead | ParseError | null> {
+  await wasm.initializeModule();
   let save;
   try {
-    save = wasm.module.read_save_identity(data);
+    save = wasm.module.read_local_save(file, wanted);
   } catch (error) {
     return { parseError: getErrorMessage(error) };
   }
-  const { tag, country, ...read } = save;
+  if (save === undefined) return null;
+  const { copy, history, ...read } = save;
+  const { hash, tag, country } = read;
   const date = parseDate(read.date);
-  if (date === null) return { parseError: `save date is not valid: ${read.date}` };
   const playthroughId = toPlaythroughId(read.playthroughId);
-  const identity = { playthroughId, date };
-  if (playthroughId === null || (wanted && playthroughId !== wanted))
-    return { identity, kept: null, full: false };
+  if (date === null || playthroughId === null)
+    return { parseError: `save date is not valid: ${read.date}` };
 
-  const { size, lastModified: written, name } = file;
+  const found = { identity: { playthroughId, date }, hash, history };
+  const { lastModified: written, name } = file;
   try {
-    const copy = { written, date: read.date, size, tag, country, name };
-    return { identity, kept: await keepCopy(playthroughId, copy, data), full: false };
+    const kept = await keepCopy(
+      playthroughId,
+      { written, date: read.date, hash, byWatch, tag, country, name },
+      history,
+      copy,
+    );
+    return { ...found, kept, full: false };
   } catch (error) {
     // Otherwise a browser without private files, such as a private window.
     const full = error instanceof DOMException && error.name === "QuotaExceededError";
-    return { identity, kept: null, full };
+    return { ...found, kept: null, full };
   }
 }

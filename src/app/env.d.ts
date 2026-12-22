@@ -13,6 +13,8 @@ declare global {
   // The DOM lib omits the file access that only workers have.
   interface FileSystemFileHandle {
     createSyncAccessHandle(): Promise<FileSystemSyncAccessHandle>;
+    /** Rename a file of the private files. */
+    move(name: string): Promise<void>;
   }
   interface FileSystemSyncAccessHandle {
     write(data: Uint8Array<ArrayBuffer>, options?: { at?: number }): number;

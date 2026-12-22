@@ -19,22 +19,14 @@ beforeEach(() => {
   wasm.stash(new Uint8Array(), { kind: "file", file: file() });
 });
 
-/** A newer autosave, whose read runs `during`. */
-const written = (during = () => {}) =>
-  ({
-    arrayBuffer: async () => {
-      during();
-      return new ArrayBuffer(0);
-    },
-  }) as unknown as File;
+/** A newer autosave. */
+const written = () => new File(["1501"], "autosave.eu4", { lastModified: 2 });
 const step = () => wasm.stash(new Uint8Array(), other);
 
-it("keeps a save that opened before the call or while the autosave is read", async () => {
+it("keeps a save that opened before the call", async () => {
   // The player stepped to an upload before a stale watch asked.
   step();
   expect(await eu4Follow(file(), written(), async () => true)).toBeNull();
-  wasm.stash(new Uint8Array(), { kind: "file", file: file() });
-  expect(await eu4Follow(file(), written(step), async () => true)).toBeNull();
   expect(open.parse_next).not.toHaveBeenCalled();
 });
 

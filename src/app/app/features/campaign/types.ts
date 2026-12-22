@@ -56,14 +56,8 @@ type CampaignSaveSource = Readonly<
       kind: "local";
       /** Null for an open file that is not in the registry. */
       entryId: string | null;
-      /** The upload that has its content. */
+      /** The upload that has its content, or its date while an EU5 save has no hash. */
       upload: SaveUpload | null;
-      /**
-       * An upload of its date, while the content of the local save has no
-       * hash. The list shows the two as one save, and nothing else may
-       * take them for one.
-       */
-      sameDate: SaveUpload | null;
       /** As `LocalSaveEntry.kept`. */
       kept: LocalSaveEntry["kept"];
     }

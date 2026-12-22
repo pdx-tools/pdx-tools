@@ -30,7 +30,10 @@ pub enum Eu4GameError {
     #[error("unable to inflate detected zstd data: {0}")]
     ZstdInflate(#[from] pdx_zstd::Error),
 
-    #[error("io error")]
+    #[error("unable to copy the save: {0}")]
+    Copy(#[from] pdx_save_codec::Error),
+
+    #[error("unable to read the save: {0}")]
     Io(#[from] io::Error),
 }
 

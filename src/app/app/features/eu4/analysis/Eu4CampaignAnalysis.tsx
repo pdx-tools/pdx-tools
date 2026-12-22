@@ -10,35 +10,28 @@ import { analyzeEu4Campaign } from "./analyzeCampaign";
 import { useEu4History } from "./store";
 
 /**
- * Keep the analysis session on the open campaign, and analyze its local
- * saves: those whose history the browser lacks, and all of them once the
- * player opened the campaign sheet. The sheet reads uploads, and a failed file
+ * Keep the analysis session on the open campaign, and analyze its local saves
+ * once the player opened the campaign sheet, which reads uploads. A failed file
  * waits until it changes.
  */
 export function Eu4CampaignAnalysis() {
   const playthroughId = useEu4Meta().playthroughId;
   const saves = localSaveRegistry.useCampaign("eu4", playthroughId);
+  // Analysis and the first read of saves each take as much memory as they may.
+  const reading = localSaveRegistry.useEntries().some((x) => x.game === "eu4" && isUnread(x));
   const wanted = useEu4History(
     (state) => !!playthroughId && state.analysisEnabledCampaigns.includes(playthroughId),
   );
   const pending = useCallback(() => {
     const { sources, snapshots } = useEu4History.getState();
     const stored = new Set(snapshots.map((snapshot) => snapshot.id));
-    // One save has nothing to follow from, and the tree waits until every file is read and copied.
-    if (!wanted && (saves.length < 2 || localSaveRegistry.entries().some(isUnread))) return [];
-    return saves.filter(
-      (x) =>
-        (wanted || x.history === null) &&
-        x.problem === null &&
-        !isUnread(x) &&
-        !isEntryAnalyzed(x, sources, stored),
-    );
-  }, [saves, wanted]);
+    return saves.filter((x) => x.problem === null && !isEntryAnalyzed(x, sources, stored));
+  }, [saves]);
   useCampaignAutoAnalysis({
     history: useEu4History,
     claim: eu4Analysis.claim,
     playthroughId,
-    enabled: true,
+    enabled: wanted && !reading,
     pending,
     analyze: analyzeEu4Campaign,
   });

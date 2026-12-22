@@ -5,7 +5,7 @@ import { mergeCampaign } from "./campaignSaves";
 import type { CampaignUpload } from "./campaignSaves";
 import type { LocalSaveEntry } from "./localSaves";
 import { toPlaythroughId } from "./types";
-import type { PlaythroughId, OpenSave } from "./types";
+import type { CampaignGame, PlaythroughId, OpenSave } from "./types";
 
 const CAMPAIGN = "camp" as PlaythroughId;
 
@@ -81,21 +81,23 @@ describe("mergeCampaign", () => {
   });
 
   it("shows a local save and its upload as one, unless their hashes differ", () => {
-    const keys = (hash: string | null) =>
+    const keys = (hash: string | null, game: CampaignGame = "eu5") =>
       mergeCampaign({
-        open: openUpload("a", "1350-06-02"),
-        uploads: [upload("b", "1400-01-01", "Bob"), upload("a", "1350-06-02")],
-        entries: [entry("l1", "1400-01-01", { hash })],
+        open: { ...openUpload("a", "1350-06-02"), game },
+        uploads: [upload("b", "1400-01-01", "Bob"), upload("a", "1350-06-02")].map((x) => ({
+          ...x,
+          game,
+        })),
+        entries: [{ ...entry("l1", "1400-01-01", { hash }), game }],
         openEntry: undefined,
       }).map(({ key, source }) =>
-        source.kind === "local"
-          ? { key, upload: source.upload?.userName, sameDate: source.sameDate?.userName }
-          : key,
+        source.kind === "local" ? { key, upload: source.upload?.userName } : key,
       );
-    const local = { key: "local:l1", upload: undefined, sameDate: undefined };
-    // The hash confirms the upload. The date alone only makes them one in the list.
+    const local = { key: "local:l1", upload: undefined };
     expect(keys("b")).toEqual(["upload:a", { ...local, upload: "Bob" }]);
-    expect(keys(null)).toEqual(["upload:a", { ...local, sameDate: "Bob" }]);
+    // Only analysis hashes an EU5 save. Each EU4 save has a hash once it is read.
+    expect(keys(null)).toEqual(["upload:a", { ...local, upload: "Bob" }]);
+    expect(keys(null, "eu4")).toEqual(["upload:a", local, "upload:b"]);
     // Written after every local save, as its upload time says.
     expect(keys("other")).toEqual(["upload:a", local, "upload:b"]);
   });

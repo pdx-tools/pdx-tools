@@ -82,9 +82,9 @@ export function createWasmGame<WasmModule extends Wasm<P>, SaveFile extends Allo
       stashed = stashOp;
     }
 
-    /** The open save, whose bytes are not kept in memory, is now one that was read from this file. */
-    follow(file: File, copy?: File) {
-      stashed = { kind: "file", file, copy };
+    /** The open save, whose bytes are not kept in memory, is now one that was read from here. */
+    follow(stashOp: StashOp) {
+      stashed = stashOp;
     }
 
     /** True when the open save was read from this file, as another thread sent it. */
@@ -94,10 +94,6 @@ export function createWasmGame<WasmModule extends Wasm<P>, SaveFile extends Allo
         stashed.file.size === file.size &&
         stashed.file.lastModified === file.lastModified
       );
-    }
-
-    viewStash() {
-      return bytes;
     }
 
     takeStash() {

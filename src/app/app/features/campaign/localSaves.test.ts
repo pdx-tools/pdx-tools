@@ -24,16 +24,27 @@ it("returns one entry for each write of the game, in selection order", async () 
   expect(await add(files[1], renamed)).toEqual(ids.toReversed());
   expect(registry.sourceFor(renamed).entryId).toBe(ids[0]);
   expect(registry.get(ids[0])?.file).toBe(renamed);
-  // Another save can have the same size and time.
-  await add(save("other.eu5", 1, "1402"));
-  expect(registry.entries()).toHaveLength(3);
+  // A save of another campaign can have the same size and time.
+  const other = createLocalSaveRegistry(async (_game, file) => ({
+    identity: { ...identity(), playthroughId: toPlaythroughId(await file.text()) },
+    kept: null,
+  }));
+  const reads = other.register("eu5", [save("a.eu5", 1, "1400"), save("b.eu5", 1, "1402")]);
+  await Promise.all(reads.map((x) => x.read));
+  expect(other.entries()).toHaveLength(2);
 });
 
 it("lists a save once whose copy has a shorter name", async () => {
   const name = `${"long".repeat(40)}.eu4`;
   const copy = { file: save(name.slice(-120), 1), copyName: "copy" };
-  const registry = createLocalSaveRegistry(async () => ({ identity: identity(), kept: null }));
-  const [{ id }] = registry.add("eu4", [{ file: copy.file, identity: identity(), kept: "copy" }]);
+  const registry = createLocalSaveRegistry(async () => ({
+    identity: identity(),
+    hash: "hash",
+    kept: null,
+  }));
+  const [{ id }] = registry.add("eu4", [
+    { file: copy.file, identity: identity(), hash: "hash", kept: "copy" },
+  ]);
   // The storage is full by now, and the entry keeps its copy.
   const [{ read: again }] = registry.register("eu4", [save(name, 1)]);
   expect(await again).toMatchObject({ id, file: copy.file, kept: "copy" });
@@ -82,8 +93,12 @@ it("reads an EU4 save from its copy, and keeps it again when it is selected agai
 
 it("lists a save once when it is selected again under another time", async () => {
   const kept = { file: save("a.eu4", 1), copyName: "copy" };
-  const registry = createLocalSaveRegistry(async () => ({ identity: identity(), kept }));
-  const known = { file: kept.file, identity: identity(), kept: kept.copyName };
+  const registry = createLocalSaveRegistry(async (_game, file) => ({
+    identity: identity(),
+    hash: await file.text(),
+    kept,
+  }));
+  const known = { file: kept.file, identity: identity(), hash: "save", kept: kept.copyName };
   const [first] = registry.add("eu4", [known]);
   const again = save("copy of a.eu4", 2);
   const [{ read: added }] = registry.register("eu4", [again]);
@@ -91,6 +106,9 @@ it("lists a save once when it is selected again under another time", async () =>
   expect(registry.entries()).toHaveLength(1);
   // A view that opened the later file finds the same entry.
   expect(registry.sourceFor(again).entryId).toBe(first.id);
+  // Another save of the campaign can have the same size and time.
+  const [{ read: other }] = registry.register("eu4", [save("b.eu4", 1, "evas")]);
+  expect((await other)?.id).not.toBe(first.id);
 });
 
 it("lists a save that could not be kept", async () => {

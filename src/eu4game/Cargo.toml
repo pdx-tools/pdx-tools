@@ -30,6 +30,7 @@ eu4game-data = { workspace = true, optional = true }
 eu4save = { default-features = false, features = ["zstd_c"], workspace = true }
 highway = { workspace = true }
 jomini = { workspace = true }
+pdx-save-codec = { workspace = true }
 pdx-tokens = { workspace = true, features = ["inline"] }
 pdx-zstd = { workspace = true }
 rawbmp = { workspace = true, optional = true }
@@ -44,5 +45,4 @@ wasm-bindgen = { workspace = true, optional = true }
 
 [dev-dependencies]
 pdx-fixtures = { workspace = true }
-pdx-save-codec = { workspace = true }
 rstest = { workspace = true }

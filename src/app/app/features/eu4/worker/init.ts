@@ -8,17 +8,23 @@ import type { Eu4SaveInput } from "../store";
 import type { GameVersion } from "@/lib/game_gen";
 
 export const initializeWasm = wasm.initializeModule;
+
+/** The save that opens. The parser reads it a part at a time when it is text. */
+let opening = new Blob();
+
 export async function fetchData(save: Eu4SaveInput) {
   switch (save.kind) {
     case "file": {
-      const data = await save.file.arrayBuffer();
-      wasm.stash(new Uint8Array(data), { kind: "file", file: save.file });
+      // It fails when the file is gone.
+      await save.file.slice(0, 1).arrayBuffer();
+      opening = save.file;
+      wasm.follow({ kind: "file", file: save.file });
       return;
     }
     case "server": {
       const url = `/api/saves/${save.saveId}/file`;
-      const data = await fetchOk(url).then((x) => x.arrayBuffer());
-      wasm.stash(new Uint8Array(data), { kind: "remote", url });
+      opening = await fetchOk(url).then((x) => x.blob());
+      wasm.follow({ kind: "remote", url });
       return;
     }
   }
@@ -29,8 +35,8 @@ export function eu4GameParse(
   gameData: Uint8Array,
   provinceIdToColorIndex: Uint16Array,
 ) {
-  const data = wasm.takeStash();
-  wasm.save = wasm.module.parse_save(data, gameVersion, gameData, provinceIdToColorIndex);
+  wasm.save = wasm.module.parse_save(opening, gameVersion, gameData, provinceIdToColorIndex);
+  opening = new Blob();
   const meta = getMeta(wasm.save);
   const achievements = wasm.save.get_achievements();
   const defaultSelectedTag = eu4DefaultSelectedTag(meta);
@@ -38,7 +44,7 @@ export function eu4GameParse(
 }
 
 export function parseMeta() {
-  const meta = wasm.module.parse_meta(wasm.viewStash());
+  const meta = wasm.module.parse_meta(opening);
   const version = `${meta.savegame_version.first}.${meta.savegame_version.second}`;
   return { meta, version };
 }
@@ -100,7 +106,7 @@ export const eu4SaveTree = (histories: mod.HistorySignature[]) => wasm.module.sa
 
 /** Read the bytes of the open save, which came from `file`, from its copy from now on. */
 export function eu4UseCopy(file: File, copy: File) {
-  if (wasm.holds(file)) wasm.follow(file, copy);
+  if (wasm.holds(file)) wasm.follow({ kind: "file", file, copy });
 }
 
 /**
@@ -113,14 +119,13 @@ export async function eu4Follow(
   file: File,
   proceed: () => Promise<boolean>,
 ): Promise<{ meta: EnhancedMeta; achievements: AchievementsScore } | null> {
-  const data = new Uint8Array(await file.arrayBuffer());
   if (!wasm.holds(held)) return null;
-  const next = timeSync("parsed next save", () => wasm.save.parse_next(data));
+  const next = timeSync("parsed next save", () => wasm.save.parse_next(file));
   if (!(await proceed()) || !wasm.holds(held)) {
     next.free();
     return null;
   }
   wasm.save = next;
-  wasm.follow(file);
+  wasm.follow({ kind: "file", file });
   return { meta: getMeta(next), achievements: next.get_achievements() };
 }

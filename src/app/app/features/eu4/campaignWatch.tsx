@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 import { create } from "zustand";
 import { useCampaignNavigation } from "@/features/campaign/CampaignProvider";
 import { campaignEntries, isReadable, localSaveRegistry } from "@/features/campaign/localSaves";
-import { SaveParseError, readSave } from "@/features/campaign/reader";
+import { SaveParseError, collectSave } from "@/features/campaign/reader";
 import type { OpenSave, PlaythroughId } from "@/features/campaign/types";
 import { captureException } from "@/lib/captureException";
 import { emitEvent } from "@/lib/events";
@@ -302,7 +302,7 @@ async function keep({ folder, done }: Watch, file: File) {
   const wanted = file.lastModified < folder.begun ? folder.campaign : undefined;
   let read;
   try {
-    read = await readSave("eu4", file, wanted);
+    read = await collectSave(file, wanted);
   } catch (error) {
     if (!(await isReadable(file))) return;
     // A file that can be read, but not parsed, is no save. It gets another time when it changes.
@@ -310,14 +310,13 @@ async function keep({ folder, done }: Watch, file: File) {
     else captureException(error, { tags: { msg: "file-watcher" } });
     return;
   }
-  const { identity, kept } = read;
-  const passed = identity.playthroughId === null || (wanted && identity.playthroughId !== wanted);
-  done.set(stampOf(file), passed || kept !== null);
-  if (passed) return;
+  done.set(stampOf(file), read === null || read.kept !== null);
+  if (read === null) return;
+  const { kept, ...save } = read;
   const lastWrite = useEu4Watch.getState().watching?.lastWrite ?? folder.begun;
   if (file.lastModified >= lastWrite) update({ lastWrite: file.lastModified });
   localSaveRegistry.add("eu4", [
-    { file: kept?.file ?? file, identity, kept: kept?.copyName ?? false },
+    { ...save, file: kept?.file ?? file, kept: kept?.copyName ?? false },
   ]);
 }
 

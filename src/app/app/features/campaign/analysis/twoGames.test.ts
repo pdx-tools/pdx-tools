@@ -3,7 +3,7 @@ import type { Eu4Snapshot } from "@/features/eu4/analysis/analysisTypes";
 import { eu4ParserAdapter } from "@/features/eu4/analysis/parserAdapter";
 import type { Eu5Snapshot } from "@/features/eu5/history/analysisTypes";
 import { eu5ParserAdapter } from "@/features/eu5/history/parserAdapter";
-import type { Eu4AnalysisStore, HistorySignature } from "@/wasm/wasm_eu4";
+import type { Eu4AnalysisStore } from "@/wasm/wasm_eu4";
 import type { Eu5AnalysisStore } from "@/wasm/wasm_eu5";
 import { analysisAdmission, IMPORT_BUSY_ERROR } from "./admission";
 import type { SnapshotDescriptor } from "./descriptor";
@@ -56,11 +56,7 @@ function snapshot<S extends Eu4Snapshot | Eu5Snapshot>(descriptor: S["descriptor
 }
 
 const eu4Save = (hash: string, campaignId = "eu4-campaign") =>
-  snapshot<Eu4Snapshot>({
-    ...descriptor("eu4", hash, campaignId),
-    game: "eu4",
-    history: new Uint8Array() as HistorySignature,
-  });
+  snapshot<Eu4Snapshot>({ ...descriptor("eu4", hash, campaignId), game: "eu4" });
 
 const eu5Save = (hash: string) =>
   snapshot<Eu5Snapshot>({

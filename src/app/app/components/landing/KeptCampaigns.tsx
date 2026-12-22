@@ -93,13 +93,13 @@ function CampaignRow({
   const failed = (save: KeptSave) =>
     entries.some((x) => x.kept === save.copyName && x.problem === "unreadable");
   const save = campaign.saves.find((x) => !failed(x)) ?? campaign.saves[0];
-  const { identity, tag, country, file, copyName } = save;
+  const { identity, hash, tag, country, file, copyName } = save;
   const [forgetting, setForgetting] = useState<"no" | "armed" | "now">("no");
   const armedAt = useRef(0);
   const size = formatMegabytes(campaign.size);
 
   const open = () => {
-    const [entry] = localSaveRegistry.add("eu4", [{ identity, file, kept: copyName }]);
+    const [entry] = localSaveRegistry.add("eu4", [{ identity, file, hash, kept: copyName }]);
     fileInput(localSaveInput("eu4", entry.file));
     void navigator.storage.persist();
     // The browser asks for the folder only on a press.

@@ -15,17 +15,12 @@ export const DownloadButton = () => {
   const local = useOpenLocalSave();
   const { isLoading: loading, run: download } = useTriggeredAction({
     action: async () => {
-      if (local !== null) {
-        // A name of its own: the game reuses those of its autosaves.
-        emitEvent({ kind: "Save downloaded", game: "eu4" });
-        downloadData(local.file, `${country} ${date}.eu4`);
-        return;
-      }
       const raw = await getEu4Worker().getRawData();
       const compression = createCompressionWorker();
       const data = await compression.download(raw).finally(() => compression.release());
       emitEvent({ kind: "Save downloaded", game: "eu4" });
-      downloadData(data, filename);
+      // The game reuses the names of its autosaves, so a local save gets another.
+      downloadData(data, local ? `${country} ${date}.eu4` : filename);
     },
     errorTitle: "Download error",
   });
