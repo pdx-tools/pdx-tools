@@ -18,6 +18,7 @@ export function InsightReadout({
   unit,
   action,
   children,
+  alwaysShow = false,
 }: {
   figure: ReactNode;
   unit: string;
@@ -25,9 +26,11 @@ export function InsightReadout({
   action?: ReactNode;
   /** The ledger figures. */
   children: ReactNode;
+  /** Show it even over the stack: the readout of a view on the stack, or of a profile tab */
+  alwaysShow?: boolean;
 }) {
   const nav = usePanelNav();
-  if (nav.stack.length > 0) return null;
+  if (nav.stack.length > 0 && !alwaysShow) return null;
 
   return (
     <div className="pb-2">

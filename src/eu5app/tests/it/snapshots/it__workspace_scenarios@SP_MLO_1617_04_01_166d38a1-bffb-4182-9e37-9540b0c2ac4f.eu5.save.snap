@@ -41,6 +41,14 @@ input_file: src/eu5app/tests/it/saves.d/SP_MLO_1617_04_01_166d38a1-bffb-4182-9e3
     "landed_subjects": 0,
     "players": 0
   },
+  "production": {
+    "goods": 74,
+    "markets": 148,
+    "producer_rows": 11408,
+    "producers": 583,
+    "world_base_value": 810002.0,
+    "world_market_value": 623355.0
+  },
   "projection": "0x90b1ec84d2cf2d2b",
   "returning_countries": {
     "countries": [
