@@ -123,6 +123,7 @@ describe("EU5 campaign transitions", () => {
         viewport: null,
         selection: null,
         insightPanel: { open: true, width: 640 },
+        mapNames: true,
         inspection: { click },
       },
     });
@@ -136,6 +137,52 @@ describe("EU5 campaign transitions", () => {
     );
     expect(shownInput(findEu5Session(save("local-save"))!)).toEqual(save("local-save"));
     transition.complete();
+  });
+
+  it("opens a group's save on the players, and a step keeps the carried view", async () => {
+    const selectPlayers = vi.fn(async () => {});
+    const opened = mocks.open.getMockImplementation()!;
+    mocks.open.mockImplementation(async () => {
+      const save = await opened();
+      const players = [{ name: "a" }, { name: "b" }];
+      return { ...save, players, engine: { ...save.engine, commands: { selectPlayers } } };
+    });
+    const session = await openSession();
+    expect(selectPlayers).toHaveBeenCalledOnce();
+    const shown = () => {
+      const snapshot = session.getSnapshot();
+      return snapshot.status === "success" ? snapshot.data.getState() : null;
+    };
+    expect(shown()).toMatchObject({ openedOnPlayers: true, insightPanelOpen: true });
+
+    // Nothing was selected before the step, and nothing is after it.
+    const transition = campaignTransitions.begin("local-save")!;
+    transition.preserveView(toPlaythroughId("campaign")!, {
+      game: "eu5",
+      payload: {
+        mapMode: "political",
+        viewport: null,
+        selection: null,
+        insightPanel: { open: false, width: 640 },
+        mapNames: true,
+      },
+    });
+    await stepEu5Session(save("local-save"));
+    expect(selectPlayers).toHaveBeenCalledOnce();
+    expect(mocks.applyCarry).toHaveBeenCalledOnce();
+    expect(shown()?.openedOnPlayers).toBe(false);
+  });
+
+  it("opens a single player save with nothing selected", async () => {
+    const opened = mocks.open.getMockImplementation()!;
+    const selectPlayers = vi.fn(async () => {});
+    mocks.open.mockImplementation(async () => {
+      const save = await opened();
+      const engine = { ...save.engine, commands: { selectPlayers } };
+      return { ...save, players: [{ name: "a" }], engine };
+    });
+    await openSession();
+    expect(selectPlayers).not.toHaveBeenCalled();
   });
 
   it("starts with the same snapshot as a page without a session", () => {

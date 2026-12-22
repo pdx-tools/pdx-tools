@@ -36,6 +36,19 @@ pub trait GameFileSource {
     /// in the order of their paths. Where two files define the same thing,
     /// the parser keeps what the later file has.
     fn walk_directory(&self, path: &str, ends_with: &[&str]) -> anyhow::Result<Vec<String>>;
+
+    /// The script files of a directory, in the order of their paths: its
+    /// `.txt` files, except those that document the directory for modders,
+    /// like `readme.txt` and `_documentation.txt`
+    fn scripts(&self, dir: &str) -> anyhow::Result<Vec<String>> {
+        let mut files = self.walk_directory(dir, &[".txt"])?;
+        files.retain(|path| {
+            let name = path.rsplit('/').next().unwrap_or(path).to_ascii_lowercase();
+            let stem = name.trim_end_matches(".txt");
+            !(stem == "readme" || stem.ends_with("_readme") || stem == "_documentation")
+        });
+        Ok(files)
+    }
 }
 
 /// The game data of an installation, before it is compiled into the model
@@ -375,7 +388,7 @@ fn generate_countries<S: GameFileSource + ?Sized>(
     localization: &HashMap<String, String>,
 ) -> anyhow::Result<Vec<Country>> {
     let mut tags = BTreeSet::new();
-    for file in fs.walk_directory("common/country_tags", &[".txt"])? {
+    for file in fs.scripts("common/country_tags")? {
         let data = fs.read_file(&file)?;
         let file_tags: HashMap<CountryTag, IgnoredAny> =
             deserialize(&data).with_context(|| format!("unable to parse {file}"))?;
@@ -415,7 +428,7 @@ fn generate_trade_company_investments<S: GameFileSource + ?Sized>(
     }
 
     let mut data: HashMap<String, InvestmentData> = HashMap::new();
-    for file in fs.walk_directory("common/tradecompany_investments", &[".txt"])? {
+    for file in fs.scripts("common/tradecompany_investments")? {
         let file_data = fs.read_file(&file)?;
         let investments: HashMap<String, InvestmentData> =
             deserialize(&file_data).with_context(|| format!("unable to parse {file}"))?;
@@ -465,7 +478,7 @@ fn generate_ruler_personalities<S: GameFileSource + ?Sized>(
     fs: &S,
     localization: &HashMap<String, String>,
 ) -> anyhow::Result<NamesAndImages> {
-    let personality_files = fs.walk_directory("common/ruler_personalities", &[".txt"])?;
+    let personality_files = fs.scripts("common/ruler_personalities")?;
 
     let mut personalities_map: HashMap<String, PathBuf> = HashMap::new();
     for person_file in personality_files {
@@ -522,12 +535,13 @@ fn generate_advisors<S: GameFileSource + ?Sized>(
     fs: &S,
     localization: &HashMap<String, String>,
 ) -> anyhow::Result<NamesAndImages> {
-    let advisor_files = fs.walk_directory("common/advisortypes", &[".txt"])?;
+    let advisor_files = fs.scripts("common/advisortypes")?;
 
     let mut advisors = Vec::new();
     for advisor_file in advisor_files {
         let data = fs.read_file(&advisor_file)?;
-        let advise: HashMap<String, IgnoredAny> = deserialize(&data)?;
+        let advise: HashMap<String, IgnoredAny> =
+            deserialize(&data).with_context(|| format!("unable to parse {advisor_file}"))?;
 
         for advisor in advise.keys() {
             let name = localization
@@ -713,7 +727,7 @@ fn generate_culture_groups<S: GameFileSource + ?Sized>(
     fs: &S,
 ) -> anyhow::Result<Vec<(String, Vec<String>)>> {
     let mut groups = HashMap::new();
-    for file in fs.walk_directory("common/cultures", &[".txt"])? {
+    for file in fs.scripts("common/cultures")? {
         let file_groups = cultures::parse_cultures(&fs.read_file(&file)?)
             .with_context(|| format!("unable to parse {file}"))?;
         groups.extend(file_groups);
@@ -770,12 +784,13 @@ struct UnitFile {
 }
 
 fn extract_units<S: GameFileSource + ?Sized>(fs: &S) -> anyhow::Result<Vec<(String, UnitFile)>> {
-    let unit_files = fs.walk_directory("common/units", &[".txt"])?;
+    let unit_files = fs.scripts("common/units")?;
 
     let mut units = Vec::new();
     for unit_file in unit_files {
         let data = fs.read_file(&unit_file)?;
-        let unit: UnitFile = deserialize(&data)?;
+        let unit: UnitFile =
+            deserialize(&data).with_context(|| format!("unable to parse {unit_file}"))?;
 
         // Extract filename without extension
         let filename = Path::new(&unit_file)
@@ -798,7 +813,7 @@ fn generate_religions<S: GameFileSource + ?Sized>(
     HashMap<String, religion::ReligiousRebels>,
 )> {
     let mut religions = BTreeMap::new();
-    for file in fs.walk_directory("common/religions", &[".txt"])? {
+    for file in fs.scripts("common/religions")? {
         let file_religions =
             religion::parse_enhanced_religions(&fs.read_file(&file)?, localization)
                 .with_context(|| format!("unable to read {file}"))?;
@@ -807,7 +822,7 @@ fn generate_religions<S: GameFileSource + ?Sized>(
     let data: Vec<_> = religions.into_values().collect();
 
     // Get religious rebels data
-    let rebel_files = fs.walk_directory("common/rebel_types", &[".txt"])?;
+    let rebel_files = fs.scripts("common/rebel_types")?;
     let mut religious_rebels: HashMap<String, religion::ReligiousRebels> = HashMap::new();
 
     for rebel_file in rebel_files {
@@ -862,6 +877,23 @@ impl GameFileSource for TestFiles {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Files that document a directory for modders hold no definitions,
+    /// even where every script must define something, like a unit
+    #[test]
+    fn units_skip_documentation() {
+        let fs = TestFiles::new(&[
+            (
+                "common/units/western_medieval_infantry.txt",
+                "type = infantry",
+            ),
+            ("common/units/00_README.txt", "# type = <unit type>"),
+            ("common/units/_documentation.txt", "# maneuver = <int>"),
+        ]);
+        let units = extract_units(&fs).unwrap();
+        let names: Vec<_> = units.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(names, ["western_medieval_infantry"]);
+    }
 
     #[test]
     fn countries_come_from_each_tag_file() {

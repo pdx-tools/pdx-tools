@@ -10,6 +10,7 @@ import type {
   LocationClickChangeEvent,
   LocationHoverChangeEvent,
   MapDataSync,
+  MapNames,
 } from "../map/map-module";
 import type { BoxSelectCommitEvent } from "../../types/box-select";
 import { eu5SaveFileUrl } from "../../store/types";
@@ -166,6 +167,17 @@ type SearchIndexes = {
 };
 // Indexes follow their parsed save without preventing eviction.
 const indexes = new WeakMap<wasm_eu5.Eu5App, SearchIndexes>();
+
+/** The names on the map, read out of wasm memory. A recording names `all`. */
+function mapNames(app: wasm_eu5.Eu5App, all: boolean): MapNames {
+  const found = app.map_names(all);
+  try {
+    return { names: found.names(), locations: found.locations() };
+  } finally {
+    found.free();
+  }
+}
+
 function searchIndexes(app: wasm_eu5.Eu5App) {
   let index = indexes.get(app);
   if (!index) {
@@ -280,7 +292,8 @@ const loadSaveInner = async (
 
   if (!mapEndpoint) throw new Error("Map endpoint not initialized");
   const map = mapEndpoint;
-  const syncSave = (source: wasm_eu5.Eu5WasmWorkspace | wasm_eu5.Eu5App) => {
+  /** A workspace has no names yet, because the save's text is not loaded. */
+  const syncSave = (source: wasm_eu5.Eu5WasmWorkspace | wasm_eu5.Eu5App, names?: MapNames) => {
     const buffer = source.location_arrays();
     const locationArray = new Uint32Array(wasm.memory.buffer, buffer.ptr(), buffer.len());
 
@@ -289,9 +302,9 @@ const loadSaveInner = async (
     // to 6ms.
     const locations = new Uint32Array(locationArray);
     const groupingTable = source.grouping_table();
-    return map.syncSave(
-      transfer({ locations, groupingTable }, [locations.buffer, groupingTable.buffer]),
-    );
+    const buffers = [locations.buffer, groupingTable.buffer];
+    if (names) buffers.push(names.locations.buffer);
+    return map.syncSave(transfer({ locations, groupingTable, names }, buffers));
   };
 
   const app = await parseApp(saveData, gameBundle, onProgress, async (workspace) => {
@@ -323,19 +336,30 @@ const loadSaveInner = async (
   // Apply changed buffers together. A held save waits until `show`.
   const syncMapData = (data: MapDataSync) => {
     if (held) return Promise.resolve();
-    const buffers = [data.colors?.buffer, data.flags?.buffer].filter((x) => x !== undefined);
+    const buffers = [data.colors?.buffer, data.flags?.buffer, data.names?.locations.buffer].filter(
+      (x) => x !== undefined,
+    );
     return map.syncMapData(transfer(data, buffers));
   };
+  /** A film does not show the selection, so its names are not only of that. */
+  let recording = false;
+  // The first sync had no names, because the save's text was not loaded yet.
+  // A held save gets its names when it shows.
+  if (!held) void syncMapData({ names: mapNames(app, recording) });
 
   const syncFlagData = () => syncMapData({ flags: cloneBuffer(app.location_flag_data()) });
 
   const syncChangedData = (change: MapChangeData) => {
-    if (!change.colorsChanged && !change.flagsChanged) {
+    // A held save shows nothing yet, and `show` sends all of it.
+    if (held || (!change.colorsChanged && !change.flagsChanged)) {
       return Promise.resolve();
     }
+    // New colors or flags come with a new date, mode or selection, which
+    // can change the names. They go together, so that they show on one frame.
     return syncMapData({
       colors: change.colorsChanged ? cloneBuffer(app.location_color_data()) : undefined,
       flags: change.flagsChanged ? cloneBuffer(app.location_flag_data()) : undefined,
+      names: mapNames(app, recording),
     });
   };
 
@@ -354,15 +378,14 @@ const loadSaveInner = async (
   // Push selection state and the gradient produced by the most recent mutation
   // back to the UI. `gradient` is undefined when the mode produces no gradient
   // (e.g. political, markets, religion).
-  const pushSelection = (gradient?: GradientConfig, fromTimeline?: boolean) => {
+  const pushSelection = (gradient?: GradientConfig, fromTimeline?: boolean) =>
     selectionCallback?.(app.get_selection_summary(), gradient, fromTimeline);
-  };
 
-  // Run a selection mutation, sync GPU buffers, and push the new state.
-  const afterMutation = (change: MapChangeData) => {
-    const p = syncChangedData(change);
-    pushSelection(change.gradient ?? undefined);
-    return p;
+  // Run a selection mutation, sync GPU buffers, and push the new state. The
+  // push has its own channel, so wait for it: a caller that awaits a command
+  // then reads the new selection.
+  const afterMutation = async (change: MapChangeData) => {
+    await Promise.all([syncChangedData(change), pushSelection(change.gradient ?? undefined)]);
   };
 
   const events: MapEvents = {
@@ -429,7 +452,7 @@ const loadSaveInner = async (
     show: async (): Promise<void> => {
       if (!held || openSave !== opened) return;
       held = false;
-      await syncSave(app);
+      await syncSave(app, mapNames(app, recording));
       if (openSave === opened) opened.events = events;
     },
     getMapLayoutKey: () => {
@@ -450,6 +473,11 @@ const loadSaveInner = async (
       if (openSave !== opened) throw new DOMException("Save changed", "AbortError");
       pushSelection(change.gradient ?? undefined);
       return change;
+    },
+    /** The names of the whole map come, also with a selection, until the recording ends. */
+    setRecording: (next: boolean) => {
+      recording = next;
+      return syncMapData({ names: mapNames(app, recording) });
     },
     getTimeline: (): TimelineData => {
       return app.get_timeline();
@@ -645,6 +673,8 @@ const loadSaveInner = async (
       return app.center_at(locationIdx) ?? null;
     },
 
+    getSelectedLandGroups: () => app.selected_land_groups(),
+
     getPoliticalDefaultCountryAnchor: (): number | null => {
       return app.political_default_country_anchor() ?? null;
     },
@@ -654,7 +684,11 @@ const loadSaveInner = async (
 let mapEndpoint: Eu5MapEndpoint | null = null;
 let hoverDisplayCallback: ((data: DisplayData) => void) | null = null;
 let selectionCallback:
-  | ((data: SelectionSummaryData, gradient?: GradientConfig, fromTimeline?: boolean) => void)
+  | ((
+      data: SelectionSummaryData,
+      gradient?: GradientConfig,
+      fromTimeline?: boolean,
+    ) => void | Promise<void>)
   | null = null;
 
 export async function initialize(port: MessagePort, level: wasm_eu5.LogLevel) {

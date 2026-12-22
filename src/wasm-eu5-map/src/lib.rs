@@ -1,16 +1,18 @@
 use eu5app::{
-    GroupId, GroupingTable, JUMP_ZOOM, OpeningView,
+    GroupId, GroupingTable, JUMP_ZOOM, LandGroups, OpeningView,
     game_data::{BundleMap, OptimizedMapBundle},
     should_highlight_individual_locations,
 };
 use eu5save::hash::FnvHashSet;
+use pdx_map::layers::{Label, LabelLayer};
 use pdx_map::{
     Aabb, CanvasDimensions, Clock, GpuLocationIdx, GpuSurfaceContext, InteractionController,
     KeyboardKey, LocationArrays, LocationBitset, LocationFlags, LogicalPoint, LogicalSize,
     MouseButton, PhysicalSize, R16, SpatialIndex, SurfaceMapRenderer, ViewportBounds,
-    ViewportInsets, WorldPoint, WorldRect, WorldSize, WorldTiles, default_clock,
+    ViewportInsets, WorldPoint, WorldRect, WorldSize, WorldTiles, default_clock, enclosing_extent,
+    main_land_extent,
 };
-use std::time::Duration;
+use std::{cmp::Reverse, time::Duration};
 use tsify::{Ts, Tsify};
 use wasm_bindgen::prelude::*;
 use web_sys::OffscreenCanvas;
@@ -101,6 +103,8 @@ pub struct Eu5WasmMapRenderer {
     /// Which location is at a point and where each location is.
     spatial_index: SpatialIndex,
     spatial_scratch: LocationBitset,
+    /// The layer over the map for the names on it
+    labels: LabelLayer,
     location_arrays: LocationArrays,
     /// The locations inside the current box-select drag.
     preview_locations: LocationBitset,
@@ -134,11 +138,13 @@ impl Eu5WasmMapRenderer {
         let gpu_tiles = surface.pipeline_components.upload_world_tiles(&tiles);
 
         let display: CanvasDimensions = surface.display.into();
-        let renderer = SurfaceMapRenderer::new(
+        let mut renderer = SurfaceMapRenderer::new(
             surface.pipeline_components,
             gpu_tiles,
             display.physical_size(),
         );
+        let labels = LabelLayer::default();
+        renderer.add_layer(labels.clone());
         let map_size = renderer.hemisphere_size().world();
 
         // Initialize input controller with map size
@@ -146,6 +152,7 @@ impl Eu5WasmMapRenderer {
 
         let mut app = Eu5WasmMapRenderer {
             map: renderer,
+            labels,
             view: input.viewport_bounds(),
             input,
             tiles: cfg!(feature = "webgl").then_some(tiles),
@@ -190,6 +197,34 @@ impl Eu5WasmMapRenderer {
             rect.size.width,
             rect.size.height,
         ]
+    }
+
+    /// The middle of each location in world units, as `[x, y]` pairs indexed
+    /// by color id. A location that is not on the map has `u32::MAX` for both.
+    #[wasm_bindgen]
+    pub fn location_points(&self) -> Vec<u32> {
+        self.spatial_index
+            .points()
+            .flat_map(|point| point.map_or([u32::MAX; 2], |point| [point.x, point.y]))
+            .collect()
+    }
+
+    /// The color id of the location at a point in world units.
+    #[wasm_bindgen]
+    pub fn location_at(&self, x: f32, y: f32) -> u16 {
+        self.spatial_index
+            .location_at(WorldPoint::new(x, y))
+            .value()
+    }
+
+    /// Whether the location with this color id is sea or lake.
+    #[wasm_bindgen]
+    pub fn is_water(&self, id: u16) -> bool {
+        let water = LocationFlags::WATER.union(LocationFlags::LAKE);
+        let flags = self.location_arrays.buffers().state_flags();
+        flags
+            .get(usize::from(id))
+            .is_some_and(|flags| flags.bits() & water.bits() != 0)
     }
 
     /// The size of the whole world in world units: `[width, height]`.
@@ -459,6 +494,45 @@ impl Eu5WasmMapRenderer {
         self.map.request_frame();
     }
 
+    /// The size of the atlas that `load_label` writes to: `[width, height]`.
+    #[wasm_bindgen]
+    pub fn label_atlas_size() -> Vec<u32> {
+        let size = LabelLayer::ATLAS_SIZE;
+        vec![size.width, size.height]
+    }
+
+    /// Put the picture of a label in the atlas, with its top left corner at
+    /// `x`, `y`. The pixels are those of a canvas's image data.
+    #[wasm_bindgen]
+    pub fn load_label(&mut self, x: u32, y: u32, width: u32, rgba: Vec<u8>) {
+        self.labels.load(x, y, width, rgba);
+    }
+
+    /// Show these labels over the map from the next frame, in place of the
+    /// ones before. Each is ten numbers: the middle in world units, the width
+    /// and height in physical pixels, the clockwise turn in radians, the
+    /// opacity, and the `x`, `y`, width and height of its picture in the atlas.
+    #[wasm_bindgen]
+    pub fn show_labels(&mut self, labels: &[f32]) {
+        let (labels, rest) = labels.as_chunks();
+        assert!(rest.is_empty(), "a label is ten numbers");
+        let labels =
+            labels.iter().map(
+                |&[x, y, width, height, angle, alpha, left, top, w, h]| Label {
+                    center: WorldPoint::new(x, y),
+                    size: [width, height],
+                    angle,
+                    alpha,
+                    picture: [left, top, w, h],
+                },
+            );
+        // A frame at the size of a large window is costly, so the same labels
+        // do not make one due.
+        if self.labels.show(labels.collect()) {
+            self.map.request_frame();
+        }
+    }
+
     /// Draw the current picture. A failed frame stays due.
     #[wasm_bindgen]
     pub fn render(&mut self) -> Result<(), JsError> {
@@ -507,6 +581,40 @@ impl Eu5WasmMapRenderer {
         };
         self.input.jump_to(target, insets, JUMP_ZOOM);
         self.apply_viewport();
+        Ok(())
+    }
+
+    /// Show the main land of each group in the region that the insets do not
+    /// cover. When the land of all groups does not fit, show the group with
+    /// the most land, and not the gap between groups. A frame zooms in no
+    /// closer than a jump. Land that is not on the map leaves the view as it is.
+    #[wasm_bindgen]
+    pub fn frame_land(
+        &mut self,
+        land: Ts<LandGroups>,
+        insets: Ts<WasmViewportInsets>,
+    ) -> Result<(), JsError> {
+        let mut groups = land.to_rust()?.groups;
+        let insets: ViewportInsets = insets.to_rust()?.into();
+        let world_width = self.map.hemisphere_size().world().width as f32;
+
+        groups.sort_by_key(|group| Reverse(group.len()));
+        let areas: Vec<_> = groups
+            .iter()
+            .filter_map(|group| {
+                let points = group
+                    .iter()
+                    .filter_map(|color| self.location_point(color.value()));
+                main_land_extent(points.collect(), world_width)
+            })
+            .collect();
+        let area = enclosing_extent(&areas, world_width)
+            .filter(|&all| self.input.can_frame(all, insets))
+            .or(areas.first().copied());
+        if let Some(area) = area {
+            self.input.frame(area, insets, JUMP_ZOOM.to());
+            self.apply_viewport();
+        }
         Ok(())
     }
 

@@ -64,7 +64,7 @@ export function Eu5InsightErrorState({ error, className }: { error?: Error; clas
 
 export function Eu5InsightEmptyState({
   title,
-  body = "Widen the selection on the map, or press Esc to clear it.",
+  body = "Widen the selection on the map, or clear it.",
   className,
 }: {
   title?: string;

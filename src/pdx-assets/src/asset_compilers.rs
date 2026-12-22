@@ -1,51 +1,31 @@
-use crate::{FileProvider, images::ImageProcessor};
+use crate::{FileProvider, Game, images::ImageProcessor};
 use anyhow::{Context, Result};
 use image::RgbaImage;
 use std::path::Path;
 
-pub trait GameAssetCompiler {
-    fn compile_assets<P: FileProvider, I: ImageProcessor>(
-        &self,
-        provider: &P,
-        imaging: &I,
-        out_dir: &Path,
-        options: &PackageOptions,
-    ) -> Result<CompilationOutput>;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CompileMode {
+    /// Read all inputs, so that `bundle` can record them, but write nothing.
+    Trace,
+    /// Write only the data of the game version, without the images that the
+    /// versions share.
+    Minimal,
+    /// Write all output.
+    Full,
 }
 
-#[derive(Debug, Clone)]
-pub struct CompilationOutput {
-    pub game_version: String, // major.minor
-}
-
-#[derive(Debug, Clone)]
-pub struct PackageOptions {
-    pub minimal: bool,
-    pub dry_run: bool,
-    pub game_version: Option<String>,
-}
-
-impl PackageOptions {
-    pub fn dry_run() -> Self {
-        Self {
-            dry_run: true,
-            minimal: true,
-            game_version: None,
-        }
-    }
-}
-
-/// Read each keyed image so bundle tracing records it. Only a compile that
-/// writes images, one neither minimal nor a dry run, decodes them.
+/// Decode each keyed image for a full compilation. Tracing only reads them.
 pub(crate) fn load_images<P: FileProvider + ?Sized>(
     fs: &P,
     images: Vec<(String, String)>,
-    options: &PackageOptions,
+    mode: CompileMode,
 ) -> Result<Option<Vec<(String, RgbaImage)>>> {
-    if options.dry_run || options.minimal {
+    if mode == CompileMode::Trace {
         for (_, path) in &images {
             fs.read_file(path)?;
         }
+    }
+    if mode != CompileMode::Full {
         return Ok(None);
     }
 
@@ -59,51 +39,58 @@ pub(crate) fn load_images<P: FileProvider + ?Sized>(
         .map(Some)
 }
 
-pub struct Eu4AssetCompliler;
+/// Replace a directory with what `write` puts in an empty one.
+///
+/// The Wasm build embeds the compiled assets, so incomplete output breaks it.
+/// If `write` fails, the directory stays as it was.
+pub(crate) fn replace_directory(
+    output: &Path,
+    write: impl FnOnce(&Path) -> Result<()>,
+) -> Result<()> {
+    let parent = output.parent().context("The output has no parent")?;
+    std::fs::create_dir_all(parent)?;
+    let staging = tempfile::Builder::new()
+        .prefix(".staging-")
+        .tempdir_in(parent)?;
+    let new = staging.path().join("new");
+    std::fs::create_dir(&new)?;
+    write(&new)?;
 
-impl GameAssetCompiler for Eu4AssetCompliler {
-    fn compile_assets<P: FileProvider, I: ImageProcessor>(
-        &self,
-        provider: &P,
-        imaging: &I,
-        out_dir: &Path,
-        options: &PackageOptions,
-    ) -> Result<CompilationOutput> {
-        let game_version = match &options.game_version {
-            Some(version) => version.clone(),
-            None => crate::eu4::game_version::extract_game_version(provider)
-                .context("Unable to extract EU4 game version")?,
-        };
-        let minor = crate::eu4::game_version::parse_minor(&game_version)?;
-        let out_dir = out_dir.join("eu4").join(&game_version);
-        crate::eu4::compiler::parse_game_assets(provider, imaging, &out_dir, minor, options)?;
-        Ok(CompilationOutput { game_version })
+    // Move the old directory instead of deleting it in place, which stops
+    // halfway if a file is in use.
+    let old = staging.path().join("old");
+    let in_use = || format!("Failed to replace {}", output.display());
+    if output.exists() {
+        std::fs::rename(output, &old).with_context(in_use)?;
     }
+    if let Err(err) = std::fs::rename(&new, output) {
+        if old.exists() {
+            std::fs::rename(&old, output)?;
+        }
+        return Err(err).with_context(in_use);
+    }
+    Ok(())
 }
 
-pub struct Eu5AssetCompiler;
-
-impl GameAssetCompiler for Eu5AssetCompiler {
-    fn compile_assets<P: FileProvider, I: ImageProcessor>(
-        &self,
+impl Game {
+    /// Compile the game files into `out_dir`, the directory of this version.
+    pub(crate) fn compile_assets<P: FileProvider, I: ImageProcessor>(
+        self,
         provider: &P,
         imaging: &I,
+        version: &str,
         out_dir: &Path,
-        options: &PackageOptions,
-    ) -> Result<CompilationOutput> {
-        let game_version = options
-            .game_version
-            .clone()
-            .context("EU5 asset version was not resolved")?;
-
-        crate::eu5::compiler::compile_game_bundle(
-            provider,
-            imaging,
-            out_dir,
-            &game_version,
-            options,
-        )?;
-
-        Ok(CompilationOutput { game_version })
+        mode: CompileMode,
+    ) -> Result<()> {
+        match self {
+            Game::Eu4 => {
+                let minor = crate::eu4::game_version::parse_minor(version)?;
+                crate::eu4::compiler::parse_game_assets(provider, imaging, out_dir, minor, mode)
+            }
+            Game::Eu5 => {
+                crate::eu5::compiler::compile_game_bundle(provider, imaging, out_dir, mode)
+            }
+            game => anyhow::bail!("{game} has no asset pipeline. Use fetch-game to download it"),
+        }
     }
 }

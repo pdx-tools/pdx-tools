@@ -9,8 +9,7 @@ use std::process::ExitCode;
 ///
 /// SteamCMD writes steamapps/appmanifest_<app id>.acf next to the game
 /// files. The manifest records the build ID and the branch that was
-/// downloaded. The game version comes from the launcher settings and is
-/// null for games without them (EU5).
+/// downloaded. The game version is null if the game files do not record it.
 #[derive(Args, Debug)]
 pub struct BuildInfoArgs {
     /// Game contained in the source (eu4, eu5, ck3, hoi4, imperator, or vic3)
@@ -54,7 +53,7 @@ impl BuildInfoArgs {
             app_id
         );
 
-        let game_version = crate::launcher::raw_version(&provider)?;
+        let game_version = crate::asset_source::recorded_version(&provider, self.game)?;
         let info = BuildInfo {
             steam: info,
             game_version,

@@ -40,6 +40,7 @@ import { eu5SaveFileUrl } from "./store/types";
 import type { Eu5SaveData, Eu5SaveInput } from "./store/types";
 import { fetchOk } from "@/lib/fetch";
 import type { MapMode, WorldSummary, Eu5DateComponents, Eu5PlayerData } from "@/wasm/wasm_eu5";
+import type { WasmViewportInsets } from "@/wasm/wasm_eu5_map";
 import { log } from "@/lib/log";
 import { toPlaythroughId } from "@/features/campaign/types";
 import type { PlaythroughId } from "@/features/campaign/types";
@@ -125,6 +126,8 @@ export interface AppState {
   hoverDisplayData: DisplayData | null;
   isGeneratingScreenshot: boolean;
   ownerBordersEnabled: boolean;
+  /** The names of realms, religions or markets show on the map. */
+  mapNamesVisible: boolean;
   paletteGradients: PaletteGradients;
   mapModeGradient: GradientConfig | null;
   selectionState: SelectionSummaryData | null;
@@ -216,10 +219,10 @@ export interface AppTriggers {
   stopTimelapse(): void;
   generateScreenshot(fullResolution: boolean): Promise<Blob>;
   toggleOwnerBorders(): Promise<void>;
-  jumpToLocation(
-    locationIdx: number,
-    insets: { left: number; right: number; top: number; bottom: number },
-  ): Promise<void>;
+  setMapNamesVisible(visible: boolean): void;
+  jumpToLocation(locationIdx: number, insets: WasmViewportInsets): Promise<void>;
+  /** Show all of the selected land in the region that the insets leave. */
+  frameSelection(insets: WasmViewportInsets): Promise<void>;
 
   fitWorldRect(rect: MapViewport["viewport"]): Promise<void>;
 }
@@ -276,6 +279,7 @@ export class Eu5UIEngine implements AppEngine {
       hoverDisplayData: null,
       isGeneratingScreenshot: false,
       ownerBordersEnabled: true,
+      mapNamesVisible: true,
       paletteGradients,
       mapModeGradient: null,
       selectionState: null,
@@ -291,6 +295,9 @@ export class Eu5UIEngine implements AppEngine {
       mapViewport: null,
       ...initialState,
     };
+
+    // The map worker outlives a save, so it takes the names setting of each new one.
+    this.gameInstance.showMapNames(this._state.mapNamesVisible);
 
     // Set up hover display data callback
     this.gameInstance.onHoverDisplayUpdate((data) => {
@@ -358,7 +365,14 @@ export class Eu5UIEngine implements AppEngine {
     stopTimelapse: () => this.handleStopTimelapse(),
     generateScreenshot: (fullResolution) => this.handleGenerateScreenshot(fullResolution),
     toggleOwnerBorders: () => this.handleToggleOwnerBorders(),
+    setMapNamesVisible: (visible) => {
+      // The map worker can outlive this engine, and then it follows the next one.
+      if (this.destroyed) return;
+      this.gameInstance.showMapNames(visible);
+      this.updateState(() => ({ mapNamesVisible: visible }));
+    },
     jumpToLocation: (locationIdx, insets) => this.gameInstance.jumpToLocation(locationIdx, insets),
+    frameSelection: (insets) => this.gameInstance.frameSelection(insets),
     fitWorldRect: (rect) => this.gameInstance.fitWorldRect(rect),
   };
 

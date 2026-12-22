@@ -22,8 +22,8 @@ use eu5app::insights::state_efficacy::presentation::StateEfficacyInsightData;
 use eu5app::insights::tax::presentation::{UnrealizedTaxBaseInsightData, WealthInsightData};
 use eu5app::insights::{UnrealizedTaxBaseScope, WealthScope, WorldSummary};
 use eu5app::{
-    CanvasDimensions, Eu5DateComponents, MapChange, MapDirty, MapMode as Eu5MapMode, OpeningView,
-    UiCountryIdx,
+    CanvasDimensions, Eu5DateComponents, LandGroups, MapChange, MapDirty, MapMode as Eu5MapMode,
+    OpeningView, UiCountryIdx,
 };
 use eu5app::{Eu5AnySaveLoader, Eu5LoadedSave};
 use eu5app::{SelectionOp, SelectionSet, SelectionTarget};
@@ -1134,7 +1134,7 @@ impl Eu5App {
         js_sys::Uint32Array::from(raw.as_slice())
     }
 
-    /// Select all locations owned by human-controlled countries and their subjects.
+    /// Select the land of the countries that people play, without their subjects.
     #[wasm_bindgen]
     pub fn select_players(&mut self) -> Result<Ts<MapChangeData>, JsError> {
         map_change_ts(self.app.select_players())
@@ -1207,6 +1207,12 @@ impl Eu5App {
         })
     }
 
+    /// The selected land that is on the map, by owner, for the map to frame.
+    #[wasm_bindgen]
+    pub fn selected_land_groups(&self) -> Result<Ts<LandGroups>, JsError> {
+        into_ts(self.app().selected_land_groups())
+    }
+
     /// Return the GPU color ID needed to center the map at a given location.
     /// Returns None if the location has no map presence (e.g. impassable terrain).
     #[wasm_bindgen]
@@ -1240,6 +1246,18 @@ impl Eu5App {
         self.app()
             .political_default_country_idx()
             .map(|idx| idx.value())
+    }
+
+    /// The names to set on the map, the most important first: those of the
+    /// selection when there is one, or all of them.
+    #[wasm_bindgen]
+    pub fn map_names(&self, all: bool) -> Eu5MapNames {
+        let presenter = self.presenter();
+        Eu5MapNames(if all {
+            presenter.unselected_map_names()
+        } else {
+            presenter.map_names()
+        })
     }
 
     /// Political world scoreboard: top great powers in scope plus player
@@ -1444,6 +1462,29 @@ impl ProjectionPaintData {
     #[wasm_bindgen(getter)]
     pub fn change(&self) -> Result<Ts<MapChangeData>, JsError> {
         into_ts(self.change.clone())
+    }
+}
+
+/// The names on the map. Their land is one buffer, which is quick to copy.
+#[wasm_bindgen]
+#[derive(Debug)]
+pub struct Eu5MapNames(eu5app::map_names::MapNames);
+
+#[wasm_bindgen]
+impl Eu5MapNames {
+    #[wasm_bindgen]
+    pub fn names(&self) -> Result<Vec<Ts<eu5app::map_names::MapName>>, JsError> {
+        vec_into_ts(self.0.names().to_vec())
+    }
+
+    /// The map color ids of the land of each name, in the order of the names.
+    #[wasm_bindgen]
+    pub fn locations(&self) -> Vec<u16> {
+        self.0
+            .locations()
+            .iter()
+            .map(|color| color.value())
+            .collect()
     }
 }
 

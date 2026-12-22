@@ -16,7 +16,7 @@ const bundledGames: Game[] = ["eu4", "eu5"];
 /**
  * `branch` is the Steam beta branch to download; omit it for `public`.
  * `version` names the archive and must match the version the download
- * reports in its launcher settings. Give the full patch version for
+ * records in its game files. Give the full patch version for
  * moving branches (public, open betas) so that each archive records the
  * patch it holds.
  */
@@ -225,7 +225,7 @@ type BuildInfo = {
   app_id: number;
   build_id: number;
   branch: string;
-  /** From the launcher settings; null for games without them (EU5) */
+  /** null if the game files do not record it */
   game_version: string | null;
 };
 
@@ -250,8 +250,7 @@ const archiveBuildFor = async (target: BundleTarget, archiveZipPath: string) => 
 /**
  * Stop when the download is not the patch that the target list names. The
  * public branch moves, so a stale target entry would otherwise archive a
- * newer patch under the old name. Games without launcher settings (EU5)
- * cannot be checked.
+ * newer patch under the old name.
  */
 const verifyDownloadedVersion = async (target: BundleTarget, installDir: string) => {
   const info = await buildInfoFor(target, installDir);
@@ -263,7 +262,7 @@ const verifyDownloadedVersion = async (target: BundleTarget, installDir: string)
   if (info.branch !== labelFor(target)) {
     throw new Error(`Downloaded Steam branch ${info.branch}, expected ${labelFor(target)}`);
   }
-  console.log(`Downloaded build ${info.build_id}, launcher version ${info.game_version ?? "none"}`);
+  console.log(`Downloaded build ${info.build_id}, version ${info.game_version ?? "unknown"}`);
 };
 
 /** Output of `pdx-assets steam-builds`: build IDs keyed by game, then branch */

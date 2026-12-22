@@ -1,9 +1,8 @@
-use crate::asset_compilers::{
-    Eu4AssetCompliler, Eu5AssetCompiler, GameAssetCompiler, PackageOptions,
-};
+use crate::asset_compilers::CompileMode;
+use crate::asset_source::{detect_version, find_sources};
 use crate::bundler::{AssetBundler, AssetManifest};
 use crate::images::RustImageProcessor;
-use crate::{FileAccessTracker, FileProvider, Game, create_provider, steam};
+use crate::{FileAccessTracker, Game, create_provider};
 use anyhow::{Context, Result};
 use clap::Args;
 use std::io::stdout;
@@ -23,7 +22,7 @@ pub struct BundleArgs {
 
     /// Game to bundle (eu4 or eu5). If not specified, attempts to auto-detect from source
     #[clap(long)]
-    game: Option<String>,
+    game: Option<Game>,
 
     /// Version of the source game files. Use only if detection is not possible.
     #[clap(long = "game-version", alias = "version")]
@@ -42,82 +41,33 @@ impl BundleArgs {
             None => PathBuf::from("."),
         };
 
-        // Determine which games to bundle
-        let games_to_process: Vec<(Game, PathBuf)> = match self.game_directory.as_ref() {
-            Some(path) => {
-                // Path provided: detect game from directory
-                let provider = create_provider(path)?;
-                let tracking_provider = FileAccessTracker::new(provider);
-                let game = self.detect_game(&tracking_provider)?;
-                vec![(game, path.clone())]
-            }
-            None => {
-                // No path provided
-                if let Some(game_str) = &self.game {
-                    // --game specified without path: detect specific game from Steam
-                    let game: Game = game_str.parse()?;
-                    let path = steam::detect_steam_game_path(game)?;
-                    vec![(game, path)]
-                } else {
-                    // No path and no --game: detect all installed games from Steam
-                    steam::detect_all_installed_games()?
-                }
-            }
-        };
+        let sources = find_sources(self.game_directory.as_deref(), self.game)?;
 
         // Process each game
-        for (game, game_directory) in games_to_process {
+        for (game, game_directory) in sources {
             println!("\n=== Bundling {} ===\n", game);
 
             let provider = create_provider(&game_directory)?;
+            let version =
+                detect_version(&provider, &game_directory, game, self.version.as_deref())?;
+
             let tracking_provider = FileAccessTracker::new(provider);
-
-            let version = crate::asset_source::detect_version(
+            // Pack the launcher settings: they give the version of the bundle.
+            crate::launcher::raw_version(&tracking_provider)?;
+            game.compile_assets(
                 &tracking_provider,
-                &game_directory,
-                game,
-                self.version.as_deref(),
-            )?
-            .context("Unable to detect the source game version. Use --game-version")?;
-            let options = PackageOptions {
-                game_version: Some(version),
-                ..PackageOptions::dry_run()
-            };
-            let compilation_output = match game {
-                Game::Eu4 => {
-                    let game_compiler = Eu4AssetCompliler;
-                    game_compiler.compile_assets(
-                        &tracking_provider,
-                        &imaging,
-                        &out_dir,
-                        &options,
-                    )?
-                }
-                Game::Eu5 => {
-                    let game_compiler = Eu5AssetCompiler;
-                    game_compiler.compile_assets(
-                        &tracking_provider,
-                        &imaging,
-                        &out_dir,
-                        &options,
-                    )?
-                }
-                game => anyhow::bail!(
-                    "Asset bundling is not supported for {}. Use fetch-game to download it",
-                    game
-                ),
-            };
+                &imaging,
+                &version,
+                &out_dir,
+                CompileMode::Trace,
+            )?;
 
-            let zip_filename = format!("{}-{}.zip", game, compilation_output.game_version);
+            let zip_filename = format!("{game}-{version}.zip");
 
             // Extract tracked file access
             let accessed_files = tracking_provider.get_accessed_files();
 
-            let manifest = AssetManifest::new(
-                compilation_output.game_version,
-                game_directory.clone(),
-                accessed_files,
-            );
+            let manifest = AssetManifest::new(version, game_directory.clone(), accessed_files);
 
             {
                 let out = stdout().lock();
@@ -152,15 +102,5 @@ impl BundleArgs {
         }
 
         Ok(ExitCode::SUCCESS)
-    }
-
-    fn detect_game<P: FileProvider>(&self, provider: &FileAccessTracker<P>) -> Result<Game> {
-        // If explicitly specified, use that
-        if let Some(game_str) = &self.game {
-            game_str.parse()
-        } else {
-            // Auto-detect based on file structure
-            Game::detect(provider)
-        }
     }
 }
