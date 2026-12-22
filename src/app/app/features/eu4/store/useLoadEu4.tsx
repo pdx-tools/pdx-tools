@@ -142,12 +142,15 @@ async function loadEu4Save(
       .catch(async (error: unknown) => {
         const entry = entryOf();
         if (save.kind !== "file" || !entry?.kept || entry.file === save.file) throw error;
+        // The worker can be at the save that the player opened since.
+        signal.throwIfAborted();
         await worker.fetchData(save, entry.file);
+        signal.throwIfAborted();
         return parse();
       })
       .catch((error: unknown) => {
         const entry = entryOf();
-        if (entry) localSaveRegistry.parseFailed(entry.id);
+        if (entry && !signal.aborted) localSaveRegistry.parseFailed(entry.id);
         throw error;
       });
 
