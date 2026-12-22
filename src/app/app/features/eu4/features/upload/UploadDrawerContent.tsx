@@ -35,14 +35,16 @@ export const UploadDrawerContent = () => {
   // Another save would clear the choice.
   useEffect(holdMap, []);
   const ofOpen = run !== null && run.openId === open?.id;
-  const report = ofOpen && !isUploading(run) ? run : null;
+  const ended = run !== null && !isUploading(run);
+  // Saves that were not sent matter whatever save is open now.
+  const report = ended && (ofOpen || run.uploaded < run.items.length) ? run : null;
   return (
     <div className="flex flex-col gap-3" ref={sideBarContainerRef}>
-      {report && <UploadReport run={report} />}
+      {report && <UploadReport run={report} named={!ofOpen} />}
 
       {open !== null &&
         (hasPermission(session, "savefile:create") ? (
-          <UploadForm key={open.id} saves={saves} report={report} />
+          <UploadForm key={open.id} saves={saves} report={ofOpen ? report : null} />
         ) : (
           <Button asChild variant="primary" className="w-48 justify-center self-center">
             <a href={steamLoginHref()}>Log in to upload</a>
@@ -62,18 +64,21 @@ export const UploadDrawerContent = () => {
 const uploadOf = ({ items, uploaded, openId, latest }: UploadRun) =>
   items[uploaded - 1]?.id === openId ? (latest?.saveId ?? null) : null;
 
-/** How the last run ended. */
-function UploadReport({ run }: { run: UploadRun }) {
+/** How the last run ended. The unsent saves of a run of another save, or of many, are named. */
+function UploadReport({ run, named }: { run: UploadRun; named: boolean }) {
   const { items, uploaded, latest, error } = run;
-  const uploadId = uploadOf(run);
+  // The link would be to a save that is not on screen.
+  const uploadId = named ? null : uploadOf(run);
   const single = items.length === 1;
+  const unsent = [...new Set([items[uploaded], items.at(-1)].map((x) => x?.file.name))];
   const variant = error !== null ? "error" : single && latest?.existed ? "info" : "success";
   let text;
-  if (error !== null) {
-    const where = single ? "" : `Upload stopped at ${uploaded + 1} of ${items.length}: `;
-    text = where + getErrorMessage(error);
+  if (uploaded < items.length) {
+    const where = single ? "" : `Uploaded ${uploaded} of ${items.length} saves. `;
+    const what = single && !named ? "" : `Not uploaded: ${unsent.join(" to ")}. `;
+    text = where + what + (error === null ? "" : getErrorMessage(error));
   } else if (!single) {
-    text = `Uploaded ${uploaded === items.length ? uploaded : `${uploaded} of ${items.length}`} saves.`;
+    text = `Uploaded ${uploaded} saves.`;
   } else {
     text = latest?.existed ? "This save is already uploaded." : "Save successfully uploaded!";
   }
