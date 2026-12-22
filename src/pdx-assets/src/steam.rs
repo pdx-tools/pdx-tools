@@ -1,31 +1,55 @@
-use crate::Game;
+use crate::{FileProvider, Game, SteamBuildInfo, parse_app_manifest};
 use anyhow::{Context, Result};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-/// Find a game in the Steam libraries.
-pub fn detect_steam_game_path(game: Game) -> Result<PathBuf> {
-    let steam_path = detect_steam_path().context("Failed to find Steam")?;
-    find_game(&library_paths(&steam_path)?, game).with_context(|| {
-        format!("{game} was not found in the Steam libraries. Supply its source path")
-    })
-}
+/// Find which of the games are installed, in `PDX_GAMES_DIR` if it is set or
+/// else in the Steam libraries.
+pub fn installed_games(games: &[Game]) -> Result<Vec<(Game, PathBuf)>> {
+    if let Some(dir) = std::env::var_os("PDX_GAMES_DIR").filter(|dir| !dir.is_empty()) {
+        return Ok(find_in_directory(Path::new(&dir), games));
+    }
 
-/// Find installed games that have an asset compiler.
-pub fn detect_all_installed_games() -> Result<Vec<(Game, PathBuf)>> {
     let steam_path = detect_steam_path().context("Failed to find Steam")?;
     let libraries = library_paths(&steam_path)?;
-    let games: Vec<_> = [Game::Eu4, Game::Eu5]
-        .into_iter()
-        .filter_map(|game| find_game(&libraries, game).map(|path| (game, path)))
-        .collect();
-    anyhow::ensure!(
-        !games.is_empty(),
-        "No EU4 or EU5 installation was found. Supply a game directory or an asset bundle"
-    );
-    Ok(games)
+    Ok(games
+        .iter()
+        .filter_map(|&game| find_game(&libraries, game).map(|path| (game, path)))
+        .collect())
 }
 
-fn library_paths(steam_path: &std::path::Path) -> Result<Vec<PathBuf>> {
+/// Find games in a directory with a subdirectory for each game, such as `eu5`.
+fn find_in_directory(dir: &Path, games: &[Game]) -> Vec<(Game, PathBuf)> {
+    games
+        .iter()
+        .map(|&game| (game, dir.join(game.to_string())))
+        .filter(|(game, path)| {
+            Game::detect(&crate::DirectoryProvider::new(path)).ok() == Some(*game)
+        })
+        .collect()
+}
+
+/// Read the Steam build from the app manifest. The manifest is in the source
+/// if fetch-game created it, otherwise it is in the Steam library that
+/// contains the game directory. A missing or invalid manifest gives `None`.
+pub fn steam_build<P: FileProvider + ?Sized>(
+    provider: &P,
+    source: &Path,
+    game: Game,
+) -> Option<SteamBuildInfo> {
+    let name = format!("appmanifest_{}.acf", game.steam_app_id());
+    let manifest = provider
+        .read_to_string(&format!("steamapps/{name}"))
+        .ok()
+        .or_else(|| {
+            // The source can be a link into the library.
+            let source = source.canonicalize().ok()?;
+            let steamapps = source.parent()?.parent()?;
+            std::fs::read_to_string(steamapps.join(&name)).ok()
+        })?;
+    parse_app_manifest(&manifest).ok()
+}
+
+fn library_paths(steam_path: &Path) -> Result<Vec<PathBuf>> {
     let mut libraries = vec![steam_path.to_path_buf()];
     let folders = steam_path.join("steamapps/libraryfolders.vdf");
     if folders.is_file() {
@@ -69,8 +93,7 @@ fn find_game(libraries: &[PathBuf], game: Game) -> Option<PathBuf> {
         // On macOS, the game executable is inside the app bundle.
         // Detect the game by its data files in this directory.
         let provider = crate::DirectoryProvider::new(&path);
-        (game.is_installation(&provider) || Game::detect(&provider).ok() == Some(game))
-            .then_some(path)
+        (Game::detect(&provider).ok() == Some(game)).then_some(path)
     })
 }
 
@@ -131,6 +154,18 @@ fn detect_steam_path_linux() -> Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finds_only_the_games_that_a_games_directory_has() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("eu4")).unwrap();
+        std::fs::create_dir_all(dir.path().join("eu5/binaries")).unwrap();
+        std::fs::write(dir.path().join("eu5/binaries/eu5.exe"), b"").unwrap();
+        assert_eq!(
+            find_in_directory(dir.path(), &[Game::Eu4, Game::Eu5]),
+            [(Game::Eu5, dir.path().join("eu5"))]
+        );
+    }
 
     #[test]
     fn finds_a_game_in_an_additional_library_using_its_manifest() {

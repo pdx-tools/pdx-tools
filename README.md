@@ -27,19 +27,24 @@ If you'd like to contribute, you've come to the right place! This README should 
 ### Setup Instructions
 
 1. Install [mise](https://mise.jdx.dev/). It manages the tool versions used by this repo, and the development tasks install the project dependencies. See [mise install instructions](https://mise.jdx.dev/installing-mise.html#installation-methods). Windows users with winget can run:
+
    ```cmd
    winget install jdx.mise --version 2026.9.17
    ```
 
-2. For EU4 or EU5 development, compile browser assets from your installed game files. Skip this step when developing support for other games.
-   ```bash
-   mise run assets:compile
-   ```
-3. Start the full development environment:
+2. Start the full development environment:
    ```bash
    mise run dev
    ```
    Open [http://localhost:3001](http://localhost:3001).
+
+No game is required. If EU4 or EU5 is installed through Steam, `mise run dev` compiles the game files that their save pages need, and compiles them again after a game update. Saves from the other games work without game files.
+
+To compile a single directory or bundle, supply its path. `mise run dev` does not replace these assets:
+
+```bash
+mise run assets:compile "/path/to/Europa Universalis V"
+```
 
 ### Dev Container
 

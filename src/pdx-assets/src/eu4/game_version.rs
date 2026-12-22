@@ -1,12 +1,4 @@
-use crate::FileProvider;
-use anyhow::{Context, Result, bail};
-
-pub fn extract_game_version<P: FileProvider + ?Sized>(provider: &P) -> Result<String> {
-    let raw_version =
-        crate::launcher::raw_version(provider)?.context("unable to read launcher-settings.json")?;
-    let major_minor: Vec<_> = raw_version.split('.').take(2).collect();
-    Ok(major_minor.join("."))
-}
+use anyhow::{Result, bail};
 
 /// The minor of an EU4 1.x version, like 37 of `1.37` or `v1.37.2`
 pub fn parse_minor(version: &str) -> Result<u16> {
