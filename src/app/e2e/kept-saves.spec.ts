@@ -93,6 +93,8 @@ test("a range of the open line is uploaded, also while an uploaded save is open"
   await expect(running).toBeHidden();
 
   await page.getByRole("button", { name: /^Save, 1547 Mar 5/ }).click();
+  // The step leaves the page of the upload, which would close the sheet.
+  await expect(savesOf(page)).toHaveAccessibleName(/^Save 3 of 3/);
   await clickSideBar(page, "Upload save");
   await expect(sheet.getByText("Uploaded 2 saves.")).toBeVisible();
   await expect(sheet.getByRole("button", { name: /^Upload/ })).toBeHidden();
