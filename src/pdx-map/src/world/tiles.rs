@@ -44,6 +44,16 @@ impl WorldTiles {
         builder.finish()
     }
 
+    /// The most words that the tiles of a world can take: a table entry for
+    /// each, and the block of a tile with 256 locations. Its 8-bit indices
+    /// and full palette are larger than a block of 16-bit pixels.
+    pub(crate) fn max_words(hemisphere: HemisphereSize<u32>) -> u64 {
+        let world = hemisphere.world();
+        let tile = TILE as u32;
+        let tiles = u64::from(world.width.div_ceil(tile)) * u64::from(world.height.div_ceil(tile));
+        tiles * (1 + 64 + 128)
+    }
+
     /// Tiles from their words, as [`WorldTiles::words`] gave them. The table
     /// is checked here, and every pixel when the tiles are decoded.
     pub fn from_words(

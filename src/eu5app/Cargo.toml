@@ -22,7 +22,7 @@ eu5save = { workspace = true }
 highway = { workspace = true }
 image = { workspace = true, features = ["png"], optional = true }
 jomini = { workspace = true, features = ["zstd_c"] }
-pdx-map = { workspace = true, default-features = false }
+pdx-map = { workspace = true, default-features = false, features = ["bundle"] }
 pdx-zstd = { workspace = true }
 rawzip = { workspace = true }
 regex = { workspace = true, optional = true }

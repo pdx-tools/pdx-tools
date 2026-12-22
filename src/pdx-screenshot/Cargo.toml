@@ -29,6 +29,7 @@ eu5 = [
     "dep:pdx-zstd",
     "dep:pdx-tokens",
     "dep:webp",
+    "pdx-map?/bundle",
     "pdx-map?/render",
     "pdx-map?/date-layer",
     "pdx-map?/tracing",

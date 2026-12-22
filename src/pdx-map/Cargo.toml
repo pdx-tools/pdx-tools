@@ -5,6 +5,8 @@ edition = "2024"
 
 [features]
 default = ["render", "interaction"]
+# Read the zip that games keep their map in
+bundle = ["dep:pdx-zstd", "dep:rawzip", "dep:thiserror"]
 interaction = []
 render = ["dep:wgpu", "dep:futures-channel"]
 tracing = ["dep:tracing"]
@@ -17,12 +19,21 @@ webgl = ["render", "wgpu/webgl"]
 bitcode = { workspace = true }
 bytemuck = { workspace = true, features = ["derive"] }
 futures-channel = { workspace = true, optional = true }
+pdx-zstd = { workspace = true, optional = true }
+rawzip = { workspace = true, optional = true }
 serde = { workspace = true, features = ["derive"] }
+thiserror = { workspace = true, optional = true }
 tracing = { workspace = true, optional = true }
 wgpu = { workspace = true, optional = true }
 
+[[test]]
+name = "map_memory"
+required-features = ["bundle"]
+
 [dev-dependencies]
 image = { workspace = true, features = ["bmp", "png"] }
+pdx-zstd = { workspace = true }
+rawzip = { workspace = true }
 tokio = { workspace = true, features = ["rt"] }
 winit = { workspace = true }
 

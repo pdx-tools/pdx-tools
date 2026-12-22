@@ -410,7 +410,10 @@ version = "0.1.0"
 dependencies = [
  "bitcode",
  "bytemuck",
+ "pdx-zstd",
+ "rawzip",
  "serde",
+ "thiserror 2.0.21",
  "wasm-bindgen",
 ]
 
