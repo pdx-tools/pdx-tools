@@ -3,7 +3,7 @@ import { createColumnHelper } from "@/lib/tanstack-table";
 import type { GoodMarketRow, GoodProducerRow, GoodProductionData, GoodRef } from "@/wasm/wasm_eu5";
 import { Eu5DataTable, GameSegmented, SectionTitle } from "../../components";
 import { Figure } from "../../components/Figure";
-import { formatFixed, formatPercent } from "../../numberFormatting";
+import { formatExactPercent, formatFixed, formatPercent } from "../../numberFormatting";
 import { InsightReadout, InsightReadoutSkeleton, ReadoutFigure } from "../InsightReadout";
 import { Eu5InsightEmptyState, Eu5InsightErrorState } from "../Eu5InsightState";
 import { CountryLink, MarketLink } from "../profiles/EntityLink";
@@ -44,7 +44,7 @@ export function GoodProduction({ good, origin }: { good: GoodRef; origin?: GoodO
         <InsightReadoutSkeleton />
       ) : data && !data.recorded ? (
         <ProductionUnrecorded />
-      ) : !data ? (
+      ) : !data || data.worldUnits === 0 ? (
         <Eu5InsightEmptyState title={`No one made ${good.name} last month.`} body={null} />
       ) : (
         <GoodProductionContent data={data} origin={origin} />
@@ -195,6 +195,7 @@ function MarketsTable({ data, origin, selectedOnly }: GoodTableProps) {
         meta: Eu5DataTable.meta({
           headerLabel: "% of world",
           variant: "num",
+          exact: formatExactPercent,
           width: 100,
         }),
         cell: (info) => <PercentCell ratio={info.getValue()} />,
@@ -268,6 +269,7 @@ function CountriesTable({ data, origin, selectedOnly }: GoodTableProps) {
         meta: Eu5DataTable.meta({
           headerLabel: "% of world",
           variant: "num",
+          exact: formatExactPercent,
           width: 100,
         }),
         cell: (info) => <PercentCell ratio={info.getValue()} />,

@@ -90,7 +90,8 @@ export type MarketsView = "goods" | "population" | "production";
  * one, or widening it, keeps what the user was looking at.
  */
 const PROFILE_TAB_OF_VIEW: Record<MarketsView, Partial<Record<ProfileTabKind, string>>> = {
-  goods: { market: "overview" },
+  // No country tab shows supply and demand, so a country opens on its first
+  goods: { market: "overview", country: "overview" },
   production: { market: "production", country: "production" },
   population: { market: "population", country: "population" },
 };

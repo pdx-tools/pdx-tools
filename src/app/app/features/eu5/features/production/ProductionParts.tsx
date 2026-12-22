@@ -15,7 +15,7 @@ import { Figure } from "../../components/Figure";
 import { Eu5InsightEmptyState } from "../Eu5InsightState";
 import { Eu5Icon } from "../../components/icons/Eu5Icon";
 import type { Eu5MapHoverTarget } from "../../useEu5MapHoverTarget";
-import { formatFixed, formatPercent, formatRank } from "../../numberFormatting";
+import { formatExactPercent, formatFixed, formatPercent, formatRank } from "../../numberFormatting";
 import { goodProfileEntry, usePanelNav, useTableExpanded } from "../profiles/PanelNavContext";
 import type { GoodOrigin, ProductionBasis } from "../profiles/PanelNavContext";
 
@@ -534,6 +534,7 @@ export function ProductionGoodsTable({
               meta: Eu5DataTable.meta({
                 headerLabel: "% of world",
                 variant: "num",
+                exact: formatExactPercent,
                 width: 100,
               }),
               // A page's own goods carry their rank, muted after the share

@@ -8,7 +8,7 @@ import type {
 } from "@/wasm/wasm_eu5";
 import { Eu5DataTable, SectionTitle } from "../../components";
 import { Figure } from "../../components/Figure";
-import { formatPercent } from "../../numberFormatting";
+import { formatExactPercent, formatPercent } from "../../numberFormatting";
 import { InsightReadout, InsightReadoutSkeleton, ReadoutFigure } from "../InsightReadout";
 import { Eu5InsightEmptyState, Eu5InsightErrorState } from "../Eu5InsightState";
 import { CountryLink, MarketLink } from "../profiles/EntityLink";
@@ -156,7 +156,12 @@ function valueColumns<T extends EntityValue & { topGoods: ProductionCountryRow["
     helper.accessor((row) => row.share, {
       id: "share",
       sortFn: "basic",
-      meta: Eu5DataTable.meta({ headerLabel: shareLabel, variant: "num", width: 124 }),
+      meta: Eu5DataTable.meta({
+        headerLabel: shareLabel,
+        variant: "num",
+        width: 124,
+        exact: formatExactPercent,
+      }),
       cell: (info) => <PercentCell ratio={info.getValue()} />,
     }),
     helper.accessor((row) => row.goodCount, {
