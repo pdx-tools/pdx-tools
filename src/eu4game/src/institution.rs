@@ -1,18 +1,18 @@
 use crate::{game::Game, modifiers::ModifierSourceKind};
 use eu4save::models::{Country, GameState, Province};
 
-/// An institution of a game version, like `feudalism`, from
-/// [`Game::institutions`]
+/// An institution of a save, like `feudalism`, from [`Game::institutions`]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Institution<'a> {
-    name: &'a str,
+    name: Option<&'a str>,
     /// Its position in the order of [`Game::institutions`], by which saves
     /// list institutions
     index: usize,
 }
 
 impl<'a> Institution<'a> {
-    pub fn name(&self) -> &'a str {
+    /// None for one that a mod adds
+    pub fn name(&self) -> Option<&'a str> {
         self.name
     }
 
@@ -33,10 +33,17 @@ impl<'a> Institution<'a> {
 }
 
 impl<'a> Game<'a> {
-    /// The institutions in the order of the game files
-    pub fn institutions(&self) -> impl Iterator<Item = Institution<'a>> + use<'a> {
+    /// The institutions of a save: those of the game version in the order of
+    /// the game files, then any that a mod adds
+    pub fn institutions(
+        &self,
+        save: &GameState,
+    ) -> impl Iterator<Item = Institution<'a>> + use<'a> {
         let names = self.modifiers().numbered(ModifierSourceKind::Institution);
         names
+            .map(Some)
+            .chain(std::iter::repeat(None))
+            .take(save.institutions.len())
             .enumerate()
             .map(|(index, name)| Institution { name, index })
     }

@@ -1036,27 +1036,28 @@ fn adjustments_flow_into_breakdown_and_institutions() {
     );
 }
 
-/// Provinces are pushed for the last institution to spawn, the eighth here,
-/// and a country may embrace an institution without the ones before
+/// Provinces are pushed for the last institution to spawn, here one that a mod
+/// adds to the eight of the game, and a country may embrace an institution
+/// without the ones before
 #[test]
 fn late_institutions() {
     let tag = CountryTag::new(*b"LIT");
     let id = ProvinceId::from(1935);
     let ws = edited("Lippe.eu4", |game| {
-        game.institutions = vec![1; 8];
+        game.institutions = vec![1; 9];
         for (_, country) in game.countries.iter_mut().filter(|x| x.0 == tag) {
-            country.institutions = vec![1, 0, 1, 1, 1, 1, 1, 0];
+            country.institutions = vec![1, 0, 1, 1, 1, 1, 1, 1, 0];
         }
         let provinces = game.provinces.values_mut();
         for province in provinces.filter(|x| x.owner == Some(tag)) {
-            province.institutions = vec![100.0; 8];
+            province.institutions = vec![100.0; 9];
         }
-        game.provinces.get_mut(&id).unwrap().institutions[7] = 40.0;
+        game.provinces.get_mut(&id).unwrap().institutions[8] = 40.0;
     });
     let lithuania = ws.query().save_country(&tag).unwrap();
     let country = ws.country_institutions(lithuania, 0.0, None, false, &HashMap::new());
-    assert_eq!(country.institutions_embraced, 6);
-    assert_eq!(country.institutions_available, 8);
+    assert_eq!(country.institutions_embraced, 7);
+    assert_eq!(country.institutions_available, 9);
     let push = country.dev_push.iter();
     let push: Vec<_> = push
         .map(|x| (x.province_id, x.current_institution_progress))

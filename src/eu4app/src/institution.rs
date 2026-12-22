@@ -237,7 +237,7 @@ impl Eu4Workspace<'_> {
         let SaveCountry { tag, country, .. } = save_country;
 
         let state = &self.query.save().game;
-        let institutions = || self.game.institutions();
+        let institutions = || self.game.institutions(state);
         let spawned: Vec<_> = institutions().filter(|x| x.has_spawned(state)).collect();
         let embraced = institutions().filter(|x| x.is_embraced(country));
 

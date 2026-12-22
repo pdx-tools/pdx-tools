@@ -176,9 +176,11 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
         self.advisors(&mut sink, country);
         self.ruler_personalities(&mut sink, country);
         self.religion(&mut sink, tag, country);
-        for institution in self.ws.game.institutions() {
-            if institution.is_embraced(country) {
-                sink.source(Kind::Institution, institution.name(), countrywide);
+        for institution in self.ws.game.institutions(&self.ws.query.save().game) {
+            if let Some(name) = institution.name()
+                && institution.is_embraced(country)
+            {
+                sink.source(Kind::Institution, name, countrywide);
             }
         }
         self.hegemonies(&mut sink, tag);

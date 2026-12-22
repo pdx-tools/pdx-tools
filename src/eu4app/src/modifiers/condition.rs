@@ -258,7 +258,10 @@ impl<'g> ModifierResolver<'_, 'g> {
             ConditionOperand::Province(id) => Some(id),
             _ => None,
         };
-        let institution = || self.ws.game.institutions().find(|x| x.name() == string);
+        let institution = || {
+            let mut institutions = self.ws.game.institutions(&save.game);
+            institutions.find(|x| x.name() == Some(string))
+        };
         let at_least = |value: f32| Truth::from(fixed(value) >= number);
 
         // Scope independent atoms
