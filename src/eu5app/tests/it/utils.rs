@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::LazyLock;
 
 use eu5app::game_data::Localization;
-use eu5app::game_data::game_install::Eu5GameInstall;
+use eu5app::game_data::game_install::open_source_bundle;
 use eu5app::{Eu5SaveLoader, Eu5Workspace};
 use eu5save::{BasicTokenResolver, Eu5File};
 use highway::HighwayHash;
@@ -62,13 +62,12 @@ pub fn build_workspace<'bump>(
     let bundle_path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../assets/game-bundles")
         .join(format!("eu5-{}.{}.zip", version.major, version.minor));
-    let install = Eu5GameInstall::open(&bundle_path).unwrap_or_else(|e| {
+    let (game_data, localization) = open_source_bundle(&bundle_path).unwrap_or_else(|e| {
         panic!(
             "{}: {e}; run mise run admin:assets:sync, or add the bundle with mise run admin:assets:publish",
             bundle_path.display()
         )
     });
-    let (_textures, game_data, localization) = install.into_inner();
 
     let gamestate = loader
         .parse_tracked(arena)

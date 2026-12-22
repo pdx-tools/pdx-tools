@@ -7,7 +7,7 @@ edition = "2024"
 workspace = true
 
 [features]
-game-install = ["dep:image", "dep:regex", "dep:walkdir", "jomini/syntax"]
+game-install = ["dep:image", "dep:regex", "jomini/syntax"]
 track-parse = []
 tsify = ["dep:tsify", "dep:wasm-bindgen", "campaign-analysis/tsify"]
 
@@ -30,7 +30,6 @@ serde = { workspace = true, features = ["derive"] }
 thiserror = { workspace = true }
 tracing = { workspace = true }
 tsify = { workspace = true, optional = true }
-walkdir = { workspace = true, optional = true }
 wasm-bindgen = { workspace = true, optional = true }
 
 [[test]]

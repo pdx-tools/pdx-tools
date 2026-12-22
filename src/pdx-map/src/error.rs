@@ -14,9 +14,7 @@ impl RenderError {
 /// Surface texture acquisition errors
 #[derive(Debug)]
 pub enum SurfaceError {
-    Timeout,
-    Occluded,
-    Outdated,
+    /// The surface is gone, and the map needs a renderer on a new one
     Lost,
     Validation,
 }
@@ -24,9 +22,6 @@ pub enum SurfaceError {
 impl fmt::Display for SurfaceError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            SurfaceError::Timeout => write!(f, "timeout acquiring surface texture"),
-            SurfaceError::Occluded => write!(f, "surface is occluded"),
-            SurfaceError::Outdated => write!(f, "surface configuration is outdated"),
             SurfaceError::Lost => write!(f, "surface has been lost"),
             SurfaceError::Validation => write!(f, "surface validation error"),
         }
@@ -99,6 +94,12 @@ impl std::error::Error for RenderError {
             RenderErrorKind::MapRange(e) => Some(e),
             RenderErrorKind::TargetSize { .. } => None,
         }
+    }
+}
+
+impl From<SurfaceError> for RenderError {
+    fn from(err: SurfaceError) -> Self {
+        Self::new(RenderErrorKind::Surface(err))
     }
 }
 

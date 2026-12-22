@@ -20,4 +20,11 @@ Ships support for:
 
 Designed for efficient serialization of location colors and state across memory boundaries (eg: web workers), allowing the complete decoupling of the renderer from the application logic.
 
+To see a map in a native window, run the [`window`](examples/window.rs) example. It draws a generated map, or the color-coded map image of a game:
+
+```sh
+cargo run -p pdx-map --example window
+cargo run -p pdx-map --example window -- "Europa Universalis IV/map/provinces.bmp"
+```
+
 pdx-map requires that the color-coded locations texture be split into west and east halves to avoid exceeding common GPU max texture limits.

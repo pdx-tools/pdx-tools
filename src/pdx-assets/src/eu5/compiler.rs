@@ -118,7 +118,7 @@ where
 
     let textures = texture_builder.build()?;
 
-    let topology = textures.textures().world().build_topology_index();
+    let topology = textures.world().build_topology_index();
 
     // Create location data with color awareness
     let locations = textures.location_aware(raw_game_data.locations);
@@ -172,14 +172,14 @@ where
         let writer = std::io::BufWriter::new(output);
         let mut archive = rawzip::ZipArchiveWriter::new(writer);
 
-        let max_location_index = textures.textures().world().max_location_index().value();
+        let max_location_index = textures.world().max_location_index().value();
         write_entry(
             &mut archive,
             "world_meta.bin",
             &bitcode::encode(&WorldMetadata::new(max_location_index)),
         )?;
 
-        let tiles = WorldTiles::from_rows(textures.textures().world().as_rows());
+        let tiles = WorldTiles::from_rows(textures.world().as_rows());
         write_entry(&mut archive, TILES_ENTRY, &tiles.to_le_bytes())?;
 
         archive.finish()?

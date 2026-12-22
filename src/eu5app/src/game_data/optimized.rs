@@ -235,7 +235,7 @@ where
     }
 
     /// Load the precomputed max location index, when present.
-    pub fn load_max_location_index(&self) -> Result<Option<R16>, GameDataError> {
+    fn load_max_location_index(&self) -> Result<Option<R16>, GameDataError> {
         let Some((meta_bytes, wayfinder)) = self.world_meta else {
             return Ok(None);
         };
@@ -262,18 +262,6 @@ where
             });
         }
         Ok(BundleMap { tiles, index })
-    }
-
-    /// Load both hemispheres whole.
-    pub fn load_hemispheres(&self) -> Result<(Vec<R16>, Vec<R16>), GameDataError> {
-        let len = crate::hemisphere_size().area() as usize;
-        let mut west = Vec::with_capacity(len);
-        let mut east = Vec::with_capacity(len);
-        self.load_tiles()?.for_each_band(|rows| {
-            west.extend_from_slice(rows.west());
-            east.extend_from_slice(rows.east());
-        })?;
-        Ok((west, east))
     }
 
     /// The tiles, with their table checked. The entry must hold exactly

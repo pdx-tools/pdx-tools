@@ -1251,47 +1251,19 @@ impl SurfaceMapRenderer {
         self.frame.invalidate();
     }
 
-    /// Draw `bounds`, whether or not a frame is due. A failed frame stays
-    /// due.
+    /// Draw `bounds`, whether or not a frame is due.
+    ///
+    /// The frame stays due when it fails, and also when it is skipped because
+    /// the surface has no texture to draw on, as for a minimized or covered
+    /// window. Draw a skipped frame again on the next window event, not in a
+    /// loop.
     #[cfg_attr(
         feature = "tracing",
         tracing::instrument(name = "pdx-map.render", skip(self), level = "trace", fields(%bounds))
     )]
     pub fn render(&mut self, bounds: ViewportBounds) -> Result<(), RenderError> {
-        self.draw_frame(bounds)?;
-        self.frame.drawn(bounds);
-        Ok(())
-    }
-
-    fn draw_frame(&mut self, bounds: ViewportBounds) -> Result<(), RenderError> {
-        let output = match self.surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(t)
-            | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
-            wgpu::CurrentSurfaceTexture::Timeout => {
-                return Err(RenderError::new(RenderErrorKind::Surface(
-                    SurfaceError::Timeout,
-                )));
-            }
-            wgpu::CurrentSurfaceTexture::Occluded => {
-                return Err(RenderError::new(RenderErrorKind::Surface(
-                    SurfaceError::Occluded,
-                )));
-            }
-            wgpu::CurrentSurfaceTexture::Outdated => {
-                return Err(RenderError::new(RenderErrorKind::Surface(
-                    SurfaceError::Outdated,
-                )));
-            }
-            wgpu::CurrentSurfaceTexture::Lost => {
-                return Err(RenderError::new(RenderErrorKind::Surface(
-                    SurfaceError::Lost,
-                )));
-            }
-            wgpu::CurrentSurfaceTexture::Validation => {
-                return Err(RenderError::new(RenderErrorKind::Surface(
-                    SurfaceError::Validation,
-                )));
-            }
+        let Some(output) = self.acquire_texture()? else {
+            return Ok(());
         };
         let format = output.texture.format();
         let size = PhysicalSize::new(output.texture.width(), output.texture.height());
@@ -1335,7 +1307,30 @@ impl SurfaceMapRenderer {
         queue.submit(Some(encoder.finish()));
         queue.present(output);
 
+        self.frame.drawn(bounds);
         Ok(())
+    }
+
+    /// The texture of the next frame, or `None` when the surface has none to
+    /// give for now
+    fn acquire_texture(&self) -> Result<Option<wgpu::SurfaceTexture>, RenderError> {
+        use wgpu::CurrentSurfaceTexture as Current;
+
+        let mut current = self.surface.get_current_texture();
+        if matches!(current, Current::Outdated) {
+            self.surface
+                .configure(self.scene.device(), &self.surface_config);
+            current = self.surface.get_current_texture();
+        }
+
+        match current {
+            Current::Success(texture) | Current::Suboptimal(texture) => Ok(Some(texture)),
+            // Still outdated when the window has a size that `resize` has yet
+            // to be told
+            Current::Timeout | Current::Occluded | Current::Outdated => Ok(None),
+            Current::Lost => Err(SurfaceError::Lost.into()),
+            Current::Validation => Err(SurfaceError::Validation.into()),
+        }
     }
 
     /// Add a layer drawn over the map, visible until hidden
