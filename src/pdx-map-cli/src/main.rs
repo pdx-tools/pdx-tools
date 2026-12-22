@@ -218,7 +218,11 @@ fn main() -> Result<()> {
     );
 
     let start = Instant::now();
-    let gpu = pdx_map::GpuContext::new().context("Failed to initialize GPU context")?;
+    let gpu = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .context("Failed to build single-threaded Tokio runtime")?
+        .block_on(pdx_map::GpuContext::new())
+        .context("Failed to initialize GPU context")?;
     println!(
         "Initialized GPU context ({:.2}s)",
         start.elapsed().as_secs_f64()

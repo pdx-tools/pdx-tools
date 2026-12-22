@@ -1,6 +1,6 @@
 use pdx_map::{
     GpuColor, GpuContext, GpuLocationIdx, HeadlessMapRenderer, LocationArrays, LocationFlags,
-    LocationId, ViewportBounds,
+    LocationId,
 };
 
 use super::save::ParsedSave;
@@ -135,7 +135,7 @@ pub fn render_screenshot(
     renderer.update_locations(&location_arrays);
 
     let viewport_data = renderer
-        .capture_viewport(ViewportBounds::new(viewport), map_image_size)
+        .capture_viewport(viewport.as_f32(), map_image_size)
         .map_err(ScreenshotError::CaptureViewport)?;
 
     let image_stride = output_size.width as usize * 4;

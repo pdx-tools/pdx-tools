@@ -337,21 +337,18 @@ pub struct GpuContext {
 }
 
 impl GpuContext {
-    /// Open the GPU for headless rendering. Blocks while the driver starts.
+    /// Open the GPU for headless rendering.
     ///
-    /// Browsers open their GPU with [`GpuSurfaceContext::new`], as they cannot
-    /// block.
-    #[cfg(not(target_family = "wasm"))]
+    /// Outside browsers, wgpu starts the driver before its futures return, so
+    /// this blocks the thread that polls it.
     #[cfg_attr(
         feature = "tracing",
         tracing::instrument(name = "pdx-map.gpu.acquire", skip_all, level = "info")
     )]
-    pub fn new() -> Result<Self, RenderError> {
+    pub async fn new() -> Result<Self, RenderError> {
         let instance = Self::create_instance();
-        pollster::block_on(async {
-            let adapter = Self::request_adapter(&instance, None).await?;
-            Self::from_instance_and_adapter(instance, adapter).await
-        })
+        let adapter = Self::request_adapter(&instance, None).await?;
+        Self::from_instance_and_adapter(instance, adapter).await
     }
 
     /// Upload the tiles of a world

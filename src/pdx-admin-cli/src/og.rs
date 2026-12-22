@@ -21,7 +21,11 @@ pub struct OgArgs {
 
 impl OgArgs {
     pub fn run(&self) -> anyhow::Result<ExitCode> {
-        let gpu = pdx_screenshot::GpuContext::new().context("failed to initialize GPU context")?;
+        let gpu = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .context("failed to build tokio runtime")?
+            .block_on(pdx_screenshot::GpuContext::new())
+            .context("failed to initialize GPU context")?;
 
         let save_files: Vec<_> = self
             .files

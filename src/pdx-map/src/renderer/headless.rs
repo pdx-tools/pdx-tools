@@ -77,16 +77,16 @@ impl HeadlessMapRenderer {
         self.scale_factor = scale_factor;
     }
 
-    /// Render a viewport, scaled to fill an image of `size`, with its layers,
-    /// and read back the bytes. Blocks until the GPU is done.
-    #[cfg_attr(feature = "tracing", tracing::instrument(name = "pdx-map.headless.capture-viewport", skip(self), fields(bounds = %bounds)))]
+    /// Render `rect` of the world, scaled to fill an image of `size`, with its
+    /// layers, and read back the bytes. Blocks until the GPU is done.
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "pdx-map.headless.capture-viewport", skip(self), fields(rect = %rect)))]
     pub fn capture_viewport(
         &mut self,
-        bounds: ViewportBounds,
+        rect: WorldRect<f32>,
         size: PhysicalSize<u32>,
     ) -> Result<PdxBufferView<'_>, RenderError> {
         self.ensure_target(size)?;
-        self.render(bounds, true)
+        self.render(rect, true)
     }
 
     /// Render a rectangle of the world at one pixel per world pixel and
@@ -106,12 +106,8 @@ impl HeadlessMapRenderer {
         let mut image = StitchedImage::new(PhysicalSize::new(rect.size.width, height));
         for &strip in plan.strips() {
             let origin = WorldPoint::new(rect.origin.x + strip.x, rect.origin.y);
-            // The render derives the zoom from the target size
-            let bounds = ViewportBounds::new(WorldRect::new(
-                origin,
-                WorldSize::new(plan.render_width(), height),
-            ));
-            let view = self.render(bounds, false)?;
+            let strip_rect = WorldRect::new(origin, WorldSize::new(plan.render_width(), height));
+            let view = self.render(strip_rect.as_f32(), false)?;
             let strip_bytes = strip.width as usize * 4;
             image.write_strip(strip, view.rows().map(|row| &row[..strip_bytes]));
         }
@@ -160,22 +156,22 @@ impl HeadlessMapRenderer {
         Ok(())
     }
 
-    /// Render `bounds` to the render target and read back the bytes
+    /// Render `rect` to the render target and read back the bytes
     fn render(
         &mut self,
-        bounds: ViewportBounds,
+        rect: WorldRect<f32>,
         draw_layers: bool,
     ) -> Result<PdxBufferView<'_>, RenderError> {
         let target = self.target.as_ref().expect("render target to be created");
         let texture_width = target.width();
         let texture_height = target.height();
 
-        // The zoom level that fits the world bounds into the target.
+        // The zoom level that fits the world rectangle into the target.
         // zoom = logical pixels / world_units
-        let zoom_x = texture_width as f32 / self.scale_factor / bounds.rect.size.width;
-        let zoom_y = texture_height as f32 / self.scale_factor / bounds.rect.size.height;
+        let zoom_x = texture_width as f32 / self.scale_factor / rect.size.width;
+        let zoom_y = texture_height as f32 / self.scale_factor / rect.size.height;
         let render_bounds = ViewportBounds {
-            rect: bounds.rect,
+            rect,
             zoom_level: zoom_x.max(zoom_y),
         };
 

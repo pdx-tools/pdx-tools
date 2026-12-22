@@ -5,8 +5,8 @@ use eu5app::{
 };
 use pdx_map::layers::DateLayer;
 use pdx_map::{
-    GpuContext, GpuWorldTiles, HeadlessMapRenderer, LocationArrays, PhysicalSize, ViewportBounds,
-    WorldPoint, WorldRect, WorldSize,
+    GpuContext, GpuWorldTiles, HeadlessMapRenderer, LocationArrays, PhysicalSize, WorldPoint,
+    WorldRect, WorldSize,
 };
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -174,7 +174,7 @@ fn draw(gpu: &GpuContext, save: PreparedSave) -> Result<Vec<u8>, ScreenshotError
 
     let zoom = OUTPUT_SIZE.width as f32 / viewport.size.width as f32;
     renderer.set_location_borders(should_highlight_individual_locations(zoom));
-    let capture = renderer.capture_viewport(ViewportBounds::new(viewport), OUTPUT_SIZE)?;
+    let capture = renderer.capture_viewport(viewport.as_f32(), OUTPUT_SIZE)?;
     let stride = OUTPUT_SIZE.width as usize * 4;
     let mut rgba = vec![0; OUTPUT_SIZE.area() as usize * 4];
     for (source, destination) in capture.rows().zip(rgba.chunks_exact_mut(stride)) {

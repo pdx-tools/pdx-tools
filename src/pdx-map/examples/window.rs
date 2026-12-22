@@ -159,7 +159,9 @@ impl MapView {
         let window = Arc::new(event_loop.create_window(attributes)?);
         let (logical, physical) = surface_size(window.inner_size(), window.scale_factor());
 
-        let gpu = pollster::block_on(GpuSurfaceContext::new(Arc::clone(&window)))?;
+        let gpu = tokio::runtime::Builder::new_current_thread()
+            .build()?
+            .block_on(GpuSurfaceContext::new(Arc::clone(&window)))?;
         let tiles = gpu.upload_world_tiles(&WorldTiles::from_rows(world.as_rows()));
         let mut map = SurfaceMapRenderer::new(gpu, tiles, physical);
 

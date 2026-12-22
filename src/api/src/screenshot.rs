@@ -4,13 +4,16 @@ use axum::{
     response::IntoResponse,
 };
 use pdx_screenshot::{GpuContext, RenderError, eu4::ScreenshotError};
-use tokio::{sync::OnceCell, task::block_in_place};
+use tokio::{runtime::Handle, sync::OnceCell, task::block_in_place};
 
 /// The GPU that all screenshots share, opened by the first one.
 async fn gpu() -> Result<&'static GpuContext, RenderError> {
     static GPU: OnceCell<GpuContext> = OnceCell::const_new();
-    GPU.get_or_try_init(|| async { block_in_place(GpuContext::new) })
-        .await
+    // The driver starts on the thread that polls the future
+    GPU.get_or_try_init(|| async {
+        block_in_place(|| Handle::current().block_on(GpuContext::new()))
+    })
+    .await
 }
 
 fn error_response(err: ScreenshotError) -> (StatusCode, String) {

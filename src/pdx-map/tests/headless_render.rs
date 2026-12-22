@@ -5,8 +5,8 @@
 use pdx_map::layers::{Label, LabelLayer};
 use pdx_map::{
     GpuColor, GpuContext, HeadlessMapRenderer, HemisphereLength, HemisphereSize, LocationArrays,
-    LocationFlags, LocationId, PhysicalSize, R16, Rect, SpatialIndexBuilder, ViewportBounds,
-    WorldPoint, WorldRect, WorldRows, WorldSize, WorldTiles,
+    LocationFlags, LocationId, PhysicalSize, R16, Rect, SpatialIndexBuilder, WorldPoint, WorldRect,
+    WorldRows, WorldSize, WorldTiles,
 };
 use std::sync::OnceLock;
 
@@ -212,7 +212,14 @@ fn soft_edge(fill: [u8; 3]) -> [u8; 3] {
 /// tests make one device and share it.
 fn shared_gpu() -> Option<GpuContext> {
     static GPU: OnceLock<Option<GpuContext>> = OnceLock::new();
-    GPU.get_or_init(|| GpuContext::new().ok()).clone()
+    GPU.get_or_init(|| {
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(GpuContext::new())
+            .ok()
+    })
+    .clone()
 }
 
 fn render(
@@ -255,8 +262,7 @@ fn render_flagged(
     renderer.set_owner_borders(owner_borders);
     renderer.set_scale_factor(scale_factor);
 
-    let bounds = ViewportBounds::new(rect);
-    let buffer = renderer.capture_viewport(bounds, surface).unwrap();
+    let buffer = renderer.capture_viewport(rect.as_f32(), surface).unwrap();
     let rgba: Vec<u8> = buffer.rows().flat_map(|r| r.iter().copied()).collect();
     Some(Frame {
         width: surface.width,
@@ -580,9 +586,10 @@ fn focused_outline_looks_past_the_owner_edge() {
             renderer.set_interaction_mask(LocationFlags::FOCUSED);
             renderer.set_owner_borders(owner_borders);
             renderer.set_scale_factor(2.0);
-            let bounds = ViewportBounds::new(full_world());
             let surface = PhysicalSize::new(HEMI_W * 4, HEMI_H * 2);
-            let buffer = renderer.capture_viewport(bounds, surface).unwrap();
+            let buffer = renderer
+                .capture_viewport(full_world().as_f32(), surface)
+                .unwrap();
             let rgba: Vec<u8> = buffer.rows().flat_map(|r| r.iter().copied()).collect();
             Frame {
                 width: surface.width,
@@ -620,9 +627,10 @@ fn selection_dims_softens_and_shades_owner_borders() {
             let mut renderer = or_skip!(headless(&hemisphere(0), &hemisphere(HEMI_W), &arrays));
             renderer.set_interaction_mask(LocationFlags::INTERACTION);
             renderer.set_location_borders(false);
-            let bounds = ViewportBounds::new(full_world());
             let surface = PhysicalSize::new(HEMI_W * 2, HEMI_H);
-            let buffer = renderer.capture_viewport(bounds, surface).unwrap();
+            let buffer = renderer
+                .capture_viewport(full_world().as_f32(), surface)
+                .unwrap();
             let rgba: Vec<u8> = buffer.rows().flat_map(|r| r.iter().copied()).collect();
             Frame {
                 width: surface.width,
@@ -658,9 +666,10 @@ fn dimmed_sea_stays_below_dimmed_land() {
     let frame = {
         let mut renderer = or_skip!(headless(&hemisphere(0), &hemisphere(HEMI_W), &arrays));
         renderer.set_interaction_mask(LocationFlags::INTERACTION);
-        let bounds = ViewportBounds::new(full_world());
         let surface = PhysicalSize::new(HEMI_W * 2, HEMI_H);
-        let buffer = renderer.capture_viewport(bounds, surface).unwrap();
+        let buffer = renderer
+            .capture_viewport(full_world().as_f32(), surface)
+            .unwrap();
         let rgba: Vec<u8> = buffer.rows().flat_map(|r| r.iter().copied()).collect();
         Frame {
             width: surface.width,
@@ -741,15 +750,12 @@ fn upscaled(id: fn(u32, u32) -> u16, x: f32, y: f32, scale: u32) -> Option<Frame
     let mut renderer = headless(&half(0), &half(HEMI_W), &arrays)?;
     renderer.set_location_borders(false);
     renderer.set_owner_borders(false);
-    let bounds = ViewportBounds {
-        rect: Rect::new(
-            WorldPoint::new(x, y),
-            WorldSize::new(VIEW as f32, VIEW as f32),
-        ),
-        zoom_level: 1.0,
-    };
+    let rect = Rect::new(
+        WorldPoint::new(x, y),
+        WorldSize::new(VIEW as f32, VIEW as f32),
+    );
     let surface = PhysicalSize::new(VIEW * scale, VIEW * scale);
-    let buffer = renderer.capture_viewport(bounds, surface).unwrap();
+    let buffer = renderer.capture_viewport(rect, surface).unwrap();
     let rgba: Vec<u8> = buffer.rows().flat_map(|r| r.iter().copied()).collect();
     Some(Frame {
         width: surface.width,
@@ -922,12 +928,9 @@ fn labels_stand_in_the_world() {
             label(40.0, std::f32::consts::FRAC_PI_2),
         ]);
         // A view that starts inside the world, at two pixels per world pixel
-        let bounds = ViewportBounds {
-            rect: Rect::new(WorldPoint::new(10.0, 4.0), WorldSize::new(40.0, 16.0)),
-            zoom_level: 2.0,
-        };
+        let rect = Rect::new(WorldPoint::new(10.0, 4.0), WorldSize::new(40.0, 16.0));
         let surface = PhysicalSize::new(80, 32);
-        let buffer = renderer.capture_viewport(bounds, surface).unwrap();
+        let buffer = renderer.capture_viewport(rect, surface).unwrap();
         let rgba: Vec<u8> = buffer.rows().flat_map(|r| r.iter().copied()).collect();
         Frame {
             width: surface.width,
