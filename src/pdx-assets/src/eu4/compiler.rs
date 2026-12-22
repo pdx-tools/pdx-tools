@@ -8,7 +8,7 @@ use eu5save::hash::FnvBuildHasher;
 use pdx_map::{HemisphereLength, R16, WorldRows, WorldTiles};
 use rawbmp::Rgb;
 use rayon::prelude::*;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::{BufWriter, Write};
 use std::path::Path;
 
@@ -16,41 +16,57 @@ use std::path::Path;
 // bytes than fidelity across both continuous-tone and transparent atlases.
 const MONTAGE_WEBP_QUALITY: u8 = 88;
 
-struct FileProviderAdapter<'a, P: ?Sized>(&'a P);
+struct FileProviderAdapter<'a, P: ?Sized> {
+    files: &'a P,
+    is_mod: bool,
+}
 
 impl<P: FileProvider + ?Sized> GameFileSource for FileProviderAdapter<'_, P> {
     fn read_file(&self, path: &str) -> anyhow::Result<Vec<u8>> {
-        self.0.read_file(path)
+        self.files.read_file(path)
     }
 
     fn file_exists(&self, path: &str) -> bool {
-        self.0.file_exists(path)
+        self.files.file_exists(path)
     }
 
     fn walk_directory(&self, path: &str, ends_with: &[&str]) -> anyhow::Result<Vec<String>> {
-        self.0.walk_directory(path, ends_with)
+        self.files.walk_directory(path, ends_with)
+    }
+
+    fn tolerate(&self, problem: anyhow::Error) -> anyhow::Result<()> {
+        if self.is_mod {
+            tracing::warn!("{problem:#}");
+            return Ok(());
+        }
+        Err(problem)
     }
 }
 
+/// Compile the game, or a mod on top of it. The app shows the game's own icons
+/// with a mod, so a mod's only images are its map and flags.
 pub fn parse_game_assets<P, I>(
     fs: &P,
     imaging: &I,
     out_dir: &Path,
     minor: u16,
+    is_mod: bool,
     mode: CompileMode,
 ) -> anyhow::Result<()>
 where
     P: FileProvider + ?Sized,
     I: crate::images::ImageProcessor,
 {
-    let raw = RawGameData::from_source(&FileProviderAdapter(fs), minor)?;
+    let raw = RawGameData::from_source(&FileProviderAdapter { files: fs, is_mod }, minor)?;
 
-    translate_ui_images(fs, imaging, &raw, out_dir, mode)?;
     translate_map(fs, imaging, out_dir, mode)?;
     translate_flags(fs, imaging, out_dir, mode).context("country flag error")?;
-    translate_achievements_images(fs, imaging, out_dir, mode)
-        .context("achievement images error")?;
-    translate_building_images(fs, imaging, out_dir, mode).context("building images error")?;
+    if !is_mod {
+        translate_ui_images(fs, imaging, &raw, out_dir, mode)?;
+        translate_achievements_images(fs, imaging, out_dir, mode)
+            .context("achievement images error")?;
+        translate_building_images(fs, imaging, out_dir, mode).context("building images error")?;
+    }
 
     // Skip output generation in trace mode
     if mode != CompileMode::Trace {
@@ -145,7 +161,9 @@ where
 {
     // Walk flags directory and get all flag files
     let flag_files = fs.walk_directory("gfx/flags", &[".tga", ".dds"])?;
-    let mut flags_with_paths = Vec::new();
+    // One flag for each tag, as the app finds a flag by its place among the
+    // tags. A TGA, the format of the game's flags, sorts last and thus wins.
+    let mut flags_by_tag = BTreeMap::new();
 
     for flag_file in flag_files {
         // Extract flag name from path
@@ -153,14 +171,11 @@ where
         if let Some(file_stem) = path.file_stem()
             && let Some(tag) = file_stem.to_str()
         {
-            flags_with_paths.push((tag.to_string(), flag_file.clone()));
+            flags_by_tag.insert(tag.to_string(), flag_file.clone());
         }
     }
 
-    // Sort by tag name for consistent output
-    flags_with_paths.sort_by(|a, b| a.0.cmp(&b.0));
-
-    let Some(flags) = load_images(fs, flags_with_paths, mode)? else {
+    let Some(flags) = load_images(fs, flags_by_tag.into_iter().collect(), mode)? else {
         return Ok(());
     };
 
@@ -471,6 +486,11 @@ where
         .map(|(i, (_rgb, id))| (id, i))
         .collect();
     provs.sort_unstable_by_key(|(id, _index)| **id);
+    // The app finds the color of a province by its ID
+    anyhow::ensure!(
+        (provs.iter().enumerate()).all(|(i, (id, _))| usize::from(id.as_u16()) == i),
+        "map/definition.csv skips or repeats a province ID"
+    );
 
     let map_dir = out_game_dir.join("map");
     std::fs::create_dir_all(&map_dir)?;

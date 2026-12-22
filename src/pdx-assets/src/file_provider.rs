@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, anyhow};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -199,7 +199,11 @@ impl FileProvider for ZipProvider {
     }
 
     fn walk_directory(&self, path: &str, ends_with: &[&str]) -> Result<Vec<String>> {
-        let dir_prefix = format!("{}/", path.trim_end_matches('/'));
+        // An empty path is the archive root
+        let dir_prefix = match path.trim_end_matches('/') {
+            "" => String::new(),
+            dir => format!("{dir}/"),
+        };
         let mut results: Vec<String> = self
             .file_index
             .keys()
@@ -219,6 +223,117 @@ impl FileProvider for ZipProvider {
 
         self.create_reader(*wayfinder, *compression_method)
     }
+}
+
+/// The files that the game reads with mods active: its own, with those of each
+/// mod on top.
+///
+/// A mod's file replaces the one of the same path below it, without regard to
+/// case, as on Windows, where mods are made. A `replace_path` in the mod's
+/// descriptor hides all files below it in that directory, but not in its
+/// subdirectories.
+pub(crate) struct LayeredProvider {
+    layers: Vec<Box<dyn FileProvider>>,
+    /// Lowercase path to the layer that provides the file and its path there
+    files: BTreeMap<String, (usize, String)>,
+}
+
+impl LayeredProvider {
+    /// `mod_dirs` are in load order: a later mod is on top of an earlier one.
+    pub fn new(game: Box<dyn FileProvider>, mod_dirs: &[PathBuf]) -> Result<Self> {
+        let files = game.walk_directory("", &[""])?;
+        let mut files: BTreeMap<_, _> = files
+            .into_iter()
+            .map(|path| (path.to_lowercase(), (0, path)))
+            .collect();
+
+        let mut layers = vec![game];
+        for dir in mod_dirs {
+            let replaced = replaced_directories(dir)?;
+            files.retain(|path, _| {
+                let dir = path.rsplit_once('/').map_or("", |(dir, _)| dir);
+                !replaced.iter().any(|x| x == dir)
+            });
+            let provider = DirectoryProvider::new(dir);
+            for path in provider.walk_directory("", &[""])? {
+                files.insert(path.to_lowercase(), (layers.len(), path));
+            }
+            layers.push(Box::new(provider));
+        }
+
+        Ok(Self { layers, files })
+    }
+
+    fn locate(&self, path: &str) -> Result<(&dyn FileProvider, &str)> {
+        let (layer, actual) = self
+            .files
+            .get(&path.to_lowercase())
+            .ok_or_else(|| anyhow!("File not found: {}", path))?;
+        Ok((self.layers[*layer].as_ref(), actual))
+    }
+}
+
+impl FileProvider for LayeredProvider {
+    fn read_file(&self, path: &str) -> Result<Vec<u8>> {
+        let (layer, path) = self.locate(path)?;
+        layer.read_file(path)
+    }
+
+    fn read_to_string(&self, path: &str) -> Result<String> {
+        let (layer, path) = self.locate(path)?;
+        layer.read_to_string(path)
+    }
+
+    fn file_exists(&self, path: &str) -> bool {
+        self.files.contains_key(&path.to_lowercase())
+    }
+
+    fn walk_directory(&self, path: &str, ends_with: &[&str]) -> Result<Vec<String>> {
+        let prefix = match path.trim_end_matches('/') {
+            "" => String::new(),
+            dir => format!("{}/", dir.to_lowercase()),
+        };
+        Ok(self
+            .files
+            .range(prefix.clone()..)
+            .take_while(|(lower, _)| lower.starts_with(&prefix))
+            .filter(|(lower, _)| ends_with.iter().any(|x| lower.ends_with(&x.to_lowercase())))
+            .map(|(_, (_, actual))| actual.clone())
+            .collect())
+    }
+
+    fn open_file(&self, path: &str) -> Result<Box<dyn Read>> {
+        let (layer, path) = self.locate(path)?;
+        layer.open_file(path)
+    }
+}
+
+/// The directories, in lowercase, that a mod's descriptor replaces. The
+/// descriptor is `descriptor.mod` in a Steam Workshop item, and the only
+/// `.mod` file in a mod's repository.
+fn replaced_directories(mod_dir: &Path) -> Result<Vec<String>> {
+    let mut descriptors = Vec::new();
+    for entry in fs::read_dir(mod_dir)
+        .with_context(|| format!("Failed to read mod directory: {}", mod_dir.display()))?
+    {
+        let path = entry?.path();
+        if path.extension().is_some_and(|x| x == "mod") {
+            descriptors.push(path);
+        }
+    }
+    let descriptor = match descriptors.as_slice() {
+        [descriptor] => descriptor,
+        _ => descriptors
+            .iter()
+            .find(|x| x.file_name().is_some_and(|x| x == "descriptor.mod"))
+            .with_context(|| format!("{} has no mod descriptor", mod_dir.display()))?,
+    };
+    let descriptor = fs::read(descriptor)?;
+    let replace_path = regex::Regex::new(r#"(?m)^\s*replace_path\s*=\s*"([^"]+)""#)?;
+    Ok(replace_path
+        .captures_iter(&String::from_utf8_lossy(&descriptor))
+        .map(|x| x[1].replace('\\', "/").trim_matches('/').to_lowercase())
+        .collect())
 }
 
 // Helper function to create appropriate provider based on path
@@ -424,5 +539,71 @@ mod tests {
             provider.open_file("missing.txt").err().unwrap().to_string(),
             "File not found: missing.txt"
         );
+    }
+
+    fn dir_with(files: &[(&str, &str)]) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        for (path, contents) in files {
+            let path = dir.path().join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, contents).unwrap();
+        }
+        dir
+    }
+
+    /// The files of a mod's bundle, which has no mods on top
+    #[test]
+    fn layers_ignore_case_and_sort_without_it() {
+        let bundle = dir_with(&[("Common/Z.TXT", ""), ("common/a.txt", "")]);
+        let bundle = Box::new(DirectoryProvider::new(bundle.path()));
+        let provider = LayeredProvider::new(bundle, &[]).unwrap();
+        assert_eq!(
+            provider.walk_directory("common", &[".txt"]).unwrap(),
+            ["common/a.txt", "Common/Z.TXT"]
+        );
+        assert!(provider.file_exists("common/z.txt"));
+    }
+
+    #[test]
+    fn mod_files_override_and_replace_paths_hide_game_files() {
+        let game = dir_with(&[
+            ("common/countries/France.txt", "game"),
+            ("common/countries/sub/keep.txt", "game"),
+            ("common/religions/00_religion.txt", "game"),
+            ("map/Terrain.bmp", "game"),
+            ("map/rivers.bmp", "game"),
+        ]);
+        let game_mod = dir_with(&[
+            (
+                "descriptor.mod",
+                "name=\"Anbennar\"\nreplace_path=\"common/countries\"\n",
+            ),
+            ("common/countries/Anbennar.txt", "mod"),
+            ("common/religions/00_religion.txt", "mod"),
+            ("common/religions/anb.txt", "mod"),
+            ("map/terrain.bmp", "mod"),
+        ]);
+        let provider = LayeredProvider::new(
+            Box::new(DirectoryProvider::new(game.path())),
+            &[game_mod.path().to_path_buf()],
+        )
+        .unwrap();
+
+        // The replaced directory loses the game's files, but not its subdirectories
+        assert_eq!(
+            provider.walk_directory("common", &[".txt"]).unwrap(),
+            vec![
+                "common/countries/Anbennar.txt",
+                "common/countries/sub/keep.txt",
+                "common/religions/00_religion.txt",
+                "common/religions/anb.txt",
+            ]
+        );
+        assert!(!provider.file_exists("common/countries/France.txt"));
+        let read = |path| provider.read_to_string(path).unwrap();
+        assert_eq!(read("common/religions/00_religion.txt"), "mod");
+        // The override ignores case, whichever spelling the reader asks for
+        assert_eq!(read("map/Terrain.bmp"), "mod");
+        assert_eq!(read("map/rivers.bmp"), "game");
     }
 }

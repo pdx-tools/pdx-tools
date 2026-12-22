@@ -79,14 +79,18 @@ impl Game {
         provider: &P,
         imaging: &I,
         version: &str,
+        is_mod: bool,
         out_dir: &Path,
         mode: CompileMode,
     ) -> Result<()> {
         match self {
             Game::Eu4 => {
                 let minor = crate::eu4::game_version::parse_minor(version)?;
-                crate::eu4::compiler::parse_game_assets(provider, imaging, out_dir, minor, mode)
+                crate::eu4::compiler::parse_game_assets(
+                    provider, imaging, out_dir, minor, is_mod, mode,
+                )
             }
+            game if is_mod => anyhow::bail!("{game} has no support for mods"),
             Game::Eu5 => {
                 crate::eu5::compiler::compile_game_bundle(provider, imaging, out_dir, mode)
             }

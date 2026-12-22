@@ -1,8 +1,9 @@
+use crate::Game;
 use crate::asset_compilers::{CompileMode, replace_directory};
 use crate::asset_source::{detect_version, find_sources};
+use crate::cli::mods::ModArgs;
 use crate::images::RustImageProcessor;
-use crate::{Game, create_provider};
-use anyhow::{Context, Result};
+use anyhow::Result;
 use clap::Args;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -13,8 +14,9 @@ use std::time::Instant;
 pub struct CompileArgs {
     /// Useful when compiling across multiple game patches and there are a set
     /// of shared assets across all assets. Minimal can signal for the older
-    /// patches not to generate the shared assets.
-    #[clap(long)]
+    /// patches not to generate the shared assets. A mod shares none: its flags
+    /// are its own.
+    #[clap(long, conflicts_with = "id")]
     minimal: bool,
 
     /// Path to game source (directory or zip file). If not provided, attempts to auto-detect Steam installation
@@ -32,6 +34,9 @@ pub struct CompileArgs {
     /// Version of the source game files. Use only if detection is not possible.
     #[clap(long = "game-version", alias = "version")]
     version: Option<String>,
+
+    #[clap(flatten)]
+    game_mod: ModArgs,
 }
 
 impl CompileArgs {
@@ -58,13 +63,19 @@ impl CompileArgs {
         for (game, source_path) in sources {
             println!("\n=== Compiling {game} ===\n");
             let start = Instant::now();
-            let provider = create_provider(&source_path).with_context(|| {
-                format!("Failed to create provider for: {}", source_path.display())
-            })?;
+            let provider = self.game_mod.provider(&source_path)?;
             let version = detect_version(&provider, &source_path, game, self.version.as_deref())?;
-            let output = base_output.join(game.to_string()).join(&version);
+            let release = self.game_mod.release(&version);
+            let output = base_output.join(game.to_string()).join(&release);
             replace_directory(&output, |dir| {
-                game.compile_assets(&provider, &imaging, &version, dir, mode)?;
+                game.compile_assets(
+                    &provider,
+                    &imaging,
+                    &version,
+                    self.game_mod.is_mod(),
+                    dir,
+                    mode,
+                )?;
 
                 // A minimal compilation has no images, so keep the current ones.
                 let images = output.join("common");
@@ -74,7 +85,7 @@ impl CompileArgs {
                 Ok(())
             })?;
             println!(
-                "Asset processing completed successfully for {game} ({version}) in {:.1}s!",
+                "Asset processing completed successfully for {game} ({release}) in {:.1}s!",
                 start.elapsed().as_secs_f64()
             );
         }

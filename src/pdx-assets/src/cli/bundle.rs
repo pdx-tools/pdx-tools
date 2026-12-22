@@ -1,8 +1,9 @@
 use crate::asset_compilers::CompileMode;
 use crate::asset_source::{detect_version, find_sources};
 use crate::bundler::{AssetBundler, AssetManifest};
+use crate::cli::mods::ModArgs;
 use crate::images::RustImageProcessor;
-use crate::{FileAccessTracker, Game, create_provider};
+use crate::{FileAccessTracker, Game};
 use anyhow::{Context, Result};
 use clap::Args;
 use std::io::stdout;
@@ -27,6 +28,9 @@ pub struct BundleArgs {
     /// Version of the source game files. Use only if detection is not possible.
     #[clap(long = "game-version", alias = "version")]
     version: Option<String>,
+
+    #[clap(flatten)]
+    game_mod: ModArgs,
 }
 
 impl BundleArgs {
@@ -47,7 +51,7 @@ impl BundleArgs {
         for (game, game_directory) in sources {
             println!("\n=== Bundling {} ===\n", game);
 
-            let provider = create_provider(&game_directory)?;
+            let provider = self.game_mod.provider(&game_directory)?;
             let version =
                 detect_version(&provider, &game_directory, game, self.version.as_deref())?;
 
@@ -58,11 +62,12 @@ impl BundleArgs {
                 &tracking_provider,
                 &imaging,
                 &version,
+                self.game_mod.is_mod(),
                 &out_dir,
                 CompileMode::Trace,
             )?;
 
-            let zip_filename = format!("{game}-{version}.zip");
+            let zip_filename = format!("{game}-{}.zip", self.game_mod.release(&version));
 
             // Extract tracked file access
             let accessed_files = tracking_provider.get_accessed_files();

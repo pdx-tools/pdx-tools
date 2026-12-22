@@ -4,7 +4,6 @@ use jomini::{
     text::syntax::{self, Block, Value},
 };
 use serde::Deserialize;
-use std::collections::HashMap;
 
 #[derive(Debug, PartialEq)]
 pub struct Religion {
@@ -33,29 +32,6 @@ pub struct RawReligion {
 #[derive(Debug, PartialEq, Deserialize)]
 pub struct ReligionBody {
     pub color: [u8; 3],
-    #[serde(default, alias = "allowed_conversion")]
-    pub allowed_conversions: Vec<String>,
-}
-
-pub fn parse_enhanced_religions(
-    data: &[u8],
-    localization: &HashMap<String, String>,
-) -> anyhow::Result<Vec<Religion>> {
-    parse_religions(data)?
-        .into_iter()
-        .map(|religion| {
-            let name = localization
-                .get(&religion.id)
-                .with_context(|| format!("religion {} lacks a name", religion.id))?;
-            Ok(Religion {
-                group: religion.group,
-                name: name.clone(),
-                id: religion.id,
-                colors: religion.colors,
-                allowed_conversions: religion.allowed_conversions,
-            })
-        })
-        .collect()
 }
 
 pub fn parse_religions(data: &[u8]) -> anyhow::Result<Vec<RawReligion>> {
@@ -77,11 +53,23 @@ pub fn parse_religions(data: &[u8]) -> anyhow::Result<Vec<RawReligion>> {
                 let body: ReligionBody = doc
                     .deserialize_value(value)
                     .with_context(|| format!("unable to parse religion {id}"))?;
+                // A religion of a mod can give the list in parts
+                let mut allowed_conversions = Vec::new();
+                for field in religion
+                    .fields()
+                    .filter(|x| x.key_is(b"allowed_conversion"))
+                {
+                    let value = field.value().context("allowed_conversion lacks a value")?;
+                    let religions: Vec<String> = doc
+                        .deserialize_value(value)
+                        .with_context(|| format!("unable to parse conversions of {id}"))?;
+                    allowed_conversions.extend(religions);
+                }
                 result.push(RawReligion {
                     group: group.key().decode(encoding).into_owned(),
                     id,
                     colors: body.color,
-                    allowed_conversions: body.allowed_conversions,
+                    allowed_conversions,
                 });
             }
         }
@@ -171,6 +159,8 @@ mod tests {
                 }
                 
                 heretic = { SAMARITAN KARAITE }
+                allowed_conversion = { catholic }
+                allowed_conversion = { orthodox coptic }
             }
             
             harmonized_modifier = harmonized_jewish_group
@@ -186,7 +176,7 @@ mod tests {
                 group: String::from("jewish_group"),
                 id: String::from("jewish"),
                 colors: [153, 25, 102],
-                allowed_conversions: Vec::new(),
+                allowed_conversions: vec!["catholic".into(), "orthodox".into(), "coptic".into()],
             }]
         );
     }

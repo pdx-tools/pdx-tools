@@ -278,7 +278,8 @@ pub struct ProvinceRaster {
 }
 
 impl ProvinceRaster {
-    /// Decode provinces.bmp with the colors from definition.csv.
+    /// Decode provinces.bmp with the colors from definition.csv. A pixel of a
+    /// color that no province has is 0.
     pub fn decode(definition_csv: &[u8], provinces_bmp: &[u8]) -> anyhow::Result<Self> {
         Self::from_definitions(&parse_definition(definition_csv)?, provinces_bmp)
     }
@@ -304,12 +305,8 @@ impl ProvinceRaster {
 
         let Pixels::Rgb(pixels) = bmp.pixels();
         let ids = pixels
-            .map(|color| {
-                definitions.get(&color).copied().with_context(|| {
-                    format!("province color is missing from definition.csv: {color:?}")
-                })
-            })
-            .collect::<anyhow::Result<Vec<_>>>()?;
+            .map(|color| definitions.get(&color).copied().unwrap_or(0))
+            .collect();
 
         Ok(Self { ids, width, height })
     }

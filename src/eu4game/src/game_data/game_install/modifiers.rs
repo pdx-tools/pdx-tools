@@ -260,10 +260,6 @@ impl RawRow {
                 text => match fixed_point(text) {
                     Ok(Some(value)) => Ok(value),
                     Ok(None) => continue,
-                    Err(e) if pure => {
-                        let key = String::from_utf8_lossy(key);
-                        anyhow::bail!("{}: {key}: {e}", self.name)
-                    }
                     Err(e) => Err(e.to_string()),
                 },
             };
@@ -366,7 +362,11 @@ impl<'s, 't, 'a> Collector<'s, 't, 'a> {
 
     /// Resolve the vocabulary, drop what does not modify anything, and lay
     /// out the columns.
-    pub fn finish(self, localization: &HashMap<String, String>) -> anyhow::Result<ModifierCatalog> {
+    pub fn finish<P: GameFileSource + ?Sized>(
+        self,
+        fs: &P,
+        localization: &HashMap<String, String>,
+    ) -> anyhow::Result<ModifierCatalog> {
         let localized_modifier = |key: &str| {
             let upper = key.to_uppercase();
             localization
@@ -397,7 +397,10 @@ impl<'s, 't, 'a> Collector<'s, 't, 'a> {
                 }
                 let value = match &entry.value {
                     Ok(value) => *value,
-                    Err(e) => anyhow::bail!("{}: {}: {e}", row.name, entry.key),
+                    Err(e) => {
+                        fs.tolerate(anyhow::anyhow!("{}: {}: {e}", row.name, entry.key))?;
+                        continue;
+                    }
                 };
                 if value != 0 {
                     entries.push((entry.key.as_str(), value));
@@ -657,12 +660,16 @@ fn read_dir<P: GameFileSource + ?Sized>(
         .collect()
 }
 
-/// Parse a script file. Any syntax error fails, even one that the parser
-/// recovers from, as a stray `}` moves the fields after it out of their block.
-fn parse<'a>(path: &str, data: &'a [u8]) -> anyhow::Result<Parse<'a>> {
+/// Parse a script file. A syntax error is a problem even if the parser recovers
+/// from it, as a stray `}` moves the fields after it out of their block.
+fn parse<'a, P: GameFileSource + ?Sized>(
+    fs: &P,
+    path: &str,
+    data: &'a [u8],
+) -> anyhow::Result<Parse<'a>> {
     let parse = syntax::parse(data);
     if let Some(error) = parse.errors().first() {
-        anyhow::bail!("{path}: {error}");
+        fs.tolerate(anyhow::anyhow!("{path}: {error}"))?;
     }
     Ok(parse)
 }
@@ -697,14 +704,14 @@ pub fn extract<P: GameFileSource + ?Sized>(
     let triggers = read_dir(fs, "common/scripted_triggers")?;
     let reforms = read_dir(fs, "common/government_reforms")?;
     let [triggers, reforms] = [&triggers, &reforms].map(|files| {
-        let parses = files.iter().map(|(path, data)| parse(path, data));
+        let parses = files.iter().map(|(path, data)| parse(fs, path, data));
         parses.collect::<anyhow::Result<Vec<_>>>()
     });
     let (triggers, reforms) = (triggers?, reforms?);
     let script = Script::new(&triggers, &reforms);
     let mut collector = Collector::new(&script);
     sources::collect(fs, &mut collector)?;
-    let catalog = collector.finish(localization)?;
+    let catalog = collector.finish(fs, localization)?;
     let no_rows = CORE_SOURCES
         .iter()
         .filter(|(kind, _)| !catalog.rows.iter().any(|row| row.kind == *kind));
@@ -1202,8 +1209,46 @@ mod tests {
             ),
         ] {
             let error = try_catalog(&[&CORE_FILES, &[(path, data)][..]].concat()).unwrap_err();
-            assert!(error.to_string().contains(expected), "{error}");
+            assert!(format!("{error:#}").contains(expected), "{error:#}");
         }
+    }
+
+    #[test]
+    fn a_problem_of_a_mod_costs_only_its_modifier() {
+        let files = [
+            (
+                "common/custom_ideas/00_a.txt",
+                "adm = {
+                    precise = { land_morale = 0.33333 discipline = 0.1 }
+                    after = { land_morale = 0.1 }
+                }",
+            ),
+            (
+                "common/religions/01_a.txt",
+                "pagan = { norse = {
+                    harmonized_modifier = nothing
+                    country = { land_morale = 0.2 }
+                } }",
+            ),
+            (
+                "common/subject_types/01_types.txt",
+                "typo = { copy_from = nothing modifier_overlord = { modifier = nothing } }",
+            ),
+        ];
+        let files = [&CORE_FILES, &files[..]].concat();
+        extract(&TestFiles::new(&files), &HashMap::new()).unwrap_err();
+
+        let catalog = extract(&TestFiles::of_mod(&files), &HashMap::new()).unwrap();
+        // Saves refer to custom ideas by their position
+        assert_eq!(
+            catalog.numbered[&Kind::CustomIdea][..2],
+            ["precise", "after"]
+        );
+        let of = |name| row(&catalog, Kind::CustomIdea, name).entries;
+        assert_eq!(of("precise"), "discipline=1000");
+        assert_eq!(of("after"), "land_morale=1000");
+        let norse = row(&catalog, Kind::Religion, "norse");
+        assert_eq!(norse.entries, "land_morale=2000");
     }
 
     #[test]
