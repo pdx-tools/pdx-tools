@@ -150,6 +150,27 @@ it("reads each file that is new to the folder, whatever its time and campaign", 
   expect(screen.file.lastModified).toBe(10);
 });
 
+it("does not read an autosave again that the game renames", async () => {
+  const { files, write, looks } = await watchFolder();
+  await looks();
+  const rotate = () => {
+    for (const [from, to] of [
+      ["old_autosave.eu4", "older_autosave.eu4"],
+      ["autosave.eu4", "old_autosave.eu4"],
+    ]) {
+      const file = files.get(from);
+      if (file) write(to, "c", file.lastModified);
+    }
+  };
+  for (const time of [1, 2, 3, 4]) {
+    rotate();
+    write("autosave.eu4", "c", BEGUN + time);
+    await looks();
+  }
+  expect(read()).toEqual(Array(4).fill("autosave.eu4"));
+  expect(seen()?.toSorted()).toEqual(["autosave.eu4", "old_autosave.eu4", "older_autosave.eu4"]);
+});
+
 it("waits for the rest of a save, and passes over a file that stays broken", async () => {
   const { write, looks, context } = await watchFolder();
   write("autosave.eu4", "partial", BEGUN + 1);

@@ -214,6 +214,8 @@ export function Eu4CampaignWatch({
 }
 
 const stampOf = ({ name, size, lastModified }: File) => `${size}~${lastModified}~${name}`;
+/** A stamp without the name of its file. */
+const writeOf = (stamp: string) => stamp.split("~", 2).join("~");
 
 async function listSaves(folder: FileSystemDirectoryHandle): Promise<File[]> {
   const handles: FileSystemFileHandle[] = [];
@@ -247,7 +249,17 @@ export async function look(context: () => WatchContext | null): Promise<boolean>
   const now = Date.now();
   const { listed, done } = current;
   current.listed = new Map(files.map((x) => [stampOf(x), listed.get(stampOf(x)) ?? now]));
-  for (const stamp of done.keys()) if (!current.listed.has(stamp)) done.delete(stamp);
+  // The game renames its autosaves. Read again, those of a forgotten campaign would come back.
+  const gone = new Map<string, boolean>();
+  for (const [stamp, kept] of done) {
+    if (current.listed.has(stamp)) continue;
+    gone.set(writeOf(stamp), kept);
+    done.delete(stamp);
+  }
+  for (const stamp of current.listed.keys()) {
+    const kept = gone.get(writeOf(stamp));
+    if (kept !== undefined) done.set(stamp, kept);
+  }
 
   const unread = files.filter((x) => !done.has(stampOf(x)));
   const settled = unread
