@@ -12,12 +12,16 @@ export const initializeWasm = wasm.initializeModule;
 
 type Opening = { data: Blob; from: Parameters<typeof wasm.follow>[0] };
 
-/** The save that opens. The one before it stays the open save until this one is parsed. */
-let opening: Opening | undefined;
+/**
+ * The save that opens, which is the last one asked for, whichever is read
+ * first. The one before it stays the open save until this one is parsed.
+ */
+let opening: Promise<Opening> | undefined;
 
 /** `copy` is of a file that the game wrote over since. */
 export async function fetchData(save: Eu4SaveInput, copy?: File) {
-  opening = await openSave(save, copy);
+  opening = openSave(save, copy);
+  await opening;
 }
 
 async function openSave(save: Eu4SaveInput, copy?: File): Promise<Opening> {
@@ -32,12 +36,12 @@ async function openSave(save: Eu4SaveInput, copy?: File): Promise<Opening> {
   return { data, from: { kind: "file", file: save.file, copy } };
 }
 
-export function eu4GameParse(
+export async function eu4GameParse(
   gameVersion: GameVersion,
   gameData: Uint8Array,
   provinceIdToColorIndex: Uint16Array,
 ) {
-  const { data, from } = check(opening);
+  const { data, from } = await check(opening);
   wasm.save = wasm.module.parse_save(data, gameVersion, gameData, provinceIdToColorIndex);
   wasm.follow(from);
   opening = undefined;
@@ -47,8 +51,9 @@ export function eu4GameParse(
   return { meta, achievements, defaultSelectedTag };
 }
 
-export function parseMeta() {
-  const meta = wasm.module.parse_meta(check(opening).data);
+export async function parseMeta() {
+  const { data } = await check(opening);
+  const meta = wasm.module.parse_meta(data);
   const version = `${meta.savegame_version.first}.${meta.savegame_version.second}`;
   return { meta, version };
 }
