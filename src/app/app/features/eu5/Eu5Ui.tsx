@@ -12,7 +12,7 @@ import "@fontsource/public-sans/vietnamese-400.css";
 import "@fontsource/public-sans/vietnamese-500.css";
 import "@fontsource/public-sans/vietnamese-600.css";
 import "@fontsource/public-sans/vietnamese-700.css";
-import { memo, useEffect, useRef } from "react";
+import { memo, useEffect } from "react";
 import { cx } from "class-variance-authority";
 import { focusRing } from "@/components/game/focusRing";
 import { Eu5ControlPanel } from "./control-panel/Eu5ControlPanel";
@@ -25,11 +25,14 @@ import {
   Eu5StoreProvider,
   useEu5SelectionState,
   useEu5CursorHint,
+  useEu5Context,
   useEu5Engine,
+  useEu5GroupSave,
   useEu5InsightPanelOpen,
   useEu5MapMode,
   useSetEu5InsightPanelOpen,
 } from "./store";
+import { useFrameSelection } from "./useFrameSelection";
 import type { Eu5SaveInput } from "./store/types";
 import { Eu5CursorTooltip } from "./Eu5CursorTooltip";
 import { useCursorPosition } from "@/hooks/useCursorPosition";
@@ -130,10 +133,7 @@ function saveFilename(save: Eu5SaveInput): string {
   return save.kind === "file" ? save.file.name : save.name;
 }
 
-/**
- * Inner component rendered inside Eu5StoreProvider so it can access the store.
- * Manages insight panel open state and auto-opens when selection becomes non-empty.
- */
+/** Inner component rendered inside Eu5StoreProvider so it can access the store. */
 const Eu5UiContent = ({
   cursorRef,
   host,
@@ -146,25 +146,35 @@ const Eu5UiContent = ({
 }) => {
   const insightOpen = useEu5InsightPanelOpen();
   const setInsightOpen = useSetEu5InsightPanelOpen();
-  const selectionState = useEu5SelectionState();
   const cursorHint = useEu5CursorHint();
   const engine = useEu5Engine();
-  const wasEmptyRef = useRef(true);
   const preview = useMapHistory()?.preview;
+  const groupSave = useEu5GroupSave();
+  const store = useEu5Context();
+  const frameSelection = useFrameSelection();
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) {
         return;
       }
-      if (event.key === "Escape" && !busy && !preview) {
+      if (event.key !== "Escape" || busy || preview) return;
+      // Esc takes off a focus, then the selection. The players are the
+      // default scope of a group's save, so there Esc goes back to them.
+      // With nothing selected ("All"), Esc does nothing. Esc does not move
+      // the map.
+      const selection = engine.getState().selectionState;
+      if (selection == null || selection.isEmpty) return;
+      if (!groupSave || selection.focusedLocation != null) {
         void engine.commands.clearFocusOrSelection();
+      } else if (selection.preset !== "players") {
+        void engine.commands.selectPlayers();
       }
     };
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [engine, busy, preview]);
+  }, [engine, busy, preview, groupSave]);
 
   useMapNamesKey(busy);
 
@@ -172,13 +182,10 @@ const Eu5UiContent = ({
     host.setCursor(cursorHint);
   }, [cursorHint, host]);
 
+  // Wait for the first layout, because the frame stays clear of the timeline bar.
   useEffect(() => {
-    const isEmpty = selectionState?.isEmpty ?? true;
-    if (!preview && !isEmpty && wasEmptyRef.current) {
-      setInsightOpen(true);
-    }
-    wasEmptyRef.current = isEmpty;
-  }, [selectionState, setInsightOpen, preview]);
+    if (store.getState().openedOnPlayers) void frameSelection();
+  }, [store, frameSelection]);
 
   return (
     <div

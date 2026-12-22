@@ -11,6 +11,7 @@ import type {
   TimelineChange,
   TimelineData,
 } from "@/wasm/wasm_eu5";
+import type { WasmViewportInsets } from "@/wasm/wasm_eu5_map";
 import type { Eu5SaveData } from "./store/types";
 import { fetchOk } from "@/lib/fetch";
 import { check } from "@/lib/isPresent";
@@ -448,16 +449,19 @@ function saveWorker(saveEngine: SaveEngine, mapEngine: MapEngine, gameWorker: Eu
       if (lastViewport !== null) callback(lastViewport);
     },
 
-    jumpToLocation: async (
-      locationIdx: number,
-      insets: { left: number; right: number; top: number; bottom: number },
-    ) => {
+    jumpToLocation: async (locationIdx: number, insets: WasmViewportInsets) => {
       // Like a command, a jump on a released save does nothing.
       if (isReleased) return;
       const colorId = await save.getLocationColorId(locationIdx);
       if (colorId != null) {
         await mapEngine.jumpToColorId(colorId, insets);
       }
+    },
+
+    frameSelection: async (insets: WasmViewportInsets) => {
+      if (isReleased) return;
+      const land = await save.getSelectedLandGroups();
+      await mapEngine.frameLand(land, insets);
     },
   };
 }
