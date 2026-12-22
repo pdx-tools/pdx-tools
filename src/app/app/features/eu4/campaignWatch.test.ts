@@ -90,15 +90,20 @@ async function watchFolder() {
     opening: null as string | null,
   });
   show(screen.file);
-  await startWatching(folder, C);
+  await startWatching(folder);
   /** Look twice, as a file is read once it stays as it is. */
   const looks = async () => {
     await look(context);
     vi.setSystemTime(Date.now() + 1000);
     await look(context);
   };
-  return { write, looks, screen, show, context, listings: () => listings };
+  return { files, write, looks, screen, show, context, listings: () => listings };
 }
+
+/** The names of the files that the next page load does not read again. */
+const seen = () => mocks.stored?.seen && [...mocks.stored.seen].map((x) => x.split("~")[2]);
+/** The names of the files that were read, in order. */
+const read = () => mocks.readSave.mock.calls.map(([, file]) => file.name);
 
 /** When the game wrote each listed save of the campaign. */
 const listed = () =>
@@ -106,6 +111,7 @@ const listed = () =>
 
 it("lists each write of one file as its own save, which stays as it was", async () => {
   const { write, looks, screen } = await watchFolder();
+  await looks();
   for (const time of [BEGUN + 1, BEGUN + 2]) {
     write("ironman.eu4", "c", time);
     await looks();
@@ -113,10 +119,6 @@ it("lists each write of one file as its own save, which stays as it was", async 
   }
   expect(listed()).toEqual([10, BEGUN + 1, BEGUN + 2]);
   expect(localSaveRegistry.sourceFor(copies.get(BEGUN + 1)!).entryId).not.toBeNull();
-  // A rotated autosave is the same write.
-  write("old_autosave.eu4", "c", BEGUN + 1);
-  await looks();
-  expect(mocks.readSave).toHaveBeenCalledTimes(2);
 });
 
 it("reads the newest save first, and of older ones only those of the campaign", async () => {
@@ -129,17 +131,22 @@ it("reads the newest save first, and of older ones only those of the campaign", 
   expect([...copies.keys()]).toEqual([20, 1]);
   // The game did not write these since the watch began, so the map stays.
   expect(screen.file.lastModified).toBe(10);
-  expect(mocks.stored?.since).toBe(20);
+  expect(seen()).toEqual(["b.eu4", "other.eu4", "a.eu4"]);
   // One for each look, however many saves there are to read.
   expect(listings()).toBe(2);
 });
 
-it("keeps the save of another campaign, and leaves the map where it is", async () => {
+it("reads each file that is new to the folder, whatever its time and campaign", async () => {
   const { write, looks, screen } = await watchFolder();
-  write("other.eu4", "x", BEGUN + 1);
+  // The clock of the PC was ahead.
+  write("future.eu4", "x", BEGUN * 9);
   await looks();
-  expect(copies.has(BEGUN + 1)).toBe(true);
-  expect(listed()).toEqual([10]);
+  write("autosave.eu4", "x", BEGUN + 1);
+  write("copied in.eu4", "c", 5);
+  await looks();
+  expect(read()).toEqual(["future.eu4", "autosave.eu4", "copied in.eu4"]);
+  expect([...copies.keys()]).toEqual([BEGUN + 1, 5]);
+  expect(listed()).toEqual([5, 10]);
   expect(screen.file.lastModified).toBe(10);
 });
 
@@ -154,37 +161,52 @@ it("waits for the rest of a save, and passes over a file that stays broken", asy
 
   write("autosave.eu4", "partial", BEGUN + 3);
   await looks();
-  expect(mocks.stored?.since).toBe(BEGUN + 3);
+  await looks();
+  expect(mocks.readSave).toHaveBeenCalledTimes(2);
+  expect(seen()).toEqual(["autosave.eu4"]);
 });
 
-it("starts at the same place on the next page load until every save is kept", async () => {
+it("tries a file that it could not read again, and stores what it did with the others", async () => {
   const { write, looks, context } = await watchFolder();
-  // The file is locked, or the game writes over it while it is read.
-  const file = write("autosave.eu4", "c", BEGUN + 1);
-  const slice = vi.spyOn(file, "slice").mockImplementation(() => {
+  // The game has it locked.
+  const locked = write("locked.eu4", "c", BEGUN + 1);
+  const slice = vi.spyOn(locked, "slice").mockImplementation(() => {
     throw new DOMException("locked", "NotReadableError");
   });
   mocks.readSave.mockRejectedValueOnce(new DOMException("locked", "NotReadableError"));
+  write("a.eu4", "c", 2);
   await looks();
-  expect(mocks.stored?.since).toBeNull();
+  expect(seen()).toEqual(["a.eu4"]);
   slice.mockRestore();
-  // The file is fine, but the reader fails.
+  // The file is fine, but the reader fails. Only a file that the game still writes is urgent.
   mocks.readSave.mockRejectedValueOnce(new Error("no answer"));
-  await look(context);
-  expect(mocks.stored?.since).toBeNull();
-  await looks();
-  expect(mocks.stored?.since).toBe(BEGUN + 1);
+  expect(await look(context)).toBe(false);
+  expect(seen()).toEqual(["a.eu4"]);
 
-  // The storage is full: the save is listed, but not kept.
-  const full = write("autosave.eu4", "c", BEGUN + 2);
+  // The storage is full: the save is listed, and only the next page load tries again.
   mocks.readSave.mockResolvedValueOnce({
     identity: { playthroughId: C, date: { year: 1501, month: 1, day: 1 } },
     kept: null,
   });
   await looks();
-  const { entryId } = localSaveRegistry.sourceFor(full);
+  const { entryId } = localSaveRegistry.sourceFor(locked);
   expect(localSaveRegistry.get(entryId!)).toMatchObject({ kept: false });
-  expect(mocks.stored?.since).toBe(BEGUN + 1);
+  expect(seen()).toEqual(["a.eu4"]);
+  expect(mocks.readSave).toHaveBeenCalledTimes(4);
+});
+
+it("ends a look before its next read when the view closes, and starts the first one again", async () => {
+  const { write, looks, context } = await watchFolder();
+  write("a.eu4", "c", 1);
+  write("b.eu4", "c", 2);
+  await look(context);
+  vi.setSystemTime(Date.now() + 1000);
+  await look(() => (mocks.readSave.mock.calls.length > 0 ? null : context()));
+  expect(read()).toEqual(["b.eu4"]);
+  expect(seen()).toBeNull();
+  await looks();
+  expect(read()).toEqual(["b.eu4", "a.eu4"]);
+  expect(seen()).toHaveLength(2);
 });
 
 it("follows the game, but not while a save opens or the Upload sheet is open", async () => {

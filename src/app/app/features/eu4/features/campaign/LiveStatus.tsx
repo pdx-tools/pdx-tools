@@ -15,7 +15,7 @@ export function useWatchable() {
   const start = async () => {
     try {
       const folder = await window.showDirectoryPicker({ id: "eu4-saves", mode: "read" });
-      await startWatching(folder, playthroughId);
+      await startWatching(folder);
     } catch (error) {
       if (!isAbortError(error))
         toast.error("Can't watch the folder", { description: String(error) });

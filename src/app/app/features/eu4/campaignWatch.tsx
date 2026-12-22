@@ -41,17 +41,19 @@ const update = (patch: Partial<Watching>) =>
 /** What the watch remembers between looks. A stop discards it. */
 type Watch = {
   folder: WatchFolder;
-  /** When each write in the folder was first listed, in ms since the epoch, by its stamp. */
-  seen: ReadonlyMap<string, number>;
-  /** The stamps of the writes since `folder.since` that this page has dealt with. */
-  done: Set<string>;
-  /** A save could not be copied, so the next page load reads it again. */
-  notKept: boolean;
+  /** When each file in the folder was first listed, in ms since the epoch, by its stamp. */
+  listed: ReadonlyMap<string, number>;
+  /**
+   * The stamps of the files in the folder that this page has dealt with. False
+   * for a save that could not be copied, which the next page load reads again.
+   */
+  done: Map<string, boolean>;
 };
 let watch: Watch | null = null;
 
 function begin(folder: WatchFolder) {
-  watch = { folder, seen: new Map(), done: new Set(), notKept: false };
+  const done = new Map([...(folder.seen ?? [])].map((stamp) => [stamp, true]));
+  watch = { folder, listed: new Map(), done };
   useEu4Watch.setState({
     watching: {
       name: folder.folder.name,
@@ -64,11 +66,11 @@ function begin(folder: WatchFolder) {
 }
 
 /**
- * Keep each save that the game writes to a folder, and first those of this
- * campaign that it has.
+ * Keep each save that the game writes to a folder, and first those of the
+ * open campaign that it has.
  */
-export async function startWatching(folder: FileSystemDirectoryHandle, campaign: PlaythroughId) {
-  const chosen = { folder, campaign, begun: Date.now(), since: null };
+export async function startWatching(folder: FileSystemDirectoryHandle) {
+  const chosen = { folder, begun: Date.now(), seen: null };
   begin(chosen);
   emitEvent({ kind: "Save watching" });
   void navigator.storage.persist();
@@ -139,14 +141,15 @@ const SETTLED_MS = 1000;
 
 type WatchContext = {
   store: Eu4Store;
-  open: OpenSave | null;
+  open: OpenSave;
   /** The key of the save on screen in the campaign list. */
   openKey: string | null;
   /** The key of the save that campaign navigation opens now. */
   opening: string | null;
 };
 
-let looking: Promise<boolean> | null = null;
+/** The last look, which can be of an earlier view, such as before a step to another route. */
+let looking: Promise<boolean> = Promise.resolve(false);
 
 /** Look at the watched folder while a save is open. */
 export function Eu4CampaignWatch({
@@ -160,15 +163,18 @@ export function Eu4CampaignWatch({
   const store = useEu4Context();
   const nav = useCampaignNavigation();
   const watched = useEu4Watch((state) => state.watching !== null);
-  const context = {
+  const context = open && {
     store,
     open,
     openKey: nav?.line[nav.openIndex]?.key ?? null,
     opening: nav?.opening ?? null,
   };
-  const latest = useRef<WatchContext>(context);
+  const latest = useRef<WatchContext | null>(null);
   useLayoutEffect(() => {
     latest.current = context;
+    return () => {
+      latest.current = null;
+    };
   });
 
   useEffect(() => {
@@ -186,8 +192,12 @@ export function Eu4CampaignWatch({
     const poll = async () => {
       let soon = false;
       try {
-        // A look of an earlier view can still run, such as after a step to another route.
-        soon = await (looking ??= look(() => latest.current).finally(() => (looking = null)));
+        const before = looking;
+        looking = (async () => {
+          await before.catch(() => {});
+          return look(() => latest.current);
+        })();
+        soon = await looking;
       } catch (error) {
         captureException(error, { tags: { msg: "file-watcher" } });
       }
@@ -203,8 +213,7 @@ export function Eu4CampaignWatch({
   return null;
 }
 
-/** A write of the game, whatever its file is called: a rotated autosave keeps its time. */
-const stampOf = (file: File) => `${file.size}~${file.lastModified}`;
+const stampOf = ({ name, size, lastModified }: File) => `${size}~${lastModified}~${name}`;
 
 async function listSaves(folder: FileSystemDirectoryHandle): Promise<File[]> {
   const handles: FileSystemFileHandle[] = [];
@@ -219,14 +228,15 @@ async function listSaves(folder: FileSystemDirectoryHandle): Promise<File[]> {
 /**
  * List the folder, keep the saves that it has since the last look, the newest
  * first, and let the map follow the game. What the game writes meanwhile waits
- * for the next look, which is soon after one that had saves to read: then the
- * result is true.
+ * for the next look. It ends early when the watch stops or the view closes,
+ * which has no context. True while the game can still be writing a file.
  */
-export async function look(context: () => WatchContext): Promise<boolean> {
+export async function look(context: () => WatchContext | null): Promise<boolean> {
   const current = watch;
-  if (current === null) return false;
-  const { openKey } = context();
-  if (useEu4Watch.getState().watching?.start === "" && openKey !== null) update({ start: openKey });
+  const view = context();
+  if (current === null || view === null) return false;
+  if (useEu4Watch.getState().watching?.start === "" && view.openKey !== null)
+    update({ start: view.openKey });
 
   const files = await listSaves(current.folder.folder).catch(() => null);
   if (watch !== current) return false;
@@ -235,73 +245,76 @@ export async function look(context: () => WatchContext): Promise<boolean> {
   if (files === null) return false;
 
   const now = Date.now();
-  const { seen, folder, done } = current;
-  current.seen = new Map(files.map((x) => [stampOf(x), seen.get(stampOf(x)) ?? now]));
-  const unread = files.filter(
-    (x) => (folder.since === null || x.lastModified > folder.since) && !done.has(stampOf(x)),
-  );
+  const { listed, done } = current;
+  current.listed = new Map(files.map((x) => [stampOf(x), listed.get(stampOf(x)) ?? now]));
+  for (const stamp of done.keys()) if (!current.listed.has(stamp)) done.delete(stamp);
+
+  const unread = files.filter((x) => !done.has(stampOf(x)));
   const settled = unread
-    .filter((x) => now - current.seen.get(stampOf(x))! >= SETTLED_MS)
+    .filter((x) => now - current.listed.get(stampOf(x))! >= SETTLED_MS)
     .sort((a, b) => b.lastModified - a.lastModified);
-  let left = unread.length - settled.length;
+  // Of the saves that the folder has at first, only those of the open campaign are kept.
+  const wanted = current.folder.seen === null ? view.open.playthroughId : null;
   for (const file of settled) {
-    if (await keep(current, file)) done.add(stampOf(file));
-    else left++;
-    if (watch !== current) return false;
+    await keep(current, file, wanted ?? undefined);
     await follow(current, context);
+    if (watch !== current || context() === null) break;
   }
   // Such as to a save that came while the Upload sheet was open.
   if (settled.length === 0) await follow(current, context);
-  if (watch === current && left === 0 && !current.notKept) await advance(current, files);
-  return unread.length > 0;
+  if (watch !== current) return false;
+  const waits = unread.length > settled.length;
+  // The first look takes two listings, as the first only tells which files stay as they are.
+  const complete = context() !== null && (settled.length > 0 || !waits);
+  if (current.folder.seen !== null || complete) await store(current);
+  return waits;
 }
 
-/** Every save that was listed is kept, so the next page load starts after them. */
-async function advance(current: Watch, files: readonly File[]) {
-  const since = files.reduce((a, b) => Math.max(a, b.lastModified), current.folder.since ?? 0);
-  if (since === current.folder.since) return;
-  current.folder = { ...current.folder, since };
-  current.done.clear();
+/** Store what the watch has dealt with, for the next page load. */
+async function store(current: Watch) {
+  const seen = new Set([...current.done].flatMap(([stamp, kept]) => (kept ? [stamp] : [])));
+  const before = current.folder.seen;
+  if (before?.size === seen.size && [...seen].every((x) => before.has(x))) return;
+  current.folder = { ...current.folder, seen };
   await advanceWatchFolder(current.folder);
 }
 
 /**
- * Keep a save, and list it. False when the file could not be read, as after
- * the game wrote over it, or when the reader failed: the next look tries again.
+ * Keep a save, or only one of the `wanted` campaign, and list it. The next
+ * look tries again when the file could not be read, as after the game wrote
+ * over it, or when the reader failed.
  */
-async function keep(current: Watch, file: File): Promise<boolean> {
-  const { campaign, begun } = current.folder;
-  // Of the saves from before the watch, only those of its campaign are its own.
-  const wanted = file.lastModified < begun ? campaign : undefined;
+async function keep({ folder, done }: Watch, file: File, wanted: PlaythroughId | undefined) {
   let read;
   try {
     read = await readSave("eu4", file, wanted);
   } catch (error) {
-    if (!(await isReadable(file))) return false;
+    if (!(await isReadable(file))) return;
     // A file that can be read, but not parsed, is no save. It gets another time when it changes.
-    if (error instanceof SaveParseError) return true;
-    captureException(error, { tags: { msg: "file-watcher" } });
-    return false;
+    if (error instanceof SaveParseError) done.set(stampOf(file), true);
+    else captureException(error, { tags: { msg: "file-watcher" } });
+    return;
   }
   const { identity, kept } = read;
-  if (identity.playthroughId === null || (wanted && identity.playthroughId !== wanted)) return true;
-  if (kept === null) current.notKept = true;
-  if (watch !== current) return true;
-  const lastWrite = useEu4Watch.getState().watching?.lastWrite ?? begun;
+  const passed = identity.playthroughId === null || (wanted && identity.playthroughId !== wanted);
+  done.set(stampOf(file), passed || kept !== null);
+  if (passed) return;
+  const lastWrite = useEu4Watch.getState().watching?.lastWrite ?? folder.begun;
   if (file.lastModified >= lastWrite) update({ lastWrite: file.lastModified });
   localSaveRegistry.add("eu4", [
     { file: kept?.file ?? file, identity, kept: kept?.copyName ?? false },
   ]);
-  return true;
 }
 
 /** Show the latest save that the game wrote in place of the one before it. */
-async function follow(current: Watch, context: () => WatchContext) {
-  const { store, open } = context();
-  if (open?.source.kind !== "local") return;
+async function follow(current: Watch, context: () => WatchContext | null) {
+  const view = context();
+  if (watch !== current || view === null) return;
+  const { store, open } = view;
+  if (open.source.kind !== "local") return;
   const { file } = open.source;
-  const free = () =>
-    following && holds === 0 && context().opening === null && context().store === store;
+  const shows = () => context()?.store === store;
+  const free = () => following && holds === 0 && shows() && context()?.opening === null;
   const latest = campaignEntries(localSaveRegistry.entries(), "eu4", open.playthroughId).findLast(
     (x) => x.problem === null,
   );
@@ -322,7 +335,7 @@ async function follow(current: Watch, context: () => WatchContext) {
     return;
   }
   // Without a result, the page stays on its save. With one, the worker has the next, so it shows.
-  if (result === null || context().store !== store) return;
+  if (result === null || !shows()) return;
   emitEvent({ kind: "Save parsed", game: "eu4", source: "watched" });
   update({ followed: latest.id });
   const countries = await worker.eu4GetCountries();
