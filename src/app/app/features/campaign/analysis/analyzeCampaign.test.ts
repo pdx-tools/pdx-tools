@@ -4,7 +4,8 @@ import type { SnapshotDescriptor } from "./descriptor";
 import type { FileCompletion, ImportOptions } from "./importScheduler";
 
 const mocks = vi.hoisted(() => ({ importBatch: vi.fn() }));
-vi.mock("./importScheduler", () => ({
+vi.mock("./importScheduler", async (original) => ({
+  ...(await original<object>()),
   importBatch: (files: File[], _parser: unknown, sink: unknown, options: unknown) =>
     mocks.importBatch(files, options, sink),
 }));

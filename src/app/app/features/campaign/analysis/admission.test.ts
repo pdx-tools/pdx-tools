@@ -39,8 +39,8 @@ describe("import lease", () => {
     const admission = new AnalysisAdmission({ residentBytes: 100, parserBytes: 100 });
     const lease = admission.acquireImport();
     admission.setResident("eu5", 40);
-    expect(lease.parsersFit(3, 20)).toBe(true);
-    expect(lease.parsersFit(4, 20)).toBe(false);
+    expect(lease.fits(60)).toBe(true);
+    expect(lease.fits(61)).toBe(false);
     // The tab keeps one session. The next session replaces the count, and
     // a late release of the previous session does not clear it.
     admission.setResident("eu4", 60);
@@ -49,6 +49,26 @@ describe("import lease", () => {
     admission.setResident("eu4", 0);
     expect(admission.residentBytes()).toBe(0);
   });
+});
+
+it("starts parsers in order as others end, and one of any size when none runs", async () => {
+  const admission = new AnalysisAdmission({ residentBytes: 100, parserBytes: 100 });
+  const releases = new Map<number, () => void>();
+  for (const bytes of [300, 60, 50, 10])
+    void admission.parser(bytes).then((release) => releases.set(bytes, release));
+  const running = async () => {
+    await new Promise((resolve) => setTimeout(resolve));
+    return [...releases.keys()];
+  };
+  expect(await running()).toEqual([300]);
+  releases.get(300)!();
+  expect(await running()).toEqual([300, 60]);
+  // The third would fit next to resident data that grows meanwhile no more.
+  admission.setResident("eu4", 45);
+  releases.get(60)!();
+  expect(await running()).toEqual([300, 60, 50]);
+  admission.setResident("eu4", 0);
+  expect(await running()).toEqual([300, 60, 50, 10]);
 });
 
 it("uses conservative limits without device memory", () => {
