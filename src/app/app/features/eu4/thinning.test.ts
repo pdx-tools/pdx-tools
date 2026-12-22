@@ -2,13 +2,17 @@ import { expect, it } from "vitest";
 import { savesToThin } from "./thinning";
 
 type Line = { from?: string; year?: number; count: number };
-type Campaign = [Record<string, Line | Line[]>, others?: string[]];
+type Campaign = [
+  lines: Record<string, Line | Line[]>,
+  kinds?: { given?: string[]; unkept?: string[] },
+];
 
 /**
  * Lines of saves, named `a0 a1 …` by the key of each line, and what each was
- * played on from. The watch kept all but the others.
+ * played on from. The watch kept all but those that the player gave, and those
+ * that are not kept.
  */
-function campaign(...[lines, others = []]: Campaign) {
+function campaign(...[lines, { given = [], unkept = [] } = {}]: Campaign) {
   const parents = new Map<string, string | null>();
   const saves = Object.entries(lines).flatMap(([key, line]) => {
     const years = [line].flat();
@@ -19,7 +23,12 @@ function campaign(...[lines, others = []]: Campaign) {
         const id = `${key}${i}`;
         parents.set(id, parent);
         parent = id;
-        return { id, year, copy: others.includes(id) ? null : `${id}.eu4` };
+        return {
+          id,
+          year,
+          copy: unkept.includes(id) ? null : `${id}.eu4`,
+          byWatch: !given.includes(id),
+        };
       });
   });
   return { saves, parents };
@@ -56,11 +65,31 @@ it.each<[string, Campaign, string | null, string]>([
   ],
   [
     "also when the browser has no copy of one side",
-    [{ a: { count: 20 }, b: { from: "a3", count: 1 } }, ["b0"]],
+    [{ a: { count: 20 }, b: { from: "a3", count: 1 } }, { unkept: ["b0"] }],
     null,
     "a5 a6 a7",
   ],
-  ["what the player gave stays", [{ a: { count: 16 } }, ["a2"]], null, "a1 a3"],
+  [
+    "saves without a copy, as in a full storage, do not take the place of copies",
+    [{ a: { count: 28 } }, { unkept: Array.from({ length: 12 }, (_, i) => `a${i + 16}`) }],
+    null,
+    "a1 a2 a3",
+  ],
+  [
+    "nor of the first copy of a year",
+    [
+      {
+        a: [
+          { year: 1500, count: 3 },
+          { year: 1501, count: 15 },
+        ],
+      },
+      { unkept: ["a3"] },
+    ],
+    null,
+    "a1 a2 a5",
+  ],
+  ["what the player gave stays", [{ a: { count: 16 } }, { given: ["a2"] }], null, "a1 a3"],
   ["the open save stays", [{ a: { count: 16 } }], "a2", "a1 a3"],
 ])("%s", (_, args, open, thinned) => {
   const { saves, parents } = campaign(...args);

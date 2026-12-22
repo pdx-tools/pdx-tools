@@ -158,3 +158,11 @@ it("forgets a campaign that another tab forgot, but reports one that stays", asy
   name = "NoModificationAllowedError";
   await expect(forgetCampaign(C)).rejects.toMatchObject({ name });
 });
+
+it("has nothing to delete of a campaign without copies", async () => {
+  const directory = {
+    getDirectoryHandle: async () => Promise.reject(new DOMException("", "NotFoundError")),
+  };
+  vi.stubGlobal("navigator", { storage: { getDirectory: async () => directory }, locks: locks() });
+  expect(await thinAll()).toBe(true);
+});

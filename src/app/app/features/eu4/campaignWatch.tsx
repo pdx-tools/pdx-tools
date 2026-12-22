@@ -361,7 +361,8 @@ async function thin(context: () => WatchContext | null): Promise<boolean> {
       saves.map(({ id, kept, identity }) => ({
         id,
         year: identity.date.year,
-        copy: kept && watched.has(kept) ? kept : null,
+        copy: kept || null,
+        byWatch: kept ? watched.has(kept) : false,
       })),
       parents,
       source.kind === "local" ? source.entryId : null,

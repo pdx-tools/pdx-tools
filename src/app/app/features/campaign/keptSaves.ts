@@ -266,7 +266,7 @@ export function holdCopies(id: PlaythroughId): () => void {
 /**
  * Delete some of the copies that the watch kept of the open campaign. `choose`
  * gets their names. False when that is null, or when another tab has the
- * campaign open.
+ * campaign open. A campaign without copies has nothing to delete.
  */
 export const thinCopies = (
   id: PlaythroughId,
@@ -275,8 +275,13 @@ export const thinCopies = (
   withCampaign(id, async () => {
     const { held = [] } = await navigator.locks.query();
     if (held.filter((lock) => lock.name === openLock(id)).length > 1) return false;
-    const campaigns = await campaignsDirectory(false);
-    const directory = await campaigns.getDirectoryHandle(toBase64Url(id));
+    const directory = await campaignsDirectory(false)
+      .then((campaigns) => campaigns.getDirectoryHandle(toBase64Url(id)))
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === "NotFoundError") return null;
+        throw error;
+      });
+    if (directory === null) return true;
     const names = new Set((await filesOf(directory)).map((x) => x.name));
     const chosen = choose(new Set([...names].filter((name) => names.has(markOf(name)))));
     for (const name of chosen ?? []) {
