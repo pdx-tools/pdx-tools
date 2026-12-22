@@ -12,8 +12,6 @@ export default async function handleRequest(
   responseHeaders: Headers,
   reactRouterContext: EntryContext,
 ) {
-  const controller = new AbortController();
-
   const imageSources = ["'self'", "data:", mediaOrigin].filter(Boolean);
   const globalCsp = [
     "default-src 'self'",
@@ -26,9 +24,8 @@ export default async function handleRequest(
   const body = await renderToReadableStream(
     <ServerRouter context={reactRouterContext} url={request.url} />,
     {
-      signal: controller.signal,
       onError(error: unknown) {
-        if (!controller.signal.aborted) {
+        if (!request.signal.aborted) {
           log.exception(error, { msg: "streaming error" });
         }
         responseStatusCode = 500;

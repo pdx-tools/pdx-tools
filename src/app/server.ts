@@ -50,7 +50,14 @@ export default Sentry.withSentry((env: CloudflareWorkerEnv) => {
     enabled: !!import.meta.env.VITE_SENTRY_DSN,
     tracesSampleRate: 0.0,
     release: versionId,
-    // Skip request bodies, so handlers don't wait for Sentry to buffer them
-    dataCollection: { httpBodies: [] },
+    dataCollection: {
+      // Skip request bodies, so handlers don't wait for Sentry to buffer them
+      httpBodies: [],
+      // Steam signs a user in through the callback's openid.* parameters, and
+      // the page after it gets them in its referer. These add to the names
+      // that Sentry filters by default.
+      urlQueryParams: { deny: ["openid"] },
+      httpHeaders: { request: { deny: ["referer"] } },
+    },
   };
 }, app);
