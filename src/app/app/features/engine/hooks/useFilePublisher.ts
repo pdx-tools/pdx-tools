@@ -1,7 +1,6 @@
 import type { FileKind } from "@/hooks/useFileDrop";
 import { extensionType, useEngineActions } from "../engineStore";
 import type { SaveGameInput } from "../engineStore";
-import { compareWritten } from "@/features/campaign/keptSaves";
 import { localSaveInput, localSaveRegistry } from "@/features/campaign/localSaves";
 import { captureException } from "@/lib/captureException";
 import { getErrorMessage } from "@/lib/getErrorMessage";
@@ -23,8 +22,9 @@ export async function selectedFiles(inputs: readonly FileKind[]): Promise<File[]
 }
 
 /**
- * Which save of several opens: the newest, or the first of an ordered
- * selection, such as the save a program sent first.
+ * Which save of several opens: the newest, which is the last by name of files
+ * with one time, or the first of an ordered selection, such as the save a
+ * program sent first.
  */
 export type OpenChoice = "newest" | "first";
 
@@ -32,25 +32,21 @@ export type OpenChoice = "newest" | "first";
 async function publishFiles(inputs: FileKind[], open: OpenChoice): Promise<SaveGameInput | null> {
   const files = await selectedFiles(inputs);
   if (files.length === 0) return null;
-  if (open === "newest") files.sort((a, b) => b.lastModified - a.lastModified);
+  if (open === "newest")
+    files.sort(
+      (a, b) =>
+        b.lastModified - a.lastModified ||
+        b.name.localeCompare(a.name, undefined, { numeric: true }),
+    );
   const [opened] = files;
 
   const game = extensionType(opened.name);
   if (game === "vic3") return { kind: game, data: { kind: "file", file: opened } };
   if (game !== "eu4" && game !== "eu5") return { kind: game, file: opened };
-  const saves = localSaveRegistry.register(
+  localSaveRegistry.register(
     game,
     files.filter((file) => extensionType(file.name) === game),
   );
-  const tied = saves.filter(({ entry }) => entry.file.lastModified === opened.lastModified);
-  if (open === "newest" && tied.length > 1) {
-    // A copy can give all saves one time. Then the date in the save tells which is the newest.
-    const latest = (await Promise.all(tied.map((x) => x.read)))
-      .flatMap((entry) => (entry?.identity ? [{ ...entry, identity: entry.identity }] : []))
-      .sort(compareWritten)
-      .at(-1);
-    if (latest) return localSaveInput(game, latest.file);
-  }
   return localSaveInput(game, opened);
 }
 

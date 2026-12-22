@@ -51,6 +51,13 @@ it.each(["eu4", "eu5"])(
     expect(mocks.input).toHaveBeenCalledExactlyOnceWith({ kind: game, data: newer.file });
   },
 );
+it("opens the last by name at once when a copy gave the files one time", async () => {
+  // They are never read.
+  mocks.register.mockReturnValue([{ read: new Promise(() => {}) }]);
+  const files = ["kush 9.eu4", "kush 10.eu4", "kush 1.eu4"].map((name) => input(name, 1));
+  await publish(files);
+  expect(mocks.input).toHaveBeenCalledExactlyOnceWith({ kind: "eu4", data: files[1].file });
+});
 it("opens the first of an ordered selection even when a later one is newer", async () => {
   const first = input("first.eu4", 1),
     newer = input("new.eu4", 2);
