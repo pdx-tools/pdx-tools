@@ -141,6 +141,7 @@ export function createLocalSaveRegistry(
 
   /** Read the campaign and date of an entry, and keep a copy of a save that gets one. */
   async function readEntry({ id, game, file }: LocalSaveEntry): Registered["read"] {
+    const notKept = game === "eu4" ? false : null;
     let into = id;
     let update: Partial<LocalSaveEntry>;
     try {
@@ -157,12 +158,12 @@ export function createLocalSaveRegistry(
         // A completed load provides a more precise identity than a metadata read.
         identity: getLocalSave(into)?.identity ?? identity,
         file: kept?.file ?? file,
-        kept: kept?.copyName ?? (game === "eu4" ? false : null),
+        kept: kept?.copyName ?? notKept,
         problem: null,
       };
     } catch (error) {
       const missing = !(await isReadable(file));
-      update = { problem: missing ? "missing" : "unreadable" };
+      update = { kept: notKept, problem: missing ? "missing" : "unreadable" };
       if (!missing) captureException(error, { tags: { msg: "campaign-identity" } });
     }
     reads.delete(id);
@@ -182,7 +183,7 @@ export function createLocalSaveRegistry(
   /** A full parse failed on the save. Opening it tries again. */
   const parseFailed = (id: string) => updateEntry(id, { problem: "unreadable" });
 
-  /** Record what a full parse read of a save. The hash and the history come from analysis. */
+  /** Record what a full parse read of a save, which has no problem then. The hash and the history come from analysis. */
   function recordIdentity(
     id: string,
     identity: SaveIdentity,
@@ -190,7 +191,8 @@ export function createLocalSaveRegistry(
   ): void {
     const known = getLocalSave(id);
     if (
-      known?.identity?.playthroughId === identity.playthroughId &&
+      known?.problem === null &&
+      known.identity?.playthroughId === identity.playthroughId &&
       sameDate(known.identity.date, identity.date) &&
       Object.keys(read).length === 0
     )

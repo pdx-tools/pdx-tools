@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { createLocalSaveRegistry } from "./localSaves";
+import { createLocalSaveRegistry, isUnread } from "./localSaves";
 import type { SaveRead } from "./reader";
 import { toPlaythroughId } from "./types";
 import type { SaveIdentity } from "./types";
@@ -97,6 +97,17 @@ it("keeps the parsed campaign identity when a metadata read finishes later", asy
   registry.recordIdentity(entry.id, identity(1450));
   pending.resolve(read());
   expect((await reading)?.identity).toEqual(identity(1450));
+});
+
+it("has no problem with a save that loads after its first read failed", async () => {
+  const registry = createLocalSaveRegistry(vi.fn().mockRejectedValue(new Error("no answer")));
+  const [{ entry, read: reading }] = registry.register("eu4", [save("open.eu4", 1)]);
+  registry.recordIdentity(entry.id, identity());
+  expect((await reading)?.problem).toBe("unreadable");
+  registry.recordIdentity(entry.id, identity());
+  const loaded = registry.get(entry.id)!;
+  expect(loaded).toMatchObject({ problem: null, kept: false });
+  expect(isUnread(loaded)).toBe(false);
 });
 
 it("reports an unreadable header and retries after another selection", async () => {
