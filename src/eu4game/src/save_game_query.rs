@@ -1,5 +1,9 @@
 use crate::{game::Game, modifiers::ModifierSourceKind as Kind};
-use eu4save::{CountryTag, models::Country, query::Query};
+use eu4save::{
+    CountryTag,
+    models::{Country, CustomNationalIdea},
+    query::Query,
+};
 
 /// What a save refers to in the game data of its version
 #[derive(Debug, Clone, Copy)]
@@ -28,13 +32,45 @@ impl<'a> SaveGameQuery<'a> {
 
     /// The trade goods that a country has the trading in bonus of
     pub fn traded_goods(&self, country: &'a Country) -> impl Iterator<Item = &'a str> + use<'a> {
+        // 0 is no goods
+        self.numbered_from_one(Kind::TradeGood, &country.traded_bonus)
+    }
+
+    /// The culture groups that a country has assimilated, which saves list
+    /// since 1.31
+    pub fn assimilated_culture_groups(
+        &self,
+        country: &'a Country,
+    ) -> impl Iterator<Item = &'a str> + use<'a> {
+        self.numbered_from_one(Kind::CultureGroup, &country.assimilated_culture_groups)
+    }
+
+    fn numbered_from_one(
+        &self,
+        kind: Kind,
+        numbers: &'a [u16],
+    ) -> impl Iterator<Item = &'a str> + use<'a> {
         let catalog = self.game.modifiers();
-        // Numbered from 1, where 0 is no goods
-        let positions = country
-            .traded_bonus
+        let positions = numbers
             .iter()
             .filter_map(|&x| usize::from(x).checked_sub(1));
-        positions.filter_map(move |x| catalog.numbered(Kind::TradeGood).nth(x))
+        positions.filter_map(move |x| catalog.numbered(kind).nth(x))
+    }
+
+    /// The name of an idea of a custom nation
+    pub fn custom_idea(&self, idea: &CustomNationalIdea) -> Option<&'a str> {
+        let mut ideas = self.game.modifiers().numbered(Kind::CustomIdea);
+        ideas.nth(usize::from(idea.index))
+    }
+
+    /// The isolationism level of a country, which those that are not Shinto
+    /// have too
+    pub fn isolationism(&self, country: &Country) -> Option<&'a str> {
+        let level = usize::try_from(country.isolationism).ok()?;
+        self.game
+            .modifiers()
+            .numbered(Kind::Isolationism)
+            .nth(level)
     }
 
     /// The icon that a country last commissioned as Orthodox, which it keeps

@@ -501,10 +501,7 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
                 _ => 21,
             };
             if unlocked >= needed
-                && let Some(name) = self
-                    .catalog()
-                    .numbered(Kind::CustomIdea)
-                    .nth(usize::from(idea.index))
+                && let Some(name) = self.ws.save_game().custom_idea(idea)
             {
                 for row in self.catalog().source(Kind::CustomIdea, name) {
                     sink.add(row, i32::from(idea.level) * ONE);
@@ -600,11 +597,8 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
             })
             .map(|p| p.owner == Some(tag));
         if save.meta.savegame_version.second >= 31 {
-            // Numbered from 1
-            let mut groups = self.catalog().numbered(Kind::CultureGroup).zip(1..);
-            let number = groups.find(|(x, _)| Some(*x) == row.subject());
-            let assimilated =
-                number.is_some_and(|(_, x)| country.assimilated_culture_groups.contains(&x));
+            let mut groups = self.ws.save_game().assimilated_culture_groups(country);
+            let assimilated = groups.any(|x| Some(x) == row.subject());
             return (assimilated && owned.any(|x| x)).then_some(Certainty::Certain);
         }
         // Earlier saves do not list the groups
@@ -914,9 +908,7 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
             sink.scaled_static("low_harmony", (-harmony).max(0));
         }
         if country.religion.as_deref() == Some("shinto")
-            && let Some(level) = usize::try_from(country.isolationism)
-                .ok()
-                .and_then(|x| self.catalog().numbered(Kind::Isolationism).nth(x))
+            && let Some(level) = self.ws.save_game().isolationism(country)
         {
             sink.source(Kind::Isolationism, level, countrywide);
         }
