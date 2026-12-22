@@ -1,15 +1,18 @@
 use crate::Eu4GameError;
 use base64::Engine;
 use eu4save::{
-    CountryTag, Encoding, Eu4Date, Eu4Error, Eu4ErrorKind, Eu4File,
+    CountryTag, Encoding, Eu4Date, Eu4Error, Eu4File,
     file::{Eu4FileEntryName, Eu4Modeller, Eu4SliceFileKind},
     models::{Eu4Save, Meta},
     query::Query,
 };
 use highway::{HighwayHash, HighwayHasher, Key};
-use jomini::{ParserSource, binary::TokenResolver};
+use jomini::binary::TokenResolver;
 use pdx_tokens::FlatResolver;
-use serde::{Deserializer, de::DeserializeOwned};
+use serde::{
+    Deserialize, Deserializer,
+    de::{DeserializeOwned, Error as _, IgnoredAny, MapAccess, Visitor},
+};
 use std::io::Read;
 
 // This file contains code that is shared between the server and wasm, but not strictly relevant to
@@ -120,270 +123,114 @@ fn hash_playthrough(seeds: [i32; 3], start_date: Eu4Date) -> String {
     base64::engine::general_purpose::STANDARD.encode(bytes)
 }
 
-/// The [`playthrough_id`] of a save, read without a full parse.
-///
-/// The fields come early in the gamestate: `start_date` within its first
-/// kilobytes, and the rebel, pirate and native countries first in
-/// `countries`. So the read stops there and skips the blocks before them,
-/// such as `provinces`, without building their values.
+/// The [`playthrough_id`] of a save, from the first part of its gamestate.
 pub fn read_playthrough_id(data: &[u8], resolver: &FlatResolver) -> Result<String, Eu4GameError> {
     if pdx_zstd::is_zstd_compressed(data) {
-        return stream_playthrough_id(pdx_zstd::Decoder::from_slice(data)?, resolver);
+        return stream_playthrough_id(&mut pdx_zstd::Decoder::from_slice(data)?, resolver);
     }
     match Eu4File::from_slice(data)?.kind() {
         Eu4SliceFileKind::Zip(zip) => {
-            stream_playthrough_id(zip.get(Eu4FileEntryName::Gamestate)?, resolver)
+            stream_playthrough_id(&mut zip.get(Eu4FileEntryName::Gamestate)?, resolver)
         }
-        _ => stream_playthrough_id(data, resolver),
+        _ => stream_playthrough_id(&mut { data }, resolver),
     }
 }
 
 /// [`read_playthrough_id`] of a save that is not a ZIP, or of a gamestate.
 pub fn stream_playthrough_id(
-    mut reader: impl Read,
+    reader: &mut dyn Read,
     resolver: &FlatResolver,
 ) -> Result<String, Eu4GameError> {
-    let mut header = [0u8; 6];
-    reader.read_exact(&mut header)?;
-    let source = ParserSource::from_reader(reader);
-    let fields = match &header {
-        b"EU4txt" => scan_text(source)?,
-        b"EU4bin" => scan_binary(source, resolver)?,
-        _ => return Err(Eu4Error::from(Eu4ErrorKind::UnknownHeader).into()),
-    };
-    let start_date = fields.start_date.ok_or(Eu4GameError::NoStartDate)?;
-    Ok(hash_playthrough(fields.seeds, start_date))
+    let mut modeller = Eu4Modeller::from_reader(reader, resolver);
+    let fields = PlaythroughFields::deserialize(&mut modeller)?;
+    Ok(hash_playthrough(fields.seeds, fields.start_date))
 }
 
-fn scan_text(source: ParserSource<'_>) -> Result<PlaythroughFields, Eu4GameError> {
-    scan_fields(&mut TextTokens(jomini::text::TokenReader::from_source(
-        source,
-    )))
-}
-
-fn scan_binary(
-    source: ParserSource<'_>,
-    resolver: &FlatResolver,
-) -> Result<PlaythroughFields, Eu4GameError> {
-    if resolver.is_empty() {
-        return Err(Eu4GameError::MissingTokens);
-    }
-    let reader = jomini::binary::TokenReader::from_source(source);
-    scan_fields(&mut BinaryTokens { reader, resolver })
-}
-
-#[derive(Default)]
+/// What [`playthrough_id`] hashes. The game writes the start date in the first
+/// kilobytes of the gamestate, and the three countries first in `countries`,
+/// so the read ends there, long before the end of the save.
 struct PlaythroughFields {
-    start_date: Option<Eu4Date>,
-    /// A missing country or seed counts as 0, as in a full parse.
+    start_date: Eu4Date,
+    /// 0 for a country or a seed that the save lacks, as in a full parse.
     seeds: [i32; 3],
 }
 
-/// A token of either encoding, as far as the scan cares.
-enum Item<'a> {
-    Open,
-    Close,
-    Equal,
-    Text(&'a [u8]),
-    Int(i32),
-    Other,
-}
-
-trait Tokens {
-    fn next(&mut self) -> Result<Option<Item<'_>>, Eu4GameError>;
-    /// Skip the rest of the block that the last `Open` started.
-    fn skip_container(&mut self) -> Result<(), Eu4GameError>;
-}
-
-struct TextTokens<'a>(jomini::text::TokenReader<'a>);
-
-impl Tokens for TextTokens<'_> {
-    fn next(&mut self) -> Result<Option<Item<'_>>, Eu4GameError> {
-        use jomini::text::Token;
-        let token = self.0.next().map_err(jomini::Error::from)?;
-        Ok(token.map(|token| match token {
-            Token::Open => Item::Open,
-            Token::Close => Item::Close,
-            Token::Operator(_) => Item::Equal,
-            Token::Unquoted(x) | Token::Quoted(x) => Item::Text(x.as_bytes()),
-        }))
-    }
-
-    fn skip_container(&mut self) -> Result<(), Eu4GameError> {
-        Ok(self.0.skip_container().map_err(jomini::Error::from)?)
-    }
-}
-
-struct BinaryTokens<'a, 'r> {
-    reader: jomini::binary::TokenReader<'a>,
-    resolver: &'a FlatResolver<'r>,
-}
-
-impl Tokens for BinaryTokens<'_, '_> {
-    fn next(&mut self) -> Result<Option<Item<'_>>, Eu4GameError> {
-        use jomini::binary::Token;
-        let resolver = self.resolver;
-        let token = self.reader.next().map_err(jomini::Error::from)?;
-        Ok(token.map(|token| match token {
-            Token::Open => Item::Open,
-            Token::Close => Item::Close,
-            Token::Equal => Item::Equal,
-            Token::Id(id) => resolver
-                .resolve(id)
-                .map_or(Item::Other, |x| Item::Text(x.as_bytes())),
-            Token::Unquoted(x) | Token::Quoted(x) => Item::Text(x.as_bytes()),
-            Token::I32(x) => Item::Int(x),
-            Token::U32(x) => i32::try_from(x).map_or(Item::Other, Item::Int),
-            _ => Item::Other,
-        }))
-    }
-
-    fn skip_container(&mut self) -> Result<(), Eu4GameError> {
-        Ok(self.reader.skip_container().map_err(jomini::Error::from)?)
-    }
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum Field {
-    StartDate,
-    Countries,
-    DecisionSeed,
-    Tag(usize),
-    Other,
-}
-
-enum Step {
-    /// The end of the data, which ends every block.
-    End,
-    /// The end of the block.
-    Close,
-    /// A key whose value is a block, which the caller reads or skips.
-    Block(Field),
-    StartDate(Option<Eu4Date>),
-    DecisionSeed(i32),
-    /// Another value, or a token that is not a key, such as a value of an array.
-    Skipped,
-}
-
-/// Read a key and its value.
-fn next_step(
-    tokens: &mut impl Tokens,
-    classify: impl Fn(&[u8]) -> Field,
-) -> Result<Step, Eu4GameError> {
-    let field = match tokens.next()? {
-        None => return Ok(Step::End),
-        Some(Item::Close) => return Ok(Step::Close),
-        Some(Item::Text(key)) => classify(key),
-        // A key that is a number or an unknown token still has a value to
-        // read, or the value would be taken for the next key.
-        Some(Item::Int(_) | Item::Other) => Field::Other,
-        Some(Item::Open) => {
-            tokens.skip_container()?;
-            return Ok(Step::Skipped);
+impl<'de> Deserialize<'de> for PlaythroughFields {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(field_identifier, rename_all = "snake_case")]
+        enum Field {
+            StartDate,
+            Countries,
+            #[serde(other)]
+            Other,
         }
-        Some(Item::Equal) => return Ok(Step::Skipped),
-    };
-    let step = match tokens.next()? {
-        Some(Item::Equal) => None,
-        token => Some(value_step(field, token)),
-    };
-    match step {
-        Some(step) => Ok(step),
-        None => Ok(value_step(field, tokens.next()?)),
-    }
-}
 
-fn value_step(field: Field, token: Option<Item<'_>>) -> Step {
-    let Some(item) = token else {
-        return Step::End;
-    };
-    match (field, item) {
-        (_, Item::Close) => Step::Close,
-        (_, Item::Open) => Step::Block(field),
-        (Field::StartDate, Item::Text(x)) => Step::StartDate(Eu4Date::parse(x).ok()),
-        (Field::StartDate, Item::Int(x)) => Step::StartDate(Eu4Date::from_binary(x)),
-        (Field::StartDate, _) => Step::StartDate(None),
-        (Field::DecisionSeed, Item::Int(x)) => Step::DecisionSeed(x),
-        (Field::DecisionSeed, Item::Text(x)) => Step::DecisionSeed(
-            std::str::from_utf8(x)
-                .ok()
-                .and_then(|x| x.parse().ok())
-                .unwrap_or(0),
-        ),
-        (Field::DecisionSeed, _) => Step::DecisionSeed(0),
-        _ => Step::Skipped,
-    }
-}
+        struct Fields;
+        impl<'de> Visitor<'de> for Fields {
+            type Value = PlaythroughFields;
 
-fn scan_fields(tokens: &mut impl Tokens) -> Result<PlaythroughFields, Eu4GameError> {
-    let mut fields = PlaythroughFields::default();
-    let top = |key: &[u8]| match key {
-        b"start_date" => Field::StartDate,
-        b"countries" => Field::Countries,
-        _ => Field::Other,
-    };
-    loop {
-        match next_step(tokens, top)? {
-            Step::End => return Ok(fields),
-            Step::StartDate(date) => fields.start_date = date,
-            Step::Block(Field::Countries) => {
-                if scan_countries(tokens, &mut fields)? {
-                    return Ok(fields);
-                }
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("a gamestate")
             }
-            Step::Block(_) => tokens.skip_container()?,
-            // Some saves close more blocks than they open.
-            Step::Close | Step::DecisionSeed(_) | Step::Skipped => {}
-        }
-    }
-}
 
-/// Read the seeds, and return true when the scan can stop inside the block.
-fn scan_countries(
-    tokens: &mut impl Tokens,
-    fields: &mut PlaythroughFields,
-) -> Result<bool, Eu4GameError> {
-    let tag = |key: &[u8]| {
-        PLAYTHROUGH_TAGS
-            .iter()
-            .position(|tag| tag == key)
-            .map_or(Field::Other, Field::Tag)
-    };
-    let mut found = [false; 3];
-    loop {
-        match next_step(tokens, tag)? {
-            Step::End | Step::Close => return Ok(false),
-            Step::Block(Field::Tag(index)) => {
-                fields.seeds[index] = scan_seed(tokens)?;
-                found[index] = true;
-                // The scan does not resume after the block, so the start date
-                // must be known.
-                if found.iter().all(|x| *x) && fields.start_date.is_some() {
-                    return Ok(true);
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                let mut start_date = None;
+                let mut seeds = None;
+                while start_date.is_none() || seeds.is_none() {
+                    match map.next_key()? {
+                        Some(Field::StartDate) => start_date = Some(map.next_value()?),
+                        Some(Field::Countries) => seeds = Some(map.next_value()?),
+                        Some(Field::Other) => {
+                            map.next_value::<IgnoredAny>()?;
+                        }
+                        None => break,
+                    }
                 }
+                Ok(PlaythroughFields {
+                    start_date: start_date.ok_or_else(|| A::Error::missing_field("start_date"))?,
+                    seeds: seeds.map_or([0; 3], |Seeds(x)| x),
+                })
             }
-            Step::Block(_) => tokens.skip_container()?,
-            Step::StartDate(_) | Step::DecisionSeed(_) | Step::Skipped => {}
         }
+        deserializer.deserialize_struct("Gamestate", &["start_date", "countries"], Fields)
     }
 }
 
-fn scan_seed(tokens: &mut impl Tokens) -> Result<i32, Eu4GameError> {
-    let field = |key: &[u8]| {
-        if key == b"decision_seed" {
-            Field::DecisionSeed
-        } else {
-            Field::Other
+struct Seeds([i32; 3]);
+
+impl<'de> Deserialize<'de> for Seeds {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        struct Country {
+            #[serde(default)]
+            decision_seed: i32,
         }
-    };
-    let mut seed = 0;
-    loop {
-        match next_step(tokens, field)? {
-            Step::End | Step::Close => return Ok(seed),
-            Step::DecisionSeed(x) => seed = x,
-            Step::Block(_) => tokens.skip_container()?,
-            Step::StartDate(_) | Step::Skipped => {}
+
+        struct Countries;
+        impl<'de> Visitor<'de> for Countries {
+            type Value = Seeds;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("countries")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Seeds, A::Error> {
+                let mut seeds = [None; 3];
+                while seeds.contains(&None)
+                    && let Some(tag) = map.next_key::<CountryTag>()?
+                {
+                    match PLAYTHROUGH_TAGS.iter().position(|x| tag.as_bytes() == x) {
+                        Some(i) => seeds[i] = Some(map.next_value::<Country>()?.decision_seed),
+                        None => {
+                            map.next_value::<IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(Seeds(seeds.map(Option::unwrap_or_default)))
+            }
         }
+        deserializer.deserialize_map(Countries)
     }
 }
 
@@ -516,28 +363,35 @@ impl Eu4Parser {
         })
     }
 
-    /// Parse a ZIP of any size, and give the same save with Zstd entries.
+    /// Parse a ZIP of any size, and give a copy of it: the same save with Zstd
+    /// entries, or `data` where the codec does not take what the parser does.
     pub fn parse_and_copy(
         &self,
         data: Vec<u8>,
         level: i32,
         resolver: &FlatResolver,
     ) -> Result<(Eu4SaveOutput, Vec<u8>), Eu4GameError> {
-        let mut hasher = SaveCheckSummer::new(self.hash);
-        let mut copy = pdx_save_codec::ArchiveCopy::new(data, level)?;
-        let (meta, encoding) = copy.read("meta", |x| self.read(x, &mut hasher, resolver))??;
-        let (game, _) = copy.read("gamestate", |x| self.read(x, &mut hasher, resolver))??;
-        copy.read("ai", |x| hasher.append_all(x))??;
-        let output = Eu4SaveOutput {
-            save: Eu4Save { meta, game },
-            encoding: if encoding.is_binary() {
-                Encoding::BinaryZip
-            } else {
-                Encoding::TextZip
-            },
-            hash: hasher.finish(),
+        let encode = || -> Result<_, Eu4GameError> {
+            let mut hasher = SaveCheckSummer::new(self.hash);
+            let mut copy = pdx_save_codec::ArchiveCopy::new(data.clone(), level)?;
+            let (meta, encoding) = copy.read("meta", |x| self.read(x, &mut hasher, resolver))??;
+            let (game, _) = copy.read("gamestate", |x| self.read(x, &mut hasher, resolver))??;
+            copy.read("ai", |x| hasher.append_all(x))??;
+            let output = Eu4SaveOutput {
+                save: Eu4Save { meta, game },
+                encoding: if encoding.is_binary() {
+                    Encoding::BinaryZip
+                } else {
+                    Encoding::TextZip
+                },
+                hash: hasher.finish(),
+            };
+            Ok((output, copy.finish()?))
         };
-        Ok((output, copy.finish()?))
+        match encode() {
+            Err(Eu4GameError::Copy(_)) => Ok((self.parse_with(&data, resolver)?, data)),
+            result => result,
+        }
     }
 }
 

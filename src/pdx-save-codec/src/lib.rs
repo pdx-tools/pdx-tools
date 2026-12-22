@@ -128,7 +128,7 @@ struct SourceEntry {
     /// archive stores the same bytes.
     name: Vec<u8>,
     wayfinder: rawzip::ZipArchiveEntryWayfinder,
-    /// Deflate, as the game writes, or Zstd.
+    /// Deflate, as the game writes, Zstd, or none.
     method: rawzip::CompressionMethod,
 }
 
@@ -166,7 +166,9 @@ fn scan_entries(zip: &rawzip::ZipSliceArchive<Vec<u8>>) -> Result<Scan, Error> {
         let method = entry.compression_method();
         if !matches!(
             method,
-            rawzip::CompressionMethod::DEFLATE | rawzip::CompressionMethod::ZSTD
+            rawzip::CompressionMethod::STORE
+                | rawzip::CompressionMethod::DEFLATE
+                | rawzip::CompressionMethod::ZSTD
         ) {
             return Err(Error::UnsupportedMethod(method));
         }
@@ -196,12 +198,16 @@ fn read_entry<T>(
     read: impl FnOnce(&mut dyn Read) -> Result<T, Error>,
 ) -> Result<T, Error> {
     let entry = zip.get_entry(*wayfinder)?;
-    if *method == rawzip::CompressionMethod::ZSTD {
-        let reader = pdx_zstd::Decoder::from_slice(entry.data())?;
-        read(&mut entry.verifying_reader(reader))
-    } else {
-        let reader = flate2::bufread::DeflateDecoder::new(entry.data());
-        read(&mut entry.verifying_reader(reader))
+    match *method {
+        rawzip::CompressionMethod::ZSTD => {
+            let reader = pdx_zstd::Decoder::from_slice(entry.data())?;
+            read(&mut entry.verifying_reader(reader))
+        }
+        rawzip::CompressionMethod::STORE => read(&mut entry.verifying_reader(entry.data())),
+        _ => {
+            let reader = flate2::bufread::DeflateDecoder::new(entry.data());
+            read(&mut entry.verifying_reader(reader))
+        }
     }
 }
 
@@ -330,7 +336,7 @@ pub struct Compression {
 impl Compression {
     /// Inspects the data and decides how it will be compressed. Fails when
     /// the data is a zip archive with an unreadable central directory or a
-    /// file entry that uses neither Deflate nor Zstd.
+    /// file entry with another compression than Deflate or Zstd.
     pub fn new(data: Vec<u8>) -> Result<Compression, Error> {
         let source = match locate_zip(data) {
             Ok(zip) => {
@@ -435,7 +441,7 @@ pub fn download(data: Vec<u8>) -> Result<Vec<u8>, Error> {
 /// Restore the compression used before upload. Keep the save header and contents.
 ///
 /// - Replace Zstd compression in ZIP entries with Deflate.
-/// - Return a Deflate ZIP archive unchanged.
+/// - Return a ZIP archive without Zstd unchanged.
 /// - Decode Zstd streams.
 /// - Return other data unchanged.
 ///
@@ -455,8 +461,8 @@ pub fn download_into(
     let data = match locate_zip(data) {
         Ok(zip) => {
             let scan = scan_entries(&zip)?;
-            let deflate = |x: &SourceEntry| x.method == rawzip::CompressionMethod::DEFLATE;
-            if !scan.entries.iter().all(deflate) {
+            let is_zstd = |x: &SourceEntry| x.method == rawzip::CompressionMethod::ZSTD;
+            if scan.entries.iter().any(is_zstd) {
                 return remux_deflate(&zip, scan, &mut progress, out);
             }
             // The game reads it as is.

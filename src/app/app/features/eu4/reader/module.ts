@@ -39,7 +39,10 @@ export async function readAndKeep(
   try {
     save = wasm.module.read_local_save(file, wanted);
   } catch (error) {
-    return { parseError: getErrorMessage(error) };
+    // Else the file could not be read, or the reader failed.
+    if (error instanceof Error && error.name === "SaveParseError")
+      return { parseError: getErrorMessage(error) };
+    throw error;
   }
   if (save === undefined) return null;
   const { copy, history, ...read } = save;

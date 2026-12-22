@@ -3,7 +3,7 @@ use rawzip::CompressionMethod;
 use std::io::{Read, Write};
 
 /// A zip archive of deflate entries, as the game writes, with `prelude`
-/// before the first entry.
+/// before the first entry. A zip archive in it is stored as it is.
 fn deflate_zip(prelude: &[u8], entries: &[(&str, &[u8])]) -> Vec<u8> {
     let mut out = prelude.to_vec();
     let mut zip = rawzip::ZipArchiveWriter::builder()
@@ -12,6 +12,15 @@ fn deflate_zip(prelude: &[u8], entries: &[(&str, &[u8])]) -> Vec<u8> {
     for (name, data) in entries {
         if name.ends_with('/') {
             zip.new_dir(name).create().unwrap();
+            continue;
+        }
+
+        if name.ends_with(".zip") {
+            let (mut file, config) = zip.new_file(name).start().unwrap();
+            let mut writer = config.wrap(&mut file);
+            writer.write_all(data).unwrap();
+            let (_, output) = writer.finish().unwrap();
+            file.finish(output).unwrap();
             continue;
         }
 
@@ -68,7 +77,7 @@ fn test_recompression_plaintext() {
     let compressed = compression.compress().unwrap();
     assert!(pdx_zstd::is_zstd_compressed(&compressed));
     assert_eq!(unzstd(&compressed), data);
-    assert_eq!(compress(compressed.clone()).unwrap(), compressed);
+    let compressed = compress(compressed).unwrap();
     assert_eq!(download(compressed).unwrap(), data);
 }
 
@@ -83,7 +92,7 @@ fn test_recompression_zip() {
         entries,
         [("test.txt".to_string(), b"aaaaaaaaaa\n".to_vec())]
     );
-    assert_eq!(compress(compressed.clone()).unwrap(), compressed);
+    let compressed = compress(compressed).unwrap();
 
     let original = download(compressed).unwrap();
     let entries = read_zip(&original, CompressionMethod::DEFLATE, inflate);

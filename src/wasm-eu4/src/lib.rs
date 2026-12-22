@@ -54,10 +54,14 @@ fn parse_error(error: Eu4GameError, data: &[u8]) -> JsError {
         return JsError::from(error);
     };
 
-    let js = JsError::new(&fault.to_string());
+    named_error(&fault.to_string(), fault.name())
+}
+
+fn named_error(message: &str, name: &str) -> JsError {
+    let js = JsError::new(message);
     JsValue::from(js.clone())
         .unchecked_ref::<js_sys::Error>()
-        .set_name(fault.name());
+        .set_name(name);
     js
 }
 
@@ -546,8 +550,13 @@ fn bytes<S: serde::Serializer>(data: &[u8], serializer: S) -> Result<S::Ok, S::E
 /// copies are a sixth smaller.
 const COPY_LEVEL: i32 = 3;
 
+fn not_a_save(error: Eu4GameError) -> JsError {
+    named_error(&error.to_string(), "SaveParseError")
+}
+
 /// Read a save, or give nothing when it is not of the `wanted` playthrough,
-/// which a small part of a save tells.
+/// which a small part of a save tells. The error of a file that is no save, or
+/// not all of one, is named `SaveParseError`. Others tell nothing of the save.
 #[wasm_bindgen]
 pub fn read_local_save(
     save: &Blob,
@@ -558,23 +567,30 @@ pub fn read_local_save(
     let mut source = open(save)?;
     if let Some(wanted) = wanted {
         let playthrough_id = match &mut source {
-            Source::Zip(data) => eu4game::shared::read_playthrough_id(data, tokens)?,
-            Source::Stream(reader) => eu4game::shared::stream_playthrough_id(reader, tokens)?,
+            Source::Zip(data) => eu4game::shared::read_playthrough_id(data, tokens),
+            Source::Stream(reader) => {
+                let id = eu4game::shared::stream_playthrough_id(reader, tokens);
+                source = open(save)?;
+                id
+            }
         };
-        if playthrough_id != wanted {
+        // The full read below tells why one can't be read.
+        if playthrough_id.is_ok_and(|x| x != wanted) {
             return Ok(None);
         }
-        source = open(save)?;
     }
 
     let mut parser = Eu4Parser::new();
     parser.with_hash(true);
     let (parsed, copy) = match source {
-        Source::Zip(data) => parser.parse_and_copy(data, COPY_LEVEL, tokens)?,
+        Source::Zip(data) => parser
+            .parse_and_copy(data, COPY_LEVEL, tokens)
+            .map_err(not_a_save)?,
         Source::Stream(reader) => {
             let parse = |reader: &mut dyn Read| parser.parse_stream(reader, tokens);
+            // It reads the file to its end, so it fails when that can't be read.
             let (parsed, copy) = pdx_save_codec::copy_stream(reader, COPY_LEVEL, parse)?;
-            (parsed?, copy)
+            (parsed.map_err(not_a_save)?, copy)
         }
     };
     let history = HistorySignature::from_save(&parsed.save);
@@ -585,7 +601,7 @@ pub fn read_local_save(
         date: meta.date,
         tag: meta.player.to_string(),
         country: meta.displayed_country_name.clone(),
-        hash: parsed.hash.unwrap_or_default(),
+        hash: parsed.hash.ok_or_else(|| JsError::new("missing hash"))?,
         history,
         copy,
     };
