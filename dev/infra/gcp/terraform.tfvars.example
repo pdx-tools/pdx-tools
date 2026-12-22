@@ -7,7 +7,8 @@
 #
 #   gcloud iam service-accounts keys create worker-invoker.json \
 #     --iam-account=worker-invoker@i-hexagon-388212.iam.gserviceaccount.com
-#   pnpm --dir src/app exec wrangler secret put PARSE_API_SA_KEY < worker-invoker.json
+#   pnpm exec cf workers secrets update PARSE_API_SA_KEY --worker pdx-tools-workers \
+#     --type secret_text < worker-invoker.json
 #   rm worker-invoker.json
 #
 # Rotate by creating a new key, putting it as the secret, then deleting the

@@ -35,6 +35,7 @@ use crate::insights::rgo::presentation::RgoInsightData;
 use crate::insights::state_efficacy::presentation::StateEfficacyInsightData;
 use crate::insights::tax::presentation::{UnrealizedTaxBaseInsightData, WealthInsightData};
 use crate::overlay::OverlayBodyConfig;
+use crate::selection::SelectionState;
 use crate::session::Eu5Workspace;
 use crate::session::workspace::MapColors;
 
@@ -118,6 +119,20 @@ impl<'a, 'bump> Eu5Presenter<'a, 'bump> {
     pub fn calculate_control_insight(&self) -> ControlInsightData {
         self.workspace
             .calculate_control_insight()
+            .present(&self.ctx)
+    }
+
+    /// The names to set on the map, those of the selection when there is one.
+    pub fn map_names(&self) -> crate::map_names::MapNames {
+        self.workspace
+            .map_names(self.workspace.selection_state())
+            .present(&self.ctx)
+    }
+
+    /// The names to set on a map that does not show the selection.
+    pub fn unselected_map_names(&self) -> crate::map_names::MapNames {
+        self.workspace
+            .map_names(&SelectionState::default())
             .present(&self.ctx)
     }
 

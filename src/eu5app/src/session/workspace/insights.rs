@@ -237,8 +237,7 @@ impl<'bump> Eu5Workspace<'bump> {
         }
 
         let is_empty = self.selection_state.is_empty();
-        let players_only =
-            self.selection_state.preset() == Some(crate::selection::SelectionPreset::Players);
+        let players_only = self.selection_state.preset() == Some(SelectionPreset::Players);
         let mut aggregates: FxHashMap<CountryId, PoliticalCountryAgg> = FxHashMap::default();
         let played_countries: FnvHashSet<CountryId> = self
             .gamestate

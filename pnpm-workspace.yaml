@@ -8,12 +8,12 @@ minimumReleaseAge: 1440
 minimumReleaseAgeStrict: true
 catalog:
   '@types/node': 26.6.12
+  cf: 1.2.0
   comlink: 4.4.2
   react-dom: 19.3.1
   react: 19.3.1
   typescript: 7.0.2
   vite: 8.4.2
-  wrangler: 4.173.1
 allowBuilds:
   '@sentry/cli': true
   '@tailwindcss/oxide': true

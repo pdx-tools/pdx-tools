@@ -10,7 +10,7 @@ where `CLOUDFLARE_API_TOKEN` will interfere — so prefer the per-command form.
 
 ## What tofu owns (and doesn't)
 
-tofu owns resources wrangler can't manage: bucket existence, the
+tofu owns resources the app's deploys don't manage: bucket existence, the
 CORP transform rule, DNS, Worker hostname mappings, Hyperdrive, Email Routing.
 
 ## Setup
@@ -19,7 +19,7 @@ Provide Cloudflare credentials and IDs (the shared state keys above are also
 required):
 
 ```sh
-cp cloudflare/cf.local.env.example cloudflare/cf.local.env   # fill in CLOUDFLARE_API_TOKEN + ZONE_ID
+cp cloudflare/cf.local.env.example cloudflare/cf.local.env   # fill in the token, account and zone IDs
 cp cloudflare/terraform.tfvars.example cloudflare/terraform.tfvars   # fill in IDs + secrets
 mise --env infra run infra:cf:init
 ```
@@ -36,7 +36,7 @@ mise --env infra run infra:cf:apply    # backs up state first, then applies
 Resources already exist in the cloud — `tofu apply` recreates them only on a
 clean account. To rebuild:
 
-1. `wrangler r2 bucket create pdx-tofu-state`, restore the latest `backups/`
+1. `mise --env infra exec -- cf r2 buckets create --name pdx-tofu-state`, restore the latest `backups/`
    snapshot, then `mise --env infra run infra:cf:init`.
 2. `mise --env infra run infra:cf:apply` to recreate buckets/rules (drop `prevent_destroy`
    only if you really mean to recreate prod buckets).

@@ -1,5 +1,6 @@
 mod color;
 mod hash;
+mod land_extent;
 mod loc_arrays;
 mod pixel;
 mod units;
@@ -14,12 +15,13 @@ mod frame_tracker;
 mod image;
 #[cfg(feature = "interaction")]
 mod interaction;
-#[cfg(feature = "date-layer")]
+#[cfg(feature = "render")]
 pub mod layers;
 #[cfg(feature = "render")]
 mod renderer;
 
 pub use color::GpuColor;
+pub use land_extent::{enclosing_extent, main_land_extent};
 pub use loc_arrays::*;
 pub use pixel::{R16, R16Palette, R16SecondaryMap, Rgb};
 pub use units::*;

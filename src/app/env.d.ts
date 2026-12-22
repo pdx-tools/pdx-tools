@@ -1,11 +1,7 @@
 import type * as CloudflareWorkersModule from "cloudflare:workers";
-import type { PreviewSaves } from "./app/server-lib/preview-saves";
 
 declare global {
-  // Wrangler does not generate types for preview bindings.
-  type CloudflareWorkerEnv = typeof CloudflareWorkersModule.env & {
-    PREVIEW_SAVES?: Service<PreviewSaves>;
-  };
+  type CloudflareWorkerEnv = typeof CloudflareWorkersModule.env;
   interface Env extends CloudflareWorkerEnv {}
 
   // The DOM lib's `CacheStorage` omits Cloudflare's per-zone `default` cache,
