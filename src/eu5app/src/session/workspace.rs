@@ -42,8 +42,7 @@ use crate::insights::{
 use crate::overlay::{OverlayBodyConfigSource, OverlayTableSource, TableCellSource};
 use crate::presentation::{CountryRefSource, Eu5Presenter, MarketRefSource};
 use crate::selection::{
-    GroupId, GroupingTable, LocationData, SelectionAdapter, SelectionPreset, SelectionState,
-    single_entity_scope,
+    LocationData, SelectionAdapter, SelectionPreset, SelectionState, single_entity_scope,
 };
 use crate::{MapMode, models::Terrain, subject_color};
 use eu5save::hash::{FnvHashSet, FxHashMap, FxHashSet};
@@ -52,7 +51,7 @@ use eu5save::models::{
     DiplomacySubjectType as SaveDiplomacySubjectType, Gamestate, GoodName, LocationId, LocationIdx,
     LocationIndexedVec, LocationRank, Market, PopulationType,
 };
-use pdx_map::{GpuColor, GpuLocationIdx, LocationArrays, LocationFlags};
+use pdx_map::{GpuColor, GpuLocationIdx, GroupId, LocationArrays, LocationFlags};
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 

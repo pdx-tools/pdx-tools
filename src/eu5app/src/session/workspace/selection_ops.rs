@@ -3,11 +3,11 @@ use crate::selection::{SelectionOp, SelectionSet, SelectionTarget};
 use eu5save::models::{MarketId, RealCountryId};
 
 impl<'bump> Eu5Workspace<'bump> {
-    /// Build a flat lookup table mapping GPU location index → group ID for
-    /// the current map mode. Built once per mode switch and per timeline
+    /// The group of each location, by GPU location index, for the current map
+    /// mode. Built once per mode switch and per timeline
     /// step; used by the map renderer for per-frame box-select preview
     /// highlighting.
-    pub fn build_grouping_table(&self) -> GroupingTable {
+    pub fn build_grouping_table(&self) -> Vec<GroupId> {
         let len = self.location_arrays.len();
         let mut groups = vec![GroupId::NONE; len];
         let values = self.live_values();
@@ -20,14 +20,11 @@ impl<'bump> Eu5Workspace<'bump> {
 
             // Filled terrain goes in the group of the land it takes its color
             // from, so an area over it shows the land that its selection shows.
-            groups[gpu_idx.value() as usize] = GroupId::from_raw(super::map_painter::group(
-                &values,
-                self.current_map_mode,
-                idx,
-            ));
+            groups[gpu_idx.value() as usize] =
+                super::map_painter::group(&values, self.current_map_mode, idx);
         }
 
-        GroupingTable::new(groups)
+        groups
     }
 
     /// Change the selection as a click at `clicked_idx` does. A click on the

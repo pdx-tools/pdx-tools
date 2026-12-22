@@ -1133,18 +1133,16 @@ fn a_box_on_filled_terrain_adds_its_country(
 
     let groups = ws.build_grouping_table();
     let location_ids = ws.location_arrays().buffers().location_ids();
-    let (_, hit) = groups
+    let hit = location_ids
         .iter()
-        .find(|&(gpu, _)| location_ids[gpu.value() as usize].value() == filled.value())
+        .position(|id| id.value() == filled.value())
         .expect("filled terrain is on the map");
-    let area: Vec<_> = groups
-        .iter()
-        .filter(|&(_, group)| group == hit)
-        .map(|(gpu, _)| gpu)
+    let area: Vec<_> = (0..groups.len())
+        .filter(|&gpu| groups[gpu] == groups[hit])
         .collect();
     let area_locations: Vec<_> = area
         .iter()
-        .map(|gpu| LocationIdx::new(location_ids[gpu.value() as usize].value()))
+        .map(|&gpu| LocationIdx::new(location_ids[gpu].value()))
         .collect();
 
     ws.change_selection(SelectionOp::Add, SelectionSet::Locations(area_locations));
@@ -1160,7 +1158,7 @@ fn a_box_on_filled_terrain_adds_its_country(
     let flags = ws.location_arrays().buffers().state_flags();
     assert!(
         area.iter()
-            .all(|gpu| !flags[gpu.value() as usize].contains(pdx_map::LocationFlags::DIMMED)),
+            .all(|&gpu| !flags[gpu].contains(pdx_map::LocationFlags::DIMMED)),
         "{save_name}: the selection shows all of the area that the box covered"
     );
     true.into()

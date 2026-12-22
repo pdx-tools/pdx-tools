@@ -748,9 +748,8 @@ impl Eu5WasmWorkspace {
     /// Initial grouping table for the default map mode.
     #[wasm_bindgen]
     pub fn grouping_table(&self) -> js_sys::Uint32Array {
-        let table = self.app.build_grouping_table();
-        let raw: Vec<u32> = table.iter().map(|(_, g)| g.raw()).collect();
-        js_sys::Uint32Array::from(raw.as_slice())
+        let groups = self.app.build_grouping_table();
+        js_sys::Uint32Array::from(bytemuck::cast_slice::<_, u32>(&groups))
     }
 
     /// The map color id of the capital that the map opens on for this save.
@@ -1122,7 +1121,7 @@ impl Eu5App {
         Ok(ProjectionPaintData {
             colors: js_sys::Uint32Array::from(paint.arrays.color_data()),
             flags: js_sys::Uint32Array::from(flags),
-            groups: js_sys::Uint32Array::from(paint.groups.as_slice()),
+            groups: js_sys::Uint32Array::from(bytemuck::cast_slice::<_, u32>(&paint.groups)),
             change: MapChange {
                 dirty: MapDirty::ALL,
                 legend: paint.legend,
@@ -1131,14 +1130,12 @@ impl Eu5App {
         })
     }
 
-    /// Return the grouping table for the current map mode as a flat Uint32Array.
-    /// Each element is the raw GroupId for the corresponding GPU location index.
-    /// Sentinel value `u32::MAX` means no group (unowned / no market).
+    /// The `GroupId` of each location for the current map mode, by GPU location
+    /// index.
     #[wasm_bindgen]
     pub fn grouping_table(&self) -> js_sys::Uint32Array {
-        let table = self.app.build_grouping_table();
-        let raw: Vec<u32> = table.iter().map(|(_, g)| g.raw()).collect();
-        js_sys::Uint32Array::from(raw.as_slice())
+        let groups = self.app.build_grouping_table();
+        js_sys::Uint32Array::from(bytemuck::cast_slice::<_, u32>(&groups))
     }
 
     /// Select the land of the countries that people play, without their subjects.

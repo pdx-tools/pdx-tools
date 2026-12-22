@@ -2,7 +2,7 @@ use crate::{CanvasDisplay, PdxScreenshotRenderer, WasmViewportInsets, WorldScree
 use crate::{create_screenshot_renderer, get_surface_target};
 use pdx_map::layers::{Label, LabelLayer};
 use pdx_map::{
-    Aabb, BundleMap, CanvasDimensions, Clock, GpuColor, GpuLocationIdx, GpuSurfaceContext,
+    Aabb, BundleMap, CanvasDimensions, Clock, GpuColor, GpuLocationIdx, GpuSurfaceContext, GroupId,
     HemisphereSize, InteractionController, JumpZoom, KeyboardKey, LocationArrays, LocationBitset,
     LocationFlags, LogicalPoint, LogicalSize, MapBundle, MouseButton, PhysicalSize, R16,
     SpatialIndex, SurfaceMapRenderer, ViewportBounds, ViewportInsets, World, WorldLength,
@@ -10,13 +10,10 @@ use pdx_map::{
     main_land_extent,
 };
 use serde::{Deserialize, Serialize};
-use std::{cmp::Reverse, time::Duration};
+use std::{cmp::Reverse, collections::HashSet, time::Duration};
 use tsify::{Ts, Tsify};
 use wasm_bindgen::prelude::*;
 use web_sys::OffscreenCanvas;
-
-/// The group of a location that is in none, as unowned land is
-const NO_GROUP: u32 = u32::MAX;
 
 /// The zoom levels that suit the size of a game's locations
 #[derive(Copy, Clone, Debug, Deserialize, Serialize, Tsify)]
@@ -163,7 +160,7 @@ pub struct PdxMapRenderer {
     /// The areas of committed drags that the game worker has not applied.
     committed_locations: LocationBitset,
     /// The group of each location, by color id
-    groups: Vec<u32>,
+    groups: Vec<GroupId>,
     /// Location borders show from this zoom on.
     border_zoom: f32,
     jump_zoom: JumpZoom,
@@ -303,11 +300,10 @@ impl PdxMapRenderer {
         vec![size.width, size.height]
     }
 
-    /// Take the group of each location, by color id, for box selection:
-    /// `u32::MAX` for a location that is in no group.
+    /// Take the `GroupId` of each location, by color id, for box selection.
     #[wasm_bindgen]
     pub fn sync_grouping_table(&mut self, groups: js_sys::Uint32Array) {
-        self.groups = groups.to_vec();
+        self.groups = groups.to_vec().into_iter().map(GroupId::new).collect();
     }
 
     /// Highlight all GPU locations that share a group with any location inside the canvas rect.
@@ -728,17 +724,15 @@ impl PdxMapRenderer {
     /// Mark every location that shares a group with a location in the rect.
     fn fill_preview_groups(&mut self, start: LogicalPoint<f32>, end: LogicalPoint<f32>) {
         self.fill_locations_in_rect(start, end);
-        let mut hit: Vec<u32> = self
+        let hit: HashSet<GroupId> = self
             .spatial_scratch
             .drain()
             .filter_map(|location| group_of(&self.groups, location))
             .collect();
-        hit.sort_unstable();
-        hit.dedup();
 
         self.preview_locations.clear();
         for (location, group) in self.groups.iter().enumerate() {
-            if hit.binary_search(group).is_ok() {
+            if hit.contains(group) {
                 self.preview_locations.set(R16::new(location as u16));
             }
         }
@@ -794,9 +788,9 @@ impl PdxMapRenderer {
 }
 
 /// The group of a location. None for every location of a game without groups.
-fn group_of(groups: &[u32], location: R16) -> Option<u32> {
+fn group_of(groups: &[GroupId], location: R16) -> Option<GroupId> {
     let group = *groups.get(usize::from(location.value()))?;
-    (group != NO_GROUP).then_some(group)
+    (group != GroupId::NONE).then_some(group)
 }
 
 #[wasm_bindgen]
