@@ -5,7 +5,6 @@ use crate::{
     tag_filter::TagFilter,
     workspace::Eu4Workspace,
 };
-use eu4game::SaveGameQuery;
 use eu4save::{CountryTag, query::LedgerPoint};
 use std::collections::{HashMap, HashSet};
 
@@ -112,7 +111,7 @@ impl Eu4Workspace<'_> {
         filter: &TagFilter,
     ) -> HashMap<CountryTag, LocalizedCountryIncome> {
         let tags = self.matching_tags(filter);
-        let save_game_query = SaveGameQuery::new(&self.query, &self.game);
+        let save_game_query = self.save_game();
 
         self.query
             .countries()
@@ -134,7 +133,7 @@ impl Eu4Workspace<'_> {
         filter: &TagFilter,
     ) -> HashMap<CountryTag, LocalizedCountryExpense> {
         let tags = self.matching_tags(filter);
-        let save_game_query = SaveGameQuery::new(&self.query, &self.game);
+        let save_game_query = self.save_game();
         self.query
             .countries()
             .filter(|x| tags.contains(&x.tag))
@@ -155,7 +154,7 @@ impl Eu4Workspace<'_> {
         filter: &TagFilter,
     ) -> HashMap<CountryTag, LocalizedCountryExpense> {
         let tags = self.matching_tags(filter);
-        let save_game_query = SaveGameQuery::new(&self.query, &self.game);
+        let save_game_query = self.save_game();
         self.query
             .countries()
             .filter(|x| tags.contains(&x.tag))

@@ -5,7 +5,6 @@
 use super::{ModifierResolver, fixed};
 use eu4game::modifiers::{
     ConditionInstruction, ConditionOp, ConditionOperand, ConditionProgram, ConditionScope,
-    ModifierSourceKind as Kind,
 };
 use eu4save::{
     CountryTag, PdsDate, ProvinceId,
@@ -260,8 +259,8 @@ impl<'g> ModifierResolver<'_, 'g> {
             _ => None,
         };
         let institution = || {
-            let mut names = self.catalog.numbered(Kind::Institution);
-            names.position(|x| x == string)
+            let mut institutions = self.ws.game.institutions(&save.game);
+            institutions.find(|x| x.name() == Some(string))
         };
         let at_least = |value: f32| Truth::from(fixed(value) >= number);
 
@@ -284,7 +283,7 @@ impl<'g> ModifierResolver<'_, 'g> {
             }
             Op::IsInstitutionEnabled => {
                 return match institution() {
-                    Some(i) => save.game.institutions.get(i).is_some_and(|&x| x > 0).into(),
+                    Some(x) => x.has_spawned(&save.game).into(),
                     None => Truth::Unknown,
                 };
             }
@@ -394,7 +393,7 @@ impl<'g> ModifierResolver<'_, 'g> {
                         (country.personal_deity.as_deref() == Some(string)).into()
                     }
                     Op::HasInstitution => match institution() {
-                        Some(i) => country.institutions.get(i).is_some_and(|&x| x > 0).into(),
+                        Some(x) => x.is_embraced(country).into(),
                         None => Truth::Unknown,
                     },
                     Op::NationalFocus => {

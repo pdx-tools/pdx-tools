@@ -305,6 +305,8 @@ fn cost_at_another_development() {
 fn countries_of_players() {
     let unlocked = [("FRA", 0), ("POL", 3), ("CAS", 20), ("MLC", 21)];
     let ws = edited("Lippe.eu4", |game| {
+        let mut religions = game.religions.iter();
+        let mahayana = religions.position(|x| x.0 == "mahayana").unwrap();
         for (tag, country) in &mut game.countries {
             country.human = matches!(tag.as_str(), "FRA" | "MLC");
             if let Some((_, ideas)) = unlocked.iter().find(|(x, _)| tag.as_str() == *x) {
@@ -328,6 +330,7 @@ fn countries_of_players() {
                     country.religion = Some("shinto".to_string());
                     country.isolationism = 4;
                     country.traded_bonus = vec![0, 24];
+                    country.harmonized_religions = vec![mahayana as u16];
                 }
                 _ => {}
             }
@@ -359,6 +362,7 @@ fn countries_of_players() {
             .filter(|row| {
                 use ModifierSourceKind as Kind;
                 [
+                    Kind::HarmonizedReligion,
                     Kind::Institution,
                     Kind::Isolationism,
                     Kind::OrthodoxIcon,
@@ -375,7 +379,7 @@ fn countries_of_players() {
     );
     assert_eq!(
         numbered("JAP"),
-        BTreeSet::from(["closed_doors_isolation", "tropical_wood"])
+        BTreeSet::from(["closed_doors_isolation", "mahayana", "tropical_wood"])
     );
 
     // Subjects of players do not get the bonuses to the AI, and tributaries
@@ -1030,6 +1034,37 @@ fn adjustments_flow_into_breakdown_and_institutions() {
             (StatAdjustment::Country, -0.1)
         ]
     );
+}
+
+/// Provinces are pushed for the last institution to spawn, here one that a mod
+/// adds to the eight of the game, and a country may embrace an institution
+/// without the ones before
+#[test]
+fn late_institutions() {
+    let tag = CountryTag::new(*b"LIT");
+    let id = ProvinceId::from(1935);
+    let ws = edited("Lippe.eu4", |game| {
+        game.institutions = vec![1; 9];
+        for (_, country) in game.countries.iter_mut().filter(|x| x.0 == tag) {
+            country.institutions = vec![1, 0, 1, 1, 1, 1, 1, 1, 0];
+        }
+        let provinces = game.provinces.values_mut();
+        for province in provinces.filter(|x| x.owner == Some(tag)) {
+            province.institutions = vec![100.0; 9];
+        }
+        game.provinces.get_mut(&id).unwrap().institutions[8] = 40.0;
+    });
+    let lithuania = ws.query().save_country(&tag).unwrap();
+    let country = ws.country_institutions(lithuania, 0.0, None, false, &HashMap::new());
+    assert_eq!(country.institutions_embraced, 7);
+    assert_eq!(country.institutions_available, 9);
+    let institutions = ws.game().institutions(&ws.query().save().game);
+    assert_eq!(institutions.last().unwrap().name(), None);
+    let push = country.dev_push.iter();
+    let push: Vec<_> = push
+        .map(|x| (x.province_id, x.current_institution_progress))
+        .collect();
+    assert_eq!(push, [(id, 40.0)]);
 }
 
 /// The adjustment of a province settles what may apply, even when it is 0,
