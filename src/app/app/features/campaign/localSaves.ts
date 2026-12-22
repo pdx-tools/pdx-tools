@@ -57,8 +57,21 @@ export type Registered = Readonly<{
   read: Promise<LocalSaveEntry | undefined>;
 }>;
 
-/** Two saves can have one size and time, so files of other names are other saves until they are read. */
-const fileKey = ({ name, size, lastModified }: File) => `${size}~${lastModified}~${name}`;
+/**
+ * True for two files of one write of the game. It renames its autosaves, so
+ * the name counts only while the campaign and date of either are not known.
+ */
+function isSameSave(
+  a: Pick<LocalSaveEntry, "file" | "identity">,
+  b: Pick<LocalSaveEntry, "file" | "identity">,
+): boolean {
+  if (a.file.size !== b.file.size || a.file.lastModified !== b.file.lastModified) return false;
+  if (a.identity === null || b.identity === null) return a.file.name === b.file.name;
+  return (
+    a.identity.playthroughId === b.identity.playthroughId &&
+    sameDate(a.identity.date, b.identity.date)
+  );
+}
 
 /** True while a file has no identity, or no copy was tried of a save that gets one. */
 export function isUnread({ game, identity, kept, problem }: LocalSaveEntry): boolean {
@@ -84,14 +97,12 @@ export function createLocalSaveRegistry(
     const state = store.getState();
     const batch = state.batch + 1;
     const entries = new Map(state.entries.map((entry) => [entry.id, entry]));
-    const byKey = new Map(
-      state.entries.flatMap((x) => (x.game === game ? [[fileKey(x.file), x.id] as const] : [])),
-    );
     const selected = saves.map(({ file, identity, kept, ...read }) => {
-      const id = byKey.get(fileKey(file)) ?? `local-${nextId++}`;
-      byKey.set(fileKey(file), id);
+      const known = [...entries.values()].find(
+        (x) => x.game === game && isSameSave(x, { file, identity }),
+      );
+      const id = known?.id ?? `local-${nextId++}`;
       ids.set(file, id);
-      const known = entries.get(id);
       const hash = read.hash ?? known?.hash ?? null;
       const history = read.history ?? known?.history ?? null;
       if (known && (reads.has(id) || (kept && known.kept && known.problem !== "missing"))) {
@@ -141,26 +152,27 @@ export function createLocalSaveRegistry(
 
   /** Read the campaign and date of an entry, and keep a copy of a save that gets one. */
   async function readEntry({ id, game, file }: LocalSaveEntry): Registered["read"] {
-    const notKept = game === "eu4" ? false : null;
+    const notKept: false | null = game === "eu4" ? false : null;
     let into = id;
     let update: Partial<LocalSaveEntry>;
     try {
       const { identity, kept } = await readSave(game, file);
+      const save = {
+        // A completed load provides a more precise identity than a metadata read.
+        identity: getLocalSave(id)?.identity ?? identity,
+        file: kept?.file ?? file,
+        kept: kept?.copyName ?? notKept,
+        problem: null,
+      };
       const { entries } = store.getState();
-      const listed = kept && entries.find((x) => x.id !== id && x.kept === kept.copyName);
+      const listed = entries.find((x) => x.id !== id && x.game === game && isSameSave(x, save));
       if (listed) {
         into = listed.id;
         ids.set(file, into);
         store.setState({ entries: entries.filter((x) => x.id !== id) });
       }
       if (kept) ids.set(kept.file, into);
-      update = {
-        // A completed load provides a more precise identity than a metadata read.
-        identity: getLocalSave(into)?.identity ?? identity,
-        file: kept?.file ?? file,
-        kept: kept?.copyName ?? notKept,
-        problem: null,
-      };
+      update = listed?.kept && listed.problem === null ? {} : save;
     } catch (error) {
       const missing = !(await isReadable(file));
       update = { kept: notKept, problem: missing ? "missing" : "unreadable" };

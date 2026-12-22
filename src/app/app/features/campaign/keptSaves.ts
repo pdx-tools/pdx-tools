@@ -33,7 +33,7 @@ export type SavePast = Readonly<{
 
 /** What the name of a copy says. */
 export type CopyName = Readonly<{
-  /** When the game wrote the save, in ms since the epoch, or 0 when that is not known. */
+  /** When the game wrote the save, in ms since the epoch. */
   written: number;
   date: string;
   size: number;

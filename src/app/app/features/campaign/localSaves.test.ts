@@ -12,17 +12,32 @@ const read = (year = 1400): SaveRead => ({ identity: identity(year), kept: null 
 const save = (name: string, lastModified: number, text = "save") =>
   new File([text], name, { lastModified });
 
-it("returns one entry for each write of the game, in selection order", () => {
-  const registry = createLocalSaveRegistry(async () => read());
-  const files = [save("autosave.eu5", 1), save("autosave.eu5", 2)];
-  const ids = registry.register("eu5", files).map((x) => x.entry.id);
+it("returns one entry for each write of the game, in selection order", async () => {
+  const registry = createLocalSaveRegistry(async (_game, file) => read(Number(await file.text())));
+  const add = async (...files: File[]) =>
+    (await Promise.all(registry.register("eu5", files).map((x) => x.read))).map((x) => x!.id);
+  const files = [save("autosave.eu5", 1, "1400"), save("autosave.eu5", 2, "1401")];
+  const ids = await add(...files);
   expect(new Set(ids).size).toBe(2);
-  const again = registry.register("eu5", [files[1], save("autosave.eu5", 1)]);
-  expect(again.map((x) => x.entry.id)).toEqual(ids.toReversed());
-  // One of another name can be another save, also with the same size and time.
-  const [other] = registry.register("eu5", [save("other.eu5", 1, "evas")]);
-  expect(ids).not.toContain(other.entry.id);
+  // The game renamed the first one.
+  const renamed = save("older_autosave.eu5", 1, "1400");
+  expect(await add(files[1], renamed)).toEqual(ids.toReversed());
+  expect(registry.sourceFor(renamed).entryId).toBe(ids[0]);
+  expect(registry.get(ids[0])?.file).toBe(renamed);
+  // Another save can have the same size and time.
+  await add(save("other.eu5", 1, "1402"));
   expect(registry.entries()).toHaveLength(3);
+});
+
+it("lists a save once whose copy has a shorter name", async () => {
+  const name = `${"long".repeat(40)}.eu4`;
+  const copy = { file: save(name.slice(-120), 1), copyName: "copy" };
+  const registry = createLocalSaveRegistry(async () => ({ identity: identity(), kept: null }));
+  const [{ id }] = registry.add("eu4", [{ file: copy.file, identity: identity(), kept: "copy" }]);
+  // The storage is full by now, and the entry keeps its copy.
+  const [{ read: again }] = registry.register("eu4", [save(name, 1)]);
+  expect(await again).toMatchObject({ id, file: copy.file, kept: "copy" });
+  expect(registry.entries()).toHaveLength(1);
 });
 
 it("uses the newly selected file to recover from an unreadable reference", async () => {
