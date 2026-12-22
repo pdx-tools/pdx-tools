@@ -120,6 +120,9 @@ impl<'g> ModifierResolver<'_, 'g> {
                         tag.as_str()
                     }
                     Name::Religion => country.religion.as_deref()?,
+                    Name::ReligionGroup => {
+                        self.ws.game.religion_group(country.religion.as_deref()?)?
+                    }
                     _ => return None,
                 };
                 self.name(trigger, name, scope, root)
@@ -681,7 +684,13 @@ mod tests {
             ("LUN", &[In(Overlord, 1), is_austria][..], True),
             ("LUN", &[In(Overlord, 1), NameOfRoot(Name::Religion)], False),
             ("BOH", &[In(Overlord, 1), NameOfRoot(Name::Religion)], True),
+            (
+                "LUN",
+                &[In(Overlord, 1), NameOfRoot(Name::ReligionGroup)],
+                True,
+            ),
             ("HAB", &[In(Subject, 2), In(Overlord, 1), is_austria], True),
+            ("LUN", &[In(Subject, 1), Always(true)], False),
             // An alliance is of both sides
             ("BOH", &[In(Ally, 1), is_austria], True),
             ("HAB", &[In(Ally, 1), name(Name::Tag, "BOH")], True),
@@ -697,6 +706,12 @@ mod tests {
             ("HAB", &[In(Overlord, 1), Always(true)], False),
             ("HAB", &[In(Overlord, 1), UNKNOWN], False),
             ("LUN", &[In(Overlord, 1), UNKNOWN], Unknown),
+            // NOT is a NOR
+            (
+                "HAB",
+                &[ConditionNode::None(2), Always(true), UNKNOWN],
+                False,
+            ),
             // A country is in no province
             ("HAB", &[In(Owner, 1), Always(true)], Unknown),
             ("BOH", &[quarter], True),

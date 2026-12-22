@@ -2,8 +2,9 @@
 
 use bitcode::{Decode, Encode};
 
-/// A node of a condition. A condition is a tree in reading order: a group is
-/// followed by the nodes of its children, and holds how many those are.
+/// A node of a condition, which is a tree in reading order. A group holds how
+/// many of the nodes that follow it are below it, at any depth, so `ai = yes
+/// NOT = { is_at_war = yes }` is `All(3) Flag(Ai) None(1) Flag(IsAtWar)`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Encode, Decode)]
 pub enum ConditionNode<S> {
     Always(bool),
@@ -15,7 +16,7 @@ pub enum ConditionNode<S> {
     Any(u32),
     /// True when no child is, like the script's `NOT`
     None(u32),
-    /// True when the child is in a scope that is related to the current one
+    /// True when its one child is in any of the scopes of a relation
     In(Relation, u32),
     Flag(FlagTrigger),
     Name(NameTrigger, S),
@@ -30,7 +31,7 @@ pub enum ConditionNode<S> {
 }
 
 impl<S> ConditionNode<S> {
-    /// How many of the nodes that follow are of its children
+    /// How many of the nodes that follow are below it
     fn descendants(&self) -> usize {
         match *self {
             Self::All(n) | Self::Any(n) | Self::None(n) | Self::In(_, n) => n as usize,
@@ -59,7 +60,7 @@ impl<S> ConditionNode<S> {
     }
 }
 
-/// The trees that nodes consist of
+/// The trees that follow each other in nodes, like the children of a group
 pub fn condition_trees<S>(
     mut nodes: &[ConditionNode<S>],
 ) -> impl Iterator<Item = &[ConditionNode<S>]> {

@@ -241,11 +241,10 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
         };
         // "All Player nations and subjects" get the bonuses to players, though
         // it is not known whether tributaries do
-        let of_player = self.world.subjects.iter().any(|(overlord, subjects)| {
-            subjects.iter().any(|(x, _)| *x == tag)
-                && self.country(*overlord).is_some_and(|(_, c)| c.human)
-        });
-        let kind = self.world.overlords.get(&tag).map(|(_, x)| x.as_str());
+        let overlord = self.world.overlords.get(&tag);
+        let of_player = overlord
+            .is_some_and(|(overlord, _)| self.country(*overlord).is_some_and(|(_, c)| c.human));
+        let kind = overlord.map(|(_, x)| x.as_str());
         let tributary = matches!(kind, Some("tributary_state" | "nahuatl_tributary"));
         let (player, certainty) = match (country.human || of_player, tributary) {
             (false, _) => ("ai", Certainty::Certain),

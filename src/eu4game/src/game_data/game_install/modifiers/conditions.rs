@@ -21,10 +21,10 @@ const MAX_INLINE_DEPTH: usize = 16;
 /// The nodes of one condition
 pub type Tree = Vec<Node<String>>;
 
-fn group(node: impl Fn(u32) -> Node<String>, children: Vec<Tree>) -> Tree {
-    let nodes = children.concat();
-    let mut tree = vec![node(nodes.len() as u32)];
-    tree.extend(nodes);
+fn group(node: impl FnOnce(u32) -> Node<String>, children: Vec<Tree>) -> Tree {
+    let descendants = children.iter().map(Vec::len).sum::<usize>();
+    let mut tree = vec![node(descendants as u32)];
+    tree.extend(children.into_iter().flatten());
     tree
 }
 
@@ -629,7 +629,17 @@ impl<'t, 'a> Compiler<'_, 't, 'a> {
         let name = self.equal(field)?;
         // A condition tracks only the scope it starts in, so ROOT is the only
         // scope it can compare with, like `religion = ROOT`
-        if compares_scopes(trigger) && name.eq_ignore_ascii_case(b"root") {
+        if name.eq_ignore_ascii_case(b"root")
+            && matches!(
+                trigger,
+                Name::Religion
+                    | Name::ReligionGroup
+                    | Name::ControlledBy
+                    | Name::WarWith
+                    | Name::TruceWith
+                    | Name::WarDefender
+            )
+        {
             return Some(vec![Node::NameOfRoot(trigger)]);
         }
         let unknown = (compares_scopes(trigger) && is_scope(&name)) || name.contains(&b'$');
@@ -729,6 +739,11 @@ mod tests {
             ),
             ("any_subject_country = { ai = yes }", "Subject(Ai)"),
             ("overlord = FRA", "Unsupported:overlord"),
+            // Only some comparisons with ROOT are modeled
+            (
+                "religion_group = ROOT culture = ROOT",
+                "All(ReligionGroup:ROOT, Unsupported:culture)",
+            ),
             (
                 "estate_loyalty = { estate = estate_nobles loyalty = 50 }",
                 "EstateLoyalty:estate_nobles>=500000",
