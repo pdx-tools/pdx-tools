@@ -2,6 +2,7 @@ import postgres from "postgres";
 import { eq } from "drizzle-orm";
 import { DrizzleQueryError } from "drizzle-orm/errors";
 import { ensurePermissions } from "@/lib/auth";
+import { MAX_EU4_UPLOAD_BYTES } from "@/lib/uploadLimit";
 import { timeit } from "@/lib/timeit";
 import { getAuth } from "@/server-lib/auth/session";
 import { table, toDbDifficulty } from "@/server-lib/db";
@@ -22,7 +23,6 @@ import { getCloudflare } from "@/server-lib/cloudflare-context";
 import type { Route } from "./+types/api.saves";
 
 async function fileUploadData(req: Request) {
-  const maxFileSize = 20 * 1024 * 1024;
   const contentType = req.headers.get("content-type");
   if (contentType?.toLowerCase()?.includes("form-data")) {
     const form = await timeit(() => req.formData());
@@ -32,7 +32,7 @@ async function fileUploadData(req: Request) {
     });
 
     const file = form.data.get("file") as Blob | null;
-    if (!file || file.size > maxFileSize) {
+    if (!file || file.size > MAX_EU4_UPLOAD_BYTES) {
       throw new ValidationError("invalid file upload");
     }
 
@@ -42,7 +42,7 @@ async function fileUploadData(req: Request) {
     return { bytes, metadata };
   } else {
     const lengthHeader = req.headers.get("content-length");
-    if (!(lengthHeader && +lengthHeader < maxFileSize)) {
+    if (!(lengthHeader && +lengthHeader < MAX_EU4_UPLOAD_BYTES)) {
       throw new ValidationError("invalid file upload");
     }
 

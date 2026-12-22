@@ -23,7 +23,9 @@ import type { FeedGame } from "@/server-lib/fn/feed";
 import type { SaveResponse } from "@/server-lib/fn/save";
 import type { AchievementApiResponse } from "@/routes/api.achievements.$achievementId";
 import type { LatestPodium } from "@/server-lib/fn/achievement";
+import { formatMegabytes } from "@/lib/format";
 import { log } from "@/lib/log";
+import { MAX_EU4_UPLOAD_BYTES } from "@/lib/uploadLimit";
 import { SaveExistsError } from "@/lib/saveExistsError";
 import type { Eu5LocalSave } from "@/features/eu5/store/types";
 import type {
@@ -174,6 +176,10 @@ export async function uploadEu4Save({
   onProgress: (percent: number) => void;
 }) {
   const compressed = await compressFile(file, onProgress);
+  if (compressed.data.length > MAX_EU4_UPLOAD_BYTES) {
+    const [size, limit] = [compressed.data.length, MAX_EU4_UPLOAD_BYTES].map(formatMegabytes);
+    throw new Error(`This save is too large to upload: ${size} compressed, of at most ${limit}.`);
+  }
   const body = new FormData();
   body.append("file", new Blob([compressed.data], { type: compressed.contentType }));
   body.append(
