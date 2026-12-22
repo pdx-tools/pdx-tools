@@ -8,7 +8,9 @@ const mocks = vi.hoisted(() => ({
     // The saves are on one line.
     eu4SaveTree: async (histories: unknown[]) => histories.map((_, i) => (i > 0 ? i - 1 : null)),
   },
-  forgetCopies: vi.fn(async (_id: string, _copyNames: readonly string[]) => {}),
+  thinCopies: vi.fn(),
+  /** Names of the copies that the watch kept. */
+  watched: new Set<string>(),
   collectSave: vi.fn(),
   write: vi.fn(async (folder: WatchFolder) => void (mocks.stored = folder)),
   stored: null as WatchFolder | null,
@@ -20,7 +22,7 @@ vi.mock("@/features/campaign/reader", () => ({
 }));
 vi.mock("@/features/campaign/keptSaves", async (original) => ({
   ...(await original<object>()),
-  forgetCopies: mocks.forgetCopies,
+  thinCopies: mocks.thinCopies,
 }));
 vi.mock("./worker/getEu4Worker", () => ({ getEu4Worker: () => mocks.worker }));
 vi.mock("./watchFolder", () => ({
@@ -55,6 +57,12 @@ beforeEach(() => {
   vi.stubGlobal("navigator", { storage: { persist: async () => true } });
   for (const id of [C, "x" as PlaythroughId]) localSaveRegistry.remove("eu4", id);
   copies.clear();
+  mocks.watched.clear();
+  mocks.thinCopies.mockReset().mockImplementation(async (_id, choose) => {
+    const chosen = choose(mocks.watched);
+    for (const name of chosen ?? []) mocks.watched.delete(name);
+    return chosen !== null;
+  });
   mocks.worker.eu4Follow
     .mockReset()
     .mockImplementation(async (_held, _file, proceed) => ((await proceed()) ? {} : null));
@@ -66,8 +74,8 @@ beforeEach(() => {
     if (wanted && playthroughId !== wanted) return null;
     const copy = new File([file], file.name, { lastModified: file.lastModified });
     copies.set(file.lastModified, copy);
-    // All that the name says here is that the watch kept it.
-    const kept = { file: copy, copyName: `~~~~~watch~${file.lastModified}` };
+    const kept = { file: copy, copyName: `${file.lastModified}` };
+    mocks.watched.add(kept.copyName);
     return { identity, hash: `${file.lastModified}`, history: new Uint8Array(), kept };
   });
 });
@@ -311,14 +319,13 @@ it("deletes older copies of its own, but not under the Upload sheet", async () =
     write("autosave.eu4", "c", time);
     await looks();
   }
-  expect(mocks.forgetCopies).not.toHaveBeenCalled();
+  expect(listed()).toEqual([10, ...times]);
   release();
   await looks();
   // The one that the player gave, the first of the next year, and the last 12.
-  expect(listed()).toEqual([10, times[0], ...times.slice(4)]);
-  expect(mocks.forgetCopies.mock.calls).toEqual([
-    [C, times.slice(1, 4).map((time) => `~~~~~watch~${time}`)],
-  ]);
+  const left = [times[0], ...times.slice(4)];
+  expect(listed()).toEqual([10, ...left]);
+  expect([...mocks.watched]).toEqual(left.map(String));
   expect(screen.file.lastModified).toBe(times[15]);
 });
 

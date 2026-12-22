@@ -2,9 +2,13 @@ import { expect, it } from "vitest";
 import { savesToThin } from "./thinning";
 
 type Line = { from?: string; year?: number; count: number };
+type Campaign = [Record<string, Line | Line[]>, others?: string[]];
 
-/** Lines of saves, named `a0 a1 …` by the key of each line, and what each was played on from. */
-function campaign(lines: Record<string, Line | Line[]>, given: string[] = []) {
+/**
+ * Lines of saves, named `a0 a1 …` by the key of each line, and what each was
+ * played on from. The watch kept all but the others.
+ */
+function campaign(...[lines, others = []]: Campaign) {
   const parents = new Map<string, string | null>();
   const saves = Object.entries(lines).flatMap(([key, line]) => {
     const years = [line].flat();
@@ -15,15 +19,15 @@ function campaign(lines: Record<string, Line | Line[]>, given: string[] = []) {
         const id = `${key}${i}`;
         parents.set(id, parent);
         parent = id;
-        return { id, year, byWatch: !given.includes(id) };
+        return { id, year, copy: others.includes(id) ? null : `${id}.eu4` };
       });
   });
   return { saves, parents };
 }
 
-it.each<[string, Parameters<typeof campaign>, string, string]>([
-  ["the last 12 saves stay", [{ a: { count: 12 } }], "", ""],
-  ["and the first of the year", [{ a: { count: 16 } }], "", "a1 a2 a3"],
+it.each<[string, Campaign, string | null, string]>([
+  ["the last 12 saves stay", [{ a: { count: 12 } }], null, ""],
+  ["and the first of the year", [{ a: { count: 16 } }], null, "a1 a2 a3"],
   [
     "each year has its first save",
     [
@@ -35,30 +39,46 @@ it.each<[string, Parameters<typeof campaign>, string, string]>([
         ],
       },
     ],
-    "",
+    null,
     "a1 a2 a4 a5",
   ],
   [
     "yearly saves all stay",
     [{ a: Array.from({ length: 40 }, (_, i) => ({ year: 1500 + i, count: 1 })) }],
-    "",
+    null,
     "",
   ],
   [
     "both sides of a fork stay, and the last saves of each line",
     [{ a: { count: 20 }, b: { from: "a3", count: 15 } }],
-    "",
+    null,
     "a1 a2 a5 a6 a7 b1 b2",
   ],
-  ["what the player gave stays", [{ a: { count: 16 } }, ["a2"]], "", "a1 a3"],
-  ["what is in use stays", [{ a: { count: 16 } }], "a1 a3", "a2"],
-])("%s", (_, args, inUse, thinned) => {
+  [
+    "also when the browser has no copy of one side",
+    [{ a: { count: 20 }, b: { from: "a3", count: 1 } }, ["b0"]],
+    null,
+    "a5 a6 a7",
+  ],
+  ["what the player gave stays", [{ a: { count: 16 } }, ["a2"]], null, "a1 a3"],
+  ["the open save stays", [{ a: { count: 16 } }], "a2", "a1 a3"],
+])("%s", (_, args, open, thinned) => {
   const { saves, parents } = campaign(...args);
-  expect(savesToThin(saves, parents, new Set(inUse.split(" "))).join(" ")).toBe(thinned);
+  const old = savesToThin(saves, parents, open);
+  expect(old.map((x) => x.id).join(" ")).toBe(thinned);
+  // The next save of a line then follows the one before the deleted ones, and all of them stay.
+  const gone = new Set(old.map((x) => x.id));
+  const left = saves.filter((x) => !gone.has(x.id));
+  const parentOf = (id: string): string | null => {
+    const parent = parents.get(id) ?? null;
+    return parent !== null && gone.has(parent) ? parentOf(parent) : parent;
+  };
+  const again = new Map(left.map((x) => [x.id, parentOf(x.id)]));
+  expect(savesToThin(left, again, open)).toEqual([]);
 });
 
 it("leaves a save without a place in the campaign", () => {
   const { saves, parents } = campaign({ a: { count: 16 } });
   parents.delete("a1");
-  expect(savesToThin(saves, parents, new Set())).toEqual(["a2", "a3"]);
+  expect(savesToThin(saves, parents, null).map((x) => x.id)).toEqual(["a2", "a3"]);
 });

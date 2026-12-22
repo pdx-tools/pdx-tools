@@ -57,9 +57,10 @@ export async function readAndKeep(
   try {
     const kept = await keepCopy(
       playthroughId,
-      { written, date: read.date, hash, byWatch, tag, country, name },
+      { written, date: read.date, hash, tag, country, name },
       history,
       copy,
+      { byWatch },
     );
     return { ...found, kept, full: false };
   } catch (error) {

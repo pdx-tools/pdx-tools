@@ -7,11 +7,13 @@ import type { PlaythroughId, SaveIdentity } from "./types";
  * The browser's own copies of the local EU4 saves that it read, one file per
  * save, in its private files:
  *
- *     kept/eu4/<playthrough ID>/<written>~<date>~<hash>~<history size>~<size>~<by watch>~<tag>~<country>~<file name>
+ *     kept/eu4/<playthrough ID>/<written>~<date>~<hash>~<history size>~<size>~<tag>~<country>~<file name>
  *
  * A file has the history of the save, then the save with Zstd compression. It
  * never changes, and its name has all that a row, a mark or a list needs. One
- * whose size differs from its name was cut short, and is no copy.
+ * whose size differs from its name was cut short, and is no copy. An empty file
+ * with the name of a copy and `.watch` marks one that the watch kept by itself,
+ * until the player gives or uploads the save.
  */
 export type KeptSave = Readonly<{
   /** The name of the copy in the campaign's directory. */
@@ -35,8 +37,6 @@ export type CopyName = Readonly<{
   historySize: number;
   /** The size of the whole file. */
   size: number;
-  /** The watch kept the save, and the player never gave it. */
-  byWatch: boolean;
   tag: string;
   country: string;
   name: string;
@@ -52,18 +52,17 @@ const fromBase64Url = (part: string) =>
   part.replaceAll("-", "+").replaceAll("_", "/").padEnd(44, "=");
 
 export function copyName(copy: CopyName): string {
-  const { written, date, hash, historySize, size, byWatch, tag, country, name } = copy;
-  const read = [written, date, toBase64Url(hash), historySize, size, byWatch ? "watch" : ""];
+  const { written, date, hash, historySize, size, tag, country, name } = copy;
+  const read = [written, date, toBase64Url(hash), historySize, size, tag];
   // The end of a long file name has its extension.
-  return [...read, tag, plain(country).slice(0, 40), plain(name).slice(-80)].join("~");
+  return [...read, plain(country).slice(0, 40), plain(name).slice(-80)].join("~");
 }
 
-/** True for the copy of a save that the watch kept, and the player never gave. */
-export const isByWatch = (copyName: string) => copyName.split("~")[5] !== "";
+const markOf = (copyName: string) => `${copyName}.watch`;
 
 /** What a file in a campaign's directory is a copy of, or null for one that was cut short. */
 export function parseCopyName(fileName: string, fileSize: number): CopyName | null {
-  const [written, date, hash, historySize, size, watch, tag, country, name] = fileName.split("~");
+  const [written, date, hash, historySize, size, tag, country, name] = fileName.split("~");
   if (name === undefined || Number(size) !== fileSize) return null;
   return {
     written: Number(written),
@@ -71,7 +70,6 @@ export function parseCopyName(fileName: string, fileSize: number): CopyName | nu
     hash: fromBase64Url(hash),
     historySize: Number(historySize),
     size: fileSize,
-    byWatch: watch !== "",
     tag,
     country,
     name,
@@ -119,34 +117,48 @@ async function writeFile(
 
 /**
  * Keep a save, unless this browser has a copy of it, and return the copy and
- * its name. A save that the player gives is no longer one of the watch. Only a
- * worker can call this. It throws a `QuotaExceededError` when the storage is full.
+ * its name. Only a worker can call this. It throws a `QuotaExceededError` when
+ * the storage is full.
  */
 export async function keepCopy(
   id: PlaythroughId,
   save: Omit<CopyName, "historySize" | "size">,
   history: HistorySignature,
   bytes: Uint8Array<ArrayBuffer>,
+  { byWatch }: { byWatch: boolean },
 ): Promise<Pick<KeptSave, "file" | "copyName">> {
   return withCampaign(id, async () => {
     const campaigns = await campaignsDirectory(true);
     const directory = await campaigns.getDirectoryHandle(toBase64Url(id), { create: true });
     const historySize = history.length;
     let copy: CopyName = { ...save, historySize, size: historySize + bytes.length };
-    let known: FileSystemFileHandle | undefined;
+    let known = false;
     for (const handle of await filesOf(directory)) {
       if (!handle.name.includes(`~${toBase64Url(save.hash)}~`)) continue;
       const kept = parseCopyName(handle.name, (await handle.getFile()).size);
       if (kept === null) continue;
-      known = handle;
-      copy = { ...kept, byWatch: kept.byWatch && save.byWatch };
+      known = true;
+      copy = kept;
     }
     const name = copyName(copy);
-    if (known === undefined) await writeFile(directory, name, [history, bytes]);
-    else if (known.name !== name) await known.move(name);
+    if (!known) await writeFile(directory, name, [history, bytes]);
+    if (!byWatch) await unmark(directory, [name]);
+    else if (!known) await directory.getFileHandle(markOf(name), { create: true });
     const file = await (await directory.getFileHandle(name)).getFile();
     return { file: asSave(file, copy), copyName: name };
   });
+}
+
+/** The player gave or uploads these copies, so they stay. */
+export const keepForever = (id: PlaythroughId, copyNames: readonly string[]) =>
+  withCampaign(id, async () => {
+    const campaigns = await campaignsDirectory(false);
+    await unmark(await campaigns.getDirectoryHandle(toBase64Url(id)), copyNames);
+  });
+
+async function unmark(directory: FileSystemDirectoryHandle, copyNames: readonly string[]) {
+  // Most have no mark.
+  await Promise.allSettled(copyNames.map((name) => directory.removeEntry(markOf(name))));
 }
 
 async function filesOf(directory: FileSystemDirectoryHandle) {
@@ -242,15 +254,37 @@ export async function forgetCampaign(id: PlaythroughId): Promise<void> {
   }
 }
 
-/** Delete some of the copies of a campaign. */
-export async function forgetCopies(id: PlaythroughId, copyNames: readonly string[]) {
-  await withCampaign(id, async () => {
+const openLock = (id: PlaythroughId) => `open ${id}`;
+
+/** Other tabs delete no copy of a campaign that this one has open, until the result is called. */
+export function holdCopies(id: PlaythroughId): () => void {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  void navigator.locks.request(openLock(id), { mode: "shared" }, () => promise);
+  return resolve;
+}
+
+/**
+ * Delete some of the copies that the watch kept of the open campaign. `choose`
+ * gets their names. False when that is null, or when another tab has the
+ * campaign open.
+ */
+export const thinCopies = (
+  id: PlaythroughId,
+  choose: (watched: ReadonlySet<string>) => readonly string[] | null,
+): Promise<boolean> =>
+  withCampaign(id, async () => {
+    const { held = [] } = await navigator.locks.query();
+    if (held.filter((lock) => lock.name === openLock(id)).length > 1) return false;
     const campaigns = await campaignsDirectory(false);
     const directory = await campaigns.getDirectoryHandle(toBase64Url(id));
-    // Another tab can have deleted one.
-    await Promise.allSettled(copyNames.map((name) => directory.removeEntry(name)));
+    const names = new Set((await filesOf(directory)).map((x) => x.name));
+    const chosen = choose(new Set([...names].filter((name) => names.has(markOf(name)))));
+    for (const name of chosen ?? []) {
+      await directory.removeEntry(name);
+      await directory.removeEntry(markOf(name));
+    }
+    return chosen !== null;
   });
-}
 
 /** The order in which the game wrote saves. Of two writes at one time, the later date is last. */
 export function compareWritten(

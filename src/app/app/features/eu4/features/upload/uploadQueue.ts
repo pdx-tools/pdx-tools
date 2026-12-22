@@ -1,6 +1,8 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { create } from "zustand";
 import { captureException } from "@/lib/captureException";
+import { keepForever } from "@/features/campaign/keptSaves";
+import { localSaveRegistry } from "@/features/campaign/localSaves";
 import { SaveExistsError } from "@/lib/saveExistsError";
 import { invalidateSaves, uploadEu4Save } from "@/services/appApi";
 
@@ -58,6 +60,12 @@ export async function startUploads(
     run: { openId, items, uploaded, percent: 0, status: "sending", latest: null, error: null },
   });
   window.addEventListener("beforeunload", confirmLeave);
+
+  // What the player sends stays in this browser, also when the watch kept it.
+  const campaign = localSaveRegistry.get(openId)?.identity?.playthroughId;
+  const copies = items.flatMap(({ id }) => localSaveRegistry.get(id)?.kept || []);
+  // Another tab can have forgotten the campaign.
+  if (campaign) await keepForever(campaign, copies).catch(() => {});
 
   for (const { file, aar } of items) {
     let latest: UploadRun["latest"];

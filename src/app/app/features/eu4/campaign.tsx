@@ -1,4 +1,4 @@
-import { keptSaves } from "@/features/campaign/keptSaves";
+import { holdCopies, keptSaves } from "@/features/campaign/keptSaves";
 import { localSaveRegistry } from "@/features/campaign/localSaves";
 import { useEffect, useMemo, useState } from "react";
 import { CampaignProvider } from "@/features/campaign/CampaignProvider";
@@ -52,6 +52,10 @@ export function useEu4OpenSave(): OpenSave | null {
 function useKeptCampaign(open: OpenSave | null): boolean {
   const playthroughId = open?.playthroughId ?? null;
   const [listed, setListed] = useState<PlaythroughId | null>(null);
+  useEffect(() => {
+    if (playthroughId === null) return;
+    return holdCopies(playthroughId);
+  }, [playthroughId]);
   useEffect(() => {
     if (playthroughId === null) return;
     let left = false;

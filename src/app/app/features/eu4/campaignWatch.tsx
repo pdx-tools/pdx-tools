@@ -2,7 +2,7 @@ import { proxy } from "comlink";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { create } from "zustand";
 import { useCampaignNavigation } from "@/features/campaign/CampaignProvider";
-import { forgetCopies, isByWatch } from "@/features/campaign/keptSaves";
+import { thinCopies } from "@/features/campaign/keptSaves";
 import {
   campaignEntries,
   isReadable,
@@ -18,7 +18,6 @@ import { useEu4Context } from "./store";
 import type { Eu4Store } from "./store";
 import { saveParents } from "./saveTree";
 import { savesToThin } from "./thinning";
-import { useUploads } from "./features/upload/uploadQueue";
 import {
   advanceWatchFolder,
   forgetWatchFolder,
@@ -337,38 +336,32 @@ async function keep(current: Watch, file: File) {
 
 /**
  * Delete the older saves that the watch kept of the open campaign. False when
- * it has to wait, as saves are read or analyzed, or the Upload sheet can offer them.
+ * it has to wait: another tab has the campaign open, or this one still reads or
+ * analyzes saves, opens one, or has the Upload sheet open, which can offer them.
  */
 async function thin(context: () => WatchContext | null): Promise<boolean> {
   const campaign = context()?.open.playthroughId ?? null;
-  const busy = () => holds > 0 || useEu4History.getState().progress !== null;
-  if (campaign === null || busy()) return false;
   const entries = localSaveRegistry.entries().filter((x) => x.game === "eu4");
-  if (entries.some(isUnread)) return false;
+  if (campaign === null || entries.some(isUnread)) return false;
   const saves = campaignEntries(entries, "eu4", campaign);
   const parents = await saveParents(saves);
-  const view = context();
-  if (view?.open.playthroughId !== campaign || view.opening !== null || busy()) return false;
-  const run = useUploads.getState().run?.items ?? [];
-  const { source } = view.open;
-  const stay = new Set(run.map((x) => x.id));
-  if (source.kind === "local" && source.entryId !== null) stay.add(source.entryId);
-  const old = new Set(
-    savesToThin(
-      saves.flatMap(({ id, kept, identity }) =>
-        kept ? [{ id, year: identity.date.year, byWatch: isByWatch(kept) }] : [],
-      ),
+  return thinCopies(campaign, (watched) => {
+    const view = context();
+    if (view?.open.playthroughId !== campaign || view.opening !== null) return null;
+    if (holds > 0 || useEu4History.getState().progress !== null) return null;
+    const { source } = view.open;
+    const old = savesToThin(
+      saves.map(({ id, kept, identity }) => ({
+        id,
+        year: identity.date.year,
+        copy: kept && watched.has(kept) ? kept : null,
+      })),
       parents,
-      stay,
-    ),
-  );
-  if (old.size === 0) return true;
-  localSaveRegistry.remove("eu4", campaign, old);
-  await forgetCopies(
-    campaign,
-    saves.flatMap(({ id, kept }) => (kept && old.has(id) ? [kept] : [])),
-  );
-  return true;
+      source.kind === "local" ? source.entryId : null,
+    );
+    localSaveRegistry.remove("eu4", campaign, new Set(old.map((x) => x.id)));
+    return old.map((x) => x.copy);
+  });
 }
 
 /** Show the latest save that the game wrote in place of the one before it. */
