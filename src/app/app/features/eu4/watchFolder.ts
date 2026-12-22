@@ -1,14 +1,18 @@
+import type { PlaythroughId } from "@/features/campaign/types";
+
 /** The game's save folder that the player watches, kept across page loads. */
 export type WatchFolder = Readonly<{
   folder: FileSystemDirectoryHandle;
+  /** The campaign that was open when the player chose the folder. */
+  campaign: PlaythroughId;
   /** When the player chose the folder, in ms since the epoch. */
   begun: number;
   /**
    * The stamps of the files in the folder that need no more reading: those
-   * that are kept, that are no save, or that were there at the first look and
-   * are of a campaign that was not open. Null until the first look ends.
+   * that are kept, that are no save, or that are of another campaign and from
+   * before the player chose the folder.
    */
-  seen: ReadonlySet<string> | null;
+  seen: ReadonlySet<string>;
 }>;
 
 const KEY = "eu4";

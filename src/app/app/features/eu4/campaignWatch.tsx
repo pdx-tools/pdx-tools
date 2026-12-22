@@ -52,7 +52,7 @@ type Watch = {
 let watch: Watch | null = null;
 
 function begin(folder: WatchFolder) {
-  const done = new Map([...(folder.seen ?? [])].map((stamp) => [stamp, true]));
+  const done = new Map([...folder.seen].map((stamp) => [stamp, true]));
   watch = { folder, listed: new Map(), done };
   useEu4Watch.setState({
     watching: {
@@ -66,11 +66,11 @@ function begin(folder: WatchFolder) {
 }
 
 /**
- * Keep each save that the game writes to a folder, and first those of the
- * open campaign that it has.
+ * Keep each save that the game writes to a folder, and first those of this
+ * campaign that it has.
  */
-export async function startWatching(folder: FileSystemDirectoryHandle) {
-  const chosen = { folder, begun: Date.now(), seen: null };
+export async function startWatching(folder: FileSystemDirectoryHandle, campaign: PlaythroughId) {
+  const chosen = { folder, campaign, begun: Date.now(), seen: new Set<string>() };
   await writeWatchFolder(chosen);
   begin(chosen);
   emitEvent({ kind: "Save watching" });
@@ -217,14 +217,18 @@ const stampOf = ({ name, size, lastModified }: File) => `${size}~${lastModified}
 /** A stamp without the name of its file. */
 const writeOf = (stamp: string) => stamp.split("~", 2).join("~");
 
-async function listSaves(folder: FileSystemDirectoryHandle): Promise<File[]> {
+/** The saves in a folder. A file that the game has locked is only a name. */
+async function listSaves(folder: FileSystemDirectoryHandle) {
   const handles: FileSystemFileHandle[] = [];
   for await (const handle of folder.values()) {
     if (handle.kind === "file" && handle.name.toLowerCase().endsWith(".eu4")) handles.push(handle);
   }
   // In parallel, a list of 1000 saves takes about a third of the time.
-  const files = await Promise.all(handles.map((x) => x.getFile().catch(() => null)));
-  return files.filter((x) => x !== null);
+  const files = await Promise.all(handles.map((x) => x.getFile().catch(() => x.name)));
+  return {
+    files: files.filter((x) => typeof x !== "string"),
+    locked: files.filter((x) => typeof x === "string"),
+  };
 }
 
 /**
@@ -240,19 +244,20 @@ export async function look(context: () => WatchContext | null): Promise<boolean>
   if (useEu4Watch.getState().watching?.start === "" && view.openKey !== null)
     update({ start: view.openKey });
 
-  const files = await listSaves(current.folder.folder).catch(() => null);
+  const listing = await listSaves(current.folder.folder).catch(() => null);
   if (watch !== current) return false;
-  const unreadable = files === null;
+  const unreadable = listing === null;
   if (useEu4Watch.getState().watching?.unreadable !== unreadable) update({ unreadable });
-  if (files === null) return false;
+  if (listing === null) return false;
 
   const now = Date.now();
+  const { files, locked } = listing;
   const { listed, done } = current;
   current.listed = new Map(files.map((x) => [stampOf(x), listed.get(stampOf(x)) ?? now]));
   // The game renames its autosaves. Read again, those of a forgotten campaign would come back.
   const gone = new Map<string, boolean>();
   for (const [stamp, kept] of done) {
-    if (current.listed.has(stamp)) continue;
+    if (current.listed.has(stamp) || locked.some((name) => stamp.endsWith(`~${name}`))) continue;
     gone.set(writeOf(stamp), kept);
     done.delete(stamp);
   }
@@ -265,38 +270,35 @@ export async function look(context: () => WatchContext | null): Promise<boolean>
   const settled = unread
     .filter((x) => now - current.listed.get(stampOf(x))! >= SETTLED_MS)
     .sort((a, b) => b.lastModified - a.lastModified);
-  // Of the saves that the folder has at first, only those of the open campaign are kept.
-  const wanted = current.folder.seen === null ? view.open.playthroughId : null;
   for (const file of settled) {
-    await keep(current, file, wanted ?? undefined);
+    await keep(current, file);
     await follow(current, context);
     if (watch !== current || context() === null) break;
   }
   // Such as to a save that came while the Upload sheet was open.
   if (settled.length === 0) await follow(current, context);
   if (watch !== current) return false;
-  const waits = unread.length > settled.length;
-  // The first look takes two listings, as the first only tells which files stay as they are.
-  const complete = context() !== null && (settled.length > 0 || !waits);
-  if (current.folder.seen !== null || complete) await store(current);
-  return waits;
+  await store(current);
+  return unread.length > settled.length;
 }
 
 /** Store what the watch has dealt with, for the next page load. */
 async function store(current: Watch) {
   const seen = new Set([...current.done].flatMap(([stamp, kept]) => (kept ? [stamp] : [])));
   const before = current.folder.seen;
-  if (before?.size === seen.size && [...seen].every((x) => before.has(x))) return;
+  if (before.size === seen.size && [...seen].every((x) => before.has(x))) return;
   current.folder = { ...current.folder, seen };
   await advanceWatchFolder(current.folder);
 }
 
 /**
- * Keep a save, or only one of the `wanted` campaign, and list it. The next
- * look tries again when the file could not be read, as after the game wrote
- * over it, or when the reader failed.
+ * Keep a save and list it, but one from before the watch only if it is of the
+ * campaign that the player watches the folder for. The next look tries again
+ * when the file could not be read, as after the game wrote over it, or when
+ * the reader failed.
  */
-async function keep({ folder, done }: Watch, file: File, wanted: PlaythroughId | undefined) {
+async function keep({ folder, done }: Watch, file: File) {
+  const wanted = file.lastModified < folder.begun ? folder.campaign : undefined;
   let read;
   try {
     read = await readSave("eu4", file, wanted);

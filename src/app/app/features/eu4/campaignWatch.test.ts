@@ -61,7 +61,8 @@ beforeEach(() => {
 
 /** Watch a folder while a save of the campaign from before the watch is open. */
 async function watchFolder() {
-  const files = new Map<string, File>();
+  /** The files by name, and null for one that the game has locked. */
+  const files = new Map<string, File | null>();
   const write = (name: string, campaign: string, lastModified: number) => {
     const file = new File([campaign], name, { lastModified });
     files.set(name, file);
@@ -72,7 +73,11 @@ async function watchFolder() {
     name: "save games",
     async *values() {
       listings++;
-      for (const [name, file] of files) yield { kind: "file", name, getFile: async () => file };
+      for (const [name, file] of files) {
+        const getFile = async () =>
+          file ?? Promise.reject(new DOMException("", "NotReadableError"));
+        yield { kind: "file", name, getFile };
+      }
     },
   } as unknown as FileSystemDirectoryHandle;
 
@@ -98,18 +103,18 @@ async function watchFolder() {
     opening: null as string | null,
   });
   show(screen.file);
-  await startWatching(folder);
+  await startWatching(folder, C);
   /** Look twice, as a file is read once it stays as it is. */
-  const looks = async () => {
-    await look(context);
+  const looks = async (view = context) => {
+    await look(view);
     vi.setSystemTime(Date.now() + 1000);
-    await look(context);
+    await look(view);
   };
   return { files, write, looks, screen, show, context, listings: () => listings };
 }
 
 /** The names of the files that the next page load does not read again. */
-const seen = () => mocks.stored?.seen && [...mocks.stored.seen].map((x) => x.split("~")[2]);
+const seen = () => [...mocks.stored!.seen].map((x) => x.split("~")[2]);
 /** The names of the files that were read, in order. */
 const read = () => mocks.readSave.mock.calls.map(([, file]) => file.name);
 
@@ -151,7 +156,7 @@ it("reads the newest save first, and of older ones only those of the campaign", 
   expect(listings()).toBe(2);
 });
 
-it("reads each file that is new to the folder, whatever its time and campaign", async () => {
+it("reads each file that is new to the folder, whatever its time", async () => {
   const { write, looks, screen } = await watchFolder();
   // The clock of the PC was ahead.
   write("future.eu4", "x", BEGUN * 9);
@@ -160,7 +165,7 @@ it("reads each file that is new to the folder, whatever its time and campaign", 
   write("copied in.eu4", "c", 5);
   await looks();
   expect(read()).toEqual(["future.eu4", "autosave.eu4", "copied in.eu4"]);
-  expect([...copies.keys()]).toEqual([BEGUN + 1, 5]);
+  expect([...copies.keys()]).toEqual([BEGUN * 9, BEGUN + 1, 5]);
   expect(listed()).toEqual([5, 10]);
   expect(screen.file.lastModified).toBe(10);
 });
@@ -183,7 +188,7 @@ it("does not read an autosave again that the game renames", async () => {
     await looks();
   }
   expect(read()).toEqual(Array(4).fill("autosave.eu4"));
-  expect(seen()?.toSorted()).toEqual(["autosave.eu4", "old_autosave.eu4", "older_autosave.eu4"]);
+  expect(seen().toSorted()).toEqual(["autosave.eu4", "old_autosave.eu4", "older_autosave.eu4"]);
 });
 
 it("waits for the rest of a save, and passes over a file that stays broken", async () => {
@@ -231,18 +236,31 @@ it("tries a file that it could not read again, and stores what it did with the o
   expect(mocks.readSave).toHaveBeenCalledTimes(4);
 });
 
-it("ends a look before its next read when the view closes, and starts the first one again", async () => {
+it("ends a look when the view closes, and goes on for the watched campaign in another view", async () => {
   const { write, looks, context } = await watchFolder();
   write("a.eu4", "c", 1);
-  write("b.eu4", "c", 2);
+  write("b.eu4", "c", 3);
+  write("other.eu4", "x", 2);
   await look(context);
   vi.setSystemTime(Date.now() + 1000);
   await look(() => (mocks.readSave.mock.calls.length > 0 ? null : context()));
   expect(read()).toEqual(["b.eu4"]);
-  expect(seen()).toBeNull();
+  const other = { ...context().open, playthroughId: "x" as PlaythroughId };
+  await looks(() => ({ ...context(), open: other }));
+  expect(read()).toEqual(["b.eu4", "other.eu4", "a.eu4"]);
+  expect([...copies.keys()]).toEqual([3, 1]);
+  expect(seen()).toHaveLength(3);
+});
+
+it("does not read a file again that was locked for a while", async () => {
+  const { files, write, looks } = await watchFolder();
+  const file = write("a.eu4", "c", 1);
   await looks();
-  expect(read()).toEqual(["b.eu4", "a.eu4"]);
-  expect(seen()).toHaveLength(2);
+  files.set("a.eu4", null);
+  await looks();
+  files.set("a.eu4", file);
+  await looks();
+  expect(read()).toEqual(["a.eu4"]);
 });
 
 it("follows the game, but not while a save opens or the Upload sheet is open", async () => {
