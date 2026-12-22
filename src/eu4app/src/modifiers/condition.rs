@@ -186,8 +186,8 @@ impl<'g> ModifierResolver<'_, 'g> {
                 &mut overlords.filter_map(|x| country(x.first))
             }
             (ConditionOp::AnySubject, Scope::Country(tag, _), _) => {
-                let subjects = dependencies.iter().filter(move |x| x.first == tag);
-                &mut subjects.filter_map(|x| country(x.second))
+                let subjects = self.world.subjects.get(&tag).into_iter().flatten();
+                &mut subjects.filter_map(|(tag, _)| country(*tag))
             }
             (ConditionOp::AnyAlly, Scope::Country(tag, _), _) => {
                 let allies = game.diplomacy.alliances.iter().filter_map(move |x| {
@@ -515,7 +515,7 @@ impl<'g> ModifierResolver<'_, 'g> {
                         let dependencies = &save.game.diplomacy.dependencies;
                         let dependency = dependencies.iter().find(|x| x.second == tag);
                         match dependency.and_then(|x| self.country(x.first)) {
-                            // Without a division, which could round up to the number
+                            // Compare before the ratio is rounded to ten-thousandths
                             Some((_, overlord)) => {
                                 let least = f64::from(overlord.raw_development) * f64::from(number);
                                 (f64::from(country.raw_development)
@@ -758,13 +758,14 @@ mod tests {
         let mut out = Eu4Parser::new().parse(&data).unwrap();
         let [austria, luneburg, bohemia] = ["HAB", "LUN", "BOH"].map(|x| x.parse().unwrap());
         let diplomacy = &mut out.save.game.diplomacy;
-        diplomacy.dependencies = vec![DiplomacyDependency {
+        let march = |second| DiplomacyDependency {
             first: austria,
-            second: luneburg,
+            second,
             start_date: None,
             end_date: None,
             subject_type: String::from("march"),
-        }];
+        };
+        diplomacy.dependencies = vec![march(luneburg), march(bohemia)];
         diplomacy.alliances = vec![DiplomacyRelationship {
             first: bohemia,
             second: austria,
@@ -779,6 +780,8 @@ mod tests {
             } else if *tag == luneburg {
                 country.raw_development = 1_500.0;
                 country.religion = Some(String::from("protestant"));
+            } else if *tag == bohemia {
+                country.raw_development = 1_500.25;
             }
         }
         let ws = Eu4Workspace::embedded(out.save, out.encoding);
@@ -827,9 +830,12 @@ mod tests {
             (austria, &allied("BOH"), Truth::True),
             (bohemia, &ally, Truth::True),
             (austria, &ally, Truth::False),
+            // 1500 of 6001 is just under a quarter
             (luneburg, &fraction(2_499), Truth::True),
             (luneburg, &fraction(2_500), Truth::False),
             (austria, &fraction(2_500), Truth::Unknown),
+            // Bohemia has exactly a quarter of Austria's
+            (bohemia, &fraction(2_500), Truth::True),
         ];
         for (tag, program, expected) in cases {
             assert_eq!(run(tag, program), expected, "{tag} {program:?}");

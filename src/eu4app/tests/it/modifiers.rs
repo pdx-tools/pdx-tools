@@ -1304,7 +1304,7 @@ fn land_force_limit_of_provinces_and_subjects() {
     assert_eq!(line(&force_limit(&union, "HUN"), "Moldavia"), None);
 
     // What may not apply is a line of its own, like what a tributary gives if it
-    // has the dynasty of its overlord
+    // has the dynasty of its overlord, so the subject's share stays certain
     let tributary = edited("Lippe.eu4", |game| {
         let dependencies = game.diplomacy.dependencies.iter_mut();
         for x in dependencies.filter(|x| x.second.as_str() == "MOL") {
@@ -1317,8 +1317,16 @@ fn land_force_limit_of_provinces_and_subjects() {
             x.estates[0].granted_privileges.push(privilege);
         }
     });
+    let share = whole(&force_limit(&tributary, "MOL")) / 10.0;
     let tributary = force_limit(&tributary, "HUN");
-    let uncertain = tributary.groups[0].lines.iter().filter(|x| x.uncertain);
+    let lines = &tributary.groups[0].lines;
+    let moldavia = lines.iter().find(|x| x.name == "Moldavia").unwrap();
+    assert_eq!(
+        moldavia.subject_type.as_deref(),
+        Some("mesoamerican tributary")
+    );
+    assert!(close(Some(moldavia.value), share) && !moldavia.uncertain);
+    let uncertain = lines.iter().filter(|x| x.uncertain);
     let uncertain: Vec<_> = uncertain.map(|x| x.value).collect();
     assert_eq!(uncertain, [3.0]);
 

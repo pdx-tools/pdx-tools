@@ -977,6 +977,7 @@ pub(super) mod tests {
                 "any_ally = { any_owned_province = { has_port = yes } }",
                 "AnyAlly(2) AnyOwnedProvince(1) HasPort",
             ),
+            ("any_subject_country = { ai = yes }", "AnySubject(1) Ai"),
             ("overlord = FRA", "Unsupported:overlord"),
             (
                 "estate_loyalty = { estate = estate_nobles loyalty = 50 }",
