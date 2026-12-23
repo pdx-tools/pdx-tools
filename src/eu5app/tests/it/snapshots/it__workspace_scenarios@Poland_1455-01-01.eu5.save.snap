@@ -49,7 +49,7 @@ input_file: src/eu5app/tests/it/saves.d/Poland_1455-01-01.eu5.save
     "world_base_value": 224463.0,
     "world_market_value": 162813.0
   },
-  "projection": "0x862f443ac40db67a",
+  "projection": "0x9b4644c64d6c400a",
   "returning_countries": {
     "countries": [
       {

@@ -10,9 +10,9 @@ impl<'bump> Eu5Workspace<'bump> {
         self.derived_scope.map(|scope| scope.kind)
     }
 
-    pub(crate) fn active_profile_identity(&self) -> Option<ActiveProfileIdentity> {
+    pub(crate) fn active_profile_identity(&self) -> Option<MapSubject> {
         if let Some(idx) = self.selection_state.focused_location() {
-            return Some(ActiveProfileIdentity::Location(idx));
+            return Some(MapSubject::Location(idx));
         }
 
         if let Some(DerivedScope { anchor, kind }) = self.derived_scope {
@@ -20,20 +20,20 @@ impl<'bump> Eu5Workspace<'bump> {
                 EntityKind::Country => {
                     let country_idx = self.scope_country(anchor)?;
                     self.gamestate.countries.index(country_idx).data()?;
-                    Some(ActiveProfileIdentity::Country(country_idx))
+                    Some(MapSubject::Country(country_idx))
                 }
                 EntityKind::Market => {
                     let loc = self.gamestate.locations.index(anchor).location();
                     let market_id = loc.market?;
                     self.gamestate.market_manager.get(market_id)?;
-                    Some(ActiveProfileIdentity::Market(market_id))
+                    Some(MapSubject::Market(market_id))
                 }
             };
         }
 
         if let Some(country_idx) = self.landless_followed_country() {
             self.gamestate.countries.index(country_idx).data()?;
-            return Some(ActiveProfileIdentity::Country(country_idx));
+            return Some(MapSubject::Country(country_idx));
         }
 
         if self.selection_state.len() == 1 {
@@ -43,7 +43,7 @@ impl<'bump> Eu5Workspace<'bump> {
                 .iter()
                 .next()
                 .copied()?;
-            return Some(ActiveProfileIdentity::Location(idx));
+            return Some(MapSubject::Location(idx));
         }
 
         None
@@ -1025,11 +1025,16 @@ impl<'bump> Eu5Workspace<'bump> {
             }
             EntityKind::Market => {
                 let loc = self.gamestate.locations.index(anchor).location();
-                let Some(market_id) = loc.market else {
+                let market = loc
+                    .market
+                    .filter(|&id| self.gamestate.market_manager.get(id).is_some());
+                if market.is_none() {
                     return false;
-                };
-                self.iter_market_locations(market_id)
-                    .is_some_and(|iter| iter.count() == selected_count)
+                }
+                self.iter_locations()
+                    .filter(|(_, info)| info.market == market)
+                    .count()
+                    == selected_count
             }
         }
     }
@@ -1079,7 +1084,7 @@ pub(crate) struct MetricsAgg {
     pub total_population: u32,
 }
 
-fn into_profile_subject_type(t: SaveDiplomacySubjectType) -> DiplomacySubjectType {
+pub(super) fn into_profile_subject_type(t: SaveDiplomacySubjectType) -> DiplomacySubjectType {
     match t {
         SaveDiplomacySubjectType::Dominion => DiplomacySubjectType::Dominion,
         SaveDiplomacySubjectType::Fiefdom => DiplomacySubjectType::Fiefdom,

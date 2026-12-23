@@ -1,19 +1,8 @@
 use crate::entity_profile::{CountryRef, MarketRef};
+pub use crate::map_projection::WorldSummary;
 use crate::presentation::{Localized, UiLocationIdx, present_dto};
+pub use crate::tables::GoodBreakdownEntry;
 use serde::{Deserialize, Serialize};
-
-/// The whole map, as the scope every insight falls back to when nothing is
-/// selected. Computed once per save.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, bitcode::Encode, bitcode::Decode)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[serde(rename_all = "camelCase")]
-pub struct WorldSummary {
-    /// Owned locations.
-    pub location_count: u32,
-    /// Countries that own at least one location.
-    pub country_count: u32,
-    pub total_population: u32,
-}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
@@ -90,14 +79,6 @@ pub struct MarketScopeSummary {
     /// People of the scoped markets.
     pub population: u32,
     pub is_empty: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[serde(rename_all = "camelCase")]
-pub struct GoodBreakdownEntry {
-    pub category: String,
-    pub amount: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

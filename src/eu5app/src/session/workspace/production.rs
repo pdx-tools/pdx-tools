@@ -11,8 +11,8 @@
 //! peasants.
 //!
 //! Every figure is a record of the month before the save date. A country that
-//! no longer owns a location or a building keeps its last record in the save,
-//! so only the countries that own one count.
+//! is gone keeps its last record in the save, so only those that are alive
+//! count.
 
 use super::Eu5Workspace;
 use super::rank::RankCount;
@@ -28,11 +28,11 @@ use eu5save::models::{BStr, CountryIdx, GoodName, LocationIdx, MarketId};
 
 /// What a country, a market, or a scope of them made of one good.
 #[derive(Debug, Default, Clone, Copy)]
-struct GoodCell {
+pub(super) struct GoodCell {
     units: f64,
-    rgo: f64,
-    buildings: f64,
-    base: f64,
+    pub(super) rgo: f64,
+    pub(super) buildings: f64,
+    pub(super) base: f64,
     base_value: f64,
     /// At the prices of the markets that made the units. A country's units
     /// are at the average price of the world's markets.
@@ -90,7 +90,7 @@ fn market_value(cells: &[GoodCell]) -> f64 {
 }
 
 #[derive(Debug)]
-struct MarketProduction {
+pub(super) struct MarketProduction {
     id: MarketId,
     center: Option<LocationIdx>,
     cells: Vec<GoodCell>,
@@ -99,18 +99,20 @@ struct MarketProduction {
 /// Production by good. Each list of cells is in the order of `goods`.
 #[derive(Debug)]
 pub(super) struct ProductionTable {
-    recorded: bool,
-    goods: Vec<String>,
-    base_prices: Vec<f64>,
+    pub(super) recorded: bool,
+    /// Every good of the markets, and every raw material.
+    pub(super) goods: Vec<String>,
+    pub(super) base_prices: Vec<f64>,
     /// The sum of the markets, which can be more than that of the countries:
     /// no country has the base production of unowned land.
     world: Vec<GoodCell>,
     markets: Vec<MarketProduction>,
-    /// The countries with a record that still own a location or a building.
-    countries: FxHashMap<CountryIdx, Vec<GoodCell>>,
+    /// The countries with a record that are alive. A list ends with the last good
+    /// that its country made.
+    pub(super) countries: FxHashMap<CountryIdx, Vec<GoodCell>>,
     /// The workers of the raw material of each country's locations, in
     /// thousands.
-    rgo_workers: FxHashMap<(CountryIdx, usize), f64>,
+    pub(super) rgo_workers: FxHashMap<(CountryIdx, usize), f64>,
     /// The countries that made something and own no land, only buildings.
     landless: usize,
 }
@@ -224,8 +226,15 @@ impl Placing {
     }
 }
 
+impl ProductionTable {
+    /// The row of each good by its key.
+    pub(super) fn good_rows(&self) -> FxHashMap<&str, u32> {
+        self.goods.iter().map(String::as_str).zip(0..).collect()
+    }
+}
+
 impl<'bump> Eu5Workspace<'bump> {
-    fn production_table(&self) -> &ProductionTable {
+    pub(super) fn production_table(&self) -> &ProductionTable {
         self.production_table
             .get_or_init(|| self.compute_production_table())
     }
@@ -297,13 +306,17 @@ impl<'bump> Eu5Workspace<'bump> {
                 cells,
             });
         }
+        for entry in gamestate.locations.iter() {
+            if let Some(good) = entry.location().raw_material {
+                intern(good);
+            }
+        }
 
         let mut countries: FxHashMap<CountryIdx, Vec<GoodCell>> = FxHashMap::default();
         let mut rgo_workers: FxHashMap<(CountryIdx, usize), f64> = FxHashMap::default();
         let mut landed: FxHashSet<CountryIdx> = FxHashSet::default();
         if recorded {
-            // A country that owns no location and no building keeps the
-            // record of its last month in the save.
+            let alive = &self.table_rows().alive;
             for entry in gamestate.locations.iter() {
                 if let Some(owner) = entry.location().owner.real_id()
                     && let Some(idx) = gamestate.countries.get(owner.country_id())
@@ -311,19 +324,10 @@ impl<'bump> Eu5Workspace<'bump> {
                     landed.insert(idx);
                 }
             }
-            let mut live = landed.clone();
-            for building in gamestate.building_manager.database.iter() {
-                if let Some(owner) = building.owner.real_id()
-                    && let Some(idx) = gamestate.countries.get(owner.country_id())
-                {
-                    live.insert(idx);
-                }
-            }
-
             // A country's record is its raw materials and the output of its
             // buildings, so the buildings are what its provinces leave of it.
             for entry in gamestate.countries.iter() {
-                let (Some(country), true) = (entry.data(), live.contains(&entry.idx())) else {
+                let Some(country) = entry.data().filter(|_| alive[entry.idx()]) else {
                     continue;
                 };
                 for &(good, units) in country.last_month_produced.unwrap_or_default() {
@@ -335,12 +339,10 @@ impl<'bump> Eu5Workspace<'bump> {
                 let Some(province) = province else {
                     continue;
                 };
-                let Some(idx) = gamestate.countries.get(province.owner) else {
+                let owner = self.real_country(province.owner);
+                let Some(idx) = owner.filter(|&idx| alive[idx]) else {
                     continue;
                 };
-                if !live.contains(&idx) {
-                    continue;
-                }
                 for &(good, units) in province.last_month_produced.unwrap_or_default() {
                     let cells = countries.entry(idx).or_default();
                     cell_mut(cells, intern(good)).rgo += units;
@@ -359,10 +361,7 @@ impl<'bump> Eu5Workspace<'bump> {
                 let Some(stats) = location.population.pop_stats.as_ref() else {
                     continue;
                 };
-                let owner = location
-                    .owner
-                    .real_id()
-                    .and_then(|owner| gamestate.countries.get(owner.country_id()));
+                let owner = self.real_country(location.owner);
                 if let (Some(owner), Some(good)) = (owner, location.raw_material) {
                     let workers = stats.laborers.employed_in_rgo
                         + stats.slaves.employed_in_rgo

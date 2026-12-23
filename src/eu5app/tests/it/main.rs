@@ -185,7 +185,13 @@ fn workspace_scenarios() {
         run_workspace_scenario(save_name, "hover stats", ws, |ws| {
             values::hover_stats_follow_the_save(ws, &localization)
         });
+        run_workspace_scenario(save_name, "tables", ws, |ws| {
+            values::tables_follow_the_save(ws, &localization)
+        });
         if save_name == "Poland_1455-01-01.eu5" {
+            run_workspace_scenario(save_name, "records of Poland", ws, |ws| {
+                values::poland_1455_has_its_records(ws, &localization)
+            });
             run_workspace_scenario(
                 save_name,
                 "past owners",
@@ -715,6 +721,17 @@ fn profile_identity_follows_the_selection(ws: &mut Eu5Workspace, localization: &
         identity(ws),
         Some(ActiveProfileIdentity::Location { location })
             if location.key.value() == anchor.value()
+    ));
+
+    // The country stays the scope of a focus in the markets mode.
+    ws.set_map_mode(MapMode::Markets);
+    ws.change_selection(SelectionOp::Replace, countries_at(ws, anchor));
+    ws.set_focused_location(anchor);
+    assert_eq!(ws.derived_entity_kind(), Some(EntityKind::Country));
+    ws.clear_focus_or_selection();
+    assert!(matches!(
+        identity(ws),
+        Some(ActiveProfileIdentity::Country { .. })
     ));
 
     ws.clear_selection();
@@ -1739,6 +1756,8 @@ fn no_name_shows_a_token(ws: &mut Eu5Workspace, localization: &Localization) {
         "the hover of a past date reads no names"
     );
 
+    let wars = ws.presenter(localization).wars();
+    names.extend(wars.into_iter().map(|war| war.name));
     names.retain(|name| name.is_empty() || name.contains(['$', '[', '_']));
     names.sort();
     names.dedup();

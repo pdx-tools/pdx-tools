@@ -266,18 +266,15 @@ impl<'bump> Eu5Workspace<'bump> {
 
     pub fn clear_focus(&mut self) -> MapChange {
         self.selection_state.clear_focus();
-        self.recompute_derived_scope();
         self.rebuild_colors()
     }
 
     pub fn clear_focus_or_selection(&mut self) -> MapChange {
         if self.selection_state.has_focus() {
-            self.selection_state.clear_focus();
+            self.clear_focus()
         } else {
-            self.selection_state.clear();
+            self.clear_selection()
         }
-        self.recompute_derived_scope();
-        self.rebuild_colors()
     }
 
     /// Set focus to `location`, replacing the filter with its entity first if
@@ -299,8 +296,8 @@ impl<'bump> Eu5Workspace<'bump> {
             self.recompute_derived_scope();
         }
 
+        // The scope stays: a country is one in the Markets mode too.
         self.selection_state.set_focus(location);
-        self.recompute_derived_scope();
         self.rebuild_colors()
     }
 
@@ -421,54 +418,28 @@ impl<'bump> Eu5Workspace<'bump> {
         }
     }
 
-    pub fn highlight_location(&mut self, location_idx: eu5save::models::LocationIdx) {
-        if !self.can_highlight_location(location_idx) {
-            return;
-        }
-
-        let Some(gpu_index) = self.gpu_indices[location_idx] else {
-            return;
-        };
-
-        let mut state = self.location_arrays.get_mut(gpu_index);
-        state.flags_mut().set(LocationFlags::HIGHLIGHTED);
-    }
-
-    pub fn highlight_country(&mut self, country_idx: eu5save::models::CountryIdx) {
-        let Some(owner) = self.gamestate.countries.index(country_idx).id().real_id() else {
-            return;
-        };
-
-        for entry in self.gamestate.locations.iter() {
-            let idx = entry.idx();
-            if self.resolved_political_owner(idx) != Some(owner) {
-                continue;
+    /// Light up the land of `subject`, in place of what was lit before.
+    pub fn highlight(&mut self, subject: MapSubject) {
+        self.clear_highlights();
+        let is_lit = |idx: LocationIdx| match subject {
+            MapSubject::Location(location) => idx == location && self.can_highlight_location(idx),
+            MapSubject::Country(country) => {
+                let owner = self.gamestate.countries.index(country).id().real_id();
+                owner.is_some() && self.resolved_political_owner(idx) == owner
             }
-
-            let Some(gpu_index) = self.gpu_indices[idx] else {
-                continue;
-            };
-
-            let mut state = self.location_arrays.get_mut(gpu_index);
-            state.flags_mut().set(LocationFlags::HIGHLIGHTED);
-        }
-    }
-
-    pub fn highlight_market(&mut self, market_id: eu5save::models::MarketId) {
-        if self.gamestate.market_manager.get(market_id).is_none() {
-            return;
-        }
-
-        for entry in self.gamestate.locations.iter() {
-            let idx = entry.idx();
-            if entry.location().market != Some(market_id) || !self.can_highlight_location(idx) {
-                continue;
+            // The sea and the wasteland of a market are in it like its land,
+            // but filled terrain goes with the land that it is colored from.
+            MapSubject::Market(market) => {
+                let source = self.fill_source(idx);
+                self.gamestate.locations.index(source).location().market == Some(market)
             }
-
-            let Some(gpu_index) = self.gpu_indices[idx] else {
-                continue;
-            };
-
+        };
+        let locations = self.gamestate.locations.iter().map(|entry| entry.idx());
+        let lit: Vec<_> = locations
+            .filter(|&idx| is_lit(idx))
+            .filter_map(|idx| self.gpu_indices[idx])
+            .collect();
+        for gpu_index in lit {
             let mut state = self.location_arrays.get_mut(gpu_index);
             state.flags_mut().set(LocationFlags::HIGHLIGHTED);
         }
@@ -498,11 +469,21 @@ impl<'bump> Eu5Workspace<'bump> {
         if let Some(anchor) = self.derived_entity_anchor()
             && self.same_entity(location_idx, anchor, scope_mode)
         {
-            self.highlight_location(location_idx);
+            self.highlight(MapSubject::Location(location_idx));
             return;
         }
 
-        self.highlight_entity(location_idx);
+        let subject = if self.current_map_mode == MapMode::Markets {
+            let location = self.gamestate.locations.index(location_idx).location();
+            location.market.map(MapSubject::Market)
+        } else {
+            self.resolved_political_owner(location_idx)
+                .and_then(|owner| self.gamestate.countries.get(owner))
+                .map(MapSubject::Country)
+        };
+        if let Some(subject) = subject {
+            self.highlight(subject);
+        }
     }
 
     fn highlight_owner_at_timeline_date(&mut self, location_idx: eu5save::models::LocationIdx) {
@@ -515,44 +496,12 @@ impl<'bump> Eu5Workspace<'bump> {
             idxs[entry.idx()] =
                 self.owner_at_timeline_date(self.political_fill_source(entry.idx())) == owner;
         }
-        self.highlight_locations_by_index(&idxs);
-    }
-
-    fn highlight_locations_by_index(&mut self, idxs: &eu5save::models::LocationIndexedVec<bool>) {
         let mut iter = self.location_arrays.iter_mut();
         while let Some(mut loc) = iter.next_location() {
             let loc_idx = eu5save::models::LocationIdx::new(loc.location_id().value());
             if idxs[loc_idx] {
                 loc.flags_mut().set(LocationFlags::HIGHLIGHTED);
             }
-        }
-    }
-
-    fn highlight_entity(&mut self, location_idx: eu5save::models::LocationIdx) {
-        let location = self.gamestate.locations.index(location_idx).location();
-
-        if self.current_map_mode == MapMode::Markets {
-            let Some(market_id) = location.market else {
-                return;
-            };
-
-            let mut idxs = self.gamestate.locations.create_index(false);
-            for entry in self.gamestate.locations.iter() {
-                idxs[entry.idx()] = entry.location().market == Some(market_id);
-            }
-
-            self.highlight_locations_by_index(&idxs);
-        } else {
-            let owner = self.resolved_political_owner(location_idx);
-            let mut idxs = self.gamestate.locations.create_index(false);
-
-            if let Some(owner) = owner {
-                for entry in self.gamestate.locations.iter() {
-                    idxs[entry.idx()] = self.resolved_political_owner(entry.idx()) == Some(owner);
-                }
-            }
-
-            self.highlight_locations_by_index(&idxs);
         }
     }
 }

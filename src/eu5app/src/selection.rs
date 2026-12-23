@@ -64,7 +64,9 @@ impl<T: LocationData> LocationData for &T {
 }
 
 /// Which preset (if any) was used to populate the current selection.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
 pub enum SelectionPreset {
     Players,
 }
@@ -87,6 +89,14 @@ pub enum SelectionSet {
     Countries(Vec<CountryIdx>),
     Markets(Vec<MarketId>),
     Locations(Vec<LocationIdx>),
+}
+
+/// One entity of the save
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MapSubject {
+    Location(LocationIdx),
+    Country(CountryIdx),
+    Market(MarketId),
 }
 
 /// The selection in a form that a replace selects again.

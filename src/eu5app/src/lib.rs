@@ -18,17 +18,18 @@ mod save_hash;
 mod selection;
 mod session;
 mod subject_color;
+pub mod tables;
 pub mod timeline;
 mod upload;
 
 pub use presentation::{
     Eu5Presenter, GoodRef, LocalizationContext, Localized, Present, UiCountryId, UiCountryIdx,
-    UiCultureId, UiLocationId, UiLocationIdx, UiMarketId, UiReligionId,
+    UiLocationIdx, UiMarketId,
 };
 
 pub use selection::{
-    ClickOutcome, LocationData, SelectionOp, SelectionPreset, SelectionSet, SelectionState,
-    SelectionSummary, SelectionTarget, single_entity_scope,
+    ClickOutcome, LocationData, MapSubject, SelectionOp, SelectionPreset, SelectionSet,
+    SelectionState, SelectionSummary, SelectionTarget, single_entity_scope,
 };
 pub use session::{
     Eu5AnySaveLoader, Eu5DateComponents, Eu5DebugSaveLoader, Eu5LoadError, Eu5LoadedSave,

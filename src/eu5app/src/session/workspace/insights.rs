@@ -1,7 +1,6 @@
 use super::*;
 use crate::population::{
-    LITERACY_SCALE, POP_SIZE_SCALE, location_reproduction_rate, location_yearly_births,
-    pop_type_index,
+    LITERACY_SCALE, POP_SIZE_SCALE, location_natural_change, location_natural_rate, pop_type_index,
 };
 
 const POLITICAL_SCOREBOARD_TOP_COUNT: usize = 10;
@@ -485,7 +484,7 @@ impl<'bump> Eu5Workspace<'bump> {
                 MapMode::Wealth | MapMode::Markets => loc.possible_tax,
                 MapMode::UnrealizedTaxBase => loc.possible_tax - loc.tax,
                 MapMode::StateEfficacy => loc.control * loc.development,
-                MapMode::PopulationGrowth => location_reproduction_rate(&self.gamestate, loc),
+                MapMode::PopulationGrowth => location_natural_rate(&self.gamestate, loc),
                 _ => loc.development,
             };
             metrics.push((idx, value));
@@ -1228,7 +1227,7 @@ impl<'bump> Eu5Workspace<'bump> {
             };
             scoped_locations.push((idx, owner_id, population, rank_idx));
             country_aggs.entry(owner_id).or_default().births_per_year +=
-                location_yearly_births(loc);
+                location_natural_change(loc);
         }
 
         let location_count = scoped_locations.len() as u32;
@@ -1494,8 +1493,8 @@ impl<'bump> Eu5Workspace<'bump> {
                 continue;
             };
 
-            let births = location_yearly_births(loc);
-            let rate = location_reproduction_rate(&self.gamestate, loc);
+            let births = location_natural_change(loc);
+            let rate = location_natural_rate(&self.gamestate, loc);
             let population = self.gamestate.location_population(loc) as u32;
             scoped.push((idx, rate, births, population));
 

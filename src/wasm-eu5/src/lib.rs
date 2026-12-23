@@ -29,7 +29,7 @@ use eu5app::{
     OpeningView, UiCountryIdx,
 };
 use eu5app::{Eu5AnySaveLoader, Eu5LoadedSave};
-use eu5app::{SelectionOp, SelectionSet, SelectionTarget};
+use eu5app::{MapSubject, SelectionOp, SelectionPreset, SelectionSet, SelectionTarget};
 use eu5save::models::Gamestate;
 use eu5save::{Eu5ErrorKind, Eu5Melt};
 use eu5save::{FailedResolveStrategy, MeltOptions};
@@ -89,6 +89,19 @@ pub enum SelectionKind {
     Locations,
 }
 
+/// A location, a country or a market on the map
+#[derive(Debug, Clone, Copy, tsify::Tsify, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum MapSubjectData {
+    Location { location_idx: u32 },
+    Country { country_idx: u32 },
+    Market { market_id: u32 },
+}
+
 /// The selection in a form that a replace selects again.
 #[derive(Debug, Clone, tsify::Tsify, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -106,7 +119,7 @@ pub struct SelectionSummaryData {
     pub location_count: u32,
     pub is_empty: bool,
     pub total_population: u32,
-    pub preset: Option<String>,
+    pub preset: Option<SelectionPreset>,
     /// Raw location index of the focused single tile, or `None`.
     pub focused_location: Option<u32>,
     /// Display name of the focused location, if any.
@@ -160,6 +173,7 @@ impl From<Eu5MapMode> for MapMode {
 }
 
 mod analysis;
+mod tables;
 use wasm_pdx_core::blob::{BlobReader, BlobWriter, read_blob_start};
 
 #[derive(Debug, Clone, Deserialize, Serialize, tsify::Tsify)]
@@ -804,6 +818,20 @@ impl Eu5App {
             .ok_or_else(|| JsError::new(&format!("No country has index {idx}")))
     }
 
+    fn subject(&self, subject: Ts<MapSubjectData>) -> Result<MapSubject, JsError> {
+        Ok(match subject.to_rust()? {
+            MapSubjectData::Location { location_idx } => {
+                MapSubject::Location(self.location(location_idx)?)
+            }
+            MapSubjectData::Country { country_idx } => {
+                MapSubject::Country(self.country(country_idx)?)
+            }
+            MapSubjectData::Market { market_id } => {
+                MapSubject::Market(eu5save::models::MarketId::new(market_id))
+            }
+        })
+    }
+
     /// Save metadata with the fields that only the parsed gamestate can supply.
     #[wasm_bindgen]
     pub fn meta(&self) -> Result<Ts<Eu5AppMetadata>, JsError> {
@@ -927,13 +955,6 @@ impl Eu5App {
         })
     }
 
-    /// Check if a location can be highlighted based on its terrain
-    #[wasm_bindgen]
-    pub fn can_highlight_location(&self, location_idx: u32) -> Result<bool, JsError> {
-        let location_idx = self.location(location_idx)?;
-        Ok(self.app().can_highlight_location(location_idx))
-    }
-
     #[wasm_bindgen]
     pub fn handle_location_hover(&mut self, location_idx: u32) -> Result<(), JsError> {
         let location_idx = self.location(location_idx)?;
@@ -946,24 +967,23 @@ impl Eu5App {
         self.app.clear_highlights();
     }
 
+    /// Light up the land of `subject`, in place of what was lit before.
     #[wasm_bindgen]
-    pub fn highlight_location(&mut self, location_idx: u32) -> Result<(), JsError> {
-        let location_idx = self.location(location_idx)?;
-        self.app.highlight_location(location_idx);
+    pub fn highlight(&mut self, subject: Ts<MapSubjectData>) -> Result<(), JsError> {
+        let subject = self.subject(subject)?;
+        self.app.highlight(subject);
         Ok(())
     }
 
+    /// Move the stroke of the selection to `subject`, or give it back. The
+    /// selection stays as it is, and its next change ends this.
     #[wasm_bindgen]
-    pub fn highlight_country(&mut self, country_idx: u32) -> Result<(), JsError> {
-        let country_idx = self.country(country_idx)?;
-        self.app.highlight_country(country_idx);
-        Ok(())
-    }
-
-    #[wasm_bindgen]
-    pub fn highlight_market(&mut self, market_id: u32) {
-        let market_id = eu5save::models::MarketId::new(market_id);
-        self.app.highlight_market(market_id);
+    pub fn outline(
+        &mut self,
+        subject: Option<Ts<MapSubjectData>>,
+    ) -> Result<Ts<MapChangeData>, JsError> {
+        let subject = subject.map(|subject| self.subject(subject)).transpose()?;
+        map_change_ts(self.app.outline(subject))
     }
 
     /// Change the selection as a click at `location_idx` does. A click at an
@@ -1082,18 +1102,6 @@ impl Eu5App {
         map_change_ts(self.app.clear_focus_or_selection())
     }
 
-    /// Display name for the focused location.
-    #[wasm_bindgen]
-    pub fn focused_location_display_name(&self) -> Option<String> {
-        self.presenter().focused_location_display_name()
-    }
-
-    /// Display name for the current derived entity scope.
-    #[wasm_bindgen]
-    pub fn scope_display_name(&self) -> Option<String> {
-        self.presenter().scope_display_name()
-    }
-
     #[wasm_bindgen]
     pub fn map_projection_layout_key(&self) -> String {
         self.app().map_projection_layout_key().to_owned()
@@ -1158,9 +1166,6 @@ impl Eu5App {
                 Some(self.app.gamestate().location_population(loc) as u32)
             })
             .sum();
-        let preset = sel.preset().map(|p| match p {
-            eu5app::SelectionPreset::Players => "players".to_string(),
-        });
         let derived_entity_anchor = self.app.derived_entity_anchor().map(|idx| idx.value());
         let first_location_idx = if derived_entity_anchor.is_none() && summary.location_count == 1 {
             sel.selected_locations()
@@ -1175,7 +1180,7 @@ impl Eu5App {
             location_count: summary.location_count as u32,
             is_empty: sel.is_empty(),
             total_population,
-            preset,
+            preset: sel.preset(),
             focused_location: sel.focused_location().map(|idx| idx.value()),
             focused_location_display_name: self.presenter().focused_location_display_name(),
             derived_entity_anchor,
@@ -1224,7 +1229,7 @@ impl Eu5App {
         Ok(self.app().center_at(idx).map(|c| c.value() as u32))
     }
 
-    /// Return all countries with their localized identity, tag, and capital location idx.
+    /// Every country with a record in the save, also those that own no land.
     #[wasm_bindgen]
     pub fn get_countries(&self) -> Result<Ts<CountriesData>, JsError> {
         into_ts(self.presenter().country_search_entries())

@@ -12,7 +12,7 @@ import type {
   TimelineChange,
   TimelineData,
 } from "@/wasm/wasm_eu5";
-import type { WasmViewportInsets } from "@/wasm/wasm_pdx_map";
+import type { WasmCameraView, WasmViewportInsets } from "@/wasm/wasm_pdx_map";
 import type { Eu5SaveData } from "./store/types";
 import { download } from "@/lib/download";
 import { check } from "@/lib/isPresent";
@@ -238,6 +238,10 @@ type MapEngine = Awaited<ReturnType<MapWorker["createMapEngine"]>>;
 /** Reads of the open save. */
 export type SaveQueries = Pick<
   SaveEngine,
+  | "getTable"
+  | "getScope"
+  | "getCountryDetail"
+  | "getMarketGoodDetail"
   | "getStateEfficacy"
   | "getCountryProfile"
   | "getCountryPopulationProfile"
@@ -265,9 +269,6 @@ export type SaveQueries = Pick<
   | "getPoliticalDefaultCountryAnchor"
   | "getSelectionTarget"
   | "searchEntities"
-  | "getCountryIdentity"
-  | "findCountry"
-  | "getLocationArrays"
   | "melt"
 >;
 
@@ -282,6 +283,8 @@ export type SaveCommands = Pick<
   | "clearSelection"
   | "highlightMapHoverTarget"
   | "clearMapHoverHighlight"
+  | "narrowMap"
+  | "outline"
 >;
 
 /** Set to `never` each method that returns a result. */
@@ -301,7 +304,7 @@ export function guardRelease<T extends object>(
   });
 }
 
-function saveWorker(saveEngine: SaveEngine, mapEngine: MapEngine, gameWorker: Eu5Worker) {
+export function saveWorker(saveEngine: SaveEngine, mapEngine: MapEngine, gameWorker: Eu5Worker) {
   // The UI can still hold a save after a save change releases it.
   let isReleased = false;
   const save = guardRelease(
@@ -316,6 +319,15 @@ function saveWorker(saveEngine: SaveEngine, mapEngine: MapEngine, gameWorker: Eu
     () => isReleased,
     () => Promise.resolve(),
   );
+
+  // Some moves of the camera first read the save. They happen in the order asked
+  // for, so that a way back is not undone by the jump that it is from.
+  let lastMove: Promise<unknown> = Promise.resolve();
+  const inOrder = <T>(move: () => Promise<T>): Promise<T> => {
+    const moved = lastMove.then(move);
+    lastMove = moved.catch(() => {});
+    return moved;
+  };
 
   let hoverDisplayCallback: ((data: DisplayData) => void) | null = null;
   let selectionCallback: SelectionListener | null = null;
@@ -455,19 +467,25 @@ function saveWorker(saveEngine: SaveEngine, mapEngine: MapEngine, gameWorker: Eu
       if (lastViewport !== null) callback(lastViewport);
     },
 
-    jumpToLocation: async (locationIdx: number, insets: WasmViewportInsets) => {
-      // Like a command, a jump on a released save does nothing.
-      if (isReleased) return;
-      const colorId = await save.getLocationColorId(locationIdx);
-      if (colorId != null) {
-        await mapEngine.jumpToColorId(colorId, insets);
-      }
-    },
+    jumpToLocation: (locationIdx: number, insets: WasmViewportInsets) =>
+      inOrder(async () => {
+        // Like a command, a jump on a released save does nothing.
+        if (isReleased) return;
+        const colorId = await save.getLocationColorId(locationIdx);
+        if (colorId != null) {
+          await mapEngine.jumpToColorId(colorId, insets);
+        }
+      }),
 
-    frameSubject: async (insets: WasmViewportInsets) => {
-      if (isReleased) return;
-      await mapEngine.frameLand(await save.getSubjectLandGroups(), insets);
-    },
+    mapView: () => inOrder(async () => mapEngine.view()),
+
+    returnToView: (view: WasmCameraView) => inOrder(async () => mapEngine.returnToView(view)),
+
+    frameSubject: (insets: WasmViewportInsets) =>
+      inOrder(async () => {
+        if (isReleased) return;
+        await mapEngine.frameLand(await save.getSubjectLandGroups(), insets);
+      }),
 
     revealPress: async (at: CanvasPoint, insets: WasmViewportInsets) => {
       if (isReleased) return;

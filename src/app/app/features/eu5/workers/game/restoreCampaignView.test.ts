@@ -10,7 +10,6 @@ const country = (key: number, value: number, tag: string, landed = true) => ({
   landed,
   tag,
   country: { key, name: tag },
-  capital: undefined,
 });
 
 const carry = (extra: Partial<Eu5Carry> = {}): Eu5Carry => ({

@@ -1,6 +1,5 @@
 use crate::entity_profile::country::{
-    ActiveProfileIdentity, CountryPopulationProfile, CountryProfile, CountryReligionSection,
-    ReligionShare,
+    CountryPopulationProfile, CountryProfile, CountryReligionSection, ReligionShare,
 };
 use crate::entity_profile::diplomacy::{DiplomacySection, SubjectRef};
 use crate::entity_profile::location::{
@@ -42,7 +41,8 @@ use crate::insights::{
 use crate::overlay::{OverlayBodyConfigSource, OverlayTableSource, TableCellSource};
 use crate::presentation::{CountryRefSource, Eu5Presenter, MarketRefSource};
 use crate::selection::{
-    LocationData, SelectionAdapter, SelectionPreset, SelectionState, single_entity_scope,
+    LocationData, MapSubject, SelectionAdapter, SelectionPreset, SelectionState,
+    single_entity_scope,
 };
 use crate::{MapMode, models::Terrain, subject_color};
 use eu5save::hash::{FnvHashSet, FxHashMap, FxHashSet};
@@ -77,6 +77,7 @@ pub struct Eu5Workspace<'bump> {
     /// Who made which goods last month. The save records it once, at the
     /// save date.
     production_table: OnceLock<production::ProductionTable>,
+    table_rows: OnceLock<tables::TableRows>,
     map_colors: OnceLock<map_render::MapColors>,
     fill_components: terrain_fill::FillComponents,
     /// The political fill of surrounded terrain on the timeline date: the
@@ -101,6 +102,13 @@ pub struct Eu5Workspace<'bump> {
     // Filter / selection state
     selection_state: SelectionState,
     derived_scope: Option<DerivedScope>,
+    /// The part of the map that a panel looks at, inside the selection or
+    /// not. The rest is washed out until the selection or the map mode
+    /// changes.
+    narrowed: Option<FnvHashSet<LocationIdx>>,
+    /// The subject that a panel opened, which has the stroke in place of the
+    /// selection until the selection changes.
+    outlined: Option<MapSubject>,
 
     // Campaign timeline: the date the map shows and the owners on that date
     timeline: timeline::TimelineState<'bump>,
@@ -185,6 +193,7 @@ fn nice_bucket_step(range: f64, target_buckets: usize) -> f64 {
     nice_norm * magnitude
 }
 
+mod details;
 pub mod entity_profile;
 mod hover;
 mod insights;
@@ -199,6 +208,7 @@ mod overlay;
 mod production;
 mod rank;
 mod selection_ops;
+mod tables;
 mod terrain_fill;
 mod timeline;
 
@@ -278,6 +288,7 @@ impl<'bump> Eu5Workspace<'bump> {
             location_building_levels: OnceLock::new(),
             market_people: OnceLock::new(),
             production_table: OnceLock::new(),
+            table_rows: OnceLock::new(),
             map_colors: OnceLock::new(),
             fill_components,
             fill_donors,
@@ -291,6 +302,8 @@ impl<'bump> Eu5Workspace<'bump> {
             painted_filter: None,
             selection_state: SelectionState::new(),
             derived_scope: None,
+            narrowed: None,
+            outlined: None,
             timeline,
         };
 

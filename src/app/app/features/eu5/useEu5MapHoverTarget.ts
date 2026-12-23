@@ -2,11 +2,9 @@ import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useEu5Engine } from "./store";
 import type { AppEngine } from "./ui-engine";
+import type { MapSubjectData } from "@/wasm/wasm_eu5";
 
-export type Eu5MapHoverTarget =
-  | { kind: "location"; locationIdx: number }
-  | { kind: "country"; countryIdx: number }
-  | { kind: "market"; marketId: number };
+export type Eu5MapHoverTarget = MapSubjectData;
 
 let nextHoverSourceId = 1;
 const hoverStack: Array<{ id: number; target: Eu5MapHoverTarget }> = [];

@@ -42,7 +42,7 @@ import type { Eu5ParsedSave, Eu5SaveData, Eu5SaveInput } from "./store/types";
 import { download } from "@/lib/download";
 import type { DownloadProgress } from "@/lib/download";
 import type { MapMode, WorldSummary, Eu5DateComponents, Eu5PlayerData } from "@/wasm/wasm_eu5";
-import type { WasmViewportInsets } from "@/wasm/wasm_pdx_map";
+import type { WasmCameraView, WasmViewportInsets } from "@/wasm/wasm_pdx_map";
 import { log } from "@/lib/log";
 import { toPlaythroughId } from "@/features/campaign/types";
 import type { PlaythroughId } from "@/features/campaign/types";
@@ -162,7 +162,6 @@ export interface AppState {
 }
 
 export type AppStateListener = (state: AppState) => void;
-export type AppStateSelector<T> = (state: AppState) => T;
 
 export interface AppTriggers {
   connectMapFrames(id: string, port: MessagePort | null): Promise<void>;
@@ -216,6 +215,10 @@ export interface AppTriggers {
   /** Show the whole map. */
   fitWholeMap(): void;
   jumpToLocation(locationIdx: number, insets: WasmViewportInsets): Promise<void>;
+  /** Where the map looks, for the way back from a jump. */
+  mapView(): Promise<WasmCameraView>;
+  /** Undo the jumps since `view`. The map stays where it is if the reader has moved it since. */
+  returnToView(view: WasmCameraView): Promise<void>;
   /** Frame the focused location, else the main land of the selection. */
   frameSubject(insets: WasmViewportInsets): Promise<void>;
   /** Bring the point of the canvas a press was at into the clear area, unless it is there already. */
@@ -308,8 +311,8 @@ export class Eu5UIEngine implements AppEngine {
       this.updateState((state) => ({
         selectionState: data,
         selectionRevision: state.selectionRevision + 1,
-        // The timeline keeps the selected entity, so the panel keeps its place.
-        userSelectionRevision: state.userSelectionRevision + (cause?.kind === "timeline" ? 0 : 1),
+        // A new date or map mode keeps the selected entity, so the panel keeps its place.
+        userSelectionRevision: state.userSelectionRevision + (cause?.kind === "view" ? 0 : 1),
         selectionPress: cause?.kind === "press" ? cause.at : null,
         mapModeGradient: gradient ?? null,
       }));
@@ -380,6 +383,8 @@ export class Eu5UIEngine implements AppEngine {
     zoomMap: (point, steps) => this.gameInstance.zoomAbout(point.x, point.y, steps),
     fitWholeMap: () => this.gameInstance.fitMap(),
     jumpToLocation: (locationIdx, insets) => this.gameInstance.jumpToLocation(locationIdx, insets),
+    mapView: () => this.gameInstance.mapView(),
+    returnToView: (view) => this.gameInstance.returnToView(view),
     frameSubject: (insets) => this.gameInstance.frameSubject(insets),
     revealPress: (at, insets) => this.gameInstance.revealPress(at, insets),
     fitWorldRect: (rect) => this.gameInstance.fitWorldRect(rect),

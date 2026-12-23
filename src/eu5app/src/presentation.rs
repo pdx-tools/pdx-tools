@@ -7,8 +7,8 @@
 //! identity key with a display name.
 
 use eu5save::models::{
-    CountryId, CountryIdx, CountryName, CultureId, GoodName, LocationIdx, MarketId, PopulationType,
-    ReligionId,
+    CountryId, CountryIdx, CountryName, CountryNameObject, CultureId, GoodName, LocationIdx,
+    MarketId, PopulationType, ReligionId, WarName,
 };
 use serde::{Deserialize, Serialize};
 
@@ -49,8 +49,8 @@ pub(crate) use present_dto::present_dto;
 
 #[derive(Debug)]
 pub struct Eu5Presenter<'a, 'bump> {
-    workspace: &'a Eu5Workspace<'bump>,
-    ctx: LocalizationContext<'a, 'bump>,
+    pub(crate) workspace: &'a Eu5Workspace<'bump>,
+    pub(crate) ctx: LocalizationContext<'a, 'bump>,
 }
 
 impl<'a, 'bump> Eu5Presenter<'a, 'bump> {
@@ -244,10 +244,8 @@ impl<'a, 'bump> Eu5Presenter<'a, 'bump> {
         idx.present(&self.ctx).name
     }
 
-    pub fn country_display_name(&self, idx: CountryIdx) -> String {
-        idx.present(&self.ctx).name
-    }
-
+    /// The country or the market whose whole land is selected, or the followed
+    /// country without land.
     pub fn scope_display_name(&self) -> Option<String> {
         let Some(anchor) = self.workspace.derived_entity_anchor() else {
             let country_idx = self.workspace.landless_followed_country()?;
@@ -287,18 +285,13 @@ impl<'a, 'bump> Eu5Presenter<'a, 'bump> {
             .countries
             .iter()
             .filter_map(|entry| {
-                let data = entry.data()?;
+                entry.data()?;
                 let country = entry.idx().present(&self.ctx);
                 let tag = entry.tag().to_str().to_string();
-                let capital = data
-                    .capital
-                    .and_then(|id| gamestate.locations.get(id))
-                    .map(UiLocationIdx::from);
                 Some(CountrySearchEntry {
                     country,
                     id: entry.id().into(),
                     tag,
-                    capital,
                     landed: landed[entry.idx()],
                 })
             })
@@ -464,10 +457,7 @@ impl From<CountryId> for UiCountryId {
     }
 }
 ui_id!(UiLocationIdx);
-ui_id!(UiLocationId);
 ui_id!(UiMarketId);
-ui_id!(UiReligionId);
-ui_id!(UiCultureId);
 
 impl From<CountryIdx> for UiCountryIdx {
     fn from(idx: CountryIdx) -> Self {
@@ -484,18 +474,6 @@ impl From<LocationIdx> for UiLocationIdx {
 impl From<MarketId> for UiMarketId {
     fn from(id: MarketId) -> Self {
         UiMarketId(id.value())
-    }
-}
-
-impl From<ReligionId> for UiReligionId {
-    fn from(id: ReligionId) -> Self {
-        UiReligionId(id.value())
-    }
-}
-
-impl From<CultureId> for UiCultureId {
-    fn from(id: CultureId) -> Self {
-        UiCultureId(id.value())
     }
 }
 
@@ -636,13 +614,13 @@ impl<'a> CountryNameParts<'a> {
         let name = localization
             .get(self.key)
             .map_or_else(String::new, |template| {
-                interpolate_country_name(template, self.base, &self.variables, localization)
+                interpolate_name(template, self.base, &self.variables, localization)
             });
         if !name.is_empty() {
             return name;
         }
         readable_name_key(self.key).unwrap_or_else(|| {
-            let raw = interpolate_country_name(self.key, self.base, &self.variables, localization);
+            let raw = interpolate_name(self.key, self.base, &self.variables, localization);
             if raw.is_empty() {
                 self.key.replace(['$', '[', ']'], "")
             } else {
@@ -652,18 +630,139 @@ impl<'a> CountryNameParts<'a> {
     }
 }
 
+/// The first name of a character. The game's text files with these names are not
+/// a part of the game data, so most names are read from their key. Some keys are the
+/// name itself, as in `Yemrehana_Krestos`.
+pub(crate) fn character_name(key: &str, localization: &Localization) -> String {
+    let name = localization.get(key).map(str::to_string);
+    name.unwrap_or_else(|| readable_character_name(key))
+}
+
+/// The names in a character name key. A person can have several, as in
+/// `name_john.name_frederick`. A language or dialect tells names apart and is none.
+fn readable_character_name(key: &str) -> String {
+    key.split('.')
+        .filter(|part| !part.ends_with("_language") && !part.ends_with("_dialect"))
+        .map(|part| match part.strip_prefix("name_") {
+            Some(stem) => capitalized_words(character_name_stem(stem)),
+            None => part.replace('_', " "),
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The adjective of a country, such as "Polish", or its name where it has none.
+fn country_adjective(name: &CountryName<'_>, localization: &Localization) -> String {
+    let parts = CountryNameParts::new(Some(name), "");
+    let adjective = |key: &str, variables: &[(&str, &str)]| {
+        // A save of 1.0 has the text and not its key.
+        let is_text = || key.starts_with(char::is_uppercase) && !key.contains('_');
+        let template = localization.get(key).or_else(|| is_text().then_some(key))?;
+        let text = interpolate_name(template, parts.base, variables, localization);
+        (!text.is_empty()).then_some(text)
+    };
+    let recorded = match name {
+        CountryName::Object(CountryNameObject {
+            override_adj: Some(text),
+            ..
+        }) => {
+            let variables = text.variables.iter();
+            let variables: Vec<_> = variables
+                .map(|variable| (variable.key.to_str(), variable.value.to_str()))
+                .collect();
+            adjective(text.key.to_str(), &variables)
+        }
+        CountryName::Object(object) => {
+            let key = object.key.adjective;
+            key.and_then(|key| adjective(key.to_str(), &[]))
+        }
+        CountryName::Tag(_) => None,
+    };
+    recorded
+        .or_else(|| {
+            localization
+                .get(&format!("{}_ADJ", parts.key))
+                .map(str::to_string)
+        })
+        .unwrap_or_else(|| parts.text(localization))
+}
+
+/// The name that the game puts together for a war, such as "3rd Hungarian–Serbian
+/// War". `None` where the template has no text, as in a mod, or where it or a text
+/// that it points at needs the running game.
+pub(crate) fn war_name(name: &WarName<'_>, localization: &Localization) -> Option<String> {
+    let key = name.template.to_str();
+    let template = localization.get(key)?;
+    let pointed_at = template.split('$').skip(1).step_by(2);
+    let texts = pointed_at.filter_map(|token| localization.get(token));
+    let mut scripts = std::iter::once(template)
+        .chain(texts)
+        .flat_map(|text| text.split('[').skip(1));
+    if !scripts.all(|rest| {
+        let script = rest
+            .split_once(']')
+            .and_then(|(script, _)| script_name_key(script));
+        script.is_some_and(|key| localization.get(key).is_some())
+    }) {
+        return None;
+    }
+    // "against Serbia", but "Serbian War" and "Anti-Serbian Coalition". A civil
+    // war is that of the rebels.
+    let fill = |token: &str, country: &CountryName<'_>| {
+        let rest = template
+            .split_once(token)
+            .map_or("", |(_, rest)| rest)
+            .trim_start();
+        let is_noun = rest.is_empty() || rest.starts_with(char::is_lowercase);
+        if is_noun || key == "CIVIL_WAR_NAME" {
+            CountryNameParts::new(Some(country), "").text(localization)
+        } else {
+            country_adjective(country, localization)
+        }
+    };
+    let first = name.first.as_ref().map(|name| fill("$FIRSTNAME$", name));
+    let second = name.second.as_ref().map(|name| fill("$SECONDNAME$", name));
+    let number = name.ordinal.map(|number| number.to_string());
+    let order = name.ordinal.map(ordinal_suffix);
+    let variables: Vec<(&str, &str)> = [
+        ("NUM", number.as_deref()),
+        ("ORDER", order),
+        ("FIRSTNAME", first.as_deref()),
+        ("SECONDNAME", second.as_deref()),
+    ]
+    .into_iter()
+    .filter_map(|(token, text)| Some((token, text?)))
+    .collect();
+    Some(interpolate_name(template, None, &variables, localization))
+}
+
+fn ordinal_suffix(number: u32) -> &'static str {
+    match (number % 100, number % 10) {
+        (11..=13, _) => "th",
+        (_, 1) => "st",
+        (_, 2) => "nd",
+        (_, 3) => "rd",
+        _ => "th",
+    }
+}
+
 /// A readable name from a key that has no text, as in a mod or a new patch. The
 /// stem is usually the English name, so `new_spain_scripted_country_name` becomes
 /// "New Spain". The game's text can differ, so this comes last.
 fn readable_name_key(key: &str) -> Option<String> {
+    if key.starts_with("name_") {
+        return Some(readable_character_name(key)).filter(|name| !name.is_empty());
+    }
     let stem = ["_scripted_country_name", "_country", "_area", "_dynasty"]
         .iter()
         .find_map(|suffix| key.strip_suffix(suffix))
-        .or_else(|| key.strip_prefix("name_").map(character_name_stem))
         .or_else(|| tag_prefixed_stem(key))
         .filter(|stem| !stem.is_empty())?;
-    let words: Vec<String> = stem
-        .split('_')
+    Some(capitalized_words(stem))
+}
+
+fn capitalized_words(stem: &str) -> String {
+    stem.split('_')
         .map(|word| {
             let mut chars = word.chars();
             match chars.next() {
@@ -671,14 +770,13 @@ fn readable_name_key(key: &str) -> Option<String> {
                 None => String::new(),
             }
         })
-        .collect();
-    Some(words.join(" "))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
-/// The name in a character name key. The rest of the key tells names apart:
-/// `name_zhang1`, `name_precious_f` and `name_aaron.arabic_language`.
+/// The name in a part of a character name key. The rest of it tells names apart:
+/// `name_zhang1` and `name_precious_f`.
 fn character_name_stem(stem: &str) -> &str {
-    let stem = stem.split('.').next().unwrap_or(stem);
     let stem = stem.trim_end_matches(|c: char| c.is_ascii_digit());
     stem.strip_suffix("_f").unwrap_or(stem)
 }
@@ -728,12 +826,12 @@ impl Present for OwnedCountryName {
     }
 }
 
-/// Substitute `$TOKEN$` in a country-name template: `$NAME$`/`$ADJ$` from the
+/// Substitute `$TOKEN$` in the text of a name: `$NAME$`/`$ADJ$` from the
 /// base tag (`<base>` / `<base>_ADJ`), other tokens from `variables` (value
 /// treated as a loc key), and then the token as a loc key itself: a province's
 /// name is `$sevilla$`. An area token reads from its key. A token with no text goes
 /// away, because no name shows a raw token.
-fn interpolate_country_name(
+pub(crate) fn interpolate_name(
     template: &str,
     base: Option<&str>,
     variables: &[(&str, &str)],
@@ -1016,28 +1114,28 @@ mod tests {
     #[test]
     fn interpolate_adj_resolves_from_base_tag() {
         let l = loc(&[("TIM_ADJ", "Timurid")]);
-        let out = interpolate_country_name("$ADJ$ Rival Warlord", Some("TIM"), &[], &l);
+        let out = interpolate_name("$ADJ$ Rival Warlord", Some("TIM"), &[], &l);
         assert_eq!(out, "Timurid Rival Warlord");
     }
 
     #[test]
     fn interpolate_adj_falls_back_to_base_tag_when_missing() {
         let l = loc(&[]);
-        let out = interpolate_country_name("$ADJ$ Clergy", Some("DNS"), &[], &l);
+        let out = interpolate_name("$ADJ$ Clergy", Some("DNS"), &[], &l);
         assert_eq!(out, "DNS Clergy");
     }
 
     #[test]
     fn interpolate_name_resolves_from_base_tag() {
         let l = loc(&[("TIM", "Timurid")]);
-        let out = interpolate_country_name("$NAME$ Successor", Some("TIM"), &[], &l);
+        let out = interpolate_name("$NAME$ Successor", Some("TIM"), &[], &l);
         assert_eq!(out, "Timurid Successor");
     }
 
     #[test]
     fn interpolate_token_resolves_as_its_own_key() {
         let l = loc(&[("sevilla", "Sevilla")]);
-        let out = interpolate_country_name("$sevilla$", None, &[], &l);
+        let out = interpolate_name("$sevilla$", None, &[], &l);
         assert_eq!(out, "Sevilla");
     }
 
@@ -1087,7 +1185,7 @@ mod tests {
     #[test]
     fn interpolate_unknown_token_goes_away() {
         let l = loc(&[]);
-        let out = interpolate_country_name("$FOO$ Whatever", Some("TIM"), &[], &l);
+        let out = interpolate_name("$FOO$ Whatever", Some("TIM"), &[], &l);
         assert_eq!(out, "Whatever");
     }
 
@@ -1095,7 +1193,7 @@ mod tests {
     fn interpolate_area_token_reads_from_its_key() {
         let l = loc(&[]);
         assert_eq!(
-            interpolate_country_name("$quhestan_area$", None, &[], &l),
+            interpolate_name("$quhestan_area$", None, &[], &l),
             "Quhestan"
         );
     }
@@ -1104,7 +1202,7 @@ mod tests {
     fn interpolate_generated_base_says_nothing() {
         let l = loc(&[]);
         assert_eq!(
-            interpolate_country_name("$ADJ$ Revolt", Some("AAA26"), &[], &l),
+            interpolate_name("$ADJ$ Revolt", Some("AAA26"), &[], &l),
             "Revolt"
         );
     }
@@ -1117,11 +1215,11 @@ mod tests {
             ("astarabad", "Astarabad"),
         ]);
         assert_eq!(
-            interpolate_country_name("$ADJ$ Revolt", Some("KHT"), &[], &l),
+            interpolate_name("$ADJ$ Revolt", Some("KHT"), &[], &l),
             "Quhestan Revolt"
         );
         assert_eq!(
-            interpolate_country_name("$ADJ$ Revolt", Some("ASR"), &[], &l),
+            interpolate_name("$ADJ$ Revolt", Some("ASR"), &[], &l),
             "Astarabad Revolt"
         );
     }
@@ -1129,17 +1227,14 @@ mod tests {
     #[test]
     fn interpolate_stops_when_two_texts_name_each_other() {
         let l = loc(&[("AAA", "$BBB$"), ("BBB", "$AAA$")]);
-        assert_eq!(
-            interpolate_country_name("$AAA$ Revolt", None, &[], &l),
-            "Revolt"
-        );
+        assert_eq!(interpolate_name("$AAA$ Revolt", None, &[], &l), "Revolt");
     }
 
     #[test]
     fn interpolate_adj_uses_the_name_of_a_base_with_no_adjective() {
         let l = loc(&[("kalmius_province", "Kalmius")]);
         assert_eq!(
-            interpolate_country_name("$ADJ$ Revolt", Some("kalmius_province"), &[], &l),
+            interpolate_name("$ADJ$ Revolt", Some("kalmius_province"), &[], &l),
             "Kalmius Revolt"
         );
     }
@@ -1147,10 +1242,7 @@ mod tests {
     #[test]
     fn interpolate_drops_a_lone_dollar() {
         let l = loc(&[]);
-        assert_eq!(
-            interpolate_country_name("Some $Name", None, &[], &l),
-            "Some Name"
-        );
+        assert_eq!(interpolate_name("Some $Name", None, &[], &l), "Some Name");
     }
 
     #[test]
@@ -1179,18 +1271,18 @@ mod tests {
             ("rebels", "[ShowDynastyName('marinid_dynasty')] Rebels"),
         ]);
         assert_eq!(
-            interpolate_country_name("[ShowDynastyName('marinid_dynasty')] Rebels", None, &[], &l),
+            interpolate_name("[ShowDynastyName('marinid_dynasty')] Rebels", None, &[], &l),
             "Marinid Rebels"
         );
         assert_eq!(
-            interpolate_country_name("$rebels$", None, &[], &l),
+            interpolate_name("$rebels$", None, &[], &l),
             "Marinid Rebels"
         );
         assert_eq!(
-            interpolate_country_name("[ROOT.GetVariable('x').GetName] Rebels", None, &[], &l),
+            interpolate_name("[ROOT.GetVariable('x').GetName] Rebels", None, &[], &l),
             "Rebels"
         );
-        assert_eq!(interpolate_country_name("[country|e]", None, &[], &l), "");
+        assert_eq!(interpolate_name("[country|e]", None, &[], &l), "");
     }
 
     #[test]
@@ -1218,14 +1310,14 @@ mod tests {
     #[test]
     fn interpolate_no_dollar_returns_as_is() {
         let l = loc(&[]);
-        let out = interpolate_country_name("Plain Name", Some("TIM"), &[], &l);
+        let out = interpolate_name("Plain Name", Some("TIM"), &[], &l);
         assert_eq!(out, "Plain Name");
     }
 
     #[test]
     fn interpolate_without_base_drops_base_tokens() {
         let l = loc(&[("TIM_ADJ", "Timurid")]);
-        let out = interpolate_country_name("$ADJ$ Rival", None, &[], &l);
+        let out = interpolate_name("$ADJ$ Rival", None, &[], &l);
         assert_eq!(out, "Rival");
     }
 
@@ -1233,7 +1325,7 @@ mod tests {
     fn interpolate_variables_substitute_from_override_variables() {
         let l = loc(&[("oyama_dynasty", "Oyama")]);
         let vars = [("NAME", "oyama_dynasty")];
-        let out = interpolate_country_name("$NAME$ House", None, &vars, &l);
+        let out = interpolate_name("$NAME$ House", None, &vars, &l);
         assert_eq!(out, "Oyama House");
     }
 
@@ -1241,7 +1333,7 @@ mod tests {
     fn interpolate_variables_fall_back_to_literal_value() {
         let l = loc(&[]);
         let vars = [("PREFIX", "Mc"), ("SUFFIX", "son")];
-        let out = interpolate_country_name("$PREFIX$Donald$SUFFIX$", None, &vars, &l);
+        let out = interpolate_name("$PREFIX$Donald$SUFFIX$", None, &vars, &l);
         assert_eq!(out, "McDonaldson");
     }
 
@@ -1250,7 +1342,7 @@ mod tests {
         // $NAME$ resolves from base tag, not from a variable named NAME.
         let l = loc(&[("TIM", "Timurid")]);
         let vars = [("NAME", "should_not_be_used")];
-        let out = interpolate_country_name("$NAME$ Empire", Some("TIM"), &vars, &l);
+        let out = interpolate_name("$NAME$ Empire", Some("TIM"), &vars, &l);
         assert_eq!(out, "Timurid Empire");
     }
 }

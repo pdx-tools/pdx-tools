@@ -7,7 +7,6 @@ const country = (key: number, value: number, tag: string, landed = true): Countr
   country: { key, name: tag },
   id: id(value),
   tag,
-  capital: 1,
   landed,
 });
 
@@ -19,7 +18,7 @@ describe("carried country lookup", () => {
   });
 
   it("uses the new holder of the tag when the old country has no land", () => {
-    // The old POR keeps its ID and its capital, but it owns no locations.
+    // The old POR keeps its ID, but it owns no locations.
     const countries = [country(3, 1259, "AAA26", false), country(9, 16779617, "POR")];
     expect(findCarriedCountry(countries, { id: id(1259), tag: "POR" })).toBe(9);
   });

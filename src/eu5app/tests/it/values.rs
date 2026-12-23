@@ -8,6 +8,7 @@ use eu5app::analysis::{CountryDimension, CountryMetric, Eu5Analysis, Eu5Answer, 
 use eu5app::game_data::Localization;
 use eu5app::gradient::{GradientScale, MapLegend, interpolate_eu5_gradient};
 use eu5app::hover::presentation::{DisplayData, HoverStat};
+use eu5app::tables::{NONE, WarSide};
 use eu5app::{Eu5SaveLoader, Eu5Workspace, MapMode, SelectionOp, SelectionSet};
 use eu5save::Eu5File;
 use eu5save::models::{
@@ -134,7 +135,7 @@ fn location_value(
         MapMode::Wealth => location.possible_tax,
         MapMode::UnrealizedTaxBase => location.possible_tax - location.tax,
         MapMode::StateEfficacy => location.control * location.development,
-        MapMode::PopulationGrowth => eu5app::population::location_reproduction_rate(game, location),
+        MapMode::PopulationGrowth => eu5app::population::location_natural_rate(game, location),
         mode => panic!("{mode:?} has no value"),
     }
 }
@@ -211,11 +212,16 @@ pub fn analytics_follow_the_save(ws: &mut Eu5Workspace) {
         let income = data(id).map_or(0.0, |d| d.monthly_tax_and_trade_income());
         assert_close(actual.unwrap(), income, format!("income of {}", id.value()));
     }
+    // The save numbers the countries without points after all others.
+    let mut countries = game.countries.iter().filter_map(|entry| entry.data());
+    let has_points = countries.any(|country| country.great_power_points > 0.0);
     let ranks: Vec<_> = ids
         .iter()
         .map(|id| {
-            let rank = data(id)?.great_power_rank;
-            (rank > 0).then_some(f64::from(rank))
+            let country = data(id)?;
+            let is_ranked = country.great_power_points > 0.0 || !has_points;
+            let rank = country.great_power_rank;
+            (is_ranked && rank > 0).then_some(f64::from(rank))
         })
         .collect();
     assert_eq!(
@@ -716,4 +722,100 @@ pub fn past_owners_match_an_earlier_save(ws: &mut Eu5Workspace) {
         );
     }
     assert_eq!((changed, unrecorded), (8_790, 13));
+}
+
+/// The land of each country in the tables, joined by their rows, has the sums of the save.
+/// The scope of a selected country is that land, also while the map shows a past date.
+pub fn tables_follow_the_save(ws: &mut Eu5Workspace, localization: &Localization) {
+    let presenter = ws.presenter(localization);
+    let countries = presenter.country_table();
+    let locations = presenter.location_table();
+    let pops = presenter.pop_table();
+    let buildings = presenter.building_table();
+
+    let mut sums = vec![[0.0; 4]; countries.id.len()];
+    let mut add = |owner: u32, column: usize, value: f64| {
+        if owner != NONE {
+            sums[owner as usize][column] += value;
+        }
+    };
+    for (row, &owner) in locations.owner.iter().enumerate() {
+        let effective = locations.control[row] * locations.development[row];
+        add(owner, 0, effective.into());
+        add(owner, 1, locations.possible_tax[row].into());
+    }
+    for (&location, &people) in pops.location.iter().zip(&pops.people) {
+        add(locations.owner[location as usize], 2, people.into());
+    }
+    for (&location, &workers) in buildings.location.iter().zip(&buildings.workers) {
+        add(locations.owner[location as usize], 3, workers.into());
+    }
+
+    let land = land_by_owner(ws.gamestate());
+    let row = |id: CountryId| countries.id.iter().position(|&x| x == id.value()).unwrap();
+    for (&id, land) in &land {
+        let expected = [
+            land.effective_development,
+            land.possible_tax,
+            land.population,
+            land.building_employment,
+        ];
+        let actual = sums[row(id)];
+        let is_near = |(a, b): (f64, f64)| (a - b).abs() <= 1e-5 * b;
+        assert!(
+            actual.into_iter().zip(expected).all(is_near),
+            "{id:?}: {actual:?} != {expected:?}"
+        );
+    }
+
+    let row = row(largest_country(&land)) as u32;
+    let country = ws.country_at_row(row).unwrap();
+    ws.change_selection(SelectionOp::Replace, SelectionSet::Countries(vec![country]));
+    ws.set_timeline_date(ws.timeline_summary().start);
+    let owned = locations.owner.iter().map(|&owner| u8::from(owner == row));
+    assert_eq!(ws.scope().mask, owned.collect::<Vec<_>>());
+}
+
+/// The figures of one save as the game shows them.
+pub fn poland_1455_has_its_records(ws: &mut Eu5Workspace, localization: &Localization) {
+    let presenter = ws.presenter(localization);
+    let countries = presenter.country_table();
+    let name = |row: u32| countries.refs[row as usize].country.name.as_str();
+    let detail = |id: u32| {
+        let country = ws.gamestate().countries.get(CountryId::new(id)).unwrap();
+        presenter.country_detail(country).unwrap()
+    };
+
+    // Anjou has 40 of its own, and a hired company.
+    assert_eq!(detail(1171).regiments, 46);
+    // Units on loan are their owner's: Hungary uses two regiments and two ships of
+    // others, and England two regiments and seven ships of the Pale.
+    let [hungary, pale] = [381, 312].map(|id| {
+        let country = detail(id);
+        (country.regiments, country.men.round(), country.ships)
+    });
+    assert_eq!(hungary, (48, 32_797.0, 0));
+    assert_eq!(pale, (19, 8_690.0, 16));
+
+    // The desire is the subject's own, and Poland has none.
+    let subjects = detail(1961).subjects;
+    let samogitia = subjects.iter().find(|x| name(x.country) == "Samogitia");
+    assert_eq!(samogitia.unwrap().liberty_desire, Some(7.5));
+
+    let wars = presenter.wars();
+    let war = wars
+        .iter()
+        .find(|war| war.name == "The 3rd Phase of the Hundred Years War")
+        .unwrap();
+    let side = |side: &WarSide| {
+        let losses = side.losses.as_ref().unwrap();
+        let men = losses.battle + losses.attrition + losses.capture;
+        (name(side.leader.unwrap()), men, losses.ships)
+    };
+    assert_eq!(side(&war.attacker), ("France", 5860, 25));
+    assert_eq!(side(&war.defender), ("England", 8902, 12));
+    assert_eq!(war.score, Some(-18.0));
+    let battle = war.largest_battle.as_ref().unwrap();
+    assert_eq!(battle.place, "Vitoria");
+    assert_eq!((battle.attackers_lost, battle.defenders_lost), (1631, 3884));
 }

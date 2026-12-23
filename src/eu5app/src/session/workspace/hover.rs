@@ -1,5 +1,5 @@
 use super::*;
-use crate::population::{location_reproduction_rate, location_yearly_births};
+use crate::population::{location_natural_change, location_natural_rate};
 use crate::presentation::OwnedCountryName;
 
 impl<'bump> Eu5Workspace<'bump> {
@@ -86,7 +86,7 @@ impl<'bump> Eu5Workspace<'bump> {
                 value: location.control * location.development,
             },
             MapMode::PopulationGrowth => HoverStatSource::PopulationGrowth {
-                value: location_reproduction_rate(self.gamestate(), location),
+                value: location_natural_rate(self.gamestate(), location),
             },
         }
     }
@@ -263,15 +263,15 @@ impl<'bump> Eu5Workspace<'bump> {
                 HoverStatSource::StateEfficacy { value: total }
             }
             MapMode::PopulationGrowth => {
-                // Country-wide rate: all births over all people, so large
+                // Country-wide rate: the change of all land over all people, so large
                 // locations weigh more than small ones.
-                let mut born = 0.0;
+                let mut natural = 0.0;
                 let mut population = 0.0;
 
                 for entry in self.gamestate().locations.iter() {
                     let location = entry.location();
                     if location.owner == owner_id {
-                        born += location_yearly_births(location);
+                        natural += location_natural_change(location);
                         population += self.gamestate().location_population(location);
                     }
                 }
@@ -280,7 +280,7 @@ impl<'bump> Eu5Workspace<'bump> {
                     HoverStatSource::None
                 } else {
                     HoverStatSource::PopulationGrowth {
-                        value: born / population,
+                        value: natural / population,
                     }
                 }
             }

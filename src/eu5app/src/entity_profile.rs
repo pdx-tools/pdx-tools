@@ -1,7 +1,8 @@
+//! How the app names a country, a market or a location to JavaScript.
 /// Data types for entity profiles (single-entity insight panel).
 /// All types use owned data (String, Vec) for clean WASM boundary crossing.
 /// Aggregation logic lives on Eu5Workspace; these are plain data containers.
-use eu5save::models::{CountryIdx, GoodName, LocationIdx, MarketId};
+use eu5save::models::{CountryIdx, GoodName, MarketId};
 use serde::{Deserialize, Serialize};
 
 use crate::color::Srgb;
@@ -10,10 +11,10 @@ use crate::presentation::{
     LocalizationContext, Localized, Present, UiCountryId, UiCountryIdx, UiLocationIdx, UiMarketId,
     present_dto,
 };
+use crate::selection::MapSubject;
 
 pub(crate) mod country {
     pub(crate) use super::{
-        ActiveProfileIdentitySource as ActiveProfileIdentity,
         CountryPopulationProfileSource as CountryPopulationProfile,
         CountryProfileSource as CountryProfile,
         CountryReligionSectionSource as CountryReligionSection,
@@ -66,9 +67,8 @@ pub struct CountrySearchEntry {
     pub country: Localized<UiCountryIdx>,
     pub id: UiCountryId,
     pub tag: String,
-    pub capital: Option<UiLocationIdx>,
-    /// The country owns one or more locations. A dead country can keep its
-    /// capital, so use this value and not the capital to find living countries.
+    /// The country owns one or more locations. The save keeps the record of a
+    /// country that is gone.
     pub landed: bool,
 }
 
@@ -255,16 +255,6 @@ pub struct CountryRef {
     pub is_player: bool,
 }
 
-impl CountryRef {
-    pub fn anchor_location_idx(&self) -> u32 {
-        self.anchor_location_idx.value()
-    }
-
-    pub fn name(&self) -> &str {
-        &self.country.name
-    }
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase")]
@@ -328,25 +318,18 @@ pub struct BuildingEntry {
     pub level: f64,
 }
 
-#[derive(Debug, Clone)]
-pub(crate) enum ActiveProfileIdentitySource {
-    Country(CountryIdx),
-    Market(MarketId),
-    Location(LocationIdx),
-}
-
-impl Present for ActiveProfileIdentitySource {
+impl Present for MapSubject {
     type Output = ActiveProfileIdentity;
 
     fn present(self, ctx: &LocalizationContext<'_, '_>) -> Self::Output {
         match self {
-            ActiveProfileIdentitySource::Country(idx) => ActiveProfileIdentity::Country {
+            MapSubject::Country(idx) => ActiveProfileIdentity::Country {
                 country: idx.present(ctx),
             },
-            ActiveProfileIdentitySource::Market(id) => ActiveProfileIdentity::Market {
+            MapSubject::Market(id) => ActiveProfileIdentity::Market {
                 market: id.present(ctx),
             },
-            ActiveProfileIdentitySource::Location(idx) => ActiveProfileIdentity::Location {
+            MapSubject::Location(idx) => ActiveProfileIdentity::Location {
                 location: idx.present(ctx),
             },
         }

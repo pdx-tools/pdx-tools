@@ -1,6 +1,6 @@
 //! Population change rates derived from the save.
 
-use eu5save::models::{Country, Gamestate, Location, PopulationType};
+use eu5save::models::{Country, Gamestate, Location, PopulationChangeCause, PopulationType};
 use jomini::common::PdsDate;
 use serde::{Deserialize, Serialize};
 
@@ -14,7 +14,8 @@ pub fn pop_people(size: f64) -> u32 {
     (size * POP_SIZE_SCALE).floor() as u32
 }
 
-/// The pop types in the game's order.
+/// The pop types in the game's order. `tables/types.ts` has their names in the
+/// same order.
 pub const POP_TYPES: [PopulationType; 8] = [
     PopulationType::Peasants,
     PopulationType::Laborers,
@@ -91,41 +92,51 @@ const TICKS_PER_YEAR: f64 = 12.0;
 /// Converts a per-tick rate to the yearly rate the game shows. The game
 /// defines the monthly pool as `population * yearly_growth / 12`, so the
 /// inverse is a linear scale, not a compound one.
-pub fn annualize_monthly_rate(monthly: f64) -> f64 {
+fn annualize_monthly_rate(monthly: f64) -> f64 {
     monthly * TICKS_PER_YEAR
 }
 
 /// The people born in a location in a year at the rate of the last
 /// population tick, in the same unit as [`Gamestate::location_population`].
+///
+/// It is never below 0. The game takes births and natural deaths together, and
+/// where the deaths are more, it records the loss as starvation and no births.
 pub fn location_yearly_births(location: &Location<'_>) -> f64 {
     // `location_population` scales pop sizes, the changes keep the raw pop
     // size unit.
     annualize_monthly_rate(location.population.changes.reproduction.total() * POP_SIZE_SCALE)
 }
 
-/// The yearly reproduction rate of a location: the people born in the last
-/// population tick as a fraction of the location's population, scaled to a
-/// year the same way the game shows "Yearly Population Growth".
+/// The people that a location gains in a year by births less deaths, at the rate
+/// of the last population tick. Below 0 where more people die than are born.
 ///
-/// The save records only what the last tick did, not the growth formula, so
-/// this is the realized rate at the save date. A location without population
-/// has a rate of zero.
-pub fn location_reproduction_rate(gamestate: &Gamestate<'_>, location: &Location<'_>) -> f64 {
+/// The save has the two as causes of their own: `Reproduction` where the births
+/// are more, and `Starvation` where the deaths are.
+pub fn location_natural_change(location: &Location<'_>) -> f64 {
+    let changes = location.population.pop_stats.as_ref();
+    let natural: f64 = changes
+        .into_iter()
+        .flat_map(|stats| stats.changes)
+        .filter(|change| {
+            matches!(
+                change.cause,
+                PopulationChangeCause::Reproduction | PopulationChangeCause::Starvation
+            )
+        })
+        .map(|change| change.change)
+        .sum();
+    annualize_monthly_rate(natural * POP_SIZE_SCALE)
+}
+
+/// [`location_natural_change`] as a fraction of the location's population, as
+/// the game shows "Yearly Population Growth". The save records only what the
+/// last tick did, not the growth formula, so this is the realized rate at the
+/// save date. A location without population has a rate of zero.
+pub fn location_natural_rate(gamestate: &Gamestate<'_>, location: &Location<'_>) -> f64 {
     let population = gamestate.location_population(location);
     if population <= 0.0 {
         return 0.0;
     }
 
-    location_yearly_births(location) / population
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn yearly_rate_matches_game_formula() {
-        assert_eq!(annualize_monthly_rate(0.0), 0.0);
-        assert_eq!(annualize_monthly_rate(0.01), 0.12);
-    }
+    location_natural_change(location) / population
 }

@@ -107,7 +107,6 @@ beforeEach(() => {
     playthroughName: "Campaign",
     multiplayer: false,
     players: [],
-    world: {},
   }));
 });
 afterEach(() => terminateEu5Session());
