@@ -200,15 +200,17 @@ impl<'g> ModifierResolver<'_, 'g> {
         }
     }
 
-    /// The ruler of a country. History entries of a person are snapshots
-    /// of their latest state.
-    pub(crate) fn ruler<'c>(&self, country: &'c Country) -> Option<&'c eu4save::models::Monarch> {
+    /// The ruler of a country, whom a union's junior partner may have only in
+    /// the history of its senior. History entries of a person are snapshots of
+    /// their latest state.
+    pub(crate) fn ruler<'c>(
+        &'c self,
+        country: &'c Country,
+    ) -> Option<&'c eu4save::models::Monarch> {
         let id = country.monarch.as_ref()?.id;
-        country
-            .history
-            .events
-            .iter()
-            .rev()
+        let countries = self.ws.query.save().game.countries.iter();
+        let own = country.history.events.iter().rev();
+        own.chain(countries.flat_map(|(_, country)| &country.history.events))
             .filter_map(|(_, event)| event.as_monarch())
             .find(|m| m.id.id == id)
     }

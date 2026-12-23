@@ -1,6 +1,13 @@
 use crate::{parse, premade2_workspace, workspace};
-use eu4app::{CountryHistoryEventKind, Eu4Workspace};
+use eu4app::{Assume, CountryHistoryEventKind, CountryStat, Eu4Workspace};
 use eu4save::{CountryTag, Eu4Date, PdsDate, ProvinceId};
+
+/// The name and start of each ruler
+fn rulers(ws: Eu4Workspace, tag: [u8; 3]) -> Vec<(String, String)> {
+    let country = ws.query().save_country(&CountryTag::new(tag)).unwrap();
+    let rulers = ws.country_rulers(country).into_iter();
+    rulers.map(|x| (x.name, x.start)).collect()
+}
 
 #[test]
 fn ruler_averages() {
@@ -84,25 +91,58 @@ fn restored_and_union_rulers_come_from_the_right_entry() {
     if crate::skip_without_assets() {
         return;
     }
-    let ruler = |save, tag| {
-        let ws = workspace(save);
+    let ruler = |ws: &Eu4Workspace, tag| {
         let country = ws.query().save_country(&CountryTag::new(tag)).unwrap();
         let ruler = ws.country_details(country).ruler;
         (ruler.name, ruler.ascended)
     };
 
     // Florence's ruler first took the throne on 1460-04-27.
+    let ws = workspace("Lippe.eu4");
     assert_eq!(
-        ruler("Lippe.eu4", *b"LAN"),
+        ruler(&ws, *b"LAN"),
         (
             String::from("Piero Ulivelli"),
             Eu4Date::from_ymd(1470, 5, 1)
         )
     );
-    // Sweden's ruler only has an entry for becoming heir.
+
+    // Ansbach's ruler inspires its army too. Regiments on reduced maintenance
+    // keep three quarters of their morale.
+    let ansbach = CountryTag::new(*b"ANS");
+    let morale = ws
+        .modifiers()
+        .country_stat(ansbach, CountryStat::LandMorale)
+        .unwrap()
+        .evaluate(Assume::Certain)
+        .total
+        .value;
+    let armies = &ws.query().country(&ansbach).unwrap().armies;
+    let regiments = armies.iter().flat_map(|x| &x.regiments);
+    let highest = regiments.map(|x| x.morale).fold(0.0, f32::max);
+    assert_eq!((morale, highest), (35550, 2.666));
+
+    // Sweden has its ruler as an heir. Denmark's king since 1515, he came to
+    // Sweden's throne by a union.
     assert_eq!(
-        ruler("cilli.eu4", *b"SWE"),
-        (String::from("Abel II"), Eu4Date::from_ymd(1484, 8, 15))
+        ruler(&workspace("cilli.eu4"), *b"SWE"),
+        (String::from("Abel II"), Eu4Date::from_ymd(1518, 5, 23))
+    );
+}
+
+#[test]
+fn rulers_include_those_of_a_union() {
+    if crate::skip_without_assets() {
+        return;
+    }
+    assert_eq!(
+        rulers(premade2_workspace(), *b"ARA"),
+        [
+            ("Alfons V", "1444-11-11"),
+            ("Joan II", "1449-10-09"),
+            ("Juana I", "1464-06-01"),
+        ]
+        .map(|(name, start)| (name.to_string(), start.to_string()))
     );
 }
 
