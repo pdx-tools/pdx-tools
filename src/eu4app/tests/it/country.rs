@@ -79,6 +79,30 @@ fn rulers_new_since_an_earlier_save_took_the_throne_after_it() {
 }
 
 #[test]
+fn restored_and_union_rulers_come_from_the_right_entry() {
+    if crate::skip_without_assets() {
+        return;
+    }
+    let ruler = |save, tag| {
+        let ws = workspace(save);
+        let country = ws.query().save_country(&CountryTag::new(tag)).unwrap();
+        let ruler = ws.country_details(country).ruler;
+        (ruler.name, ruler.ascended.iso_8601().to_string())
+    };
+
+    // Florence's ruler first took the throne on 1460-04-27.
+    assert_eq!(
+        ruler("Lippe.eu4", *b"LAN"),
+        (String::from("Piero Ulivelli"), String::from("1470-05-01"))
+    );
+    // Sweden's ruler only has an entry for becoming heir.
+    assert_eq!(
+        ruler("cilli.eu4", *b"SWE"),
+        (String::from("Abel II"), String::from("1484-08-15"))
+    );
+}
+
+#[test]
 fn active_leaders_come_first_from_the_newest() {
     if crate::skip_without_assets() {
         return;
