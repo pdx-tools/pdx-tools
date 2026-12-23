@@ -23,21 +23,20 @@ impl Eu4Workspace<'_> {
     pub fn country_details(&self, save_country: SaveCountry<'_>) -> CountryDetails {
         let country_tag = save_country.tag;
         let country = save_country.country;
+        // The start of the current reign. The game's own `inauguration` keeps
+        // the first date of some restored rulers.
         let ruler = country
-            .history
-            .events
-            .iter()
-            .filter_map(|(date, event)| event.as_monarch().map(|x| (date, event, x)))
-            .find(|(_date, _event, x)| {
-                country
-                    .monarch
-                    .as_ref()
-                    .is_none_or(|ruler| ruler.id == x.id.id)
+            .monarch
+            .as_ref()
+            .and_then(|ruler| {
+                self.successions(country)
+                    .filter_map(|(date, event)| Some((date, event, accession(event)?)))
+                    .filter(|(_date, _event, x)| x.id.id == ruler.id)
+                    .last()
             })
             .map(|(ascended, event, x)| CountryMonarch {
                 name: x.name.clone(),
                 ascended: *ascended,
-                reign_years: ascended.days_until(&self.query.save().meta.date) / 365,
                 age: x.birth_date.days_until(&self.query.save().meta.date) / 365,
                 culture: x
                     .culture
@@ -62,20 +61,11 @@ impl Eu4Workspace<'_> {
                 adm: x.adm as u16,
                 dip: x.dip as u16,
                 mil: x.mil as u16,
-                // The ruler's first entry may be from before they ruled, but
-                // it is a snapshot of their latest state, which is current.
-                regency: ruler_regency(
-                    x,
-                    matches!(
-                        event,
-                        CountryEvent::Queen(_) | CountryEvent::MonarchConsort(_)
-                    ),
-                ),
+                regency: ruler_regency(x, matches!(event, CountryEvent::MonarchConsort(_))),
             })
             .unwrap_or_else(|| CountryMonarch {
                 name: "Interregnum".to_string(),
                 ascended: Eu4Date::from_ymd(1, 1, 1),
-                reign_years: 0,
                 age: 0,
                 personalities: Vec::new(),
                 culture: String::from("unknown"),
@@ -556,6 +546,35 @@ impl Eu4Workspace<'_> {
         }
     }
 
+    /// A country's history, where the entry of the monarch that a union names
+    /// stands in for the union, which only records an id. The entry is in the
+    /// history of the senior partner. A union that names the reigning ruler
+    /// does not begin a new reign and is left out.
+    fn successions<'a>(
+        &'a self,
+        country: &'a Country,
+    ) -> impl Iterator<Item = (&'a Eu4Date, &'a CountryEvent)> {
+        let mut reigning = None;
+        let events = country.history.events.iter();
+        events.filter_map(move |(date, event)| {
+            let event = match event {
+                CountryEvent::Union(id) if reigning == Some(*id) => return None,
+                CountryEvent::Union(id) => {
+                    let countries = self.query.save().game.countries.iter();
+                    countries
+                        .flat_map(|(_tag, country)| &country.history.events)
+                        .map(|(_date, event)| event)
+                        .find(|event| accession(event).is_some_and(|x| x.id.id == *id))?
+                }
+                _ => event,
+            };
+            if let Some(monarch) = accession(event) {
+                reigning = Some(monarch.id.id);
+            }
+            Some((date, event))
+        })
+    }
+
     pub fn country_rulers(&self, save_country: SaveCountry<'_>) -> Vec<RunningMonarch> {
         let country = save_country.country;
         let monarch_ids = country
@@ -577,11 +596,12 @@ impl Eu4Workspace<'_> {
         let mut total_month_mil = 0;
         let mut total_months = 0;
 
-        for (date, event) in &country.history.events {
+        for (date, event) in self.successions(country) {
             // we exclude heirs and queens (before they've become monarch heirs and monarch consorts)
             match event {
                 CountryEvent::Monarch(x)
                 | CountryEvent::MonarchHeir(x)
+                | CountryEvent::MonarchForeignHeir(x)
                 | CountryEvent::MonarchConsort(x) => {
                     if monarch_ids.contains(&x.id.id) {
                         if let Some((prev_start_date, prev_monarch)) = prev.take() {
@@ -664,7 +684,7 @@ impl Eu4Workspace<'_> {
                             ),
                         };
 
-                        prev = Some((date, tmp_monarch));
+                        prev = Some((start_date, tmp_monarch));
                         failed_heirs.clear();
                     }
                 }
@@ -1107,11 +1127,11 @@ impl Eu4Workspace<'_> {
             })
             .collect();
 
-        // Sort so active is first and then activation date
+        // Active leaders first, then the latest activation
         result.sort_unstable_by(|a, b| {
             b.active
                 .cmp(&a.active)
-                .then_with(|| b.activation.cmp(&b.activation))
+                .then_with(|| b.activation.cmp(&a.activation))
                 .then_with(|| a.name.cmp(&b.name))
         });
 
@@ -1533,12 +1553,13 @@ impl Eu4Workspace<'_> {
             }
 
             match event {
-                CountryEvent::Monarch(m) => match monarch.replace((*date, m)) {
-                    Some((d, m)) if d != *date => {
-                        events.push(self.country_history_monarch_event(d, m, MonarchKind::Monarch))
+                CountryEvent::Monarch(m) | CountryEvent::MonarchForeignHeir(m) => {
+                    match monarch.replace((*date, m)) {
+                        Some((d, m)) if d != *date => events
+                            .push(self.country_history_monarch_event(d, m, MonarchKind::Monarch)),
+                        _ => {}
                     }
-                    _ => {}
-                },
+                }
                 CountryEvent::Queen(m) => match queen.replace((*date, m)) {
                     Some((d, m)) if d != *date => {
                         events.push(self.country_history_monarch_event(d, m, MonarchKind::Queen))
@@ -1968,6 +1989,18 @@ impl Eu4Workspace<'_> {
             admirals,
             explorers,
         }
+    }
+}
+
+/// The monarch that an event put on the throne, not one that became an heir or
+/// a consort.
+fn accession(event: &CountryEvent) -> Option<&Monarch> {
+    match event {
+        CountryEvent::Monarch(x)
+        | CountryEvent::MonarchHeir(x)
+        | CountryEvent::MonarchForeignHeir(x)
+        | CountryEvent::MonarchConsort(x) => Some(x),
+        _ => None,
     }
 }
 
