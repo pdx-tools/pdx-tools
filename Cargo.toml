@@ -33,6 +33,7 @@ members = [
   "src/wasm-imperator",
   "src/wasm-pdx-core",
   "src/wasm-pdx-map",
+  "src/wasm-tokens",
   "src/wasm-vic3",
 ]
 
@@ -115,6 +116,7 @@ wasm-bindgen = { version = "0.2.130", default-features = false }
 wasm-bindgen-futures = "0.4.80"
 wasm-bindgen-test = "0.3.80"
 wasm-pdx-core = { path = "src/wasm-pdx-core" }
+wasm-tokens = { path = "src/wasm-tokens" }
 web-sys = "0.3.107"
 webp = "0.3"
 wgpu = { version = "31.0" }

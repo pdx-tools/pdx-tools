@@ -8,9 +8,6 @@ use std::io::Write;
 use wasm_bindgen::prelude::*;
 use wasm_pdx_core::blob::BlobWriter;
 
-mod tokens;
-pub use tokens::*;
-
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImperatorMetadata {
@@ -57,7 +54,7 @@ impl SaveFileImpl {
 
 fn _parse_save(data: &[u8]) -> Result<SaveFile, ImperatorError> {
     let file = ImperatorFile::from_slice(data)?;
-    let save: Save = (&file).deserialize(tokens::get_tokens())?;
+    let save: Save = (&file).deserialize(wasm_tokens::get_tokens())?;
     Ok(SaveFile(SaveFileImpl {
         header: save.meta,
         encoding: file.header().clone(),
@@ -73,7 +70,7 @@ pub fn parse_save(data: &[u8]) -> Result<SaveFile, JsError> {
 fn _melt(data: &[u8], out: &mut impl Write) -> Result<(), ImperatorError> {
     let file = ImperatorFile::from_slice(data)?;
     let options = MeltOptions::new().on_failed_resolve(FailedResolveStrategy::Ignore);
-    (&file).melt(options, tokens::get_tokens(), out)?;
+    (&file).melt(options, wasm_tokens::get_tokens(), out)?;
     Ok(())
 }
 

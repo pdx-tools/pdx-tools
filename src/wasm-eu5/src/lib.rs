@@ -160,8 +160,6 @@ impl From<Eu5MapMode> for MapMode {
 }
 
 mod analysis;
-mod tokens;
-pub use tokens::set_tokens;
 use wasm_pdx_core::blob::{BlobReader, BlobWriter, read_blob_start};
 
 #[derive(Debug, Clone, Deserialize, Serialize, tsify::Tsify)]
@@ -480,7 +478,7 @@ impl ImportLoader {
         let parser = Eu5AnySaveLoader::open_at_with(
             reader,
             size,
-            tokens::get_tokens(),
+            wasm_tokens::get_tokens(),
             eu5app::SaveCheckSummer::new(),
         )
         .map_err(|e| JsError::new(&format!("Failed to parse save file: {e}")))?;
@@ -561,7 +559,7 @@ impl SaveLoader {
             .await
             .map_err(|e| JsError::new(&format!("Failed to read save file: {e}")))?;
         let size = reader.size();
-        let parser = Eu5AnySaveLoader::open_at(reader, size, tokens::get_tokens())
+        let parser = Eu5AnySaveLoader::open_at(reader, size, wasm_tokens::get_tokens())
             .map_err(|e| JsError::new(&format!("Failed to parse save file: {e}")))?;
 
         Ok(SaveLoader { parser })
@@ -625,7 +623,7 @@ fn read_metadata(save: web_sys::Blob) -> Result<Rc<Eu5SaveMetadata>, eu5app::Eu5
     let reader =
         BlobReader::streaming_with_window(save, 1024 * 1024).map_err(eu5app::Eu5LoadError::Read)?;
     let size = reader.size();
-    let meta = eu5app::read_metadata_at(reader, size, tokens::get_tokens())?;
+    let meta = eu5app::read_metadata_at(reader, size, wasm_tokens::get_tokens())?;
     Ok(Rc::new(meta))
 }
 
@@ -1606,7 +1604,7 @@ fn _melt(data: &[u8], out: &mut impl Write) -> Result<(), eu5save::Eu5Error> {
 
     let file = eu5save::Eu5File::from_slice(data).map_err(Eu5ErrorKind::from)?;
     let options = MeltOptions::new().on_failed_resolve(FailedResolveStrategy::Ignore);
-    (&file).melt(options, tokens::get_tokens(), out)?;
+    (&file).melt(options, wasm_tokens::get_tokens(), out)?;
     Ok(())
 }
 
