@@ -13,8 +13,9 @@ export function registerPreloadErrorHandler() {
 
   let prompted = false;
 
-  window.addEventListener("vite:preloadError", (event) => {
-    event.preventDefault();
+  // Do not call `preventDefault()`: Vite would then resolve the failed import to
+  // `undefined`, which `lazy` and other importers take for the module.
+  window.addEventListener("vite:preloadError", () => {
     markStaleVersion();
 
     const saveLoaded = isSaveLoaded();

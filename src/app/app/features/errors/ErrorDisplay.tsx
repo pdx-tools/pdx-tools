@@ -6,6 +6,7 @@ import { Button } from "@/components/Button";
 import { Collapsible } from "@/components/Collapsible";
 import { captureException } from "@/lib/captureException";
 import { getErrorMessage } from "@/lib/getErrorMessage";
+import { isStaleVersion } from "@/lib/staleVersion";
 import { DISCORD_INVITE_URL } from "@/lib/links";
 import { Link } from "@/components/Link";
 import { DiscordIcon, GithubIcon } from "@/components/icons";
@@ -38,7 +39,25 @@ const SUPPORT_LINKS = [
   },
 ];
 
-export const ErrorDisplay = ({
+/**
+ * Show an error and a way out of it. Once a deploy has replaced this build, an
+ * error offers a reload instead: a retry asks for the same removed assets.
+ */
+export const ErrorDisplay = (props: ErrorDisplayProps) =>
+  props.error && isStaleVersion() ? (
+    <ErrorCard
+      error={props.error}
+      className={props.className}
+      title="PDX Tools was updated"
+      message={<p>Reload to continue. A save from your computer must be opened again.</p>}
+      onReset={() => window.location.reload()}
+      resetLabel="Reload"
+    />
+  ) : (
+    <ErrorCard {...props} />
+  );
+
+const ErrorCard = ({
   title,
   message,
   error,
