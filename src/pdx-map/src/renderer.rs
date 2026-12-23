@@ -335,6 +335,7 @@ struct GpuResources {
 pub struct GpuContext {
     gpu: GpuResources,
     instance: wgpu::Instance,
+    pipelines: MapPipelines,
 }
 
 impl GpuContext {
@@ -454,7 +455,11 @@ impl GpuContext {
             adapter: adapter.clone(),
         };
 
-        Ok(GpuContext { gpu, instance })
+        Ok(GpuContext {
+            pipelines: MapPipelines::new(&gpu.device),
+            gpu,
+            instance,
+        })
     }
 
     /// Create a new surface using the existing GPU instance
@@ -589,7 +594,7 @@ impl MapResources {
 
 /// Shader modules and bind group layouts for the map passes.
 /// Shared between renderers that use the same device.
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 struct MapPipelines {
     resolve_layout: wgpu::BindGroupLayout,
     resolve_pipeline: wgpu::RenderPipeline,
@@ -878,9 +883,11 @@ pub(crate) struct MapRenderer {
 impl MapRenderer {
     /// Create a new renderer with the given tile dimensions
     pub fn new(ctx: &GpuContext, hemisphere: HemisphereSize<u32>) -> Self {
-        let device = &ctx.gpu.device;
-        let pipelines = MapPipelines::new(device);
-        Self::with_pipelines(device, pipelines, RenderConfig::new(hemisphere))
+        Self::with_pipelines(
+            &ctx.gpu.device,
+            ctx.pipelines.clone(),
+            RenderConfig::new(hemisphere),
+        )
     }
 
     /// Create a new renderer that reuses an existing device and pipelines
