@@ -1,6 +1,6 @@
 use crate::{parse, premade2_workspace, workspace};
 use eu4app::{CountryHistoryEventKind, Eu4Workspace};
-use eu4save::{CountryTag, PdsDate, ProvinceId};
+use eu4save::{CountryTag, Eu4Date, PdsDate, ProvinceId};
 
 #[test]
 fn ruler_averages() {
@@ -65,6 +65,7 @@ fn rulers_new_since_an_earlier_save_took_the_throne_after_it() {
         let ruler = late.country_details(country).ruler;
         if ruler.name == "Interregnum" {
             // Poland's elected king has no entry in its history.
+            assert_eq!(*tag, CountryTag::new(*b"POL"));
             continue;
         }
         assert!(
@@ -87,18 +88,21 @@ fn restored_and_union_rulers_come_from_the_right_entry() {
         let ws = workspace(save);
         let country = ws.query().save_country(&CountryTag::new(tag)).unwrap();
         let ruler = ws.country_details(country).ruler;
-        (ruler.name, ruler.ascended.iso_8601().to_string())
+        (ruler.name, ruler.ascended)
     };
 
     // Florence's ruler first took the throne on 1460-04-27.
     assert_eq!(
         ruler("Lippe.eu4", *b"LAN"),
-        (String::from("Piero Ulivelli"), String::from("1470-05-01"))
+        (
+            String::from("Piero Ulivelli"),
+            Eu4Date::from_ymd(1470, 5, 1)
+        )
     );
     // Sweden's ruler only has an entry for becoming heir.
     assert_eq!(
         ruler("cilli.eu4", *b"SWE"),
-        (String::from("Abel II"), String::from("1484-08-15"))
+        (String::from("Abel II"), Eu4Date::from_ymd(1484, 8, 15))
     );
 }
 
@@ -113,16 +117,16 @@ fn active_leaders_come_first_from_the_newest() {
         .country_leaders(england)
         .into_iter()
         .take(5)
-        .map(|x| (x.active, x.activation.unwrap().iso_8601().to_string()))
+        .map(|x| (x.active, x.activation))
         .collect();
     assert_eq!(
         leaders,
         [
-            (true, String::from("1494-04-17")),
-            (true, String::from("1494-01-03")),
-            (true, String::from("1486-10-24")),
-            (true, String::from("1475-07-15")),
-            (false, String::from("1475-09-25")),
+            (true, Some(Eu4Date::from_ymd(1494, 4, 17))),
+            (true, Some(Eu4Date::from_ymd(1494, 1, 3))),
+            (true, Some(Eu4Date::from_ymd(1486, 10, 24))),
+            (true, Some(Eu4Date::from_ymd(1475, 7, 15))),
+            (false, Some(Eu4Date::from_ymd(1475, 9, 25))),
         ]
     );
 }

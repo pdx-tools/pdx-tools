@@ -35,7 +35,7 @@ impl Eu4Workspace<'_> {
                 country
                     .monarch
                     .as_ref()
-                    .is_none_or(|ruler| ruler.id == x.id.id)
+                    .is_some_and(|ruler| ruler.id == x.id.id)
             })
             .max_by_key(|(_date, event, _x)| {
                 matches!(
