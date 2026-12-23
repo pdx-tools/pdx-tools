@@ -23,7 +23,7 @@ wgpu = { workspace = true, optional = true }
 
 [dev-dependencies]
 image = { workspace = true, features = ["bmp", "png"] }
-tokio = { workspace = true, features = ["rt", "sync"] }
+tokio = { workspace = true, features = ["rt"] }
 winit = { workspace = true }
 
 [target.'cfg(target_family = "wasm")'.dependencies]

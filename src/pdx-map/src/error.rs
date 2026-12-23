@@ -43,7 +43,7 @@ pub enum RenderErrorKind {
     RequestAdapter(wgpu::RequestAdapterError),
     /// Buffer mapping operation failed
     BufferAsync(wgpu::BufferAsyncError),
-    /// Async operation was canceled
+    /// The GPU dropped an operation before it finished
     OperationCanceled,
     /// Device polling failed
     DevicePoll(wgpu::PollError),
@@ -64,7 +64,7 @@ impl fmt::Display for RenderError {
             RenderErrorKind::RequestDevice(e) => write!(f, "Failed to request GPU device: {e}"),
             RenderErrorKind::RequestAdapter(e) => write!(f, "Failed to request GPU adapter: {e}"),
             RenderErrorKind::BufferAsync(e) => write!(f, "Buffer mapping failed: {e}"),
-            RenderErrorKind::OperationCanceled => write!(f, "Async operation was canceled"),
+            RenderErrorKind::OperationCanceled => write!(f, "GPU operation was canceled"),
             RenderErrorKind::DevicePoll(e) => write!(f, "Device polling failed: {e}"),
             RenderErrorKind::MapRange(e) => write!(f, "Buffer range mapping failed: {e}"),
             RenderErrorKind::TargetSize { size, max } => write!(
@@ -127,8 +127,8 @@ impl From<wgpu::BufferAsyncError> for RenderError {
     }
 }
 
-impl From<futures_channel::oneshot::Canceled> for RenderError {
-    fn from(_: futures_channel::oneshot::Canceled) -> Self {
+impl From<std::sync::mpsc::RecvError> for RenderError {
+    fn from(_: std::sync::mpsc::RecvError) -> Self {
         Self::new(RenderErrorKind::OperationCanceled)
     }
 }

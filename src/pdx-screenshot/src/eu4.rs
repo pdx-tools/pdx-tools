@@ -5,8 +5,7 @@ mod viewport;
 
 use eu4game::game::{Game, LATEST_MINOR, Release, save_release};
 use eu4game_data::RELEASES;
-pub use pdx_map::GpuContext;
-use pdx_map::{GpuWorldTiles, WorldTiles};
+use pdx_map::{GpuContext, GpuWorldTiles, WorldTiles};
 use std::sync::OnceLock;
 
 #[derive(Debug, thiserror::Error)]
@@ -15,8 +14,6 @@ pub enum ScreenshotError {
     Parse(#[from] eu4game::Eu4GameError),
     #[error("unsupported EU4 minor version: {0}")]
     UnsupportedVersion(u16),
-    #[error("failed to create headless renderer")]
-    CreateRenderer(#[source] pdx_map::RenderError),
     #[error("failed to capture viewport")]
     CaptureViewport(#[source] pdx_map::RenderError),
     #[error(transparent)]
@@ -31,7 +28,10 @@ struct PatchScreenshotAssets {
 }
 
 /// Render an EU4 save file to a WebP image. Returns the WebP-encoded bytes.
-pub async fn render(gpu: &GpuContext, data: &[u8]) -> Result<Vec<u8>, ScreenshotError> {
+///
+/// The parse, the draw, and the encode run on the calling thread, which can
+/// take hundreds of milliseconds.
+pub fn render(gpu: &GpuContext, data: &[u8]) -> Result<Vec<u8>, ScreenshotError> {
     let parsed = save::ParsedSave::parse(data)?;
     let minor_version = parsed.meta().savegame_version.second;
     let release = save_release(parsed.meta())
@@ -40,7 +40,7 @@ pub async fn render(gpu: &GpuContext, data: &[u8]) -> Result<Vec<u8>, Screenshot
 
     let patch_assets = load_patch_assets(gpu, release);
     let game = Game::embedded(release);
-    let image_buffer = renderer::render_screenshot(parsed, gpu, patch_assets, &game).await?;
+    let image_buffer = renderer::render_screenshot(parsed, gpu, patch_assets, &game)?;
 
     Ok(crate::encode::encode_webp(
         image_buffer,

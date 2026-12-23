@@ -5,8 +5,8 @@ use eu5app::{
 };
 use pdx_map::layers::DateLayer;
 use pdx_map::{
-    GpuContext, GpuWorldTiles, HeadlessMapRenderer, LocationArrays, PhysicalSize, ViewportBounds,
-    WorldPoint, WorldRect, WorldSize,
+    GpuContext, GpuWorldTiles, HeadlessMapRenderer, LocationArrays, PhysicalSize, WorldPoint,
+    WorldRect, WorldSize,
 };
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -84,27 +84,25 @@ fn patch_map(gpu: &GpuContext, slot: usize) -> Result<PatchMap, ScreenshotError>
     Ok(map)
 }
 
-/// A parsed save with the map data that [`render`] needs.
-pub struct PreparedSave {
+/// What [`draw`] needs from a save, without the memory of the parse.
+struct PreparedSave {
     tiles: GpuWorldTiles,
     locations: LocationArrays,
     date: String,
     capital: Option<WorldPoint<u32>>,
 }
 
-impl std::fmt::Debug for PreparedSave {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("PreparedSave")
-            .field("date", &self.date)
-            .finish_non_exhaustive()
-    }
+/// Render an EU5 save file to a WebP image. Returns the WebP-encoded bytes.
+///
+/// The parse, the draw, and the encode run on the calling thread, which can
+/// take seconds. The call can also wait for another thread to load the map.
+pub fn render(gpu: &GpuContext, data: &[u8]) -> Result<Vec<u8>, ScreenshotError> {
+    let save = prepare(gpu, data)?;
+    draw(gpu, save)
 }
 
-/// Parse the save and build the map data for [`render`]. This step does the
-/// most CPU work, and it can wait for another request to load the map, so
-/// the caller must run it where it cannot block an async runtime.
 #[tracing::instrument(name = "eu5.screenshot.prepare", skip_all, fields(request_bytes = data.len()))]
-pub fn prepare(gpu: &GpuContext, data: &[u8]) -> Result<PreparedSave, ScreenshotError> {
+fn prepare(gpu: &GpuContext, data: &[u8]) -> Result<PreparedSave, ScreenshotError> {
     let tokens = pdx_tokens::Eu5FlatTokens::new();
     let parser = Eu5AnySaveLoader::open(data, tokens)
         .map_err(|error| ScreenshotError::Parse(error.to_string()))?;
@@ -163,10 +161,9 @@ fn world_viewport() -> WorldRect<u32> {
     )
 }
 
-/// Render a prepared save to a WebP image. Returns the WebP-encoded bytes.
 #[tracing::instrument(name = "eu5.screenshot.render", skip_all)]
-pub async fn render(gpu: &GpuContext, save: PreparedSave) -> Result<Vec<u8>, ScreenshotError> {
-    let mut renderer = HeadlessMapRenderer::new(gpu.clone(), save.tiles)?;
+fn draw(gpu: &GpuContext, save: PreparedSave) -> Result<Vec<u8>, ScreenshotError> {
+    let mut renderer = HeadlessMapRenderer::new(gpu.clone(), save.tiles);
     renderer.update_locations(&save.locations);
     renderer.add_layer(DateLayer::new(save.date, 2));
 
@@ -177,15 +174,12 @@ pub async fn render(gpu: &GpuContext, save: PreparedSave) -> Result<Vec<u8>, Scr
 
     let zoom = OUTPUT_SIZE.width as f32 / viewport.size.width as f32;
     renderer.set_location_borders(should_highlight_individual_locations(zoom));
-    let capture = renderer
-        .capture_viewport(ViewportBounds::new(viewport), OUTPUT_SIZE)
-        .await?;
+    let capture = renderer.capture_viewport(viewport.as_f32(), OUTPUT_SIZE)?;
     let stride = OUTPUT_SIZE.width as usize * 4;
     let mut rgba = vec![0; OUTPUT_SIZE.area() as usize * 4];
     for (source, destination) in capture.rows().zip(rgba.chunks_exact_mut(stride)) {
         destination.copy_from_slice(source);
     }
-    capture.finish();
 
     Ok(crate::encode::encode_webp(rgba, OUTPUT_SIZE)?)
 }

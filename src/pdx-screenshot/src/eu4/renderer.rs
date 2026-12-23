@@ -1,6 +1,6 @@
 use pdx_map::{
     GpuColor, GpuContext, GpuLocationIdx, HeadlessMapRenderer, LocationArrays, LocationFlags,
-    LocationId, ViewportBounds,
+    LocationId,
 };
 
 use super::save::ParsedSave;
@@ -19,7 +19,7 @@ use pdx_map::layers::DateLayer;
         provinces = patch_assets.color_index.len(),
     )
 )]
-pub async fn render_screenshot(
+pub fn render_screenshot(
     parsed: ParsedSave,
     gpu: &GpuContext,
     patch_assets: &PatchScreenshotAssets,
@@ -125,8 +125,7 @@ pub async fn render_screenshot(
     } else {
         output_size
     };
-    let mut renderer = HeadlessMapRenderer::new(gpu.clone(), patch_assets.tiles.clone())
-        .map_err(ScreenshotError::CreateRenderer)?;
+    let mut renderer = HeadlessMapRenderer::new(gpu.clone(), patch_assets.tiles.clone());
 
     let date_scale = ((map_image_size.height / 400).max(1)) * 2;
 
@@ -136,8 +135,7 @@ pub async fn render_screenshot(
     renderer.update_locations(&location_arrays);
 
     let viewport_data = renderer
-        .capture_viewport(ViewportBounds::new(viewport), map_image_size)
-        .await
+        .capture_viewport(viewport.as_f32(), map_image_size)
         .map_err(ScreenshotError::CaptureViewport)?;
 
     let image_stride = output_size.width as usize * 4;
@@ -149,7 +147,6 @@ pub async fn render_screenshot(
     {
         dst.copy_from_slice(src);
     }
-    viewport_data.finish();
 
     // The band below the map continues the ocean, so the seam is invisible.
     let ocean_row = super::colors::OCEAN.repeat(output_size.width as usize);

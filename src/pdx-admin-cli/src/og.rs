@@ -21,15 +21,10 @@ pub struct OgArgs {
 
 impl OgArgs {
     pub fn run(&self) -> anyhow::Result<ExitCode> {
-        let rt = tokio::runtime::Builder::new_multi_thread()
+        let gpu = tokio::runtime::Builder::new_current_thread()
             .build()
-            .context("failed to build tokio runtime")?;
-        rt.block_on(self.run_async())
-    }
-
-    async fn run_async(&self) -> anyhow::Result<ExitCode> {
-        let gpu = pdx_screenshot::eu4::GpuContext::new()
-            .await
+            .context("failed to build tokio runtime")?
+            .block_on(pdx_screenshot::GpuContext::new())
             .context("failed to initialize GPU context")?;
 
         let save_files: Vec<_> = self
@@ -72,7 +67,7 @@ impl OgArgs {
             let data = std::fs::read(path)
                 .with_context(|| format!("failed to read {}", path.display()))?;
 
-            match pdx_screenshot::eu4::render(&gpu, &data).await {
+            match pdx_screenshot::eu4::render(&gpu, &data) {
                 Ok(webp) => {
                     if let Some(parent) = out_path.parent() {
                         std::fs::create_dir_all(parent)

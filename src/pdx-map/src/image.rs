@@ -1,4 +1,3 @@
-use crate::PhysicalSize;
 use crate::renderer::GUARD_BAND;
 
 /// One vertical strip of a wide image: its left edge and its width in the
@@ -54,54 +53,6 @@ impl StripPlan {
     }
 }
 
-/// An RGBA image assembled from vertical strips rendered one at a time.
-#[derive(Debug)]
-pub(crate) struct StitchedImage {
-    size: PhysicalSize<u32>,
-    data: Vec<u8>,
-}
-
-impl StitchedImage {
-    pub(crate) fn new(size: PhysicalSize<u32>) -> Self {
-        Self {
-            size,
-            data: vec![0u8; (size.area() * 4) as usize],
-        }
-    }
-
-    /// Write the rows of a strip over the image. There must be a row for
-    /// every row of the image, each exactly as wide as the strip.
-    pub(crate) fn write_strip<'a, I>(&mut self, strip: Strip, rows: I)
-    where
-        I: IntoIterator<Item = &'a [u8]>,
-    {
-        assert!(
-            strip.x + strip.width <= self.size.width,
-            "strip {strip:?} runs past an image {} wide",
-            self.size.width
-        );
-        let full_row_bytes = (self.size.width * 4) as usize;
-        let start = (strip.x * 4) as usize;
-        let end = start + (strip.width * 4) as usize;
-
-        let mut dest_rows = self.data.chunks_exact_mut(full_row_bytes);
-        for src_row in rows {
-            let dest_row = dest_rows
-                .next()
-                .expect("strip has more rows than the image");
-            dest_row[start..end].copy_from_slice(src_row);
-        }
-        assert!(
-            dest_rows.next().is_none(),
-            "strip has fewer rows than the image"
-        );
-    }
-
-    pub(crate) fn into_inner(self) -> Vec<u8> {
-        self.data
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -126,21 +77,5 @@ mod tests {
         // 8 pixels of guard band on each side
         assert_eq!(strips(8176), (8176, vec![(0, 8176)]));
         assert_eq!(strips(8177), (4089, vec![(0, 4089), (4089, 4088)]));
-    }
-
-    #[test]
-    fn strips_fill_the_image() {
-        let mut img = StitchedImage::new(PhysicalSize::new(5, 2));
-        let left = [[10; 12], [11; 12]];
-        let right = [[20; 8], [21; 8]];
-        img.write_strip(Strip { x: 0, width: 3 }, left.iter().map(|row| &row[..]));
-        img.write_strip(Strip { x: 3, width: 2 }, right.iter().map(|row| &row[..]));
-
-        let result = img.into_inner();
-        let px = |x: usize, y: usize| &result[(y * 5 + x) * 4..][..4];
-        assert_eq!(px(2, 0), [10; 4]);
-        assert_eq!(px(3, 0), [20; 4]);
-        assert_eq!(px(4, 1), [21; 4]);
-        assert_eq!(px(0, 1), [11; 4]);
     }
 }
