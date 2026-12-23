@@ -229,7 +229,8 @@ struct ShadeUniforms {
     location_edge_strength: f32,
     guard_band_x: u32,
     guard_band_y: u32,
-    // How far the enabled borders reach from an edge, 0 without borders
+    // How far the enabled borders reach from an edge, 0 without borders and
+    // at most `MAX_EDGE_REACH`
     edge_reach: u32,
 }
 
@@ -240,6 +241,10 @@ const LOCATION_BORDER_WIDTH: f32 = 1.0;
 const OWNER_BORDER_WIDTH: f32 = 1.0;
 /// Logical width of the light band inside an owner border
 const OWNER_GLOW_WIDTH: f32 = 2.0;
+/// The furthest an edge is looked for, in physical pixels. A wider border is
+/// cut there. The edge passes in edges.wgsl store a distance in 4 bits, and
+/// the last value means no edge.
+const MAX_EDGE_REACH: u32 = 15;
 /// Logical width of a stripe and its gap, at zoom 1 and below
 const STRIPE_WIDTH: f32 = 8.0;
 
@@ -297,10 +302,12 @@ impl ShadeUniforms {
         let owner_border_radius = radius(OWNER_BORDER_WIDTH);
         let owner_glow_radius = radius(OWNER_GLOW_WIDTH);
         let reach = |enabled, radius| if enabled { radius } else { 0 };
-        let edge_reach = reach(config.enable_location_borders, location_border_radius).max(reach(
-            config.enable_owner_borders,
-            owner_border_radius + owner_glow_radius,
-        ));
+        let edge_reach = reach(config.enable_location_borders, location_border_radius)
+            .max(reach(
+                config.enable_owner_borders,
+                owner_border_radius + owner_glow_radius,
+            ))
+            .min(MAX_EDGE_REACH);
 
         Self {
             surface_width: size.width,

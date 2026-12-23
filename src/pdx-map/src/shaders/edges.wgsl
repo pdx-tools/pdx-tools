@@ -47,14 +47,10 @@ fn edges_between(a: Location, b: Location) -> u32 {
 }
 
 // The distances from a pixel to the nearest pixel that touches an edge of
-// each kind, in the order of `EDGE_KINDS`, take 4 bits each in a texel
+// each kind, in the order of `EDGE_KINDS`, take 4 bits each in a texel.
+// `MAX_EDGE_REACH` in the renderer keeps them below `NO_EDGE`.
 const NO_EDGE = 15u;
 const DISTANCE_SHIFTS = vec3<u32>(0u, 4u, 8u);
-
-// How far to look for an edge
-fn edge_reach() -> i32 {
-    return i32(min(uniforms.edge_reach, NO_EDGE));
-}
 
 fn owner_at(p: vec2<i32>) -> u32 {
     let band = vec2<i32>(i32(uniforms.guard_band_x), i32(uniforms.guard_band_y));
@@ -88,7 +84,7 @@ fn fs_edges(in: VertexOutput) -> @location(0) u32 {
 fn fs_edge_rows(in: VertexOutput) -> @location(0) u32 {
     let p = vec2<i32>(in.position.xy);
     var distances = vec3<u32>(NO_EDGE);
-    for (var d = edge_reach() - 1; d >= 0; d--) {
+    for (var d = i32(uniforms.edge_reach) - 1; d >= 0; d--) {
         let edges = edge_input_at(p - vec2<i32>(d, 0)) | edge_input_at(p + vec2<i32>(d, 0));
         let found = (vec3<u32>(edges) & EDGE_KINDS) != vec3<u32>(0u);
         distances = select(distances, vec3<u32>(u32(d)), found);
@@ -117,11 +113,11 @@ struct Edges {
 // the search that makes that distance exact. Others get FAR.
 fn edges_around(p: vec2<i32>, draws_owner: bool) -> Edges {
     // Without borders, the edge passes do not run
-    if (edge_reach() == 0) {
+    if (uniforms.edge_reach == 0u) {
         return Edges(FAR, FAR, FAR);
     }
     var nearest = row_distances(p);
-    for (var d = 1; d < edge_reach(); d++) {
+    for (var d = 1; d < i32(uniforms.edge_reach); d++) {
         let above = row_distances(p - vec2<i32>(0, d));
         let below = row_distances(p + vec2<i32>(0, d));
         nearest = min(nearest, min(above, below) + u32(d));
@@ -143,7 +139,7 @@ fn edges_around(p: vec2<i32>, draws_owner: bool) -> Edges {
 // touches an owner edge
 fn own_edge_distance(p: vec2<i32>) -> u32 {
     let owner = owner_at(p);
-    let last = edge_reach() - 1;
+    let last = i32(uniforms.edge_reach) - 1;
     var nearest = NO_EDGE;
     for (var y = -last; y <= last; y++) {
         let width = last - abs(y);
