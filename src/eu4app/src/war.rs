@@ -440,10 +440,20 @@ impl Eu4Workspace<'_> {
         peaces.sort_unstable();
         peaces.dedup();
 
+        let attacking = |tag| info.attackers.members.iter().any(|x| x.country.tag == tag);
+        let defending = |tag| info.defenders.members.iter().any(|x| x.country.tag == tag);
+
         let changes = peaces
             .into_iter()
             .flat_map(|date| self.province_owners.events_on(date))
             .filter_map(|x| {
+                // A country released under a tag that another gave up resolves
+                // to the other, so members named by the history come first
+                if (attacking(x.from) && defending(x.to)) || (defending(x.from) && attacking(x.to))
+                {
+                    return Some(x.clone());
+                }
+
                 let from = country(x.from, taken(x).unwrap_or(save.game.start_date));
                 let to = country(x.to, x.date);
                 let ceded = attackers.get(&from).zip(defenders.get(&to));

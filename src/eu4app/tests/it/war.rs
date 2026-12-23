@@ -3,7 +3,10 @@ use eu4app::{
     AiTagsState, CountryHistoryEventKind, CountryWar, Eu4Workspace, ProvinceConquer, TagFilter,
     TagsState, WarInfo, WarOutcome, WarParticipant,
 };
-use eu4save::{CountryTag, Eu4Date, models::WarEvent};
+use eu4save::{
+    CountryTag, Eu4Date, ProvinceId,
+    models::{ProvinceEvent, WarEvent},
+};
 use std::collections::HashSet;
 
 #[test]
@@ -187,6 +190,44 @@ fn province_changes_at_each_peace() {
     // Shirvan left a war that goes on
     let (_, (_, end)) = cards(b"SRV", "2nd Iraqi Purge of Shirvani Heresy");
     assert_eq!(end.war_end, None);
+}
+
+#[test]
+fn province_changes_between_a_country_and_its_released_old_tag() {
+    if crate::skip_without_assets() {
+        return;
+    }
+    // Britain was England until 1528. Put a released England in Poland's place
+    // in a war against it, and give England a province that Britain ceded
+    let mut out = parse("Basileus.eu4");
+    let name = "Byzantine-British Imperialist War";
+    let (eng, pol) = (CountryTag::new(*b"ENG"), CountryTag::new(*b"POL"));
+    let game = &mut out.save.game;
+    let war = game.previous_wars.iter_mut().find(|x| x.name == name);
+    let war = war.unwrap();
+    for participant in war.participants.iter_mut().filter(|x| x.tag == pol) {
+        participant.tag = eng;
+    }
+    for (_, event) in &mut war.history.events {
+        match event {
+            WarEvent::AddAttacker(x) | WarEvent::RemoveAttacker(x) if *x == pol => *x = eng,
+            _ => {}
+        }
+    }
+    let peace = Eu4Date::from_ymd(1726, 7, 22);
+    let ceded = game.provinces.get_mut(&ProvinceId::from(168)).unwrap();
+    for (date, event) in &mut ceded.history.events {
+        match event {
+            ProvinceEvent::Owner(x) if *date == peace => *x = eng,
+            _ => {}
+        }
+    }
+
+    let ws = Eu4Workspace::embedded(out.save, out.encoding);
+    let changes = ws.war(name).unwrap().province_changes;
+    let ceded = changes.iter().find(|x| x.province_id.as_u16() == 168);
+    let ceded = ceded.map(|x| (x.from.tag, x.to.tag));
+    assert_eq!(ceded, Some((CountryTag::new(*b"GBR"), eng)));
 }
 
 #[test]
