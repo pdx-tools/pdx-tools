@@ -1,5 +1,6 @@
 use bytemuck::{Pod, Zeroable};
 use std::collections::HashMap;
+use std::iter;
 use wgpu::SurfaceTarget;
 
 use crate::error::{RenderError, SurfaceError};
@@ -859,8 +860,9 @@ struct OffscreenPass {
 
 /// GPU handles a frame needs to record its passes
 pub(crate) struct MapFrame {
-    /// The resolve pass, then the edge passes if any borders are on
-    offscreen: Vec<OffscreenPass>,
+    resolve: OffscreenPass,
+    /// The passes that mark edges and measure along rows, if any borders are on
+    edges: Option<[OffscreenPass; 2]>,
     shade_bind_group: wgpu::BindGroup,
     shade_pipeline: wgpu::RenderPipeline,
 }
@@ -998,26 +1000,25 @@ impl MapRenderer {
             }
         };
 
-        let mut offscreen = vec![pass(
-            &resolved.locations,
-            resolve_pipeline,
-            bind_groups.resolve,
-        )];
-        if shade_uniforms.edge_reach > 0 {
-            offscreen.push(pass(
-                &resolved.edges,
-                &self.pipelines.edges_pipeline,
-                bind_groups.edges,
-            ));
-            offscreen.push(pass(
-                &resolved.edge_rows,
-                &self.pipelines.edge_rows_pipeline,
-                bind_groups.edge_rows,
-            ));
-        }
+        let resolve = pass(&resolved.locations, resolve_pipeline, bind_groups.resolve);
+        let edges = (shade_uniforms.edge_reach > 0).then(|| {
+            [
+                pass(
+                    &resolved.edges,
+                    &self.pipelines.edges_pipeline,
+                    bind_groups.edges,
+                ),
+                pass(
+                    &resolved.edge_rows,
+                    &self.pipelines.edge_rows_pipeline,
+                    bind_groups.edge_rows,
+                ),
+            ]
+        });
 
         MapFrame {
-            offscreen,
+            resolve,
+            edges,
             shade_bind_group: bind_groups.shade,
             shade_pipeline: self.shade_pipeline_for_format(format),
         }
@@ -1105,7 +1106,7 @@ impl MapRenderer {
     /// Record the passes before the shade pass: the resolve pass, which
     /// writes the location index of each output pixel, then the edge passes
     pub fn resolve(&self, encoder: &mut wgpu::CommandEncoder, frame: &MapFrame) {
-        for offscreen in &frame.offscreen {
+        for offscreen in iter::once(&frame.resolve).chain(frame.edges.iter().flatten()) {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("Map Offscreen Pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {

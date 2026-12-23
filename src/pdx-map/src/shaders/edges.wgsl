@@ -113,8 +113,9 @@ struct Edges {
     coast: u32,
 }
 
-// The edges around a pixel
-fn edges_around(p: vec2<i32>) -> Edges {
+// The edges around a pixel. Only a pixel that draws its owner edge pays for
+// the search that makes that distance exact. Others get FAR.
+fn edges_around(p: vec2<i32>, draws_owner: bool) -> Edges {
     // Without borders, the edge passes do not run
     if (edge_reach() == 0) {
         return Edges(FAR, FAR, FAR);
@@ -129,7 +130,9 @@ fn edges_around(p: vec2<i32>) -> Edges {
     // two other owners ends at a narrow lake, it is within reach of the
     // opposite shore. The shore is then the nearer edge, so only a pixel with
     // a nearer edge needs the search.
-    if (nearest.x < nearest.y && nearest.y != NO_EDGE) {
+    if (!draws_owner) {
+        nearest.y = NO_EDGE;
+    } else if (nearest.x < nearest.y && nearest.y != NO_EDGE) {
         nearest.y = own_edge_distance(p);
     }
     let far = select(nearest + 1u, vec3<u32>(FAR), nearest == vec3<u32>(NO_EDGE));

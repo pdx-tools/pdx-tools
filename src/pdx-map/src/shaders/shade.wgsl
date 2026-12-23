@@ -350,8 +350,8 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         && (state_flags & STATE_NO_LOCATION_BORDERS) == 0u
         && (is_focused || center_terrain != TERRAIN_WATER);
     let guard_band = vec2<u32>(uniforms.guard_band_x, uniforms.guard_band_y);
-    let edges = edges_around(vec2<i32>(safe + guard_band));
-    let owner_edge = select(FAR, edges.owner, draws_edges);
+    let draws_owner = draws_edges && center_terrain == TERRAIN_LAND;
+    let edges = edges_around(vec2<i32>(safe + guard_band), draws_owner);
     let coast = select(FAR, edges.coast, draws_edges);
     // In the secondary stripe zone, an edge between locations with the same
     // stripe color is not a location border
@@ -381,7 +381,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let is_water = center_terrain == TERRAIN_WATER;
     // Focused border: bright white outline to distinguish the focused tile
     let outline = is_focused && location_border;
-    let owner_line = !outline && center_terrain == TERRAIN_LAND && owner_edge <= owner_r;
+    let owner_line = !outline && edges.owner <= owner_r;
     let edge_scale = select(1.0, DIMMED_EDGE_SCALE, is_dimmed);
     let edge_strength = uniforms.edge_strength * edge_scale;
     let location_edge = LOCATION_BORDER_DARKEN * uniforms.location_edge_strength * edge_scale;
@@ -417,7 +417,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         tone = TONE_LINE;
         delta = -(OWNER_BORDER_DARKEN * edge_strength);
         toned = true;
-    } else if (min(owner_edge, coast) <= owner_r + glow_r) {
+    } else if (min(edges.owner, coast) <= owner_r + glow_r) {
         tone = TONE_RIM;
         delta = rim;
         toned = true;
