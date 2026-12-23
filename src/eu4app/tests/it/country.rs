@@ -107,6 +107,12 @@ fn restored_and_union_rulers_come_from_the_right_entry() {
         )
     );
 
+    // A union names the ruler that Lithuania already has.
+    assert_eq!(
+        ruler(&ws, *b"LIT"),
+        (String::from("Kazimierz"), Eu4Date::from_ymd(1440, 1, 1))
+    );
+
     // Ansbach's ruler inspires its army too. Regiments on reduced maintenance
     // keep three quarters of their morale.
     let ansbach = CountryTag::new(*b"ANS");
@@ -127,6 +133,12 @@ fn restored_and_union_rulers_come_from_the_right_entry() {
     assert_eq!(
         ruler(&workspace("cilli.eu4"), *b"SWE"),
         (String::from("Abel II"), Eu4Date::from_ymd(1518, 5, 23))
+    );
+
+    // Einar I ruled Sweden between two unions under Abel II.
+    assert_eq!(
+        ruler(&workspace("ita1.eu4"), *b"SWE"),
+        (String::from("Abel II"), Eu4Date::from_ymd(1556, 10, 29))
     );
 }
 
