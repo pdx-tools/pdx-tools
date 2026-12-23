@@ -378,14 +378,14 @@ impl SaveFile {
         into_ts(self.ws.timeline(kind.to_rust()?))
     }
 
-    pub fn timeline_cursor(&self, kind: Ts<TimelineKind>) -> Result<TimelineCursor, JsError> {
-        let cursor = self.ws.timeline_cursor(kind.to_rust()?);
-        let cursor = unsafe {
-            std::mem::transmute::<eu4app::TimelineCursor<'_>, eu4app::TimelineCursor<'static>>(
-                cursor,
-            )
-        };
-        Ok(TimelineCursor(cursor))
+    pub fn timeline_advance(
+        &mut self,
+        kind: Ts<TimelineKind>,
+        day: i32,
+    ) -> Result<TimelapseItem, JsError> {
+        Ok(TimelapseItem(
+            self.ws.timeline_advance(kind.to_rust()?, day),
+        ))
     }
 
     pub fn map_quick_tip(
@@ -446,21 +446,6 @@ impl SaveFile {
 
     pub fn get_war(&self, war_name: &str) -> Result<Option<Ts<WarInfo>>, JsError> {
         option_into_ts(self.ws.war(war_name))
-    }
-}
-
-#[wasm_bindgen]
-#[derive(Debug)]
-pub struct TimelineCursor(eu4app::TimelineCursor<'static>);
-
-#[wasm_bindgen]
-impl TimelineCursor {
-    pub fn advance_to(&mut self, day: i32) -> TimelapseItem {
-        TimelapseItem(self.0.advance_to(day))
-    }
-
-    pub fn parts(&self) -> usize {
-        self.0.parts()
     }
 }
 
