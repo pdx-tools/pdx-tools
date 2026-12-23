@@ -11,9 +11,7 @@ use eu5app::hover::presentation::{DisplayData, HoverStat};
 use eu5app::tables::{NONE, WarSide};
 use eu5app::{Eu5SaveLoader, Eu5Workspace, MapMode, SelectionOp, SelectionSet};
 use eu5save::Eu5File;
-use eu5save::models::{
-    Country, CountryId, Gamestate, Location, LocationId, LocationIdx, LocationRank,
-};
+use eu5save::models::{CountryId, Gamestate, Location, LocationId, LocationIdx, LocationRank};
 use jomini::common::PdsDate;
 use pdx_map::GpuColor;
 
@@ -466,49 +464,6 @@ fn assert_legend_spans(
     assert_gradient_follows(ws, legend, spanned, what);
 }
 
-/// The great powers are the ten countries with land of the best great power
-/// rank in the save, then the players outside them. Each row has the sums of
-/// the country's land and its tax and trade income. Returns the number of
-/// players outside the ten, so the snapshot shows that the fixture covers one.
-pub fn great_powers_follow_the_save(
-    ws: &mut Eu5Workspace,
-    localization: &Localization,
-) -> serde_json::Value {
-    let game = ws.gamestate();
-    let land = land_by_owner(game);
-    let players: Vec<CountryId> = game.played_countries.iter().map(|p| p.country).collect();
-    let mut ranked: Vec<(i32, CountryId)> = land
-        .keys()
-        .filter_map(|&id| Some((game.countries.get_entry(id)?.data()?.great_power_rank, id)))
-        .filter(|&(rank, _)| rank > 0)
-        .collect();
-    ranked.sort_unstable();
-    let expected: Vec<CountryId> = ranked
-        .iter()
-        .enumerate()
-        .filter(|(at, (_, id))| *at < 10 || players.contains(id))
-        .map(|(_, (_, id))| *id)
-        .collect();
-
-    let rows = ws.presenter(localization).political_world_scoreboard().rows;
-    let mut ids = Vec::new();
-    for row in &rows {
-        let tag = &row.country.tag;
-        let idx = ws.country_idx(row.country.country.key.value()).unwrap();
-        let entry = game.countries.index(idx);
-        let data = entry.data().unwrap();
-        let land = &land[&entry.id()];
-        assert_eq!(row.ordinal_rank as i32, data.great_power_rank, "{tag}");
-        assert_eq!(f64::from(row.total_population), land.population, "{tag}");
-        assert_close(row.total_state_efficacy, land.effective_development, tag);
-        let income = data.monthly_tax_and_trade_income();
-        assert_eq!(row.tax_trade_income, income, "{tag}");
-        ids.push(entry.id());
-    }
-    assert_eq!(ids, expected);
-    rows.len().saturating_sub(10).into()
-}
-
 /// A focused location shows its own value in each mode, and any other hover
 /// shows the value of its owner's land: a sum, or for control, the mean.
 /// Growth is left out, as its value is a formula and not a field of the save.
@@ -589,105 +544,6 @@ pub fn hover_stats_follow_the_save(ws: &mut Eu5Workspace, localization: &Localiz
         };
         assert_close(value(stat), location_value, format!("{mode:?} location"));
     }
-}
-
-/// A country profile has the sums of the country's land, its income, and its
-/// gold with the principal it lent and without the principal it owes. A rank
-/// counts the countries with land that have more, and a tie those with the
-/// same value. A country that no longer exists keeps its values in the save,
-/// so a country without land is not in the count, but it is one of its own
-/// tie. Returns the largest stability tie and whether a lender was checked, so
-/// the snapshot shows what the fixture covers.
-pub fn country_profiles_follow_the_save(
-    ws: &mut Eu5Workspace,
-    localization: &Localization,
-) -> serde_json::Value {
-    let game = ws.gamestate();
-    let land = land_by_owner(game);
-    let mut loans = HashMap::<CountryId, f64>::new();
-    for loan in game.loan_manager.database.values() {
-        *loans.entry(loan.borrower).or_default() -= loan.amount;
-        if !loan.lender.is_dummy() {
-            *loans.entry(loan.lender).or_default() += loan.amount;
-        }
-    }
-    let cohort: Vec<(&Country, &Land)> = land
-        .iter()
-        .filter_map(|(&id, land)| Some((game.countries.get_entry(id)?.data()?, land)))
-        .collect();
-
-    let lender = loans
-        .iter()
-        .filter(|(_, balance)| **balance > 0.0)
-        .max_by(|a, b| a.1.total_cmp(b.1))
-        .map(|(id, _)| *id);
-    let landless = game
-        .countries
-        .iter()
-        .find(|entry| entry.data().is_some() && !land.contains_key(&entry.id()))
-        .map(|entry| entry.id());
-    let players = game.played_countries.iter().map(|p| p.country);
-    let checked: Vec<CountryId> = land
-        .keys()
-        .copied()
-        .step_by(50)
-        .chain(players)
-        .chain(lender)
-        .chain(landless)
-        .collect();
-
-    let no_land = Land::default();
-    let presenter = ws.presenter(localization);
-    let mut largest_tie = 0;
-    for id in checked {
-        let idx = game.countries.get(id).unwrap();
-        let entry = game.countries.index(idx);
-        let tag = entry.tag().to_str();
-        let data = entry.data().unwrap();
-        let own = land.get(&id).unwrap_or(&no_land);
-        let overview = presenter.country_profile(idx).unwrap().overview;
-        let net_gold = data.currency_data.gold + loans.get(&id).copied().unwrap_or(0.0);
-        assert_close(overview.net_gold, net_gold, format!("{tag} net gold"));
-        assert_eq!(overview.income, data.economy.income, "{tag}");
-        assert_close(overview.wealth, own.possible_tax, format!("{tag} wealth"));
-        assert_close(overview.tax_base, own.tax, format!("{tag} tax base"));
-        assert_eq!(
-            f64::from(overview.total_population),
-            own.population,
-            "{tag}"
-        );
-        let effective = own.effective_development;
-        assert_close(
-            overview.effective_development,
-            effective,
-            format!("{tag} effective"),
-        );
-        assert_close(
-            overview.building_levels,
-            own.building_levels,
-            format!("{tag} building levels"),
-        );
-
-        let ranks = overview.ranks;
-        assert_eq!(ranks.cohort as usize, cohort.len(), "{tag}");
-        let outside = u32::from(!land.contains_key(&id));
-        let rank = |value: &dyn Fn(&Country, &Land) -> f64| {
-            let own = value(data, own);
-            let above = cohort.iter().filter(|(d, l)| value(d, l) > own).count();
-            let tied = cohort.iter().filter(|(d, l)| value(d, l) == own).count();
-            (above as u32 + 1, tied as u32 + outside)
-        };
-        let stability = rank(&|d, _| d.currency_data.stability);
-        assert_eq!((ranks.stability, ranks.ties.stability), stability, "{tag}");
-        let wealth = rank(&|_, l| l.possible_tax);
-        assert_eq!((ranks.wealth, ranks.ties.wealth), wealth, "{tag}");
-        largest_tie = largest_tie.max(ranks.ties.stability - outside);
-    }
-    serde_json::json!({
-        "largest_stability_tie": largest_tie,
-        "lender": lender.is_some(),
-        "landless": landless.is_some(),
-    })
 }
 
 /// Poland_1339 is an earlier save of the campaign of Poland_1455, so on its

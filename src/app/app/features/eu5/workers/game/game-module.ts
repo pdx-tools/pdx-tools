@@ -636,10 +636,6 @@ const loadSaveInner = async (
     },
 
     getSubjectLandGroups: () => app.subject_land_groups(),
-
-    getPoliticalDefaultCountryAnchor: (): number | null => {
-      return app.political_default_country_anchor() ?? null;
-    },
   });
 };
 

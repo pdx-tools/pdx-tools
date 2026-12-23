@@ -13,17 +13,15 @@ pub struct ClickOutcome {
     pub focused_location: Option<LocationIdx>,
 }
 
-/// Per-location data used by [`SelectionAdapter`] to resolve clicks and by
-/// [`SelectionState::entity_summary`] to aggregate selection statistics.
+/// Per-location data used by [`SelectionAdapter`] to resolve clicks.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct LocationInfo {
     pub owner: Option<RealCountryId>,
     pub market: Option<MarketId>,
 }
 
-/// Abstracts per-location data queries for [`SelectionAdapter`] and
-/// [`SelectionState::entity_summary`]. Implemented by [`crate::Eu5Workspace`]
-/// in production; a lightweight mock is used in tests.
+/// Abstracts per-location data queries for [`SelectionAdapter`]. Implemented by
+/// [`crate::Eu5Workspace`] in production; a lightweight mock is used in tests.
 pub trait LocationData {
     /// Iterate all locations
     fn iter_locations(&self) -> impl Iterator<Item = (LocationIdx, LocationInfo)> + '_;
@@ -107,9 +105,6 @@ pub enum SelectionTarget {
 }
 
 /// Tracks the set of currently selected [`LocationIdx`] values.
-///
-/// All mutations are O(1) amortised; [`SelectionState::entity_summary`] is O(n)
-/// over the selected set.
 ///
 /// `focused_location` is optional context inside the current filter. Whether the
 /// filter is scoped to one entity is derived from `locations`, not stored here.
@@ -366,24 +361,6 @@ impl SelectionState {
     pub fn selected_locations(&self) -> &FnvHashSet<LocationIdx> {
         &self.locations
     }
-
-    /// Compute summary statistics for the current selection.
-    ///
-    /// Counts distinct non-dummy owning countries across all selected locations.
-    /// `data` is queried but not stored.
-    pub fn entity_summary(&self, data: impl LocationData) -> SelectionSummary {
-        let location_count = self.locations.len();
-        let mut owners: FnvHashSet<RealCountryId> = FnvHashSet::default();
-        for &idx in &self.locations {
-            if let Some(owner) = data.location_info(idx).owner {
-                owners.insert(owner);
-            }
-        }
-        SelectionSummary {
-            entity_count: owners.len(),
-            location_count,
-        }
-    }
 }
 
 /// If all locations in the filter belong to one entity under `map_mode`, return
@@ -412,15 +389,6 @@ pub fn single_entity_scope<D: LocationData>(
         }
     }
     Some(anchor)
-}
-
-/// Aggregate statistics for the current selection.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SelectionSummary {
-    /// Number of distinct non-dummy owning countries in the selection.
-    pub entity_count: usize,
-    /// Total number of selected locations.
-    pub location_count: usize,
 }
 
 /// Resolves a map click into a [`ClickOutcome`] based on selection state.
@@ -734,26 +702,6 @@ mod tests {
         state.remove_all_from_scope_or_global(&FnvHashSet::default(), global);
 
         assert!(state.is_empty());
-    }
-
-    #[test]
-    fn entity_summary_counts_distinct_non_dummy_owners() {
-        let data = MockLocations {
-            locations: vec![
-                info(Some(real_country(1)), None),
-                info(Some(real_country(1)), None),
-                info(Some(real_country(2)), None),
-                info(None, None),
-            ],
-        };
-        let mut state = SelectionState::new();
-        state.add(loc(0));
-        state.add(loc(1));
-        state.add(loc(2));
-        state.add(loc(3));
-        let summary = state.entity_summary(&data);
-        assert_eq!(summary.entity_count, 2);
-        assert_eq!(summary.location_count, 4);
     }
 
     #[test]

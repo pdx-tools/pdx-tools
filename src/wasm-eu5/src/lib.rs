@@ -1,29 +1,11 @@
 use eu5app::Eu5SaveMetadata;
 use eu5app::TableCell as Eu5TableCell;
-use eu5app::entity_profile::{
-    ActiveProfileIdentity, CountryPopulationProfile, CountryProfile, LocationProfile, MarketProfile,
-};
+use eu5app::entity_profile::ActiveProfileIdentity;
 use eu5app::entity_profile::{CountriesData, LocationsData};
 use eu5app::game_data::GameData;
 use eu5app::game_data::Localization;
 use eu5app::game_data::{OptimizedGameBundle, OptimizedLocalizationBundle};
 use eu5app::hover::presentation::DisplayData as HoverDisplayData;
-use eu5app::insights::buildings::presentation::BuildingLevelsInsightData;
-use eu5app::insights::control::presentation::{ControlInsightData, PoliticalWorldScoreboard};
-use eu5app::insights::development::presentation::DevelopmentInsightData;
-use eu5app::insights::markets::presentation::{
-    MarketInsightData, MarketProductionLocationSummary, ScopedGoodSummary,
-};
-use eu5app::insights::population::presentation::PopulationInsightData;
-use eu5app::insights::population_growth::presentation::PopulationGrowthInsightData;
-use eu5app::insights::production::presentation::{
-    GoodProductionData, ProductionGoodsData, ProductionInsightData,
-};
-use eu5app::insights::religion::presentation::ReligionInsightData;
-use eu5app::insights::rgo::presentation::RgoInsightData;
-use eu5app::insights::state_efficacy::presentation::StateEfficacyInsightData;
-use eu5app::insights::tax::presentation::{UnrealizedTaxBaseInsightData, WealthInsightData};
-use eu5app::insights::{UnrealizedTaxBaseScope, WealthScope, WorldSummary};
 use eu5app::{
     CanvasDimensions, Eu5DateComponents, LandGroups, MapChange, MapDirty, MapMode as Eu5MapMode,
     OpeningView, UiCountryIdx,
@@ -47,13 +29,6 @@ where
     T: Serialize + Tsify,
 {
     value.into_ts().map_err(JsError::from)
-}
-
-fn option_into_ts<T>(value: Option<T>) -> Result<Option<Ts<T>>, JsError>
-where
-    T: Serialize + Tsify,
-{
-    value.map(into_ts).transpose()
 }
 
 fn vec_into_ts<T>(value: Vec<T>) -> Result<Vec<Ts<T>>, JsError>
@@ -115,22 +90,16 @@ pub enum SelectionTargetData {
 #[derive(Debug, Clone, tsify::Tsify, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SelectionSummaryData {
-    pub entity_count: u32,
-    pub location_count: u32,
     pub is_empty: bool,
-    pub total_population: u32,
     pub preset: Option<SelectionPreset>,
     /// Raw location index of the focused single tile, or `None`.
     pub focused_location: Option<u32>,
     /// Display name of the focused location, if any.
     pub focused_location_display_name: Option<String>,
-    /// Representative location of the single entity the filter resolves to, if any.
-    pub derived_entity_anchor: Option<u32>,
-    /// Display name of the single entity the filter resolves to, if any.
+    /// Name of the country or the market whose whole land is selected, or of the
+    /// followed country without land.
     pub scope_display_name: Option<String>,
-    /// First selected location index, set when exactly one location is selected and no entity anchor exists.
-    pub first_location_idx: Option<u32>,
-    /// Typed profile identity that the current selection naturally opens in the insight panel.
+    /// The country, market or location that the selection resolves to.
     pub active_profile: Option<ActiveProfileIdentity>,
 }
 
@@ -365,8 +334,6 @@ pub struct Eu5AppMetadata {
     pub multiplayer: bool,
     /// Human players in save order. Empty for observer games.
     pub players: Vec<Eu5PlayerData>,
-    /// The whole map, the scope of every insight when nothing is selected.
-    pub world: WorldSummary,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, tsify::Tsify)]
@@ -841,7 +808,6 @@ impl Eu5App {
             playthrough_id: self.meta.playthrough_id.clone(),
             playthrough_name: self.meta.playthrough_name.clone(),
             multiplayer: self.app.is_multiplayer(),
-            world: self.app.world_summary(),
             players: self
                 .app
                 .players()
@@ -1150,42 +1116,16 @@ impl Eu5App {
         map_change_ts(self.app.select_players())
     }
 
-    /// Return a summary of the current selection (entity and location counts).
+    /// What is selected, by name.
     #[wasm_bindgen]
     pub fn get_selection_summary(&self) -> Result<Ts<SelectionSummaryData>, JsError> {
         let sel = self.app.selection_state();
-        let summary = sel.entity_summary(&self.app);
-        let total_population: u32 = sel
-            .selected_locations()
-            .iter()
-            .filter_map(|&idx| {
-                if self.app.owner_at_timeline_date(idx).is_dummy() {
-                    return None;
-                }
-                let loc = self.app.gamestate().locations.index(idx).location();
-                Some(self.app.gamestate().location_population(loc) as u32)
-            })
-            .sum();
-        let derived_entity_anchor = self.app.derived_entity_anchor().map(|idx| idx.value());
-        let first_location_idx = if derived_entity_anchor.is_none() && summary.location_count == 1 {
-            sel.selected_locations()
-                .iter()
-                .next()
-                .map(|idx| idx.value())
-        } else {
-            None
-        };
         into_ts(SelectionSummaryData {
-            entity_count: summary.entity_count as u32,
-            location_count: summary.location_count as u32,
             is_empty: sel.is_empty(),
-            total_population,
             preset: sel.preset(),
             focused_location: sel.focused_location().map(|idx| idx.value()),
             focused_location_display_name: self.presenter().focused_location_display_name(),
-            derived_entity_anchor,
             scope_display_name: self.presenter().scope_display_name(),
-            first_location_idx,
             active_profile: self.presenter().active_profile_identity(),
         })
     }
@@ -1241,21 +1181,6 @@ impl Eu5App {
         into_ts(self.presenter().location_search_entries())
     }
 
-    /// Calculate effective development scores for all nations
-    #[wasm_bindgen]
-    pub fn get_state_efficacy(&self) -> Result<Ts<StateEfficacyInsightData>, JsError> {
-        into_ts(self.presenter().calculate_state_efficacy_insight())
-    }
-
-    /// Returns the anchor location index for the best default political country,
-    /// without mutating selection state.
-    #[wasm_bindgen]
-    pub fn political_default_country_anchor(&self) -> Option<u32> {
-        self.app()
-            .political_default_country_idx()
-            .map(|idx| idx.value())
-    }
-
     /// Whether the selection is a filter, which the names on the map follow.
     #[wasm_bindgen]
     pub fn is_filtered(&self) -> bool {
@@ -1274,209 +1199,13 @@ impl Eu5App {
         })
     }
 
-    /// Political world scoreboard: top great powers in scope plus player
-    /// countries outside the top tier.
-    #[wasm_bindgen]
-    pub fn get_political_world_scoreboard(&self) -> Result<Ts<PoliticalWorldScoreboard>, JsError> {
-        into_ts(self.presenter().political_world_scoreboard())
-    }
-
     // ── Entity Profile Endpoints ──────────────────────────────────────────
-
-    /// Full country profile resolved from `country_idx`, independent of current map mode.
-    #[wasm_bindgen]
-    pub fn get_country_profile(
-        &self,
-        country_idx: u32,
-    ) -> Result<Option<Ts<CountryProfile>>, JsError> {
-        let idx = self.country(country_idx)?;
-        option_into_ts(self.presenter().country_profile(idx))
-    }
-
-    /// Population profile resolved from `country_idx`, independent of current map mode.
-    #[wasm_bindgen]
-    pub fn get_country_population_profile(
-        &self,
-        country_idx: u32,
-    ) -> Result<Option<Ts<CountryPopulationProfile>>, JsError> {
-        let idx = self.country(country_idx)?;
-        option_into_ts(self.presenter().country_population_profile(idx))
-    }
 
     /// The market whose center is the location with this id.
     #[wasm_bindgen]
     pub fn market_at_center_id(&self, center_id: u32) -> Option<u32> {
         let center = eu5save::models::LocationId::new(center_id);
         self.app().market_at_center_id(center).map(|id| id.value())
-    }
-
-    /// Full market profile resolved from `market_id`, independent of current map mode.
-    #[wasm_bindgen]
-    pub fn get_market_profile(&self, market_id: u32) -> Result<Option<Ts<MarketProfile>>, JsError> {
-        let id = eu5save::models::MarketId::new(market_id);
-        option_into_ts(self.presenter().market_profile(id))
-    }
-
-    /// Full profile for a single location.
-    #[wasm_bindgen]
-    pub fn get_location_profile(
-        &self,
-        location_idx: u32,
-    ) -> Result<Option<Ts<LocationProfile>>, JsError> {
-        let idx = self.location(location_idx)?;
-        option_into_ts(self.presenter().location_profile(idx))
-    }
-
-    /// Development insight data: per-country aggregates for scatter chart and
-    /// top development locations for the table view.
-    #[wasm_bindgen]
-    pub fn get_development_insight(&self) -> Result<Ts<DevelopmentInsightData>, JsError> {
-        into_ts(self.presenter().calculate_development_insight())
-    }
-
-    /// Wealth insight data: per-country realized vs ceiling aggregates
-    /// and top locations by wealth.
-    #[wasm_bindgen]
-    pub fn get_wealth_insight(&self) -> Result<Ts<WealthInsightData>, JsError> {
-        into_ts(self.presenter().calculate_wealth_insight())
-    }
-
-    /// Unrealized-tax-base insight data: per-country realized vs ceiling aggregates and
-    /// top locations by signed gap.
-    #[wasm_bindgen]
-    pub fn get_unrealized_tax_base_insight(
-        &self,
-    ) -> Result<Ts<UnrealizedTaxBaseInsightData>, JsError> {
-        into_ts(self.presenter().calculate_unrealized_tax_base_insight())
-    }
-
-    /// Wealth scope: location count, summed wealth ceiling, and
-    /// summed realized tax base for the active selection or entire world.
-    #[wasm_bindgen]
-    pub fn get_wealth_scope(&self) -> Result<Ts<WealthScope>, JsError> {
-        into_ts(self.app().get_wealth_scope())
-    }
-
-    /// Unrealized-tax-base scope: location count, signed gap, and aggregate realization
-    /// ratio for the active selection or entire world.
-    #[wasm_bindgen]
-    pub fn get_unrealized_tax_base_scope(&self) -> Result<Ts<UnrealizedTaxBaseScope>, JsError> {
-        into_ts(self.app().get_unrealized_tax_base_scope())
-    }
-
-    /// Market insight data: scoped goods pressure, scoped market stress,
-    /// and top production-opportunity locations for the current filter.
-    #[wasm_bindgen]
-    pub fn get_market_insight(&self) -> Result<Ts<MarketInsightData>, JsError> {
-        into_ts(self.presenter().calculate_market_insight())
-    }
-
-    /// What the scope made last month, good by good: the world, the markets
-    /// centered in the selection, or the selected countries' own output,
-    /// with the markets or the countries in it.
-    #[wasm_bindgen]
-    pub fn get_production_insight(&self) -> Result<Ts<ProductionInsightData>, JsError> {
-        into_ts(self.presenter().calculate_production_insight())
-    }
-
-    /// Who made one good last month: markets and countries. None when no
-    /// market has the good.
-    #[wasm_bindgen]
-    pub fn get_good_production(
-        &self,
-        good: &str,
-    ) -> Result<Option<Ts<GoodProductionData>>, JsError> {
-        let presenter = self.presenter();
-        let Some(good) = presenter.production_good(good) else {
-            return Ok(None);
-        };
-        into_ts(presenter.calculate_good_production(good)).map(Some)
-    }
-
-    /// One country's production last month, good by good, with its ranks
-    /// among the countries.
-    #[wasm_bindgen]
-    pub fn get_country_production(
-        &self,
-        country_idx: u32,
-    ) -> Result<Ts<ProductionGoodsData>, JsError> {
-        let idx = self.country(country_idx)?;
-        into_ts(self.presenter().calculate_country_production(idx))
-    }
-
-    /// One market's production last month, good by good, with its ranks among
-    /// the markets. None for an unknown market.
-    #[wasm_bindgen]
-    pub fn get_market_production(
-        &self,
-        market_id: u32,
-    ) -> Result<Option<Ts<ProductionGoodsData>>, JsError> {
-        let id = eu5save::models::MarketId::new(market_id);
-        option_into_ts(self.presenter().calculate_market_production(id))
-    }
-
-    /// Population insight data: scoped country population, concentration curve,
-    /// and top populated locations for the current filter.
-    #[wasm_bindgen]
-    pub fn get_population_insight(&self) -> Result<Ts<PopulationInsightData>, JsError> {
-        into_ts(self.presenter().calculate_population_insight())
-    }
-
-    /// Population growth insight data: yearly births per country, the
-    /// locations that add the most people, and the growth rate histogram.
-    #[wasm_bindgen]
-    pub fn get_population_growth_insight(
-        &self,
-    ) -> Result<Ts<PopulationGrowthInsightData>, JsError> {
-        into_ts(self.presenter().calculate_population_growth_insight())
-    }
-
-    /// Building levels insight data: scoped building type aggregates, foreign owner
-    /// summaries, heatmap cells, and top locations by total levels.
-    #[wasm_bindgen]
-    pub fn get_building_levels_insight(&self) -> Result<Ts<BuildingLevelsInsightData>, JsError> {
-        into_ts(self.presenter().calculate_building_levels_insight())
-    }
-
-    /// Religion insight data: state religions by ruled population and per-religion
-    /// follower/coverage breakdown for the current filter.
-    #[wasm_bindgen]
-    pub fn get_religion_insight(&self) -> Result<Ts<ReligionInsightData>, JsError> {
-        into_ts(self.presenter().calculate_religion_insight())
-    }
-
-    /// RGO insight data: scoped raw-material capacity by material and location,
-    /// profile deltas against global share, and owner-control breakdown.
-    #[wasm_bindgen]
-    pub fn get_rgo_insight(&self) -> Result<Ts<RgoInsightData>, JsError> {
-        into_ts(self.presenter().calculate_rgo_insight())
-    }
-
-    /// Control insight data: per-country lost-development breakdown, concentration
-    /// curve, and top locations by lost development for the current filter.
-    #[wasm_bindgen]
-    pub fn get_control_insight(&self) -> Result<Ts<ControlInsightData>, JsError> {
-        into_ts(self.presenter().calculate_control_insight())
-    }
-
-    /// Goods pressure profile for a specific market entity's full territory.
-    #[wasm_bindgen]
-    pub fn get_market_goods_profile(
-        &self,
-        market_id: u32,
-    ) -> Result<Vec<Ts<ScopedGoodSummary>>, JsError> {
-        let id = eu5save::models::MarketId::new(market_id);
-        vec_into_ts(self.presenter().market_goods_profile(id))
-    }
-
-    /// Production-opportunity locations for a specific market entity's full territory.
-    #[wasm_bindgen]
-    pub fn get_market_locations_profile(
-        &self,
-        market_id: u32,
-    ) -> Result<Vec<Ts<MarketProductionLocationSummary>>, JsError> {
-        let id = eu5save::models::MarketId::new(market_id);
-        vec_into_ts(self.presenter().market_locations_profile(id))
     }
 }
 

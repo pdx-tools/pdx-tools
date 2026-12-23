@@ -342,52 +342,6 @@ impl<'bump> Eu5Workspace<'bump> {
         self.gpu_indices[location_idx].map(|gpu_idx| crate::ColorIdx::new(gpu_idx.value()))
     }
 
-    /// Returns the `CountryIdx` of the best default country to display in the
-    /// political map mode. When a multi-country selection is active, the
-    /// candidate set is limited to countries inside that selection.
-    /// Priority: first human-played country, then highest great-power rank.
-    pub fn political_default_country_idx(&self) -> Option<eu5save::models::CountryIdx> {
-        let mut candidates = Vec::new();
-        let mut seen = FnvHashSet::default();
-
-        if self.selection_state.is_empty() {
-            for entry in self.gamestate.countries.iter() {
-                if entry.data().is_some() && seen.insert(entry.idx()) {
-                    candidates.push(entry.idx());
-                }
-            }
-        } else {
-            for &idx in self.selection_state.selected_locations() {
-                let Some(country_id) = self.location_info(idx).owner.map(|id| id.country_id())
-                else {
-                    continue;
-                };
-                let Some(country_idx) = self.gamestate.countries.get(country_id) else {
-                    continue;
-                };
-                if seen.insert(country_idx) {
-                    candidates.push(country_idx);
-                }
-            }
-        }
-
-        self.players()
-            .map(|p| p.country)
-            .find(|idx| seen.contains(idx))
-            .or_else(|| {
-                candidates
-                    .iter()
-                    .filter_map(|&idx| {
-                        let entry = self.gamestate.countries.index(idx);
-                        let rank = entry.data()?.great_power_rank;
-                        (rank > 0).then_some((rank, entry.tag(), idx))
-                    })
-                    .min_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)))
-                    .map(|(_, _, idx)| idx)
-            })
-            .or_else(|| candidates.first().copied())
-    }
-
     /// Check if a location can be highlighted based on its terrain (not water and not impassable)
     pub fn can_highlight_location(&self, location_idx: eu5save::models::LocationIdx) -> bool {
         let terrain = self.location_terrain(location_idx);

@@ -8,10 +8,7 @@ use eu5app::ColorIdx;
 use eu5app::entity_profile::EntityKind;
 use eu5app::game_data::Localization;
 use eu5app::hover::presentation::DisplayData as HoverDisplayData;
-use eu5app::insights::markets::presentation::MarketPeopleRow;
-use eu5app::insights::production::ProductionScope;
 use eu5app::map_names::{MapName, MapNames};
-use eu5app::population::PopulationHistory;
 use eu5app::{
     Eu5SaveLoader, Eu5Workspace, LocationData, MapDirty, MapMode, SelectionOp, SelectionPreset,
     SelectionSet, SelectionTarget,
@@ -97,10 +94,6 @@ fn workspace_scenarios() {
             run_workspace_scenario(save_name, "returning countries", ws, |ws| {
                 returning_countries_stay_one_country(ws, &localization, save_name)
             });
-        snapshot["country_profiles"] =
-            run_workspace_scenario(save_name, "country profiles", ws, |ws| {
-                values::country_profiles_follow_the_save(ws, &localization)
-            });
         snapshot["selection_targets"] =
             run_workspace_scenario(save_name, "selection targets", ws, |ws| {
                 selection_targets_select_the_same_land(ws, save_name)
@@ -109,32 +102,15 @@ fn workspace_scenarios() {
             run_workspace_scenario(save_name, "box on filled terrain", ws, |ws| {
                 a_box_on_filled_terrain_adds_its_country(ws, save_name)
             });
-        snapshot["most_foreign_building"] =
-            run_workspace_scenario(save_name, "foreign owner cells", ws, |ws| {
-                foreign_owner_cells_hold_the_most_foreign_building(ws, &localization)
-            })
-            .into();
         snapshot["players_scope"] =
             run_workspace_scenario(save_name, "players scope", ws, players_scope);
         snapshot["swatches"] =
             run_workspace_scenario(save_name, "swatches match the map", ws, |ws| {
                 swatches_match_the_map(ws, &localization)
             });
-        snapshot["market_people"] =
-            run_workspace_scenario(save_name, "market people add up", ws, |ws| {
-                market_people_add_up(ws, &localization)
-            });
-        snapshot["players_outside_the_great_powers"] =
-            run_workspace_scenario(save_name, "great powers", ws, |ws| {
-                values::great_powers_follow_the_save(ws, &localization)
-            });
         snapshot["map_names"] = run_workspace_scenario(save_name, "map names", ws, |ws| {
             map_names_are_those_of_the_date(ws, &localization)
         });
-        snapshot["production"] =
-            run_workspace_scenario(save_name, "production matches the markets", ws, |ws| {
-                production_matches_the_markets(ws, &localization)
-            });
         insta::assert_json_snapshot!(snapshot);
 
         run_workspace_scenario(save_name, "profile identity", ws, |ws| {
@@ -157,12 +133,6 @@ fn workspace_scenarios() {
         });
         run_workspace_scenario(save_name, "no name shows a token", ws, |ws| {
             no_name_shows_a_token(ws, &localization)
-        });
-        run_workspace_scenario(save_name, "population history is in people", ws, |ws| {
-            population_history_is_in_people(ws, &localization)
-        });
-        run_workspace_scenario(save_name, "insight ties follow keys", ws, |ws| {
-            insight_ties_follow_keys(ws, &localization, save_name)
         });
         run_workspace_scenario(
             save_name,
@@ -302,10 +272,10 @@ fn swatches_match_the_map(ws: &mut Eu5Workspace, localization: &Localization) ->
     let painted = painted_colors(ws);
     let swatches: BTreeMap<u32, [u8; 3]> = ws
         .presenter(localization)
-        .calculate_market_insight()
+        .trade_table()
         .markets
         .iter()
-        .map(|row| (row.market.market.key.value(), row.market.color_hex.0))
+        .map(|market| (market.market.key.value(), market.color_hex.0))
         .collect();
     let mut checked_markets = BTreeSet::new();
     for entry in ws.gamestate().locations.iter() {
@@ -327,365 +297,12 @@ fn swatches_match_the_map(ws: &mut Eu5Workspace, localization: &Localization) ->
     })
 }
 
-/// A market's people are the people of every location whose market it is, owned or
-/// not: the count of the profile header. Its unowned people are those of the
-/// locations without an owner. The market insight has a row for each market, and its
-/// scope counts the people of the rows in scope. Returns the counts of markets, so the
-/// snapshot shows what the fixture covers.
-fn market_people_add_up(ws: &mut Eu5Workspace, localization: &Localization) -> serde_json::Value {
-    let gamestate = ws.gamestate();
-    let mut in_market_land = BTreeMap::<u32, (f64, f64)>::new();
-    for entry in gamestate.locations.iter() {
-        let location = entry.location();
-        let Some(market) = location.market else {
-            continue;
-        };
-        let people = gamestate.location_population(location);
-        let (all, unowned) = in_market_land.entry(market.value()).or_default();
-        *all += people;
-        if location.owner.is_dummy() {
-            *unowned += people;
-        }
-    }
-
-    let insight = ws.presenter(localization).calculate_market_insight();
-    let rows = insight.people;
-    let ids: BTreeSet<u32> = rows
-        .iter()
-        .map(|row| row.market.market.key.value())
-        .collect();
-    assert_eq!(ids.len(), rows.len(), "a market has one row");
-    assert!(rows.iter().all(|row| row.in_scope));
-    assert_eq!(insight.scope.market_count as usize, rows.len());
-    for row in &rows {
-        let id = row.market.market.key.value();
-        let (all, unowned) = in_market_land.remove(&id).unwrap_or_default();
-        assert_eq!(row.people.by_type.total(), row.people.total);
-        assert_eq!(f64::from(row.people.total), all, "market {id}");
-        assert_eq!(f64::from(row.people.unowned), unowned, "market {id}");
-    }
-    assert!(in_market_land.is_empty(), "markets without a row");
-    let people: u64 = rows.iter().map(|row| u64::from(row.people.total)).sum();
-    assert_eq!(u64::from(insight.scope.population), people);
-
-    // A profile takes time, so a sample of the markets is enough.
-    let presenter = ws.presenter(localization);
-    for row in rows.iter().step_by(10) {
-        let profile = presenter
-            .market_profile(MarketId::new(row.market.market.key.value()))
-            .expect("a market with a row has a profile");
-        assert_eq!(profile.people, row.people);
-        assert_eq!(
-            profile.people.total,
-            profile.header.headline.total_population
-        );
-        assert_eq!(profile.ranks, row.ranks);
-        assert_eq!(profile.cohort as usize, rows.len());
-
-        // A rank counts the markets above, and a tie the markets with the same value.
-        let check = |rank: eu5app::entity_profile::Rank,
-                     value: &dyn Fn(&MarketPeopleRow) -> f64| {
-            let own = value(row);
-            let above = rows.iter().filter(|r| value(r) > own).count();
-            let tied = rows.iter().filter(|r| value(r) == own).count();
-            assert_eq!(rank.rank as usize, above + 1);
-            assert_eq!(rank.tied as usize, tied);
-            rank.tied
-        };
-        check(row.ranks.people, &|r| f64::from(r.people.total));
-        check(row.ranks.market_value, &|r| r.market_value);
-        check(row.ranks.value_per_million, &|r| r.value_per_million);
-        for t in 0..8 {
-            check(row.ranks.type_shares[t], &|r| r.people.shares()[t]);
-        }
-    }
-
-    // A country's land scopes the markets centered in it.
-    let selected = find_owned_location(ws).map(|location| {
-        ws.change_selection(SelectionOp::Replace, countries_at(ws, location));
-        let insight = ws.presenter(localization).calculate_market_insight();
-        assert_eq!(insight.people.len(), rows.len());
-        let in_scope: Vec<_> = insight.people.iter().filter(|row| row.in_scope).collect();
-        assert_eq!(insight.scope.market_count as usize, in_scope.len());
-        let population: u32 = in_scope.iter().map(|row| row.people.total).sum();
-        assert_eq!(insight.scope.population, population);
-        ws.clear_selection();
-        in_scope.len()
-    });
-
-    serde_json::json!({
-        "markets": rows.len(),
-        "markets_with_unowned": rows.iter().filter(|row| row.people.unowned > 0).count(),
-        "markets_of_a_country": selected,
-        // Every row, so the largest tie is not missed between samples.
-        "largest_share_tie": rows
-            .iter()
-            .flat_map(|row| row.ranks.type_shares)
-            .map(|rank| rank.tied)
-            .max(),
-    })
-}
-
-/// The goods that each country records it made add up, source by source, to
-/// what the markets record; profiles rank as the tables do; and a selection
-/// scopes the markets.
-fn production_matches_the_markets(
-    ws: &mut Eu5Workspace,
-    localization: &Localization,
-) -> serde_json::Value {
-    let insight = ws.presenter(localization).calculate_production_insight();
-    let patch = &ws.gamestate().metadata.version;
-    assert_eq!(
-        insight.goods.recorded,
-        (patch.major, patch.minor) >= (1, 3),
-        "patches from 1.3 record production by country and by source"
-    );
-    if !insight.goods.recorded {
-        return serde_json::json!({ "recorded": false });
-    }
-    assert_eq!(insight.scope, ProductionScope::World);
-    let world = &insight.goods;
-
-    // The base production of a market is made by its unemployed peasants at
-    // one rate per good, which is why a country's base production is split
-    // between owners by their peasants.
-    let gamestate = ws.gamestate();
-    let mut market_unemployed: BTreeMap<u32, f64> = BTreeMap::new();
-    for entry in gamestate.locations.iter() {
-        let location = entry.location();
-        if let (Some(market), Some(stats)) = (location.market, &location.population.pop_stats) {
-            *market_unemployed.entry(market.value()).or_default() += stats.peasants.unemployed;
-        }
-    }
-    let mut clay_rates: Vec<f64> = Vec::new();
-    for (market_id, market) in gamestate.market_manager.database.iter() {
-        let unemployed = market_unemployed
-            .get(&market_id.value())
-            .copied()
-            .unwrap_or(0.0);
-        let clay = market
-            .goods
-            .iter()
-            .filter(|good| good.good.to_str() == "clay")
-            .flat_map(|good| good.production_supplied.iter())
-            .find(|(source, _)| source.to_str() == "Base")
-            .map_or(0.0, |(_, amount)| *amount);
-        if clay > 0.1 && unemployed > 10.0 {
-            clay_rates.push(clay / unemployed);
-        }
-    }
-    clay_rates.sort_by(f64::total_cmp);
-    let median = clay_rates[clay_rates.len() / 2];
-    let within = clay_rates
-        .iter()
-        .filter(|&&rate| (rate / median - 1.0).abs() <= 0.05)
-        .count();
-    assert!(
-        within * 100 >= clay_rates.len() * 95,
-        "base production follows unemployed peasants: {within} of {} markets",
-        clay_rates.len()
-    );
-
-    // Each good: the countries' records add up to the markets' records of
-    // each source, within each source's own amount. Land that changed hands
-    // last month moves a few units between them, and between raw materials
-    // and buildings.
-    let presenter = ws.presenter(localization);
-    let mut producer_rows = 0;
-    let mut country_places: BTreeMap<String, Vec<u32>> = BTreeMap::new();
-    let mut market_places: BTreeMap<String, Vec<u32>> = BTreeMap::new();
-    for good in &world.goods {
-        let key = &good.good.key;
-        let data = presenter.calculate_good_production(
-            presenter
-                .production_good(key)
-                .expect("a good that was made has producers"),
-        );
-        assert_eq!(data.selection, None, "nothing is selected");
-        let mut made = [0.0; 3];
-        for row in &data.producers {
-            made[0] += row.rgo;
-            made[1] += row.buildings;
-            made[2] += row.base;
-        }
-        let recorded = [data.rgo_units, data.building_units, data.base_units];
-        for (source, (made, recorded)) in ["RGO", "buildings", "base"]
-            .into_iter()
-            .zip(made.into_iter().zip(recorded))
-        {
-            assert!(
-                (made - recorded).abs() <= recorded * 0.02 + 3.0,
-                "{key}: the countries made {made} from {source}, the markets record {recorded}"
-            );
-        }
-        producer_rows += data.producers.len();
-        country_places.insert(
-            key.clone(),
-            data.producers
-                .iter()
-                .map(|row| row.country.country.key.value())
-                .collect(),
-        );
-        market_places.insert(
-            key.clone(),
-            data.markets
-                .iter()
-                .map(|row| row.market.market.key.value())
-                .collect(),
-        );
-    }
-
-    // Countries valued at the markets' average prices add up to what the
-    // markets made at their own prices.
-    let market_value: f64 = insight.countries.iter().map(|row| row.market_value).sum();
-    assert!((market_value / world.world_market_value - 1.0).abs() <= 0.01);
-
-    // A country without land makes the goods of the buildings it owns.
-    let landed: FnvHashSet<CountryId> = gamestate
-        .locations
-        .iter()
-        .filter_map(|entry| entry.location().owner.real_id())
-        .map(|owner| owner.country_id())
-        .collect();
-    let producers: BTreeSet<u32> = insight
-        .countries
-        .iter()
-        .map(|row| row.country.country.key.value())
-        .collect();
-    for building in gamestate.building_manager.database.iter() {
-        let Some(idx) = gamestate.countries.get(building.owner) else {
-            continue;
-        };
-        let made = gamestate
-            .countries
-            .index(idx)
-            .data()
-            .and_then(|country| country.last_month_produced)
-            .is_some_and(|goods| goods.iter().any(|(_, units)| *units > 0.0));
-        if made && !landed.contains(&building.owner) {
-            assert!(producers.contains(&idx.value()), "{building:?} owner");
-        }
-    }
-
-    // The profiles of the top country and the top market rank them first, and
-    // rank them among the makers of each good where the good's tables place
-    // them.
-    let top = &insight.countries[0];
-    let idx = ws
-        .country_idx(top.country.country.key.value())
-        .expect("a row has a country");
-    let profile = presenter.calculate_country_production(idx);
-    assert_eq!(profile.rank, 1);
-    assert_eq!(profile.producer_count as usize, insight.countries.len());
-    for good in &profile.goods {
-        let places = &country_places[&good.good.key];
-        let place = places.iter().position(|&key| key == idx.value());
-        // Tied makers, itself among them, share a rank in any order.
-        let first = good.rank as usize - 1;
-        assert!(
-            place.is_some_and(|place| (first..first + good.tied as usize).contains(&place)),
-            "{}: rank {} with {} tied, at {place:?}",
-            good.good.key,
-            good.rank,
-            good.tied
-        );
-        assert_eq!(good.producer_count as usize, places.len());
-    }
-    let top_market = &insight.markets[0];
-    let market = presenter
-        .calculate_market_production(MarketId::new(top_market.market.market.key.value()))
-        .expect("a row has a market");
-    assert_eq!(market.rank, 1);
-    assert_eq!(market.producer_count as usize, insight.markets.len());
-    for good in &market.goods {
-        let places = &market_places[&good.good.key];
-        let place = places
-            .iter()
-            .position(|&key| key == top_market.market.market.key.value());
-        let first = good.rank as usize - 1;
-        assert!(
-            place.is_some_and(|place| (first..first + good.tied as usize).contains(&place)),
-            "{}: rank {} with {} tied, at {place:?}",
-            good.good.key,
-            good.rank,
-            good.tied
-        );
-    }
-
-    // A country is its own production, and the makers of its top good mark
-    // it.
-    let location = find_owned_location(ws).expect("a recorded save has an owner");
-    ws.change_selection(SelectionOp::Replace, countries_at(ws, location));
-    let presenter = ws.presenter(localization);
-    let scoped = presenter.calculate_production_insight();
-    assert_eq!(scoped.scope, ProductionScope::Countries);
-    let [country] = scoped.countries.as_slice() else {
-        panic!("one country is selected");
-    };
-    let good = &scoped.goods.goods[0];
-    let data = presenter.calculate_good_production(
-        presenter
-            .production_good(&good.good.key)
-            .expect("a good that was made has producers"),
-    );
-    let marked: Vec<_> = data.producers.iter().filter(|row| row.selected).collect();
-    assert_eq!(marked.len(), 1);
-    assert_eq!(marked[0].country.country.key, country.country.country.key);
-    assert!(data.markets.iter().all(|row| !row.selected));
-    // A country's goods cross markets, so it has no one market price.
-    let selection = data.selection.expect("the country made the good");
-    assert_eq!(selection.scope, ProductionScope::Countries);
-    assert_eq!(selection.market_price, None);
-
-    // A market is what was made in it, and the makers of its top good mark
-    // it.
-    let (market_id, _) = find_owned_market_anchor(ws).expect("a recorded save has a market");
-    ws.change_selection(SelectionOp::Replace, SelectionSet::Markets(vec![market_id]));
-    let presenter = ws.presenter(localization);
-    let scoped = presenter.calculate_production_insight();
-    assert_eq!(scoped.scope, ProductionScope::Markets);
-    let [market] = scoped.markets.as_slice() else {
-        panic!("one market is selected");
-    };
-    assert_eq!(market.market.market.key.value(), market_id.value());
-    let good = &scoped.goods.goods[0];
-    let data = presenter.calculate_good_production(
-        presenter
-            .production_good(&good.good.key)
-            .expect("a good that was made has producers"),
-    );
-    let marked: Vec<u32> = data
-        .markets
-        .iter()
-        .filter(|row| row.selected)
-        .map(|row| row.market.market.key.value())
-        .collect();
-    assert_eq!(marked, vec![market_id.value()]);
-    assert!(data.producers.iter().all(|row| !row.selected));
-    ws.clear_selection();
-
-    serde_json::json!({
-        "goods": world.goods.len(),
-        "producers": insight.countries.len(),
-        "markets": insight.markets.len(),
-        "producer_rows": producer_rows,
-        "world_base_value": world.world_base_value.round(),
-        "world_market_value": world.world_market_value.round(),
-    })
-}
-
 /// The profile follows the selection: a market selected through the location
 /// at its center, a country, and a focused location, in each map mode. Markets
 /// have no history, so a market scope stays on a past date.
 fn profile_identity_follows_the_selection(ws: &mut Eu5Workspace, localization: &Localization) {
     use eu5app::entity_profile::ActiveProfileIdentity;
     let (market_id, anchor) = find_owned_market_anchor(ws).expect("an owned market center");
-    let header = ws
-        .presenter(localization)
-        .market_profile(market_id)
-        .unwrap()
-        .header;
-    assert_eq!(header.anchor_location_idx, anchor.value());
     let identity = |ws: &Eu5Workspace| ws.presenter(localization).active_profile_identity();
 
     for mode in [MapMode::Political, MapMode::Markets, MapMode::Population] {
@@ -1573,35 +1190,6 @@ fn returning_countries_stay_one_country(
     })
 }
 
-/// The table of foreign owners by building type holds the type that foreign
-/// countries own the most levels of, although that type is often not in the
-/// top types by all levels.
-fn foreign_owner_cells_hold_the_most_foreign_building(
-    ws: &mut Eu5Workspace,
-    localization: &Localization,
-) -> Option<String> {
-    let insight = ws
-        .presenter(localization)
-        .calculate_building_levels_insight();
-    let most_foreign = insight
-        .types
-        .iter()
-        .filter(|t| t.foreign_levels > 0.0)
-        .max_by(|a, b| a.foreign_levels.total_cmp(&b.foreign_levels))?;
-    assert!(
-        insight
-            .foreign_owner_cells
-            .iter()
-            .any(|cell| cell.building.key == most_foreign.building.key),
-        "no foreign owner cell for {}",
-        most_foreign.building.key
-    );
-    Some(format!(
-        "{} {:.0}",
-        most_foreign.building.key, most_foreign.foreign_levels
-    ))
-}
-
 /// Each name with the map color ids of its land, which follow one another in the order of the names.
 fn lands(names: &MapNames) -> impl Iterator<Item = (&MapName, &[ColorIdx])> {
     let mut rest = names.locations();
@@ -1764,84 +1352,6 @@ fn no_name_shows_a_token(ws: &mut Eu5Workspace, localization: &Localization) {
     assert!(names.is_empty(), "names with a raw key or token: {names:?}");
 }
 
-/// The middle ratio of each history's last sample to the country's population now.
-/// The save writes a sample each year and a country can gain land after it, so one
-/// country can differ, but the middle cannot. A history in thousands gives 0.001.
-fn middle_history_ratio(
-    save_year: i16,
-    rows: impl Iterator<Item = (f64, PopulationHistory)>,
-) -> Option<f64> {
-    let mut ratios: Vec<f64> = rows
-        .filter_map(|(now, history)| {
-            let last = history.people.last().copied()?;
-            assert!(history.last_year <= save_year, "a sample after the save");
-            (now >= 100_000.0 && last > 0.0).then_some(last / now)
-        })
-        .collect();
-    ratios.sort_by(f64::total_cmp);
-    ratios.get(ratios.len() / 2).copied()
-}
-
-fn population_history_is_in_people(ws: &mut Eu5Workspace, localization: &Localization) {
-    let save_year = ws.gamestate().metadata().date.year();
-    let countries: Vec<_> = ws
-        .gamestate()
-        .countries
-        .iter()
-        .filter_map(|entry| entry.data().map(|_| entry.idx()))
-        // A sample of the countries keeps the scenario fast.
-        .step_by(10)
-        .collect();
-    let presenter = ws.presenter(localization);
-    let mut profiles: Vec<_> = countries
-        .into_iter()
-        .filter_map(|idx| Some((idx, presenter.country_profile(idx)?.overview)))
-        .collect();
-    let in_profiles = middle_history_ratio(
-        save_year,
-        profiles.iter().map(|(_, overview)| {
-            let now = f64::from(overview.total_population);
-            (now, overview.historical_population.clone())
-        }),
-    );
-
-    let growth = presenter.calculate_population_growth_insight();
-    let in_world = middle_history_ratio(
-        save_year,
-        growth
-            .countries
-            .into_iter()
-            .map(|c| (f64::from(c.total_population), c.historical_population)),
-    );
-
-    // A selection of whole countries keeps their history.
-    profiles.sort_by_key(|(_, overview)| std::cmp::Reverse(overview.total_population));
-    let largest = profiles.iter().take(9).map(|(idx, _)| *idx).collect();
-    ws.change_selection(SelectionOp::Replace, SelectionSet::Countries(largest));
-    let selected = ws
-        .presenter(localization)
-        .calculate_population_growth_insight();
-    let in_selection = middle_history_ratio(
-        save_year,
-        selected
-            .countries
-            .into_iter()
-            .map(|c| (f64::from(c.total_population), c.historical_population)),
-    );
-
-    for (scope, ratio) in [
-        ("profiles", in_profiles),
-        ("world", in_world),
-        ("selection", in_selection),
-    ] {
-        let ratio = ratio.unwrap_or_else(|| panic!("{scope}: no population history"));
-        assert!(
-            (0.8..1.25).contains(&ratio),
-            "{scope}: middle ratio {ratio}"
-        );
-    }
-}
-
 #[test]
 fn metadata_read_matches_the_full_file() {
     if !utils::has_private_assets() {
@@ -1878,58 +1388,4 @@ fn metadata_read_matches_the_full_file() {
         check(path.file_stem().and_then(|s| s.to_str()).unwrap());
     });
     check("debug-1.4.eu5");
-}
-
-/// Insight rows with the same value come in the order of their keys, not in
-/// the iteration order of the hash map that aggregated them, which changes
-/// with the hasher and between native and wasm builds.
-fn insight_ties_follow_keys(ws: &mut Eu5Workspace, localization: &Localization, save_name: &str) {
-    fn assert_ties_ordered<T, K: Ord + std::fmt::Debug>(
-        rows: &[T],
-        value: impl Fn(&T) -> f64,
-        key: impl Fn(&T) -> K,
-        what: &str,
-    ) {
-        for pair in rows.windows(2) {
-            let (a, b) = (&pair[0], &pair[1]);
-            if value(a) == value(b) {
-                assert!(
-                    key(a) < key(b),
-                    "{what}: {:?} comes before {:?} at {}",
-                    key(a),
-                    key(b),
-                    value(a)
-                );
-            }
-        }
-    }
-
-    let presenter = ws.presenter(localization);
-    let buildings = presenter.calculate_building_levels_insight();
-    assert_ties_ordered(
-        &buildings.foreign_owner_cells,
-        |cell| cell.levels,
-        |cell| (cell.building.key.clone(), cell.owner.country.key.value()),
-        &format!("{save_name}: foreign owner cells"),
-    );
-    assert_ties_ordered(
-        &buildings.foreign_location_rows,
-        |row| row.foreign_levels,
-        |row| {
-            (
-                row.location.key.value(),
-                row.building.key.clone(),
-                row.foreign_owner.country.key.value(),
-            )
-        },
-        &format!("{save_name}: foreign location rows"),
-    );
-
-    let rgo = presenter.calculate_rgo_insight();
-    assert_ties_ordered(
-        &rgo.materials,
-        |material| material.total_rgo_level,
-        |material| material.raw_material.key.clone(),
-        &format!("{save_name}: raw materials"),
-    );
 }

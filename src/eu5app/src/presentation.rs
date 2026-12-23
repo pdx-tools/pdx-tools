@@ -8,36 +8,18 @@
 
 use eu5save::models::{
     CountryId, CountryIdx, CountryName, CountryNameObject, CultureId, GoodName, LocationIdx,
-    MarketId, PopulationType, ReligionId, WarName,
+    MarketId, ReligionId, WarName,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::color::Srgb;
-use crate::entity_profile::{
-    ActiveProfileIdentity, CountryPopulationProfile, CountryProfile, LocationProfile, MarketProfile,
-};
+use crate::entity_profile::ActiveProfileIdentity;
 use crate::entity_profile::{
     CountriesData, CountryRef, CountrySearchEntry, EntityKind, LocationSearchEntry, LocationsData,
     MarketRef,
 };
 use crate::game_data::{GameData, Localization, script_name_key, tag_prefixed_stem};
 use crate::hover::presentation::DisplayData as HoverDisplayData;
-use crate::insights::buildings::presentation::BuildingLevelsInsightData;
-use crate::insights::control::presentation::{ControlInsightData, PoliticalWorldScoreboard};
-use crate::insights::development::presentation::DevelopmentInsightData;
-use crate::insights::markets::presentation::{
-    MarketInsightData, MarketProductionLocationSummary, ScopedGoodSummary,
-};
-use crate::insights::population::presentation::PopulationInsightData;
-use crate::insights::population_growth::presentation::PopulationGrowthInsightData;
-use crate::insights::production::ProductionGood;
-use crate::insights::production::presentation::{
-    GoodProductionData, ProductionGoodsData, ProductionInsightData,
-};
-use crate::insights::religion::presentation::ReligionInsightData;
-use crate::insights::rgo::presentation::RgoInsightData;
-use crate::insights::state_efficacy::presentation::StateEfficacyInsightData;
-use crate::insights::tax::presentation::{UnrealizedTaxBaseInsightData, WealthInsightData};
 use crate::overlay::OverlayBodyConfig;
 use crate::selection::SelectionState;
 use crate::session::Eu5Workspace;
@@ -66,98 +48,6 @@ impl<'a, 'bump> Eu5Presenter<'a, 'bump> {
         }
     }
 
-    pub fn calculate_market_insight(&self) -> MarketInsightData {
-        self.workspace.calculate_market_insight().present(&self.ctx)
-    }
-
-    /// The good of a name, if the save's markets made it.
-    pub fn production_good(&self, name: &str) -> Option<ProductionGood> {
-        self.workspace.production_good(name)
-    }
-
-    pub fn calculate_good_production(&self, good: ProductionGood) -> GoodProductionData {
-        self.workspace
-            .calculate_good_production(good)
-            .present(&self.ctx)
-    }
-
-    pub fn calculate_production_insight(&self) -> ProductionInsightData {
-        self.workspace
-            .calculate_production_insight()
-            .present(&self.ctx)
-    }
-
-    pub fn calculate_country_production(&self, country_idx: CountryIdx) -> ProductionGoodsData {
-        self.workspace
-            .calculate_country_production(country_idx)
-            .present(&self.ctx)
-    }
-
-    pub fn calculate_market_production(
-        &self,
-        market_id: eu5save::models::MarketId,
-    ) -> Option<ProductionGoodsData> {
-        self.workspace
-            .calculate_market_production(market_id)
-            .map(|data| data.present(&self.ctx))
-    }
-
-    pub fn calculate_development_insight(&self) -> DevelopmentInsightData {
-        self.workspace
-            .calculate_development_insight()
-            .present(&self.ctx)
-    }
-
-    pub fn calculate_state_efficacy_insight(&self) -> StateEfficacyInsightData {
-        self.workspace
-            .calculate_state_efficacy_insight()
-            .present(&self.ctx)
-    }
-
-    pub fn calculate_wealth_insight(&self) -> WealthInsightData {
-        self.workspace.calculate_wealth_insight().present(&self.ctx)
-    }
-
-    pub fn calculate_unrealized_tax_base_insight(&self) -> UnrealizedTaxBaseInsightData {
-        self.workspace
-            .calculate_unrealized_tax_base_insight()
-            .present(&self.ctx)
-    }
-
-    pub fn calculate_population_insight(&self) -> PopulationInsightData {
-        self.workspace
-            .calculate_population_insight()
-            .present(&self.ctx)
-    }
-
-    pub fn calculate_population_growth_insight(&self) -> PopulationGrowthInsightData {
-        self.workspace
-            .calculate_population_growth_insight()
-            .present(&self.ctx)
-    }
-
-    pub fn calculate_religion_insight(&self) -> ReligionInsightData {
-        self.workspace
-            .calculate_religion_insight()
-            .present(&self.ctx)
-    }
-
-    pub fn calculate_building_levels_insight(&self) -> BuildingLevelsInsightData {
-        self.workspace
-            .calculate_building_levels_insight()
-            .present(&self.ctx)
-    }
-
-    pub fn calculate_rgo_insight(&self) -> RgoInsightData {
-        self.workspace.calculate_rgo_insight().present(&self.ctx)
-    }
-
-    pub fn calculate_control_insight(&self) -> ControlInsightData {
-        self.workspace
-            .calculate_control_insight()
-            .present(&self.ctx)
-    }
-
     /// The names to set on the map, those of the filter when there is one. A
     /// pick keeps all names, as the map keeps the colors around it.
     pub fn map_names(&self) -> crate::map_names::MapNames {
@@ -175,57 +65,9 @@ impl<'a, 'bump> Eu5Presenter<'a, 'bump> {
             .present(&self.ctx)
     }
 
-    pub fn political_world_scoreboard(&self) -> PoliticalWorldScoreboard {
-        self.workspace
-            .calculate_political_world_scoreboard()
-            .present(&self.ctx)
-    }
-
     pub fn active_profile_identity(&self) -> Option<ActiveProfileIdentity> {
         self.workspace
             .active_profile_identity()
-            .map(|r| r.present(&self.ctx))
-    }
-
-    pub fn country_profile(&self, country_idx: CountryIdx) -> Option<CountryProfile> {
-        self.workspace
-            .country_profile_for(country_idx)
-            .map(|r| r.present(&self.ctx))
-    }
-
-    pub fn country_population_profile(
-        &self,
-        country_idx: CountryIdx,
-    ) -> Option<CountryPopulationProfile> {
-        self.workspace
-            .country_population_profile_for(country_idx)
-            .map(|r| r.present(&self.ctx))
-    }
-
-    pub fn market_profile(&self, market_id: MarketId) -> Option<MarketProfile> {
-        self.workspace
-            .market_profile_for(market_id)
-            .map(|r| r.present(&self.ctx))
-    }
-
-    pub fn market_goods_profile(&self, market_id: MarketId) -> Vec<ScopedGoodSummary> {
-        self.workspace
-            .market_goods_profile(market_id)
-            .present(&self.ctx)
-    }
-
-    pub fn market_locations_profile(
-        &self,
-        market_id: MarketId,
-    ) -> Vec<MarketProductionLocationSummary> {
-        self.workspace
-            .market_locations_profile(market_id)
-            .present(&self.ctx)
-    }
-
-    pub fn location_profile(&self, idx: LocationIdx) -> Option<LocationProfile> {
-        self.workspace
-            .location_profile_for(idx)
             .map(|r| r.present(&self.ctx))
     }
 
@@ -351,14 +193,6 @@ impl Present for CountryRefSource {
             })
             .map(UiLocationIdx::from)
             .unwrap_or(UiLocationIdx(0));
-        let is_player = owner
-            .map(|owner| owner.country_id())
-            .is_some_and(|country_id| {
-                ctx.gamestate
-                    .played_countries
-                    .iter()
-                    .any(|p| p.country == country_id)
-            });
         CountryRef {
             country: idx.present(ctx),
             anchor_location_idx,
@@ -370,7 +204,6 @@ impl Present for CountryRefSource {
                 None => entry.tag().to_str().to_string(),
             }),
             color_hex,
-            is_player,
         }
     }
 }
@@ -971,21 +804,6 @@ impl Present for GoodRefSource<'_> {
     }
 }
 
-/// Borrowed building-kind key carried through aggregation. Resolves to
-/// `Localized<String>` at presentation time by looking up the localization map.
-#[derive(Debug, Clone, Copy)]
-pub struct BuildingKeyRef<'a>(pub &'a str);
-
-impl Present for BuildingKeyRef<'_> {
-    type Output = Localized<String>;
-
-    fn present(self, ctx: &LocalizationContext<'_, '_>) -> Self::Output {
-        let key = self.0;
-        let name = ctx.localization.get(key).unwrap_or(key).to_string();
-        Localized::new(key.to_string(), name)
-    }
-}
-
 impl<T> Present for Vec<T>
 where
     T: Present,
@@ -1047,25 +865,6 @@ impl Present for ReligionId {
         let key = religion.key.to_str().to_string();
         let name = ctx.localization.get(&key).unwrap_or(&key).to_string();
         Localized::new(key, name)
-    }
-}
-
-impl Present for PopulationType {
-    type Output = String;
-
-    fn present(self, _ctx: &LocalizationContext<'_, '_>) -> String {
-        match self {
-            PopulationType::Burghers => "Burghers",
-            PopulationType::Clergy => "Clergy",
-            PopulationType::Laborers => "Laborers",
-            PopulationType::Nobles => "Nobles",
-            PopulationType::Peasants => "Peasants",
-            PopulationType::Slaves => "Slaves",
-            PopulationType::Soldiers => "Soldiers",
-            PopulationType::Tribesmen => "Tribesmen",
-            PopulationType::Other => "Other",
-        }
-        .to_string()
     }
 }
 

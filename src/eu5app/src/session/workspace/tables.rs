@@ -8,9 +8,10 @@ use crate::presentation::{
 };
 use crate::selection::{SelectionSet, SelectionTarget};
 use crate::tables::{
-    BuildingTable, CountryGoodsTable, CountryTable, ESTATES, FlowTable, FormerCountry, Hegemon,
-    HegemonKind, LocationTable, MarketGoodDetail, NONE, OwnershipTable, PopTable,
-    PopulationChangeTable, RecordTable, ReligionRef, Scope, ScopeKind, TradeTable, UNKNOWN,
+    BuildingTable, CountryGoodsTable, CountryTable, ESTATES, FlowTable, FormerCountry,
+    GoodBreakdownEntry, Hegemon, HegemonKind, LocationTable, MarketGoodDetail, NONE,
+    OwnershipTable, PopTable, PopulationChangeTable, RecordTable, ReligionRef, Scope, ScopeKind,
+    TradeTable, UNKNOWN,
 };
 use eu5save::Eu5Date;
 use eu5save::models::{BStr, EstateKind, Location, MarketId, PopulationChangeCause, ReligionId};

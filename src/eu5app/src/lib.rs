@@ -7,7 +7,6 @@ pub(crate) mod map_measurements;
 pub mod map_projection;
 
 pub mod hover;
-pub mod insights;
 mod map;
 pub mod map_names;
 mod models;
@@ -29,7 +28,7 @@ pub use presentation::{
 
 pub use selection::{
     ClickOutcome, LocationData, MapSubject, SelectionOp, SelectionPreset, SelectionSet,
-    SelectionState, SelectionSummary, SelectionTarget, single_entity_scope,
+    SelectionState, SelectionTarget, single_entity_scope,
 };
 pub use session::{
     Eu5AnySaveLoader, Eu5DateComponents, Eu5DebugSaveLoader, Eu5LoadError, Eu5LoadedSave,

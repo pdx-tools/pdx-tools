@@ -1,42 +1,7 @@
-use crate::entity_profile::country::{
-    CountryPopulationProfile, CountryProfile, CountryReligionSection, ReligionShare,
-};
-use crate::entity_profile::diplomacy::{DiplomacySection, SubjectRef};
-use crate::entity_profile::location::{
-    BuildingEntry, EntityHeader, LocationHeader, LocationPopRow, LocationProfile, LocationRow,
-    LocationStats, LocationsSection,
-};
-use crate::entity_profile::market::{MarketMemberCountry, MarketProfile};
-use crate::entity_profile::{
-    CountryMetrics, CountryOverviewRanks, CountryOverviewSection, CountryOverviewTies,
-    DiplomacySubjectType, EntityHeaderKindSource, EntityKind, HeadlineStats,
-};
+use crate::entity_profile::{DiplomacySubjectType, EntityKind};
 use crate::game_data::GameData;
 use crate::hover::workspace::{
     DisplayData as HoverDisplayDataSource, HoverStat as HoverStatSource,
-};
-use crate::insights::buildings::workspace::*;
-use crate::insights::control::workspace::*;
-use crate::insights::development::workspace::{
-    CountryDevSummary, DevTopLocation, DevelopmentInsightData,
-};
-use crate::insights::distribution::workspace::*;
-use crate::insights::markets::workspace::{
-    GoodMarketBalanceCell, MarketInsightData, MarketPeopleRow, MarketProductionLocationSummary,
-    ProductionLocationSummary, ScopedGoodSummary, ScopedMarketSummary,
-};
-use crate::insights::population::workspace::*;
-use crate::insights::population_growth::workspace::*;
-use crate::insights::religion::workspace::*;
-use crate::insights::rgo::workspace::*;
-use crate::insights::state_efficacy::workspace::*;
-use crate::insights::tax::workspace::*;
-use crate::insights::{
-    BuildingLevelsScopeSummary, ConcentrationPoint, ControlBandSegment, ControlScopeSummary,
-    DevelopmentScopeSummary, DistributionBucket, GoodBreakdownEntry, MarketScopeSummary,
-    PopulationGrowthScopeSummary, PopulationRankSegment, PopulationScopeSummary,
-    PopulationTypeProfileRow, RgoScopeSummary, StateEfficacyScopeSummary, UnrealizedTaxBaseScope,
-    WealthScope, WorldSummary,
 };
 use crate::overlay::{OverlayBodyConfigSource, OverlayTableSource, TableCellSource};
 use crate::presentation::{CountryRefSource, Eu5Presenter, MarketRefSource};
@@ -49,7 +14,7 @@ use eu5save::hash::{FnvHashSet, FxHashMap, FxHashSet};
 use eu5save::models::{
     CountryId, CountryIdx, CountryIndexedVecOwned,
     DiplomacySubjectType as SaveDiplomacySubjectType, Gamestate, GoodName, LocationId, LocationIdx,
-    LocationIndexedVec, LocationRank, Market, PopulationType,
+    LocationIndexedVec, LocationRank,
 };
 use pdx_map::{GpuColor, GpuLocationIdx, GroupId, LocationArrays, LocationFlags};
 use std::collections::HashMap;
@@ -73,7 +38,6 @@ pub struct Eu5Workspace<'bump> {
     overlord_of: CountryIndexedVecOwned<Option<CountryIdx>>,
     location_terrain: LocationIndexedVec<Terrain>,
     location_building_levels: OnceLock<LocationIndexedVec<f64>>,
-    market_people: OnceLock<Vec<market_people::MarketPeopleAgg>>,
     /// Who made which goods last month. The save records it once, at the
     /// save date.
     production_table: OnceLock<production::ProductionTable>,
@@ -154,59 +118,17 @@ pub struct MapChange {
     pub legend: crate::gradient::MapLegend,
 }
 
-fn market_good_breakdown_entries<T: std::fmt::Display>(
-    entries: &[(T, f64)],
-) -> Vec<GoodBreakdownEntry> {
-    let mut result: Vec<GoodBreakdownEntry> = entries
-        .iter()
-        .map(|(category, amount)| GoodBreakdownEntry {
-            category: category.to_string(),
-            amount: *amount,
-        })
-        .collect();
-    result.sort_by(|a, b| {
-        b.amount
-            .total_cmp(&a.amount)
-            .then_with(|| a.category.cmp(&b.category))
-    });
-    result
-}
-
-/// Computes a "nice" step size for histogram buckets so boundaries fall on
-/// round numbers (1, 2, 5, 10, 20, ...) rather than arbitrary fractions.
-fn nice_bucket_step(range: f64, target_buckets: usize) -> f64 {
-    let raw_step = range / target_buckets.max(1) as f64;
-    if raw_step <= 0.0 {
-        return 1.0;
-    }
-    let magnitude = 10.0_f64.powf(raw_step.log10().floor());
-    let norm = raw_step / magnitude;
-    let nice_norm = if norm <= 1.0 {
-        1.0
-    } else if norm <= 2.0 {
-        2.0
-    } else if norm <= 5.0 {
-        5.0
-    } else {
-        10.0
-    };
-    nice_norm * magnitude
-}
-
 mod details;
 pub mod entity_profile;
 mod hover;
-mod insights;
 mod map_frame;
 mod map_names;
 mod map_painter;
 mod map_projection;
 mod map_render;
-mod market_people;
 mod opening_view;
 mod overlay;
 mod production;
-mod rank;
 mod selection_ops;
 mod tables;
 mod terrain_fill;
@@ -286,7 +208,6 @@ impl<'bump> Eu5Workspace<'bump> {
             overlord_of,
             location_terrain,
             location_building_levels: OnceLock::new(),
-            market_people: OnceLock::new(),
             production_table: OnceLock::new(),
             table_rows: OnceLock::new(),
             map_colors: OnceLock::new(),
@@ -463,28 +384,6 @@ impl<'bump> Eu5Workspace<'bump> {
     pub fn derived_entity_anchor(&self) -> Option<eu5save::models::LocationIdx> {
         self.derived_scope.map(|scope| scope.anchor)
     }
-
-    fn country_ref_from_country_idx(
-        &self,
-        country_idx: eu5save::models::CountryIdx,
-    ) -> CountryRefSource {
-        CountryRefSource { country_idx }
-    }
-
-    fn owner_country_ref_for_location(
-        &self,
-        loc: &eu5save::models::Location,
-    ) -> Option<CountryRefSource> {
-        let owner_id = loc.owner.real_id()?.country_id();
-        let country_idx = self.gamestate.countries.get(owner_id)?;
-        Some(self.country_ref_from_country_idx(country_idx))
-    }
-
-    fn market_ref_for_location(&self, loc: &eu5save::models::Location) -> Option<MarketRefSource> {
-        Some(MarketRefSource {
-            market_id: loc.market?,
-        })
-    }
 }
 
 impl LocationData for Eu5Workspace<'_> {
@@ -535,39 +434,5 @@ mod tests {
     pub fn test_workspace_is_send() {
         fn assert_send<T: Send + Sync>() {}
         assert_send::<Eu5Workspace>();
-    }
-
-    #[test]
-    fn nice_bucket_step_zero_range_returns_fallback() {
-        assert_eq!(nice_bucket_step(0.0, 20), 1.0);
-    }
-
-    #[test]
-    fn nice_bucket_step_negative_range_returns_fallback() {
-        assert_eq!(nice_bucket_step(-5.0, 20), 1.0);
-    }
-
-    #[test]
-    fn nice_bucket_step_integer_range_snaps_to_round() {
-        // 100 / 20 = 5.0 → already nice
-        assert_eq!(nice_bucket_step(100.0, 20), 5.0);
-    }
-
-    #[test]
-    fn nice_bucket_step_fractional_range_uses_fractional_step() {
-        // 1.0 / 20 = 0.05 → magnitude 0.01, norm 5.0 → nice 5 * 0.01
-        assert_eq!(nice_bucket_step(1.0, 20), 0.05);
-    }
-
-    #[test]
-    fn nice_bucket_step_single_bucket_target() {
-        // 100 / 1 = 100 → magnitude 100, norm 1.0 → nice 1 * 100
-        assert_eq!(nice_bucket_step(100.0, 1), 100.0);
-    }
-
-    #[test]
-    fn nice_bucket_step_zero_target_uses_max_one() {
-        // target clamped to 1 → same as single bucket case
-        assert_eq!(nice_bucket_step(100.0, 0), 100.0);
     }
 }

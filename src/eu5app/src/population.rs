@@ -1,8 +1,6 @@
 //! Population change rates derived from the save.
 
-use eu5save::models::{Country, Gamestate, Location, PopulationChangeCause, PopulationType};
-use jomini::common::PdsDate;
-use serde::{Deserialize, Serialize};
+use eu5save::models::{Gamestate, Location, PopulationChangeCause, PopulationType};
 
 /// People per unit of a pop's `size`. The save stores pop sizes in
 /// thousands; [`Gamestate::location_population`] applies the same scale.
@@ -31,59 +29,6 @@ pub const POP_TYPES: [PopulationType; 8] = [
 pub fn pop_type_index(kind: PopulationType) -> Option<usize> {
     POP_TYPES.iter().position(|&known| known == kind)
 }
-
-/// People of each pop type, in the order of [`POP_TYPES`].
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[cfg_attr(
-    feature = "tsify",
-    tsify(type = "[number, number, number, number, number, number, number, number]")
-)]
-pub struct PopTypePeople(pub [u32; 8]);
-
-impl PopTypePeople {
-    /// Counts the people of a pop. A pop of no known type is not counted.
-    pub fn add(&mut self, kind: PopulationType, people: u32) {
-        if let Some(index) = pop_type_index(kind) {
-            self.0[index] += people;
-        }
-    }
-
-    pub fn total(&self) -> u32 {
-        self.0.iter().sum()
-    }
-}
-
-/// A country's population on the first day of each year, in people.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[serde(rename_all = "camelCase")]
-pub struct PopulationHistory {
-    /// The year of the last sample.
-    pub last_year: i16,
-    /// One sample a year, oldest first.
-    pub people: Vec<f64>,
-}
-
-/// The yearly population record of a country. The save keeps it in thousands,
-/// as it keeps pop sizes. An older save does not write the year of the last
-/// sample, so it is the year of the save.
-pub fn population_history(gamestate: &Gamestate<'_>, country: &Country<'_>) -> PopulationHistory {
-    PopulationHistory {
-        last_year: country
-            .last_stat_year
-            .unwrap_or_else(|| gamestate.metadata().date.year()),
-        people: country
-            .historical_population
-            .iter()
-            .map(|value| value * POP_SIZE_SCALE)
-            .collect(),
-    }
-}
-
-/// The top of a pop's `literacy` range. The save stores literacy as a
-/// percentage, not as a fraction of 1.
-pub const LITERACY_SCALE: f64 = 100.0;
 
 /// Number of population ticks in a year. The game shows the recorded
 /// changes as "Last month change".
