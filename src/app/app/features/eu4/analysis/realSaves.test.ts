@@ -52,18 +52,20 @@ beforeAll(async () => {
 afterEach(() => vi.unstubAllGlobals());
 
 it.skipIf(!ready)("names the field that a damaged save fails on", async () => {
+  // A missing save is downloaded with fetch, so read both before the stub.
+  const premade = await fixture("PREMADE1.eu4.zst");
+  const binary = await fixture("kandy2.bin.eu4");
   const load = vi.fn(async () => new Response(readFileSync(tokens)));
   vi.stubGlobal("fetch", load);
   const parse = (save: Uint8Array) => parseOrExplain(save, () => wasm.parse_analysis(save));
 
-  const file = zstdDecompressSync(await fixture("PREMADE1.eu4.zst")).toString("latin1");
+  const file = zstdDecompressSync(premade).toString("latin1");
   const stockholm = file.indexOf("base_tax=", file.indexOf("\n-1={"));
   const text = `${file.slice(0, stockholm)}base_tax=abc\n${file.slice(stockholm)}`;
   await expect(parse(Buffer.from(text, "latin1"))).rejects.toThrow(
     'provinces.-1.base_tax: unable to deserialize due to: invalid type: string "abc", expected f32',
   );
 
-  const binary = await fixture("kandy2.bin.eu4");
   binary.fill(0, binary.length / 2, binary.length / 2 + 16);
   await expect(parse(binary)).rejects.toThrow("countries.ARD.");
   expect(load).toHaveBeenCalledTimes(2);
