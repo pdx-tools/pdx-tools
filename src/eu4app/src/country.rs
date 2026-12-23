@@ -23,20 +23,18 @@ impl Eu4Workspace<'_> {
     pub fn country_details(&self, save_country: SaveCountry<'_>) -> CountryDetails {
         let country_tag = save_country.tag;
         let country = save_country.country;
-        // The game's own `inauguration` keeps the first date of a ruler whom a
-        // later union restores. This is the start of the current reign.
+        // The start of the current reign. The game's own `inauguration` keeps
+        // the first date of some restored rulers.
         let ruler = country
             .monarch
             .as_ref()
             .and_then(|ruler| {
                 self.successions(country)
-                    .filter_map(|(date, _event, accession)| {
-                        let (monarch, regency) = accession?;
-                        (monarch.id.id == ruler.id).then_some((date, monarch, regency))
-                    })
+                    .filter_map(|(date, event)| Some((date, event, accession(event)?)))
+                    .filter(|(_date, _event, x)| x.id.id == ruler.id)
                     .last()
             })
-            .map(|(ascended, x, regency)| CountryMonarch {
+            .map(|(ascended, event, x)| CountryMonarch {
                 name: x.name.clone(),
                 ascended: *ascended,
                 age: x.birth_date.days_until(&self.query.save().meta.date) / 365,
@@ -63,7 +61,7 @@ impl Eu4Workspace<'_> {
                 adm: x.adm as u16,
                 dip: x.dip as u16,
                 mil: x.mil as u16,
-                regency,
+                regency: ruler_regency(x, matches!(event, CountryEvent::MonarchConsort(_))),
             })
             .unwrap_or_else(|| CountryMonarch {
                 name: "Interregnum".to_string(),
@@ -548,51 +546,32 @@ impl Eu4Workspace<'_> {
         }
     }
 
-    /// The monarch that an event put on the throne, not one that became an
-    /// heir or a consort. A union only records the id of its monarch, whose
-    /// entry is in the history of the senior partner.
-    fn accession<'a>(
-        &'a self,
-        event: &'a CountryEvent,
-    ) -> Option<(&'a Monarch, Option<RulerRegency>)> {
-        match event {
-            CountryEvent::Monarch(x)
-            | CountryEvent::MonarchHeir(x)
-            | CountryEvent::MonarchForeignHeir(x) => Some((x, ruler_regency(x, false))),
-            CountryEvent::MonarchConsort(x) => Some((x, ruler_regency(x, true))),
-            CountryEvent::Union(id) => {
-                let countries = self.query.save().game.countries.iter();
-                countries
-                    .flat_map(|(_tag, country)| &country.history.events)
-                    .filter(|(_date, event)| event.as_monarch().is_some_and(|x| x.id.id == *id))
-                    .find_map(|(_date, event)| self.accession(event))
-            }
-            _ => None,
-        }
-    }
-
-    /// A country's history, with the accession that began a new reign. A union
-    /// that names the reigning ruler does not begin one.
+    /// A country's history, where the entry of the monarch that a union names
+    /// stands in for the union, which only records an id. The entry is in the
+    /// history of the senior partner. A union that names the reigning ruler
+    /// does not begin a new reign and is left out.
     fn successions<'a>(
         &'a self,
         country: &'a Country,
-    ) -> impl Iterator<
-        Item = (
-            &'a Eu4Date,
-            &'a CountryEvent,
-            Option<(&'a Monarch, Option<RulerRegency>)>,
-        ),
-    > {
+    ) -> impl Iterator<Item = (&'a Eu4Date, &'a CountryEvent)> {
         let mut reigning = None;
-        country.history.events.iter().map(move |(date, event)| {
-            let accession = match event {
-                CountryEvent::Union(id) if reigning == Some(*id) => None,
-                _ => self.accession(event),
+        let events = country.history.events.iter();
+        events.filter_map(move |(date, event)| {
+            let event = match event {
+                CountryEvent::Union(id) if reigning == Some(*id) => return None,
+                CountryEvent::Union(id) => {
+                    let countries = self.query.save().game.countries.iter();
+                    countries
+                        .flat_map(|(_tag, country)| &country.history.events)
+                        .map(|(_date, event)| event)
+                        .find(|event| accession(event).is_some_and(|x| x.id.id == *id))?
+                }
+                _ => event,
             };
-            if let Some((monarch, _)) = &accession {
+            if let Some(monarch) = accession(event) {
                 reigning = Some(monarch.id.id);
             }
-            (date, event, accession)
+            Some((date, event))
         })
     }
 
@@ -617,90 +596,99 @@ impl Eu4Workspace<'_> {
         let mut total_month_mil = 0;
         let mut total_months = 0;
 
-        for (date, event, accession) in self.successions(country) {
-            match (event, accession) {
-                (_, Some((x, regency))) if monarch_ids.contains(&x.id.id) => {
-                    if let Some((prev_start_date, prev_monarch)) = prev.take() {
-                        let death_date = *date;
+        for (date, event) in self.successions(country) {
+            // we exclude heirs and queens (before they've become monarch heirs and monarch consorts)
+            match event {
+                CountryEvent::Monarch(x)
+                | CountryEvent::MonarchHeir(x)
+                | CountryEvent::MonarchForeignHeir(x)
+                | CountryEvent::MonarchConsort(x) => {
+                    if monarch_ids.contains(&x.id.id) {
+                        if let Some((prev_start_date, prev_monarch)) = prev.take() {
+                            let death_date = *date;
 
-                        let months = (i32::from(death_date.year()) * 12
-                            + i32::from(death_date.month()))
-                            - (i32::from(prev_start_date.year()) * 12
-                                + i32::from(prev_start_date.month()));
+                            let months = (i32::from(death_date.year()) * 12
+                                + i32::from(death_date.month()))
+                                - (i32::from(prev_start_date.year()) * 12
+                                    + i32::from(prev_start_date.month()));
 
-                        if *date > self.query.save().game.start_date {
-                            total_months += months;
-                            total_adm += u32::from(prev_monarch.adm);
-                            total_dip += u32::from(prev_monarch.dip);
-                            total_mil += u32::from(prev_monarch.mil);
-                            total_month_adm += months * i32::from(prev_monarch.adm);
-                            total_month_dip += months * i32::from(prev_monarch.dip);
-                            total_month_mil += months * i32::from(prev_monarch.mil);
+                            if *date > self.query.save().game.start_date {
+                                total_months += months;
+                                total_adm += u32::from(prev_monarch.adm);
+                                total_dip += u32::from(prev_monarch.dip);
+                                total_mil += u32::from(prev_monarch.mil);
+                                total_month_adm += months * i32::from(prev_monarch.adm);
+                                total_month_dip += months * i32::from(prev_monarch.dip);
+                                total_month_mil += months * i32::from(prev_monarch.mil);
 
-                            let rulers = f64::from(result.len() as u32 + 1);
-                            let avg_adm = f64::from(total_adm) / rulers;
-                            let avg_dip = f64::from(total_dip) / rulers;
-                            let avg_mil = f64::from(total_mil) / rulers;
-                            let add_monarch = RunningMonarch {
-                                reign: months,
-                                end: Some(date.iso_8601().to_string()),
-                                avg_adm,
-                                avg_dip,
-                                avg_mil,
-                                avg_dur_adm: reign_weighted_average(
-                                    total_month_adm,
-                                    total_months,
+                                let rulers = f64::from(result.len() as u32 + 1);
+                                let avg_adm = f64::from(total_adm) / rulers;
+                                let avg_dip = f64::from(total_dip) / rulers;
+                                let avg_mil = f64::from(total_mil) / rulers;
+                                let add_monarch = RunningMonarch {
+                                    reign: months,
+                                    end: Some(date.iso_8601().to_string()),
                                     avg_adm,
-                                ),
-                                avg_dur_dip: reign_weighted_average(
-                                    total_month_dip,
-                                    total_months,
                                     avg_dip,
-                                ),
-                                avg_dur_mil: reign_weighted_average(
-                                    total_month_mil,
-                                    total_months,
                                     avg_mil,
-                                ),
-                                ..prev_monarch
-                            };
-                            result.push(add_monarch);
+                                    avg_dur_adm: reign_weighted_average(
+                                        total_month_adm,
+                                        total_months,
+                                        avg_adm,
+                                    ),
+                                    avg_dur_dip: reign_weighted_average(
+                                        total_month_dip,
+                                        total_months,
+                                        avg_dip,
+                                    ),
+                                    avg_dur_mil: reign_weighted_average(
+                                        total_month_mil,
+                                        total_months,
+                                        avg_mil,
+                                    ),
+                                    ..prev_monarch
+                                };
+                                result.push(add_monarch);
+                            }
                         }
+
+                        let start_date = date.max(&self.query.save().game.start_date);
+
+                        let tmp_monarch = RunningMonarch {
+                            name: x.name.clone(),
+                            start: start_date.iso_8601().to_string(),
+                            country: self.localize_tag(x.country),
+                            end: None,
+                            personalities: x
+                                .personalities
+                                .iter()
+                                .map(|(personality, _)| LocalizedObj {
+                                    id: personality.clone(),
+                                    name: self.game.localize_personality(personality),
+                                })
+                                .collect(),
+                            failed_heirs: failed_heirs.clone(),
+                            adm: x.adm as u16,
+                            dip: x.dip as u16,
+                            mil: x.mil as u16,
+                            avg_adm: 0.0,
+                            avg_dip: 0.0,
+                            avg_mil: 0.0,
+                            avg_dur_adm: 0.0,
+                            avg_dur_dip: 0.0,
+                            avg_dur_mil: 0.0,
+                            reign: 0,
+                            regency: ruler_regency(
+                                x,
+                                matches!(event, CountryEvent::MonarchConsort(_)),
+                            ),
+                        };
+
+                        prev = Some((start_date, tmp_monarch));
+                        failed_heirs.clear();
                     }
-
-                    let start_date = date.max(&self.query.save().game.start_date);
-
-                    let tmp_monarch = RunningMonarch {
-                        name: x.name.clone(),
-                        start: start_date.iso_8601().to_string(),
-                        country: self.localize_tag(x.country),
-                        end: None,
-                        personalities: x
-                            .personalities
-                            .iter()
-                            .map(|(personality, _)| LocalizedObj {
-                                id: personality.clone(),
-                                name: self.game.localize_personality(personality),
-                            })
-                            .collect(),
-                        failed_heirs: failed_heirs.clone(),
-                        adm: x.adm as u16,
-                        dip: x.dip as u16,
-                        mil: x.mil as u16,
-                        avg_adm: 0.0,
-                        avg_dip: 0.0,
-                        avg_mil: 0.0,
-                        avg_dur_adm: 0.0,
-                        avg_dur_dip: 0.0,
-                        avg_dur_mil: 0.0,
-                        reign: 0,
-                        regency,
-                    };
-
-                    prev = Some((start_date, tmp_monarch));
-                    failed_heirs.clear();
                 }
-                (CountryEvent::Heir(heir), _) if !monarch_ids.contains(&heir.id.id) => {
+                CountryEvent::Heir(heir) if !monarch_ids.contains(&heir.id.id) => {
                     failed_heirs.push(FailedHeir {
                         name: heir.name.clone(),
                         country: self.localize_tag(heir.country),
@@ -2001,6 +1989,18 @@ impl Eu4Workspace<'_> {
             admirals,
             explorers,
         }
+    }
+}
+
+/// The monarch that an event put on the throne, not one that became an heir or
+/// a consort.
+fn accession(event: &CountryEvent) -> Option<&Monarch> {
+    match event {
+        CountryEvent::Monarch(x)
+        | CountryEvent::MonarchHeir(x)
+        | CountryEvent::MonarchForeignHeir(x)
+        | CountryEvent::MonarchConsort(x) => Some(x),
+        _ => None,
     }
 }
 
