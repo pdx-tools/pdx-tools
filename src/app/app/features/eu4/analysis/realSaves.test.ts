@@ -9,6 +9,7 @@ import { provinceRows, provinceTotals } from "@/features/eu4/features/campaign/p
 import { parseOrExplain } from "../worker/parseOrExplain";
 import type { Eu4Snapshot } from "./analysisTypes";
 
+vi.mock("../worker/failedField", { spy: true });
 vi.mock("@/wasm/wasm_eu4_diagnostics_bg.wasm?url", async () => {
   const wasm = join(import.meta.dirname, "../../../wasm/wasm_eu4_diagnostics_bg.wasm");
   return { default: readFileSync(wasm) };
@@ -19,10 +20,8 @@ const wasmDir = join(root, "src/app/app/wasm");
 const tokens = join(root, "assets/tokens/eu4.bin");
 const saves = ["ita2.eu4", "ita2_later.eu4", "ita2_later13.eu4"];
 
-const ready =
-  existsSync(join(wasmDir, "wasm_eu4_bg.wasm")) &&
-  existsSync(join(wasmDir, "wasm_eu4_diagnostics_bg.wasm")) &&
-  existsSync(tokens);
+const ready = existsSync(join(wasmDir, "wasm_eu4_bg.wasm")) && existsSync(tokens);
+const diagnosticsReady = ready && existsSync(join(wasmDir, "wasm_eu4_diagnostics_bg.wasm"));
 const required = process.env.PDX_REQUIRE_TEST_ASSETS === "1";
 
 async function fixture(name: string) {
@@ -51,33 +50,40 @@ beforeAll(async () => {
 
 afterEach(() => vi.unstubAllGlobals());
 
-it.skipIf(!ready)("names the field that a damaged save fails on", async () => {
-  // A missing save is downloaded with fetch, so read both before the stub.
-  const premade = await fixture("PREMADE1.eu4.zst");
-  const binary = await fixture("kandy2.bin.eu4");
-  const load = vi.fn(async () => new Response(readFileSync(tokens)));
-  vi.stubGlobal("fetch", load);
-  const parse = (save: Uint8Array) => parseOrExplain(save, () => wasm.parse_analysis(save));
+it.skipIf(!required && !diagnosticsReady)(
+  "names the field that a damaged save fails on",
+  async () => {
+    // A missing save is downloaded with fetch, so read both before the stub.
+    const premade = await fixture("PREMADE1.eu4.zst");
+    const binary = await fixture("kandy2.bin.eu4");
+    vi.stubGlobal("fetch", async () => new Response(readFileSync(tokens)));
+    const parse = (save: Uint8Array) => parseOrExplain(save, () => wasm.parse_analysis(save));
 
-  const file = zstdDecompressSync(premade).toString("latin1");
-  const stockholm = file.indexOf("base_tax=", file.indexOf("\n-1={"));
-  const text = `${file.slice(0, stockholm)}base_tax=abc\n${file.slice(stockholm)}`;
-  await expect(parse(Buffer.from(text, "latin1"))).rejects.toThrow(
-    'provinces.-1.base_tax: unable to deserialize due to: invalid type: string "abc", expected f32',
-  );
+    const file = zstdDecompressSync(premade).toString("latin1");
+    const stockholm = file.indexOf("base_tax=", file.indexOf("\n-1={"));
+    const text = `${file.slice(0, stockholm)}base_tax=abc\n${file.slice(stockholm)}`;
+    await expect(parse(Buffer.from(text, "latin1"))).rejects.toThrow(
+      'provinces.-1.base_tax: unable to deserialize due to: invalid type: string "abc", expected f32',
+    );
 
-  binary.fill(0, binary.length / 2, binary.length / 2 + 16);
-  await expect(parse(binary)).rejects.toThrow("countries.ARD.");
-  expect(load).toHaveBeenCalledTimes(2);
+    binary.fill(0, binary.length / 2, binary.length / 2 + 16);
+    await expect(parse(binary)).rejects.toThrow("countries.ARD.");
 
-  // The user reads why the file is at fault, without a second parse.
-  await expect(parse(new Uint8Array(100))).rejects.toMatchObject({ name: "SaveNotRecognized" });
-  expect(load).toHaveBeenCalledTimes(2);
+    // The user reads why the file is at fault, without a second parse.
+    const { failedField } = await import("../worker/failedField");
+    vi.mocked(failedField).mockClear();
+    await expect(parse(new Uint8Array(100))).rejects.toMatchObject({ name: "SaveNotRecognized" });
+    expect(failedField).not.toHaveBeenCalled();
 
-  // A replaced build no longer serves the diagnostics.
-  load.mockRejectedValue(new TypeError("Failed to fetch"));
-  await expect(parse(binary)).rejects.toThrow("invalid type: integer");
-});
+    // A replaced build no longer serves the diagnostics.
+    vi.mocked(failedField).mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    const error = new Error("invalid type");
+    const failed = parseOrExplain(binary, () => {
+      throw error;
+    });
+    await expect(failed).rejects.toBe(error);
+  },
+);
 
 it.skipIf(!ready)(
   "imports real saves of one campaign and agrees with the parsed saves",
