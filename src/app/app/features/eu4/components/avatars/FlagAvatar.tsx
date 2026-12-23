@@ -1,5 +1,5 @@
 import React, { createContext, useContext } from "react";
-import { useColonialOverlord, useEu4Actions, useInEu4Analysis } from "../../store";
+import { useColonialOverlord, useEu4Actions, useInEu4Analysis } from "../../store/context";
 import { Tooltip } from "@/components/Tooltip";
 import { cx } from "class-variance-authority";
 import { Button } from "@/components/Button";
