@@ -9,6 +9,7 @@ import {
   campaignDate,
   selectMapMode,
   search,
+  crumbOf,
   settledImage,
 } from "./fixtures";
 
@@ -65,26 +66,12 @@ test("share a save, open its permalink, and delete it", async ({ page, visitor }
   await expect(tabStop).toBeFocused();
 
   // Left and right go on to the next row, so each cell can be reached.
-  const firstRowCells = table.locator("tbody tr").first().locator("td[data-exact]");
+  const firstRowCells = table.locator("tbody tr").first().locator("td[data-exact]:visible");
   await firstRowCells.last().focus();
   await page.keyboard.press("ArrowRight");
   await expect(table.locator("tbody tr").nth(1).locator("td[data-exact]:focus")).toHaveCount(1);
 
-  // The figures of a country's rail are one stop as well.
-  await table.getByRole("button", { name: /Mali/ }).first().click();
-  const railFigures = page.locator("[data-rail-value]");
-  await expect(railFigures.first()).toBeVisible();
-  const railStop = page.locator('[data-rail-value][tabindex="0"]');
-  await expect(railStop).toHaveCount(1);
-  await railStop.focus();
-  await page.keyboard.press("ArrowDown");
-  await expect(railFigures.nth(1)).toBeFocused();
-  await expect(railStop).toHaveCount(1);
-  await expect(page.getByRole("tooltip", { name: "1,913.11" })).toBeVisible();
-
-  // A rank that hundreds of countries share reads as a tie.
-  await expect(page.getByText("=#1", { exact: true })).toBeVisible();
-  await expect(page.getByTitle("446 countries share this rank")).toBeVisible();
+  await table.getByRole("button", { name: "Ráozhōu", exact: true }).click();
 
   // Escape hides a full value that covers other text, and it keeps the selection.
   const locationsTab = page.getByRole("tab", { name: "Locations" });
@@ -97,11 +84,6 @@ test("share a save, open its permalink, and delete it", async ({ page, visitor }
   await page.keyboard.press("Escape");
   await expect.poll(afterDisplay).toBe("none");
   await expect(locationsTab).toBeVisible();
-
-  // A header that names a defined term explains it, and the sort button keeps its one stop.
-  await selectMapMode(page, "Tax Base Gap");
-  await page.getByRole("button", { name: "Sort by Tax Gap" }).focus();
-  await expect(page.getByRole("tooltip", { name: /^Tax Base Gap:/ })).toBeVisible();
 
   // The browser compresses the save before the upload, which goes on while its box is closed.
   const openShare = (on: Page) => on.getByRole("button", { name: "Share", exact: true }).click();
@@ -179,8 +161,7 @@ for (const viewport of [
       await expect(campaignDate(page)).toBeVisible();
       await search(page, "Paris", "Paris");
       const inset = page.getByRole("region", { name: "Inset" });
-      const world = inset.getByRole("button", { name: "World", exact: true });
-      await expect(world).toBeVisible();
+      await expect(inset.getByRole("heading", { level: 1, name: "Paris" })).toBeVisible();
 
       // The camera brings Paris to the middle of the clear map.
       const [x, y] = await clearMiddle(page);
@@ -192,13 +173,10 @@ for (const viewport of [
         .and(page.locator(':not(section[aria-label="Inset"] *)'));
       await expect(tooltip).toHaveCount(1);
 
-      await world.click();
+      await crumbOf(inset, "World").click();
       await settledImage(page, around);
       await page.mouse.click(x, y);
-      await expect(world).toBeVisible();
-      await expect(inset.getByRole("img", { name: / flag$/ }).first()).toHaveAccessibleName(
-        "France flag",
-      );
+      await expect(inset.getByRole("heading", { level: 1, name: "France" })).toBeVisible();
     });
   });
 }

@@ -1,5 +1,5 @@
 import { test as base, expect } from "@playwright/test";
-import type { Browser, Page } from "@playwright/test";
+import type { Browser, Locator, Page } from "@playwright/test";
 import { resetDb, saveFixture } from "../tests/support";
 
 /** Use the file input because tests cannot operate the native file picker. */
@@ -97,16 +97,27 @@ export async function search(page: Page, query: string, option: string | RegExp)
   await expect(page.getByPlaceholder("Search countries or locations...")).toBeHidden();
 }
 
-/** A clip of the page, once the map in it has stopped changing. */
+/** A step of the path above the panel, whose tables have buttons of the same names. */
+export function crumbOf(inset: Locator, name: string) {
+  return inset
+    .locator("button:not(article *)")
+    .and(inset.getByRole("button", { name, exact: true }));
+}
+
+/**
+ * A clip of the page, once the map in it has stopped changing. The map draws in
+ * its own time, so after a change give the image that it should no longer be.
+ */
 export async function settledImage(
   page: Page,
   clip: { x: number; y: number; width: number; height: number },
+  unlike?: Buffer,
 ) {
   let image = await page.screenshot({ clip });
   await expect
     .poll(async () => {
       const next = await page.screenshot({ clip });
-      const settled = next.equals(image);
+      const settled = next.equals(image) && !(unlike && next.equals(unlike));
       image = next;
       return settled;
     })
