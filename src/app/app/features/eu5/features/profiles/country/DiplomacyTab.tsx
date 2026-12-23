@@ -25,6 +25,7 @@ const PLURAL: Partial<Record<DiplomacySubjectType, string>> = {
   March: "Marches",
   "Hanseatic Member": "Hanseatic Members",
   "Maha Samanta": "Maha Samantas",
+  "Imperial Free City": "Imperial Free Cities",
 };
 
 function pluralize(type: DiplomacySubjectType, count: number): string {

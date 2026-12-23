@@ -262,14 +262,14 @@ impl<'bump> Eu5Workspace<'bump> {
         let by_source_recorded = gamestate
             .market_manager
             .database
-            .iter_with_id()
-            .flat_map(|(_, market)| market.goods.iter())
+            .values()
+            .flat_map(|market| market.goods.iter())
             .any(|good| !good.production_supplied.is_empty());
         let recorded =
             countries_recorded && provinces_recorded && pops_recorded && by_source_recorded;
 
         let mut markets: Vec<MarketProduction> = Vec::new();
-        for (market_id, market) in gamestate.market_manager.database.iter_with_id() {
+        for (market_id, market) in gamestate.market_manager.database.iter() {
             let mut cells: Vec<GoodCell> = Vec::new();
             for market_good in market.goods {
                 let units = market_good

@@ -471,7 +471,7 @@ pub fn extract(game: &Gamestate<'_>) -> Result<MapProjection, MapProjectionError
         religions.row(id.value(), || {
             [game
                 .religion_manager
-                .lookup(id)
+                .get(id)
                 .map(|r| GpuColor::from(r.color.0).packed())
                 .unwrap_or(GpuColor::DEBUG.packed())]
         })
@@ -535,7 +535,7 @@ pub fn extract(game: &Gamestate<'_>) -> Result<MapProjection, MapProjectionError
                 .get(id)
                 .and_then(|idx| game.countries.index(idx).data())
                 .and_then(|c| c.primary_religion)
-                .filter(|id| game.religion_manager.lookup(*id).is_some());
+                .filter(|id| game.religion_manager.get(*id).is_some());
             // The table keeps the religion ID, and the religion gets a row.
             if let Some(primary) = primary {
                 religion(primary)?;

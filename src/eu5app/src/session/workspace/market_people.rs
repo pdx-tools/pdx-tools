@@ -87,7 +87,7 @@ impl Eu5Workspace<'_> {
     fn count_market_people(&self) -> Vec<Counted> {
         let mut rows = Vec::new();
         let mut row_of: FxHashMap<MarketId, usize> = FxHashMap::default();
-        for (market_id, market) in self.gamestate.market_manager.database.iter_with_id() {
+        for (market_id, market) in self.gamestate.market_manager.database.iter() {
             let Some(center_idx) = self.gamestate.locations.get(market.center) else {
                 continue;
             };
@@ -108,7 +108,7 @@ impl Eu5Workspace<'_> {
             let people = &mut rows[*row].people;
             let owned = loc.owner.real_id().is_some();
             for &pop_id in loc.population.pops {
-                let Some(pop) = self.gamestate.population.database.lookup(pop_id) else {
+                let Some(pop) = self.gamestate.population.database.get(pop_id) else {
                     continue;
                 };
                 let count = pop_people(pop.size);

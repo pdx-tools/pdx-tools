@@ -397,7 +397,7 @@ pub fn map_modes_paint_their_save_field(ws: &mut Eu5Workspace) {
         let (r, g, b) = color.rgb();
         [r, g, b]
     };
-    let religion_color = |religion| game.religion_manager.lookup(religion).map(|r| r.color.0);
+    let religion_color = |religion| game.religion_manager.get(religion).map(|r| r.color.0);
     for entry in game.locations.iter() {
         let location = entry.location();
         let terrain = ws.location_terrain(entry.idx());
@@ -586,7 +586,7 @@ pub fn country_profiles_follow_the_save(
     let game = ws.gamestate();
     let land = land_by_owner(game);
     let mut loans = HashMap::<CountryId, f64>::new();
-    for loan in game.loan_manager.database.iter() {
+    for loan in game.loan_manager.database.values() {
         *loans.entry(loan.borrower).or_default() -= loan.amount;
         if !loan.lender.is_dummy() {
             *loans.entry(loan.lender).or_default() += loan.amount;

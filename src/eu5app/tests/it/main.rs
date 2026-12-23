@@ -55,7 +55,7 @@ fn find_owned_market_anchor(workspace: &Eu5Workspace) -> Option<(MarketId, Locat
         .gamestate()
         .market_manager
         .database
-        .iter_with_id()
+        .iter()
         .find_map(|(id, market)| {
             let idx = workspace.gamestate().locations.get(market.center)?;
             let loc = workspace.gamestate().locations.index(idx).location();
@@ -452,7 +452,7 @@ fn production_matches_the_markets(
         }
     }
     let mut clay_rates: Vec<f64> = Vec::new();
-    for (market_id, market) in gamestate.market_manager.database.iter_with_id() {
+    for (market_id, market) in gamestate.market_manager.database.iter() {
         let unemployed = market_unemployed
             .get(&market_id.value())
             .copied()

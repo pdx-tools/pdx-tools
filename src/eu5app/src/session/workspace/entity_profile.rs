@@ -217,7 +217,7 @@ impl<'bump> Eu5Workspace<'bump> {
             }
 
             for &pop_id in loc.population.pops {
-                let Some(pop) = self.gamestate.population.database.lookup(pop_id) else {
+                let Some(pop) = self.gamestate.population.database.get(pop_id) else {
                     continue;
                 };
                 if let Some(type_idx) = pop_type_index(pop.kind) {
@@ -318,13 +318,13 @@ impl<'bump> Eu5Workspace<'bump> {
         lit_weighted: f64,
     ) -> LocationPopRow {
         let culture_color_hex = culture_id
-            .and_then(|cid| self.gamestate.culture_manager.lookup(cid))
+            .and_then(|cid| self.gamestate.culture_manager.get(cid))
             .map(|c| crate::Srgb(c.color.0))
             .unwrap_or(crate::Srgb([0x80, 0x80, 0x80]));
         let religion_color_hex = self
             .gamestate
             .religion_manager
-            .lookup(religion_id)
+            .get(religion_id)
             .map(|r| crate::Srgb(r.color.0))
             .unwrap_or(crate::Srgb([0x80, 0x80, 0x80]));
         let (satisfaction, literacy) = if size > 0 {
@@ -380,7 +380,7 @@ impl<'bump> Eu5Workspace<'bump> {
         // Principal lent out minus principal borrowed. A loan from an estate or
         // bank has no lender, so only the borrower side is recorded.
         let mut loan_balances: FnvHashMap<CountryIdx, f64> = FnvHashMap::default();
-        for loan in self.gamestate.loan_manager.database.iter() {
+        for loan in self.gamestate.loan_manager.database.values() {
             if let Some(idx) = self.gamestate.countries.get(loan.borrower) {
                 *loan_balances.entry(idx).or_insert(0.0) -= loan.amount;
             }
@@ -591,7 +591,7 @@ impl<'bump> Eu5Workspace<'bump> {
             }
 
             for &pop_id in loc.population.pops {
-                if let Some(pop) = self.gamestate.population.database.lookup(pop_id) {
+                if let Some(pop) = self.gamestate.population.database.get(pop_id) {
                     let pop_size = pop_people(pop.size);
                     by_religion.entry(pop.religion).or_default().population += pop_size;
                 }
@@ -601,7 +601,7 @@ impl<'bump> Eu5Workspace<'bump> {
         let mut rows: Vec<ReligionShare> = by_religion
             .into_iter()
             .filter_map(|(rid, agg)| {
-                let rel = self.gamestate.religion_manager.lookup(rid)?;
+                let rel = self.gamestate.religion_manager.get(rid)?;
                 let color_hex = crate::Srgb(rel.color.0);
                 Some(ReligionShare {
                     religion: rid,
@@ -961,7 +961,7 @@ impl<'bump> Eu5Workspace<'bump> {
             PopAgg,
         > = HashMap::new();
         for &pop_id in loc.population.pops {
-            let Some(pop) = self.gamestate.population.database.lookup(pop_id) else {
+            let Some(pop) = self.gamestate.population.database.get(pop_id) else {
                 continue;
             };
             let pop_size = pop_people(pop.size);
@@ -1070,7 +1070,7 @@ impl<'bump> Eu5Workspace<'bump> {
         )
     }
 
-    fn diplomatic_relations(&self) -> FxHashMap<CountryIdx, &CountryDiplomacy> {
+    fn diplomatic_relations(&self) -> FxHashMap<CountryIdx, &CountryDiplomacy<'_>> {
         let mut result = FxHashMap::default();
         for entry in self.gamestate.diplomacy_manager.entries() {
             let Some(country_idx) = self.gamestate.countries.get(entry.country) else {
@@ -1104,6 +1104,11 @@ fn into_profile_subject_type(t: SaveDiplomacySubjectType) -> DiplomacySubjectTyp
         SaveDiplomacySubjectType::ColonialNation => DiplomacySubjectType::ColonialNation,
         SaveDiplomacySubjectType::Conquistador => DiplomacySubjectType::Conquistador,
         SaveDiplomacySubjectType::TradeCompany => DiplomacySubjectType::TradeCompany,
+        SaveDiplomacySubjectType::Secessionists => DiplomacySubjectType::Secessionists,
+        SaveDiplomacySubjectType::StateBank => DiplomacySubjectType::StateBank,
+        SaveDiplomacySubjectType::Pronoia => DiplomacySubjectType::Pronoia,
+        SaveDiplomacySubjectType::FamilialGovernor => DiplomacySubjectType::FamilialGovernor,
+        SaveDiplomacySubjectType::ImperialFreeCity => DiplomacySubjectType::ImperialFreeCity,
         SaveDiplomacySubjectType::Other => DiplomacySubjectType::Other,
     }
 }
