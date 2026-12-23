@@ -117,7 +117,7 @@ impl LocationValues for LiveValues<'_, '_> {
 
     fn religion_color(&self, idx: LocationIdx) -> Option<GpuColor> {
         let religion = self.location(idx).religion?;
-        let religion = self.workspace.gamestate.religion_manager.lookup(religion);
+        let religion = self.workspace.gamestate.religion_manager.get(religion);
         Some(religion.map_or(GpuColor::DEBUG, |religion| GpuColor::from(religion.color.0)))
     }
 
@@ -125,7 +125,7 @@ impl LocationValues for LiveValues<'_, '_> {
         let game = &self.workspace.gamestate;
         let country_idx = game.countries.get(self.location(idx).owner)?;
         let religion = game.countries.index(country_idx).data()?.primary_religion?;
-        let religion = game.religion_manager.lookup(religion)?;
+        let religion = game.religion_manager.get(religion)?;
         Some(GpuColor::from(religion.color.0))
     }
 
@@ -286,7 +286,7 @@ impl<'bump> Eu5Workspace<'bump> {
                 .gamestate
                 .market_manager
                 .database
-                .iter_with_id()
+                .iter()
                 .map(|(id, market)| {
                     let center = self.gamestate.locations.get(market.center);
                     let color = GpuColor::from(market.color.0);

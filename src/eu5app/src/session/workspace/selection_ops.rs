@@ -241,7 +241,7 @@ impl<'bump> Eu5Workspace<'bump> {
         self.gamestate
             .market_manager
             .database
-            .iter_with_id()
+            .iter()
             .find(|(_, m)| m.center == center)
             .map(|(id, _)| id)
     }

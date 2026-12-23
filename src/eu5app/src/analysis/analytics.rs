@@ -579,7 +579,7 @@ impl Analytics {
         let mut market_centers = HashMap::<MarketId, LocationId>::new();
         let mut seen_centers = HashSet::<LocationId>::new();
         let mut raw_market_goods = BTreeMap::<(&str, MarketId), MarketGoodValues>::new();
-        for (market_id, market) in game.market_manager.database.iter_with_id() {
+        for (market_id, market) in game.market_manager.database.iter() {
             if game.locations.get(market.center).is_none() || !seen_centers.insert(market.center) {
                 continue;
             }
@@ -642,12 +642,12 @@ impl Analytics {
             let mut location_pop = 0.0;
             location_religions.clear();
             for &id in location.population.pops {
-                let Some(pop) = game.population.database.lookup(id) else {
+                let Some(pop) = game.population.database.get(id) else {
                     continue;
                 };
                 let size = (pop.size * POP_SIZE_SCALE).floor();
                 location_pop += size;
-                if game.religion_manager.lookup(pop.religion).is_some() {
+                if game.religion_manager.get(pop.religion).is_some() {
                     let size = finite(size).unwrap_or(0.0);
                     if size > 0.0 {
                         match location_religions
@@ -788,7 +788,7 @@ impl Analytics {
         // Key the breakdowns by text. Two save keys with one text add up.
         let mut religion_texts = BTreeMap::<(CountryId, &str), f64>::new();
         for ((country, id), size) in religions {
-            if let Some(religion) = game.religion_manager.lookup(id) {
+            if let Some(religion) = game.religion_manager.get(id) {
                 *religion_texts
                     .entry((country, religion.key.to_str()))
                     .or_default() += size;

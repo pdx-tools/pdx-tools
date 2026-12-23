@@ -362,7 +362,7 @@ fn world_country_and_market_history_agree_with_parsed_saves() {
             }
         }
         let mut snapshot_prices = BTreeMap::new();
-        for market in markets.database.iter() {
+        for market in markets.database.values() {
             for good in market.goods {
                 let key = (market.center.value(), good.good.to_str().to_owned());
                 snapshot_prices.insert(key, f64::from(good.price as f32));

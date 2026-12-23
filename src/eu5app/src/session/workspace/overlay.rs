@@ -587,7 +587,7 @@ impl<'bump> Eu5Workspace<'bump> {
             std::collections::BinaryHeap::new();
 
         // Iterate through all markets
-        for market in self.gamestate.market_manager.database.iter() {
+        for market in self.gamestate.market_manager.database.values() {
             let Some(center_idx) = self.gamestate.locations.get(market.center) else {
                 continue;
             };

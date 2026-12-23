@@ -865,7 +865,7 @@ impl<'bump> Eu5Workspace<'bump> {
 
         let lookup_center_idx = |center: LocationId| self.gamestate.locations.get(center);
 
-        for (market_id, market) in self.gamestate.market_manager.database.iter_with_id() {
+        for (market_id, market) in self.gamestate.market_manager.database.iter() {
             let Some(center_idx) = lookup_center_idx(market.center) else {
                 continue;
             };
@@ -1371,7 +1371,7 @@ impl<'bump> Eu5Workspace<'bump> {
             }
             let in_scope = is_empty || self.selection_state.contains(idx);
             for &pop_id in loc.population.pops {
-                let Some(pop) = self.gamestate.population.database.lookup(pop_id) else {
+                let Some(pop) = self.gamestate.population.database.get(pop_id) else {
                     continue;
                 };
                 let Some(type_idx) = pop_type_index(pop.kind) else {
@@ -1639,7 +1639,7 @@ impl<'bump> Eu5Workspace<'bump> {
             });
 
             for &pop_id in loc.population.pops {
-                let Some(pop) = self.gamestate.population.database.lookup(pop_id) else {
+                let Some(pop) = self.gamestate.population.database.get(pop_id) else {
                     continue;
                 };
 
@@ -1671,7 +1671,7 @@ impl<'bump> Eu5Workspace<'bump> {
         }
 
         let religion_color_hex = |rid: ReligionId| -> Option<String> {
-            let rel = self.gamestate.religion_manager.lookup(rid)?;
+            let rel = self.gamestate.religion_manager.get(rid)?;
             Some(format!(
                 "#{:02x}{:02x}{:02x}",
                 rel.color.0[0], rel.color.0[1], rel.color.0[2]

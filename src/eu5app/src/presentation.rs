@@ -937,7 +937,7 @@ impl Present for ReligionId {
     type Output = Localized<String>;
 
     fn present(self, ctx: &LocalizationContext<'_, '_>) -> Self::Output {
-        let Some(religion) = ctx.gamestate.religion_manager.lookup(self) else {
+        let Some(religion) = ctx.gamestate.religion_manager.get(self) else {
             let fallback = format!("religion_{}", self.value());
             return Localized::new(fallback.clone(), fallback);
         };
@@ -970,7 +970,7 @@ impl Present for CultureId {
     type Output = Localized<String>;
 
     fn present(self, ctx: &LocalizationContext<'_, '_>) -> Self::Output {
-        let Some(culture) = ctx.gamestate.culture_manager.lookup(self) else {
+        let Some(culture) = ctx.gamestate.culture_manager.get(self) else {
             let fallback = format!("culture_{}", self.value());
             return Localized::new(fallback.clone(), fallback);
         };

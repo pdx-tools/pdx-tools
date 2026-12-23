@@ -221,6 +221,15 @@ pub enum DiplomacySubjectType {
     Conquistador,
     #[serde(rename = "Trade Company")]
     TradeCompany,
+    #[serde(rename = "Secessionist")]
+    Secessionists,
+    #[serde(rename = "State Bank")]
+    StateBank,
+    Pronoia,
+    #[serde(rename = "Familial Governor")]
+    FamilialGovernor,
+    #[serde(rename = "Imperial Free City")]
+    ImperialFreeCity,
     #[serde(rename = "Subject")]
     Other,
 }
