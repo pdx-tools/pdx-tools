@@ -1,12 +1,11 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect } from "react";
 import { useAsyncError } from "react-router";
 import { cx } from "class-variance-authority";
 import ExclamationTriangleIcon from "@heroicons/react/24/outline/ExclamationTriangleIcon";
 import { Button } from "@/components/Button";
 import { Collapsible } from "@/components/Collapsible";
-import { captureException } from "@/lib/captureException";
+import { captureException, isAssetLoadFailure } from "@/lib/captureException";
 import { getErrorMessage } from "@/lib/getErrorMessage";
-import { checkStaleVersion, isStaleVersion } from "@/lib/staleVersion";
 import { DISCORD_INVITE_URL } from "@/lib/links";
 import { Link } from "@/components/Link";
 import { DiscordIcon, GithubIcon } from "@/components/icons";
@@ -40,28 +39,26 @@ const SUPPORT_LINKS = [
 ];
 
 /**
- * Show an error and a way out of it. When a deploy has replaced this build,
- * that is a reload: a retry would ask for the same removed assets.
+ * Show an error and a way out of it. For code or data that did not load, that
+ * is a reload: `lazy` keeps a failed import, so rendering again cannot help.
  */
-export const ErrorDisplay = (props: ErrorDisplayProps) => {
-  const { error, className } = props;
-  const [stale, setStale] = useState(isStaleVersion);
-  useEffect(() => {
-    if (error) void checkStaleVersion().then(setStale);
-  }, [error]);
-
-  if (!error || !stale) return <ErrorCard {...props} />;
-  return (
+export const ErrorDisplay = (props: ErrorDisplayProps) =>
+  isAssetLoadFailure(props.error) ? (
     <ErrorCard
-      error={error}
-      className={className}
-      title="PDX Tools was updated"
-      message={<p>Reload to continue. A save from your computer must be opened again.</p>}
+      {...props}
+      title="Part of PDX Tools did not load"
+      message={
+        <p>
+          The connection dropped or PDX Tools was updated. Reload to continue. A save from your
+          computer must be opened again.
+        </p>
+      }
       onReset={() => window.location.reload()}
       resetLabel="Reload"
     />
+  ) : (
+    <ErrorCard {...props} />
   );
-};
 
 const ErrorCard = ({
   title,

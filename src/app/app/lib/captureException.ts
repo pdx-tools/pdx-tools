@@ -29,6 +29,12 @@ const ASSET_LOAD_FAILURES = [
   /^Unable to preload CSS for /,
 ];
 
+/** Code or data of the app did not load: the network dropped, or a deploy removed it. */
+export function isAssetLoadFailure(error: unknown): boolean {
+  const message = getErrorMessage(error);
+  return ASSET_LOAD_FAILURES.some((failure) => failure.test(message));
+}
+
 /**
  * The names of errors that the user's file causes. Wasm names a save that the
  * file keeps from being read, and its message tells the user why. The server
@@ -81,8 +87,7 @@ export const captureException = (
     return undefined;
   }
 
-  const message = getErrorMessage(exception);
-  if (ASSET_LOAD_FAILURES.some((failure) => failure.test(message))) {
+  if (isAssetLoadFailure(exception)) {
     void checkStaleVersion().then((stale) => {
       if (stale) staleAssetHandler?.();
       else captureImplementation?.(exception, captureContext);
