@@ -13,8 +13,8 @@ use eu5app::insights::production::ProductionScope;
 use eu5app::map_names::{MapName, MapNames};
 use eu5app::population::PopulationHistory;
 use eu5app::{
-    Eu5SaveLoader, Eu5Workspace, LocationData, MapMode, SelectionOp, SelectionPreset, SelectionSet,
-    SelectionTarget,
+    Eu5SaveLoader, Eu5Workspace, LocationData, MapDirty, MapMode, SelectionOp, SelectionPreset,
+    SelectionSet, SelectionTarget,
 };
 use eu5save::Eu5File;
 use eu5save::hash::FnvHashSet;
@@ -806,6 +806,9 @@ fn timeline_round_trip_restores_the_live_map(ws: &mut Eu5Workspace, save_name: &
 
 /// Compare incremental timeline updates with a full map update at the same date.
 /// Each step updates locations with changed owners and the adjacent surrounded terrain.
+/// The app uploads only the buffers that a step reports, so a step that settles or
+/// abandons land must report the flags. The rest must not, because playback would then
+/// upload them on every step.
 fn incremental_timeline_steps_match_a_full_repaint(ws: &mut Eu5Workspace, save_name: &str) {
     let summary = ws.timeline_summary();
     if !summary.available {
@@ -823,12 +826,19 @@ fn incremental_timeline_steps_match_a_full_repaint(ws: &mut Eu5Workspace, save_n
         .copied()
         .filter(|&date| date < summary.end)
         .collect();
+    let mut flags = state_flags(ws).to_vec();
     for &date in past_dates.iter().chain(past_dates.iter().rev()).skip(1) {
-        ws.set_timeline_date(date);
+        let change = ws.set_timeline_date(date);
         assert!(
             !ws.is_timeline_live(),
             "{save_name}: {date:?} is a past date"
         );
+        assert_eq!(
+            change.dirty.contains(MapDirty::FLAGS),
+            state_flags(ws) != flags,
+            "{save_name}: the step to {date:?} reports whether it changed flags"
+        );
+        flags.copy_from_slice(state_flags(ws));
     }
     let incremental = utils::hash_location_arrays(ws.location_arrays());
 
@@ -838,6 +848,10 @@ fn incremental_timeline_steps_match_a_full_repaint(ws: &mut Eu5Workspace, save_n
         incremental, full,
         "{save_name}: incremental steps drift from a full repaint"
     );
+}
+
+fn state_flags<'a>(ws: &'a Eu5Workspace) -> &'a [u32] {
+    bytemuck::cast_slice(ws.location_arrays().buffers().state_flags())
 }
 
 /// The selection's target selects the same land again, for each kind of target.
