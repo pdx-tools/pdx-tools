@@ -384,7 +384,7 @@ export const CountryDetailsDescriptions = ({ details }: CountryDetailsProps) => 
 
             <div className="flex text-right">
               <NavyTraditionIcon />
-              <span className="grow">{formatInt(details.army_tradition)}</span>
+              <span className="grow">{formatInt(details.navy_tradition)}</span>
             </div>
           </div>
           <div>
