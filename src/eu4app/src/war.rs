@@ -411,15 +411,15 @@ impl Eu4Workspace<'_> {
             let resolved = self.tag_resolver.resolve(tag, date);
             resolved.map_or(tag, |x| x.stored)
         };
-        let members = |side: &WarInfoSide| {
+        let by_country = |side: &WarInfoSide| {
             let members = side.members.iter().map(|x| {
                 let tag = x.country.tag;
                 (country(tag, x.joined), tag)
             });
             members.collect::<HashMap<_, _>>()
         };
-        let attackers = members(&info.attackers);
-        let defenders = members(&info.defenders);
+        let attackers = by_country(&info.attackers);
+        let defenders = by_country(&info.defenders);
 
         let save = self.query.save();
         let provinces = &save.game.provinces;
@@ -427,11 +427,10 @@ impl Eu4Workspace<'_> {
         // province, which it can have switched since
         let taken = |change: &ProvinceOwnerChange| {
             let history = &provinces.get(&change.province)?.history;
-            let events = history.events.iter().rev();
-            let mut events = events.skip_while(|(date, _)| *date > change.date);
-            let took = events.find(
-                |(_, event)| matches!(event, ProvinceEvent::Owner(tag) if *tag == change.from),
-            );
+            let took = history.events.iter().rfind(|(date, event)| {
+                *date <= change.date
+                    && matches!(event, ProvinceEvent::Owner(tag) if *tag == change.from)
+            });
             took.map(|(date, _)| *date)
         };
 
@@ -461,7 +460,7 @@ impl Eu4Workspace<'_> {
                 Some(ProvinceOwnerChange {
                     from: *from,
                     to: *to,
-                    ..x.clone()
+                    ..*x
                 })
             });
         self.province_conquered(changes)
