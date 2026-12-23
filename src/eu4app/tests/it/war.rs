@@ -173,6 +173,13 @@ fn province_changes_at_each_peace() {
         [change(1826, "HUN", "BYZ")]
     );
 
+    // Britain ceded London, which it has held since it was England
+    let war = "Byzantine-British Imperialist War";
+    let london = change(236, "GBR", "BYZ");
+    assert!(changes(&ws.war(war).unwrap().province_changes).contains(&london));
+    let (_, (_, end)) = cards(b"ROM", war);
+    assert!(changes(&end.province_gains).contains(&london));
+
     // Lüneburg was still in the Vogtland war, whose peace ended it for all
     let (_, (date, end)) = cards(b"LUN", "Bohemian Conquest of Vogtland");
     assert_eq!(end.war_end, Some(date));
