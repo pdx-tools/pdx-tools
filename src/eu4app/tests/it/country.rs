@@ -1,6 +1,6 @@
-use crate::{parse, workspace};
+use crate::{parse, premade2_workspace, workspace};
 use eu4app::{CountryHistoryEventKind, Eu4Workspace};
-use eu4save::{CountryTag, ProvinceId};
+use eu4save::{CountryTag, PdsDate, ProvinceId};
 
 #[test]
 fn ruler_averages() {
@@ -26,7 +26,7 @@ fn ruler_averages() {
         vec![
             (
                 String::from("Charles I"),
-                560,
+                106,
                 [1.0, 3.0, 0.0],
                 [1.0, 3.0, 0.0]
             ),
@@ -34,14 +34,71 @@ fn ruler_averages() {
                 String::from("Jeanne"),
                 29,
                 [2.0, 2.5, 1.5],
-                [647.0 / 589.0, 1738.0 / 589.0, 87.0 / 589.0]
+                [193.0 / 135.0, 376.0 / 135.0, 87.0 / 135.0]
             ),
             (
                 String::from("Enguerrand de Rohan"),
                 87,
                 [8.0 / 3.0, 11.0 / 3.0, 8.0 / 3.0],
-                [995.0 / 676.0, 2260.0 / 676.0, 522.0 / 676.0]
+                [541.0 / 222.0, 898.0 / 222.0, 522.0 / 222.0]
             ),
+        ]
+    );
+}
+
+#[test]
+fn rulers_new_since_an_earlier_save_took_the_throne_after_it() {
+    if crate::skip_without_assets() {
+        return;
+    }
+    let early = workspace("ita2.eu4");
+    let late = workspace("ita2_later13.eu4");
+
+    let mut checked = 0;
+    for (tag, before) in &early.query().save().game.countries {
+        let country = late.query().save_country(tag).unwrap();
+        let new_ruler =
+            country.country.monarch.as_ref().map(|x| x.id) != before.monarch.as_ref().map(|x| x.id);
+        if before.num_of_cities == 0 || country.country.num_of_cities == 0 || !new_ruler {
+            continue;
+        }
+        let ruler = late.country_details(country).ruler;
+        if ruler.name == "Interregnum" {
+            // Poland's elected king has no entry in its history.
+            continue;
+        }
+        assert!(
+            early.meta().date <= ruler.ascended && ruler.ascended <= late.meta().date,
+            "{tag}: {} took the throne on {}",
+            ruler.name,
+            ruler.ascended.iso_8601()
+        );
+        checked += 1;
+    }
+    assert!(checked > 150);
+}
+
+#[test]
+fn active_leaders_come_first_from_the_newest() {
+    if crate::skip_without_assets() {
+        return;
+    }
+    let ws = premade2_workspace();
+    let england = ws.query().save_country(&CountryTag::new(*b"ENG")).unwrap();
+    let leaders: Vec<_> = ws
+        .country_leaders(england)
+        .into_iter()
+        .take(5)
+        .map(|x| (x.active, x.activation.unwrap().iso_8601().to_string()))
+        .collect();
+    assert_eq!(
+        leaders,
+        [
+            (true, String::from("1494-04-17")),
+            (true, String::from("1494-01-03")),
+            (true, String::from("1486-10-24")),
+            (true, String::from("1475-07-15")),
+            (false, String::from("1475-09-25")),
         ]
     );
 }

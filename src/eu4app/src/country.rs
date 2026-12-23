@@ -23,21 +23,31 @@ impl Eu4Workspace<'_> {
     pub fn country_details(&self, save_country: SaveCountry<'_>) -> CountryDetails {
         let country_tag = save_country.tag;
         let country = save_country.country;
+        // A person has an entry for becoming heir or consort, and one for each
+        // time they took the throne. The last of those began the current reign.
+        // A union's ruler may have only the entry for becoming heir here.
         let ruler = country
             .history
             .events
             .iter()
             .filter_map(|(date, event)| event.as_monarch().map(|x| (date, event, x)))
-            .find(|(_date, _event, x)| {
+            .filter(|(_date, _event, x)| {
                 country
                     .monarch
                     .as_ref()
                     .is_none_or(|ruler| ruler.id == x.id.id)
             })
+            .max_by_key(|(_date, event, _x)| {
+                matches!(
+                    event,
+                    CountryEvent::Monarch(_)
+                        | CountryEvent::MonarchHeir(_)
+                        | CountryEvent::MonarchConsort(_)
+                )
+            })
             .map(|(ascended, event, x)| CountryMonarch {
                 name: x.name.clone(),
                 ascended: *ascended,
-                reign_years: ascended.days_until(&self.query.save().meta.date) / 365,
                 age: x.birth_date.days_until(&self.query.save().meta.date) / 365,
                 culture: x
                     .culture
@@ -62,20 +72,11 @@ impl Eu4Workspace<'_> {
                 adm: x.adm as u16,
                 dip: x.dip as u16,
                 mil: x.mil as u16,
-                // The ruler's first entry may be from before they ruled, but
-                // it is a snapshot of their latest state, which is current.
-                regency: ruler_regency(
-                    x,
-                    matches!(
-                        event,
-                        CountryEvent::Queen(_) | CountryEvent::MonarchConsort(_)
-                    ),
-                ),
+                regency: ruler_regency(x, matches!(event, CountryEvent::MonarchConsort(_))),
             })
             .unwrap_or_else(|| CountryMonarch {
                 name: "Interregnum".to_string(),
                 ascended: Eu4Date::from_ymd(1, 1, 1),
-                reign_years: 0,
                 age: 0,
                 personalities: Vec::new(),
                 culture: String::from("unknown"),
@@ -664,7 +665,7 @@ impl Eu4Workspace<'_> {
                             ),
                         };
 
-                        prev = Some((date, tmp_monarch));
+                        prev = Some((start_date, tmp_monarch));
                         failed_heirs.clear();
                     }
                 }
@@ -1107,11 +1108,11 @@ impl Eu4Workspace<'_> {
             })
             .collect();
 
-        // Sort so active is first and then activation date
+        // Active leaders first, then the latest activation
         result.sort_unstable_by(|a, b| {
             b.active
                 .cmp(&a.active)
-                .then_with(|| b.activation.cmp(&b.activation))
+                .then_with(|| b.activation.cmp(&a.activation))
                 .then_with(|| a.name.cmp(&b.name))
         });
 
