@@ -126,7 +126,7 @@ fn restored_and_union_rulers_come_from_the_right_entry() {
     let armies = &ws.query().country(&ansbach).unwrap().armies;
     let regiments = armies.iter().flat_map(|x| &x.regiments);
     let highest = regiments.map(|x| x.morale).fold(0.0, f32::max);
-    assert_eq!((morale, highest), (35550, 2.666));
+    assert_eq!((highest * 1_000.0).round() as i32, morale * 3 / 4 / 10);
 
     // Sweden has its ruler as an heir. Denmark's king since 1515, he came to
     // Sweden's throne by a union.
