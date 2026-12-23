@@ -1,0 +1,442 @@
+import { useMemo } from "react";
+import type { ReactNode } from "react";
+import { startOfYear } from "@/features/timeline/date";
+import {
+  Columns,
+  countryColumn,
+  countryHead,
+  DataTable,
+  figure,
+  firstRows,
+  LocationName,
+  middleDecade,
+  Multiples,
+  ofSubjects,
+  ownerColumn,
+  Panel,
+  PanelWaiting,
+  Quiet,
+  Scatter,
+  Section,
+  Series,
+  shareHead,
+  SMALL,
+  useNarrowed,
+  useOpen,
+  useOwnCountry,
+  useRemoveCountry,
+  useSet,
+} from "../../panel";
+import type { Axis, Column } from "../../panel";
+import { useEu5GroupSave } from "../../store";
+import {
+  LOCATION_RANKS,
+  POP_TYPES,
+  popGroups,
+  recordedYears,
+  recordIn,
+  settlementsOf,
+  useScope,
+  useTables,
+} from "../../tables";
+import type { Scope, Tables } from "../../tables";
+import { laborersOf, ownedLand, viewOf } from "./figures";
+import type { Country, View } from "./figures";
+import { countryName, viewLine } from "./parts";
+
+type PopulationTables = Pick<Tables, "countries" | "locations" | "pops" | "records">;
+
+/** The countries that the world's chart draws have this many people. */
+const CHARTED = { text: "500K people", has: (c: Country) => c.people >= 5e5 };
+/** Countries with a name in the world's chart, and with a line in the record */
+const NAMED = 10;
+
+export function PopulationPanel() {
+  useSet("country", "population");
+  const tables = useTables("countries", "locations", "pops", "records");
+  const scope = useScope();
+  if (!tables || !scope) return <PanelWaiting name="Population" title="Countries" />;
+  return <Population tables={tables} scope={scope} />;
+}
+
+function Population({ tables, scope }: { tables: PopulationTables; scope: Scope }) {
+  const view = useMemo(() => viewOf(tables, scope), [tables, scope]);
+  const urban = view.land.urban.reduce((a, b) => a + b, 0);
+  return (
+    <Panel
+      name="Population"
+      scope={viewLine(view)}
+      totals={[
+        { label: "people", value: view.people, form: "people" },
+        { label: "urban", value: urban / view.people || 0, form: "percent" },
+      ]}
+    >
+      <Countries tables={tables} view={view} />
+      <Places tables={tables} view={view} />
+      {view.scope.kind === "world" && <WorldRecord records={tables.records} people={view.people} />}
+      <CountryRecords tables={tables} view={view} />
+    </Panel>
+  );
+}
+
+/** What kind of countries these are, and which earn much for their size */
+function Countries({ tables, view }: { tables: PopulationTables; view: View }) {
+  const open = useOpen();
+  const own = useOwnCountry(tables.countries, view.scope);
+  const isGroup = useEu5GroupSave();
+  const remove = useRemoveCountry(tables.countries, view.scope);
+  const isWorld = view.scope.kind === "world";
+
+  const { columns, x, y, label } = useMemo(() => {
+    const laborers = laborersOf(tables, view.scope);
+    const world = ownedLand(tables.locations, null, null).reduce(
+      (sum, row) => sum + tables.locations.people[row],
+      0,
+    );
+    const { urban, effective } = view.land;
+    const income = (c: Country) => (c.whole ? tables.countries.income[c.row] : null);
+    const people = (c: Country) => c.people;
+    const share = (c: Country) => (c.people ? laborers[c.row] / c.people : null);
+    const perMillion = (c: Country) => {
+      const ducats = income(c);
+      return ducats === null || !c.people ? null : (ducats / c.people) * 1e6;
+    };
+    const columns: Column<Country>[] = [
+      countryColumn(tables.countries, {
+        head: "Countries",
+      }),
+      {
+        key: "population",
+        head: "Population",
+        form: "people",
+        w: 1,
+        value: people,
+        sum: "add",
+        // The players' names take its place.
+        bar: isGroup ? false : undefined,
+      },
+      {
+        key: "laborers",
+        head: "Laborers",
+        form: "percent",
+        w: 1,
+        value: share,
+        floor: SMALL,
+        sum: { of: (c) => laborers[c.row], per: people },
+      },
+      {
+        key: "perMillion",
+        head: "Income per 1M",
+        form: "perMillion",
+        w: 2,
+        value: perMillion,
+        floor: SMALL,
+        sum: { of: income, per: (c) => c.people / 1e6 },
+      },
+      { key: "income", head: "Income", form: "ducats", w: 3, value: income, sum: "add" },
+      {
+        key: "share",
+        head: "% of world",
+        form: "percent",
+        w: isWorld ? 3 : 4,
+        value: (c) => c.people / world,
+        sum: "add",
+      },
+      {
+        key: "urban",
+        head: "Urban",
+        form: "percent",
+        w: isWorld ? 4 : 3,
+        value: (c) => (c.people ? urban[c.row] / c.people : null),
+        floor: SMALL,
+        sum: { of: (c) => urban[c.row], per: people },
+      },
+      {
+        key: "effective",
+        head: "Eff. dev.",
+        form: "amount",
+        w: 4,
+        value: (c) => effective[c.row],
+        sum: "add",
+      },
+    ];
+    const x: Axis<Country> = {
+      label: "% laborers",
+      short: "Laborers",
+      form: "percent",
+      partial: true,
+      value: share,
+    };
+    const y: Axis<Country> = {
+      label: "Income last month",
+      unit: "ducats",
+      per: "1M people",
+      short: "Income per 1M",
+      form: "perMillion",
+      log: true,
+      min: isWorld ? 10 : undefined,
+      value: perMillion,
+    };
+    const byPeople = view.rows.toSorted((a, b) => b.people - a.people).map(({ row }) => row);
+    return { columns, x, y, label: isWorld ? byPeople.slice(0, NAMED) : byPeople };
+  }, [tables, view, isWorld, isGroup]);
+
+  return (
+    <Columns>
+      <Scatter
+        rows={view.rows}
+        subject="country"
+        name={countryName}
+        x={x}
+        y={y}
+        label={label}
+        only={isWorld ? CHARTED : undefined}
+        missing="selected in part"
+        own={own}
+        open={open.country}
+      />
+      <DataTable
+        rows={view.rows}
+        columns={columns}
+        sort={{ key: "population" }}
+        subject="country"
+        other
+        first={firstRows(view.scope, view.rows.length)}
+        own={own}
+        remove={remove}
+      />
+    </Columns>
+  );
+}
+
+/** Who lives on some land, and where */
+function peopleOn(
+  { pops, locations }: Pick<Tables, "pops" | "locations">,
+  land: readonly number[],
+) {
+  const inside = new Set(land);
+  const isIn = (location: number) => inside.has(location);
+  return { types: popGroups(pops, "kind", isIn), settlements: settlementsOf(locations, isIn) };
+}
+
+/** Where the people of the scope live and what they are, or those of the countries that a drag left */
+function Places({ tables, view }: { tables: PopulationTables; view: View }) {
+  const narrowed = useNarrowed("country");
+  const { locations, countries } = tables;
+  const isWorld = view.scope.kind === "world";
+  const left = narrowed?.rows.size;
+  const of = ofSubjects("country", left);
+
+  const land = useMemo(
+    () => ownedLand(locations, view.scope.mask, narrowed?.rows ?? null),
+    [locations, view, narrowed],
+  );
+  const { types, settlements } = useMemo(() => peopleOn(tables, land), [tables, land]);
+  const places = useMemo(() => land.map((row) => ({ row })), [land]);
+  // What the world has stands beside a selection's share.
+  const world = useMemo(() => {
+    if (isWorld) return null;
+    return peopleOn(tables, ownedLand(tables.locations, null, null));
+  }, [tables, isWorld]);
+
+  const placeColumns = useMemo(
+    (): Column<{ row: number }>[] => [
+      {
+        key: "name",
+        head: "Locations",
+        of,
+        form: "text",
+        w: 1,
+        value: ({ row }) => locations.names[row],
+        cell: ({ row }) => (
+          <>
+            <LocationName name={locations.names[row]} row={row} />
+            <Quiet>{LOCATION_RANKS[locations.rank[row]]?.toLowerCase()}</Quiet>
+          </>
+        ),
+      },
+      // The longer title of a narrowed table needs its room on a phone.
+      ownerColumn(countries, locations, of ? 2 : 1),
+      {
+        key: "population",
+        head: "Population",
+        form: "people",
+        w: 1,
+        value: ({ row }) => locations.people[row],
+        bar: false,
+      },
+    ],
+    [locations, countries, of],
+  );
+
+  const people = land.reduce((sum, row) => sum + locations.people[row], 0);
+  const ofWhole = shareHead(view.scope, left);
+  const shares = <R extends { row: number; people: number }>(
+    all: readonly R[] | undefined,
+  ): Column<R>[] => {
+    const total = all?.reduce((sum, row) => sum + row.people, 0) ?? 1;
+    const inWorld = new Map(all?.map((row) => [row.row, row.people / total]));
+    return [
+      { key: "people", head: "People", form: "people", w: 1, value: (row) => row.people },
+      {
+        key: "share",
+        head: ofWhole,
+        form: "percent",
+        w: 1,
+        value: (row) => row.people / people,
+      },
+      ...(all
+        ? [
+            {
+              key: "world",
+              head: "World",
+              form: "percent" as const,
+              w: 2 as const,
+              value: (row: R) => inWorld.get(row.row) ?? 0,
+            },
+          ]
+        : []),
+    ];
+  };
+
+  return (
+    <Columns>
+      <DataTable
+        rows={places}
+        columns={placeColumns}
+        sort={{ key: "population" }}
+        subject="location"
+        first={5}
+      />
+      <div className="grid gap-y-[22px]">
+        <DataTable
+          rows={types}
+          columns={[
+            {
+              key: "name",
+              head: "Pop types",
+              of,
+              form: "text",
+              w: 1,
+              value: (row) => POP_TYPES[row.row],
+            },
+            ...shares(world?.types),
+            {
+              key: "literacy",
+              head: "Literacy",
+              form: "percent",
+              w: world ? 3 : 2,
+              value: (row) => row.literate / row.people,
+            },
+          ]}
+          sort={{ key: "people" }}
+        />
+        <DataTable
+          rows={settlements}
+          columns={[
+            {
+              key: "name",
+              head: "Settlements",
+              of,
+              form: "text",
+              w: 1,
+              value: (row) => LOCATION_RANKS[row.row],
+            },
+            ...shares(world?.settlements),
+            {
+              key: "locations",
+              head: "Locations",
+              form: "count",
+              w: world ? 3 : 2,
+              value: (row) => row.locations,
+            },
+          ]}
+          sort={{ key: "people" }}
+        />
+      </div>
+    </Columns>
+  );
+}
+
+function WorldRecord({
+  records,
+  people,
+}: {
+  records: Tables["records"];
+  people: number;
+}): ReactNode {
+  const { worldPeople, worldLastYear } = records;
+  const { at, lines } = useMemo(
+    () => ({
+      at: Array.from(worldPeople, (_, i) =>
+        startOfYear(worldLastYear - worldPeople.length + 1 + i),
+      ),
+      lines: [{ name: "World population", values: Array.from(worldPeople) }],
+    }),
+    [worldPeople, worldLastYear],
+  );
+  if (at.length < 2) return null;
+  const last = figure(worldPeople[worldPeople.length - 1], "people");
+  const owned = figure(people, "people");
+  return (
+    <Section
+      title="World population"
+      wide
+      unit="Yearly record"
+      help={
+        last === owned
+          ? undefined
+          : `It ends at ${last}; the panel counts the ${owned} on owned land.`
+      }
+    >
+      <Series at={at} lines={lines} form="people" />
+    </Section>
+  );
+}
+
+/** The great powers of the save's date, or the largest countries of a selection, by the save's own record */
+function CountryRecords({
+  tables: { countries, records },
+  view,
+}: {
+  tables: PopulationTables;
+  view: View;
+}): ReactNode {
+  const open = useOpen();
+  const own = useOwnCountry(countries, view.scope);
+  const isWorld = view.scope.kind === "world";
+  const { years, lines, cut } = useMemo(() => {
+    const rank = (c: Country) => countries.greatPowerRank[c.row];
+    const kept = isWorld
+      ? view.rows.filter((c) => rank(c) >= 1 && rank(c) <= NAMED).sort((a, b) => rank(a) - rank(b))
+      : view.rows.filter((c) => c.whole).sort((a, b) => b.people - a.people);
+    const drawn = kept.slice(0, NAMED);
+    const years = recordedYears(
+      records,
+      drawn.map(({ row }) => row),
+    );
+    return {
+      years,
+      cut: kept.length > drawn.length,
+      lines: drawn.map((c) => ({
+        ...countryHead(c, open),
+        values: years.map((year) => recordIn(records, "people", c.row, year)),
+        strong: c.row === own,
+      })),
+    };
+  }, [countries, records, view, own, isWorld, open]);
+  const at = useMemo(() => years.map(startOfYear), [years]);
+  if (at.length < 2) return null;
+  const mark = middleDecade(lines);
+  const who = isWorld ? "Great powers since" : cut ? `${NAMED} most populous since` : "Since";
+  return (
+    <Section
+      title={`${who} ${years[0]}`}
+      wide
+      unit="Log scale"
+      help="The yearly record also counts the workers in buildings abroad."
+    >
+      <Multiples at={at} lines={lines} form="people" log tall={72} mark={mark} top={4} />
+    </Section>
+  );
+}

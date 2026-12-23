@@ -1,0 +1,332 @@
+import { useMemo } from "react";
+import {
+  Columns,
+  countryColumn,
+  DataTable,
+  firstRows,
+  Panel,
+  PanelWaiting,
+  shareHead,
+  Strip,
+  Swatch,
+  useNarrowed,
+  useOpen,
+  useOwnCountry,
+  useRemoveCountry,
+  useSet,
+} from "../../panel";
+import type { Axis, Column } from "../../panel";
+import { useScope, useTables } from "../../tables";
+import type { ReligionRef } from "@/wasm/wasm_eu5";
+import type { Scope, Tables } from "../../tables";
+import { religionLines, religionsOf, viewOf } from "./figures";
+import type { Country, Faith, ReligionFigures, View } from "./figures";
+import { countryName, viewLine } from "./parts";
+
+type ReligionTables = Pick<Tables, "countries" | "locations" | "pops">;
+
+/** The strip's countries, and those that "% of country" sorts first, have this many people. */
+const CHARTED = 1e5;
+/** Names go to the countries with the most people of other faiths, outside the crowd near 0%. */
+const NAMED = 6;
+const CROWD = 0.25;
+
+export function ReligionPanel() {
+  useSet("country", "religion");
+  const tables = useTables("countries", "locations", "pops");
+  const scope = useScope();
+  if (!tables || !scope) return <PanelWaiting name="Religion" title="Religions" />;
+  return <Religion tables={tables} scope={scope} />;
+}
+
+function Religion({ tables, scope }: { tables: ReligionTables; scope: Scope }) {
+  const view = useMemo(() => viewOf(tables, scope), [tables, scope]);
+  const { faiths, religions } = useMemo(() => religionsOf(tables, view), [tables, view]);
+  const own = useOwnCountry(tables.countries, view.scope);
+  const refs = tables.pops.religions;
+  const underOthers = religions.reduce((sum, r) => sum + r.underOthers, 0);
+  return (
+    <Panel
+      name="Religion"
+      scope={viewLine(view)}
+      totals={[
+        {
+          label: "under rulers of another faith",
+          value: underOthers / view.people || 0,
+          form: "percent",
+        },
+      ]}
+    >
+      <Columns>
+        <Religions
+          religions={religions}
+          refs={refs}
+          view={view}
+          own={own === null ? null : (faiths.get(own)?.state ?? null)}
+        />
+        {view.scope.kind === "world" && (
+          <StateReligions view={view} own={own} faiths={faiths} refs={refs} />
+        )}
+      </Columns>
+      <Countries countries={tables.countries} view={view} own={own} faiths={faiths} refs={refs} />
+    </Panel>
+  );
+}
+
+function Religions({
+  religions,
+  refs,
+  view,
+  own,
+}: {
+  religions: ReligionFigures[];
+  refs: ReligionRef[];
+  view: View;
+  own: number | null;
+}) {
+  const columns: Column<ReligionFigures>[] = [
+    {
+      key: "name",
+      head: "Religions",
+      form: "text",
+      w: 1,
+      value: (r) => refs[r.row].name,
+      cell: (r) => <ReligionName religion={refs[r.row]} />,
+    },
+    {
+      key: "followers",
+      head: "Followers",
+      form: "people",
+      w: 1,
+      value: (r) => r.followers,
+      sum: "add",
+      bar: false,
+    },
+    {
+      key: "share",
+      head: shareHead(view.scope),
+      form: "percent",
+      w: 2,
+      value: (r) => r.followers / view.people,
+      sum: "add",
+    },
+    {
+      key: "countries",
+      head: "Countries",
+      form: "count",
+      w: 1,
+      value: (r) => r.countries,
+      sum: "add",
+    },
+    { key: "ruled", head: "People ruled", form: "people", w: 3, value: (r) => r.ruled, sum: "add" },
+    {
+      key: "underOthers",
+      head: "Under other faiths",
+      form: "people",
+      w: 3,
+      value: (r) => r.underOthers,
+      sum: "add",
+    },
+  ];
+  return (
+    <DataTable
+      rows={religions}
+      columns={columns}
+      sort={{ key: "followers" }}
+      first={6}
+      other
+      own={own}
+    />
+  );
+}
+
+function ReligionName({ religion }: { religion: ReligionRef }) {
+  return (
+    <>
+      <Swatch color={religion.colorHex} />
+      <span className="min-w-0 truncate">{religion.name}</span>
+    </>
+  );
+}
+
+/** A country with a state religion, as a mark of the strip */
+interface Ruler {
+  row: number;
+  name: string;
+  state: ReligionRef;
+  others: number;
+  share: number;
+}
+
+const rulerName = (r: Ruler) => r.name;
+const rulerState = (r: Ruler) => r.state;
+const otherFaiths: Axis<Ruler> = {
+  label: "Other faiths, % of country",
+  short: "Other faiths",
+  form: "percent",
+  value: (r) => r.share,
+};
+
+/** Whose rulers are of another faith than their people */
+function StateReligions({
+  view,
+  own,
+  faiths,
+  refs,
+}: {
+  view: View;
+  own: number | null;
+  faiths: ReadonlyMap<number, Faith>;
+  refs: ReligionRef[];
+}) {
+  const open = useOpen();
+  const { rulers, lines, label } = useMemo(() => {
+    const rulers = view.rows.flatMap((country): Ruler[] => {
+      const faith = faiths.get(country.row);
+      if (country.people < CHARTED || faith?.state == null || faith.others === null) return [];
+      return [
+        {
+          row: country.row,
+          name: countryName(country),
+          state: refs[faith.state],
+          others: faith.others,
+          share: faith.others / country.people,
+        },
+      ];
+    });
+    return {
+      rulers,
+      lines: religionLines(rulers),
+      label: rulers
+        .filter((r) => r.share >= CROWD)
+        .sort((a, b) => b.others - a.others)
+        .slice(0, NAMED)
+        .map(({ row }) => row),
+    };
+  }, [view, faiths, refs]);
+
+  // Two lines are no spread to compare.
+  if (lines.length < 3) return null;
+  return (
+    <Strip
+      rows={rulers}
+      subject="country"
+      of={view.rows.length}
+      name={rulerName}
+      group={rulerState}
+      groupLabel="State religion"
+      from="100K people"
+      x={otherFaiths}
+      lines={lines}
+      rest={rulers.some((r) => !lines.includes(r.state)) ? "Other religions" : undefined}
+      emblem={({ colorHex }) => <Swatch color={colorHex} />}
+      own={own}
+      label={label}
+      open={open.country}
+    />
+  );
+}
+
+function Countries({
+  countries,
+  view,
+  own,
+  faiths,
+  refs,
+}: {
+  countries: Tables["countries"];
+  view: View;
+  own: number | null;
+  faiths: ReadonlyMap<number, Faith>;
+  refs: ReligionRef[];
+}) {
+  const remove = useRemoveCountry(countries, view.scope);
+  const isWorld = view.scope.kind === "world";
+  // What a drag over the strip asks for is whom those people follow.
+  const narrowed = useNarrowed("country") !== null;
+
+  const columns = useMemo((): Column<Country>[] => {
+    const others = (c: Country) => faiths.get(c.row)?.others ?? null;
+    const faithColumn = (
+      key: "state" | "largestOther",
+      head: string,
+      w: Column<Country>["w"],
+    ): Column<Country> => {
+      const religion = (c: Country) => {
+        const row = faiths.get(c.row)?.[key];
+        return row == null ? null : refs[row];
+      };
+      return {
+        key,
+        head,
+        form: "text",
+        w,
+        value: (c) => religion(c)?.name ?? null,
+        cell: (c) => {
+          const found = religion(c);
+          return found && <ReligionName religion={found} />;
+        },
+      };
+    };
+    return [
+      countryColumn(countries, { head: "Countries" }, { playerFrom: 680 }),
+      faithColumn("state", "State religion", isWorld && narrowed ? 3 : 2),
+      // Without the strip, a selection's table names both faiths.
+      faithColumn("largestOther", "Largest other", !isWorld || narrowed ? 2 : 3),
+      {
+        key: "others",
+        head: "Other faiths",
+        form: "people",
+        w: isWorld ? 1 : 3,
+        value: others,
+        sum: { of: (c) => others(c) ?? 0 },
+        bar: false,
+      },
+      {
+        key: "share",
+        head: "% of country",
+        form: "percent",
+        w: isWorld ? 2 : 1,
+        value: (c) => {
+          const people = others(c);
+          return people === null || !c.people ? null : people / c.people;
+        },
+        floor: { under: (c) => c.people < CHARTED, from: "100K people" },
+        sum: {
+          of: (c) => others(c) ?? 0,
+          per: (c) => (others(c) === null ? 0 : c.people),
+        },
+      },
+      {
+        key: "effective",
+        head: "Eff. dev.",
+        form: "amount",
+        w: 4,
+        value: (c) => view.land.effective[c.row],
+        sum: "add",
+      },
+      {
+        key: "population",
+        head: "Population",
+        form: "people",
+        w: 4,
+        value: (c) => c.people,
+        sum: "add",
+      },
+    ];
+  }, [countries, view, faiths, refs, isWorld, narrowed]);
+
+  return (
+    <DataTable
+      rows={view.rows}
+      columns={columns}
+      sort={{ key: isWorld ? "others" : "share" }}
+      subject="country"
+      other
+      total={!isWorld}
+      first={firstRows(view.scope, view.rows.length)}
+      own={own}
+      remove={remove}
+    />
+  );
+}
