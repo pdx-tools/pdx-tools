@@ -826,19 +826,20 @@ fn incremental_timeline_steps_match_a_full_repaint(ws: &mut Eu5Workspace, save_n
         .copied()
         .filter(|&date| date < summary.end)
         .collect();
-    let mut flags = state_flags(ws).to_vec();
+    let mut flags = ws.location_arrays().buffers().state_flags().to_vec();
     for &date in past_dates.iter().chain(past_dates.iter().rev()).skip(1) {
         let change = ws.set_timeline_date(date);
         assert!(
             !ws.is_timeline_live(),
             "{save_name}: {date:?} is a past date"
         );
+        let stepped = ws.location_arrays().buffers().state_flags();
         assert_eq!(
             change.dirty.contains(MapDirty::FLAGS),
-            state_flags(ws) != flags,
+            stepped != flags,
             "{save_name}: the step to {date:?} reports whether it changed flags"
         );
-        flags.copy_from_slice(state_flags(ws));
+        flags.copy_from_slice(stepped);
     }
     let incremental = utils::hash_location_arrays(ws.location_arrays());
 
@@ -848,10 +849,6 @@ fn incremental_timeline_steps_match_a_full_repaint(ws: &mut Eu5Workspace, save_n
         incremental, full,
         "{save_name}: incremental steps drift from a full repaint"
     );
-}
-
-fn state_flags<'a>(ws: &'a Eu5Workspace) -> &'a [u32] {
-    bytemuck::cast_slice(ws.location_arrays().buffers().state_flags())
 }
 
 /// The selection's target selects the same land again, for each kind of target.
