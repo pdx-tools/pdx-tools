@@ -19,12 +19,12 @@ import {
 } from "./numberFormatting";
 
 describe("formatMetric", () => {
-  it("has one decimal in each value, so that the decimal column lines up", () => {
+  it("has one decimal under 1,000, none up to 10,000, and then a unit", () => {
     expect(formatMetric(72.24)).toBe("72.2");
     expect(formatMetric(958.4)).toBe("958.4");
     expect(formatMetric(5.4)).toBe("5.4");
-    expect(formatMetric(9_080)).toBe("9.1K");
-    expect(formatMetric(1_570)).toBe("1.6K");
+    expect(formatMetric(9_080)).toBe("9,080");
+    expect(formatMetric(1_570.4)).toBe("1,570");
     expect(formatMetric(12_073.9)).toBe("12.1K");
     expect(formatMetric(14_253)).toBe("14.3K");
     expect(formatMetric(25_500)).toBe("25.5K");
@@ -35,13 +35,13 @@ describe("formatMetric", () => {
 
   it("moves to the next unit when rounding reaches it", () => {
     expect(formatMetric(960)).toBe("960.0");
-    expect(formatMetric(999.96)).toBe("1.0K");
+    expect(formatMetric(9_999.6)).toBe("10.0K");
     expect(formatMetric(999_960)).toBe("1.0M");
     expect(formatMetric(99.96)).toBe("100.0");
   });
 
   it("gives a true minus sign, and a small value is not zero", () => {
-    expect(formatMetric(-2_200)).toBe("-2.2K");
+    expect(formatMetric(-2_200)).toBe("-2,200");
     expect(formatMetric(0)).toBe("0.0");
     expect(formatMetric(0.001)).toBe("<0.1");
     expect(formatMetric(-0.001)).toBe("-<0.1");
@@ -49,14 +49,14 @@ describe("formatMetric", () => {
 });
 
 describe("formatCount", () => {
-  it("gives an integer under 1,000 and a compact value after it", () => {
+  it("gives an integer under 10,000 and a compact value after it", () => {
     expect(formatCount(958)).toBe("958");
     expect(formatCount(958.4)).toBe("958");
     expect(formatCount(45)).toBe("45");
     expect(formatCount(7)).toBe("7");
     expect(formatCount(0)).toBe("0");
     expect(formatCount(22_894)).toBe("22.9K");
-    expect(formatCount(999.6)).toBe("1.0K");
+    expect(formatCount(999.6)).toBe("1,000");
   });
 });
 
@@ -148,7 +148,7 @@ describe("formatExactAmount", () => {
     expect(formatExactAmount(12073.9)).toBe("12,073.9");
     expect(formatExactAmount(72.24)).toBe("72.24");
     expect(formatExactAmount(0.04)).toBe("0.04");
-    expect(formatExactAmount(1000)).toBe("1,000");
+    expect(formatExactAmount(1000)).toBeUndefined();
     expect(formatExactAmount(958)).toBeUndefined();
     expect(formatExactAmount(72.2)).toBeUndefined();
     expect(formatExactAmount(0.001)).toBe("<0.01");
@@ -177,11 +177,11 @@ describe("formatTick", () => {
   it("gives a round tick with no zeros at the end", () => {
     expect(formatTick(0.5)).toBe("0.5");
     expect(formatTick(20)).toBe("20");
-    expect(formatTick(5_000)).toBe("5K");
-    expect(formatTick(1_500)).toBe("1.5K");
+    expect(formatTick(5_000)).toBe("5,000");
+    expect(formatTick(15_000)).toBe("15K");
     expect(formatTick(10_000_000)).toBe("10M");
     expect(formatTick(0)).toBe("0");
-    expect(formatTick(-2_000)).toBe("-2K");
+    expect(formatTick(-20_000)).toBe("-20K");
   });
 });
 

@@ -84,6 +84,7 @@ export function Inset({
   // Collapse, Open and a crumb each remove the button that was pressed, so
   // focus moves on to the control that takes its place.
   const focusNext = useRef<"open" | "collapse" | null>(null);
+  const body = useRef<HTMLDivElement>(null);
 
   // Esc steps back one level, and with no level to step back to it collapses
   // the inset.
@@ -114,6 +115,8 @@ export function Inset({
 
   // A crumb leaves only once its level has, some renders after its press.
   useLayoutEffect(() => {
+    // What the panel shows next can take the focus itself.
+    if (body.current?.contains(document.activeElement)) focusNext.current = null;
     if (!focusNext.current || document.activeElement !== document.body) return;
     (focusNext.current === "open" ? openButton : collapseButton).current?.focus();
     focusNext.current = null;
@@ -253,7 +256,9 @@ export function Inset({
           {phone ? <Chevron /> : <PanelGlyph />}
         </button>
       </div>
-      <div className="@container/inset relative flex min-h-0 flex-1 flex-col">{children}</div>
+      <div ref={body} className="@container/inset relative flex min-h-0 flex-1 flex-col">
+        {children}
+      </div>
     </section>
   );
 }

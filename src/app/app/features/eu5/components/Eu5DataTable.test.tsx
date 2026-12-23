@@ -70,7 +70,7 @@ it("marks only a header that has a defined term", () => {
 describe("exactCellValue", () => {
   it("gives a numeric column its full value", () => {
     expect(exactCellValue(12073.9, { variant: "num" })).toBe("12,073.9");
-    expect(exactCellValue(1234, { variant: "num" })).toBe("1,234");
+    expect(exactCellValue(1234.5, { variant: "num" })).toBe("1,234.5");
     expect(exactCellValue(0.001, { variant: "num" })).toBe("<0.01");
   });
 

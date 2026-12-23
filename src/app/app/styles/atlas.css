@@ -25,6 +25,9 @@
   --gain: #2f6b3a; /* 6.2:1 */
   --loss: #9e3a1e; /* 6.3:1 */
   --warn: #8a5a00; /* 5.6:1 */
+  --mark: #8a857e; /* a magnitude in a chart or a bar: 3.6:1 */
+  --dear: #5a4a3a; /* the full tone of a shaded grid, and of its other side */
+  --cheap: #3f5a70;
   --identity: #16191d; /* the neat line and the title block's rule */
   color-scheme: light;
 }
@@ -45,6 +48,9 @@
   --gain: #6cc27d; /* 8.1:1 */
   --loss: #f08566; /* 6.6:1 */
   --warn: #e2b04a; /* 9.1:1 */
+  --mark: #8a857e; /* 4.6:1 */
+  --dear: #d9c3a5;
+  --cheap: #8fb4d0;
   --identity: #e6e8e4;
   color-scheme: dark;
 }

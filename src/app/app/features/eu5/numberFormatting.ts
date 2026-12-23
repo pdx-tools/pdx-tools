@@ -28,32 +28,38 @@ const shareFormatter = numberFormat({
 const traceShareFormatter = numberFormat({ style: "percent", maximumSignificantDigits: 2 });
 const traceFormatter = numberFormat({ maximumSignificantDigits: 2 });
 
+/**
+ * `from` is where a figure takes the unit: the least value that one decimal of
+ * it rounds to 1,000 of the unit under it, so 999,960 is 1.0M. Thousands wait
+ * for five digits, so 2,909 stays whole.
+ */
 const COMPACT_UNITS = [
-  { size: 1_000_000_000, suffix: "B" },
-  { size: 1_000_000, suffix: "M" },
-  { size: 1_000, suffix: "K" },
+  { size: 1_000_000_000, from: 999_950_000, suffix: "B" },
+  { size: 1_000_000, from: 999_950, suffix: "M" },
+  { size: 1_000, from: 9_999.5, suffix: "K" },
 ] as const;
 
+/** The decimals of an amount without a unit: four digits have none */
+const amountDigits = (x: number) => (Math.abs(x) >= 999.95 ? 0 : 1);
+
 /**
- * An amount in a list or a stat line: one decimal, and a unit when the value is
- * 1,000 or more, for example 72.2, 958.0, 14.3K, 9.1K, 22.9M. The decimal column
- * lines up in each list and in each view of one metric.
+ * An amount in a list or a stat line: one decimal under 1,000, none up to
+ * 10,000 and then a unit, for example 72.2, 958.0, 2,909, 14.3K, 22.9M.
  */
 export function formatMetric(x: number): string {
   const abs = Math.abs(x);
   // A value that rounds to zero is not zero, so it does not read "0.0".
   if (abs > 0 && abs < 0.05) return `${x < 0 ? "-" : ""}<${fixedFormatters[1].format(0.1)}`;
-  // A unit starts where the value rounds to 1,000 of the unit under it, so 999.96 is 1.0K.
-  const unit = COMPACT_UNITS.find((u) => Number(((abs * 1000) / u.size).toFixed(1)) >= 1000);
-  return `${formatFixed(x / (unit?.size ?? 1), 1)}${unit?.suffix ?? ""}`;
+  const unit = COMPACT_UNITS.find((u) => abs >= u.from);
+  return unit ? `${formatFixed(x / unit.size, 1)}${unit.suffix}` : formatFixed(x, amountDigits(x));
 }
 
 /**
  * A tick on a chart's axis: the form of `formatMetric` with no zeros at the
- * end, because a tick is a round number. For example 0.5, 20, 5K, 10M.
+ * end, because a tick is a round number. For example 0.5, 20, 5,000, 10M.
  */
 export function formatTick(x: number): string {
-  const unit = COMPACT_UNITS.find((u) => Math.abs(x) >= u.size);
+  const unit = COMPACT_UNITS.find((u) => Math.abs(x) >= u.from);
   return `${tickFormatter.format(unit ? x / unit.size : x)}${unit?.suffix ?? ""}`;
 }
 
@@ -62,7 +68,7 @@ export function formatPercentTick(ratio: number): string {
   return percentTickFormatter.format(ratio);
 }
 
-/** A count: an integer under 1,000 (no 958.0), then the form of `formatMetric` */
+/** A count: an integer under 10,000 (no 958.0), then the form of `formatMetric` */
 export function formatCount(x: number): string {
   const rounded = Math.round(x);
   return Math.abs(rounded) >= 1_000 ? formatMetric(rounded) : formatFixed(rounded, 0);
@@ -144,7 +150,7 @@ export function formatExact(x: number): string {
 /** True if a figure with these decimals, and no unit, loses nothing of `formatExact` */
 function showsInFull(x: number, digits: number): boolean {
   const rounded = Number(x.toFixed(2));
-  return Math.abs(rounded) < 1000 && Number(rounded.toFixed(digits)) === rounded;
+  return Math.abs(rounded) < 9_999.5 && Number(rounded.toFixed(digits)) === rounded;
 }
 
 /** A value that a figure rounds to zero, although it is not zero */
@@ -152,7 +158,7 @@ const isTiny = (x: number) => x !== 0 && Math.abs(x) < 0.005;
 
 /** The full value of an amount, such as 12,073.9 behind 12.1K, if a compact figure hides one */
 export function formatExactAmount(x: number): string | undefined {
-  return !isTiny(x) && showsInFull(x, 1) ? undefined : formatExact(x);
+  return !isTiny(x) && showsInFull(x, amountDigits(x)) ? undefined : formatExact(x);
 }
 
 /** The full value of a count, such as 958.4 behind 958, if a compact figure hides one */
@@ -162,5 +168,7 @@ export function formatExactCount(x: number): string | undefined {
 
 /** The full value of a ratio from 0 to 1, such as 73.21% behind 73.2%, if a compact figure hides one */
 export function formatExactPercent(ratio: number): string | undefined {
-  return showsInFull(ratio * 100, 1) ? undefined : exactPercentFormatter.format(ratio);
+  const percent = ratio * 100;
+  if (isTiny(percent)) return `${ratio < 0 ? "-" : ""}<${exactPercentFormatter.format(0.0001)}`;
+  return showsInFull(percent, 1) ? undefined : exactPercentFormatter.format(ratio);
 }

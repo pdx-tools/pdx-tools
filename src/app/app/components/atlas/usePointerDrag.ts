@@ -14,12 +14,15 @@ type Offset = { dx: number; dy: number };
  * touchend cancels it.
  */
 export function usePointerDrag({
+  slip = 2,
   onStart,
   onMove,
   onEnd,
   onCancel,
   onPress,
 }: {
+  /** How far a mouse can move in a press, in px */
+  slip?: number;
   onStart?: () => void;
   onMove: (offset: Offset) => void;
   /** The pointer let go after a drag. */
@@ -47,7 +50,7 @@ export function usePointerDrag({
       if (!from) return;
       const moved = offset(from, event);
       // A finger is never quite still.
-      from.moved ||= Math.hypot(moved.dx, moved.dy) > (event.pointerType === "mouse" ? 2 : 6);
+      from.moved ||= Math.hypot(moved.dx, moved.dy) > (event.pointerType === "mouse" ? slip : 6);
       if (from.moved) onMove(moved);
     },
     onPointerUp: (event: React.PointerEvent) => {

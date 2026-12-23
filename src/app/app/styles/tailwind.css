@@ -71,6 +71,7 @@
   --color-press: var(--press);
   --color-gain: var(--gain);
   --color-loss: var(--loss);
+  --color-mark: var(--mark);
   --color-identity: var(--identity);
 
   /* Semantic game tokens. Per-game values are scoped by [data-game-theme]. */

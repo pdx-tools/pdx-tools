@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compareNames } from "./tanstack-table";
+import { compareNames } from "./compareNames";
 
 describe("compareNames", () => {
   it("sorts letters with marks beside their base letters", () => {

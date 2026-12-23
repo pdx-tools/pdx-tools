@@ -117,6 +117,10 @@ function chrome(scheme: ColorScheme) {
     text,
     /** The hairlines of a chart: a grid line at each tick, and the axis line. */
     lines: { grid: atlas.hair, axis: atlas.rule },
+    /** A magnitude, which takes no data color */
+    mark: neutralMark,
+    /** The grid line at a tick */
+    grid: atlas.hair,
     /** An outline in the surface colour, so that a label over a dot stays clear. */
     halo: { textBorderColor: atlas.paper2, textBorderWidth: 2 },
     /**
