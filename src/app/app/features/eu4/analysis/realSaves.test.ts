@@ -1,18 +1,28 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeAll, expect, it } from "vitest";
+import { zstdDecompressSync } from "node:zlib";
+import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import { MEMORY_LIMIT_ERROR, STALE_GENERATION_ERROR } from "@/features/campaign/analysis/session";
 import type * as Eu4Wasm from "@/wasm/wasm_eu4";
 import type { Eu4Query } from "@/wasm/wasm_eu4";
 import { provinceRows, provinceTotals } from "@/features/eu4/features/campaign/provinces";
+import { parseOrExplain } from "../worker/parseOrExplain";
 import type { Eu4Snapshot } from "./analysisTypes";
+
+vi.mock("@/wasm/wasm_eu4_diagnostics_bg.wasm?url", async () => {
+  const wasm = join(import.meta.dirname, "../../../wasm/wasm_eu4_diagnostics_bg.wasm");
+  return { default: readFileSync(wasm) };
+});
 
 const root = join(import.meta.dirname, "../../../../../..");
 const wasmDir = join(root, "src/app/app/wasm");
 const tokens = join(root, "assets/tokens/eu4.bin");
 const saves = ["ita2.eu4", "ita2_later.eu4", "ita2_later13.eu4"];
 
-const ready = existsSync(join(wasmDir, "wasm_eu4_bg.wasm")) && existsSync(tokens);
+const ready =
+  existsSync(join(wasmDir, "wasm_eu4_bg.wasm")) &&
+  existsSync(join(wasmDir, "wasm_eu4_diagnostics_bg.wasm")) &&
+  existsSync(tokens);
 const required = process.env.PDX_REQUIRE_TEST_ASSETS === "1";
 
 async function fixture(name: string) {
@@ -37,6 +47,34 @@ beforeAll(async () => {
   await wasm.default({ module_or_path: readFileSync(join(wasmDir, "wasm_eu4_bg.wasm")) });
   wasm.set_tokens(new Uint8Array(readFileSync(tokens)));
   for (const name of saves) parsed.push(wasm.parse_analysis(await fixture(name)));
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
+it.skipIf(!ready)("names the field that a damaged save fails on", async () => {
+  const load = vi.fn(async () => new Response(readFileSync(tokens)));
+  vi.stubGlobal("fetch", load);
+  const parse = (save: Uint8Array) => parseOrExplain(save, () => wasm.parse_analysis(save));
+
+  const file = zstdDecompressSync(await fixture("PREMADE1.eu4.zst")).toString("latin1");
+  const stockholm = file.indexOf("base_tax=", file.indexOf("\n-1={"));
+  const text = `${file.slice(0, stockholm)}base_tax=abc\n${file.slice(stockholm)}`;
+  await expect(parse(Buffer.from(text, "latin1"))).rejects.toThrow(
+    'provinces.-1.base_tax: unable to deserialize due to: invalid type: string "abc", expected f32',
+  );
+
+  const binary = await fixture("kandy2.bin.eu4");
+  binary.fill(0, binary.length / 2, binary.length / 2 + 16);
+  await expect(parse(binary)).rejects.toThrow("countries.ARD.");
+  expect(load).toHaveBeenCalledTimes(2);
+
+  // The user reads why the file is at fault, without a second parse.
+  await expect(parse(new Uint8Array(100))).rejects.toMatchObject({ name: "SaveNotRecognized" });
+  expect(load).toHaveBeenCalledTimes(2);
+
+  // A replaced build no longer serves the diagnostics.
+  load.mockRejectedValue(new TypeError("Failed to fetch"));
+  await expect(parse(binary)).rejects.toThrow("invalid type: integer");
 });
 
 it.skipIf(!ready)(

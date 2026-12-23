@@ -26,6 +26,7 @@ members = [
   "src/wasm-ck3",
   "src/wasm-compress",
   "src/wasm-eu4",
+  "src/wasm-eu4-diagnostics",
   "src/wasm-eu5",
   "src/wasm-eu5-diagnostics",
   "src/wasm-eu5-map",

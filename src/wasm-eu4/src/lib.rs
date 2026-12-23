@@ -525,10 +525,8 @@ pub fn parse_save(
     province_id_to_color_index: Vec<u16>,
 ) -> Result<SaveFile, JsError> {
     let tokens = tokens::get_tokens();
-    let mut parser = Eu4Parser::new();
-    let out = parser
+    let out = Eu4Parser::new()
         .parse_with(&save_data, tokens)
-        .or_else(|_| parser.with_debug(true).parse_with(&save_data, tokens))
         .map_err(|e| parse_error(e, &save_data))?;
 
     let game = Game::from_compressed(release(&out.save.meta)?, &game_data)?;
