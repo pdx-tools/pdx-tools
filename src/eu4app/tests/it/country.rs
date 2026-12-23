@@ -3,7 +3,7 @@ use eu4app::{Assume, CountryHistoryEventKind, CountryStat, Eu4Workspace, Monarch
 use eu4save::{CountryTag, Eu4Date, PdsDate, ProvinceId};
 
 /// The name and start of each ruler
-fn rulers(ws: Eu4Workspace, tag: [u8; 3]) -> Vec<(String, String)> {
+fn rulers(ws: &Eu4Workspace, tag: [u8; 3]) -> Vec<(String, String)> {
     let country = ws.query().save_country(&CountryTag::new(tag)).unwrap();
     let rulers = ws.country_rulers(country).into_iter();
     rulers.map(|x| (x.name, x.start)).collect()
@@ -143,7 +143,7 @@ fn rulers_include_those_of_a_union() {
         return;
     }
     assert_eq!(
-        rulers(premade2_workspace(), *b"ARA"),
+        rulers(&premade2_workspace(), *b"ARA"),
         [
             ("Alfons V", "1444-11-11"),
             ("Joan II", "1449-10-09"),
@@ -158,6 +158,7 @@ fn elected_kings_rule_poland_and_its_junior_partner() {
     if crate::skip_without_assets() {
         return;
     }
+    let ws = premade2_workspace();
     // Poland crowned Lithuania's ruler in 1445, so their union did not change
     // who ruled Lithuania.
     let elected = [
@@ -172,10 +173,9 @@ fn elected_kings_rule_poland_and_its_junior_partner() {
         let expected: Vec<_> = expected
             .map(|(name, start)| (name.to_string(), start.to_string()))
             .collect();
-        assert_eq!(rulers(premade2_workspace(), tag), expected);
+        assert_eq!(rulers(&ws, tag), expected);
     }
 
-    let ws = premade2_workspace();
     let poland = ws.query().save_country(&CountryTag::new(*b"POL")).unwrap();
     let years = ws.country_history(poland).unwrap().data;
     let events = years.iter().flat_map(|x| &x.events);
