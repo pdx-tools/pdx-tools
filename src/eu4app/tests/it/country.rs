@@ -1,5 +1,5 @@
 use crate::{parse, premade2_workspace, workspace};
-use eu4app::{Assume, CountryHistoryEventKind, CountryStat, Eu4Workspace};
+use eu4app::{Assume, CountryHistoryEventKind, CountryStat, Eu4Workspace, MonarchKind};
 use eu4save::{CountryTag, Eu4Date, PdsDate, ProvinceId};
 
 /// The name and start of each ruler
@@ -70,11 +70,6 @@ fn rulers_new_since_an_earlier_save_took_the_throne_after_it() {
             continue;
         }
         let ruler = late.country_details(country).ruler;
-        if ruler.name == "Interregnum" {
-            // Poland's elected king has no entry in its history.
-            assert_eq!(*tag, CountryTag::new(*b"POL"));
-            continue;
-        }
         assert!(
             early.meta().date <= ruler.ascended && ruler.ascended <= late.meta().date,
             "{tag}: {} took the throne on {}",
@@ -155,6 +150,46 @@ fn rulers_include_those_of_a_union() {
             ("Juana I", "1464-06-01"),
         ]
         .map(|(name, start)| (name.to_string(), start.to_string()))
+    );
+}
+
+#[test]
+fn elected_kings_rule_poland_and_its_junior_partner() {
+    if crate::skip_without_assets() {
+        return;
+    }
+    // Poland crowned Lithuania's ruler in 1445, so their union did not change
+    // who ruled Lithuania.
+    let elected = [
+        ("Wladyslaw IV", "1471-06-06"),
+        ("Stefan I", "1480-01-10"),
+        ("August II", "1487-04-10"),
+    ];
+    let poland = [("", "1444-11-11"), ("Kazimierz", "1445-10-21")];
+    let lithuania = [("Kazimierz", "1444-11-11")];
+    for (tag, before) in [(*b"POL", &poland[..]), (*b"LIT", &lithuania[..])] {
+        let expected = before.iter().chain(&elected);
+        let expected: Vec<_> = expected
+            .map(|(name, start)| (name.to_string(), start.to_string()))
+            .collect();
+        assert_eq!(rulers(premade2_workspace(), tag), expected);
+    }
+
+    let ws = premade2_workspace();
+    let poland = ws.query().save_country(&CountryTag::new(*b"POL")).unwrap();
+    let years = ws.country_history(poland).unwrap().data;
+    let events = years.iter().flat_map(|x| &x.events);
+    let crowned: Vec<_> = events
+        .filter_map(|x| match &x.event {
+            CountryHistoryEventKind::Monarch(m) if matches!(m.kind, MonarchKind::Monarch) => {
+                Some(m.name.as_str())
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        crowned,
+        ["", "Kazimierz", "Wladyslaw IV", "Stefan I", "August II"]
     );
 }
 

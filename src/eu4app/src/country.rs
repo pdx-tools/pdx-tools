@@ -556,9 +556,9 @@ impl Eu4Workspace<'_> {
         event: &'a CountryEvent,
     ) -> Option<(&'a Monarch, Option<RulerRegency>)> {
         match event {
-            CountryEvent::Monarch(x) | CountryEvent::MonarchHeir(x) => {
-                Some((x, ruler_regency(x, false)))
-            }
+            CountryEvent::Monarch(x)
+            | CountryEvent::MonarchHeir(x)
+            | CountryEvent::MonarchForeignHeir(x) => Some((x, ruler_regency(x, false))),
             CountryEvent::MonarchConsort(x) => Some((x, ruler_regency(x, true))),
             CountryEvent::Union(id) => {
                 let countries = self.query.save().game.countries.iter();
@@ -1565,12 +1565,13 @@ impl Eu4Workspace<'_> {
             }
 
             match event {
-                CountryEvent::Monarch(m) => match monarch.replace((*date, m)) {
-                    Some((d, m)) if d != *date => {
-                        events.push(self.country_history_monarch_event(d, m, MonarchKind::Monarch))
+                CountryEvent::Monarch(m) | CountryEvent::MonarchForeignHeir(m) => {
+                    match monarch.replace((*date, m)) {
+                        Some((d, m)) if d != *date => events
+                            .push(self.country_history_monarch_event(d, m, MonarchKind::Monarch)),
+                        _ => {}
                     }
-                    _ => {}
-                },
+                }
                 CountryEvent::Queen(m) => match queen.replace((*date, m)) {
                     Some((d, m)) if d != *date => {
                         events.push(self.country_history_monarch_event(d, m, MonarchKind::Queen))
