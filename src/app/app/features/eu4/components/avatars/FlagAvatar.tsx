@@ -1,5 +1,5 @@
 import React, { createContext, useContext } from "react";
-import { useColonialOverlord, useEu4Actions, useInEu4Analysis } from "../../store/context";
+import { useEu4Actions, useEu4Store, useInEu4Analysis } from "../../store/context";
 import { Tooltip } from "@/components/Tooltip";
 import { cx } from "class-variance-authority";
 import { Button } from "@/components/Button";
@@ -193,7 +193,7 @@ const FlagSprite = ({ index, size }: { index: number; size?: AvatarSize }) => {
 };
 
 const ColonialSubjectFlag = ({ tag, size }: FlagAvatarCoreProps) => {
-  const overlord = useColonialOverlord(tag);
+  const overlord = useEu4Store((x) => x.save.meta.colonialSubjects.get(tag));
   if (!overlord) {
     return <RebFlag size={size} />;
   }
