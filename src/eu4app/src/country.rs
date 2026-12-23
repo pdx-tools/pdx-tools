@@ -1911,9 +1911,9 @@ impl Eu4Workspace<'_> {
         });
     }
 
-    pub(crate) fn province_conquered<'a>(
+    pub(crate) fn province_conquered(
         &self,
-        iter: impl Iterator<Item = &'a ProvinceOwnerChange>,
+        iter: impl Iterator<Item = ProvinceOwnerChange>,
     ) -> Vec<ProvinceConquer> {
         let mut result = iter
             .filter_map(|x| {

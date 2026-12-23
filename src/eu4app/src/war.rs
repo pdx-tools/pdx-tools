@@ -13,6 +13,7 @@ use eu4save::{
     models::{
         CountryEvent, ProvinceEvent, ProvinceEventValue, ProvinceHistory, WarEvent, WarHistory,
     },
+    query::ProvinceOwnerChange,
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -406,24 +407,61 @@ impl Eu4Workspace<'_> {
     /// Provinces that went from one side to the other on a day that a member
     /// made peace. Unrelated transfers between the sides on such a day count too.
     pub(crate) fn war_province_changes(&self, info: &RawWarInfo) -> Vec<ProvinceConquer> {
-        let attackers = &info.attackers.members;
-        let defenders = &info.defenders.members;
-        let attacking = |tag| attackers.iter().any(|x| x.country.tag == tag);
-        let defending = |tag| defenders.iter().any(|x| x.country.tag == tag);
+        let country = |tag, date| {
+            let resolved = self.tag_resolver.resolve(tag, date);
+            resolved.map_or(tag, |x| x.stored)
+        };
+        let by_country = |side: &WarInfoSide| {
+            let members = side.members.iter().map(|x| {
+                let tag = x.country.tag;
+                (country(tag, x.joined), tag)
+            });
+            members.collect::<HashMap<_, _>>()
+        };
+        let attackers = by_country(&info.attackers);
+        let defenders = by_country(&info.defenders);
 
-        let mut peaces = attackers
-            .iter()
-            .chain(defenders.iter())
-            .filter_map(|x| x.exited)
-            .collect::<Vec<_>>();
+        let save = self.query.save();
+        let provinces = &save.game.provinces;
+        // The history names the last owner by the tag it had when it took the
+        // province, which it can have switched since
+        let taken = |change: &ProvinceOwnerChange| {
+            let history = &provinces.get(&change.province)?.history;
+            let took = history.events.iter().rfind(|(date, event)| {
+                *date <= change.date
+                    && matches!(event, ProvinceEvent::Owner(tag) if *tag == change.from)
+            });
+            took.map(|(date, _)| *date)
+        };
+
+        let members = info.attackers.members.iter().chain(&info.defenders.members);
+        let mut peaces = members.filter_map(|x| x.exited).collect::<Vec<_>>();
         peaces.sort_unstable();
         peaces.dedup();
+
+        let attacking = |tag| info.attackers.members.iter().any(|x| x.country.tag == tag);
+        let defending = |tag| info.defenders.members.iter().any(|x| x.country.tag == tag);
 
         let changes = peaces
             .into_iter()
             .flat_map(|date| self.province_owners.events_on(date))
-            .filter(|x| {
-                (attacking(x.from) && defending(x.to)) || (defending(x.from) && attacking(x.to))
+            .filter_map(|x| {
+                // A country released under a tag that another gave up resolves
+                // to the other, so members named by the history come first
+                if (attacking(x.from) && defending(x.to)) || (defending(x.from) && attacking(x.to))
+                {
+                    return Some(x.clone());
+                }
+
+                let from = country(x.from, taken(x).unwrap_or(save.game.start_date));
+                let to = country(x.to, x.date);
+                let ceded = attackers.get(&from).zip(defenders.get(&to));
+                let (from, to) = ceded.or_else(|| defenders.get(&from).zip(attackers.get(&to)))?;
+                Some(ProvinceOwnerChange {
+                    from: *from,
+                    to: *to,
+                    ..*x
+                })
             });
         self.province_conquered(changes)
     }
