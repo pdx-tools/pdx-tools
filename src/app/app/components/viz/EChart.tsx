@@ -4,6 +4,7 @@ import type * as echarts from "echarts/core";
 import type * as EChartsCore from "./echartsCore";
 import type { ComposeOption } from "echarts/core";
 import { useGameTheme } from "@/components/GameThemeProvider";
+import { captureException } from "@/lib/captureException";
 import { chartTheme } from "./echartsTheme";
 import type {
   PieSeriesOption,
@@ -159,14 +160,10 @@ export const EChart = memo(function EChart({
     const activate = () => {
       if (loaded) return start(loaded);
       // ECharts loads with the first chart that shows, not with the code that imports this.
-      // A failed load is left once `vite:preloadError` has offered a reload.
-      void import("./echartsCore").then(
-        (core) => {
-          loaded = core;
-          start(core);
-        },
-        () => {},
-      );
+      void import("./echartsCore").then((core) => {
+        loaded = core;
+        start(core);
+      }, captureException);
     };
 
     // Defer initializing off-screen charts and hold updates while clipped/hidden.

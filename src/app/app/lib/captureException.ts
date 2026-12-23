@@ -17,9 +17,17 @@ let staleAssetHandler: (() => void) | undefined;
 
 // A deploy removes the assets of the build before it. A tab that still runs
 // that build sees the plain 404 that `server.ts` answers for a missing asset,
-// a wasm 404, or a worker that cannot start.
-const ASSET_LOAD_FAILURE =
-  /^failed to fetch \(404\): Not found$|^failed to fetch Wasm: 404|^Worker failed$/;
+// a wasm 404, a worker that cannot start, or a failed `import()`. Chrome, Firefox
+// and Safari word that last one differently, and Vite adds one for its styles.
+const ASSET_LOAD_FAILURES = [
+  /^failed to fetch \(404\): Not found$/,
+  /^failed to fetch Wasm: 404/,
+  /^Worker failed$/,
+  /^Failed to fetch dynamically imported module/,
+  /^error loading dynamically imported module/,
+  /^Importing a module script failed/,
+  /^Unable to preload CSS for /,
+];
 
 /**
  * The names of errors that the user's file causes. Wasm names a save that the
@@ -73,7 +81,8 @@ export const captureException = (
     return undefined;
   }
 
-  if (ASSET_LOAD_FAILURE.test(getErrorMessage(exception))) {
+  const message = getErrorMessage(exception);
+  if (ASSET_LOAD_FAILURES.some((failure) => failure.test(message))) {
     void checkStaleVersion().then((stale) => {
       if (stale) staleAssetHandler?.();
       else captureImplementation?.(exception, captureContext);

@@ -39,10 +39,6 @@ export type Event =
       latestRelease?: string;
     }
   | {
-      kind: "Preload error";
-      saveLoaded: boolean;
-    }
-  | {
       kind: "Stale asset error";
     };
 

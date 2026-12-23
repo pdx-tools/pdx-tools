@@ -1,4 +1,4 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import { useAsyncError } from "react-router";
 import { cx } from "class-variance-authority";
 import ExclamationTriangleIcon from "@heroicons/react/24/outline/ExclamationTriangleIcon";
@@ -6,7 +6,7 @@ import { Button } from "@/components/Button";
 import { Collapsible } from "@/components/Collapsible";
 import { captureException } from "@/lib/captureException";
 import { getErrorMessage } from "@/lib/getErrorMessage";
-import { isStaleVersion } from "@/lib/staleVersion";
+import { checkStaleVersion, isStaleVersion } from "@/lib/staleVersion";
 import { DISCORD_INVITE_URL } from "@/lib/links";
 import { Link } from "@/components/Link";
 import { DiscordIcon, GithubIcon } from "@/components/icons";
@@ -40,22 +40,28 @@ const SUPPORT_LINKS = [
 ];
 
 /**
- * Show an error and a way out of it. Once a deploy has replaced this build, an
- * error offers a reload instead: a retry asks for the same removed assets.
+ * Show an error and a way out of it. When a deploy has replaced this build,
+ * that is a reload: a retry would ask for the same removed assets.
  */
-export const ErrorDisplay = (props: ErrorDisplayProps) =>
-  props.error && isStaleVersion() ? (
+export const ErrorDisplay = (props: ErrorDisplayProps) => {
+  const { error, className } = props;
+  const [stale, setStale] = useState(isStaleVersion);
+  useEffect(() => {
+    if (error) void checkStaleVersion().then(setStale);
+  }, [error]);
+
+  if (!error || !stale) return <ErrorCard {...props} />;
+  return (
     <ErrorCard
-      error={props.error}
-      className={props.className}
+      error={error}
+      className={className}
       title="PDX Tools was updated"
       message={<p>Reload to continue. A save from your computer must be opened again.</p>}
       onReset={() => window.location.reload()}
       resetLabel="Reload"
     />
-  ) : (
-    <ErrorCard {...props} />
   );
+};
 
 const ErrorCard = ({
   title,
