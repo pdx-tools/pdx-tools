@@ -1,0 +1,220 @@
+import { useMemo } from "react";
+import { pluralize } from "@/lib/format";
+import {
+  axisFloor,
+  ChartAndTable,
+  countOf,
+  DataTable,
+  NameLink,
+  Panel,
+  PanelWaiting,
+  PEOPLE_FLOOR,
+  Scatter,
+  SMALL,
+  useOpen,
+  useOwnCountry,
+  useRemoveCountry,
+  useSet,
+} from "../../panel";
+import type { Axis, Column, Curves } from "../../panel";
+import { useEu5Engine, useEu5GroupSave, useEu5SelectionState } from "../../store";
+import { landOf, useTables, worldScope } from "../../tables";
+import type { Scope, Tables } from "../../tables";
+import { effectiveColumn, incomeColumn, nameColumn, peopleColumn, pointsColumn } from "./columns";
+import { powersOf } from "./figures";
+import type { Power } from "./figures";
+import { Hegemons } from "./Hegemons";
+import { RankHistory } from "./RankHistory";
+
+/** With more countries than this, the chart has a background and starts above zero. */
+const CROWD = 40;
+const LOW_INCOME = 100;
+
+const columnsOf = (countries: Tables["countries"], groupSave: boolean): Column<Power>[] => [
+  nameColumn(countries),
+  // Without points the ranks before the names keep the order.
+  ...(countries.greatPowerPointsRecorded ? [pointsColumn(1)] : []),
+  incomeColumn(1),
+  {
+    key: "perMillion",
+    head: "Per 1M",
+    form: "perMillion",
+    // The persons of a group's save need the room of a figure.
+    w: groupSave ? 2 : 5,
+    value: (r) => r.perMillion,
+    sum: { of: (r) => r.income, per: (r) => r.people / 1e6 },
+    floor: SMALL,
+  },
+  peopleColumn(groupSave ? 3 : 2),
+  effectiveColumn(groupSave ? 4 : 3),
+  {
+    key: "locations",
+    head: "Locations",
+    form: "count",
+    w: 4,
+    value: (r) => r.locations,
+    sum: "add",
+  },
+];
+
+const curves: Curves<Power> = {
+  label: "Ducats per 1M people",
+  form: "perMillion",
+  value: (r) => r.perMillion,
+  y: (value, people) => (value * people) / 1e6,
+};
+
+const total = (rows: readonly Power[], value: (row: Power) => number | null) =>
+  rows.reduce<number | null>((sum, row) => {
+    const add = value(row);
+    return sum === null || add === null ? null : sum + add;
+  }, 0);
+
+/** Who is strongest, and who is rich for its size: the world's countries, or a selection of them */
+export function GreatPowers({ scope }: { scope: Scope }) {
+  useSet("country", "great powers");
+  const tables = useTables("countries", "locations", "hegemons");
+  return tables ? (
+    <Powers tables={tables} scope={scope} />
+  ) : (
+    <PanelWaiting name="Great powers" title="Countries" />
+  );
+}
+
+function Powers({
+  tables,
+  scope,
+}: {
+  tables: Pick<Tables, "countries" | "locations" | "hegemons">;
+  scope: Scope;
+}) {
+  const { countries, hegemons } = tables;
+  const engine = useEu5Engine();
+  const groupSave = useEu5GroupSave();
+  const ownRow = useOwnCountry(countries, scope);
+  const remove = useRemoveCountry(countries, scope);
+  const selection = useEu5SelectionState();
+  const open = useOpen();
+  const isWorld = scope.kind === "world";
+
+  const { world, rows, own } = useMemo(() => {
+    const { countries } = tables;
+    const everywhere = worldScope(tables.locations);
+    const world = powersOf(countries, landOf(tables, everywhere), everywhere);
+    const rows = isWorld ? world : powersOf(countries, landOf(tables, scope), scope);
+    return { world, rows, own: rows.find((r) => r.row === ownRow) ?? null };
+  }, [tables, scope, isWorld, ownRow]);
+
+  const leaders = useMemo(() => {
+    const shown = new Set(rows.map(({ row }) => row));
+    return hegemons.filter(({ country }) => shown.has(country));
+  }, [hegemons, rows]);
+  const columns = useMemo(() => columnsOf(countries, groupSave), [countries, groupSave]);
+  const chart = useMemo(() => chartOf(rows, own, groupSave), [rows, own, groupSave]);
+
+  const counted = isWorld ? rows.filter((r) => r.isGreatPower) : rows;
+  const share = (value: (row: Power) => number | null) => {
+    const part = total(counted, value);
+    const whole = total(world, value);
+    return part === null || !whole ? null : part / whole;
+  };
+  const players = groupSave && isWorld ? rows.filter((r) => r.player !== "").length : 0;
+
+  return (
+    <Panel
+      name={isWorld ? "Great powers" : (selection?.scopeDisplayName ?? "Selection")}
+      help={isWorld && "The first ten countries by the game\u2019s great power points."}
+      scope={
+        <>
+          {isWorld ? "World" : countOf("country", rows.length)}
+          {players > 0 && (
+            <>
+              {" \u00b7 "}
+              <NameLink onOpen={() => void engine.commands.selectPlayers()}>
+                {pluralize("player", players)}
+              </NameLink>
+            </>
+          )}
+        </>
+      }
+      totals={[
+        { label: "of world income", value: share((r) => r.income), form: "percent" as const },
+        { label: "of world population", value: share((r) => r.people), form: "percent" as const },
+      ].filter(({ value }) => value !== null)}
+    >
+      <ChartAndTable
+        chart={
+          <Scatter
+            rows={rows}
+            subject="country"
+            name={nameOf}
+            x={chart.x}
+            y={chart.y}
+            curves={curves}
+            keys={chart.keys}
+            pale={chart.pale}
+            label={chart.label}
+            own={own?.row}
+            open={open.country}
+            missing="only in part"
+          />
+        }
+        table={
+          <DataTable
+            rows={rows}
+            columns={columns}
+            sort={{ key: "points" }}
+            subject="country"
+            other
+            own={own?.row}
+            remove={remove}
+          />
+        }
+        after={isWorld && <RankHistory tables={tables} own={own?.row ?? null} />}
+        under={<Hegemons hegemons={leaders} countries={countries} own={own?.row ?? null} />}
+      />
+    </Panel>
+  );
+}
+
+const nameOf = (r: Power) => r.name;
+
+/** What stands out of the crowd: great powers, players and the own country */
+function chartOf(rows: readonly Power[], own: Power | null, groupSave: boolean) {
+  const isCrowd = rows.length > CROWD;
+  const isMain = (r: Power) => r.isGreatPower || (groupSave && r.player !== "") || r === own;
+  const main = isCrowd ? rows.filter(isMain) : rows;
+  const richest = main.reduce((most, r) => Math.max(most, r.income ?? 0), 0);
+  // A computer's country takes no place from a player's name.
+  const names = [
+    ...main.filter((r) => r.player !== ""),
+    ...main.filter((r) => r.player === ""),
+    ...(isCrowd ? rows.filter((r) => !isMain(r) && (r.income ?? 0) > richest) : []),
+  ];
+  const x: Axis<Power> = {
+    label: "Population",
+    noun: "people",
+    form: "people",
+    log: true,
+    value: (r) => r.people,
+    min: isCrowd ? axisFloor(PEOPLE_FLOOR, own?.people) : undefined,
+  };
+  const y: Axis<Power> = {
+    label: "Income last month",
+    short: "Income",
+    unit: "ducats",
+    form: "ducats",
+    log: true,
+    value: (r) => r.income,
+    min: isCrowd ? axisFloor(LOW_INCOME, own?.income) : undefined,
+  };
+  return {
+    x,
+    y,
+    label: names.map(({ row }) => row),
+    keys: isCrowd
+      ? [{ label: groupSave ? "Great powers, players" : "Great powers", has: isMain }]
+      : undefined,
+    pale: isCrowd ? (r: Power) => !isMain(r) : undefined,
+  };
+}

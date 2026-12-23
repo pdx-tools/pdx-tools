@@ -1,0 +1,1 @@
+export { PoliticalPanel } from "./PoliticalPanel";
