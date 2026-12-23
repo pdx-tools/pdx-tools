@@ -47,12 +47,7 @@ export const ErrorDisplay = (props: ErrorDisplayProps) =>
     <ErrorCard
       {...props}
       title="Part of PDX Tools did not load"
-      message={
-        <p>
-          The connection dropped or PDX Tools was updated. Reload to continue. A save from your
-          computer must be opened again.
-        </p>
-      }
+      message={<p>The connection dropped or PDX Tools was updated. Reload to continue.</p>}
       onReset={() => window.location.reload()}
       resetLabel="Reload"
     />
