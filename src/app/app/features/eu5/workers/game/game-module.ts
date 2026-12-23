@@ -31,31 +31,7 @@ import type {
   DisplayData,
   GradientConfig,
   GradientPalette,
-  StateEfficacyInsightData,
   SelectionSummaryData,
-  SelectionTargetData,
-  CountryPopulationProfile,
-  CountryProfile,
-  MarketProfile,
-  LocationProfile,
-  MarketProductionLocationSummary,
-  DevelopmentInsightData,
-  WealthInsightData,
-  WealthScope,
-  UnrealizedTaxBaseInsightData,
-  UnrealizedTaxBaseScope,
-  MarketInsightData,
-  ProductionInsightData,
-  GoodProductionData,
-  ProductionGoodsData,
-  ScopedGoodSummary,
-  PopulationInsightData,
-  PopulationGrowthInsightData,
-  BuildingLevelsInsightData,
-  ReligionInsightData,
-  RgoInsightData,
-  ControlInsightData,
-  PoliticalWorldScoreboard,
   Eu5DateComponents,
   TimelineChange,
   TimelineData,
@@ -641,86 +617,12 @@ const loadSaveInner = async (
     getCountryDetail: (countryRow: number): CountryDetail => app.country_detail(countryRow),
     getMarketGoodDetail: (marketRow: number, goodRow: number): MarketGoodDetail | null =>
       app.market_good_detail(marketRow, goodRow) ?? null,
-    getStateEfficacy: (): StateEfficacyInsightData => {
-      return app.get_state_efficacy();
-    },
 
-    getSelectionTarget: (): SelectionTargetData | null => app.selection_target() ?? null,
     getCarriedSelection: () => captureSelection(app, countryIndex),
     restoreCampaignView: async (carry: Eu5Carry) => {
       const restored = restoreCampaignView(app, countryIndex, carry);
       await syncAll(restored.change);
       return restored;
-    },
-    getCountryProfile: (countryIdx: number): CountryProfile | null => {
-      return timeSync("Get country profile", () => app.get_country_profile(countryIdx) ?? null);
-    },
-    getCountryPopulationProfile: (countryIdx: number): CountryPopulationProfile | null => {
-      return app.get_country_population_profile(countryIdx) ?? null;
-    },
-    getMarketProfile: (marketId: number): MarketProfile | null => {
-      return app.get_market_profile(marketId) ?? null;
-    },
-    getMarketGoodsProfile: (marketId: number): ScopedGoodSummary[] => {
-      return app.get_market_goods_profile(marketId);
-    },
-    getMarketLocationsProfile: (marketId: number): MarketProductionLocationSummary[] => {
-      return app.get_market_locations_profile(marketId);
-    },
-    getLocationProfile: (locationIdx: number): LocationProfile | null => {
-      return app.get_location_profile(locationIdx) ?? null;
-    },
-
-    getDevelopmentInsight: (): DevelopmentInsightData => {
-      return app.get_development_insight();
-    },
-    getWealthInsight: (): WealthInsightData => {
-      return app.get_wealth_insight();
-    },
-    getWealthScope: (): WealthScope => {
-      return app.get_wealth_scope();
-    },
-    getUnrealizedTaxBaseInsight: (): UnrealizedTaxBaseInsightData => {
-      return app.get_unrealized_tax_base_insight();
-    },
-    getUnrealizedTaxBaseScope: (): UnrealizedTaxBaseScope => {
-      return app.get_unrealized_tax_base_scope();
-    },
-    getMarketInsight: (): MarketInsightData => {
-      return app.get_market_insight();
-    },
-    getProductionInsight: (): ProductionInsightData => {
-      return timeSync("Get production insight", () => app.get_production_insight());
-    },
-    getGoodProduction: (good: string): GoodProductionData | null => {
-      return app.get_good_production(good) ?? null;
-    },
-    getCountryProduction: (countryIdx: number): ProductionGoodsData => {
-      return app.get_country_production(countryIdx);
-    },
-    getMarketProduction: (marketId: number): ProductionGoodsData | null => {
-      return app.get_market_production(marketId) ?? null;
-    },
-    getPopulationInsight: (): PopulationInsightData => {
-      return app.get_population_insight();
-    },
-    getPopulationGrowthInsight: (): PopulationGrowthInsightData => {
-      return app.get_population_growth_insight();
-    },
-    getBuildingLevelsInsight: (): BuildingLevelsInsightData => {
-      return app.get_building_levels_insight();
-    },
-    getReligionInsight: (): ReligionInsightData => {
-      return app.get_religion_insight();
-    },
-    getRgoInsight: (): RgoInsightData => {
-      return app.get_rgo_insight();
-    },
-    getControlInsight: (): ControlInsightData => {
-      return app.get_control_insight();
-    },
-    getPoliticalWorldScoreboard: (): PoliticalWorldScoreboard => {
-      return app.get_political_world_scoreboard();
     },
 
     searchEntities: (query: string): SearchResult[] => {

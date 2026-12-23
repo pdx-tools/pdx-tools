@@ -87,7 +87,6 @@ function historyStore() {
       playthroughName: "Campaign",
       multiplayer: false,
       players: [],
-      world: { locationCount: 1, countryCount: 1, totalPopulation: 10 },
     },
   });
 }

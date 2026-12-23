@@ -39,7 +39,6 @@ import type {
   GroupColumnDef,
   Header,
   IdentifiedColumnDef,
-  Row,
   RowData,
   SortFn,
   Table,
@@ -158,7 +157,6 @@ export type AppHeader<TData extends RowData, TValue extends CellData = CellData>
   TData,
   TValue
 >;
-export type AppRow<TData extends RowData> = Row<AppTableFeatures, TData>;
 export type AppTable<TData extends RowData> = Table<AppTableFeatures, TData>;
 export type AppSortFn<TData extends RowData> = SortFn<AppTableFeatures, TData>;
 

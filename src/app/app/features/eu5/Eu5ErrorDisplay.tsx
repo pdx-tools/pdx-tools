@@ -6,7 +6,7 @@ import { isUnsupportedEnvironment } from "@/lib/unsupportedEnvironment";
 import { DISCORD_INVITE_URL } from "@/lib/links";
 import { DiscordIcon, GithubIcon } from "@/components/icons";
 import { useEngineActions } from "@/features/engine";
-import { GameButton } from "./components";
+import { GameButton } from "@/components/game";
 
 interface Eu5ErrorDisplayProps {
   error: unknown;

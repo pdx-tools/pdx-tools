@@ -41,7 +41,7 @@ import { eu5SaveFileUrl } from "./store/types";
 import type { Eu5ParsedSave, Eu5SaveData, Eu5SaveInput } from "./store/types";
 import { download } from "@/lib/download";
 import type { DownloadProgress } from "@/lib/download";
-import type { MapMode, WorldSummary, Eu5DateComponents, Eu5PlayerData } from "@/wasm/wasm_eu5";
+import type { MapMode, Eu5DateComponents, Eu5PlayerData } from "@/wasm/wasm_eu5";
 import type { WasmCameraView, WasmViewportInsets } from "@/wasm/wasm_pdx_map";
 import { log } from "@/lib/log";
 import { toPlaythroughId } from "@/features/campaign/types";
@@ -814,7 +814,6 @@ export type OpenedSave = {
   multiplayer: boolean;
   /** Human players in save order. Empty for observer games. */
   players: Eu5PlayerData[];
-  world: WorldSummary;
 };
 
 /**
@@ -850,6 +849,5 @@ export async function openEngine(
     playthroughName: metadata.playthroughName,
     multiplayer: metadata.multiplayer,
     players: metadata.players,
-    world: metadata.world,
   };
 }

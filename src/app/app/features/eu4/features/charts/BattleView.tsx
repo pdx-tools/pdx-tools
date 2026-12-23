@@ -2,7 +2,6 @@ import { createContext, use, useCallback, useMemo, useReducer, useRef, useState 
 import type { ReactNode, RefObject } from "react";
 import { formatInt } from "@/lib/format";
 import { Flag } from "@/features/eu4/components/avatars";
-import { divergingPoles } from "@/components/viz/echartsTheme";
 import { useEu4Worker } from "@/features/eu4/worker";
 import { useEu4Actions, useMapDay, useSelectedDate } from "@/features/eu4/store";
 import type { BattleInfo } from "../../worker/module";
@@ -15,7 +14,7 @@ import { Alert } from "@/components/Alert";
 import { LoadingState } from "@/components/LoadingState";
 import { SheetExpansion } from "../../components/SheetExpansion";
 import { useProvinceOnMap } from "../../hooks/useProvinceOnMap";
-import { LandLosses, PeaceProvinces, WarFront } from "./WarFront";
+import { campColor, LandLosses, PeaceProvinces, WarFront } from "./WarFront";
 import { markBattles, noFocus, select, shipsLost, shown, sideName, warModel } from "./warModel";
 import type { Channel, FrontFocus, Selection, Source, WarModel } from "./warModel";
 
@@ -100,7 +99,7 @@ const battleColumns = (naval: boolean, sides: readonly [string, string]) => [
           <span
             aria-hidden
             className="size-2 shrink-0 rounded-full"
-            style={{ backgroundColor: attackerWon ? divergingPoles.warm : divergingPoles.cool }}
+            style={{ backgroundColor: campColor(attackerWon) }}
           />
           <span className="sr-only">{sides[attackerWon ? 0 : 1]}:</span>
           <Flag size="xs" tag={country.tag} name={country.name} />

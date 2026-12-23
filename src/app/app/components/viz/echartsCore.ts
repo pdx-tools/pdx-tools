@@ -5,8 +5,6 @@ import {
   LineChart,
   ScatterChart,
   TreemapChart,
-  HeatmapChart,
-  SankeyChart,
   CustomChart,
 } from "echarts/charts";
 import {
@@ -32,8 +30,6 @@ echarts.use([
   LineChart,
   ScatterChart,
   TreemapChart,
-  HeatmapChart,
-  SankeyChart,
   CustomChart,
   TooltipComponent,
   DataZoomComponent,

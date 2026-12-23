@@ -1,20 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
   formatCount,
-  formatExact,
   formatExactAmount,
   formatExactCount,
   formatExactPercent,
   formatExactPerMillion,
-  formatExactShare,
   formatMetric,
   formatFixed,
   formatPercent,
   formatPercentTick,
   formatPerMillion,
-  formatRank,
-  formatRate,
-  formatShare,
   formatTick,
 } from "./numberFormatting";
 
@@ -77,22 +72,6 @@ describe("formatPercent", () => {
   });
 });
 
-describe("formatShare", () => {
-  it("has two decimals, and a trace is not zero", () => {
-    expect(formatShare(0.0046)).toBe("0.46%");
-    expect(formatShare(0.0044)).toBe("0.44%");
-    expect(formatShare(0.9372)).toBe("93.72%");
-    expect(formatShare(0.00004)).toBe("<0.01%");
-    expect(formatShare(0)).toBe("0%");
-  });
-
-  it("gives the full value of a trace only", () => {
-    expect(formatExactShare(0.00004)).toBe("0.004%");
-    expect(formatExactShare(0.0046)).toBeUndefined();
-    expect(formatExactShare(0)).toBeUndefined();
-  });
-});
-
 describe("formatPerMillion", () => {
   it("is whole from 100, has one decimal under, and a trace is not zero", () => {
     expect(formatPerMillion(1071.4)).toBe("1,071");
@@ -110,36 +89,6 @@ describe("formatPerMillion", () => {
     expect(formatExactPerMillion(0)).toBeUndefined();
     expect(formatExactPerMillion(0.03)).toBe("0.03");
     expect(formatExactPerMillion(0.004)).toBe("0.004");
-  });
-});
-
-describe("formatRank", () => {
-  it("marks a rank that other countries share", () => {
-    expect(formatRank(1, 461)).toBe("=#1");
-    expect(formatRank(5)).toBe("#5");
-    expect(formatRank(1234, 1)).toBe("#1,234");
-  });
-});
-
-describe("formatRate", () => {
-  it("has two decimals and a sign", () => {
-    expect(formatRate(0.0079)).toBe("+0.79%");
-    expect(formatRate(-0.005)).toBe("-0.50%");
-    expect(formatRate(0)).toBe("0.00%");
-    expect(formatRate(0.000001)).toBe("0.00%");
-    expect(formatRate(-0.000001)).toBe("0.00%");
-  });
-});
-
-describe("formatExact", () => {
-  it("gives the full value behind a compact figure", () => {
-    expect(formatExact(12073.9)).toBe("12,073.9");
-    expect(formatExact(14252.733)).toBe("14,252.73");
-    expect(formatExact(-5.1)).toBe("-5.1");
-    expect(formatExact(958)).toBe("958");
-    expect(formatExact(0)).toBe("0");
-    expect(formatExact(0.004)).toBe("<0.01");
-    expect(formatExact(-0.004)).toBe("-<0.01");
   });
 });
 

@@ -10,22 +10,10 @@ const percentFormatter = numberFormat({
   minimumFractionDigits: 1,
   maximumFractionDigits: 1,
 });
-const rateFormatter = numberFormat({
-  style: "percent",
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-  signDisplay: "exceptZero",
-});
 const tickFormatter = numberFormat({ maximumSignificantDigits: 3 });
 const percentTickFormatter = numberFormat({ style: "percent", maximumSignificantDigits: 3 });
 const exactFormatter = numberFormat({ maximumFractionDigits: 2 });
 const exactPercentFormatter = numberFormat({ style: "percent", maximumFractionDigits: 2 });
-const shareFormatter = numberFormat({
-  style: "percent",
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
-const traceShareFormatter = numberFormat({ style: "percent", maximumSignificantDigits: 2 });
 const traceFormatter = numberFormat({ maximumSignificantDigits: 2 });
 
 /**
@@ -92,21 +80,6 @@ export function formatPercent(ratio: number): string {
   return percentFormatter.format(ratio);
 }
 
-/**
- * A share of a whole from 0 to 1, where shares under 1% differ: two decimals,
- * so 0.46% and 0.44% do not both read 0.5%. A trace reads "<0.01%" and none "0%".
- */
-export function formatShare(ratio: number): string {
-  if (ratio === 0) return "0%";
-  if (Math.abs(ratio) < 0.00005) return `<${shareFormatter.format(0.0001)}`;
-  return shareFormatter.format(ratio);
-}
-
-/** The full value of a share, if it is a trace */
-export function formatExactShare(ratio: number): string | undefined {
-  return ratio !== 0 && Math.abs(ratio) < 0.00005 ? traceShareFormatter.format(ratio) : undefined;
-}
-
 /** The decimals of a value per 1M: none from 100, one under */
 const perMillionDigits = (x: number) => (Math.abs(Number(x.toFixed(1))) >= 100 ? 0 : 1);
 
@@ -129,18 +102,8 @@ export function formatExactPerMillion(x: number): string | undefined {
   return x === 0 || shown ? undefined : formatExact(x);
 }
 
-/** A rank, such as #16, and =#1 when other countries share it */
-export function formatRank(rank: number, tied = 1): string {
-  return `${tied > 1 ? "=" : ""}#${formatFixed(rank, 0)}`;
-}
-
-/** A yearly rate, such as growth: two decimals, because its values are small, and a sign. */
-export function formatRate(ratio: number): string {
-  return rateFormatter.format(ratio);
-}
-
 /** The full value behind a compact figure, such as 12,073.9 behind 12.1K */
-export function formatExact(x: number): string {
+function formatExact(x: number): string {
   const abs = Math.abs(x);
   // A value that rounds to zero is not zero, so it does not read "0".
   if (abs > 0 && abs < 0.005) return `${x < 0 ? "-" : ""}<${exactFormatter.format(0.01)}`;
