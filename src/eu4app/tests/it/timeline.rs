@@ -220,3 +220,24 @@ fn political_map_shows_each_fort_fall_on_its_day() {
         }
     }
 }
+
+#[test]
+fn battle_stripes_cover_the_days_since_the_previous_frame() {
+    if crate::skip_without_assets() {
+        return;
+    }
+    let mut ws = workspace("gra.eu4");
+    let end = ws.total_days();
+    let jump = ws.timeline_advance(TimelineKind::Battles, end).data;
+    let _ = ws.timeline_advance(TimelineKind::Battles, end - 365);
+    let step = ws.timeline_advance(TimelineKind::Battles, end).data;
+
+    // Only the stripes differ: a jump shows the battles of the last 90 days
+    let part = jump.len() / 3;
+    assert!(step[..part] == jump[..part]);
+    let stripes = |data: &[u8]| {
+        let (pixels, _) = data[part..part * 2].as_chunks::<4>();
+        pixels.iter().filter(|x| **x == [15, 23, 42, 255]).count()
+    };
+    assert!(stripes(&step) > stripes(&jump));
+}

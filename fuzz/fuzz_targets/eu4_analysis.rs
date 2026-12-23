@@ -49,7 +49,7 @@ fuzz_target!(|data: &[u8]| {
     let Ok(parsed) = Eu4Parser::new().parse(data) else {
         return;
     };
-    let ws = Eu4Workspace::embedded(parsed.save, parsed.encoding);
+    let mut ws = Eu4Workspace::embedded(parsed.save, parsed.encoding);
 
     // What the browser asks for on load.
     let _ = ws.warnings();
@@ -110,10 +110,8 @@ fuzz_target!(|data: &[u8]| {
 
     for kind in TIMELINE_KINDS {
         let _ = ws.timeline(kind);
-        let mut cursor = ws.timeline_cursor(kind);
-        let _ = cursor.parts();
         for day in [0, total_days / 2, total_days, total_days.saturating_add(1)] {
-            let _ = cursor.advance_to(day);
+            let _ = ws.timeline_advance(kind, day);
         }
     }
 
