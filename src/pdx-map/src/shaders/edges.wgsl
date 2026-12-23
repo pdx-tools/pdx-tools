@@ -12,6 +12,7 @@
 // `fs_edge_rows`, and the distances along rows for the shade pass
 @group(0) @binding(3) var edge_input: texture_2d<u32>;
 
+// Every position here is in the resolved texture, guard band included
 fn edge_input_at(p: vec2<i32>) -> u32 {
     let last = vec2<i32>(textureDimensions(edge_input)) - vec2<i32>(1);
     return textureLoad(edge_input, clamp(p, vec2<i32>(0), last), 0).r;
@@ -20,9 +21,9 @@ fn edge_input_at(p: vec2<i32>) -> u32 {
 // The kinds of edge between two locations.
 //
 // Only owned land has an owner, and its frontier with unowned land counts as
-// an owner edge. Two owners whose land does not touch, as on the shores of a
-// strait, have no edge, however near they are on screen. A coast is an edge
-// between water and anything else.
+// an owner edge. Owners that only face each other across water, a lake or
+// impassable terrain have none. A coast is an edge between water and anything
+// else.
 const EDGE_LOCATION = 1u;
 const EDGE_OWNER = 2u;
 const EDGE_COAST = 4u;
@@ -50,10 +51,14 @@ fn edges_between(a: Location, b: Location) -> u32 {
 const NO_EDGE = 15u;
 const DISTANCE_SHIFTS = vec3<u32>(0u, 4u, 8u);
 
-// How far to look for an edge: the width of an owner border and its light
-// band, which is more than the width of a location border
+// How far to look for an edge
 fn edge_reach() -> i32 {
-    return i32(min(uniforms.owner_border_radius + uniforms.owner_glow_radius, NO_EDGE));
+    return i32(min(uniforms.edge_reach, NO_EDGE));
+}
+
+fn owner_at(p: vec2<i32>) -> u32 {
+    let band = vec2<i32>(i32(uniforms.guard_band_x), i32(uniforms.guard_band_y));
+    return location_at(resolved_id(p - band)).border_color;
 }
 
 @fragment
@@ -108,14 +113,44 @@ struct Edges {
     coast: u32,
 }
 
-// The edges around a pixel of the resolved texture
+// The edges around a pixel
 fn edges_around(p: vec2<i32>) -> Edges {
+    // Without borders, the edge passes do not run
+    if (edge_reach() == 0) {
+        return Edges(FAR, FAR, FAR);
+    }
     var nearest = row_distances(p);
     for (var d = 1; d < edge_reach(); d++) {
         let above = row_distances(p - vec2<i32>(0, d));
         let below = row_distances(p + vec2<i32>(0, d));
         nearest = min(nearest, min(above, below) + u32(d));
     }
+    // The distances do not say whose edge they lead to. Where a border between
+    // two other owners ends at a narrow lake, it is within reach of the
+    // opposite shore. The shore is then the nearer edge, so only a pixel with
+    // a nearer edge needs the search.
+    if (nearest.x < nearest.y && nearest.y != NO_EDGE) {
+        nearest.y = own_edge_distance(p);
+    }
     let far = select(nearest + 1u, vec3<u32>(FAR), nearest == vec3<u32>(NO_EDGE));
     return Edges(far.x, far.y, far.z);
+}
+
+// The distance from a pixel to the nearest pixel of the same owner that
+// touches an owner edge
+fn own_edge_distance(p: vec2<i32>) -> u32 {
+    let owner = owner_at(p);
+    let last = edge_reach() - 1;
+    var nearest = NO_EDGE;
+    for (var y = -last; y <= last; y++) {
+        let width = last - abs(y);
+        for (var x = -width; x <= width; x++) {
+            let q = p + vec2<i32>(x, y);
+            let distance = u32(abs(x) + abs(y));
+            if (distance < nearest && row_distances(q).y == 0u && owner_at(q) == owner) {
+                nearest = distance;
+            }
+        }
+    }
+    return nearest;
 }

@@ -51,7 +51,8 @@ struct ShadeUniforms {
     // texture, per axis
     guard_band_x: u32,
     guard_band_y: u32,
-    _pad0: u32,
+    // How far in physical pixels the enabled borders reach from an edge
+    edge_reach: u32,
 }
 
 @group(0) @binding(0) var resolved_texture: texture_2d<u32>;

@@ -228,7 +228,8 @@ struct ShadeUniforms {
     location_edge_strength: f32,
     guard_band_x: u32,
     guard_band_y: u32,
-    _pad0: u32,
+    // How far the enabled borders reach from an edge, 0 without borders
+    edge_reach: u32,
 }
 
 /// Border widths in logical pixels at zoom 1. The owner border is a thin
@@ -290,6 +291,16 @@ impl ShadeUniforms {
             1.0
         };
 
+        let radius = |width| border_radius(width, bounds.zoom_level, scale_factor);
+        let location_border_radius = radius(LOCATION_BORDER_WIDTH);
+        let owner_border_radius = radius(OWNER_BORDER_WIDTH);
+        let owner_glow_radius = radius(OWNER_GLOW_WIDTH);
+        let reach = |enabled, radius| if enabled { radius } else { 0 };
+        let edge_reach = reach(config.enable_location_borders, location_border_radius).max(reach(
+            config.enable_owner_borders,
+            owner_border_radius + owner_glow_radius,
+        ));
+
         Self {
             surface_width: size.width,
             surface_height: size.height,
@@ -302,18 +313,14 @@ impl ShadeUniforms {
             stripe_width: STRIPE_WIDTH * bounds.zoom_level.max(1.0).sqrt() * scale_factor,
             stripe_phase_x: bounds.rect.origin.x * px_scale_x,
             stripe_phase_y: bounds.rect.origin.y * px_scale_y,
-            location_border_radius: border_radius(
-                LOCATION_BORDER_WIDTH,
-                bounds.zoom_level,
-                scale_factor,
-            ),
-            owner_border_radius: border_radius(OWNER_BORDER_WIDTH, bounds.zoom_level, scale_factor),
-            owner_glow_radius: border_radius(OWNER_GLOW_WIDTH, bounds.zoom_level, scale_factor),
+            location_border_radius,
+            owner_border_radius,
+            owner_glow_radius,
             edge_strength: edge_strength(bounds.zoom_level),
             location_edge_strength: location_edge_strength(bounds.zoom_level),
             guard_band_x: band.x,
             guard_band_y: band.y,
-            _pad0: 0,
+            edge_reach,
         }
     }
 }
@@ -852,8 +859,8 @@ struct OffscreenPass {
 
 /// GPU handles a frame needs to record its passes
 pub(crate) struct MapFrame {
-    /// The resolve pass, then the edge passes
-    offscreen: [OffscreenPass; 3],
+    /// The resolve pass, then the edge passes if any borders are on
+    offscreen: Vec<OffscreenPass>,
     shade_bind_group: wgpu::BindGroup,
     shade_pipeline: wgpu::RenderPipeline,
 }
@@ -991,20 +998,26 @@ impl MapRenderer {
             }
         };
 
+        let mut offscreen = vec![pass(
+            &resolved.locations,
+            resolve_pipeline,
+            bind_groups.resolve,
+        )];
+        if shade_uniforms.edge_reach > 0 {
+            offscreen.push(pass(
+                &resolved.edges,
+                &self.pipelines.edges_pipeline,
+                bind_groups.edges,
+            ));
+            offscreen.push(pass(
+                &resolved.edge_rows,
+                &self.pipelines.edge_rows_pipeline,
+                bind_groups.edge_rows,
+            ));
+        }
+
         MapFrame {
-            offscreen: [
-                pass(&resolved.locations, resolve_pipeline, bind_groups.resolve),
-                pass(
-                    &resolved.edges,
-                    &self.pipelines.edges_pipeline,
-                    bind_groups.edges,
-                ),
-                pass(
-                    &resolved.edge_rows,
-                    &self.pipelines.edge_rows_pipeline,
-                    bind_groups.edge_rows,
-                ),
-            ],
+            offscreen,
             shade_bind_group: bind_groups.shade,
             shade_pipeline: self.shade_pipeline_for_format(format),
         }
