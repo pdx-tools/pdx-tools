@@ -73,35 +73,33 @@ interface CountryDetailsProps {
   details: CountryDetails;
 }
 
-const IdeasTable = ({ ideas }: Pick<CountryDetails, "ideas">) => {
-  const elem = ideas.map(([name, count]) => {
-    name = name.substring(0, name.length - "_ideas".length);
-    const ideaMarkers = [];
-    let i = 0;
-    for (; i < count; i++) {
-      ideaMarkers.push(<CheckCircleIcon className="h-4 w-4" key={i} />);
-    }
-    for (; i < 7; i++) {
-      ideaMarkers.push(
-        <div key={i} className="h-4 w-4 rounded-full outline outline-1 -outline-offset-2" />,
+const IdeasList = ({ ideas }: Pick<CountryDetails, "ideas">) => (
+  <ul>
+    {ideas.map(([key, count]) => {
+      // Not every idea group has the suffix, like absolutism_idea_groups_expanded
+      const name = key.replace(/_ideas$/, "");
+      return (
+        <li key={key} className="flex items-center gap-2">
+          <span className="min-w-0 grow truncate" title={name}>
+            {name}
+          </span>
+          <span className="flex shrink-0">
+            {Array.from({ length: 7 }, (_, i) =>
+              i < count ? (
+                <CheckCircleIcon className="h-4 w-4" key={i} />
+              ) : (
+                <span
+                  key={i}
+                  className="h-4 w-4 rounded-full outline outline-1 -outline-offset-2"
+                />
+              ),
+            )}
+          </span>
+        </li>
       );
-    }
-    return (
-      <tr key={name}>
-        <td>{name}</td>
-        <td>
-          <div className="flex justify-end">{ideaMarkers}</div>
-        </td>
-      </tr>
-    );
-  });
-
-  return (
-    <table className="w-full">
-      <tbody>{elem}</tbody>
-    </table>
-  );
-};
+    })}
+  </ul>
+);
 
 const GovernmentStrength = ({
   government_strength,
@@ -545,15 +543,13 @@ export const CountryDetailsDescriptions = ({ details }: CountryDetailsProps) => 
         </div>
       </Card>
 
-      <Card className="flex w-64 flex-col gap-2 p-4">
+      <Card className="flex w-80 flex-col gap-2 p-4">
         <div className="flex gap-2">
           <IdeaGroupsIcon />
           <div className="grow text-lg">Ideas</div>
           <div>{formatInt(ideas.reduce((acc, [, count]) => acc + count, 0))}</div>
         </div>
-        <div>
-          <IdeasTable ideas={ideas} />
-        </div>
+        <IdeasList ideas={ideas} />
       </Card>
     </div>
   );
