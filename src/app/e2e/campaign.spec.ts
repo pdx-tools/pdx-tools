@@ -301,8 +301,8 @@ test("EU5 warns about another campaign, resets its view, and steps back across p
 /** Upload a save as the logged in player, and return its ID. */
 async function uploadEu4(page: Page, name: string): Promise<string> {
   const response = await page.request.post("/api/saves", {
-    // On macOS CI, parsing took 8-20 s with an unoptimized API server, past the 15 s action
-    // timeout. The optimized server has not been timed there.
+    // On macOS CI, parsing took 8-20 s, past the 15 s action timeout. It has not been timed
+    // there since the crates that read saves are optimized.
     timeout: 30_000,
     multipart: {
       file: {

@@ -175,12 +175,15 @@ codegen-units = 1
 inherits = "release"
 codegen-units = 16
 
-# For the local API server. Uploads parse about 10 times faster, but a cold build
-# takes 3 to 4 times the CPU time. The profile does not inherit from wasm-dev,
-# because thin LTO makes each rebuild take over a minute.
-[profile.api-dev]
-inherits = "dev"
-opt-level = 1
+# The crates that take the most time to read a save in the local API server.
+# The test profile inherits these, so they are as optimized as the rest of it.
+# Workspace crates are left out: CI does not cache them, so each run would pay.
+[profile.dev.package]
+eu4save = { opt-level = 3 }
+highway = { opt-level = 3 }
+jomini = { opt-level = 3 }
+serde_core = { opt-level = 3 }
+zlib-rs = { opt-level = 3 }
 
 [profile.bench]
 debug = true
