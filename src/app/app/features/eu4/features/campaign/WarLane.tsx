@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { cx } from "class-variance-authority";
 import { dateFromDayNumber, formatLongDate } from "@/features/timeline/date";
+import { pluralize } from "@/lib/format";
 import { edgeFor } from "./historyOption";
 import type { Palette, PlotMap } from "./historyOption";
 import { laneWarAt } from "./wars";
@@ -30,9 +31,9 @@ const menText = (men: number) =>
 
 /**
  * The followed country's wars as bars under the time axis, in its line's
- * color. Pointing at a bar, or tabbing to it, shades the war on the plot and
- * opens a card at the plot's foot with its name, dates and side; a click or
- * Enter opens the war's report.
+ * color. Pointing at a bar, or going to it with the arrow keys, shades the war
+ * on the plot and opens a card at the plot's foot with its name, dates and
+ * side; a click or Enter opens the war's report.
  */
 export function WarLane({
   wars,
@@ -81,8 +82,19 @@ export function WarLane({
       const middle = (x0 + x1) / 2;
       return x >= Math.min(x0, middle - HIT) && x <= Math.max(x1, middle + HIT) ? [i] : [];
     });
-  // The keyboard takes the wars from the earliest.
-  const order = wars.map((_, i) => i).sort((a, b) => wars[a].from - wars[b].from);
+  // The keyboard takes the wars in view from the earliest.
+  const order = wars
+    .flatMap((war, i) =>
+      map.x(war.from) < right && map.x(Math.min(war.to ?? end, end)) > left ? [i] : [],
+    )
+    .sort((a, b) => wars[a].from - wars[b].from);
+  const [keyed, setKeyed] = useState<LaneWar | null>(null);
+  const current = order.find((i) => wars[i] === keyed);
+  const goTo = (war: number | undefined) => {
+    if (war === undefined) return;
+    setKeyed(wars[war]);
+    setHovered([war]);
+  };
   const pointAt = (event: React.MouseEvent<HTMLDivElement>) =>
     event.clientX - event.currentTarget.getBoundingClientRect().left + left - HIT;
   const rowAt = (event: React.MouseEvent<HTMLDivElement>) => {
@@ -167,27 +179,37 @@ export function WarLane({
           if (war !== undefined) onOpen(wars[war]);
         }}
       />
-      {/* The keyboard reaches each war in view here; the band above is the mouse's. */}
-      {order.map((i) => {
-        const war = wars[i];
-        const x0 = clip(war.from);
-        const x1 = clip(Math.min(war.to ?? end, end));
-        if (x1 <= left || x0 >= right) return null;
-        return (
-          <button
-            // Another country's wars are other buttons, so a closed report gives focus to none of them.
-            key={`${war.name} ${war.from}`}
-            type="button"
-            aria-label={`${war.name}, ${warDates(war)}: open its report`}
-            aria-haspopup="dialog"
-            className="pointer-events-none absolute rounded-xs focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-600"
-            style={{ left: x0, width: Math.max(1.5, x1 - x0), top, height }}
-            onFocus={() => setHovered([i])}
-            onBlur={() => setHovered([])}
-            onClick={() => onOpen(war)}
-          />
-        );
-      })}
+      {/* The keyboard's lane is one stop, however many wars; the band above is the mouse's. */}
+      {order.length > 0 && (
+        <button
+          type="button"
+          aria-label={
+            current === undefined
+              ? `${pluralize("war", order.length)}: arrow keys go from war to war`
+              : `${wars[current].name}, ${warDates(wars[current])}: open its report`
+          }
+          aria-haspopup="dialog"
+          className="pointer-events-none absolute rounded-xs focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-600"
+          style={{ left, width: map.width, top, height }}
+          onFocus={() => goTo(current ?? order[0])}
+          onBlur={() => setHovered([])}
+          onClick={() => current !== undefined && onOpen(wars[current])}
+          onKeyDown={(event) => {
+            const at = current === undefined ? -1 : order.indexOf(current);
+            const to = {
+              ArrowLeft: Math.max(0, at - 1),
+              ArrowRight: Math.min(order.length - 1, at + 1),
+              Home: 0,
+              End: order.length - 1,
+            }[event.key];
+            if (to === undefined) return;
+            event.preventDefault();
+            // The chart around the lane has its own use for these keys.
+            event.stopPropagation();
+            goTo(order[to]);
+          }}
+        />
+      )}
       {shown.length > 0 && (
         <div
           ref={card}
