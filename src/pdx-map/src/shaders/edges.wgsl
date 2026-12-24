@@ -6,6 +6,9 @@
 // Split this way, a pixel reads a few texels for each pixel of border width.
 // A search of the area around it reads the square of that.
 //
+// The renderer skips these passes while their input stays the same. An input
+// they read must be part of `OffscreenInputs` there.
+//
 // The renderer appends this file to shade.wgsl, whose declarations it uses.
 
 // What the pass before wrote: location indices for `fs_edges`, its marks for

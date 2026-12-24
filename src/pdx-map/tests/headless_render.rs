@@ -4,9 +4,9 @@
 
 use pdx_map::layers::{Label, LabelLayer};
 use pdx_map::{
-    GpuColor, GpuContext, HeadlessMapRenderer, HemisphereLength, HemisphereSize, LocationArrays,
-    LocationFlags, LocationId, PhysicalSize, R16, Rect, SpatialIndexBuilder, WorldPoint, WorldRect,
-    WorldRows, WorldSize, WorldTiles,
+    GpuColor, GpuContext, GpuLocationIdx, HeadlessMapRenderer, HemisphereLength, HemisphereSize,
+    LocationArrays, LocationFlags, LocationId, PhysicalSize, R16, Rect, SpatialIndexBuilder,
+    WorldPoint, WorldRect, WorldRows, WorldSize, WorldTiles,
 };
 use std::sync::OnceLock;
 
@@ -317,6 +317,87 @@ macro_rules! or_skip {
             }
         }
     };
+}
+
+/// A renderer reuses the edges of its last frame while they hold. After each
+/// change, its picture must be the one that a new renderer draws.
+#[test]
+fn a_reused_renderer_shows_no_stale_edges() {
+    struct State {
+        arrays: LocationArrays,
+        location_borders: bool,
+        owner_borders: bool,
+        scale_factor: f32,
+        rect: WorldRect<u32>,
+        size: PhysicalSize<u32>,
+    }
+
+    fn draw(renderer: &mut HeadlessMapRenderer, state: &State) -> Vec<u8> {
+        renderer.update_locations(&state.arrays);
+        renderer.set_interaction_mask(LocationFlags::INTERACTION);
+        renderer.set_location_borders(state.location_borders);
+        renderer.set_owner_borders(state.owner_borders);
+        renderer.set_scale_factor(state.scale_factor);
+        let view = renderer
+            .capture_viewport(state.rect.as_f32(), state.size)
+            .unwrap();
+        view.rows().flatten().copied().collect()
+    }
+
+    let mut state = State {
+        arrays: location_arrays([LocationFlags::empty(); LOCATIONS]),
+        location_borders: true,
+        owner_borders: true,
+        scale_factor: 1.0,
+        rect: Rect::new(WorldPoint::new(0, 0), WorldSize::new(48, HEMI_H)),
+        size: PhysicalSize::new(48, HEMI_H),
+    };
+    let new_renderer = || headless(&hemisphere(0), &hemisphere(HEMI_W), &LocationArrays::new());
+    let mut reused = or_skip!(new_renderer());
+    let mut before = draw(&mut reused, &state);
+
+    let green = palette()[1];
+    type Change<'a> = (&'a str, &'a dyn Fn(&mut State));
+    let changes: [Change; 11] = [
+        ("hover", &|s| {
+            let mut location = s.arrays.get_mut(GpuLocationIdx::new(1));
+            location.flags_mut().set(LocationFlags::HIGHLIGHTED);
+        }),
+        ("owner", &|s| {
+            let mut location = s.arrays.get_mut(GpuLocationIdx::new(1));
+            location.set_border_color(green);
+        }),
+        ("terrain", &|s| {
+            let mut location = s.arrays.get_mut(GpuLocationIdx::new(1));
+            location.flags_mut().set(LocationFlags::WATER);
+        }),
+        ("owner borders off", &|s| s.owner_borders = false),
+        ("all borders off", &|s| s.location_borders = false),
+        ("location borders on", &|s| s.location_borders = true),
+        ("owner borders on", &|s| s.owner_borders = true),
+        ("display scale", &|s| s.scale_factor = 2.0),
+        ("pan", &|s| s.rect.origin.x = 10),
+        ("zoom", &|s| s.rect.size = WorldSize::new(24, HEMI_H / 2)),
+        ("resize", &|s| s.size = PhysicalSize::new(96, HEMI_H * 2)),
+    ];
+    for (what, change) in changes {
+        change(&mut state);
+        let expected = draw(&mut or_skip!(new_renderer()), &state);
+        assert!(expected != before, "{what}: the picture must change");
+        assert!(draw(&mut reused, &state) == expected, "{what}: stale");
+
+        // A world capture shares the targets of the viewport
+        let strip = Rect::new(
+            WorldPoint::new(5, 0),
+            WorldSize::new(state.size.width, state.size.height),
+        );
+        reused.capture_world(strip).unwrap();
+        assert!(
+            draw(&mut reused, &state) == expected,
+            "{what}: stale after a world capture"
+        );
+        before = expected;
+    }
 }
 
 #[test]
