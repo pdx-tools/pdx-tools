@@ -1,7 +1,8 @@
 import { CursorTooltip } from "@/components/CursorTooltip";
 import type { CursorPosition } from "@/components/CursorTooltip";
 import { useEu5HoverData, useEu5BoxSelectRect } from "./store";
-import { formatFloat, formatInt } from "@/lib/format";
+import { change, figure } from "./panel/forms";
+import { MAP_MODES } from "./plate/modeConfig";
 import type { DisplayData, HoverStat } from "@/wasm/wasm_eu5";
 
 interface Eu5CursorTooltipProps {
@@ -17,27 +18,15 @@ function formatHoverStat(stat: HoverStat): string | null {
   switch (stat.mode) {
     case "none":
       return null;
-    case "control":
-      return `${formatFloat(stat.value.value * 100, 2)}%`;
-    case "populationGrowth":
-      return `${formatFloat(stat.value.value * 100, 2)}%/yr`;
-    case "development":
-    case "wealth":
-    case "unrealizedTaxBase":
-    case "stateEfficacy":
-      return formatFloat(stat.value.value, 2);
-    case "population":
-    case "rgoLevel":
-    case "buildingLevels":
-      return formatInt(stat.value.value);
-    case "markets":
-      return `${formatInt(stat.value.access * 100)}%`;
     case "religion":
       return stat.value.religion.name;
+    case "markets":
+      return figure(stat.value.access, MAP_MODES.markets.form);
+    case "populationGrowth":
+      return `${change(stat.value.value, MAP_MODES.populationGrowth.form)}/yr`;
+    default:
+      return figure(stat.value.value, MAP_MODES[stat.mode].form);
   }
-
-  const _exhaustive: never = stat;
-  return _exhaustive;
 }
 
 function getTooltipContent(hoverData: DisplayData): TooltipContent | null {
@@ -62,7 +51,7 @@ function getTooltipContent(hoverData: DisplayData): TooltipContent | null {
     case "market":
       return {
         name: hoverData.market.name,
-        stat: formatFloat(hoverData.marketValue, 2),
+        stat: figure(hoverData.marketValue, "ducats"),
       };
   }
 

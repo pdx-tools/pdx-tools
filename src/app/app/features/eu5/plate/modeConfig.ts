@@ -1,26 +1,32 @@
 import type { MapMode } from "@/wasm/wasm_eu5";
+import type { Form } from "../panel/forms";
 
 export type ModeConfig = {
   label: string;
-  /** The inset's heading for the lens, where it differs from the label. */
-  title?: string;
+  /** How a location's figure reads. Political and Religion paint no figure. */
+  form?: Form;
 };
 
-/** Every map mode, in the menu's order. */
-export const MAP_MODES: Record<MapMode, ModeConfig> = {
-  political: { label: "Political", title: "Great powers" },
-  control: { label: "Control" },
+export const MAP_MODES = {
+  political: { label: "Political" },
   religion: { label: "Religion" },
-  markets: { label: "Markets" },
-  development: { label: "Development" },
-  wealth: { label: "Wealth" },
-  unrealizedTaxBase: { label: "Tax Base Gap" },
-  rgoLevel: { label: "RGO Level" },
-  buildingLevels: { label: "Building Levels" },
-  population: { label: "Population" },
-  populationGrowth: { label: "Population Growth" },
-  stateEfficacy: { label: "Effective Development" },
-};
+  markets: { label: "Markets", form: "percent" },
+  development: { label: "Development", form: "amount" },
+  control: { label: "Control", form: "percent" },
+  stateEfficacy: { label: "Effective Development", form: "amount" },
+  wealth: { label: "Wealth", form: "ducats" },
+  unrealizedTaxBase: { label: "Tax Base Gap", form: "ducats" },
+  population: { label: "Population", form: "people" },
+  populationGrowth: { label: "Population Growth", form: "rate" },
+  buildingLevels: { label: "Building Levels", form: "count" },
+  rgoLevel: { label: "RGO Level", form: "count" },
+} as const satisfies Record<MapMode, ModeConfig>;
 
-/** The map modes in the menu's order. */
-export const MAP_MODE_ORDER = Object.keys(MAP_MODES) as MapMode[];
+/** Every map mode in the menu's order, like beside like: who holds land, what it is worth, who lives and works there. */
+export const MAP_MODE_GROUPS: readonly (readonly MapMode[])[] = [
+  ["political", "religion", "markets"],
+  ["development", "control", "stateEfficacy"],
+  ["wealth", "unrealizedTaxBase"],
+  ["population", "populationGrowth"],
+  ["buildingLevels", "rgoLevel"],
+];

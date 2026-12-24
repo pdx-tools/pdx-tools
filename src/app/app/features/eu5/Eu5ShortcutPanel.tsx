@@ -24,10 +24,8 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
   {
     label: "Navigation",
     shortcuts: [
-      { action: "Pan", keys: ["Drag"] },
-      { action: "Pan", keys: ["W", "A", "S", "D"] },
-      { action: "Zoom", keys: ["Scroll"] },
-      { action: "Zoom out or in", keys: ["−", "+"] },
+      { action: "Pan", keys: ["Drag", "W", "A", "S", "D"] },
+      { action: "Zoom", keys: ["Scroll", "−", "+"] },
       { action: "Frame the selection", keys: ["F"] },
       { action: "Whole map", keys: ["0"] },
     ],
@@ -35,14 +33,11 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
   {
     label: "Selection",
     shortcuts: [
-      { action: "Select entity", keys: ["Click"] },
+      { action: "Select, then a location in it", keys: ["Click"] },
       { action: "Add to selection", modifiers: ["Shift"], keys: ["Click"] },
       { action: "Add to selection", modifiers: ["⌘"], keys: ["Click"], macOnly: true },
       { action: "Remove from selection", modifiers: ["Alt"], keys: ["Click"] },
-      { action: "Focus location in selected entity", keys: ["Click"] },
-      { action: "Clear focused location", keys: ["Click"] },
-      { action: "Replace selection", keys: ["Click"] },
-      { action: "Clear focus or selection", modifiers: ["Empty"], keys: ["Click"] },
+      { action: "Clear, on empty map", keys: ["Click"] },
       { action: "Step back, or collapse the inset", keys: ["Esc"] },
     ],
   },
@@ -52,9 +47,7 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { action: "Select area", modifiers: ["Shift"], keys: ["Drag"] },
       { action: "Select area", modifiers: ["⌘"], keys: ["Drag"], macOnly: true },
       { action: "Remove area", modifiers: ["Alt"], keys: ["Drag"] },
-      { action: "Location box-select (replace)", modifiers: ["Ctrl"], keys: ["Drag"] },
-      { action: "Location box-select (add)", modifiers: ["Ctrl", "Shift"], keys: ["Drag"] },
-      { action: "Location box-select (remove)", modifiers: ["Ctrl", "Alt"], keys: ["Drag"] },
+      { action: "By location, also with Shift or Alt", modifiers: ["Ctrl"], keys: ["Drag"] },
     ],
   },
   {
@@ -74,7 +67,6 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { action: "Search", keys: ["/"] },
       { action: "Map modes", keys: ["M"] },
       { action: "Show or hide names", keys: ["N"] },
-      { action: "Toggle shortcuts", keys: ["?"] },
     ],
   },
 ];
