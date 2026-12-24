@@ -300,6 +300,10 @@ export function eu4CountryWars(tag: string) {
   return wasm.save.country_wars(tag);
 }
 
+export function eu4CountryLand(tag: string) {
+  return wasm.save.country_land(tag);
+}
+
 export type SingleCountryWarCasualties = ReturnType<typeof eu4GetSingleCountryCasualties>[number];
 export function eu4GetSingleCountryCasualties(tag: string) {
   const raw = wasm.save.get_country_casualties(tag);
