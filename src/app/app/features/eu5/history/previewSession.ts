@@ -4,7 +4,7 @@ import { localSaveRegistry } from "@/features/campaign/localSaves";
 import { sameFileVersion } from "@/features/campaign/types";
 import { isAbortError } from "@/lib/abortController";
 import type { Eu5DateComponents, GradientConfig, MapMode, WorldSummary } from "@/wasm/wasm_eu5";
-import type { LocationClickChangeEvent } from "../workers/map/map-module";
+import type { LocationClickChangeEvent } from "@/features/map/map-module";
 import type { AppTriggers, TimelapseRecording } from "../ui-engine";
 import type { TimelapseOptions } from "@pdx.tools/timelapse";
 import type { Eu5Store } from "../store/eu5Store";

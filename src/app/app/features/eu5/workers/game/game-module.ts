@@ -6,13 +6,14 @@ import type { Eu5Carry } from "../../campaignCarry";
 import { fetchOk } from "@/lib/fetch";
 import type { Eu5MapHoverTarget } from "../../useEu5MapHoverTarget";
 import type {
-  Eu5MapEndpoint,
+  MapEndpoint,
   LocationClickChangeEvent,
   LocationHoverChangeEvent,
   MapDataSync,
   MapNames,
-} from "../map/map-module";
-import type { BoxSelectCommitEvent } from "../../types/box-select";
+} from "@/features/map/map-module";
+import type { BoxSelectCommitEvent } from "@/features/map/boxSelect";
+import { drawScreenshotCaption } from "./screenshotCaption";
 import { eu5SaveFileUrl } from "../../store/types";
 import type { Eu5ParsedSave } from "../../store/types";
 import { timeAsync, timeSync } from "@/lib/timeit";
@@ -313,7 +314,7 @@ const loadSaveInner = async (
   const app = await parseApp(saveData, gameBundle, onProgress, async (workspace) => {
     if (!hold) {
       map
-        .open_view(workspace.opening_view())
+        .openView(workspace.opening_location())
         .catch((error: unknown) => console.warn("Failed to open the map view", error));
       await syncSave(workspace);
     }
@@ -509,8 +510,10 @@ const loadSaveInner = async (
     canHighlightLocation: (locationId: number) => {
       return app.can_highlight_location(locationId);
     },
-    getOverlayData: () => {
-      return app.get_overlay_data();
+    drawScreenshotCaption: (fullResolution: boolean) => {
+      const { height } = wasm_eu5.map_settings();
+      const caption = drawScreenshotCaption(app.get_overlay_data(), fullResolution, height);
+      return transfer(caption, [caption]);
     },
     getLocationArrays: (): Blob => {
       const buffer = app.location_arrays();
@@ -696,7 +699,7 @@ const loadSaveInner = async (
   });
 };
 
-let mapEndpoint: Eu5MapEndpoint | null = null;
+let mapEndpoint: MapEndpoint | null = null;
 let hoverDisplayCallback: ((data: DisplayData) => void) | null = null;
 let selectionCallback:
   | ((
@@ -707,7 +710,7 @@ let selectionCallback:
   | null = null;
 
 export async function initialize(port: MessagePort, level: wasm_eu5.LogLevel) {
-  const map = wrap<Eu5MapEndpoint>(port);
+  const map = wrap<MapEndpoint>(port);
   mapEndpoint = map;
 
   // Keep input handlers stable while changing the active save.
@@ -725,4 +728,5 @@ export async function initialize(port: MessagePort, level: wasm_eu5.LogLevel) {
 
   await initialized;
   timeSync("Setup EU5 Wasm", () => wasm_eu5.setup_eu5_wasm(level));
+  void map.describeWorld(wasm_eu5.map_settings());
 }

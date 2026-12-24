@@ -166,11 +166,7 @@ fn map_projection_preserves_all_modes_and_leaves_the_full_save_unchanged() {
     for mode in crate::ALL_MAP_MODES {
         ws.set_map_mode(mode);
         let original = ws.location_arrays().as_data().to_vec();
-        let groups: Vec<u32> = ws
-            .build_grouping_table()
-            .iter()
-            .map(|(_, group)| group.raw())
-            .collect();
+        let groups = ws.build_grouping_table();
         let paint = ws.paint_map_projection(frame.as_data(), mode).unwrap();
         let from_bytes = ws
             .paint_validated_map_projection(eu5app::analysis::frame(&stored), mode)
@@ -284,7 +280,12 @@ fn map_projection_preserves_all_modes_and_leaves_the_full_save_unchanged() {
     let original = ws.location_arrays().as_data().to_vec();
     frame.owners.fill(eu5app::map_projection::NO_ROW);
     let paint = ws.paint_map_projection(frame.as_data(), Control).unwrap();
-    assert!(paint.groups.iter().all(|owner| *owner == u32::MAX));
+    assert!(
+        paint
+            .groups
+            .iter()
+            .all(|owner| *owner == pdx_map::GroupId::NONE)
+    );
     assert_eq!(ws.location_arrays().as_data(), original);
 }
 

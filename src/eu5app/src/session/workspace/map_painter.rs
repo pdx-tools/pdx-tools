@@ -5,7 +5,7 @@ use crate::gradient::{self, GradientScale, MapLegend};
 use crate::map_projection::{Fraction, Metric};
 use crate::{MapMode, SelectionState, Terrain};
 use eu5save::models::{LocationIdx, LocationIndexedVec};
-use pdx_map::{GpuColor, GpuLocationIdx, LocationArrays};
+use pdx_map::{GpuColor, GpuLocationIdx, GroupId, LocationArrays};
 
 /// The reproduction gradient stops at this percentile. A pop of a few
 /// hundred people that records a single birth has an annual rate many times
@@ -175,20 +175,19 @@ pub(crate) fn fill_donor(
 }
 
 /// The group of a location for box selection: the owner, or the market in
-/// the markets mode, of the land whose color it shows. `u32::MAX` when it
-/// has none.
+/// the markets mode, of the land whose color it shows.
 pub(crate) fn group(
     values: &(impl LocationValues + ?Sized),
     mode: MapMode,
     idx: LocationIdx,
-) -> u32 {
+) -> GroupId {
     let source = fill_donor(values, mode, idx).unwrap_or(idx);
     let id = if mode == MapMode::Markets {
         values.market_id(source)
     } else {
         values.owner(source)
     };
-    id.unwrap_or(u32::MAX)
+    id.map_or(GroupId::NONE, GroupId::new)
 }
 
 enum Domain {

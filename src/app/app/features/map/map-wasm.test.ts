@@ -2,10 +2,10 @@ import { afterEach, expect, test, vi } from "vitest";
 import { UnsupportedEnvironmentError } from "@/lib/unsupportedEnvironment";
 import { loadMapWasm } from "./map-wasm";
 
-vi.mock("@/wasm/wasm_eu5_map", () => ({ default: async () => ({}), api: "WebGPU" }));
-vi.mock("@/wasm/wasm_eu5_map_webgl", () => ({ default: async () => ({}), api: "WebGL2" }));
-vi.mock("@/wasm/wasm_eu5_map_bg.wasm?url", () => ({ default: "" }));
-vi.mock("@/wasm/wasm_eu5_map_webgl_bg.wasm?url", () => ({ default: "" }));
+vi.mock("@/wasm/wasm_pdx_map", () => ({ default: async () => ({}), api: "WebGPU" }));
+vi.mock("@/wasm/wasm_pdx_map_webgl", () => ({ default: async () => ({}), api: "WebGL2" }));
+vi.mock("@/wasm/wasm_pdx_map_bg.wasm?url", () => ({ default: "" }));
+vi.mock("@/wasm/wasm_pdx_map_webgl_bg.wasm?url", () => ({ default: "" }));
 vi.mock("@/lib/log", () => ({ log: vi.fn() }));
 
 afterEach(() => void vi.unstubAllGlobals());

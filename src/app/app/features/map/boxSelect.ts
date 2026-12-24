@@ -1,4 +1,5 @@
-import type { SelectionOp } from "@/wasm/wasm_eu5";
+/** How the land of a box changes the selection */
+export type SelectionOp = "replace" | "add" | "remove";
 
 export type BoxSelectOverlayRect = {
   left: number;

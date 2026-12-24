@@ -748,15 +748,18 @@ impl Eu5WasmWorkspace {
     /// Initial grouping table for the default map mode.
     #[wasm_bindgen]
     pub fn grouping_table(&self) -> js_sys::Uint32Array {
-        let table = self.app.build_grouping_table();
-        let raw: Vec<u32> = table.iter().map(|(_, g)| g.raw()).collect();
-        js_sys::Uint32Array::from(raw.as_slice())
+        let groups = self.app.build_grouping_table();
+        js_sys::Uint32Array::from(bytemuck::cast_slice::<_, u32>(&groups))
     }
 
-    /// Where the map opens for this save.
+    /// The map color id of the capital that the map opens on for this save.
+    /// None opens it on the whole world.
     #[wasm_bindgen]
-    pub fn opening_view(&self) -> Result<Ts<OpeningView>, JsError> {
-        into_ts(self.app.opening_view())
+    pub fn opening_location(&self) -> Option<u16> {
+        match self.app.opening_view() {
+            OpeningView::Capital { color_id } => Some(color_id.value()),
+            OpeningView::World => None,
+        }
     }
 
     /// Join a localization bundle to produce the final localized [`Eu5App`].
@@ -1118,7 +1121,7 @@ impl Eu5App {
         Ok(ProjectionPaintData {
             colors: js_sys::Uint32Array::from(paint.arrays.color_data()),
             flags: js_sys::Uint32Array::from(flags),
-            groups: js_sys::Uint32Array::from(paint.groups.as_slice()),
+            groups: js_sys::Uint32Array::from(bytemuck::cast_slice::<_, u32>(&paint.groups)),
             change: MapChange {
                 dirty: MapDirty::ALL,
                 legend: paint.legend,
@@ -1127,14 +1130,12 @@ impl Eu5App {
         })
     }
 
-    /// Return the grouping table for the current map mode as a flat Uint32Array.
-    /// Each element is the raw GroupId for the corresponding GPU location index.
-    /// Sentinel value `u32::MAX` means no group (unowned / no market).
+    /// The `GroupId` of each location for the current map mode, by GPU location
+    /// index.
     #[wasm_bindgen]
     pub fn grouping_table(&self) -> js_sys::Uint32Array {
-        let table = self.app.build_grouping_table();
-        let raw: Vec<u32> = table.iter().map(|(_, g)| g.raw()).collect();
-        js_sys::Uint32Array::from(raw.as_slice())
+        let groups = self.app.build_grouping_table();
+        js_sys::Uint32Array::from(bytemuck::cast_slice::<_, u32>(&groups))
     }
 
     /// Select the land of the countries that people play, without their subjects.
@@ -1467,6 +1468,37 @@ impl Eu5App {
         let id = eu5save::models::MarketId::new(market_id);
         vec_into_ts(self.presenter().market_locations_profile(id))
     }
+}
+
+/// What the map needs to know of EU5 to draw it
+#[derive(Debug, Clone, Copy, Serialize, tsify::Tsify)]
+#[serde(rename_all = "camelCase")]
+pub struct Eu5MapSettings {
+    pub width: u32,
+    pub height: u32,
+    pub zooms: Eu5MapZooms,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, tsify::Tsify)]
+#[serde(rename_all = "camelCase")]
+pub struct Eu5MapZooms {
+    pub borders: f32,
+    pub jump_below: f32,
+    pub jump: f32,
+}
+
+#[wasm_bindgen]
+pub fn map_settings() -> Result<Ts<Eu5MapSettings>, JsError> {
+    let world = eu5app::hemisphere_size().world();
+    into_ts(Eu5MapSettings {
+        width: world.width,
+        height: world.height,
+        zooms: Eu5MapZooms {
+            borders: eu5app::LOCATION_BORDER_ZOOM,
+            jump_below: eu5app::JUMP_BELOW_ZOOM,
+            jump: eu5app::JUMP_ZOOM,
+        },
+    })
 }
 
 #[wasm_bindgen]

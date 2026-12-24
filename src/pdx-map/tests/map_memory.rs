@@ -1,7 +1,7 @@
 //! Reading the map must never hold a whole hemisphere. This test counts every
 //! allocation, so it lives in its own test binary.
 
-use eu5app::game_data::{OptimizedMapBundle, TILES_ENTRY};
+use pdx_map::{HemisphereSize, MapBundle, TILES_ENTRY};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::io::Write;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -27,12 +27,14 @@ unsafe impl GlobalAlloc for Counting {
 #[global_allocator]
 static ALLOCATOR: Counting = Counting;
 
+/// The largest world of a game, that of EU5
+const HEMISPHERE: HemisphereSize<u32> = HemisphereSize::new(8192, 8192);
 const HEMISPHERE_BYTES: usize = 8192 * 8192 * 2;
 
 #[test]
 fn reading_the_map_never_holds_a_hemisphere() {
     let zip = map_zip();
-    let bundle = OptimizedMapBundle::open(zip.as_slice()).unwrap();
+    let bundle = MapBundle::open(zip.as_slice(), HEMISPHERE).unwrap();
 
     let before = LIVE.load(Ordering::Relaxed);
     PEAK.store(before, Ordering::Relaxed);
@@ -48,7 +50,7 @@ fn reading_the_map_never_holds_a_hemisphere() {
 
 /// A map bundle whose tiles are all location 0
 fn map_zip() -> Vec<u8> {
-    let world = eu5app::hemisphere_size().world();
+    let world = HEMISPHERE.world();
     let count = world.width / 16 * world.height / 16;
     let words = (0..count)
         .map(|tile| (count + tile) << 3)

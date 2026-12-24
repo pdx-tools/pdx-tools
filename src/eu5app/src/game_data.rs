@@ -5,10 +5,7 @@ mod optimized;
 pub mod game_install;
 
 pub use error::GameDataError;
-pub use optimized::{
-    BUNDLE_WINDOW_LOG_MAX, BundleMap, OptimizedGameBundle, OptimizedLocalizationBundle,
-    OptimizedMapBundle, TILES_ENTRY, WorldMetadata,
-};
+pub use optimized::{OptimizedGameBundle, OptimizedLocalizationBundle};
 
 use eu5save::hash::FxHashMap;
 use pdx_map::TopologyIndex;

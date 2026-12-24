@@ -21,6 +21,22 @@ impl LocationId {
     }
 }
 
+/// What a location belongs to, such as a country or a market. An area selection
+/// takes in every location of the groups that it touches. The game chooses the
+/// numbers, which mean something only among the groups that it gives together.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Pod, Zeroable)]
+#[repr(transparent)]
+pub struct GroupId(u32);
+
+impl GroupId {
+    /// The group of a location that is in none, such as unowned land
+    pub const NONE: Self = Self(u32::MAX);
+
+    pub fn new(id: u32) -> Self {
+        Self(id)
+    }
+}
+
 /// Bitfield flags for location state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default, Pod, Zeroable)]
 #[repr(transparent)]

@@ -1,22 +1,21 @@
 import { timeAsync } from "@/lib/timeit";
 import { UnsupportedEnvironmentError } from "@/lib/unsupportedEnvironment";
-import type * as MapWasm from "@/wasm/wasm_eu5_map";
-import webGpuPath from "@/wasm/wasm_eu5_map_bg.wasm?url";
-import webGlPath from "@/wasm/wasm_eu5_map_webgl_bg.wasm?url";
+import type * as MapWasm from "@/wasm/wasm_pdx_map";
+import webGpuPath from "@/wasm/wasm_pdx_map_bg.wasm?url";
+import webGlPath from "@/wasm/wasm_pdx_map_webgl_bg.wasm?url";
 
 /** The Wasm of the map, built for the graphics API that this browser draws with. */
 export async function loadMapWasm() {
   const webGpu = await drawsWithWebGpu();
   const [module, path] = await (webGpu
-    ? import("@/wasm/wasm_eu5_map").then((x) => [x, webGpuPath] as const)
-    : import("@/wasm/wasm_eu5_map_webgl").then(
+    ? import("@/wasm/wasm_pdx_map").then((x) => [x, webGpuPath] as const)
+    : import("@/wasm/wasm_pdx_map_webgl").then(
         // The same code, but TypeScript takes its classes for others.
         (x) => [x as unknown as typeof MapWasm, webGlPath] as const,
       ));
 
-  const { memory } = await timeAsync(
-    `Load EU5 Map Wasm module (${webGpu ? "WebGPU" : "WebGL2"})`,
-    () => module.default({ module_or_path: path }),
+  const { memory } = await timeAsync(`Load Map Wasm module (${webGpu ? "WebGPU" : "WebGL2"})`, () =>
+    module.default({ module_or_path: path }),
   );
   return { module, memory };
 }

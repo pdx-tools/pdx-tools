@@ -2,16 +2,15 @@ import { timeAsync, timeSync } from "@/lib/timeit";
 import { log } from "@/lib/log";
 import type {
   CanvasDisplay,
-  Eu5WasmMapRenderer,
   LandGroups,
   LogLevel,
-  OpeningView,
+  MapZooms,
+  PdxMapRenderer,
   WasmViewportInsets,
-} from "../../../../wasm/wasm_eu5_map";
+} from "@/wasm/wasm_pdx_map";
 import { loadMapWasm } from "./map-wasm";
 import { proxy, expose } from "comlink";
 import { formatInt } from "@/lib/format";
-import type { MapName, ScreenshotOverlayData, SelectionOp, TableCell } from "@/wasm/wasm_eu5";
 import {
   SharedCanvasInputReader,
   SharedCanvasEventType,
@@ -21,9 +20,10 @@ import {
   WebKeyCode,
 } from "@/lib/canvas_courier";
 import type { SharedCanvasInputConfig, SharedCanvasDecodedEvent } from "@/lib/canvas_courier";
-import type { BoxSelectOverlayRect, BoxSelectCommitEvent } from "../../types/box-select";
+import type { BoxSelectOverlayRect, BoxSelectCommitEvent, SelectionOp } from "./boxSelect";
 import { layoutTimelapseFrame } from "@pdx.tools/timelapse";
 import type {
+  DateComponents,
   DatePlateColors,
   DatePlateFonts,
   MapViewport,
@@ -33,7 +33,6 @@ import type {
   TimelapseFrameLayout,
   TimelapseFrameTiming,
 } from "@pdx.tools/timelapse";
-import type { Eu5DateComponents } from "@/wasm/wasm_eu5";
 import { MapNameLayer } from "./nameLayer";
 import type { PlacedNames } from "./nameLayer";
 
@@ -71,11 +70,16 @@ const initialized = loadMapWasm();
 // A failure is thrown where the Wasm is awaited.
 initialized.catch(() => {});
 
-let appResolve: (value: Eu5WasmMapRenderer | PromiseLike<Eu5WasmMapRenderer>) => void;
+let appResolve: (value: PdxMapRenderer | PromiseLike<PdxMapRenderer>) => void;
 let appReject: (reason?: any) => void;
-let appTask = new Promise<Eu5WasmMapRenderer>((res, rej) => {
+let appTask = new Promise<PdxMapRenderer>((res, rej) => {
   appResolve = res;
   appReject = rej;
+});
+/** The game describes its world once, before the map loads. */
+let worldResolve: (world: MapWorldSettings) => void;
+const worldTask = new Promise<MapWorldSettings>((res) => {
+  worldResolve = res;
 });
 let hoverEventCallback: ((event: LocationHoverChangeEvent) => void) | null = null;
 let clickEventCallback: ((event: LocationClickChangeEvent) => void) | null = null;
@@ -88,6 +92,26 @@ let viewportCallback: ((viewport: MapViewport) => void) | null = null;
 let lastViewport: MapViewport | null = null;
 let newGroupingTable: Uint32Array | null = null;
 let newMapData: MapDataSync | null = null;
+
+/** What the map needs to know of a game to draw it */
+export type MapWorldSettings = {
+  /** The size of both hemispheres together */
+  width: number;
+  height: number;
+  zooms: MapZooms;
+};
+
+/** A name on the map */
+export type MapName = {
+  text: string;
+  /** The number of the name's locations in `MapNames.locations` */
+  locationCount: number;
+  /**
+   * The number of the first of those that are one piece of land, whose shape
+   * the name follows. The rest is land across a strait.
+   */
+  pieceCount: number;
+};
 
 /** The names on the map, with the land of all of them in one buffer */
 export type MapNames = {
@@ -188,6 +212,10 @@ async function clearOverlay(token: number) {
 
 const mapGameEndpoint = () => {
   return {
+    async describeWorld(world: MapWorldSettings) {
+      worldResolve(world);
+    },
+
     /** Replace location data and grouping together on one frame. */
     async syncSave({
       locations,
@@ -232,9 +260,10 @@ const mapGameEndpoint = () => {
 
     presentOverlay,
 
-    async open_view(view: OpeningView) {
+    /** Open the map on a location, or on the whole world without one. */
+    async openView(colorId?: number) {
       const app = await appTask;
-      timeSync(`Opening map view: ${view.type}`, () => app.open_view(view));
+      app.open_view(colorId);
     },
 
     onLocationHoverUpdate: (callback: (event: LocationHoverChangeEvent) => void) => {
@@ -260,7 +289,7 @@ const mapGameEndpoint = () => {
   };
 };
 
-export type Eu5MapEndpoint = ReturnType<typeof mapGameEndpoint>;
+export type MapEndpoint = ReturnType<typeof mapGameEndpoint>;
 
 const emitCursor = (hint: CursorHint) => {
   if (hint === lastCursorHint) return;
@@ -297,16 +326,19 @@ export const createMapEngine = async (
   onProgress?.(5, "Preparing canvas");
 
   const canvasInit = await timeAsync("Canvas Initialization", () =>
-    wasm.Eu5CanvasSurface.init(canvas, display),
+    wasm.PdxCanvasSurface.init(canvas, display),
   );
   onProgress?.(5, "Loading map data");
 
-  const bundle = await mapBundle.fetch();
+  const [bundle, settings] = await Promise.all([mapBundle.fetch(), worldTask]);
   onProgress?.(12, "Building map textures");
 
   try {
-    const app = timeSync("Load Map", () => wasm.Eu5WasmMapRenderer.load(canvasInit, bundle));
-    log(`EU5 map wasm memory: ${formatInt(memory.buffer.byteLength / 2 ** 20)} MiB`);
+    const app = timeSync("Load Map", () => {
+      const world = wasm.PdxMapWorld.from_bundle(bundle, settings.width, settings.height);
+      return wasm.PdxMapRenderer.create(canvasInit, world, settings.zooms);
+    });
+    log(`Map wasm memory: ${formatInt(memory.buffer.byteLength / 2 ** 20)} MiB`);
     onProgress?.(18, "Rendering map");
     appResolve(app);
   } catch (e) {
@@ -316,7 +348,7 @@ export const createMapEngine = async (
 
   const app = await appTask;
   const [worldWidth] = app.world_size();
-  const [atlasWidth, atlasHeight] = wasm.Eu5WasmMapRenderer.label_atlas_size();
+  const [atlasWidth, atlasHeight] = wasm.PdxMapRenderer.label_atlas_size();
   const names = new MapNameLayer(display, {
     points: app.location_points(),
     worldWidth,
@@ -716,7 +748,7 @@ export const createMapEngine = async (
     } catch (error) {
       if (!frameFailing) {
         frameFailing = true;
-        console.error("EU5 map frame failed; retrying each frame:", error);
+        console.error("Map frame failed; retrying each frame:", error);
       }
     } finally {
       requestAnimationFrame(rafRender);
@@ -794,7 +826,7 @@ export const createMapEngine = async (
 
   const openExport = async (width: number, height: number): Promise<MapExport> => {
     const canvas = new OffscreenCanvas(width, height);
-    const surface = await wasm.Eu5ExportSurface.init(canvas);
+    const surface = await wasm.PdxExportSurface.init(canvas);
     return { canvas, renderer: app.create_screenshot_renderer(surface) };
   };
 
@@ -807,7 +839,8 @@ export const createMapEngine = async (
     },
     generateWorldScreenshot: async (
       fullResolution: boolean,
-      overlayData?: ScreenshotOverlayData,
+      /** A picture that the game draws for the bottom left corner */
+      caption?: ImageBitmap,
     ): Promise<Blob> => {
       applyPendingSync();
 
@@ -822,12 +855,6 @@ export const createMapEngine = async (
         const ctx = compositeCanvas.getContext("2d");
         if (!ctx) {
           throw new Error("Failed to get 2D context for composite canvas");
-        }
-
-        // Create small overlay canvas if provided (minimal memory footprint ~3MB vs 512MB)
-        let overlayInfo: OverlayCanvasInfo | null = null;
-        if (overlayData) {
-          overlayInfo = createOverlayCanvas(overlayData, fullResolution, output.height);
         }
 
         for (const strip of shot.strips) {
@@ -852,9 +879,10 @@ export const createMapEngine = async (
         if (names.visible) names.drawImage(ctx, { x: 0, y: 0, width, height }, 0.5);
         ctx.resetTransform();
 
-        // Composite the small overlay canvas on top if provided
-        if (overlayInfo) {
-          ctx.drawImage(overlayInfo.canvas, overlayInfo.x, overlayInfo.y);
+        if (caption) {
+          const margin = 200 * scale;
+          ctx.drawImage(caption, margin, output.height - caption.height - margin);
+          caption.close();
         }
 
         // Convert composite canvas to PNG blob and return
@@ -901,7 +929,7 @@ export const createMapEngine = async (
       // below the zoom at which they read, and a film of it would carry them
       // as noise on every border; a close view keeps them.
       target.renderer.set_location_borders(
-        wasm.location_borders_at_zoom(layout.band.width / layout.rect.width),
+        app.location_borders_at_zoom(layout.band.width / layout.rect.width),
       );
       try {
         // Loaded on demand: the muxer is large, and most sessions never record.
@@ -930,7 +958,7 @@ export const createMapEngine = async (
      * background tab, where the loop stops.
      */
     recordTimelapseFrame: async (
-      date: Eu5DateComponents,
+      date: DateComponents,
       repeat = 1,
     ): Promise<TimelapseFrameTiming> => {
       if (recording === null) {
@@ -1024,7 +1052,7 @@ export const createMapEngine = async (
 /** A canvas apart from the page's that draws the map for an export. */
 type MapExport = {
   canvas: OffscreenCanvas;
-  renderer: ReturnType<Eu5WasmMapRenderer["create_screenshot_renderer"]>;
+  renderer: ReturnType<PdxMapRenderer["create_screenshot_renderer"]>;
 };
 
 function closeExport({ canvas, renderer }: MapExport) {
@@ -1081,192 +1109,10 @@ export type LocationClickChangeEvent =
 
 export type CursorHint = "default" | "move" | "crosshair";
 
-interface OverlayCanvasInfo {
-  canvas: OffscreenCanvas;
-  x: number;
-  y: number;
-}
-
-function createOverlayCanvas(
-  overlayData: ScreenshotOverlayData,
-  fullResolution: boolean,
-  compositeHeight: number,
-): OverlayCanvasInfo {
-  const multiplier = fullResolution ? 2 : 1;
-  const baseFontSize = Math.trunc(compositeHeight / 100);
-  const padding = 24 * multiplier;
-  const headerSpacing = 64 * multiplier;
-
-  // Create a temporary canvas just for measuring text
-  const tempCanvas = new OffscreenCanvas(1, 1);
-  const tempCtxRaw = tempCanvas.getContext("2d");
-  if (!tempCtxRaw) {
-    throw new Error("Failed to create temporary canvas context");
-  }
-  const tempCtx = tempCtxRaw;
-
-  // Fonts
-  const headerFont = `700 ${baseFontSize}px ui-sans-serif, system-ui, sans-serif`;
-  const bodyFont = `400 ${Math.trunc(baseFontSize * 0.8)}px ui-sans-serif, system-ui, sans-serif`;
-  const bodyLineHeight = Math.trunc(baseFontSize * 0.9);
-
-  // Helper function to convert TableCell to display string
-  function cellToString(cell: TableCell): string {
-    if (cell.type === "text") {
-      return cell.value;
-    } else if (cell.type === "integer") {
-      return formatInt(cell.value);
-    } else if (cell.type === "float") {
-      return cell.value.value.toFixed(cell.value.decimals);
-    }
-    return "";
-  }
-
-  // Header measurements
-  tempCtx.font = headerFont;
-  const titleMetrics = tempCtx.measureText(overlayData.title);
-  const dateAndPatchText = `${overlayData.saveDate} (${overlayData.patchVersion})`;
-  const dateAndPatchMetrics = tempCtx.measureText(dateAndPatchText);
-  const headerHeight = titleMetrics.actualBoundingBoxAscent + titleMetrics.actualBoundingBoxDescent;
-  const maxHeaderWidth = titleMetrics.width + headerSpacing + dateAndPatchMetrics.width;
-
-  // Table data
-  tempCtx.font = bodyFont;
-  const { leftTable, rightTable } = overlayData.body;
-  const maxRows = overlayData.body.maxRows || 10;
-  const leftRows = leftTable.rows.slice(0, maxRows);
-  const rightRows = rightTable.rows.slice(0, maxRows);
-  const columnSpacing = 40 * multiplier;
-  const tableGap = 80 * multiplier;
-
-  // Helper function to calculate column widths
-  function calculateColumnWidths(table: any, rows: TableCell[][]): number[] {
-    return table.headers.map((header: string, colIndex: number) => {
-      let maxWidth = tempCtx.measureText(header).width;
-      rows.forEach((row) => {
-        const cell = row[colIndex];
-        const cellData = cell ? cellToString(cell) : "";
-        const cellWidth = tempCtx.measureText(cellData).width;
-        maxWidth = Math.max(maxWidth, cellWidth);
-      });
-      return maxWidth;
-    });
-  }
-
-  // Calculate table dimensions
-  const leftColumnWidths = calculateColumnWidths(leftTable, leftRows);
-  const rightColumnWidths = calculateColumnWidths(rightTable, rightRows);
-
-  const leftTableWidth =
-    leftColumnWidths.reduce((sum, width) => sum + width, 0) +
-    (leftColumnWidths.length - 1) * columnSpacing;
-  const rightTableWidth =
-    rightColumnWidths.reduce((sum, width) => sum + width, 0) +
-    (rightColumnWidths.length - 1) * columnSpacing;
-
-  // Adjust for table titles
-  const adjustedLeftTableWidth = leftTable.title
-    ? Math.max(leftTableWidth, tempCtx.measureText(leftTable.title).width)
-    : leftTableWidth;
-  const adjustedRightTableWidth = rightTable.title
-    ? Math.max(rightTableWidth, tempCtx.measureText(rightTable.title).width)
-    : rightTableWidth;
-
-  const totalTableWidth = adjustedLeftTableWidth + tableGap + adjustedRightTableWidth;
-
-  // Layout calculations
-  const titleRowHeight = leftTable.title || rightTable.title ? bodyLineHeight : 0;
-  const totalBodyHeight = titleRowHeight + bodyLineHeight + leftRows.length * bodyLineHeight;
-  const backdropWidth = Math.max(maxHeaderWidth, totalTableWidth) + padding * 2;
-  const backdropHeight = headerHeight + totalBodyHeight + padding * 4;
-
-  // Create overlay canvas sized exactly to fit the infographic
-  const overlayCanvas = new OffscreenCanvas(Math.ceil(backdropWidth), Math.ceil(backdropHeight));
-  const ctxRaw = overlayCanvas.getContext("2d");
-  if (!ctxRaw) {
-    throw new Error("Failed to create overlay canvas context");
-  }
-  const ctx = ctxRaw;
-
-  // Draw backdrop
-  ctx.fillStyle = "#20272c";
-  ctx.beginPath();
-  ctx.roundRect(0, 0, backdropWidth, backdropHeight, 20 * multiplier);
-  ctx.fill();
-
-  // Draw content
-  ctx.fillStyle = "#ffffff";
-  let currentY = padding;
-
-  // Header
-  ctx.font = headerFont;
-  currentY += headerHeight;
-  ctx.fillText(overlayData.title, padding, currentY);
-  const rightAlignX = backdropWidth - padding - dateAndPatchMetrics.width;
-  ctx.fillText(dateAndPatchText, rightAlignX, currentY);
-
-  // Tables
-  ctx.font = bodyFont;
-  currentY += padding;
-
-  const leftTableX = padding;
-  const rightTableX = leftTableX + adjustedLeftTableWidth + tableGap;
-
-  // Helper function to render a table
-  function renderTable(table: any, rows: TableCell[][], columnWidths: number[], startX: number) {
-    let y = currentY;
-
-    // Table title
-    if (table.title) {
-      y += bodyLineHeight;
-      ctx.fillText(table.title, startX, y);
-    }
-
-    // Headers
-    y += bodyLineHeight;
-    let x = startX;
-    table.headers.forEach((header: string, colIndex: number) => {
-      ctx.fillText(header, x, y);
-      x += columnWidths[colIndex] + columnSpacing;
-    });
-
-    // Data rows
-    rows.forEach((row: TableCell[]) => {
-      y += bodyLineHeight;
-      x = startX;
-      row.forEach((cell: TableCell, colIndex: number) => {
-        const cellData = cellToString(cell);
-        // Right-align numeric columns (except first column)
-        if (colIndex > 0 && (cell.type === "integer" || cell.type === "float")) {
-          const textWidth = ctx.measureText(cellData).width;
-          ctx.fillText(cellData, x + columnWidths[colIndex] - textWidth, y);
-        } else {
-          ctx.fillText(cellData, x, y);
-        }
-        x += columnWidths[colIndex] + columnSpacing;
-      });
-    });
-  }
-
-  // Render both tables
-  renderTable(leftTable, leftRows, leftColumnWidths, leftTableX);
-  renderTable(rightTable, rightRows, rightColumnWidths, rightTableX);
-
-  // Calculate position where overlay should be placed on composite canvas
-  const overlayX = 100 * multiplier;
-  const overlayY = compositeHeight - backdropHeight - 100 * multiplier;
-
-  return {
-    canvas: overlayCanvas,
-    x: overlayX,
-    y: overlayY,
-  };
-}
-
 export async function initialize(port: MessagePort, level: LogLevel) {
   const endpoint = mapGameEndpoint();
   expose(endpoint, port);
 
   const { module } = await initialized;
-  timeSync("Setup EU5 Map Wasm", () => module.setup_eu5_map_wasm(level));
+  timeSync("Setup Map Wasm", () => module.setup_pdx_map_wasm(level));
 }

@@ -32,9 +32,10 @@ run = [
         "build:wasm:module wasm_ck3{% if usage.release %} --release{% endif %}",
         "build:wasm:module wasm_compress{% if usage.release %} --release{% endif %}",
         "build:wasm:module wasm_eu4{% if usage.release %} --release{% endif %}",
+        "build:wasm:module wasm_eu4_diagnostics{% if usage.release %} --release{% endif %}",
         "build:wasm:module wasm_eu5{% if usage.release %} --release{% endif %}",
         "build:wasm:module wasm_eu5_diagnostics{% if usage.release %} --release{% endif %}",
-        "build:wasm:module wasm_eu5_map{% if usage.release %} --release{% endif %}",
+        "build:wasm:module wasm_pdx_map{% if usage.release %} --release{% endif %}",
         "build:wasm:module wasm_hoi4{% if usage.release %} --release{% endif %}",
         "build:wasm:module wasm_imperator{% if usage.release %} --release{% endif %}",
         "build:wasm:module wasm_vic3{% if usage.release %} --release{% endif %}",
@@ -61,8 +62,8 @@ hide = true
 [tasks."build:wasm:webgl"]
 usage = 'flag "--release"'
 run = [
-    "cargo build --profile {% if usage.release %}release{% else %}wasm-dev{% endif %} --target wasm32-unknown-unknown --target-dir target/webgl -p wasm-eu5-map --features webgl",
-    "wasm-bindgen --target web ./target/webgl/wasm32-unknown-unknown/{% if usage.release %}release{% else %}wasm-dev{% endif %}/wasm_eu5_map.wasm --out-dir src/app/app/wasm --out-name wasm_eu5_map_webgl{% if usage.release %} && wasm-opt -O2 --reorder-functions-by-name src/app/app/wasm/wasm_eu5_map_webgl_bg.wasm -o src/app/app/wasm/wasm_eu5_map_webgl_bg.wasm{% endif %}",
+    "cargo build --profile {% if usage.release %}release{% else %}wasm-dev{% endif %} --target wasm32-unknown-unknown --target-dir target/webgl -p wasm-pdx-map --features webgl",
+    "wasm-bindgen --target web ./target/webgl/wasm32-unknown-unknown/{% if usage.release %}release{% else %}wasm-dev{% endif %}/wasm_pdx_map.wasm --out-dir src/app/app/wasm --out-name wasm_pdx_map_webgl{% if usage.release %} && wasm-opt -O2 --reorder-functions-by-name src/app/app/wasm/wasm_pdx_map_webgl_bg.wasm -o src/app/app/wasm/wasm_pdx_map_webgl_bg.wasm{% endif %}",
 ]
 hide = true
 

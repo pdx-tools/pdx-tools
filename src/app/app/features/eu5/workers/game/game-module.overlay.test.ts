@@ -2,12 +2,13 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Eu5Snapshot } from "../../history/analysisTypes";
 import { serveFrames } from "@/features/campaign/analysis/framePort";
 import type { GradientConfig } from "@/wasm/wasm_eu5";
-import type { LocationClickChangeEvent, LocationHoverChangeEvent } from "../map/map-module";
-import type { BoxSelectCommitEvent } from "../../types/box-select";
+import type { LocationClickChangeEvent, LocationHoverChangeEvent } from "@/features/map/map-module";
+import type { BoxSelectCommitEvent } from "@/features/map/boxSelect";
 
 const mocks = vi.hoisted(() => ({
   app: {} as Record<string, ReturnType<typeof vi.fn> | (() => unknown)>,
   map: {
+    describeWorld: vi.fn(),
     syncSave: vi.fn(),
     syncMapData: vi.fn(),
     syncGroupingTable: vi.fn(),
@@ -31,6 +32,7 @@ vi.mock("@/wasm/wasm_eu5", () => ({
   default: async () => ({ memory: { buffer: new ArrayBuffer(0) } }),
   set_tokens: vi.fn(),
   setup_eu5_wasm: vi.fn(),
+  map_settings: vi.fn(),
   palette_stops: () => [],
   SaveLoader: {
     open: async () => ({

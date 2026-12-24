@@ -161,17 +161,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "48c757948c5ede0e46177b7add2e67155f70e33c07fea8284df6576da70b3719"
 
 [[package]]
-name = "erased-serde"
-version = "0.4.11"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1e59b668157f32d3459d4bd634861a06ffa2503a461ca5f0916b9f0252605e66"
-dependencies = [
- "serde",
- "serde_core",
- "typeid",
-]
-
-[[package]]
 name = "eu4-achievements"
 version = "0.1.0"
 dependencies = [
@@ -198,7 +187,6 @@ version = "0.1.0"
 dependencies = [
  "base64",
  "bitcode",
- "erased-serde",
  "eu4-achievements",
  "eu4game-data",
  "eu4save",
@@ -208,7 +196,6 @@ dependencies = [
  "pdx-zstd",
  "rawzip",
  "serde",
- "serde_path_to_error",
  "thiserror 2.0.21",
 ]
 
@@ -410,7 +397,10 @@ version = "0.1.0"
 dependencies = [
  "bitcode",
  "bytemuck",
+ "pdx-zstd",
+ "rawzip",
  "serde",
+ "thiserror 2.0.21",
  "wasm-bindgen",
 ]
 
@@ -545,17 +535,6 @@ dependencies = [
  "serde",
  "serde_core",
  "zmij",
-]
-
-[[package]]
-name = "serde_path_to_error"
-version = "0.1.20"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "10a9ff822e371bb5403e391ecd83e182e0e77ba7f6fe0160b795797109d1b457"
-dependencies = [
- "itoa",
- "serde",
- "serde_core",
 ]
 
 [[package]]
@@ -707,12 +686,6 @@ checksum = "db97caf9d906fbde555dd62fa95ddba9eecfd14cb388e4f491a66d74cd5fb79a"
 dependencies = [
  "once_cell",
 ]
-
-[[package]]
-name = "typeid"
-version = "1.0.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bc7d623258602320d5c55d1bc22793b57daff0ec7efc270ea7d55ce1d5f5471c"
 
 [[package]]
 name = "unicode-ident"

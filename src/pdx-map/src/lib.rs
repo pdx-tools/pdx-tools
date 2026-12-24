@@ -1,3 +1,5 @@
+#[cfg(feature = "bundle")]
+mod bundle;
 mod color;
 mod hash;
 mod land_extent;
@@ -20,6 +22,11 @@ pub mod layers;
 #[cfg(feature = "render")]
 mod renderer;
 
+#[cfg(feature = "bundle")]
+pub use bundle::{
+    BUNDLE_WINDOW_LOG_MAX, BundleMap, MapBundle, MapBundleError, TILES_ENTRY, WORLD_METADATA_ENTRY,
+    WorldMetadata,
+};
 pub use color::GpuColor;
 pub use land_extent::{enclosing_extent, main_land_extent};
 pub use loc_arrays::*;

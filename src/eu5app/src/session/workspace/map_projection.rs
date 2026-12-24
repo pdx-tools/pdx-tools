@@ -171,7 +171,7 @@ impl LocationValues for FrameValues<'_> {
 pub struct ProjectionPaint {
     pub arrays: pdx_map::LocationArrays,
     /// The group of each GPU location, for box selection.
-    pub groups: Vec<u32>,
+    pub groups: Vec<GroupId>,
     pub legend: crate::gradient::MapLegend,
 }
 
@@ -217,7 +217,7 @@ impl Eu5Workspace<'_> {
         let painted = map_painter::paint(&values, &layout, &request);
         let mut arrays = self.location_arrays.clone();
         painted.write(&self.gpu_indices, &mut arrays);
-        let mut groups = vec![u32::MAX; arrays.len()];
+        let mut groups = vec![GroupId::NONE; arrays.len()];
         for index in 0..values.location_count() {
             let idx = LocationIdx::new(index as u32);
             let Some(gpu) = self.gpu_indices[idx] else {

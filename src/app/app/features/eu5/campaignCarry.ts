@@ -2,7 +2,7 @@ import type { MapMode } from "@/wasm/wasm_eu5";
 import type { MapViewport } from "@pdx.tools/timelapse";
 import type { AppEngine } from "./ui-engine";
 import type { Eu5Store } from "./store/eu5Store";
-import type { LocationClickChangeEvent } from "./workers/map/map-module";
+import type { LocationClickChangeEvent } from "@/features/map/map-module";
 import type { CountryIdentity } from "./carriedCountry";
 
 export { findCarriedCountry } from "./carriedCountry";

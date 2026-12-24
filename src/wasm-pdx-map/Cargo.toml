@@ -3,15 +3,23 @@ name = "wasm-pdx-map"
 version = "0.1.0"
 edition = "2024"
 
+[lints]
+workspace = true
+
 [lib]
 doctest = false
 crate-type = ["cdylib", "rlib"]
 
+[features]
+# Draw with WebGL2 instead of WebGPU
+webgl = ["pdx-map/webgl"]
+
 [dependencies]
 js-sys = { workspace = true }
-pdx-map = { workspace = true, features = ["render", "interaction"] }
+pdx-map = { workspace = true, features = ["bundle", "interaction", "render", "tracing"] }
 serde = { workspace = true, features = ["derive"] }
 tsify = { workspace = true, default-features = false, features = ["js"] }
 wasm-bindgen = { workspace = true }
 wasm-bindgen-futures = { workspace = true }
+wasm-pdx-core = { workspace = true }
 web-sys = { workspace = true, features = ["OffscreenCanvas"] }

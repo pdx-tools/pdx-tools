@@ -1,12 +1,12 @@
 use eu5app::{
     Eu5AnySaveLoader, Eu5Workspace, MapMode, OpeningView,
-    game_data::{BundleMap, OptimizedGameBundle, OptimizedMapBundle},
+    game_data::{GameDataError, OptimizedGameBundle},
     should_highlight_individual_locations,
 };
 use pdx_map::layers::DateLayer;
 use pdx_map::{
-    GpuContext, GpuWorldTiles, HeadlessMapRenderer, LocationArrays, PhysicalSize, WorldPoint,
-    WorldRect, WorldSize,
+    BundleMap, GpuContext, GpuWorldTiles, HeadlessMapRenderer, LocationArrays, MapBundle,
+    PhysicalSize, WorldPoint, WorldRect, WorldSize,
 };
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -19,7 +19,7 @@ pub enum ScreenshotError {
     #[error("failed to parse EU5 save: {0}")]
     Parse(String),
     #[error("failed to load EU5 game data: {0}")]
-    GameData(#[from] eu5app::game_data::GameDataError),
+    GameData(#[from] GameDataError),
     #[error("failed to render EU5 map: {0}")]
     Render(#[from] pdx_map::RenderError),
     #[error(transparent)]
@@ -75,7 +75,10 @@ fn patch_map(gpu: &GpuContext, slot: usize) -> Result<PatchMap, ScreenshotError>
     // Release the tiles of the previous patch before the new patch is
     // decoded. A render that is in progress keeps its own reference.
     *cached = None;
-    let BundleMap { tiles, index } = OptimizedMapBundle::open(PATCH_ASSETS[slot].map)?.load()?;
+    let BundleMap { tiles, index } =
+        MapBundle::open(PATCH_ASSETS[slot].map, eu5app::hemisphere_size())
+            .and_then(|bundle| bundle.load())
+            .map_err(GameDataError::from)?;
     let map = PatchMap {
         tiles: gpu.upload_world_tiles(&tiles),
         points: index.points().collect(),

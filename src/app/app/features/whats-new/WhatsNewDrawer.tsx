@@ -32,7 +32,7 @@ export const WhatsNewDrawer = ({ children }: UpdatesDrawerProps) => {
             <p className="text-sm opacity-80">Loading updates…</p>
           ) : error ? (
             <div className="rounded-md bg-rose-500/10 px-3 py-2 text-sm text-rose-200">
-              Unable to load updates. {error.message}
+              Unable to load updates.
             </div>
           ) : (
             <div className="flex flex-col gap-6">
