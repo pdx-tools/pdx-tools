@@ -137,6 +137,17 @@ fn land_causes() {
     ];
     assert_eq!(history(&premade2_workspace(), b"POR", 755), ilheus);
 
+    // An area counts its land provinces, and not its wasteland
+    let rome = ws.country_land(CountryTag::new(*b"ROM"));
+    let area = |id| {
+        let mut provinces = rome.provinces.iter();
+        let province = provinces.find(|x| x.id == ProvinceId::new(id));
+        let area = province.unwrap().area.as_ref().unwrap();
+        (area.name.as_str(), area.provinces)
+    };
+    assert_eq!(area(361), ("Bahari", 4));
+    assert_eq!(area(118), ("Lazio-Campania", 3));
+
     // A colonial nation starts with its overlord's colonies and gets more
     let mexico = workspace("Bologna.eu4").country_land(CountryTag::new(*b"MEX"));
     let mut causes = HashMap::<_, usize>::new();

@@ -91,18 +91,8 @@ pub struct ProvinceItem {
     pub in_hre: bool,
 }
 
-/// Where a province lies: its name in the save, and its area and region.
-#[derive(Serialize, Debug)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[serde(rename_all = "camelCase")]
-pub struct ProvincePlace {
-    pub id: ProvinceId,
-    pub name: String,
-    pub area: Option<ProvinceGroup>,
-    pub region: Option<ProvinceGroup>,
-}
-
-/// An area or region of the game data, and how many land provinces it has.
+/// An area of the game data, and how many land provinces it has, as wasteland
+/// and water hold none.
 #[derive(Serialize, Debug, Clone)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase")]

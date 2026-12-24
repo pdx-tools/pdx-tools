@@ -1038,18 +1038,14 @@ pub fn mana_uses(
     .collect()
 }
 
-/// Consecutive snapshots in which a province keeps its owner, whether the
-/// lineage held it, and its development. A run starts where one changes.
+/// Consecutive snapshots in which a lineage holds a province at one
+/// development, or does not hold it.
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 pub struct ProvinceRun {
     /// The index of the run's first snapshot in the reply.
     pub from: usize,
-    /// None for an unowned province, or one that the snapshot lacks.
-    pub owner: Option<CountryTag>,
-    /// The owner is the tag that the lineage held in the snapshot.
-    pub held: bool,
-    /// None where the snapshot lacks the province.
+    /// None while the lineage does not hold the province.
     pub development: Option<f64>,
 }
 
@@ -1072,7 +1068,7 @@ pub struct LineageProvinces {
 
 /// The provinces of the lineages of the tags as runs, which are a change
 /// point apiece rather than a province for each snapshot: a campaign's
-/// provinces seldom change owner or development between saves.
+/// provinces seldom change hands or development between saves.
 pub fn province_runs(view: &View<'_, Eu4Analysis>, tags: Vec<CountryTag>) -> Vec<LineageProvinces> {
     let snapshots = view.snapshots();
     follow(view, tags, |_, _, tag, _| Some(tag))
@@ -1103,20 +1099,13 @@ pub fn province_runs(view: &View<'_, Eu4Analysis>, tags: Vec<CountryTag>) -> Vec
                         let payload = snapshot.payload();
                         let columns = payload.provinces.columns();
                         let row = payload.provinces.keys().binary_search(&id).ok();
-                        let owner = row
-                            .and_then(|row| columns.owner[row].get())
-                            .map(|owner| payload.countries.keys()[owner]);
-                        let development = row.map(|row| f64::from(columns.development[row]));
-                        let held = owner.is_some() && owner == *tag;
-                        if runs.last().is_none_or(|run| {
-                            (run.owner, run.held, run.development) != (owner, held, development)
-                        }) {
-                            runs.push(ProvinceRun {
-                                from,
-                                owner,
-                                held,
-                                development,
-                            });
+                        let owned = row.filter(|row| {
+                            let owner = columns.owner[*row].get();
+                            tag.is_some() && owner.map(|x| payload.countries.keys()[x]) == *tag
+                        });
+                        let development = owned.map(|row| f64::from(columns.development[row]));
+                        if runs.last().is_none_or(|x| x.development != development) {
+                            runs.push(ProvinceRun { from, development });
                         }
                     }
                     HeldProvince { id, runs }
@@ -1502,7 +1491,7 @@ mod tests {
     }
 
     #[test]
-    fn a_province_run_starts_where_its_owner_or_development_changes() {
+    fn a_province_run_starts_where_its_holder_or_development_changes() {
         let mut store = Store::new();
         let eng = Some("ENG");
         let fra = Some("FRA");
@@ -1536,12 +1525,7 @@ mod tests {
         ) else {
             panic!("province runs");
         };
-        let run = |from, owner: &str, development| ProvinceRun {
-            from,
-            owner: Some(tag(owner)),
-            held: owner == "ENG",
-            development: Some(development),
-        };
+        let run = |from, development| ProvinceRun { from, development };
         let provinces: Vec<_> = lineages[0]
             .provinces
             .iter()
@@ -1551,23 +1535,12 @@ mod tests {
         assert_eq!(
             provinces,
             [
-                (ProvinceId::new(1), vec![run(0, "ENG", 10.0)]),
+                (ProvinceId::new(1), vec![run(0, Some(10.0))]),
                 (
                     ProvinceId::new(2),
-                    vec![run(0, "FRA", 5.0), run(1, "ENG", 5.0), run(2, "ENG", 7.0)]
+                    vec![run(0, None), run(1, Some(5.0)), run(2, Some(7.0))]
                 ),
-                (
-                    ProvinceId::new(4),
-                    vec![
-                        run(0, "ENG", 3.0),
-                        ProvinceRun {
-                            from: 2,
-                            owner: None,
-                            held: false,
-                            development: None
-                        }
-                    ]
-                ),
+                (ProvinceId::new(4), vec![run(0, Some(3.0)), run(2, None)]),
             ]
         );
     }
@@ -1619,12 +1592,7 @@ mod tests {
                     .eq([tag("ALO"), tag("NBI")])
             })
             .expect("Alodia's lineage");
-        let run = |from, owner: &str, held, development| ProvinceRun {
-            from,
-            owner: Some(tag(owner)),
-            held,
-            development: Some(development),
-        };
+        let run = |from, development| ProvinceRun { from, development };
         let provinces: Vec<_> = nubia
             .provinces
             .iter()
@@ -1633,16 +1601,10 @@ mod tests {
         assert_eq!(
             provinces,
             [
-                (
-                    1,
-                    vec![run(0, "ALO", true, 10.0), run(1, "NBI", true, 12.0)]
-                ),
-                (
-                    2,
-                    vec![run(0, "MAM", false, 20.0), run(1, "NBI", true, 20.0)]
-                ),
-                // Only whether it is held changes.
-                (3, vec![run(0, "ALO", true, 5.0), run(1, "ALO", false, 5.0)]),
+                (1, vec![run(0, Some(10.0)), run(1, Some(12.0))]),
+                (2, vec![run(0, None), run(1, Some(20.0))]),
+                // The tag that Alodia had is another country's.
+                (3, vec![run(0, Some(5.0)), run(1, None)]),
             ]
         );
     }
