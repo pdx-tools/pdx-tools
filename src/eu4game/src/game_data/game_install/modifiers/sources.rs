@@ -2,18 +2,21 @@
 //! adds a row for each part of a source that carries modifiers.
 
 use super::{
-    Collector, RawRow, VALUE_SCALE, conditions::word, fixed_point, parse, read_dir, technology,
+    Collector, RawRow, VALUE_SCALE, all,
+    conditions::{any_name, at_least, none},
+    fixed_point, parse, read_dir, technology,
 };
 use crate::game_data::game_install::GameFileSource;
 use crate::game_data::{
-    ConditionOp as Op, ConditionScope as Root, ModifierRole as Role, ModifierScale as Scale,
-    ModifierScope as Scope, ModifierSourceKind as Kind,
+    ConditionNode, ConditionScope as Root, FlagTrigger, ModifierRole as Role,
+    ModifierScale as Scale, ModifierScope as Scope, ModifierSourceKind as Kind,
+    NameTrigger as Name, NumberTrigger as Number,
 };
 use anyhow::Context as _;
 use jomini::{Encoding, Windows1252Encoding, text::syntax::Block};
 use std::collections::BTreeMap;
 
-fn decode(data: &[u8]) -> String {
+pub fn decode(data: &[u8]) -> String {
     Windows1252Encoding::new().decode(data).into_owned()
 }
 
@@ -134,23 +137,13 @@ const TECHNOLOGY_BASE_KEYS: &[(&[u8], &str)] = &[
     (b"range", "base_range"),
 ];
 
-/// The condition that a country has any of the operands of an atom
-fn any_of(c: &mut Collector, op: Op, operands: &[String]) -> anyhow::Result<u32> {
-    let mut words = operands
-        .iter()
-        .map(|x| Ok(word(op, c.conditions().string(x)?)))
-        .collect::<anyhow::Result<Vec<_>>>()?;
-    words.push(word(Op::Or, words.len() as u32));
-    Ok(c.conditions().add(Root::Country, words))
-}
-
 pub fn collect<P: GameFileSource + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::Result<()> {
     let groups = technology::groups(fs)?;
     let primitive = (groups.into_iter())
         .filter(|group| group.primitive)
         .map(|group| group.name)
         .collect::<Vec<_>>();
-    let primitive = any_of(c, Op::TechnologyGroup, &primitive)?;
+    let primitive = c.add_condition(Root::Country, any_name(Name::TechnologyGroup, primitive));
 
     // The religions and reforms that use karma, ancestors, horde unity, or
     // revolutionary zeal, the only ones these mechanics' modifiers apply to
@@ -176,10 +169,10 @@ pub fn collect<P: GameFileSource + ?Sized>(fs: &P, c: &mut Collector) -> anyhow:
         }
         Ok(())
     })?;
-    let karma = any_of(c, Op::Religion, &karma)?;
-    let ancestors = any_of(c, Op::Religion, &ancestors)?;
-    let nomads = any_of(c, Op::HasReform, &nomads)?;
-    let zealots = any_of(c, Op::HasReform, &zealots)?;
+    let karma = c.add_condition(Root::Country, any_name(Name::Religion, karma));
+    let ancestors = c.add_condition(Root::Country, any_name(Name::Religion, ancestors));
+    let nomads = c.add_condition(Root::Country, any_name(Name::HasReform, nomads));
+    let zealots = c.add_condition(Root::Country, any_name(Name::HasReform, zealots));
 
     // The game applies static modifiers, and scales them, by its own rules
     each(fs, "common/static_modifiers", |name, block| {
@@ -244,7 +237,7 @@ pub fn collect<P: GameFileSource + ?Sized>(fs: &P, c: &mut Collector) -> anyhow:
             }
             let triggers = [sub(block, b"potential"), sub(block, b"trigger")];
             let triggers = triggers.into_iter().flatten().collect::<Vec<_>>();
-            let condition = c.condition(root, &triggers)?;
+            let condition = c.condition(root, &triggers);
             c.row(kind, name)
                 .scope(scope)
                 .condition(condition)
@@ -260,7 +253,7 @@ pub fn collect<P: GameFileSource + ?Sized>(fs: &P, c: &mut Collector) -> anyhow:
             return Ok(());
         }
         let trigger = sub(block, b"trigger").into_iter().collect::<Vec<_>>();
-        let condition = c.condition(Root::Country, &trigger)?;
+        let condition = c.condition(Root::Country, &trigger);
         let mut idea = 0u8;
         for (key, ideas) in named(block) {
             let (role, part, label) = match key.as_str() {
@@ -343,7 +336,7 @@ pub fn collect<P: GameFileSource + ?Sized>(fs: &P, c: &mut Collector) -> anyhow:
         ] {
             for conditional in subs(block, key) {
                 let trigger = sub(conditional, b"trigger").into_iter().collect::<Vec<_>>();
-                let condition = c.condition(Root::Country, &trigger)?;
+                let condition = c.condition(Root::Country, &trigger);
                 if let Some(modifiers) = sub(conditional, b"modifier") {
                     c.row(Kind::EstatePrivilege, name)
                         .scale(scale)
@@ -434,7 +427,7 @@ pub fn collect<P: GameFileSource + ?Sized>(fs: &P, c: &mut Collector) -> anyhow:
                     continue;
                 };
                 let trigger = sub(modifier, b"trigger").into_iter().collect::<Vec<_>>();
-                let condition = c.condition(Root::Country, &trigger)?;
+                let condition = c.condition(Root::Country, &trigger);
                 let label = scalar(modifier, b"desc").unwrap_or_default();
                 c.row(Kind::Estate, name)
                     .condition(condition)
@@ -501,7 +494,7 @@ pub fn collect<P: GameFileSource + ?Sized>(fs: &P, c: &mut Collector) -> anyhow:
         states_general(c, block, None)?;
         for conditional in subs(block, b"conditional") {
             let allow = sub(conditional, b"allow").into_iter().collect::<Vec<_>>();
-            let condition = c.condition(Root::Country, &allow)?;
+            let condition = c.condition(Root::Country, &allow);
             c.row(Kind::GovernmentReform, name)
                 .condition(condition)
                 .mixed(conditional)?;
@@ -550,7 +543,7 @@ pub fn collect<P: GameFileSource + ?Sized>(fs: &P, c: &mut Collector) -> anyhow:
                             continue;
                         };
                         let trigger = sub(scaled, b"trigger").into_iter().collect::<Vec<_>>();
-                        let condition = c.condition(Root::Country, &trigger)?;
+                        let condition = c.condition(Root::Country, &trigger);
                         let start = number(scaled, b"start_value")?.unwrap_or(0);
                         let end = number(scaled, b"end_value")?.unwrap_or(100 * VALUE_SCALE as i32);
                         c.row(Kind::GovernmentMechanic, &power)
@@ -573,7 +566,7 @@ pub fn collect<P: GameFileSource + ?Sized>(fs: &P, c: &mut Collector) -> anyhow:
             return Ok(());
         }
         let can_use = sub(block, b"can_use_modifiers_trigger");
-        let condition = c.condition(Root::Province, &can_use.into_iter().collect::<Vec<_>>())?;
+        let condition = c.condition(Root::Province, &can_use.into_iter().collect::<Vec<_>>());
         for tier in 0..=3u8 {
             let Some(tier_block) = sub(block, format!("tier_{tier}").as_bytes()) else {
                 continue;
@@ -595,7 +588,7 @@ pub fn collect<P: GameFileSource + ?Sized>(fs: &P, c: &mut Collector) -> anyhow:
             for conditional in subs(tier_block, b"conditional_modifier") {
                 let triggers = [can_use, sub(conditional, b"trigger")];
                 let triggers = triggers.into_iter().flatten().collect::<Vec<_>>();
-                let condition = c.condition(Root::Province, &triggers)?;
+                let condition = c.condition(Root::Province, &triggers);
                 if let Some(modifiers) = sub(conditional, b"modifier") {
                     c.row(Kind::GreatProject, name)
                         .part(tier)
@@ -711,7 +704,7 @@ pub fn collect<P: GameFileSource + ?Sized>(fs: &P, c: &mut Collector) -> anyhow:
     // are for the countries of the group's trigger, like its religion
     each(fs, "common/religious_reforms", |group, block| {
         let trigger = sub(block, b"trigger").into_iter().collect::<Vec<_>>();
-        let condition = c.condition(Root::Country, &trigger)?;
+        let condition = c.condition(Root::Country, &trigger);
         let reforms = named(block).filter(|(name, _)| {
             !matches!(name.as_str(), "trigger" | "can_buy_idea" | "ai_will_do")
         });
@@ -791,7 +784,7 @@ pub fn collect<P: GameFileSource + ?Sized>(fs: &P, c: &mut Collector) -> anyhow:
         c.row(Kind::Advisor, name).mixed(block)?;
         for scaled in subs(block, b"skill_scaled_modifier") {
             let trigger = sub(scaled, b"trigger").into_iter().collect::<Vec<_>>();
-            let condition = c.condition(Root::Advisor, &trigger)?;
+            let condition = c.condition(Root::Advisor, &trigger);
             if let Some(modifiers) = sub(scaled, b"modifier") {
                 c.row(Kind::Advisor, name)
                     .scale(Scale::AdvisorSkill)
@@ -875,15 +868,9 @@ pub fn collect<P: GameFileSource + ?Sized>(fs: &P, c: &mut Collector) -> anyhow:
             sub(block, b"bonus_manufactory"),
             sub(block, b"bonus_modifier"),
         ) {
-            let mut program = Vec::new();
-            for good in goods.values().filter_map(|v| v.as_scalar_token()) {
-                let id = c.conditions().string(&decode(good.as_bytes()))?;
-                program.push(word(Op::TradeGoods, id));
-            }
-            if program.len() > 1 {
-                program.push(word(Op::Or, program.len() as u32));
-            }
-            let condition = c.conditions().add(Root::Province, program);
+            let goods = goods.values().filter_map(|v| v.as_scalar_token());
+            let goods = any_name(Name::TradeGoods, goods.map(|x| decode(x.as_bytes())));
+            let condition = c.add_condition(Root::Province, goods);
             c.row(Kind::Building, name)
                 .scope(Scope::Province)
                 .label(label)
@@ -941,13 +928,12 @@ pub fn collect<P: GameFileSource + ?Sized>(fs: &P, c: &mut Collector) -> anyhow:
         }
         let level = number(block, b"level")?.unwrap_or(0) / VALUE_SCALE as i32;
         let level = u8::try_from(level)?;
-        let port = word(Op::HasPort, 0);
-        let program = match scalar(block, b"type").as_deref() {
-            Some("coastal") => vec![port],
-            Some("inland") => vec![port, word(Op::Not, 1)],
-            _ => Vec::new(),
+        let port = vec![ConditionNode::Flag(FlagTrigger::HasPort)];
+        let condition = match scalar(block, b"type").as_deref() {
+            Some("coastal") => c.add_condition(Root::Province, port),
+            Some("inland") => c.add_condition(Root::Province, none(vec![port])),
+            _ => 0,
         };
-        let condition = c.conditions().add(Root::Province, program);
         for (key, scope) in [
             (&b"province_modifiers"[..], Scope::Province),
             (b"state_modifiers", Scope::State),
@@ -1191,11 +1177,9 @@ pub fn collect<P: GameFileSource + ?Sized>(fs: &P, c: &mut Collector) -> anyhow:
             return Ok(());
         }
         let threshold = number(block, b"army_professionalism")?.unwrap_or(0);
-        let atom = c
-            .conditions()
-            .at_least(Op::ArmyProfessionalism, threshold)?;
-        let trigger = sub(block, b"trigger").into_iter().collect::<Vec<_>>();
-        let condition = c.condition_with(Root::Country, &[atom], &trigger)?;
+        let mut trees = vec![at_least(Number::ArmyProfessionalism, threshold)];
+        trees.extend(sub(block, b"trigger").map(|x| c.compile(x)));
+        let condition = c.add_condition(Root::Country, all(trees));
         c.row(Kind::Professionalism, name)
             .condition(condition)
             .modifiers_except(block, &[b"army_professionalism"])?;
@@ -1380,26 +1364,19 @@ fn subject_types<P: GameFileSource + ?Sized>(fs: &P, c: &mut Collector) -> anyho
 
     for (name, subject_type) in &types {
         // What the subject gives its overlord needs enough cities
-        let mut cities = Vec::new();
-        if subject_type.cities > 0 {
-            cities.push(
-                c.conditions()
-                    .at_least(Op::NumOfCities, subject_type.cities)?,
-            );
-        }
+        let cities =
+            (subject_type.cities > 0).then(|| at_least(Number::NumOfCities, subject_type.cities));
         for (role, modifier, trigger) in &subject_type.modifiers {
-            let atoms: &[_] = if *role == Role::Overlord {
-                &cities
-            } else {
-                &[]
-            };
-            let condition = c.condition_with(Root::Country, atoms, trigger.as_slice())?;
+            let cities = cities.clone().filter(|_| *role == Role::Overlord);
+            let trigger = trigger.map(|x| c.compile(x));
+            let trees = cities.into_iter().chain(trigger).collect();
+            let condition = c.add_condition(Root::Country, all(trees));
             copied(c, Kind::SubjectType, name, modifier)?
                 .role(*role)
                 .condition(condition);
         }
         if subject_type.forcelimit_to_overlord != 0 {
-            let condition = c.condition_with(Root::Country, &cities, &[])?;
+            let condition = c.add_condition(Root::Country, all(cities.into_iter().collect()));
             c.row(Kind::SubjectType, name)
                 .role(Role::ToOverlord)
                 .condition(condition)

@@ -3,9 +3,7 @@ use eu4app::{
     Assume, Certainty, CountryStat, EdictChange, Eu4Workspace, InstitutionCost, StatAdjustment,
     StatBreakdown, StatLineKind,
 };
-use eu4game::modifiers::{
-    ConditionOp, ConditionOperand, MODIFIER_VALUE_SCALE, ModifierRole, ModifierSourceKind,
-};
+use eu4game::modifiers::{ConditionNode, MODIFIER_VALUE_SCALE, ModifierRole, ModifierSourceKind};
 use eu4game::shared::Eu4SaveOutput;
 use eu4save::models::{
     ActiveWar, Ancestor, CustomNationalIdea, DiplomacyDependency, Eu4Save, Faction, GameState,
@@ -450,14 +448,14 @@ fn subjects_and_overlords() {
     assert!(rows.any(|x| {
         resolver.catalog().row_by_id(x.row).name() == "italian_wars_triggered_modifier"
     }));
-    // A march, which may have too much of the development of its overlord
+    // A march with less than a quarter of the development of its overlord
     assert_eq!(
         from_subjects("MOL", "land_forcelimit"),
         [("subject_nation", -30_000, Certainty::Certain)]
     );
     assert_eq!(
         from_subjects("MOL", "defensiveness"),
-        [("march_bonus", 2000, Certainty::Uncertain)]
+        [("march_bonus", 2000, Certainty::Certain)]
     );
     assert_eq!(
         from_subjects("HUN", "land_forcelimit"),
@@ -954,11 +952,8 @@ fn primitive_nations() {
         "rapid_collapse_of_society",
     );
     let condition = catalog.condition(rows.next().unwrap().condition().unwrap());
-    let unsupported = condition.instructions().any(|x| {
-        x.op == ConditionOp::Unsupported
-            && x.operand == ConditionOperand::String("had_country_flag")
-    });
-    assert!(unsupported);
+    let unsupported = ConditionNode::Unsupported("had_country_flag");
+    assert!(condition.nodes.contains(&unsupported));
 }
 
 #[test]
@@ -1338,22 +1333,32 @@ fn land_force_limit_of_provinces_and_subjects() {
     let union = as_type("personal_union");
     assert_eq!(line(&force_limit(&union, "HUN"), "Moldavia"), None);
 
-    // What may not apply, like the penalty of a pronoiar, is a line of its
-    // own, so the subject's share stays certain
-    let pronoiar = force_limit(&as_type("hereditary_pronoia_subject_type"), "HUN");
-    let lines = &pronoiar.groups[0].lines;
+    // What may not apply is a line of its own, like what a tributary gives if it
+    // has the dynasty of its overlord, so the subject's share stays certain
+    let tributary = edited("Lippe.eu4", |game| {
+        let dependencies = game.diplomacy.dependencies.iter_mut();
+        for x in dependencies.filter(|x| x.second.as_str() == "MOL") {
+            x.subject_type = String::from("nahuatl_tributary");
+        }
+        let countries = game.countries.iter_mut();
+        for (_, x) in countries.filter(|(tag, _)| tag.as_str() == "HUN") {
+            let privilege = "estate_nobles_MAY_spread_dynastic_influence";
+            let privilege = (privilege.to_string(), Eu4Date::from_ymd(1477, 1, 1));
+            x.estates[0].granted_privileges.push(privilege);
+        }
+    });
+    let share = whole(&force_limit(&tributary, "MOL")) / 10.0;
+    let tributary = force_limit(&tributary, "HUN");
+    let lines = &tributary.groups[0].lines;
     let moldavia = lines.iter().find(|x| x.name == "Moldavia").unwrap();
     assert_eq!(
         moldavia.subject_type.as_deref(),
-        Some("hereditary pronoiar")
+        Some("mesoamerican tributary")
     );
-    assert!(!moldavia.uncertain);
-    let uncertain: Vec<_> = lines
-        .iter()
-        .filter(|x| x.uncertain)
-        .map(|x| x.value)
-        .collect();
-    assert_eq!(uncertain, [-5.0]);
+    assert!(close(Some(moldavia.value), share) && !moldavia.uncertain);
+    let uncertain = lines.iter().filter(|x| x.uncertain);
+    let uncertain: Vec<_> = uncertain.map(|x| x.value).collect();
+    assert_eq!(uncertain, [3.0]);
 
     // A crown colony gives its share of 30% once it has 10 cities
     let colony = |cities: i32| {
