@@ -13,7 +13,7 @@ import type {
 } from "@/wasm/wasm_eu5";
 import type { WasmViewportInsets } from "@/wasm/wasm_eu5_map";
 import type { Eu5SaveData } from "./store/types";
-import { fetchOk } from "@/lib/fetch";
+import { download } from "@/lib/download";
 import { check } from "@/lib/isPresent";
 import { getLogLevel } from "@/lib/isDeveloper";
 import { trackWorker } from "@/lib/sentryWorker";
@@ -41,9 +41,8 @@ type BundleParts = {
 };
 
 async function fetchPart(url: string): Promise<Uint8Array> {
-  const response = await fetchOk(url);
-  const arrayBuffer = await response.arrayBuffer();
-  return new Uint8Array(arrayBuffer);
+  const blob = await download(url);
+  return new Uint8Array(await blob.arrayBuffer());
 }
 
 // Worker types
