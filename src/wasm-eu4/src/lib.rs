@@ -7,9 +7,10 @@ use crate::models::{
 };
 use eu4app::{
     AchievementsScore, CountryAdvisors, CountryDetails, CountryHistory, CountryInstitution,
-    CountryMana, CountryReligions, CountryStat, Eu4Workspace, HealthData, LocalizedLedger,
-    MapPayload, MapPayloadKind, MapQuickTipPayload, ProvinceDetails, ProvinceDevDensity, Reparse,
-    RootTree, SaveInfo, StatBreakdown, TagFilter, TimelineData, TimelineKind, WarInfo,
+    CountryLand, CountryMana, CountryReligions, CountryStat, Eu4Workspace, HealthData,
+    LocalizedLedger, MapPayload, MapPayloadKind, MapQuickTipPayload, ProvinceDetails,
+    ProvinceDevDensity, Reparse, RootTree, SaveInfo, StatBreakdown, TagFilter, TimelineData,
+    TimelineKind, WarInfo,
 };
 use eu4game::{
     Eu4GameError,
@@ -432,6 +433,10 @@ impl SaveFile {
     /// The wars of a country, by the tag it holds in this save.
     pub fn country_wars(&self, tag: &str) -> Result<Ts<CountryWars>, JsError> {
         into_ts(self.ws.country_wars(parse_tag(tag)?).into())
+    }
+
+    pub fn country_land(&self, tag: &str) -> Result<Ts<CountryLand>, JsError> {
+        into_ts(self.ws.country_land(parse_tag(tag)?))
     }
 
     pub fn get_country_casualties(

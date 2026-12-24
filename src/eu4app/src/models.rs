@@ -1415,6 +1415,79 @@ pub struct ProvinceConquer {
     pub development: f32,
 }
 
+/// The land that a country held since the start
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub struct CountryLand {
+    pub start: Eu4Date,
+    pub held_at_start: Vec<ProvinceId>,
+    /// In order, so that land taken and passed on in a day is gained first
+    pub changes: Vec<LandChange>,
+    /// Every province that the country ever held
+    pub provinces: Vec<LandProvince>,
+}
+
+/// Provinces that a country gained from, or lost to, another on one day
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub struct LandChange {
+    pub date: Eu4Date,
+    pub how: LandHow,
+    /// The former owner of a gain or the taker of a loss, by its present
+    /// tag, or none for land that nobody owned
+    pub other: Option<LocalizedTag>,
+    /// The war whose peace moved the land. For a loss to a country that was
+    /// no enemy, it is a war that the country ended that day.
+    pub war: Option<String>,
+    pub provinces: Vec<ProvinceId>,
+}
+
+/// How a country gained land, then how it lost land
+#[derive(Debug, Serialize, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+pub enum LandHow {
+    /// The two were enemies in a war that ended between them that day
+    TakenInWar,
+    /// The former owner's last land, outside a war between the two, as when a
+    /// subject is integrated or a country inherited
+    Integrated,
+    /// Land that the country had handed over, from the integrated country
+    Returned,
+    /// Nobody owned it
+    Settled,
+    /// The former owner kept other land
+    Received,
+    /// The country itself appeared that day
+    Founding,
+
+    /// The two were enemies in a war that ended between them that day
+    LostInWar,
+    /// A subject has it now, or it returned with the taker's integration
+    HandedOver,
+    /// The taker appeared that day, as a released or a rebel country does
+    NewCountry,
+    /// To a country that existed
+    GivenAway,
+    /// The country itself ended that day, outside a war with the taker
+    Annexed,
+    /// To nobody, as when a colony fails
+    Abandoned,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub struct LandProvince {
+    pub id: ProvinceId,
+    pub name: String,
+    pub area: Option<ProvinceGroup>,
+    pub start_development: f32,
+    /// In the save, whoever owns it
+    pub development: f32,
+}
+
 #[derive(Debug, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 pub struct InstitutionCost {

@@ -3,6 +3,7 @@ mod country;
 mod development;
 mod health;
 mod institution;
+mod land;
 mod ledger;
 mod map;
 mod models;
