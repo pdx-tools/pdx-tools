@@ -1,5 +1,6 @@
 use bytemuck::{Pod, Zeroable};
 use std::collections::HashMap;
+use std::iter;
 use wgpu::SurfaceTarget;
 
 use crate::error::{RenderError, SurfaceError};
@@ -228,7 +229,9 @@ struct ShadeUniforms {
     location_edge_strength: f32,
     guard_band_x: u32,
     guard_band_y: u32,
-    _pad0: u32,
+    // How far the enabled borders reach from an edge, 0 without borders and
+    // at most `MAX_EDGE_REACH`
+    edge_reach: u32,
 }
 
 /// Border widths in logical pixels at zoom 1. The owner border is a thin
@@ -238,6 +241,10 @@ const LOCATION_BORDER_WIDTH: f32 = 1.0;
 const OWNER_BORDER_WIDTH: f32 = 1.0;
 /// Logical width of the light band inside an owner border
 const OWNER_GLOW_WIDTH: f32 = 2.0;
+/// The furthest an edge is looked for, in physical pixels. A wider border is
+/// cut there. The edge passes in edges.wgsl store a distance in 4 bits, and
+/// the last value means no edge.
+const MAX_EDGE_REACH: u32 = 15;
 /// Logical width of a stripe and its gap, at zoom 1 and below
 const STRIPE_WIDTH: f32 = 8.0;
 
@@ -290,6 +297,18 @@ impl ShadeUniforms {
             1.0
         };
 
+        let radius = |width| border_radius(width, bounds.zoom_level, scale_factor);
+        let location_border_radius = radius(LOCATION_BORDER_WIDTH);
+        let owner_border_radius = radius(OWNER_BORDER_WIDTH);
+        let owner_glow_radius = radius(OWNER_GLOW_WIDTH);
+        let reach = |enabled, radius| if enabled { radius } else { 0 };
+        let edge_reach = reach(config.enable_location_borders, location_border_radius)
+            .max(reach(
+                config.enable_owner_borders,
+                owner_border_radius + owner_glow_radius,
+            ))
+            .min(MAX_EDGE_REACH);
+
         Self {
             surface_width: size.width,
             surface_height: size.height,
@@ -302,23 +321,20 @@ impl ShadeUniforms {
             stripe_width: STRIPE_WIDTH * bounds.zoom_level.max(1.0).sqrt() * scale_factor,
             stripe_phase_x: bounds.rect.origin.x * px_scale_x,
             stripe_phase_y: bounds.rect.origin.y * px_scale_y,
-            location_border_radius: border_radius(
-                LOCATION_BORDER_WIDTH,
-                bounds.zoom_level,
-                scale_factor,
-            ),
-            owner_border_radius: border_radius(OWNER_BORDER_WIDTH, bounds.zoom_level, scale_factor),
-            owner_glow_radius: border_radius(OWNER_GLOW_WIDTH, bounds.zoom_level, scale_factor),
+            location_border_radius,
+            owner_border_radius,
+            owner_glow_radius,
             edge_strength: edge_strength(bounds.zoom_level),
             location_edge_strength: location_edge_strength(bounds.zoom_level),
             guard_band_x: band.x,
             guard_band_y: band.y,
-            _pad0: 0,
+            edge_reach,
         }
     }
 }
 
-/// Format of the intermediate location index target
+/// Format of the offscreen targets: a location index, or 4 bits for each kind
+/// of edge
 const RESOLVED_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R16Uint;
 
 /// Core GPU resources shared across rendering components
@@ -334,6 +350,7 @@ struct GpuResources {
 pub struct GpuContext {
     gpu: GpuResources,
     instance: wgpu::Instance,
+    pipelines: MapPipelines,
 }
 
 impl GpuContext {
@@ -453,7 +470,11 @@ impl GpuContext {
             adapter: adapter.clone(),
         };
 
-        Ok(GpuContext { gpu, instance })
+        Ok(GpuContext {
+            pipelines: MapPipelines::new(&gpu.device),
+            gpu,
+            instance,
+        })
     }
 
     /// Create a new surface using the existing GPU instance
@@ -586,16 +607,19 @@ impl MapResources {
     }
 }
 
-/// Shader modules and bind group layouts for the resolve and shade passes.
+/// Shader modules and bind group layouts for the map passes.
 /// Shared between renderers that use the same device.
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 struct MapPipelines {
     resolve_layout: wgpu::BindGroupLayout,
     resolve_pipeline: wgpu::RenderPipeline,
     /// The resolve pass for a view where a world pixel covers more than one
     /// output pixel
     upscale_pipeline: wgpu::RenderPipeline,
+    edges_pipeline: wgpu::RenderPipeline,
+    edge_rows_pipeline: wgpu::RenderPipeline,
     shade_shader: wgpu::ShaderModule,
+    /// Layout of the edge and shade passes
     shade_layout: wgpu::BindGroupLayout,
 }
 
@@ -611,7 +635,13 @@ impl MapPipelines {
         });
         let shade_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Map Shade Shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("./shaders/shade.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(
+                concat!(
+                    include_str!("./shaders/shade.wgsl"),
+                    include_str!("./shaders/edges.wgsl")
+                )
+                .into(),
+            ),
         });
 
         let resolve_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -633,25 +663,26 @@ impl MapPipelines {
                 uniform_entry(1),
                 // Binding 2: Location data
                 uint_texture_entry(2),
+                // Binding 3: What the pass before wrote
+                uint_texture_entry(3),
             ],
         });
 
-        // The resolve target format never changes, so its pipelines are
-        // built once
-        let resolve_pipeline = |label, entry| {
-            fullscreen_pipeline(
-                device,
-                label,
-                &resolve_shader,
-                entry,
-                &resolve_layout,
-                RESOLVED_FORMAT,
-            )
+        // The format of the offscreen targets never changes, so their
+        // pipelines are built once
+        let offscreen_pipeline = |label, shader, entry, layout| {
+            fullscreen_pipeline(device, label, shader, entry, layout, RESOLVED_FORMAT)
         };
+        let resolve_pipeline =
+            |label, entry| offscreen_pipeline(label, &resolve_shader, entry, &resolve_layout);
+        let edge_pipeline =
+            |label, entry| offscreen_pipeline(label, &shade_shader, entry, &shade_layout);
 
         Self {
             resolve_pipeline: resolve_pipeline("Map Resolve Pipeline", "fs_main"),
             upscale_pipeline: resolve_pipeline("Map Upscale Pipeline", "fs_upscale"),
+            edges_pipeline: edge_pipeline("Map Edges Pipeline", "fs_edges"),
+            edge_rows_pipeline: edge_pipeline("Map Edge Rows Pipeline", "fs_edge_rows"),
             resolve_layout,
             shade_shader,
             shade_layout,
@@ -750,33 +781,47 @@ fn fullscreen_pipeline(
     })
 }
 
-/// The location index target that the resolve pass writes and the shade
-/// pass reads. Sized to the render target plus the guard band.
+/// The targets that the passes before the shade pass write. Sized to the
+/// render target plus the guard band.
 struct ResolvedTarget {
     /// Output size, without the guard band
     size: PhysicalSize<u32>,
-    view: wgpu::TextureView,
+    /// Location index of each pixel
+    locations: wgpu::TextureView,
+    /// The kinds of edge that each pixel touches
+    edges: wgpu::TextureView,
+    /// The distances from each pixel to the nearest edges in its row
+    edge_rows: wgpu::TextureView,
 }
 
 impl ResolvedTarget {
     fn new(device: &wgpu::Device, size: PhysicalSize<u32>, band: GuardBand) -> Self {
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("Resolved Location Texture"),
-            size: wgpu::Extent3d {
-                width: size.width.max(1) + band.x * 2,
-                height: size.height.max(1) + band.y * 2,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: RESOLVED_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        });
-        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        Self { size, view }
+        let target = |label| {
+            device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: Some(label),
+                    size: wgpu::Extent3d {
+                        width: size.width.max(1) + band.x * 2,
+                        height: size.height.max(1) + band.y * 2,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: RESOLVED_FORMAT,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                        | wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                    texture_binding_view_dimension: None,
+                })
+                .create_view(&wgpu::TextureViewDescriptor::default())
+        };
+        Self {
+            size,
+            locations: target("Resolved Location Texture"),
+            edges: target("Edges Texture"),
+            edge_rows: target("Edge Rows Texture"),
+        }
     }
 }
 
@@ -804,23 +849,33 @@ impl GuardBand {
 
 /// Bind groups for one frame. Cached until the resources or the resolved
 /// target change.
+#[derive(Clone)]
 struct FrameBindGroups {
     resources_generation: u64,
     resolve: wgpu::BindGroup,
+    edges: wgpu::BindGroup,
+    edge_rows: wgpu::BindGroup,
     shade: wgpu::BindGroup,
 }
 
-/// GPU handles a frame needs to record the resolve and shade passes
+/// A fullscreen pass that writes a target of its own
+struct OffscreenPass {
+    target: wgpu::TextureView,
+    pipeline: wgpu::RenderPipeline,
+    bind_group: wgpu::BindGroup,
+}
+
+/// GPU handles a frame needs to record its passes
 pub(crate) struct MapFrame {
-    resolved_view: wgpu::TextureView,
-    resolve_pipeline: wgpu::RenderPipeline,
-    resolve_bind_group: wgpu::BindGroup,
+    resolve: OffscreenPass,
+    /// The passes that mark edges and measure along rows, if any borders are on
+    edges: Option<[OffscreenPass; 2]>,
     shade_bind_group: wgpu::BindGroup,
     shade_pipeline: wgpu::RenderPipeline,
 }
 
-/// Records the resolve and shade passes. Owns the per-renderer state: the
-/// uniform buffers, the resolved target, and a pipeline cache for the shade
+/// Records the map passes. Owns the per-renderer state: the uniform
+/// buffers, the resolved target, and a pipeline cache for the shade
 /// pass keyed by output format.
 pub(crate) struct MapRenderer {
     // Need device for creating pipelines and bind groups
@@ -844,9 +899,11 @@ pub(crate) struct MapRenderer {
 impl MapRenderer {
     /// Create a new renderer with the given tile dimensions
     pub fn new(ctx: &GpuContext, hemisphere: HemisphereSize<u32>) -> Self {
-        let device = &ctx.gpu.device;
-        let pipelines = MapPipelines::new(device);
-        Self::with_pipelines(device, pipelines, RenderConfig::new(hemisphere))
+        Self::with_pipelines(
+            &ctx.gpu.device,
+            ctx.pipelines.clone(),
+            RenderConfig::new(hemisphere),
+        )
     }
 
     /// Create a new renderer that reuses an existing device and pipelines
@@ -931,51 +988,68 @@ impl MapRenderer {
             bytemuck::cast_slice(&[shade_uniforms]),
         );
 
-        let resolved_view = self.ensure_resolved_target(size, band);
-        let bind_groups = self.ensure_bind_groups(resources, &resolved_view);
+        self.ensure_resolved_target(size, band);
+        let bind_groups = self.ensure_bind_groups(resources);
+        let resolved = self
+            .resolved
+            .as_ref()
+            .expect("resolved target to be created");
+        let resolve_pipeline = if upscale {
+            &self.pipelines.upscale_pipeline
+        } else {
+            &self.pipelines.resolve_pipeline
+        };
+        let pass = |target: &wgpu::TextureView, pipeline: &wgpu::RenderPipeline, bind_group| {
+            OffscreenPass {
+                target: target.clone(),
+                pipeline: pipeline.clone(),
+                bind_group,
+            }
+        };
+
+        let resolve = pass(&resolved.locations, resolve_pipeline, bind_groups.resolve);
+        let edges = (shade_uniforms.edge_reach > 0).then(|| {
+            [
+                pass(
+                    &resolved.edges,
+                    &self.pipelines.edges_pipeline,
+                    bind_groups.edges,
+                ),
+                pass(
+                    &resolved.edge_rows,
+                    &self.pipelines.edge_rows_pipeline,
+                    bind_groups.edge_rows,
+                ),
+            ]
+        });
 
         MapFrame {
-            resolved_view,
-            resolve_pipeline: if upscale {
-                self.pipelines.upscale_pipeline.clone()
-            } else {
-                self.pipelines.resolve_pipeline.clone()
-            },
-            resolve_bind_group: bind_groups.0,
-            shade_bind_group: bind_groups.1,
+            resolve,
+            edges,
+            shade_bind_group: bind_groups.shade,
             shade_pipeline: self.shade_pipeline_for_format(format),
         }
     }
 
-    fn ensure_resolved_target(
-        &mut self,
-        size: PhysicalSize<u32>,
-        band: GuardBand,
-    ) -> wgpu::TextureView {
-        match &self.resolved {
-            Some(target) if target.size == size => target.view.clone(),
-            _ => {
-                let target = ResolvedTarget::new(&self.device, size, band);
-                let view = target.view.clone();
-                self.resolved = Some(target);
-                // The shade bind group holds the old view
-                self.frame_bind_groups = None;
-                view
-            }
+    fn ensure_resolved_target(&mut self, size: PhysicalSize<u32>, band: GuardBand) {
+        if self
+            .resolved
+            .as_ref()
+            .is_none_or(|target| target.size != size)
+        {
+            self.resolved = Some(ResolvedTarget::new(&self.device, size, band));
+            // The bind groups hold the old views
+            self.frame_bind_groups = None;
         }
     }
 
-    fn ensure_bind_groups(
-        &mut self,
-        resources: &MapResources,
-        resolved_view: &wgpu::TextureView,
-    ) -> (wgpu::BindGroup, wgpu::BindGroup) {
+    fn ensure_bind_groups(&mut self, resources: &MapResources) -> FrameBindGroups {
         let generation = resources.generation;
         if let Some(groups) = &self.frame_bind_groups
             && groups.resources_generation == generation
         {
             // wgpu objects are essentially Arcs, so cloning handles is cheap.
-            return (groups.resolve.clone(), groups.shade.clone());
+            return groups.clone();
         }
 
         let resolve = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -993,61 +1067,76 @@ impl MapRenderer {
             ],
         });
 
+        let resolved = self
+            .resolved
+            .as_ref()
+            .expect("resolved target to be created");
         let locations = resources
             .locations
             .create_view(&wgpu::TextureViewDescriptor::default());
-        let shade = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("Map Shade Bind Group"),
-            layout: &self.pipelines.shade_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(resolved_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: self.shade_uniforms.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::TextureView(&locations),
-                },
-            ],
-        });
-
-        self.frame_bind_groups = Some(FrameBindGroups {
+        // `input` is what the pass before wrote
+        let shade_group = |input: &wgpu::TextureView| {
+            self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("Map Shade Bind Group"),
+                layout: &self.pipelines.shade_layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&resolved.locations),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: self.shade_uniforms.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::TextureView(&locations),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: wgpu::BindingResource::TextureView(input),
+                    },
+                ],
+            })
+        };
+        let groups = FrameBindGroups {
             resources_generation: generation,
-            resolve: resolve.clone(),
-            shade: shade.clone(),
-        });
-        (resolve, shade)
+            resolve,
+            edges: shade_group(&resolved.locations),
+            edge_rows: shade_group(&resolved.edges),
+            shade: shade_group(&resolved.edge_rows),
+        };
+        self.frame_bind_groups = Some(groups.clone());
+        groups
     }
 
-    /// Record the resolve pass, which writes the location index of each
-    /// output pixel to the resolved target
+    /// Record the passes before the shade pass: the resolve pass, which
+    /// writes the location index of each output pixel, then the edge passes
     pub fn resolve(&self, encoder: &mut wgpu::CommandEncoder, frame: &MapFrame) {
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("Map Resolve Pass"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &frame.resolved_view,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    // The fullscreen triangle overwrites every pixel, and a
-                    // clear is cheaper than a load on tiled GPUs
-                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                    store: wgpu::StoreOp::Store,
-                },
-                depth_slice: None,
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
+        for offscreen in iter::once(&frame.resolve).chain(frame.edges.iter().flatten()) {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("Map Offscreen Pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &offscreen.target,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        // The fullscreen triangle overwrites every pixel, and a
+                        // clear is cheaper than a load on tiled GPUs
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                    depth_slice: None,
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
 
-        pass.set_pipeline(&frame.resolve_pipeline);
-        pass.set_bind_group(0, &frame.resolve_bind_group, &[]);
-        pass.draw(0..3, 0..1); // Full-screen triangle
+            pass.set_pipeline(&offscreen.pipeline);
+            pass.set_bind_group(0, &offscreen.bind_group, &[]);
+            pass.draw(0..3, 0..1); // Full-screen triangle
+        }
     }
 
     /// Record the shade pass into an existing render pass

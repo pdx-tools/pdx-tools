@@ -1,10 +1,11 @@
 // Shade pass: compute the color of each output pixel.
 //
-// This pass reads the location index texture that the resolve pass wrote,
-// so every lookup is in screen space and has no knowledge of the map
-// geometry. Borders and stripes are measured in logical pixels, so they
-// have the same width on every display. The renderer computes the border
-// radii, which shrink with the map when zoomed out.
+// This pass reads the location index texture that the resolve pass wrote and
+// the distances to edges that the passes in edges.wgsl derive from it, so
+// every lookup is in screen space and has no knowledge of the map geometry.
+// Borders and stripes are measured in logical pixels, so they have the same
+// width on every display. The renderer computes the border radii, which
+// shrink with the map when zoomed out.
 
 struct VertexOutput {
     @builtin(position) position: vec4<f32>,
@@ -50,14 +51,17 @@ struct ShadeUniforms {
     // texture, per axis
     guard_band_x: u32,
     guard_band_y: u32,
-    _pad0: u32,
+    // How far in physical pixels the enabled borders reach from an edge, at
+    // most `NO_EDGE`
+    edge_reach: u32,
 }
 
 @group(0) @binding(0) var resolved_texture: texture_2d<u32>;
 @group(0) @binding(1) var<uniform> uniforms: ShadeUniforms;
 // Location data, one Rgba32Uint texel per location, row by row: the
 // primary color, border color, secondary color, and state flags. One fetch
-// reads all four, which matters for the neighbors of the border scan.
+// reads all four, which matters where a pass compares a pixel with its
+// neighbors.
 @group(0) @binding(2) var location_data: texture_2d<u32>;
 
 // Width of the location texture. Matches `DATA_TEXTURE_WIDTH`.
@@ -259,118 +263,38 @@ fn terrain_class(state_flags: u32) -> u32 {
     return TERRAIN_LAND;
 }
 
-// Distance of an edge that is not within reach
-const FAR = 0x7fffffff;
-
-// What lies around a pixel. The distances are in L1 (diamond) pixels to
-// the nearest pixel of a different owner, to the nearest coast, and to the
-// nearest edge of another terrain class, or FAR. Only owned land has an
-// owner, and its frontier with unowned land counts as an owner edge. A
-// coast is an edge between water and anything else. `terrain` is any edge
-// between terrain classes, so it includes coasts and the edges of
-// impassable and unowned land. Impassable terrain or a lake that shows the
-// color of the country around it has no terrain edge against that country:
-// it is filled so that it merges with the country, and an outline would
-// undo that. `location_border` is a different location within the
-// location border radius.
-struct Surroundings {
-    owner: i32,
-    coast: i32,
-    terrain: i32,
-    location_border: bool,
-}
-
-// The pixel whose surroundings a scan describes
-struct Center {
-    location_idx: u32,
-    primary_color: u32,
-    secondary_color: u32,
-    border_color: u32,
-    terrain: u32,
-    in_secondary_zone: bool,
-}
-
-// Add one neighbor at distance `d` to what lies around the center. A
-// neighbor of the same location adds nothing.
-fn visit_neighbor(
-    result: ptr<function, Surroundings>,
-    center: Center,
-    neighbor_location_idx: u32,
-    d: i32,
-    edge_reach: i32,
-    location_reach: i32,
-) {
-    let differs = neighbor_location_idx != center.location_idx;
-    if (!differs) {
-        return;
-    }
-    // In the secondary stripe zone, a neighbor with the same stripe color
-    // is not a location border
-    let neighbor = location_at(neighbor_location_idx);
-    let same_stripe = center.in_secondary_zone
-        && neighbor.secondary_color == center.secondary_color;
-    (*result).location_border = (*result).location_border
-        || (differs && d <= location_reach && !same_stripe);
-
-    let edge = select(FAR, d, differs && d <= edge_reach);
-    let neighbor_terrain = terrain_class(neighbor.state_flags);
-    let terrain_differs = neighbor_terrain != center.terrain;
-    let filled = (center.terrain == TERRAIN_IMPASSABLE || center.terrain == TERRAIN_LAKE)
-        && neighbor.primary_color == center.primary_color;
-    let coast = terrain_differs
-        && (neighbor_terrain == TERRAIN_WATER || center.terrain == TERRAIN_WATER);
-    let owner = center.terrain == TERRAIN_LAND && select(
-        neighbor.border_color != center.border_color,
-        neighbor_terrain == TERRAIN_UNOWNED,
-        terrain_differs,
-    );
-    (*result).terrain = min((*result).terrain, select(FAR, edge, terrain_differs && !filled));
-    (*result).coast = min((*result).coast, select(FAR, edge, coast));
-    (*result).owner = min((*result).owner, select(FAR, edge, owner));
-}
-
-// Scan the rings around `p`, out to `edge_r` for edges and to `location_r`
-// for a location border. A radius of 0 skips that search. Each texel is
-// read once for both.
-fn scan_surroundings(
-    p: vec2<i32>,
-    center: Center,
-    edge_r: i32,
-    location_r: i32,
-) -> Surroundings {
-    var result = Surroundings(FAR, FAR, FAR, false);
-
-    // Each search stops at the ring that answers it, so a pixel on a border
-    // stops early and an interior pixel reads each ring once.
-    var edge_reach = edge_r;
-    var location_reach = location_r;
-    for (var d = 1; d <= max(edge_reach, location_reach); d++) {
-        // Walk the ring from its right point, counterclockwise on screen,
-        // turning at each corner
-        var offset = vec2<i32>(d, 0);
-        var step = vec2<i32>(-1, 1);
-        for (var k = 0; k < 4 * d; k++) {
-            let neighbor = resolved_id(p + offset);
-            visit_neighbor(&result, center, neighbor, d, edge_reach, location_reach);
-            offset += step;
-            step = select(step, vec2<i32>(-step.y, step.x), offset.x == 0 || offset.y == 0);
+// Whether impassable terrain or a lake has an outline at a pixel: another
+// class of terrain lies within `radius` in L1 (diamond) pixels. Where it shows
+// the color of the country around it, it has none against that country: it is
+// filled so that it merges with the country, and an outline would undo that.
+fn outline_near(p: vec2<i32>, location: Location, radius: i32) -> bool {
+    let terrain = terrain_class(location.state_flags);
+    for (var y = -radius; y <= radius; y++) {
+        let width = radius - abs(y);
+        for (var x = -width; x <= width; x++) {
+            let neighbor = location_at(resolved_id(p + vec2<i32>(x, y)));
+            if (terrain_class(neighbor.state_flags) != terrain
+                && neighbor.primary_color != location.primary_color) {
+                return true;
+            }
         }
-        location_reach = select(location_reach, 0, result.location_border);
-        // The edge search stops at the first ring that decides this
-        // pixel's edge: the owner edge on land, the coast on water, and any
-        // edge on a lake or on impassable terrain. A closer coast cannot
-        // change a land pixel that already has its owner edge, because the
-        // band takes the nearer of the two.
-        var found = result.terrain <= d;
-        if (center.terrain == TERRAIN_LAND) {
-            found = result.owner <= d;
-        } else if (center.terrain == TERRAIN_WATER) {
-            found = result.coast <= d;
-        }
-        edge_reach = select(edge_reach, 0, found);
     }
+    return false;
+}
 
-    return result;
+// Whether a location with another secondary color lies within `radius` in L1
+// (diamond) pixels
+fn other_stripe_near(p: vec2<i32>, secondary_color: u32, radius: i32) -> bool {
+    for (var y = -radius; y <= radius; y++) {
+        let width = radius - abs(y);
+        for (var x = -width; x <= width; x++) {
+            let neighbor = location_at(resolved_id(p + vec2<i32>(x, y)));
+            if (neighbor.secondary_color != secondary_color) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 fn stripe_blend_factor(screen: vec2<f32>) -> f32 {
@@ -418,28 +342,24 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let in_secondary_zone = has_stripes && stripe_blend > 0.5;
 
     let center_terrain = terrain_class(state_flags);
-    let owner_r = i32(uniforms.owner_border_radius);
-    let glow_r = i32(uniforms.owner_glow_radius);
+    let owner_r = uniforms.owner_border_radius;
+    let glow_r = uniforms.owner_glow_radius;
     // Unowned land draws no owner, coast or terrain edge of its own
     let draws_edges = uniforms.enable_owner_borders != 0u && center_terrain != TERRAIN_UNOWNED;
     // Water shows its location borders only as the focused outline
     let draws_location_borders = uniforms.enable_location_borders != 0u
         && (state_flags & STATE_NO_LOCATION_BORDERS) == 0u
         && (is_focused || center_terrain != TERRAIN_WATER);
-    let center = Center(
-        location_idx,
-        primary_color,
-        secondary_color,
-        location.border_color,
-        center_terrain,
-        in_secondary_zone,
-    );
-    let around = scan_surroundings(
-        screen,
-        center,
-        select(0, owner_r + glow_r, draws_edges),
-        select(0, i32(uniforms.location_border_radius), draws_location_borders),
-    );
+    let guard_band = vec2<u32>(uniforms.guard_band_x, uniforms.guard_band_y);
+    let draws_owner = draws_edges && center_terrain == TERRAIN_LAND;
+    let edges = edges_around(vec2<i32>(safe + guard_band), draws_owner);
+    let coast = select(FAR, edges.coast, draws_edges);
+    // In the secondary stripe zone, an edge between locations with the same
+    // stripe color is not a location border
+    let location_r = uniforms.location_border_radius;
+    let location_border = draws_location_borders
+        && edges.location <= location_r
+        && (!in_secondary_zone || other_stripe_near(screen, secondary_color, i32(location_r)));
 
     var fill_rgb = unpack_color(primary_color);
     if (has_stripes) {
@@ -461,8 +381,8 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // trip through Oklab for each step that applies.
     let is_water = center_terrain == TERRAIN_WATER;
     // Focused border: bright white outline to distinguish the focused tile
-    let outline = is_focused && around.location_border;
-    let owner_line = !outline && center_terrain == TERRAIN_LAND && around.owner <= owner_r;
+    let outline = is_focused && location_border;
+    let owner_line = !outline && edges.owner <= owner_r;
     let edge_scale = select(1.0, DIMMED_EDGE_SCALE, is_dimmed);
     let edge_strength = uniforms.edge_strength * edge_scale;
     let location_edge = LOCATION_BORDER_DARKEN * uniforms.location_edge_strength * edge_scale;
@@ -472,24 +392,25 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     var toned = false;
     var rim_border = false;
     if (is_water) {
-        if (around.coast <= owner_r) {
+        if (coast <= owner_r) {
             delta = -COAST_DARKEN * edge_strength;
             toned = true;
-        } else if (around.coast <= owner_r + glow_r) {
+        } else if (coast <= owner_r + glow_r) {
             tone = TONE_RIM;
             delta = SHALLOWS_LIGHTEN * edge_scale;
             toned = true;
         }
     } else if (center_terrain == TERRAIN_IMPASSABLE || center_terrain == TERRAIN_LAKE) {
-        if (around.terrain <= owner_r) {
+        if (draws_edges && edges.location <= owner_r
+            && outline_near(screen, location, i32(owner_r))) {
             delta = -IMPASSABLE_EDGE_DARKEN * edge_strength;
             toned = true;
-        } else if (around.location_border) {
+        } else if (location_border) {
             delta = -location_edge;
             toned = true;
         }
     } else if (center_terrain == TERRAIN_UNOWNED) {
-        if (around.location_border) {
+        if (location_border) {
             delta = -location_edge;
             toned = true;
         }
@@ -497,13 +418,13 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         tone = TONE_LINE;
         delta = -(OWNER_BORDER_DARKEN * edge_strength);
         toned = true;
-    } else if (min(around.owner, around.coast) <= owner_r + glow_r) {
+    } else if (min(edges.owner, coast) <= owner_r + glow_r) {
         tone = TONE_RIM;
         delta = rim;
         toned = true;
         // A location border crosses the rim
-        rim_border = around.location_border;
-    } else if (around.location_border) {
+        rim_border = location_border;
+    } else if (location_border) {
         delta = -location_edge;
         toned = true;
     }

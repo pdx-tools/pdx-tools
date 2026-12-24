@@ -257,7 +257,25 @@ fn render_flagged(
     scale_factor: f32,
     flags: [LocationFlags; LOCATIONS],
 ) -> Option<Frame> {
-    let mut renderer = headless(&hemisphere(0), &hemisphere(HEMI_W), &location_arrays(flags))?;
+    render_arrays(
+        &location_arrays(flags),
+        surface,
+        rect,
+        location_borders,
+        owner_borders,
+        scale_factor,
+    )
+}
+
+fn render_arrays(
+    arrays: &LocationArrays,
+    surface: PhysicalSize<u32>,
+    rect: WorldRect<u32>,
+    location_borders: bool,
+    owner_borders: bool,
+    scale_factor: f32,
+) -> Option<Frame> {
+    let mut renderer = headless(&hemisphere(0), &hemisphere(HEMI_W), arrays)?;
     renderer.set_location_borders(location_borders);
     renderer.set_owner_borders(owner_borders);
     renderer.set_scale_factor(scale_factor);
@@ -387,6 +405,65 @@ fn lake_shores_are_not_coasts() {
 }
 
 #[test]
+fn owners_across_a_narrow_lake_share_no_border() {
+    // Location 3 is a lake between two owners, two output pixels wide at
+    // this zoom. The far owner is within reach of the light band, but its land
+    // does not touch the near owner's.
+    let colors = palette();
+    let mut flags = [LocationFlags::empty(); LOCATIONS];
+    flags[3] = LocationFlags::LAKE;
+    let mut arrays = location_arrays(flags);
+    arrays.set_border_colors(&colors);
+
+    let surface = PhysicalSize::new(HEMI_W, HEMI_H / 2);
+    let frame = or_skip!(render_arrays(
+        &arrays,
+        surface,
+        full_world(),
+        false,
+        true,
+        2.0,
+    ));
+
+    frame.assert_px(30, 8, GREEN, "green fill west of the lake");
+    frame.assert_px(1, 8, RED, "red fill east of the lake");
+    // The border between red and blue ends at the lake, opposite green
+    frame.assert_px(30, 2, GREEN, "green fill across from blue");
+    frame.assert_px(30, 3, GREEN, "green fill across from red");
+    let owner_border = shift_lightness(RED, -0.28 * 0.7);
+    frame.assert_px(15, 8, owner_border, "owner border where the land meets");
+}
+
+#[test]
+fn filled_impassable_terrain_takes_no_outline_from_its_neighbors() {
+    // Location 2 is impassable and shows the red of the country around it.
+    // Location 3 is impassable with a color of its own, so its edge with the
+    // red land is an outline. On a 2x display that edge is within an outline's
+    // width of (4, 11), where all three meet, but it is not location 2's.
+    let mut flags = [LocationFlags::empty(); LOCATIONS];
+    flags[2] = LocationFlags::IMPASSABLE;
+    flags[3] = LocationFlags::IMPASSABLE;
+    let mut colors = palette();
+    colors[2] = colors[0];
+    let mut arrays = location_arrays(flags);
+    arrays.set_primary_colors(&colors);
+    arrays.set_secondary_colors(&colors);
+
+    let surface = PhysicalSize::new(HEMI_W * 4, HEMI_H * 2);
+    let frame = or_skip!(render_arrays(
+        &arrays,
+        surface,
+        full_world(),
+        false,
+        true,
+        2.0,
+    ));
+
+    frame.assert_px(4, 11, RED, "filled terrain");
+    frame.assert_px(3, 12, soft_edge(YELLOW), "outline of the other terrain");
+}
+
+#[test]
 fn screen_edges_are_not_borders() {
     let frame = or_skip!(render(
         PhysicalSize::new(HEMI_W * 2, HEMI_H),
@@ -486,6 +563,24 @@ fn borders_scale_with_the_display_scale_factor() {
     frame.assert_px(18, 4, glow(RED), "red glow");
     frame.assert_px(21, 4, glow(RED), "red glow");
     frame.assert_px(22, 4, RED, "red fill");
+}
+
+#[test]
+fn borders_leave_the_fill_alone_on_a_dense_display() {
+    // The light band ends 18 physical pixels in, past the farthest edge that
+    // the shader can measure. Land without an edge near still has none.
+    let scale = 6;
+    let frame = or_skip!(render_scaled(
+        PhysicalSize::new(HEMI_W * 2 * scale, HEMI_H * scale),
+        full_world(),
+        true,
+        true,
+        scale as f32,
+    ));
+
+    frame.assert_px(8 * scale + 5, 6, owner_border(RED), "red owner border");
+    frame.assert_px(8 * scale + 6, 6, glow(RED), "red glow");
+    frame.assert_px(20 * scale, 12 * scale, RED, "red fill");
 }
 
 #[test]
