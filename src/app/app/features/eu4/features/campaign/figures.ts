@@ -1,5 +1,6 @@
 import type { CountryMetric } from "@/wasm/wasm_eu4";
 import { formatInt } from "@/lib/format";
+import type { LandView } from "./land";
 
 /** A figure that the campaign chart plots: one value for each save. */
 export type FigureId =
@@ -16,7 +17,9 @@ export type FigureId =
   | "mana-country"
   | "mana-banked"
   | "provinces"
-  | "province-distribution";
+  | "province-distribution"
+  | "land-country"
+  | "land-origin";
 
 /** The rows of the figure picker. */
 export type FamilyId =
@@ -31,6 +34,7 @@ export type FamilyId =
 /** What a figure plots: a country metric, the world total, a mana view, or a country's provinces. */
 export type FigureKind =
   | { kind: "country"; metric: CountryMetric }
+  | { kind: "land"; view: LandView }
   | { kind: "provinces"; view: "table" | "distribution" }
   | { kind: "world"; measure: "raw" | "autonomy" }
   | { kind: "mana"; view: "use" | "country" | "banked" };
@@ -150,6 +154,22 @@ export const campaignFigures: Record<FigureId, CampaignFigure> = {
   "mana-use": { option: "By use", title: "Mana by use", view: "use", ...mana },
   "mana-country": { option: "By country", title: "Mana spent", view: "country", ...mana },
   "mana-banked": { option: "Banked", title: "Banked mana", view: "banked", ...mana },
+  "land-country": {
+    option: "By country",
+    title: "Provinces by country",
+    unit: "provinces",
+    kind: "land",
+    view: "country",
+    ...plain,
+  },
+  "land-origin": {
+    option: "By origin",
+    title: "Provinces by origin",
+    unit: "provinces",
+    kind: "land",
+    view: "origin",
+    ...plain,
+  },
   provinces: { option: "Table", view: "table", ...provinces },
   "province-distribution": { option: "Distribution", view: "distribution", ...provinces },
   "world-development": {
@@ -179,7 +199,11 @@ export type Family = {
 /** The families in the picker's order, each with its figures in segment order. */
 export const families: readonly Family[] = [
   { id: "development", title: "Development", figures: ["development", "autonomy-development"] },
-  { id: "provinces", title: "Provinces", figures: ["provinces", "province-distribution"] },
+  {
+    id: "provinces",
+    title: "Provinces",
+    figures: ["land-country", "land-origin", "provinces", "province-distribution"],
+  },
   { id: "core-income", title: "Core income", figures: ["core-income"] },
   { id: "military", title: "Military", figures: ["army", "navy", "max-manpower"] },
   { id: "casualties", title: "Casualties", figures: ["casualties"] },

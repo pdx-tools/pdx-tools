@@ -38,9 +38,9 @@ export function ChartRow({
   // The world total has no countries; Provinces lists the filter's in its country menu.
   const filtered = figureShown.kind !== "world";
   const csvLabel =
-    figureShown.kind !== "provinces"
+    figureShown.kind !== "provinces" && figureShown.kind !== "land"
       ? "Download every figure as CSV"
-      : figureShown.view === "table"
+      : figureShown.view !== "distribution"
         ? "Download these provinces as CSV"
         : "Download this distribution as CSV";
   return (

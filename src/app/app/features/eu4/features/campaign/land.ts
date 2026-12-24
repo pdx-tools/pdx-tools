@@ -1,6 +1,12 @@
 import type { CountryLand, LandHow, LandProvince, LocalizedTag } from "@/wasm/wasm_eu4";
 import type { CategoryColor } from "@/features/eu4/utils/categoryColors";
-import { dateFromDayNumber, dayNumber, formatIsoDate, parseDate } from "@/features/timeline/date";
+import {
+  dateFromDayNumber,
+  dayNumber,
+  formatIsoDate,
+  formatLongDate,
+  parseDate,
+} from "@/features/timeline/date";
 import { check } from "@/lib/isPresent";
 import { csvLine } from "./model";
 import type { LaneWar } from "./wars";
@@ -28,6 +34,8 @@ export const landCauses: Record<
   Annexed: { side: "gone", label: "Annexed", color: "purple" },
   Abandoned: { side: "gone", label: "Abandoned", color: "green" },
 };
+
+export const dateText = (day: number) => formatLongDate(dateFromDayNumber(day));
 
 /** Provinces that the country gained from, or lost to, another on one day, or held at the start. */
 export type LandRow = {
