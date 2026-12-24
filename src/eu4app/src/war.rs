@@ -97,13 +97,7 @@ impl Eu4Workspace<'_> {
                     .chain(war.defenders.members.iter());
 
                 all_participants.any(|part| {
-                    tags.contains(
-                        &self
-                            .tag_resolver
-                            .resolve(part.country.tag, part.joined)
-                            .map(|x| x.current)
-                            .unwrap_or(part.country.tag),
-                    )
+                    tags.contains(&self.nation_at(part.country.tag, part.joined).current)
                 })
             })
             .collect::<Vec<_>>()
@@ -146,10 +140,9 @@ impl Eu4Workspace<'_> {
             .filter_map(|x| {
                 let war = self.war_info(&x);
                 let members = war.attackers.members.iter();
-                let member = members.chain(&war.defenders.members).find(|m| {
-                    let resolved = self.tag_resolver.resolve(m.country.tag, m.joined);
-                    resolved.map_or(m.country.tag, |r| r.current) == tag
-                })?;
+                let member = members
+                    .chain(&war.defenders.members)
+                    .find(|m| self.nation_at(m.country.tag, m.joined).current == tag)?;
                 Some(SingleCountryWarCasualties {
                     losses: member.losses,
                     start: war.start_date,
@@ -171,9 +164,7 @@ impl Eu4Workspace<'_> {
                 let attackers = info.attackers.members.iter().map(|x| (false, x));
                 let defenders = info.defenders.members.iter().map(|x| (true, x));
                 let (defender, member) = attackers.chain(defenders).find(|(_, member)| {
-                    let held = member.country.tag;
-                    let resolved = self.tag_resolver.resolve(held, member.joined);
-                    resolved.map_or(held, |x| x.current) == tag
+                    self.nation_at(member.country.tag, member.joined).current == tag
                 })?;
                 Some(CountryWar {
                     tag: member.country.tag,
@@ -407,10 +398,7 @@ impl Eu4Workspace<'_> {
     /// Provinces that went from one side to the other on a day that a member
     /// made peace. Unrelated transfers between the sides on such a day count too.
     pub(crate) fn war_province_changes(&self, info: &RawWarInfo) -> Vec<ProvinceConquer> {
-        let country = |tag, date| {
-            let resolved = self.tag_resolver.resolve(tag, date);
-            resolved.map_or(tag, |x| x.stored)
-        };
+        let country = |tag, date| self.nation_at(tag, date).stored;
         let by_country = |side: &WarInfoSide| {
             let members = side.members.iter().map(|x| {
                 let tag = x.country.tag;
@@ -478,11 +466,7 @@ impl Eu4Workspace<'_> {
 
         // Province history names a country by its tag at the time, so a member
         // that later switched tags is matched as the same country
-        let country = |tag, date| {
-            self.tag_resolver
-                .resolve(tag, date)
-                .map_or(tag, |x| x.current)
-        };
+        let country = |tag, date| self.nation_at(tag, date).current;
         let attackers = info.attackers.members.iter().map(|x| (true, x));
         let members = (attackers.chain(info.defenders.members.iter().map(|x| (false, x))))
             .map(|(attacking, x)| (country(x.country.tag, x.joined), attacking, x))
