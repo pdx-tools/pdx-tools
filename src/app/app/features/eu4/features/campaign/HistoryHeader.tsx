@@ -1,8 +1,23 @@
 import type { ReactNode } from "react";
 import { formatLongDate } from "@/features/timeline/date";
+import type { DateComponents } from "@/features/timeline/date";
 import { TimelineReadout } from "@/features/timeline/TimelineReadout";
 import type { AnalysisSave } from "@/features/eu4/analysis/campaignSaves";
 import { sourceText } from "./model";
+
+/** The date of a chart, large. */
+export function ChartDate({ date, title }: { date: DateComponents; title?: string }) {
+  return (
+    <span className="self-start" title={title}>
+      <TimelineReadout
+        date={date}
+        className="gap-2.5"
+        yearClass="text-[44px] leading-[44px] font-semibold tracking-tight"
+        dayClass="text-xl text-gray-600 dark:text-gray-300"
+      />
+    </span>
+  );
+}
 
 /**
  * The heading of a chart: the selected save's date, large, with its file and
@@ -21,14 +36,7 @@ export function HistoryHeader({
 }) {
   return (
     <div className="flex flex-col pt-1">
-      <span className="self-start" title={`${save.name} · ${sourceText(save)}`}>
-        <TimelineReadout
-          date={date}
-          className="gap-2.5"
-          yearClass="text-[44px] leading-[44px] font-semibold tracking-tight"
-          dayClass="text-xl text-gray-600 dark:text-gray-300"
-        />
-      </span>
+      <ChartDate date={date} title={`${save.name} · ${sourceText(save)}`} />
       <p aria-live="polite" aria-atomic className="sr-only">
         Selected {formatLongDate(date)}, {save.name}
         {waiting && ", not read yet"}

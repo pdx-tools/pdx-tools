@@ -43,6 +43,7 @@ import {
   notCarriedText,
 } from "./mana";
 import type { Baseline, ManaView } from "./mana";
+import { Land, LandFigure } from "./LandFigure";
 import { ManaUse, ManaUseView } from "./ManaUse";
 import { ManaViewRow } from "./ManaControls";
 import { formatInt, pluralize } from "@/lib/format";
@@ -60,6 +61,7 @@ import {
   campaignCsv,
   lineageRows,
   nameOf,
+  tagAt,
   tagNote,
   unclearTags,
 } from "./model";
@@ -130,6 +132,8 @@ export function CampaignHistory({
       className={cx(
         "relative flex min-h-full flex-col outline-none *:grow",
         kind === "provinces" && "h-full",
+        // On a phone, the ledger scrolls with the rest.
+        kind === "land" && "md:h-full",
       )}
     >
       <p role="status" className="sr-only">
@@ -141,8 +145,8 @@ export function CampaignHistory({
           firstMoment
         ) : (
           <FigureView
-            // The views of Provinces share a mount, so a switch leaves the map where it is.
-            key={campaignFigures[figure].kind === "provinces" ? "provinces" : figure}
+            // The views of a country's land share a mount, so a switch keeps the day.
+            key={kind === "provinces" || kind === "land" ? kind : figure}
             campaign={campaign}
             selection={selection}
             figure={campaignFigures[figure]}
@@ -173,6 +177,16 @@ function FirstMoment({ campaign, figure }: { campaign: Eu4Campaign; figure: Camp
     },
     [],
   );
+  if (figure.kind === "land")
+    return (
+      <Land
+        view={figure.view}
+        // The country menu's room.
+        menu={<div className="h-8 w-32" />}
+        country={null}
+        foot={<Foot campaign={campaign} chart={null} unclear={[]} />}
+      />
+    );
   if (figure.kind === "mana" && figure.view === "use")
     return (
       <ManaUse
@@ -218,7 +232,7 @@ function FigureView({ campaign, selection, figure }: FigureProps) {
   const queryClient = useQueryClient();
   const visualizationDispatch = useVisualizationDispatch();
   // The CSV has every figure of the chart's countries, read on the press; Provinces makes its own.
-  const ownCsv = figure.kind === "provinces";
+  const ownCsv = figure.kind === "provinces" || figure.kind === "land";
   const { saves } = campaign;
   useEffect(() => {
     if (ownCsv) return;
@@ -256,7 +270,7 @@ function CountriesFigure({
   campaign,
   selection,
   figure,
-}: FigureProps<"country" | "provinces" | "mana">) {
+}: FigureProps<"country" | "provinces" | "land" | "mana">) {
   const filter = useDeferredValue(useTagFilter());
   const save = useDeferredValue(useEu4SaveKey());
   const chart = useSuspenseQuery(chartCountriesQuery(selection.campaignId, save, filter)).data;
@@ -266,6 +280,14 @@ function CountriesFigure({
       return <CountryFigure {...shown} figure={figure} />;
     case "provinces":
       return <ProvincesFigure {...shown} figure={figure} />;
+    case "land":
+      return (
+        <LandFigure
+          {...shown}
+          view={figure.view}
+          foot={<Foot campaign={campaign} chart={null} unclear={[]} />}
+        />
+      );
     case "mana":
       return figure.view === "use" ? (
         <ManaUseFigure {...shown} figure={figure} />
@@ -276,7 +298,7 @@ function CountriesFigure({
 }
 
 /** The queries of the figures, which a failed figure asks again. */
-const FIGURE_QUERIES: unknown[] = ["campaign-analysis", "eu4-chart-countries"];
+const FIGURE_QUERIES: unknown[] = ["campaign-analysis", "eu4-chart-countries", "eu4-country-land"];
 
 /**
  * A figure's failure in its place. Its failed answers leave the cache, and the
@@ -414,6 +436,7 @@ async function everyFigureCsv(
       // Mana has its own tables, by type and use, below; Provinces is a table of one country.
       case "mana":
       case "provinces":
+      case "land":
         break;
       default:
         figure satisfies never;
@@ -676,10 +699,7 @@ function CampaignView({
   const laneShown = figure.kind !== "world";
   const laneKey = figure.kind === "provinces" ? (rows[0]?.key ?? null) : subject;
   const laneRow = rows.find((row) => row.key === laneKey);
-  const laneTag =
-    (openColumn >= 0 ? laneRow?.cells[openColumn]?.tag : undefined) ??
-    laneRow?.cells.findLast(Boolean)?.tag ??
-    null;
+  const laneTag = laneRow ? tagAt(laneRow, openColumn) : null;
   const laneEnd = openSave ? dayNumber(openSave.date) : (days.at(-1) ?? 0);
   const { setCampaignWar } = useEu4Actions();
 

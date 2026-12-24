@@ -21,6 +21,9 @@ const definitions: Record<FigureId, string> = {
     "a country's mana spent since 1444 on the chosen use. Spend never goes down, so a line rises or stays flat.",
   "mana-banked":
     "a country's unspent mana of one type on the save's date. What the pool did between two saves is not known.",
+  "land-country":
+    "the provinces that the followed country held, by the country it took them from; below the line, those it lost, by the country that took them.",
+  "land-origin": "the same provinces, by how it got them and how it lost them.",
   provinces:
     "the development of the provinces that the followed country owns. The table lists them at the selected save; a province's change counts only while the country held it.",
   "province-distribution":
@@ -45,11 +48,28 @@ const useActions: Record<ManaUse, string> = {
 };
 
 export function CampaignHelp({ figure }: { figure: FigureId }) {
-  const provinces = campaignFigures[figure].kind === "provinces";
+  const { kind } = campaignFigures[figure];
+  const land = kind === "land";
+  // A stack for one country, with no lines, zoom or follow.
+  const stack = land || figure === "mana-use";
   return (
     <>
-      <p>Like the game&apos;s Ledger, across the saves of your campaign.</p>
-      <p>Each dot is one save: {definitions[figure]}</p>
+      {land ? (
+        <>
+          <p>By country: {definitions["land-country"]}</p>
+          <p>By origin: {definitions["land-origin"]}</p>
+          <p>
+            All of it comes from the open save, to the day. The war is inferred: the two were
+            enemies in a war that ended between them that day. Development is as the open save has
+            it.
+          </p>
+        </>
+      ) : (
+        <>
+          <p>Like the game&apos;s Ledger, across the saves of your campaign.</p>
+          <p>Each dot is one save: {definitions[figure]}</p>
+        </>
+      )}
       {figure.startsWith("mana-") && (
         <>
           <p>Mana is grouped by what it bought:</p>
@@ -77,11 +97,10 @@ export function CampaignHelp({ figure }: { figure: FigureId }) {
       )}
       <p>
         Type a figure&apos;s first letter to pick it
-        {figure !== "mana-use" && "; plus and minus zoom around the selected save, and 0 zooms out"}
-        . A dashed line marks the open save.
+        {!stack && "; plus and minus zoom around the selected save, and 0 zooms out"}.
+        {!land && " A dashed line marks the open save."}
       </p>
-      {/* By use is a stack for one country, with no lines, zoom or follow. */}
-      {figure === "mana-use" ? (
+      {stack ? (
         <p>Choose the country with the Country menu.</p>
       ) : (
         <p>
@@ -90,7 +109,7 @@ export function CampaignHelp({ figure }: { figure: FigureId }) {
           marks where its country changed its tag.
         </p>
       )}
-      {!figure.startsWith("world-") && figure !== "mana-use" && (
+      {kind !== "world" && !stack && (
         <>
           <p>
             Countries are the filter&apos;s, as chosen when you analyzed; a country without
@@ -112,32 +131,38 @@ export function CampaignHelp({ figure }: { figure: FigureId }) {
           </p>
         </>
       )}
-      {!figure.startsWith("world-") && figure !== "mana-use" && (
+      {kind !== "world" && figure !== "mana-use" && (
         <p>
           The bars under the time axis are the followed country&apos;s wars, from the open save.
-          Point at or tab to one for its dates, and on Casualties its own casualties; click it for
-          its report.
+          Point at one, or go to it with the arrow keys, for its dates, and on Casualties its own
+          casualties; click it or press Enter for its report.
         </p>
       )}
       <p>
-        The campaign list keeps one save for each date; &ldquo;Not shown&rdquo; lists the other
-        saves of a shown date.{" "}
-        {provinces
-          ? "The CSV has what is shown below the chart."
-          : "The CSV has every figure of the chart's countries and the world."}
+        {!land &&
+          "The campaign list keeps one save for each date; “Not shown” lists the other saves of a shown date. "}
+        {land
+          ? "The CSV has the rows below the chart, a line for each province."
+          : kind === "provinces"
+            ? "The CSV has what is shown below the chart."
+            : "The CSV has every figure of the chart's countries and the world."}
       </p>
       <p>The chart lasts until you close or reload this tab, or open another campaign.</p>
-      <p>
-        Watching: the chart adds a point each time the game saves. Ironman saves every 3 months of
-        game time; autosaves follow your game&apos;s settings.
-      </p>
-      <p>
-        &ldquo;Tag reused, not followed&rdquo;: the game gives colonial nations, estates, trade
-        companies and other generated countries&apos; tags to other countries later, so such a
-        country is not followed from save to save. &ldquo;Holders can&apos;t be told apart&rdquo;:
-        more than one country held the tag in a way the saves don&apos;t separate, so whose values
-        are whose is unknown.
-      </p>
+      {!land && (
+        <>
+          <p>
+            Watching: the chart adds a point each time the game saves. Ironman saves every 3 months
+            of game time; autosaves follow your game&apos;s settings.
+          </p>
+          <p>
+            &ldquo;Tag reused, not followed&rdquo;: the game gives colonial nations, estates, trade
+            companies and other generated countries&apos; tags to other countries later, so such a
+            country is not followed from save to save. &ldquo;Holders can&apos;t be told
+            apart&rdquo;: more than one country held the tag in a way the saves don&apos;t separate,
+            so whose values are whose is unknown.
+          </p>
+        </>
+      )}
     </>
   );
 }

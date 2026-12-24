@@ -118,6 +118,10 @@ export function heldIndex(row: CampaignRow, column: number, fallback = column): 
   return cell?.held ?? null;
 }
 
+/** The tag that a row has at a column, else its latest one. */
+export const tagAt = (row: CampaignRow, column: number): string | null =>
+  (row.cells[column] ?? row.cells.findLast((x) => x))?.tag ?? null;
+
 /** A country's name, or its tag when the save has no name for it. */
 export const nameOf = (names: ReadonlyMap<string, CountryInfo>, tag: string) =>
   names.get(tag)?.name ?? tag;
