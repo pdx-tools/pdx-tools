@@ -509,7 +509,7 @@ pub struct SaveIdentity {
 pub fn read_save_identity(data: &[u8]) -> Result<Ts<SaveIdentity>, JsError> {
     wasm_pdx_core::console_error_panic_hook::set_once();
     let tokens = tokens::get_tokens();
-    let meta = eu4game::shared::parse_meta(data, tokens)?;
+    let meta = eu4game::shared::parse_meta(data, tokens).map_err(|e| parse_error(e, data))?;
     into_ts(SaveIdentity {
         playthrough_id: eu4game::shared::read_playthrough_id(data, tokens)?,
         date: meta.date,
@@ -525,10 +525,8 @@ pub fn parse_save(
     province_id_to_color_index: Vec<u16>,
 ) -> Result<SaveFile, JsError> {
     let tokens = tokens::get_tokens();
-    let mut parser = Eu4Parser::new();
-    let out = parser
+    let out = Eu4Parser::new()
         .parse_with(&save_data, tokens)
-        .or_else(|_| parser.with_debug(true).parse_with(&save_data, tokens))
         .map_err(|e| parse_error(e, &save_data))?;
 
     let game = Game::from_compressed(release(&out.save.meta)?, &game_data)?;

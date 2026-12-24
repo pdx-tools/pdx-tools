@@ -10,12 +10,10 @@ use wasm_bindgen::prelude::*;
 #[wasm_bindgen]
 pub fn parse_analysis(data: Vec<u8>) -> Result<Ts<AnalysisSnapshot>, JsError> {
     let tokens = crate::tokens::get_tokens();
-    let mut parser = Eu4Parser::new();
-    parser.with_hash(true);
-    let out = parser
+    let out = Eu4Parser::new()
+        .with_hash(true)
         .parse_with(&data, tokens)
-        .or_else(|_| parser.with_debug(true).parse_with(&data, tokens))
-        .map_err(|error| JsError::new(&error.to_string()))?;
+        .map_err(|error| crate::parse_error(error, &data))?;
     drop(data);
     let content_hash = out
         .hash

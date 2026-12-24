@@ -32,6 +32,7 @@ run = [
         "build:wasm:module wasm_ck3{% if usage.release %} --release{% endif %}",
         "build:wasm:module wasm_compress{% if usage.release %} --release{% endif %}",
         "build:wasm:module wasm_eu4{% if usage.release %} --release{% endif %}",
+        "build:wasm:module wasm_eu4_diagnostics{% if usage.release %} --release{% endif %}",
         "build:wasm:module wasm_eu5{% if usage.release %} --release{% endif %}",
         "build:wasm:module wasm_eu5_diagnostics{% if usage.release %} --release{% endif %}",
         "build:wasm:module wasm_pdx_map{% if usage.release %} --release{% endif %}",

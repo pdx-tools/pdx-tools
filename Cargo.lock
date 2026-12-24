@@ -1108,7 +1108,6 @@ dependencies = [
  "base64 0.23.1",
  "bitcode",
  "csv",
- "erased-serde",
  "eu4-achievements",
  "eu4game-data",
  "eu4save",
@@ -1122,7 +1121,6 @@ dependencies = [
  "regex",
  "rstest",
  "serde",
- "serde_path_to_error",
  "thiserror 2.0.21",
  "tracing",
  "tsify",
@@ -5031,6 +5029,20 @@ dependencies = [
  "wasm-bindgen",
  "wasm-pdx-core",
  "web-sys",
+]
+
+[[package]]
+name = "wasm-eu4-diagnostics"
+version = "0.1.0"
+dependencies = [
+ "erased-serde",
+ "eu4save",
+ "jomini",
+ "pdx-tokens",
+ "pdx-zstd",
+ "serde",
+ "serde_path_to_error",
+ "wasm-bindgen",
 ]
 
 [[package]]

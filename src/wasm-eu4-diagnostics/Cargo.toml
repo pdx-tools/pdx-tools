@@ -1,0 +1,22 @@
+[package]
+name = "wasm-eu4-diagnostics"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+crate-type = ["cdylib"]
+
+[dependencies]
+erased-serde = { workspace = true }
+eu4save = { default-features = false, features = ["zstd_c"], workspace = true }
+jomini = { workspace = true }
+pdx-tokens = { workspace = true }
+pdx-zstd = { workspace = true }
+serde = { workspace = true }
+serde_path_to_error = { workspace = true }
+wasm-bindgen = { workspace = true }
