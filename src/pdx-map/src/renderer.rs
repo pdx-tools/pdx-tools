@@ -1663,7 +1663,8 @@ fn choose_texture_format(available_textures: &[wgpu::TextureFormat]) -> wgpu::Te
 mod tests {
     use super::*;
     use crate::{
-        GpuColor, HemisphereLength, LocationId, R16, WorldPoint, WorldRect, WorldRows, WorldSize,
+        GpuColor, GpuLocationIdx, HemisphereLength, LocationId, R16, WorldPoint, WorldRect,
+        WorldRows, WorldSize,
     };
 
     #[test]
@@ -1711,6 +1712,20 @@ mod tests {
         arrays.set_border_colors(&[GpuColor::from_rgb(1, 2, 3), GpuColor::EMPTY]);
         map.update_locations(queue, &arrays);
         assert_eq!((passes(&mut map), passes(&mut export)), (3, 3));
+
+        // Each flag that `terrain_class` in shade.wgsl reads, added to the last
+        for terrain in [
+            LocationFlags::WATER,
+            LocationFlags::IMPASSABLE,
+            LocationFlags::UNOWNED,
+            LocationFlags::LAKE,
+        ] {
+            let mut location = arrays.get_mut(GpuLocationIdx::new(0));
+            location.flags_mut().set(terrain);
+            map.update_locations(queue, &arrays);
+            let passes = (passes(&mut map), passes(&mut export));
+            assert_eq!(passes, (3, 3), "{terrain:?}");
+        }
     }
 
     #[test]
