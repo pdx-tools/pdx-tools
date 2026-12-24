@@ -6,6 +6,7 @@ vi.mock("./worker/getEu4Worker", () => ({
       end: { year: 1444, month: 11, day: 21 },
     }),
     eu4MapColors: async () => ({}),
+    eu4TimelineAdvance: async () => ({}),
   }),
 }));
 vi.mock("@/services/appApi", () => ({ pdxApi: {} }));
@@ -14,7 +15,7 @@ vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
 import { captureEu4Carry } from "./campaignCarry";
 import { createEu4Store, initialEu4CountryFilter } from "./store/eu4Store";
 
-it("carries the chart drawer and the country filter to the next save", async () => {
+it("carries the chart drawer, the country filter and the map mode to the next save", async () => {
   const save = {
     meta: { total_days: 10 },
     countries: [],
@@ -24,6 +25,7 @@ it("carries the chart drawer and the country filter to the next save", async () 
     getCamera: async () => null,
     update: () => {},
     updateProvinceColors: () => {},
+    redrawMap: () => {},
   } as unknown as Parameters<typeof createEu4Store>[0]["map"];
   const settings = {} as Parameters<typeof createEu4Store>[0]["settings"];
   const first = await createEu4Store({ store: null, save, map, settings });
@@ -34,6 +36,10 @@ it("carries the chart drawer and the country filter to the next save", async () 
   first
     .getState()
     .actions.setCampaignSheet({ open: true, family: "mana", figures: { mana: "mana-banked" } });
+
+  // A day shows political in its place.
+  await first.getState().actions.setMapMode("development");
+  await first.getState().actions.showMapDay(4);
 
   // A step that changes route starts a new store from the carry alone.
   const carry = await captureEu4Carry(first);
@@ -48,4 +54,5 @@ it("carries the chart drawer and the country filter to the next save", async () 
     expanded: false,
   });
   expect(next.getState().countryFilter).toEqual(filter);
+  expect(next.getState().mapMode).toBe("development");
 });
