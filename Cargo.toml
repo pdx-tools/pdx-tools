@@ -177,6 +177,16 @@ codegen-units = 1
 inherits = "release"
 codegen-units = 16
 
+# The crates that take the most time to read a save in the local API server.
+# The test profile inherits these, so they are as optimized as the rest of it.
+# Workspace crates are left out: CI does not cache them, so each run would pay.
+[profile.dev.package]
+eu4save = { opt-level = 3 }
+highway = { opt-level = 3 }
+jomini = { opt-level = 3 }
+serde_core = { opt-level = 3 }
+zlib-rs = { opt-level = 3 }
+
 [profile.bench]
 debug = true
 
