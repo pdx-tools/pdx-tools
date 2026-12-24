@@ -1,6 +1,7 @@
 use bytemuck::{Pod, Zeroable};
 use std::collections::HashMap;
 use std::iter;
+use std::sync::{Arc, Mutex};
 use wgpu::SurfaceTarget;
 
 use crate::error::{RenderError, SurfaceError};
@@ -177,7 +178,7 @@ impl RenderConfig {
 
 /// Uniforms for the resolve pass: the map geometry
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Pod, Zeroable)]
+#[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
 struct ResolveUniforms {
     tile_width: u32,
     tile_height: u32,
@@ -560,9 +561,25 @@ pub(crate) struct MapResources {
     // the state flags
     locations: wgpu::Texture,
 
+    // What the edge passes read of `locations`. A clone shares the texture,
+    // so it must also see what was last written there.
+    edge_columns: Arc<Mutex<EdgeColumns>>,
+
     // Incremented when the texture is reallocated so renderers rebuild their
     // bind groups
     generation: u64,
+}
+
+/// The border color and terrain flags of each location: all that `fs_edges`
+/// reads of a location. The rest of the location data only changes the shade
+/// pass.
+type EdgeColumns = Arc<Vec<(crate::GpuColor, LocationFlags)>>;
+
+fn edge_columns(arrays: &LocationArrays) -> EdgeColumns {
+    let buffers = arrays.buffers();
+    let flags = buffers.state_flags().iter();
+    let terrain = flags.map(|flags| flags.intersection(LocationFlags::TERRAIN));
+    Arc::new(iter::zip(buffers.border_colors().iter().copied(), terrain).collect())
 }
 
 impl MapResources {
@@ -571,6 +588,7 @@ impl MapResources {
         Self {
             world,
             locations: Self::location_texture(&ctx.gpu.device, 1),
+            edge_columns: Arc::default(),
             generation: 0,
         }
     }
@@ -581,6 +599,8 @@ impl MapResources {
         let size = self.locations.size();
         if locations > (size.width * size.height) as usize {
             self.locations = Self::location_texture(device, locations);
+            // Clones keep the old texture, and so the old columns
+            self.edge_columns = Arc::default();
             self.generation += 1;
         }
 
@@ -595,6 +615,7 @@ impl MapResources {
             texels.extend_from_slice(&[primary[i], border[i], secondary[i], states[i]]);
         }
         write_data_texture::<4>(queue, &self.locations, &texels);
+        *self.edge_columns.lock().unwrap() = edge_columns(arrays);
     }
 
     fn location_texture(device: &wgpu::Device, locations: usize) -> wgpu::Texture {
@@ -781,9 +802,22 @@ fn fullscreen_pipeline(
     })
 }
 
+/// All that the resolve and edge passes read. While it stays the same, so
+/// does what they write. The world is not here, as a renderer only ever draws
+/// one. Nor is the choice of resolve pipeline, as it follows from the view and
+/// surface widths in `resolve`.
+#[derive(PartialEq)]
+struct OffscreenInputs {
+    resolve: ResolveUniforms,
+    edge_reach: u32,
+    locations: EdgeColumns,
+}
+
 /// The targets that the passes before the shade pass write. Sized to the
 /// render target plus the guard band.
 struct ResolvedTarget {
+    /// What the targets were last drawn from
+    drawn: Option<OffscreenInputs>,
     /// Output size, without the guard band
     size: PhysicalSize<u32>,
     /// Location index of each pixel
@@ -817,6 +851,7 @@ impl ResolvedTarget {
                 .create_view(&wgpu::TextureViewDescriptor::default())
         };
         Self {
+            drawn: None,
             size,
             locations: target("Resolved Location Texture"),
             edges: target("Edges Texture"),
@@ -867,9 +902,9 @@ struct OffscreenPass {
 
 /// GPU handles a frame needs to record its passes
 pub(crate) struct MapFrame {
-    resolve: OffscreenPass,
-    /// The passes that mark edges and measure along rows, if any borders are on
-    edges: Option<[OffscreenPass; 2]>,
+    /// The resolve pass, then the passes that mark edges and measure along
+    /// rows if any borders are on. Empty when their targets are up to date.
+    offscreen: Vec<OffscreenPass>,
     shade_bind_group: wgpu::BindGroup,
     shade_pipeline: wgpu::RenderPipeline,
 }
@@ -942,6 +977,8 @@ impl MapRenderer {
     ///
     /// `size` is the physical size and `format` the texture format of the
     /// output. The resolved target is recreated when the size differs.
+    ///
+    /// Submit the passes of every frame: the next one counts on their targets.
     pub fn prepare_frame(
         &mut self,
         queue: &wgpu::Queue,
@@ -992,7 +1029,7 @@ impl MapRenderer {
         let bind_groups = self.ensure_bind_groups(resources);
         let resolved = self
             .resolved
-            .as_ref()
+            .as_mut()
             .expect("resolved target to be created");
         let resolve_pipeline = if upscale {
             &self.pipelines.upscale_pipeline
@@ -1007,25 +1044,35 @@ impl MapRenderer {
             }
         };
 
-        let resolve = pass(&resolved.locations, resolve_pipeline, bind_groups.resolve);
-        let edges = (shade_uniforms.edge_reach > 0).then(|| {
-            [
-                pass(
+        let inputs = OffscreenInputs {
+            resolve: resolve_uniforms,
+            edge_reach: shade_uniforms.edge_reach,
+            locations: resources.edge_columns.lock().unwrap().clone(),
+        };
+        let mut offscreen = Vec::new();
+        if resolved.drawn.as_ref() != Some(&inputs) {
+            offscreen.push(pass(
+                &resolved.locations,
+                resolve_pipeline,
+                bind_groups.resolve,
+            ));
+            if inputs.edge_reach > 0 {
+                offscreen.push(pass(
                     &resolved.edges,
                     &self.pipelines.edges_pipeline,
                     bind_groups.edges,
-                ),
-                pass(
+                ));
+                offscreen.push(pass(
                     &resolved.edge_rows,
                     &self.pipelines.edge_rows_pipeline,
                     bind_groups.edge_rows,
-                ),
-            ]
-        });
+                ));
+            }
+            resolved.drawn = Some(inputs);
+        }
 
         MapFrame {
-            resolve,
-            edges,
+            offscreen,
             shade_bind_group: bind_groups.shade,
             shade_pipeline: self.shade_pipeline_for_format(format),
         }
@@ -1111,9 +1158,10 @@ impl MapRenderer {
     }
 
     /// Record the passes before the shade pass: the resolve pass, which
-    /// writes the location index of each output pixel, then the edge passes
+    /// writes the location index of each output pixel, then the edge passes.
+    /// Records nothing when the frame reuses their targets.
     pub fn resolve(&self, encoder: &mut wgpu::CommandEncoder, frame: &MapFrame) {
-        for offscreen in iter::once(&frame.resolve).chain(frame.edges.iter().flatten()) {
+        for offscreen in &frame.offscreen {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("Map Offscreen Pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -1614,7 +1662,71 @@ fn choose_texture_format(available_textures: &[wgpu::TextureFormat]) -> wgpu::Te
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{WorldPoint, WorldRect, WorldSize};
+    use crate::{
+        GpuColor, GpuLocationIdx, HemisphereLength, LocationId, R16, WorldPoint, WorldRect,
+        WorldRows, WorldSize,
+    };
+
+    #[test]
+    fn offscreen_passes_run_only_for_what_they_read() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let gpu = match runtime.block_on(GpuContext::new()) {
+            Ok(gpu) => gpu,
+            Err(e) if std::env::var("PDX_REQUIRE_GPU").as_deref() == Ok("1") => {
+                panic!("PDX_REQUIRE_GPU=1 requires a GPU adapter: {e}")
+            }
+            Err(_) => return,
+        };
+        let (west, east) = ([R16::new(0); 32 * 24], [R16::new(1); 32 * 24]);
+        let rows = WorldRows::new(0, &west, &east, HemisphereLength::new(32));
+        let world = gpu.upload_world_tiles(&WorldTiles::from_rows(rows));
+        let renderer = MapRenderer::new(&gpu, world.hemisphere_size());
+        let export = MapRenderer::from_existing(&renderer);
+        let resources = MapResources::new(&gpu, world);
+        // An export shares the location texture of the map it came from
+        let mut export = MapScene::new(export, resources.clone());
+        let mut map = MapScene::new(renderer, resources);
+
+        let queue = &gpu.gpu.queue;
+        let passes = |scene: &mut MapScene| {
+            let view = WorldRect::new(WorldPoint::new(0, 0), WorldSize::new(64, 24));
+            let size = PhysicalSize::new(64, 24);
+            let format = wgpu::TextureFormat::Rgba8Unorm;
+            let frame = scene.prepare_frame(queue, ViewportBounds::new(view), size, format);
+            frame.offscreen.len()
+        };
+        let mut arrays = LocationArrays::from_locations(&[LocationId::new(0), LocationId::new(1)]);
+        map.update_locations(queue, &arrays);
+        assert_eq!((passes(&mut map), passes(&mut export)), (3, 3));
+
+        // A hover, a selection and a map mode
+        let shade_only = LocationFlags::INTERACTION.union(LocationFlags::NO_LOCATION_BORDERS);
+        arrays.set_flags(&[shade_only, LocationFlags::empty()]);
+        arrays.set_primary_colors(&[GpuColor::from_rgb(1, 2, 3); 2]);
+        arrays.set_secondary_colors(&[GpuColor::from_rgb(4, 5, 6); 2]);
+        map.update_locations(queue, &arrays);
+        assert_eq!((passes(&mut map), passes(&mut export)), (0, 0));
+
+        arrays.set_border_colors(&[GpuColor::from_rgb(1, 2, 3), GpuColor::EMPTY]);
+        map.update_locations(queue, &arrays);
+        assert_eq!((passes(&mut map), passes(&mut export)), (3, 3));
+
+        // Each flag that `terrain_class` in shade.wgsl reads, added to the last
+        for terrain in [
+            LocationFlags::WATER,
+            LocationFlags::IMPASSABLE,
+            LocationFlags::UNOWNED,
+            LocationFlags::LAKE,
+        ] {
+            let mut location = arrays.get_mut(GpuLocationIdx::new(0));
+            location.flags_mut().set(terrain);
+            map.update_locations(queue, &arrays);
+            let passes = (passes(&mut map), passes(&mut export));
+            assert_eq!(passes, (3, 3), "{terrain:?}");
+        }
+    }
 
     #[test]
     fn shade_uniforms_follow_the_display_and_the_zoom() {

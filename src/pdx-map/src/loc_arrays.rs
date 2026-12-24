@@ -56,6 +56,10 @@ impl LocationFlags {
     pub const INTERACTION: Self = Self(
         Self::HIGHLIGHTED.0 | Self::FOCUSED.0 | Self::DIMMED.0 | Self::PREVIEW.0 | Self::SOFTENED.0,
     );
+    /// The flags that decide the terrain class of a location, and so where
+    /// owner borders and coasts run. Matches `terrain_class` in shade.wgsl.
+    pub const TERRAIN: Self =
+        Self(Self::WATER.0 | Self::IMPASSABLE.0 | Self::UNOWNED.0 | Self::LAKE.0);
 
     #[inline]
     pub const fn new() -> Self {
@@ -86,6 +90,12 @@ impl LocationFlags {
     #[inline]
     pub const fn union(self, other: Self) -> Self {
         Self(self.0 | other.0)
+    }
+
+    /// The flags that are in both sets
+    #[inline]
+    pub const fn intersection(self, other: Self) -> Self {
+        Self(self.0 & other.0)
     }
 
     #[inline]
