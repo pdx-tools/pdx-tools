@@ -509,7 +509,7 @@ pub struct SaveIdentity {
 pub fn read_save_identity(data: &[u8]) -> Result<Ts<SaveIdentity>, JsError> {
     wasm_pdx_core::console_error_panic_hook::set_once();
     let tokens = tokens::get_tokens();
-    let meta = eu4game::shared::parse_meta(data, tokens)?;
+    let meta = eu4game::shared::parse_meta(data, tokens).map_err(|e| parse_error(e, data))?;
     into_ts(SaveIdentity {
         playthrough_id: eu4game::shared::read_playthrough_id(data, tokens)?,
         date: meta.date,
