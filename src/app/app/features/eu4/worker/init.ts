@@ -7,7 +7,6 @@ import type * as mod from "@/wasm/wasm_eu4";
 import { fetchOk } from "@/lib/fetch";
 import type { Eu4SaveInput } from "../store";
 import { parseOrExplain } from "./parseOrExplain";
-import { resetTimelineCursor } from "./timeline";
 
 export const initializeWasm = wasm.initializeModule;
 export async function fetchData(save: Eu4SaveInput) {
@@ -128,8 +127,6 @@ export async function eu4Reparse(
   if (reparse.kind === "otherCampaign") return reparse;
   if (moved) wasm.follow(handle);
 
-  // The old cursor points into the save that was just replaced.
-  resetTimelineCursor();
   return {
     kind: "updated",
     meta: getMeta(wasm.save),

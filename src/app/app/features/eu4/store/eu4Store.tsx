@@ -663,8 +663,7 @@ export const createEu4Store = async ({
       },
       async updateSave({ meta, achievements, countries, fileVersion, input }) {
         const previous = get().save.input;
-        // The worker dropped its cursor with the reparse. Re-read only the
-        // timelines that have been read before; the rest load on demand.
+        // Reload only the timelines already read; the rest load on demand.
         const kinds = Object.keys(get().timelines) as TimelineKind[];
         const loaded = await Promise.all(
           kinds.map(async (kind) => [kind, await worker.eu4GetTimeline(kind)] as const),

@@ -2,6 +2,7 @@ use crate::models::{
     AchievementCompatibility, AchievementsScore, CompletedAchievement, CountryInfo, GameVersion,
     GreatPower, LocalizedTag, PlayerHistory, Reparse, SaveInfo, SaveMode, TagTransition,
 };
+use crate::timeline::TimelineCursor;
 use eu4game::{
     Eu4GameError, SaveGameQuery,
     achievements::AchievementHunter,
@@ -33,6 +34,7 @@ pub struct Eu4Workspace<'g> {
     /// The owner and controller replay that war reports read their fort falls
     /// from, built on the first report's open
     pub(crate) war_control: OnceLock<Mutex<ProvinceControl>>,
+    pub(crate) timeline_cursor: Option<TimelineCursor>,
 }
 
 #[cfg(feature = "embedded")]
@@ -76,6 +78,7 @@ impl<'g> Eu4Workspace<'g> {
             religion_lookup,
             modifier_cache,
             war_control: OnceLock::new(),
+            timeline_cursor: None,
         }
     }
 

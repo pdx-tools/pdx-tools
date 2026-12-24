@@ -62,23 +62,32 @@ impl Eu4Workspace<'_> {
         match kind {
             MapPayloadKind::Religion => {
                 let mut timelapse = ReligionTimelapse::new(self);
-                timelapse.advance_to(date)
+                timelapse.advance_to(self, date)
             }
             MapPayloadKind::Battles => {
                 let mut timelapse = BattleTimelapse::new(self);
                 let prep_date = date.add_days(-365).max(self.query.save().game.start_date);
-                let _ = timelapse.advance_to(prep_date);
-                timelapse.advance_to(date)
+                let _ = timelapse.advance_to(self, prep_date);
+                timelapse.advance_to(self, date)
             }
             _ => {
                 let mut timelapse = PoliticalTimelapse::new(self);
-                timelapse.advance_to(date)
+                timelapse.advance_to(self, date)
             }
         }
     }
 
-    pub fn timeline_cursor(&self, kind: TimelineKind) -> TimelineCursor<'_> {
-        TimelineCursor::new(self, kind)
+    /// Paint the map as it was a number of days after the start. A step to a
+    /// later day of the same kind replays only the events in between.
+    pub fn timeline_advance(&mut self, kind: TimelineKind, day: i32) -> TimelapseItem {
+        let mut cursor = self
+            .timeline_cursor
+            .take()
+            .filter(|x| x.kind == kind)
+            .unwrap_or_else(|| TimelineCursor::new(self, kind));
+        let item = cursor.advance_to(self, day);
+        self.timeline_cursor = Some(cursor);
+        item
     }
 
     /// Provinces that were settled or abandoned on a given date: an owner
@@ -330,13 +339,13 @@ impl OwnerTimelapse {
     }
 }
 
-enum Timelapse<'a> {
-    Political(PoliticalTimelapse<'a>),
-    Religion(ReligionTimelapse<'a>),
-    Battles(BattleTimelapse<'a>),
+enum Timelapse {
+    Political(PoliticalTimelapse),
+    Religion(ReligionTimelapse),
+    Battles(BattleTimelapse),
 }
 
-impl std::fmt::Debug for Timelapse<'_> {
+impl std::fmt::Debug for Timelapse {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Timelapse::Political(_) => write!(f, "Timelapse::Political"),
@@ -346,12 +355,12 @@ impl std::fmt::Debug for Timelapse<'_> {
     }
 }
 
-impl Timelapse<'_> {
-    fn advance_to(&mut self, date: Eu4Date) -> Vec<u8> {
+impl Timelapse {
+    fn advance_to(&mut self, ws: &Eu4Workspace<'_>, date: Eu4Date) -> Vec<u8> {
         match self {
-            Timelapse::Political(x) => x.advance_to(date),
-            Timelapse::Religion(x) => x.advance_to(date),
-            Timelapse::Battles(x) => x.advance_to(date),
+            Timelapse::Political(x) => x.advance_to(ws, date),
+            Timelapse::Religion(x) => x.advance_to(ws, date),
+            Timelapse::Battles(x) => x.advance_to(ws, date),
         }
     }
 
@@ -363,36 +372,33 @@ impl Timelapse<'_> {
         }
     }
 
-    // The number of parts that color is data is divided into. Will be 2 if the
-    // primary color and country color is the same.
-    fn parts(&self) -> usize {
+    fn layers(&self) -> usize {
         match self {
             Timelapse::Political(_) => 2,
-            _ => 3,
+            Timelapse::Religion(_) | Timelapse::Battles(_) => 3,
         }
     }
 }
 
-struct PoliticalTimelapse<'a> {
-    ws: &'a Eu4Workspace<'a>,
+struct PoliticalTimelapse {
     owners: OwnerTimelapse,
 }
 
-impl<'a> PoliticalTimelapse<'a> {
-    pub fn new(ws: &'a Eu4Workspace<'a>) -> Self {
+impl PoliticalTimelapse {
+    pub fn new(ws: &Eu4Workspace<'_>) -> Self {
         let owners = OwnerTimelapse::new(ws, ProvinceTracking::OwnerAndController);
 
-        Self { ws, owners }
+        Self { owners }
     }
 
-    fn advance_to(&mut self, date: Eu4Date) -> Vec<u8> {
-        let result_len = self.ws.color_index.len() * 4;
+    fn advance_to(&mut self, ws: &Eu4Workspace<'_>, date: Eu4Date) -> Vec<u8> {
+        let result_len = ws.color_index.len() * 4;
         let mut result: Vec<u8> = vec![0; result_len * 2];
-        let resolver = self.ws.tag_resolver.at(date);
+        let resolver = ws.tag_resolver.at(date);
         let (primary, secondary) = result.split_at_mut(result_len);
         self.owners.advance_to(date);
 
-        for province in self.ws.game.provinces() {
+        for province in ws.game.provinces() {
             let prov_ind = usize::from(province.id.as_u16());
             let color = 'color: {
                 if !province.is_habitable() {
@@ -428,7 +434,7 @@ impl<'a> PoliticalTimelapse<'a> {
                     .unwrap_or(&[94, 94, 94, 128])
             };
 
-            let ind = self.ws.color_index[prov_ind];
+            let ind = ws.color_index[prov_ind];
             let offset = usize::from(ind) * 4;
             primary[offset..offset + 4].copy_from_slice(color);
             secondary[offset..offset + 4].copy_from_slice(secondary_color);
@@ -455,8 +461,7 @@ enum ReligionEventKind {
     },
 }
 
-struct ReligionTimelapse<'a> {
-    ws: &'a Eu4Workspace<'a>,
+struct ReligionTimelapse {
     owners: OwnerTimelapse,
     country_religions: HashMap<CountryTag, ReligionIndex>,
     religion_colors: HashMap<ReligionIndex, [u8; 4]>,
@@ -473,8 +478,8 @@ struct ReligionState {
     current_religions: Vec<ReligionIndex>,
 }
 
-impl<'a> ReligionTimelapse<'a> {
-    pub fn new(ws: &'a Eu4Workspace<'a>) -> Self {
+impl ReligionTimelapse {
+    pub fn new(ws: &Eu4Workspace<'_>) -> Self {
         let owners = OwnerTimelapse::new(ws, ProvinceTracking::OnlyOwner);
 
         let religion_colors = ws
@@ -646,7 +651,6 @@ impl<'a> ReligionTimelapse<'a> {
             country_religions,
             religion_colors,
             events,
-            ws,
             event_index: 0,
         }
     }
@@ -660,10 +664,10 @@ impl<'a> ReligionTimelapse<'a> {
         self.event_index = 0;
     }
 
-    fn advance_to(&mut self, date: Eu4Date) -> Vec<u8> {
-        let result_len = self.ws.color_index.len() * 4;
+    fn advance_to(&mut self, ws: &Eu4Workspace<'_>, date: Eu4Date) -> Vec<u8> {
+        let result_len = ws.color_index.len() * 4;
         let mut result: Vec<u8> = vec![0; result_len * 3];
-        let resolver = self.ws.tag_resolver.at(date);
+        let resolver = ws.tag_resolver.at(date);
         let (religion_colors, country_colors) = result.split_at_mut(result_len * 2);
         let (primary, secondary) = religion_colors.split_at_mut(result_len);
 
@@ -691,7 +695,7 @@ impl<'a> ReligionTimelapse<'a> {
             }
         }
 
-        for province in self.ws.game.provinces() {
+        for province in ws.game.provinces() {
             let prov_ind = usize::from(province.id.as_u16());
             let (primary_color, country_color) = 'color: {
                 if !province.is_habitable() {
@@ -747,7 +751,7 @@ impl<'a> ReligionTimelapse<'a> {
                     .unwrap_or(&[94, 94, 94, 128])
             };
 
-            let ind = self.ws.color_index[prov_ind];
+            let ind = ws.color_index[prov_ind];
             let offset = usize::from(ind) * 4;
             primary[offset..offset + 4].copy_from_slice(primary_color);
             secondary[offset..offset + 4].copy_from_slice(secondary_color);
@@ -777,8 +781,7 @@ const BATTLE_FLASH_MIN_DAYS: i32 = 90;
 /// century shows the battles of its last year and not all of them.
 const BATTLE_FLASH_MAX_DAYS: i32 = 365;
 
-pub(crate) struct BattleTimelapse<'a> {
-    ws: &'a Eu4Workspace<'a>,
+pub(crate) struct BattleTimelapse {
     owners: OwnerTimelapse,
     current_losses: Vec<i32>,
     /// Days after the start of the latest battle in each province, or
@@ -791,8 +794,8 @@ pub(crate) struct BattleTimelapse<'a> {
     events: Vec<BattleEvent>,
 }
 
-impl<'a> BattleTimelapse<'a> {
-    pub fn new(ws: &'a Eu4Workspace<'a>) -> Self {
+impl BattleTimelapse {
+    pub fn new(ws: &Eu4Workspace<'_>) -> Self {
         let owners = OwnerTimelapse::new(ws, ProvinceTracking::OnlyOwner);
 
         let previous_events = ws
@@ -836,7 +839,6 @@ impl<'a> BattleTimelapse<'a> {
             last_battle,
             previous: None,
             events,
-            ws,
             event_index: 0,
         }
     }
@@ -861,10 +863,10 @@ impl<'a> BattleTimelapse<'a> {
         step.clamp(BATTLE_FLASH_MIN_DAYS, BATTLE_FLASH_MAX_DAYS)
     }
 
-    pub(crate) fn advance_to(&mut self, date: Eu4Date) -> Vec<u8> {
-        let result_len = self.ws.color_index.len() * 4;
+    pub(crate) fn advance_to(&mut self, ws: &Eu4Workspace<'_>, date: Eu4Date) -> Vec<u8> {
+        let result_len = ws.color_index.len() * 4;
         let mut result: Vec<u8> = vec![0; result_len * 3];
-        let resolver = self.ws.tag_resolver.at(date);
+        let resolver = ws.tag_resolver.at(date);
         let (religion_colors, country_colors) = result.split_at_mut(result_len * 2);
         let (primary, secondary) = religion_colors.split_at_mut(result_len);
 
@@ -875,7 +877,7 @@ impl<'a> BattleTimelapse<'a> {
         let events = &remaining_events[..pos];
         self.event_index += pos;
 
-        let start = self.ws.query.save().game.start_date;
+        let start = ws.query.save().game.start_date;
         for event in events {
             let ind = usize::from(event.province.as_u16());
             let (Some(last_battle), Some(current_losses)) = (
@@ -902,7 +904,7 @@ impl<'a> BattleTimelapse<'a> {
         let min_color = [203., 213., 225.];
         let diff_color = [244. - 203., 63. - 213., 94. - 225.];
 
-        for province in self.ws.game.provinces() {
+        for province in ws.game.provinces() {
             let prov_ind = usize::from(province.id.as_u16());
             let (primary_color, country_color) = 'color: {
                 if !province.is_habitable() {
@@ -937,7 +939,7 @@ impl<'a> BattleTimelapse<'a> {
             };
 
             let secondary_color = primary_color;
-            let ind = self.ws.color_index[prov_ind];
+            let ind = ws.color_index[prov_ind];
             let offset = usize::from(ind) * 4;
             primary[offset..offset + 4].copy_from_slice(&primary_color);
             secondary[offset..offset + 4].copy_from_slice(&secondary_color);
@@ -947,7 +949,7 @@ impl<'a> BattleTimelapse<'a> {
         let flashing = self
             .last_battle
             .iter()
-            .zip(&self.ws.color_index)
+            .zip(&ws.color_index)
             .filter(|(last, _)| **last >= flash_since);
         for (_, ind) in flashing {
             let offset = usize::from(*ind) * 4;
@@ -958,24 +960,28 @@ impl<'a> BattleTimelapse<'a> {
     }
 }
 
+/// Where the timeline last stopped, kept by the workspace whose save it
+/// replays
 #[derive(Debug)]
-pub struct TimelineCursor<'a> {
-    timelapse: Timelapse<'a>,
+pub(crate) struct TimelineCursor {
+    kind: TimelineKind,
+    timelapse: Timelapse,
     start: Eu4Date,
     current: Eu4Date,
     end: Eu4Date,
 }
 
-impl<'a> TimelineCursor<'a> {
-    fn new(save: &'a Eu4Workspace<'a>, kind: TimelineKind) -> Self {
-        let start = save.query.save().game.start_date;
-        let end = save.query.save().meta.date;
+impl TimelineCursor {
+    fn new(ws: &Eu4Workspace<'_>, kind: TimelineKind) -> Self {
+        let start = ws.query.save().game.start_date;
+        let end = ws.query.save().meta.date;
         let timelapse = match kind {
-            TimelineKind::Political => Timelapse::Political(PoliticalTimelapse::new(save)),
-            TimelineKind::Religion => Timelapse::Religion(ReligionTimelapse::new(save)),
-            TimelineKind::Battles => Timelapse::Battles(BattleTimelapse::new(save)),
+            TimelineKind::Political => Timelapse::Political(PoliticalTimelapse::new(ws)),
+            TimelineKind::Religion => Timelapse::Religion(ReligionTimelapse::new(ws)),
+            TimelineKind::Battles => Timelapse::Battles(BattleTimelapse::new(ws)),
         };
         Self {
+            kind,
             timelapse,
             start,
             current: start,
@@ -983,21 +989,18 @@ impl<'a> TimelineCursor<'a> {
         }
     }
 
-    pub fn advance_to(&mut self, day: i32) -> TimelapseItem {
+    fn advance_to(&mut self, ws: &Eu4Workspace<'_>, day: i32) -> TimelapseItem {
         let next_date = self.start.add_days(day).clamp(self.start, self.end);
         if next_date < self.current {
             self.timelapse.rewind();
         }
-        let data = self.timelapse.advance_to(next_date);
+        let data = self.timelapse.advance_to(ws, next_date);
         self.current = next_date;
         TimelapseItem {
             days: self.start.days_until(&next_date),
+            layers: self.timelapse.layers(),
             data,
         }
-    }
-
-    pub fn parts(&self) -> usize {
-        self.timelapse.parts()
     }
 }
 
@@ -1006,6 +1009,9 @@ pub struct TimelapseItem {
     /// Days after the timeline start, after the cursor clamped the request.
     /// The date itself is derived by the caller from the same calendar.
     pub days: i32,
+    /// The equal parts of `data`: the primary, secondary and country colors.
+    /// There are two when the primary colors are also the country colors.
+    pub layers: usize,
     pub data: Vec<u8>,
 }
 
@@ -1013,6 +1019,7 @@ impl std::fmt::Debug for TimelapseItem {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("TimelapseItem")
             .field("days", &self.days)
+            .field("layers", &self.layers)
             .field("data_len", &self.data.len())
             .finish()
     }

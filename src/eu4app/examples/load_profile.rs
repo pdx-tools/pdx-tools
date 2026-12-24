@@ -312,7 +312,7 @@ fn main() {
         exclude: Vec::new(),
         include_subjects: false,
     };
-    let colors = |kind| {
+    let colors = |ws: &Eu4Workspace<'_>, kind| {
         ws.map_colors(&MapPayload {
             kind,
             tag_filter: filter.clone(),
@@ -326,7 +326,7 @@ fn main() {
         let achievements = ws.achievements();
         let countries = ws.countries();
         let position = ws.initial_map_position();
-        let political = colors(MapPayloadKind::Political);
+        let political = colors(&ws, MapPayloadKind::Political);
         s.end();
         eprintln!(
             "  achievements digest={:016x} countries digest={:016x} position={position:?} political digest={:016x}",
@@ -349,9 +349,8 @@ fn main() {
             ("timelapse battles x100", TimelineKind::Battles),
         ] {
             let s = stage(name);
-            let mut cursor = ws.timeline_cursor(kind);
             let painted: Vec<u64> = (0..=100)
-                .map(|step| digest(&cursor.advance_to(total_days * step / 100).data))
+                .map(|step| digest(&ws.timeline_advance(kind, total_days * step / 100).data))
                 .collect();
             s.end();
             eprintln!("  timelapse digest={:016x}", digest_all(&painted));
@@ -369,7 +368,7 @@ fn main() {
             MapPayloadKind::Political,
         ]
         .into_iter()
-        .map(|kind| digest(&colors(kind)))
+        .map(|kind| digest(&colors(&ws, kind)))
         .collect();
         s.end();
         eprintln!("  modes digest={:016x}", digest_all(&painted));
