@@ -38,7 +38,8 @@ import type {
 } from "@/features/timeline/controller";
 import { eu5SaveFileUrl } from "./store/types";
 import type { Eu5ParsedSave, Eu5SaveData, Eu5SaveInput } from "./store/types";
-import { fetchOk } from "@/lib/fetch";
+import { download } from "@/lib/download";
+import type { DownloadProgress } from "@/lib/download";
 import type { MapMode, WorldSummary, Eu5DateComponents, Eu5PlayerData } from "@/wasm/wasm_eu5";
 import type { WasmViewportInsets } from "@/wasm/wasm_pdx_map";
 import { log } from "@/lib/log";
@@ -813,13 +814,14 @@ export type OpenedSave = {
  * Read a save in full. A file handle is read once into a `File`, so that
  * the save is parsed and later uploaded from one snapshot.
  */
-export async function readSaveData(input: Eu5SaveInput): Promise<Eu5SaveData> {
+export async function readSaveData(
+  input: Eu5SaveInput,
+  onDownload?: (progress: DownloadProgress) => void,
+): Promise<Eu5SaveData> {
   const save: Eu5ParsedSave =
     input.kind === "handle" ? { kind: "file", file: await input.file.getFile() } : input;
   const data =
-    save.kind === "file"
-      ? save.file
-      : await fetchOk(eu5SaveFileUrl(save.saveId)).then((response) => response.blob());
+    save.kind === "file" ? save.file : await download(eu5SaveFileUrl(save.saveId), onDownload);
   return { save, data };
 }
 

@@ -1,5 +1,6 @@
 import type { captureException as SentryCaptureException } from "@sentry/react-router";
 import { isAbortError } from "@/lib/abortController";
+import { isDownloadError } from "@/lib/download";
 import { getErrorMessage } from "@/lib/getErrorMessage";
 import { checkStaleVersion, isStaleVersion } from "@/lib/staleVersion";
 import { isUnsupportedEnvironment } from "@/lib/unsupportedEnvironment";
@@ -61,10 +62,15 @@ function isUserFileError(error: unknown): boolean {
 /**
  * An outcome that no code change fixes: the browser lacks a required
  * capability (see `unsupportedEnvironment.ts`), the operation was cancelled,
- * or the user's file is at fault.
+ * the connection dropped during a download, or the user's file is at fault.
  */
 export function isExpectedError(error: unknown): boolean {
-  return isUnsupportedEnvironment(error) || isAbortError(error) || isUserFileError(error);
+  return (
+    isUnsupportedEnvironment(error) ||
+    isAbortError(error) ||
+    isDownloadError(error) ||
+    isUserFileError(error)
+  );
 }
 
 /**

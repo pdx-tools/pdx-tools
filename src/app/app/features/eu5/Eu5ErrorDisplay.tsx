@@ -1,5 +1,6 @@
 import { Link } from "react-router";
 import ExclamationTriangleIcon from "@heroicons/react/24/outline/ExclamationTriangleIcon";
+import { isDownloadError } from "@/lib/download";
 import { getErrorMessage } from "@/lib/getErrorMessage";
 import { isUnsupportedEnvironment } from "@/lib/unsupportedEnvironment";
 import { DISCORD_INVITE_URL } from "@/lib/links";
@@ -42,7 +43,9 @@ export const Eu5ErrorDisplay = ({ error }: Eu5ErrorDisplayProps) => {
         <p className="mt-3 text-[12.5px] leading-[1.5] text-game-ink-300">
           {noGpu
             ? "The EU5 map is drawn with WebGPU or WebGL2, and this browser could not start either."
-            : "The save could not be parsed."}
+            : isDownloadError(error)
+              ? "The download did not finish. Check your connection, then reload the page."
+              : "The save could not be parsed."}
         </p>
 
         {noGpu ? (
