@@ -80,6 +80,8 @@ export type Eu4State = Eu4StateProps & {
   /** Which save the save worker holds: each load and each update counts on from the last. */
   saveSerial: number;
   mapMode: MapPayload["kind"];
+  /** The mode without a date that `showMapDay` replaced, which the save's date brings back. */
+  modeBeforeDay: MapPayload["kind"] | null;
   showSecondaryColor: boolean;
   paintSubjectInOverlordHue: boolean;
   countryFilter: CountryMatcher;
@@ -147,7 +149,7 @@ export type Eu4State = Eu4StateProps & {
     setSelectedDateDay: (days: number) => Promise<void>;
     /**
      * Show the map on a day, as a pressed date does: playback pauses, and a
-     * mode without a date shows political.
+     * mode without a date shows political until the save's date.
      */
     showMapDay: (day: number) => Promise<void>;
     returnToPresent: () => Promise<void>;
@@ -333,6 +335,7 @@ export const createEu4Store = async ({
     },
     ...settings,
     selectedTag: carriedTag ?? save.defaultSelectedCountry,
+    modeBeforeDay: null,
     countryWar: null,
     campaignWar: null,
     ...(carry && {
@@ -408,7 +411,7 @@ export const createEu4Store = async ({
             : undefined;
         // A mode without a date hides the timeline, so it can't play unseen
         if (!dateEnabledMapMode(mode)) get().actions.pauseTimeline();
-        set({ mapMode: mode });
+        set({ mapMode: mode, modeBeforeDay: null });
         emitEvent({ kind: "Map mode switch", mode });
         syncMapSettings(get());
         await get().actions.updateProvinceColors({ countryColors });
@@ -457,13 +460,25 @@ export const createEu4Store = async ({
       showMapDay: async (day) => {
         if (get().locked) return;
         get().actions.pauseTimeline();
-        const requestedDay = Math.max(0, Math.min(day, selectTotalDays(get())));
+        const present = selectTotalDays(get());
+        const requestedDay = Math.max(0, Math.min(day, present));
+        const mode = get().modeBeforeDay ?? get().mapMode;
+        if (requestedDay === present && !dateEnabledMapMode(mode)) {
+          set({ requestedDay });
+          await get().actions.setMapMode(mode);
+          return;
+        }
         // Religion and battles keep their own dates. Political, whose timeline
         // is always read, comes in with the day, so the old date never shows.
         if (dateEnabledMapMode(get().mapMode)) {
           set({ requestedDay, playback: "paused" });
         } else {
-          set({ mapMode: "political", requestedDay, playback: "paused" });
+          set({
+            mapMode: "political",
+            modeBeforeDay: get().mapMode,
+            requestedDay,
+            playback: "paused",
+          });
           emitEvent({ kind: "Map mode switch", mode: "political" });
           syncMapSettings(get());
         }

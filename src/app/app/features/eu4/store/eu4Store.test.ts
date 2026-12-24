@@ -161,6 +161,34 @@ it("shows a day from a mode without a date in political, in one paint", async ()
   expect(painted).toEqual(["political"]);
 });
 
+it("returns to the present in the mode that a day replaced, unless another was picked since", async () => {
+  const { store, painted } = await mapStore();
+  const { actions } = store.getState();
+  await actions.setMapMode("development");
+  await actions.showMapDay(4);
+  await actions.showMapDay(6);
+  painted.length = 0;
+  worker.eu4TimelineAdvance.mockClear();
+
+  await actions.returnToPresent();
+  expect(store.getState()).toMatchObject({ mapMode: "development", requestedDay: 10 });
+  expect(painted).toHaveLength(1);
+  expect(worker.eu4TimelineAdvance).not.toHaveBeenCalled();
+  // The date that political had left off at is gone too
+  await actions.setMapMode("political");
+  expect(store.getState().mapDayOffset).toBe(10);
+
+  // The save's own day needs no other mode
+  await actions.setMapMode("development");
+  await actions.showMapDay(10);
+  expect(store.getState().mapMode).toBe("development");
+
+  await actions.showMapDay(4);
+  await actions.setMapMode("religion");
+  await actions.returnToPresent();
+  expect(store.getState()).toMatchObject({ mapMode: "religion", mapDayOffset: 10 });
+});
+
 it("shows a day in battles mode in its own timeline", async () => {
   const { store } = await mapStore();
   await store.getState().actions.setMapMode("battles");
