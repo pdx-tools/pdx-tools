@@ -804,11 +804,11 @@ fn fullscreen_pipeline(
 
 /// All that the resolve and edge passes read. While it stays the same, so
 /// does what they write. The world is not here, as a renderer only ever draws
-/// one.
+/// one. Nor is the choice of resolve pipeline, as it follows from the view and
+/// surface widths in `resolve`.
 #[derive(PartialEq)]
 struct OffscreenInputs {
     resolve: ResolveUniforms,
-    upscale: bool,
     edge_reach: u32,
     locations: EdgeColumns,
 }
@@ -1046,7 +1046,6 @@ impl MapRenderer {
 
         let inputs = OffscreenInputs {
             resolve: resolve_uniforms,
-            upscale,
             edge_reach: shade_uniforms.edge_reach,
             locations: resources.edge_columns.lock().unwrap().clone(),
         };
