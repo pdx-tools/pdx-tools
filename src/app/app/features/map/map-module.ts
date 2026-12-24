@@ -7,6 +7,7 @@ import type {
   LogLevel,
   MapZooms,
   PdxMapRenderer,
+  WasmCameraView,
   WasmViewportInsets,
 } from "@/wasm/wasm_pdx_map";
 import { loadMapWasm } from "./map-wasm";
@@ -982,6 +983,10 @@ export const createMapEngine = async (
     jumpToColorId: (colorId: number, insets: WasmViewportInsets) => {
       return app.jump_to_color_id(colorId, insets);
     },
+
+    view: () => app.view(),
+
+    returnToView: (view: WasmCameraView) => app.return_to_view(view),
 
     frameLand: (land: LandGroups, insets: WasmViewportInsets) => {
       return app.frame_land(land, insets);

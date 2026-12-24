@@ -1,5 +1,6 @@
 use crate::{
-    CanvasDisplay, PdxScreenshotRenderer, WasmMapTheme, WasmViewportInsets, WorldScreenshotPlan,
+    CanvasDisplay, PdxScreenshotRenderer, WasmCameraView, WasmMapTheme, WasmViewportInsets,
+    WorldScreenshotPlan,
 };
 use crate::{create_screenshot_renderer, get_surface_target};
 use pdx_map::layers::{Label, LabelLayer};
@@ -645,6 +646,21 @@ impl PdxMapRenderer {
         Ok(())
     }
 
+    /// Where the map looks, for `return_to_view`.
+    #[wasm_bindgen]
+    pub fn view(&self) -> Result<Ts<WasmCameraView>, JsError> {
+        Ok(WasmCameraView::from(self.input.view()).into_ts()?)
+    }
+
+    /// Go back to a view from before a jump, unless the reader has moved the
+    /// map since.
+    #[wasm_bindgen]
+    pub fn return_to_view(&mut self, view: Ts<WasmCameraView>) -> Result<(), JsError> {
+        self.input.return_to(view.to_rust()?.into());
+        self.apply_viewport();
+        Ok(())
+    }
+
     /// Bring the point of the canvas at `x`, `y` (logical pixels), where a
     /// press was, into the region that the insets do not cover. A point there
     /// already leaves the view as it is.
@@ -673,12 +689,16 @@ impl PdxMapRenderer {
         insets: Ts<WasmViewportInsets>,
     ) -> Result<(), JsError> {
         let mut groups = land.to_rust()?.groups;
+        let insets: ViewportInsets = insets.to_rust()?.into();
         if let [group] = groups.as_slice()
             && let [color] = group.as_slice()
         {
-            return self.jump_to_color_id(*color, insets);
+            if let Some(target) = self.location_point(*color) {
+                self.input.frame_point(target, insets, self.jump_zoom);
+                self.apply_viewport();
+            }
+            return Ok(());
         }
-        let insets: ViewportInsets = insets.to_rust()?.into();
         let world_width = self.map.hemisphere_size().world().width as f32;
 
         groups.sort_by_key(|group| Reverse(group.len()));
