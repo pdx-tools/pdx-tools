@@ -2,7 +2,6 @@ use crate::MapMode;
 use crate::timeline::OwnerChange;
 use eu5save::hash::FnvHashSet;
 use eu5save::models::{CountryId, CountryIdx, LocationIdx, MarketId, RealCountryId};
-use pdx_map::GpuLocationIdx;
 use serde::{Deserialize, Serialize};
 
 /// Result of [`SelectionAdapter::resolve_click`].
@@ -499,80 +498,6 @@ impl<D: LocationData> SelectionAdapter<D> {
             .filter(|(_, info)| info.market.is_some())
             .map(|(idx, _)| idx)
             .collect()
-    }
-}
-
-/// Opaque group identifier used in the grouping table.
-///
-/// Represents the entity a location belongs to under a given map mode:
-/// the owner country in most modes, or the market in Markets mode.
-///
-/// The raw value is mode-specific and must not be compared across tables
-/// built for different modes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[repr(transparent)]
-pub struct GroupId(u32);
-
-impl GroupId {
-    /// Sentinel for locations with no resolvable group (unowned, no market).
-    pub const NONE: Self = Self(u32::MAX);
-
-    pub fn from_owner(id: RealCountryId) -> Self {
-        Self(id.country_id().value())
-    }
-
-    pub fn from_market(id: MarketId) -> Self {
-        Self(id.value())
-    }
-
-    /// Reconstitute from a raw u32 received across the WASM boundary.
-    /// Preserves the sentinel: `u32::MAX` maps to `GroupId::NONE`.
-    pub fn from_raw(raw: u32) -> Self {
-        Self(raw)
-    }
-
-    pub fn is_none(self) -> bool {
-        self == Self::NONE
-    }
-
-    pub fn raw(self) -> u32 {
-        self.0
-    }
-}
-
-/// Flat lookup table mapping GPU location index → group ID.
-/// Built once per map mode switch; read on every box-select preview frame.
-#[derive(Debug)]
-pub struct GroupingTable {
-    groups: Vec<GroupId>,
-}
-
-impl GroupingTable {
-    pub fn new(groups: Vec<GroupId>) -> Self {
-        Self { groups }
-    }
-
-    pub fn empty() -> Self {
-        Self { groups: Vec::new() }
-    }
-
-    pub fn get(&self, idx: GpuLocationIdx) -> GroupId {
-        self.groups[idx.value() as usize]
-    }
-
-    pub fn iter(&self) -> impl Iterator<Item = (GpuLocationIdx, GroupId)> + '_ {
-        self.groups
-            .iter()
-            .enumerate()
-            .map(|(i, &g)| (GpuLocationIdx::new(i as u16), g))
-    }
-
-    pub fn len(&self) -> usize {
-        self.groups.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.groups.is_empty()
     }
 }
 

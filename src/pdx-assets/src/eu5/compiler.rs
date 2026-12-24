@@ -5,10 +5,12 @@ use crate::images::{
 use crate::{FileProvider, ImageProcessor};
 use anyhow::Result;
 use eu5app::game_data::{
-    BUNDLE_WINDOW_LOG_MAX, GoodsData, LocalizationsData, TILES_ENTRY, WorldMetadata,
+    GoodsData, LocalizationsData,
     game_install::{GameFileSource, RawGameData},
 };
-use pdx_map::WorldTiles;
+use pdx_map::{
+    BUNDLE_WINDOW_LOG_MAX, TILES_ENTRY, WORLD_METADATA_ENTRY, WorldMetadata, WorldTiles,
+};
 use rawzip::CompressionMethod;
 use rayon::prelude::*;
 use std::io::Write;
@@ -175,7 +177,7 @@ where
         let max_location_index = textures.world().max_location_index().value();
         write_entry(
             &mut archive,
-            "world_meta.bin",
+            WORLD_METADATA_ENTRY,
             &bitcode::encode(&WorldMetadata::new(max_location_index)),
         )?;
 

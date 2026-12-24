@@ -1,6 +1,6 @@
 import type { CarriedSelection, Eu5Carry } from "./campaignCarry";
 import type { OverlayReply } from "./workers/game/game-module";
-import type { LocationClickChangeEvent } from "./workers/map/map-module";
+import type { LocationClickChangeEvent } from "@/features/map/map-module";
 import type {
   BoxSelectOverlayRect,
   CursorHint,
@@ -40,7 +40,7 @@ import { eu5SaveFileUrl } from "./store/types";
 import type { Eu5ParsedSave, Eu5SaveData, Eu5SaveInput } from "./store/types";
 import { fetchOk } from "@/lib/fetch";
 import type { MapMode, WorldSummary, Eu5DateComponents, Eu5PlayerData } from "@/wasm/wasm_eu5";
-import type { WasmViewportInsets } from "@/wasm/wasm_eu5_map";
+import type { WasmViewportInsets } from "@/wasm/wasm_pdx_map";
 import { log } from "@/lib/log";
 import { toPlaythroughId } from "@/features/campaign/types";
 import type { PlaythroughId } from "@/features/campaign/types";

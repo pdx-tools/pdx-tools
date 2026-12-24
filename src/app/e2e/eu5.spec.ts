@@ -125,7 +125,7 @@ test.describe("in Firefox", () => {
   test.use({ userAgent: devices["Desktop Firefox"].userAgent });
 
   test("draw the map with WebGL2 and export it", async ({ page }) => {
-    const webGl2 = page.waitForRequest(/wasm_eu5_map_webgl.*\.wasm$/);
+    const webGl2 = page.waitForRequest(/wasm_pdx_map_webgl.*\.wasm$/);
     await page.goto("/");
     await openSave(page, "eu5", SAVE);
     await webGl2;

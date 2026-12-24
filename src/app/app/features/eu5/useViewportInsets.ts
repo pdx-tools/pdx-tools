@@ -1,6 +1,6 @@
 import { useStore } from "zustand";
 import { useShallow } from "zustand/react/shallow";
-import type { WasmViewportInsets } from "@/wasm/wasm_eu5_map";
+import type { WasmViewportInsets } from "@/wasm/wasm_pdx_map";
 import { useEu5Context } from "./store";
 import type { Eu5ViewState } from "./store/eu5Store";
 
