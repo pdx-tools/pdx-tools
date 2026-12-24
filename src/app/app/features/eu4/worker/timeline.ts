@@ -20,14 +20,13 @@ export function eu4GetTimeline(kind: TimelineKind): TimelineData {
 
 export function eu4TimelineAdvance(kind: TimelineKind, day: number): MapTimelapseItem {
   const item = wasm.save.timeline_advance(kind, day);
-  const days = item.days;
+  const { days, layers } = item;
   // Wasm-bindgen does not return SharedArrayBuffers so this cast is safe
   const arr = item.data() as Uint8Array<ArrayBuffer>;
-  // Political colors double as the country colors, so they come in two parts.
-  const political = kind === "political";
-  const part = arr.length / (political ? 2 : 3);
-  const primary = arr.subarray(0, part);
-  const secondary = arr.subarray(part, part * 2);
-  const country = political ? primary : arr.subarray(part * 2);
+  const size = arr.length / layers;
+  const primary = arr.subarray(0, size);
+  const secondary = arr.subarray(size, size * 2);
+  // With two layers, the primary colors are also the country colors.
+  const country = layers === 3 ? arr.subarray(size * 2) : primary;
   return transfer({ days, primary, secondary, country }, [arr.buffer]);
 }

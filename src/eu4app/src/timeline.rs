@@ -371,6 +371,13 @@ impl Timelapse {
             Timelapse::Battles(x) => x.rewind(),
         }
     }
+
+    fn layers(&self) -> usize {
+        match self {
+            Timelapse::Political(_) => 2,
+            Timelapse::Religion(_) | Timelapse::Battles(_) => 3,
+        }
+    }
 }
 
 struct PoliticalTimelapse {
@@ -991,6 +998,7 @@ impl TimelineCursor {
         self.current = next_date;
         TimelapseItem {
             days: self.start.days_until(&next_date),
+            layers: self.timelapse.layers(),
             data,
         }
     }
@@ -1001,6 +1009,9 @@ pub struct TimelapseItem {
     /// Days after the timeline start, after the cursor clamped the request.
     /// The date itself is derived by the caller from the same calendar.
     pub days: i32,
+    /// The equal parts of `data`: the primary, secondary and country colors.
+    /// There are two when the primary colors are also the country colors.
+    pub layers: usize,
     pub data: Vec<u8>,
 }
 
@@ -1008,6 +1019,7 @@ impl std::fmt::Debug for TimelapseItem {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("TimelapseItem")
             .field("days", &self.days)
+            .field("layers", &self.layers)
             .field("data_len", &self.data.len())
             .finish()
     }

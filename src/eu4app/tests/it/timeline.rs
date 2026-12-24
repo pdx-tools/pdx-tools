@@ -10,10 +10,11 @@ fn political_and_religion_timelapses_end_at_the_save_state() {
     }
     let mut ws = workspace("Basileus.eu4");
     let total_days = ws.total_days();
-    let political = ws
-        .timeline_advance(TimelineKind::Political, total_days)
-        .data;
-    let religion = ws.timeline_advance(TimelineKind::Religion, total_days).data;
+    let political = ws.timeline_advance(TimelineKind::Political, total_days);
+    let religion = ws.timeline_advance(TimelineKind::Religion, total_days);
+    let part = political.data.len() / political.layers;
+    assert_eq!(religion.data.len() / religion.layers, part);
+    let (political, religion) = (political.data, religion.data);
     let save = &ws.query().save().game;
     let index = color_index(&ws);
     let country_color = |tag: Option<CountryTag>| {
@@ -33,7 +34,6 @@ fn political_and_religion_timelapses_end_at_the_save_state() {
         [color[0], color[1], color[2], 255]
     };
 
-    let part = political.len() / 2;
     let pixel = |data: &[u8], part_index: usize, id: usize| {
         let offset = part_index * part + index[id] * 4;
         <[u8; 4]>::try_from(&data[offset..offset + 4]).unwrap()
@@ -228,12 +228,13 @@ fn battle_stripes_cover_the_days_since_the_previous_frame() {
     }
     let mut ws = workspace("gra.eu4");
     let end = ws.total_days();
-    let jump = ws.timeline_advance(TimelineKind::Battles, end).data;
+    let jump = ws.timeline_advance(TimelineKind::Battles, end);
     let _ = ws.timeline_advance(TimelineKind::Battles, end - 365);
     let step = ws.timeline_advance(TimelineKind::Battles, end).data;
 
     // Only the stripes differ: a jump shows the battles of the last 90 days
-    let part = jump.len() / 3;
+    let part = jump.data.len() / jump.layers;
+    let jump = jump.data;
     assert!(step[..part] == jump[..part]);
     let stripes = |data: &[u8]| {
         let (pixels, _) = data[part..part * 2].as_chunks::<4>();

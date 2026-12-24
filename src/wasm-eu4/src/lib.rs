@@ -460,6 +460,11 @@ impl TimelapseItem {
         self.0.days
     }
 
+    #[wasm_bindgen(getter)]
+    pub fn layers(&self) -> usize {
+        self.0.layers
+    }
+
     pub fn data(self) -> Vec<u8> {
         self.0.data
     }
