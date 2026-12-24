@@ -5,7 +5,7 @@ import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import { MEMORY_LIMIT_ERROR, STALE_GENERATION_ERROR } from "@/features/campaign/analysis/session";
 import type * as Eu4Wasm from "@/wasm/wasm_eu4";
 import type { Eu4Query } from "@/wasm/wasm_eu4";
-import { provinceRows, provinceTotals } from "@/features/eu4/features/campaign/provinces";
+import { developmentsAt } from "@/features/eu4/features/campaign/distribution";
 import { parseOrExplain } from "../worker/parseOrExplain";
 import type { Eu4Snapshot } from "./analysisTypes";
 
@@ -150,25 +150,11 @@ it.skipIf(!ready)("totals a country's provinces as its development series", asyn
   if (series.kind !== "countrySeries" || runs.kind !== "provinceRuns") throw Error("kinds");
   const values = series.value[0].values;
   const { provinces } = runs.value[0];
-  const at = reply.snapshotIds.map((_, i) => i);
-
-  // The table's total is the chart's value at every save.
-  for (let selected = 0; selected < at.length; selected++) {
-    const totals = provinceTotals(provinceRows(provinces, at, selected, 0));
-    const value = values[selected];
-    expect(value?.kind === "value" && value.value).toBe(totals.development);
+  // The table's provinces add up to the chart's value at every save.
+  for (const [i, value] of values.entries()) {
+    const total = developmentsAt(provinces, i).reduce((sum, x) => sum + x, 0);
+    expect(value?.kind === "value" && value.value).toBe(total);
   }
-  // Zoomed from the second save: Italy took 193 of its 583 development in the 19 years to the
-  // third, and grew 7 in what it held at the second, as the parsed saves count them.
-  expect(provinceTotals(provinceRows(provinces, at, 2, 1))).toEqual({
-    count: 34,
-    atStart: 383,
-    acquired: 193,
-    development: 583,
-    change: 7,
-  });
-  // Savoy's Nice lost a point of development as Italy took it, which is not Italy's change.
-  const nice = provinceRows(provinces, at, 2, 0).find((row) => row.id === 102);
-  expect(nice).toMatchObject({ base: 9, change: 0, acquired: { from: "SAV", by: "ITA" } });
+  expect(developmentsAt(provinces, 2)).toHaveLength(34);
   store.free();
 });

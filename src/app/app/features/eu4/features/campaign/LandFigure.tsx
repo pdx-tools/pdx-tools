@@ -21,7 +21,6 @@ import { SkipEndIcon } from "@/features/timeline/TimelineTransport";
 import { dateFromDayNumber, dayNumber } from "@/features/timeline/date";
 import { captureException } from "@/lib/captureException";
 import { isDarkMode } from "@/lib/dark";
-import { formatInt } from "@/lib/format";
 import type { ChartCountries, CountryLand } from "@/wasm/wasm_eu4";
 import { useFollowedCountry } from "./FollowedCountry";
 import { ChartDate } from "./HistoryHeader";
@@ -30,7 +29,6 @@ import { LandLayerList, layerColors } from "./LandLayerList";
 import { LandLedger } from "./LandLedger";
 import { dateText, landCsv, landLayers, landModel, landOn, ledgerRows, stepAt } from "./land";
 import type { LandLayer, LandSort, LandView, LedgerRow } from "./land";
-import { CountryMenu } from "./ProvincesFigure";
 import type { Eu4Campaign } from "./useEu4Campaign";
 import { useCountryNames } from "./view";
 import type { LaneWar } from "./wars";
@@ -49,10 +47,7 @@ export function LandFigure({
   view: LandView;
   foot: ReactNode;
 }) {
-  const { playthroughId } = campaign;
-  const { columns, rows, followed, open, tag, color, land, wars, former, focus } =
-    useFollowedCountry(campaign, selection, chart);
-  const names = useCountryNames();
+  const { open, tag, color, land, wars, menu } = useFollowedCountry(campaign, selection, chart);
 
   // The map moves to the followed country when the figure opens and when another one is
   // followed, never in between, so it stays where the reader moved it.
@@ -70,22 +65,7 @@ export function LandFigure({
   return (
     <Land
       view={view}
-      menu={
-        playthroughId &&
-        rows.length > 0 && (
-          <CountryMenu
-            campaignId={playthroughId}
-            columns={columns}
-            selected={open}
-            rows={rows}
-            former={former}
-            followed={followed?.key ?? null}
-            focus={focus}
-            names={names}
-            format={(value) => `${formatInt(value)} dev`}
-          />
-        )
-      }
+      menu={menu(open)}
       country={tag && land ? { tag, color, land, wars } : null}
       foot={foot}
     />

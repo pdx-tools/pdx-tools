@@ -367,8 +367,8 @@ fn leaders(named: &eu4save::query::CountryManaSpend, artillery: bool) -> i32 {
         }
 }
 
-/// The runs of a lineage's provinces give each one's owner and development
-/// in every save. Milan formed Italy before these saves.
+/// The runs of a lineage's provinces give each one's development in every
+/// save that has it under the lineage. Milan formed Italy before these saves.
 #[test]
 fn province_runs_agree_with_the_parsed_saves() {
     if crate::skip_without_assets() {
@@ -399,8 +399,7 @@ fn province_runs_agree_with_the_parsed_saves() {
     for province in &lineage.provinces {
         for pair in province.runs.windows(2) {
             assert_ne!(
-                (pair[0].owner, pair[0].development),
-                (pair[1].owner, pair[1].development),
+                pair[0].development, pair[1].development,
                 "{:?}",
                 province.id
             );
@@ -408,51 +407,21 @@ fn province_runs_agree_with_the_parsed_saves() {
         for (i, save) in saves.iter().enumerate() {
             let run = province.runs.iter().rfind(|run| run.from <= i).unwrap();
             let saved = &save.save().game.provinces[&province.id];
-            assert_eq!(run.owner, saved.owner, "{:?} {i}", province.id);
-            assert_eq!(
-                run.held,
-                saved.owner == Some(italy),
-                "{:?} {i}",
-                province.id
-            );
-            assert_eq!(
-                run.development,
-                Some(f64::from(analysis::province_development(saved))),
-                "{:?} {i}",
-                province.id
-            );
+            let held = saved.owner == Some(italy);
+            let development = held.then(|| f64::from(analysis::province_development(saved)));
+            assert_eq!(run.development, development, "{:?} {i}", province.id);
         }
     }
 
-    // Change counts only while held. Nice lost a point under Savoy before
-    // Italy took it, so its hold starts at 9; Roma grew 28 to 30 under Italy.
+    // Savoy had Nice until Italy took it; Roma grew under Italy.
     let runs = |id: u16| {
-        let province = lineage
-            .provinces
-            .iter()
-            .find(|x| x.id == ProvinceId::new(id));
-        province
-            .unwrap()
-            .runs
-            .iter()
-            .map(|run| {
-                (
-                    run.from,
-                    run.owner.unwrap().to_string(),
-                    run.held,
-                    run.development.unwrap(),
-                )
-            })
-            .collect::<Vec<_>>()
+        let mut provinces = lineage.provinces.iter();
+        let province = provinces.find(|x| x.id == ProvinceId::new(id)).unwrap();
+        let runs = province.runs.iter().map(|x| (x.from, x.development));
+        runs.collect::<Vec<_>>()
     };
-    assert_eq!(
-        runs(102),
-        [(0, "SAV".into(), false, 10.0), (2, "ITA".into(), true, 9.0)]
-    );
-    assert_eq!(
-        runs(118),
-        [(0, "ITA".into(), true, 28.0), (2, "ITA".into(), true, 30.0)]
-    );
+    assert_eq!(runs(102), [(0, None), (2, Some(9.0))]);
+    assert_eq!(runs(118), [(0, Some(28.0)), (2, Some(30.0))]);
 }
 
 /// The men a country lost never go down from one save to a later one, and

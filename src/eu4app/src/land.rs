@@ -1,6 +1,6 @@
 use crate::{
     analysis::province_development,
-    models::{CountryLand, LandChange, LandHow, LandProvince},
+    models::{CountryLand, LandChange, LandHow, LandProvince, ProvinceGroup},
     workspace::Eu4Workspace,
 };
 use eu4save::{
@@ -145,7 +145,21 @@ impl Eu4Workspace<'_> {
 
         let ids = held_at_start.iter().copied();
         let ids: BTreeSet<_> = ids.chain(steps.iter().map(|x| x.province)).collect();
-        let places = self.province_places(&ids.into_iter().collect::<Vec<_>>());
+        let areas = self.game.province_area_lookup();
+        let mut groups = HashMap::new();
+        let mut area_of = |id| {
+            let key = *areas.get(&id)?;
+            let group = groups.entry(key).or_insert_with(|| {
+                let provinces = self.game.area_provinces(key).into_iter().flatten();
+                let land = provinces.filter_map(|x| self.game.get_province(&x));
+                ProvinceGroup {
+                    key: String::from(key),
+                    name: String::from(self.game.localize(key).unwrap_or(key)),
+                    provinces: land.filter(|x| x.is_habitable()).count(),
+                }
+            });
+            Some(group.clone())
+        };
 
         let key = |x: &Step| (x.date, x.nth, x.other.stored, x.how);
         steps.sort_by_key(key);
@@ -164,14 +178,14 @@ impl Eu4Workspace<'_> {
             start,
             held_at_start,
             changes: changes.collect(),
-            provinces: places
+            provinces: ids
                 .into_iter()
-                .map(|place| {
-                    let province = &provinces[&place.id];
+                .map(|id| {
+                    let province = &provinces[&id];
                     LandProvince {
-                        id: place.id,
-                        name: place.name,
-                        area: place.area,
+                        id,
+                        name: province.name.clone(),
+                        area: area_of(id),
                         start_development: start_development(province, start),
                         development: province_development(province),
                     }

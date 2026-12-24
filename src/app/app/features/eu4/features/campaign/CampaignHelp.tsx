@@ -8,6 +8,8 @@ const definitions: Record<FigureId, string> = {
     "the development of the provinces that the country owns, as the Provinces table totals it.",
   "autonomy-development":
     "the country's Autonomy Adjusted Development, the save's own figure, as Country Details and the Health grid show it. What it loses to autonomy is Country Details' Average Autonomy.",
+  "development-distribution":
+    "the development of the provinces that the followed country owns. Below, its provinces are counted by their development at the start of the game and at the selected save; each bar is a share of that date's provinces.",
   "core-income":
     "last month's taxation, production, trade and gold, as the Health grid counts it: loans and one-off gains are left out.",
   army: "the men in the country's land regiments, mercenaries too, in thousands; not regiments or the force limit.",
@@ -24,10 +26,6 @@ const definitions: Record<FigureId, string> = {
   "land-country":
     "the provinces that the followed country held, by the country it took them from; below the line, those it lost, by the country that took them.",
   "land-origin": "the same provinces, by how it got them and how it lost them.",
-  provinces:
-    "the development of the provinces that the followed country owns. The table lists them at the selected save; a province's change counts only while the country held it.",
-  "province-distribution":
-    "the development of the provinces that the followed country owns. Below, its provinces are counted by their development at the first save in view and at the selected one; each bar is a share of that save's provinces.",
   "world-development": "the development of all owned provinces, as the Provinces table totals it.",
   "world-autonomy-development":
     "the Autonomy Adjusted Development of every country that owns a province, each the save's own figure, as Country Details shows it.",
@@ -143,7 +141,7 @@ export function CampaignHelp({ figure }: { figure: FigureId }) {
           "The campaign list keeps one save for each date; “Not shown” lists the other saves of a shown date. "}
         {land
           ? "The CSV has the rows below the chart, a line for each province."
-          : kind === "provinces"
+          : kind === "distribution"
             ? "The CSV has what is shown below the chart."
             : "The CSV has every figure of the chart's countries and the world."}
       </p>

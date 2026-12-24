@@ -35,18 +35,18 @@ export function ChartRow({
   const viz = useVisualization();
   const filename = useSaveFilenameWith(csvSuffix(shown));
   const figureShown = campaignFigures[shown];
-  // The world total has no countries; Provinces lists the filter's in its country menu.
+  // The world total has no countries; a figure of one country lists the filter's in its menu.
   const filtered = figureShown.kind !== "world";
   const csvLabel =
-    figureShown.kind !== "provinces" && figureShown.kind !== "land"
-      ? "Download every figure as CSV"
-      : figureShown.view !== "distribution"
-        ? "Download these provinces as CSV"
-        : "Download this distribution as CSV";
+    figureShown.kind === "land"
+      ? "Download these provinces as CSV"
+      : figureShown.kind === "distribution"
+        ? "Download this distribution as CSV"
+        : "Download every figure as CSV";
   return (
     <div className="flex flex-wrap items-center gap-2">
       <Select value={family} onValueChange={(x: FamilyId) => setCampaignSheet({ family: x })}>
-        <Select.Trigger asChild className="h-10 w-60">
+        <Select.Trigger asChild className="h-10 w-48">
           <Button aria-label="Figure">
             <Select.Value />
             <Select.Icon asChild>

@@ -101,9 +101,11 @@ function FiguresSheet() {
         </Button>
         <ChartRow
           shown={figure}
-          // Provinces' CSV is of the selected save, the other figures' of every read one.
+          // Distribution's CSV is of the selected save, the other figures' of every read one.
           empty={
-            campaignFigures[figure].kind === "provinces" ? !!campaign.waiting : !campaign.selection
+            campaignFigures[figure].kind === "distribution"
+              ? !!campaign.waiting
+              : !campaign.selection
           }
         />
         <Sheet.Title className="sr-only">{CAMPAIGN_SHEET_NAME}</Sheet.Title>
