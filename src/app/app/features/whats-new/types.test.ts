@@ -15,4 +15,10 @@ describe("what's new release files", () => {
     const raw: unknown = JSON.parse(readFileSync(path.join(whatsNewDir, name), "utf8"));
     expect(updateReleaseFileSchema.safeParse(raw).error).toBeUndefined();
   });
+
+  // The drawer reads the sections of each release without a check of its own.
+  it("rejects a file without sections", () => {
+    const { error } = updateReleaseFileSchema.safeParse({ headline: "A new release" });
+    expect(error?.issues.map((issue) => issue.path)).toEqual([["sections"]]);
+  });
 });

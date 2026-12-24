@@ -1,8 +1,8 @@
 import { check } from "@/lib/isPresent";
 import type { MapController } from "@pdx.tools/map";
 import { pdxApi } from "@/services/appApi";
-import { createContext, useCallback, useContext, useMemo } from "react";
-import { createStore, useStore } from "zustand";
+import { useCallback, useMemo } from "react";
+import { createStore } from "zustand";
 import type { StoreApi } from "zustand";
 import { mapModes } from "../types/map";
 import { webgl2Capabilities } from "../features/map/resources";
@@ -44,6 +44,7 @@ import type { Direction, FacetKey } from "../features/charts/health/facets";
 import { replaceInput } from "@/features/engine/engineStore";
 import { localSaveName } from "@/features/campaign/types";
 import type { FileVersion } from "@/features/campaign/types";
+import { useEu4Store } from "./context";
 import type { Eu4SaveInput } from "./useLoadEu4";
 
 export const emptyEu4CountryFilter: CountryMatcher = {
@@ -75,7 +76,7 @@ type Eu4StateProps = {
   map: MapController;
 };
 
-type Eu4State = Eu4StateProps & {
+export type Eu4State = Eu4StateProps & {
   /** Which save the save worker holds: each load and each update counts on from the last. */
   saveSerial: number;
   mapMode: MapPayload["kind"];
@@ -216,7 +217,6 @@ type Eu4StoreInit = Eu4StateProps & {
   /** View state restored during campaign navigation. */
   carry?: Eu4Carry | null;
 };
-export const Eu4SaveContext = createContext<Eu4Store | null>(null);
 
 export const createEu4Store = async ({
   store: prevStore,
@@ -738,18 +738,7 @@ export const selectMapPayload = (state: Eu4State): MapPayload => ({
   paintSubjectInOverlordHue: state.paintSubjectInOverlordHue,
 });
 
-export function useEu4Context() {
-  return check(useContext(Eu4SaveContext), "Missing Eu4 Save Context");
-}
-
-export function useInEu4Analysis() {
-  return useContext(Eu4SaveContext) != undefined;
-}
-
-const useEu4Store = <T,>(selector: (state: Eu4State) => T): T =>
-  useStore(useEu4Context(), selector);
 export const useEu4Map = () => useEu4Store((x) => x.map);
-export const useEu4Actions = () => useEu4Store((x) => x.actions);
 export const useEu4MapMode = () => useEu4Store((x) => x.mapMode);
 export const useTerrainOverlay = () => useEu4Store((x) => x.renderTerrain);
 export const useMapShowStripes = () => useEu4Store((x) => x.showSecondaryColor);
@@ -791,8 +780,6 @@ export const useEu4TimelineMapDay = () => useEu4Store((x) => x.mapDayOffset);
 export const useEu4TimelinePlayback = () => useEu4Store((x) => x.playback);
 export const useEu4TimelineLocked = () => useEu4Store((x) => x.locked);
 export const useEu4Timelapse = () => useEu4Store((x) => x.timelapse);
-export const useColonialOverlord = (tag: CountryTag) =>
-  useEu4Store((x) => x.save.meta.colonialSubjects).get(tag);
 
 export function useEu4ModList() {
   const meta = useEu4Meta();
