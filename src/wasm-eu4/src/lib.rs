@@ -71,9 +71,6 @@ where
 
 mod analysis;
 mod models;
-mod tokens;
-
-pub use tokens::*;
 
 #[wasm_bindgen(typescript_custom_section)]
 const COUNTRY_TAG_TYPE: &'static str = r#"export type CountryTag = string;"#;
@@ -97,7 +94,7 @@ impl SaveFile {
     ) -> Result<Ts<Reparse>, JsError> {
         into_ts(
             self.ws
-                .reparse(playthrough, &save_data, tokens::get_tokens())
+                .reparse(playthrough, &save_data, wasm_tokens::get_tokens())
                 .map_err(|e| parse_error(e, &save_data))?,
         )
     }
@@ -476,7 +473,7 @@ impl TimelapseItem {
 #[wasm_bindgen]
 pub fn save_release(data: &[u8]) -> Result<String, JsError> {
     wasm_pdx_core::console_error_panic_hook::set_once();
-    let tokens = tokens::get_tokens();
+    let tokens = wasm_tokens::get_tokens();
     let meta = eu4game::shared::parse_meta(data, tokens).map_err(|e| parse_error(e, data))?;
     Ok(release(&meta)?.name.to_string())
 }
@@ -498,7 +495,7 @@ pub struct SaveIdentity {
 #[wasm_bindgen]
 pub fn read_save_identity(data: &[u8]) -> Result<Ts<SaveIdentity>, JsError> {
     wasm_pdx_core::console_error_panic_hook::set_once();
-    let tokens = tokens::get_tokens();
+    let tokens = wasm_tokens::get_tokens();
     let meta = eu4game::shared::parse_meta(data, tokens).map_err(|e| parse_error(e, data))?;
     into_ts(SaveIdentity {
         playthrough_id: eu4game::shared::read_playthrough_id(data, tokens)?,
@@ -514,7 +511,7 @@ pub fn parse_save(
     game_data: Vec<u8>,
     province_id_to_color_index: Vec<u16>,
 ) -> Result<SaveFile, JsError> {
-    let tokens = tokens::get_tokens();
+    let tokens = wasm_tokens::get_tokens();
     let out = Eu4Parser::new()
         .parse_with(&save_data, tokens)
         .map_err(|e| parse_error(e, &save_data))?;
@@ -546,6 +543,6 @@ fn _melt(data: &[u8], out: &mut impl Write) -> Result<(), Eu4Error> {
 
     let file = Eu4File::from_slice(data)?;
     let options = MeltOptions::new().on_failed_resolve(FailedResolveStrategy::Ignore);
-    file.melt(options, tokens::get_tokens(), out)?;
+    file.melt(options, wasm_tokens::get_tokens(), out)?;
     Ok(())
 }

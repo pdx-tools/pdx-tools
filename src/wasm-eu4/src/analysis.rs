@@ -9,7 +9,7 @@ use wasm_bindgen::prelude::*;
 /// parsed save is released before the function returns.
 #[wasm_bindgen]
 pub fn parse_analysis(data: Vec<u8>) -> Result<Ts<AnalysisSnapshot>, JsError> {
-    let tokens = crate::tokens::get_tokens();
+    let tokens = wasm_tokens::get_tokens();
     let out = Eu4Parser::new()
         .with_hash(true)
         .parse_with(&data, tokens)

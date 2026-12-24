@@ -4977,12 +4977,11 @@ name = "wasm-ck3"
 version = "0.1.0"
 dependencies = [
  "ck3save",
- "pdx-tokens",
- "pdx-zstd",
  "serde",
  "serde-wasm-bindgen",
  "wasm-bindgen",
  "wasm-pdx-core",
+ "wasm-tokens",
  "web-sys",
 ]
 
@@ -5021,13 +5020,13 @@ dependencies = [
  "eu4game",
  "eu4save",
  "js-sys",
- "pdx-tokens",
  "pdx-zstd",
  "serde",
  "serde-wasm-bindgen",
  "tsify",
  "wasm-bindgen",
  "wasm-pdx-core",
+ "wasm-tokens",
  "web-sys",
 ]
 
@@ -5064,6 +5063,7 @@ dependencies = [
  "wasm-bindgen-futures",
  "wasm-bindgen-test",
  "wasm-pdx-core",
+ "wasm-tokens",
  "web-sys",
 ]
 
@@ -5075,11 +5075,11 @@ dependencies = [
  "bumpalo",
  "eu5save",
  "jomini",
- "pdx-tokens",
  "pdx-zstd",
  "rawzip",
  "wasm-bindgen",
  "wasm-pdx-core",
+ "wasm-tokens",
  "web-sys",
 ]
 
@@ -5088,12 +5088,11 @@ name = "wasm-hoi4"
 version = "0.1.0"
 dependencies = [
  "hoi4save",
- "pdx-tokens",
- "pdx-zstd",
  "serde",
  "tsify",
  "wasm-bindgen",
  "wasm-pdx-core",
+ "wasm-tokens",
  "web-sys",
 ]
 
@@ -5102,12 +5101,11 @@ name = "wasm-imperator"
 version = "0.1.0"
 dependencies = [
  "imperator-save",
- "pdx-tokens",
- "pdx-zstd",
  "serde",
  "serde-wasm-bindgen",
  "wasm-bindgen",
  "wasm-pdx-core",
+ "wasm-tokens",
  "web-sys",
 ]
 
@@ -5153,18 +5151,27 @@ dependencies = [
 ]
 
 [[package]]
-name = "wasm-vic3"
+name = "wasm-tokens"
 version = "0.1.0"
 dependencies = [
  "jomini",
  "pdx-tokens",
  "pdx-zstd",
+ "wasm-bindgen",
+]
+
+[[package]]
+name = "wasm-vic3"
+version = "0.1.0"
+dependencies = [
+ "jomini",
  "serde",
  "serde-wasm-bindgen",
  "tsify",
  "vic3save",
  "wasm-bindgen",
  "wasm-pdx-core",
+ "wasm-tokens",
  "web-sys",
 ]
 
