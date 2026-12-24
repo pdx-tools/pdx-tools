@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { DownloadError } from "./download";
 import { SaveExistsError } from "./saveExistsError";
 import { UnsupportedEnvironmentError } from "./unsupportedEnvironment";
 
@@ -168,6 +169,12 @@ it("does not report a file that is not a save", async () => {
 it("does not report an upload of a save that is already uploaded", async () => {
   const { captureException, capture } = await setup();
   captureException(new SaveExistsError("l3mDIfueYIB-gjB0gOliK"));
+  expect(capture).not.toHaveBeenCalled();
+});
+
+it("does not report a connection that dropped during a download", async () => {
+  const { captureException, capture } = await setup();
+  captureException(new DownloadError("Failed to fetch"));
   expect(capture).not.toHaveBeenCalled();
 });
 

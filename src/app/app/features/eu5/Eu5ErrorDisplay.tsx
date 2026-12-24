@@ -1,6 +1,6 @@
 import { Link } from "react-router";
 import ExclamationTriangleIcon from "@heroicons/react/24/outline/ExclamationTriangleIcon";
-import { isDownloadError } from "@/lib/downloadError";
+import { isDownloadError } from "@/lib/download";
 import { getErrorMessage } from "@/lib/getErrorMessage";
 import { isUnsupportedEnvironment } from "@/lib/unsupportedEnvironment";
 import { DISCORD_INVITE_URL } from "@/lib/links";

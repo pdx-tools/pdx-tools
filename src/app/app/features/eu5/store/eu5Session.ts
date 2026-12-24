@@ -234,6 +234,10 @@ class Eu5Session {
     const source = readSaveData(save, ({ received, total }) => {
       downloaded = received / total;
       report(`Downloading ${Math.ceil(total / 1e6)} MB`);
+    }).then((data) => {
+      // Without a length from the server, the download reported no progress.
+      downloaded = 1;
+      return data;
     });
     const game = await workers.start(
       {

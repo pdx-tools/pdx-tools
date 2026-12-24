@@ -1,6 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { download } from "./download";
-import { isDownloadError } from "./downloadError";
+import { download, isDownloadError } from "./download";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -37,4 +36,13 @@ it("marks a connection that drops partway as a failed download", async () => {
 
   expect(isDownloadError(error)).toBe(true);
   expect(error).toHaveProperty("message", "network error");
+});
+
+it("does not blame the connection for an error from the server", async () => {
+  vi.stubGlobal("fetch", async () => new Response("save not found", { status: 404 }));
+
+  const error: unknown = await download("/save").catch((e: unknown) => e);
+
+  expect(isDownloadError(error)).toBe(false);
+  expect(error).toHaveProperty("message", "failed to fetch (404): save not found");
 });
