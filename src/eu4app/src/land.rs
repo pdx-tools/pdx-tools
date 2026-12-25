@@ -1,7 +1,7 @@
 use crate::{
     analysis::province_development,
     development::held_tags,
-    models::{CountryLand, LandChange, LandHow, LandProvince, ProvinceGroup},
+    models::{CountryLand, LandChange, LandHow, LandProvince},
     workspace::Eu4Workspace,
 };
 use eu4save::{
@@ -146,8 +146,8 @@ impl Eu4Workspace<'_> {
 
         let changed: HashSet<_> = steps.iter().map(|x| x.province).collect();
         let ids: BTreeSet<_> = held_at_start.iter().chain(&changed).copied().collect();
-        let entry = save.game.countries.iter().find(|x| x.0 == tag);
-        let tags = entry.map_or(vec![tag], |(_, x)| held_tags(tag, x));
+        let entry = save.game.countries.iter().find(|x| x.0 == country);
+        let tags = entry.map_or(vec![tag], |(_, x)| held_tags(country, x));
         let records_growth = save.meta.savegame_version.second >= 30;
         let developed = |id, province: &Province, start_development| {
             // The save's count misses development that was destroyed
@@ -159,21 +159,6 @@ impl Eu4Workspace<'_> {
                 own.map(|(_, x)| *x as f32).sum()
             };
             records_growth.then_some(growth)
-        };
-        let areas = self.game.province_area_lookup();
-        let mut groups = HashMap::new();
-        let mut area_of = |id| {
-            let key = *areas.get(&id)?;
-            let group = groups.entry(key).or_insert_with(|| {
-                let provinces = self.game.area_provinces(key).into_iter().flatten();
-                let land = provinces.filter_map(|x| self.game.get_province(&x));
-                ProvinceGroup {
-                    key: String::from(key),
-                    name: String::from(self.game.localize(key).unwrap_or(key)),
-                    provinces: land.filter(|x| x.is_habitable()).count(),
-                }
-            });
-            Some(group.clone())
         };
 
         let key = |x: &Step| (x.date, x.nth, x.other.stored, x.how);
@@ -201,7 +186,6 @@ impl Eu4Workspace<'_> {
                     LandProvince {
                         id,
                         name: province.name.clone(),
-                        area: area_of(id),
                         start_development,
                         development: province_development(province),
                         developed: developed(id, province, start_development),

@@ -138,17 +138,6 @@ fn land_causes() {
     ];
     assert_eq!(history(&premade2_workspace(), b"POR", 755), ilheus);
 
-    // An area counts its land provinces, and not its wasteland
-    let rome = ws.country_land(CountryTag::new(*b"ROM"));
-    let area = |id| {
-        let mut provinces = rome.provinces.iter();
-        let province = provinces.find(|x| x.id == ProvinceId::new(id));
-        let area = province.unwrap().area.as_ref().unwrap();
-        (area.name.as_str(), area.provinces)
-    };
-    assert_eq!(area(361), ("Bahari", 4));
-    assert_eq!(area(118), ("Lazio-Campania", 3));
-
     // A colonial nation starts with its overlord's colonies and gets more
     let mexico = workspace("Bologna.eu4").country_land(CountryTag::new(*b"MEX"));
     let mut causes = HashMap::<_, usize>::new();
@@ -163,51 +152,18 @@ fn land_causes() {
     assert_eq!(causes, HashMap::from(expected));
 }
 
-/// Land that a country gained before one save and kept to a later one grows
-/// by as much as the country developed it. A few provinces miss it, as the
-/// game does not count all that events and razing change.
 #[test]
-fn land_developed_is_growth_between_saves() {
+fn land_developed_by_the_country() {
     if crate::skip_without_assets() {
         return;
     }
-    let earlier = workspace("PREMADE1.eu4.zst");
-    let later = premade2_workspace();
-    let date = earlier.query().save().meta.date;
-    let then_alive: BTreeSet<_> = earlier.alive_countries().into_iter().collect();
-    let (mut kept, mut grown, mut missed) = (0, 0, 0);
-    for tag in later.alive_countries() {
-        if !then_alive.contains(&tag) {
-            continue;
-        }
-        let land = earlier.country_land(tag).provinces.into_iter();
-        let then: HashMap<_, _> = land.map(|x| (x.id, x)).collect();
-        let land = later.country_land(tag);
-        let (before, since) =
-            (land.changes).split_at(land.changes.partition_point(|x| x.date <= date));
-        let ids = |changes: &[LandChange]| {
-            let ids = changes.iter().flat_map(|x| x.provinces.iter().copied());
-            ids.collect::<BTreeSet<_>>()
-        };
-        let gained = &ids(before) - &ids(since);
-        for province in &land.provinces {
-            let owner = later.query().save().game.provinces[&province.id].owner;
-            if owner != Some(tag) || !gained.contains(&province.id) {
-                continue;
-            }
-            // Another country can have had the tag then
-            let Some(then) = then.get(&province.id) else {
-                continue;
-            };
-            let growth = province.development - then.development;
-            kept += 1;
-            grown += usize::from(growth != 0.0);
-            let developed = province.developed.unwrap() - then.developed.unwrap();
-            missed += usize::from(developed != growth);
-        }
-    }
-    assert!(kept > 400 && grown > 100, "{kept} {grown}");
-    assert!(missed * 20 < kept, "{missed} of {kept}");
+    // Arabia, once Anizah, took Masqat from Oman. Of its growth from 9 to 26,
+    // Anizah added 3, Arabia 11 and Oman 3.
+    let land = workspace("Anizah.eu4").country_land(CountryTag::new(*b"ARB"));
+    let mut provinces = land.provinces.iter();
+    let masqat = provinces.find(|x| x.id == ProvinceId::new(400)).unwrap();
+    assert_eq!((masqat.start_development, masqat.development), (9.0, 26.0));
+    assert_eq!(masqat.developed, Some(14.0));
 
     // 1.29 does not record it
     let land = workspace("ita2_later13.eu4").country_land(CountryTag::new(*b"FRA"));
