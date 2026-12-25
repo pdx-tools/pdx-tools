@@ -12,7 +12,7 @@
   @apply lg:flex-row-reverse;
 }
 
-/* The theme owner sets data-theme on <html>, from the system or the reader's choice. */
+/* The theme owner sets data-theme on <html>. */
 :global([data-theme="dark"]) .main {
   /* https://heropatterns.com/ */
   background:

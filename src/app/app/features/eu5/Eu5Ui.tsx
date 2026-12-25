@@ -29,7 +29,7 @@ import { memo, useCallback, useEffect, useRef } from "react";
 import { cx } from "class-variance-authority";
 import { Plate } from "@/components/atlas/Plate";
 import { TopLine } from "@/components/atlas/TopLine";
-import { mapTheme, useColorScheme } from "@/components/atlas/colorScheme";
+import { mapTheme, useChosenColorScheme, useColorScheme } from "@/components/atlas/colorScheme";
 import { Eu5Inset } from "./Eu5Inset";
 import { Eu5Loading, Eu5StepProgress } from "./Eu5Loading";
 import { developerLog } from "@/lib/log";
@@ -71,6 +71,7 @@ type Eu5UiProps = {
 };
 
 export const Eu5Ui = ({ save }: Eu5UiProps) => {
+  useChosenColorScheme();
   const load = useLoadEu5(save);
   const { host } = load;
   const { surfaceRef, focus } = useCanvasCourierSurface(host);
