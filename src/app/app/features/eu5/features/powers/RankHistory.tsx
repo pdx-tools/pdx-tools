@@ -16,10 +16,7 @@ export function RankHistory(props: Props) {
   const saves = useCampaignSaves();
   if (!saves) return null;
   return (
-    <CampaignBoundary
-      saves={saves}
-      failed={<Say>The ranks in earlier saves could not be read.</Say>}
-    >
+    <CampaignBoundary saves={saves} failed={<Say>Could not read the ranks in earlier saves.</Say>}>
       <Ranks {...props} saves={saves} />
     </CampaignBoundary>
   );
@@ -39,11 +36,7 @@ function Ranks({ tables: { countries, locations }, own, saves }: Props & { saves
   if (lasting.length === 0) return null;
   return (
     <Columns>
-      <Section
-        title="Great power rank"
-        wide
-        help={`Among the first ten in more than half of the saves${own === null ? "" : ", and your own country"}.`}
-      >
+      <Section title="Great power rank" wide>
         <Multiples
           at={at}
           form="rank"

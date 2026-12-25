@@ -42,7 +42,6 @@ function Goods({ world: { trade }, row }: CountryTab) {
       goodColumn(trade, {
         head: "Goods",
         unit: "ducats last month",
-        help: "Output: ducats for the units made, at the world’s average price.",
       }),
       {
         key: "output",
@@ -75,7 +74,7 @@ function Goods({ world: { trade }, row }: CountryTab) {
   if (!countryGoods.recorded)
     return (
       <Section title="Goods">
-        <Say>This save does not record goods made by country. Saves from patch 1.3 on do.</Say>
+        <Say>Saves from before patch 1.3 do not record what each country makes.</Say>
       </Section>
     );
   if (goods.length === 0) return null;
@@ -181,7 +180,7 @@ function Markets({ world: { countries, locations, trade }, row }: CountryTab) {
         },
         {
           key: "share",
-          head: "% of market\u2019s people",
+          head: "% of market population",
           form: "percent",
           w: 1,
           value: ({ people, of }) => (of > 0 ? people / of : null),

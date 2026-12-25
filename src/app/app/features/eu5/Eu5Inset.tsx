@@ -162,15 +162,13 @@ function InsetBody({ subject }: { subject: string | null }) {
       {/* It stays while pages come and go, so that its height tells of each. */}
       <div>
         {isPreview ? (
-          <p className="p-4 text-sm text-ink-2">
-            Charts become available when playback pauses and this save has loaded.
-          </p>
+          <p className="p-4 text-sm text-ink-2">Charts appear once you pause.</p>
         ) : (
           <ErrorCatcher
             key={pageKey}
             fallback={({ resetError }) => (
               <p className="p-4 text-[13px] text-ink-2">
-                This panel could not be read.{" "}
+                Could not show this panel.{" "}
                 <button type="button" className={atlasTextButton} onClick={resetError}>
                   Try again
                 </button>

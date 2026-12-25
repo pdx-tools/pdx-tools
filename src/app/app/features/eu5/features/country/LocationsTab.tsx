@@ -175,7 +175,7 @@ export function Moves({
       moves: lost,
       unowned: "Unowned",
     },
-    { title: "Given to subjects", moves: given, unowned: "Unowned" },
+    { title: "Now held by subjects", moves: given, unowned: "Unowned" },
   ].filter(({ moves }) => moves.length > 0);
   if (tables.length === 0) return null;
   return (

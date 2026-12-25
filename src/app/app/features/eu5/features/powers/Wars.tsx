@@ -30,7 +30,7 @@ function warLine({ played: { war, side, enemy } }: WarRow) {
   if (!side.lost && !enemy.lost) return line;
   const [own, others] = [side, enemy].map(({ lost }) => figure(lost ?? 0, "count"));
   // Where the line is too long, the losses go to the next one as a whole.
-  return `${line} \u00b7 ${`lost ${own} men against ${others}`.replaceAll(" ", "\u00a0")}`;
+  return `${line} \u00b7 ${`${own} men lost, enemy ${others}`.replaceAll(" ", "\u00a0")}`;
 }
 
 /** Who of the players fights whom, and what it cost each */

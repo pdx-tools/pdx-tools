@@ -59,6 +59,8 @@ export interface CountryTrade {
   main: number | null;
   advantage: number;
   capacity: number;
+  /** Of all its trades after their costs, in every market. 0 in a save that does not record it. */
+  profit: number;
   /** Ducats of the goods that its traders moved, at the price where they were bought */
   carried: number;
   /** In the scope */
@@ -187,6 +189,7 @@ export function countriesOf(
     main: null,
     advantage: 0,
     capacity: 0,
+    profit: countries.tradeBalance[row],
     carried: carried[row],
     locations: land.locations[row],
   }));
@@ -378,7 +381,7 @@ export function tradersOf(
 
 /** What the save's kinds of supply and demand are called */
 const SELLERS: Record<string, string> = {
-  Production: "Made here",
+  Production: "Local output",
   Trade: "Imports",
   BurgherTrades: "Burgher trades",
 };

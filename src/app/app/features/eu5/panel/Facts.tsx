@@ -155,7 +155,7 @@ const DUST = 0.05;
 const DUST_SHARE = 0.005;
 
 /** The rows of a side, the largest first, and the `rest` that they leave of its total: Other, or 0 for dust */
-export function ledgerRows({ rows, total }: LedgerSide): {
+function ledgerRows({ rows, total }: LedgerSide): {
   whole: number;
   rest: number;
   rows: LedgerEntry[];

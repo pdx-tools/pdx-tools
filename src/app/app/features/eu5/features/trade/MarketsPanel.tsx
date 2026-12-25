@@ -21,26 +21,15 @@ import {
   useSet,
   Waiting,
 } from "../../panel";
-import type { Axis, Column, Curves, Head } from "../../panel";
+import type { Axis, Column, Head } from "../../panel";
 import { Eu5Icon } from "../../components/icons/Eu5Icon";
 import { useTables, worldBehind } from "../../tables";
 import type { Tables } from "../../tables";
 import { byCountry, countriesOf, goodRows, goodsOf, inTurn, knowsMakers, leaders } from "./figures";
 import type { CountryTrade, Good, GoodRow, Market, TradeModel } from "./figures";
-import {
-  largestMarket,
-  scopeWords,
-  share,
-  SHORT,
-  shortTotal,
-  useTrade,
-  WHOLE_MARKETS,
-} from "./parts";
+import { largestMarket, scopeWords, share, SHORT, shortTotal, useTrade } from "./parts";
 import { PriceChart } from "./PriceChart";
 import { priceGrid } from "./priceGrid";
-
-/** Under this many markets a grid shows no more than the table. */
-const FEWEST = 8;
 
 /** What the markets of the scope lack, and who makes and buys what */
 export function MarketsPanel() {
@@ -54,10 +43,9 @@ export function MarketsPanel() {
     <Panel
       name="Markets"
       scope={scopeWords(model)}
-      help={model.scope.kind === "world" ? undefined : WHOLE_MARKETS}
       totals={[
         {
-          label: "ducats bought last month",
+          label: "ducats of goods bought last month",
           value: total((market) => market.bought),
           form: "ducats",
         },
@@ -91,7 +79,7 @@ function Goods({ model }: { model: TradeModel }) {
         ? [
             marketText<Good>(markets, {
               key: "most",
-              head: "Most short in",
+              head: "Worst in",
               w: 2,
               of: (good) => good.mostShort,
             }),
@@ -119,13 +107,12 @@ function Goods({ model }: { model: TradeModel }) {
       goodColumn(trade, {
         head: "Goods",
         unit: "ducats",
-        help: "% of base price: what buyers paid on average, against the base price.",
       }),
       ...(knowsMakers(model) && (isWorld || scope.countries.length > 1)
         ? [
             countryText<GoodRow>(countries, {
               key: "maker",
-              head: "Largest maker",
+              head: "Top producer",
               w: 2,
               of: (good) => good.maker,
             }),
@@ -145,7 +132,7 @@ function Goods({ model }: { model: TradeModel }) {
         : [
             {
               key: "surplus",
-              head: "Surplus",
+              head: "Unsold",
               form: "ducats",
               w: 2,
               value: (good) => good.surplus,
@@ -189,7 +176,7 @@ function Goods({ model }: { model: TradeModel }) {
         subject="good"
         first={5}
         other
-        empty={inScope.length === 0 ? "No market has its center here." : "No shortages."}
+        empty={inScope.length === 0 ? "No market centers here." : "No shortages."}
       />
       <PriceChart trade={tables.trade} markets={inScope} />
       <DataTable rows={goods} columns={columns} sort={{ key: "output" }} subject="good" other />
@@ -221,6 +208,7 @@ function countryRows(model: TradeModel, flows: Tables["flows"]): CountryTrade[] 
     main: null,
     advantage: sum(({ advantage }) => advantage),
     capacity: sum(({ capacity }) => capacity),
+    profit: sum(({ profit }) => profit),
     carried: sum(({ carried }) => carried),
     locations: 0,
   };
@@ -229,19 +217,9 @@ function countryRows(model: TradeModel, flows: Tables["flows"]): CountryTrade[] 
 }
 
 const isLand = ({ row }: CountryTrade) => row !== WITHOUT_LAND;
-/** Trade carried for each ducat of output */
-const ofOutput = ({ carried, output }: CountryTrade) => share(carried, output);
-/** In the world, the share of a country that makes less says little. */
-const LITTLE_OUTPUT = 100;
-/** Under this the chart of the world has only stray trades. */
-const LITTLE_CARRIED = 0.01;
-
-const equalTrade: Curves<CountryTrade> = {
-  label: "Trade carried",
-  form: "ducats",
-  value: ({ carried }) => carried,
-  y: (carried, output) => carried / output,
-};
+const perCapacity = ({ profit, capacity }: CountryTrade) => share(profit, capacity);
+/** The rate of a country with less says little. */
+const LITTLE_CAPACITY = 10;
 
 function Countries({ model }: { model: TradeModel }) {
   useSet("country", "countries");
@@ -249,7 +227,7 @@ function Countries({ model }: { model: TradeModel }) {
   return flows ? <Traders model={model} flows={flows} /> : <Waiting title="Countries" />;
 }
 
-/** Who makes much, and who lives on what others make */
+/** Who earns from trade: by much capacity, or by good use of it */
 function Traders({ model, flows }: { model: TradeModel; flows: Tables["flows"] }) {
   const open = useOpen();
   const own = useOwnCountry(model.tables.countries, model.scope);
@@ -258,82 +236,93 @@ function Traders({ model, flows }: { model: TradeModel; flows: Tables["flows"] }
     ({ row }: CountryTrade) => tables.countries.refs[row].country.name,
     [tables],
   );
-  const { rows, columns, made, landed, world, x, y, label } = useMemo(() => {
+  const { rows, columns, isWhole, landed, world, x, y, label, average } = useMemo(() => {
     const { countries, trade } = tables;
+    // The save has the profit of a country's trade as a whole, and not by market.
+    const isLocal = scope.kind !== "world" && !byCountry(scope);
+    const isWhole = !isLocal && countries.tradeRecorded;
     const names = countryColumn<CountryTrade>(countries, {
       head: "Countries",
       unit: "ducats",
-      help: "Trade carried: what its traders moved last month, at the price where they bought it.",
+      help: isWhole ? "Trade profit: what trade brought the treasury last month." : undefined,
     });
     const made = knowsMakers(model);
     const columns: Column<CountryTrade>[] = [
       {
         ...names,
-        value: (country) => (isLand(country) ? names.value(country) : "Without land"),
-        cell: (country) => (isLand(country) ? names.cell?.(country) : "Without land"),
+        value: (country) => (isLand(country) ? names.value(country) : "Landless"),
+        cell: (country) => (isLand(country) ? names.cell?.(country) : "Landless"),
+      },
+      ...(isWhole
+        ? [
+            {
+              key: "profit",
+              head: "Trade profit",
+              form: "ducats",
+              w: 1,
+              value: ({ profit }) => profit,
+              sum: "add",
+              bar: false,
+            } satisfies Column<CountryTrade>,
+            {
+              key: "perCapacity",
+              head: "Profit per capacity",
+              form: "price",
+              w: 1,
+              value: perCapacity,
+              floor: {
+                under: ({ capacity }) => capacity < LITTLE_CAPACITY,
+                from: `${LITTLE_CAPACITY} trade capacity`,
+              },
+              sum: { of: ({ profit }) => profit, per: ({ capacity }) => capacity },
+            } satisfies Column<CountryTrade>,
+          ]
+        : [
+            {
+              key: "carried",
+              head: "Goods traded",
+              form: "ducats",
+              w: 1,
+              value: ({ carried }) => carried,
+              sum: "add",
+              bar: false,
+            } satisfies Column<CountryTrade>,
+          ]),
+      {
+        key: "capacity",
+        head: isLocal ? "Capacity here" : "Trade capacity",
+        form: "amount",
+        w: 2,
+        value: ({ capacity }) => capacity,
+        sum: "add",
+      },
+      {
+        key: "advantage",
+        head: isLocal ? "Advantage here" : "Trade advantage",
+        form: "amount",
+        w: 3,
+        value: ({ advantage }) => advantage,
+        sum: "add",
       },
       ...(made
         ? [
+            {
+              key: "output",
+              head: "Output",
+              form: "ducats",
+              w: 3,
+              value: ({ output }) => output,
+              sum: "add",
+              bar: false,
+            } satisfies Column<CountryTrade>,
             goodText<CountryTrade>(trade, {
               key: "main",
               head: "Main good",
               w: 4,
               of: ({ main }) => main,
             }),
-            {
-              key: "output",
-              head: "Output",
-              form: "ducats",
-              w: 1,
-              value: ({ output }) => output,
-              sum: "add",
-              bar: false,
-            } satisfies Column<CountryTrade>,
           ]
         : []),
-      {
-        key: "carried",
-        head: "Trade carried",
-        form: "ducats",
-        w: 1,
-        value: ({ carried }) => carried,
-        sum: "add",
-        bar: false,
-      },
-      ...(made
-        ? [
-            {
-              key: "ofOutput",
-              head: "% of output",
-              form: "percent",
-              w: 2,
-              value: ofOutput,
-              // Nothing is missing from the row without land.
-              cell: (country) => (isLand(country) ? undefined : ""),
-              floor: {
-                under: ({ output }) => output < LITTLE_OUTPUT,
-                from: `${LITTLE_OUTPUT} ducats of output`,
-              },
-              sum: { of: ({ carried }) => carried, per: ({ output }) => output },
-            } satisfies Column<CountryTrade>,
-          ]
-        : []),
-      {
-        key: "advantage",
-        head: "Advantage",
-        form: "amount",
-        w: made ? 3 : 2,
-        value: ({ advantage }) => advantage,
-        sum: "add",
-      },
-      {
-        key: "capacity",
-        head: "Capacity",
-        form: "amount",
-        w: 3,
-        value: ({ capacity }) => capacity,
-        sum: "add",
-      },
       {
         key: "locations",
         head: "Locations",
@@ -351,41 +340,49 @@ function Traders({ model, flows }: { model: TradeModel; flows: Tables["flows"] }
     const world = behind && countryRows({ ...model, scope: behind }, flows).filter(isLand);
     const isCharted = isWorld || world !== undefined;
     const x: Axis<CountryTrade> = {
-      label: "Output",
-      unit: "ducats",
-      form: "ducats",
+      label: "Trade capacity",
+      form: "amount",
       log: true,
-      min: isCharted ? axisFloor(LITTLE_OUTPUT, home?.output) : undefined,
-      value: ({ output }) => output,
+      min: isCharted ? axisFloor(LITTLE_CAPACITY, home?.capacity) : undefined,
+      value: ({ capacity }) => capacity,
     };
     const y: Axis<CountryTrade> = {
-      label: "Trade carried, % of output",
-      short: "% of output",
-      form: "percent",
-      log: true,
-      min: isCharted ? axisFloor(LITTLE_CARRIED, home && ofOutput(home)) : undefined,
-      value: ofOutput,
+      label: "Trade profit",
+      short: "Profit per capacity",
+      unit: "ducats",
+      per: "trade capacity",
+      form: "price",
+      bounded: true,
+      value: perCapacity,
     };
-    const drawn = isWorld ? landed.filter(({ output }) => output >= LITTLE_OUTPUT) : landed;
+    const drawn = isWorld ? landed.filter(({ capacity }) => capacity >= LITTLE_CAPACITY) : landed;
     const count = isWorld ? 5 : landed.length;
     const label = inTurn(
-      leaders(drawn, count, ({ output }) => output),
-      leaders(drawn, count, ofOutput),
+      leaders(drawn, count, ({ capacity }) => capacity),
+      leaders(drawn, count, perCapacity),
+      leaders(drawn, count, ({ profit }) => (profit < 0 ? -profit : null)),
     );
-    return { rows, columns, made, landed, world, x, y, label };
+    const all = world ?? landed;
+    const total = (value: (country: CountryTrade) => number) =>
+      all.reduce((sum, country) => sum + value(country), 0);
+    const average = {
+      value: total(({ profit }) => profit) / (total(({ capacity }) => capacity) || 1),
+      label: "World average",
+    };
+    return { rows, columns, isWhole, landed, world, x, y, label, average };
   }, [model, tables, scope, flows, own]);
-  const lead = made ? "output" : "carried";
 
   return (
     <Columns>
-      {made && (
+      {isWhole && (
         <Scatter
           rows={landed}
           subject="country"
           name={nameOf}
           x={x}
           y={y}
-          curves={equalTrade}
+          reference={average}
+          missing="without trade capacity"
           label={label}
           world={world}
           own={own}
@@ -395,7 +392,7 @@ function Traders({ model, flows }: { model: TradeModel; flows: Tables["flows"] }
       <DataTable
         rows={rows}
         columns={columns}
-        sort={{ key: lead }}
+        sort={{ key: isWhole ? "profit" : "carried" }}
         subject="country"
         other
         first={firstRows(scope, rows.length)}
@@ -428,7 +425,7 @@ function Markets({ model }: { model: TradeModel }) {
       },
       {
         key: "short",
-        head: "Short",
+        head: "Unmet demand",
         form: "ducats",
         w: 2,
         value: ({ short }) => short,
@@ -436,7 +433,7 @@ function Markets({ model }: { model: TradeModel }) {
       },
       {
         key: "share",
-        head: "% short",
+        head: "% unmet",
         form: "percent",
         w: 5,
         value: ({ short, asked }) => share(short, asked),
@@ -479,7 +476,7 @@ function Markets({ model }: { model: TradeModel }) {
 
   return (
     <Columns>
-      {inScope.length >= FEWEST && <Prices model={model} own={own} />}
+      {inScope.length > 0 && <Prices model={model} own={own} />}
       <DataTable
         rows={inScope}
         columns={columns}
@@ -487,7 +484,7 @@ function Markets({ model }: { model: TradeModel }) {
         subject="market"
         other
         own={own}
-        empty="No market has its center here."
+        empty="No market centers here."
       />
     </Columns>
   );
@@ -545,7 +542,7 @@ function Prices({ model, own }: { model: TradeModel; own: number | null }) {
   return (
     <ShadedGrid
       title="Prices"
-      measure="Against the average paid"
+      measure="Price against the world average"
       rows={rows}
       cols={cols}
       subject="market"

@@ -26,7 +26,7 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
     shortcuts: [
       { action: "Pan", keys: ["Drag", "W", "A", "S", "D"] },
       { action: "Zoom", keys: ["Scroll", "−", "+"] },
-      { action: "Frame the selection", keys: ["F"] },
+      { action: "Zoom to selection", keys: ["F"] },
       { action: "Whole map", keys: ["0"] },
     ],
   },

@@ -42,7 +42,8 @@ export function scopeLine(
 /** The head of a share, which names its whole: the scope, or the countries that a drag left */
 export function shareHead(scope: Pick<Scope, "kind">, narrowed?: number): string {
   if (narrowed !== undefined) return narrowed === 1 ? "% of country" : `% of the ${narrowed}`;
-  return `% of ${scopeName(scope).toLowerCase()}`;
+  // "% of players" would be a share of the persons.
+  return scope.kind === "players" ? "% of people" : `% of ${scopeName(scope).toLowerCase()}`;
 }
 
 /**

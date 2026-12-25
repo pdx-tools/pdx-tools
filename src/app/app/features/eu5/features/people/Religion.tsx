@@ -51,7 +51,7 @@ function Religion({ tables, scope }: { tables: ReligionTables; scope: Scope }) {
       scope={viewLine(view)}
       totals={[
         {
-          label: "under rulers of another faith",
+          label: "not of their country’s religion",
           value: underOthers / view.people || 0,
           form: "percent",
         },
@@ -275,7 +275,7 @@ function Countries({
       faithColumn("largestOther", "Largest other", !isWorld || narrowed ? 2 : 3),
       {
         key: "others",
-        head: "Other faiths",
+        head: "All other faiths",
         form: "people",
         w: isWorld ? 1 : 3,
         value: others,

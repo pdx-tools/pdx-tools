@@ -29,7 +29,7 @@ export function Income({
   return (
     <ShadedGrid
       title="Countries"
-      help="Other is tariffs, tribes, Cossacks and what the save does not name."
+      help="Other includes tariffs, tribes and Cossacks."
       measure="% of income"
       rows={rows}
       cols={cols}

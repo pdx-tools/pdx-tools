@@ -11,7 +11,7 @@ type Step = Column<Power>["w"];
 
 export const pointsColumn = (w: Step): Column<Power> => ({
   key: "points",
-  head: "Points",
+  head: "GP points",
   form: "count",
   w,
   bar: false,

@@ -195,7 +195,7 @@ function Countries({ tables, view }: { tables: PopulationTables; view: View }) {
         label={label}
         only={isCharted ? CHARTED : undefined}
         world={behind}
-        missing="selected in part"
+        missing="partly selected"
         own={own}
         open={open.country}
       />
@@ -386,12 +386,7 @@ function WorldRecord({
     <Section
       title="World population"
       wide
-      unit="Yearly record"
-      help={
-        last === owned
-          ? undefined
-          : `It ends at ${last}; the panel counts the ${owned} on owned land.`
-      }
+      help={last === owned ? undefined : "Includes countries without land."}
     >
       <Series at={at} lines={lines} form="people" />
     </Section>
@@ -432,14 +427,13 @@ function CountryRecords({
   const at = useMemo(() => years.map(startOfYear), [years]);
   if (at.length < 2) return null;
   const mark = middleDecade(lines);
-  const who = isWorld ? "Great powers since" : cut ? `${NAMED} most populous since` : "Since";
+  const who = isWorld
+    ? "Population of the great powers since"
+    : cut
+      ? `Population of the ${NAMED} largest since`
+      : "Population since";
   return (
-    <Section
-      title={`${who} ${years[0]}`}
-      wide
-      unit="Log scale"
-      help="The yearly record also counts the workers in buildings abroad."
-    >
+    <Section title={`${who} ${years[0]}`} wide unit="Log scale">
       <Multiples at={at} lines={lines} form="people" log tall={72} mark={mark} top={4} />
     </Section>
   );

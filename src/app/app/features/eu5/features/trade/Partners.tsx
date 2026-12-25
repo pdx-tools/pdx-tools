@@ -24,9 +24,9 @@ export function TradesWith({
     const { trade } = tables;
     return [
       marketColumn(markets, {
-        head: "Trades with",
+        head: "Trade partners",
         unit: "ducats",
-        help: "Without burgher trades, for which the save names no other market.",
+        help: "Excludes burgher trades.",
       }),
       goodText(trade, {
         key: "mainExport",
@@ -61,7 +61,7 @@ export function TradesWith({
       },
     ];
   }, [tables, markets, market]);
-  if (!rows) return <Waiting title="Trades with" />;
+  if (!rows) return <Waiting title="Trade partners" />;
   return (
     <DataTable
       rows={rows}

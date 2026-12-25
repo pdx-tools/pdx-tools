@@ -50,8 +50,8 @@ const PLANE: Plane<OwnerRow> = {
   from: PEOPLE_FLOOR,
   y: {
     label: "Levels at home",
-    unit: "per 1M people",
-    short: "Per 1M people",
+    unit: "per 1M capita",
+    short: "Per 1M capita",
     form: "perMillion",
     value: (o) => o.perMillion,
   },
@@ -72,7 +72,7 @@ function ownerColumns(countries: Tables["countries"], muchAbroad: boolean): Colu
     { key: "levels", head: "Levels", form: "count", w: 1, value: (o) => o.levels, sum: "add" },
     {
       key: "perMillion",
-      head: "At home per 1M",
+      head: "Per 1M capita",
       form: "perMillion",
       w: 1,
       value: (o) => o.perMillion,
@@ -201,7 +201,7 @@ function Kinds({
     return [
       {
         key: "name",
-        head: "Kinds of building",
+        head: "Building types",
         of,
         form: "text",
         w: 1,
@@ -239,7 +239,7 @@ function Kinds({
       rows={kinds}
       columns={columns}
       sort={{ key: "levels" }}
-      noun="kinds"
+      noun="types"
       first={5}
       other
     />

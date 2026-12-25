@@ -195,7 +195,6 @@ export const EFFECTIVE_DEVELOPMENT: LandMode = {
 
 export const CONTROL: LandMode = {
   name: "Control",
-  help: "The average counts each location by its development.",
   lead: "lost",
   countries: [
     landColumn(1, "lost"),

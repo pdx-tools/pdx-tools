@@ -820,7 +820,7 @@ export function MarkPlot({
           lit={growing ? undefined : lit}
           shown={shown}
           count={`${unnamed}${count.line}`}
-          hint={`Drag to narrow${adding ? `, Shift+click to ${adding}` : ""}`}
+          hint={`Drag to filter${adding ? `, Shift+click to ${adding}` : ""}`}
           adding={canAdd ? adding : null}
           onAdd={byTouch && lit && canAdd ? () => add({ kind: subject, row: lit.row }) : undefined}
           onOpen={byTouch && lit && open ? () => open(lit.row) : undefined}
@@ -901,7 +901,7 @@ export function ReadLine({
   lit?: { name: string; figures: string };
   shown: Pick<Narrowed, "rows" | "text"> | null;
   count: ReactNode;
-  /** For a mouse: "Drag to narrow"; empty where nothing narrows */
+  /** For a mouse: "Drag to filter"; empty where nothing narrows */
   hint: string;
   /** What Shift with a press does to the lit country */
   adding?: "add" | "compare" | null;
@@ -986,9 +986,9 @@ export function ReadLine({
             {hint}
           </span>
           <span className="hidden in-[[data-chart]:not(:hover):has([data-keys]:focus-visible)]:inline pointer-coarse:hidden">
-            Shift and arrows to narrow
+            Shift and arrows to filter
           </span>
-          <span className="hidden pointer-coarse:inline">Drag sideways to narrow</span>
+          <span className="hidden pointer-coarse:inline">Drag sideways to filter</span>
         </span>
       )}
     </div>

@@ -88,7 +88,7 @@ export function PriceProfile({
         surplus > 0
           ? `surplus ${figure(surplus, "amount")}`
           : `deficit ${figure(deficit, "amount")}`,
-        short > 0 && `${figure(short, "amount")} short`,
+        short > 0 && `${figure(short, "amount")} unmet`,
         `${figure(price, "price")} ducats`,
       ];
       const mark: PlotMark = {
@@ -163,7 +163,7 @@ export function PriceProfile({
       rules={plot.rules}
       xTicks={plot.xTicks}
       yTicks={plot.yTicks}
-      reference={{ at: base, label: "Average paid", text: figure(average, "price") }}
+      reference={{ at: base, label: "Average price", text: figure(average, "price") }}
       count={{
         line,
         full: [ownNote, `${formatInt(chosen.length)} markets`].filter(Boolean).join(", "),
@@ -195,7 +195,7 @@ export function PriceProfile({
       {isShort && (
         <>
           <span aria-hidden className="pointer-events-none absolute bottom-[7px] left-1">
-            Short
+            Unmet
           </span>
           <svg
             aria-hidden

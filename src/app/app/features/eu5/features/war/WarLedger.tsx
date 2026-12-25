@@ -164,7 +164,7 @@ export function WarLedger({
     <Section
       title={war.name}
       unit={`${what} ${warYears(war)}`}
-      help={explainsScore && sides[0].score !== null && "War score at the end of the last quarter."}
+      help={explainsScore && sides[0].score !== null && "War score updates quarterly."}
     >
       {hasLosses && <Ledger form="count" sides={sides.map(ledgerSide)} stacks={isGroup} />}
       {facts.length > 0 && <Facts title={war.name} rows={facts} />}

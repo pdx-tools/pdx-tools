@@ -606,7 +606,7 @@ export function ShadedGrid<R extends Head, C extends Head>({
               <span className={lateText}>{share(drawn.length)}</span>
             </>
           }
-          hint={subject ? "Drag over rows to narrow" : ""}
+          hint={subject ? "Drag over rows to filter" : ""}
           onOpen={byTouch && canOpen ? () => openAt(litRow, litCol) : undefined}
           onClear={narrowed && !span ? () => setActions.clear() : undefined}
         />

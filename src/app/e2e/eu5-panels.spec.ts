@@ -125,10 +125,10 @@ test("the panels have the figures of the save, and the path leads back to a pick
 test("an older save says what it does not record, and no panel of it fails", async ({ page }) => {
   const { inset } = await openInset(page, OLDER_SAVE, "Markets");
   await expect(inset.getByRole("columnheader", { name: "Output" })).toBeVisible();
-  await expect(inset.getByRole("columnheader", { name: "Largest maker" })).toHaveCount(0);
+  await expect(inset.getByRole("columnheader", { name: "Top producer" })).toHaveCount(0);
 
   await search(page, "Norway", /Norway$/);
   await expect(inset.getByRole("row", { name: "Expenses last month" })).toContainText("26.6");
   await inset.getByRole("tab", { name: "Goods" }).click();
-  await expect(inset.getByText("This save does not record goods made by country.")).toBeVisible();
+  await expect(inset.getByText("Saves from before patch 1.3 do not record what each country makes.")).toBeVisible();
 });

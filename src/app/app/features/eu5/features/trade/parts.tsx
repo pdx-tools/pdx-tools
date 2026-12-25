@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { formatInt } from "@/lib/format";
 import type { MarketRef } from "@/wasm/wasm_eu5";
 import {
   countOf,
@@ -16,10 +17,8 @@ import { useScope, useTables } from "../../tables";
 import { tradeModel } from "./figures";
 import type { Market, TradeModel } from "./figures";
 
-export const SHORT =
-  "Short: what was asked for and not delivered, except orders from traders and construction.";
-/** Under a filter, whose markets these are */
-export const WHOLE_MARKETS = "A market counts as a whole where its center is.";
+/** What unmet demand leaves out */
+export const SHORT = "Excludes orders by traders and for construction.";
 
 /** The figures of the save under the selection, or undefined until they are read */
 export function useTrade(): TradeModel | undefined {
@@ -41,16 +40,19 @@ export function scopeWords({ scope, tables, inScope }: TradeModel): string {
   const { locations } = tables;
   const owners = new Set(scope.countries);
   const only = scope.kind === "countries" && scope.countries.length === 1;
-  const count = countOf("market", inScope.length);
+  const isWhole = scope.kind === "markets";
+  // A market can reach past the land of the filter, and it counts by its center.
+  const count = isWhole
+    ? countOf("market", inScope.length)
+    : `${formatInt(inScope.length)} market ${inScope.length === 1 ? "center" : "centers"}`;
   if (only) return `${tables.countries.refs[scope.countries[0]].country.name} \u00b7 ${count}`;
   const alive = new Set(locations.owner.filter((owner) => owners.has(owner))).size;
-  const line =
-    scope.kind === "markets"
-      ? scopeName(scope)
-      : scopeLine(scope, {
-          countries: alive,
-          locations: scope.mask.reduce((sum, inside) => sum + inside, 0),
-        });
+  const line = isWhole
+    ? scopeName(scope)
+    : scopeLine(scope, {
+        countries: alive,
+        locations: scope.mask.reduce((sum, inside) => sum + inside, 0),
+      });
   return `${line} \u00b7 ${count}`;
 }
 
@@ -60,7 +62,7 @@ export const share = (part: number | null, whole: number) =>
 
 /** Beside a panel's name: what is short, and the `part` of the demand that it is */
 export const shortTotal = (ducats: number, part: number | null): Total => ({
-  label: part === null ? "ducats short" : `ducats short, ${figure(part, "percent")} of demand`,
+  label: `ducats of unmet demand${part === null ? "" : `, ${figure(part, "percent")}`}`,
   value: ducats,
   form: "ducats",
 });

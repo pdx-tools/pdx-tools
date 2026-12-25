@@ -84,21 +84,14 @@ export function History({ world, row, detail }: CountryTab & { detail: CountryDe
   const value = options.includes(wanted) ? wanted : options[0];
   const plot = plots.find(({ name }) => name === value);
   return (
-    <Section
-      title="History"
-      help={
-        value === "Population" &&
-        "The save’s yearly record, which also counts the workers in buildings abroad."
-      }
-      choice={{ options, value, onChange: setWanted }}
-    >
+    <Section title="History" choice={{ options, value, onChange: setWanted }}>
       {views.get(value)}
       {saves && plot && (
         <CampaignBoundary
           key={plot.name}
           saves={saves}
           waiting={<div className="h-[132px]" />}
-          failed={<Say>The saves of the campaign could not be read.</Say>}
+          failed={<Say>Could not read the other saves of this campaign.</Say>}
         >
           <CampaignChart saves={saves} plot={plot} id={world.countries.id[row]} />
         </CampaignBoundary>

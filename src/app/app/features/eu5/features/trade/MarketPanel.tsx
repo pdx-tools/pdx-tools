@@ -49,7 +49,7 @@ export function MarketPanel({ row }: { row: number }) {
       }
       totals={[
         {
-          label: "ducats bought last month",
+          label: "ducats of goods bought last month",
           value: market.bought,
           form: "ducats",
           rank: rankOf(
@@ -101,7 +101,7 @@ function Goods({ model, market }: Body) {
       ducats("output", "Output", 1, ({ output }) => output),
       ducats("exports", "Exports", 1, ({ exports }) => exports),
       ducats("imports", "Imports", 2, ({ imports }) => imports),
-      ducats("surplus", "Surplus", 3, ({ surplus }) => surplus),
+      ducats("surplus", "Unsold", 3, ({ surplus }) => surplus),
       { key: "price", head: "Price", form: "price", w: 3, value: price },
       { key: "base", head: "% of base price", form: "percent", w: 2, value: ofBase },
     ];
@@ -317,11 +317,11 @@ function Countries({ model: { tables }, market }: Body) {
       countryColumn(tables.countries, {
         head: "Countries",
         unit: "ducats",
-        help: "What its traders brought and took last month, at this market’s prices.",
+        help: "Excludes burgher trades.",
       }),
       {
         key: "carried",
-        head: "Brought and taken",
+        head: "Goods traded",
         form: "ducats",
         w: 1,
         value: ({ carried }) => carried,
@@ -329,7 +329,7 @@ function Countries({ model: { tables }, market }: Body) {
       },
       {
         key: "part",
-        head: "% of trade",
+        head: "% of traded",
         form: "percent",
         w: 1,
         value: part,
@@ -344,7 +344,7 @@ function Countries({ model: { tables }, market }: Body) {
       },
       {
         key: "capacity",
-        head: "Capacity",
+        head: "Capacity here",
         form: "amount",
         w: 3,
         value: ({ capacity }) => capacity,

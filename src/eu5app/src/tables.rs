@@ -158,13 +158,14 @@ pub struct LocationTable {
 pub struct PopulationChangeTable {
     /// People who came less those who left.
     pub migration: Vec<f32>,
-    /// Men who came home from war as regulars, levies or mercenaries, less those who
-    /// went.
-    pub military: Vec<f32>,
+    /// Those who died as soldiers.
+    pub casualties: Vec<f32>,
+    /// Men who came back from levy duty less those who left for it.
+    pub levies: Vec<f32>,
     pub disease: Vec<f32>,
     /// Slaves brought in less those taken away.
     pub slavery: Vec<f32>,
-    /// All other causes. Most are people who change their type, culture or
+    /// All other causes, such as men who left to be mercenaries. Most are people who change their type, culture or
     /// religion, which leaves the number of people as it is.
     pub other: Vec<f32>,
 }

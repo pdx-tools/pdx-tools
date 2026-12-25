@@ -710,8 +710,8 @@ function Row({
               <button
                 type="button"
                 data-remove
-                aria-label={`Take ${label} out of the selection`}
-                title="Take out of the selection (Alt and a press)"
+                aria-label={`Remove ${label} from selection`}
+                title="Remove from selection (Alt+click)"
                 onClick={(event) => {
                   event.stopPropagation();
                   passFocus(event.currentTarget);

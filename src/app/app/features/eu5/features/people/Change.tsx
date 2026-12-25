@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { DataTable } from "../../panel";
 import type { Column } from "../../panel";
-import { causeRows, CAUSES, helpOf } from "./causes";
+import { causeRows, CAUSES } from "./causes";
 import type { CauseRow } from "./causes";
 
 /** Why there are more or fewer people than a month ago */
@@ -24,7 +24,6 @@ export function ChangeLastMonth({
         key: "name",
         head: "Change last month",
         of,
-        help: helpOf(rows.map(({ row }) => row)),
         form: "text",
         w: 1,
         value: ({ row }) => CAUSES[row],
@@ -52,7 +51,7 @@ export function ChangeLastMonth({
           ]
         : []),
     ],
-    [rows, people, of],
+    [people, of],
   );
   return (
     <DataTable rows={rows} columns={columns} noun="causes" total empty="No change last month." />

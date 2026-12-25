@@ -8,7 +8,6 @@ import {
   CountryName,
   Facts,
   Ledger,
-  ledgerRows,
   LocationName,
   Section,
   Standing,
@@ -142,10 +141,10 @@ function Economy({ world: { countries }, row, detail: { expenses, lent, borrowed
   else facts.unshift({ label: "Expenses last month", value: expense, form: "ducats" });
   if (trade < 0)
     facts.push({
-      label: "Trade balance, not in income",
+      label: "Trade loss",
       value: <Change value={trade} form="ducats" judged />,
     });
-  facts.push({ label: "Gold", value: gold, form: "ducats" });
+  facts.push({ label: "Treasury", value: gold, form: "ducats" });
   if (lent > 0) facts.push({ label: "Lent", value: lent, form: "ducats" });
   if (borrowed > 0) facts.push({ label: "Borrowed", value: borrowed, form: "ducats" });
   if (lent > 0 || borrowed > 0)
@@ -153,13 +152,8 @@ function Economy({ world: { countries }, row, detail: { expenses, lent, borrowed
       label: "Net treasury",
       value: <Change value={gold + lent - borrowed} form="ducats" judged />,
     });
-  const isOver = sides.some((side) => ledgerRows(side).rest < 0);
   return (
-    <Section
-      title="Economy"
-      unit="Ducats"
-      help={isOver && "Other is below 0 where the kinds add up to more than the total."}
-    >
+    <Section title="Economy" unit="Ducats">
       <Ledger form="ducats" sides={sides} />
       <Facts title="Economy" rows={facts} />
     </Section>

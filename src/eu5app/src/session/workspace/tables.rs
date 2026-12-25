@@ -398,8 +398,8 @@ impl Eu5Workspace<'_> {
         let mut table = PopulationChangeTable::default();
         for &idx in &self.table_rows().locations {
             let location = self.gamestate.locations.index(idx).location();
-            let (mut migration, mut military, mut disease) = (0.0, 0.0, 0.0);
-            let (mut slavery, mut other) = (0.0, 0.0);
+            let (mut migration, mut casualties, mut levies) = (0.0, 0.0, 0.0);
+            let (mut disease, mut slavery, mut other) = (0.0, 0.0, 0.0);
             let stats = location.population.pop_stats.iter();
             for change in stats.flat_map(|stats| stats.changes) {
                 *match change.cause {
@@ -407,16 +407,16 @@ impl Eu5Workspace<'_> {
                     Cause::MigrationIn
                     | Cause::MigrationOut
                     | Cause::MigrationOutDiscrimination => &mut migration,
-                    Cause::Military | Cause::LeviesIn | Cause::LeviesOut | Cause::Mercenaries => {
-                        &mut military
-                    }
+                    Cause::Military => &mut casualties,
+                    Cause::LeviesIn | Cause::LeviesOut => &mut levies,
                     Cause::Disease => &mut disease,
                     Cause::SlaveTrade | Cause::InternalSlaveTrade | Cause::Enslaved => &mut slavery,
                     _ => &mut other,
                 } += change.change * POP_SIZE_SCALE;
             }
             table.migration.push(migration as f32);
-            table.military.push(military as f32);
+            table.casualties.push(casualties as f32);
+            table.levies.push(levies as f32);
             table.disease.push(disease as f32);
             table.slavery.push(slavery as f32);
             table.other.push(other as f32);

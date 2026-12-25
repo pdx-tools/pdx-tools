@@ -1,13 +1,15 @@
 import type { Tables } from "../../tables";
 
 /** Why the number of people changed, in the order of every panel */
-export const CAUSES = ["Natural", "Migration", "Military", "Disease", "Slavery", "Other"] as const;
-
-const MILITARY = CAUSES.indexOf("Military");
-
-/** The "?" of a table or grid that shows these causes */
-export const helpOf = (causes: readonly number[]) =>
-  causes.includes(MILITARY) ? "Military: men who came home less those who went to war." : undefined;
+export const CAUSES = [
+  "Natural",
+  "Migration",
+  "Casualties",
+  "Levies",
+  "Disease",
+  "Slavery",
+  "Other",
+] as const;
 
 /**
  * Last month's change of people by each of `CAUSES`, for each group of locations,
@@ -17,7 +19,7 @@ export function changeBy(
   { locations, populationChange }: Pick<Tables, "locations" | "populationChange">,
   groupOf: (location: number) => number | undefined,
 ): Map<number, number[]> {
-  const { migration, military, disease, slavery, other } = populationChange;
+  const { migration, casualties, levies, disease, slavery, other } = populationChange;
   const groups = new Map<number, number[]>();
   for (let row = 0; row < locations.location.length; row++) {
     const group = groupOf(row);
@@ -27,10 +29,11 @@ export function changeBy(
     // The table of locations has it by year.
     sums[0] += locations.natural[row] / 12;
     sums[1] += migration[row];
-    sums[2] += military[row];
-    sums[3] += disease[row];
-    sums[4] += slavery[row];
-    sums[5] += other[row];
+    sums[2] += casualties[row];
+    sums[3] += levies[row];
+    sums[4] += disease[row];
+    sums[5] += slavery[row];
+    sums[6] += other[row];
   }
   return groups;
 }

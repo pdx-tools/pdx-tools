@@ -45,6 +45,8 @@ interface ScatterProps<R extends { row: number }> {
   own?: number | null;
   /** Dotted lines of an equal third figure, at values that the chart picks */
   curves?: Curves<R>;
+  /** A dashed line across at a value of `y`, such as the average of the world */
+  reference?: { value: number; label: string };
   /** What kinds of mark there are; a press on one leaves its marks. A kind without a mark is plain. */
   keys?: readonly { label: string; has: (row: R) => boolean; mark?: "ring" }[];
   /**
@@ -152,6 +154,7 @@ export function Scatter<R extends { row: number }>({
   open,
   own = null,
   curves,
+  reference,
   keys,
   pale,
   world,
@@ -306,6 +309,13 @@ export function Scatter<R extends { row: number }>({
       yTicks={plot.yTicks}
       curves={plot.curves}
       curvesLabel={curves?.label}
+      reference={
+        reference && {
+          at: ys.at(reference.value),
+          label: reference.label,
+          text: axisFigure(y, reference.value),
+        }
+      }
       keys={plot.keys}
       count={plot.count}
       hasWorld={world !== undefined}

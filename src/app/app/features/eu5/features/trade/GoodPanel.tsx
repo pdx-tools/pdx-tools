@@ -32,7 +32,6 @@ import {
   SHORT,
   shortTotal,
   useTrade,
-  WHOLE_MARKETS,
 } from "./parts";
 
 /** A good in one market, or in all markets of the scope */
@@ -105,27 +104,25 @@ function World({ model, good }: { model: TradeModel; good: number }) {
         { head, help },
         price === null ? undefined : (trader) => priceTone(trader.price / price),
       );
-    const help = [
-      "Deficit and surplus: output against demand in a market, before trade.",
-      isShort && SHORT,
-      !isWorld && WHOLE_MARKETS,
-    ];
     return {
       lacking: [
-        names("Deficit", help.filter(Boolean).join(" ")),
+        names(
+          "Deficit",
+          `Local output against demand, before trade.${isShort ? ` Unmet demand ${SHORT.toLowerCase()}` : ""}`,
+        ),
         units("deficit", "Units"),
-        ...(isShort ? [units("short", "Short")] : []),
+        ...(isShort ? [units("short", "Unmet demand")] : []),
         priced,
       ],
       spare: [
         names("Surplus"),
         units("surplus", "Units"),
-        units("made", "Made"),
-        ...(isShort ? [{ ...units("short", "Short"), w: 2 as const }] : []),
+        units("made", "Output"),
+        ...(isShort ? [{ ...units("short", "Unmet demand"), w: 2 as const }] : []),
         priced,
       ],
     };
-  }, [markets, good, price, isWorld, isShort]);
+  }, [markets, good, price, isShort]);
 
   const countryColumns = useMemo(
     (): Column<Maker>[] => [
@@ -160,7 +157,7 @@ function World({ model, good }: { model: TradeModel; good: number }) {
         .join(" \u00b7 ")
     : scopeWords(model);
   // The markets count as a whole, with what others make in them.
-  const ducatsMade = `ducats made${ofCountries ? " on own land" : ""} last month`;
+  const ducatsMade = `ducats of output${ofCountries ? " on own land" : ""} last month`;
   const ofBase = share(price, trade.basePrice[good]);
 
   const marketTable = (columns: Column<Trader>[], key: "deficit" | "surplus") => {
@@ -210,7 +207,7 @@ function World({ model, good }: { model: TradeModel; good: number }) {
                 form: "ducats",
               },
               {
-                label: `average paid${isWorld ? "" : " in the world"}${ofBase === null ? "" : `, ${figure(ofBase, "percent")} of base price`}`,
+                label: `average price${isWorld ? "" : " in the world"}${ofBase === null ? "" : `, ${figure(ofBase, "percent")} of base price`}`,
                 value: price,
                 form: "price",
               },

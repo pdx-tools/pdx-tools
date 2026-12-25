@@ -48,7 +48,7 @@ interface PlayerPower extends Power {
 /** The axis of the chart over it has the year. */
 const taxChange: Column<PlayerPower> = {
   key: "taxBase",
-  head: "Tax change",
+  head: "Tax base change",
   form: "percent",
   w: 1,
   signed: true,
@@ -81,7 +81,7 @@ const withLand: Column<PlayerPower>[] = [
   incomeColumn(3),
   {
     key: "apart",
-    head: "Not in net",
+    head: "With subjects",
     form: "count",
     w: 3,
     signed: true,
@@ -93,7 +93,11 @@ const withLand: Column<PlayerPower>[] = [
 ];
 
 const landKeys = [
-  { label: "Also land not in net", has: (r: PlayerPower) => !!r.apart, mark: "ring" as const },
+  {
+    label: "Also exchanged land with subjects",
+    has: (r: PlayerPower) => !!r.apart,
+    mark: "ring" as const,
+  },
 ];
 const people: Axis<PlayerPower> = {
   label: "Population",
@@ -153,7 +157,7 @@ function PlayedPowers({
     }));
     const isPlayer = new Set(rows.map(({ row }) => row));
     const change: Axis<PlayerPower> = {
-      label: `Tax base since ${from}`,
+      label: `Tax base change since ${from}`,
       short: "Tax base",
       form: "percent",
       signed: true,
@@ -170,7 +174,7 @@ function PlayedPowers({
           },
           keys: landKeys,
           columns: withLand,
-          help: "Land that rebels hold counts as lost. Changes without a date are left out, and so is land from or to present subjects.",
+          help: "Net excludes land exchanged with subjects or an overlord.",
           sort: "net",
           since,
           transfers: transferRows(moves.transfers, isPlayer),
@@ -178,12 +182,10 @@ function PlayedPowers({
       : {
           x: people,
           columns: standing,
-          help: "The points and the ranks are those of the great powers.",
           sort: "points",
           since: from,
           transfers: transferRows(lastTaken(tables, startOfYear(from)), isPlayer),
-          transfersHelp:
-            "Only the last change of each location. Land from present subjects is left out.",
+          transfersHelp: "Counts only the latest change of each location.",
         };
     return {
       rows,
@@ -237,7 +239,7 @@ interface Figures {
   keys?: typeof landKeys;
   /** After the names */
   columns: Column<PlayerPower>[];
-  help: string;
+  help?: string;
   sort: string;
   /** Null when the save dates no change of owner */
   transfers: TransferRow[] | null;
@@ -354,7 +356,7 @@ function Transfers({
       {
         ...side("taker"),
         // As a unit, a phone would drop the year.
-        head: `Taken by, since ${since}`,
+        head: `Land taken since ${since}`,
         help,
       },
       { ...side("from"), head: "From" },
@@ -383,7 +385,7 @@ function Transfers({
             : "With other countries"
       }
       other
-      empty={"No location changed hands."}
+      empty={"No land taken by or from players."}
     />
   );
 }

@@ -52,7 +52,7 @@ function Growth({ tables, scope }: { tables: GrowthTables; scope: Scope }) {
   return (
     <Panel
       name="Population growth"
-      help="Births less deaths: last month’s, times twelve."
+      help="Last month’s pop growth annualized."
       scope={viewLine(view)}
       totals={
         // The table of a selection has it as its Total.
@@ -112,12 +112,11 @@ function Countries({ tables, view }: { tables: GrowthTables; view: View }) {
     const columns: Column<Country>[] = [
       countryColumn(countries, {
         head: "Countries",
-        unit: "people",
-        help: `The yearly record also counts the workers in buildings abroad.${moves ? "" : " Land won and lost counts too."}`,
+        help: moves ? undefined : `Change since ${year} includes land won and lost.`,
       }),
       {
         key: "rate",
-        head: "Natural a year",
+        head: "Natural growth/yr",
         form: "rate",
         w: 1,
         value: rate,
@@ -136,7 +135,7 @@ function Countries({ tables, view }: { tables: GrowthTables; view: View }) {
       },
       {
         key: "change",
-        head: `Since ${year}`,
+        head: `Change since ${year}`,
         form: "people",
         w: 2,
         value: change,
@@ -148,7 +147,7 @@ function Countries({ tables, view }: { tables: GrowthTables; view: View }) {
         ? [
             {
               key: "locations",
-              head: "Net land",
+              head: "Net locations",
               form: "count",
               w: 2,
               value: (c) =>

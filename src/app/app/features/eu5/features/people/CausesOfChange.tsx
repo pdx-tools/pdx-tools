@@ -3,7 +3,7 @@ import { countryHead, ofSubjects, ShadedGrid, useNarrowed, useOpen, Waiting } fr
 import type { Head } from "../../panel";
 import { NONE, useTables } from "../../tables";
 import type { Tables } from "../../tables";
-import { CAUSES, changeBy, foldCauses, helpOf } from "./causes";
+import { CAUSES, changeBy, foldCauses } from "./causes";
 import { ChangeLastMonth } from "./Change";
 import type { View } from "./figures";
 
@@ -79,7 +79,6 @@ function ByPlayer({ view, groups }: { view: View; groups: ReadonlyMap<number, nu
   return (
     <ShadedGrid
       title="Countries"
-      help={helpOf(cols.map(({ row }) => row))}
       measure="Change last month, per 1,000 people"
       rows={rows}
       cols={cols}

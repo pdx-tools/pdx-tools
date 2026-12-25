@@ -13,7 +13,7 @@ export {
 export { DataTable } from "./DataTable";
 export type { Column } from "./DataTable";
 export { Distribution } from "./Distribution";
-export { Change, Facts, Ledger, ledgerRows, Standing } from "./Facts";
+export { Change, Facts, Ledger, Standing } from "./Facts";
 export type { Fact, LedgerSide } from "./Facts";
 export { change, figure, NOT_RECORDED, tick } from "./forms";
 export type { Form } from "./forms";

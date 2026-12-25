@@ -37,7 +37,7 @@ const columnsOf = (countries: Tables["countries"], groupSave: boolean): Column<P
   incomeColumn(1),
   {
     key: "perMillion",
-    head: "Per 1M",
+    head: "Income per 1M",
     form: "perMillion",
     // The persons of a group's save need the room of a figure.
     w: groupSave ? 2 : 5,
@@ -127,7 +127,7 @@ function Powers({
   return (
     <Panel
       name={isWorld ? "Great powers" : (selection?.scopeDisplayName ?? "Selection")}
-      help={isWorld && "The first ten countries by the game\u2019s great power points."}
+      help={isWorld && "The top ten countries by great power points."}
       scope={
         <>
           {isWorld ? "World" : countOf("country", rows.length)}
@@ -157,7 +157,7 @@ function Powers({
             curves={curves}
             own={own?.row}
             open={open.country}
-            missing="only in part"
+            missing="partly selected"
           />
         }
         table={

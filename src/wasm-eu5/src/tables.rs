@@ -132,7 +132,8 @@ table! {
 table! {
     Eu5PopulationChangeTable(tables::PopulationChangeTable) {
         migration: Float32Array,
-        military: Float32Array,
+        casualties: Float32Array,
+        levies: Float32Array,
         disease: Float32Array,
         slavery: Float32Array,
         other: Float32Array,

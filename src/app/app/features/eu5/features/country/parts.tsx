@@ -151,7 +151,7 @@ export const literacyColumn: Column<PopGroup> = {
 
 export const locationsColumn: Column<PopGroup> = {
   key: "locations",
-  head: "Locations led",
+  head: "Largest in",
   form: "count",
   w: 2,
   value: (group) => group.locations,

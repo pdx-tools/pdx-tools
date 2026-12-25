@@ -88,7 +88,7 @@ export function MarketGoodPanel({
         ...(isShort || surplus <= 0
           ? [
               {
-                label: `ducats short${isShort && part !== null ? `, ${figure(part, "percent")} of demand` : ""}`,
+                label: `ducats of unmet demand${isShort && part !== null ? `, ${figure(part, "percent")}` : ""}`,
                 value: short * (price ?? 0),
                 form: "ducats" as const,
               },
@@ -97,7 +97,7 @@ export function MarketGoodPanel({
         ...(surplus * (price ?? 0) >= 0.05
           ? [
               {
-                label: "ducats in surplus",
+                label: "ducats unsold",
                 value: surplus * (price ?? 0),
                 form: "ducats" as const,
               },
@@ -140,7 +140,7 @@ export function MarketGoodPanel({
 }
 
 const missedColumns: Column<Missed>[] = [
-  { key: "name", head: "Not delivered", form: "text", w: 1, value: ({ name }) => name },
+  { key: "name", head: "Unmet demand", form: "text", w: 1, value: ({ name }) => name },
   { key: "units", head: "Units", form: "amount", w: 1, value: ({ units }) => units },
   {
     key: "share",
@@ -187,7 +187,7 @@ function Flows({
             ...(missed.length === 1
               ? [
                   {
-                    label: `Not delivered, ${missed[0].name.toLowerCase()}`,
+                    label: `Unmet demand, ${missed[0].name.toLowerCase()}`,
                     value: missed[0].units,
                     form: "amount" as const,
                   },
