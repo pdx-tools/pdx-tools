@@ -7,11 +7,12 @@ use crate::{MapMode, SelectionState, Terrain};
 use eu5save::models::{LocationIdx, LocationIndexedVec};
 use pdx_map::{GpuColor, GpuLocationIdx, GroupId, LocationArrays};
 
-/// The gradient of population growth stops at this percentile. A pop of a few
-/// hundred people that records a single birth has an annual rate many times
-/// the median, and a handful of such locations must not flatten the rest of
-/// the map.
-const GROWTH_PERCENTILE: f64 = 0.95;
+/// The loss and the gain a year at which the gradient of population growth ends. It is fixed, as
+/// a few hundred people with a single birth have many times the rate of the rest, and in a calm
+/// world too few locations shrink to give a scale. Most land grows by 0.3 to 0.7%, which has to
+/// differ on the map. New colonies grow by 2 to 3% and starving provinces lose 2 to 5%, and both
+/// have the last color.
+const GROWTH_LARGEST: f64 = 0.01;
 
 /// The market of a location.
 pub(crate) enum LocationMarket {
@@ -193,7 +194,8 @@ pub(crate) fn group(
 enum Domain {
     Fixed(f64),
     Max,
-    Percentile(f64),
+    /// From a loss to a gain of this size
+    Change(f64),
 }
 
 struct Gradient {
@@ -217,7 +219,7 @@ fn gradient(mode: MapMode) -> Option<Gradient> {
             domain: Domain::Max,
             divisor: 1000.0,
         }),
-        MapMode::PopulationGrowth => Some(linear(Domain::Percentile(GROWTH_PERCENTILE))),
+        MapMode::PopulationGrowth => Some(linear(Domain::Change(GROWTH_LARGEST))),
         MapMode::Development
         | MapMode::RgoLevel
         | MapMode::BuildingLevels
@@ -250,39 +252,19 @@ fn mode_value(values: &(impl LocationValues + ?Sized), idx: LocationIdx, mode: M
 fn gradient_domains(
     mode_values: &[Option<f64>],
     selected: impl Fn(LocationIdx) -> bool,
-    percentile: Option<f64>,
 ) -> (f64, f64) {
-    let owned = mode_values
+    mode_values
         .iter()
         .enumerate()
-        .filter_map(|(idx, v)| Some((LocationIdx::new(idx as u32), (*v)?)));
-    let Some(percentile) = percentile else {
-        return owned.fold((0.0_f64, 0.0_f64), |(global, filtered), (idx, v)| {
+        .filter_map(|(idx, v)| Some((LocationIdx::new(idx as u32), (*v)?)))
+        .fold((0.0_f64, 0.0_f64), |(global, filtered), (idx, v)| {
             let filtered = if selected(idx) {
                 filtered.max(v)
             } else {
                 filtered
             };
             (global.max(v), filtered)
-        });
-    };
-    let (mut global, mut filtered) = (Vec::new(), Vec::new());
-    for (idx, v) in owned {
-        global.push(v);
-        if selected(idx) {
-            filtered.push(v);
-        }
-    }
-    let at = |mut values: Vec<f64>| {
-        if values.is_empty() {
-            return 0.0;
-        }
-        values.sort_by(f64::total_cmp);
-        let at = ((values.len() - 1) as f64 * percentile.clamp(0.0, 1.0)).round() as usize;
-        // The selected land can shrink nearly everywhere.
-        values[at].max(0.0)
-    };
-    (at(global), at(filtered))
+        })
 }
 
 /// Paint every location in `request.mode`.
@@ -382,11 +364,8 @@ pub(crate) fn paint(
                 .collect();
             let filtered = |idx| filter.is_none_or(|s| s.is_empty() || s.contains(idx));
             let (global_max, filtered_max) = match gradient.domain {
-                Domain::Fixed(domain) => (domain, domain),
-                Domain::Max => gradient_domains(&mode_values, filtered, None),
-                Domain::Percentile(percentile) => {
-                    gradient_domains(&mode_values, filtered, Some(percentile))
-                }
+                Domain::Fixed(domain) | Domain::Change(domain) => (domain, domain),
+                Domain::Max => gradient_domains(&mode_values, filtered),
             };
             let primary = locations
                 .zip(&mode_values)
@@ -400,22 +379,26 @@ pub(crate) fn paint(
                         } else {
                             global_max
                         };
-                        gradient::interpolate_eu5_gradient(
-                            value / gradient.divisor,
-                            domain / gradient.divisor,
-                            gradient.scale,
-                        )
+                        match gradient.domain {
+                            Domain::Change(largest) => gradient::interpolate_change(value, largest),
+                            Domain::Fixed(_) | Domain::Max => gradient::interpolate_eu5_gradient(
+                                value / gradient.divisor,
+                                domain / gradient.divisor,
+                                gradient.scale,
+                            ),
+                        }
                     })
                 })
                 .collect();
             PaintedMap {
                 primary,
                 secondary: None,
-                legend: MapLegend::Quantitative(gradient::sequential(
-                    gradient.scale,
-                    0.0,
-                    filtered_max,
-                )),
+                legend: MapLegend::Quantitative(match gradient.domain {
+                    Domain::Change(largest) => gradient::change(largest),
+                    Domain::Fixed(_) | Domain::Max => {
+                        gradient::sequential(gradient.scale, 0.0, filtered_max)
+                    }
+                }),
             }
         }
     }

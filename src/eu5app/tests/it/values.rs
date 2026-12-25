@@ -1,12 +1,11 @@
 //! The values that a user reads, against the fields of the save.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::LazyLock;
 
 use campaign_analysis::{Query, Selection, Session, SnapshotSource, View};
 use eu5app::analysis::{CountryDimension, CountryMetric, Eu5Analysis, Eu5Answer, Eu5Query};
 use eu5app::game_data::Localization;
-use eu5app::gradient::{GradientScale, MapLegend, interpolate_eu5_gradient};
+use eu5app::gradient::{MapLegend, palette_stops};
 use eu5app::hover::presentation::{DisplayData, HoverStat};
 use eu5app::tables::{NONE, WarSide};
 use eu5app::{Eu5SaveLoader, Eu5Workspace, MapMode, SelectionOp, SelectionSet};
@@ -270,38 +269,21 @@ pub fn analytics_follow_the_save(ws: &mut Eu5Workspace) {
     }
 }
 
-const GRADIENT_STEPS: u32 = 2000;
-
-static GRADIENT: LazyLock<Vec<[u8; 3]>> = LazyLock::new(|| {
-    (0..=GRADIENT_STEPS)
-        .map(|step| {
-            let t = f64::from(step) / f64::from(GRADIENT_STEPS);
-            let (r, g, b) = interpolate_eu5_gradient(t, 1.0, GradientScale::Linear).rgb();
-            [r, g, b]
-        })
-        .collect()
-});
-
-/// The place of a color on the gradient, from 0 to 1.
-fn gradient_position(color: [u8; 3]) -> f64 {
-    let distance = |sample: &[u8; 3]| -> i32 {
-        sample
-            .iter()
+/// The place of a color on the gradient of the legend, from 0 to 1.
+fn gradient_position(stops: &[(f64, (u8, u8, u8))], color: [u8; 3]) -> f64 {
+    let distance = |&(_, (r, g, b)): &(f64, (u8, u8, u8))| -> i32 {
+        [r, g, b]
+            .into_iter()
             .zip(color)
-            .map(|(&a, b)| (i32::from(a) - i32::from(b)).pow(2))
+            .map(|(a, b)| (i32::from(a) - i32::from(b)).pow(2))
             .sum()
     };
-    let (step, _) = GRADIENT
-        .iter()
-        .enumerate()
-        .min_by_key(|(_, sample)| distance(sample))
-        .unwrap();
-    step as f64 / f64::from(GRADIENT_STEPS)
+    stops.iter().min_by_key(|stop| distance(stop)).unwrap().0
 }
 
 /// Check that the gradient of the land in `values` follows the legend: the
-/// colors rise with the value, cross the middle of the gradient at the mid
-/// value of the legend, and reach its top at the max value.
+/// colors rise with the value from the min value of the legend, cross the middle
+/// of the gradient at its mid value, and reach the top at its max value.
 fn assert_gradient_follows(
     ws: &Eu5Workspace,
     legend: MapLegend,
@@ -313,6 +295,7 @@ fn assert_gradient_follows(
         panic!("{what}: a qualitative legend");
     };
     let painted = crate::painted_colors(ws);
+    let stops = palette_stops(legend.palette);
     let mut positions = HashMap::new();
     let mut points: Vec<(f64, f64)> = values
         .iter()
@@ -320,7 +303,7 @@ fn assert_gradient_follows(
             let color = *painted.get(idx)?;
             let position = *positions
                 .entry(color)
-                .or_insert_with(|| gradient_position(color));
+                .or_insert_with(|| gradient_position(&stops, color));
             Some((*value, position))
         })
         .collect();
@@ -338,6 +321,9 @@ fn assert_gradient_follows(
             assert!(position <= 0.5 + TOLERANCE, "{what}: {value} below the mid");
         } else if value > legend.mid_value {
             assert!(position >= 0.5 - TOLERANCE, "{what}: {value} above the mid");
+        }
+        if value <= legend.min_value {
+            assert!(position <= TOLERANCE, "{what}: {value} at the min");
         }
         if value >= legend.max_value {
             assert!(position >= 1.0 - TOLERANCE, "{what}: {value} at the max");
@@ -363,9 +349,9 @@ fn land_values(ws: &Eu5Workspace, mode: MapMode) -> Vec<(LocationIdx, f64)> {
 }
 
 /// Each gradient mode paints its value of each location, and the legend runs
-/// from zero to the largest value of the land. Population growth stops at the
-/// 95th percentile (to within a location), and control at full control. The
-/// religion mode paints a location's religion over its owner's.
+/// from zero to the largest value of the land. Control stops at full control, and
+/// population growth runs from a loss to a gain of one size. The religion mode paints a
+/// location's religion over its owner's.
 pub fn map_modes_paint_their_save_field(ws: &mut Eu5Workspace) {
     for mode in GRADIENT_MODES {
         let legend = ws.set_map_mode(mode).legend;
@@ -374,17 +360,13 @@ pub fn map_modes_paint_their_save_field(ws: &mut Eu5Workspace) {
         };
         let values = land_values(ws, mode);
         let max = config.max_value;
-        assert_eq!(config.min_value, 0.0, "{mode:?}");
+        if mode != MapMode::PopulationGrowth {
+            assert_eq!(config.min_value, 0.0, "{mode:?}");
+        }
         match mode {
             MapMode::Control => assert_eq!(max, 1.0),
             MapMode::PopulationGrowth => {
-                let above = values.iter().filter(|(_, value)| *value > max).count();
-                let at = values.iter().filter(|(_, value)| *value == max).count();
-                let top = values.len() as f64 * 0.05;
-                assert!(
-                    at > 0 && above as f64 <= top + 1.0 && (above + at) as f64 >= top,
-                    "{mode:?}: {max} is not the 95th percentile of {above} above and {at} at"
-                );
+                assert_eq!((config.min_value, config.mid_value), (-max, 0.0));
             }
             _ => {
                 let largest = values.iter().map(|(_, value)| *value).fold(0.0, f64::max);

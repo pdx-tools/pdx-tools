@@ -386,6 +386,7 @@ const loadSaveInner = async (
   // sees opaque CSS strings keyed by palette tag.
   const paletteGradients: Record<GradientPalette, string> = {
     eu5: paletteToCss("eu5"),
+    change: paletteToCss("change"),
   };
 
   const cloneBuffer = (buffer: { ptr(): number; len(): number }) => {

@@ -125,9 +125,11 @@ export function RampLegend({
   return (
     <div className="flex flex-col gap-0.5">
       <div className="h-2 w-full border border-ink-2" style={{ background }} />
-      <div className="flex justify-between font-game-num text-xs leading-4 text-ink-2 tabular-nums">
+      <div className="grid grid-cols-[1fr_auto_1fr] font-game-num text-xs leading-4 text-ink-2 tabular-nums">
         {labels.map((label, i) => (
-          <span key={i}>{label}</span>
+          <span key={i} className="last:text-right">
+            {label}
+          </span>
         ))}
       </div>
     </div>
