@@ -253,6 +253,7 @@ export type SaveCommands = Pick<
   | "highlightMapHoverTarget"
   | "clearMapHoverHighlight"
   | "narrowMap"
+  | "toneMarkets"
   | "outline"
 >;
 

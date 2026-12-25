@@ -210,7 +210,11 @@ impl Eu5Workspace<'_> {
             terrain: &self.location_terrain,
             fill: &self.fill_components,
         };
-        let request = PaintRequest { mode, filter: None };
+        let request = PaintRequest {
+            mode,
+            filter: None,
+            market_tones: None,
+        };
         let painted = map_painter::paint(&values, &layout, &request);
         let mut arrays = self.location_arrays.clone();
         painted.write(&self.gpu_indices, &mut arrays);

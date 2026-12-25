@@ -8,6 +8,8 @@ export interface Mark {
   y: number;
   /** Off its line in a strip, in px down */
   shift?: number;
+  /** A block from here to there across, and from the reference line to `y`, in place of a dot */
+  block?: { from: number; to: number; color: string };
 }
 
 export interface Size {
@@ -32,7 +34,10 @@ export const areaOf = (a: { x: number; y: number }, b: { x: number; y: number })
   y: [Math.min(a.y, b.y), Math.max(a.y, b.y)],
 });
 
-/** The nearest mark to a place on a plot of this size, not further than `reach` px */
+/**
+ * The nearest mark to a place on a plot of this size, not further than `reach` px. A block has
+ * all that is over and under it, since a low one is a line.
+ */
 export function markAt<M extends Mark>(
   marks: readonly M[],
   at: { x: number; y: number },
@@ -44,7 +49,9 @@ export function markAt<M extends Mark>(
   let least = reach;
   for (const mark of marks) {
     const { x, y } = pxOf(mark, size);
-    const distance = Math.hypot(x - pointer.x, y - pointer.y);
+    const distance = mark.block
+      ? Math.max(mark.block.from - at.x, at.x - mark.block.to, 0) * size.width
+      : Math.hypot(x - pointer.x, y - pointer.y);
     if (distance <= least) {
       least = distance;
       nearest = mark;
@@ -62,7 +69,8 @@ const ARROWS: Record<string, [x: number, y: number]> = {
 
 /**
  * The mark that a key goes to from `from`: the nearest one the arrow's way, where
- * a step aside counts double, or the first and the last from left to right.
+ * a step aside counts double, or the first and the last from left to right. Blocks stand in a
+ * row, so there it is the next one.
  * Null for another key, and `from` where there is none that way.
  */
 export function markByKey<M extends Mark>(
@@ -82,8 +90,9 @@ export function markByKey<M extends Mark>(
     const { x, y } = pxOf(mark, size);
     const [dx, dy] = [x - start.x, y - start.y];
     const along = dx * way[0] + dy * way[1];
-    const cost = along + 2 * (Math.abs(dx * way[1]) + Math.abs(dy * way[0]));
-    if (along > 0.5 && cost < least) {
+    const aside = mark.block ? 0 : 2 * (Math.abs(dx * way[1]) + Math.abs(dy * way[0]));
+    const cost = along + aside;
+    if (along > (mark.block ? 0 : 0.5) && cost < least) {
       least = cost;
       next = mark;
     }

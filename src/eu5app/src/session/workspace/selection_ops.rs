@@ -1,6 +1,6 @@
 use super::*;
 use crate::selection::{SelectionOp, SelectionSet, SelectionTarget};
-use eu5save::models::{MarketId, RealCountryId};
+use eu5save::models::RealCountryId;
 
 impl<'bump> Eu5Workspace<'bump> {
     /// The group of each location, by GPU location index, for the current map

@@ -70,16 +70,30 @@ export const marketGoodColumn = <R extends { row: number }>(
   markets: readonly Market[],
   good: number,
   head: Pick<Column<R>, "head" | "unit" | "help">,
+  /** The color of a market on the map, where that is not its own */
+  color?: (row: R) => string,
 ): Column<R> => ({
   ...marketColumn(markets, head),
-  cell: ({ row }) => <MarketGoodName market={markets[row].ref} row={row} good={good} />,
+  cell: (row) => (
+    <MarketGoodName market={markets[row.row].ref} row={row.row} good={good} color={color?.(row)} />
+  ),
 });
 
-function MarketGoodName({ market, row, good }: { market: MarketRef; row: number; good: number }) {
+function MarketGoodName({
+  market,
+  row,
+  good,
+  color = market.colorHex,
+}: {
+  market: MarketRef;
+  row: number;
+  good: number;
+  color?: string;
+}) {
   const open = useOpen();
   return (
     <>
-      <Swatch color={market.colorHex} />
+      <Swatch color={color} />
       <NameLink land={{ kind: "market", row }} onOpen={() => open.good(good, row)}>
         {market.market.name}
       </NameLink>

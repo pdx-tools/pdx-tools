@@ -4,7 +4,8 @@ use super::terrain_fill::FillComponents;
 use crate::gradient::{self, GradientScale, MapLegend};
 use crate::map_projection::{Fraction, Metric};
 use crate::{MapMode, SelectionState, Terrain};
-use eu5save::models::{LocationIdx, LocationIndexedVec};
+use eu5save::hash::FxHashMap;
+use eu5save::models::{LocationIdx, LocationIndexedVec, MarketId};
 use pdx_map::{GpuColor, GpuLocationIdx, GroupId, LocationArrays};
 
 /// The loss and the gain a year at which the gradient of population growth ends. It is fixed, as
@@ -64,6 +65,9 @@ pub(crate) struct PaintRequest<'a> {
     pub mode: MapMode,
     /// See [`SelectionState::filter`].
     pub filter: Option<&'a SelectionState>,
+    /// The colors of the markets mode in place of the markets' own. Land in
+    /// any other market is painted as land that nobody owns.
+    pub market_tones: Option<&'a FxHashMap<MarketId, GpuColor>>,
 }
 
 /// The colors of each location, by location index.
@@ -327,6 +331,23 @@ pub(crate) fn paint(
             PaintedMap {
                 primary,
                 secondary: Some(secondary),
+                legend: MapLegend::Qualitative,
+            }
+        }
+        MapMode::Markets if let Some(tones) = request.market_tones => {
+            let tone_of = |idx| {
+                values.owner(idx)?;
+                tones.get(&MarketId::new(values.market_id(idx)?)).copied()
+            };
+            PaintedMap {
+                primary: locations
+                    .map(|idx| {
+                        terrain_color(layout, idx)
+                            .or_else(|| tone_of(idx))
+                            .unwrap_or(GpuColor::UNOWNED)
+                    })
+                    .collect(),
+                secondary: None,
                 legend: MapLegend::Qualitative,
             }
         }

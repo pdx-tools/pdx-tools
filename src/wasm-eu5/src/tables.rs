@@ -7,6 +7,7 @@ use eu5app::tables::{
     CountryDetail, FormerCountry, Hegemon, MarketGoodDetail, ReligionRef, ScopeKind, War,
 };
 use eu5app::{GoodRef, tables};
+use eu5save::models::MarketId;
 use js_sys::{Float32Array, Float64Array, Int16Array, Uint8Array, Uint16Array, Uint32Array};
 use serde::Serialize;
 use tsify::{Ts, Tsify};
@@ -329,5 +330,19 @@ impl Eu5App {
             .map(|idxs| idxs.into_iter().map(|idx| self.location(idx)).collect())
             .transpose()?;
         map_change_ts(self.app.narrow_map(locations))
+    }
+
+    /// Paint the land of these markets in these packed colors, one for each, or
+    /// all land in the colors of its markets again. Another map mode ends this.
+    pub fn tone_markets(
+        &mut self,
+        markets: Option<Vec<u32>>,
+        colors: Option<Vec<u32>>,
+    ) -> Result<Ts<MapChangeData>, JsError> {
+        let tones = markets.zip(colors).map(|(markets, colors)| {
+            let markets = markets.into_iter().map(MarketId::new);
+            markets.zip(colors).collect()
+        });
+        map_change_ts(self.app.tone_markets(tones))
     }
 }

@@ -67,6 +67,9 @@ const INSET = 3;
 /** The canvas goes this far past the plot, for a label at its end */
 const EDGE = 12;
 
+/** The height of the bar at the foot of the own block, and its least width */
+const OWN_BAR = 5;
+
 const inPlot = (value: number) => Math.min(1, Math.max(0, value));
 
 /** A press on a trackpad moves by a few pixels. */
@@ -169,6 +172,7 @@ export function MarkPlot({
   curvesLabel,
   reference,
   keys = [],
+  ends,
   count,
   hasWorld = false,
   pick,
@@ -181,7 +185,7 @@ export function MarkPlot({
   /** What it shows, for a reader who does not see it */
   title: string;
   yTitle: string;
-  xTitle: string;
+  xTitle?: string;
   /** The measures on a log scale, for a reader who does not see the ticks */
   logs?: readonly string[];
   /** From the back to the front */
@@ -202,6 +206,11 @@ export function MarkPlot({
    */
   reference?: { at: number; label: string; text: string };
   keys?: readonly Key[];
+  /**
+   * In place of `xTitle`: what lies at the left and at the right end of the axis. A press on one
+   * leaves its marks. Such a plot is the key to its tables, and on a phone it stands over them.
+   */
+  ends?: readonly [left: Key, right: Key];
   /** How many marks there are of how many */
   count: Count;
   /**
@@ -226,7 +235,10 @@ export function MarkPlot({
   const chrome = useChartChrome();
   const narrowed = useNarrowed(subject);
   const litRow = useLitRow(subject);
-  const lit = litRow === null ? undefined : marks.find((mark) => mark.row === litRow);
+  // A row can have two blocks, and the keys go on from the one that they came to.
+  const [last, setLast] = useState<PlotMark | null>(null);
+  const lit =
+    last?.row === litRow && marks.includes(last) ? last : marks.find((mark) => mark.row === litRow);
   // What a drag or Shift with the arrows has so far. The table and the map wait for its end.
   const [growing, setGrowing] = useState<Narrowed | null>(null);
   const [byTouch, setByTouch] = useState(false);
@@ -250,8 +262,10 @@ export function MarkPlot({
   const outward = curves.some(({ points }) => (points.at(-1)?.[0] ?? 0) > 0.985);
   const marginRight = outward ? 36 : 0;
 
-  const light = (row: number | null) =>
-    setActions.light(row === null ? null : { kind: subject, row });
+  const light = (mark: PlotMark | null) => {
+    setLast(mark);
+    setActions.light(mark && { kind: subject, row: mark.row });
+  };
   const narrow = (next: Narrowed | null) => {
     setGrowing(null);
     // The line under the plot says what is left, and not the mark that the keys went to.
@@ -302,7 +316,7 @@ export function MarkPlot({
       if (!at) return;
       const mark = markUnder(at, at.type);
       setByTouch(at.type === "touch");
-      if (at.type === "touch") light(mark?.row ?? null);
+      if (at.type === "touch") light(mark);
       else if (mark) press(at, mark.row);
       if (!mark) narrow(null);
     },
@@ -338,7 +352,7 @@ export function MarkPlot({
     event.preventDefault();
     setByTouch(false);
     // Without a light, an arrow alone shows where it starts.
-    light(lit || event.shiftKey ? to.row : from.row);
+    light(lit || event.shiftKey ? to : from);
     if (!event.shiftKey) setGrowing(null);
     else if (to !== from) {
       const first = (from === end && marks.find(({ row }) => row === run?.from)) || from;
@@ -362,6 +376,8 @@ export function MarkPlot({
     const { left, right, height } = place;
     const away = shown?.rows;
     const xAxis = fractionAxis(xTicks);
+    const blocks = marks.filter(({ block }) => block);
+    const base = TOP + (1 - (reference?.at ?? 0)) * height;
     const [first, last] = [xTicks[0]?.at, xTicks.at(-1)?.at];
     return {
       animation: false,
@@ -391,8 +407,9 @@ export function MarkPlot({
         {
           type: "scatter" as const,
           silent: true,
-          data: marks.map((mark) => {
-            const { row, look, own, past } = mark;
+          data: marks.flatMap((mark) => {
+            const { row, look, own, past, block } = mark;
+            if (block) return [];
             const isIn = away?.has(row) ?? false;
             // A drag over the reader's countries leaves the world behind them as it is.
             const out = away !== undefined && !isIn && !(hasWorld && look === "pale");
@@ -417,10 +434,61 @@ export function MarkPlot({
             };
           }),
         },
+        {
+          type: "custom" as const,
+          silent: true,
+          clip: false,
+          data: blocks.map((_, i) => [0, 0, i]),
+          renderItem: (_, api) => {
+            const { row, look, own, block, y } = blocks[Number(api.value(2))];
+            if (!block) return null;
+            const [from, to] = [block.from, block.to].map((at) => left + at * place.width);
+            const top = TOP + (1 - y) * height;
+            const edge = [
+              [from, top],
+              [to, top],
+            ];
+            const isOut = away !== undefined && !away.has(row);
+            const opacity = isOut ? 0.2 : look === "pale" ? 0.4 : 1;
+            const ownWide = Math.max(OWN_BAR, to - from);
+            return {
+              type: "group",
+              children: [
+                {
+                  type: "rect",
+                  shape: { x: from, y: top, width: to - from, height: base - top },
+                  style: { fill: block.color, opacity },
+                },
+                {
+                  type: "polyline",
+                  // The sides of slivers would hide their color.
+                  shape: { points: to - from < 4 ? edge : [[from, base], ...edge, [to, base]] },
+                  style: { fill: "none", stroke: chrome.ink.tick, lineWidth: 0.6, opacity },
+                },
+                // The own block keeps its color, and has a bar at its foot.
+                ...(own
+                  ? [
+                      {
+                        type: "rect" as const,
+                        shape: {
+                          x: (from + to - ownWide) / 2,
+                          y: base,
+                          width: ownWide,
+                          height: top < base ? OWN_BAR : -OWN_BAR,
+                        },
+                        style: { fill: chrome.ink.selection, opacity: isOut ? 0.6 : 1 },
+                      },
+                    ]
+                  : []),
+              ],
+            };
+          },
+        },
       ],
     };
-  }, [place, marks, hasPale, hasWorld, xTicks, yTicks, curves, chrome, shown]);
+  }, [place, marks, hasPale, hasWorld, xTicks, yTicks, curves, reference?.at, chrome, shown]);
 
+  const base = reference?.at ?? 0;
   const placed = useMemo(() => {
     if (!place) return null;
     const { width, height } = place;
@@ -438,6 +506,11 @@ export function MarkPlot({
           : [[x - wide / 2 - 3, y + 2, x + wide / 2 + 3, y + 16]];
       }),
     ];
+    const solid = marks.flatMap(({ block, y }): Box[] => {
+      if (!block) return [];
+      const ends = [y, base].map((at) => (1 - at) * height);
+      return [[block.from * width, Math.min(...ends), block.to * width, Math.max(...ends)]];
+    });
     const behind = [
       ...marks.filter(({ look }) => look === "pale"),
       ...curves.flatMap(({ points }) => points.map(([x, y]) => ({ x, y }))),
@@ -445,8 +518,11 @@ export function MarkPlot({
     /** The names of `asked` and of the own mark, which are all of `among` */
     const nameAll = (asked: readonly PlotMark[], among: readonly PlotMark[], box?: Area) => {
       const own = among.filter((mark) => mark.own);
+      const all = [...own, ...asked];
+      // The first mark of each row
+      const once = all.filter((mark, i) => all.findIndex(({ row }) => row === mark.row) === i);
       return placeNames({
-        wishes: [...new Set([...own, ...asked])].map((mark, i): NameWish => ({
+        wishes: once.map((mark, i): NameWish => ({
           ...px(mark),
           row: mark.row,
           name: mark.name,
@@ -467,11 +543,12 @@ export function MarkPlot({
         width: measure,
         level: lines !== undefined,
         taken,
+        solid,
         behind,
       });
     };
     return { nameAll, atRest: nameAll(wishes, marks) };
-  }, [place, marks, wishes, rules, curves, lines, outward, measure, isFew]);
+  }, [place, marks, wishes, rules, curves, base, lines, outward, measure, isFew]);
 
   const names = useMemo(() => {
     if (!placed) return [];
@@ -489,7 +566,8 @@ export function MarkPlot({
         ...(rows.size <= 12 && lines === undefined ? set : []),
       ],
       set,
-      area,
+      // The names of blocks stand over and under them, where a run of them has no room.
+      set.some(({ block }) => block) ? undefined : area,
     );
   }, [placed, marks, wishes, narrowed, lines]);
 
@@ -521,40 +599,44 @@ export function MarkPlot({
       )
     : names;
 
+  const keyOf = ({ label, mark, rows, text }: Key) => (
+    <button
+      key={label}
+      type="button"
+      aria-pressed={narrowed?.text === text}
+      onClick={() => narrow(narrowed?.text === text ? null : { rows, text })}
+      className={cx(
+        "relative inline-flex items-center gap-[5px] whitespace-nowrap hover:bg-hover hover:text-ink aria-pressed:font-semibold aria-pressed:text-ink",
+        "after:absolute after:inset-x-0 after:-inset-y-2 pointer-coarse:after:-inset-y-3.5",
+        focusRing,
+      )}
+    >
+      {!ends && (
+        <span
+          aria-hidden
+          className={cx(
+            "rounded-full",
+            mark === "ring"
+              ? "size-[7px] border-[1.5px] border-ink"
+              : cx("size-[7px]", hasPale ? "bg-ink-2" : "bg-mark"),
+          )}
+        />
+      )}
+      {label}
+    </button>
+  );
+
   return (
     <section
       ref={root}
-      data-chart={hasWorld ? "leads" : ""}
+      data-chart={hasWorld || ends ? "leads" : ""}
       className="min-w-0 text-[12px] leading-4 text-ink-2"
     >
       <h2 className="sr-only">{title}</h2>
       <div className={cx("mb-1 flex min-h-5 items-center justify-between gap-3", besideTable)}>
         <span>{yTitle}</span>
         <span className="flex flex-wrap justify-end gap-x-3.5">
-          {keys.map(({ label, mark, rows, text }) => (
-            <button
-              key={label}
-              type="button"
-              aria-pressed={narrowed?.text === text}
-              onClick={() => narrow(narrowed?.text === text ? null : { rows, text })}
-              className={cx(
-                "relative inline-flex items-center gap-[5px] whitespace-nowrap hover:bg-hover hover:text-ink aria-pressed:font-semibold aria-pressed:text-ink",
-                "after:absolute after:inset-x-0 after:-inset-y-2 pointer-coarse:after:-inset-y-3.5",
-                focusRing,
-              )}
-            >
-              <span
-                aria-hidden
-                className={cx(
-                  "rounded-full",
-                  mark === "ring"
-                    ? "size-[7px] border-[1.5px] border-ink"
-                    : cx("size-[7px]", hasPale ? "bg-ink-2" : "bg-mark"),
-                )}
-              />
-              {label}
-            </button>
-          ))}
+          {keys.map(keyOf)}
           {curves.length > 0 && (
             <span className="whitespace-nowrap">
               <span
@@ -613,7 +695,7 @@ export function MarkPlot({
             drag.onPointerMove(event);
             if (down.current || event.pointerType === "touch") return;
             setByTouch(false);
-            light(markUnder(placeOf(event), event.pointerType)?.row ?? null);
+            light(markUnder(placeOf(event), event.pointerType));
           }}
           onPointerLeave={(event) => {
             if (event.pointerType !== "touch" && !down.current) light(null);
@@ -700,15 +782,40 @@ export function MarkPlot({
                 {name}
               </span>
             ))}
+            {lit &&
+              !growing &&
+              marks.map(
+                ({ row, block, y }, i) =>
+                  row === lit.row &&
+                  block && (
+                    <span
+                      key={i}
+                      className="absolute min-h-px min-w-px outline-[2px] outline-offset-1 outline-ink"
+                      style={{
+                        left: `${block.from * 100}%`,
+                        width: `${(block.to - block.from) * 100}%`,
+                        top: `${(1 - Math.max(y, base)) * 100}%`,
+                        height: `${Math.abs(y - base) * 100}%`,
+                      }}
+                    />
+                  ),
+              )}
             {lit && !growing && place && <LitMark mark={lit} place={place} name={litName} />}
           </span>
         </div>
       </div>
+      {ends && (
+        <div className="mb-1 ml-[48px] flex justify-between pointer-coarse:mb-3">
+          {ends.map((end) =>
+            end.rows.size > 0 ? keyOf(end) : <span key={end.label}>{end.label}</span>,
+          )}
+        </div>
+      )}
       <div
         className="flex flex-row-reverse gap-x-3.5 @max-[420px]/panel:block"
         style={{ marginRight }}
       >
-        <div className="shrink-0 text-right @max-[420px]/panel:mb-2">{xTitle}</div>
+        {xTitle && <div className="shrink-0 text-right @max-[420px]/panel:mb-2">{xTitle}</div>}
         <ReadLine
           lit={growing ? undefined : lit}
           shown={shown}
@@ -751,10 +858,12 @@ function LitMark({
   const { x, y } = pxOf(mark, place);
   return (
     <>
-      <span
-        className="absolute size-[7px] -translate-1/2 rounded-full bg-ink shadow-[0_0_0_1.5px_var(--paper-2),0_0_0_3px_var(--ink)]"
-        style={{ left: x, top: y }}
-      />
+      {!mark.block && (
+        <span
+          className="absolute size-[7px] -translate-1/2 rounded-full bg-ink shadow-[0_0_0_1.5px_var(--paper-2),0_0_0_3px_var(--ink)]"
+          style={{ left: x, top: y }}
+        />
+      )}
       {name && (
         <span
           className={cx(

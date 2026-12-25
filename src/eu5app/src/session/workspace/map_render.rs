@@ -3,7 +3,7 @@ use super::*;
 use crate::Srgb;
 use crate::gradient;
 use crate::map_projection::{Fraction, Metric};
-use eu5save::models::{Color, MarketId};
+use eu5save::models::Color;
 use std::cell::RefCell;
 
 /// The values of the loaded save. Owners and their colors are those on the
@@ -400,6 +400,22 @@ impl<'bump> Eu5Workspace<'bump> {
         self.reflag()
     }
 
+    /// Paint the land of the markets in these packed colors, or with `None`, in
+    /// their own. Another map mode ends this.
+    pub fn tone_markets(&mut self, tones: Option<Vec<(MarketId, u32)>>) -> MapChange {
+        if self.current_map_mode != MapMode::Markets {
+            return self.no_map_change();
+        }
+        self.market_tones = tones.map(|tones| {
+            let packed = |(market, color)| (market, GpuColor::from_packed(color));
+            tones.into_iter().map(packed).collect()
+        });
+        MapChange {
+            dirty: MapDirty::COLORS,
+            legend: self.paint_live(MapMode::Markets),
+        }
+    }
+
     /// Move the stroke of the selection to `subject`, or with
     /// `None`, give it back. The selection stays as it is, and its next change
     /// ends this.
@@ -462,6 +478,7 @@ impl<'bump> Eu5Workspace<'bump> {
     pub(super) fn apply_map_mode(&mut self, mode: MapMode) -> MapChange {
         if self.current_map_mode != mode {
             self.narrowed = None;
+            self.market_tones = None;
         }
         self.current_map_mode = mode;
 
@@ -577,6 +594,7 @@ impl<'bump> Eu5Workspace<'bump> {
         let request = PaintRequest {
             mode,
             filter: self.selection_state.filter(),
+            market_tones: self.market_tones.as_ref(),
         };
         let painted = map_painter::paint(&self.live_values(), &self.map_layout(), &request);
         painted.write(&self.gpu_indices, &mut self.location_arrays);

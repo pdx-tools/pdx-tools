@@ -14,7 +14,7 @@ use eu5save::hash::{FnvHashSet, FxHashMap, FxHashSet};
 use eu5save::models::{
     CountryId, CountryIdx, CountryIndexedVecOwned,
     DiplomacySubjectType as SaveDiplomacySubjectType, Gamestate, GoodName, LocationId, LocationIdx,
-    LocationIndexedVec, LocationRank,
+    LocationIndexedVec, LocationRank, MarketId,
 };
 use pdx_map::{GpuColor, GpuLocationIdx, GroupId, LocationArrays, LocationFlags};
 use std::collections::HashMap;
@@ -73,6 +73,9 @@ pub struct Eu5Workspace<'bump> {
     /// The subject that a panel opened, which has the stroke in place of the
     /// selection until the selection changes.
     outlined: Option<MapSubject>,
+    /// The color of each market while a panel shows a figure of the markets,
+    /// until the map mode changes.
+    market_tones: Option<FxHashMap<MarketId, GpuColor>>,
 
     // Campaign timeline: the date the map shows and the owners on that date
     timeline: timeline::TimelineState<'bump>,
@@ -225,6 +228,7 @@ impl<'bump> Eu5Workspace<'bump> {
             derived_scope: None,
             narrowed: None,
             outlined: None,
+            market_tones: None,
             timeline,
         };
 

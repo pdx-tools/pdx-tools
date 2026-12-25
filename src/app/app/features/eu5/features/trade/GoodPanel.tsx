@@ -11,17 +11,18 @@ import {
   ownerColumn,
   Panel,
   PanelWaiting,
-  Scatter,
   useNarrowed,
   useOpen,
   useOwnCountry,
   useSet,
 } from "../../panel";
-import type { Axis, Column } from "../../panel";
+import type { Column } from "../../panel";
 import { NONE } from "../../tables";
-import { byCountry, goodsOf, inTurn, knowsMakers, leaders, mainSource, makersOf } from "./figures";
-import type { Maker, TradeModel } from "./figures";
+import { byCountry, goodsOf, knowsMakers, mainSource, makersOf, tradersOf } from "./figures";
+import type { Maker, Trader, TradeModel } from "./figures";
 import { MarketGoodPanel } from "./MarketGoodPanel";
+import { priceTone, usePriceMap } from "./priceMap";
+import { PriceProfile } from "./PriceProfile";
 import {
   GoodEmblem,
   largestMarket,
@@ -45,38 +46,9 @@ export function GoodPanel({ good, market }: { good: number; market?: number }) {
   );
 }
 
-/** A market that has a good or asks for it, in units */
-interface Seller {
-  row: number;
-  made: number;
-  supply: number;
-  demand: number;
-  /** `demand` without traders and construction */
-  asked: number;
-  short: number;
-  price: number | null;
-}
-
-const demanded: Axis<Seller> = {
-  label: "Demand",
-  unit: "units",
-  form: "amount",
-  log: true,
-  min: 0.5,
-  value: ({ demand }) => demand,
-};
-const priced: Axis<Seller> = {
-  label: "Price",
-  unit: "ducats",
-  form: "price",
-  value: ({ price }) => price,
-};
-const unsupplied = [
-  { label: "No supply", has: ({ supply }: Seller) => supply <= 0, mark: "ring" as const },
-];
-
 function World({ model, good }: { model: TradeModel; good: number }) {
   useSet("market", good);
+  const narrowed = useNarrowed("market");
   const open = useOpen();
   const ownCountry = useOwnCountry(model.tables.countries, model.scope);
   const { tables, scope, markets, inScope, world, average, paid } = model;
@@ -85,25 +57,17 @@ function World({ model, good }: { model: TradeModel; good: number }) {
   const { key, name } = trade.goods[good];
   const price = paid[good];
 
-  const { sellers, over } = useMemo(() => {
+  const { traders, chosen, over, making } = useMemo(() => {
     const inside = new Set(inScope.map(({ row }) => row));
-    const sellers: Seller[] = [];
-    trade.good.forEach((row, i) => {
-      if (row !== good || !inside.has(trade.market[i])) return;
-      // The save also lists a good that a market never had.
-      if (!trade.supply[i] && !trade.demand[i] && !trade.stockpile[i]) return;
-      sellers.push({
-        row: trade.market[i],
-        made: trade.made[i],
-        supply: trade.supply[i],
-        demand: trade.demand[i],
-        asked: trade.asked[i],
-        short: trade.short[i],
-        price: trade.price[i] || null,
-      });
-    });
-    return { sellers, over: goodsOf(trade, inScope)[good] };
+    const traders = tradersOf(trade, good);
+    return {
+      traders,
+      chosen: traders.filter(({ row }) => inside.has(row)),
+      over: goodsOf(trade, inScope)[good],
+      making: trade.good.filter((row, i) => row === good && trade.made[i] > 0).length,
+    };
   }, [trade, inScope, good]);
+  usePriceMap(model, good, traders, chosen);
   const makers = useMemo(() => makersOf(model, good), [model, good]);
 
   const isWorld = scope.kind === "world";
@@ -114,61 +78,45 @@ function World({ model, good }: { model: TradeModel; good: number }) {
   // Of a trace, the column would be zeros.
   const isShort = over.shortUnits >= 0.005 * over.asked && over.shortUnits > 0;
 
-  const nameOf = useCallback(({ row }: Seller) => markets[row].ref.market.name, [markets]);
-  const label = useMemo(() => {
-    const wanted = ({ demand, price }: Seller) => (demand >= 5 ? price : null);
-    return inTurn(
-      leaders(sellers, 4, ({ demand }) => demand),
-      leaders(sellers, 4, wanted),
-      leaders(sellers, 2, (seller) => {
-        const price = wanted(seller);
-        return price === null ? null : -price;
-      }),
-    );
-  }, [sellers]);
-
-  const marketColumns = useMemo(() => {
-    const names = marketGoodColumn<Seller>(markets, good, {
-      head: "Markets",
-      unit: "units",
-      help: [!isWorld && WHOLE_MARKETS, isShort && SHORT].filter(Boolean).join(" ") || undefined,
-    });
-    const demand: Column<Seller> = {
-      key: "demand",
-      head: "Demand",
-      form: "amount",
-      w: isMade ? 1 : 2,
-      value: ({ demand }) => demand,
-      sum: "add",
-    };
-    const made: Column<Seller> = {
-      key: "made",
-      head: "Made",
-      form: "amount",
-      // On a phone the countries below say who makes it.
-      w: !isMade ? 3 : isShort ? 2 : 1,
-      value: ({ made }) => made,
-      sum: "add",
-    };
-    const lacks: Column<Seller> = {
-      key: "short",
-      head: "Short",
+  const nameOf = useCallback((row: number) => markets[row].ref.market.name, [markets]);
+  const { importers, exporters } = useMemo(() => {
+    const units = (key: "need" | "spare" | "made" | "short", head: string): Column<Trader> => ({
+      key,
+      head,
       form: "amount",
       w: 1,
-      value: ({ short }) => short,
+      value: (trader) => trader[key],
       sum: "add",
-    };
-    const price: Column<Seller> = {
+    });
+    const priced: Column<Trader> = {
       key: "price",
       head: "Price",
       form: "price",
       w: 1,
       value: ({ price }) => price,
     };
-    // What nobody here makes is judged by who lacks it.
-    if (!isMade && isShort) return [names, lacks, demand, made, price];
-    return [names, demand, made, ...(isShort ? [lacks] : []), price];
-  }, [markets, good, isWorld, isMade, isShort]);
+    const names = (head: string, help?: string) =>
+      marketGoodColumn<Trader>(
+        markets,
+        good,
+        { head, unit: "units", help },
+        price === null ? undefined : (trader) => priceTone(trader.price / price),
+      );
+    const help = [
+      "What a market asks for and does not make, or is short of if that is more.",
+      isShort && SHORT,
+      !isWorld && WHOLE_MARKETS,
+    ];
+    return {
+      importers: [
+        names("Must import", help.filter(Boolean).join(" ")),
+        units("need", "Need"),
+        ...(isShort ? [units("short", "Short")] : []),
+        priced,
+      ],
+      exporters: [names("Can export"), units("spare", "To spare"), units("made", "Made"), priced],
+    };
+  }, [markets, good, price, isWorld, isShort]);
 
   const countryColumns = useMemo(
     (): Column<Maker>[] => [
@@ -194,7 +142,6 @@ function World({ model, good }: { model: TradeModel; good: number }) {
   );
 
   const main = isWorld ? mainSource(trade, good) : null;
-  const making = sellers.filter(({ made }) => made > 0).length;
   const line = isWorld
     ? [
         `Made in ${making === inScope.length ? "all" : `${formatInt(making)} of`} ${formatInt(inScope.length)} markets`,
@@ -203,33 +150,26 @@ function World({ model, good }: { model: TradeModel; good: number }) {
         .filter(Boolean)
         .join(" \u00b7 ")
     : scopeWords(model);
+  // The markets count as a whole, with what others make in them.
+  const ducatsMade = `ducats made${ofCountries ? " on own land" : ""} last month`;
   const ofBase = share(price, trade.basePrice[good]);
 
-  const plane = (
-    <Scatter
-      rows={sellers}
-      subject="market"
-      name={nameOf}
-      x={demanded}
-      y={priced}
-      keys={unsupplied}
-      reference={price === null ? undefined : { value: price, label: "Average paid" }}
-      label={label}
-      own={own}
-      open={(row) => open.good(good, row)}
-    />
-  );
-  const marketTable = (
-    <DataTable
-      rows={sellers}
-      columns={marketColumns}
-      sort={{ key: isMade || !isShort ? "demand" : "short" }}
-      subject="market"
-      other
-      own={own}
-      empty="No market has its center here."
-    />
-  );
+  const marketTable = (columns: Column<Trader>[], key: "need" | "spare") => {
+    const rows = chosen.filter((trader) => trader[key] > 0);
+    // A drag over one side leaves none of the other.
+    if (narrowed && !rows.some(({ row }) => narrowed.rows.has(row))) return null;
+    return (
+      <DataTable
+        rows={rows}
+        columns={columns}
+        sort={{ key }}
+        subject="market"
+        first={5}
+        other
+        own={own}
+      />
+    );
+  };
   // What a country makes is of all its land, so it says nothing of markets or of
   // single locations. An older save has no goods by country.
   const hasCountries = knowsMakers(model) && isMade;
@@ -254,7 +194,7 @@ function World({ model, good }: { model: TradeModel; good: number }) {
         isMade
           ? [
               {
-                label: `ducats made last month, ${figure(units, "amount")} units${
+                label: `${ducatsMade}, ${figure(units, "amount")} units${
                   isWorld ? "" : `, ${figure(units / (world[good].made || 1), "percent")} of world`
                 }`,
                 value: output,
@@ -267,32 +207,32 @@ function World({ model, good }: { model: TradeModel; good: number }) {
               },
             ]
           : [
-              { label: "ducats made last month", value: 0, form: "ducats" },
+              { label: ducatsMade, value: 0, form: "ducats" },
               shortTotal(over.short, share(over.shortUnits, over.asked)),
             ]
       }
     >
-      {isWorld ? (
-        <>
-          <Columns>
-            {plane}
-            {marketTable}
-          </Columns>
-          <Columns>
-            {countryTable}
-            {land}
-          </Columns>
-        </>
-      ) : (
-        <>
-          {countryTable}
-          <Columns>
-            {plane}
-            {marketTable}
-          </Columns>
-          {land}
-        </>
-      )}
+      <Columns>
+        {price !== null && (
+          <PriceProfile
+            traders={traders}
+            chosen={chosen}
+            name={nameOf}
+            average={price}
+            own={own}
+            isShort={isShort}
+            open={(row) => open.good(good, row)}
+          />
+        )}
+        <div className="grid gap-y-[22px]">
+          {marketTable(importers, "need")}
+          {marketTable(exporters, "spare")}
+        </div>
+      </Columns>
+      <Columns>
+        {countryTable}
+        {land}
+      </Columns>
     </Panel>
   );
 }

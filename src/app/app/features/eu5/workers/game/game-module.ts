@@ -112,6 +112,16 @@ export type SelectionListener = (
   cause?: SelectionCause,
 ) => void | Promise<void>;
 
+/** A figure of each market, which the map shows in place of the markets' own colors */
+export interface MarketTones {
+  /** The keys of the markets. Land of any other is gray, as land that nobody owns. */
+  markets: Uint32Array;
+  /** Packed, one for each market */
+  colors: Uint32Array;
+  /** What a picture of the map says of it */
+  caption: Pick<wasm_eu5.ScreenshotOverlayData, "title" | "body">;
+}
+
 type MapEvents = {
   hover: (event: LocationHoverChangeEvent) => void;
   click: (event: LocationClickChangeEvent, at: CanvasPoint) => void;
@@ -492,6 +502,7 @@ const loadSaveInner = async (
     },
   };
 
+  let marketCaption: MarketTones["caption"] | undefined;
   let frameSource: { id: string; reader: FrameReader<Eu5Snapshot> } | undefined;
   const opened: OpenSave = {
     events: held ? null : events,
@@ -575,7 +586,8 @@ const loadSaveInner = async (
     getSaveMetadata: () => app.meta(),
     drawScreenshotCaption: (fullResolution: boolean) => {
       const { height } = wasm_eu5.map_settings();
-      const caption = drawScreenshotCaption(app.get_overlay_data(), fullResolution, height);
+      const data = { ...app.get_overlay_data(), ...marketCaption };
+      const caption = drawScreenshotCaption(data, fullResolution, height);
       return transfer(caption, [caption]);
     },
     melt: async (): Promise<Blob> => {
@@ -609,6 +621,11 @@ const loadSaveInner = async (
     /** Show only these locations in full, or all with null, until the selection or the map mode changes. */
     narrowMap: (locationIdxs: Uint32Array | null) =>
       syncChangedData(app.narrow_map(locationIdxs), { names: false }),
+    /** Paint the markets in these colors, or in their own with null, until the map mode changes. */
+    toneMarkets: (tones: MarketTones | null) => {
+      marketCaption = tones?.caption;
+      return syncChangedData(app.tone_markets(tones?.markets, tones?.colors), { names: false });
+    },
     /** Move the stroke of the selection to this subject, or give it back with null, until the selection changes. */
     outline: (subject: MapSubjectData | null) =>
       syncChangedData(app.outline(subject), { names: false }),

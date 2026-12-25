@@ -114,6 +114,8 @@ interface Plot {
   width: (text: string, strong: boolean) => number;
   /** What names keep off, such as the values of curves and the line of the zero */
   taken?: readonly Box[];
+  /** What names and their hairlines keep off */
+  solid?: readonly Box[];
   /** Names keep to the line of their mark, as in a strip. */
   level?: boolean;
   /** What a name covers only where it has no other place: the background, and the lines of curves */
@@ -205,11 +207,15 @@ export function placeNames(plot: Plot): PlacedName[] {
 /** The places that the marks leave for a name, whatever the other names do */
 function placesOf(
   wish: NameWish,
-  { wishes, marks, plot, width, taken = [], level = false, behind = [] }: Plot,
+  { wishes, marks, plot, width, taken = [], solid = [], level = false, behind = [] }: Plot,
 ): Place[] {
   const wide = width(wish.name, !!wish.strong);
   const boxAt = (x: number, y: number): Box => [x, y, x + wide, y + HEIGHT];
-  const full = [...taken, ...wishes.map((m): Box => [m.x - 4, m.y - 4, m.x + 4, m.y + 4])];
+  const full = [
+    ...taken,
+    ...solid,
+    ...wishes.map((m): Box => [m.x - 4, m.y - 4, m.x + 4, m.y + 4]),
+  ];
   const others = marks.filter((m) => m.x !== wish.x || m.y !== wish.y);
   const isInside = (box: Box) =>
     box[0] >= plot[0] && box[2] <= plot[2] && box[1] >= plot[1] - 2 && box[3] <= plot[3] + 2;
@@ -250,7 +256,8 @@ function placesOf(
       // Between marks that touch it goes out at the side.
       const isPast = (m: Point) =>
         fromLine(m, lead) < Math.min(PASS, 0.5 * Math.hypot(m.x - wish.x, m.y - wish.y));
-      if (others.some(isPast)) continue;
+      // Its start lies on the edge of the own block.
+      if (others.some(isPast) || solid.some((block) => meets(lead, block, -1))) continue;
       places.push({ box, lead, cost: LEAD + length + covered(box) });
     }
   }

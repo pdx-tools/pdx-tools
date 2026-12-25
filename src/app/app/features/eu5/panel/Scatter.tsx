@@ -45,8 +45,6 @@ interface ScatterProps<R extends { row: number }> {
   own?: number | null;
   /** Dotted lines of an equal third figure, at values that the chart picks */
   curves?: Curves<R>;
-  /** A value of `y` that the reader compares with, such as an average */
-  reference?: { value: number; label: string };
   /** What kinds of mark there are; a press on one leaves its marks. A kind without a mark is plain. */
   keys?: readonly { label: string; has: (row: R) => boolean; mark?: "ring" }[];
   /**
@@ -154,7 +152,6 @@ export function Scatter<R extends { row: number }>({
   open,
   own = null,
   curves,
-  reference,
   keys,
   pale,
   world,
@@ -273,30 +270,10 @@ export function Scatter<R extends { row: number }>({
       }),
       xTicks: xs.ticks.map((value) => ({ at: xs.at(value), text: axisTick(x, value) })),
       yTicks: ys.ticks.map((value) => ({ at: ys.at(value), text: axisTick(y, value) })),
-      // The axis, the zero where it is not the axis, and the reference
-      rules: [
-        0,
-        ...(ys.ticks[0] < 0 ? [ys.at(0)] : []),
-        ...(reference ? [ys.at(reference.value)] : []),
-      ],
+      // The axis, and the zero where it is not the axis
+      rules: [0, ...(ys.ticks[0] < 0 ? [ys.at(0)] : [])],
     };
-  }, [
-    rows,
-    name,
-    x,
-    y,
-    axes,
-    own,
-    curves,
-    reference,
-    keys,
-    pale,
-    world,
-    label,
-    missing,
-    only,
-    noun,
-  ]);
+  }, [rows, name, x, y, axes, own, curves, keys, pale, world, label, missing, only, noun]);
 
   if (!plot) return null;
   const { xs, ys, counted, whole } = plot;
@@ -329,13 +306,6 @@ export function Scatter<R extends { row: number }>({
       yTicks={plot.yTicks}
       curves={plot.curves}
       curvesLabel={curves?.label}
-      reference={
-        reference && {
-          at: ys.at(reference.value),
-          label: reference.label,
-          text: figure(reference.value, y.form),
-        }
-      }
       keys={plot.keys}
       count={plot.count}
       hasWorld={world !== undefined}

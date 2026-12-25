@@ -20,6 +20,7 @@ import {
   useEu5TimelineLive,
 } from "../store";
 import type { MapMode } from "@/wasm/wasm_eu5";
+import { usePricedGood } from "../features/trade/priceMap";
 import { MAP_MODE_GROUPS, MAP_MODES } from "./modeConfig";
 
 /**
@@ -35,7 +36,8 @@ export function ModeMenu() {
   const locked = useEu5Timelapse().status !== "idle";
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  const { label } = MAP_MODES[mode];
+  const good = usePricedGood();
+  const label = good ? `${good.name} price` : MAP_MODES[mode].label;
   const store = useEu5Context();
   const select = (value: MapMode) => {
     void engine.trigger.selectMapMode(value);

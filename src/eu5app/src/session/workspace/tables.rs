@@ -14,7 +14,7 @@ use crate::tables::{
     TradeTable, UNKNOWN,
 };
 use eu5save::Eu5Date;
-use eu5save::models::{BStr, EstateKind, Location, MarketId, PopulationChangeCause, ReligionId};
+use eu5save::models::{BStr, EstateKind, Location, PopulationChangeCause, ReligionId};
 use jomini::common::PdsDate;
 use std::hash::Hash;
 

@@ -2,6 +2,8 @@ import { CursorTooltip } from "@/components/CursorTooltip";
 import type { CursorPosition } from "@/components/CursorTooltip";
 import { useEu5HoverData, useEu5BoxSelectRect } from "./store";
 import { change, figure } from "./panel/forms";
+import { usePricedGood } from "./features/trade/priceMap";
+import type { PricedGood } from "./features/trade/priceMap";
 import { MAP_MODES } from "./plate/modeConfig";
 import type { DisplayData, HoverStat } from "@/wasm/wasm_eu5";
 
@@ -29,14 +31,18 @@ function formatHoverStat(stat: HoverStat): string | null {
   }
 }
 
-function getTooltipContent(hoverData: DisplayData): TooltipContent | null {
+function getTooltipContent(
+  hoverData: DisplayData,
+  priced: PricedGood | null,
+): TooltipContent | null {
   switch (hoverData.kind) {
     case "clear":
       return null;
     case "location":
       return {
         name: hoverData.location.name,
-        stat: formatHoverStat(hoverData.stat),
+        // The map shows the price of its market, and not its access to it.
+        stat: priced ? null : formatHoverStat(hoverData.stat),
       };
     case "country":
       return {
@@ -48,11 +54,12 @@ function getTooltipContent(hoverData: DisplayData): TooltipContent | null {
         name: hoverData.name,
         stat: hoverData.dead ? "no longer exists" : null,
       };
-    case "market":
-      return {
-        name: hoverData.market.name,
-        stat: figure(hoverData.marketValue, "ducats"),
-      };
+    case "market": {
+      const { key, name } = hoverData.market;
+      if (!priced) return { name, stat: figure(hoverData.marketValue, "ducats") };
+      const price = priced.prices.get(key);
+      return { name, stat: price === undefined ? null : figure(price, "price") };
+    }
   }
 
   const _exhaustive: never = hoverData;
@@ -61,9 +68,10 @@ function getTooltipContent(hoverData: DisplayData): TooltipContent | null {
 
 export function Eu5CursorTooltip({ cursorRef }: Eu5CursorTooltipProps) {
   const hoverData = useEu5HoverData();
+  const priced = usePricedGood();
   const isBoxSelecting = useEu5BoxSelectRect() !== null;
 
-  const content = !isBoxSelecting && hoverData ? getTooltipContent(hoverData) : null;
+  const content = !isBoxSelecting && hoverData ? getTooltipContent(hoverData, priced) : null;
 
   return (
     <CursorTooltip cursorRef={cursorRef} visible={content !== null}>

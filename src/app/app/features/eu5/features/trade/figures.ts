@@ -320,6 +320,51 @@ export function mainSource(
   return { name, part: units / all };
 }
 
+/** A market that makes a good or asks for it, in units of last month */
+export interface Trader {
+  row: number;
+  made: number;
+  /** What did not come of all that was asked for, except by traders and construction */
+  short: number;
+  /**
+   * What has to come from elsewhere: what is asked for and not made here, or what was short if
+   * that is more. A market that sold what it made can be short and have units to spare.
+   */
+  need: number;
+  /** What is made here and not asked for */
+  spare: number;
+  price: number;
+}
+
+/** Fewer units than this read as none. */
+const TRACE = 0.05;
+
+/** The markets with a price for a good that have a need of it or units to spare */
+export function tradersOf(
+  {
+    market,
+    good: goods,
+    made,
+    asked,
+    short,
+    price,
+  }: Pick<Tables["trade"], "market" | "good" | "made" | "asked" | "short" | "price">,
+  good: number,
+): Trader[] {
+  const units = (value: number) => (value < TRACE ? 0 : value);
+  return [...goods.keys()]
+    .filter((i) => goods[i] === good && price[i] > 0)
+    .map((i) => ({
+      row: market[i],
+      made: made[i],
+      short: units(short[i]),
+      need: units(Math.max(asked[i] - made[i], short[i])),
+      spare: units(made[i] - asked[i]),
+      price: price[i],
+    }))
+    .filter(({ need, spare }) => need > 0 || spare > 0);
+}
+
 /** What the save's kinds of supply and demand are called */
 const SELLERS: Record<string, string> = {
   Production: "Made here",
