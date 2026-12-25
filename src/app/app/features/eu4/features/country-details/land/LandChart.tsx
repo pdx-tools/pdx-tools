@@ -1,18 +1,17 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { cx } from "class-variance-authority";
 import { scaleLinear } from "d3-scale";
-import { useEu4Actions, useEu4TimelineLocked } from "@/features/eu4/store";
+import { useEu4TimelineLocked } from "@/features/eu4/store";
 import { isDarkMode } from "@/lib/dark";
 import { formatInt, pluralize } from "@/lib/format";
-import { campaignFigures } from "./figures";
-import { palettes, plotMap } from "./historyOption";
+import { palettes, plotMap } from "../../campaign/historyOption";
 import { dateText, layerName, stepAt } from "./land";
 import type { LandLayer, LandLayers, LandModel, LandView } from "./land";
 import type { LayerColor } from "./LandLayerList";
-import { timeTicks } from "./timeTicks";
-import { WarLane, laneRoomFor } from "./WarLane";
-import { laneBars } from "./wars";
-import type { LaneWar } from "./wars";
+import { timeTicks } from "../../campaign/timeTicks";
+import { WarLane, laneRoomFor } from "../../campaign/WarLane";
+import { laneBars } from "../../campaign/wars";
+import type { LaneWar } from "../../campaign/wars";
 
 /** Room for the cursor's head. */
 const TOP = 14;
@@ -47,7 +46,7 @@ function stack({ held, gone }: LandLayers): Band[] {
 }
 
 /**
- * The land of the followed country as a stack: over the line what it held on
+ * The land of a country as a stack: over the line what it held on
  * each day, by where that came from, and under it what it had lost, by who
  * took it. The wars share its axis, which ends at the open save, as that save
  * can't tell of later days.
@@ -65,14 +64,15 @@ export function LandChart({
   pointed,
   picked,
   onDay,
+  onWar,
   onPoint,
 }: {
-  /** Null until a country is followed, when only the axis shows. */
+  /** Null until the land is read, when only the axis shows. */
   model: LandModel | null;
   layers: LandLayers;
   view: LandView;
   colors: ReadonlyMap<string, LayerColor>;
-  /** The followed country's. */
+  /** The country's. */
   color: string;
   start: number;
   /** The open save's day, which the stack reaches. */
@@ -83,6 +83,7 @@ export function LandChart({
   pointed: number | null;
   picked: LandLayer | null;
   onDay: (day: number) => void;
+  onWar: (war: LaneWar) => void;
   /** The layer under the pointer, and the day there. */
   onPoint: (layer: LandLayer | null, day: number) => void;
 }) {
@@ -99,7 +100,6 @@ export function LandChart({
 
   const dark = isDarkMode();
   const palette = palettes[dark ? "dark" : "light"];
-  const { setCampaignWar } = useEu4Actions();
   const locked = useEu4TimelineLocked();
   const lane = useMemo(() => laneBars(wars, end), [wars, end]);
   const under = GAP + laneRoomFor(lane.rows) + YEARS;
@@ -195,7 +195,7 @@ export function LandChart({
             role="slider"
             data-campaign-chart
             tabIndex={0}
-            aria-label={campaignFigures[`land-${view}`].title}
+            aria-label={`Provinces by ${view}`}
             aria-valuemin={start}
             aria-valuemax={end}
             aria-valuenow={day}
@@ -328,7 +328,7 @@ export function LandChart({
             palette={palette}
             dark={dark}
             casualties={false}
-            onOpen={setCampaignWar}
+            onOpen={onWar}
           />
           {pointer && model && (
             <Tooltip

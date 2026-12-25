@@ -8,8 +8,8 @@ import {
   parseDate,
 } from "@/features/timeline/date";
 import { check } from "@/lib/isPresent";
-import { csvLine } from "./model";
-import type { LaneWar } from "./wars";
+import { csvLine } from "../../campaign/model";
+import type { LaneWar } from "../../campaign/wars";
 
 /** What sets the layers apart: the other country, or how the land came and went. */
 export type LandView = "country" | "origin";

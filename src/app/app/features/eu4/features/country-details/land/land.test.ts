@@ -10,7 +10,7 @@ import {
   ledgerRows,
 } from "./land";
 import type { LandSort } from "./land";
-import type { LaneWar } from "./wars";
+import type { LaneWar } from "../../campaign/wars";
 import { dayNumber, parseDate } from "@/features/timeline/date";
 
 const day = (date: string) => dayNumber(parseDate(date)!);

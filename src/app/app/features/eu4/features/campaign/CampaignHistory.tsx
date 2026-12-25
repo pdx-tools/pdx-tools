@@ -22,7 +22,7 @@ import { useEu4History } from "@/features/eu4/analysis/store";
 import type { AnalysisSave } from "@/features/eu4/analysis/campaignSaves";
 import { useEu4Actions, useEu4Meta, useEu4SaveKey, useTagFilter } from "@/features/eu4/store";
 import type { ChartCountries, CountryMetric, CountryTag, ManaFigure } from "@/wasm/wasm_eu4";
-import { CountryMenu, useFollowedCountry } from "./FollowedCountry";
+import { CountryMenu } from "./CountryMenu";
 import { ProvinceDistribution } from "./ProvinceDistribution";
 import { useWatchStart } from "./useWatchStart";
 import { useCampaignSheet } from "@/features/eu4/store";
@@ -43,7 +43,6 @@ import {
   notCarriedText,
 } from "./mana";
 import type { Baseline, ManaView } from "./mana";
-import { Land, LandFigure } from "./LandFigure";
 import { ManaUse, ManaUseView } from "./ManaUse";
 import { ManaViewRow } from "./ManaControls";
 import { formatInt, pluralize } from "@/lib/format";
@@ -52,13 +51,14 @@ import { Collapsible } from "@/components/Collapsible";
 import XMarkIcon from "@heroicons/react/16/solid/XMarkIcon";
 import { builtFigures, campaignFigures } from "./figures";
 import type { CampaignFigure, FigureId, ManaOption } from "./figures";
-import { fitView, knownSpan, saveSpacing, valueOf } from "./history";
+import { fitView, knownSpan, saveSpacing, subjectOf, valueOf } from "./history";
 import { HistoryChart } from "./HistoryChart";
 import { HistoryHeader } from "./HistoryHeader";
 import {
   alignColumns,
   byKey,
   campaignCsv,
+  lineageKey,
   lineageRows,
   nameOf,
   tagAt,
@@ -75,7 +75,7 @@ import { selectSave, setZoom, useCampaignView, useCountryNames, useFocus, useZoo
 import { isGeneratedTag } from "./history";
 import { getErrorMessage } from "@/lib/getErrorMessage";
 import type { Eu4Campaign } from "./useEu4Campaign";
-import { chartCountriesQuery, useCampaignQuery } from "./queries";
+import { chartCountriesQuery, countryLandQuery, useCampaignQuery } from "./queries";
 import type { AnalysisSelection } from "@/features/campaign/analysis/selection";
 
 /**
@@ -132,8 +132,6 @@ export function CampaignHistory({
       className={cx(
         "relative flex min-h-full flex-col outline-none *:grow",
         kind === "distribution" && "h-full",
-        // On a phone, the ledger scrolls with the rest.
-        kind === "land" && "md:h-full",
       )}
     >
       <p role="status" className="sr-only">
@@ -145,8 +143,7 @@ export function CampaignHistory({
           firstMoment
         ) : (
           <FigureView
-            // The views of a country's land share a mount, so a switch keeps the day.
-            key={kind === "land" ? kind : figure}
+            key={figure}
             campaign={campaign}
             selection={selection}
             figure={campaignFigures[figure]}
@@ -177,16 +174,6 @@ function FirstMoment({ campaign, figure }: { campaign: Eu4Campaign; figure: Camp
     },
     [],
   );
-  if (figure.kind === "land")
-    return (
-      <Land
-        view={figure.view}
-        // The country menu's room.
-        menu={<div className="h-8 w-32" />}
-        country={null}
-        foot={<Foot campaign={campaign} chart={null} unclear={[]} />}
-      />
-    );
   if (figure.kind === "mana" && figure.view === "use")
     return (
       <ManaUse
@@ -231,9 +218,8 @@ function FigureView({ campaign, selection, figure }: FigureProps) {
   const names = useCountryNames();
   const queryClient = useQueryClient();
   const visualizationDispatch = useVisualizationDispatch();
-  // The CSV has every figure of the chart's countries, read on the press; a
-  // figure of one country makes its own.
-  const ownCsv = figure.kind === "distribution" || figure.kind === "land";
+  // The CSV has every figure of the chart's countries, read on the press; Distribution makes its own.
+  const ownCsv = figure.kind === "distribution";
   const { saves } = campaign;
   useEffect(() => {
     if (ownCsv) return;
@@ -249,8 +235,7 @@ function FigureView({ campaign, selection, figure }: FigureProps) {
     // Another figure or none: no CSV of a selection that may have ended.
     return () => visualizationDispatch({ type: "update-csv-data", getCsvData: async () => "" });
   }, [ownCsv, queryClient, selection, save, filter, saves, names, visualizationDispatch]);
-  // What the figure asks by, and the figure, as the views of land share this mount.
-  const asked = [selection, filter, useFocus(selection.campaignId), figure];
+  const asked = [selection, filter, useFocus(selection.campaignId)];
   return (
     <ErrorCatcher
       fallback={({ error, resetError }) => (
@@ -271,7 +256,7 @@ function CountriesFigure({
   campaign,
   selection,
   figure,
-}: FigureProps<"country" | "distribution" | "land" | "mana">) {
+}: FigureProps<"country" | "distribution" | "mana">) {
   const filter = useDeferredValue(useTagFilter());
   const save = useDeferredValue(useEu4SaveKey());
   const chart = useSuspenseQuery(chartCountriesQuery(selection.campaignId, save, filter)).data;
@@ -281,14 +266,6 @@ function CountriesFigure({
       return <CountryFigure {...shown} figure={figure} />;
     case "distribution":
       return <DistributionFigure {...shown} figure={figure} />;
-    case "land":
-      return (
-        <LandFigure
-          {...shown}
-          view={figure.view}
-          foot={<Foot campaign={campaign} chart={null} unclear={[]} />}
-        />
-      );
     case "mana":
       return figure.view === "use" ? (
         <ManaUseFigure {...shown} figure={figure} />
@@ -382,12 +359,32 @@ function DistributionFigure({
   figure,
   chart,
 }: FigureProps<"distribution"> & { chart: ChartCountries }) {
-  const { columns, at, followed, tag, land, provinces, menu } = useFollowedCountry(
-    campaign,
-    selection,
-    chart,
-    true,
-  );
+  const { playthroughId, saves, waiting } = campaign;
+  const { result, snapshotIds } = useCampaignQuery(selection, {
+    series: { kind: "countrySeries", tags: chart.tags, metric: "provinceDevelopment" },
+    runs: { kind: "provinceRuns", tags: chart.tags },
+  });
+  const { columns, at, rows } = useMemo(() => {
+    const { columns, at } = alignColumns(snapshotIds, saves, waiting);
+    return { columns, at, rows: lineageRows(result.series, at) };
+  }, [result, snapshotIds, saves, waiting]);
+
+  // In multiplayer nothing is followed until a country is picked.
+  const multiplayer = useEu4Meta().multiplayer;
+  // A pick keeps the last country on screen until its land is read.
+  const focus = useDeferredValue(useFocus(playthroughId));
+  const subject = subjectOf(focus, rows, multiplayer);
+  const followed = rows.find((row) => row.key === subject) ?? null;
+  const provinces = result.runs.find((x) => lineageKey(x.lineage) === subject)?.provinces;
+  const tag =
+    followed &&
+    tagAt(
+      followed,
+      columns.findIndex((x) => x.save.isOpen),
+    );
+  // The land has the development of the start.
+  const save = useDeferredValue(useEu4SaveKey());
+  const land = useSuspenseQuery(countryLandQuery(save, tag)).data;
   const names = useCountryNames();
   const data = useMemo(
     (): CampaignData => ({ columns, rows: followed ? [followed] : [] }),
@@ -399,7 +396,21 @@ function DistributionFigure({
       figure={figure}
       data={data}
       chart={null}
-      country={menu}
+      country={(selected) =>
+        playthroughId &&
+        rows.length > 0 && (
+          <CountryMenu
+            campaignId={playthroughId}
+            columns={columns}
+            selected={selected}
+            rows={rows}
+            followed={subject}
+            focus={focus}
+            names={names}
+            format={(value) => `${figure.format(value)} dev`}
+          />
+        )
+      }
       table={(selected) =>
         land &&
         provinces && (
@@ -458,10 +469,9 @@ async function everyFigureCsv(
         tables.push({ figure, world: key });
         break;
       }
-      // Mana has its own tables, by type and use, below; the others are of one country.
+      // Mana has its own tables, by type and use, below; Distribution is of one country.
       case "mana":
       case "distribution":
-      case "land":
         break;
       default:
         figure satisfies never;

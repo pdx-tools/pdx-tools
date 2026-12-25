@@ -571,99 +571,98 @@ test("EU4 campaign figures stay on screen through a switch, and the CSV is of th
   expect(new Set(frames)).toEqual(new Set(["Development", "Army size"]));
 
   // A CSV taken during the switch is of the figure on screen, by its name and its rows; once
-  // Provinces draws, it is of Provinces.
-  const csvButton = /^Download (these provinces|every figure) as CSV$/;
+  // Distribution draws, it is of Distribution.
+  const csvButton = /^Download (this distribution|every figure) as CSV$/;
   const read = async (download: Download) => ({
-    provinces: download.suggestedFilename().endsWith("-campaign-provinces-by-country.csv"),
+    distribution: download.suggestedFilename().endsWith("-campaign-development-distribution.csv"),
     text: await fs.readFile(await download.path(), "utf8"),
   });
   await figure.click();
-  // Pick Provinces and press the CSV button in one task, before Provinces can draw.
+  await page.getByRole("option", { name: /^Development/ }).click();
+  await expect(standings).toHaveAttribute("aria-label", /^Development, /);
+  // Pick Distribution and press the CSV button in one task, before Distribution can draw.
   const [during] = await Promise.all([
     page.waitForEvent("download"),
     page.evaluate(async (csvButton) => {
-      const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')];
-      option.find((x) => x.textContent?.startsWith("Provinces"))!.click();
+      const option = [...document.querySelectorAll<HTMLElement>('[role="radio"]')];
+      option.find((x) => x.textContent === "Distribution")!.click();
       await new Promise(queueMicrotask);
       const buttons = [...document.querySelectorAll<HTMLElement>("button")];
       buttons.find((x) => new RegExp(csvButton).test(x.getAttribute("aria-label") ?? ""))!.click();
     }, csvButton.source),
   ]);
-  // Provinces has not drawn yet, so the CSV is of every figure, as the one on screen.
   const shown = await read(during);
-  expect(shown.provinces).toBe(false);
+  expect(shown.distribution).toBe(false);
   expect(shown.text).toMatch(/^figure,unit,/);
   const [after] = await Promise.all([
     page.waitForEvent("download"),
-    page.getByRole("button", { name: "Download these provinces as CSV" }).click(),
+    page.getByRole("button", { name: "Download this distribution as CSV" }).click(),
   ]);
-  const provinces = await read(after);
-  expect(provinces.provinces).toBe(true);
-  expect(provinces.text).toMatch(/^date,change,how,/);
+  const distribution = await read(after);
+  expect(distribution.distribution).toBe(true);
+  expect(distribution.text).toMatch(
+    /^development,provinces 1444-11-11,provinces \d{4}-\d\d-\d\d\n/,
+  );
+});
+
+test("EU4 country details show the land of a country, also of one that is gone", async ({
+  page,
+}) => {
+  await openFiles(page, [await saveFixture("eu4", "Dutch_WC.eu4")]);
+  await clickSideBar(page, "Country breakdown");
+  await page.getByRole("tab", { name: "Provinces" }).click();
+  await expect(page.getByRole("radio", { name: "Owned now" })).toBeChecked();
+  await page.getByRole("radio", { name: "By country" }).click();
+  const ledger = page.getByRole("table", { name: "Changes of the land" });
+  const scroller = ledger.locator("..");
+  const country = page.getByRole("combobox").filter({ hasText: /\([A-Z]{3}\)$/ });
+  await expect(country).toHaveText("Netherlands (NED)");
+  // Spain and Yemen fell long before the save.
+  for (const [name, start] of [
+    ["Spain", /Held at start, 30$/],
+    ["Yemen", /Held at start, 3$/],
+    ["Netherlands", /Held at start, 3$/],
+  ] as const) {
+    await scroller.evaluate((x) => x.scrollTo(0, x.scrollHeight));
+    await country.click();
+    await page.getByPlaceholder("Search countries").fill(name);
+    await page
+      .getByRole("option", { name: `${name} (` })
+      .first()
+      .click();
+    await expect(country).toContainText(name);
+    await expect(ledger.getByRole("button", { name: start })).toBeAttached();
+    expect(await scroller.evaluate((x) => x.scrollTop)).toBe(0);
+  }
 
   // A press in the middle of the ledger's last visible row opens it, not its war's report, and
   // scrolls all of it into view. The report opens from there.
-  const ledger = page.getByRole("table", { name: "Changes of the land" });
-  const view = (await ledger.locator("..").boundingBox())!;
+  const view = (await scroller.boundingBox())!;
   await page.mouse.click(view.x + view.width / 2, view.y + view.height - 4);
+  const opened = ledger.locator("[aria-expanded=true]");
   const row = ledger.locator("tbody", { has: page.locator("[aria-expanded=true]") });
-  const named = row.getByRole("button", { name: /: open its report$/ });
   // A hair less than all, for a row that ends between two pixels.
   await expect(row).toBeInViewport({ ratio: 0.99 });
   await expect(page.getByRole("dialog")).toHaveCount(1);
+  const named = row.getByRole("button", { name: /: open its report$/ });
   await named.click();
   await expect(page.getByRole("dialog")).toHaveCount(2);
   await page.keyboard.press("Escape");
   await expect(named).toBeFocused();
 
-  // The distribution at the selected save, the open one, counts every province still held.
-  await figure.click();
-  await page.getByRole("option", { name: /^Development/ }).click();
-  await page.getByRole("radio", { name: "Distribution" }).click();
-  const [distribution] = await Promise.all([
-    page.waitForEvent("download"),
-    page.getByRole("button", { name: "Download this distribution as CSV" }).click(),
-  ]);
-  expect(distribution.suggestedFilename()).toMatch(/-campaign-development-distribution\.csv$/);
-  const [head, ...groups] = (await read(distribution)).text.trim().split("\n");
-  expect(head).toMatch(/^development,provinces 1444-11-11,provinces \d{4}-\d\d-\d\d$/);
-  const counted = groups.reduce((sum, line) => sum + Number(line.split(",").at(-1)), 0);
-  const changes = provinces.text.trim().split("\n").slice(1);
-  const gained = changes.filter((line) => line.split(",")[1] === "gained").length;
-  expect(counted).toBe(2 * gained - changes.length);
-});
-
-test("EU4 land is of the country picked, also of one that is gone", async ({ page }) => {
-  await openFiles(page, [await saveFixture("eu4", "Dutch_WC.eu4")]);
-  await clickSideBar(page, "Campaign");
-  await page.getByRole("combobox", { name: "Figure" }).click();
-  await page.getByRole("option", { name: /^Provinces/ }).click();
-  const ledger = page.getByRole("table", { name: "Changes of the land" });
-  const scroller = ledger.locator("..");
-  const country = page.getByRole("combobox", { name: "Country", exact: true });
-  await expect(country).toHaveText("Netherlands");
-  // Spain and Yemen fell long before the save, and the filter has Spain, as a great power of old.
-  for (const [name, start] of [
-    ["Spain", /Held at start, 30$/],
-    ["Netherlands", /Held at start, 3$/],
-    ["Yemen", /Held at start, 3$/],
-  ] as const) {
-    await scroller.evaluate((x) => x.scrollTo(0, x.scrollHeight));
-    await country.click();
-    await page.getByRole("option", { name }).press("Enter");
-    await expect(country).toHaveText(name);
-    await expect(ledger.getByRole("button", { name: start })).toBeAttached();
-    expect(await scroller.evaluate((x) => x.scrollTop)).toBe(0);
-  }
-
-  // Escape lets go of the day before it closes the sheet, also from the sheet's head.
-  const opened = ledger.locator("[aria-expanded=true]");
-  await ledger.getByRole("button", { expanded: false }).first().press("Enter");
-  await expect(opened).toHaveCount(1);
+  // Escape lets go of the day before it closes the sheet, also from outside the figure.
   await page.getByRole("radio", { name: "By origin" }).click();
+  await expect(opened).toHaveCount(1);
   await page.keyboard.press("Escape");
   await expect(opened).toHaveCount(0);
   await expect(ledger).toBeVisible();
+
+  // Another tab gives the map its day back.
+  const present = await campaignDate(page).getAttribute("aria-valuetext");
+  await ledger.getByRole("button", { expanded: false }).nth(3).press("Enter");
+  await expect(campaignDate(page)).not.toHaveAttribute("aria-valuetext", present!);
+  await page.getByRole("tab", { name: "General" }).click();
+  await expect(campaignDate(page)).toHaveAttribute("aria-valuetext", present!);
   await page.keyboard.press("Escape");
-  await expect(ledger).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 });
