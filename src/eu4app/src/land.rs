@@ -1,5 +1,6 @@
 use crate::{
     analysis::province_development,
+    development::held_tags,
     models::{CountryLand, LandChange, LandHow, LandProvince, ProvinceGroup},
     workspace::Eu4Workspace,
 };
@@ -143,8 +144,22 @@ impl Eu4Workspace<'_> {
             }
         }
 
-        let ids = held_at_start.iter().copied();
-        let ids: BTreeSet<_> = ids.chain(steps.iter().map(|x| x.province)).collect();
+        let changed: HashSet<_> = steps.iter().map(|x| x.province).collect();
+        let ids: BTreeSet<_> = held_at_start.iter().chain(&changed).copied().collect();
+        let entry = save.game.countries.iter().find(|x| x.0 == tag);
+        let tags = entry.map_or(vec![tag], |(_, x)| held_tags(tag, x));
+        let records_growth = save.meta.savegame_version.second >= 30;
+        let developed = |id, province: &Province, start_development| {
+            // The save's count misses development that was destroyed
+            let growth = if !changed.contains(&id) {
+                province_development(province) - start_development
+            } else {
+                let counts = province.country_improve_count.iter();
+                let own = counts.filter(|(by, _)| tags.contains(by));
+                own.map(|(_, x)| *x as f32).sum()
+            };
+            records_growth.then_some(growth)
+        };
         let areas = self.game.province_area_lookup();
         let mut groups = HashMap::new();
         let mut area_of = |id| {
@@ -182,12 +197,14 @@ impl Eu4Workspace<'_> {
                 .into_iter()
                 .map(|id| {
                     let province = &provinces[&id];
+                    let start_development = start_development(province, start);
                     LandProvince {
                         id,
                         name: province.name.clone(),
                         area: area_of(id),
-                        start_development: start_development(province, start),
+                        start_development,
                         development: province_development(province),
+                        developed: developed(id, province, start_development),
                     }
                 })
                 .collect(),

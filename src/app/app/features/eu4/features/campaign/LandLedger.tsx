@@ -1,4 +1,4 @@
-import { memo, useState } from "react";
+import { Fragment, memo, useState } from "react";
 import type { KeyboardEvent, RefObject } from "react";
 import { flushSync } from "react-dom";
 import { cx } from "class-variance-authority";
@@ -13,7 +13,7 @@ import { dateFromDayNumber } from "@/features/timeline/date";
 import { abbreviateInt, formatInt } from "@/lib/format";
 import type { LandProvince } from "@/wasm/wasm_eu4";
 import { dateText, landCauses } from "./land";
-import type { LandSort, LedgerRow } from "./land";
+import type { LandDevelopment, LandSort, LedgerRow } from "./land";
 import { signed } from "./mana";
 import type { LaneWar } from "./wars";
 
@@ -30,6 +30,7 @@ type RowEvents = {
 /** Each day that the followed country's land changed, by the other country and the cause. */
 export function LandLedger({
   rows,
+  development,
   sort,
   onSort,
   day,
@@ -42,6 +43,8 @@ export function LandLedger({
   ...events
 }: RowEvents & {
   rows: readonly LedgerRow[];
+  /** Of the same land; null when the save does not record who developed it. */
+  development: LandDevelopment | null;
   sort: LandSort;
   onSort: (sort: LandSort) => void;
   day: number;
@@ -97,55 +100,98 @@ export function LandLedger({
     );
   };
   return (
-    // The ledger keeps a pressed row under the pointer, but for what opened out of sight, so
-    // the browser does not anchor the scroll.
-    <div
-      ref={scroller}
-      className="[scrollbar-width:thin] [overflow-anchor:none] md:min-h-0 md:flex-1 md:overflow-auto"
-    >
-      <table
-        className="block w-full text-sm tabular-nums"
-        aria-label="Changes of the land"
-        onKeyDown={onKeyDown}
+    <div className="flex flex-col md:min-h-0 md:flex-1">
+      {/* The ledger keeps a pressed row under the pointer, but for what opened out of sight, so
+        the browser does not anchor the scroll. */}
+      <div
+        ref={scroller}
+        className="[scrollbar-width:thin] [overflow-anchor:none] md:min-h-0 md:overflow-auto"
       >
-        {/* A phone scrolls the sheet's body, whose padding is above the head. */}
-        <thead className="sticky -top-4 z-10 block bg-white md:top-0 dark:bg-slate-900">
-          <tr
-            className={cx(
-              COLUMNS,
-              "h-8 items-center border-b border-gray-300 text-left dark:border-gray-600",
-            )}
-          >
-            {head("day", "Date")}
-            <th scope="col" className="px-2 font-semibold max-md:pl-0">
-              Country
-            </th>
-            <th scope="col" className="max-md:hidden">
-              <span className="sr-only">How</span>
-            </th>
-            {head("provinces", "Provinces", "text-right")}
-            {head("development", `Dev ${dateFromDayNumber(end).year}`, "text-right max-md:hidden")}
-          </tr>
-        </thead>
-        {rows.map((row) => {
-          const opened = open.has(row.id);
-          return (
-            <Row
-              key={row.id}
-              row={row}
-              tag={tag}
-              // On the save's own day every row is past, and none is marked.
-              at={row.day > day ? "later" : row.day === day && day !== end ? "now" : "past"}
-              areas={opened ? areaAt(row.day) : null}
-              tabbable={row.id === tabbable}
-              onActive={setActive}
-              onMap={onMap}
-              {...events}
-            />
-          );
-        })}
-      </table>
+        <table
+          className="block w-full text-sm tabular-nums"
+          aria-label="Changes of the land"
+          onKeyDown={onKeyDown}
+        >
+          {/* A phone scrolls the sheet's body, whose padding is above the head. */}
+          <thead className="sticky -top-4 z-10 block bg-white md:top-0 dark:bg-slate-900">
+            <tr
+              className={cx(
+                COLUMNS,
+                "h-8 items-center border-b border-gray-300 text-left dark:border-gray-600",
+              )}
+            >
+              {head("day", "Date")}
+              <th scope="col" className="px-2 font-semibold max-md:pl-0">
+                Country
+              </th>
+              <th scope="col" className="max-md:hidden">
+                <span className="sr-only">How</span>
+              </th>
+              {head("provinces", "Provinces", "text-right")}
+              {head(
+                "development",
+                `Dev ${dateFromDayNumber(end).year}`,
+                "text-right max-md:hidden",
+              )}
+            </tr>
+          </thead>
+          {rows.map((row) => {
+            const opened = open.has(row.id);
+            return (
+              <Row
+                key={row.id}
+                row={row}
+                tag={tag}
+                // On the save's own day every row is past, and none is marked.
+                at={row.day > day ? "later" : row.day === day && day !== end ? "now" : "past"}
+                areas={opened ? areaAt(row.day) : null}
+                tabbable={row.id === tabbable}
+                onActive={setActive}
+                onMap={onMap}
+                {...events}
+              />
+            );
+          })}
+        </table>
+      </div>
+      {development && <Development {...development} year={dateFromDayNumber(end).year} />}
     </div>
+  );
+}
+
+/** What the development of the ledger's land is made of, in the open save whatever the day. */
+function Development({ held, former, year }: LandDevelopment & { year: number }) {
+  if (!held && !former) return null;
+  const parts = held
+    ? [
+        held.start && `${formatInt(held.start)} at start`,
+        held.founding && `${formatInt(held.founding)} at founding`,
+        held.acquired && `${formatInt(held.acquired)} acquired`,
+        `${formatInt(held.developed)} developed`,
+      ].filter(Boolean)
+    : [`${formatInt(former)} developed in former land`];
+  return (
+    <p className="shrink-0 text-[13px] leading-5 tabular-nums max-md:order-first max-md:pb-2 md:grid md:h-9 md:grid-cols-[7rem_minmax(0,1fr)_auto] md:items-center md:border-t md:border-gray-300 md:text-sm md:dark:border-gray-600">
+      <span className="font-semibold max-md:mr-2 max-md:text-sm md:px-2">Dev {year}</span>{" "}
+      {held && (
+        <span className="font-semibold max-md:mr-2 max-md:text-sm md:order-last md:px-2">
+          {formatInt(held.total)}
+        </span>
+      )}{" "}
+      <span className="md:px-2">
+        {parts.map((part, i) => (
+          <Fragment key={part}>
+            {i > 0 && " · "}
+            <span className="whitespace-nowrap">{part}</span>
+          </Fragment>
+        ))}
+        {held && former !== 0 && (
+          <>
+            , <span className="whitespace-nowrap">{formatInt(former)} more in former land</span>
+          </>
+        )}
+      </span>
+    </p>
   );
 }
 

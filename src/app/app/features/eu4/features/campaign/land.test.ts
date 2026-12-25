@@ -1,6 +1,14 @@
 import { expect, it } from "vitest";
 import type { CountryLand, LandChange, LandHow, LocalizedTag } from "@/wasm/wasm_eu4";
-import { landCauses, landCsv, landLayers, landModel, landOn, ledgerRows } from "./land";
+import {
+  landCauses,
+  landCsv,
+  landDevelopment,
+  landLayers,
+  landModel,
+  landOn,
+  ledgerRows,
+} from "./land";
 import type { LandSort } from "./land";
 import type { LaneWar } from "./wars";
 import { dayNumber, parseDate } from "@/features/timeline/date";
@@ -43,6 +51,7 @@ const land: CountryLand = {
     area: undefined,
     startDevelopment: 3,
     development: id,
+    developed: 1,
   })),
 };
 const war = (from: string, to: string | null): LaneWar => ({
@@ -103,6 +112,26 @@ it("gives each row the development of its provinces, lost since or not", () => {
   expect(rows.map((x) => x.development)).toEqual([5, 5 + 6, 30, 5 + 6 + 7 + 8]);
 });
 
+it("splits the development of each province once, however often it came", () => {
+  // 1 came back from a subject and 5 was taken twice; 6 and 30 are gone.
+  expect(landDevelopment(model, null)).toEqual({
+    held: { start: 1, founding: 0, acquired: 77, developed: 8, total: 86 },
+    former: 2,
+  });
+  const lost = landLayers(model, "origin").gone.find((x) => x.id === "gone LostInWar")!;
+  expect(landDevelopment(model, lost)).toEqual({
+    held: { start: 0, founding: 0, acquired: 4, developed: 1, total: 5 },
+    former: 1,
+  });
+  const given = landLayers(model, "origin").gone.find((x) => x.id === "gone GivenAway")!;
+  expect(landDevelopment(model, given)).toEqual({ held: null, former: 1 });
+});
+
+it("has no split when the save does not record who developed the land", () => {
+  const provinces = land.provinces.map((x) => ({ ...x, developed: undefined }));
+  expect(landDevelopment(landModel({ ...land, provinces }, wars), null)).toBeNull();
+});
+
 it("finds the war of a peace by its days, among wars of one name", () => {
   const rows = ledgerRows(model, null, byDay).filter((x) => x.other?.tag === "MAM");
   expect(rows.map((x) => x.war)).toEqual([wars[2], wars[1], null, wars[0]]);
@@ -152,8 +181,8 @@ it("names the large countries, and a small one only when it is alone", () => {
 it("narrows the ledger to the land of a layer, and exports what it lists", () => {
   const settled = landLayers(model, "origin").held.find((x) => x.id === "held Settled")!;
   expect(landCsv(ledgerRows(model, settled, byDay), day("1500-01-01"))).toBe(
-    "date,change,how,country,war,province,area,development 1500-01-01\n" +
-      "1452-01-01,gained,Settled,,,P20,,20\n",
+    "date,change,how,country,war,province,area,development 1500-01-01,developed\n" +
+      "1452-01-01,gained,Settled,,,P20,,20,1\n",
   );
   // Land once taken from the Mamluks, with the row of its loss.
   const taken = landLayers(model, "country").held.find((x) => x.id === "held MAM")!;

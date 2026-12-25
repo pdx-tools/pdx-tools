@@ -1476,6 +1476,9 @@ pub struct LandProvince {
     pub start_development: f32,
     /// In the save, whoever owns it
     pub development: f32,
+    /// Development that the country added, with points or by events, less
+    /// what events took. None before 1.30, which does not record it.
+    pub developed: Option<f32>,
 }
 
 #[derive(Debug, Serialize)]

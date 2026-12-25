@@ -61,6 +61,12 @@ export function CampaignHelp({ figure }: { figure: FigureId }) {
             enemies in a war that ended between them that day. Development is as the open save has
             it.
           </p>
+          <p>
+            Acquired is what land was worth on the day it came. Developed is what the country added
+            while it held the land, with points or by events, less what events took. Saves before
+            1.30 do not record it. Land lost and regained, saves of 1.31 and countries that shared a
+            tag are less exact.
+          </p>
         </>
       ) : (
         <>

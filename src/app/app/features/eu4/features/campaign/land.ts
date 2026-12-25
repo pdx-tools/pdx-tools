@@ -256,6 +256,49 @@ export function ledgerRows(model: LandModel, layer: LandLayer | null, sort: Land
   );
 }
 
+/** What the development in the open save is made of, of land that the country has then. */
+export type LandDevelopment = {
+  /** Null when the country has none of the land. */
+  held: {
+    /** What the land was worth on the day it came, by the start, the founding or any other way. */
+    start: number;
+    founding: number;
+    acquired: number;
+    /** What the country added since. */
+    developed: number;
+    total: number;
+  } | null;
+  /** What the country added to land that it no longer has. */
+  former: number;
+};
+
+/**
+ * The development of the land, with a layer only that of the land that was
+ * ever in it. Null when the save does not record who developed it. Each
+ * province counts once, unlike in the ledger, which lists it for each change.
+ */
+export function landDevelopment(model: LandModel, layer: LandLayer | null): LandDevelopment | null {
+  const land = layer && new Set(layer.stays.map((x) => x.province));
+  const last = (stays: readonly Stay[]) =>
+    stays.filter((x) => x.to === Infinity && (!land || land.has(x.province)));
+  let former = 0;
+  for (const { province } of last(model.gone.stays)) {
+    if (province.developed === undefined) return null;
+    former += province.developed;
+  }
+  const stays = last(model.held.stays);
+  const held = { start: 0, founding: 0, acquired: 0, developed: 0, total: 0 };
+  for (const { province, row } of stays) {
+    if (province.developed === undefined) return null;
+    const { cause } = row;
+    const part = cause === "Start" ? "start" : cause === "Founding" ? "founding" : "acquired";
+    held[part] += province.development - province.developed;
+    held.developed += province.developed;
+    held.total += province.development;
+  }
+  return { held: stays.length ? held : null, former };
+}
+
 /** The ledger as it is sorted, one line for each province of each row. */
 export function landCsv(rows: readonly LedgerRow[], saveDay: number): string {
   const date = (day: number) => formatIsoDate(dateFromDayNumber(day));
@@ -269,6 +312,7 @@ export function landCsv(rows: readonly LedgerRow[], saveDay: number): string {
       x.name,
       x.area?.name ?? "",
       x.development,
+      x.developed ?? "",
     ]),
   );
   const head = [
@@ -280,6 +324,7 @@ export function landCsv(rows: readonly LedgerRow[], saveDay: number): string {
     "province",
     "area",
     `development ${date(saveDay)}`,
+    "developed",
   ];
   return [head, ...lines].map(csvLine).join("");
 }
