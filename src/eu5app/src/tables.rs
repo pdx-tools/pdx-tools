@@ -611,6 +611,26 @@ pub struct MarketGoodDetail {
     pub history: Vec<f64>,
 }
 
+/// What the buyers of some markets paid for a good on average, month by month.
+///
+/// The units bought last month weigh the prices of every month, so that only prices move
+/// the average, and not where people buy. A market that opened within these years has no
+/// earlier prices. Each month is therefore compared with the one before it over the markets
+/// that have both, back from the last month. A new market so changes the average with its
+/// prices from then on, and does not make it jump when it opens.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub struct PriceHistory {
+    /// Good row.
+    pub good: u32,
+    /// Units bought last month.
+    pub units: f64,
+    /// Ducats a unit, ten years at most, oldest first. The last is that of the save, and
+    /// the first that of the oldest market.
+    pub price: Vec<f64>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase")]

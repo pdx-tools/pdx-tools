@@ -23,6 +23,7 @@ import type { Good, Market, TradeModel } from "./figures";
 import { carriedIn, pricesOf } from "./flows";
 import { TradesWith } from "./Partners";
 import { share, SHORT, shortTotal, useTrade } from "./parts";
+import { PriceChart } from "./PriceChart";
 import { RgoScatter } from "./RgoScatter";
 
 /** One market as a whole, whatever the selection is */
@@ -73,6 +74,7 @@ type Body = { model: TradeModel; market: Market };
 function Goods({ model, market }: Body) {
   const { tables } = model;
   useSet("market", `${market.row} goods`);
+  const markets = useMemo(() => [market], [market]);
   const { goods, lackColumns, columns } = useMemo(() => {
     const { trade } = tables;
     const priceIn = pricesOf(trade);
@@ -103,28 +105,30 @@ function Goods({ model, market }: Body) {
       { key: "price", head: "Price", form: "price", w: 3, value: price },
       { key: "base", head: "% of base price", form: "percent", w: 2, value: ofBase },
     ];
-    const goods = goodsOf(trade, [market]).filter(
+    const goods = goodsOf(trade, markets).filter(
       ({ made, demanded, surplus }) => made > 0 || demanded > 0 || surplus > 0,
     );
     return { goods, lackColumns, columns };
-  }, [tables, market]);
+  }, [tables, market, markets]);
   const shortages = useMemo(() => goods.filter(({ short }) => short >= 0.05), [goods]);
 
   return (
     <Columns>
+      <DataTable
+        rows={shortages}
+        columns={lackColumns}
+        sort={{ key: "short" }}
+        noun="goods"
+        subject="good"
+        first={5}
+        other
+        empty="No shortages."
+      />
+      <PriceChart trade={tables.trade} markets={markets} market={market.row} />
       <div className="grid gap-y-[22px]">
-        <DataTable
-          rows={shortages}
-          columns={lackColumns}
-          sort={{ key: "short" }}
-          noun="goods"
-          first={5}
-          other
-          empty="No shortages."
-        />
-        <DataTable rows={goods} columns={columns} sort={{ key: "output" }} other />
+        <DataTable rows={goods} columns={columns} sort={{ key: "output" }} subject="good" other />
+        <TradesWith model={model} market={market.row} />
       </div>
-      <TradesWith model={model} market={market.row} />
     </Columns>
   );
 }

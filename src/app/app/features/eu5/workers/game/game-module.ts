@@ -24,6 +24,7 @@ import type { Columns, Scope, TableName, Tables } from "../../tables/types";
 import type {
   CountryDetail,
   MarketGoodDetail,
+  PriceHistory,
   SelectionKind,
   SelectionOp,
   MapMode,
@@ -635,6 +636,8 @@ const loadSaveInner = async (
     getCountryDetail: (countryRow: number): CountryDetail => app.country_detail(countryRow),
     getMarketGoodDetail: (marketRow: number, goodRow: number): MarketGoodDetail | null =>
       app.market_good_detail(marketRow, goodRow) ?? null,
+    getPriceHistories: (marketRows: readonly number[]): PriceHistory[] =>
+      app.price_histories(Uint32Array.from(marketRows)),
 
     getCarriedSelection: () => captureSelection(app, countryIndex),
     restoreCampaignView: async (carry: Eu5Carry) => {

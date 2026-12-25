@@ -9,9 +9,12 @@ import { useLeftState } from "./nav";
 
 export type SubjectKind = "country" | "location" | "market";
 
+/** What a row or a mark is about. A good has no land on the map. */
+export type RowKind = SubjectKind | "good";
+
 /** A subject by its row in the table of its kind */
 export interface SubjectRow {
-  kind: SubjectKind;
+  kind: RowKind;
   row: number;
 }
 
@@ -91,15 +94,15 @@ export const setActions = {
 };
 
 /** Whether this row is under the pointer or the focus, in any part of the panel */
-export const useLit = (kind: SubjectKind | undefined, row: number) =>
+export const useLit = (kind: RowKind | undefined, row: number) =>
   usePanelSet(({ lit }) => lit !== null && lit.kind === kind && lit.row === row);
 
 /** The lit row of this kind, or null */
-export const useLitRow = (kind: SubjectKind | undefined): number | null =>
+export const useLitRow = (kind: RowKind | undefined): number | null =>
   usePanelSet(({ lit }) => (lit !== null && lit.kind === kind ? lit.row : null));
 
 /** What a drag left of this kind, or null for all */
-export const useNarrowed = (kind: SubjectKind | undefined): Narrowed | null =>
+export const useNarrowed = (kind: RowKind | undefined): Narrowed | null =>
   usePanelSet((set) => (set.kind === kind ? set.narrowed : null));
 
 /**
@@ -134,7 +137,8 @@ export function followSet(
 ): () => void {
   const paint = ({ kind, narrowed }: PanelSet) =>
     map.narrow(kind && narrowed && map.land(kind, narrowed.rows));
-  const light = ({ lit }: PanelSet) => highlight(lit && map.target(lit.kind, lit.row));
+  const light = ({ lit }: PanelSet) =>
+    highlight(lit && lit.kind !== "good" ? map.target(lit.kind, lit.row) : null);
   const update = (set: PanelSet, before: PanelSet) => {
     if (set.narrowed !== before.narrowed) paint(set);
     if (set.lit !== before.lit) light(set);

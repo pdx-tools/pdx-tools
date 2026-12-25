@@ -4,7 +4,8 @@
 use crate::{Eu5App, MapChangeData, into_ts, map_change_ts, vec_into_ts};
 use eu5app::entity_profile::{CountryRef, MarketRef};
 use eu5app::tables::{
-    CountryDetail, FormerCountry, Hegemon, MarketGoodDetail, ReligionRef, ScopeKind, War,
+    CountryDetail, FormerCountry, Hegemon, MarketGoodDetail, PriceHistory, ReligionRef, ScopeKind,
+    War,
 };
 use eu5app::{GoodRef, tables};
 use eu5save::models::MarketId;
@@ -318,6 +319,15 @@ impl Eu5App {
             .ok_or_else(|| JsError::new("no market in this row"))?;
         let detail = self.app().market_good_detail(market, good_row);
         detail.map(into_ts).transpose()
+    }
+
+    /// What the buyers of these markets paid together in the last ten years.
+    pub fn price_histories(&self, market_rows: &[u32]) -> Result<Vec<Ts<PriceHistory>>, JsError> {
+        let markets: Vec<_> = market_rows
+            .iter()
+            .filter_map(|&row| self.app().market_at_row(row))
+            .collect();
+        vec_into_ts(self.app().price_histories(&markets))
     }
 
     /// Wash out all but these locations, or show the whole map again. The

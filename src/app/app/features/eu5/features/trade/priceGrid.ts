@@ -1,5 +1,5 @@
 import type { Tables } from "../../tables";
-import type { Good, Market, TradeModel } from "./figures";
+import type { Good, Market } from "./figures";
 
 const MARKETS = 30;
 const GOODS = 16;
@@ -26,12 +26,12 @@ export function priceGrid(
   trade: Tables["trade"],
   markets: readonly Market[],
   world: readonly Good[],
-  { paid, own, players }: Pick<TradeModel, "paid"> & { own: number | null; players: boolean },
+  { own, players }: { own: number | null; players: boolean },
 ): PriceGrid {
   const ratios = new Map<number, number>();
   const pair = (market: number, good: number) => market * trade.goods.length + good;
   trade.market.forEach((market, i) => {
-    const mean = paid[trade.good[i]];
+    const mean = world[trade.good[i]].paid;
     if (mean && trade.supply[i] > 0 && trade.demand[i] > 0 && trade.price[i] > 0)
       ratios.set(pair(market, trade.good[i]), trade.price[i] / mean);
   });

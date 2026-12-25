@@ -51,11 +51,11 @@ function World({ model, good }: { model: TradeModel; good: number }) {
   const narrowed = useNarrowed("market");
   const open = useOpen();
   const ownCountry = useOwnCountry(model.tables.countries, model.scope);
-  const { tables, scope, markets, inScope, world, average, paid } = model;
+  const { tables, scope, markets, inScope, world, average } = model;
   const { trade, countries, countryGoods } = tables;
   const own = largestMarket(inScope, ownCountry);
   const { key, name } = trade.goods[good];
-  const price = paid[good];
+  const price = world[good].paid;
 
   const { traders, chosen, over, making } = useMemo(() => {
     const inside = new Set(inScope.map(({ row }) => row));

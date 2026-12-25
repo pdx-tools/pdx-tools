@@ -37,7 +37,7 @@ const ROWS = 10;
 
 /** Shows the price of a good on the map in the Markets mode, for as long as its page is open. */
 export function usePriceMap(
-  { tables: { trade }, markets, paid }: TradeModel,
+  { tables: { trade }, markets, world }: TradeModel,
   good: number,
   /** In the whole world */
   traders: readonly Trader[],
@@ -47,7 +47,7 @@ export function usePriceMap(
   const { commands } = useEu5Engine();
   const isMarkets = useEu5MapMode() === "markets";
   const { name } = trade.goods[good];
-  const average = paid[good];
+  const average = world[good].paid;
   useEffect(() => {
     if (!isMarkets || !average) return;
     const tableOf = (title: string, units: (trader: Trader) => number): OverlayTable => ({

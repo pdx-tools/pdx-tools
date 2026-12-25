@@ -238,7 +238,13 @@ type MapEngine = Awaited<ReturnType<MapWorker["createMapEngine"]>>;
 /** Reads of the open save. */
 export type SaveQueries = Pick<
   SaveEngine,
-  "getTable" | "getScope" | "getCountryDetail" | "getMarketGoodDetail" | "searchEntities" | "melt"
+  | "getTable"
+  | "getScope"
+  | "getCountryDetail"
+  | "getMarketGoodDetail"
+  | "getPriceHistories"
+  | "searchEntities"
+  | "melt"
 >;
 
 /** Changes to the selection, focus and highlight of the open save. */

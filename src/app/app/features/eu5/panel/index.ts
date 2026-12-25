@@ -38,7 +38,7 @@ export { PanelMapProvider } from "./PanelMapProvider";
 export { PanelProvider, useKept, useOpen, usePanelNav, useScrollPlace } from "./nav";
 export { ChartAndTable, Columns, Panel, Say, Section, Stacks, Waiting } from "./Panel";
 export type { Rank, Total } from "./Panel";
-export { besideTable, MarkPlot, ReadLine, usePlace } from "./MarkPlot";
+export { besideTable, MarkPlot, ReadLine, useNameWidth, usePlace } from "./MarkPlot";
 export type { Key, PlotMark } from "./MarkPlot";
 export { layered, Scatter } from "./Scatter";
 export { axisFloor, median, scaleOf, step } from "./scale";

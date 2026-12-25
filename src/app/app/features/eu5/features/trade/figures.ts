@@ -44,6 +44,11 @@ export interface Good {
   imports: number;
   /** The market row that lacks most of it, in ducats, or null */
   mostShort: number | null;
+  /**
+   * What buyers paid for a unit on average, or null where nobody bought it. What is made
+   * cheaply and not sold is not in it.
+   */
+  paid: number | null;
 }
 
 /** What a country makes and trades with. Money is ducats of last month. */
@@ -139,8 +144,11 @@ export function goodsOf(trade: Tables["trade"], markets: readonly { row: number 
     exports: 0,
     imports: 0,
     mostShort: null,
+    paid: null,
   }));
   const most = largest(goods.length);
+  const taken = new Float64Array(goods.length);
+  const bought = new Float64Array(goods.length);
   trade.good.forEach((row, i) => {
     if (!inside.has(trade.market[i])) return;
     const good = goods[row];
@@ -155,8 +163,14 @@ export function goodsOf(trade: Tables["trade"], markets: readonly { row: number 
     good.exports += trade.exported[i] * price;
     good.imports += trade.imported[i] * price;
     most.see(row, trade.market[i], trade.short[i] * price);
+    taken[row] += trade.taken[i];
+    bought[row] += trade.taken[i] * price;
   });
-  return goods.map((good) => ({ ...good, mostShort: most.keys[good.row] }));
+  return goods.map((good) => ({
+    ...good,
+    mostShort: most.keys[good.row],
+    paid: taken[good.row] > 0 ? bought[good.row] / taken[good.row] : null,
+  }));
 }
 
 /** Every country, by its row */
@@ -211,8 +225,6 @@ export interface TradeModel {
   world: Good[];
   /** The world's average price of each good by the units made */
   average: (number | null)[];
-  /** What the world's buyers paid for each good on average. What is made cheaply and not sold is not in it. */
-  paid: (number | null)[];
 }
 
 export function tradeModel(tables: TradeTables, scope: Scope): TradeModel {
@@ -226,7 +238,6 @@ export function tradeModel(tables: TradeTables, scope: Scope): TradeModel {
     visited: byCountry(scope) || scope.kind === "world" ? markets : inScope,
     world: goodsOf(tables.trade, markets),
     average: averagePrices(tables.trade, tables.trade.made),
-    paid: averagePrices(tables.trade, tables.trade.taken),
   };
 }
 
@@ -238,6 +249,8 @@ export interface GoodRow {
   surplus: number;
   /** The country row that makes most of it, or null */
   maker: number | null;
+  /** What the buyers in the markets of the scope paid for a unit on average */
+  paid: number | null;
 }
 
 /** The save records what a country makes as a whole, and not what each part of its land does. */
@@ -270,6 +283,7 @@ export function goodRows(
       output: own ? units[good.row] * (average[good.row] ?? 0) : good.output,
       surplus: good.surplus,
       maker: makers[good.row].country,
+      paid: good.paid,
     }))
     .filter(({ row, units }) => units > 0 || goods[row].demanded > 0);
 }

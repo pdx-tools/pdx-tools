@@ -36,6 +36,7 @@ import {
   useTrade,
   WHOLE_MARKETS,
 } from "./parts";
+import { PriceChart } from "./PriceChart";
 import { priceGrid } from "./priceGrid";
 
 /** Under this many markets a grid shows no more than the table. */
@@ -79,7 +80,7 @@ export function MarketsPanel() {
 
 function Goods({ model }: { model: TradeModel }) {
   useSet("market", "goods");
-  const { tables, scope, markets, inScope, world, paid } = model;
+  const { tables, scope, markets, inScope, world } = model;
   const { shortages, goods, lackColumns, columns } = useMemo(() => {
     const { trade, countries } = tables;
     const over = goodsOf(trade, inScope);
@@ -118,7 +119,7 @@ function Goods({ model }: { model: TradeModel }) {
       goodColumn(trade, {
         head: "Goods",
         unit: "ducats",
-        help: "% of base price: what the world’s buyers paid on average, against the base price.",
+        help: "% of base price: what buyers paid on average, against the base price.",
       }),
       ...(knowsMakers(model) && (isWorld || scope.countries.length > 1)
         ? [
@@ -155,8 +156,8 @@ function Goods({ model }: { model: TradeModel }) {
         key: "base",
         head: "% of base price",
         form: "percent",
-        w: isWorld ? 1 : 3,
-        value: (good) => share(paid[good.row], trade.basePrice[good.row]),
+        w: 1,
+        value: (good) => share(good.paid, trade.basePrice[good.row]),
       },
       ...(isWorld
         ? []
@@ -176,7 +177,7 @@ function Goods({ model }: { model: TradeModel }) {
       lackColumns,
       columns,
     };
-  }, [model, tables, scope, markets, inScope, world, paid]);
+  }, [model, tables, scope, markets, inScope, world]);
 
   return (
     <Columns>
@@ -185,11 +186,13 @@ function Goods({ model }: { model: TradeModel }) {
         columns={lackColumns}
         sort={{ key: "short" }}
         noun="goods"
+        subject="good"
         first={5}
         other
         empty={inScope.length === 0 ? "No market has its center here." : "No shortages."}
       />
-      <DataTable rows={goods} columns={columns} sort={{ key: "output" }} other />
+      <PriceChart trade={tables.trade} markets={inScope} />
+      <DataTable rows={goods} columns={columns} sort={{ key: "output" }} subject="good" other />
     </Columns>
   );
 }
@@ -500,7 +503,6 @@ function Prices({ model, own }: { model: TradeModel; own: number | null }) {
   const grid = useMemo(
     () =>
       priceGrid(tables.trade, inScope, model.world, {
-        paid: model.paid,
         own,
         players: scope.kind === "players",
       }),

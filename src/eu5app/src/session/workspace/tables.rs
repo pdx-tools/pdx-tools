@@ -10,12 +10,13 @@ use crate::selection::{SelectionSet, SelectionTarget};
 use crate::tables::{
     BuildingTable, CountryGoodsTable, CountryTable, ESTATES, FlowTable, FormerCountry,
     GoodBreakdownEntry, Hegemon, HegemonKind, LocationTable, MarketGoodDetail, NONE,
-    OwnershipTable, PopTable, PopulationChangeTable, RecordTable, ReligionRef, Scope, ScopeKind,
-    TradeTable, UNKNOWN,
+    OwnershipTable, PopTable, PopulationChangeTable, PriceHistory, RecordTable, ReligionRef, Scope,
+    ScopeKind, TradeTable, UNKNOWN,
 };
 use eu5save::Eu5Date;
-use eu5save::models::{BStr, EstateKind, Location, PopulationChangeCause, ReligionId};
+use eu5save::models::{BStr, EstateKind, Location, MarketGood, PopulationChangeCause, ReligionId};
 use jomini::common::PdsDate;
+use std::collections::BTreeMap;
 use std::hash::Hash;
 
 /// The year in which every campaign begins, and the yearly records with it.
@@ -471,6 +472,49 @@ impl Eu5Workspace<'_> {
             history: good.history.to_vec(),
         })
     }
+
+    /// The goods that were bought in these markets last month.
+    pub fn price_histories(&self, markets: &[MarketId]) -> Vec<PriceHistory> {
+        let good_rows = self.production_table().good_rows();
+        let mut bought: BTreeMap<u32, Vec<&MarketGood<'_>>> = BTreeMap::new();
+        let markets = markets
+            .iter()
+            .filter_map(|&id| self.gamestate.market_manager.get(id));
+        for good in markets.flat_map(|market| market.goods) {
+            if good.total_taken > 0.0 && good.price > 0.0 {
+                let row = good_rows[good.good.to_str()];
+                bought.entry(row).or_default().push(good);
+            }
+        }
+        let histories = bought.into_iter().map(|(good, cells)| PriceHistory {
+            good,
+            units: cells.iter().map(|cell| cell.total_taken).sum(),
+            price: average_history(cells.iter().map(|cell| (cell.total_taken, cell.history))),
+        });
+        histories.collect()
+    }
+}
+
+/// See [`PriceHistory`]. Each market has its units and its prices, oldest first.
+fn average_history<'a>(markets: impl Iterator<Item = (f64, &'a [f64])> + Clone) -> Vec<f64> {
+    let months = markets.clone().map(|(_, prices)| prices.len()).max();
+    // The ducats paid `back` months before the last, in the markets with a price `with` months before it
+    let paid = |back: usize, with: usize| -> f64 {
+        let open = markets.clone().filter(|(_, prices)| prices.len() > with);
+        open.map(|(units, prices)| units * prices[prices.len() - 1 - back])
+            .sum()
+    };
+    let units: f64 = markets.clone().map(|(units, _)| units).sum();
+    let mut average = paid(0, 0) / units;
+    let mut history = Vec::new();
+    for back in 0..months.unwrap_or(0) {
+        if back > 0 {
+            average *= paid(back, back) / paid(back - 1, back);
+        }
+        history.push(average);
+    }
+    history.reverse();
+    history
 }
 
 /// A date as [`crate::tables`] counts days.
@@ -875,6 +919,12 @@ mod tests {
     use arena_serde::{Arena, ArenaDeserialize};
     use eu5save::models::Locations;
     use jomini::{TextDeserializer, Utf8Encoding};
+
+    #[test]
+    fn a_new_market_does_not_bend_the_prices_before_it() {
+        let markets: [(f64, &[f64]); 2] = [(1.0, &[1.0, 2.0, 2.0]), (3.0, &[6.0])];
+        assert_eq!(average_history(markets.into_iter()), [2.5, 5.0, 5.0]);
+    }
 
     #[test]
     fn the_last_change_of_owner_completes_the_history() {

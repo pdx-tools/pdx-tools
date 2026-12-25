@@ -15,7 +15,7 @@ import { Quiet, vanishing } from "./names";
 import { useKept } from "./nav";
 import { ShowAll } from "./ShowAll";
 import { scrollBox, setActions, useLit, useNarrowed } from "./set";
-import type { SubjectKind } from "./set";
+import type { RowKind } from "./set";
 import { nextOrder, orderOf, orderRows, placesOf, sumRows, viewOf } from "./tableModel";
 import type { Column, Order, Sort } from "./tableModel";
 
@@ -30,7 +30,7 @@ export interface DataTableProps<R extends { row: number }> {
   /** What several rows are called, where the title does not say it: "goods" under Shortages */
   noun?: string;
   /** The rows are of this kind: they light their land, and narrow with the set of their kind. */
-  subject?: SubjectKind;
+  subject?: RowKind;
   /** The sum of all rows; a narrowed table with Other has it too */
   total?: boolean;
   /** A row for what is folded away */
@@ -639,7 +639,7 @@ function Row({
   line: string | null;
   width: number;
   row: number;
-  subject?: SubjectKind;
+  subject?: RowKind;
   own: boolean;
   remove?: () => void;
   /** The name for a reader who hears it */

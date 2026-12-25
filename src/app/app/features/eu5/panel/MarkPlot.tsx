@@ -115,7 +115,7 @@ export function nameWidth(text: string, strong: boolean): number {
 }
 
 /** The width of a name in px; another function once the font is there, so that names are placed again */
-function useNameWidth() {
+export function useNameWidth() {
   const [measure, setMeasure] = useState(
     () => (text: string, strong: boolean) => nameWidth(text, strong),
   );
