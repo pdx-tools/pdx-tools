@@ -83,6 +83,9 @@ pub struct CountryTable {
     pub player: Vec<String>,
     /// The most men that the manpower pool can hold.
     pub max_manpower: Vec<f64>,
+    /// Men now in the standing regiments: no levies and no hired companies. A
+    /// regiment on loan counts for its owner.
+    pub regulars: Vec<f64>,
     /// Row of [`PopTable::religions`].
     pub state_religion: Vec<u32>,
     /// Location row.

@@ -38,7 +38,7 @@ export { PanelMapProvider } from "./PanelMapProvider";
 export { PanelProvider, useKept, useOpen, usePanelNav, useScrollPlace } from "./nav";
 export { ChartAndTable, Columns, Panel, Say, Section, Stacks, Waiting } from "./Panel";
 export type { Rank, Total } from "./Panel";
-export { MarkPlot } from "./MarkPlot";
+export { besideTable, MarkPlot, ReadLine, usePlace } from "./MarkPlot";
 export type { Key, PlotMark } from "./MarkPlot";
 export { layered, Scatter } from "./Scatter";
 export { axisFloor, median, scaleOf, step } from "./scale";
@@ -56,7 +56,7 @@ export {
 } from "./scope";
 export { middleDecade, Multiples, Series } from "./Series";
 export type { SeriesLine } from "./Series";
-export { setActions, useNarrowed, useSet } from "./set";
+export { setActions, useLitRow, useNarrowed, useSet } from "./set";
 export { ShadedGrid } from "./ShadedGrid";
 export type { Head } from "./ShadedGrid";
 export { Strip } from "./Strip";

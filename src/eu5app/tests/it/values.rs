@@ -634,6 +634,12 @@ pub fn poland_1455_has_its_records(ws: &mut Eu5Workspace, localization: &Localiz
     });
     assert_eq!(hungary, (48, 32_797.0, 0));
     assert_eq!(pale, (19, 8_690.0, 16));
+    // All men of the Pale are levies, but for the two regiments that it lends to England.
+    let regulars = |id: u32| {
+        let row = countries.id.iter().position(|&x| x == id).unwrap();
+        countries.regulars[row].round()
+    };
+    assert_eq!([regulars(312), regulars(1961)], [1_400.0, 5_744.0]);
 
     // The desire is the subject's own, and Poland has none.
     let subjects = detail(1961).subjects;

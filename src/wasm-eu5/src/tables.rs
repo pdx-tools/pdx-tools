@@ -95,6 +95,7 @@ table! {
         great_power_rank as greatPowerRank: Uint32Array,
         player: Vec<String>,
         max_manpower as maxManpower: Float64Array,
+        regulars: Float64Array,
         state_religion as stateReligion: Uint32Array,
         capital: Uint32Array,
         overlord: Uint32Array,

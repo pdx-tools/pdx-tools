@@ -581,6 +581,14 @@ impl Eu5Presenter<'_, '_> {
             .iter()
             .filter_map(|estate| Some(((estate.country, estate.kind), estate.paid_taxes?)))
             .collect();
+        // Hired companies belong to a country of the game's own.
+        let mut regulars: FxHashMap<CountryId, f64> = FxHashMap::default();
+        for unit in game.subunit_manager.database.values() {
+            let is_army = |kind: BStr| kind.to_str().starts_with("a_");
+            if unit.levies.is_empty() && unit.unit_type.is_some_and(is_army) {
+                *regulars.entry(unit.owner).or_default() += unit.strength * POP_SIZE_SCALE;
+            }
+        }
         let mut table = CountryTable {
             great_power_points_recorded: points_recorded,
             ..Default::default()
@@ -633,6 +641,8 @@ impl Eu5Presenter<'_, '_> {
             table
                 .max_manpower
                 .push(living(country.max_manpower * POP_SIZE_SCALE));
+            let men = regulars.get(&entry.id()).copied().unwrap_or(0.0);
+            table.regulars.push(living(men));
             let religion = country.primary_religion;
             table
                 .state_religion

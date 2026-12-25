@@ -2,13 +2,13 @@ import { useMemo } from "react";
 import { yearOf } from "@/features/timeline/date";
 import type { RelationKind, Subject } from "@/wasm/wasm_eu5";
 import {
+  ChartAndTable,
   Columns,
   countryColumn,
   CountryName,
   countryText,
   DataTable,
   Facts,
-  figure,
   NameLink,
   NOT_RECORDED,
   Quiet,
@@ -25,6 +25,7 @@ import type { CountryTab, DetailTab } from "./CountryPanel";
 import { tiesOf, warsOf } from "./figures";
 import type { Tie } from "./figures";
 import type { World } from "./parts";
+import { SubjectColumns } from "./SubjectColumns";
 
 export function DiplomacyTab({ world, row, detail }: DetailTab) {
   useSet("country", row);
@@ -38,31 +39,39 @@ export function DiplomacyTab({ world, row, detail }: DetailTab) {
   if (wars.length + ties.length + subjects.length + detail.rivals.length === 0)
     return <Say>No wars, relations, subjects or rivals.</Say>;
   const relations = ties.length > 0 && <Relations world={world} ties={ties} />;
+  const rivals = detail.rivals.length > 0 && (
+    <Facts
+      title="Rivals"
+      rows={[
+        {
+          label: "Rivals",
+          value: (
+            <span className="flex flex-wrap justify-end gap-x-3.5">
+              {detail.rivals.map((country) => (
+                <span key={country} className="flex items-center gap-[7px]">
+                  <CountryName country={countries.refs[country]} row={country} size="xs" />
+                </span>
+              ))}
+            </span>
+          ),
+        },
+      ]}
+    />
+  );
+  const chart = subjects.length > 0 && (
+    <SubjectColumns world={world} overlord={row} subjects={subjects} />
+  );
+  const table = subjects.length > 0 && <Subjects world={world} subjects={subjects} />;
+  if (chart && wars.length === 0)
+    return <ChartAndTable chart={chart} table={table} after={rivals} under={relations} />;
   return (
     <Columns>
       {wars.length > 0 ? <Wars world={world} row={row} wars={wars} /> : relations}
       <div className="grid gap-y-[22px]">
+        {chart}
+        {table}
         {wars.length > 0 && relations}
-        {subjects.length > 0 && <Subjects world={world} subjects={subjects} />}
-        {detail.rivals.length > 0 && (
-          <Facts
-            title="Rivals"
-            rows={[
-              {
-                label: "Rivals",
-                value: (
-                  <span className="flex flex-wrap justify-end gap-x-3.5">
-                    {detail.rivals.map((country) => (
-                      <span key={country} className="flex items-center gap-[7px]">
-                        <CountryName country={countries.refs[country]} row={country} size="xs" />
-                      </span>
-                    ))}
-                  </span>
-                ),
-              },
-            ]}
-          />
-        )}
+        {rivals}
       </div>
     </Columns>
   );
@@ -204,6 +213,8 @@ function Subjects({ world: { countries, land }, subjects }: { world: World; subj
     () => subjects.map((subject) => ({ ...subject, row: subject.country })),
     [subjects],
   );
+  // Most saves have it for a few subjects, if for any.
+  const hasDesire = subjects.some(({ libertyDesire }) => libertyDesire !== undefined);
   const columns: Column<(typeof rows)[number]>[] = [
     {
       key: "name",
@@ -211,15 +222,14 @@ function Subjects({ world: { countries, land }, subjects }: { world: World; subj
       form: "text",
       w: 1,
       value: ({ row }) => countries.refs[row].country.name,
-      cell: ({ row, subjectType, annexingSince, libertyDesire = 0 }) => (
+      cell: ({ row, subjectType, annexingSince }) => (
         <>
           <CountryName country={countries.refs[row]} row={row} />
-          <Quiet more={annexingSince !== undefined && ` since ${yearOf(annexingSince)}`}>
-            {subjectType}
-            {/* Most have none, and the save then leaves it out. */}
-            {libertyDesire >= 0.05 && `, ${figure(libertyDesire / 100, "percent")} liberty desire`}
-            {annexingSince !== undefined && ", being annexed"}
-          </Quiet>
+          {annexingSince === undefined ? (
+            <Quiet>{subjectType}</Quiet>
+          ) : (
+            <Quiet more={` since ${yearOf(annexingSince)}, ${subjectType}`}>being annexed</Quiet>
+          )}
         </>
       ),
     },
@@ -227,9 +237,21 @@ function Subjects({ world: { countries, land }, subjects }: { world: World; subj
       key: "since",
       head: "Since",
       form: "year",
-      w: 2,
+      w: 3,
       value: ({ since }) => (since === undefined ? null : yearOf(since)),
     },
+    ...(hasDesire
+      ? ([
+          {
+            key: "desire",
+            head: "Liberty desire",
+            form: "percent",
+            w: 2,
+            value: ({ libertyDesire }) =>
+              libertyDesire === undefined ? null : libertyDesire / 100,
+          },
+        ] satisfies Column<(typeof rows)[number]>[])
+      : []),
     {
       key: "effective",
       head: "Eff. dev.",
@@ -243,8 +265,24 @@ function Subjects({ world: { countries, land }, subjects }: { world: World; subj
       key: "income",
       head: "Income",
       form: "ducats",
-      w: 3,
+      w: hasDesire ? 3 : 2,
       value: ({ row }) => countries.income[row],
+      sum: "add",
+    },
+    {
+      key: "manpower",
+      head: "Max manpower",
+      form: "people",
+      w: 1,
+      value: ({ row }) => countries.maxManpower[row],
+      sum: "add",
+    },
+    {
+      key: "regulars",
+      head: "Regulars",
+      form: "people",
+      w: 1,
+      value: ({ row }) => countries.regulars[row],
       sum: "add",
     },
   ];
