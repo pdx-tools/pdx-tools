@@ -70,7 +70,7 @@ it("closes the war over the country drawer when a country is picked, the drawer 
   const settings = {} as Init["settings"];
   const store = await createEu4Store({ store: null, save, map, settings });
   const { actions } = store.getState();
-  const war = "French Conquest of Lëtzebuerg";
+  const war = { name: "French Conquest of Lëtzebuerg", tag: "FRA" };
 
   // A flag in the report, even the drawer's own country, shows the drawer
   actions.setSelectedTag("FRA");

@@ -111,7 +111,7 @@ function FiguresSheet() {
         <Sheet.Title className="sr-only">{CAMPAIGN_SHEET_NAME}</Sheet.Title>
         <CampaignHelpSheet figure={figure} />
       </Sheet.Header>
-      <Sheet.Body data-sheet-body className="flex flex-1 flex-col px-4 pt-4">
+      <Sheet.Body className="flex flex-1 flex-col px-4 pt-4">
         {/* No taller than the body, so a figure can fill it; a longer one scrolls the body. */}
         <div className="min-h-0 flex-1 basis-0">
           <CampaignHistory figure={figure} busy={figure !== requested} campaign={campaign} />

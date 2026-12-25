@@ -91,8 +91,11 @@ export type Eu4State = Eu4StateProps & {
   showMapModeBorders: boolean;
   selectedTag: string;
   countryDrawerVisible: boolean;
-  /** The war whose report is open over the country drawer. A campaign step closes it. */
-  countryWar: string | null;
+  /**
+   * The war whose report is open over the country drawer, from the side of the
+   * tag that the country had in it. A campaign step closes it.
+   */
+  countryWar: { name: string; tag: string } | null;
   /** The world charts drawer. A campaign step keeps it. */
   charts: ChartDrawer;
   /** The campaign sheet: watching and every save of the campaign. A campaign step keeps it. */
@@ -127,7 +130,7 @@ export type Eu4State = Eu4StateProps & {
   expandInfrastructureCosts: ReadonlyMap<CountryTag, number>;
   actions: {
     setCountryDrawer: (open: boolean) => void;
-    setCountryWar: (war: string | null) => void;
+    setCountryWar: (war: Eu4State["countryWar"]) => void;
     setCharts: (charts: Partial<ChartDrawer>) => void;
     setCampaignSheet: (sheet: Partial<CampaignSheet>) => void;
     setHealth: (view: Partial<HealthView>) => void;

@@ -74,7 +74,10 @@ export function LandFigure({
   const day = dateEnabledMapMode(useEu4MapMode()) ? start + requested : end;
   const store = useEu4Context();
   const { showMapDay, returnToPresent, setCountryWar } = useEu4Actions();
-  const onWar = useCallback((war: LaneWar) => setCountryWar(war.name), [setCountryWar]);
+  const onWar = useCallback(
+    ({ name, tag }: LaneWar) => setCountryWar({ name, tag }),
+    [setCountryWar],
+  );
   // The store whose day the figure moved, and gives back when it goes or follows another
   // country. Another save has another store, at its own date.
   const moved = useRef<Eu4Store | null>(null);
@@ -113,6 +116,10 @@ export function LandFigure({
   const onMap = useProvinceOnMap();
   const [pointed, setPointed] = useState<number | null>(null);
   const scope = useRef<HTMLDivElement>(null);
+  // On a phone the ledger scrolls with the sheet, so another country starts at the sheet's top.
+  useLayoutEffect(() => {
+    scope.current?.closest("[data-sheet-body]")?.scrollTo({ top: 0 });
+  }, [tag]);
   /** Back to the open save's day, with every row closed. */
   const present = () => {
     setOpened({ model, rows: NONE_OPEN });

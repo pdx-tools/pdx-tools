@@ -76,7 +76,8 @@ function OwnedProvinces({ tag }: { tag: string }) {
 
 function CountryLand({
   tag,
-  ...figure
+  head,
+  view,
 }: Pick<React.ComponentProps<typeof LandFigure>, "head" | "view"> & { tag: string }) {
   const { data, error } = useEu4Worker(
     useCallback(
@@ -99,10 +100,17 @@ function CountryLand({
   if (error) {
     return (
       <div className="flex flex-col gap-4">
-        {figure.head(null)}
+        {head(null)}
         <Alert.Error msg={error} />
       </div>
     );
   }
-  return <LandFigure {...figure} country={country ?? null} />;
+  return (
+    <LandFigure
+      // The CSV has the selected country's name.
+      head={(csv) => head(country?.tag === tag ? csv : null)}
+      view={view}
+      country={country ?? null}
+    />
+  );
 }
