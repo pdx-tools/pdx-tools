@@ -15,9 +15,9 @@ const NAMES = 5;
 /** A drag has to go this far into a block to take it, in parts of the plot. */
 const TOUCH = 0.007;
 
-const IMPORT = "Must import";
-const EXPORT = "Can export";
-type Side = typeof IMPORT | typeof EXPORT;
+const DEFICIT = "Deficit";
+const SURPLUS = "Surplus";
+type Side = typeof DEFICIT | typeof SURPLUS;
 
 /** A market on one side of the zero, between two numbers of units from it */
 interface Block {
@@ -28,13 +28,12 @@ interface Block {
 }
 
 /**
- * The markets that must import a good at the left of the zero and those that can export it at
- * the right, each side from the dearest to the cheapest and each block as wide as its units.
- * A market with a need and units to spare stands on both sides.
+ * The markets with a deficit of a good at the left of the zero and those with a surplus at the
+ * right, each side from the dearest to the cheapest and each block as wide as its units.
  */
 function blocksOf(traders: readonly Trader[]): Block[] {
   const dearFirst = traders.toSorted((a, b) => b.price - a.price);
-  let at = -traders.reduce((sum, { need }) => sum + need, 0);
+  let at = -traders.reduce((sum, { deficit }) => sum + deficit, 0);
   const sideOf = (side: Side, units: (trader: Trader) => number) =>
     dearFirst
       .filter((trader) => units(trader) > 0)
@@ -43,10 +42,13 @@ function blocksOf(traders: readonly Trader[]): Block[] {
         at += units(trader);
         return { trader, side, from, to: at };
       });
-  return [...sideOf(IMPORT, ({ need }) => need), ...sideOf(EXPORT, ({ spare }) => spare)];
+  return [
+    ...sideOf(DEFICIT, ({ deficit }) => deficit),
+    ...sideOf(SURPLUS, ({ surplus }) => surplus),
+  ];
 }
 
-/** Where a good is dear and where it is cheap, and how much each market there needs or can spare */
+/** Where a good is dear and where it is cheap, and what each market there lacks or has over */
 export function PriceProfile({
   traders,
   chosen,
@@ -80,12 +82,12 @@ export function PriceProfile({
     });
     const inside = new Set(chosen.map(({ row }) => row));
     const drawn = blocks.map(({ trader, side, from, to }) => {
-      const { row, price, need, spare, short } = trader;
+      const { row, price, deficit, surplus, short } = trader;
       const block = { from: at(from), to: at(to), color: priceTone(price / average) };
       const figures = [
-        spare > 0
-          ? `can export ${figure(spare, "amount")}`
-          : `must import ${figure(need, "amount")}`,
+        surplus > 0
+          ? `surplus ${figure(surplus, "amount")}`
+          : `deficit ${figure(deficit, "amount")}`,
         short > 0 && `${figure(short, "amount")} short`,
         `${figure(price, "price")} ducats`,
       ];
@@ -99,7 +101,7 @@ export function PriceProfile({
         own: row === own,
         figures: figures.filter(Boolean).join(" \u00b7 "),
       };
-      return { mark, block, side, price, short: at(from + short) };
+      return { mark, block, side, price, short: at(Math.min(from + short, to)) };
     });
     const whole = `of ${formatInt(chosen.length)} markets`;
     const endOf = (side: Side): Key => ({
@@ -113,10 +115,10 @@ export function PriceProfile({
       leaders(chosen, NAMES, units).map((row) =>
         drawn.find((d) => d.side === side && d.mark.row === row),
       );
-    const spared = largest(EXPORT, ({ spare }) => spare);
+    const over = largest(SURPLUS, ({ surplus }) => surplus);
     // Both sides in turn, so that the narrow one has a name too
-    const wishes = largest(IMPORT, ({ need }) => need)
-      .flatMap((needed, i) => [needed, spared[i]])
+    const wishes = largest(DEFICIT, ({ deficit }) => deficit)
+      .flatMap((lacking, i) => [lacking, over[i]])
       .flatMap((d) => d?.mark ?? []);
     const every = step(span, 6);
     const xTicks = [];
@@ -132,7 +134,7 @@ export function PriceProfile({
         wishes,
       ),
       wishes,
-      ends: [endOf(IMPORT), endOf(EXPORT)] as const,
+      ends: [endOf(DEFICIT), endOf(SURPLUS)] as const,
       xTicks,
       yTicks: prices.ticks.map((value) => ({ at: prices.at(value), text: tick(value, "price") })),
       rules: [0, prices.at(average)],
@@ -144,7 +146,7 @@ export function PriceProfile({
   const ownNote =
     own !== null &&
     !chosen.some(({ row }) => row === own) &&
-    `${name(own)} needs none and has none to spare`;
+    `${name(own)} has no deficit or surplus`;
   const part =
     chosen.length < traders.length &&
     `${formatInt(chosen.length)} of ${formatInt(traders.length)} markets`;
@@ -153,7 +155,7 @@ export function PriceProfile({
   return (
     <MarkPlot
       subject="market"
-      title="Need and units to spare by price"
+      title="Deficit and surplus by price"
       yTitle="Price, ducats"
       ends={plot.ends}
       marks={plot.marks}
@@ -205,7 +207,7 @@ export function PriceProfile({
             <path
               className="fill-ink"
               d={drawn
-                .filter(({ side }) => side === IMPORT)
+                .filter(({ side }) => side === DEFICIT)
                 .map(({ block, short }) => `M${block.from} 0H${short}V1H${block.from}Z`)
                 .join("")}
             />

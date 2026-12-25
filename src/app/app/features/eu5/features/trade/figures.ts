@@ -340,20 +340,17 @@ export interface Trader {
   made: number;
   /** What did not come of all that was asked for, except by traders and construction */
   short: number;
-  /**
-   * What has to come from elsewhere: what is asked for and not made here, or what was short if
-   * that is more. A market that sold what it made can be short and have units to spare.
-   */
-  need: number;
-  /** What is made here and not asked for */
-  spare: number;
+  /** What is asked for beyond what is made here, before trade */
+  deficit: number;
+  /** What is made here beyond what is asked for, before trade. A market that sold it can still be short. */
+  surplus: number;
   price: number;
 }
 
 /** Fewer units than this read as none. */
 const TRACE = 0.05;
 
-/** The markets with a price for a good that have a need of it or units to spare */
+/** The markets with a price for a good that do not make just what they ask for */
 export function tradersOf(
   {
     market,
@@ -372,11 +369,11 @@ export function tradersOf(
       row: market[i],
       made: made[i],
       short: units(short[i]),
-      need: units(Math.max(asked[i] - made[i], short[i])),
-      spare: units(made[i] - asked[i]),
+      deficit: units(asked[i] - made[i]),
+      surplus: units(made[i] - asked[i]),
       price: price[i],
     }))
-    .filter(({ need, spare }) => need > 0 || spare > 0);
+    .filter(({ deficit, surplus }) => deficit > 0 || surplus > 0);
 }
 
 /** What the save's kinds of supply and demand are called */

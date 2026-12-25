@@ -79,8 +79,11 @@ function World({ model, good }: { model: TradeModel; good: number }) {
   const isShort = over.shortUnits >= 0.005 * over.asked && over.shortUnits > 0;
 
   const nameOf = useCallback((row: number) => markets[row].ref.market.name, [markets]);
-  const { importers, exporters } = useMemo(() => {
-    const units = (key: "need" | "spare" | "made" | "short", head: string): Column<Trader> => ({
+  const { lacking, spare } = useMemo(() => {
+    const units = (
+      key: "deficit" | "surplus" | "made" | "short",
+      head: string,
+    ): Column<Trader> => ({
       key,
       head,
       form: "amount",
@@ -99,22 +102,28 @@ function World({ model, good }: { model: TradeModel; good: number }) {
       marketGoodColumn<Trader>(
         markets,
         good,
-        { head, unit: "units", help },
+        { head, help },
         price === null ? undefined : (trader) => priceTone(trader.price / price),
       );
     const help = [
-      "What a market asks for and does not make, or is short of if that is more.",
+      "Deficit and surplus: output against demand in a market, before trade.",
       isShort && SHORT,
       !isWorld && WHOLE_MARKETS,
     ];
     return {
-      importers: [
-        names("Must import", help.filter(Boolean).join(" ")),
-        units("need", "Need"),
+      lacking: [
+        names("Deficit", help.filter(Boolean).join(" ")),
+        units("deficit", "Units"),
         ...(isShort ? [units("short", "Short")] : []),
         priced,
       ],
-      exporters: [names("Can export"), units("spare", "To spare"), units("made", "Made"), priced],
+      spare: [
+        names("Surplus"),
+        units("surplus", "Units"),
+        units("made", "Made"),
+        ...(isShort ? [{ ...units("short", "Short"), w: 2 as const }] : []),
+        priced,
+      ],
     };
   }, [markets, good, price, isWorld, isShort]);
 
@@ -154,7 +163,7 @@ function World({ model, good }: { model: TradeModel; good: number }) {
   const ducatsMade = `ducats made${ofCountries ? " on own land" : ""} last month`;
   const ofBase = share(price, trade.basePrice[good]);
 
-  const marketTable = (columns: Column<Trader>[], key: "need" | "spare") => {
+  const marketTable = (columns: Column<Trader>[], key: "deficit" | "surplus") => {
     const rows = chosen.filter((trader) => trader[key] > 0);
     // A drag over one side leaves none of the other.
     if (narrowed && !rows.some(({ row }) => narrowed.rows.has(row))) return null;
@@ -225,8 +234,8 @@ function World({ model, good }: { model: TradeModel; good: number }) {
           />
         )}
         <div className="grid gap-y-[22px]">
-          {marketTable(importers, "need")}
-          {marketTable(exporters, "spare")}
+          {marketTable(lacking, "deficit")}
+          {marketTable(spare, "surplus")}
         </div>
       </Columns>
       <Columns>

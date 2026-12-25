@@ -11,10 +11,12 @@ const trade = {
   price: Float32Array.from([1, 2, 1]),
 };
 
-test("a market that is short of what it sold has a need and units to spare", () => {
+test("a market that is short of what it sold still has a surplus", () => {
   const traders = tradersOf(trade, 0);
-  expect(traders.map(({ row, need, spare }) => [row, need, spare])).toEqual([
-    [0, 14, 14],
-    [1, 15, 0],
-  ]);
+  expect(traders.map(({ row, deficit, surplus, short }) => [row, deficit, surplus, short])).toEqual(
+    [
+      [0, 0, 14, 14],
+      [1, 15, 0, 4],
+    ],
+  );
 });

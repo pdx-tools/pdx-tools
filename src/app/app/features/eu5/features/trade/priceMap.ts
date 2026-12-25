@@ -69,8 +69,8 @@ export function usePriceMap(
       caption: {
         title: `${name} price`,
         body: {
-          leftTable: tableOf("Must import", ({ need }) => need),
-          rightTable: tableOf("Can export", ({ spare }) => spare),
+          leftTable: tableOf("Deficit", ({ deficit }) => deficit),
+          rightTable: tableOf("Surplus", ({ surplus }) => surplus),
           maxRows: ROWS,
         },
       },
