@@ -11,7 +11,6 @@ import { mapLink } from "@/features/eu4/hooks/useProvinceOnMap";
 import type { useProvinceOnMap } from "@/features/eu4/hooks/useProvinceOnMap";
 import { dateFromDayNumber } from "@/features/timeline/date";
 import { abbreviateInt, formatInt } from "@/lib/format";
-import type { LandProvince } from "@/wasm/wasm_eu4";
 import { dateText, landCauses } from "./land";
 import type { LandDevelopment, LandSort, LedgerRow } from "./land";
 import { signed } from "./mana";
@@ -37,7 +36,6 @@ export function LandLedger({
   end,
   open,
   tag,
-  areaAt,
   onMap,
   scroller,
   ...events
@@ -54,8 +52,6 @@ export function LandLedger({
   open: ReadonlySet<number>;
   /** The followed country, whose flag the land of the start has. */
   tag: string;
-  /** How many provinces of each area the country held on a day, by the area's key. */
-  areaAt: (day: number) => ReadonlyMap<string, number>;
   onMap: ReturnType<typeof useProvinceOnMap>;
   scroller: RefObject<HTMLDivElement | null>;
 }) {
@@ -136,7 +132,6 @@ export function LandLedger({
             </tr>
           </thead>
           {rows.map((row) => {
-            const opened = open.has(row.id);
             return (
               <Row
                 key={row.id}
@@ -144,7 +139,7 @@ export function LandLedger({
                 tag={tag}
                 // On the save's own day every row is past, and none is marked.
                 at={row.day > day ? "later" : row.day === day && day !== end ? "now" : "past"}
-                areas={opened ? areaAt(row.day) : null}
+                opened={open.has(row.id)}
                 tabbable={row.id === tabbable}
                 onActive={setActive}
                 onMap={onMap}
@@ -199,7 +194,7 @@ const Row = memo(function Row({
   row,
   tag,
   at,
-  areas,
+  opened,
   tabbable,
   onActive,
   onMap,
@@ -212,8 +207,7 @@ const Row = memo(function Row({
   tag: string;
   /** Where the row is from the day that the map shows. */
   at: "past" | "now" | "later";
-  /** The provinces held in each area on the row's day, of an opened row. */
-  areas: ReadonlyMap<string, number> | null;
+  opened: boolean;
   tabbable: boolean;
   onActive: (id: number) => void;
   onMap: ReturnType<typeof useProvinceOnMap>;
@@ -226,7 +220,7 @@ const Row = memo(function Row({
   const count = row.provinces.length;
   const change = start ? formatInt(count) : signed(side === "held" ? count : -count);
   // An opened row names its war below.
-  const how = start || (areas && war) ? "" : (war?.name ?? label);
+  const how = start || (opened && war) ? "" : (war?.name ?? label);
   const cut = war ? how.lastIndexOf(" ") + 1 : 0;
   const cell = "relative truncate px-2 max-md:pl-0";
   const muted = at === "later" ? undefined : "text-gray-600 dark:text-gray-300";
@@ -269,7 +263,7 @@ const Row = memo(function Row({
         <td>
           <button
             type="button"
-            aria-expanded={areas !== null}
+            aria-expanded={opened}
             aria-label={[dateText(row.day), name, change, !start && (war?.name ?? label)]
               .filter(Boolean)
               .join(", ")}
@@ -305,12 +299,11 @@ const Row = memo(function Row({
         <td className={cx(cell, "text-right max-md:col-start-3 max-md:row-start-1")}>{change}</td>
         <td className={cx(cell, "text-right max-md:hidden")}>{formatInt(development)}</td>
       </tr>
-      {areas && (
+      {opened && (
         <tr className="block">
           <td className="block px-2 pt-0.5 pb-3 text-[13px] max-md:px-0 md:pl-[7.5rem]">
             <Provinces
               row={row}
-              held={areas}
               onMap={onMap}
               tabIndex={tabIndex}
               onPoint={onPoint}
@@ -323,28 +316,18 @@ const Row = memo(function Row({
   );
 });
 
-/**
- * The provinces of a row by area, with how much of the area the country held
- * once the day was over, and each province's development in the open save.
- */
+/** The provinces of a row, after the war that moved them. */
 function Provinces({
   row,
-  held,
   onMap,
   tabIndex,
   onPoint,
   onWar,
 }: Pick<RowEvents, "onPoint" | "onWar"> & {
   row: LedgerRow;
-  held: ReadonlyMap<string, number>;
   onMap: ReturnType<typeof useProvinceOnMap>;
   tabIndex: number;
 }) {
-  const areas = new Map<string, LandProvince[]>();
-  for (const province of row.provinces) {
-    const key = province.area?.key ?? "";
-    areas.set(key, [...(areas.get(key) ?? []), province]);
-  }
   const { war } = row;
   const yearOf = (day: number) => dateFromDayNumber(day).year;
   return (
@@ -366,43 +349,23 @@ function Provinces({
           men lost
         </p>
       )}
-      <dl className="grid max-w-[35rem] grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3.5 gap-y-1 md:gap-y-px">
-        {[...areas]
-          .sort((a, b) => b[1].length - a[1].length)
-          .map(([key, provinces]) => {
-            const { area } = provinces[0];
-            return (
-              <div key={key} className="contents">
-                <dt className="whitespace-nowrap">
-                  {area?.name}
-                  {area && (
-                    <span className="ml-1 text-xs text-gray-500 dark:text-slate-400">
-                      {held.get(key) ?? 0} of {area.provinces}
-                    </span>
-                  )}
-                </dt>
-                <dd className="text-gray-600 dark:text-gray-300">
-                  {provinces
-                    .toSorted((a, b) => b.development - a.development)
-                    .map((x, i) => (
-                      <span key={x.id}>
-                        {i > 0 && ", "}
-                        <button
-                          type="button"
-                          tabIndex={tabIndex}
-                          {...mapLink(onMap, [x.id])}
-                          onMouseLeave={() => onPoint(row)}
-                        >
-                          {x.name}
-                        </button>
-                        {` ${formatInt(x.development)}`}
-                      </span>
-                    ))}
-                </dd>
-              </div>
-            );
-          })}
-      </dl>
+      <p className="max-w-[35rem] text-gray-600 dark:text-gray-300">
+        {row.provinces
+          .toSorted((a, b) => a.name.localeCompare(b.name))
+          .map((x, i) => (
+            <span key={x.id}>
+              {i > 0 && ", "}
+              <button
+                type="button"
+                tabIndex={tabIndex}
+                {...mapLink(onMap, [x.id])}
+                onMouseLeave={() => onPoint(row)}
+              >
+                {x.name}
+              </button>
+            </span>
+          ))}
+      </p>
     </>
   );
 }

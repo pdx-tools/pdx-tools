@@ -290,9 +290,11 @@ export function landDevelopment(model: LandModel, layer: LandLayer | null): Land
   const held = { start: 0, founding: 0, acquired: 0, developed: 0, total: 0 };
   for (const { province, row } of stays) {
     if (province.developed === undefined) return null;
-    const { cause } = row;
-    const part = cause === "Start" ? "start" : cause === "Founding" ? "founding" : "acquired";
-    held[part] += province.development - province.developed;
+    // What a subject added to land of the start before it gave it back is acquired.
+    const start = row.cause === "Start" ? province.startDevelopment : 0;
+    held.start += start;
+    held[row.cause === "Founding" ? "founding" : "acquired"] +=
+      province.development - province.developed - start;
     held.developed += province.developed;
     held.total += province.development;
   }
@@ -310,7 +312,6 @@ export function landCsv(rows: readonly LedgerRow[], saveDay: number): string {
       row.other?.name ?? "",
       row.war?.name ?? "",
       x.name,
-      x.area?.name ?? "",
       x.development,
       x.developed ?? "",
     ]),
@@ -322,7 +323,6 @@ export function landCsv(rows: readonly LedgerRow[], saveDay: number): string {
     "country",
     "war",
     "province",
-    "area",
     `development ${date(saveDay)}`,
     "developed",
   ];

@@ -317,14 +317,6 @@ export function Land({
             end={end}
             open={open}
             tag={tag!}
-            areaAt={(day) => {
-              const held = new Map<string, number>();
-              for (const { province, from, to } of model.held.stays) {
-                const key = province.area?.key;
-                if (key && from <= day && day < to) held.set(key, (held.get(key) ?? 0) + 1);
-              }
-              return held;
-            }}
             onMap={onMap}
             scroller={ledger}
             onPress={onPress}

@@ -91,17 +91,6 @@ pub struct ProvinceItem {
     pub in_hre: bool,
 }
 
-/// An area of the game data, and how many land provinces it has, as wasteland
-/// and water hold none.
-#[derive(Serialize, Debug, Clone)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[serde(rename_all = "camelCase")]
-pub struct ProvinceGroup {
-    pub key: String,
-    pub name: String,
-    pub provinces: usize,
-}
-
 #[derive(Serialize, Debug, Clone)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase")]
@@ -1472,7 +1461,6 @@ pub enum LandHow {
 pub struct LandProvince {
     pub id: ProvinceId,
     pub name: String,
-    pub area: Option<ProvinceGroup>,
     pub start_development: f32,
     /// In the save, whoever owns it
     pub development: f32,
