@@ -1,8 +1,8 @@
 @import "tailwindcss";
 @import "./atlas.css";
 
-/* The theme owner sets data-theme on <html> from the reader's choice or the
-   system, so `dark:` follows the same choice as the atlas tokens. */
+/* The theme owner sets data-theme on <html>, so `dark:` follows the same
+   scheme as the atlas tokens. */
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 @theme inline {

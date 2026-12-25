@@ -19,7 +19,6 @@ import { WhatsNewButton } from "@/features/whats-new/WhatsNewButton";
 import { WhatsNewDrawer } from "@/features/whats-new/WhatsNewDrawer";
 import { WhatsNewBanner } from "@/features/whats-new/WhatsNewBanner";
 import { useWhatsNew } from "@/features/whats-new/useWhatsNew";
-import { ThemeSwitch } from "@/components/atlas/ThemeSwitch";
 
 /** One row of a header menu: a title, and an optional line that says what is behind it. */
 // `items-start!` wins over the `items-center` that the menu link style sets.
@@ -87,21 +86,9 @@ function SiteMenuLink({
 }
 
 /**
- * The site's theme switch on the header, which is always night: the switch
- * takes the night's paper and ink whatever the page shows.
- */
-function HeaderThemeSwitch({ className }: { className?: string }) {
-  return (
-    <div data-theme="dark" className={cx("border border-rule", className)}>
-      <ThemeSwitch />
-    </div>
-  );
-}
-
-/**
  * The about menu, in two groups: what there is to read on this site, and
- * where the people behind it are. The changelog and the theme hide on wide
- * screens, where the header shows "What's New" and the theme beside the menus.
+ * where the people behind it are. The changelog hides on wide screens,
+ * where the header shows "What's New" beside the menus.
  */
 const AboutContent = () => (
   <NavigationMenu.Content className="bg-slate-900 p-3">
@@ -118,11 +105,6 @@ const AboutContent = () => (
         <ExternalMenuLink href="https://github.com/pdx-tools/pdx-tools">GitHub</ExternalMenuLink>
         <ExternalMenuLink href="https://github.com/sponsors/nickbabcock">Donate</ExternalMenuLink>
       </MenuGroup>
-      <div className="col-span-2 mt-2 lg:hidden">
-        <MenuGroup label="Theme">
-          <HeaderThemeSwitch className="mx-3 flex w-max" />
-        </MenuGroup>
-      </div>
     </div>
   </NavigationMenu.Content>
 );
@@ -197,8 +179,6 @@ const HeaderMenu = () => {
         <div className="hidden lg:block">
           <WhatsNewMenuItem />
         </div>
-
-        <HeaderThemeSwitch className="hidden lg:flex" />
 
         {session.id === undefined ? (
           <SignInButtons />

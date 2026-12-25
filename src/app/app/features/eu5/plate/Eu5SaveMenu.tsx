@@ -55,7 +55,7 @@ export function Eu5SaveMenu({ addSaves }: { addSaves: AddEu5Saves }) {
         <MenuRule />
         <div className="flex items-center justify-between px-3 py-1">
           <span className="text-sm">Theme</span>
-          <ThemeSwitch words className="border border-edge" />
+          <ThemeSwitch />
         </div>
         {/* A phone has no keys. */}
         {!phone && (
