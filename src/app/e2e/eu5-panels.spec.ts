@@ -130,5 +130,7 @@ test("an older save says what it does not record, and no panel of it fails", asy
   await search(page, "Norway", /Norway$/);
   await expect(inset.getByRole("row", { name: "Expenses last month" })).toContainText("26.6");
   await inset.getByRole("tab", { name: "Goods" }).click();
-  await expect(inset.getByText("Saves from before patch 1.3 do not record what each country makes.")).toBeVisible();
+  await expect(
+    inset.getByText("Saves from before patch 1.3 do not record what each country makes."),
+  ).toBeVisible();
 });
