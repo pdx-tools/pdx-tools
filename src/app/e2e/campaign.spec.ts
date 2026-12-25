@@ -600,9 +600,10 @@ test("EU4 campaign figures stay on screen through a switch, and the CSV is of th
   ]);
   const distribution = await read(after);
   expect(distribution.distribution).toBe(true);
-  expect(distribution.text).toMatch(
-    /^development,provinces 1444-11-11,provinces \d{4}-\d\d-\d\d\n/,
-  );
+  const [head, ...groups] = distribution.text.trim().split("\n");
+  expect(head).toMatch(/^development,provinces 1444-11-11,provinces \d{4}-\d\d-\d\d$/);
+  // The Ottomans own 90 provinces in the open save.
+  expect(groups.reduce((sum, line) => sum + Number(line.split(",").at(-1)), 0)).toBe(90);
 });
 
 test("EU4 country details show the land of a country, also of one that is gone", async ({

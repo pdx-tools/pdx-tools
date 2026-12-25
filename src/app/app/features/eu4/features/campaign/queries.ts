@@ -33,19 +33,17 @@ export const chartCountriesQuery = (campaignId: string, save: number, filter: Co
   });
 
 /** The wars of a country, by the tag it holds in the open save, which keeps every war. */
-export const countryWarsQuery = (save: number, tag: string | null) =>
+export const countryWarsQuery = (save: number, tag: string) =>
   queryOptions({
     queryKey: ["eu4-country-wars", save, tag] as const,
-    queryFn: async (): Promise<LaneWar[]> => {
-      if (tag === null) return [];
-      try {
-        return laneWars(await getEu4Worker().eu4CountryWars(tag));
-      } catch (error) {
-        // Without its wars, the lane stays empty.
-        captureException(error, { tags: { msg: "campaign-wars" } });
-        return [];
-      }
-    },
+    queryFn: () =>
+      getEu4Worker()
+        .eu4CountryWars(tag)
+        .then(laneWars, (error: unknown): LaneWar[] => {
+          // Without its wars, the lane stays empty.
+          captureException(error, { tags: { msg: "campaign-wars" } });
+          return [];
+        }),
     ...kept,
   });
 
