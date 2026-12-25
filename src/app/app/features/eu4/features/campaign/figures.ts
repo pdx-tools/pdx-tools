@@ -1,6 +1,5 @@
 import type { CountryMetric } from "@/wasm/wasm_eu4";
 import { formatInt } from "@/lib/format";
-import type { LandView } from "./land";
 
 /** A figure that the campaign chart plots: one value for each save. */
 export type FigureId =
@@ -16,25 +15,15 @@ export type FigureId =
   | "world-autonomy-development"
   | "mana-use"
   | "mana-country"
-  | "mana-banked"
-  | "land-country"
-  | "land-origin";
+  | "mana-banked";
 
 /** The rows of the figure picker. */
-export type FamilyId =
-  | "development"
-  | "provinces"
-  | "core-income"
-  | "military"
-  | "casualties"
-  | "mana"
-  | "world";
+export type FamilyId = "development" | "core-income" | "military" | "casualties" | "mana" | "world";
 
-/** What a figure plots: a country metric, the world total, a mana view, where a country's
- * land came from, or its provinces by development. */
+/** What a figure plots: a country metric, the world total, a mana view, or a country's
+ * provinces by development. */
 export type FigureKind =
   | { kind: "country"; metric: CountryMetric }
-  | { kind: "land"; view: LandView }
   | { kind: "distribution" }
   | { kind: "world"; measure: "raw" | "autonomy" }
   | { kind: "mana"; view: "use" | "country" | "banked" };
@@ -150,22 +139,6 @@ export const campaignFigures: Record<FigureId, CampaignFigure> = {
   "mana-use": { option: "By use", title: "Mana by use", view: "use", ...mana },
   "mana-country": { option: "By country", title: "Mana spent", view: "country", ...mana },
   "mana-banked": { option: "Banked", title: "Banked mana", view: "banked", ...mana },
-  "land-country": {
-    option: "By country",
-    title: "Provinces by country",
-    unit: "provinces",
-    kind: "land",
-    view: "country",
-    ...plain,
-  },
-  "land-origin": {
-    option: "By origin",
-    title: "Provinces by origin",
-    unit: "provinces",
-    kind: "land",
-    view: "origin",
-    ...plain,
-  },
   "world-development": {
     option: "Raw",
     title: "World development",
@@ -196,11 +169,6 @@ export const families: readonly Family[] = [
     id: "development",
     title: "Development",
     figures: ["development", "autonomy-development", "development-distribution"],
-  },
-  {
-    id: "provinces",
-    title: "Provinces",
-    figures: ["land-country", "land-origin"],
   },
   { id: "core-income", title: "Core income", figures: ["core-income"] },
   { id: "military", title: "Military", figures: ["army", "navy", "max-manpower"] },

@@ -38,11 +38,9 @@ export function ChartRow({
   // The world total has no countries; a figure of one country lists the filter's in its menu.
   const filtered = figureShown.kind !== "world";
   const csvLabel =
-    figureShown.kind === "land"
-      ? "Download these provinces as CSV"
-      : figureShown.kind === "distribution"
-        ? "Download this distribution as CSV"
-        : "Download every figure as CSV";
+    figureShown.kind === "distribution"
+      ? "Download this distribution as CSV"
+      : "Download every figure as CSV";
   return (
     <div className="flex flex-wrap items-center gap-2">
       <Select value={family} onValueChange={(x: FamilyId) => setCampaignSheet({ family: x })}>

@@ -1,10 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { useVisualizationDispatch } from "@/components/viz";
-import {
-  useSideBarContainer,
-  useSideBarContainerRef,
-} from "@/features/eu4/components/SideBarContainer";
+import { useSideBarContainerRef } from "@/features/eu4/components/SideBarContainer";
 import { useProvinceOnMap } from "@/features/eu4/hooks/useProvinceOnMap";
 import {
   dateEnabledMapMode,
@@ -16,14 +12,11 @@ import {
   useEu4TimelineRequestedDay,
 } from "@/features/eu4/store";
 import type { Eu4Store } from "@/features/eu4/store/eu4Store";
-import type { AnalysisSelection } from "@/features/campaign/analysis/selection";
 import { SkipEndIcon } from "@/features/timeline/TimelineTransport";
 import { dateFromDayNumber, dayNumber } from "@/features/timeline/date";
-import { captureException } from "@/lib/captureException";
 import { isDarkMode } from "@/lib/dark";
-import type { ChartCountries, CountryLand } from "@/wasm/wasm_eu4";
-import { useFollowedCountry } from "./FollowedCountry";
-import { ChartDate } from "./HistoryHeader";
+import type { CountryLand } from "@/wasm/wasm_eu4";
+import { ChartDate } from "../../campaign/HistoryHeader";
 import { LandChart } from "./LandChart";
 import { LandLayerList, layerColors } from "./LandLayerList";
 import { LandLedger } from "./LandLedger";
@@ -38,48 +31,8 @@ import {
   stepAt,
 } from "./land";
 import type { LandLayer, LandSort, LandView, LedgerRow } from "./land";
-import type { Eu4Campaign } from "./useEu4Campaign";
-import { useCountryNames } from "./view";
-import type { LaneWar } from "./wars";
-
-/** The followed country's land since the start, with the menu that picks the country. */
-export function LandFigure({
-  campaign,
-  selection,
-  chart,
-  view,
-  foot,
-}: {
-  campaign: Eu4Campaign;
-  selection: AnalysisSelection;
-  chart: ChartCountries;
-  view: LandView;
-  foot: ReactNode;
-}) {
-  const { open, tag, color, land, wars, menu } = useFollowedCountry(campaign, selection, chart);
-
-  // The map moves to the followed country when the figure opens and when another one is
-  // followed, never in between, so it stays where the reader moved it.
-  const { panToTag } = useEu4Actions();
-  const sheet = useSideBarContainer();
-  const panned = useRef<string | null>(null);
-  useEffect(() => {
-    if (!tag || panned.current === tag) return;
-    panned.current = tag;
-    panToTag(tag, sheet.containerRef.current?.getBoundingClientRect().width).catch((error) =>
-      captureException(error, { tags: { msg: "province-pan" } }),
-    );
-  }, [tag, panToTag, sheet]);
-
-  return (
-    <Land
-      view={view}
-      menu={menu(open)}
-      country={tag && land ? { tag, color, land, wars } : null}
-      foot={foot}
-    />
-  );
-}
+import { useCountryNames } from "../../campaign/view";
+import type { LaneWar } from "../../campaign/wars";
 
 const NO_WARS: readonly LaneWar[] = [];
 const NONE_OPEN: ReadonlySet<number> = new Set();
@@ -89,17 +42,16 @@ const NO_LAYERS = { held: [], gone: [] };
  * A country's land as a stack of the lands it came from, over a ledger of
  * each change. The map, the stack and the ledger share one day, the map's.
  */
-export function Land({
+export function LandFigure({
+  head,
   view,
-  menu,
   country,
-  foot,
 }: {
+  /** The row above the figure, given what the CSV has. */
+  head: (csv: (() => string) | null) => ReactNode;
   view: LandView;
-  menu: ReactNode;
-  /** Null until one is followed, when the figure keeps its place. */
+  /** Null until it is read, when the figure keeps its place. */
   country: { tag: string; color: string; land: CountryLand; wars: readonly LaneWar[] } | null;
-  foot: ReactNode;
 }) {
   const tag = country?.tag ?? null;
   const color = country?.color ?? "#808080";
@@ -121,7 +73,8 @@ export function Land({
   const requested = useEu4TimelineRequestedDay();
   const day = dateEnabledMapMode(useEu4MapMode()) ? start + requested : end;
   const store = useEu4Context();
-  const { showMapDay, returnToPresent, setCampaignWar } = useEu4Actions();
+  const { showMapDay, returnToPresent, setCountryWar } = useEu4Actions();
+  const onWar = useCallback((war: LaneWar) => setCountryWar(war.name), [setCountryWar]);
   // The store whose day the figure moved, and gives back when it goes or follows another
   // country. Another save has another store, at its own date.
   const moved = useRef<Eu4Store | null>(null);
@@ -156,15 +109,6 @@ export function Land({
   const rows = useMemo(() => (model ? ledgerRows(model, picked, sort) : []), [model, picked, sort]);
   const development = useMemo(() => model && landDevelopment(model, picked), [model, picked]);
   const ledger = useRef<HTMLDivElement>(null);
-
-  const visualizationDispatch = useVisualizationDispatch();
-  useEffect(() => {
-    visualizationDispatch({
-      type: "update-csv-data",
-      getCsvData: async () => landCsv(rows, end),
-    });
-    return () => visualizationDispatch({ type: "update-csv-data", getCsvData: async () => "" });
-  }, [visualizationDispatch, rows, end]);
 
   const onMap = useProvinceOnMap();
   const [pointed, setPointed] = useState<number | null>(null);
@@ -246,17 +190,16 @@ export function Land({
   if (model?.rows.length === 0) {
     return (
       <div className="flex flex-col gap-3">
-        {menu}
+        {head(null)}
         <p className="text-sm text-gray-700 dark:text-gray-200">No land</p>
-        {foot}
       </div>
     );
   }
   return (
-    <div ref={scope} className="@container/sheet flex flex-col gap-3 md:min-h-0">
+    <div ref={scope} className="@container/sheet flex flex-col gap-3 md:h-full">
       <div className="flex min-h-0 flex-1 flex-col gap-3 md:grid md:grid-rows-[auto_minmax(8rem,1fr)] @[1600px]/sheet:grid-cols-[minmax(0,1fr)_780px] @[1600px]/sheet:grid-rows-1 @[1600px]/sheet:gap-x-6">
         <div className="flex min-h-0 flex-col gap-2">
-          {menu}
+          {head(model && (() => landCsv(rows, end)))}
           <div className="flex items-center gap-1.5 pt-1">
             <ChartDate date={dateFromDayNumber(day)} />
             {day !== end && (
@@ -288,6 +231,7 @@ export function Land({
                 setDay(day);
                 reveal(day);
               }}
+              onWar={onWar}
               onPoint={(layer, day) => onMap.hover(layer && landOn(layer.stays, day))}
             />
             {model && (
@@ -322,13 +266,12 @@ export function Land({
             onPress={onPress}
             onPoint={onPointRow}
             onFocus={onFocusRow}
-            onWar={setCampaignWar}
+            onWar={onWar}
           />
         ) : (
           <div className="grow" />
         )}
       </div>
-      {foot}
     </div>
   );
 }

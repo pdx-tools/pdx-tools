@@ -13,8 +13,8 @@ import { dateFromDayNumber } from "@/features/timeline/date";
 import { abbreviateInt, formatInt } from "@/lib/format";
 import { dateText, landCauses } from "./land";
 import type { LandDevelopment, LandSort, LedgerRow } from "./land";
-import { signed } from "./mana";
-import type { LaneWar } from "./wars";
+import { signed } from "../../campaign/mana";
+import type { LaneWar } from "../../campaign/wars";
 
 const COLUMNS =
   "grid grid-cols-[6.5rem_minmax(0,1fr)_5.75rem] md:grid-cols-[7rem_9.5rem_minmax(0,1fr)_6.25rem_6.25rem]";
@@ -26,7 +26,7 @@ type RowEvents = {
   onWar: (war: LaneWar) => void;
 };
 
-/** Each day that the followed country's land changed, by the other country and the cause. */
+/** Each day that the country's land changed, by the other country and the cause. */
 export function LandLedger({
   rows,
   development,
@@ -50,7 +50,7 @@ export function LandLedger({
   end: number;
   /** By row ID. */
   open: ReadonlySet<number>;
-  /** The followed country, whose flag the land of the start has. */
+  /** The country, whose flag the land of the start has. */
   tag: string;
   onMap: ReturnType<typeof useProvinceOnMap>;
   scroller: RefObject<HTMLDivElement | null>;
@@ -229,8 +229,8 @@ const Row = memo(function Row({
     <tbody
       className={cx(
         // Rows out of view are not laid out, as a conqueror has hundreds.
-        // The scroll keeps clear of the head and, on a phone, of the sheet's foot of up to two lines.
-        "block scroll-mt-8 border-b border-gray-200 [contain-intrinsic-size:auto_56px] [content-visibility:auto] max-md:scroll-mb-20 md:[contain-intrinsic-size:auto_32px] dark:border-gray-700",
+        // The scroll keeps clear of the head.
+        "block scroll-mt-8 border-b border-gray-200 [contain-intrinsic-size:auto_56px] [content-visibility:auto] md:[contain-intrinsic-size:auto_32px] dark:border-gray-700",
         at === "now" && "bg-gray-100 dark:bg-slate-800",
         at === "later" && "text-gray-500 dark:text-slate-400",
       )}

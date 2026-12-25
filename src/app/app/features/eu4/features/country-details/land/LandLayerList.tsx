@@ -4,7 +4,7 @@ import { categoryColors } from "@/features/eu4/utils/categoryColors";
 import { formatInt } from "@/lib/format";
 import { landCauses, layerName } from "./land";
 import type { LandLayer, LandLayers, LandView } from "./land";
-import type { CountryInfo } from "./model";
+import type { CountryInfo } from "../../campaign/model";
 
 /** A layer's color, and its edge a step from it, as borders on the map are, so that like colors part. */
 export type LayerColor = { fill: string; edge: string };
@@ -51,7 +51,7 @@ export function LandLayerList({
   layers: LandLayers;
   view: LandView;
   colors: ReadonlyMap<string, LayerColor>;
-  /** The followed country, whose flag the land of the start has. */
+  /** The country, whose flag the land of the start has. */
   tag: string;
   step: number;
   picked: LandLayer | null;

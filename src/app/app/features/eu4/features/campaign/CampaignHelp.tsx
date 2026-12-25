@@ -23,9 +23,6 @@ const definitions: Record<FigureId, string> = {
     "a country's mana spent since 1444 on the chosen use. Spend never goes down, so a line rises or stays flat.",
   "mana-banked":
     "a country's unspent mana of one type on the save's date. What the pool did between two saves is not known.",
-  "land-country":
-    "the provinces that the followed country held, by the country it took them from; below the line, those it lost, by the country that took them.",
-  "land-origin": "the same provinces, by how it got them and how it lost them.",
   "world-development": "the development of all owned provinces, as the Provinces table totals it.",
   "world-autonomy-development":
     "the Autonomy Adjusted Development of every country that owns a province, each the save's own figure, as Country Details shows it.",
@@ -47,33 +44,12 @@ const useActions: Record<ManaUse, string> = {
 
 export function CampaignHelp({ figure }: { figure: FigureId }) {
   const { kind } = campaignFigures[figure];
-  const land = kind === "land";
-  // A stack for one country, with no lines, zoom or follow.
-  const stack = land || figure === "mana-use";
+  // By use is a stack for one country, with no lines, zoom or follow.
+  const stack = figure === "mana-use";
   return (
     <>
-      {land ? (
-        <>
-          <p>By country: {definitions["land-country"]}</p>
-          <p>By origin: {definitions["land-origin"]}</p>
-          <p>
-            All of it comes from the open save, to the day. The war is inferred: the two were
-            enemies in a war that ended between them that day. Development is as the open save has
-            it.
-          </p>
-          <p>
-            Acquired is what land was worth on the day it came. Developed is what the country added
-            while it held the land, with points or by events, less what events took. Saves before
-            1.30 do not record it. Land lost and regained, saves of 1.31 and countries that shared a
-            tag are less exact.
-          </p>
-        </>
-      ) : (
-        <>
-          <p>Like the game&apos;s Ledger, across the saves of your campaign.</p>
-          <p>Each dot is one save: {definitions[figure]}</p>
-        </>
-      )}
+      <p>Like the game&apos;s Ledger, across the saves of your campaign.</p>
+      <p>Each dot is one save: {definitions[figure]}</p>
       {figure.startsWith("mana-") && (
         <>
           <p>Mana is grouped by what it bought:</p>
@@ -101,8 +77,8 @@ export function CampaignHelp({ figure }: { figure: FigureId }) {
       )}
       <p>
         Type a figure&apos;s first letter to pick it
-        {!stack && "; plus and minus zoom around the selected save, and 0 zooms out"}.
-        {!land && " A dashed line marks the open save."}
+        {!stack && "; plus and minus zoom around the selected save, and 0 zooms out"}. A dashed line
+        marks the open save.
       </p>
       {stack ? (
         <p>Choose the country with the Country menu.</p>
@@ -143,30 +119,24 @@ export function CampaignHelp({ figure }: { figure: FigureId }) {
         </p>
       )}
       <p>
-        {!land &&
-          "The campaign list keeps one save for each date; “Not shown” lists the other saves of a shown date. "}
-        {land
-          ? "The CSV has the rows below the chart, a line for each province."
-          : kind === "distribution"
-            ? "The CSV has what is shown below the chart."
-            : "The CSV has every figure of the chart's countries and the world."}
+        The campaign list keeps one save for each date; &ldquo;Not shown&rdquo; lists the other
+        saves of a shown date.{" "}
+        {kind === "distribution"
+          ? "The CSV has what is shown below the chart."
+          : "The CSV has every figure of the chart's countries and the world."}
       </p>
       <p>The chart lasts until you close or reload this tab, or open another campaign.</p>
-      {!land && (
-        <>
-          <p>
-            Watching: the chart adds a point each time the game saves. Ironman saves every 3 months
-            of game time; autosaves follow your game&apos;s settings.
-          </p>
-          <p>
-            &ldquo;Tag reused, not followed&rdquo;: the game gives colonial nations, estates, trade
-            companies and other generated countries&apos; tags to other countries later, so such a
-            country is not followed from save to save. &ldquo;Holders can&apos;t be told
-            apart&rdquo;: more than one country held the tag in a way the saves don&apos;t separate,
-            so whose values are whose is unknown.
-          </p>
-        </>
-      )}
+      <p>
+        Watching: the chart adds a point each time the game saves. Ironman saves every 3 months of
+        game time; autosaves follow your game&apos;s settings.
+      </p>
+      <p>
+        &ldquo;Tag reused, not followed&rdquo;: the game gives colonial nations, estates, trade
+        companies and other generated countries&apos; tags to other countries later, so such a
+        country is not followed from save to save. &ldquo;Holders can&apos;t be told apart&rdquo;:
+        more than one country held the tag in a way the saves don&apos;t separate, so whose values
+        are whose is unknown.
+      </p>
     </>
   );
 }
