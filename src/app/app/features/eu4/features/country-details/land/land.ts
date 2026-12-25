@@ -21,7 +21,7 @@ export const landCauses: Record<
   { side: "held" | "gone"; label: string; color: CategoryColor }
 > = {
   Start: { side: "held", label: "Held at start", color: "gray" },
-  TakenInWar: { side: "held", label: "Taken in war", color: "orange" },
+  TakenInWar: { side: "held", label: "Conquered", color: "orange" },
   Integrated: { side: "held", label: "Integrated", color: "blue" },
   Returned: { side: "held", label: "Returned", color: "blue" },
   Settled: { side: "held", label: "Settled", color: "green" },

@@ -114,6 +114,13 @@ export function LandFigure({
   const ledger = useRef<HTMLDivElement>(null);
 
   const onMap = useProvinceOnMap();
+  // The pressed row of the day, else the picked layer, stays lit while the pointer is on the map.
+  const lit = useMemo(() => {
+    const pressed = rows.filter((x) => x.day === day && open.has(x.id));
+    if (pressed.length) return pressed.flatMap((x) => x.provinces.map((x) => x.id));
+    return picked && landOn(picked.stays, day);
+  }, [rows, day, open, picked]);
+  useEffect(() => onMap.pick(lit), [onMap, lit]);
   const [pointed, setPointed] = useState<number | null>(null);
   const scope = useRef<HTMLDivElement>(null);
   // On a phone the ledger scrolls with the sheet, so another country starts at the sheet's top.

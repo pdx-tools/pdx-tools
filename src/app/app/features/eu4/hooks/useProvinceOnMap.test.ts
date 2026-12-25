@@ -80,6 +80,22 @@ it("puts back the province picked on the map once the rows let go", async () => 
   expect(lit()).toEqual([105]);
 });
 
+it("keeps a list's pick lit after the pointer leaves, until it is dropped", async () => {
+  const { map, lit, list } = fakeMap();
+  const rows = list();
+  selectProvince(map, 107);
+  rows.pick([1, 2]);
+  await settled();
+  rows.hover(5);
+  expect(lit()).toEqual([105]);
+  rows.hover(null);
+  expect(lit()).toEqual([101, 102]);
+  list().pick(null);
+  expect(lit()).toEqual([101, 102]);
+  rows.pick(null);
+  expect(lit()).toEqual([107]);
+});
+
 it("lights the province picked on the map without waiting on the worker", () => {
   getWorker.mockReturnValue({ eu4GetProvinceIdToColorIndex: () => new Promise(() => {}) });
   const { map, lit } = fakeMap();
