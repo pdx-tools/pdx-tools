@@ -24,8 +24,8 @@ import {
   useSet,
 } from "../../panel";
 import type { Axis, Column, Curves } from "../../panel";
-import { landOf, NONE, rowsIn } from "../../tables";
-import type { Scope } from "../../tables";
+import { landOf, NONE, rowsIn, worldBehind } from "../../tables";
+import type { Scope, Tables } from "../../tables";
 import { inTurn, leaders } from "./figures";
 import type { TradeModel, TradeTables } from "./figures";
 import { share, useTrade } from "./parts";
@@ -53,6 +53,23 @@ const digging = ({ locations }: Pick<TradeTables, "locations">, scope: Scope) =>
   rowsIn(scope).filter(
     (row) => locations.rawMaterial[row] !== NONE && locations.owner[row] !== NONE,
   );
+
+/** The countries that dig at `places`, which are those in the scope */
+function diggersOf(
+  tables: Pick<Tables, "countries" | "locations">,
+  scope: Scope,
+  places: Uint32Array,
+): Digger[] {
+  const land = landOf(tables, scope);
+  const count = new Uint32Array(land.rgo.length);
+  for (const row of places) count[tables.locations.owner[row]] += 1;
+  return Array.from(count, (locations, row): Digger => ({
+    row,
+    levels: land.rgo[row],
+    people: land.people[row],
+    locations,
+  })).filter(({ locations }) => locations > 0);
+}
 
 function materialsOf(
   { locations }: Pick<TradeTables, "locations">,
@@ -106,17 +123,11 @@ function Rgo({ model }: { model: TradeModel }) {
   const { countries, locations } = tables;
   const isWorld = scope.kind === "world";
   const places = useMemo(() => digging(tables, scope), [tables, scope]);
-  const diggers = useMemo(() => {
-    const land = landOf(tables, scope);
-    const count = new Uint32Array(land.rgo.length);
-    for (const row of places) count[locations.owner[row]] += 1;
-    return Array.from(count, (locations, row): Digger => ({
-      row,
-      levels: land.rgo[row],
-      people: land.people[row],
-      locations,
-    })).filter(({ locations }) => locations > 0);
-  }, [tables, scope, places, locations]);
+  const diggers = useMemo(() => diggersOf(tables, scope, places), [tables, scope, places]);
+  const world = useMemo(() => {
+    const world = worldBehind(tables.locations, scope);
+    return world && diggersOf(tables, world, digging(tables, world));
+  }, [tables, scope]);
   const columns = useMemo(
     (): Column<Digger>[] => [
       countryColumn(countries, { head: "Countries" }),
@@ -142,7 +153,7 @@ function Rgo({ model }: { model: TradeModel }) {
         key: "people",
         head: "Population",
         form: "people",
-        w: 3,
+        w: 2,
         value: ({ people }) => people,
         sum: "add",
       },
@@ -150,15 +161,16 @@ function Rgo({ model }: { model: TradeModel }) {
         key: "locations",
         head: "Locations",
         form: "count",
-        w: isWorld ? 2 : 3,
+        w: 3,
         value: ({ locations }) => locations,
         sum: "add",
       },
     ],
-    [countries, isWorld],
+    [countries],
   );
   const nameOf = useCallback(({ row }: Digger) => countries.refs[row].country.name, [countries]);
-  const x = useMemo(() => (isWorld ? { ...across, min: PEOPLE_FLOOR } : across), [isWorld]);
+  const isCharted = isWorld || world !== undefined;
+  const x = useMemo(() => (isCharted ? { ...across, min: PEOPLE_FLOOR } : across), [isCharted]);
   const label = useMemo(
     () =>
       diggers.length <= NAMED
@@ -214,6 +226,7 @@ function Rgo({ model }: { model: TradeModel }) {
           y={up}
           curves={equalLevels}
           label={label}
+          world={world}
           own={own}
           open={open.country}
         />

@@ -9,7 +9,8 @@ import type { Form } from "./forms";
 import { Help } from "./Help";
 import { besideTable, ReadLine, SLIP } from "./MarkPlot";
 import { nameLine } from "./names";
-import { useKept } from "./nav";
+import { isAdding, useAdd, useKept } from "./nav";
+import type { Modifiers } from "./nav";
 import { fullTone } from "./scale";
 import { ShowAll } from "./ShowAll";
 import { setActions, SUBJECTS, useLitRow, useNarrowed } from "./set";
@@ -167,14 +168,18 @@ export function ShadedGrid<R extends Head, C extends Head>({
   const [byTouch, setByTouch] = useState(false);
   const [open, setOpen] = useKept(`${title} grid: open`, false);
   // Where the pointer went down and the row that it is over, until it is let go or Esc gives the drag up
-  const down = useRef<{
-    x: number;
-    y: number;
-    row: number;
-    col: number | null;
-    over: number;
-    type: string;
-  } | null>(null);
+  const down = useRef<
+    | ({
+        x: number;
+        y: number;
+        row: number;
+        col: number | null;
+        over: number;
+        type: string;
+      } & Modifiers)
+    | null
+  >(null);
+  const add = useAdd();
 
   const { tone, key } = useMemo(() => {
     if (around !== undefined)
@@ -244,6 +249,8 @@ export function ShadedGrid<R extends Head, C extends Head>({
   };
   const openAt = (row: number, col: number | null) =>
     openCell && col !== null ? openCell(rows[row], cols[col]) : rows[row].open?.();
+  const press = (event: Modifiers, row: number, col: number | null) =>
+    (subject && isAdding(event) && add({ kind: subject, row: rows[row].row })) || openAt(row, col);
 
   const placeAt = (x: number, y: number) => {
     // A captured pointer has the table as its target, so the place asks the page.
@@ -284,7 +291,7 @@ export function ShadedGrid<R extends Head, C extends Head>({
       if (!at) return;
       setByTouch(at.type === "touch");
       if (at.type === "touch") light(at.row, at.col);
-      else openAt(at.row, at.col);
+      else press(at, at.row, at.col);
     },
   });
 
@@ -299,7 +306,7 @@ export function ShadedGrid<R extends Head, C extends Head>({
     if (event.key === "Enter") {
       event.preventDefault();
       if (span) keep(span);
-      else if (litRow >= 0) openAt(litRow, litCol);
+      else if (litRow >= 0) press(event, litRow, litCol);
       return;
     }
     const way = WAY[event.key];
@@ -397,8 +404,8 @@ export function ShadedGrid<R extends Head, C extends Head>({
         onPointerDown={(event) => {
           const place = event.button === 0 ? placeAt(event.clientX, event.clientY) : null;
           if (!place) return;
-          const { clientX: x, clientY: y, pointerType: type } = event;
-          down.current = { x, y, ...place, over: place.row, type };
+          const { clientX: x, clientY: y, pointerType: type, shiftKey, ctrlKey, metaKey } = event;
+          down.current = { x, y, ...place, over: place.row, type, shiftKey, ctrlKey, metaKey };
           drag.onPointerDown(event);
         }}
         onPointerMove={(event) => {

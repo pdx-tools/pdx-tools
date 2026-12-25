@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type React from "react";
 import type { ReactNode } from "react";
 import { cx } from "class-variance-authority";
@@ -8,18 +8,23 @@ import { EChart } from "@/components/viz";
 import type { EChartsOption } from "@/components/viz";
 import { useChartChrome } from "@/components/viz/echartsTheme";
 import { formatInt } from "@/lib/format";
+import { useEu5SelectionState } from "../store";
 import { Cross } from "./icons";
 import { placeNames } from "./labels";
 import type { Box, NameWish } from "./labels";
 import { areaOf, markAt, markByKey, pxOf } from "./marks";
 import type { Area, Mark } from "./marks";
 import { nameLine } from "./names";
+import { isAdding, useAdd } from "./nav";
+import type { Modifiers } from "./nav";
 import { setActions, useLitRow, useNarrowed } from "./set";
 import type { Narrowed, SubjectKind } from "./set";
 
 export interface PlotMark extends Mark {
   look: "plain" | "ring" | "pale";
   own: boolean;
+  /** Its value is past this end of the axis, where it stands. */
+  past?: "up" | "down";
   /** Its figures, for the line under the plot */
   figures: string;
 }
@@ -165,6 +170,7 @@ export function MarkPlot({
   reference,
   keys = [],
   count,
+  hasWorld = false,
   pick,
   open,
   legend,
@@ -198,6 +204,11 @@ export function MarkPlot({
   keys?: readonly Key[];
   /** How many marks there are of how many */
   count: Count;
+  /**
+   * The pale marks are the world behind those that the reader chose. No drag takes them, each
+   * other mark has a name, and on a phone the plot stands over its table.
+   */
+  hasWorld?: boolean;
   /** What a drag takes; its area is the one that its rounded limits make. */
   pick: (area: Area) => Narrowed;
   open?: (row: number) => void;
@@ -220,13 +231,24 @@ export function MarkPlot({
   const [growing, setGrowing] = useState<Narrowed | null>(null);
   const [byTouch, setByTouch] = useState(false);
   // Where the pointer went down, until it is let go or Esc gives the drag up
-  const down = useRef<{ x: number; y: number; type: string } | null>(null);
+  const down = useRef<({ x: number; y: number; type: string } & Modifiers) | null>(null);
 
+  const add = useAdd();
+  const selection = useEu5SelectionState();
+  const press = (event: Modifiers, row: number) =>
+    (isAdding(event) && add({ kind: subject, row })) || open?.(row);
   const shown = growing ?? narrowed;
   // Beside pale marks the others are dark, to be told apart at this size.
   const hasPale = marks.some(({ look }) => look === "pale");
+  // Without a world behind it, a selection has nobody to add.
+  const isWhole = !selection || selection.isEmpty || selection.preset === "players";
+  const adding = hasWorld ? "add" : isWhole && subject === "country" ? "compare" : null;
+  const canAdd = adding === "compare" || (adding === "add" && lit?.look === "pale");
+  const dark = marks.filter(({ look }) => look !== "pale").length;
+  const isFew = dark <= FEW;
   const area = shown?.area;
   const outward = curves.some(({ points }) => (points.at(-1)?.[0] ?? 0) > 0.985);
+  const marginRight = outward ? 36 : 0;
 
   const light = (row: number | null) =>
     setActions.light(row === null ? null : { kind: subject, row });
@@ -281,7 +303,7 @@ export function MarkPlot({
       const mark = markUnder(at, at.type);
       setByTouch(at.type === "touch");
       if (at.type === "touch") light(mark?.row ?? null);
-      else if (mark) open?.(mark.row);
+      else if (mark) press(at, mark.row);
       if (!mark) narrow(null);
     },
   });
@@ -297,7 +319,7 @@ export function MarkPlot({
     if (event.key === "Enter") {
       event.preventDefault();
       if (growing) narrow(growing);
-      else if (lit) open?.(lit.row);
+      else if (lit) press(event, lit.row);
       return;
     }
     if (!place || marks.length === 0) return;
@@ -370,22 +392,26 @@ export function MarkPlot({
           type: "scatter" as const,
           silent: true,
           data: marks.map((mark) => {
-            const { row, look, own } = mark;
-            const out = away !== undefined && !away.has(row);
+            const { row, look, own, past } = mark;
+            const isIn = away?.has(row) ?? false;
+            // A drag over the reader's countries leaves the world behind them as it is.
+            const out = away !== undefined && !isIn && !(hasWorld && look === "pale");
             const color = own
               ? chrome.ink.selection
-              : (away && !out) || (hasPale && look !== "pale")
+              : isIn || (hasPale && look !== "pale")
                 ? chrome.ink.tick
                 : chrome.mark;
             return {
               value: [mark.x, 1 - pxOf(mark, place).y / height],
-              symbolSize: own ? 10 : look === "pale" ? 5 : 7,
+              symbol: past ? "triangle" : "circle",
+              symbolRotate: past === "down" ? 180 : 0,
+              symbolSize: own ? 10 : look === "pale" ? 5 : hasPale || past ? 8 : 7,
               itemStyle: {
                 color: look === "ring" ? chrome.ink.surface : color,
                 borderColor: look === "ring" ? (own ? color : chrome.ink.tick) : chrome.ink.surface,
                 borderWidth: look === "ring" ? (own ? 3 : 1.4) : own ? 1.5 : 0.5,
                 opacity:
-                  (look === "pale" ? 0.45 : own || (away && !out) ? 1 : 0.9) *
+                  (look === "pale" ? 0.45 : own || isIn || hasWorld ? 1 : 0.9) *
                   (out ? (own ? 0.6 : 0.3) : 1),
               },
             };
@@ -393,7 +419,7 @@ export function MarkPlot({
         },
       ],
     };
-  }, [place, marks, hasPale, xTicks, yTicks, curves, chrome, shown]);
+  }, [place, marks, hasPale, hasWorld, xTicks, yTicks, curves, chrome, shown]);
 
   const placed = useMemo(() => {
     if (!place) return null;
@@ -426,7 +452,7 @@ export function MarkPlot({
           name: mark.name,
           strong: mark.own,
           // More long hairlines would cross the marks of a crowd.
-          first: i - own.length < 3 || among.length <= FEW,
+          first: i - own.length < 3 || isFew,
         })),
         marks: among.filter((mark) => mark.look !== "pale").map(px),
         // Names may pass an end of the plot, but not the edge of a box, which would cross them.
@@ -445,14 +471,14 @@ export function MarkPlot({
       });
     };
     return { nameAll, atRest: nameAll(wishes, marks) };
-  }, [place, marks, wishes, rules, curves, lines, outward, measure]);
+  }, [place, marks, wishes, rules, curves, lines, outward, measure, isFew]);
 
   const names = useMemo(() => {
     if (!placed) return [];
     const { nameAll, atRest } = placed;
     if (!narrowed) return atRest;
     const { rows, area } = narrowed;
-    const before = new Set(atRest.flatMap(({ of }) => of.map(({ row }) => row)));
+    const before = new Set(atRest.map(({ row }) => row));
     const asked = wishes.filter((mark) => rows.has(mark.row));
     const set = marks.filter((mark) => rows.has(mark.row));
     return nameAll(
@@ -467,26 +493,40 @@ export function MarkPlot({
     );
   }, [placed, marks, wishes, narrowed, lines]);
 
+  const unnamed = useMemo(() => {
+    if (!hasWorld || !placed) return "";
+    const named = new Set(placed.atRest.map(({ row }) => row));
+    const left = marks.filter(({ row, look }) => look !== "pale" && !named.has(row));
+    if (left.length === 0) return "";
+    const names = left.map(({ name }) => name).join(", ");
+    return `No room to name ${left.length > 3 ? left.length : names} \u00b7 `;
+  }, [hasWorld, placed, marks]);
+
   // A lit mark whose name stands already gets no second one.
-  const named =
-    lit && !growing && names.some(({ of }) => of.some(({ row }) => row === lit.row))
-      ? lit.row
-      : undefined;
+  const named = lit && !growing && names.some(({ row }) => row === lit.row) ? lit.row : undefined;
 
   // The name of a lit mark covers others in a crowd, which would show at its edges.
-  const litName = lit && !growing && place && named === undefined ? litNameOf(lit, place) : null;
+  // It keeps off what stands past the end of the plot, such as the values of the curves.
+  const litName =
+    lit && !growing && place && named === undefined
+      ? litNameOf(lit, marginRight ? { ...place, right: 0 } : place)
+      : null;
   const readable = litName
     ? names.filter(
-        ({ of, x, y, strong }) =>
+        ({ name, x, y, strong }) =>
           x > litName.right ||
           y > litName.bottom ||
           y + NAME_HEIGHT < litName.top ||
-          x + measure(of.map(({ name }) => name).join(", "), strong) < litName.left,
+          x + measure(name, strong) < litName.left,
       )
     : names;
 
   return (
-    <section ref={root} data-chart className="min-w-0 text-[12px] leading-4 text-ink-2">
+    <section
+      ref={root}
+      data-chart={hasWorld ? "leads" : ""}
+      className="min-w-0 text-[12px] leading-4 text-ink-2"
+    >
       <h2 className="sr-only">{title}</h2>
       <div className={cx("mb-1 flex min-h-5 items-center justify-between gap-3", besideTable)}>
         <span>{yTitle}</span>
@@ -548,27 +588,25 @@ export function MarkPlot({
           data-keys
           aria-roledescription="chart"
           aria-description={count.full}
-          aria-label={`${[title, ...logs.map((log) => `${log} on a log scale`)].join(", ")}. Arrow keys go from mark to mark, Shift and arrow keys narrow, Enter opens.`}
+          aria-label={`${[title, ...logs.map((log) => `${log} on a log scale`)].join(", ")}. Arrow keys go from mark to mark, Shift and arrow keys narrow, Enter opens${subject === "country" ? ", Shift and Enter add to the selection" : ""}.`}
           tabIndex={0}
           className={cx(
             "group/field relative cursor-crosshair touch-pan-y select-none",
             lines === undefined
-              ? cx(
-                  "ml-[44px] @min-[920px]/inset:h-[340px]",
-                  marks.length <= FEW ? "h-[260px]" : "h-[200px]",
-                )
+              ? cx("ml-[48px] @min-[920px]/inset:h-[340px]", isFew ? "h-[260px]" : "h-[200px]")
               : "ml-(--gut)",
             open && lit && !growing && "cursor-pointer",
             focusRing,
           )}
           style={{
-            marginRight: outward ? 36 : 0,
+            marginRight,
             height: lines === undefined ? undefined : `calc(${lines} * var(--line))`,
           }}
           {...drag}
           onPointerDown={(event) => {
             if (event.button !== 0 || (event.target as Element).closest("button")) return;
-            down.current = { ...placeOf(event), type: event.pointerType };
+            const { pointerType: type, shiftKey, ctrlKey, metaKey } = event;
+            down.current = { ...placeOf(event), type, shiftKey, ctrlKey, metaKey };
             drag.onPointerDown(event);
           }}
           onPointerMove={(event) => {
@@ -580,6 +618,8 @@ export function MarkPlot({
           onPointerLeave={(event) => {
             if (event.pointerType !== "touch" && !down.current) light(null);
           }}
+          // On a Mac, Ctrl with a press asks for the menu too.
+          onContextMenu={(event) => event.ctrlKey && event.preventDefault()}
           onKeyDown={onKeyDown}
           onKeyUp={onKeyUp}
           onBlur={(event) => {
@@ -633,10 +673,10 @@ export function MarkPlot({
           <span aria-hidden className="pointer-events-none absolute inset-0">
             <svg className="absolute size-full overflow-visible">
               {readable.map(
-                ({ of, lead }) =>
+                ({ row, lead }) =>
                   lead && (
                     <line
-                      key={of[0].row}
+                      key={row}
                       x1={lead[0].x}
                       y1={lead[0].y}
                       x2={lead[1].x}
@@ -646,22 +686,18 @@ export function MarkPlot({
                   ),
               )}
             </svg>
-            {readable.map(({ of, x, y, strong }) => (
+            {readable.map(({ row, name, x, y, strong }) => (
               <span
-                key={of[0].row}
+                key={row}
                 className={cx(
                   axisText,
-                  "absolute whitespace-nowrap text-ink [text-shadow:0_0_2px_var(--paper-2),0_0_2px_var(--paper-2),0_0_3px_var(--paper-2)]",
-                  strong && "font-semibold",
+                  // The edge keeps the letters clear of marks and lines, and hides less than a box.
+                  "absolute whitespace-nowrap text-ink [-webkit-text-stroke:3px_var(--paper-2)] [paint-order:stroke_fill]",
+                  (strong || row === named) && "font-semibold",
                 )}
                 style={{ left: x, top: y }}
               >
-                {of.map(({ row, name }, i) => (
-                  <Fragment key={row}>
-                    {i > 0 && ", "}
-                    <span className={cx(row === named && "font-semibold")}>{name}</span>
-                  </Fragment>
-                ))}
+                {name}
               </span>
             ))}
             {lit && !growing && place && <LitMark mark={lit} place={place} name={litName} />}
@@ -670,14 +706,16 @@ export function MarkPlot({
       </div>
       <div
         className="flex flex-row-reverse gap-x-3.5 @max-[420px]/panel:block"
-        style={{ marginRight: outward ? 36 : 0 }}
+        style={{ marginRight }}
       >
         <div className="shrink-0 text-right @max-[420px]/panel:mb-2">{xTitle}</div>
         <ReadLine
           lit={growing ? undefined : lit}
           shown={shown}
-          count={count.line}
-          hint="Drag to narrow"
+          count={`${unnamed}${count.line}`}
+          hint={`Drag to narrow${adding ? `, Shift+click to ${adding}` : ""}`}
+          adding={canAdd ? adding : null}
+          onAdd={byTouch && lit && canAdd ? () => add({ kind: subject, row: lit.row }) : undefined}
           onOpen={byTouch && lit && open ? () => open(lit.row) : undefined}
           onClear={narrowed && !growing ? () => narrow(null) : undefined}
         />
@@ -746,7 +784,9 @@ export function ReadLine({
   shown,
   count,
   hint,
+  adding = null,
   onOpen,
+  onAdd,
   onClear,
 }: {
   lit?: { name: string; figures: string };
@@ -754,8 +794,12 @@ export function ReadLine({
   count: ReactNode;
   /** For a mouse: "Drag to narrow"; empty where nothing narrows */
   hint: string;
+  /** What Shift with a press does to the lit country */
+  adding?: "add" | "compare" | null;
   /** For a finger, whose tap only lights: the name opens. */
   onOpen?: () => void;
+  /** For a finger, which has no Shift: adds the lit country to the selection. */
+  onAdd?: () => void;
   onClear?: () => void;
 }) {
   const clear = (event: React.SyntheticEvent) => {
@@ -813,7 +857,21 @@ export function ReadLine({
           <Cross />
           Clear
         </button>
-      ) : hint === "" ? null : (
+      ) : onAdd ? (
+        <button
+          type="button"
+          onClick={onAdd}
+          className={cx("-my-3.5 h-11 shrink-0 text-[13px] text-ink", nameLine, focusRing)}
+        >
+          {adding === "add" ? "Add" : "Compare"}
+        </button>
+      ) : lit ? (
+        adding && (
+          <span aria-hidden className="shrink-0 whitespace-nowrap pointer-coarse:hidden">
+            Shift+click to {adding}
+          </span>
+        )
+      ) : hint === "" || shown ? null : (
         <span aria-hidden className="shrink-0 whitespace-nowrap">
           <span className="hidden in-[[data-chart]:hover]:inline pointer-coarse:hidden">
             {hint}

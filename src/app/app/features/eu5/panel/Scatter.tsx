@@ -6,9 +6,11 @@ import type { Count, PlotMark } from "./MarkPlot";
 import type { Area } from "./marks";
 import {
   axisFigure,
+  axisFloor,
   axisTick,
   axisTitle,
   axisWord,
+  boundsOf,
   groupFloor,
   inLine,
   limitsOf,
@@ -23,11 +25,14 @@ import type { Narrowed, SubjectKind } from "./set";
 
 export type { Axis, Curves } from "./scale";
 
-/** Under this many marks there is no pattern, and the table says it all. */
+/** Under this many marks, with none behind them, there is no pattern, and the table says it all. */
 const FEWEST = 8;
 
+/** Finding a place for each of hundreds of names stops the page, and a plot has room for about 30. */
+const ASKED = 40;
+
 /** The rows, the functions, the axes and `label` keep their identity, since the plot is made anew with each. */
-export interface ScatterProps<R extends { row: number }> {
+interface ScatterProps<R extends { row: number }> {
   rows: readonly R[];
   /** What the rows are; they narrow with the set of their kind. */
   subject: SubjectKind;
@@ -44,8 +49,17 @@ export interface ScatterProps<R extends { row: number }> {
   reference?: { value: number; label: string };
   /** What kinds of mark there are; a press on one leaves its marks. A kind without a mark is plain. */
   keys?: readonly { label: string; has: (row: R) => boolean; mark?: "ring" }[];
-  /** The background of the others. It has no key: that of the others says what they are not. */
+  /**
+   * Rows that stand back, small and pale. They light and open as the others do, but get no name
+   * and no key: that of the others says what they are not.
+   */
   pale?: (row: R) => boolean;
+  /**
+   * All rows of the world, for `rows` that the reader chose among them. The others are pale,
+   * counted apart, and taken by no drag. The axes and the curves are the world's, and reach
+   * further only for a row of `rows` that is past their end.
+   */
+  world?: readonly R[];
   /** The rows to name, in this order */
   label?: readonly number[];
   /** What rows without a figure are: "not recorded" */
@@ -115,6 +129,13 @@ function floored<R>(axis: Axis<R>, rows: readonly R[]): Axis<R> {
   return { ...axis, min: groupFloor(rows.flatMap((row) => figureOn(axis, row) ?? [])) };
 }
 
+/** The axis of the world, from a lower value on where one of `rows` has less */
+function lowered<R>(axis: Axis<R>, rows: readonly R[]): Axis<R> {
+  if (axis.min === undefined) return axis;
+  const values = rows.map((row) => axis.value(row) || Infinity);
+  return { ...axis, min: axisFloor(axis.min, Math.min(...values)) };
+}
+
 /** From the back to the front: background, then plain marks, then the named ones, then the own one */
 export function layered(marks: readonly PlotMark[], wishes: readonly PlotMark[]): PlotMark[] {
   const named = new Set(wishes);
@@ -136,6 +157,7 @@ export function Scatter<R extends { row: number }>({
   reference,
   keys,
   pale,
+  world,
   label,
   missing,
   only,
@@ -143,39 +165,58 @@ export function Scatter<R extends { row: number }>({
   const noun = SUBJECTS[subject];
 
   // The far places of a country are its pattern; its axes know where to start.
-  const [x, y] = useMemo(
-    () => (subject === "country" ? [floored(across, rows), floored(up, rows)] : [across, up]),
-    [subject, across, up, rows],
-  );
+  const { x, y, axes } = useMemo(() => {
+    const axes = [across, up].map((axis) =>
+      subject === "country" ? floored(axis, world ?? rows) : axis,
+    );
+    const [x, y] = world ? axes.map((axis) => lowered(axis, rows)) : axes;
+    return { x, y, axes };
+  }, [subject, across, up, rows, world]);
 
   const plot = useMemo(() => {
-    const drawn = rows.flatMap((row) => {
-      if (only && !only.has(row)) return [];
+    const chosen = world && new Set(rows.map(({ row }) => row));
+    const isBehind = ({ row }: R) => chosen !== undefined && !chosen.has(row);
+    const drawn = (world ?? rows).flatMap((row) => {
+      if (only && !only.has(row) && (!world || isBehind(row))) return [];
       const across = figureOn(x, row);
       const up = figureOn(y, row);
       return across === null || up === null ? [] : { row, across, up };
     });
-    if (drawn.length < FEWEST) return null;
+    if (world ? drawn.every(({ row }) => isBehind(row)) : drawn.length < FEWEST) return null;
+    // Those that only a lower start of an axis lets in do not stretch the other one: the
+    // rate of a village can be ten times that of any country.
+    const spanned = drawn.filter(
+      ({ row }) => !isBehind(row) || axes.every((axis) => figureOn(axis, row) !== null),
+    );
     const xs = scaleOf(
-      drawn.map((d) => d.across),
+      spanned.map((d) => d.across),
       x,
     );
+    const heights = spanned.map((d) => d.up);
+    // A background has no need of its own far values.
+    const [low, high] = y.bounded ? boundsOf(heights, world ? 0.3 : 1) : [-Infinity, Infinity];
     const ys = scaleOf(
-      drawn.map((d) => d.up),
+      // Those that the reader looks for have their place on the axis.
+      spanned.flatMap(({ row, up }) =>
+        (up >= low && up <= high) || row.row === own || chosen?.has(row.row) ? up : [],
+      ),
       y,
     );
     const marks = drawn
-      .filter((d) => inScale(xs, d.across) && inScale(ys, d.up))
+      .filter((d) => inScale(xs, d.across) && (y.bounded || inScale(ys, d.up)))
       .map(({ row, across, up }) => {
-        const look = pale?.(row)
-          ? ("pale" as const)
-          : (keys?.find((key) => key.mark && key.has(row))?.mark ?? ("plain" as const));
+        const height = ys.at(up);
+        const look =
+          isBehind(row) || pale?.(row)
+            ? ("pale" as const)
+            : (keys?.find((key) => key.mark && key.has(row))?.mark ?? ("plain" as const));
         const third = curves?.value(row);
         const mark: PlotMark = {
           row: row.row,
           name: name(row),
           x: xs.at(across),
-          y: ys.at(up),
+          y: Math.min(1, Math.max(0, height)),
+          past: height > 1.001 ? "up" : height < -0.001 ? "down" : undefined,
           look,
           own: row.row === own,
           figures: [
@@ -189,21 +230,22 @@ export function Scatter<R extends { row: number }>({
         return { row, across, up, mark };
       });
     const byRow = new Map(marks.map(({ mark }) => [mark.row, mark]));
-    const asked = (label ?? []).flatMap((row) => byRow.get(row) ?? []);
-    const paths = curves
-      ? pickCurves(
-          marks.flatMap(({ row }) => curves.value(row) ?? []),
-          curves.y,
-          xs,
-          ys,
-        )
-      : [];
-    const whole = `of ${formatInt(marks.length)} ${noun}`;
+    const asked = (label ?? []).flatMap((row) => byRow.get(row) ?? []).slice(0, ASKED);
+    const counted = marks.filter(({ row }) => !isBehind(row));
+    const whole = `of ${formatInt(counted.length)} ${noun}`;
+    // Rows that the reader chose are drawn whatever `only` says.
+    const count = countWords(rows, [x, y], counted.length, noun, {
+      missing,
+      only: world ? undefined : only,
+    });
+    const others = world && [marks.length - counted.length, world.length - rows.length];
+    const behind = others?.map(formatInt).join(" of ").concat(` other ${noun}`);
+    const line = [count.line, behind].filter(Boolean).join(" \u00b7 ");
     return {
       xs,
       ys,
-      marks,
-      count: countWords(rows, [x, y], marks.length, noun, { missing, only }),
+      counted,
+      count: behind ? { line, full: `${count.full}, before ${behind}` } : count,
       whole,
       layers: layered(
         marks.map(({ mark }) => mark),
@@ -217,10 +259,14 @@ export function Scatter<R extends { row: number }>({
         ),
         ...asked.slice(3),
       ],
-      curves: paths.map(({ value, points }) => ({
-        text: tick(value, curves?.form ?? "amount"),
-        points,
-      })),
+      curves: curves
+        ? pickCurves(
+            marks.flatMap(({ row }) => curves.value(row) ?? []),
+            curves.y,
+            xs,
+            ys,
+          ).map(({ value, points }) => ({ text: tick(value, curves.form), points }))
+        : [],
       keys: (keys ?? []).flatMap(({ label, has, mark }) => {
         const kept = new Set(marks.flatMap(({ row }) => (has(row) ? row.row : [])));
         return kept.size === 0 ? [] : { label, mark, rows: kept, text: `${whole} \u00b7 ${label}` };
@@ -234,10 +280,26 @@ export function Scatter<R extends { row: number }>({
         ...(reference ? [ys.at(reference.value)] : []),
       ],
     };
-  }, [rows, name, x, y, own, curves, reference, keys, pale, label, missing, only, noun]);
+  }, [
+    rows,
+    name,
+    x,
+    y,
+    axes,
+    own,
+    curves,
+    reference,
+    keys,
+    pale,
+    world,
+    label,
+    missing,
+    only,
+    noun,
+  ]);
 
   if (!plot) return null;
-  const { xs, ys, marks, whole } = plot;
+  const { xs, ys, counted, whole } = plot;
 
   const pick = (area: Area): Narrowed => {
     const across = limitsOf(xs, ...area.x);
@@ -245,7 +307,7 @@ export function Scatter<R extends { row: number }>({
     const words = [limitWords(x, across), limitWords(y, up)].filter(Boolean).join(", ");
     return {
       rows: new Set(
-        marks.flatMap((d) => (within(d.across, across) && within(d.up, up) ? d.mark.row : [])),
+        counted.flatMap((d) => (within(d.across, across) && within(d.up, up) ? d.mark.row : [])),
       ),
       text: words ? `${whole} \u00b7 ${words}` : whole,
       area: { x: sides(xs, across), y: sides(ys, up) },
@@ -276,6 +338,7 @@ export function Scatter<R extends { row: number }>({
       }
       keys={plot.keys}
       count={plot.count}
+      hasWorld={world !== undefined}
       pick={pick}
       open={open}
     >

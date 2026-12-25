@@ -45,7 +45,7 @@ const half =
  *
  * They stand in two columns from 920 px, each as long as it is: the plane over
  * `second` or, without one, over `children`, which else come under the table. In one column the table comes right
- * after the plane, and on a phone before it.
+ * after the plane, and on a phone before it, unless they are a selection.
  */
 export function Ranking<R extends Subject>({
   countries,
@@ -54,6 +54,7 @@ export function Ranking<R extends Subject>({
   columns,
   lead,
   plane,
+  world,
   second,
   isLate = false,
   children,
@@ -65,6 +66,8 @@ export function Ranking<R extends Subject>({
   columns: readonly Column<R>[];
   lead: string;
   plane: Plane<R>;
+  /** All countries, for a selection of them to stand before */
+  world?: readonly R[];
   second?: ReactNode;
   /** `second` waits for a panel of 680 px. */
   isLate?: boolean;
@@ -74,18 +77,18 @@ export function Ranking<R extends Subject>({
   const remove = useRemoveCountry(countries, scope);
   const isWorld = scope.kind === "world";
   const own = useOwnCountry(countries, scope);
-  // An owner of buildings can have no land, and is then no country of the plane.
-  const marks = useMemo(
-    () => rows.filter((row) => row.ref && plane.x.value(row) !== null),
-    [rows, plane],
-  );
+  const { marks, behind } = useMemo(() => {
+    // An owner of buildings can have no land, and is then no country of the plane.
+    const isMark = (row: R) => row.ref && plane.x.value(row) !== null;
+    return { marks: rows.filter(isMark), behind: world?.filter(isMark) };
+  }, [rows, world, plane]);
 
   // Persons stand beside the countries, and need the room of the bar.
   const persons = useEu5GroupSave();
   const shown = useMemo(() => (persons ? columns.map(withoutBar) : columns), [columns, persons]);
 
   const ownRow = marks.find((row) => row.row === own);
-  const min = isWorld ? axisFloor(plane.from, ownRow && plane.x.value(ownRow)) : undefined;
+  const min = isWorld || world ? axisFloor(plane.from, ownRow && plane.x.value(ownRow)) : undefined;
   const x = useMemo(() => ({ ...plane.x, min }), [plane, min]);
   // The names go to the rows that lead the table, and under a filter to all.
   const label = useMemo(() => {
@@ -95,7 +98,7 @@ export function Ranking<R extends Subject>({
   }, [marks, columns, lead, isWorld]);
 
   const table = (
-    <div className="order-2 @max-[420px]/inset:order-1">
+    <div className={cx("order-2", !world && "@max-[420px]/inset:order-1")}>
       <DataTable
         rows={rows}
         columns={shown}
@@ -109,8 +112,8 @@ export function Ranking<R extends Subject>({
       />
     </div>
   );
-  // The table of so few says it all.
-  const hasPlane = marks.length >= FEWEST;
+  // The table of so few says it all, unless the world is there to compare them with.
+  const hasPlane = marks.length >= (world ? 1 : FEWEST);
   const others = <div className="order-4 grid grid-cols-1 gap-y-[22px] *:min-w-0">{children}</div>;
   // The room under a plane without a second chart is theirs.
   const underPlane = hasPlane && !second;
@@ -126,6 +129,7 @@ export function Ranking<R extends Subject>({
               x={x}
               y={plane.y}
               curves={plane.curves}
+              world={behind}
               label={label}
               own={own}
               open={open.country}

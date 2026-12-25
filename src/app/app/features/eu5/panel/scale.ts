@@ -23,12 +23,14 @@ export interface Axis<R> {
   partial?: true;
   /** A change: its figures have a sign. */
   signed?: true;
+  /** A few values far from all others stand at the end of the axis, and do not stretch it. */
+  bounded?: true;
 }
 
 /** A round value on an axis, or as a limit: "+50%" on that of a change */
-export const axisTick = <R>({ form, signed }: Axis<R>, value: number) =>
+export const axisTick = ({ form, signed }: Pick<Axis<never>, "form" | "signed">, value: number) =>
   `${signed && value > 0 ? "+" : ""}${tick(value, form)}`;
-export const axisFigure = <R>({ form, signed }: Axis<R>, value: number) =>
+export const axisFigure = ({ form, signed }: Pick<Axis<never>, "form" | "signed">, value: number) =>
   signed ? change(value, form) : figure(value, form);
 
 /**
@@ -59,10 +61,26 @@ export function step(span: number, count: number) {
   return tidy(([1, 2, 2.5, 5, 10].find((m) => m * unit >= raw * 0.999) ?? 10) * unit);
 }
 
-/** The first value of an axis: `from`, or a round one under an own figure that is lower */
+/** The first value of an axis: `from`, or a round one that leaves an own figure off the line of the axis */
 export function axisFloor(from: number, own: number | null | undefined): number {
-  if (!own || own >= from) return from;
-  return Math.floor(own / decade(own)) * decade(own);
+  const low = (own || Infinity) * 0.8;
+  return low >= from ? from : Math.floor(low / decade(low)) * decade(low);
+}
+
+/** Up to one in so many values at an end of a bounded axis can be far from the others. */
+const FAR = 25;
+
+/**
+ * The values between which a bounded axis runs. A value is far when it is further from
+ * the zero and all but the outermost values than `reach` times these are from each other.
+ */
+export function boundsOf(values: readonly number[], reach = 1): [low: number, high: number] {
+  const sorted = values.toSorted((a, b) => a - b);
+  const out = Math.floor(sorted.length / FAR);
+  const low = Math.min(0, sorted[out] ?? 0);
+  const high = Math.max(0, sorted.at(-1 - out) ?? 0);
+  const room = (high - low) * reach;
+  return [low - room, high + room];
 }
 
 /**

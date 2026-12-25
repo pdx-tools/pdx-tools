@@ -110,7 +110,11 @@ function Powers({
     return hegemons.filter(({ country }) => shown.has(country));
   }, [hegemons, rows]);
   const columns = useMemo(() => columnsOf(countries, groupSave), [countries, groupSave]);
-  const chart = useMemo(() => chartOf(rows, own, groupSave), [rows, own, groupSave]);
+  const behind = scope.kind === "countries" ? world : undefined;
+  const chart = useMemo(
+    () => chartOf(rows, own, groupSave, behind !== undefined),
+    [rows, own, groupSave, behind],
+  );
 
   const counted = isWorld ? rows.filter((r) => r.isGreatPower) : rows;
   const share = (value: (row: Power) => number | null) => {
@@ -148,12 +152,9 @@ function Powers({
             rows={rows}
             subject="country"
             name={nameOf}
-            x={chart.x}
-            y={chart.y}
+            {...chart}
+            world={behind}
             curves={curves}
-            keys={chart.keys}
-            pale={chart.pale}
-            label={chart.label}
             own={own?.row}
             open={open.country}
             missing="only in part"
@@ -179,9 +180,15 @@ function Powers({
 
 const nameOf = (r: Power) => r.name;
 
-/** What stands out of the crowd: great powers, players and the own country */
-function chartOf(rows: readonly Power[], own: Power | null, groupSave: boolean) {
-  const isCrowd = rows.length > CROWD;
+/** What stands out of the crowd: great powers, players and the own country, or all of a selection */
+function chartOf(
+  rows: readonly Power[],
+  own: Power | null,
+  groupSave: boolean,
+  isSelection: boolean,
+) {
+  const isCrowd = !isSelection && rows.length > CROWD;
+  const isLarge = isCrowd || isSelection;
   const isMain = (r: Power) => r.isGreatPower || (groupSave && r.player !== "") || r === own;
   const main = isCrowd ? rows.filter(isMain) : rows;
   const richest = main.reduce((most, r) => Math.max(most, r.income ?? 0), 0);
@@ -197,7 +204,7 @@ function chartOf(rows: readonly Power[], own: Power | null, groupSave: boolean) 
     form: "people",
     log: true,
     value: (r) => r.people,
-    min: isCrowd ? axisFloor(PEOPLE_FLOOR, own?.people) : undefined,
+    min: isLarge ? axisFloor(PEOPLE_FLOOR, own?.people) : undefined,
   };
   const y: Axis<Power> = {
     label: "Income last month",
@@ -206,7 +213,7 @@ function chartOf(rows: readonly Power[], own: Power | null, groupSave: boolean) 
     form: "ducats",
     log: true,
     value: (r) => r.income,
-    min: isCrowd ? axisFloor(LOW_INCOME, own?.income) : undefined,
+    min: isLarge ? axisFloor(LOW_INCOME, own?.income) : undefined,
   };
   return {
     x,

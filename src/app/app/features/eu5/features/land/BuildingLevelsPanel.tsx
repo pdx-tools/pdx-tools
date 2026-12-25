@@ -13,7 +13,7 @@ import {
   useSet,
 } from "../../panel";
 import type { Column } from "../../panel";
-import { useScope, useTables } from "../../tables";
+import { useScope, useTables, worldBehind } from "../../tables";
 import type { Scope, Tables } from "../../tables";
 import { Locations } from "./LandPanel";
 import { buildingsIn, kindRows, ownerRows, siteRows } from "./levels";
@@ -121,6 +121,10 @@ const SITE_COLUMNS: readonly Column<SiteRow>[] = [
 function Levels({ tables, scope }: { tables: LevelTables; scope: Scope }) {
   const rows = useMemo(() => buildingsIn(tables, scope), [tables, scope]);
   const owners = useMemo(() => ownerRows(tables, scope, rows), [tables, scope, rows]);
+  const world = useMemo(() => {
+    const world = worldBehind(tables.locations, scope);
+    return world && ownerRows(tables, world, buildingsIn(tables, world));
+  }, [tables, scope]);
   const sites = useMemo(() => siteRows(tables, scope), [tables, scope]);
   const levels = total(owners, (o) => o.levels);
   const abroad = levels > 0 ? total(owners, (o) => o.abroad) / levels : 0;
@@ -157,6 +161,7 @@ function Levels({ tables, scope }: { tables: LevelTables; scope: Scope }) {
         columns={columns}
         lead="levels"
         plane={PLANE}
+        world={world}
         second={
           <Kinds
             kinds={kinds}

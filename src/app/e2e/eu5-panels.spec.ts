@@ -75,6 +75,21 @@ test("a drag over a chart narrows the table and the map, and Esc gives both back
   await expect(heading("Great Britain")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(link("Clear")).toBeVisible();
+
+  // A press on a row with a modifier selects, and opens no profile. Two countries have a chart, before all the others,
+  // and a drag over the whole of it takes only them.
+  await row("Great Britain")
+    .first()
+    .click({ modifiers: ["Shift"] });
+  await expect(inset.getByText("Selection · 1 country")).toBeVisible();
+  await link("Great Britain").click();
+  await inset.getByRole("tab", { name: "Diplomacy" }).click();
+  await row("Hungary")
+    .first()
+    .click({ modifiers: ["Control"] });
+  await expect(inset.getByText("Selection · 2 countries")).toBeVisible();
+  await dragOverLargeCountries();
+  await expect(inset.getByText(/^[12] of 2 countries · /).filter({ visible: true })).toBeVisible();
 });
 
 test("the panels have the figures of the save, and the path leads back to a pick", async ({
@@ -82,7 +97,7 @@ test("the panels have the figures of the save, and the path leads back to a pick
 }) => {
   // The figures of people are added up from the text of the save.
   const { inset, heading, link, row } = await openInset(page, SAVE, "Population Growth");
-  await expect(row("Reddi")).toContainText(/\+893\.2K.*\+0\.50%/);
+  await expect(row("Orissa").first()).toContainText(/\u22120\.41%.*\+335\.3K/);
   await selectMapMode(page, "Population");
   // The part of its people who are laborers
   await expect(row("Great Britain")).toContainText(/12\.8M.*60\.3%/);

@@ -98,7 +98,7 @@ function Eu5InsetFrame() {
   // A good stands under its market, also when a cell of the prices opened it.
   const within = nav.path.at(-1)?.within;
   const before = nav.path.at(-2)?.target;
-  const picked = selection?.activeProfile;
+  const { picked } = nav;
   const isUnderMarket = before
     ? before.kind === "market" && before.row === within?.target.row
     : picked?.kind === "market" &&
@@ -205,9 +205,9 @@ const PANELS: Record<MapMode, React.ComponentType> = {
 
 /** The page on top of the path, else the picked subject, else the map mode's panel */
 function Page({ subject }: { subject: string | null }) {
-  const opened = usePanelNav().path.at(-1);
+  const { path, picked } = usePanelNav();
+  const opened = path.at(-1);
   const map = usePanelMap();
-  const picked = useEu5SelectionState()?.activeProfile;
   const mode = useEu5MapMode();
   if (!opened && !picked) {
     const ModePanel = PANELS[mode];

@@ -14,14 +14,16 @@ export interface NameWish extends Point {
 }
 
 export interface PlacedName {
-  /** The marks that it names: several at one place share a line. */
-  of: readonly { row: number; name: string }[];
+  row: number;
+  name: string;
   x: number;
   y: number;
   strong: boolean;
   /** The hairline from the mark to a name that does not stand at it */
-  lead?: [from: Point, to: Point];
+  lead?: Lead;
 }
+
+type Lead = [from: Point, to: Point];
 
 /** Left, top, right, bottom */
 export type Box = [number, number, number, number];
@@ -33,31 +35,29 @@ const BESIDE = 7;
 const CLEAR = 3;
 /** The own mark lies over the marks that this circle around it holds. */
 const OWN = 8;
-/**
- * How often the names are placed, each time in another order. More tries place few more names,
- * and the page waits for them at each change of the map mode and of the panel's width.
- */
-const TRIES = 4;
-/** More names than this never all find room, and each try goes over all marks for each of them. */
-const RETRIED = 30;
-/** Marks nearer to each other than this, their width, touch and share one line of names. */
-const HERE = 7;
-/** So near, a mark whose name found no room alone shares the line of its neighbor. */
-const NEAR = 14;
-/** No other mark stands nearer than this to a name with a hairline. */
-const FREE = 7;
+/** A hairline keeps so far from other marks, and a name at its end keeps further from them. */
+const PASS = 3;
+const FREE = 5;
+/** Two hairlines nearer than this read as one, or as crossed. */
+const APART = 5;
 /** The lengths of a hairline; the long ones are for the first names */
-const SHORT = [17, 26, 36];
+const SHORT = [14, 20, 26, 36];
 const LONG = [50, 65, 83];
-/** On a plot up to this width, a hairline longer than the first of these reads as part of the data. */
-const NARROW = 330;
+/** What a place costs a name, in px of a hairline: to need one, and to cover a mark of the background */
+const LEAD = 12;
+const COVERED = 8;
+/** What it costs that another name has to give way, each time more; the own name does so for few */
+const AWAY = 100;
+const OWN_AWAY = 300;
+/** So many of the first names can push others away. The rest take a place that is free. */
+const PUSHING = 30;
+/** How often names that gave way are placed again. More place few more, and the page waits for them. */
+const AGAIN = 100;
 /** Between a name and the next one beside it, and between a name and a hairline */
 const GAP = 4;
-const DIRECTIONS = [
-  -45, 45, -135, 135, -90, 90, 0, 180, -22, 22, -158, 158, -67, 67, -113, 113, -11, 11, -169, 169,
-  -33, 33, -147, 147, -56, 56, -124, 124, -79, 79, -101, 101,
-].map((degrees): Point => {
-  const angle = (degrees * Math.PI) / 180;
+/** Each is far from the one before, so that the first of equal places lie all around. */
+const DIRECTIONS = Array.from({ length: 32 }, (_, i): Point => {
+  const angle = ((i * 5 - 4) * Math.PI) / 16;
   return { x: Math.cos(angle), y: Math.sin(angle) };
 });
 
@@ -65,7 +65,7 @@ const overlaps = (a: Box, b: Box, gap = 0) =>
   a[0] < b[2] + gap && a[2] + gap > b[0] && a[1] < b[3] && a[3] > b[1];
 
 /** Whether a line comes nearer to a box than `gap` */
-function meets([a, b]: [Point, Point], box: Box, gap: number) {
+function meets([a, b]: Lead, box: Box, gap: number) {
   let enter = 0;
   let leave = 1;
   for (const [from, by, low, high] of [
@@ -89,26 +89,21 @@ const distance = (p: Point, box: Box) =>
 
 const side = (a: Point, b: Point, c: Point) =>
   (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-const cross = ([a, b]: [Point, Point], [c, d]: [Point, Point]) =>
+const cross = ([a, b]: Lead, [c, d]: Lead) =>
   side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0;
 
 /** From a point to a line between two others */
-function fromLine(p: Point, [a, b]: [Point, Point]) {
+function fromLine(p: Point, [a, b]: Lead) {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy)));
   return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
 }
 
-const along = ([a, b]: [Point, Point], t: number): Point => ({
+const along = ([a, b]: Lead, t: number): Point => ({
   x: a.x + (b.x - a.x) * t,
   y: a.y + (b.y - a.y) * t,
 });
-
-interface Place {
-  box: Box;
-  lead?: [from: Point, to: Point];
-}
 
 interface Plot {
   wishes: readonly NameWish[];
@@ -125,143 +120,146 @@ interface Plot {
   behind?: readonly Point[];
 }
 
+interface Place {
+  box: Box;
+  lead?: Lead;
+  cost: number;
+}
+
+/** The letters are shorter than their line. */
+const letters = (box: Box): Box => [box[0], box[1] + 2, box[2], box[3] - 2];
+
+const boxOf = ([a, b]: Lead): Box => [
+  Math.min(a.x, b.x) - APART,
+  Math.min(a.y, b.y) - APART,
+  Math.max(a.x, b.x),
+  Math.max(a.y, b.y),
+];
+
+const isNear = (a: Lead, b: Lead) =>
+  overlaps(boxOf(a), boxOf(b)) &&
+  [0.35, 0.7, 1].some((t) => fromLine(along(a, t), b) < APART || fromLine(along(b, t), a) < APART);
+
+const isCrossed = (a: Place, b: Place) =>
+  overlaps(a.box, b.box, GAP) ||
+  (a.lead !== undefined && meets(a.lead, letters(b.box), GAP)) ||
+  (b.lead !== undefined && meets(b.lead, letters(a.box), GAP)) ||
+  (a.lead !== undefined &&
+    b.lead !== undefined &&
+    (cross(a.lead, b.lead) || isNear(a.lead, b.lead)));
+
 /**
  * Where the names of a plot stand. A name at its mark is level with it or
  * centered over or under it, and nearer to it than to any other mark. Elsewhere
  * a hairline leads to it, which crosses no other and passes no mark. A name
- * without such a place is left out: the first of `wishes` count for most.
+ * without such a place is left out: the own one last, and then the first of `wishes`.
  */
 export function placeNames(plot: Plot): PlacedName[] {
-  const { wishes } = plot;
-  let order = wishes;
-  /** How often each found no place so far */
-  const missed = new Map<NameWish, number>();
-  let best: PlacedName[] = [];
-  let most = -1;
-  // A name can take the only place of the next one, which then goes before it.
-  const tries = wishes.length > RETRIED ? 1 : TRIES;
-  for (let i = 0; i < tries; i++) {
-    const { placed, left } = placeInOrder({ ...plot, wishes: order }, missed);
-    const worth = wishes.reduce((sum, wish, at) => sum + (left.has(wish) ? 0 : 1 / (at + 1)), 0);
-    if (worth > most) [best, most] = [placed, worth];
-    if (left.size === 0) break;
-    for (const wish of left) missed.set(wish, (missed.get(wish) ?? 0) + 1);
-    const rank = (wish: NameWish) => missed.get(wish) ?? 0;
-    order = order.toSorted((a, b) => Number(!!b.strong) - Number(!!a.strong) || rank(b) - rank(a));
+  const places = new Map(plot.wishes.map((wish) => [wish, placesOf(wish, plot)]));
+  let best = new Map<NameWish, Place>();
+  let most = 0;
+  const placed = new Map<NameWish, Place>();
+  /** How often each gave way */
+  const gave = new Map<NameWish, number>();
+  const pushing = new Set(plot.wishes.slice(0, PUSHING));
+  const waiting = plot.wishes.filter((wish) => places.get(wish)?.length);
+  for (let turn = plot.wishes.length + AGAIN; turn > 0; turn--) {
+    const wish = waiting.shift();
+    if (!wish) break;
+    let least = Infinity;
+    let found: Place | undefined;
+    let away: NameWish[] = [];
+    for (const place of places.get(wish) ?? []) {
+      if (place.cost >= least) continue;
+      const inWay = [...placed].flatMap(([other, at]) => (isCrossed(place, at) ? other : []));
+      if (inWay.length > 0 && !pushing.has(wish)) continue;
+      const cost = inWay.reduce(
+        (sum, other) => sum + (other.strong ? OWN_AWAY : AWAY) * (1 + (gave.get(other) ?? 0)),
+        place.cost,
+      );
+      if (cost < least) [least, found, away] = [cost, place, inWay];
+    }
+    if (!found) continue;
+    placed.set(wish, found);
+    for (const other of away) {
+      placed.delete(other);
+      gave.set(other, (gave.get(other) ?? 0) + 1);
+      if (pushing.has(other)) waiting.push(other);
+    }
+    const worth = [...placed.keys()].reduce(
+      (sum, w) => sum + (w.strong ? 99 : 1 + 1 / (1 + plot.wishes.indexOf(w))),
+      0,
+    );
+    if (worth > most) [best, most] = [new Map(placed), worth];
   }
-  return best;
+  return Array.from(best, ([{ row, name, strong = false }, { box, lead }]) => ({
+    row,
+    name,
+    x: box[0],
+    y: box[1],
+    strong,
+    lead,
+  }));
 }
 
-function placeInOrder(
+/** The places that the marks leave for a name, whatever the other names do */
+function placesOf(
+  wish: NameWish,
   { wishes, marks, plot, width, taken = [], level = false, behind = [] }: Plot,
-  /** Those that had no place in an order before this one */
-  missed: ReadonlyMap<NameWish, number>,
-): {
-  placed: PlacedName[];
-  left: ReadonlySet<NameWish>;
-} {
+): Place[] {
+  const wide = width(wish.name, !!wish.strong);
+  const boxAt = (x: number, y: number): Box => [x, y, x + wide, y + HEIGHT];
   const full = [...taken, ...wishes.map((m): Box => [m.x - 4, m.y - 4, m.x + 4, m.y + 4])];
-  const names: Box[] = [];
-  const leads: [Point, Point][] = [];
-  const placed: PlacedName[] = [];
-  const done = new Set<NameWish>();
-  const left = new Set<NameWish>();
-  const reach = plot[2] - plot[0];
-
-  /** Where the names of `of`, of this width, stand to the first mark, if there is a place */
-  const placeOf = (
-    wish: NameWish,
-    of: readonly NameWish[],
-    wide: number,
-    isClear: boolean,
-  ): Place | undefined => {
-    const boxAt = (x: number, y: number): Box => [x, y, x + wide, y + HEIGHT];
-    const others = marks.filter(
-      (m) =>
-        Math.hypot(m.x - wish.x, m.y - wish.y) >= HERE &&
-        !of.some(({ x, y }) => x === m.x && y === m.y),
-    );
-    // The letters are shorter than their line.
-    const letters = (box: Box): Box => [box[0], box[1] + 2, box[2], box[3] - 2];
-    const isInside = (box: Box) =>
-      box[0] >= plot[0] && box[2] <= plot[2] && box[1] >= plot[1] - 2 && box[3] <= plot[3] + 2;
-    const fits = (box: Box) =>
-      isInside(box) &&
-      !full.some((other) => overlaps(box, other)) &&
-      !names.some((name) => overlaps(box, name, GAP)) &&
-      !leads.some((line) => meets(line, letters(box), GAP)) &&
-      !(isClear && behind.some((point) => distance(point, letters(box)) < 2));
-    const own = (box: Box) => {
-      const near = distance(wish, letters(box)) + 1.5;
-      return others.every((m) => distance(m, letters(box)) >= near + CLEAR);
-    };
-
-    const beside = [
-      boxAt(wish.x + BESIDE, wish.y - HEIGHT / 2),
-      boxAt(wish.x - BESIDE - wide, wish.y - HEIGHT / 2),
-      ...(level
-        ? []
-        : [boxAt(wish.x - wide / 2, wish.y - 6 - HEIGHT), boxAt(wish.x - wide / 2, wish.y + 6)]),
-    ];
-    const box = beside.find((b) => fits(b) && own(b));
-    if (box) return { box };
-    for (const length of level ? [] : lengthsOf(wish))
-      for (const { x, y } of DIRECTIONS) {
-        const end = { x: wish.x + x * length, y: wish.y + y * length };
-        const isFlat = Math.abs(x) > 1.5 * Math.abs(y);
-        const candidate = boxAt(
-          x > 0.2 ? end.x + 1 : x < -0.2 ? end.x - 1 - wide : end.x - wide / 2,
-          end.y - (isFlat ? HEIGHT / 2 : y < 0 ? HEIGHT - 3 : 3),
-        );
-        const line: [Point, Point] = [wish.strong ? along([wish, end], OWN / length) : wish, end];
-        if (!fits(candidate)) continue;
-        if (others.some((m) => distance(m, letters(candidate)) < FREE)) continue;
-        if (leads.some((l) => cross(l, line))) continue;
-        if (others.some((m) => fromLine(m, line) < 4)) continue;
-        if (names.some((name) => meets(line, letters(name), GAP))) continue;
-        return { box: candidate, lead: [{ x: wish.x, y: wish.y }, end] };
-      }
-    if (!wish.strong || isClear) return undefined;
-    // It can still be read over a mark, but not under a line or the edge of a small plot.
-    const struck = (b: Box) =>
-      full.filter((other) => overlaps(b, other)).length +
-      taken.filter((line) => overlaps(b, line)).length * full.length;
-    const outside = beside.filter((b) => !overlaps(b, plot));
-    const left = [beside.filter(isInside), outside].find((boxes) => boxes.length > 0) ?? beside;
-    return { box: left.reduce((a, b) => (struck(b) < struck(a) ? b : a)) };
+  const others = marks.filter((m) => m.x !== wish.x || m.y !== wish.y);
+  const isInside = (box: Box) =>
+    box[0] >= plot[0] && box[2] <= plot[2] && box[1] >= plot[1] - 2 && box[3] <= plot[3] + 2;
+  const fits = (box: Box) => isInside(box) && !full.some((other) => overlaps(box, other));
+  const covered = (box: Box) => {
+    const [left, top, right, bottom] = letters(box);
+    let count = 0;
+    // For each of some 200 places this can go over the marks of the whole world.
+    for (const { x, y } of behind)
+      if (x > left - 2 && x < right + 2 && y > top - 2 && y < bottom + 2 && ++count === 3) break;
+    return COVERED * count;
   };
-  const lengthsOf = ({ first, strong }: NameWish) =>
-    [...SHORT, ...(!first && !strong ? [] : reach > NARROW ? LONG : LONG.slice(0, 1))].filter(
-      (length) => length <= reach / 4,
-    );
 
-  for (const wish of wishes) {
-    if (done.has(wish)) continue;
-    // Marks at one place share one line of names, or else the first has it.
-    const same = wish.strong
-      ? [wish]
-      : wishes.filter(
-          (w) =>
-            !done.has(w) &&
-            !w.strong &&
-            Math.hypot(w.x - wish.x, w.y - wish.y) <
-              (missed.has(wish) || missed.has(w) ? NEAR : HERE),
-        );
-    const place = (of: readonly NameWish[]) => {
-      const wide = width(of.map((w) => w.name).join(", "), !!wish.strong);
-      const at =
-        (behind.length > 0 && placeOf(wish, of, wide, true)) || placeOf(wish, of, wide, false);
-      if (!at) return false;
-      const { box, lead } = at;
-      names.push(box);
-      if (lead) leads.push(lead);
-      placed.push({ of, x: box[0], y: box[1], strong: !!wish.strong, lead });
-      for (const w of of) done.add(w);
-      return true;
-    };
-    if (place(same) || (same.length > 1 && place([wish]))) continue;
-    done.add(wish);
-    left.add(wish);
+  const beside = [
+    boxAt(wish.x + BESIDE, wish.y - HEIGHT / 2),
+    boxAt(wish.x - BESIDE - wide, wish.y - HEIGHT / 2),
+    ...(level
+      ? []
+      : [boxAt(wish.x - wide / 2, wish.y - 6 - HEIGHT), boxAt(wish.x - wide / 2, wish.y + 6)]),
+  ];
+  const places = beside.flatMap((box, i): Place | [] => {
+    const near = distance(wish, letters(box)) + 1.5 + CLEAR;
+    const isOwn = others.every((m) => distance(m, letters(box)) >= near);
+    return isOwn && fits(box) ? { box, cost: i + covered(box) } : [];
+  });
+  const lengths = [...SHORT, ...(wish.first || wish.strong ? LONG : [])];
+  for (const length of level ? [] : lengths) {
+    if (length > (plot[2] - plot[0]) / 4) break;
+    for (const { x, y } of DIRECTIONS) {
+      const end = { x: wish.x + x * length, y: wish.y + y * length };
+      const isFlat = Math.abs(x) > 1.5 * Math.abs(y);
+      const box = boxAt(
+        x > 0.2 ? end.x + 1 : x < -0.2 ? end.x - 1 - wide : end.x - wide / 2,
+        end.y - (isFlat ? HEIGHT / 2 : y < 0 ? HEIGHT - 3 : 3),
+      );
+      if (!fits(box) || others.some((m) => distance(m, letters(box)) < FREE)) continue;
+      const lead: Lead = [wish.strong ? along([wish, end], OWN / length) : wish, end];
+      // Between marks that touch it goes out at the side.
+      const isPast = (m: Point) =>
+        fromLine(m, lead) < Math.min(PASS, 0.5 * Math.hypot(m.x - wish.x, m.y - wish.y));
+      if (others.some(isPast)) continue;
+      places.push({ box, lead, cost: LEAD + length + covered(box) });
+    }
   }
-  return { placed, left };
+  if (places.length > 0 || !wish.strong) return places;
+  // It can still be read over a mark, but not under a line or the edge of a small plot.
+  const struck = (b: Box) =>
+    full.filter((other) => overlaps(b, other)).length +
+    taken.filter((line) => overlaps(b, line)).length * full.length;
+  const outside = beside.filter((b) => !overlaps(b, plot));
+  const left = [beside.filter(isInside), outside].find((boxes) => boxes.length > 0) ?? beside;
+  return [{ box: left.reduce((a, b) => (struck(b) < struck(a) ? b : a)), cost: 0 }];
 }

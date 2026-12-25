@@ -27,14 +27,14 @@ import {
 } from "../../tables";
 import type { Scope, Tables } from "../../tables";
 import { CausesOfChange } from "./CausesOfChange";
-import { viewOf } from "./figures";
+import { countriesBehind, viewOf } from "./figures";
 import type { Country, View } from "./figures";
 import { countryName, viewLine } from "./parts";
 
 type GrowthTables = Pick<Tables, "countries" | "locations" | "records" | "ownership">;
 
 const YEARS = 10;
-/** In the world, the change of a country that had fewer people is large by a village or two. */
+/** The countries that the world's chart draws have this many people. */
 const CHARTED = 2.5e5;
 const NAMED = 10;
 
@@ -73,7 +73,7 @@ function Growth({ tables, scope }: { tables: GrowthTables; scope: Scope }) {
   );
 }
 
-/** Whether a gain or a loss is ordinary, or something happened */
+/** Where people are born and where they die, against the size of the country */
 function Countries({ tables, view }: { tables: GrowthTables; view: View }) {
   const { countries, records } = tables;
   const { start } = useEu5Timeline();
@@ -82,9 +82,10 @@ function Countries({ tables, view }: { tables: GrowthTables; view: View }) {
   const remove = useRemoveCountry(countries, view.scope);
   const narrowed = useNarrowed("country");
   const isWorld = view.scope.kind === "world";
-  const isPlayers = view.scope.kind === "players";
+  const world = useMemo(() => countriesBehind(tables, view.scope), [tables, view]);
+  const isCharted = isWorld || world !== undefined;
 
-  const { columns, x, y, label } = useMemo(() => {
+  const { columns, rate, label } = useMemo(() => {
     // Both ends are the save's yearly record, which can differ from the people on the land today.
     const last =
       recordedYears(
@@ -93,7 +94,6 @@ function Countries({ tables, view }: { tables: GrowthTables; view: View }) {
       ).at(-1) ?? GAME_START;
     // A game younger than ten years compares with its start.
     const year = Math.max(last - YEARS, GAME_START);
-    const { natural } = view.land;
     // Rebels have the record of the whole country that they rose in.
     const recorded = (c: Country) =>
       c.whole && countries.rebel[c.row] === 0
@@ -103,6 +103,7 @@ function Countries({ tables, view }: { tables: GrowthTables; view: View }) {
     const then = (c: Country) => recorded(c)?.before ?? null;
     const ratio = (c: Country) => recorded(c)?.ratio ?? null;
     const people = (c: Country) => c.people;
+    const rate = (c: Country) => (c.people ? c.natural / c.people : null);
     // The owners of a campaign that was updated can begin after that year.
     const moves =
       tables.ownership.location.length > 0 && start.year <= year
@@ -115,10 +116,29 @@ function Countries({ tables, view }: { tables: GrowthTables; view: View }) {
         help: `The yearly record also counts the workers in buildings abroad.${moves ? "" : " Land won and lost counts too."}`,
       }),
       {
+        key: "rate",
+        head: "Natural a year",
+        form: "rate",
+        w: 1,
+        value: rate,
+        signed: true,
+        floor: SMALL,
+        sum: { of: (c) => c.natural, per: people },
+      },
+      {
+        key: "natural",
+        head: "In people",
+        form: "people",
+        w: 3,
+        value: (c) => c.natural,
+        signed: true,
+        sum: "add",
+      },
+      {
         key: "change",
         head: `Since ${year}`,
         form: "people",
-        w: 1,
+        w: 2,
         value: change,
         signed: true,
         sum: "add",
@@ -128,9 +148,9 @@ function Countries({ tables, view }: { tables: GrowthTables; view: View }) {
         ? [
             {
               key: "locations",
-              head: "Change in land",
+              head: "Net land",
               form: "count",
-              w: 1,
+              w: 2,
               value: (c) =>
                 c.whole ? moves.gained[c.row] - moves.lost[c.row] + moves.apart[c.row] : null,
               signed: true,
@@ -141,53 +161,43 @@ function Countries({ tables, view }: { tables: GrowthTables; view: View }) {
         key: "ratio",
         head: "In %",
         form: "percent",
-        w: moves ? 3 : 2,
+        w: 3,
         value: ratio,
         signed: true,
         floor: SMALL,
         sum: { of: change, per: then },
       },
-      {
-        key: "rate",
-        head: "Natural a year",
-        form: "rate",
-        w: moves ? 2 : 1,
-        value: (c) => (c.people ? natural[c.row] / c.people : null),
-        signed: true,
-        floor: SMALL,
-        sum: { of: (c) => natural[c.row], per: people },
-      },
-      {
-        key: "natural",
-        head: "Natural change a year",
-        form: "people",
-        w: 3,
-        value: (c) => natural[c.row],
-        signed: true,
-        sum: "add",
-      },
-      { key: "population", head: "Population", form: "people", w: 3, value: people, sum: "add" },
+      { key: "population", head: "Population", form: "people", w: 1, value: people, sum: "add" },
     ];
-    const x: Axis<Country> = {
-      label: `People in ${year}`,
+    // The world's names go to the first of the table: where people die, or few are born.
+    const label = view.rows
+      .filter((c) => !isWorld || !SMALL.under(c))
+      .sort((a, b) => (rate(a) ?? 0) - (rate(b) ?? 0))
+      .map(({ row }) => row);
+    return { columns, rate, label: isWorld ? label.slice(0, NAMED) : label };
+  }, [tables, countries, records, start, view, isWorld]);
+  const x = useMemo(
+    (): Axis<Country> => ({
+      label: "Population",
+      noun: "people",
       form: "people",
       log: true,
-      min: isWorld ? CHARTED : undefined,
-      // A new country that is as small as those left out is none that a reader misses.
-      value: (c) => then(c) ?? (isWorld && c.people < CHARTED ? 0 : null),
-    };
-    const y: Axis<Country> = {
-      label: `Change since ${year}`,
-      short: "Change",
-      form: "percent",
+      min: isCharted ? CHARTED : undefined,
+      value: ({ people }) => people,
+    }),
+    [isCharted],
+  );
+  const y = useMemo(
+    (): Axis<Country> => ({
+      label: "Natural growth a year",
+      short: "Natural growth",
+      form: "rate",
       signed: true,
-      value: (c) => ratio(c) ?? (isWorld && c.people < CHARTED ? 0 : null),
-    };
-    const largest = view.rows
-      .toSorted((a, b) => Math.abs(change(b) ?? 0) - Math.abs(change(a) ?? 0))
-      .map(({ row }) => row);
-    return { columns, x, y, label: isWorld ? largest.slice(0, NAMED) : largest };
-  }, [tables, countries, records, start, view, isWorld]);
+      bounded: true,
+      value: rate,
+    }),
+    [rate],
+  );
 
   return (
     <ChartAndTable
@@ -199,7 +209,7 @@ function Countries({ tables, view }: { tables: GrowthTables; view: View }) {
           x={x}
           y={y}
           label={label}
-          missing={isWorld ? "newer" : "newer or selected in part"}
+          world={world}
           own={own}
           open={open.country}
         />
@@ -208,8 +218,7 @@ function Countries({ tables, view }: { tables: GrowthTables; view: View }) {
         <DataTable
           rows={view.rows}
           columns={columns}
-          // Players stand in the order of the chart. The world needs its large changes first.
-          sort={isPlayers ? { key: "ratio", by: "descending" } : { key: "change" }}
+          sort={{ key: "rate", by: isWorld ? "ascending" : "descending" }}
           subject="country"
           total={!isWorld || narrowed !== null}
           first={firstRows(view.scope, view.rows.length)}

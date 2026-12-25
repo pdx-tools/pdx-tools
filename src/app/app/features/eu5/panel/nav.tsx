@@ -9,7 +9,7 @@ import {
   useState,
 } from "react";
 import type { ReactNode } from "react";
-import type { MapSubjectData } from "@/wasm/wasm_eu5";
+import type { ActiveProfileIdentity, MapSubjectData } from "@/wasm/wasm_eu5";
 import type { WasmCameraView } from "@/wasm/wasm_pdx_map";
 import { check } from "@/lib/isPresent";
 import {
@@ -18,10 +18,11 @@ import {
   useEu5SelectionState,
   useEu5UserSelectionRevision,
 } from "../store";
+import type { AppEngine } from "../ui-engine";
 import { useJumpToEntity } from "../useJumpToEntity";
 import { usePanelMap } from "./map";
 import type { PanelMap, Target } from "./map";
-import type { SubjectKind } from "./set";
+import type { SubjectKind, SubjectRow } from "./set";
 
 /** One page of the inset's path, with the state in which Back finds it. */
 interface Step {
@@ -68,6 +69,10 @@ interface PanelNav {
   pageKey: number;
   /** `kept` is the state in which the page opens: that of `useKept`, and the focus. */
   push: (opened: Opened, kept: Record<string, unknown>) => void;
+  /** The next selection is one to compare: a single country in it is not `picked`. */
+  compare: () => void;
+  /** The country, location or market whose profile the selection opens */
+  picked: ActiveProfileIdentity | undefined;
   /** Leaves `length` opened pages, and `next` on them; 0 is the root. */
   popTo: (length: number, next?: Opened) => void;
 }
@@ -80,10 +85,9 @@ const TabsContext = createContext<Map<string, string> | null>(null);
 export const usePanelNav = () => check(useContext(NavContext), "Missing PanelProvider");
 
 /** What stands at the root of the path: the picked subject, or the map mode's panel of the players or of other land */
-function useRoot(): string {
+function useRoot(picked: ActiveProfileIdentity | undefined): string {
   const mode = useEu5MapMode();
   const selection = useEu5SelectionState();
-  const picked = selection?.activeProfile;
   switch (picked?.kind) {
     case "country":
       return `country ${picked.country.key}`;
@@ -105,7 +109,18 @@ function useRoot(): string {
 export function PanelProvider({ children }: { children: ReactNode }) {
   const engine = useEu5Engine();
   const revision = useEu5UserSelectionRevision();
-  const root = useRoot();
+  // The selections that a panel made in a row, up to the one that the worker still owes. Each save
+  // counts its revisions from 0.
+  const [compared, setCompared] = useState<{
+    engine: AppEngine;
+    from: number;
+    to: number;
+  } | null>(null);
+  const profile = useEu5SelectionState()?.activeProfile;
+  const isCompared =
+    compared?.engine === engine && compared.from <= revision && revision <= compared.to;
+  const picked = isCompared ? undefined : profile;
+  const root = useRoot(picked);
   const [tabs] = useState(() => new Map<string, string>());
   const [state, setState] = useState(() => ({ engine, revision, root, steps: [step(null)] }));
   let { steps } = state;
@@ -145,8 +160,15 @@ export function PanelProvider({ children }: { children: ReactNode }) {
       pageKey: top.key,
       push,
       popTo,
+      picked,
+      compare: () =>
+        setCompared((last) =>
+          last?.engine === engine && revision <= last.to
+            ? { ...last, to: last.to + 1 }
+            : { engine, from: revision + 1, to: revision + 1 },
+        ),
     }),
-    [steps, top, push, popTo],
+    [steps, top, push, popTo, picked, engine, revision],
   );
 
   return (
@@ -177,7 +199,7 @@ export function useKept<T>(name: string, initial: T) {
 export function useTab(tabs: readonly string[]) {
   const last = useContext(TabsContext);
   const opened = useContext(StepContext)?.opened;
-  const picked = useEu5SelectionState()?.activeProfile;
+  const { picked } = usePanelNav();
   const mode = useEu5MapMode();
   // The same page can stand at the root and be opened from a row.
   const kind = opened?.target.kind ?? picked?.kind ?? mode;
@@ -303,6 +325,37 @@ export function useOpen() {
 }
 
 export type Open = ReturnType<typeof useOpen>;
+
+export interface Modifiers {
+  shiftKey: boolean;
+  ctrlKey: boolean;
+  metaKey: boolean;
+}
+
+/** Whether a press, or an Enter, is one that adds to the selection, as it does on the map */
+export const isAdding = ({ shiftKey, ctrlKey, metaKey }: Modifiers) =>
+  shiftKey || ctrlKey || metaKey;
+
+/**
+ * Adds a country to the user's selection, and says whether the subject was one. Also a first
+ * country then stands in the panel of the map mode, for others to join it.
+ */
+export function useAdd() {
+  const { commands } = useEu5Engine();
+  const { compare } = usePanelNav();
+  const map = usePanelMap();
+  // The players are all there already, so the first country leaves them.
+  const change = useEu5SelectionState()?.preset === "players" ? "replace" : "add";
+  return (subject: SubjectRow | undefined): boolean => {
+    if (subject?.kind !== "country") return false;
+    const land = map?.target("country", subject.row);
+    if (land?.kind === "country") {
+      compare();
+      void commands.changeSelection(change, "countries", [land.countryIdx]);
+    }
+    return true;
+  };
+}
 
 /**
  * The ref of the scroll box, whose place is kept for each page, and whose one

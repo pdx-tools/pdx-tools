@@ -9,6 +9,10 @@ export const worldScope = ({ location }: Tables["locations"]): Scope => ({
   mask: new Uint8Array(location.length).fill(1),
 });
 
+/** The world, for a chart to set the countries against that the reader selected; none under another scope */
+export const worldBehind = (locations: Tables["locations"], { kind }: Pick<Scope, "kind">) =>
+  kind === "countries" ? worldScope(locations) : undefined;
+
 /** Whether all land of a country is in the scope, so that its income and its record fit its people there */
 export function isWhole({ kind, countries }: Pick<Scope, "kind" | "countries">) {
   const whole = new Set(countries);

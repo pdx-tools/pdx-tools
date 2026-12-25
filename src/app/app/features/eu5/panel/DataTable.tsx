@@ -346,9 +346,9 @@ export function DataTable<R extends { row: number }>({
           "@min-[920px]/panel:max-w-[620px]",
       )}
     >
-      {/* Under 420 px the table stands over its chart, whose own line is out of sight. */}
+      {/* Under 420 px a table stands over its chart, whose own line is out of sight. */}
       {narrowed && (
-        <div className="mt-2 mb-6 hidden text-[12px] leading-4 text-ink-2 @max-[420px]/inset:block">
+        <div className="mt-2 mb-6 hidden text-[12px] leading-4 text-ink-2 in-[article:has([data-chart=leads])]:hidden @max-[420px]/inset:block">
           <ReadLine
             shown={narrowed}
             count=""
@@ -678,6 +678,8 @@ function Row({
             remove();
           })
         }
+        // Shift with a press would select the text up to it.
+        onMouseDown={(event) => event.shiftKey && event.preventDefault()}
         onClick={pressRowName}
         className={cx(
           "group/row h-7 border-b border-hair has-[button]:h-8 pointer-coarse:has-[button]:h-11",

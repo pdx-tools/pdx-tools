@@ -67,7 +67,10 @@ export function onExactCellKeyDown(event: React.KeyboardEvent<HTMLTableSectionEl
 export function pressRowName(event: React.MouseEvent<HTMLTableRowElement>) {
   if (!(event.target instanceof Element) || event.target.closest("a, button, input, label")) return;
   if (!(window.getSelection()?.isCollapsed ?? true)) return;
-  event.currentTarget.cells[0].querySelector<HTMLElement>("[data-row-name]")?.click();
+  const { shiftKey, ctrlKey, metaKey } = event;
+  event.currentTarget.cells[0]
+    .querySelector("[data-row-name]")
+    ?.dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey, ctrlKey, metaKey }));
 }
 
 export function restoreExactValue(event: React.FocusEvent<HTMLTableSectionElement>) {

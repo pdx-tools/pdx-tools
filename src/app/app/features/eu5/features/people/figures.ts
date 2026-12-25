@@ -1,5 +1,5 @@
 import type { CountryRef } from "@/wasm/wasm_eu5";
-import { isWhole, landOf, NONE, POP_TYPES } from "../../tables";
+import { isWhole, landOf, NONE, POP_TYPES, worldBehind } from "../../tables";
 import type { CountryLand, Scope, Tables } from "../../tables";
 import { median } from "../../panel/scale";
 
@@ -11,6 +11,8 @@ export interface Country {
   whole: boolean;
   /** People on its land in the scope */
   people: number;
+  /** People gained there in a year by births less deaths, at last month's rate */
+  natural: number;
 }
 
 /** What a panel of people covers */
@@ -34,6 +36,7 @@ export function viewOf(tables: Pick<Tables, "countries" | "locations">, scope: S
           ref,
           whole: whole(row),
           people: land.people[row],
+          natural: land.natural[row],
         },
   );
   return {
@@ -43,6 +46,12 @@ export function viewOf(tables: Pick<Tables, "countries" | "locations">, scope: S
     people: land.people.reduce((a, b) => a + b, 0),
     locations: land.locations.reduce((a, b) => a + b, 0),
   };
+}
+
+/** All countries, for a selection of them to stand before in a chart */
+export function countriesBehind(tables: Pick<Tables, "countries" | "locations">, scope: Scope) {
+  const world = worldBehind(tables.locations, scope);
+  return world && viewOf(tables, world).rows;
 }
 
 /** The rows of owned land in the scope; with `countries`, only of theirs */

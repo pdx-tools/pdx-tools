@@ -23,7 +23,7 @@ import {
 } from "../../panel";
 import type { Axis, Column, Curves, Head } from "../../panel";
 import { Eu5Icon } from "../../components/icons/Eu5Icon";
-import { useTables } from "../../tables";
+import { useTables, worldBehind } from "../../tables";
 import type { Tables } from "../../tables";
 import { byCountry, countriesOf, goodRows, goodsOf, inTurn, knowsMakers, leaders } from "./figures";
 import type { CountryTrade, Good, GoodRow, Market, TradeModel } from "./figures";
@@ -255,7 +255,7 @@ function Traders({ model, flows }: { model: TradeModel; flows: Tables["flows"] }
     ({ row }: CountryTrade) => tables.countries.refs[row].country.name,
     [tables],
   );
-  const { rows, columns, made, landed, x, y, label } = useMemo(() => {
+  const { rows, columns, made, landed, world, x, y, label } = useMemo(() => {
     const { countries, trade } = tables;
     const names = countryColumn<CountryTrade>(countries, {
       head: "Countries",
@@ -344,12 +344,15 @@ function Traders({ model, flows }: { model: TradeModel; flows: Tables["flows"] }
     const landed = rows.filter(isLand);
     const home = landed.find(({ row }) => row === own);
     const isWorld = scope.kind === "world";
+    const behind = worldBehind(tables.locations, scope);
+    const world = behind && countryRows({ ...model, scope: behind }, flows).filter(isLand);
+    const isCharted = isWorld || world !== undefined;
     const x: Axis<CountryTrade> = {
       label: "Output",
       unit: "ducats",
       form: "ducats",
       log: true,
-      min: isWorld ? axisFloor(LITTLE_OUTPUT, home?.output) : undefined,
+      min: isCharted ? axisFloor(LITTLE_OUTPUT, home?.output) : undefined,
       value: ({ output }) => output,
     };
     const y: Axis<CountryTrade> = {
@@ -357,7 +360,7 @@ function Traders({ model, flows }: { model: TradeModel; flows: Tables["flows"] }
       short: "% of output",
       form: "percent",
       log: true,
-      min: isWorld ? axisFloor(LITTLE_CARRIED, home && ofOutput(home)) : undefined,
+      min: isCharted ? axisFloor(LITTLE_CARRIED, home && ofOutput(home)) : undefined,
       value: ofOutput,
     };
     const drawn = isWorld ? landed.filter(({ output }) => output >= LITTLE_OUTPUT) : landed;
@@ -366,7 +369,7 @@ function Traders({ model, flows }: { model: TradeModel; flows: Tables["flows"] }
       leaders(drawn, count, ({ output }) => output),
       leaders(drawn, count, ofOutput),
     );
-    return { rows, columns, made, landed, x, y, label };
+    return { rows, columns, made, landed, world, x, y, label };
   }, [model, tables, scope, flows, own]);
   const lead = made ? "output" : "carried";
 
@@ -381,6 +384,7 @@ function Traders({ model, flows }: { model: TradeModel; flows: Tables["flows"] }
           y={y}
           curves={equalTrade}
           label={label}
+          world={world}
           own={own}
           open={open.country}
         />

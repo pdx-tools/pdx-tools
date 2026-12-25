@@ -117,6 +117,7 @@ function Land({ mode, tables, scope }: { mode: LandMode; tables: LandTables; sco
         columns={columns}
         lead={mode.lead}
         plane={mode.plane}
+        world={scope.kind === "countries" ? world?.countries : undefined}
         isLate
         second={second}
       >

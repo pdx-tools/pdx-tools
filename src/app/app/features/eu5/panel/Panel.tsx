@@ -278,7 +278,7 @@ export function Section({
 /**
  * Two halves from a panel of 920 px, under each other below it. Each half then
  * measures itself, so it looks like a regular panel. Under 420 px a chart comes
- * after the table that shares its rows.
+ * after the table that shares its rows, unless it `leads`.
  */
 export function Columns({ children }: { children: ReactNode }) {
   return (
@@ -288,7 +288,7 @@ export function Columns({ children }: { children: ReactNode }) {
         "grid grid-cols-1 items-start gap-x-8 gap-y-[22px] *:min-w-0 @min-[920px]/inset:*:@container/panel",
         "@min-[920px]/inset:grid-cols-2 @min-[920px]/inset:has-[>[data-wide]]:grid-cols-[minmax(0,1fr)_minmax(420px,44%)]",
         "@min-[920px]/inset:*:only:col-span-2 @min-[920px]/inset:has-[>[data-stack]]:grid-rows-[auto_1fr]",
-        "@max-[420px]/inset:[&>[data-chart]]:order-1",
+        "@max-[420px]/inset:[&>[data-chart]:not([data-chart=leads])]:order-1",
       )}
     >
       {children}

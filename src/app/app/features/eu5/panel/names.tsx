@@ -1,4 +1,4 @@
-import type { ReactNode, SyntheticEvent } from "react";
+import type { KeyboardEvent, MouseEvent, ReactNode, SyntheticEvent } from "react";
 import { cx } from "class-variance-authority";
 import { focusRing } from "@/components/game/focusRing";
 import type { CountryRef, GoodRef, MarketRef } from "@/wasm/wasm_eu5";
@@ -6,7 +6,7 @@ import { useEu5GroupSave } from "../store";
 import type { Tables } from "../tables";
 import { Eu5Flag } from "../components/flags/Eu5Flag";
 import { Eu5Icon } from "../components/icons/Eu5Icon";
-import { useOpen } from "./nav";
+import { isAdding, useAdd, useOpen } from "./nav";
 import type { Open } from "./nav";
 import { setActions } from "./set";
 import type { Head } from "./ShadedGrid";
@@ -34,13 +34,21 @@ export function NameLink({
       setActions.light(land);
     });
   const off = land && (() => setActions.light(null));
+  const add = useAdd();
+  const press = (event: MouseEvent | KeyboardEvent) => {
+    event.stopPropagation();
+    if (!isAdding(event) || !add(land)) onOpen();
+  };
   return (
     <button
       type="button"
       data-row-name
-      onClick={(event) => {
-        event.stopPropagation();
-        onOpen();
+      onClick={press}
+      onKeyDown={(event) => {
+        // Not every browser makes a click of Enter with a modifier.
+        if (event.key !== "Enter" || !isAdding(event)) return;
+        event.preventDefault();
+        press(event);
       }}
       onPointerOver={light}
       onPointerLeave={off}

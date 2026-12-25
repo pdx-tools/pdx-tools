@@ -38,9 +38,10 @@ import {
   settlementsOf,
   useScope,
   useTables,
+  worldBehind,
 } from "../../tables";
 import type { Scope, Tables } from "../../tables";
-import { laborersOf, ownedLand, viewOf } from "./figures";
+import { countriesBehind, laborersOf, ownedLand, viewOf } from "./figures";
 import type { Country, View } from "./figures";
 import { countryName, viewLine } from "./parts";
 
@@ -86,9 +87,11 @@ function Countries({ tables, view }: { tables: PopulationTables; view: View }) {
   const isGroup = useEu5GroupSave();
   const remove = useRemoveCountry(tables.countries, view.scope);
   const isWorld = view.scope.kind === "world";
+  const behind = useMemo(() => countriesBehind(tables, view.scope), [tables, view]);
+  const isCharted = isWorld || behind !== undefined;
 
   const { columns, x, y, label } = useMemo(() => {
-    const laborers = laborersOf(tables, view.scope);
+    const laborers = laborersOf(tables, worldBehind(tables.locations, view.scope) ?? view.scope);
     const world = ownedLand(tables.locations, null, null).reduce(
       (sum, row) => sum + tables.locations.people[row],
       0,
@@ -174,12 +177,12 @@ function Countries({ tables, view }: { tables: PopulationTables; view: View }) {
       short: "Income per 1M",
       form: "perMillion",
       log: true,
-      min: isWorld ? 10 : undefined,
+      min: isCharted ? 10 : undefined,
       value: perMillion,
     };
     const byPeople = view.rows.toSorted((a, b) => b.people - a.people).map(({ row }) => row);
     return { columns, x, y, label: isWorld ? byPeople.slice(0, NAMED) : byPeople };
-  }, [tables, view, isWorld, isGroup]);
+  }, [tables, view, isWorld, isCharted, isGroup]);
 
   return (
     <Columns>
@@ -190,7 +193,8 @@ function Countries({ tables, view }: { tables: PopulationTables; view: View }) {
         x={x}
         y={y}
         label={label}
-        only={isWorld ? CHARTED : undefined}
+        only={isCharted ? CHARTED : undefined}
+        world={behind}
         missing="selected in part"
         own={own}
         open={open.country}
