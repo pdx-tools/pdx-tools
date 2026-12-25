@@ -17,6 +17,20 @@ use eu4save::{
 };
 use std::collections::{HashMap, HashSet};
 
+/// Each tag that a country has had, once, in the order it first had them
+pub(crate) fn held_tags(tag: CountryTag, country: &Country) -> Vec<CountryTag> {
+    let history = TagHistory::new(tag, country);
+    let former = history.switches().map(|switch| switch.from);
+    let mut tags = Vec::new();
+    for tag in former.chain(std::iter::once(history.latest())) {
+        // A country can return to a tag it held before
+        if !tags.contains(&tag) {
+            tags.push(tag);
+        }
+    }
+    tags
+}
+
 impl Eu4Workspace<'_> {
     pub(crate) fn dev_efficiencies<'a>(
         &self,
@@ -30,22 +44,14 @@ impl Eu4Workspace<'_> {
         }
 
         let mut country_details = countries
-            .map(|(tag, country)| {
-                let history = TagHistory::new(tag, country);
-                let mut dev_breakdown: Vec<(CountryTag, usize)> = Vec::new();
-                let held = history.switches().map(|switch| switch.from);
-                for tag in held.chain(std::iter::once(history.latest())) {
-                    // A country can return to a tag it held before
-                    if !dev_breakdown.iter().any(|(seen, _)| *seen == tag) {
-                        dev_breakdown.push((tag, 0));
-                    }
-                }
-                CountryManaDetails {
-                    tag,
-                    country,
-                    dev_breakdown,
-                    provinces_improved: 0,
-                }
+            .map(|(tag, country)| CountryManaDetails {
+                tag,
+                country,
+                dev_breakdown: held_tags(tag, country)
+                    .into_iter()
+                    .map(|x| (x, 0))
+                    .collect(),
+                provinces_improved: 0,
             })
             .map(|x| (x.tag, x))
             .collect::<HashMap<_, _>>();

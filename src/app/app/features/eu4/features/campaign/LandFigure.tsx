@@ -27,7 +27,16 @@ import { ChartDate } from "./HistoryHeader";
 import { LandChart } from "./LandChart";
 import { LandLayerList, layerColors } from "./LandLayerList";
 import { LandLedger } from "./LandLedger";
-import { dateText, landCsv, landLayers, landModel, landOn, ledgerRows, stepAt } from "./land";
+import {
+  dateText,
+  landCsv,
+  landDevelopment,
+  landLayers,
+  landModel,
+  landOn,
+  ledgerRows,
+  stepAt,
+} from "./land";
 import type { LandLayer, LandSort, LandView, LedgerRow } from "./land";
 import type { Eu4Campaign } from "./useEu4Campaign";
 import { useCountryNames } from "./view";
@@ -145,6 +154,7 @@ export function Land({
 
   const [sort, setSort] = useState<LandSort>({ key: "day", descending: true });
   const rows = useMemo(() => (model ? ledgerRows(model, picked, sort) : []), [model, picked, sort]);
+  const development = useMemo(() => model && landDevelopment(model, picked), [model, picked]);
   const ledger = useRef<HTMLDivElement>(null);
 
   const visualizationDispatch = useVisualizationDispatch();
@@ -300,6 +310,7 @@ export function Land({
             // Another country's starts at its top.
             key={tag}
             rows={rows}
+            development={development}
             sort={sort}
             onSort={setSort}
             day={day}
