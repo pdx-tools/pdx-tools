@@ -16,8 +16,8 @@ import type { Column } from "../../panel";
 import { useScope, useTables, worldBehind } from "../../tables";
 import type { Scope, Tables } from "../../tables";
 import { Locations } from "./LandPanel";
-import { buildingsIn, kindRows, ownerRows, siteRows } from "./levels";
-import type { KindRow, OwnerRow, SiteRow } from "./levels";
+import { buildingsIn, countryRows, kindRows, siteRows } from "./levels";
+import type { CountryLevels, KindRow, SiteRow } from "./levels";
 import type { Plane } from "./modes";
 import { Ranking } from "./parts";
 import { total } from "./rows";
@@ -32,14 +32,11 @@ export function BuildingLevelsPanel() {
   return tables && scope ? (
     <Levels tables={tables} scope={scope} />
   ) : (
-    <PanelWaiting name={NAME} title="Owners" />
+    <PanelWaiting name={NAME} title="Countries" />
   );
 }
 
-/** From this share of levels on foreign land on, the head and a narrow table tell home from abroad. */
-const MUCH_ABROAD = 0.05;
-
-const PLANE: Plane<OwnerRow> = {
+const PLANE: Plane<CountryLevels> = {
   x: {
     label: "Population",
     noun: "people",
@@ -49,90 +46,53 @@ const PLANE: Plane<OwnerRow> = {
   },
   from: PEOPLE_FLOOR,
   y: {
-    label: "Levels at home",
+    label: "Building levels",
     unit: "per 1M capita",
     short: "Per 1M capita",
     form: "perMillion",
     value: (o) => o.perMillion,
   },
   curves: {
-    label: "Levels at home",
+    label: "Building levels",
     form: "count",
-    value: (o) => (o.people ? o.home : null),
+    value: (o) => o.levels,
     y: (value, people) => (value / people) * 1e6,
   },
 };
 
-/** A figure of land, for an owner that has none: blank, since nothing is missing */
-const ofLand = (owner: OwnerRow) => (owner.people === null ? "" : undefined);
-
-function ownerColumns(countries: Tables["countries"], muchAbroad: boolean): Column<OwnerRow>[] {
-  return [
-    countryColumn(countries, { head: "Owners" }),
-    { key: "levels", head: "Levels", form: "count", w: 1, value: (o) => o.levels, sum: "add" },
-    {
-      key: "perMillion",
-      head: "Per 1M capita",
-      form: "perMillion",
-      w: 1,
-      value: (o) => o.perMillion,
-      cell: ofLand,
-      // Owners without land have levels, but no home to have them at.
-      sum: { of: (o) => (o.people ? o.home : 0), per: (o) => (o.people ?? 0) / 1e6 },
-      floor: SMALL,
-    },
-    {
-      key: "home",
-      head: "At home",
-      form: "count",
-      w: muchAbroad ? 2 : 3,
-      value: (o) => o.home,
-      sum: "add",
-    },
-    { key: "abroad", head: "Abroad", form: "count", w: 3, value: (o) => o.abroad, sum: "add" },
-    {
-      key: "foreign",
-      head: "Foreign-owned",
-      form: "count",
-      w: 4,
-      value: (o) => o.foreign,
-      cell: ofLand,
-      sum: { of: (o) => o.foreign ?? 0 },
-    },
-    {
-      key: "people",
-      head: "Population",
-      form: "people",
-      w: muchAbroad ? 3 : 2,
-      value: (o) => o.people,
-      cell: ofLand,
-      sum: { of: (o) => o.people ?? 0 },
-    },
-  ];
-}
+const columnsOf = (countries: Tables["countries"]): Column<CountryLevels>[] => [
+  countryColumn(countries, { head: "Countries" }),
+  { key: "levels", head: "Levels", form: "count", w: 1, value: (o) => o.levels, sum: "add" },
+  {
+    key: "perMillion",
+    head: "Per 1M capita",
+    form: "perMillion",
+    w: 1,
+    value: (o) => o.perMillion,
+    sum: { of: (o) => o.levels, per: (o) => o.people / 1e6 },
+    floor: SMALL,
+  },
+  { key: "people", head: "Population", form: "people", w: 2, value: (o) => o.people, sum: "add" },
+];
 
 const SITE_COLUMNS: readonly Column<SiteRow>[] = [
   { key: "levels", head: "Levels", form: "count", w: 1, value: (l) => l.levels },
-  { key: "foreign", head: "Foreign-owned", form: "count", w: 3, value: (l) => l.foreign },
   { key: "development", head: "Development", form: "amount", w: 3, value: (l) => l.development },
   { key: "people", head: "Population", form: "people", w: 3, value: (l) => l.people },
 ];
 
 function Levels({ tables, scope }: { tables: LevelTables; scope: Scope }) {
   const rows = useMemo(() => buildingsIn(tables, scope), [tables, scope]);
-  const owners = useMemo(() => ownerRows(tables, scope, rows), [tables, scope, rows]);
+  const countries = useMemo(() => countryRows(tables, scope, rows), [tables, scope, rows]);
   const world = useMemo(() => {
     const world = worldBehind(tables.locations, scope);
-    return world && ownerRows(tables, world, buildingsIn(tables, world));
+    return world && countryRows(tables, world, buildingsIn(tables, world));
   }, [tables, scope]);
-  const sites = useMemo(() => siteRows(tables, scope), [tables, scope]);
-  const levels = total(owners, (o) => o.levels);
-  const abroad = levels > 0 ? total(owners, (o) => o.abroad) / levels : 0;
-  const muchAbroad = abroad >= MUCH_ABROAD;
-  const columns = useMemo(() => ownerColumns(tables.countries, muchAbroad), [tables, muchAbroad]);
+  const sites = useMemo(() => siteRows(tables, scope, rows), [tables, scope, rows]);
+  const columns = useMemo(() => columnsOf(tables.countries), [tables]);
   const landed = useMemo(() => new Set(sites.map((site) => site.owner)).size, [sites]);
 
-  // What the owners add up to is drawn again for those that a drag left.
+  // What the countries add up to is drawn again for those that a drag left.
   const ids = useNarrowed("country")?.rows;
   const kinds = useMemo(
     () => kindRows(tables, ids ? rows.filter((r) => ids.has(tables.buildings.owner[r])) : rows),
@@ -147,17 +107,12 @@ function Levels({ tables, scope }: { tables: LevelTables; scope: Scope }) {
     <Panel
       name={NAME}
       scope={scopeLine(scope, { countries: landed, locations: sites.length })}
-      totals={[
-        { label: "levels", value: levels, form: "count" },
-        ...(muchAbroad
-          ? [{ label: "on foreign land", value: abroad, form: "percent" as const }]
-          : []),
-      ]}
+      totals={[{ label: "levels", value: total(countries, (o) => o.levels), form: "count" }]}
     >
       <Ranking
         countries={tables.countries}
         scope={scope}
-        rows={owners}
+        rows={countries}
         columns={columns}
         lead="levels"
         plane={PLANE}
@@ -167,7 +122,6 @@ function Levels({ tables, scope }: { tables: LevelTables; scope: Scope }) {
             kinds={kinds}
             share={shareHead(scope, ids?.size)}
             of={ofSubjects("country", ids?.size)}
-            muchAbroad={muchAbroad}
           />
         }
       >
@@ -188,13 +142,11 @@ function Kinds({
   kinds,
   share,
   of,
-  muchAbroad,
 }: {
   kinds: readonly KindRow[];
   /** The head of the share, which names its whole */
   share: string;
   of?: string;
-  muchAbroad: boolean;
 }) {
   const columns = useMemo((): Column<KindRow>[] => {
     const all = total(kinds, (kind) => kind.levels);
@@ -208,14 +160,6 @@ function Kinds({
         value: (kind) => kind.name,
       },
       { key: "levels", head: "Levels", form: "count", w: 1, value: (k) => k.levels, sum: "add" },
-      {
-        key: "abroad",
-        head: "Abroad",
-        form: "count",
-        w: muchAbroad ? 2 : 3,
-        value: (k) => k.abroad,
-        sum: "add",
-      },
       {
         key: "workers",
         head: "Workers",
@@ -233,7 +177,7 @@ function Kinds({
         sum: "add",
       },
     ];
-  }, [kinds, share, of, muchAbroad]);
+  }, [kinds, share, of]);
   return (
     <DataTable
       rows={kinds}
