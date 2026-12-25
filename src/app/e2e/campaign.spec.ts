@@ -513,10 +513,11 @@ test("EU4 campaign figures stay on screen through a switch, and the CSV is of th
 
   // Following another country goes straight to its wars: no empty lane in between.
   const lane = () =>
-    page.evaluate(() =>
-      [...document.querySelectorAll('[aria-label$=": open its report"]')]
-        .map((x) => x.getAttribute("aria-label"))
-        .join("|"),
+    page.evaluate(
+      () =>
+        document
+          .querySelector('[aria-label$=": arrow keys go from war to war"]')
+          ?.getAttribute("aria-label") ?? "",
     );
   // The lane ends at the open save once it is read.
   await expect.poll(lane, { timeout: 30_000 }).not.toBe("");
@@ -525,8 +526,8 @@ test("EU4 campaign figures stay on screen through a switch, and the CSV is of th
     const lanes: string[] = [];
     Object.assign(window, { lanes });
     new MutationObserver(() => {
-      const wars = document.querySelectorAll('[aria-label$=": open its report"]');
-      lanes.push([...wars].map((x) => x.getAttribute("aria-label")).join("|"));
+      const wars = document.querySelector('[aria-label$=": arrow keys go from war to war"]');
+      lanes.push(wars?.getAttribute("aria-label") ?? "");
     }).observe(document.body, { subtree: true, childList: true, attributes: true });
   });
   await page.getByRole("combobox", { name: "Country", exact: true }).click();
@@ -538,7 +539,8 @@ test("EU4 campaign figures stay on screen through a switch, and the CSV is of th
   expect(lanes).not.toContain("");
 
   // A war opens its report over the sheet, and closing it goes back to the war.
-  const war = page.getByRole("button", { name: /: open its report$/ }).last();
+  await page.getByRole("button", { name: /: arrow keys go from war to war$/ }).press("End");
+  const war = page.getByRole("button", { name: /: open its report$/ });
   const warName = (await war.getAttribute("aria-label"))!.split(", ")[0];
   await war.press("Enter");
   const report = page.getByRole("dialog", { name: warName });
@@ -569,45 +571,99 @@ test("EU4 campaign figures stay on screen through a switch, and the CSV is of th
   expect(new Set(frames)).toEqual(new Set(["Development", "Army size"]));
 
   // A CSV taken during the switch is of the figure on screen, by its name and its rows; once
-  // Provinces draws, it is of Provinces.
-  const csvButton = /^Download (these provinces|every figure) as CSV$/;
+  // Distribution draws, it is of Distribution.
+  const csvButton = /^Download (this distribution|every figure) as CSV$/;
   const read = async (download: Download) => ({
-    provinces: download.suggestedFilename().endsWith("-campaign-provinces-table.csv"),
+    distribution: download.suggestedFilename().endsWith("-campaign-development-distribution.csv"),
     text: await fs.readFile(await download.path(), "utf8"),
   });
   await figure.click();
-  // Pick Provinces and press the CSV button in one task, before Provinces can draw.
+  await page.getByRole("option", { name: /^Development/ }).click();
+  await expect(standings).toHaveAttribute("aria-label", /^Development, /);
+  // Pick Distribution and press the CSV button in one task, before Distribution can draw.
   const [during] = await Promise.all([
     page.waitForEvent("download"),
     page.evaluate(async (csvButton) => {
-      const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')];
-      option.find((x) => x.textContent?.startsWith("Provinces"))!.click();
+      const option = [...document.querySelectorAll<HTMLElement>('[role="radio"]')];
+      option.find((x) => x.textContent === "Distribution")!.click();
       await new Promise(queueMicrotask);
       const buttons = [...document.querySelectorAll<HTMLElement>("button")];
       buttons.find((x) => new RegExp(csvButton).test(x.getAttribute("aria-label") ?? ""))!.click();
     }, csvButton.source),
   ]);
-  // Provinces has not drawn yet, so the CSV is of every figure, as the one on screen.
   const shown = await read(during);
-  expect(shown.provinces).toBe(false);
+  expect(shown.distribution).toBe(false);
   expect(shown.text).toMatch(/^figure,unit,/);
   const [after] = await Promise.all([
     page.waitForEvent("download"),
-    page.getByRole("button", { name: "Download these provinces as CSV" }).click(),
-  ]);
-  const provinces = await read(after);
-  expect(provinces.provinces).toBe(true);
-  expect(provinces.text).toMatch(/^province id/);
-
-  // The distribution at the selected save counts every province of the table.
-  await page.getByRole("radio", { name: "Distribution" }).click();
-  const [distribution] = await Promise.all([
-    page.waitForEvent("download"),
     page.getByRole("button", { name: "Download this distribution as CSV" }).click(),
   ]);
-  expect(distribution.suggestedFilename()).toMatch(/-campaign-provinces-distribution\.csv$/);
-  const [head, ...groups] = (await read(distribution)).text.trim().split("\n");
-  expect(head).toMatch(/^development,provinces \d{4}-\d\d-\d\d,provinces \d{4}-\d\d-\d\d$/);
-  const counted = groups.reduce((sum, line) => sum + Number(line.split(",").at(-1)), 0);
-  expect(counted).toBe(provinces.text.trim().split("\n").length - 1);
+  const distribution = await read(after);
+  expect(distribution.distribution).toBe(true);
+  const [head, ...groups] = distribution.text.trim().split("\n");
+  expect(head).toMatch(/^development,provinces 1444-11-11,provinces \d{4}-\d\d-\d\d$/);
+  // The Ottomans own 90 provinces in the open save.
+  expect(groups.reduce((sum, line) => sum + Number(line.split(",").at(-1)), 0)).toBe(90);
+});
+
+test("EU4 country details show the land of a country, also of one that is gone", async ({
+  page,
+}) => {
+  await openFiles(page, [await saveFixture("eu4", "Dutch_WC.eu4")]);
+  await clickSideBar(page, "Country breakdown");
+  await page.getByRole("tab", { name: "Provinces" }).click();
+  await expect(page.getByRole("radio", { name: "Owned now" })).toBeChecked();
+  await page.getByRole("radio", { name: "By country" }).click();
+  const ledger = page.getByRole("table", { name: "Changes of the land" });
+  const scroller = ledger.locator("..");
+  const country = page.getByRole("combobox").filter({ hasText: /\([A-Z]{3}\)$/ });
+  await expect(country).toHaveText("Netherlands (NED)");
+  // Spain and Yemen fell long before the save.
+  for (const [name, start] of [
+    ["Spain", /Held at start, 30$/],
+    ["Yemen", /Held at start, 3$/],
+    ["Netherlands", /Held at start, 3$/],
+  ] as const) {
+    await scroller.evaluate((x) => x.scrollTo(0, x.scrollHeight));
+    await country.click();
+    await page.getByPlaceholder("Search countries").fill(name);
+    await page
+      .getByRole("option", { name: `${name} (` })
+      .first()
+      .click();
+    await expect(country).toContainText(name);
+    await expect(ledger.getByRole("button", { name: start })).toBeAttached();
+    expect(await scroller.evaluate((x) => x.scrollTop)).toBe(0);
+  }
+
+  // A press in the middle of the ledger's last visible row opens it, not its war's report, and
+  // scrolls all of it into view. The report opens from there.
+  const view = (await scroller.boundingBox())!;
+  await page.mouse.click(view.x + view.width / 2, view.y + view.height - 4);
+  const opened = ledger.locator("[aria-expanded=true]");
+  const row = ledger.locator("tbody", { has: page.locator("[aria-expanded=true]") });
+  // A hair less than all, for a row that ends between two pixels.
+  await expect(row).toBeInViewport({ ratio: 0.99 });
+  await expect(page.getByRole("dialog")).toHaveCount(1);
+  const named = row.getByRole("button", { name: /: open its report$/ });
+  await named.click();
+  await expect(page.getByRole("dialog")).toHaveCount(2);
+  await page.keyboard.press("Escape");
+  await expect(named).toBeFocused();
+
+  // Escape lets go of the day before it closes the sheet, also from outside the figure.
+  await page.getByRole("radio", { name: "By origin" }).click();
+  await expect(opened).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(opened).toHaveCount(0);
+  await expect(ledger).toBeVisible();
+
+  // Another tab gives the map its day back.
+  const present = await campaignDate(page).getAttribute("aria-valuetext");
+  await ledger.getByRole("button", { expanded: false }).nth(3).press("Enter");
+  await expect(campaignDate(page)).not.toHaveAttribute("aria-valuetext", present!);
+  await page.getByRole("tab", { name: "General" }).click();
+  await expect(campaignDate(page)).toHaveAttribute("aria-valuetext", present!);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 });

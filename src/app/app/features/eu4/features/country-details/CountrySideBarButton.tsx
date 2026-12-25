@@ -139,6 +139,26 @@ const CountryDetailsContent = () => {
                   events or missions that increase ruler stats.
                 </p>
                 <FinancialHelp />
+                <h3 className="pt-4 font-semibold">Provinces</h3>
+                <p>
+                  By country: the provinces that the country held, by the country it took them from;
+                  below the line, those it lost, by the country that took them. By origin: the same
+                  provinces, by how it got them and how it lost them.
+                </p>
+                <p>
+                  All of it comes from the save, to the day. The war is inferred: the two were
+                  enemies in a war that ended between them that day.
+                </p>
+                <p>
+                  Acquired is what land was worth on the day it came. Developed is what the country
+                  added while it held the land, with points or by events, less what events took.
+                  Saves before 1.30 do not record it. Land lost and regained, saves of 1.31 and
+                  countries that shared a tag are less exact.
+                </p>
+                <p>
+                  The bars under the time axis are the country&apos;s wars. Point at one, or go to
+                  it with the arrow keys, for its dates; click it or press Enter for its report.
+                </p>
               </Sheet.Body>
             </Sheet.Content>
           </Sheet>
@@ -233,7 +253,7 @@ const CountryDetailsContent = () => {
         <Tabs.Content value="States" className="flex-1 basis-0 px-4 py-6">
           {country && <CountryStates details={country} />}
         </Tabs.Content>
-        <Tabs.Content value="Provinces" className="flex-1 basis-0 px-4 py-6">
+        <Tabs.Content value="Provinces" data-sheet-body className="flex-1 basis-0 px-4 py-4">
           <CountryProvinces tag={selectedTag} />
         </Tabs.Content>
         <Tabs.Content value="Estates" className="flex-1 basis-0 px-4 py-6">
@@ -241,7 +261,11 @@ const CountryDetailsContent = () => {
         </Tabs.Content>
       </Tabs>
       {/* Outside the tabs, so a switch of tab leaves the report open */}
-      <WarReportSheet war={countryWar} from={selectedTag} onClose={() => setCountryWar(null)} />
+      <WarReportSheet
+        war={countryWar?.name ?? null}
+        from={countryWar?.tag}
+        onClose={() => setCountryWar(null)}
+      />
     </Sheet.Content>
   );
 };

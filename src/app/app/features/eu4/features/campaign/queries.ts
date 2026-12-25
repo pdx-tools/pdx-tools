@@ -6,7 +6,7 @@ import { eu4Analysis } from "@/features/eu4/analysis/analysisClient";
 import { getEu4Worker } from "@/features/eu4/worker/getEu4Worker";
 import { captureException } from "@/lib/captureException";
 import type { CountryMatcher } from "@/features/eu4/types/models";
-import type { Eu4AnalysisStore, ProvincePlace } from "@/wasm/wasm_eu4";
+import type { Eu4AnalysisStore } from "@/wasm/wasm_eu4";
 import { laneWars } from "./wars";
 import type { LaneWar } from "./wars";
 
@@ -47,20 +47,10 @@ export const countryWarsQuery = (save: number, tag: string) =>
     ...kept,
   });
 
-/** Where each province is, as the open save says. */
-export const provincePlacesQuery = (save: number, ids: readonly number[]) =>
+/** The land that a country held since the start, by the tag it holds in the open save. */
+export const countryLandQuery = (save: number, tag: string | null) =>
   queryOptions({
-    queryKey: ["eu4-province-places", save, ids] as const,
-    queryFn: () =>
-      getEu4Worker()
-        .eu4ProvincePlaces([...ids])
-        .then(
-          (found): ReadonlyMap<number, ProvincePlace> => new Map(found.map((x) => [x.id, x])),
-          (error: unknown) => {
-            // Without their places, the rows keep the provinces' IDs.
-            captureException(error, { tags: { msg: "province-places" } });
-            return new Map();
-          },
-        ),
+    queryKey: ["eu4-country-land", save, tag] as const,
+    queryFn: async () => (tag === null ? null : getEu4Worker().eu4CountryLand(tag)),
     ...kept,
   });

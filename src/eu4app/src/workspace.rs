@@ -11,7 +11,7 @@ use eu4game::{
     shared::{Eu4Parser, playthrough_id},
 };
 use eu4save::{
-    CountryTag, Encoding, Eu4Date, TagResolver, eu4_start_date,
+    CountryTag, Encoding, Eu4Date, TagData, TagResolver, eu4_start_date,
     models::{Country, Eu4Save, Meta},
     query::{NationEventKind, NationEvents, ProvinceOwners, Query, ReligionLookup},
 };
@@ -319,6 +319,16 @@ impl<'g> Eu4Workspace<'g> {
 
     pub fn localize_country(&self, tag: CountryTag) -> String {
         self.save_game().localize_country(&tag)
+    }
+
+    /// The country that had a tag on a date. The save can name a tag that it
+    /// tracks no country for, which then stands for itself.
+    pub(crate) fn nation_at(&self, tag: CountryTag, date: Eu4Date) -> TagData {
+        let resolved = self.tag_resolver.resolve(tag, date);
+        resolved.unwrap_or(TagData {
+            current: tag,
+            stored: tag,
+        })
     }
 
     pub(crate) fn localize_tag(&self, tag: CountryTag) -> LocalizedTag {

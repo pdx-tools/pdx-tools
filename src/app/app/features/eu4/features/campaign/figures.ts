@@ -5,6 +5,7 @@ import { formatInt } from "@/lib/format";
 export type FigureId =
   | "development"
   | "autonomy-development"
+  | "development-distribution"
   | "core-income"
   | "army"
   | "navy"
@@ -14,24 +15,16 @@ export type FigureId =
   | "world-autonomy-development"
   | "mana-use"
   | "mana-country"
-  | "mana-banked"
-  | "provinces"
-  | "province-distribution";
+  | "mana-banked";
 
 /** The rows of the figure picker. */
-export type FamilyId =
-  | "development"
-  | "provinces"
-  | "core-income"
-  | "military"
-  | "casualties"
-  | "mana"
-  | "world";
+export type FamilyId = "development" | "core-income" | "military" | "casualties" | "mana" | "world";
 
-/** What a figure plots: a country metric, the world total, a mana view, or a country's provinces. */
+/** What a figure plots: a country metric, the world total, a mana view, or a country's
+ * provinces by development. */
 export type FigureKind =
   | { kind: "country"; metric: CountryMetric }
-  | { kind: "provinces"; view: "table" | "distribution" }
+  | { kind: "distribution" }
   | { kind: "world"; measure: "raw" | "autonomy" }
   | { kind: "mana"; view: "use" | "country" | "banked" };
 
@@ -87,17 +80,6 @@ const plain = { format: points, fine: finePoints, tick: tickOf("") };
 const mana = { kind: "mana" as const, unit: "mana points", ...plain };
 const men = { unit: "thousands of men", format: thousands, fine: fineThousands, tick: tickOf("K") };
 
-// The chart of the followed country's one line, over either view of its provinces.
-const provinces = {
-  kind: "provinces" as const,
-  title: "Development",
-  unit: "development points",
-  ...plain,
-  // The picker names the provinces, so the value names its unit.
-  format: (value: number) => `${points(value)} dev`,
-  fine: (value: number, digits: number) => `${finePoints(value, digits)} dev`,
-};
-
 /** Each figure is a number that the viewer shows for one save, in the same unit and rounding. */
 export const campaignFigures: Record<FigureId, CampaignFigure> = {
   development: {
@@ -114,6 +96,13 @@ export const campaignFigures: Record<FigureId, CampaignFigure> = {
     unit: "development points",
     kind: "country",
     metric: "autonomyDevelopment",
+    ...plain,
+  },
+  "development-distribution": {
+    option: "Distribution",
+    title: "Development",
+    unit: "development points",
+    kind: "distribution",
     ...plain,
   },
   "core-income": {
@@ -150,8 +139,6 @@ export const campaignFigures: Record<FigureId, CampaignFigure> = {
   "mana-use": { option: "By use", title: "Mana by use", view: "use", ...mana },
   "mana-country": { option: "By country", title: "Mana spent", view: "country", ...mana },
   "mana-banked": { option: "Banked", title: "Banked mana", view: "banked", ...mana },
-  provinces: { option: "Table", view: "table", ...provinces },
-  "province-distribution": { option: "Distribution", view: "distribution", ...provinces },
   "world-development": {
     option: "Raw",
     title: "World development",
@@ -178,8 +165,11 @@ export type Family = {
 
 /** The families in the picker's order, each with its figures in segment order. */
 export const families: readonly Family[] = [
-  { id: "development", title: "Development", figures: ["development", "autonomy-development"] },
-  { id: "provinces", title: "Provinces", figures: ["provinces", "province-distribution"] },
+  {
+    id: "development",
+    title: "Development",
+    figures: ["development", "autonomy-development", "development-distribution"],
+  },
   { id: "core-income", title: "Core income", figures: ["core-income"] },
   { id: "military", title: "Military", figures: ["army", "navy", "max-manpower"] },
   { id: "casualties", title: "Casualties", figures: ["casualties"] },

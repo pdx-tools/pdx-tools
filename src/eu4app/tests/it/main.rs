@@ -8,6 +8,7 @@ use std::sync::LazyLock;
 mod analysis;
 mod country;
 mod health;
+mod land;
 mod modifiers;
 mod regency;
 mod regressions;

@@ -22,8 +22,8 @@ import { useEu4History } from "@/features/eu4/analysis/store";
 import type { AnalysisSave } from "@/features/eu4/analysis/campaignSaves";
 import { useEu4Actions, useEu4Meta, useEu4SaveKey, useTagFilter } from "@/features/eu4/store";
 import type { ChartCountries, CountryMetric, CountryTag, ManaFigure } from "@/wasm/wasm_eu4";
-import { CountryMenu, useProvincesFigure } from "./ProvincesFigure";
-import { firstSaveIn } from "./provinces";
+import { CountryMenu } from "./CountryMenu";
+import { ProvinceDistribution } from "./ProvinceDistribution";
 import { useWatchStart } from "./useWatchStart";
 import { useCampaignSheet } from "@/features/eu4/store";
 import {
@@ -51,15 +51,17 @@ import { Collapsible } from "@/components/Collapsible";
 import XMarkIcon from "@heroicons/react/16/solid/XMarkIcon";
 import { builtFigures, campaignFigures } from "./figures";
 import type { CampaignFigure, FigureId, ManaOption } from "./figures";
-import { fitView, knownSpan, saveSpacing, valueOf } from "./history";
+import { fitView, knownSpan, saveSpacing, subjectOf, valueOf } from "./history";
 import { HistoryChart } from "./HistoryChart";
 import { HistoryHeader } from "./HistoryHeader";
 import {
   alignColumns,
   byKey,
   campaignCsv,
+  lineageKey,
   lineageRows,
   nameOf,
+  tagAt,
   tagNote,
   unclearTags,
 } from "./model";
@@ -73,7 +75,7 @@ import { selectSave, setZoom, useCampaignView, useCountryNames, useFocus, useZoo
 import { isGeneratedTag } from "./history";
 import { getErrorMessage } from "@/lib/getErrorMessage";
 import type { Eu4Campaign } from "./useEu4Campaign";
-import { chartCountriesQuery, useCampaignQuery } from "./queries";
+import { chartCountriesQuery, countryLandQuery, useCampaignQuery } from "./queries";
 import type { AnalysisSelection } from "@/features/campaign/analysis/selection";
 
 /**
@@ -121,15 +123,15 @@ export function CampaignHistory({
     <FirstMoment key={figure} campaign={campaign} figure={campaignFigures[figure]} />
   );
   return (
-    // At least as tall as the sheet, so the foot keeps to its bottom edge. Provinces' table
-    // fills the sheet and scrolls in place.
+    // At least as tall as the sheet, so the foot keeps to its bottom edge. A table under a
+    // chart fills the sheet and scrolls in place.
     <div
       aria-busy={busy}
       data-campaign-history
       tabIndex={-1}
       className={cx(
         "relative flex min-h-full flex-col outline-none *:grow",
-        kind === "provinces" && "h-full",
+        kind === "distribution" && "h-full",
       )}
     >
       <p role="status" className="sr-only">
@@ -141,8 +143,7 @@ export function CampaignHistory({
           firstMoment
         ) : (
           <FigureView
-            // The views of Provinces share a mount, so a switch leaves the map where it is.
-            key={campaignFigures[figure].kind === "provinces" ? "provinces" : figure}
+            key={figure}
             campaign={campaign}
             selection={selection}
             figure={campaignFigures[figure]}
@@ -193,7 +194,7 @@ function FirstMoment({ campaign, figure }: { campaign: Eu4Campaign; figure: Camp
       viewRow={figure.kind === "mana" && <ManaViewRow option={figure.view} />}
       // The country menu's room.
       country={() => figure.kind !== "world" && <div className="h-8 w-32" />}
-      table={figure.kind === "provinces" ? () => null : undefined}
+      table={figure.kind === "distribution" ? () => null : undefined}
       mana={
         // The table's columns set the width and height of the plot.
         figure.kind === "mana" && figure.view === "country"
@@ -217,8 +218,8 @@ function FigureView({ campaign, selection, figure }: FigureProps) {
   const names = useCountryNames();
   const queryClient = useQueryClient();
   const visualizationDispatch = useVisualizationDispatch();
-  // The CSV has every figure of the chart's countries, read on the press; Provinces makes its own.
-  const ownCsv = figure.kind === "provinces";
+  // The CSV has every figure of the chart's countries, read on the press; Distribution makes its own.
+  const ownCsv = figure.kind === "distribution";
   const { saves } = campaign;
   useEffect(() => {
     if (ownCsv) return;
@@ -234,8 +235,7 @@ function FigureView({ campaign, selection, figure }: FigureProps) {
     // Another figure or none: no CSV of a selection that may have ended.
     return () => visualizationDispatch({ type: "update-csv-data", getCsvData: async () => "" });
   }, [ownCsv, queryClient, selection, save, filter, saves, names, visualizationDispatch]);
-  // What the figure asks by, and the figure, as the views of Provinces share this mount.
-  const asked = [selection, filter, useFocus(selection.campaignId), figure];
+  const asked = [selection, filter, useFocus(selection.campaignId)];
   return (
     <ErrorCatcher
       fallback={({ error, resetError }) => (
@@ -256,7 +256,7 @@ function CountriesFigure({
   campaign,
   selection,
   figure,
-}: FigureProps<"country" | "provinces" | "mana">) {
+}: FigureProps<"country" | "distribution" | "mana">) {
   const filter = useDeferredValue(useTagFilter());
   const save = useDeferredValue(useEu4SaveKey());
   const chart = useSuspenseQuery(chartCountriesQuery(selection.campaignId, save, filter)).data;
@@ -264,8 +264,8 @@ function CountriesFigure({
   switch (figure.kind) {
     case "country":
       return <CountryFigure {...shown} figure={figure} />;
-    case "provinces":
-      return <ProvincesFigure {...shown} figure={figure} />;
+    case "distribution":
+      return <DistributionFigure {...shown} figure={figure} />;
     case "mana":
       return figure.view === "use" ? (
         <ManaUseFigure {...shown} figure={figure} />
@@ -276,7 +276,7 @@ function CountriesFigure({
 }
 
 /** The queries of the figures, which a failed figure asks again. */
-const FIGURE_QUERIES: unknown[] = ["campaign-analysis", "eu4-chart-countries"];
+const FIGURE_QUERIES: unknown[] = ["campaign-analysis", "eu4-chart-countries", "eu4-country-land"];
 
 /**
  * A figure's failure in its place. Its failed answers leave the cache, and the
@@ -352,22 +352,80 @@ function worldData(
   };
 }
 
-/** The followed country's provinces, drawn in the sheet's chart and table. */
-function ProvincesFigure({
+/** The followed country's development, over how many provinces it has of each development. */
+function DistributionFigure({
   campaign,
   selection,
   figure,
   chart,
-}: FigureProps<"provinces"> & { chart: ChartCountries }) {
-  const { data, country, table } = useProvincesFigure(campaign, selection, chart, figure.view);
+}: FigureProps<"distribution"> & { chart: ChartCountries }) {
+  const { playthroughId, saves, waiting } = campaign;
+  const { result, snapshotIds } = useCampaignQuery(selection, {
+    series: { kind: "countrySeries", tags: chart.tags, metric: "provinceDevelopment" },
+    runs: { kind: "provinceRuns", tags: chart.tags },
+  });
+  const { columns, at, rows } = useMemo(() => {
+    const { columns, at } = alignColumns(snapshotIds, saves, waiting);
+    return { columns, at, rows: lineageRows(result.series, at) };
+  }, [result, snapshotIds, saves, waiting]);
+
+  // In multiplayer nothing is followed until a country is picked.
+  const multiplayer = useEu4Meta().multiplayer;
+  // A pick keeps the last country on screen until its land is read.
+  const focus = useDeferredValue(useFocus(playthroughId));
+  const subject = subjectOf(focus, rows, multiplayer);
+  const followed = rows.find((row) => row.key === subject) ?? null;
+  const provinces = result.runs.find((x) => lineageKey(x.lineage) === subject)?.provinces;
+  const tag =
+    followed &&
+    tagAt(
+      followed,
+      columns.findIndex((x) => x.save.isOpen),
+    );
+  // The land has the development of the start.
+  const save = useDeferredValue(useEu4SaveKey());
+  const land = useSuspenseQuery(countryLandQuery(save, tag)).data;
+  const names = useCountryNames();
+  const data = useMemo(
+    (): CampaignData => ({ columns, rows: followed ? [followed] : [] }),
+    [columns, followed],
+  );
   return (
     <CampaignView
       campaign={campaign}
       figure={figure}
       data={data}
       chart={null}
-      country={country}
-      table={table}
+      country={(selected) =>
+        playthroughId &&
+        rows.length > 0 && (
+          <CountryMenu
+            campaignId={playthroughId}
+            columns={columns}
+            selected={selected}
+            rows={rows}
+            followed={subject}
+            focus={focus}
+            names={names}
+            format={(value) => `${figure.format(value)} dev`}
+          />
+        )
+      }
+      table={(selected) =>
+        land &&
+        provinces && (
+          <ProvinceDistribution
+            land={land}
+            provinces={provinces}
+            at={at}
+            saves={columns}
+            selected={selected}
+            color={
+              names.get((followed && tagAt(followed, selected)) ?? tag ?? "")?.color ?? "#808080"
+            }
+          />
+        )
+      }
     />
   );
 }
@@ -411,9 +469,9 @@ async function everyFigureCsv(
         tables.push({ figure, world: key });
         break;
       }
-      // Mana has its own tables, by type and use, below; Provinces is a table of one country.
+      // Mana has its own tables, by type and use, below; Distribution is of one country.
       case "mana":
-      case "provinces":
+      case "distribution":
         break;
       default:
         figure satisfies never;
@@ -569,9 +627,9 @@ function CampaignView({
   country?: (selected: number) => React.ReactNode;
   /**
    * A table of the selected save, which the chart shrinks to sit above, or
-   * beside when there is room. `from` and `to` are the first and last columns in view.
+   * beside when there is room.
    */
-  table?: (scope: { selected: number; from: number; to: number }) => React.ReactNode;
+  table?: (selected: number) => React.ReactNode;
   /** By country and Banked: the view, and the spend and split of each row by key. */
   mana?: {
     option: Exclude<ManaOption, "use">;
@@ -585,7 +643,7 @@ function CampaignView({
   const { playthroughId } = campaign;
   const { columns } = data;
   // A chart of one line, with no standings.
-  const world = figure.kind === "world" || figure.kind === "provinces";
+  const world = figure.kind === "world" || figure.kind === "distribution";
   const watching = useEu4Watch((state) => state.watching !== null);
   const names = useCountryNames();
   const unclear = (data.unclear ?? []).map((tag) => tagNote(names, tag));
@@ -672,14 +730,11 @@ function CampaignView({
   const selectedSave = columns[selected];
 
   // The lane of the followed country's wars, under every figure of countries, from the open
-  // save. Provinces follows its one row.
+  // save. Distribution follows its one row.
   const laneShown = figure.kind !== "world";
-  const laneKey = figure.kind === "provinces" ? (rows[0]?.key ?? null) : subject;
+  const laneKey = figure.kind === "distribution" ? (rows[0]?.key ?? null) : subject;
   const laneRow = rows.find((row) => row.key === laneKey);
-  const laneTag =
-    (openColumn >= 0 ? laneRow?.cells[openColumn]?.tag : undefined) ??
-    laneRow?.cells.findLast(Boolean)?.tag ??
-    null;
+  const laneTag = laneRow ? tagAt(laneRow, openColumn) : null;
   const laneEnd = openSave ? dayNumber(openSave.date) : (days.at(-1) ?? 0);
   const { setCampaignWar } = useEu4Actions();
 
@@ -891,17 +946,12 @@ function CampaignView({
     </>
   );
   if (table) {
-    // Zoomed, the table counts from the first save in view.
-    const from = firstSaveIn(days, view);
-    const to = view ? days.findLastIndex((day) => day <= view[1]) : days.length - 1;
     return (
       <div ref={scope} {...trackRow} className="@container/sheet flex min-h-0 flex-1 flex-col">
         <div className="grid min-h-0 flex-1 grid-rows-[auto_auto_minmax(16rem,1fr)_auto] gap-3 @[1168px]/sheet:grid-cols-[minmax(0,1fr)_720px] @[1168px]/sheet:grid-rows-[auto_minmax(0,1fr)_auto] @[1168px]/sheet:gap-x-6">
           <div className="flex flex-col gap-3 @[1168px]/sheet:col-span-2">{top}</div>
           {chartGroup}
-          <div className="flex min-h-0 flex-col @[1168px]/sheet:row-span-2">
-            {table({ selected, from, to })}
-          </div>
+          <div className="flex min-h-0 flex-col @[1168px]/sheet:row-span-2">{table(selected)}</div>
           <div className="flex flex-col gap-3">{after}</div>
         </div>
       </div>

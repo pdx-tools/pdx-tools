@@ -300,6 +300,10 @@ export function eu4CountryWars(tag: string) {
   return wasm.save.country_wars(tag);
 }
 
+export function eu4CountryLand(tag: string) {
+  return wasm.save.country_land(tag);
+}
+
 export type SingleCountryWarCasualties = ReturnType<typeof eu4GetSingleCountryCasualties>[number];
 export function eu4GetSingleCountryCasualties(tag: string) {
   const raw = wasm.save.get_country_casualties(tag);
@@ -359,11 +363,6 @@ export function eu4DaysToDate(s: number) {
 
 export function eu4GetProvinceDeteails(id: number) {
   return wasm.save.get_province_details(id);
-}
-
-/** Each province's name, area and region, and where the map draws it. */
-export function eu4ProvincePlaces(ids: number[]) {
-  return wasm.save.province_places(new Uint16Array(ids));
 }
 
 export function eu4GetMapTooltip(

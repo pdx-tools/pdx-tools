@@ -4,9 +4,9 @@ use crate::{
         CountryDevMana, CountryManaExpenditure, CountryState, GfxObj, IdeaGroup, LocalizedObj,
         LocalizedTag, MapAreaDetails, OwnedDevelopmentStates, ProvinceCountryImprovement,
         ProvinceDetails, ProvinceDevDensity, ProvinceDevDensityPoint, ProvinceDevelopment,
-        ProvinceGroup, ProvinceHistoryEvent, ProvinceHistoryEventKind, ProvinceIdDevelopment,
-        ProvinceItem, ProvincePlace, RegionDevelopment, RegionDevelopmentValue, RootTree,
-        SuperRegionDevelopment, SuperRegionDevelopmentValue, TradeCompanyInvestments,
+        ProvinceHistoryEvent, ProvinceHistoryEventKind, ProvinceIdDevelopment, ProvinceItem,
+        RegionDevelopment, RegionDevelopmentValue, RootTree, SuperRegionDevelopment,
+        SuperRegionDevelopmentValue, TradeCompanyInvestments,
     },
     tag_filter::TagFilter,
     workspace::{Eu4Workspace, country_hex_color},
@@ -16,6 +16,20 @@ use eu4save::{
     models::{Country, ProvinceEvent, ProvinceEventValue},
 };
 use std::collections::{HashMap, HashSet};
+
+/// Each tag that a country has had, once, in the order it first had them
+pub(crate) fn held_tags(tag: CountryTag, country: &Country) -> Vec<CountryTag> {
+    let history = TagHistory::new(tag, country);
+    let former = history.switches().map(|switch| switch.from);
+    let mut tags = Vec::new();
+    for tag in former.chain(std::iter::once(history.latest())) {
+        // A country can return to a tag it held before
+        if !tags.contains(&tag) {
+            tags.push(tag);
+        }
+    }
+    tags
+}
 
 impl Eu4Workspace<'_> {
     pub(crate) fn dev_efficiencies<'a>(
@@ -30,22 +44,14 @@ impl Eu4Workspace<'_> {
         }
 
         let mut country_details = countries
-            .map(|(tag, country)| {
-                let history = TagHistory::new(tag, country);
-                let mut dev_breakdown: Vec<(CountryTag, usize)> = Vec::new();
-                let held = history.switches().map(|switch| switch.from);
-                for tag in held.chain(std::iter::once(history.latest())) {
-                    // A country can return to a tag it held before
-                    if !dev_breakdown.iter().any(|(seen, _)| *seen == tag) {
-                        dev_breakdown.push((tag, 0));
-                    }
-                }
-                CountryManaDetails {
-                    tag,
-                    country,
-                    dev_breakdown,
-                    provinces_improved: 0,
-                }
+            .map(|(tag, country)| CountryManaDetails {
+                tag,
+                country,
+                dev_breakdown: held_tags(tag, country)
+                    .into_iter()
+                    .map(|x| (x, 0))
+                    .collect(),
+                provinces_improved: 0,
             })
             .map(|x| (x.tag, x))
             .collect::<HashMap<_, _>>();
@@ -487,45 +493,6 @@ impl Eu4Workspace<'_> {
                 exploit_date: prov.exploit_date,
                 in_hre: prov.hre,
                 trade_goods: prov.trade_goods.clone(),
-            })
-            .collect()
-    }
-
-    /// The places of the provinces that the save has. An area or region
-    /// counts its land provinces, as wasteland and water hold none.
-    pub fn province_places(&self, ids: &[ProvinceId]) -> Vec<ProvincePlace> {
-        let areas = self.game.province_area_lookup();
-        let regions = self.game.province_region_lookup();
-        let mut groups: HashMap<String, ProvinceGroup> = HashMap::new();
-        let mut group = |key: &str, provinces: Option<Vec<ProvinceId>>| {
-            groups
-                .entry(String::from(key))
-                .or_insert_with(|| ProvinceGroup {
-                    key: String::from(key),
-                    name: String::from(self.game.localize(key).unwrap_or(key)),
-                    provinces: provinces
-                        .into_iter()
-                        .flatten()
-                        .filter(|id| self.game.get_province(id).is_some_and(|x| x.is_habitable()))
-                        .count(),
-                })
-                .clone()
-        };
-        ids.iter()
-            .filter_map(|id| {
-                let province = self.query.save().game.provinces.get(id)?;
-                let area = areas
-                    .get(id)
-                    .map(|key| group(key, self.game.area_provinces(key).map(Iterator::collect)));
-                let region = regions
-                    .get(id)
-                    .map(|key| group(key, self.game.region_provinces(key).map(Iterator::collect)));
-                Some(ProvincePlace {
-                    id: *id,
-                    name: province.name.clone(),
-                    area,
-                    region,
-                })
             })
             .collect()
     }

@@ -10,7 +10,7 @@ it("keeps each family's last option", () => {
 
 it("names the chosen option in the CSV's file name", () => {
   expect(csvSuffix("autonomy-development")).toBe("-campaign-development-autonomy-adjusted.csv");
-  expect(csvSuffix("province-distribution")).toBe("-campaign-provinces-distribution.csv");
+  expect(csvSuffix("development-distribution")).toBe("-campaign-development-distribution.csv");
   expect(csvSuffix("navy")).toBe("-campaign-military-navy.csv");
   expect(csvSuffix("casualties")).toBe("-campaign-casualties.csv");
 });

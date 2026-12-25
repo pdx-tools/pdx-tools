@@ -2,6 +2,7 @@ import type { ManaFigure, ManaType, ManaUse } from "@/wasm/wasm_eu4";
 import { formatInt } from "@/lib/format";
 import { formatLongDate } from "@/features/timeline/date";
 import type { AnalysisSave } from "@/features/eu4/analysis/campaignSaves";
+import { categoryColors } from "@/features/eu4/utils/categoryColors";
 import type { ManaOption } from "./figures";
 
 export const MANA_TYPES = ["adm", "dip", "mil"] as const satisfies readonly ManaType[];
@@ -44,36 +45,20 @@ export const useFullName: Record<ManaUse, string> = {
   leaders: "Leaders, army and fleet actions",
   other: "Other",
 };
-/**
- * Seven hues and a grey for Other, where every pair, not only neighbors in
- * the stack, stays apart for protanopia, deuteranopia and tritanopia, and
- * passes 3:1 against the sheet. Dark mode holds two of them a step darker.
- */
-const useColors: Record<"light" | "dark", Record<ManaUse, string>> = {
-  light: {
-    tech: "#205aec",
-    ideas: "#f9570e",
-    stability: "#983ab7",
-    develop: "#19a154",
-    cores: "#ab4607",
-    peace: "#d274a6",
-    leaders: "#9181fc",
-    other: "#636972",
-  },
-  dark: {
-    tech: "#205aec",
-    ideas: "#f9570e",
-    stability: "#983ab7",
-    develop: "#19a154",
-    cores: "#ab4607",
-    peace: "#cf71a3",
-    leaders: "#8a7af4",
-    other: "#636972",
-  },
-};
-
 /** The use colors for the sheet's theme. */
-export const manaUseColors = (dark: boolean) => useColors[dark ? "dark" : "light"];
+export function manaUseColors(dark: boolean): Record<ManaUse, string> {
+  const colors = categoryColors(dark);
+  return {
+    tech: colors.blue,
+    ideas: colors.orange,
+    stability: colors.purple,
+    develop: colors.green,
+    cores: colors.brown,
+    peace: colors.pink,
+    leaders: colors.violet,
+    other: colors.gray,
+  };
+}
 
 /** The view choices of the Mana family, kept while the reader moves between figures. */
 export type ManaView = {

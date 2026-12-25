@@ -1,76 +1,88 @@
 import { useEffect, useMemo } from "react";
-import type { RefObject } from "react";
-import { formatIsoDate, formatLongDate } from "@/features/timeline/date";
-import type { DateComponents } from "@/features/timeline/date";
+import { useVisualizationDispatch } from "@/components/viz";
+import type { AnalysisSave } from "@/features/eu4/analysis/campaignSaves";
+import { dayNumber, formatIsoDate, formatLongDate, parseDate } from "@/features/timeline/date";
 import { isDarkMode } from "@/lib/dark";
-import { formatInt } from "@/lib/format";
-import type { HeldProvince } from "@/wasm/wasm_eu4";
+import { formatInt, pluralize } from "@/lib/format";
+import { check } from "@/lib/isPresent";
+import type { CountryLand, HeldProvince } from "@/wasm/wasm_eu4";
+import { DEVELOPMENT_GROUPS, developmentDistribution, developmentsAt } from "./distribution";
 import { edgeFor, palettes } from "./historyOption";
 import { percent } from "./mana";
 import { csvLine } from "./model";
-import { DEVELOPMENT_GROUPS, developmentDistributions } from "./provinces";
 
 const total = (counts: readonly number[]) => counts.reduce((sum, x) => sum + x, 0);
 
 /**
  * How many provinces of the followed country have each development, at the
- * first save in view and at the selected one. A bar is the share of its
- * save's provinces, so a country that grew compares with its smaller self.
+ * start of the game and at the selected save. A bar is the share of its
+ * date's provinces, so a country that grew compares with its smaller self.
  */
 export function ProvinceDistribution({
+  land,
   provinces,
   at,
-  dates,
+  saves,
   selected,
-  from,
-  to,
   color,
-  csvRef,
 }: {
+  /** The country's land in the open save, which knows the start. */
+  land: CountryLand;
   provinces: readonly HeldProvince[];
   /** The reply's snapshot of each column, or -1 for the save that waits for its figures. */
   at: readonly number[];
-  /** The date of each column. */
-  dates: readonly DateComponents[];
+  /** The save of each column. */
+  saves: readonly AnalysisSave[];
   selected: number;
-  /** The first column in view. */
-  from: number;
-  /** The last column in view. */
-  to: number;
   /** The followed country's color at the selected save. */
   color: string;
-  /** Where the figure's CSV reads the distribution. */
-  csvRef: RefObject<() => string>;
 }) {
-  const distributions = useMemo(() => developmentDistributions(provinces, at), [provinces, at]);
-  // One scale for the saves in view, so the bars compare as the selected save moves.
+  const start = useMemo(() => {
+    const held = new Set(land.heldAtStart);
+    const developments = land.provinces.flatMap((x) => (held.has(x.id) ? x.startDevelopment : []));
+    return {
+      date: check(parseDate(land.start)),
+      counts: developmentDistribution(developments),
+      selected: false,
+    };
+  }, [land]);
+  const distributions = useMemo(
+    () => at.map((x) => (x < 0 ? null : developmentDistribution(developmentsAt(provinces, x)))),
+    [provinces, at],
+  );
+  // One scale for every save, so the bars compare as the selected save moves.
   const longest = useMemo(
     () =>
       Math.max(
-        ...distributions.slice(from, to + 1).map((x) => Math.max(...x) / Math.max(total(x), 1)),
+        ...[start.counts, ...distributions].map((x) =>
+          x ? Math.max(...x) / Math.max(total(x), 1) : 0,
+        ),
       ),
-    [distributions, from, to],
+    [start, distributions],
   );
-  const columns = useMemo(
-    () => (selected === from ? [selected] : [from, selected]),
-    [selected, from],
-  );
+  const columns = useMemo(() => {
+    const { date } = saves[selected];
+    const save = { date, counts: distributions[selected], selected: true };
+    return dayNumber(date) === dayNumber(start.date) ? [save] : [start, save];
+  }, [start, saves, selected, distributions]);
 
+  const visualizationDispatch = useVisualizationDispatch();
   useEffect(() => {
-    csvRef.current = () =>
-      [
-        ["development", ...columns.map((x) => `provinces ${formatIsoDate(dates[x])}`)],
-        ...DEVELOPMENT_GROUPS.map((group, i) => [
-          group,
-          ...columns.map((x) => distributions[x][i]),
-        ]),
-      ]
-        .map(csvLine)
-        .join("");
-    return () => {
-      csvRef.current = () => "";
-    };
-  }, [csvRef, columns, dates, distributions]);
+    visualizationDispatch({
+      type: "update-csv-data",
+      getCsvData: async () =>
+        [
+          ["development", ...columns.map((x) => `provinces ${formatIsoDate(x.date)}`)],
+          ...DEVELOPMENT_GROUPS.map((group, i) => [
+            group,
+            ...columns.map((x) => x.counts?.[i] ?? ""),
+          ]),
+        ]
+          .map(csvLine)
+          .join(""),
+    });
+    return () => visualizationDispatch({ type: "update-csv-data", getCsvData: async () => "" });
+  }, [visualizationDispatch, columns]);
 
   const dark = isDarkMode();
   const edge = edgeFor(color, dark, palettes[dark ? "dark" : "light"].ground, 3);
@@ -90,19 +102,20 @@ export function ProvinceDistribution({
             <th scope="col" className="px-2 py-1.5 text-left font-semibold">
               Dev
             </th>
-            {columns.map((column) => {
-              const count = total(distributions[column]);
-              return (
-                <th key={column} scope="col" className="px-2 py-1.5 text-left font-semibold">
-                  {formatLongDate(dates[column])}{" "}
-                  {at[column] >= 0 && (
-                    <span className="font-normal whitespace-nowrap text-gray-600 dark:text-gray-300">
-                      {formatInt(count)} {count === 1 ? "province" : "provinces"}
-                    </span>
-                  )}
-                </th>
-              );
-            })}
+            {columns.map(({ date, counts, selected }) => (
+              <th
+                key={selected ? "save" : "start"}
+                scope="col"
+                className="px-2 py-1.5 text-left font-semibold"
+              >
+                {formatLongDate(date)}{" "}
+                {counts && (
+                  <span className="font-normal whitespace-nowrap text-gray-600 dark:text-gray-300">
+                    {pluralize("province", total(counts))}
+                  </span>
+                )}
+              </th>
+            ))}
           </tr>
         </thead>
         <tbody>
@@ -111,12 +124,13 @@ export function ProvinceDistribution({
               <th scope="row" className="px-2 text-left font-normal">
                 {group}
               </th>
-              {columns.map((column) => {
-                if (at[column] < 0) return <td key={column} />;
-                const count = distributions[column][i];
-                const share = count / Math.max(total(distributions[column]), 1);
+              {columns.map(({ counts, selected }) => {
+                const key = selected ? "save" : "start";
+                if (!counts) return <td key={key} />;
+                const count = counts[i];
+                const share = count / Math.max(total(counts), 1);
                 return (
-                  <td key={column} className="px-2">
+                  <td key={key} className="px-2">
                     <div className="flex items-center gap-1.5 whitespace-nowrap">
                       {count > 0 && (
                         <span
@@ -125,7 +139,7 @@ export function ProvinceDistribution({
                           style={{
                             // The longest bar leaves room for its numbers.
                             width: `calc((100% - 4.5rem) * ${share / longest})`,
-                            ...(column === selected && {
+                            ...(selected && {
                               background: color,
                               boxShadow: edge ? `inset 0 0 0 1px ${edge}` : undefined,
                             }),
