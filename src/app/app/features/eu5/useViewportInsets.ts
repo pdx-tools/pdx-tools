@@ -4,7 +4,7 @@ import type { WasmViewportInsets } from "@/wasm/wasm_pdx_map";
 import { useEu5Context } from "./store";
 import type { Eu5ViewState } from "./store/eu5Store";
 
-// Panel geometry changes do NOT trigger auto-pan — see PRD §Viewport Behavior.
+// Panel geometry changes do NOT trigger auto-pan.
 // The visible-region check exists only for explicit selection actions.
 const CONTROL_SIDEBAR_WIDTH = 332;
 

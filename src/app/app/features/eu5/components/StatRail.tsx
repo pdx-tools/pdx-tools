@@ -8,7 +8,7 @@ import { formatRank } from "../numberFormatting";
 import { RailFigureName } from "./ExactValue";
 
 /**
- * StatRail — the EU5 "dense rail" stat display (Design Spec §10).
+ * StatRail — the EU5 "dense rail" stat display.
  *
  * A single dense, sectioned rail of metrics for entity profiles. Each row
  * carries only the pieces it has: a fixed icon slot, a label, an optional mark
