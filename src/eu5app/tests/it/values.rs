@@ -8,7 +8,7 @@ use eu5app::game_data::Localization;
 use eu5app::gradient::{MapLegend, palette_stops};
 use eu5app::hover::presentation::{DisplayData, HoverStat};
 use eu5app::tables::{NONE, WarSide};
-use eu5app::{Eu5SaveLoader, Eu5Workspace, MapMode, SelectionOp, SelectionSet};
+use eu5app::{Eu5SaveLoader, Eu5Workspace, FilterSubject, MapMode, SelectionOp};
 use eu5save::Eu5File;
 use eu5save::models::{
     CountryId, Gamestate, Location, LocationId, LocationIdx, LocationRank, PopulationType,
@@ -418,7 +418,9 @@ pub fn map_modes_paint_their_save_field(ws: &mut Eu5Workspace) {
 pub fn legend_follows_a_filter_not_a_pick(ws: &mut Eu5Workspace) {
     ws.set_map_mode(MapMode::Development);
     let world = land_values(ws, MapMode::Development);
-    let legend = ws.select_players().legend;
+    let legend = ws
+        .change_filter(SelectionOp::Replace, vec![FilterSubject::Players])
+        .legend;
     let filter = ws.selection_state().selected_locations();
     if !filter.is_empty() {
         let mut land = world.clone();
@@ -427,9 +429,8 @@ pub fn legend_follows_a_filter_not_a_pick(ws: &mut Eu5Workspace) {
     }
 
     let country = largest_country(&land_by_owner(ws.gamestate()));
-    let country = ws.gamestate().countries.get(country).unwrap();
-    let picked = SelectionSet::Countries(vec![country]);
-    let legend = ws.change_selection(SelectionOp::Replace, picked).legend;
+    let picked = vec![FilterSubject::Country(country.real_id().unwrap())];
+    let legend = ws.change_filter(SelectionOp::Replace, picked).legend;
     assert_legend_spans(ws, legend, &world, "pick");
 }
 
@@ -628,12 +629,19 @@ pub fn tables_follow_the_save(ws: &mut Eu5Workspace, localization: &Localization
         );
     }
 
-    let row = row(largest_country(&land)) as u32;
-    let country = ws.country_at_row(row).unwrap();
-    ws.change_selection(SelectionOp::Replace, SelectionSet::Countries(vec![country]));
+    let country = largest_country(&land);
+    let row = row(country) as u32;
+    let country = FilterSubject::Country(country.real_id().unwrap());
+    ws.change_filter(SelectionOp::Replace, vec![country]);
     ws.set_timeline_date(ws.timeline_summary().start);
     let owned = locations.owner.iter().map(|&owner| u8::from(owner == row));
     assert_eq!(ws.scope().mask, owned.collect::<Vec<_>>());
+
+    // Every other country is whole, also one with a lake, which the world has not.
+    ws.set_timeline_date(ws.timeline_summary().end);
+    ws.clear_selection();
+    ws.change_filter(SelectionOp::Remove, vec![country]);
+    assert_eq!(ws.scope().countries.len(), land.len() - 1);
 }
 
 /// The figures of one save as the game shows them.

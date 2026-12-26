@@ -358,29 +358,56 @@ pub struct OwnershipTable {
 }
 
 /// What the selection covers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase")]
 pub enum ScopeKind {
     /// Nothing is selected.
+    #[default]
     World,
+    /// The players and nothing else
     Players,
+    /// Whole countries only
     Countries,
+    /// Whole markets only
     Markets,
     /// Any other land.
     Locations,
 }
 
+/// The values of [`Scope::part_kind`]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum PartKind {
+    World,
+    Players,
+    Country,
+    Market,
+    Location,
+}
+
 /// The selection as rows.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Scope {
     pub kind: ScopeKind,
     /// Country rows. Only countries that are in the scope as a whole, so that
     /// the figures of a country fit the land. Empty for the world.
     pub countries: Vec<u32>,
-    /// 1 for each location row in the scope, otherwise 0. Of selected countries
-    /// it is the land that they own in the save, whatever date the map shows.
+    /// 1 for each location row in the scope, otherwise 0. It is the land that the
+    /// selection has in the save, whatever date the map shows.
     pub mask: Vec<u8>,
+    /// The parts of the filter in the order they were asked for, each a
+    /// [`PartKind`]
+    pub part_kind: Vec<u8>,
+    /// The country id, the market id or the location index of each part.
+    /// [`NONE`] for the world and the players.
+    pub part_id: Vec<u32>,
+    /// The row of each part in the table of its kind, for a country as in
+    /// [`OwnershipTable::owner`]. [`NONE`] for land without a row, and for the
+    /// world and the players.
+    pub part_row: Vec<u32>,
+    /// 1 for each part that the filter leaves out
+    pub part_excluded: Vec<u8>,
 }
 
 /// What only the page of one country shows.

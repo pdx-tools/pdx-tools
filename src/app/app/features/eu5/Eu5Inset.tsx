@@ -95,7 +95,7 @@ function Eu5InsetFrame() {
     ...(subject
       ? [
           {
-            label: isFilter && selection?.preset !== "players" ? <FilterName /> : subject,
+            label: isFilter && !selection?.isPlayers ? <FilterName /> : subject,
             onOpen: () => {
               nav.popTo(0);
               if (focus != null) void engine.commands.clearFocus();
@@ -125,7 +125,7 @@ function Eu5InsetFrame() {
   // The players are the default scope of a group's save, so a step back from
   // another selection goes to them, and from them there is none.
   const toPlayers = groupSave && subject !== null && focus == null && nav.path.length === 0;
-  const onPlayers = toPlayers && selection?.preset === "players";
+  const onPlayers = toPlayers && !!selection?.isPlayers;
   const back = () => {
     if (nav.path.length > 0) nav.popTo(nav.path.length - 1);
     else if (toPlayers) void engine.commands.selectPlayers();
@@ -162,7 +162,7 @@ function Eu5InsetFrame() {
 /** The name of a selection, or null when nothing is selected. */
 function selectionName(selection: ReturnType<typeof useEu5SelectionState>): string | null {
   if (!selection || selection.isEmpty) return null;
-  return selection.preset === "players" ? "Players" : (selection.scopeDisplayName ?? "Selection");
+  return selection.isPlayers ? "Players" : (selection.scopeDisplayName ?? "Selection");
 }
 
 function InsetBody({ subject }: { subject: string | null }) {

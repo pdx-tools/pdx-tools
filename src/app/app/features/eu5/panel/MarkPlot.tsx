@@ -253,7 +253,7 @@ export function MarkPlot({
   // Beside pale marks the others are dark, to be told apart at this size.
   const hasPale = marks.some(({ look }) => look === "pale");
   // Without a world behind it, a selection has nobody to add.
-  const isWhole = !selection || selection.isEmpty || selection.preset === "players";
+  const isWhole = !selection || selection.isEmpty || selection.isPlayers;
   const adding = hasWorld ? "add" : isWhole && subject === "country" ? "compare" : null;
   const canAdd = adding === "compare" || (adding === "add" && lit?.look === "pale");
   const dark = marks.filter(({ look }) => look !== "pale").length;

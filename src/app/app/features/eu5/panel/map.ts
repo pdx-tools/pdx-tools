@@ -1,5 +1,12 @@
 import { createContext, useContext } from "react";
-import type { ActiveProfileIdentity, CountryRef, MapSubjectData, MarketRef } from "@/wasm/wasm_eu5";
+import type {
+  ActiveProfileIdentity,
+  CountryRef,
+  FilterSubjectData,
+  MapSubjectData,
+  MarketRef,
+  UiCountryId,
+} from "@/wasm/wasm_eu5";
 import type { SubjectKind } from "./set";
 
 /** A page of the inset's path. `row` is a row in the table of its kind. */
@@ -18,13 +25,15 @@ export interface PanelMap {
   /** Paints only this land, or all of it with null. */
   narrow: (locations: Uint32Array<ArrayBuffer> | null) => void;
   name: (target: Target) => string;
+  /** The country in a row, as a part of the filter; undefined for one that is gone */
+  countryPart: (row: number) => FilterSubjectData | undefined;
   /** The page of a subject that the map or the search picked; null for land that nobody owns or lives on */
   page: (picked: ActiveProfileIdentity) => Target | null;
 }
 
 /** The parts of the tables that name a row and place it on the map */
 export interface MapTables {
-  countries: { refs: CountryRef[] };
+  countries: { refs: CountryRef[]; id: Uint32Array };
   locations: {
     location: Uint32Array;
     names: string[];
@@ -80,6 +89,10 @@ export function panelMap(
             : `${good}, ${trade.markets[target.market].market.name}`;
         }
       }
+    },
+    countryPart(row) {
+      const id = countries.id.at(row);
+      return id === undefined ? undefined : { kind: "country", id: id as UiCountryId };
     },
     page(picked) {
       const { kind } = picked;

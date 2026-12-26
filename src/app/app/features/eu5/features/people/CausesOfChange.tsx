@@ -10,7 +10,7 @@ import {
   Waiting,
 } from "../../panel";
 import type { Head } from "../../panel";
-import { byCountry, NONE, useTables } from "../../tables";
+import { byCountry, NONE, showsWorld, useTables } from "../../tables";
 import type { Tables } from "../../tables";
 import { CAUSES, changeBy, foldCauses } from "./causes";
 import { ChangeLastMonth } from "./Change";
@@ -53,7 +53,7 @@ export function CausesOfChange({
   return (
     <ChangeLastMonth
       groups={left}
-      people={view.scope.kind === "world" ? undefined : people}
+      people={showsWorld(view.scope) ? undefined : people}
       of={ofSubjects("country", ids?.size)}
     />
   );

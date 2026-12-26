@@ -8,10 +8,10 @@ use eu5app::game_data::{OptimizedGameBundle, OptimizedLocalizationBundle};
 use eu5app::hover::presentation::DisplayData as HoverDisplayData;
 use eu5app::{
     CanvasDimensions, Eu5DateComponents, LandGroups, MapChange, MapDirty, MapMode as Eu5MapMode,
-    OpeningView, UiCountryIdx,
+    OpeningView, UiCountryId, UiCountryIdx,
 };
 use eu5app::{Eu5AnySaveLoader, Eu5LoadedSave};
-use eu5app::{MapSubject, SelectionOp, SelectionPreset, SelectionSet, SelectionTarget};
+use eu5app::{FilterSubject, LastingFilter, MapSubject, SelectionOp};
 use eu5save::models::Gamestate;
 use eu5save::{Eu5ErrorKind, Eu5Melt};
 use eu5save::{FailedResolveStrategy, MeltOptions};
@@ -55,13 +55,16 @@ pub enum MapMode {
     PopulationGrowth,
 }
 
-/// The kind of ids in a selection change.
+/// What a part of the filter is about. A country goes by its id in the save,
+/// because one that is gone has no index.
 #[derive(Debug, Clone, Copy, tsify::Tsify, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum SelectionKind {
-    Countries,
-    Markets,
-    Locations,
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum FilterSubjectData {
+    World,
+    Players,
+    Country { id: UiCountryId },
+    Market { id: u32 },
+    Location { idx: u32 },
 }
 
 /// A location, a country or a market on the map
@@ -77,27 +80,17 @@ pub enum MapSubjectData {
     Market { market_id: u32 },
 }
 
-/// The selection in a form that a replace selects again.
-#[derive(Debug, Clone, tsify::Tsify, Serialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub enum SelectionTargetData {
-    Players,
-    Countries { ids: Vec<u32> },
-    Markets { ids: Vec<u32> },
-    Locations { ids: Vec<u32> },
-}
-
 #[derive(Debug, Clone, tsify::Tsify, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SelectionSummaryData {
     pub is_empty: bool,
-    pub preset: Option<SelectionPreset>,
+    /// The filter is the players and nothing else.
+    pub is_players: bool,
     /// Raw location index of the focused single tile, or `None`.
     pub focused_location: Option<u32>,
     /// Display name of the focused location, if any.
     pub focused_location_display_name: Option<String>,
-    /// Name of the country or the market whose whole land is selected, or of the
-    /// followed country without land.
+    /// Name of the country or the market that the filter is.
     pub scope_display_name: Option<String>,
     /// The country, market or location that the selection resolves to.
     pub active_profile: Option<ActiveProfileIdentity>,
@@ -799,6 +792,26 @@ impl Eu5App {
         })
     }
 
+    /// `None` for what the save does not have. A country that is gone is still in it.
+    fn filter_subject(&self, subject: FilterSubjectData) -> Option<FilterSubject> {
+        Some(match subject {
+            FilterSubjectData::World => FilterSubject::World,
+            FilterSubjectData::Players => FilterSubject::Players,
+            FilterSubjectData::Country { id } => {
+                let id = eu5save::models::CountryId::new(id.0);
+                FilterSubject::Country(self.app.known_country(id)?)
+            }
+            FilterSubjectData::Market { id } => {
+                let id = eu5save::models::MarketId::new(id);
+                self.app.gamestate().market_manager.get(id)?;
+                FilterSubject::Market(id)
+            }
+            FilterSubjectData::Location { idx } => {
+                FilterSubject::Location(self.app.location_idx(idx)?)
+            }
+        })
+    }
+
     /// Save metadata with the fields that only the parsed gamestate can supply.
     #[wasm_bindgen]
     pub fn meta(&self) -> Result<Ts<Eu5AppMetadata>, JsError> {
@@ -968,64 +981,62 @@ impl Eu5App {
         map_change_ts(change)
     }
 
-    /// Change the selection by whole countries, whole markets or single
-    /// locations. Ids of countries and locations that are not in the save are
-    /// left out.
+    /// Change the filter by a whole subject. One that is not in the save
+    /// changes nothing.
     #[wasm_bindgen]
-    pub fn change_selection(
+    pub fn change_filter(
         &mut self,
         op: Ts<SelectionOp>,
-        kind: Ts<SelectionKind>,
-        ids: Vec<u32>,
+        subject: Ts<FilterSubjectData>,
     ) -> Result<Ts<MapChangeData>, JsError> {
-        let set = match kind.to_rust()? {
-            SelectionKind::Countries => SelectionSet::Countries(
-                ids.into_iter()
-                    .filter_map(|id| self.app.country_idx(id))
-                    .collect(),
-            ),
-            SelectionKind::Markets => SelectionSet::Markets(
-                ids.into_iter()
-                    .map(eu5save::models::MarketId::new)
-                    .collect(),
-            ),
-            SelectionKind::Locations => SelectionSet::Locations(
-                ids.into_iter()
-                    .filter_map(|id| self.app.location_idx(id))
-                    .collect(),
-            ),
-        };
-        map_change_ts(self.app.change_selection(op.to_rust()?, set))
+        let op = op.to_rust()?;
+        map_change_ts(match self.filter_subject(subject.to_rust()?) {
+            Some(subject) => self.app.change_filter(op, vec![subject]),
+            None => self.app.no_map_change(),
+        })
     }
 
-    /// The selection in a form that a replace selects again. None for an
-    /// empty selection.
+    /// Take a part out of the filter, as if it was never asked for. A removal
+    /// with `change_filter` takes out the land of the subject, whichever part it
+    /// is in.
     #[wasm_bindgen]
-    pub fn selection_target(&self) -> Result<Option<Ts<SelectionTargetData>>, JsError> {
-        let Some(target) = self.app().selection_target() else {
-            return Ok(None);
-        };
-        let data = match target {
-            SelectionTarget::Players => SelectionTargetData::Players,
-            SelectionTarget::Set(SelectionSet::Countries(ids)) => SelectionTargetData::Countries {
-                ids: ids.into_iter().map(|idx| idx.value()).collect(),
-            },
-            SelectionTarget::Set(SelectionSet::Markets(ids)) => SelectionTargetData::Markets {
-                ids: ids.into_iter().map(|id| id.value()).collect(),
-            },
-            SelectionTarget::Set(SelectionSet::Locations(ids)) => SelectionTargetData::Locations {
-                ids: ids.into_iter().map(|idx| idx.value()).collect(),
-            },
-        };
-        into_ts(data).map(Some)
+    pub fn drop_filter_part(
+        &mut self,
+        subject: Ts<FilterSubjectData>,
+    ) -> Result<Ts<MapChangeData>, JsError> {
+        map_change_ts(match self.filter_subject(subject.to_rust()?) {
+            Some(subject) => self.app.drop_filter_part(subject),
+            None => self.app.no_map_change(),
+        })
     }
 
-    /// The id of the location at the center of a market. It stays the same
-    /// across saves.
+    /// Change the filter by the locations in a box on the map.
     #[wasm_bindgen]
-    pub fn market_center_id(&self, market_id: u32) -> Option<u32> {
-        let market = eu5save::models::MarketId::new(market_id);
-        self.app().market_center_id(market).map(|id| id.value())
+    pub fn change_area(
+        &mut self,
+        op: Ts<SelectionOp>,
+        location_idxs: Vec<u32>,
+    ) -> Result<Ts<MapChangeData>, JsError> {
+        let locations = location_idxs.into_iter();
+        let area = locations.filter_map(|idx| self.app.location_idx(idx));
+        let area = area.collect();
+        map_change_ts(self.app.change_area(op.to_rust()?, area))
+    }
+
+    /// The filter for the next save of the campaign
+    #[wasm_bindgen]
+    pub fn lasting_filter(&self) -> Result<Ts<LastingFilter>, JsError> {
+        into_ts(self.app().lasting_filter())
+    }
+
+    /// Bring in the filter of another save of the campaign. A part that is gone
+    /// from this save leaves it.
+    #[wasm_bindgen]
+    pub fn restore_filter(
+        &mut self,
+        filter: Ts<LastingFilter>,
+    ) -> Result<Ts<MapChangeData>, JsError> {
+        map_change_ts(self.app.restore_filter(filter.to_rust()?))
     }
 
     /// Clear the current selection and focus.
@@ -1110,19 +1121,13 @@ impl Eu5App {
         js_sys::Uint32Array::from(bytemuck::cast_slice::<_, u32>(&groups))
     }
 
-    /// Select the land of the countries that people play, without their subjects.
-    #[wasm_bindgen]
-    pub fn select_players(&mut self) -> Result<Ts<MapChangeData>, JsError> {
-        map_change_ts(self.app.select_players())
-    }
-
     /// What is selected, by name.
     #[wasm_bindgen]
     pub fn get_selection_summary(&self) -> Result<Ts<SelectionSummaryData>, JsError> {
         let sel = self.app.selection_state();
         into_ts(SelectionSummaryData {
             is_empty: sel.is_empty(),
-            preset: sel.preset(),
+            is_players: sel.filter().is_players(),
             focused_location: sel.focused_location().map(|idx| idx.value()),
             focused_location_display_name: self.presenter().focused_location_display_name(),
             scope_display_name: self.presenter().scope_display_name(),
@@ -1181,14 +1186,14 @@ impl Eu5App {
         into_ts(self.presenter().location_search_entries())
     }
 
-    /// Whether the selection is a filter, which the names on the map follow.
+    /// Whether the selection scopes the map, which its names follow.
     #[wasm_bindgen]
-    pub fn is_filtered(&self) -> bool {
-        self.app.selection_state().filter().is_some()
+    pub fn is_map_scoped(&self) -> bool {
+        self.app.selection_state().map_scope().is_some()
     }
 
     /// The names to set on the map, the most important first: those of the
-    /// filter when there is one, or all of them.
+    /// scope when there is one, or all of them.
     #[wasm_bindgen]
     pub fn map_names(&self, all: bool) -> Eu5MapNames {
         let presenter = self.presenter();
@@ -1197,15 +1202,6 @@ impl Eu5App {
         } else {
             presenter.map_names()
         })
-    }
-
-    // ── Entity Profile Endpoints ──────────────────────────────────────────
-
-    /// The market whose center is the location with this id.
-    #[wasm_bindgen]
-    pub fn market_at_center_id(&self, center_id: u32) -> Option<u32> {
-        let center = eu5save::models::LocationId::new(center_id);
-        self.app().market_at_center_id(center).map(|id| id.value())
     }
 }
 

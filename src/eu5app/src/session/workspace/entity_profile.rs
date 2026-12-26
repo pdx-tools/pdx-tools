@@ -1,106 +1,62 @@
 use super::*;
+use crate::filter::{FilterPart, FilterSubject};
+use crate::tables::ScopeKind;
 
 impl<'bump> Eu5Workspace<'bump> {
-    /// Returns the entity kind for the current single-entity scope.
-    pub fn derived_entity_kind(&self) -> Option<EntityKind> {
-        self.derived_scope.map(|scope| scope.kind)
-    }
-
+    /// What the panel opens on: the focused location, or else what the filter
+    /// is, if that is one country, market or location.
     pub(crate) fn active_profile_identity(&self) -> Option<MapSubject> {
         if let Some(idx) = self.selection_state.focused_location() {
             return Some(MapSubject::Location(idx));
         }
-
-        if let Some(DerivedScope { anchor, kind }) = self.derived_scope {
-            return match kind {
-                EntityKind::Country => {
-                    let country_idx = self.scope_country(anchor)?;
-                    self.gamestate.countries.index(country_idx).data()?;
-                    Some(MapSubject::Country(country_idx))
-                }
-                EntityKind::Market => {
-                    let loc = self.gamestate.locations.index(anchor).location();
-                    let market_id = loc.market?;
-                    self.gamestate.market_manager.get(market_id)?;
-                    Some(MapSubject::Market(market_id))
-                }
-            };
+        if let [FilterPart::Include(FilterSubject::Location(idx))] =
+            self.selection_state.filter().parts()
+        {
+            return Some(MapSubject::Location(*idx));
         }
-
-        if let Some(country_idx) = self.landless_followed_country() {
-            self.gamestate.countries.index(country_idx).data()?;
-            return Some(MapSubject::Country(country_idx));
-        }
-
-        if self.selection_state.len() == 1 {
-            let idx = self
-                .selection_state
-                .selected_locations()
-                .iter()
-                .next()
-                .copied()?;
-            return Some(MapSubject::Location(idx));
-        }
-
-        None
+        self.scope_entity()
     }
 
-    /// The owner of a country scope's anchor on the timeline date.
-    pub(crate) fn scope_country(
-        &self,
-        anchor: eu5save::models::LocationIdx,
-    ) -> Option<eu5save::models::CountryIdx> {
-        let owner = self.owner_at_timeline_date(anchor).real_id()?;
-        self.live_country_of(owner.country_id())
+    /// The country or the market that the filter is. A country that is gone
+    /// has no record in the save, and none here.
+    pub(crate) fn scope_entity(&self) -> Option<MapSubject> {
+        match self.scope_subject()? {
+            FilterSubject::Country(id) => {
+                let idx = self.gamestate.countries.get(id)?;
+                self.gamestate.countries.index(idx).data()?;
+                Some(MapSubject::Country(idx))
+            }
+            FilterSubject::Market(id) => {
+                self.gamestate.market_manager.get(id)?;
+                Some(MapSubject::Market(id))
+            }
+            FilterSubject::World | FilterSubject::Players | FilterSubject::Location(_) => None,
+        }
     }
 
-    /// The only followed country, when it has no land on the timeline date. It can
-    /// have more than one id.
-    pub(crate) fn landless_followed_country(&self) -> Option<eu5save::models::CountryIdx> {
-        let selection = &self.selection_state;
-        if !selection.selected_locations().is_empty() {
+    /// The country or the market that the filter is. The players are one country
+    /// when only one of them has land, and so is any filter of whole countries.
+    pub(super) fn scope_subject(&self) -> Option<FilterSubject> {
+        use FilterSubject::{Country, Market};
+        let filter = self.selection_state.filter();
+        if let [FilterPart::Include(subject @ (Country(_) | Market(_)))] = filter.parts() {
+            return Some(*subject);
+        }
+        if !matches!(self.scope_kind(), ScopeKind::Players | ScopeKind::Countries) {
             return None;
         }
-        let mut countries = selection
-            .followed()
-            .iter()
-            .map(|owner| self.live_country_of(owner.country_id()));
-        let country = countries.next()??;
+        let land = self.selection_state.selected_locations();
+        let landless = if land.is_empty() {
+            self.filter_countries()
+        } else {
+            FxHashSet::default()
+        };
+        let landed = land.iter().filter_map(|&idx| self.country_at(idx));
+        let mut countries = landed.chain(landless);
+        let first = countries.next()?;
         countries
-            .all(|other| other == Some(country))
-            .then_some(country)
-    }
-
-    pub(super) fn selection_covers_full_entity(
-        &self,
-        anchor: eu5save::models::LocationIdx,
-        kind: EntityKind,
-    ) -> bool {
-        let selected_count = self.selection_state.len();
-        match kind {
-            EntityKind::Country => {
-                let Some(owner) = self.owner_at_timeline_date(anchor).real_id() else {
-                    return false;
-                };
-                self.iter_locations()
-                    .filter(|(_, info)| info.owner == Some(owner))
-                    .count()
-                    == selected_count
-            }
-            EntityKind::Market => {
-                let loc = self.gamestate.locations.index(anchor).location();
-                let market = loc
-                    .market
-                    .filter(|&id| self.gamestate.market_manager.get(id).is_some());
-                if market.is_none() {
-                    return false;
-                }
-                self.iter_locations()
-                    .filter(|(_, info)| info.market == market)
-                    .count()
-                    == selected_count
-            }
-        }
+            .all(|other| other == first)
+            .then_some(Country(first))
     }
 }
 

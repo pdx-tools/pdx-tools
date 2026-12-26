@@ -29,7 +29,7 @@ export type Tables = {
 };
 export type TableName = keyof Tables;
 
-/** The selection as rows. `mask` has a 1 for each location row in it. */
+/** The filter's parts, and its land as rows. `mask` has a 1 for each location row in it. */
 export type Scope = Columns<wasm.Eu5Scope>;
 
 /**
@@ -43,6 +43,8 @@ export const NONE = 0xffffffff;
  * The rows of those that are gone go on after `countries.refs`, in `countries.former`.
  */
 export const UNKNOWN = NONE - 1;
+/** `scope.partKind` is an index into these. */
+export const PART_KINDS = ["world", "players", "country", "market", "location"] as const;
 /** A pop's `kind` is an index into these. */
 export const POP_TYPES = [
   "Peasants",

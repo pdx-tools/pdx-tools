@@ -22,7 +22,7 @@ import {
   useSet,
 } from "../../panel";
 import type { Column, Head } from "../../panel";
-import { useScope, useTables, worldScope } from "../../tables";
+import { showsWorld, useScope, useTables, worldScope } from "../../tables";
 import type { Scope, Tables } from "../../tables";
 import { lost } from "./measures";
 import { CONTROL, DEVELOPMENT, EFFECTIVE_DEVELOPMENT, TAX_BASE_GAP, WEALTH } from "./modes";
@@ -65,11 +65,13 @@ function LandPanel({ mode }: { mode: LandMode }) {
 }
 
 function Land({ mode, tables, scope }: { mode: LandMode; tables: LandTables; scope: Scope }) {
-  const { countries, locations, figures } = useMemo(() => covered(tables, scope), [tables, scope]);
-  const world = useMemo(
-    () => (scope.kind === "world" ? undefined : covered(tables, worldScope(tables.locations))),
-    [tables, scope],
+  const here = useMemo(() => covered(tables, scope), [tables, scope]);
+  const { countries, locations, figures } = here;
+  const everywhere = useMemo(
+    () => (scope.kind === "world" ? here : covered(tables, worldScope(tables.locations))),
+    [tables, scope, here],
   );
+  const world = showsWorld(scope) ? undefined : everywhere;
   const columns = useMemo(
     (): Column<CountryRow>[] => [
       countryColumn(tables.countries, { head: "Countries" }),
@@ -98,7 +100,7 @@ function Land({ mode, tables, scope }: { mode: LandMode; tables: LandTables; sco
       <LocationSpread
         spread={mode.spread}
         locations={land}
-        world={world?.locations ?? (narrowed ? locations : undefined)}
+        world={world || narrowed ? everywhere.locations : undefined}
         count={count}
       />
     ) : null;
@@ -318,7 +320,7 @@ function Tenths({
   const open = useOpen();
   const narrowed = useNarrowed("country");
   const own = useOwnCountry(tables.countries, scope);
-  const isWorld = scope.kind === "world";
+  const isWorld = showsWorld(scope);
   const byCountry = useMemo(
     () => developmentByControl(locations, tables.countries.refs.length),
     [tables, locations],

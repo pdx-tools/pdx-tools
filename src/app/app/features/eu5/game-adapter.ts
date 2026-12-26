@@ -250,7 +250,8 @@ export type SaveQueries = Pick<
 /** Changes to the selection, focus and highlight of the open save. */
 export type SaveCommands = Pick<
   SaveEngine,
-  | "changeSelection"
+  | "changeFilter"
+  | "dropFilterPart"
   | "setFocusedLocation"
   | "clearFocus"
   | "clearFocusOrSelection"
@@ -377,7 +378,7 @@ export function saveWorker(saveEngine: SaveEngine, mapEngine: MapEngine, gameWor
     getTimeline: (): Promise<TimelineData> => save.getTimeline(),
     setTimelineDate: (date: Eu5DateComponents): Promise<TimelineChange> =>
       save.setTimelineDate(date),
-    getCarriedSelection: () => save.getCarriedSelection(),
+    getLastingFilter: () => save.getLastingFilter(),
     restoreCampaignView: (carry: Eu5Carry) => save.restoreCampaignView(carry),
     beginTimelapseRecording: (options: {
       framing: TimelapseFraming;

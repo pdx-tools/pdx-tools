@@ -241,6 +241,10 @@ table! {
         kind: Ts<ScopeKind>,
         countries: Uint32Array,
         mask: Uint8Array,
+        part_kind as partKind: Uint8Array,
+        part_id as partId: Uint32Array,
+        part_row as partRow: Uint32Array,
+        part_excluded as partExcluded: Uint8Array,
     }
 }
 

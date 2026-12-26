@@ -1,5 +1,5 @@
 import type { MapTheme } from "@/components/atlas/colorScheme";
-import type { CarriedSelection, Eu5Carry } from "./campaignCarry";
+import type { Eu5Carry } from "./campaignCarry";
 import type { OverlayReply } from "./workers/game/game-module";
 import type { LocationClickChangeEvent, CanvasPoint } from "@/features/map/map-module";
 import type {
@@ -41,7 +41,7 @@ import { eu5SaveFileUrl } from "./store/types";
 import type { Eu5ParsedSave, Eu5SaveData, Eu5SaveInput } from "./store/types";
 import { download } from "@/lib/download";
 import type { DownloadProgress } from "@/lib/download";
-import type { MapMode, Eu5DateComponents, Eu5PlayerData } from "@/wasm/wasm_eu5";
+import type { MapMode, Eu5DateComponents, Eu5PlayerData, LastingFilter } from "@/wasm/wasm_eu5";
 import type { WasmCameraView, WasmViewportInsets } from "@/wasm/wasm_pdx_map";
 import { log } from "@/lib/log";
 import { toPlaythroughId } from "@/features/campaign/types";
@@ -177,8 +177,8 @@ export interface AppTriggers {
   clearOverlay(token: number): Promise<void>;
   /** Send map clicks to `onClick`, and ignore hover and box select. Null ends this. */
   setInputGate(onClick: ((event: LocationClickChangeEvent) => void) | null): Promise<void>;
-  /** The selection by values that the next save of the campaign can find. */
-  getCarriedSelection(): Promise<CarriedSelection | null>;
+  /** The filter by values that the next save of the campaign can find. */
+  getLastingFilter(): Promise<LastingFilter>;
   restoreCampaignView(carry: Eu5Carry): Promise<void>;
   selectMapMode(mode: MapMode): Promise<void>;
   /**
@@ -344,7 +344,7 @@ export class Eu5UIEngine implements AppEngine {
     stopOverlay: () => this.gameInstance.stopOverlay(),
     clearOverlay: (token) => this.gameInstance.clearOverlay(token),
     setInputGate: (onClick) => this.gameInstance.setInputGate(onClick),
-    getCarriedSelection: () => this.gameInstance.getCarriedSelection(),
+    getLastingFilter: () => this.gameInstance.getLastingFilter(),
     restoreCampaignView: async (carry) => {
       const restored = await this.gameInstance.restoreCampaignView(carry);
       this.updateState((state) => ({

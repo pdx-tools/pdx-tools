@@ -5,6 +5,10 @@ input_file: src/eu5app/tests/it/saves.d/SP_ironman_95ff2d32-01d9-446a-98bb-9eec4
 ---
 {
   "box_on_filled_terrain": true,
+  "filters": {
+    "focus_on_unowned_land": false,
+    "gone_countries": 0
+  },
   "map_names": {
     "markets": [
       "Hatunqulla",
@@ -34,11 +38,6 @@ input_file: src/eu5app/tests/it/saves.d/SP_ironman_95ff2d32-01d9-446a-98bb-9eec4
     "location_without_market": true,
     "owned_location": true,
     "owned_market_anchor": true
-  },
-  "selection_targets": {
-    "focus_on_unowned_land": false,
-    "players": true,
-    "remove_with_a_landless_country": true
   },
   "swatches": {
     "blended_countries": 398,

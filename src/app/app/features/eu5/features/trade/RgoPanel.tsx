@@ -24,7 +24,7 @@ import {
   useSet,
 } from "../../panel";
 import type { Axis, Column } from "../../panel";
-import { landOf, NONE, rowsIn, worldBehind } from "../../tables";
+import { landOf, NONE, rowsIn, showsWorld, worldScope } from "../../tables";
 import type { Scope, Tables } from "../../tables";
 import { inTurn, leaders } from "./figures";
 import type { TradeModel, TradeTables } from "./figures";
@@ -112,15 +112,16 @@ function Rgo({ model }: { model: TradeModel }) {
   useSet("country", "rgo");
   const open = useOpen();
   const own = useOwnCountry(model.tables.countries, model.scope);
-  const remove = useRemoveCountry(model.tables.countries, model.scope);
+  const remove = useRemoveCountry(model.scope);
   const { tables, scope } = model;
   const { countries, locations } = tables;
   const places = useMemo(() => digging(tables, scope), [tables, scope]);
   const diggers = useMemo(() => diggersOf(tables, scope, places), [tables, scope, places]);
-  const world = useMemo(() => {
-    const world = worldBehind(tables.locations, scope);
-    return world && diggersOf(tables, world, digging(tables, world));
-  }, [tables, scope]);
+  const everywhere = useMemo(() => {
+    if (scope.kind === "world") return diggers;
+    const world = worldScope(tables.locations);
+    return diggersOf(tables, world, digging(tables, world));
+  }, [tables, scope, diggers]);
   const columns = useMemo(
     (): Column<Digger>[] => [
       countryColumn(countries, { head: "Countries" }),
@@ -162,11 +163,10 @@ function Rgo({ model }: { model: TradeModel }) {
     [countries],
   );
   const average = useMemo(() => {
-    const all = world ?? diggers;
-    const levels = all.reduce((sum, digger) => sum + digger.levels, 0);
-    const people = all.reduce((sum, digger) => sum + digger.people, 0);
+    const levels = everywhere.reduce((sum, digger) => sum + digger.levels, 0);
+    const people = everywhere.reduce((sum, digger) => sum + digger.people, 0);
     return { value: (levels * PER) / (people || 1), label: "World average" };
-  }, [world, diggers]);
+  }, [everywhere]);
   const nameOf = useCallback(({ row }: Digger) => countries.refs[row].country.name, [countries]);
   const label = useMemo(
     () =>
@@ -219,7 +219,7 @@ function Rgo({ model }: { model: TradeModel }) {
           y={up}
           reference={average}
           label={label}
-          world={world}
+          world={showsWorld(scope) ? undefined : everywhere}
           own={own}
           open={open.country}
         />

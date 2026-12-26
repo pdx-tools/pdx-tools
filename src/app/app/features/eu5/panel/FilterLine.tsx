@@ -6,16 +6,18 @@ import { useInsetWidth } from "@/components/atlas/insetWidth";
 import { focusRing } from "@/components/game/focusRing";
 import { ErrorCatcher } from "@/features/errors";
 import { formatInt } from "@/lib/format";
+import type { FilterSubjectData, UiCountryId } from "@/wasm/wasm_eu5";
 import { useEu5Engine } from "../store";
 import { landOf, marketsByCenter, NONE, useScope, useTables } from "../tables";
 import type { Scope, Tables } from "../tables";
 import { Cross } from "./icons";
 import { CountryName, LocationName, MarketName } from "./names";
-import { useRemove } from "./nav";
+import { usePanelNav } from "./nav";
 
 /** A part of the filter: its name, and the way to take it out */
 interface Part {
   key: number;
+  subject: FilterSubjectData;
   name: string;
   label: ReactNode;
 }
@@ -42,6 +44,7 @@ function filterOf(tables: Pick<Tables, "countries" | "locations" | "trade">, sco
       kind: "countries",
       parts: rows.map((row) => ({
         key: countries.refs[row].country.key,
+        subject: { kind: "country", id: countries.id[row] as UiCountryId },
         name: countries.refs[row].country.name,
         label: <CountryName country={countries.refs[row]} row={row} size="xs" />,
       })),
@@ -56,6 +59,7 @@ function filterOf(tables: Pick<Tables, "countries" | "locations" | "trade">, sco
       kind: "markets",
       parts: [...markets].map((row) => ({
         key: refs[row].market.key,
+        subject: { kind: "market", id: refs[row].market.key },
         name: refs[row].market.name,
         label: <MarketName market={refs[row]} row={row} />,
       })),
@@ -66,6 +70,7 @@ function filterOf(tables: Pick<Tables, "countries" | "locations" | "trade">, sco
       .sort((a, b) => locations.people[b] - locations.people[a])
       .map((row) => ({
         key: locations.location[row],
+        subject: { kind: "location", idx: locations.location[row] },
         name: locations.names[row],
         label: <LocationName name={locations.names[row]} row={row} />,
       })),
@@ -108,7 +113,11 @@ const KINDS = { countries: null, markets: "Markets", locations: "Locations" };
 function Parts() {
   const filter = useFilter();
   const { commands } = useEu5Engine();
-  const remove = useRemove();
+  const { compare } = usePanelNav();
+  const remove = (subject: FilterSubjectData) => {
+    compare();
+    void commands.changeFilter("remove", subject);
+  };
   const [open, setOpen] = useState(false);
   const count = filter?.parts.length ?? 0;
   const [last, setLast] = useState(count);
@@ -131,8 +140,8 @@ function Parts() {
     >
       {KINDS[kind]}
       <span role="list" aria-label="Filter" className="contents">
-        {(open ? parts : parts.slice(0, fits)).map(({ key, name, label }) => (
-          <Item key={key} name={name} onRemove={() => remove(kind, key)}>
+        {(open ? parts : parts.slice(0, fits)).map(({ key, subject, name, label }) => (
+          <Item key={key} name={name} onRemove={() => remove(subject)}>
             {label}
           </Item>
         ))}

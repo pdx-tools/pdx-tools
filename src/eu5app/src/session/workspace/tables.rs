@@ -1,20 +1,22 @@
 //! Builds the tables of [`crate::tables`] from the save.
 
 use super::*;
+use crate::filter::{FilterPart, FilterSubject};
 use crate::map_measurements::{great_power_points_recorded, great_power_rank};
 use crate::population::{POP_SIZE_SCALE, location_natural_change, pop_people, pop_type_index};
 use crate::presentation::{
     GoodRefSource, LocalizationContext, OwnedCountryName, Present, interpolate_name,
 };
-use crate::selection::{SelectionSet, SelectionTarget};
 use crate::tables::{
     BuildingTable, CountryGoodsTable, CountryTable, ESTATES, FlowTable, FormerCountry,
     GoodBreakdownEntry, Hegemon, HegemonKind, LocationTable, MarketGoodDetail, NONE,
-    OwnershipTable, PopTable, PopulationChangeTable, PriceHistory, RecordTable, ReligionRef, Scope,
-    ScopeKind, TradeTable, UNKNOWN,
+    OwnershipTable, PartKind, PopTable, PopulationChangeTable, PriceHistory, RecordTable,
+    ReligionRef, Scope, ScopeKind, TradeTable, UNKNOWN,
 };
 use eu5save::Eu5Date;
-use eu5save::models::{BStr, EstateKind, Location, MarketGood, PopulationChangeCause, ReligionId};
+use eu5save::models::{
+    BStr, EstateKind, Location, MarketGood, PopulationChangeCause, RealCountryId, ReligionId,
+};
 use jomini::common::PdsDate;
 use std::collections::BTreeMap;
 use std::hash::Hash;
@@ -326,70 +328,101 @@ impl Eu5Workspace<'_> {
         table
     }
 
+    /// What the panels can say of the filter as a whole. A country that is gone
+    /// has no figures, so with one the filter is only land.
+    pub(super) fn scope_kind(&self) -> ScopeKind {
+        use FilterSubject::{Country, Market, Players, World};
+        let filter = self.selection_state.filter();
+        let mut subjects = filter.parts().iter().map(FilterPart::subject);
+        if filter.is_empty() {
+            ScopeKind::World
+        } else if filter.is_players() {
+            ScopeKind::Players
+        } else if subjects.clone().all(|subject| match subject {
+            World | Players => true,
+            Country(id) => self.country_row(id.country_id()).is_some(),
+            _ => false,
+        }) {
+            ScopeKind::Countries
+        } else if subjects.all(|subject| matches!(subject, World | Market(_))) {
+            ScopeKind::Markets
+        } else {
+            ScopeKind::Locations
+        }
+    }
+
     /// The selection as rows of the tables.
     pub fn scope(&self) -> Scope {
         let rows = self.table_rows();
-        let selection = &self.selection_state;
-        let (kind, countries) = match self.selection_target() {
-            None => (ScopeKind::World, None),
-            Some(SelectionTarget::Players) => (
-                ScopeKind::Players,
-                Some(self.players().map(|player| player.country).collect()),
-            ),
-            Some(SelectionTarget::Set(SelectionSet::Countries(countries))) => {
-                (ScopeKind::Countries, Some(countries))
-            }
-            Some(SelectionTarget::Set(SelectionSet::Markets(_))) => (ScopeKind::Markets, None),
-            Some(SelectionTarget::Set(SelectionSet::Locations(_))) => (ScopeKind::Locations, None),
+        let game = &self.gamestate;
+        let filter = self.selection_state.filter();
+        let kind = self.scope_kind();
+        let mut scope = Scope {
+            kind,
+            ..Default::default()
         };
-        let owner_rows: Vec<usize> = rows
-            .locations
-            .iter()
-            .map(|&idx| {
-                let owner = self.gamestate.locations.index(idx).location().owner;
-                self.country_row(owner).unwrap_or(NONE) as usize
-            })
+        if kind == ScopeKind::World {
+            scope.mask = vec![1; rows.locations.len()];
+            return scope;
+        }
+
+        let resolved = self.selection_state.resolved();
+        let is_live = self.is_timeline_live();
+        let is_gone = |country: RealCountryId| game.countries.get(country).is_none();
+        let mut is_whole: Vec<Option<bool>> = vec![None; rows.countries.len()];
+        for &idx in &rows.locations {
+            let owner = game.locations.index(idx).location().owner;
+            let shown = &self.places.locations[idx];
+            // Every figure is of the save date, so the land is too. A country
+            // that is gone has none then, and shows the land it had on the map.
+            let is_inside = if is_live {
+                resolved.includes(shown)
+            } else if shown.country.is_some_and(is_gone) {
+                resolved.includes_either(&self.place(idx, owner), shown)
+            } else {
+                resolved.includes(&self.place(idx, owner))
+            };
+            scope.mask.push(is_inside.into());
+            // The world has no lakes, and a country is whole without them.
+            if shown.is_land
+                && let Some(owner) = self.country_row(owner)
+            {
+                let whole = &mut is_whole[owner as usize];
+                *whole = Some(whole.unwrap_or(true) && is_inside);
+            }
+        }
+        for country in self.filter_countries() {
+            if let Some(row) = self.country_row(country.country_id()) {
+                is_whole[row as usize].get_or_insert(true);
+            }
+        }
+        let whole = (0..).zip(&is_whole);
+        scope.countries = whole
+            .filter_map(|(row, &is_whole)| (is_whole == Some(true)).then_some(row))
             .collect();
 
-        let mut is_whole = vec![false; rows.countries.len()];
-        let mask: Vec<u8> = if let Some(countries) = countries {
-            for idx in countries {
-                if let Some(whole) = is_whole.get_mut(rows.country[idx] as usize) {
-                    *whole = true;
+        for part in filter.parts() {
+            let (kind, id, row) = match *part.subject() {
+                FilterSubject::World => (PartKind::World, NONE, NONE),
+                FilterSubject::Players => (PartKind::Players, NONE, NONE),
+                FilterSubject::Country(id) => {
+                    let id = id.country_id();
+                    (PartKind::Country, id.value(), self.owner_row(id))
                 }
-            }
-            // The selection has the land of the date that the map shows, and
-            // every figure is of the save date.
-            let is_inside = |&owner: &usize| is_whole.get(owner) == Some(&true);
-            owner_rows.iter().map(|row| is_inside(row).into()).collect()
-        } else {
-            let is_inside =
-                |&idx: &LocationIdx| kind == ScopeKind::World || selection.contains(idx);
-            rows.locations
-                .iter()
-                .map(|idx| is_inside(idx).into())
-                .collect()
-        };
-        if matches!(kind, ScopeKind::Markets | ScopeKind::Locations) {
-            let owners = || {
-                let owned = owner_rows.iter().zip(&mask);
-                owned.filter(|&(&row, _)| row < rows.countries.len())
+                FilterSubject::Market(id) => {
+                    let row = rows.market.get(&id).copied();
+                    (PartKind::Market, id.value(), row.unwrap_or(NONE))
+                }
+                FilterSubject::Location(idx) => {
+                    (PartKind::Location, idx.value(), rows.location[idx])
+                }
             };
-            for (&row, _) in owners().filter(|&(_, &inside)| inside == 1) {
-                is_whole[row] = true;
-            }
-            for (&row, _) in owners().filter(|&(_, &inside)| inside == 0) {
-                is_whole[row] = false;
-            }
+            scope.part_kind.push(kind as u8);
+            scope.part_id.push(id);
+            scope.part_row.push(row);
+            scope.part_excluded.push((!part.is_include()).into());
         }
-        let countries = (0..).zip(&is_whole);
-        Scope {
-            kind,
-            countries: countries
-                .filter_map(|(row, &whole)| whole.then_some(row))
-                .collect(),
-            mask,
-        }
+        scope
     }
 
     pub fn population_change_table(&self) -> PopulationChangeTable {

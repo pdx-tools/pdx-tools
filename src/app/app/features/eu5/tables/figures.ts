@@ -1,5 +1,5 @@
 import type { MarketRef } from "@/wasm/wasm_eu5";
-import { LOCATION_RANKS, POP_TYPES } from "./types";
+import { LOCATION_RANKS, PART_KINDS, POP_TYPES } from "./types";
 import type { Scope, Tables } from "./types";
 
 /** All land of the save, whatever is selected */
@@ -7,15 +7,27 @@ export const worldScope = ({ location }: Tables["locations"]): Scope => ({
   kind: "world",
   countries: new Uint32Array(),
   mask: new Uint8Array(location.length).fill(1),
+  partKind: new Uint8Array(),
+  partId: new Uint32Array(),
+  partRow: new Uint32Array(),
+  partExcluded: new Uint8Array(),
 });
 
 /** Whether the scope is a list of countries, so that what they make is theirs and not their markets' */
 export const byCountry = ({ kind }: Pick<Scope, "kind">) =>
   kind === "players" || kind === "countries";
 
-/** The world, for a chart to set what a filter leaves against; none where nothing is filtered */
-export const worldBehind = (locations: Tables["locations"], scope: Pick<Scope, "kind">) =>
-  scope.kind === "world" ? undefined : worldScope(locations);
+/**
+ * Whether a panel shows its scope as the world, and not as what the reader picked
+ * out of it. The world without France is no pick of all the other countries. What
+ * the figures are of is the `kind`.
+ */
+export const showsWorld = ({ kind, partKind }: Pick<Scope, "kind" | "partKind">) =>
+  kind === "world" || partKind.includes(PART_KINDS.indexOf("world"));
+
+/** The world, for a chart to set a selection against; none where the world itself shows */
+export const worldBehind = (locations: Tables["locations"], scope: Scope) =>
+  showsWorld(scope) ? undefined : worldScope(locations);
 
 /** Whether all land of a country is in the scope, so that its income and its record fit its people there */
 export function isWhole({ kind, countries }: Pick<Scope, "kind" | "countries">) {

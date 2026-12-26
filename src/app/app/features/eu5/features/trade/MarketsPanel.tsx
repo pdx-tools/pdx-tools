@@ -23,7 +23,7 @@ import {
 } from "../../panel";
 import type { Axis, Column, Head } from "../../panel";
 import { Eu5Icon } from "../../components/icons/Eu5Icon";
-import { byCountry, useTables, worldBehind } from "../../tables";
+import { byCountry, showsWorld, useTables, worldScope } from "../../tables";
 import type { Tables } from "../../tables";
 import { countriesOf, goodRows, goodsOf, inTurn, knowsMakers, leaders } from "./figures";
 import type { CountryTrade, Good, GoodRow, Market, TradeModel } from "./figures";
@@ -328,9 +328,9 @@ function Traders({ model, flows }: { model: TradeModel; flows: Tables["flows"] }
     const rows = countryRows(model, flows);
     const landed = rows.filter(isLand);
     const home = landed.find(({ row }) => row === own);
-    const isWorld = scope.kind === "world";
-    const behind = worldBehind(tables.locations, scope);
-    const world = behind && countryRows({ ...model, scope: behind }, flows).filter(isLand);
+    const isWorld = showsWorld(scope);
+    const everywhere = { ...model, scope: worldScope(tables.locations) };
+    const all = scope.kind === "world" ? landed : countryRows(everywhere, flows).filter(isLand);
     const x: Axis<CountryTrade> = {
       label: "Trade capacity",
       form: "amount",
@@ -354,13 +354,13 @@ function Traders({ model, flows }: { model: TradeModel; flows: Tables["flows"] }
       leaders(drawn, count, perCapacity),
       leaders(drawn, count, ({ profit }) => (profit < 0 ? -profit : null)),
     );
-    const all = world ?? landed;
     const total = (value: (country: CountryTrade) => number) =>
       all.reduce((sum, country) => sum + value(country), 0);
     const average = {
       value: total(({ profit }) => profit) / (total(({ capacity }) => capacity) || 1),
       label: "World average",
     };
+    const world = isWorld ? undefined : all;
     return { rows, columns, isWhole, landed, world, x, y, label, average };
   }, [model, tables, scope, flows, own]);
 
@@ -399,7 +399,7 @@ function Markets({ model }: { model: TradeModel }) {
   useSet("market", "markets");
   const { tables, scope, markets, inScope } = model;
   const own = largestMarket(inScope, useOwnCountry(model.tables.countries, model.scope));
-  const isWorld = scope.kind === "world";
+  const isWorld = showsWorld(scope);
   const columns = useMemo((): Column<Market>[] => {
     const { countries, trade } = tables;
     return [
@@ -502,7 +502,7 @@ function Prices({ model, own }: { model: TradeModel; own: number | null }) {
     const rows = grid.markets.map((market): MarketHead => {
       const { row, ref, owner } = market;
       // A filter asks whose market it is.
-      const country = scope.kind === "world" || owner === null ? undefined : refs[owner];
+      const country = showsWorld(scope) || owner === null ? undefined : refs[owner];
       return {
         row,
         market,

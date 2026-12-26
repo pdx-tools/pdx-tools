@@ -17,7 +17,7 @@ import {
   useSet,
 } from "../../panel";
 import type { Axis, Column } from "../../panel";
-import { useScope, useTables, worldBehind } from "../../tables";
+import { showsWorld, useScope, useTables, worldBehind } from "../../tables";
 import type { ReligionRef } from "@/wasm/wasm_eu5";
 import type { Scope, Tables } from "../../tables";
 import { LINES, religionLines, religionsOf, viewOf } from "./figures";
@@ -262,8 +262,8 @@ function Countries({
   faiths: ReadonlyMap<number, Faith>;
   refs: ReligionRef[];
 }) {
-  const remove = useRemoveCountry(countries, view.scope);
-  const isWorld = view.scope.kind === "world";
+  const remove = useRemoveCountry(view.scope);
+  const isWorld = showsWorld(view.scope);
   // What a drag over the strip asks for is whom those people follow.
   const narrowed = useNarrowed("country") !== null;
 

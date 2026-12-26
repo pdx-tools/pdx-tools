@@ -3,7 +3,7 @@ import type { MarketRef } from "@/wasm/wasm_eu5";
 import { figure, marketColumn, NameLink, Swatch, useOpen } from "../../panel";
 import type { Column, Total } from "../../panel";
 import { Eu5Icon } from "../../components/icons/Eu5Icon";
-import { useScope, useTables } from "../../tables";
+import { showsWorld, useScope, useTables } from "../../tables";
 import { tradeModel } from "./figures";
 import type { Good, Market, TradeModel } from "./figures";
 
@@ -26,7 +26,7 @@ export function largestMarket(markets: readonly Market[], country: number | null
 
 /** Beside the totals: how many markets a filter covers. One can reach past its land, and counts by its center. */
 export const centersOf = ({ scope, inScope: { length } }: TradeModel): Total[] =>
-  scope.kind === "world" || scope.kind === "markets"
+  showsWorld(scope) || scope.kind === "markets"
     ? []
     : [{ label: length === 1 ? "market center" : "market centers", value: length, form: "count" }];
 

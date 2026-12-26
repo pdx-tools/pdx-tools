@@ -1,7 +1,7 @@
 import type { Eu5Snapshot, Eu5SnapshotDescriptor } from "../../history/analysisTypes";
 import { LatestRequest } from "../../history/latestRequest";
 import { FrameReader } from "@/features/campaign/analysis/framePort";
-import { captureSelection, clickChange, restoreCampaignView } from "./restoreCampaignView";
+import { clickChange, restoreCampaignView } from "./restoreCampaignView";
 import type { Eu5Carry } from "../../campaignCarry";
 import { fetchOk } from "@/lib/fetch";
 import type {
@@ -25,11 +25,13 @@ import type {
   CountryDetail,
   MarketGoodDetail,
   PriceHistory,
-  SelectionKind,
+  FilterSubjectData,
   SelectionOp,
+  UiCountryId,
   MapMode,
   MapSubjectData,
   DisplayData,
+  LastingFilter,
   GradientConfig,
   GradientPalette,
   SelectionSummaryData,
@@ -171,7 +173,7 @@ type SearchIndexes = {
 };
 type SearchEntry = { result: SearchResult; name: string; tag?: string };
 export type SearchResult =
-  | { kind: "country"; id: number; name: string; tag: string }
+  | { kind: "country"; id: UiCountryId; name: string; tag: string }
   | { kind: "location"; id: number; name: string };
 
 // Indexes follow their parsed save without preventing eviction.
@@ -232,7 +234,7 @@ function searchIndexes(app: wasm_eu5.Eu5App) {
         // A country without land has nothing to select on the map.
         country: countries
           .filter(({ landed }) => landed)
-          .map(({ country: { key: id, name }, tag }) => ({
+          .map(({ country: { name }, id, tag }) => ({
             result: { kind: "country", id, name, tag },
             name: fold(name),
             tag: fold(tag),
@@ -390,7 +392,7 @@ const loadSaveInner = async (
   let held = hold;
 
   // Search indexes belong only to the currently open save.
-  const { countries: countryIndex, entries } = searchIndexes(app);
+  const { entries } = searchIndexes(app);
 
   // Render each palette into a CSS gradient string once. The palette stops
   // come from Rust (single source of truth with the shader); the FE only ever
@@ -415,10 +417,10 @@ const loadSaveInner = async (
   };
   /** A film does not show the filter, so its names are not only of that. */
   let recording = false;
-  /** Whether the names that the map has are those of a filter. */
-  let namesFiltered = false;
+  /** Whether the names that the map has are only those of its scope. */
+  let namesScoped = false;
   const currentNames = () => {
-    namesFiltered = app.is_filtered();
+    namesScoped = app.is_map_scoped();
     return mapNames(app, recording);
   };
   // The first sync had no names, because the save's text was not loaded yet.
@@ -465,7 +467,7 @@ const loadSaveInner = async (
   const afterMutation = async (change: MapChangeData, cause?: SelectionCause) => {
     await Promise.all([
       // A pick leaves the names as they are, and to place them again has a cost.
-      syncChangedData(change, { names: app.is_filtered() !== namesFiltered }),
+      syncChangedData(change, { names: app.is_map_scoped() !== namesScoped }),
       pushSelection(change.gradient ?? undefined, cause),
     ]);
   };
@@ -491,7 +493,7 @@ const loadSaveInner = async (
     },
 
     boxSelect: (event) => {
-      const change = app.change_selection(event.operation, "locations", event.locationIdxs);
+      const change = app.change_area(event.operation, event.locationIdxs);
       // The map keeps the area highlight until these flags show. They include
       // the hover, so that the highlight does not go off for a frame.
       app.clear_highlights();
@@ -603,13 +605,15 @@ const loadSaveInner = async (
     onSelectionUpdate: (callback: SelectionListener) => {
       selectionCallback = callback;
     },
-    changeSelection: (op: SelectionOp, kind: SelectionKind, ids: number[]) =>
-      afterMutation(app.change_selection(op, kind, Uint32Array.from(ids))),
+    changeFilter: (op: SelectionOp, subject: FilterSubjectData) =>
+      afterMutation(app.change_filter(op, subject)),
+    /** Take a part out, as if it was never asked for. */
+    dropFilterPart: (subject: FilterSubjectData) => afterMutation(app.drop_filter_part(subject)),
     setFocusedLocation: (locationIdx: number) =>
       afterMutation(app.set_focused_location(locationIdx)),
     clearFocus: () => afterMutation(app.clear_focus()),
     clearFocusOrSelection: () => afterMutation(app.clear_focus_or_selection()),
-    selectPlayers: () => afterMutation(app.select_players()),
+    selectPlayers: () => afterMutation(app.change_filter("replace", { kind: "players" })),
     clearSelection: () => afterMutation(app.clear_selection()),
     highlightMapHoverTarget: (target: MapSubjectData) => {
       app.highlight(target);
@@ -639,9 +643,9 @@ const loadSaveInner = async (
     getPriceHistories: (marketRows: readonly number[]): PriceHistory[] =>
       app.price_histories(Uint32Array.from(marketRows)),
 
-    getCarriedSelection: () => captureSelection(app, countryIndex),
+    getLastingFilter: (): LastingFilter => app.lasting_filter(),
     restoreCampaignView: async (carry: Eu5Carry) => {
-      const restored = restoreCampaignView(app, countryIndex, carry);
+      const restored = restoreCampaignView(app, carry);
       await syncAll(restored.change);
       return restored;
     },

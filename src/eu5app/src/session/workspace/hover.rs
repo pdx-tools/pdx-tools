@@ -25,9 +25,8 @@ impl<'bump> Eu5Workspace<'bump> {
         }
 
         let should_show_location = self
-            .derived_entity_anchor()
-            .map(|anchor| self.same_entity(anchor, location_idx, mode))
-            .unwrap_or(false);
+            .scope_subject()
+            .is_some_and(|scope| self.shows_as(location_idx, scope));
 
         if should_show_location {
             HoverDisplayDataSource::Location {

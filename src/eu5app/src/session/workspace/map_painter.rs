@@ -63,8 +63,8 @@ pub(crate) struct MapLayout<'a> {
 
 pub(crate) struct PaintRequest<'a> {
     pub mode: MapMode,
-    /// See [`SelectionState::filter`].
-    pub filter: Option<&'a SelectionState>,
+    /// See [`SelectionState::map_scope`].
+    pub scope: Option<&'a SelectionState>,
     /// The colors of the markets mode in place of the markets' own. Land in
     /// any other market is painted as land that nobody owns.
     pub market_tones: Option<&'a FxHashMap<MarketId, GpuColor>>,
@@ -373,7 +373,7 @@ pub(crate) fn paint(
         }
         mode => {
             let gradient = gradient(mode).expect("a quantitative map mode");
-            let filter = request.filter;
+            let scope = request.scope;
             // Some values are expensive, so the domain and the colors share
             // one pass.
             let mode_values: Vec<Option<f64>> = locations
@@ -383,7 +383,7 @@ pub(crate) fn paint(
                         .then(|| mode_value(values, idx, mode))
                 })
                 .collect();
-            let filtered = |idx| filter.is_none_or(|s| s.is_empty() || s.contains(idx));
+            let filtered = |idx| scope.is_none_or(|s| s.is_empty() || s.contains(idx));
             let (global_max, filtered_max) = match gradient.domain {
                 Domain::Fixed(domain) | Domain::Change(domain) => (domain, domain),
                 Domain::Max => gradient_domains(&mode_values, filtered),
@@ -395,7 +395,7 @@ pub(crate) fn paint(
                         let Some(value) = *value else {
                             return GpuColor::UNOWNED;
                         };
-                        let domain = if filter.is_some_and(|s| s.contains(idx)) {
+                        let domain = if scope.is_some_and(|s| s.contains(idx)) {
                             filtered_max
                         } else {
                             global_max

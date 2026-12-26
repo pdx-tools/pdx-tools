@@ -15,13 +15,12 @@ use serde::{Deserialize, Serialize};
 use crate::color::Srgb;
 use crate::entity_profile::ActiveProfileIdentity;
 use crate::entity_profile::{
-    CountriesData, CountryRef, CountrySearchEntry, EntityKind, LocationSearchEntry, LocationsData,
-    MarketRef,
+    CountriesData, CountryRef, CountrySearchEntry, LocationSearchEntry, LocationsData, MarketRef,
 };
 use crate::game_data::{GameData, Localization, script_name_key, tag_prefixed_stem};
 use crate::hover::presentation::DisplayData as HoverDisplayData;
 use crate::overlay::OverlayBodyConfig;
-use crate::selection::SelectionState;
+use crate::selection::{MapSubject, SelectionState};
 use crate::session::Eu5Workspace;
 use crate::session::workspace::MapColors;
 
@@ -48,13 +47,13 @@ impl<'a, 'bump> Eu5Presenter<'a, 'bump> {
         }
     }
 
-    /// The names to set on the map, those of the filter when there is one. A
+    /// The names to set on the map, those of its scope when there is one. A
     /// pick keeps all names, as the map keeps the colors around it.
     pub fn map_names(&self) -> crate::map_names::MapNames {
         let no_filter = SelectionState::default();
-        let filter = self.workspace.selection_state().filter();
+        let scope = self.workspace.selection_state().map_scope();
         self.workspace
-            .map_names(filter.unwrap_or(&no_filter))
+            .map_names(scope.unwrap_or(&no_filter))
             .present(&self.ctx)
     }
 
@@ -86,27 +85,12 @@ impl<'a, 'bump> Eu5Presenter<'a, 'bump> {
         idx.present(&self.ctx).name
     }
 
-    /// The country or the market whose whole land is selected, or the followed
-    /// country without land.
+    /// The name of the country or the market that the filter is
     pub fn scope_display_name(&self) -> Option<String> {
-        let Some(anchor) = self.workspace.derived_entity_anchor() else {
-            let country_idx = self.workspace.landless_followed_country()?;
-            return Some(country_idx.present(&self.ctx).name);
-        };
-        match self.workspace.derived_entity_kind()? {
-            EntityKind::Market => {
-                let loc = self
-                    .workspace
-                    .gamestate()
-                    .locations
-                    .index(anchor)
-                    .location();
-                Some(loc.market?.present(&self.ctx).name)
-            }
-            EntityKind::Country => {
-                let country_idx = self.workspace.scope_country(anchor)?;
-                Some(country_idx.present(&self.ctx).name)
-            }
+        match self.workspace.scope_entity()? {
+            MapSubject::Country(idx) => Some(idx.present(&self.ctx).name),
+            MapSubject::Market(id) => Some(id.present(&self.ctx).name),
+            MapSubject::Location(_) => None,
         }
     }
 

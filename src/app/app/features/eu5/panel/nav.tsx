@@ -9,7 +9,7 @@ import {
   useState,
 } from "react";
 import type { ReactNode } from "react";
-import type { ActiveProfileIdentity, MapSubjectData, SelectionKind } from "@/wasm/wasm_eu5";
+import type { ActiveProfileIdentity, MapSubjectData } from "@/wasm/wasm_eu5";
 import type { WasmCameraView } from "@/wasm/wasm_pdx_map";
 import { check } from "@/lib/isPresent";
 import {
@@ -96,7 +96,7 @@ function useRoot(picked: ActiveProfileIdentity | undefined): string {
     case "market":
       return `market ${picked.market.key}`;
     case undefined:
-      return selection?.preset === "players" ? `players ${mode}` : mode;
+      return selection?.isPlayers ? `players ${mode}` : mode;
   }
 }
 
@@ -345,25 +345,28 @@ export function useAdd() {
   const { compare } = usePanelNav();
   const map = usePanelMap();
   // The players are all there already, so the first country leaves them.
-  const change = useEu5SelectionState()?.preset === "players" ? "replace" : "add";
+  const change = useEu5SelectionState()?.isPlayers ? "replace" : "add";
   return (subject: SubjectRow | undefined): boolean => {
     if (subject?.kind !== "country") return false;
-    const land = map?.target("country", subject.row);
-    if (land?.kind === "country") {
+    const part = map?.countryPart(subject.row);
+    if (part) {
       compare();
-      void commands.changeSelection(change, "countries", [land.countryIdx]);
+      void commands.changeFilter(change, part);
     }
     return true;
   };
 }
 
-/** Takes a subject out of the selection. A last country stays in the panel that shows. */
+/** Takes the country of a row out of the filter. A last country stays in the panel that shows. */
 export function useRemove() {
   const { commands } = useEu5Engine();
   const { compare } = usePanelNav();
-  return (kind: SelectionKind, key: number) => {
+  const map = usePanelMap();
+  return (row: number) => {
+    const part = map?.countryPart(row);
+    if (!part) return;
     compare();
-    void commands.changeSelection("remove", kind, [key]);
+    void commands.changeFilter("remove", part);
   };
 }
 

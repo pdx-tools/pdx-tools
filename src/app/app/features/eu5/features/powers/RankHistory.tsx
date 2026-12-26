@@ -4,9 +4,12 @@ import type { CampaignSaves } from "../../history/useCampaignSeries";
 import { Columns, countryHead, Multiples, Say, Section, useOpen } from "../../panel";
 import type { Tables } from "../../tables";
 import { GREAT_POWERS, lastingPowers } from "./figures";
+import type { Power } from "./figures";
 
 interface Props {
-  tables: Pick<Tables, "countries" | "locations">;
+  countries: Tables["countries"];
+  /** Who has land in the scope. Who fell has no points. */
+  powers: readonly Power[];
   /** The own country's row */
   own: number | null;
 }
@@ -22,11 +25,9 @@ export function RankHistory(props: Props) {
   );
 }
 
-function Ranks({ tables: { countries, locations }, own, saves }: Props & { saves: CampaignSaves }) {
+function Ranks({ countries, powers, own, saves }: Props & { saves: CampaignSaves }) {
   const open = useOpen();
-  // Who fell has land and no points.
-  const landed = new Set(locations.owner);
-  const asked = [...countries.id].filter((_, row) => landed.has(row));
+  const asked = powers.map(({ row }) => countries.id[row]);
   const { at, lines } = useCampaignSeries(saves, ["greatPowerRank"], (metric) => ({
     kind: "countrySeries",
     countryIds: asked,

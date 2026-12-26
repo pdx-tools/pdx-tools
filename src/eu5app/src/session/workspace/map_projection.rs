@@ -212,7 +212,7 @@ impl Eu5Workspace<'_> {
         };
         let request = PaintRequest {
             mode,
-            filter: None,
+            scope: None,
             market_tones: None,
         };
         let painted = map_painter::paint(&values, &layout, &request);

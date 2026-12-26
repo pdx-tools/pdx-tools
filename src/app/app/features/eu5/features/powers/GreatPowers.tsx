@@ -18,7 +18,7 @@ import {
 } from "../../panel";
 import type { Axis, Column, Curves } from "../../panel";
 import { useEu5Engine, useEu5GroupSave, useEu5SelectionState } from "../../store";
-import { landOf, useTables, worldScope } from "../../tables";
+import { landOf, showsWorld, useTables, worldScope } from "../../tables";
 import type { Scope, Tables } from "../../tables";
 import { effectiveColumn, incomeColumn, nameColumn, peopleColumn, pointsColumn } from "./columns";
 import { powersOf } from "./figures";
@@ -92,18 +92,18 @@ function Powers({
   const engine = useEu5Engine();
   const groupSave = useEu5GroupSave();
   const ownRow = useOwnCountry(countries, scope);
-  const remove = useRemoveCountry(countries, scope);
+  const remove = useRemoveCountry(scope);
   const selection = useEu5SelectionState();
   const open = useOpen();
-  const isWorld = scope.kind === "world";
+  const isWorld = showsWorld(scope);
 
   const { world, rows, own } = useMemo(() => {
     const { countries } = tables;
     const everywhere = worldScope(tables.locations);
     const world = powersOf(countries, landOf(tables, everywhere), everywhere);
-    const rows = isWorld ? world : powersOf(countries, landOf(tables, scope), scope);
+    const rows = scope.kind === "world" ? world : powersOf(countries, landOf(tables, scope), scope);
     return { world, rows, own: rows.find((r) => r.row === ownRow) ?? null };
-  }, [tables, scope, isWorld, ownRow]);
+  }, [tables, scope, ownRow]);
 
   const leaders = useMemo(() => {
     const shown = new Set(rows.map(({ row }) => row));
@@ -166,7 +166,9 @@ function Powers({
             remove={remove}
           />
         }
-        after={isWorld && <RankHistory tables={tables} own={own?.row ?? null} />}
+        after={
+          isWorld && <RankHistory countries={countries} powers={rows} own={own?.row ?? null} />
+        }
         under={<Hegemons hegemons={leaders} countries={countries} own={own?.row ?? null} />}
       />
     </Panel>

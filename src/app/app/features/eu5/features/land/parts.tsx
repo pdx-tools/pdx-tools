@@ -14,6 +14,7 @@ import {
 } from "../../panel";
 import type { Column } from "../../panel";
 import { useEu5GroupSave } from "../../store";
+import { showsWorld } from "../../tables";
 import type { Scope, Tables } from "../../tables";
 import type { Plane } from "./modes";
 
@@ -72,8 +73,8 @@ export function Ranking<R extends Subject>({
   children?: ReactNode;
 }) {
   const open = useOpen();
-  const remove = useRemoveCountry(countries, scope);
-  const isWorld = scope.kind === "world";
+  const remove = useRemoveCountry(scope);
+  const isWorld = showsWorld(scope);
   const own = useOwnCountry(countries, scope);
   const { marks, behind } = useMemo(() => {
     // An owner of buildings can have no land, and is then no country of the plane.

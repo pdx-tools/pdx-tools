@@ -368,13 +368,13 @@ impl<'bump> Eu5Workspace<'bump> {
 
     /// Bring the GPU location buffers up to date after a selection mutation.
     ///
-    /// Domain colors are repainted only when the filter changed and the
+    /// Domain colors are repainted only when the scope changed and the
     /// current mode derives its domain from it. Any other mutation (a pick,
     /// focus, hover, a no-op) only refreshes the flags.
     pub fn rebuild_colors(&mut self) -> MapChange {
         self.narrowed = None;
         self.outlined = None;
-        if self.filter_generation() != self.painted_filter
+        if self.scope_generation() != self.painted_scope
             && self.current_map_mode.filter_scopes_domain()
         {
             self.set_map_mode(self.current_map_mode)
@@ -459,10 +459,10 @@ impl<'bump> Eu5Workspace<'bump> {
         }
     }
 
-    /// The generation of the filter, if the selection is one.
-    fn filter_generation(&self) -> Option<u64> {
+    /// The generation of the selection, if it scopes the map.
+    fn scope_generation(&self) -> Option<u64> {
         self.selection_state
-            .filter()
+            .map_scope()
             .map(SelectionState::selection_generation)
     }
 
@@ -485,7 +485,7 @@ impl<'bump> Eu5Workspace<'bump> {
         let gradient = self.paint_live(mode);
 
         self.current_map_legend = gradient;
-        self.painted_filter = self.filter_generation();
+        self.painted_scope = self.scope_generation();
         self.apply_interaction_flags();
 
         MapChange {
@@ -570,16 +570,16 @@ impl<'bump> Eu5Workspace<'bump> {
         }
     }
 
-    /// How a location shows the selection (see [`SelectionState::filter`]). A
+    /// How a location shows the selection (see [`SelectionState::map_scope`]). A
     /// focused location takes a stroke of its own.
     fn selection_look(&self, idx: eu5save::models::LocationIdx) -> LocationFlags {
         let selection = &self.selection_state;
         let selected = self.is_selected_or_surrounded_by_selected(idx);
-        let mut look = if selected && selection.focused_location() == Some(idx) {
+        let mut look = if selection.focused_location() == Some(idx) {
             LocationFlags::PICKED.union(LocationFlags::FOCUSED)
         } else if selected {
             LocationFlags::PICKED
-        } else if selection.filter().is_some() {
+        } else if selection.map_scope().is_some() {
             LocationFlags::DIMMED
         } else {
             LocationFlags::empty()
@@ -607,7 +607,7 @@ impl<'bump> Eu5Workspace<'bump> {
     fn paint_live(&mut self, mode: MapMode) -> gradient::MapLegend {
         let request = PaintRequest {
             mode,
-            filter: self.selection_state.filter(),
+            scope: self.selection_state.map_scope(),
             market_tones: self.market_tones.as_ref(),
         };
         let painted = map_painter::paint(&self.live_values(), &self.map_layout(), &request);

@@ -24,6 +24,7 @@ import {
   landMoves,
   recordChange,
   recordedYears,
+  showsWorld,
   useScope,
   useTables,
 } from "../../tables";
@@ -64,7 +65,7 @@ function Growth({ tables, scope }: { tables: GrowthTables; scope: Scope }) {
       help="Last month’s pop growth annualized."
       totals={
         // The table of a selection has it as its Total.
-        view.scope.kind === "world"
+        showsWorld(view.scope)
           ? [
               {
                 label: "natural growth a year",
@@ -87,9 +88,9 @@ function Countries({ tables, view }: { tables: GrowthTables; view: View }) {
   const { start } = useEu5Timeline();
   const open = useOpen();
   const own = useOwnCountry(countries, view.scope);
-  const remove = useRemoveCountry(countries, view.scope);
+  const remove = useRemoveCountry(view.scope);
   const narrowed = useNarrowed("country");
-  const isWorld = view.scope.kind === "world";
+  const isWorld = showsWorld(view.scope);
   const world = useMemo(() => countriesBehind(tables, view.scope), [tables, view]);
 
   const { columns, rate, label } = useMemo(() => {

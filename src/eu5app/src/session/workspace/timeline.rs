@@ -174,8 +174,6 @@ impl<'bump> Eu5Workspace<'bump> {
 
         let was_live = self.is_timeline_live();
         let was_political = self.current_map_mode == MapMode::Political;
-        let had_focus = self.selection_state.has_focus();
-        let was_filter = self.selection_state.filter().is_some();
         let was_narrowed = self.narrowed.is_some();
         let (touched, stepped) = self.step_timeline_to(date);
 
@@ -187,13 +185,10 @@ impl<'bump> Eu5Workspace<'bump> {
         if was_political && !was_live && !self.is_timeline_live() {
             let mut change = self.repaint_locations(&touched);
             change.dirty = change.dirty | stepped;
-            let lost_focus = had_focus && !self.selection_state.has_focus();
-            // A focus that stays on land the players lost ends their filter.
-            let lost_filter = was_filter && self.selection_state.filter().is_none();
             let widened = was_narrowed && self.narrowed.is_none();
             // With a new owner, an outlined location is in other land.
             let moved_outline = self.outlined.is_some() && !touched.is_empty();
-            if lost_focus || lost_filter || widened || moved_outline {
+            if widened || moved_outline {
                 // The change shows on all of the map.
                 self.apply_interaction_flags();
                 change.dirty = change.dirty | MapDirty::FLAGS;
@@ -238,15 +233,8 @@ impl<'bump> Eu5Workspace<'bump> {
             .step(&mut self.timeline.owners, from, date);
         self.timeline.date = date;
 
-        if !self.selection_state.is_empty()
-            && self
-                .selection_state
-                .apply_owner_changes(changes.net_owner_changes())
-        {
-            // The anchor can be a location that left the selection, or the
-            // land can now be one country. Markets have no history.
-            let kind = self.derived_entity_kind().unwrap_or(EntityKind::Country);
-            self.recompute_scope_anchor(kind);
+        let moved: Vec<_> = changes.net_owner_changes().map(|x| x.location).collect();
+        if self.step_places(&moved) {
             self.narrowed = None;
         }
 

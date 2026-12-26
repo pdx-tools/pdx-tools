@@ -277,7 +277,7 @@ function Countries({
 }) {
   useSet("country", "players");
   const open = useOpen();
-  const remove = useRemoveCountry(countries, scope);
+  const remove = useRemoveCountry(scope);
   const all = useMemo(
     () => [
       { ...nameColumn(countries), help },

@@ -38,6 +38,7 @@ import {
   recordedYears,
   recordIn,
   settlementsOf,
+  showsWorld,
   useScope,
   useTables,
 } from "../../tables";
@@ -87,8 +88,8 @@ function Countries({ tables, view }: { tables: PopulationTables; view: View }) {
   const open = useOpen();
   const own = useOwnCountry(tables.countries, view.scope);
   const isGroup = useEu5GroupSave();
-  const remove = useRemoveCountry(tables.countries, view.scope);
-  const isWorld = view.scope.kind === "world";
+  const remove = useRemoveCountry(view.scope);
+  const isWorld = showsWorld(view.scope);
   const behind = useMemo(() => countriesBehind(tables, view.scope), [tables, view]);
 
   const { columns, x, y, curves, label } = useMemo(() => {
@@ -244,7 +245,7 @@ function peopleOn(
 function Places({ tables, view }: { tables: PopulationTables; view: View }) {
   const narrowed = useNarrowed("country");
   const { locations, countries } = tables;
-  const isWorld = view.scope.kind === "world";
+  const isWorld = showsWorld(view.scope);
   const left = narrowed?.rows.size;
   const of = ofSubjects("country", left);
 
@@ -435,12 +436,13 @@ function CountryRecords({
 }): ReactNode {
   const open = useOpen();
   const own = useOwnCountry(countries, view.scope);
-  const isWorld = view.scope.kind === "world";
+  const isWorld = showsWorld(view.scope);
   const { years, lines, cut } = useMemo(() => {
     const rank = (c: Country) => countries.greatPowerRank[c.row];
+    const whole = view.rows.filter((c) => c.whole);
     const kept = isWorld
-      ? view.rows.filter((c) => rank(c) >= 1 && rank(c) <= NAMED).sort((a, b) => rank(a) - rank(b))
-      : view.rows.filter((c) => c.whole).sort((a, b) => b.people - a.people);
+      ? whole.filter((c) => rank(c) >= 1 && rank(c) <= NAMED).sort((a, b) => rank(a) - rank(b))
+      : whole.sort((a, b) => b.people - a.people);
     const drawn = kept.slice(0, NAMED);
     const years = recordedYears(
       records,
