@@ -45,9 +45,10 @@ export function foreignLevels({ buildings, locations }: LevelTables, scope: Scop
   return levels;
 }
 
+/** The countries with levels in the world, or all with land in a filter */
 export function countryRows(tables: LevelTables, scope: Scope, rows: Uint32Array): CountryLevels[] {
   const { countries, buildings } = tables;
-  const { people } = landOf(tables, scope);
+  const { people, locations } = landOf(tables, scope);
   const levels = new Float64Array(countries.refs.length);
   for (const row of rows) levels[buildings.owner[row]] += buildings.levels[row];
   return countries.refs
@@ -58,7 +59,7 @@ export function countryRows(tables: LevelTables, scope: Scope, rows: Uint32Array
       people: people[row],
       perMillion: people[row] ? (levels[row] / people[row]) * 1e6 : null,
     }))
-    .filter(({ levels }) => levels > 0);
+    .filter(({ row, levels }) => (scope.kind === "world" ? levels : locations[row]) > 0);
 }
 
 export function kindRows({ buildings }: LevelTables, rows: Uint32Array): KindRow[] {

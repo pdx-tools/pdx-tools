@@ -54,7 +54,7 @@ const digging = ({ locations }: Pick<TradeTables, "locations">, scope: Scope) =>
     (row) => locations.rawMaterial[row] !== NONE && locations.owner[row] !== NONE,
   );
 
-/** The countries that dig at `places`, which are those in the scope */
+/** The countries that dig at `places` in the world, or all with land in a filter. `places` are those in the scope. */
 function diggersOf(
   tables: Pick<Tables, "countries" | "locations">,
   scope: Scope,
@@ -68,7 +68,9 @@ function diggersOf(
     levels: land.rgo[row],
     people: land.people[row],
     locations,
-  })).filter(({ locations }) => locations > 0);
+  })).filter(
+    ({ row, locations }) => (scope.kind === "world" ? locations : land.locations[row]) > 0,
+  );
 }
 
 function materialsOf(
