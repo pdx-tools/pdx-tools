@@ -4,20 +4,20 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
-[lints]
-workspace = true
-
 [lib]
 doctest = false
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 jomini = { workspace = true }
-serde = { features = ["derive"] , workspace = true }
+serde = { features = ["derive"], workspace = true }
 serde-wasm-bindgen = { workspace = true }
-tsify = { default-features = false, features = ["js"] , workspace = true }
+tsify = { default-features = false, features = ["js"], workspace = true }
 vic3save = { workspace = true }
 wasm-bindgen = { workspace = true }
 wasm-pdx-core = { workspace = true }
 wasm-tokens = { workspace = true }
 web-sys = { workspace = true, features = ["Blob"] }
+
+[lints]
+workspace = true

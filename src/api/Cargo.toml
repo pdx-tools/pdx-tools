@@ -4,9 +4,6 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
-[lints]
-workspace = true
-
 [dependencies]
 anyhow = { workspace = true }
 applib = { workspace = true }
@@ -26,3 +23,6 @@ tracing-subscriber = { workspace = true, features = ["env-filter"] }
 [dev-dependencies]
 pdx-fixtures = { workspace = true }
 pdx-save-codec = { workspace = true }
+
+[lints]
+workspace = true

@@ -3,9 +3,6 @@ name = "pdx-assets"
 version = "0.1.0"
 edition = "2024"
 
-[lints]
-workspace = true
-
 [dependencies]
 anyhow = { workspace = true }
 attohttpc = { workspace = true }
@@ -16,7 +13,7 @@ eu4game = { workspace = true, features = ["game-install"] }
 eu4save = { workspace = true, default-features = false }
 eu5app = { workspace = true, features = ["game-install"] }
 eu5save = { workspace = true, default-features = false }
-flate2 = { workspace = true, default-features = false, features = ["zlib-rs"]}
+flate2 = { workspace = true, default-features = false, features = ["zlib-rs"] }
 image = { workspace = true, features = ["bmp", "png", "tga"] }
 image-extras = { workspace = true, default-features = false, features = ["dds"] }
 image_dds = { workspace = true }
@@ -35,3 +32,6 @@ tracing-subscriber = { workspace = true, features = ["env-filter", "fmt"] }
 walkdir = { workspace = true }
 webp = { workspace = true }
 zstd = { workspace = true }
+
+[lints]
+workspace = true

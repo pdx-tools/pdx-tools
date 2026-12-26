@@ -10,7 +10,7 @@ import type { DefinedTermKey } from "./EntityName";
 import { RailFigureName } from "./ExactValue";
 
 /**
- * StatRail — the EU5 "dense rail" stat display (Design Spec §10).
+ * StatRail — the EU5 "dense rail" stat display.
  *
  * A single dense, sectioned rail of metrics for entity profiles. Each row
  * carries only the pieces it has: a label, an optional mark of its place in

@@ -6,6 +6,7 @@ min_version = "2026.9.17"
 "rust" = { version = "1.98.1" } # update in rust-toolchain.toml too!
 "github:cargo-bins/cargo-binstall" = { version = "1.12.5" }
 "github:F1bonacc1/process-compose" = { version = "1.122.0" }
+"github:DevinR528/cargo-sort" = { version = "2.1.5", os = ["linux/x64", "macos/arm64", "windows/x64"] }
 # Compiles zstd C code to wasm. Apple clang and MSVC cannot compile to wasm32-unknown-unknown
 "github:WebAssembly/wasi-sdk" = { version = "wasi-sdk-29", strip_components = 1, bin_path = "bin", os = ["macos", "windows"] }
 "github:pnpm/pnpm" = { version = "12.4.1" }
@@ -284,6 +285,8 @@ run = [
     "cargo fmt --all",
     "cargo fmt --all --manifest-path fuzz/Cargo.toml",
     "pnpm run format",
+    "cargo sort --workspace",
+    "cargo sort fuzz",
 ]
 
 [tasks."format:check"]
@@ -293,6 +296,8 @@ run = [
     "cargo fmt --all --check",
     "cargo fmt --all --check --manifest-path fuzz/Cargo.toml",
     "pnpm run format:check",
+    "cargo sort --workspace --check --check-format",
+    "cargo sort --check --check-format fuzz",
 ]
 
 [tasks.lint]
@@ -300,7 +305,7 @@ description = "Lint the web and Rust code. Run before creating PR"
 depends = ["pnpm-install", "setup:wasm"]
 run = [
     "cargo clippy --all-targets --all-features --workspace -- -D warnings",
-    "pnpm run lint --deny-warnings"
+    "pnpm run lint --deny-warnings --report-unused-disable-directives"
 ]
 
 [tasks."fuzz:check"]

@@ -4,9 +4,6 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
-[lints]
-workspace = true
-
 [features]
 embedded = ["eu4game/embedded", "dep:eu4game-data", "eu4game-data/embedded-screenshot"]
 tsify = ["dep:tsify", "dep:wasm-bindgen", "campaign-analysis/tsify", "eu4save/tsify"]
@@ -32,3 +29,6 @@ pdx-fixtures = { workspace = true }
 pdx-save-codec = { workspace = true }
 pdx-tokens = { workspace = true, features = ["inline"] }
 serde_json = { workspace = true }
+
+[lints]
+workspace = true

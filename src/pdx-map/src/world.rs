@@ -272,7 +272,6 @@ pub(crate) fn pixel_under(point: WorldPoint<f32>, size: WorldSize<u32>) -> World
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::units::HemisphereLength;
 
     fn world_from_halves(west: Vec<u16>, east: Vec<u16>, hemisphere_width: u32) -> World {
         let west = west.into_iter().map(R16::new).collect::<Vec<_>>();
