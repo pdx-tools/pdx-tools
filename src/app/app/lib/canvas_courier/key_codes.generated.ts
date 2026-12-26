@@ -1,5 +1,3 @@
-// Generated before canvas courier was vendored. The generator is not in this repo.
-
 export const WebKeyCode = {
   Unknown: 0,
   Backquote: 1,
