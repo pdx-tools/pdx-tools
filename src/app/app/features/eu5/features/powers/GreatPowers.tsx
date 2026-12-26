@@ -37,7 +37,7 @@ const columnsOf = (countries: Tables["countries"], groupSave: boolean): Column<P
   incomeColumn(1),
   {
     key: "perMillion",
-    head: "Income per 1M capita",
+    head: "Income per 1M",
     form: "perMillion",
     // The persons of a group's save need the room of a figure.
     w: groupSave ? 2 : 5,

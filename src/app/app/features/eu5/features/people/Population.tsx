@@ -153,7 +153,7 @@ function Countries({ tables, view }: { tables: PopulationTables; view: View }) {
       },
       {
         key: "perMillion",
-        head: "Income per 1M capita",
+        head: "Income per 1M",
         form: "perMillion",
         w: 4,
         value: (c) => perMillion(income(c) ?? NaN, c.people),
