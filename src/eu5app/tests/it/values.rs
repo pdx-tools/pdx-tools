@@ -41,7 +41,6 @@ struct Land {
     locations: u32,
     population: f64,
     development: f64,
-    control: f64,
     possible_tax: f64,
     tax: f64,
     effective_development: f64,
@@ -80,7 +79,6 @@ fn land_by_owner(game: &Gamestate) -> BTreeMap<CountryId, Land> {
         sums.locations += 1;
         sums.population += population;
         sums.development += location.development;
-        sums.control += location.control;
         sums.possible_tax += location.possible_tax;
         sums.tax += location.tax;
         sums.effective_development += location.control * location.development;
@@ -450,8 +448,9 @@ fn assert_legend_spans(
 }
 
 /// A focused location shows its own value in each mode, and any other hover
-/// shows the value of its owner's land: a sum, or for control, the mean.
-/// Growth is left out, as its value is a formula and not a field of the save.
+/// shows the value of its owner's land: a sum, or for control, the mean by
+/// development. Growth is left out, as its value is a formula and not a field of
+/// the save.
 /// The location of each mode has the largest value on the land of the largest
 /// country short of full control, so that control shows in its value, and for
 /// building levels, also a foreign building.
@@ -504,7 +503,7 @@ pub fn hover_stats_follow_the_save(ws: &mut Eu5Workspace, localization: &Localiz
     };
     for (mode, location, location_value) in modes {
         let country_value = match mode {
-            MapMode::Control => land.control / f64::from(land.locations),
+            MapMode::Control => land.effective_development / land.development,
             MapMode::Development => land.development,
             MapMode::Population => land.population,
             MapMode::RgoLevel => land.rgo_levels,

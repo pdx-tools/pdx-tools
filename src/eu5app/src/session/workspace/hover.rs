@@ -147,22 +147,24 @@ impl<'bump> Eu5Workspace<'bump> {
         match mode {
             MapMode::Political => HoverStatSource::None,
             MapMode::Control => {
-                let mut control_sum = 0.0;
-                let mut count = 0_u32;
+                // Weighed by development, as in the panels. Land without any has no
+                // control to speak of.
+                let mut effective = 0.0;
+                let mut development = 0.0;
 
                 for entry in self.gamestate().locations.iter() {
                     let location = entry.location();
                     if location.owner == owner_id {
-                        control_sum += location.control;
-                        count += 1;
+                        effective += location.control * location.development;
+                        development += location.development;
                     }
                 }
 
-                if count == 0 {
+                if development <= 0.0 {
                     HoverStatSource::None
                 } else {
                     HoverStatSource::Control {
-                        value: control_sum / count as f64,
+                        value: effective / development,
                     }
                 }
             }
