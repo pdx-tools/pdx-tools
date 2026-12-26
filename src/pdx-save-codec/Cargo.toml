@@ -5,11 +5,11 @@ authors = ["Nick Babcock <nbabcock19@hotmail.com>"]
 edition = "2024"
 publish = false
 
-[lints]
-workspace = true
-
 [dependencies]
 flate2 = { default-features = false, features = ["zlib-rs"], workspace = true }
 pdx-zstd = { workspace = true }
 rawzip = { workspace = true }
 thiserror = { workspace = true }
+
+[lints]
+workspace = true

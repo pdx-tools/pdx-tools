@@ -716,7 +716,6 @@ mod tests {
     }
 
     fn insets(left: f32, right: f32, top: f32, bottom: f32) -> ViewportInsets {
-        use crate::units::Length;
         ViewportInsets {
             left: Length::new(left),
             right: Length::new(right),

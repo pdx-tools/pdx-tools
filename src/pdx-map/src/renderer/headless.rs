@@ -30,6 +30,7 @@ fn offscreen_surface_config(
 /// GPU is done. An async caller picks the thread, such as with tokio's
 /// `block_in_place`. Browsers cannot wait on the GPU, so wasm builds do not
 /// have this type.
+#[derive(Debug)]
 pub struct HeadlessMapRenderer {
     gpu: GpuContext,
     scene: MapScene,

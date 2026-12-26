@@ -1,5 +1,6 @@
 use bytemuck::{Pod, Zeroable};
 use std::collections::HashMap;
+use std::fmt;
 use std::iter;
 use std::sync::{Arc, Mutex};
 use wgpu::SurfaceTarget;
@@ -53,6 +54,17 @@ impl LayerEntry {
             layer: Box::new(layer),
             visible: true, // Default to visible
         }
+    }
+}
+
+/// Leaves out the layer: `Debug` as a supertrait of [`RenderLayer`] would keep
+/// the formatting code of every layer, and of wgpu, in the wasm.
+impl fmt::Debug for LayerEntry {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LayerEntry")
+            .field("id", &self.id)
+            .field("visible", &self.visible)
+            .finish_non_exhaustive()
     }
 }
 
@@ -568,6 +580,7 @@ impl GpuContext {
     }
 }
 
+#[derive(Debug)]
 pub struct GpuSurfaceContext {
     core: GpuContext,
     surface: wgpu::Surface<'static>,
@@ -600,6 +613,7 @@ impl GpuSurfaceContext {
     }
 }
 
+#[derive(Debug)]
 pub struct GpuSurfaceContextRef<'a> {
     core: &'a GpuContext,
     surface: &'a wgpu::Surface<'static>,
@@ -867,7 +881,7 @@ fn fullscreen_pipeline(
 /// does what they write. The world is not here, as a renderer only ever draws
 /// one. Nor is the choice of resolve pipeline, as it follows from the view and
 /// surface widths in `resolve`.
-#[derive(PartialEq)]
+#[derive(Debug, PartialEq)]
 struct OffscreenInputs {
     resolve: ResolveUniforms,
     edge_reach: u32,
@@ -876,6 +890,7 @@ struct OffscreenInputs {
 
 /// The targets that the passes before the shade pass write. Sized to the
 /// render target plus the guard band.
+#[derive(Debug)]
 struct ResolvedTarget {
     /// What the targets were last drawn from
     drawn: Option<OffscreenInputs>,
@@ -945,7 +960,7 @@ impl GuardBand {
 
 /// Bind groups for one frame. Cached until the resources or the resolved
 /// target change.
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 struct FrameBindGroups {
     resources_generation: u64,
     resolve: wgpu::BindGroup,
@@ -955,6 +970,7 @@ struct FrameBindGroups {
 }
 
 /// A fullscreen pass that writes a target of its own
+#[derive(Debug)]
 struct OffscreenPass {
     target: wgpu::TextureView,
     pipeline: wgpu::RenderPipeline,
@@ -962,6 +978,7 @@ struct OffscreenPass {
 }
 
 /// GPU handles a frame needs to record its passes
+#[derive(Debug)]
 pub(crate) struct MapFrame {
     /// The resolve pass, then the passes that mark edges and measure along
     /// rows if a border or a pick can need them. Empty when their targets are
@@ -974,6 +991,7 @@ pub(crate) struct MapFrame {
 /// Records the map passes. Owns the per-renderer state: the uniform
 /// buffers, the resolved target, and a pipeline cache for the shade
 /// pass keyed by output format.
+#[derive(Debug)]
 pub(crate) struct MapRenderer {
     // Need device for creating pipelines and bind groups
     device: wgpu::Device,
@@ -1284,6 +1302,7 @@ fn uniform_buffer<T>(device: &wgpu::Device, label: &str) -> wgpu::Buffer {
 }
 
 /// Shared scene state for both onscreen and headless rendering
+#[derive(Debug)]
 pub(crate) struct MapScene {
     base_renderer: MapRenderer,
     resources: MapResources,
@@ -1392,6 +1411,7 @@ impl MapScene {
     }
 }
 
+#[derive(Debug)]
 pub struct QueuedWorkFuture {
     receiver: futures_channel::oneshot::Receiver<()>,
 }
@@ -1405,6 +1425,7 @@ impl QueuedWorkFuture {
 /// Draws the map on a window or canvas surface, and knows whether the
 /// surface still shows the current picture. Every change to what it draws
 /// goes through its methods, which make a frame due.
+#[derive(Debug)]
 pub struct SurfaceMapRenderer {
     scene: MapScene,
     surface: wgpu::Surface<'static>,
@@ -1488,26 +1509,25 @@ impl SurfaceMapRenderer {
         let frame = self.scene.prepare_frame(queue, bounds, size, format);
         self.scene.renderer().resolve(&mut encoder, &frame);
 
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("Map Render Pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                        store: wgpu::StoreOp::Store,
-                    },
-                    depth_slice: None,
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("Map Render Pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &view,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    store: wgpu::StoreOp::Store,
+                },
+                depth_slice: None,
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
 
-            self.scene.draw(&mut pass, &frame, &bounds, size);
-        }
+        self.scene.draw(&mut pass, &frame, &bounds, size);
+        drop(pass);
 
         queue.submit(Some(encoder.finish()));
         queue.present(output);
@@ -1673,6 +1693,7 @@ impl SurfaceMapRenderer {
 
 /// Draws on a surface of its own from the location data of the renderer
 /// that made it, unless it is detached.
+#[derive(Debug)]
 pub struct ScreenshotRenderer {
     renderer: SurfaceMapRenderer,
 }
@@ -1731,8 +1752,8 @@ fn choose_texture_format(available_textures: &[wgpu::TextureFormat]) -> wgpu::Te
 mod tests {
     use super::*;
     use crate::{
-        GpuColor, GpuLocationIdx, HemisphereLength, LocationId, R16, WorldPoint, WorldRect,
-        WorldRows, WorldSize,
+        GpuLocationIdx, HemisphereLength, LocationId, R16, WorldPoint, WorldRect, WorldRows,
+        WorldSize,
     };
 
     #[test]

@@ -64,6 +64,7 @@ pub struct CameraView {
 /// Input controller for map navigation.
 ///
 /// Manages cursor position, drag state, and processes input events.
+#[derive(Debug)]
 pub struct InteractionController {
     /// Owned viewport for performing coordinate conversions and updates
     viewport: MapViewport,
@@ -504,7 +505,7 @@ impl InteractionController {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
+    use crate::units::Length;
 
     fn make_controller(
         canvas_size: LogicalSize<u32>,
@@ -695,9 +696,6 @@ mod tests {
 
         input.on_key_up(KeyboardKey::ArrowRight);
     }
-
-    use crate::units::Length;
-    use crate::viewport::{PanTarget, ViewportInsets};
 
     fn no_insets() -> ViewportInsets {
         ViewportInsets::default()

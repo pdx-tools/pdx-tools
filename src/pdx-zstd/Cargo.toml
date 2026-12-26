@@ -5,8 +5,8 @@ authors = ["Nick Babcock <nbabcock19@hotmail.com>"]
 edition = "2024"
 publish = false
 
-[lints]
-workspace = true
-
 [dependencies]
 zstd = { workspace = true }
+
+[lints]
+workspace = true

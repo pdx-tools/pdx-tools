@@ -4,9 +4,6 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
-[lints]
-workspace = true
-
 [features]
 eu4 = [
     "dep:eu4game",
@@ -48,3 +45,6 @@ pdx-zstd = { workspace = true, optional = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
 webp = { workspace = true, optional = true }
+
+[lints]
+workspace = true
