@@ -387,7 +387,7 @@ export function ShadedGrid<R extends Head, C extends Head>({
         aria-label={`${title}, ${measure}. Arrow keys go from cell to cell${subject ? ", Shift and arrow keys narrow" : ""}, Enter opens.`}
         aria-activedescendant={litRow >= 0 ? `${cellId}-${litRow}-${litCol ?? "name"}` : undefined}
         className={cx(
-          "w-full table-fixed border-separate border-spacing-px touch-pan-y select-none",
+          "w-full table-fixed border-separate border-spacing-px touch-pan-y touch-pinch-zoom select-none",
           figures && "border-b border-rule",
           focusRing,
         )}
@@ -402,7 +402,8 @@ export function ShadedGrid<R extends Head, C extends Head>({
         }}
         {...drag}
         onPointerDown={(event) => {
-          const place = event.button === 0 ? placeAt(event.clientX, event.clientY) : null;
+          const place =
+            event.button === 0 && event.isPrimary ? placeAt(event.clientX, event.clientY) : null;
           if (!place) return;
           const { clientX: x, clientY: y, pointerType: type, shiftKey, ctrlKey, metaKey } = event;
           down.current = { x, y, ...place, over: place.row, type, shiftKey, ctrlKey, metaKey };

@@ -5,7 +5,8 @@ type Offset = { dx: number; dy: number };
 
 /**
  * A handle that is dragged and pressed. The pointer stays with the handle
- * until it is let go, and offsets count from where it went down.
+ * until it is let go, and offsets count from where it went down. A second
+ * finger neither starts a drag nor moves the one of the first.
  *
  * A press is whole at pointerup: with no move it is a press, and with one it
  * is a drag. A touch drag fires no click, and Chromium drops the click of the
@@ -40,28 +41,29 @@ export function usePointerDrag({
 
   return {
     onPointerDown: (event: React.PointerEvent) => {
-      if (event.button !== 0) return;
+      if (event.button !== 0 || !event.isPrimary) return;
       event.currentTarget.setPointerCapture(event.pointerId);
       start.current = { x: event.clientX, y: event.clientY, moved: false };
       onStart?.();
     },
     onPointerMove: (event: React.PointerEvent) => {
       const from = start.current;
-      if (!from) return;
+      if (!from || !event.isPrimary) return;
       const moved = offset(from, event);
       // A finger is never quite still.
       from.moved ||= Math.hypot(moved.dx, moved.dy) > (event.pointerType === "mouse" ? slip : 6);
       if (from.moved) onMove(moved);
     },
     onPointerUp: (event: React.PointerEvent) => {
+      if (!event.isPrimary) return;
       const from = start.current;
       start.current = null;
       if (!from) return;
       if (from.moved) onEnd(offset(from, event));
       else onPress(event.timeStamp);
     },
-    onPointerCancel: () => {
-      if (!start.current) return;
+    onPointerCancel: (event: React.PointerEvent) => {
+      if (!start.current || !event.isPrimary) return;
       start.current = null;
       onCancel();
     },

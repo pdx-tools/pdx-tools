@@ -664,7 +664,7 @@ export function MarkPlot({
           aria-label={`${[title, ...logs.map((log) => `${log} on a log scale`)].join(", ")}. Arrow keys go from mark to mark, Shift and arrow keys narrow, Enter opens${subject === "country" ? ", Shift and Enter add to the selection" : ""}.`}
           tabIndex={0}
           className={cx(
-            "group/field relative cursor-crosshair touch-pan-y select-none",
+            "group/field relative cursor-crosshair touch-pan-y touch-pinch-zoom select-none",
             lines === undefined
               ? cx("ml-[48px] @min-[920px]/inset:h-[340px]", isFew ? "h-[260px]" : "h-[200px]")
               : "ml-(--gut)",
@@ -677,7 +677,12 @@ export function MarkPlot({
           }}
           {...drag}
           onPointerDown={(event) => {
-            if (event.button !== 0 || (event.target as Element).closest("button")) return;
+            if (
+              event.button !== 0 ||
+              !event.isPrimary ||
+              (event.target as Element).closest("button")
+            )
+              return;
             const { pointerType: type, shiftKey, ctrlKey, metaKey } = event;
             down.current = { ...placeOf(event), type, shiftKey, ctrlKey, metaKey };
             drag.onPointerDown(event);
