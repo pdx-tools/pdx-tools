@@ -261,8 +261,6 @@ impl PhysicalPoint<f32> {
 mod tests {
     use super::*;
 
-    use super::WorldLength;
-
     #[test]
     fn test_wrapped_delta_short_path() {
         // from=990, to=10: direct delta=-980, but the short path wraps forward by +20.
