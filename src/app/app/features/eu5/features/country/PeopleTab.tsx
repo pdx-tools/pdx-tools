@@ -8,7 +8,7 @@ import type { People } from "./figures";
 import { Cultures, cultureName, locationsColumn, peopleOf, PopTypes, Religions } from "./parts";
 
 export function PeopleTab({ world, row }: CountryTab) {
-  useSet("country", row);
+  useSet(null, row);
   const { locations, land } = world;
   const pops = useTables("pops")?.pops;
   const people = useMemo(

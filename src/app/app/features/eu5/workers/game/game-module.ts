@@ -106,8 +106,13 @@ function openBundles(source: GameBundleSource): OpenedBundles {
   return opened;
 }
 
-/** What changed the selection, when a command did not: a new date or map mode, or a press on the map. */
-export type SelectionCause = { kind: "view" } | { kind: "press"; at: CanvasPoint };
+/**
+ * What changed the selection, when a command did not: a new date or map mode, which can leave its
+ * land as it was, or a press on the map.
+ */
+export type SelectionCause =
+  | { kind: "view"; hasNewLand: boolean }
+  | { kind: "press"; at: CanvasPoint };
 
 export type SelectionListener = (
   data: SelectionSummaryData,
@@ -556,7 +561,10 @@ const loadSaveInner = async (
       const change = app.set_map_mode(mode);
       await syncAll(change);
       if (openSave !== opened) throw new DOMException("Save changed", "AbortError");
-      pushSelection(change.gradient ?? undefined, { kind: "view" });
+      pushSelection(change.gradient ?? undefined, {
+        kind: "view",
+        hasNewLand: change.selectionChanged,
+      });
       return change;
     },
     /** The names of the whole map come, also with a filter, until the recording ends. */
@@ -574,11 +582,14 @@ const loadSaveInner = async (
       // other; a move inside one mode repaints locations only.
       if (change.mapMode !== before) {
         await syncAll(change);
-        pushSelection(change.gradient ?? undefined, { kind: "view" });
+        pushSelection(change.gradient ?? undefined, {
+          kind: "view",
+          hasNewLand: change.selectionChanged,
+        });
       } else {
         // Push before the await, in order with the pushes of later clicks.
         if (change.selectionChanged) {
-          pushSelection(change.gradient ?? undefined, { kind: "view" });
+          pushSelection(change.gradient ?? undefined, { kind: "view", hasNewLand: true });
         }
         // New owners regroup the locations for box selection.
         await (change.colorsChanged ? syncAll(change) : syncChangedData(change));
@@ -623,7 +634,7 @@ const loadSaveInner = async (
       app.clear_highlights();
       return syncFlagData();
     },
-    /** Show only these locations in full, or all with null, until the selection or the map mode changes. */
+    /** Show only these locations in full, or all with null, until the selection changes. */
     narrowMap: (locationIdxs: Uint32Array | null) =>
       syncChangedData(app.narrow_map(locationIdxs), { names: false }),
     /** Paint the markets in these colors, or in their own with null, until the map mode changes. */

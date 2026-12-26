@@ -346,9 +346,10 @@ export function DataTable<R extends { row: number }>({
           "@min-[920px]/panel:max-w-[620px]",
       )}
     >
-      {/* Under 420 px a table stands over its chart, whose own line is out of sight. */}
+      {/* Under 420 px a table stands over its chart, whose own line is out of sight. A panel without
+          a chart can keep what one in another map mode narrowed. */}
       {narrowed && (
-        <div className="mt-2 mb-6 hidden text-[12px] leading-4 text-ink-2 in-[article:has([data-chart=leads])]:hidden @max-[420px]/inset:block">
+        <div className="mt-2 mb-6 hidden text-[12px] leading-4 text-ink-2 not-in-[article:has([data-chart])]:block in-[article:has([data-chart=leads])]:hidden @max-[420px]/inset:block">
           <ReadLine
             shown={narrowed}
             count=""

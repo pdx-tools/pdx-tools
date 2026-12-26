@@ -31,7 +31,7 @@ export type DetailTab = CountryTab & { detail: CountryDetail | undefined };
 /** A country that is gone has a past alone: the save's other figures of it are 0, or of its last month. */
 function Gone({ world, row }: CountryTab) {
   const { countries } = world;
-  useSet("country", row);
+  useSet(null, row);
   const country = countries.refs[row];
   const player = usePlayer(countries, row);
   const detail = useCountryDetail(row);

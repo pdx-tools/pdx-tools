@@ -65,8 +65,7 @@ pub struct Eu5Workspace<'bump> {
     /// Every location as a filter sees it on the timeline date
     places: Places,
     /// The part of the map that a panel looks at, inside the selection or
-    /// not. The rest is washed out until the selection or the map mode
-    /// changes.
+    /// not. The rest is washed out until the selection changes.
     narrowed: Option<FnvHashSet<LocationIdx>>,
     /// The subject that a panel opened, which has the stroke in place of the
     /// selection until the selection changes.

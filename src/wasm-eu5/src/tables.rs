@@ -338,8 +338,7 @@ impl Eu5App {
     }
 
     /// Wash out all but these locations, or show the whole map again. The
-    /// selection stays as it is, and its next change or another map mode ends
-    /// this.
+    /// selection stays as it is, and its next change ends this.
     pub fn narrow_map(
         &mut self,
         location_idxs: Option<Vec<u32>>,

@@ -7,7 +7,7 @@ import { buildingColumns } from "../country/parts";
 import type { LocationTab } from "./LocationPanel";
 
 export function BuildingsTab(tab: LocationTab) {
-  useSet("location", tab.place.row);
+  useSet(null, tab.place.row);
   const buildings = useTables("buildings")?.buildings;
   return buildings ? (
     <Buildings {...tab} buildings={buildings} />

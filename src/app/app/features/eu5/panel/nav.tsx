@@ -37,6 +37,10 @@ interface Step {
 
 const SCROLL = "scroll";
 const FOCUS = "focus";
+/** What the last open tab of a page has narrowed */
+export const LAST_SET = "last set";
+/** The same of the panel that a page takes the place of, as another map mode does */
+export const SET_BEFORE = "set before";
 
 let nextKey = 0;
 const step = (opened: Opened | null, kept?: Record<string, unknown>): Step => ({
@@ -104,7 +108,8 @@ function useRoot(picked: ActiveProfileIdentity | undefined): string {
  * The path of the inset. A new selection or another save starts it again,
  * because the rows are the save's and stand under the selection; the tabs last
  * chosen stay. The root begins anew only when it is another panel, so that a
- * table keeps its order as countries join the selection and leave it.
+ * table keeps its order as countries join the selection and leave it. After a
+ * change of the map mode alone, it gets the set of the panel before it.
  */
 export function PanelProvider({ children }: { children: ReactNode }) {
   const engine = useEu5Engine();
@@ -126,9 +131,13 @@ export function PanelProvider({ children }: { children: ReactNode }) {
   let { steps } = state;
   if (state.engine !== engine || state.revision !== revision || state.root !== root) {
     const hasRoot = state.engine === engine && state.root === root;
+    const isSameLand = state.engine === engine && state.revision === revision;
+    const { kept } = steps[0];
+    // A root under an opened page can go before it shows, and then hands on what it got.
+    const before = isSameLand && (kept.get(LAST_SET) ?? kept.get(SET_BEFORE));
     steps = [
-      hasRoot ? steps[0] : step(null),
-      ...(state.engine === engine && state.revision === revision ? steps.slice(1) : []),
+      hasRoot ? steps[0] : step(null, before ? { [SET_BEFORE]: before } : undefined),
+      ...(isSameLand ? steps.slice(1) : []),
     ];
     setState({ engine, revision, root, steps });
   }

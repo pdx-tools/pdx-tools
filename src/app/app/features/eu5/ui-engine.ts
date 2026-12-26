@@ -310,7 +310,8 @@ export class Eu5UIEngine implements AppEngine {
     this.gameInstance.onSelectionUpdate((data, gradient, cause) => {
       this.updateState((state) => ({
         selectionState: data,
-        selectionRevision: state.selectionRevision + 1,
+        selectionRevision:
+          state.selectionRevision + (cause?.kind === "view" && !cause.hasNewLand ? 0 : 1),
         // A new date or map mode keeps the selected entity, so the panel keeps its place.
         userSelectionRevision: state.userSelectionRevision + (cause?.kind === "view" ? 0 : 1),
         selectionPress: cause?.kind === "press" ? cause.at : null,

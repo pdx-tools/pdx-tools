@@ -393,8 +393,8 @@ impl<'bump> Eu5Workspace<'bump> {
     }
 
     /// Wash out all but `locations`, or with `None`, show the whole map again.
-    /// The selection stays as it is, and its next change or another map mode ends
-    /// this.
+    /// The selection stays as it is, and its next change ends this. Another map
+    /// mode does not, because the panel can keep it.
     pub fn narrow_map(&mut self, locations: Option<FnvHashSet<LocationIdx>>) -> MapChange {
         self.narrowed = locations;
         self.reflag()
@@ -477,7 +477,6 @@ impl<'bump> Eu5Workspace<'bump> {
 
     pub(super) fn apply_map_mode(&mut self, mode: MapMode) -> MapChange {
         if self.current_map_mode != mode {
-            self.narrowed = None;
             self.market_tones = None;
         }
         self.current_map_mode = mode;

@@ -9,7 +9,7 @@ import { Cultures, literacyColumn, peopleOf, PopTypes, Religions } from "../coun
 import type { LocationTab } from "./LocationPanel";
 
 export function PeopleTab({ world: { locations }, place }: LocationTab) {
-  useSet("location", place.row);
+  useSet(null, place.row);
   const pops = useTables("pops")?.pops;
   const populationChange = useTables("populationChange")?.populationChange;
   const people = useMemo(

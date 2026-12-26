@@ -26,7 +26,7 @@ import { History } from "./History";
 import { figureColumn, PAINTED } from "./land";
 
 export function SummaryTab({ world, row, detail }: DetailTab) {
-  useSet("country", row);
+  useSet(null, row);
   return (
     <ChartAndTable
       // Without land a country has no place among the others.

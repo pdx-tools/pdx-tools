@@ -5,7 +5,7 @@ import type { MapSubjectData } from "@/wasm/wasm_eu5";
 import { useEu5SelectionRevision } from "../store";
 import type { PanelMap } from "./map";
 import type { Area } from "./marks";
-import { useLeftState } from "./nav";
+import { LAST_SET, SET_BEFORE, useLeftState } from "./nav";
 
 export type SubjectKind = "country" | "location" | "market";
 
@@ -41,8 +41,8 @@ export interface Narrowed {
  * at a time, and the inset, which owns Esc, stands above it, so the set is the
  * module's and not a context.
  */
-interface PanelSet {
-  /** The kind that the open tab is about: its charts and tables narrow. */
+export interface PanelSet {
+  /** The kind that the charts and tables of the open tab narrow; null where they only light */
   kind: SubjectKind | null;
   /** Of any kind, since a name in a text column lights its land too */
   lit: SubjectRow | null;
@@ -106,25 +106,50 @@ export const useNarrowed = (kind: RowKind | undefined): Narrowed | null =>
   usePanelSet((set) => (set.kind === kind ? set.narrowed : null));
 
 /**
- * The set of the open tab: rows of `kind`, for `subject`, such as a country's
- * row or a map mode. Another subject, another selection and the unmount empty
- * it; Back and the way back from another tab find it as it was.
+ * What a tab of `kind` keeps of the panel of another map mode: the countries that
+ * a drag left. The box went with its axes.
  */
-export function useSet(kind: SubjectKind, subject: string | number) {
+export function keptNarrowed(
+  kind: PanelSet["kind"],
+  before: PanelSet | undefined,
+): Narrowed | null {
+  if (kind !== "country" || before?.kind !== kind || !before.narrowed) return null;
+  const { rows, text } = before.narrowed;
+  return { rows, text };
+}
+
+/**
+ * The set of the open tab: rows of `kind`, for `subject`, such as a country's
+ * row or a map mode. `kind` is null where nothing in the tab can show or clear
+ * what a drag left. Another subject, another selection and the unmount empty it;
+ * Back and the way back from another tab find it as it was.
+ */
+export function useSet(kind: PanelSet["kind"], subject: string | number) {
   const revision = useEu5SelectionRevision();
   const left = useLeftState<PanelSet>(`set ${kind} ${subject}`, String(revision));
+  const last = useLeftState<PanelSet>(LAST_SET, String(revision));
+  const before = useLeftState<PanelSet>(SET_BEFORE, String(revision));
   useLayoutEffect(() => {
-    const { narrowed = null, lit = null } = left.read() ?? {};
+    const { narrowed, lit } = left.read() ?? {
+      narrowed: keptNarrowed(kind, before.read()),
+      lit: null,
+    };
+    // Only the first tab of a page takes the place of the panel before.
+    before.write(EMPTY);
+    const write = (set: PanelSet) => {
+      left.write(set);
+      last.write(set);
+    };
     // The light goes with the focus, which only a reader with keys left here.
     usePanelSet.setState({ kind, narrowed, lit: left.hasFocus() ? lit : null });
-    left.write(usePanelSet.getState());
-    const stop = usePanelSet.subscribe(left.write);
+    write(usePanelSet.getState());
+    const stop = usePanelSet.subscribe(write);
     return () => {
       stop();
       anchor = null;
       usePanelSet.setState(EMPTY);
     };
-  }, [kind, left]);
+  }, [kind, left, last, before]);
 }
 
 /**

@@ -41,7 +41,7 @@ export function Wars({
   wars: PlayerWars;
   countries: Tables["countries"];
 }) {
-  useSet("country", "players' wars");
+  useSet(null, "players' wars");
   const scored = between.find(({ score }) => score !== undefined);
   if (between.length === 0) return <OtherWars wars={others} countries={countries} title="Wars" />;
   return (
