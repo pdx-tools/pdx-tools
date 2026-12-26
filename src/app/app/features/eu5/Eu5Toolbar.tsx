@@ -91,10 +91,15 @@ export function Eu5Toolbar() {
     searchButton.current?.focus();
   };
 
-  const handleSelectPlayers = async () => {
+  const onPlayers = selectionState?.preset === "players";
+  const togglePlayers = async () => {
     handleDismiss();
     // On a phone the preset closes with the search.
     if (phone) searchButton.current?.focus();
+    if (onPlayers) {
+      await engine.commands.clearSelection();
+      return;
+    }
     await engine.commands.selectPlayers();
     frameSubject({ pick: true });
   };
@@ -108,8 +113,8 @@ export function Eu5Toolbar() {
   const players = hasPlayers && (
     <button
       type="button"
-      aria-pressed={selectionState?.preset === "players"}
-      onClick={() => void handleSelectPlayers()}
+      aria-pressed={onPlayers}
+      onClick={() => void togglePlayers()}
       className={cx(atlasLineButton, "aria-pressed:bg-ink aria-pressed:text-paper-2")}
     >
       Players
