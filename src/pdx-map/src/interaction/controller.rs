@@ -51,6 +51,13 @@ impl CameraAnimation {
     }
 }
 
+/// The view when the fingers on the map took hold of it.
+#[derive(Debug, Clone, Copy)]
+struct TouchGrab {
+    world: WorldPoint<f32>,
+    zoom: f32,
+}
+
 /// Input controller for map navigation.
 ///
 /// Manages cursor position, drag state, and processes input events.
@@ -68,6 +75,8 @@ pub struct InteractionController {
     /// Whether currently dragging
     is_dragging: bool,
 
+    touch_grab: Option<TouchGrab>,
+
     keyboard_state: KeyboardState,
     was_keyboard_active: bool,
     animation: Option<CameraAnimation>,
@@ -84,6 +93,7 @@ impl InteractionController {
             cursor_pos: None,
             drag_anchor_world: None,
             is_dragging: false,
+            touch_grab: None,
             keyboard_state: KeyboardState {
                 up: false,
                 down: false,
@@ -159,6 +169,28 @@ impl InteractionController {
         // Update drag anchor if currently dragging
         if self.is_dragging {
             self.drag_anchor_world = Some(self.viewport.canvas_to_world(self.cursor_position()));
+        }
+    }
+
+    /// Take hold of the map at the middle of the fingers on it. Call it again
+    /// when a finger comes down or lifts, since that moves the middle.
+    pub fn on_touch_grab(&mut self, middle: LogicalPoint<f32>) {
+        self.animation = None;
+        self.touch_grab = Some(TouchGrab {
+            world: self.viewport.canvas_to_world(middle),
+            zoom: self.viewport.zoom_level(),
+        });
+    }
+
+    /// Keep the point that was grabbed under the middle of the fingers.
+    /// `scale` is their distance apart as a multiple of the distance at the
+    /// grab. It counts from there and not from the last move, because the
+    /// fingers move one at a time: at a zoom limit only half of those steps
+    /// would count, and a pan with two fingers would zoom.
+    pub fn on_touch_move(&mut self, middle: LogicalPoint<f32>, scale: f32) {
+        if let Some(grab) = self.touch_grab {
+            self.viewport
+                .set_zoom_with_point_at(grab.zoom * scale, grab.world, middle);
         }
     }
 

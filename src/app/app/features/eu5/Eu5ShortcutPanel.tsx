@@ -34,6 +34,7 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { action: "Add to selection", keys: ["Shift", "+", "Click"] },
       { action: "Add to selection", keys: ["⌘", "+", "Click"], macOnly: true },
       { action: "Remove from selection", keys: ["Alt", "+", "Click"] },
+      { action: "Add or remove by touch", keys: ["Hold"] },
       { action: "Focus location in selected entity", keys: ["Click"] },
       { action: "Clear focused location", keys: ["Click"] },
       { action: "Replace selection", keys: ["Click"] },

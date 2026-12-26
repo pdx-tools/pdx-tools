@@ -5,7 +5,7 @@ import { SharedCanvasModifierBits } from "@/lib/canvas_courier";
 import type { Eu5App, MapChangeData } from "@/wasm/wasm_eu5";
 
 type Countries = ReturnType<Eu5App["get_countries"]>["countries"];
-type ClickApp = Pick<Eu5App, "click" | "clear_focus_or_selection">;
+type ClickApp = Pick<Eu5App, "click" | "toggle" | "clear_focus_or_selection">;
 
 type ViewApp = ClickApp &
   Pick<
@@ -23,6 +23,7 @@ type CaptureApp = Pick<Eu5App, "selection_target" | "market_center_id" | "get_se
 /** Change the selection as a click on the map does. */
 export function clickChange(app: ClickApp, event: LocationClickChangeEvent): MapChangeData {
   if (event.kind === "clear") return app.clear_focus_or_selection();
+  if (event.kind === "hold") return app.toggle(event.locationIdx);
   const op =
     event.modifiers & SharedCanvasModifierBits.Shift
       ? "add"

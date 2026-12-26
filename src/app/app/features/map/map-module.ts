@@ -16,6 +16,7 @@ import {
   SharedCanvasEventType,
   SharedCanvasEventAction,
   SharedCanvasModifierBits,
+  SharedCanvasPointerKind,
   SharedCanvasWheelDeltaMode,
   WebKeyCode,
 } from "@/lib/canvas_courier";
@@ -35,6 +36,8 @@ import type {
 } from "@pdx.tools/timelapse";
 import { MapNameLayer } from "./nameLayer";
 import type { PlacedNames } from "./nameLayer";
+import { TouchGestures } from "./touchGestures";
+import type { TouchGesture } from "./touchGestures";
 
 // Reverse lookup: numeric WebKeyCode value → string key code name
 const webKeyCodeToString = Object.fromEntries(
@@ -375,6 +378,7 @@ export const createMapEngine = async (
   let latestBoxCommitId = 0;
   let boxHighlightClearDue = false;
   let paused = false;
+  const touches = new TouchGestures();
 
   const startHoverTracking = () => {
     hoverTrackingActive = true;
@@ -492,11 +496,8 @@ export const createMapEngine = async (
     boxSelectRectCallback?.(null);
   };
 
-  const clearInput = () => {
-    for (const code of pressedKeys) {
-      app.on_key_up(code);
-    }
-    pressedKeys.clear();
+  /** The pointer is not on the map any more, or its release would not come. */
+  const releasePointer = () => {
     cancelBoxSelect();
     app.on_mouse_button(0, false);
     mouseDownPos = null;
@@ -509,10 +510,51 @@ export const createMapEngine = async (
     emitCursor("default");
   };
 
+  const clearInput = () => {
+    for (const code of pressedKeys) {
+      app.on_key_up(code);
+    }
+    pressedKeys.clear();
+    touches.clear();
+    releasePointer();
+  };
+
+  const applyTouch = (gesture: TouchGesture | null, modifiers = 0) => {
+    if (gesture === null) return;
+    const { x, y } = gesture.at;
+    switch (gesture.kind) {
+      case "grab":
+        app.on_touch_grab(x, y);
+        break;
+      case "move":
+        app.on_touch_move(x, y, gesture.scale);
+        break;
+      case "tap":
+      case "hold": {
+        app.on_cursor_move(x, y);
+        const locationIdx = app.gpu_loc_to_app(app.pick_location());
+        if (gesture.kind === "hold") {
+          if (locationIdx) clickEventCallback?.({ kind: "hold", locationIdx });
+        } else if (locationIdx) {
+          clickEventCallback?.({ kind: "update", locationIdx, modifiers });
+        } else {
+          clickEventCallback?.({ kind: "clear" });
+        }
+        break;
+      }
+    }
+  };
+
   const processInputEvent = (event: SharedCanvasDecodedEvent) => {
     switch (event.type) {
       case SharedCanvasEventType.Pointer: {
         const { action, x, y, button, modifiers } = event;
+        if (event.pointerKind === SharedCanvasPointerKind.Touch) {
+          // Fingers show no hover, and take the map from a mouse or a pen.
+          if (action === SharedCanvasEventAction.Down) releasePointer();
+          applyTouch(touches.handle(event, performance.now()), modifiers);
+          break;
+        }
         if (action === SharedCanvasEventAction.Move) {
           app.on_cursor_move(x, y);
           lastCursorPosition = { x, y };
@@ -561,6 +603,8 @@ export const createMapEngine = async (
             updateBoxSelect(boxDrag);
             emitCursor("crosshair");
           } else {
+            // A pen that cannot hover presses without a move before it.
+            updateCursorWorldPosition(x, y);
             if (button === 0) {
               mouseDownPos = { x, y };
             }
@@ -632,12 +676,7 @@ export const createMapEngine = async (
           }
           emitCursor(hasBoxSelectModifier(modifiers) ? "crosshair" : "default");
         } else if (action === SharedCanvasEventAction.Leave) {
-          cancelBoxSelect();
-          app.on_mouse_button(0, false);
-          mouseDownPos = null;
-          lastCursorPosition = null;
-          updateCursorWorldPosition(-1, -1);
-          emitCursor("default");
+          releasePointer();
         }
         break;
       }
@@ -765,6 +804,7 @@ export const createMapEngine = async (
     if (paused) {
       return;
     }
+    applyTouch(touches.held(performance.now()));
     if (boxDrag !== null && boxDragDirty) {
       updateBoxSelect(boxDrag);
       boxDragDirty = false;
@@ -1105,6 +1145,8 @@ export type LocationHoverChangeEvent =
 
 export type LocationClickChangeEvent =
   | { kind: "update"; locationIdx: number; modifiers: number }
+  /** A finger stayed on the location, which adds its country or market, or takes it out. */
+  | { kind: "hold"; locationIdx: number }
   | { kind: "clear" };
 
 export type CursorHint = "default" | "move" | "crosshair";
