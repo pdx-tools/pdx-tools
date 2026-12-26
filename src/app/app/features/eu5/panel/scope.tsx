@@ -22,22 +22,13 @@ export const scopeName = ({ kind }: Pick<Scope, "kind">) => NAMES[kind];
 export const countOf = (kind: SubjectKind, count: number) =>
   `${formatInt(count)} ${count === 1 ? kind : SUBJECTS[kind]}`;
 
+/** How many countries a filter leaves, where it does not name them */
+export const countsOf = ({ kind }: Pick<Scope, "kind">, countries: number) =>
+  kind === "world" || kind === "countries" ? [] : [countOf("country", countries)];
+
 /** What the rows of a narrowed table are a part of, after its title; undefined for all */
 export const ofSubjects = (kind: SubjectKind, count: number | undefined) =>
   count === undefined ? undefined : `of\u00a0${countOf(kind, count)}`;
-
-/** "World", or a filter with the count of its subject: "Players · 22 countries" */
-export function scopeLine(
-  { kind }: Pick<Scope, "kind">,
-  count: { countries: number; locations: number },
-): string {
-  if (kind === "world") return NAMES.world;
-  const subject =
-    kind === "locations"
-      ? countOf("location", count.locations)
-      : countOf("country", count.countries);
-  return `${NAMES[kind]} \u00b7 ${subject}`;
-}
 
 /** The head of a share, which names its whole: the scope, or the countries that a drag left */
 export function shareHead(scope: Pick<Scope, "kind">, narrowed?: number): string {

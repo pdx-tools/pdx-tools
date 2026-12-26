@@ -18,7 +18,7 @@ import { RgoScatter } from "../trade/RgoScatter";
 import type { CountryTab } from "./CountryPanel";
 import { mainReligions, ownLevels, placesOf, provincesOf } from "./figures";
 import type { Move, Place } from "./figures";
-import { ControlScatter, fewLevels, FEWEST, LAYOUTS, placeColumns, provinceColumns } from "./land";
+import { ControlScatter, fewLevels, LAYOUTS, placeColumns, provinceColumns } from "./land";
 import { useLandMoves } from "./parts";
 import type { LandMoves, World } from "./parts";
 
@@ -94,7 +94,6 @@ function RgoChart({ locations, places }: Pick<World, "locations"> & { places: re
   }, [places]);
   // A drag asks for the names of what it left.
   const label = useMemo(() => few.slice(0, isNarrowed ? 12 : 3), [few, isNarrowed]);
-  if (made.length < FEWEST) return null;
   return <RgoScatter locations={locations} rows={made} label={label} />;
 }
 

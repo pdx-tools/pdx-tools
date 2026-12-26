@@ -23,11 +23,19 @@ import {
 } from "../../panel";
 import type { Axis, Column, Head } from "../../panel";
 import { Eu5Icon } from "../../components/icons/Eu5Icon";
-import { useTables, worldBehind } from "../../tables";
+import { byCountry, useTables, worldBehind } from "../../tables";
 import type { Tables } from "../../tables";
-import { byCountry, countriesOf, goodRows, goodsOf, inTurn, knowsMakers, leaders } from "./figures";
+import { countriesOf, goodRows, goodsOf, inTurn, knowsMakers, leaders } from "./figures";
 import type { CountryTrade, Good, GoodRow, Market, TradeModel } from "./figures";
-import { largestMarket, scopeWords, share, SHORT, shortTotal, useTrade } from "./parts";
+import {
+  largestMarket,
+  share,
+  SHORT,
+  shortColumns,
+  shortTotal,
+  TradeScope,
+  useTrade,
+} from "./parts";
 import { PriceChart } from "./PriceChart";
 import { priceGrid } from "./priceGrid";
 
@@ -42,7 +50,7 @@ export function MarketsPanel() {
   return (
     <Panel
       name="Markets"
-      scope={scopeWords(model)}
+      scope={<TradeScope model={model} />}
       totals={[
         {
           label: "ducats of goods bought last month",
@@ -74,7 +82,7 @@ function Goods({ model }: { model: TradeModel }) {
     const over = goodsOf(trade, inScope);
     const isWorld = scope.kind === "world";
     const lackColumns: Column<Good>[] = [
-      goodColumn(trade, { head: "Shortages", help: SHORT }),
+      goodColumn(trade, { head: "Shortages", unit: "ducats", help: SHORT }),
       ...(inScope.length > 1
         ? [
             marketText<Good>(markets, {
@@ -85,23 +93,7 @@ function Goods({ model }: { model: TradeModel }) {
             }),
           ]
         : []),
-      {
-        key: "short",
-        head: "Ducats",
-        form: "ducats",
-        w: 1,
-        value: (good) => good.short,
-        sum: "add",
-        bar: false,
-      },
-      { key: "units", head: "Units", form: "amount", w: 3, value: (good) => good.shortUnits },
-      {
-        key: "share",
-        head: "% of demand",
-        form: "percent",
-        w: 1,
-        value: (good) => share(good.shortUnits, good.asked),
-      },
+      ...shortColumns,
     ];
     const columns: Column<GoodRow>[] = [
       goodColumn(trade, {

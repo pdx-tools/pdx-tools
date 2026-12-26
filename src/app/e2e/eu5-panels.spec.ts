@@ -81,15 +81,18 @@ test("a drag over a chart narrows the table and the map, and Esc gives both back
   await row("Great Britain")
     .first()
     .click({ modifiers: ["Shift"] });
-  await expect(inset.getByText("Selection · 1 country")).toBeVisible();
-  await link("Great Britain").click();
+  const filter = inset.getByRole("list", { name: "Filter" });
+  await expect(filter.getByRole("listitem")).toHaveText(["Great Britain"]);
+  await filter.getByRole("button", { name: "Great Britain", exact: true }).click();
   await inset.getByRole("tab", { name: "Diplomacy" }).click();
   await row("Hungary")
     .first()
     .click({ modifiers: ["Control"] });
-  await expect(inset.getByText("Selection · 2 countries")).toBeVisible();
+  await expect(filter.getByRole("listitem")).toHaveText(["Great Britain", "Hungary"]);
   await dragOverLargeCountries();
   await expect(inset.getByText(/^[12] of 2 countries · /).filter({ visible: true })).toBeVisible();
+  await filter.getByRole("button", { name: "Remove Great Britain from the filter" }).click();
+  await expect(filter.getByRole("listitem")).toHaveText(["Hungary"]);
 });
 
 test("the panels have the figures of the save, and the path leads back to a pick", async ({

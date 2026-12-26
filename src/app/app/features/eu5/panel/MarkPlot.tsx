@@ -577,8 +577,8 @@ export function MarkPlot({
     const left = marks.filter(({ row, look }) => look !== "pale" && !named.has(row));
     if (left.length === 0) return "";
     const names = left.map(({ name }) => name).join(", ");
-    return `No room to name ${left.length > 3 ? left.length : names} \u00b7 `;
-  }, [hasWorld, placed, marks]);
+    return `No room to name ${left.length > 3 ? left.length : names}${count.line && " \u00b7 "}`;
+  }, [hasWorld, placed, marks, count.line]);
 
   // A lit mark whose name stands already gets no second one.
   const named = lit && !growing && names.some(({ row }) => row === lit.row) ? lit.row : undefined;

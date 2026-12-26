@@ -1,12 +1,15 @@
 import { useMemo } from "react";
 import { dayNumber, startOfYear } from "@/features/timeline/date";
 import {
+  countsOf,
+  ScopeLine,
   ChartAndTable,
   countryColumn,
   DataTable,
   firstRows,
   Panel,
   PanelWaiting,
+  PEOPLE_FLOOR,
   Scatter,
   SMALL,
   useNarrowed,
@@ -29,13 +32,11 @@ import type { Scope, Tables } from "../../tables";
 import { CausesOfChange } from "./CausesOfChange";
 import { countriesBehind, viewOf } from "./figures";
 import type { Country, View } from "./figures";
-import { countryName, viewLine } from "./parts";
+import { countryName } from "./parts";
 
 type GrowthTables = Pick<Tables, "countries" | "locations" | "records" | "ownership">;
 
 const YEARS = 10;
-/** The countries that the world's chart draws have this many people. */
-const CHARTED = 2.5e5;
 const NAMED = 10;
 
 export function GrowthPanel() {
@@ -53,7 +54,7 @@ function Growth({ tables, scope }: { tables: GrowthTables; scope: Scope }) {
     <Panel
       name="Population growth"
       help="Last month’s pop growth annualized."
-      scope={viewLine(view)}
+      scope={<ScopeLine counts={countsOf(view.scope, view.rows.length)} />}
       totals={
         // The table of a selection has it as its Total.
         view.scope.kind === "world"
@@ -181,7 +182,7 @@ function Countries({ tables, view }: { tables: GrowthTables; view: View }) {
       noun: "people",
       form: "people",
       log: true,
-      min: isCharted ? CHARTED : undefined,
+      min: isCharted ? PEOPLE_FLOOR : undefined,
       value: ({ people }) => people,
     }),
     [isCharted],

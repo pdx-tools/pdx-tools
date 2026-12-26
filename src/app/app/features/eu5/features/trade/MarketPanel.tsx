@@ -22,7 +22,7 @@ import { goodsOf, inTurn, leaders } from "./figures";
 import type { Good, Market, TradeModel } from "./figures";
 import { carriedIn, pricesOf } from "./flows";
 import { TradesWith } from "./Partners";
-import { share, SHORT, shortTotal, useTrade } from "./parts";
+import { share, SHORT, shortColumns, shortTotal, useTrade } from "./parts";
 import { PriceChart } from "./PriceChart";
 import { RgoScatter } from "./RgoScatter";
 
@@ -82,19 +82,14 @@ function Goods({ model, market }: Body) {
     const ofBase = (good: Good) => share(price(good), trade.basePrice[good.row]);
     const ducats = (key: string, head: string, w: 1 | 2 | 3, value: (good: Good) => number) =>
       ({ key, head, form: "ducats", w, value, sum: "add", bar: false }) satisfies Column<Good>;
-    const lackColumns: Column<Good>[] = [
-      goodColumn(trade, { head: "Shortages", help: SHORT, market: market.row }),
-      ducats("short", "Ducats", 1, ({ short }) => short),
-      { key: "units", head: "Units", form: "amount", w: 2, value: ({ shortUnits }) => shortUnits },
-      { key: "price", head: "Price", form: "price", w: 2, value: price },
-      { key: "base", head: "% of base price", form: "percent", w: 3, value: ofBase },
-      {
-        key: "share",
-        head: "% of demand",
-        form: "percent",
-        w: 1,
-        value: ({ shortUnits, asked }) => share(shortUnits, asked),
-      },
+    const lackColumns = [
+      goodColumn<Good>(trade, {
+        head: "Shortages",
+        unit: "ducats",
+        help: SHORT,
+        market: market.row,
+      }),
+      ...shortColumns,
     ];
     const columns: Column<Good>[] = [
       goodColumn(trade, { head: "Goods", unit: "ducats", market: market.row }),

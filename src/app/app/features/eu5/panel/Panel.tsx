@@ -125,10 +125,10 @@ export function Panel({
               </h1>
               {help && <Help of={typeof name === "string" ? name : "this panel"}>{help}</Help>}
             </div>
-            <p className="min-h-[18px] text-balance text-ink-2 pointer-coarse:has-[button]:leading-7">
+            <div className="min-h-[18px] text-balance text-ink-2 pointer-coarse:has-[button]:leading-7">
               <Stamp />
               {typeof scope === "function" ? scope(setTab) : scope}
-            </p>
+            </div>
           </div>
         </div>
         {totals.length > 0 && (

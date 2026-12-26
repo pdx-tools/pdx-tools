@@ -9,9 +9,13 @@ export const worldScope = ({ location }: Tables["locations"]): Scope => ({
   mask: new Uint8Array(location.length).fill(1),
 });
 
-/** The world, for a chart to set the countries against that the reader selected; none under another scope */
-export const worldBehind = (locations: Tables["locations"], { kind }: Pick<Scope, "kind">) =>
-  kind === "countries" ? worldScope(locations) : undefined;
+/** Whether the scope is a list of countries, so that what they make is theirs and not their markets' */
+export const byCountry = ({ kind }: Pick<Scope, "kind">) =>
+  kind === "players" || kind === "countries";
+
+/** The world, for a chart to set what a filter leaves against; none where nothing is filtered */
+export const worldBehind = (locations: Tables["locations"], scope: Pick<Scope, "kind">) =>
+  scope.kind === "world" ? undefined : worldScope(locations);
 
 /** Whether all land of a country is in the scope, so that its income and its record fit its people there */
 export function isWhole({ kind, countries }: Pick<Scope, "kind" | "countries">) {

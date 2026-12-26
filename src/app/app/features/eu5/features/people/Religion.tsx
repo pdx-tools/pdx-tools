@@ -1,6 +1,8 @@
 import { useMemo } from "react";
 import {
   Columns,
+  countsOf,
+  ScopeLine,
   countryColumn,
   DataTable,
   firstRows,
@@ -16,12 +18,12 @@ import {
   useSet,
 } from "../../panel";
 import type { Axis, Column } from "../../panel";
-import { useScope, useTables } from "../../tables";
+import { useScope, useTables, worldBehind } from "../../tables";
 import type { ReligionRef } from "@/wasm/wasm_eu5";
 import type { Scope, Tables } from "../../tables";
-import { religionLines, religionsOf, viewOf } from "./figures";
+import { LINES, religionLines, religionsOf, viewOf } from "./figures";
 import type { Country, Faith, ReligionFigures, View } from "./figures";
-import { countryName, viewLine } from "./parts";
+import { countryName } from "./parts";
 
 type ReligionTables = Pick<Tables, "countries" | "locations" | "pops">;
 
@@ -48,7 +50,7 @@ function Religion({ tables, scope }: { tables: ReligionTables; scope: Scope }) {
   return (
     <Panel
       name="Religion"
-      scope={viewLine(view)}
+      scope={<ScopeLine counts={countsOf(view.scope, view.rows.length)} />}
       totals={[
         {
           label: "not of their country’s religion",
@@ -64,9 +66,7 @@ function Religion({ tables, scope }: { tables: ReligionTables; scope: Scope }) {
           view={view}
           own={own === null ? null : (faiths.get(own)?.state ?? null)}
         />
-        {view.scope.kind === "world" && (
-          <StateReligions view={view} own={own} faiths={faiths} refs={refs} />
-        )}
+        <StateReligions tables={tables} view={view} own={own} faiths={faiths} />
       </Columns>
       <Countries countries={tables.countries} view={view} own={own} faiths={faiths} refs={refs} />
     </Panel>
@@ -169,48 +169,66 @@ const otherFaiths: Axis<Ruler> = {
 
 /** Whose rulers are of another faith than their people */
 function StateReligions({
+  tables,
   view,
   own,
   faiths,
-  refs,
 }: {
+  tables: ReligionTables;
   view: View;
   own: number | null;
   faiths: ReadonlyMap<number, Faith>;
-  refs: ReligionRef[];
 }) {
   const open = useOpen();
-  const { rulers, lines, label } = useMemo(() => {
-    const rulers = view.rows.flatMap((country): Ruler[] => {
-      const faith = faiths.get(country.row);
-      if (country.people < CHARTED || faith?.state == null || faith.others === null) return [];
-      return [
-        {
-          row: country.row,
-          name: countryName(country),
-          state: refs[faith.state],
-          others: faith.others,
-          share: faith.others / country.people,
-        },
-      ];
-    });
+  const { rulers, chosen, lines, label } = useMemo(() => {
+    const refs = tables.pops.religions;
+    const rulersOf = (rows: readonly Country[], faiths: ReadonlyMap<number, Faith>) =>
+      rows.flatMap((country): Ruler[] => {
+        const faith = faiths.get(country.row);
+        if (country.people < CHARTED || faith?.state == null || faith.others === null) return [];
+        return [
+          {
+            row: country.row,
+            name: countryName(country),
+            state: refs[faith.state],
+            others: faith.others,
+            share: faith.others / country.people,
+          },
+        ];
+      });
+    const own = rulersOf(view.rows, faiths);
+    const scope = worldBehind(tables.locations, view.scope);
+    const most = (rulers: readonly Ruler[]) =>
+      rulers.toSorted((a, b) => b.others - a.others).map(({ row }) => row);
+    if (!scope)
+      return {
+        rulers: own,
+        lines: religionLines(own),
+        label: most(own.filter((r) => r.share >= CROWD)).slice(0, NAMED),
+      };
+    const world = viewOf(tables, scope);
+    const chosen = new Set(own.map(({ row }) => row));
+    const behind = rulersOf(world.rows, religionsOf(tables, world).faiths);
+    // A filter asks for its own religions, the most common first.
+    const states = [...Map.groupBy(own, ({ state }) => state)]
+      .sort(([, a], [, b]) => b.length - a.length)
+      .map(([state]) => state);
     return {
-      rulers,
-      lines: religionLines(rulers),
-      label: rulers
-        .filter((r) => r.share >= CROWD)
-        .sort((a, b) => b.others - a.others)
-        .slice(0, NAMED)
-        .map(({ row }) => row),
+      rulers: [
+        ...own,
+        ...behind.filter(({ row, state }) => !chosen.has(row) && states.includes(state)),
+      ],
+      chosen,
+      lines: states.slice(0, LINES),
+      label: most(own),
     };
-  }, [view, faiths, refs]);
+  }, [tables, view, faiths]);
 
-  // Two lines are no spread to compare.
-  if (lines.length < 3) return null;
   return (
     <Strip
       rows={rulers}
       subject="country"
+      chosen={chosen}
       of={view.rows.length}
       name={rulerName}
       group={rulerState}

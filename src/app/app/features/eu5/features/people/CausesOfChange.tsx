@@ -1,14 +1,20 @@
 import { useMemo } from "react";
-import { countryHead, ofSubjects, ShadedGrid, useNarrowed, useOpen, Waiting } from "../../panel";
+import {
+  countryHead,
+  firstRows,
+  ofSubjects,
+  scopeName,
+  ShadedGrid,
+  useNarrowed,
+  useOpen,
+  Waiting,
+} from "../../panel";
 import type { Head } from "../../panel";
-import { NONE, useTables } from "../../tables";
+import { byCountry, NONE, useTables } from "../../tables";
 import type { Tables } from "../../tables";
 import { CAUSES, changeBy, foldCauses } from "./causes";
 import { ChangeLastMonth } from "./Change";
 import type { View } from "./figures";
-
-/** With fewer players the table of causes says as much as a grid. */
-const FEWEST = 8;
 
 /** Why there are more or fewer people on the land in the scope than a month ago */
 export function CausesOfChange({
@@ -28,15 +34,17 @@ export function CausesOfChange({
       }),
     [locations, populationChange, view],
   );
-  // The grid of players narrows its own rows.
+  // The grid of countries narrows its own rows.
   const ids = useNarrowed("country")?.rows;
   const left = useMemo(
     () => (ids ? new Map([...(groups ?? [])].filter(([country]) => ids.has(country))) : groups),
     [groups, ids],
   );
   if (!groups || !left) return <Waiting title="Change last month" rows={CAUSES.length} />;
-  if (view.scope.kind === "players" && view.rows.length >= FEWEST)
-    return <ByPlayer view={view} groups={groups} />;
+  // As many as the table above shows at once
+  const { length } = view.rows;
+  if (byCountry(view.scope) && length > 1 && length <= firstRows(view.scope, length))
+    return <ByCountry view={view} groups={groups} />;
   // For each 1,000 people of the world, whole wars round to nothing.
   const people = view.rows.reduce(
     (sum, { row, people }) => (!ids || ids.has(row) ? sum + people : sum),
@@ -51,13 +59,13 @@ export function CausesOfChange({
   );
 }
 
-/** What the month did to each player, for each 1,000 of its people. The largest loss comes first. */
-function ByPlayer({ view, groups }: { view: View; groups: ReadonlyMap<number, number[]> }) {
+/** What the month did to each country, for each 1,000 of its people. The largest loss comes first. */
+function ByCountry({ view, groups }: { view: View; groups: ReadonlyMap<number, number[]> }) {
   const open = useOpen();
   const { rows, cols, whole } = useMemo(() => {
     const ratesOf = (sums: readonly number[], people: number) =>
       sums.map((sum) => (sum / people) * 1000);
-    const players = view.rows.filter(({ people }) => people > 0);
+    const countries = view.rows.filter(({ people }) => people > 0);
     const all = CAUSES.map((_, cause) =>
       [...groups.values()].reduce((sum, sums) => sum + sums[cause], 0),
     );
@@ -66,14 +74,20 @@ function ByPlayer({ view, groups }: { view: View; groups: ReadonlyMap<number, nu
       rows: [month, ...months],
     } = foldCauses([
       ratesOf(all, view.people),
-      ...players.map(({ row, people }) => ratesOf(groups.get(row) ?? CAUSES.map(() => 0), people)),
+      ...countries.map(({ row, people }) =>
+        ratesOf(groups.get(row) ?? CAUSES.map(() => 0), people),
+      ),
     ]);
     return {
-      rows: players
+      rows: countries
         .map((country, i) => ({ ...countryHead(country, open), ...months[i] }))
         .sort((a, b) => a.net - b.net),
       cols: causes.map((row): Head => ({ row, name: CAUSES[row] })),
-      whole: { name: "Players", value: ({ row }: Head) => month.rates[row], end: month.net },
+      whole: {
+        name: scopeName(view.scope),
+        value: ({ row }: Head) => month.rates[row],
+        end: month.net,
+      },
     };
   }, [view, groups, open]);
   return (

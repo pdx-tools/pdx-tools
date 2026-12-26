@@ -1,7 +1,7 @@
 import type { MarketGoodDetail, MarketRef } from "@/wasm/wasm_eu5";
 import type { LedgerSide } from "../../panel";
 import type { Scope, Tables } from "../../tables";
-import { averagePrices, landOf, marketsByCenter, NONE } from "../../tables";
+import { averagePrices, byCountry, landOf, marketsByCenter, NONE } from "../../tables";
 import { carriedOver } from "./flows";
 
 export type TradeTables = Pick<Tables, "countries" | "locations" | "trade" | "countryGoods">;
@@ -208,10 +208,6 @@ export function countriesOf(
   });
   return rows.map((country) => ({ ...country, main: main.keys[country.row] }));
 }
-
-/** Whether the scope is a list of countries, so that what they make is theirs and not their markets'. */
-export const byCountry = ({ kind }: Pick<Scope, "kind">) =>
-  kind === "players" || kind === "countries";
 
 /** What every trade panel starts from */
 export interface TradeModel {

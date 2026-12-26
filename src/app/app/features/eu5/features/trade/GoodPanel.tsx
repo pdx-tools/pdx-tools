@@ -17,8 +17,8 @@ import {
   useSet,
 } from "../../panel";
 import type { Column } from "../../panel";
-import { NONE } from "../../tables";
-import { byCountry, goodsOf, knowsMakers, mainSource, makersOf, tradersOf } from "./figures";
+import { byCountry, NONE } from "../../tables";
+import { goodsOf, knowsMakers, mainSource, makersOf, tradersOf } from "./figures";
 import type { Maker, Trader, TradeModel } from "./figures";
 import { MarketGoodPanel } from "./MarketGoodPanel";
 import { priceTone, usePriceMap } from "./priceMap";
@@ -27,7 +27,7 @@ import {
   GoodEmblem,
   largestMarket,
   marketGoodColumn,
-  scopeWords,
+  TradeScope,
   share,
   SHORT,
   shortTotal,
@@ -148,14 +148,16 @@ function World({ model, good }: { model: TradeModel; good: number }) {
   );
 
   const main = isWorld ? mainSource(trade, good) : null;
-  const line = isWorld
-    ? [
-        `Made in ${making === inScope.length ? "all" : `${formatInt(making)} of`} ${formatInt(inScope.length)} markets`,
-        main && `${main.part > 0.9995 ? "" : `${figure(main.part, "percent")} `}from ${main.name}`,
-      ]
-        .filter(Boolean)
-        .join(" \u00b7 ")
-    : scopeWords(model);
+  const line = isWorld ? (
+    [
+      `Made in ${making === inScope.length ? "all" : `${formatInt(making)} of`} ${formatInt(inScope.length)} markets`,
+      main && `${main.part > 0.9995 ? "" : `${figure(main.part, "percent")} `}from ${main.name}`,
+    ]
+      .filter(Boolean)
+      .join(" \u00b7 ")
+  ) : (
+    <TradeScope model={model} />
+  );
   // The markets count as a whole, with what others make in them.
   const ducatsMade = `ducats of output${ofCountries ? " on own land" : ""} last month`;
   const ofBase = share(price, trade.basePrice[good]);

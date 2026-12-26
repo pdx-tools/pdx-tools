@@ -25,8 +25,8 @@ import type { Narrowed, SubjectKind } from "./set";
 
 export type { Axis, Curves } from "./scale";
 
-/** Under this many marks, with none behind them, there is no pattern, and the table says it all. */
-const FEWEST = 8;
+/** One mark with none behind it has nothing to compare with. */
+const FEWEST = 2;
 
 /** Finding a place for each of hundreds of names stops the page, and a plot has room for about 30. */
 const ASKED = 40;
@@ -176,7 +176,9 @@ export function Scatter<R extends { row: number }>({
   const plot = useMemo(() => {
     const chosen = world && new Set(rows.map(({ row }) => row));
     const isBehind = ({ row }: R) => chosen !== undefined && !chosen.has(row);
-    const drawn = (world ?? rows).flatMap((row) => {
+    // A filter can have a part of a country, which then stands for it.
+    const all = world ? [...world.filter(isBehind), ...rows] : rows;
+    const drawn = all.flatMap((row) => {
       if (only && !only.has(row) && (!world || isBehind(row))) return [];
       const across = figureOn(x, row);
       const up = figureOn(y, row);

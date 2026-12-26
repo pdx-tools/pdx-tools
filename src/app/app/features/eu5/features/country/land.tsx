@@ -307,9 +307,6 @@ const EQUAL_LOSS: Curves<Place> = {
   y: (value, development) => 1 - value / development,
 };
 
-/** The fewest locations of a country that make a pattern */
-export const FEWEST = 20;
-
 const nameOf = (place: Place) => place.name;
 
 /**
@@ -341,7 +338,6 @@ export function ControlScatter({
   own?: number;
 }) {
   const open = useOpen();
-  if (places.length < FEWEST) return null;
   return (
     <Scatter
       rows={places}

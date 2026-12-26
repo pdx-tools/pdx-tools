@@ -1,21 +1,12 @@
 import { useMemo } from "react";
 import { formatInt } from "@/lib/format";
 import type { MarketRef } from "@/wasm/wasm_eu5";
-import {
-  countOf,
-  figure,
-  marketColumn,
-  NameLink,
-  scopeLine,
-  scopeName,
-  Swatch,
-  useOpen,
-} from "../../panel";
+import { figure, marketColumn, NameLink, ScopeLine, Swatch, useOpen } from "../../panel";
 import type { Column, Total } from "../../panel";
 import { Eu5Icon } from "../../components/icons/Eu5Icon";
 import { useScope, useTables } from "../../tables";
 import { tradeModel } from "./figures";
-import type { Market, TradeModel } from "./figures";
+import type { Good, Market, TradeModel } from "./figures";
 
 /** What unmet demand leaves out */
 export const SHORT = "Excludes orders by traders and for construction.";
@@ -34,26 +25,15 @@ export function largestMarket(markets: readonly Market[], country: number | null
   return own.length === 0 ? null : own.reduce((a, b) => (b.bought > a.bought ? b : a)).row;
 }
 
-/** What the panel covers: "World", or "Players · 22 countries · 88 markets" */
-export function scopeWords({ scope, tables, inScope }: TradeModel): string {
-  if (scope.kind === "world") return scopeName(scope);
-  const { locations } = tables;
-  const owners = new Set(scope.countries);
-  const only = scope.kind === "countries" && scope.countries.length === 1;
-  const isWhole = scope.kind === "markets";
-  // A market can reach past the land of the filter, and it counts by its center.
-  const count = isWhole
-    ? countOf("market", inScope.length)
-    : `${formatInt(inScope.length)} market ${inScope.length === 1 ? "center" : "centers"}`;
-  if (only) return `${tables.countries.refs[scope.countries[0]].country.name} \u00b7 ${count}`;
-  const alive = new Set(locations.owner.filter((owner) => owners.has(owner))).size;
-  const line = isWhole
-    ? scopeName(scope)
-    : scopeLine(scope, {
-        countries: alive,
-        locations: scope.mask.reduce((sum, inside) => sum + inside, 0),
-      });
-  return `${line} \u00b7 ${count}`;
+/** What the panel covers. A market can reach past the land of a filter, and it counts by its center. */
+export function TradeScope({ model: { scope, inScope } }: { model: TradeModel }) {
+  const { length } = inScope;
+  const isNamed = scope.kind === "world" || scope.kind === "markets";
+  return (
+    <ScopeLine
+      counts={isNamed ? [] : [`${formatInt(length)} market ${length === 1 ? "center" : "centers"}`]}
+    />
+  );
 }
 
 /** A part of a whole, or null without either */
@@ -111,3 +91,27 @@ export function GoodEmblem({ good }: { good: string }) {
     </span>
   );
 }
+
+/**
+ * How bad each shortage is, as the filled part of all that was asked for, and
+ * then how much it matters
+ */
+export const shortColumns: Column<Good>[] = [
+  {
+    key: "share",
+    head: "% unmet",
+    form: "percent",
+    w: 1,
+    value: ({ shortUnits, asked }) => share(shortUnits, asked),
+    bar: true,
+    cut: { whole: () => 1 },
+  },
+  {
+    key: "short",
+    head: "Unmet demand",
+    form: "ducats",
+    w: 1,
+    value: ({ short }) => short,
+    sum: "add",
+  },
+];

@@ -151,7 +151,7 @@ export function religionsOf(
   return { faiths, religions: religions.filter((r) => r.followers > 0 || r.countries > 0) };
 }
 
-const LINES = 11;
+export const LINES = 11;
 
 /**
  * The state religions that have a line of their own among countries: those of

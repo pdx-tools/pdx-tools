@@ -12,7 +12,8 @@ import {
   ownerColumn,
   Panel,
   PanelWaiting,
-  scopeLine,
+  ScopeLine,
+  countsOf,
   scopeName,
   Section,
   ShadedGrid,
@@ -27,7 +28,7 @@ import type { Scope, Tables } from "../../tables";
 import { lost } from "./measures";
 import { CONTROL, DEVELOPMENT, EFFECTIVE_DEVELOPMENT, TAX_BASE_GAP, WEALTH } from "./modes";
 import type { LandMode, Spread } from "./modes";
-import { FEWEST, Ranking, withoutBar } from "./parts";
+import { Ranking, withoutBar } from "./parts";
 import {
   controlStep,
   countryRows,
@@ -107,7 +108,7 @@ function Land({ mode, tables, scope }: { mode: LandMode; tables: LandTables; sco
     <Panel
       name={mode.name}
       help={mode.help}
-      scope={scopeLine(scope, { countries: countries.length, locations: locations.length })}
+      scope={<ScopeLine counts={countsOf(scope, countries.length)} />}
       totals={mode.totals(figures, world?.figures)}
     >
       <Ranking
@@ -117,7 +118,7 @@ function Land({ mode, tables, scope }: { mode: LandMode; tables: LandTables; sco
         columns={columns}
         lead={mode.lead}
         plane={mode.plane}
-        world={scope.kind === "countries" ? world?.countries : undefined}
+        world={world?.countries}
         isLate
         second={second}
       >
@@ -339,9 +340,6 @@ function Tenths({
       })),
     [drawn, byCountry, open],
   );
-  // Not of the rows, or a drag that takes a few countries would take the grid away.
-  if (countries.length < FEWEST) return null;
-
   const whole = TENTHS.map((_, i) => total(byCountry, (tenths) => tenths[i]));
   return (
     <ShadedGrid
@@ -354,11 +352,16 @@ function Tenths({
       form="percent"
       value={({ tenths, development: of }, { row }) => (of > 0 ? tenths[row] / of : null)}
       end={{ head: "Control", form: "percent", value: ({ control }) => control }}
-      whole={{
-        name: scopeName(scope),
-        value: ({ row }) => (development > 0 ? whole[row] / development : null),
-        end: development > 0 ? effective / development : undefined,
-      }}
+      whole={
+        // One country is all there is to add up.
+        countries.length > 1
+          ? {
+              name: scopeName(scope),
+              value: ({ row }) => (development > 0 ? whole[row] / development : null),
+              end: development > 0 ? effective / development : undefined,
+            }
+          : undefined
+      }
       own={own}
       count={countries.length}
       rule={

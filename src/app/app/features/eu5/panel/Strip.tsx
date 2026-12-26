@@ -25,7 +25,6 @@ import type { Narrowed, SubjectKind } from "./set";
 
 /** A median of fewer marks than this says nothing of its line. */
 const MEDIAN_OF = 5;
-const FEWEST = 8;
 /** The width that steps of a line are counted at: one narrower lets a few more marks meet. */
 const STACK_WIDTH = 330;
 
@@ -43,13 +42,16 @@ export function Strip<R extends { row: number }, G extends { name: string }>({
   open,
   own,
   label,
+  chosen,
   of,
   from,
 }: {
   /** As in a `Scatter`, the rows, the functions, `x`, `lines` and `label` keep their identity. */
   rows: readonly R[];
   subject: SubjectKind;
-  /** How many there are, of which `rows` are those with a group */
+  /** The rows that a filter leaves. The others are the world behind them, and set the medians too. */
+  chosen?: ReadonlySet<number>;
+  /** How many there are, of which `rows`, or the chosen ones, are those with a group */
   of: number;
   /** The floor that `rows` are over: "100K people" */
   from: string;
@@ -79,7 +81,8 @@ export function Strip<R extends { row: number }, G extends { name: string }>({
       const line = found >= 0 ? found : rest === undefined ? -1 : lines.length;
       return across === null || line < 0 ? [] : { row, across, line };
     });
-    if (drawn.length < FEWEST) return null;
+    const isBehind = ({ row }: R) => chosen !== undefined && !chosen.has(row);
+    if (drawn.every(({ row }) => isBehind(row))) return null;
     const scale = scaleOf(
       drawn.map((d) => d.across),
       { ...x, room: true },
@@ -96,24 +99,26 @@ export function Strip<R extends { row: number }, G extends { name: string }>({
         x: scale.at(across),
         y: 1 - (line + 0.5) / all.length,
         shift: isOwn ? 0 : steps[i],
-        look: "plain",
+        look: isBehind(row) ? "pale" : "plain",
         own: isOwn,
         figures: `${figure(across, x.form)} ${axisWord(x)} \u00b7 ${group(row).name}`,
       };
-      return { across, line, mark };
+      return { across, line, mark, behind: isBehind(row) };
     });
+    const counted = marks.filter(({ behind }) => !behind);
     const byRow = new Map(marks.map(({ mark }) => [mark.row, mark]));
     const wishes = label.flatMap((row) => byRow.get(row) ?? []);
     return {
       all,
       scale,
       marks,
+      counted,
       wishes,
-      count: countWords(rows, [x], marks.length, noun, {
+      count: countWords(rows, [x], counted.length, noun, {
         all: of,
         only: { text: from, has: () => true },
       }),
-      whole: `of ${formatInt(marks.length)} ${noun}`,
+      whole: `of ${formatInt(counted.length)} ${noun}`,
       layers: layered(
         marks.map(({ mark }) => mark),
         wishes,
@@ -125,10 +130,10 @@ export function Strip<R extends { row: number }, G extends { name: string }>({
       ticks: scale.ticks.map((value) => ({ at: scale.at(value), text: tick(value, x.form) })),
       yTicks: all.map((_, line) => ({ at: 1 - (line + 0.5) / all.length, text: "" })),
     };
-  }, [rows, name, group, x, lines, rest, own, label, noun, of, from]);
+  }, [rows, name, group, x, lines, rest, own, label, noun, chosen, of, from]);
 
   if (!plot) return null;
-  const { all, marks, scale, whole, medians } = plot;
+  const { all, counted, scale, whole, medians } = plot;
 
   const pick = (area: Area): Narrowed => {
     const across = limitsOf(scale, ...area.x);
@@ -146,7 +151,7 @@ export function Strip<R extends { row: number }, G extends { name: string }>({
     const words = [lineWords, limitWords(x, across)].filter(Boolean).join(", ");
     return {
       rows: new Set(
-        marks.flatMap((d) =>
+        counted.flatMap((d) =>
           d.line >= first && d.line <= last && within(d.across, across) ? d.mark.row : [],
         ),
       ),
@@ -177,6 +182,7 @@ export function Strip<R extends { row: number }, G extends { name: string }>({
         yTicks={plot.yTicks}
         lines={all.length}
         count={plot.count}
+        hasWorld={chosen !== undefined}
         pick={pick}
         open={open}
         legend={

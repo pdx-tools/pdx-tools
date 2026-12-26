@@ -3,7 +3,8 @@ import { pluralize } from "@/lib/format";
 import {
   axisFloor,
   ChartAndTable,
-  countOf,
+  countsOf,
+  ScopeLine,
   DataTable,
   NameLink,
   Panel,
@@ -110,7 +111,7 @@ function Powers({
     return hegemons.filter(({ country }) => shown.has(country));
   }, [hegemons, rows]);
   const columns = useMemo(() => columnsOf(countries, groupSave), [countries, groupSave]);
-  const behind = scope.kind === "countries" ? world : undefined;
+  const behind = isWorld ? undefined : world;
   const chart = useMemo(
     () => chartOf(rows, own, groupSave, behind !== undefined),
     [rows, own, groupSave, behind],
@@ -126,11 +127,11 @@ function Powers({
 
   return (
     <Panel
-      name={isWorld ? "Great powers" : (selection?.scopeDisplayName ?? "Selection")}
+      name={isWorld ? "Great powers" : (selection?.scopeDisplayName ?? "Countries")}
       help={isWorld && "The top ten countries by great power points."}
       scope={
         <>
-          {isWorld ? "World" : countOf("country", rows.length)}
+          <ScopeLine counts={countsOf(scope, rows.length)} />
           {players > 0 && (
             <>
               {" \u00b7 "}

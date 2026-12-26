@@ -3,6 +3,8 @@ import type { ReactNode } from "react";
 import { startOfYear } from "@/features/timeline/date";
 import {
   Columns,
+  countsOf,
+  ScopeLine,
   countryColumn,
   countryHead,
   DataTable,
@@ -15,6 +17,7 @@ import {
   ownerColumn,
   Panel,
   PanelWaiting,
+  PEOPLE_FLOOR,
   Quiet,
   Scatter,
   Section,
@@ -38,17 +41,17 @@ import {
   settlementsOf,
   useScope,
   useTables,
-  worldBehind,
+  worldScope,
 } from "../../tables";
 import type { Scope, Tables } from "../../tables";
 import { countriesBehind, laborersOf, ownedLand, viewOf } from "./figures";
 import type { Country, View } from "./figures";
-import { countryName, viewLine } from "./parts";
+import { countryName } from "./parts";
 
 type PopulationTables = Pick<Tables, "countries" | "locations" | "pops" | "records">;
 
-/** The countries that the world's chart draws have this many people. */
-const CHARTED = { text: "500K people", has: (c: Country) => c.people >= 5e5 };
+/** The countries that the world's chart draws */
+const CHARTED = { text: "1M people", has: (c: Country) => c.people >= PEOPLE_FLOOR };
 /** Countries with a name in the world's chart, and with a line in the record */
 const NAMED = 10;
 
@@ -66,7 +69,7 @@ function Population({ tables, scope }: { tables: PopulationTables; scope: Scope 
   return (
     <Panel
       name="Population"
-      scope={viewLine(view)}
+      scope={<ScopeLine counts={countsOf(view.scope, view.rows.length)} />}
       totals={[
         { label: "people", value: view.people, form: "people" },
         { label: "urban", value: urban / view.people || 0, form: "percent" },
@@ -91,7 +94,11 @@ function Countries({ tables, view }: { tables: PopulationTables; view: View }) {
   const isCharted = isWorld || behind !== undefined;
 
   const { columns, x, y, label } = useMemo(() => {
-    const laborers = laborersOf(tables, worldBehind(tables.locations, view.scope) ?? view.scope);
+    // The world behind has whole countries, and a filter can have a part of one.
+    const [here, everywhere] = [view.scope, worldScope(tables.locations)].map((scope) =>
+      laborersOf(tables, scope),
+    );
+    const laborers = (c: Country) => (c.whole ? everywhere : here)[c.row];
     const world = ownedLand(tables.locations, null, null).reduce(
       (sum, row) => sum + tables.locations.people[row],
       0,
@@ -99,7 +106,7 @@ function Countries({ tables, view }: { tables: PopulationTables; view: View }) {
     const { urban, effective } = view.land;
     const income = (c: Country) => (c.whole ? tables.countries.income[c.row] : null);
     const people = (c: Country) => c.people;
-    const share = (c: Country) => (c.people ? laborers[c.row] / c.people : null);
+    const share = (c: Country) => (c.people ? laborers(c) / c.people : null);
     const perMillion = (c: Country) => {
       const ducats = income(c);
       return ducats === null || !c.people ? null : (ducats / c.people) * 1e6;
@@ -125,7 +132,7 @@ function Countries({ tables, view }: { tables: PopulationTables; view: View }) {
         w: 1,
         value: share,
         floor: SMALL,
-        sum: { of: (c) => laborers[c.row], per: people },
+        sum: { of: laborers, per: people },
       },
       {
         key: "perMillion",

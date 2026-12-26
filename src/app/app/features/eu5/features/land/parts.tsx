@@ -18,8 +18,6 @@ import type { Scope, Tables } from "../../tables";
 import type { Plane } from "./modes";
 
 const FIRST = 10;
-/** Fewer countries have no pattern to draw. */
-export const FEWEST = 8;
 
 export const withoutBar = <R,>(column: Column<R>): Column<R> => ({
   ...column,
@@ -112,8 +110,7 @@ export function Ranking<R extends Subject>({
       />
     </div>
   );
-  // The table of so few says it all, unless the world is there to compare them with.
-  const hasPlane = marks.length >= (world ? 1 : FEWEST);
+  const hasPlane = marks.length > 0;
   const others = <div className="order-4 grid grid-cols-1 gap-y-[22px] *:min-w-0">{children}</div>;
   // The room under a plane without a second chart is theirs.
   const underPlane = hasPlane && !second;

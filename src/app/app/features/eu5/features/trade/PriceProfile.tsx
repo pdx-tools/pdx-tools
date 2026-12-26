@@ -6,8 +6,6 @@ import { leaders } from "./figures";
 import type { Trader } from "./figures";
 import { priceTone } from "./priceMap";
 
-/** Under this many markets there is no pattern, and the tables say it all. */
-const FEWEST = 8;
 /** The part of all units under which a market does not stretch the scale of prices */
 const TRACE = 0.003;
 /** The names on each side */
@@ -71,7 +69,7 @@ export function PriceProfile({
   open: (row: number) => void;
 }) {
   const plot = useMemo(() => {
-    if (traders.length < FEWEST) return null;
+    if (traders.length < 2) return null;
     const blocks = blocksOf(traders);
     const start = blocks[0].from;
     const span = blocks[blocks.length - 1].to - start;

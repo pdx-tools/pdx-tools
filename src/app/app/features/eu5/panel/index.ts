@@ -45,10 +45,10 @@ export { axisFloor, median, scaleOf, step } from "./scale";
 export type { Axis, Curves } from "./scale";
 export {
   countOf,
+  countsOf,
   firstRows,
   ofSubjects,
   PanelWaiting,
-  scopeLine,
   scopeName,
   shareHead,
   useOwnCountry,
@@ -57,6 +57,7 @@ export {
 export { middleDecade, Multiples, Series } from "./Series";
 export type { SeriesLine } from "./Series";
 export { setActions, useLitRow, useNarrowed, useSet } from "./set";
+export { ScopeLine } from "./ScopeLine";
 export { ShadedGrid } from "./ShadedGrid";
 export type { Head } from "./ShadedGrid";
 export { Strip } from "./Strip";
