@@ -3,6 +3,9 @@ name = "pdx-map"
 version = "0.1.0"
 edition = "2024"
 
+[lints]
+workspace = true
+
 [features]
 default = ["render", "interaction"]
 # Read the zip that games keep their map in

@@ -419,6 +419,7 @@ impl LocationArrays {
     }
 }
 
+#[derive(Debug)]
 pub struct LocationArraysIterMut<'a> {
     data: &'a mut LocationData,
     index: GpuLocationIdx,
@@ -443,6 +444,7 @@ impl<'a> LocationArraysIterMut<'a> {
     }
 }
 
+#[derive(Debug)]
 pub struct LocationState<'a> {
     data: &'a mut LocationData,
     index: GpuLocationIdx,
@@ -684,12 +686,12 @@ mod tests {
         let colors = create_test_colors();
         let mut arrays = LocationArrays::from_locations(&colors);
 
-        // Set some primary colors
-        {
-            let mut iter = arrays.iter_mut();
-            let mut location = iter.next_location().unwrap();
-            location.set_primary_color(GpuColor::from_rgb(111, 222, 123));
-        }
+        // Set a primary color
+        arrays
+            .iter_mut()
+            .next_location()
+            .unwrap()
+            .set_primary_color(GpuColor::from_rgb(111, 222, 123));
 
         // Copy primary to secondary
         arrays.copy_primary_to_secondary();
