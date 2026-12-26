@@ -20,7 +20,7 @@ import {
 import { useEu5SaveDate } from "../../store";
 import type { Tables } from "../../tables";
 import { useEu5Trigger } from "../../useEu5Trigger";
-import { leaders } from "./figures";
+import { leaders, sinceTraded } from "./figures";
 import type { Market } from "./figures";
 
 /** A save also keeps the months in which the game sets up its markets, whose prices nobody paid. */
@@ -96,11 +96,14 @@ const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 
 function tonesOf(rows: readonly number[], goods: Tables["trade"]["goods"], scheme: ColorScheme) {
   const free = [...TONES[scheme]];
   return new Map(
-    rows.map((row) => {
-      const color = rgb(goods[row].colorHex);
-      const away = free.map((tone) => Math.hypot(...rgb(tone).map((c, i) => c - color[i])));
-      return [row, free.splice(away.indexOf(Math.min(...away)), 1)[0]];
-    }),
+    // In the order of the table, not of the rank: a good then has the same tone on most pages.
+    rows
+      .toSorted((a, b) => a - b)
+      .map((row) => {
+        const color = rgb(goods[row].colorHex);
+        const away = free.map((tone) => Math.hypot(...rgb(tone).map((c, i) => c - color[i])));
+        return [row, free.splice(away.indexOf(Math.min(...away)), 1)[0]];
+      }),
   );
 }
 
@@ -156,8 +159,10 @@ export function PriceChart({
     const at = Array.from({ length: months }, (_, i) => addMonths(saveDate, i - months + 1)).filter(
       (date) => dayNumber(date) >= CAMPAIGN_START,
     );
-    const courses = data.map(({ good, units, price }): Course => {
-      const values = price.slice(-at.length).map((ducats) => ducats / trade.basePrice[good]);
+    const courses = data.flatMap(({ good, units, price }): Course | [] => {
+      const base = trade.basePrice[good];
+      const values = sinceTraded(price.slice(-at.length), base).map((ducats) => ducats / base);
+      if (values.length < 2) return [];
       const now = values[values.length - 1];
       const bought = units * price[price.length - 1];
       return { row: good, name: trade.goods[good].name, values, now, bought };

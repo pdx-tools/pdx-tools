@@ -457,3 +457,12 @@ export function leaders<R extends { row: number }>(
     .slice(0, count)
     .map(({ row }) => row);
 }
+
+/**
+ * A market's monthly prices from the first one that someone paid. The game fills the
+ * months before that with the base price.
+ */
+export function sinceTraded(prices: readonly number[], base: number): number[] {
+  const first = prices.findIndex((price) => Math.abs(price - base) > base * 1e-4);
+  return first < 0 ? [] : prices.slice(first);
+}

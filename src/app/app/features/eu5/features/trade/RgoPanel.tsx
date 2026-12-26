@@ -23,7 +23,7 @@ import {
   useRemoveCountry,
   useSet,
 } from "../../panel";
-import type { Axis, Column, Curves } from "../../panel";
+import type { Axis, Column } from "../../panel";
 import { landOf, NONE, rowsIn, worldBehind } from "../../tables";
 import type { Scope, Tables } from "../../tables";
 import { inTurn, leaders } from "./figures";
@@ -108,13 +108,6 @@ const up: Axis<Digger> = {
   form: "amount",
   value: levelsPer,
 };
-const equalLevels: Curves<Digger> = {
-  label: "RGO levels",
-  form: "count",
-  value: ({ levels }) => levels,
-  y: (levels, people) => (levels / people) * PER,
-};
-
 function Rgo({ model }: { model: TradeModel }) {
   useSet("country", "rgo");
   const open = useOpen();
@@ -168,6 +161,12 @@ function Rgo({ model }: { model: TradeModel }) {
     ],
     [countries],
   );
+  const average = useMemo(() => {
+    const all = world ?? diggers;
+    const levels = all.reduce((sum, digger) => sum + digger.levels, 0);
+    const people = all.reduce((sum, digger) => sum + digger.people, 0);
+    return { value: (levels * PER) / (people || 1), label: "World average" };
+  }, [world, diggers]);
   const nameOf = useCallback(({ row }: Digger) => countries.refs[row].country.name, [countries]);
   const label = useMemo(
     () =>
@@ -218,7 +217,7 @@ function Rgo({ model }: { model: TradeModel }) {
           name={nameOf}
           x={across}
           y={up}
-          curves={equalLevels}
+          reference={average}
           label={label}
           world={world}
           own={own}

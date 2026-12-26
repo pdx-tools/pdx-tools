@@ -1,4 +1,4 @@
-import type { CountryMetric, MarketMetric } from "@/wasm/wasm_eu5";
+import type { CountryMetric } from "@/wasm/wasm_eu5";
 import type { Form } from "../panel/forms";
 
 /** A figure of each save of a campaign. */
@@ -30,18 +30,5 @@ export const countryPlots: readonly (CampaignPlot<CountryMetric> & {
       { name: "Eff. dev.", metric: "effectiveDevelopment" },
     ],
     ratio: "Control",
-  },
-];
-
-/** What a good in a market offers in a campaign */
-export const goodPlots: readonly CampaignPlot<MarketMetric>[] = [
-  { name: "Price, ducats", form: "price", lines: [{ name: "Price", metric: "price" }] },
-  {
-    name: "Units a month",
-    form: "amount",
-    lines: [
-      { name: "Supply", metric: "supply" },
-      { name: "Demand", metric: "demand" },
-    ],
   },
 ];

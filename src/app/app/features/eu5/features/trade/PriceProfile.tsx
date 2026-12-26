@@ -161,7 +161,7 @@ export function PriceProfile({
       rules={plot.rules}
       xTicks={plot.xTicks}
       yTicks={plot.yTicks}
-      reference={{ at: base, label: "Average price", text: figure(average, "price") }}
+      reference={{ at: base, label: "World average", text: figure(average, "price") }}
       count={{
         line,
         full: [ownNote, `${formatInt(chosen.length)} markets`].filter(Boolean).join(", "),
@@ -201,11 +201,10 @@ export function PriceProfile({
             preserveAspectRatio="none"
             className="pointer-events-none absolute bottom-0 left-0 h-[7px] w-full"
           >
-            <path className="fill-hair" d={`M0 0H${zero}V1H0Z`} />
+            <path className="fill-hair" d="M0 0H1V1H0Z" />
             <path
               className="fill-ink"
               d={drawn
-                .filter(({ side }) => side === DEFICIT)
                 .map(({ block, short }) => `M${block.from} 0H${short}V1H${block.from}Z`)
                 .join("")}
             />

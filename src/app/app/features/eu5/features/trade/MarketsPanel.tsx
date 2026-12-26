@@ -87,7 +87,7 @@ function Goods({ model }: { model: TradeModel }) {
         ? [
             marketText<Good>(markets, {
               key: "most",
-              head: "Worst in",
+              head: "Most in",
               w: 2,
               of: (good) => good.mostShort,
             }),
@@ -112,7 +112,8 @@ function Goods({ model }: { model: TradeModel }) {
         : []),
       {
         key: "output",
-        head: "Output",
+        // The prices beside it are of whole markets.
+        head: byCountry(scope) ? "Output on own land" : "Output",
         form: "ducats",
         w: 1,
         value: (good) => good.output,

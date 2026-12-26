@@ -15,21 +15,19 @@ import {
   Say,
   Section,
   Series,
-  useKept,
   useOpen,
   useSet,
   Waiting,
 } from "../../panel";
 import type { Column } from "../../panel";
 import { CampaignBoundary } from "../../history/CampaignBoundary";
-import { goodPlots } from "../../history/measures";
 import { useCampaignSaves, useCampaignSeries } from "../../history/useCampaignSeries";
 import type { CampaignSaves } from "../../history/useCampaignSeries";
 import { useEu5SaveDate } from "../../store";
 import { NONE } from "../../tables";
 import type { Tables } from "../../tables";
 import { useEu5Trigger } from "../../useEu5Trigger";
-import { BUYERS, missedBy, supplySide } from "./figures";
+import { BUYERS, missedBy, sinceTraded, supplySide } from "./figures";
 import type { Missed, TradeModel } from "./figures";
 import { GoodRoutes } from "./Partners";
 import { GoodEmblem, share, SHORT } from "./parts";
@@ -203,7 +201,7 @@ function Flows({
   );
 }
 
-/** Across the saves of a campaign, or else the ten years that this save keeps */
+/** The price in the ten years that this save keeps, and the units across the saves of a campaign */
 function History({
   good,
   center,
@@ -216,16 +214,17 @@ function History({
   base: number;
 }) {
   const saves = useCampaignSaves();
-  const recorded = <Recorded prices={prices} base={base} />;
-  if (!saves) return recorded;
   return (
-    <CampaignBoundary saves={saves} waiting={recorded} failed={recorded}>
-      <Since saves={saves} good={good} center={center} base={base} />
-    </CampaignBoundary>
+    <>
+      <Recorded prices={sinceTraded(prices, base)} base={base} />
+      {saves && (
+        <CampaignBoundary saves={saves} failed={null}>
+          <Since saves={saves} good={good} center={center} />
+        </CampaignBoundary>
+      )}
+    </>
   );
 }
-
-const basePrice = (value: number) => ({ value, label: "Base price" });
 
 function Recorded({ prices, base }: { prices: number[]; base: number }): ReactNode {
   const saveDate = useEu5SaveDate();
@@ -238,46 +237,28 @@ function Recorded({ prices, base }: { prices: number[]; base: number }): ReactNo
         at={at}
         lines={[{ name: "Price", values: prices }]}
         form="price"
-        reference={basePrice(base)}
+        reference={{ value: base, label: "Base price" }}
       />
     </Section>
   );
 }
 
-const metrics = goodPlots.flatMap(({ lines }) => lines.map(({ metric }) => metric));
-
-function Since({
-  saves,
-  good,
-  center,
-  base,
-}: {
-  saves: CampaignSaves;
-  good: string;
-  center: number;
-  base: number;
-}) {
-  const { at, lines } = useCampaignSeries(saves, metrics, (metric) => ({
+function Since({ saves, good, center }: { saves: CampaignSaves; good: string; center: number }) {
+  const { at, lines } = useCampaignSeries(saves, ["supply", "demand"], (metric) => ({
     kind: "marketSeries",
     good,
     centers: [center],
     metric,
   }));
-  const [choice, setChoice] = useKept("since", goodPlots[0].name);
-  const plot = goodPlots.find(({ name }) => name === choice) ?? goodPlots[0];
   return (
-    <Section
-      title={`Since ${yearOf(at[0])}`}
-      choice={{ options: goodPlots.map(({ name }) => name), value: plot.name, onChange: setChoice }}
-    >
+    <Section title={`Supply and demand since ${yearOf(at[0])}`} unit="Units a month">
       <Series
         at={at}
-        form={plot.form}
-        lines={plot.lines.map(({ name, metric }) => ({
-          name,
-          values: lines[metric][0].values,
-        }))}
-        reference={plot.form === "price" ? basePrice(base) : undefined}
+        form="amount"
+        lines={[
+          { name: "Supply", values: lines.supply[0].values },
+          { name: "Demand", values: lines.demand[0].values },
+        ]}
       />
     </Section>
   );

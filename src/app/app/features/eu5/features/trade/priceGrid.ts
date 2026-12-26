@@ -17,7 +17,7 @@ export interface PriceGrid {
   /** Those that wait for a wide panel */
   lateMarkets: ReadonlySet<Market>;
   lateGoods: ReadonlySet<Good>;
-  /** A market's price of a good over what the world's buyers paid on average; null where there is no supply or no demand */
+  /** A market's price of a good over what the world's buyers paid on average; null where there is neither supply nor demand */
   ratio: (market: Market, good: Good) => number | null;
 }
 
@@ -32,7 +32,7 @@ export function priceGrid(
   const pair = (market: number, good: number) => market * trade.goods.length + good;
   trade.market.forEach((market, i) => {
     const mean = world[trade.good[i]].paid;
-    if (mean && trade.supply[i] > 0 && trade.demand[i] > 0 && trade.price[i] > 0)
+    if (mean && (trade.supply[i] > 0 || trade.demand[i] > 0) && trade.price[i] > 0)
       ratios.set(pair(market, trade.good[i]), trade.price[i] / mean);
   });
 
