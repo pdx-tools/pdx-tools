@@ -528,7 +528,7 @@ function Markets({ model }: { model: TradeModel }) {
       },
       {
         key: "per",
-        head: "Bought per 1M",
+        head: "Bought per 1M capita",
         form: "ducats",
         w: 4,
         value: ({ bought, people }) => share(bought * 1e6, people),

@@ -153,7 +153,7 @@ function Countries({ tables, view }: { tables: PopulationTables; view: View }) {
       },
       {
         key: "perMillion",
-        head: "Income per 1M",
+        head: "Income per 1M capita",
         form: "perMillion",
         w: 4,
         value: (c) => perMillion(income(c) ?? NaN, c.people),
@@ -184,13 +184,13 @@ function Countries({ tables, view }: { tables: PopulationTables; view: View }) {
       value: perWorker,
     };
     const curves: Curves<Country> = {
-      label: "Ducats per 1M people",
+      label: "Ducats per 1M capita",
       form: "perMillion",
       value: (c) => perMillion(work(c).tax, c.people),
       y: (value, x) => value / x,
       only: {
         value: world.average,
-        label: `World average, ${figure(world.average, "perMillion")} per 1M people`,
+        label: `World average, ${figure(world.average, "perMillion")} per 1M capita`,
       },
     };
     const byPeople = view.rows.toSorted((a, b) => b.people - a.people).map(({ row }) => row);

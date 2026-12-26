@@ -37,7 +37,7 @@ const columnsOf = (countries: Tables["countries"], groupSave: boolean): Column<P
   incomeColumn(1),
   {
     key: "perMillion",
-    head: "Income per 1M",
+    head: "Income per 1M capita",
     form: "perMillion",
     // The persons of a group's save need the room of a figure.
     w: groupSave ? 2 : 5,
@@ -83,7 +83,7 @@ const localColumns = (countries: Tables["countries"]): Column<Power>[] => [
 ];
 
 const curves: Curves<Power> = {
-  label: "Ducats per 1M people",
+  label: "Ducats per 1M capita",
   form: "perMillion",
   value: (r) => r.perMillion,
   y: (value, people) => (value * people) / 1e6,
