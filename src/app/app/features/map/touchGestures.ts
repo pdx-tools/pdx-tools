@@ -4,7 +4,7 @@ import type { SharedCanvasDecodedEvent, SharedCanvasEventType } from "@/lib/canv
 type Point = { x: number; y: number };
 type PointerInput = Pick<
   Extract<SharedCanvasDecodedEvent, { type: typeof SharedCanvasEventType.Pointer }>,
-  "action" | "pointerId" | "x" | "y"
+  "action" | "pointerId" | "x" | "y" | "timestamp"
 >;
 
 /** What the fingers on the map do, at a point in CSS pixels of the canvas */
@@ -36,17 +36,23 @@ const HOLD_MS = 500;
  */
 export class TouchGestures {
   private fingers = new Map<number, Point>();
-  /** The only finger so far, while it can still become a tap or a hold */
-  private press: { at: Point; since: number } | null = null;
+  /**
+   * The only finger so far, until it moves away. `timestamp` is when it came
+   * down, and `since` when that was known here.
+   */
+  private press: { at: Point; timestamp: number; since: number; isHeld: boolean } | null = null;
   /** The distance between the fingers at the last grab, or null after a hold, which moves nothing. */
   private grabSpread: number | null = null;
 
-  /** `now` must come from the clock that `held` gets. */
-  handle({ action, pointerId, x, y }: PointerInput, now: number): TouchGesture | null {
+  /**
+   * `now` must come from the clock that `held` gets. A busy page reports a lift
+   * late, so a hold can come before the tap that it was. The tap still follows.
+   */
+  handle({ action, pointerId, x, y, timestamp }: PointerInput, now: number): TouchGesture | null {
     const at = { x, y };
     if (action === SharedCanvasEventAction.Down) {
       this.fingers.set(pointerId, at);
-      this.press = this.fingers.size === 1 ? { at, since: now } : null;
+      this.press = this.fingers.size === 1 ? { at, timestamp, since: now, isHeld: false } : null;
       return this.grab();
     }
 
@@ -68,7 +74,10 @@ export class TouchGestures {
     this.fingers.delete(pointerId);
     this.press = null;
     if (press !== null) {
-      return action === SharedCanvasEventAction.Up ? { kind: "tap", at: middle } : null;
+      const isTap =
+        action === SharedCanvasEventAction.Up &&
+        (!press.isHeld || timestamp - press.timestamp < HOLD_MS);
+      return isTap ? { kind: "tap", at: middle } : null;
     }
     return this.fingers.size > 0 && this.grabSpread !== null ? this.grab() : null;
   }
@@ -76,8 +85,8 @@ export class TouchGestures {
   /** The hold that is due by `now`, once */
   held(now: number): TouchGesture | null {
     const { press } = this;
-    if (press === null || now - press.since < HOLD_MS) return null;
-    this.press = null;
+    if (press === null || press.isHeld || now - press.since < HOLD_MS) return null;
+    press.isHeld = true;
     this.grabSpread = null;
     return { kind: "hold", at: this.measure().middle };
   }
