@@ -88,7 +88,7 @@ function Goods({ model }: { model: TradeModel }) {
             marketText<Good>(markets, {
               key: "most",
               head: "Most in",
-              w: 2,
+              w: 3,
               of: (good) => good.mostShort,
             }),
           ]
@@ -105,7 +105,8 @@ function Goods({ model }: { model: TradeModel }) {
             countryText<GoodRow>(countries, {
               key: "maker",
               head: "Top producer",
-              w: 2,
+              // The columns of a filter have its room.
+              w: isWorld ? 2 : 3,
               of: (good) => good.maker,
             }),
           ]
