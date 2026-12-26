@@ -33,8 +33,14 @@ export function dayNumber(date: DateComponents): number {
   return date.year * DAYS_PER_YEAR + DAYS_BEFORE_MONTH[date.month] + (date.day - 1);
 }
 
+/** The year of a day number */
+export const yearOf = (dayNumber: number) => Math.floor(dayNumber / DAYS_PER_YEAR);
+
+/** The day number of the first of January */
+export const startOfYear = (year: number) => year * DAYS_PER_YEAR;
+
 export function dateFromDayNumber(dayNumber: number): DateComponents {
-  const year = Math.floor(dayNumber / DAYS_PER_YEAR);
+  const year = yearOf(dayNumber);
   let remainder = dayNumber - year * DAYS_PER_YEAR;
   let month = 1;
   while (month < 12 && remainder >= DAYS_IN_MONTH[month]) {

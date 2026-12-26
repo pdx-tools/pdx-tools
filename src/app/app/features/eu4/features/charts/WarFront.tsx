@@ -7,7 +7,6 @@ import ChevronDownIcon from "@heroicons/react/20/solid/ChevronDownIcon";
 import ChevronUpIcon from "@heroicons/react/20/solid/ChevronUpIcon";
 import { EChart } from "@/components/viz";
 import type { EChartsOption } from "@/components/viz";
-import { divergingPoles } from "@/components/viz/echartsTheme";
 import { Tooltip } from "@/components/Tooltip";
 import { Flag } from "@/features/eu4/components/avatars";
 import type { BattleSide } from "@/wasm/wasm_eu4";
@@ -393,7 +392,7 @@ export function LandLosses({ side }: { side: BattleSide }) {
   );
 }
 
-const campColor = (attacking: boolean) => (attacking ? divergingPoles.warm : divergingPoles.cool);
+export const campColor = (attacking: boolean) => (attacking ? "#bb5e1f" : "#6a8dce");
 const campName = (attacking: boolean) => (attacking ? "Attackers" : "Defenders");
 const muted = "text-gray-500 dark:text-slate-400";
 

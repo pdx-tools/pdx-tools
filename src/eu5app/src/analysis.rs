@@ -10,9 +10,8 @@ pub use analytics::{
     MarketMetric,
 };
 
-use crate::insights::WorldSummary;
 use crate::map_projection::{
-    MapProjection, MapProjectionData, MapProjectionError, ValidatedMapProjectionData,
+    MapProjection, MapProjectionData, MapProjectionError, ValidatedMapProjectionData, WorldSummary,
 };
 use campaign_analysis::{
     AnalysisError, Columns, DecodeError, Decoder, Encoder, Game, IndexRegistry, MapOrder,

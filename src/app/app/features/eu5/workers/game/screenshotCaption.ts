@@ -94,7 +94,8 @@ export function drawScreenshotCaption(
 
   // Layout calculations
   const titleRowHeight = leftTable.title || rightTable.title ? bodyLineHeight : 0;
-  const totalBodyHeight = titleRowHeight + bodyLineHeight + leftRows.length * bodyLineHeight;
+  const totalBodyHeight =
+    titleRowHeight + (1 + Math.max(leftRows.length, rightRows.length)) * bodyLineHeight;
   const backdropWidth = Math.max(maxHeaderWidth, totalTableWidth) + padding * 2;
   const backdropHeight = headerHeight + totalBodyHeight + padding * 4;
 

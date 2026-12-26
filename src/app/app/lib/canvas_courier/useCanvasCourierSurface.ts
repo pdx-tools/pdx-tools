@@ -17,7 +17,8 @@ export function useCanvasCourierSurface(host: CanvasCourierHost | null) {
   }, [host]);
 
   const focus = useCallback(() => {
-    host?.canvas?.focus({ preventScroll: true });
+    // Nobody has pressed a key yet, but the browser takes a focus from script for that.
+    host?.canvas?.focus({ preventScroll: true, focusVisible: false });
   }, [host]);
 
   return { surfaceRef, focus };

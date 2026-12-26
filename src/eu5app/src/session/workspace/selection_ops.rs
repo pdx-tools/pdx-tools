@@ -1,6 +1,9 @@
 use super::*;
-use crate::selection::{SelectionOp, SelectionSet, SelectionTarget};
-use eu5save::models::{MarketId, RealCountryId};
+use crate::filter::{
+    Filter, FilterPart, FilterSubject, LastingFilter, LastingSubject, ResolvedFilter, SelectionOp,
+    find_lasting,
+};
+use eu5save::models::RealCountryId;
 
 impl<'bump> Eu5Workspace<'bump> {
     /// The group of each location, by GPU location index, for the current map
@@ -27,285 +30,354 @@ impl<'bump> Eu5Workspace<'bump> {
         groups
     }
 
-    /// Change the selection as a click at `clicked_idx` does. A click on the
-    /// selected entity acts on the clicked location: a replace sets or clears
-    /// its focus, an add focuses it, and a remove takes out only that location.
+    /// Change the filter as a click at `clicked_idx` does. A click on the
+    /// country or market that the filter is acts on the clicked location: a
+    /// replace sets or clears its focus, an add focuses it, and a remove takes
+    /// out only that location.
     pub fn click(&mut self, op: SelectionOp, clicked_idx: LocationIdx) -> MapChange {
-        let mode = self.current_map_mode;
-        let derived_entity_anchor = self.map_click_derived_anchor();
-        let outcome = SelectionAdapter::new(&*self).resolve_click(
-            clicked_idx,
-            mode,
-            &self.selection_state,
-            derived_entity_anchor,
-        );
-        match op {
-            SelectionOp::Replace => {
-                let focused_location = outcome.focused_location.filter(|&f| self.can_focus(f));
-                let is_same_entity_click = focused_location.is_none()
-                    && !outcome.locations.is_empty()
-                    && self.selection_state.len() == outcome.locations.len()
-                    && derived_entity_anchor
-                        .is_some_and(|anchor| self.same_entity(anchor, clicked_idx, mode));
-
-                if let Some(focus) = focused_location {
-                    if self.selection_state.focused_location() == Some(focus) {
-                        self.selection_state.clear_focus();
-                    } else {
-                        self.selection_state.set_focus(focus);
-                    }
-                } else if is_same_entity_click {
-                    self.selection_state.clear_focus();
-                } else {
-                    self.selection_state.replace(outcome.locations);
-                }
-            }
-            SelectionOp::Add => {
-                if outcome.focused_location.is_some_and(|f| self.can_focus(f)) {
-                    self.selection_state.set_focus(clicked_idx);
-                } else {
-                    self.selection_state.add_all(outcome.locations);
-                }
-            }
-            SelectionOp::Remove => {
-                if outcome.focused_location.is_some() {
-                    self.selection_state.remove(clicked_idx);
-                } else {
-                    let kind = Self::entity_kind_for_map_mode(mode);
-                    self.remove_locations_from_scope_for_kind(&outcome.locations, kind);
-                }
-            }
+        let Some(clicked) = self.subject_at(clicked_idx) else {
+            return match op {
+                SelectionOp::Replace => self.clear_selection(),
+                SelectionOp::Add | SelectionOp::Remove => self.no_map_change(),
+            };
+        };
+        if self.scope_subject() != Some(clicked) {
+            return self.change_filter(op, vec![clicked]);
         }
-        self.recompute_derived_scope();
+        if op == SelectionOp::Remove {
+            return self.change_filter(op, vec![FilterSubject::Location(clicked_idx)]);
+        }
+        // Filled terrain joins its country for a click, but it has no profile
+        // of its own.
+        let can_focus = !self.owner_at_timeline_date(clicked_idx).is_dummy();
+        let is_focused = self.selection_state.focused_location() == Some(clicked_idx);
+        if can_focus && !(is_focused && op == SelectionOp::Replace) {
+            self.selection_state.set_focus(clicked_idx);
+        } else if op == SelectionOp::Replace {
+            self.selection_state.clear_focus();
+        }
         self.rebuild_colors()
     }
 
-    /// Filled terrain joins its country for a click, but it has no profile
-    /// of its own, so a click inside the selected country does not focus it.
-    fn can_focus(&self, idx: LocationIdx) -> bool {
-        !self.owner_at_timeline_date(idx).is_dummy()
-    }
-
-    /// Change the selection by whole countries, whole markets or single
-    /// locations. Countries stay followed when they have no land on the
-    /// timeline date. A replace with countries or markets that have no land
-    /// changes nothing, and a replace with no locations clears the selection.
-    pub fn change_selection(&mut self, op: SelectionOp, set: SelectionSet) -> MapChange {
-        let mut lineage = FnvHashSet::default();
-        let (locations, kind): (FnvHashSet<LocationIdx>, _) = match &set {
-            SelectionSet::Countries(countries) => {
-                lineage = self.lineage_of(countries);
-                (self.land_of_owners(&lineage), EntityKind::Country)
-            }
-            SelectionSet::Markets(markets) => (self.land_of_markets(markets), EntityKind::Market),
-            // Filled terrain is never a member. It shows as selected with the
-            // land around it.
-            SelectionSet::Locations(locations) => (
-                locations
-                    .iter()
-                    .copied()
-                    .filter(|&idx| self.fill_donor(idx).is_none())
-                    .collect(),
-                Self::entity_kind_for_map_mode(self.current_map_mode),
-            ),
-        };
-
+    /// Change the filter by whole subjects. A country goes by any id that it has
+    /// had. A replace with what has no land on the date of the map changes
+    /// nothing, except for the players, who can come to land later. A removal of
+    /// the last land ends the filter, unless it has a country without land on
+    /// that date, which stays.
+    pub fn change_filter(&mut self, op: SelectionOp, subjects: Vec<FilterSubject>) -> MapChange {
+        if subjects.contains(&FilterSubject::Players) && self.places.players.is_empty() {
+            return self.no_map_change();
+        }
+        let subjects = subjects.into_iter().filter(|subject| match *subject {
+            // The map shows filled terrain with the land around it, and the sea with none.
+            FilterSubject::Location(idx) => self.is_land(idx),
+            _ => true,
+        });
+        let subjects = subjects
+            .map(|subject| self.subject_today(subject))
+            .collect();
+        let mut filter = self.selection_state.filter().clone();
+        filter.change(op, subjects, &self.places);
+        let mut resolved = filter.resolve(&self.places);
+        // A market also has its sea.
+        let has_land = |land: &FxHashSet<LocationIdx>| land.iter().any(|&idx| self.is_land(idx));
         match op {
             SelectionOp::Replace => {
-                let is_locations = matches!(set, SelectionSet::Locations(_));
-                if locations.is_empty() && !is_locations {
+                let filter = &resolved.filter;
+                if !has_land(&resolved.land) && !filter.is_empty() && !filter.is_players() {
                     return self.no_map_change();
                 }
-                self.selection_state.replace(locations);
-                self.selection_state.set_followed(lineage);
-            }
-            SelectionOp::Add => {
-                self.selection_state.add_all(locations);
-                self.selection_state.follow_all(lineage);
+                self.selection_state.clear_focus();
             }
             SelectionOp::Remove => {
-                // Take out the land first. An unfollow can empty the selection,
-                // and a removal from an empty selection starts from all land.
-                self.remove_locations_from_scope_for_kind(&locations, kind);
-                for &id in &lineage {
-                    self.selection_state.unfollow(id);
+                let mut includes = resolved.filter.parts().iter().filter(|x| x.is_include());
+                if has_land(self.selection_state.selected_locations())
+                    && !has_land(&resolved.land)
+                    && includes.all(|part| self.places.has_land(*part.subject()))
+                {
+                    resolved = ResolvedFilter::default();
                 }
             }
+            SelectionOp::Add => {}
         }
-        self.recompute_derived_scope_for_kind(kind);
+        self.set_filter(resolved)
+    }
+
+    /// Take a part out of the filter, as if it was never asked for.
+    pub fn drop_filter_part(&mut self, subject: FilterSubject) -> MapChange {
+        let mut filter = self.selection_state.filter().clone();
+        filter.drop_part(self.subject_today(subject), &self.places);
+        self.set_filter(filter.resolve(&self.places))
+    }
+
+    fn set_filter(&mut self, resolved: ResolvedFilter) -> MapChange {
+        self.selection_state.set(resolved);
         self.rebuild_colors()
     }
 
-    /// The selection as a target that a replace selects again: the Players
-    /// preset, whole countries, whole markets, or else its locations. Each
-    /// target is checked to give this exact land. The
-    /// kind of the single-entity scope, or else of the map mode, is tried
-    /// first. None for an empty selection.
-    pub fn selection_target(&self) -> Option<SelectionTarget> {
-        let selection = &self.selection_state;
-        if selection.is_empty() {
-            return None;
-        }
-        // A focused location can stay after a step, though no player owns it.
-        let players_land = || self.players_land().map(|(_, land)| land);
-        if selection.preset() == Some(SelectionPreset::Players)
-            && players_land().is_some_and(|land| land == *selection.selected_locations())
-        {
-            return Some(SelectionTarget::Players);
-        }
-        let kind = self
-            .derived_entity_kind()
-            .unwrap_or_else(|| Self::entity_kind_for_map_mode(self.current_map_mode));
-        let countries = || self.whole_countries().map(SelectionSet::Countries);
-        let markets = || self.whole_markets().map(SelectionSet::Markets);
-        let set = match kind {
-            EntityKind::Country => countries().or_else(markets),
-            EntityKind::Market => markets().or_else(countries),
+    /// Change the filter by the land in an area. It counts as the countries, or
+    /// in the markets mode the markets, that have all of their land in it, and
+    /// as single locations for the rest. An add counts the single locations of
+    /// the filter with the area, so two halves are a country.
+    pub fn change_area(&mut self, op: SelectionOp, area: Vec<LocationIdx>) -> MapChange {
+        let area: FxHashSet<_> = area.into_iter().collect();
+        let parts = self.selection_state.filter().parts().iter();
+        let held: FxHashSet<_> = parts
+            .filter_map(|part| match part {
+                FilterPart::Include(FilterSubject::Location(idx)) if op == SelectionOp::Add => {
+                    Some(*idx)
+                }
+                _ => None,
+            })
+            .collect();
+
+        let entity_at = |idx| {
+            let Place {
+                country, market, ..
+            } = self.places.locations[idx];
+            match self.current_map_mode {
+                MapMode::Markets => market.map(FilterSubject::Market),
+                _ => country.map(FilterSubject::Country),
+            }
         };
-        let set = set.or_else(|| {
-            let mut locations: Vec<_> = selection.selected_locations().iter().copied().collect();
-            locations.sort_unstable_by_key(|idx| idx.value());
-            (!locations.is_empty()).then_some(SelectionSet::Locations(locations))
-        })?;
-        Some(SelectionTarget::Set(set))
+        let mut is_whole = FxHashMap::default();
+        for entry in self.gamestate.locations.iter() {
+            let idx = entry.idx();
+            // An area comes from the map, so land that is not on it cannot be in one.
+            if self.gpu_indices[idx].is_some()
+                && self.is_land(idx)
+                && let Some(subject) = entity_at(idx)
+            {
+                *is_whole.entry(subject).or_insert(true) &=
+                    area.contains(&idx) || held.contains(&idx);
+            }
+        }
+        let locations = self.gamestate.locations.iter().map(|entry| entry.idx());
+        let subjects = locations.filter(|idx| area.contains(idx)).map(|idx| {
+            let entity = entity_at(idx);
+            let whole = entity.filter(|entity| is_whole.get(entity) == Some(&true));
+            whole.unwrap_or(FilterSubject::Location(idx))
+        });
+        let subjects = subjects.collect();
+        self.change_filter(op, subjects)
     }
 
-    /// Each id that these countries have had.
-    fn lineage_of(&self, countries: &[CountryIdx]) -> FnvHashSet<RealCountryId> {
-        countries
-            .iter()
-            .flat_map(|&idx| self.lineage_ids(idx))
-            .filter_map(|id| id.real_id())
-            .collect()
-    }
-
-    /// The land of these owners on the timeline date.
-    fn land_of_owners(&self, owners: &FnvHashSet<RealCountryId>) -> FnvHashSet<LocationIdx> {
-        self.iter_locations()
-            .filter_map(|(idx, info)| owners.contains(&info.owner?).then_some(idx))
-            .collect()
-    }
-
-    fn land_of_markets(&self, markets: &[MarketId]) -> FnvHashSet<LocationIdx> {
-        let markets: FnvHashSet<_> = markets.iter().copied().collect();
-        self.iter_locations()
-            .filter_map(|(idx, info)| markets.contains(&info.market?).then_some(idx))
-            .collect()
-    }
-
-    /// The live countries that a replace selects this exact land with, and
-    /// the followed countries with no land on the timeline date. None when no
-    /// set of whole countries gives this land.
-    fn whole_countries(&self) -> Option<Vec<CountryIdx>> {
-        let selection = &self.selection_state;
-        let in_save = |id: RealCountryId| {
-            self.live_country_of(id.country_id())
-                .filter(|&idx| self.gamestate.countries.index(idx).data().is_some())
+    /// The filter for the next save of the campaign
+    pub fn lasting_filter(&self) -> LastingFilter {
+        let game = &self.gamestate;
+        let lasting = |subject| {
+            Some(match subject {
+                FilterSubject::World => LastingSubject::World,
+                FilterSubject::Players => LastingSubject::Players,
+                FilterSubject::Country(id) => {
+                    let id = id.country_id();
+                    let tag = match game.countries.get(id) {
+                        Some(idx) => game.countries.index(idx).tag().to_str(),
+                        None => self.timeline.identities.dead(id)?.tag,
+                    };
+                    let tag = tag.to_owned();
+                    LastingSubject::Country { id: id.into(), tag }
+                }
+                FilterSubject::Market(id) => LastingSubject::Market {
+                    center: game.market_manager.get(id)?.center.value(),
+                },
+                FilterSubject::Location(idx) => LastingSubject::Location { idx: idx.value() },
+            })
         };
-        let mut countries = FnvHashSet::default();
-        for &idx in selection.selected_locations() {
-            countries.insert(in_save(self.owner_at_timeline_date(idx).real_id()?)?);
+        let parts = self.selection_state.filter().parts().iter();
+        LastingFilter(parts.filter_map(|part| part.and_then(lasting)).collect())
+    }
+
+    /// Bring in the filter of another save of the campaign. A part that is gone
+    /// from this save leaves it, and one without effect on the date of the map stays.
+    pub fn restore_filter(&mut self, LastingFilter(parts): LastingFilter) -> MapChange {
+        let game = &self.gamestate;
+        let owners: FxHashSet<_> = game.locations.iter().map(|x| x.location().owner).collect();
+        let countries = || {
+            game.countries.iter().filter_map(|entry| {
+                entry.data()?;
+                let id = entry.id();
+                Some((
+                    id.real_id()?,
+                    id.into(),
+                    entry.tag().to_str(),
+                    owners.contains(&id),
+                ))
+            })
+        };
+        let find = |subject| {
+            Some(match subject {
+                LastingSubject::World => FilterSubject::World,
+                LastingSubject::Players => {
+                    self.players().next()?;
+                    FilterSubject::Players
+                }
+                LastingSubject::Country { id, tag } => {
+                    let gone = || self.known_country(CountryId::new(id.0));
+                    FilterSubject::Country(find_lasting(countries(), id, &tag).or_else(gone)?)
+                }
+                LastingSubject::Market { center } => {
+                    let mut markets = game.market_manager.database.iter();
+                    let market = markets.find(|(_, market)| market.center.value() == center);
+                    FilterSubject::Market(market?.0)
+                }
+                LastingSubject::Location { idx } => {
+                    FilterSubject::Location(self.location_idx(idx)?)
+                }
+            })
+        };
+        let parts = parts.into_iter().filter_map(|part| part.and_then(find));
+        let resolved = Filter::new(parts.collect()).resolve(&self.places);
+        self.selection_state.clear_focus();
+        self.set_filter(resolved)
+    }
+
+    /// Neither sea nor wasteland
+    fn is_land(&self, idx: LocationIdx) -> bool {
+        self.location_terrain(idx).is_passable()
+    }
+
+    /// The country or the market that the map shows at a location. Filled
+    /// terrain belongs to the country that it takes its color from.
+    pub fn subject_at(&self, idx: LocationIdx) -> Option<FilterSubject> {
+        match self.current_map_mode {
+            MapMode::Markets => self.market_at(idx).map(FilterSubject::Market),
+            _ => self.country_at(idx).map(FilterSubject::Country),
         }
-        countries.extend(selection.followed().iter().copied().filter_map(in_save));
-        let mut countries: Vec<_> = countries.into_iter().collect();
-        countries.sort_unstable_by_key(|idx| idx.value());
-        let land = self.land_of_owners(&self.lineage_of(&countries));
-        (!countries.is_empty() && land == *selection.selected_locations()).then_some(countries)
     }
 
-    /// The markets that a replace selects this exact land with. None when no
-    /// set of whole markets gives this land.
-    fn whole_markets(&self) -> Option<Vec<MarketId>> {
-        let selection = &self.selection_state;
-        let mut markets = FnvHashSet::default();
-        for &idx in selection.selected_locations() {
-            markets.insert(self.location_info(idx).market?);
+    /// Whether the map shows a location as land of this country or market
+    pub(super) fn shows_as(&self, idx: LocationIdx, subject: FilterSubject) -> bool {
+        match subject {
+            FilterSubject::Country(country) => self.country_at(idx) == Some(country),
+            FilterSubject::Market(market) => self.market_at(idx) == Some(market),
+            FilterSubject::World | FilterSubject::Players | FilterSubject::Location(_) => false,
         }
-        let mut markets: Vec<_> = markets.into_iter().collect();
-        markets.sort_unstable_by_key(|id| id.value());
-        let land = self.land_of_markets(&markets);
-        (!markets.is_empty() && land == *selection.selected_locations()).then_some(markets)
     }
 
-    /// The id of the location at the center of a market. It stays the same
-    /// across saves, so a market carries by it.
-    pub fn market_center_id(&self, market: MarketId) -> Option<LocationId> {
-        self.gamestate.market_manager.get(market).map(|m| m.center)
+    pub fn country_at(&self, idx: LocationIdx) -> Option<RealCountryId> {
+        let owner = self.owner_at_timeline_date(self.fill_source(idx));
+        Some(self.id_today(owner.real_id()?))
     }
 
-    /// The market whose center is the location with this id.
-    pub fn market_at_center_id(&self, center: LocationId) -> Option<MarketId> {
-        self.gamestate
-            .market_manager
-            .database
-            .iter()
-            .find(|(_, m)| m.center == center)
-            .map(|(id, _)| id)
+    pub fn market_at(&self, idx: LocationIdx) -> Option<MarketId> {
+        let source = self.fill_source(idx);
+        self.gamestate.locations.index(source).location().market
     }
 
-    fn remove_locations_from_scope_for_kind(
-        &mut self,
-        locations: &FnvHashSet<LocationIdx>,
-        kind: EntityKind,
-    ) {
-        if self.selection_state.is_empty() && !locations.is_empty() {
-            let mode = Self::map_mode_for_entity_kind(kind);
-            let global_locations = SelectionAdapter::new(&*self).resolve_all_in_entity_mode(mode);
-            self.selection_state
-                .remove_all_from_scope_or_global(locations, global_locations);
-        } else {
-            self.selection_state.remove_all(locations.iter().copied());
+    /// The id today of an owner on any date
+    fn id_today(&self, owner: RealCountryId) -> RealCountryId {
+        self.live_country_of(owner.country_id())
+            .and_then(|idx| self.gamestate.countries.index(idx).id().real_id())
+            .unwrap_or(owner)
+    }
+
+    /// A country of the save by any id that it has had, also one that is gone
+    pub fn known_country(&self, id: CountryId) -> Option<RealCountryId> {
+        let today = self.id_today(id.real_id()?);
+        let is_live = self.gamestate.countries.get(today).is_some();
+        (is_live || self.timeline.identities.dead(id).is_some()).then_some(today)
+    }
+
+    fn subject_today(&self, subject: FilterSubject) -> FilterSubject {
+        match subject {
+            FilterSubject::Country(id) => FilterSubject::Country(self.id_today(id)),
+            _ => subject,
         }
+    }
+
+    fn player_ids(&self) -> FxHashSet<RealCountryId> {
+        self.players()
+            .filter_map(|player| {
+                self.gamestate
+                    .countries
+                    .index(player.country)
+                    .id()
+                    .real_id()
+            })
+            .collect()
+    }
+
+    /// The countries that the filter has as a whole, also those without land
+    pub(super) fn filter_countries(&self) -> FxHashSet<RealCountryId> {
+        let filter = self.selection_state.resolved();
+        let parts = filter.filter.parts().iter().map(FilterPart::subject);
+        let named = parts.filter_map(|subject| match subject {
+            FilterSubject::Country(country) => Some(*country),
+            _ => None,
+        });
+        named
+            .chain(self.places.players.iter().copied())
+            .filter(|&id| filter.includes(&self.places.of(FilterSubject::Country(id))))
+            .collect()
+    }
+
+    pub(super) fn place(&self, idx: LocationIdx, owner: CountryId) -> Place {
+        let country = owner.real_id().map(|owner| self.id_today(owner));
+        Place {
+            location: Some(idx),
+            country,
+            is_played: country.is_some_and(|country| self.places.players.contains(&country)),
+            market: self.gamestate.locations.index(idx).location().market,
+            is_land: self.is_land(idx),
+        }
+    }
+
+    /// Every location with its owner on the save date. Terrain that takes the
+    /// color of the land around it is land of nobody here, so a filter never has
+    /// it, but it shows as selected with that land.
+    pub(super) fn init_places(&mut self) {
+        self.places.players = self.player_ids();
+        self.places.locations = self.gamestate.locations.create_index(Place::NOWHERE);
+        for entry in self.gamestate.locations.iter() {
+            self.places.locations[entry.idx()] = self.place(entry.idx(), entry.location().owner);
+        }
+    }
+
+    /// Bring the places, and the land of the filter, to the date of the map after
+    /// these locations changed hands. Returns whether the selection changed.
+    pub(super) fn step_places(&mut self, moved: &[LocationIdx]) -> bool {
+        let before = self.selection_state.selection_generation();
+        for &idx in moved {
+            let to = self.place(idx, self.owner_at_timeline_date(idx));
+            let from = std::mem::replace(&mut self.places.locations[idx], to);
+            self.selection_state.step(idx, &from, &to);
+        }
+        self.selection_state.selection_generation() != before
     }
 
     pub fn clear_selection(&mut self) -> MapChange {
-        self.selection_state.clear();
-        self.recompute_derived_scope();
-        self.rebuild_colors()
+        self.set_filter(ResolvedFilter::default())
     }
 
     pub fn clear_focus(&mut self) -> MapChange {
         self.selection_state.clear_focus();
-        self.recompute_derived_scope();
         self.rebuild_colors()
     }
 
     pub fn clear_focus_or_selection(&mut self) -> MapChange {
-        if self.selection_state.has_focus() {
-            self.selection_state.clear_focus();
+        if self.selection_state.focused_location().is_some() {
+            self.clear_focus()
         } else {
-            self.selection_state.clear();
+            self.clear_selection()
         }
-        self.recompute_derived_scope();
-        self.rebuild_colors()
     }
 
-    /// Set focus to `location`, replacing the filter with its entity first if
-    /// the current filter does not already resolve to that entity.
+    /// Set focus to `location`, replacing the filter with its country or market
+    /// first if the filter is not the one that it is in.
     pub fn set_focused_location(&mut self, location: LocationIdx) -> MapChange {
-        let scope_mode = self.derived_scope_map_mode();
-        let already_scoped_here = self
-            .derived_entity_anchor()
-            .map(|anchor| self.same_entity(location, anchor, scope_mode))
-            .unwrap_or(false);
-
-        if !already_scoped_here {
-            let entity_locs = SelectionAdapter::new(&*self)
-                .resolve_in_entity_mode(location, self.current_map_mode);
-            if entity_locs.is_empty() {
+        let scope = self.scope_subject();
+        if !scope.is_some_and(|scope| self.shows_as(location, scope)) {
+            let Some(subject) = self.subject_at(location) else {
                 return self.no_map_change();
-            }
-            self.selection_state.replace(entity_locs);
-            self.recompute_derived_scope();
+            };
+            self.change_filter(SelectionOp::Replace, vec![subject]);
         }
-
         self.selection_state.set_focus(location);
-        self.recompute_derived_scope();
         self.rebuild_colors()
     }
 
     /// Focus `location` when it is in the selection. Otherwise nothing changes.
-    /// A focus that a timeline step keeps can be on land with no owner.
     pub fn focus_in_selection(&mut self, location: LocationIdx) -> MapChange {
         if !self.selection_state.contains(location) {
             return self.no_map_change();
@@ -314,81 +386,9 @@ impl<'bump> Eu5Workspace<'bump> {
         self.rebuild_colors()
     }
 
-    /// Select the land of the countries that people play. Subjects are not in
-    /// the preset, so each figure of the scope adds up from the players' rows.
-    /// Players with no land on the timeline date stay followed.
-    pub fn select_players(&mut self) -> MapChange {
-        let Some((players, locations)) = self.players_land() else {
-            return self.no_map_change();
-        };
-        self.selection_state
-            .replace_with_preset(locations, SelectionPreset::Players);
-        self.selection_state.set_followed(players);
-        self.recompute_derived_scope();
-        self.rebuild_colors()
-    }
-
-    /// Each id of the players' countries, and their land on the timeline date.
-    /// None when the save has no players.
-    fn players_land(&self) -> Option<(FnvHashSet<RealCountryId>, FnvHashSet<LocationIdx>)> {
-        let players: Vec<CountryIdx> = self.players().map(|p| p.country).collect();
-        if players.is_empty() {
-            return None;
-        }
-        let lineage = self.lineage_of(&players);
-        let land = self.land_of_owners(&lineage);
-        Some((lineage, land))
-    }
-
     /// Return the GPU color ID needed to center the map at this location.
     pub fn center_at(&self, location_idx: eu5save::models::LocationIdx) -> Option<crate::ColorIdx> {
         self.gpu_indices[location_idx].map(|gpu_idx| crate::ColorIdx::new(gpu_idx.value()))
-    }
-
-    /// Returns the `CountryIdx` of the best default country to display in the
-    /// political map mode. When a multi-country selection is active, the
-    /// candidate set is limited to countries inside that selection.
-    /// Priority: first human-played country, then highest great-power rank.
-    pub fn political_default_country_idx(&self) -> Option<eu5save::models::CountryIdx> {
-        let mut candidates = Vec::new();
-        let mut seen = FnvHashSet::default();
-
-        if self.selection_state.is_empty() {
-            for entry in self.gamestate.countries.iter() {
-                if entry.data().is_some() && seen.insert(entry.idx()) {
-                    candidates.push(entry.idx());
-                }
-            }
-        } else {
-            for &idx in self.selection_state.selected_locations() {
-                let Some(country_id) = self.location_info(idx).owner.map(|id| id.country_id())
-                else {
-                    continue;
-                };
-                let Some(country_idx) = self.gamestate.countries.get(country_id) else {
-                    continue;
-                };
-                if seen.insert(country_idx) {
-                    candidates.push(country_idx);
-                }
-            }
-        }
-
-        self.players()
-            .map(|p| p.country)
-            .find(|idx| seen.contains(idx))
-            .or_else(|| {
-                candidates
-                    .iter()
-                    .filter_map(|&idx| {
-                        let entry = self.gamestate.countries.index(idx);
-                        let rank = entry.data()?.great_power_rank;
-                        (rank > 0).then_some((rank, entry.tag(), idx))
-                    })
-                    .min_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)))
-                    .map(|(_, _, idx)| idx)
-            })
-            .or_else(|| candidates.first().copied())
     }
 
     /// Check if a location can be highlighted based on its terrain (not water and not impassable)
@@ -421,54 +421,28 @@ impl<'bump> Eu5Workspace<'bump> {
         }
     }
 
-    pub fn highlight_location(&mut self, location_idx: eu5save::models::LocationIdx) {
-        if !self.can_highlight_location(location_idx) {
-            return;
-        }
-
-        let Some(gpu_index) = self.gpu_indices[location_idx] else {
-            return;
-        };
-
-        let mut state = self.location_arrays.get_mut(gpu_index);
-        state.flags_mut().set(LocationFlags::HIGHLIGHTED);
-    }
-
-    pub fn highlight_country(&mut self, country_idx: eu5save::models::CountryIdx) {
-        let Some(owner) = self.gamestate.countries.index(country_idx).id().real_id() else {
-            return;
-        };
-
-        for entry in self.gamestate.locations.iter() {
-            let idx = entry.idx();
-            if self.resolved_political_owner(idx) != Some(owner) {
-                continue;
+    /// Light up the land of `subject`, in place of what was lit before.
+    pub fn highlight(&mut self, subject: MapSubject) {
+        self.clear_highlights();
+        let is_lit = |idx: LocationIdx| match subject {
+            MapSubject::Location(location) => idx == location && self.can_highlight_location(idx),
+            MapSubject::Country(country) => {
+                let owner = self.gamestate.countries.index(country).id().real_id();
+                owner.is_some() && self.resolved_political_owner(idx) == owner
             }
-
-            let Some(gpu_index) = self.gpu_indices[idx] else {
-                continue;
-            };
-
-            let mut state = self.location_arrays.get_mut(gpu_index);
-            state.flags_mut().set(LocationFlags::HIGHLIGHTED);
-        }
-    }
-
-    pub fn highlight_market(&mut self, market_id: eu5save::models::MarketId) {
-        if self.gamestate.market_manager.get(market_id).is_none() {
-            return;
-        }
-
-        for entry in self.gamestate.locations.iter() {
-            let idx = entry.idx();
-            if entry.location().market != Some(market_id) || !self.can_highlight_location(idx) {
-                continue;
+            // The sea and the wasteland of a market are in it like its land,
+            // but filled terrain goes with the land that it is colored from.
+            MapSubject::Market(market) => {
+                let source = self.fill_source(idx);
+                self.gamestate.locations.index(source).location().market == Some(market)
             }
-
-            let Some(gpu_index) = self.gpu_indices[idx] else {
-                continue;
-            };
-
+        };
+        let locations = self.gamestate.locations.iter().map(|entry| entry.idx());
+        let lit: Vec<_> = locations
+            .filter(|&idx| is_lit(idx))
+            .filter_map(|idx| self.gpu_indices[idx])
+            .collect();
+        for gpu_index in lit {
             let mut state = self.location_arrays.get_mut(gpu_index);
             state.flags_mut().set(LocationFlags::HIGHLIGHTED);
         }
@@ -482,27 +456,23 @@ impl<'bump> Eu5Workspace<'bump> {
             return;
         }
 
-        let scope_mode = self.derived_scope_map_mode();
-
-        if tracing::enabled!(tracing::Level::WARN) {
-            let entity_anchor = single_entity_scope(&self.selection_state, &*self, scope_mode);
-            if self.derived_entity_anchor() != entity_anchor {
-                tracing::warn!(
-                    "derived_entity_anchor mismatch: expected {:?}, got {:?}",
-                    entity_anchor,
-                    self.derived_entity_anchor()
-                );
-            }
-        }
-
-        if let Some(anchor) = self.derived_entity_anchor()
-            && self.same_entity(location_idx, anchor, scope_mode)
-        {
-            self.highlight_location(location_idx);
+        let scope = self.scope_subject();
+        if scope.is_some_and(|scope| self.shows_as(location_idx, scope)) {
+            self.highlight(MapSubject::Location(location_idx));
             return;
         }
 
-        self.highlight_entity(location_idx);
+        let subject = if self.current_map_mode == MapMode::Markets {
+            let location = self.gamestate.locations.index(location_idx).location();
+            location.market.map(MapSubject::Market)
+        } else {
+            self.resolved_political_owner(location_idx)
+                .and_then(|owner| self.gamestate.countries.get(owner))
+                .map(MapSubject::Country)
+        };
+        if let Some(subject) = subject {
+            self.highlight(subject);
+        }
     }
 
     fn highlight_owner_at_timeline_date(&mut self, location_idx: eu5save::models::LocationIdx) {
@@ -515,44 +485,12 @@ impl<'bump> Eu5Workspace<'bump> {
             idxs[entry.idx()] =
                 self.owner_at_timeline_date(self.political_fill_source(entry.idx())) == owner;
         }
-        self.highlight_locations_by_index(&idxs);
-    }
-
-    fn highlight_locations_by_index(&mut self, idxs: &eu5save::models::LocationIndexedVec<bool>) {
         let mut iter = self.location_arrays.iter_mut();
         while let Some(mut loc) = iter.next_location() {
             let loc_idx = eu5save::models::LocationIdx::new(loc.location_id().value());
             if idxs[loc_idx] {
                 loc.flags_mut().set(LocationFlags::HIGHLIGHTED);
             }
-        }
-    }
-
-    fn highlight_entity(&mut self, location_idx: eu5save::models::LocationIdx) {
-        let location = self.gamestate.locations.index(location_idx).location();
-
-        if self.current_map_mode == MapMode::Markets {
-            let Some(market_id) = location.market else {
-                return;
-            };
-
-            let mut idxs = self.gamestate.locations.create_index(false);
-            for entry in self.gamestate.locations.iter() {
-                idxs[entry.idx()] = entry.location().market == Some(market_id);
-            }
-
-            self.highlight_locations_by_index(&idxs);
-        } else {
-            let owner = self.resolved_political_owner(location_idx);
-            let mut idxs = self.gamestate.locations.create_index(false);
-
-            if let Some(owner) = owner {
-                for entry in self.gamestate.locations.iter() {
-                    idxs[entry.idx()] = self.resolved_political_owner(entry.idx()) == Some(owner);
-                }
-            }
-
-            self.highlight_locations_by_index(&idxs);
         }
     }
 }

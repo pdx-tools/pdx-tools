@@ -22,9 +22,11 @@
   --hair: #e3e5e2;
   --hover: rgba(22, 25, 29, 0.06);
   --press: rgba(22, 25, 29, 0.12);
-  --gain: #2f6b3a; /* 6.2:1 */
   --loss: #9e3a1e; /* 6.3:1 */
   --warn: #8a5a00; /* 5.6:1 */
+  --mark: #8a857e; /* a magnitude in a chart or a bar: 3.6:1 */
+  --dear: #5a4a3a; /* the full tone of a shaded grid, and of its other side */
+  --cheap: #3f5a70;
   --identity: #16191d; /* the neat line and the title block's rule */
   color-scheme: light;
 }
@@ -42,9 +44,11 @@
   --hair: #252a30;
   --hover: rgba(230, 232, 228, 0.07);
   --press: rgba(230, 232, 228, 0.14);
-  --gain: #6cc27d; /* 8.1:1 */
   --loss: #f08566; /* 6.6:1 */
   --warn: #e2b04a; /* 9.1:1 */
+  --mark: #8a857e; /* 4.6:1 */
+  --dear: #d9c3a5;
+  --cheap: #8fb4d0;
   --identity: #e6e8e4;
   color-scheme: dark;
 }
@@ -91,8 +95,6 @@
   --game-ink-300: var(--ink);
   --game-ink-500: var(--ink-2);
   --game-ink-700: var(--rule);
-  --game-ink-rule: var(--edge);
-  --game-ink-disabled: var(--edge);
 
   --game-accent-100: var(--ink);
   --game-accent-300: var(--ink);
@@ -109,8 +111,6 @@
 
   --game-warn: var(--warn);
   --game-err: var(--loss);
-  --game-info: var(--ink-2);
-  --game-good: var(--gain);
 
   --font-game-ui: "Sofia Sans", "Public Sans", system-ui, "Segoe UI", sans-serif;
   /* Figures: semi condensed, with tabular numerals from the `tnum` feature */
@@ -126,4 +126,13 @@
   font-family: var(--font-game-ui);
   letter-spacing: 0;
   color: var(--ink);
+}
+
+/*
+ * A pull that begins outside the map, or at the top of a panel, would reload
+ * the page, and the save that a reader opened from a file would be gone.
+ * A swipe sideways still goes back.
+ */
+html:has([data-game-theme="eu5"]) {
+  overscroll-behavior-y: none;
 }

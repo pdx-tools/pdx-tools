@@ -99,9 +99,9 @@ beforeEach(() => {
     handle_location_hover: vi.fn(),
     get_hover_data: vi.fn(),
     click: vi.fn(change),
-    is_filtered: () => false,
+    is_map_scoped: () => false,
     clear_focus_or_selection: vi.fn(change),
-    change_selection: vi.fn(change),
+    change_area: vi.fn(change),
   };
   mocks.map.syncSave.mockResolvedValue(undefined);
   mocks.map.syncMapData.mockResolvedValue(undefined);
@@ -185,7 +185,7 @@ it("keeps hover, click and box select away from the save during a preview", asyn
   input.click(click);
 
   expect(mocks.app.handle_location_hover).not.toHaveBeenCalled();
-  expect(mocks.app.change_selection).not.toHaveBeenCalled();
+  expect(mocks.app.change_area).not.toHaveBeenCalled();
   expect(mocks.app.click).not.toHaveBeenCalled();
   expect(onClick).toHaveBeenCalledExactlyOnceWith(click);
 
@@ -200,7 +200,7 @@ it("names the whole map for a recording, whatever the player filters meanwhile",
   const shown = () => mocks.map.syncMapData.mock.lastCall?.[0].names.names[0].text;
   await save.setRecording(true);
   expect(shown()).toBe("all");
-  mocks.app.is_filtered = () => true;
+  mocks.app.is_map_scoped = () => true;
   await save.clearFocusOrSelection();
   expect(shown()).toBe("all");
   await save.setRecording(false);

@@ -51,6 +51,16 @@ impl CameraAnimation {
     }
 }
 
+/// Where the camera looks, for a way back there after a jump.
+#[derive(Debug, Clone, Copy)]
+pub struct CameraView {
+    /// The world point in the middle of the canvas
+    pub center: WorldPoint<f32>,
+    pub zoom: f32,
+    /// How often the camera had moved other than by a jump
+    pub moves: u32,
+}
+
 /// Input controller for map navigation.
 ///
 /// Manages cursor position, drag state, and processes input events.
@@ -71,6 +81,8 @@ pub struct InteractionController {
     keyboard_state: KeyboardState,
     was_keyboard_active: bool,
     animation: Option<CameraAnimation>,
+    /// Counts camera moves other than jumps, which are the ones that end a way back.
+    moves: u32,
 }
 
 impl InteractionController {
@@ -92,6 +104,7 @@ impl InteractionController {
             },
             was_keyboard_active: false,
             animation: None,
+            moves: 0,
         }
     }
 
@@ -106,6 +119,7 @@ impl InteractionController {
         if self.is_dragging {
             // During drag: pan the map to keep drag anchor under cursor
             if let Some(anchor) = self.drag_anchor_world {
+                self.moves += 1;
                 self.viewport.set_world_point_under_cursor(anchor, cursor);
             }
         }
@@ -157,6 +171,7 @@ impl InteractionController {
     /// takes six at most. The zoom buttons use the middle of the region the
     /// panels leave clear.
     pub fn zoom_about(&mut self, point: LogicalPoint<f32>, steps: f32) {
+        self.moves += 1;
         self.animation = None;
 
         // Clamp to prevent extreme zoom changes, then scale exponentially
@@ -171,6 +186,7 @@ impl InteractionController {
     )]
     pub fn on_key_down(&mut self, key: KeyboardKey) {
         if key.is_pan_key() {
+            self.moves += 1;
             self.animation = None;
         }
         self.keyboard_state.set(key, true);
@@ -367,12 +383,14 @@ impl InteractionController {
 
     /// Show the whole map, as large as the zoom limits allow.
     pub fn fit_map(&mut self) {
+        self.moves += 1;
         self.animation = None;
         self.viewport.fit_map();
     }
 
     /// Fit the rectangle within the camera zoom limits.
     pub fn fit(&mut self, rect: WorldRect<u32>) {
+        self.moves += 1;
         self.animation = None;
         self.viewport.fit(rect);
     }
@@ -388,6 +406,44 @@ impl InteractionController {
         } else {
             self.pan_to_visible_region(PanTarget::Point(target), insets);
         }
+    }
+
+    /// Show one point as [`frame`](Self::frame) shows an area: the camera goes
+    /// where a jump takes it, but there is no way back.
+    pub fn frame_point(&mut self, target: WorldPoint<f32>, insets: ViewportInsets, zoom: JumpZoom) {
+        self.moves += 1;
+        self.jump_to(target, insets, zoom);
+    }
+
+    /// Where the camera looks, or where a move in flight takes it.
+    pub fn view(&self) -> CameraView {
+        let mut end = self.viewport.clone();
+        if let Some(CameraAnimation {
+            anchor,
+            to,
+            to_zoom,
+            ..
+        }) = self.animation
+        {
+            end.set_zoom_with_point_at(to_zoom, to, anchor);
+        }
+        CameraView {
+            center: end.canvas_to_world(self.canvas_center()),
+            zoom: end.zoom_level(),
+            moves: self.moves,
+        }
+    }
+
+    /// Go back to a view from before a jump. It stays where it is once the
+    /// camera has moved by anything but jumps, since the reader then chose the
+    /// present view.
+    pub fn return_to(&mut self, view: CameraView) {
+        if view.moves != self.moves {
+            return;
+        }
+        let mut end = self.viewport.clone();
+        end.set_zoom_with_point_at(view.zoom, view.center, self.canvas_center());
+        self.move_to(end, ViewportInsets::default());
     }
 
     /// Bring the canvas `point` into the region that the insets do not
@@ -426,6 +482,7 @@ impl InteractionController {
     /// Show all of `rect` in the region that the insets do not cover. The
     /// zoom stays at or below `max_zoom`.
     pub fn frame(&mut self, rect: WorldRect<f32>, insets: ViewportInsets, max_zoom: f32) {
+        self.moves += 1;
         let mut end = self.viewport.clone();
         end.frame(rect, insets, max_zoom);
         self.move_to(end, insets);
@@ -438,6 +495,7 @@ impl InteractionController {
 
     /// Center on world point.
     pub fn center_on(&mut self, world: WorldPoint<f32>) {
+        self.moves += 1;
         self.animation = None;
         self.viewport
             .set_world_point_under_cursor(world, self.canvas_center());

@@ -10,8 +10,8 @@ import { usePlateLayout } from "./plateLayout";
  * The bottom margin: the date heads the rule. The date block is fixed width,
  * so no state shifts the rule; under the date, one control line holds the
  * transport, the stepper slot, the playback's controls and then any status,
- * which truncates before the line leaves its column. The rule is always
- * present. A reading with nowhere else to rest (a per-save paint in one save)
+ * which truncates before the line leaves its column. A save without a history
+ * has no rule. A reading with nowhere else to rest (a per-save paint in one save)
  * greys the rule and the transport and keeps the date in ink: the scale
  * draws in the disabled ink, its labels, playhead, track, activity and notes.
  *
@@ -92,7 +92,7 @@ export function DateRule({
           )}
           {stepper && (
             <>
-              <span aria-hidden className="mx-1 h-4 w-px bg-rule" />
+              {shown && <span aria-hidden className="mx-1 h-4 w-px bg-rule" />}
               {stepper}
             </>
           )}
@@ -101,18 +101,13 @@ export function DateRule({
         </div>
       </div>
       <div className="relative ml-2 h-full min-w-0 flex-1">
-        {shown ? (
+        {shown && (
           <div
             className="absolute inset-x-0 bottom-0 pr-[30px]"
             data-ink={inert ? "inert" : undefined}
           >
             <TimelineScrubber controller={shown} campaign={campaign} compact />
           </div>
-        ) : (
-          <div
-            aria-hidden
-            className="absolute inset-x-0 top-[26px] mr-[30px] border-t border-rule"
-          />
         )}
       </div>
     </div>

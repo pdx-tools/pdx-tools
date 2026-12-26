@@ -39,12 +39,12 @@ import type {
   GroupColumnDef,
   Header,
   IdentifiedColumnDef,
-  Row,
   RowData,
   SortFn,
   Table,
   TableOptions,
 } from "@tanstack/react-table";
+import { compareNames } from "./compareNames";
 
 /**
  * The value of a checklist filter. "except" keeps all values except the listed
@@ -63,13 +63,6 @@ export const filterFn_checklist = constructFilterFn({
   }),
   autoRemove: (val?: ChecklistFilter) => !val || (val.mode === "except" && val.values.length === 0),
 });
-
-const nameCollator = new Intl.Collator(undefined, { sensitivity: "base" });
-
-/** Orders names as a reader would, so Ā, Đ and Ō sort with A, D and O */
-export function compareNames(a: string, b: string): number {
-  return nameCollator.compare(a, b);
-}
 
 /** Sorts a column of names in the reader's order. */
 export const sortFn_name = constructSortFn({
@@ -164,7 +157,6 @@ export type AppHeader<TData extends RowData, TValue extends CellData = CellData>
   TData,
   TValue
 >;
-export type AppRow<TData extends RowData> = Row<AppTableFeatures, TData>;
 export type AppTable<TData extends RowData> = Table<AppTableFeatures, TData>;
 export type AppSortFn<TData extends RowData> = SortFn<AppTableFeatures, TData>;
 

@@ -1,5 +1,6 @@
 import CameraIcon from "@heroicons/react/24/outline/CameraIcon";
 import { useMapHistory } from "../history/context";
+import { modeFileName } from "./modeConfig";
 import { LoadingIcon } from "@/components/icons/LoadingIcon";
 import { atlasLineButton } from "@/components/atlas/buttons";
 import { MenuAction, MenuGroup } from "@/components/atlas/SaveMenu";
@@ -58,7 +59,10 @@ function useScreenshot() {
   const { isLoading, run } = useTriggeredAction({
     action: async (fullResolution: boolean) => {
       const blob = await engine.trigger.generateScreenshot(fullResolution);
-      downloadData(blob, `${playthroughName}-${formatIsoDate(mapDate)}-${mapMode}.png`);
+      downloadData(
+        blob,
+        `${playthroughName}-${formatIsoDate(mapDate)}-${modeFileName(mapMode)}.png`,
+      );
       toast.success("Screenshot downloaded", {
         action: fullResolution
           ? undefined

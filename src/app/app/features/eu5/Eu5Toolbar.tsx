@@ -81,7 +81,7 @@ export function Eu5Toolbar() {
 
   const handleSelect = async (result: SearchResult) => {
     if (result.kind === "country") {
-      await engine.commands.changeSelection("replace", "countries", [result.id]);
+      await engine.commands.changeFilter("replace", { kind: "country", id: result.id });
     } else {
       await engine.commands.setFocusedLocation(result.id);
     }
@@ -91,7 +91,7 @@ export function Eu5Toolbar() {
     searchButton.current?.focus();
   };
 
-  const onPlayers = selectionState?.preset === "players";
+  const onPlayers = selectionState?.isPlayers ?? false;
   const togglePlayers = async () => {
     handleDismiss();
     // On a phone the preset closes with the search.
@@ -198,7 +198,8 @@ export function Eu5Toolbar() {
                 value={query}
                 onValueChange={setQuery}
                 placeholder="Search countries or locations..."
-                className="h-7 w-full border-0 bg-transparent px-0 text-sm text-ink outline-none placeholder:text-ink-2"
+                // iOS zooms the page to a field whose text is under 16px, and stays there.
+                className="h-7 w-full border-0 bg-transparent px-0 text-sm text-ink outline-none placeholder:text-ink-2 pointer-coarse:text-base"
               />
 
               {hits && (

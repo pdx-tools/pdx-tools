@@ -1,5 +1,5 @@
 use super::*;
-use crate::population::{location_reproduction_rate, location_yearly_births};
+use crate::population::{location_natural_change, location_natural_rate};
 use crate::presentation::OwnedCountryName;
 
 impl<'bump> Eu5Workspace<'bump> {
@@ -25,9 +25,8 @@ impl<'bump> Eu5Workspace<'bump> {
         }
 
         let should_show_location = self
-            .derived_entity_anchor()
-            .map(|anchor| self.same_entity(anchor, location_idx, mode))
-            .unwrap_or(false);
+            .scope_subject()
+            .is_some_and(|scope| self.shows_as(location_idx, scope));
 
         if should_show_location {
             HoverDisplayDataSource::Location {
@@ -86,7 +85,7 @@ impl<'bump> Eu5Workspace<'bump> {
                 value: location.control * location.development,
             },
             MapMode::PopulationGrowth => HoverStatSource::PopulationGrowth {
-                value: location_reproduction_rate(self.gamestate(), location),
+                value: location_natural_rate(self.gamestate(), location),
             },
         }
     }
@@ -148,22 +147,24 @@ impl<'bump> Eu5Workspace<'bump> {
         match mode {
             MapMode::Political => HoverStatSource::None,
             MapMode::Control => {
-                let mut control_sum = 0.0;
-                let mut count = 0_u32;
+                // Weighed by development, as in the panels. Land without any has no
+                // control to speak of.
+                let mut effective = 0.0;
+                let mut development = 0.0;
 
                 for entry in self.gamestate().locations.iter() {
                     let location = entry.location();
                     if location.owner == owner_id {
-                        control_sum += location.control;
-                        count += 1;
+                        effective += location.control * location.development;
+                        development += location.development;
                     }
                 }
 
-                if count == 0 {
+                if development <= 0.0 {
                     HoverStatSource::None
                 } else {
                     HoverStatSource::Control {
-                        value: control_sum / count as f64,
+                        value: effective / development,
                     }
                 }
             }
@@ -263,15 +264,15 @@ impl<'bump> Eu5Workspace<'bump> {
                 HoverStatSource::StateEfficacy { value: total }
             }
             MapMode::PopulationGrowth => {
-                // Country-wide rate: all births over all people, so large
+                // Country-wide rate: the change of all land over all people, so large
                 // locations weigh more than small ones.
-                let mut born = 0.0;
+                let mut natural = 0.0;
                 let mut population = 0.0;
 
                 for entry in self.gamestate().locations.iter() {
                     let location = entry.location();
                     if location.owner == owner_id {
-                        born += location_yearly_births(location);
+                        natural += location_natural_change(location);
                         population += self.gamestate().location_population(location);
                     }
                 }
@@ -280,7 +281,7 @@ impl<'bump> Eu5Workspace<'bump> {
                     HoverStatSource::None
                 } else {
                     HoverStatSource::PopulationGrowth {
-                        value: born / population,
+                        value: natural / population,
                     }
                 }
             }

@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import { atlasLineButton } from "@/components/atlas/buttons";
 import {
   Chevron,
@@ -20,7 +20,8 @@ import {
   useEu5TimelineLive,
 } from "../store";
 import type { MapMode } from "@/wasm/wasm_eu5";
-import { MAP_MODE_ORDER, MAP_MODES } from "./modeConfig";
+import { usePricedGood } from "../features/trade/priceMap";
+import { MAP_MODE_GROUPS, MAP_MODES } from "./modeConfig";
 
 /**
  * The lens button: what the plate paints. A menu of radios, so it opens on
@@ -35,7 +36,8 @@ export function ModeMenu() {
   const locked = useEu5Timelapse().status !== "idle";
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  const { label } = MAP_MODES[mode];
+  const good = usePricedGood();
+  const label = good ? `${good.name} price` : MAP_MODES[mode].label;
   const store = useEu5Context();
   const select = (value: MapMode) => {
     void engine.trigger.selectMapMode(value);
@@ -68,14 +70,19 @@ export function ModeMenu() {
       </MenuTrigger>
       <MenuContent aria-label="Map modes">
         <MenuRadioGroup value={mode}>
-          {MAP_MODE_ORDER.map((value) => (
-            <MenuRadioItem
-              key={value}
-              value={value}
-              onSelect={() => value !== mode && select(value)}
-            >
-              {MAP_MODES[value].label}
-            </MenuRadioItem>
+          {MAP_MODE_GROUPS.map((group, i) => (
+            <Fragment key={group[0]}>
+              {i > 0 && <MenuSeparator />}
+              {group.map((value) => (
+                <MenuRadioItem
+                  key={value}
+                  value={value}
+                  onSelect={() => value !== mode && select(value)}
+                >
+                  {MAP_MODES[value].label}
+                </MenuRadioItem>
+              ))}
+            </Fragment>
           ))}
         </MenuRadioGroup>
         {/* Only borders have a history: off the save date, another mode

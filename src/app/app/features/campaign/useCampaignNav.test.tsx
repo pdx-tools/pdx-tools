@@ -60,7 +60,8 @@ const carry: CampaignCarry = {
   payload: {
     mapMode: "political",
     viewport: null,
-    selection: null,
+    filter: [],
+    focusedLocation: null,
     insetOpen: false,
     mapNames: true,
   },
@@ -230,7 +231,8 @@ describe("campaign navigation", () => {
       payload: {
         mapMode: "markets",
         viewport: null,
-        selection: null,
+        filter: [],
+        focusedLocation: null,
         insetOpen: true,
         mapNames: true,
         inspection: { click: { kind: "update", locationIdx: 42, modifiers: 1 } },

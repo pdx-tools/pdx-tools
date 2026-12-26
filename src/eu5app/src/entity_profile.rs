@@ -1,54 +1,11 @@
-/// Data types for entity profiles (single-entity insight panel).
-/// All types use owned data (String, Vec) for clean WASM boundary crossing.
-/// Aggregation logic lives on Eu5Workspace; these are plain data containers.
-use eu5save::models::{CountryIdx, GoodName, LocationIdx, MarketId};
+//! How the app names a country, a market or a location to JavaScript.
 use serde::{Deserialize, Serialize};
 
 use crate::color::Srgb;
-use crate::insights::{PopulationRankSegment, PopulationTypeProfileRow};
 use crate::presentation::{
     LocalizationContext, Localized, Present, UiCountryId, UiCountryIdx, UiLocationIdx, UiMarketId,
-    present_dto,
 };
-
-pub(crate) mod country {
-    pub(crate) use super::{
-        ActiveProfileIdentitySource as ActiveProfileIdentity,
-        CountryPopulationProfileSource as CountryPopulationProfile,
-        CountryProfileSource as CountryProfile,
-        CountryReligionSectionSource as CountryReligionSection,
-        ReligionShareSource as ReligionShare,
-    };
-}
-
-pub(crate) mod location {
-    pub(crate) use super::{
-        BuildingEntrySource as BuildingEntry, EntityHeaderSource as EntityHeader,
-        LocationHeaderSource as LocationHeader, LocationPopRowSource as LocationPopRow,
-        LocationProfileSource as LocationProfile, LocationRowSource as LocationRow,
-        LocationStatsSource as LocationStats, LocationsSectionSource as LocationsSection,
-    };
-}
-
-pub(crate) mod market {
-    pub(crate) use super::{
-        MarketMemberCountrySource as MarketMemberCountry, MarketProfileSource as MarketProfile,
-    };
-}
-
-pub(crate) mod diplomacy {
-    pub(crate) use super::{
-        DiplomacySectionSource as DiplomacySection, SubjectRefSource as SubjectRef,
-    };
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[serde(rename_all = "camelCase")]
-pub enum EntityKind {
-    Country,
-    Market,
-}
+use crate::selection::MapSubject;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
@@ -66,9 +23,8 @@ pub struct CountrySearchEntry {
     pub country: Localized<UiCountryIdx>,
     pub id: UiCountryId,
     pub tag: String,
-    pub capital: Option<UiLocationIdx>,
-    /// The country owns one or more locations. A dead country can keep its
-    /// capital, so use this value and not the capital to find living countries.
+    /// The country owns one or more locations. The save keeps the record of a
+    /// country that is gone.
     pub landed: bool,
 }
 
@@ -91,110 +47,6 @@ pub struct LocationSearchEntry {
 #[serde(rename_all = "camelCase")]
 pub struct LocationsData {
     pub locations: Vec<LocationSearchEntry>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[serde(rename_all = "camelCase")]
-pub struct EntityHeader {
-    pub kind: EntityKind,
-    pub name: String,
-    pub tag: Option<String>,
-    /// Coat of arms key for the country's flag (`None` for non-country entities).
-    pub flag: Option<String>,
-    pub color_hex: Srgb,
-    pub anchor_location_idx: u32,
-    pub headline: HeadlineStats,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[serde(rename_all = "camelCase")]
-pub struct HeadlineStats {
-    pub location_count: u32,
-    pub total_development: f64,
-    pub total_population: u32,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[serde(rename_all = "camelCase")]
-pub struct CountryOverviewSection {
-    /// Gold on hand, plus loan principal lent to other countries, minus
-    /// outstanding loan principal. Negative when a country is leveraged beyond
-    /// its treasury and receivables, so a loan-funded war chest does not read
-    /// as wealth.
-    pub net_gold: f64,
-    pub manpower: f64,
-    pub stability: f64,
-    pub prestige: f64,
-    pub government_power: f64,
-    pub income: f64,
-    pub expense: f64,
-    pub wealth: f64,
-    pub tax_base: f64,
-    pub total_population: u32,
-    pub effective_development: f64,
-    pub active_state_capacity: f64,
-    pub building_levels: f64,
-    /// Cohort maxima (same `ranks` universe) used to scale bounded bars. Each is
-    /// seeded with this country's own value, so its own bar never exceeds 1.
-    pub net_gold_max: f64,
-    pub income_max: f64,
-    pub manpower_max: f64,
-    pub wealth_max: f64,
-    pub tax_base_max: f64,
-    pub effective_development_max: f64,
-    pub active_state_capacity_max: f64,
-    pub building_levels_max: f64,
-    pub monthly_gold: Vec<f64>,
-    pub recent_balance: Vec<f64>,
-    pub historical_tax_base: Vec<f64>,
-    pub historical_population: crate::population::PopulationHistory,
-    pub ranks: CountryOverviewRanks,
-}
-
-/// This country's 1-based ordinal rank for each overview metric among the
-/// countries that own land. `cohort` is the size of that universe and is shared
-/// by every metric (so the UI shows the cohort once rather than repeating it per
-/// row).
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[serde(rename_all = "camelCase")]
-pub struct CountryOverviewRanks {
-    pub cohort: u32,
-    /// How many countries have this country's exact value, with this country.
-    pub ties: CountryOverviewTies,
-    pub net_gold: u32,
-    pub manpower: u32,
-    pub stability: u32,
-    pub prestige: u32,
-    pub government_power: u32,
-    pub income: u32,
-    pub wealth: u32,
-    pub tax_base: u32,
-    pub effective_development: u32,
-    pub active_state_capacity: u32,
-    pub building_levels: u32,
-}
-
-/// The size of the tie at this country's value, for each ranked metric. A value
-/// that one country has is a tie of one.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[serde(rename_all = "camelCase")]
-pub struct CountryOverviewTies {
-    pub net_gold: u32,
-    pub manpower: u32,
-    pub stability: u32,
-    pub prestige: u32,
-    pub government_power: u32,
-    pub income: u32,
-    pub wealth: u32,
-    pub tax_base: u32,
-    pub effective_development: u32,
-    pub active_state_capacity: u32,
-    pub building_levels: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -234,17 +86,6 @@ pub enum DiplomacySubjectType {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase")]
-pub struct CountryMetrics {
-    pub great_power_rank: i32,
-    pub total_state_efficacy: f64,
-    pub active_state_capacity: f64,
-    pub total_population: u32,
-    pub tax_trade_income: f64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[serde(rename_all = "camelCase")]
 pub struct CountryRef {
     pub country: Localized<UiCountryIdx>,
     pub anchor_location_idx: UiLocationIdx,
@@ -252,17 +93,6 @@ pub struct CountryRef {
     /// Resolved coat of arms key for the country's pre-rendered flag.
     pub flag: Option<String>,
     pub color_hex: Srgb,
-    pub is_player: bool,
-}
-
-impl CountryRef {
-    pub fn anchor_location_idx(&self) -> u32 {
-        self.anchor_location_idx.value()
-    }
-
-    pub fn name(&self) -> &str {
-        &self.country.name
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -274,286 +104,20 @@ pub struct MarketRef {
     pub color_hex: Srgb,
 }
 
-/// The people of a market: every location whose market it is, owned or not.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[serde(rename_all = "camelCase")]
-pub struct MarketPeople {
-    pub total: u32,
-    /// People in the market's land that no country owns.
-    pub unowned: u32,
-    pub by_type: crate::population::PopTypePeople,
-}
-
-impl MarketPeople {
-    /// Each pop type's share of the people, in the order of the pop types.
-    pub fn shares(&self) -> [f64; 8] {
-        self.by_type.0.map(|count| {
-            if self.total == 0 {
-                0.0
-            } else {
-                f64::from(count) / f64::from(self.total)
-            }
-        })
-    }
-}
-
-/// A place among all entities of a kind: one plus those above, so a tie shares the
-/// better rank. `tied` counts the entities with the same value, this one too.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[serde(rename_all = "camelCase")]
-pub struct Rank {
-    pub rank: u32,
-    pub tied: u32,
-}
-
-/// A market's ranks among all markets.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[serde(rename_all = "camelCase")]
-pub struct MarketRanks {
-    pub people: Rank,
-    pub market_value: Rank,
-    pub value_per_million: Rank,
-    /// Each pop type's share of the people, in the order of the pop types.
-    pub type_shares: [Rank; 8],
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[serde(rename_all = "camelCase")]
-pub struct BuildingEntry {
-    pub building: Localized<String>,
-    pub level: f64,
-}
-
-#[derive(Debug, Clone)]
-pub(crate) enum ActiveProfileIdentitySource {
-    Country(CountryIdx),
-    Market(MarketId),
-    Location(LocationIdx),
-}
-
-impl Present for ActiveProfileIdentitySource {
+impl Present for MapSubject {
     type Output = ActiveProfileIdentity;
 
     fn present(self, ctx: &LocalizationContext<'_, '_>) -> Self::Output {
         match self {
-            ActiveProfileIdentitySource::Country(idx) => ActiveProfileIdentity::Country {
+            MapSubject::Country(idx) => ActiveProfileIdentity::Country {
                 country: idx.present(ctx),
             },
-            ActiveProfileIdentitySource::Market(id) => ActiveProfileIdentity::Market {
+            MapSubject::Market(id) => ActiveProfileIdentity::Market {
                 market: id.present(ctx),
             },
-            ActiveProfileIdentitySource::Location(idx) => ActiveProfileIdentity::Location {
+            MapSubject::Location(idx) => ActiveProfileIdentity::Location {
                 location: idx.present(ctx),
             },
         }
-    }
-}
-
-/// Workspace entity-header source. Resolves into the full [`EntityHeader`] at the
-/// presentation boundary by joining the localized name with the precomputed
-/// `headline` numerics.
-#[derive(Debug, Clone)]
-pub(crate) struct EntityHeaderSource {
-    pub kind: EntityHeaderKindSource,
-    pub headline: HeadlineStats,
-}
-
-#[derive(Debug, Clone)]
-pub(crate) enum EntityHeaderKindSource {
-    Country(CountryIdx),
-    Market(MarketId),
-}
-
-impl Present for EntityHeaderSource {
-    type Output = EntityHeader;
-
-    fn present(self, ctx: &LocalizationContext<'_, '_>) -> Self::Output {
-        match self.kind {
-            EntityHeaderKindSource::Country(idx) => {
-                let cref = crate::presentation::CountryRefSource { country_idx: idx }.present(ctx);
-                EntityHeader {
-                    kind: EntityKind::Country,
-                    name: cref.country.name,
-                    tag: Some(cref.tag),
-                    flag: cref.flag,
-                    color_hex: cref.color_hex,
-                    anchor_location_idx: cref.anchor_location_idx.value(),
-                    headline: self.headline,
-                }
-            }
-            EntityHeaderKindSource::Market(id) => {
-                let mref = crate::presentation::MarketRefSource { market_id: id }.present(ctx);
-                EntityHeader {
-                    kind: EntityKind::Market,
-                    name: mref.market.name,
-                    tag: None,
-                    flag: None,
-                    color_hex: mref.color_hex,
-                    anchor_location_idx: mref.anchor_location_idx.value(),
-                    headline: self.headline,
-                }
-            }
-        }
-    }
-}
-
-present_dto! {
-    pub(crate) workspace LocationStatsSource<'bump> => pub LocationStats {
-        development: f64,
-        population: u32,
-        control: f64,
-        terrain: String,
-        religion: Option<eu5save::models::ReligionId> => Option<Localized<String>>,
-        raw_material: Option<GoodName<'bump>> => Option<Localized<String>>,
-        tax_base: f64,
-        wealth: f64,
-        rgo_level: f64,
-        market_access: f64,
-    }
-}
-
-#[derive(Debug, Clone)]
-pub(crate) struct BuildingEntrySource {
-    pub building_key: String,
-    pub level: f64,
-}
-
-impl Present for BuildingEntrySource {
-    type Output = BuildingEntry;
-
-    fn present(self, ctx: &LocalizationContext<'_, '_>) -> Self::Output {
-        BuildingEntry {
-            building: crate::presentation::BuildingKeyRef(&self.building_key).present(ctx),
-            level: self.level,
-        }
-    }
-}
-
-present_dto! {
-    pub(crate) workspace LocationPopRowSource => pub LocationPopRow {
-        kind: eu5save::models::PopulationType => String,
-        culture: Option<eu5save::models::CultureId> => Option<Localized<String>>,
-        culture_color_hex: Srgb,
-        religion: eu5save::models::ReligionId => Localized<String>,
-        religion_color_hex: Srgb,
-        size: u32,
-        satisfaction: f64,
-        literacy: f64,
-    }
-}
-
-present_dto! {
-    pub(crate) workspace ReligionShareSource => pub ReligionShare {
-        religion: eu5save::models::ReligionId => Localized<String>,
-        location_count: u32,
-        population: u32,
-        color_hex: Srgb,
-    }
-}
-
-present_dto! {
-    pub(crate) workspace CountryReligionSectionSource => pub CountryReligionSection {
-        religion_breakdown: Vec<ReligionShareSource> => Vec<ReligionShare>,
-    }
-}
-
-present_dto! {
-    pub(crate) workspace MarketMemberCountrySource => pub MarketMemberCountry {
-        country: crate::presentation::CountryRefSource => CountryRef,
-        trade_advantage: f64,
-        trade_capacity: f64,
-    }
-}
-
-present_dto! {
-    pub(crate) workspace SubjectRefSource => pub SubjectRef {
-        entity: crate::presentation::CountryRefSource => CountryRef,
-        subject_type: DiplomacySubjectType,
-        liberty_desire: f64,
-        metrics: CountryMetrics,
-    }
-}
-
-present_dto! {
-    pub(crate) workspace DiplomacySectionSource => pub DiplomacySection {
-        overlord: Option<crate::presentation::CountryRefSource> => Option<CountryRef>,
-        overlord_subject_type: Option<DiplomacySubjectType>,
-        overlord_metrics: Option<CountryMetrics>,
-        subjects: Vec<SubjectRefSource> => Vec<SubjectRef>,
-    }
-}
-
-present_dto! {
-    pub(crate) workspace LocationRowSource => pub LocationRow {
-        location: eu5save::models::LocationIdx => Localized<UiLocationIdx>,
-        development: f64,
-        population: u32,
-        control: f64,
-        tax_base: f64,
-        wealth: f64,
-        owner: Option<crate::presentation::CountryRefSource> => Option<CountryRef>,
-        market: Option<crate::presentation::MarketRefSource> => Option<MarketRef>,
-    }
-}
-
-present_dto! {
-    pub(crate) workspace LocationsSectionSource => pub LocationsSection {
-        locations: Vec<LocationRowSource> => Vec<LocationRow>,
-    }
-}
-
-present_dto! {
-    pub(crate) workspace LocationHeaderSource => pub LocationHeader {
-        location: eu5save::models::LocationIdx => Localized<UiLocationIdx>,
-        owner: Option<crate::presentation::CountryRefSource> => Option<CountryRef>,
-        market: Option<crate::presentation::MarketRefSource> => Option<MarketRef>,
-    }
-}
-
-present_dto! {
-    pub(crate) workspace LocationProfileSource<'bump> => pub LocationProfile {
-        header: LocationHeaderSource => LocationHeader,
-        stats: LocationStatsSource<'bump> => LocationStats,
-        buildings: Vec<BuildingEntrySource> => Vec<BuildingEntry>,
-        population_profile: Vec<LocationPopRowSource> => Vec<LocationPopRow>,
-    }
-}
-
-present_dto! {
-    /// `cohort` is the number of markets that the ranks count.
-    pub(crate) workspace MarketProfileSource => pub MarketProfile {
-        center_id: u32,
-        header: EntityHeaderSource => EntityHeader,
-        market_value: f64,
-        people: MarketPeople,
-        value_per_million: f64,
-        ranks: MarketRanks,
-        cohort: u32,
-        owner_country: Option<crate::presentation::CountryRefSource> => Option<CountryRef>,
-        location_market_access: Vec<f64>,
-        location_market_attraction: Vec<f64>,
-        member_countries: Vec<MarketMemberCountrySource> => Vec<MarketMemberCountry>,
-    }
-}
-
-present_dto! {
-    pub(crate) workspace CountryProfileSource => pub CountryProfile {
-        header: EntityHeaderSource => EntityHeader,
-        overview: CountryOverviewSection,
-        religion: CountryReligionSectionSource => CountryReligionSection,
-        locations: LocationsSectionSource => LocationsSection,
-        diplomacy: DiplomacySectionSource => DiplomacySection,
-    }
-}
-
-present_dto! {
-    pub(crate) workspace CountryPopulationProfileSource => pub CountryPopulationProfile {
-        type_profile: Vec<PopulationTypeProfileRow>,
-        rank_totals: Vec<PopulationRankSegment>,
-        sankey_rows: Vec<LocationPopRowSource> => Vec<LocationPopRow>,
     }
 }

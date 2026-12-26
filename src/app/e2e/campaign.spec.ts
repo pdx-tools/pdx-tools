@@ -50,7 +50,7 @@ async function expectEu5Date(page: Page, date: string) {
 
 async function expectFranceSelection(page: Page) {
   const inset = page.getByRole("region", { name: "Inset" });
-  await expect(inset.getByRole("img", { name: "France flag" })).toBeVisible();
+  await expect(inset.getByRole("heading", { level: 1, name: "France" })).toBeVisible();
 }
 
 // The list closes only after a save opens, and stays open when the save fails.
@@ -267,12 +267,11 @@ test("EU5 campaign steps keep the view and recover from an invalid save", async 
   await expect(religion).toHaveAccessibleName("Map mode: Religion");
 
   // A page opened from a table is of a row in this save, so another save closes it.
-  await selectMapMode(page, "Political");
   const inset = page.getByRole("region", { name: "Inset" });
   const world = inset.getByRole("button", { name: "World", exact: true });
   await world.click();
   await expect(world).toBeHidden();
-  await inset.locator("tbody tr").first().locator("td[data-exact]").first().click();
+  await inset.locator("tbody [data-row-name]").first().click();
   await expect(world).toBeVisible();
   await openListedSave(page, "debug-1.4.eu5");
   await expectEu5Date(page, "1 September 1339");

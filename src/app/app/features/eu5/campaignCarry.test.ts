@@ -8,7 +8,8 @@ const carry = (extra: Partial<Eu5Carry> = {}): Eu5Carry => ({
   viewport: null,
   insetOpen: true,
   mapNames: true,
-  selection: null,
+  filter: [],
+  focusedLocation: null,
   ...extra,
 });
 

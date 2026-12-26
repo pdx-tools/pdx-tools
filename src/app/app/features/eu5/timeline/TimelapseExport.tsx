@@ -10,6 +10,7 @@ import {
   useEu5Timelapse,
 } from "../store";
 import type { MapHistoryValue } from "../history/MapHistory";
+import { modeFileName } from "../plate/modeConfig";
 import type { WorldSilhouette } from "@/features/timeline/worldSilhouette";
 
 /** The EU5 map is the whole 2:1 grid. */
@@ -57,8 +58,6 @@ export function SavedDateExport({
   const mapMode = useEu5MapMode();
   const { start, end } = controller.timeline;
   const dates = history.frames;
-  // The film shows one map mode, so the file has its name: `rgoLevel` is `rgo-level`.
-  const modeName = mapMode.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
   const plan = (options: TimelapseOptions) => {
     const { seconds, bytes } = savedDatePlan({ dates, options });
     return { span: `${dates} ${dates === 1 ? "saved date" : "saved dates"}`, seconds, bytes };
@@ -69,7 +68,7 @@ export function SavedDateExport({
       controller={controller}
       timelapse={timelapse}
       mapViewport={mapViewport}
-      fileName={`${playthroughName}-${modeName}-${start.year}-${end.year}`}
+      fileName={`${playthroughName}-${modeFileName(mapMode)}-${start.year}-${end.year}`}
       plan={plan}
       world={WORLD}
       record={history.record}

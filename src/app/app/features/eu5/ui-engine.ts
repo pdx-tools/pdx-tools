@@ -1,5 +1,5 @@
 import type { MapTheme } from "@/components/atlas/colorScheme";
-import type { CarriedSelection, Eu5Carry } from "./campaignCarry";
+import type { Eu5Carry } from "./campaignCarry";
 import type { OverlayReply } from "./workers/game/game-module";
 import type { LocationClickChangeEvent, CanvasPoint } from "@/features/map/map-module";
 import type {
@@ -41,8 +41,8 @@ import { eu5SaveFileUrl } from "./store/types";
 import type { Eu5ParsedSave, Eu5SaveData, Eu5SaveInput } from "./store/types";
 import { download } from "@/lib/download";
 import type { DownloadProgress } from "@/lib/download";
-import type { MapMode, WorldSummary, Eu5DateComponents, Eu5PlayerData } from "@/wasm/wasm_eu5";
-import type { WasmViewportInsets } from "@/wasm/wasm_pdx_map";
+import type { MapMode, Eu5DateComponents, Eu5PlayerData, LastingFilter } from "@/wasm/wasm_eu5";
+import type { WasmCameraView, WasmViewportInsets } from "@/wasm/wasm_pdx_map";
 import { log } from "@/lib/log";
 import { toPlaythroughId } from "@/features/campaign/types";
 import type { PlaythroughId } from "@/features/campaign/types";
@@ -162,7 +162,6 @@ export interface AppState {
 }
 
 export type AppStateListener = (state: AppState) => void;
-export type AppStateSelector<T> = (state: AppState) => T;
 
 export interface AppTriggers {
   connectMapFrames(id: string, port: MessagePort | null): Promise<void>;
@@ -178,8 +177,8 @@ export interface AppTriggers {
   clearOverlay(token: number): Promise<void>;
   /** Send map clicks to `onClick`, and ignore hover and box select. Null ends this. */
   setInputGate(onClick: ((event: LocationClickChangeEvent) => void) | null): Promise<void>;
-  /** The selection by values that the next save of the campaign can find. */
-  getCarriedSelection(): Promise<CarriedSelection | null>;
+  /** The filter by values that the next save of the campaign can find. */
+  getLastingFilter(): Promise<LastingFilter>;
   restoreCampaignView(carry: Eu5Carry): Promise<void>;
   selectMapMode(mode: MapMode): Promise<void>;
   /**
@@ -216,6 +215,10 @@ export interface AppTriggers {
   /** Show the whole map. */
   fitWholeMap(): void;
   jumpToLocation(locationIdx: number, insets: WasmViewportInsets): Promise<void>;
+  /** Where the map looks, for the way back from a jump. */
+  mapView(): Promise<WasmCameraView>;
+  /** Undo the jumps since `view`. The map stays where it is if the reader has moved it since. */
+  returnToView(view: WasmCameraView): Promise<void>;
   /** Frame the focused location, else the main land of the selection. */
   frameSubject(insets: WasmViewportInsets): Promise<void>;
   /** Bring the point of the canvas a press was at into the clear area, unless it is there already. */
@@ -307,9 +310,10 @@ export class Eu5UIEngine implements AppEngine {
     this.gameInstance.onSelectionUpdate((data, gradient, cause) => {
       this.updateState((state) => ({
         selectionState: data,
-        selectionRevision: state.selectionRevision + 1,
-        // The timeline keeps the selected entity, so the panel keeps its place.
-        userSelectionRevision: state.userSelectionRevision + (cause?.kind === "timeline" ? 0 : 1),
+        selectionRevision:
+          state.selectionRevision + (cause?.kind === "view" && !cause.hasNewLand ? 0 : 1),
+        // A new date or map mode keeps the selected entity, so the panel keeps its place.
+        userSelectionRevision: state.userSelectionRevision + (cause?.kind === "view" ? 0 : 1),
         selectionPress: cause?.kind === "press" ? cause.at : null,
         mapModeGradient: gradient ?? null,
       }));
@@ -341,7 +345,7 @@ export class Eu5UIEngine implements AppEngine {
     stopOverlay: () => this.gameInstance.stopOverlay(),
     clearOverlay: (token) => this.gameInstance.clearOverlay(token),
     setInputGate: (onClick) => this.gameInstance.setInputGate(onClick),
-    getCarriedSelection: () => this.gameInstance.getCarriedSelection(),
+    getLastingFilter: () => this.gameInstance.getLastingFilter(),
     restoreCampaignView: async (carry) => {
       const restored = await this.gameInstance.restoreCampaignView(carry);
       this.updateState((state) => ({
@@ -380,6 +384,8 @@ export class Eu5UIEngine implements AppEngine {
     zoomMap: (point, steps) => this.gameInstance.zoomAbout(point.x, point.y, steps),
     fitWholeMap: () => this.gameInstance.fitMap(),
     jumpToLocation: (locationIdx, insets) => this.gameInstance.jumpToLocation(locationIdx, insets),
+    mapView: () => this.gameInstance.mapView(),
+    returnToView: (view) => this.gameInstance.returnToView(view),
     frameSubject: (insets) => this.gameInstance.frameSubject(insets),
     revealPress: (at, insets) => this.gameInstance.revealPress(at, insets),
     fitWorldRect: (rect) => this.gameInstance.fitWorldRect(rect),
@@ -809,7 +815,6 @@ export type OpenedSave = {
   multiplayer: boolean;
   /** Human players in save order. Empty for observer games. */
   players: Eu5PlayerData[];
-  world: WorldSummary;
 };
 
 /**
@@ -845,6 +850,5 @@ export async function openEngine(
     playthroughName: metadata.playthroughName,
     multiplayer: metadata.multiplayer,
     players: metadata.players,
-    world: metadata.world,
   };
 }
