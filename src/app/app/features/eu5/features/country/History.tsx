@@ -9,16 +9,17 @@ import type { CampaignSaves } from "../../history/useCampaignSeries";
 import { change, Facts, figure, Say, Section, Series, useKept } from "../../panel";
 import type { Form, SeriesLine } from "../../panel";
 import { useEu5SaveDate, useEu5Timeline } from "../../store";
-import { NONE, recordedYears, useTables } from "../../tables";
+import { NONE, recordedYears, recordIn, useTables } from "../../tables";
 import type { CountryTab } from "./CountryPanel";
-import { expensesOf, landJumps, locationsByYear } from "./figures";
+import { civilWarSince, expensesOf, landJumps, locationsByYear } from "./figures";
 import { useLandMoves } from "./parts";
 
-const oneLine = (name: string, values: number[]) => [{ name, values }];
+const oneLine = (name: string, values: (number | null)[]) => [{ name, values }];
 
 /** How the country got here: what the save records of it, and with a campaign what its saves do */
 export function History({ world, row, detail }: CountryTab & { detail: CountryDetail }) {
-  const recorded = useTables("records")?.records;
+  const tables = useTables("records", "wars");
+  const { countries } = world;
   const moves = useLandMoves(world, row);
   const saves = useCampaignSaves();
   const saveDate = useEu5SaveDate();
@@ -27,11 +28,15 @@ export function History({ world, row, detail }: CountryTab & { detail: CountryDe
   const [wanted, setWanted] = useKept("History", "");
 
   const records = useMemo(() => {
-    if (!recorded || !moves) return [];
-    const from = recorded.offsets[row];
-    const to = recorded.offsets[row + 1];
+    if (!tables || !moves) return [];
+    const { records: recorded, wars } = tables;
+    // In a civil war the game records the people and the tax base of both sides for each.
+    const split = civilWarSince(wars, countries.rebel, row);
+    const sampled = recordedYears(recorded, [row]).filter((year) => year <= split);
     // The game writes a sample on the first day of each year.
-    const years = recordedYears(recorded, [row]).map(startOfYear);
+    const years = sampled.map(startOfYear);
+    const valuesOf = (figure: "people" | "taxBase") =>
+      sampled.map((year) => recordIn(recorded, figure, row, year));
     const months = detail.monthlyIncome.map((_, i) =>
       dayNumber(addMonths(saveDate, i - detail.monthlyIncome.length + 1)),
     );
@@ -42,13 +47,13 @@ export function History({ world, row, detail }: CountryTab & { detail: CountryDe
         name: "Population",
         at: years,
         form: "people",
-        lines: oneLine("Population", [...recorded.people.subarray(from, to)]),
+        lines: oneLine("Population", valuesOf("people")),
       },
       {
         name: "Tax base",
         at: years,
         form: "ducats",
-        lines: oneLine("Tax base", [...recorded.taxBase.subarray(from, to)]),
+        lines: oneLine("Tax base", valuesOf("taxBase")),
       },
       {
         name: "Income",
@@ -74,7 +79,7 @@ export function History({ world, row, detail }: CountryTab & { detail: CountryDe
     return plots
       .filter(({ at }) => at.length > 1)
       .map(({ name, ...plot }): [string, ReactNode] => [name, <Series key={name} {...plot} />]);
-  }, [recorded, moves, saveDate, start, detail, row]);
+  }, [tables, countries, moves, saveDate, start, detail, row]);
 
   const views = new Map(records);
   const plots = saves ? countryPlots : [];
@@ -93,7 +98,7 @@ export function History({ world, row, detail }: CountryTab & { detail: CountryDe
           waiting={<div className="h-[132px]" />}
           failed={<Say>Could not read the other saves of this campaign.</Say>}
         >
-          <CampaignChart saves={saves} plot={plot} id={world.countries.id[row]} />
+          <CampaignChart saves={saves} plot={plot} id={countries.id[row]} />
         </CampaignBoundary>
       )}
     </Section>

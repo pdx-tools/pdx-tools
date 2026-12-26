@@ -1,12 +1,12 @@
 import { Fragment, useMemo } from "react";
 import type { ReactNode } from "react";
-import { dayNumber } from "@/features/timeline/date";
+import { dayNumber, DAYS_PER_YEAR } from "@/features/timeline/date";
 import type { CountryDetail } from "@/wasm/wasm_eu5";
 import { DataTable, NameLink, Swatch, useOpen } from "../../panel";
 import type { Column } from "../../panel";
 import { landOf, NONE, POP_TYPES, popGroups, useTables, worldScope } from "../../tables";
 import type { CountryLand, PopGroup, Tables } from "../../tables";
-import { useEu5GroupSave, useEu5Timeline } from "../../store";
+import { useEu5GroupSave, useEu5SaveDate, useEu5Timeline } from "../../store";
 import { useEu5Trigger } from "../../useEu5Trigger";
 import { landHistory, lastMoves } from "./figures";
 import type { BuildingKind, LandHistory } from "./figures";
@@ -41,19 +41,23 @@ export type LandMoves = LandHistory & {
   isDated: boolean;
 };
 
+/** Land that came within so many years is recent. */
+export const RECENT_YEARS = 10;
+
 /** Undefined until the owners are read */
 export function useLandMoves({ countries, locations }: World, row: number): LandMoves | undefined {
   const ownership = useTables("ownership")?.ownership;
   const start = dayNumber(useEu5Timeline().start);
+  const recent = Math.max(start, dayNumber(useEu5SaveDate()) - RECENT_YEARS * DAYS_PER_YEAR);
   return useMemo(() => {
     if (!ownership) return undefined;
     if (ownership.day.length === 0) {
       const { gained, lost } = lastMoves({ countries, locations }, row);
-      return { isDated: false, gained, lost, given: [], taken: new Map(), changes: [] };
+      return { isDated: false, gained, lost, given: [], recent: null, changes: [] };
     }
     const isSubject = (other: number) => countries.overlord[other] === row;
-    return { isDated: true, ...landHistory(ownership, row, start, isSubject) };
-  }, [ownership, countries, locations, row, start]);
+    return { isDated: true, ...landHistory(ownership, row, start, isSubject, recent) };
+  }, [ownership, countries, locations, row, start, recent]);
 }
 
 /** The scope line: what there is of these, with dots between them */

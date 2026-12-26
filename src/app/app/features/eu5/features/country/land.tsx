@@ -301,7 +301,7 @@ const CONTROL: Axis<Place> = {
   value: (place) => place.control,
 };
 const EQUAL_LOSS: Curves<Place> = {
-  label: "Lost dev.",
+  label: "Uncontrolled dev.",
   form: "amount",
   value: lost,
   y: (value, development) => 1 - value / development,

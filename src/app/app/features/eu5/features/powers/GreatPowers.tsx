@@ -186,6 +186,9 @@ function chartOf(
   const isLarge = isCrowd || isSelection;
   const isMain = (r: Power) => r.isGreatPower || (groupSave && r.player !== "") || r === own;
   const main = isCrowd ? rows.filter(isMain) : rows;
+  // The axes begin low enough for each country that the key names.
+  const least = (value: (r: Power) => number | null) =>
+    Math.min(...[...(isCrowd ? main : []), ...(own ? [own] : [])].map((r) => value(r) || Infinity));
   const richest = main.reduce((most, r) => Math.max(most, r.income ?? 0), 0);
   // A computer's country takes no place from a player's name.
   const names = [
@@ -199,7 +202,12 @@ function chartOf(
     form: "people",
     log: true,
     value: (r) => r.people,
-    min: isLarge ? axisFloor(PEOPLE_FLOOR, own?.people) : undefined,
+    min: isLarge
+      ? axisFloor(
+          PEOPLE_FLOOR,
+          least((r) => r.people),
+        )
+      : undefined,
   };
   const y: Axis<Power> = {
     label: "Income last month",
@@ -208,7 +216,12 @@ function chartOf(
     form: "ducats",
     log: true,
     value: (r) => r.income,
-    min: isLarge ? axisFloor(LOW_INCOME, own?.income) : undefined,
+    min: isLarge
+      ? axisFloor(
+          LOW_INCOME,
+          least((r) => Math.max(0, r.income ?? 0)),
+        )
+      : undefined,
   };
   return {
     x,

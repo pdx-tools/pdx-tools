@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { dayNumber, DAYS_PER_YEAR, yearOf } from "@/features/timeline/date";
+import { yearOf } from "@/features/timeline/date";
 import type { MapMode } from "@/wasm/wasm_eu5";
 import {
   Columns,
@@ -10,7 +10,7 @@ import {
   useSet,
   Waiting,
 } from "../../panel";
-import { useEu5MapMode, useEu5SaveDate, useEu5Timeline } from "../../store";
+import { useEu5MapMode, useEu5Timeline } from "../../store";
 import { NONE, UNKNOWN, useTables } from "../../tables";
 import type { TableName, Tables } from "../../tables";
 import { lost } from "../land/measures";
@@ -19,7 +19,7 @@ import type { CountryTab } from "./CountryPanel";
 import { mainReligions, ownLevels, placesOf, provincesOf } from "./figures";
 import type { Move, Place } from "./figures";
 import { ControlScatter, fewLevels, LAYOUTS, placeColumns, provinceColumns } from "./land";
-import { useLandMoves } from "./parts";
+import { RECENT_YEARS, useLandMoves } from "./parts";
 import type { LandMoves, World } from "./parts";
 
 /** The tables that the columns of a map need */
@@ -68,7 +68,7 @@ function Locations({
       {places.length > 0 && (
         <Columns>
           {chart === "rgo" && <RgoChart locations={locations} places={places} />}
-          {chart === "control" && <ControlChart places={places} taken={moves.taken} />}
+          {chart === "control" && <ControlChart places={places} recent={moves.recent} />}
           <DataTable
             rows={places}
             subject="location"
@@ -97,15 +97,19 @@ function RgoChart({ locations, places }: Pick<World, "locations"> & { places: re
   return <RgoScatter locations={locations} rows={made} label={label} />;
 }
 
-function ControlChart({ places, taken }: { places: readonly Place[]; taken: LandMoves["taken"] }) {
-  const today = dayNumber(useEu5SaveDate());
+function ControlChart({
+  places,
+  recent,
+}: {
+  places: readonly Place[];
+  recent: LandMoves["recent"];
+}) {
   const keys = useMemo(() => {
     // A place without a ring would pass for one that was held longer.
-    if ([...taken.values()].includes(NONE)) return [];
-    const recent = today - 10 * DAYS_PER_YEAR;
-    const has = ({ row }: Place) => (taken.get(row) ?? -Infinity) > recent;
-    return [{ label: "Owned under 10 years", has, mark: "ring" as const }];
-  }, [taken, today]);
+    if (!recent) return [];
+    const has = ({ row }: Place) => recent.has(row);
+    return [{ label: `Owned under ${RECENT_YEARS} years`, has, mark: "ring" as const }];
+  }, [recent]);
   // Those furthest along the curves, on every map: the places with the most tax stand in the crowd.
   const label = useMemo(() => {
     const named: Place[] = [];

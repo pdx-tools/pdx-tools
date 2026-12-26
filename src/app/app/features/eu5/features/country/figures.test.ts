@@ -20,11 +20,15 @@ it("counts land by who had it then and who has it now", () => {
     [4, 140, 1],
     [5, 0, 0], // given to a subject
     [5, 150, 2],
+    [6, 0, 1], // taken long ago, and again from rebels
+    [6, 20, 0],
+    [6, 160, 3],
+    [6, 170, 0],
   ];
   const column = (i: number) => Uint32Array.from(history, (row) => row[i]);
   const tables = {
     countries: { overlord: Uint32Array.of(NONE, NONE, 0, NONE) },
-    locations: { owner: Uint32Array.of(0, 0, 0, 0, 1, 2) },
+    locations: { owner: Uint32Array.of(0, 0, 0, 0, 1, 2, 0) },
     ownership: { location: column(0), day: column(1), owner: column(2) },
   } as unknown as Tables;
 
@@ -32,8 +36,8 @@ it("counts land by who had it then and who has it now", () => {
   expect([...gained]).toEqual([1, 1, 0, 0]);
   expect([...lost]).toEqual([1, 1, 0, 0]);
   expect([...apart]).toEqual([-1, 0, 1, 0]);
-  expect(landHistory(tables.ownership, 0, 0, (row) => row === 2)).toMatchObject({
-    gained: [{ row: 1, locations: 3, days: [150, 50, NONE] }],
+  expect(landHistory(tables.ownership, 0, 0, (row) => row === 2, 100)).toMatchObject({
+    gained: [{ row: 1, locations: 4, days: [150, 50, NONE, 20] }],
     lost: [{ row: 3, locations: 1, days: [130] }],
     given: [{ row: 2, locations: 1, days: [150] }],
   });

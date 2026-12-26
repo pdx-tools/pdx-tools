@@ -25,12 +25,16 @@ import type { CountryTab, DetailTab } from "./CountryPanel";
 import { tiesOf, warsOf } from "./figures";
 import type { Tie } from "./figures";
 import type { World } from "./parts";
-import { SubjectColumns } from "./SubjectColumns";
+import { subjectBlocks, SubjectColumns } from "./SubjectColumns";
 
 export function DiplomacyTab({ world, row, detail }: DetailTab) {
   useSet("country", row);
   const tables = useTables("wars");
   const wars = useMemo(() => (tables ? warsOf(tables.wars, row) : []), [tables, row]);
+  const blocks = useMemo(
+    () => subjectBlocks(world, row, detail?.subjects ?? []),
+    [world, row, detail],
+  );
   if (!detail || !tables) return <Waiting title="Relations" rows={5} />;
 
   const { countries } = world;
@@ -58,8 +62,9 @@ export function DiplomacyTab({ world, row, detail }: DetailTab) {
       ]}
     />
   );
-  const chart = subjects.length > 0 && (
-    <SubjectColumns world={world} overlord={row} subjects={subjects} />
+  // Of subjects that are all too small for a name, the table says more.
+  const chart = blocks.named > 0 && (
+    <SubjectColumns own={countries.refs[row].country.name} blocks={blocks} />
   );
   const table = subjects.length > 0 && <Subjects world={world} subjects={subjects} />;
   if (chart && wars.length === 0)

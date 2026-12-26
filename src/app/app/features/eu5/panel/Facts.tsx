@@ -139,7 +139,7 @@ interface LedgerEntry {
 export interface LedgerSide {
   title: string;
   rows: LedgerEntry[];
-  /** More than the rows add up to, when the save does not name the rest; that is Other. */
+  /** What the rows leave of it is Other. In some saves they add up to more, which leaves nothing. */
   total?: number;
   /** Figures under the total that are no part of it */
   after?: { label: string; value: number }[];
@@ -166,7 +166,7 @@ function ledgerRows({ rows, total }: LedgerSide): {
     .filter((row) => row.value !== 0 || row.always)
     .sort((a, b) => (b.value ?? 0) - (a.value ?? 0));
   const left = whole - named;
-  const rest = Math.abs(left) > Math.max(DUST, whole * DUST_SHARE) ? left : 0;
+  const rest = left > Math.max(DUST, whole * DUST_SHARE) ? left : 0;
   return { whole, rest, rows: rest === 0 ? sorted : [...sorted, { label: "Other", value: rest }] };
 }
 

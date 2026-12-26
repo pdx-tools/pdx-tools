@@ -29,7 +29,6 @@ export function Income({
   return (
     <ShadedGrid
       title="Countries"
-      help="Other includes tariffs, tribes and Cossacks."
       measure="% of income"
       rows={rows}
       cols={cols}

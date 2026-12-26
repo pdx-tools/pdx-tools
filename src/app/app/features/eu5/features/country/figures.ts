@@ -1,4 +1,4 @@
-import { DAYS_PER_YEAR } from "@/features/timeline/date";
+import { DAYS_PER_YEAR, yearOf } from "@/features/timeline/date";
 import type { CountryDetail, Relation, RelationKind, War } from "@/wasm/wasm_eu5";
 import { averagePrices, inOneRealm, NONE, POP_TYPES, sumBy } from "../../tables";
 import type { PopGroup, Tables } from "../../tables";
@@ -252,8 +252,8 @@ export interface LandHistory {
   lost: Move[];
   /** Owned at any time, and a subject has it now */
   given: Move[];
-  /** The day on which each location was taken, or `NONE`, for those not owned throughout */
-  taken: Map<number, number>;
+  /** The locations that someone else had on the day `recent`. Null where the save leaves a day out. */
+  recent: ReadonlySet<number> | null;
   /** Changes in the number of locations, oldest first, then those of day `NONE` */
   changes: { day: number; by: 1 | -1 }[];
 }
@@ -272,14 +272,18 @@ export function landHistory(
   /** The first day of the timeline */
   start: number,
   isSubject: (row: number) => boolean,
+  recent: number,
 ): LandHistory {
   const gained = new Map<number, Move>();
   const lost = new Map<number, Move>();
   const given = new Map<number, Move>();
-  const taken = new Map<number, number>();
+  const newly = new Set<number>();
+  let isDated = true;
   const changes: LandHistory["changes"] = [];
   for (let first = 0, end = 0; first < location.length; first = end) {
-    // The last entries with which the country took the land and left it
+    // The first entry with which the country took the land, and the last ones with
+    // which it took and left it. A revolt that it put down is no new land.
+    let entered = -1;
     let took = -1;
     let left = -1;
     for (end = first; end < location.length && location[end] === location[first]; end++) {
@@ -287,15 +291,23 @@ export function landHistory(
       if ((owner[end] === country) === holds) continue;
       changes.push({ day: day[end], by: holds ? -1 : 1 });
       if (holds) left = end;
-      else took = end;
+      else {
+        took = end;
+        if (entered < 0) entered = end;
+      }
     }
     if (took < 0) continue;
     // Land whose first owner came later was empty at the start.
     const wasOwn = day[first] === start && owner[first] === country;
     const now = owner[end - 1];
     if (now === country) {
-      if (!wasOwn) addMove(gained, took > first ? owner[took - 1] : NONE, day[took]);
-      if (day[took] > start) taken.set(location[first], day[took]);
+      if (!wasOwn) addMove(gained, entered > first ? owner[entered - 1] : NONE, day[entered]);
+      let before = NONE;
+      for (let i = first; i < end; i++) {
+        if (day[i] === NONE) isDated = false;
+        else if (day[i] <= recent) before = owner[i];
+      }
+      if (before !== country) newly.add(location[first]);
     } else if (isSubject(now)) addMove(given, now, day[left]);
     else addMove(lost, owner[left], day[left]);
   }
@@ -304,7 +316,7 @@ export function landHistory(
     gained: listed(gained),
     lost: listed(lost),
     given: listed(given),
-    taken,
+    recent: isDated ? newly : null,
     changes: changes.sort((a, b) => a.day - b.day),
   };
 }
@@ -387,6 +399,23 @@ export const expensesOf = ({
     const left = balance.at(i - income.length);
     return left === undefined ? null : ducats - left;
   });
+
+/** The year in which the civil war that a country is in began. Infinity without one. */
+export function civilWarSince(
+  wars: readonly War[],
+  rebel: ArrayLike<number>,
+  country: number,
+): number {
+  const war = wars.find(({ end, attacker, defender }) => {
+    const leaders = [attacker.leader, defender.leader];
+    return (
+      end === undefined &&
+      leaders.includes(country) &&
+      leaders.some((leader) => leader !== undefined && rebel[leader] === 1)
+    );
+  });
+  return war ? yearOf(war.start) : Infinity;
+}
 
 /** The wars that a country fought in, those that cost it the most men first */
 export const warsOf = (wars: readonly War[], country: number): OwnWar[] =>

@@ -139,8 +139,8 @@ export function playerWars(wars: readonly War[], isPlayer: (row: number) => bool
 }
 
 /**
- * The ranks worth following across saves: of countries that were great powers
- * at more than half of the dates, and of the own country. Best today first.
+ * The ranks worth following across saves: of the great powers of the first and
+ * the last date, and of the own country. Best today first.
  */
 export function lastingPowers<L extends { id: number; values: readonly (number | null)[] }>(
   lines: readonly L[],
@@ -148,9 +148,10 @@ export function lastingPowers<L extends { id: number; values: readonly (number |
 ): L[] {
   const today = ({ values }: L) => values.at(-1) ?? Infinity;
   return lines
-    .filter(({ id, values }) => {
-      const dates = values.filter((rank) => rank !== null && rank <= GREAT_POWERS).length;
-      return id === own || dates > values.length / 2;
-    })
+    .filter(
+      ({ id, values }) =>
+        id === own ||
+        [values[0], values.at(-1)].some((rank) => rank != null && rank <= GREAT_POWERS),
+    )
     .sort((a, b) => (today(a) < today(b) ? -1 : 1));
 }

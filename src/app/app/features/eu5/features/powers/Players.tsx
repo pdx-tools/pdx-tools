@@ -7,6 +7,7 @@ import {
   DataTable,
   Panel,
   PanelWaiting,
+  PEOPLE_FLOOR,
   PlayedCountry,
   playedText,
   Scatter,
@@ -24,6 +25,7 @@ import {
   recordedYears,
   UNKNOWN,
   useTables,
+  worldScope,
 } from "../../tables";
 import type { Scope, Tables, Transfer } from "../../tables";
 import { effectiveColumn, incomeColumn, nameColumn, peopleColumn, pointsColumn } from "./columns";
@@ -104,6 +106,7 @@ const people: Axis<PlayerPower> = {
   noun: "people",
   form: "people",
   log: true,
+  min: PEOPLE_FLOOR,
   value: (r) => r.people,
 };
 
@@ -135,7 +138,7 @@ function PlayedPowers({
   // The dated owners begin with the campaign.
   const since = Math.max(year - YEARS, start.year);
 
-  const { rows, income, wars, change, figures } = useMemo(() => {
+  const { rows, world, income, wars, change, figures } = useMemo(() => {
     const played = powersOf(tables.countries, landOf(tables, scope), scope);
     // So does the record: the first sample of the player who has the most.
     const [first = 0] = recordedYears(
@@ -147,21 +150,28 @@ function PlayedPowers({
       tables.ownership.location.length > 0
         ? landMoves(tables, Math.max(startOfYear(since), dayNumber(start)))
         : null;
-    const rows = played.map((r): PlayerPower => ({
+    const withChange = (r: Power): PlayerPower => ({
       ...r,
       taxBase: recordChange(tables.records, "taxBase", r.row, from, year)?.ratio ?? null,
       gained: moves && moves.gained[r.row],
       lost: moves && moves.lost[r.row],
       net: moves && moves.gained[r.row] - moves.lost[r.row],
       apart: moves && moves.apart[r.row],
-    }));
+    });
+    const rows = played.map(withChange);
+    const everywhere = worldScope(tables.locations);
+    const world = powersOf(tables.countries, landOf(tables, everywhere), everywhere).map(
+      withChange,
+    );
     const isPlayer = new Set(rows.map(({ row }) => row));
     const change: Axis<PlayerPower> = {
       label: `Tax base change since ${from}`,
       short: "Tax base",
       form: "percent",
       signed: true,
-      value: (r) => r.taxBase,
+      bounded: true,
+      // A small country's tax base can double with one location.
+      value: (r) => (isPlayer.has(r.row) || r.people >= PEOPLE_FLOOR ? r.taxBase : null),
     };
     const figures: Figures = moves
       ? {
@@ -189,6 +199,7 @@ function PlayedPowers({
         };
     return {
       rows,
+      world,
       income: incomeSources(
         tables.countries,
         rows.map(({ row }) => row),
@@ -210,6 +221,7 @@ function PlayedPowers({
           body: (
             <Countries
               rows={rows}
+              world={world}
               change={change}
               figures={figures}
               countries={countries}
@@ -250,12 +262,14 @@ interface Figures {
 
 function Countries({
   rows,
+  world,
   change,
   figures: { x, keys, columns, help, sort, transfers, since, transfersHelp },
   countries,
   scope,
 }: {
   rows: PlayerPower[];
+  world: PlayerPower[];
   change: Axis<PlayerPower>;
   figures: Figures;
   countries: Tables["countries"];
@@ -282,6 +296,7 @@ function Countries({
           name={nameOf}
           x={x}
           y={change}
+          world={world}
           keys={keys}
           label={label}
           open={open.country}

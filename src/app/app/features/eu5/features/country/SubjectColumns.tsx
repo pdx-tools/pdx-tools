@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { cx } from "class-variance-authority";
 import { focusRing } from "@/components/game/focusRing";
 import { formatInt } from "@/lib/format";
@@ -31,19 +31,55 @@ const whole = (share: number) =>
 const block = "[--block:color-mix(in_srgb,var(--mark)_60%,var(--paper-2))]";
 const figureText = "font-game-num text-[13px] leading-4 font-semibold tabular-nums";
 
+/** What the columns draw, and how many subjects are large enough there to have a name */
+export function subjectBlocks(
+  { countries, land }: World,
+  overlord: number,
+  subjects: readonly Subject[],
+) {
+  // Of nothing there is no share.
+  const measures = [
+    { name: "Eff. dev.", of: land.effective },
+    { name: "Income", of: countries.income },
+    { name: "Max manpower", of: countries.maxManpower },
+    { name: "Regulars", of: countries.regulars, note: "no levies" },
+  ].filter(({ of }) => of[overlord] > 0);
+  const all = subjects
+    .map((subject) => ({
+      ...subject,
+      row: subject.country,
+      name: countries.refs[subject.country].country.name,
+      shares: measures.map(({ of }) => of[subject.country] / of[overlord]),
+    }))
+    // As the table is at first
+    .sort((a, b) => land.effective[b.row] - land.effective[a.row]);
+  const sums = measures.map((_, i) => all.reduce((sum, { shares }) => sum + shares[i], 0));
+  const high = Math.min(MOST, Math.max(1, ...sums));
+  const [large, small] = [true, false].map((isLarge) =>
+    all.filter(({ shares }) => Math.max(...shares) * HEIGHT >= (LINE + 1) * high === isLarge),
+  );
+  const parts = [...large, ...small];
+  // Where each part ends in each column, from the ground
+  const ends = measures.map((_, i) => {
+    let end = 0;
+    return [0, ...parts.map(({ shares }) => (end += shares[i]))];
+  });
+  // One alone is as well a block of its own.
+  return { measures, parts, ends, named: small.length > 1 ? large.length : parts.length, high };
+}
+
 /**
  * The subjects of a country on each other, beside what it has itself: a column for each
  * measure, all in one order, with a band from column to column for each subject. The pale
  * ground is the overlord's own. The small ones, which no column has room to name, are one block.
  */
 export function SubjectColumns({
-  world: { countries, land },
-  overlord,
-  subjects,
+  own,
+  blocks,
 }: {
-  world: World;
-  overlord: number;
-  subjects: readonly Subject[];
+  /** The overlord's name */
+  own: string;
+  blocks: ReturnType<typeof subjectBlocks>;
 }) {
   const open = useOpen();
   const map = usePanelMap();
@@ -52,45 +88,14 @@ export function SubjectColumns({
   const litRow = useLitRow("country");
   const [onOthers, setOnOthers] = useState(false);
   const [byTouch, setByTouch] = useState(false);
-  const { name: own } = countries.refs[overlord].country;
 
-  const { measures, parts, ends, named, high } = useMemo(() => {
-    // Of nothing there is no share.
-    const measures = [
-      { name: "Eff. dev.", of: land.effective },
-      { name: "Income", of: countries.income },
-      { name: "Max manpower", of: countries.maxManpower },
-      { name: "Regulars", of: countries.regulars, note: "no levies" },
-    ].filter(({ of }) => of[overlord] > 0);
-    const all = subjects
-      .map((subject) => ({
-        ...subject,
-        row: subject.country,
-        name: countries.refs[subject.country].country.name,
-        shares: measures.map(({ of }) => of[subject.country] / of[overlord]),
-      }))
-      // As the table is at first
-      .sort((a, b) => land.effective[b.row] - land.effective[a.row]);
-    const sums = measures.map((_, i) => all.reduce((sum, { shares }) => sum + shares[i], 0));
-    const high = Math.min(MOST, Math.max(1, ...sums));
-    const [large, small] = [true, false].map((isLarge) =>
-      all.filter(({ shares }) => Math.max(...shares) * HEIGHT >= (LINE + 1) * high === isLarge),
-    );
-    const parts = [...large, ...small];
-    // Where each part ends in each column, from the ground
-    const ends = measures.map((_, i) => {
-      let end = 0;
-      return [0, ...parts.map(({ shares }) => (end += shares[i]))];
-    });
-    // One alone is as well a block of its own.
-    return { measures, parts, ends, named: small.length > 1 ? large.length : parts.length, high };
-  }, [countries, land, overlord, subjects]);
+  const { measures, parts, ends, named, high } = blocks;
 
   const lit = parts.findIndex(({ row }) => row === litRow);
   /** The lit parts, from the first one until the last one */
   const [first, last] = lit >= 0 ? [lit, lit + 1] : onOthers ? [named, parts.length] : [0, 0];
   const others = `${parts.length - named} ${named > 0 ? "others" : "subjects"}`;
-  const blocks = parts
+  const shown = parts
     .slice(0, named)
     .map(({ name }, i) => ({ name, from: i, to: i + 1 }))
     .concat(named < parts.length ? { name: others, from: named, to: parts.length } : []);
@@ -212,7 +217,7 @@ export function SubjectColumns({
                   className="fill-hair"
                 />
               ))}
-              {blocks.map(({ from, to }) => (
+              {shown.map(({ from, to }) => (
                 <g key={from} data-from={from} className="fill-(--block)">
                   {draw(from, to)}
                 </g>
@@ -250,7 +255,7 @@ export function SubjectColumns({
                 const isInside = litBottom - litTop > LINE + 1;
                 return (
                   <div key={name}>
-                    {blocks.map(({ name, from, to }) => {
+                    {shown.map(({ name, from, to }) => {
                       const [top, bottom] = [y(column[to]), y(column[from])];
                       const height = bottom - top - 1;
                       const isLit = first < last && first >= from && first < to;
