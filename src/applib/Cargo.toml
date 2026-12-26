@@ -4,12 +4,12 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
+[dependencies]
+eu4game = { default-features = false, features = ["embedded"], workspace = true }
+eu4save = { default-features = false, features = ["serialize", "specta"], workspace = true }
+serde = { features = ["derive"], workspace = true }
+specta = { features = ["typescript", "export"], workspace = true }
+thiserror = { workspace = true }
+
 [lints]
 workspace = true
-
-[dependencies]
-eu4game = { default-features = false, features = ["embedded"] , workspace = true }
-eu4save = { default-features = false, features = ["serialize", "specta"] , workspace = true }
-serde = { features = ["derive"], workspace = true }
-specta = { features = ["typescript", "export"] , workspace = true }
-thiserror = { workspace = true }

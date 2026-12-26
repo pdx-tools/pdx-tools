@@ -3,9 +3,6 @@ name = "eu5app"
 version = "0.1.0"
 edition = "2024"
 
-[lints]
-workspace = true
-
 [features]
 game-install = ["dep:image", "dep:regex", "jomini/syntax"]
 track-parse = []
@@ -32,10 +29,6 @@ tracing = { workspace = true }
 tsify = { workspace = true, optional = true }
 wasm-bindgen = { workspace = true, optional = true }
 
-[[test]]
-name = "it"
-path = "tests/it/main.rs"
-
 [dev-dependencies]
 bytemuck = { workspace = true }
 campaign-analysis = { workspace = true }
@@ -46,3 +39,10 @@ pdx-save-codec = { workspace = true }
 rstest = { workspace = true }
 serde_json = { workspace = true }
 tempfile = { workspace = true }
+
+[lints]
+workspace = true
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"

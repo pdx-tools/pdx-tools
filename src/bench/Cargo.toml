@@ -3,9 +3,6 @@ name = "bench"
 version = "0.1.0"
 edition = "2024"
 
-[lints]
-workspace = true
-
 [lib]
 bench = false
 
@@ -20,6 +17,9 @@ zstd = { workspace = true }
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 criterion = { workspace = true, default-features = true }
 gungraun = { workspace = true }
+
+[lints]
+workspace = true
 
 [[bench]]
 name = "pdx-bench-criterion"

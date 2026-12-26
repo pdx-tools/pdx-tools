@@ -5,9 +5,6 @@ authors = ["Nick Babcock <nbabcock19@hotmail.com>"]
 edition = "2024"
 publish = false
 
-[lints]
-workspace = true
-
 [lib]
 doctest = false
 crate-type = ["cdylib", "rlib"]
@@ -16,6 +13,9 @@ crate-type = ["cdylib", "rlib"]
 eu4-achievements = { features = ["tsify"], workspace = true }
 eu4game-data = { workspace = true }
 jomini = { workspace = true }
-serde = { features = ["derive"] , workspace = true }
-tsify = { default-features = false, features = ["js"] , workspace = true }
+serde = { features = ["derive"], workspace = true }
+tsify = { default-features = false, features = ["js"], workspace = true }
 wasm-bindgen = { workspace = true }
+
+[lints]
+workspace = true

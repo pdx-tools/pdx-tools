@@ -8,9 +8,6 @@ publish = false
 name = "pdx-tokenize"
 path = "src/main.rs"
 
-[lints]
-workspace = true
-
 [dependencies]
 anyhow = { workspace = true }
 clap = { features = ["derive", "env"], workspace = true }
@@ -19,3 +16,6 @@ pdx-tokens = { workspace = true }
 pdx-zstd = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true, features = ["env-filter", "fmt"] }
+
+[lints]
+workspace = true
