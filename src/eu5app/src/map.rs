@@ -63,7 +63,7 @@ impl MapMode {
             MapMode::RgoLevel => "RGO Level",
             MapMode::BuildingLevels => "Building Levels",
             MapMode::Wealth => "Wealth",
-            MapMode::UnrealizedTaxBase => "Unrealized Tax Base",
+            MapMode::UnrealizedTaxBase => "Tax Base Gap",
             MapMode::Religion => "Religion",
             MapMode::StateEfficacy => "Effective Development",
             MapMode::PopulationGrowth => "Population Growth",
