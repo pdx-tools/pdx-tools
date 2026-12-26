@@ -122,6 +122,8 @@ function Powers({
   const open = useOpen();
   const isWorld = showsWorld(scope);
   const isLocal = scope.kind !== "world" && !byCountry(scope);
+  // The world without a market or a location is a list by people, and not of powers.
+  const isPowers = isWorld && !isLocal;
 
   const { world, rows, own } = useMemo(() => {
     const { countries } = tables;
@@ -145,7 +147,7 @@ function Powers({
     [rows, own, groupSave, behind],
   );
 
-  const counted = isWorld ? rows.filter((r) => r.isGreatPower) : rows;
+  const counted = isPowers ? rows.filter((r) => r.isGreatPower) : rows;
   const share = (value: (row: Power) => number | null) => {
     const part = total(counted, value);
     const whole = total(world, value);
@@ -155,8 +157,8 @@ function Powers({
 
   return (
     <Panel
-      name={isWorld ? "Great powers" : (selection?.scopeDisplayName ?? "Countries")}
-      help={isWorld && "The top ten countries by great power points."}
+      name={isPowers ? "Great powers" : (selection?.scopeDisplayName ?? "Countries")}
+      help={isPowers && "The top ten countries by great power points."}
       scope={
         players > 0 && (
           <NameLink onOpen={() => void engine.commands.selectPlayers()}>
