@@ -6,8 +6,6 @@ import { formatExactPercent, formatFixed, formatPercent } from "../../numberForm
 import { LocationLink } from "../profiles/LocationLink";
 import { CountryLink } from "../profiles/EntityLink";
 
-const BACK_LABEL = "Development";
-
 const columnHelper = createColumnHelper<DevTopLocation>();
 
 interface Props {
@@ -23,7 +21,7 @@ export function DevelopmentTopLocations({ locations }: Props) {
         meta: Eu5DataTable.meta({ headerLabel: "Location", variant: "pin" }),
         cell: ({ row }) => {
           const loc = row.original;
-          return <LocationLink location={loc.location} backLabel={BACK_LABEL} />;
+          return <LocationLink location={loc.location} />;
         },
       }),
       columnHelper.accessor("development", {
@@ -38,9 +36,7 @@ export function DevelopmentTopLocations({ locations }: Props) {
         sortFn: (a, b) =>
           a.original.owner.country.name.localeCompare(b.original.owner.country.name),
         meta: Eu5DataTable.meta({ headerLabel: "Owner" }),
-        cell: ({ row }) => (
-          <CountryLink country={row.original.owner} aligned backLabel={BACK_LABEL} />
-        ),
+        cell: ({ row }) => <CountryLink country={row.original.owner} aligned />,
       }),
       columnHelper.accessor("population", {
         sortFn: "basic",

@@ -42,11 +42,7 @@ function MarketHead({
         <Tooltip.Trigger asChild>
           <span className="block w-full min-w-0">
             {/* The market's swatch sits above its name. A long name ends in an ellipsis. */}
-            <MarketLink
-              market={market}
-              backLabel="Markets"
-              className="h-auto w-full flex-col items-end gap-1"
-            >
+            <MarketLink market={market} className="h-auto w-full flex-col items-end gap-1">
               <EntityName
                 className={cx(
                   "max-w-full min-w-0 text-right text-[12px] font-medium",
@@ -104,7 +100,7 @@ export function MarketPeopleCompare({
     <section>
       <SectionTitle>Markets</SectionTitle>
       {/* A narrow panel scrolls the table sideways, so figures never run together. */}
-      <div className="overflow-x-auto rounded-(--radius-panel) border border-solid border-game-line-strong bg-game-panel">
+      <div className="overflow-x-auto rounded-panel border border-solid border-game-line-strong bg-game-panel">
         <table
           className="w-full table-fixed border-separate border-spacing-0 font-game-ui text-[12px] text-game-ink-100"
           style={{ minWidth: LABEL_COLUMN + (rows.length + 1) * MIN_COLUMN }}

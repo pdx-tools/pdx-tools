@@ -9,6 +9,7 @@ import {
   useEu4TimelineRequestedDay,
 } from "../../store";
 import { addDays, daysBetween } from "@/features/timeline/date";
+import { useScrub } from "@/features/timeline/controller";
 import type { TimelineController } from "@/features/timeline/controller";
 
 /**
@@ -32,6 +33,7 @@ export function useTimelineController(): TimelineController | null {
     },
     [actions],
   );
+  const { scrubbing, beginScrub, commitDayOffset } = useScrub(setDayOffset);
   const setDate = useCallback(
     (next: typeof date) => {
       actions.pauseTimeline();
@@ -52,6 +54,9 @@ export function useTimelineController(): TimelineController | null {
       totalDays,
       dayOffset,
       mapDayOffset,
+      scrubbing,
+      beginScrub,
+      commitDayOffset,
       setDayOffset,
       setDate,
       step: actions.stepTimeline,
@@ -68,6 +73,9 @@ export function useTimelineController(): TimelineController | null {
     locked,
     timelapse.status,
     mapDayOffset,
+    scrubbing,
+    beginScrub,
+    commitDayOffset,
     setDayOffset,
     setDate,
     actions,

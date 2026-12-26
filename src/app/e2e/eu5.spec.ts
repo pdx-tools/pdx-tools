@@ -1,6 +1,16 @@
 import { readFile } from "node:fs/promises";
 import { devices } from "@playwright/test";
-import { test, expect, logIn, openSave, campaignDate } from "./fixtures";
+import type { Page } from "@playwright/test";
+import {
+  test,
+  expect,
+  logIn,
+  openSave,
+  campaignDate,
+  selectMapMode,
+  search,
+  settledImage,
+} from "./fixtures";
 
 // An EU5 1.4 save with a campaign history. The compiled 1.4 game bundle must
 // be present.
@@ -18,17 +28,18 @@ test("share a save, open its permalink, and delete it", async ({ page, visitor }
   await page.getByRole("button", { name: "Save date", exact: true }).click();
   await expect(saveDate).toHaveAttribute("aria-valuetext", "1617 Apr 1");
 
-  // "N" hides the names on the map, and the view toggle shows them again.
-  const names = page.getByRole("button", { name: "Names", exact: true });
-  await expect(names).toHaveAttribute("aria-pressed", "true");
+  // "N" hides the names on the map, and the Layers menu shows them again.
   await page.keyboard.press("n");
-  await expect(names).toHaveAttribute("aria-pressed", "false");
+  await page.getByRole("button", { name: "Layers" }).click();
+  const names = page.getByRole("menuitemcheckbox", { name: "Names" });
+  await expect(names).not.toBeChecked();
   await names.click();
-  await expect(names).toHaveAttribute("aria-pressed", "true");
+  await expect(names).toBeChecked();
+  await page.keyboard.press("Escape");
 
   // A compact figure keeps its exact value on keyboard focus and on hover.
-  await page.getByRole("button", { name: "Wealth", exact: true }).click();
-  await page.getByRole("button", { name: /^Open .* panel$/ }).click();
+  await selectMapMode(page, "Wealth");
+  await page.getByRole("button", { name: "Open the inset" }).click();
   const totalWealth = page.getByText("285.2K", { exact: true });
   const exactValue = page.getByRole("tooltip");
   await totalWealth.focus();
@@ -88,12 +99,18 @@ test("share a save, open its permalink, and delete it", async ({ page, visitor }
   await expect(locationsTab).toBeVisible();
 
   // A header that names a defined term explains it, and the sort button keeps its one stop.
-  await page.getByRole("button", { name: "Tax Base Gap", exact: true }).click();
+  await selectMapMode(page, "Tax Base Gap");
   await page.getByRole("button", { name: "Sort by Tax Gap" }).focus();
   await expect(page.getByRole("tooltip", { name: /^Tax Base Gap:/ })).toBeVisible();
 
-  // The browser compresses the save before the upload.
-  await page.getByRole("button", { name: "Share save" }).click();
+  // The browser compresses the save before the upload, which goes on while its box is closed.
+  const openShare = (on: Page) => on.getByRole("button", { name: "Share", exact: true }).click();
+  await openShare(page);
+  const share = page.getByRole("button", { name: "Share save" });
+  await share.click();
+  await page.keyboard.press("Escape");
+  await expect(share).toBeHidden();
+  await openShare(page);
   const permalink = page.getByRole("link", { name: "Open permalink" });
   await expect(permalink).toBeVisible({ timeout: 90_000 });
   const path = await permalink.getAttribute("href");
@@ -109,6 +126,7 @@ test("share a save, open its permalink, and delete it", async ({ page, visitor }
   await expect(campaignDate(visitor)).toHaveAttribute("aria-valuetext", "1617 Apr 1", {
     timeout: 60_000,
   });
+  await openShare(visitor);
   await expect(visitor.getByRole("button", { name: "Copy link" })).toBeVisible();
   await visitor.close();
 
@@ -147,3 +165,51 @@ test.describe("in Firefox", () => {
     expect(colors).toBeGreaterThan(200);
   });
 });
+
+for (const viewport of [
+  { width: 1440, height: 900 },
+  { width: 390, height: 844 },
+]) {
+  test.describe(`at ${viewport.width}x${viewport.height}`, () => {
+    // CI draws the map only with WebGL2.
+    test.use({ viewport, userAgent: devices["Desktop Firefox"].userAgent });
+
+    test("a pick lands in the map that the inset leaves", async ({ page }) => {
+      await openSave(page, "eu5", SAVE);
+      await expect(campaignDate(page)).toBeVisible();
+      await search(page, "Paris", "Paris");
+      const inset = page.getByRole("region", { name: "Inset" });
+      const world = inset.getByRole("button", { name: "World", exact: true });
+      await expect(world).toBeVisible();
+
+      // The camera brings Paris to the middle of the clear map.
+      const [x, y] = await clearMiddle(page);
+      const around = { x: x - 80, y: y - 60, width: 160, height: 120 };
+      await settledImage(page, around);
+      await page.mouse.move(x, y);
+      const tooltip = page
+        .getByText("Paris", { exact: true })
+        .and(page.locator(':not(section[aria-label="Inset"] *)'));
+      await expect(tooltip).toHaveCount(1);
+
+      await world.click();
+      await settledImage(page, around);
+      await page.mouse.click(x, y);
+      await expect(world).toBeVisible();
+      await expect(inset.getByRole("img", { name: / flag$/ }).first()).toHaveAccessibleName(
+        "France flag",
+      );
+    });
+  });
+}
+
+/** The middle of the map beside the open inset, or on a phone between the map tools and the sheet */
+async function clearMiddle(page: Page) {
+  const { width, height } = page.viewportSize()!;
+  const inset = (await page.getByRole("region", { name: "Inset" }).boundingBox())!;
+  // The margins are 12px, 48px and 56px.
+  if (width > 840) return [(12 + inset.x) / 2, (48 + height - 56) / 2];
+  const tools = page.getByRole("toolbar", { name: "Map tools" }).locator("xpath=..");
+  const strip = (await tools.boundingBox())!;
+  return [width / 2, (strip.y + strip.height + inset.y) / 2];
+}

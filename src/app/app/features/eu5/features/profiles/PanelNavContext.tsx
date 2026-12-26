@@ -1,84 +1,54 @@
 import type React from "react";
 import { createContext, useCallback, useContext, useMemo, useState } from "react";
 import type { ActiveProfileIdentity, GoodRef } from "@/wasm/wasm_eu5";
-import { useEu5MapMode, useEu5UserSelectionRevision } from "../../store";
+import { useEu5Engine, useEu5MapMode, useEu5UserSelectionRevision } from "../../store";
 
+/** What a row or a chart opened, on the inset's path. */
 export type PanelNavEntry =
-  /** A profile; `tab` is the tab it shows, when it was opened on one or one was chosen in it */
-  | { kind: "profile"; profile: ActiveProfileIdentity; label: string; tab?: string }
-  | { kind: "focus"; profile: Extract<ActiveProfileIdentity, { kind: "location" }>; label: string }
+  /** `tab` is the tab it shows, when it was opened on one or one was chosen in it. */
+  | { kind: "profile"; profile: ActiveProfileIdentity; tab?: string }
   /**
-   * Who made a good, opened from a row of goods; it marks the entity it came
-   * from. Opened from a selection's goods, `scope` is the scope chosen in it.
+   * Who made a good. It marks the entity whose goods it was opened from.
+   * Opened from a selection's goods, `scope` is the scope chosen in it.
    */
-  | { kind: "good"; good: GoodRef; origin?: GoodOrigin; label: string; scope?: GoodScope };
+  | { kind: "good"; good: GoodRef; origin?: GoodOrigin; scope?: GoodScope };
 
 /** What a good's page shows when opened from a selection */
 export type GoodScope = "selection" | "world";
 
-/** The country or market whose goods opened a good's profile */
+/** The country or market whose goods opened a good's page */
 export type GoodOrigin = { kind: "country" | "market"; id: number; name: string };
 
 type ProfileTabKind = ActiveProfileIdentity["kind"];
 type ProfileTabs = Record<ProfileTabKind, string>;
 
-export const DEFAULT_PROFILE_TABS: ProfileTabs = {
+const DEFAULT_PROFILE_TABS: ProfileTabs = {
   country: "overview",
   market: "overview",
   location: "overview",
 };
 
-export function setProfileTabValue(
-  tabs: ProfileTabs,
-  kind: ProfileTabKind,
-  value: string,
-): ProfileTabs {
-  return { ...tabs, [kind]: value };
+/** The name an entry goes by on the inset's path. */
+export function entryName(entry: PanelNavEntry): string {
+  if (entry.kind === "good") return entry.good.name;
+  const identity = entry.profile;
+  switch (identity.kind) {
+    case "country":
+      return identity.country.name;
+    case "market":
+      return identity.market.name;
+    case "location":
+      return identity.location.name;
+  }
 }
 
-export function locationProfileEntry(locationIdx: number, label: string): PanelNavEntry {
-  return {
-    kind: "focus",
-    profile: { kind: "location", location: { key: locationIdx, name: label } },
-    label,
-  };
-}
-
-export function countryProfileEntry(
-  countryIdx: number,
-  label: string,
-  tab?: string,
-): PanelNavEntry {
-  return {
-    kind: "profile",
-    profile: { kind: "country", country: { key: countryIdx, name: label } },
-    label,
-    tab,
-  };
-}
-
-export function marketProfileEntry(marketId: number, label: string, tab?: string): PanelNavEntry {
-  return {
-    kind: "profile",
-    profile: { kind: "market", market: { key: marketId, name: label } },
-    label,
-    tab,
-  };
-}
-
-export function entityProfileEntry(
+/** The profile of a country or a market that a row or a chart names. */
+export function entityProfile(
   kind: "country" | "market",
-  id: number,
-  label: string,
-  tab?: string,
-): PanelNavEntry {
-  return kind === "market"
-    ? marketProfileEntry(id, label, tab)
-    : countryProfileEntry(id, label, tab);
-}
-
-export function goodProfileEntry(good: GoodRef, origin?: GoodOrigin): PanelNavEntry {
-  return { kind: "good", good, origin, label: good.name };
+  key: number,
+  name: string,
+): ActiveProfileIdentity {
+  return kind === "market" ? { kind, market: { key, name } } : { kind, country: { key, name } };
 }
 
 /** The views of the Markets insight */
@@ -104,12 +74,13 @@ function tabsOfView(tabs: ProfileTabs, view: MarketsView): ProfileTabs {
 export type ProductionBasis = "base" | "market";
 
 interface PanelNavApi {
+  /** What rows and charts pushed onto the inset's path. */
   stack: PanelNavEntry[];
-  rootLabel: string | undefined;
   top: PanelNavEntry | undefined;
-  pushMany: (entries: PanelNavEntry[], rootLabel?: string) => void;
+  /** Opens a profile, on `tab` or else the last tab chosen in its kind. */
+  push: (profile: ActiveProfileIdentity, tab?: string) => void;
+  pushGood: (good: GoodRef, origin?: GoodOrigin) => void;
   popTo: (length: number) => void;
-  reset: () => void;
   profileTabs: ProfileTabs;
   /** The tabs of the selection's own profile in the Markets map mode, which follow its views */
   marketsProfileTabs: ProfileTabs;
@@ -173,7 +144,6 @@ export function useTableExpanded(key: string) {
 
 export function PanelNavProvider({ children }: { children: React.ReactNode }) {
   const [stack, setStack] = useState<PanelNavEntry[]>([]);
-  const [rootLabel, setRootLabel] = useState<string | undefined>(undefined);
   const [profileTabs, setProfileTabs] = useState<ProfileTabs>(DEFAULT_PROFILE_TABS);
   const [marketsProfileTabs, setMarketsProfileTabs] = useState<ProfileTabs>(DEFAULT_PROFILE_TABS);
   const [marketsView, setMarketsViewState] = useState<MarketsView>("goods");
@@ -182,38 +152,34 @@ export function PanelNavProvider({ children }: { children: React.ReactNode }) {
     new Map(),
   );
 
+  // Pushed entries hold the save's own indices under the reader's selection, so
+  // a new selection or another save starts the path again. Tabs stay.
+  const engine = useEu5Engine();
   const userSelectionRevision = useEu5UserSelectionRevision();
-  const [previousUserSelectionRevision, setPreviousUserSelectionRevision] =
-    useState(userSelectionRevision);
-  const userSelectionChanged = previousUserSelectionRevision !== userSelectionRevision;
-  const effectiveStack = userSelectionChanged ? EMPTY_STACK : stack;
-  const effectiveRootLabel = userSelectionChanged ? undefined : rootLabel;
+  const [scope, setScope] = useState({ engine, userSelectionRevision });
+  const scopeChanged =
+    scope.engine !== engine || scope.userSelectionRevision !== userSelectionRevision;
+  const effectiveStack = scopeChanged ? EMPTY_STACK : stack;
 
-  if (userSelectionChanged) {
-    setPreviousUserSelectionRevision(userSelectionRevision);
+  if (scopeChanged) {
+    setScope({ engine, userSelectionRevision });
     setStack([]);
-    setRootLabel(undefined);
     setExpandedTables(new Map());
   }
 
   // A page pushed opens with its tables collapsed: Back cleared what was kept
   // above the depth it returned to.
-  const pushMany = useCallback((entries: PanelNavEntry[], nextRootLabel?: string) => {
-    if (nextRootLabel != null) {
-      setRootLabel(nextRootLabel);
-    }
-    setStack((s) => [...s, ...entries]);
+  const push = useCallback((profile: ActiveProfileIdentity, tab?: string) => {
+    setStack((s) => [...s, { kind: "profile", profile, tab }]);
+  }, []);
+
+  const pushGood = useCallback((good: GoodRef, origin?: GoodOrigin) => {
+    setStack((s) => [...s, { kind: "good", good, origin }]);
   }, []);
 
   const popTo = useCallback((length: number) => {
     setExpandedTables((tables) => new Map([...tables].filter(([depth]) => depth <= length)));
     setStack((s) => s.slice(0, length));
-  }, []);
-
-  const reset = useCallback(() => {
-    setStack([]);
-    setRootLabel(undefined);
-    setExpandedTables(new Map());
   }, []);
 
   const setTableExpanded = useCallback((depth: number, key: string, expanded: boolean) => {
@@ -236,11 +202,12 @@ export function PanelNavProvider({ children }: { children: React.ReactNode }) {
         (view) => PROFILE_TAB_OF_VIEW[view][kind] === value,
       );
       if (view) setMarketsViewState(view);
-      setMarketsProfileTabs((tabs) =>
-        setProfileTabValue(view ? tabsOfView(tabs, view) : tabs, kind, value),
-      );
+      setMarketsProfileTabs((tabs) => ({
+        ...(view ? tabsOfView(tabs, view) : tabs),
+        [kind]: value,
+      }));
     } else {
-      setProfileTabs((tabs) => setProfileTabValue(tabs, kind, value));
+      setProfileTabs((tabs) => ({ ...tabs, [kind]: value }));
     }
     setStack((s) => {
       const top = s[s.length - 1];
@@ -265,11 +232,10 @@ export function PanelNavProvider({ children }: { children: React.ReactNode }) {
   const api = useMemo<PanelNavApi>(
     () => ({
       stack: effectiveStack,
-      rootLabel: effectiveRootLabel,
       top: effectiveStack[effectiveStack.length - 1],
-      pushMany,
+      push,
+      pushGood,
       popTo,
-      reset,
       profileTabs,
       marketsProfileTabs,
       setProfileTab,
@@ -283,10 +249,9 @@ export function PanelNavProvider({ children }: { children: React.ReactNode }) {
     }),
     [
       effectiveStack,
-      effectiveRootLabel,
-      pushMany,
+      push,
+      pushGood,
       popTo,
-      reset,
       profileTabs,
       marketsProfileTabs,
       setProfileTab,

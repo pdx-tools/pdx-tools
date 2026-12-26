@@ -15,7 +15,7 @@ import {
 import { createColumnHelper } from "@/lib/tanstack-table";
 import { Eu5DataTable, Eu5MapDataTable, SectionTitle } from "../../components";
 import { escapeEChartsHtml } from "@/components/viz/EChart";
-import { chartInk, chartText, chartTooltip, neutralMark } from "@/components/viz/echartsTheme";
+import { neutralMark, useChartChrome } from "@/components/viz/echartsTheme";
 import { useEu5SelectionTrigger } from "../profiles/useEu5Trigger";
 import { LocationDistributionChart } from "./LocationDistributionChart";
 import { LocationLink } from "../profiles/LocationLink";
@@ -32,8 +32,6 @@ import { PopulationReadout, PopulationReadoutSkeleton } from "./PopulationReadou
 import { PopulationHistoryChart } from "./PopulationHistoryChart";
 import { MOST_POPULOUS_CAP } from "./populationConstants";
 import { countryGrowthLines } from "./populationFormatting";
-
-const BACK_LABEL = "Population Growth";
 
 function countryTooltip(c: CountryPopulationGrowth): string {
   return [
@@ -135,6 +133,7 @@ function GrowthRateBars({
   scopeRate: number;
   scopeLabel: string;
 }) {
+  const chrome = useChartChrome();
   // Same powers as the Population insight's country chart, so a reader can
   // move between the two panels and see the same names.
   const rows = useMemo<RateRow[]>(
@@ -168,7 +167,7 @@ function GrowthRateBars({
         axisLabel: { width: 100 },
       },
       tooltip: {
-        ...chartTooltip,
+        ...chrome.tooltip,
         trigger: "axis",
         axisPointer: { type: "shadow" },
         formatter: (params) => {
@@ -192,9 +191,9 @@ function GrowthRateBars({
             animation: false,
             data: [{ xAxis: scopeRate * 100 }],
             // A bright line, so that it shows over the grey bars.
-            lineStyle: { type: "dashed", color: chartInk.secondary, width: 1 },
+            lineStyle: { type: "dashed", color: chrome.ink.secondary, width: 1 },
             label: {
-              ...chartText,
+              ...chrome.text,
               position: "start",
               formatter: `${scopeLabel} ${formatRate(scopeRate)}`,
             },
@@ -202,7 +201,7 @@ function GrowthRateBars({
         },
       ],
     };
-  }, [rows, scopeRate, scopeLabel]);
+  }, [chrome, rows, scopeRate, scopeLabel]);
 
   const events = useEu5EntityChartEvents({
     kind: "country",
@@ -232,6 +231,7 @@ function GrowthScaleScatter({
   scopeRate: number;
   scopeLabel: string;
 }) {
+  const chrome = useChartChrome();
   // The area of a dot shows the births per year.
   const point = useMemo(() => {
     const maxBirths = Math.max(...countries.map((c) => c.birthsPerYear), 1);
@@ -256,14 +256,14 @@ function GrowthScaleScatter({
           // The rate is a ratio, so it needs more than the 2 decimals of the default.
           precision: 6,
           data: [{ yAxis: scopeRate }],
-          lineStyle: { type: "dashed", color: chartInk.muted, width: 1 },
+          lineStyle: { type: "dashed", color: chrome.ink.muted, width: 1 },
           // The note under the chart gives the value. A label on the line
           // can be under the names of the dots.
           label: { show: false },
         },
       },
     ],
-    [scopeRate],
+    [chrome, scopeRate],
   );
 
   return (
@@ -294,16 +294,14 @@ function PopulationGrowthTopLocations({ locations }: { locations: PopulationGrow
         id: "location",
         sortFn: (a, b) => a.original.location.name.localeCompare(b.original.location.name),
         meta: Eu5DataTable.meta({ headerLabel: "Location", variant: "pin" }),
-        cell: ({ row }) => <LocationLink location={row.original.location} backLabel={BACK_LABEL} />,
+        cell: ({ row }) => <LocationLink location={row.original.location} />,
       }),
       columnHelper.accessor("owner", {
         id: "owner",
         sortFn: (a, b) =>
           a.original.owner.country.name.localeCompare(b.original.owner.country.name),
         meta: Eu5DataTable.meta({ headerLabel: "Owner" }),
-        cell: ({ row }) => (
-          <CountryLink country={row.original.owner} aligned backLabel={BACK_LABEL} />
-        ),
+        cell: ({ row }) => <CountryLink country={row.original.owner} aligned />,
       }),
       columnHelper.accessor("birthsPerYear", {
         sortFn: "basic",
@@ -330,7 +328,7 @@ function PopulationGrowthTopLocations({ locations }: { locations: PopulationGrow
       }),
       columnHelper.accessor("population", {
         sortFn: "basic",
-        meta: Eu5DataTable.meta({ headerLabel: "Population", variant: "num" }),
+        meta: Eu5DataTable.meta({ secondary: true, headerLabel: "Population", variant: "num" }),
         cell: (info) => (
           <Eu5DataTable.NumericCell>{formatFixed(info.getValue(), 0)}</Eu5DataTable.NumericCell>
         ),

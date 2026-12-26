@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { EChart } from "@/components/viz";
 import type { EChartsOption } from "@/components/viz";
 import { escapeEChartsHtml } from "@/components/viz/EChart";
-import { chartTooltip, yAxisName } from "@/components/viz/echartsTheme";
+import { yAxisName, useChartChrome } from "@/components/viz/echartsTheme";
 import type { CountryRef, PopulationHistory } from "@/wasm/wasm_eu5";
 import { SectionTitle } from "../../components";
 import { useEu5SaveDate } from "../../store";
@@ -32,6 +32,7 @@ export function PopulationHistoryChart({
   countries: PopulationHistorySeries[];
   scopeIsEmpty: boolean;
 }) {
+  const chrome = useChartChrome();
   const saveDate = useEu5SaveDate();
 
   const filtered = useMemo(() => {
@@ -84,7 +85,7 @@ export function PopulationHistoryChart({
         ...yAxisName("Population"),
       },
       tooltip: {
-        ...chartTooltip,
+        ...chrome.tooltip,
         trigger: "axis",
         formatter: (params) => {
           const arr = Array.isArray(params) ? params : [params];
@@ -102,7 +103,7 @@ export function PopulationHistoryChart({
       },
       series,
     };
-  }, [filtered, saveDate]);
+  }, [chrome, filtered, saveDate]);
 
   const events = useEu5EntityChartEvents({
     kind: "country",

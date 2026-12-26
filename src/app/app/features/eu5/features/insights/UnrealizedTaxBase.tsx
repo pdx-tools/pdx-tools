@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import { EChart } from "@/components/viz";
 import type { EChartsOption } from "@/components/viz";
 import type { CountryUnrealizedTaxBase } from "@/wasm/wasm_eu5";
@@ -6,13 +6,7 @@ import { formatInt } from "@/lib/format";
 import { formatExact, formatMetric, formatPercent } from "../../numberFormatting";
 import { Figure } from "../../components/Figure";
 import { escapeEChartsHtml } from "@/components/viz/EChart";
-import {
-  chartDataZoomSlider,
-  chartInk,
-  chartText,
-  chartTooltip,
-  neutralMark,
-} from "@/components/viz/echartsTheme";
+import { neutralMark, useChartChrome } from "@/components/viz/echartsTheme";
 import { useEu5SelectionTrigger } from "../profiles/useEu5Trigger";
 import { LocationDistributionChart } from "./LocationDistributionChart";
 import { UnrealizedTaxBaseTopLocations } from "./UnrealizedTaxBaseTopLocations";
@@ -134,6 +128,7 @@ function countryTooltip(d: CountryUnrealizedTaxBase): string {
 }
 
 function UnrealizedTaxBaseBarChart({ countries }: { countries: CountryUnrealizedTaxBase[] }) {
+  const chrome = useChartChrome();
   const sorted = useMemo(
     (): CountryUnrealizedTaxBase[] =>
       [...countries].sort((a, b) => b.unrealizedTaxBase - a.unrealizedTaxBase),
@@ -168,7 +163,7 @@ function UnrealizedTaxBaseBarChart({ countries }: { countries: CountryUnrealized
         ? {
             dataZoom: [
               {
-                ...chartDataZoomSlider,
+                ...chrome.zoomSlider,
                 type: "slider",
                 yAxisIndex: 0,
                 startValue: 0,
@@ -181,7 +176,7 @@ function UnrealizedTaxBaseBarChart({ countries }: { countries: CountryUnrealized
           }
         : {}),
       tooltip: {
-        ...chartTooltip,
+        ...chrome.tooltip,
         trigger: "item",
         formatter: (params) => {
           if (Array.isArray(params)) return "";
@@ -202,7 +197,7 @@ function UnrealizedTaxBaseBarChart({ countries }: { countries: CountryUnrealized
           // A thin bar, so that a long list of a bright neutral is not a block.
           barMaxWidth: 10,
           label: {
-            ...chartText,
+            ...chrome.text,
             show: true,
             position: "right",
             // The bar's own value. The tooltip gives the realization.
@@ -211,7 +206,7 @@ function UnrealizedTaxBaseBarChart({ countries }: { countries: CountryUnrealized
         },
       ],
     };
-  }, [sorted]);
+  }, [chrome, sorted]);
 
   const events = useEu5EntityChartEvents({
     kind: "country",
@@ -265,7 +260,7 @@ function taxBaseTooltip(d: CountryUnrealizedTaxBase): string {
 }
 
 /** On this line, a country's tax base is all of its wealth */
-function fullRealization({ min, max }: AxisExtent): SeriesOption[] {
+function fullRealization({ min, max }: AxisExtent, color: string): SeriesOption[] {
   return [
     {
       type: "line",
@@ -273,7 +268,7 @@ function fullRealization({ min, max }: AxisExtent): SeriesOption[] {
         [min, min],
         [max, max],
       ],
-      lineStyle: { type: "dashed", color: chartInk.muted, width: 1 },
+      lineStyle: { type: "dashed", color, width: 1 },
       symbol: "none",
       silent: true,
       tooltip: { show: false },
@@ -282,6 +277,8 @@ function fullRealization({ min, max }: AxisExtent): SeriesOption[] {
 }
 
 function UnrealizedTaxBaseScatterChart({ countries }: { countries: CountryUnrealizedTaxBase[] }) {
+  const muted = useChartChrome().ink.muted;
+  const under = useCallback((extent: AxisExtent) => fullRealization(extent, muted), [muted]);
   return (
     <CountryScatter
       rows={countries}
@@ -290,7 +287,7 @@ function UnrealizedTaxBaseScatterChart({ countries }: { countries: CountryUnreal
       xName="Tax Base"
       yName="Total Wealth (ceiling)"
       yAxis="x"
-      under={fullRealization}
+      under={under}
       legend="Dot area: locations. Dashed line: tax base = wealth."
     />
   );

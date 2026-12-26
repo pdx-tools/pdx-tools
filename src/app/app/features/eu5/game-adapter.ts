@@ -1,3 +1,4 @@
+import type { MapTheme } from "@/components/atlas/colorScheme";
 import type { Eu5Carry } from "./campaignCarry";
 import { wrap, transfer, proxy, releaseProxy } from "comlink";
 import type { Remote } from "comlink";
@@ -21,7 +22,8 @@ import type * as Eu5WorkerModuleDefinition from "./workers/game/game-module";
 import type * as MapWorkerModuleDefinition from "@/features/map/map-module";
 import type { SharedCanvasInputConfig } from "@/lib/canvas_courier";
 import type { BoxSelectOverlayRect } from "@/features/map/boxSelect";
-import type { CursorHint, LocationClickChangeEvent } from "@/features/map/map-module";
+import type { CursorHint, LocationClickChangeEvent, CanvasPoint } from "@/features/map/map-module";
+import type { SelectionListener } from "./workers/game/game-module";
 import type {
   DatePlateColors,
   DatePlateFonts,
@@ -106,6 +108,8 @@ export class Eu5GameAdapter {
         scaleFactor: number;
       };
       inputConfig: SharedCanvasInputConfig;
+      /** The page's colors, so the first frame is on the right ground. */
+      theme: MapTheme;
       /** File reading can run while the map initializes. */
       save: Promise<Eu5SaveData>;
     },
@@ -165,6 +169,7 @@ export class Eu5GameAdapter {
             namesVisible: config.namesVisible,
             display: config.display,
             inputConfig: config.inputConfig,
+            theme: config.theme,
           },
           [config.canvas],
         ),
@@ -313,9 +318,7 @@ function saveWorker(saveEngine: SaveEngine, mapEngine: MapEngine, gameWorker: Eu
   );
 
   let hoverDisplayCallback: ((data: DisplayData) => void) | null = null;
-  let selectionCallback:
-    | ((data: SelectionSummaryData, gradient?: GradientConfig, fromTimeline?: boolean) => void)
-    | null = null;
+  let selectionCallback: SelectionListener | null = null;
   let boxSelectRectCallback: ((rect: BoxSelectOverlayRect | null) => void) | null = null;
   let cursorHintCallback: ((hint: CursorHint) => void) | null = null;
   let viewportCallback: ((viewport: MapViewport) => void) | null = null;
@@ -330,9 +333,7 @@ function saveWorker(saveEngine: SaveEngine, mapEngine: MapEngine, gameWorker: Eu
   );
 
   saveEngine.onSelectionUpdate(
-    proxy((data: SelectionSummaryData, gradient?: GradientConfig, fromTimeline?: boolean) => {
-      selectionCallback?.(data, gradient, fromTimeline);
-    }),
+    proxy<SelectionListener>((...update) => selectionCallback?.(...update)),
   );
 
   mapEngine.onBoxSelectRectUpdate(
@@ -381,7 +382,6 @@ function saveWorker(saveEngine: SaveEngine, mapEngine: MapEngine, gameWorker: Eu
       isReleased = true;
       saveEngine[releaseProxy]();
     },
-    getZoom: () => mapEngine.get_zoom(),
     fitWorldRect: (rect: MapViewport["viewport"]) => mapEngine.fitWorldRect(rect),
     getSaveMetadata: () => save.getSaveMetadata(),
     getPaletteGradients: (): Promise<PaletteGradients> => save.getPaletteGradients(),
@@ -415,10 +415,19 @@ function saveWorker(saveEngine: SaveEngine, mapEngine: MapEngine, gameWorker: Eu
       return await mapEngine.generateWorldScreenshot(fullResolution, transfer(caption, [caption]));
     },
     setOwnerBorders: (enabled: boolean) => {
-      mapEngine.execCommands([{ kind: "setOwnerBorders", enabled }]);
+      void mapEngine.setOwnerBorders(enabled);
     },
     showMapNames: (visible: boolean) => {
-      void mapEngine.execCommands([{ kind: "showNames", visible }]);
+      void mapEngine.showNames(visible);
+    },
+    setMapTheme: (theme: MapTheme) => {
+      void mapEngine.setTheme(theme);
+    },
+    zoomAbout: (x: number, y: number, steps: number) => {
+      void mapEngine.zoomAbout(x, y, steps);
+    },
+    fitMap: () => {
+      void mapEngine.fitMap();
     },
 
     startHoverTracking: () => mapEngine.startHoverTracking(),
@@ -429,13 +438,7 @@ function saveWorker(saveEngine: SaveEngine, mapEngine: MapEngine, gameWorker: Eu
       hoverDisplayCallback = callback;
     },
 
-    onSelectionUpdate: (
-      callback: (
-        data: SelectionSummaryData,
-        gradient?: GradientConfig,
-        fromTimeline?: boolean,
-      ) => void,
-    ) => {
+    onSelectionUpdate: (callback: SelectionListener) => {
       selectionCallback = callback;
     },
 
@@ -461,10 +464,14 @@ function saveWorker(saveEngine: SaveEngine, mapEngine: MapEngine, gameWorker: Eu
       }
     },
 
-    frameSelection: async (insets: WasmViewportInsets) => {
+    frameSubject: async (insets: WasmViewportInsets) => {
       if (isReleased) return;
-      const land = await save.getSelectedLandGroups();
-      await mapEngine.frameLand(land, insets);
+      await mapEngine.frameLand(await save.getSubjectLandGroups(), insets);
+    },
+
+    revealPress: async (at: CanvasPoint, insets: WasmViewportInsets) => {
+      if (isReleased) return;
+      await mapEngine.revealPress(at, insets);
     },
   };
 }

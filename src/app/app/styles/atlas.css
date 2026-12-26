@@ -1,0 +1,129 @@
+/*
+ * Atlas tokens: the paper, ink and rules of the analysis shell, in light and
+ * dark. They live once, under [data-theme] (set on <html> by the theme owner);
+ * a game reads them through its [data-game-theme] names. Game colors are truth:
+ * no token restyles them, and they are the same in both themes.
+ *
+ * Contrast is measured on paper-2, the ground of the framed boxes, and is
+ * checked by atlas.test.ts.
+ */
+
+:root,
+[data-theme="light"] {
+  --paper: #f2f3f0; /* the ground */
+  --paper-2: #fbfbfa; /* framed boxes */
+  --paper-3: #edefec; /* a pressable thing under the pointer */
+  --paper-4: #e2e5e1; /* pressed */
+  --sea: #d6dee3; /* the map's water, under the game's colors */
+  --ink: #16191d; /* text, outlines, selection: 17.0:1 */
+  --ink-2: #4e555d; /* secondary text: 7.3:1 */
+  --edge: #7a8088; /* disabled text, control edges: 3.9:1 */
+  --rule: #b9bec3;
+  --hair: #e3e5e2;
+  --hover: rgba(22, 25, 29, 0.06);
+  --press: rgba(22, 25, 29, 0.12);
+  --gain: #2f6b3a; /* 6.2:1 */
+  --loss: #9e3a1e; /* 6.3:1 */
+  --warn: #8a5a00; /* 5.6:1 */
+  --identity: #16191d; /* the neat line and the title block's rule */
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  --paper: #101317;
+  --paper-2: #171b20;
+  --paper-3: #20252b;
+  --paper-4: #2a3037;
+  --sea: #16212b;
+  --ink: #e6e8e4; /* 14.1:1 */
+  --ink-2: #a3aab2; /* 7.3:1 */
+  --edge: #78808a; /* 4.1:1 */
+  --rule: #3a4048;
+  --hair: #252a30;
+  --hover: rgba(230, 232, 228, 0.07);
+  --press: rgba(230, 232, 228, 0.14);
+  --gain: #6cc27d; /* 8.1:1 */
+  --loss: #f08566; /* 6.6:1 */
+  --warn: #e2b04a; /* 9.1:1 */
+  --identity: #e6e8e4;
+  color-scheme: dark;
+}
+
+/*
+ * A subtree that draws in another ink: off the save date a reading steps its
+ * ink down to ink-2, and a scale that cannot move draws in the disabled edge.
+ * One variable re-inks the subtree, since the game's names below resolve
+ * again on it.
+ */
+[data-ink="stale"] {
+  --ink: var(--ink-2);
+}
+
+[data-ink="inert"] {
+  --ink: var(--edge);
+  --ink-2: var(--edge);
+}
+
+/*
+ * EU5 reads the atlas tokens through its `--game-*` names, so every surface
+ * that uses them takes both themes. Ink means selection: there is no accent.
+ */
+[data-game-theme="eu5"],
+[data-game-theme="eu5"] [data-ink] {
+  --game-page: var(--paper);
+  --game-panel: var(--paper-2);
+  --game-panel-2: var(--paper);
+  --game-panel-hover: var(--paper-3);
+  --game-panel-active: var(--paper-4);
+  --game-overlay: var(--paper-2);
+
+  --game-line: var(--hair);
+  --game-line-strong: var(--rule);
+  --game-control-line: var(--edge);
+  --game-track: var(--rule);
+  --game-rim: color-mix(in srgb, var(--ink-2) 70%, transparent);
+
+  --game-label-size: 12px;
+  --game-label-tracking: 0.02em;
+  --game-small-size: 12px;
+
+  --game-ink-100: var(--ink);
+  --game-ink-300: var(--ink);
+  --game-ink-500: var(--ink-2);
+  --game-ink-700: var(--rule);
+  --game-ink-rule: var(--edge);
+  --game-ink-disabled: var(--edge);
+
+  --game-accent-100: var(--ink);
+  --game-accent-300: var(--ink);
+  --game-accent-500: var(--ink);
+  --game-accent-soft: var(--hover);
+  --game-accent-line: var(--ink);
+  --game-accent-focus: var(--ink);
+  --game-accent-selection: color-mix(in srgb, var(--ink) 22%, transparent);
+
+  --game-commit: var(--ink);
+  --game-commit-hover: var(--ink-2);
+  --game-commit-line: var(--ink);
+  --game-commit-ink: var(--paper-2);
+
+  --game-warn: var(--warn);
+  --game-err: var(--loss);
+  --game-info: var(--ink-2);
+  --game-good: var(--gain);
+
+  --font-game-ui: "Sofia Sans", "Public Sans", system-ui, "Segoe UI", sans-serif;
+  /* Figures: semi condensed, with tabular numerals from the `tnum` feature */
+  --font-game-num: "Sofia Sans Semi Condensed", "Sofia Sans", "Public Sans", system-ui, sans-serif;
+
+  /* Printed plates: square corners, no lift */
+  --game-radius-plate: 0;
+  --game-radius-panel: 0;
+  --game-radius-control: 0;
+  --game-radius-knob: 0;
+  --game-knob-shadow: none;
+
+  font-family: var(--font-game-ui);
+  letter-spacing: 0;
+  color: var(--ink);
+}

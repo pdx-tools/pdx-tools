@@ -1,49 +1,51 @@
-import { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useEu5SelectionState, useEu5Engine, useEu5Players } from "./store";
-import { useFrameSelection } from "./useFrameSelection";
-import { useJumpToEntity } from "./useJumpToEntity";
+import { useFrameSubject } from "./useJumpToEntity";
 import MagnifyingGlassIcon from "@heroicons/react/24/outline/MagnifyingGlassIcon";
 import { Command as CommandPrimitive } from "cmdk";
 import { cx } from "class-variance-authority";
-import type { SearchResult } from "./ui-engine";
-import styles from "./Eu5Toolbar.module.css";
-import { Eu5ShortcutPanel } from "./Eu5ShortcutPanel";
+import type { SearchResult } from "./workers/game/game-module";
+import { atlasLineButton } from "@/components/atlas/buttons";
 import { focusRing } from "@/components/game/focusRing";
 import { Kbd } from "@/components/game/Kbd";
-import { resolveSearchSelection } from "./searchSelection";
+import { usePlateKey } from "@/components/atlas/plateKey";
+import { usePlateLayout } from "@/components/atlas/plateLayout";
 
+const resultKey = ({ kind, id }: SearchResult) => `${kind}-${id}`;
+
+const RESULT_GROUPS = [
+  ["Countries", "country"],
+  ["Locations", "location"],
+] as const;
+
+/**
+ * The search in the top line, with the Players preset beside it. `/` opens
+ * the search. Below 1280px it is a button that opens over the controls beside
+ * it; on a phone it opens over the whole line, which has room for the preset
+ * only there.
+ */
 export function Eu5Toolbar() {
+  const layout = usePlateLayout();
+  const compact = layout !== "wide";
+  const phone = layout === "phone";
   const [searchActive, setSearchActive] = useState(false);
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<SearchResult[]>([]);
-  const [isSearching, setIsSearching] = useState(false);
+  /** The last answer, and the query that it is for */
+  const [results, setResults] = useState<{ query: string; hits: SearchResult[] } | null>(null);
+  const [highlighted, setHighlighted] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
+  const searchButton = useRef<HTMLButtonElement>(null);
   const engine = useEu5Engine();
   const selectionState = useEu5SelectionState();
   const searchQuery = query.trim();
   // Observer saves have no players, so the preset has nothing to select.
   const hasPlayers = useEu5Players().length > 0;
 
-  const openSearch = useCallback(() => {
+  usePlateKey(searchButton, (event) => {
+    if (event.key !== "/" || searchActive) return;
+    event.preventDefault();
     setSearchActive(true);
-  }, []);
-
-  // Global "/" shortcut to open search
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (
-        e.key === "/" &&
-        !searchActive &&
-        !(document.activeElement instanceof HTMLInputElement) &&
-        !(document.activeElement instanceof HTMLTextAreaElement)
-      ) {
-        e.preventDefault();
-        openSearch();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [searchActive, openSearch]);
+  });
 
   // Auto-focus input when search activates
   useEffect(() => {
@@ -52,190 +54,202 @@ export function Eu5Toolbar() {
     }
   }, [searchActive]);
 
-  // Debounced search
   useEffect(() => {
     if (!searchQuery) return;
 
+    let current = true;
     const timer = setTimeout(async () => {
-      setIsSearching(true);
-      try {
-        const hits = await engine.queries.searchEntities(searchQuery);
-        setResults(hits);
-      } finally {
-        setIsSearching(false);
-      }
+      const hits = await engine.queries.searchEntities(searchQuery);
+      if (!current) return;
+      setResults({ query: searchQuery, hits });
+      setHighlighted(hits.length > 0 ? resultKey(hits[0]) : "");
     }, 100);
 
-    return () => clearTimeout(timer);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
   }, [engine, searchQuery]);
 
-  const jumpToEntity = useJumpToEntity();
+  const frameSubject = useFrameSubject();
 
-  const handleSelect = useCallback(
-    async (result: SearchResult) => {
-      const selection = resolveSearchSelection(result);
-      if (selection.kind === "country") {
-        await engine.commands.changeSelection("replace", "countries", [selection.countryIdx]);
-      } else {
-        await engine.commands.setFocusedLocation(selection.locationIdx);
-      }
-      jumpToEntity(selection.jumpTo);
-      setSearchActive(false);
-      setQuery("");
-      setResults([]);
-    },
-    [engine, jumpToEntity],
-  );
-
-  const handleDismiss = useCallback(() => {
+  const handleDismiss = () => {
     setSearchActive(false);
     setQuery("");
-    setResults([]);
-  }, []);
+    setResults(null);
+  };
 
-  const frameSelection = useFrameSelection();
-  const handleSelectPlayers = useCallback(async () => {
+  const handleSelect = async (result: SearchResult) => {
+    if (result.kind === "country") {
+      await engine.commands.changeSelection("replace", "countries", [result.id]);
+    } else {
+      await engine.commands.setFocusedLocation(result.id);
+    }
+    // Show the pick, then frame it beside the inset.
+    frameSubject({ pick: true });
+    handleDismiss();
+    searchButton.current?.focus();
+  };
+
+  const onPlayers = selectionState?.preset === "players";
+  const togglePlayers = async () => {
+    handleDismiss();
+    // On a phone the preset closes with the search.
+    if (phone) searchButton.current?.focus();
+    if (onPlayers) {
+      await engine.commands.clearSelection();
+      return;
+    }
     await engine.commands.selectPlayers();
-    await frameSelection();
-  }, [engine, frameSelection]);
+    frameSubject({ pick: true });
+  };
 
-  const countryResults = useMemo(
-    () => (searchQuery ? results.filter((r) => r.kind === "country") : []),
-    [results, searchQuery],
+  // The older hits stay until the new ones are there, so that the list does not blink
+  // between letters, but Enter picks none of them.
+  const hits = searchActive && searchQuery ? results?.hits : undefined;
+  const isOlder = results?.query !== searchQuery;
+
+  // The Players preset, absent from saves with nothing for it to select.
+  const players = hasPlayers && (
+    <button
+      type="button"
+      aria-pressed={onPlayers}
+      onClick={() => void togglePlayers()}
+      className={cx(atlasLineButton, "aria-pressed:bg-ink aria-pressed:text-paper-2")}
+    >
+      Players
+    </button>
   );
-  const locationResults = useMemo(
-    () => (searchQuery ? results.filter((r) => r.kind === "location") : []),
-    [results, searchQuery],
-  );
-  const hasResults = countryResults.length > 0 || locationResults.length > 0;
-  const showDropdown = searchActive && (hasResults || (searchQuery.length > 0 && !isSearching));
 
   return (
     <div
-      className={cx(
-        "absolute top-4 left-1/2 z-20 -translate-x-1/2",
-        searchActive ? "pointer-events-auto" : "pointer-events-none",
-      )}
+      data-state={searchActive ? "open" : "closed"}
+      onKeyDown={(e) => {
+        // Esc clears the text, then closes and hands focus back.
+        if (e.key !== "Escape" || !searchActive) return;
+        e.preventDefault();
+        if (query) {
+          setQuery("");
+          setResults(null);
+        } else {
+          handleDismiss();
+          searchButton.current?.focus();
+        }
+      }}
+      className="flex shrink-0 items-center gap-1"
     >
-      {/* Click-away backdrop for search dropdown */}
-      {showDropdown && (
+      {/* A press anywhere else closes the search, which touch has no Esc for. */}
+      {searchActive && (
         <div className="pointer-events-auto fixed inset-0 z-[-1]" onClick={handleDismiss} />
       )}
 
       <div
         className={cx(
-          "relative flex items-center gap-1 rounded-panel border border-game-line-strong bg-game-overlay px-1.5 py-1.5 font-game-ui shadow-xl backdrop-blur-md",
-          "transition-all duration-200",
-          searchActive && "w-[24rem]",
+          "shrink-0",
+          !phone && "relative h-8 pointer-coarse:h-11",
+          !compact ? "w-62" : "w-8 pointer-coarse:w-11",
         )}
       >
-        {/* Search trigger — icon + kbd hint share one hit target */}
-        <button
-          type="button"
-          onClick={openSearch}
+        <div
           className={cx(
-            "pointer-events-auto flex h-7 shrink-0 items-center gap-1.5 rounded-control px-1.5 text-game-ink-500 transition-colors hover:bg-game-panel-hover hover:text-game-ink-100",
-            focusRing,
+            "flex items-center gap-1 text-ink",
+            (!compact || searchActive) && "border border-edge bg-paper-2 focus-within:border-ink",
+            !compact || !searchActive
+              ? "relative h-full"
+              : phone
+                ? "absolute inset-x-(--plate-m) inset-y-0.5 z-10"
+                : "absolute top-0 left-0 z-10 h-full w-72",
           )}
-          aria-label="Search countries or locations"
         >
-          <MagnifyingGlassIcon className="h-4 w-4" />
-          {!searchActive && <Kbd>/</Kbd>}
-        </button>
-
-        {/* Preset buttons + surrounding separators — hidden while search is open
-            and on saves with nothing for the preset to select */}
-        {!searchActive && hasPlayers && (
-          <>
-            <span className="h-4 w-px shrink-0 bg-game-line-strong" aria-hidden="true" />
-            <button
-              type="button"
-              onClick={() => void handleSelectPlayers()}
-              className={cx(
-                "pointer-events-auto h-7 shrink-0 rounded-control px-3 font-game-ui text-[12.5px] font-medium whitespace-nowrap transition-colors",
-                focusRing,
-                selectionState?.preset === "players"
-                  ? "bg-game-accent-soft text-game-accent-100 shadow-[inset_0_-1px_0_var(--game-accent-300)]"
-                  : "text-game-ink-300 hover:bg-game-panel-hover hover:text-game-ink-100",
-              )}
-            >
-              Players
-            </button>
-            <span className="h-4 w-px shrink-0 bg-game-line-strong" aria-hidden="true" />
-          </>
-        )}
-
-        {/* Search input */}
-        {searchActive && (
-          <CommandPrimitive shouldFilter={false} className="flex-1">
-            <CommandPrimitive.Input
-              ref={inputRef}
-              value={query}
-              onValueChange={setQuery}
-              onKeyDown={(e) => {
-                if (e.key === "Escape") {
-                  e.preventDefault();
-                  handleDismiss();
-                }
-              }}
-              placeholder="Search countries or locations..."
-              className="h-7 w-full border-0 bg-transparent px-0 text-[12.5px] text-game-ink-100 outline-none placeholder:text-game-ink-500"
-            />
-
-            {showDropdown && (
-              <div className="absolute top-full right-0 left-0 mt-2">
-                <div className="rounded-panel border border-game-line-strong bg-game-panel/95 shadow-2xl backdrop-blur-md">
-                  <CommandPrimitive.List className="max-h-80 overflow-y-auto p-1.5">
-                    <CommandPrimitive.Empty className="py-4 text-center text-xs text-game-ink-500">
-                      No results found
-                    </CommandPrimitive.Empty>
-
-                    {countryResults.length > 0 && (
-                      <CommandPrimitive.Group
-                        heading="Countries"
-                        className={cx("overflow-hidden", styles.searchGroup)}
-                      >
-                        {countryResults.map((result) => (
-                          <CommandPrimitive.Item
-                            key={`country-${result.id}`}
-                            onSelect={() => void handleSelect(result)}
-                            className="flex cursor-default items-center gap-2 rounded-plate px-2.5 py-2 text-[12.5px] text-game-ink-300 outline-none select-none aria-selected:bg-game-panel-hover aria-selected:text-game-ink-100"
-                          >
-                            <span className="shrink-0 font-game-num text-[12px] text-game-ink-500">
-                              {result.tag}
-                            </span>
-                            <span className="truncate">{result.name}</span>
-                          </CommandPrimitive.Item>
-                        ))}
-                      </CommandPrimitive.Group>
-                    )}
-
-                    {locationResults.length > 0 && (
-                      <CommandPrimitive.Group
-                        heading="Locations"
-                        className={cx("overflow-hidden", styles.searchGroup)}
-                      >
-                        {locationResults.map((result) => (
-                          <CommandPrimitive.Item
-                            key={`location-${result.id}`}
-                            onSelect={() => void handleSelect(result)}
-                            className="flex cursor-default items-center rounded-plate px-2.5 py-2 text-[12.5px] text-game-ink-300 outline-none select-none aria-selected:bg-game-panel-hover aria-selected:text-game-ink-100"
-                          >
-                            <span className="truncate">{result.name}</span>
-                          </CommandPrimitive.Item>
-                        ))}
-                      </CommandPrimitive.Group>
-                    )}
-                  </CommandPrimitive.List>
-                </div>
-              </div>
+          {/* Search trigger — icon + kbd hint share one hit target */}
+          <button
+            ref={searchButton}
+            type="button"
+            onClick={() => setSearchActive(true)}
+            className={cx(
+              "flex h-full min-w-0 items-center gap-2",
+              compact && !searchActive
+                ? "w-8 justify-center text-ink hover:bg-hover active:bg-press pointer-coarse:h-11 pointer-coarse:w-11"
+                : "px-2 text-ink-2 hover:text-ink",
+              !searchActive && !compact && "flex-1",
+              focusRing,
             )}
-          </CommandPrimitive>
-        )}
+            aria-label="Search countries or locations"
+          >
+            <MagnifyingGlassIcon className="h-4 w-4 shrink-0" />
+            {!searchActive && !compact && (
+              <>
+                <span className="truncate text-sm">Search</span>
+                <Kbd className="ml-auto">/</Kbd>
+              </>
+            )}
+          </button>
 
-        {/* Shortcuts toggle — always at right edge */}
-        {!searchActive && <Eu5ShortcutPanel />}
+          {/* Search input */}
+          {searchActive && (
+            <CommandPrimitive
+              shouldFilter={false}
+              value={highlighted}
+              onValueChange={setHighlighted}
+              className="flex-1"
+            >
+              <CommandPrimitive.Input
+                ref={inputRef}
+                value={query}
+                onValueChange={setQuery}
+                placeholder="Search countries or locations..."
+                className="h-7 w-full border-0 bg-transparent px-0 text-sm text-ink outline-none placeholder:text-ink-2"
+              />
+
+              {hits && (
+                <div className={cx("absolute top-full left-0 mt-1", phone ? "right-0" : "w-80")}>
+                  <div className="border-[1.5px] border-ink bg-paper-2">
+                    <CommandPrimitive.List className="max-h-80 overflow-y-auto p-1.5">
+                      <CommandPrimitive.Empty className="py-4 text-center text-[13px] text-ink-2">
+                        No results found
+                      </CommandPrimitive.Empty>
+
+                      {RESULT_GROUPS.map(([heading, kind]) => {
+                        const group = hits.filter((result) => result.kind === kind);
+                        return (
+                          group.length > 0 && (
+                            <CommandPrimitive.Group
+                              key={kind}
+                              heading={heading}
+                              className="overflow-hidden [&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-heading]]:text-[12px] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:text-ink-2"
+                            >
+                              {group.map((result) => (
+                                <CommandPrimitive.Item
+                                  key={resultKey(result)}
+                                  // Without it the text is the identity, and names repeat.
+                                  value={resultKey(result)}
+                                  disabled={isOlder}
+                                  onSelect={() => void handleSelect(result)}
+                                  className="flex cursor-default items-center gap-2 px-2.5 py-1.5 text-sm text-ink outline-none select-none aria-selected:bg-hover pointer-coarse:min-h-11"
+                                >
+                                  {result.kind === "country" && (
+                                    <span className="shrink-0 font-game-num text-xs text-ink-2">
+                                      {result.tag}
+                                    </span>
+                                  )}
+                                  <span className="truncate">{result.name}</span>
+                                </CommandPrimitive.Item>
+                              ))}
+                            </CommandPrimitive.Group>
+                          )
+                        );
+                      })}
+                    </CommandPrimitive.List>
+                  </div>
+                </div>
+              )}
+            </CommandPrimitive>
+          )}
+
+          {phone && searchActive && players}
+        </div>
       </div>
+      {!phone && players}
     </div>
   );
 }

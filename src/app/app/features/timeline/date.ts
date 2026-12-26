@@ -99,3 +99,24 @@ export function parseDate(text: string): DateComponents | null {
 export function formatLongDate(date: DateComponents): string {
   return `${date.year} ${MONTH_ABBR[date.month]} ${date.day}`;
 }
+
+const MONTH_NAMES = [
+  "",
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+
+/** `26 June 1346`: the date as a plate's date block prints it. */
+export function formatPlateDate(date: DateComponents): string {
+  return `${date.day} ${MONTH_NAMES[date.month]} ${date.year}`;
+}

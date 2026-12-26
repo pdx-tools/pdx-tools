@@ -16,12 +16,12 @@ describe("seriesColor", () => {
 
 describe("chartTheme", () => {
   it("leaves the charts of other games as they are", () => {
-    expect(chartTheme("eu4")).toBeUndefined();
-    expect(chartTheme(undefined)).toBeUndefined();
+    expect(chartTheme("eu4", "dark")).toBeUndefined();
+    expect(chartTheme(undefined, "light")).toBeUndefined();
   });
 
   it("gives an EU5 value axis compact ticks", () => {
-    const theme = chartTheme("eu5") as {
+    const theme = chartTheme("eu5", "dark") as {
       valueAxis: { axisLabel: { formatter: (value: number) => string } };
       logAxis: { axisLabel: { formatter: (value: number) => string } };
     };

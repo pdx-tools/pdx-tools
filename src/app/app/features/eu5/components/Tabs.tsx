@@ -21,7 +21,11 @@ const GameTabsList = React.forwardRef<
   return (
     <TabsPrimitive.List
       ref={ref}
-      className={cx("flex border-b border-game-line-strong", className)}
+      className={cx(
+        // A country's six tabs close up in a narrow inset, and then stand three by two.
+        "flex overflow-x-auto border-b border-game-line-strong @max-[360px]/inset:grid @max-[360px]/inset:grid-cols-3",
+        className,
+      )}
       {...props}
     />
   );
@@ -42,8 +46,8 @@ const GameTabsTrigger = React.forwardRef<
     <TabsPrimitive.Trigger
       ref={ref}
       className={cx(
-        "relative flex h-8 items-center gap-1 px-3",
-        "font-game-ui text-[12.5px] whitespace-nowrap text-game-ink-500",
+        "relative flex h-8 items-center justify-center gap-1 px-2.5 @max-[460px]/inset:px-1.5 @max-[400px]/inset:px-1 pointer-coarse:h-11",
+        "font-game-ui text-[12.5px] whitespace-nowrap text-game-ink-500 @max-[460px]/inset:font-game-num",
         "transition-colors hover:text-game-ink-300",
         "data-[state=active]:text-game-ink-100",
         "after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:rounded-full",

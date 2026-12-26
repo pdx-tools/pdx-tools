@@ -9,6 +9,11 @@ export type Eu5DataTableColumnMeta = {
   minWidth?: number | string;
   align?: "left" | "right" | "center";
   headerLabel?: string;
+  /**
+   * A column that the inset's width drops, so the others fit without a
+   * sideways scroll. It shows again when the table has room, as on Expand.
+   */
+  secondary?: boolean;
   /** A term that this tool defines. The header explains it on hover and on focus. */
   term?: DefinedTermKey;
   /**

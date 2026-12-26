@@ -1,4 +1,4 @@
-import { test, expect, openSave, campaignDate } from "./fixtures";
+import { test, expect, openSave, campaignDate, selectMapMode } from "./fixtures";
 
 // An EU5 1.4 save, whose countries and markets record production. The
 // compiled 1.4 game bundle must be present.
@@ -9,8 +9,11 @@ test("production by market, country, and good", async ({ page }) => {
   await openSave(page, "eu5", SAVE);
   await expect(campaignDate(page)).toHaveAttribute("aria-valuetext", "1617 Apr 1");
 
-  await page.getByRole("button", { name: "Markets", exact: true }).click();
-  await page.getByRole("button", { name: /^Open .* panel$/ }).click();
+  const inset = page.getByRole("region", { name: "Inset" });
+  // The path above the subject comes before the buttons of its tables.
+  const crumb = (name: string) => inset.getByRole("button", { name, exact: true }).first();
+  await selectMapMode(page, "Markets");
+  await page.getByRole("button", { name: "Open the inset" }).click();
   await page.getByRole("tab", { name: "Production" }).click();
 
   // The world: its goods by value, and the countries that made them.
@@ -20,12 +23,12 @@ test("production by market, country, and good", async ({ page }) => {
 
   // A good opens who made it, over the insight.
   const goods = page.locator("table").first();
-  await page.getByRole("button", { name: "Show all 74 goods made" }).click();
+  await page.getByRole("button", { name: "Show all 74 goods" }).click();
   await goods.getByRole("button", { name: "Cloth", exact: true }).click();
   await expect(page.getByText("units made last month", { exact: true })).toBeVisible();
   await expect(page.getByText("Other · 320 countries")).toBeVisible();
   await expect(page.getByText("Other · 134 markets")).toBeVisible();
-  await page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("button").click();
+  await crumb("World").click();
   await expect(page.getByText("output value last month", { exact: true })).toBeVisible();
   // Back returns to the goods as they were left: in full.
   await expect(page.getByRole("button", { name: "Show the top 10" }).first()).toBeVisible();
@@ -59,10 +62,9 @@ test("production by market, country, and good", async ({ page }) => {
   await expect(page.getByText("of 148", { exact: true })).toBeVisible();
 
   // Back returns to the good, then to the country, which is still selected.
-  const breadcrumb = page.getByRole("navigation", { name: "Breadcrumb" });
-  await breadcrumb.getByRole("button", { name: "Cloth", exact: true }).click();
+  await crumb("Cloth").click();
   await expect(milan).toHaveAttribute("data-in-filter", "true");
-  await breadcrumb.getByRole("button").first().click();
+  await crumb("Milan").click();
   await expect(page.getByText("of 583", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Clear selection" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "World", exact: true })).toBeVisible();
 });

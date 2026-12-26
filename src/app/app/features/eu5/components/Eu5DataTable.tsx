@@ -150,6 +150,18 @@ function onExactCellKeyDown(event: React.KeyboardEvent<HTMLTableSectionElement>)
   next.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 
+/**
+ * A press anywhere on a row presses its name, the first link it shows. The name
+ * stays the row's focusable control, and the other controls keep their own
+ * press.
+ */
+function pressRowName(event: React.MouseEvent<HTMLTableRowElement>) {
+  if (!(event.target instanceof Element) || event.target.closest("a, button, input, label")) return;
+  if (!(window.getSelection()?.isCollapsed ?? true)) return;
+  const names = event.currentTarget.querySelectorAll<HTMLElement>("[data-row-name]");
+  [...names].find((name) => name.checkVisibility())?.click();
+}
+
 function restoreExactValue(event: React.FocusEvent<HTMLTableSectionElement>) {
   delete event.target.dataset.dismissed;
 }
@@ -317,7 +329,7 @@ export function Eu5DataTable<TData extends RowData>({
   return (
     <div
       className={cx(
-        "flex flex-col overflow-hidden rounded-(--radius-panel) border border-solid border-game-line-strong bg-game-panel",
+        "@container/table flex flex-col overflow-hidden rounded-panel border border-solid border-game-line-strong bg-game-panel",
         className,
       )}
     >
@@ -366,6 +378,7 @@ export function Eu5DataTable<TData extends RowData>({
                         onRowHoverChange ? () => onRowHoverChange(row.original) : undefined
                       }
                       onMouseLeave={onRowHoverChange ? () => onRowHoverChange(null) : undefined}
+                      onClick={pressRowName}
                       onFocus={
                         onRowFocusChange
                           ? (event) => {
@@ -387,7 +400,9 @@ export function Eu5DataTable<TData extends RowData>({
                           : undefined
                       }
                       className={cx(
-                        "bg-game-panel transition-colors duration-75 hover:bg-game-panel-hover",
+                        "bg-game-panel transition-colors duration-75",
+                        // Only a row that a press opens shades on hover.
+                        "has-[[data-row-name]]:cursor-pointer has-[[data-row-name]]:hover:bg-game-panel-hover",
                         "data-[in-filter=true]:bg-game-panel-active data-[in-filter=true]:hover:bg-game-panel-active",
                         "data-[in-filter=true]:shadow-[inset_2px_0_0_var(--game-accent-300)]",
                       )}
@@ -477,12 +492,21 @@ function TitleBand({
   );
 }
 
+/** The width of the inset's content, and some, below which secondary columns drop. */
+const secondaryColumn = "@max-[560px]/table:hidden";
+
 function ColumnGroup<TData extends RowData>({ table }: { table: AppTable<TData> }) {
   return (
     <colgroup>
       {table.getVisibleLeafColumns().map((column) => {
         const meta = column.columnDef.meta?.eu5;
-        return <col key={column.id} style={colStyle(meta?.width, meta?.minWidth)} />;
+        return (
+          <col
+            key={column.id}
+            className={cx(meta?.secondary && secondaryColumn)}
+            style={colStyle(meta?.width, meta?.minWidth)}
+          />
+        );
       })}
     </colgroup>
   );
@@ -555,6 +579,7 @@ function HeaderCell<TData extends RowData>({ header }: { header: AppHeader<TData
         headColVariants({ variant }),
         alignClass(align),
         "border-b border-game-line-strong",
+        meta?.secondary && secondaryColumn,
       )}
       style={cellStyle(meta?.minWidth)}
     >
@@ -617,6 +642,7 @@ function BodyCell<TData extends RowData>({
         alignClass(align),
         "border-b border-game-line",
         exact && exactCell,
+        meta?.secondary && secondaryColumn,
       )}
       data-exact={exact}
       aria-description={exact}
@@ -825,18 +851,26 @@ function SummaryCell({
   variant = "default",
   minWidth,
   align,
+  secondary,
   className,
 }: {
   children?: React.ReactNode;
   variant?: Eu5DataTableColumnVariant;
   minWidth?: number | string;
   align?: "left" | "right" | "center";
+  /** The cell's column is secondary, so it drops with it */
+  secondary?: boolean;
   className?: string;
 }) {
   const resolvedAlign = align ?? alignForVariant(variant);
   return (
     <td
-      className={cx(summaryCellVariants({ variant }), alignClass(resolvedAlign), className)}
+      className={cx(
+        summaryCellVariants({ variant }),
+        alignClass(resolvedAlign),
+        secondary && secondaryColumn,
+        className,
+      )}
       style={cellStyle(minWidth)}
     >
       {children}

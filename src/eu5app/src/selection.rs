@@ -332,6 +332,14 @@ impl SelectionState {
         self.preset
     }
 
+    /// The selection as a filter, if it is one. A preset is a filter: it
+    /// scopes a gradient's domain to its land, and the land out of it is
+    /// washed toward the paper. Any other selection is a pick, which the map
+    /// strokes and leaves in its colors, on the world's domain.
+    pub fn filter(&self) -> Option<&Self> {
+        self.preset.is_some().then_some(self)
+    }
+
     pub fn contains(&self, idx: LocationIdx) -> bool {
         self.locations.contains(&idx)
     }

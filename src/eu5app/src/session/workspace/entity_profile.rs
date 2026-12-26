@@ -457,7 +457,6 @@ impl<'bump> Eu5Workspace<'bump> {
         let mut income_rank = RankCount::default();
         let mut wealth_rank = RankCount::default();
         let mut tax_base_rank = RankCount::default();
-        let mut total_population_rank = RankCount::default();
         let mut effective_development_rank = RankCount::default();
         let mut active_state_capacity_rank = RankCount::default();
         let mut building_levels_rank = RankCount::default();
@@ -466,7 +465,6 @@ impl<'bump> Eu5Workspace<'bump> {
         let mut manpower_max = manpower;
         let mut wealth_max = wealth;
         let mut tax_base_max = tax_base;
-        let mut total_population_max = total_population;
         let mut effective_development_max = effective_development;
         let mut active_state_capacity_max = active_state_capacity;
         let mut building_levels_max = building_levels;
@@ -488,10 +486,6 @@ impl<'bump> Eu5Workspace<'bump> {
             income_rank.see(other.economy.income, income);
             wealth_rank.see(other_wealth, wealth);
             tax_base_rank.see(other_tax_base, tax_base);
-            total_population_rank.see(
-                f64::from(other_territory.total_population),
-                f64::from(total_population),
-            );
             effective_development_rank
                 .see(other_territory.effective_development, effective_development);
             active_state_capacity_rank
@@ -502,7 +496,6 @@ impl<'bump> Eu5Workspace<'bump> {
             manpower_max = manpower_max.max(other.currency_data.manpower);
             wealth_max = wealth_max.max(other_wealth);
             tax_base_max = tax_base_max.max(other_tax_base);
-            total_population_max = total_population_max.max(other_territory.total_population);
             effective_development_max =
                 effective_development_max.max(other_territory.effective_development);
             active_state_capacity_max =
@@ -522,7 +515,6 @@ impl<'bump> Eu5Workspace<'bump> {
                 income: income_rank.tied + outside,
                 wealth: wealth_rank.tied + outside,
                 tax_base: tax_base_rank.tied + outside,
-                total_population: total_population_rank.tied + outside,
                 effective_development: effective_development_rank.tied + outside,
                 active_state_capacity: active_state_capacity_rank.tied + outside,
                 building_levels: building_levels_rank.tied + outside,
@@ -535,7 +527,6 @@ impl<'bump> Eu5Workspace<'bump> {
             income: income_rank.rank(),
             wealth: wealth_rank.rank(),
             tax_base: tax_base_rank.rank(),
-            total_population: total_population_rank.rank(),
             effective_development: effective_development_rank.rank(),
             active_state_capacity: active_state_capacity_rank.rank(),
             building_levels: building_levels_rank.rank(),
@@ -560,7 +551,6 @@ impl<'bump> Eu5Workspace<'bump> {
             manpower_max,
             wealth_max,
             tax_base_max,
-            total_population_max,
             effective_development_max,
             active_state_capacity_max,
             building_levels_max,

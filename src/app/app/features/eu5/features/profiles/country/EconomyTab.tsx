@@ -12,12 +12,11 @@ import { EChart } from "@/components/viz";
 import type { EChartsOption } from "@/components/viz";
 import { escapeEChartsHtml } from "@/components/viz/EChart";
 import {
-  chartInk,
-  chartTooltip,
   neutralFill,
   neutralMark,
   seriesColor,
   yAxisName,
+  useChartChrome,
 } from "@/components/viz/echartsTheme";
 import { useEu5SaveDate } from "../../../store/eu5Store";
 import { SectionTitle, StatRail } from "../../../components";
@@ -57,101 +56,99 @@ export function CountryOverviewTabContent({
     tied: ranks.ties[metric],
   });
   return (
-    <div className="flex flex-col gap-4">
-      <StatRail title="Overview" cohort={ranks.cohort}>
-        <StatRail.Section label="Economy" heads />
-        <StatRail.Row
-          label="Net Gold"
-          value={<Figure value={data.netGold} />}
-          bar={data.netGoldMax > 0 ? data.netGold / data.netGoldMax : undefined}
-          {...standing("netGold")}
-        />
-        <StatRail.Row
-          label="Income"
-          value={<Figure value={data.income} />}
-          bar={data.incomeMax > 0 ? data.income / data.incomeMax : undefined}
-          {...standing("income")}
-        />
-        <StatRail.Row label="Expense" value={<Figure value={data.expense} />} />
-        <StatRail.Row
-          label="Wealth"
-          value={<Figure value={data.wealth} />}
-          bar={data.wealthMax > 0 ? data.wealth / data.wealthMax : undefined}
-          {...standing("wealth")}
-        />
-        <StatRail.Row
-          label="Tax Base"
-          value={<Figure value={data.taxBase} />}
-          bar={data.taxBaseMax > 0 ? data.taxBase / data.taxBaseMax : undefined}
-          {...standing("taxBase")}
-        />
-        <StatRail.Row
-          label="Buildings"
-          value={<Figure value={data.buildingLevels} form="level" />}
-          bar={
-            data.buildingLevelsMax > 0 ? data.buildingLevels / data.buildingLevelsMax : undefined
-          }
-          {...standing("buildingLevels")}
-        />
-
-        <StatRail.Section label="Society" />
-        <StatRail.Row
-          label="Population"
-          value={<Figure value={data.totalPopulation} form="count" />}
-          bar={
-            data.totalPopulationMax > 0 ? data.totalPopulation / data.totalPopulationMax : undefined
-          }
-          {...standing("totalPopulation")}
-        />
-        <StatRail.Row
-          label="Manpower"
-          value={<Figure value={data.manpower * 1000} form="count" />}
-          bar={data.manpowerMax > 0 ? data.manpower / data.manpowerMax : undefined}
-          {...standing("manpower")}
-        />
-
-        <StatRail.Section label="State" />
-        <StatRail.Row
-          label="Effective Development"
-          tooltip="Effective Development: sum of control × development across owned locations."
-          value={<Figure value={data.effectiveDevelopment} />}
-          bar={
-            data.effectiveDevelopmentMax > 0
-              ? data.effectiveDevelopment / data.effectiveDevelopmentMax
-              : undefined
-          }
-          {...standing("effectiveDevelopment")}
-        />
-        <StatRail.Row
-          label="Active State Capacity"
-          tooltip="Active State Capacity: sum of population × control × development across owned locations."
-          value={<Figure value={data.activeStateCapacity} />}
-          bar={
-            data.activeStateCapacityMax > 0
-              ? data.activeStateCapacity / data.activeStateCapacityMax
-              : undefined
-          }
-          {...standing("activeStateCapacity")}
-        />
-        <StatRail.Row
-          label="Stability"
-          value={<Figure value={data.stability} />}
-          bar={(data.stability + 100) / 200}
-          {...standing("stability")}
-        />
-        <StatRail.Row
-          label="Prestige"
-          value={<Figure value={data.prestige} />}
-          bar={data.prestige / 100}
-          {...standing("prestige")}
-        />
-        <StatRail.Row
-          label="Gov. Power"
-          value={<Figure value={data.governmentPower} />}
-          bar={data.governmentPower / 100}
-          {...standing("governmentPower")}
-        />
-      </StatRail>
+    <div className="grid grid-cols-1 gap-4 @[720px]/inset:grid-cols-2">
+      <div className="col-span-full">
+        <StatRail>
+          <StatRail.Section label="Economy" cohort={ranks.cohort}>
+            <StatRail.Row
+              label="Net Gold"
+              value={<Figure value={data.netGold} />}
+              bar={data.netGoldMax > 0 ? data.netGold / data.netGoldMax : undefined}
+              {...standing("netGold")}
+            />
+            <StatRail.Row
+              label="Income"
+              value={<Figure value={data.income} />}
+              bar={data.incomeMax > 0 ? data.income / data.incomeMax : undefined}
+              {...standing("income")}
+            />
+            <StatRail.Row label="Expense" value={<Figure value={data.expense} />} />
+            <StatRail.Row
+              label="Wealth"
+              value={<Figure value={data.wealth} />}
+              bar={data.wealthMax > 0 ? data.wealth / data.wealthMax : undefined}
+              {...standing("wealth")}
+            />
+            <StatRail.Row
+              label="Tax Base"
+              value={<Figure value={data.taxBase} />}
+              bar={data.taxBaseMax > 0 ? data.taxBase / data.taxBaseMax : undefined}
+              {...standing("taxBase")}
+            />
+            <StatRail.Row
+              label="Buildings"
+              value={<Figure value={data.buildingLevels} form="level" />}
+              bar={
+                data.buildingLevelsMax > 0
+                  ? data.buildingLevels / data.buildingLevelsMax
+                  : undefined
+              }
+              {...standing("buildingLevels")}
+            />
+          </StatRail.Section>
+          {/* The head above carries population, locations and development. */}
+          <StatRail.Section label="Society">
+            <StatRail.Row
+              label="Manpower"
+              value={<Figure value={data.manpower * 1000} form="count" />}
+              bar={data.manpowerMax > 0 ? data.manpower / data.manpowerMax : undefined}
+              {...standing("manpower")}
+            />
+          </StatRail.Section>
+          <StatRail.Section label="State">
+            <StatRail.Row
+              label="Effective Development"
+              term="effectiveDevelopment"
+              value={<Figure value={data.effectiveDevelopment} />}
+              bar={
+                data.effectiveDevelopmentMax > 0
+                  ? data.effectiveDevelopment / data.effectiveDevelopmentMax
+                  : undefined
+              }
+              {...standing("effectiveDevelopment")}
+            />
+            <StatRail.Row
+              label="Active State Capacity"
+              term="activeStateCapacity"
+              value={<Figure value={data.activeStateCapacity} />}
+              bar={
+                data.activeStateCapacityMax > 0
+                  ? data.activeStateCapacity / data.activeStateCapacityMax
+                  : undefined
+              }
+              {...standing("activeStateCapacity")}
+            />
+            <StatRail.Row
+              label="Stability"
+              value={<Figure value={data.stability} />}
+              bar={(data.stability + 100) / 200}
+              {...standing("stability")}
+            />
+            <StatRail.Row
+              label="Prestige"
+              value={<Figure value={data.prestige} />}
+              bar={data.prestige / 100}
+              {...standing("prestige")}
+            />
+            <StatRail.Row
+              label="Gov. Power"
+              value={<Figure value={data.governmentPower} />}
+              bar={data.governmentPower / 100}
+              {...standing("governmentPower")}
+            />
+          </StatRail.Section>
+        </StatRail>
+      </div>
 
       <RevenueMarginChart revenue={data.monthlyGold} balance={data.recentBalance} />
       <HistoryChart
@@ -177,6 +174,7 @@ function HistoryChart({
   yLabel: string;
   isYearly?: boolean;
 }) {
+  const chrome = useChartChrome();
   const saveDate = useEu5SaveDate();
 
   const data = useMemo(
@@ -211,7 +209,7 @@ function HistoryChart({
         ...yAxisName(yLabel),
       },
       tooltip: {
-        ...chartTooltip,
+        ...chrome.tooltip,
         trigger: "axis",
         formatter: (params) => {
           const arr = Array.isArray(params) ? params : [params];
@@ -233,7 +231,7 @@ function HistoryChart({
         },
       ],
     };
-  }, [data, isYearly, saveDate, yLabel]);
+  }, [chrome, data, isYearly, saveDate, yLabel]);
 
   if (series.length < 2) return null;
 
@@ -246,6 +244,7 @@ function HistoryChart({
 }
 
 function RevenueMarginChart({ revenue, balance }: { revenue: number[]; balance: number[] }) {
+  const chrome = useChartChrome();
   const saveDate = useEu5SaveDate();
   const n = Math.min(revenue.length, balance.length);
 
@@ -318,7 +317,7 @@ function RevenueMarginChart({ revenue, balance }: { revenue: number[]; balance: 
         },
       ],
       tooltip: {
-        ...chartTooltip,
+        ...chrome.tooltip,
         trigger: "axis",
         formatter: (params) => {
           const arr = Array.isArray(params) ? params : [params];
@@ -355,13 +354,13 @@ function RevenueMarginChart({ revenue, balance }: { revenue: number[]; balance: 
             symbol: "none",
             animation: false,
             data: [{ yAxis: 0 }],
-            lineStyle: { type: "dashed", color: chartInk.muted, width: 1 },
+            lineStyle: { type: "dashed", color: chrome.ink.muted, width: 1 },
             label: { show: false },
           },
         },
       ],
     };
-  }, [categories, barData, lineData, leftMin, leftMax, rightMin, rightMax]);
+  }, [chrome, categories, barData, lineData, leftMin, leftMax, rightMin, rightMax]);
 
   if (n < 2) return null;
 
@@ -374,6 +373,7 @@ function RevenueMarginChart({ revenue, balance }: { revenue: number[]; balance: 
 }
 
 function UnrealizedTaxBaseScatter({ locations }: { locations: LocationRow[] }) {
+  const chrome = useChartChrome();
   const eligible = useMemo(() => locations.filter((r) => r.wealth > 0), [locations]);
 
   const scatterData = useMemo(
@@ -407,7 +407,7 @@ function UnrealizedTaxBaseScatter({ locations }: { locations: LocationRow[] }) {
         min: 0,
       },
       tooltip: {
-        ...chartTooltip,
+        ...chrome.tooltip,
         trigger: "item",
         formatter: (params) => {
           if (Array.isArray(params)) return "";
@@ -431,7 +431,7 @@ function UnrealizedTaxBaseScatter({ locations }: { locations: LocationRow[] }) {
             [0, 0],
             [diagonalMax, diagonalMax],
           ],
-          lineStyle: { type: "dashed", color: chartInk.muted, width: 1 },
+          lineStyle: { type: "dashed", color: chrome.ink.muted, width: 1 },
           symbol: "none",
           silent: true,
           tooltip: { show: false },
@@ -445,7 +445,7 @@ function UnrealizedTaxBaseScatter({ locations }: { locations: LocationRow[] }) {
         },
       ],
     };
-  }, [scatterData, diagonalMax, eligible]);
+  }, [chrome, scatterData, diagonalMax, eligible]);
 
   if (eligible.length < 2) return null;
 

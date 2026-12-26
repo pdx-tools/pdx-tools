@@ -1209,10 +1209,11 @@ impl Eu5App {
         })
     }
 
-    /// The selected land that is on the map, by owner, for the map to frame.
+    /// The land of the subject, for the map to frame: the focused location,
+    /// else the selected land by owner.
     #[wasm_bindgen]
-    pub fn selected_land_groups(&self) -> Result<Ts<LandGroups>, JsError> {
-        into_ts(self.app().selected_land_groups())
+    pub fn subject_land_groups(&self) -> Result<Ts<LandGroups>, JsError> {
+        into_ts(self.app().subject_land_groups())
     }
 
     /// Return the GPU color ID needed to center the map at a given location.
@@ -1250,8 +1251,14 @@ impl Eu5App {
             .map(|idx| idx.value())
     }
 
+    /// Whether the selection is a filter, which the names on the map follow.
+    #[wasm_bindgen]
+    pub fn is_filtered(&self) -> bool {
+        self.app.selection_state().filter().is_some()
+    }
+
     /// The names to set on the map, the most important first: those of the
-    /// selection when there is one, or all of them.
+    /// filter when there is one, or all of them.
     #[wasm_bindgen]
     pub fn map_names(&self, all: bool) -> Eu5MapNames {
         let presenter = self.presenter();

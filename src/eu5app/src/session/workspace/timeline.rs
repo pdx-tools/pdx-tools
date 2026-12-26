@@ -171,6 +171,7 @@ impl<'bump> Eu5Workspace<'bump> {
         let was_live = self.is_timeline_live();
         let was_political = self.current_map_mode == MapMode::Political;
         let had_focus = self.selection_state.has_focus();
+        let was_filter = self.selection_state.filter().is_some();
         let (touched, stepped) = self.step_timeline_to(date);
 
         // A step between two past dates in the political mode repaints only
@@ -181,8 +182,11 @@ impl<'bump> Eu5Workspace<'bump> {
         if was_political && !was_live && !self.is_timeline_live() {
             let mut change = self.repaint_locations(&touched);
             change.dirty = change.dirty | stepped;
-            if had_focus && !self.selection_state.has_focus() {
-                // The focused location left the selection.
+            let lost_focus = had_focus && !self.selection_state.has_focus();
+            // A focus that stays on land the players lost ends their filter.
+            let lost_filter = was_filter && self.selection_state.filter().is_none();
+            if lost_focus || lost_filter {
+                // The change shows on all of the map.
                 self.apply_interaction_flags();
                 change.dirty = change.dirty | MapDirty::FLAGS;
             }

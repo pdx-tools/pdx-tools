@@ -16,7 +16,7 @@ const country = (key: number, value: number, tag: string, landed = true) => ({
 const carry = (extra: Partial<Eu5Carry> = {}): Eu5Carry => ({
   mapMode: "population",
   viewport: null,
-  insightPanel: { open: true, width: 640 },
+  insetOpen: true,
   mapNames: true,
   selection: null,
   ...extra,

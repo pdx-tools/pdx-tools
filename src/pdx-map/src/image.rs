@@ -74,8 +74,13 @@ mod tests {
             (5462, vec![(0, 5462), (5462, 5462), (10924, 5460)])
         );
 
-        // 8 pixels of guard band on each side
-        assert_eq!(strips(8176), (8176, vec![(0, 8176)]));
-        assert_eq!(strips(8177), (4089, vec![(0, 4089), (4089, 4088)]));
+        // The guard band is on each side
+        let widest = 8192 - 2 * GUARD_BAND;
+        assert_eq!(strips(widest), (widest, vec![(0, widest)]));
+        let half = widest / 2;
+        assert_eq!(
+            strips(widest + 1),
+            (half + 1, vec![(0, half + 1), (half + 1, half)])
+        );
     }
 }
