@@ -14,14 +14,14 @@ import type { Axis, Column, Curves } from "../../panel";
 import { LOCATION_RANKS, marketsByCenter } from "../../tables";
 import type { Tables } from "../../tables";
 import { isLandKey, landColumn, lost } from "../land/measures";
-import type { LandKey } from "../land/measures";
+import type { Figure, LandKey } from "../land/measures";
 import type { Land, Place, Province } from "./figures";
 
 /** The figures that a country's own land has besides */
 const OWN = {
   levels: { head: "Building levels", form: "count", value: (land) => land.levels, sum: "add" },
   growth: {
-    head: "Natural growth a year",
+    head: "Natural growth/yr",
     form: "rate",
     signed: true,
     value: (land) => (land.people > 0 ? land.natural / land.people : null),
@@ -188,7 +188,21 @@ export const LAYOUTS: Record<MapMode, Layout> = {
 
 const isFigure = (key: Key): key is FigureKey => isLandKey(key) || key in OWN;
 
-const figureColumn = (key: FigureKey, w: Width): Column<Land> =>
+/**
+ * The figure that a map paints of a country, where the head of its page has not
+ * got it. The other maps paint words, or nothing of a country.
+ */
+export const PAINTED: Partial<Record<MapMode, FigureKey>> = {
+  control: "control",
+  stateEfficacy: "effective",
+  wealth: "wealth",
+  unrealizedTaxBase: "gap",
+  rgoLevel: "rgo",
+  buildingLevels: "levels",
+  populationGrowth: "growth",
+};
+
+export const figureColumn = (key: FigureKey, w: Width): Figure<Land> =>
   isLandKey(key) ? landColumn(w, key) : { ...OWN[key], key, w };
 
 /** The raw material, religion and market of a location as columns, by what its map paints */

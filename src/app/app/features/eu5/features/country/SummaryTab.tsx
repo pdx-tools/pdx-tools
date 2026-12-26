@@ -7,17 +7,23 @@ import {
   ChartAndTable,
   CountryName,
   Facts,
+  figure,
   Ledger,
   LocationName,
   Section,
   Standing,
+  sumRows,
   useSet,
   Waiting,
 } from "../../panel";
-import type { Fact, Form, LedgerSide } from "../../panel";
+import type { Fact, Form, LedgerSide, StandingRow } from "../../panel";
+import { useEu5MapMode } from "../../store";
 import { ESTATES, NONE, rankOf, sumBy, useTables } from "../../tables";
+import { landIn } from "../land/rows";
 import type { CountryTab, DetailTab } from "./CountryPanel";
+import { ownLevels } from "./figures";
 import { History } from "./History";
+import { figureColumn, PAINTED } from "./land";
 
 export function SummaryTab({ world, row, detail }: DetailTab) {
   useSet("country", row);
@@ -52,24 +58,32 @@ const highest = (values: ArrayLike<number>) => {
   return row;
 };
 
-function CountryStanding({ world: { countries, land }, row }: CountryTab) {
+/** Its first line is the figure that the map paints. */
+function CountryStanding({ world: { countries, locations, land }, row }: CountryTab) {
   const buildings = useTables("buildings")?.buildings;
+  const painted = PAINTED[useEu5MapMode()];
   const rows = useMemo(() => {
     if (!buildings) return undefined;
+    // Those on its own land, as on the map
+    const levels = sumBy(
+      null,
+      locations.owner,
+      countries.id.length,
+      ownLevels({ buildings, locations }),
+    );
     const values = {
       effective: land.effective,
       taxBase: land.taxBase,
       income: countries.income,
-      levels: sumBy(null, buildings.owner, countries.id.length, buildings.levels),
+      levels,
       manpower: countries.maxManpower,
     };
-    return STANDING.map(({ key, ...line }) => {
+    const lineOf = (line: StandingRow, values: ArrayLike<number>) => {
       // Banks, orders and the like have some of these, but no place among countries.
-      const of = Float64Array.from(values[key], (value, i) => (land.locations[i] > 0 ? value : 0));
+      const of = Float64Array.from(values, (value, i) => (land.locations[i] > 0 ? value : 0));
       const first = highest(of);
       return {
         ...line,
-        value: values[key][row],
         rank: rankOf(of, row),
         ...(first !== row && {
           first: {
@@ -78,8 +92,37 @@ function CountryStanding({ world: { countries, land }, row }: CountryTab) {
           },
         }),
       };
-    });
-  }, [buildings, countries, land, row]);
+    };
+    const standing = STANDING.toSorted(
+      (a, b) => Number(b.key === painted) - Number(a.key === painted),
+    ).map(({ key, ...line }) => lineOf({ ...line, value: values[key][row] }, values[key]));
+    if (!painted || painted in values) return standing;
+    const column = figureColumn(painted, 1);
+    const { head, form, sum, value } = column;
+    const lands = countries.refs.map((_, i) => ({
+      ...landIn(land, i),
+      levels: levels[i],
+      rgo: land.rgo[i],
+      natural: land.natural[i],
+    }));
+    const own = value(lands[row]);
+    // Countries with one location have the highest rates, so a place among them says nothing.
+    if (sum !== "add") {
+      const world = sumRows(lands, column);
+      const unit = world === null ? undefined : `world\u00a0${figure(world, form)}`;
+      return [{ label: head, unit, form, value: own }, ...standing];
+    }
+    // A panel of the gap says of what it is.
+    const label = painted === "gap" ? "Tax base gap" : head;
+    const unit = form === "ducats" ? "ducats a month" : undefined;
+    return [
+      lineOf(
+        { label, unit, form, value: own },
+        lands.map((land) => value(land) ?? 0),
+      ),
+      ...standing,
+    ];
+  }, [buildings, countries, locations, land, row, painted]);
   if (!rows) return <Waiting title="Standing" rows={STANDING.length} />;
   return (
     <Standing
