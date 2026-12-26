@@ -26,11 +26,11 @@ import { countryName } from "./parts";
 
 type ReligionTables = Pick<Tables, "countries" | "locations" | "pops">;
 
-/** The strip's countries, and those that "% of country" sorts first, have this many people. */
+/** The strip's countries, and those that "% state religion" sorts first, have this many people. */
 const CHARTED = 1e5;
-/** Names go to the countries with the most people of other faiths, outside the crowd near 0%. */
+/** Names go to the countries with the most people of other faiths, outside the crowd near 100%. */
 const NAMED = 6;
-const CROWD = 0.25;
+const CROWD = 0.75;
 
 export function ReligionPanel() {
   useSet("country", "religion");
@@ -45,14 +45,14 @@ function Religion({ tables, scope }: { tables: ReligionTables; scope: Scope }) {
   const { faiths, religions } = useMemo(() => religionsOf(tables, view), [tables, view]);
   const own = useOwnCountry(tables.countries, view.scope);
   const refs = tables.pops.religions;
-  const underOthers = religions.reduce((sum, r) => sum + r.underOthers, 0);
+  const followers = religions.reduce((sum, r) => sum + r.ruled - r.underOthers, 0);
   return (
     <Panel
       name="Religion"
       totals={[
         {
-          label: "not of their country’s religion",
-          value: underOthers / view.people || 0,
+          label: "follow their country’s religion",
+          value: followers / view.people || 0,
           form: "percent",
         },
         ...countsOf(view.scope, view.rows.length),
@@ -154,14 +154,15 @@ interface Ruler {
   name: string;
   state: ReligionRef;
   others: number;
+  /** Of its people, those who follow the state religion */
   share: number;
 }
 
 const rulerName = (r: Ruler) => r.name;
 const rulerState = (r: Ruler) => r.state;
-const otherFaiths: Axis<Ruler> = {
-  label: "Other faiths, % of country",
-  short: "Other faiths",
+const followersShare: Axis<Ruler> = {
+  label: "Followers, % of country",
+  short: "Followers",
   form: "percent",
   value: (r) => r.share,
 };
@@ -195,7 +196,7 @@ function StateReligions({
             name: countryName(country),
             state: refs[faith.state],
             others: faith.others,
-            share: faith.others / country.people,
+            share: 1 - faith.others / country.people,
           },
         ];
       });
@@ -208,7 +209,7 @@ function StateReligions({
       return {
         rulers: own,
         lines: religionLines(own),
-        label: most(own.filter((r) => r.share >= CROWD)).slice(0, NAMED),
+        label: most(own.filter((r) => r.share <= CROWD)).slice(0, NAMED),
       };
     const world = viewOf(tables, scope);
     const chosen = new Set(view.rows.map(({ row }) => row));
@@ -238,7 +239,7 @@ function StateReligions({
       group={rulerState}
       groupLabel="State religion"
       from="100K people"
-      x={otherFaiths}
+      x={followersShare}
       lines={lines}
       rest={rulers.some((r) => !lines.includes(r.state)) ? "Other religions" : undefined}
       emblem={({ colorHex }) => <Swatch color={colorHex} />}
@@ -306,16 +307,19 @@ function Countries({
       },
       {
         key: "share",
-        head: "% of country",
+        head: "% state religion",
         form: "percent",
         w: isWorld ? 2 : 1,
         value: (c) => {
           const people = others(c);
-          return people === null || !c.people ? null : people / c.people;
+          return people === null || !c.people ? null : 1 - people / c.people;
         },
         floor: { under: (c) => c.people < CHARTED, from: "100K people" },
         sum: {
-          of: (c) => others(c) ?? 0,
+          of: (c) => {
+            const people = others(c);
+            return people === null ? 0 : c.people - people;
+          },
           per: (c) => (others(c) === null ? 0 : c.people),
         },
       },
@@ -342,7 +346,7 @@ function Countries({
     <DataTable
       rows={view.rows}
       columns={columns}
-      sort={{ key: isWorld ? "others" : "share" }}
+      sort={isWorld ? { key: "others" } : { key: "share", by: "ascending" }}
       subject="country"
       other
       total={!isWorld}

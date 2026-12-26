@@ -138,7 +138,7 @@ export const LINES = 11;
 /**
  * The state religions that have a line of their own among countries: those of
  * five or more, where most people of at least one follow another faith. Where
- * that is the case most often comes first in the choice, and the highest median
+ * that is the case most often comes first in the choice, and the lowest median
  * is on top.
  */
 export function religionLines<S>(countries: readonly { state: S; share: number }[]): S[] {
@@ -147,11 +147,11 @@ export function religionLines<S>(countries: readonly { state: S; share: number }
       state,
       count: group.length,
       median: median(group.map(({ share }) => share)),
-      foreign: group.filter(({ share }) => share > 0.5).length / group.length,
+      foreign: group.filter(({ share }) => share < 0.5).length / group.length,
     }))
     .filter(({ count, foreign }) => count >= 5 && foreign > 0)
     .sort((a, b) => b.foreign - a.foreign)
     .slice(0, LINES)
-    .sort((a, b) => b.median - a.median)
+    .sort((a, b) => a.median - b.median)
     .map(({ state }) => state);
 }

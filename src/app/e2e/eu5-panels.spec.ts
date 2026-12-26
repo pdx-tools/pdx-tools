@@ -105,8 +105,8 @@ test("the panels have the figures of the save, and the path leads back to a pick
   // The part of its people who are employed
   await expect(row("Great Britain")).toContainText(/12\.8M.*%/);
   await selectMapMode(page, "Religion");
-  // The people who do not follow its state religion
-  await expect(row("Great Britain")).toContainText(/Catholicism.*1\.8M.*14\.4%/);
+  // The people of other faiths, and the share who follow the state religion
+  await expect(row("Great Britain")).toContainText(/Catholicism.*1\.8M.*85\.6%/);
 
   // Milan makes the sixth most cloth: 495.8 units, worth 1,336 ducats.
   await search(page, "Milan", /MLO Milan/);
