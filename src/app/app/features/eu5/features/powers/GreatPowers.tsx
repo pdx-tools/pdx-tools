@@ -18,7 +18,7 @@ import {
 } from "../../panel";
 import type { Axis, Column, Curves } from "../../panel";
 import { useEu5Engine, useEu5GroupSave, useEu5SelectionState } from "../../store";
-import { landOf, showsWorld, useTables, worldScope } from "../../tables";
+import { byCountry, landOf, showsWorld, useTables, worldScope } from "../../tables";
 import type { Scope, Tables } from "../../tables";
 import { effectiveColumn, incomeColumn, nameColumn, peopleColumn, pointsColumn } from "./columns";
 import { powersOf } from "./figures";
@@ -50,6 +50,31 @@ const columnsOf = (countries: Tables["countries"], groupSave: boolean): Column<P
   {
     key: "locations",
     head: "Locations",
+    form: "count",
+    w: 4,
+    value: (r) => r.locations,
+    sum: "add",
+  },
+];
+
+/** What each country has in markets or locations, and then the figures of all of it */
+const localColumns = (countries: Tables["countries"]): Column<Power>[] => [
+  nameColumn(countries),
+  { ...peopleColumn(1), head: "People here" },
+  { ...effectiveColumn(3), head: "Eff. dev. here" },
+  {
+    key: "nationalIncome",
+    head: "National income",
+    form: "ducats",
+    w: 1,
+    value: (r) => r.nationalIncome,
+  },
+  ...(countries.greatPowerPointsRecorded
+    ? [{ ...pointsColumn(3), head: "National GP points" }]
+    : []),
+  {
+    key: "locations",
+    head: "Locations here",
     form: "count",
     w: 4,
     value: (r) => r.locations,
@@ -96,6 +121,7 @@ function Powers({
   const selection = useEu5SelectionState();
   const open = useOpen();
   const isWorld = showsWorld(scope);
+  const isLocal = scope.kind !== "world" && !byCountry(scope);
 
   const { world, rows, own } = useMemo(() => {
     const { countries } = tables;
@@ -109,7 +135,10 @@ function Powers({
     const shown = new Set(rows.map(({ row }) => row));
     return hegemons.filter(({ country }) => shown.has(country));
   }, [hegemons, rows]);
-  const columns = useMemo(() => columnsOf(countries, groupSave), [countries, groupSave]);
+  const columns = useMemo(
+    () => (isLocal ? localColumns(countries) : columnsOf(countries, groupSave)),
+    [countries, groupSave, isLocal],
+  );
   const behind = isWorld ? undefined : world;
   const chart = useMemo(
     () => chartOf(rows, own, groupSave, behind !== undefined),
@@ -159,7 +188,7 @@ function Powers({
           <DataTable
             rows={rows}
             columns={columns}
-            sort={{ key: "points" }}
+            sort={{ key: isLocal ? "people" : "points" }}
             subject="country"
             other
             own={own?.row}

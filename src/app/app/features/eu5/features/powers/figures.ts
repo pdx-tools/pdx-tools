@@ -17,9 +17,11 @@ export interface Power {
   /** Its place in the world by great power points; null for a country that has none */
   rank: number | null;
   isGreatPower: boolean;
-  /** Null without a rank, where the save has only the ranks and, as is income, for a country that is in the scope only in part */
+  /** Of the whole country. Null without a rank, and where the save has only the ranks */
   points: number | null;
-  /** Ducats of last month */
+  /** Ducats of last month, of the whole country */
+  nationalIncome: number;
+  /** The same; null for a country that is in the scope only in part, whose people there it does not fit */
   income: number | null;
   /** Ducats of last month for each million people */
   perMillion: number | null;
@@ -38,10 +40,10 @@ export function powersOf(
   return countries.refs
     .flatMap((ref, row): Power | [] => {
       if (land.locations[row] === 0) return [];
-      const whole = isAll(row);
       const rank = countries.greatPowerRank[row] || null;
       const people = land.people[row];
-      const income = whole ? countries.income[row] : null;
+      const nationalIncome = countries.income[row];
+      const income = isAll(row) ? nationalIncome : null;
       return {
         row,
         name: ref.country.name,
@@ -49,9 +51,10 @@ export function powersOf(
         rank,
         isGreatPower: rank !== null && rank <= GREAT_POWERS,
         points:
-          whole && rank !== null && countries.greatPowerPointsRecorded
+          rank !== null && countries.greatPowerPointsRecorded
             ? countries.greatPowerPoints[row]
             : null,
+        nationalIncome,
         income,
         perMillion: income === null || people === 0 ? null : (income / people) * 1e6,
         people,
