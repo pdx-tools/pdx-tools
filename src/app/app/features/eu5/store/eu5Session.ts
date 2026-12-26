@@ -19,7 +19,9 @@ import type { Eu5SessionSnapshot } from "./eu5SessionState";
 
 export type { Eu5LoadingState, Eu5SessionSnapshot } from "./eu5SessionState";
 
-const CANVAS_CLASS = "h-full w-full touch-none outline-none";
+// A finger held on iOS would select the text near the canvas, or open a callout.
+const CANVAS_CLASS =
+  "h-full w-full touch-none select-none outline-none [-webkit-touch-callout:none]";
 
 /**
  * The part of the progress bar for the download of an uploaded save. On a slow

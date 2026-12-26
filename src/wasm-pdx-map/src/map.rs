@@ -432,6 +432,21 @@ impl PdxMapRenderer {
         self.apply_viewport();
     }
 
+    /// Take hold of the map at the middle of the fingers on it.
+    #[wasm_bindgen]
+    pub fn on_touch_grab(&mut self, x: f32, y: f32) {
+        self.input.on_touch_grab(LogicalPoint::new(x, y));
+        self.apply_viewport();
+    }
+
+    /// Move the held map to the middle of the fingers. `scale` is their
+    /// distance apart as a multiple of the distance at the grab.
+    #[wasm_bindgen]
+    pub fn on_touch_move(&mut self, x: f32, y: f32, scale: f32) {
+        self.input.on_touch_move(LogicalPoint::new(x, y), scale);
+        self.apply_viewport();
+    }
+
     /// Handle keyboard input for movement.
     #[wasm_bindgen]
     pub fn on_key_down(&mut self, code: String) {
