@@ -591,6 +591,10 @@ pub fn tables_follow_the_save(ws: &mut Eu5Workspace, localization: &Localization
         add(locations.owner[location as usize], 3, workers.into());
     }
 
+    let mut in_buildings = vec![0.0; locations.people.len()];
+    for (&location, &workers) in buildings.location.iter().zip(&buildings.workers) {
+        in_buildings[location as usize] += f64::from(workers);
+    }
     let mut peasants = vec![0.0; locations.people.len()];
     for ((&location, &kind), &people) in pops.location.iter().zip(&pops.kind).zip(&pops.people) {
         if eu5app::population::POP_TYPES[usize::from(kind)] == PopulationType::Peasants {
@@ -602,7 +606,10 @@ pub fn tables_follow_the_save(ws: &mut Eu5Workspace, localization: &Localization
         // The save counts pops and work on different days.
         let fits = |part: f64, whole: f64| part <= whole * 1.02 + 200.0;
         assert!(fits(working + free, people.into()) && fits(free, peasants[row]));
+        assert!(fits(in_buildings[row], working));
     }
+    let free: f32 = locations.free_peasants.iter().sum();
+    assert!(f64::from(free) > peasants.iter().sum::<f64>() / 2.0);
 
     let land = land_by_owner(ws.gamestate());
     let row = |id: CountryId| countries.id.iter().position(|&x| x == id.value()).unwrap();

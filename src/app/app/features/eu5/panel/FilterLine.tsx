@@ -7,7 +7,7 @@ import { focusRing } from "@/components/game/focusRing";
 import { ErrorCatcher } from "@/features/errors";
 import { formatInt } from "@/lib/format";
 import { useEu5Engine } from "../store";
-import { landOf, marketsByCenter, useScope, useTables } from "../tables";
+import { landOf, marketsByCenter, NONE, useScope, useTables } from "../tables";
 import type { Scope, Tables } from "../tables";
 import { Cross } from "./icons";
 import { CountryName, LocationName, MarketName } from "./names";
@@ -51,7 +51,7 @@ function filterOf(tables: Pick<Tables, "countries" | "locations" | "trade">, sco
   const inside = Array.from(mask.keys()).filter((row) => mask[row] === 1);
   const markets = wholeMarkets(locations.market, mask);
   const refs = marketsByCenter(tables);
-  if (inside.every((row) => markets.has(locations.market[row])))
+  if (markets.size > 0 && inside.every((row) => markets.has(locations.market[row])))
     return {
       kind: "markets",
       parts: [...markets].map((row) => ({
@@ -77,6 +77,7 @@ function wholeMarkets(marketOf: ArrayLike<number>, mask: ArrayLike<number>): Set
   const markets = new Set<number>();
   for (let row = 0; row < mask.length; row++) if (mask[row]) markets.add(marketOf[row]);
   for (let row = 0; row < mask.length; row++) if (!mask[row]) markets.delete(marketOf[row]);
+  markets.delete(NONE);
   return markets;
 }
 
@@ -146,7 +147,8 @@ function Parts() {
           {open ? "Fewer" : `${formatInt(left)} more`}
         </button>
       )}
-      {parts.length > 1 && (
+      {/* Land that nobody owns or lives on has no parts to take out. */}
+      {parts.length !== 1 && (
         <button
           type="button"
           onClick={(event) => {
@@ -219,7 +221,7 @@ export function FilterName() {
 
 function Names() {
   const parts = useFilter()?.parts;
-  if (!parts) return "Selection";
+  if (!parts?.length) return "Selection";
   const more = parts.length - 2;
   return (
     parts

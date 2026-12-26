@@ -330,12 +330,11 @@ function Traders({ model, flows }: { model: TradeModel; flows: Tables["flows"] }
     const isWorld = scope.kind === "world";
     const behind = worldBehind(tables.locations, scope);
     const world = behind && countryRows({ ...model, scope: behind }, flows).filter(isLand);
-    const isCharted = isWorld || world !== undefined;
     const x: Axis<CountryTrade> = {
       label: "Trade capacity",
       form: "amount",
       log: true,
-      min: isCharted ? axisFloor(LITTLE_CAPACITY, home?.capacity) : undefined,
+      min: axisFloor(LITTLE_CAPACITY, home?.capacity),
       value: ({ capacity }) => capacity,
     };
     const y: Axis<CountryTrade> = {

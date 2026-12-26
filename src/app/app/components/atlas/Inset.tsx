@@ -212,7 +212,7 @@ export function Inset({
           <button
             type="button"
             aria-label={`Sheet height: ${detent}. Change it`}
-            className="absolute inset-y-0 left-1/2 grid w-14 -translate-x-1/2 cursor-grab touch-none place-items-start justify-center pt-1.5"
+            className="absolute top-0 left-1/2 grid h-10 w-14 -translate-x-1/2 cursor-grab touch-none place-items-start justify-center pt-1.5 pointer-coarse:h-11"
             {...grabber}
             onClick={(event) => {
               // A key's click has no pointer, so no detail.

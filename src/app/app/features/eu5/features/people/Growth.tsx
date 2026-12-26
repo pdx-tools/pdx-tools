@@ -38,6 +38,15 @@ type GrowthTables = Pick<Tables, "countries" | "locations" | "records" | "owners
 const YEARS = 10;
 const NAMED = 10;
 
+const x: Axis<Country> = {
+  label: "Population",
+  noun: "people",
+  form: "people",
+  log: true,
+  min: PEOPLE_FLOOR,
+  value: ({ people }) => people,
+};
+
 export function GrowthPanel() {
   useSet("country", "populationGrowth");
   const tables = useTables("countries", "locations", "records", "ownership");
@@ -82,7 +91,6 @@ function Countries({ tables, view }: { tables: GrowthTables; view: View }) {
   const narrowed = useNarrowed("country");
   const isWorld = view.scope.kind === "world";
   const world = useMemo(() => countriesBehind(tables, view.scope), [tables, view]);
-  const isCharted = isWorld || world !== undefined;
 
   const { columns, rate, label } = useMemo(() => {
     // Both ends are the save's yearly record, which can differ from the people on the land today.
@@ -174,17 +182,6 @@ function Countries({ tables, view }: { tables: GrowthTables; view: View }) {
       .map(({ row }) => row);
     return { columns, rate, label: isWorld ? label.slice(0, NAMED) : label };
   }, [tables, countries, records, start, view, isWorld]);
-  const x = useMemo(
-    (): Axis<Country> => ({
-      label: "Population",
-      noun: "people",
-      form: "people",
-      log: true,
-      min: isCharted ? PEOPLE_FLOOR : undefined,
-      value: ({ people }) => people,
-    }),
-    [isCharted],
-  );
   const y = useMemo(
     (): Axis<Country> => ({
       label: "Natural growth a year",

@@ -26,7 +26,7 @@ export const perMillion = (ducats: number, people: number) =>
   people > 0 ? (ducats / people) * 1e6 : null;
 
 /** So few workers do not show what work makes in a location. */
-const FEW_WORKERS = 100;
+export const FEW_WORKERS = 1000;
 
 /** By country row, on the land in the scope */
 export function workOf(
@@ -98,7 +98,7 @@ export function waysOf(work: Work, highControl: number): Way[] {
     result: (ducats / people) * 1e6,
   });
   return [
-    way("peasants", tax + gain, working + free),
+    ...(gain > 0 ? [way("peasants", tax + gain, working + free)] : []),
     ...(wealth * highControl > tax ? [way("control", wealth * highControl, working)] : []),
   ];
 }

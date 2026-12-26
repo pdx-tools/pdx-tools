@@ -338,6 +338,7 @@ function Tenths({
       })),
     [drawn, byCountry, open],
   );
+  if (drawn.length === 0) return null;
   const whole = TENTHS.map((_, i) => total(byCountry, (tenths) => tenths[i]));
   return (
     <ShadedGrid

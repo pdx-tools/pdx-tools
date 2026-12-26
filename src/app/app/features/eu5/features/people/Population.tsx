@@ -45,7 +45,7 @@ import type { Scope, Tables } from "../../tables";
 import { countriesBehind, ownedLand, viewOf } from "./figures";
 import type { Country, View } from "./figures";
 import { countryName } from "./parts";
-import { known, perMillion, waysOf, workOf, worldWork } from "./work";
+import { FEW_WORKERS, known, perMillion, waysOf, workOf, worldWork } from "./work";
 
 type PopulationTables = Pick<Tables, "countries" | "locations" | "pops" | "records">;
 
@@ -90,7 +90,6 @@ function Countries({ tables, view }: { tables: PopulationTables; view: View }) {
   const remove = useRemoveCountry(tables.countries, view.scope);
   const isWorld = view.scope.kind === "world";
   const behind = useMemo(() => countriesBehind(tables, view.scope), [tables, view]);
-  const isCharted = isWorld || behind !== undefined;
 
   const { columns, x, y, curves, waysFrom, label } = useMemo(() => {
     // The world behind has whole countries, and a filter can have a part of one.
@@ -141,7 +140,7 @@ function Countries({ tables, view }: { tables: PopulationTables; view: View }) {
         w: 3,
         value: perWorker,
         floor: SMALL,
-        sum: { of: (c) => work(c).tax, per: (c) => (working(c) ?? 0) / 1e6 },
+        sum: { of: (c) => work(c).tax, per: (c) => known(work(c).working / 1e6) },
       },
       {
         key: "control",
@@ -200,9 +199,9 @@ function Countries({ tables, view }: { tables: PopulationTables; view: View }) {
         x: share,
         y: perWorker,
         strong: result === best,
-        text: `${now} \u2192 ${figure(result, "perMillion")} ${
+        text: `${now} \u2192 ${figure(result, "perMillion")} per 1M people ${
           by === "peasants"
-            ? "with all available peasants at work"
+            ? "if all available peasants work"
             : `at ${Math.round(world.highControl * 100)}% control`
         }`,
       }));
@@ -230,7 +229,7 @@ function Countries({ tables, view }: { tables: PopulationTables; view: View }) {
         x={x}
         y={y}
         label={label}
-        only={isCharted ? CHARTED : undefined}
+        only={CHARTED}
         world={behind}
         curves={curves}
         arms={arms}
@@ -320,7 +319,7 @@ function Places({ tables, view }: { tables: PopulationTables; view: View }) {
         form: "perMillion",
         w: 3,
         value: ({ row }) => perMillion(locations.tax[row], locations.working[row]),
-        floor: { under: ({ row }) => locations.working[row] < 1000, from: "1,000 at work" },
+        floor: { under: ({ row }) => locations.working[row] < FEW_WORKERS, from: "1,000 at work" },
       },
     ],
     [locations, countries, of],

@@ -590,8 +590,19 @@ export function MarkPlot({
     return `No room to name ${left.length > 3 ? left.length : names}${count.line && " \u00b7 "}`;
   }, [hasWorld, placed, marks, count.line]);
 
+  const shownArms = growing
+    ? []
+    : lit && arms && place
+      ? layArms(lit, arms(lit.row), place, measure)
+      : resting;
+  const isClear =
+    ([left, top, right, bottom]: Box) =>
+    ({ name, x, y, strong }: (typeof names)[number]) =>
+      x > right || y > bottom || y + NAME_HEIGHT < top || x + measure(name, strong) < left;
+  const besideArms = names.filter((name) => shownArms.every(({ box }) => isClear(box)(name)));
   // A lit mark whose name stands already gets no second one.
-  const named = lit && !growing && names.some(({ row }) => row === lit.row) ? lit.row : undefined;
+  const named =
+    lit && !growing && besideArms.some(({ row }) => row === lit.row) ? lit.row : undefined;
 
   // The name of a lit mark covers others in a crowd, which would show at its edges.
   // It keeps off what stands past the end of the plot, such as the values of the curves.
@@ -599,21 +610,9 @@ export function MarkPlot({
     lit && !growing && place && named === undefined
       ? litNameOf(lit, marginRight ? { ...place, right: 0 } : place)
       : null;
-  const shownArms = growing
-    ? []
-    : lit && arms && place
-      ? layArms(lit, arms(lit.row), place, measure)
-      : resting;
-  const covers: Box[] = [
-    ...(litName ? [[litName.left, litName.top, litName.right, litName.bottom] satisfies Box] : []),
-    ...shownArms.map(({ box }) => box),
-  ];
-  const readable = names.filter(({ name, x, y, strong }) =>
-    covers.every(
-      ([left, top, right, bottom]) =>
-        x > right || y > bottom || y + NAME_HEIGHT < top || x + measure(name, strong) < left,
-    ),
-  );
+  const readable = litName
+    ? besideArms.filter(isClear([litName.left, litName.top, litName.right, litName.bottom]))
+    : besideArms;
 
   const keyOf = ({ label, mark, rows, text }: Key) => (
     <button
@@ -892,7 +891,9 @@ function layArms(
     const isRise = to.x - from.x < 1;
     const width = measure(text, strong);
     const left = Math.min(isRise ? to.x - 4 : to.x - width, place.width + place.right - width);
-    const top = isRise ? Math.max(-6, to.y - NAME_HEIGHT - 5) : Math.max(from.y, to.y) + 6;
+    const top = isRise
+      ? Math.max(-6, to.y - NAME_HEIGHT - 5)
+      : Math.min(Math.max(from.y, to.y) + 6, place.height - NAME_HEIGHT);
     const box: Box = [Math.max(0, left), top, Math.max(0, left) + width, top + NAME_HEIGHT];
     return { from, to, isWhole: part === 1, text, strong, box };
   });

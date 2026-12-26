@@ -86,7 +86,7 @@ export function Ranking<R extends Subject>({
   const shown = useMemo(() => (persons ? columns.map(withoutBar) : columns), [columns, persons]);
 
   const ownRow = marks.find((row) => row.row === own);
-  const min = isWorld || world ? axisFloor(plane.from, ownRow && plane.x.value(ownRow)) : undefined;
+  const min = axisFloor(plane.from, ownRow && plane.x.value(ownRow));
   const x = useMemo(() => ({ ...plane.x, min }), [plane, min]);
   // The names go to the rows that lead the table, and under a filter to all.
   const label = useMemo(() => {

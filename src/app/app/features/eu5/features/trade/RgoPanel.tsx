@@ -99,6 +99,7 @@ const across: Axis<Digger> = {
   noun: "people",
   form: "people",
   log: true,
+  min: PEOPLE_FLOOR,
   value: ({ people }) => people,
 };
 const up: Axis<Digger> = {
@@ -121,7 +122,6 @@ function Rgo({ model }: { model: TradeModel }) {
   const remove = useRemoveCountry(model.tables.countries, model.scope);
   const { tables, scope } = model;
   const { countries, locations } = tables;
-  const isWorld = scope.kind === "world";
   const places = useMemo(() => digging(tables, scope), [tables, scope]);
   const diggers = useMemo(() => diggersOf(tables, scope, places), [tables, scope, places]);
   const world = useMemo(() => {
@@ -169,8 +169,6 @@ function Rgo({ model }: { model: TradeModel }) {
     [countries],
   );
   const nameOf = useCallback(({ row }: Digger) => countries.refs[row].country.name, [countries]);
-  const isCharted = isWorld || world !== undefined;
-  const x = useMemo(() => (isCharted ? { ...across, min: PEOPLE_FLOOR } : across), [isCharted]);
   const label = useMemo(
     () =>
       diggers.length <= NAMED
@@ -218,7 +216,7 @@ function Rgo({ model }: { model: TradeModel }) {
           rows={diggers}
           subject="country"
           name={nameOf}
-          x={x}
+          x={across}
           y={up}
           curves={equalLevels}
           label={label}

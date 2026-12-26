@@ -59,7 +59,9 @@ export function useTablesOrError<K extends TableName>(
     Promise.all(names.map((name) => read(engine, name))).then(
       () => !left && setSettled({}),
       // A released save rejects with an abort. The next save asks again.
-      (error: unknown) => !left && !isAbortError(error) && setSettled({ error }),
+      // The same state after a second failure ends the reading.
+      (error: unknown) =>
+        !left && !isAbortError(error) && setSettled((old) => (old.error ? old : { error })),
     );
     return () => {
       left = true;

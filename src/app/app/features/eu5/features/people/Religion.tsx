@@ -206,7 +206,7 @@ function StateReligions({
         label: most(own.filter((r) => r.share >= CROWD)).slice(0, NAMED),
       };
     const world = viewOf(tables, scope);
-    const chosen = new Set(own.map(({ row }) => row));
+    const chosen = new Set(view.rows.map(({ row }) => row));
     const behind = rulersOf(world.rows, religionsOf(tables, world).faiths);
     // A filter asks for its own religions, the most common first.
     const states = [...Map.groupBy(own, ({ state }) => state)]
@@ -288,7 +288,7 @@ function Countries({
     return [
       countryColumn(countries, { head: "Countries" }, { playerFrom: 680 }),
       faithColumn("state", "State religion", isWorld && narrowed ? 3 : 2),
-      // Without the strip, a selection's table names both faiths.
+      // The few rows of a selection name both faiths.
       faithColumn("largestOther", "Largest other", !isWorld || narrowed ? 2 : 3),
       {
         key: "others",

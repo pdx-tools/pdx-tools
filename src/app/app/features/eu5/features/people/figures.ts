@@ -21,7 +21,6 @@ export interface View {
   rows: Country[];
   land: CountryLand;
   people: number;
-  locations: number;
 }
 
 export function viewOf(tables: Pick<Tables, "countries" | "locations">, scope: Scope): View {
@@ -44,7 +43,6 @@ export function viewOf(tables: Pick<Tables, "countries" | "locations">, scope: S
     rows,
     land,
     people: land.people.reduce((a, b) => a + b, 0),
-    locations: land.locations.reduce((a, b) => a + b, 0),
   };
 }
 
