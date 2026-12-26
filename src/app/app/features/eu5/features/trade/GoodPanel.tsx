@@ -16,7 +16,7 @@ import {
   useOwnCountry,
   useSet,
 } from "../../panel";
-import type { Column } from "../../panel";
+import type { Column, Total } from "../../panel";
 import { byCountry, NONE } from "../../tables";
 import { goodsOf, knowsMakers, mainSource, makersOf, tradersOf } from "./figures";
 import type { Maker, Trader, TradeModel } from "./figures";
@@ -27,7 +27,7 @@ import {
   GoodEmblem,
   largestMarket,
   marketGoodColumn,
-  centersOf,
+  reachOf,
   share,
   SHORT,
   shortTotal,
@@ -50,7 +50,7 @@ function World({ model, good }: { model: TradeModel; good: number }) {
   const narrowed = useNarrowed("market");
   const open = useOpen();
   const ownCountry = useOwnCountry(model.tables.countries, model.scope);
-  const { tables, scope, markets, inScope, world, average } = model;
+  const { tables, scope, markets, inScope, isPart, addsUp, world, average } = model;
   const { trade, countries, countryGoods } = tables;
   const own = largestMarket(inScope, ownCountry);
   const { key, name } = trade.goods[good];
@@ -74,6 +74,7 @@ function World({ model, good }: { model: TradeModel; good: number }) {
   const units = ofCountries ? makers.reduce((sum, { made }) => sum + made, 0) : over.made;
   const output = ofCountries ? units * (average[good] ?? 0) : over.output;
   const isMade = units > 0;
+  const hasOutput = ofCountries || addsUp;
   // Of a trace, the column would be zeros.
   const isShort = over.shortUnits >= 0.005 * over.asked && over.shortUnits > 0;
 
@@ -171,7 +172,7 @@ function World({ model, good }: { model: TradeModel; good: number }) {
         sort={{ key }}
         subject="market"
         first={5}
-        other
+        other={!isPart}
         own={own}
       />
     );
@@ -199,24 +200,30 @@ function World({ model, good }: { model: TradeModel; good: number }) {
       totals={
         isMade
           ? [
-              {
-                label: `${ducatsMade}, ${figure(units, "amount")} units${
-                  isWorld ? "" : `, ${figure(units / (world[good].made || 1), "percent")} of world`
-                }`,
-                value: output,
-                form: "ducats",
-              },
+              ...(hasOutput
+                ? [
+                    {
+                      label: `${ducatsMade}, ${figure(units, "amount")} units${
+                        isWorld
+                          ? ""
+                          : `, ${figure(units / (world[good].made || 1), "percent")} of world`
+                      }`,
+                      value: output,
+                      form: "ducats",
+                    } satisfies Total,
+                  ]
+                : []),
               {
                 label: `average price${isWorld ? "" : " in the world"}${ofBase === null ? "" : `, ${figure(ofBase, "percent")} of base price`}`,
                 value: price,
                 form: "price",
               },
-              ...centersOf(model),
+              ...reachOf(model),
             ]
           : [
               { label: ducatsMade, value: 0, form: "ducats" },
-              shortTotal(over.short, share(over.shortUnits, over.asked)),
-              ...centersOf(model),
+              ...(addsUp ? [shortTotal(over.short, share(over.shortUnits, over.asked))] : []),
+              ...reachOf(model),
             ]
       }
     >

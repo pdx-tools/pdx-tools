@@ -8,6 +8,7 @@ import {
   DataTable,
   firstRows,
   goodColumn,
+  GoodLink,
   goodText,
   marketColumn,
   marketText,
@@ -25,17 +26,26 @@ import type { Axis, Column, Head } from "../../panel";
 import { Eu5Icon } from "../../components/icons/Eu5Icon";
 import { byCountry, showsWorld, useTables, worldScope } from "../../tables";
 import type { Tables } from "../../tables";
-import { countriesOf, goodRows, goodsOf, inTurn, knowsMakers, leaders } from "./figures";
-import type { CountryTrade, Good, GoodRow, Market, TradeModel } from "./figures";
 import {
-  largestMarket,
-  share,
-  SHORT,
-  shortColumns,
-  shortTotal,
-  centersOf,
-  useTrade,
-} from "./parts";
+  countriesOf,
+  goodRows,
+  goodsOf,
+  inTurn,
+  knowsMakers,
+  leaders,
+  shortagesByMarket,
+  shortGoods,
+} from "./figures";
+import type {
+  CountryTrade,
+  Good,
+  GoodRow,
+  Market,
+  ScopeMarket,
+  Shortage,
+  TradeModel,
+} from "./figures";
+import { largestMarket, share, SHORT, shortColumns, shortTotal, reachOf, useTrade } from "./parts";
 import { PriceChart } from "./PriceChart";
 import { priceGrid } from "./priceGrid";
 
@@ -43,31 +53,40 @@ import { priceGrid } from "./priceGrid";
 export function MarketsPanel() {
   const model = useTrade();
   if (!model) return <PanelWaiting name="Markets" title="Shortages" />;
-  const { inScope } = model;
-  const total = (value: (market: Market) => number) =>
+  const { inScope, isPart, addsUp, scope } = model;
+  const total = (value: (market: ScopeMarket) => number) =>
     inScope.reduce((sum, market) => sum + value(market), 0);
   const short = total((market) => market.short);
   return (
     <Panel
       name="Markets"
-      totals={[
-        {
-          label: "ducats of goods bought last month",
-          value: total((market) => market.bought),
-          form: "ducats",
-        },
-        shortTotal(
-          short,
-          share(
-            short,
-            total((market) => market.asked),
-          ),
-        ),
-        ...centersOf(model),
-      ]}
+      totals={
+        isPart
+          ? [
+              { label: "people", value: total(({ peopleHere }) => peopleHere), form: "people" },
+              ...reachOf(model),
+            ]
+          : [
+              {
+                label: "ducats of goods bought last month",
+                value: total((market) => market.bought),
+                form: "ducats",
+              },
+              shortTotal(
+                short,
+                share(
+                  short,
+                  total((market) => market.asked),
+                ),
+              ),
+            ]
+      }
       tabs={[
         { id: "goods", label: "Goods", body: <Goods model={model} /> },
-        { id: "countries", label: "Countries", body: <Countries model={model} /> },
+        // What a trader has in a market is of all the market.
+        ...(addsUp || byCountry(scope)
+          ? [{ id: "countries", label: "Countries", body: <Countries model={model} /> }]
+          : []),
         { id: "markets", label: "Markets", body: <Markets model={model} /> },
       ]}
     />
@@ -76,7 +95,7 @@ export function MarketsPanel() {
 
 function Goods({ model }: { model: TradeModel }) {
   useSet("market", "goods");
-  const { tables, scope, markets, inScope, world } = model;
+  const { tables, scope, markets, inScope, addsUp, world } = model;
   const { shortages, goods, lackColumns, columns } = useMemo(() => {
     const { trade, countries } = tables;
     const over = goodsOf(trade, inScope);
@@ -133,13 +152,17 @@ function Goods({ model }: { model: TradeModel }) {
               sum: "add",
             } satisfies Column<GoodRow>,
           ]),
-      {
-        key: "base",
-        head: "% of base price",
-        form: "percent",
-        w: 1,
-        value: (good) => share(good.paid, trade.basePrice[good.row]),
-      },
+      ...(addsUp
+        ? [
+            {
+              key: "base",
+              head: "% of base price",
+              form: "percent",
+              w: 1,
+              value: (good) => share(good.paid, trade.basePrice[good.row]),
+            } satisfies Column<GoodRow>,
+          ]
+        : []),
       ...(isWorld
         ? []
         : [
@@ -153,29 +176,65 @@ function Goods({ model }: { model: TradeModel }) {
           ]),
     ];
     return {
-      shortages: over.filter((good) => good.short >= 0.05),
+      shortages: shortGoods(trade, inScope),
       goods: goodRows(model, over),
       lackColumns,
       columns,
     };
-  }, [model, tables, scope, markets, inScope, world]);
+  }, [model, tables, scope, markets, inScope, addsUp, world]);
 
   return (
     <Columns>
-      <DataTable
-        rows={shortages}
-        columns={lackColumns}
-        sort={{ key: "short" }}
-        noun="goods"
-        subject="good"
-        first={5}
-        other
-        empty={inScope.length === 0 ? "No market centers here." : "No shortages."}
-      />
-      <PriceChart trade={tables.trade} markets={inScope} />
-      <DataTable rows={goods} columns={columns} sort={{ key: "output" }} subject="good" other />
+      {addsUp ? (
+        <>
+          <DataTable
+            rows={shortages}
+            columns={lackColumns}
+            sort={{ key: "short" }}
+            noun="goods"
+            subject="good"
+            first={5}
+            other
+            empty="No shortages."
+          />
+          <PriceChart trade={tables.trade} markets={inScope} />
+        </>
+      ) : (
+        <Shortages model={model} />
+      )}
+      {(addsUp || knowsMakers(model)) && (
+        <DataTable rows={goods} columns={columns} sort={{ key: "output" }} subject="good" other />
+      )}
     </Columns>
   );
+}
+
+/** What each of several markets lacks, in the order of their table */
+function Shortages({ model: { tables, markets, inScope } }: { model: TradeModel }) {
+  const { trade } = tables;
+  const rows = useMemo(() => shortagesByMarket(trade, inScope), [trade, inScope]);
+  const columns = useMemo((): Column<Shortage>[] => {
+    const [part, ducats] = shortColumns;
+    return [
+      {
+        ...goodText<Shortage>(trade, {
+          key: "name",
+          head: "Shortages",
+          w: 1,
+          of: ({ good }) => good,
+        }),
+        unit: "ducats",
+        help: SHORT,
+        cell: ({ good, market }) => (
+          <GoodLink good={trade.goods[good]} row={good} market={market} />
+        ),
+      },
+      marketText(markets, { key: "market", head: "Market", w: 1, of: ({ market }) => market }),
+      { ...part, w: 3, bar: undefined },
+      ducats,
+    ];
+  }, [trade, markets]);
+  return <DataTable rows={rows} columns={columns} empty="No shortages." />;
 }
 
 const WITHOUT_LAND = -1;
@@ -398,14 +457,33 @@ function Traders({ model, flows }: { model: TradeModel; flows: Tables["flows"] }
 
 function Markets({ model }: { model: TradeModel }) {
   useSet("market", "markets");
-  const { tables, scope, markets, inScope } = model;
+  const { tables, scope, markets, inScope, isPart } = model;
   const own = largestMarket(inScope, useOwnCountry(model.tables.countries, model.scope));
   const isWorld = showsWorld(scope);
-  const columns = useMemo((): Column<Market>[] => {
+  const columns = useMemo((): Column<ScopeMarket>[] => {
     const { countries, trade } = tables;
+    const people = inScope.reduce((sum, { peopleHere }) => sum + peopleHere, 0);
     return [
       marketColumn(markets, { head: "Markets", unit: "ducats" }),
-      countryText(countries, { key: "owner", head: "Owner", w: 2, of: ({ owner }) => owner }),
+      countryText(countries, {
+        key: "owner",
+        head: "Owner",
+        w: isPart ? 3 : 2,
+        of: ({ owner }) => owner,
+      }),
+      ...(isPart
+        ? [
+            {
+              key: "here",
+              head: "People here",
+              form: "people",
+              w: 1,
+              value: ({ peopleHere }) => peopleHere,
+              bar: true,
+              cut: { whole: () => people },
+            } satisfies Column<ScopeMarket>,
+          ]
+        : []),
       goodText(trade, { key: "main", head: "Main good", w: 4, of: ({ main }) => main }),
       {
         key: "bought",
@@ -428,7 +506,7 @@ function Markets({ model }: { model: TradeModel }) {
         key: "share",
         head: "% unmet",
         form: "percent",
-        w: 5,
+        w: isPart ? 3 : 5,
         value: ({ short, asked }) => share(short, asked),
         sum: { of: ({ short }) => short, per: ({ asked }) => asked },
       },
@@ -465,7 +543,7 @@ function Markets({ model }: { model: TradeModel }) {
         sum: "add",
       },
     ];
-  }, [tables, markets, isWorld]);
+  }, [tables, markets, inScope, isPart, isWorld]);
 
   return (
     <Columns>
@@ -473,11 +551,12 @@ function Markets({ model }: { model: TradeModel }) {
       <DataTable
         rows={inScope}
         columns={columns}
-        sort={{ key: "bought" }}
+        sort={{ key: isPart ? "here" : "bought" }}
         subject="market"
-        other
+        // Other would add up whole markets.
+        other={!isPart}
         own={own}
-        empty="No market centers here."
+        empty="No markets here."
       />
     </Columns>
   );
@@ -489,14 +568,14 @@ type GoodHead = Head & { good: Good };
 /** Where is which good dear? A press on a cell opens that good in that market. */
 function Prices({ model, own }: { model: TradeModel; own: number | null }) {
   const open = useOpen();
-  const { tables, scope, inScope } = model;
+  const { tables, scope, inScope, isPart } = model;
   const grid = useMemo(
     () =>
       priceGrid(tables.trade, inScope, model.world, {
         own,
-        players: scope.kind === "players",
+        isOrdered: isPart,
       }),
-    [tables, scope, inScope, model, own],
+    [tables, isPart, inScope, model, own],
   );
   const { rows, cols, value } = useMemo(() => {
     const { refs } = tables.countries;

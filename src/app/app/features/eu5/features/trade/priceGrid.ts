@@ -10,7 +10,7 @@ const EARLY_GOODS = 12;
 const COVERED = 0.85;
 
 export interface PriceGrid {
-  /** Like beside like, from the own or else the largest one on. Markets near each other have like prices. */
+  /** As they came if they are in order. Else like beside like, from the own or the largest one on: markets near each other have like prices. */
   markets: Market[];
   /** Like beside like */
   goods: Good[];
@@ -26,7 +26,7 @@ export function priceGrid(
   trade: Tables["trade"],
   markets: readonly Market[],
   world: readonly Good[],
-  { own, players }: { own: number | null; players: boolean },
+  { own, isOrdered }: { own: number | null; isOrdered: boolean },
 ): PriceGrid {
   const ratios = new Map<number, number>();
   const pair = (market: number, good: number) => market * trade.goods.length + good;
@@ -36,16 +36,9 @@ export function priceGrid(
       ratios.set(pair(market, trade.good[i]), trade.price[i] / mean);
   });
 
+  const mine = markets.filter(({ row }) => row === own);
   const byBought = markets.toSorted((a, b) => b.bought - a.bought);
-  const mine = byBought.filter(({ row }) => row === own);
-  // The largest market of each player comes in first, so that nobody is missing.
-  const owners = new Set<number>();
-  const firsts = byBought.filter(
-    ({ owner }) => players && owner !== null && !owners.has(owner) && owners.add(owner),
-  );
-  const drawn = new Set([...new Set([...mine, ...firsts, ...byBought])].slice(0, MARKETS));
-  const early = new Set([...new Set([...mine, ...byBought])].slice(0, EARLY_MARKETS));
-  const rows = [...new Set([...mine, ...byBought])].filter((market) => drawn.has(market));
+  const rows = (isOrdered ? markets : [...new Set([...mine, ...byBought])]).slice(0, MARKETS);
 
   const chosen = world
     .map((good) => {
@@ -61,9 +54,9 @@ export function priceGrid(
 
   const lines = rows.map((market, i) => ({ market, logs: chosen.map(({ logs }) => logs[i]) }));
   return {
-    markets: likeBesideLike(lines).map(({ market }) => market),
+    markets: isOrdered ? rows : likeBesideLike(lines).map(({ market }) => market),
     goods: likeBesideLike(chosen).map(({ good }) => good),
-    lateMarkets: new Set(rows.filter((market) => !early.has(market))),
+    lateMarkets: new Set(rows.slice(EARLY_MARKETS)),
     lateGoods: new Set(chosen.slice(EARLY_GOODS).map(({ good }) => good)),
     ratio: (market, good) => ratios.get(pair(market.row, good.row)) ?? null,
   };

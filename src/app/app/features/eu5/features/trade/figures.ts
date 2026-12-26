@@ -1,7 +1,15 @@
 import type { MarketGoodDetail, MarketRef } from "@/wasm/wasm_eu5";
 import type { LedgerSide } from "../../panel";
 import type { Scope, Tables } from "../../tables";
-import { averagePrices, byCountry, landOf, marketsByCenter, NONE } from "../../tables";
+import {
+  averagePrices,
+  byCountry,
+  landOf,
+  marketsByCenter,
+  NONE,
+  rowsIn,
+  sumBy,
+} from "../../tables";
 import { carriedOver } from "./flows";
 
 export type TradeTables = Pick<Tables, "countries" | "locations" | "trade" | "countryGoods">;
@@ -23,6 +31,13 @@ export interface Market {
   /** With those on unowned land */
   people: number;
   locations: number;
+}
+
+/** A market that land of the scope belongs to. The other figures are of the whole market. */
+export interface ScopeMarket extends Market {
+  /** On the land of the scope in it */
+  peopleHere: number;
+  locationsHere: number;
 }
 
 /** A good over several markets. Money is ducats of last month, at each market's own price. */
@@ -122,14 +137,53 @@ function marketsOf({ trade, locations }: Pick<TradeTables, "trade" | "locations"
   return markets.map((market) => ({ ...market, main: main.keys[market.row] }));
 }
 
-/** The markets whose center is in the scope. They count as a whole, with the land of others in them. */
-function marketsIn(
+/** The markets that the land of the scope belongs to, those with the most people on it first */
+export function marketsIn(
   markets: readonly Market[],
-  { trade }: Pick<TradeTables, "trade">,
+  { market, people }: Pick<Tables["locations"], "market" | "people">,
   scope: Scope,
-): Market[] {
-  return markets.filter(({ row }) => scope.kind === "world" || scope.mask[trade.center[row]] === 1);
+): ScopeMarket[] {
+  const inside = rowsIn(scope);
+  const peopleHere = sumBy(inside, market, markets.length, people);
+  const locationsHere = sumBy(
+    inside,
+    market,
+    markets.length,
+    new Uint8Array(market.length).fill(1),
+  );
+  return markets
+    .map((row) => ({
+      ...row,
+      peopleHere: peopleHere[row.row],
+      locationsHere: locationsHere[row.row],
+    }))
+    .filter(({ locationsHere }) => locationsHere > 0)
+    .sort((a, b) => b.peopleHere - a.peopleHere || b.locationsHere - a.locationsHere);
 }
+
+/** What one market lacks of a good */
+export interface Shortage extends Good {
+  /** Its place in the list */
+  row: number;
+  good: number;
+  market: number;
+}
+
+/** Less than this is not listed. In ducats */
+const LEAST_SHORT = 0.05;
+
+export const shortGoods = (trade: Tables["trade"], markets: readonly { row: number }[]): Good[] =>
+  goodsOf(trade, markets).filter(({ short }) => short >= LEAST_SHORT);
+
+/** The shortages of each market by itself, market after market */
+export const shortagesByMarket = (trade: Tables["trade"], markets: readonly Market[]): Shortage[] =>
+  markets
+    .flatMap((market) =>
+      shortGoods(trade, [market])
+        .sort((a, b) => b.short - a.short)
+        .map((good) => ({ ...good, good: good.row, market: market.row })),
+    )
+    .map((shortage, row) => ({ ...shortage, row }));
 
 /** Every good, over these markets */
 export function goodsOf(trade: Tables["trade"], markets: readonly { row: number }[]): Good[] {
@@ -214,7 +268,15 @@ export interface TradeModel {
   tables: TradeTables;
   scope: Scope;
   markets: Market[];
-  inScope: Market[];
+  /** From `marketsIn` */
+  inScope: ScopeMarket[];
+  /**
+   * Whether the land of the scope can be a part of its markets: it was not picked
+   * by market alone. A figure of a market is then none of the scope.
+   */
+  isPart: boolean;
+  /** Whether the figures of `inScope` add up to something: to the scope, or to the one market that is there */
+  addsUp: boolean;
   /**
    * The markets whose traders count: a country's are its own in every market, and
    * a selection of markets or locations asks for those in it.
@@ -228,12 +290,15 @@ export interface TradeModel {
 
 export function tradeModel(tables: TradeTables, scope: Scope): TradeModel {
   const markets = marketsOf(tables);
-  const inScope = marketsIn(markets, tables, scope);
+  const inScope = marketsIn(markets, tables.locations, scope);
+  const isPart = scope.kind !== "world" && scope.kind !== "markets";
   return {
     tables,
     scope,
     markets,
     inScope,
+    isPart,
+    addsUp: !isPart || inScope.length < 2,
     visited: byCountry(scope) || scope.kind === "world" ? markets : inScope,
     world: goodsOf(tables.trade, markets),
     average: averagePrices(tables.trade, tables.trade.made),

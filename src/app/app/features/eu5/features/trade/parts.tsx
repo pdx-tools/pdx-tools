@@ -3,7 +3,7 @@ import type { MarketRef } from "@/wasm/wasm_eu5";
 import { figure, marketColumn, NameLink, Swatch, useOpen } from "../../panel";
 import type { Column, Total } from "../../panel";
 import { Eu5Icon } from "../../components/icons/Eu5Icon";
-import { showsWorld, useScope, useTables } from "../../tables";
+import { useScope, useTables } from "../../tables";
 import { tradeModel } from "./figures";
 import type { Good, Market, TradeModel } from "./figures";
 
@@ -24,11 +24,17 @@ export function largestMarket(markets: readonly Market[], country: number | null
   return own.length === 0 ? null : own.reduce((a, b) => (b.bought > a.bought ? b : a)).row;
 }
 
-/** Beside the totals: how many markets a filter covers. One can reach past its land, and counts by its center. */
-export const centersOf = ({ scope, inScope: { length } }: TradeModel): Total[] =>
-  showsWorld(scope) || scope.kind === "markets"
-    ? []
-    : [{ label: length === 1 ? "market center" : "market centers", value: length, form: "count" }];
+/** Beside the totals: how many markets a filter reaches into, whose figures are of all their land */
+export const reachOf = ({ isPart, inScope: { length } }: TradeModel): Total[] =>
+  isPart
+    ? [
+        {
+          label: `${length === 1 ? "market" : "markets"}, shown whole`,
+          value: length,
+          form: "count",
+        },
+      ]
+    : [];
 
 /** A part of a whole, or null without either */
 export const share = (part: number | null, whole: number) =>
