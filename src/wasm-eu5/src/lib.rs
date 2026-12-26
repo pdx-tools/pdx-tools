@@ -982,6 +982,17 @@ impl Eu5App {
         map_change_ts(change)
     }
 
+    /// Add the whole country or market at `location_idx` to the selection, or
+    /// take it out when it is in the selection.
+    #[wasm_bindgen]
+    pub fn toggle(&mut self, location_idx: u32) -> Result<Ts<MapChangeData>, JsError> {
+        let change = match self.app.location_idx(location_idx) {
+            Some(idx) => self.app.toggle(idx),
+            None => self.app.no_map_change(),
+        };
+        map_change_ts(change)
+    }
+
     /// Change the selection by whole countries, whole markets or single
     /// locations. Ids of countries and locations that are not in the save are
     /// left out.
