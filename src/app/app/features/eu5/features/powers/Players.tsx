@@ -57,12 +57,11 @@ const taxChange: Column<PlayerPower> = {
   value: (r) => r.taxBase,
 };
 
-/** The figures of the chart first. The tab beside this one has the income of the same countries. */
 const standing: Column<PlayerPower>[] = [
   pointsColumn(1),
-  peopleColumn(2),
+  incomeColumn(2),
   taxChange,
-  incomeColumn(3),
+  peopleColumn(3),
   effectiveColumn(3),
 ];
 
@@ -80,7 +79,7 @@ const withLand: Column<PlayerPower>[] = [
   { key: "gained", head: "Gained", form: "count", w: 3, value: (r) => r.gained },
   { key: "lost", head: "Lost", form: "count", w: 3, value: (r) => r.lost },
   taxChange,
-  incomeColumn(3),
+  incomeColumn(2),
   {
     key: "apart",
     head: "With subjects",
