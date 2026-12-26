@@ -45,7 +45,7 @@ import type { Scope, Tables } from "../../tables";
 import { countriesBehind, ownedLand, viewOf } from "./figures";
 import type { Country, View } from "./figures";
 import { countryName } from "./parts";
-import { known, perMillion, waysOf, workOf, worldWork } from "./work";
+import { known, perMillion, workOf, worldWork } from "./work";
 
 type PopulationTables = Pick<Tables, "countries" | "locations" | "pops" | "records">;
 
@@ -68,7 +68,6 @@ function Population({ tables, scope }: { tables: PopulationTables; scope: Scope 
   return (
     <Panel
       name="Population"
-      help="Dashed lines go to the employment and control that one in ten large countries has reached."
       totals={[
         { label: "people", value: view.people, form: "people" },
         { label: "urban", value: urban / view.people || 0, form: "percent" },
@@ -83,7 +82,7 @@ function Population({ tables, scope }: { tables: PopulationTables; scope: Scope 
   );
 }
 
-/** How many of the people work and what their work makes, which is what a country can raise */
+/** How many of the people work and what their work makes */
 function Countries({ tables, view }: { tables: PopulationTables; view: View }) {
   const open = useOpen();
   const own = useOwnCountry(tables.countries, view.scope);
@@ -92,7 +91,7 @@ function Countries({ tables, view }: { tables: PopulationTables; view: View }) {
   const isWorld = view.scope.kind === "world";
   const behind = useMemo(() => countriesBehind(tables, view.scope), [tables, view]);
 
-  const { columns, x, y, curves, waysFrom, label } = useMemo(() => {
+  const { columns, x, y, curves, label } = useMemo(() => {
     // The world behind has whole countries, and a filter can have a part of one.
     const world = worldWork(tables);
     const here = workOf(tables, view.scope);
@@ -190,32 +189,15 @@ function Countries({ tables, view }: { tables: PopulationTables; view: View }) {
       y: (value, x) => value / x,
       only: { value: world.average, label: "World average per 1M people" },
     };
-    const inScope = new Map(view.rows.map((c) => [c.row, work(c)]));
-    const waysFrom = (row: number) => {
-      const from = inScope.get(row) ?? world.countries[row];
-      const ways = waysOf(from, world.high);
-      const best = Math.max(...ways.map(({ gain }) => gain));
-      return ways.map(({ by, share, perWorker, gain }) => ({
-        x: share,
-        y: perWorker,
-        strong: gain === best,
-        text: `+${Math.round(gain * 100)}% tax base at ${Math.round(world.high[by] * 100)}% ${by}`,
-      }));
-    };
     const byPeople = view.rows.toSorted((a, b) => b.people - a.people).map(({ row }) => row);
     return {
       columns,
       x,
       y,
       curves,
-      waysFrom,
       label: isWorld ? byPeople.slice(0, NAMED) : byPeople,
     };
   }, [tables, view, isWorld, isGroup]);
-  // One country has nobody of the selection to stand beside, so its ways are there at once.
-  const rest = own ?? (view.rows.length === 1 ? view.rows[0].row : null);
-  const arms = useMemo(() => ({ of: waysFrom, rest }), [waysFrom, rest]);
-
   return (
     <Columns>
       <Scatter
@@ -228,7 +210,6 @@ function Countries({ tables, view }: { tables: PopulationTables; view: View }) {
         only={CHARTED}
         world={behind}
         curves={curves}
-        arms={arms}
         own={own}
         open={open.country}
       />

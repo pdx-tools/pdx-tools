@@ -1,6 +1,5 @@
 import { NONE, worldScope } from "../../tables";
 import type { Scope, Tables } from "../../tables";
-import { PEOPLE_FLOOR } from "../../panel/columns";
 
 /** What the people on some land work and make */
 export interface Work {
@@ -46,21 +45,11 @@ export interface WorldWork {
   countries: Work[];
   /** The tax base per 1M people */
   average: number;
-  /** What one in ten of the large countries has reached: the part of its people employed, and its control */
-  high: { employed: number; control: number };
 }
 
 export function worldWork(tables: Pick<Tables, "countries" | "locations">): WorldWork {
   const countries = workOf(tables, worldScope(tables.locations));
   const total = (value: (work: Work) => number) => countries.reduce((sum, w) => sum + value(w), 0);
-  const high = (share: (work: Work) => number) => {
-    const shares = countries
-      .filter(({ people }) => people >= PEOPLE_FLOOR)
-      .map(share)
-      .filter((value) => !Number.isNaN(value))
-      .sort((a, b) => b - a);
-    return shares[Math.floor(shares.length / 10)] ?? 0;
-  };
   return {
     countries,
     average:
@@ -68,29 +57,5 @@ export function worldWork(tables: Pick<Tables, "countries" | "locations">): Worl
         total((w) => w.tax),
         total((w) => w.people),
       ) ?? 0,
-    high: { employed: high((w) => w.working / w.people), control: high((w) => w.tax / w.wealth) },
   };
-}
-
-/** A way for a country to a higher tax base, as a place on the chart of its work */
-export interface Way {
-  share: number;
-  perWorker: number;
-  /** What it adds to the tax base, as a part of today's */
-  gain: number;
-  by: "employed" | "control";
-}
-
-/** The ways of a country to what others have reached. There is none to what it nearly has itself. */
-export function waysOf({ people, working, tax, wealth }: Work, high: WorldWork["high"]): Way[] {
-  if (!(working > 0 && tax > 0)) return [];
-  const share = working / people;
-  const perWorker = (tax / working) * 1e6;
-  const more = high.employed / share;
-  const kept = (high.control * wealth) / tax;
-  const ways: Way[] = [
-    { by: "employed", share: high.employed, perWorker, gain: more - 1 },
-    { by: "control", share, perWorker: perWorker * kept, gain: kept - 1 },
-  ];
-  return ways.filter(({ gain }) => gain >= 0.01);
 }

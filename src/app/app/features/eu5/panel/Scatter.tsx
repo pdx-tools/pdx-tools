@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { formatInt } from "@/lib/format";
 import { figure, tick } from "./forms";
 import { MarkPlot } from "./MarkPlot";
-import type { Arm, Count, PlotMark } from "./MarkPlot";
+import type { Count, PlotMark } from "./MarkPlot";
 import type { Area } from "./marks";
 import {
   axisFigure,
@@ -46,11 +46,6 @@ interface ScatterProps<R extends { row: number }> {
   own?: number | null;
   /** Dotted lines of an equal third figure, at values that the chart picks */
   curves?: Curves<R>;
-  /** Where the lit row can go from its place, each with its words. Without a light it is that of `rest`. */
-  arms?: {
-    of: (row: number) => { x: number; y: number; text: string; strong: boolean }[];
-    rest: number | null;
-  };
   /** A dashed line across at a value of `y`, such as the average of the world */
   reference?: { value: number; label: string };
   /** What kinds of mark there are; a press on one leaves its marks. A kind without a mark is plain. */
@@ -160,7 +155,6 @@ export function Scatter<R extends { row: number }>({
   open,
   own = null,
   curves,
-  arms,
   reference,
   keys,
   pale,
@@ -290,17 +284,6 @@ export function Scatter<R extends { row: number }>({
     };
   }, [rows, name, x, y, axes, own, curves, keys, pale, world, label, missing, only, noun]);
 
-  const armsOf = useMemo(
-    () =>
-      arms &&
-      plot &&
-      ((row: number): Arm[] =>
-        arms
-          .of(row)
-          .map(({ x, y, ...words }) => ({ x: plot.xs.at(x), y: plot.ys.at(y), ...words }))),
-    [arms, plot],
-  );
-
   if (!plot) return null;
   const { xs, ys, counted, whole } = plot;
 
@@ -332,8 +315,6 @@ export function Scatter<R extends { row: number }>({
       yTicks={plot.yTicks}
       curves={plot.curves}
       curvesLabel={curves?.only?.label ?? curves?.label}
-      arms={armsOf}
-      rest={arms?.rest}
       reference={
         reference && {
           at: ys.at(reference.value),
