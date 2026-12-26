@@ -82,25 +82,6 @@ To run the full development environment, including the backend services:
 mise run dev
 ```
 
-### Check your changes
-
-Before you open a pull request, format, lint, and type check the code. The type check needs the generated Wasm bindings and types:
-
-```bash
-mise run format
-mise run lint
-mise run build:wasm ::: 'dev:app:setup:**' ::: typecheck
-```
-
-Then run the tests for the code that you changed:
-
-```bash
-mise run test:cargo
-mise run test:app:unit
-```
-
-`mise tasks` lists the other tasks, such as the browser tests.
-
 ### Binary / Ironman saves
 
 By default, ironman and binary files will be unparsable. If you are in possession of a binary token file, you can unlock processing binary saves by placing the token file under the assets directory:
@@ -194,7 +175,7 @@ Self-hosted Postgres is the database of choice for persisting data related to us
 
 One could make the argument that the database could be even easier to manage if SQLite was used, which would make the data housed in a single file and eligible for global replication services like Turso and the upcoming Cloudflare D1. Besides database scalability not being a current concern, SQLite's lack of efficient array indexing would require a schema change to add a table for achievement leaderboard calculations, and having only one row in one table for each uploaded save would be tough to give up.
 
-Uploaded files are sent to S3 through the backend. This may be surprising, as when talking about uploading user content to a bucket, the default recommendation is to always use a presigned URL so that the user uploads directly, bypassing the backend. However, the simplicity of sending files through the backend to be parsed and persisted to the database in the same step as the upload should not be underestimated. When the site ran on Next.js, this meant splitting it between hosting providers to avoid the Vercel body limit, and the compromise was still worth it. Read the [dedicated article](https://nickb.dev/blog/split-nextjs-across-hosting-providers-and-advocate-for-direct-s3-uploads/) for more information.
+Uploaded files are sent to S3 through the backend. This may be surprising, as when talking about uploading user content to a bucket, the default recommendation is to always use a presigned URL so that the user uploads directly, bypassing the backend. However, the simplicity of sending files through the backend to be parsed and persisted to the database in the same step as the upload should not be underestimated. Read the [dedicated article](https://nickb.dev/blog/split-nextjs-across-hosting-providers-and-advocate-for-direct-s3-uploads/) for more information.
 
 ## Asset releases
 
