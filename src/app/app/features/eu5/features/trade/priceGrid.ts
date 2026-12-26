@@ -38,7 +38,9 @@ export function priceGrid(
 
   const mine = markets.filter(({ row }) => row === own);
   const byBought = markets.toSorted((a, b) => b.bought - a.bought);
-  const rows = (isOrdered ? markets : [...new Set([...mine, ...byBought])]).slice(0, MARKETS);
+  const order = isOrdered ? markets : byBought;
+  const drawn = new Set([...new Set([...mine, ...order])].slice(0, MARKETS));
+  const rows = isOrdered ? markets.filter((market) => drawn.has(market)) : [...drawn];
 
   const chosen = world
     .map((good) => {
@@ -56,7 +58,7 @@ export function priceGrid(
   return {
     markets: isOrdered ? rows : likeBesideLike(lines).map(({ market }) => market),
     goods: likeBesideLike(chosen).map(({ good }) => good),
-    lateMarkets: new Set(rows.slice(EARLY_MARKETS)),
+    lateMarkets: new Set(rows.slice(EARLY_MARKETS).filter(({ row }) => row !== own)),
     lateGoods: new Set(chosen.slice(EARLY_GOODS).map(({ good }) => good)),
     ratio: (market, good) => ratios.get(pair(market.row, good.row)) ?? null,
   };

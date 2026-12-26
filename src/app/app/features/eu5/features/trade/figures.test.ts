@@ -23,8 +23,9 @@ test("a market that is short of what it sold still has a surplus", () => {
 });
 
 // The first country has the centers of both markets, and the second only land in one of them.
-const owner = [0, 0, 1, 1, 0];
+const owner = Uint32Array.from([0, 0, 1, 1, 0]);
 const locations = {
+  owner,
   market: Uint32Array.from([1, 1, 1, 1, 0]),
   people: Uint32Array.from([50, 20, 300, 5, 90]),
 };

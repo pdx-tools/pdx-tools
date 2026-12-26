@@ -35,8 +35,9 @@ export interface Market {
 
 /** A market that land of the scope belongs to. The other figures are of the whole market. */
 export interface ScopeMarket extends Market {
-  /** On the land of the scope in it */
+  /** On the owned land of the scope in it, as every panel counts people */
   peopleHere: number;
+  /** With unowned ones */
   locationsHere: number;
 }
 
@@ -140,11 +141,12 @@ function marketsOf({ trade, locations }: Pick<TradeTables, "trade" | "locations"
 /** The markets that the land of the scope belongs to, those with the most people on it first */
 export function marketsIn(
   markets: readonly Market[],
-  { market, people }: Pick<Tables["locations"], "market" | "people">,
+  { market, owner, people }: Pick<Tables["locations"], "market" | "owner" | "people">,
   scope: Scope,
 ): ScopeMarket[] {
   const inside = rowsIn(scope);
-  const peopleHere = sumBy(inside, market, markets.length, people);
+  const owned = inside.filter((row) => owner[row] !== NONE);
+  const peopleHere = sumBy(owned, market, markets.length, people);
   const locationsHere = sumBy(
     inside,
     market,
@@ -402,6 +404,8 @@ export function mainSource(
 export interface Trader {
   row: number;
   made: number;
+  /** By all but traders and construction */
+  asked: number;
   /** What did not come of all that was asked for, except by traders and construction */
   short: number;
   /** What is asked for beyond what is made here, before trade */
@@ -432,6 +436,7 @@ export function tradersOf(
     .map((i) => ({
       row: market[i],
       made: made[i],
+      asked: asked[i],
       short: units(short[i]),
       deficit: units(asked[i] - made[i]),
       surplus: units(made[i] - asked[i]),

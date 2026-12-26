@@ -75,8 +75,8 @@ function World({ model, good }: { model: TradeModel; good: number }) {
   const output = ofCountries ? units * (average[good] ?? 0) : over.output;
   const isMade = units > 0;
   const hasOutput = ofCountries || addsUp;
-  // Of a trace, the column would be zeros.
-  const isShort = over.shortUnits >= 0.005 * over.asked && over.shortUnits > 0;
+  // Of traces alone, the column would be zeros.
+  const isShort = chosen.some(({ short, asked }) => short > 0 && short >= 0.005 * asked);
 
   const nameOf = useCallback((row: number) => markets[row].ref.market.name, [markets]);
   const { lacking, spare } = useMemo(() => {
@@ -158,7 +158,8 @@ function World({ model, good }: { model: TradeModel; good: number }) {
         .join(" \u00b7 ")
     : null;
   // The markets count as a whole, with what others make in them.
-  const ducatsMade = `ducats of output${ofCountries ? " on own land" : ""} last month`;
+  const place = ofCountries ? " on own land" : isPart && addsUp ? " in the market" : "";
+  const ducatsMade = `ducats of output${place} last month`;
   const ofBase = share(price, trade.basePrice[good]);
 
   const marketTable = (columns: Column<Trader>[], key: "deficit" | "surplus") => {

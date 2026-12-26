@@ -53,7 +53,7 @@ import { priceGrid } from "./priceGrid";
 export function MarketsPanel() {
   const model = useTrade();
   if (!model) return <PanelWaiting name="Markets" title="Shortages" />;
-  const { inScope, isPart, addsUp, scope } = model;
+  const { inScope, isPart, scope } = model;
   const total = (value: (market: ScopeMarket) => number) =>
     inScope.reduce((sum, market) => sum + value(market), 0);
   const short = total((market) => market.short);
@@ -84,7 +84,7 @@ export function MarketsPanel() {
       tabs={[
         { id: "goods", label: "Goods", body: <Goods model={model} /> },
         // What a trader has in a market is of all the market.
-        ...(addsUp || byCountry(scope)
+        ...(!isPart || byCountry(scope)
           ? [{ id: "countries", label: "Countries", body: <Countries model={model} /> }]
           : []),
         { id: "markets", label: "Markets", body: <Markets model={model} /> },
@@ -95,7 +95,7 @@ export function MarketsPanel() {
 
 function Goods({ model }: { model: TradeModel }) {
   useSet("market", "goods");
-  const { tables, scope, markets, inScope, addsUp, world } = model;
+  const { tables, scope, markets, inScope, isPart, addsUp, world } = model;
   const { shortages, goods, lackColumns, columns } = useMemo(() => {
     const { trade, countries } = tables;
     const over = goodsOf(trade, inScope);
@@ -133,7 +133,7 @@ function Goods({ model }: { model: TradeModel }) {
       {
         key: "output",
         // The prices beside it are of whole markets.
-        head: byCountry(scope) ? "Output on own land" : "Output",
+        head: !isPart ? "Output" : knowsMakers(model) ? "Output on own land" : "Market output",
         form: "ducats",
         w: 1,
         value: (good) => good.output,
@@ -181,7 +181,7 @@ function Goods({ model }: { model: TradeModel }) {
       lackColumns,
       columns,
     };
-  }, [model, tables, scope, markets, inScope, addsUp, world]);
+  }, [model, tables, scope, markets, inScope, isPart, addsUp, world]);
 
   return (
     <Columns>
