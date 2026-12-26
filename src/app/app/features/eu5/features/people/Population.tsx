@@ -118,7 +118,7 @@ function Countries({ tables, view }: { tables: PopulationTables; view: View }) {
       },
       {
         key: "working",
-        head: "At work",
+        head: "Employed",
         form: "percent",
         w: 1,
         value: atWork,
@@ -127,7 +127,7 @@ function Countries({ tables, view }: { tables: PopulationTables; view: View }) {
       },
       {
         key: "free",
-        head: "Available peasants",
+        head: "Unemployed peasants",
         form: "people",
         w: 2,
         value: (c) => known(work(c).free),
@@ -135,7 +135,7 @@ function Countries({ tables, view }: { tables: PopulationTables; view: View }) {
       },
       {
         key: "perWorker",
-        head: "Tax base per 1M at work",
+        head: "Tax base per 1M employed",
         form: "perMillion",
         w: 3,
         value: perWorker,
@@ -169,8 +169,8 @@ function Countries({ tables, view }: { tables: PopulationTables; view: View }) {
       },
     ];
     const x: Axis<Country> = {
-      label: "% at work",
-      short: "At work",
+      label: "% employed",
+      short: "Employed",
       form: "percent",
       partial: true,
       value: atWork,
@@ -178,7 +178,7 @@ function Countries({ tables, view }: { tables: PopulationTables; view: View }) {
     const y: Axis<Country> = {
       label: "Tax base",
       unit: "ducats",
-      per: "1M at work",
+      per: "1M employed",
       form: "perMillion",
       value: perWorker,
     };
@@ -201,7 +201,7 @@ function Countries({ tables, view }: { tables: PopulationTables; view: View }) {
         strong: result === best,
         text: `${now} \u2192 ${figure(result, "perMillion")} per 1M people ${
           by === "peasants"
-            ? "if all available peasants work"
+            ? "if all peasants were employed"
             : `at ${Math.round(world.highControl * 100)}% control`
         }`,
       }));
@@ -308,18 +308,18 @@ function Places({ tables, view }: { tables: PopulationTables; view: View }) {
       },
       {
         key: "free",
-        head: "Available peasants",
+        head: "Unemployed peasants",
         form: "people",
         w: 1,
         value: ({ row }) => known(locations.freePeasants[row]),
       },
       {
         key: "perWorker",
-        head: "Tax base per 1M at work",
+        head: "Tax base per 1M employed",
         form: "perMillion",
         w: 3,
         value: ({ row }) => perMillion(locations.tax[row], locations.working[row]),
-        floor: { under: ({ row }) => locations.working[row] < FEW_WORKERS, from: "1,000 at work" },
+        floor: { under: ({ row }) => locations.working[row] < FEW_WORKERS, from: "1,000 employed" },
       },
     ],
     [locations, countries, of],
