@@ -16,7 +16,7 @@ import type { Column } from "../../panel";
 import { useScope, useTables, worldBehind } from "../../tables";
 import type { Scope, Tables } from "../../tables";
 import { Locations } from "./LandPanel";
-import { buildingsIn, countryRows, kindRows, siteRows } from "./levels";
+import { buildingsIn, countryRows, foreignLevels, kindRows, siteRows } from "./levels";
 import type { CountryLevels, KindRow, SiteRow } from "./levels";
 import type { Plane } from "./modes";
 import { Ranking } from "./parts";
@@ -83,6 +83,7 @@ const SITE_COLUMNS: readonly Column<SiteRow>[] = [
 
 function Levels({ tables, scope }: { tables: LevelTables; scope: Scope }) {
   const rows = useMemo(() => buildingsIn(tables, scope), [tables, scope]);
+  const foreign = useMemo(() => foreignLevels(tables, scope), [tables, scope]);
   const countries = useMemo(() => countryRows(tables, scope, rows), [tables, scope, rows]);
   const world = useMemo(() => {
     const world = worldBehind(tables.locations, scope);
@@ -108,6 +109,9 @@ function Levels({ tables, scope }: { tables: LevelTables; scope: Scope }) {
       name={NAME}
       totals={[
         { label: "levels", value: total(countries, (o) => o.levels), form: "count" },
+        ...(foreign > 0
+          ? [{ label: "more foreign-owned", value: foreign, form: "count" as const }]
+          : []),
         ...countsOf(scope, landed),
       ]}
     >

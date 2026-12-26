@@ -498,7 +498,7 @@ export function MarkPlot({
       ...rules.map((at): Box => [0, (1 - at) * height, width, (1 - at) * height + 1]),
       ...curves.flatMap(({ text, points }): Box[] => {
         const end = points.at(-1);
-        if (!end) return [];
+        if (!end || !text) return [];
         const { x, y } = px({ x: end[0], y: end[1] });
         const wide = measure(text, false);
         return outward && end[0] > 0.985
@@ -570,15 +570,6 @@ export function MarkPlot({
       set.some(({ block }) => block) ? undefined : area,
     );
   }, [placed, marks, wishes, narrowed, lines]);
-
-  const unnamed = useMemo(() => {
-    if (!hasWorld || !placed) return "";
-    const named = new Set(placed.atRest.map(({ row }) => row));
-    const left = marks.filter(({ row, look }) => look !== "pale" && !named.has(row));
-    if (left.length === 0) return "";
-    const names = left.map(({ name }) => name).join(", ");
-    return `No room to name ${left.length > 3 ? left.length : names}${count.line && " \u00b7 "}`;
-  }, [hasWorld, placed, marks, count.line]);
 
   // A lit mark whose name stands already gets no second one.
   const named = lit && !growing && names.some(({ row }) => row === lit.row) ? lit.row : undefined;
@@ -720,7 +711,7 @@ export function MarkPlot({
           )}
           {curves.map(({ text, points }) => {
             const end = points.at(-1);
-            if (!end) return null;
+            if (!end || !text) return null;
             const [x, y] = end;
             return (
               <span
@@ -819,7 +810,7 @@ export function MarkPlot({
         <ReadLine
           lit={growing ? undefined : lit}
           shown={shown}
-          count={`${unnamed}${count.line}`}
+          count={count.line}
           hint={`Drag to filter${adding ? `, Shift+click to ${adding}` : ""}`}
           adding={canAdd ? adding : null}
           onAdd={byTouch && lit && canAdd ? () => add({ kind: subject, row: lit.row }) : undefined}

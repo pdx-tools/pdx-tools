@@ -273,7 +273,7 @@ function LevelsOfControl({ locations, of }: { locations: readonly LocationRow[];
         w: 3,
         value: (l) => l.development,
       },
-      { key: "lost", head: "Lost dev.", form: "amount", w: 3, value: (l) => l.lost },
+      { key: "lost", head: "Uncontrolled dev.", form: "amount", w: 3, value: (l) => l.lost },
     ],
     [of],
   );
@@ -364,7 +364,9 @@ function Tenths({
       own={own}
       count={countries.length}
       rule={
-        isWorld && !narrowed ? ["most lost dev.", ownName].filter(Boolean).join(" and ") : undefined
+        isWorld && !narrowed
+          ? ["most uncontrolled dev.", ownName].filter(Boolean).join(" and ")
+          : undefined
       }
     />
   );

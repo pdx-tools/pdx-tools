@@ -35,6 +35,16 @@ export function buildingsIn({ buildings, locations }: LevelTables, scope: Scope)
   });
 }
 
+/** The levels in the scope that belong to another country than the land */
+export function foreignLevels({ buildings, locations }: LevelTables, scope: Scope): number {
+  let levels = 0;
+  for (const row of rowsIn(scope, buildings.location)) {
+    const owner = locations.owner[buildings.location[row]];
+    if (owner !== NONE && buildings.owner[row] !== owner) levels += buildings.levels[row];
+  }
+  return levels;
+}
+
 export function countryRows(tables: LevelTables, scope: Scope, rows: Uint32Array): CountryLevels[] {
   const { countries, buildings } = tables;
   const { people } = landOf(tables, scope);

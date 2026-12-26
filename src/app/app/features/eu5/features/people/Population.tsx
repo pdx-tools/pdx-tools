@@ -187,7 +187,10 @@ function Countries({ tables, view }: { tables: PopulationTables; view: View }) {
       form: "perMillion",
       value: (c) => perMillion(work(c).tax, c.people),
       y: (value, x) => value / x,
-      only: { value: world.average, label: "World average per 1M people" },
+      only: {
+        value: world.average,
+        label: `World average, ${figure(world.average, "perMillion")} per 1M people`,
+      },
     };
     const byPeople = view.rows.toSorted((a, b) => b.people - a.people).map(({ row }) => row);
     return {

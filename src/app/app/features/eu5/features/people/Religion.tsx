@@ -181,10 +181,14 @@ function StateReligions({
   const open = useOpen();
   const { rulers, chosen, lines, label } = useMemo(() => {
     const refs = tables.pops.religions;
-    const rulersOf = (rows: readonly Country[], faiths: ReadonlyMap<number, Faith>) =>
+    const rulersOf = (
+      rows: readonly Country[],
+      faiths: ReadonlyMap<number, Faith>,
+      least: number,
+    ) =>
       rows.flatMap((country): Ruler[] => {
         const faith = faiths.get(country.row);
-        if (country.people < CHARTED || faith?.state == null || faith.others === null) return [];
+        if (country.people < least || faith?.state == null || faith.others === null) return [];
         return [
           {
             row: country.row,
@@ -195,8 +199,9 @@ function StateReligions({
           },
         ];
       });
-    const own = rulersOf(view.rows, faiths);
     const scope = worldBehind(tables.locations, view.scope);
+    // What a filter leaves is drawn whatever its size.
+    const own = rulersOf(view.rows, faiths, scope ? 1 : CHARTED);
     const most = (rulers: readonly Ruler[]) =>
       rulers.toSorted((a, b) => b.others - a.others).map(({ row }) => row);
     if (!scope)
@@ -207,7 +212,7 @@ function StateReligions({
       };
     const world = viewOf(tables, scope);
     const chosen = new Set(view.rows.map(({ row }) => row));
-    const behind = rulersOf(world.rows, religionsOf(tables, world).faiths);
+    const behind = rulersOf(world.rows, religionsOf(tables, world).faiths, CHARTED);
     // A filter asks for its own religions, the most common first.
     const states = [...Map.groupBy(own, ({ state }) => state)]
       .sort(([, a], [, b]) => b.length - a.length)

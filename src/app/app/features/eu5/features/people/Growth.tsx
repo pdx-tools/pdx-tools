@@ -156,7 +156,7 @@ function Countries({ tables, view }: { tables: GrowthTables; view: View }) {
               key: "locations",
               head: "Net locations",
               form: "count",
-              w: 2,
+              w: 3,
               value: (c) =>
                 c.whole ? moves.gained[c.row] - moves.lost[c.row] + moves.apart[c.row] : null,
               signed: true,

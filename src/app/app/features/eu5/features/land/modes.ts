@@ -215,7 +215,7 @@ export const CONTROL: LandMode = {
     ...developmentAcross,
     y: controlUp,
     curves: {
-      label: "Lost dev.",
+      label: "Uncontrolled dev.",
       form: "amount",
       value: lost,
       y: (value, x) => 1 - value / x,
@@ -224,7 +224,7 @@ export const CONTROL: LandMode = {
   totals: (land, world) => [
     averageControl(land, world),
     {
-      label: `of ${figure(land.development, "amount")} development lost`,
+      label: `of ${figure(land.development, "amount")} development uncontrolled`,
       value: land.lost,
       form: "amount",
     },

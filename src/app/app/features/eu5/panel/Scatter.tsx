@@ -271,7 +271,11 @@ export function Scatter<R extends { row: number }>({
                 xs,
                 ys,
               )
-          ).map(({ value, points }) => ({ text: tick(value, curves.form), points }))
+          ).map(({ value, points }) => ({
+            // The key has the value of a line that stands alone.
+            text: curves.only ? "" : tick(value, curves.form),
+            points,
+          }))
         : [],
       keys: (keys ?? []).flatMap(({ label, has, mark }) => {
         const kept = new Set(marks.flatMap(({ row }) => (has(row) ? row.row : [])));

@@ -38,8 +38,8 @@ export function changeBy(
   return groups;
 }
 
-/** Of each 1,000 people. A cause that nowhere moved as many shows no pattern. */
-const TELLING = 0.5;
+/** Of each 1,000 people: the least that a figure shows. */
+const TELLING = 0.05;
 
 /** What the causes come to for some people */
 export interface Rates {
@@ -50,7 +50,7 @@ export interface Rates {
 
 /**
  * The causes that are worth a column over these rows of rates, one for each of
- * `CAUSES`. Other has the rest of them, and goes too where it rounds to nothing.
+ * `CAUSES`: those that do not round to nothing. Other has the rest of them.
  */
 export function foldCauses(rows: readonly (readonly number[])[]): {
   causes: number[];
@@ -66,7 +66,7 @@ export function foldCauses(rows: readonly (readonly number[])[]): {
     const named = telling.reduce((sum, cause) => sum + rates[cause], 0);
     return { rates: rates.with(other, net - named), net };
   });
-  const hasOther = most(folded.map(({ rates }) => rates[other])) >= 0.05;
+  const hasOther = most(folded.map(({ rates }) => rates[other])) >= TELLING;
   return { causes: hasOther ? [...telling, other] : telling, rows: folded };
 }
 

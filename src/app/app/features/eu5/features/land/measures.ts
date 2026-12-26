@@ -35,7 +35,7 @@ const MEASURES = {
     cut: { whole: developmentOf },
   },
   lost: {
-    head: "Lost dev.",
+    head: "Uncontrolled dev.",
     form: "amount",
     value: lost,
     sum: "add",

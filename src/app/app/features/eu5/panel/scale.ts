@@ -233,12 +233,12 @@ export function axisWord<R>(axis: Axis<R>): string {
   return inLine((axis.short ?? axis.label).replace(/^% /, ""));
 }
 
-/** A name as it reads after a figure: "lost dev.", but "RGO levels" */
+/** A name as it reads after a figure: "uncontrolled dev.", but "RGO levels" */
 export const inLine = (name: string) => name.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase());
 
 /** A family of lines, each of one value of a third figure that x and y make up. */
 export interface Curves<R> {
-  /** What is equal along a line: "Lost dev." */
+  /** What is equal along a line: "Uncontrolled dev." */
   label: string;
   form: Form;
   /** The third figure of a row */

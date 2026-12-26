@@ -189,7 +189,7 @@ export function Strip<R extends { row: number }, G extends { name: string }>({
           medians.some((m) => m !== null) && (
             <span className="whitespace-nowrap">
               <span aria-hidden className="mr-[5px] inline-block h-3 w-0.5 bg-ink align-[-2px]" />
-              Median
+              {chosen ? "World median" : "Median"}
             </span>
           )
         }

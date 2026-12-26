@@ -10,10 +10,13 @@ type Recorded = "people" | "taxBase";
 const firstYear = ({ offsets, lastYear }: Years, row: number) =>
   lastYear[row] - (offsets[row + 1] - offsets[row]) + 1;
 
-/** The years from the first to the last sample of any of these countries */
+/**
+ * The years from the first to the last sample of any of these countries. Some records
+ * have one sample more than the campaign has years.
+ */
 export function recordedYears(records: Years, rows: readonly number[]): number[] {
   const known = rows.filter((row) => records.offsets[row] < records.offsets[row + 1]);
-  const first = Math.min(...known.map((row) => firstYear(records, row)));
+  const first = Math.max(GAME_START, Math.min(...known.map((row) => firstYear(records, row))));
   const last = Math.max(...known.map((row) => records.lastYear[row]));
   return known.length === 0 ? [] : Array.from({ length: last - first + 1 }, (_, i) => first + i);
 }
