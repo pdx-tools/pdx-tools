@@ -30,3 +30,7 @@ export const MAP_MODE_GROUPS: readonly (readonly MapMode[])[] = [
   ["population", "populationGrowth"],
   ["buildingLevels", "rgoLevel"],
 ];
+
+/** A map mode in the name of a file: "tax-base-gap" */
+export const modeFileName = (mode: MapMode) =>
+  MAP_MODES[mode].label.toLowerCase().replaceAll(" ", "-");
