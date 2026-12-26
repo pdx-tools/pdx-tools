@@ -64,17 +64,18 @@ export const pdxSession = ({
     issue,
     destroy,
 
-    // Read the user row again and issue a new cookie. Callers must send the
-    // returned cookie in the `Set-Cookie` header of their response. A deleted
-    // user results in a guest session and a cookie that clears the session.
-    refresh: async (current: PdxUserSession): Promise<{ session: PdxSession; cookie: string }> => {
+    // Read the user row again and respond with the session and its new cookie.
+    // A deleted user gets a guest session and a cookie that clears the session.
+    refresh: async (current: PdxUserSession): Promise<Response> => {
+      const respond = (session: PdxSession, cookie: string) =>
+        Response.json(session, { headers: { "Set-Cookie": cookie } });
       const user = await lookupUser(cloudflare.env.PDX_DB.connectionString, current.userId);
       if (user === undefined) {
-        return { session: { kind: "guest" }, cookie: await destroy() };
+        return respond({ kind: "guest" }, await destroy());
       }
 
       const payload = sessionPayload({ ...user, steamId: current.steamId });
-      return { session: { kind: "user", ...payload }, cookie: await issue(payload) };
+      return respond({ kind: "user", ...payload }, await issue(payload));
     },
   };
 };
