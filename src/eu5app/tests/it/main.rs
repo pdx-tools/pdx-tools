@@ -1196,6 +1196,25 @@ fn impassable_fill_matches_the_game(ws: &mut Eu5Workspace) {
     assert_eq!(painted("erg_selima"), grey);
     // Fezzan holds the owned side of Rabyanah, and unowned land the rest.
     assert_eq!(painted("rabyanah"), grey);
+
+    // Wasteland between countries is in a selection that has all of them.
+    let mamluks = ws.owner_at_timeline_date(location("cairo"));
+    let mamluks = game.countries.get(mamluks).unwrap();
+    let all = game.countries.iter().map(|entry| entry.idx()).collect();
+    let picked_wasteland = |ws: &Eu5Workspace| {
+        let buffers = ws.location_arrays().buffers();
+        (buffers.location_ids().iter().zip(buffers.state_flags()))
+            .filter(|(_, flags)| flags.contains(pdx_map::LocationFlags::PICKED))
+            .filter(|(id, _)| colors.get(&LocationIdx::new(id.value())) == Some(&grey))
+            .count()
+    };
+    ws.change_selection(SelectionOp::Replace, SelectionSet::Countries(all));
+    let between_all = picked_wasteland(ws);
+    ws.change_selection(SelectionOp::Remove, SelectionSet::Countries(vec![mamluks]));
+    let between_others = picked_wasteland(ws);
+    ws.change_selection(SelectionOp::Replace, SelectionSet::Countries(vec![mamluks]));
+    assert!(between_all > between_others && between_others > 0);
+    assert_eq!(picked_wasteland(ws), 0);
 }
 
 /// Replace with the selection's target and check that the land is the same.

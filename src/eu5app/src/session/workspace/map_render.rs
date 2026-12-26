@@ -458,12 +458,26 @@ impl<'bump> Eu5Workspace<'bump> {
     }
 
     /// Surrounded terrain follows the selection state of its donor so that
-    /// it dims and brightens with the rest of the country.
-    fn is_selected_or_filled_by_selected(&self, idx: eu5save::models::LocationIdx) -> bool {
-        self.selection_state.contains(idx)
+    /// it dims and brightens with the rest of the country. Terrain between
+    /// several countries has no donor. It is in the selection when all the
+    /// land around it is, so that it does not take a stroke of its own.
+    fn is_selected_or_surrounded_by_selected(&self, idx: eu5save::models::LocationIdx) -> bool {
+        let selection = &self.selection_state;
+        let is_surrounded = || {
+            let gpu_idx = self.gpu_indices[idx]?;
+            let component = self
+                .fill_components
+                .component_of_color(pdx_map::R16::new(gpu_idx.value()))?;
+            let land = self
+                .fill_components
+                .resolve(component, |land| Some(selection.contains(land)))?;
+            Some(selection.contains(land))
+        };
+        selection.contains(idx)
             || self
                 .fill_donor(idx)
-                .is_some_and(|donor| self.selection_state.contains(donor))
+                .is_some_and(|donor| selection.contains(donor))
+            || is_surrounded().unwrap_or(false)
     }
 
     pub(super) fn apply_interaction_flags(&mut self) {
@@ -482,7 +496,7 @@ impl<'bump> Eu5Workspace<'bump> {
     /// focused location takes a stroke of its own.
     fn selection_look(&self, idx: eu5save::models::LocationIdx) -> LocationFlags {
         let selection = &self.selection_state;
-        let selected = self.is_selected_or_filled_by_selected(idx);
+        let selected = self.is_selected_or_surrounded_by_selected(idx);
         if selected && selection.focused_location() == Some(idx) {
             LocationFlags::PICKED.union(LocationFlags::FOCUSED)
         } else if selected {
