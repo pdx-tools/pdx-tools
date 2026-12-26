@@ -80,6 +80,30 @@ impl<'bump> Eu5Workspace<'bump> {
         self.rebuild_colors()
     }
 
+    /// Add the whole country or market at a location to the selection, or take
+    /// it out when it is in the selection.
+    pub fn toggle(&mut self, clicked_idx: LocationIdx) -> MapChange {
+        let source = self.fill_source(clicked_idx);
+        let set = match Self::entity_kind_for_map_mode(self.current_map_mode) {
+            EntityKind::Country => self
+                .live_country_of(self.owner_at_timeline_date(source))
+                .map(|country| SelectionSet::Countries(vec![country])),
+            EntityKind::Market => self
+                .location_info(source)
+                .market
+                .map(|market| SelectionSet::Markets(vec![market])),
+        };
+        let Some(set) = set else {
+            return self.no_map_change();
+        };
+        let op = if self.selection_state.contains(source) {
+            SelectionOp::Remove
+        } else {
+            SelectionOp::Add
+        };
+        self.change_selection(op, set)
+    }
+
     /// Filled terrain joins its country for a click, but it has no profile
     /// of its own, so a click inside the selected country does not focus it.
     fn can_focus(&self, idx: LocationIdx) -> bool {
