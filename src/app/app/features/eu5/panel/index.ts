@@ -61,4 +61,3 @@ export { setActions, useLitRow, useNarrowed, useSet } from "./set";
 export { ShadedGrid } from "./ShadedGrid";
 export type { Head } from "./ShadedGrid";
 export { Strip } from "./Strip";
-export { sumRows } from "./tableModel";

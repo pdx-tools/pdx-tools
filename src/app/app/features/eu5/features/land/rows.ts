@@ -1,6 +1,6 @@
 import type { CountryRef } from "@/wasm/wasm_eu5";
 import { effectiveDevelopment, landOf } from "../../tables";
-import type { CountryLand, Scope, Tables } from "../../tables";
+import type { Scope, Tables } from "../../tables";
 import { developmentOf, gap, lost } from "./measures";
 import type { Land } from "./measures";
 
@@ -24,24 +24,21 @@ export function countryRows(tables: LandTables, scope: Scope): CountryRow[] {
   const { refs } = tables.countries;
   const land = landOf(tables, scope);
   return refs.flatMap((ref, row) => {
-    return land.locations[row] === 0
-      ? []
-      : { row, ref, locations: land.locations[row], ...landIn(land, row) };
+    if (land.locations[row] === 0) return [];
+    const development = land.development[row];
+    const effective = land.effective[row];
+    return {
+      row,
+      ref,
+      locations: land.locations[row],
+      people: land.people[row],
+      development,
+      effective,
+      control: development > 0 ? effective / development : null,
+      wealth: land.wealth[row],
+      taxBase: land.taxBase[row],
+    };
   });
-}
-
-/** The figures of one country */
-export function landIn(land: CountryLand, row: number): Land {
-  const development = land.development[row];
-  const effective = land.effective[row];
-  return {
-    people: land.people[row],
-    development,
-    effective,
-    control: development > 0 ? effective / development : null,
-    wealth: land.wealth[row],
-    taxBase: land.taxBase[row],
-  };
 }
 
 /** The figures of one location */

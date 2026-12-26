@@ -1,4 +1,4 @@
-import type { Column, Form } from "../../panel";
+import type { Column } from "../../panel";
 
 /** What land has, of a location or of several. Money is ducats a month. */
 export interface Land {
@@ -67,14 +67,8 @@ const MEASURES = {
 export type LandKey = keyof typeof MEASURES;
 export const isLandKey = (key: string): key is LandKey => key in MEASURES;
 
-/** A column of numbers */
-export interface Figure<R> extends Column<R> {
-  form: Form;
-  value: (row: R) => number | null;
-}
-
 /** A figure of land as a column that shows from the width `w` */
-export const landColumn = (w: Column<Land>["w"], key: LandKey): Figure<Land> => ({
+export const landColumn = (w: Column<Land>["w"], key: LandKey): Column<Land> => ({
   ...MEASURES[key],
   key,
   w,
