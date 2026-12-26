@@ -147,9 +147,11 @@ export function Distribution({
           ref={field}
           role="img"
           aria-label={`${label}${log ? " on a log scale" : ""}: ${formatInt(values.length)} locations, median ${figure(middle, form)}`}
-          className="relative h-[76px] border-y border-t-hair border-b-edge"
+          className="relative h-[76px] touch-pan-y touch-pinch-zoom border-y border-t-hair border-b-edge"
           onPointerDown={light}
           onPointerMove={light}
+          // The finger scrolls the panel, and does not read.
+          onPointerCancel={() => setBar(null)}
           onPointerLeave={(event) => {
             if (event.pointerType !== "touch") setBar(null);
           }}

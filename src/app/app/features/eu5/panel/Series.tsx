@@ -327,7 +327,7 @@ function Plot({
         aria-valuetext={words(point ?? at.length - 1)}
         tabIndex={0}
         className={cx(
-          "relative touch-pan-y",
+          "relative touch-pan-y touch-pinch-zoom select-none",
           !small && said.length === 0 && (isRefOnTop ? "mt-6" : "mt-2.5"),
           focusRing,
         )}
@@ -336,6 +336,8 @@ function Plot({
         onBlur={() => setPoint(null)}
         onPointerMove={readAt}
         onPointerDown={readAt}
+        // The finger scrolls the panel, and does not read.
+        onPointerCancel={() => setPoint(null)}
         onPointerLeave={(event) => event.pointerType !== "touch" && setPoint(null)}
       >
         {/* A log scale begins at the least value, which can lie under its first tick. */}
