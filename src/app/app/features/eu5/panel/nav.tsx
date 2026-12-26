@@ -9,7 +9,7 @@ import {
   useState,
 } from "react";
 import type { ReactNode } from "react";
-import type { ActiveProfileIdentity, MapSubjectData } from "@/wasm/wasm_eu5";
+import type { ActiveProfileIdentity, FilterSubjectData, MapSubjectData } from "@/wasm/wasm_eu5";
 import type { WasmCameraView } from "@/wasm/wasm_pdx_map";
 import { check } from "@/lib/isPresent";
 import {
@@ -367,6 +367,16 @@ export function useRemove() {
     if (!part) return;
     compare();
     void commands.changeFilter("remove", part);
+  };
+}
+
+/** Takes a part out of the filter, and leaves the land that another part has. */
+export function useDropPart() {
+  const { commands } = useEu5Engine();
+  const { compare } = usePanelNav();
+  return (subject: FilterSubjectData) => {
+    compare();
+    void commands.dropFilterPart(subject);
   };
 }
 

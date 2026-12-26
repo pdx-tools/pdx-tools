@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import type { MouseEvent, ReactNode } from "react";
 import { cx } from "class-variance-authority";
 import { atlasTextButton } from "@/components/atlas/buttons";
@@ -8,128 +8,126 @@ import { ErrorCatcher } from "@/features/errors";
 import { formatInt } from "@/lib/format";
 import type { FilterSubjectData, UiCountryId } from "@/wasm/wasm_eu5";
 import { useEu5Engine } from "../store";
-import { landOf, marketsByCenter, NONE, useScope, useTables } from "../tables";
+import { marketsByCenter, NONE, PART_KINDS, sumBy, useScope, useTables } from "../tables";
 import type { Scope, Tables } from "../tables";
 import { Cross } from "./icons";
-import { CountryName, LocationName, MarketName } from "./names";
-import { usePanelNav } from "./nav";
+import { CountryCell, LocationName, MarketName, ownerName } from "./names";
+import { useDropPart } from "./nav";
 
-/** A part of the filter: its name, and the way to take it out */
+type Kind = (typeof PART_KINDS)[number];
+
 interface Part {
-  key: number;
+  key: string;
   subject: FilterSubjectData;
+  /** The filter leaves it out. */
+  isExcluded: boolean;
   name: string;
   label: ReactNode;
 }
 
 interface Filter {
-  kind: "countries" | "markets" | "locations";
-  /** The largest first */
+  /** What all parts are, where their names do not tell */
+  head?: "Markets" | "Locations";
+  /** What is left out comes last, and otherwise the widest and then the largest first. */
   parts: Part[];
+  /** Also with the parts that have no name: land that nobody owns or lives on */
+  count: number;
 }
 
-/** The countries of the filter, or whole markets under their names in every map mode, or else single locations */
-function useFilter(): Filter | undefined {
-  const scope = useScope();
+/** The filter as it was asked for */
+function useFilter(scope: Scope | undefined): Filter | undefined {
   const tables = useTables("countries", "locations", "trade");
   return useMemo(() => tables && scope && filterOf(tables, scope), [tables, scope]);
 }
 
 function filterOf(tables: Pick<Tables, "countries" | "locations" | "trade">, scope: Scope): Filter {
   const { countries, locations } = tables;
-  if (scope.kind === "countries") {
-    const { people } = landOf(tables, scope);
-    const rows = Array.from(scope.countries).sort((a, b) => people[b] - people[a]);
-    return {
-      kind: "countries",
-      parts: rows.map((row) => ({
-        key: countries.refs[row].country.key,
-        subject: { kind: "country", id: countries.id[row] as UiCountryId },
-        name: countries.refs[row].country.name,
-        label: <CountryName country={countries.refs[row]} row={row} size="xs" />,
-      })),
-    };
-  }
-  const { mask } = scope;
-  const inside = Array.from(mask.keys()).filter((row) => mask[row] === 1);
-  const markets = wholeMarkets(locations.market, mask);
-  const refs = marketsByCenter(tables);
-  if (markets.size > 0 && inside.every((row) => markets.has(locations.market[row])))
-    return {
-      kind: "markets",
-      parts: [...markets].map((row) => ({
-        key: refs[row].market.key,
-        subject: { kind: "market", id: refs[row].market.key },
-        name: refs[row].market.name,
-        label: <MarketName market={refs[row]} row={row} />,
-      })),
-    };
-  return {
-    kind: "locations",
-    parts: inside
-      .sort((a, b) => locations.people[b] - locations.people[a])
-      .map((row) => ({
-        key: locations.location[row],
-        subject: { kind: "location", idx: locations.location[row] },
-        name: locations.names[row],
-        label: <LocationName name={locations.names[row]} row={row} />,
-      })),
+  const { partKind, partId, partRow, partExcluded } = scope;
+  const markets = marketsByCenter(tables);
+  const kinds = Array.from(partKind, (kind) => PART_KINDS[kind]);
+  const areAll = (kind: Kind) => kinds.every((other) => other === kind);
+  const isOnlyMarkets = areAll("market");
+  const peopleBy = (by: Uint32Array, size: number) => sumBy(null, by, size, locations.people);
+  const people: Record<Kind, ArrayLike<number>> = {
+    world: [],
+    players: [],
+    country: peopleBy(locations.owner, countries.refs.length + countries.former.length),
+    market: peopleBy(locations.market, markets.length),
+    location: locations.people,
   };
-}
 
-/** The markets of which no location is outside of the mask */
-function wholeMarkets(marketOf: ArrayLike<number>, mask: ArrayLike<number>): Set<number> {
-  const markets = new Set<number>();
-  for (let row = 0; row < mask.length; row++) if (mask[row]) markets.add(marketOf[row]);
-  for (let row = 0; row < mask.length; row++) if (!mask[row]) markets.delete(marketOf[row]);
-  markets.delete(NONE);
-  return markets;
+  const describe = (at: number): Omit<Part, "key" | "isExcluded"> => {
+    const kind = kinds[at];
+    const row = partRow[at];
+    switch (kind) {
+      case "world":
+        return { subject: { kind }, name: "World", label: "World" };
+      case "players":
+        return { subject: { kind }, name: "Players", label: "Players" };
+      case "country":
+        return {
+          subject: { kind, id: partId[at] as UiCountryId },
+          name: ownerName(countries, row),
+          label: <CountryCell countries={countries} row={row} size="xs" />,
+        };
+      case "market": {
+        const { market, ...ref } = markets[row];
+        // Beside a country or a location, a market would pass for one.
+        const name = isOnlyMarkets ? market.name : `${market.name} market`;
+        const label = <MarketName market={{ ...ref, market: { ...market, name } }} row={row} />;
+        return { subject: { kind, id: partId[at] }, name, label };
+      }
+      case "location": {
+        const name = locations.names[row];
+        return {
+          subject: { kind, idx: partId[at] },
+          name,
+          label: <LocationName name={name} row={row} />,
+        };
+      }
+    }
+  };
+
+  const size = (at: number) => people[kinds[at]][partRow[at]] ?? 0;
+  const order = Array.from(partKind.keys())
+    .filter((at) => partRow[at] !== NONE || kinds[at] === "world" || kinds[at] === "players")
+    .sort(
+      (a, b) => partExcluded[a] - partExcluded[b] || partKind[a] - partKind[b] || size(b) - size(a),
+    );
+  return {
+    head: isOnlyMarkets ? "Markets" : areAll("location") ? "Locations" : undefined,
+    parts: order.map((at) => ({
+      key: `${kinds[at]} ${partId[at]}`,
+      isExcluded: partExcluded[at] === 1,
+      ...describe(at),
+    })),
+    count: partKind.length,
+  };
 }
 
 /** What a panel covers, in the inset's head: the world, or each part of the filter with a way to take it out */
 export function FilterLine() {
   const scope = useScope();
-  const { commands } = useEu5Engine();
-  switch (scope?.kind) {
-    case undefined:
-      return null;
-    case "world":
-      return "World";
-    case "players":
-      return (
-        <span role="list" aria-label="Filter">
-          <Item name="Players" onRemove={() => void commands.clearSelection()}>
-            Players
-          </Item>
-        </span>
-      );
-    default:
-      return <Parts />;
-  }
+  if (!scope) return null;
+  return scope.kind === "world" ? "World" : <Parts scope={scope} />;
 }
 
-const KINDS = { countries: null, markets: "Markets", locations: "Locations" };
-
-function Parts() {
-  const filter = useFilter();
+function Parts({ scope }: { scope: Scope }) {
+  const filter = useFilter(scope);
   const { commands } = useEu5Engine();
-  const { compare } = usePanelNav();
-  const remove = (subject: FilterSubjectData) => {
-    compare();
-    void commands.changeFilter("remove", subject);
-  };
+  const drop = useDropPart();
   const [open, setOpen] = useState(false);
-  const count = filter?.parts.length ?? 0;
-  const [last, setLast] = useState(count);
+  const [last, setLast] = useState(filter);
   // Taking a part out leaves the list open, and another selection folds it.
-  if (count !== last) {
-    setLast(count);
-    if (count !== last - 1) setOpen(false);
+  if (filter !== last) {
+    setLast(filter);
+    const had = new Set(last?.parts.map(({ key }) => key));
+    if (filter?.parts.some(({ key }) => !had.has(key))) setOpen(false);
   }
   // As many names of a usual length as stand beside the row's buttons
   const fits = Math.max(2, Math.floor((useInsetWidth() - 150) / 110));
   if (!filter) return null;
-  const { kind, parts } = filter;
+  const { head, parts, count } = filter;
   const left = parts.length - fits;
   return (
     <span
@@ -138,12 +136,10 @@ function Parts() {
         open && left > 0 && "max-h-44 flex-wrap overflow-y-auto py-1.5",
       )}
     >
-      {KINDS[kind]}
+      {head}
       <span role="list" aria-label="Filter" className="contents">
-        {(open ? parts : parts.slice(0, fits)).map(({ key, subject, name, label }) => (
-          <Item key={key} name={name} onRemove={() => remove(subject)}>
-            {label}
-          </Item>
+        {(open ? parts : parts.slice(0, fits)).map((part) => (
+          <Item key={part.key} part={part} onRemove={() => drop(part.subject)} />
         ))}
       </span>
       {left > 0 && (
@@ -156,8 +152,7 @@ function Parts() {
           {open ? "Fewer" : `${formatInt(left)} more`}
         </button>
       )}
-      {/* Land that nobody owns or lives on has no parts to take out. */}
-      {parts.length !== 1 && (
+      {(count > 1 || parts.length === 0) && (
         <button
           type="button"
           onClick={(event) => {
@@ -173,13 +168,19 @@ function Parts() {
   );
 }
 
+/** The sign before what the filter leaves out */
+const Without = () => (
+  <>
+    <span aria-hidden>{"\u2212"}</span>
+    <span className="sr-only">without </span>
+  </>
+);
+
 function Item({
-  name,
-  children,
+  part: { name, label, isExcluded },
   onRemove,
 }: {
-  name: string;
-  children: ReactNode;
+  part: Part;
   onRemove: () => void;
 }) {
   const press = (event: MouseEvent<HTMLButtonElement>) => {
@@ -193,11 +194,12 @@ function Item({
       role="listitem"
       className="inline-flex h-7 max-w-44 min-w-0 items-center gap-1.5 text-ink pointer-coarse:h-11"
     >
-      {children}
+      {isExcluded && <Without />}
+      {label}
       <button
         type="button"
         data-remove
-        aria-label={`Remove ${name} from the filter`}
+        aria-label={isExcluded ? `Include ${name} again` : `Remove ${name} from the filter`}
         onClick={press}
         className={cx(
           "-ml-1 grid size-6 shrink-0 place-items-center text-ink-2 hover:bg-hover hover:text-ink pointer-coarse:h-11 pointer-coarse:w-9",
@@ -229,13 +231,19 @@ export function FilterName() {
 }
 
 function Names() {
-  const parts = useFilter()?.parts;
+  const parts = useFilter(useScope())?.parts;
   if (!parts?.length) return "Selection";
   const more = parts.length - 2;
   return (
-    parts
-      .slice(0, 2)
-      .map(({ name }) => name)
-      .join(", ") + (more > 0 ? ` +${formatInt(more)}` : "")
+    <>
+      {parts.slice(0, 2).map(({ key, name, isExcluded }, at) => (
+        <Fragment key={key}>
+          {at > 0 && (isExcluded ? " " : ", ")}
+          {isExcluded && <Without />}
+          {name}
+        </Fragment>
+      ))}
+      {more > 0 && ` +${formatInt(more)}`}
+    </>
   );
 }
