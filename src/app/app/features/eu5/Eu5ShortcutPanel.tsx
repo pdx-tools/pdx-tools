@@ -37,6 +37,7 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { action: "Add to selection", modifiers: ["Shift"], keys: ["Click"] },
       { action: "Add to selection", modifiers: ["⌘"], keys: ["Click"], macOnly: true },
       { action: "Remove from selection", modifiers: ["Alt"], keys: ["Click"] },
+      { action: "Add or remove by touch", keys: ["Hold"] },
       { action: "Clear, on empty map", keys: ["Click"] },
       { action: "Step back, or collapse the inset", keys: ["Esc"] },
     ],

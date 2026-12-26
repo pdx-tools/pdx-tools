@@ -981,6 +981,17 @@ impl Eu5App {
         map_change_ts(change)
     }
 
+    /// Add the whole country or market at `location_idx` to the filter, or take
+    /// it out when the filter has that location.
+    #[wasm_bindgen]
+    pub fn toggle(&mut self, location_idx: u32) -> Result<Ts<MapChangeData>, JsError> {
+        let change = match self.app.location_idx(location_idx) {
+            Some(idx) => self.app.toggle(idx),
+            None => self.app.no_map_change(),
+        };
+        map_change_ts(change)
+    }
+
     /// Change the filter by a whole subject. One that is not in the save
     /// changes nothing.
     #[wasm_bindgen]

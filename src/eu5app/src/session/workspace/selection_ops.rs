@@ -59,6 +59,21 @@ impl<'bump> Eu5Workspace<'bump> {
         self.rebuild_colors()
     }
 
+    /// Add the whole country or market at a location to the filter, or take it
+    /// out when the filter has that location.
+    pub fn toggle(&mut self, clicked_idx: LocationIdx) -> MapChange {
+        let Some(subject) = self.subject_at(clicked_idx) else {
+            return self.no_map_change();
+        };
+        let source = self.fill_source(clicked_idx);
+        let op = if self.selection_state.contains(source) {
+            SelectionOp::Remove
+        } else {
+            SelectionOp::Add
+        };
+        self.change_filter(op, vec![subject])
+    }
+
     /// Change the filter by whole subjects. A country goes by any id that it has
     /// had. A replace with what has no land on the date of the map changes
     /// nothing, except for the players, who can come to land later. A removal of

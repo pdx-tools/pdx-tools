@@ -3,7 +3,7 @@ import type { LocationClickChangeEvent } from "@/features/map/map-module";
 import { SharedCanvasModifierBits } from "@/lib/canvas_courier";
 import type { Eu5App, MapChangeData } from "@/wasm/wasm_eu5";
 
-type ClickApp = Pick<Eu5App, "click" | "clear_focus_or_selection">;
+type ClickApp = Pick<Eu5App, "click" | "toggle" | "clear_focus_or_selection">;
 
 type ViewApp = ClickApp &
   Pick<Eu5App, "set_map_mode" | "restore_filter" | "focus_in_selection" | "get_selection_summary">;
@@ -11,6 +11,7 @@ type ViewApp = ClickApp &
 /** Change the selection as a click on the map does. */
 export function clickChange(app: ClickApp, event: LocationClickChangeEvent): MapChangeData {
   if (event.kind === "clear") return app.clear_focus_or_selection();
+  if (event.kind === "hold") return app.toggle(event.locationIdx);
   const op =
     event.modifiers & SharedCanvasModifierBits.Shift
       ? "add"
