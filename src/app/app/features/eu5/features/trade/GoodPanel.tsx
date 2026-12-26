@@ -27,7 +27,7 @@ import {
   GoodEmblem,
   largestMarket,
   marketGoodColumn,
-  TradeScope,
+  centersOf,
   share,
   SHORT,
   shortTotal,
@@ -148,16 +148,14 @@ function World({ model, good }: { model: TradeModel; good: number }) {
   );
 
   const main = isWorld ? mainSource(trade, good) : null;
-  const line = isWorld ? (
-    [
-      `Made in ${making === inScope.length ? "all" : `${formatInt(making)} of`} ${formatInt(inScope.length)} markets`,
-      main && `${main.part > 0.9995 ? "" : `${figure(main.part, "percent")} `}from ${main.name}`,
-    ]
-      .filter(Boolean)
-      .join(" \u00b7 ")
-  ) : (
-    <TradeScope model={model} />
-  );
+  const line = isWorld
+    ? [
+        `Made in ${making === inScope.length ? "all" : `${formatInt(making)} of`} ${formatInt(inScope.length)} markets`,
+        main && `${main.part > 0.9995 ? "" : `${figure(main.part, "percent")} `}from ${main.name}`,
+      ]
+        .filter(Boolean)
+        .join(" \u00b7 ")
+    : null;
   // The markets count as a whole, with what others make in them.
   const ducatsMade = `ducats of output${ofCountries ? " on own land" : ""} last month`;
   const ofBase = share(price, trade.basePrice[good]);
@@ -213,10 +211,12 @@ function World({ model, good }: { model: TradeModel; good: number }) {
                 value: price,
                 form: "price",
               },
+              ...centersOf(model),
             ]
           : [
               { label: ducatsMade, value: 0, form: "ducats" },
               shortTotal(over.short, share(over.shortUnits, over.asked)),
+              ...centersOf(model),
             ]
       }
     >

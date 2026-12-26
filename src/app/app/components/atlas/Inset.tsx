@@ -51,6 +51,7 @@ export function Inset({
   picks,
   label,
   path,
+  filter,
   onBack,
   onSheetHeight,
   children,
@@ -60,9 +61,11 @@ export function Inset({
   /** The picks shown so far, counted. Each gives a phone's map room for its subject. */
   picks: number;
   /** The tab's one line: where the inset is and what it reads. */
-  label: string;
+  label: React.ReactNode;
   /** The levels above the subject, from the root. */
-  path: { label: string; onOpen: () => void }[];
+  path: { label: React.ReactNode; onOpen: () => void }[];
+  /** What the panel is narrowed to, in place of a path. It can wrap, and pushes the body down. */
+  filter?: React.ReactNode;
   /** One level back, which Esc takes. Absent where Esc collapses the inset. */
   onBack?: () => void;
   /** A phone's sheet reports how much of the plate it covers. */
@@ -168,7 +171,6 @@ export function Inset({
         <button
           ref={openButton}
           type="button"
-          aria-label={`Open the inset: ${label}`}
           className={cx(
             "flex h-9 items-center gap-2 px-3 text-[13px] text-ink hover:bg-hover active:bg-press pointer-coarse:h-11",
             phone ? "w-full" : "max-w-80",
@@ -180,7 +182,10 @@ export function Inset({
           }}
         >
           {phone ? <Chevron className="rotate-180" /> : <PanelGlyph />}
-          <span className="truncate">{label}</span>
+          <span className="truncate">
+            <span className="sr-only">Open the inset: </span>
+            {label}
+          </span>
         </button>
       </section>
     );
@@ -194,7 +199,13 @@ export function Inset({
       style={phone ? { height: dragHeight ?? detentCss(detent) } : { width }}
     >
       {!phone && <InsetEdge width={width} onDraw={drawWidth} />}
-      <div className="relative flex h-10 shrink-0 items-center gap-1 pr-2 pl-3.5 pointer-coarse:h-11">
+      <div
+        data-inset-head
+        className={cx(
+          "relative flex min-h-10 shrink-0 items-center gap-x-1 pr-2 pl-3.5 pointer-coarse:min-h-11",
+          phone && "flex-wrap",
+        )}
+      >
         {/* A phone's grabber shares the head's line, between the path and
             the button, so the sheet spends one line on its head. */}
         {phone && (
@@ -211,6 +222,17 @@ export function Inset({
             <span className="h-1 w-9 rounded-full bg-edge" />
           </button>
         )}
+        {/* On a phone the filter has a line of its own, under the grabber. */}
+        {filter && (
+          <div
+            className={cx(
+              "flex min-w-0 text-[13px] text-ink-2",
+              phone ? "order-last basis-full" : "pl-0.5",
+            )}
+          >
+            {filter}
+          </div>
+        )}
         <div
           className={cx(
             "flex min-w-0 items-center gap-0.5 text-[13px] text-ink-2",
@@ -218,7 +240,7 @@ export function Inset({
           )}
         >
           {path.map(({ label, onOpen }, i) => (
-            <Fragment key={`${i}:${label}`}>
+            <Fragment key={i}>
               {i > 0 && (
                 <span aria-hidden className="text-ink-2">
                   /
@@ -246,7 +268,11 @@ export function Inset({
         <button
           ref={collapseButton}
           type="button"
-          className={cx(atlasIconButton, "pointer-coarse:size-11")}
+          data-collapse
+          className={cx(
+            atlasIconButton,
+            "mt-1.5 self-start pointer-coarse:mt-0 pointer-coarse:size-11",
+          )}
           aria-label="Collapse the inset"
           onClick={() => {
             focusNext.current = "open";

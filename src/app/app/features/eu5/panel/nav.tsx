@@ -9,7 +9,7 @@ import {
   useState,
 } from "react";
 import type { ReactNode } from "react";
-import type { ActiveProfileIdentity, MapSubjectData } from "@/wasm/wasm_eu5";
+import type { ActiveProfileIdentity, MapSubjectData, SelectionKind } from "@/wasm/wasm_eu5";
 import type { WasmCameraView } from "@/wasm/wasm_pdx_map";
 import { check } from "@/lib/isPresent";
 import {
@@ -354,6 +354,16 @@ export function useAdd() {
       void commands.changeSelection(change, "countries", [land.countryIdx]);
     }
     return true;
+  };
+}
+
+/** Takes a subject out of the selection. A last country stays in the panel that shows. */
+export function useRemove() {
+  const { commands } = useEu5Engine();
+  const { compare } = usePanelNav();
+  return (kind: SelectionKind, key: number) => {
+    compare();
+    void commands.changeSelection("remove", kind, [key]);
   };
 }
 

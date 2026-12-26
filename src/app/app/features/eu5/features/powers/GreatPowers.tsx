@@ -4,7 +4,6 @@ import {
   axisFloor,
   ChartAndTable,
   countsOf,
-  ScopeLine,
   DataTable,
   NameLink,
   Panel,
@@ -130,21 +129,16 @@ function Powers({
       name={isWorld ? "Great powers" : (selection?.scopeDisplayName ?? "Countries")}
       help={isWorld && "The top ten countries by great power points."}
       scope={
-        <>
-          <ScopeLine counts={countsOf(scope, rows.length)} />
-          {players > 0 && (
-            <>
-              {" \u00b7 "}
-              <NameLink onOpen={() => void engine.commands.selectPlayers()}>
-                {pluralize("player", players)}
-              </NameLink>
-            </>
-          )}
-        </>
+        players > 0 && (
+          <NameLink onOpen={() => void engine.commands.selectPlayers()}>
+            {pluralize("player", players)}
+          </NameLink>
+        )
       }
       totals={[
         { label: "of world income", value: share((r) => r.income), form: "percent" as const },
         { label: "of world population", value: share((r) => r.people), form: "percent" as const },
+        ...countsOf(scope, rows.length),
       ].filter(({ value }) => value !== null)}
     >
       <ChartAndTable

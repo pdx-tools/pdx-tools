@@ -8,6 +8,8 @@ import { MAP_MODES } from "./plate/modeConfig";
 import { ErrorCatcher } from "@/features/errors";
 import type { MapMode } from "@/wasm/wasm_eu5";
 import {
+  FilterLine,
+  FilterName,
   Panel,
   PanelMapProvider,
   PanelProvider,
@@ -18,6 +20,7 @@ import {
   useScrollPlace,
 } from "./panel";
 import { usePanelSet } from "./panel/set";
+import { useTables } from "./tables";
 import {
   useEu5Engine,
   useEu5GroupSave,
@@ -51,7 +54,9 @@ import { GoodPanel, MarketPanel, MarketsPanel, RgoPanel } from "./features/trade
 export function Eu5Inset() {
   return (
     <PanelProvider>
-      <Eu5InsetFrame />
+      <PanelMapProvider>
+        <Eu5InsetFrame />
+      </PanelMapProvider>
     </PanelProvider>
   );
 }
@@ -70,21 +75,27 @@ function Eu5InsetFrame() {
   const preview = useMapHistory()?.preview;
   const lens = MAP_MODES[mapMode].label;
   const subject = preview ? null : selectionName(selection);
+  const { picked } = nav;
 
   const focus = preview ? undefined : selection?.focusedLocationDisplayName;
 
   // The path: the root, the selection, the location focused in it, then each
   // level a row pushed. A level's descendants go with it, so leaving it pops
-  // them too.
+  // them too. A filter is the root of its pages, and a step back keeps it.
+  const isFilter = subject !== null && !picked;
   const path: React.ComponentProps<typeof Inset>["path"] = [
-    {
-      label: preview ? "Campaign overview" : "World",
-      onOpen: () => (subject ? void engine.commands.clearSelection() : nav.popTo(0)),
-    },
+    ...(isFilter
+      ? []
+      : [
+          {
+            label: preview ? "Campaign overview" : "World",
+            onOpen: () => (subject ? void engine.commands.clearSelection() : nav.popTo(0)),
+          },
+        ]),
     ...(subject
       ? [
           {
-            label: subject,
+            label: isFilter && selection?.preset !== "players" ? <FilterName /> : subject,
             onOpen: () => {
               nav.popTo(0);
               if (focus != null) void engine.commands.clearFocus();
@@ -98,7 +109,6 @@ function Eu5InsetFrame() {
   // A good stands under its market, also when a cell of the prices opened it.
   const within = nav.path.at(-1)?.within;
   const before = nav.path.at(-2)?.target;
-  const { picked } = nav;
   const isUnderMarket = before
     ? before.kind === "market" && before.row === within?.target.row
     : picked?.kind === "market" &&
@@ -127,8 +137,19 @@ function Eu5InsetFrame() {
       open={open}
       onOpenChange={setOpen}
       picks={picks}
-      label={`${path[path.length - 1].label} \u00b7 ${lens}`}
+      label={
+        <>
+          {path[path.length - 1].label} {"\u00b7"} {lens}
+        </>
+      }
       path={above}
+      filter={
+        atRoot && !preview ? (
+          <ErrorCatcher fallback={() => <>{subject ?? "World"}</>}>
+            <FilterLine />
+          </ErrorCatcher>
+        ) : undefined
+      }
       // The first Esc clears what a drag narrowed, and the next one steps back.
       onBack={narrowed ? () => setActions.clear() : atRoot || onPlayers ? undefined : back}
       onSheetHeight={setSheetHeight}
@@ -175,9 +196,7 @@ function InsetBody({ subject }: { subject: string | null }) {
               </p>
             )}
           >
-            <PanelMapProvider>
-              <Page subject={subject} />
-            </PanelMapProvider>
+            <Page subject={subject} />
           </ErrorCatcher>
         )}
       </div>
@@ -206,6 +225,8 @@ function Page({ subject }: { subject: string | null }) {
   const { path, picked } = usePanelNav();
   const opened = path.at(-1);
   const map = usePanelMap();
+  // The map is of these tables. Where they cannot be read, this throws.
+  useTables("countries", "locations", "trade");
   const mode = useEu5MapMode();
   if (!opened && !picked) {
     const ModePanel = PANELS[mode];

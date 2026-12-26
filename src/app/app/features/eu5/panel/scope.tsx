@@ -1,8 +1,10 @@
 import { useMemo } from "react";
 import { formatInt } from "@/lib/format";
-import { useEu5Engine, useEu5HomeCountry, useEu5Players, useEu5PlaythroughName } from "../store";
+import { useEu5HomeCountry, useEu5Players, useEu5PlaythroughName } from "../store";
 import type { Scope, Tables } from "../tables";
 import { Panel, Waiting } from "./Panel";
+import type { Total } from "./Panel";
+import { useRemove } from "./nav";
 import { SUBJECTS } from "./set";
 import type { SubjectKind } from "./set";
 
@@ -22,9 +24,11 @@ export const scopeName = ({ kind }: Pick<Scope, "kind">) => NAMES[kind];
 export const countOf = (kind: SubjectKind, count: number) =>
   `${formatInt(count)} ${count === 1 ? kind : SUBJECTS[kind]}`;
 
-/** How many countries a filter leaves, where it does not name them */
-export const countsOf = ({ kind }: Pick<Scope, "kind">, countries: number) =>
-  kind === "world" || kind === "countries" ? [] : [countOf("country", countries)];
+/** How many countries a filter leaves, beside the totals of a panel, where it does not name them */
+export const countsOf = ({ kind }: Pick<Scope, "kind">, countries: number): Total[] =>
+  kind === "world" || kind === "countries"
+    ? []
+    : [{ label: countries === 1 ? "country" : "countries", value: countries, form: "count" }];
 
 /** What the rows of a narrowed table are a part of, after its title; undefined for all */
 export const ofSubjects = (kind: SubjectKind, count: number | undefined) =>
@@ -60,11 +64,11 @@ export function useOwnCountry(
 
 /** A country's way out of the countries that the reader selected; none where they were chosen otherwise, as the players are */
 export function useRemoveCountry({ refs }: Countries, { kind }: Pick<Scope, "kind">) {
-  const { commands } = useEu5Engine();
+  const remove = useRemove();
   if (kind !== "countries") return undefined;
   return ({ row }: { row: number }) => {
     const country = refs.at(row);
-    if (country) void commands.changeSelection("remove", "countries", [country.country.key]);
+    if (country) remove("countries", country.country.key);
   };
 }
 

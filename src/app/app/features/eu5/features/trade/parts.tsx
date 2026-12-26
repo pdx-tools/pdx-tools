@@ -1,7 +1,6 @@
 import { useMemo } from "react";
-import { formatInt } from "@/lib/format";
 import type { MarketRef } from "@/wasm/wasm_eu5";
-import { figure, marketColumn, NameLink, ScopeLine, Swatch, useOpen } from "../../panel";
+import { figure, marketColumn, NameLink, Swatch, useOpen } from "../../panel";
 import type { Column, Total } from "../../panel";
 import { Eu5Icon } from "../../components/icons/Eu5Icon";
 import { useScope, useTables } from "../../tables";
@@ -25,16 +24,11 @@ export function largestMarket(markets: readonly Market[], country: number | null
   return own.length === 0 ? null : own.reduce((a, b) => (b.bought > a.bought ? b : a)).row;
 }
 
-/** What the panel covers. A market can reach past the land of a filter, and it counts by its center. */
-export function TradeScope({ model: { scope, inScope } }: { model: TradeModel }) {
-  const { length } = inScope;
-  const isNamed = scope.kind === "world" || scope.kind === "markets";
-  return (
-    <ScopeLine
-      counts={isNamed ? [] : [`${formatInt(length)} market ${length === 1 ? "center" : "centers"}`]}
-    />
-  );
-}
+/** Beside the totals: how many markets a filter covers. One can reach past its land, and counts by its center. */
+export const centersOf = ({ scope, inScope: { length } }: TradeModel): Total[] =>
+  scope.kind === "world" || scope.kind === "markets"
+    ? []
+    : [{ label: length === 1 ? "market center" : "market centers", value: length, form: "count" }];
 
 /** A part of a whole, or null without either */
 export const share = (part: number | null, whole: number) =>

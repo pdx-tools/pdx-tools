@@ -34,6 +34,7 @@ export {
   Quiet,
   Swatch,
 } from "./names";
+export { FilterLine, FilterName } from "./FilterLine";
 export { PanelMapProvider } from "./PanelMapProvider";
 export { PanelProvider, useKept, useOpen, usePanelNav, useScrollPlace } from "./nav";
 export { ChartAndTable, Columns, Panel, Say, Section, Stacks, Waiting } from "./Panel";
@@ -57,7 +58,6 @@ export {
 export { middleDecade, Multiples, Series } from "./Series";
 export type { SeriesLine } from "./Series";
 export { setActions, useLitRow, useNarrowed, useSet } from "./set";
-export { ScopeLine } from "./ScopeLine";
 export { ShadedGrid } from "./ShadedGrid";
 export type { Head } from "./ShadedGrid";
 export { Strip } from "./Strip";

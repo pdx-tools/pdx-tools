@@ -12,7 +12,6 @@ import {
   ownerColumn,
   Panel,
   PanelWaiting,
-  ScopeLine,
   countsOf,
   scopeName,
   Section,
@@ -108,8 +107,7 @@ function Land({ mode, tables, scope }: { mode: LandMode; tables: LandTables; sco
     <Panel
       name={mode.name}
       help={mode.help}
-      scope={<ScopeLine counts={countsOf(scope, countries.length)} />}
-      totals={mode.totals(figures, world?.figures)}
+      totals={[...mode.totals(figures, world?.figures), ...countsOf(scope, countries.length)]}
     >
       <Ranking
         countries={tables.countries}

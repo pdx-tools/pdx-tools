@@ -15,7 +15,6 @@ import {
   PanelWaiting,
   PEOPLE_FLOOR,
   Scatter,
-  ScopeLine,
   countsOf,
   SMALL,
   useNarrowed,
@@ -199,14 +198,7 @@ function Rgo({ model }: { model: TradeModel }) {
   return (
     <Panel
       name="RGO level"
-      scope={
-        <ScopeLine
-          counts={[
-            ...countsOf(scope, diggers.length),
-            isPart && `${countOf("location", places.length)} with a raw material`,
-          ]}
-        />
-      }
+      scope={isPart && `${countOf("location", places.length)} with a raw material`}
       totals={[
         {
           label: "levels",
@@ -218,6 +210,7 @@ function Rgo({ model }: { model: TradeModel }) {
           value: levels.length > 0 ? median(levels) : null,
           form: "count",
         },
+        ...countsOf(scope, diggers.length),
       ]}
     >
       <Columns>

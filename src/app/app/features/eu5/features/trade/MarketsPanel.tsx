@@ -33,7 +33,7 @@ import {
   SHORT,
   shortColumns,
   shortTotal,
-  TradeScope,
+  centersOf,
   useTrade,
 } from "./parts";
 import { PriceChart } from "./PriceChart";
@@ -50,7 +50,6 @@ export function MarketsPanel() {
   return (
     <Panel
       name="Markets"
-      scope={<TradeScope model={model} />}
       totals={[
         {
           label: "ducats of goods bought last month",
@@ -64,6 +63,7 @@ export function MarketsPanel() {
             total((market) => market.asked),
           ),
         ),
+        ...centersOf(model),
       ]}
       tabs={[
         { id: "goods", label: "Goods", body: <Goods model={model} /> },

@@ -37,6 +37,15 @@ function read(engine: AppEngine, name: TableName): Promise<void> {
  * can be in the dependencies of a memo.
  */
 export function useTables<K extends TableName>(...names: K[]): Pick<Tables, K> | undefined {
+  const { tables, error } = useTablesOrError(...names);
+  if (error) throw error;
+  return tables;
+}
+
+/** {@link useTables} for what stands outside of an error boundary */
+export function useTablesOrError<K extends TableName>(
+  ...names: K[]
+): { tables?: Pick<Tables, K>; error?: unknown } {
   const engine = useEu5Engine();
   // The tables are in the cache. This only draws again when they come.
   const [failed, setSettled] = useState<{ error?: unknown }>({});
@@ -57,8 +66,7 @@ export function useTables<K extends TableName>(...names: K[]): Pick<Tables, K> |
     };
   });
 
-  if (failed.error) throw failed.error;
-  return isMissing ? undefined : (tables as Pick<Tables, K>);
+  return { tables: isMissing ? undefined : (tables as Pick<Tables, K>), error: failed.error };
 }
 
 /**

@@ -58,22 +58,19 @@ function TabWord({ children }: { children: string }) {
   );
 }
 
-/** Every figure is of the save's date. While the map shows another, the panel says so. */
+/** Every figure is of the save's date. While the map shows another, the panel says so, where that moves nothing. */
 function Stamp() {
   const isLive = useEu5TimelineLive();
   const date = useEu5SaveDate();
   return (
-    <>
-      {/* It stays mounted, so that it is announced. */}
-      <span role="status">
-        {!isLive && (
-          <>
-            at <span className="font-game-num tabular-nums">{formatPlateDate(date)}</span>
-          </>
-        )}
-      </span>
-      {!isLive && " \u00b7 "}
-    </>
+    // It stays mounted, so that it is announced.
+    <span role="status" className="ml-auto shrink-0 pl-3 text-ink-2">
+      {!isLive && (
+        <>
+          at <span className="font-game-num tabular-nums">{formatPlateDate(date)}</span>
+        </>
+      )}
+    </span>
   );
 }
 
@@ -96,7 +93,7 @@ export function Panel({
   name: ReactNode;
   emblem?: ReactNode;
   /** A part of it can lead to a tab. */
-  scope: ReactNode | ((openTab: (id: string) => void) => ReactNode);
+  scope?: ReactNode | ((openTab: (id: string) => void) => ReactNode);
   totals?: Total[];
   tabs?: { id: string; label: string; body: ReactNode }[];
   help?: ReactNode;
@@ -124,11 +121,13 @@ export function Panel({
                 {name}
               </h1>
               {help && <Help of={typeof name === "string" ? name : "this panel"}>{help}</Help>}
-            </div>
-            <div className="min-h-[18px] text-balance text-ink-2 pointer-coarse:has-[button]:leading-7">
               <Stamp />
-              {typeof scope === "function" ? scope(setTab) : scope}
             </div>
+            {scope && (
+              <p className="min-h-[18px] text-balance text-ink-2 pointer-coarse:has-[button]:leading-7">
+                {typeof scope === "function" ? scope(setTab) : scope}
+              </p>
+            )}
           </div>
         </div>
         {totals.length > 0 && (

@@ -6,7 +6,6 @@ import {
   Panel,
   PanelWaiting,
   PEOPLE_FLOOR,
-  ScopeLine,
   countsOf,
   shareHead,
   SMALL,
@@ -107,8 +106,10 @@ function Levels({ tables, scope }: { tables: LevelTables; scope: Scope }) {
   return (
     <Panel
       name={NAME}
-      scope={<ScopeLine counts={countsOf(scope, landed)} />}
-      totals={[{ label: "levels", value: total(countries, (o) => o.levels), form: "count" }]}
+      totals={[
+        { label: "levels", value: total(countries, (o) => o.levels), form: "count" },
+        ...countsOf(scope, landed),
+      ]}
     >
       <Ranking
         countries={tables.countries}
