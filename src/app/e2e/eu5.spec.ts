@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { devices } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { test, expect, logIn, openSave, campaignDate } from "./fixtures";
 
 // An EU5 1.4 save with a campaign history. The compiled 1.4 game bundle must
@@ -145,5 +146,90 @@ test.describe("in Firefox", () => {
     }, png.toString("base64"));
     // Hundreds of countries, and not a blank image
     expect(colors).toBeGreaterThan(200);
+  });
+});
+
+test.describe("by touch", () => {
+  test.use({ hasTouch: true });
+
+  /** Where countries are on the map of the save at its first view, in the viewport of the project */
+  const MALI = { x: 565, y: 352 };
+  const HAUSA = { x: 620, y: 372 };
+
+  type Point = { x: number; y: number };
+
+  /** Playwright's own touchscreen has only one finger, and no moves. */
+  async function fingersOn(page: Page) {
+    const cdp = await page.context().newCDPSession(page);
+    const send = (type: "touchStart" | "touchMove" | "touchEnd", fingers: Point[]) =>
+      cdp.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints: fingers.map((finger, id) => ({ ...finger, id })),
+      });
+    const lift = () => send("touchEnd", []);
+    return {
+      lift,
+      async move(from: Point[], to: Point[]) {
+        await send("touchStart", from);
+        for (const t of [0.25, 0.5, 0.75, 1]) {
+          const between = (a: number, b: number) => a + (b - a) * t;
+          await send(
+            "touchMove",
+            from.map((a, i) => ({ x: between(a.x, to[i].x), y: between(a.y, to[i].y) })),
+          );
+        }
+      },
+      async tap(at: Point) {
+        await send("touchStart", [at]);
+        await lift();
+      },
+      async hold(at: Point) {
+        await send("touchStart", [at]);
+        await page.waitForTimeout(700);
+        await lift();
+      },
+    };
+  }
+
+  const selection = (page: Page) =>
+    page.getByRole("button", { name: "Clear selection" }).locator("..");
+
+  test("zooms about the middle of a pinch", async ({ page }) => {
+    await openSave(page, "eu5", SAVE);
+    await expect(campaignDate(page)).toBeVisible();
+    const fingers = await fingersOn(page);
+    const around = (dx: number) => [
+      { x: MALI.x - dx, y: MALI.y },
+      { x: MALI.x + dx, y: MALI.y },
+    ];
+    await fingers.move(around(40), around(80));
+    await fingers.lift();
+
+    // Hausa is twice as far from the middle as it was, where there was desert.
+    await fingers.tap({ x: 2 * HAUSA.x - MALI.x, y: 2 * HAUSA.y - MALI.y });
+    await expect(selection(page)).toContainText("Hausa");
+    await fingers.tap(MALI);
+    await expect(selection(page)).toContainText("Mali");
+  });
+
+  test("pans without a tooltip or a selection, and holds to add and take out", async ({ page }) => {
+    await openSave(page, "eu5", SAVE);
+    await expect(campaignDate(page)).toBeVisible();
+    const fingers = await fingersOn(page);
+    // The first view has the full height of the world, so it only pans sideways.
+    const panned = ({ x, y }: Point) => ({ x: x - 60, y });
+    await fingers.move([MALI], [panned(MALI)]);
+    // A tooltip would come from the game worker after the last move.
+    await page.waitForTimeout(500);
+    await expect(page.getByText("Mali", { exact: true })).toHaveCount(0);
+    await fingers.lift();
+
+    // A pan that selected Mali would make this take it out.
+    await fingers.hold(panned(MALI));
+    await expect(selection(page)).toContainText("Mali");
+    await fingers.hold(panned(HAUSA));
+    await expect(selection(page)).not.toContainText("Mali");
+    await fingers.hold(panned(MALI));
+    await expect(selection(page)).toContainText("Hausa");
   });
 });

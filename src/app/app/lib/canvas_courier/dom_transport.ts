@@ -166,6 +166,15 @@ export class CanvasCourierTransport {
       listenerOptions,
     );
 
+    // A finger held on Windows opens the menu of a right click.
+    surface.canvas.addEventListener(
+      "contextmenu",
+      (event) => {
+        if (event.pointerType === "touch") event.preventDefault();
+      },
+      listenerOptions,
+    );
+
     surface.canvas.addEventListener(
       "wheel",
       (event) => {
