@@ -69,9 +69,9 @@ export interface LandMode {
   /** The key of the first figure, by which both tables start */
   lead: string;
   countries: readonly Column<CountryRow>[];
-  /** Absent where they would be those of another mode */
-  locations?: readonly Column<LocationRow>[];
-  plane: Plane<CountryRow>;
+  locations: readonly Column<LocationRow>[];
+  /** Absent where it would have the axes and the countries of another mode's */
+  plane?: Plane<CountryRow>;
   spread?: Spread;
   /** `world` is there when a filter makes the panel cover less. */
   totals: (land: LandFigures, world?: LandFigures) => Total[];
@@ -81,13 +81,6 @@ const developmentAcross = {
   x: { label: "Development", form: "amount", log: true, value: developmentOf },
   from: 500,
 } as const satisfies Pick<Plane<CountryRow>, "x" | "from">;
-// A country without the size has no rate, and the size's own axis leaves it out.
-// A null here would count it as not recorded.
-const controlUp: Axis<CountryRow> = {
-  label: "Control",
-  form: "percent",
-  value: (c) => c.control ?? 0,
-};
 
 /** An average, and beside a filter's the world's */
 function average(
@@ -173,16 +166,13 @@ export const EFFECTIVE_DEVELOPMENT: LandMode = {
     landColumn(4, "people"),
     locations,
   ],
-  plane: {
-    ...developmentAcross,
-    y: controlUp,
-    curves: {
-      label: "Eff. dev.",
-      form: "amount",
-      value: (c) => c.effective,
-      y: (value, x) => value / x,
-    },
-  },
+  locations: [
+    landColumn(1, "effective"),
+    landColumn(2, "control"),
+    landColumn(2, "development"),
+    landColumn(3, "people"),
+    landColumn(3, "lost"),
+  ],
   totals: (land, world) => [
     {
       label: `of ${figure(land.development, "amount")} development`,
@@ -213,7 +203,13 @@ export const CONTROL: LandMode = {
   ],
   plane: {
     ...developmentAcross,
-    y: controlUp,
+    y: {
+      label: "Control",
+      form: "percent",
+      // A country without the size has no rate, and the size's own axis leaves it out.
+      // A null here would count it as not recorded.
+      value: (c) => c.control ?? 0,
+    },
     curves: {
       label: "Uncontrolled dev.",
       form: "amount",

@@ -123,17 +123,15 @@ function Land({ mode, tables, scope }: { mode: LandMode; tables: LandTables; sco
         second={second}
       >
         {mode === CONTROL && <LevelsOfControl locations={land} of={ofSubjects("country", count)} />}
-        {mode.locations && (
-          <Locations
-            tables={tables}
-            locations={land}
-            columns={mode.locations}
-            lead={mode.lead}
-            // Without a second chart its places have the room.
-            first={second ? 5 : 10}
-            of={ofSubjects("country", count)}
-          />
-        )}
+        <Locations
+          tables={tables}
+          locations={land}
+          columns={mode.locations}
+          lead={mode.lead}
+          // Without a second chart its places have the room.
+          first={second ? 5 : 10}
+          of={ofSubjects("country", count)}
+        />
       </Ranking>
     </Panel>
   );

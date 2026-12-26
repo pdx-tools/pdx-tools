@@ -35,12 +35,65 @@ interface Subject {
 const nameOf = (subject: Subject) => subject.ref?.country.name ?? "";
 const isUnknown = (subject: Subject) => !subject.ref;
 
+/** An owner of buildings can have no land, and is then no country of the plane. */
+const isMarkOf =
+  <R extends Subject>(plane: Plane<R>) =>
+  (row: R) =>
+    row.ref !== undefined && plane.x.value(row) !== null;
+
+function PlaneChart<R extends Subject>({
+  rows,
+  columns,
+  lead,
+  plane,
+  world,
+  own,
+  isWorld,
+}: {
+  rows: readonly R[];
+  columns: readonly Column<R>[];
+  lead: string;
+  plane: Plane<R>;
+  world?: readonly R[];
+  own: number | null;
+  isWorld: boolean;
+}) {
+  const open = useOpen();
+  const { marks, behind } = useMemo(() => {
+    const isMark = isMarkOf(plane);
+    return { marks: rows.filter(isMark), behind: world?.filter(isMark) };
+  }, [rows, world, plane]);
+  const ownRow = marks.find((row) => row.row === own);
+  const min = axisFloor(plane.from, ownRow && plane.x.value(ownRow));
+  const x = useMemo(() => ({ ...plane.x, min }), [plane, min]);
+  // The names go to the rows that lead the table, and under a filter to all.
+  const label = useMemo(() => {
+    const value = columns.find((column) => column.key === lead)?.value;
+    const order = marks.toSorted((a, b) => Number(value?.(b)) - Number(value?.(a)));
+    return (isWorld ? order.slice(0, FIRST) : order).map(({ row }) => row);
+  }, [marks, columns, lead, isWorld]);
+  return (
+    <Scatter
+      rows={marks}
+      subject="country"
+      name={nameOf}
+      x={x}
+      y={plane.y}
+      curves={plane.curves}
+      world={behind}
+      label={label}
+      own={own}
+      open={open.country}
+    />
+  );
+}
+
 const half =
   "contents *:min-w-0 *:empty:hidden @min-[920px]/inset:grid @min-[920px]/inset:grid-cols-1 @min-[920px]/inset:gap-y-[22px]";
 
 /**
- * The countries as a plane, which gives the overview, and as a table. A drag
- * over the plane narrows both, and the map.
+ * The countries as a table and, where the mode has one, as a plane, which gives
+ * the overview. A drag over the plane narrows both, and the map.
  *
  * They stand in two columns from 920 px, each as long as it is: the plane over
  * `second` or, without one, over `children`, which else come under the table. In one column the table comes right
@@ -64,7 +117,8 @@ export function Ranking<R extends Subject>({
   /** The name first */
   columns: readonly Column<R>[];
   lead: string;
-  plane: Plane<R>;
+  /** Without it, and where no country has its size, the table stands alone. */
+  plane?: Plane<R>;
   /** All countries, for a selection of them to stand before */
   world?: readonly R[];
   second?: ReactNode;
@@ -72,29 +126,11 @@ export function Ranking<R extends Subject>({
   isLate?: boolean;
   children?: ReactNode;
 }) {
-  const open = useOpen();
   const remove = useRemoveCountry(scope);
-  const isWorld = showsWorld(scope);
   const own = useOwnCountry(countries, scope);
-  const { marks, behind } = useMemo(() => {
-    // An owner of buildings can have no land, and is then no country of the plane.
-    const isMark = (row: R) => row.ref && plane.x.value(row) !== null;
-    return { marks: rows.filter(isMark), behind: world?.filter(isMark) };
-  }, [rows, world, plane]);
-
   // Persons stand beside the countries, and need the room of the bar.
   const persons = useEu5GroupSave();
   const shown = useMemo(() => (persons ? columns.map(withoutBar) : columns), [columns, persons]);
-
-  const ownRow = marks.find((row) => row.row === own);
-  const min = axisFloor(plane.from, ownRow && plane.x.value(ownRow));
-  const x = useMemo(() => ({ ...plane.x, min }), [plane, min]);
-  // The names go to the rows that lead the table, and under a filter to all.
-  const label = useMemo(() => {
-    const value = columns.find((column) => column.key === lead)?.value;
-    const order = marks.toSorted((a, b) => Number(value?.(b)) - Number(value?.(a)));
-    return (isWorld ? order.slice(0, FIRST) : order).map(({ row }) => row);
-  }, [marks, columns, lead, isWorld]);
 
   const table = (
     <div className={cx("order-2", !world && "@max-[420px]/inset:order-1")}>
@@ -111,36 +147,29 @@ export function Ranking<R extends Subject>({
       />
     </div>
   );
-  const hasPlane = marks.length > 0;
+  const chart = plane && rows.some(isMarkOf(plane)) && (
+    <PlaneChart
+      rows={rows}
+      columns={columns}
+      lead={lead}
+      plane={plane}
+      world={world}
+      own={own}
+      isWorld={showsWorld(scope)}
+    />
+  );
   const others = <div className="order-4 grid grid-cols-1 gap-y-[22px] *:min-w-0">{children}</div>;
   // The room under a plane without a second chart is theirs.
-  const underPlane = hasPlane && !second;
+  const underPlane = chart && !second;
   return (
     <Columns>
       <div className={half}>
-        {hasPlane ? (
-          <div className="order-1 @max-[420px]/inset:order-2">
-            <Scatter
-              rows={marks}
-              subject="country"
-              name={nameOf}
-              x={x}
-              y={plane.y}
-              curves={plane.curves}
-              world={behind}
-              label={label}
-              own={own}
-              open={open.country}
-            />
-          </div>
-        ) : (
-          table
-        )}
+        {chart ? <div className="order-1 @max-[420px]/inset:order-2">{chart}</div> : table}
         <div className={cx("order-3", isLate && "hidden @min-[680px]/inset:block")}>{second}</div>
         {underPlane && others}
       </div>
       <div className={half}>
-        {hasPlane && table}
+        {chart && table}
         {!underPlane && others}
       </div>
     </Columns>
