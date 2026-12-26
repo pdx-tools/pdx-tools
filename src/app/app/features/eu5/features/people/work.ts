@@ -12,11 +12,9 @@ export interface Work {
   /** The tax base in ducats, after control and at full control */
   tax: number;
   wealth: number;
-  /** What the free peasants would add to `tax` with the work of their own location */
-  gain: number;
 }
 
-const nothing = (): Work => ({ people: 0, working: 0, free: 0, tax: 0, wealth: 0, gain: 0 });
+const nothing = (): Work => ({ people: 0, working: 0, free: 0, tax: 0, wealth: 0 });
 
 /** A figure that the save can leave out */
 export const known = (value: number) => (Number.isNaN(value) ? null : value);
@@ -25,9 +23,6 @@ export const known = (value: number) => (Number.isNaN(value) ? null : value);
 export const perMillion = (ducats: number, people: number) =>
   people > 0 ? (ducats / people) * 1e6 : null;
 
-/** So few workers do not show what work makes in a location. */
-export const FEW_WORKERS = 1000;
-
 /** By country row, on the land in the scope */
 export function workOf(
   { countries, locations }: Pick<Tables, "countries" | "locations">,
@@ -35,20 +30,14 @@ export function workOf(
 ): Work[] {
   const all = countries.refs.map(nothing);
   const { owner, people, working, freePeasants: free, tax, possibleTax } = locations;
-  const land = Array.from(mask.keys()).filter((row) => mask[row] && owner[row] !== NONE);
-  for (const row of land) {
+  for (let row = 0; row < mask.length; row++) {
+    if (!mask[row] || owner[row] === NONE) continue;
     const work = all[owner[row]];
     work.people += people[row];
     work.working += working[row];
     work.free += free[row];
     work.tax += tax[row];
     work.wealth += possibleTax[row];
-  }
-  for (const row of land) {
-    const work = all[owner[row]];
-    const [made, by] =
-      working[row] < FEW_WORKERS ? [work.tax, work.working] : [tax[row], working[row]];
-    if (by > 0) work.gain += (free[row] * made) / by;
   }
   return all;
 }
@@ -57,17 +46,21 @@ export interface WorldWork {
   countries: Work[];
   /** The tax base per 1M people */
   average: number;
-  /** The control that one in ten of the large countries has reached */
-  highControl: number;
+  /** What one in ten of the large countries has reached: the part of its people employed, and its control */
+  high: { employed: number; control: number };
 }
 
 export function worldWork(tables: Pick<Tables, "countries" | "locations">): WorldWork {
   const countries = workOf(tables, worldScope(tables.locations));
   const total = (value: (work: Work) => number) => countries.reduce((sum, w) => sum + value(w), 0);
-  const controls = countries
-    .filter(({ people, wealth }) => people >= PEOPLE_FLOOR && wealth > 0)
-    .map(({ tax, wealth }) => tax / wealth)
-    .sort((a, b) => b - a);
+  const high = (share: (work: Work) => number) => {
+    const shares = countries
+      .filter(({ people }) => people >= PEOPLE_FLOOR)
+      .map(share)
+      .filter((value) => !Number.isNaN(value))
+      .sort((a, b) => b - a);
+    return shares[Math.floor(shares.length / 10)] ?? 0;
+  };
   return {
     countries,
     average:
@@ -75,7 +68,7 @@ export function worldWork(tables: Pick<Tables, "countries" | "locations">): Worl
         total((w) => w.tax),
         total((w) => w.people),
       ) ?? 0,
-    highControl: controls[Math.floor(controls.length / 10)] ?? 1,
+    high: { employed: high((w) => w.working / w.people), control: high((w) => w.tax / w.wealth) },
   };
 }
 
@@ -85,20 +78,23 @@ export interface Way {
   perWorker: number;
   /** The tax base per 1M people at its end */
   result: number;
-  by: "peasants" | "control";
+  by: "employed" | "control";
 }
 
-export function waysOf(work: Work, highControl: number): Way[] {
-  const { people, working, free, tax, wealth, gain } = work;
+/** The ways of a country to what others have reached. There is none to what it has itself. */
+export function waysOf({ people, working, tax, wealth }: Work, high: WorldWork["high"]): Way[] {
   if (!(working > 0)) return [];
-  const way = (by: Way["by"], ducats: number, workers: number): Way => ({
+  const way = (by: Way["by"], share: number, perWorker: number): Way => ({
     by,
-    share: workers / people,
-    perWorker: (ducats / workers) * 1e6,
-    result: (ducats / people) * 1e6,
+    share,
+    perWorker: perWorker * 1e6,
+    result: share * perWorker * 1e6,
   });
+  const share = working / people;
   return [
-    ...(gain > 0 ? [way("peasants", tax + gain, working + free)] : []),
-    ...(wealth * highControl > tax ? [way("control", wealth * highControl, working)] : []),
+    ...(high.employed > share ? [way("employed", high.employed, tax / working)] : []),
+    ...(high.control * wealth > tax
+      ? [way("control", share, (high.control * wealth) / working)]
+      : []),
   ];
 }

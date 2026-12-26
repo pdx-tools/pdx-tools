@@ -514,7 +514,7 @@ export function MarkPlot({
           ? [[x + 3, y - 7, x + 7 + wide, y + 7]]
           : [[x - wide / 2 - 3, y + 2, x + wide / 2 + 3, y + 16]];
       }),
-      ...resting.map(({ box }) => box),
+      ...resting.flatMap(({ box, line }) => [box, line]),
     ];
     const solid = marks.flatMap(({ block, y }): Box[] => {
       if (!block) return [];
@@ -600,18 +600,23 @@ export function MarkPlot({
     ({ name, x, y, strong }: (typeof names)[number]) =>
       x > right || y > bottom || y + NAME_HEIGHT < top || x + measure(name, strong) < left;
   const besideArms = names.filter((name) => shownArms.every(({ box }) => isClear(box)(name)));
-  // A lit mark whose name stands already gets no second one.
+  // A lit mark whose name stands already gets no second one, unless its arms could cross it.
+  const hasArms = lit !== undefined && shownArms.length > 0;
   const named =
-    lit && !growing && besideArms.some(({ row }) => row === lit.row) ? lit.row : undefined;
+    lit && !growing && !hasArms && besideArms.some(({ row }) => row === lit.row)
+      ? lit.row
+      : undefined;
 
   // The name of a lit mark covers others in a crowd, which would show at its edges.
   // It keeps off what stands past the end of the plot, such as the values of the curves.
   const litName =
     lit && !growing && place && named === undefined
-      ? litNameOf(lit, marginRight ? { ...place, right: 0 } : place)
+      ? litNameOf(lit, marginRight ? { ...place, right: 0 } : place, hasArms)
       : null;
   const readable = litName
-    ? besideArms.filter(isClear([litName.left, litName.top, litName.right, litName.bottom]))
+    ? besideArms
+        .filter(({ row }) => row !== lit?.row)
+        .filter(isClear([litName.left, litName.top, litName.right, litName.bottom]))
     : besideArms;
 
   const keyOf = ({ label, mark, rows, text }: Key) => (
@@ -890,22 +895,29 @@ function layArms(
     const to = pxOf({ x: mark.x + (x - mark.x) * part, y: mark.y + (y - mark.y) * part }, place);
     const isRise = to.x - from.x < 1;
     const width = measure(text, strong);
-    const left = Math.min(isRise ? to.x - 4 : to.x - width, place.width + place.right - width);
+    const left = Math.min(
+      isRise ? to.x - 4 : Math.max(from.x + 8, to.x - width),
+      place.width + place.right - width,
+    );
     const top = isRise
       ? Math.max(-6, to.y - NAME_HEIGHT - 5)
       : Math.min(Math.max(from.y, to.y) + 6, place.height - NAME_HEIGHT);
     const box: Box = [Math.max(0, left), top, Math.max(0, left) + width, top + NAME_HEIGHT];
-    return { from, to, isWhole: part === 1, text, strong, box };
+    // It starts beside the mark, whose name can touch it there.
+    const line: Box = isRise
+      ? [to.x - 2, to.y, to.x + 2, from.y - 8]
+      : [from.x + 8, Math.min(from.y, to.y) - 2, to.x, Math.max(from.y, to.y) + 2];
+    return { from, to, isWhole: part === 1, text, strong, box, line };
   });
 }
 
 const NAME_HEIGHT = 14;
 
-/** The box of the name beside a lit mark, in px: at its left where the right has no room */
-function litNameOf(mark: PlotMark, place: Field) {
+/** The box of the name beside a lit mark, in px: at its left where arms or the plot's end take the right */
+function litNameOf(mark: PlotMark, place: Field, hasArms: boolean) {
   const { x, y } = pxOf(mark, place);
   const width = nameWidth(mark.name, true) + 4;
-  const isLeft = x + 8 + width > place.width + place.right;
+  const isLeft = x + 8 + width > place.width + place.right || (hasArms && x > width + 8);
   const left = isLeft ? x - 8 - width : x + 8;
   const top = y - NAME_HEIGHT / 2;
   return { left, top, right: left + width, bottom: top + NAME_HEIGHT };

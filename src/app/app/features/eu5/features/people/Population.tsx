@@ -45,7 +45,7 @@ import type { Scope, Tables } from "../../tables";
 import { countriesBehind, ownedLand, viewOf } from "./figures";
 import type { Country, View } from "./figures";
 import { countryName } from "./parts";
-import { FEW_WORKERS, known, perMillion, waysOf, workOf, worldWork } from "./work";
+import { known, perMillion, waysOf, workOf, worldWork } from "./work";
 
 type PopulationTables = Pick<Tables, "countries" | "locations" | "pops" | "records">;
 
@@ -127,7 +127,7 @@ function Countries({ tables, view }: { tables: PopulationTables; view: View }) {
       },
       {
         key: "free",
-        head: "Unemployed peasants",
+        head: "Available peasants",
         form: "people",
         w: 2,
         value: (c) => known(work(c).free),
@@ -193,17 +193,13 @@ function Countries({ tables, view }: { tables: PopulationTables; view: View }) {
     const waysFrom = (row: number) => {
       const from = inScope.get(row) ?? world.countries[row];
       const now = figure(perMillion(from.tax, from.people) ?? 0, "perMillion");
-      const ways = waysOf(from, world.highControl);
+      const ways = waysOf(from, world.high);
       const best = Math.max(...ways.map(({ result }) => result));
       return ways.map(({ by, share, perWorker, result }) => ({
         x: share,
         y: perWorker,
         strong: result === best,
-        text: `${now} \u2192 ${figure(result, "perMillion")} per 1M people ${
-          by === "peasants"
-            ? "if all peasants were employed"
-            : `at ${Math.round(world.highControl * 100)}% control`
-        }`,
+        text: `${now} \u2192 ${figure(result, "perMillion")} per 1M people at ${Math.round(world.high[by] * 100)}% ${by}`,
       }));
     };
     const byPeople = view.rows.toSorted((a, b) => b.people - a.people).map(({ row }) => row);
@@ -308,7 +304,7 @@ function Places({ tables, view }: { tables: PopulationTables; view: View }) {
       },
       {
         key: "free",
-        head: "Unemployed peasants",
+        head: "Available peasants",
         form: "people",
         w: 1,
         value: ({ row }) => known(locations.freePeasants[row]),
@@ -319,7 +315,7 @@ function Places({ tables, view }: { tables: PopulationTables; view: View }) {
         form: "perMillion",
         w: 3,
         value: ({ row }) => perMillion(locations.tax[row], locations.working[row]),
-        floor: { under: ({ row }) => locations.working[row] < FEW_WORKERS, from: "1,000 employed" },
+        floor: { under: ({ row }) => locations.working[row] < 1000, from: "1,000 employed" },
       },
     ],
     [locations, countries, of],
