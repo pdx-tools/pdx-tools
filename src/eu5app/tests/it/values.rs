@@ -10,7 +10,9 @@ use eu5app::hover::presentation::{DisplayData, HoverStat};
 use eu5app::tables::{NONE, WarSide};
 use eu5app::{Eu5SaveLoader, Eu5Workspace, MapMode, SelectionOp, SelectionSet};
 use eu5save::Eu5File;
-use eu5save::models::{CountryId, Gamestate, Location, LocationId, LocationIdx, LocationRank};
+use eu5save::models::{
+    CountryId, Gamestate, Location, LocationId, LocationIdx, LocationRank, PopulationType,
+};
 use jomini::common::PdsDate;
 use pdx_map::GpuColor;
 
@@ -587,6 +589,19 @@ pub fn tables_follow_the_save(ws: &mut Eu5Workspace, localization: &Localization
     }
     for (&location, &workers) in buildings.location.iter().zip(&buildings.workers) {
         add(locations.owner[location as usize], 3, workers.into());
+    }
+
+    let mut peasants = vec![0.0; locations.people.len()];
+    for ((&location, &kind), &people) in pops.location.iter().zip(&pops.kind).zip(&pops.people) {
+        if eu5app::population::POP_TYPES[usize::from(kind)] == PopulationType::Peasants {
+            peasants[location as usize] += f64::from(people);
+        }
+    }
+    for (row, &people) in locations.people.iter().enumerate() {
+        let [working, free] = [&locations.working, &locations.free_peasants].map(|c| c[row].into());
+        // The save counts pops and work on different days.
+        let fits = |part: f64, whole: f64| part <= whole * 1.02 + 200.0;
+        assert!(fits(working + free, people.into()) && fits(free, peasants[row]));
     }
 
     let land = land_by_owner(ws.gamestate());

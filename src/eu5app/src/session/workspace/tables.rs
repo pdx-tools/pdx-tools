@@ -718,6 +718,14 @@ impl Eu5Presenter<'_, '_> {
             })
             .collect();
 
+        let mut in_buildings = game.locations.create_index(0.0);
+        for building in workspace.gamestate.building_manager.database.iter() {
+            let location = game.locations.get(building.location);
+            if let Some(location) = location {
+                in_buildings[location] += building.employed;
+            }
+        }
+
         let mut table = LocationTable::default();
         let mut provinces = Interner::new();
         for &idx in &rows.locations {
@@ -744,6 +752,23 @@ impl Eu5Presenter<'_, '_> {
                 .raw_material
                 .push(good.map_or(NONE, |good| good_rows[good.to_str()]));
             table.people.push(game.location_population(location) as u32);
+            let work = location.population.pop_stats.as_ref().map(|stats| {
+                let on_raw_material = [&stats.peasants, &stats.laborers, &stats.slaves]
+                    .map(|kind| kind.employed_in_rgo)
+                    .iter()
+                    .sum::<f64>();
+                (
+                    on_raw_material + in_buildings[idx],
+                    stats.peasants.unemployed,
+                )
+            });
+            let is_empty = table.people.last() == Some(&0);
+            let unknown = if is_empty { 0.0 } else { f64::NAN };
+            let (working, free_peasants) = work.unwrap_or((unknown, unknown));
+            table.working.push((working * POP_SIZE_SCALE) as f32);
+            table
+                .free_peasants
+                .push((free_peasants * POP_SIZE_SCALE) as f32);
             table.control.push(location.control as f32);
             table.development.push(location.development as f32);
             table.tax.push(location.tax as f32);

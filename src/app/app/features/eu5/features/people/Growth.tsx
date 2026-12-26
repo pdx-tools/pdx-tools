@@ -2,7 +2,6 @@ import { useMemo } from "react";
 import { dayNumber, startOfYear } from "@/features/timeline/date";
 import {
   countsOf,
-  ScopeLine,
   ChartAndTable,
   countryColumn,
   DataTable,
@@ -54,7 +53,6 @@ function Growth({ tables, scope }: { tables: GrowthTables; scope: Scope }) {
     <Panel
       name="Population growth"
       help="Last month’s pop growth annualized."
-      scope={<ScopeLine counts={countsOf(view.scope, view.rows.length)} />}
       totals={
         // The table of a selection has it as its Total.
         view.scope.kind === "world"
@@ -66,7 +64,7 @@ function Growth({ tables, scope }: { tables: GrowthTables; scope: Scope }) {
                 signed: true,
               },
             ]
-          : []
+          : countsOf(view.scope, view.rows.length)
       }
     >
       <Countries tables={tables} view={view} />

@@ -130,6 +130,11 @@ pub struct LocationTable {
     /// Good row of the raw material.
     pub raw_material: Vec<u32>,
     pub people: Vec<u32>,
+    /// People with work, on the raw material or in buildings. NaN where the save
+    /// leaves out who works, and so is the next column.
+    pub working: Vec<f32>,
+    /// Peasants without work, whom new jobs in the location can employ.
+    pub free_peasants: Vec<f32>,
     /// 0 to 1.
     pub control: Vec<f32>,
     pub development: Vec<f32>,

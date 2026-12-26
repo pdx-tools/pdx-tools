@@ -170,6 +170,8 @@ export function MarkPlot({
   rules = NO_RULES,
   curves = NO_CURVES,
   curvesLabel,
+  arms,
+  rest = null,
   reference,
   keys = [],
   ends,
@@ -200,6 +202,9 @@ export function MarkPlot({
   rules?: readonly number[];
   curves?: readonly { text: string; points: [number, number][] }[];
   curvesLabel?: string;
+  /** Lines from the lit mark, or from that of the row `rest` without one */
+  arms?: ((row: number) => Arm[]) | null;
+  rest?: number | null;
   /**
    * A dashed line across, at this height. The legend names it, since its words over the plot
    * would cover marks. Its figure is printed with the page's totals.
@@ -488,6 +493,10 @@ export function MarkPlot({
     };
   }, [place, marks, hasPale, hasWorld, xTicks, yTicks, curves, reference?.at, chrome, shown]);
 
+  const resting = useMemo(() => {
+    const mark = marks.find(({ row }) => row === rest);
+    return mark && arms && place ? layArms(mark, arms(mark.row), place, measure) : [];
+  }, [marks, rest, arms, place, measure]);
   const base = reference?.at ?? 0;
   const placed = useMemo(() => {
     if (!place) return null;
@@ -505,6 +514,7 @@ export function MarkPlot({
           ? [[x + 3, y - 7, x + 7 + wide, y + 7]]
           : [[x - wide / 2 - 3, y + 2, x + wide / 2 + 3, y + 16]];
       }),
+      ...resting.map(({ box }) => box),
     ];
     const solid = marks.flatMap(({ block, y }): Box[] => {
       if (!block) return [];
@@ -548,7 +558,7 @@ export function MarkPlot({
       });
     };
     return { nameAll, atRest: nameAll(wishes, marks) };
-  }, [place, marks, wishes, rules, curves, base, lines, outward, measure, isFew]);
+  }, [place, marks, wishes, rules, curves, base, lines, outward, measure, isFew, resting]);
 
   const names = useMemo(() => {
     if (!placed) return [];
@@ -589,15 +599,21 @@ export function MarkPlot({
     lit && !growing && place && named === undefined
       ? litNameOf(lit, marginRight ? { ...place, right: 0 } : place)
       : null;
-  const readable = litName
-    ? names.filter(
-        ({ name, x, y, strong }) =>
-          x > litName.right ||
-          y > litName.bottom ||
-          y + NAME_HEIGHT < litName.top ||
-          x + measure(name, strong) < litName.left,
-      )
-    : names;
+  const shownArms = growing
+    ? []
+    : lit && arms && place
+      ? layArms(lit, arms(lit.row), place, measure)
+      : resting;
+  const covers: Box[] = [
+    ...(litName ? [[litName.left, litName.top, litName.right, litName.bottom] satisfies Box] : []),
+    ...shownArms.map(({ box }) => box),
+  ];
+  const readable = names.filter(({ name, x, y, strong }) =>
+    covers.every(
+      ([left, top, right, bottom]) =>
+        x > right || y > bottom || y + NAME_HEIGHT < top || x + measure(name, strong) < left,
+    ),
+  );
 
   const keyOf = ({ label, mark, rows, text }: Key) => (
     <button
@@ -754,6 +770,12 @@ export function MarkPlot({
           )}
           <span aria-hidden className="pointer-events-none absolute inset-0">
             <svg className="absolute size-full overflow-visible">
+              {shownArms.map(({ from, to, isWhole, text, strong }) => (
+                <g key={text} stroke={strong ? "var(--ink)" : "var(--ink-2)"} fill="var(--paper-2)">
+                  <line x1={from.x} y1={from.y} x2={to.x} y2={to.y} strokeDasharray="4 3" />
+                  {isWhole && <circle cx={to.x} cy={to.y} r={3} />}
+                </g>
+              ))}
               {readable.map(
                 ({ row, lead }) =>
                   lead && (
@@ -768,6 +790,19 @@ export function MarkPlot({
                   ),
               )}
             </svg>
+            {shownArms.map(({ box: [left, top], text, strong }) => (
+              <span
+                key={text}
+                className={cx(
+                  axisText,
+                  "absolute whitespace-nowrap [-webkit-text-stroke:3px_var(--paper-2)] [paint-order:stroke_fill]",
+                  strong ? "font-semibold text-ink" : "text-ink-2",
+                )}
+                style={{ left, top }}
+              >
+                {text}
+              </span>
+            ))}
             {readable.map(({ row, name, x, y, strong }) => (
               <span
                 key={row}
@@ -832,6 +867,36 @@ export function MarkPlot({
 }
 
 type Field = { width: number; height: number; right: number };
+
+/** A line from a mark to where its row can go, in fractions of the plot, with its words at the end */
+export interface Arm {
+  x: number;
+  y: number;
+  text: string;
+  strong: boolean;
+}
+
+/** The arms of a mark in px. The words of one that rises stand over its end, and of the others under it. */
+function layArms(
+  mark: PlotMark,
+  arms: readonly Arm[],
+  place: Field,
+  measure: (text: string, strong: boolean) => number,
+) {
+  const from = pxOf(mark, place);
+  return arms.map(({ x, y, text, strong }) => {
+    const until = (at: number, start: number) => (at > 1 ? (1 - start) / (at - start) : 1);
+    // One that leaves the plot ends at its edge, without the mark of an end.
+    const part = Math.min(until(x, mark.x), until(y, mark.y));
+    const to = pxOf({ x: mark.x + (x - mark.x) * part, y: mark.y + (y - mark.y) * part }, place);
+    const isRise = to.x - from.x < 1;
+    const width = measure(text, strong);
+    const left = Math.min(isRise ? to.x - 4 : to.x - width, place.width + place.right - width);
+    const top = isRise ? Math.max(-6, to.y - NAME_HEIGHT - 5) : Math.max(from.y, to.y) + 6;
+    const box: Box = [Math.max(0, left), top, Math.max(0, left) + width, top + NAME_HEIGHT];
+    return { from, to, isWhole: part === 1, text, strong, box };
+  });
+}
 
 const NAME_HEIGHT = 14;
 

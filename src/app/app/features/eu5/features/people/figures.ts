@@ -1,5 +1,5 @@
 import type { CountryRef } from "@/wasm/wasm_eu5";
-import { isWhole, landOf, NONE, POP_TYPES, worldBehind } from "../../tables";
+import { isWhole, landOf, NONE, worldBehind } from "../../tables";
 import type { CountryLand, Scope, Tables } from "../../tables";
 import { median } from "../../panel/scale";
 
@@ -66,22 +66,6 @@ export function ownedLand(
       rows.push(row);
   });
   return rows;
-}
-
-const LABORERS = POP_TYPES.indexOf("Laborers");
-
-/** Laborers on the land in the scope, by country row */
-export function laborersOf(
-  { countries, locations, pops }: Pick<Tables, "countries" | "locations" | "pops">,
-  scope: Scope,
-): Float64Array {
-  const laborers = new Float64Array(countries.id.length);
-  for (let pop = 0; pop < pops.location.length; pop++) {
-    const location = pops.location[pop];
-    if (pops.kind[pop] === LABORERS && scope.mask[location])
-      laborers[locations.owner[location]] += pops.people[pop];
-  }
-  return laborers;
 }
 
 /** The state religion of a country against what its people follow */

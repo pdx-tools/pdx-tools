@@ -2,7 +2,6 @@ import { useMemo } from "react";
 import {
   Columns,
   countsOf,
-  ScopeLine,
   countryColumn,
   DataTable,
   firstRows,
@@ -50,13 +49,13 @@ function Religion({ tables, scope }: { tables: ReligionTables; scope: Scope }) {
   return (
     <Panel
       name="Religion"
-      scope={<ScopeLine counts={countsOf(view.scope, view.rows.length)} />}
       totals={[
         {
           label: "not of their country’s religion",
           value: underOthers / view.people || 0,
           form: "percent",
         },
+        ...countsOf(view.scope, view.rows.length),
       ]}
     >
       <Columns>

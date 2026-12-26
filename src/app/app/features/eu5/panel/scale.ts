@@ -245,6 +245,8 @@ export interface Curves<R> {
   value: (row: R) => number | null;
   /** y on the line of `value`, at `x` */
   y: (value: number, x: number) => number;
+  /** The one line to draw, such as that of the world's average, in place of round values */
+  only?: { value: number; label: string };
 }
 
 export interface CurvePath {
@@ -255,7 +257,7 @@ export interface CurvePath {
 
 const SAMPLES = 200;
 
-function curvePath(value: number, y: Curves<never>["y"], x: Scale, scale: Scale): CurvePath {
+export function curvePath(value: number, y: Curves<never>["y"], x: Scale, scale: Scale): CurvePath {
   const points: [number, number][] = [];
   for (let i = 0; i <= SAMPLES; i++) {
     const fx = i / SAMPLES;

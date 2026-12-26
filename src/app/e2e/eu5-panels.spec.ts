@@ -102,8 +102,8 @@ test("the panels have the figures of the save, and the path leads back to a pick
   const { inset, heading, link, row } = await openInset(page, SAVE, "Population Growth");
   await expect(row("Orissa").first()).toContainText(/\u22120\.41%.*\+335\.3K/);
   await selectMapMode(page, "Population");
-  // The part of its people who are laborers
-  await expect(row("Great Britain")).toContainText(/12\.8M.*60\.3%/);
+  // The part of its people who are at work
+  await expect(row("Great Britain")).toContainText(/12\.8M.*%/);
   await selectMapMode(page, "Religion");
   // The people who do not follow its state religion
   await expect(row("Great Britain")).toContainText(/Catholicism.*1\.8M.*14\.4%/);

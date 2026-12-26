@@ -4,7 +4,6 @@ import { startOfYear } from "@/features/timeline/date";
 import {
   Columns,
   countsOf,
-  ScopeLine,
   countryColumn,
   countryHead,
   DataTable,
@@ -30,7 +29,7 @@ import {
   useRemoveCountry,
   useSet,
 } from "../../panel";
-import type { Axis, Column } from "../../panel";
+import type { Axis, Column, Curves } from "../../panel";
 import { useEu5GroupSave } from "../../store";
 import {
   LOCATION_RANKS,
@@ -41,12 +40,12 @@ import {
   settlementsOf,
   useScope,
   useTables,
-  worldScope,
 } from "../../tables";
 import type { Scope, Tables } from "../../tables";
-import { countriesBehind, laborersOf, ownedLand, viewOf } from "./figures";
+import { countriesBehind, ownedLand, viewOf } from "./figures";
 import type { Country, View } from "./figures";
 import { countryName } from "./parts";
+import { known, perMillion, waysOf, workOf, worldWork } from "./work";
 
 type PopulationTables = Pick<Tables, "countries" | "locations" | "pops" | "records">;
 
@@ -69,10 +68,10 @@ function Population({ tables, scope }: { tables: PopulationTables; scope: Scope 
   return (
     <Panel
       name="Population"
-      scope={<ScopeLine counts={countsOf(view.scope, view.rows.length)} />}
       totals={[
         { label: "people", value: view.people, form: "people" },
         { label: "urban", value: urban / view.people || 0, form: "percent" },
+        ...countsOf(view.scope, view.rows.length),
       ]}
     >
       <Countries tables={tables} view={view} />
@@ -83,7 +82,7 @@ function Population({ tables, scope }: { tables: PopulationTables; scope: Scope 
   );
 }
 
-/** What kind of countries these are, and which earn much for their size */
+/** How many of the people work and what their work makes, which is what a country can raise */
 function Countries({ tables, view }: { tables: PopulationTables; view: View }) {
   const open = useOpen();
   const own = useOwnCountry(tables.countries, view.scope);
@@ -93,24 +92,17 @@ function Countries({ tables, view }: { tables: PopulationTables; view: View }) {
   const behind = useMemo(() => countriesBehind(tables, view.scope), [tables, view]);
   const isCharted = isWorld || behind !== undefined;
 
-  const { columns, x, y, label } = useMemo(() => {
+  const { columns, x, y, curves, waysFrom, label } = useMemo(() => {
     // The world behind has whole countries, and a filter can have a part of one.
-    const [here, everywhere] = [view.scope, worldScope(tables.locations)].map((scope) =>
-      laborersOf(tables, scope),
-    );
-    const laborers = (c: Country) => (c.whole ? everywhere : here)[c.row];
-    const world = ownedLand(tables.locations, null, null).reduce(
-      (sum, row) => sum + tables.locations.people[row],
-      0,
-    );
-    const { urban, effective } = view.land;
+    const world = worldWork(tables);
+    const here = workOf(tables, view.scope);
+    const work = (c: Country) => (c.whole ? world.countries : here)[c.row];
+    const all = world.countries.reduce((sum, { people }) => sum + people, 0);
     const income = (c: Country) => (c.whole ? tables.countries.income[c.row] : null);
     const people = (c: Country) => c.people;
-    const share = (c: Country) => (c.people ? laborers(c) / c.people : null);
-    const perMillion = (c: Country) => {
-      const ducats = income(c);
-      return ducats === null || !c.people ? null : (ducats / c.people) * 1e6;
-    };
+    const working = (c: Country) => known(work(c).working);
+    const atWork = (c: Country) => known(work(c).working / c.people);
+    const perWorker = (c: Country) => perMillion(work(c).tax, work(c).working);
     const columns: Column<Country>[] = [
       countryColumn(tables.countries, {
         head: "Countries",
@@ -126,70 +118,108 @@ function Countries({ tables, view }: { tables: PopulationTables; view: View }) {
         bar: isGroup ? false : undefined,
       },
       {
-        key: "laborers",
-        head: "Laborers",
+        key: "working",
+        head: "At work",
         form: "percent",
         w: 1,
-        value: share,
+        value: atWork,
         floor: SMALL,
-        sum: { of: laborers, per: people },
+        sum: { of: working, per: people },
+      },
+      {
+        key: "free",
+        head: "Available peasants",
+        form: "people",
+        w: 2,
+        value: (c) => known(work(c).free),
+        sum: "add",
+      },
+      {
+        key: "perWorker",
+        head: "Tax base per 1M at work",
+        form: "perMillion",
+        w: 3,
+        value: perWorker,
+        floor: SMALL,
+        sum: { of: (c) => work(c).tax, per: (c) => (working(c) ?? 0) / 1e6 },
+      },
+      {
+        key: "control",
+        head: "Tax base kept",
+        form: "percent",
+        w: 3,
+        value: (c) => (work(c).wealth > 0 ? work(c).tax / work(c).wealth : null),
+        sum: { of: (c) => work(c).tax, per: (c) => work(c).wealth },
       },
       {
         key: "perMillion",
         head: "Income per 1M",
         form: "perMillion",
-        w: 2,
-        value: perMillion,
+        w: 4,
+        value: (c) => perMillion(income(c) ?? NaN, c.people),
         floor: SMALL,
         sum: { of: income, per: (c) => c.people / 1e6 },
       },
-      { key: "income", head: "Income", form: "ducats", w: 3, value: income, sum: "add" },
       {
         key: "share",
         head: "% of world",
         form: "percent",
-        w: isWorld ? 3 : 4,
-        value: (c) => c.people / world,
-        sum: "add",
-      },
-      {
-        key: "urban",
-        head: "Urban",
-        form: "percent",
-        w: isWorld ? 4 : 3,
-        value: (c) => (c.people ? urban[c.row] / c.people : null),
-        floor: SMALL,
-        sum: { of: (c) => urban[c.row], per: people },
-      },
-      {
-        key: "effective",
-        head: "Eff. dev.",
-        form: "amount",
         w: 4,
-        value: (c) => effective[c.row],
+        value: (c) => c.people / all,
         sum: "add",
       },
     ];
     const x: Axis<Country> = {
-      label: "% laborers",
-      short: "Laborers",
+      label: "% at work",
+      short: "At work",
       form: "percent",
       partial: true,
-      value: share,
+      value: atWork,
     };
     const y: Axis<Country> = {
-      label: "Income last month",
+      label: "Tax base",
       unit: "ducats",
-      per: "1M people",
-      short: "Income per 1M",
+      per: "1M at work",
       form: "perMillion",
-      log: true,
-      min: isCharted ? 10 : undefined,
-      value: perMillion,
+      value: perWorker,
+    };
+    const curves: Curves<Country> = {
+      label: "Ducats per 1M people",
+      form: "perMillion",
+      value: (c) => perMillion(work(c).tax, c.people),
+      y: (value, x) => value / x,
+      only: { value: world.average, label: "World average per 1M people" },
+    };
+    const inScope = new Map(view.rows.map((c) => [c.row, work(c)]));
+    const waysFrom = (row: number) => {
+      const from = inScope.get(row) ?? world.countries[row];
+      const now = figure(perMillion(from.tax, from.people) ?? 0, "perMillion");
+      const ways = waysOf(from, world.highControl);
+      const best = Math.max(...ways.map(({ result }) => result));
+      return ways.map(({ by, share, perWorker, result }) => ({
+        x: share,
+        y: perWorker,
+        strong: result === best,
+        text: `${now} \u2192 ${figure(result, "perMillion")} ${
+          by === "peasants"
+            ? "with all available peasants at work"
+            : `at ${Math.round(world.highControl * 100)}% control`
+        }`,
+      }));
     };
     const byPeople = view.rows.toSorted((a, b) => b.people - a.people).map(({ row }) => row);
-    return { columns, x, y, label: isWorld ? byPeople.slice(0, NAMED) : byPeople };
-  }, [tables, view, isWorld, isCharted, isGroup]);
+    return {
+      columns,
+      x,
+      y,
+      curves,
+      waysFrom,
+      label: isWorld ? byPeople.slice(0, NAMED) : byPeople,
+    };
+  }, [tables, view, isWorld, isGroup]);
+  // One country has nobody of the selection to stand beside, so its ways are there at once.
+  const rest = own ?? (view.rows.length === 1 ? view.rows[0].row : null);
+  const arms = useMemo(() => ({ of: waysFrom, rest }), [waysFrom, rest]);
 
   return (
     <Columns>
@@ -202,7 +232,8 @@ function Countries({ tables, view }: { tables: PopulationTables; view: View }) {
         label={label}
         only={isCharted ? CHARTED : undefined}
         world={behind}
-        missing="partly selected"
+        curves={curves}
+        arms={arms}
         own={own}
         open={open.country}
       />
@@ -276,6 +307,21 @@ function Places({ tables, view }: { tables: PopulationTables; view: View }) {
         value: ({ row }) => locations.people[row],
         bar: false,
       },
+      {
+        key: "free",
+        head: "Available peasants",
+        form: "people",
+        w: 1,
+        value: ({ row }) => known(locations.freePeasants[row]),
+      },
+      {
+        key: "perWorker",
+        head: "Tax base per 1M at work",
+        form: "perMillion",
+        w: 3,
+        value: ({ row }) => perMillion(locations.tax[row], locations.working[row]),
+        floor: { under: ({ row }) => locations.working[row] < 1000, from: "1,000 at work" },
+      },
     ],
     [locations, countries, of],
   );
@@ -315,7 +361,7 @@ function Places({ tables, view }: { tables: PopulationTables; view: View }) {
       <DataTable
         rows={places}
         columns={placeColumns}
-        sort={{ key: "population" }}
+        sort={{ key: "free" }}
         subject="location"
         first={5}
       />

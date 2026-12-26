@@ -116,6 +116,8 @@ table! {
         rank: Uint8Array,
         raw_material as rawMaterial: Uint32Array,
         people: Uint32Array,
+        working: Float32Array,
+        free_peasants as freePeasants: Float32Array,
         control: Float32Array,
         development: Float32Array,
         tax: Float32Array,
