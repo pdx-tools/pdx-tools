@@ -11,8 +11,8 @@ doctest = false
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-bumpalo = { workspace = true }
 arena-serde = { workspace = true }
+bumpalo = { workspace = true }
 eu5save = { workspace = true }
 jomini = { workspace = true }
 pdx-zstd = { workspace = true }

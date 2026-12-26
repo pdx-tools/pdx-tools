@@ -299,8 +299,9 @@ run = [
 description = "Lint the web and Rust code. Run before creating PR"
 depends = ["pnpm-install", "setup:wasm"]
 run = [
+    "node ./dev/scripts/check-dependency-order.mts",
     "cargo clippy --all-targets --all-features --workspace -- -D warnings",
-    "pnpm run lint --deny-warnings"
+    "pnpm run lint --deny-warnings --report-unused-disable-directives"
 ]
 
 [tasks."fuzz:check"]

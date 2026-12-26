@@ -15,7 +15,7 @@ workspace = true
 anyhow = { workspace = true }
 clap = { features = ["derive", "env"], workspace = true }
 highway = { workspace = true }
-pdx-zstd = { workspace = true }
 pdx-tokens = { workspace = true }
+pdx-zstd = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true, features = ["env-filter", "fmt"] }
