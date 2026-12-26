@@ -527,22 +527,22 @@ mod tests {
 
         let mut bytes = tiles.to_le_bytes();
         bytes.pop();
-        assert!(WorldTiles::from_le_bytes(size, &bytes).is_err());
+        WorldTiles::from_le_bytes(size, &bytes).unwrap_err();
 
         let short_table = words[..3].to_vec();
-        assert!(WorldTiles::from_words(size, short_table).is_err());
+        WorldTiles::from_words(size, short_table).unwrap_err();
 
         let mut bad_code = words.clone();
         bad_code[0] |= 7;
-        assert!(WorldTiles::from_words(size, bad_code).is_err());
+        WorldTiles::from_words(size, bad_code).unwrap_err();
 
         let mut block_in_table = words.clone();
         block_in_table[0] &= 7;
-        assert!(WorldTiles::from_words(size, block_in_table).is_err());
+        WorldTiles::from_words(size, block_in_table).unwrap_err();
 
         // The last tile's palette is cut short, which only decoding finds
         let truncated = words[..words.len() - 1].to_vec();
         let truncated = WorldTiles::from_words(size, truncated).unwrap();
-        assert!(truncated.for_each_band(|_| {}).is_err());
+        truncated.for_each_band(|_| {}).unwrap_err();
     }
 }
