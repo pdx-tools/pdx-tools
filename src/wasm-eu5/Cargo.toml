@@ -3,9 +3,6 @@ name = "wasm-eu5"
 version = "0.1.0"
 edition = "2024"
 
-[lints]
-workspace = true
-
 [lib]
 doctest = false
 crate-type = ["cdylib", "rlib"]
@@ -18,8 +15,8 @@ eu5app = { workspace = true, features = ["tsify"] }
 eu5save = { workspace = true }
 jomini = { workspace = true }
 js-sys = { workspace = true }
-pdx-zstd = { workspace = true }
 pdx-tokens = { workspace = true }
+pdx-zstd = { workspace = true }
 serde = { workspace = true, features = ["derive", "rc"] }
 tsify = { workspace = true, default-features = false, features = ["js"] }
 wasm-bindgen = { workspace = true }
@@ -30,3 +27,6 @@ web-sys = { workspace = true, features = ["Blob"] }
 
 [dev-dependencies]
 wasm-bindgen-test = { workspace = true }
+
+[lints]
+workspace = true

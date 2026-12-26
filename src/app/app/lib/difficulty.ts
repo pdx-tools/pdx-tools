@@ -44,6 +44,5 @@ export const difficultyColor = (diff: GameDifficulty): string | undefined => {
   }
 };
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const difficultySort: AppSortFn<any> = (rowA, rowB, columnId) =>
   difficultyNum(rowA.getValue(columnId)) - difficultyNum(rowB.getValue(columnId));

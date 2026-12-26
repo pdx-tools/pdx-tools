@@ -91,7 +91,7 @@
   --color-game-info: var(--game-info);
   --color-game-good: var(--game-good);
 
-  /* Chart plate — see DESIGN.md § Charts. Series identity, not chrome. */
+  /* Chart plate. Series identity, not chrome. */
   --color-game-chart-1: var(--game-chart-1);
   --color-game-chart-2: var(--game-chart-2);
   --color-game-chart-3: var(--game-chart-3);
@@ -177,7 +177,7 @@
   --game-good: var(--color-emerald-500);
 
   /* CVD-safe chart slots. Assign in order and do not cycle; brass remains
-     reserved for active/selected chrome. See DESIGN.md § Charts. */
+     reserved for active/selected chrome. */
   --game-chart-1: #1a9f99; /* verdigris  */
   --game-chart-2: #bb5e1f; /* sanguine   */
   --game-chart-3: #a17fda; /* smalt      */
