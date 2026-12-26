@@ -127,3 +127,12 @@
   letter-spacing: 0;
   color: var(--ink);
 }
+
+/*
+ * A pull that begins outside the map, or at the top of a panel, would reload
+ * the page, and the save that a reader opened from a file would be gone.
+ * A swipe sideways still goes back.
+ */
+html:has([data-game-theme="eu5"]) {
+  overscroll-behavior-y: none;
+}

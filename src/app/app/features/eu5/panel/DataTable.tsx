@@ -371,7 +371,7 @@ export function DataTable<R extends { row: number }>({
               }}
               placeholder={`Find among ${formatInt(count)} ${noun}`}
               aria-label={`Find among ${noun}`}
-              className="h-8 w-full max-w-[260px] min-w-0 border-b border-edge bg-transparent outline-none placeholder:text-ink-2 focus:border-ink focus:shadow-[0_1px_var(--ink)] pointer-coarse:h-11"
+              className="h-8 w-full max-w-[260px] min-w-0 border-b border-edge bg-transparent outline-none placeholder:text-ink-2 focus:border-ink focus:shadow-[0_1px_var(--ink)] pointer-coarse:h-11 pointer-coarse:text-base"
             />
           )}
           <span role="status" className="whitespace-nowrap text-ink-2">

@@ -198,7 +198,8 @@ export function Eu5Toolbar() {
                 value={query}
                 onValueChange={setQuery}
                 placeholder="Search countries or locations..."
-                className="h-7 w-full border-0 bg-transparent px-0 text-sm text-ink outline-none placeholder:text-ink-2"
+                // iOS zooms the page to a field whose text is under 16px, and stays there.
+                className="h-7 w-full border-0 bg-transparent px-0 text-sm text-ink outline-none placeholder:text-ink-2 pointer-coarse:text-base"
               />
 
               {hits && (
