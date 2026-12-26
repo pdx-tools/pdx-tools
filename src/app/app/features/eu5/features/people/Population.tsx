@@ -68,6 +68,7 @@ function Population({ tables, scope }: { tables: PopulationTables; scope: Scope 
   return (
     <Panel
       name="Population"
+      help="Dashed lines go to the employment and control that one in ten large countries has reached."
       totals={[
         { label: "people", value: view.people, form: "people" },
         { label: "urban", value: urban / view.people || 0, form: "percent" },
@@ -192,14 +193,13 @@ function Countries({ tables, view }: { tables: PopulationTables; view: View }) {
     const inScope = new Map(view.rows.map((c) => [c.row, work(c)]));
     const waysFrom = (row: number) => {
       const from = inScope.get(row) ?? world.countries[row];
-      const now = figure(perMillion(from.tax, from.people) ?? 0, "perMillion");
       const ways = waysOf(from, world.high);
-      const best = Math.max(...ways.map(({ result }) => result));
-      return ways.map(({ by, share, perWorker, result }) => ({
+      const best = Math.max(...ways.map(({ gain }) => gain));
+      return ways.map(({ by, share, perWorker, gain }) => ({
         x: share,
         y: perWorker,
-        strong: result === best,
-        text: `${now} \u2192 ${figure(result, "perMillion")} per 1M people at ${Math.round(world.high[by] * 100)}% ${by}`,
+        strong: gain === best,
+        text: `+${Math.round(gain * 100)}% tax base at ${Math.round(world.high[by] * 100)}% ${by}`,
       }));
     };
     const byPeople = view.rows.toSorted((a, b) => b.people - a.people).map(({ row }) => row);

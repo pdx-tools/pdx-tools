@@ -76,25 +76,21 @@ export function worldWork(tables: Pick<Tables, "countries" | "locations">): Worl
 export interface Way {
   share: number;
   perWorker: number;
-  /** The tax base per 1M people at its end */
-  result: number;
+  /** What it adds to the tax base, as a part of today's */
+  gain: number;
   by: "employed" | "control";
 }
 
-/** The ways of a country to what others have reached. There is none to what it has itself. */
+/** The ways of a country to what others have reached. There is none to what it nearly has itself. */
 export function waysOf({ people, working, tax, wealth }: Work, high: WorldWork["high"]): Way[] {
-  if (!(working > 0)) return [];
-  const way = (by: Way["by"], share: number, perWorker: number): Way => ({
-    by,
-    share,
-    perWorker: perWorker * 1e6,
-    result: share * perWorker * 1e6,
-  });
+  if (!(working > 0 && tax > 0)) return [];
   const share = working / people;
-  return [
-    ...(high.employed > share ? [way("employed", high.employed, tax / working)] : []),
-    ...(high.control * wealth > tax
-      ? [way("control", share, (high.control * wealth) / working)]
-      : []),
+  const perWorker = (tax / working) * 1e6;
+  const more = high.employed / share;
+  const kept = (high.control * wealth) / tax;
+  const ways: Way[] = [
+    { by: "employed", share: high.employed, perWorker, gain: more - 1 },
+    { by: "control", share, perWorker: perWorker * kept, gain: kept - 1 },
   ];
+  return ways.filter(({ gain }) => gain >= 0.01);
 }
