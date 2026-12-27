@@ -10,7 +10,7 @@ import {
   Waiting,
 } from "../../panel";
 import type { Head } from "../../panel";
-import { byCountry, NONE, showsWorld, useTables } from "../../tables";
+import { byCountry, NONE, useTables } from "../../tables";
 import type { Tables } from "../../tables";
 import { CAUSES, changeBy, foldCauses } from "./causes";
 import { ChangeLastMonth } from "./Change";
@@ -45,26 +45,13 @@ export function CausesOfChange({
   const { length } = view.rows;
   if (byCountry(view.scope) && length > 1 && length <= firstRows(view.scope, length))
     return <ByCountry view={view} groups={groups} />;
-  // For each 1,000 people of the world, whole wars round to nothing.
-  const people = view.rows.reduce(
-    (sum, { row, people }) => (!ids || ids.has(row) ? sum + people : sum),
-    0,
-  );
-  return (
-    <ChangeLastMonth
-      groups={left}
-      people={showsWorld(view.scope) ? undefined : people}
-      of={ofSubjects("country", ids?.size)}
-    />
-  );
+  return <ChangeLastMonth groups={left} of={ofSubjects("country", ids?.size)} />;
 }
 
-/** What the month did to each country, for each 1,000 of its people. The largest loss comes first. */
+/** What the month did to the people of each country. The largest loss comes first. */
 function ByCountry({ view, groups }: { view: View; groups: ReadonlyMap<number, number[]> }) {
   const open = useOpen();
   const { rows, cols, whole } = useMemo(() => {
-    const ratesOf = (sums: readonly number[], people: number) =>
-      sums.map((sum) => (sum / people) * 1000);
     const countries = view.rows.filter(({ people }) => people > 0);
     const all = CAUSES.map((_, cause) =>
       [...groups.values()].reduce((sum, sums) => sum + sums[cause], 0),
@@ -73,10 +60,11 @@ function ByCountry({ view, groups }: { view: View; groups: ReadonlyMap<number, n
       causes,
       rows: [month, ...months],
     } = foldCauses([
-      ratesOf(all, view.people),
-      ...countries.map(({ row, people }) =>
-        ratesOf(groups.get(row) ?? CAUSES.map(() => 0), people),
-      ),
+      { people: view.people, sums: all },
+      ...countries.map(({ row, people }) => ({
+        people,
+        sums: groups.get(row) ?? CAUSES.map(() => 0),
+      })),
     ]);
     return {
       rows: countries
@@ -85,7 +73,7 @@ function ByCountry({ view, groups }: { view: View; groups: ReadonlyMap<number, n
       cols: causes.map((row): Head => ({ row, name: CAUSES[row] })),
       whole: {
         name: scopeName(view.scope),
-        value: ({ row }: Head) => month.rates[row],
+        value: ({ row }: Head) => month.sums[row],
         end: month.net,
       },
     };
@@ -93,16 +81,16 @@ function ByCountry({ view, groups }: { view: View; groups: ReadonlyMap<number, n
   return (
     <ShadedGrid
       title="Countries"
-      measure="Change last month, per 1,000 people"
+      measure="Change last month, people"
       rows={rows}
       cols={cols}
       subject="country"
-      value={({ rates }, { row }) => rates[row]}
-      form="amount"
+      value={({ sums }, { row }) => sums[row]}
+      form="people"
       signed
       figures
       whole={whole}
-      end={{ head: "Net", form: "amount", value: ({ net }) => net }}
+      end={{ head: "Net", form: "people", value: ({ net }) => net }}
     />
   );
 }

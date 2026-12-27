@@ -38,36 +38,35 @@ export function changeBy(
   return groups;
 }
 
-/** Of each 1,000 people: the least that a figure shows. */
-const TELLING = 0.05;
+/** The least part of some people that is worth a column */
+const TELLING = 0.00005;
 
-/** What the causes come to for some people */
-export interface Rates {
-  /** By each of `CAUSES` */
-  rates: number[];
-  net: number;
+/** Some people, and what each of `CAUSES` changed of them */
+export interface Changed {
+  people: number;
+  sums: readonly number[];
 }
 
 /**
- * The causes that are worth a column over these rows of rates, one for each of
- * `CAUSES`: those that do not round to nothing. Other has the rest of them.
+ * The causes that are worth a column over these rows: those that changed a
+ * telling part of one of them. Other has the rest of them.
  */
-export function foldCauses(rows: readonly (readonly number[])[]): {
+export function foldCauses(rows: readonly Changed[]): {
   causes: number[];
-  rows: Rates[];
+  rows: { sums: number[]; net: number }[];
 } {
   const other = CAUSES.length - 1;
-  const most = (rates: readonly number[]) => Math.max(...rates.map(Math.abs));
+  const isTelling = (cause: number, of: readonly Changed[]) =>
+    of.some(({ people, sums }) => Math.abs(sums[cause]) >= people * TELLING);
   const telling = CAUSES.map((_, cause) => cause).filter(
-    (cause) => cause !== other && most(rows.map((rates) => rates[cause])) >= TELLING,
+    (cause) => cause !== other && isTelling(cause, rows),
   );
-  const folded = rows.map((rates): Rates => {
-    const net = rates.reduce((sum, rate) => sum + rate, 0);
-    const named = telling.reduce((sum, cause) => sum + rates[cause], 0);
-    return { rates: rates.with(other, net - named), net };
+  const folded = rows.map(({ people, sums }) => {
+    const net = sums.reduce((sum, part) => sum + part, 0);
+    const named = telling.reduce((sum, cause) => sum + sums[cause], 0);
+    return { people, sums: sums.with(other, net - named), net };
   });
-  const hasOther = most(folded.map(({ rates }) => rates[other])) >= TELLING;
-  return { causes: hasOther ? [...telling, other] : telling, rows: folded };
+  return { causes: isTelling(other, folded) ? [...telling, other] : telling, rows: folded };
 }
 
 export interface CauseRow {

@@ -58,7 +58,7 @@ export function PeopleTab({ world: { locations }, place }: LocationTab) {
       />
       {/* The natural change alone is a line of the summary. */}
       {causes?.get(place.row)?.some((people, cause) => cause > 0 && Math.abs(people) >= 0.5) && (
-        <ChangeLastMonth groups={causes} people={place.people} />
+        <ChangeLastMonth groups={causes} />
       )}
     </>
   );
