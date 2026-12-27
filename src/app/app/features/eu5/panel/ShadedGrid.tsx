@@ -185,7 +185,7 @@ export function ShadedGrid<R extends Head, C extends Head>({
     if (around !== undefined)
       return {
         tone: (v: number) => (v > 0 ? Math.log2(v / around) : -1),
-        key: ["Half or less", "Double or more"],
+        key: ["≤½x", "≥2x"],
       };
     const { full, over } = fullTone(
       rows.slice(0, top).flatMap((row) => cols.map((col) => Math.abs(value(row, col) ?? 0))),
@@ -194,8 +194,8 @@ export function ShadedGrid<R extends Head, C extends Head>({
     return {
       tone: (v: number) => v / full,
       key: signed
-        ? [`${tick(-full, form)}${over ? " or less" : ""}`, `+${end}${over ? " or more" : ""}`]
-        : ["0", `${end}${over ? " or more" : ""}`],
+        ? [`${over ? "≤" : ""}${tick(-full, form)}`, `${over ? "≥" : ""}+${end}`]
+        : ["0", `${over ? "≥" : ""}${end}`],
     };
   }, [rows, cols, value, around, signed, top, form]);
 
