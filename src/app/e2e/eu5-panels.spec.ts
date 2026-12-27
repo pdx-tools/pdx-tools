@@ -127,6 +127,7 @@ test("the panels have the figures of the save, and the path leads back to a pick
 
 test("an older save says what it does not record, and no panel of it fails", async ({ page }) => {
   const { inset } = await openInset(page, OLDER_SAVE, "Markets");
+  await inset.getByRole("tab", { name: "Goods" }).click();
   await expect(inset.getByRole("columnheader", { name: "Output" })).toBeVisible();
   await expect(inset.getByRole("columnheader", { name: "Top producer" })).toHaveCount(0);
 

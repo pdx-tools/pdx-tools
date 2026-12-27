@@ -3,7 +3,6 @@ import {
   axisFloor,
   Columns,
   countryColumn,
-  CountryFlag,
   countryText,
   DataTable,
   firstRows,
@@ -82,12 +81,12 @@ export function MarketsPanel() {
             ]
       }
       tabs={[
+        { id: "markets", label: "Markets", body: <Markets model={model} /> },
         { id: "goods", label: "Goods", body: <Goods model={model} /> },
         // What a trader has in a market is of all the market.
         ...(!isPart || byCountry(scope)
           ? [{ id: "countries", label: "Countries", body: <Countries model={model} /> }]
           : []),
-        { id: "markets", label: "Markets", body: <Markets model={model} /> },
       ]}
     />
   );
@@ -568,7 +567,7 @@ type GoodHead = Head & { good: Good };
 /** Where is which good dear? A press on a cell opens that good in that market. */
 function Prices({ model, own }: { model: TradeModel; own: number | null }) {
   const open = useOpen();
-  const { tables, scope, inScope, isPart } = model;
+  const { tables, inScope, isPart } = model;
   const grid = useMemo(
     () =>
       priceGrid(tables.trade, inScope, model.world, {
@@ -578,20 +577,13 @@ function Prices({ model, own }: { model: TradeModel; own: number | null }) {
     [tables, isPart, inScope, model, own],
   );
   const { rows, cols, value } = useMemo(() => {
-    const { refs } = tables.countries;
     const rows = grid.markets.map((market): MarketHead => {
-      const { row, ref, owner } = market;
-      // A filter asks whose market it is.
-      const country = showsWorld(scope) || owner === null ? undefined : refs[owner];
+      const { row, ref } = market;
       return {
         row,
         market,
         name: ref.market.name,
-        emblem: country ? (
-          <CountryFlag country={country} size="xs" />
-        ) : (
-          <Swatch color={ref.colorHex} />
-        ),
+        emblem: <Swatch color={ref.colorHex} />,
         open: () => open.market(row),
         ...(grid.lateMarkets.has(market) && { w: 3 as const }),
       };
@@ -609,7 +601,7 @@ function Prices({ model, own }: { model: TradeModel; own: number | null }) {
     });
     const value = ({ market }: MarketHead, { good }: GoodHead) => grid.ratio(market, good);
     return { rows, cols, value };
-  }, [grid, tables, scope, open]);
+  }, [grid, tables, open]);
 
   return (
     <ShadedGrid
