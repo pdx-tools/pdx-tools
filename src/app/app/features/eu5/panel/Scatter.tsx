@@ -63,6 +63,8 @@ interface ScatterProps<R extends { row: number }> {
   world?: readonly R[];
   /** The rows to name, in this order */
   label?: readonly number[];
+  /** What the line under the plot says of a row, where its figures on the axes say little alone */
+  readout?: (row: R) => string;
   /** What rows without a figure are: "not recorded" */
   missing?: string;
   /** The rows that count, where a figure that is no axis leaves out the others: "500K people" */
@@ -160,6 +162,7 @@ export function Scatter<R extends { row: number }>({
   pale,
   world,
   label,
+  readout,
   missing,
   only,
 }: ScatterProps<R>) {
@@ -222,13 +225,15 @@ export function Scatter<R extends { row: number }>({
           past: height > 1.001 ? "up" : height < -0.001 ? "down" : undefined,
           look,
           own: row.row === own,
-          figures: [
-            `${axisFigure(x, across)} ${axisWord(x)}`,
-            `${axisFigure(y, up)} ${axisWord(y)}`,
-            third != null && curves && `${figure(third, curves.form)} ${inLine(curves.label)}`,
-          ]
-            .filter(Boolean)
-            .join(" \u00b7 "),
+          figures:
+            readout?.(row) ??
+            [
+              `${axisFigure(x, across)} ${axisWord(x)}`,
+              `${axisFigure(y, up)} ${axisWord(y)}`,
+              third != null && curves && `${figure(third, curves.form)} ${inLine(curves.label)}`,
+            ]
+              .filter(Boolean)
+              .join(" \u00b7 "),
         };
         return { row, across, up, mark };
       });
@@ -286,7 +291,7 @@ export function Scatter<R extends { row: number }>({
       // The axis, and the zero where it is not the axis
       rules: [0, ...(ys.ticks[0] < 0 ? [ys.at(0)] : [])],
     };
-  }, [rows, name, x, y, axes, own, curves, keys, pale, world, label, missing, only, noun]);
+  }, [rows, name, x, y, axes, own, curves, keys, pale, world, label, readout, missing, only, noun]);
 
   if (!plot) return null;
   const { xs, ys, counted, whole } = plot;

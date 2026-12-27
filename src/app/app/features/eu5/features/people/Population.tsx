@@ -75,34 +75,34 @@ function Population({ tables, scope }: { tables: PopulationTables; scope: Scope 
         ...countsOf(view.scope, view.rows.length),
       ]}
     >
-      <Countries tables={tables} view={view} />
+      <Columns>
+        <CountryRecords tables={tables} view={view} />
+        <Countries tables={tables} view={view} />
+      </Columns>
       <Places tables={tables} view={view} />
       {view.scope.kind === "world" && <WorldRecord records={tables.records} people={view.people} />}
-      <CountryRecords tables={tables} view={view} />
+      <Work tables={tables} view={view} />
     </Panel>
   );
 }
 
-/** How many of the people work and what their work makes */
+/** The world behind has whole countries, and a filter can have a part of one. */
+function worksOf(tables: PopulationTables, view: View) {
+  const world = worldWork(tables);
+  const here = workOf(tables, view.scope);
+  return { world, work: (c: Country) => (c.whole ? world.countries : here)[c.row] };
+}
+
 function Countries({ tables, view }: { tables: PopulationTables; view: View }) {
-  const open = useOpen();
   const own = useOwnCountry(tables.countries, view.scope);
   const isGroup = useEu5GroupSave();
   const remove = useRemoveCountry(view.scope);
-  const isWorld = showsWorld(view.scope);
-  const behind = useMemo(() => countriesBehind(tables, view.scope), [tables, view]);
-
-  const { columns, x, y, curves, label } = useMemo(() => {
-    // The world behind has whole countries, and a filter can have a part of one.
-    const world = worldWork(tables);
-    const here = workOf(tables, view.scope);
-    const work = (c: Country) => (c.whole ? world.countries : here)[c.row];
+  const columns = useMemo(() => {
+    const { world, work } = worksOf(tables, view);
     const all = world.countries.reduce((sum, { people }) => sum + people, 0);
     const income = (c: Country) => (c.whole ? tables.countries.income[c.row] : null);
     const people = (c: Country) => c.people;
     const working = (c: Country) => known(work(c).working);
-    const atWork = (c: Country) => known(work(c).working / c.people);
-    const perWorker = (c: Country) => perMillion(work(c).tax, work(c).working);
     const columns: Column<Country>[] = [
       countryColumn(tables.countries, {
         head: "Countries",
@@ -122,7 +122,7 @@ function Countries({ tables, view }: { tables: PopulationTables; view: View }) {
         head: "Employed",
         form: "percent",
         w: 1,
-        value: atWork,
+        value: (c) => known(work(c).working / c.people),
         floor: SMALL,
         sum: { of: working, per: people },
       },
@@ -139,7 +139,7 @@ function Countries({ tables, view }: { tables: PopulationTables; view: View }) {
         head: "Tax base per 1M employed",
         form: "perMillion",
         w: 3,
-        value: perWorker,
+        value: (c) => perMillion(work(c).tax, work(c).working),
         floor: SMALL,
         sum: { of: (c) => work(c).tax, per: (c) => known(work(c).working / 1e6) },
       },
@@ -169,19 +169,43 @@ function Countries({ tables, view }: { tables: PopulationTables; view: View }) {
         sum: "add",
       },
     ];
+    return columns;
+  }, [tables, view, isGroup]);
+  return (
+    <DataTable
+      rows={view.rows}
+      columns={columns}
+      sort={{ key: "population" }}
+      subject="country"
+      other
+      first={firstRows(view.scope, view.rows.length)}
+      own={own}
+      remove={remove}
+    />
+  );
+}
+
+/** How many of the people work and what their work makes */
+function Work({ tables, view }: { tables: PopulationTables; view: View }) {
+  const open = useOpen();
+  const own = useOwnCountry(tables.countries, view.scope);
+  const isWorld = showsWorld(view.scope);
+  const behind = useMemo(() => countriesBehind(tables, view.scope), [tables, view]);
+  const { x, y, curves, label, readout } = useMemo(() => {
+    const { world, work } = worksOf(tables, view);
     const x: Axis<Country> = {
       label: "% employed",
       short: "Employed",
       form: "percent",
       partial: true,
-      value: atWork,
+      value: (c) => known(work(c).working / c.people),
     };
     const y: Axis<Country> = {
       label: "Tax base",
       unit: "ducats",
       per: "1M employed",
       form: "perMillion",
-      value: perWorker,
+      value: (c) => perMillion(work(c).tax, work(c).working),
     };
     const curves: Curves<Country> = {
       label: "Ducats per 1M capita",
@@ -195,39 +219,32 @@ function Countries({ tables, view }: { tables: PopulationTables; view: View }) {
     };
     const byPeople = view.rows.toSorted((a, b) => b.people - a.people).map(({ row }) => row);
     return {
-      columns,
       x,
       y,
       curves,
       label: isWorld ? byPeople.slice(0, NAMED) : byPeople,
+      // Two rates with a different whole each say less than what they are made of.
+      readout: (c: Country) => {
+        const { working, tax } = work(c);
+        return `${figure(working, "people")} of ${figure(c.people, "people")} employed \u00b7 ${figure(tax, "ducats")} ducats of tax base`;
+      },
     };
-  }, [tables, view, isWorld, isGroup]);
+  }, [tables, view, isWorld]);
   return (
-    <Columns>
-      <Scatter
-        rows={view.rows}
-        subject="country"
-        name={countryName}
-        x={x}
-        y={y}
-        label={label}
-        only={CHARTED}
-        world={behind}
-        curves={curves}
-        own={own}
-        open={open.country}
-      />
-      <DataTable
-        rows={view.rows}
-        columns={columns}
-        sort={{ key: "population" }}
-        subject="country"
-        other
-        first={firstRows(view.scope, view.rows.length)}
-        own={own}
-        remove={remove}
-      />
-    </Columns>
+    <Scatter
+      rows={view.rows}
+      subject="country"
+      name={countryName}
+      x={x}
+      y={y}
+      label={label}
+      readout={readout}
+      only={CHARTED}
+      world={behind}
+      curves={curves}
+      own={own}
+      open={open.country}
+    />
   );
 }
 
