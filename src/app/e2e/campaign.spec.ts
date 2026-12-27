@@ -57,7 +57,8 @@ async function expectFranceSelection(page: Page) {
 async function openListedSave(page: Page, name: string, { fails = false } = {}) {
   const list = page.getByRole("button", { name: /^Save \d+ of \d+, show all saves$/ }).first();
   const row = page.getByRole("listitem").filter({ has: page.getByText(name, { exact: true }) });
-  if (!(await row.isVisible())) await list.click();
+  // A list that closes is visible until it has faded out.
+  if ((await list.getAttribute("aria-expanded")) !== "true") await list.click();
   await expect(row).toBeVisible();
   if ((await row.getAttribute("aria-current")) === "true") {
     await list.click();
