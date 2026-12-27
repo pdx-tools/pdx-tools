@@ -7,7 +7,6 @@ import {
   DataTable,
   firstRows,
   goodColumn,
-  GoodLink,
   goodText,
   marketColumn,
   marketText,
@@ -32,8 +31,8 @@ import {
   inTurn,
   knowsMakers,
   leaders,
-  shortagesByMarket,
   shortGoods,
+  worstShortages,
 } from "./figures";
 import type {
   CountryTrade,
@@ -211,32 +210,31 @@ function Goods({ model }: { model: TradeModel }) {
   );
 }
 
-/** What each of several markets lacks, in the order of their table */
+/** What several markets lack, each good where most of it is missing */
 function Shortages({ model: { tables, markets, inScope } }: { model: TradeModel }) {
   const { trade } = tables;
-  const rows = useMemo(() => shortagesByMarket(trade, inScope), [trade, inScope]);
+  const rows = useMemo(() => worstShortages(trade, inScope), [trade, inScope]);
   const columns = useMemo((): Column<Shortage>[] => {
     const [part, ducats] = shortColumns;
     return [
-      {
-        ...goodText<Shortage>(trade, {
-          key: "name",
-          head: "Shortages",
-          w: 1,
-          of: ({ good }) => good,
-        }),
-        unit: "ducats",
-        help: SHORT,
-        cell: ({ good, market }) => (
-          <GoodLink good={trade.goods[good]} row={good} market={market} />
-        ),
-      },
-      marketText(markets, { key: "market", head: "Market", w: 1, of: ({ market }) => market }),
-      { ...part, w: 3, bar: undefined },
-      ducats,
+      goodColumn(trade, { head: "Shortages", unit: "ducats", help: SHORT }),
+      { key: "markets", head: "Markets", form: "count", w: 2, value: ({ markets }) => markets },
+      marketText(markets, { key: "most", head: "Most in", w: 1, of: ({ market }) => market }),
+      { ...part, head: "% unmet there", w: 3, bar: undefined },
+      { ...ducats, head: "Unmet there", sum: undefined },
     ];
   }, [trade, markets]);
-  return <DataTable rows={rows} columns={columns} empty="No shortages." />;
+  return (
+    <DataTable
+      rows={rows}
+      columns={columns}
+      sort={{ key: "short" }}
+      noun="goods"
+      subject="good"
+      first={5}
+      empty="No shortages."
+    />
+  );
 }
 
 const WITHOUT_LAND = -1;

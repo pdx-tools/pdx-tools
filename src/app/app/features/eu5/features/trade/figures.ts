@@ -163,12 +163,10 @@ export function marketsIn(
     .sort((a, b) => b.peopleHere - a.peopleHere || b.locationsHere - a.locationsHere);
 }
 
-/** What one market lacks of a good */
+/** A good in the market that lacks most of it, and how many markets lack it */
 export interface Shortage extends Good {
-  /** Its place in the list */
-  row: number;
-  good: number;
   market: number;
+  markets: number;
 }
 
 /** Less than this is not listed. In ducats */
@@ -177,15 +175,16 @@ const LEAST_SHORT = 0.05;
 export const shortGoods = (trade: Tables["trade"], markets: readonly { row: number }[]): Good[] =>
   goodsOf(trade, markets).filter(({ short }) => short >= LEAST_SHORT);
 
-/** The shortages of each market by itself, market after market */
-export const shortagesByMarket = (trade: Tables["trade"], markets: readonly Market[]): Shortage[] =>
-  markets
-    .flatMap((market) =>
-      shortGoods(trade, [market])
-        .sort((a, b) => b.short - a.short)
-        .map((good) => ({ ...good, good: good.row, market: market.row })),
-    )
-    .map((shortage, row) => ({ ...shortage, row }));
+/** What markets lack, where they are whole and their sum would be none of the scope */
+export function worstShortages(trade: Tables["trade"], markets: readonly Market[]): Shortage[] {
+  const all = markets.flatMap(({ row: market }) =>
+    shortGoods(trade, [{ row: market }]).map((good) => ({ ...good, market })),
+  );
+  return [...Map.groupBy(all, ({ row }) => row).values()].map((group) => ({
+    ...group.reduce((a, b) => (b.short > a.short ? b : a)),
+    markets: group.length,
+  }));
+}
 
 /** Every good, over these markets */
 export function goodsOf(trade: Tables["trade"], markets: readonly { row: number }[]): Good[] {
