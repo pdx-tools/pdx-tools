@@ -38,35 +38,35 @@ export function changeBy(
   return groups;
 }
 
-/** The least part of some people that is worth a column */
-const TELLING = 0.00005;
+/** The least part of some people that is worth a column of its own */
+const TELLING = 0.00001;
 
 /** Some people, and what each of `CAUSES` changed of them */
-export interface Changed {
+interface Changed {
   people: number;
   sums: readonly number[];
 }
 
 /**
  * The causes that are worth a column over these rows: those that changed a
- * telling part of one of them. Other has the rest of them.
+ * telling part of one of them. Other has the rest, so that each row adds up to its net.
  */
 export function foldCauses(rows: readonly Changed[]): {
   causes: number[];
   rows: { sums: number[]; net: number }[];
 } {
   const other = CAUSES.length - 1;
-  const isTelling = (cause: number, of: readonly Changed[]) =>
-    of.some(({ people, sums }) => Math.abs(sums[cause]) >= people * TELLING);
   const telling = CAUSES.map((_, cause) => cause).filter(
-    (cause) => cause !== other && isTelling(cause, rows),
+    (cause) =>
+      cause !== other && rows.some(({ people, sums }) => Math.abs(sums[cause]) >= people * TELLING),
   );
-  const folded = rows.map(({ people, sums }) => {
+  const folded = rows.map(({ sums }) => {
     const net = sums.reduce((sum, part) => sum + part, 0);
     const named = telling.reduce((sum, cause) => sum + sums[cause], 0);
-    return { people, sums: sums.with(other, net - named), net };
+    return { sums: sums.with(other, net - named), net };
   });
-  return { causes: isTelling(other, folded) ? [...telling, other] : telling, rows: folded };
+  const hasOther = folded.some(({ sums }) => Math.abs(sums[other]) >= 0.5);
+  return { causes: hasOther ? [...telling, other] : telling, rows: folded };
 }
 
 export interface CauseRow {
