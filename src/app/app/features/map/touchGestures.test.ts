@@ -9,7 +9,11 @@ const ACTIONS = {
   leave: SharedCanvasEventAction.Leave,
 };
 
-/** A step is `<action> <finger> <x>`, or `wait <ms>`. A gesture is `<kind> <x>`, with the scale of a move. */
+/**
+ * A step is `<action> <finger> <x>`, with the time it was made if it is
+ * reported late, or `wait <ms>`. A gesture is `<kind> <x>`, with the scale of
+ * a move.
+ */
 it.each([
   {
     name: "a tap that slips",
@@ -30,6 +34,11 @@ it.each([
     name: "a hold comes once, and nothing moves after it",
     steps: ["down 1 100", "wait 499", "wait 1", "wait 600", "move 1 150", "up 1 150"],
     gestures: ["grab 100", "hold 100"],
+  },
+  {
+    name: "a tap that a busy page reports late",
+    steps: ["down 1 100", "wait 900", "up 1 100 90"],
+    gestures: ["grab 100", "hold 100", "tap 100"],
   },
   {
     name: "a pinch goes on as a pan with the finger that stays",
@@ -55,7 +64,7 @@ it.each([
   const touches = new TouchGestures();
   let now = 0;
   const seen = steps.flatMap((step) => {
-    const [action, a, b] = step.split(" ");
+    const [action, a, b, made] = step.split(" ");
     const gesture =
       action === "wait"
         ? touches.held((now += Number(a)))
@@ -65,6 +74,7 @@ it.each([
               pointerId: Number(a),
               x: Number(b),
               y: 0,
+              timestamp: Number(made ?? now),
             },
             now,
           );

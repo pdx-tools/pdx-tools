@@ -223,8 +223,8 @@ test.describe("by touch", () => {
         }
       },
       async tap(at: Point) {
-        await send("touchStart", [at]);
-        await lift();
+        // The lift must not wait for a page that is busy with the touch.
+        await Promise.all([send("touchStart", [at]), lift()]);
       },
       async hold(at: Point) {
         await send("touchStart", [at]);
