@@ -85,7 +85,7 @@ export function boundsOf(values: readonly number[], reach = 1): [low: number, hi
 
 /**
  * The first value of a log axis for a group whose smallest rows lie far under
- * the others: one player who is nearly gone would push all the rest together.
+ * the others: a single tiny one would push all the rest together.
  * Undefined where none is that small, or so many that they are part of the pattern.
  */
 export function groupFloor(values: readonly number[]): number | undefined {

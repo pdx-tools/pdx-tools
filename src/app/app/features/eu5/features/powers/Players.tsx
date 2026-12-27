@@ -2,30 +2,30 @@ import { useMemo } from "react";
 import { dayNumber, startOfYear } from "@/features/timeline/date";
 import {
   Change,
-  ChartAndTable,
+  Columns,
+  CountryFlag,
   countOf,
   DataTable,
+  LineChart,
   Panel,
   PanelWaiting,
-  PEOPLE_FLOOR,
   PlayedCountry,
   playedText,
-  Scatter,
   useOpen,
   useRemoveCountry,
   useSet,
 } from "../../panel";
-import type { Axis, Column } from "../../panel";
+import type { Column } from "../../panel";
 import { useEu5SaveDate, useEu5Timeline } from "../../store";
 import {
   landMoves,
   landOf,
   lastTaken,
   recordChange,
+  recordIn,
   recordedYears,
   UNKNOWN,
   useTables,
-  worldScope,
 } from "../../tables";
 import type { Scope, Tables, Transfer } from "../../tables";
 import { effectiveColumn, incomeColumn, nameColumn, peopleColumn, pointsColumn } from "./columns";
@@ -47,28 +47,28 @@ interface PlayerPower extends Power {
   apart: number | null;
 }
 
-/** The axis of the chart over it has the year. */
-const taxChange: Column<PlayerPower> = {
+/** Over the last so many years */
+const taxChange = (years: number): Column<PlayerPower> => ({
   key: "taxBase",
-  head: "Tax base change",
+  head: `Tax base, ${years} yr`,
   form: "percent",
   w: 1,
   signed: true,
   value: (r) => r.taxBase,
-};
+});
 
-const standing: Column<PlayerPower>[] = [
+const standing = (years: number): Column<PlayerPower>[] => [
   pointsColumn(1),
   incomeColumn(2),
-  taxChange,
+  taxChange(years),
   peopleColumn(3),
   effectiveColumn(3),
 ];
 
-const withLand: Column<PlayerPower>[] = [
+const withLand = (years: number, taxYears: number): Column<PlayerPower>[] => [
   {
     key: "net",
-    head: "Net",
+    head: `Land, ${years} yr`,
     form: "count",
     w: 1,
     signed: true,
@@ -78,7 +78,7 @@ const withLand: Column<PlayerPower>[] = [
   // Net says both, and the names of the players need their room.
   { key: "gained", head: "Gained", form: "count", w: 3, value: (r) => r.gained },
   { key: "lost", head: "Lost", form: "count", w: 3, value: (r) => r.lost },
-  taxChange,
+  taxChange(taxYears),
   incomeColumn(2),
   {
     key: "apart",
@@ -93,26 +93,8 @@ const withLand: Column<PlayerPower>[] = [
   effectiveColumn(4),
 ];
 
-const landKeys = [
-  {
-    label: "Also exchanged land with subjects",
-    has: (r: PlayerPower) => !!r.apart,
-    mark: "ring" as const,
-  },
-];
-const people: Axis<PlayerPower> = {
-  label: "Population",
-  noun: "people",
-  form: "people",
-  log: true,
-  min: PEOPLE_FLOOR,
-  value: (r) => r.people,
-};
-
-const nameOf = (r: PlayerPower) => r.name;
-
 /**
- * What the last years did to the countries that people play. Land won and lost needs a
+ * How the countries that people play did against each other. Land won and lost needs a
  * save with the earlier owners; another one has the last change of each location.
  */
 export function Players({ scope }: { scope: Scope }) {
@@ -137,7 +119,7 @@ function PlayedPowers({
   // The dated owners begin with the campaign.
   const since = Math.max(year - YEARS, start.year);
 
-  const { rows, world, income, wars, change, figures } = useMemo(() => {
+  const { rows, income, wars, figures } = useMemo(() => {
     const played = powersOf(tables.countries, landOf(tables, scope), scope);
     // So does the record: the first sample of the player who has the most.
     const [first = 0] = recordedYears(
@@ -158,39 +140,16 @@ function PlayedPowers({
       apart: moves && moves.apart[r.row],
     });
     const rows = played.map(withChange);
-    const everywhere = worldScope(tables.locations);
-    const world = powersOf(tables.countries, landOf(tables, everywhere), everywhere).map(
-      withChange,
-    );
     const isPlayer = new Set(rows.map(({ row }) => row));
-    const change: Axis<PlayerPower> = {
-      label: `Tax base change since ${from}`,
-      short: "Tax base",
-      form: "percent",
-      signed: true,
-      bounded: true,
-      // A small country's tax base can double with one location.
-      value: (r) => (isPlayer.has(r.row) || r.people >= PEOPLE_FLOOR ? r.taxBase : null),
-    };
     const figures: Figures = moves
       ? {
-          x: {
-            label: `Net locations since ${since}`,
-            short: "Net locations",
-            form: "count",
-            signed: true,
-            value: (r) => r.net,
-          },
-          keys: landKeys,
-          columns: withLand,
-          help: "Net excludes land exchanged with subjects or an overlord.",
+          columns: withLand(year - since || 1, year - from || 1),
           sort: "net",
           since,
           transfers: transferRows(moves.transfers, isPlayer),
         }
       : {
-          x: people,
-          columns: standing,
+          columns: standing(year - from || 1),
           sort: "points",
           since: from,
           transfers: transferRows(lastTaken(tables, startOfYear(from)), isPlayer),
@@ -198,13 +157,11 @@ function PlayedPowers({
         };
     return {
       rows,
-      world,
       income: incomeSources(
         tables.countries,
         rows.map(({ row }) => row),
       ),
       wars: playerWars(tables.wars, (row) => isPlayer.has(row)),
-      change,
       figures,
     };
   }, [tables, scope, start, since, year]);
@@ -220,8 +177,7 @@ function PlayedPowers({
           body: (
             <Countries
               rows={rows}
-              world={world}
-              change={change}
+              records={tables.records}
               figures={figures}
               countries={countries}
               scope={scope}
@@ -246,11 +202,8 @@ function PlayedPowers({
 
 /** What the panel compares, with the earlier owners of the land or without them */
 interface Figures {
-  x: Axis<PlayerPower>;
-  keys?: typeof landKeys;
   /** After the names */
   columns: Column<PlayerPower>[];
-  help?: string;
   sort: string;
   /** Null when the save dates no change of owner */
   transfers: TransferRow[] | null;
@@ -261,61 +214,104 @@ interface Figures {
 
 function Countries({
   rows,
-  world,
-  change,
-  figures: { x, keys, columns, help, sort, transfers, since, transfersHelp },
+  records,
+  figures: { columns, sort, transfers, since, transfersHelp },
   countries,
   scope,
 }: {
   rows: PlayerPower[];
-  world: PlayerPower[];
-  change: Axis<PlayerPower>;
+  records: Tables["records"];
   figures: Figures;
   countries: Tables["countries"];
   scope: Scope;
 }) {
   useSet("country", "players");
-  const open = useOpen();
   const remove = useRemoveCountry(scope);
   const all = useMemo(
     () => [
-      { ...nameColumn(countries), help },
+      nameColumn(countries),
       ...columns.filter(({ key }) => key !== "points" || countries.greatPowerPointsRecorded),
     ],
-    [countries, columns, help],
+    [countries, columns],
   );
-  // The strongest first: who gained or lost most stands alone, and has room in any case.
-  const label = useMemo(() => rows.map(({ row }) => row), [rows]);
   return (
-    <ChartAndTable
-      chart={
-        <Scatter
-          rows={rows}
-          subject="country"
-          name={nameOf}
-          x={x}
-          y={change}
-          world={world}
-          keys={keys}
-          label={label}
-          open={open.country}
-        />
-      }
-      table={
-        <DataTable
-          rows={rows}
-          columns={all}
-          sort={{ key: sort }}
-          subject="country"
-          first={rows.length}
-          remove={remove}
-        />
-      }
-      under={
-        transfers && (
-          <Transfers rows={transfers} since={since} help={transfersHelp} countries={countries} />
-        )
-      }
+    <Columns>
+      <Shares rows={rows} records={records} countries={countries} />
+      <DataTable
+        rows={rows}
+        columns={all}
+        sort={{ key: sort }}
+        subject="country"
+        first={rows.length}
+        remove={remove}
+      />
+      {transfers && (
+        <Transfers rows={transfers} since={since} help={transfersHelp} countries={countries} />
+      )}
+    </Columns>
+  );
+}
+
+/** With more, the lines are a tangle */
+const NAMED = 8;
+/** Dates in the chart. Over centuries, a line of every year only shakes. */
+const DATES = 60;
+
+/** Each player's part of what all of them have. It rises only for those who outgrow the others. */
+function Shares({
+  rows,
+  records,
+  countries,
+}: {
+  rows: readonly PlayerPower[];
+  records: Tables["records"];
+  countries: Tables["countries"];
+}) {
+  const open = useOpen();
+  const { years, lines } = useMemo(() => {
+    const all = recordedYears(
+      records,
+      rows.map(({ row }) => row),
+    );
+    const every = [1, 2, 5].find((step) => all.length <= step * DATES) ?? 10;
+    const years = all.filter((y, i) => i === 0 || i === all.length - 1 || y % every === 0);
+    const taxed = rows.map(({ row }) => years.map((y) => recordIn(records, "taxBase", row, y)));
+    const sums = years.map((_, i) => taxed.reduce((sum, values) => sum + (values[i] ?? 0), 0));
+    const lines = rows.flatMap(({ row, name }, r) => {
+      const first = taxed[r].findIndex((value) => value !== null);
+      if (first === -1) return [];
+      const ref = countries.refs[row];
+      return {
+        row,
+        name,
+        colorHex: ref.colorHex,
+        emblem: <CountryFlag country={ref} size="xs" />,
+        // A year without land counts as nothing.
+        values: taxed[r].slice(first).map((value, i) => (value ?? 0) / sums[first + i]),
+      };
+    });
+    return { years, lines };
+  }, [rows, records, countries]);
+  const named = useMemo(
+    () =>
+      lines
+        .toSorted((a, b) => (b.values.at(-1) ?? 0) - (a.values.at(-1) ?? 0))
+        .slice(0, NAMED)
+        .map(({ row }) => row),
+    [lines],
+  );
+  const at = useMemo(() => years.map((year) => ({ year, month: 1, day: 1 })), [years]);
+  // One player has all of it.
+  if (at.length < 2 || lines.length < 2) return null;
+  return (
+    <LineChart
+      at={at}
+      lines={lines}
+      named={named}
+      kind="country"
+      measure="% of the players' tax base"
+      others="Other players"
+      onOpen={open.country}
     />
   );
 }
