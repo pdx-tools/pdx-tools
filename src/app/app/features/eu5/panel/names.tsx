@@ -180,8 +180,11 @@ export function Player({ name, className }: { name: string; className?: string }
   const isGroup = useEu5GroupSave();
   if (!isGroup || name === "") return null;
   return (
-    <span className={cx("min-w-0 shrink-[9999] truncate font-normal text-ink-2", className)}>
-      {name}
+    <span className={cx(vanishing, className)}>
+      {/* A few letters say nothing. */}
+      <span className="inline-block max-w-[calc(100%-1px)] min-w-[6ch] truncate align-top">
+        {name}
+      </span>
     </span>
   );
 }
