@@ -109,6 +109,7 @@ function Goods({ model, market }: Body) {
 
   return (
     <Columns>
+      <PriceChart trade={tables.trade} markets={markets} market={market.row} />
       <DataTable
         rows={shortages}
         columns={lackColumns}
@@ -119,7 +120,6 @@ function Goods({ model, market }: Body) {
         other
         empty="No shortages."
       />
-      <PriceChart trade={tables.trade} markets={markets} market={market.row} />
       <div className="grid gap-y-[22px]">
         <DataTable rows={goods} columns={columns} sort={{ key: "output" }} subject="good" other />
         <TradesWith model={model} market={market.row} />

@@ -165,7 +165,6 @@ export function marketsIn(
 
 /** A good in the market that lacks most of it, and how many markets lack it */
 export interface Shortage extends Good {
-  market: number;
   markets: number;
 }
 
@@ -177,9 +176,7 @@ export const shortGoods = (trade: Tables["trade"], markets: readonly { row: numb
 
 /** What markets lack, where they are whole and their sum would be none of the scope */
 export function worstShortages(trade: Tables["trade"], markets: readonly Market[]): Shortage[] {
-  const all = markets.flatMap(({ row: market }) =>
-    shortGoods(trade, [{ row: market }]).map((good) => ({ ...good, market })),
-  );
+  const all = markets.flatMap((market) => shortGoods(trade, [market]));
   return [...Map.groupBy(all, ({ row }) => row).values()].map((group) => ({
     ...group.reduce((a, b) => (b.short > a.short ? b : a)),
     markets: group.length,

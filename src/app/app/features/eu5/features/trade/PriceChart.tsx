@@ -176,8 +176,8 @@ export function PriceChart({
   return <Plot {...chart} goods={trade.goods} market={market} />;
 }
 
-/** Over both halves of a wide panel, whose first table it follows in a narrow one */
-const wide = "@min-[920px]/inset:order-first @min-[920px]/inset:col-span-2";
+/** Over both halves of a wide panel */
+const wide = "@min-[920px]/inset:col-span-2";
 
 function Plot({
   at,

@@ -47,10 +47,10 @@ import { largestMarket, share, SHORT, shortColumns, shortTotal, reachOf, useTrad
 import { PriceChart } from "./PriceChart";
 import { priceGrid } from "./priceGrid";
 
-/** What the markets of the scope lack, and who makes and buys what */
+/** What goods cost in the markets of the scope, what these lack, and who trades there */
 export function MarketsPanel() {
   const model = useTrade();
-  if (!model) return <PanelWaiting name="Markets" title="Shortages" />;
+  if (!model) return <PanelWaiting name="Markets" title="Markets" />;
   const { inScope, isPart, scope } = model;
   const total = (value: (market: ScopeMarket) => number) =>
     inScope.reduce((sum, market) => sum + value(market), 0);
@@ -183,25 +183,20 @@ function Goods({ model }: { model: TradeModel }) {
 
   return (
     <Columns>
+      <PriceChart trade={tables.trade} markets={inScope} />
       {addsUp ? (
-        <>
-          <DataTable
-            rows={shortages}
-            columns={lackColumns}
-            sort={{ key: "short" }}
-            noun="goods"
-            subject="good"
-            first={5}
-            other
-            empty="No shortages."
-          />
-          <PriceChart trade={tables.trade} markets={inScope} />
-        </>
+        <DataTable
+          rows={shortages}
+          columns={lackColumns}
+          sort={{ key: "short" }}
+          noun="goods"
+          subject="good"
+          first={5}
+          other
+          empty="No shortages."
+        />
       ) : (
-        <>
-          <PriceChart trade={tables.trade} markets={inScope} />
-          <Shortages model={model} />
-        </>
+        <Shortages model={model} />
       )}
       {(addsUp || knowsMakers(model)) && (
         <DataTable rows={goods} columns={columns} sort={{ key: "output" }} subject="good" other />
@@ -219,9 +214,9 @@ function Shortages({ model: { tables, markets, inScope } }: { model: TradeModel 
     return [
       goodColumn(trade, { head: "Shortages", unit: "ducats", help: SHORT }),
       { key: "markets", head: "Markets", form: "count", w: 2, value: ({ markets }) => markets },
-      marketText(markets, { key: "most", head: "Most in", w: 1, of: ({ market }) => market }),
+      marketText(markets, { key: "most", head: "Most in", w: 1, of: ({ mostShort }) => mostShort }),
       { ...part, head: "% unmet there", w: 3, bar: undefined },
-      { ...ducats, head: "Unmet there", sum: undefined },
+      { ...ducats, head: "Unmet there" },
     ];
   }, [trade, markets]);
   return (
