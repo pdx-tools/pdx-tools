@@ -309,7 +309,7 @@ function Shares({
       lines={lines}
       named={named}
       kind="country"
-      measure="% of the players' tax base"
+      measure="Player tax base breakdown"
       others="Other players"
       onOpen={open.country}
     />

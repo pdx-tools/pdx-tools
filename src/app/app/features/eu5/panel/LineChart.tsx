@@ -307,7 +307,7 @@ export function LineChart({
     <section data-chart="leads" className={cx("min-w-0 text-[12px] leading-4 text-ink-2", wide)}>
       <h2 className="sr-only">{title}</h2>
       <div className="mb-1 flex min-h-5 items-center justify-between gap-3">
-        <span>{isTicks ? label : title}</span>
+        <span>{label}</span>
         {courses.length > named.length && (
           <span className="flex items-center gap-[5px] whitespace-nowrap">
             <span aria-hidden className="w-2 border-t-[1.5px] border-mark" />
