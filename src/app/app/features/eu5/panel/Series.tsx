@@ -36,6 +36,8 @@ interface SmallChart extends SeriesLine {
   open: () => void;
   /** The own one */
   strong?: boolean;
+  /** Its value on the save's date, where the last of a record is not that of the tables */
+  now?: number;
 }
 
 interface SeriesProps {
@@ -145,11 +147,11 @@ export function Multiples({
             </button>
             <span className="ml-auto font-game-num whitespace-nowrap tabular-nums">
               {line.values[0] != null && (
-                <span className="font-normal text-ink-2 @max-[420px]/panel:hidden">
+                <span className="font-normal text-ink-2 @max-[460px]/panel:hidden">
                   {valueText(line.values[0], form)} to{" "}
                 </span>
               )}
-              {valueText(line.values.at(-1), form)}
+              {valueText(line.now ?? line.values.at(-1), form)}
             </span>
           </div>
           <Plot
@@ -359,7 +361,9 @@ function Plot({
                 <span
                   className={cx(
                     plotText,
-                    "absolute top-px left-0 [text-shadow:0_0_2px_var(--paper-2),0_0_2px_var(--paper-2)]",
+                    "absolute left-0 [text-shadow:0_0_2px_var(--paper-2),0_0_2px_var(--paper-2)]",
+                    // Under it are the years.
+                    (1 - top(value)) * height < 16 ? "bottom-px" : "top-px",
                   )}
                 >
                   {tick(value, form)}

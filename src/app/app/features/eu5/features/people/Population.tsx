@@ -454,7 +454,7 @@ function CountryRecords({
   const open = useOpen();
   const own = useOwnCountry(countries, view.scope);
   const isWorld = showsWorld(view.scope);
-  const { years, lines, cut } = useMemo(() => {
+  const { years, lines, cut, hasParts } = useMemo(() => {
     const rank = (c: Country) => countries.greatPowerRank[c.row];
     const whole = view.rows.filter((c) => c.whole);
     const kept = isWorld
@@ -468,23 +468,23 @@ function CountryRecords({
     return {
       years,
       cut: kept.length > drawn.length,
+      // The record is of countries, and a filter can have a part of one.
+      hasParts: whole.length < view.rows.length,
       lines: drawn.map((c) => ({
         ...countryHead(c, open),
         values: years.map((year) => recordIn(records, "people", c.row, year)),
         strong: c.row === own,
+        now: c.people,
       })),
     };
   }, [countries, records, view, own, isWorld, open]);
   const at = useMemo(() => years.map(startOfYear), [years]);
   if (at.length < 2) return null;
   const mark = middleDecade(lines);
-  const who = isWorld
-    ? "Population of the great powers since"
-    : cut
-      ? `Population of the ${NAMED} largest since`
-      : "Population since";
+  const which = [cut && `the ${NAMED} largest`, hasParts && "whole countries"].filter(Boolean);
+  const of = isWorld ? "the great powers" : which.join(" ");
   return (
-    <Section title={`${who} ${years[0]}`} wide unit="Log scale">
+    <Section title={`Population${of && ` of ${of}`} since ${years[0]}`} wide unit="Log scale">
       <Multiples at={at} lines={lines} form="people" log tall={72} mark={mark} top={4} />
     </Section>
   );
