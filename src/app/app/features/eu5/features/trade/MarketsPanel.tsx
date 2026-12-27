@@ -199,7 +199,10 @@ function Goods({ model }: { model: TradeModel }) {
           <PriceChart trade={tables.trade} markets={inScope} />
         </>
       ) : (
-        <Shortages model={model} />
+        <>
+          <PriceChart trade={tables.trade} markets={inScope} />
+          <Shortages model={model} />
+        </>
       )}
       {(addsUp || knowsMakers(model)) && (
         <DataTable rows={goods} columns={columns} sort={{ key: "output" }} subject="good" other />
