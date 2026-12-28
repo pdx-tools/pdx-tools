@@ -85,9 +85,10 @@ test("a drag over a chart narrows the table and the map, and Esc gives both back
   await expect(filter.getByRole("listitem")).toHaveText(["Great Britain"]);
   await filter.getByRole("button", { name: "Great Britain", exact: true }).click();
   await inset.getByRole("tab", { name: "Diplomacy" }).click();
+  // On a Mac, Ctrl with a press opens the context menu and gives no click.
   await row("Hungary")
     .first()
-    .click({ modifiers: ["Control"] });
+    .click({ modifiers: ["ControlOrMeta"] });
   await expect(filter.getByRole("listitem")).toHaveText(["Great Britain", "Hungary"]);
   await dragOverLargeCountries();
   await expect(inset.getByText(/^[12] of 2 countries · /).filter({ visible: true })).toBeVisible();
