@@ -1,3 +1,4 @@
+mod app_bundle;
 mod asset_compilers;
 mod asset_source;
 mod bundler;
