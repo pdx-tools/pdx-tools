@@ -99,7 +99,7 @@ function CountryFigures({ world: { countries, locations, land }, row }: CountryT
     });
     return [control, ...ranked];
   }, [buildings, countries, locations, land, row]);
-  if (!rows) return <Waiting title="Key figures" rows={STANDING.length + 1} />;
+  if (!rows) return <Waiting rows={STANDING.length + 1} />;
   return (
     <KeyFigures
       name={countries.refs[row].country.name}

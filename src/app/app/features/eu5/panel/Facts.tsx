@@ -82,9 +82,7 @@ export function KeyFigures({
       <table aria-label="Key figures" className="w-full">
         <thead>
           <tr>
-            <th scope="col" className={cx(head, "text-left text-[14px] font-semibold text-ink")}>
-              Key figures
-            </th>
+            <td className={head} />
             <th scope="col" className={cx(figureHead, "text-right")}>
               {isNamed && <span className={step}>{name}</span>}
               <span className={isNamed ? "@min-[420px]/panel:hidden" : ""}>Value</span>

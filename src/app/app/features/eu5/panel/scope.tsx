@@ -77,7 +77,7 @@ export const firstRows = (scope: Scope, count: number) =>
   !showsWorld(scope) && count <= FITS ? FITS : 10;
 
 /** A panel whose tables are not read yet */
-export function PanelWaiting({ name, title }: { name: string; title: string }) {
+export function PanelWaiting({ name, title }: { name: string; title?: string }) {
   return (
     <Panel name={name} scope="">
       <Waiting title={title} />

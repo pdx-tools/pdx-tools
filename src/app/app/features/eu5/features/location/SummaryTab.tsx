@@ -61,7 +61,7 @@ function Worth({ world: { countries, locations, trade }, place, peers, owner }: 
       religions: pops.religions,
     };
   }, [tables, row]);
-  if (!read || levels === null) return <Waiting title="Key figures" rows={STANDING.length} />;
+  if (!read || levels === null) return <Waiting rows={STANDING.length} />;
 
   const { religion, religions } = read;
   const foreign = read.buildings - levels;

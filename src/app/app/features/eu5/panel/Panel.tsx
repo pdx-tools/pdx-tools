@@ -353,8 +353,8 @@ export function Say({ children }: { children: ReactNode }) {
 
 const WAITING = ["46%", "34%", "52%", "40%", "30%"];
 
-/** A table while its rows are read: its title and rows of their height, without a pulse */
-export function Waiting({ title, rows = 10 }: { title: string; rows?: number }) {
+/** A table while its rows are read: its title, if it has one, and rows of their height, without a pulse */
+export function Waiting({ title, rows = 10 }: { title?: string; rows?: number }) {
   return (
     <section aria-busy className="min-w-0">
       <div className="flex h-8 items-center border-b border-rule text-[14px] font-semibold pointer-coarse:h-11">
