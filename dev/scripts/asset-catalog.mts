@@ -15,7 +15,7 @@ export type AssetRelease = CatalogRelease & {
 };
 
 /** The games that the asset pipeline can turn into a compiled bundle */
-export const catalogGames = ["eu4", "eu5", "hoi4"] as const;
+export const catalogGames = ["eu4", "eu5", "hoi4", "vic3"] as const;
 
 export type CatalogGame = (typeof catalogGames)[number];
 

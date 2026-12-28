@@ -110,6 +110,7 @@ impl Game {
             Game::Hoi4 => {
                 crate::hoi4::compiler::compile_game_bundle(provider, imaging, out_dir, mode)
             }
+            Game::Vic3 => crate::vic3::compiler::compile_game_bundle(provider, out_dir, mode),
             game => anyhow::bail!("{game} has no asset pipeline. Use fetch-game to download it"),
         }
     }

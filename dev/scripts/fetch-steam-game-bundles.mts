@@ -49,7 +49,6 @@ const targets: BundleTarget[] = [
   ),
   { game: "ck3", version: "1.21.1.1" },
   { game: "imperator", version: "2.0.5" },
-  { game: "vic3", version: "1.15.3" },
 ];
 
 type Options = {

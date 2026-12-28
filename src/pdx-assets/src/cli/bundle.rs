@@ -20,7 +20,7 @@ pub struct BundleArgs {
     #[clap(value_parser)]
     out_directory: Option<PathBuf>,
 
-    /// Game to bundle (eu4, eu5, or hoi4). If not specified, attempts to auto-detect from source
+    /// Game to bundle (eu4, eu5, hoi4, or vic3). If not specified, attempts to auto-detect from source
     #[clap(long)]
     game: Option<Game>,
 

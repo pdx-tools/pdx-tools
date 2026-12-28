@@ -25,7 +25,9 @@ if (installed.status !== 0) {
 
 const games = installed.stdout.split(/\r?\n/).filter((path) => path !== "");
 if (games.length === 0) {
-  console.log("No EU4, EU5, or HOI4 installation found. Only the pages for those saves need one");
+  console.log(
+    "No EU4, EU5, HOI4, or Vic3 installation found. Only the pages for those saves need one",
+  );
 }
 
 // The wasm-dev profile compiles the same assets as the release profile, but

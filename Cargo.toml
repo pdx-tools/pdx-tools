@@ -24,6 +24,7 @@ members = [
     "src/pdx-tokens",
     "src/pdx-zstd",
     "src/rawbmp",
+    "src/vic3app",
     "src/wasm-app",
     "src/wasm-ck3",
     "src/wasm-compress",
@@ -114,6 +115,7 @@ tracing = "0.1"
 tracing-opentelemetry = "0.34"
 tracing-subscriber = "0.3"
 tsify = { version = "0.5.8", default-features = false, features = ["js"] }
+vic3app = { path = "src/vic3app" }
 vic3save = { git = "https://github.com/rakaly/jomini.git" }
 walkdir = "3.1.1"
 wasm-bindgen = { version = "0.2.130", default-features = false }

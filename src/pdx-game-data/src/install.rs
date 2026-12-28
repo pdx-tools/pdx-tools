@@ -56,7 +56,7 @@ where
     paths.iter().map(|path| read_script(fs, path)).collect()
 }
 
-fn parse_script<'a, T: Deserialize<'a>>(data: &'a [u8]) -> Result<T, syntax::de::Error> {
+pub fn parse_script<'a, T: Deserialize<'a>>(data: &'a [u8]) -> Result<T, syntax::de::Error> {
     syntax::parse(data).deserialize(Utf8Encoding::new())
 }
 
@@ -184,10 +184,16 @@ impl Localization {
     /// `None` when the key has no text, or a text with a variable or with
     /// script that only the running game can evaluate.
     pub fn name(&self, key: &str) -> Option<String> {
-        self.expand(key, 0)
+        self.name_keeping(key, &[])
     }
 
-    fn expand(&self, key: &str, depth: usize) -> Option<String> {
+    /// The [`name`](Self::name) of a key, with the variables in `keep` left
+    /// as they are, such as in `$ADJECTIVE$ Peasant Revolt`.
+    pub fn name_keeping(&self, key: &str, keep: &[&str]) -> Option<String> {
+        self.expand(key, keep, 0)
+    }
+
+    fn expand(&self, key: &str, keep: &[&str], depth: usize) -> Option<String> {
         // A text that refers to itself never ends
         if depth > 8 {
             return None;
@@ -199,8 +205,12 @@ impl Localization {
                     return None;
                 }
                 result.push_str(part);
+            } else if keep.contains(&part) {
+                result.push('$');
+                result.push_str(part);
+                result.push('$');
             } else {
-                result.push_str(&self.expand(part, depth + 1)?);
+                result.push_str(&self.expand(part, keep, depth + 1)?);
             }
         }
         Some(result)
@@ -282,6 +292,12 @@ mod tests {
         let name = |key| localization.name(key);
         assert_eq!(name("ITA_rsi").as_deref(), Some("Italian Social Republic"));
         assert_eq!(name("revolt"), None);
+        assert_eq!(
+            localization
+                .name_keeping("revolt", &["ADJECTIVE"])
+                .as_deref(),
+            Some("$ADJECTIVE$ Peasant Revolt")
+        );
         assert_eq!(name("loop"), None);
         assert_eq!(name("COG"), None);
         assert_eq!(name("GER"), None);
