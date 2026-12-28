@@ -25,7 +25,8 @@ import { MAP_MODE_GROUPS, MAP_MODES } from "./modeConfig";
 
 /**
  * The lens button: what the plate paints. A menu of radios, so it opens on
- * the current mode; `M` opens it. A recording drives the date from the
+ * the current mode; `M` opens it. The current mode leads back from a good whose
+ * price the plate paints. A recording drives the date from the
  * campaign start to the save, so the modes stand down until it is done.
  */
 export function ModeMenu() {
@@ -37,10 +38,12 @@ export function ModeMenu() {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const good = usePricedGood();
-  const label = good ? `${good.name} price` : MAP_MODES[mode].label;
+  const { label } = MAP_MODES[mode];
   const store = useEu5Context();
   const select = (value: MapMode) => {
-    void engine.trigger.selectMapMode(value);
+    if (value !== mode) void engine.trigger.selectMapMode(value);
+    else if (good) good.leave();
+    else return;
     // A phone's full sheet hides the map that this paints. A collapsed inset stays so.
     const { insetOpen, showPick } = store.getState();
     if (insetOpen) showPick();
@@ -74,11 +77,7 @@ export function ModeMenu() {
             <Fragment key={group[0]}>
               {i > 0 && <MenuSeparator />}
               {group.map((value) => (
-                <MenuRadioItem
-                  key={value}
-                  value={value}
-                  onSelect={() => value !== mode && select(value)}
-                >
+                <MenuRadioItem key={value} value={value} onSelect={() => select(value)}>
                   {MAP_MODES[value].label}
                 </MenuRadioItem>
               ))}

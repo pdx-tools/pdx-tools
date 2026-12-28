@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { create } from "zustand";
 import type { OverlayTable } from "@/wasm/wasm_eu5";
 import { useEu5Engine, useEu5MapMode } from "../../store";
+import { usePanelNav } from "../../panel";
 import type { Trader, TradeModel } from "./figures";
 
 type Rgb = [number, number, number];
@@ -29,6 +30,8 @@ export interface PricedGood {
   average: number;
   /** By the market's key, without those that have no part in its trade */
   prices: ReadonlyMap<number, number>;
+  /** Goes back to the map of the markets, and to the panel's first page */
+  leave: () => void;
 }
 export const usePricedGood = create<PricedGood | null>()(() => null);
 
@@ -45,6 +48,7 @@ export function usePriceMap(
   inScope: readonly Trader[],
 ) {
   const { commands } = useEu5Engine();
+  const { popTo } = usePanelNav();
   const isMarkets = useEu5MapMode() === "markets";
   const { name } = trade.goods[good];
   const average = world[good].paid;
@@ -76,10 +80,10 @@ export function usePriceMap(
       },
     });
     const prices = new Map(traders.map(({ row, price }) => [trade.markets[row].market.key, price]));
-    usePricedGood.setState({ name, average, prices }, true);
+    usePricedGood.setState({ name, average, prices, leave: () => popTo(0) }, true);
     return () => {
       void commands.toneMarkets(null);
       usePricedGood.setState(null, true);
     };
-  }, [commands, isMarkets, trade, markets, name, average, traders, inScope]);
+  }, [commands, popTo, isMarkets, trade, markets, name, average, traders, inScope]);
 }

@@ -18,6 +18,7 @@ export function Legend() {
   if (price)
     return (
       <RampLegend
+        title={`${price.name} price`}
         background={PRICE_RAMP}
         labels={[
           `\u2264\u00a0${figure(price.average / 2, "price")}`,

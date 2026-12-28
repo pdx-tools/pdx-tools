@@ -126,10 +126,18 @@ test("the panels have the figures of the save, and the path leads back to a pick
 });
 
 test("an older save says what it does not record, and no panel of it fails", async ({ page }) => {
-  const { inset } = await openInset(page, OLDER_SAVE, "Markets");
+  const { inset, heading, link } = await openInset(page, OLDER_SAVE, "Markets");
   await inset.getByRole("tab", { name: "Goods" }).click();
   await expect(inset.getByRole("columnheader", { name: "Output" })).toBeVisible();
   await expect(inset.getByRole("columnheader", { name: "Top producer" })).toHaveCount(0);
+
+  // The map has the good's price, and its mode leads back from it.
+  await link("Tea").click();
+  await expect(heading("Tea")).toBeVisible();
+  await expect(page.getByText("Tea price", { exact: true })).toBeVisible();
+  await selectMapMode(page, "Markets");
+  await expect(heading("Markets")).toBeVisible();
+  await expect(page.getByText("Tea price", { exact: true })).toBeHidden();
 
   await search(page, "Norway", /Norway$/);
   await expect(inset.getByRole("row", { name: "Expenses last month" })).toContainText("26.6");
