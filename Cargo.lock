@@ -4771,11 +4771,15 @@ name = "vic3app"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "arena-serde",
  "bitcode",
  "image",
+ "jomini",
+ "pdx-fixtures",
  "pdx-game-data",
  "pdx-map",
  "serde",
+ "vic3save",
 ]
 
 [[package]]
