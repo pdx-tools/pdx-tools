@@ -91,7 +91,7 @@ export function TopLine({
             hangs from it, in the plate's corner. */}
         <div
           className={cx(
-            "w-50 shrink-0 empty:hidden",
+            "shrink-0 empty:hidden",
             "pointer-coarse:@max-[960px]/top:absolute pointer-coarse:@max-[960px]/top:top-(--plate-mt) pointer-coarse:@max-[960px]/top:left-(--plate-m) pointer-coarse:@max-[960px]/top:w-56",
             "pointer-coarse:@max-[960px]/top:border-r pointer-coarse:@max-[960px]/top:border-b pointer-coarse:@max-[960px]/top:border-identity pointer-coarse:@max-[960px]/top:bg-paper-2 pointer-coarse:@max-[960px]/top:p-2",
           )}
@@ -116,19 +116,33 @@ export const topLineWords = cx("@max-[960px]/top:sr-only");
 
 /** A ramp beside the lens button: the paint's scale, from its domain's ends. */
 export function RampLegend({
+  title,
   background,
   labels,
 }: {
+  /** What the colors say, where it is not what the lens button does; over the ramp in a narrow place */
+  title?: string;
   background: string;
   labels: [string, string, string];
 }) {
   return (
-    <div className="flex flex-col gap-0.5">
-      <div className="h-2 w-full border border-ink-2" style={{ background }} />
-      <div className="flex justify-between font-game-num text-xs leading-4 text-ink-2 tabular-nums">
-        {labels.map((label, i) => (
-          <span key={i}>{label}</span>
-        ))}
+    <div className="flex flex-wrap items-center gap-x-3">
+      {title && <span className="truncate text-[13px] leading-4">{title}</span>}
+      <div
+        className={cx(
+          "flex w-50 max-w-full grow flex-col gap-0.5",
+          // The title takes its room in a short line.
+          title && "@max-[1000px]/top:w-36",
+        )}
+      >
+        <div className="h-2 w-full border border-ink-2" style={{ background }} />
+        <div className="grid grid-cols-[1fr_auto_1fr] font-game-num text-xs leading-4 text-ink-2 tabular-nums">
+          {labels.map((label, i) => (
+            <span key={i} className="last:text-right">
+              {label}
+            </span>
+          ))}
+        </div>
       </div>
     </div>
   );

@@ -1,17 +1,17 @@
 //! The values that a user reads, against the fields of the save.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::LazyLock;
 
 use campaign_analysis::{Query, Selection, Session, SnapshotSource, View};
 use eu5app::analysis::{CountryDimension, CountryMetric, Eu5Analysis, Eu5Answer, Eu5Query};
 use eu5app::game_data::Localization;
-use eu5app::gradient::{GradientScale, MapLegend, interpolate_eu5_gradient};
+use eu5app::gradient::{MapLegend, palette_stops};
 use eu5app::hover::presentation::{DisplayData, HoverStat};
-use eu5app::{Eu5SaveLoader, Eu5Workspace, MapMode, SelectionOp, SelectionSet};
+use eu5app::tables::{NONE, WarSide};
+use eu5app::{Eu5SaveLoader, Eu5Workspace, FilterSubject, MapMode, SelectionOp};
 use eu5save::Eu5File;
 use eu5save::models::{
-    Country, CountryId, Gamestate, Location, LocationId, LocationIdx, LocationRank,
+    CountryId, Gamestate, Location, LocationId, LocationIdx, LocationRank, PopulationType,
 };
 use jomini::common::PdsDate;
 use pdx_map::GpuColor;
@@ -41,7 +41,6 @@ struct Land {
     locations: u32,
     population: f64,
     development: f64,
-    control: f64,
     possible_tax: f64,
     tax: f64,
     effective_development: f64,
@@ -80,7 +79,6 @@ fn land_by_owner(game: &Gamestate) -> BTreeMap<CountryId, Land> {
         sums.locations += 1;
         sums.population += population;
         sums.development += location.development;
-        sums.control += location.control;
         sums.possible_tax += location.possible_tax;
         sums.tax += location.tax;
         sums.effective_development += location.control * location.development;
@@ -134,7 +132,7 @@ fn location_value(
         MapMode::Wealth => location.possible_tax,
         MapMode::UnrealizedTaxBase => location.possible_tax - location.tax,
         MapMode::StateEfficacy => location.control * location.development,
-        MapMode::PopulationGrowth => eu5app::population::location_reproduction_rate(game, location),
+        MapMode::PopulationGrowth => eu5app::population::location_natural_rate(game, location),
         mode => panic!("{mode:?} has no value"),
     }
 }
@@ -211,11 +209,16 @@ pub fn analytics_follow_the_save(ws: &mut Eu5Workspace) {
         let income = data(id).map_or(0.0, |d| d.monthly_tax_and_trade_income());
         assert_close(actual.unwrap(), income, format!("income of {}", id.value()));
     }
+    // The save numbers the countries without points after all others.
+    let mut countries = game.countries.iter().filter_map(|entry| entry.data());
+    let has_points = countries.any(|country| country.great_power_points > 0.0);
     let ranks: Vec<_> = ids
         .iter()
         .map(|id| {
-            let rank = data(id)?.great_power_rank;
-            (rank > 0).then_some(f64::from(rank))
+            let country = data(id)?;
+            let is_ranked = country.great_power_points > 0.0 || !has_points;
+            let rank = country.great_power_rank;
+            (is_ranked && rank > 0).then_some(f64::from(rank))
         })
         .collect();
     assert_eq!(
@@ -266,38 +269,21 @@ pub fn analytics_follow_the_save(ws: &mut Eu5Workspace) {
     }
 }
 
-const GRADIENT_STEPS: u32 = 2000;
-
-static GRADIENT: LazyLock<Vec<[u8; 3]>> = LazyLock::new(|| {
-    (0..=GRADIENT_STEPS)
-        .map(|step| {
-            let t = f64::from(step) / f64::from(GRADIENT_STEPS);
-            let (r, g, b) = interpolate_eu5_gradient(t, 1.0, GradientScale::Linear).rgb();
-            [r, g, b]
-        })
-        .collect()
-});
-
-/// The place of a color on the gradient, from 0 to 1.
-fn gradient_position(color: [u8; 3]) -> f64 {
-    let distance = |sample: &[u8; 3]| -> i32 {
-        sample
-            .iter()
+/// The place of a color on the gradient of the legend, from 0 to 1.
+fn gradient_position(stops: &[(f64, (u8, u8, u8))], color: [u8; 3]) -> f64 {
+    let distance = |&(_, (r, g, b)): &(f64, (u8, u8, u8))| -> i32 {
+        [r, g, b]
+            .into_iter()
             .zip(color)
-            .map(|(&a, b)| (i32::from(a) - i32::from(b)).pow(2))
+            .map(|(a, b)| (i32::from(a) - i32::from(b)).pow(2))
             .sum()
     };
-    let (step, _) = GRADIENT
-        .iter()
-        .enumerate()
-        .min_by_key(|(_, sample)| distance(sample))
-        .unwrap();
-    step as f64 / f64::from(GRADIENT_STEPS)
+    stops.iter().min_by_key(|stop| distance(stop)).unwrap().0
 }
 
 /// Check that the gradient of the land in `values` follows the legend: the
-/// colors rise with the value, cross the middle of the gradient at the mid
-/// value of the legend, and reach its top at the max value.
+/// colors rise with the value from the min value of the legend, cross the middle
+/// of the gradient at its mid value, and reach the top at its max value.
 fn assert_gradient_follows(
     ws: &Eu5Workspace,
     legend: MapLegend,
@@ -309,6 +295,7 @@ fn assert_gradient_follows(
         panic!("{what}: a qualitative legend");
     };
     let painted = crate::painted_colors(ws);
+    let stops = palette_stops(legend.palette);
     let mut positions = HashMap::new();
     let mut points: Vec<(f64, f64)> = values
         .iter()
@@ -316,7 +303,7 @@ fn assert_gradient_follows(
             let color = *painted.get(idx)?;
             let position = *positions
                 .entry(color)
-                .or_insert_with(|| gradient_position(color));
+                .or_insert_with(|| gradient_position(&stops, color));
             Some((*value, position))
         })
         .collect();
@@ -334,6 +321,9 @@ fn assert_gradient_follows(
             assert!(position <= 0.5 + TOLERANCE, "{what}: {value} below the mid");
         } else if value > legend.mid_value {
             assert!(position >= 0.5 - TOLERANCE, "{what}: {value} above the mid");
+        }
+        if value <= legend.min_value {
+            assert!(position <= TOLERANCE, "{what}: {value} at the min");
         }
         if value >= legend.max_value {
             assert!(position >= 1.0 - TOLERANCE, "{what}: {value} at the max");
@@ -359,9 +349,9 @@ fn land_values(ws: &Eu5Workspace, mode: MapMode) -> Vec<(LocationIdx, f64)> {
 }
 
 /// Each gradient mode paints its value of each location, and the legend runs
-/// from zero to the largest value of the land. Population growth stops at the
-/// 95th percentile (to within a location), and control at full control. The
-/// religion mode paints a location's religion over its owner's.
+/// from zero to the largest value of the land. Control stops at full control, and
+/// population growth runs from a loss to a gain of one size. The religion mode paints a
+/// location's religion over its owner's.
 pub fn map_modes_paint_their_save_field(ws: &mut Eu5Workspace) {
     for mode in GRADIENT_MODES {
         let legend = ws.set_map_mode(mode).legend;
@@ -370,17 +360,13 @@ pub fn map_modes_paint_their_save_field(ws: &mut Eu5Workspace) {
         };
         let values = land_values(ws, mode);
         let max = config.max_value;
-        assert_eq!(config.min_value, 0.0, "{mode:?}");
+        if mode != MapMode::PopulationGrowth {
+            assert_eq!(config.min_value, 0.0, "{mode:?}");
+        }
         match mode {
             MapMode::Control => assert_eq!(max, 1.0),
             MapMode::PopulationGrowth => {
-                let above = values.iter().filter(|(_, value)| *value > max).count();
-                let at = values.iter().filter(|(_, value)| *value == max).count();
-                let top = values.len() as f64 * 0.05;
-                assert!(
-                    at > 0 && above as f64 <= top + 1.0 && (above + at) as f64 >= top,
-                    "{mode:?}: {max} is not the 95th percentile of {above} above and {at} at"
-                );
+                assert_eq!((config.min_value, config.mid_value), (-max, 0.0));
             }
             _ => {
                 let largest = values.iter().map(|(_, value)| *value).fold(0.0, f64::max);
@@ -430,7 +416,9 @@ pub fn map_modes_paint_their_save_field(ws: &mut Eu5Workspace) {
 pub fn legend_follows_a_filter_not_a_pick(ws: &mut Eu5Workspace) {
     ws.set_map_mode(MapMode::Development);
     let world = land_values(ws, MapMode::Development);
-    let legend = ws.select_players().legend;
+    let legend = ws
+        .change_filter(SelectionOp::Replace, vec![FilterSubject::Players])
+        .legend;
     let filter = ws.selection_state().selected_locations();
     if !filter.is_empty() {
         let mut land = world.clone();
@@ -439,9 +427,8 @@ pub fn legend_follows_a_filter_not_a_pick(ws: &mut Eu5Workspace) {
     }
 
     let country = largest_country(&land_by_owner(ws.gamestate()));
-    let country = ws.gamestate().countries.get(country).unwrap();
-    let picked = SelectionSet::Countries(vec![country]);
-    let legend = ws.change_selection(SelectionOp::Replace, picked).legend;
+    let picked = vec![FilterSubject::Country(country.real_id().unwrap())];
+    let legend = ws.change_filter(SelectionOp::Replace, picked).legend;
     assert_legend_spans(ws, legend, &world, "pick");
 }
 
@@ -460,52 +447,10 @@ fn assert_legend_spans(
     assert_gradient_follows(ws, legend, spanned, what);
 }
 
-/// The great powers are the ten countries with land of the best great power
-/// rank in the save, then the players outside them. Each row has the sums of
-/// the country's land and its tax and trade income. Returns the number of
-/// players outside the ten, so the snapshot shows that the fixture covers one.
-pub fn great_powers_follow_the_save(
-    ws: &mut Eu5Workspace,
-    localization: &Localization,
-) -> serde_json::Value {
-    let game = ws.gamestate();
-    let land = land_by_owner(game);
-    let players: Vec<CountryId> = game.played_countries.iter().map(|p| p.country).collect();
-    let mut ranked: Vec<(i32, CountryId)> = land
-        .keys()
-        .filter_map(|&id| Some((game.countries.get_entry(id)?.data()?.great_power_rank, id)))
-        .filter(|&(rank, _)| rank > 0)
-        .collect();
-    ranked.sort_unstable();
-    let expected: Vec<CountryId> = ranked
-        .iter()
-        .enumerate()
-        .filter(|(at, (_, id))| *at < 10 || players.contains(id))
-        .map(|(_, (_, id))| *id)
-        .collect();
-
-    let rows = ws.presenter(localization).political_world_scoreboard().rows;
-    let mut ids = Vec::new();
-    for row in &rows {
-        let tag = &row.country.tag;
-        let idx = ws.country_idx(row.country.country.key.value()).unwrap();
-        let entry = game.countries.index(idx);
-        let data = entry.data().unwrap();
-        let land = &land[&entry.id()];
-        assert_eq!(row.ordinal_rank as i32, data.great_power_rank, "{tag}");
-        assert_eq!(f64::from(row.total_population), land.population, "{tag}");
-        assert_close(row.total_state_efficacy, land.effective_development, tag);
-        let income = data.monthly_tax_and_trade_income();
-        assert_eq!(row.tax_trade_income, income, "{tag}");
-        ids.push(entry.id());
-    }
-    assert_eq!(ids, expected);
-    rows.len().saturating_sub(10).into()
-}
-
 /// A focused location shows its own value in each mode, and any other hover
-/// shows the value of its owner's land: a sum, or for control, the mean.
-/// Growth is left out, as its value is a formula and not a field of the save.
+/// shows the value of its owner's land: a sum, or for control, the mean by
+/// development. Growth is left out, as its value is a formula and not a field of
+/// the save.
 /// The location of each mode has the largest value on the land of the largest
 /// country short of full control, so that control shows in its value, and for
 /// building levels, also a foreign building.
@@ -558,7 +503,7 @@ pub fn hover_stats_follow_the_save(ws: &mut Eu5Workspace, localization: &Localiz
     };
     for (mode, location, location_value) in modes {
         let country_value = match mode {
-            MapMode::Control => land.control / f64::from(land.locations),
+            MapMode::Control => land.effective_development / land.development,
             MapMode::Development => land.development,
             MapMode::Population => land.population,
             MapMode::RgoLevel => land.rgo_levels,
@@ -583,105 +528,6 @@ pub fn hover_stats_follow_the_save(ws: &mut Eu5Workspace, localization: &Localiz
         };
         assert_close(value(stat), location_value, format!("{mode:?} location"));
     }
-}
-
-/// A country profile has the sums of the country's land, its income, and its
-/// gold with the principal it lent and without the principal it owes. A rank
-/// counts the countries with land that have more, and a tie those with the
-/// same value. A country that no longer exists keeps its values in the save,
-/// so a country without land is not in the count, but it is one of its own
-/// tie. Returns the largest stability tie and whether a lender was checked, so
-/// the snapshot shows what the fixture covers.
-pub fn country_profiles_follow_the_save(
-    ws: &mut Eu5Workspace,
-    localization: &Localization,
-) -> serde_json::Value {
-    let game = ws.gamestate();
-    let land = land_by_owner(game);
-    let mut loans = HashMap::<CountryId, f64>::new();
-    for loan in game.loan_manager.database.values() {
-        *loans.entry(loan.borrower).or_default() -= loan.amount;
-        if !loan.lender.is_dummy() {
-            *loans.entry(loan.lender).or_default() += loan.amount;
-        }
-    }
-    let cohort: Vec<(&Country, &Land)> = land
-        .iter()
-        .filter_map(|(&id, land)| Some((game.countries.get_entry(id)?.data()?, land)))
-        .collect();
-
-    let lender = loans
-        .iter()
-        .filter(|(_, balance)| **balance > 0.0)
-        .max_by(|a, b| a.1.total_cmp(b.1))
-        .map(|(id, _)| *id);
-    let landless = game
-        .countries
-        .iter()
-        .find(|entry| entry.data().is_some() && !land.contains_key(&entry.id()))
-        .map(|entry| entry.id());
-    let players = game.played_countries.iter().map(|p| p.country);
-    let checked: Vec<CountryId> = land
-        .keys()
-        .copied()
-        .step_by(50)
-        .chain(players)
-        .chain(lender)
-        .chain(landless)
-        .collect();
-
-    let no_land = Land::default();
-    let presenter = ws.presenter(localization);
-    let mut largest_tie = 0;
-    for id in checked {
-        let idx = game.countries.get(id).unwrap();
-        let entry = game.countries.index(idx);
-        let tag = entry.tag().to_str();
-        let data = entry.data().unwrap();
-        let own = land.get(&id).unwrap_or(&no_land);
-        let overview = presenter.country_profile(idx).unwrap().overview;
-        let net_gold = data.currency_data.gold + loans.get(&id).copied().unwrap_or(0.0);
-        assert_close(overview.net_gold, net_gold, format!("{tag} net gold"));
-        assert_eq!(overview.income, data.economy.income, "{tag}");
-        assert_close(overview.wealth, own.possible_tax, format!("{tag} wealth"));
-        assert_close(overview.tax_base, own.tax, format!("{tag} tax base"));
-        assert_eq!(
-            f64::from(overview.total_population),
-            own.population,
-            "{tag}"
-        );
-        let effective = own.effective_development;
-        assert_close(
-            overview.effective_development,
-            effective,
-            format!("{tag} effective"),
-        );
-        assert_close(
-            overview.building_levels,
-            own.building_levels,
-            format!("{tag} building levels"),
-        );
-
-        let ranks = overview.ranks;
-        assert_eq!(ranks.cohort as usize, cohort.len(), "{tag}");
-        let outside = u32::from(!land.contains_key(&id));
-        let rank = |value: &dyn Fn(&Country, &Land) -> f64| {
-            let own = value(data, own);
-            let above = cohort.iter().filter(|(d, l)| value(d, l) > own).count();
-            let tied = cohort.iter().filter(|(d, l)| value(d, l) == own).count();
-            (above as u32 + 1, tied as u32 + outside)
-        };
-        let stability = rank(&|d, _| d.currency_data.stability);
-        assert_eq!((ranks.stability, ranks.ties.stability), stability, "{tag}");
-        let wealth = rank(&|_, l| l.possible_tax);
-        assert_eq!((ranks.wealth, ranks.ties.wealth), wealth, "{tag}");
-        largest_tie = largest_tie.max(ranks.ties.stability - outside);
-    }
-    serde_json::json!({
-        "largest_stability_tie": largest_tie,
-        "lender": lender.is_some(),
-        "landless": landless.is_some(),
-    })
 }
 
 /// Poland_1339 is an earlier save of the campaign of Poland_1455, so on its
@@ -716,4 +562,133 @@ pub fn past_owners_match_an_earlier_save(ws: &mut Eu5Workspace) {
         );
     }
     assert_eq!((changed, unrecorded), (8_790, 13));
+}
+
+/// The land of each country in the tables, joined by their rows, has the sums of the save.
+/// The scope of a selected country is that land, also while the map shows a past date.
+pub fn tables_follow_the_save(ws: &mut Eu5Workspace, localization: &Localization) {
+    let presenter = ws.presenter(localization);
+    let countries = presenter.country_table();
+    let locations = presenter.location_table();
+    let pops = presenter.pop_table();
+    let buildings = presenter.building_table();
+
+    let mut sums = vec![[0.0; 4]; countries.id.len()];
+    let mut add = |owner: u32, column: usize, value: f64| {
+        if owner != NONE {
+            sums[owner as usize][column] += value;
+        }
+    };
+    for (row, &owner) in locations.owner.iter().enumerate() {
+        let effective = locations.control[row] * locations.development[row];
+        add(owner, 0, effective.into());
+        add(owner, 1, locations.possible_tax[row].into());
+    }
+    for (&location, &people) in pops.location.iter().zip(&pops.people) {
+        add(locations.owner[location as usize], 2, people.into());
+    }
+    for (&location, &workers) in buildings.location.iter().zip(&buildings.workers) {
+        add(locations.owner[location as usize], 3, workers.into());
+    }
+
+    let mut in_buildings = vec![0.0; locations.people.len()];
+    for (&location, &workers) in buildings.location.iter().zip(&buildings.workers) {
+        in_buildings[location as usize] += f64::from(workers);
+    }
+    let mut peasants = vec![0.0; locations.people.len()];
+    for ((&location, &kind), &people) in pops.location.iter().zip(&pops.kind).zip(&pops.people) {
+        if eu5app::population::POP_TYPES[usize::from(kind)] == PopulationType::Peasants {
+            peasants[location as usize] += f64::from(people);
+        }
+    }
+    for (row, &people) in locations.people.iter().enumerate() {
+        let [working, free] = [&locations.working, &locations.free_peasants].map(|c| c[row].into());
+        // The save counts pops and work on different days.
+        let fits = |part: f64, whole: f64| part <= whole * 1.02 + 200.0;
+        assert!(fits(working + free, people.into()) && fits(free, peasants[row]));
+        assert!(fits(in_buildings[row], working));
+    }
+    let free: f32 = locations.free_peasants.iter().sum();
+    assert!(f64::from(free) > peasants.iter().sum::<f64>() / 2.0);
+
+    let land = land_by_owner(ws.gamestate());
+    let row = |id: CountryId| countries.id.iter().position(|&x| x == id.value()).unwrap();
+    for (&id, land) in &land {
+        let expected = [
+            land.effective_development,
+            land.possible_tax,
+            land.population,
+            land.building_employment,
+        ];
+        let actual = sums[row(id)];
+        let is_near = |(a, b): (f64, f64)| (a - b).abs() <= 1e-5 * b;
+        assert!(
+            actual.into_iter().zip(expected).all(is_near),
+            "{id:?}: {actual:?} != {expected:?}"
+        );
+    }
+
+    let country = largest_country(&land);
+    let row = row(country) as u32;
+    let country = FilterSubject::Country(country.real_id().unwrap());
+    ws.change_filter(SelectionOp::Replace, vec![country]);
+    ws.set_timeline_date(ws.timeline_summary().start);
+    let owned = locations.owner.iter().map(|&owner| u8::from(owner == row));
+    assert_eq!(ws.scope().mask, owned.collect::<Vec<_>>());
+
+    // Every other country is whole, also one with a lake, which the world has not.
+    ws.set_timeline_date(ws.timeline_summary().end);
+    ws.clear_selection();
+    ws.change_filter(SelectionOp::Remove, vec![country]);
+    assert_eq!(ws.scope().countries.len(), land.len() - 1);
+}
+
+/// The figures of one save as the game shows them.
+pub fn poland_1455_has_its_records(ws: &mut Eu5Workspace, localization: &Localization) {
+    let presenter = ws.presenter(localization);
+    let countries = presenter.country_table();
+    let name = |row: u32| countries.refs[row as usize].country.name.as_str();
+    let detail = |id: u32| {
+        let country = ws.gamestate().countries.get(CountryId::new(id)).unwrap();
+        presenter.country_detail(country).unwrap()
+    };
+
+    // Anjou has 40 of its own, and a hired company.
+    assert_eq!(detail(1171).regiments, 46);
+    // Units on loan are their owner's: Hungary uses two regiments and two ships of
+    // others, and England two regiments and seven ships of the Pale.
+    let [hungary, pale] = [381, 312].map(|id| {
+        let country = detail(id);
+        (country.regiments, country.men.round(), country.ships)
+    });
+    assert_eq!(hungary, (48, 32_797.0, 0));
+    assert_eq!(pale, (19, 8_690.0, 16));
+    // All men of the Pale are levies, but for the two regiments that it lends to England.
+    let regulars = |id: u32| {
+        let row = countries.id.iter().position(|&x| x == id).unwrap();
+        countries.regulars[row].round()
+    };
+    assert_eq!([regulars(312), regulars(1961)], [1_400.0, 5_744.0]);
+
+    // The desire is the subject's own, and Poland has none.
+    let subjects = detail(1961).subjects;
+    let samogitia = subjects.iter().find(|x| name(x.country) == "Samogitia");
+    assert_eq!(samogitia.unwrap().liberty_desire, Some(7.5));
+
+    let wars = presenter.wars();
+    let war = wars
+        .iter()
+        .find(|war| war.name == "The 3rd Phase of the Hundred Years War")
+        .unwrap();
+    let side = |side: &WarSide| {
+        let losses = side.losses.as_ref().unwrap();
+        let men = losses.battle + losses.attrition + losses.capture;
+        (name(side.leader.unwrap()), men, losses.ships)
+    };
+    assert_eq!(side(&war.attacker), ("France", 5860, 25));
+    assert_eq!(side(&war.defender), ("England", 8902, 12));
+    assert_eq!(war.score, Some(-18.0));
+    let battle = war.largest_battle.as_ref().unwrap();
+    assert_eq!(battle.place, "Vitoria");
+    assert_eq!((battle.attackers_lost, battle.defenders_lost), (1631, 3884));
 }

@@ -1,5 +1,7 @@
 use super::*;
-use crate::timeline::{CountryIdentities, CountryIdentity, TimelineIndex, is_same_country};
+use crate::timeline::{
+    CountryIdentities, CountryIdentity, IdSwaps, TimelineIndex, is_same_country,
+};
 use eu5save::Eu5Date;
 
 /// The date the map shows, and the owners on that date.
@@ -8,8 +10,9 @@ use eu5save::Eu5Date;
 /// the current `owner` of every location. Moving the date steps the owners
 /// through the [`TimelineIndex`], so a one day step touches few locations.
 pub(super) struct TimelineState<'bump> {
-    index: TimelineIndex,
-    identities: CountryIdentities<'bump>,
+    pub(super) index: TimelineIndex,
+    pub(super) identities: CountryIdentities<'bump>,
+    pub(super) id_swaps: IdSwaps,
     save_date: Eu5Date,
     date: Eu5Date,
     owners: LocationIndexedVec<CountryId>,
@@ -52,6 +55,7 @@ impl<'bump> TimelineState<'bump> {
         }
         Self {
             index,
+            id_swaps: IdSwaps::new(gamestate, &identities),
             identities,
             save_date,
             date: save_date,
@@ -170,8 +174,7 @@ impl<'bump> Eu5Workspace<'bump> {
 
         let was_live = self.is_timeline_live();
         let was_political = self.current_map_mode == MapMode::Political;
-        let had_focus = self.selection_state.has_focus();
-        let was_filter = self.selection_state.filter().is_some();
+        let was_narrowed = self.narrowed.is_some();
         let (touched, stepped) = self.step_timeline_to(date);
 
         // A step between two past dates in the political mode repaints only
@@ -182,10 +185,10 @@ impl<'bump> Eu5Workspace<'bump> {
         if was_political && !was_live && !self.is_timeline_live() {
             let mut change = self.repaint_locations(&touched);
             change.dirty = change.dirty | stepped;
-            let lost_focus = had_focus && !self.selection_state.has_focus();
-            // A focus that stays on land the players lost ends their filter.
-            let lost_filter = was_filter && self.selection_state.filter().is_none();
-            if lost_focus || lost_filter {
+            let widened = was_narrowed && self.narrowed.is_none();
+            // With a new owner, an outlined location is in other land.
+            let moved_outline = self.outlined.is_some() && !touched.is_empty();
+            if widened || moved_outline {
                 // The change shows on all of the map.
                 self.apply_interaction_flags();
                 change.dirty = change.dirty | MapDirty::FLAGS;
@@ -230,15 +233,9 @@ impl<'bump> Eu5Workspace<'bump> {
             .step(&mut self.timeline.owners, from, date);
         self.timeline.date = date;
 
-        if !self.selection_state.is_empty()
-            && self
-                .selection_state
-                .apply_owner_changes(changes.net_owner_changes())
-        {
-            // The anchor can be a location that left the selection, or the
-            // land can now be one country. Markets have no history.
-            let kind = self.derived_entity_kind().unwrap_or(EntityKind::Country);
-            self.recompute_scope_anchor(kind);
+        let moved: Vec<_> = changes.net_owner_changes().map(|x| x.location).collect();
+        if self.step_places(&moved) {
+            self.narrowed = None;
         }
 
         let mut touched: Vec<LocationIdx> = changes.locations().collect();

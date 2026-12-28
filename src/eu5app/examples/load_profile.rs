@@ -321,10 +321,13 @@ fn main() {
             digest(&json)
         );
 
-        let s = stage("political scoreboard");
-        let scoreboard = presenter.political_world_scoreboard();
+        let s = stage("country, location and pop tables");
+        let people = (
+            presenter.country_table().id.len(),
+            presenter.location_table().location.len(),
+            presenter.pop_table().people.len(),
+        );
         s.end();
-        let json = serde_json::to_vec(&scoreboard).unwrap();
-        eprintln!("  scoreboard digest={:016x}", digest(&json));
+        eprintln!("  rows={people:?}");
     }
 }

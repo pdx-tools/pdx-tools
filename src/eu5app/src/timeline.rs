@@ -385,6 +385,11 @@ impl<'bump> CountryIdentities<'bump> {
             });
         }
 
+        self.dead(country)
+    }
+
+    /// A country without a live record, as it was at its end.
+    pub(crate) fn dead(&self, country: CountryId) -> Option<CountryIdentity<'bump>> {
         let dead = self.dead.get(&country)?;
         Some(CountryIdentity {
             tag: dead.tag.as_str(),
@@ -392,6 +397,51 @@ impl<'bump> CountryIdentities<'bump> {
             color: color_from_hex(dead.map_color_hex),
             flag: dead.flag.as_ref().map(|f| f.to_str()),
         })
+    }
+}
+
+/// The civil wars that the rebels won. The game then swaps the ids of the two
+/// sides: the country goes on under the id of the rebels, and its own id becomes
+/// that of the losers. Both get a rename on that day, each to the other's tag.
+#[derive(Debug, Default)]
+pub(crate) struct IdSwaps(FxHashMap<CountryId, Vec<(Eu5Date, CountryId)>>);
+
+impl IdSwaps {
+    pub(crate) fn new(gamestate: &Gamestate<'_>, identities: &CountryIdentities<'_>) -> Self {
+        let mut by_day: FxHashMap<Eu5Date, Vec<(CountryId, &str, &str)>> = FxHashMap::default();
+        for rename in gamestate.timeline_manager.country_renames {
+            let id = rename.country_id;
+            if let Some(after) = identities.identity_at(gamestate, id, rename.date) {
+                let day = by_day.entry(rename.date.start_of_day()).or_default();
+                day.push((id, rename.tag.as_str(), after.tag));
+            }
+        }
+        let mut swaps: FxHashMap<_, Vec<_>> = FxHashMap::default();
+        for (date, renames) in by_day {
+            for &(id, before, after) in &renames {
+                let other = renames.iter().find(|&&(other, its_before, its_after)| {
+                    other != id && (its_before, its_after) == (after, before)
+                });
+                if let Some(&(other, ..)) = other {
+                    swaps.entry(id).or_default().push((date, other));
+                }
+            }
+        }
+        for list in swaps.values_mut() {
+            list.sort_unstable_by_key(|&(date, _)| date);
+        }
+        Self(swaps)
+    }
+
+    /// The id that the country has now that had `id` at the end of `date`, or
+    /// before every swap without one.
+    pub(crate) fn id_now(&self, mut id: CountryId, mut date: Option<Eu5Date>) -> CountryId {
+        while let Some(swaps) = self.0.get(&id)
+            && let Some(&(day, other)) = swaps.iter().find(|&&(day, _)| Some(day) > date)
+        {
+            (id, date) = (other, Some(day));
+        }
+        id
     }
 }
 
@@ -468,6 +518,21 @@ mod tests {
         assert_eq!(index.dates(), &[date("1337.4.1"), save_date]);
         assert_eq!(owner(&index.owners_at(1, date("1339.1.1")), 0), 4);
         assert_eq!(owner(&index.owners_at(1, save_date), 0), 5);
+    }
+
+    #[test]
+    fn a_country_goes_on_under_the_id_of_the_rebels_that_won() {
+        let id = CountryId::new;
+        let (first, second) = (date("1400.6.1"), date("1500.6.1"));
+        let swaps = IdSwaps(FxHashMap::from_iter([
+            (id(1), vec![(first, id(2))]),
+            (id(2), vec![(first, id(1)), (second, id(3))]),
+            (id(3), vec![(second, id(2))]),
+        ]));
+        let id_now = |country, day| swaps.id_now(id(country), Some(date(day))).value();
+        assert_eq!(id_now(1, "1337.4.1"), 3);
+        assert_eq!(id_now(2, "1399.1.1"), 1);
+        assert_eq!(id_now(2, "1500.6.1"), 2);
     }
 
     #[test]

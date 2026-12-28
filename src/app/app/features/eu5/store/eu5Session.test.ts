@@ -107,7 +107,6 @@ beforeEach(() => {
     playthroughName: "Campaign",
     multiplayer: false,
     players: [],
-    world: {},
   }));
 });
 afterEach(() => terminateEu5Session());
@@ -122,7 +121,8 @@ describe("EU5 campaign transitions", () => {
       payload: {
         mapMode: "markets",
         viewport: null,
-        selection: null,
+        filter: [],
+        focusedLocation: null,
         insetOpen: true,
         mapNames: true,
         inspection: { click },
@@ -163,7 +163,8 @@ describe("EU5 campaign transitions", () => {
       payload: {
         mapMode: "political",
         viewport: null,
-        selection: null,
+        filter: [],
+        focusedLocation: null,
         insetOpen: false,
         mapNames: true,
       },

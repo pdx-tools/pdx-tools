@@ -1,30 +1,25 @@
 import { describe, expect, it } from "vitest";
 import {
   formatCount,
-  formatExact,
   formatExactAmount,
   formatExactCount,
   formatExactPercent,
   formatExactPerMillion,
-  formatExactShare,
   formatMetric,
   formatFixed,
   formatPercent,
   formatPercentTick,
   formatPerMillion,
-  formatRank,
-  formatRate,
-  formatShare,
   formatTick,
 } from "./numberFormatting";
 
 describe("formatMetric", () => {
-  it("has one decimal in each value, so that the decimal column lines up", () => {
+  it("has one decimal under 1,000, none up to 10,000, and then a unit", () => {
     expect(formatMetric(72.24)).toBe("72.2");
     expect(formatMetric(958.4)).toBe("958.4");
     expect(formatMetric(5.4)).toBe("5.4");
-    expect(formatMetric(9_080)).toBe("9.1K");
-    expect(formatMetric(1_570)).toBe("1.6K");
+    expect(formatMetric(9_080)).toBe("9,080");
+    expect(formatMetric(1_570.4)).toBe("1,570");
     expect(formatMetric(12_073.9)).toBe("12.1K");
     expect(formatMetric(14_253)).toBe("14.3K");
     expect(formatMetric(25_500)).toBe("25.5K");
@@ -35,13 +30,13 @@ describe("formatMetric", () => {
 
   it("moves to the next unit when rounding reaches it", () => {
     expect(formatMetric(960)).toBe("960.0");
-    expect(formatMetric(999.96)).toBe("1.0K");
+    expect(formatMetric(9_999.6)).toBe("10.0K");
     expect(formatMetric(999_960)).toBe("1.0M");
     expect(formatMetric(99.96)).toBe("100.0");
   });
 
   it("gives a true minus sign, and a small value is not zero", () => {
-    expect(formatMetric(-2_200)).toBe("-2.2K");
+    expect(formatMetric(-2_200)).toBe("-2,200");
     expect(formatMetric(0)).toBe("0.0");
     expect(formatMetric(0.001)).toBe("<0.1");
     expect(formatMetric(-0.001)).toBe("-<0.1");
@@ -49,14 +44,14 @@ describe("formatMetric", () => {
 });
 
 describe("formatCount", () => {
-  it("gives an integer under 1,000 and a compact value after it", () => {
+  it("gives an integer under 10,000 and a compact value after it", () => {
     expect(formatCount(958)).toBe("958");
     expect(formatCount(958.4)).toBe("958");
     expect(formatCount(45)).toBe("45");
     expect(formatCount(7)).toBe("7");
     expect(formatCount(0)).toBe("0");
     expect(formatCount(22_894)).toBe("22.9K");
-    expect(formatCount(999.6)).toBe("1.0K");
+    expect(formatCount(999.6)).toBe("1,000");
   });
 });
 
@@ -74,22 +69,6 @@ describe("formatPercent", () => {
   it("keeps the sign of a difference", () => {
     expect(formatPercent(-0.012)).toBe("-1.2%");
     expect(formatPercent(-0.0004)).toBe("-<0.1%");
-  });
-});
-
-describe("formatShare", () => {
-  it("has two decimals, and a trace is not zero", () => {
-    expect(formatShare(0.0046)).toBe("0.46%");
-    expect(formatShare(0.0044)).toBe("0.44%");
-    expect(formatShare(0.9372)).toBe("93.72%");
-    expect(formatShare(0.00004)).toBe("<0.01%");
-    expect(formatShare(0)).toBe("0%");
-  });
-
-  it("gives the full value of a trace only", () => {
-    expect(formatExactShare(0.00004)).toBe("0.004%");
-    expect(formatExactShare(0.0046)).toBeUndefined();
-    expect(formatExactShare(0)).toBeUndefined();
   });
 });
 
@@ -113,42 +92,12 @@ describe("formatPerMillion", () => {
   });
 });
 
-describe("formatRank", () => {
-  it("marks a rank that other countries share", () => {
-    expect(formatRank(1, 461)).toBe("=#1");
-    expect(formatRank(5)).toBe("#5");
-    expect(formatRank(1234, 1)).toBe("#1,234");
-  });
-});
-
-describe("formatRate", () => {
-  it("has two decimals and a sign", () => {
-    expect(formatRate(0.0079)).toBe("+0.79%");
-    expect(formatRate(-0.005)).toBe("-0.50%");
-    expect(formatRate(0)).toBe("0.00%");
-    expect(formatRate(0.000001)).toBe("0.00%");
-    expect(formatRate(-0.000001)).toBe("0.00%");
-  });
-});
-
-describe("formatExact", () => {
-  it("gives the full value behind a compact figure", () => {
-    expect(formatExact(12073.9)).toBe("12,073.9");
-    expect(formatExact(14252.733)).toBe("14,252.73");
-    expect(formatExact(-5.1)).toBe("-5.1");
-    expect(formatExact(958)).toBe("958");
-    expect(formatExact(0)).toBe("0");
-    expect(formatExact(0.004)).toBe("<0.01");
-    expect(formatExact(-0.004)).toBe("-<0.01");
-  });
-});
-
 describe("formatExactAmount", () => {
   it("gives a full value only if the figure hides one", () => {
     expect(formatExactAmount(12073.9)).toBe("12,073.9");
     expect(formatExactAmount(72.24)).toBe("72.24");
     expect(formatExactAmount(0.04)).toBe("0.04");
-    expect(formatExactAmount(1000)).toBe("1,000");
+    expect(formatExactAmount(1000)).toBeUndefined();
     expect(formatExactAmount(958)).toBeUndefined();
     expect(formatExactAmount(72.2)).toBeUndefined();
     expect(formatExactAmount(0.001)).toBe("<0.01");
@@ -177,11 +126,11 @@ describe("formatTick", () => {
   it("gives a round tick with no zeros at the end", () => {
     expect(formatTick(0.5)).toBe("0.5");
     expect(formatTick(20)).toBe("20");
-    expect(formatTick(5_000)).toBe("5K");
-    expect(formatTick(1_500)).toBe("1.5K");
+    expect(formatTick(5_000)).toBe("5,000");
+    expect(formatTick(15_000)).toBe("15K");
     expect(formatTick(10_000_000)).toBe("10M");
     expect(formatTick(0)).toBe("0");
-    expect(formatTick(-2_000)).toBe("-2K");
+    expect(formatTick(-20_000)).toBe("-20K");
   });
 });
 

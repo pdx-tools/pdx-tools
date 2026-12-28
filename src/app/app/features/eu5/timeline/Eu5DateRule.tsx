@@ -1,8 +1,5 @@
 import { useCampaign } from "@/features/campaign/CampaignProvider";
 import { CampaignStepper } from "@/features/campaign/CampaignStepper";
-import { localSaveAnalysisStatus } from "@/features/campaign/analysis/saveStatus";
-import type { CampaignSave } from "@/features/campaign/types";
-import type { SaveAnalysisStatus } from "@/features/campaign/saveAnalysisPresentation";
 import { useTimelineCampaign } from "@/features/campaign/SaveMarks";
 import { useTimelineKeyboard } from "@/features/timeline/controller";
 import type { TimelineController } from "@/features/timeline/controller";
@@ -14,6 +11,7 @@ import { cx } from "class-variance-authority";
 import { focusRing } from "@/components/game/focusRing";
 import { useHistory } from "../history/store";
 import { useMapHistory } from "../history/context";
+import { useSaveAnalysisStatus } from "../history/useSaveAnalysisStatus";
 import { AddSavesButton } from "../plate/AddCampaignSaves";
 import type { AddEu5Saves } from "../plate/AddCampaignSaves";
 import { useEu5MapMode, useEu5SaveDate } from "../store";
@@ -24,7 +22,7 @@ import { useTimelineController } from "./useTimelineController";
 /**
  * The date and the rule in the plate's bottom margin. Political scrubs the
  * ownership history and saved-date playback steps the read saves; any other
- * reading has nowhere to move, so the rule stays and greys while the date
+ * reading has nowhere to move, so the rule greys while the date
  * stays in ink.
  */
 export function Eu5DateRule({ addSaves }: { addSaves: AddEu5Saves }) {
@@ -34,18 +32,7 @@ export function Eu5DateRule({ addSaves }: { addSaves: AddEu5Saves }) {
   const mapMode = useEu5MapMode();
   const saveDate = useEu5SaveDate();
   const controller = history?.controller ?? (isHistoricalMapMode(mapMode) ? ownership : null);
-  const sources = useHistory((state) => state.sources);
-  const failedSources = useHistory((state) => state.failedSources);
-  const analyzingEntryIds = useHistory((state) => state.analyzingEntryIds);
-  const analysisStatus = useCallback(
-    (save: CampaignSave): SaveAnalysisStatus | undefined =>
-      localSaveAnalysisStatus(
-        save,
-        { sources, failedSources, analyzingEntryIds },
-        history?.readyIds,
-      ),
-    [sources, history?.readyIds, analyzingEntryIds, failedSources],
-  );
+  const analysisStatus = useSaveAnalysisStatus();
   const shown = controller ?? ownership;
   const campaign = useTimelineCampaign(
     shown?.timeline.start,

@@ -79,7 +79,7 @@ export function Eu5MapTools() {
         </svg>
       </ToolButton>
       {!phone && (
-        <ToolButton label="Frame the selection" shortcut="F" disabled={!hasSubject} onClick={frame}>
+        <ToolButton label="Zoom to selection" shortcut="F" disabled={!hasSubject} onClick={frame}>
           <svg
             viewBox="0 0 16 16"
             className="size-4"

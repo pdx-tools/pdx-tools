@@ -43,7 +43,9 @@ pub use error::{RenderError, RenderErrorKind, SurfaceError};
 #[cfg(feature = "render")]
 pub use image::{Strip, StripPlan};
 #[cfg(feature = "interaction")]
-pub use interaction::{Clock, InteractionController, KeyboardKey, MouseButton, default_clock};
+pub use interaction::{
+    CameraView, Clock, InteractionController, KeyboardKey, MouseButton, default_clock,
+};
 #[cfg(feature = "render")]
 pub use renderer::{
     GpuContext, GpuSurfaceContext, GpuWorldTiles, LayerId, MapTheme, QueuedWorkFuture, RenderLayer,

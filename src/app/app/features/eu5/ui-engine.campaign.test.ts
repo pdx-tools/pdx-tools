@@ -5,7 +5,7 @@ import type { Eu5Carry } from "./campaignCarry";
 
 it("publishes the restored map mode, date, selection and gradient together", async () => {
   const date = { year: 1340, month: 1, day: 1 };
-  const selection = { preset: null };
+  const selection = { isPlayers: false };
   const restore = vi.fn(async () => ({
     change: { mapMode: "development", date, gradient: undefined },
     selection,
@@ -36,7 +36,8 @@ it("publishes the restored map mode, date, selection and gradient together", asy
   const carry: Eu5Carry = {
     mapMode: "development",
     viewport: null,
-    selection: null,
+    filter: [],
+    focusedLocation: null,
     insetOpen: true,
     mapNames: true,
   };

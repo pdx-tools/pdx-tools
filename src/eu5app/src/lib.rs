@@ -1,13 +1,13 @@
 pub mod analysis;
 mod color;
 pub mod entity_profile;
+mod filter;
 pub mod game_data;
 pub mod gradient;
 pub(crate) mod map_measurements;
 pub mod map_projection;
 
 pub mod hover;
-pub mod insights;
 mod map;
 pub mod map_names;
 mod models;
@@ -18,18 +18,17 @@ mod save_hash;
 mod selection;
 mod session;
 mod subject_color;
+pub mod tables;
 pub mod timeline;
 mod upload;
 
+pub use filter::{Filter, FilterPart, FilterSubject, LastingFilter, LastingSubject, SelectionOp};
 pub use presentation::{
     Eu5Presenter, GoodRef, LocalizationContext, Localized, Present, UiCountryId, UiCountryIdx,
-    UiCultureId, UiLocationId, UiLocationIdx, UiMarketId, UiReligionId,
+    UiLocationIdx, UiMarketId,
 };
 
-pub use selection::{
-    ClickOutcome, LocationData, SelectionOp, SelectionPreset, SelectionSet, SelectionState,
-    SelectionSummary, SelectionTarget, single_entity_scope,
-};
+pub use selection::{MapSubject, SelectionState};
 pub use session::{
     Eu5AnySaveLoader, Eu5DateComponents, Eu5DebugSaveLoader, Eu5LoadError, Eu5LoadedSave,
     Eu5SaveKind, Eu5SaveLoader, Eu5SaveMetadata, Eu5Workspace, LandGroups, MapChange, MapDirty,

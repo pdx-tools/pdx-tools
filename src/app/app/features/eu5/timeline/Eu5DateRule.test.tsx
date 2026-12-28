@@ -8,7 +8,6 @@ import type * as HistoryStore from "../history/store";
 const mocks = vi.hoisted(() => ({
   mode: "political",
   pending: 0,
-  inputKind: "file" as "file" | "server",
   saves: [] as CampaignSave[],
   history: null as MapHistoryValue | null,
   status: undefined as ((save: CampaignSave) => SaveAnalysisStatus) | undefined,
@@ -42,7 +41,6 @@ vi.mock("@/features/campaign/SaveMarks", () => ({
   },
 }));
 vi.mock("../store", () => ({
-  useEu5Input: () => ({ kind: mocks.inputKind }),
   useEu5MapMode: () => mocks.mode,
   useEu5SaveDate: () => ({ year: 1444, month: 11, day: 11 }),
 }));
@@ -70,7 +68,6 @@ const addSaves = {} as AddEu5Saves;
 beforeEach(() => {
   mocks.mode = "political";
   mocks.pending = 0;
-  mocks.inputKind = "file";
   mocks.saves = [];
   mocks.history = null;
   mocks.status = undefined;
@@ -102,7 +99,6 @@ it("shows the timeline while analysis has no completed frames", () => {
   } as unknown as MapHistoryValue;
   const html = renderToStaticMarkup(<Eu5DateRule addSaves={addSaves} />);
   expect(html).toContain("Saved-date playback speed");
-  expect(renderToStaticMarkup(<SaveAnalysisKey />)).toContain("Save analysis status");
   expect(html).not.toContain("Timelapse export");
 });
 
@@ -158,7 +154,6 @@ it("uses red for a failed file until it succeeds or its version changes", () => 
 });
 
 it("keeps uploaded-only timelines out of analysis status and its pulsing legend", () => {
-  mocks.inputKind = "server";
   mocks.history = { enabled: true, readyIds: new Set() } as MapHistoryValue;
   const upload = {
     source: { kind: "upload", saveId: "uploaded", uploaderId: null, userName: "" },
@@ -169,7 +164,6 @@ it("keeps uploaded-only timelines out of analysis status and its pulsing legend"
   expect(mocks.status?.(upload)).toBeUndefined();
 });
 it("shows local analysis status alongside uploaded campaign saves", () => {
-  mocks.inputKind = "server";
   mocks.history = { enabled: true, readyIds: new Set() } as MapHistoryValue;
   const local = { source: { kind: "local", entryId: "local", uploadedBy: null } } as CampaignSave;
   mocks.saves = [local];

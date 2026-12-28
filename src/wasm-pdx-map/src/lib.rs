@@ -7,13 +7,45 @@ mod map;
 pub use map::*;
 
 use pdx_map::{
-    CanvasDimensions, GpuColor, Length, LocationArrays, MapTheme, PhysicalSize, RenderError,
-    ScreenshotRenderer, StripPlan, SurfaceMapRenderer, ViewportBounds, ViewportInsets, WorldPoint,
-    WorldRect, WorldSize,
+    CameraView, CanvasDimensions, GpuColor, Length, LocationArrays, MapTheme, PhysicalSize,
+    RenderError, ScreenshotRenderer, StripPlan, SurfaceMapRenderer, ViewportBounds, ViewportInsets,
+    WorldPoint, WorldRect, WorldSize,
 };
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 use web_sys::OffscreenCanvas;
+
+/// Where the map looks: the world point in the middle of the canvas, and the zoom.
+/// The caller gives it back as it is.
+#[derive(Copy, Clone, Debug, Deserialize, Serialize, tsify::Tsify)]
+pub struct WasmCameraView {
+    x: f32,
+    y: f32,
+    zoom: f32,
+    /// Moves of the camera other than jumps
+    moves: u32,
+}
+
+impl From<CameraView> for WasmCameraView {
+    fn from(view: CameraView) -> Self {
+        Self {
+            x: view.center.x,
+            y: view.center.y,
+            zoom: view.zoom,
+            moves: view.moves,
+        }
+    }
+}
+
+impl From<WasmCameraView> for CameraView {
+    fn from(view: WasmCameraView) -> Self {
+        Self {
+            center: WorldPoint::new(view.x, view.y),
+            zoom: view.zoom,
+            moves: view.moves,
+        }
+    }
+}
 
 #[derive(Copy, Clone, Debug, Deserialize, Serialize, tsify::Tsify)]
 #[serde(rename_all = "camelCase")]

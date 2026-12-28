@@ -135,7 +135,7 @@ export class CanvasCourierTransport {
     surface.canvas.addEventListener(
       "pointerdown",
       (event) => {
-        surface.canvas.focus({ preventScroll: true });
+        surface.canvas.focus({ preventScroll: true, focusVisible: false });
         surface.canvas.setPointerCapture(event.pointerId);
         this.inputQueue.writer.enqueuePointer(event, SharedCanvasEventAction.Down);
       },

@@ -21,9 +21,6 @@ export const goodsDimensions128 = spriteDimension({
 
 const warnedMissing = new Set<string>();
 
-/** The size of a small goods icon, beside a name. */
-export const GOODS_ICON_SIZE = GOODS_CELL_SIZE_32 / 2;
-
 /** A good's place in the atlas, or the default icon's for a good the atlas lacks. */
 export function goodsIconIndex(key: string): number {
   const index = goodsAtlasData[key];

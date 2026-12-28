@@ -204,7 +204,8 @@ impl<T: GameFileSource + ?Sized> Eu5GameFileSourceExt for T {
     /// A text can point at text in any localization file. A rebel name in
     /// `rebel_l_english` is `$rebellious_prince_name$`, and the file of the
     /// event that makes the rebels has its text. This reads each file, so the
-    /// source bundle has each file, but it keeps only the keys that it reaches.
+    /// source bundle has each file, but it keeps only the keys that it reaches, from
+    /// the texts already kept and from the names of countries and wars.
     fn add_referenced_text(
         &self,
         entries: &mut FxHashMap<String, String>,
@@ -227,7 +228,7 @@ impl<T: GameFileSource + ?Sized> Eu5GameFileSourceExt for T {
         for (path, text) in &texts {
             for (key, value) in super::parsing::parse_localization(text) {
                 all.insert(key, value);
-                if can_name_a_country(path, key) {
+                if key.ends_with("_WAR_NAME") || can_name_a_country(path, key) {
                     pending.push(key.to_owned());
                 }
             }

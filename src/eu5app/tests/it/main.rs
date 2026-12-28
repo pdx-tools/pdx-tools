@@ -5,19 +5,15 @@ mod values;
 use std::collections::{BTreeMap, BTreeSet};
 
 use eu5app::ColorIdx;
-use eu5app::entity_profile::EntityKind;
 use eu5app::game_data::Localization;
 use eu5app::hover::presentation::DisplayData as HoverDisplayData;
-use eu5app::insights::markets::presentation::MarketPeopleRow;
-use eu5app::insights::production::ProductionScope;
 use eu5app::map_names::{MapName, MapNames};
-use eu5app::population::PopulationHistory;
+use eu5app::tables::ScopeKind;
 use eu5app::{
-    Eu5SaveLoader, Eu5Workspace, LocationData, MapDirty, MapMode, SelectionOp, SelectionPreset,
-    SelectionSet, SelectionTarget,
+    Eu5SaveLoader, Eu5Workspace, FilterPart, FilterSubject, MapDirty, MapMode, SelectionOp,
 };
 use eu5save::Eu5File;
-use eu5save::hash::FnvHashSet;
+use eu5save::hash::FxHashSet;
 use eu5save::models::{CountryId, LocationIdx, MarketId};
 use jomini::common::PdsDate;
 
@@ -97,44 +93,22 @@ fn workspace_scenarios() {
             run_workspace_scenario(save_name, "returning countries", ws, |ws| {
                 returning_countries_stay_one_country(ws, &localization, save_name)
             });
-        snapshot["country_profiles"] =
-            run_workspace_scenario(save_name, "country profiles", ws, |ws| {
-                values::country_profiles_follow_the_save(ws, &localization)
-            });
-        snapshot["selection_targets"] =
-            run_workspace_scenario(save_name, "selection targets", ws, |ws| {
-                selection_targets_select_the_same_land(ws, save_name)
-            });
+        snapshot["filters"] = run_workspace_scenario(save_name, "filters", ws, |ws| {
+            a_filter_keeps_what_was_asked_for(ws, &localization, save_name)
+        });
         snapshot["box_on_filled_terrain"] =
             run_workspace_scenario(save_name, "box on filled terrain", ws, |ws| {
                 a_box_on_filled_terrain_adds_its_country(ws, save_name)
             });
-        snapshot["most_foreign_building"] =
-            run_workspace_scenario(save_name, "foreign owner cells", ws, |ws| {
-                foreign_owner_cells_hold_the_most_foreign_building(ws, &localization)
-            })
-            .into();
         snapshot["players_scope"] =
             run_workspace_scenario(save_name, "players scope", ws, players_scope);
         snapshot["swatches"] =
             run_workspace_scenario(save_name, "swatches match the map", ws, |ws| {
                 swatches_match_the_map(ws, &localization)
             });
-        snapshot["market_people"] =
-            run_workspace_scenario(save_name, "market people add up", ws, |ws| {
-                market_people_add_up(ws, &localization)
-            });
-        snapshot["players_outside_the_great_powers"] =
-            run_workspace_scenario(save_name, "great powers", ws, |ws| {
-                values::great_powers_follow_the_save(ws, &localization)
-            });
         snapshot["map_names"] = run_workspace_scenario(save_name, "map names", ws, |ws| {
             map_names_are_those_of_the_date(ws, &localization)
         });
-        snapshot["production"] =
-            run_workspace_scenario(save_name, "production matches the markets", ws, |ws| {
-                production_matches_the_markets(ws, &localization)
-            });
         insta::assert_json_snapshot!(snapshot);
 
         run_workspace_scenario(save_name, "profile identity", ws, |ws| {
@@ -158,12 +132,6 @@ fn workspace_scenarios() {
         run_workspace_scenario(save_name, "no name shows a token", ws, |ws| {
             no_name_shows_a_token(ws, &localization)
         });
-        run_workspace_scenario(save_name, "population history is in people", ws, |ws| {
-            population_history_is_in_people(ws, &localization)
-        });
-        run_workspace_scenario(save_name, "insight ties follow keys", ws, |ws| {
-            insight_ties_follow_keys(ws, &localization, save_name)
-        });
         run_workspace_scenario(
             save_name,
             "analytics",
@@ -185,7 +153,13 @@ fn workspace_scenarios() {
         run_workspace_scenario(save_name, "hover stats", ws, |ws| {
             values::hover_stats_follow_the_save(ws, &localization)
         });
+        run_workspace_scenario(save_name, "tables", ws, |ws| {
+            values::tables_follow_the_save(ws, &localization)
+        });
         if save_name == "Poland_1455-01-01.eu5" {
+            run_workspace_scenario(save_name, "records of Poland", ws, |ws| {
+                values::poland_1455_has_its_records(ws, &localization)
+            });
             run_workspace_scenario(
                 save_name,
                 "past owners",
@@ -296,10 +270,10 @@ fn swatches_match_the_map(ws: &mut Eu5Workspace, localization: &Localization) ->
     let painted = painted_colors(ws);
     let swatches: BTreeMap<u32, [u8; 3]> = ws
         .presenter(localization)
-        .calculate_market_insight()
+        .trade_table()
         .markets
         .iter()
-        .map(|row| (row.market.market.key.value(), row.market.color_hex.0))
+        .map(|market| (market.market.key.value(), market.color_hex.0))
         .collect();
     let mut checked_markets = BTreeSet::new();
     for entry in ws.gamestate().locations.iter() {
@@ -321,371 +295,20 @@ fn swatches_match_the_map(ws: &mut Eu5Workspace, localization: &Localization) ->
     })
 }
 
-/// A market's people are the people of every location whose market it is, owned or
-/// not: the count of the profile header. Its unowned people are those of the
-/// locations without an owner. The market insight has a row for each market, and its
-/// scope counts the people of the rows in scope. Returns the counts of markets, so the
-/// snapshot shows what the fixture covers.
-fn market_people_add_up(ws: &mut Eu5Workspace, localization: &Localization) -> serde_json::Value {
-    let gamestate = ws.gamestate();
-    let mut in_market_land = BTreeMap::<u32, (f64, f64)>::new();
-    for entry in gamestate.locations.iter() {
-        let location = entry.location();
-        let Some(market) = location.market else {
-            continue;
-        };
-        let people = gamestate.location_population(location);
-        let (all, unowned) = in_market_land.entry(market.value()).or_default();
-        *all += people;
-        if location.owner.is_dummy() {
-            *unowned += people;
-        }
-    }
-
-    let insight = ws.presenter(localization).calculate_market_insight();
-    let rows = insight.people;
-    let ids: BTreeSet<u32> = rows
-        .iter()
-        .map(|row| row.market.market.key.value())
-        .collect();
-    assert_eq!(ids.len(), rows.len(), "a market has one row");
-    assert!(rows.iter().all(|row| row.in_scope));
-    assert_eq!(insight.scope.market_count as usize, rows.len());
-    for row in &rows {
-        let id = row.market.market.key.value();
-        let (all, unowned) = in_market_land.remove(&id).unwrap_or_default();
-        assert_eq!(row.people.by_type.total(), row.people.total);
-        assert_eq!(f64::from(row.people.total), all, "market {id}");
-        assert_eq!(f64::from(row.people.unowned), unowned, "market {id}");
-    }
-    assert!(in_market_land.is_empty(), "markets without a row");
-    let people: u64 = rows.iter().map(|row| u64::from(row.people.total)).sum();
-    assert_eq!(u64::from(insight.scope.population), people);
-
-    // A profile takes time, so a sample of the markets is enough.
-    let presenter = ws.presenter(localization);
-    for row in rows.iter().step_by(10) {
-        let profile = presenter
-            .market_profile(MarketId::new(row.market.market.key.value()))
-            .expect("a market with a row has a profile");
-        assert_eq!(profile.people, row.people);
-        assert_eq!(
-            profile.people.total,
-            profile.header.headline.total_population
-        );
-        assert_eq!(profile.ranks, row.ranks);
-        assert_eq!(profile.cohort as usize, rows.len());
-
-        // A rank counts the markets above, and a tie the markets with the same value.
-        let check = |rank: eu5app::entity_profile::Rank,
-                     value: &dyn Fn(&MarketPeopleRow) -> f64| {
-            let own = value(row);
-            let above = rows.iter().filter(|r| value(r) > own).count();
-            let tied = rows.iter().filter(|r| value(r) == own).count();
-            assert_eq!(rank.rank as usize, above + 1);
-            assert_eq!(rank.tied as usize, tied);
-            rank.tied
-        };
-        check(row.ranks.people, &|r| f64::from(r.people.total));
-        check(row.ranks.market_value, &|r| r.market_value);
-        check(row.ranks.value_per_million, &|r| r.value_per_million);
-        for t in 0..8 {
-            check(row.ranks.type_shares[t], &|r| r.people.shares()[t]);
-        }
-    }
-
-    // A country's land scopes the markets centered in it.
-    let selected = find_owned_location(ws).map(|location| {
-        ws.change_selection(SelectionOp::Replace, countries_at(ws, location));
-        let insight = ws.presenter(localization).calculate_market_insight();
-        assert_eq!(insight.people.len(), rows.len());
-        let in_scope: Vec<_> = insight.people.iter().filter(|row| row.in_scope).collect();
-        assert_eq!(insight.scope.market_count as usize, in_scope.len());
-        let population: u32 = in_scope.iter().map(|row| row.people.total).sum();
-        assert_eq!(insight.scope.population, population);
-        ws.clear_selection();
-        in_scope.len()
-    });
-
-    serde_json::json!({
-        "markets": rows.len(),
-        "markets_with_unowned": rows.iter().filter(|row| row.people.unowned > 0).count(),
-        "markets_of_a_country": selected,
-        // Every row, so the largest tie is not missed between samples.
-        "largest_share_tie": rows
-            .iter()
-            .flat_map(|row| row.ranks.type_shares)
-            .map(|rank| rank.tied)
-            .max(),
-    })
-}
-
-/// The goods that each country records it made add up, source by source, to
-/// what the markets record; profiles rank as the tables do; and a selection
-/// scopes the markets.
-fn production_matches_the_markets(
-    ws: &mut Eu5Workspace,
-    localization: &Localization,
-) -> serde_json::Value {
-    let insight = ws.presenter(localization).calculate_production_insight();
-    let patch = &ws.gamestate().metadata.version;
-    assert_eq!(
-        insight.goods.recorded,
-        (patch.major, patch.minor) >= (1, 3),
-        "patches from 1.3 record production by country and by source"
-    );
-    if !insight.goods.recorded {
-        return serde_json::json!({ "recorded": false });
-    }
-    assert_eq!(insight.scope, ProductionScope::World);
-    let world = &insight.goods;
-
-    // The base production of a market is made by its unemployed peasants at
-    // one rate per good, which is why a country's base production is split
-    // between owners by their peasants.
-    let gamestate = ws.gamestate();
-    let mut market_unemployed: BTreeMap<u32, f64> = BTreeMap::new();
-    for entry in gamestate.locations.iter() {
-        let location = entry.location();
-        if let (Some(market), Some(stats)) = (location.market, &location.population.pop_stats) {
-            *market_unemployed.entry(market.value()).or_default() += stats.peasants.unemployed;
-        }
-    }
-    let mut clay_rates: Vec<f64> = Vec::new();
-    for (market_id, market) in gamestate.market_manager.database.iter() {
-        let unemployed = market_unemployed
-            .get(&market_id.value())
-            .copied()
-            .unwrap_or(0.0);
-        let clay = market
-            .goods
-            .iter()
-            .filter(|good| good.good.to_str() == "clay")
-            .flat_map(|good| good.production_supplied.iter())
-            .find(|(source, _)| source.to_str() == "Base")
-            .map_or(0.0, |(_, amount)| *amount);
-        if clay > 0.1 && unemployed > 10.0 {
-            clay_rates.push(clay / unemployed);
-        }
-    }
-    clay_rates.sort_by(f64::total_cmp);
-    let median = clay_rates[clay_rates.len() / 2];
-    let within = clay_rates
-        .iter()
-        .filter(|&&rate| (rate / median - 1.0).abs() <= 0.05)
-        .count();
-    assert!(
-        within * 100 >= clay_rates.len() * 95,
-        "base production follows unemployed peasants: {within} of {} markets",
-        clay_rates.len()
-    );
-
-    // Each good: the countries' records add up to the markets' records of
-    // each source, within each source's own amount. Land that changed hands
-    // last month moves a few units between them, and between raw materials
-    // and buildings.
-    let presenter = ws.presenter(localization);
-    let mut producer_rows = 0;
-    let mut country_places: BTreeMap<String, Vec<u32>> = BTreeMap::new();
-    let mut market_places: BTreeMap<String, Vec<u32>> = BTreeMap::new();
-    for good in &world.goods {
-        let key = &good.good.key;
-        let data = presenter.calculate_good_production(
-            presenter
-                .production_good(key)
-                .expect("a good that was made has producers"),
-        );
-        assert_eq!(data.selection, None, "nothing is selected");
-        let mut made = [0.0; 3];
-        for row in &data.producers {
-            made[0] += row.rgo;
-            made[1] += row.buildings;
-            made[2] += row.base;
-        }
-        let recorded = [data.rgo_units, data.building_units, data.base_units];
-        for (source, (made, recorded)) in ["RGO", "buildings", "base"]
-            .into_iter()
-            .zip(made.into_iter().zip(recorded))
-        {
-            assert!(
-                (made - recorded).abs() <= recorded * 0.02 + 3.0,
-                "{key}: the countries made {made} from {source}, the markets record {recorded}"
-            );
-        }
-        producer_rows += data.producers.len();
-        country_places.insert(
-            key.clone(),
-            data.producers
-                .iter()
-                .map(|row| row.country.country.key.value())
-                .collect(),
-        );
-        market_places.insert(
-            key.clone(),
-            data.markets
-                .iter()
-                .map(|row| row.market.market.key.value())
-                .collect(),
-        );
-    }
-
-    // Countries valued at the markets' average prices add up to what the
-    // markets made at their own prices.
-    let market_value: f64 = insight.countries.iter().map(|row| row.market_value).sum();
-    assert!((market_value / world.world_market_value - 1.0).abs() <= 0.01);
-
-    // A country without land makes the goods of the buildings it owns.
-    let landed: FnvHashSet<CountryId> = gamestate
-        .locations
-        .iter()
-        .filter_map(|entry| entry.location().owner.real_id())
-        .map(|owner| owner.country_id())
-        .collect();
-    let producers: BTreeSet<u32> = insight
-        .countries
-        .iter()
-        .map(|row| row.country.country.key.value())
-        .collect();
-    for building in gamestate.building_manager.database.iter() {
-        let Some(idx) = gamestate.countries.get(building.owner) else {
-            continue;
-        };
-        let made = gamestate
-            .countries
-            .index(idx)
-            .data()
-            .and_then(|country| country.last_month_produced)
-            .is_some_and(|goods| goods.iter().any(|(_, units)| *units > 0.0));
-        if made && !landed.contains(&building.owner) {
-            assert!(producers.contains(&idx.value()), "{building:?} owner");
-        }
-    }
-
-    // The profiles of the top country and the top market rank them first, and
-    // rank them among the makers of each good where the good's tables place
-    // them.
-    let top = &insight.countries[0];
-    let idx = ws
-        .country_idx(top.country.country.key.value())
-        .expect("a row has a country");
-    let profile = presenter.calculate_country_production(idx);
-    assert_eq!(profile.rank, 1);
-    assert_eq!(profile.producer_count as usize, insight.countries.len());
-    for good in &profile.goods {
-        let places = &country_places[&good.good.key];
-        let place = places.iter().position(|&key| key == idx.value());
-        // Tied makers, itself among them, share a rank in any order.
-        let first = good.rank as usize - 1;
-        assert!(
-            place.is_some_and(|place| (first..first + good.tied as usize).contains(&place)),
-            "{}: rank {} with {} tied, at {place:?}",
-            good.good.key,
-            good.rank,
-            good.tied
-        );
-        assert_eq!(good.producer_count as usize, places.len());
-    }
-    let top_market = &insight.markets[0];
-    let market = presenter
-        .calculate_market_production(MarketId::new(top_market.market.market.key.value()))
-        .expect("a row has a market");
-    assert_eq!(market.rank, 1);
-    assert_eq!(market.producer_count as usize, insight.markets.len());
-    for good in &market.goods {
-        let places = &market_places[&good.good.key];
-        let place = places
-            .iter()
-            .position(|&key| key == top_market.market.market.key.value());
-        let first = good.rank as usize - 1;
-        assert!(
-            place.is_some_and(|place| (first..first + good.tied as usize).contains(&place)),
-            "{}: rank {} with {} tied, at {place:?}",
-            good.good.key,
-            good.rank,
-            good.tied
-        );
-    }
-
-    // A country is its own production, and the makers of its top good mark
-    // it.
-    let location = find_owned_location(ws).expect("a recorded save has an owner");
-    ws.change_selection(SelectionOp::Replace, countries_at(ws, location));
-    let presenter = ws.presenter(localization);
-    let scoped = presenter.calculate_production_insight();
-    assert_eq!(scoped.scope, ProductionScope::Countries);
-    let [country] = scoped.countries.as_slice() else {
-        panic!("one country is selected");
-    };
-    let good = &scoped.goods.goods[0];
-    let data = presenter.calculate_good_production(
-        presenter
-            .production_good(&good.good.key)
-            .expect("a good that was made has producers"),
-    );
-    let marked: Vec<_> = data.producers.iter().filter(|row| row.selected).collect();
-    assert_eq!(marked.len(), 1);
-    assert_eq!(marked[0].country.country.key, country.country.country.key);
-    assert!(data.markets.iter().all(|row| !row.selected));
-    // A country's goods cross markets, so it has no one market price.
-    let selection = data.selection.expect("the country made the good");
-    assert_eq!(selection.scope, ProductionScope::Countries);
-    assert_eq!(selection.market_price, None);
-
-    // A market is what was made in it, and the makers of its top good mark
-    // it.
-    let (market_id, _) = find_owned_market_anchor(ws).expect("a recorded save has a market");
-    ws.change_selection(SelectionOp::Replace, SelectionSet::Markets(vec![market_id]));
-    let presenter = ws.presenter(localization);
-    let scoped = presenter.calculate_production_insight();
-    assert_eq!(scoped.scope, ProductionScope::Markets);
-    let [market] = scoped.markets.as_slice() else {
-        panic!("one market is selected");
-    };
-    assert_eq!(market.market.market.key.value(), market_id.value());
-    let good = &scoped.goods.goods[0];
-    let data = presenter.calculate_good_production(
-        presenter
-            .production_good(&good.good.key)
-            .expect("a good that was made has producers"),
-    );
-    let marked: Vec<u32> = data
-        .markets
-        .iter()
-        .filter(|row| row.selected)
-        .map(|row| row.market.market.key.value())
-        .collect();
-    assert_eq!(marked, vec![market_id.value()]);
-    assert!(data.producers.iter().all(|row| !row.selected));
-    ws.clear_selection();
-
-    serde_json::json!({
-        "goods": world.goods.len(),
-        "producers": insight.countries.len(),
-        "markets": insight.markets.len(),
-        "producer_rows": producer_rows,
-        "world_base_value": world.world_base_value.round(),
-        "world_market_value": world.world_market_value.round(),
-    })
-}
-
 /// The profile follows the selection: a market selected through the location
 /// at its center, a country, and a focused location, in each map mode. Markets
 /// have no history, so a market scope stays on a past date.
 fn profile_identity_follows_the_selection(ws: &mut Eu5Workspace, localization: &Localization) {
     use eu5app::entity_profile::ActiveProfileIdentity;
     let (market_id, anchor) = find_owned_market_anchor(ws).expect("an owned market center");
-    let header = ws
-        .presenter(localization)
-        .market_profile(market_id)
-        .unwrap()
-        .header;
-    assert_eq!(header.anchor_location_idx, anchor.value());
+    let market = FilterSubject::Market(market_id);
+    let country = FilterSubject::Country(ws.country_at(anchor).unwrap());
     let identity = |ws: &Eu5Workspace| ws.presenter(localization).active_profile_identity();
 
     for mode in [MapMode::Political, MapMode::Markets, MapMode::Population] {
         ws.clear_selection();
         ws.set_map_mode(mode);
-        ws.change_selection(SelectionOp::Replace, markets_at(ws, anchor));
+        ws.change_filter(SelectionOp::Replace, vec![market]);
         assert!(matches!(
             identity(ws),
             Some(ActiveProfileIdentity::Market { market })
@@ -705,7 +328,7 @@ fn profile_identity_follows_the_selection(ws: &mut Eu5Workspace, localization: &
 
     ws.clear_selection();
     ws.set_map_mode(MapMode::Political);
-    ws.change_selection(SelectionOp::Replace, countries_at(ws, anchor));
+    ws.change_filter(SelectionOp::Replace, vec![country]);
     assert!(matches!(
         identity(ws),
         Some(ActiveProfileIdentity::Country { .. })
@@ -717,16 +340,25 @@ fn profile_identity_follows_the_selection(ws: &mut Eu5Workspace, localization: &
             if location.key.value() == anchor.value()
     ));
 
+    // The country stays the scope of a focus in the markets mode.
+    ws.set_map_mode(MapMode::Markets);
+    ws.change_filter(SelectionOp::Replace, vec![country]);
+    ws.set_focused_location(anchor);
+    ws.clear_focus_or_selection();
+    assert!(matches!(
+        identity(ws),
+        Some(ActiveProfileIdentity::Country { .. })
+    ));
+
     ws.clear_selection();
     ws.set_map_mode(MapMode::Markets);
-    ws.change_selection(SelectionOp::Replace, markets_at(ws, anchor));
+    ws.change_filter(SelectionOp::Replace, vec![market]);
     let summary = ws.timeline_summary();
     for date in [summary.start, summary.end] {
         ws.set_timeline_date(date);
-        assert_eq!(
-            ws.derived_entity_kind(),
-            Some(EntityKind::Market),
-            "{date:?} keeps the market scope"
+        assert!(
+            matches!(identity(ws), Some(ActiveProfileIdentity::Market { .. })),
+            "{date:?} keeps the market"
         );
     }
 }
@@ -851,180 +483,159 @@ fn incremental_timeline_steps_match_a_full_repaint(ws: &mut Eu5Workspace, save_n
     );
 }
 
-/// The selection's target selects the same land again, for each kind of target.
-/// The result goes in the snapshot, so a save that stops covering a case shows
-/// in the diff.
-fn selection_targets_select_the_same_land(
+/// A filter is what was asked for, in each kind of part, and the next save gets the same.
+/// The land that it has is checked against the owners and markets of the save. The result goes
+/// in the snapshot, so a save that stops covering a case shows in the diff.
+fn a_filter_keeps_what_was_asked_for(
     ws: &mut Eu5Workspace,
+    localization: &Localization,
     save_name: &str,
 ) -> serde_json::Value {
-    let replace_restores =
-        |ws: &mut Eu5Workspace, what: &str| target_selects_the_same_land(ws, save_name, what);
-
-    // The three countries and the three markets with the most land.
-    let mut country_land: BTreeMap<u32, usize> = BTreeMap::new();
-    let mut market_land: BTreeMap<u32, usize> = BTreeMap::new();
-    for entry in ws.gamestate().locations.iter() {
-        let info = ws.location_info(entry.idx());
-        if let Some(owner) = info.owner {
-            *country_land.entry(owner.country_id().value()).or_default() += 1;
-        }
-        if let Some(market) = info.market {
-            *market_land.entry(market.value()).or_default() += 1;
-        }
-    }
-    let largest = |land: BTreeMap<u32, usize>| {
-        let mut land: Vec<_> = land.into_iter().collect();
-        land.sort_by_key(|&(id, count)| (std::cmp::Reverse(count), id));
-        let mut ids: Vec<_> = land.into_iter().take(3).map(|(id, _)| id).collect();
-        assert_eq!(ids.len(), 3, "{save_name}: three entities hold land");
-        ids.sort_unstable();
-        ids
+    use FilterPart::{Exclude, Include};
+    use FilterSubject::{Country, Location, Market};
+    let land_of = |ws: &Eu5Workspace, is_in: &dyn Fn(LocationIdx) -> bool| -> FxHashSet<_> {
+        let locations = ws.gamestate().locations.iter().map(|entry| entry.idx());
+        locations.filter(|&idx| is_in(idx)).collect()
     };
-    let owners: Vec<_> = largest(country_land)
-        .into_iter()
-        .map(CountryId::new)
-        .collect();
-    let mut countries: Vec<_> = owners
-        .iter()
-        .map(|&id| ws.gamestate().countries.get(id).unwrap())
-        .collect();
-    countries.sort_unstable_by_key(|idx| idx.value());
-    let markets: Vec<_> = largest(market_land)
-        .into_iter()
-        .map(MarketId::new)
-        .collect();
+    let owner = |ws: &Eu5Workspace, idx| ws.owner_at_timeline_date(idx).real_id();
+    let market_of = |ws: &Eu5Workspace, idx| ws.gamestate().locations.index(idx).location().market;
+    let check = |ws: &mut Eu5Workspace, parts: &[FilterPart<FilterSubject>], land: FxHashSet<_>| {
+        assert_eq!(ws.selection_state().filter().parts(), parts, "{save_name}");
+        assert_eq!(
+            ws.selection_state().selected_locations(),
+            &land,
+            "{save_name}: {parts:?}"
+        );
+        let lasting = ws.lasting_filter();
+        ws.clear_selection();
+        ws.restore_filter(lasting);
+        assert_eq!(
+            ws.selection_state().filter().parts(),
+            parts,
+            "{save_name}: next save"
+        );
+        assert_eq!(ws.selection_state().selected_locations(), &land);
+    };
 
-    let set = SelectionSet::Countries(countries.clone());
-    ws.change_selection(SelectionOp::Replace, set.clone());
-    let land: FnvHashSet<_> = owners
-        .iter()
-        .flat_map(|&id| land_on_timeline_date(ws, id))
-        .collect();
-    assert_eq!(ws.selection_state().selected_locations(), &land);
-    let groups = ws.subject_land_groups().groups;
-    assert_eq!(groups.len(), owners.len(), "each country is framed alone");
-    assert_eq!(
-        replace_restores(ws, "countries"),
-        SelectionTarget::Set(set.clone())
-    );
-
-    // A step through the markets mode does not make the countries a set of locations.
-    ws.set_map_mode(MapMode::Markets);
-    ws.change_selection(SelectionOp::Add, SelectionSet::Locations(Vec::new()));
-    ws.set_map_mode(MapMode::Political);
-    assert_eq!(
-        replace_restores(ws, "countries after markets"),
-        SelectionTarget::Set(set)
-    );
-
-    // Part of a country is its locations.
-    let one = *land_on_timeline_date(ws, owners[0]).iter().next().unwrap();
-    ws.change_selection(SelectionOp::Remove, SelectionSet::Locations(vec![one]));
-    let target = replace_restores(ws, "part of a country");
-    assert!(matches!(
-        target,
-        SelectionTarget::Set(SelectionSet::Locations(_))
-    ));
-
-    // A market carries by the id of its center location.
-    for &market in &markets {
-        let center = ws.market_center_id(market).unwrap();
-        assert_eq!(ws.market_at_center_id(center), Some(market));
+    // The largest country, and a market that has some of its land and land of others.
+    let mut held: BTreeMap<_, usize> = BTreeMap::new();
+    for idx in land_of(ws, &|_| true) {
+        if let Some(owner) = owner(ws, idx) {
+            *held.entry(owner).or_default() += 1;
+        }
     }
-    ws.set_map_mode(MapMode::Markets);
-    let set = SelectionSet::Markets(markets);
-    ws.change_selection(SelectionOp::Replace, set.clone());
-    assert_eq!(replace_restores(ws, "markets"), SelectionTarget::Set(set));
-    ws.set_map_mode(MapMode::Political);
+    let (&country, _) = held.iter().max_by_key(|(_, count)| **count).unwrap();
+    let own = land_of(ws, &|idx| owner(ws, idx) == Some(country));
+    let others = land_of(ws, &|idx| owner(ws, idx).is_some_and(|id| id != country));
+    let shared: BTreeSet<_> = others
+        .iter()
+        .filter_map(|&idx| market_of(ws, idx))
+        .collect();
+    let mut one = own
+        .iter()
+        .filter(|&&idx| market_of(ws, idx).is_some_and(|x| shared.contains(&x)));
+    let one = *one.next().expect("a market reaches past the borders");
+    let market = market_of(ws, one).unwrap();
 
-    ws.clear_selection();
-    ws.select_players();
-    // Only some saves have players, so the snapshot shows if this ran.
-    let players = ws.selection_state().preset().is_some();
-    if players {
-        assert_eq!(replace_restores(ws, "players"), SelectionTarget::Players);
-    }
+    ws.change_filter(SelectionOp::Replace, vec![Country(country)]);
+    ws.change_filter(SelectionOp::Add, vec![Market(market)]);
+    ws.change_filter(SelectionOp::Remove, vec![Location(one)]);
+    let parts = [
+        Include(Country(country)),
+        Include(Market(market)),
+        Exclude(Location(one)),
+    ];
+    let land = land_of(ws, &|idx| {
+        idx != one && (owner(ws, idx) == Some(country) || market_of(ws, idx) == Some(market))
+    });
+    check(ws, &parts, land);
 
-    // A step keeps a focus on land that has no owner at the start. A replace
-    // with the target, then a focus inside it, gives the same focus again.
+    // Two halves of a country are the country, and a box over the rest of it takes all of it out.
+    let (half, rest): (Vec<_>, Vec<_>) = own.iter().partition(|idx| idx.value() % 2 == 0);
+    ws.change_area(SelectionOp::Replace, half);
+    let halved = ws.selection_state().filter().parts();
+    assert!(!halved.contains(&Include(Country(country))));
+    ws.change_area(SelectionOp::Add, rest);
+    check(ws, &[Include(Country(country))], own.clone());
+    ws.change_area(SelectionOp::Remove, own.iter().copied().skip(1).collect());
+    ws.change_area(SelectionOp::Remove, own.iter().copied().take(1).collect());
+    assert_eq!(ws.selection_state().filter().parts(), []);
+
+    // A focus stays on land that nobody owned at the start.
     let summary = ws.timeline_summary();
-    let mut focus_on_unowned_land = false;
-    if summary.available {
+    let settled = summary.available.then(|| {
         ws.set_timeline_date(summary.start);
-        let unowned: FnvHashSet<_> = ws
-            .gamestate()
-            .locations
-            .iter()
-            .map(|entry| entry.idx())
-            .filter(|&idx| ws.owner_at_timeline_date(idx).is_dummy())
-            .collect();
+        let unowned = land_of(ws, &|idx| owner(ws, idx).is_none());
         ws.set_timeline_date(summary.end);
-        let candidates: Vec<_> = ws
-            .gamestate()
-            .locations
-            .iter()
-            .filter(|entry| unowned.contains(&entry.idx()))
-            .filter_map(|entry| {
-                let country = ws.gamestate().countries.get(entry.location().owner)?;
-                Some((entry.idx(), country))
-            })
-            .collect();
-        // A location in the country's land on the map.
-        let found = candidates.into_iter().find(|&(location, country)| {
-            ws.change_selection(SelectionOp::Replace, SelectionSet::Countries(vec![country]));
-            ws.selection_state().contains(location)
-        });
-        if let Some((location, _)) = found {
-            ws.focus_in_selection(location);
-            ws.set_timeline_date(summary.start);
-            if ws.selection_state().focused_location() == Some(location) {
-                focus_on_unowned_land = true;
-                replace_restores(ws, "a focus on unowned land");
-                ws.focus_in_selection(location);
-                assert_eq!(
-                    ws.selection_state().focused_location(),
-                    Some(location),
-                    "{save_name}: a focus on unowned land comes back"
-                );
+        unowned.into_iter().find(|&idx| owner(ws, idx).is_some())
+    });
+    let settled = settled.flatten();
+    if let Some(location) = settled {
+        let country = Country(owner(ws, location).unwrap());
+        let parts = [Include(country), Exclude(Location(location))];
+        ws.change_filter(SelectionOp::Replace, vec![country]);
+        ws.change_filter(SelectionOp::Remove, vec![Location(location)]);
+        let lasting = ws.lasting_filter();
+        ws.set_focused_location(location);
+        ws.set_timeline_date(summary.start);
+        assert_eq!(ws.selection_state().focused_location(), Some(location));
+        assert!(!ws.selection_state().contains(location));
+        assert_eq!(ws.selection_state().filter().parts(), &parts[..1]);
+        // The next save can open on a date when the exclusion does nothing.
+        ws.restore_filter(lasting);
+        assert_eq!(ws.selection_state().filter().parts(), parts);
+        ws.set_timeline_date(summary.end);
+    }
+
+    // A country that is gone is still the same one, also on a date without land.
+    let mut gone = BTreeMap::new();
+    let every = (summary.change_dates.len() / 20).max(1);
+    for &date in summary.change_dates.iter().step_by(every) {
+        ws.set_timeline_date(date);
+        for idx in land_of(ws, &|_| true) {
+            let country = ws.country_at(idx);
+            if let Some(id) = country.filter(|&id| ws.gamestate().countries.get(id).is_none()) {
+                gone.entry(id).or_insert(date);
             }
         }
     }
-
-    // A removal that takes out the last followed country leaves nothing.
-    ws.set_timeline_date(summary.end);
-    let landless = ws.gamestate().countries.iter().find_map(|entry| {
-        entry.data()?;
-        let ids = ws.lineage_ids(entry.idx());
-        land_of_ids(ws, &ids).0.is_empty().then_some(entry.idx())
-    });
-    if let Some(landless) = landless {
-        let both = vec![landless, countries[0]];
+    if let Some((&country, &date)) = gone.first_key_value() {
+        // What the figures leave out with it is what they have with it alone.
+        ws.set_timeline_date(date);
+        ws.change_filter(SelectionOp::Replace, vec![Country(country)]);
+        let with = ws.scope();
+        assert_eq!(with.kind, ScopeKind::Locations, "it has no row to remove");
         ws.clear_selection();
-        ws.change_selection(SelectionOp::Add, SelectionSet::Countries(vec![landless]));
-        ws.change_selection(SelectionOp::Remove, SelectionSet::Countries(both));
-        assert!(
-            ws.selection_state().is_empty(),
-            "{save_name}: removing every selected country leaves nothing"
-        );
+        ws.change_filter(SelectionOp::Remove, vec![Country(country)]);
+        let locations = ws.presenter(localization).location_table().location;
+        for ((with, without), idx) in with.mask.iter().zip(ws.scope().mask).zip(locations) {
+            let is_land = ws.location_terrain(LocationIdx::new(idx)).is_passable();
+            assert!(!is_land || with + without == 1, "{save_name}: {idx}");
+        }
     }
+    ws.set_timeline_date(summary.end);
+    for &gone in gone.keys() {
+        ws.change_filter(SelectionOp::Replace, vec![Country(country)]);
+        ws.change_filter(SelectionOp::Add, vec![Country(gone)]);
+        ws.change_filter(SelectionOp::Remove, vec![Country(country)]);
+        check(ws, &[Include(Country(gone))], FxHashSet::default());
+    }
+
     serde_json::json!({
-        "players": players,
-        "focus_on_unowned_land": focus_on_unowned_land,
-        "remove_with_a_landless_country": landless.is_some(),
+        "focus_on_unowned_land": settled.is_some(),
+        "gone_countries": gone.len(),
     })
 }
 
 /// Players is the land of the countries that people play, without the land
-/// of their subjects. In the markets mode, Players stays those countries
-/// through a focus and Esc.
+/// of their subjects.
 fn players_scope(ws: &mut Eu5Workspace) -> serde_json::Value {
     let owner = |ws: &Eu5Workspace, idx: LocationIdx| {
         let id = ws.owner_at_timeline_date(idx).real_id()?;
         ws.gamestate().countries.get(id.country_id())
     };
     ws.clear_selection();
-    ws.select_players();
+    ws.change_filter(SelectionOp::Replace, vec![FilterSubject::Players]);
     let played: BTreeSet<_> = ws.players().map(|p| p.country).collect();
     let owners: BTreeSet<_> = ws
         .selection_state()
@@ -1057,55 +668,20 @@ fn players_scope(ws: &mut Eu5Workspace) -> serde_json::Value {
         .filter(|c| subjects.contains(c))
         .collect();
 
-    ws.set_map_mode(MapMode::Markets);
-    ws.select_players();
-    let first = ws.selection_state().selected_locations().iter().next();
-    if let Some(&location) = first {
-        ws.focus_in_selection(location);
-        assert_players_followed(ws, "focus");
-        ws.clear_focus_or_selection();
-        assert_players_followed(ws, "clear focus");
-
-        // An Alt-click on a market outside the players' land changes nothing.
-        let selection = ws.selection_state();
-        let market_of = |idx| ws.location_info(idx).market;
-        let held: BTreeSet<_> = selection
-            .selected_locations()
-            .iter()
-            .filter_map(|&idx| market_of(idx))
-            .collect();
-        let outside = ws
-            .gamestate()
-            .locations
-            .iter()
-            .filter_map(|entry| market_of(entry.idx()))
-            .find(|market| !held.contains(market));
-        if let Some(market) = outside {
-            ws.change_selection(SelectionOp::Remove, SelectionSet::Markets(vec![market]));
-            assert_players_followed(ws, "remove a market outside");
-        }
+    // A player taken out stays out, and is one of the players again when added.
+    if let [first, _, ..] = Vec::from_iter(&played)[..] {
+        let first = ws.gamestate().countries.index(*first).id().real_id();
+        let first = FilterSubject::Country(first.unwrap());
+        ws.change_filter(SelectionOp::Remove, vec![first]);
+        assert!(!ws.selection_state().filter().is_players());
+        assert_eq!(ws.scope().countries.len(), played.len() - 1);
+        ws.change_filter(SelectionOp::Add, vec![first]);
+        assert!(ws.selection_state().filter().is_players());
     }
-    ws.set_map_mode(MapMode::Political);
-    ws.clear_selection();
     serde_json::json!({
         "players": played.len(),
         "landed_subjects": landed_subjects.len(),
     })
-}
-
-fn assert_players_followed(ws: &Eu5Workspace, step: &str) {
-    let selection = ws.selection_state();
-    assert_eq!(selection.preset(), Some(SelectionPreset::Players), "{step}");
-    for player in ws.players() {
-        let id = ws
-            .gamestate()
-            .countries
-            .index(player.country)
-            .id()
-            .real_id();
-        let followed = id.is_some_and(|id| selection.followed().contains(&id));
-        assert!(followed, "{step}: a player is followed");
-    }
 }
 
 /// A box on filled terrain, as from a Shift-click, covers the country it
@@ -1124,8 +700,7 @@ fn a_box_on_filled_terrain_adds_its_country(
         .iter()
         .map(|entry| entry.idx())
         .find(|&idx| {
-            ws.owner_at_timeline_date(idx).real_id().is_none()
-                && ws.location_info(idx).owner.is_some()
+            ws.owner_at_timeline_date(idx).real_id().is_none() && ws.country_at(idx).is_some()
         });
     let Some(filled) = filled else {
         return false.into();
@@ -1145,14 +720,11 @@ fn a_box_on_filled_terrain_adds_its_country(
         .map(|&gpu| LocationIdx::new(location_ids[gpu].value()))
         .collect();
 
-    ws.change_selection(SelectionOp::Add, SelectionSet::Locations(area_locations));
-    let owner = ws.location_info(filled).owner.unwrap();
-    let country = ws.gamestate().countries.get(owner.country_id());
+    ws.change_area(SelectionOp::Add, area_locations);
+    let country = FilterSubject::Country(ws.country_at(filled).unwrap());
     assert_eq!(
-        ws.selection_target(),
-        Some(SelectionTarget::Set(SelectionSet::Countries(
-            country.into_iter().collect()
-        ))),
+        ws.selection_state().filter().parts(),
+        [FilterPart::Include(country)],
         "{save_name}: a box on filled terrain adds the country around it"
     );
     let flags = ws.location_arrays().buffers().state_flags();
@@ -1199,8 +771,8 @@ fn impassable_fill_matches_the_game(ws: &mut Eu5Workspace) {
 
     // Wasteland between countries is in a selection that has all of them.
     let mamluks = ws.owner_at_timeline_date(location("cairo"));
-    let mamluks = game.countries.get(mamluks).unwrap();
-    let all = game.countries.iter().map(|entry| entry.idx()).collect();
+    let mamluks = FilterSubject::Country(mamluks.real_id().unwrap());
+    let all = game.locations.iter().map(|entry| entry.idx()).collect();
     let picked_wasteland = |ws: &Eu5Workspace| {
         let buffers = ws.location_arrays().buffers();
         (buffers.location_ids().iter().zip(buffers.state_flags()))
@@ -1208,49 +780,17 @@ fn impassable_fill_matches_the_game(ws: &mut Eu5Workspace) {
             .filter(|(id, _)| colors.get(&LocationIdx::new(id.value())) == Some(&grey))
             .count()
     };
-    ws.change_selection(SelectionOp::Replace, SelectionSet::Countries(all));
+    ws.change_area(SelectionOp::Replace, all);
     let between_all = picked_wasteland(ws);
-    ws.change_selection(SelectionOp::Remove, SelectionSet::Countries(vec![mamluks]));
+    ws.change_filter(SelectionOp::Remove, vec![mamluks]);
     let between_others = picked_wasteland(ws);
-    ws.change_selection(SelectionOp::Replace, SelectionSet::Countries(vec![mamluks]));
+    ws.change_filter(SelectionOp::Replace, vec![mamluks]);
     assert!(between_all > between_others && between_others > 0);
     assert_eq!(picked_wasteland(ws), 0);
 }
 
-/// Replace with the selection's target and check that the land is the same.
-fn target_selects_the_same_land(
-    ws: &mut Eu5Workspace,
-    save_name: &str,
-    what: &str,
-) -> SelectionTarget {
-    let land = ws.selection_state().selected_locations().clone();
-    let target = ws.selection_target().expect("a selection has a target");
-    ws.clear_selection();
-    match target.clone() {
-        SelectionTarget::Players => ws.select_players(),
-        SelectionTarget::Set(set) => ws.change_selection(SelectionOp::Replace, set),
-    };
-    assert_eq!(
-        ws.selection_state().selected_locations(),
-        &land,
-        "{save_name}: {what} selects the same land again"
-    );
-    target
-}
-
-/// The country that owns `location` on the timeline date.
-fn countries_at(ws: &Eu5Workspace, location: LocationIdx) -> SelectionSet {
-    let owner = ws.owner_at_timeline_date(location);
-    SelectionSet::Countries(ws.gamestate().countries.get(owner).into_iter().collect())
-}
-
-/// The market of `location`.
-fn markets_at(ws: &Eu5Workspace, location: LocationIdx) -> SelectionSet {
-    SelectionSet::Markets(ws.location_info(location).market.into_iter().collect())
-}
-
 /// The locations a country owns on the timeline date.
-fn land_on_timeline_date(ws: &Eu5Workspace, country: CountryId) -> FnvHashSet<LocationIdx> {
+fn land_on_timeline_date(ws: &Eu5Workspace, country: CountryId) -> FxHashSet<LocationIdx> {
     ws.gamestate()
         .locations
         .iter()
@@ -1305,10 +845,8 @@ fn country_selection_follows_the_timeline(
     let country = CountryId::new(country);
     let country_idx = ws.gamestate().countries.get(country).unwrap();
 
-    ws.change_selection(
-        SelectionOp::Replace,
-        SelectionSet::Countries(vec![country_idx]),
-    );
+    let subject = FilterSubject::Country(country.real_id().unwrap());
+    ws.change_filter(SelectionOp::Replace, vec![subject]);
     let live = ws.selection_state().selected_locations().clone();
     assert_eq!(live, land_on_timeline_date(ws, country));
     assert_eq!(profile_country(ws), Some(country_idx.value()));
@@ -1368,8 +906,8 @@ fn country_selection_follows_the_timeline(
 }
 
 /// The land of each id on the timeline date, and how many of the ids hold land.
-fn land_of_ids(ws: &Eu5Workspace, ids: &[CountryId]) -> (FnvHashSet<LocationIdx>, usize) {
-    let mut land = FnvHashSet::default();
+fn land_of_ids(ws: &Eu5Workspace, ids: &[CountryId]) -> (FxHashSet<LocationIdx>, usize) {
+    let mut land = FxHashSet::default();
     let mut holders = 0;
     for &id in ids {
         let held = land_on_timeline_date(ws, id);
@@ -1429,21 +967,22 @@ fn returning_countries_stay_one_country(
     let (mut one_id_dates, mut two_id_dates) = (0, 0);
     for (country, _, ids) in &returning {
         let country = *country;
+        let id = ws.gamestate().countries.index(country).id().real_id();
+        let subject = FilterSubject::Country(id.unwrap());
         let mut one_id_date = None;
         let mut no_land_date = None;
         for &date in &dates {
             ws.set_timeline_date(date);
             ws.clear_selection();
             let (land, holders) = land_of_ids(ws, ids);
-            ws.change_selection(SelectionOp::Replace, SelectionSet::Countries(vec![country]));
+            ws.change_filter(SelectionOp::Replace, vec![subject]);
             assert_eq!(
                 ws.selection_state().selected_locations(),
                 &land,
                 "{save_name}: {date:?} selects the land of each id"
             );
-            // With no land, there is nothing to select. Two ids with land count as two
-            // countries, so these dates have no profile.
-            if holders == 1 {
+            // With no land, there is nothing to select.
+            if holders > 0 {
                 assert_eq!(
                     active_country(ws, localization),
                     Some(country.value()),
@@ -1455,18 +994,22 @@ fn returning_countries_stay_one_country(
                     !reads_as_dead(ws, location),
                     "{save_name}: {date:?} a returning country lives"
                 );
-                // A click selects the land of one id, which is not the whole country
-                // when another id also holds land.
                 ws.clear_selection();
                 ws.click(SelectionOp::Replace, location);
-                target_selects_the_same_land(ws, save_name, &format!("{date:?} one id"));
+                assert_eq!(
+                    ws.selection_state().selected_locations(),
+                    &land,
+                    "{save_name}: {date:?} a click selects the land of each id"
+                );
             }
-            ws.change_selection(SelectionOp::Remove, SelectionSet::Countries(vec![country]));
+            if holders > 0 {
+                ws.change_filter(SelectionOp::Remove, vec![subject]);
+            }
             assert!(
                 ws.selection_state().is_empty(),
                 "{save_name}: {date:?} a removal takes the land of each id"
             );
-            ws.change_selection(SelectionOp::Add, SelectionSet::Countries(vec![country]));
+            ws.change_filter(SelectionOp::Add, vec![subject]);
             assert_eq!(
                 ws.selection_state().selected_locations(),
                 &land,
@@ -1489,27 +1032,25 @@ fn returning_countries_stay_one_country(
         };
         ws.set_timeline_date(start);
         ws.clear_selection();
-        ws.change_selection(SelectionOp::Replace, SelectionSet::Countries(vec![country]));
+        ws.change_filter(SelectionOp::Replace, vec![subject]);
         for &date in dates.iter().chain(dates.iter().rev()) {
             ws.set_timeline_date(date);
-            let (land, holders) = land_of_ids(ws, ids);
+            let (land, _) = land_of_ids(ws, ids);
             assert_eq!(
                 ws.selection_state().selected_locations(),
                 &land,
                 "{save_name}: a step to {date:?} keeps the land when it changes id"
             );
-            // A selection follows the country on dates when it has no land.
-            if holders < 2 {
-                assert_eq!(
-                    active_country(ws, localization),
-                    Some(country.value()),
-                    "{save_name}: a step to {date:?} keeps the country profile"
-                );
-            }
+            // Also on dates when it has no land
+            assert_eq!(
+                active_country(ws, localization),
+                Some(country.value()),
+                "{save_name}: a step to {date:?} keeps the country profile"
+            );
         }
 
         ws.set_timeline_date(start);
-        ws.change_selection(SelectionOp::Remove, SelectionSet::Countries(vec![country]));
+        ws.change_filter(SelectionOp::Remove, vec![subject]);
         assert!(
             ws.selection_state().is_empty(),
             "{save_name}: no id of the country stays selected without its land"
@@ -1521,17 +1062,15 @@ fn returning_countries_stay_one_country(
             continue;
         };
         ws.clear_selection();
-        ws.change_selection(SelectionOp::Replace, SelectionSet::Countries(vec![country]));
+        ws.change_filter(SelectionOp::Replace, vec![subject]);
         ws.set_timeline_date(no_land);
-        let other = ws.gamestate().locations.iter().find_map(|entry| {
-            let owner = ws.owner_at_timeline_date(entry.idx());
-            ws.gamestate().countries.get(owner)
-        });
+        let mut locations = ws.gamestate().locations.iter();
+        let other = locations.find_map(|entry| ws.country_at(entry.idx()));
         let Some(other) = other else {
             continue;
         };
-        ws.change_selection(SelectionOp::Add, SelectionSet::Countries(vec![other]));
-        ws.change_selection(SelectionOp::Remove, SelectionSet::Countries(vec![country]));
+        ws.change_filter(SelectionOp::Add, vec![FilterSubject::Country(other)]);
+        ws.change_filter(SelectionOp::Remove, vec![subject]);
         ws.set_timeline_date(start);
         let (land, _) = land_of_ids(ws, ids);
         assert!(
@@ -1575,35 +1114,6 @@ fn returning_countries_stay_one_country(
     })
 }
 
-/// The table of foreign owners by building type holds the type that foreign
-/// countries own the most levels of, although that type is often not in the
-/// top types by all levels.
-fn foreign_owner_cells_hold_the_most_foreign_building(
-    ws: &mut Eu5Workspace,
-    localization: &Localization,
-) -> Option<String> {
-    let insight = ws
-        .presenter(localization)
-        .calculate_building_levels_insight();
-    let most_foreign = insight
-        .types
-        .iter()
-        .filter(|t| t.foreign_levels > 0.0)
-        .max_by(|a, b| a.foreign_levels.total_cmp(&b.foreign_levels))?;
-    assert!(
-        insight
-            .foreign_owner_cells
-            .iter()
-            .any(|cell| cell.building.key == most_foreign.building.key),
-        "no foreign owner cell for {}",
-        most_foreign.building.key
-    );
-    Some(format!(
-        "{} {:.0}",
-        most_foreign.building.key, most_foreign.foreign_levels
-    ))
-}
-
 /// Each name with the map color ids of its land, which follow one another in the order of the names.
 fn lands(names: &MapNames) -> impl Iterator<Item = (&MapName, &[ColorIdx])> {
     let mut rest = names.locations();
@@ -1632,8 +1142,7 @@ fn map_names_are_those_of_the_date(
         .values()
         .copied()
         .filter(|&idx| {
-            ws.owner_at_timeline_date(idx).real_id().is_none()
-                && ws.location_info(idx).owner.is_some()
+            ws.owner_at_timeline_date(idx).real_id().is_none() && ws.country_at(idx).is_some()
         })
         .collect();
     let summary = ws.timeline_summary();
@@ -1702,12 +1211,13 @@ fn map_names_are_those_of_the_date(
     // A pick keeps the name of every realm.
     let location = find_owned_location(ws).expect("an owned location");
     let all = ws.presenter(localization).map_names();
-    ws.change_selection(SelectionOp::Replace, countries_at(ws, location));
+    let country = FilterSubject::Country(ws.country_at(location).unwrap());
+    ws.change_filter(SelectionOp::Replace, vec![country]);
     assert!(ws.presenter(localization).map_names() == all);
     ws.clear_selection();
 
     // The players preset names the players only.
-    ws.select_players();
+    ws.change_filter(SelectionOp::Replace, vec![FilterSubject::Players]);
     if !ws.selection_state().is_empty() {
         let players = ws.players().count();
         let names = ws.presenter(localization).map_names();
@@ -1758,88 +1268,12 @@ fn no_name_shows_a_token(ws: &mut Eu5Workspace, localization: &Localization) {
         "the hover of a past date reads no names"
     );
 
+    let wars = ws.presenter(localization).wars();
+    names.extend(wars.into_iter().map(|war| war.name));
     names.retain(|name| name.is_empty() || name.contains(['$', '[', '_']));
     names.sort();
     names.dedup();
     assert!(names.is_empty(), "names with a raw key or token: {names:?}");
-}
-
-/// The middle ratio of each history's last sample to the country's population now.
-/// The save writes a sample each year and a country can gain land after it, so one
-/// country can differ, but the middle cannot. A history in thousands gives 0.001.
-fn middle_history_ratio(
-    save_year: i16,
-    rows: impl Iterator<Item = (f64, PopulationHistory)>,
-) -> Option<f64> {
-    let mut ratios: Vec<f64> = rows
-        .filter_map(|(now, history)| {
-            let last = history.people.last().copied()?;
-            assert!(history.last_year <= save_year, "a sample after the save");
-            (now >= 100_000.0 && last > 0.0).then_some(last / now)
-        })
-        .collect();
-    ratios.sort_by(f64::total_cmp);
-    ratios.get(ratios.len() / 2).copied()
-}
-
-fn population_history_is_in_people(ws: &mut Eu5Workspace, localization: &Localization) {
-    let save_year = ws.gamestate().metadata().date.year();
-    let countries: Vec<_> = ws
-        .gamestate()
-        .countries
-        .iter()
-        .filter_map(|entry| entry.data().map(|_| entry.idx()))
-        // A sample of the countries keeps the scenario fast.
-        .step_by(10)
-        .collect();
-    let presenter = ws.presenter(localization);
-    let mut profiles: Vec<_> = countries
-        .into_iter()
-        .filter_map(|idx| Some((idx, presenter.country_profile(idx)?.overview)))
-        .collect();
-    let in_profiles = middle_history_ratio(
-        save_year,
-        profiles.iter().map(|(_, overview)| {
-            let now = f64::from(overview.total_population);
-            (now, overview.historical_population.clone())
-        }),
-    );
-
-    let growth = presenter.calculate_population_growth_insight();
-    let in_world = middle_history_ratio(
-        save_year,
-        growth
-            .countries
-            .into_iter()
-            .map(|c| (f64::from(c.total_population), c.historical_population)),
-    );
-
-    // A selection of whole countries keeps their history.
-    profiles.sort_by_key(|(_, overview)| std::cmp::Reverse(overview.total_population));
-    let largest = profiles.iter().take(9).map(|(idx, _)| *idx).collect();
-    ws.change_selection(SelectionOp::Replace, SelectionSet::Countries(largest));
-    let selected = ws
-        .presenter(localization)
-        .calculate_population_growth_insight();
-    let in_selection = middle_history_ratio(
-        save_year,
-        selected
-            .countries
-            .into_iter()
-            .map(|c| (f64::from(c.total_population), c.historical_population)),
-    );
-
-    for (scope, ratio) in [
-        ("profiles", in_profiles),
-        ("world", in_world),
-        ("selection", in_selection),
-    ] {
-        let ratio = ratio.unwrap_or_else(|| panic!("{scope}: no population history"));
-        assert!(
-            (0.8..1.25).contains(&ratio),
-            "{scope}: middle ratio {ratio}"
-        );
-    }
 }
 
 #[test]
@@ -1878,58 +1312,4 @@ fn metadata_read_matches_the_full_file() {
         check(path.file_stem().and_then(|s| s.to_str()).unwrap());
     });
     check("debug-1.4.eu5");
-}
-
-/// Insight rows with the same value come in the order of their keys, not in
-/// the iteration order of the hash map that aggregated them, which changes
-/// with the hasher and between native and wasm builds.
-fn insight_ties_follow_keys(ws: &mut Eu5Workspace, localization: &Localization, save_name: &str) {
-    fn assert_ties_ordered<T, K: Ord + std::fmt::Debug>(
-        rows: &[T],
-        value: impl Fn(&T) -> f64,
-        key: impl Fn(&T) -> K,
-        what: &str,
-    ) {
-        for pair in rows.windows(2) {
-            let (a, b) = (&pair[0], &pair[1]);
-            if value(a) == value(b) {
-                assert!(
-                    key(a) < key(b),
-                    "{what}: {:?} comes before {:?} at {}",
-                    key(a),
-                    key(b),
-                    value(a)
-                );
-            }
-        }
-    }
-
-    let presenter = ws.presenter(localization);
-    let buildings = presenter.calculate_building_levels_insight();
-    assert_ties_ordered(
-        &buildings.foreign_owner_cells,
-        |cell| cell.levels,
-        |cell| (cell.building.key.clone(), cell.owner.country.key.value()),
-        &format!("{save_name}: foreign owner cells"),
-    );
-    assert_ties_ordered(
-        &buildings.foreign_location_rows,
-        |row| row.foreign_levels,
-        |row| {
-            (
-                row.location.key.value(),
-                row.building.key.clone(),
-                row.foreign_owner.country.key.value(),
-            )
-        },
-        &format!("{save_name}: foreign location rows"),
-    );
-
-    let rgo = presenter.calculate_rgo_insight();
-    assert_ties_ordered(
-        &rgo.materials,
-        |material| material.total_rgo_level,
-        |material| material.raw_material.key.clone(),
-        &format!("{save_name}: raw materials"),
-    );
 }

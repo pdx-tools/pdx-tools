@@ -1,43 +1,25 @@
-import { formatFloat, formatInt } from "@/lib/format";
-import type { GradientConfig, MapMode } from "@/wasm/wasm_eu5";
+import type { GradientConfig } from "@/wasm/wasm_eu5";
 import { RampLegend } from "@/components/atlas/TopLine";
+import { figure, tick } from "../../panel/forms";
+import type { Form } from "../../panel/forms";
 import { useEu5PaletteGradients } from "../../store";
 
-function formatValue(mode: MapMode, value: number): string {
-  switch (mode) {
-    case "control":
-      return `${formatFloat(value * 100, 1)}%`;
-    case "populationGrowth":
-      return `${formatFloat(value * 100, 2)}%/yr`;
-    case "population":
-      if (value >= 1000) return `${formatFloat(value / 1000, 1)}K`;
-      return formatInt(value);
-    case "development":
-    case "buildingLevels":
-    case "rgoLevel":
-    case "wealth":
-    case "unrealizedTaxBase":
-      return formatFloat(value, 1);
-    default:
-      return formatFloat(value, 2);
-  }
-}
-
-type Props = {
-  mode: MapMode;
-  gradient: GradientConfig;
-};
-
-export function GradientLegend({ mode, gradient }: Props) {
+export function GradientLegend({ form, gradient }: { form: Form; gradient: GradientConfig }) {
   const paletteGradients = useEu5PaletteGradients();
+  const { palette, minValue, midValue, maxValue } = gradient;
   return (
     <RampLegend
-      background={paletteGradients[gradient.palette]}
-      labels={[
-        formatValue(mode, gradient.minValue),
-        formatValue(mode, gradient.midValue),
-        formatValue(mode, gradient.maxValue),
-      ]}
+      background={paletteGradients[palette]}
+      labels={
+        // Some land changes by more than the ends of the scale.
+        palette === "change"
+          ? [
+              `\u2264\u00a0${tick(minValue, form)}`,
+              tick(midValue, form),
+              `\u2265\u00a0+${tick(maxValue, form)}\u00a0a\u00a0year`,
+            ]
+          : [figure(minValue, form), figure(midValue, form), figure(maxValue, form)]
+      }
     />
   );
 }

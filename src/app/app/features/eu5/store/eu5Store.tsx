@@ -4,7 +4,7 @@ import { createStore, useStore } from "zustand";
 import type { StoreApi } from "zustand";
 import { isTimelineLive } from "../ui-engine";
 import type { AppEngine, AppState } from "../ui-engine";
-import type { Eu5DateComponents, Eu5PlayerData, WorldSummary } from "@/wasm/wasm_eu5";
+import type { Eu5DateComponents, Eu5PlayerData } from "@/wasm/wasm_eu5";
 import type { Eu5ParsedSave, Eu5SaveInput } from "./types";
 import type { OpenedSave } from "../ui-engine";
 import type { PlaythroughId } from "@/features/campaign/types";
@@ -27,8 +27,6 @@ type Eu5State = {
   players: Eu5PlayerData[];
   /** The save opened on the players: their panel is open and the map frames them. */
   openedOnPlayers: boolean;
-  /** The whole map: the scope of every insight when nothing is selected. */
-  world: WorldSummary;
   insetOpen: boolean;
   setInsetOpen: (open: boolean) => void;
   /** The picks the inset has shown, counted: a phone's sheet comes to half for each. */
@@ -84,7 +82,6 @@ export const createEu5Store = ({
     multiplayer: opened.multiplayer,
     players: opened.players,
     openedOnPlayers,
-    world: opened.world,
     insetOpen: openedOnPlayers || (view?.insetOpen ?? false),
     plateCover: { top: 0, sheet: 0 },
     setInsetOpen: (open) => set({ insetOpen: open }),
@@ -116,10 +113,6 @@ export function useEu5Context() {
   return check(useContext(Eu5Context), "Missing EU5 Context");
 }
 
-export function useInEu5Analysis() {
-  return useContext(Eu5Context) != undefined;
-}
-
 const useEu5Store = <T,>(selector: (state: Eu5State) => T): T =>
   useStore(useEu5Context(), selector);
 
@@ -138,7 +131,6 @@ export const useSaveFilename = () => useEu5Store((x) => x.filename);
 export const useEu5SaveInput = () => useEu5Store((x) => x.saveInput);
 export const useEu5Input = () => useEu5Store((x) => x.input);
 export const useEu5SaveDate = () => useEu5Store((x) => x.saveDate);
-export const useEu5World = () => useEu5Store((x) => x.world);
 export const useEu5PlaythroughId = () => useEu5Store((x) => x.playthroughId);
 export const useEu5PlaythroughName = () => useEu5Store((x) => x.playthroughName);
 export const useEu5Players = () => useEu5Store((x) => x.players);
