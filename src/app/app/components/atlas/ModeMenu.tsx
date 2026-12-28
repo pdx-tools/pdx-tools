@@ -16,6 +16,7 @@ import { usePlateKey } from "./plateKey";
 export function ModeMenu<Mode extends string>({
   value,
   groups,
+  buttonLabel,
   onSelect,
   disabled = false,
   note,
@@ -23,6 +24,8 @@ export function ModeMenu<Mode extends string>({
   value: Mode;
   /** Every mode in order, a line between the groups */
   groups: readonly (readonly { value: Mode; label: string }[])[];
+  /** A shorter word on the button than in the menu */
+  buttonLabel?: string;
   /** Also hears a press of the current mode, which can lead back to it */
   onSelect: (mode: Mode) => void;
   disabled?: boolean;
@@ -51,7 +54,7 @@ export function ModeMenu<Mode extends string>({
           aria-label={`Map mode: ${label}`}
           className={atlasLineButton}
         >
-          {label}
+          {buttonLabel ?? label}
           <Chevron />
         </button>
       </MenuTrigger>

@@ -10,6 +10,8 @@ export type KeyEntry = {
   colors: readonly string[];
   /** Stripes over the first color, as on occupied land */
   stripes?: string | null;
+  /** A line inside the edge, as on the land of a subject */
+  band?: string;
 };
 
 function fill({ colors, stripes }: KeyEntry) {
@@ -82,20 +84,30 @@ export function KeyLegend(key: Key) {
   );
 }
 
+/** A color of the map and what it says */
+export function KeyItem(entry: KeyEntry) {
+  const { label, colors, band } = entry;
+  return (
+    <span className="flex items-center gap-1.5 whitespace-nowrap">
+      <span
+        aria-hidden
+        className={cx(
+          "h-3 shrink-0 border border-ink-2",
+          colors.length > 1 ? "w-[22px]" : band ? "w-4.5" : "w-3",
+        )}
+        style={{ background: fill(entry), boxShadow: band && `inset 0 0 0 2px ${band}` }}
+      />
+      {label}
+    </span>
+  );
+}
+
 function KeyItems({ entries, note }: Key) {
   return (
     <>
       {entries.map((entry) => (
-        <li key={entry.label} className="flex items-center gap-1.5 whitespace-nowrap">
-          <span
-            aria-hidden
-            className={cx(
-              "h-3 shrink-0 border border-ink-2",
-              entry.colors.length > 1 ? "w-[22px]" : "w-3",
-            )}
-            style={{ background: fill(entry) }}
-          />
-          {entry.label}
+        <li key={entry.label}>
+          <KeyItem {...entry} />
         </li>
       ))}
       {note && <li className="text-ink-2">{note}</li>}

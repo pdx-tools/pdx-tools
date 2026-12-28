@@ -10,6 +10,7 @@ import { LAST_SET, SET_BEFORE, useLeftState } from "./nav";
 export const PLURALS = {
   /** Its rows can join the selection, and stay narrowed through a change of the map mode. */
   country: "countries",
+  state: "states",
   location: "locations",
   market: "markets",
   good: "goods",
