@@ -2,9 +2,12 @@ import { test, expect, logIn, openSave, campaignDate, clickSideBar } from "./fix
 import type { Locator, Page } from "@playwright/test";
 
 async function selectCountry(page: Page, tag: string) {
-  await page.getByRole("dialog").getByRole("combobox").first().click();
+  const picker = page.getByRole("dialog").getByRole("combobox").first();
+  await picker.click();
   await page.getByPlaceholder("Search countries").fill(tag);
   await page.getByRole("option").first().click();
+  // The list fades out before it returns focus, which closes a popover opened in the meantime.
+  await expect(picker).toBeFocused();
 }
 
 test("a second save replaces the first, and its timeline steps", async ({ page }) => {
