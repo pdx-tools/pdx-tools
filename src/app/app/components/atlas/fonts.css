@@ -1,0 +1,25 @@
+@import "@fontsource/sofia-sans/latin-400.css";
+@import "@fontsource/sofia-sans/latin-500.css";
+@import "@fontsource/sofia-sans/latin-600.css";
+@import "@fontsource/sofia-sans/latin-700.css";
+@import "@fontsource/sofia-sans/latin-ext-400.css";
+@import "@fontsource/sofia-sans/latin-ext-500.css";
+@import "@fontsource/sofia-sans/latin-ext-600.css";
+@import "@fontsource/sofia-sans/latin-ext-700.css";
+@import "@fontsource/sofia-sans-semi-condensed/latin-400.css";
+@import "@fontsource/sofia-sans-semi-condensed/latin-500.css";
+@import "@fontsource/sofia-sans-semi-condensed/latin-600.css";
+@import "@fontsource/sofia-sans-semi-condensed/latin-700.css";
+@import "@fontsource/sofia-sans-semi-condensed/latin-ext-400.css";
+@import "@fontsource/sofia-sans-semi-condensed/latin-ext-500.css";
+@import "@fontsource/sofia-sans-semi-condensed/latin-ext-600.css";
+@import "@fontsource/sofia-sans-semi-condensed/latin-ext-700.css";
+/* The letters that Sofia Sans lacks, such as those of "Đại Việt". */
+@import "@fontsource/public-sans/latin-ext-400.css";
+@import "@fontsource/public-sans/latin-ext-500.css";
+@import "@fontsource/public-sans/latin-ext-600.css";
+@import "@fontsource/public-sans/latin-ext-700.css";
+@import "@fontsource/public-sans/vietnamese-400.css";
+@import "@fontsource/public-sans/vietnamese-500.css";
+@import "@fontsource/public-sans/vietnamese-600.css";
+@import "@fontsource/public-sans/vietnamese-700.css";

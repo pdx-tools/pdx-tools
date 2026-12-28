@@ -1,17 +1,105 @@
 import { useRef, useState } from "react";
 import type React from "react";
 import { cx } from "class-variance-authority";
+import { Link } from "react-router";
+import HomeIcon from "@heroicons/react/24/outline/HomeIcon";
+import { Kbd } from "@/components/game/Kbd";
 import { Popover } from "@/components/Popover";
 import { focusRing } from "@/components/game/focusRing";
 import { menuGroupLabel, menuPanel, menuRow } from "./Menu";
+import { ShortcutPanel } from "./ShortcutPanel";
+import type { ShortcutGroup } from "./ShortcutPanel";
+import { ThemeSwitch } from "./ThemeSwitch";
+import { usePlateKey } from "./plateKey";
+import { usePlateLayout } from "./plateLayout";
 
 /**
  * The save menu: the sheet's title names what is open, and opens what is
- * done to it now and then. Its bars tell it from the lens beside it, whose
- * chevron offers a value. The content unmounts when it closes, so a caller
- * keeps the state of a running action outside it.
+ * done to it now and then: `children`, then the theme, the keys and the way
+ * home. The content unmounts when it closes, so a caller keeps the state of a
+ * running action outside it.
  */
 export function SaveMenu({
+  label,
+  shortcuts,
+  onLeave,
+  children,
+}: {
+  /** The playthrough, as the button reads. */
+  label: string;
+  /** The keys and gestures that `?` shows */
+  shortcuts: readonly ShortcutGroup[];
+  /** The way home closes the save. */
+  onLeave: () => void;
+  children: React.ReactNode;
+}) {
+  const phone = usePlateLayout() === "phone";
+  const button = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const [isShowingKeys, setShowingKeys] = useState(false);
+  // The shortcuts take the menu's place once it has closed, so that its focus
+  // does not come back over them.
+  const toShortcuts = useRef(false);
+
+  usePlateKey(button, (event) => {
+    if (event.key !== "?") return;
+    event.preventDefault();
+    setShowingKeys((shown) => !shown);
+  });
+
+  return (
+    <div className="relative flex min-w-0">
+      <SaveMenuButton
+        label={label}
+        button={button}
+        open={open}
+        onOpenChange={setOpen}
+        onCloseAutoFocus={(event) => {
+          if (!toShortcuts.current) return;
+          toShortcuts.current = false;
+          event.preventDefault();
+          setShowingKeys(true);
+        }}
+      >
+        {children}
+        <MenuRule />
+        <div className="flex items-center justify-between px-3 py-1">
+          <span className="text-sm">Theme</span>
+          <ThemeSwitch />
+        </div>
+        {/* A phone has no keys. */}
+        {!phone && (
+          <MenuAction
+            meta={<Kbd>?</Kbd>}
+            onClick={() => {
+              toShortcuts.current = true;
+              setOpen(false);
+            }}
+          >
+            Keyboard shortcuts
+          </MenuAction>
+        )}
+        {/* Leaving closes the save for good, so it is no neighbor of the menu button. */}
+        <MenuRule />
+        <Link to="/" onClick={onLeave} className={menuRowLink}>
+          <span className="flex items-center gap-2">
+            <HomeIcon className="size-4" />
+            Return to home
+          </span>
+        </Link>
+      </SaveMenuButton>
+      <ShortcutPanel
+        groups={shortcuts}
+        open={isShowingKeys}
+        onOpenChange={setShowingKeys}
+        returnFocus={button}
+      />
+    </div>
+  );
+}
+
+/** The button's bars tell it from the lens beside it, whose chevron offers a value. */
+function SaveMenuButton({
   label,
   button,
   open,
@@ -101,7 +189,7 @@ export function MenuRule() {
 }
 
 /** A row of the save menu that goes somewhere. */
-export const menuRowLink = cx(menuRow, "underline-offset-2 hover:underline");
+const menuRowLink = cx(menuRow, "underline-offset-2 hover:underline");
 
 /** A row of the save menu that acts. */
 export function MenuAction({

@@ -3,8 +3,9 @@ import { useIsCampaignAnalysisEnabled } from "@/features/eu5/history/useIsCampai
 import { reportLeftOut } from "@/features/campaign/reportLeftOut";
 import { saveProblemText } from "@/features/campaign/saveText";
 import { useAddCampaignSaves } from "@/features/campaign/useAddCampaignSaves";
+import { AddSavesActions } from "@/features/campaign/AddSaves";
+import type { AddSaves } from "@/features/campaign/AddSaves";
 import type { CampaignSaveFiles } from "@/features/campaign/useAddCampaignSaves";
-import { atlasTextButton } from "@/components/atlas/buttons";
 import { MenuAction, MenuGroup } from "@/components/atlas/SaveMenu";
 import { holdsRef, localSaveRegistry } from "@/features/campaign/localSaves";
 import { useEu5Input, useEu5PlaythroughId } from "../store";
@@ -36,51 +37,12 @@ export function useAddEu5Saves() {
   });
 }
 
-export type AddEu5Saves = ReturnType<typeof useAddEu5Saves>;
-
-/** The inputs that stand in for the pickers where a browser has none. */
-export function AddSavesInputs({ saves }: { saves: AddEu5Saves }) {
-  return (
-    <>
-      <input
-        {...saves.fileInput}
-        tabIndex={-1}
-        aria-label="Add campaign saves"
-        className="sr-only"
-      />
-      <input
-        {...saves.folderInput}
-        tabIndex={-1}
-        aria-label="Add campaign save folder"
-        className="sr-only"
-      />
-    </>
-  );
-}
-
-/** The stepper slot of a lone save: a campaign starts by adding saves to it. */
-export function AddSavesButton({ saves, onPress }: { saves: AddEu5Saves; onPress: () => void }) {
-  return (
-    <button
-      type="button"
-      className={atlasTextButton}
-      disabled={saves.busy}
-      onClick={() => {
-        onPress();
-        void saves.chooseFiles();
-      }}
-    >
-      + Add saves
-    </button>
-  );
-}
-
 /**
  * The save menu's campaign section: add saves or a folder of them, and, for
  * the developers who can analyze a campaign, start, resume or retry it.
  */
-export function AddCampaignSaves({ saves }: { saves: AddEu5Saves }) {
-  const { busy, chooseFiles, chooseFolder } = saves;
+export function AddCampaignSaves({ saves }: { saves: AddSaves }) {
+  const { busy } = saves;
   const analysisAccess = useIsCampaignAnalysisEnabled();
   const playthroughId = useEu5PlaythroughId();
   const currentInput = useEu5Input();
@@ -104,12 +66,7 @@ export function AddCampaignSaves({ saves }: { saves: AddEu5Saves }) {
   );
   return (
     <MenuGroup label="Campaign">
-      <MenuAction disabled={busy} onClick={chooseFiles}>
-        Add saves…
-      </MenuAction>
-      <MenuAction disabled={busy} onClick={chooseFolder}>
-        Add a folder…
-      </MenuAction>
+      <AddSavesActions saves={saves} />
       {analysisAccess && (!enabled || paused || issues.length > 0) && (
         <MenuAction
           disabled={busy || !!progress || !entries.length || !playthroughId}

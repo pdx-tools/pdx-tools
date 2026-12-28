@@ -1,24 +1,12 @@
 import { useMapHistory } from "./history/context";
 import { useCallback } from "react";
 import type React from "react";
-import { cx } from "class-variance-authority";
 import { Inset } from "@/components/atlas/Inset";
-import { atlasTextButton } from "@/components/atlas/buttons";
+import { PanelBody } from "@/features/engine/PanelBody";
 import { MAP_MODES } from "./plate/modeConfig";
 import { ErrorCatcher } from "@/features/errors";
 import type { MapMode } from "@/wasm/wasm_eu5";
-import {
-  FilterLine,
-  FilterName,
-  Panel,
-  Eu5PanelProvider,
-  PanelWaiting,
-  setActions,
-  usePanelMap,
-  usePanelNav,
-  usePanelSet,
-  useScrollPlace,
-} from "./panel";
+import { FilterLine, FilterName, Panel, PanelWaiting, usePanelMap, usePanelNav } from "./panel";
 import { useTables } from "./tables";
 import {
   useEu5Engine,
@@ -51,14 +39,6 @@ import { GoodPanel, MarketPanel, MarketsPanel, RgoPanel } from "./features/trade
  * name heads the panel.
  */
 export function Eu5Inset() {
-  return (
-    <Eu5PanelProvider>
-      <Eu5InsetFrame />
-    </Eu5PanelProvider>
-  );
-}
-
-function Eu5InsetFrame() {
   const open = useEu5InsetOpen();
   const setOpen = useSetEu5InsetOpen();
   const picks = useEu5InsetPicks();
@@ -115,7 +95,6 @@ function Eu5InsetFrame() {
       label: within.name,
       onOpen: () => nav.popTo(nav.path.length - 1, within),
     });
-  const narrowed = usePanelSet((set) => set.narrowed !== null);
   const above = path.slice(0, -1);
   const atRoot = above.length === 0;
   // The players are the default scope of a group's save, so a step back from
@@ -146,8 +125,7 @@ function Eu5InsetFrame() {
           </ErrorCatcher>
         ) : undefined
       }
-      // The first Esc clears what a drag narrowed, and the next one steps back.
-      onBack={narrowed ? () => setActions.clear() : atRoot || onPlayers ? undefined : back}
+      onBack={atRoot || onPlayers ? undefined : back}
       onSheetHeight={setSheetHeight}
     >
       {open ? <InsetBody subject={subject} /> : null}
@@ -163,40 +141,16 @@ function selectionName(selection: ReturnType<typeof useEu5SelectionState>): stri
 
 function InsetBody({ subject }: { subject: string | null }) {
   const isPreview = !!useMapHistory()?.preview;
-  const { pageKey } = usePanelNav();
-  const box = useScrollPlace<HTMLDivElement>();
   // Every figure is the save's, so off its date the panel is gray.
   const isStale = !useEu5TimelineLive() && !isPreview;
   return (
-    <div
-      ref={box}
-      className={cx(
-        "min-h-0 flex-1 overflow-x-hidden overflow-y-auto pt-1",
-        isStale && "grayscale",
+    <PanelBody isStale={isStale}>
+      {isPreview ? (
+        <p className="p-4 text-sm text-ink-2">Charts appear once you pause.</p>
+      ) : (
+        <Page subject={subject} />
       )}
-      data-ink={isStale ? "stale" : undefined}
-    >
-      {/* It stays while pages come and go, so that its height tells of each. */}
-      <div>
-        {isPreview ? (
-          <p className="p-4 text-sm text-ink-2">Charts appear once you pause.</p>
-        ) : (
-          <ErrorCatcher
-            key={pageKey}
-            fallback={({ resetError }) => (
-              <p className="p-4 text-[13px] text-ink-2">
-                Could not show this panel.{" "}
-                <button type="button" className={atlasTextButton} onClick={resetError}>
-                  Try again
-                </button>
-              </p>
-            )}
-          >
-            <Page subject={subject} />
-          </ErrorCatcher>
-        )}
-      </div>
-    </div>
+    </PanelBody>
   );
 }
 

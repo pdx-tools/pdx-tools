@@ -8,10 +8,6 @@ import { DiscordIcon, GithubIcon } from "@/components/icons";
 import { useEngineActions } from "@/features/engine";
 import { GameButton } from "@/components/game";
 
-interface Eu5ErrorDisplayProps {
-  error: unknown;
-}
-
 const SUPPORT_LINKS = [
   { href: DISCORD_INVITE_URL, label: "Ask on Discord", icon: DiscordIcon },
   {
@@ -21,7 +17,8 @@ const SUPPORT_LINKS = [
   },
 ];
 
-export const Eu5ErrorDisplay = ({ error }: Eu5ErrorDisplayProps) => {
+/** In place of a plate whose save or map did not load. `game` is its short name, such as "EU5". */
+export const SaveError = ({ error, game }: { error: unknown; game: string }) => {
   const { resetSaveAnalysis } = useEngineActions();
   const detail = getErrorMessage(error);
   const noGpu =
@@ -42,7 +39,7 @@ export const Eu5ErrorDisplay = ({ error }: Eu5ErrorDisplayProps) => {
 
         <p className="mt-3 text-[12.5px] leading-[1.5] text-game-ink-300">
           {noGpu
-            ? "The EU5 map is drawn with WebGPU or WebGL2, and this browser could not start either."
+            ? `The ${game} map is drawn with WebGPU or WebGL2, and this browser could not start either.`
             : isDownloadError(error)
               ? "The download did not finish. Check your connection, then reload the page."
               : "The save could not be parsed."}

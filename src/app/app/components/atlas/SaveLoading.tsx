@@ -2,22 +2,24 @@ import { useEffect, useState } from "react";
 import { cx } from "class-variance-authority";
 import { sectionLabel } from "@/components/game/SectionTitle";
 import { SavePreviewUnderlay } from "@/components/SavePreviewUnderlay";
-import type { LoadProgress } from "@/features/engine/gameSession";
-import styles from "./Eu5Loading.module.css";
+import styles from "./SaveLoading.module.css";
 
 const STAGE_DISCLOSURE_MS = 2500;
 
 export const LOADING_DISSOLVE_MS = 220;
 
-type Eu5LoadingProps = {
-  loading: LoadProgress | null;
+/** How far the load is, from 0 to 100, and what it does now */
+export type LoadingState = { percent: number; stage: string };
+
+type SaveLoadingProps = {
+  loading: LoadingState | null;
   filename: string;
   done: boolean;
   /** Set for a shared save: its preview image tints the wait. */
   preview?: string;
 };
 
-export function Eu5Loading({ loading, filename, done, preview }: Eu5LoadingProps) {
+export function SaveLoading({ loading, filename, done, preview }: SaveLoadingProps) {
   const [visible, setVisible] = useState(!done);
 
   if (!done && !visible) setVisible(true);
@@ -30,11 +32,11 @@ export function Eu5Loading({ loading, filename, done, preview }: Eu5LoadingProps
   }, [visible, done]);
 
   return visible ? (
-    <Eu5LoadingContent loading={loading} filename={filename} done={done} preview={preview} />
+    <LoadingContent loading={loading} filename={filename} done={done} preview={preview} />
   ) : null;
 }
 
-function Eu5LoadingContent({ loading, filename, done, preview }: Eu5LoadingProps) {
+function LoadingContent({ loading, filename, done, preview }: SaveLoadingProps) {
   const { percent, stage } = useLatchedLoading(loading);
   const slow = useSlowParse(done);
 
@@ -99,7 +101,7 @@ function Eu5LoadingContent({ loading, filename, done, preview }: Eu5LoadingProps
 }
 
 /** Show progress while keeping the current map and panels visible. */
-export function Eu5StepProgress() {
+export function StepProgress() {
   return (
     <div
       role="progressbar"
@@ -112,7 +114,7 @@ export function Eu5StepProgress() {
 }
 
 /** Preserve the final progress value during fade-out. */
-function useLatchedLoading(loading: LoadProgress | null) {
+function useLatchedLoading(loading: LoadingState | null) {
   const next = loading
     ? {
         percent: Math.max(0, Math.min(100, loading.percent)),

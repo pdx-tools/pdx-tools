@@ -4,6 +4,7 @@ import {
   test,
   expect,
   openSave,
+  campaignDate,
   crumbOf,
   mapModeButton,
   search,
@@ -92,6 +93,10 @@ test("a drag over a chart narrows the table and the map, and Esc gives both back
   await expect(filter.getByRole("listitem")).toHaveText(["Great Britain", "Hungary"]);
   await dragOverLargeCountries();
   await expect(inset.getByText(/^[12] of 2 countries · /).filter({ visible: true })).toBeVisible();
+  await selectMapMode(page, "Population Growth");
+  await row("Hungary").first().hover();
+  const remove = row("Hungary").first().getByTitle("Remove from selection (Alt+click)");
+  await expect(remove).toHaveCSS("opacity", "1");
   await filter.getByRole("button", { name: "Remove Great Britain from the filter" }).click();
   await expect(filter.getByRole("listitem")).toHaveText(["Hungary"]);
 });
@@ -133,6 +138,62 @@ test("the panels have the figures of the save, and the path leads back to a pick
   await crumbOf(inset, "Milan").click();
   await expect(heading("Milan")).toBeVisible();
   await expect(goods).toHaveAttribute("aria-selected", "true");
+});
+
+test("Undo takes back a page, a pick, a map mode and a run of keys, with the camera", async ({
+  page,
+}) => {
+  const { inset, heading, link } = await openInset(page, SAVE, "Political");
+  await page.keyboard.press("0");
+  const map = { x: 100, y: 200, width: 700, height: 400 };
+  await settledImage(page, map);
+  const undo = page.getByRole("button", { name: "Undo", exact: true });
+  await expect(undo).toBeHidden();
+
+  // A press on the sea and a second pick of Milan change nothing, and are no steps.
+  await page.mouse.click(520, 420);
+  await selectMapMode(page, "Population");
+  // Esc lets go of a mark that is read by key, and undoes nothing yet.
+  await inset.getByRole("application").first().press("ArrowRight");
+  await page.keyboard.press("Escape");
+  await search(page, "Milan", /MLO Milan/);
+  await search(page, "Milan", /MLO Milan/);
+  await inset.getByRole("tab", { name: "Goods" }).click();
+  await link("Cloth").press("Enter");
+  await expect(heading("Cloth")).toBeFocused();
+
+  await page.keyboard.press("Escape");
+  await expect(heading("Milan")).toBeVisible();
+  await expect(link("Cloth")).toBeFocused();
+  await page.keyboard.press("Control+z");
+  await expect(heading("Population")).toBeVisible();
+  await undo.click();
+  await expect(mapModeButton(page)).toHaveAccessibleName("Map mode: Political");
+  await expect(undo).toBeHidden();
+  await settledImage(page, map);
+  // Hausa is under this point of the whole map.
+  await page.mouse.click(680, 480);
+  await expect(heading("Hausa")).toBeVisible();
+  await undo.click();
+
+  for (const key of ["Home", "PageUp", "PageUp"]) await campaignDate(page).press(key);
+  await expect(campaignDate(page)).toHaveAttribute("aria-valuenow", "730");
+  await page.keyboard.press("Control+z");
+  await expect(campaignDate(page)).toHaveAttribute("aria-valuetext", "1617 Apr 1");
+  await expect(undo).toBeHidden();
+
+  // Milan does not own Florence yet at the start, and its page still comes back there.
+  await search(page, "Florence", /Florence/);
+  await expect(heading("Florence")).toBeVisible();
+  await campaignDate(page).press("Home");
+  await search(page, "France", /FRA France/);
+  await expect(heading("France")).toBeVisible();
+  await page.keyboard.press("Control+z");
+  await expect(heading("Florence")).toBeVisible();
+  await expect(campaignDate(page)).toHaveAttribute("aria-valuenow", "0");
+  await page.keyboard.press("Control+z");
+  await expect(campaignDate(page)).toHaveAttribute("aria-valuetext", "1617 Apr 1");
+  await expect(heading("Florence")).toBeVisible();
 });
 
 test("an older save says what it does not record, and no panel of it fails", async ({ page }) => {
