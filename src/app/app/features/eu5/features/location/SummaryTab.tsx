@@ -10,7 +10,7 @@ import {
   GoodLink,
   ownerName,
   Section,
-  Standing,
+  KeyFigures,
   Swatch,
   useSet,
   Waiting,
@@ -61,7 +61,7 @@ function Worth({ world: { countries, locations, trade }, place, peers, owner }: 
       religions: pops.religions,
     };
   }, [tables, row]);
-  if (!read || levels === null) return <Waiting title="Standing" rows={STANDING.length} />;
+  if (!read || levels === null) return <Waiting title="Key figures" rows={STANDING.length} />;
 
   const { religion, religions } = read;
   const foreign = read.buildings - levels;
@@ -114,10 +114,9 @@ function Worth({ world: { countries, locations, trade }, place, peers, owner }: 
   const own = peers.findIndex((peer) => peer.row === row);
   return (
     <Section>
-      <Standing
-        title={country.length > 13 ? "Standing" : `Standing in ${country}`}
+      <KeyFigures
         name={place.name}
-        of={peers.length}
+        rankHead={`Rank in ${country.length > 20 ? "country" : country}`}
         rows={STANDING.map(({ label, form, value }) => ({
           label,
           form,

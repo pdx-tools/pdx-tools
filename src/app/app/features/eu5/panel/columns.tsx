@@ -1,10 +1,12 @@
 import type { MarketRef } from "@/wasm/wasm_eu5";
 import type { Tables } from "../tables";
 import {
+  CountryCell,
   CountryName,
   GoodLink,
   LocationName,
   MarketName,
+  ownerName,
   PlayedCountry,
   playedText,
 } from "./names";
@@ -20,36 +22,35 @@ export const SMALL = {
   from: "1M people",
 };
 
-/**
- * The name column of countries, which a find also reads for the person who
- * plays one. A row that is no country of the save is Unknown.
- */
+/** The name column of countries. A row that is no country of the save is Unknown. */
 export const countryColumn = <R extends Row>(
   countries: Tables["countries"],
   head: NameHead<R>,
-  {
-    rank,
-    playerFrom,
-  }: {
-    /** Before the name; blank for null */
-    rank?: (row: R) => number | null;
-    playerFrom?: 680;
-  } = {},
 ): Column<R> => ({
   ...head,
   key: "name",
   form: "text",
   w: 1,
-  ...(rank && { ranked: true }),
+  value: ({ row }) => ownerName(countries, row),
+  cell: ({ row }) => <CountryCell countries={countries} row={row} />,
+});
+
+/** The same for a list of who is in the game: after the rank, and with who plays it, whom a find reads too */
+export const powerColumn = <R extends Row>(
+  countries: Tables["countries"],
+  head: NameHead<R>,
+  /** Blank for null */
+  rank: (row: R) => number | null,
+): Column<R> => ({
+  ...countryColumn(countries, head),
+  ranked: true,
   value: ({ row }) => playedText(countries, row),
   cell: (country) => (
     <>
-      {rank && (
-        <span className="w-5 shrink-0 text-right font-game-num font-normal text-ink-2 tabular-nums">
-          {rank(country)}
-        </span>
-      )}
-      <PlayedCountry countries={countries} row={country.row} playerFrom={playerFrom} />
+      <span className="w-5 shrink-0 text-right font-game-num font-normal text-ink-2 tabular-nums">
+        {rank(country)}
+      </span>
+      <PlayedCountry countries={countries} row={country.row} />
     </>
   ),
 });

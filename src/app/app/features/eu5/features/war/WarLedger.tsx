@@ -7,17 +7,15 @@ import {
   Facts,
   figure,
   Ledger,
-  Player,
   Quiet,
   Section,
 } from "../../panel";
 import type { Fact, LedgerSide } from "../../panel";
-import { useEu5GroupSave } from "../../store";
 import type { Tables } from "../../tables";
 import { namedCountries, sidesOf, warYears } from "./figures";
 import type { SideView } from "./figures";
 
-/** A country of a side. The one whose page this is has no link, and one that has left nobody who plays on. */
+/** A country of a side. The one whose page this is has no link. */
 function Member({
   countries,
   row,
@@ -38,10 +36,7 @@ function Member({
           <span className="truncate">{country.country.name}</span>
         </>
       ) : (
-        <>
-          <CountryName country={country} row={row} size="xs" />
-          {!left && <Player name={countries.player[row]} />}
-        </>
+        <CountryName country={country} row={row} size="xs" />
       )}
       {left && <Quiet>left</Quiet>}
     </>
@@ -66,7 +61,6 @@ export function WarLedger({
   /** The first war of a page with a score says what the score is. */
   explainsScore?: boolean;
 }) {
-  const isGroup = useEu5GroupSave();
   const sides = sidesOf(war, own);
   const { largestBattle: battle } = war;
   const recorded = sides.every(({ lost }) => lost !== null);
@@ -166,7 +160,7 @@ export function WarLedger({
       unit={`${what} ${warYears(war)}`}
       help={explainsScore && sides[0].score !== null && "War score updates quarterly."}
     >
-      {hasLosses && <Ledger form="count" sides={sides.map(ledgerSide)} stacks={isGroup} />}
+      {hasLosses && <Ledger form="count" sides={sides.map(ledgerSide)} />}
       {facts.length > 0 && <Facts title={war.name} rows={facts} />}
     </Section>
   );

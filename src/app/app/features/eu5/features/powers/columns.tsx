@@ -1,11 +1,11 @@
-import { countryColumn } from "../../panel";
+import { powerColumn } from "../../panel";
 import type { Column } from "../../panel";
 import type { Tables } from "../../tables";
 import type { Power } from "./figures";
 
 /** Countries after their great power rank */
 export const nameColumn = (countries: Tables["countries"]): Column<Power> =>
-  countryColumn(countries, { head: "Countries" }, { rank: ({ rank }) => rank });
+  powerColumn(countries, { head: "Countries" }, ({ rank }) => rank);
 
 type Step = Column<Power>["w"];
 

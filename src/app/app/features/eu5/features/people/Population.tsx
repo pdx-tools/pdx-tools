@@ -30,7 +30,6 @@ import {
   useSet,
 } from "../../panel";
 import type { Axis, Column, Curves } from "../../panel";
-import { useEu5GroupSave } from "../../store";
 import {
   LOCATION_RANKS,
   POP_TYPES,
@@ -95,7 +94,6 @@ function worksOf(tables: PopulationTables, view: View) {
 
 function Countries({ tables, view }: { tables: PopulationTables; view: View }) {
   const own = useOwnCountry(tables.countries, view.scope);
-  const isGroup = useEu5GroupSave();
   const remove = useRemoveCountry(view.scope);
   const columns = useMemo(() => {
     const { world, work } = worksOf(tables, view);
@@ -114,8 +112,6 @@ function Countries({ tables, view }: { tables: PopulationTables; view: View }) {
         w: 1,
         value: people,
         sum: "add",
-        // The players' names take its place.
-        bar: isGroup ? false : undefined,
       },
       {
         key: "working",
@@ -170,7 +166,7 @@ function Countries({ tables, view }: { tables: PopulationTables; view: View }) {
       },
     ];
     return columns;
-  }, [tables, view, isGroup]);
+  }, [tables, view]);
   return (
     <DataTable
       rows={view.rows}

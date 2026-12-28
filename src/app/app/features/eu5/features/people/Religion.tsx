@@ -292,7 +292,7 @@ function Countries({
       };
     };
     return [
-      countryColumn(countries, { head: "Countries" }, { playerFrom: 680 }),
+      countryColumn(countries, { head: "Countries" }),
       faithColumn("state", "State religion", isWorld && narrowed ? 3 : 2),
       // The few rows of a selection name both faiths.
       faithColumn("largestOther", "Largest other", !isWorld || narrowed ? 2 : 3),

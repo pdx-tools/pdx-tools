@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { cx } from "class-variance-authority";
 import { yearOf } from "@/features/timeline/date";
 import type { Hegemon, HegemonKind } from "@/wasm/wasm_eu5";
-import { DataTable, PlayedCountry, playedText } from "../../panel";
+import { CountryCell, DataTable, ownerName } from "../../panel";
 import type { Column } from "../../panel";
 import type { Tables } from "../../tables";
 
@@ -41,11 +41,11 @@ export function Hegemons({
         head: "Country",
         form: "text",
         w: 1,
-        value: ({ country }) => playedText(countries, country),
+        value: ({ country }) => ownerName(countries, country),
         cell: ({ country }) => (
           // One country can be several, so the table's own row cannot mark it.
           <span className={cx("contents", country === own && "font-semibold")}>
-            <PlayedCountry countries={countries} row={country} size="xs" playerFrom={680} />
+            <CountryCell countries={countries} row={country} size="xs" />
           </span>
         ),
       },

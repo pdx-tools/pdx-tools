@@ -11,11 +11,11 @@ import {
   Ledger,
   LocationName,
   Section,
-  Standing,
+  KeyFigures,
   useSet,
   Waiting,
 } from "../../panel";
-import type { Fact, Form, LedgerSide, StandingRow } from "../../panel";
+import type { Fact, Form, LedgerSide, KeyFigure } from "../../panel";
 import { ESTATES, NONE, rankOf, sumBy, useTables } from "../../tables";
 import type { CountryTab, DetailTab } from "./CountryPanel";
 import { ownLevels } from "./figures";
@@ -26,7 +26,7 @@ export function SummaryTab({ world, row, detail }: DetailTab) {
   return (
     <ChartAndTable
       // Without land a country has no place among the others.
-      chart={world.land.locations[row] > 0 && <CountryStanding world={world} row={row} />}
+      chart={world.land.locations[row] > 0 && <CountryFigures world={world} row={row} />}
       table={
         detail ? (
           <Economy world={world} row={row} detail={detail} />
@@ -54,7 +54,7 @@ const highest = (values: ArrayLike<number>) => {
   return row;
 };
 
-function CountryStanding({ world: { countries, locations, land }, row }: CountryTab) {
+function CountryFigures({ world: { countries, locations, land }, row }: CountryTab) {
   const buildings = useTables("buildings")?.buildings;
   const rows = useMemo(() => {
     if (!buildings) return undefined;
@@ -75,13 +75,13 @@ function CountryStanding({ world: { countries, locations, land }, row }: Country
     const sum = (values: Float64Array) => values.reduce((a, b) => a + b, 0);
     const world = sum(land.effective) / sum(land.development);
     // Countries with one location have the highest control, so a place among them says nothing.
-    const control: StandingRow = {
+    const control: KeyFigure = {
       label: "Control",
       unit: `world\u00a0${figure(world, "percent")}`,
       form: "percent",
       value: land.development[row] > 0 ? land.effective[row] / land.development[row] : null,
     };
-    const ranked = STANDING.map(({ key, ...line }): StandingRow => {
+    const ranked = STANDING.map(({ key, ...line }): KeyFigure => {
       // Banks, orders and the like have some of these, but no place among countries.
       const of = Float64Array.from(values[key], (value, i) => (land.locations[i] > 0 ? value : 0));
       const first = highest(of);
@@ -99,11 +99,11 @@ function CountryStanding({ world: { countries, locations, land }, row }: Country
     });
     return [control, ...ranked];
   }, [buildings, countries, locations, land, row]);
-  if (!rows) return <Waiting title="Standing" rows={STANDING.length + 1} />;
+  if (!rows) return <Waiting title="Key figures" rows={STANDING.length + 1} />;
   return (
-    <Standing
+    <KeyFigures
       name={countries.refs[row].country.name}
-      of={land.locations.filter((count) => count > 0).length}
+      rankHead={`Rank of ${figure(land.locations.filter((count) => count > 0).length, "rank")}`}
       rows={rows}
     />
   );

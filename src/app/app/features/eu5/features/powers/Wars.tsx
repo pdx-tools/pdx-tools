@@ -3,8 +3,8 @@ import {
   countryText,
   DataTable,
   figure,
-  PlayedCountry,
-  playedText,
+  CountryCell,
+  ownerName,
   Stacks,
   useOpen,
   useSet,
@@ -77,9 +77,9 @@ function OtherWars({
         head: title,
         form: "text",
         w: 1,
-        value: ({ played }) => playedText(countries, played.own.country),
+        value: ({ played }) => ownerName(countries, played.own.country),
         cell: ({ played: { row, own } }) => (
-          <PlayedCountry
+          <CountryCell
             countries={countries}
             row={own.country}
             onOpen={() => open.country(own.country, warPage(row))}

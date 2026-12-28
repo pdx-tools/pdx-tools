@@ -48,7 +48,7 @@ export function Facts({ title, rows }: { title: string; rows: Fact[] }) {
   );
 }
 
-export interface StandingRow {
+export interface KeyFigure {
   label: string;
   /** Quiet, after the label: "ducats a month" */
   unit?: string;
@@ -59,37 +59,38 @@ export interface StandingRow {
   first?: { name: ReactNode; value: number };
 }
 
-/** How a subject stands among the `of` of its kind */
-export function Standing({
-  title = "Standing",
+/** What a subject is worth, and its rank among others of its kind */
+export function KeyFigures({
   name,
-  of,
+  rankHead,
   rows,
 }: {
-  title?: string;
+  /** Over its figures, where those of the first stand beside them */
   name: string;
-  of: number;
-  rows: StandingRow[];
+  /** "Rank in France" */
+  rankHead: string;
+  rows: KeyFigure[];
 }) {
   const firsts = rows.some((row) => row.first);
   const head = "h-8 border-b border-rule whitespace-nowrap";
   const figureHead = cx(head, "text-[12px] font-normal text-ink-2");
   const step = "@max-[420px]/panel:hidden";
+  const isNamed = firsts && name.length <= 16;
   return (
     // A table cannot be the container that a half of the panel is.
     <div>
-      <table aria-label={title} className="w-full">
+      <table aria-label="Key figures" className="w-full">
         <thead>
           <tr>
             <th scope="col" className={cx(head, "text-left text-[14px] font-semibold text-ink")}>
-              {title}
+              Key figures
             </th>
             <th scope="col" className={cx(figureHead, "text-right")}>
-              <span className={name.length > 16 ? "hidden" : step}>{name}</span>
-              <span className={name.length > 16 ? "" : "@min-[420px]/panel:hidden"}>Value</span>
+              {isNamed && <span className={step}>{name}</span>}
+              <span className={isNamed ? "@min-[420px]/panel:hidden" : ""}>Value</span>
             </th>
             <th scope="col" className={cx(figureHead, "pl-3.5 text-right")}>
-              Rank of {figure(of, "rank")}
+              {rankHead}
             </th>
             {firsts && (
               <th scope="col" colSpan={2} className={cx(figureHead, step, "pl-3.5 text-left")}>
@@ -171,16 +172,7 @@ function ledgerRows({ rows, total }: LedgerSide): {
 }
 
 /** What makes up a total, on one side and the other */
-export function Ledger({
-  sides,
-  form,
-  stacks = false,
-}: {
-  sides: LedgerSide[];
-  form: Form;
-  /** Under 420 px the sides stand under each other, for rows with two names. */
-  stacks?: boolean;
-}) {
+export function Ledger({ sides, form }: { sides: LedgerSide[]; form: Form }) {
   const all = sides.map((side) => ({ title: side.title, after: side.after, ...ledgerRows(side) }));
   const tallest = Math.max(...all.map((side) => side.rows.length));
   return (
@@ -190,7 +182,6 @@ export function Ledger({
         // The facts that can follow have a rule of their own.
         "last:border-b last:border-rule",
         sides.length > 1 && "grid-cols-2",
-        stacks && "@max-[420px]/panel:grid-cols-1 @max-[420px]/panel:gap-y-3.5",
       )}
     >
       {all.map(({ title, whole, rows, after }) => (
@@ -225,11 +216,7 @@ export function Ledger({
             ))}
             {rows.length > 0 &&
               Array.from({ length: tallest - rows.length }, (_, i) => (
-                <tr
-                  key={`empty ${i}`}
-                  aria-hidden
-                  className={cx(entry, stacks && "@max-[420px]/panel:hidden")}
-                />
+                <tr key={`empty ${i}`} aria-hidden className={entry} />
               ))}
           </tbody>
           <tfoot>

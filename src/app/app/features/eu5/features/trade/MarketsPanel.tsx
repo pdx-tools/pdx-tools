@@ -470,7 +470,7 @@ function Markets({ model }: { model: TradeModel }) {
         ? [
             {
               key: "here",
-              head: "People here",
+              head: "Population",
               form: "people",
               w: 1,
               value: ({ peopleHere }) => peopleHere,

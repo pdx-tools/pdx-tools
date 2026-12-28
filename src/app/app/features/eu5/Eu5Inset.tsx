@@ -232,7 +232,7 @@ function Page({ subject }: { subject: string | null }) {
     const ModePanel = PANELS[mode];
     return <ModePanel />;
   }
-  if (!map) return <PanelWaiting name={opened?.name ?? subject ?? ""} title="Standing" />;
+  if (!map) return <PanelWaiting name={opened?.name ?? subject ?? ""} title="Key figures" />;
   const target = opened?.target ?? (picked && map.page(picked));
   switch (target?.kind) {
     case "country":

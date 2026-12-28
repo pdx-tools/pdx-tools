@@ -9,8 +9,8 @@ import {
   LineChart,
   Panel,
   PanelWaiting,
-  PlayedCountry,
-  playedText,
+  CountryCell,
+  ownerName,
   useOpen,
   useRemoveCountry,
   useSet,
@@ -353,13 +353,9 @@ function Transfers({
       key,
       form: "text" as const,
       w: 1 as const,
-      value: (r: TransferRow) => playedText(countries, r[key]),
+      value: (r: TransferRow) => ownerName(countries, r[key]),
       cell: (r: TransferRow) => (
-        <PlayedCountry
-          countries={countries}
-          row={r[key]}
-          {...(key === "from" && { size: "xs", playerFrom: 680 })}
-        />
+        <CountryCell countries={countries} row={r[key]} size={key === "from" ? "xs" : undefined} />
       ),
     });
     return [

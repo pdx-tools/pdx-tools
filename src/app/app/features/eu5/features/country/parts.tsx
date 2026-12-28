@@ -70,17 +70,13 @@ export function Dotted({ children }: { children: ReactNode[] }) {
   ));
 }
 
-/** A country's name in running text, with who plays it in a group's save */
+/** A country's name in running text */
 export function CountryText({ countries, row }: Pick<World, "countries"> & { row: number }) {
   const open = useOpen();
-  const player = usePlayer(countries, row);
   return (
-    <>
-      <NameLink land={{ kind: "country", row }} onOpen={() => open.country(row)}>
-        {countries.refs[row].country.name}
-      </NameLink>
-      {player && ` ${player}`}
-    </>
+    <NameLink land={{ kind: "country", row }} onOpen={() => open.country(row)}>
+      {countries.refs[row].country.name}
+    </NameLink>
   );
 }
 

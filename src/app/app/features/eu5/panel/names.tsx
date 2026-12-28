@@ -176,11 +176,11 @@ export function CountryCell({ countries, row, size, onOpen }: CountryCellProps) 
  * players. A long one is cut before the country's name is: without it, the
  * country would pass for one that nobody plays.
  */
-export function Player({ name, className }: { name: string; className?: string }) {
+function Player({ name }: { name: string }) {
   const isGroup = useEu5GroupSave();
   if (!isGroup || name === "") return null;
   return (
-    <span className={cx(vanishing, className)}>
+    <span className={vanishing}>
       {/* A few letters say nothing. */}
       <span className="inline-block max-w-[calc(100%-1px)] min-w-[6ch] truncate align-top">
         {name}
@@ -193,15 +193,12 @@ export function Player({ name, className }: { name: string; className?: string }
 export const playedText = (countries: Countries, row: number) =>
   `${ownerName(countries, row)} ${countries.player.at(row) ?? ""}`.trim();
 
-/** A country in a table, and the person who plays it, who can wait until there is room */
-export function PlayedCountry({ playerFrom, ...country }: CountryCellProps & { playerFrom?: 680 }) {
+/** A country in a table, and the person who plays it */
+export function PlayedCountry(country: CountryCellProps) {
   return (
     <>
       <CountryCell {...country} />
-      <Player
-        name={country.countries.player.at(country.row) ?? ""}
-        className={playerFrom && "hidden @min-[680px]/panel:inline"}
-      />
+      <Player name={country.countries.player.at(country.row) ?? ""} />
     </>
   );
 }

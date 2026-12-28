@@ -13,7 +13,6 @@ import {
   useRemoveCountry,
 } from "../../panel";
 import type { Column } from "../../panel";
-import { useEu5GroupSave } from "../../store";
 import { showsWorld } from "../../tables";
 import type { Scope, Tables } from "../../tables";
 import type { Plane } from "./modes";
@@ -128,15 +127,12 @@ export function Ranking<R extends Subject>({
 }) {
   const remove = useRemoveCountry(scope);
   const own = useOwnCountry(countries, scope);
-  // Persons stand beside the countries, and need the room of the bar.
-  const persons = useEu5GroupSave();
-  const shown = useMemo(() => (persons ? columns.map(withoutBar) : columns), [columns, persons]);
 
   const table = (
     <div className={cx("order-2", !world && "@max-[420px]/inset:order-1")}>
       <DataTable
         rows={rows}
-        columns={shown}
+        columns={columns}
         sort={{ key: lead }}
         subject="country"
         first={firstRows(scope, rows.length)}

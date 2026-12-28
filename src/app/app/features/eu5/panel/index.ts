@@ -7,14 +7,15 @@ export {
   marketColumn,
   marketText,
   ownerColumn,
+  powerColumn,
   PEOPLE_FLOOR,
   SMALL,
 } from "./columns";
 export { DataTable } from "./DataTable";
 export type { Column } from "./DataTable";
 export { Distribution } from "./Distribution";
-export { Change, Facts, Ledger, Standing } from "./Facts";
-export type { Fact, LedgerSide, StandingRow } from "./Facts";
+export { Change, Facts, KeyFigures, Ledger } from "./Facts";
+export type { Fact, KeyFigure, LedgerSide } from "./Facts";
 export { change, figure, NOT_RECORDED, tick } from "./forms";
 export type { Form } from "./forms";
 export { LineChart, wide } from "./LineChart";
@@ -29,9 +30,6 @@ export {
   MarketName,
   NameLink,
   ownerName,
-  PlayedCountry,
-  playedText,
-  Player,
   Quiet,
   Swatch,
 } from "./names";

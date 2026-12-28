@@ -60,8 +60,8 @@ const columnsOf = (countries: Tables["countries"], groupSave: boolean): Column<P
 /** What each country has in markets or locations, and then the figures of all of it */
 const localColumns = (countries: Tables["countries"]): Column<Power>[] => [
   nameColumn(countries),
-  { ...peopleColumn(1), head: "People here" },
-  { ...effectiveColumn(3), head: "Eff. dev. here" },
+  peopleColumn(1),
+  effectiveColumn(3),
   {
     key: "nationalIncome",
     head: "National income",
@@ -74,7 +74,7 @@ const localColumns = (countries: Tables["countries"]): Column<Power>[] => [
     : []),
   {
     key: "locations",
-    head: "Locations here",
+    head: "Locations",
     form: "count",
     w: 4,
     value: (r) => r.locations,
