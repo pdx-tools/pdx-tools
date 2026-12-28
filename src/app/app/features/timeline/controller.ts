@@ -51,6 +51,8 @@ export type TimelapseProgress = {
  * builds it from its own state; the controls read only this.
  */
 export type TimelineController = {
+  /** Every step is a year, where the figures of a save are not dense enough for days. */
+  stepsYears?: boolean;
   /** Human-readable playback rate when observations replace continuous history. */
   playbackHint?: string;
   /**
