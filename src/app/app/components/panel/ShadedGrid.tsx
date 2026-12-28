@@ -7,13 +7,14 @@ import { formatInt } from "@/lib/format";
 import { change, figure, NOT_RECORDED, tick } from "./forms";
 import type { Form } from "./forms";
 import { Help } from "./Help";
+import { usePanelHost } from "./host";
 import { besideTable, ReadLine, SLIP } from "./MarkPlot";
 import { nameLine } from "./names";
 import { isAdding, useAdd, useKept } from "./nav";
 import type { Modifiers } from "./nav";
 import { fullTone } from "./scale";
 import { ShowAll } from "./ShowAll";
-import { setActions, SUBJECTS, useLitRow, useNarrowed } from "./set";
+import { setActions, useLitRow, useNarrowed } from "./set";
 import type { Narrowed, SubjectKind } from "./set";
 
 export interface Head {
@@ -179,6 +180,7 @@ export function ShadedGrid<R extends Head, C extends Head>({
       } & Modifiers)
     | null
   >(null);
+  const { plurals } = usePanelHost();
   const add = useAdd();
 
   const { tone, key } = useMemo(() => {
@@ -220,7 +222,7 @@ export function ShadedGrid<R extends Head, C extends Head>({
     v === null || printed(v) === "" ? undefined : toneStyle(tone(v), most);
 
   const shown = span ?? narrowed;
-  const noun = subject ? SUBJECTS[subject] : title.toLowerCase();
+  const noun = subject ? plurals[subject] : title.toLowerCase();
   const drawn = open ? rows : rows.slice(0, top);
   const litRow =
     subject === undefined ? (at?.row ?? -1) : rows.findIndex((row) => row.row === litSubject);

@@ -1,5 +1,5 @@
 import { useDeferredValue, useMemo } from "react";
-import { yearOf } from "@/features/timeline/date";
+import { yearOf } from "@/lib/gameDate";
 import type { CountryDimension, GoodRef, ReligionRef } from "@/wasm/wasm_eu5";
 import { Eu5Icon } from "../components/icons/Eu5Icon";
 import { Multiples, Say, Section, Swatch, useKept, useOpen } from "../panel";

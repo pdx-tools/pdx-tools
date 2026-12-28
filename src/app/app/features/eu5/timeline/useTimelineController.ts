@@ -9,7 +9,7 @@ import {
   useEu5TimelinePlayback,
 } from "../store";
 import type { TimelineStepUnit } from "../ui-engine";
-import { addDays, daysBetween } from "@/features/timeline/date";
+import { addDays, daysBetween } from "@/lib/gameDate";
 import { useScrub } from "@/features/timeline/controller";
 import type { TimelineController } from "@/features/timeline/controller";
 import type { Eu5DateComponents } from "@/wasm/wasm_eu5";

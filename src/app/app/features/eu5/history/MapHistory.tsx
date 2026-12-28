@@ -1,8 +1,8 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useState } from "react";
 import { useCampaign, useCampaignTimeline } from "@/features/campaign/CampaignProvider";
 import { localSaveRegistry } from "@/features/campaign/localSaves";
-import { addDays, addMonths, addYears, daysBetween } from "@/features/timeline/date";
-import type { DateComponents } from "@/features/timeline/date";
+import { addDays, addMonths, addYears, daysBetween } from "@/lib/gameDate";
+import type { DateComponents } from "@/lib/gameDate";
 import type { TimelineController } from "@/features/timeline/controller";
 import type { GradientConfig } from "@/wasm/wasm_eu5";
 import type { TimelapseOptions } from "@pdx.tools/timelapse";

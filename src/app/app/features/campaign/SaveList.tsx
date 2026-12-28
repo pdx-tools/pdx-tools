@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from "react";
 import { cx } from "class-variance-authority";
 import { GameButton, Kbd } from "@/components/game";
-import { formatLongDate } from "@/features/timeline/date";
+import { formatLongDate } from "@/lib/gameDate";
 import { openCampaignSave } from "./openSave";
 import type { CampaignNav } from "./useCampaignNav";
 import { otherCampaignText, saveProblemText, saveSourceText } from "./saveText";

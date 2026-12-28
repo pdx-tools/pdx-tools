@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import type { ReactNode } from "react";
-import { addMonths, dayNumber, yearOf } from "@/features/timeline/date";
+import { addMonths, dayNumber, yearOf } from "@/lib/gameDate";
 import type { MarketGoodDetail } from "@/wasm/wasm_eu5";
 import {
   Columns,
@@ -90,7 +90,7 @@ export function MarketGoodPanel({
               {
                 label: `ducats of unmet demand${isShort && part !== null ? `, ${figure(part, "percent")}` : ""}`,
                 value: short * (price ?? 0),
-                form: "ducats" as const,
+                form: "amount" as const,
               },
             ]
           : []),
@@ -99,7 +99,7 @@ export function MarketGoodPanel({
               {
                 label: "ducats unsold",
                 value: surplus * (price ?? 0),
-                form: "ducats" as const,
+                form: "amount" as const,
               },
             ]
           : []),

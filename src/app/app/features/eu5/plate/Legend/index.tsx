@@ -2,7 +2,7 @@ import { useEu5MapMode, useEu5MapModeGradient } from "../../store";
 import { useMapHistory } from "../../history/context";
 import { RampLegend } from "@/components/atlas/TopLine";
 import { PRICE_RAMP, usePricedGood } from "../../features/trade/priceMap";
-import { figure } from "../../panel/forms";
+import { figure } from "@/components/panel/forms";
 import { MAP_MODES } from "../modeConfig";
 import type { ModeConfig } from "../modeConfig";
 import { GradientLegend } from "./GradientLegend";

@@ -24,7 +24,7 @@ import {
   daysBetween,
   formatIsoDate,
   parseDate,
-} from "@/features/timeline/date";
+} from "@/lib/gameDate";
 import { TIMELAPSE_FPS, timelapsePlan } from "@pdx.tools/timelapse";
 import type { TimelapseFile, TimelapseOptions } from "@pdx.tools/timelapse";
 import { readDatePlateColors, readDatePlateFonts } from "@/features/timeline/datePlate";

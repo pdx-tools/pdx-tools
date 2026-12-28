@@ -18,6 +18,29 @@
       }
     ]
   },
+  "overrides": [
+    {
+      // Every game draws its panels from these parts, so they know no game.
+      "files": ["src/app/app/components/panel/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "(^|/)features/",
+                "message": "A panel part asks its game through PanelHost."
+              },
+              {
+                "regex": "^@heroicons/react(/(16|20|24))?(/(solid|outline))?$",
+                "message": "Import each icon from its own module, for example \"@heroicons/react/24/solid/XMarkIcon\"."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
   "categories": {
     "correctness": "error"
   },

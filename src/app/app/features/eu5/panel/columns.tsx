@@ -10,7 +10,7 @@ import {
   PlayedCountry,
   playedText,
 } from "./names";
-import type { Column } from "./tableModel";
+import type { Column } from "@/components/panel/tableModel";
 
 type Row = { row: number };
 type NameHead<R> = Pick<Column<R>, "head" | "unit" | "of" | "help">;

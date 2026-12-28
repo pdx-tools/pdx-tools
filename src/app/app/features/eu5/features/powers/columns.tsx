@@ -21,7 +21,7 @@ export const pointsColumn = (w: Step): Column<Power> => ({
 export const incomeColumn = (w: Step): Column<Power> => ({
   key: "income",
   head: "Income",
-  form: "ducats",
+  form: "amount",
   w,
   value: (r) => r.income,
   sum: "add",

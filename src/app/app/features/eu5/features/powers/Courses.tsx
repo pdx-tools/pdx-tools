@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { cx } from "class-variance-authority";
-import { dayNumber } from "@/features/timeline/date";
+import { dayNumber } from "@/lib/gameDate";
 import {
   CountryFlag,
   countOf,
@@ -21,7 +21,7 @@ import type { Power, ValueOf } from "./figures";
 const MEASURES = ["Tax base", "Population", "Locations"] as const;
 type Measure = (typeof MEASURES)[number];
 const UNITS: Record<Measure, { unit: string; form: Form }> = {
-  "Tax base": { unit: "Ducats", form: "ducats" },
+  "Tax base": { unit: "Ducats", form: "amount" },
   Population: { unit: "People", form: "people" },
   Locations: { unit: "Locations", form: "count" },
 };

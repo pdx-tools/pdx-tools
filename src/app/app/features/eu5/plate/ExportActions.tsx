@@ -7,7 +7,7 @@ import { MenuAction, MenuGroup } from "@/components/atlas/SaveMenu";
 import { topLineWords } from "@/components/atlas/TopLine";
 import { useTriggeredAction } from "@/hooks/useTriggeredAction";
 import { downloadData } from "@/lib/downloadData";
-import { formatIsoDate } from "@/features/timeline/date";
+import { formatIsoDate } from "@/lib/gameDate";
 import { toast } from "@/lib/toast";
 import {
   useEu5Engine,

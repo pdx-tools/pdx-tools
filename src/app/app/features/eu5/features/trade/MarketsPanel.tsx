@@ -68,7 +68,7 @@ export function MarketsPanel() {
               {
                 label: "ducats of goods bought last month",
                 value: total((market) => market.bought),
-                form: "ducats",
+                form: "amount",
               },
               shortTotal(
                 short,
@@ -132,7 +132,7 @@ function Goods({ model }: { model: TradeModel }) {
         key: "output",
         // The prices beside it are of whole markets.
         head: !isPart ? "Output" : knowsMakers(model) ? "Output on own land" : "Market output",
-        form: "ducats",
+        form: "amount",
         w: 1,
         value: (good) => good.output,
         sum: "add",
@@ -144,7 +144,7 @@ function Goods({ model }: { model: TradeModel }) {
             {
               key: "surplus",
               head: "Unsold",
-              form: "ducats",
+              form: "amount",
               w: 2,
               value: (good) => good.surplus,
               sum: "add",
@@ -306,7 +306,7 @@ function Traders({ model, flows }: { model: TradeModel; flows: Tables["flows"] }
             {
               key: "profit",
               head: "Trade profit",
-              form: "ducats",
+              form: "amount",
               w: 1,
               value: ({ profit }) => profit,
               sum: "add",
@@ -329,7 +329,7 @@ function Traders({ model, flows }: { model: TradeModel; flows: Tables["flows"] }
             {
               key: "carried",
               head: "Goods traded",
-              form: "ducats",
+              form: "amount",
               w: 1,
               value: ({ carried }) => carried,
               sum: "add",
@@ -357,7 +357,7 @@ function Traders({ model, flows }: { model: TradeModel; flows: Tables["flows"] }
             {
               key: "output",
               head: "Output",
-              form: "ducats",
+              form: "amount",
               w: 3,
               value: ({ output }) => output,
               sum: "add",
@@ -483,7 +483,7 @@ function Markets({ model }: { model: TradeModel }) {
       {
         key: "bought",
         head: "Bought",
-        form: "ducats",
+        form: "amount",
         w: 1,
         value: ({ bought }) => bought,
         sum: "add",
@@ -492,7 +492,7 @@ function Markets({ model }: { model: TradeModel }) {
       {
         key: "short",
         head: "Unmet demand",
-        form: "ducats",
+        form: "amount",
         w: 2,
         value: ({ short }) => short,
         sum: "add",
@@ -508,7 +508,7 @@ function Markets({ model }: { model: TradeModel }) {
       {
         key: "output",
         head: "Output",
-        form: "ducats",
+        form: "amount",
         w: 3,
         value: ({ output }) => output,
         sum: "add",
@@ -524,7 +524,7 @@ function Markets({ model }: { model: TradeModel }) {
       {
         key: "per",
         head: "Bought per 1M capita",
-        form: "ducats",
+        form: "amount",
         w: 4,
         value: ({ bought, people }) => share(bought * 1e6, people),
         sum: { of: ({ bought }) => bought * 1e6, per: ({ people }) => people },

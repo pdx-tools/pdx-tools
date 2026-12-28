@@ -11,7 +11,7 @@ import {
   formatLongDate,
   startOfYear,
   yearOf,
-} from "@/features/timeline/date";
+} from "@/lib/gameDate";
 import { figure, NOT_RECORDED, tick } from "./forms";
 import type { Form } from "./forms";
 import { nameWidth, usePlace } from "./MarkPlot";

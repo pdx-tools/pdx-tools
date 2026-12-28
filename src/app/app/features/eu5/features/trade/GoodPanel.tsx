@@ -1,7 +1,7 @@
 import { useCallback, useDeferredValue, useMemo } from "react";
 import { cx } from "class-variance-authority";
 import { atlasTextButton } from "@/components/atlas/buttons";
-import { yearOf } from "@/features/timeline/date";
+import { yearOf } from "@/lib/gameDate";
 import { formatInt } from "@/lib/format";
 import type { MarketMetric } from "@/wasm/wasm_eu5";
 import { CampaignBoundary } from "../../history/CampaignBoundary";
@@ -225,7 +225,7 @@ function World({ model, good }: { model: TradeModel; good: number }) {
                           : `, ${figure(units / (world[good].made || 1), "percent")} of world`
                       }`,
                       value: output,
-                      form: "ducats",
+                      form: "amount",
                     } satisfies Total,
                   ]
                 : []),
@@ -237,7 +237,7 @@ function World({ model, good }: { model: TradeModel; good: number }) {
               ...reachOf(model),
             ]
           : [
-              { label: ducatsMade, value: 0, form: "ducats" },
+              { label: ducatsMade, value: 0, form: "amount" },
               ...(addsUp ? [shortTotal(over.short, share(over.shortUnits, over.asked))] : []),
               ...reachOf(model),
             ]

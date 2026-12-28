@@ -15,14 +15,7 @@ import type {
   TimelineChange,
   TimelineData,
 } from "./game-adapter";
-import {
-  addDays,
-  addMonths,
-  addYears,
-  clampDate,
-  daysBetween,
-  sameDate,
-} from "@/features/timeline/date";
+import { addDays, addMonths, addYears, clampDate, daysBetween, sameDate } from "@/lib/gameDate";
 import {
   TIMELAPSE_FPS,
   savedDatePlan,

@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import type { CountryLand, LandChange } from "@/wasm/wasm_eu4";
 import type { LaneWar } from "../../campaign/wars";
-import { dayNumber, parseDate } from "@/features/timeline/date";
+import { dayNumber, parseDate } from "@/lib/gameDate";
 import { landModel, landPeriods, paintLand, rowProvinces } from "./land";
 
 const day = (date: string) => dayNumber(parseDate(date)!);

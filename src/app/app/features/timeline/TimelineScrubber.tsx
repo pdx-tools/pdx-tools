@@ -11,7 +11,7 @@ import {
 import { cx } from "class-variance-authority";
 import { Tooltip } from "@/components/Tooltip";
 import { focusRing } from "@/components/game/focusRing";
-import { daysBetween, formatLongDate } from "./date";
+import { daysBetween, formatLongDate } from "@/lib/gameDate";
 import { ActivityTrack } from "./ActivityTrack";
 import { buildDensity, buildYearTicks } from "./timelineScale";
 import { handleTimelineKey } from "./controller";

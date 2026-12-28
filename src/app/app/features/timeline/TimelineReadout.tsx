@@ -1,6 +1,6 @@
 import { cx } from "class-variance-authority";
-import { formatIsoDate, MONTH_ABBR } from "./date";
-import type { DateComponents } from "./date";
+import { formatIsoDate, MONTH_ABBR } from "@/lib/gameDate";
+import type { DateComponents } from "@/lib/gameDate";
 
 /**
  * Hidden copies of each month with a two-figure day, in one grid cell. The

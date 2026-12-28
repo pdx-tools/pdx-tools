@@ -1,4 +1,4 @@
-import type { DateComponents } from "@/features/timeline/date";
+import type { DateComponents } from "@/lib/gameDate";
 import type { FeedGame } from "@/server-lib/fn/feed";
 
 export type CampaignGame = FeedGame;

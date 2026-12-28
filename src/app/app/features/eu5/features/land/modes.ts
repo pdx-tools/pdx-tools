@@ -263,7 +263,7 @@ export const WEALTH: LandMode = {
     },
     curves: {
       label: "Wealth",
-      form: "ducats",
+      form: "amount",
       value: (c) => c.wealth,
       y: (value, x) => value / x,
     },
@@ -271,12 +271,12 @@ export const WEALTH: LandMode = {
   spread: {
     title: "Wealth per location",
     label: "Ducats a month",
-    form: "ducats",
+    form: "amount",
     log: true,
     value: (l) => l.wealth,
   },
   totals: (land) => [
-    { label: "ducats a month", value: land.wealth, form: "ducats" },
+    { label: "ducats a month", value: land.wealth, form: "amount" },
     {
       label: "in richest 10% of locations",
       value: land.richest,
@@ -307,7 +307,7 @@ export const TAX_BASE_GAP: LandMode = {
     landColumn(4, "people"),
   ],
   plane: {
-    x: { label: "Wealth", unit: "ducats", form: "ducats", log: true, value: (c) => c.wealth },
+    x: { label: "Wealth", unit: "ducats", form: "amount", log: true, value: (c) => c.wealth },
     from: 200,
     y: {
       label: "Gap, % of wealth",
@@ -317,15 +317,15 @@ export const TAX_BASE_GAP: LandMode = {
     },
     curves: {
       label: "Gap",
-      form: "ducats",
+      form: "amount",
       value: gap,
       y: (value, x) => value / x,
     },
   },
   totals: (land) => [
-    { label: "ducats a month", value: land.gap, form: "ducats" },
+    { label: "ducats a month", value: land.gap, form: "amount" },
     {
-      label: `of ${figure(land.wealth, "ducats")} wealth`,
+      label: `of ${figure(land.wealth, "amount")} wealth`,
       value: share(land.gap, land.wealth),
       form: "percent",
     },

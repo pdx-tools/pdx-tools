@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { yearOf } from "@/features/timeline/date";
+import { yearOf } from "@/lib/gameDate";
 import type { RelationKind, Subject } from "@/wasm/wasm_eu5";
 import {
   ChartAndTable,
@@ -269,7 +269,7 @@ function Subjects({ world: { countries, land }, subjects }: { world: World; subj
     {
       key: "income",
       head: "Income",
-      form: "ducats",
+      form: "amount",
       w: hasDesire ? 3 : 2,
       value: ({ row }) => countries.income[row],
       sum: "add",

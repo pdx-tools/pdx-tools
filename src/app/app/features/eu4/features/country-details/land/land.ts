@@ -1,5 +1,5 @@
 import type { CountryLand, LandProvince, LocalizedTag } from "@/wasm/wasm_eu4";
-import { dateFromDayNumber, dayNumber, formatLongDate, parseDate } from "@/features/timeline/date";
+import { dateFromDayNumber, dayNumber, formatLongDate, parseDate } from "@/lib/gameDate";
 import { check } from "@/lib/isPresent";
 import type { LaneWar } from "../../campaign/wars";
 

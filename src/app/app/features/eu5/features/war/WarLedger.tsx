@@ -1,4 +1,4 @@
-import { yearOf } from "@/features/timeline/date";
+import { yearOf } from "@/lib/gameDate";
 import type { War } from "@/wasm/wasm_eu5";
 import {
   change,

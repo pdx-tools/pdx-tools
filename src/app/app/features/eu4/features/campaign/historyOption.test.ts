@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dayNumber } from "@/features/timeline/date";
+import { dayNumber } from "@/lib/gameDate";
 import { saveLabels, valueScale } from "./history";
 import {
   historyOption,

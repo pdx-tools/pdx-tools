@@ -1,4 +1,4 @@
-import { MONTH_ABBR, dateFromDayNumber, dayNumber, formatLongDate } from "@/features/timeline/date";
+import { MONTH_ABBR, dateFromDayNumber, dayNumber, formatLongDate } from "@/lib/gameDate";
 
 /** Labels of the time axis that name a year, and the room each takes in pixels. */
 export const YEAR_LABELS = {

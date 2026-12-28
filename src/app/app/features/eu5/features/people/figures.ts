@@ -1,7 +1,7 @@
 import type { CountryRef } from "@/wasm/wasm_eu5";
 import { isWhole, landOf, NONE, worldBehind } from "../../tables";
 import type { CountryLand, Scope, Tables } from "../../tables";
-import { median } from "../../panel/scale";
+import { median } from "@/components/panel/scale";
 
 /** A country with land in the scope */
 export interface Country {

@@ -11,8 +11,8 @@ import {
 import type { SaveAnalysisStatus } from "@/features/campaign/saveAnalysisPresentation";
 import type { CampaignSave } from "@/features/campaign/types";
 import { descriptorDate } from "@/features/campaign/analysis/descriptor";
-import { dayNumber } from "@/features/timeline/date";
-import type { DateComponents } from "@/features/timeline/date";
+import { dayNumber } from "@/lib/gameDate";
+import type { DateComponents } from "@/lib/gameDate";
 import type { Eu4SnapshotDescriptor } from "./analysisTypes";
 
 /** Why the browser has the figures of a save but no file to open. */

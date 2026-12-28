@@ -210,7 +210,14 @@ function LocationSpread({
         .filter(Boolean)
         .join(" \u00b7 ")}
     >
-      <Distribution values={drawn} label={label} form={form} log={log} reference={reference} />
+      <Distribution
+        values={drawn}
+        label={label}
+        noun="locations"
+        form={form}
+        log={log}
+        reference={reference}
+      />
     </Section>
   );
 }

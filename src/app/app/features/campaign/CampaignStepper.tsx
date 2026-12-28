@@ -7,7 +7,7 @@ import { Popover } from "@/components/Popover";
 import { sectionLabel } from "@/components/game/SectionTitle";
 import { Tooltip } from "@/components/Tooltip";
 import { isTypingTarget } from "@/features/timeline/controller";
-import { formatLongDate } from "@/features/timeline/date";
+import { formatLongDate } from "@/lib/gameDate";
 import { toast } from "@/lib/toast";
 import { useCampaign } from "./CampaignProvider";
 import { useCampaignListAction } from "./CampaignListAction";

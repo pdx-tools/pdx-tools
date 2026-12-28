@@ -1,7 +1,7 @@
 import { CursorTooltip } from "@/components/CursorTooltip";
 import type { CursorPosition } from "@/components/CursorTooltip";
 import { useEu5HoverData, useEu5BoxSelectRect } from "./store";
-import { change, figure } from "./panel/forms";
+import { change, figure } from "@/components/panel/forms";
 import { usePricedGood } from "./features/trade/priceMap";
 import type { PricedGood } from "./features/trade/priceMap";
 import { MAP_MODES } from "./plate/modeConfig";
@@ -56,7 +56,7 @@ function getTooltipContent(
       };
     case "market": {
       const { key, name } = hoverData.market;
-      if (!priced) return { name, stat: figure(hoverData.marketValue, "ducats") };
+      if (!priced) return { name, stat: figure(hoverData.marketValue, "amount") };
       const price = priced.prices.get(key);
       return { name, stat: price === undefined ? null : figure(price, "price") };
     }

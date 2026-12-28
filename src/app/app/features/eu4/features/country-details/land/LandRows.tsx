@@ -5,7 +5,7 @@ import ChevronRightIcon from "@heroicons/react/24/outline/ChevronRightIcon";
 import { Flag } from "@/features/eu4/components/avatars";
 import { mapLink } from "@/features/eu4/hooks/useProvinceOnMap";
 import type { useProvinceOnMap } from "@/features/eu4/hooks/useProvinceOnMap";
-import { dateFromDayNumber } from "@/features/timeline/date";
+import { dateFromDayNumber } from "@/lib/gameDate";
 import { formatInt } from "@/lib/format";
 import type { LocalizedTag } from "@/wasm/wasm_eu4";
 import { signed } from "../../campaign/mana";

@@ -1,5 +1,5 @@
 import { useDeferredValue, useMemo } from "react";
-import { yearOf } from "@/features/timeline/date";
+import { yearOf } from "@/lib/gameDate";
 import { CampaignBoundary } from "../../history/CampaignBoundary";
 import { HistoryCsvButton } from "../../history/csv";
 import { HistoryPicker } from "../../history/HistoryPicker";

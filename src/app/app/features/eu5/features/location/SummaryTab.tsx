@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { dayNumber, yearOf } from "@/features/timeline/date";
+import { dayNumber, yearOf } from "@/lib/gameDate";
 import {
   Change,
   Columns,
@@ -38,7 +38,7 @@ export function SummaryTab(tab: LocationTab) {
 const STANDING = [
   { label: "Development", form: "amount", value: (place) => place.development },
   { label: "Control", form: "percent", value: (place) => place.control },
-  { label: "Wealth", form: "ducats", value: (place) => place.wealth },
+  { label: "Wealth", form: "amount", value: (place) => place.wealth },
   { label: "Building levels", form: "count", value: (place) => place.levels },
   { label: "RGO level", form: "count", value: (place) => place.rgo },
   { label: "Market access", form: "percent", value: (place) => place.access },
@@ -73,7 +73,7 @@ function Worth({ world: { countries, locations, trade }, place, peers, owner }: 
   const facts: Fact[] = [
     // At full control there is none, and wealth and tax base are one figure.
     ...(gap(place) >= 0.05
-      ? [{ label: "Tax base gap", value: gap(place), form: "ducats" as const }]
+      ? [{ label: "Tax base gap", value: gap(place), form: "amount" as const }]
       : []),
     {
       label: "Natural growth a year",

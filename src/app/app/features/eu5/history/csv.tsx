@@ -1,5 +1,5 @@
 import { atlasTextButton } from "@/components/atlas/buttons";
-import { formatIsoDate } from "@/features/timeline/date";
+import { formatIsoDate } from "@/lib/gameDate";
 import { csvLine } from "@/lib/csv";
 import { downloadData } from "@/lib/downloadData";
 import { useEu5PlaythroughName } from "../store";

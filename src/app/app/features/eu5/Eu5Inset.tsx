@@ -11,15 +11,14 @@ import {
   FilterLine,
   FilterName,
   Panel,
-  PanelMapProvider,
-  PanelProvider,
+  Eu5PanelProvider,
   PanelWaiting,
   setActions,
   usePanelMap,
   usePanelNav,
+  usePanelSet,
   useScrollPlace,
 } from "./panel";
-import { usePanelSet } from "./panel/set";
 import { useTables } from "./tables";
 import {
   useEu5Engine,
@@ -53,11 +52,9 @@ import { GoodPanel, MarketPanel, MarketsPanel, RgoPanel } from "./features/trade
  */
 export function Eu5Inset() {
   return (
-    <PanelProvider>
-      <PanelMapProvider>
-        <Eu5InsetFrame />
-      </PanelMapProvider>
-    </PanelProvider>
+    <Eu5PanelProvider>
+      <Eu5InsetFrame />
+    </Eu5PanelProvider>
   );
 }
 
@@ -76,6 +73,7 @@ function Eu5InsetFrame() {
   const lens = MAP_MODES[mapMode].label;
   const subject = preview ? null : selectionName(selection);
   const { picked } = nav;
+  const map = usePanelMap();
 
   const focus = preview ? undefined : selection?.focusedLocationDisplayName;
 
@@ -108,12 +106,10 @@ function Eu5InsetFrame() {
   ];
   // A good stands under its market, also when a cell of the prices opened it.
   const within = nav.path.at(-1)?.within;
-  const before = nav.path.at(-2)?.target;
+  const before = nav.path.at(-2)?.subject;
   const isUnderMarket = before
-    ? before.kind === "market" && before.row === within?.target.row
-    : picked?.kind === "market" &&
-      within?.land?.kind === "market" &&
-      picked.market.key === within.land.marketId;
+    ? before.kind === "market" && before.row === within?.subject.row
+    : picked?.kind === "market" && map?.rowOf(picked)?.row === within?.subject.row;
   if (within && !isUnderMarket)
     path.splice(-1, 0, {
       label: within.name,
@@ -233,17 +229,17 @@ function Page({ subject }: { subject: string | null }) {
     return <ModePanel />;
   }
   if (!map) return <PanelWaiting name={opened?.name ?? subject ?? ""} />;
-  const target = opened?.target ?? (picked && map.page(picked));
-  switch (target?.kind) {
+  const shown = opened?.subject ?? (picked && map.rowOf(picked));
+  switch (shown?.kind) {
     case "country":
-      return <CountryPanel row={target.row} />;
+      return <CountryPanel row={shown.row} />;
     case "location":
-      return <LocationPanel row={target.row} />;
+      return <LocationPanel row={shown.row} />;
     case "market":
-      return <MarketPanel row={target.row} />;
+      return <MarketPanel row={shown.row} />;
     case "good":
-      return <GoodPanel good={target.row} market={target.market} />;
-    case undefined:
+      return <GoodPanel good={shown.row} market={opened?.within?.subject.row} />;
+    default:
       return <Panel name={subject ?? ""} scope="Nobody owns this land or lives on it." />;
   }
 }

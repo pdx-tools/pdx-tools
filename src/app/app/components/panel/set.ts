@@ -1,29 +1,22 @@
 import { useLayoutEffect } from "react";
 import { flushSync } from "react-dom";
 import { create } from "zustand";
-import type { MapSubjectData } from "@/wasm/wasm_eu5";
-import { useEu5SelectionRevision } from "../store";
-import type { PanelMap } from "./map";
+import { usePanelHost } from "./host";
+import type { PanelCommands } from "./host";
 import type { Area } from "./marks";
 import { LAST_SET, SET_BEFORE, useLeftState } from "./nav";
 
-export type SubjectKind = "country" | "location" | "market";
-
-/** What a row or a mark is about. A good has no land on the map. */
-export type RowKind = SubjectKind | "good";
+/**
+ * What a row or a mark is about, as its game calls it. Every game has "country", whose rows can
+ * join the selection and stay narrowed through a change of the map mode.
+ */
+export type SubjectKind = string;
 
 /** A subject by its row in the table of its kind */
 export interface SubjectRow {
-  kind: RowKind;
+  kind: SubjectKind;
   row: number;
 }
-
-/** What several of a kind are called */
-export const SUBJECTS: Record<SubjectKind, string> = {
-  country: "countries",
-  location: "locations",
-  market: "markets",
-};
 
 export interface Narrowed {
   rows: ReadonlySet<number>;
@@ -94,15 +87,15 @@ export const setActions = {
 };
 
 /** Whether this row is under the pointer or the focus, in any part of the panel */
-export const useLit = (kind: RowKind | undefined, row: number) =>
+export const useLit = (kind: SubjectKind | undefined, row: number) =>
   usePanelSet(({ lit }) => lit !== null && lit.kind === kind && lit.row === row);
 
 /** The lit row of this kind, or null */
-export const useLitRow = (kind: RowKind | undefined): number | null =>
+export const useLitRow = (kind: SubjectKind | undefined): number | null =>
   usePanelSet(({ lit }) => (lit !== null && lit.kind === kind ? lit.row : null));
 
 /** What a drag left of this kind, or null for all */
-export const useNarrowed = (kind: RowKind | undefined): Narrowed | null =>
+export const useNarrowed = (kind: SubjectKind | undefined): Narrowed | null =>
   usePanelSet((set) => (set.kind === kind ? set.narrowed : null));
 
 /**
@@ -125,7 +118,7 @@ export function keptNarrowed(
  * Back and the way back from another tab find it as it was.
  */
 export function useSet(kind: PanelSet["kind"], subject: string | number) {
-  const revision = useEu5SelectionRevision();
+  const revision = usePanelHost().selectionRevision;
   const left = useLeftState<PanelSet>(`set ${kind} ${subject}`, String(revision));
   const last = useLeftState<PanelSet>(LAST_SET, String(revision));
   const before = useLeftState<PanelSet>(SET_BEFORE, String(revision));
@@ -156,17 +149,12 @@ export function useSet(kind: PanelSet["kind"], subject: string | number) {
  * Lights and paints on the map what the set has, from now until the function
  * that it gives back, which leaves neither.
  */
-export function followSet(
-  map: PanelMap,
-  highlight: (target: MapSubjectData | null) => void,
-): () => void {
-  const paint = ({ kind, narrowed }: PanelSet) =>
-    map.narrow(kind && narrowed && map.land(kind, narrowed.rows));
-  const light = ({ lit }: PanelSet) =>
-    highlight(lit && lit.kind !== "good" ? map.target(lit.kind, lit.row) : null);
+export function followSet({ highlight, narrow }: PanelCommands): () => void {
   const update = (set: PanelSet, before: PanelSet) => {
-    if (set.narrowed !== before.narrowed) paint(set);
-    if (set.lit !== before.lit) light(set);
+    const { kind, narrowed, lit } = set;
+    if (narrowed !== before.narrowed)
+      narrow(kind !== null && narrowed ? { kind, rows: narrowed.rows } : null);
+    if (lit !== before.lit) highlight(lit);
   };
   // The page can have found a set as it was left before the map is there to show it.
   update(usePanelSet.getState(), EMPTY);

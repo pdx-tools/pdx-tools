@@ -1,4 +1,4 @@
-import { yearOf } from "@/features/timeline/date";
+import { yearOf } from "@/lib/gameDate";
 import type { War, WarCountry, WarSide } from "@/wasm/wasm_eu5";
 
 /** One side of a war, as a reader sees it */

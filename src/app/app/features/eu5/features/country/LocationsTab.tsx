@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { yearOf } from "@/features/timeline/date";
+import { yearOf } from "@/lib/gameDate";
 import type { MapMode } from "@/wasm/wasm_eu5";
 import {
   Columns,

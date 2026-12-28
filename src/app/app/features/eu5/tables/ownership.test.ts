@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { dayNumber } from "@/features/timeline/date";
+import { dayNumber } from "@/lib/gameDate";
 import { landByYear } from "./ownership";
 import { NONE, UNKNOWN } from "./types";
 

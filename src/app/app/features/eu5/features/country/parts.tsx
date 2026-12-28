@@ -1,6 +1,6 @@
 import { Fragment, useMemo } from "react";
 import type { ReactNode } from "react";
-import { dayNumber, DAYS_PER_YEAR } from "@/features/timeline/date";
+import { dayNumber, DAYS_PER_YEAR } from "@/lib/gameDate";
 import type { CountryDetail } from "@/wasm/wasm_eu5";
 import { DataTable, NameLink, Swatch, useOpen } from "../../panel";
 import type { Column } from "../../panel";

@@ -51,7 +51,7 @@ export function MarketPanel({ row }: { row: number }) {
         {
           label: "ducats of goods bought last month",
           value: market.bought,
-          form: "ducats",
+          form: "amount",
           rank: rankOf(
             markets.map(({ bought }) => bought),
             row,
@@ -81,7 +81,7 @@ function Goods({ model, market }: Body) {
     const price = ({ row }: Good) => priceIn(market.row, row);
     const ofBase = (good: Good) => share(price(good), trade.basePrice[good.row]);
     const ducats = (key: string, head: string, w: 1 | 2 | 3, value: (good: Good) => number) =>
-      ({ key, head, form: "ducats", w, value, sum: "add", bar: false }) satisfies Column<Good>;
+      ({ key, head, form: "amount", w, value, sum: "add", bar: false }) satisfies Column<Good>;
     const lackColumns = [
       goodColumn<Good>(trade, {
         head: "Shortages",
@@ -317,7 +317,7 @@ function Countries({ model: { tables }, market }: Body) {
       {
         key: "carried",
         head: "Goods traded",
-        form: "ducats",
+        form: "amount",
         w: 1,
         value: ({ carried }) => carried,
         sum: "add",

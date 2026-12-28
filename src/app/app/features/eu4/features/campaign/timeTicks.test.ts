@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { dayNumber } from "@/features/timeline/date";
+import { dayNumber } from "@/lib/gameDate";
 import { timeTicks } from "./timeTicks";
 
 it("puts ticks on round years, or on months for saves within one year", () => {

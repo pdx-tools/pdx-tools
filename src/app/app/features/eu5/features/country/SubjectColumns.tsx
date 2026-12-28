@@ -10,7 +10,7 @@ import {
   setActions,
   useLitRow,
   useOpen,
-  usePanelMap,
+  usePanelHost,
   usePlace,
 } from "../../panel";
 import type { World } from "./parts";
@@ -82,7 +82,7 @@ export function SubjectColumns({
   blocks: ReturnType<typeof subjectBlocks>;
 }) {
   const open = useOpen();
-  const map = usePanelMap();
+  const { commands } = usePanelHost();
   const field = useRef<HTMLDivElement>(null);
   const width = usePlace(field)?.width ?? 0;
   const litRow = useLitRow("country");
@@ -103,9 +103,9 @@ export function SubjectColumns({
   // The outline of one country is hard to find among the colors of all.
   useEffect(() => {
     const rows = new Set(parts.slice(first, last).map(({ row }) => row));
-    map?.narrow(rows.size > 0 ? map.land("country", rows) : null);
-  }, [map, parts, first, last]);
-  useEffect(() => () => map?.narrow(null), [map]);
+    commands.narrow(rows.size > 0 ? { kind: "country", rows } : null);
+  }, [commands, parts, first, last]);
+  useEffect(() => () => commands.narrow(null), [commands]);
 
   const light = (from: number | null) => {
     setOnOthers(from !== null && from === named);

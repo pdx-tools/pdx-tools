@@ -5,7 +5,7 @@ import { EChart } from "@/components/viz/EChart";
 import type { EChartsOption } from "@/components/viz/EChart";
 import type { AnalysisSave } from "@/features/eu4/analysis/campaignSaves";
 import { useCampaignSheet } from "@/features/eu4/store";
-import { dateFromDayNumber, dayNumber, formatLongDate } from "@/features/timeline/date";
+import { dateFromDayNumber, dayNumber, formatLongDate } from "@/lib/gameDate";
 import { formatInt } from "@/lib/format";
 import { isDarkMode } from "@/lib/dark";
 import type { CountryTag } from "@/wasm/wasm_eu4";

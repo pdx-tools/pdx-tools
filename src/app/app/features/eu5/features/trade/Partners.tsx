@@ -38,7 +38,7 @@ export function TradesWith({
       {
         key: "exports",
         head: "Exports",
-        form: "ducats",
+        form: "amount",
         w: 1,
         value: ({ exports }) => exports,
         sum: "add",
@@ -54,7 +54,7 @@ export function TradesWith({
       {
         key: "imports",
         head: "Imports",
-        form: "ducats",
+        form: "amount",
         w: 1,
         value: ({ imports }) => imports,
         sum: "add",

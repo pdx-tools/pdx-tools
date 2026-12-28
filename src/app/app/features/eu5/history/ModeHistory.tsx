@@ -1,5 +1,5 @@
 import { useDeferredValue, useMemo } from "react";
-import { yearOf } from "@/features/timeline/date";
+import { yearOf } from "@/lib/gameDate";
 import type { CountryMetric, MapMode } from "@/wasm/wasm_eu5";
 import {
   countryHead,

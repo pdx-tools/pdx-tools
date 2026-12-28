@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { dayNumber, startOfYear } from "@/features/timeline/date";
+import { dayNumber, startOfYear } from "@/lib/gameDate";
 import {
   Change,
   Columns,

@@ -25,7 +25,7 @@ import {
   useEu4Context,
   dateEnabledMapMode,
 } from "../../store";
-import { addDays, formatIsoDate, parseDate } from "@/features/timeline/date";
+import { addDays, formatIsoDate, parseDate } from "@/lib/gameDate";
 import { SkipEndIcon } from "@/features/timeline/TimelineTransport";
 import { check } from "@/lib/isPresent";
 import {

@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import type { ReactNode } from "react";
-import { startOfYear } from "@/features/timeline/date";
+import { startOfYear } from "@/lib/gameDate";
 import { ModeHistory } from "../../history/ModeHistory";
 import {
   Columns,
@@ -218,7 +218,7 @@ function Work({ tables, view }: { tables: PopulationTables; view: View }) {
       // Two rates with a different whole each say less than what they are made of.
       readout: (c: Country) => {
         const { working, tax } = work(c);
-        return `${figure(working, "people")} of ${figure(c.people, "people")} employed \u00b7 ${figure(tax, "ducats")} ducats of tax base`;
+        return `${figure(working, "people")} of ${figure(c.people, "people")} employed \u00b7 ${figure(tax, "amount")} ducats of tax base`;
       },
     };
   }, [tables, view, isWorld]);

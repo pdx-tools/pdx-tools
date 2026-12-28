@@ -18,7 +18,7 @@ import { useEu4History } from "@/features/eu4/analysis/store";
 import { eu4Analysis } from "@/features/eu4/analysis/analysisClient";
 import { useCampaignSelection } from "@/features/campaign/analysis/useCampaignSelection";
 import type { AnalysisSelection } from "@/features/campaign/analysis/selection";
-import { dayNumber, formatLongDate } from "@/features/timeline/date";
+import { dayNumber, formatLongDate } from "@/lib/gameDate";
 import { pluralize } from "@/lib/format";
 import { setUploadBudget, useSelectedKey, useUploadBudget } from "./view";
 

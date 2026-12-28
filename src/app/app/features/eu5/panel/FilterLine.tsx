@@ -11,7 +11,7 @@ import type { FilterSubjectData, UiCountryId } from "@/wasm/wasm_eu5";
 import { useEu5Engine } from "../store";
 import { marketsByCenter, NONE, PART_KINDS, sumBy, useScope, useTables } from "../tables";
 import type { Scope, Tables } from "../tables";
-import { Cross } from "./icons";
+import { Cross } from "@/components/panel/icons";
 import { CountryCell, LocationName, MarketName, ownerName } from "./names";
 import { useDropPart } from "./nav";
 

@@ -8,7 +8,7 @@ import { EChart } from "@/components/viz";
 import type { EChartsOption } from "@/components/viz";
 import { useChartChrome } from "@/components/viz/echartsTheme";
 import { formatInt } from "@/lib/format";
-import { useEu5SelectionState } from "../store";
+import { usePanelHost } from "./host";
 import { Cross } from "./icons";
 import { placeNames } from "./labels";
 import type { Box, NameWish } from "./labels";
@@ -246,15 +246,15 @@ export function MarkPlot({
   const down = useRef<({ x: number; y: number; type: string } & Modifiers) | null>(null);
 
   const add = useAdd();
-  const selection = useEu5SelectionState();
+  const { scope, commands } = usePanelHost();
   const press = (event: Modifiers, row: number) =>
     (isAdding(event) && add({ kind: subject, row })) || open?.(row);
   const shown = growing ?? narrowed;
   // Beside pale marks the others are dark, to be told apart at this size.
   const hasPale = marks.some(({ look }) => look === "pale");
+  const canFilter = subject === "country" && commands.changeFilter !== undefined;
   // Without a world behind it, a selection has nobody to add.
-  const isWhole = !selection || selection.isEmpty || selection.isPlayers;
-  const adding = hasWorld ? "add" : isWhole && subject === "country" ? "compare" : null;
+  const adding = hasWorld ? "add" : canFilter && scope !== "selection" ? "compare" : null;
   const canAdd = adding === "compare" || (adding === "add" && lit?.look === "pale");
   const dark = marks.filter(({ look }) => look !== "pale").length;
   const isFew = dark <= FEW;
@@ -661,7 +661,7 @@ export function MarkPlot({
           data-keys
           aria-roledescription="chart"
           aria-description={count.full}
-          aria-label={`${[title, ...logs.map((log) => `${log} on a log scale`)].join(", ")}. Arrow keys go from mark to mark, Shift and arrow keys narrow, Enter opens${subject === "country" ? ", Shift and Enter add to the selection" : ""}.`}
+          aria-label={`${[title, ...logs.map((log) => `${log} on a log scale`)].join(", ")}. Arrow keys go from mark to mark, Shift and arrow keys narrow, Enter opens${canFilter ? ", Shift and Enter add to the selection" : ""}.`}
           tabIndex={0}
           className={cx(
             "group/field relative cursor-crosshair touch-pan-y touch-pinch-zoom select-none",

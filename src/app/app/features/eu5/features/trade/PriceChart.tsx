@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import type { ReactNode } from "react";
 import { cx } from "class-variance-authority";
-import { addMonths, dayNumber } from "@/features/timeline/date";
+import { addMonths, dayNumber } from "@/lib/gameDate";
 import { Eu5Icon } from "../../components/icons/Eu5Icon";
 import { LineChart, useOpen, wide } from "../../panel";
 import { useEu5SaveDate } from "../../store";

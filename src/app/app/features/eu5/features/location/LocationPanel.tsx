@@ -85,7 +85,7 @@ function Location({ world, row }: { world: World; row: number }) {
         {
           label: "tax base",
           value: place.taxBase,
-          form: "ducats",
+          form: "amount",
           rank: rank(({ taxBase }) => taxBase),
         },
       ]}

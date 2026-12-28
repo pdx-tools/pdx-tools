@@ -40,7 +40,7 @@ export function Income({
       }
       form="percent"
       figures
-      end={{ head: "Ducats", form: "ducats", value: ({ income }) => income }}
+      end={{ head: "Ducats", form: "amount", value: ({ income }) => income }}
     />
   );
 }

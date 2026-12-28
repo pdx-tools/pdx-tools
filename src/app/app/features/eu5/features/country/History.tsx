@@ -1,6 +1,6 @@
 import { useDeferredValue, useMemo } from "react";
 import type { ReactNode } from "react";
-import { addMonths, dayNumber, startOfYear, yearOf } from "@/features/timeline/date";
+import { addMonths, dayNumber, startOfYear, yearOf } from "@/lib/gameDate";
 import type { CountryDetail, CountryMetric } from "@/wasm/wasm_eu5";
 import { CampaignBoundary } from "../../history/CampaignBoundary";
 import { HistoryCsvButton } from "../../history/csv";
@@ -53,13 +53,13 @@ export function History({ world, row, detail }: CountryTab & { detail: CountryDe
       {
         name: "Tax base",
         at: years,
-        form: "ducats",
+        form: "amount",
         lines: oneLine("Tax base", valuesOf("taxBase")),
       },
       {
         name: "Income",
         at: months,
-        form: "ducats",
+        form: "amount",
         lines: [
           { name: "Income", values: detail.monthlyIncome },
           {

@@ -2,12 +2,12 @@ import type { ReactNode } from "react";
 import { cx } from "class-variance-authority";
 import { RadioGroup, Tabs } from "radix-ui";
 import { focusRing, focusRingInset } from "@/components/game/focusRing";
-import { formatPlateDate } from "@/features/timeline/date";
-import { useEu5SaveDate, useEu5TimelineLive } from "../store";
-import { ExactValue } from "../components/ExactValue";
+import { formatPlateDate } from "@/lib/gameDate";
+import { ExactValue } from "./ExactValue";
 import { change, exactFigure, figure, NOT_RECORDED } from "./forms";
 import type { Form } from "./forms";
 import { Help } from "./Help";
+import { usePanelHost } from "./host";
 import { useArrival, useTab } from "./nav";
 
 /** A figure of the panel's own numbers face, with its full value behind it. */
@@ -60,14 +60,13 @@ function TabWord({ children }: { children: string }) {
 
 /** Every figure is of the save's date. While the map shows another, the panel says so, where that moves nothing. */
 function Stamp() {
-  const isLive = useEu5TimelineLive();
-  const date = useEu5SaveDate();
+  const { isLive, saveDate } = usePanelHost();
   return (
     // It stays mounted, so that it is announced.
     <span role="status" className="ml-auto shrink-0 pl-3 text-ink-2">
       {!isLive && (
         <>
-          at <span className="font-game-num tabular-nums">{formatPlateDate(date)}</span>
+          at <span className="font-game-num tabular-nums">{formatPlateDate(saveDate)}</span>
         </>
       )}
     </span>

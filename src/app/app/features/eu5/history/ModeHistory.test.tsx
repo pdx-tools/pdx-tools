@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactNode } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { Tooltip } from "@/components/Tooltip";
-import { dayNumber } from "@/features/timeline/date";
+import { dayNumber } from "@/lib/gameDate";
 import type { GoodRef, ReligionRef } from "@/wasm/wasm_eu5";
 import type { Scope, Tables } from "../tables";
 import { BreakdownHistory } from "./BreakdownHistory";
@@ -33,9 +33,12 @@ vi.mock("@/components/viz", () => ({ EChart: () => null }));
 vi.mock("@/components/viz/echartsTheme", () => ({
   useChartChrome: () => ({ ink: { primary: "#000" }, mark: "#888" }),
 }));
-vi.mock("../panel/nav", async (original) => ({
+vi.mock("@/components/panel/nav", async (original) => ({
   ...(await original<object>()),
   useKept: (_name: string, initial: unknown) => [initial, vi.fn()] as const,
+}));
+vi.mock("../panel/nav", async (original) => ({
+  ...(await original<object>()),
   useOpen: () => ({ country: vi.fn(), location: vi.fn(), market: vi.fn(), good: vi.fn() }),
 }));
 vi.mock("../panel/scope", async (original) => ({

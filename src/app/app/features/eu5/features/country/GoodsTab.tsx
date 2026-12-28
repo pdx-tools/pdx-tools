@@ -51,7 +51,7 @@ function Goods({ world: { trade }, row }: CountryTab) {
       {
         key: "output",
         head: "Output",
-        form: "ducats",
+        form: "amount",
         w: 1,
         value: (good) => good.output,
         sum: "add",

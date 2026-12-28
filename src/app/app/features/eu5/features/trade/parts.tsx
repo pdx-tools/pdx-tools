@@ -44,7 +44,7 @@ export const share = (part: number | null, whole: number) =>
 export const shortTotal = (ducats: number, part: number | null): Total => ({
   label: `ducats of unmet demand${part === null ? "" : `, ${figure(part, "percent")}`}`,
   value: ducats,
-  form: "ducats",
+  form: "amount",
 });
 
 /** Markets, which open with their price and flows of `good` */
@@ -109,7 +109,7 @@ export const shortColumns: Column<Good>[] = [
   {
     key: "short",
     head: "Unmet demand",
-    form: "ducats",
+    form: "amount",
     w: 1,
     value: ({ short }) => short,
     sum: "add",

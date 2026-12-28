@@ -66,7 +66,7 @@ const localColumns = (countries: Tables["countries"]): Column<Power>[] => [
   {
     key: "nationalIncome",
     head: "National income",
-    form: "ducats",
+    form: "amount",
     w: 1,
     value: (r) => r.nationalIncome,
   },
@@ -256,7 +256,7 @@ function chartOf(
     label: "Income last month",
     short: "Income",
     unit: "ducats",
-    form: "ducats",
+    form: "amount",
     log: true,
     value: (r) => r.income,
     min: isLarge

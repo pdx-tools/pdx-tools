@@ -4,7 +4,7 @@ import { analysisQuery } from "@/features/campaign/analysis/analysisQuery";
 import type { AnalysisSelection } from "@/features/campaign/analysis/selection";
 import type { Batch, TypesOf } from "@/features/campaign/analysis/session";
 import { useCampaignSelection } from "@/features/campaign/analysis/useCampaignSelection";
-import { dayNumber } from "@/features/timeline/date";
+import { dayNumber } from "@/lib/gameDate";
 import type { Eu5AnalysisStore, Eu5Query } from "@/wasm/wasm_eu5";
 import { useEu5PlaythroughId, useEu5SaveDate } from "../store";
 import { eu5Analysis } from "./analysisClient";
