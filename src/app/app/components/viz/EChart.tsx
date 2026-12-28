@@ -5,7 +5,7 @@ import type * as EChartsCore from "./echartsCore";
 import type { ComposeOption } from "echarts/core";
 import { useGameTheme } from "@/components/GameThemeProvider";
 import { captureException } from "@/lib/captureException";
-import { chartTheme } from "./echartsTheme";
+import { useChartTheme } from "./echartsTheme";
 import type {
   PieSeriesOption,
   BarSeriesOption,
@@ -101,7 +101,8 @@ export const EChart = memo(function EChart({
 }: EChartProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<echarts.ECharts | null>(null);
-  const theme = chartTheme(useGameTheme()?.theme);
+  // The theme is the shown scheme's, so a change of scheme draws the chart anew.
+  const theme = useChartTheme(useGameTheme()?.theme);
   const onInitEvent = useEffectEvent((chart: echarts.ECharts) => onInit?.(chart));
   const onChartEvent = useEffectEvent((name: keyof ChartEvents, params: echarts.ECElementEvent) =>
     onEvents?.[name]?.(params),
@@ -111,11 +112,14 @@ export const EChart = memo(function EChart({
   const appliedRef = useRef<EChartProps["option"] | null>(null);
   const lastUpdateRef = useRef<{ option: EChartProps["option"]; at: number } | null>(null);
 
-  /** Fit the chart to its box, which a new layout may have changed. */
+  /**
+   * Fit the chart to its box, which a new layout may have changed. One that is
+   * scrolled out of view fits too, since its canvas would widen what scrolls.
+   */
   const fit = useEffectEvent(() => {
     const chart = chartRef.current;
     const container = containerRef.current;
-    if (!chart || !container || !visibleRef.current) return;
+    if (!chart || !container) return;
     const { clientWidth: width, clientHeight: height } = container;
     if (width && height && (width !== chart.getWidth() || height !== chart.getHeight()))
       chart.resize();

@@ -1,12 +1,18 @@
 import { useEu5Engine } from "../../../store";
 import { useJumpToEntity } from "../../../useJumpToEntity";
-import { formatExactPercent, formatFixed, formatPercent } from "../../../numberFormatting";
+import {
+  formatCount,
+  formatExactCount,
+  formatExactPercent,
+  formatFixed,
+  formatPercent,
+} from "../../../numberFormatting";
 import { createColumnHelper } from "@/lib/tanstack-table";
 import { Eu5DataTable, Eu5MapDataTable } from "../../../components";
 import type { LocationRow, MapMode } from "@/wasm/wasm_eu5";
 import type { AppRow } from "@/lib/tanstack-table";
 import { CountryLink, MarketLink } from "../EntityLink";
-import { locationProfileEntry, usePanelNav } from "../PanelNavContext";
+import { usePanelNav } from "../PanelNavContext";
 import { LocationLink } from "../LocationLink";
 import { LocationDistributionChart } from "../../insights/LocationDistributionChart";
 import { bucketLocations } from "../../insights/bucketLocations";
@@ -24,7 +30,7 @@ function NameCell({ row }: { row: AppRow<LocationRow> }) {
       onActivate={(location) => {
         jumpToEntity(location.key);
         if (nav.stack.length > 0) {
-          nav.pushMany([locationProfileEntry(location.key, location.name)]);
+          nav.push({ kind: "location", location: { key: location.key, name: location.name } });
         } else {
           void engine.commands.setFocusedLocation(location.key);
         }
@@ -49,9 +55,10 @@ const columns = [
   }),
   columnHelper.accessor("population", {
     sortFn: "basic",
-    meta: Eu5DataTable.meta({ headerLabel: "Pop", variant: "num" }),
+    // Compact, so the table fits the inset; the exact count is behind it.
+    meta: Eu5DataTable.meta({ headerLabel: "Pop", variant: "num", exact: formatExactCount }),
     cell: (info) => (
-      <Eu5DataTable.NumericCell>{formatFixed(info.getValue(), 0)}</Eu5DataTable.NumericCell>
+      <Eu5DataTable.NumericCell>{formatCount(info.getValue())}</Eu5DataTable.NumericCell>
     ),
   }),
   columnHelper.accessor("control", {
@@ -82,7 +89,12 @@ const columns = [
   columnHelper.accessor((row) => row.wealth - row.taxBase, {
     id: "unrealizedTaxBase",
     sortFn: "basic",
-    meta: Eu5DataTable.meta({ headerLabel: "Tax Base Gap", variant: "num", term: "taxGap" }),
+    meta: Eu5DataTable.meta({
+      secondary: true,
+      headerLabel: "Tax Base Gap",
+      variant: "num",
+      term: "taxGap",
+    }),
     cell: (info) => (
       <Eu5DataTable.NumericCell>{formatFixed(info.getValue(), 1)}</Eu5DataTable.NumericCell>
     ),
@@ -90,14 +102,14 @@ const columns = [
   columnHelper.accessor((row) => row.owner?.country.name ?? "", {
     id: "owner",
     sortFn: "text",
-    meta: Eu5DataTable.meta({ headerLabel: "Owner" }),
+    meta: Eu5DataTable.meta({ secondary: true, headerLabel: "Owner" }),
     cell: ({ row }) =>
       row.original.owner ? <CountryLink country={row.original.owner} aligned /> : null,
   }),
   columnHelper.accessor((row) => row.market?.market.name ?? "", {
     id: "market",
     sortFn: "text",
-    meta: Eu5DataTable.meta({ headerLabel: "Market" }),
+    meta: Eu5DataTable.meta({ secondary: true, headerLabel: "Market" }),
     cell: ({ row }) =>
       row.original.market ? <MarketLink market={row.original.market} aligned /> : null,
   }),

@@ -1,13 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { EChart } from "@/components/viz";
 import type { EChartsOption } from "@/components/viz";
-import {
-  chartInk,
-  chartText,
-  chartTextWidth,
-  chartTooltip,
-  neutralMark,
-} from "@/components/viz/echartsTheme";
+import { chartTextWidth, neutralMark, useChartChrome } from "@/components/viz/echartsTheme";
 import type { DistributionBucket, LocationDistribution } from "@/wasm/wasm_eu5";
 import { formatInt } from "@/lib/format";
 import { formatExact, formatMetric, formatTick } from "../../numberFormatting";
@@ -44,6 +38,7 @@ interface Props {
 }
 
 export function LocationDistributionChart({ distribution, title }: Props) {
+  const chrome = useChartChrome();
   const { buckets, median, p90 } = distribution;
   const [chartRef, chartWidth] = useWidth();
 
@@ -89,7 +84,7 @@ export function LocationDistributionChart({ distribution, title }: Props) {
     );
     return {
       tooltip: {
-        ...chartTooltip,
+        ...chrome.tooltip,
         trigger: "axis",
         formatter: (params) => {
           const p = (params as { dataIndex: number; value: number }[])[0];
@@ -122,8 +117,8 @@ export function LocationDistributionChart({ distribution, title }: Props) {
             silent: true,
             animation: false,
             data: marks,
-            lineStyle: { type: "dashed", color: chartInk.secondary, width: 1 },
-            label: { ...chartText, position: "end", formatter: "{b}" },
+            lineStyle: { type: "dashed", color: chrome.ink.secondary, width: 1 },
+            label: { ...chrome.text, position: "end", formatter: "{b}" },
           },
         },
       ],
@@ -131,7 +126,7 @@ export function LocationDistributionChart({ distribution, title }: Props) {
       // does not move the plot.
       grid: { ...GUTTER, top: 18 + 2 * LABEL_ROW, bottom: 28 },
     };
-  }, [buckets, medianName, p90Name, medianCoord, p90Coord, medianAlign, p90Align, stacked]);
+  }, [chrome, buckets, medianName, p90Name, medianCoord, p90Coord, medianAlign, p90Align, stacked]);
 
   if (buckets.length === 0) return null;
 

@@ -2,10 +2,9 @@ import { useMemo } from "react";
 import { cx } from "class-variance-authority";
 import { sectionLabel } from "@/components/game/SectionTitle";
 import { createColumnHelper } from "@/lib/tanstack-table";
-import { Tooltip } from "@/components/Tooltip";
 import type { PoliticalWorldRow } from "@/wasm/wasm_eu5";
 import { formatInt } from "@/lib/format";
-import { formatExact, formatFixed } from "../../numberFormatting";
+import { formatCount, formatExact, formatExactCount, formatFixed } from "../../numberFormatting";
 import { useEu5SelectionTrigger } from "../profiles/useEu5Trigger";
 import { usePanelNav } from "../profiles/PanelNavContext";
 import { useEu5Engine } from "../../store";
@@ -17,7 +16,6 @@ import {
   Eu5InsightLoadingState,
 } from "../Eu5InsightState";
 
-const BACK_LABEL = "Great Powers";
 const columnHelper = createColumnHelper<PoliticalWorldRow>();
 
 export function PoliticalInsight() {
@@ -39,27 +37,11 @@ export function PoliticalInsight() {
   return <PoliticalWorldScoreboard rows={rows} />;
 }
 
-function TippedHeader({ children, tooltip }: { children: React.ReactNode; tooltip: string }) {
-  return (
-    <Tooltip>
-      <Tooltip.Trigger asChild>
-        <span className="cursor-help decoration-dotted underline-offset-2 hover:underline">
-          {children}
-        </span>
-      </Tooltip.Trigger>
-      <Tooltip.Content side="top" className="max-w-72 text-xs normal-case">
-        {tooltip}
-      </Tooltip.Content>
-    </Tooltip>
-  );
-}
-
 function PoliticalWorldScoreboard({ rows }: { rows: PoliticalWorldRow[] }) {
   const nav = usePanelNav();
   const engine = useEu5Engine();
 
-  const topProfile =
-    nav.top?.kind === "profile" || nav.top?.kind === "focus" ? nav.top.profile : null;
+  const topProfile = nav.top?.kind === "profile" ? nav.top.profile : null;
   const activeProfileIdx = topProfile?.kind === "country" ? topProfile.country.key : null;
 
   const columns = useMemo(
@@ -79,21 +61,16 @@ function PoliticalWorldScoreboard({ rows }: { rows: PoliticalWorldRow[] }) {
         id: "country",
         header: "Country",
         enableSorting: false,
-        cell: ({ row }) => (
-          <CountryLink country={row.original.country} size="md" aligned backLabel={BACK_LABEL} />
-        ),
+        cell: ({ row }) => <CountryLink country={row.original.country} size="md" aligned />,
       }),
       columnHelper.accessor("totalStateEfficacy", {
         id: "effDev",
-        header: () => (
-          <TippedHeader tooltip="Effective Development: sum of control × development across selected owned locations.">
-            Eff. Dev
-          </TippedHeader>
-        ),
+        header: () => "Eff. Dev",
         meta: Eu5DataTable.meta({
           variant: "num",
           width: 96,
           headerLabel: "Effective Development",
+          term: "effectiveDevelopment",
         }),
         cell: ({ getValue }) => (
           <Eu5DataTable.NumericCell>{formatFixed(getValue(), 1)}</Eu5DataTable.NumericCell>
@@ -101,15 +78,13 @@ function PoliticalWorldScoreboard({ rows }: { rows: PoliticalWorldRow[] }) {
       }),
       columnHelper.accessor("activeStateCapacity", {
         id: "activeCap",
-        header: () => (
-          <TippedHeader tooltip="Active State Capacity: sum of population × control × development across selected owned locations. Displayed in millions.">
-            Active Cap
-          </TippedHeader>
-        ),
+        header: () => "Active Cap",
         meta: Eu5DataTable.meta({
           variant: "num",
           width: 108,
+          secondary: true,
           headerLabel: "Active State Capacity",
+          term: "activeStateCapacity",
           // The cell is in millions, so a small value reads 0.0.
           exact: formatExact,
         }),
@@ -121,30 +96,25 @@ function PoliticalWorldScoreboard({ rows }: { rows: PoliticalWorldRow[] }) {
       }),
       columnHelper.accessor("totalPopulation", {
         id: "pop",
-        header: () => (
-          <TippedHeader tooltip="Total population across selected owned locations.">
-            Pop
-          </TippedHeader>
-        ),
+        header: () => "Pop",
+        // Compact, so the table fits the inset; the exact count is behind it.
         meta: Eu5DataTable.meta({
           variant: "num",
-          width: 92,
+          width: 64,
           headerLabel: "Population",
+          exact: formatExactCount,
         }),
         cell: ({ getValue }) => (
-          <Eu5DataTable.NumericCell>{formatInt(getValue())}</Eu5DataTable.NumericCell>
+          <Eu5DataTable.NumericCell>{formatCount(getValue())}</Eu5DataTable.NumericCell>
         ),
       }),
       columnHelper.accessor("taxTradeIncome", {
         id: "income",
-        header: () => (
-          <TippedHeader tooltip="Estimated monthly tax plus trade income from the country.">
-            Income
-          </TippedHeader>
-        ),
+        header: "Income",
         meta: Eu5DataTable.meta({
           variant: "num",
           width: 80,
+          secondary: true,
           headerLabel: "Income",
         }),
         cell: ({ getValue }) => (

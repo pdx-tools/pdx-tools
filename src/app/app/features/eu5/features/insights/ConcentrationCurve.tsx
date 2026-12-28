@@ -1,13 +1,7 @@
 import { useMemo } from "react";
 import { EChart } from "@/components/viz";
 import type { EChartsOption } from "@/components/viz";
-import {
-  chartInk,
-  chartTooltip,
-  neutralFill,
-  neutralMark,
-  yAxisName,
-} from "@/components/viz/echartsTheme";
+import { neutralFill, neutralMark, yAxisName, useChartChrome } from "@/components/viz/echartsTheme";
 import type { ConcentrationPoint } from "@/wasm/wasm_eu5";
 import { formatInt } from "@/lib/format";
 import { formatPercent, formatPercentTick } from "../../numberFormatting";
@@ -42,6 +36,7 @@ export function ConcentrationCurve({
   metric: string;
   formatValue?: (value: number) => string;
 }) {
+  const chrome = useChartChrome();
   const reading = concentrationReading(points);
 
   const option = useMemo((): EChartsOption => {
@@ -71,7 +66,7 @@ export function ConcentrationCurve({
         axisLabel: { formatter: formatPercentTick },
       },
       tooltip: {
-        ...chartTooltip,
+        ...chrome.tooltip,
         trigger: "axis",
         formatter: (params) => {
           const arr = Array.isArray(params) ? params : [params];
@@ -106,8 +101,8 @@ export function ConcentrationCurve({
                 silent: true,
                 symbolSize: 8,
                 itemStyle: {
-                  color: chartInk.primary,
-                  borderColor: chartInk.surface,
+                  color: chrome.ink.primary,
+                  borderColor: chrome.ink.surface,
                   borderWidth: 1,
                 },
                 data: [[quoted.rank, quoted.share]],
@@ -117,7 +112,7 @@ export function ConcentrationCurve({
           : []),
       ],
     };
-  }, [points, metric, formatValue]);
+  }, [chrome, points, metric, formatValue]);
 
   return (
     <>

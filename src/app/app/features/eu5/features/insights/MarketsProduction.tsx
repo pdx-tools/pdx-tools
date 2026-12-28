@@ -27,8 +27,6 @@ import {
   ProductionUnrecorded,
 } from "../production/ProductionParts";
 
-const BACK_LABEL = "Markets · Production";
-
 /**
  * The Production view of the Markets insight: what the scope made last
  * month. Without a selection, the world; with a selection of countries, the
@@ -72,7 +70,6 @@ export function MarketsProduction() {
         <ProductionGoodsTable
           goods={data.goods.goods}
           basis={basis}
-          backLabel={BACK_LABEL}
           worldShare={!world}
           localPrice={data.scope === "markets"}
           estimate={data.scope === "countries"}
@@ -170,6 +167,7 @@ function valueColumns<T extends EntityValue & { topGoods: ProductionCountryRow["
       meta: Eu5DataTable.meta({
         headerLabel: "Goods",
         variant: "num",
+        secondary: true,
         width: 64,
         exact: () => undefined,
       }),
@@ -221,14 +219,7 @@ function MarketsTable({
         id: "market",
         sortFn: "name",
         meta: Eu5DataTable.meta({ headerLabel: "Market" }),
-        cell: ({ row }) => (
-          <MarketLink
-            market={row.original.market}
-            aligned
-            backLabel={BACK_LABEL}
-            tab="production"
-          />
-        ),
+        cell: ({ row }) => <MarketLink market={row.original.market} aligned tab="production" />,
       }),
       ...valueColumns(marketColumns, shareLabel),
     ],
@@ -277,14 +268,7 @@ function CountriesTable({
         id: "country",
         sortFn: "name",
         meta: Eu5DataTable.meta({ headerLabel: "Country" }),
-        cell: ({ row }) => (
-          <CountryLink
-            country={row.original.country}
-            aligned
-            backLabel={BACK_LABEL}
-            tab="production"
-          />
-        ),
+        cell: ({ row }) => <CountryLink country={row.original.country} aligned tab="production" />,
       }),
       ...valueColumns(countryColumns, shareLabel, basis === "market"),
     ],

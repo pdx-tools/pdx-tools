@@ -7,9 +7,9 @@ mod map;
 pub use map::*;
 
 use pdx_map::{
-    CanvasDimensions, Length, LocationArrays, PhysicalSize, RenderError, ScreenshotRenderer,
-    StripPlan, SurfaceMapRenderer, ViewportBounds, ViewportInsets, WorldPoint, WorldRect,
-    WorldSize,
+    CanvasDimensions, GpuColor, Length, LocationArrays, MapTheme, PhysicalSize, RenderError,
+    ScreenshotRenderer, StripPlan, SurfaceMapRenderer, ViewportBounds, ViewportInsets, WorldPoint,
+    WorldRect, WorldSize,
 };
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
@@ -31,6 +31,28 @@ impl From<WasmViewportInsets> for ViewportInsets {
             right: Length::new(v.right),
             top: Length::new(v.top),
             bottom: Length::new(v.bottom),
+        }
+    }
+}
+
+/// The page's paper, sea and ink, each a packed `0xRRGGBB`.
+#[derive(Copy, Clone, Debug, Deserialize, Serialize, tsify::Tsify)]
+pub struct WasmMapTheme {
+    pub paper: u32,
+    pub sea: u32,
+    pub ink: u32,
+}
+
+impl From<WasmMapTheme> for MapTheme {
+    fn from(theme: WasmMapTheme) -> Self {
+        let color = |rgb: u32| {
+            let [_, r, g, b] = rgb.to_be_bytes();
+            GpuColor::from_rgb(r, g, b)
+        };
+        Self {
+            paper: color(theme.paper),
+            ink: color(theme.ink),
+            sea: color(theme.sea),
         }
     }
 }

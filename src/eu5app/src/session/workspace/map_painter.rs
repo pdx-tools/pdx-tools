@@ -61,7 +61,7 @@ pub(crate) struct MapLayout<'a> {
 
 pub(crate) struct PaintRequest<'a> {
     pub mode: MapMode,
-    /// `None` paints as if nothing is selected.
+    /// `None` paints as if nothing is selected. See [`SelectionState::filter`].
     pub selection: Option<&'a SelectionState>,
 }
 
@@ -244,8 +244,8 @@ fn mode_value(values: &(impl LocationValues + ?Sized), idx: LocationIdx, mode: M
     }
 }
 
-/// The domain of all owned land and the domain of the selected land, which
-/// is all land when nothing is selected. `mode_values` is `None` for each
+/// The domain of all owned land and the domain of the filtered land, which
+/// is all land when nothing filters. `mode_values` is `None` for each
 /// location that is not owned land.
 fn gradient_domains(
     mode_values: &[Option<f64>],
@@ -368,7 +368,7 @@ pub(crate) fn paint(
         }
         mode => {
             let gradient = gradient(mode).expect("a quantitative map mode");
-            let selection = request.selection;
+            let filter = request.selection.and_then(SelectionState::filter);
             // Some values are expensive, so the domain and the colors share
             // one pass.
             let mode_values: Vec<Option<f64>> = locations
@@ -378,12 +378,12 @@ pub(crate) fn paint(
                         .then(|| mode_value(values, idx, mode))
                 })
                 .collect();
-            let selected = |idx| selection.is_none_or(|s| s.is_empty() || s.contains(idx));
+            let filtered = |idx| filter.is_none_or(|s| s.is_empty() || s.contains(idx));
             let (global_max, filtered_max) = match gradient.domain {
                 Domain::Fixed(domain) => (domain, domain),
-                Domain::Max => gradient_domains(&mode_values, selected, None),
+                Domain::Max => gradient_domains(&mode_values, filtered, None),
                 Domain::Percentile(percentile) => {
-                    gradient_domains(&mode_values, selected, Some(percentile))
+                    gradient_domains(&mode_values, filtered, Some(percentile))
                 }
             };
             let primary = locations
@@ -393,7 +393,7 @@ pub(crate) fn paint(
                         let Some(value) = *value else {
                             return GpuColor::UNOWNED;
                         };
-                        let domain = if selection.is_some_and(|s| s.contains(idx)) {
+                        let domain = if filter.is_some_and(|s| s.contains(idx)) {
                             filtered_max
                         } else {
                             global_max
@@ -416,5 +416,137 @@ pub(crate) fn paint(
                 )),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::SelectionPreset;
+    use pdx_map::{Hemisphere, HemisphereLength, R16, World};
+
+    /// Owned land whose development is `development[i]` at location `i`.
+    struct Land {
+        development: Vec<f64>,
+        fill: LocationIndexedVec<Option<LocationIdx>>,
+    }
+
+    impl LocationValues for Land {
+        fn location_count(&self) -> usize {
+            self.development.len()
+        }
+        fn owner(&self, _: LocationIdx) -> Option<u32> {
+            Some(1)
+        }
+        fn controller(&self, _: LocationIdx) -> Option<u32> {
+            Some(1)
+        }
+        fn religion(&self, _: LocationIdx) -> Option<u32> {
+            None
+        }
+        fn fraction(&self, _: LocationIdx, _: Fraction) -> f64 {
+            1.0
+        }
+        fn metric(&self, idx: LocationIdx, _: Metric) -> f64 {
+            self.development[idx.value() as usize]
+        }
+        fn owner_color(&self, _: LocationIdx) -> GpuColor {
+            GpuColor::UNOWNED
+        }
+        fn controller_color(&self, _: LocationIdx) -> GpuColor {
+            GpuColor::UNOWNED
+        }
+        fn religion_color(&self, _: LocationIdx) -> Option<GpuColor> {
+            None
+        }
+        fn owner_religion_color(&self, _: LocationIdx) -> Option<GpuColor> {
+            None
+        }
+        fn market(&self, _: LocationIdx) -> LocationMarket {
+            LocationMarket::None
+        }
+        fn market_id(&self, _: LocationIdx) -> Option<u32> {
+            None
+        }
+        fn has_controllers(&self) -> bool {
+            false
+        }
+        fn owner_fill(&self) -> &LocationIndexedVec<Option<LocationIdx>> {
+            &self.fill
+        }
+        fn religion_fill(&self) -> &LocationIndexedVec<Option<LocationIdx>> {
+            &self.fill
+        }
+    }
+
+    #[test]
+    fn only_a_filter_scopes_the_domain() {
+        // Locations 0 and 1 are worth 10, 2 is worth 40 and 3 is worth 20.
+        let development = vec![10.0, 10.0, 40.0, 20.0];
+        let n = development.len();
+        let land = Land {
+            development,
+            fill: LocationIndexedVec::filled(n, None),
+        };
+        let hemisphere =
+            |ids: [u16; 2]| Hemisphere::new(ids.map(R16::new).to_vec(), HemisphereLength::new(2));
+        let topology = World::builder(hemisphere([0, 1]), hemisphere([2, 3]))
+            .build()
+            .build_topology_index();
+        let mut gpu_indices = LocationIndexedVec::filled(n, None);
+        for i in 0..n {
+            gpu_indices[LocationIdx::new(i as u32)] = Some(GpuLocationIdx::new(i as u16));
+        }
+        let terrain = LocationIndexedVec::filled(n, Terrain::Other);
+        let fill = FillComponents::new(&topology, &gpu_indices, &terrain);
+        let layout = MapLayout {
+            terrain: &terrain,
+            fill: &fill,
+        };
+        let paint = |selection: &SelectionState| {
+            let painted = paint(
+                &land,
+                &layout,
+                &PaintRequest {
+                    mode: MapMode::Development,
+                    selection: Some(selection),
+                },
+            );
+            let MapLegend::Quantitative(legend) = painted.legend else {
+                panic!("development has a gradient");
+            };
+            let legend_color = move |value| {
+                gradient::interpolate_eu5_gradient(value, legend.max_value, legend.scale)
+            };
+            (painted.primary, legend_color)
+        };
+
+        // A pick of location 0 (and not 1) paints both on the world's
+        // domain, the one the legend shows.
+        let mut pick = SelectionState::new();
+        pick.replace([LocationIdx::new(0)].into_iter().collect());
+        let (colors, legend_color) = paint(&pick);
+        assert_eq!(colors[0], colors[1]);
+        assert_eq!(colors[0], legend_color(10.0));
+        assert_eq!(colors[3], legend_color(20.0));
+
+        // A filter of locations 0 and 1 paints them on their own domain,
+        // which the legend shows and they top, and the rest on the world's,
+        // where 20 is not the top as it would be on the filter's.
+        let mut players = SelectionState::new();
+        players.replace_with_preset(
+            [0, 1].map(LocationIdx::new).into_iter().collect(),
+            SelectionPreset::Players,
+        );
+        let (colors, legend_color) = paint(&players);
+        assert_eq!(colors[0], legend_color(10.0));
+        assert_eq!(
+            colors[0],
+            gradient::interpolate_eu5_gradient(1.0, 1.0, GradientScale::Linear)
+        );
+        assert_eq!(
+            colors[3],
+            gradient::interpolate_eu5_gradient(20.0, 40.0, GradientScale::Linear)
+        );
     }
 }

@@ -11,8 +11,6 @@ import {
 import { LocationLink } from "../profiles/LocationLink";
 import { CountryLink } from "../profiles/EntityLink";
 
-const BACK_LABEL = "Wealth";
-
 const columnHelper = createColumnHelper<WealthTopLocation>();
 
 interface Props {
@@ -28,7 +26,7 @@ export function WealthTopLocations({ locations }: Props) {
         meta: Eu5DataTable.meta({ headerLabel: "Location", variant: "pin" }),
         cell: ({ row }) => {
           const loc = row.original;
-          return <LocationLink location={loc.location} backLabel={BACK_LABEL} />;
+          return <LocationLink location={loc.location} />;
         },
       }),
       columnHelper.accessor("wealth", {
@@ -52,6 +50,7 @@ export function WealthTopLocations({ locations }: Props) {
       columnHelper.accessor("control", {
         sortFn: "basic",
         meta: Eu5DataTable.meta({
+          secondary: true,
           headerLabel: "Control",
           variant: "num",
           exact: formatExactPercent,
@@ -65,9 +64,7 @@ export function WealthTopLocations({ locations }: Props) {
         sortFn: (a, b) =>
           a.original.owner.country.name.localeCompare(b.original.owner.country.name),
         meta: Eu5DataTable.meta({ headerLabel: "Owner" }),
-        cell: ({ row }) => (
-          <CountryLink country={row.original.owner} aligned backLabel={BACK_LABEL} />
-        ),
+        cell: ({ row }) => <CountryLink country={row.original.owner} aligned />,
       }),
       columnHelper.accessor("population", {
         sortFn: "basic",

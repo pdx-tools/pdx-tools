@@ -34,7 +34,7 @@ export function InsightReadout({
 
   return (
     <div className="pb-2">
-      <div className="flex items-baseline justify-between gap-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
         <div className="flex items-baseline gap-1.5 leading-none">
           <span className="font-game-num text-[20px] font-medium text-game-ink-100 tabular-nums">
             {figure}

@@ -7,7 +7,7 @@ import type { ReligionRow, StateReligionRow } from "@/wasm/wasm_eu5";
 import { formatInt } from "@/lib/format";
 import { formatPercent } from "../../numberFormatting";
 import { escapeEChartsHtml } from "@/components/viz/EChart";
-import { chartInk, chartTooltip, markGap, seriesColor } from "@/components/viz/echartsTheme";
+import { seriesColor, useChartChrome } from "@/components/viz/echartsTheme";
 import { useEu5SelectionTrigger } from "../profiles/useEu5Trigger";
 import {
   Eu5InsightEmptyState,
@@ -34,7 +34,7 @@ export function ReligionInsight() {
         <>
           {stateReligions.length > 0 && (
             <section>
-              <SectionTitle>Which state religions rule the most population?</SectionTitle>
+              <SectionTitle>Population by state religion</SectionTitle>
               <StateReligionChart stateReligions={stateReligions} />
             </section>
           )}
@@ -88,6 +88,7 @@ function stateReligionTooltip(row: FlatStateReligionDatum): string {
 }
 
 function StateReligionChart({ stateReligions }: { stateReligions: StateReligionRow[] }) {
+  const chrome = useChartChrome();
   const rows = useMemo<FlatStateReligionDatum[]>(
     () =>
       stateReligions.slice(0, STATE_RELIGION_CAP).map((r) => ({
@@ -136,7 +137,7 @@ function StateReligionChart({ stateReligions }: { stateReligions: StateReligionR
         axisLabel: { width: 100 },
       },
       tooltip: {
-        ...chartTooltip,
+        ...chrome.tooltip,
         trigger: "axis",
         axisPointer: { type: "shadow" },
         formatter: (params) => {
@@ -154,7 +155,7 @@ function StateReligionChart({ stateReligions }: { stateReligions: StateReligionR
           stack: "population",
           encode: { x: "stateReligionPopulation", y: "religion", itemId: "religion" },
           // Religion identity comes from each datum; this series represents its share.
-          color: chartInk.secondary,
+          color: chrome.ink.secondary,
           itemStyle: {
             color: (params: { dataIndex: number }) => {
               return rows[params.dataIndex]?.colorHex ?? seriesColor(0);
@@ -166,11 +167,11 @@ function StateReligionChart({ stateReligions }: { stateReligions: StateReligionR
           type: "bar",
           stack: "population",
           encode: { x: "otherFaithPopulation", y: "religion", itemId: "religion" },
-          itemStyle: { color: chartInk.track, ...markGap },
+          itemStyle: { color: chrome.ink.track, ...chrome.gap },
         },
       ],
     };
-  }, [rows, flatSource]);
+  }, [chrome, rows, flatSource]);
 
   const handleInit = useCallback((chart: echarts.ECharts) => {
     chart.on("click", () => {});
@@ -250,7 +251,7 @@ function ReligionTable({ religions }: { religions: ReligionRow[] }) {
       religionColumnHelper.accessor("stateReligionCoverage", {
         id: "ruledPopulation",
         sortFn: "basic",
-        meta: Eu5DataTable.meta({ headerLabel: "Ruled Population" }),
+        meta: Eu5DataTable.meta({ secondary: true, headerLabel: "Ruled Population" }),
         cell: ({ row }) => {
           const r = row.original;
           return (

@@ -28,7 +28,7 @@ describe("StatRail", () => {
   const rail = (props: { rank: number; tied?: number }) =>
     renderToStaticMarkup(
       <Tooltip.Provider>
-        <StatRail title="Overview">
+        <StatRail>
           <StatRail.Row label="Wealth" value={<Figure value={12073.9} />} {...props} />
         </StatRail>
       </Tooltip.Provider>,

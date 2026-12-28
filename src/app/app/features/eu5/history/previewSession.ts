@@ -214,10 +214,7 @@ async function openSnapshotSave(
         game: "eu5",
         payload: {
           ...carry,
-          insightPanel: {
-            open: click ? true : state.insightPanelOpen,
-            width: state.insightPanelWidth,
-          },
+          insetOpen: click ? true : state.insetOpen,
           inspection: click ? { click } : undefined,
         },
       },
@@ -231,8 +228,9 @@ async function openSnapshotSave(
     await state.engine.trigger.restoreCampaignView({ ...carry, inspection: { click } });
   }
   // A save that loads in place keeps the panel state of the previous save,
-  // so the carry alone does not open the panel.
-  if (click) activeEu5Store()?.getState().setInsightPanelOpen(true);
+  // so the carry alone does not open the panel. The click is a pick, shown
+  // as every pick is.
+  if (click) activeEu5Store()?.getState().showPick();
 
   // Show the loaded save only when the playhead is still on it and no other save waits.
   const after = get();

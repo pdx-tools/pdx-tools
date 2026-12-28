@@ -7,7 +7,7 @@ import { focusRing } from "./focusRing";
 const buttonVariants = cva(
   [
     "inline-flex cursor-pointer items-center justify-center gap-1.5",
-    "rounded-[var(--radius-control)] font-game-ui text-[12.5px] leading-none",
+    "rounded-control font-game-ui text-[12.5px] leading-none",
     "border border-solid transition-colors",
     focusRing,
     "disabled:opacity-40 disabled:cursor-not-allowed",

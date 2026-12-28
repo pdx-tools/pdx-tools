@@ -45,16 +45,21 @@ pub struct LocationFlags(u32);
 impl LocationFlags {
     pub const NO_LOCATION_BORDERS: Self = Self(1 << 0); // Bit 0: opt out of location border drawing
     pub const HIGHLIGHTED: Self = Self(1 << 1); // Bit 1: location is highlighted
-    pub const FOCUSED: Self = Self(1 << 2); // Bit 2: location is the focused single tile
-    pub const DIMMED: Self = Self(1 << 3); // Bit 3: location is outside the active selection
+    /// Bit 2: location has the stroke of [`PICKED`](Self::PICKED) all round,
+    /// also where it meets the rest of the pick
+    pub const FOCUSED: Self = Self(1 << 2);
+    pub const DIMMED: Self = Self(1 << 3); // Bit 3: location is washed out, as land that a filter leaves out
     pub const PREVIEW: Self = Self(1 << 4); // Bit 4: location is inside a box-select drag
     pub const WATER: Self = Self(1 << 5); // Bit 5: location is water, so its edge with land is a coast
     pub const IMPASSABLE: Self = Self(1 << 6); // Bit 6: location is impassable terrain, which no one owns
     pub const UNOWNED: Self = Self(1 << 7); // Bit 7: location is land that no country owns
     pub const LAKE: Self = Self(1 << 8); // Bit 8: location is a lake, which has no coast
-    pub const SOFTENED: Self = Self(1 << 9); // Bit 9: location is selected, but another location has the focus
+    /// Bit 9: location is in the pick, which has a double stroke inside its
+    /// edge: the theme's ink, then its paper. Without a theme it is white,
+    /// then black.
+    pub const PICKED: Self = Self(1 << 9);
     pub const INTERACTION: Self = Self(
-        Self::HIGHLIGHTED.0 | Self::FOCUSED.0 | Self::DIMMED.0 | Self::PREVIEW.0 | Self::SOFTENED.0,
+        Self::HIGHLIGHTED.0 | Self::FOCUSED.0 | Self::DIMMED.0 | Self::PREVIEW.0 | Self::PICKED.0,
     );
     /// The flags that decide the terrain class of a location, and so where
     /// owner borders and coasts run. Matches `terrain_class` in shade.wgsl.
@@ -676,7 +681,7 @@ mod tests {
                 | LocationFlags::HIGHLIGHTED.bits()
                 | LocationFlags::FOCUSED.bits()
                 | LocationFlags::PREVIEW.bits()
-                | LocationFlags::SOFTENED.bits()
+                | LocationFlags::PICKED.bits()
         );
         assert!(!LocationFlags::INTERACTION.contains(LocationFlags::NO_LOCATION_BORDERS));
     }

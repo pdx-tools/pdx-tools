@@ -34,7 +34,7 @@ export function Eu5InsightState({
   return (
     <div
       className={[
-        "flex min-h-[180px] flex-col justify-center gap-3 rounded-[var(--radius-panel)]",
+        "flex min-h-[180px] flex-col justify-center gap-3 rounded-panel",
         "border border-game-line-strong bg-game-panel p-6",
         className,
       ].join(" ")}

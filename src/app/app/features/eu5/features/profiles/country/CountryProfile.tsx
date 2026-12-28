@@ -29,7 +29,7 @@ export function CountryProfile({ countryIdx }: { countryIdx: number }) {
         onValueChange={profileTab.onValueChange}
         className="flex min-h-0 flex-1 flex-col"
       >
-        <GameTabs.List className="shrink-0 px-2">
+        <GameTabs.List className="shrink-0 px-2 @max-[400px]/inset:px-1">
           <GameTabs.Trigger value="overview">Overview</GameTabs.Trigger>
           <GameTabs.Trigger value="production">Production</GameTabs.Trigger>
           <GameTabs.Trigger value="religion">Religion</GameTabs.Trigger>
@@ -77,8 +77,11 @@ export function CountryProfile({ countryIdx }: { countryIdx: number }) {
         >
           <LocationsTabContent locations={profile.locations.locations} mode={mode} />
         </GameTabs.Content>
-        <GameTabs.Content value="diplomacy" className="min-h-0 flex-1 basis-0 overflow-y-auto">
-          <DiplomacyTabContent data={profile.diplomacy} backLabel={profile.header.name} />
+        <GameTabs.Content
+          value="diplomacy"
+          className="min-h-0 flex-1 basis-0 overflow-y-auto px-4 py-4"
+        >
+          <DiplomacyTabContent data={profile.diplomacy} />
         </GameTabs.Content>
       </GameTabs>
     </div>

@@ -14,11 +14,10 @@ import { formatInt } from "@/lib/format";
 import { formatExact, formatFixed, formatPercent, formatPercentTick } from "../../numberFormatting";
 import { Figure } from "../../components/Figure";
 import {
-  chartTooltip,
   divergingPoles,
-  markGap,
   seriesColor,
   yAxisName,
+  useChartChrome,
 } from "@/components/viz/echartsTheme";
 import { GoodName } from "../../components/GoodName";
 import { goodNameHtml } from "../../components/icons/eu5IconHtml";
@@ -43,8 +42,6 @@ import {
   Eu5InsightLoadingState,
 } from "../Eu5InsightState";
 
-const BACK_LABEL = "RGO";
-
 function RgoScopeHeader({ data }: { data?: RgoScopeSummary }) {
   if (!data) return <InsightReadoutSkeleton />;
 
@@ -59,6 +56,7 @@ function RgoScopeHeader({ data }: { data?: RgoScopeSummary }) {
 }
 
 function RawMaterialScatter({ materials }: { materials: RgoMaterialSummary[] }) {
+  const chrome = useChartChrome();
   const scatterData = useMemo(
     () =>
       materials.map((m) => ({
@@ -89,7 +87,7 @@ function RawMaterialScatter({ materials }: { materials: RgoMaterialSummary[] }) 
         ...yAxisName("Avg RGO Level"),
       },
       tooltip: {
-        ...chartTooltip,
+        ...chrome.tooltip,
         trigger: "item",
         formatter: (params) => {
           if (Array.isArray(params)) return "";
@@ -174,12 +172,13 @@ function RawMaterialScatter({ materials }: { materials: RgoMaterialSummary[] }) 
         },
       ],
     };
-  }, [scatterData, maxLocCount]);
+  }, [chrome, scatterData, maxLocCount]);
 
   return <EChart option={option} style={{ height: "320px", width: "100%" }} />;
 }
 
 function RawMaterialProfileDeltaChart({ deltas }: { deltas: RgoMaterialProfileDelta[] }) {
+  const chrome = useChartChrome();
   const atlas = useGoodsAtlas();
   const data = useMemo(
     () =>
@@ -226,7 +225,7 @@ function RawMaterialProfileDeltaChart({ deltas }: { deltas: RgoMaterialProfileDe
         axisTick: { show: false },
       },
       tooltip: {
-        ...chartTooltip,
+        ...chrome.tooltip,
         trigger: "axis",
         axisPointer: { type: "shadow" },
         formatter: (params) => {
@@ -251,18 +250,18 @@ function RawMaterialProfileDeltaChart({ deltas }: { deltas: RgoMaterialProfileDe
           type: "bar",
           stack: "delta",
           encode: { x: "posBar", y: "rawMaterialName", itemId: "id" },
-          itemStyle: { color: divergingPoles.cool, ...markGap },
+          itemStyle: { color: divergingPoles.cool, ...chrome.gap },
         },
         {
           name: "Under",
           type: "bar",
           stack: "delta",
           encode: { x: "negBar", y: "rawMaterialName", itemId: "id" },
-          itemStyle: { color: divergingPoles.warm, ...markGap },
+          itemStyle: { color: divergingPoles.warm, ...chrome.gap },
         },
       ],
     };
-  }, [data, atlas]);
+  }, [chrome, data, atlas]);
 
   const height = data.length * 22 + 52;
   return <EChart option={option} style={{ height: `${height}px`, width: "100%" }} />;
@@ -279,17 +278,15 @@ function RgoTopLocationsTable({ locations }: { locations: RgoTopLocation[] }) {
         meta: Eu5DataTable.meta({ headerLabel: "Location", variant: "pin" }),
         cell: ({ row }) => {
           const loc = row.original;
-          return <LocationLink location={loc.location} backLabel={BACK_LABEL} />;
+          return <LocationLink location={loc.location} />;
         },
       }),
       topLocColHelper.accessor("owner", {
         id: "owner",
         sortFn: (a, b) =>
           a.original.owner.country.name.localeCompare(b.original.owner.country.name),
-        meta: Eu5DataTable.meta({ headerLabel: "Owner" }),
-        cell: ({ row }) => (
-          <CountryLink country={row.original.owner} aligned backLabel={BACK_LABEL} />
-        ),
+        meta: Eu5DataTable.meta({ secondary: true, headerLabel: "Owner" }),
+        cell: ({ row }) => <CountryLink country={row.original.owner} aligned />,
       }),
       topLocColHelper.accessor((row) => row.rawMaterial.name, {
         id: "rawMaterial",

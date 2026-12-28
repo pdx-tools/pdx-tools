@@ -32,7 +32,7 @@ const GameSelectTrigger = React.forwardRef<
     <SelectPrimitive.Trigger
       ref={ref}
       className={cx(
-        "flex h-7 w-full items-center justify-between gap-1.5 rounded-[var(--radius-control)]",
+        "flex h-7 w-full items-center justify-between gap-1.5 rounded-control",
         "border border-solid border-game-control-line bg-game-page px-2.5",
         "font-game-ui text-[12.5px] text-game-ink-100",
         focusRingAlways,
@@ -64,7 +64,7 @@ const GameSelectContent = React.forwardRef<
         position={position}
         className={cx(
           "relative z-1001 min-w-24 overflow-hidden",
-          "rounded-[var(--radius-panel)] border border-solid border-game-line-strong bg-game-panel py-1 shadow-lg",
+          "rounded-panel border border-solid border-game-line-strong bg-game-panel py-1 shadow-lg",
           "data-[state=open]:animate-enter data-[state=open]:[--tw-enter-opacity:0] data-[state=open]:[--tw-enter-scale:0.95]",
           "data-[state=closed]:animate-exit data-[state=closed]:[--tw-exit-opacity:0] data-[state=closed]:[--tw-exit-scale:0.95]",
           "data-[side=bottom]:[--tw-enter-translate-y:-0.25rem] data-[side=top]:[--tw-enter-translate-y:0.25rem] motion-reduce:!animate-none",

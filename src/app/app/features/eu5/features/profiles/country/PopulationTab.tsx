@@ -10,7 +10,7 @@ import { useEu5Trigger } from "../useEu5Trigger";
 import { ConcentrationCurve } from "../../insights/ConcentrationCurve";
 import { EChart } from "@/components/viz";
 import type { EChartsOption } from "@/components/viz";
-import { chartTooltip, neutralFill, neutralMark, yAxisName } from "@/components/viz/echartsTheme";
+import { neutralFill, neutralMark, yAxisName, useChartChrome } from "@/components/viz/echartsTheme";
 import { useEu5SaveDate } from "../../../store/eu5Store";
 import { SectionTitle, Skeleton } from "../../../components";
 import { pointLabel, pointsToSave, yearAxis, yearOfDate } from "../../insights/yearlySeries";
@@ -35,6 +35,7 @@ function concentrationFromLocations(locations: LocationRow[]): ConcentrationPoin
 }
 
 function PopulationHistoryChart({ series, now }: { series: PopulationHistory; now: number }) {
+  const chrome = useChartChrome();
   const saveDate = useEu5SaveDate();
 
   const data = useMemo(() => pointsToSave(series, saveDate, now), [series, saveDate, now]);
@@ -48,7 +49,7 @@ function PopulationHistoryChart({ series, now }: { series: PopulationHistory; no
         ...yAxisName("Population"),
       },
       tooltip: {
-        ...chartTooltip,
+        ...chrome.tooltip,
         trigger: "axis",
         formatter: (params) => {
           const arr = Array.isArray(params) ? params : [params];
@@ -68,13 +69,13 @@ function PopulationHistoryChart({ series, now }: { series: PopulationHistory; no
         },
       ],
     };
-  }, [data, saveDate]);
+  }, [chrome, data, saveDate]);
 
   if (series.people.length < 2) return null;
 
   return (
     <section>
-      <SectionTitle>How has population changed over time?</SectionTitle>
+      <SectionTitle>Population history</SectionTitle>
       <EChart option={option} style={{ height: "200px", width: "100%" }} />
     </section>
   );
@@ -124,28 +125,28 @@ export function CountryPopulationTabContent({
 
       {hasTypeProfile && (
         <section>
-          <SectionTitle>What is the population made of?</SectionTitle>
+          <SectionTitle>Population by type</SectionTitle>
           <PopulationTypeProfile rows={typeProfile} isEmpty />
         </section>
       )}
 
       {hasRanks && (
         <section>
-          <SectionTitle>What kind of settlements hold the population?</SectionTitle>
+          <SectionTitle>Population by settlement</SectionTitle>
           <UrbanizationMix ranks={rankTotals} />
         </section>
       )}
 
       {showConcentration && (
         <section>
-          <SectionTitle>How concentrated is the population?</SectionTitle>
+          <SectionTitle>Population concentration</SectionTitle>
           <ConcentrationCurve points={concentration} metric="population" />
         </section>
       )}
 
       {(data?.sankeyRows ?? []).length > 0 && (
         <section>
-          <SectionTitle>How does religion and culture shape the population?</SectionTitle>
+          <SectionTitle>Religion and culture</SectionTitle>
           <PopulationSankey rows={data.sankeyRows} />
         </section>
       )}

@@ -1,5 +1,6 @@
-import latin from "@fontsource/public-sans/files/public-sans-latin-600-normal.woff2?url";
-import latinExt from "@fontsource/public-sans/files/public-sans-latin-ext-600-normal.woff2?url";
+import latin from "@fontsource/sofia-sans/files/sofia-sans-latin-600-normal.woff2?url";
+import latinExt from "@fontsource/sofia-sans/files/sofia-sans-latin-ext-600-normal.woff2?url";
+import widerLatinExt from "@fontsource/public-sans/files/public-sans-latin-ext-600-normal.woff2?url";
 import vietnamese from "@fontsource/public-sans/files/public-sans-vietnamese-600-normal.woff2?url";
 import type { CanvasSize } from "@/lib/canvas_courier";
 import type { WorldRect } from "@pdx.tools/timelapse";
@@ -18,26 +19,32 @@ import {
 import type { MeasureText, NamedMap, PlacedName, RealmName, RealmShape, WorldPoint } from "./atlas";
 import { inkOn, meanColor } from "./ink";
 
-/** The face of the page's game text, with the ranges that each file holds */
+const LATIN_EXT =
+  "U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF";
+
+/**
+ * The face of the page's game text, with the ranges that each file holds.
+ * Sofia Sans has no letters with a dot below, which "Đại Việt" needs, so
+ * Public Sans has them.
+ */
 const FACES = [
   {
+    family: "Sofia Sans",
     url: latin,
     unicodeRange:
       "U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD",
   },
+  { family: "Sofia Sans", url: latinExt, unicodeRange: LATIN_EXT },
+  { family: "Public Sans", url: widerLatinExt, unicodeRange: LATIN_EXT },
   {
-    url: latinExt,
-    unicodeRange:
-      "U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF",
-  },
-  {
+    family: "Public Sans",
     url: vietnamese,
     unicodeRange:
       "U+0102-0103,U+0110-0111,U+0128-0129,U+0168-0169,U+01A0-01A1,U+01AF-01B0,U+0300-0301,U+0303-0304,U+0308-0309,U+0323,U+0329,U+1EA0-1EF9,U+20AB",
   },
 ];
 
-const font = (size: number) => `600 ${size}px "Public Sans", system-ui, sans-serif`;
+const font = (size: number) => `600 ${size}px "Sofia Sans", "Public Sans", system-ui, sans-serif`;
 
 /** The size that a text is measured at. Widths scale with the size. */
 const MEASURE_SIZE = 100;
@@ -531,8 +538,8 @@ export class MapNameLayer {
     const { fonts } = self as unknown as { fonts?: FontFaceSet };
     if (!fonts) return;
     await Promise.all(
-      FACES.map(async ({ url, unicodeRange }) => {
-        const face = new FontFace("Public Sans", `url(${url})`, { weight: "600", unicodeRange });
+      FACES.map(async ({ family, url, unicodeRange }) => {
+        const face = new FontFace(family, `url(${url})`, { weight: "600", unicodeRange });
         fonts.add(face);
         try {
           await face.load();

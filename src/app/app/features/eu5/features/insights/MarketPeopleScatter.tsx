@@ -4,16 +4,7 @@ import type { MarketPeopleRow } from "@/wasm/wasm_eu5";
 import { EChart, useEChartInstance } from "@/components/viz";
 import type { EChartsOption } from "@/components/viz";
 import { escapeEChartsHtml } from "@/components/viz/EChart";
-import {
-  chartInk,
-  chartText,
-  chartTooltip,
-  dotRim,
-  labelHalo,
-  neutralMark,
-  selectionColor,
-  yAxisName,
-} from "@/components/viz/echartsTheme";
+import { neutralMark, yAxisName, useChartChrome } from "@/components/viz/echartsTheme";
 import {
   formatExact,
   formatExactPerMillion,
@@ -54,7 +45,7 @@ interface MarketDot extends LabelDot {
 }
 
 /** A ring around a hovered market's dot */
-function ringSeries(dot: MarketDot | null) {
+function ringSeries(dot: MarketDot | null, ink: string) {
   return {
     id: "ring",
     type: "scatter" as const,
@@ -65,7 +56,7 @@ function ringSeries(dot: MarketDot | null) {
     symbolSize: (dot?.symbolSize ?? MARKED_DOT) + 6,
     // A wedge in the corner sits off its point, and its ring with it.
     symbolOffset: dot?.floor?.symbolOffset ?? [0, 0],
-    itemStyle: { color: "transparent", borderColor: chartInk.primary, borderWidth: 1.5 },
+    itemStyle: { color: "transparent", borderColor: ink, borderWidth: 1.5 },
     data: dot ? [dot.value] : [],
   };
 }
@@ -107,6 +98,7 @@ export function MarketPeopleScatter({
   hovered: number | null;
   onHover: MarketHoverSetter;
 }) {
+  const chrome = useChartChrome();
   const [chart, onInit] = useEChartInstance();
   const domain = useMemo(
     () => ({
@@ -153,7 +145,7 @@ export function MarketPeopleScatter({
         labeled,
         marked: isMarked,
         priority: row.valuePerMillion,
-        color: isMarked ? (few ? row.market.colorHex : selectionColor) : neutralMark,
+        color: isMarked ? (few ? row.market.colorHex : chrome.ink.selection) : neutralMark,
         opacity: isMarked ? 1 : labeled ? 0.9 : 0.5,
         rim: isMarked,
         floor,
@@ -163,7 +155,7 @@ export function MarketPeopleScatter({
     // The marked dots go last, so they are on top.
     const layer = (d: MarketDot) => (d.marked ? 2 : d.labeled ? 1 : 0);
     return list.sort((a, b) => layer(a) - layer(b));
-  }, [rows, mode, domain]);
+  }, [chrome, rows, mode, domain]);
 
   const option = useMemo(() => {
     const perPerson = medianPerMillion / 1e6;
@@ -181,7 +173,7 @@ export function MarketPeopleScatter({
         xAxis,
         yAxis,
         tooltip: {
-          ...chartTooltip,
+          ...chrome.tooltip,
           trigger: "item",
           formatter: (params) => {
             if (Array.isArray(params) || params.seriesIndex !== 1) return "";
@@ -196,7 +188,7 @@ export function MarketPeopleScatter({
             silent: true,
             symbol: "none",
             clip: true,
-            lineStyle: { color: chartInk.secondary, width: 1, type: "dashed" },
+            lineStyle: { color: chrome.ink.secondary, width: 1, type: "dashed" },
             data: [
               // Past both ends, so that a zoom that rounds its axis out keeps the whole line.
               [domain.x.floor, domain.x.floor * perPerson],
@@ -212,26 +204,26 @@ export function MarketPeopleScatter({
               symbolSize: dot.symbolSize,
               ...dot.floor,
               itemStyle: {
-                ...(dot.rim ? dotRim : { borderWidth: 0 }),
+                ...(dot.rim ? chrome.rim : { borderWidth: 0 }),
                 color: dot.color,
                 opacity: dot.opacity,
               },
             })),
             label: {
               show: true,
-              ...chartText,
-              ...labelHalo,
+              ...chrome.text,
+              ...chrome.halo,
               formatter: (params) => dots[params.dataIndex]?.name ?? "",
             },
-            labelLine: { show: true, lineStyle: { color: chartInk.muted, width: 1 } },
+            labelLine: { show: true, lineStyle: { color: chrome.ink.muted, width: 1 } },
             // In a zoom, each dot with room has a name.
             labelLayout: dotLabelLayout(dots, chart, 1, () => zoomed),
           },
-          ringSeries(null),
+          ringSeries(null, chrome.ink.primary),
         ],
       };
     };
-  }, [domain, dots, medianPerMillion, rows.length]);
+  }, [chrome, domain, dots, medianPerMillion, rows.length]);
 
   const userSelectionRevision = useEu5UserSelectionRevision();
   const zoom = useBoxZoom(chart, option, `market-people-${userSelectionRevision}`);
@@ -240,8 +232,8 @@ export function MarketPeopleScatter({
     if (!chart || chart.isDisposed()) return;
     const dot =
       hovered === null ? undefined : dots.find((d) => d.row.market.market.key === hovered);
-    chart.setOption({ series: [ringSeries(dot ?? null)] });
-  }, [chart, hovered, dots, zoom.option]);
+    chart.setOption({ series: [ringSeries(dot ?? null, chrome.ink.primary)] });
+  }, [chrome, chart, hovered, dots, zoom.option]);
   const zoomWindow = zoom.window;
   useEffect(() => {
     onZoomChange(
@@ -262,7 +254,6 @@ export function MarketPeopleScatter({
 
   const events = useEu5EntityChartEvents({
     kind: "market",
-    backLabel: "Markets",
     mapHover: false,
     getTarget: (params) => {
       const dot = params.seriesIndex === 1 ? dots[params.dataIndex] : undefined;

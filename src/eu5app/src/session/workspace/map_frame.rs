@@ -13,10 +13,17 @@ pub struct LandGroups {
 }
 
 impl<'bump> Eu5Workspace<'bump> {
-    /// The land that shows as selected, by its owner on the timeline date.
-    /// Land with no owner is one group.
-    pub fn selected_land_groups(&self) -> LandGroups {
+    /// The land of the subject: the focused location, else the land that
+    /// shows as selected, by its owner on the timeline date. Land with no
+    /// owner is one group.
+    pub fn subject_land_groups(&self) -> LandGroups {
         let selection = &self.selection_state;
+        if let Some(focus) = selection.focused_location() {
+            let groups = self.center_at(focus).map(|color| vec![color]);
+            return LandGroups {
+                groups: groups.into_iter().collect(),
+            };
+        }
         // For names, an empty selection is the whole map. Here it is no land.
         if selection.is_empty() {
             return LandGroups { groups: Vec::new() };

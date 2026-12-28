@@ -40,6 +40,9 @@ vi.mock("@/lib/canvas_courier", () => ({
   },
 }));
 vi.mock("@/lib/captureException", () => ({ captureException: vi.fn() }));
+vi.mock("@/components/atlas/colorScheme", () => ({
+  mapTheme: () => ({ paper: 0, sea: 0, ink: 0 }),
+}));
 vi.mock("@/lib/events", () => ({ emitEvent: mocks.emit }));
 vi.mock("../campaignCarry", () => ({ applyEu5Carry: mocks.applyCarry }));
 vi.mock("../game-adapter", () => ({
@@ -94,9 +97,7 @@ beforeEach(() => {
   mocks.load.mockImplementation(async ({ save }: { save: Eu5SaveInput }) => game(save));
   mocks.open.mockImplementation(async () => ({
     engine: {
-      trigger: {
-        selectMapMode: vi.fn(),
-      },
+      trigger: {},
       destroy: vi.fn(),
       getState: () => ({ ownerBordersEnabled: true, hoverDisplayData: null }),
       subscribe: () => () => {},
@@ -122,7 +123,7 @@ describe("EU5 campaign transitions", () => {
         mapMode: "markets",
         viewport: null,
         selection: null,
-        insightPanel: { open: true, width: 640 },
+        insetOpen: true,
         mapNames: true,
         inspection: { click },
       },
@@ -153,7 +154,7 @@ describe("EU5 campaign transitions", () => {
       const snapshot = session.getSnapshot();
       return snapshot.status === "success" ? snapshot.data.getState() : null;
     };
-    expect(shown()).toMatchObject({ openedOnPlayers: true, insightPanelOpen: true });
+    expect(shown()).toMatchObject({ openedOnPlayers: true, insetOpen: true });
 
     // Nothing was selected before the step, and nothing is after it.
     const transition = campaignTransitions.begin("local-save")!;
@@ -163,7 +164,7 @@ describe("EU5 campaign transitions", () => {
         mapMode: "political",
         viewport: null,
         selection: null,
-        insightPanel: { open: false, width: 640 },
+        insetOpen: false,
         mapNames: true,
       },
     });

@@ -1,3 +1,4 @@
+import type { MapTheme } from "@/components/atlas/colorScheme";
 import { timeAsync, timeSync } from "@/lib/timeit";
 import { log } from "@/lib/log";
 import type {
@@ -85,8 +86,7 @@ const worldTask = new Promise<MapWorldSettings>((res) => {
   worldResolve = res;
 });
 let hoverEventCallback: ((event: LocationHoverChangeEvent) => void) | null = null;
-let clickEventCallback: ((event: LocationClickChangeEvent) => void) | null = null;
-let zoomChangeCallback: ((zoom: number) => void) | null = null;
+let clickEventCallback: ((event: LocationClickChangeEvent, at: CanvasPoint) => void) | null = null;
 let boxSelectCommitCallback: ((event: BoxSelectCommitEvent) => Promise<void> | void) | null = null;
 let boxSelectRectCallback: ((rect: BoxSelectOverlayRect | null) => void) | null = null;
 let cursorHintCallback: ((hint: CursorHint) => void) | null = null;
@@ -273,12 +273,10 @@ const mapGameEndpoint = () => {
       hoverEventCallback = callback;
     },
 
-    onLocationClickUpdate: (callback: (event: LocationClickChangeEvent) => void) => {
+    onLocationClickUpdate: (
+      callback: (event: LocationClickChangeEvent, at: CanvasPoint) => void,
+    ) => {
       clickEventCallback = callback;
-    },
-
-    onZoomChange: (callback: (rawZoom: number) => void) => {
-      zoomChangeCallback = callback;
     },
 
     onBoxSelectCommit: (callback: (event: BoxSelectCommitEvent) => Promise<void> | void) => {
@@ -306,11 +304,14 @@ export const createMapEngine = async (
     namesVisible,
     display,
     inputConfig,
+    theme,
   }: {
     canvas: OffscreenCanvas;
     namesVisible: boolean;
     display: CanvasDisplay;
     inputConfig: SharedCanvasInputConfig;
+    /** The page's colors, so the first frame is on the right ground. */
+    theme: MapTheme;
   },
   {
     mapBundle,
@@ -341,6 +342,7 @@ export const createMapEngine = async (
       const world = wasm.PdxMapWorld.from_bundle(bundle, settings.width, settings.height);
       return wasm.PdxMapRenderer.create(canvasInit, world, settings.zooms);
     });
+    app.set_theme(theme);
     log(`Map wasm memory: ${formatInt(memory.buffer.byteLength / 2 ** 20)} MiB`);
     onProgress?.(18, "Rendering map");
     appResolve(app);
@@ -363,13 +365,9 @@ export const createMapEngine = async (
   });
   names.setVisible(namesVisible);
 
-  // Send initial zoom level to game worker
-  const initialZoom = app.get_zoom();
-  zoomChangeCallback?.(initialZoom);
-
   let hoverTrackingActive = false;
   let lastKnownLocationId: number | null = null;
-  let lastProcessedWorldCoordinates: { x: number; y: number } | null = null;
+  let lastHoverPoint: { x: number; y: number; zoom: number } | null = null;
   let boxDrag: BoxSelectDrag | null = null;
   let boxDragDirty = false;
   // A committed area stays highlighted until the game worker applies it.
@@ -384,13 +382,23 @@ export const createMapEngine = async (
     hoverTrackingActive = true;
   };
 
-  const stopHoverTracking = () => {
-    hoverTrackingActive = false;
-    lastProcessedWorldCoordinates = null;
+  const clearHover = () => {
+    lastHoverPoint = null;
     if (lastKnownLocationId !== null) {
       hoverEventCallback?.({ kind: "clear" });
     }
     lastKnownLocationId = null;
+  };
+
+  const stopHoverTracking = () => {
+    hoverTrackingActive = false;
+    clearHover();
+  };
+
+  /** The cursor's place in the world, and the zoom it is seen at. */
+  const hoverPoint = () => {
+    const [x, y] = app.canvas_to_world();
+    return { x, y, zoom: app.get_zoom() };
   };
 
   const hasBoxSelectModifier = (modifiers?: number): boolean => {
@@ -414,39 +422,23 @@ export const createMapEngine = async (
     );
   };
 
-  const updateCursorWorldPosition = (canvasX: number, canvasY: number) => {
-    if (!hoverTrackingActive) {
-      return;
-    }
-
-    // Handle clearing cursor position (when mouse leaves canvas)
-    if (canvasX < 0 || canvasY < 0) {
-      lastCursorPosition = null;
-      if (lastKnownLocationId !== null) {
-        hoverEventCallback?.({ kind: "clear" });
-      }
-      lastKnownLocationId = null;
-      lastProcessedWorldCoordinates = null;
-      return;
-    }
-
-    lastCursorPosition = { x: canvasX, y: canvasY };
-
-    const worldPos = app.canvas_to_world();
-    const worldCoordinates = { x: worldPos[0], y: worldPos[1] };
+  /** Resolve the location under the cursor again once the cursor or the camera has moved. */
+  const updateHover = () => {
+    if (!hoverTrackingActive || lastCursorPosition === null) return;
 
     // Zoomed in, a drawn border can run inside a world pixel, so any move
-    // can change the location under the cursor
-    const hasChanged =
-      !lastProcessedWorldCoordinates ||
-      worldCoordinates.x !== lastProcessedWorldCoordinates.x ||
-      worldCoordinates.y !== lastProcessedWorldCoordinates.y;
-
-    if (!hasChanged) {
+    // can change the location under the cursor. A zoom about the cursor
+    // moves the smoothed outlines around it.
+    const at = hoverPoint();
+    if (
+      lastHoverPoint !== null &&
+      at.x === lastHoverPoint.x &&
+      at.y === lastHoverPoint.y &&
+      at.zoom === lastHoverPoint.zoom
+    ) {
       return;
     }
-
-    lastProcessedWorldCoordinates = worldCoordinates;
+    lastHoverPoint = at;
 
     try {
       const gpuLoc = app.pick_location();
@@ -502,11 +494,7 @@ export const createMapEngine = async (
     app.on_mouse_button(0, false);
     mouseDownPos = null;
     lastCursorPosition = null;
-    lastProcessedWorldCoordinates = null;
-    if (lastKnownLocationId !== null) {
-      hoverEventCallback?.({ kind: "clear" });
-    }
-    lastKnownLocationId = null;
+    clearHover();
     emitCursor("default");
   };
 
@@ -534,11 +522,11 @@ export const createMapEngine = async (
         app.on_cursor_move(x, y);
         const locationIdx = app.gpu_loc_to_app(app.pick_location());
         if (gesture.kind === "hold") {
-          if (locationIdx) clickEventCallback?.({ kind: "hold", locationIdx });
+          if (locationIdx) clickEventCallback?.({ kind: "hold", locationIdx }, gesture.at);
         } else if (locationIdx) {
-          clickEventCallback?.({ kind: "update", locationIdx, modifiers });
+          clickEventCallback?.({ kind: "update", locationIdx, modifiers }, gesture.at);
         } else {
-          clickEventCallback?.({ kind: "clear" });
+          clickEventCallback?.({ kind: "clear" }, gesture.at);
         }
         break;
       }
@@ -561,10 +549,6 @@ export const createMapEngine = async (
           if (boxDrag !== null) {
             boxDrag.current = { x, y };
             boxDragDirty = true;
-          } else {
-            updateCursorWorldPosition(x, y);
-          }
-          if (boxDrag !== null) {
             emitCursor("crosshair");
           } else if (mouseDownPos !== null) {
             const dist = Math.hypot(x - mouseDownPos.x, y - mouseDownPos.y);
@@ -596,15 +580,12 @@ export const createMapEngine = async (
               resolution,
             };
             mouseDownPos = null;
-            if (lastKnownLocationId !== null) {
-              hoverEventCallback?.({ kind: "clear" });
-              lastKnownLocationId = null;
-            }
+            clearHover();
             updateBoxSelect(boxDrag);
             emitCursor("crosshair");
           } else {
             // A pen that cannot hover presses without a move before it.
-            updateCursorWorldPosition(x, y);
+            updateHover();
             if (button === 0) {
               mouseDownPos = { x, y };
             }
@@ -633,10 +614,8 @@ export const createMapEngine = async (
             // Hover shows again with the new selection, as after a plain click.
             // The hover caches go to the pointer-up position with it.
             let hoverLocationIdx: number | null = null;
-            lastProcessedWorldCoordinates = null;
             if (hoverTrackingActive) {
-              const [worldX, worldY] = app.canvas_to_world();
-              lastProcessedWorldCoordinates = { x: worldX, y: worldY };
+              lastHoverPoint = hoverPoint();
               hoverLocationIdx = app.gpu_loc_to_app(app.pick_location()) || null;
             }
             lastKnownLocationId = hoverLocationIdx;
@@ -659,14 +638,14 @@ export const createMapEngine = async (
           } else if (btn === 0 && mouseDownPos !== null) {
             const dist = Math.hypot(x - mouseDownPos.x, y - mouseDownPos.y);
             if (dist < 5) {
+              const at = { x, y };
               if (lastKnownLocationId !== null) {
-                clickEventCallback?.({
-                  kind: "update",
-                  locationIdx: lastKnownLocationId,
-                  modifiers,
-                });
+                clickEventCallback?.(
+                  { kind: "update", locationIdx: lastKnownLocationId, modifiers },
+                  at,
+                );
               } else {
-                clickEventCallback?.({ kind: "clear" });
+                clickEventCallback?.({ kind: "clear" }, at);
               }
             }
             mouseDownPos = null;
@@ -696,13 +675,6 @@ export const createMapEngine = async (
       }
       case SharedCanvasEventType.Wheel: {
         app.on_scroll(wheelScrollLines(event));
-        zoomChangeCallback?.(app.get_zoom());
-        // The point under the cursor stays, but zoomed in, the smoothed
-        // outlines around it move.
-        if (lastCursorPosition !== null && boxDrag === null) {
-          lastProcessedWorldCoordinates = null;
-          updateCursorWorldPosition(lastCursorPosition.x, lastCursorPosition.y);
-        }
         break;
       }
       case SharedCanvasEventType.FocusChange: {
@@ -746,7 +718,7 @@ export const createMapEngine = async (
 
       // Invalidate hover state when the displayed save changes.
       lastKnownLocationId = null;
-      lastProcessedWorldCoordinates = null;
+      lastHoverPoint = null;
     }
     if (newMapData) {
       if (newMapData.colors) {
@@ -795,7 +767,7 @@ export const createMapEngine = async (
   };
 
   const drawFrame = async () => {
-    // Sync location data before draining events so that updateCursorWorldPosition
+    // Sync location data before draining events so that updateHover
     // always has valid location arrays available when it calls gpu_loc_to_app.
     applyPendingSync();
 
@@ -827,9 +799,7 @@ export const createMapEngine = async (
     }
 
     app.tick();
-    if (pressedKeys.size > 0 && lastCursorPosition && boxDrag === null) {
-      updateCursorWorldPosition(lastCursorPosition.x, lastCursorPosition.y);
-    }
+    if (boxDrag === null) updateHover();
     publishViewport();
 
     if (lastViewport !== null) names.draw(lastViewport.viewport);
@@ -874,9 +844,6 @@ export const createMapEngine = async (
   rafRender();
 
   return proxy({
-    get_zoom: () => {
-      return app.get_zoom();
-    },
     generateWorldScreenshot: async (
       fullResolution: boolean,
       /** A picture that the game draws for the bottom left corner */
@@ -1034,20 +1001,16 @@ export const createMapEngine = async (
       await closeRecording()?.encoder.abort();
     },
 
-    async execCommands(commands: MapCommand[]) {
-      for (const command of commands) {
-        switch (command.kind) {
-          case "setOwnerBorders": {
-            app.set_owner_borders(command.enabled);
-            break;
-          }
-          case "showNames": {
-            names.setVisible(command.visible);
-            break;
-          }
-        }
-      }
-    },
+    setOwnerBorders: (visible: boolean) => app.set_owner_borders(visible),
+
+    showNames: (visible: boolean) => names.setVisible(visible),
+
+    setTheme: (theme: MapTheme) => app.set_theme(theme),
+
+    /** Zoom by `steps` scroll lines about a canvas point in logical pixels. */
+    zoomAbout: (x: number, y: number, steps: number) => app.zoom_about(x, y, steps),
+
+    fitMap: () => app.fit_map(),
 
     fitWorldRect: (rect: { x: number; y: number; width: number; height: number }) => {
       app.fit_world_rect(rect.x, rect.y, rect.width, rect.height);
@@ -1059,6 +1022,10 @@ export const createMapEngine = async (
 
     frameLand: (land: LandGroups, insets: WasmViewportInsets) => {
       return app.frame_land(land, insets);
+    },
+
+    revealPress: (at: CanvasPoint, insets: WasmViewportInsets) => {
+      return app.reveal_press(at.x, at.y, insets);
     },
 
     onBoxSelectRectUpdate: (callback: (rect: BoxSelectOverlayRect | null) => void) => {
@@ -1102,10 +1069,6 @@ function closeExport({ canvas, renderer }: MapExport) {
   canvas.getContext("webgl2")?.getExtension("WEBGL_lose_context")?.loseContext();
 }
 
-export type MapCommand =
-  | { kind: "setOwnerBorders"; enabled: boolean }
-  | { kind: "showNames"; visible: boolean };
-
 /** A snapshot for the overlay, in the format of the live buffers. */
 export type OverlayFrame = {
   token: number;
@@ -1131,17 +1094,15 @@ type BoxSelectDrag = {
   resolution: "entity" | "location";
 };
 
-export type LocationLookupResult = {
-  locationIdx: number;
-  locationId: number;
-};
-
 export type LocationHoverChangeEvent =
   | {
       kind: "update";
       locationIdx: number;
     }
   | { kind: "clear" };
+
+/** A point of the map's canvas, in CSS pixels. */
+export type CanvasPoint = { x: number; y: number };
 
 export type LocationClickChangeEvent =
   | { kind: "update"; locationIdx: number; modifiers: number }

@@ -147,20 +147,9 @@ fn lighten(rgb: [u8; 3], delta: f64) -> [u8; 3] {
 
 /// Land out of the selection: a narrow band of lightness with a trace of
 /// its hue
-fn dimmed_lab(rgb: [u8; 3]) -> [f64; 3] {
-    let [l, a, b] = to_oklab(rgb);
-    [0.28 + l * 0.14, a * 0.32, b * 0.32]
-}
-
 fn dimmed(rgb: [u8; 3]) -> [u8; 3] {
-    from_oklab(dimmed_lab(rgb))
-}
-
-/// The selection around a focused location: half way to the dimmed color
-fn softened(rgb: [u8; 3]) -> [u8; 3] {
-    let lab = to_oklab(rgb);
-    let dim = dimmed_lab(rgb);
-    from_oklab([0, 1, 2].map(|i| (lab[i] + dim[i]) / 2.0))
+    let [l, a, b] = to_oklab(rgb);
+    from_oklab([0.28 + l * 0.14, a * 0.32, b * 0.32])
 }
 
 /// Location border: the fill darkened a little
@@ -280,12 +269,21 @@ fn render_arrays(
     renderer.set_owner_borders(owner_borders);
     renderer.set_scale_factor(scale_factor);
 
-    let buffer = renderer.capture_viewport(rect.as_f32(), surface).unwrap();
+    Some(capture(&mut renderer, rect.as_f32(), surface))
+}
+
+/// Draw the view on a surface and read the frame back.
+fn capture(
+    renderer: &mut HeadlessMapRenderer,
+    rect: WorldRect<f32>,
+    surface: PhysicalSize<u32>,
+) -> Frame {
+    let buffer = renderer.capture_viewport(rect, surface).unwrap();
     let rgba: Vec<u8> = buffer.rows().flat_map(|r| r.iter().copied()).collect();
-    Some(Frame {
+    Frame {
         width: surface.width,
         rgba,
-    })
+    }
 }
 
 /// A renderer for a world of two hemispheres, or `None` without a GPU
@@ -743,53 +741,13 @@ fn zoom_one_shows_every_world_column() {
 }
 
 #[test]
-fn focused_outline_looks_past_the_owner_edge() {
-    // On a 2x display, the focused corner block and the red land below it
-    // share a stripe color, so in the stripe their edge is not a location
-    // border. Physical (5, 11) is next to red and two pixels from yellow:
-    // the owner edge is one ring in, the location border two. (6, 10) has
-    // only red within two pixels.
-    let stripe = GpuColor::from_rgb(120, 60, 160);
-    let colors = palette();
-    let mut flags = [LocationFlags::empty(); LOCATIONS];
-    flags[2] = LocationFlags::FOCUSED;
-    let mut arrays = location_arrays(flags);
-    arrays.set_secondary_colors(&[stripe, colors[1], stripe, colors[3]]);
-
-    for owner_borders in [true, false] {
-        let frame = {
-            let mut renderer = or_skip!(headless(&hemisphere(0), &hemisphere(HEMI_W), &arrays));
-            renderer.set_interaction_mask(LocationFlags::FOCUSED);
-            renderer.set_owner_borders(owner_borders);
-            renderer.set_scale_factor(2.0);
-            let surface = PhysicalSize::new(HEMI_W * 4, HEMI_H * 2);
-            let buffer = renderer
-                .capture_viewport(full_world().as_f32(), surface)
-                .unwrap();
-            let rgba: Vec<u8> = buffer.rows().flat_map(|r| r.iter().copied()).collect();
-            Frame {
-                width: surface.width,
-                rgba,
-            }
-        };
-
-        frame.assert_px(5, 11, [255, 255, 255], "focused outline");
-        if owner_borders {
-            frame.assert_px(6, 10, owner_border(BLUE), "owner border, same stripe");
-        }
-    }
-}
-
-#[test]
-fn selection_dims_softens_and_shades_owner_borders() {
-    // Red land is out of the selection, green land is the selection around
-    // the focused blue block. Red and green share the red owner, so the
-    // owner border of green shows that a line takes the fill, not the
-    // border color.
+fn filter_dims_what_it_leaves_out_and_borders_take_the_fill() {
+    // A filter washes out red land and leaves the rest as it is. Red and
+    // green share the red owner, so the owner border on green shows that a
+    // line takes the fill, not the border color, and goes lighter on a dark
+    // fill.
     let mut flags = [LocationFlags::empty(); LOCATIONS];
     flags[0] = LocationFlags::DIMMED;
-    flags[1] = LocationFlags::SOFTENED;
-    flags[2] = LocationFlags::FOCUSED;
     // A green so dark that a darker line would not show
     let dark_green = [10, 30, 10];
     for green in [GREEN, dark_green] {
@@ -804,20 +762,12 @@ fn selection_dims_softens_and_shades_owner_borders() {
             renderer.set_interaction_mask(LocationFlags::INTERACTION);
             renderer.set_location_borders(false);
             let surface = PhysicalSize::new(HEMI_W * 2, HEMI_H);
-            let buffer = renderer
-                .capture_viewport(full_world().as_f32(), surface)
-                .unwrap();
-            let rgba: Vec<u8> = buffer.rows().flat_map(|r| r.iter().copied()).collect();
-            Frame {
-                width: surface.width,
-                rgba,
-            }
+            capture(&mut renderer, full_world().as_f32(), surface)
         };
 
         frame.assert_px(20, 15, dimmed(RED), "dimmed land");
-        frame.assert_px(45, 15, softened(green), "softened land");
-        frame.assert_px(4, 2, glow(BLUE), "focused land keeps its color");
-        // Out of the selection, an edge has half its strength
+        frame.assert_px(45, 15, green, "land the filter keeps has its color");
+        // Washed out, an edge has half its strength
         frame.assert_px(
             2,
             15,
@@ -825,11 +775,11 @@ fn selection_dims_softens_and_shades_owner_borders() {
             "dimmed owner border",
         );
         let line = if green == GREEN {
-            owner_border(softened(GREEN))
+            owner_border(GREEN)
         } else {
-            shift_lightness(softened(green), 0.28)
+            shift_lightness(green, 0.28)
         };
-        frame.assert_px(61, 15, line, "softened owner border");
+        frame.assert_px(61, 15, line, "owner border on land the filter keeps");
     }
 }
 
@@ -843,14 +793,7 @@ fn dimmed_sea_stays_below_dimmed_land() {
         let mut renderer = or_skip!(headless(&hemisphere(0), &hemisphere(HEMI_W), &arrays));
         renderer.set_interaction_mask(LocationFlags::INTERACTION);
         let surface = PhysicalSize::new(HEMI_W * 2, HEMI_H);
-        let buffer = renderer
-            .capture_viewport(full_world().as_f32(), surface)
-            .unwrap();
-        let rgba: Vec<u8> = buffer.rows().flat_map(|r| r.iter().copied()).collect();
-        Frame {
-            width: surface.width,
-            rgba,
-        }
+        capture(&mut renderer, full_world().as_f32(), surface)
     };
 
     let [land, ..] = to_oklab(frame.px(20, 15));
@@ -931,12 +874,7 @@ fn upscaled(id: fn(u32, u32) -> u16, x: f32, y: f32, scale: u32) -> Option<Frame
         WorldSize::new(VIEW as f32, VIEW as f32),
     );
     let surface = PhysicalSize::new(VIEW * scale, VIEW * scale);
-    let buffer = renderer.capture_viewport(rect, surface).unwrap();
-    let rgba: Vec<u8> = buffer.rows().flat_map(|r| r.iter().copied()).collect();
-    Some(Frame {
-        width: surface.width,
-        rgba,
-    })
+    Some(capture(&mut renderer, rect, surface))
 }
 
 /// Location 1 below the diagonal, 0 above it
@@ -1106,12 +1044,7 @@ fn labels_stand_in_the_world() {
         // A view that starts inside the world, at two pixels per world pixel
         let rect = Rect::new(WorldPoint::new(10.0, 4.0), WorldSize::new(40.0, 16.0));
         let surface = PhysicalSize::new(80, 32);
-        let buffer = renderer.capture_viewport(rect, surface).unwrap();
-        let rgba: Vec<u8> = buffer.rows().flat_map(|r| r.iter().copied()).collect();
-        Frame {
-            width: surface.width,
-            rgba,
-        }
+        capture(&mut renderer, rect, surface)
     };
 
     // The world's (20, 12) is at (20, 16), and the size of a label does not zoom.

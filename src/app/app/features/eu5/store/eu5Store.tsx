@@ -8,6 +8,7 @@ import type { Eu5DateComponents, Eu5PlayerData, WorldSummary } from "@/wasm/wasm
 import type { Eu5ParsedSave, Eu5SaveInput } from "./types";
 import type { OpenedSave } from "../ui-engine";
 import type { PlaythroughId } from "@/features/campaign/types";
+import type { PlateCover } from "@/components/atlas/plateLayout";
 
 type Eu5State = {
   engine: AppEngine;
@@ -28,13 +29,15 @@ type Eu5State = {
   openedOnPlayers: boolean;
   /** The whole map: the scope of every insight when nothing is selected. */
   world: WorldSummary;
-  insightPanelOpen: boolean;
-  insightPanelWidth: number;
-  setInsightPanelOpen: (open: boolean) => void;
-  setInsightPanelWidth: (width: number) => void;
-  /** Height of the timeline bar over the map, so overlays can sit above it. */
-  timelineBarHeight: number;
-  setTimelineBarHeight: (height: number) => void;
+  insetOpen: boolean;
+  setInsetOpen: (open: boolean) => void;
+  /** The picks the inset has shown, counted: a phone's sheet comes to half for each. */
+  insetPicks: number;
+  /** Show a new pick: open the inset, and bring a phone's full sheet to half. */
+  showPick: () => void;
+  /** What a phone's map tools and sheet cover of the plate, so the camera frames between them. */
+  plateCover: PlateCover;
+  setPlateCover: (part: keyof PlateCover, px: number) => void;
   /**
    * The permalink id of a local save that this session uploaded. It is in
    * the store and not in the share row, so the row keeps offering the link
@@ -50,10 +53,7 @@ export type Eu5Store = StoreApi<Eu5State>;
 export const Eu5Context = createContext<Eu5Store | null>(null);
 
 /** View state preserved across save changes. */
-export type Eu5ViewState = Pick<
-  Eu5State,
-  "insightPanelOpen" | "insightPanelWidth" | "timelineBarHeight"
->;
+type Eu5ViewState = Pick<Eu5State, "insetOpen" | "insetPicks">;
 
 const hasSelection = ({ selectionState }: AppState) => selectionState?.isEmpty === false;
 
@@ -85,29 +85,31 @@ export const createEu5Store = ({
     players: opened.players,
     openedOnPlayers,
     world: opened.world,
-    insightPanelOpen: openedOnPlayers || (view?.insightPanelOpen ?? false),
-    insightPanelWidth: view?.insightPanelWidth ?? 640,
-    timelineBarHeight: view?.timelineBarHeight ?? 0,
-    setInsightPanelOpen: (open) => set({ insightPanelOpen: open }),
-    setInsightPanelWidth: (width) => set({ insightPanelWidth: width }),
-    setTimelineBarHeight: (height) => set({ timelineBarHeight: height }),
+    insetOpen: openedOnPlayers || (view?.insetOpen ?? false),
+    plateCover: { top: 0, sheet: 0 },
+    setInsetOpen: (open) => set({ insetOpen: open }),
+    insetPicks: view?.insetPicks ?? 0,
+    showPick: () => set((state) => ({ insetOpen: true, insetPicks: state.insetPicks + 1 })),
+    setPlateCover: (part, px) =>
+      set((state) => ({ plateCover: { ...state.plateCover, [part]: px } })),
     uploadedSaveId: null,
     setUploadedSaveId: (id) => set({ uploadedSaveId: id }),
   }));
 
   engine.subscribe((appState) => {
-    // The panel opens when something is selected and nothing was before. It is
-    // in the same update, so a frame of the new selection stays clear of it.
-    const opens = hasSelection(appState) && !hasSelection(store.getState().appState);
-    store.setState(opens ? { appState, insightPanelOpen: true } : { appState });
+    // Show the first pick, when nothing was selected before. The store does it,
+    // so a frame of the new selection stays clear of the inset.
+    const first = hasSelection(appState) && !hasSelection(store.getState().appState);
+    store.setState({ appState });
+    if (first) store.getState().showPick();
   });
 
   return store;
 };
 
 export function eu5ViewState(store: Eu5Store): Eu5ViewState {
-  const { insightPanelOpen, insightPanelWidth, timelineBarHeight } = store.getState();
-  return { insightPanelOpen, insightPanelWidth, timelineBarHeight };
+  const { insetOpen, insetPicks } = store.getState();
+  return { insetOpen, insetPicks };
 }
 
 export function useEu5Context() {
@@ -153,12 +155,13 @@ export function useEu5HomeCountry(): number | null {
   return players.length === 1 ? players[0].countryIdx : null;
 }
 export const useEu5SelectionState = () => useEu5Store((x) => x.appState.selectionState);
+export const useEu5SelectionPress = () => useEu5Store((x) => x.appState.selectionPress);
 export const useEu5SelectionRevision = () => useEu5Store((x) => x.appState.selectionRevision);
 export const useEu5UserSelectionRevision = () =>
   useEu5Store((x) => x.appState.userSelectionRevision);
-export const useEu5InsightPanelOpen = () => useEu5Store((x) => x.insightPanelOpen);
-export const useSetEu5InsightPanelOpen = () => useEu5Store((x) => x.setInsightPanelOpen);
-export const useSetEu5InsightPanelWidth = () => useEu5Store((x) => x.setInsightPanelWidth);
+export const useEu5InsetOpen = () => useEu5Store((x) => x.insetOpen);
+export const useSetEu5InsetOpen = () => useEu5Store((x) => x.setInsetOpen);
+export const useEu5InsetPicks = () => useEu5Store((x) => x.insetPicks);
 export const useEu5Timeline = () => useEu5Store((x) => x.appState.timeline);
 export const useEu5TimelineDate = () => useEu5Store((x) => x.appState.timelineDate);
 export const useEu5TimelineMapDate = () => useEu5Store((x) => x.appState.timelineMapDate);
@@ -166,7 +169,6 @@ export const useEu5TimelineLive = () => useEu5Store((x) => isTimelineLive(x.appS
 export const useEu5TimelinePlayback = () => useEu5Store((x) => x.appState.timelinePlayback);
 export const useEu5Timelapse = () => useEu5Store((x) => x.appState.timelapse);
 export const useEu5MapViewport = () => useEu5Store((x) => x.appState.mapViewport);
-export const useEu5TimelineBarHeight = () => useEu5Store((x) => x.timelineBarHeight);
-export const useSetEu5TimelineBarHeight = () => useEu5Store((x) => x.setTimelineBarHeight);
+export const useSetEu5PlateCover = () => useEu5Store((x) => x.setPlateCover);
 export const useEu5UploadedSaveId = () => useEu5Store((x) => x.uploadedSaveId);
 export const useSetEu5UploadedSaveId = () => useEu5Store((x) => x.setUploadedSaveId);

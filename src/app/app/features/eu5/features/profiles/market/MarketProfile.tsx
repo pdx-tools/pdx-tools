@@ -79,7 +79,7 @@ export function MarketProfile({ marketId }: { marketId: number }) {
           )}
         </GameTabs.Content>
         <GameTabs.Content value="members" className="min-h-0 flex-1 basis-0 overflow-y-auto">
-          <MarketMembers members={profile.memberCountries} marketName={profile.header.name} />
+          <MarketMembers members={profile.memberCountries} />
         </GameTabs.Content>
       </GameTabs>
     </div>
@@ -112,11 +112,7 @@ function MarketHeaderStats({ profile }: { profile: MarketProfileData }) {
                 title={profile.ownerCountry.country.name}
                 className="inline-flex max-w-full min-w-0"
               >
-                <CountryLink
-                  country={profile.ownerCountry}
-                  size="md"
-                  backLabel={profile.header.name}
-                />
+                <CountryLink country={profile.ownerCountry} size="md" />
               </span>
             ) : (
               "—"
@@ -195,22 +191,14 @@ function MarketLocationsTabContent({
 
 const membersColumnHelper = createColumnHelper<MarketMemberCountry>();
 
-function MarketMembers({
-  members,
-  marketName,
-}: {
-  members: MarketMemberCountry[];
-  marketName: string;
-}) {
+function MarketMembers({ members }: { members: MarketMemberCountry[] }) {
   const columns = useMemo(
     () => [
       membersColumnHelper.accessor((row) => row.country.country.name, {
         id: "country",
         sortFn: "text",
         meta: Eu5DataTable.meta({ headerLabel: "Country", variant: "pin" }),
-        cell: ({ row }) => (
-          <CountryLink country={row.original.country} aligned backLabel={marketName} />
-        ),
+        cell: ({ row }) => <CountryLink country={row.original.country} aligned />,
       }),
       membersColumnHelper.accessor("tradeAdvantage", {
         sortFn: "basic",
@@ -227,7 +215,7 @@ function MarketMembers({
         ),
       }),
     ],
-    [marketName],
+    [],
   );
 
   return (

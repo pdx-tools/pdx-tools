@@ -63,6 +63,18 @@ export async function openSave(page: Page, game: "eu4" | "eu5", name: string) {
   await page.locator("#analyze-box-file-input").setInputFiles(file);
 }
 
+/** Paint an EU5 map mode from the lens menu. */
+export async function selectMapMode(page: Page, mode: string) {
+  await mapModeButton(page).click();
+  await page.getByRole("menuitemradio", { name: mode, exact: true }).click();
+  await expect(mapModeButton(page)).toHaveAccessibleName(`Map mode: ${mode}`);
+}
+
+/** The lens button, named for the mode it paints. */
+export function mapModeButton(page: Page) {
+  return page.getByRole("button", { name: /^Map mode: / });
+}
+
 /** The timeline scrubber, which EU4 and EU5 share. */
 export function campaignDate(page: Page) {
   return page.getByRole("slider", { name: "Campaign date" });
@@ -74,4 +86,30 @@ export async function clickSideBar(page: Page, name: string) {
   // The side bar appears once the save has opened, which can outlast a click's timeout.
   await expect(button).toBeVisible();
   await button.locator("svg").click();
+}
+
+/** Pick a search result. */
+export async function search(page: Page, query: string, option: string | RegExp) {
+  await page.getByRole("button", { name: "Search countries or locations", exact: true }).click();
+  await page.getByPlaceholder("Search countries or locations...").fill(query);
+  await page.getByRole("option", { name: option, exact: true }).first().click();
+  // Until the pick lands, the open search covers the page.
+  await expect(page.getByPlaceholder("Search countries or locations...")).toBeHidden();
+}
+
+/** A clip of the page, once the map in it has stopped changing. */
+export async function settledImage(
+  page: Page,
+  clip: { x: number; y: number; width: number; height: number },
+) {
+  let image = await page.screenshot({ clip });
+  await expect
+    .poll(async () => {
+      const next = await page.screenshot({ clip });
+      const settled = next.equals(image);
+      image = next;
+      return settled;
+    })
+    .toBe(true);
+  return image;
 }

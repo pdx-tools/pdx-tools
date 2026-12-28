@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useMemo, useState } from "react";
 import type * as echarts from "echarts/core";
 import type { EChartsOption } from "@/components/viz";
-import { chartInk, neutralFill } from "@/components/viz/echartsTheme";
+import { neutralFill } from "@/components/viz/echartsTheme";
 import { GameButton } from "../../components";
 
 /**
@@ -251,7 +251,7 @@ export function useBoxZoom(
     const dom = chart.getDom();
     let drag: { pointerId: number; start: Pixel; end: Pixel | null } | null = null;
     const box = document.createElement("div");
-    box.style.cssText = `position:absolute;pointer-events:none;background:${neutralFill};border:1px dashed ${chartInk.secondary}`;
+    box.style.cssText = `position:absolute;pointer-events:none;background:${neutralFill};border:1px dashed var(--ink-2)`;
 
     const local = (ev: MouseEvent): Pixel => {
       const rect = dom.getBoundingClientRect();

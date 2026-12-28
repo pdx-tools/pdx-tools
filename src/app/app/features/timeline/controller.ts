@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent } from "react";
+import { useCallback, useEffect, useEffectEvent, useState } from "react";
 import type { DateComponents } from "@pdx.tools/timelapse";
 
 export type { DateComponents };
@@ -52,9 +52,15 @@ export type TimelapseProgress = {
 export type TimelineController = {
   /** Human-readable playback rate when observations replace continuous history. */
   playbackHint?: string;
-  beginScrub?: () => void;
-  /** Commit a previewed seek when the pointer is released. */
-  commitDayOffset?: (day: number) => void;
+  /**
+   * True while the pointer holds the playhead: the reader is choosing the
+   * date, and the map follows it. The controller is its one owner.
+   */
+  scrubbing: boolean;
+  /** The pointer took the playhead. */
+  beginScrub: () => void;
+  /** The pointer let go: go to the day it chose, and end the scrub. */
+  commitDayOffset: (day: number) => void;
   timeline: TimelineData;
   /** The date the user asked for; the readout and playhead follow this. */
   date: DateComponents;
@@ -78,6 +84,23 @@ export type TimelineController = {
   jumpToEnd: () => void;
   togglePlayback: () => void;
 };
+
+/**
+ * The pointer's hold on the playhead, for a controller to own: it begins
+ * when the pointer takes the playhead and ends on the day it lets go.
+ */
+export function useScrub(setDayOffset: (day: number) => void) {
+  const [scrubbing, setScrubbing] = useState(false);
+  const beginScrub = useCallback(() => setScrubbing(true), []);
+  const commitDayOffset = useCallback(
+    (day: number) => {
+      setDayOffset(day);
+      setScrubbing(false);
+    },
+    [setDayOffset],
+  );
+  return { scrubbing, beginScrub, commitDayOffset };
+}
 
 /** Step unit for an arrow key or a step button: Shift is a month, Ctrl a year. */
 export function stepUnitForModifiers(event: {
@@ -129,26 +152,21 @@ export function handleTimelineKey(
   }
 }
 
-/** True when a key press goes into a field, so that a window shortcut must not take it. */
+/** Where a typed key is text: a field, or an open menu or list, which finds an item by its name. */
+const TYPED_INTO = "input, textarea, select, [role='menu'], [role='listbox']";
+
+/** True when a key press is typed into its target, so that a window shortcut must not take it. */
 export function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
-  if (
-    target instanceof HTMLInputElement ||
-    target instanceof HTMLTextAreaElement ||
-    target instanceof HTMLSelectElement
-  ) {
-    return true;
-  }
-  return target.isContentEditable;
+  return target.isContentEditable || target.closest(TYPED_INTO) !== null;
 }
 
 /** The keys that work anywhere in the window; the rest belong to the focused slider. */
 const WINDOW_KEYS = new Set([" ", "ArrowLeft", "ArrowRight", "Home", "End"]);
 /** Controls that read arrow, Home and End keys themselves. */
-const ARROW_CONSUMERS =
-  "[role='slider'], select, [role='menu'], [role='listbox'], [role='combobox']";
+const ARROW_CONSUMERS = "[role='slider'], [role='combobox']";
 /** Controls that Space or Enter activates; the timeline must not double up. */
-const ACTIVATABLE = "button, select, a, [role='button'], [role='menuitem'], [role='option']";
+const ACTIVATABLE = "button, a, [role='button'], [role='menuitem'], [role='option']";
 
 /**
  * Whole-window keys for the mounted timeline control: Space plays and pauses,

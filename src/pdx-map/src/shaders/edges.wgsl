@@ -26,25 +26,30 @@ fn edge_input_at(p: vec2<i32>) -> u32 {
 // Only owned land has an owner, and its frontier with unowned land counts as
 // an owner edge. Owners that only face each other across water, a lake or
 // impassable terrain have none. A coast is an edge between water and anything
-// else.
+// else. The pick has an edge where it ends.
 const EDGE_LOCATION = 1u;
 const EDGE_OWNER = 2u;
 const EDGE_COAST = 4u;
-const EDGE_KINDS = vec3<u32>(EDGE_LOCATION, EDGE_OWNER, EDGE_COAST);
+const EDGE_PICK = 8u;
+const EDGE_KINDS = vec4<u32>(EDGE_LOCATION, EDGE_OWNER, EDGE_COAST, EDGE_PICK);
 
 fn edges_between(a: Location, b: Location) -> u32 {
+    // Marked whatever the interaction mask, which only the shade pass reads
+    let pick_ends = ((a.state_flags ^ b.state_flags) & STATE_PICKED) != 0u;
+    let edge = EDGE_LOCATION | select(0u, EDGE_PICK, pick_ends);
+
     let terrain_a = terrain_class(a.state_flags);
     let terrain_b = terrain_class(b.state_flags);
     if (terrain_a == terrain_b) {
         let owner = terrain_a == TERRAIN_LAND && a.border_color != b.border_color;
-        return EDGE_LOCATION | select(0u, EDGE_OWNER, owner);
+        return edge | select(0u, EDGE_OWNER, owner);
     }
 
     let terrain = vec2<u32>(terrain_a, terrain_b);
     let coast = any(terrain == vec2<u32>(TERRAIN_WATER));
     let frontier = any(terrain == vec2<u32>(TERRAIN_LAND))
         && any(terrain == vec2<u32>(TERRAIN_UNOWNED));
-    return EDGE_LOCATION
+    return edge
         | select(0u, EDGE_COAST, coast)
         | select(0u, EDGE_OWNER, frontier);
 }
@@ -53,7 +58,7 @@ fn edges_between(a: Location, b: Location) -> u32 {
 // each kind, in the order of `EDGE_KINDS`, take 4 bits each in a texel.
 // `MAX_EDGE_REACH` in the renderer keeps them below `NO_EDGE`.
 const NO_EDGE = 15u;
-const DISTANCE_SHIFTS = vec3<u32>(0u, 4u, 8u);
+const DISTANCE_SHIFTS = vec4<u32>(0u, 4u, 8u, 12u);
 
 fn owner_at(p: vec2<i32>) -> u32 {
     let band = vec2<i32>(i32(uniforms.guard_band_x), i32(uniforms.guard_band_y));
@@ -86,18 +91,18 @@ fn fs_edges(in: VertexOutput) -> @location(0) u32 {
 @fragment
 fn fs_edge_rows(in: VertexOutput) -> @location(0) u32 {
     let p = vec2<i32>(in.position.xy);
-    var distances = vec3<u32>(NO_EDGE);
+    var distances = vec4<u32>(NO_EDGE);
     for (var d = i32(uniforms.edge_reach) - 1; d >= 0; d--) {
         let edges = edge_input_at(p - vec2<i32>(d, 0)) | edge_input_at(p + vec2<i32>(d, 0));
-        let found = (vec3<u32>(edges) & EDGE_KINDS) != vec3<u32>(0u);
-        distances = select(distances, vec3<u32>(u32(d)), found);
+        let found = (vec4<u32>(edges) & EDGE_KINDS) != vec4<u32>(0u);
+        distances = select(distances, vec4<u32>(u32(d)), found);
     }
     let packed = distances << DISTANCE_SHIFTS;
-    return packed.x | packed.y | packed.z;
+    return packed.x | packed.y | packed.z | packed.w;
 }
 
-fn row_distances(p: vec2<i32>) -> vec3<u32> {
-    return (vec3<u32>(edge_input_at(p)) >> DISTANCE_SHIFTS) & vec3<u32>(15u);
+fn row_distances(p: vec2<i32>) -> vec4<u32> {
+    return (vec4<u32>(edge_input_at(p)) >> DISTANCE_SHIFTS) & vec4<u32>(15u);
 }
 
 // Distance of an edge that is not within reach
@@ -110,14 +115,15 @@ struct Edges {
     location: u32,
     owner: u32,
     coast: u32,
+    pick: u32,
 }
 
 // The edges around a pixel. Only a pixel that draws its owner edge pays for
 // the search that makes that distance exact. Others get FAR.
 fn edges_around(p: vec2<i32>, draws_owner: bool) -> Edges {
-    // Without borders, the edge passes do not run
+    // Without borders or a pick, the edge passes do not run
     if (uniforms.edge_reach == 0u) {
-        return Edges(FAR, FAR, FAR);
+        return Edges(FAR, FAR, FAR, FAR);
     }
     var nearest = row_distances(p);
     for (var d = 1; d < i32(uniforms.edge_reach); d++) {
@@ -134,8 +140,8 @@ fn edges_around(p: vec2<i32>, draws_owner: bool) -> Edges {
     } else if (nearest.x < nearest.y && nearest.y != NO_EDGE) {
         nearest.y = own_edge_distance(p);
     }
-    let far = select(nearest + 1u, vec3<u32>(FAR), nearest == vec3<u32>(NO_EDGE));
-    return Edges(far.x, far.y, far.z);
+    let far = select(nearest + 1u, vec4<u32>(FAR), nearest == vec4<u32>(NO_EDGE));
+    return Edges(far.x, far.y, far.z, far.w);
 }
 
 // The distance from a pixel to the nearest pixel of the same owner that

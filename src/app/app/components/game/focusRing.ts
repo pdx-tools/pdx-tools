@@ -20,6 +20,3 @@ export const focusRingAlways =
 /** Focus anywhere inside a composite field; the ring belongs to the wrapper. */
 export const focusRingWithin =
   "focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-game-accent-focus";
-
-/** For controls too narrow to carry a ring — the strip itself lights up. */
-export const focusBar = "focus-visible:outline-hidden focus-visible:bg-game-accent-focus";

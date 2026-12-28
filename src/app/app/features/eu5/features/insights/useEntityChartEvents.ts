@@ -1,10 +1,9 @@
 import type * as echarts from "echarts/core";
 import type { ChartEvents } from "@/components/viz";
-import { entityProfileEntry, usePanelNav } from "../profiles/PanelNavContext";
+import { entityProfile, usePanelNav } from "../profiles/PanelNavContext";
 import { useEu5Engine } from "../../store";
-import { useJumpToEntity } from "../../useJumpToEntity";
+import { useFrameSubject, useJumpToEntity } from "../../useJumpToEntity";
 import { useEu5MapHoverSource } from "../../useEu5MapHoverTarget";
-import { useFrameSelection } from "../../useFrameSelection";
 
 type EntityChartTarget = {
   id: number;
@@ -25,7 +24,6 @@ export function useEu5EntityChartEvents(
     | { kind: "country"; getTarget: GetTarget }
     | {
         kind: "market";
-        backLabel: string;
         getTarget: GetTarget;
         /** False for a chart whose hover the view lights on the map */
         mapHover?: boolean;
@@ -35,7 +33,7 @@ export function useEu5EntityChartEvents(
   const engine = useEu5Engine();
   const jumpToEntity = useJumpToEntity();
   const hoverSource = useEu5MapHoverSource();
-  const frameSelection = useFrameSelection();
+  const frameSubject = useFrameSubject();
 
   const click = (params: echarts.ECElementEvent) => {
     const target = opts.getTarget(params);
@@ -56,15 +54,16 @@ export function useEu5EntityChartEvents(
           // A country with no land on the timeline date leaves the selection as it was.
           const profile = engine.getState().selectionState?.activeProfile;
           if (profile?.kind === "country" && profile.country.key === target.id) {
-            return frameSelection();
+            frameSubject({ pick: true });
+          } else {
+            jumpToEntity(target.anchorLocationIdx);
           }
-          jumpToEntity(target.anchorLocationIdx);
         });
       }
       return;
     }
 
-    nav.pushMany([entityProfileEntry(opts.kind, target.id, target.label)], opts.backLabel);
+    nav.push(entityProfile(opts.kind, target.id, target.label));
     jumpToEntity(target.anchorLocationIdx);
   };
 

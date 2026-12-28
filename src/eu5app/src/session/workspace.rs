@@ -93,10 +93,10 @@ pub struct Eu5Workspace<'bump> {
     location_arrays: pdx_map::LocationArrays,
     gpu_indices: LocationIndexedVec<Option<GpuLocationIdx>>,
     current_map_legend: crate::gradient::MapLegend,
-    /// The selection generation the domain colors were last painted for.
-    /// Compared with [`SelectionState::selection_generation`] to skip a
-    /// repaint when only focus or highlights changed.
-    painted_selection_generation: u64,
+    /// The selection generation of the filter the domain colors were last
+    /// painted for, `None` when painted without one. A pick leaves the
+    /// domain alone, so only a change of filter repaints.
+    painted_filter: Option<u64>,
 
     // Filter / selection state
     selection_state: SelectionState,
@@ -288,7 +288,7 @@ impl<'bump> Eu5Workspace<'bump> {
             location_arrays,
             gpu_indices,
             current_map_legend: crate::gradient::MapLegend::Qualitative,
-            painted_selection_generation: 0,
+            painted_filter: None,
             selection_state: SelectionState::new(),
             derived_scope: None,
             timeline,

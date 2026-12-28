@@ -231,6 +231,7 @@ function useMapHistoryState() {
       dayOffset: daysBetween(start, date),
       mapDayOffset: daysBetween(start, recordingDate ?? shown?.date ?? saveDate),
       setDate,
+      scrubbing,
       beginScrub: () => setScrubbing(true),
       commitDayOffset: (day) => {
         setDate(addDays(start, day));

@@ -1,7 +1,7 @@
 import type React from "react";
 import { cx } from "class-variance-authority";
 import type { CountryRef, MarketRef } from "@/wasm/wasm_eu5";
-import { usePanelNav, entityProfileEntry } from "./PanelNavContext";
+import { usePanelNav, entityProfile } from "./PanelNavContext";
 import { useJumpToEntity } from "../../useJumpToEntity";
 import { useEu5Engine } from "../../store";
 import { useEu5MapHoverTarget } from "../../useEu5MapHoverTarget";
@@ -36,7 +36,6 @@ type Size = keyof typeof sizeClasses;
 type SharedProps = {
   size?: Size;
   aligned?: boolean;
-  backLabel?: string;
   /** The profile tab to open on, as "production"; else the last tab chosen in its kind */
   tab?: string;
   className?: string;
@@ -89,7 +88,6 @@ function LinkBody({
   tag,
   name,
   onAltActivate,
-  backLabel,
   tab,
   size = "sm",
   className,
@@ -131,13 +129,14 @@ function LinkBody({
   return (
     <button
       type="button"
+      data-row-name
       onClick={(event) => {
         event.stopPropagation();
         if (event.altKey) {
           onAltActivate();
           return;
         }
-        nav.pushMany([entityProfileEntry(kind, id, name, tab)], backLabel);
+        nav.push(entityProfile(kind, id, name), tab);
         jumpToEntity(anchorLocationIdx);
       }}
       {...hoverProps}

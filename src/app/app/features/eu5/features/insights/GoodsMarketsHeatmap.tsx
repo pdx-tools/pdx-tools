@@ -8,7 +8,7 @@ import type {
 } from "@/wasm/wasm_eu5";
 import { formatExact } from "../../numberFormatting";
 import { escapeEChartsHtml } from "@/components/viz/EChart";
-import { chartInk, chartTooltip, divergingRamp } from "@/components/viz/echartsTheme";
+import { useChartChrome } from "@/components/viz/echartsTheme";
 import { goodNameHtml } from "../../components/icons/eu5IconHtml";
 import {
   GOODS_AXIS_MARGIN,
@@ -26,6 +26,7 @@ interface Props {
 }
 
 export function GoodsMarketsHeatmap({ goods, markets, cells }: Props) {
+  const chrome = useChartChrome();
   const atlas = useGoodsAtlas();
   const topGoods = useMemo(
     () => [...goods].sort((a, b) => a.good.name.localeCompare(b.good.name)),
@@ -112,10 +113,10 @@ export function GoodsMarketsHeatmap({ goods, markets, cells }: Props) {
         itemHeight: 80,
         precision: 0,
         text: ["Surplus", "Shortage"],
-        inRange: { color: [...divergingRamp] },
+        inRange: { color: chrome.diverging },
       },
       tooltip: {
-        ...chartTooltip,
+        ...chrome.tooltip,
         position: "top",
         formatter: (params) => {
           if (Array.isArray(params)) return "";
@@ -139,17 +140,16 @@ export function GoodsMarketsHeatmap({ goods, markets, cells }: Props) {
           type: "heatmap",
           data: seriesData,
           label: { show: false },
-          emphasis: { itemStyle: { borderColor: chartInk.primary, borderWidth: 1 } },
+          emphasis: { itemStyle: { borderColor: chrome.ink.primary, borderWidth: 1 } },
           progressive: 1000,
           animation: false,
         },
       ],
     };
-  }, [marketLabels, topGoods, filteredCells, seriesData, maxAbs, atlas]);
+  }, [chrome, marketLabels, topGoods, filteredCells, seriesData, maxAbs, atlas]);
 
   const events = useEu5EntityChartEvents({
     kind: "market",
-    backLabel: "Markets",
     getTarget: (params) => {
       const idx = params.dataIndex;
       const cell = idx == null ? null : filteredCells[idx];

@@ -39,7 +39,7 @@ pub enum MapMode {
 }
 
 impl MapMode {
-    pub const fn selection_affects_domain(self) -> bool {
+    pub const fn filter_scopes_domain(self) -> bool {
         match self {
             MapMode::Political | MapMode::Control | MapMode::Markets | MapMode::Religion => false,
             MapMode::Development

@@ -38,6 +38,7 @@ const columns = [
   columnHelper.accessor("satisfaction", {
     sortFn: "basic",
     meta: Eu5DataTable.meta({
+      secondary: true,
       headerLabel: "Satisfaction",
       variant: "num",
       exact: formatExactPercent,
@@ -49,6 +50,7 @@ const columns = [
   columnHelper.accessor("literacy", {
     sortFn: "basic",
     meta: Eu5DataTable.meta({
+      secondary: true,
       headerLabel: "Literacy",
       variant: "num",
       exact: formatExactPercent,

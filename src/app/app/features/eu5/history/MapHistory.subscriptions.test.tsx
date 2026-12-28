@@ -158,7 +158,7 @@ it("does not mount campaign history for an ordinary user", () => {
   expect(subscriptions).toHaveLength(0);
 });
 
-it("loads campaign history behind the developer flag without activating analysis", async () => {
+it("mounts campaign history behind the developer flag without activating analysis", () => {
   feature.enabled = true;
   const store = historyStore();
   const page = () =>
@@ -169,9 +169,7 @@ it("loads campaign history behind the developer flag without activating analysis
         </CampaignAnalysisProvider>
       </Eu5Context.Provider>,
     );
-  // The page shows at once, and the history follows when its module loads.
-  expect(page()).toBe("<span>none</span>");
-  await import("./MapHistory");
-  await vi.waitFor(() => expect(page()).toBe("<span>live</span>"));
+  // The history is there from the first render, so the page mounts once.
+  expect(page()).toBe("<span>live</span>");
   expect(subscriptions.length).toBeGreaterThan(0);
 });

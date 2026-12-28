@@ -32,6 +32,7 @@ const mocks = vi.hoisted(() => {
       sync_screenshot_renderer: vi.fn(),
       get_zoom: vi.fn(() => 1),
       location_borders_at_zoom: vi.fn(),
+      set_theme: vi.fn(),
       world_size: vi.fn(() => [1000, 500]),
       location_points: vi.fn(() => [0, 0, 10, 10]),
       viewport_world_rect: vi.fn(() => [0, 0, 800, 400]),
@@ -126,6 +127,7 @@ async function nextFrame() {
   await frame!(0);
 }
 
+const THEME = { paper: 0x101317, sea: 0x16212b, ink: 0xe6e8e4 };
 const WORLD = { width: 1000, height: 500, zooms: { borders: 0.8, jumpBelow: 0.4, jump: 1 } };
 
 async function openMap() {
@@ -141,6 +143,7 @@ async function openMap() {
       namesVisible: true,
       display: { width: 960, height: 640, scaleFactor: 2 },
       inputConfig: config,
+      theme: THEME,
     },
     { mapBundle: { fetch: async () => new Uint8Array() } },
   );
@@ -176,6 +179,7 @@ it("draws the world that the game describes, even after the map starts to load",
       namesVisible: true,
       display: { width: 960, height: 640, scaleFactor: 2 },
       inputConfig: { buffer: new SharedArrayBuffer(64 + 32 * 32), capacity: 32 },
+      theme: THEME,
     },
     { mapBundle: { fetch: async () => bundle } },
   );
@@ -464,6 +468,7 @@ describe("map box selection", () => {
     expect(hover).toHaveBeenLastCalledWith({ kind: "update", locationIdx: 10 });
     expect(click).toHaveBeenLastCalledWith(
       expect.objectContaining({ kind: "update", locationIdx: 10 }),
+      { x: 10, y: 20 },
     );
   });
 

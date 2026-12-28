@@ -9,7 +9,6 @@ it("publishes the restored map mode, date, selection and gradient together", asy
   const restore = vi.fn(async () => ({
     change: { mapMode: "development", date, gradient: undefined },
     selection,
-    profiles: [{ kind: "country", country: { key: 77, name: "France" } }],
   }));
   const game = {
     queries: {},
@@ -38,7 +37,7 @@ it("publishes the restored map mode, date, selection and gradient together", asy
     mapMode: "development",
     viewport: null,
     selection: null,
-    insightPanel: { open: true, width: 640 },
+    insetOpen: true,
     mapNames: true,
   };
   await engine.trigger.restoreCampaignView(carry);

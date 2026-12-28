@@ -7,7 +7,6 @@ import { LocationLink } from "../profiles/LocationLink";
 import { CountryLink } from "../profiles/EntityLink";
 import { GoodName } from "../../components/GoodName";
 
-const BACK_LABEL = "Markets";
 const columnHelper = createColumnHelper<MarketProductionLocationSummary>();
 
 export function MarketProductionLocations({
@@ -23,7 +22,7 @@ export function MarketProductionLocations({
         meta: Eu5DataTable.meta({ headerLabel: "Location", variant: "pin" }),
         cell: ({ row }) => {
           const loc = row.original;
-          return <LocationLink location={loc.location} backLabel={BACK_LABEL} />;
+          return <LocationLink location={loc.location} />;
         },
       }),
       columnHelper.accessor("rawMaterial", {
@@ -58,14 +57,12 @@ export function MarketProductionLocations({
         id: "owner",
         sortFn: (a, b) =>
           a.original.owner.country.name.localeCompare(b.original.owner.country.name),
-        meta: Eu5DataTable.meta({ headerLabel: "Owner" }),
-        cell: ({ row }) => (
-          <CountryLink country={row.original.owner} aligned backLabel={BACK_LABEL} />
-        ),
+        meta: Eu5DataTable.meta({ secondary: true, headerLabel: "Owner" }),
+        cell: ({ row }) => <CountryLink country={row.original.owner} aligned />,
       }),
       columnHelper.accessor("development", {
         sortFn: "basic",
-        meta: Eu5DataTable.meta({ headerLabel: "Dev", variant: "num" }),
+        meta: Eu5DataTable.meta({ secondary: true, headerLabel: "Dev", variant: "num" }),
         cell: (info) => (
           <Eu5DataTable.NumericCell>{formatFixed(info.getValue(), 1)}</Eu5DataTable.NumericCell>
         ),

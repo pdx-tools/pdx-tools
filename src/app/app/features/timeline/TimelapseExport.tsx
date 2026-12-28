@@ -362,7 +362,7 @@ export function TimelapseExport({
             ) : (
               <>
                 <span>Stop the export</span>
-                <span className="ml-2 font-game-num text-game-small text-game-ink-300 tabular-nums">
+                <span className="ml-2 font-game-num text-game-small tabular-nums opacity-70">
                   {percent}%
                 </span>
               </>

@@ -1,4 +1,5 @@
 import { CanvasCourierHost } from "@/lib/canvas_courier";
+import { mapTheme } from "@/components/atlas/colorScheme";
 import type { CanvasCourierSurface, CanvasCourierTransport } from "@/lib/canvas_courier";
 import { captureException } from "@/lib/captureException";
 import { emitEvent } from "@/lib/events";
@@ -247,6 +248,7 @@ class Eu5Session {
         namesVisible: this.mapNamesVisible,
         display: transport.currentSize(),
         inputConfig: transport.inputConfig,
+        theme: mapTheme(),
         save: source,
       },
       (increment, stage) => {
@@ -269,9 +271,7 @@ class Eu5Session {
       return;
     }
 
-    const view = carry
-      ? { insightPanelOpen: carry.insightPanel.open, insightPanelWidth: carry.insightPanel.width }
-      : undefined;
+    const view = carry ? { insetOpen: carry.insetOpen } : undefined;
     const { save: saveInput } = await source;
     this.show(createEu5Store({ opened, input: save, saveInput, view, openedOnPlayers }), {
       reload,

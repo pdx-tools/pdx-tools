@@ -1,3 +1,4 @@
+import { useChosenColorScheme } from "@/components/atlas/colorScheme";
 import { GameThemeProvider } from "@/components/GameThemeProvider";
 import { GameButton } from "@/components/game";
 import { FullscreenPage } from "@/components/layout";
@@ -57,22 +58,25 @@ export default function Eu5SaveRoute() {
   );
 }
 
-const Eu5SaveNotFound = () => (
-  <GameThemeProvider theme="eu5">
-    <div className="absolute inset-0 flex items-center justify-center bg-game-page px-6 font-game-ui">
-      <div className="w-full max-w-[520px] pb-[8vh]">
-        <h2 className="text-[17px] leading-tight font-medium text-game-ink-100">
-          This save doesn't exist
-        </h2>
-        <p className="mt-3 text-[12.5px] leading-[1.5] text-game-ink-300">
-          The link may be wrong, or the save was deleted.
-        </p>
-        <div className="mt-5">
-          <GameButton variant="commit" asChild>
-            <Link to="/">Load another save</Link>
-          </GameButton>
+const Eu5SaveNotFound = () => {
+  useChosenColorScheme();
+  return (
+    <GameThemeProvider theme="eu5">
+      <div className="absolute inset-0 flex items-center justify-center bg-game-page px-6 font-game-ui">
+        <div className="w-full max-w-[520px] pb-[8vh]">
+          <h2 className="text-[17px] leading-tight font-medium text-game-ink-100">
+            This save doesn't exist
+          </h2>
+          <p className="mt-3 text-[12.5px] leading-[1.5] text-game-ink-300">
+            The link may be wrong, or the save was deleted.
+          </p>
+          <div className="mt-5">
+            <GameButton variant="commit" asChild>
+              <Link to="/">Load another save</Link>
+            </GameButton>
+          </div>
         </div>
       </div>
-    </div>
-  </GameThemeProvider>
-);
+    </GameThemeProvider>
+  );
+};

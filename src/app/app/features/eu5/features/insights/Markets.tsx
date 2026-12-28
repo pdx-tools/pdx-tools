@@ -18,19 +18,14 @@ import {
 import { Figure } from "../../components/Figure";
 import { escapeEChartsHtml } from "@/components/viz/EChart";
 import {
-  chartDataZoomSlider,
-  dotRim,
-  chartInk,
-  chartText,
-  chartTooltip,
   divergingPoles,
   neutralFill,
   neutralMark,
-  selectionColor,
   seriesColor,
   yAxisName,
-  labelHalo,
+  useChartChrome,
 } from "@/components/viz/echartsTheme";
+import type { ChartChrome } from "@/components/viz/echartsTheme";
 import { goodNameHtml } from "../../components/icons/eu5IconHtml";
 import {
   GOODS_AXIS_MARGIN,
@@ -57,7 +52,7 @@ import { logAxis, logDomain, logPosition } from "./countryScatter";
 import { logName, ResetZoom, SCATTER_GRID, useBoxZoom } from "./scatterZoom";
 import { useEu5SaveDate, useEu5UserSelectionRevision } from "../../store/eu5Store";
 import { EmptyNote, GameSegmented, GameTabs, SectionTitle, StatItem } from "../../components";
-import { goodProfileEntry, usePanelNav } from "../profiles/PanelNavContext";
+import { usePanelNav } from "../profiles/PanelNavContext";
 import type { MarketsView } from "../profiles/PanelNavContext";
 import { MarketPeopleView } from "./MarketPeopleView";
 import { MarketsProduction } from "./MarketsProduction";
@@ -272,15 +267,7 @@ function MarketGoodsView({ data }: { data: MarketInsightData }) {
       {goods.length > 0 && (
         <section>
           <SectionTitle>Shortage and surplus by good</SectionTitle>
-          <GoodsPressureChart
-            goods={goods}
-            onGoodOpen={(good) =>
-              nav.pushMany(
-                [goodProfileEntry(good.good)],
-                nav.stack.length === 0 ? "Markets · Supply & demand" : undefined,
-              )
-            }
-          />
+          <GoodsPressureChart goods={goods} onGoodOpen={(good) => nav.pushGood(good.good)} />
         </section>
       )}
 
@@ -352,6 +339,7 @@ export function GoodsPressureChart({
   metric?: GoodsPressureMetric;
   onMetricChange?: (metric: GoodsPressureMetric) => void;
 }) {
+  const chrome = useChartChrome();
   const [internalMetric, setInternalMetric] = useState<GoodsPressureMetric>("value");
   const metric = controlledMetric ?? internalMetric;
   const setMetric = (m: GoodsPressureMetric) => {
@@ -398,7 +386,7 @@ export function GoodsPressureChart({
     const pivotLabel = (text: string, swatch: string, side: "left" | "right") => ({
       xAxis: 0,
       // The zero line is brighter than the grid lines, because both sides start at it.
-      lineStyle: { color: chartInk.muted, width: 1, type: "solid" as const },
+      lineStyle: { color: chrome.ink.muted, width: 1, type: "solid" as const },
       label: {
         show: true,
         position: "start" as const,
@@ -406,7 +394,7 @@ export function GoodsPressureChart({
         align: side === "left" ? ("right" as const) : ("left" as const),
         verticalAlign: "bottom" as const,
         offset: [side === "left" ? -5 : 5, 0] as [number, number],
-        ...chartText,
+        ...chrome.text,
         formatter: text,
         rich: { sw: { backgroundColor: swatch, width: 7, height: 7, borderRadius: 2 } },
       },
@@ -445,7 +433,7 @@ export function GoodsPressureChart({
         ),
       },
       tooltip: {
-        ...chartTooltip,
+        ...chrome.tooltip,
         trigger: "axis",
         axisPointer: { type: "shadow" },
         formatter: (params) => {
@@ -470,7 +458,7 @@ export function GoodsPressureChart({
           itemStyle: {
             color: (params) => {
               const d = sorted[params.dataIndex];
-              if (d?.good.key === selectedGoodKey) return selectionColor;
+              if (d?.good.key === selectedGoodKey) return chrome.ink.selection;
               return divergingPoles.cool;
             },
           },
@@ -499,7 +487,7 @@ export function GoodsPressureChart({
           itemStyle: {
             color: (params) => {
               const d = sorted[params.dataIndex];
-              if (d?.good.key === selectedGoodKey) return selectionColor;
+              if (d?.good.key === selectedGoodKey) return chrome.ink.selection;
               return divergingPoles.warm;
             },
           },
@@ -507,7 +495,7 @@ export function GoodsPressureChart({
         },
       ],
     };
-  }, [sorted, isValueMetric, selectedGoodKey, atlas, namesOpen]);
+  }, [chrome, sorted, isValueMetric, selectedGoodKey, atlas, namesOpen]);
 
   if (!hasImbalance) {
     return (
@@ -607,7 +595,11 @@ export function MarketGoodDetail({ good }: { good: ScopedGoodSummary }) {
 }
 
 function MarketGoodSankey({ good }: { good: ScopedGoodSummary }) {
-  const option = useMemo((): EChartsOption => buildMarketGoodSankeyOption(good), [good]);
+  const chrome = useChartChrome();
+  const option = useMemo(
+    (): EChartsOption => buildMarketGoodSankeyOption(good, chrome),
+    [good, chrome],
+  );
   const hasFlow =
     good.suppliedBreakdown.length > 0 ||
     good.takenBreakdown.length > 0 ||
@@ -620,7 +612,7 @@ function MarketGoodSankey({ good }: { good: ScopedGoodSummary }) {
   return <EChart option={option} style={{ height: "360px", width: "100%" }} />;
 }
 
-function buildMarketGoodSankeyOption(good: ScopedGoodSummary): EChartsOption {
+function buildMarketGoodSankeyOption(good: ScopedGoodSummary, chrome: ChartChrome): EChartsOption {
   const sourcePrefix = "source:";
   const sinkPrefix = "sink:";
   const goodNode = `good:${good.good.name}`;
@@ -630,7 +622,7 @@ function buildMarketGoodSankeyOption(good: ScopedGoodSummary): EChartsOption {
     nodes.set(name, color ? { name, itemStyle: { color } } : { name });
   };
 
-  addNode(goodNode, chartInk.muted);
+  addNode(goodNode, chrome.ink.muted);
 
   for (const entry of positiveEntries(good.suppliedBreakdown)) {
     const node = `${sourcePrefix}${entry.category}`;
@@ -664,7 +656,7 @@ function buildMarketGoodSankeyOption(good: ScopedGoodSummary): EChartsOption {
 
   return {
     tooltip: {
-      ...chartTooltip,
+      ...chrome.tooltip,
       trigger: "item",
       triggerOn: "mousemove",
       formatter: (params: unknown) => {
@@ -687,8 +679,8 @@ function buildMarketGoodSankeyOption(good: ScopedGoodSummary): EChartsOption {
         nodeGap: 10,
         label: {
           formatter: (params: unknown) => formatSankeyLabel((params as { name: string }).name),
-          ...chartText,
-          backgroundColor: chartTooltip.backgroundColor,
+          ...chrome.text,
+          backgroundColor: chrome.tooltip.backgroundColor,
           padding: [2, 5],
           borderRadius: 3,
         },
@@ -700,6 +692,7 @@ function buildMarketGoodSankeyOption(good: ScopedGoodSummary): EChartsOption {
 }
 
 function MarketGoodFulfillmentChart({ good }: { good: ScopedGoodSummary }) {
+  const chrome = useChartChrome();
   const rows = useMemo(() => {
     const demanded = new Map(good.demandedBreakdown.map((entry) => [entry.category, entry.amount]));
     const taken = new Map(good.takenBreakdown.map((entry) => [entry.category, entry.amount]));
@@ -730,7 +723,7 @@ function MarketGoodFulfillmentChart({ good }: { good: ScopedGoodSummary }) {
         axisLabel: { width: 100 },
       },
       tooltip: {
-        ...chartTooltip,
+        ...chrome.tooltip,
         trigger: "axis",
         axisPointer: { type: "shadow" },
         formatter: (params) => {
@@ -763,7 +756,7 @@ function MarketGoodFulfillmentChart({ good }: { good: ScopedGoodSummary }) {
         },
       ],
     };
-  }, [rows]);
+  }, [chrome, rows]);
 
   if (rows.length === 0) {
     return <EmptyNote>No demand fulfillment breakdown is available for this good.</EmptyNote>;
@@ -795,6 +788,7 @@ function monthOffsetToDate(baseYear: number, baseMonth: number, offset: number):
 }
 
 function MarketGoodPriceHistoryChart({ good }: { good: ScopedGoodSummary }) {
+  const chrome = useChartChrome();
   const saveDate = useEu5SaveDate();
   const data = useMemo(
     () => good.history.map((price, index) => [index - good.history.length + 1, price]),
@@ -858,7 +852,7 @@ function MarketGoodPriceHistoryChart({ good }: { good: ScopedGoodSummary }) {
           : []),
       ],
       tooltip: {
-        ...chartTooltip,
+        ...chrome.tooltip,
         trigger: "axis",
         formatter: (params) => {
           const arr = Array.isArray(params) ? params : [params];
@@ -875,7 +869,7 @@ function MarketGoodPriceHistoryChart({ good }: { good: ScopedGoodSummary }) {
       dataZoom: showZoom
         ? [
             { type: "inside", xAxisIndex: 0 },
-            { ...chartDataZoomSlider, type: "slider", xAxisIndex: 0, bottom: 0, height: 18 },
+            { ...chrome.zoomSlider, type: "slider", xAxisIndex: 0, bottom: 0, height: 18 },
           ]
         : undefined,
       series: [
@@ -898,12 +892,12 @@ function MarketGoodPriceHistoryChart({ good }: { good: ScopedGoodSummary }) {
                     // Avoid the right-side percentage axis.
                     position: "insideStartTop" as const,
                     distance: 2,
-                    ...chartText,
+                    ...chrome.text,
                     formatter: `Base: ${formatExact(base)}`,
                   },
                   lineStyle: {
                     type: "dashed" as const,
-                    color: chartInk.muted,
+                    color: chrome.ink.muted,
                     width: 1,
                   },
                 },
@@ -912,7 +906,7 @@ function MarketGoodPriceHistoryChart({ good }: { good: ScopedGoodSummary }) {
         },
       ],
     };
-  }, [data, saveDate, good.defaultMarketPrice, good.history]);
+  }, [chrome, data, saveDate, good.defaultMarketPrice, good.history]);
 
   if (data.length < 2) {
     return <EmptyNote>No price history is available for this good.</EmptyNote>;
@@ -938,6 +932,7 @@ export function GoodsPriceVsBaseChart({
   selectedGoodKey?: string;
   onGoodSelect?: (good: ScopedGoodSummary) => void;
 }) {
+  const chrome = useChartChrome();
   const [hoveredGoodKey, setHoveredGoodKey] = useState<string | undefined>(undefined);
 
   const filtered = useMemo(
@@ -950,7 +945,7 @@ export function GoodsPriceVsBaseChart({
   );
 
   const option = useMemo((): EChartsOption => {
-    const arrowColor = chartInk.muted;
+    const arrowColor = chrome.ink.muted;
     const topMoverKeys = selectGoodsPriceTrajectoryKeys(filtered);
     const data = filtered.map((g) => {
       const isTopMover = topMoverKeys.has(g.good.key);
@@ -1041,7 +1036,7 @@ export function GoodsPriceVsBaseChart({
           symbol: "none",
           animation: false,
           data: [{ xAxis: 0 }],
-          lineStyle: { type: "dashed", color: chartInk.muted, width: 1 },
+          lineStyle: { type: "dashed", color: chrome.ink.muted, width: 1 },
           label: { show: false },
         },
         renderItem: (params, api) => {
@@ -1055,7 +1050,7 @@ export function GoodsPriceVsBaseChart({
           const x = point[0] - half;
           const y = point[1] - half;
           const isSelected = d.key === selectedGoodKey;
-          const highlightColor = (d.color as string | undefined) || selectionColor;
+          const highlightColor = (d.color as string | undefined) || chrome.ink.selection;
 
           let atlasIndex = goodsAtlasData[d.key];
           if (atlasIndex === undefined) atlasIndex = goodsAtlasData["_default"];
@@ -1141,7 +1136,7 @@ export function GoodsPriceVsBaseChart({
         min: 0,
       },
       tooltip: {
-        ...chartTooltip,
+        ...chrome.tooltip,
         trigger: "item",
         formatter: (params) => {
           if (Array.isArray(params)) return "";
@@ -1159,7 +1154,7 @@ export function GoodsPriceVsBaseChart({
       },
       series,
     };
-  }, [filtered, selectedGoodKey, hoveredGoodKey]);
+  }, [chrome, filtered, selectedGoodKey, hoveredGoodKey]);
 
   if (filtered.length === 0) {
     return <EmptyNote>No goods with base price data in the selected scope.</EmptyNote>;
@@ -1199,6 +1194,7 @@ function marketTooltip(d: ScopedMarketSummary): string {
 }
 
 function MarketsStressChart({ markets }: { markets: ScopedMarketSummary[] }) {
+  const chrome = useChartChrome();
   const topMarkets = useMemo(
     () =>
       new Set(
@@ -1228,7 +1224,7 @@ function MarketsStressChart({ markets }: { markets: ScopedMarketSummary[] }) {
         min: 0,
       },
       tooltip: {
-        ...chartTooltip,
+        ...chrome.tooltip,
         trigger: "item",
         formatter: (params) => {
           if (Array.isArray(params)) return "";
@@ -1255,7 +1251,7 @@ function MarketsStressChart({ markets }: { markets: ScopedMarketSummary[] }) {
             return Math.max(6, Math.min(36, scaled));
           },
           itemStyle: {
-            ...dotRim,
+            ...chrome.rim,
             color: (params) => {
               const d = markets[params.dataIndex];
               return d?.market.colorHex ?? seriesColor(0);
@@ -1272,22 +1268,21 @@ function MarketsStressChart({ markets }: { markets: ScopedMarketSummary[] }) {
                 ? d.market.market.name.replace(/ Market$/, "")
                 : "";
             },
-            ...chartText,
-            ...labelHalo,
+            ...chrome.text,
+            ...chrome.halo,
             position: "top",
             distance: 4,
           },
         },
       ],
     };
-  }, [markets, topMarkets, maxTaken, domain]);
+  }, [chrome, markets, topMarkets, maxTaken, domain]);
 
   const userSelectionRevision = useEu5UserSelectionRevision();
   const [chart, onInit] = useEChartInstance();
   const zoom = useBoxZoom(chart, option, `markets-stress-${userSelectionRevision}`);
   const events = useEu5EntityChartEvents({
     kind: "market",
-    backLabel: "Markets",
     getTarget: (params) => {
       const dataIndex = params.dataIndex;
       const market = dataIndex == null ? null : markets[dataIndex];

@@ -29,7 +29,7 @@ export type Eu5Carry = {
   inspection?: { click: LocationClickChangeEvent };
   mapMode: MapMode;
   viewport: MapViewport["viewport"] | null;
-  insightPanel: { open: boolean; width: number };
+  insetOpen: boolean;
   /** The names on the map show */
   mapNames: boolean;
   selection: CarriedSelection | null;
@@ -41,7 +41,7 @@ export async function captureEu5Carry(store: Eu5Store): Promise<Eu5Carry> {
   return {
     mapMode: appState.currentMapMode,
     viewport: appState.mapViewport?.viewport ?? null,
-    insightPanel: { open: state.insightPanelOpen, width: state.insightPanelWidth },
+    insetOpen: state.insetOpen,
     mapNames: appState.mapNamesVisible,
     selection: await engine.trigger.getCarriedSelection(),
   };

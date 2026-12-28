@@ -45,7 +45,7 @@ type DiplomacyRow = {
 
 const columnHelper = createColumnHelper<DiplomacyRow>();
 
-function NameCell({ row, backLabel }: { row: AppRow<DiplomacyRow>; backLabel?: string }) {
+function NameCell({ row }: { row: AppRow<DiplomacyRow> }) {
   const { entity, subjectLabel, isActive } = row.original;
 
   return (
@@ -56,7 +56,7 @@ function NameCell({ row, backLabel }: { row: AppRow<DiplomacyRow>; backLabel?: s
       {isActive ? (
         <CountryLink country={entity} aligned static />
       ) : (
-        <CountryLink country={entity} aligned backLabel={backLabel} />
+        <CountryLink country={entity} aligned />
       )}
     </span>
   );
@@ -74,7 +74,7 @@ function LibertyCell({ row }: { row: AppRow<DiplomacyRow> }) {
   );
 }
 
-const buildColumns = (backLabel?: string) => [
+const columns = [
   columnHelper.accessor((row) => row.metrics.greatPowerRank, {
     id: "gpRank",
     sortFn: "basic",
@@ -92,7 +92,7 @@ const buildColumns = (backLabel?: string) => [
     id: "name",
     sortFn: "text",
     meta: Eu5DataTable.meta({ headerLabel: "Country", variant: "pin" }),
-    cell: ({ row }) => <NameCell row={row} backLabel={backLabel} />,
+    cell: ({ row }) => <NameCell row={row} />,
   }),
   columnHelper.accessor((row) => row.metrics.totalStateEfficacy, {
     id: "effDev",
@@ -110,7 +110,12 @@ const buildColumns = (backLabel?: string) => [
     id: "activeCap",
     sortFn: "basic",
     // The cell is in millions, so a small value reads 0.0.
-    meta: Eu5DataTable.meta({ headerLabel: "Active Cap", variant: "num", exact: formatExact }),
+    meta: Eu5DataTable.meta({
+      secondary: true,
+      headerLabel: "Active Cap",
+      variant: "num",
+      exact: formatExact,
+    }),
     cell: (info) => (
       <Eu5DataTable.NumericCell>
         {formatFixed(info.getValue() / 1_000_000, 1)}
@@ -120,7 +125,7 @@ const buildColumns = (backLabel?: string) => [
   columnHelper.accessor((row) => row.metrics.totalPopulation, {
     id: "pop",
     sortFn: "basic",
-    meta: Eu5DataTable.meta({ headerLabel: "Pop", variant: "num" }),
+    meta: Eu5DataTable.meta({ secondary: true, headerLabel: "Pop", variant: "num" }),
     cell: (info) => (
       <Eu5DataTable.NumericCell>{formatFixed(info.getValue(), 0)}</Eu5DataTable.NumericCell>
     ),
@@ -137,6 +142,7 @@ const buildColumns = (backLabel?: string) => [
     id: "liberty",
     sortFn: "basic",
     meta: Eu5DataTable.meta({
+      secondary: true,
       headerLabel: "Liberty",
       variant: "num",
       // A country with no overlord has -1 here, and its cell is empty.
@@ -150,17 +156,9 @@ function getRowHoverTarget(row: DiplomacyRow): Eu5MapHoverTarget {
   return { kind: "country", countryIdx: row.entity.country.key };
 }
 
-export function DiplomacyTabContent({
-  data,
-  backLabel,
-}: {
-  data: DiplomacySection;
-  backLabel?: string;
-}) {
+export function DiplomacyTabContent({ data }: { data: DiplomacySection }) {
   const nav = usePanelNav();
-  const columns = useMemo(() => buildColumns(backLabel), [backLabel]);
-  const topProfile =
-    nav.top?.kind === "profile" || nav.top?.kind === "focus" ? nav.top.profile : null;
+  const topProfile = nav.top?.kind === "profile" ? nav.top.profile : null;
   const activeProfileIdx = topProfile?.kind === "country" ? topProfile.country.key : null;
 
   const rows = useMemo<DiplomacyRow[]>(() => {
@@ -202,7 +200,7 @@ export function DiplomacyTabContent({
   }, [data, activeProfileIdx]);
 
   if (rows.length === 0) {
-    return <p className="px-3 py-2 text-sm text-game-ink-500">No diplomatic relations.</p>;
+    return <p className="text-sm text-game-ink-500">No diplomatic relations.</p>;
   }
 
   return (
