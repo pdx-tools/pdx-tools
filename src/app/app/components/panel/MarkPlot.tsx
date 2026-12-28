@@ -241,20 +241,24 @@ export function MarkPlot({
     last?.row === litRow && marks.includes(last) ? last : marks.find((mark) => mark.row === litRow);
   // What a drag or Shift with the arrows has so far. The table and the map wait for its end.
   const [growing, setGrowing] = useState<Narrowed | null>(null);
-  const [byTouch, setByTouch] = useState(false);
+  // What lit a mark last. Esc lets go of one that the keys went to; the pointer lights by chance.
+  const [readBy, setReadBy] = useState<"key" | "mouse" | "touch">("key");
   // Where the pointer went down, until it is let go or Esc gives the drag up
   const down = useRef<({ x: number; y: number; type: string } & Modifiers) | null>(null);
 
   const add = useAdd();
-  const { scope, commands } = usePanelHost();
+  const { scope } = usePanelHost();
   const press = (event: Modifiers, row: number) =>
     (isAdding(event) && add({ kind: subject, row })) || open?.(row);
   const shown = growing ?? narrowed;
   // Beside pale marks the others are dark, to be told apart at this size.
   const hasPale = marks.some(({ look }) => look === "pale");
-  const canFilter = subject === "country" && commands.changeFilter !== undefined;
   // Without a world behind it, a selection has nobody to add.
-  const adding = hasWorld ? "add" : canFilter && scope !== "selection" ? "compare" : null;
+  const adding = hasWorld
+    ? "add"
+    : scope !== "selection" && subject === "country"
+      ? "compare"
+      : null;
   const canAdd = adding === "compare" || (adding === "add" && lit?.look === "pale");
   const dark = marks.filter(({ look }) => look !== "pale").length;
   const isFew = dark <= FEW;
@@ -315,7 +319,7 @@ export function MarkPlot({
       down.current = null;
       if (!at) return;
       const mark = markUnder(at, at.type);
-      setByTouch(at.type === "touch");
+      setReadBy(at.type === "touch" ? "touch" : "mouse");
       if (at.type === "touch") light(mark);
       else if (mark) press(at, mark.row);
       if (!mark) narrow(null);
@@ -328,6 +332,11 @@ export function MarkPlot({
       event.stopPropagation();
       down.current = null;
       setGrowing(null);
+      return;
+    }
+    if (event.key === "Escape" && lit && readBy === "key") {
+      event.preventDefault();
+      light(null);
       return;
     }
     if (event.key === "Enter") {
@@ -350,7 +359,7 @@ export function MarkPlot({
     const to = markByKey(marks, from, event.key, place);
     if (!to) return;
     event.preventDefault();
-    setByTouch(false);
+    setReadBy("key");
     // Without a light, an arrow alone shows where it starts.
     light(lit || event.shiftKey ? to : from);
     if (!event.shiftKey) setGrowing(null);
@@ -661,7 +670,7 @@ export function MarkPlot({
           data-keys
           aria-roledescription="chart"
           aria-description={count.full}
-          aria-label={`${[title, ...logs.map((log) => `${log} on a log scale`)].join(", ")}. Arrow keys go from mark to mark, Shift and arrow keys narrow, Enter opens${canFilter ? ", Shift and Enter add to the selection" : ""}.`}
+          aria-label={`${[title, ...logs.map((log) => `${log} on a log scale`)].join(", ")}. Arrow keys go from mark to mark, Shift and arrow keys narrow, Enter opens${subject === "country" ? ", Shift and Enter add to the selection" : ""}.`}
           tabIndex={0}
           className={cx(
             "group/field relative cursor-crosshair touch-pan-y touch-pinch-zoom select-none",
@@ -690,7 +699,7 @@ export function MarkPlot({
           onPointerMove={(event) => {
             drag.onPointerMove(event);
             if (down.current || event.pointerType === "touch") return;
-            setByTouch(false);
+            setReadBy("mouse");
             light(markUnder(placeOf(event), event.pointerType));
           }}
           onPointerLeave={(event) => {
@@ -818,8 +827,12 @@ export function MarkPlot({
           count={count.line}
           hint={`Drag to filter${adding ? `, Shift+click to ${adding}` : ""}`}
           adding={canAdd ? adding : null}
-          onAdd={byTouch && lit && canAdd ? () => add({ kind: subject, row: lit.row }) : undefined}
-          onOpen={byTouch && lit && open ? () => open(lit.row) : undefined}
+          onAdd={
+            readBy === "touch" && lit && canAdd
+              ? () => add({ kind: subject, row: lit.row })
+              : undefined
+          }
+          onOpen={readBy === "touch" && lit && open ? () => open(lit.row) : undefined}
           onClear={narrowed && !growing ? () => narrow(null) : undefined}
         />
       </div>

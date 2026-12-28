@@ -57,6 +57,13 @@ export interface Page {
 type Opener = { at: number; row?: string; name: string };
 const HEAD: Opener = { at: -1, name: "" };
 
+/** The opened pages as they are, for Undo to come back to */
+export interface Trail {
+  steps: Step[];
+  root: string;
+  isCompared: boolean;
+}
+
 interface PanelNav {
   /** From the first page opened to the one that shows */
   path: Page[];
@@ -70,6 +77,9 @@ interface PanelNav {
   picked: PanelHost["picked"];
   /** Leaves `length` opened pages, and `next` on them; 0 is the root. */
   popTo: (length: number, next?: Page) => void;
+  trail: Trail;
+  /** Opens the pages of a trail again, once the selection and the map mode are those that it had. */
+  follow: (trail: Trail) => void;
 }
 
 const NavContext = createContext<PanelNav | null>(null);
@@ -129,6 +139,7 @@ export function PathProvider({ children }: { children: ReactNode }) {
   );
   const popTo = useCallback(
     (length: number, next?: Page) => {
+      if (!next && length === steps.length - 1) return;
       const left = steps.at(length + 1)?.view;
       if (next === undefined) void left?.then(commands.returnToView);
       setState((s) => ({
@@ -137,6 +148,14 @@ export function PathProvider({ children }: { children: ReactNode }) {
       }));
     },
     [commands, steps],
+  );
+  const trail = useMemo(() => ({ steps, root, isCompared }), [steps, root, isCompared]);
+  const follow = useCallback(
+    ({ steps, root, isCompared }: Trail) => {
+      setCompared(isCompared ? { save, from: revision, to: revision } : null);
+      setState({ save, revision, root, steps });
+    },
+    [save, revision],
   );
   const top = steps[steps.length - 1];
   const land = top.opened?.land ?? null;
@@ -154,8 +173,10 @@ export function PathProvider({ children }: { children: ReactNode }) {
             ? { ...last, to: last.to + 1 }
             : { save, from: revision + 1, to: revision + 1 },
         ),
+      trail,
+      follow,
     }),
-    [steps, top, push, popTo, picked, save, revision],
+    [steps, top, push, popTo, picked, save, revision, trail, follow],
   );
 
   return (
@@ -302,7 +323,7 @@ export function useAdd() {
   const { commands, scope } = usePanelHost();
   const { compare } = usePanelNav();
   return (subject: SubjectRow | undefined): boolean => {
-    if (subject?.kind !== "country" || !commands.changeFilter) return false;
+    if (subject?.kind !== "country") return false;
     // The players are all there already, so the first country leaves them.
     if (commands.changeFilter(scope === "players" ? "replace" : "add", subject.row)) compare();
     return true;
@@ -314,7 +335,7 @@ export function useRemove() {
   const { commands } = usePanelHost();
   const { compare } = usePanelNav();
   return (row: number) => {
-    if (commands.changeFilter?.("remove", row)) compare();
+    if (commands.changeFilter("remove", row)) compare();
   };
 }
 

@@ -338,6 +338,13 @@ export function LineChart({
       if (lit) onOpen(lit.row);
       return;
     }
+    // The figure that is read goes before anything else that Esc takes back.
+    if (event.key === "Escape" && (lit || step !== null)) {
+      event.preventDefault();
+      light(null);
+      setStep(null);
+      return;
+    }
     const by = { ArrowUp: -1, ArrowDown: 1 }[event.key];
     const along = isMonthly ? 12 : 1;
     const steps = { ArrowLeft: -along, ArrowRight: along, Home: -last, End: last }[event.key];

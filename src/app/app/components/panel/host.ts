@@ -39,9 +39,9 @@ export interface PanelCommands {
   outline: (subject: SubjectRow | null) => void;
   /**
    * Adds a country to the selection or takes it out, and says whether that changes it: a country
-   * that is gone cannot join. Absent where the reader selects one thing at a time.
+   * that is gone cannot join.
    */
-  changeFilter?: (change: "replace" | "add" | "remove", row: number) => boolean;
+  changeFilter: (change: "replace" | "add" | "remove", row: number) => boolean;
   /** Brings the land of a subject into view. */
   jumpTo: (subject: SubjectRow) => void;
   mapView: () => Promise<WasmCameraView>;

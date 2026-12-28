@@ -1,4 +1,4 @@
-import type { Eu5Carry } from "./campaignCarry";
+import type { CarriedView } from "./campaignCarry";
 import { wrap, transfer, proxy, releaseProxy } from "comlink";
 import type { Remote } from "comlink";
 import type {
@@ -296,7 +296,7 @@ export function saveWorker(saveEngine: SaveEngine, mapEngine: MapEngine, gameWor
     setTimelineDate: (date: Eu5DateComponents): Promise<TimelineChange> =>
       save.setTimelineDate(date),
     getLastingFilter: () => save.getLastingFilter(),
-    restoreCampaignView: (carry: Eu5Carry) => save.restoreCampaignView(carry),
+    restoreCampaignView: (carry: CarriedView) => save.restoreCampaignView(carry),
     beginTimelapseRecording: (options: {
       framing: TimelapseFraming;
       output: { width: number; height: number };

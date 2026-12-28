@@ -17,6 +17,15 @@ export type Eu5Carry = {
   focusedLocation: number | null;
 };
 
+/** The part of it that the game worker shows */
+export type CarriedView = Pick<
+  Eu5Carry,
+  "inspection" | "mapMode" | "filter" | "focusedLocation"
+> & {
+  /** The view was seen in this save, so its focus is good on any date. */
+  isSameSave?: boolean;
+};
+
 export async function captureEu5Carry(store: Eu5Store): Promise<Eu5Carry> {
   const state = store.getState();
   const { appState, engine } = state;

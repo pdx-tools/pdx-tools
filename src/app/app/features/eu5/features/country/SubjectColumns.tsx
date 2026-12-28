@@ -123,6 +123,11 @@ export function SubjectColumns({
       if (lit >= 0) open.country(parts[lit].row);
       return;
     }
+    if (event.key === "Escape" && (lit >= 0 || onOthers)) {
+      event.preventDefault();
+      light(null);
+      return;
+    }
     const by = { ArrowUp: 1, ArrowDown: -1, Home: -Infinity, End: Infinity }[event.key];
     if (by === undefined) return;
     event.preventDefault();

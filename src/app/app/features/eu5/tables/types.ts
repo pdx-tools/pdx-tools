@@ -1,7 +1,5 @@
 import type * as wasm from "@/wasm/wasm_eu5";
-
-/** A table of the save, copied out of wasm. */
-export type Columns<T> = Omit<T, "free" | typeof Symbol.dispose>;
+import type { Columns } from "@/lib/wasmColumns";
 
 /**
  * The columnar tables of the open save. `src/eu5app/src/tables.rs` says what

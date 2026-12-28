@@ -279,6 +279,11 @@ function Plot({
     setPoint(nearest((event.clientX - box.left) / box.width));
   };
   const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === "Escape" && point !== null) {
+      event.preventDefault();
+      setPoint(null);
+      return;
+    }
     const from = point ?? at.length - 1;
     const next = {
       ArrowLeft: Math.max(0, from - 1),

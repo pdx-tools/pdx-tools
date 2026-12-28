@@ -1,5 +1,5 @@
 import type { MapTheme } from "@/components/atlas/colorScheme";
-import type { Eu5Carry } from "./campaignCarry";
+import type { CarriedView } from "./campaignCarry";
 import type { OverlayReply } from "./workers/game/game-module";
 import type { LocationClickChangeEvent, CanvasPoint } from "@/features/map/map-module";
 import type {
@@ -172,7 +172,8 @@ export interface AppTriggers {
   setInputGate(onClick: ((event: LocationClickChangeEvent) => void) | null): Promise<void>;
   /** The filter by values that the next save of the campaign can find. */
   getLastingFilter(): Promise<LastingFilter>;
-  restoreCampaignView(carry: Eu5Carry): Promise<void>;
+  /** Show a selection and a map mode again. `isPick` tells that the reader asked for it. */
+  restoreCampaignView(carry: CarriedView, isPick?: boolean): Promise<void>;
   selectMapMode(mode: MapMode): Promise<void>;
   /**
    * Show the map on a date. Calls coalesce: only the latest date renders.
@@ -337,7 +338,7 @@ export class Eu5UIEngine implements AppEngine {
     clearOverlay: (token) => this.gameInstance.clearOverlay(token),
     setInputGate: (onClick) => this.gameInstance.setInputGate(onClick),
     getLastingFilter: () => this.gameInstance.getLastingFilter(),
-    restoreCampaignView: async (carry) => {
+    restoreCampaignView: async (carry, isPick = carry.inspection !== undefined) => {
       const restored = await this.gameInstance.restoreCampaignView(carry);
       this.updateState((state) => ({
         currentMapMode: restored.change.mapMode,
@@ -347,7 +348,7 @@ export class Eu5UIEngine implements AppEngine {
         selectionState: restored.selection,
         selectionRevision: state.selectionRevision + 1,
         // A click on a snapshot is the reader's pick; a carried view is not.
-        userSelectionRevision: state.userSelectionRevision + (carry.inspection?.click ? 1 : 0),
+        userSelectionRevision: state.userSelectionRevision + (isPick ? 1 : 0),
         selectionPress: null,
       }));
     },

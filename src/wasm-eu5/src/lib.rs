@@ -84,6 +84,8 @@ pub enum MapSubjectData {
 #[serde(rename_all = "camelCase")]
 pub struct SelectionSummaryData {
     pub is_empty: bool,
+    /// What is selected. Two selections with equal filters and focus are the same.
+    pub filter: LastingFilter,
     /// The filter is the players and nothing else.
     pub is_players: bool,
     /// Raw location index of the focused single tile, or `None`.
@@ -1078,6 +1080,14 @@ impl Eu5App {
         map_change_ts(change)
     }
 
+    /// Focus a location that had the focus with this filter before, also when
+    /// its land has left the filter on the timeline since.
+    #[wasm_bindgen]
+    pub fn restore_focus(&mut self, location_idx: u32) -> Result<Ts<MapChangeData>, JsError> {
+        let idx = self.location(location_idx)?;
+        map_change_ts(self.app.restore_focus(idx))
+    }
+
     /// Clear the focused location.
     #[wasm_bindgen]
     pub fn clear_focus(&mut self) -> Result<Ts<MapChangeData>, JsError> {
@@ -1138,6 +1148,7 @@ impl Eu5App {
         let sel = self.app.selection_state();
         into_ts(SelectionSummaryData {
             is_empty: sel.is_empty(),
+            filter: self.app().lasting_filter(),
             is_players: sel.filter().is_players(),
             focused_location: sel.focused_location().map(|idx| idx.value()),
             focused_location_display_name: self.presenter().focused_location_display_name(),

@@ -4,9 +4,11 @@ import { cx } from "class-variance-authority";
 import { focusRing } from "@/components/game/focusRing";
 import { atlasIconButton, atlasTextButton } from "./buttons";
 import { INSET_MIN, setInsetWidth, useInsetMax, useInsetWidth } from "./insetWidth";
+import { setActions, usePanelSet } from "@/components/panel/set";
 import { Chevron } from "./Menu";
 import { usePlateKey } from "./plateKey";
 import { usePlateLayout } from "./plateLayout";
+import { useUndo } from "./Undo";
 import { usePointerDrag } from "./usePointerDrag";
 
 type Detent = "peek" | "half" | "full";
@@ -67,7 +69,7 @@ export function Inset({
   path: { label: React.ReactNode; onOpen: () => void }[];
   /** What the panel is narrowed to, in place of a path. It can wrap, and pushes the body down. */
   filter?: React.ReactNode;
-  /** One level back, which Esc takes. Absent where Esc collapses the inset. */
+  /** One level up the path. Absent at the root. */
   onBack?: () => void;
   /** A phone's sheet reports how much of the plate it covers. */
   onSheetHeight: (height: number) => void;
@@ -90,12 +92,17 @@ export function Inset({
   const focusNext = useRef<"open" | "collapse" | null>(null);
   const body = useRef<HTMLDivElement>(null);
 
-  // Esc steps back one level, and with no level to step back to it collapses
-  // the inset.
+  // Esc lets go of what a chart narrowed, then undoes. Without a step to undo it
+  // goes up the path, and at the root it collapses the inset.
+  const undo = useUndo();
   usePlateKey(ref, (event) => {
     if (event.key !== "Escape") return;
-    if (onBack) onBack();
-    else if (open) {
+    if (usePanelSet.getState().narrowed) setActions.clear();
+    else if (undo?.canUndo) undo.undo();
+    else if (onBack) {
+      undo?.skip();
+      onBack();
+    } else if (open) {
       // Focus on a control outside the inset stays there.
       const focus = document.activeElement;
       if (focus === document.body || ref.current?.contains(focus)) focusNext.current = "open";
