@@ -20,7 +20,7 @@ import { getLogLevel } from "@/lib/isDeveloper";
 import { trackWorker } from "@/lib/sentryWorker";
 import type * as Eu5WorkerModuleDefinition from "./workers/game/game-module";
 import type * as MapWorkerModuleDefinition from "@/features/map/map-module";
-import type { SharedCanvasInputConfig } from "@/lib/canvas_courier";
+import type { NewMap } from "@/features/engine/gameSession";
 import type { BoxSelectOverlayRect } from "@/features/map/boxSelect";
 import type { CursorHint, LocationClickChangeEvent, CanvasPoint } from "@/features/map/map-module";
 import type { SelectionListener } from "./workers/game/game-module";
@@ -93,23 +93,10 @@ export class Eu5GameAdapter {
   private bundleVersion: string | null = null;
   private mapEngine: MapEngine | null = null;
 
-  get mapStarted(): boolean {
-    return this.mapEngine !== null;
-  }
-
   /** Initialize the map and game workers with the first save. */
   async start(
-    config: {
-      canvas: OffscreenCanvas;
+    config: NewMap & {
       namesVisible: boolean;
-      display: {
-        width: number;
-        height: number;
-        scaleFactor: number;
-      };
-      inputConfig: SharedCanvasInputConfig;
-      /** The page's colors, so the first frame is on the right ground. */
-      theme: MapTheme;
       /** File reading can run while the map initializes. */
       save: Promise<Eu5SaveData>;
     },

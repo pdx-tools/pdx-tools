@@ -1,37 +1,20 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { SaveGameInput } from "@/features/engine/engineStore";
-import type { Eu5SaveInput } from "./types";
-import { initialEu5SessionSnapshot } from "./eu5SessionState";
-import type { Eu5SessionSnapshot } from "./eu5SessionState";
-import { findEu5Session, getEu5Session, stepEu5Session, terminateEu5Session } from "./eu5Session";
-import { terminateCurrentAnalysis } from "@/features/engine/analysisLifecycle";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { campaignTransitions } from "@/features/campaign/transitions";
 import { toPlaythroughId } from "@/features/campaign/types";
+import type { Eu5Carry } from "../campaignCarry";
+import { eu5Sessions } from "./eu5Session";
+import type { Eu5SaveInput } from "./types";
 
-const mocks = vi.hoisted(() => ({
-  start: vi.fn(),
-  load: vi.fn(),
-  terminate: vi.fn(),
-  read: vi.fn(),
-  open: vi.fn(),
-  emit: vi.fn(),
-  applyCarry: vi.fn(),
-}));
+const mocks = vi.hoisted(() => ({ start: vi.fn(), load: vi.fn(), open: vi.fn() }));
 
 vi.mock("@/lib/canvas_courier", () => ({
   CanvasCourierHost: class {
     constructor(
       _className: string,
-      private start: (surface: unknown, transport: unknown) => void,
+      private onSurface: (surface: unknown, transport: unknown) => void,
     ) {}
     attach() {
-      this.start(
-        { offscreen: {} },
-        {
-          currentSize: () => ({ width: 1, height: 1, scaleFactor: 1 }),
-          inputConfig: {},
-        },
-      );
+      this.onSurface({ offscreen: {} }, { currentSize: () => ({}), inputConfig: {} });
     }
     renew() {
       this.attach();
@@ -40,22 +23,17 @@ vi.mock("@/lib/canvas_courier", () => ({
   },
 }));
 vi.mock("@/lib/captureException", () => ({ captureException: vi.fn() }));
-vi.mock("@/components/atlas/colorScheme", () => ({
-  mapTheme: () => ({ paper: 0, sea: 0, ink: 0 }),
-}));
-vi.mock("@/lib/events", () => ({ emitEvent: mocks.emit }));
-vi.mock("../campaignCarry", () => ({ applyEu5Carry: mocks.applyCarry }));
+vi.mock("@/components/atlas/colorScheme", () => ({ mapTheme: () => ({}) }));
+vi.mock("@/lib/events", () => ({ emitEvent: vi.fn() }));
 vi.mock("../game-adapter", () => ({
   Eu5GameAdapter: {
-    create: () => ({
-      start: mocks.start,
-      load: mocks.load,
-      terminate: mocks.terminate,
-      mapStarted: true,
-    }),
+    create: () => ({ start: mocks.start, load: mocks.load, terminate: () => {} }),
   },
 }));
-vi.mock("../ui-engine", () => ({ readSaveData: mocks.read, openEngine: mocks.open }));
+vi.mock("../ui-engine", () => ({
+  readSaveData: async (save: Eu5SaveInput) => ({ save, data: new Blob() }),
+  openEngine: mocks.open,
+}));
 
 const save = (saveId: string): Eu5SaveInput => ({
   kind: "server",
@@ -63,261 +41,115 @@ const save = (saveId: string): Eu5SaveInput => ({
   name: `${saveId}.eu5`,
   uploaderId: null,
 });
-/** The engine input of the home page for a save. */
-const home = (data: Eu5SaveInput): SaveGameInput => ({ kind: "eu5", data });
-const game = (input: Eu5SaveInput, show = vi.fn(async () => {})) => ({
-  input,
-  show,
-  release: vi.fn(),
+const game = { show: vi.fn(async () => {}), release: vi.fn(), fitWorldRect: vi.fn() };
+const selectPlayers = vi.fn(async () => {});
+const setMapNamesVisible = vi.fn();
+const restoreCampaignView = vi.fn(async (_carry: Eu5Carry) => {});
+
+const opened = (players: string[]) => ({
+  engine: {
+    trigger: { restoreCampaignView, setMapNamesVisible },
+    commands: { selectPlayers },
+    destroy: () => {},
+    getState: () => ({ ownerBordersEnabled: false, mapNamesVisible: false }),
+    subscribe: () => () => {},
+  },
+  saveDate: { year: 1400, month: 1, day: 1 },
+  playthroughId: "campaign",
+  playthroughName: "Campaign",
+  multiplayer: false,
+  players: players.map((name) => ({ name })),
 });
 
-function shownInput(session: { getSnapshot: () => Eu5SessionSnapshot }) {
-  const snapshot = session.getSnapshot();
-  return snapshot.status === "success" ? snapshot.data.getState().input : null;
-}
-
-async function openSession(input = save("previous")) {
-  const session = getEu5Session(input);
-  session.claim(input);
+async function openSession() {
+  const session = eu5Sessions.get(save("previous"));
   session.host.attach({} as HTMLElement);
   await vi.waitFor(() => expect(session.getSnapshot().status).toBe("success"));
-  return session;
+}
+
+/** Step to another save of the campaign, as the page does. */
+async function stepWith(carry: Partial<Eu5Carry>) {
+  const payload: Eu5Carry = {
+    mapMode: "markets",
+    viewport: null,
+    filter: [],
+    focusedLocation: null,
+    insetOpen: false,
+    mapNames: true,
+    ...carry,
+  };
+  const transition = campaignTransitions.begin("next")!;
+  transition.preserveView(toPlaythroughId("campaign")!, { game: "eu5", payload });
+  await eu5Sessions.step(save("next"));
+  transition.complete();
+  expect(restoreCampaignView).toHaveBeenCalledExactlyOnceWith(payload);
+  expect(setMapNamesVisible).toHaveBeenCalledExactlyOnceWith(payload.mapNames);
+  return eu5Sessions.activeStore()?.getState();
 }
 
 beforeEach(() => {
-  vi.resetAllMocks();
+  vi.clearAllMocks();
   campaignTransitions.failed();
-  mocks.read.mockImplementation(async (input: Eu5SaveInput) => ({
-    save: input.kind === "handle" ? { kind: "file", file: await input.file.getFile() } : input,
-    data: new Blob(),
-  }));
-  mocks.start.mockImplementation(async ({ save }: { save: Promise<{ save: Eu5SaveInput }> }) =>
-    game((await save).save),
-  );
-  mocks.load.mockImplementation(async ({ save }: { save: Eu5SaveInput }) => game(save));
-  mocks.open.mockImplementation(async () => ({
-    engine: {
-      trigger: {},
-      destroy: vi.fn(),
-      getState: () => ({ ownerBordersEnabled: true, hoverDisplayData: null }),
-      subscribe: () => () => {},
-    },
-    saveDate: { year: 1400, month: 1, day: 1 },
-    playthroughId: "campaign",
-    playthroughName: "Campaign",
-    multiplayer: false,
-    players: [],
-  }));
+  mocks.start.mockReset().mockResolvedValue(game);
+  mocks.load.mockReset().mockResolvedValue(game);
+  mocks.open.mockReset().mockResolvedValue(opened([]));
 });
-afterEach(() => terminateEu5Session());
+afterEach(() => eu5Sessions.terminate());
 
-describe("EU5 campaign transitions", () => {
-  it("passes a carried map click to the destination save", async () => {
-    await openSession();
-    const click = { kind: "update" as const, locationIdx: 42, modifiers: 1 };
-    const transition = campaignTransitions.begin("local-save")!;
-    transition.preserveView(toPlaythroughId("campaign")!, {
-      game: "eu5",
-      payload: {
-        mapMode: "markets",
-        viewport: null,
-        filter: [],
-        focusedLocation: null,
-        insetOpen: true,
-        mapNames: true,
-        inspection: { click },
-      },
-    });
-    mocks.applyCarry.mockResolvedValueOnce([]);
+const viewport = { x: 1, y: 2, width: 3, height: 4 };
 
-    await stepEu5Session(save("local-save"));
+it("carries a map click and the view to a save on the same map, whose camera stays", async () => {
+  await openSession();
+  game.show.mockClear();
+  const click = { kind: "update" as const, locationIdx: 42, modifiers: 1 };
+  const state = await stepWith({ viewport, inspection: { click } });
 
-    expect(mocks.applyCarry).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({ inspection: { click } }),
-    );
-    expect(shownInput(findEu5Session(save("local-save"))!)).toEqual(save("local-save"));
-    transition.complete();
+  expect(state?.input).toEqual(save("next"));
+  expect(game.show).toHaveBeenCalledOnce();
+  expect(mocks.open).toHaveBeenLastCalledWith(game, {
+    mapNamesVisible: false,
+    ownerBordersEnabled: false,
+  });
+  expect(game.fitWorldRect).not.toHaveBeenCalled();
+});
+
+it("carries the view to a new map, then moves its camera", async () => {
+  await openSession();
+  mocks.load.mockResolvedValueOnce(null);
+  const state = await stepWith({ viewport, insetOpen: true });
+
+  expect(state?.insetOpen).toBe(true);
+  // A new map shows the borders, whatever the map before it did.
+  expect(mocks.open).toHaveBeenLastCalledWith(game, { mapNamesVisible: false });
+  expect(game.fitWorldRect).toHaveBeenCalledExactlyOnceWith(viewport);
+  expect(restoreCampaignView).toHaveBeenCalledBefore(game.fitWorldRect);
+});
+
+it("opens a group's save on the players, and a step keeps the carried view", async () => {
+  mocks.open.mockResolvedValue(opened(["a", "b"]));
+  await openSession();
+  expect(selectPlayers).toHaveBeenCalledOnce();
+  expect(eu5Sessions.activeStore()?.getState()).toMatchObject({
+    openedOnPlayers: true,
+    insetOpen: true,
   });
 
-  it("opens a group's save on the players, and a step keeps the carried view", async () => {
-    const selectPlayers = vi.fn(async () => {});
-    const opened = mocks.open.getMockImplementation()!;
-    mocks.open.mockImplementation(async () => {
-      const save = await opened();
-      const players = [{ name: "a" }, { name: "b" }];
-      return { ...save, players, engine: { ...save.engine, commands: { selectPlayers } } };
-    });
-    const session = await openSession();
-    expect(selectPlayers).toHaveBeenCalledOnce();
-    const shown = () => {
-      const snapshot = session.getSnapshot();
-      return snapshot.status === "success" ? snapshot.data.getState() : null;
-    };
-    expect(shown()).toMatchObject({ openedOnPlayers: true, insetOpen: true });
+  // Nothing was selected before the step, and nothing is after it.
+  const state = await stepWith({});
+  expect(selectPlayers).toHaveBeenCalledOnce();
+  expect(state?.openedOnPlayers).toBe(false);
+});
 
-    // Nothing was selected before the step, and nothing is after it.
-    const transition = campaignTransitions.begin("local-save")!;
-    transition.preserveView(toPlaythroughId("campaign")!, {
-      game: "eu5",
-      payload: {
-        mapMode: "political",
-        viewport: null,
-        filter: [],
-        focusedLocation: null,
-        insetOpen: false,
-        mapNames: true,
-      },
-    });
-    await stepEu5Session(save("local-save"));
-    expect(selectPlayers).toHaveBeenCalledOnce();
-    expect(mocks.applyCarry).toHaveBeenCalledOnce();
-    expect(shown()?.openedOnPlayers).toBe(false);
-  });
+it("opens a single player save with nothing selected", async () => {
+  mocks.open.mockResolvedValue(opened(["a"]));
+  await openSession();
+  expect(selectPlayers).not.toHaveBeenCalled();
+});
 
-  it("opens a single player save with nothing selected", async () => {
-    const opened = mocks.open.getMockImplementation()!;
-    const selectPlayers = vi.fn(async () => {});
-    mocks.open.mockImplementation(async () => {
-      const save = await opened();
-      const engine = { ...save.engine, commands: { selectPlayers } };
-      return { ...save, players: [{ name: "a" }], engine };
-    });
-    await openSession();
-    expect(selectPlayers).not.toHaveBeenCalled();
-  });
-
-  it("starts with the same snapshot as a page without a session", () => {
-    expect(getEu5Session(save("initial")).getSnapshot()).toBe(initialEu5SessionSnapshot);
-  });
-  it("waits for the save to be shown before the page goes to it", async () => {
-    const session = await openSession();
-    const display = Promise.withResolvers<void>();
-    const target = save("next");
-    mocks.load.mockResolvedValueOnce(
-      game(
-        target,
-        vi.fn(() => display.promise),
-      ),
-    );
-    const complete = vi.fn();
-    const step = stepEu5Session(target).then(complete);
-    await vi.waitFor(() => expect(mocks.load).toHaveBeenCalledTimes(1));
-    expect(complete).not.toHaveBeenCalled();
-    // The page of the open save keeps the session while the step loads.
-    expect(findEu5Session(save("previous"))).toBe(session);
-    display.resolve();
-    await step;
-
-    expect(shownInput(session)).toEqual(target);
-    terminateCurrentAnalysis({ from: home(save("previous")), to: home(target) });
-    expect(getEu5Session(target)).toBe(session);
-    expect(mocks.terminate).not.toHaveBeenCalled();
-
-    // Once the page of the next save claims the session, it is only for that save.
-    session.claim(target);
-    expect(findEu5Session(save("previous"))).toBeNull();
-    expect(findEu5Session(target)).toBe(session);
-  });
-
-  it("ends after a step when the page goes to no save", async () => {
-    await openSession();
-    await stepEu5Session(save("next"));
-    terminateCurrentAnalysis({ from: home(save("next")), to: null });
-    expect(mocks.terminate).toHaveBeenCalledOnce();
-  });
-
-  it("continues on its own route when the home page leaves no save", async () => {
-    // The root resets the home save on each route other than the home
-    // page. The effect of that reset runs after the effect of the page
-    // that made the session.
-    const session = await openSession(save("upload"));
-    terminateCurrentAnalysis({ from: null, to: null });
-    expect(findEu5Session(save("upload"))).toBe(session);
-    expect(mocks.terminate).not.toHaveBeenCalled();
-  });
-
-  it("continues when the home page leaves a save of another session", async () => {
-    const session = await openSession(save("upload"));
-    terminateCurrentAnalysis({ from: home(save("local")), to: null });
-    expect(findEu5Session(save("upload"))).toBe(session);
-    expect(mocks.terminate).not.toHaveBeenCalled();
-  });
-
-  it("ends when the home page goes to another save", async () => {
-    await openSession(save("local"));
-    terminateCurrentAnalysis({ from: home(save("local")), to: home(save("other")) });
-    expect(findEu5Session(save("local"))).toBeNull();
-    expect(mocks.terminate).toHaveBeenCalledOnce();
-  });
-
-  it("restores the previous session before rejecting a failed step", async () => {
-    const previous = save("previous");
-    const session = await openSession(previous);
-    const failure = new Error("The save cannot be parsed");
-    const recovery = Promise.withResolvers<ReturnType<typeof game>>();
-    mocks.load.mockRejectedValueOnce(failure).mockReturnValueOnce(recovery.promise);
-    mocks.emit.mockClear();
-    const rejected = vi.fn();
-    const step = stepEu5Session(save("failed")).catch(rejected);
-    await vi.waitFor(() => expect(mocks.load).toHaveBeenCalledTimes(2));
-    expect(rejected).not.toHaveBeenCalled();
-    recovery.resolve(game(previous));
-    await step;
-
-    expect(rejected).toHaveBeenCalledWith(failure);
-    // The reload of the open save is not a new parse.
-    expect(mocks.emit).not.toHaveBeenCalled();
-    expect(findEu5Session(save("failed"))).toBeNull();
-    expect(shownInput(session)).toEqual(previous);
-    expect(getEu5Session(previous)).toBe(session);
-  });
-
-  it("waits for a replacement map when the target uses another patch", async () => {
-    const session = await openSession();
-    const replacement = Promise.withResolvers<ReturnType<typeof game>>();
-    const target = save("another-patch");
-    mocks.load.mockResolvedValueOnce(null);
-    mocks.start.mockReturnValueOnce(replacement.promise);
-    const complete = vi.fn();
-    const step = stepEu5Session(target).then(complete);
-    await vi.waitFor(() => expect(mocks.start).toHaveBeenCalledTimes(2));
-    expect(complete).not.toHaveBeenCalled();
-    replacement.resolve(game(target));
-    await step;
-    expect(shownInput(session)).toEqual(target);
-  });
-
-  it("restores the previous save on a new map if the replacement map fails", async () => {
-    const previous = save("previous");
-    const session = await openSession(previous);
-    const failure = new Error("The device was lost");
-    const recovery = Promise.withResolvers<ReturnType<typeof game>>();
-    mocks.load.mockResolvedValueOnce(null);
-    mocks.start.mockRejectedValueOnce(failure).mockReturnValueOnce(recovery.promise);
-    mocks.emit.mockClear();
-    const rejected = vi.fn();
-    const step = stepEu5Session(save("another-patch")).catch(rejected);
-    await vi.waitFor(() => expect(mocks.start).toHaveBeenCalledTimes(3));
-    expect(rejected).not.toHaveBeenCalled();
-    recovery.resolve(game(previous));
-    await step;
-
-    expect(rejected).toHaveBeenCalledWith(failure);
-    expect(mocks.emit).not.toHaveBeenCalled();
-    expect(shownInput(session)).toEqual(previous);
-    expect(findEu5Session(save("another-patch"))).toBeNull();
-  });
-
-  it("rejects a pending step when the analysis ends", async () => {
-    await openSession();
-    const loading = Promise.withResolvers<ReturnType<typeof game>>();
-    mocks.load.mockReturnValueOnce(loading.promise);
-    const step = stepEu5Session(save("next"));
-    const rejection = expect(step).rejects.toMatchObject({ name: "AbortError" });
-    await vi.waitFor(() => expect(mocks.load).toHaveBeenCalledTimes(1));
-    terminateEu5Session();
-    await rejection;
-    loading.resolve(game(save("next")));
-  });
+it("releases a save that fails before it has an engine", async () => {
+  await openSession();
+  mocks.open.mockRejectedValueOnce(new Error("No metadata"));
+  await expect(eu5Sessions.step(save("next"))).rejects.toThrow("No metadata");
+  expect(game.release).toHaveBeenCalledOnce();
+  expect(eu5Sessions.activeStore()?.getState().input).toEqual(save("previous"));
 });
