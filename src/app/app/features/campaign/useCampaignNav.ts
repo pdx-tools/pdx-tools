@@ -104,8 +104,8 @@ export function useCampaignNav(
 
   const userId =
     open?.source.kind === "upload" ? open.source.uploaderId : (session.id?.toString() ?? null);
-  // A save of HOI4 is never an upload.
-  const feedGame = game === "hoi4" ? null : game;
+  // A save of HOI4 or Vic3 is never an upload.
+  const feedGame = game === "hoi4" || game === "vic3" ? null : game;
   const key =
     open === null || feedGame === null
       ? null

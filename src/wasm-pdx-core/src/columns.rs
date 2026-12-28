@@ -1,6 +1,8 @@
 //! Tables as classes with one getter per column
 
-use js_sys::{Float32Array, Float64Array, Int16Array, Uint8Array, Uint16Array, Uint32Array};
+use js_sys::{
+    Float32Array, Float64Array, Int16Array, Int32Array, Uint8Array, Uint16Array, Uint32Array,
+};
 use serde::Serialize;
 use tsify::{Ts, Tsify};
 use wasm_bindgen::prelude::*;
@@ -25,6 +27,7 @@ typed_arrays! {
     u16 => Uint16Array,
     u32 => Uint32Array,
     i16 => Int16Array,
+    i32 => Int32Array,
     f32 => Float32Array,
     f64 => Float64Array,
 }

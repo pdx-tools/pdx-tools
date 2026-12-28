@@ -5150,10 +5150,13 @@ dependencies = [
 name = "wasm-vic3"
 version = "0.1.0"
 dependencies = [
- "jomini",
+ "bumpalo",
+ "bytemuck",
+ "js-sys",
+ "pdx-map",
  "serde",
- "serde-wasm-bindgen",
  "tsify",
+ "vic3app",
  "vic3save",
  "wasm-bindgen",
  "wasm-pdx-core",

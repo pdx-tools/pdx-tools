@@ -1,13 +1,10 @@
-import { useMemo } from "react";
+import { useCallback } from "react";
 import type { ReactNode } from "react";
-import { CampaignProvider } from "@/features/campaign/CampaignProvider";
-import { localSaveRegistry } from "@/features/campaign/localSaves";
+import { LocalCampaignProvider } from "@/features/campaign/LocalCampaignProvider";
 import { reportLeftOut } from "@/features/campaign/reportLeftOut";
-import { localSaveName } from "@/features/campaign/types";
-import type { LocalSaveRef, OpenSave } from "@/features/campaign/types";
+import type { LocalSaveRef } from "@/features/campaign/types";
 import { useAddCampaignSaves } from "@/features/campaign/useAddCampaignSaves";
 import type { CampaignSaveFiles } from "@/features/campaign/useAddCampaignSaves";
-import type { CampaignAdapter } from "@/features/campaign/useCampaignNav";
 import { toast } from "@/lib/toast";
 import { isMultiplayer } from "./pages/pages";
 import { carriedView, useHoi4, useHoi4Store } from "./store/hoi4Store";
@@ -36,34 +33,23 @@ export function Hoi4CampaignProvider({
   children: ReactNode;
 }) {
   const store = useHoi4Store();
-  const input = useHoi4((state) => state.input);
-  const saveInput = useHoi4((state) => state.saveInput);
-  const playthroughId = useHoi4((state) => state.playthroughId);
   const summary = useHoi4((state) => state.summary);
-  const open = useMemo((): OpenSave | null => {
-    if (playthroughId === null) return null;
-    return {
-      game: "hoi4",
-      playthroughId,
-      multiplayer: isMultiplayer(summary),
-      date: summary.date,
-      name: localSaveName(input),
-      source: localSaveRegistry.sourceFor("hoi4", input, saveInput.file),
-    };
-  }, [playthroughId, summary, input, saveInput]);
-  const adapter = useMemo(
-    (): CampaignAdapter => ({
-      completion: "before-navigation",
-      captureCarry: () => ({ game: "hoi4", payload: carriedView(store) }),
-      prepare: async (target) => {
-        if (target.kind === "local") await step(target.ref);
-      },
-    }),
-    [store, step],
+  const captureCarry = useCallback(
+    () => ({ game: "hoi4" as const, payload: carriedView(store) }),
+    [store],
   );
   return (
-    <CampaignProvider open={open} adapter={adapter}>
+    <LocalCampaignProvider
+      game="hoi4"
+      playthroughId={useHoi4((state) => state.playthroughId)}
+      multiplayer={isMultiplayer(summary)}
+      date={summary.date}
+      input={useHoi4((state) => state.input)}
+      file={useHoi4((state) => state.saveInput.file)}
+      captureCarry={captureCarry}
+      step={step}
+    >
       {children}
-    </CampaignProvider>
+    </LocalCampaignProvider>
   );
 }
