@@ -103,7 +103,7 @@ export const Eu5Ui = ({ save }: Eu5UiProps) => {
   }, [error]);
 
   return (
-    <GameThemeProvider theme="eu5">
+    <GameThemeProvider theme="atlas">
       <div className="absolute inset-0 bg-paper" />
 
       <div className="absolute inset-0 overflow-hidden" ref={surfaceRef} />

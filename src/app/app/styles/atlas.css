@@ -69,11 +69,11 @@
 }
 
 /*
- * EU5 reads the atlas tokens through its `--game-*` names, so every surface
- * that uses them takes both themes. Ink means selection: there is no accent.
+ * A game on the plate reads the atlas tokens through the `--game-*` names, so
+ * every surface that uses them takes both themes. Ink means selection: there is no accent.
  */
-[data-game-theme="eu5"],
-[data-game-theme="eu5"] [data-ink] {
+[data-game-theme="atlas"],
+[data-game-theme="atlas"] [data-ink] {
   --game-page: var(--paper);
   --game-panel: var(--paper-2);
   --game-panel-2: var(--paper);
@@ -133,6 +133,6 @@
  * the page, and the save that a reader opened from a file would be gone.
  * A swipe sideways still goes back.
  */
-html:has([data-game-theme="eu5"]) {
+html:has([data-game-theme="atlas"]) {
   overscroll-behavior-y: none;
 }

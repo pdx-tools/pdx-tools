@@ -5,7 +5,7 @@ import { create } from "zustand";
 import { Button } from "@/components/Button";
 import { atlasButton, atlasGlyphButton } from "@/components/atlas/buttons";
 
-/** What the toasts lie on: a page of the site, or the plate of an open EU5 save. */
+/** What the toasts lie on: a page of the site, or the plate of an open save. */
 export const useToastSurface = create<"page" | "plate">()(() => "page");
 
 interface ToastAction {
@@ -27,7 +27,7 @@ function Toast({ id, type, title, description, closeButton, action }: ToastProps
     return (
       <div
         // The toaster is outside the game's theme.
-        data-game-theme="eu5"
+        data-game-theme="atlas"
         className={cx(
           "flex w-full items-start gap-3 border-[1.5px] bg-paper-2 px-3 py-2.5 text-sm",
           type === "error" ? "border-loss" : "border-ink",
