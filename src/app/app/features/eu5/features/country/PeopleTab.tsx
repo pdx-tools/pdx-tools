@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { BreakdownHistory } from "../../history/BreakdownHistory";
 import { Columns, DataTable, ShadedGrid, useSet, Waiting } from "../../panel";
 import { LOCATION_RANKS, POP_TYPES, settlementsOf, useTables } from "../../tables";
 import type { PopGroup } from "../../tables";
@@ -49,6 +50,11 @@ export function PeopleTab({ world, row }: CountryTab) {
         )}
         <Settlements world={world} row={row} />
       </Columns>
+      <BreakdownHistory
+        dimension="religion"
+        countryId={world.countries.id[row]}
+        religions={pops.religions}
+      />
     </>
   );
 }

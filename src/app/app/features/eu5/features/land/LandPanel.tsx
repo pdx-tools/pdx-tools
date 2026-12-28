@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { formatInt } from "@/lib/format";
+import { ModeHistory } from "../../history/ModeHistory";
 import {
   countryColumn,
   countryHead,
@@ -133,6 +134,7 @@ function Land({ mode, tables, scope }: { mode: LandMode; tables: LandTables; sco
           of={ofSubjects("country", count)}
         />
       </Ranking>
+      <ModeHistory mode={mode.key} scope={scope} countries={tables.countries} />
     </Panel>
   );
 }

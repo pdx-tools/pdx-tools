@@ -1,4 +1,6 @@
 import { useCallback, useMemo } from "react";
+import { BreakdownHistory } from "../../history/BreakdownHistory";
+import { ModeHistory } from "../../history/ModeHistory";
 import {
   Columns,
   countOf,
@@ -24,7 +26,7 @@ import {
   useSet,
 } from "../../panel";
 import type { Axis, Column } from "../../panel";
-import { landOf, NONE, rowsIn, showsWorld, worldScope } from "../../tables";
+import { byCountry, landOf, NONE, rowsIn, showsWorld, worldScope } from "../../tables";
 import type { Scope, Tables } from "../../tables";
 import { inTurn, leaders } from "./figures";
 import type { TradeModel, TradeTables } from "./figures";
@@ -237,6 +239,14 @@ function Rgo({ model }: { model: TradeModel }) {
         />
       </Columns>
       <Dug tables={tables} places={places} />
+      <ModeHistory mode="rgoLevel" scope={scope} countries={countries} />
+      {(scope.kind === "world" || (byCountry(scope) && scope.countries.length === 1)) && (
+        <BreakdownHistory
+          dimension="material"
+          countryId={byCountry(scope) ? countries.id[scope.countries[0]] : undefined}
+          goods={tables.trade.goods}
+        />
+      )}
     </Panel>
   );
 }

@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { BreakdownHistory } from "../../history/BreakdownHistory";
 import {
   Columns,
   CountryFlag,
@@ -20,6 +21,7 @@ import { buildingColumns } from "./parts";
 
 export function GoodsTab(tab: CountryTab) {
   useSet("market", tab.row);
+  const countryId = tab.world.countries.id[tab.row];
   return (
     <>
       <Goods {...tab} />
@@ -27,6 +29,8 @@ export function GoodsTab(tab: CountryTab) {
         <Buildings {...tab} />
         <Markets {...tab} />
       </Columns>
+      <BreakdownHistory dimension="building" countryId={countryId} />
+      <BreakdownHistory dimension="material" countryId={countryId} goods={tab.world.trade.goods} />
     </>
   );
 }

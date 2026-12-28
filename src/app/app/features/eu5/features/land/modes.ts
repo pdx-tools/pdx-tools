@@ -1,3 +1,4 @@
+import type { MapMode } from "@/wasm/wasm_eu5";
 import type { Axis, Column, Curves, Form, Total } from "../../panel";
 import { figure, SMALL } from "../../panel";
 import { developmentOf, gap, landColumn, lost } from "./measures";
@@ -64,6 +65,7 @@ export interface Spread {
 
 /** A map mode that gives each location one figure of its land */
 export interface LandMode {
+  key: MapMode;
   name: string;
   help?: string;
   /** The key of the first figure, by which both tables start */
@@ -102,6 +104,7 @@ const averageControl = (land: LandFigures, world?: LandFigures) =>
   average("average control", "percent", (l) => share(l.effective, l.development), land, world);
 
 export const DEVELOPMENT: LandMode = {
+  key: "development",
   name: "Development",
   lead: "development",
   countries: [
@@ -155,6 +158,7 @@ export const DEVELOPMENT: LandMode = {
 };
 
 export const EFFECTIVE_DEVELOPMENT: LandMode = {
+  key: "stateEfficacy",
   name: "Effective development",
   help: "Development \u00d7 control.",
   lead: "effective",
@@ -184,6 +188,7 @@ export const EFFECTIVE_DEVELOPMENT: LandMode = {
 };
 
 export const CONTROL: LandMode = {
+  key: "control",
   name: "Control",
   lead: "lost",
   countries: [
@@ -228,6 +233,7 @@ export const CONTROL: LandMode = {
 };
 
 export const WEALTH: LandMode = {
+  key: "wealth",
   name: "Wealth",
   help: "The tax base at full control.",
   lead: "wealth",
@@ -280,6 +286,7 @@ export const WEALTH: LandMode = {
 };
 
 export const TAX_BASE_GAP: LandMode = {
+  key: "unrealizedTaxBase",
   name: "Tax base gap",
   help: "Wealth that low control keeps out of the tax base.",
   lead: "gap",

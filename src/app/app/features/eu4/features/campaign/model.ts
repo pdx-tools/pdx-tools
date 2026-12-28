@@ -2,7 +2,10 @@ import type { Lineage, LineageCell, LineageValues } from "@/wasm/wasm_eu4";
 import type { AnalysisSave } from "@/features/eu4/analysis/campaignSaves";
 import type { ChartedSave } from "@/features/eu4/analysis/campaignSaves";
 import { formatIsoDate } from "@/features/timeline/date";
+import { csvLine } from "@/lib/csv";
 import { valueOf } from "./history";
+
+export { csvLine };
 
 /** One country over time: a series of the chart and a row of the table. */
 export type CampaignRow = {
@@ -170,15 +173,4 @@ export function campaignCsv(
     ),
   );
   return [header, ...lines].map(csvLine).join("");
-}
-
-/** One line of CSV, quoting the values that need it. */
-export function csvLine(values: readonly (string | number)[]) {
-  const cell = (value: string | number) => {
-    // A save name such as =HYPERLINK(...) would run as a spreadsheet formula.
-    const text =
-      typeof value === "string" && /^[=+\-@\t\r]/.test(value) ? `'${value}` : String(value);
-    return /[",\n\r]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
-  };
-  return `${values.map(cell).join(",")}\n`;
 }

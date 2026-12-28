@@ -227,6 +227,7 @@ export function Section({
   unit,
   help,
   choice,
+  action,
   wide = false,
   children,
 }: {
@@ -235,6 +236,8 @@ export function Section({
   unit?: string;
   help?: ReactNode;
   choice?: SectionChoice;
+  /** Quiet controls beside the heading, such as CSV export */
+  action?: ReactNode;
   /** Several plots side by side use the whole width. */
   wide?: boolean;
   children: ReactNode;
@@ -247,29 +250,34 @@ export function Section({
             {title}
             {help && <Help of={title}>{help}</Help>}
           </h2>
-          {unit && <span className="text-ink-2">{unit}</span>}
-          {choice && (
-            <RadioGroup.Root
-              aria-label={title}
-              value={choice.value}
-              onValueChange={choice.onChange}
-              className="flex flex-wrap gap-x-3.5"
-            >
-              {choice.options.map((option) => (
-                <RadioGroup.Item
-                  key={option}
-                  value={option}
-                  className={cx(
-                    "group h-8 text-ink-2 hover:text-ink data-[state=checked]:font-semibold data-[state=checked]:text-ink pointer-coarse:h-11",
-                    focusRing,
-                  )}
+          {(unit || choice || action) && (
+            <div className="flex flex-wrap items-center gap-x-3">
+              {unit && <span className="text-ink-2">{unit}</span>}
+              {choice && (
+                <RadioGroup.Root
+                  aria-label={title}
+                  value={choice.value}
+                  onValueChange={choice.onChange}
+                  className="flex flex-wrap gap-x-3.5"
                 >
-                  <span className="block border-b-[1.5px] border-transparent leading-5 group-data-[state=checked]:border-ink">
-                    <TabWord>{option}</TabWord>
-                  </span>
-                </RadioGroup.Item>
-              ))}
-            </RadioGroup.Root>
+                  {choice.options.map((option) => (
+                    <RadioGroup.Item
+                      key={option}
+                      value={option}
+                      className={cx(
+                        "group h-8 text-ink-2 hover:text-ink data-[state=checked]:font-semibold data-[state=checked]:text-ink pointer-coarse:h-11",
+                        focusRing,
+                      )}
+                    >
+                      <span className="block border-b-[1.5px] border-transparent leading-5 group-data-[state=checked]:border-ink">
+                        <TabWord>{option}</TabWord>
+                      </span>
+                    </RadioGroup.Item>
+                  ))}
+                </RadioGroup.Root>
+              )}
+              {action}
+            </div>
           )}
         </div>
       )}

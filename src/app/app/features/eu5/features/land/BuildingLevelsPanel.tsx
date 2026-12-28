@@ -1,4 +1,6 @@
 import { useMemo } from "react";
+import { BreakdownHistory } from "../../history/BreakdownHistory";
+import { ModeHistory } from "../../history/ModeHistory";
 import {
   countryColumn,
   DataTable,
@@ -13,7 +15,7 @@ import {
   useSet,
 } from "../../panel";
 import type { Column } from "../../panel";
-import { useScope, useTables, worldBehind } from "../../tables";
+import { byCountry, useScope, useTables, worldBehind } from "../../tables";
 import type { Scope, Tables } from "../../tables";
 import { Locations } from "./LandPanel";
 import { buildingsIn, countryRows, foreignLevels, kindRows, siteRows } from "./levels";
@@ -140,6 +142,13 @@ function Levels({ tables, scope }: { tables: LevelTables; scope: Scope }) {
           of={ofSubjects("country", ids?.size)}
         />
       </Ranking>
+      <ModeHistory mode="buildingLevels" scope={scope} countries={tables.countries} />
+      {(scope.kind === "world" || (byCountry(scope) && scope.countries.length === 1)) && (
+        <BreakdownHistory
+          dimension="building"
+          countryId={byCountry(scope) ? tables.countries.id[scope.countries[0]] : undefined}
+        />
+      )}
     </Panel>
   );
 }

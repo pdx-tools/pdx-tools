@@ -1,10 +1,30 @@
+import { useMemo } from "react";
+import { yearOf } from "@/features/timeline/date";
 import { CampaignBoundary } from "../../history/CampaignBoundary";
-import { useCampaignSaves, useCampaignSeries } from "../../history/useCampaignSeries";
+import { HistoryCsvButton } from "../../history/csv";
+import { HistoryPicker } from "../../history/HistoryPicker";
+import type { PickerItem } from "../../history/HistoryPicker";
+import { COMPARE_METRICS } from "../../history/measures";
+import { useCampaignQuery, useCampaignSaves } from "../../history/useCampaignSeries";
 import type { CampaignSaves } from "../../history/useCampaignSeries";
-import { Columns, countryHead, Multiples, Say, Section, useOpen } from "../../panel";
+import {
+  Columns,
+  CountryFlag,
+  countryHead,
+  middleMark,
+  Multiples,
+  Say,
+  Section,
+  useKept,
+  useOpen,
+} from "../../panel";
+import type { SmallChart } from "../../panel";
 import type { Tables } from "../../tables";
 import { GREAT_POWERS, lastingPowers } from "./figures";
 import type { Power } from "./figures";
+
+const PICKER_LIMIT = 8;
+const DEFAULT_SHOWN = 8;
 
 interface Props {
   countries: Tables["countries"];
@@ -12,45 +32,172 @@ interface Props {
   powers: readonly Power[];
   /** The own country's row */
   own: number | null;
+  /** Whether the panel shows the whole world (vs. a selected set of countries) */
+  isWorld: boolean;
 }
 
-/** Who rose and who fell across the saves of the campaign. Nothing with one save. */
+/**
+ * Who rose and who fell across the saves of the campaign, across great power
+ * rank and other country metrics, with searchable comparison across all
+ * countries seen in the campaign. Nothing with one save.
+ */
 export function RankHistory(props: Props) {
   const saves = useCampaignSaves();
   if (!saves) return null;
   return (
-    <CampaignBoundary saves={saves} failed={<Say>Could not read the ranks in earlier saves.</Say>}>
-      <Ranks {...props} saves={saves} />
+    <CampaignBoundary saves={saves} failed={<Say>Could not read the earlier saves.</Say>}>
+      <CampaignComparison {...props} saves={saves} />
     </CampaignBoundary>
   );
 }
 
-function Ranks({ countries, powers, own, saves }: Props & { saves: CampaignSaves }) {
+function CampaignComparison({
+  countries,
+  powers,
+  own,
+  isWorld,
+  saves,
+}: Props & { saves: CampaignSaves }) {
   const open = useOpen();
-  const asked = powers.map(({ row }) => countries.id[row]);
-  const { at, lines } = useCampaignSeries(saves, ["greatPowerRank"], (metric) => ({
-    kind: "countrySeries",
-    countryIds: asked,
-    metric,
-  }));
-  const lasting = lastingPowers(lines.greatPowerRank, own === null ? null : countries.id[own]);
-  if (lasting.length === 0) return null;
+  const metricLabels = useMemo(() => COMPARE_METRICS.map((m) => m.label), []);
+  const [metricLabel, setMetricLabel] = useKept("powers:history-metric", metricLabels[0]);
+  const [pickedIds, setPickedIds] = useKept<number[]>("powers:history-countries", []);
+  const active = COMPARE_METRICS.find((m) => m.label === metricLabel) ?? COMPARE_METRICS[0];
+  const ownId = own === null ? null : countries.id[own];
+
+  const { rowById, pickerBase } = useMemo(() => {
+    const rowById = new Map<number, number>();
+    countries.id.forEach((id, row) => {
+      if (row < countries.refs.length) rowById.set(id, row);
+    });
+    return { rowById, pickerBase: countries.refs };
+  }, [countries.id, countries.refs]);
+
+  const askedIds = useMemo(() => {
+    if (pickedIds.length > 0) return pickedIds;
+    if (active.metric === "greatPowerRank" && isWorld) {
+      return powers.map(({ row }) => countries.id[row]);
+    }
+    const top = powers.slice(0, DEFAULT_SHOWN).map(({ row }) => countries.id[row]);
+    if (ownId !== null && !top.includes(ownId)) top.push(ownId);
+    return top;
+  }, [pickedIds, active.metric, isWorld, powers, countries.id, ownId]);
+
+  const queries = useMemo(
+    () => ({
+      catalog: { kind: "analyticsCatalog" as const },
+      series: {
+        kind: "countrySeries" as const,
+        countryIds: askedIds,
+        metric: active.metric,
+      },
+    }),
+    [askedIds, active.metric],
+  );
+  const data = useCampaignQuery(saves, queries);
+  const at = useMemo(
+    () => data.snapshotIds.map((id) => saves.dates[id]),
+    [data.snapshotIds, saves.dates],
+  );
+
+  const { pickerItems, tagById } = useMemo(() => {
+    const tagById = new Map<number, string>();
+    const raw = data.result.catalog.countries.map(({ countryId, tag }) => {
+      tagById.set(countryId, tag);
+      const row = rowById.get(countryId);
+      const ref = row !== undefined ? pickerBase[row] : undefined;
+      return { countryId, tag, baseName: ref?.country.name ?? tag, ref };
+    });
+    const counts = new Map<string, number>();
+    for (const entry of raw) counts.set(entry.baseName, (counts.get(entry.baseName) ?? 0) + 1);
+    const pickerItems: PickerItem[] = raw
+      .map(({ countryId, tag, baseName, ref }) => ({
+        id: countryId,
+        name: (counts.get(baseName) ?? 0) > 1 ? `${baseName} (#${countryId})` : baseName,
+        keywords: [tag],
+        emblem: ref ? <CountryFlag country={ref} size="xs" /> : undefined,
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    return { pickerItems, tagById };
+  }, [data.result.catalog.countries, rowById, pickerBase]);
+
+  const rawLines = useMemo(
+    () =>
+      data.result.series.map(({ key, values }) => ({
+        id: key,
+        values: values.map((v) => v ?? null),
+      })),
+    [data.result.series],
+  );
+
+  const selectedLines = useMemo(() => {
+    if (pickedIds.length > 0) return rawLines;
+    if (active.metric === "greatPowerRank" && isWorld) {
+      return lastingPowers(rawLines, ownId);
+    }
+    return rawLines.filter((line) => line.values.some((v) => v !== null));
+  }, [pickedIds.length, rawLines, active.metric, isWorld, ownId]);
+
+  const charts = useMemo(
+    (): SmallChart[] =>
+      selectedLines.map(({ id, values }) => {
+        const row = rowById.get(id);
+        if (row !== undefined) {
+          return {
+            ...countryHead({ row, ref: countries.refs[row] }, open),
+            values,
+            strong: row === own,
+          };
+        }
+        return {
+          row: -id - 1,
+          name: tagById.get(id) ?? `#${id}`,
+          values,
+        };
+      }),
+    [selectedLines, rowById, countries.refs, open, own, tagById],
+  );
+
+  if (at.length < 2) return null;
+  const mark =
+    active.metric === "greatPowerRank" ? GREAT_POWERS : middleMark(charts, active.form, active.log);
+  const title =
+    active.metric === "greatPowerRank"
+      ? `Great power rank since ${yearOf(at[0])}`
+      : `${active.label} since ${yearOf(at[0])}`;
+
   return (
     <Columns>
-      <Section title="Great power rank" wide>
-        <Multiples
-          at={at}
-          form="rank"
-          mark={GREAT_POWERS}
-          lines={lasting.map(({ id, values }) => {
-            const row = countries.id.indexOf(id);
-            return {
-              ...countryHead({ row, ref: countries.refs[row] }, open),
-              values,
-              strong: row === own,
-            };
-          })}
-        />
+      <Section
+        title={title}
+        wide
+        choice={{ options: metricLabels, value: active.label, onChange: setMetricLabel }}
+        action={
+          <>
+            <HistoryPicker
+              label="Compare countries"
+              trigger={pickedIds.length > 0 ? `Compare (${pickedIds.length})` : "Compare"}
+              searchPlaceholder="Search countries or tags..."
+              emptyText="No countries match."
+              items={pickerItems}
+              selected={pickedIds}
+              limit={PICKER_LIMIT}
+              onChange={setPickedIds}
+            />
+            <HistoryCsvButton
+              saves={saves}
+              snapshotIds={data.snapshotIds}
+              series={charts.map((line) => ({ entity: line.name, values: line.values }))}
+              metric={active.label}
+            />
+          </>
+        }
+      >
+        {charts.length > 0 ? (
+          <Multiples at={at} form={active.form} log={active.log} mark={mark} lines={charts} />
+        ) : (
+          <Say>No recorded values across these saves.</Say>
+        )}
       </Section>
     </Columns>
   );

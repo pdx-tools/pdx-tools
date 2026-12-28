@@ -54,8 +54,8 @@ export {
   useOwnCountry,
   useRemoveCountry,
 } from "./scope";
-export { Multiples, Series } from "./Series";
-export type { SeriesLine } from "./Series";
+export { middleDecade, middleMark, Multiples, Series } from "./Series";
+export type { SeriesLine, SmallChart } from "./Series";
 export { setActions, useLitRow, useNarrowed, useSet } from "./set";
 export { ShadedGrid } from "./ShadedGrid";
 export type { Head } from "./ShadedGrid";

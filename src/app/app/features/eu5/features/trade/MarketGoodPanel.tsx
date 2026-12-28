@@ -15,12 +15,14 @@ import {
   Say,
   Section,
   Series,
+  useKept,
   useOpen,
   useSet,
   Waiting,
 } from "../../panel";
 import type { Column } from "../../panel";
 import { CampaignBoundary } from "../../history/CampaignBoundary";
+import { HistoryCsvButton } from "../../history/csv";
 import { useCampaignSaves, useCampaignSeries } from "../../history/useCampaignSeries";
 import type { CampaignSaves } from "../../history/useCampaignSeries";
 import { useEu5SaveDate } from "../../store";
@@ -123,6 +125,7 @@ export function MarketGoodPanel({
           <Flows trade={trade} cell={cell} detail={detail} />
           <History
             good={key}
+            marketName={model.markets[market].ref.market.name}
             center={trade.centerId[market]}
             prices={detail.history}
             base={basePrice}
@@ -201,14 +204,16 @@ function Flows({
   );
 }
 
-/** The price in the ten years that this save keeps, and the units across the saves of a campaign */
+/** The price in the ten years that this save keeps, and the campaign series across saves */
 function History({
   good,
+  marketName,
   center,
   prices,
   base,
 }: {
   good: string;
+  marketName: string;
   center: number;
   prices: number[];
   base: number;
@@ -219,7 +224,7 @@ function History({
       <Recorded prices={sinceTraded(prices, base)} base={base} />
       {saves && (
         <CampaignBoundary saves={saves} failed={null}>
-          <Since saves={saves} good={good} center={center} />
+          <Since saves={saves} good={good} marketName={marketName} center={center} base={base} />
         </CampaignBoundary>
       )}
     </>
@@ -243,22 +248,67 @@ function Recorded({ prices, base }: { prices: number[]; base: number }): ReactNo
   );
 }
 
-function Since({ saves, good, center }: { saves: CampaignSaves; good: string; center: number }) {
-  const { at, lines } = useCampaignSeries(saves, ["supply", "demand"], (metric) => ({
-    kind: "marketSeries",
-    good,
-    centers: [center],
-    metric,
-  }));
+const MARKET_GOOD_VIEWS = ["Supply & demand", "Price", "Stockpile"] as const;
+
+function Since({
+  saves,
+  good,
+  marketName,
+  center,
+  base,
+}: {
+  saves: CampaignSaves;
+  good: string;
+  marketName: string;
+  center: number;
+  base: number;
+}) {
+  const [view, setView] = useKept<string>("market-good:history", MARKET_GOOD_VIEWS[0]);
+  const { at, snapshotIds, lines } = useCampaignSeries(
+    saves,
+    ["supply", "demand", "price", "stockpile"],
+    (metric) => ({
+      kind: "marketSeries",
+      good,
+      centers: [center],
+      metric,
+    }),
+  );
+  if (at.length < 2) return null;
+  const active = (MARKET_GOOD_VIEWS as readonly string[]).includes(view)
+    ? view
+    : MARKET_GOOD_VIEWS[0];
+  const seriesLines =
+    active === "Price"
+      ? [{ name: "Price", values: lines.price[0].values }]
+      : active === "Stockpile"
+        ? [{ name: "Stockpile", values: lines.stockpile[0].values }]
+        : [
+            { name: "Supply", values: lines.supply[0].values },
+            { name: "Demand", values: lines.demand[0].values },
+          ];
   return (
-    <Section title={`Supply and demand since ${yearOf(at[0])}`} unit="Units a month">
+    <Section
+      title={`Campaign since ${yearOf(at[0])}`}
+      choice={{ options: MARKET_GOOD_VIEWS, value: active, onChange: setView }}
+      action={
+        <HistoryCsvButton
+          saves={saves}
+          snapshotIds={snapshotIds}
+          series={seriesLines.map((line) => ({
+            entity: seriesLines.length > 1 ? `${marketName} (${line.name})` : marketName,
+            values: line.values,
+          }))}
+          metric={active}
+          good={good}
+        />
+      }
+    >
       <Series
         at={at}
-        form="amount"
-        lines={[
-          { name: "Supply", values: lines.supply[0].values },
-          { name: "Demand", values: lines.demand[0].values },
-        ]}
+        form={active === "Price" ? "price" : "amount"}
+        lines={seriesLines}
+        reference={active === "Price" ? { value: base, label: "Base price" } : undefined}
       />
     </Section>
   );

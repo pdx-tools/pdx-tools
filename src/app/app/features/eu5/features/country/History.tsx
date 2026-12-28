@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { addMonths, dayNumber, startOfYear, yearOf } from "@/features/timeline/date";
 import type { CountryDetail, CountryMetric } from "@/wasm/wasm_eu5";
 import { CampaignBoundary } from "../../history/CampaignBoundary";
+import { HistoryCsvButton } from "../../history/csv";
 import { countryPlots } from "../../history/measures";
 import { useCampaignSaves, useCampaignSeries } from "../../history/useCampaignSeries";
 import type { CampaignSaves } from "../../history/useCampaignSeries";
@@ -88,9 +89,10 @@ export function History({ world, row, detail }: CountryTab & { detail: CountryDe
   if (options.length === 0) return null;
   const value = options.includes(wanted) ? wanted : options[0];
   const plot = plots.find(({ name }) => name === value);
+  const record = views.get(value);
   return (
     <Section title="History" choice={{ options, value, onChange: setWanted }}>
-      {views.get(value)}
+      {record}
       {saves && plot && (
         <CampaignBoundary
           key={plot.name}
@@ -98,7 +100,13 @@ export function History({ world, row, detail }: CountryTab & { detail: CountryDe
           waiting={<div className="h-[132px]" />}
           failed={<Say>Could not read the other saves of this campaign.</Say>}
         >
-          <CampaignChart saves={saves} plot={plot} id={countries.id[row]} />
+          <CampaignChart
+            saves={saves}
+            plot={plot}
+            id={countries.id[row]}
+            countryName={countries.refs[row].country.name}
+            underRecord={record !== undefined}
+          />
         </CampaignBoundary>
       )}
     </Section>
@@ -107,20 +115,28 @@ export function History({ world, row, detail }: CountryTab & { detail: CountryDe
 
 function CampaignChart({
   saves,
-  plot: { form, lines: measures, ratio },
+  plot: { name: plotName, form, lines: measures, ratio },
   id,
+  countryName,
+  underRecord,
 }: {
   saves: CampaignSaves;
   plot: (typeof countryPlots)[number];
   id: number;
+  countryName: string;
+  underRecord: boolean;
 }) {
   const metrics = measures.map(({ metric }) => metric);
   // The locations are only for the words where a line jumps because of land.
-  const { at, lines } = useCampaignSeries(saves, [...metrics, "locations"], (metric) => ({
-    kind: "countrySeries",
-    countryIds: [id],
-    metric,
-  }));
+  const { at, snapshotIds, lines } = useCampaignSeries(
+    saves,
+    [...metrics, "locations"],
+    (metric) => ({
+      kind: "countrySeries",
+      countryIds: [id],
+      metric,
+    }),
+  );
   const valuesOf = (metric: CountryMetric) => lines[metric][0].values;
   const whole = valuesOf(metrics[0]);
   const part = valuesOf(metrics[metrics.length - 1]);
@@ -128,12 +144,31 @@ function CampaignChart({
   const first = ratios.findIndex((value) => value !== null);
   const now = ratios.at(-1);
   const was = ratios[first];
+  const seriesLines = measures.map(({ name, metric }) => ({ name, values: valuesOf(metric) }));
   return (
     <>
+      <div
+        className={
+          underRecord
+            ? "mt-3 flex items-center justify-between text-[12px] text-ink-2"
+            : "flex justify-end"
+        }
+      >
+        {underRecord && at.length > 0 && <span>Campaign saves since {yearOf(at[0])}</span>}
+        <HistoryCsvButton
+          saves={saves}
+          snapshotIds={snapshotIds}
+          series={seriesLines.map((line) => ({
+            entity: seriesLines.length > 1 ? `${countryName} (${line.name})` : countryName,
+            values: line.values,
+          }))}
+          metric={plotName}
+        />
+      </div>
       <Series
         at={at}
         form={form}
-        lines={measures.map(({ name, metric }) => ({ name, values: valuesOf(metric) }))}
+        lines={seriesLines}
         notes={landJumps(at, valuesOf("locations")).map(({ at, by }) => ({
           at,
           text: `${change(by, "count")} locations`,

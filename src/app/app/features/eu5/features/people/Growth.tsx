@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { dayNumber, startOfYear } from "@/features/timeline/date";
+import { ModeHistory } from "../../history/ModeHistory";
 import {
   countsOf,
   ChartAndTable,
@@ -78,6 +79,7 @@ function Growth({ tables, scope }: { tables: GrowthTables; scope: Scope }) {
       }
     >
       <Countries tables={tables} view={view} />
+      <ModeHistory mode="populationGrowth" scope={view.scope} countries={tables.countries} />
     </Panel>
   );
 }
