@@ -602,7 +602,7 @@ function Prices({ model, own }: { model: TradeModel; own: number | null }) {
   return (
     <ShadedGrid
       title="Prices"
-      measure="Price against the world average"
+      measure="Price vs. world average"
       rows={rows}
       cols={cols}
       subject="market"
