@@ -1,9 +1,9 @@
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { captureException } from "@/lib/captureException";
 import { getErrorMessage } from "@/lib/getErrorMessage";
 import { toast } from "@/lib/toast";
-import { useIsomorphicLayoutEffect } from "./useIsomorphicLayoutEffect";
 import { useIsMounted } from "./useIsMounted";
+import { useLatest } from "./useLatest";
 
 /**
  * Runs an action from a button or menu item and tracks whether it is running.
@@ -19,10 +19,7 @@ export function useTriggeredAction<T, R extends unknown[]>({
 }) {
   const [isLoading, setIsLoading] = useState(false);
   const mounted = useIsMounted();
-  const actionRef = useRef(action);
-  useIsomorphicLayoutEffect(() => {
-    actionRef.current = action;
-  });
+  const latest = useLatest(action);
 
   return useMemo(
     () => ({
@@ -30,7 +27,7 @@ export function useTriggeredAction<T, R extends unknown[]>({
       run: async (...args: R): Promise<T | undefined> => {
         try {
           setIsLoading(true);
-          return await actionRef.current(...args);
+          return await latest.current(...args);
         } catch (error) {
           captureException(error);
           toast.error(errorTitle, { description: getErrorMessage(error), duration: 3000 });
@@ -42,6 +39,6 @@ export function useTriggeredAction<T, R extends unknown[]>({
         }
       },
     }),
-    [isLoading, mounted, errorTitle],
+    [isLoading, mounted, errorTitle, latest],
   );
 }

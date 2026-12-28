@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useEffectEvent, useState } from "react";
+import { useMemo, useState } from "react";
 import type { DateComponents } from "@pdx.tools/timelapse";
+import { useWindowListener } from "@/hooks/useWindowListener";
 
 export type { DateComponents };
 
@@ -91,15 +92,17 @@ export type TimelineController = {
  */
 export function useScrub(setDayOffset: (day: number) => void) {
   const [scrubbing, setScrubbing] = useState(false);
-  const beginScrub = useCallback(() => setScrubbing(true), []);
-  const commitDayOffset = useCallback(
-    (day: number) => {
-      setDayOffset(day);
-      setScrubbing(false);
-    },
-    [setDayOffset],
+  return useMemo(
+    () => ({
+      scrubbing,
+      beginScrub: () => setScrubbing(true),
+      commitDayOffset: (day: number) => {
+        setDayOffset(day);
+        setScrubbing(false);
+      },
+    }),
+    [scrubbing, setDayOffset],
   );
-  return { scrubbing, beginScrub, commitDayOffset };
 }
 
 /** Step unit for an arrow key or a step button: Shift is a month, Ctrl a year. */
@@ -178,9 +181,7 @@ const ACTIVATABLE = "button, a, [role='button'], [role='menuitem'], [role='optio
  * activate.
  */
 export function useTimelineKeyboard(controller: TimelineController | null) {
-  // The controller changes on every date, so keep the listener registered for the life of the control.
-  const mounted = controller !== null;
-  const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
+  const onKeyDown = (event: KeyboardEvent) => {
     const currentController = controller;
     if (currentController === null || currentController.locked || !WINDOW_KEYS.has(event.key))
       return;
@@ -190,11 +191,6 @@ export function useTimelineKeyboard(controller: TimelineController | null) {
     if (event.key === " " && target?.closest(ACTIVATABLE)) return;
 
     if (handleTimelineKey(currentController, event)) event.preventDefault();
-  });
-
-  useEffect(() => {
-    if (!mounted) return;
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [mounted]);
+  };
+  useWindowListener("keydown", onKeyDown, { enabled: controller !== null });
 }
