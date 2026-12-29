@@ -336,7 +336,7 @@ export async function recordSavedDates(
   }
 }
 
-/** Forget the preview of workers that end with their overlay and gate. */
+/** End the preview, playback and recording without a call to the workers, which have ended. */
 export function resetPreview() {
   setPreviewPlayback(null);
   // A recording in the old workers can stop without an answer.

@@ -135,7 +135,7 @@ export class GameSession<Input extends { kind: string }, Source extends SourceOf
 
   constructor(
     private game: SessionGame<Input, Source, Store>,
-    /** The save on screen, or the first one while it loads */
+    /** The last save on screen, or the first save until it opens */
     private input: Input,
   ) {
     this.snapshot = pendingSnapshot(input);
@@ -163,7 +163,7 @@ export class GameSession<Input extends { kind: string }, Source extends SourceOf
     return this.game.isSame(this.input, save);
   }
 
-  /** Prepare the next save before navigation. Restore the current save if preparation fails. */
+  /** Open another save on this page. If that fails, bring back the current save, then reject. */
   async step(input: Input): Promise<void> {
     const { signal } = this.life;
     signal.throwIfAborted();

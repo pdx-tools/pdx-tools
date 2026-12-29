@@ -25,9 +25,9 @@ export default function SaveLayout() {
   const route = useRouteLoaderData<typeof loader>("routes/_save.eu5.saves.$saveId");
   const local = useSaveFileInput();
   const upload = route?.save;
-  // Keep the same object until the route has another upload. `useGameSession` compares a new object
-  // with the save of its session. During a step that is already the next save, so it would start
-  // over with this one.
+  // Keep the same object until the route has another upload. When a step ends, the session shows the
+  // next save before the route changes to it. A new object for the old save would then make
+  // `useGameSession` start a session with the old save.
   const uploadInput = useMemo(
     (): Eu5SaveInput | null =>
       upload

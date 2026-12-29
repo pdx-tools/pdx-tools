@@ -92,7 +92,8 @@ export const Eu5Ui = ({ save }: Eu5UiProps) => {
     return () => useToastSurface.setState("page");
   }, []);
 
-  // The preview is global state about the workers of this session, which end with the host.
+  // The preview is global state. Reset it when the session ends, so that the next one does not start
+  // with it.
   useEffect(() => resetPreview, [host]);
 
   useEffect(() => {
